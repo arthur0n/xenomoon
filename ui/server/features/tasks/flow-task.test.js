@@ -9,7 +9,7 @@ import {
   allowedMoves,
   move,
 } from "./flow-machine.js";
-import { questionGate, setFlow } from "./flow-task.js";
+import { FLOW_VERSION, questionGate, setFlow } from "./flow-task.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 
@@ -143,4 +143,39 @@ test("following the refusal's way out reaches an owner stop", () => {
   assert.match(proofMsg, /to:"proof"/);
   assert.ok(!proofMsg.includes('to:"waiting-owner"'));
   assert.equal(proofMsg.match(/to:"([^"]+)"/)?.[1], "proof");
+});
+
+test("mark: a flow started through setFlow carries v 2, at Screening and when placed at a step", () => {
+  assert.equal(FLOW_VERSION, 2);
+  for (const to of [undefined, "design", "review"]) {
+    const r = setFlow([], { issue: 84, to }, NOW);
+    assert.equal(r.error, undefined);
+    assert.equal(r.list[0]?.flow?.v, FLOW_VERSION, String(to));
+  }
+});
+
+test("mark: v survives a chain of moves, including a return from a waiting state", () => {
+  let list = setFlow([], { issue: 84, to: "design" }, NOW).list;
+  for (const to of ["waiting-owner", "design", "plan", "build"]) {
+    const r = setFlow(list, { issue: 84, to }, NOW);
+    assert.equal(r.error, undefined, to);
+    list = r.list;
+    assert.equal(list[0]?.flow?.at, to);
+    assert.equal(list[0]?.flow?.v, FLOW_VERSION, `after ${to}`);
+  }
+});
+
+test("mark: a flow task without v that is moved still has no v", () => {
+  const old = flowTask({
+    title: "#84 · Design",
+    flow: { issue: "84", at: "design", triage: 0, fix: 0 },
+  });
+  let list = [old];
+  for (const to of ["waiting-owner", "design", "plan"]) {
+    const r = setFlow(list, { issue: 84, to }, NOW);
+    assert.equal(r.error, undefined, to);
+    list = r.list;
+    assert.equal(list[0]?.flow?.at, to);
+    assert.ok(!("v" in (list[0]?.flow ?? {})), `no v after ${to}`);
+  }
 });

@@ -42,7 +42,7 @@ export function makeTaskTool(send) {
         .describe(
           'Mutation to apply. "complete_open" marks ALL your own open tasks done at once. ' +
             '"objective" sets/replaces the session objective (title), or closes it (status "done"). ' +
-            '"flow" moves one issue to the step or state named in `to`.',
+            '"flow" moves one issue to the step or state named in `to`, or marks one slice finished (`slice`).',
         ),
       // add
       title: z
@@ -71,6 +71,13 @@ export function makeTaskTool(send) {
         .optional()
         .describe(
           "flow: the step or waiting state to move to (optional on the first call = screening)",
+        ),
+      slice: z
+        .number()
+        .optional()
+        .describe(
+          'flow: marks slice n of the issue finished ({op:"flow", issue:84, slice:2}), only while ' +
+            "the issue is in Build; slices cannot be added, removed or renamed here; never with `to`",
         ),
       // Internal: the creating agent, set by the server (canUseTool) — do not set it yourself.
       _by: z.string().optional().describe("internal — server-set; ignore"),

@@ -22,11 +22,11 @@ import { reduce } from "./reducer.js";
  * `cid` is the client turn id of a user turn typed on this page or carried by a history item.
  * @typedef {{ kind: "user" | "agent" | "banner", who?: string, text: string, images?: string[], cid?: string }} ChatEntry */
 
-/** A pending interactive card (ask | form | permission), keyed by server id and
+/** A pending interactive card (ask | form | design | permission), keyed by server id and
  * settled in place when the user replies.
  * @typedef {object} Approval
  * @property {number} id
- * @property {"ask" | "form" | "permission"} kind
+ * @property {"ask" | "form" | "design" | "permission"} kind
  * @property {string} [agent]
  * @property {Question[]} [questions]   - kind "ask"
  * @property {FormSpec} [form]          - kind "form"

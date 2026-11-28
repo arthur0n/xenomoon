@@ -2,7 +2,7 @@
 name: solution-method
 agents: [senior-analyst]
 domain: universal
-description: The method of the Design and Plan steps of the flow — verify the facts against real code (what Triage left is a starting guess), design the minimal change, name the technical part of the proof, the path to production and the rollback, post the `## 🔬 ANALYSIS` spec, then cut the confirmed design into pieces on the board and the issue. Load for Design or Plan.
+description: The method of the Design and Plan steps of the flow — verify the facts against real code (what Triage left is a starting guess), design the minimal change, name the technical part of the proof, the path to production and the rollback, return the nine lines of the Design with its slices, post the `## 🔬 ANALYSIS` spec, then write the approved slices on the issue. Load for Design or Plan.
 ---
 
 # Design and Plan — the method
@@ -57,13 +57,28 @@ owner's. The Design does not decide it.
   code; a scope entry for any new user-owned table. Say what happens to the rows that exist, and
   which step of the project's CI applies it in production before the code (read the deploy
   workflow; a migrations folder that only triggers a deploy applies nothing). No such step → adding
-  it is a piece of this design. The owner's yes to the design covers this; nothing asks him again. For a native or mobile project, say whether
-  testing needs a native rebuild.
+  it is a line of this design. The owner's yes to the design covers this; nothing asks him again. For a native or mobile project,
+  say whether testing needs a native rebuild.
 - **Rollback:** how the change is undone, and whether that is safe without the owner (a change
   that cannot be undone is not).
 - **Contract:** a technical fact that breaks a line of the contract → quote the line and the fact.
 
-### 5. Write-back — the spec
+### 5. The slices
+
+Decided here and nowhere else. A slice is one behaviour through every layer it needs (UI, API and
+DB together); a layer on its own is never a slice. A small issue is one slice. Each slice has a
+title and a text: what it delivers and how it is verified. List them in build order.
+
+### 6. The nine lines
+
+You do not show the Design to the owner and you have no screen tool. Return nine lines to the
+orchestrator, in this order: UI, API, Server, DB, External, Deploy, Slices, Test and proof, Not
+delivered. Each says what changes there, or "no change". There is no short form for a small change.
+The orchestrator shows them with `mcp__ui__design`, then runs the Codex attack. If it asks you for
+the second screen, write three plain sentences per finding: what is wrong, what would happen, what
+Codex suggests.
+
+### 7. Write-back — the spec
 
 Terse, one line per field, verbatim values, omit empty fields. Write to a temp file and post it.
 
@@ -80,7 +95,7 @@ Terse, one line per field, verbatim values, omit empty fields. Write to a temp f
 - `path:line` — <exact change>
 
 **STEPS:**
-1. <terse imperative>
+1. <slice title> — <what it delivers, how it is verified>
 
 **WATCH:** <edge cases and risks>
 **TEST:** <manual steps to confirm>
@@ -104,21 +119,22 @@ missing from the author. A label that does not exist fails the edit: say which, 
 
 ## Plan
 
-After the owner confirmed the design.
+After the owner approved the design.
 
-- One piece = one builder, one task, one way to verify it. Coupled work stays together (a shared
-  change and the places that call it). Each piece leaves the checks green.
-- Each piece names what it changes, what must be finished before it, and how it is verified.
-- One board task per piece through `mcp__ui__tasks`. The board drops finished tasks, so post the
-  same list on the issue:
+Plan cuts nothing. It adds, drops or changes no slice; a change to the slices goes back to Design
+and to the owner.
+
+- Run the project's checks, read the exit code. Red → state Waiting for the owner, with the red
+  check.
+- Write the approved slices on the issue as a checklist, in the order of the Design. There is no
+  board task per slice.
 
 ```
 ## 📋 PLAN
-1. [ ] <what it changes> — after: <piece n | none> — verify: <command or test>
+1. [ ] <slice title> — <what it delivers> — verify: <command or test>
 ```
 
-- A piece that needs a new issue, or work bigger than the contract → say so; it waits for the
-  owner.
+- Work that needs a new issue, or is bigger than the contract → say so; it waits for the owner.
 
 **Language: the project's.** Where the project's own instructions state a language for its
 tracker, write the PROSE in it; otherwise English. The structure is never translated: the

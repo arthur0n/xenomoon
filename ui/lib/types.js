@@ -113,6 +113,40 @@
  * @property {boolean} [redesigned] - fix → design was used (allowed once, at round 3)
  * @property {string} [placed] - the step the issue entered the flow at, when not Screening
  * @property {string} [rejected] - the content fingerprint the commit hook last refused (one fix round per refused content)
+ * @property {DesignRecord} [design] - the Design the owner approved (ui/server/features/tasks/design-record.js)
+ * @property {DesignAttack} [attack] - the one Codex attack on the approved Design and the owner's answers; survives a later approval
+ * @property {number} [v] - FLOW_VERSION (flow-task.js) on a flow started since it existed; absent on an older one
+ */
+/**
+ * The eight text lines of a Design; "no change" / "none" are valid answers.
+ * @typedef {object} DesignLines
+ * @property {string} ui
+ * @property {string} api
+ * @property {string} server
+ * @property {string} db
+ * @property {string} external
+ * @property {string} deploy
+ * @property {string} test - test and proof
+ * @property {string} notDelivered - what the contract asked and this Design does not deliver, or "none"
+ */
+/** @typedef {{ n: number, title: string, text: string, done: boolean }} DesignSlice */
+/**
+ * An approved Design, kept on the FlowState.
+ * @typedef {object} DesignRecord
+ * @property {DesignLines} lines
+ * @property {DesignSlice[]} slices - numbered 1..k in order
+ * @property {string} approvedAt - ISO timestamp of the owner's approval
+ * @property {boolean} [lossAccepted] - true only when the owner accepted a "Not delivered" loss
+ */
+/** One finding of a Codex design attack (ui/server/integrations/codex/design-findings.js); `text` is
+ * the whole block as Codex wrote it. @typedef {{ id: string, severity: "P0" | "P1" | "P2" | "P3", title: string, text: string }} DesignFinding */
+/**
+ * The one Codex attack on an approved Design (ui/server/features/tasks/design-record.js).
+ * @typedef {object} DesignAttack
+ * @property {string} at - ISO timestamp of the attack
+ * @property {string} [file] - path of Codex's full text
+ * @property {DesignFinding[]} findings - may be empty
+ * @property {Record<string, { answer: "change" | "leave", at: string }>} answers - the owner's answer per finding id
  */
 
 /**
@@ -189,6 +223,22 @@
  */
 
 // ---------- WebSocket messages ----------
+/** The fixed-shape screen the owner approves a technical Design on (issue #113): the Design itself
+ * (its eight lines and its slices) or Codex's findings on it. The browser draws it; the agent only
+ * fills the data.
+ * @typedef {(
+ *   | { screen: "design", issue: number | string, title: string, lines: Array<{ id: string, label: string, text: string }>, slices: Array<{ n: number, title: string, text: string }>, loss: boolean }
+ *   | { screen: "findings", issue: number | string, title: string, findings: Array<{ id: string, serious: "must fix" | "should fix" | "small", wrong: string, happens: string, suggests: string, original: string }> }
+ * )} DesignScreen */
+/** The owner's answer on a DesignScreen, sent as `payload.values` of a reply. Screen "design": one
+ * answer per slice (key "1" when there is one slice); screen "findings": one per finding id.
+ * @typedef {(
+ *   | { slices: Record<string, "approve" | "change">, loss?: "accept", change?: string }
+ *   | { findings: Record<string, "change" | "leave">, change?: string }
+ * )} DesignAnswer */
+/** Server -> browser: draw the Design screen. Joins the ServerMsg union with the websocket/reducer
+ * wiring (eslint's exhaustive-switch rule needs a "design" case there the moment it does).
+ * @typedef {{ type: "design", id: number, input: DesignScreen, agent?: string }} DesignMsg */
 /** A chat item; `cid` is the client turn id of a typed user turn that carried one.
  * @typedef {{ role: "user" | "assistant", text: string, cid?: string }} HistoryItem */
 /** Server -> browser: the typed user turn with this client turn id was accepted and queued.
@@ -219,6 +269,7 @@
  *   | { type: "pulse", payload: Pulse }
  *   | { type: "idle" }
  *   | UserAckMsg
+ *   | DesignMsg
  * )} ServerMsg */
 
 /** A row in the activity log. `color` (optional) is an inline pill color — used by Hermes

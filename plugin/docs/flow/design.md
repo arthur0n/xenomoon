@@ -1,56 +1,76 @@
 # Design
 
 Agent: `senior-analyst` writes it. Codex attacks it. Job: the technical shape, on the facts of the code.
-The Design owns: the facts read, the files of the change, the path to production, the technical part of the proof, how it is rolled back.
+The Design owns: the facts read, the files of the change, the path to production, the technical part of the proof, how it is rolled back, the slices.
 
 ## Do
 
-- `[judgment]` Treat what Triage left as a starting guess. Open the cited files and verify.
+- `[judgment]` Treat what Triage left as a starting guess. Open the cited files and verify. A Design that does not use the fix Triage found says so on the line where it differs, with the reason.
 - `[check]` Records before code. Cite only lines you opened.
 - `[judgment]` Can the code answer the question? Read the code, do not ask.
 - `[judgment]` Read only what settles the design. Do not wander the codebase.
 - `[judgment]` Name the exact files and functions. No code patch. Precise enough that the build is mechanical.
 - `[judgment]` Keep logic where the project keeps it. Name the edge cases this change meets (who may see what, errors that get swallowed, login).
 - `[check]` Check what else depends on the files you change (`graphify affected "<file>"`) before you settle.
-- `[judgment]` What proves the issue, and whether a proof is needed, is the `Proof:` line of the contract, the owner's. The Design does not decide it. The Design adds the technical part: the test that fails without the change ("cannot be automated" needs a reason), and what is needed to run what the `Proof:` line asks (the exact address or page, or the exact command).
-- `[judgment]` The path to production: what gets deployed, through the project's CI only.
-- `[judgment]` A database change is part of the design, in three lines: what changes in the schema and what happens to the rows that exist; which step of the project's CI applies the migration in production, before the code that needs it; how it is undone. Read the project's deploy workflow to answer, do not assume.
-- `[judgment]` No step of the project's CI applies a migration → that is a line of this design: add the step to the project's workflow as a piece of this issue. If that step cannot be added, it is a blocker now, before any code: state Waiting for the owner, naming what is missing.
+- `[judgment]` What proves the issue, and whether a proof is needed, is the `Proof:` line of the contract, the owner's. The Design does not decide it. The Design adds the technical part: the test that fails without the change ("cannot be automated" needs a reason), and what is needed to run what the `Proof:` line asks (the exact address or page, or the exact command). The answer goes on the "Test and proof" line.
+- `[judgment]` The path to production: what gets deployed, through the project's CI only. The answer goes on the "Deploy" line.
+- `[judgment]` A database change is part of the design, in three lines: what changes in the schema and what happens to the rows that exist; which step of the project's CI applies the migration in production, before the code that needs it; how it is undone. Read the project's deploy workflow to answer, do not assume. The schema and the rows go on the "DB" line, the step and the undo on the "Deploy" line.
+- `[judgment]` No step of the project's CI applies a migration → that is a line of this design: add the step to the project's workflow as part of this issue. If that step cannot be added, it is a blocker now, before any code: state Waiting for the owner, naming what is missing.
 - `[judgment]` A change the old code cannot survive (a column removed or renamed, a meaning changed) does not go out in one deploy. The design cuts it into deploys where each migration works with the code already in production: add first, switch the code, remove last. Each deploy is named in the design.
 - `[judgment]` The owner's yes to the design covers the database change and the way it reaches production. No later step asks him again about it.
-- `[judgment]` How it is rolled back, and whether that is safe to do without the owner.
-- `[judgment]` Does a technical fact break a line of the contract (for example a change that cannot be undone, when he approved "deployed", or a `Proof:` line that cannot be done)? → ask the owner again, on that line only.
+- `[judgment]` How it is rolled back, and whether that is safe to do without the owner. The answer goes on the "Deploy" line.
+- `[judgment]` Does a technical fact break a line of the contract (for example a change that cannot be undone, when he approved "deployed", or a `Proof:` line that cannot be done)? → write it on the "Not delivered" line. The owner accepts or refuses it at Stop 1.
 
-## The short form, for a small change
+## The template
 
-Same step, same stop. No other route and no command: the analyst offers it, the owner's yes confirms it.
+- `[code]` The Design has nine lines, in this order: UI, API, Server, DB, External, Deploy, Slices, Test and proof, Not delivered.
+- `[judgment]` Every line is answered: what changes there, or "no change". No line is left out.
+- `[judgment]` External: the other services and packages the change uses or adds.
+- `[judgment]` Deploy: the settings, the CI, the way to production and how it is undone.
+- `[judgment]` Test and proof: the test that fails without the change, and what is needed to run what the `Proof:` line asks.
+- `[judgment]` Not delivered: what the contract asked that this design does not do. "none", or the line of the contract.
 
-- `[judgment]` The change is small only when all of these hold. Any doubt → the full form.
-  1. It changes one file of code, its test, and at most the lines that call it. The block lists every file.
-  2. Everything it needs already exists in the project's rules or code: no new dependency, folder or convention.
-  3. No database change. No change to the project's CI or to the way to production.
-  4. Nothing about who may see what, login, money or secrets.
-  5. The project's own checks and one test show that it works.
-- `[judgment]` The short design is one block of five lines: the files, the approach with what gets deployed (through the project's way to production as it is today, named), the test that fails without the change, what is needed to run what the `Proof:` line asks, how to undo. Every line of "Do" above still holds for what it writes.
-- `[judgment]` It ends with one task. That task is the whole plan.
-- `[judgment]` At Stop 1 the first line says "Short design, because:" and the five answers. The owner can answer "no, the full design": it is his decision what is small.
-- `[judgment]` One yes confirms it. No attack and no Stop 2.
-- `[judgment]` The change stops being small during the work → the rule of Build applies: stop, state Waiting for the owner, with the fact that made it bigger. He decides: on with Build, or back to Design, where the full form is written.
+## The slices
 
-## Stop 1: the owner confirms the design
+The slices are decided here and nowhere else.
 
-One line per item: files, approach, database change, the technical part of the proof, path to production, rollback. The project's settings cannot confirm this stop.
+- `[judgment]` A slice is one behaviour through every layer it needs (UI, API and DB together). A layer on its own is never a slice.
+- `[judgment]` A small issue is one slice.
+- `[judgment]` Check whether the work needs more than one slice. Write the slices on the Slices line, in the order they are built.
+- `[judgment]` Each slice has a title and a text: what it delivers and how it is verified.
+- `[judgment]` Every line that is not "no change" is delivered by a slice, the Deploy line included. The text of the slice names the lines it delivers. A line that no slice delivers is not built: add it to a slice, or write it on "Not delivered".
+
+## Stop 1: the owner approves the design
+
+The orchestrator shows it, not the analyst: the analyst has no screen tool. The project's settings cannot approve this stop.
+
+- `[code]` Tool `mcp__ui__design`, `op: "design"`, with `issue`, `title`, the eight text lines and the slices. It refuses a Design with a line empty or with no slice, and an issue that is not at Design.
+- `[code]` One slice: the owner gives one answer for the whole design. More than one slice: one answer per slice. The Design is approved only when every slice is approved.
+- `[code]` "Not delivered" is not "none": the owner accepts that loss with an answer of its own, or the Design is not approved.
+- `[code]` The tool writes the approval on the flow task of the issue. An approval given in free text or through another tool writes nothing.
+- `[judgment]` The answer "Change", or a closed screen, is not an approval. Rewrite the Design and show it again.
 
 ## The attack
 
-Not run for a design in the short form: go to Plan.
-
-- `[code]` One attack by Codex on the confirmed design, before any code, through the Codex tool: the design text goes in its `design` field. A degraded result is not evidence: report it, do not use it.
+- `[code]` One attack by Codex on the approved design, before any code, through the Codex tool: the design text goes in its `design` field and the number of the issue in `issue`. With `issue`, the tool saves the findings for Stop 2.
+- `[code]` The tool refuses before it runs when the issue is not at Design, has no approved Design or was already attacked. A degraded run, or a text the tool cannot read, saves nothing and the receipt says so: run the attack again.
+- `[judgment]` A degraded result is not evidence: report it, do not use it.
+- `[judgment]` There is no second attack.
 
 ## Stop 2: the owner reads the findings
 
-He says which findings change the design. Nothing is applied before that. No findings → say so and go on.
+The orchestrator shows them, with `mcp__ui__design`, `op: "findings"`.
+
+- `[code]` The call carries `issue` and `findings`: one entry per saved finding, `{ id, wrong, happens, suggests }`. The ids are F1, F2, and so on, in the order of Codex's text. An attack with no findings takes no list.
+- `[judgment]` The three sentences are plain: `wrong` what is wrong, `happens` what would happen, `suggests` what Codex suggests.
+- `[code]` How serious a finding is comes from Codex's own grade and is set by the tool. The tool refuses a list with a saved finding missing, an unknown id or an empty sentence, and names the ids: correct the list and call again.
+- `[judgment]` A closed screen answers nothing: show the findings again.
+- `[judgment]` The owner answers each finding: "Change the design" or "Leave it". Nothing is applied before that.
+- `[judgment]` A finding answered "Change the design" → the analyst rewrites the Design, and the orchestrator shows it again at Stop 1 for a new approval.
+- `[judgment]` No findings → the screen says so and the owner continues.
 
 ## Next
 
 Plan.
+
+- `[code, not built]` The move from Design to Plan needs the approval, the attack and an answer on every finding. Until built, check it by hand.

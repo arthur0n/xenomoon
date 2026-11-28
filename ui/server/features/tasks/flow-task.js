@@ -67,6 +67,13 @@ export const FLOW_TITLE = /^#(\d+)\s*·/;
  * @param {Task} t @returns {string | undefined} */
 export const flowIssueOf = (t) => t.flow?.issue ?? canonicalIssue(FLOW_TITLE.exec(t.title)?.[1]);
 export const FLOW_CALL = '{op:"flow", issue:84, to:"design"}';
+/** The mark a flow task started from now on carries (`flow.v`); an older one has none. */
+export const FLOW_VERSION = 2;
+
+/** The open flow task of canonical issue `key`, if any.
+ * @param {Task[]} list @param {string} key @returns {Task | undefined} */
+export const findOpenFlow = (list, key) =>
+  list.find((t) => isOpenFlow(t) && flowIssueOf(t) === key);
 
 /** The status line of op "flow": where the issue is now and the ids it may move to.
  * @param {FlowState} s @param {boolean} placed @param {boolean} done @returns {string} */
@@ -91,7 +98,7 @@ export function questionGate(list, issue) {
       ok: false,
       message: `question refused: issue "${issue}" is not a number. Send the issue as a number, e.g. 84.`,
     };
-  const open = list.find((t) => isOpenFlow(t) && flowIssueOf(t) === key);
+  const open = findOpenFlow(list, key);
   const state = open && (open.flow ?? fromLegacyTitle(open.title));
   const at = state?.at;
   if (!state || !at || OWNER_STOPS.includes(at)) return { ok: true };
@@ -157,10 +164,11 @@ export function setFlow(list, op, now) {
       list,
       error: `op "flow" refused: issue "${op.issue}" is not a number. Send ${FLOW_CALL}.`,
     };
-  const open = list.find((t) => isOpenFlow(t) && flowIssueOf(t) === issue);
+  const open = findOpenFlow(list, issue);
   const res = open ? moveOpen(open, issue, op.to) : start(issue, op.to);
   if (!res.state) return { list, error: res.error };
-  const state = res.state;
+  // Only a flow started here is marked; a move keeps the state's fields (v, design, attack) as they are.
+  const state = open ? res.state : { ...res.state, v: FLOW_VERSION };
   const fields = {
     flow: state,
     title: flowTitle(state),

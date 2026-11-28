@@ -4,7 +4,7 @@
 // GAME_DIR is a temp dir so the board file (.xenomoon/tasks.json) never touches a real game.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -12,6 +12,8 @@ const scratch = mkdtempSync(path.join(tmpdir(), "xeno-tasktool-"));
 process.env.GAME_DIR = scratch;
 const { makeTaskTool } = await import("./task-tool.js");
 const store = await import("../features/tasks/tasks-store.js");
+const { FLOW_VERSION } = await import("../features/tasks/flow-task.js");
+const { approve } = await import("../features/tasks/design-record.js");
 
 /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
 /** @typedef {import("../../lib/types.js").Task} Task */
@@ -54,6 +56,7 @@ function args(input) {
     _by: undefined,
     issue: undefined,
     to: undefined,
+    slice: undefined,
     ...input,
   };
 }
@@ -167,7 +170,13 @@ test("flow: the first call starts at Screening; a move updates the same task; tw
   assert.equal(first?.owner, "agent");
   assert.equal(first?.agent, "main");
   assert.equal(first?.status, "in_progress");
-  assert.deepEqual(first?.flow, { issue: "84", at: "screening", triage: 0, fix: 0 });
+  assert.deepEqual(first?.flow, {
+    issue: "84",
+    at: "screening",
+    triage: 0,
+    fix: 0,
+    v: FLOW_VERSION,
+  });
   assert.equal(first?.title, "#84 · Screening · triage 0/2 · fix 0/3");
   out = await t.handler(
     args({ op: "flow", issue: "84", to: "direction", note: "n", _by: "main" }),
@@ -254,6 +263,7 @@ test("flow: a budget refusal saves the forced waiting state and reports the erro
     from: "direction",
     triage: 2,
     fix: 0,
+    v: FLOW_VERSION,
   });
   assert.equal(task?.title, "#84 · Needs information (from Direction) · triage 2/2 · fix 0/3");
   assert.deepEqual(store.readTasks(), lastTasks()); // written, not only broadcast
@@ -413,4 +423,105 @@ test("flow: an unreadable title-only task is refused, quoted, unchanged, no seco
   );
   assert.deepEqual(lastTasks(), [legacy]);
   assert.deepEqual(store.readTasks(), [legacy]);
+});
+
+const tasksFile = () => readFileSync(path.join(scratch, ".xenomoon", "tasks.json"), "utf8");
+const LINES = { ui: "a", api: "b", server: "c", db: "d", external: "e", deploy: "f", test: "g" };
+const DESIGN = {
+  lines: { ...LINES, notDelivered: "none" },
+  slices: [{ n: 1, title: "s", text: "t", done: false }],
+};
+/** Approve a Design on the open flow task of `issue`, through the one writer. @param {number} issue */
+const record = (issue) =>
+  store.writeFlowRecord(issue, (f) => approve(f, DESIGN, { slices: { 1: "approve" } }, "now"));
+
+test("writer: writeFlowRecord writes flow and leaves id, title, owner, status and kind as they were", () => {
+  store.applyTaskOp({ op: "flow", issue: 84, to: "design", _by: "main" }, "now");
+  const [was] = store.readTasks();
+  const res = record(84);
+  assert.ok("state" in res);
+  const [now] = store.readTasks();
+  assert.deepEqual(now?.flow, res.state);
+  assert.equal(now?.flow?.design?.approvedAt, "now");
+  const { flow: _was, ...restWas } = was ?? {};
+  const { flow: _now, ...restNow } = now ?? {};
+  assert.deepEqual(restNow, restWas);
+});
+
+test("writer: an { error } from fn writes nothing and comes back; no open flow task is an error and writes nothing", () => {
+  store.applyTaskOp({ op: "flow", issue: 84, to: "plan", _by: "main" }, "now");
+  const before = tasksFile();
+  const refused = record(84); // approve refuses outside Design
+  assert.ok("error" in refused);
+  assert.match(refused.error, /approve refused: #84 is at "plan"/);
+  assert.equal(tasksFile(), before);
+  const none = record(9);
+  assert.ok("error" in none);
+  assert.match(none.error, /#9 has no open flow task/);
+  assert.equal(tasksFile(), before);
+  store.applyTaskOp({ op: "remove", id: "t1" }, "now", { by: "owner" });
+  const empty = tasksFile();
+  assert.match(/** @type {{ error: string }} */ (record(84)).error, /#84 has no open flow task/);
+  assert.equal(tasksFile(), empty);
+});
+
+test("no other door: a move with op flow keeps design, attack and v; extra keys on op flow change nothing", () => {
+  store.applyTaskOp({ op: "flow", issue: 84, to: "design", _by: "main" }, "now");
+  record(84);
+  store.applyTaskOp({ op: "flow", issue: 84, to: "waiting-owner", _by: "main" }, "now");
+  const kept = store.readTasks()[0]?.flow;
+  assert.equal(kept?.v, FLOW_VERSION);
+  assert.equal(kept?.design?.approvedAt, "now");
+  const forged = {
+    design: { forged: true },
+    attack: { forged: true },
+    v: 99,
+    flow: { issue: "1", at: "done" },
+  };
+  const res = store.applyTaskOp(
+    /** @type {any} */ ({ op: "flow", issue: 84, to: "design", ...forged }),
+    "now",
+  );
+  assert.equal(res.error, undefined);
+  const after = store.readTasks()[0]?.flow;
+  assert.equal(after?.at, "design");
+  const { from: _from, ...keptRest } = kept ?? { issue: "" };
+  assert.deepEqual({ ...after, at: "x" }, { ...keptRest, at: "x" });
+  assert.equal(after?.attack, undefined);
+});
+
+test("no other door: op update on the flow task is refused, with or without the forged keys; file unchanged", () => {
+  store.applyTaskOp({ op: "flow", issue: 84, to: "design", _by: "main" }, "now");
+  record(84);
+  const before = tasksFile();
+  for (const extra of [
+    {},
+    { design: null, attack: { x: 1 }, v: 99, flow: { issue: "84", at: "done" } },
+  ]) {
+    const res = store.applyTaskOp(
+      /** @type {any} */ ({ op: "update", id: "t1", note: "n", ...extra }),
+      "now",
+    );
+    assert.match(res.error ?? "", /op "update" refused: t1 is an open flow task/);
+    assert.equal(tasksFile(), before);
+  }
+});
+
+test("no other door: add with design, attack, v and flow keys creates a plain task without them", () => {
+  const spec = {
+    title: "plain",
+    design: { x: 1 },
+    attack: { x: 1 },
+    v: 2,
+    flow: { issue: "84", at: "design", triage: 0, fix: 0 },
+  };
+  store.applyOp(/** @type {any} */ ({ op: "add", ...spec }), "now");
+  store.applyOp(/** @type {any} */ ({ op: "add", tasks: [spec] }), "now");
+  const list = store.readTasks();
+  assert.equal(list.length, 2);
+  for (const t of list) {
+    for (const k of ["design", "attack", "v", "flow", "kind"])
+      assert.ok(!(k in t), `${t.id} has ${k}`);
+    assert.equal(t.title, "plain");
+  }
 });

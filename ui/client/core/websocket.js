@@ -15,6 +15,7 @@ import { parseJSON } from "../../lib/json.js";
 import { resumeId } from "./state.js";
 import { renderAsk, renderPermission } from "../features/approvals/approvals.js";
 import { renderForm } from "../features/approvals/form.js";
+import { renderDesign } from "../features/approvals/design.js";
 import { loadState } from "../features/project/project-tree.js";
 import { dispatch, update, getState } from "./store.js";
 
@@ -107,6 +108,9 @@ function handleMessage(ev) {
       break;
     case "form":
       renderForm(m);
+      break;
+    case "design":
+      renderDesign(m);
       break;
     case "permission":
       renderPermission(m);

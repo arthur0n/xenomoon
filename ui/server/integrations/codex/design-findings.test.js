@@ -1,0 +1,275 @@
+// node:test coverage for parseDesignFindings: pure text in, findings or an error out.
+// A refusal always carries an `error` string and never a `findings` key, so zero findings
+// (`{ findings: [] }`) can never be mistaken for a broken result.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { parseDesignFindings } from "./design-findings.js";
+
+const BLOCK_P0 = `## [P0] Approval is stored before the owner answers
+- where: ui/server/features/tasks/design-record.js:40-52
+- what: The record is written before the ask resolves.
+- why: A cancelled ask leaves an approved Design on disk.
+- fix: Write the record after the answer.`;
+
+const BLOCK_P2 = `## [P2] Slice numbers are not checked
+- where: design: "slices are numbered 1..k"
+- what: Nothing rejects a gap in the numbering.
+- why: A slice 3 after slice 1 is accepted.
+- fix: Validate the sequence.`;
+
+const TWO = `Checked every claim in the design.
+
+${BLOCK_P0}
+
+${BLOCK_P2}
+
+TOTAL: 2 findings (1 P0, 0 P1, 1 P2, 0 P3)
+`;
+
+const ZERO = `Nothing found: I checked every claim the design makes.
+
+TOTAL: 0 findings (0 P0, 0 P1, 0 P2, 0 P3)
+`;
+
+/** @param {unknown} r @param {RegExp} expected */
+function assertRefusal(r, expected) {
+  assert.ok(r && typeof r === "object");
+  assert.equal(typeof (/** @type {{error?: unknown}} */ (r).error), "string");
+  assert.equal("findings" in r, false);
+  assert.match(String(/** @type {{error: string}} */ (r).error), /expected/);
+  assert.match(String(/** @type {{error: string}} */ (r).error), /found/);
+  assert.match(String(/** @type {{error: string}} */ (r).error), expected);
+}
+
+test("a valid text returns F1, F2 in order with severity, title and the whole block as text", () => {
+  assert.deepEqual(parseDesignFindings(TWO), {
+    findings: [
+      {
+        id: "F1",
+        severity: "P0",
+        title: "Approval is stored before the owner answers",
+        text: BLOCK_P0,
+      },
+      { id: "F2", severity: "P2", title: "Slice numbers are not checked", text: BLOCK_P2 },
+    ],
+  });
+});
+
+test("CRLF line endings are accepted and the text comes back with LF", () => {
+  const r = parseDesignFindings(TWO.replace(/\n/g, "\r\n"));
+  assert.deepEqual(r, parseDesignFindings(TWO));
+  assert.ok("findings" in r);
+  assert.equal(r.findings.length, 2);
+  assert.equal(r.findings[0]?.text.includes("\r"), false);
+});
+
+test("text before the first block is ignored", () => {
+  const r = parseDesignFindings(TWO);
+  assert.ok("findings" in r);
+  assert.equal(r.findings[0]?.text.startsWith("## [P0]"), true);
+  assert.equal(JSON.stringify(r).includes("Checked every claim"), false);
+});
+
+test("one finding is accepted with `1 finding` in the singular", () => {
+  const r = parseDesignFindings(`${BLOCK_P2}\n\nTOTAL: 1 finding (0 P0, 0 P1, 1 P2, 0 P3)`);
+  assert.deepEqual(r, {
+    findings: [
+      { id: "F1", severity: "P2", title: "Slice numbers are not checked", text: BLOCK_P2 },
+    ],
+  });
+});
+
+test("zero findings: a TOTAL of 0 and no block gives an empty list, not an error", () => {
+  const r = parseDesignFindings(ZERO);
+  assert.deepEqual(r, { findings: [] });
+  assert.equal("error" in r, false);
+});
+
+test("zero findings is told apart from every refusal: only refusals lack a findings key", () => {
+  const refusals = [
+    "",
+    "   \n",
+    "Looks fine.",
+    `${ZERO}\n${ZERO}`,
+    "TOTAL: lots",
+    `${BLOCK_P0}\n\nTOTAL: 2 findings (1 P0, 0 P1, 1 P2, 0 P3)`,
+    `${BLOCK_P0}\n\nTOTAL: 1 finding (0 P0, 1 P1, 0 P2, 0 P3)`,
+    "## Not a severity\n- what: x\n\nTOTAL: 1 finding (1 P0, 0 P1, 0 P2, 0 P3)",
+    `${BLOCK_P0}\n\nTOTAL: 0 findings (0 P0, 0 P1, 0 P2, 0 P3)`,
+  ];
+  for (const text of refusals) {
+    const r = parseDesignFindings(text);
+    assert.equal("findings" in r, false, JSON.stringify(text));
+    assert.equal(
+      typeof (/** @type {{error?: unknown}} */ (r).error),
+      "string",
+      JSON.stringify(text),
+    );
+  }
+});
+
+test("empty text is refused", () => {
+  assertRefusal(parseDesignFindings(""), /empty/);
+  assertRefusal(parseDesignFindings("  \n\t\n"), /empty/);
+});
+
+test("no TOTAL line is refused with the count found", () => {
+  assertRefusal(parseDesignFindings(`${BLOCK_P0}\n`), /TOTAL.*found 0/);
+});
+
+test("two TOTAL lines are refused", () => {
+  assertRefusal(parseDesignFindings(`${ZERO}\n${ZERO}`), /exactly one.*found 2/);
+});
+
+test("a malformed TOTAL line is refused and quoted back", () => {
+  assertRefusal(
+    parseDesignFindings(`${BLOCK_P0}\n\nTOTAL: 1 findings (1 P0, 0 P1, 0 P2)`),
+    /found "TOTAL: 1 findings \(1 P0, 0 P1, 0 P2\)"/,
+  );
+});
+
+test("a block count that differs from the TOTAL is refused with both numbers", () => {
+  assertRefusal(
+    parseDesignFindings(`${BLOCK_P0}\n\nTOTAL: 2 findings (1 P0, 0 P1, 1 P2, 0 P3)`),
+    /expected 2 finding blocks.*found 1/,
+  );
+});
+
+test("per-severity counts that differ from the TOTAL are refused with both lists", () => {
+  assertRefusal(
+    parseDesignFindings(`${BLOCK_P0}\n\nTOTAL: 1 finding (0 P0, 1 P1, 0 P2, 0 P3)`),
+    /expected 0 P0, 1 P1, 0 P2, 0 P3.*found 1 P0, 0 P1, 0 P2, 0 P3/,
+  );
+});
+
+test("a block with no severity is refused", () => {
+  assertRefusal(
+    parseDesignFindings(
+      "## Missing severity\n- what: x\n\nTOTAL: 1 finding (1 P0, 0 P1, 0 P2, 0 P3)",
+    ),
+    /block 1.*found "## Missing severity"/,
+  );
+});
+
+test("a [P4] block is refused", () => {
+  assertRefusal(
+    parseDesignFindings("## [P4] Too low\n- what: x\n\nTOTAL: 1 finding (1 P0, 0 P1, 0 P2, 0 P3)"),
+    /block 1.*found "## \[P4\] Too low"/,
+  );
+});
+
+test("a block after the TOTAL line is refused (a P0 is never dropped)", () => {
+  const text =
+    "TOTAL: 0 findings (0 P0, 0 P1, 0 P2, 0 P3)\n\n## [P0] Approval bypass\n- where: design\n- what: w\n- why: y\n- fix: f\n";
+  assertRefusal(parseDesignFindings(text), /TOTAL line to be the last line; found text after it/);
+});
+
+test("any text after the TOTAL line is refused; blank lines after it are fine", () => {
+  assertRefusal(parseDesignFindings(`${ZERO}\nThanks.\n`), /last line; found text after it/);
+  assert.deepEqual(parseDesignFindings(`${ZERO}\n\n  \n`), { findings: [] });
+});
+
+test("a `## ` line and a TOTAL line inside a fenced block are text of the block", () => {
+  for (const fence of ["```", "~~~"]) {
+    const block = `${BLOCK_P2}\n${fence}js\n## [P0] not a block\nTOTAL: 9 findings (9 P0, 0 P1, 0 P2, 0 P3)\n${fence}`;
+    const r = parseDesignFindings(`${block}\n\nTOTAL: 1 finding (0 P0, 0 P1, 1 P2, 0 P3)\n`);
+    assert.deepEqual(
+      r,
+      {
+        findings: [
+          { id: "F1", severity: "P2", title: "Slice numbers are not checked", text: block },
+        ],
+      },
+      fence,
+    );
+  }
+});
+
+test("an unclosed fence is refused", () => {
+  assertRefusal(
+    parseDesignFindings(`${BLOCK_P0}\n\`\`\`\ncode\n\nTOTAL: 1 finding (1 P0, 0 P1, 0 P2, 0 P3)\n`),
+    /unclosed/,
+  );
+});
+
+const BLOCK_P1 = `## [P1] Approval bypass
+- where: design:1
+- what: Approval is omitted.
+- why: Build begins without consent.
+- fix: Require approval.`;
+
+const TOTAL_P1 = "TOTAL: 1 findings (0 P0, 1 P1, 0 P2, 0 P3)";
+
+/** @param {string} block @param {string} total */
+function assertOneP1(block, total = TOTAL_P1) {
+  assert.deepEqual(parseDesignFindings(`${block}\n\n${total}\n`), {
+    findings: [{ id: "F1", severity: "P1", title: "Approval bypass", text: block }],
+  });
+}
+
+test("a shorter fence inside a longer one does not close it: a real block is still counted", () => {
+  const nested = "````text\n```\n````";
+  const text = `${nested}\n## [P0] Approval bypass\n- where: design:1\n- what: Approval is omitted.\n- why: Build begins without consent.\n- fix: Require approval.\n${nested}\nTOTAL: 0 findings (0 P0, 0 P1, 0 P2, 0 P3)`;
+  assertRefusal(parseDesignFindings(text), /expected 0 finding blocks.*found 1/);
+});
+
+test("a closing fence followed by a tab closes it: a real block after it is still counted", () => {
+  const p0 =
+    "## [P0] Approval bypass\n- where: design:1\n- what: Approval is omitted.\n- why: Build begins without consent.\n- fix: Require approval.";
+  const total = "TOTAL: 0 findings (0 P0, 0 P1, 0 P2, 0 P3)";
+  // The second fence is one line: read wrongly, it closes the first and hides the block.
+  assertRefusal(parseDesignFindings(`\`\`\`\ncode\n\`\`\`\t\n${p0}\n\`\`\`\n${total}`), /unclosed/);
+  assertRefusal(
+    parseDesignFindings(`\`\`\`\ncode\n\`\`\`\t \n${p0}\n\`\`\`\ncode\n\`\`\`\n${total}`),
+    /expected 0 finding blocks.*found 1/,
+  );
+});
+
+test("a four-backtick fence holding a three-backtick line is closed by four backticks", () => {
+  assertOneP1(`${BLOCK_P1}\n\`\`\`\`text\n\`\`\`\n\`\`\`\``);
+});
+
+test("a closing fence longer than the opening one closes it", () => {
+  assertOneP1(`${BLOCK_P1}\n\`\`\`\n## [P0] not a block\n\`\`\`\`\``);
+});
+
+test("a closing fence shorter than the opening one does not close it", () => {
+  assertRefusal(
+    parseDesignFindings(`${BLOCK_P1}\n\`\`\`\`\ncode\n\`\`\`\n\n${TOTAL_P1}\n`),
+    /unclosed/,
+  );
+});
+
+test("a tilde line does not close a backtick fence, nor a backtick line a tilde fence", () => {
+  assertRefusal(parseDesignFindings(`${BLOCK_P1}\n\`\`\`\ncode\n~~~\n\n${TOTAL_P1}\n`), /unclosed/);
+  assertRefusal(parseDesignFindings(`${BLOCK_P1}\n~~~\ncode\n\`\`\`\n\n${TOTAL_P1}\n`), /unclosed/);
+});
+
+test("a closing fence with an info string after it does not close", () => {
+  assertRefusal(
+    parseDesignFindings(`${BLOCK_P1}\n\`\`\`\ncode\n\`\`\`js\n\n${TOTAL_P1}\n`),
+    /unclosed/,
+  );
+});
+
+test("a fence indented by three spaces is a fence; by four it is not", () => {
+  assertOneP1(`${BLOCK_P1}\n   \`\`\`\n## [P0] not a block\n   \`\`\``);
+  assertRefusal(
+    parseDesignFindings(`${BLOCK_P1}\n    \`\`\`\n## [P0] a block\n    \`\`\`\n\n${TOTAL_P1}\n`),
+    /expected 1 finding blocks.*found 2/,
+  );
+});
+
+test("a backtick fence whose info string holds a backtick is plain text, not a fence", () => {
+  assertRefusal(
+    parseDesignFindings(`${BLOCK_P1}\n\`\`\`a\`b\n## [P0] a block\n\n${TOTAL_P1}\n`),
+    /expected 1 finding blocks.*found 2/,
+  );
+});
+
+test("a TOTAL of 0 while blocks exist is refused", () => {
+  assertRefusal(
+    parseDesignFindings(`${BLOCK_P0}\n\nTOTAL: 0 findings (0 P0, 0 P1, 0 P2, 0 P3)`),
+    /expected 0 finding blocks.*found 1/,
+  );
+});

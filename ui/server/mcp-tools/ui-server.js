@@ -4,6 +4,7 @@
 // session.js, so that file stays under its line cap and the tool list has one obvious home.
 import { createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
 import { makeFormTool } from "./form-tool.js";
+import { makeDesignTool } from "./design-tool.js";
 import { makeTaskTool } from "./task-tool.js";
 import { makeAskTool } from "./ask-tool.js";
 import { makePromoteTool } from "./promote-tool.js";
@@ -36,6 +37,7 @@ export function buildUiServer({ waitFor, formAgentQueue, send, hermesPush, disar
     version: "0.1.0",
     tools: [
       makeFormTool(waitFor, formAgentQueue, log),
+      makeDesignTool(waitFor, log),
       makeTaskTool(send),
       makeAskTool(send, log),
       makePromoteTool(send),

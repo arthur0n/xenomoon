@@ -1,0 +1,314 @@
+// The design attack's link to the board (#113, plan row 6): the Codex tool, called with
+// kind:"adversarial-review" + design + issue, checks BEFORE the run that the result can be saved
+// and saves the findings on the issue's flow task AFTER a good run. Everything goes through the
+// tool handler with a STUB companion (no Codex CLI, no network); a refusal is asserted as the
+// text, the stub never spawned, and the tasks file byte-for-byte unchanged.
+import { test, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+const TMP = mkdtempSync(path.join(tmpdir(), "xeno-design-attack-"));
+const STUB = path.join(TMP, "stub-companion.mjs");
+const SPAWNS = path.join(TMP, "spawns.txt");
+const TASKS = path.join(TMP, ".xenomoon", "tasks.json");
+process.env.XENOMOON_DOMAIN = "webapp";
+process.env.GAME_DIR = TMP;
+process.env.CODEX_ENABLED = "true";
+process.env.CODEX_COMPANION = STUB;
+const { makeCodexTool } = await import("./codex-tool.js");
+const { makeTaskTool } = await import("./task-tool.js");
+const { saveDesignAttack } = await import("./design-attack.js");
+const store = await import("../features/tasks/tasks-store.js");
+const { approve, checkDesign } = await import("../features/tasks/design-record.js");
+
+const TWO =
+  'Checked every claim in the design.\n\n## [P0] Approval is stored before the owner answers\n- where: a.js:1\n- what: w\n- why: y\n- fix: f\n\n## [P2] Slice numbers are not checked\n- where: design: "x"\n- what: w\n- why: y\n- fix: f\n\nTOTAL: 2 findings (1 P0, 0 P1, 1 P2, 0 P3)\n';
+const ZERO =
+  "Nothing found: I checked every claim the design makes.\n\nTOTAL: 0 findings (0 P0, 0 P1, 0 P2, 0 P3)\n";
+const BAD = TWO.split("\n\n## [P2]")[0] + "\n\nTOTAL: 3 findings (1 P0, 1 P1, 1 P2, 0 P3)\n";
+
+/** Install the stub: it counts its spawns in SPAWNS and prints the payload. One spawn per run.
+ * @param {string} rawOutput @param {number} [exitCode] @param {number} [delayMs] waits before printing */
+function installStub(rawOutput, exitCode = 0, delayMs = 0) {
+  writeFileSync(
+    STUB,
+    `import { appendFileSync } from "node:fs";\n` +
+      `appendFileSync(${JSON.stringify(SPAWNS)}, "x");\n` +
+      `await new Promise((r) => setTimeout(r, ${delayMs}));\n` +
+      `process.stdout.write(${JSON.stringify(JSON.stringify({ status: "completed", rawOutput }))});\n` +
+      `process.exit(${exitCode});\n`,
+    "utf8",
+  );
+}
+
+/** A stub that prints no JSON (the BROKEN TOOL path) and counts its spawn. */
+function installBrokenStub() {
+  writeFileSync(
+    STUB,
+    `import { appendFileSync } from "node:fs";\n` +
+      `appendFileSync(${JSON.stringify(SPAWNS)}, "x");\n` +
+      `process.stdout.write("not json");\nprocess.exit(1);\n`,
+    "utf8",
+  );
+}
+const spawns = () => (existsSync(SPAWNS) ? readFileSync(SPAWNS, "utf8").length : 0);
+
+beforeEach(() => {
+  rmSync(path.join(TMP, ".xenomoon"), { recursive: true, force: true });
+  rmSync(SPAWNS, { force: true });
+  process.env.CODEX_ENABLED = "true";
+  installStub(TWO);
+});
+
+/** @param {unknown} r @returns {string} */
+const textOf = (r) => /** @type {{ content: { text?: string }[] }} */ (r).content[0]?.text ?? "";
+
+/** One Codex tool call; optional keys are spread in because the SDK keeps them required.
+ * @param {{ kind?: "review" | "adversarial-review", design?: string, issue?: string | number }} input */
+async function codex(input) {
+  const t = makeCodexTool(() => undefined);
+  const res = await t.handler(
+    {
+      kind: undefined,
+      base: undefined,
+      scope: undefined,
+      focus: undefined,
+      cwd: undefined,
+      effort: undefined,
+      design: undefined,
+      only: undefined,
+      issue: undefined,
+      ...input,
+    },
+    {},
+  );
+  return textOf(res);
+}
+
+const tasks = makeTaskTool(() => undefined);
+/** Move an issue with op flow. @param {number} issue @param {"direction" | "design" | "waiting-owner"} [to] */
+async function flow(issue, to) {
+  const out = textOf(
+    await tasks.handler(
+      {
+        op: "flow",
+        issue,
+        to,
+        title: undefined,
+        owner: undefined,
+        note: undefined,
+        tasks: undefined,
+        id: undefined,
+        status: undefined,
+        _by: "main",
+        slice: undefined,
+      },
+      {},
+    ),
+  );
+  assert.doesNotMatch(out, /refused/, out);
+}
+
+/** An approved Design on the issue. @param {number} issue @param {string} [at] */
+function approveDesign(issue, at = "2026-11-28T10:00:00Z") {
+  const checked = checkDesign({
+    lines: {
+      ui: "no change",
+      api: "no change",
+      server: "one function",
+      db: "no change",
+      external: "no change",
+      deploy: "no change",
+      test: "unit tests",
+      notDelivered: "none",
+    },
+    slices: [{ title: "First", text: "do one" }],
+  });
+  assert.ok(checked.design, checked.error);
+  const design = checked.design;
+  const res = store.writeFlowRecord(issue, (f) =>
+    approve(f, design, { slices: { 1: "approve" } }, at),
+  );
+  assert.ok("state" in res, "error" in res ? res.error : "");
+}
+
+/** The flow of the issue's task, from the board. */
+const flowOf = () => store.readTasks().find((x) => x.kind === "flow")?.flow;
+
+/** A refusal: the text, the stub never spawned, the file unchanged.
+ * @param {Parameters<typeof codex>[0]} input @param {RegExp} re */
+async function assertRefused(input, re) {
+  const before = existsSync(TASKS) ? readFileSync(TASKS, "utf8") : null;
+  const out = await codex(input);
+  assert.match(out, re);
+  assert.match(out, /Nothing was run\.[^\n]*$/);
+  assert.equal(spawns(), 0, "the runner was not called");
+  assert.equal(existsSync(TASKS) ? readFileSync(TASKS, "utf8") : null, before);
+}
+
+/** @type {Parameters<typeof codex>[0]} */
+const ATTACK = { kind: "adversarial-review", design: "the design", issue: 84 };
+
+test("before the run: an issue with no open flow task is refused", async () => {
+  await assertRefused(ATTACK, /#84 has no open flow task/);
+});
+
+test("before the run: an issue at another step is refused", async () => {
+  await flow(84, "direction");
+  await assertRefused(ATTACK, /#84 is at "direction", not "design"/);
+});
+
+test("before the run: an issue without an approved Design is refused", async () => {
+  await flow(84, "design");
+  await assertRefused(ATTACK, /#84 has no approved Design/);
+});
+
+test("before the run: an issue already attacked is refused with the count", async () => {
+  await flow(84, "design");
+  approveDesign(84);
+  assert.match(await codex(ATTACK), /saved for #84: 2 findings/);
+  rmSync(SPAWNS, { force: true });
+  await assertRefused(ATTACK, /already attacked \(2 findings\)/);
+});
+
+test("before the run: issue without design is refused", async () => {
+  await assertRefused(
+    { kind: "adversarial-review", issue: 84 },
+    /issue is read only by a design attack/,
+  );
+});
+
+test("after the run: two findings are saved with ids, severities, empty answers and the file", async () => {
+  await flow(84, "design");
+  approveDesign(84);
+  const out = await codex(ATTACK);
+  assert.match(out, /^saved for #84: 2 findings \(1 P0, 0 P1, 1 P2, 0 P3\)\./m);
+  const file = String(/full review: (.+)$/m.exec(out)?.[1]);
+  const attack = flowOf()?.attack;
+  assert.deepEqual(
+    attack?.findings.map((f) => [f.id, f.severity]),
+    [
+      ["F1", "P0"],
+      ["F2", "P2"],
+    ],
+  );
+  assert.deepEqual(attack?.answers, {});
+  assert.equal(attack?.file, file);
+  assert.equal(spawns(), 1);
+});
+
+test("after the run: zero findings saves an empty attack, not 'not saved'", async () => {
+  installStub(ZERO);
+  await flow(84, "design");
+  approveDesign(84);
+  const out = await codex(ATTACK);
+  assert.match(out, /saved for #84: 0 findings/);
+  assert.doesNotMatch(out, /NOT saved/);
+  assert.deepEqual(flowOf()?.attack?.findings, []);
+});
+
+test("after the run: a text the parser refuses saves nothing and names the parked file", async () => {
+  installStub(BAD);
+  await flow(84, "design");
+  approveDesign(84);
+  const out = await codex(ATTACK);
+  assert.match(out, /design attack NOT saved for #84/);
+  const file = String(/full review: (.+)$/m.exec(out)?.[1]);
+  assert.ok(out.includes(`Full text: ${file}`), "the note names the parked file");
+  assert.equal(flowOf()?.attack, undefined);
+});
+
+test("after the run: a degraded run (non-zero exit) saves nothing and says NOT saved", async () => {
+  installStub(TWO, 2);
+  await flow(84, "design");
+  approveDesign(84);
+  const out = await codex(ATTACK);
+  assert.match(out, /design attack NOT saved for #84: the run is DEGRADED \(exit 2\)/);
+  assert.equal(flowOf()?.attack, undefined);
+});
+
+test("nothing else changes: a design attack without issue has no note and leaves the file alone", async () => {
+  const none = await codex({ kind: "adversarial-review", design: "the design" });
+  assert.doesNotMatch(none, /saved for|NOT saved/);
+  assert.equal(existsSync(TASKS), false, "the tasks file was not created");
+  await flow(84, "design");
+  approveDesign(84);
+  const before = readFileSync(TASKS, "utf8");
+  const again = await codex({ kind: "adversarial-review", design: "the design" });
+  assert.doesNotMatch(again, /saved for|NOT saved/);
+  assert.equal(readFileSync(TASKS, "utf8"), before);
+});
+
+test("nothing else changes: kind review without issue is unaffected", async () => {
+  const out = await codex({ kind: "review" });
+  assert.doesNotMatch(out, /saved for|NOT saved/);
+  assert.equal(existsSync(TASKS), false);
+});
+
+test("saveDesignAttack: an issue that left Design after the check saves nothing and the note carries the error", async () => {
+  await flow(84, "design");
+  approveDesign(84);
+  await flow(84, "waiting-owner");
+  const before = readFileSync(TASKS, "utf8");
+  const note = saveDesignAttack(84, TWO, "/x/parked.md", "2026-11-28T11:00:00Z");
+  assert.match(note, /design attack NOT saved for #84: attack refused: #84 is at "waiting-owner"/);
+  assert.ok(note.includes("Full text: /x/parked.md"));
+  assert.equal(readFileSync(TASKS, "utf8"), before);
+});
+
+/** The id of the issue's open flow task. */
+const flowTaskId = () => store.readTasks().find((x) => x.kind === "flow")?.id;
+
+test("pinned: the flow task replaced while Codex ran saves nothing, and the note names the parked file", async () => {
+  installStub(TWO, 0, 400);
+  await flow(84, "design");
+  approveDesign(84);
+  const first = flowTaskId();
+  const running = codex(ATTACK);
+  // The owner removed the flow task (another task stays, so the new one gets a new id; ids are
+  // max+1, flow-task.js nextId). Design B is approved at the SAME time: only the id differs.
+  writeFileSync(TASKS, '[{"id":"t7","title":"other","owner":"agent","status":"done"}]\n');
+  await flow(84, "design");
+  approveDesign(84);
+  assert.notEqual(flowTaskId(), first, "a new flow task");
+  const out = await running;
+  assert.match(out, /design attack NOT saved for #84: the Design of #84 changed while Codex ran/);
+  const file = String(/full review: (.+)$/m.exec(out)?.[1]);
+  assert.ok(out.includes(`parked at ${file}`), "the note names the parked file");
+  assert.match(out, /run the attack again on the present Design/);
+  assert.equal(flowOf()?.attack, undefined, "nothing saved on the new task");
+});
+
+test("pinned: a new approval while Codex ran (same task) saves nothing", async () => {
+  installStub(TWO, 0, 400);
+  await flow(84, "design");
+  approveDesign(84);
+  const running = codex(ATTACK);
+  approveDesign(84, "2026-11-28T10:30:00Z");
+  const out = await running;
+  assert.match(out, /design attack NOT saved for #84: the Design of #84 changed while Codex ran/);
+  assert.equal(flowOf()?.attack, undefined);
+});
+
+test("in flight: a second attack on the same issue is refused while one runs; the runner runs once", async () => {
+  installStub(TWO, 0, 400);
+  await flow(84, "design");
+  approveDesign(84);
+  const running = codex(ATTACK);
+  const second = await codex(ATTACK);
+  assert.match(second, /a design attack on #84 is already running\. Nothing was run\./);
+  assert.match(await running, /saved for #84: 2 findings/);
+  assert.equal(spawns(), 1, "the runner was called once in total");
+});
+
+test("in flight: the guard is released after a run that fails, so a later attack starts", async () => {
+  installBrokenStub();
+  await flow(84, "design");
+  approveDesign(84);
+  assert.match(await codex(ATTACK), /BROKEN TOOL/);
+  installStub(TWO);
+  assert.match(await codex(ATTACK), /saved for #84: 2 findings/);
+  assert.equal(spawns(), 2);
+});

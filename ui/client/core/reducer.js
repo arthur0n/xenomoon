@@ -42,6 +42,7 @@ export function reduce(s, msg) {
       return { ...s, chat: [...s.chat, { kind: "banner", text: msg.text }] };
     case "ask":
     case "form":
+    case "design":
     case "permission":
       // De-dupe on id: a re-attaching client gets its open cards replayed (replayPending), which
       // would otherwise double-append one already in the store on an in-page reconnect.
@@ -226,11 +227,12 @@ function lastFreeUserItem(items, text, used) {
   return -1;
 }
 
-/** @param {Extract<ServerMsg, { type: "ask" | "form" | "permission" }>} msg @returns {Approval} */
+/** @param {Extract<ServerMsg, { type: "ask" | "form" | "design" | "permission" }>} msg @returns {Approval} */
 function toApproval(msg) {
   if (msg.type === "ask")
     return { id: msg.id, kind: "ask", agent: msg.agent, questions: msg.input?.questions };
   if (msg.type === "form") return { id: msg.id, kind: "form", agent: msg.agent, form: msg.input };
+  if (msg.type === "design") return { id: msg.id, kind: "design", agent: msg.agent };
   return {
     id: msg.id,
     kind: "permission",

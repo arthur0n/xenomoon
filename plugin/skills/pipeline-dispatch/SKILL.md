@@ -62,8 +62,10 @@ which was reviewed).
 - **The re-check after a fix** → `kind:"audit"` with `only`: the open findings, the fix and the
   callers of what it changed. `only` is a restrictive scope: nothing outside it is read or reported.
 - **The attack on the design** → `kind:"adversarial-review"` with `design`: the text of the
-  confirmed design, as the `senior-analyst` wrote it on the issue. No file in the tree is needed.
-  Not run for a design in the short form (`design.md`).
+  approved design, as the `senior-analyst` wrote it on the issue, and `issue`: the number of the
+  issue, so the tool saves the findings for the second screen. No file in the tree is needed.
+  You show both owner screens of the Design with `mcp__ui__design` (`op: "design"`, then
+  `op: "findings"`); the analyst has no screen tool (`design.md`).
 - `kind:"review"` ignores `focus`: not used by the flow.
 
 **Receipts.** One that opens `PARTIAL —` is not a verdict yet: dispatch `xenomoon:handoff-summarizer`

@@ -16,8 +16,10 @@ export function agentChip(agent) {
     : null;
 }
 
-/** @type {Map<number, { chatCard: HTMLElement, panelCard: HTMLElement }>} */
-const pendingCards = new Map(); // id -> { chatCard, panelCard }
+/** `content`: an optional stable text of what the card shows, so a request that comes back under
+ * the same id can be told apart from a replay (server ids restart from 1 after a restart).
+ * @type {Map<number, { chatCard: HTMLElement, panelCard: HTMLElement, content?: string }>} */
+const pendingCards = new Map(); // id -> { chatCard, panelCard, content? }
 
 const updateBadges = () => {
   const n = pendingCards.size;
@@ -26,6 +28,21 @@ const updateBadges = () => {
   $("approvals-pill").style.display = n ? "" : "none";
   $("approvals-empty").style.display = n ? "none" : "";
 };
+
+/** True while the card for `id` is drawn and not yet settled (a replayed request must not draw a
+ * second one). @param {number} id */
+export const isPending = (id) => pendingCards.has(id);
+
+/** The content text kept with the pending card of `id` (undefined when none was kept).
+ * @param {number} id */
+export const pendingContent = (id) => pendingCards.get(id)?.content;
+
+/** Keep `content` with the pending card of `id`; nothing happens when no card is pending.
+ * @param {number} id @param {string} content */
+export function setPendingContent(id, content) {
+  const p = pendingCards.get(id);
+  if (p) p.content = content;
+}
 
 /** @param {number} id @param {HTMLElement} chatCard @param {HTMLElement} panelCard */
 export function registerPending(id, chatCard, panelCard) {

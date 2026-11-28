@@ -24,6 +24,7 @@ import { z } from "zod";
 import { getCodexConfig, CODEX_COMPANION, PROJECT_DIR } from "../core/config.js";
 import { checkCodex } from "../integrations/codex/codex-check.js";
 import { parseJSON } from "../../lib/json.js";
+import { attackEnd, attackStart, designAttackNote } from "./design-attack.js";
 
 /** @typedef {(obj: import("../../lib/types.js").OutMsg) => void} Send */
 
@@ -590,6 +591,12 @@ const CODEX_SCHEMA = {
     .describe(
       "audit only: a RESTRICTIVE scope for a re-check after a fix, e.g. 'the fix for finding 2 and the callers of what it changed'. Codex reads and reports only that; findings outside it are not reported. Empty counts as absent.",
     ),
+  issue: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe(
+      "design attack only: the issue whose approved Design is attacked; the findings are saved on it for the owner's findings screen",
+    ),
 };
 
 /** Build the Codex review tool. @param {Send} send */
@@ -611,60 +618,66 @@ export function makeCodexTool(send) {
     CODEX_SCHEMA,
     async (input) => {
       const kind = input.kind ?? "review";
-      const refused = fieldRefusal(kind, input);
-      if (refused) return ok(refused);
-      const blocked = unavailable();
-      if (blocked) return ok(blocked);
-
-      const { mode, capMs, verb } = runPlan(kind, input);
-      const tree = resolveTree(input);
-      if ("error" in tree) return ok(tree.error);
-      const runId = `codex-${Date.now()}`;
-      relay(send, "start", `${mode}${input.base ? ` vs ${input.base}` : ""}`, runId);
-
-      /** @type {{ code: number, stdout: string, stderr: string }} */
-      let run;
+      // A string is a refusal; a design attack's pin holds its issue as running until `finally`.
+      const pin = fieldRefusal(kind, input) ?? attackStart(input);
+      if (typeof pin === "string") return ok(pin);
       try {
-        run = await runCompanion(companionArgs(mode, input, tree.dir), send, runId, {
-          cwd: tree.dir,
-          capMs,
-          verb,
-        });
-      } catch (err) {
-        readiness = null;
-        const msg = err instanceof Error ? err.message : String(err);
-        relay(send, "done", msg, runId);
-        return ok(
-          `Codex review did not complete: ${msg} This is a BROKEN TOOL, not a clean review — ` +
-            "read it, surface it to the human with the likely fix (`codex login`, or " +
-            "`npm run codex:check`), and do not re-dispatch until the cause is confirmed fixed.",
-        );
-      }
+        const blocked = unavailable();
+        if (blocked) return ok(blocked);
 
-      const payload = readPayload(run.stdout);
-      if (!payload) {
-        readiness = null;
-        relay(send, "done", `exited ${run.code} with no JSON`, runId);
-        const detail = (run.stderr || run.stdout).trim().slice(0, 800);
-        return ok(
-          `Codex exited ${run.code} without JSON output. This is a BROKEN TOOL, not a review — ` +
-            `surface it to the human.\n${detail}`,
-        );
-      }
-      if (run.code !== 0) readiness = null;
+        const { mode, capMs, verb } = runPlan(kind, input);
+        const tree = resolveTree(input);
+        if ("error" in tree) return ok(tree.error);
+        const runId = `codex-${Date.now()}`;
+        relay(send, "start", `${mode}${input.base ? ` vs ${input.base}` : ""}`, runId);
 
-      const file = parkFullReview(mode, payload);
-      relay(send, "done", `${mode} finished (exit ${run.code})`, runId);
-      return ok(
-        [
-          degradedPrefix(run),
-          `tree: ${tree.label}`,
-          receiptBody(mode, payload, file),
-          ...traceLines(payload),
-        ]
-          .filter(Boolean)
-          .join("\n"),
-      );
+        /** @type {{ code: number, stdout: string, stderr: string }} */
+        let run;
+        try {
+          run = await runCompanion(companionArgs(mode, input, tree.dir), send, runId, {
+            cwd: tree.dir,
+            capMs,
+            verb,
+          });
+        } catch (err) {
+          readiness = null;
+          const msg = err instanceof Error ? err.message : String(err);
+          relay(send, "done", msg, runId);
+          return ok(
+            `Codex review did not complete: ${msg} This is a BROKEN TOOL, not a clean review — ` +
+              "read it, surface it to the human with the likely fix (`codex login`, or " +
+              "`npm run codex:check`), and do not re-dispatch until the cause is confirmed fixed.",
+          );
+        }
+
+        const payload = readPayload(run.stdout);
+        if (!payload) {
+          readiness = null;
+          relay(send, "done", `exited ${run.code} with no JSON`, runId);
+          const detail = (run.stderr || run.stdout).trim().slice(0, 800);
+          return ok(
+            `Codex exited ${run.code} without JSON output. This is a BROKEN TOOL, not a review — ` +
+              `surface it to the human.\n${detail}`,
+          );
+        }
+        if (run.code !== 0) readiness = null;
+
+        const file = parkFullReview(mode, payload);
+        relay(send, "done", `${mode} finished (exit ${run.code})`, runId);
+        return ok(
+          [
+            degradedPrefix(run),
+            `tree: ${tree.label}`,
+            receiptBody(mode, payload, file),
+            ...traceLines(payload),
+            designAttackNote(mode, pin, run.code, payload.rawOutput ?? "", file),
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        );
+      } finally {
+        attackEnd(pin);
+      }
     },
   );
 }

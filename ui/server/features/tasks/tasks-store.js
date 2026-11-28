@@ -8,9 +8,12 @@ import path from "node:path";
 import { parseJSON } from "../../../lib/json.js";
 import { projectTasksFile } from "../../../lib/project-paths.js";
 import { PROJECT_DIR } from "../../core/config.js";
-import { OWNERS, STATUSES, isOpenFlow, makeTask, setFlow } from "./flow-task.js";
+import { canonicalIssue, fromLegacyTitle } from "./flow-machine.js";
+import { OWNERS, STATUSES, findOpenFlow, isOpenFlow, makeTask, setFlow } from "./flow-task.js";
+import { markSlice, sliceLine } from "./design-record.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
+/** @typedef {import("../../../lib/types.js").FlowState} FlowState */
 
 /** @returns {string} */
 const tasksPath = () => projectTasksFile(PROJECT_DIR);
@@ -83,13 +86,14 @@ function flowGuard(list, op, origin) {
  * waiting state IS written). `info` is op "flow"'s status line. Every board mutation
  * path (tasks tool, browser task_update) goes through here, so the flow-task guard
  * lives here and nowhere else.
- * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, answer?: string, issue?: string | number, to?: string, tasks?: Array<{ title?: string, owner?: string, note?: string }> }} op
+ * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, answer?: string, issue?: string | number, to?: string, slice?: number, tasks?: Array<{ title?: string, owner?: string, note?: string }> }} op
  * @param {string} now
  * @param {OpOrigin} [origin] default: not the owner
  * @returns {{ list: Task[], error?: string, info?: string }}
  */
 export function applyTaskOp(op, now, origin = {}) {
   let list = readTasks();
+  if (op.slice != null) return sliceOp(list, op);
   if (op.op === "flow") {
     const res = setFlow(list, op, now);
     if (res.list !== list) writeTasks(res.list);
@@ -135,6 +139,58 @@ export function applyTaskOp(op, now, origin = {}) {
   }
   writeTasks(list);
   return { list };
+}
+
+/**
+ * The one writer of `flow.design` and `flow.attack`: reads the list, hands the FlowState of
+ * the issue's OPEN flow task to `fn` (a design-record.js function), and on `{ state }` writes
+ * that task back with `flow: state`, every other field untouched. On `{ error }`, or when the
+ * issue has no open flow task, nothing is written.
+ * @param {string | number} issue @param {(flow: FlowState) => { state?: FlowState, error?: string }} fn
+ * @returns {{ state: FlowState, list: Task[] } | { error: string }} */
+export function writeFlowRecord(issue, fn) {
+  const list = readTasks();
+  const key = canonicalIssue(issue);
+  const open = key ? findOpenFlow(list, key) : undefined;
+  const current = open && (open.flow ?? fromLegacyTitle(open.title));
+  if (!open || !current)
+    return {
+      error: `#${issue} has no open flow task: start the flow of the issue first, with the tasks tool op "flow" ({op:"flow", issue:${key ?? issue}}).`,
+    };
+  const res = fn(current);
+  if (!res.state) return { error: res.error ?? `#${key} was not changed: no state came back.` };
+  const state = res.state;
+  const next = list.map((t) => (t.id === open.id ? { ...t, flow: state } : t));
+  writeTasks(next);
+  return { state, list: next };
+}
+
+/**
+ * Op "flow" with `slice`: marks slice n of the issue finished through writeFlowRecord +
+ * markSlice (their refusals pass through unchanged). Refused, with nothing written, when
+ * the op is not "flow", when `to` comes too, or when `slice` is not a positive integer.
+ * @param {Task[]} list @param {{ op: string, issue?: string | number, to?: string, slice?: number }} op
+ * @returns {{ list: Task[], error?: string, info?: string }} */
+function sliceOp(list, op) {
+  const n = op.slice;
+  if (op.op !== "flow")
+    return {
+      list,
+      error: `op "${op.op}" refused: "slice" belongs to op "flow" only ({op:"flow", issue:84, slice:2}).`,
+    };
+  if (op.to != null)
+    return {
+      list,
+      error: `op "flow" refused: one call moves the issue OR marks a slice: send them as two calls.`,
+    };
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 1)
+    return {
+      list,
+      error: `op "flow" refused: slice "${n}" is not a positive integer. Send the slice number, e.g. slice:2.`,
+    };
+  const res = writeFlowRecord(op.issue ?? "", (flow) => markSlice(flow, n));
+  if ("error" in res) return { list, error: res.error };
+  return { list: res.list, info: sliceLine(res.state, n) };
 }
 
 /** The one open objective, if the session has one. @param {Task[]} list @returns {Task | undefined} */

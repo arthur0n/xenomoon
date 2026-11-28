@@ -70,6 +70,7 @@ async function run(input, send) {
       effort: undefined,
       design: undefined,
       only: undefined,
+      issue: undefined,
       ...input,
     },
     {},

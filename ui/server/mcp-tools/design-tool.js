@@ -1,0 +1,308 @@
+// Design tool (issue #113): shows the owner the fixed-shape Design screen and the screen of
+// Codex's findings on it, blocks until he answers, and writes his answers through the one
+// writer of the flow record (tasks-store.js writeFlowRecord). Main session only.
+import { tool } from "@anthropic-ai/claude-agent-sdk";
+import { z } from "zod";
+import { refuseQuestion } from "./question-gate.js";
+import { readTasks, writeFlowRecord } from "../features/tasks/tasks-store.js";
+import { findOpenFlow } from "../features/tasks/flow-task.js";
+import { canonicalIssue, fromLegacyTitle } from "../features/tasks/flow-machine.js";
+import {
+  DESIGN_LINES,
+  answerFindings,
+  approve,
+  checkDesign,
+  designReady,
+  isLoss,
+} from "../features/tasks/design-record.js";
+import { DESIGN_TOOL } from "../core/config.js";
+
+/** @typedef {import("../../lib/types.js").FlowState} FlowState */
+/** @typedef {import("../../lib/types.js").DesignFinding} DesignFinding */
+/** @typedef {import("../../lib/types.js").DesignScreen} DesignScreen */
+/** @typedef {import("../../lib/types.js").Reply} Reply */
+/** @typedef {import("../../lib/types.js").WaitFor} WaitFor */
+/** @typedef {import("../features/tasks/design-record.js").Design} Design */
+/** @typedef {{ content: { type: "text", text: string }[], isError?: true }} Result */
+/** @typedef {{ id: string, wrong: string, happens: string, suggests: string }} FindingInput */
+
+const AGENT = "main";
+const TOOL_NAME = DESIGN_TOOL;
+
+/** @type {Readonly<Record<DesignFinding["severity"], "must fix" | "should fix" | "small">>} */
+const SERIOUS = Object.freeze({ P0: "must fix", P1: "must fix", P2: "should fix", P3: "small" });
+
+/** @param {string} text @returns {Result} */
+const ok = (text) => ({ content: [{ type: "text", text }] });
+/** @param {string} text @returns {Result} */
+const refuse = (text) => ({ content: [{ type: "text", text }], isError: true });
+/** @param {unknown} v */
+const clean = (v) => (typeof v === "string" ? v.trim() : "");
+/** @param {string[]} ids */
+const list = (ids) => ids.join(", ") || "none";
+
+/**
+ * The open flow of the issue when it is at Design, else why not.
+ * @param {string | number} issue @param {string} what the op, for the refusal text
+ * @returns {{ key: string, flow: FlowState } | { error: string }} */
+function flowAtDesign(issue, what) {
+  const key = canonicalIssue(issue);
+  if (!key)
+    return {
+      error: `${what} refused: issue "${issue}" is not a number. Send the issue as a number, e.g. 84.`,
+    };
+  const open = findOpenFlow(readTasks(), key);
+  const flow = open && (open.flow ?? fromLegacyTitle(open.title));
+  if (!flow)
+    return {
+      error: `${what} refused: #${key} has no open flow task. Start the flow of the issue first, with the tasks tool ({op:"flow", issue:${key}}).`,
+    };
+  if (flow.at !== "design")
+    return {
+      error: `${what} refused: #${key} is at "${flow.at}", not "design". The Design screens are shown only at the Design step: move the issue to Design with the tasks tool ({op:"flow", issue:${key}, to:"design"}) when the flow allows it, then show the screen.`,
+    };
+  return { key, flow };
+}
+
+/**
+ * True when `given` answers every id with one of `allowed`, and names no other id.
+ * @param {unknown} given @param {string[]} ids @param {string[]} allowed */
+function answersExactly(given, ids, allowed) {
+  if (!given || typeof given !== "object" || Array.isArray(given)) return false;
+  const map = /** @type {Record<string, unknown>} */ (given);
+  const keys = Object.keys(map);
+  return (
+    keys.length === ids.length &&
+    ids.every((id) => Object.hasOwn(map, id) && allowed.includes(String(map[id])))
+  );
+}
+
+/** The line that says what comes after the Design step's last write. @param {FlowState} flow */
+function readyLine(flow) {
+  const r = designReady(flow);
+  return r.ready
+    ? `#${flow.issue} is ready: move it to Plan with the tasks tool ({op:"flow", issue:${flow.issue}, to:"plan"}).`
+    : `#${flow.issue} is not ready to leave Design: ${r.missing}`;
+}
+
+/** @param {Reply | undefined} reply */
+const changeText = (reply) => clean(reply?.values?.change);
+
+/**
+ * Op "design": check the Design, show it, write the owner's approval.
+ * @param {WaitFor} waitFor
+ * @param {{ issue: string | number, title?: string, lines?: Record<string, string | undefined>, slices?: Array<{ title: string, text: string }> }} args
+ * @returns {Promise<Result>} */
+async function showDesign(waitFor, { issue, title, lines, slices }) {
+  const at = flowAtDesign(issue, "design");
+  if ("error" in at) return refuse(at.error);
+  const checked = checkDesign({ lines, slices });
+  if (!checked.design) return refuse(`design refused: ${checked.error}`);
+  const design = checked.design;
+  /** @type {DesignScreen} */
+  const input = {
+    screen: "design",
+    issue: at.key,
+    title: clean(title) || `Design of #${at.key}`,
+    lines: DESIGN_LINES.map(({ id, label }) => ({ id, label, text: design.lines[id] })),
+    slices: design.slices.map(({ n, title: t, text }) => ({ n, title: t, text })),
+    loss: isLoss(design.lines.notDelivered),
+  };
+  const reply = await waitFor("design", { input, agent: AGENT });
+  return designReply(at.key, design, reply);
+}
+
+/**
+ * The owner's reply on the Design screen. Writes only on a complete all-"approve" answer.
+ * @param {string} key @param {Design} design @param {Reply | undefined} reply
+ * @returns {Result} */
+function designReply(key, design, reply) {
+  if (reply?.cancelled)
+    return ok(
+      `The owner closed the screen: the Design of #${key} is NOT approved. Show it again when he is back.`,
+    );
+  const ids = design.slices.map((s) => String(s.n));
+  const given = /** @type {Record<string, string>} */ (reply?.values?.slices);
+  if (!answersExactly(given, ids, ["approve", "change"]))
+    return refuse(
+      `The answer on the Design of #${key} was incomplete (every slice needs "approve" or "change"): nothing was written. Show the screen again.`,
+    );
+  const changed = ids.filter((id) => given[id] === "change");
+  if (changed.length > 0)
+    return ok(
+      `The Design of #${key} is NOT approved: the owner asked to change slice ${list(changed)}. His words: ${changeText(reply) || "(none)"}`,
+    );
+  const answer = { slices: /** @type {Record<string, "approve">} */ (given) };
+  if (reply?.values?.loss === "accept") Object.assign(answer, { loss: "accept" });
+  const now = new Date().toISOString();
+  const res = writeFlowRecord(key, (flow) => approve(flow, design, answer, now));
+  if ("error" in res) return refuse(res.error);
+  const slices = design.slices.map((s) => `${s.n}. ${s.title}`).join("; ");
+  const next = res.state.attack
+    ? readyLine(res.state)
+    : `Next: run the Codex design attack with this issue number (${key}).`;
+  return ok(`The Design of #${key} is approved. Slices: ${slices}. ${next}`);
+}
+
+/**
+ * Why the caller's findings do not match the saved attack, or undefined.
+ * @param {DesignFinding[]} saved @param {FindingInput[] | undefined} given
+ * @returns {string | undefined} */
+function findingsMismatch(saved, given) {
+  const rows = Array.isArray(given) ? given : [];
+  const ids = saved.map((f) => f.id);
+  const sent = rows.map((f) => String(f?.id ?? ""));
+  const missing = ids.filter((id) => !sent.includes(id));
+  const unknown = sent.filter((id) => !ids.includes(id));
+  const twice = sent.filter((id, i) => sent.indexOf(id) !== i);
+  const blank = rows
+    .filter((f) => !clean(f?.wrong) || !clean(f?.happens) || !clean(f?.suggests))
+    .map((f) => String(f?.id ?? ""));
+  const parts = [
+    missing.length ? `missing: ${list(missing)}` : "",
+    unknown.length ? `not in the saved attack: ${list(unknown)}` : "",
+    twice.length ? `sent more than once: ${list(twice)}` : "",
+    blank.length ? `a blank sentence in: ${list(blank)}` : "",
+  ].filter(Boolean);
+  if (parts.length === 0) return undefined;
+  return `findings refused: ${parts.join("; ")}. Send each finding of the saved attack (${list(ids)}) once, with three plain sentences: wrong, happens, suggests.`;
+}
+
+/**
+ * Op "findings": show Codex's findings in plain words, write the owner's answer on each.
+ * @param {WaitFor} waitFor
+ * @param {{ issue: string | number, title?: string, findings?: FindingInput[] }} args
+ * @returns {Promise<Result>} */
+async function showFindings(waitFor, { issue, title, findings }) {
+  const at = flowAtDesign(issue, "findings");
+  if ("error" in at) return refuse(at.error);
+  const attack = at.flow.attack;
+  if (!attack)
+    return refuse(
+      `findings refused: #${at.key} has no saved attack. Run the Codex design attack with the issue number (${at.key}) first.`,
+    );
+  const mismatch = findingsMismatch(attack.findings, findings);
+  if (mismatch) return refuse(mismatch);
+  const byId = new Map((findings ?? []).map((f) => [String(f.id), f]));
+  /** @type {DesignScreen} */
+  const input = {
+    screen: "findings",
+    issue: at.key,
+    title: clean(title) || `Findings on the Design of #${at.key}`,
+    findings: attack.findings.map((f) => {
+      const g = /** @type {FindingInput} */ (byId.get(f.id));
+      return {
+        id: f.id,
+        serious: SERIOUS[f.severity] ?? "must fix",
+        wrong: clean(g.wrong),
+        happens: clean(g.happens),
+        suggests: clean(g.suggests),
+        original: f.text,
+      };
+    }),
+  };
+  const reply = await waitFor("design", { input, agent: AGENT });
+  return findingsReply(at.key, attack.findings, reply);
+}
+
+/**
+ * The owner's reply on the findings screen. Writes only on a complete answer.
+ * @param {string} key @param {DesignFinding[]} saved @param {Reply | undefined} reply
+ * @returns {Result} */
+function findingsReply(key, saved, reply) {
+  if (reply?.cancelled)
+    return ok(
+      `The owner closed the screen: the findings on #${key} are NOT answered. Show them again when he is back.`,
+    );
+  const ids = saved.map((f) => f.id);
+  const given = /** @type {Record<string, "change" | "leave">} */ (
+    reply?.values?.findings ?? (ids.length === 0 ? {} : undefined)
+  );
+  if (!answersExactly(given, ids, ["change", "leave"]))
+    return refuse(
+      `The answer on the findings of #${key} was incomplete (every finding needs "change" or "leave"): nothing was written. Show the screen again.`,
+    );
+  const now = new Date().toISOString();
+  const res = writeFlowRecord(key, (flow) => answerFindings(flow, given, now));
+  if ("error" in res) return refuse(res.error);
+  const change = ids.filter((id) => given[id] === "change");
+  const leave = ids.filter((id) => given[id] === "leave");
+  const words = change.length ? ` His words: ${changeText(reply) || "(none)"}` : "";
+  return ok(
+    `The owner answered the findings on #${key}. To change: ${list(change)}.${words} Left: ${list(leave)}. ${readyLine(res.state)}`,
+  );
+}
+
+const LINES = z
+  .object({
+    ui: z.string().optional(),
+    api: z.string().optional(),
+    server: z.string().optional(),
+    db: z.string().optional(),
+    external: z.string().optional(),
+    deploy: z.string().optional(),
+    test: z.string().optional().describe("Test and proof"),
+    notDelivered: z
+      .string()
+      .optional()
+      .describe('What the contract asked and this Design does not deliver, or "none"'),
+  })
+  .describe('The eight text lines; each says what changes there, or "no change"');
+
+const DESCRIPTION =
+  "FOREGROUND, MAIN SESSION ONLY. Shows the owner an issue's technical Design, or Codex's " +
+  "findings on it, on a fixed screen, and BLOCKS until he answers. The issue must have an open " +
+  'flow task at the step "design". ' +
+  'op "design": the Design has nine lines: eight texts (ui, api, server, db, external, deploy, ' +
+  'test, notDelivered), each saying what changes there or "no change" (notDelivered: what the ' +
+  'contract asked and this Design does not deliver, or "none"), and the slices. A slice is one ' +
+  "behaviour through every layer it needs; never a layer (UI, API) on its own. The owner " +
+  'answers "approve" or "change" per slice; when every slice is approved this tool writes the ' +
+  "approval. The owner's approval is written by this tool only. " +
+  'op "findings": after the Codex design attack is saved, send each saved finding id once with ' +
+  "three plain sentences (wrong: what is wrong; happens: what happens because of it; suggests: " +
+  'what Codex suggests). The owner answers "change" or "leave" per finding and this tool writes ' +
+  "his answers.";
+
+/**
+ * @param {WaitFor} waitFor
+ * @param {import("../core/connection.js").LiveSession["log"]} log
+ */
+export function makeDesignTool(waitFor, log) {
+  return tool(
+    "design",
+    DESCRIPTION,
+    {
+      op: z.enum(["design", "findings"]).describe("Which screen to show"),
+      issue: z.union([z.number(), z.string()]).describe("The issue number, e.g. 84"),
+      title: z.string().optional().describe("Screen header, a few words"),
+      lines: LINES.optional().describe('op "design" only'),
+      slices: z
+        .array(z.object({ title: z.string(), text: z.string() }))
+        .optional()
+        .describe('op "design" only: the slices in order; each one behaviour through its layers'),
+      findings: z
+        .array(
+          z.object({
+            id: z.string().describe("A finding id of the saved attack"),
+            wrong: z.string().describe("What is wrong, one plain sentence"),
+            happens: z.string().describe("What happens because of it, one plain sentence"),
+            suggests: z.string().describe("What Codex suggests, one plain sentence"),
+          }),
+        )
+        .optional()
+        .describe('op "findings" only: every finding of the saved attack, once'),
+    },
+    async (args) => {
+      const refused = refuseQuestion({
+        issue: args.issue,
+        toolName: TOOL_NAME,
+        agent: AGENT,
+        question: args.title ?? `design ${args.op}`,
+        log,
+      });
+      if (refused) return refused;
+      return args.op === "findings" ? showFindings(waitFor, args) : showDesign(waitFor, args);
+    },
+  );
+}

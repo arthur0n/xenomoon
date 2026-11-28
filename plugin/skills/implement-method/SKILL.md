@@ -2,7 +2,7 @@
 name: implement-method
 agents: [developer]
 domain: universal
-description: The method of the Build step and the fix rounds of the Fix step — read the confirmed Design (`## 🔬 ANALYSIS`) and the next piece of the Plan (in Fix, the open findings), build exactly that, PROVE it with the project's own commands plus the red-then-green test, mark the piece finished, and hand back uncommitted. Load for Build or a fix round.
+description: The method of the Build step and the fix rounds of the Fix step — read the approved Design (`## 🔬 ANALYSIS`) and the next slice of the Plan (in Fix, the open findings), build exactly that, PROVE it with the project's own commands plus the red-then-green test, leave the slice for the tester to mark finished, and hand back uncommitted. Load for Build or a fix round.
 ---
 
 # Build and fix rounds — the method
@@ -13,8 +13,8 @@ disagree on route or stops, the checklist decides.
 
 ## 0. The input
 
-No `## 🔬 ANALYSIS` on the issue that the owner confirmed at Design → stop and say so: building
-from a design nobody confirmed discards the step before you.
+No `## 🔬 ANALYSIS` on the issue that the owner approved at Design → stop and say so: building
+from a design nobody approved discards the step before you.
 
 Read the issue body (the contract) and the **newest** ANALYSIS, trimmed head and tail because the
 spec fields sit at the end:
@@ -24,22 +24,22 @@ issuekit show <N> --digest --lane analysis
 ```
 
 (`issuekit` = the shipped path your prompt names; `--full` lifts the cap if a field was elided.)
-Then the `## 📋 PLAN` comment: your work is its next unfinished piece. In a fix round the open
+Then the `## 📋 PLAN` comment: your work is its next unfinished slice. In a fix round the open
 findings of the review are the fix list, and nothing else is.
 
 A linked PRD (`**PRD:**` line) is also your spec: build to its **Acceptance** unchanged, because QA
 grades against the same text.
 
-## 1. Build one piece
+## 1. Build one slice
 
-One piece at a time, in the Plan's order. In the right package, to the project's conventions, the
+One slice at a time, in the Plan's order. In the right package, to the project's conventions, the
 smallest diff that does it, reusing the project's existing helpers.
 
 **Something is missing to deliver a line the Design already has** (a file it did not name, a step
 in the project's workflow) → it is part of this work: do it and name it first in your report.
 **The work would change what the Design decided** (another approach, another behaviour, another
-table) → stop and report the Design line and the fact that breaks it: the issue waits for the
-owner. No way around it, and no question about something he cannot refuse. Work bigger than the
+table, another slice) → stop and report the Design line and the fact that breaks it: state
+Waiting for the owner. No way around it, and no question about something he cannot refuse. Work bigger than the
 contract → stop and say so; a new issue needs the owner's word.
 
 ## 2. Prove it — with the project's own commands
@@ -61,13 +61,13 @@ is a design decision and dirties a lockfile the pipeline cannot clean.
 
 No secrets, no `.env` values, no hand-edited generated files.
 
-Red after the piece → fix once. Still red → stop with the red check, and count the one fix on the
+Red after the slice → fix once. Still red → stop with the red check, and count the one fix on the
 issue.
 
 ## 3. Record and hand back
 
-Mark the piece finished on the issue (tick it in `## 📋 PLAN`) and on the board (`mcp__ui__tasks`).
-When the last piece is green, label `implemented` as a record; a label that does not exist fails
+The tester ticks each finished slice in `## 📋 PLAN` and marks it with the tasks tool; you do not.
+When the last slice is green, label `implemented` as a record; a label that does not exist fails
 the edit, so say which.
 
 **Do not commit, push, or open a PR.** Leave the change in the working tree.

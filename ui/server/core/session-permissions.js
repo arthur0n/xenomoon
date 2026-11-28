@@ -3,7 +3,7 @@
 // per-connection mutable state (session, sessionAllowed, pending) stays in session.js.
 import { uiControlAllow, preToolGate } from "./ui-control.js";
 import { findOpenQuestion } from "../features/tasks/tasks-store.js";
-import { EDIT_TOOLS, FORM_TOOL } from "./config.js";
+import { DESIGN_TOOL, EDIT_TOOLS, FORM_TOOL } from "./config.js";
 
 /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
 /** @typedef {import("../../lib/types.js").WaitFor} WaitFor */
@@ -44,6 +44,23 @@ async function handleAskQuestion(input, agent, waitFor) {
   return { behavior: /** @type {const} */ ("allow"), updatedInput: { ...base, ...answers } };
 }
 
+/** The Design tool's decision: allow for the main session, deny for any sub-agent. A caller is a
+ * sub-agent when the stream tracker labelled its tool_use so, OR when the SDK names a sub-agent
+ * context (`agentID`, set only inside a sub-agent): a backgrounded worker's tool_use can miss
+ * agentByTool and read as "main", so the SDK's own field is checked too.
+ * @param {string} agent @param {{ agentID?: string }} opts @param {Record<string, unknown>} input */
+function designDecision(agent, opts, input) {
+  if (agent === "main" && !opts.agentID)
+    return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
+  return {
+    behavior: /** @type {const} */ ("deny"),
+    message:
+      "The Design is shown by the main session only: do not call the design tool from a " +
+      "sub-agent. Return the nine lines (ui, api, server, db, external, deploy, test, " +
+      "notDelivered, and the slices) to the main session, which shows them to the owner.",
+  };
+}
+
 /**
  * @param {{ session: SessionState, sessionAllowed: Set<string>, waitFor: WaitFor, log: (dir: string, obj: OutMsg) => void, agentByTool: Map<string, string>, formAgentQueue: string[] }} deps
  * @returns {import("@anthropic-ai/claude-agent-sdk").CanUseTool}
@@ -65,6 +82,7 @@ export function makeCanUseTool({
     const pre = await preToolGate({ session, waitFor, log, toolName, input, agent });
     if (pre) return pre;
     if (toolName === "AskUserQuestion") return handleAskQuestion(input, agent, waitFor);
+    if (toolName === DESIGN_TOOL) return designDecision(agent, opts, input);
     if (toolName === FORM_TOOL) {
       // The tool handler does the waiting; hand it this call's agent (FIFO,
       // since canUseTool and the handler run 1:1 and order-aligned per tool).

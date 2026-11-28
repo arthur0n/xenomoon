@@ -1,0 +1,280 @@
+/**
+ * The Design of one issue as pure record code: the nine-line template (eight text lines
+ * and the slices), the owner's approval, and the slices ticked off during Build. No file
+ * access, no config, no `process`: the hook plugin/hooks/flow-reject.mjs loads the pure
+ * flow modules next to this one. Refusals return `{ error }` with no `state`.
+ */
+
+/** @typedef {import("../../../lib/types.js").FlowState} FlowState */
+/** @typedef {import("../../../lib/types.js").DesignLines} DesignLines */
+/** @typedef {import("../../../lib/types.js").DesignSlice} DesignSlice */
+/** @typedef {import("../../../lib/types.js").DesignRecord} DesignRecord */
+/** @typedef {import("../../../lib/types.js").DesignFinding} DesignFinding */
+/** @typedef {import("../../../lib/types.js").DesignAttack} DesignAttack */
+/** @typedef {{ lines?: Partial<DesignLines>, slices?: Array<{ title?: string, text?: string }> }} DesignInput */
+/** @typedef {{ lines: DesignLines, slices: DesignSlice[] }} Design */
+/** @typedef {{ slices: Record<string, "approve" | "change">, loss?: "accept" }} DesignAnswer */
+/** @typedef {{ state?: FlowState, error?: string }} DesignResult */
+
+/** The eight text lines of the template, in order. The slices are the ninth line. */
+export const DESIGN_LINES = Object.freeze(
+  /** @type {ReadonlyArray<Readonly<{ id: keyof DesignLines, label: string }>>} */ ([
+    Object.freeze({ id: "ui", label: "UI" }),
+    Object.freeze({ id: "api", label: "API" }),
+    Object.freeze({ id: "server", label: "Server" }),
+    Object.freeze({ id: "db", label: "DB" }),
+    Object.freeze({ id: "external", label: "External" }),
+    Object.freeze({ id: "deploy", label: "Deploy" }),
+    Object.freeze({ id: "test", label: "Test and proof" }),
+    Object.freeze({ id: "notDelivered", label: "Not delivered" }),
+  ]),
+);
+
+/** @param {unknown} v */
+const clean = (v) => (typeof v === "string" ? v.trim() : "");
+
+/** Whether a "Not delivered" text names a loss: anything but "none" (trimmed, any case).
+ * @param {string} text @returns {boolean} */
+export const isLoss = (text) => text.trim().toLowerCase() !== "none";
+
+/** @param {DesignSlice[]} slices */
+const numbers = (slices) => slices.map((s) => s.n).join(", ") || "none";
+
+/** @param {DesignInput["lines"]} raw @returns {{ lines?: DesignLines, error?: string }} */
+function checkLines(raw) {
+  /** @type {Record<string, string>} */
+  const lines = {};
+  for (const { id, label } of DESIGN_LINES) {
+    const v = clean(raw?.[id]);
+    if (!v)
+      return {
+        error: `the line "${label}" is empty: write what changes, or "no change"${id === "notDelivered" ? ' (or "none")' : ""}.`,
+      };
+    lines[id] = v;
+  }
+  return { lines: /** @type {DesignLines} */ (/** @type {unknown} */ (lines)) };
+}
+
+/**
+ * Checks a Design against the template: every line filled, at least one slice, every
+ * slice with a title and a text. Content is not judged ("no change", "none" are fine).
+ * @param {DesignInput} input @returns {{ design?: Design, error?: string }}
+ */
+export function checkDesign(input) {
+  const checked = checkLines(input?.lines);
+  if (!checked.lines) return { error: checked.error };
+  const raw = Array.isArray(input?.slices) ? input.slices : [];
+  if (raw.length === 0)
+    return { error: "the slices are missing: write at least one slice, with a title and a text." };
+  /** @type {DesignSlice[]} */
+  const slices = [];
+  for (const [i, s] of raw.entries()) {
+    const n = i + 1;
+    const t = clean(s?.title);
+    const text = clean(s?.text);
+    if (!t || !text)
+      return {
+        error: `slice ${n} has no ${t ? "text" : "title"}: give slice ${n} both a title and a text.`,
+      };
+    slices.push({ n, title: t, text, done: false });
+  }
+  return { design: { lines: checked.lines, slices } };
+}
+
+/**
+ * The owner's approval of a Design, at Design only. Every slice must be answered
+ * "approve"; a "Not delivered" line other than "none" needs `loss: "accept"`.
+ * @param {FlowState} flow @param {Design} design @param {DesignAnswer} answer @param {string} now
+ * @returns {DesignResult}
+ */
+export function approve(flow, design, answer, now) {
+  if (flow.at !== "design")
+    return {
+      error: `approve refused: #${flow.issue} is at "${flow.at}", not "design". A Design is approved only at the Design step.`,
+    };
+  const given = answer?.slices ?? {};
+  const open = design.slices.filter((s) => given[String(s.n)] !== "approve").map((s) => s.n);
+  if (open.length > 0)
+    return {
+      error: `approve refused: slice ${open.join(", ")} not approved. Change the Design and ask again, or answer "approve" for every slice.`,
+    };
+  const loss = isLoss(design.lines.notDelivered);
+  if (loss && answer?.loss !== "accept")
+    return {
+      error: `approve refused: the line "Not delivered" names a loss ("${design.lines.notDelivered}"). The owner must accept it (loss: "accept"), or the Design must deliver it and say "none".`,
+    };
+  /** @type {DesignRecord} */
+  const record = {
+    lines: { ...design.lines },
+    slices: design.slices.map((s) => ({ ...s, done: false })),
+    approvedAt: now,
+  };
+  if (loss) record.lossAccepted = true;
+  return { state: { ...flow, design: record } };
+}
+
+/**
+ * Ticks slice `n` done, at Build only. Never adds, removes or renames a slice.
+ * @param {FlowState} flow @param {number} n @returns {DesignResult}
+ */
+export function markSlice(flow, n) {
+  if (flow.at !== "build")
+    return {
+      error: `slice refused: #${flow.issue} is at "${flow.at}", not "build". Slices are ticked off only during Build.`,
+    };
+  if (!flow.design)
+    return {
+      error: `slice refused: #${flow.issue} has no approved Design. Go back to Design and get the owner's approval first.`,
+    };
+  const { slices } = flow.design;
+  if (!slices.some((s) => s.n === n))
+    return {
+      error: `slice refused: there is no slice ${n}. Use one of the slice numbers: ${numbers(slices)}.`,
+    };
+  const next = slices.map((s) => (s.n === n ? { ...s, done: true } : s));
+  return { state: { ...flow, design: { ...flow.design, slices: next } } };
+}
+
+/** The slices not yet done; `null` when the flow has no Design record (not the same as `[]`).
+ * @param {FlowState} flow @returns {DesignSlice[] | null} */
+export function openSlices(flow) {
+  return flow.design ? flow.design.slices.filter((s) => s.done === false) : null;
+}
+
+/**
+ * Where the slices stand after slice `n` was finished, in one line. Pure: reads only
+ * `flow.design.slices`, so the board can reuse it.
+ * @param {FlowState} flow @param {number} n @returns {string}
+ */
+export function sliceLine(flow, n) {
+  const slices = flow.design?.slices ?? [];
+  const open = slices.filter((s) => s.done === false);
+  const head = `#${flow.issue}: slice ${n} finished.`;
+  if (open.length === 0) {
+    const k = slices.length;
+    return `${head} All ${k} slice${k === 1 ? " is" : "s are"} finished: the issue can move to Review.`;
+  }
+  return `${head} Open: ${numbers(open)}. Finished: ${numbers(slices.filter((s) => s.done))}.`;
+}
+
+/** @param {string[]} ids */
+const idList = (ids) => ids.join(", ");
+
+/** A time as milliseconds, or NaN when it does not parse. @param {unknown} t */
+const ms = (t) => (typeof t === "string" ? new Date(t).getTime() : NaN);
+
+/**
+ * Saves the one Codex attack on the approved Design, at Design only. An attack with no
+ * findings is still an attack. A Design is attacked once: a saved attack is never replaced.
+ * @param {FlowState} flow @param {DesignFinding[]} findings @param {string} now @param {string} [file]
+ * @returns {DesignResult}
+ */
+export function saveAttack(flow, findings, now, file) {
+  if (flow.at !== "design")
+    return {
+      error: `attack refused: #${flow.issue} is at "${flow.at}", not "design". A Design is attacked only at the Design step.`,
+    };
+  if (!flow.design)
+    return {
+      error: `attack refused: #${flow.issue} has no approved Design. Only an approved Design is attacked: get the owner's approval first.`,
+    };
+  if (flow.attack) {
+    const n = flow.attack.findings.length;
+    return {
+      error: `attack refused: #${flow.issue} was already attacked (${n} finding${n === 1 ? "" : "s"}). A Design is attacked once; the saved attack stays.`,
+    };
+  }
+  /** @type {DesignAttack} */
+  const attack = { at: now, findings: findings.map((f) => ({ ...f })), answers: {} };
+  if (file) attack.file = file;
+  return { state: { ...flow, attack } };
+}
+
+/**
+ * The owner's answer on every finding of the attack, at Design only. Every finding needs
+ * "change" or "leave", and no answer may name an id outside the attack. A second call
+ * replaces the answers.
+ * @param {FlowState} flow @param {Record<string, "change" | "leave">} answers @param {string} now
+ * @returns {DesignResult}
+ */
+export function answerFindings(flow, answers, now) {
+  if (flow.at !== "design")
+    return {
+      error: `answer refused: #${flow.issue} is at "${flow.at}", not "design". Findings are answered only at the Design step.`,
+    };
+  if (!flow.attack)
+    return {
+      error: `answer refused: #${flow.issue} has no saved attack. Run the Codex design attack first.`,
+    };
+  const given = answers ?? {};
+  const ids = flow.attack.findings.map((f) => f.id);
+  const missing = ids.filter((id) => !Object.hasOwn(given, id));
+  if (missing.length > 0)
+    return {
+      error: `answer refused: finding ${idList(missing)} has no answer. Answer "change" or "leave" for every finding.`,
+    };
+  const unknown = Object.keys(given).filter((id) => !ids.includes(id));
+  if (unknown.length > 0)
+    return {
+      error: `answer refused: ${idList(unknown)} is not a finding of the attack. Use only the finding ids: ${idList(ids) || "none"}.`,
+    };
+  const bad = ids.filter((id) => given[id] !== "change" && given[id] !== "leave");
+  if (bad.length > 0)
+    return {
+      error: `answer refused: finding ${idList(bad)} has an answer that is neither "change" nor "leave".`,
+    };
+  /** @type {DesignAttack["answers"]} */
+  const stored = {};
+  for (const id of ids)
+    stored[id] = { answer: /** @type {"change" | "leave"} */ (given[id]), at: now };
+  return { state: { ...flow, attack: { ...flow.attack, answers: stored } } };
+}
+
+/**
+ * Whether the Design may leave the Design step: approved, attacked, every finding
+ * answered, and every "change" answered before the latest approval. A missing attack is
+ * never read as "no findings"; an unparsable time is not ready.
+ * @param {FlowState} flow @returns {{ ready: true } | { ready: false, missing: string }}
+ */
+export function designReady(flow) {
+  if (!flow.design)
+    return {
+      ready: false,
+      missing: "the owner has not approved the Design: show it with the design tool.",
+    };
+  if (!flow.attack)
+    return { ready: false, missing: "the Design was not attacked: run the Codex design attack." };
+  const { findings, answers } = flow.attack;
+  const open = findings.map((f) => f.id).filter((id) => !answers?.[id]);
+  if (open.length > 0)
+    return {
+      ready: false,
+      missing: `finding ${idList(open)} has no answer: show the findings with the design tool.`,
+    };
+  const approved = ms(flow.design.approvedAt);
+  if (Number.isNaN(approved))
+    return {
+      ready: false,
+      missing: `the approval time of the Design ("${flow.design.approvedAt}") is unreadable: show the Design to the owner again with the design tool and get a new approval.`,
+    };
+  const unreadable = findings.map((f) => f.id).filter((id) => Number.isNaN(ms(answers[id]?.at)));
+  if (unreadable.length > 0)
+    return {
+      ready: false,
+      missing: `the answer time of finding ${idList(unreadable)} is unreadable: show the findings to the owner again with the design tool.`,
+    };
+  const stale = findings
+    .map((f) => ({ id: f.id, a: answers[f.id] }))
+    .filter(({ a }) => a?.answer === "change")
+    .filter(({ a }) => {
+      const at = ms(a?.at);
+      return Number.isNaN(approved) || Number.isNaN(at) || !(at < approved);
+    })
+    .map(({ id }) => id);
+  if (stale.length > 0)
+    return {
+      ready: false,
+      missing: `finding ${idList(stale)} was answered "change" after the last approval: the owner asked to change the Design: rewrite it and get a new approval.`,
+    };
+  return { ready: true };
+}

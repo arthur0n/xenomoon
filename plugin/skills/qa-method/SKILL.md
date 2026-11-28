@@ -2,7 +2,7 @@
 name: qa-method
 agents: [tester]
 domain: universal
-description: The tester's method in the Build, Review and Fix steps — re-run the project's own checks for every package the change touches, judge the test the design named (it exists, runs the bug's path, would be red before the change), and, when the brief asks for the pass, post the SHA-bound `## 🧪 QA — PASS | BLOCKED` comment with the content fingerprint (`qa-content:`). Load for a per-piece check, the pass at Review, or a re-check after a fix round.
+description: The tester's method in the Build, Review and Fix steps — re-run the project's own checks for every package the change touches, judge the test the design named (it exists, runs the bug's path, would be red before the change), and, when the brief asks for the pass, post the SHA-bound `## 🧪 QA — PASS | BLOCKED` comment with the content fingerprint (`qa-content:`). Load for a per-slice check, the pass at Review, or a re-check after a fix round.
 ---
 
 # QA — the method
@@ -15,8 +15,10 @@ A green build is not a pass: the load-bearing check is whether the bug can come 
 
 ## 0. Which moment
 
-- **After a piece in Build** → §2 and §3 for the packages the piece touched, then mark the piece
-  finished. No comment, no label: report the result to your caller.
+- **After a slice in Build** → §2 and §3 for the packages the slice touched. Checks green → tick the
+  slice on the issue and mark it with the tasks tool: `{ op: "flow", issue: <N>, slice: <n> }`
+  (only while the issue is in Build; it cannot add, remove or rename a slice). No comment, no
+  label: report the result to your caller.
 - **The pass at Review, or a re-check after a fix round** → the whole method, ending in §5. Run it
   whenever the brief asks, even when an earlier comment says PASS at the same HEAD: after a fix HEAD
   does not move, and the earlier verdict covers other content.
@@ -33,7 +35,7 @@ ships it.
 ## 2. Read the design and find the change
 
 Read the issue, the `## 🔬 ANALYSIS` design (its **TESTABILITY** field names the test that must
-exist), the Plan piece, and the developer's report. Then the change itself: `git status --porcelain`,
+exist), the Plan slice, and the developer's report. Then the change itself: `git status --porcelain`,
 `git diff --stat`, `git diff`; separate changed **source** from changed **tests**.
 
 The change is the **uncommitted working tree**. A clean tree, or one holding nothing related, is a

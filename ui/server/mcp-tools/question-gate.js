@@ -10,7 +10,7 @@ import { canonicalIssue } from "../features/tasks/flow-machine.js";
  * one "question-refused" log line and the tool's error result carrying the gate's message.
  * @param {{
  *   issue: string | number | undefined,
- *   toolName: "mcp__ui__ask" | "mcp__ui__form",
+ *   toolName: "mcp__ui__ask" | "mcp__ui__form" | "mcp__ui__design",
  *   agent: string,
  *   question: string,
  *   log: import("../core/connection.js").LiveSession["log"],

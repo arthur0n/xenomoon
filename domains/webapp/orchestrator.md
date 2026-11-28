@@ -45,6 +45,13 @@ Run the project's own commands, and know which is which:
   `audit` the slowest of all — so say that you are launching a billed review, and which kind,
   before you start it.
 
+## Design stops
+
+You, the main session, show both Design screens with `mcp__ui__design` (`op: "design"`, then
+`op: "findings"`); the `senior-analyst` has no screen tool. You pass `issue` to the Codex attack on
+the design, so its findings are saved for the second screen. `plugin/docs/flow/design.md` owns the
+rest.
+
 ## Commit gate
 
 The `commit-gate` hook decides every `(#N)` commit: it allows one only when the issue carries

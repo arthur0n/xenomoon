@@ -12,11 +12,6 @@ export function renderForm(m) {
   /** @type {Array<{ f: import("../../../lib/types.js").FormField, wrap: HTMLElement, read: FieldReader }>} */
   const readers = []; // per field: { f, wrap, read: () => current value }
 
-  const chatCard = el("div", "card approval");
-  const head = el("div", "card-head");
-  const headChip = agentChip(m.agent);
-  if (headChip) head.append(headChip, " ");
-  head.append(form.title ?? "Form");
   const body = el("div", "approval-body");
   if (form.description) body.append(el("div", "form-desc", form.description));
 
@@ -130,6 +125,20 @@ export function renderForm(m) {
   };
   actions.append(submit, skip);
   body.append(actions);
+  mountCard(m, form.title ?? "Form", form.title ?? "form", body);
+}
+
+/** The frame every form-like card shares: the chat card (agent chip + title head, the body, the
+ * resolved line), the passive panel mini pointing at it, and the pending registration. Also used
+ * by the Design screen (./design.js).
+ * @param {{ id: number, agent?: string }} m @param {string} title - the card head
+ * @param {string} miniTitle - the panel mini text (cut to 60 chars) @param {HTMLElement} body */
+export function mountCard(m, title, miniTitle, body) {
+  const chatCard = el("div", "card approval");
+  const head = el("div", "card-head");
+  const headChip = agentChip(m.agent);
+  if (headChip) head.append(headChip, " ");
+  head.append(title);
   chatCard.append(head, body, el("div", "approval-resolved"));
 
   // Panel mini: passive pointer to the chat card
@@ -137,7 +146,7 @@ export function renderForm(m) {
   const miniRow = el("div", "approval-mini-row");
   const rowChip = agentChip(m.agent);
   if (rowChip) miniRow.append(rowChip, " ");
-  miniRow.append(`📋 ${(form.title ?? "form").slice(0, 60)}`);
+  miniRow.append(`📋 ${miniTitle.slice(0, 60)}`);
   panelCard.append(miniRow);
   const jump = el("button", "btn", "Fill in chat →");
   jump.onclick = () => {

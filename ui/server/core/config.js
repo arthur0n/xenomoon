@@ -182,6 +182,12 @@ export const GENERIC_SUBAGENT_TYPES = new Set(["Explore", "general-purpose"]);
 // interaction, so it bypasses the permission policy.
 export const FORM_TOOL = "mcp__ui__form";
 
+// In-process MCP tool the MAIN session calls to show the owner an issue's Design (or Codex's
+// findings on it) on a fixed screen, and block for his answer (see design-tool.js, issue #113).
+// Like the form it IS the user interaction, so it bypasses the permission policy; a sub-agent
+// caller is denied in canUseTool (the Design is shown by the main session only).
+export const DESIGN_TOOL = "mcp__ui__design";
+
 // In-process MCP tool the orchestrator calls to manage its persistent task
 // list (see task-tool.js). Like the form tool it's a UI-control surface, not a
 // real side effect, so it bypasses the permission policy.

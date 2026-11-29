@@ -6,6 +6,7 @@ import {
   approve,
   markSlice,
   openSlices,
+  slicesFinished,
   sliceLine,
   saveAttack,
   answerFindings,
@@ -230,6 +231,29 @@ test("sliceLine: with every slice finished it says so and that the issue can mov
     sliceLine(both, 2),
     "#113: slice 2 finished. All 2 slices are finished: the issue can move to Review.",
   );
+});
+
+test("slicesFinished: no Design record is not ready, and the way back is named", () => {
+  const r = slicesFinished(flowAt({ at: "build" }));
+  assert.equal(r.ready, false);
+  assert.match(r.ready ? "" : r.missing, /#113 has no approved Design/);
+  assert.match(r.ready ? "" : r.missing, /to:"waiting-owner"/);
+});
+
+test("slicesFinished: one open slice is not ready and missing names only that slice", () => {
+  const one = /** @type {FlowState} */ (markSlice(building(), 1).state);
+  const r = slicesFinished(one);
+  assert.equal(r.ready, false);
+  const missing = r.ready ? "" : r.missing;
+  assert.match(missing, /2 "Second"/);
+  assert.doesNotMatch(missing, /"First"/);
+  assert.match(missing, /issue:113, slice:2/);
+});
+
+test("slicesFinished: every slice finished is ready", () => {
+  const one = /** @type {FlowState} */ (markSlice(building(), 1).state);
+  const both = /** @type {FlowState} */ (markSlice(one, 2).state);
+  assert.deepEqual(slicesFinished(both), { ready: true });
 });
 
 /** @param {string} id @returns {DesignFinding} */

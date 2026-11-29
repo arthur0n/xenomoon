@@ -1,0 +1,313 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { FIX_LIMIT } from "./flow-machine.js";
+import { FLOW_VERSION, setFlow } from "./flow-task.js";
+import { answerFindings, approve, checkDesign, markSlice, saveAttack } from "./design-record.js";
+
+/** @typedef {import("../../../lib/types.js").Task} Task */
+/** @typedef {import("../../../lib/types.js").FlowState} FlowState */
+/** @typedef {import("../../../lib/types.js").DesignFinding} DesignFinding */
+
+const READY_LINES = {
+  ...Object.fromEntries(
+    ["ui", "api", "server", "db", "external", "deploy", "test"].map((k) => [k, "no change"]),
+  ),
+  notDelivered: "none",
+};
+
+const T = (/** @type {number} */ n) => `2026-11-28T00:00:0${n}.000Z`;
+
+/** @type {DesignFinding} */
+const F1 = { id: "F1", severity: "P1", title: "a finding", text: "the whole block" };
+
+/** @param {FlowState} s @param {string} at @returns {FlowState} */
+function approved(s, at) {
+  const checked = checkDesign({ lines: READY_LINES, slices: [{ title: "s", text: "t" }] });
+  assert.ok(checked.design, checked.error);
+  const r = approve(s, checked.design, { slices: { 1: "approve" } }, at);
+  assert.ok(r.state, r.error);
+  return r.state;
+}
+
+/** @param {FlowState} s @param {DesignFinding[]} findings @param {string} at @returns {FlowState} */
+function attacked(s, findings, at) {
+  const r = saveAttack(s, findings, at);
+  assert.ok(r.state, r.error);
+  return r.state;
+}
+
+/** @param {FlowState} s @param {Record<string, "change" | "leave">} a @param {string} at @returns {FlowState} */
+function answered(s, a, at) {
+  const r = answerFindings(s, a, at);
+  assert.ok(r.state, r.error);
+  return r.state;
+}
+
+/** A one-task list with issue 84 in `flow`. @param {FlowState} flow @returns {Task[]} */
+const listOf = (flow) => [
+  {
+    id: "t1",
+    title: "#84 · flow",
+    owner: "agent",
+    status: "in_progress",
+    kind: "flow",
+    created: T(0),
+    flow,
+  },
+];
+
+/** A marked flow at Design, no record. @returns {FlowState} */
+const atDesign = () => ({ issue: "84", at: "design", triage: 0, fix: 0, v: FLOW_VERSION });
+
+/** Drive design → plan and expect a refusal: error names the issue and the move, list is the same. @param {FlowState} flow @param {RegExp} missing */
+function refusedPlan(flow, missing) {
+  const list = listOf(flow);
+  const r = setFlow(list, { issue: 84, to: "plan" }, T(9));
+  assert.match(r.error ?? "", /#84/);
+  assert.match(r.error ?? "", /move Design → Plan is refused/);
+  assert.match(r.error ?? "", missing);
+  assert.equal(r.list, list);
+  assert.equal(r.list[0]?.flow?.at, "design");
+}
+
+/** @param {FlowState} flow */
+function allowedPlan(flow) {
+  const r = setFlow(listOf(flow), { issue: 84, to: "plan" }, T(9));
+  assert.equal(r.error, undefined);
+  assert.equal(r.list[0]?.flow?.at, "plan");
+}
+
+test("design → plan is refused with no approval", () => {
+  refusedPlan(atDesign(), /has not approved the Design/);
+});
+
+test("design → plan is refused with an approval and no saved attack", () => {
+  refusedPlan(approved(atDesign(), T(1)), /was not attacked/);
+});
+
+test("design → plan is refused while a finding has no answer", () => {
+  const s = attacked(approved(atDesign(), T(1)), [F1], T(2));
+  refusedPlan(s, /finding F1 has no answer/);
+});
+
+test('design → plan is refused when a finding answered "change" is newer than the approval', () => {
+  const s = answered(attacked(approved(atDesign(), T(1)), [F1], T(2)), { F1: "change" }, T(3));
+  refusedPlan(s, /answered "change" after the last approval/);
+});
+
+test("design → plan is allowed: attack with no findings, all findings left, or a change older than the approval", () => {
+  allowedPlan(attacked(approved(atDesign(), T(1)), [], T(2)));
+  allowedPlan(answered(attacked(approved(atDesign(), T(1)), [F1], T(2)), { F1: "leave" }, T(3)));
+  // The change answer (T3) is older than the new approval (T4); the attack survives it.
+  const changed = answered(
+    attacked(approved(atDesign(), T(1)), [F1], T(2)),
+    { F1: "change" },
+    T(3),
+  );
+  allowedPlan(approved(changed, T(4)));
+});
+
+/** A marked flow with a full record, at `at` (a later step), ready to return to Design. @param {Partial<FlowState>} over @returns {FlowState} */
+const withRecord = (over) => ({
+  ...answered(attacked(approved(atDesign(), T(1)), [F1], T(2)), { F1: "leave" }, T(3)),
+  ...over,
+});
+
+/** @param {FlowState} before @param {FlowState | undefined} after */
+function dropsApproval(before, after) {
+  assert.equal(after?.at, "design");
+  assert.equal("design" in (after ?? {}), false);
+  assert.deepEqual(after?.attack, before.attack);
+  assert.equal(after?.fix, before.fix);
+  assert.equal(after?.triage, before.triage);
+  // Until a new approval the way to Plan stays shut.
+  const list = listOf(/** @type {FlowState} */ (after));
+  const r = setFlow(list, { issue: 84, to: "plan" }, T(9));
+  assert.match(r.error ?? "", /has not approved the Design/);
+  assert.equal(r.list, list);
+  // A new approval opens it again (the kept attack is answered).
+  allowedPlan(approved(/** @type {FlowState} */ (after), T(5)));
+}
+
+test("fix → design (redesign, round 3) drops the approval and keeps the attack and counters", () => {
+  const before = withRecord({ at: "fix", fix: FIX_LIMIT, triage: 1 });
+  const r = setFlow(listOf(before), { issue: 84, to: "design" }, T(9));
+  assert.equal(r.error, undefined);
+  dropsApproval(before, r.list[0]?.flow);
+  assert.equal(r.list[0]?.flow?.redesigned, true);
+});
+
+test("waiting-owner entered from build → design drops the approval the same way", () => {
+  const before = withRecord({ at: "waiting-owner", from: "build", fix: 2, triage: 1 });
+  const r = setFlow(listOf(before), { issue: 84, to: "design" }, T(9));
+  assert.equal(r.error, undefined);
+  dropsApproval(before, r.list[0]?.flow);
+});
+
+test("waiting-owner entered from design → design leaves the record untouched", () => {
+  const before = withRecord({ at: "waiting-owner", from: "design" });
+  const r = setFlow(listOf(before), { issue: 84, to: "design" }, T(9));
+  assert.equal(r.error, undefined);
+  assert.equal(r.list[0]?.flow?.at, "design");
+  assert.deepEqual(r.list[0]?.flow?.design, before.design);
+  assert.deepEqual(r.list[0]?.flow?.attack, before.attack);
+});
+
+test("a task without v: design → plan needs no record, and a return to design keeps its fields", () => {
+  const { v: _v, ...old } = atDesign();
+  const r = setFlow(listOf(old), { issue: 84, to: "plan" }, T(9));
+  assert.equal(r.error, undefined);
+  assert.equal(r.list[0]?.flow?.at, "plan");
+  assert.ok(!("v" in (r.list[0]?.flow ?? {})));
+  // The same return paths that drop the record on a marked task leave it whole here.
+  for (const over of [
+    { at: "fix", fix: FIX_LIMIT },
+    { at: "waiting-owner", from: "build" },
+  ]) {
+    const { v: _w, ...rec } = withRecord(over);
+    const back = setFlow(listOf(rec), { issue: 84, to: "design" }, T(9));
+    assert.equal(back.error, undefined, over.at);
+    assert.equal(back.list[0]?.flow?.at, "design");
+    assert.deepEqual(back.list[0]?.flow?.design, rec.design, over.at);
+    assert.deepEqual(back.list[0]?.flow?.attack, rec.attack, over.at);
+  }
+});
+
+const TITLES = ["Alpha", "Beta", "Gamma"];
+
+/** A marked flow at build with an approved Design of `n` slices; the slices in `done` are marked through markSlice. @param {number} n @param {number[]} done @returns {FlowState} */
+function building(n, done) {
+  const checked = checkDesign({
+    lines: READY_LINES,
+    slices: TITLES.slice(0, n).map((title) => ({ title, text: `do ${title}` })),
+  });
+  assert.ok(checked.design, checked.error);
+  const slices = /** @type {Record<string, "approve">} */ (
+    Object.fromEntries(TITLES.slice(0, n).map((_t, i) => [i + 1, "approve"]))
+  );
+  const r = approve(atDesign(), checked.design, { slices }, T(1));
+  assert.ok(r.state, r.error);
+  let s = /** @type {FlowState} */ ({ ...r.state, at: "build" });
+  for (const k of done) {
+    const m = markSlice(s, k);
+    assert.ok(m.state, m.error);
+    s = m.state;
+  }
+  return s;
+}
+
+/** Drive build → review and expect a refusal that names the issue, the move and every open slice (and no finished one). @param {FlowState} flow @param {number[]} open @param {number[]} finished */
+function refusedReview(flow, open, finished) {
+  const list = listOf(flow);
+  const r = setFlow(list, { issue: 84, to: "review" }, T(9));
+  const e = r.error ?? "";
+  assert.match(e, /#84/);
+  assert.match(e, /move Build → Review is refused/);
+  for (const n of open) assert.ok(e.includes(`${n} "${TITLES[n - 1]}"`), `names slice ${n}: ${e}`);
+  for (const n of finished) assert.ok(!e.includes(`"${TITLES[n - 1]}"`), `omits slice ${n}: ${e}`);
+  assert.ok(e.includes(`{op:"flow", issue:84, slice:${open[0]}}`), e);
+  assert.equal(r.list, list);
+  assert.equal(r.list[0]?.flow?.at, "build");
+}
+
+/** @param {FlowState} flow */
+function allowedReview(flow) {
+  const r = setFlow(listOf(flow), { issue: 84, to: "review" }, T(9));
+  assert.equal(r.error, undefined);
+  assert.equal(r.list[0]?.flow?.at, "review");
+}
+
+test("build → review is refused while the one slice is open", () => {
+  refusedReview(building(1, []), [1], []);
+});
+
+test("build → review is refused with several slices open, and names only the one open of three", () => {
+  refusedReview(building(3, []), [1, 2, 3], []);
+  refusedReview(building(3, [1, 3]), [2], [1, 3]);
+});
+
+test("build → review is allowed when every slice is finished (one slice, three slices)", () => {
+  allowedReview(building(1, [1]));
+  allowedReview(building(3, [3, 1, 2]));
+});
+
+/** A marked flow at Build with no Design record: setFlow cannot start one there, so it is hand-built. @returns {{ list: Task[] }} */
+const atBuildNoRecord = () => ({ list: listOf({ ...atDesign(), at: "build", placed: "build" }) });
+
+test("build → review is refused with no Design record, and the error names the way back", () => {
+  const placed = atBuildNoRecord();
+  assert.equal(placed.list[0]?.flow?.at, "build");
+  assert.equal(placed.list[0]?.flow?.design, undefined);
+  const r = setFlow(placed.list, { issue: 84, to: "review" }, T(9));
+  assert.match(r.error ?? "", /move Build → Review is refused/);
+  assert.match(r.error ?? "", /has no approved Design/);
+  assert.ok((r.error ?? "").includes('{op:"flow", issue:84, to:"waiting-owner"}'), r.error);
+  assert.match(r.error ?? "", /then build its slices|move to design/);
+  assert.equal(r.list, placed.list);
+  assert.equal(r.list[0]?.flow?.at, "build");
+});
+
+test("the way back works: build → waiting-owner → design is accepted with no record", () => {
+  const placed = atBuildNoRecord();
+  const wait = setFlow(placed.list, { issue: 84, to: "waiting-owner" }, T(1));
+  assert.equal(wait.error, undefined);
+  assert.equal(wait.list[0]?.flow?.at, "waiting-owner");
+  const back = setFlow(wait.list, { issue: 84, to: "design" }, T(2));
+  assert.equal(back.error, undefined);
+  assert.equal(back.list[0]?.flow?.at, "design");
+});
+
+test("a marked task with an open slice can still go build → waiting-owner and back to build", () => {
+  const wait = setFlow(listOf(building(3, [1])), { issue: 84, to: "waiting-owner" }, T(9));
+  assert.equal(wait.error, undefined);
+  assert.equal(wait.list[0]?.flow?.at, "waiting-owner");
+  const back = setFlow(wait.list, { issue: 84, to: "build" }, T(10));
+  assert.equal(back.error, undefined);
+  assert.equal(back.list[0]?.flow?.at, "build");
+});
+
+test("a task without v moves build → review with open slices and with no record", () => {
+  const { v: _v, ...open } = building(3, []);
+  allowedReview(open);
+  const { v: _w, ...bare } = atDesign();
+  allowedReview({ ...bare, at: "build" });
+});
+
+/** A new flow started at `to` is refused: the error, the same list, no task added. @param {"plan" | "build"} to @param {RegExp} step */
+function refusedStart(to, step) {
+  /** @type {Task[]} */
+  const list = [];
+  const r = setFlow(list, { issue: 84, to }, T(0));
+  assert.match(r.error ?? "", /^op "flow" refused: a new flow cannot start at /);
+  assert.match(r.error ?? "", step);
+  assert.match(r.error ?? "", /#84 has no approved Design/);
+  assert.ok((r.error ?? "").includes('{op:"flow", issue:84, to:"design"}'), r.error);
+  assert.equal(r.list, list);
+  assert.equal(r.list.length, 0);
+}
+
+test("a new flow cannot start at Plan", () => {
+  refusedStart("plan", /start at Plan because/);
+});
+
+test("a new flow cannot start at Build", () => {
+  refusedStart("build", /start at Build because/);
+});
+
+test("a new flow still starts at Design and at Review, marked v 2", () => {
+  for (const to of ["design", "review"]) {
+    const r = setFlow([], { issue: 84, to }, T(0));
+    assert.equal(r.error, undefined, to);
+    assert.equal(r.list.length, 1, to);
+    assert.equal(r.list[0]?.flow?.at, to);
+    assert.equal(r.list[0]?.flow?.v, FLOW_VERSION, to);
+  }
+});
+
+test("a new flow at an unknown id keeps the machine's own refusal", () => {
+  /** @type {Task[]} */
+  const list = [];
+  const r = setFlow(list, { issue: 84, to: "nowhere" }, T(0));
+  assert.match(r.error ?? "", /^start refused: "nowhere" is not a step/);
+  assert.equal(r.list, list);
+});

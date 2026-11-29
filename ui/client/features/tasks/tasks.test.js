@@ -237,3 +237,94 @@ void test("reused id, flow → normal: the toggle is back and sends an update; �
   assert.deepEqual(asked, []);
   assert.deepEqual(sent, [{ type: "task_update", op: "remove", id: "t1" }]);
 });
+
+// Slices (#113): a flow row draws its approved Design's slices as read-only lines, in order of n,
+// and redraws them whole on every update.
+
+/** @param {number} n @param {string} title @param {boolean} done @returns {import("../../../lib/types.js").DesignSlice} */
+const slice = (n, title, done) => ({ n, title, text: `text ${n}`, done });
+/** A flow task whose Design carries `slices` (or no Design at all). @param {import("../../../lib/types.js").DesignSlice[] | null} slices @returns {Task} */
+const flowWith = (slices) => ({
+  ...flow,
+  flow: {
+    issue: "84",
+    at: "build",
+    triage: 0,
+    fix: 0,
+    ...(slices && {
+      design: {
+        lines: /** @type {never} */ ({}),
+        slices,
+        approvedAt: "2026-11-29T00:00:00.000Z",
+      },
+    }),
+  },
+});
+/** The slice list of a row and its lines. @param {Node} row */
+const linesOf = (row) => {
+  const list = row.querySelector(".task-slices");
+  return { list, lines: list?.children ?? [] };
+};
+/** One line as plain facts. @param {Node} line */
+const readLine = (line) => ({
+  cls: line.className,
+  mark: line.querySelector(".task-slice-mark")?.textContent,
+  n: line.querySelector(".task-slice-n")?.textContent,
+  title: line.querySelector(".task-slice-title")?.textContent,
+  tip: line.title,
+});
+
+void test("a flow row draws one line per slice in order of n, with number, title, mark and class", () => {
+  const row = rowOf(
+    flowWith([slice(2, "second", false), slice(3, "third", false), slice(1, "first", true)]),
+  );
+  const { list, lines } = linesOf(row);
+  assert.equal(list?.parent?.className, "task-body");
+  assert.deepEqual(lines.map(readLine), [
+    { cls: "task-slice slice-done", mark: "✓", n: "1.", title: "first", tip: "Slice 1: finished" },
+    { cls: "task-slice slice-open", mark: "○", n: "2.", title: "second", tip: "Slice 2: open" },
+    { cls: "task-slice slice-open", mark: "○", n: "3.", title: "third", tip: "Slice 3: open" },
+  ]);
+});
+
+void test("updateRow redraws: a slice that becomes finished changes its mark and class", () => {
+  const row = rowOf(flowWith([slice(1, "first", false), slice(2, "second", false)]));
+  rerender(row, flowWith([slice(1, "first", true), slice(2, "second", false)]));
+  const { lines } = linesOf(row);
+  assert.equal(lines.length, 2);
+  assert.deepEqual(
+    lines.map(readLine).map((l) => [l.mark, l.cls]),
+    [
+      ["✓", "task-slice slice-done"],
+      ["○", "task-slice slice-open"],
+    ],
+  );
+});
+
+void test("updateRow with a new list leaves no old line, and one list stays in the row", () => {
+  const row = rowOf(
+    flowWith([slice(1, "old a", false), slice(2, "old b", true), slice(3, "old c", false)]),
+  );
+  rerender(row, flowWith([slice(1, "new a", false)]));
+  const { list, lines } = linesOf(row);
+  assert.deepEqual(
+    lines.map((l) => readLine(l).title),
+    ["new a"],
+  );
+  assert.equal(row.children[1]?.children.filter((c) => c === list).length, 1);
+});
+
+void test("updateRow on a task whose design is gone leaves no visible slice line", () => {
+  const row = rowOf(flowWith([slice(1, "first", false)]));
+  rerender(row, flowWith(null));
+  const { list, lines } = linesOf(row);
+  assert.deepEqual(lines, []);
+  assert.equal(list?.style.display, "none");
+});
+
+void test("a flow row without a record and a non-flow row get no slice list", () => {
+  assert.equal(rowOf(flow).querySelector(".task-slices"), null);
+  assert.equal(rowOf(plain).querySelector(".task-slices"), null);
+  const notFlow = { ...plain, flow: flowWith([slice(1, "x", false)]).flow };
+  assert.equal(rowOf(notFlow).querySelector(".task-slices"), null);
+});

@@ -50,6 +50,7 @@ Only Proof moves an issue to DONE. Done is deployed and confirmed working, or de
 - `[code]` `mcp__ui__design` always names its issue and works only while that issue is at Design. At any other step it refuses and shows nothing.
 - `[judgment]` A new issue is created only on the owner's word. Something you notice on the way is one line on the owner's list.
 - `[code]` The step, the state, the visits to Triage and the fix rounds are kept by the tasks tool's op `flow`: one task on the board per issue, moved once at every step change. The tool refuses a move this flow does not have and a round over a budget, and names where the issue goes. Only the owner removes that task. The comment each agent leaves on the issue is the record of its step.
+- `[code]` The tool also refuses Design → Plan unless the Design is approved and attacked, and Build → Review while a slice is open. These two checks hold for a flow started after they were introduced. A new flow cannot be started at Plan or Build; it starts at Design or earlier.
 - `[judgment]` The Design names the files of the change and the review reads the real diff. No code keeps a list of files.
 - `[judgment]` An issue runs under one flow. For an issue on this flow, older routing text does not apply.
 - `[judgment]` Write to the tracker in the project's language. Headings, markers and label names are never translated: code reads them as written.

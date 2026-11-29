@@ -10,6 +10,14 @@ import {
   move,
 } from "./flow-machine.js";
 import { FLOW_VERSION, questionGate, setFlow } from "./flow-task.js";
+import { approve, checkDesign, saveAttack } from "./design-record.js";
+
+const READY_LINES = {
+  ...Object.fromEntries(
+    ["ui", "api", "server", "db", "external", "deploy", "test"].map((k) => [k, "no change"]),
+  ),
+  notDelivered: "none",
+};
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 
@@ -25,9 +33,17 @@ const flowTask = (over) => ({
   ...over,
 });
 
-/** A task list with issue 84 placed at `id`: through setFlow where the machine allows it
- * (steps), else a hand-built flow task (waiting states). @param {string} id @returns {Task[]} */
+/** A task list with issue 84 placed at `id`: through setFlow where it allows a start
+ * (steps but Plan and Build), else a hand-built flow task (Plan, Build, waiting states).
+ * @param {string} id @returns {Task[]} */
 function listAt(id) {
+  if (id === "plan" || id === "build")
+    return [
+      flowTask({
+        title: `#84 · ${DISPLAY_NAMES[id]}`,
+        flow: { issue: "84", at: id, triage: 0, fix: 0, placed: id, v: FLOW_VERSION },
+      }),
+    ];
   if (STEP_IDS.includes(id)) {
     const r = setFlow([], { issue: 84, to: id }, NOW);
     assert.equal(r.error, undefined, `place at ${id}`);
@@ -155,7 +171,15 @@ test("mark: a flow started through setFlow carries v 2, at Screening and when pl
 });
 
 test("mark: v survives a chain of moves, including a return from a waiting state", () => {
-  let list = setFlow([], { issue: 84, to: "design" }, NOW).list;
+  // A v2 flow leaves Design only with an approved, attacked Design: seed one.
+  /** @type {Task[]} */
+  let list = setFlow([], { issue: 84, to: "design" }, NOW).list.map((t) => {
+    const flow = /** @type {import("../../../lib/types.js").FlowState} */ (t.flow);
+    const checked = checkDesign({ lines: READY_LINES, slices: [{ title: "s", text: "t" }] });
+    assert.ok(checked.design, checked.error);
+    const ok = approve(flow, checked.design, { slices: { 1: "approve" } }, NOW).state;
+    return { ...t, flow: ok && saveAttack(ok, [], NOW).state };
+  });
   for (const to of ["waiting-owner", "design", "plan", "build"]) {
     const r = setFlow(list, { issue: 84, to }, NOW);
     assert.equal(r.error, undefined, to);

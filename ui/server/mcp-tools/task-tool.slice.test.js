@@ -169,6 +169,8 @@ test("slice: an unknown slice number is refused and the text lists the numbers t
 
 test("slice: refused when the issue is not in Build", async () => {
   await inBuild(84);
+  // A v2 flow leaves Build only with every slice finished.
+  for (const slice of [1, 2, 3]) await call({ op: "flow", issue: 84, slice, _by: "main" });
   await moveTo(84, "review");
   await assertRefused(
     { op: "flow", issue: 84, slice: 1, _by: "main" },
@@ -176,10 +178,17 @@ test("slice: refused when the issue is not in Build", async () => {
   );
 });
 
-test("slice: refused when the issue has no approved Design", async () => {
+test("flow: the tool refuses to start a new flow at Build or at Plan", async () => {
+  await moveTo(85, "design"); // another issue, so the board file exists to compare
+  await assertRefused({ op: "flow", issue: 84, to: "build", _by: "main" }, /cannot start at Build/);
+  await assertRefused({ op: "flow", issue: 84, to: "plan", _by: "main" }, /cannot start at Plan/);
+});
+
+test("slice: a state the tool cannot produce (Build with no Design) is still refused", async () => {
+  // Defence only: the state is seeded through the store's writer, not through the tool.
   await moveTo(84, "design");
-  await moveTo(84, "plan");
-  await moveTo(84, "build");
+  const placed = store.writeFlowRecord(84, (f) => ({ state: { ...f, at: "build" } }));
+  assert.ok("state" in placed, "error" in placed ? placed.error : "");
   await assertRefused({ op: "flow", issue: 84, slice: 1, _by: "main" }, /no approved Design/);
 });
 

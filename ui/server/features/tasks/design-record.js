@@ -142,6 +142,32 @@ export function openSlices(flow) {
 }
 
 /**
+ * Whether the Build may leave for Review: every slice of the approved Design finished. No
+ * Design record is never read as "all slices finished". Answers like designReady.
+ * @param {FlowState} flow @returns {{ ready: true } | { ready: false, missing: string }}
+ */
+export function slicesFinished(flow) {
+  const open = openSlices(flow);
+  if (open === null)
+    return {
+      ready: false,
+      missing:
+        `#${flow.issue} has no approved Design, so no slice can be finished. Move to waiting-owner ` +
+        `({op:"flow", issue:${flow.issue}, to:"waiting-owner"}); from there, on the owner's word, move ` +
+        `to design, get the Design approved, then build its slices.`,
+    };
+  const [first] = open;
+  if (!first) return { ready: true };
+  const named = open.map((s) => `${s.n} "${s.title}"`).join(", ");
+  return {
+    ready: false,
+    missing:
+      `a slice of the approved Design is not finished. Open: ${named}. Mark each slice finished when it is built ` +
+      `({op:"flow", issue:${flow.issue}, slice:${first.n}}), then move to Review.`,
+  };
+}
+
+/**
  * Where the slices stand after slice `n` was finished, in one line. Pure: reads only
  * `flow.design.slices`, so the board can reuse it.
  * @param {FlowState} flow @param {number} n @returns {string}

@@ -15,6 +15,7 @@ import {
   start,
   title as flowTitle,
 } from "./flow-machine.js";
+import { designReady, slicesFinished } from "./design-record.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
@@ -138,7 +139,54 @@ export function moveOpen(open, issue, to) {
     return {
       error: `op "flow" refused: "to" is required once #${issue} is in the flow; it is at ${DISPLAY_NAMES[current.at] ?? current.at}. Allowed: ${allowedMoves(current).join(", ") || "none"}.`,
     };
-  return move(current, to);
+  return flowRules(current, move(current, to), issue);
+}
+
+/** The checks a v2 flow must pass to make one move, keyed `from>to`. Each answers like designReady.
+ * @type {Readonly<Record<string, (s: FlowState) => { ready: true } | { ready: false, missing: string }>>} */
+const MOVE_CHECKS = Object.freeze({
+  "design>plan": designReady,
+  "build>review": slicesFinished,
+});
+
+/** Entering Design from a later step: a new approval must replace the old record. @param {FlowState} s */
+const redesigns = (s) => s.at === "fix" || (s.at === "waiting-owner" && s.from === "build");
+
+/**
+ * The rules a v2 flow (`v === FLOW_VERSION`) adds to a move the machine accepted: a move in
+ * MOVE_CHECKS is refused until its check is ready, and entering Design from a later step
+ * drops the approval (`design`; the attack stays). An older flow, a refusal and a forced
+ * waiting state (budget) pass unchanged.
+ * @param {FlowState} current @param {{ state?: FlowState, error?: string, done?: boolean }} res @param {string} issue
+ * @returns {{ state?: FlowState, error?: string, done?: boolean }} */
+export function flowRules(current, res, issue) {
+  if (current.v !== FLOW_VERSION || !res.state || res.error) return res;
+  const to = res.state.at;
+  const check = MOVE_CHECKS[`${current.at}>${to}`]?.(current);
+  if (check && !check.ready)
+    return {
+      error: `op "flow" refused: the move ${DISPLAY_NAMES[current.at] ?? current.at} → ${DISPLAY_NAMES[to] ?? to} is refused for #${issue}: ${check.missing}`,
+    };
+  if (to !== "design" || !redesigns(current)) return res;
+  const state = { ...res.state };
+  delete state.design;
+  return { ...res, state };
+}
+
+/** The steps a new flow may not be placed at: they need an approved, attacked Design first. */
+const NO_START = new Set(["plan", "build"]);
+
+/**
+ * Starts the flow of `issue` at `to` (the machine's `start`), refused at a step in NO_START:
+ * a new flow has no approved Design, so it starts at Design or earlier. A machine refusal
+ * passes unchanged.
+ * @param {string} issue @param {string | undefined} to
+ * @returns {{ state?: FlowState, error?: string, done?: boolean }} */
+export function startRules(issue, to) {
+  if (to == null || !NO_START.has(to)) return start(issue, to);
+  return {
+    error: `op "flow" refused: a new flow cannot start at ${DISPLAY_NAMES[to] ?? to} because #${issue} has no approved Design. Start at Design with {op:"flow", issue:${issue}, to:"design"}, get the Design approved and attacked, then move on.`,
+  };
 }
 
 /**
@@ -165,7 +213,7 @@ export function setFlow(list, op, now) {
       error: `op "flow" refused: issue "${op.issue}" is not a number. Send ${FLOW_CALL}.`,
     };
   const open = findOpenFlow(list, issue);
-  const res = open ? moveOpen(open, issue, op.to) : start(issue, op.to);
+  const res = open ? moveOpen(open, issue, op.to) : startRules(issue, op.to);
   if (!res.state) return { list, error: res.error };
   // Only a flow started here is marked; a move keeps the state's fields (v, design, attack) as they are.
   const state = open ? res.state : { ...res.state, v: FLOW_VERSION };

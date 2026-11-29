@@ -2796,6 +2796,45 @@ input.cmd::placeholder {
   margin-top: 2px;
 }
 
+/* A flow row's approved Design slices: read-only lines, open (○) or finished (✓ + struck). */
+.task-slices {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+.task-slice {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 2px;
+}
+
+.task-slice-mark,
+.task-slice-n {
+  flex: none;
+}
+
+.task-slice-title {
+  min-width: 0;
+  word-break: break-word;
+}
+
+.task-slice.slice-done {
+  color: var(--text-3);
+}
+
+.task-slice.slice-done .task-slice-mark {
+  color: var(--green);
+}
+
+.task-slice.slice-done .task-slice-title {
+  text-decoration: line-through;
+}
+
 /* Owner stamp — who the task belongs to, read at a glance. A user task is
    blue ("You"); an agent task names its Xenomoon (a filled sigil + role) in that
    agent's identity color, the same hue it wears in the running strip and the

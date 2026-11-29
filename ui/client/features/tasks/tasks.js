@@ -207,6 +207,41 @@ function updateOwnerChip(row, chip, t) {
   }
 }
 
+/** A flow row's approved Design slices, in order of n, inside the row: one read-only line each
+ * (only the tasks tool marks a slice). Redrawn whole on every update so no stale line stays. The
+ * list is made on the first slices; a row without them has none, or an emptied hidden one.
+ * @param {HTMLElement} row @param {Task} t */
+function drawSlices(row, t) {
+  const slices = t.kind === "flow" ? t.flow?.design?.slices : undefined;
+  let list = /** @type {HTMLElement | null} */ (row.querySelector(".task-slices"));
+  if (!slices?.length) {
+    if (list) {
+      list.replaceChildren();
+      list.style.display = "none";
+    }
+    return;
+  }
+  if (!list) {
+    list = el("ul", "task-slices");
+    row.querySelector(".task-body")?.append(list);
+  }
+  list.style.display = "";
+  list.replaceChildren(
+    ...[...slices]
+      .sort((a, b) => a.n - b.n)
+      .map((s) => {
+        const line = el("li", `task-slice ${s.done ? "slice-done" : "slice-open"}`);
+        line.title = `Slice ${s.n}: ${s.done ? "finished" : "open"}`;
+        line.append(
+          el("span", "task-slice-mark", s.done ? "✓" : "○"),
+          el("span", "task-slice-n", `${s.n}.`),
+          el("span", "task-slice-title", s.title),
+        );
+        return line;
+      }),
+  );
+}
+
 /** @param {HTMLElement} row @param {Task} t */
 export function updateRow(row, t) {
   row.classList.remove(
@@ -250,6 +285,7 @@ export function updateRow(row, t) {
     note.textContent = t.note ?? "";
     note.style.display = t.note ? "" : "none";
   }
+  drawSlices(row, t);
   // Once a question is answered, swap its input for the read-only answer — guarded
   // so an unanswered question's in-progress typing survives unrelated re-renders.
   const answerBox = /** @type {HTMLElement | null} */ (row.querySelector(".task-answer"));

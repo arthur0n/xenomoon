@@ -73,4 +73,6 @@ The orchestrator shows them, with `mcp__ui__design`, `op: "findings"`.
 
 Plan.
 
-- `[code, not built]` The move from Design to Plan needs the approval, the attack and an answer on every finding. Until built, check it by hand.
+- `[code]` The tasks tool refuses the move from Design to Plan unless the owner approved the Design through the design tool, the attack is saved, every finding has an answer, and no finding answered "Change the design" is newer than the last approval. The refusal says what is missing.
+- `[code]` Back in Design from a later step (from Fix, or from Waiting for the owner entered from Build), the old approval is dropped. The attack and its answers stay and the counters keep their count. The move to Plan waits for a new approval at Stop 1. There is no second attack.
+- `[code]` A new approval starts every slice open again, also the ones that were finished. The tester runs the checks again before marking a slice.

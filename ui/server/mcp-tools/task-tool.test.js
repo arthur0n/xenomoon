@@ -13,7 +13,7 @@ process.env.GAME_DIR = scratch;
 const { makeTaskTool } = await import("./task-tool.js");
 const store = await import("../features/tasks/tasks-store.js");
 const { FLOW_VERSION } = await import("../features/tasks/flow-task.js");
-const { approve } = await import("../features/tasks/design-record.js");
+const { approve, saveAttack } = await import("../features/tasks/design-record.js");
 
 /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
 /** @typedef {import("../../lib/types.js").Task} Task */
@@ -44,7 +44,7 @@ function textOf(r) {
  * @param {{ op: "add" | "update" | "remove" | "complete_open" | "objective" | "flow", title?: string,
  *   owner?: "agent" | "user", note?: string, id?: string,
  *   status?: "pending" | "in_progress" | "done", _by?: string, issue?: string | number,
- *   to?: (typeof import("../features/tasks/flow-machine.js").FLOW_IDS)[number] }} input */
+ *   to?: (typeof import("../features/tasks/flow-machine.js").FLOW_IDS)[number], slice?: number }} input */
 function args(input) {
   return {
     title: undefined,
@@ -279,7 +279,15 @@ test("flow: to done closes only from proof; then it is pruned", async () => {
   assert.match(head(early), /^move to "done" refused: #84 is at Direction/);
   assert.equal(openFlows(store.readTasks()).length, 1);
   await walk(t, 9, []);
-  await walk(t, 84, TO_PROOF.slice(1));
+  await walk(t, 84, TO_PROOF.slice(1, 3));
+  // A v2 flow leaves Design only with an approved, attacked Design.
+  const at = "2026-11-28T10:00:00Z";
+  store.writeFlowRecord(84, (f) => approve(f, DESIGN, { slices: { 1: "approve" } }, at));
+  store.writeFlowRecord(84, (f) => saveAttack(f, [], at));
+  await walk(t, 84, TO_PROOF.slice(3, 5));
+  // A v2 flow leaves Build only with every slice finished.
+  await t.handler(args({ op: "flow", issue: 84, slice: 1, _by: "main" }), {});
+  await walk(t, 84, TO_PROOF.slice(5));
   const out = await t.handler(args({ op: "flow", issue: 84, to: "done", _by: "main" }), {});
   assert.equal(head(out), "#84 is Done; its flow task is closed.");
   assert.equal(lastTasks().find((x) => x.flow?.issue === "84")?.status, "done");
@@ -449,7 +457,19 @@ test("writer: writeFlowRecord writes flow and leaves id, title, owner, status an
 });
 
 test("writer: an { error } from fn writes nothing and comes back; no open flow task is an error and writes nothing", () => {
-  store.applyTaskOp({ op: "flow", issue: 84, to: "plan", _by: "main" }, "now");
+  // A new flow cannot start at Plan: seed a marked flow task there.
+  const plan = { issue: "84", at: "plan", triage: 0, fix: 0, placed: "plan", v: FLOW_VERSION };
+  seedBoard([
+    {
+      id: "t1",
+      title: "#84 · Plan · triage 0/2 · fix 0/3 · placed at Plan",
+      owner: "agent",
+      status: "in_progress",
+      kind: "flow",
+      created: "now",
+      flow: plan,
+    },
+  ]);
   const before = tasksFile();
   const refused = record(84); // approve refuses outside Design
   assert.ok("error" in refused);

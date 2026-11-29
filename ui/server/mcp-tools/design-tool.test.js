@@ -69,13 +69,19 @@ function logOf(d) {
   return l[1];
 }
 
-/** Design tool with a scripted owner reply, captured screens and a captured log.
- * @param {unknown} [reply] */
-function makeDesign(reply) {
+/** @typedef {{ ids: { design?: string, plan?: string }, failed: { kind: "design" | "plan", error: string }[] }} Published */
+const PUBLISHED_OK = /** @type {Published} */ ({ ids: { design: "11", plan: "22" }, failed: [] });
+
+/** Design tool with a scripted owner reply, captured screens, a captured log and a fake
+ * publisher (never gh) that records what it was asked to write.
+ * @param {unknown} [reply] @param {Published | ((input: { issue: string, flow: import("../../lib/types.js").FlowState }) => Published)} [published] */
+function makeDesign(reply, published = PUBLISHED_OK) {
   /** @type {{ kind: string, payload: { input: Screen, agent: string } }[]} */
   const waits = [];
   /** @type {[string, Record<string, unknown>][]} */
   const logs = [];
+  /** @type {{ issue: string, flow: import("../../lib/types.js").FlowState }[]} */
+  const publishes = [];
   const tool = makeDesignTool(
     /** @type {any} */ (
       async (/** @type {string} */ kind, /** @type {unknown} */ payload) => {
@@ -87,6 +93,10 @@ function makeDesign(reply) {
       (/** @type {string} */ dir, /** @type {Record<string, unknown>} */ obj) =>
         void logs.push([dir, obj])
     ),
+    (input) => {
+      publishes.push(input);
+      return typeof published === "function" ? published(input) : published;
+    },
   );
   /** @param {Record<string, unknown>} input */
   const call = (input) =>
@@ -100,7 +110,7 @@ function makeDesign(reply) {
       }),
       {},
     );
-  return { call, waits, logs };
+  return { call, waits, logs, publishes };
 }
 
 /** An issue at Design. @param {number} issue */
@@ -257,6 +267,171 @@ void test("design: all approve writes the record and says to run the Codex desig
   );
 });
 
+// ---- the Design and Plan comments (#114) ----
+
+const APPROVE_ALL = { values: { slices: { 1: "approve", 2: "approve" } } };
+
+void test("publish: a full approval writes the comments from the saved record, saves the ids, says so in one line", async () => {
+  await atDesign(84);
+  const d = makeDesign(APPROVE_ALL);
+  const r = await d.call(DESIGN);
+  assert.ok(!isError(r), textOf(r));
+  assert.equal(d.publishes.length, 1);
+  assert.equal(d.publishes[0]?.issue, "84");
+  assert.ok(d.publishes[0]?.flow?.design?.approvedAt, "the publisher gets the approved record");
+  assert.deepEqual(flowRecord()?.published, { design: "11", plan: "22" });
+  assert.match(textOf(r), /approved[\s\S]*\nDesign and Plan are on the issue\.$/);
+});
+
+void test("publish: a failed write keeps the approval and names the missing comment and the call that writes it again", async () => {
+  await atDesign(84);
+  const failed = /** @type {Published} */ ({
+    ids: { design: "11" },
+    failed: [{ kind: "plan", error: "gh failed" }],
+  });
+  const d = makeDesign(APPROVE_ALL, failed);
+  const r = await d.call(DESIGN);
+  assert.ok(!isError(r), textOf(r));
+  assert.ok(flowRecord()?.design?.approvedAt, "the approval stays");
+  assert.deepEqual(flowRecord()?.published, { design: "11" });
+  assert.match(textOf(r), /The Design of #84 is approved/);
+  assert.match(textOf(r), /Plan comment is not on the issue: gh failed/);
+  assert.match(textOf(r), /\{op:"publish", issue:84\}/);
+  assert.doesNotMatch(textOf(r), /Design comment is not/);
+});
+
+void test("publish: an answer that is not a full approval publishes nothing", async () => {
+  await atDesign(84);
+  const d = makeDesign({ values: { slices: { 1: "approve", 2: "change" } } });
+  await d.call(DESIGN);
+  assert.equal(d.publishes.length, 0);
+  assert.equal(flowRecord()?.published, undefined);
+});
+
+void test("op publish: refused with no open flow task and with no approved Design; nothing written, no screen", async () => {
+  await atDesign(84);
+  const d = makeDesign();
+  await assertRefused(d, { op: "publish", issue: 99 }, /#99 has no open flow task/);
+  await assertRefused(d, { op: "publish", issue: 84 }, /#84 has no approved Design/);
+  assert.equal(d.publishes.length, 0);
+});
+
+void test("op publish: writes again from the saved record, saves the ids, shows no screen, keeps the approval", async () => {
+  await attacked(84, []);
+  const approvedAt = flowRecord()?.design?.approvedAt;
+  const d = makeDesign();
+  const r = await d.call({ op: "publish", issue: 84 });
+  assert.ok(!isError(r), textOf(r));
+  assert.equal(textOf(r), "Design and Plan are on the issue.");
+  assert.equal(d.waits.length, 0);
+  assert.equal(d.publishes.length, 1);
+  assert.deepEqual(
+    d.publishes[0]?.flow?.design?.slices.map((s) => s.title),
+    ["First", "Second"],
+  );
+  assert.equal(flowRecord()?.design?.approvedAt, approvedAt);
+  assert.deepEqual(flowRecord()?.published, { design: "11", plan: "22" });
+});
+
+void test("publish: a failed Design write (Plan written) saves only the Plan id and names the Design comment", async () => {
+  await atDesign(84);
+  const d = makeDesign(
+    APPROVE_ALL,
+    /** @type {Published} */ ({ ids: { plan: "22" }, failed: [{ kind: "design", error: "boom" }] }),
+  );
+  const r = await d.call(DESIGN);
+  assert.ok(!isError(r), textOf(r));
+  assert.deepEqual(flowRecord()?.published, { plan: "22" });
+  assert.match(textOf(r), /Design comment is not on the issue: boom/);
+  assert.match(textOf(r), /\{op:"publish", issue:84\}/);
+  assert.doesNotMatch(textOf(r), /Plan comment is not/);
+});
+
+/** Records what flow.published each publish call saw, then answers with the ok ids.
+ * @param {(string | undefined)[][]} seen */
+const spy =
+  (seen) => (/** @type {{ flow: { published?: { design?: string, plan?: string } } }} */ i) => {
+    seen.push([i.flow.published?.design, i.flow.published?.plan]);
+    return PUBLISHED_OK;
+  };
+
+void test("publish: a second full approval passes the SAVED ids of both comments", async () => {
+  await atDesign(84);
+  /** @type {(string | undefined)[][]} */
+  const seen = [];
+  await makeDesign(APPROVE_ALL, spy(seen)).call(DESIGN);
+  await makeDesign(APPROVE_ALL, spy(seen)).call(DESIGN);
+  assert.deepEqual(seen, [
+    [undefined, undefined],
+    ["11", "22"],
+  ]);
+});
+
+void test("publish: after the issue went back to Design (Build, Waiting for the owner, Design) and was approved again, the saved ids are still passed", async () => {
+  await attacked(84, []);
+  await makeDesign().call({ op: "publish", issue: 84 });
+  await moveTo(84, "plan");
+  await moveTo(84, "build");
+  await moveTo(84, "waiting-owner");
+  await moveTo(84, "design");
+  assert.equal(flowRecord()?.at, "design");
+  /** @type {(string | undefined)[][]} */
+  const seen = [];
+  const r = await makeDesign(APPROVE_ALL, spy(seen)).call(DESIGN);
+  assert.ok(!isError(r), textOf(r));
+  assert.deepEqual(seen, [["11", "22"]]);
+});
+
+void test("publish: a publisher that throws keeps the approval and says the comments are not on the issue", async () => {
+  await atDesign(84);
+  const d = makeDesign(APPROVE_ALL, () => {
+    throw new Error("gh exploded");
+  });
+  const r = await d.call(DESIGN);
+  assert.ok(!isError(r), textOf(r));
+  assert.ok(flowRecord()?.design?.approvedAt, "the approval is saved");
+  assert.equal(flowRecord()?.published, undefined);
+  assert.match(tasksFile(), /approvedAt/);
+  assert.match(textOf(r), /Design comment is not on the issue: gh exploded/);
+  assert.match(textOf(r), /Plan comment is not on the issue: gh exploded/);
+});
+
+void test("op publish: after the issue moved on to Plan and to Build it still writes", async () => {
+  await attacked(84, []);
+  await moveTo(84, "plan");
+  await moveTo(84, "build");
+  const d = makeDesign();
+  const r = await d.call({ op: "publish", issue: 84 });
+  assert.ok(!isError(r), textOf(r));
+  assert.equal(d.publishes.length, 1);
+  assert.deepEqual(flowRecord()?.published, { design: "11", plan: "22" });
+});
+
+void test("op publish: a missing or malformed issue is refused, file unchanged, no publisher call", async () => {
+  await attacked(84, []);
+  const d = makeDesign();
+  for (const issue of [undefined, "abc", "", 0, -3, 1.5]) {
+    await assertRefused(d, { op: "publish", issue }, /./);
+  }
+  assert.equal(d.publishes.length, 0);
+});
+
+void test("op publish: a failed write answers with an error result naming the comment", async () => {
+  await attacked(84, []);
+  const d = makeDesign(
+    undefined,
+    /** @type {Published} */ ({
+      ids: { design: "11" },
+      failed: [{ kind: "plan", error: "gh failed" }],
+    }),
+  );
+  const r = await d.call({ op: "publish", issue: 84 });
+  assert.ok(isError(r), textOf(r));
+  assert.match(textOf(r), /Plan comment is not on the issue: gh failed/);
+  assert.match(textOf(r), /\{op:"publish", issue:84\}/);
+  assert.deepEqual(flowRecord()?.published, { design: "11" });
+});
+
 // ---- op "findings" ----
 
 void test("findings: no saved attack is refused, no screen", async () => {
@@ -353,6 +528,30 @@ void test("gate: an issue at Triage is refused before any screen with one questi
   assert.equal(d.logs.length, 1);
   assert.equal(logOf(d).type, "question-refused");
   assert.equal(logOf(d).toolName, "mcp__ui__design");
+});
+
+void test("size: the check measures the issue's own heading: 8000 characters pass at #1, are refused at #114", async () => {
+  const { renderDesign } = await import("../../lib/issue-texts.js");
+  /** @param {number} extra */
+  const build = (extra) => ({
+    lines: { ...LINES, ui: "x".repeat(1 + extra) },
+    slices: Array.from({ length: 18 }, () => ({ title: "t", text: "y".repeat(400) })),
+  });
+  /** @param {ReturnType<typeof build>} d */
+  const size = (d) =>
+    [...renderDesign(/** @type {any} */ ({ ...d, approvedAt: "" }), { issue: 1 })].length;
+  const fit = build(8000 - size(build(0)));
+  assert.equal(size(fit), 8000);
+  await atDesign(1);
+  await atDesign(114);
+  const one = makeDesign({ cancelled: true });
+  await one.call({ op: "design", issue: 1, ...fit });
+  assert.equal(one.waits.length, 1, "the 8000-character Design is shown at #1");
+  await assertRefused(
+    makeDesign(),
+    { op: "design", issue: 114, ...fit },
+    /rendered Design is 8002 characters long, over the limit of 8000/,
+  );
 });
 
 void test("gate: a non-numeric issue is refused, no screen", async () => {

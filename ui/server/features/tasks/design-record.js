@@ -11,24 +11,17 @@
 /** @typedef {import("../../../lib/types.js").DesignRecord} DesignRecord */
 /** @typedef {import("../../../lib/types.js").DesignFinding} DesignFinding */
 /** @typedef {import("../../../lib/types.js").DesignAttack} DesignAttack */
-/** @typedef {{ lines?: Partial<DesignLines>, slices?: Array<{ title?: string, text?: string }> }} DesignInput */
+/** `issue`: the issue number the comments will carry, so the whole-text limit measures the
+ * exact heading published (default 1).
+ * @typedef {{ lines?: Partial<DesignLines>, slices?: Array<{ title?: string, text?: string }>,
+ *   issue?: number | string }} DesignInput */
 /** @typedef {{ lines: DesignLines, slices: DesignSlice[] }} Design */
 /** @typedef {{ slices: Record<string, "approve" | "change">, loss?: "accept" }} DesignAnswer */
 /** @typedef {{ state?: FlowState, error?: string }} DesignResult */
 
-/** The eight text lines of the template, in order. The slices are the ninth line. */
-export const DESIGN_LINES = Object.freeze(
-  /** @type {ReadonlyArray<Readonly<{ id: keyof DesignLines, label: string }>>} */ ([
-    Object.freeze({ id: "ui", label: "UI" }),
-    Object.freeze({ id: "api", label: "API" }),
-    Object.freeze({ id: "server", label: "Server" }),
-    Object.freeze({ id: "db", label: "DB" }),
-    Object.freeze({ id: "external", label: "External" }),
-    Object.freeze({ id: "deploy", label: "Deploy" }),
-    Object.freeze({ id: "test", label: "Test and proof" }),
-    Object.freeze({ id: "notDelivered", label: "Not delivered" }),
-  ]),
-);
+/** The eight text lines of the template, in order: their one home is ui/lib/issue-texts.js. */
+import { DESIGN_LINES, checkDesignText } from "../../../lib/issue-texts.js";
+export { DESIGN_LINES };
 
 /** @param {unknown} v */
 const clean = (v) => (typeof v === "string" ? v.trim() : "");
@@ -57,7 +50,9 @@ function checkLines(raw) {
 
 /**
  * Checks a Design against the template: every line filled, at least one slice, every
- * slice with a title and a text. Content is not judged ("no change", "none" are fine).
+ * slice with a title and a text, and every size limit of ui/lib/issue-texts.js met (its
+ * `checkDesignText` refusal is returned as is). Content is not judged ("no change",
+ * "none" are fine). Only this check runs the limits: a saved record is never re-measured.
  * @param {DesignInput} input @returns {{ design?: Design, error?: string }}
  */
 export function checkDesign(input) {
@@ -78,6 +73,8 @@ export function checkDesign(input) {
       };
     slices.push({ n, title: t, text, done: false });
   }
+  const size = checkDesignText(checked.lines, slices, { issue: input?.issue });
+  if (size.error) return { error: size.error };
   return { design: { lines: checked.lines, slices } };
 }
 
@@ -181,6 +178,51 @@ export function sliceLine(flow, n) {
     return `${head} All ${k} slice${k === 1 ? " is" : "s are"} finished: the issue can move to Review.`;
   }
   return `${head} Open: ${numbers(open)}. Finished: ${numbers(slices.filter((s) => s.done))}.`;
+}
+
+/** The record comments whose GitHub ids a flow keeps. */
+const PUBLISHED_KINDS = Object.freeze(/** @type {const} */ (["design", "plan"]));
+
+/**
+ * Saves the GitHub comment ids of the Design and Plan comments on `flow.published`, merged
+ * with the ids already there. They sit beside `design`, not inside it, so a new approval
+ * (approve spreads the flow) and a return to Design (flowRules drops only `design`) keep
+ * them, and the same comments are replaced, not duplicated. Needs an approved Design.
+ * @param {FlowState} flow @param {{ design?: unknown, plan?: unknown }} ids @returns {DesignResult}
+ */
+export function setPublished(flow, ids) {
+  if (!flow.design)
+    return {
+      error: `published refused: #${flow.issue} has no approved Design. Get the owner's approval with the design tool, then publish the Design and Plan comments.`,
+    };
+  const given = ids && typeof ids === "object" ? ids : {};
+  const unknown = Object.keys(given).filter(
+    (k) => !PUBLISHED_KINDS.includes(/** @type {any} */ (k)),
+  );
+  if (unknown.length > 0)
+    return {
+      error: `published refused: ${unknown.join(", ")} is not a record comment. Give only ${PUBLISHED_KINDS.join(" and ")} ids.`,
+    };
+  if (!PUBLISHED_KINDS.some((k) => Object.hasOwn(given, k)))
+    return {
+      error: `published refused: no comment id given. Pass {design: "<id>"}, {plan: "<id>"} or both.`,
+    };
+  const bad = PUBLISHED_KINDS.filter(
+    (k) => Object.hasOwn(given, k) && !(typeof given[k] === "string" && /^\d+$/.test(given[k])),
+  );
+  if (bad.length > 0)
+    return {
+      error: `published refused: the ${bad.join(" and ")} comment id is not a string of digits. Pass the GitHub comment id as a string, such as "1234567890".`,
+    };
+  /** @type {{ design?: string, plan?: string }} */
+  const next = { ...flow.published };
+  for (const k of PUBLISHED_KINDS)
+    if (Object.hasOwn(given, k)) next[k] = /** @type {string} */ (given[k]);
+  if (next.design && next.design === next.plan)
+    return {
+      error: `published refused: the Design and the Plan comment cannot both be comment ${next.design}. Write them again with the design tool ({op:"publish", issue:${flow.issue}}): each kind finds or creates its own comment.`,
+    };
+  return { state: { ...flow, published: next } };
 }
 
 /** @param {string[]} ids */

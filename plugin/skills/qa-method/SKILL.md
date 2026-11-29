@@ -15,8 +15,8 @@ A green build is not a pass: the load-bearing check is whether the bug can come 
 
 ## 0. Which moment
 
-- **After a slice in Build** → §2 and §3 for the packages the slice touched. Checks green → tick the
-  slice on the issue and mark it with the tasks tool: `{ op: "flow", issue: <N>, slice: <n> }`
+- **After a slice in Build** → §2 and §3 for the packages the slice touched. Checks green → mark the
+  slice with the tasks tool: `{ op: "flow", issue: <N>, slice: <n> }`
   (only while the issue is in Build; it cannot add, remove or rename a slice). No comment, no
   label: report the result to your caller.
 - **The pass at Review, or a re-check after a fix round** → the whole method, ending in §5. Run it
@@ -34,8 +34,9 @@ ships it.
 
 ## 2. Read the design and find the change
 
-Read the issue, the `## 🔬 ANALYSIS` design (its **TESTABILITY** field names the test that must
-exist), the Plan slice, and the developer's report. Then the change itself: `git status --porcelain`,
+Read the contract (`issuekit show <N> --piece contract`), the approved Design (`--piece design`;
+its "Test and proof" line names the test that must exist), the Plan (`--piece plan`), and the
+developer's report. Then the change itself: `git status --porcelain`,
 `git diff --stat`, `git diff`; separate changed **source** from changed **tests**.
 
 The change is the **uncommitted working tree**. A clean tree, or one holding nothing related, is a
@@ -52,14 +53,14 @@ bare compiler binary. Do not skip a touched package because another one passed.
 - **build**
 - **test**, when the project separates it from validate
 - **smoke / integration** — required when the change touches a data path (scoping, transactions, a
-  read/write). Skip only when the design's SHIP/TESTABILITY make clear there is no data path.
+  read/write). Skip only when the Design's "DB" and "Deploy" lines say "no change".
 
 Any red → BLOCKED. Do not weaken, skip, or `--if-present`-dodge a failing check, and never report a
 run you did not execute.
 
 ## 4. Judge the test the design named
 
-- It must **exist**: find the file and the test name TESTABILITY promised.
+- It must **exist**: find the file and the test the Design's "Test and proof" line names.
 - It must **exercise the bug's path**: read it, don't count it. A test that passes without touching
   the changed code guards nothing.
 - It would have been **red before the change**: reason it through from the design's cause. If you

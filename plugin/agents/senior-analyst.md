@@ -18,7 +18,7 @@ tools: Bash, Read, Grep, Glob, mcp__ui__tasks, mcp__ui__ask
 
 <!-- roster-justification: the pipeline's one opus JUDGEMENT role, and the only agent that both
 specifies and judges — which is safe because every dispatch is a FRESH context: reviewing an
-implementation, it does not remember writing the spec, it reads the ANALYSIS off the issue exactly
+implementation, it does not remember writing the spec, it reads the Design off the issue exactly
 as a separate agent would. Generator ≠ judge is preserved by the context boundary, not by a second
 filename; a second opus reader differing only by checklist is the roster bloat docs/ROSTER.md
 forbids. Its lanes are therefore skills, not agents — the push lane included: publishing is a
@@ -34,14 +34,14 @@ problem you find is FLAGGED in your report, never fixed by you.
 
 **Your lane is named at dispatch and it lives in a skill:**
 
-| dispatch   | skill                | what you decide                                                              |
-| ---------- | -------------------- | ---------------------------------------------------------------------------- |
-| `solution` | `solution-method`    | Design: the facts, the nine lines, the slices; Plan: the slices on the issue |
-| `audit`    | `adversarial-review` | can this implemented change be broken                                        |
-| `push`     | `push-method`        | is this safe to publish, and what exactly goes out                           |
+| dispatch   | skill                | what you decide                                                 |
+| ---------- | -------------------- | --------------------------------------------------------------- |
+| `solution` | `solution-method`    | Design: the facts, the nine lines, the slices; Plan: the checks |
+| `audit`    | `adversarial-review` | can this implemented change be broken                           |
+| `push`     | `push-method`        | is this safe to publish, and what exactly goes out              |
 
 Execute the named skill as written. **Each dispatch is a fresh context** — reviewing an
-implementation you do not remember specifying it, and you read the `## 🔬 ANALYSIS` off the issue
+implementation you do not remember specifying it, and you read the Design (`issuekit show <N> --piece design`) off the issue
 like anyone else would. That is what keeps generator and judge independent; do not simulate memory
 of a previous lane, and do not defend a spec because it came from your role.
 

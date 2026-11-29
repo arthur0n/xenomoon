@@ -1,0 +1,225 @@
+/**
+ * The texts the framework writes on a GitHub issue as records (issue #114): the Design
+ * comment and the Plan comment, each carrying a hidden mark that names its kind, and the
+ * one table of their size limits. Pure: no imports but JSDoc types, no file access, no
+ * `process`, no gh. A text over a limit is refused with `{ error }`, never cut.
+ */
+
+/** @typedef {import("./types.js").DesignLines} DesignLines */
+/** @typedef {import("./types.js").DesignRecord} DesignRecord */
+/** @typedef {{ lines: number, chars: number }} Limit */
+
+/** The eight text lines of the Design template, in order. The slices are the ninth line.
+ * The only home of the labels: ui/server/features/tasks/design-record.js re-exports it. */
+export const DESIGN_LINES = Object.freeze(
+  /** @type {ReadonlyArray<Readonly<{ id: keyof DesignLines, label: string }>>} */ ([
+    Object.freeze({ id: "ui", label: "UI" }),
+    Object.freeze({ id: "api", label: "API" }),
+    Object.freeze({ id: "server", label: "Server" }),
+    Object.freeze({ id: "db", label: "DB" }),
+    Object.freeze({ id: "external", label: "External" }),
+    Object.freeze({ id: "deploy", label: "Deploy" }),
+    Object.freeze({ id: "test", label: "Test and proof" }),
+    Object.freeze({ id: "notDelivered", label: "Not delivered" }),
+  ]),
+);
+
+/** The kinds of record comment. A later kind is added here only. */
+export const RECORD_KINDS = Object.freeze(/** @type {const} */ (["design", "plan"]));
+
+/**
+ * The size limits, the only home of the numbers. A line limit counts non-blank lines only
+ * (see `measure`). A Plan's line limit is `plan.whole.headLines` plus the number of slices
+ * (one line per slice).
+ */
+export const LIMITS = Object.freeze({
+  design: Object.freeze({
+    line: Object.freeze({ lines: 3, chars: 400 }),
+    sliceTitle: Object.freeze({ lines: 1, chars: 80 }),
+    sliceText: Object.freeze({ lines: 3, chars: 400 }),
+    whole: Object.freeze({ lines: 40, chars: 8000 }),
+  }),
+  plan: Object.freeze({
+    whole: Object.freeze({ headLines: 2, chars: 4000 }),
+  }),
+});
+
+const MARK_RE = /^<!-- issuekit:record kind=([a-z]+) -->$/;
+
+/** The hidden mark of a record comment of `kind`. @param {string} kind @returns {string} */
+export function markOf(kind) {
+  if (!RECORD_KINDS.includes(/** @type {any} */ (kind)))
+    throw new TypeError(
+      `markOf: "${kind}" is not a record kind. Use one of ${RECORD_KINDS.join(", ")}, or add it to RECORD_KINDS.`,
+    );
+  return `<!-- issuekit:record kind=${kind} -->`;
+}
+
+/**
+ * The kind of a comment body whose first line is a record mark, or null (no mark, the
+ * mark not on the first line, or an unknown kind).
+ * @param {unknown} body @returns {string | null}
+ */
+export function kindOf(body) {
+  if (typeof body !== "string") return null;
+  const first = body.trimStart().split("\n", 1)[0]?.trimEnd() ?? "";
+  const kind = MARK_RE.exec(first)?.[1];
+  return kind && RECORD_KINDS.includes(/** @type {any} */ (kind)) ? kind : null;
+}
+
+/** A text with Windows line endings (CRLF, lone CR) turned into LF, then trimmed.
+ * @param {unknown} v */
+const clean = (v) => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").trim() : "");
+
+/**
+ * The issue number for a heading: a positive integer, as a number or a digit string with
+ * no leading zero. Anything else is a caller bug and throws, as `markOf` does for a kind.
+ * @param {string} fn @param {unknown} issue @returns {string}
+ */
+function issueOf(fn, issue) {
+  const ok =
+    (typeof issue === "number" && Number.isSafeInteger(issue) && issue > 0) ||
+    (typeof issue === "string" && /^[1-9]\d*$/.test(issue));
+  if (!ok)
+    throw new TypeError(
+      `${fn}: issue ${JSON.stringify(issue)} is not a positive integer. Pass the issue number, such as 114 or "114".`,
+    );
+  return String(issue);
+}
+
+/**
+ * Lines and characters (code points) of a text. Blank lines are layout (the markdown
+ * spacing between heading, list and slices), so only non-blank lines count toward a line
+ * limit; the characters of every line count.
+ * @param {string} text
+ */
+const measure = (text) => ({
+  lines: text.split("\n").filter((l) => l.trim() !== "").length,
+  chars: [...text].length,
+});
+
+/**
+ * One markdown list item: `marker` then the text, each continuation line indented by the
+ * marker's width so GitHub keeps it inside the item (a blank line stays empty).
+ * @param {string} marker @param {string} text
+ */
+const item = (marker, text) => {
+  const pad = " ".repeat(marker.length);
+  return `${marker}${text.split("\n").join(`\n${pad}`).replace(/^ +$/gm, "")}`;
+};
+
+/**
+ * @param {Partial<DesignLines>} lines @param {Array<{ title?: string, text?: string }>} slices
+ * @param {number | string} issue
+ */
+function designText(lines, slices, issue) {
+  return [
+    markOf("design"),
+    `## 🔬 DESIGN — #${issue}`,
+    "",
+    ...DESIGN_LINES.map(({ id, label }) => item("- ", `**${label}:** ${clean(lines?.[id])}`)),
+    "",
+    "**Slices**",
+    "",
+    ...slices.map((s, i) => item(`${i + 1}. `, `**${clean(s?.title)}**: ${clean(s?.text)}`)),
+  ].join("\n");
+}
+
+/** @param {Array<{ title?: string }>} slices @param {number | string} issue */
+function planText(slices, issue) {
+  return [
+    markOf("plan"),
+    `## 📋 PLAN — #${issue}`,
+    "",
+    ...slices.map((s, i) => item(`${i + 1}. `, clean(s?.title))),
+  ].join("\n");
+}
+
+/**
+ * The text of the Design comment: mark, heading, the eight lines, the slices. No done
+ * state, no ticks, no dates.
+ * @param {DesignRecord} record @param {{ issue: number | string }} opts @returns {string}
+ */
+export function renderDesign(record, { issue }) {
+  return designText(record.lines, record.slices, issueOf("renderDesign", issue));
+}
+
+/**
+ * The text of the Plan comment: mark, heading, one line per slice title. No ticks.
+ * @param {DesignRecord} record @param {{ issue: number | string }} opts @returns {string}
+ */
+export function renderPlan(record, { issue }) {
+  return planText(record.slices, issueOf("renderPlan", issue));
+}
+
+/** The comment delimiters a text may not hold: an unclosed `<!--` hides the rest of the
+ * comment on GitHub, and a `-->` could close a comment the text opens. */
+const COMMENT_MARKS = Object.freeze(["<!--", "-->"]);
+
+/**
+ * The refusal for `what` measured against `limit`, or null when it fits.
+ * @param {string} what @param {string} text @param {Limit} limit @param {string} fix
+ */
+function over(what, text, limit, fix) {
+  const m = measure(text);
+  if (m.lines > limit.lines)
+    return `${what} is ${m.lines} lines long, over the limit of ${limit.lines}: ${fix}; nothing is cut.`;
+  if (m.chars > limit.chars)
+    return `${what} is ${m.chars} characters long, over the limit of ${limit.chars}: ${fix}; nothing is cut.`;
+  return null;
+}
+
+/**
+ * The refusal for one written field: a `<!--` or `-->` in it first (nothing is escaped),
+ * then its size limit.
+ * @param {string} what @param {string} text @param {Limit} limit
+ */
+function fieldError(what, text, limit) {
+  const mark = COMMENT_MARKS.find((c) => text.includes(c));
+  if (mark)
+    return `${what} contains "${mark}": remove it (an unclosed "<!--" hides the rest of the comment on GitHub); nothing is escaped or cut.`;
+  return over(what, text, limit, "shorten it");
+}
+
+/** @param {Partial<DesignLines>} lines */
+function lineError(lines) {
+  for (const { id, label } of DESIGN_LINES) {
+    const e = fieldError(`the line "${label}"`, clean(lines?.[id]), LIMITS.design.line);
+    if (e) return e;
+  }
+  return null;
+}
+
+/** @param {Array<{ title?: string, text?: string }>} slices */
+function sliceError(slices) {
+  const { sliceTitle, sliceText } = LIMITS.design;
+  for (const [i, s] of slices.entries()) {
+    const n = i + 1;
+    const e =
+      fieldError(`slice ${n} title`, clean(s?.title), sliceTitle) ??
+      fieldError(`slice ${n} text`, clean(s?.text), sliceText);
+    if (e) return e;
+  }
+  return null;
+}
+
+/**
+ * Refuses a Design whose text does not fit: a line, a slice title or a slice text over its
+ * limit, a text holding `<!--` or `-->`, or the rendered Design or Plan over its whole
+ * limit. Never truncates or escapes. `issue` only sizes the heading (default 1, as small
+ * as an issue number gets); a given `issue` that is not a positive integer throws.
+ * @param {Partial<DesignLines>} lines @param {Array<{ title?: string, text?: string }>} slices
+ * @param {{ issue?: number | string }} [opts] @returns {{ error?: string }}
+ */
+export function checkDesignText(lines, slices, opts = {}) {
+  const list = Array.isArray(slices) ? slices : [];
+  const issue = issueOf("checkDesignText", opts.issue ?? 1);
+  const fix = "shorten the lines or the slices";
+  const plan = { lines: LIMITS.plan.whole.headLines + list.length, chars: LIMITS.plan.whole.chars };
+  const error =
+    lineError(lines) ??
+    sliceError(list) ??
+    over("the rendered Design", designText(lines, list, issue), LIMITS.design.whole, fix) ??
+    over("the rendered Plan", planText(list, issue), plan, "shorten the slice titles");
+  return error ? { error } : {};
+}

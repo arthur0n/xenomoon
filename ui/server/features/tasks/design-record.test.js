@@ -11,7 +11,9 @@ import {
   saveAttack,
   answerFindings,
   designReady,
+  setPublished,
 } from "./design-record.js";
+import { flowRules, FLOW_VERSION } from "./flow-task.js";
 
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
 /** @typedef {import("../../../lib/types.js").DesignAttack} DesignAttack */
@@ -439,4 +441,131 @@ test('designReady: an unparsable "leave" answer time with a parsable approval is
 test('designReady: valid times with "leave" answers stay ready', () => {
   const answers = { F1: { answer: /** @type {const} */ ("leave"), at: "2026-11-28T09:00:00Z" } };
   assert.deepEqual(designReady(attacked(["F1"], answers)), { ready: true });
+});
+
+test("checkDesign refuses a line, a slice or the whole Design over its size limit, with the checkDesignText text", () => {
+  const long = refused(checkDesign({ lines: lines({ server: "x".repeat(401) }), slices: SLICES }));
+  assert.equal(
+    long,
+    'the line "Server" is 401 characters long, over the limit of 400: shorten it; nothing is cut.',
+  );
+  const title = refused(
+    checkDesign({ lines: lines(), slices: [{ title: "t".repeat(81), text: "x" }] }),
+  );
+  assert.match(title, /^slice 1 title is 81 characters long, over the limit of 80: shorten it/);
+  const many = Array.from({ length: 30 }, () => ({ title: "t", text: "x" }));
+  const whole = refused(checkDesign({ lines: lines(), slices: many }));
+  assert.match(whole, /^the rendered Design is 41 lines long, over the limit of 40/);
+});
+
+test("a saved record with an over-limit line still passes designReady and markSlice", () => {
+  const big = "x".repeat(5000);
+  const flow = attacked([]);
+  const saved = /** @type {FlowState} */ ({
+    ...flow,
+    design: { ...flow.design, lines: { ...flow.design?.lines, server: big } },
+  });
+  assert.deepEqual(designReady(saved), { ready: true });
+  const ticked = markSlice({ ...saved, at: "build" }, 1);
+  assert.ok(ticked.state, ticked.error);
+  assert.equal(ticked.state.design?.lines.server, big);
+});
+
+test("checkDesign refuses a slice text over its limit and returns no design", () => {
+  const r = checkDesign({ lines: lines(), slices: [{ title: "t", text: "x".repeat(401) }] });
+  assert.match(
+    refused(r),
+    /^slice 1 text is 401 characters long, over the limit of 400: shorten it; nothing is cut\.$/,
+  );
+  assert.equal(r.design, undefined);
+});
+
+test("checkDesign refusal order: an empty line or slice is reported ahead of any size refusal", () => {
+  const big = "x".repeat(401);
+  const emptyLine = refused(checkDesign({ lines: lines({ ui: big, db: " " }), slices: SLICES }));
+  assert.match(emptyLine, /^the line "DB" is empty/);
+  const emptySlice = refused(
+    checkDesign({
+      lines: lines({ ui: big }),
+      slices: [
+        { title: "t", text: big },
+        { title: " ", text: "x" },
+      ],
+    }),
+  );
+  assert.match(emptySlice, /^slice 2 has no title/);
+  const both = refused(
+    checkDesign({ lines: lines({ ui: big }), slices: [{ title: "t".repeat(81), text: "x" }] }),
+  );
+  assert.match(both, /^the line "UI" is 401 characters/);
+});
+
+test("setPublished is refused with no approved Design or a bad id, and the state is unchanged", () => {
+  const bare = flowAt({});
+  const before = structuredClone(bare);
+  assert.match(refused(setPublished(bare, { design: "1" })), /no approved Design.*design tool/);
+  assert.deepEqual(bare, before);
+  const flow = building();
+  const kept = structuredClone(flow);
+  for (const ids of [{ design: "" }, { design: "12a" }, { plan: 12 }, { design: " 1" }])
+    assert.match(
+      refused(setPublished(flow, /** @type {any} */ (ids))),
+      /string of digits.*Pass the GitHub comment id/,
+    );
+  assert.match(refused(setPublished(flow, {})), /no comment id given/);
+  assert.match(
+    refused(setPublished(flow, /** @type {any} */ ({ other: "1" }))),
+    /not a record comment/,
+  );
+  assert.deepEqual(flow, kept);
+});
+
+test("setPublished merges ids, a new approval keeps them, and a return to Design keeps them", () => {
+  const flow = building();
+  const one = setPublished(flow, { design: "111" });
+  assert.ok(one.state, one.error);
+  assert.equal(flow.published, undefined);
+  const two = setPublished(one.state, { plan: "222" });
+  assert.ok(two.state, two.error);
+  assert.deepEqual(two.state.published, { design: "111", plan: "222" });
+  const again = approve(
+    { ...two.state, at: "design" },
+    design(),
+    { slices: { 1: "approve", 2: "approve" } },
+    "t1",
+  );
+  assert.ok(again.state, again.error);
+  assert.deepEqual(again.state.published, { design: "111", plan: "222" });
+  const current = { ...two.state, at: "fix", fix: 3, v: FLOW_VERSION };
+  const back = flowRules(current, { state: { ...current, at: "design" } }, "113");
+  assert.ok(back.state, back.error);
+  assert.equal(back.state.design, undefined);
+  assert.deepEqual(back.state.published, { design: "111", plan: "222" });
+});
+
+/** @param {string} k @param {unknown} v */
+const ids = (k, v) => /** @type {{ design?: unknown, plan?: unknown }} */ ({ [k]: v });
+
+test("setPublished at every step with a Design: one id, then the other, both kept; input untouched", () => {
+  for (const at of ["design", "build", "review", "waiting-owner", "fix"])
+    for (const [a, b] of Object.entries({ design: "plan", plan: "design" })) {
+      const flow = { ...building(), at, published: { design: "7" } };
+      const kept = structuredClone(flow);
+      const one = setPublished(flow, ids(a, "10"));
+      const two = setPublished(one.state ?? flow, ids(b, "20"));
+      assert.deepEqual(two.state?.published, { design: "7", [a]: "10", [b]: "20" }, `${at} ${a}`);
+      assert.deepEqual(flow, kept);
+    }
+});
+
+test("setPublished takes only ASCII-digit strings: a bad id refuses the call, the flow stays", () => {
+  const flow = { ...building(), published: { design: "7" } };
+  const kept = structuredClone(flow);
+  for (const v of [12, "12 ", " 12", "12\n", "-1", "+1", "1e3", "1.5", "", "٣", undefined, null])
+    for (const k of ["design", "plan"])
+      assert.match(refused(setPublished(flow, ids(k, v))), new RegExp(`the ${k} comment id is`));
+  const mix = setPublished(flow, { design: "1", plan: "x" });
+  assert.match(refused(mix), /^published refused: the plan comment id is/);
+  assert.match(refused(setPublished(flow, /** @type {any} */ (null))), /no comment id given/);
+  assert.deepEqual(flow, kept);
 });

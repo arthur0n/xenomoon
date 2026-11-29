@@ -6,8 +6,8 @@
 // IMPORTANT: always shells to RAW `gh` (never `rtk gh`, which truncates labels).
 
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { readFileSync, writeFileSync, existsSync, realpathSync } from "node:fs";
+import { join, dirname, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { findWorkspace, repoFor, githubSlug } from "../../lib/workspace.js";
 
@@ -60,27 +60,34 @@ export const parseObject = (raw) => {
 };
 
 // ── tiny shell helpers ───────────────────────────────────────────────────────
-/** @typedef {{ input?: string, allowFail?: boolean, cwd?: string }} RunOpts */
+/** `timeout` (ms): the process is stopped after it, and the call fails saying it timed out.
+ * No timeout unless a caller asks for one.
+ * @typedef {{ input?: string, allowFail?: boolean, cwd?: string, timeout?: number }} RunOpts */
 /** @typedef {{ status: number, out: string, err: string }} RunResult */
 
-/** A process that cannot start reports its spawn error in `err`.
+/** A process that cannot start reports its spawn error in `err`; one stopped by `timeout`
+ * reports "<cmd> timed out after <n> ms and was stopped".
  * @param {string} cmd @param {string[]} args @param {RunOpts} [opts] @returns {RunResult} */
-export function run(cmd, args, { input, allowFail, cwd } = {}) {
+export function run(cmd, args, { input, allowFail, cwd, timeout } = {}) {
   const r = spawnSync(cmd, args, {
     encoding: "utf8",
     input,
     cwd,
     maxBuffer: 64 * 1024 * 1024,
+    ...(timeout ? { timeout } : {}),
   });
+  // spawnSync on a timeout: status null, signal SIGTERM, error.code "ETIMEDOUT".
+  const timedOut = /** @type {NodeJS.ErrnoException | undefined} */ (r.error)?.code === "ETIMEDOUT";
+  const stopped = `${cmd} timed out after ${timeout} ms and was stopped`;
   if (r.status !== 0 && !allowFail) {
-    const msg = (r.stderr || r.stdout || `${cmd} failed`).trim();
+    const msg = timedOut ? stopped : (r.stderr || r.stdout || `${cmd} failed`).trim();
     throw new Error(msg);
   }
-  const err = (r.error ? r.error.message : (r.stderr ?? "")).trim();
+  const err = timedOut ? stopped : (r.error ? r.error.message : (r.stderr ?? "")).trim();
   return { status: r.status ?? 1, out: (r.stdout || "").trim(), err };
 }
 
-/** @param {string[]} args @param {{ input?: string, allowFail?: boolean }} [opts] */
+/** @param {string[]} args @param {RunOpts} [opts] */
 export const gh = (args, opts) => run("gh", args, opts);
 
 /** Raw `gh --json` output. Callers pick the shape via `ghNode` / `ghNodes` — nothing reads it
@@ -187,15 +194,54 @@ export function workspaceRepo(cwd, c) {
   return { repo: githubSlug(child.remote), ignoreConfig: true };
 }
 
+/** A path with symlinks resolved where it exists (macOS /var → /private/var). @param {string} p */
+export const realOr = (p) => {
+  try {
+    return realpathSync(p);
+  } catch {
+    return p;
+  }
+};
+
+/**
+ * The `.issuekit.json` that belongs to the project at `start` itself: the one `findConfig`
+ * finds from the REAL path of `start` (symlinks resolved), only when it sits at or below the
+ * git toplevel (or at the folder itself when git says it is not in a git repository). A config
+ * in a parent folder outside that boundary is not the project's: null. Any other git failure
+ * (a timeout, git missing) throws: the boundary is unknown, so nothing may be guessed.
+ * `run`: the process runner (the caller adds its timeout).
+ * @param {string} start @param {{ run?: typeof run }} [opts]
+ * @returns {{ path: string, dir: string, cfg: IssuekitConfig } | null} */
+export function projectConfig(start, { run: exec = run } = {}) {
+  const cwd = realOr(start);
+  const c = findConfig(cwd);
+  if (!c) return null;
+  const top = exec("git", ["rev-parse", "--show-toplevel"], { cwd, allowFail: true });
+  let bound = cwd;
+  if (top.status === 0 && top.out) bound = realOr(top.out);
+  else if (!/not a git repository/.test(top.err))
+    throw new Error(
+      `the git repo of ${start} could not be read (${top.err || `git exited ${top.status}`})`,
+    );
+  return c.dir === bound || c.dir.startsWith(bound + sep) ? c : null;
+}
+
+/** The repo the workspace manifest or config `c` names for `cwd`, else null.
+ * @param {string} cwd @param {{ dir: string, cfg?: IssuekitConfig } | null} c
+ * @returns {string | null} */
+export function configuredRepo(cwd, c) {
+  const w = workspaceRepo(cwd, c);
+  if (w.repo) return w.repo;
+  return c?.cfg?.repo && !w.ignoreConfig ? c.cfg.repo : null;
+}
+
 // repo: --repo > workspace child (manifest) > .issuekit.json > current repo (gh resolves from cwd)
 /** @param {Flags} flags @param {string} [cwd] @returns {string} */
 export function resolveRepo(flags, cwd = process.cwd()) {
   const flagRepo = str(flags.repo);
   if (flagRepo) return flagRepo;
-  const c = findConfig(cwd);
-  const w = workspaceRepo(cwd, c);
-  if (w.repo) return w.repo;
-  if (c?.cfg?.repo && !w.ignoreConfig) return c.cfg.repo;
+  const repo = configuredRepo(cwd, findConfig(cwd));
+  if (repo) return repo;
   const r = gh(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"], {
     allowFail: true,
   });
@@ -212,13 +258,16 @@ export function resolveRepo(flags, cwd = process.cwd()) {
 // ignored (`allowFail`), which meant the comment, issue or PR quietly landed under whatever
 // account happened to be logged in — wrong audit trail, possibly wrong permissions, and
 // unrecoverable once posted. A read may proceed with a warning; a write may not.
-/** @param {Flags} flags @param {{ mutating?: boolean }} [opts] */
-export function maybeSwitchUser(flags, { mutating = true } = {}) {
-  const user = str(flags.user) ?? findConfig()?.cfg?.ghUser;
+/** `config`: the config whose `ghUser` counts (null: none); omitted, the one `findConfig()`
+ * finds from the process cwd, read only when `flags.user` is not given. `gh`: the gh runner.
+ * @param {Flags} flags
+ * @param {{ mutating?: boolean, config?: { cfg?: IssuekitConfig } | null, gh?: typeof gh }} [opts] */
+export function maybeSwitchUser(flags, { mutating = true, config, gh: ghFn = gh } = {}) {
+  const user = str(flags.user) ?? (config === undefined ? findConfig() : config)?.cfg?.ghUser;
   if (!user) return;
-  const sw = gh(["auth", "switch", "--user", user], { allowFail: true });
+  const sw = ghFn(["auth", "switch", "--user", user], { allowFail: true });
   if (sw.status === 0) return;
-  const active = gh(["api", "user", "-q", ".login"], { allowFail: true });
+  const active = ghFn(["api", "user", "-q", ".login"], { allowFail: true });
   const now = active.status === 0 && active.out ? active.out : "the active account";
   if (!mutating) {
     console.error(`issuekit: warning — could not switch to ${user}; reading as ${now}`);

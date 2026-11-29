@@ -13,10 +13,67 @@
 // the newest `## 🔎 REVIEW —` AND the newest external `## 🔎 CODEX|INTERNAL REVIEW` are printed
 // separately, because a lane pass can be superseded by a reviewer that never got folded in.
 import { ghNode, resolveRepo, maybeSwitchUser, indent, mark, str } from "./issuekit-lib.js";
+import { kindOf } from "../../lib/issue-texts.js";
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
 /** @typedef {import("./issuekit-lib.js").GhNode} GhNode */
 /** @typedef {NonNullable<GhNode["comments"]>[number]} Comment */
+
+/** The old-shape (pre-#114, unmarked) comment of each record kind. The analysis lane reads the
+ * same regex, so the lane and `--piece design` share one notion of an old ANALYSIS comment. */
+const ANALYSIS_RE = /(^|\n)## (🔬 )?ANALYSIS/;
+const OLD_SHAPE = { design: ANALYSIS_RE, plan: /(^|\n)## (📋 )?PLAN\b/ };
+
+/**
+ * The one comment that IS the issue's Design or Plan, or null. Pure: the issue node in.
+ * The marked comment of that kind first — the OLDEST when several carry the mark, the same
+ * rule the writer (issuekit-record.js) uses to pick the comment it edits; only when no
+ * comment carries the mark, the NEWEST old-shape comment (`## 🔬 ANALYSIS`, `## 📋 PLAN`).
+ * @param {GhNode} issue @param {"design" | "plan"} kind @returns {Comment | null}
+ */
+export function recordOf(issue, kind) {
+  const comments = issue.comments ?? [];
+  const marked = comments.find((c) => kindOf(c.body) === kind);
+  if (marked) return marked;
+  return comments.filter((c) => OLD_SHAPE[kind].test(c.body ?? "")).at(-1) ?? null;
+}
+
+/** The pieces `--piece` prints whole. `proof` is not built yet (#114 delivery a). */
+export const PIECES = /** @type {const} */ (["contract", "design", "plan"]);
+
+/**
+ * The `--piece` flag, checked before any gh call: the piece, or null when the flag is absent.
+ * Throws on an unknown piece and on `--piece` with `--digest` or `--lane`.
+ * @param {Flags} flags @returns {(typeof PIECES)[number] | null}
+ */
+export function pieceFlag(flags) {
+  if (flags.piece === undefined) return null;
+  const piece = str(flags.piece) ?? "";
+  const list = PIECES.join("|");
+  if (!PIECES.includes(/** @type {any} */ (piece)))
+    throw new Error(
+      `--piece must be one of: ${list} (got "${piece}"): pass one of them, e.g. issuekit show <#> --piece design.`,
+    );
+  if (flags.digest !== undefined || flags.lane !== undefined)
+    throw new Error(
+      `--piece (${list}) prints one piece whole and does not combine with --digest or --lane: drop --digest/--lane, or drop --piece for the digest view.`,
+    );
+  return /** @type {(typeof PIECES)[number]} */ (piece);
+}
+
+/**
+ * One piece of the issue, whole, never capped. Pure.
+ * contract: `#N <title>` then the body; design/plan: the comment `recordOf` picks, or one
+ * line `no Design on #N` / `no Plan on #N`.
+ * @param {GhNode} issue @param {(typeof PIECES)[number]} piece @returns {string}
+ */
+export function pieceOf(issue, piece) {
+  const n = issue.number ?? "?";
+  if (piece === "contract") return `#${n} ${issue.title ?? ""}\n${(issue.body ?? "").trimEnd()}`;
+  const c = recordOf(issue, piece);
+  if (!c) return `no ${piece === "design" ? "Design" : "Plan"} on #${n}`;
+  return (c.body ?? "").trimEnd();
+}
 
 export const ATTEMPT_RE = /<!--\s*issuekit:attempt\b[^>]*-->/;
 
@@ -30,7 +87,7 @@ export const resultOf = (body) => {
  * IS the implement stage's spec (same 8000/2500/4500 the implement skill used by hand). */
 export const LANES = /** @type {const} */ ([
   { id: "triage", title: "🔍 TRIAGE", re: /(^|\n)## (🔍 )?Triage/i, cap: 4000 },
-  { id: "analysis", title: "🔬 ANALYSIS", re: /(^|\n)## (🔬 )?ANALYSIS/, cap: 8000 },
+  { id: "analysis", title: "🔬 ANALYSIS", re: ANALYSIS_RE, cap: 8000 },
   { id: "review", title: "🔎 REVIEW", re: /(^|\n)## (🔎 )?REVIEW( \([^)\n]*\))? —/, cap: 4000 },
   {
     id: "review",
@@ -76,20 +133,23 @@ const attemptFlag = (res) =>
         ? "🚫 BLOCKED"
         : (res ?? "");
 
-/** @typedef {{ comments: Comment[], shown: Set<number>, fetch: string, capFor: (n: number) => number }} Ctx */
+/** @typedef {{ issue: GhNode, comments: Comment[], shown: Set<number>, fetch: string, capFor: (n: number) => number }} Ctx */
 
-/** The newest comment of one lane, or its absence — and its index marked as shown.
+/** The newest comment of one lane, or its absence — and its index marked as shown. The analysis
+ * lane shows the Design `recordOf` picks, so it never disagrees with `--piece design`.
  * @param {Ctx} x @param {(typeof LANES)[number]} L @returns {string[]} */
 function laneBlock(x, L) {
   const idx = x.comments.map((c, i) => (L.re.test(c.body ?? "") ? i : -1)).filter((i) => i >= 0);
-  const i = idx.at(-1);
-  if (i === undefined) return ["", `── ${L.title} — none ──`];
-  const c = /** @type {Comment} */ (x.comments[i]);
-  x.shown.add(i);
-  const older = idx.length - 1;
+  const design = L.id === "analysis";
+  const c = design ? recordOf(x.issue, "design") : x.comments[idx.at(-1) ?? -1];
+  if (!c) return ["", `── ${L.title} — none ──`];
+  x.shown.add(x.comments.indexOf(c));
+  const marked = design && kindOf(c.body) === "design";
+  const what = marked ? "approved Design" : design ? "old ANALYSIS comment, newest" : "newest";
+  const older = marked ? 0 : idx.length - 1;
   return [
     "",
-    `── ${L.title} (newest, ${who(c)}${older ? `; ${older} older in lane` : ""}) ──`,
+    `── ${L.title} (${what}, ${who(c)}${older ? `; ${older} older in lane` : ""}) ──`,
     indent(capped(c.body ?? "", x.capFor(L.cap), x.fetch)),
   ];
 }
@@ -140,6 +200,7 @@ function headerLines(issue) {
 export function digestOf(issue, { lane = "all", cap = null, full = false } = {}) {
   /** @type {Ctx} */
   const x = {
+    issue,
     comments: issue.comments ?? [],
     shown: new Set(),
     fetch: `gh issue view ${issue.number ?? "?"} --comments`,
@@ -192,9 +253,10 @@ export function printAttempts(issue, { full } = {}) {
   }
 }
 
-/** `issuekit show <#> [--digest [--lane L] [--cap N] [--full]]`
+/** `issuekit show <#> [--piece contract|design|plan | --digest [--lane L] [--cap N] [--full]]`
  * @param {string[]} pos @param {Flags} flags */
 export function cmdShow(pos, flags) {
+  const piece = pieceFlag(flags);
   maybeSwitchUser(flags, { mutating: false });
   const repo = resolveRepo(flags);
   const num = pos[0];
@@ -208,6 +270,10 @@ export function cmdShow(pos, flags) {
     "--json",
     "number,title,state,body,labels,comments,url",
   ]);
+  if (piece) {
+    console.log(pieceOf(issue, piece));
+    return;
+  }
   if (flags.digest) {
     const lane = str(flags.lane) ?? "all";
     if (!LANE_IDS.includes(lane)) throw new Error(`--lane must be one of: ${LANE_IDS.join("|")}`);

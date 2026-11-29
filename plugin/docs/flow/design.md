@@ -48,6 +48,10 @@ The orchestrator shows it, not the analyst: the analyst has no screen tool. The 
 - `[code]` One slice: the owner gives one answer for the whole design. More than one slice: one answer per slice. The Design is approved only when every slice is approved.
 - `[code]` "Not delivered" is not "none": the owner accepts that loss with an answer of its own, or the Design is not approved.
 - `[code]` The tool writes the approval on the flow task of the issue. An approval given in free text or through another tool writes nothing.
+- `[code]` At approval the tool writes two comments on the issue from the approved record: `## 🔬 DESIGN — #N` (the eight lines and the slices) and `## 📋 PLAN — #N` (one line per slice, no ticks). A new approval replaces both.
+- `[code]` A failed write is named in the tool's reply. `mcp__ui__design` with `{ op: "publish", issue: <N> }` writes them again.
+- `[code]` Limits: each of the eight lines at most 3 lines and 400 characters; a slice title 1 line and 80 characters; a slice text 3 lines and 400 characters; the whole Design 40 lines and 8000 characters. A text with `<!--` or `-->` is refused.
+- `[code]` A Design over a limit is refused before the approval screen. The refusal names the field and the limit.
 - `[judgment]` The answer "Change", or a closed screen, is not an approval. Rewrite the Design and show it again.
 
 ## The attack

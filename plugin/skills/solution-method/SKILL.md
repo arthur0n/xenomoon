@@ -2,7 +2,7 @@
 name: solution-method
 agents: [senior-analyst]
 domain: universal
-description: The method of the Design and Plan steps of the flow — verify the facts against real code (what Triage left is a starting guess), design the minimal change, name the technical part of the proof, the path to production and the rollback, return the nine lines of the Design with its slices, post the `## 🔬 ANALYSIS` spec, then write the approved slices on the issue. Load for Design or Plan.
+description: The method of the Design and Plan steps of the flow — verify the facts against real code (what Triage left is a starting guess), design the minimal change, name the technical part of the proof, the path to production and the rollback, and return the nine lines of the Design with its slices. Load for Design or Plan.
 ---
 
 # Design and Plan — the method
@@ -78,44 +78,14 @@ The orchestrator shows them with `mcp__ui__design`, then runs the Codex attack. 
 the second screen, write three plain sentences per finding: what is wrong, what would happen, what
 Codex suggests.
 
-### 7. Write-back — the spec
+### 7. Where the Design goes
 
-Terse, one line per field, verbatim values, omit empty fields. Write to a temp file and post it.
+The Design is not posted on the issue by you. The orchestrator shows the nine lines and the slices
+with `mcp__ui__design`; the tool writes the Design and Plan comments at the owner's approval.
 
-```
-## 🔬 ANALYSIS — <one-line summary>
-
-**VERDICT:** CONFIRMED | REFINED | WRONG | NONE — <one line on what Triage left>
-**REAL CAUSE:** <REFINED/WRONG/NONE — the cause + `path:line` evidence>
-**FACTS:**
-- `path:line` — <what it shows>
-**SYMPTOM:** <what the reporter saw>
-
-**FIX:**
-- `path:line` — <exact change>
-
-**STEPS:**
-1. <slice title> — <what it delivers, how it is verified>
-
-**WATCH:** <edge cases and risks>
-**TEST:** <manual steps to confirm>
-**TESTABILITY:** <kind + where + what it asserts, failing without the change; or "not automatable: <why>">
-**PROOF:** <the production check Proof runs; or "cannot be automated: <why>">
-**SHIP:** <deploy target(s) or no> · <migration yes|no> — <one line why>
-**DATABASE:** <none | what changes, what happens to existing rows · applied in production by: <the CI step, or the step this design adds>>
-**ROLLBACK:** <how> · safe without the owner: <yes|no> — <why>
-**CONTRACT:** <none | the contract line a technical fact breaks — the fact>
-**NEEDS FROM REPORTER:** <exact items>
-
----
-*solution · senior-analyst · <output of: git rev-parse --short HEAD>*
-```
-
-FIX / STEPS / WATCH / TESTABILITY / SHIP are what Build, QA and review read. If a developer would
-have to guess anything material, the spec is not finished.
-
-Labels, as a record: `solution-ready`, the project's ship labels, `needs-info` when facts are
-missing from the author. A label that does not exist fails the edit: say which, never drop it.
+Limits, checked by the tool before the owner sees anything: each of the eight text lines at most 3 lines
+and 400 characters; a slice title 1 line and 80 characters; a slice text 3 lines and 400
+characters; the whole Design 40 lines and 8000 characters; no `<!--` or `-->`. Write short.
 
 ## Plan
 
@@ -126,17 +96,9 @@ and to the owner.
 
 - Run the project's checks, read the exit code. Red → state Waiting for the owner, with the red
   check.
-- Write the approved slices on the issue as a checklist, in the order of the Design. There is no
-  board task per slice.
-
-```
-## 📋 PLAN
-1. [ ] <slice title> — <what it delivers> — verify: <command or test>
-```
-
 - Work that needs a new issue, or is bigger than the contract → say so; it waits for the owner.
 
 **Language: the project's.** Where the project's own instructions state a language for its
 tracker, write the PROSE in it; otherwise English. The structure is never translated: the
-`## 🔬 ANALYSIS` and `## 📋 PLAN` headings, every field name above, the VERDICT values, the
-footer and every label stay as written, because code and the next steps find them by literal match.
+nine line names, the VERDICT values and every label stay as written, because code and the next
+steps find them by literal match.

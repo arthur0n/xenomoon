@@ -23,7 +23,6 @@ Agents: `developer` writes the code and its test. `tester` runs the checks and j
 
 - `[check]` Run the project's own check commands for every package the slice touched. One green package does not cover another. Never a bare or global compiler.
 - `[judgment]` The diff of the slice stays inside the Design lines the slice delivers. Something outside it → the first line of your report.
-- `[judgment]` Tick the slice in the Plan on the issue.
 - `[code]` After the checks are green for a slice, the tester marks it finished with the tasks tool: `{ op: "flow", issue: <N>, slice: <n> }`. It works only while the issue is in Build and cannot add, remove or rename a slice.
 
 ## When it is red

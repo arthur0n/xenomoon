@@ -416,7 +416,10 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
 
   issuekit resolve <#> --cause "…" [--fix "…"] [--close] [--label fixed-pending-deploy] [--repo R]
   issuekit new --title "…" [--body-file f|-] [--symptom-file f|-] [--label a,b] [--force] [--repo R]
-  issuekit show <#> [--repo R] [--digest [--lane L] [--cap N] [--full]]
+  issuekit show <#> [--repo R] [--piece contract|design|plan | --digest [--lane L] [--cap N] [--full]]
+      --piece = exactly one piece, whole, never capped: contract (the issue body), design
+      (the marked Design comment, else the newest old ANALYSIS comment), plan (the marked
+      Plan, else the newest old PLAN comment). Not with --digest or --lane.
       --digest = the thread as a stage reads it, ONE deterministic shape: labels, body, the
       NEWEST comment per lane (triage/analysis/review+external review/qa), attempts
       flagged — each capped head+tail (spec fields sit at the END). --lane picks one lane.

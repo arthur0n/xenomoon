@@ -31,7 +31,7 @@ of a run, human-gated like every other write.
 
 ## 2. Distil
 
-For each new item read the durable record — the issue thread's ANALYSIS / QA / REVIEW comments, the
+For each new item read the durable record — the Design (`issuekit show <N> --piece design`), the Plan (`--piece plan`), and the QA / REVIEW comments of the issue thread, the
 PRD's applied recommendations and scope-outs, the divergence entry — and ask one question: **what
 here would bite the NEXT project too?**
 

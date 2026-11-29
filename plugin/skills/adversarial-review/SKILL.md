@@ -29,7 +29,7 @@ Context: `issuekit show <N> --digest --lane review` prints the newest `## 🔎 R
 
 ## 1. Read what you are judging
 
-The contract (issue body), the `## 🔬 ANALYSIS` design, the QA comment if one exists, then the
+The contract (`issuekit show <N> --piece contract`), the approved Design (`--piece design`), the QA comment if one exists, then the
 change: `git status --porcelain && git diff && git diff --staged`. Read every hunk. For what the
 change affects, `graphify affected "<file>"`, not a text search.
 

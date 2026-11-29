@@ -13,7 +13,7 @@ Screening → Direction ⇄ Triage → Contract → Design → Plan → Build �
 | Triage    | `junior-analyst`           | Read the code and bring the facts                                 | `triage.md`    |
 | Contract  | orchestrator               | Write the issue once, product side only                           | `contract.md`  |
 | Design    | `senior-analyst`           | The technical shape and the slices, attacked once before any code | `design.md`    |
-| Plan      | `senior-analyst`           | The approved slices, written on the issue                         | `plan.md`      |
+| Plan      | `senior-analyst`           | The checks green; the approved slices as the tool wrote them      | `plan.md`      |
 | Build     | `developer`, `tester`      | The code and its tests, slice by slice                            | `build.md`     |
 | Review    | Codex                      | One full review of the whole change                               | `review.md`    |
 | Fix       | `developer`, same reviewer | Close the findings of the review                                  | `fix.md`       |

@@ -1,8 +1,8 @@
 ---
 name: developer
 description: >-
-  Build step and the fix rounds of the Fix step — builds the next slice of the Plan exactly as
-  the approved `## 🔬 ANALYSIS` design (and a PRD's Acceptance, when one exists) describes, and
+  Build step and the fix rounds of the Fix step — builds the next open slice exactly as
+  the approved Design (`issuekit show <N> --piece design`) (and a PRD's Acceptance, when one exists) describes, and
   PROVES it with the project's own validate/build/test plus the test the design named. The
   pipeline's only Edit/Write agent. Leaves the change UNCOMMITTED and labels `implemented`.
   Invoke with an issue number, e.g. "Build issue #42". Used by the Build and Fix steps of the flow.

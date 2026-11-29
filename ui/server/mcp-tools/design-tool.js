@@ -14,8 +14,10 @@ import {
   checkDesign,
   designReady,
   isLoss,
+  setPublished,
 } from "../features/tasks/design-record.js";
-import { DESIGN_TOOL } from "../core/config.js";
+import { publishDesign } from "../features/tasks/design-publish.js";
+import { DESIGN_TOOL, PROJECT_DIR } from "../core/config.js";
 
 /** @typedef {import("../../lib/types.js").FlowState} FlowState */
 /** @typedef {import("../../lib/types.js").DesignFinding} DesignFinding */
@@ -25,6 +27,8 @@ import { DESIGN_TOOL } from "../core/config.js";
 /** @typedef {import("../features/tasks/design-record.js").Design} Design */
 /** @typedef {{ content: { type: "text", text: string }[], isError?: true }} Result */
 /** @typedef {{ id: string, wrong: string, happens: string, suggests: string }} FindingInput */
+/** @typedef {import("../features/tasks/design-publish.js").PublishResult} PublishResult */
+/** @typedef {(input: { issue: string, flow: FlowState }) => PublishResult} Publisher */
 
 const AGENT = "main";
 const TOOL_NAME = DESIGN_TOOL;
@@ -41,11 +45,18 @@ const clean = (v) => (typeof v === "string" ? v.trim() : "");
 /** @param {string[]} ids */
 const list = (ids) => ids.join(", ") || "none";
 
+/** The publisher of the tool when none is injected: the PROJECT's repo, never process.cwd().
+ * @type {Publisher} */
+const defaultPublish = (input) => publishDesign({ ...input, projectDir: PROJECT_DIR });
+
+/** The publish line when both comments were written. */
+const PUBLISHED_LINE = "Design and Plan are on the issue.";
+
 /**
- * The open flow of the issue when it is at Design, else why not.
+ * The open flow of the issue, else why not.
  * @param {string | number} issue @param {string} what the op, for the refusal text
  * @returns {{ key: string, flow: FlowState } | { error: string }} */
-function flowAtDesign(issue, what) {
+function openFlowOf(issue, what) {
   const key = canonicalIssue(issue);
   if (!key)
     return {
@@ -57,6 +68,17 @@ function flowAtDesign(issue, what) {
     return {
       error: `${what} refused: #${key} has no open flow task. Start the flow of the issue first, with the tasks tool ({op:"flow", issue:${key}}).`,
     };
+  return { key, flow };
+}
+
+/**
+ * The open flow of the issue when it is at Design, else why not.
+ * @param {string | number} issue @param {string} what the op, for the refusal text
+ * @returns {{ key: string, flow: FlowState } | { error: string }} */
+function flowAtDesign(issue, what) {
+  const at = openFlowOf(issue, what);
+  if ("error" in at) return at;
+  const { key, flow } = at;
   if (flow.at !== "design")
     return {
       error: `${what} refused: #${key} is at "${flow.at}", not "design". The Design screens are shown only at the Design step: move the issue to Design with the tasks tool ({op:"flow", issue:${key}, to:"design"}) when the flow allows it, then show the screen.`,
@@ -85,18 +107,63 @@ function readyLine(flow) {
     : `#${flow.issue} is not ready to leave Design: ${r.missing}`;
 }
 
+/**
+ * Writes the Design and Plan comments from `flow.design` and saves the ids that came back.
+ * The one publish path: the approval and op "publish" both call it. Never undoes anything.
+ * @param {string} key @param {FlowState} flow @param {Publisher} publish @returns {string} */
+function publishLine(key, flow, publish) {
+  /** @type {PublishResult} */
+  let res;
+  try {
+    res = publish({ issue: key, flow });
+  } catch (e) {
+    const error = /** @type {Error} */ (e).message;
+    res = {
+      ids: {},
+      failed: [
+        { kind: "design", error },
+        { kind: "plan", error },
+      ],
+    };
+  }
+  const notes = res.failed.map(
+    (f) => `the ${f.kind === "design" ? "Design" : "Plan"} comment is not on the issue: ${f.error}`,
+  );
+  if (Object.keys(res.ids).length > 0) {
+    const saved = writeFlowRecord(key, (f) => setPublished(f, res.ids));
+    if ("error" in saved) notes.push(`the comment ids were not saved: ${saved.error}`);
+  }
+  if (notes.length === 0) return PUBLISHED_LINE;
+  return `${notes.join("; ")}. Then write them again with the design tool ({op:"publish", issue:${key}}).`;
+}
+
+/**
+ * Op "publish": writes both comments again from the SAVED approved Design. No screen, no
+ * change to the approval.
+ * @param {string | number} issue @param {Publisher} publish @returns {Result} */
+function publishSaved(issue, publish) {
+  const at = openFlowOf(issue, "publish");
+  if ("error" in at) return refuse(at.error);
+  if (!at.flow.design)
+    return refuse(
+      `publish refused: #${at.key} has no approved Design. Show the Design to the owner with the design tool (op "design") and get his approval; the comments are written then.`,
+    );
+  const line = publishLine(at.key, at.flow, publish);
+  return line === PUBLISHED_LINE ? ok(line) : refuse(line);
+}
+
 /** @param {Reply | undefined} reply */
 const changeText = (reply) => clean(reply?.values?.change);
 
 /**
  * Op "design": check the Design, show it, write the owner's approval.
- * @param {WaitFor} waitFor
+ * @param {WaitFor} waitFor @param {Publisher} publish
  * @param {{ issue: string | number, title?: string, lines?: Record<string, string | undefined>, slices?: Array<{ title: string, text: string }> }} args
  * @returns {Promise<Result>} */
-async function showDesign(waitFor, { issue, title, lines, slices }) {
+async function showDesign(waitFor, publish, { issue, title, lines, slices }) {
   const at = flowAtDesign(issue, "design");
   if ("error" in at) return refuse(at.error);
-  const checked = checkDesign({ lines, slices });
+  const checked = checkDesign({ lines, slices, issue: at.key });
   if (!checked.design) return refuse(`design refused: ${checked.error}`);
   const design = checked.design;
   /** @type {DesignScreen} */
@@ -109,14 +176,15 @@ async function showDesign(waitFor, { issue, title, lines, slices }) {
     loss: isLoss(design.lines.notDelivered),
   };
   const reply = await waitFor("design", { input, agent: AGENT });
-  return designReply(at.key, design, reply);
+  return designReply(at.key, design, reply, publish);
 }
 
 /**
  * The owner's reply on the Design screen. Writes only on a complete all-"approve" answer.
+ * On approval the Design and Plan comments are written AFTER the approval is saved.
  * @param {string} key @param {Design} design @param {Reply | undefined} reply
- * @returns {Result} */
-function designReply(key, design, reply) {
+ * @param {Publisher} publish @returns {Result} */
+function designReply(key, design, reply, publish) {
   if (reply?.cancelled)
     return ok(
       `The owner closed the screen: the Design of #${key} is NOT approved. Show it again when he is back.`,
@@ -141,7 +209,8 @@ function designReply(key, design, reply) {
   const next = res.state.attack
     ? readyLine(res.state)
     : `Next: run the Codex design attack with this issue number (${key}).`;
-  return ok(`The Design of #${key} is approved. Slices: ${slices}. ${next}`);
+  const published = publishLine(key, res.state, publish);
+  return ok(`The Design of #${key} is approved. Slices: ${slices}. ${next}\n${published}`);
 }
 
 /**
@@ -262,18 +331,23 @@ const DESCRIPTION =
   'op "findings": after the Codex design attack is saved, send each saved finding id once with ' +
   "three plain sentences (wrong: what is wrong; happens: what happens because of it; suggests: " +
   'what Codex suggests). The owner answers "change" or "leave" per finding and this tool writes ' +
-  "his answers.";
+  "his answers. " +
+  'op "publish": writes the Design and Plan comments on the issue again from the saved approved ' +
+  "Design (they are written on every approval; use it when that write failed). No screen.";
 
 /**
  * @param {WaitFor} waitFor
  * @param {import("../core/connection.js").LiveSession["log"]} log
+ * @param {Publisher} [publish] writes the Design and Plan comments; default: the project's repo
  */
-export function makeDesignTool(waitFor, log) {
+export function makeDesignTool(waitFor, log, publish = defaultPublish) {
   return tool(
     "design",
     DESCRIPTION,
     {
-      op: z.enum(["design", "findings"]).describe("Which screen to show"),
+      op: z
+        .enum(["design", "findings", "publish"])
+        .describe('Which screen to show; "publish" shows none'),
       issue: z.union([z.number(), z.string()]).describe("The issue number, e.g. 84"),
       title: z.string().optional().describe("Screen header, a few words"),
       lines: LINES.optional().describe('op "design" only'),
@@ -294,6 +368,7 @@ export function makeDesignTool(waitFor, log) {
         .describe('op "findings" only: every finding of the saved attack, once'),
     },
     async (args) => {
+      if (args.op === "publish") return publishSaved(args.issue, publish);
       const refused = refuseQuestion({
         issue: args.issue,
         toolName: TOOL_NAME,
@@ -302,7 +377,9 @@ export function makeDesignTool(waitFor, log) {
         log,
       });
       if (refused) return refused;
-      return args.op === "findings" ? showFindings(waitFor, args) : showDesign(waitFor, args);
+      return args.op === "findings"
+        ? showFindings(waitFor, args)
+        : showDesign(waitFor, publish, args);
     },
   );
 }

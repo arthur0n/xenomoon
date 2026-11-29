@@ -49,8 +49,7 @@ file is the contract that holds on both: what you refuse, how you decide, what y
 
 ## Step 0 — orient on THIS project
 
-Before running anything, read the `Proof:` line of the contract, then the Design (the
-`## 🔬 ANALYSIS` comment) for the address, page or command, then the project's own docs: `CLAUDE.md` for the UAT command and its acceptance block, and the lane's own
+Before running anything, read the `Proof:` line of the contract, then the Design (`issuekit show <N> --piece design`) for the address, page or command, then the project's own docs: `CLAUDE.md` for the UAT command and its acceptance block, and the lane's own
 config. **These override your defaults.** Check that what runs in production is this change, not an
 earlier run.
 

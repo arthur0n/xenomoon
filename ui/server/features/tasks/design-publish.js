@@ -1,0 +1,119 @@
+/**
+ * Writes the Design comment and the Plan comment on the GitHub issue from the approved
+ * Design record (issue #114). The only caller is the design tool: on the owner's approval,
+ * and on its op "publish". The repo is the PROJECT's (resolved in the project dir), never
+ * the framework's. Writes nothing to the flow record: the caller saves the returned ids.
+ */
+import { renderDesign, renderPlan } from "../../../lib/issue-texts.js";
+import { upsertComment as realUpsert } from "../../cli/issuekit-record.js";
+import {
+  configuredRepo,
+  maybeSwitchUser,
+  projectConfig,
+  realOr,
+  run as realRun,
+} from "../../cli/issuekit-lib.js";
+
+/** @typedef {import("../../../lib/types.js").FlowState} FlowState */
+/** @typedef {import("../../cli/issuekit-record.js").UpsertInput} UpsertInput */
+/** @typedef {import("../../cli/issuekit-record.js").UpsertResult} UpsertResult */
+/** @typedef {import("../../cli/issuekit-record.js").GhFn} GhFn */
+/** @typedef {typeof realRun} RunFn */
+/** @typedef {"design" | "plan"} PublishKind */
+/** @typedef {{ ids: { design?: string, plan?: string }, failed: { kind: PublishKind, error: string }[] }} PublishResult */
+/** @typedef {{ upsertComment?: (input: UpsertInput) => UpsertResult, gh?: GhFn, run?: RunFn,
+ *   target?: (projectDir: string) => { repo: string } | { error: string } }} PublishDeps */
+
+/** Each gh and git call of a publication is stopped after this long, so a stalled process
+ * never holds the server. */
+export const PUBLISH_TIMEOUT_MS = 20_000;
+
+/** `run` with the publication timeout on every call. @param {RunFn} run @returns {RunFn} */
+const timed = (run) => (cmd, args, opts) =>
+  run(cmd, args, { ...opts, timeout: PUBLISH_TIMEOUT_MS });
+
+/**
+ * Where and as whom the comments are written. The project's OWN `.issuekit.json` (inside its
+ * git repo, never a parent folder's), read ONCE, gives both the repo (else the workspace
+ * manifest, else gh run IN the project dir) and the pinned account, which is switched to or
+ * refused (`maybeSwitchUser`, mutating). Every process goes through `run`. Never throws.
+ * @param {string} projectDir @param {RunFn} run @returns {{ repo: string } | { error: string }}
+ */
+export function projectTarget(projectDir, run) {
+  /** @type {GhFn} */
+  const gh = (args, opts) => run("gh", args, opts);
+  try {
+    const dir = realOr(projectDir);
+    const config = projectConfig(dir, { run });
+    const repo = configuredRepo(dir, config) ?? ghRepo(projectDir, dir, run);
+    maybeSwitchUser({}, { mutating: true, config, gh });
+    return { repo };
+  } catch (e) {
+    return { error: `nothing was written: ${/** @type {Error} */ (e).message}` };
+  }
+}
+
+/** @param {string} projectDir @param {string} dir @param {RunFn} run @returns {string} */
+function ghRepo(projectDir, dir, run) {
+  const r = run("gh", ["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"], {
+    allowFail: true,
+    cwd: dir,
+  });
+  if (r.status === 0 && r.out) return r.out;
+  throw new Error(
+    `the GitHub repo of the project (${projectDir}) is not known (${r.err || "gh repo view failed"}). Run \`issuekit init\` in the project, or give it a GitHub origin remote`,
+  );
+}
+
+/** The saved ids that may be passed on: one id saved for both kinds is passed to neither.
+ * @param {FlowState["published"]} saved */
+const usableIds = (saved) => (saved?.design && saved.design === saved.plan ? {} : { ...saved });
+
+/** @param {string} error @returns {PublishResult} */
+const failBoth = (error) => ({
+  ids: {},
+  failed: [
+    { kind: "design", error },
+    { kind: "plan", error },
+  ],
+});
+
+/**
+ * Renders both texts from `flow.design` and writes the Design comment, then the Plan
+ * comment, replacing the ones whose ids `flow.published` keeps. A repo or git boundary that
+ * cannot be resolved, a pinned account that cannot be activated, or no approved Design
+ * writes nothing and fails both kinds.
+ * @param {{ issue: string, flow: FlowState, projectDir: string }} input
+ * @param {PublishDeps} [deps] @returns {PublishResult}
+ */
+export function publishDesign({ issue, flow, projectDir }, deps = {}) {
+  const run = timed(deps.run ?? realRun);
+  /** @type {GhFn} */
+  const gh = deps.gh ?? ((args, opts) => run("gh", args, opts));
+  const upsert = deps.upsertComment ?? ((i) => realUpsert(i, gh));
+  const target = deps.target ?? ((dir) => projectTarget(dir, run));
+  const again = `run the design tool ({op:"publish", issue:${issue}}) again; the approval stays saved`;
+  /** @type {PublishResult} */
+  const out = { ids: {}, failed: [] };
+  const record = flow.design;
+  if (!record)
+    return failBoth(
+      `#${issue} has no approved Design: get the owner's approval with the design tool first`,
+    );
+  const found = target(projectDir);
+  if ("error" in found) return failBoth(`${found.error}. Then ${again}`);
+  const saved = usableIds(flow.published);
+  /** @type {[PublishKind, string][]} */
+  const texts = [
+    ["design", renderDesign(record, { issue })],
+    ["plan", renderPlan(record, { issue })],
+  ];
+  for (const [kind, body] of texts) {
+    const res = upsert({ repo: found.repo, issue, kind, body, id: saved[kind] });
+    if (!("error" in res)) out.ids[kind] = res.id;
+    else if (/timed out/.test(res.error))
+      out.failed.push({ kind, error: `${res.error} The gh call timed out: ${again}` });
+    else out.failed.push({ kind, error: res.error });
+  }
+  return out;
+}

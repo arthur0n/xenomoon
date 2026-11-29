@@ -3,10 +3,25 @@
 // A record comment is a comment whose first line is the hidden mark `markOf(kind)` (see
 // ui/lib/issue-texts.js). `upsertComment` replaces the record of that kind, or creates it when
 // there is none. The body always travels as a JSON request body on stdin (`gh api --input -`),
-// never through a shell string or an argv value.
+// never through a shell string or an argv value. `cmdRecord` is the command
+// `issuekit record <N> --kind <kind> --from-file <json|->`: the agent gives fields, the
+// template of ui/lib/issue-kinds.js builds the text, and it is written by the kind's mode.
 
-import { gh as realGh } from "./issuekit-lib.js";
-import { markOf, kindOf } from "../../lib/issue-texts.js";
+import { readFileSync, rmdirSync, unlinkSync } from "node:fs";
+import path from "node:path";
+import {
+  gh as realGh,
+  run,
+  str,
+  parseObject,
+  findConfig,
+  resolveRepo,
+  maybeSwitchUser,
+} from "./issuekit-lib.js";
+import { saveEvidence, removeEvidence } from "./issuekit-evidence.js";
+import { markOf, kindOf, clean, given } from "../../lib/issue-texts.js";
+import { KINDS, checkRecord, renderRecord, fieldList } from "../../lib/issue-kinds.js";
+import { EVIDENCE, repoFolder, repoFolderError } from "../../lib/issue-kinds.gate.js";
 
 /** @typedef {import("./issuekit-lib.js").RunResult} RunResult */
 /** @typedef {(args: string[], opts?: { input?: string, allowFail?: boolean }) => RunResult} GhFn */
@@ -150,6 +165,15 @@ export function upsertComment(input, gh = realGh) {
       };
     return p;
   }
+  return post(repo, issue, payload, gh);
+}
+
+/**
+ * POST a new comment (body as JSON on stdin) and return its id.
+ * @param {string} repo @param {string} issue @param {string} payload @param {GhFn} gh
+ * @returns {UpsertResult}
+ */
+function post(repo, issue, payload, gh) {
   const r = gh(["api", "-X", "POST", `repos/${repo}/issues/${issue}/comments`, "--input", "-"], {
     input: payload,
     allowFail: true,
@@ -161,4 +185,366 @@ export function upsertComment(input, gh = realGh) {
       error: `gh created a comment on ${repo}#${issue} but returned no id: look at the issue, then run it again.`,
     };
   return { id, created: true };
+}
+
+/**
+ * Always create a NEW record comment of `kind` on `repo#issue` (the append kinds: waiting, qa,
+ * review, proof). Same checks and REST path as the create branch of `upsertComment`.
+ * @param {Omit<UpsertInput, "id">} input @param {GhFn} [gh] @returns {UpsertResult}
+ */
+export function appendComment(input, gh = realGh) {
+  const bad = inputError(input);
+  if (bad) return { error: bad };
+  return post(input.repo, String(input.issue), JSON.stringify({ body: input.body }), gh);
+}
+
+// ── issuekit record ──────────────────────────────────────────────────────────
+
+/** @typedef {import("../../lib/issue-kinds.js").KindSpec} KindSpec */
+/** @typedef {import("./issuekit-lib.js").Flags} Flags */
+/** @typedef {Record<string, unknown>} Fields */
+/** @typedef {{ issue: string, kind: string, spec: KindSpec, fields: Fields, evidenceFile?: string }} RecordRequest */
+/** @typedef {{ gh?: GhFn, cwd?: string, now?: Date, log?: (line: string) => void,
+ *   readInput?: (source: string) => string }} RecordDeps */
+
+const USAGE =
+  "issuekit record <N> --kind <kind> --from-file <json|-> [--evidence-file <path>] [--repo R]";
+/** The kinds written by another tool, and where. */
+const ELSEWHERE = Object.freeze({
+  design:
+    "the Design is written only by the design tool (ui/server/mcp-tools/epic-tool.js) at the owner's approval: approve it there",
+  plan: "the Plan is written only by the design tool (ui/server/mcp-tools/epic-tool.js), with the Design, at the owner's approval: approve the Design there",
+  attempt:
+    "an attempt has its own command: run `issuekit attempt <N> --result failed|fixed|partial|blocked --from-file <json>`",
+  original:
+    "the original text of an issue is kept only by `issuekit record <N> --kind contract`, when the contract replaces the body: record the contract",
+});
+/** The proof results that remove the evidence folder of the issue. */
+const CLEARS_EVIDENCE = ["works", "none"];
+/** How much of an original issue text is kept in the thread when the contract replaces it. */
+const KEEP_CHARS = 4000;
+
+/** The stand-in repository of the check before gh is asked: the longest owner (39) and name
+ * (100) GitHub takes, so a text that fits with it fits with the real repository. */
+const LONG_REPO = `${"x".repeat(39)}/${"x".repeat(100)}`;
+
+const SPECS = /** @type {Record<string, KindSpec>} */ (KINDS);
+const WRITABLE = Object.keys(KINDS).filter((k) => !(k in ELSEWHERE));
+
+/** @param {string} source */
+const readSource = (source) => readFileSync(source === "-" ? 0 : source, "utf8");
+
+/** @param {Fields} f */
+const clearsEvidence = (f) => f.result != null && CLEARS_EVIDENCE.includes(clean(f.result));
+
+/** The fields as a JSON object read from `--from-file`, or the refusal.
+ * @param {Flags} flags @param {(source: string) => string} readInput
+ * @returns {Fields | string} */
+function readFields(flags, readInput) {
+  const src = str(flags["from-file"]);
+  if (!src)
+    return "--from-file is missing: pass the fields as a JSON object in a file, or - and send it on stdin";
+  let raw;
+  try {
+    raw = readInput(src);
+  } catch {
+    return `--from-file "${src}" could not be read: write the JSON to that file first, or pass - and send it on stdin`;
+  }
+  const f = parseObject(raw);
+  if (!f || Array.isArray(f))
+    return `--from-file "${src}" is not a JSON object of field name → value: write one, such as {"result": "works"}`;
+  return f;
+}
+
+/** The refusal of the evidence of a request, or null.
+ * @param {string} kind @param {KindSpec} spec @param {Fields} f @param {Flags} flags */
+function evidenceError(kind, spec, f, flags) {
+  if (given(f.evidence))
+    return `the field "evidence" is filled by --evidence-file only: remove it from the JSON and pass the file with --evidence-file <path>`;
+  const ev = flags["evidence-file"];
+  if (ev === undefined) return null;
+  if (typeof ev !== "string" || !ev) return "--evidence-file needs a path: pass the file to save";
+  if (!spec.fields.includes(EVIDENCE)) {
+    const withEvidence = WRITABLE.filter((k) => SPECS[k]?.fields.includes(EVIDENCE));
+    return `${kind} takes no evidence file: leave --evidence-file out (kinds that take one: ${withEvidence.join(", ")})`;
+  }
+  if (kind === "proof" && clearsEvidence(f))
+    return `a proof with result "${clean(f.result)}" removes the evidence folder of the issue, so its evidence would be removed at once: leave --evidence-file out and put what was shown in the "shown" field`;
+  return null;
+}
+
+/**
+ * Every check that needs no gh call and saves nothing: the issue number, the kind, the fields,
+ * the evidence flag, and the whole text with a stand-in evidence path at least as long as the
+ * one `saveEvidence` gives (so a text that fits now still fits with the real path).
+ * @param {string[]} pos @param {Flags} flags @param {(source: string) => string} readInput
+ * @returns {RecordRequest}
+ */
+function request(pos, flags, readInput) {
+  const issue = pos[0] ?? "";
+  if (!/^[1-9]\d*$/.test(issue)) throw new Error(`record needs the issue number first: ${USAGE}`);
+  const kind = str(flags.kind) ?? "";
+  if (kind in ELSEWHERE)
+    throw new Error(
+      `record: "${kind}" is not written here: ${ELSEWHERE[/** @type {keyof typeof ELSEWHERE} */ (kind)]}.`,
+    );
+  const spec = SPECS[kind];
+  if (!spec)
+    throw new Error(
+      `record: --kind "${kind}" has no template here: use one of ${WRITABLE.join(", ")}. ${USAGE}`,
+    );
+  const refuse = (/** @type {string} */ m) =>
+    new Error(
+      `record ${kind} #${issue}: ${m}. Nothing was written. Fields of ${kind}: ${fieldList(spec)}.`,
+    );
+  const f = readFields(flags, readInput);
+  if (typeof f === "string") throw refuse(f);
+  const bad = evidenceError(kind, spec, f, flags);
+  if (bad) throw refuse(bad);
+  const evidenceFile = str(flags["evidence-file"]);
+  const repo = standInRepo(flags);
+  const error = checkWithStandIns(kind, f, evidenceFile ? ["evidence"] : [], issue, repo);
+  if (error) throw new Error(`record ${kind} #${issue}: ${error} Nothing was written.`);
+  return { issue, kind, spec, fields: f, evidenceFile };
+}
+
+/** The repository the checks before gh use: `--repo` when given (a value with no evidence
+ * folder is refused, nothing written), else the longest stand-in. @param {Flags} flags */
+export function standInRepo(flags) {
+  const given = str(flags.repo);
+  if (given === undefined) return LONG_REPO;
+  if (!repoFolder(given)) throw new Error(`--repo: ${repoFolderError(given)} Nothing was written.`);
+  return given;
+}
+
+/** The repository the command resolved, refused (nothing written) when it has no evidence
+ * folder. @param {Flags} flags @param {string} cwd */
+export function resolvedRepo(flags, cwd) {
+  const repo = resolveRepo(flags, cwd);
+  if (!repoFolder(repo)) throw new Error(`${repoFolderError(repo)} Nothing was written.`);
+  return repo;
+}
+
+/** The project folder: the git toplevel of `cwd`, else `cwd`. @param {string} cwd */
+export function projectDirOf(cwd) {
+  const top = run("git", ["rev-parse", "--show-toplevel"], { cwd, allowFail: true });
+  return top.status === 0 && top.out ? top.out : cwd;
+}
+
+/** Remove the evidence files this run saved (a later step refused or failed), then the folders
+ * this run created, deepest first, each only when empty (`rmdirSync` on the exact path, never
+ * recursive), stopping at the first that cannot go. A folder that existed before is never in
+ * `dirs`. @param {string} projectDir @param {string[]} rels @param {string[]} dirs */
+function discard(projectDir, rels, dirs) {
+  for (const rel of rels) {
+    try {
+      unlinkSync(path.join(projectDir, rel));
+    } catch {
+      /* already gone: nothing to undo */
+    }
+  }
+  for (const rel of dirs) {
+    try {
+      rmdirSync(path.join(projectDir, rel));
+    } catch {
+      return; /* not empty (or gone): it and its parents stay */
+    }
+  }
+}
+
+/**
+ * The check before anything is saved: `checkRecord` with each field of `names` (the fields a
+ * saved file fills) set to a stand-in path at least as long as the one `saveEvidence` gives,
+ * so a text that fits now still fits with the real paths. The refusal, or null.
+ * @param {string} kind @param {Fields} fields @param {string[]} names @param {number | string} issue
+ * @param {string} repo owner/name (`standInRepo`)
+ * @returns {string | null}
+ */
+export function checkWithStandIns(kind, fields, names, issue, repo) {
+  const standIn = `.xenomoon/evidence/${repoFolder(repo)}/${issue}/0000-00-00T00-00-00Z-${kind}-99.txt`;
+  const f = { ...fields };
+  for (const name of names) f[name] = standIn;
+  return checkRecord(kind, f, { issue, repo }).error ?? null;
+}
+
+/**
+ * The ONE save-then-write sequence of a record with saved files (after `checkWithStandIns`):
+ * save each file of `files` (field name → source path) with `saveEvidence`, put its
+ * project-relative path in that field, check the fields again, render the text and hand it to
+ * `writeText`. A failed save, a refused check or a failed write discards every file saved in
+ * this run and returns `{ error }`; so does anything in the sequence that throws.
+ * `writeFile`: the evidence writer passed to `saveEvidence` (a seam of the tests).
+ * @param {{ projectDir: string, repo: string, issue: string, kind: string, fields: Fields,
+ *   files: Record<string, string>, now: Date,
+ *   writeText: (body: string) => { line: string } | { error: string, wrote?: boolean },
+ *   writeFile?: import("./issuekit-evidence.js").WriteFileFn }} a
+ * @returns {{ line: string, fields: Fields } | { error: string, wrote?: boolean }}
+ */
+export function saveCheckWrite(a) {
+  /** @type {string[]} */
+  const saved = [];
+  /** @type {string[]} */
+  const dirs = [];
+  try {
+    const r = saveAll(a, saved, dirs);
+    if ("error" in r) discard(a.projectDir, saved, dirs);
+    return r;
+  } catch (e) {
+    discard(a.projectDir, saved, dirs);
+    return { error: `the save or the write failed (${/** @type {Error} */ (e).message}).` };
+  }
+}
+
+/** The sequence of `saveCheckWrite`; `saved` and `dirs` get what each save made, for the
+ * rollback. @param {Parameters<typeof saveCheckWrite>[0]} a @param {string[]} saved
+ * @param {string[]} dirs @returns {ReturnType<typeof saveCheckWrite>} */
+function saveAll(a, saved, dirs) {
+  const { projectDir, repo, issue, kind, fields, files, now, writeText, writeFile } = a;
+  const f = { ...fields };
+  for (const [name, file] of Object.entries(files)) {
+    const s = saveEvidence({ projectDir, repo, issue, kind, file, now, writeFile });
+    if ("error" in s) return s;
+    saved.push(s.path);
+    dirs.push(...s.created);
+    f[name] = s.path;
+  }
+  const { error } = checkRecord(kind, f, { issue, repo });
+  const r = error ? { error } : writeText(renderRecord(kind, f, { issue, repo }));
+  return "error" in r ? r : { line: r.line, fields: f };
+}
+
+/** Whether `text` is a contract body this command wrote: provenance by the hidden mark, not
+ * by its labels. Its LAST line is the record mark of kind contract (the contract render of
+ * ui/lib/issue-kinds.body.js puts it there). @param {string} text */
+export function isContract(text) {
+  return clean(text).split("\n").at(-1)?.trimEnd() === markOf("contract");
+}
+
+/** The comment that keeps an original issue text in the thread: the mark of kind `original`
+ * first (so a rerun finds it and keeps no second copy), then quoted (so none of its lines
+ * reads as a heading or a gate marker), its first KEEP_CHARS characters, and how many were left
+ * out. @param {string} original */
+function keptText(original) {
+  const chars = [...clean(original)];
+  const left = chars.length - KEEP_CHARS;
+  return [
+    markOf("original"),
+    "**The original text of this issue**, kept in the thread because the body is now the contract (`issuekit record --kind contract`):",
+    "",
+    ...chars
+      .slice(0, KEEP_CHARS)
+      .join("")
+      .split("\n")
+      .map((l) => `> ${l}`.trimEnd()),
+    ...(left > 0
+      ? [
+          "",
+          `*${left} more characters were left out here: the whole original text is in the edit history of the issue body.*`,
+        ]
+      : []),
+  ].join("\n");
+}
+
+/**
+ * Replace the body of `repo#issue` with the contract. A body that is not empty and is not a
+ * contract this command wrote is first kept in the thread as one comment marked `original`,
+ * unless such a comment is already there (a rerun after a failed body edit). When the kept
+ * comment was written and the body edit fails, the error says so and carries `wrote: true`.
+ * @param {string} repo @param {string} issue @param {string} body @param {GhFn} gh
+ * @returns {{ kept: string | null, before: boolean } | { error: string, wrote?: boolean }}
+ */
+function writeContract(repo, issue, body, gh) {
+  const r = gh(["api", `repos/${repo}/issues/${issue}`], { allowFail: true });
+  if (r.status !== 0) return ghError(`read the body of ${repo}#${issue}`, r);
+  const cur = /** @type {{ body?: unknown } | null} */ (parse(r.out));
+  const old = typeof cur?.body === "string" ? cur.body : "";
+  let kept = null;
+  let before = false;
+  if (old.trim() && !isContract(old)) {
+    const found = findRecord(repo, issue, "original", gh);
+    if ("error" in found) return found;
+    before = found.id !== null;
+    const p = found.id
+      ? { id: found.id }
+      : post(repo, issue, JSON.stringify({ body: keptText(old) }), gh);
+    if ("error" in p) return p;
+    kept = p.id;
+  }
+  const e = gh(["issue", "edit", issue, "-R", repo, "--body-file", "-"], {
+    input: body,
+    allowFail: true,
+  });
+  if (e.status === 0) return { kept, before };
+  if (!kept || before) return ghError(`replace the body of ${repo}#${issue}`, e);
+  return {
+    error: `the original text is kept in comment ${kept}; the body of ${repo}#${issue} was not replaced (gh: ${oneLine(e)}): run the same command again (it keeps no second copy).`,
+    wrote: true,
+  };
+}
+
+/** Write the text by the kind's mode; the one line to print, or the error.
+ * @param {RecordRequest} req @param {string} repo @param {string} body @param {GhFn} gh
+ * @returns {{ line: string } | { error: string, wrote?: boolean }} */
+function write({ issue, kind }, repo, body, gh) {
+  const mode = SPECS[kind]?.mode;
+  if (mode === "body") {
+    const r = writeContract(repo, issue, body, gh);
+    if ("error" in r) return r;
+    const kept = r.kept
+      ? `the original text ${r.before ? "already " : ""}kept in comment ${r.kept}`
+      : "no original text to keep";
+    return { line: `recorded contract #${issue}: replaced the issue body (${kept})` };
+  }
+  const input = { repo, issue, kind, body };
+  const r = mode === "replace" ? upsertComment(input, gh) : appendComment(input, gh);
+  if ("error" in r) return r;
+  return {
+    line: `recorded ${kind} #${issue}: ${r.created ? "created" : "replaced"} comment ${r.id}`,
+  };
+}
+
+/** After a written proof "works" or "none": remove the evidence folder of this repository's
+ * issue and say how many files went. Any other record: nothing. @param {RecordRequest} req
+ * @param {Fields} fields @param {string} projectDir @param {string} repo */
+function afterProof({ issue, kind }, fields, projectDir, repo) {
+  if (kind !== "proof" || !clearsEvidence(fields)) return "";
+  const rm = removeEvidence(projectDir, repo, issue);
+  if (rm.error)
+    return `; evidence folder not removed: ${rm.error}${rm.removed ? ` (${rm.removed} file(s) removed before it stopped)` : ""}`;
+  return `; evidence folder: ${rm.removed} file(s) removed`;
+}
+
+/**
+ * `issuekit record <N> --kind <kind> --from-file <json|-> [--evidence-file <path>]`: reads the
+ * fields, refuses what `checkRecord` refuses, renders the text and writes it by the kind's mode
+ * (replace: the marked comment; append: a new comment; body: the issue body). `--evidence-file`
+ * is saved in the project's evidence folder before the text is written, and the text carries
+ * its path. A proof "works" or "none" then removes that folder. Every refusal throws before
+ * any write and saves nothing. `deps`: the seams of the tests.
+ * @param {string[]} pos @param {Flags} flags @param {RecordDeps} [deps]
+ */
+export function cmdRecord(pos, flags, deps = {}) {
+  const { gh = realGh, cwd = process.cwd(), now = new Date(), log = console.log } = deps;
+  const req = request(pos, flags, deps.readInput ?? readSource);
+  const { issue, kind } = req;
+  maybeSwitchUser(flags, { mutating: true, config: findConfig(cwd), gh });
+  const repo = resolvedRepo(flags, cwd);
+  const projectDir = projectDirOf(cwd);
+  const r = saveCheckWrite({
+    projectDir,
+    repo,
+    issue,
+    kind,
+    fields: req.fields,
+    files: req.evidenceFile ? { evidence: req.evidenceFile } : {},
+    now,
+    writeText: (body) => write(req, repo, body, gh),
+  });
+  if ("error" in r) {
+    if ("wrote" in r && r.wrote) throw new Error(`record ${kind} #${issue}: ${r.error}`);
+    const list = `Fields of ${kind}:`;
+    const tail = r.error.includes(list) ? "" : ` ${list} ${fieldList(req.spec)}.`;
+    throw new Error(`record ${kind} #${issue}: ${r.error} Nothing was recorded.${tail}`);
+  }
+  log(`${r.line}${afterProof(req, r.fields, projectDir, repo)}`);
 }

@@ -17,6 +17,7 @@ It asks the owner nothing. A question for him is an output, not a message.
 
 ## Leave on the issue
 
+- `[code]` One comment, written with `issuekit record <N> --kind triage --from-file <json|->` (the fields are in `triage-method`). A second visit replaces it: give the full current facts.
 - What exists today, with `path:line`.
 - Already built: yes or no, and where.
 - For a bug: confirmed, failed or not enough detail; the cause and how sure (sure only when traced end to end with the alternative ruled out).

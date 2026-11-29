@@ -14,32 +14,66 @@
 // separately, because a lane pass can be superseded by a reviewer that never got folded in.
 import { ghNode, resolveRepo, maybeSwitchUser, indent, mark, str } from "./issuekit-lib.js";
 import { kindOf } from "../../lib/issue-texts.js";
+import { modeOf } from "../../lib/issue-kinds.js";
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
 /** @typedef {import("./issuekit-lib.js").GhNode} GhNode */
 /** @typedef {NonNullable<GhNode["comments"]>[number]} Comment */
 
-/** The old-shape (pre-#114, unmarked) comment of each record kind. The analysis lane reads the
- * same regex, so the lane and `--piece design` share one notion of an old ANALYSIS comment. */
+/** The old-shape (pre-#114, unmarked) comments. The analysis and triage lanes read the same
+ * regexes, so a lane and its `--piece` share one notion of an old comment. */
 const ANALYSIS_RE = /(^|\n)## (🔬 )?ANALYSIS/;
-const OLD_SHAPE = { design: ANALYSIS_RE, plan: /(^|\n)## (📋 )?PLAN\b/ };
+const TRIAGE_RE = /(^|\n)## (🔍 )?Triage/i;
+
+/** @typedef {"design" | "plan" | "proof" | "triage" | "screening"} RecordPiece */
+
+/** Per record piece: its name in `no <Name> on #N`, and for the kinds written by hand before
+ * #114 the old-shape regex read when no marked comment exists. `lane`: the lane header words
+ * for a marked and for an old comment. Proof and screening have no old shape. */
+/** @type {Readonly<Record<RecordPiece, { name: string, old?: RegExp, lane?: readonly [string, string] }>>} */
+const RECORDS = Object.freeze({
+  design: {
+    name: "Design",
+    old: ANALYSIS_RE,
+    lane: ["approved Design", "old ANALYSIS comment, newest"],
+  },
+  plan: { name: "Plan", old: /(^|\n)## (📋 )?PLAN\b/ },
+  proof: { name: "Proof" },
+  triage: { name: "Triage", old: TRIAGE_RE, lane: ["Triage record", "old Triage comment, newest"] },
+  screening: { name: "Screening" },
+});
+
+/** The writing mode of a record piece. Design and Plan have no template in KINDS
+ * (ui/lib/issue-kinds.js): the writer (issuekit-record.js) edits one comment, so `replace`.
+ * @param {RecordPiece} kind */
+const modeFor = (kind) => (kind === "design" || kind === "plan" ? "replace" : modeOf(kind));
 
 /**
- * The one comment that IS the issue's Design or Plan, or null. Pure: the issue node in.
- * The marked comment of that kind first — the OLDEST when several carry the mark, the same
- * rule the writer (issuekit-record.js) uses to pick the comment it edits; only when no
- * comment carries the mark, the NEWEST old-shape comment (`## 🔬 ANALYSIS`, `## 📋 PLAN`).
- * @param {GhNode} issue @param {"design" | "plan"} kind @returns {Comment | null}
+ * The one comment that IS the issue's record of `kind`, or null. Pure: the issue node in.
+ * The marked comment of that kind first — by the kind's mode, the rule its writer uses:
+ * `replace` → the OLDEST marked (the comment the writer edits), `append` → the NEWEST marked;
+ * only when no comment carries the mark, the NEWEST old-shape comment (`## 🔬 ANALYSIS`,
+ * `## 📋 PLAN`, `## 🔍 Triage`) for the kinds that have one.
+ * @param {GhNode} issue @param {RecordPiece} kind @returns {Comment | null}
  */
 export function recordOf(issue, kind) {
   const comments = issue.comments ?? [];
-  const marked = comments.find((c) => kindOf(c.body) === kind);
-  if (marked) return marked;
-  return comments.filter((c) => OLD_SHAPE[kind].test(c.body ?? "")).at(-1) ?? null;
+  const marked = comments.filter((c) => kindOf(c.body) === kind);
+  const pick = modeFor(kind) === "append" ? marked.at(-1) : marked[0];
+  if (pick) return pick;
+  const old = RECORDS[kind].old;
+  return old ? (comments.filter((c) => old.test(c.body ?? "")).at(-1) ?? null) : null;
 }
 
-/** The pieces `--piece` prints whole. `proof` is not built yet (#114 delivery a). */
-export const PIECES = /** @type {const} */ (["contract", "design", "plan"]);
+/** The pieces `--piece` prints whole. */
+export const PIECES = /** @type {const} */ ([
+  "contract",
+  "design",
+  "plan",
+  "proof",
+  "triage",
+  "screening",
+]);
 
 /**
  * The `--piece` flag, checked before any gh call: the piece, or null when the flag is absent.
@@ -63,31 +97,48 @@ export function pieceFlag(flags) {
 
 /**
  * One piece of the issue, whole, never capped. Pure.
- * contract: `#N <title>` then the body; design/plan: the comment `recordOf` picks, or one
- * line `no Design on #N` / `no Plan on #N`.
+ * contract: `#N <title>` then the body; every other piece: the comment `recordOf` picks, or
+ * one line `no <Name> on #N` (`no Design on #N`, `no Proof on #N`, …).
  * @param {GhNode} issue @param {(typeof PIECES)[number]} piece @returns {string}
  */
 export function pieceOf(issue, piece) {
   const n = issue.number ?? "?";
   if (piece === "contract") return `#${n} ${issue.title ?? ""}\n${(issue.body ?? "").trimEnd()}`;
   const c = recordOf(issue, piece);
-  if (!c) return `no ${piece === "design" ? "Design" : "Plan"} on #${n}`;
+  if (!c) return `no ${RECORDS[piece].name} on #${n}`;
   return (c.body ?? "").trimEnd();
 }
 
-export const ATTEMPT_RE = /<!--\s*issuekit:attempt\b[^>]*-->/;
+/** The attempt marker line, at the START of a line only (a quoted `> <!-- issuekit:attempt`
+ * in a kept original text, or one after other text, is not a marker). */
+export const ATTEMPT_RE = /^<!--\s*issuekit:attempt\b[^>]*-->/m;
 
-/** @param {string} body */
+/**
+ * The ONE recogniser of an attempt comment, used by the digest, `printAttempts` and the attempt
+ * count of issuekit-attempt.js: a comment whose record mark says kind attempt; or, for the old
+ * hand-written shape, a comment with NO record mark whose attempt marker stands at the start of
+ * a line. A comment marked as another kind (an `original` that quotes an attempt) is never one.
+ * @param {unknown} body
+ */
+export function isAttempt(body) {
+  if (typeof body !== "string") return false;
+  const k = kindOf(body);
+  if (k !== null) return k === "attempt";
+  return ATTEMPT_RE.test(body);
+}
+
+/** The result of an attempt comment, read from its marker line; null when none.
+ * @param {string} body */
 export const resultOf = (body) => {
-  const m = body.match(/<!--\s*issuekit:attempt\b[^>]*\bresult=([a-z]+)/);
+  const m = body.match(/^<!--\s*issuekit:attempt\b[^>]*\bresult=([a-z]+)/m);
   return m?.[1] ?? null;
 };
 
 /** The lanes, in pipeline order. `cap` is the per-comment default; analysis is wider because it
  * IS the implement stage's spec (same 8000/2500/4500 the implement skill used by hand). */
 export const LANES = /** @type {const} */ ([
-  { id: "triage", title: "🔍 TRIAGE", re: /(^|\n)## (🔍 )?Triage/i, cap: 4000 },
-  { id: "analysis", title: "🔬 ANALYSIS", re: ANALYSIS_RE, cap: 8000 },
+  { id: "triage", title: "🔍 TRIAGE", re: TRIAGE_RE, cap: 4000, record: "triage" },
+  { id: "analysis", title: "🔬 ANALYSIS", re: ANALYSIS_RE, cap: 8000, record: "design" },
   { id: "review", title: "🔎 REVIEW", re: /(^|\n)## (🔎 )?REVIEW( \([^)\n]*\))? —/, cap: 4000 },
   {
     id: "review",
@@ -135,17 +186,20 @@ const attemptFlag = (res) =>
 
 /** @typedef {{ issue: GhNode, comments: Comment[], shown: Set<number>, fetch: string, capFor: (n: number) => number }} Ctx */
 
-/** The newest comment of one lane, or its absence — and its index marked as shown. The analysis
- * lane shows the Design `recordOf` picks, so it never disagrees with `--piece design`.
+/** The newest comment of one lane, or its absence — and its index marked as shown. A lane
+ * with a `record` (analysis → design, triage → triage) shows the comment `recordOf` picks, so
+ * it never disagrees with `--piece`; its header says whether that is the marked record or an
+ * old comment.
  * @param {Ctx} x @param {(typeof LANES)[number]} L @returns {string[]} */
 function laneBlock(x, L) {
   const idx = x.comments.map((c, i) => (L.re.test(c.body ?? "") ? i : -1)).filter((i) => i >= 0);
-  const design = L.id === "analysis";
-  const c = design ? recordOf(x.issue, "design") : x.comments[idx.at(-1) ?? -1];
+  const rec = "record" in L ? L.record : null;
+  const c = rec ? recordOf(x.issue, rec) : x.comments[idx.at(-1) ?? -1];
   if (!c) return ["", `── ${L.title} — none ──`];
   x.shown.add(x.comments.indexOf(c));
-  const marked = design && kindOf(c.body) === "design";
-  const what = marked ? "approved Design" : design ? "old ANALYSIS comment, newest" : "newest";
+  const marked = rec !== null && kindOf(c.body) === rec;
+  const words = rec ? RECORDS[rec].lane : undefined;
+  const what = words ? words[marked ? 0 : 1] : "newest";
   const older = marked ? 0 : idx.length - 1;
   return [
     "",
@@ -157,9 +211,7 @@ function laneBlock(x, L) {
 /** Every issuekit attempt, flagged — the tool's own record is never elided from the digest.
  * @param {Ctx} x @returns {string[]} */
 function attemptBlocks(x) {
-  const attempts = x.comments
-    .map((c, i) => ({ c, i }))
-    .filter(({ c }) => ATTEMPT_RE.test(c.body ?? ""));
+  const attempts = x.comments.map((c, i) => ({ c, i })).filter(({ c }) => isAttempt(c.body));
   const out = ["", `── issuekit attempts (${attempts.length}) ──`];
   for (const { c, i } of attempts) {
     x.shown.add(i);
@@ -226,7 +278,7 @@ export function digestOf(issue, { lane = "all", cap = null, full = false } = {})
 /** @param {GhNode} issue @param {{ full?: boolean }} [opts] */
 export function printAttempts(issue, { full } = {}) {
   const comments = issue.comments ?? [];
-  const attempts = comments.filter((c) => ATTEMPT_RE.test(c.body ?? ""));
+  const attempts = comments.filter((c) => isAttempt(c.body));
   if ((issue.body ?? "").includes("<!-- issuekit:issue")) {
     if (full) {
       console.log("  ── issue body (verbatim) ──");
@@ -253,7 +305,7 @@ export function printAttempts(issue, { full } = {}) {
   }
 }
 
-/** `issuekit show <#> [--piece contract|design|plan | --digest [--lane L] [--cap N] [--full]]`
+/** `issuekit show <#> [--piece contract|design|plan|proof|triage|screening | --digest [--lane L] [--cap N] [--full]]`
  * @param {string[]} pos @param {Flags} flags */
 export function cmdShow(pos, flags) {
   const piece = pieceFlag(flags);

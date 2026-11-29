@@ -17,7 +17,8 @@ Agent: `uat-runner`. Job: confirm it works in production, as the `Proof:` line o
 
 ## The answer
 
-- Works → the `uat-runner` reports it with the evidence and closes nothing. The orchestrator closes the issue and its flow task, and shows the owner's list of outside findings. DONE.
+- `[code]` The orchestrator writes each proof result with `issuekit record <N> --kind proof --from-file <json|->`. `result` is `works`, `failed`, `setup not ready` or `none`. The first three take `step`, `expected` and `shown`; `setup not ready` also takes `missing`, the missing thing and its one-line fix. `works` and `none` remove the evidence folder of the issue. On `failed` and `setup not ready`, long output goes with `--evidence-file`.
+- Works → the `uat-runner` reports it with the evidence and closes nothing. The orchestrator writes the result, closes the issue and its flow task, and shows the owner's list of outside findings. DONE.
 - Does not work → state Proof failed, on the same issue. No new issue. From there the ways on are a fix round, if the budget has one left, or Waiting for the owner. If the Design marked the rollback as safe and the contract allows it, roll back. In every case tell the owner.
 - The `Proof:` line cannot be run → the issue stays in Waiting for the proof. A generic check does not count.
-- `Proof: none` → the issue takes the same moves as every issue: Publish, Waiting for the proof, Proof. No agent is dispatched. The orchestrator records on the issue "no proof, the owner's decision", closes the issue and its flow task. DONE.
+- `Proof: none` → the issue takes the same moves as every issue: Publish, Waiting for the proof, Proof. No agent is dispatched. The orchestrator records `{"result": "none"}` (the text says "no proof, the owner's decision"), closes the issue and its flow task. DONE.

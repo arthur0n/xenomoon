@@ -279,9 +279,12 @@ export function maybeSwitchUser(flags, { mutating = true, config, gh: ghFn = gh 
   );
 }
 
+/** The path `tmpFile` writes for `name` (known before anything is written). @param {string} name */
+export const tmpPath = (name) => join(tmpdir(), `issuekit-${name}-${process.pid}.md`);
+
 /** @param {string} name @param {string} body */
 export const tmpFile = (name, body) => {
-  const p = join(tmpdir(), `issuekit-${name}-${process.pid}.md`);
+  const p = tmpPath(name);
   writeFileSync(p, body);
   return p;
 };

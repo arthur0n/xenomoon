@@ -24,8 +24,24 @@ export const DESIGN_LINES = Object.freeze(
   ]),
 );
 
-/** The kinds of record comment. A later kind is added here only. */
-export const RECORD_KINDS = Object.freeze(/** @type {const} */ (["design", "plan"]));
+/** The kinds of record comment, the only list. A later kind is added here only; its template
+ * lives in ui/lib/issue-kinds.js (KINDS). `original` has no template: it marks the comment that
+ * keeps an issue's original text when the contract replaces the body (issuekit-record.js). */
+export const RECORD_KINDS = Object.freeze(
+  /** @type {const} */ ([
+    "design",
+    "plan",
+    "screening",
+    "triage",
+    "waiting",
+    "qa",
+    "review",
+    "proof",
+    "attempt",
+    "contract",
+    "original",
+  ]),
+);
 
 /**
  * The size limits, the only home of the numbers. A line limit counts non-blank lines only
@@ -69,14 +85,14 @@ export function kindOf(body) {
 
 /** A text with Windows line endings (CRLF, lone CR) turned into LF, then trimmed.
  * @param {unknown} v */
-const clean = (v) => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").trim() : "");
+export const clean = (v) => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").trim() : "");
 
 /**
  * The issue number for a heading: a positive integer, as a number or a digit string with
  * no leading zero. Anything else is a caller bug and throws, as `markOf` does for a kind.
  * @param {string} fn @param {unknown} issue @returns {string}
  */
-function issueOf(fn, issue) {
+export function issueOf(fn, issue) {
   const ok =
     (typeof issue === "number" && Number.isSafeInteger(issue) && issue > 0) ||
     (typeof issue === "string" && /^[1-9]\d*$/.test(issue));
@@ -93,7 +109,7 @@ function issueOf(fn, issue) {
  * limit; the characters of every line count.
  * @param {string} text
  */
-const measure = (text) => ({
+export const measure = (text) => ({
   lines: text.split("\n").filter((l) => l.trim() !== "").length,
   chars: [...text].length,
 });
@@ -103,7 +119,7 @@ const measure = (text) => ({
  * marker's width so GitHub keeps it inside the item (a blank line stays empty).
  * @param {string} marker @param {string} text
  */
-const item = (marker, text) => {
+export const item = (marker, text) => {
   const pad = " ".repeat(marker.length);
   return `${marker}${text.split("\n").join(`\n${pad}`).replace(/^ +$/gm, "")}`;
 };
@@ -160,7 +176,7 @@ const COMMENT_MARKS = Object.freeze(["<!--", "-->"]);
  * The refusal for `what` measured against `limit`, or null when it fits.
  * @param {string} what @param {string} text @param {Limit} limit @param {string} fix
  */
-function over(what, text, limit, fix) {
+export function over(what, text, limit, fix) {
   const m = measure(text);
   if (m.lines > limit.lines)
     return `${what} is ${m.lines} lines long, over the limit of ${limit.lines}: ${fix}; nothing is cut.`;
@@ -171,15 +187,47 @@ function over(what, text, limit, fix) {
 
 /**
  * The refusal for one written field: a `<!--` or `-->` in it first (nothing is escaped),
- * then its size limit.
- * @param {string} what @param {string} text @param {Limit} limit
+ * then its size limit; `fix` says what to do when it is too long.
+ * @param {string} what @param {string} text @param {Limit} limit @param {string} [fix]
  */
-function fieldError(what, text, limit) {
+export function fieldError(what, text, limit, fix = "shorten it") {
   const mark = COMMENT_MARKS.find((c) => text.includes(c));
   if (mark)
     return `${what} contains "${mark}": remove it (an unclosed "<!--" hides the rest of the comment on GitHub); nothing is escaped or cut.`;
-  return over(what, text, limit, "shorten it");
+  return over(what, text, limit, fix);
 }
+
+/** @typedef {import("./issue-kinds.js").FieldSpec} FieldSpec */
+/** @typedef {import("./issue-kinds.js").KindSpec} KindSpec */
+
+/**
+ * One field of a record kind (ui/lib/issue-kinds.js), frozen.
+ * @param {string} name @param {string} label @param {boolean} required @param {number} lines
+ * @param {number} chars
+ * @param {{ values?: string[], list?: boolean, heading?: boolean, form?: { re: RegExp, text: string }, fix?: string, saved?: boolean }} [extra]
+ * @returns {FieldSpec}
+ */
+export const field = (name, label, required, lines, chars, extra = {}) =>
+  Object.freeze({
+    name,
+    label,
+    required,
+    lines,
+    chars,
+    ...extra,
+    ...(extra.values ? { values: Object.freeze([...extra.values]) } : {}),
+    ...(extra.form ? { form: Object.freeze({ ...extra.form }) } : {}),
+  });
+
+/** One record kind, frozen. @param {Omit<KindSpec, "fields" | "whole"> & { fields: FieldSpec[], whole: Limit }} k
+ * @returns {KindSpec} */
+export const kind = (k) =>
+  Object.freeze({ ...k, whole: Object.freeze(k.whole), fields: Object.freeze(k.fields) });
+
+/** A value counts as given unless it is null, undefined, a blank text or an empty list; a
+ * value of another type is given (and refused by its field check). @param {unknown} v */
+export const given = (v) =>
+  Array.isArray(v) ? v.length > 0 : v != null && (typeof v !== "string" || clean(v) !== "");
 
 /** @param {Partial<DesignLines>} lines */
 function lineError(lines) {

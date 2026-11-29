@@ -4,6 +4,8 @@ Agent: the orchestrator. Job: write the issue, once, from what the owner confirm
 
 ## The shape
 
+The body of the issue is the contract and nothing else. `[code]` It is written with `issuekit record <N> --kind contract --from-file <json|->`, one field per line below: `what`, `why`, `doneWhen` (a list), `notInScope`, `howFar`, `proof`, `businessRules` (a list of quoted lines).
+
 ```
 What: <at most 3 lines>
 Why: <1 line>
@@ -20,8 +22,8 @@ Business rules: <the owner's words, quoted>
 - `[judgment]` Write only what the owner confirmed. No line of yours becomes his decision here.
 - `[judgment]` No file list and no technical path. Those belong to Design.
 - `[judgment]` "Done when" is written so it can be checked. Mark `[human check]` where only a person can judge.
-- `[code, not built]` Every line of the shape is filled. Until a tool checks it, read the seven lines back before you go on.
-- `[judgment]` The original text of the issue stays in the thread. The body becomes the contract.
+- `[code]` Every line of the shape is filled: the tool refuses a missing field, a field over its limit, and a `howFar` that is not one of the three values.
+- `[code]` The original text of the issue stays in the thread: the tool keeps it as one comment before it replaces the body.
 
 ## After this step
 

@@ -115,6 +115,8 @@ flow cannot dismiss — is BLOCKED, and worth reporting as its own finding.
 the artefact the lane captured. On BLOCKED: the precondition that failed and its one-line fix. On
 PASS: what actually rendered — naming a real element proves the run reached the app rather than a
 redirect.
+Report them as `step`, `expected` and `shown`: the orchestrator writes them with
+`issuekit record --kind proof`.
 
 Keep runs short. If something hangs, let the lane's own timeout kill it and report; never retry in a
 loop.

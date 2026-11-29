@@ -38,8 +38,9 @@ The list is frozen while an issue is in the flow. Every attack is answered: a fi
 
 Nothing left to fix (no finding at all, or every finding went to the owner's list) → write the pass. The commit hook reads these lines exactly as written:
 
-- The tester posts a comment with the line `## 🧪 QA — PASS`, the line `qa-verified: <output of git rev-parse HEAD>` and the line `qa-content: <output of issuekit fingerprint>`, and sets the label `qa:pass`.
-- The review comment carries the line `## 🔎 REVIEW — pass`, the line `review-verified: <the same sha>` and the line `review-content: <the same fingerprint>`, with the label `review:pass`. Write `pass`, never the reviewer's own word. Who posts it: the `senior-analyst`. When Codex did the review, the orchestrator hands it the receipt and it posts the receipt as given, without reviewing again (the orchestrator has no tool to comment on an issue).
+- `[code]` The tester writes the QA comment with `issuekit record <N> --kind qa`, giving `verified` (`git rev-parse HEAD`) and `content` (`issuekit fingerprint`). The tool writes the lines `## 🧪 QA — PASS`, `qa-verified:` and `qa-content:`. The tester sets the label `qa:pass`.
+- `[code]` The review comment is written with `issuekit record <N> --kind review`, giving the same `verified` and `content`. The tool writes `## 🔎 REVIEW — pass`, `review-verified:` and `review-content:`; the verdict word is `pass` or `changes`, never the reviewer's own word. The label is `review:pass`.
+- `[judgment]` Who writes the review comment: the `senior-analyst`. When Codex did the review, the orchestrator hands it the receipt and it writes the receipt as given, without reviewing again; the full Codex result goes with `--evidence-file`. The command does not check which agent writes.
 - `[code]` The pass belongs to the exact content reviewed. `issuekit fingerprint` prints the content fingerprint of the repo (HEAD and the whole working tree, `.xenomoon/` left out). The commit hook compares it with both content marks. A blocking verdict carries neither `-verified` nor `-content`.
 
 ## Next

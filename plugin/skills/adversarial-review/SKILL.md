@@ -2,7 +2,7 @@
 name: adversarial-review
 agents: [senior-analyst]
 domain: universal
-description: The method of the fallback reviewer in the Review step (a fresh senior-analyst when Codex is not enabled), of the re-read after a fix round, and of posting Codex's receipt as the review comment — answer every attack of the fixed list in plugin/docs/flow/review.md, a finding only with a concrete hole at path:line, and write the `## 🔎 REVIEW — pass | changes` verdict + review:* labels with a PASS-only SHA marker when the brief asks for it. Load when reviewing a change in the flow.
+description: The method of the fallback reviewer in the Review step (a fresh senior-analyst when Codex is not enabled), of the re-read after a fix round, and of posting Codex's receipt as the review comment — answer every attack of the fixed list in plugin/docs/flow/review.md, a finding only with a concrete hole at path:line, and write the REVIEW record (`issuekit record --kind review`, pass | changes) + review:* labels with a PASS-only SHA marker when the brief asks for it. Load when reviewing a change in the flow.
 ---
 
 # Adversarial review — try to break it on paper
@@ -22,8 +22,9 @@ and to say honestly whether you found one. You read the **actual diff**, not its
   changed, from `graphify affected "<file>"`). Answer two questions per open finding: is it closed,
   and did the fix break something? Then §4.
 - **Posting Codex's answer** (the brief hands you a Codex receipt) → do not review. Go to §4 and
-  write the comment from the receipt as given: its findings, its verdict mapped to `pass` or
-  `changes`, the fingerprint and the marker. Add no finding and drop none.
+  write the record from the receipt as given: its findings as short `path:line — hole` lines, its
+  verdict mapped to `pass` or `changes`, the fingerprint and the sha. The full Codex result goes
+  with `--evidence-file`. Add no finding and drop none.
 
 Context: `issuekit show <N> --digest --lane review` prints the newest `## 🔎 REVIEW —` comment.
 
@@ -52,29 +53,34 @@ attacks"). Answer every one: a finding, or "tried, nothing".
 
 ## 4. Write-back
 
+`issuekit record <N> --kind review --from-file <json|->`. You give fields; the tool builds the
+comment and the marker lines the commit gate reads.
+
+```json
+{
+  "verdict": "pass",
+  "probed": "<each attack number: finding | tried, nothing>",
+  "findings": ["none"],
+  "ownersList": ["<findings this change did not cause, one line each>"],
+  "testGuardsBug": "yes — <one line>",
+  "head": "<git rev-parse --short HEAD>",
+  "verified": "<git rev-parse HEAD>",
+  "content": "<issuekit fingerprint>"
+}
 ```
-## 🔎 REVIEW — pass | changes
 
-**PROBED:** <each attack number: finding | tried, nothing>
-**FINDINGS:**
-- `path:line` — <concrete hole + consequence> | none
-**OWNER'S LIST:** <findings this change did not cause, one line each> | none
-**TEST GUARDS BUG:** yes | no — <one line>
-
----
-*adversarial review · senior-analyst · <output of: git rev-parse --short HEAD>*
-review-verified: <output of: git rev-parse HEAD>      ← PASS ONLY
-review-content: <output of: issuekit fingerprint>      ← PASS ONLY
-```
-
-`pass` when no finding is left to fix; `changes` otherwise. Write `pass`, never another word: the
-gate reads an unknown verdict word as unreadable and asks.
-
-**The marker depends on the verdict:** a `pass` ends with `review-verified: <full sha>` and
-`review-content: <fingerprint>`; a `changes` ends with `review-changes-at: <full sha>` and **never**
-carries `review-verified:` or `review-content:`. The commit gate
-reads `review-verified:` as proof this code was reviewed; on a blocking verdict it would let one
-failed label edit beside a stale `review:pass` commit a rejected change.
+- `verdict` is `pass` or `changes`, never another word: the gate reads an unknown verdict word as
+  unreadable and asks. `pass` when no finding is left to fix; `changes` otherwise.
+- `findings` is a list, each entry `path:line — <concrete hole + consequence>`; a pass takes `none`
+  only. `ownersList` is optional (none when left out). `testGuardsBug` is `yes — <line>` or
+  `no — <line>`.
+- A `pass` takes `verified` and `content`. A `changes` takes `verified` and never `content`: the
+  tool writes `review-verified:` and `review-content:` on a pass and `review-changes-at:` on
+  `changes`. The commit gate reads `review-verified:` as proof this code was reviewed; the tool
+  refuses marks that do not fit the verdict.
+- Long output (a full tool result) goes in a file: `--evidence-file <path>` saves it and puts its
+  path in the comment. A field over its limit is refused; the refusal names the field and the
+  limit.
 
 **On a `changes` verdict, label BEFORE posting.** The label is the block; the comment only explains
 it.
@@ -87,7 +93,5 @@ from the Codex receipt the brief hands you. Post nothing under `## 🔎 CODEX RE
 `## 🔎 INTERNAL REVIEW`: such a comment newer than the lane verdict makes the commit gate ask.
 
 **Language: the project's.** Where the project's own instructions state a language for its tracker,
-write the PROSE in it; otherwise English. The `## 🔎 REVIEW` heading, the verdict word (pass /
-changes), the field names, the `review-verified:` / `review-changes-at:` markers and the `review:*`
-labels stay as written: the commit gate matches them literally, and a translated heading is a
-verdict it cannot see.
+write the field values in it; otherwise English. The tool writes the heading, the verdict word and
+the markers; the `review:*` labels stay as written: the commit gate matches them literally.

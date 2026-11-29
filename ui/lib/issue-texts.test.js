@@ -36,7 +36,22 @@ const record = () => ({
 });
 
 test("markOf and kindOf round-trip every kind; anything else is null", () => {
-  assert.deepEqual([...RECORD_KINDS], ["design", "plan"]);
+  assert.deepEqual(
+    [...RECORD_KINDS],
+    [
+      "design",
+      "plan",
+      "screening",
+      "triage",
+      "waiting",
+      "qa",
+      "review",
+      "proof",
+      "attempt",
+      "contract",
+      "original",
+    ],
+  );
   assert.ok(Object.isFrozen(RECORD_KINDS));
   for (const k of RECORD_KINDS) {
     assert.equal(markOf(k), `<!-- issuekit:record kind=${k} -->`);

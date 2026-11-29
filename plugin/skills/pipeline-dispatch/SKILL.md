@@ -72,11 +72,11 @@ which was reviewed).
 on the named path and map from its answer, never read the file yourself. One that opens
 `DEGRADED —` is not evidence: report the exit code and stderr, map nothing, post nothing.
 
-**Mapping.** Codex says `approve` / `needs-attention`; the lane says `pass` / `changes`. You cannot
-comment on an issue: dispatch `senior-analyst` with the receipt ("post this Codex receipt as the
-review comment, do not review") and it posts ONE comment `## 🔎 REVIEW — pass|changes` with the
-`review-verified: <sha>` and `review-content: <fingerprint>` markers and the label. Never the reviewer's own word, which the gate cannot
-read.
+**Mapping.** Codex says `approve` / `needs-attention`; the lane says `pass` / `changes`. Dispatch
+`senior-analyst` with the receipt ("write this Codex receipt as the review record, do not review"):
+it runs `issuekit record <N> --kind review` with the findings as short `path:line — hole` lines,
+the `verified` sha, and the `content` fingerprint only on `pass` (a `changes` record with `content`
+is refused), passes the full Codex result with `--evidence-file`, and sets the label. Never the reviewer's own word, which the gate cannot read.
 
 ## 5. Report
 
@@ -87,6 +87,6 @@ apply is reported**, never swallowed.
 ## 6. Literal structure
 
 Write tracker prose in the project's language (English when it states none). Code reads these as
-written, so they are never translated: `## 🔎 REVIEW — pass|changes`, `## 🧪 QA — PASS`, the
-`review-verified:` / `review-content:` / `review-changes-at:` / `qa-verified:` / `qa-content:` markers, the evidence headings
+written, so they are never translated: the headings and markers the record tool writes
+(`## 🔎 REVIEW — pass|changes`, `## 🧪 QA — PASS`, `review-verified:`, `qa-verified:` and the others), the evidence headings
 `## 🔎 CODEX REVIEW` / `## 🔎 INTERNAL REVIEW`, and every `qa:*` / `review:*` / `uat:*` label.

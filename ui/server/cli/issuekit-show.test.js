@@ -1,7 +1,18 @@
 // The digest's SHAPE, tested without gh: an issue node in, the compact view out.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { digestOf, capped, recordOf, pieceOf, pieceFlag } from "./issuekit-show.js";
+import {
+  digestOf,
+  capped,
+  isAttempt,
+  printAttempts,
+  recordOf,
+  resultOf,
+  pieceOf,
+  pieceFlag,
+  PIECES,
+} from "./issuekit-show.js";
+import { renderRecord } from "../../lib/issue-kinds.js";
 import { markOf, renderDesign, renderPlan } from "../../lib/issue-texts.js";
 
 /** @param {string} body @param {string} [login] */
@@ -121,10 +132,13 @@ test("--piece refuses an unknown piece and --digest/--lane, naming the pieces", 
   assert.equal(pieceFlag({}), null);
   assert.equal(pieceFlag({ piece: "plan" }), "plan");
   assert.throws(
-    () => pieceFlag({ piece: "proof" }),
-    /--piece must be one of: contract\|design\|plan \(got "proof"\)/,
+    () => pieceFlag({ piece: "qa" }),
+    /--piece must be one of: contract\|design\|plan\|proof\|triage\|screening \(got "qa"\)/,
   );
-  assert.throws(() => pieceFlag({ piece: true }), /--piece must be one of: contract\|design\|plan/);
+  assert.throws(
+    () => pieceFlag({ piece: true }),
+    /--piece must be one of: contract\|design\|plan\|proof\|triage\|screening/,
+  );
   assert.throws(
     () => pieceFlag({ piece: "design", digest: true }),
     /does not combine with --digest or --lane/,
@@ -190,7 +204,7 @@ test("a comment that quotes the mark, or has it after other text, is not a recor
     `> ${markOf("design")}\nquoted`,
     `${markOf("design")} trailing words\nbody`,
     `see ${markOf("design")}`,
-    "<!-- issuekit:record kind=proof -->\nunknown kind",
+    "<!-- issuekit:record kind=nosuch -->\nunknown kind",
     "<!-- issuekit:record kind=design -- >\nbroken",
   ];
   for (const body of notRecords) {
@@ -302,9 +316,10 @@ test("the other lanes read the same with marked Design and Plan comments in the 
 });
 
 test("--piece refuses every bad flag, each text naming the pieces", () => {
-  const pieces = /must be one of: contract\|design\|plan/;
+  const pieces = /must be one of: contract\|design\|plan\|proof\|triage\|screening \(/;
   for (const piece of [
-    "proof",
+    "qa",
+    "Proof",
     "Design",
     "PLAN",
     "",
@@ -326,13 +341,168 @@ test("--piece refuses every bad flag, each text naming the pieces", () => {
   // a bare --piece (true) and --piece=false read as an empty piece
   for (const piece of [true, false]) assert.throws(() => pieceFlag({ piece }), /\(got ""\)/);
   for (const extra of [{ digest: true }, { lane: "qa" }, { digest: true, lane: "qa" }])
-    for (const piece of ["contract", "design", "plan"])
+    for (const piece of PIECES)
       assert.throws(
         () => pieceFlag({ piece, ...extra }),
-        /--piece \(contract\|design\|plan\) prints one piece whole and does not combine with --digest or --lane/,
+        /--piece \(contract\|design\|plan\|proof\|triage\|screening\) prints one piece whole and does not combine with --digest or --lane/,
       );
   // an unknown piece is reported before the combination
-  assert.throws(() => pieceFlag({ piece: "proof", digest: true }), /got "proof"/);
+  assert.throws(() => pieceFlag({ piece: "qa", digest: true }), /got "qa"/);
   // other flags do not matter
   assert.equal(pieceFlag({ piece: "contract", repo: "a/b" }), "contract");
+});
+
+const SHA = "a".repeat(40);
+const FP = "b".repeat(40);
+/** @param {string} kind @param {Record<string, unknown>} f */
+const rec = (kind, f) => c(renderRecord(kind, f, { issue: 42 }));
+const proofOf = (/** @type {string} */ step) =>
+  rec("proof", { result: "works", step, expected: "e", shown: "s" });
+const triageOf = (/** @type {string} */ summary) =>
+  rec("triage", { summary, severity: "high", area: "hub", confidence: "medium" });
+const screeningOf = (/** @type {string} */ searched) =>
+  rec("screening", { duplicate: "no", searched, kind: "bug", fitsOneIssue: "yes" });
+
+test("--piece proof: the NEWEST marked Proof whole, else one line", () => {
+  const last = proofOf("last step");
+  const node = { ...issue(), comments: [proofOf("first step"), c("chatter"), last] };
+  assert.equal(pieceOf(node, "proof"), last.body.trimEnd());
+  assert.equal(recordOf(node, "proof"), last);
+  assert.equal(pieceOf(issue(), "proof"), "no Proof on #42");
+  assert.equal(pieceFlag({ piece: "proof" }), "proof");
+});
+
+test("--piece triage and screening: the OLDEST marked; triage falls back to the newest old Triage", () => {
+  const node = {
+    ...issue(),
+    comments: [c("## 🔍 Triage — hand"), triageOf("first triage"), triageOf("second triage")],
+  };
+  assert.match(pieceOf(node, "triage"), /## 🔍 Triage — first triage/);
+  assert.equal(pieceOf(issue(), "triage"), "## 🔍 Triage — cause A");
+  const two = { ...issue(), comments: [c("## Triage — v1"), c("## 🔍 Triage — v2")] };
+  assert.equal(pieceOf(two, "triage"), "## 🔍 Triage — v2");
+  assert.equal(pieceOf({ number: 5, comments: [] }, "triage"), "no Triage on #5");
+  const sc = { ...issue(), comments: [screeningOf("first search"), screeningOf("second search")] };
+  assert.match(pieceOf(sc, "screening"), /first search/);
+  assert.equal(pieceOf(issue(), "screening"), "no Screening on #42");
+  // an old hand-written screening-like comment is not read: screening has no old shape
+  assert.equal(
+    pieceOf({ ...issue(), comments: [c("## 🧭 Screening — #42")] }, "screening"),
+    "no Screening on #42",
+  );
+});
+
+test("the triage lane shows the comment --piece triage picks; its header says which", () => {
+  const node = {
+    ...issue(),
+    comments: [c("## 🔍 Triage — hand"), triageOf("marked one"), c("## 🔍 Triage — newer hand")],
+  };
+  const lane = digestOf(node, { lane: "triage" });
+  assert.match(lane, /── 🔍 TRIAGE \(Triage record, @bot 2026-09-01\) ──/);
+  assert.match(lane, /marked one/);
+  assert.doesNotMatch(lane, /hand|older in lane/);
+  assert.match(lane, /elided: 2 other comment\(s\)/);
+  assert.match(digestOf(node), /── 🔍 TRIAGE \(Triage record/);
+  const old = digestOf(
+    { ...issue(), comments: [c("## Triage — a"), c("## 🔍 Triage — b")] },
+    { lane: "triage" },
+  );
+  assert.match(
+    old,
+    /── 🔍 TRIAGE \(old Triage comment, newest, @bot 2026-09-01; 1 older in lane\) ──/,
+  );
+  assert.match(old, /Triage — b/);
+});
+
+test("rendered qa and review records show in their lanes as hand-written ones; proof and waiting in none, counted as elided", () => {
+  const qa = (/** @type {string} */ tree) =>
+    rec("qa", {
+      verdict: "PASS",
+      validate: "ok",
+      build: "ok",
+      test: "ok",
+      smoke: "n-a",
+      regressionTest: "t.test.js",
+      tree,
+      head: "abc1234",
+      verified: SHA,
+      content: FP,
+    });
+  const review = rec("review", {
+    verdict: "pass",
+    probed: "the lane",
+    testGuardsBug: "yes — it does",
+    head: "abc1234",
+    verified: SHA,
+    content: FP,
+  });
+  const waiting = rec("waiting", { state: "waiting for the owner", decision: "pick one" });
+  const proof = proofOf("open it");
+  const oldQa = qa("old tree");
+  const recorded = [oldQa, review, qa("new tree"), proof, waiting];
+  const hand = recorded.map((x) => c(x.body.split("\n").slice(1).join("\n")));
+  /** @param {ReturnType<typeof c>[]} comments @param {string} lane */
+  const view = (comments, lane) => digestOf({ ...issue(), comments }, { lane });
+  for (const lane of ["qa", "review"]) {
+    const r = view(recorded, lane);
+    const h = view([...hand.slice(0, 3), proof, waiting], lane);
+    // the same lane text once the mark line is taken out; the elided chars differ by the marks
+    const same = (/** @type {string} */ t) =>
+      t
+        .replace(/<!-- issuekit:record kind=[a-z]+ -->\n {2}\| /g, "")
+        .replace(/\d+ chars —/, "N chars —");
+    assert.equal(same(r), same(h), lane);
+  }
+  assert.match(
+    view(recorded, "qa"),
+    /🧪 QA \(newest, @bot 2026-09-01; 1 older in lane\)[^]*new tree/,
+  );
+  assert.doesNotMatch(view(recorded, "qa"), /old tree/);
+  assert.match(view(recorded, "review"), /🔎 REVIEW \(newest[^]*## 🔎 REVIEW — pass/);
+  const all = digestOf({ ...issue(), comments: recorded });
+  assert.doesNotMatch(all, /PROOF|⏳|Waiting for the owner/);
+  const chars = [oldQa, proof, waiting].reduce((n, x) => n + x.body.length, 0);
+  assert.match(all, new RegExp(`elided: 3 other comment\\(s\\), ${chars} chars`));
+});
+
+// ── fix round 1 (#114): one recogniser of an attempt comment ───────────────────────────────
+
+const QUOTED = [
+  markOf("original"),
+  "**The original text of this issue**, kept in the thread:",
+  "",
+  "> <!-- issuekit:attempt n=99 result=fixed -->",
+  "> ## 🔁 Attempt 99 — ✅ FIXED",
+].join("\n");
+const NEW_ATTEMPT = `${markOf("attempt")}\n<!-- issuekit:attempt n=2 result=partial -->\n## 🔁 Attempt 2`;
+
+test("isAttempt: the record mark of kind attempt, or an unmarked comment with the marker at a line start; never a quoted or inline marker, never another kind", () => {
+  const old = "<!-- issuekit:attempt n=1 result=failed -->\n## 🔁 Attempt 1 — ❌ FAILED";
+  assert.equal(isAttempt(old), true, "old hand-written shape");
+  assert.equal(isAttempt(`intro line\n${old}`), true, "old shape, marker on a later line start");
+  assert.equal(isAttempt(NEW_ATTEMPT), true, "new shape");
+  assert.equal(isAttempt(QUOTED), false, "kept original quoting an attempt");
+  assert.equal(isAttempt("see <!-- issuekit:attempt n=3 result=fixed --> above"), false);
+  assert.equal(isAttempt("> <!-- issuekit:attempt n=3 result=fixed -->"), false);
+  assert.equal(isAttempt(`${markOf("qa")}\n<!-- issuekit:attempt n=3 result=fixed -->`), false);
+  assert.equal(isAttempt(undefined), false);
+  assert.equal(resultOf(`x <!-- issuekit:attempt n=3 result=fixed -->\n${old}`), "failed");
+});
+
+test("digest and printAttempts: a kept original that quotes an attempt marker is not an attempt (no KNOWN FIX)", () => {
+  const node = { ...issue(), comments: [c(QUOTED), c(NEW_ATTEMPT)] };
+  const view = digestOf(node, { lane: "attempts" });
+  assert.match(view, /── issuekit attempts \(1\) ──/);
+  assert.doesNotMatch(view, /KNOWN FIX/);
+  /** @type {string[]} */
+  const out = [];
+  const log = console.log;
+  console.log = (/** @type {unknown} */ l) => void out.push(String(l));
+  try {
+    printAttempts(node);
+  } finally {
+    console.log = log;
+  }
+  assert.doesNotMatch(out.join("\n"), /KNOWN FIX|n=99/);
+  assert.match(out.join("\n"), /n=2 result=partial/);
 });

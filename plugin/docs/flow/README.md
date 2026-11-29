@@ -32,7 +32,7 @@ Every line carries one mark:
 
 ## States where an issue can wait
 
-An issue is in one step or in one of these states, never in two. A state is saved with the exact thing it waits for.
+An issue is in one step or in one of these states, never in two. A state is saved with the exact thing it waits for, written with `issuekit record <N> --kind waiting` (`state`, then `established` + `needed` for Needs information, or one `decision` or one `missing` for Waiting for the owner).
 
 - **Needs information**: facts are missing from the author. Fixed shape: "What we established so far" and "What we still need from you", with specific questions. When the author answers, the work goes on from where it stopped. Nothing is asked twice and no counter starts again.
 - **Waiting for the owner**: the work cannot go on without him. Either one named decision he can really take (he could say no, and the work would differ), or one named thing that is missing and only he can give. A missing thing is stated, never dressed as a question. Silence is never a yes.
@@ -41,6 +41,15 @@ An issue is in one step or in one of these states, never in two. A state is save
 - **Proof failed**: published and not working.
 
 Only Proof moves an issue to DONE. Done is deployed and confirmed working, or deployed when the owner decided no proof is needed.
+
+## Writing on an issue
+
+- `[code]` Every text an agent leaves on an issue has its own template: `issuekit record <N> --kind screening|triage|waiting|qa|review|proof|contract --from-file <json|-> [--evidence-file <path>]`. The agent gives fields as a JSON object. The tool builds and writes the text. Free text is not written.
+- `[code]` Screening and Triage keep one comment each, replaced in place. Waiting, QA, Review and Proof add a comment each time. The contract is the body of the issue.
+- `[code]` A text over its limit is refused, never cut. The refusal writes nothing and names the field, the limit and the fields of the kind. The limits live in the code, not in the skills.
+- `[code]` Long output goes to a file. `--evidence-file` saves it in the project's git-ignored evidence folder of that issue and puts its path in the comment. A path typed into the `evidence` field is refused. `issuekit attempt` and `issuekit resolve` take the same way: `--commands-file` and `--evidence-file` put the path in the comment; inline `commands` and `evidence` are short.
+- `[code]` The Design and the Plan are written by the design tool at approval, the epic by the epic tool. They are not written here.
+- `[judgment]` The command does not check which agent writes a kind. The step's checklist names who writes it.
 
 ## Rules that hold in every step
 

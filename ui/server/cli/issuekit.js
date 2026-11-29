@@ -20,15 +20,14 @@ import {
   resolveRepo,
   maybeSwitchUser,
   tmpFile,
-  agentName,
-  shortHead,
-  nowIso,
 } from "./issuekit-lib.js";
 import { cmdBranch, cmdPr, cmdPromote, cmdDeployCheck } from "./issuekit-plumb.js";
 import { cmdCommit, cmdFingerprint } from "./issuekit-commit.js";
 import { cmdPushCheck } from "./issuekit-push.js";
 import { cmdFrameworkFix } from "./issuekit-framework.js";
-import { cmdShow, printAttempts, ATTEMPT_RE } from "./issuekit-show.js";
+import { cmdShow, printAttempts } from "./issuekit-show.js";
+import { cmdAttempt, cmdResolve } from "./issuekit-attempt.js";
+import { cmdRecord } from "./issuekit-record.js";
 import {
   PIPELINE_LABELS,
   ISSUEKIT_LABELS,
@@ -40,48 +39,6 @@ import {
 /** @typedef {import("./issuekit-lib.js").GhNode} GhNode */
 
 // ── templates ────────────────────────────────────────────────────────────────
-/** Render an attempt field for the comment body. Objects are JSON, not "[object Object]" —
- * an attempt log that silently swallows its evidence is worse than no log.
- * @param {unknown} v @returns {string} */
-const text = (v) => {
-  if (v === null || v === undefined) return "";
-  if (typeof v === "string") return v;
-  if (typeof v === "number" || typeof v === "boolean" || typeof v === "bigint") return v.toString();
-  return JSON.stringify(v) ?? "";
-};
-
-/** @type {Record<string, string>} */
-const RESULT_EMOJI = { failed: "❌", fixed: "✅", partial: "⚠️", blocked: "🚫" };
-
-/** @param {number} n @param {string} result @param {Record<string, unknown>} f */
-function renderAttempt(n, result, f) {
-  const emoji = RESULT_EMOJI[result] ?? "•";
-  const touched = Array.isArray(f.touched)
-    ? f.touched.map((t) => `\`${text(t)}\``).join(", ")
-    : f.touched
-      ? text(f.touched)
-      : "—";
-  const block = (/** @type {unknown} */ s) => (text(s).trim() ? text(s).trimEnd() : "—");
-  return `<!-- issuekit:attempt n=${n} result=${result} -->
-## 🔁 Attempt ${n} — ${emoji} ${result.toUpperCase()}
-**Hypothesis:** ${block(f.hypothesis)}
-**Approach:** ${block(f.approach)}
-**Touched:** ${touched}
-**Commands (verbatim):**
-\`\`\`sh
-${block(f.commands)}
-\`\`\`
-**Evidence (verbatim):**
-\`\`\`
-${block(f.evidence)}
-\`\`\`
-**Conclusion / DO-NOT-RETRY:** ${block(f.conclusion)}
-
----
-*issuekit · ${agentName()} · ${shortHead()} · ${nowIso()}*
-`;
-}
-
 /** @param {string} [symptom] */
 function renderIssueBody(symptom) {
   return `<!-- issuekit:issue v1 -->
@@ -95,68 +52,12 @@ ${(symptom ?? "").trim() || "—"}
 `;
 }
 
-// ── field gathering for attempt/resolve ──────────────────────────────────────
-// `*-file` flags: read the named file, or stdin when the value is "-".
+// `--body-file` / `--symptom-file`: read the named file, or stdin when the value is "-".
 /** @param {string | boolean | undefined} val */
 function readMaybeFile(val) {
   if (val === undefined) return undefined;
   if (val === "-") return readFileSync(0, "utf8");
   return readFileSync(String(val), "utf8");
-}
-
-/** @param {Flags} flags */
-function gatherFields(flags) {
-  /** @type {Record<string, unknown>} */
-  let f = {};
-  if (flags["from-file"] !== undefined) {
-    const raw = readMaybeFile(flags["from-file"]);
-    /** @type {unknown} */
-    let parsed;
-    try {
-      parsed = JSON.parse(raw ?? "");
-    } catch (e) {
-      throw new Error(
-        "--from-file must be a JSON object {hypothesis,approach,touched,commands,evidence,conclusion}",
-        { cause: e },
-      );
-    }
-    // A non-object payload is rejected too: an attempt posted with empty fields is a LIE in the
-    // log, and the write to GitHub cannot be taken back.
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
-      throw new Error(
-        "--from-file must be a JSON object {hypothesis,approach,touched,commands,evidence,conclusion}",
-      );
-    f = /** @type {Record<string, unknown>} */ (parsed);
-  }
-  const ov = {
-    hypothesis: flags.hypothesis,
-    approach: flags.approach,
-    touched: flags.touched,
-    conclusion: flags.conclusion,
-    commands:
-      flags["commands-file"] !== undefined ? readMaybeFile(flags["commands-file"]) : flags.commands,
-    evidence:
-      flags["evidence-file"] !== undefined ? readMaybeFile(flags["evidence-file"]) : flags.evidence,
-  };
-  for (const [k, v] of Object.entries(ov)) if (v !== undefined) f[k] = v;
-  return f;
-}
-
-// count existing attempts on an issue (accurate; uses issue view, not search)
-/** @param {string} repo @param {string | number} num */
-function attemptCount(repo, num) {
-  const data = ghNode(["issue", "view", String(num), "-R", repo, "--json", "comments"]);
-  let n = 0;
-  for (const c of data?.comments ?? []) if (ATTEMPT_RE.test(c.body ?? "")) n++;
-  return n;
-}
-
-/** @param {string} repo @param {string | number} num @param {string[]} labels */
-function addLabels(repo, num, labels) {
-  if (!labels.length) return;
-  gh(["issue", "edit", String(num), "-R", repo, ...labels.flatMap((l) => ["--add-label", l])], {
-    allowFail: true,
-  });
 }
 
 // ── commands ─────────────────────────────────────────────────────────────────
@@ -265,53 +166,6 @@ function cmdSearch(pos, flags) {
   }
 }
 
-/** @param {string} repo @param {string | number} num @param {string} result @param {Record<string, unknown>} fields */
-function postAttempt(repo, num, result, fields) {
-  const n = attemptCount(repo, num) + 1;
-  const body = renderAttempt(n, result, fields);
-  const p = tmpFile(`attempt-${num}-${n}`, body);
-  const r = gh(["issue", "comment", String(num), "-R", repo, "--body-file", p]);
-  const labels = ["issuekit:attempted"];
-  if (result === "blocked") labels.push("issuekit:blocked");
-  addLabels(repo, num, labels);
-  return { n, url: r.out };
-}
-
-/** @param {string[]} pos @param {Flags} flags */
-function cmdAttempt(pos, flags) {
-  maybeSwitchUser(flags);
-  const repo = resolveRepo(flags);
-  const num = pos[0];
-  const result = str(flags.result) ?? "";
-  if (!num) throw new Error("attempt needs an issue number");
-  if (!RESULT_EMOJI[result])
-    throw new Error("--result must be one of: failed|fixed|partial|blocked");
-  const { n, url } = postAttempt(repo, num, result, gatherFields(flags));
-  console.log(`logged Attempt ${n} (${result}) on #${num}`);
-  if (url) console.log(url);
-}
-
-/** @param {string[]} pos @param {Flags} flags */
-function cmdResolve(pos, flags) {
-  maybeSwitchUser(flags);
-  const repo = resolveRepo(flags);
-  const num = pos[0];
-  if (!num) throw new Error("resolve needs an issue number");
-  if (!flags.cause) throw new Error('resolve needs --cause "<verified root cause>"');
-  const fields = {
-    hypothesis: "(resolved)",
-    approach: strOr(flags.fix, "—"),
-    conclusion: `ROOT CAUSE (verified): ${flags.cause}`,
-    ...gatherFields(flags),
-  };
-  const { n, url } = postAttempt(repo, num, "fixed", fields);
-  const label = strOr(flags.label, "issuekit:resolved");
-  addLabels(repo, num, [label]);
-  if (flags.close) gh(["issue", "close", String(num), "-R", repo], { allowFail: true });
-  console.log(`resolved #${num} (Attempt ${n}, label ${label}${flags.close ? ", closed" : ""})`);
-  if (url) console.log(url);
-}
-
 /** @param {string[]} pos @param {Flags} flags */
 function cmdNew(pos, flags) {
   maybeSwitchUser(flags);
@@ -404,8 +258,18 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
   issuekit attempt <#> --result failed|fixed|partial|blocked
       [--hypothesis ..] [--approach ..] [--touched "a:1,b:2"]
       [--commands .. | --commands-file f|-] [--evidence .. | --evidence-file f|-]
-      [--conclusion ..] [--from-file json|-] [--repo R]
-      Log ONE attempt as a templated comment (auto-numbered, provenance footer).
+      --conclusion .. [--from-file json|-] [--repo R]
+      Log ONE attempt as a templated comment (auto-numbered, provenance footer): fields in,
+      the attempt template builds the text; one over its limit is refused (never cut), nothing
+      written. --commands-file / --evidence-file are SAVED to .xenomoon/evidence/<owner>__<repo>/<#>/, not
+      pasted: the comment carries the path. Inline --commands / --evidence: short only.
+
+  issuekit record <#> --kind screening|triage|waiting|qa|review|proof|contract
+      --from-file json|- [--evidence-file f] [--repo R]
+      The ONE writer of a text on an issue: fields as JSON, the template builds the text, one
+      over its limit is refused (never cut). screening/triage replace their comment; waiting/
+      qa/review/proof add one; contract is the body (a non-contract body is kept in the thread
+      first). --evidence-file goes to .xenomoon/evidence/<owner>__<repo>/<#>/; proof works|none removes it.
 
   issuekit commit <#> -m "<message>"
       Commit the STAGED fix for an issue: asks the same commit gate the hook uses, commits
@@ -415,11 +279,16 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
   issuekit fingerprint                   the content fingerprint the QA and review pass comments carry (\`qa-content:\` / \`review-content:\`)
 
   issuekit resolve <#> --cause "…" [--fix "…"] [--close] [--label fixed-pending-deploy] [--repo R]
+      [--commands-file f] [--evidence-file f]
+      A FIXED attempt through the same template (conclusion "ROOT CAUSE (verified): <cause>",
+      approach the fix), then the label; the files are saved as for attempt, not pasted.
   issuekit new --title "…" [--body-file f|-] [--symptom-file f|-] [--label a,b] [--force] [--repo R]
-  issuekit show <#> [--repo R] [--piece contract|design|plan | --digest [--lane L] [--cap N] [--full]]
+  issuekit show <#> [--repo R] [--piece contract|design|plan|proof|triage|screening | --digest [--lane L] [--cap N] [--full]]
       --piece = exactly one piece, whole, never capped: contract (the issue body), design
       (the marked Design comment, else the newest old ANALYSIS comment), plan (the marked
-      Plan, else the newest old PLAN comment). Not with --digest or --lane.
+      Plan, else the newest old PLAN comment), proof (the newest marked Proof), triage (the
+      marked Triage, else the newest old Triage comment), screening (the marked Screening).
+      Not with --digest or --lane.
       --digest = the thread as a stage reads it, ONE deterministic shape: labels, body, the
       NEWEST comment per lane (triage/analysis/review+external review/qa), attempts
       flagged — each capped head+tail (spec fields sit at the END). --lane picks one lane.
@@ -521,6 +390,9 @@ const COMMANDS = {
   },
   show: (pos, flags) => {
     cmdShow(pos, flags);
+  },
+  record: (pos, flags) => {
+    cmdRecord(pos, flags);
   },
   patch: (pos, flags) => {
     cmdPatch(pos[0] ?? "", flags);

@@ -13,6 +13,14 @@ import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { PROJECT_DIR } from "../core/config.js";
 import { loadWorkspace } from "../../lib/workspace.js";
+import { clean } from "../../lib/issue-texts.js";
+import {
+  EPIC_LIMITS,
+  entryError,
+  grownError,
+  inputError,
+  sectionLimit,
+} from "../../lib/epic-limits.js";
 
 const SECTIONS = /** @type {const} */ ([
   "Goal",
@@ -24,9 +32,13 @@ const SECTIONS = /** @type {const} */ ([
   "Slices",
 ]);
 
+/** The one seam for child processes (gh, git): `makeEpicTool({ exec })` swaps it so a test
+ * fakes gh and sees every call. @typedef {(cmd: string, args: string[], opts: object) => string} Exec */
+let run = /** @type {Exec} */ (/** @type {unknown} */ (execFileSync));
+
 /** @param {string[]} args @returns {string} */
 function gh(args) {
-  return execFileSync("gh", args, {
+  return run("gh", args, {
     cwd: PROJECT_DIR,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
@@ -36,7 +48,7 @@ function gh(args) {
 /** @returns {boolean} whether the project repo has an origin remote (→ GitHub store). */
 function hasOrigin() {
   try {
-    execFileSync("git", ["-C", PROJECT_DIR, "remote", "get-url", "origin"], { stdio: "ignore" });
+    run("git", ["-C", PROJECT_DIR, "remote", "get-url", "origin"], { stdio: "ignore" });
     return true;
   } catch {
     return false;
@@ -97,10 +109,85 @@ function serialize(map) {
 const items = (map, s) =>
   (map.get(s) ?? []).map((l) => l.trim()).filter((l) => l && l !== "_none_");
 
-/** Append a line to a section. @param {Map<string, string[]>} map @param {string} s @param {string} line */
-function append(map, s, line) {
+/** Append a line to a section, and record it in `added` (the new entries an op writes,
+ * each checked against the entry limit).
+ * @param {Map<string, string[]>} map @param {string} s @param {string} line
+ * @param {Array<[string, string]>} [added] */
+function append(map, s, line, added) {
   map.set(s, [...items(map, s), line]);
+  added?.push([s, line]);
 }
+
+/** The text of a section as it is measured and compared: its content lines, each line of a
+ * multi-line entry trimmed as `items` trims a stored line.
+ * @param {Map<string, string[]>} map @param {string} s */
+const sectionText = (map, s) =>
+  items(map, s)
+    .flatMap((l) => l.split("\n"))
+    .map((l) => l.trim())
+    .filter((l) => l && l !== "_none_")
+    .join("\n");
+
+/**
+ * The refusal for an op that would change, once the stored text is read back (serialise,
+ * reparse), a section other than what the op wrote: every section must read back exactly as
+ * the op left it, so a section the op does not target stays as it was before the op. Null when
+ * the shape holds. @param {ReturnType<typeof snapshot>} before @param {Map<string, string[]>} map
+ */
+function shapeError(before, map) {
+  const back = parse(serialize(map));
+  for (const s of SECTIONS) {
+    const meant = sectionText(map, s);
+    if (sectionText(back, s) === meant) continue;
+    const role = meant === before.sections.get(s) ? "a section this op does not target" : "";
+    return (
+      `this op would change the section "${s}"${role ? ` (${role})` : ""} once the epic is read ` +
+      `back: a line in the epic reads as a section heading and would move the lines after it. ` +
+      `Remove that heading line (a line starting with "#") from the epic, then run the op again.`
+    );
+  }
+  return null;
+}
+
+/** What an epic measured before an op. @param {Map<string, string[]>} map */
+const snapshot = (map) => ({
+  sections: new Map(SECTIONS.map((s) => [s, sectionText(map, s)])),
+  body: serialize(map),
+});
+
+/**
+ * The refusal for an op whose result passes a limit, or null: each new entry against the
+ * entry limit, then each section and the whole body against theirs. A section or body that
+ * is already over its limit is refused only when the op makes it longer (more non-blank
+ * lines or more characters, `longer` in ui/lib/epic-limits.js). The sections and the body are
+ * measured as they will be PARSED BACK from the stored text (serialise, reparse), so the
+ * check and the stored result cannot disagree.
+ * @param {ReturnType<typeof snapshot>} before @param {Map<string, string[]>} map
+ * @param {Array<[string, string]>} added
+ */
+function sizeError(before, map, added) {
+  for (const [s, line] of added) {
+    const e = entryError(s, line);
+    if (e) return e;
+  }
+  const body = serialize(map);
+  const back = parse(body);
+  for (const s of SECTIONS) {
+    const e = grownError(
+      `the section "${s}"`,
+      before.sections.get(s) ?? "",
+      sectionText(back, s),
+      sectionLimit(s),
+    );
+    if (e) return e;
+  }
+  return grownError("the whole epic body", before.body, body, EPIC_LIMITS.body);
+}
+
+/** The refusal for an op's result, or null: the sizes first, then the shape.
+ * @param {ReturnType<typeof snapshot>} before @param {Map<string, string[]>} map
+ * @param {Array<[string, string]>} added */
+const opError = (before, map, added) => sizeError(before, map, added) ?? shapeError(before, map);
 
 /** Remove the first line containing `match` (case-insensitive). Returns whether one was removed.
  * @param {Map<string, string[]>} map @param {string} s @param {string} match */
@@ -121,24 +208,38 @@ function resolveRef(ref) {
   return { kind: "local", file: path.join(localDir(), `${ref.trim()}.md`) };
 }
 
-/** @param {ReturnType<typeof resolveRef>} loc @returns {{ title: string, body: string }} */
+/** A GitHub ref that is not labelled `epic` is refused before any write: its body may be
+ * the Contract of a flow issue. @param {string} num */
+const notEpic = (num) =>
+  `#${num} is not an epic (it has no "epic" label), so the epic tool does not read or edit ` +
+  `it; nothing was written. Use op:"list" to find the epic's number, or op:"chart" to create one.`;
+
+/** @param {ReturnType<typeof resolveRef>} loc
+ * @returns {{ title: string, body: string, epic: boolean }} */
 function load(loc) {
   if (loc.kind === "github") {
     const raw = /** @type {unknown} */ (
-      JSON.parse(gh(["issue", "view", loc.num, "--json", "title,body"]))
+      JSON.parse(gh(["issue", "view", loc.num, "--json", "title,body,labels"]))
     );
-    const j = /** @type {{ title: string, body?: string }} */ (raw);
-    return { title: j.title, body: j.body ?? "" };
+    const j = /** @type {{ title: string, body?: string, labels?: Array<{ name?: string }> }} */ (
+      raw
+    );
+    const epic = (j.labels ?? []).some((l) => l?.name === "epic");
+    return { title: j.title, body: j.body ?? "", epic };
   }
   const text = readFileSync(loc.file, "utf8");
   const m = /^# (.*)\n?/.exec(text);
-  return { title: m?.[1] ?? path.basename(loc.file, ".md"), body: text.replace(/^# .*\n?/, "") };
+  return {
+    title: m?.[1] ?? path.basename(loc.file, ".md"),
+    body: text.replace(/^# .*\n?/, ""),
+    epic: true,
+  };
 }
 
 /** @param {ReturnType<typeof resolveRef>} loc @param {string} title @param {string} body */
 function store(loc, title, body) {
   if (loc.kind === "github") {
-    execFileSync("gh", ["issue", "edit", loc.num, "--body-file", "-"], {
+    run("gh", ["issue", "edit", loc.num, "--body-file", "-"], {
       cwd: PROJECT_DIR,
       input: body,
       encoding: "utf8",
@@ -173,8 +274,13 @@ function summary(title, map) {
 function opChart(input) {
   const title = input.title ?? "untitled epic";
   const map = parse("");
+  const before = snapshot(map);
+  /** @type {Array<[string, string]>} */
+  const added = [];
   append(map, "Goal", input.goal ?? "—");
-  if (input.notes) append(map, "Notes", input.notes);
+  if (input.notes) append(map, "Notes", input.notes, added);
+  const err = opError(before, map, added);
+  if (err) return `${err} Nothing was written.`;
   const body = serialize(map);
   if (hasOrigin()) {
     try {
@@ -182,7 +288,7 @@ function opChart(input) {
     } catch {
       /* label already exists */
     }
-    const url = execFileSync(
+    const url = run(
       "gh",
       [
         "issue",
@@ -198,7 +304,7 @@ function opChart(input) {
       ],
       { cwd: PROJECT_DIR, input: body, encoding: "utf8" },
     );
-    return `epic charted (github): ${url.trim()}\nUse the issue number as ref.`;
+    return `epic charted (github): ${String(url).trim()}\nUse the issue number as ref.`;
   }
   mkdirSync(localDir(), { recursive: true });
   const slug = title
@@ -223,46 +329,81 @@ function opList() {
 
 /** Mutating ops on a loaded epic. Each returns an error string, or null when the
  * mutation applied and the epic should be stored + summarized.
- * @type {Record<string, (input: EpicInput, map: Map<string, string[]>, today: string) => string | null>} */
+ * @type {Record<string, (input: EpicInput, map: Map<string, string[]>, today: string, added: Array<[string, string]>) => string | null>} */
 const MUTATIONS = {
-  open(input, map) {
+  open(input, map, _today, added) {
     if (!input.question) return "open needs `question`.";
     if (input.from_fog) removeMatch(map, "Not yet specified", input.from_fog);
     append(
       map,
       "Open decisions",
       `- [ ] ${input.question}${input.owner ? ` (owner: ${input.owner})` : ""}`,
+      added,
     );
     return null;
   },
-  decide(input, map, today) {
+  decide(input, map, today, added) {
     if (!input.name || !input.answer) return "decide needs `name` and `answer`.";
     removeMatch(map, "Open decisions", input.name);
     append(
       map,
       "Decisions so far",
       `- **${input.name}** — ${input.answer}${input.link ? ` ([detail](${input.link}))` : ""} (${today})`,
+      added,
     );
     return null;
   },
-  fog(input, map) {
+  fog(input, map, _today, added) {
     if (!input.question) return "fog needs `question`.";
-    append(map, "Not yet specified", `- ${input.question}`);
+    append(map, "Not yet specified", `- ${input.question}`, added);
     return null;
   },
-  scope_out(input, map) {
+  scope_out(input, map, _today, added) {
     if (!input.question) return "scope_out needs `question` (the ruled-out work).";
-    append(map, "Out of scope", `- ${input.question}${input.reason ? ` — ${input.reason}` : ""}`);
+    append(
+      map,
+      "Out of scope",
+      `- ${input.question}${input.reason ? ` — ${input.reason}` : ""}`,
+      added,
+    );
     return null;
   },
-  slice(input, map) {
+  slice(input, map, _today, added) {
     if (!input.link) return "slice needs `link` (issue #/URL or PRD path).";
-    append(map, "Slices", `- [ ] ${input.link}`);
+    append(map, "Slices", `- [ ] ${input.link}`, added);
     return null;
   },
 };
 
-export function makeEpicTool() {
+/** The text params an op writes into the epic. */
+const TEXT_FIELDS = /** @type {const} */ ([
+  "title",
+  "goal",
+  "notes",
+  "question",
+  "owner",
+  "from_fog",
+  "name",
+  "answer",
+  "link",
+  "reason",
+]);
+
+/** The input with every text param cleaned (CRLF → LF, trimmed); an empty one is dropped.
+ * @param {EpicInput} input @returns {EpicInput} */
+function cleanInput(input) {
+  /** @type {Record<string, string | undefined>} */
+  const out = { ...input };
+  for (const f of TEXT_FIELDS) out[f] = clean(input[f]) || undefined;
+  return /** @type {EpicInput} */ (out);
+}
+
+/**
+ * @param {{ exec?: Exec }} [deps] `exec`
+ *   replaces execFileSync for gh and git (tests only).
+ */
+export function makeEpicTool(deps = {}) {
+  if (deps.exec) run = deps.exec;
   return tool(
     "epic",
     "Contract surface for xeno-epics — durable containers for efforts bigger than one " +
@@ -271,7 +412,8 @@ export function makeEpicTool() {
       "issue labelled `epic` on the project repo when it has an origin remote, else " +
       "design/epics/<slug>.md. `ref` is the issue number (e.g. 42) or the local slug. " +
       "Route each open decision to its owning agent (see the xeno-epic skill); resolve ONE " +
-      "decision per session.",
+      "decision per session. A GitHub ref must carry the `epic` label. Each new entry, each " +
+      "section and the whole body have size limits: an op past one is refused, never cut.",
     {
       op: z
         .enum(["chart", "status", "next", "open", "decide", "fog", "scope_out", "slice", "list"])
@@ -311,17 +453,21 @@ export function makeEpicTool() {
         .describe("decide/slice: URL or path holding the detail (PRD, issue, doc)"),
       reason: z.string().optional().describe("scope_out: why this is beyond the goal"),
     },
-    async (input) => {
+    async (rawInput) => {
       /** @param {string} text */
       const ok = (text) => ({
         content: [{ type: /** @type {const} */ ("text"), text: text + workspaceNote() }],
       });
       try {
+        const input = cleanInput(rawInput);
+        const textErr = inputError(Object.fromEntries(TEXT_FIELDS.map((f) => [f, input[f]])));
+        if (textErr) return ok(`${textErr} Nothing was written.`);
         if (input.op === "chart") return ok(opChart(input));
         if (input.op === "list") return ok(opList());
         if (!input.ref) return ok(`op "${input.op}" needs a ref (issue number or local slug).`);
         const loc = resolveRef(input.ref);
-        const { title, body } = load(loc);
+        const { title, body, epic } = load(loc);
+        if (!epic && loc.kind === "github") return ok(notEpic(loc.num));
         const map = parse(body);
         if (input.op === "status") return ok(summary(title, map));
         if (input.op === "next") {
@@ -334,8 +480,13 @@ export function makeEpicTool() {
         }
         const mutation = MUTATIONS[input.op];
         if (!mutation) return ok(`unknown op "${input.op}".`);
-        const err = mutation(input, map, new Date().toISOString().slice(0, 10));
-        if (err) return ok(err);
+        const before = snapshot(map);
+        /** @type {Array<[string, string]>} */
+        const added = [];
+        const err =
+          mutation(input, map, new Date().toISOString().slice(0, 10), added) ??
+          opError(before, map, added);
+        if (err) return ok(`${err} Nothing was written.`);
         store(loc, title, serialize(map));
         return ok(summary(title, map));
       } catch (e) {

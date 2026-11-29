@@ -14,6 +14,12 @@ work is incremental, not an expedition. **All writes go through `mcp__ui__epic`*
 tool owns the body shape; an epic is never edited freehand. (Storage — project tracker
 issue labelled `epic`, or `design/epics/` fallback — is the tool's concern, not yours.)
 
+**The tool refuses an issue without the `epic` label** before any write: an issue ref that is not an
+epic is not read or edited. **Every text has a limit**: a new entry, the title, the Goal, each section and the whole epic. A
+text over a limit is refused, never cut, and the refusal names the limit. Shorten it, or move settled content out: a decision's detail goes into the
+PRD or report its `link` points to, a durable product rule into the project library. An epic
+already over a limit can still be made shorter.
+
 ## The three ways this starts
 
 - **a brief** → CHART it: dispatch the `product-owner` (foreground, grill mode) to name the goal,

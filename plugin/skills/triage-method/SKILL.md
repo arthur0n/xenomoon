@@ -2,7 +2,7 @@
 name: triage-method
 agents: [junior-analyst]
 domain: universal
-description: The method of two steps of the flow. Screening (short form) — duplicate and regression search, real and understandable, kind, fits one issue. Triage (deep form, when Direction asks) — what exists, already built or not, the report verdict, the cause disproved, the product questions with options, the sev:* rubric, the `## 🔍 Triage` comment template and the labels it records. Load for either step; the investigation discipline itself lives in code-investigation.
+description: The method of two steps of the flow. Screening (short form) — duplicate and regression search, real and understandable, kind, fits one issue. Triage (deep form, when Direction asks) — what exists, already built or not, the report verdict, the cause disproved, the product questions with options, the sev:* rubric, the fields of the Triage record (`issuekit record --kind triage`) and the labels it records. Load for either step; the investigation discipline itself lives in code-investigation.
 ---
 
 # Screening and Triage — the method
@@ -28,7 +28,9 @@ A few minutes, no deep reading of the code.
    into one issue per concern; do not bundle more than a session can finish. Coupled work rides
    together (a shared fix and its call sites). Bigger → propose the split.
 
-Leave the few lines the checklist names as one short comment. Screening writes no labels.
+Write it with `issuekit record <N> --kind screening --from-file <json|->`. Fields: `duplicate`
+(yes|no), `searched`, `kind` (bug|behaviour), `fitsOneIssue` (yes|no), `missing` (optional). A second
+run replaces the one Screening comment. Screening writes no labels.
 
 ## Triage — the deep form
 
@@ -59,37 +61,29 @@ Leave the few lines the checklist names as one short comment. Screening writes n
 
 ### Write-back
 
-Write the body to a temp file and post it (avoids shell-quoting problems). Bullets, one line per
-field, verbatim values; **omit any field you have nothing for**.
+`issuekit record <N> --kind triage --from-file <json|->`. You give fields, one line each, verbatim
+values; the tool builds the comment. **Omit any field you have nothing for.**
 
-```
-## 🔍 Triage — <one-line summary>
+- Required: `summary` (the heading), `severity` (critical|high|medium|low), `area`, `confidence`
+  (high|medium|low).
+- Optional: `symptom`, `existsToday` (a list: `<path>:<line> — <what it does, ≤8 words>`),
+  `alreadyBuilt` (`yes|no — <where you looked>`), `report` (confirmed + code path | failed | not
+  enough detail), `rootCause` (sure only when traced end to end with the alternative ruled out),
+  `regression` (`introduced|exposed by <sha> — <one line>`), `deeperProblem` (only if this is a
+  symptom), `productQuestions` (a list: `<question> — options: <a> / <b> (checked at <path>:<line>)`),
+  `record` (the library hit that answers this, or `none found — propose <kind>/<slug>.md`),
+  `needsFromReporter`.
+- Long output (a trace, a search listing) goes in a file: `--evidence-file <path>` saves it and puts
+  its path in the comment. Never type the `evidence` field.
 
-`sev:<level>` · `area:<area>` · confidence: <high|medium|low>
+A field over its limit is refused: the refusal names the field and the limit. Shorten it.
 
-**Symptom:** <verbatim what the reporter saw>
-**Exists today:**
-- `<path>:<line>` — <what it does, ≤8 words>
-**Already built:** <yes|no> — <where you looked>
-**Report:** <confirmed + code path | failed | not enough detail>
-**Root cause:** <the cause; sure only when traced end to end with the alternative ruled out>
-**Regression:** <introduced | exposed> by <sha> — <one line>
-**Deeper problem:** <only if this is a symptom>
-**Product questions:**
-1. <question> — options: <a> / <b> (checked at `<path>:<line>`)
-**RECORD:** <library hit that answers this, or: none found — propose `<kind>/<slug>.md`>
-**Needs from reporter:** <exact items>
-
----
-*triage · junior-analyst · <git rev-parse --short HEAD>*
-```
-
-A second visit from Direction posts a new comment with the new facts only.
+A second visit from Direction runs the same command and replaces the one Triage comment: give the
+full current facts.
 
 **Language: the project's.** Where the project's own instructions state a language for its
-tracker, write the PROSE in it; otherwise English. The structure is never translated: the
-`## 🔍 Triage` heading, its field names and every label stay as written, because code finds them
-by literal match.
+tracker, write the field values in it; otherwise English. The tool writes the heading and the field
+names, and every label stays as written, because code finds them by literal match.
 
 ### Labels — a record, not a gate
 

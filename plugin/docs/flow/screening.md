@@ -16,7 +16,7 @@ Runs for every issue, whoever wrote it.
 
 ## Leave on the issue
 
-A few lines: duplicate or not (with what was searched), kind, fits one issue or not, what is missing if anything.
+- `[code]` One comment, written with `issuekit record <N> --kind screening --from-file <json|->`. Fields: `duplicate`, `searched`, `kind`, `fitsOneIssue`, `missing`. A second run replaces it.
 
 ## Next
 

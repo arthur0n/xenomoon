@@ -2544,10 +2544,67 @@ input.cmd::placeholder {
   color: var(--text-3);
 }
 
+/* Hold-to-talk dictation button beside Send: quiet until a hold is listening. */
+.mic-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  padding: 0 10px;
+  background: transparent;
+  color: var(--text-3);
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.mic-btn:hover {
+  color: var(--accent-text);
+}
+
+.mic-btn.listening {
+  color: var(--accent-text);
+  border-color: var(--accent-border);
+  background: var(--accent-dim);
+  animation: mic-pulse 1.4s ease-in-out infinite;
+}
+
+.mic-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+@keyframes mic-pulse {
+  0%,
+  100% {
+    background: var(--accent-dim);
+  }
+  50% {
+    background: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mic-btn.listening {
+    animation: none;
+  }
+}
+
 .composer-hint {
   text-align: center;
   font-size: 10.5px;
   color: var(--text-3);
+}
+
+/* Why the mic is disabled, as one visible line; takes no space when empty */
+.composer-dictation-hint {
+  text-align: center;
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+
+.composer-dictation-hint:empty {
+  display: none;
 }
 
 /* Pasted-image thumbnails queued above the composer */

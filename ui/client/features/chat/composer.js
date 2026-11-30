@@ -4,6 +4,7 @@ import { $, $$, $input, fillComposer } from "../../core/dom.js";
 import { addUser, showThinking } from "./chat.js";
 import { send } from "../../core/websocket.js";
 import { subscribe, update } from "../../core/store.js";
+import { attachDictation } from "./dictation-input.js";
 
 const textarea = $input("composer-input");
 
@@ -130,6 +131,12 @@ export function initComposer() {
   textarea.addEventListener("input", autoGrow);
   textarea.addEventListener("paste", onPaste);
   $("send-btn").addEventListener("click", sendMessage);
+  attachDictation({
+    textarea,
+    button: /** @type {HTMLButtonElement} */ ($("mic-btn")),
+    hint: $("mic-hint"),
+    onChange: autoGrow,
+  });
   subscribe("busy", updateSendBtn);
   textarea.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {

@@ -27,7 +27,7 @@ export const LANG = "en-US";
 /**
  * @typedef {object} RecognitionCtor
  * @property {(options: { langs: string[], processLocally: boolean }) => Promise<Availability>} [available]
- * @property {(options: { langs: string[] }) => Promise<boolean>} [install]
+ * @property {(options: { langs: string[], processLocally: boolean }) => Promise<boolean>} [install]
  */
 
 /** @typedef {RecognitionCtor & (new () => Recognition)} RecognitionClass */
@@ -115,15 +115,19 @@ export function createDictation({ onText, onState, env = globalThis }) {
   function download(Ctor) {
     if (!Ctor.install) return;
     // Called synchronously inside press: install() needs the user's click activation.
-    const pending = Ctor.install({ langs: [LANG] });
+    // Chrome resolves false and downloads nothing without processLocally (MDN says it has
+    // no effect here; Chrome differs) — measured in Chrome 158, 2026-11-30.
+    const pending = Ctor.install({ langs: [LANG], processLocally: ON_DEVICE });
     setState("downloading");
     pending.then(
       (ok) => {
         if (ok) setState("ready");
-        else setState("unsupported", REASON_INSTALL);
+        else setState("unsupported", `${REASON_INSTALL} Chrome refused the request.`);
       },
-      () => {
-        setState("unsupported", REASON_INSTALL);
+      /** @param {unknown} err */
+      (err) => {
+        const said = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+        setState("unsupported", `${REASON_INSTALL} Chrome said: ${said.replace(/\s+/g, " ")}`);
       },
     );
   }

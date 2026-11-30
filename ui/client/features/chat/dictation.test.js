@@ -17,12 +17,12 @@ function makeFake(opts = {}) {
   const log = { starts, availableCalls, installCalls, instances, stops: 0 };
   /** @type {(ok: boolean) => void} */
   let settleInstall = () => {};
-  /** @type {(() => void) | null} */
+  /** @type {((value: unknown) => void) | null} */
   let failInstall = null;
   const installPromise = new Promise((resolve, reject) => {
     settleInstall = resolve;
-    failInstall = () => {
-      reject(new Error("install failed"));
+    failInstall = (value) => {
+      reject(value);
     };
   });
 
@@ -85,8 +85,9 @@ function makeFake(opts = {}) {
       await installPromise;
       await Promise.resolve();
     },
-    rejectInstall: async () => {
-      failInstall?.();
+    /** @param {unknown} [value] */
+    rejectInstall: async (value = new Error("install failed")) => {
+      failInstall?.(value);
       await installPromise.catch(() => {});
       await Promise.resolve();
     },
@@ -213,7 +214,7 @@ void test("needs-download: the first press installs, reports downloading and nev
   assert.equal(fake.log.installCalls.length, 0);
 
   d.press();
-  assert.deepEqual(fake.log.installCalls, [{ langs: ["en-US"] }]);
+  assert.deepEqual(fake.log.installCalls, [{ langs: ["en-US"], processLocally: true }]);
   assert.equal(last()?.state, "downloading");
   assert.equal(fake.log.instances.length, 0, "the install press creates no recognition");
   assert.equal(fake.log.starts.length, 0, "the install press never calls start()");
@@ -231,10 +232,60 @@ void test("available answering downloading is needs-download, so a press install
   await d.init();
   assert.equal(last()?.state, "needs-download");
   d.press();
-  assert.deepEqual(fake.log.installCalls, [{ langs: ["en-US"] }]);
+  assert.deepEqual(fake.log.installCalls, [{ langs: ["en-US"], processLocally: true }]);
   assert.equal(last()?.state, "downloading");
   await fake.resolveInstall(true);
   assert.equal(last()?.state, "ready");
+});
+
+void test("the install request asks for the on-device English pack (Chrome ignores it without processLocally)", async () => {
+  const fake = makeFake({ availability: "downloadable" });
+  const { d } = makeDictation(fake.Ctor);
+  await d.init();
+  d.press();
+  assert.equal(fake.log.installCalls.length, 1);
+  const options = /** @type {{ langs: string[], processLocally: boolean }} */ (
+    fake.log.installCalls[0]
+  );
+  assert.deepEqual(options.langs, ["en-US"]);
+  assert.equal(options.processLocally, true);
+});
+
+void test("a rejected install shows what Chrome said in the reason, on one line", async () => {
+  const fake = makeFake({ availability: "downloadable" });
+  const { d, last } = makeDictation(fake.Ctor);
+  await d.init();
+  d.press();
+  const err = new Error("Requires handling a user gesture\nwhen availability is downloadable.");
+  err.name = "NotAllowedError";
+  await fake.rejectInstall(err);
+  assert.deepEqual(last(), {
+    state: "unsupported",
+    reason:
+      "The dictation language pack could not be downloaded. Chrome said: NotAllowedError: Requires handling a user gesture when availability is downloadable.",
+  });
+
+  const plain = makeFake({ availability: "downloadable" });
+  const p = makeDictation(plain.Ctor);
+  await p.d.init();
+  p.d.press();
+  await plain.rejectInstall("network down");
+  assert.equal(
+    p.last()?.reason,
+    "The dictation language pack could not be downloaded. Chrome said: network down",
+  );
+});
+
+void test("an install that resolves false says Chrome refused the request", async () => {
+  const fake = makeFake({ availability: "downloadable" });
+  const { d, last } = makeDictation(fake.Ctor);
+  await d.init();
+  d.press();
+  await fake.resolveInstall(false);
+  assert.deepEqual(last(), {
+    state: "unsupported",
+    reason: "The dictation language pack could not be downloaded. Chrome refused the request.",
+  });
 });
 
 void test("start() throwing returns to ready and a later release stops nothing", async () => {

@@ -9,6 +9,7 @@ import { cmdRecord } from "./issuekit-record.js";
 import { cmdAttempt } from "./issuekit-attempt.js";
 import { parseObject } from "./issuekit-lib.js";
 import { markOf } from "../../lib/issue-texts.js";
+import { renderRecord } from "../../lib/issue-kinds.js";
 
 /** @typedef {import("./issuekit-lib.js").RunResult} RunResult */
 /** @typedef {{ args: string[], input?: string }} Call */
@@ -207,6 +208,45 @@ test("body (contract): an original body is kept in the thread (first 4000 charac
   );
 });
 
+test("body (contract): an intake body (issuekit's own, its mark last) is kept ONCE as the original, then replaced", () => {
+  const dir = project();
+  const intake = renderRecord("intake", { whatHappened: "the board drops slices" }, { issue: 7 });
+  const fake = fakeGh({ body: intake });
+  assert.equal(record("contract", contract, fake, dir).error, undefined);
+  const [kept, edit] = writes(fake.calls);
+  assert.match(bodyOf(kept), /^<!-- issuekit:record kind=original -->\n/);
+  assert.match(bodyOf(kept), /\n> \*\*What happened:\*\* the board drops slices\n/);
+  assert.equal(edit?.args[0], "issue");
+  const again = fakeGh({ body: intake, comments: [{ id: 55, body: bodyOf(kept) }] });
+  assert.equal(record("contract", contract, again, dir).error, undefined);
+  assert.deepEqual(
+    writes(again.calls).map((c) => c.args[0]),
+    ["issue"],
+    "a rerun keeps no second copy",
+  );
+});
+
+test("prd: a normal replace kind — created when none, the marked prd comment replaced in place", () => {
+  const dir = project();
+  const fields = { prd: "design/board.md", acceptance: ["the board shows all slices"] };
+  const fresh = fakeGh();
+  const r = record("prd", fields, fresh, dir);
+  assert.equal(r.error, undefined);
+  const [post] = writes(fresh.calls);
+  assert.ok(post?.args.includes("POST"));
+  assert.equal(bodyOf(post), renderRecord("prd", fields, { issue: 7 }));
+  assert.match(r.lines[0] ?? "", /^recorded prd #7: created comment \d+$/);
+  const old = fakeGh({ comments: [{ id: 41, body: `${markOf("prd")}\nold` }] });
+  const again = record("prd", fields, old, dir);
+  assert.deepEqual(writes(old.calls)[0]?.args.slice(0, 4), [
+    "api",
+    "-X",
+    "PATCH",
+    "repos/octo/app/issues/comments/41",
+  ]);
+  assert.equal(again.lines[0], "recorded prd #7: replaced comment 41");
+});
+
 test("proof works removes the evidence folder; proof failed keeps it; a failed write keeps it and saves nothing", () => {
   const dir = project();
   const folder = path.join(dir, ".xenomoon", "evidence", "octo__app", "7");
@@ -238,7 +278,14 @@ test("every refusal throws, makes no gh write call, saves no evidence file, and 
     ["design", {}, {}, /only by the design tool/],
     ["plan", {}, {}, /only by the design tool/],
     ["attempt", {}, {}, /issuekit attempt <N>/],
+    ["intake", { whatHappened: "x" }, {}, /"intake" is not written here: .*`issuekit new`/],
     ["nope", {}, {}, /has no template here: use one of screening/],
+    [
+      "prd",
+      { prd: "../x.md", acceptance: ["a"] },
+      {},
+      /"prd" is "\.\.\/x\.md", not the project-relative path/,
+    ],
     ["qa", { ...qa, evidence: "a.txt" }, {}, /filled by --evidence-file only.*Fields of qa:/],
     [
       "proof",

@@ -8,19 +8,18 @@
 //
 // Branch/PR plumbing lives in issuekit-plumb.js; shared helpers in issuekit-lib.js.
 
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import {
   str,
   strOr,
-  gh,
   ghNode,
   ghNodes,
   parseArgs,
   resolveRepo,
   maybeSwitchUser,
-  tmpFile,
 } from "./issuekit-lib.js";
+import { cmdNew, cmdPatch, cmdClose } from "./issuekit-issue.js";
 import { cmdBranch, cmdPr, cmdPromote, cmdDeployCheck } from "./issuekit-plumb.js";
 import { cmdCommit, cmdFingerprint } from "./issuekit-commit.js";
 import { cmdPushCheck } from "./issuekit-push.js";
@@ -37,28 +36,6 @@ import {
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
 /** @typedef {import("./issuekit-lib.js").GhNode} GhNode */
-
-// ── templates ────────────────────────────────────────────────────────────────
-/** @param {string} [symptom] */
-function renderIssueBody(symptom) {
-  return `<!-- issuekit:issue v1 -->
-## Symptom (verbatim)
-${(symptom ?? "").trim() || "—"}
-## Repro
-1.
-## Expected vs Actual
-## Environment
-<!-- issuekit:attempts-below -->
-`;
-}
-
-// `--body-file` / `--symptom-file`: read the named file, or stdin when the value is "-".
-/** @param {string | boolean | undefined} val */
-function readMaybeFile(val) {
-  if (val === undefined) return undefined;
-  if (val === "-") return readFileSync(0, "utf8");
-  return readFileSync(String(val), "utf8");
-}
 
 // ── commands ─────────────────────────────────────────────────────────────────
 const ISSUE_TEMPLATE_YML = `name: Bug (issuekit)
@@ -166,46 +143,6 @@ function cmdSearch(pos, flags) {
   }
 }
 
-/** @param {string[]} pos @param {Flags} flags */
-function cmdNew(pos, flags) {
-  maybeSwitchUser(flags);
-  const repo = resolveRepo(flags);
-  const title = strOr(flags.title, pos.join(" ").trim());
-  if (!title) throw new Error('new needs --title "<title>"');
-  // dedup: search open issues for the title
-  const dup = ghNodes([
-    "search",
-    "issues",
-    title,
-    "-R",
-    repo,
-    "--state",
-    "open",
-    "--match",
-    "title",
-    "--json",
-    "number,title,url",
-    "--limit",
-    "5",
-  ]);
-  if (dup.length && !flags.force) {
-    console.log("Possible duplicate open issue(s) — pass --force to create anyway:");
-    for (const d of dup) console.log(`  #${d.number} ${d.title}\n    ${d.url}`);
-    process.exit(2);
-  }
-  // `--body-file` supplies the WHOLE body; `--symptom-file` supplies just the symptom and gets
-  // issuekit's attempt-log template around it. Callers that own their own issue shape — intake,
-  // which files feedback in the project's own format — need the former, or they would have to
-  // create and then immediately patch the body they meant to write.
-  const wholeBody = readMaybeFile(flags["body-file"]);
-  const symptom = readMaybeFile(flags["symptom-file"]) ?? "";
-  const p = tmpFile("new", wholeBody ?? renderIssueBody(symptom));
-  const args = ["issue", "create", "-R", repo, "--title", title, "--body-file", p];
-  if (flags.label) for (const l of String(flags.label).split(",")) args.push("--label", l.trim());
-  const r = gh(args);
-  console.log(`created: ${r.out}`);
-}
-
 /** @param {Flags} flags */
 function cmdLabelsInit(flags) {
   maybeSwitchUser(flags);
@@ -213,36 +150,6 @@ function cmdLabelsInit(flags) {
   console.log(`labels: ${repo}`);
   if (!printLabelReport(syncLabels(repo, [...PIPELINE_LABELS, ...ISSUEKIT_LABELS])))
     throw new Error("label setup is incomplete (see BLOCKING above)");
-}
-
-// patch <#>: issue edits (title/body/labels) through the tool, not raw gh.
-/** @param {string | number} num @param {Flags} flags */
-function cmdPatch(num, flags) {
-  const repo = resolveRepo(flags);
-  if (!num) throw new Error("patch needs an issue number");
-  const args = ["issue", "edit", String(num), "-R", repo];
-  if (flags.title) args.push("--title", String(flags.title));
-  if (flags["body-file"] !== undefined)
-    args.push("--body-file", flags["body-file"] === "-" ? "-" : String(flags["body-file"]));
-  for (const l of (str(flags["add-label"]) ?? "").split(",").filter(Boolean))
-    args.push("--add-label", l.trim());
-  for (const l of (str(flags["remove-label"]) ?? "").split(",").filter(Boolean))
-    args.push("--remove-label", l.trim());
-  if (args.length === 5)
-    throw new Error("patch needs at least one of --title --body-file --add-label --remove-label");
-  gh(args, flags["body-file"] === "-" ? { input: readFileSync(0, "utf8") } : {});
-  console.log(`patched ✓ #${num}`);
-}
-
-// close <#>: plain close (use `resolve --close` when there is a verified root cause).
-/** @param {string | number} num @param {Flags} flags */
-function cmdClose(num, flags) {
-  const repo = resolveRepo(flags);
-  if (!num) throw new Error("close needs an issue number");
-  const args = ["issue", "close", String(num), "-R", repo];
-  if (flags.comment) args.push("--comment", String(flags.comment));
-  gh(args);
-  console.log(`closed ✓ #${num}`);
 }
 
 const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (standalone; gh + git + node)
@@ -264,12 +171,13 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
       written. --commands-file / --evidence-file are SAVED to .xenomoon/evidence/<owner>__<repo>/<#>/, not
       pasted: the comment carries the path. Inline --commands / --evidence: short only.
 
-  issuekit record <#> --kind screening|triage|waiting|qa|review|proof|contract
+  issuekit record <#> --kind screening|triage|waiting|qa|review|proof|contract|prd
       --from-file json|- [--evidence-file f] [--repo R]
       The ONE writer of a text on an issue: fields as JSON, the template builds the text, one
-      over its limit is refused (never cut). screening/triage replace their comment; waiting/
+      over its limit is refused (never cut). screening/triage/prd replace their comment; waiting/
       qa/review/proof add one; contract is the body (a non-contract body is kept in the thread
-      first). --evidence-file goes to .xenomoon/evidence/<owner>__<repo>/<#>/; proof works|none removes it.
+      first). prd = the PRD link and the acceptance list.
+      --evidence-file goes to .xenomoon/evidence/<owner>__<repo>/<#>/; proof works|none removes it.
 
   issuekit commit <#> -m "<message>"
       Commit the STAGED fix for an issue: asks the same commit gate the hook uses, commits
@@ -282,19 +190,24 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
       [--commands-file f] [--evidence-file f]
       A FIXED attempt through the same template (conclusion "ROOT CAUSE (verified): <cause>",
       approach the fix), then the label; the files are saved as for attempt, not pasted.
-  issuekit new --title "…" [--body-file f|-] [--symptom-file f|-] [--label a,b] [--force] [--repo R]
-  issuekit show <#> [--repo R] [--piece contract|design|plan|proof|triage|screening | --digest [--lane L] [--cap N] [--full]]
+  issuekit new --title "…" --from-file json|- [--label a,b] [--force] [--repo R]
+      File an issue: the body is built from the intake fields (whatHappened, expected,
+      steps, area, env). Title: one line, at most 120 characters. Over a limit: refused.
+  issuekit show <#> [--repo R] [--piece contract|design|plan|proof|triage|screening|prd | --digest [--lane L] [--cap N] [--full]]
       --piece = exactly one piece, whole, never capped: contract (the issue body), design
       (the marked Design comment, else the newest old ANALYSIS comment), plan (the marked
       Plan, else the newest old PLAN comment), proof (the newest marked Proof), triage (the
-      marked Triage, else the newest old Triage comment), screening (the marked Screening).
+      marked Triage, else the newest old Triage comment), screening (the marked Screening),
+      prd (the marked PRD comment, else the old **PRD:** line of the body).
       Not with --digest or --lane.
       --digest = the thread as a stage reads it, ONE deterministic shape: labels, body, the
       NEWEST comment per lane (triage/analysis/review+external review/qa), attempts
       flagged — each capped head+tail (spec fields sit at the END). --lane picks one lane.
       Use it instead of raw \`gh issue view … --json comments\` dumps (token-audit issue-digest).
-  issuekit patch <#> [--title ..] [--body-file f|-] [--add-label a,b] [--remove-label a,b]
-  issuekit close <#> [--comment "…"]
+  issuekit patch <#> [--title ..] [--add-label a,b] [--remove-label a,b]
+      Title and labels only. The body: record --kind contract (or prd).
+  issuekit close <#> [--reason completed|"not planned"]
+      No comment: a result is record --kind proof, a root cause is resolve.
   issuekit labels-init [--repo R]
 
   BRANCH & PR — the convention lives in the tool; agents pass a number, never raw gh:

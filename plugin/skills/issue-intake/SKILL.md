@@ -43,20 +43,21 @@ the defect, and route the intent to the design path.
 
 **Do not invent facts.** Use only what the notes contain; leave a field out rather than filling it.
 
-**Title:** short, specific, almost imperative — "Stats page shows blank after completing a session".
+**Title:** one short line (the tool refuses a long one and names the limit), specific, almost imperative — "Stats page shows blank after completing a session".
 
-**Body:**
+**Body:** the tool builds it from fields. Only `whatHappened` is required.
 
+```json
+{
+  "whatHappened": "…",
+  "expected": "…",
+  "steps": ["…", "…"],
+  "area": "signed-in user, stats page",
+  "env": "prod URL or local dev"
+}
 ```
-**What happened:** …
-**Expected:** …            (only if implied)
-**Steps to reproduce:**    (only if given)
-1. …
-**Account / area:** …      (e.g. signed-in user, which feature/screen)
-**Env:** …                 (prod URL / local dev — only if given)
 
-> Filed from raw notes.
-```
+`expected`, `steps`, `area` and `env` are given only if the notes contain them.
 
 **Label:** `bug` for a defect, `feedback` otherwise. An intent note filed here for tracking is
 `feedback` — **never `bug`**, because the label is what routes it later.
@@ -67,11 +68,11 @@ or closed as a unit, and it will be reopened for the half nobody addressed.
 **File it through issuekit, not raw `gh`:**
 
 ```
-issuekit new --title "<title>" --body-file <file> --label <bug|feedback>
+issuekit new --title "<title>" --from-file <json> --label <bug|feedback>
 ```
 
-Raw `gh issue` is DENIED for the orchestrator — the tracker is owned by issuekit, and the deny
-message names the shipped path if `issuekit` is not on PATH. `new` also warns on a probable
+Raw `gh issue` writes are DENIED for every agent — the tracker is owned by issuekit, and the refusal
+names the command to use. `new` also warns on a probable
 duplicate before creating, which raw `gh` does not. Echo each number and URL.
 
 ## 3. Route it
@@ -90,12 +91,17 @@ to `design/<slug>.md`.
 **Linking the PRD on the issue is yours** — the product-owner stays domain-neutral and does not
 touch GitHub:
 
-- **the intent already had an issue** → edit it: add a `**PRD:** design/<slug>.md` line near the top
-  of the body, inline the PRD's **Acceptance** block, and add the `design` label —
-  `issuekit patch <N> --body-file <file> --add-label design`
-- **no issue yet, and the work warrants tracking** → open one —
-  `issuekit new --title "<PRD title>" --body-file <file> --label design` — with the same PRD line
-  and Acceptance block in the body
+- **the intent already had an issue** → the PRD link and the Acceptance list go in ONE comment,
+  replaced in place: `issuekit record <N> --kind prd --from-file <json>`, then
+  `issuekit patch <N> --add-label design`
+
+  ```json
+  { "prd": "design/<slug>.md", "acceptance": ["…", "…"] }
+  ```
+
+- **no issue yet, and the work warrants tracking** → `issuekit new --title "<PRD title>" --from-file <json> --label design`
+  with the intake fields of section 2. `new` prints the number of the issue: use it as `<N>` in the
+  prd record above
 - **the slice is trivial and needs no tracker entry** → skip the issue, and say so
 
 If a label does not exist and the edit fails, **say which** — never silently drop it. The `design`
@@ -106,9 +112,9 @@ language for what it writes to its tracker, write the PROSE in that language —
 people who work in Portuguese should not fill up with English because the framework's skills happen
 to be written in it. Absent any such statement, English.
 
-**The structure is not prose and is never translated**: every LABEL (`bug`, `feedback`, `design`) stays exactly as written, because labels are what the later stages QUERY on — a translated label is an issue no queue can find — and so do the body template's field names (What happened, Expected, Steps to reproduce, Account / area, Env). Translate what you write INTO those fields, never the fields themselves.
+**The structure is not prose and is never translated**: every LABEL (`bug`, `feedback`, `design`) stays exactly as written, because labels are what the later stages QUERY on — a translated label is an issue no queue can find — and so do the JSON field names (`whatHappened`, `prd`, `acceptance` …). The tool builds the body and the comment from them. Translate what you write INTO those fields, never the fields themselves.
 
-**The PRD linkage is structure too** — the `**PRD:** design/<slug>.md` line and the inlined `**Acceptance**` block keep those exact words. They are not decoration: the implement stage FINDS the design spec by that literal `**PRD:**` line, and the Review step reads that Acceptance as part of the contract. Translate either and the agreed design silently stops being anybody's spec — implement builds from the issue prose alone and nobody notices the scope that went missing.
+**The PRD linkage is structure too** — the prd record carries the PRD path and the Acceptance list. Later stages read it with `issuekit show <N> --piece prd`, and the Review step reads that Acceptance as part of the contract. A PRD left unlinked silently stops being anybody's spec — implement builds from the issue prose alone and nobody notices the scope that went missing.
 
 ## 5. Then keep going
 

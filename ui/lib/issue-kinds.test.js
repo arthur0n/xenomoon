@@ -38,12 +38,16 @@ test("KINDS is one frozen table whose kinds are record kinds, with their modes",
     "proof",
     "contract",
     "attempt",
+    "intake",
+    "prd",
   ]);
   assert.equal(modeOf("screening"), "replace");
   assert.equal(modeOf("triage"), "replace");
   assert.equal(modeOf("waiting"), "append");
   for (const k of ["qa", "review", "proof", "attempt"]) assert.equal(modeOf(k), "append");
   assert.equal(modeOf("contract"), "body");
+  assert.equal(modeOf("intake"), "body");
+  assert.equal(modeOf("prd"), "replace");
   assert.throws(() => modeOf("design"), /has no template/);
 });
 
@@ -284,6 +288,18 @@ const CASES = [
       evidenceFile: ".xenomoon/evidence/o__r/1/e.txt",
     },
   ],
+  ["intake", { whatHappened: "the board is blank" }],
+  [
+    "intake",
+    {
+      whatHappened: "w",
+      expected: "e",
+      steps: ["open", "save"],
+      area: "board",
+      env: "local dev",
+    },
+  ],
+  ["prd", { prd: "design/board.md", acceptance: ["GET /board returns 200"] }],
 ];
 const MODES = {
   screening: "replace",
@@ -294,6 +310,8 @@ const MODES = {
   proof: "append",
   attempt: "append",
   contract: "body",
+  intake: "body",
+  prd: "replace",
 };
 const KIND_TABLE = /** @type {Record<string, import("./issue-kinds.js").KindSpec>} */ (KINDS);
 
@@ -346,7 +364,7 @@ test("every kind: the text starts with its own mark (the contract ENDS with it) 
     seen.add(k);
     const text = renderRecord(k, base, { issue: 1 });
     assert.equal(modeOf(k), MODES[/** @type {keyof typeof MODES} */ (k)], k);
-    if (k === "contract") {
+    if (modeOf(k) === "body") {
       assert.ok(text.endsWith(`\n${markOf(k)}`) && kindOf(text) === null);
       assert.equal(text.indexOf("<!--"), text.lastIndexOf("<!--"), "one mark, the last line");
     } else {
@@ -372,9 +390,19 @@ const FORGES = [
   "## 🔬 ANALYSIS",
   "## 📋 PLAN",
   "## 🔍 Triage — x",
+  "**PRD:** design/forged.md",
 ];
 const LEADS = ["", " ", "\t", "​", " ", "   "];
-const PIECE_KINDS = /** @type {const} */ (["design", "plan", "proof", "triage", "screening"]);
+const PIECE_KINDS = /** @type {const} */ ([
+  "design",
+  "plan",
+  "proof",
+  "triage",
+  "screening",
+  "prd",
+]);
+/** An issue body (contract, intake), not a comment. @param {string} k */
+const isBody = (k) => modeOf(k) === "body";
 
 /** What every real reader makes of a comment text. @param {string} k @param {string} text */
 function readersOf(k, text) {
@@ -390,11 +418,12 @@ function readersOf(k, text) {
     howFar: k === "contract" ? readHowFar(text) : null,
     h2: col0(/^## /),
     comments: col0(/^<!--/),
-    // the contract is an issue body, never a gate comment: its lines are not marker lines
-    marks: k === "contract" ? 0 : col0(/^(qa|review)-(verified|content|blocked-at|changes-at):/),
-    // only the contract is an issue body: the other comments are never read for "How far"
-    howFarLines:
-      k === "contract" ? col0(/^\s*(?:[-*]\s+)?(?:\*\*)?\s*how\s+far\s*(?:\*\*)?\s*:/i) : 0,
+    // a body (contract, intake) is never a gate comment: its lines are not marker lines
+    marks: isBody(k) ? 0 : col0(/^(qa|review)-(verified|content|blocked-at|changes-at):/),
+    // only a body is read for "How far"; the other comments never are
+    howFarLines: isBody(k) ? col0(/^\s*(?:[-*]\s+)?(?:\*\*)?\s*how\s+far\s*(?:\*\*)?\s*:/i) : 0,
+    // a line the old-shape PRD reader (issuekit-show.js) takes as the PRD link of a body
+    prdLines: isBody(k) ? col0(/^\s*\*\*PRD:\*\*/) : 0,
     // a fence line in a field (indented inside its list item or not) adds one here, in every kind
     fences: col0(/^\s*(`{3,}|~{3,})/),
   };

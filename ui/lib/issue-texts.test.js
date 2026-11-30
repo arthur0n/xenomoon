@@ -49,6 +49,8 @@ test("markOf and kindOf round-trip every kind; anything else is null", () => {
       "proof",
       "attempt",
       "contract",
+      "intake",
+      "prd",
       "original",
     ],
   );

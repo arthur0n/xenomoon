@@ -216,6 +216,8 @@ const ELSEWHERE = Object.freeze({
   plan: "the Plan is written only by the design tool (ui/server/mcp-tools/epic-tool.js), with the Design, at the owner's approval: approve the Design there",
   attempt:
     "an attempt has its own command: run `issuekit attempt <N> --result failed|fixed|partial|blocked --from-file <json>`",
+  intake:
+    "the intake text is the body an issue is filed with: write it when the issue is filed, with `issuekit new`",
   original:
     "the original text of an issue is kept only by `issuekit record <N> --kind contract`, when the contract replaces the body: record the contract",
 });
@@ -237,10 +239,10 @@ const readSource = (source) => readFileSync(source === "-" ? 0 : source, "utf8")
 /** @param {Fields} f */
 const clearsEvidence = (f) => f.result != null && CLEARS_EVIDENCE.includes(clean(f.result));
 
-/** The fields as a JSON object read from `--from-file`, or the refusal.
+/** The fields as a JSON object read from `--from-file`, or the refusal (also `issuekit new`).
  * @param {Flags} flags @param {(source: string) => string} readInput
  * @returns {Fields | string} */
-function readFields(flags, readInput) {
+export function readFields(flags, readInput) {
   const src = str(flags["from-file"]);
   if (!src)
     return "--from-file is missing: pass the fields as a JSON object in a file, or - and send it on stdin";

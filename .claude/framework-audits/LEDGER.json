@@ -176,6 +176,15 @@
       "status": "open",
       "finding": "HARVEST 2026-11-09 (alpha 26T11-41, 26T12-55, 27T18-45): the installed Codex adversarial review is distrusted — 'why codex is not giving all? how do you know is edge case?', round 2 contradicts round 1, 'adjudication falsified the harm'; the human pasted the recipe himself: codex exec --sandbox read-only -C <repo-root> -o <output.md> with an explicit diff file against fetched origin/main. ui/server/integrations/codex: one brief shape (files, system, numbered attacks), one run per diff group, output to a file, no re-run on unchanged input. Check against the forge-local codex-attack wrapper before designing a second one.",
       "pattern": "one Codex run = one stage, one brief, one JSON; a second run only after the tree changed."
+    },
+    {
+      "id": "D8-issue-text-length-2026-12-13",
+      "dim": "D8",
+      "bucket": 5,
+      "verdict": "later",
+      "status": "open",
+      "finding": "HELD until 2026-12-13. Check whether the issues got short (#114). On issues of the bound projects written after commit 561fd76, measure the non-blank lines of each text an agent wrote (Contract, Screening, Triage, Design, Plan, QA, Review, Proof, waiting state, attempt) and compare with the limits in ui/lib/issue-texts.js and ui/lib/issue-kinds*.js. Report: how many texts, how many over a limit, how many written outside issuekit (no hidden record mark), and the longest issue thread in lines. A limit that is always far from reached, or always hit, is a number to change.",
+      "pattern": "a text on an issue is built by the tool from fields, inside its limit; long output is a path to an evidence file"
     }
   ]
 }

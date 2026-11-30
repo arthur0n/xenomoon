@@ -3,7 +3,8 @@
  * gives FIELDS, this file builds the text, so the agent cannot change the template. One
  * frozen table `KINDS`: per kind its fields with their limits, its whole-text limit and its
  * mode. A text over a limit is refused with `{ error }`, never cut. The gate-read kinds live
- * in ./issue-kinds.gate.js, the contract body and the attempt in ./issue-kinds.body.js. Pure:
+ * in ./issue-kinds.gate.js; the intake and contract bodies, the prd and the attempt in
+ * ./issue-kinds.body.js. Pure:
  * no fs, no `process`, no imports from ui/server.
  */
 

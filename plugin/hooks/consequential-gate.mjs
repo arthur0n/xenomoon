@@ -135,6 +135,55 @@ const MATCHER_EXPORTS = /** @type {const} */ ([
   ["FRAMEWORK_MERGE_DENY", (/** @type {any} */ x) => typeof x === "string" && x.length > 0],
 ]);
 
+/** The framework root: the helper's recorded one, or the in-place layout (`<plugin>/hooks/../..`)
+ * when the helper is unusable. @param {{ FRAMEWORK_DIR: string } | null} helper */
+const frameworkRoot = (helper) =>
+  helper
+    ? helper.FRAMEWORK_DIR
+    : path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+
+/** The raw-issue-write classifier, loaded ON ITS OWN (ui/lib/consequential.issue.js and its one
+ * sibling import nothing else), so a failure of the other matchers does not lose it. Null when it
+ * cannot be loaded or lacks an export. @param {string} root
+ * @returns {Promise<{ isRawIssueWrite: (cmd: string) => string | null, rawIssueWriteDeny: (form: string, ik: string) => string } | null>} */
+async function loadIssueClassifier(root) {
+  try {
+    const c = await import(path.join(root, "ui", "lib", "consequential.issue.js"));
+    const ok = typeof c.isRawIssueWrite === "function" && typeof c.rawIssueWriteDeny === "function";
+    return ok ? c : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Deliberately crude and fail-closed, and it runs ONLY when the framework install is broken (the
+ * classifier itself cannot be loaded): `gh` as a word bounded on both sides by anything that is not
+ * a letter, digit, `_` or `-` (so a redirection, a quote, a parenthesis, a slash of a full path all
+ * count), and `issue` or `api` anywhere in the text. Not a second copy of the rule: it refuses
+ * reads and some harmless commands too, on purpose. */
+const BLIND_GH_RE = /(?:^|[^A-Za-z0-9_-])gh(?![A-Za-z0-9_-])/;
+const BLIND_ISSUE_OR_API_RE = /issue|api/;
+
+/** The raw-issue-write denial for this command: the classifier's, or — when it could not be
+ * loaded — a refusal of every `gh` command naming `issue` or `api`.
+ * @param {string} cmd @param {Awaited<ReturnType<typeof loadIssueClassifier>>} cls
+ * @param {string} root @returns {string[]} */
+function issueDenials(cmd, cls, root) {
+  if (cls) {
+    const form = cls.isRawIssueWrite(cmd);
+    return form
+      ? [cls.rawIssueWriteDeny(form, path.join(root, "ui", "server", "cli", "issuekit.js"))]
+      : [];
+  }
+  if (!BLIND_GH_RE.test(cmd) || !BLIND_ISSUE_OR_API_RE.test(cmd)) return [];
+  return [
+    "The raw issue-write check could not be loaded (ui/lib/consequential.issue.js is absent, " +
+      "failed at load, or lacks isRawIssueWrite/rawIssueWriteDeny), so every `gh` command that " +
+      "names `issue` or `api` is refused, reads included. Reinstall the framework. To write on an " +
+      "issue meanwhile, use issuekit (`issuekit record|attempt|new|patch|close|resolve`).",
+  ];
+}
+
 /** ui/lib/framework-remote.js exports this gate calls; shape-checked like MATCHER_EXPORTS. */
 const REMOTE_EXPORTS = /** @type {const} */ ([
   ["mergesFrameworkAt", (/** @type {any} */ x) => typeof x === "function"],
@@ -149,9 +198,7 @@ const REMOTE_EXPORTS = /** @type {const} */ ([
  * @param {{ FRAMEWORK_DIR: string } | null} helper @param {string} helperWhy
  * @returns {Promise<{ m: any, root: string, why: string }>} */
 async function loadMatchers(helper, helperWhy) {
-  const root = helper
-    ? helper.FRAMEWORK_DIR
-    : path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const root = frameworkRoot(helper);
   let mod;
   try {
     mod = await import(path.join(root, "ui", "lib", "consequential.js"));
@@ -245,11 +292,13 @@ function decide(denials, questions, note = "") {
     );
 }
 
-/** Judging on shape alone: the real matchers could not be loaded. Returns only when silent.
- * @param {string} cmd @param {boolean} isSubagent @param {string} why */
-function blindDecide(cmd, isSubagent, why) {
+/** Judging on shape alone: the real matchers could not be loaded. The raw-issue-write verdict is
+ * NOT shape-judged here: it comes in from the classifier loaded on its own (`issueDenied`).
+ * Returns only when silent.
+ * @param {string} cmd @param {boolean} isSubagent @param {string} why @param {string[]} issueDenied */
+function blindDecide(cmd, isSubagent, why, issueDenied) {
   const blind = `The consequential-action gate is judging on shape alone: ${why}. Reinstall the framework.`;
-  /** @type {string[]} */ const blindDenials = [];
+  /** @type {string[]} */ const blindDenials = [...issueDenied];
   /** @type {string[]} */ const blindQuestions = [];
   const pushShaped = BLIND_PUSH_RE.test(cmd);
   const depsShaped = BLIND_DEPS_RE.test(cmd);
@@ -313,8 +362,12 @@ process.stdin.on("end", () => {
     // are different repairs — one is a path problem, the other a version-skewed hook/module pair.
     const { helper, why: helperWhy } = await loadPolicyHelper();
     const { m, root: FRAMEWORK_DIR, why } = await loadMatchers(helper, helperWhy);
+    // A raw issue write: DENY for the main agent and sub-agents alike, the same matcher and the
+    // same message as the permission layer (issuekit writes on an issue). Its classifier is loaded
+    // on its own, so it still judges when the other matchers are blind.
+    const issueDenied = issueDenials(cmd, await loadIssueClassifier(FRAMEWORK_DIR), FRAMEWORK_DIR);
     if (!m) {
-      blindDecide(cmd, isSubagent, why);
+      blindDecide(cmd, isSubagent, why, issueDenied);
       process.exit(0);
     }
 
@@ -326,7 +379,7 @@ process.stdin.on("end", () => {
     // Classify EVERYTHING before deciding. Returning on the first match meant a command like
     // `curl <metered endpoint> && git checkout -b x` asked only about the spend, and approving that
     // one prompt created the branch unasked. Same fix as the permission layer, same reason.
-    /** @type {string[]} */ const denials = [];
+    /** @type {string[]} */ const denials = [...issueDenied];
     /** @type {string[]} */ const questions = [];
 
     // The setup-time branch model, read once — it draws the routine line for push

@@ -69,7 +69,7 @@ run you did not execute.
 
 Missing test, or a test that guards nothing → **BLOCKED**, however green the commands were.
 
-**When the issue links a PRD**, its **Acceptance** block is your rubric, unchanged: the developer
+**When the issue links a PRD** (`issuekit show <N> --piece prd`), its **Acceptance** list is your rubric, unchanged: the developer
 built against the same text.
 
 ## 5. The comment

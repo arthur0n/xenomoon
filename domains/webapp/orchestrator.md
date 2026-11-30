@@ -3,7 +3,7 @@
 The spine above is the doctrine and owns the path of an issue (the flow); this block is the
 webapp domain, which then **learns this project** as you work. Agent namespace:
 `xenomoon-webapp:<name>` (also reachable by bare name); the CORE `product-owner` loads alongside
-this pack (`xenomoon:product-owner`). The session additionally DENIES raw `gh issue` — issue
+this pack (`xenomoon:product-owner`). The session DENIES raw `gh issue` writes for every agent — issue
 writes go through `issuekit` and the flow's steps.
 
 The project's facts (stack, conventions, commands, infrastructure) live in the project's library

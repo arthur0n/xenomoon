@@ -13,8 +13,9 @@
 // the newest `## 🔎 REVIEW —` AND the newest external `## 🔎 CODEX|INTERNAL REVIEW` are printed
 // separately, because a lane pass can be superseded by a reviewer that never got folded in.
 import { ghNode, resolveRepo, maybeSwitchUser, indent, mark, str } from "./issuekit-lib.js";
-import { kindOf } from "../../lib/issue-texts.js";
+import { clean, kindOf } from "../../lib/issue-texts.js";
 import { modeOf } from "../../lib/issue-kinds.js";
+import { PRD_LINE } from "../../lib/issue-kinds.body.js";
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
 /** @typedef {import("./issuekit-lib.js").GhNode} GhNode */
@@ -25,12 +26,111 @@ import { modeOf } from "../../lib/issue-kinds.js";
 const ANALYSIS_RE = /(^|\n)## (🔬 )?ANALYSIS/;
 const TRIAGE_RE = /(^|\n)## (🔍 )?Triage/i;
 
-/** @typedef {"design" | "plan" | "proof" | "triage" | "screening"} RecordPiece */
+/** @typedef {"design" | "plan" | "proof" | "triage" | "screening" | "prd"} RecordPiece */
+
+/** A list item line (`-`, `*`, `+`, `1.`, `1)`) or an indented continuation line. */
+const LIST_LINE = /^(?:\s*(?:[-*+]|\d+[.)])\s|\s+\S)/;
+const ACCEPTANCE_LINE = /^\s*\*\*Acceptance\b/;
+
+/** What a line inside a fenced code block (its fence lines too) is replaced with: not blank (the
+ * paragraphs keep their shape), not a PRD, Acceptance or list line, so it is never a candidate
+ * and ends any block it would be part of. */
+const FENCED_LINE = "\u0000";
+/** A fence opening (CommonMark): up to three spaces, then three or more backticks (an info
+ * string with no backtick) or three or more tildes. */
+const FENCE_OPEN = /^ {0,3}(?:(`{3,})[^`]*|(~{3,}).*)$/;
+
+/** `lines` with every line of a fenced code block, fence lines included, replaced by
+ * FENCED_LINE. A block closes at a line of up to three spaces and a fence of the same character
+ * at least as long, then only spaces; an unclosed block runs to the end. @param {string[]} lines */
+function maskFences(lines) {
+  /** @type {{ ch: string, len: number } | null} */
+  let open = null;
+  return lines.map((l) => {
+    if (open) {
+      const m = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(l);
+      if (m?.[1]?.[0] === open.ch && m[1].length >= open.len) open = null;
+      return FENCED_LINE;
+    }
+    const m = FENCE_OPEN.exec(l);
+    if (!m) return l;
+    const fence = m[1] ?? m[2] ?? "";
+    open = { ch: fence[0] ?? "`", len: fence.length };
+    return FENCED_LINE;
+  });
+}
+
+/** The lines of `text` split into paragraphs (runs of non-blank lines), each with no line end
+ * spaces; the lines of fenced code blocks are FENCED_LINE. @param {string} text */
+const paragraphs = (text) =>
+  maskFences(clean(text).split("\n"))
+    .join("\n")
+    .split(/\n\s*\n/)
+    .map((p) => p.split("\n").map((l) => l.trimEnd()));
+
+/** The lines before the first fenced line. @param {string[]} p */
+const beforeFence = (p) => {
+  const at = p.indexOf(FENCED_LINE);
+  return at < 0 ? p : p.slice(0, at);
+};
+
+/**
+ * The old-shape PRD link of a text (pre-#114, hand-written by the issue-intake skill): the first
+ * line starting `**PRD:**`; when the next paragraph (or the rest of the PRD line's own
+ * paragraph) starts with `**Acceptance`, that paragraph whole, then each following paragraph
+ * whose every line is a list item or an indented continuation; it stops at the first paragraph
+ * that is not. Blank lines between the kept paragraphs are kept as one. Lines inside a fenced
+ * code block (``` or ~~~) are never a candidate nor part of the block: the block ends before the
+ * first of them. Null when no line outside a fence starts `**PRD:**`.
+ * @param {string} text @returns {string[] | null}
+ */
+export function oldPrdLines(text) {
+  const paras = paragraphs(text);
+  const at = paras.findIndex((p) => p.some((l) => PRD_LINE.test(l)));
+  if (at < 0) return null;
+  const own = /** @type {string[]} */ (paras[at]);
+  const i = own.findIndex((l) => PRD_LINE.test(l));
+  const tail = own.slice(i + 1);
+  const rest = beforeFence(tail);
+  const out = [/** @type {string} */ (own[i])];
+  if (rest.length < tail.length && !rest.length) return out;
+  const whole = rest.length ? tail : (paras[at + 1] ?? []);
+  const first = rest.length ? rest : beforeFence(whole);
+  if (!ACCEPTANCE_LINE.test(first[0] ?? "")) return out;
+  if (!rest.length) out.push("");
+  out.push(...first);
+  if (first.length < whole.length) return out;
+  for (const p of paras.slice(at + (rest.length ? 1 : 2))) {
+    if (!p.every((l) => LIST_LINE.test(l))) break;
+    out.push("", ...p);
+  }
+  return out;
+}
+
+/** The old-shape PRD of an issue as the text `--piece prd` prints, or null: read from the body,
+ * failing that from the kept `original` comment (its quote marks taken off).
+ * @param {GhNode} issue @returns {string | null} */
+function oldPrd(issue) {
+  const kept = (issue.comments ?? []).find((c) => kindOf(c.body) === "original")?.body ?? "";
+  const lines =
+    oldPrdLines(issue.body ?? "") ??
+    oldPrdLines(
+      kept
+        .split("\n")
+        .map((l) => l.replace(/^> ?/, ""))
+        .join("\n"),
+    );
+  return lines
+    ? [`old PRD link in the body of #${issue.number ?? "?"}:`, ...lines].join("\n")
+    : null;
+}
 
 /** Per record piece: its name in `no <Name> on #N`, and for the kinds written by hand before
  * #114 the old-shape regex read when no marked comment exists. `lane`: the lane header words
- * for a marked and for an old comment. Proof and screening have no old shape. */
-/** @type {Readonly<Record<RecordPiece, { name: string, old?: RegExp, lane?: readonly [string, string] }>>} */
+ * for a marked and for an old comment. `oldText`: for a piece whose old shape is not a comment
+ * (the PRD link in the body), the text that stands in for the comment. Proof and screening
+ * have no old shape. */
+/** @type {Readonly<Record<RecordPiece, { name: string, old?: RegExp, lane?: readonly [string, string], oldText?: (issue: GhNode) => string | null }>>} */
 const RECORDS = Object.freeze({
   design: {
     name: "Design",
@@ -41,6 +141,7 @@ const RECORDS = Object.freeze({
   proof: { name: "Proof" },
   triage: { name: "Triage", old: TRIAGE_RE, lane: ["Triage record", "old Triage comment, newest"] },
   screening: { name: "Screening" },
+  prd: { name: "PRD", oldText: oldPrd },
 });
 
 /** The writing mode of a record piece. Design and Plan have no template in KINDS
@@ -53,7 +154,8 @@ const modeFor = (kind) => (kind === "design" || kind === "plan" ? "replace" : mo
  * The marked comment of that kind first — by the kind's mode, the rule its writer uses:
  * `replace` → the OLDEST marked (the comment the writer edits), `append` → the NEWEST marked;
  * only when no comment carries the mark, the NEWEST old-shape comment (`## 🔬 ANALYSIS`,
- * `## 📋 PLAN`, `## 🔍 Triage`) for the kinds that have one.
+ * `## 📋 PLAN`, `## 🔍 Triage`) for the kinds that have one; for the PRD, a stand-in comment
+ * whose body is the old PRD link read from the issue body (`oldPrd`).
  * @param {GhNode} issue @param {RecordPiece} kind @returns {Comment | null}
  */
 export function recordOf(issue, kind) {
@@ -61,8 +163,10 @@ export function recordOf(issue, kind) {
   const marked = comments.filter((c) => kindOf(c.body) === kind);
   const pick = modeFor(kind) === "append" ? marked.at(-1) : marked[0];
   if (pick) return pick;
-  const old = RECORDS[kind].old;
-  return old ? (comments.filter((c) => old.test(c.body ?? "")).at(-1) ?? null) : null;
+  const { old, oldText } = RECORDS[kind];
+  if (old) return comments.filter((c) => old.test(c.body ?? "")).at(-1) ?? null;
+  const body = oldText?.(issue) ?? null;
+  return body === null ? null : { body };
 }
 
 /** The pieces `--piece` prints whole. */
@@ -73,6 +177,7 @@ export const PIECES = /** @type {const} */ ([
   "proof",
   "triage",
   "screening",
+  "prd",
 ]);
 
 /**
@@ -305,7 +410,7 @@ export function printAttempts(issue, { full } = {}) {
   }
 }
 
-/** `issuekit show <#> [--piece contract|design|plan|proof|triage|screening | --digest [--lane L] [--cap N] [--full]]`
+/** `issuekit show <#> [--piece contract|design|plan|proof|triage|screening|prd | --digest [--lane L] [--cap N] [--full]]`
  * @param {string[]} pos @param {Flags} flags */
 export function cmdShow(pos, flags) {
   const piece = pieceFlag(flags);

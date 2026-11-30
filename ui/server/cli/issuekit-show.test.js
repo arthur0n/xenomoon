@@ -133,7 +133,7 @@ test("--piece refuses an unknown piece and --digest/--lane, naming the pieces", 
   assert.equal(pieceFlag({ piece: "plan" }), "plan");
   assert.throws(
     () => pieceFlag({ piece: "qa" }),
-    /--piece must be one of: contract\|design\|plan\|proof\|triage\|screening \(got "qa"\)/,
+    /--piece must be one of: contract\|design\|plan\|proof\|triage\|screening\|prd \(got "qa"\)/,
   );
   assert.throws(
     () => pieceFlag({ piece: true }),
@@ -316,7 +316,7 @@ test("the other lanes read the same with marked Design and Plan comments in the 
 });
 
 test("--piece refuses every bad flag, each text naming the pieces", () => {
-  const pieces = /must be one of: contract\|design\|plan\|proof\|triage\|screening \(/;
+  const pieces = /must be one of: contract\|design\|plan\|proof\|triage\|screening\|prd \(/;
   for (const piece of [
     "qa",
     "Proof",
@@ -344,7 +344,7 @@ test("--piece refuses every bad flag, each text naming the pieces", () => {
     for (const piece of PIECES)
       assert.throws(
         () => pieceFlag({ piece, ...extra }),
-        /--piece \(contract\|design\|plan\|proof\|triage\|screening\) prints one piece whole and does not combine with --digest or --lane/,
+        /--piece \(contract\|design\|plan\|proof\|triage\|screening\|prd\) prints one piece whole and does not combine with --digest or --lane/,
       );
   // an unknown piece is reported before the combination
   assert.throws(() => pieceFlag({ piece: "qa", digest: true }), /got "qa"/);

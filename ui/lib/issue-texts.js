@@ -39,6 +39,8 @@ export const RECORD_KINDS = Object.freeze(
     "proof",
     "attempt",
     "contract",
+    "intake",
+    "prd",
     "original",
   ]),
 );

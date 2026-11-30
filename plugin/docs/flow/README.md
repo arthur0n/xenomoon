@@ -49,6 +49,8 @@ Only Proof moves an issue to DONE. Done is deployed and confirmed working, or de
 - `[code]` A text over its limit is refused, never cut. The refusal writes nothing and names the field, the limit and the fields of the kind. The limits live in the code, not in the skills.
 - `[code]` Long output goes to a file. `--evidence-file` saves it in the project's git-ignored evidence folder of that issue and puts its path in the comment. A path typed into the `evidence` field is refused. `issuekit attempt` and `issuekit resolve` take the same way: `--commands-file` and `--evidence-file` put the path in the comment; inline `commands` and `evidence` are short.
 - `[code]` The Design and the Plan are written by the design tool at approval, the epic by the epic tool. They are not written here.
+- `[code]` A raw issue write (`gh issue create|edit|comment|close`, a `gh api` or GraphQL write on an issue or comment) is refused for every agent, and the refusal names the issuekit command to use. The block reads the command text: a write hidden in a variable, an alias or a script is not seen.
+- `[code]` `issuekit new` takes fields (`--from-file`), `patch` takes title and labels only, `close` takes no text.
 - `[judgment]` The command does not check which agent writes a kind. The step's checklist names who writes it.
 
 ## Rules that hold in every step

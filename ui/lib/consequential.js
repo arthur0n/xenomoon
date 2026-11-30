@@ -13,6 +13,8 @@
  *
  * NO IMPORTS, deliberately. A hook must be able to load this without pulling in `config.js`, whose
  * import triggers a load-time domain/engine probe (the same reason `skill-registry.js` refuses it).
+ * The one exception is the re-export of its own dotted sibling `consequential.issue.js` (moved out
+ * for the line cap), which itself imports nothing.
  */
 
 // ── push ─────────────────────────────────────────────────────────────────────
@@ -631,6 +633,11 @@ export function spendsMoney(cmd, patterns = []) {
     });
   });
 }
+
+// ── raw issue writes ─────────────────────────────────────────────────────────
+// The matcher and its message live in the dotted sibling (line cap); re-exported here so the
+// permission layer and the hook import them from this one module.
+export { isRawIssueWrite, rawIssueWriteDeny } from "./consequential.issue.js";
 
 // ── branch creation ──────────────────────────────────────────────────────────
 // Branch CREATION only. Listing, deleting and switching to an existing branch are not this.

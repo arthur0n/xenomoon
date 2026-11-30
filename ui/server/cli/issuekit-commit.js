@@ -29,6 +29,8 @@ const hookScript = (name) =>
 
 const GATE = hookScript("commit-gate.sh");
 const FINGERPRINT = hookScript("tree-fingerprint.sh");
+/** The longest override reason, in characters, on one line. */
+export const REASON_MAX = 300;
 
 /**
  * Ask the commit gate about a command, exactly as the hook would.
@@ -79,17 +81,29 @@ export function cmdFingerprint() {
  * only with a reason recorded on the issue first — an override that leaves no trace is
  * indistinguishable from a gate that never ran, and an interrupted run must leave the
  * justification rather than a silent commit.
+ * The reason, trimmed of spaces, is required and is one line (no CR or LF anywhere) of at most
+ * REASON_MAX code points; any other is refused before anything is posted or committed. `ghFn`: the gh runner (a seam of the tests).
  * @param {string} repo @param {string} num @param {Flags} flags @param {string} decision @param {string} reason
+ * @param {typeof gh} [ghFn]
  */
-function recordOverrideOrRefuse(repo, num, flags, decision, reason) {
-  const why = str(flags.reason);
+export function recordOverrideOrRefuse(repo, num, flags, decision, reason, ghFn = gh) {
+  // Trimmed of spaces first (a reason of only spaces is no reason). Line ends are NOT trimmed:
+  // a CR or LF anywhere, a trailing one too, is refused below as more than one line.
+  const why = str(flags.reason)?.replace(/^[^\S\r\n]+|[^\S\r\n]+$/g, "");
   if (!flags.force || !why)
     throw new Error(
       `the commit gate did not clear this commit (${decision}):\n  ${reason}\n` +
         "A human decides this one. Re-run the stage that is missing, or — if they have decided to\n" +
-        'proceed anyway — record why: --force --reason "<who decided, and on what basis>".',
+        'proceed anyway — record why: --force --reason "<who decided, and on what basis>" ' +
+        "(a reason is required; one of only spaces is none). Nothing was posted or committed.",
     );
-  const noted = gh(
+  const n = [...why].length;
+  const lines = /[\r\n]/.test(why);
+  if (lines || n > REASON_MAX)
+    throw new Error(
+      `the --reason is ${lines ? "more than one line" : `${n} characters long`}, over the limit of one line of ${REASON_MAX} characters: shorten it to who decided and on what basis, and run it again. Nothing was posted or committed.`,
+    );
+  const noted = ghFn(
     [
       "issue",
       "comment",

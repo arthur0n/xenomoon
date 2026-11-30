@@ -13,9 +13,37 @@ after(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-const { classifyConsequential } = await import("./ui-control.js");
-const { FRAMEWORK_DIR, getActionPolicy } = await import("./config.js");
-const { FRAMEWORK_MERGE_DENY, mergeDecision } = await import("../../lib/consequential.js");
+const { classifyConsequential, preToolGate } = await import("./ui-control.js");
+const { FRAMEWORK_DIR, ISSUEKIT, getActionPolicy } = await import("./config.js");
+const { FRAMEWORK_MERGE_DENY, mergeDecision, rawIssueWriteDeny } =
+  await import("../../lib/consequential.js");
+
+/** The server gate for one Bash command from `agent`; no human is ever asked here.
+ * @param {string} command @param {string} agent */
+const serverGate = (command, agent) =>
+  preToolGate({
+    session: { autonomousActive: true },
+    waitFor: async () => ({ allow: false }),
+    log: () => {},
+    toolName: "Bash",
+    input: { command },
+    agent,
+  });
+
+test("a raw issue write is refused for the main agent and for a sub-agent; a read passes", async () => {
+  for (const agent of ["main", "developer", "xenomoon:qa"]) {
+    const r = await serverGate("rtk gh issue comment 3 -b hi", agent);
+    assert.deepEqual(
+      r,
+      { behavior: "deny", message: rawIssueWriteDeny("gh issue comment", ISSUEKIT) },
+      agent,
+    );
+    const api = await serverGate("gh api -X PATCH repos/o/r/issues/3 -f state=closed", agent);
+    assert.equal(api?.behavior, "deny", agent);
+    assert.equal(await serverGate("gh issue view 3 --json labels", agent), null, agent);
+    assert.equal(await serverGate("gh api repos/o/r/issues/3/comments", agent), null, agent);
+  }
+});
 
 const allowMerges = { ...getActionPolicy(), merge: /** @type {const} */ ("allow") };
 

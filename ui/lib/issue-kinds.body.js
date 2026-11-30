@@ -1,12 +1,14 @@
 /**
- * Two record kinds of ui/lib/issue-kinds.js (issue #114) whose text other code reads by its
- * own rules: `contract`, the BODY of an issue (plugin/docs/flow/contract.md "The shape"; its
- * "How far" line is read by ui/server/cli/how-far.js `readHowFar`), and `attempt`, the attempt
- * comment (its marker and heading are read by ui/server/cli/issuekit-show.js `isAttempt` and
- * `resultOf`). Pure: no fs, no `process`, no imports from ui/server.
+ * Record kinds of ui/lib/issue-kinds.js (issue #114) whose text other code reads by its own
+ * rules: the two BODY kinds of an issue, `intake` (the body an issue is filed with, before
+ * Direction) and `contract` (plugin/docs/flow/contract.md "The shape"; its "How far" line is
+ * read by ui/server/cli/how-far.js `readHowFar`); `prd`, the comment that links the PRD and
+ * holds its Acceptance list (read by ui/server/cli/issuekit-show.js `--piece prd`); and
+ * `attempt`, the attempt comment (its marker and heading are read by issuekit-show.js
+ * `isAttempt` and `resultOf`). Pure: no fs, no `process`, no imports from ui/server.
  */
 
-import { clean, field, given, kind, markOf } from "./issue-texts.js";
+import { clean, field, given, item, kind, markOf } from "./issue-texts.js";
 import { forgedLine } from "./issue-kinds.gate.js";
 
 /** @typedef {import("./issue-kinds.js").KindSpec} KindSpec */
@@ -15,20 +17,57 @@ import { forgedLine } from "./issue-kinds.gate.js";
 /** A line the "How far" reader would take as its label (how-far.js LABEL_LINE: optional
  * bullet, optional bold, any case and spacing). */
 const HOW_FAR_LINE = /^\s*(?:[-*]\s+)?(?:\*\*)?\s*how\s+far\s*(?:\*\*)?\s*:/i;
+/** The old-shape PRD link line of an issue body (plugin/skills/issue-intake/SKILL.md section
+ * 4), the line issuekit-show.js `--piece prd` reads when no prd comment exists. */
+export const PRD_LINE = /^\s*\*\*PRD:\*\*/;
 const CONFIRMED = ", as the owner confirmed";
 const LIST_JOIN = "; ";
 
-/** The refusal of a contract field line that could add a "How far" line or start a heading, or
- * null (a fence line is refused for every kind by checkField in ./issue-kinds.js).
- * @type {NonNullable<KindSpec["guard"]>} */
-function contractGuard(what, text) {
+/** The refusal of a body field line (contract, intake) that could add a "How far" line, an
+ * old-shape PRD link or start a heading, or null (a fence line and `<!--` are refused for every
+ * kind by checkField in ./issue-kinds.js). @type {NonNullable<KindSpec["guard"]>} */
+function bodyGuard(what, text) {
   for (const line of text.split("\n")) {
     if (HOW_FAR_LINE.test(line))
       return `${what} has a line that reads as a "How far:" line, and code reads only one: reword it so it does not start with "How far:"`;
+    if (PRD_LINE.test(line))
+      return `${what} has a line starting with "**PRD:**", which reads as the PRD link of the issue: remove it and record the PRD with \`issuekit record <N> --kind prd\``;
     if (line.trimStart().startsWith("#"))
-      return `${what} has a line starting with "#", which would start a heading inside the contract: remove the "#"`;
+      return `${what} has a line starting with "#", which would start a heading inside the issue body: remove the "#"`;
   }
   return null;
+}
+
+/** The intake body, as plugin/skills/issue-intake/SKILL.md section 2 shows it: one
+ * `**Label:** text` line per given field (the steps numbered under their label), then the
+ * filed-from note, and as its LAST line the record mark of kind intake (hidden on GitHub; not
+ * the contract mark, so issuekit-record.js `isContract` keeps it as the original text).
+ * @type {NonNullable<KindSpec["render"]>} */
+function intakeRender(k, spec, f) {
+  const lines = spec.fields
+    .filter((fs) => given(f[fs.name]))
+    .flatMap((fs) => {
+      const v = f[fs.name];
+      if (!Array.isArray(v)) return [`**${fs.label}:** ${clean(v)}`];
+      return [`**${fs.label}:**`, ...v.map((e, i) => item(`${i + 1}. `, clean(e)))];
+    });
+  return [...lines, "", "> Filed from raw notes.", markOf(k)].join("\n");
+}
+
+/** The prd comment: mark, heading, the PRD path in backticks, the Acceptance entries as list
+ * items. @type {NonNullable<KindSpec["render"]>} */
+function prdRender(k, spec, f, issue) {
+  const [path, acceptance] = spec.fields;
+  const entries = Array.isArray(f.acceptance) ? f.acceptance : [];
+  return [
+    markOf(k),
+    spec.heading(f, issue),
+    "",
+    `**${path?.label}:** \`${clean(f.prd)}\``,
+    "",
+    `**${acceptance?.label}:**`,
+    ...entries.map((e) => item("- ", clean(e))),
+  ].join("\n");
 }
 
 /** The contract body: one plain `Label: text` line per field, as in the shape; a list is one
@@ -107,14 +146,14 @@ function attemptRender(k, spec, f, issue) {
 const asFile = (flag) =>
   `pass the long output as a file with ${flag} (the issue carries the path and a short conclusion)`;
 
-/** The body and attempt kinds, in table order. */
+/** The body, attempt and prd kinds, in table order. */
 export const BODY_KINDS = Object.freeze({
   contract: kind({
     mode: "body",
     whole: { lines: 20, chars: 4000 },
     heading: () => "",
     render: contractRender,
-    guard: contractGuard,
+    guard: bodyGuard,
     fields: [
       field("what", "What", true, 3, 600),
       field("why", "Why", true, 1, 200),
@@ -162,6 +201,41 @@ export const BODY_KINDS = Object.freeze({
       field("agent", "agent", true, 1, 80),
       field("head", "head", true, 1, 40),
       field("time", "time", true, 1, 40),
+    ],
+  }),
+  intake: kind({
+    mode: "body",
+    whole: { lines: 16, chars: 2000 },
+    heading: () => "",
+    render: intakeRender,
+    guard: bodyGuard,
+    fields: [
+      field("whatHappened", "What happened", true, 3, 500),
+      field("expected", "Expected", false, 2, 300),
+      field("steps", "Steps to reproduce", false, 6, 900, { list: true }),
+      field("area", "Account / area", false, 1, 150),
+      field("env", "Env", false, 1, 150),
+    ],
+  }),
+  prd: kind({
+    mode: "replace",
+    whole: { lines: 14, chars: 2500 },
+    heading: (_f, issue) => `## 📄 PRD — #${issue}`,
+    render: prdRender,
+    fields: [
+      field("prd", "PRD", true, 1, 200, {
+        form: {
+          // A project-relative POSIX path: segments of [A-Za-z0-9._-] joined by "/", no segment
+          // "." or "..", ending in .md (so no leading /, no ~, no backslash, no drive letter).
+          re: /^(?!(?:[^/]*\/)*\.\.?(?:\/|$))(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+\.md$/,
+          text: 'the project-relative path of the PRD file, such as design/<slug>.md: folders and a name ending in .md, of letters, digits, ".", "_" or "-", joined by "/" (no ".." or "." folder, no leading / or ~, no backslash, no drive letter such as C:, no space or backtick)',
+        },
+      }),
+      // 2009: ten entries of 200 characters and the nine line ends between them
+      field("acceptance", "Acceptance", true, 10, 2009, {
+        list: true,
+        form: { re: /^.{1,200}$/u, text: "one line of at most 200 characters" },
+      }),
     ],
   }),
 });

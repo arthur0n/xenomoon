@@ -17,6 +17,8 @@ import {
   mutatesDependencies,
   spendsMoney,
   FRAMEWORK_MERGE_DENY,
+  isRawIssueWrite,
+  rawIssueWriteDeny,
 } from "../../lib/consequential.js";
 import { frameworkRepo, mergesFrameworkAt } from "../../lib/framework-remote.js";
 import {
@@ -110,14 +112,10 @@ function pipelineRoster() {
   return _roster;
 }
 
-// Raw `gh issue` WRITES are denied — the tracker is issuekit's, and a write that skips it skips the
-// conventions and the attempt log with it. READS are not: the spine sends the orchestrator to look
-// at labels and state to pick a route, and the pipeline's own sweeps (which issues are unreviewed,
-// what a verdict comment says) are reads. Denying those made the router unable to do the job the
-// spine assigns it, which is how a gate stops protecting anything and just gets worked around.
+// Raw issue WRITES (`gh issue` writes, `gh api` issue writes) are refused for EVERY agent by
+// classifyConsequential below, with the matcher `isRawIssueWrite` from ui/lib/consequential.js —
+// the one the hook uses too. READS are not: the orchestrator routes on labels and state.
 //
-// `new` is here because it is gh's own ALIAS for `create` — the only mutating alias gh defines
-// (`ls` aliases `list`, which is a read). A denylist that misses an alias denies nothing.
 // Consequential actions that are JUDGEMENT, not verification. These were three shell hooks; they
 // are policy now (see getActionPolicy), because "should we add this dependency" and "is this the
 // moment to publish" are questions for a human, not conditions a script can decide.
@@ -125,8 +123,6 @@ function pipelineRoster() {
 // Unlike orchestratorGate below, these apply to EVERY agent — and for push the rule names ONE
 // lane: the push stage (PUSH_AGENT + push-method) publishes, the orchestrator is routed to
 // dispatching it, and every other lane is routed to a ready-to-push report.
-const GH_ISSUE_WRITE_RE =
-  /(^|&&|\|\||;|\|)\s*(rtk\s+)?gh\s+issue\s+(create|new|edit|comment|close|reopen|delete|lock|unlock|pin|unpin|transfer|develop)\b/;
 // State-mutating git subcommands. Read verbs (status/log/diff/show/fetch/branch-list/
 // worktree-list/rev-parse/ls-files) stay allowed — the orchestrator routes on them.
 // Three shapes, because the mutating word is not always the subcommand:
@@ -205,15 +201,6 @@ function mainBashDenyMessage(input) {
   if (typeof cmd !== "string") return null;
   if (hasCommitGateHook() && GIT_ADD_COMMIT_ONLY_RE.test(cmd.trim()) && HAS_GIT_COMMIT_RE.test(cmd))
     return null;
-  if (GH_ISSUE_WRITE_RE.test(cmd))
-    return (
-      "Raw `gh issue` WRITES are denied for the orchestrator — the issue tracker is owned by " +
-      "issuekit, which SHIPS with the framework. Call it by its shipped path: " +
-      `\`node ${ISSUEKIT} search|new|attempt|resolve\`. ` +
-      "A bare `issuekit` on PATH is NOT necessarily this one — an older copy shadows it on a " +
-      "machine that installed it separately, and `npm run doctor` reports when it does. " +
-      "If the repo lacks .issuekit.json, run the same path with `init` once first."
-    );
   if (GIT_MUTATE_RE.test(cmd))
     return (
       "Orchestrator never touches the working tree — mutating git is denied for the main " +
@@ -243,7 +230,8 @@ function isQueueAppend(input) {
 }
 
 /** Deny main-loop calls that bypass the framework: direct edits (delegate instead),
- * generic subagents (the roster owns the work), raw `gh issue` (issuekit owns issues).
+ * generic subagents (the roster owns the work), mutating git and build gates. (Raw issue writes
+ * are refused for every agent in classifyConsequential, not here.)
  * Returns a deny decision or null. @param {GateDeps} d */
 function orchestratorGate({ log, toolName, input, agent }) {
   if (agent !== "main") return null;
@@ -332,6 +320,9 @@ export function classifyConsequential(cmd, policy, agent) {
   /** @type {string[]} */ const questions = [];
   /** @type {string[]} */ const kinds = [];
   const isSubagent = agent !== "main";
+  // A raw issue write: refused for every agent (main and sub-agents alike), issuekit named.
+  const issueWrite = isRawIssueWrite(cmd);
+  if (issueWrite) denials.push(rawIssueWriteDeny(issueWrite, ISSUEKIT));
   // The setup-time branch model, read once per classification — it draws the routine line for
   // both push (deploy-reaching?) and branch creation (does the convention sanction it?).
   const doctrine = readBranchModel(PROJECT_DIR);

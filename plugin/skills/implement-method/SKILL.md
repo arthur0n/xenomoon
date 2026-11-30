@@ -28,7 +28,7 @@ issuekit show <N> --piece plan
 task on the board, in the Plan's order. In a fix round the open findings of the review are the fix
 list, and nothing else is.
 
-A linked PRD (`**PRD:**` line) is also your spec: build to its **Acceptance** unchanged, because QA
+A linked PRD (`issuekit show <N> --piece prd`) is also your spec: build to its **Acceptance** unchanged, because QA
 grades against the same text.
 
 ## 1. Build one slice

@@ -415,7 +415,7 @@ void test("a second pointerdown while still listening (after release, before end
   assert.equal(w.button.dataset.state, "ready");
 });
 
-void test("the hint says downloading, then listening, and is empty again in ready", async () => {
+void test("the hint says downloading, and stays empty while listening and in ready", async () => {
   const fake = makeFake("downloadable");
   const d = await makeWorld({ env: { SpeechRecognition: fake.Ctor } });
   assert.equal(d.hint.textContent, "");
@@ -426,7 +426,7 @@ void test("the hint says downloading, then listening, and is empty again in read
   const w = await makeWorld();
   assert.equal(w.hint.textContent, "");
   w.press();
-  assert.equal(w.hint.textContent, "Listening… release to stop");
+  assert.equal(w.hint.textContent, "", "no line appears on a press: it moved the page");
   w.fireWin("pointerup");
   w.live().end();
   assert.equal(w.button.dataset.state, "ready");

@@ -83,8 +83,9 @@ export function attachDictation({ textarea, button, hint, win = window, env, onC
     state = next;
     if (state !== "listening") holding = false;
     const blocked = state === "unsupported" || state === "denied";
-    const busy = state === "downloading" || state === "listening";
-    button.disabled = blocked || state === "downloading";
+    // No hint line while listening: it moved the page on every press; the button's colour says it.
+    const busy = state === "downloading";
+    button.disabled = blocked || busy;
     button.title = reason ?? TITLES[state];
     button.classList.toggle("listening", state === "listening");
     button.dataset.state = state;

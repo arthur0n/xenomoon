@@ -2563,10 +2563,10 @@ input.cmd::placeholder {
 }
 
 .mic-btn.listening {
-  color: var(--accent-text);
-  border-color: var(--accent-border);
-  background: var(--accent-dim);
-  animation: mic-pulse 1.4s ease-in-out infinite;
+  color: var(--bg);
+  border-color: var(--accent-bright);
+  background: var(--accent);
+  animation: mic-pulse 1.2s ease-in-out infinite;
 }
 
 .mic-btn:disabled {
@@ -2577,10 +2577,10 @@ input.cmd::placeholder {
 @keyframes mic-pulse {
   0%,
   100% {
-    background: var(--accent-dim);
+    background: var(--accent);
   }
   50% {
-    background: transparent;
+    background: var(--accent-bright);
   }
 }
 

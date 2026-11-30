@@ -63,6 +63,12 @@ const labelled = (calls, label) =>
   );
 
 const tmp = (/** @type {string} */ p) => mkdtempSync(path.join(tmpdir(), p));
+/** Put TMPDIR back as it was. Assigning undefined would store the text "undefined" (Linux CI has no TMPDIR).
+ * @param {string | undefined} was */
+const restoreTmpdir = (was) => {
+  if (was === undefined) delete process.env.TMPDIR;
+  else process.env.TMPDIR = was;
+};
 /** @param {string} dir */
 const evidenceFiles = (dir) => {
   const d = path.join(dir, ".xenomoon", "evidence", "octo__app", "7");
@@ -352,7 +358,7 @@ test("attempt: a temp copy made for --commands-file - / --evidence-file - is rem
     } catch (e) {
       return { error: /** @type {Error} */ (e).message, dir, fake };
     } finally {
-      process.env.TMPDIR = was;
+      restoreTmpdir(was);
     }
   };
   for (const flag of ["commands-file", "evidence-file"]) {
@@ -402,7 +408,7 @@ test("attempt: a temp copy whose write creates the file and then throws (disk fu
     } catch (e) {
       return { error: /** @type {Error} */ (e).message, fake };
     } finally {
-      process.env.TMPDIR = was;
+      restoreTmpdir(was);
     }
   };
   for (const flag of ["commands-file", "evidence-file"]) {

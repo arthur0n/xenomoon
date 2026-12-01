@@ -96,5 +96,7 @@ export function makeTaskTool(send) {
       const text = [error, info, summarize(list)].filter(Boolean).join("\n");
       return { content: [{ type: "text", text }] };
     },
+    // The task board and flow tool must always be loaded: tool search never defers this schema.
+    { alwaysLoad: true },
   );
 }

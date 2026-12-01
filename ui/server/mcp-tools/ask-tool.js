@@ -92,5 +92,7 @@ export function makeAskTool(send, log) {
         ],
       };
     },
+    // The owner-facing question tools must always be loaded: tool search never defers this schema.
+    { alwaysLoad: true },
   );
 }

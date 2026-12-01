@@ -99,5 +99,7 @@ export function makeFormTool(waitFor, formAgentQueue, log) {
         ],
       };
     },
+    // The owner-facing question tools must always be loaded: tool search never defers this schema.
+    { alwaysLoad: true },
   );
 }

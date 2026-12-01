@@ -32,6 +32,11 @@ framework loads into every project session.
   `git push xenomoon main`, which goes out as **arthur0n** (the repo owner; the repo-local
   `.git/config` credential pin). See `docs/fork/SYNC.md`.
 
+## Deploy to an install
+
+- "Install the changes", "deploy", "restart the hub": follow [docs/DEPLOY.md](../docs/DEPLOY.md)
+  step by step and do nothing else.
+
 ## Before committing
 
 - `npm run validate` (tsc + eslint zero-warnings + structure + skill-scope) must pass.

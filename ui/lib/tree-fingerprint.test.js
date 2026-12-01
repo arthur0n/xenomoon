@@ -3,7 +3,7 @@
 // the real index. The script is only spawned, never imported.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, test } from "node:test";
@@ -69,9 +69,9 @@ function makeRepo(commit = true) {
   return repo;
 }
 
-/** @param {string} dir */
-function fingerprint(dir) {
-  const r = spawnSync("bash", [SCRIPT, dir], { env, encoding: "utf8" });
+/** @param {string} dir @param {NodeJS.ProcessEnv} [runEnv] */
+function fingerprint(dir, runEnv = env) {
+  const r = spawnSync("bash", [SCRIPT, dir], { env: runEnv, encoding: "utf8" });
   return { status: r.status, out: r.stdout, err: r.stderr, id: r.stdout.trim() };
 }
 
@@ -137,6 +137,104 @@ test("the real index and status are unchanged by a run", { skip }, () => {
   ok(repo);
   assert.equal(git(repo, ["status", "--porcelain"]), status);
   assert.ok(readFileSync(indexPath).equals(index));
+});
+
+/** @param {string} repo @param {string} tree @returns {string[]} the paths in the tree */
+const paths = (repo, tree) =>
+  spawnSync("git", ["-C", repo, "ls-tree", "-r", "-z", "--name-only", tree], {
+    env,
+    encoding: "utf8",
+  })
+    .stdout.split("\0")
+    .filter(Boolean);
+
+test("a repo that ignores .xenomoon (with untracked state) gets an id", { skip }, () => {
+  const repo = makeRepo();
+  writeFileSync(path.join(repo, ".gitignore"), "ignored.log\n.xenomoon\n");
+  mkdirSync(path.join(repo, ".xenomoon"));
+  writeFileSync(path.join(repo, ".xenomoon", "state.json"), "{}\n");
+  const id = ok(repo);
+  assert.deepEqual(paths(repo, id), [".gitignore", "a.txt", "sub/b.txt"]);
+  writeFileSync(path.join(repo, ".xenomoon", "state.json"), "{ }\n");
+  assert.equal(ok(repo), id);
+  writeFileSync(path.join(repo, "new.txt"), "new\n");
+  assert.notEqual(ok(repo), id);
+});
+
+test("a committed .xenomoon file stays at its HEAD content when edited", { skip }, () => {
+  const repo = makeRepo();
+  mkdirSync(path.join(repo, ".xenomoon"));
+  writeFileSync(path.join(repo, ".xenomoon", "kept.json"), "{}\n");
+  git(repo, ["add", "-A"]);
+  git(repo, ["commit", "-q", "-m", "kept"]);
+  writeFileSync(path.join(repo, ".xenomoon", "kept.json"), "edited\n");
+  writeFileSync(path.join(repo, ".xenomoon", "new.json"), "{}\n");
+  const id = ok(repo);
+  assert.equal(id, git(repo, ["rev-parse", "HEAD^{tree}"]));
+  assert.equal(
+    git(repo, ["rev-parse", `${id}:.xenomoon/kept.json`]),
+    git(repo, ["rev-parse", "HEAD:.xenomoon/kept.json"]),
+  );
+});
+
+test("a nested sub/.xenomoon is included", { skip }, () => {
+  const repo = makeRepo();
+  mkdirSync(path.join(repo, "sub", ".xenomoon"));
+  writeFileSync(path.join(repo, "sub", ".xenomoon", "n.json"), "{}\n");
+  assert.ok(paths(repo, ok(repo)).includes("sub/.xenomoon/n.json"));
+});
+
+test("untracked names with pathspec characters are added literally", { skip }, () => {
+  const repo = makeRepo();
+  writeFileSync(path.join(repo, ".gitignore"), "ab.txt\n");
+  const names = [
+    "a*.txt",
+    ":top",
+    ":(exclude)x",
+    "f[ab].txt",
+    "with space.txt",
+    "-dash.txt",
+    "new\nline.txt",
+    `q'uo"te.txt`,
+  ];
+  for (const n of [...names, "ab.txt"]) writeFileSync(path.join(repo, n), "x\n");
+  const got = paths(repo, ok(repo));
+  for (const n of names) assert.ok(got.includes(n), n);
+  assert.ok(!got.includes("ab.txt"));
+});
+
+test(
+  "a list split over several git add calls is added whole; one failed call fails",
+  { skip },
+  () => {
+    const repo = makeRepo();
+    // A real split needs over 5000 names on BSD xargs (seconds of hashing), so an xargs first on
+    // PATH runs the real one with -n 2: five names make three git add calls.
+    const bin = tmp();
+    const real = spawnSync("sh", ["-c", "command -v xargs"], {
+      env,
+      encoding: "utf8",
+    }).stdout.trim();
+    writeFileSync(path.join(bin, "xargs"), `#!/bin/sh\nexec '${real}' -n 2 "$@"\n`, {
+      mode: 0o755,
+    });
+    const splitEnv = { ...env, PATH: `${bin}${path.delimiter}${env.PATH}` };
+    const names = ["n1.txt", "n2.txt", "n3.txt", "n4.txt", "n5.txt"];
+    for (const n of names) writeFileSync(path.join(repo, n), "x\n");
+    const r = fingerprint(repo, splitEnv);
+    assert.equal(r.status, 0, r.err);
+    const got = paths(repo, r.id);
+    for (const n of names) assert.ok(got.includes(n), n);
+    if (process.getuid?.() === 0) return; // root reads a mode-000 file
+    chmodSync(path.join(repo, "n5.txt"), 0); // only the last call fails
+    assert.equal(fingerprint(repo, splitEnv).status, 5);
+  },
+);
+
+test("an empty first commit plus an untracked file gets an id", { skip }, () => {
+  const repo = makeRepo(false);
+  git(repo, ["commit", "-q", "--allow-empty", "-m", "empty"]);
+  assert.deepEqual(paths(repo, ok(repo)), [".gitignore", "a.txt", "sub/b.txt"]);
 });
 
 test("no first commit: exit 3 and empty stdout", { skip }, () => {

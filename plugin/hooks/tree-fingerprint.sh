@@ -21,12 +21,28 @@ idx=$(mktemp "${TMPDIR:-/tmp}/tree-fingerprint.XXXXXX") || {
   echo "tree-fingerprint: cannot create temporary index" >&2
   exit 4
 }
-trap 'rm -f "$idx"' EXIT
+list=$(mktemp "${TMPDIR:-/tmp}/tree-fingerprint-list.XXXXXX") || {
+  rm -f "$idx"
+  echo "tree-fingerprint: cannot create temporary index" >&2
+  exit 4
+}
+trap 'rm -f "$idx" "$list"' EXIT
 
 export GIT_INDEX_FILE="$idx"
 
+# Never name .xenomoon to `git add`: when it is ignored, `add -A` with it in the pathspec exits 1.
+# Tracked files are updated with -u (skipped when none: on an empty index any pathspec fails);
+# untracked non-ignored files come from git's own NUL list and are added as literal paths
+# (--literal-pathspecs only there, the exclude magic needs pathspecs).
+# That list goes through `xargs -0` to `git add --`, so no git 2.25 --pathspec-from-file is needed.
 if ! git -C "$top" read-tree HEAD >/dev/null 2>&1 \
-  || ! git -C "$top" add -A -- . ':(exclude,top).xenomoon' >/dev/null 2>&1 \
+  || ! git -C "$top" ls-files -z -- . ':(exclude,top).xenomoon' >"$list" 2>/dev/null \
+  || { [ -s "$list" ] \
+    && ! git -C "$top" add -u -- . ':(exclude,top).xenomoon' >/dev/null 2>&1; } \
+  || ! git -C "$top" ls-files -z --others --exclude-standard -- . ':(exclude,top).xenomoon' \
+    >"$list" 2>/dev/null \
+  || { [ -s "$list" ] \
+    && ! xargs -0 git -C "$top" --literal-pathspecs add -- <"$list" >/dev/null 2>&1; } \
   || ! tree=$(git -C "$top" write-tree 2>/dev/null) || [ -z "$tree" ]; then
   echo "tree-fingerprint: git failed to build the tree for: $top" >&2
   exit 5

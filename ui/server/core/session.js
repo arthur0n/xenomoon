@@ -34,6 +34,7 @@ import { makeCanUseTool } from "./session-permissions.js";
 import { handleClientMessage } from "./session-client-messages.js";
 import { resolveSessionPlugins } from "./session-plugins.js";
 import { browserExtraArgs } from "./session-browser.js";
+import { buildSessionEnv } from "./session-env.js";
 
 import {
   DEFAULT_POLICY,
@@ -68,15 +69,9 @@ import {
  * handlers. `autonomousLoop` is set by runSession once the check loop is built.
  * @typedef {{ policy: string, query?: { interrupt?: () => Promise<void>, stopTask?: (taskId: string) => Promise<void> }, autonomousLoop?: { arm: (fireNow?: boolean) => void, disarm: () => void }, autonomousActive?: boolean, pulseId?: number, fetchedDocs?: Set<string> }} SessionState */
 
-// Lift the CLI's built-in Bash tool timeout (default 120s, ceiling 600s): long gates
-// (full validate, native builds) legitimately exceed 600s, and an agent killed mid-gate
-// leaves uncommitted work + tempts the orchestrator to absorb the job. Default 10 min,
-// ceiling 60 min; explicit env still wins.
-const SESSION_ENV = {
-  ...process.env,
-  BASH_DEFAULT_TIMEOUT_MS: process.env.BASH_DEFAULT_TIMEOUT_MS ?? "600000",
-  BASH_MAX_TIMEOUT_MS: process.env.BASH_MAX_TIMEOUT_MS ?? "3600000",
-};
+// The session's variables: Bash timeouts lifted, fork subagents off, auto-background dropped
+// (issue #120). The rules and their reasons live in session-env.js.
+const SESSION_ENV = buildSessionEnv(process.env);
 
 /** Everything appended to Claude Code's own preset: the orchestrator role, then the blocks that
  * describe THIS session's actual team and tools. Hermes/Kimi/Codex appear only when those

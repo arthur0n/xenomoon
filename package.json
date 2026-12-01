@@ -47,8 +47,8 @@
     "bind-project-path": "node ui/server/cli/setup.js"
   },
   "dependencies": {
-    "@anthropic-ai/claude-agent-sdk": "^0.3.226",
-    "@modelcontextprotocol/sdk": "^1.29.0",
+    "@anthropic-ai/claude-agent-sdk": "0.3.332",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "ws": "^8.18.0"
   },
   "engines": {
@@ -80,6 +80,10 @@
       "@vitejs/plugin-react",
       "@types/react",
       "@types/react-dom"
+    ],
+    "2026-11-30": [
+      "@anthropic-ai/claude-agent-sdk",
+      "@modelcontextprotocol/sdk"
     ]
   },
   "bin": {

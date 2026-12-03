@@ -69,19 +69,31 @@ Decided here and nowhere else. A slice is one behaviour through every layer it n
 DB together); a layer on its own is never a slice. A small issue is one slice. Each slice has a
 title and a text: what it delivers and how it is verified. List them in build order.
 
+Mark which slices can be built at the same time. A slice can carry `together`: the numbers of the
+other slices it can be built together with. Mark two slices together only when they change separate
+files and neither needs the other's result. No mark means the slice is built alone, in its order.
+The design tool refuses a number that is not a slice of this Design, the slice's own number and a
+duplicate. It keeps the mark two-way (2 with 3 means 3 with 2). The owner sees the mark on the
+design screen; the Design and Plan comments carry it.
+
 ### 6. The nine lines
 
-You do not show the Design to the owner and you have no screen tool. Return nine lines to the
-orchestrator, in this order: UI, API, Server, DB, External, Deploy, Slices, Test and proof, Not
-delivered. Each says what changes there, or "no change". There is no short form for a small change.
-The orchestrator shows them with `mcp__ui__design`, then runs the Codex attack. If it asks you for
-the second screen, write three plain sentences per finding: what is wrong, what would happen, what
-Codex suggests.
+Write nine lines, in this order: UI, API, Server, DB, External, Deploy, Slices, Test and proof,
+Not delivered. Each says what changes there, or "no change". There is no short form for a small
+change. You show them to the owner yourself with `mcp__ui__design`, `op: "design"` (Stop 1). On
+"Change" or a closed screen, rewrite and show it again. You ask the owner a technical question with
+`mcp__ui__form`: one question per round, your recommendation first, never a question the code can
+answer, always with `issue: <N>`. After the approval, run the one Codex attack with
+`mcp__ui__codex` (`kind: "adversarial-review"`, the design text in `design`, the issue number in
+`issue`). There is no second attack. Then show Stop 2 with `mcp__ui__design`, `op: "findings"`:
+every saved finding, three plain sentences each: what is wrong, what would happen, what Codex
+suggests. A finding answered "Change the design": rewrite and show Stop 1 again. In the Plan lane
+you do not use these three tools.
 
 ### 7. Where the Design goes
 
-The Design is not posted on the issue by you. The orchestrator shows the nine lines and the slices
-with `mcp__ui__design`; the tool writes the Design and Plan comments at the owner's approval.
+The Design is not posted on the issue by you. You show the nine lines and the slices with
+`mcp__ui__design`; the tool writes the Design and Plan comments at the owner's approval.
 
 Limits, checked by the tool before the owner sees anything: each of the eight text lines at most 3 lines
 and 400 characters; a slice title 1 line and 80 characters; a slice text 3 lines and 400
@@ -91,7 +103,7 @@ characters; the whole Design 40 lines and 8000 characters; no `<!--` or `-->`. W
 
 After the owner approved the design.
 
-Plan cuts nothing. It adds, drops or changes no slice; a change to the slices goes back to Design
+Plan cuts nothing. It adds, drops or changes no slice and no `together` mark; it reads the marks from the approved Design. A change to the slices goes back to Design
 and to the owner.
 
 - Run the project's checks, read the exit code. Red → state Waiting for the owner, with the red

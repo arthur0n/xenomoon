@@ -17,7 +17,9 @@ Agents: `developer` writes the code and its test. `tester` runs the checks and j
 - `[code]` No new or removed dependency unless the Design names it. The policy refuses it for workers.
 - `[judgment]` A schema change: generate the migration with the project's tool, read the SQL, ship it with the code. Never apply it by hand.
 - `[judgment]` No secrets, no `.env` values, no hand-edited generated files.
-- `[judgment]` One builder at a time on the working tree.
+- `[judgment]` One builder at a time on the working tree. That is the default.
+- `[judgment]` Two developers run at the same time only when the Design marks their slices `together` and the file scope of each is stated separate in each brief. The orchestrator decides; the mark is the Design's suggestion, not an order.
+- `[judgment]` Slices not marked together are built in the Plan's order.
 
 ## After each slice (tester)
 

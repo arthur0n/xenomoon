@@ -14,6 +14,8 @@ const scratch = mkdtempSync(path.join(tmpdir(), "xeno-asktool-"));
 process.env.GAME_DIR = scratch;
 const { makeAskTool } = await import("./ask-tool.js");
 const { makeFormTool } = await import("./form-tool.js");
+const { makeCallerQueue, UNKNOWN_CALLER } = await import("../core/session-permissions.js");
+const { dispatched, toolUseExtra } = await import("./design-tool-test-support.js");
 const { makeTaskTool } = await import("./task-tool.js");
 const store = await import("../features/tasks/tasks-store.js");
 
@@ -71,7 +73,7 @@ function makeAsk() {
 }
 
 /** Form tool with a fake waitFor, an agent queue and a captured log.
- * @param {string[]} queue */
+ * @param {import("../core/session-permissions.js").CallerQueue} queue */
 function makeForm(queue) {
   /** @type {{ kind: string, payload: WaitPayload }[]} */
   const waits = [];
@@ -90,8 +92,8 @@ function makeForm(queue) {
         void logs.push([dir, obj])
     ),
   );
-  /** @param {Record<string, unknown>} over */
-  const call = (over) =>
+  /** @param {Record<string, unknown>} over @param {unknown} [extra] the MCP request extra */
+  const call = (over, extra = {}) =>
     tool.handler(
       /** @type {any} */ ({
         title: "Pick a colour",
@@ -101,7 +103,7 @@ function makeForm(queue) {
         issue: undefined,
         ...over,
       }),
-      {},
+      extra,
     );
   return { call, waits, logs };
 }
@@ -170,13 +172,13 @@ test("ask with no issue, or an issue with no flow task: filed as before", async 
 
 test("refused form: error result, waitFor never called, queue entry consumed, one log line", async () => {
   await placeIssue(84, undefined);
-  const queue = ["designer"];
+  const queue = makeCallerQueue();
   const { call, waits, logs } = makeForm(queue);
-  const r = await call({ issue: 84 });
+  const r = await call({ issue: 84 }, dispatched(queue, "mcp__ui__form", "designer", "tu-d"));
   assert.equal(isError(r), true);
   assert.match(textOf(r), /^question refused:/);
   assert.equal(waits.length, 0);
-  assert.deepEqual(queue, []);
+  assert.deepEqual(queue.pending("mcp__ui__form"), []);
   assert.equal(logs.length, 1);
   assert.deepEqual(logs[0]?.[1], {
     type: "question-refused",
@@ -191,8 +193,9 @@ test("refused form: error result, waitFor never called, queue entry consumed, on
 test("allowed form: waitFor called once without issue, feedback field added, reply returned", async () => {
   await placeIssue(85, "design");
   for (const issue of [85, undefined]) {
-    const { call, waits, logs } = makeForm(["main"]);
-    const r = await call({ issue });
+    const queue = makeCallerQueue();
+    const { call, waits, logs } = makeForm(queue);
+    const r = await call({ issue }, dispatched(queue, "mcp__ui__form", "main", "tu-main"));
     assert.equal(isError(r), false);
     assert.equal(waits.length, 1);
     const w = waits[0];
@@ -227,4 +230,31 @@ test("refused ask: a long non-numeric issue is logged as its first 40 characters
   assert.equal(logs.length, 1);
   assert.equal(logs[0]?.[1].issue, long.slice(0, 40));
   assert.equal(String(logs[0]?.[1].issue).length, 40);
+});
+
+// Codex finding 2, the form side: the handler takes the label stored under its own tool_use id
+// (extra._meta claudecode/toolUseId), never an older label a call that never ran left behind.
+test("form: the screen carries the label of its own tool_use id, a leftover stays untaken", async () => {
+  const queue = makeCallerQueue();
+  queue.push("mcp__ui__form", "designer", "tu-left-over");
+  queue.push("mcp__ui__form", "developer", "tu-form");
+  const { call, waits } = makeForm(queue);
+  await call({}, toolUseExtra("tu-form"));
+  assert.equal(waits[0]?.payload.agent, "developer");
+  assert.deepEqual(queue.pending("mcp__ui__form"), ["designer"]);
+});
+
+// Codex re-check finding 1: no positional fallback. A request without a tool_use id, and an id with
+// no stored label, both show UNKNOWN_CALLER; the stored label of another call is never taken.
+test("form: no tool_use id, or an id with no label, shows unknown and takes no other label", async () => {
+  const queue = makeCallerQueue();
+  queue.push("mcp__ui__form", "designer", "tu-stale");
+  const { call, waits } = makeForm(queue);
+  await call({}, {});
+  await call({}, toolUseExtra("tu-never-stored"));
+  assert.deepEqual(
+    waits.map((w) => w.payload.agent),
+    [UNKNOWN_CALLER, UNKNOWN_CALLER],
+  );
+  assert.deepEqual(queue.pending("mcp__ui__form"), ["designer"]);
 });

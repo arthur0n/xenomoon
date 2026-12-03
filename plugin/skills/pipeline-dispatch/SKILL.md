@@ -26,7 +26,7 @@ Checklists are under `plugin/docs/flow/`.
 | Direction | `product-owner` (foreground)                              | `direction.md` | `grill`                              |
 | Triage    | `junior-analyst`                                          | `triage.md`    | `triage-method`                      |
 | Contract  | you                                                       | `contract.md`  | —                                    |
-| Design    | `senior-analyst`                                          | `design.md`    | `solution-method`                    |
+| Design    | `senior-analyst` (foreground)                             | `design.md`    | `solution-method`                    |
 | Plan      | `senior-analyst`                                          | `plan.md`      | `solution-method`                    |
 | Build     | `developer`, then `tester` for the checks                 | `build.md`     | `implement-method`, then `qa-method` |
 | Review    | Codex via `mcp__ui__codex`; else a fresh `senior-analyst` | `review.md`    | — / `adversarial-review`             |
@@ -35,8 +35,13 @@ Checklists are under `plugin/docs/flow/`.
 | Publish   | `senior-analyst`                                          | `publish.md`   | `push-method`                        |
 | Proof     | `uat-runner`                                              | `proof.md`     | the pack's UAT lane                  |
 
-One builder at a time: builders share one working tree, so two only when their file scopes are
-stated disjoint in each brief. Triage is read-only.
+You dispatch the Design step in the foreground, as the `product-owner`: you only start it and move
+the issue on.
+
+One builder at a time is the default: builders share one working tree. Two developers run at the
+same time only when the Design marks their slices `together` AND the file scope of each is stated
+separate in each brief. You decide; the mark is the Design's suggestion, not an order. Slices not
+marked together are built in the Plan's order. Triage is read-only.
 
 ## 3. The brief
 
@@ -61,11 +66,10 @@ which was reviewed).
   domain's usual suspects) as `focus`. It is the only kind that enumerates every finding.
 - **The re-check after a fix** → `kind:"audit"` with `only`: the open findings, the fix and the
   callers of what it changed. `only` is a restrictive scope: nothing outside it is read or reported.
-- **The attack on the design** → `kind:"adversarial-review"` with `design`: the text of the
-  approved design (`issuekit show <N> --piece design`), and `issue`: the number of the
-  issue, so the tool saves the findings for the second screen. No file in the tree is needed.
-  You show both owner screens of the Design with `mcp__ui__design` (`op: "design"`, then
-  `op: "findings"`); the analyst has no screen tool (`design.md`).
+- **The attack on the design** → the Design agent (`senior-analyst`, foreground) runs it itself
+  with `kind:"adversarial-review"`, `design`: the text of the approved design, and `issue`: the
+  number of the issue, so the tool saves the findings for the second screen. No file in the tree is
+  needed. You do not run it and you do not show the Design screens (`design.md`).
 - `kind:"review"` ignores `focus`: not used by the flow.
 
 **Receipts.** One that opens `PARTIAL —` is not a verdict yet: dispatch `xenomoon:handoff-summarizer`

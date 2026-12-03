@@ -126,8 +126,45 @@ export const item = (marker, text) => {
   return `${marker}${text.split("\n").join(`\n${pad}`).replace(/^ +$/gm, "")}`;
 };
 
+/** @typedef {{ title?: string, text?: string, together?: number[] }} SliceText */
+
+/** The slices slice `s` can be built together with as saved on it; `[]` for a slice with no field.
+ * @param {{ together?: number[] } | undefined} s @returns {number[]} */
+export const togetherOf = (s) => (Array.isArray(s?.together) ? [...s.together] : []);
+
 /**
- * @param {Partial<DesignLines>} lines @param {Array<{ title?: string, text?: string }>} slices
+ * The slices that slice `n` (1-based position) can be built together with, read two-way from the
+ * whole list (slice 2 lists 3 → slice 3 shows 2), sorted. Read two-way so a Design measured
+ * before its marks are mirrored renders the same text as the saved record.
+ * @param {Array<SliceText | undefined>} slices @param {number} n @returns {number[]}
+ */
+export function togetherAt(slices, n) {
+  const set = new Set(togetherOf(slices[n - 1]));
+  slices.forEach((s, i) => {
+    if (togetherOf(s).includes(n)) set.add(i + 1);
+  });
+  set.delete(n);
+  return [...set].sort((a, b) => a - b);
+}
+
+/**
+ * The mark of a slice in plain words, the only wording: "" for none, else "Can be built
+ * together with slice 3." / "… slices 3 and 4." / "… slices 2, 3 and 4.".
+ * @param {number[]} list @returns {string}
+ */
+export function togetherWords(list) {
+  const last = list.at(-1);
+  if (last === undefined) return "";
+  const named =
+    list.length === 1 ? `slice ${last}` : `slices ${list.slice(0, -1).join(", ")} and ${last}`;
+  return `Can be built together with ${named}.`;
+}
+
+/** The mark of slice `n` of `slices`, or "". @param {Array<SliceText | undefined>} slices @param {number} n */
+const markAt = (slices, n) => togetherWords(togetherAt(slices, n));
+
+/**
+ * @param {Partial<DesignLines>} lines @param {Array<SliceText>} slices
  * @param {number | string} issue
  */
 function designText(lines, slices, issue) {
@@ -139,23 +176,31 @@ function designText(lines, slices, issue) {
     "",
     "**Slices**",
     "",
-    ...slices.map((s, i) => item(`${i + 1}. `, `**${clean(s?.title)}**: ${clean(s?.text)}`)),
+    ...slices.map((s, i) => {
+      const mark = markAt(slices, i + 1);
+      const text = `**${clean(s?.title)}**: ${clean(s?.text)}`;
+      return item(`${i + 1}. `, mark ? `${text}\n${mark}` : text);
+    }),
   ].join("\n");
 }
 
-/** @param {Array<{ title?: string }>} slices @param {number | string} issue */
+/** @param {Array<SliceText>} slices @param {number | string} issue */
 function planText(slices, issue) {
   return [
     markOf("plan"),
     `## 📋 PLAN — #${issue}`,
     "",
-    ...slices.map((s, i) => item(`${i + 1}. `, clean(s?.title))),
+    ...slices.map((s, i) => {
+      const mark = markAt(slices, i + 1);
+      return item(`${i + 1}. `, mark ? `${clean(s?.title)} — ${mark}` : clean(s?.title));
+    }),
   ].join("\n");
 }
 
 /**
- * The text of the Design comment: mark, heading, the eight lines, the slices. No done
- * state, no ticks, no dates.
+ * The text of the Design comment: mark, heading, the eight lines, the slices; a slice built
+ * together with others carries one more line in its item (`togetherWords`). No done state, no
+ * ticks, no dates.
  * @param {DesignRecord} record @param {{ issue: number | string }} opts @returns {string}
  */
 export function renderDesign(record, { issue }) {
@@ -163,7 +208,9 @@ export function renderDesign(record, { issue }) {
 }
 
 /**
- * The text of the Plan comment: mark, heading, one line per slice title. No ticks.
+ * The text of the Plan comment: mark, heading, one line per slice title, with the slice's
+ * `together` mark after a dash on the same line when it has one. No ticks: the comment is
+ * re-rendered whole from the record, so a finished slice keeps its mark.
  * @param {DesignRecord} record @param {{ issue: number | string }} opts @returns {string}
  */
 export function renderPlan(record, { issue }) {
@@ -256,9 +303,11 @@ function sliceError(slices) {
 /**
  * Refuses a Design whose text does not fit: a line, a slice title or a slice text over its
  * limit, a text holding `<!--` or `-->`, or the rendered Design or Plan over its whole
- * limit. Never truncates or escapes. `issue` only sizes the heading (default 1, as small
+ * limit. The `together` marks are part of the rendered texts, so their words count toward the
+ * whole Design and whole Plan limits (not toward a slice text's limit). Never truncates or
+ * escapes. `issue` only sizes the heading (default 1, as small
  * as an issue number gets); a given `issue` that is not a positive integer throws.
- * @param {Partial<DesignLines>} lines @param {Array<{ title?: string, text?: string }>} slices
+ * @param {Partial<DesignLines>} lines @param {Array<SliceText>} slices
  * @param {{ issue?: number | string }} [opts] @returns {{ error?: string }}
  */
 export function checkDesignText(lines, slices, opts = {}) {

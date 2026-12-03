@@ -11,6 +11,7 @@ import {
   markOf,
   renderDesign,
   renderPlan,
+  togetherWords,
 } from "./issue-texts.js";
 import { DESIGN_LINES as SERVER_LINES } from "../server/features/tasks/design-record.js";
 
@@ -365,4 +366,68 @@ test("render and check throw on an issue that is not a positive integer; a digit
     );
   assert.ok(renderPlan(r, { issue: "114" }).includes("## 📋 PLAN — #114"));
   assert.deepEqual(checkDesignText(r.lines, r.slices), {});
+});
+
+test("togetherWords: nothing for none, then one slice, two, three, in plain words", () => {
+  assert.equal(togetherWords([]), "");
+  assert.equal(togetherWords([3]), "Can be built together with slice 3.");
+  assert.equal(togetherWords([3, 4]), "Can be built together with slices 3 and 4.");
+  assert.equal(togetherWords([2, 3, 4]), "Can be built together with slices 2, 3 and 4.");
+});
+
+/** A record of three slices; slice 1 lists slice 2 on one side only (as checkDesign sees it). */
+const marked = () => {
+  const r = record();
+  r.slices = [
+    { n: 1, title: "Render", text: "write the texts", together: [2], done: true },
+    { n: 2, title: "Post", text: "post the comment", done: false },
+    { n: 3, title: "Show", text: "draw it", done: false },
+  ];
+  return r;
+};
+
+test("renderDesign: a marked slice carries its mark as one more line in its item, read two-way; an unmarked slice is unchanged", () => {
+  const text = renderDesign(marked(), { issue: 114 });
+  assert.ok(
+    text.endsWith(
+      [
+        "1. **Render**: write the texts",
+        "   Can be built together with slice 2.",
+        "2. **Post**: post the comment",
+        "   Can be built together with slice 1.",
+        "3. **Show**: draw it",
+      ].join("\n"),
+    ),
+    text,
+  );
+});
+
+test("renderPlan: the mark follows the title on the slice's line, also on a finished slice; an unmarked line is unchanged", () => {
+  const text = renderPlan(marked(), { issue: 114 });
+  assert.equal(
+    text,
+    [
+      "<!-- issuekit:record kind=plan -->",
+      "## 📋 PLAN — #114",
+      "",
+      "1. Render — Can be built together with slice 2.",
+      "2. Post — Can be built together with slice 1.",
+      "3. Show",
+    ].join("\n"),
+  );
+});
+
+test("checkDesignText: the marks count toward the whole Design limit, two-way; at the limit with marks passes, one line over is refused naming the limit", () => {
+  /** @param {number} k */
+  const slices = (k) =>
+    Array.from({ length: k }, (_, i) => ({
+      title: "t",
+      text: "x",
+      ...(i === 0 ? { together: [2] } : {}),
+    }));
+  assert.deepEqual(checkDesignText(lineset(), slices(27)), {});
+  assert.equal(
+    checkDesignText(lineset(), slices(28)).error,
+    "the rendered Design is 41 lines long, over the limit of 40: shorten the lines or the slices; nothing is cut.",
+  );
 });

@@ -118,7 +118,8 @@ g.WebSocket = class {
     wire.push(/** @type {object} */ (msg));
   }
 };
-const { isNoChange, answerKeys, missingAnswer, renderDesign } = await import("./design.js");
+const { isNoChange, answerKeys, missingAnswer, renderDesign, sliceBlock } =
+  await import("./design.js");
 after(() => {
   for (const k of KEYS) {
     if (had[k]) g[k] = prev[k];
@@ -376,4 +377,38 @@ void test("renderDesign: server text with <b> is text in the DOM, not an element
     d.all.some((n) => n.tagName === "b"),
     false,
   );
+});
+
+void test("sliceBlock: a marked slice shows its mark in plain words between its text and the answer control; an unmarked one renders as before", () => {
+  const control = /** @type {HTMLElement} */ (/** @type {unknown} */ (new Node("div")));
+  const parts = (/** @type {Node} */ b) => b.children.map((c) => [c.className, c.textContent]);
+  const plain = /** @type {Node} */ (/** @type {unknown} */ (sliceBlock(slice(2), true, control)));
+  assert.deepEqual(parts(plain), [
+    ["design-block-head", "2. Slice 2"],
+    ["design-text", "text 2"],
+    ["", ""],
+  ]);
+  const mark = /** @type {Node} */ (
+    /** @type {unknown} */ (sliceBlock({ ...slice(2), together: [3, 4] }, true, control))
+  );
+  assert.deepEqual(parts(mark), [
+    ["design-block-head", "2. Slice 2"],
+    ["design-text", "text 2"],
+    ["design-text muted", "Can be built together with slices 3 and 4."],
+    ["", ""],
+  ]);
+});
+
+void test("sliceBlock: of three payload slices only the marked one shows a mark; an empty together shows none", () => {
+  const control = /** @type {HTMLElement} */ (/** @type {unknown} */ (new Node("div")));
+  const rows = [{ ...slice(1), together: [] }, { ...slice(2), together: [3] }, slice(3)].map((s) =>
+    /** @type {Node} */ (/** @type {unknown} */ (sliceBlock(s, true, control))).children.map(
+      (c) => c.className,
+    ),
+  );
+  assert.deepEqual(rows, [
+    ["design-block-head", "design-text", ""],
+    ["design-block-head", "design-text", "design-text muted", ""],
+    ["design-block-head", "design-text", ""],
+  ]);
 });

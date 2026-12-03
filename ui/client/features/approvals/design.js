@@ -6,6 +6,7 @@ import { el } from "../../core/dom.js";
 import { send } from "../../core/websocket.js";
 import { isPending, pendingContent, setPendingContent, settle } from "./approvals.js";
 import { mountCard } from "./form.js";
+import { togetherOf, togetherWords } from "../../../lib/issue-texts.js";
 
 /** @typedef {import("../../../lib/types.js").DesignScreen} DesignScreen */
 /** @typedef {import("../../../lib/types.js").DesignAnswer} DesignAnswer */
@@ -75,6 +76,23 @@ function labelled(label, text) {
   return row;
 }
 
+/** One slice block: its title (numbered when there are `many`), its text, its `together` mark in
+ * the words of the Design comment when it has one, then the answer control. No slice is the bare
+ * heading "The whole design".
+ * @param {{ n: number, title: string, text: string, together?: number[] } | null} s
+ * @param {boolean} many @param {HTMLElement} control */
+export function sliceBlock(s, many, control) {
+  const block = el("div", "design-block");
+  if (s) {
+    block.append(el("div", "design-block-head", many ? `${s.n}. ${s.title}` : s.title));
+    block.append(el("div", "design-text", s.text));
+    const mark = togetherWords(togetherOf(s));
+    if (mark) block.append(el("div", "design-text muted", mark));
+  } else block.append(el("div", "design-block-head", "The whole design"));
+  block.append(control);
+  return block;
+}
+
 /** Screen "design": the eight lines, the slice blocks (or one pair for the whole design), the
  * loss block. Fills `blocks` with the element to mark per answer key and "loss".
  * @param {Extract<DesignScreen, { screen: "design" }>} input @param {HTMLElement} body
@@ -98,12 +116,9 @@ function drawDesign(input, body, draft, blocks, changed) {
   // control for the whole design under key "1"; no slice at all keeps the bare heading.
   (many ? slices : [slices[0] ?? null]).forEach((s) => {
     const key = many && s ? String(s.n) : "1";
-    const block = el("div", "design-block");
-    if (s) {
-      block.append(el("div", "design-block-head", many ? `${s.n}. ${s.title}` : s.title));
-      block.append(el("div", "design-text", s.text));
-    } else block.append(el("div", "design-block-head", "The whole design"));
-    block.append(
+    const block = sliceBlock(
+      s,
+      many,
       choice(opts, (v) => {
         answers[key] = v;
         block.classList.remove("invalid");

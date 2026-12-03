@@ -4,6 +4,7 @@
 import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { refuseQuestion } from "./question-gate.js";
+import { FORM_TOOL } from "../core/config.js";
 
 const FIELD = z.object({
   id: z.string().describe("Result key for this field (snake_case)"),
@@ -30,10 +31,10 @@ const FIELD = z.object({
 
 /**
  * @param {import("../../lib/types.js").WaitFor} waitFor
- * @param {string[]} formAgentQueue
+ * @param {import("../core/session-permissions.js").CallerQueue} callers
  * @param {import("../core/connection.js").LiveSession["log"]} log
  */
-export function makeFormTool(waitFor, formAgentQueue, log) {
+export function makeFormTool(waitFor, callers, log) {
   return tool(
     "form",
     "FOREGROUND ONLY. Show the user a form and BLOCK until they submit — so a backgrounded / " +
@@ -61,13 +62,13 @@ export function makeFormTool(waitFor, formAgentQueue, log) {
           "The issue this question is about; a question about an issue's work must name it.",
         ),
     },
-    async ({ issue, ...input }) => {
-      // canUseTool pushed this call's agent just before the handler ran (FIFO). Shifted before
-      // the gate so a refused form still consumes its entry and the queue stays in step.
-      const agent = formAgentQueue.shift() ?? "main";
+    async ({ issue, ...input }, extra) => {
+      // canUseTool stored this call's agent under its tool_use id (extra._meta). Taken before
+      // the gate so a refused form still consumes its entry.
+      const agent = callers.take(FORM_TOOL, extra);
       const refused = refuseQuestion({
         issue,
-        toolName: "mcp__ui__form",
+        toolName: FORM_TOOL,
         agent,
         question: input.title,
         log,

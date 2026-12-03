@@ -24,20 +24,20 @@ import { makePulseTool } from "./pulse-tool.js";
  * permission gate, so its approvals render as ordinary inline cards.
  * @param {{
  *   waitFor: Parameters<typeof makeFormTool>[0],
- *   formAgentQueue: Parameters<typeof makeFormTool>[1],
+ *   callers: Parameters<typeof makeFormTool>[1],
  *   send: Parameters<typeof makeTaskTool>[0],
  *   hermesPush: Parameters<typeof makeHermesTool>[1],
  *   disarm: Parameters<typeof makeAutonomousTool>[1],
  *   log: import("../core/connection.js").LiveSession["log"],
  * }} deps
  */
-export function buildUiServer({ waitFor, formAgentQueue, send, hermesPush, disarm, log }) {
+export function buildUiServer({ waitFor, callers, send, hermesPush, disarm, log }) {
   return createSdkMcpServer({
     name: "ui",
     version: "0.1.0",
     tools: [
-      makeFormTool(waitFor, formAgentQueue, log),
-      makeDesignTool(waitFor, log),
+      makeFormTool(waitFor, callers, log),
+      makeDesignTool(waitFor, log, callers),
       makeTaskTool(send),
       makeAskTool(send, log),
       makePromoteTool(send),

@@ -30,7 +30,7 @@ import { makeCheckLoop } from "../features/autonomous/autonomous-control.js";
 import { registerSession } from "../features/pulse/pulse-control.js";
 import { resolveSessionSkills } from "../features/skills/skills.js";
 import { trackMessage, settleAllBackground } from "./session-stream-tracker.js";
-import { makeCanUseTool } from "./session-permissions.js";
+import { makeCallerQueue, makeCanUseTool } from "./session-permissions.js";
 import { handleClientMessage } from "./session-client-messages.js";
 import { resolveSessionPlugins } from "./session-plugins.js";
 import { browserExtraArgs } from "./session-browser.js";
@@ -96,7 +96,7 @@ function orchestratorAppend(codexOn) {
 
 /**
  * Drive the Claude Code session and stream its messages to the browser.
- * @param {{ resumeId: string | null, inbox: ReturnType<typeof createInbox>, send: (obj: OutMsg) => void, canUseTool: import("@anthropic-ai/claude-agent-sdk").CanUseTool, abort: AbortController, waitFor: WaitFor, agentByTool: Map<string, string>, formAgentQueue: string[], session: SessionState, ls: LiveSession }} deps
+ * @param {{ resumeId: string | null, inbox: ReturnType<typeof createInbox>, send: (obj: OutMsg) => void, canUseTool: import("@anthropic-ai/claude-agent-sdk").CanUseTool, abort: AbortController, waitFor: WaitFor, agentByTool: Map<string, string>, callers: import("./session-permissions.js").CallerQueue, session: SessionState, ls: LiveSession }} deps
  */
 function runSession({
   resumeId,
@@ -106,7 +106,7 @@ function runSession({
   abort,
   waitFor,
   agentByTool,
-  formAgentQueue,
+  callers,
   session,
   ls,
 }) {
@@ -208,7 +208,7 @@ function runSession({
             mcpServers: {
               ui: buildUiServer({
                 waitFor,
-                formAgentQueue,
+                callers,
                 send,
                 hermesPush: inbox.push,
                 disarm: checkLoop.disarm,
@@ -320,8 +320,7 @@ export function handleConnection(ws, req) {
   const abort = new AbortController(); // tears the CLI down at teardown (NOT on a mere disconnect)
   /** @type {Map<string, string>} */
   const agentByTool = new Map(); // tool_use id -> agent label (main | subagent_type)
-  /** @type {string[]} */
-  const formAgentQueue = []; // FIFO: agent label per pending mcp__ui__form call
+  const callers = makeCallerQueue(); // agent label per allowed form/design call, per tool
   /** @type {LiveSession} */
   const ls = {
     id: resumeId,
@@ -351,7 +350,7 @@ export function handleConnection(ws, req) {
     waitFor,
     log,
     agentByTool,
-    formAgentQueue,
+    callers,
   });
 
   bindSocket(ws, ls);
@@ -363,7 +362,7 @@ export function handleConnection(ws, req) {
     abort,
     waitFor,
     agentByTool,
-    formAgentQueue,
+    callers,
     session,
     ls,
   });

@@ -47,10 +47,10 @@ Run the project's own commands, and know which is which:
 
 ## Design stops
 
-You, the main session, show both Design screens with `mcp__ui__design` (`op: "design"`, then
-`op: "findings"`); the `senior-analyst` has no screen tool. You pass `issue` to the Codex attack on
-the design, so its findings are saved for the second screen. `plugin/docs/flow/design.md` owns the
-rest.
+You dispatch the Design step in the foreground. You start it, wait for it and move the issue on.
+The `senior-analyst` asks the owner, shows both Design screens with `mcp__ui__design` and runs the
+Codex attack itself. You do not show a Design screen and you do not run that attack.
+`plugin/docs/flow/design.md` owns the rest.
 
 ## Commit gate
 
@@ -80,6 +80,7 @@ The `uat-runner` runs the proof; the lane lives in the `webapp-uat` skill.
   only `<path> — gate PASS|FAIL` (a SubagentStop hook enforces the short form); read the
   gate-first file directly, no summarizer hop.
 - The `product-owner` is foreground only (it round-trips `mcp__ui__form`).
+- The `senior-analyst` is foreground in the Design step (it round-trips `mcp__ui__form` and `mcp__ui__design`).
 - Commit is a serialized single step: never run it alongside a builder on the same tree.
 
 ## Self-improvement — domain specifics

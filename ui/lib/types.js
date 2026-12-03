@@ -130,7 +130,9 @@
  * @property {string} test - test and proof
  * @property {string} notDelivered - what the contract asked and this Design does not deliver, or "none"
  */
-/** @typedef {{ n: number, title: string, text: string, done: boolean }} DesignSlice */
+/** One slice of a Design. `together`: the numbers of the other slices it can be built together
+ * with, two-way, sorted, never empty; absent when none (as on a slice saved before the field).
+ * @typedef {{ n: number, title: string, text: string, together?: number[], done: boolean }} DesignSlice */
 /**
  * An approved Design, kept on the FlowState.
  * @typedef {object} DesignRecord
@@ -228,7 +230,7 @@
  * (its eight lines and its slices) or Codex's findings on it. The browser draws it; the agent only
  * fills the data.
  * @typedef {(
- *   | { screen: "design", issue: number | string, title: string, lines: Array<{ id: string, label: string, text: string }>, slices: Array<{ n: number, title: string, text: string }>, loss: boolean }
+ *   | { screen: "design", issue: number | string, title: string, lines: Array<{ id: string, label: string, text: string }>, slices: Array<{ n: number, title: string, text: string, together?: number[] }>, loss: boolean }
  *   | { screen: "findings", issue: number | string, title: string, findings: Array<{ id: string, serious: "must fix" | "should fix" | "small", wrong: string, happens: string, suggests: string, original: string }> }
  * )} DesignScreen */
 /** The owner's answer on a DesignScreen, sent as `payload.values` of a reply. Screen "design": one

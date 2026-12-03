@@ -1,10 +1,11 @@
 # Design
 
-Agent: `senior-analyst` writes it. Codex attacks it. Job: the technical shape, on the facts of the code.
+Agent: `senior-analyst`, foreground only (its questions pause for an answer). It writes the Design, asks the owner, shows both stops and runs the Codex attack itself. Codex attacks it. Job: the technical shape, on the facts of the code.
 The Design owns: the facts read, the files of the change, the path to production, the technical part of the proof, how it is rolled back, the slices.
 
 ## Do
 
+- `[judgment]` Ask the owner a technical question with `mcp__ui__form`: one question per round, your recommendation first, always with `issue: <N>`.
 - `[judgment]` Treat what Triage left as a starting guess. Open the cited files and verify. A Design that does not use the fix Triage found says so on the line where it differs, with the reason.
 - `[check]` Records before code. Cite only lines you opened.
 - `[judgment]` Can the code answer the question? Read the code, do not ask.
@@ -39,12 +40,20 @@ The slices are decided here and nowhere else.
 - `[judgment]` Check whether the work needs more than one slice. Write the slices on the Slices line, in the order they are built.
 - `[judgment]` Each slice has a title and a text: what it delivers and how it is verified.
 - `[judgment]` Every line that is not "no change" is delivered by a slice, the Deploy line included. The text of the slice names the lines it delivers. A line that no slice delivers is not built: add it to a slice, or write it on "Not delivered".
+- `[judgment]` Mark which slices can be built at the same time. A slice can carry `together`: the numbers of the other slices it can be built together with.
+- `[judgment]` Mark two slices together only when they change separate files and neither needs the other's result. No mark means the slice is built alone, in its order.
+- `[code]` The design tool refuses a `together` number that is not a slice of this Design, the slice's own number and a duplicate.
+- `[code]` The tool keeps the mark two-way: 2 with 3 means 3 with 2.
+- `[code]` The owner sees the mark on the design screen. The Design and Plan comments carry it.
 
 ## Stop 1: the owner approves the design
 
-The orchestrator shows it, not the analyst: the analyst has no screen tool. The project's settings cannot approve this stop.
+The analyst shows it. The orchestrator only starts the step and moves the issue on. The project's settings cannot approve this stop.
 
 - `[code]` Tool `mcp__ui__design`, `op: "design"`, with `issue`, `title`, the eight text lines and the slices. It refuses a Design with a line empty or with no slice, and an issue that is not at Design.
+- `[code]` The design tool allows the main session and the foreground `senior-analyst` only. A background run or another agent is refused.
+- `[code]` `op: "publish"` stays with the main session.
+- `[code]` One design screen per issue at a time, inside one running server. An answer to a screen older than the record is refused.
 - `[code]` One slice: the owner gives one answer for the whole design. More than one slice: one answer per slice. The Design is approved only when every slice is approved.
 - `[code]` "Not delivered" is not "none": the owner accepts that loss with an answer of its own, or the Design is not approved.
 - `[code]` The tool writes the approval on the flow task of the issue. An approval given in free text or through another tool writes nothing.
@@ -52,25 +61,25 @@ The orchestrator shows it, not the analyst: the analyst has no screen tool. The 
 - `[code]` A failed write is named in the tool's reply. `mcp__ui__design` with `{ op: "publish", issue: <N> }` writes them again.
 - `[code]` Limits: each of the eight lines at most 3 lines and 400 characters; a slice title 1 line and 80 characters; a slice text 3 lines and 400 characters; the whole Design 40 lines and 8000 characters. A text with `<!--` or `-->` is refused.
 - `[code]` A Design over a limit is refused before the approval screen. The refusal names the field and the limit.
-- `[judgment]` The answer "Change", or a closed screen, is not an approval. Rewrite the Design and show it again.
+- `[judgment]` The answer "Change", or a closed screen, is not an approval. The analyst rewrites the Design and shows it again, in the same run.
 
 ## The attack
 
-- `[code]` One attack by Codex on the approved design, before any code, through the Codex tool: the design text goes in its `design` field and the number of the issue in `issue`. With `issue`, the tool saves the findings for Stop 2.
+- `[code]` One attack by Codex on the approved design, before any code, through the Codex tool, run by the analyst: `kind: "adversarial-review"`, the design text in its `design` field and the number of the issue in `issue`. Without `issue` the call is refused for a sub-agent. With `issue`, the tool saves the findings for Stop 2.
 - `[code]` The tool refuses before it runs when the issue is not at Design, has no approved Design or was already attacked. A degraded run, or a text the tool cannot read, saves nothing and the receipt says so: run the attack again.
 - `[judgment]` A degraded result is not evidence: report it, do not use it.
 - `[judgment]` There is no second attack.
 
 ## Stop 2: the owner reads the findings
 
-The orchestrator shows them, with `mcp__ui__design`, `op: "findings"`.
+The analyst shows them, with `mcp__ui__design`, `op: "findings"`.
 
 - `[code]` The call carries `issue` and `findings`: one entry per saved finding, `{ id, wrong, happens, suggests }`. The ids are F1, F2, and so on, in the order of Codex's text. An attack with no findings takes no list.
 - `[judgment]` The three sentences are plain: `wrong` what is wrong, `happens` what would happen, `suggests` what Codex suggests.
 - `[code]` How serious a finding is comes from Codex's own grade and is set by the tool. The tool refuses a list with a saved finding missing, an unknown id or an empty sentence, and names the ids: correct the list and call again.
 - `[judgment]` A closed screen answers nothing: show the findings again.
 - `[judgment]` The owner answers each finding: "Change the design" or "Leave it". Nothing is applied before that.
-- `[judgment]` A finding answered "Change the design" → the analyst rewrites the Design, and the orchestrator shows it again at Stop 1 for a new approval.
+- `[judgment]` A finding answered "Change the design" → the analyst rewrites the Design and shows it again at Stop 1 for a new approval.
 - `[judgment]` No findings → the screen says so and the owner continues.
 
 ## Next

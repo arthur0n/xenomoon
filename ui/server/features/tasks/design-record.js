@@ -13,14 +13,14 @@
 /** @typedef {import("../../../lib/types.js").DesignAttack} DesignAttack */
 /** `issue`: the issue number the comments will carry, so the whole-text limit measures the
  * exact heading published (default 1).
- * @typedef {{ lines?: Partial<DesignLines>, slices?: Array<{ title?: string, text?: string }>,
+ * @typedef {{ lines?: Partial<DesignLines>, slices?: Array<{ title?: string, text?: string, together?: unknown }>,
  *   issue?: number | string }} DesignInput */
 /** @typedef {{ lines: DesignLines, slices: DesignSlice[] }} Design */
 /** @typedef {{ slices: Record<string, "approve" | "change">, loss?: "accept" }} DesignAnswer */
 /** @typedef {{ state?: FlowState, error?: string }} DesignResult */
 
 /** The eight text lines of the template, in order: their one home is ui/lib/issue-texts.js. */
-import { DESIGN_LINES, checkDesignText } from "../../../lib/issue-texts.js";
+import { DESIGN_LINES, checkDesignText, togetherOf } from "../../../lib/issue-texts.js";
 export { DESIGN_LINES };
 
 /** @param {unknown} v */
@@ -64,19 +64,76 @@ export function checkDesign(input) {
   /** @type {DesignSlice[]} */
   const slices = [];
   for (const [i, s] of raw.entries()) {
-    const n = i + 1;
-    const t = clean(s?.title);
-    const text = clean(s?.text);
-    if (!t || !text)
-      return {
-        error: `slice ${n} has no ${t ? "text" : "title"}: give slice ${n} both a title and a text.`,
-      };
-    slices.push({ n, title: t, text, done: false });
+    const one = checkSlice(s, i + 1, raw.length);
+    if (!one.slice) return { error: one.error };
+    slices.push(one.slice);
   }
   const size = checkDesignText(checked.lines, slices, { issue: input?.issue });
   if (size.error) return { error: size.error };
-  return { design: { lines: checked.lines, slices } };
+  return { design: { lines: checked.lines, slices: mirrorTogether(slices) } };
 }
+
+/**
+ * Slice `n` of a Design of `k` slices, checked: a title, a text and a valid `together`.
+ * @param {{ title?: unknown, text?: unknown, together?: unknown } | undefined} s @param {number} n
+ * @param {number} k @returns {{ slice?: DesignSlice, error?: string }} */
+function checkSlice(s, n, k) {
+  const t = clean(s?.title);
+  const text = clean(s?.text);
+  if (!t || !text)
+    return {
+      error: `slice ${n} has no ${t ? "text" : "title"}: give slice ${n} both a title and a text.`,
+    };
+  const together = checkTogether(s?.together, n, k);
+  if (!together.list) return { error: together.error };
+  return { slice: { n, title: t, text, together: together.list, done: false } };
+}
+
+/**
+ * The `together` list of slice `n` of a Design of `k` slices, checked: absent means none; every
+ * value a whole number that is another slice of this Design, once.
+ * @param {unknown} raw @param {number} n @param {number} k
+ * @returns {{ list?: number[], error?: string }} */
+function checkTogether(raw, n, k) {
+  if (raw === undefined || raw === null) return { list: [] };
+  const fix = `"together" lists the numbers of the other slices of this Design (1 to ${k}) that slice ${n} can be built together with.`;
+  if (!Array.isArray(raw))
+    return { error: `slice ${n} has a "together" that is not a list. ${fix}` };
+  /** @type {number[]} */
+  const list = [];
+  for (const v of /** @type {unknown[]} */ (raw)) {
+    const bad = wrongTogether(v, n, k, list);
+    if (bad)
+      return { error: `slice ${n} has a wrong "together": ${JSON.stringify(v)} ${bad}. ${fix}` };
+    list.push(/** @type {number} */ (v));
+  }
+  return { list };
+}
+
+/** Why `v` cannot be in the `together` list of slice `n` (of `k`) after `list`, or "".
+ * @param {unknown} v @param {number} n @param {number} k @param {number[]} list */
+function wrongTogether(v, n, k, list) {
+  if (typeof v !== "number" || !Number.isInteger(v)) return "is not a whole number";
+  if (v === n) return "is the slice's own number";
+  if (v < 1 || v > k) return "is not the number of a slice of this Design";
+  return list.includes(v) ? "is listed twice" : "";
+}
+
+/** Each `together` made two-way (slice 2 lists 3 → slice 3 lists 2) and sorted ascending; a
+ * slice with none carries no field, the same shape as a slice saved before the field existed.
+ * @param {DesignSlice[]} slices @returns {DesignSlice[]} */
+function mirrorTogether(slices) {
+  /** @type {Map<number, Set<number>>} */
+  const sets = new Map(slices.map((s) => [s.n, new Set(togetherOf(s))]));
+  for (const s of slices) for (const m of togetherOf(s)) sets.get(m)?.add(s.n);
+  return slices.map(({ together: _, ...s }) => {
+    const list = [...(sets.get(s.n) ?? [])].sort((a, b) => a - b);
+    return list.length > 0 ? { ...s, together: list } : s;
+  });
+}
+
+// The one reader of a slice's mark lives in ui/lib (the comment writers and the screen use it too).
+export { togetherOf };
 
 /**
  * The owner's approval of a Design, at Design only. Every slice must be answered
@@ -296,6 +353,21 @@ export function answerFindings(flow, answers, now) {
   for (const id of ids)
     stored[id] = { answer: /** @type {"change" | "leave"} */ (given[id]), at: now };
   return { state: { ...flow, attack: { ...flow.attack, answers: stored } } };
+}
+
+/**
+ * The fingerprint of the Design part of a flow record: what a Design or findings screen was
+ * shown against. It covers the approval (its `approvedAt`, new on every approval), the saved
+ * attack (its `at`) and every finding answer with its time. Two equal stamps mean no approval,
+ * attack or answer was written in between. Slice ticks (Build only) and comment ids are left out.
+ * @param {FlowState} flow @returns {string}
+ */
+export function designStamp(flow) {
+  const { design, attack } = flow;
+  return JSON.stringify({
+    approvedAt: design ? design.approvedAt : null,
+    attack: attack ? { at: attack.at, answers: attack.answers ?? {} } : null,
+  });
 }
 
 /**

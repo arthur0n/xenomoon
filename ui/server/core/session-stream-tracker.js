@@ -88,6 +88,54 @@ function sweepStragglers({ runningByTask, send }) {
 const targetByTool = new Map();
 const TARGET_CAP = 500;
 
+/** Where the agent that raised a call was started: "fg" (the main session, or a chain of
+ * foreground spawns from it), "bg" (a run_in_background spawn, or anything under one), "unknown"
+ * (its parent spawn was never seen). @typedef {"fg" | "bg" | "unknown"} Ancestry */
+
+// tool_use id → Ancestry of the agent that raised it: from its assistant message's
+// parent_tool_use_id (the Agent call that started it, sdk.d.ts SDKAssistantMessage). Same
+// module-level FIFO bound as targetByTool, for the same reason.
+/** @type {Map<string, Ancestry>} */
+const ancestryByTool = new Map();
+
+// Spawn id (an Agent/Task call, or any run_in_background call) → the Ancestry of the agent it
+// starts. Kept apart from the per-call cache above: a spawn's children can outnumber that bound,
+// and a child must still read its parent's ancestry. Spawns are few, so the bound is wide; an
+// evicted spawn reads "unknown", which the design gate refuses (fails closed).
+/** @type {Map<string, Ancestry>} */
+const spawnAncestry = new Map();
+const SPAWN_CAP = 10000;
+const SPAWN_TOOLS = new Set(["Agent", "Task"]);
+
+/** Drop the oldest entry of an insertion-ordered Map/Set once it passes its cap.
+ * @param {Map<string, unknown> | Set<string>} store */
+function evictOldest(store, cap = TARGET_CAP) {
+  if (store.size <= cap) return;
+  const oldest = store.keys().next().value;
+  if (oldest !== undefined) store.delete(oldest);
+}
+
+/** The ancestry of the agent that raised this tool call (read by the permission layer);
+ * "unknown" for a call this stream never saw. @param {string} toolUseId @returns {Ancestry} */
+export function ancestryOf(toolUseId) {
+  return ancestryByTool.get(toolUseId) ?? "unknown";
+}
+
+/** Whether the agent that raised this tool call was started in the background.
+ * @param {string} toolUseId */
+export function isBackgroundTool(toolUseId) {
+  return ancestryOf(toolUseId) === "bg";
+}
+
+/** The ancestry of an agent started by `parent`. No parent is the main session itself ("fg") only
+ * when the message names no sub-agent type; a sub-agent's message without a parent is "unknown".
+ * @param {string | null | undefined} parent @param {string | undefined} subagentType
+ * @returns {Ancestry} */
+function parentAncestry(parent, subagentType) {
+  if (!parent) return subagentType ? "unknown" : "fg";
+  return spawnAncestry.get(parent) ?? ancestryByTool.get(parent) ?? "unknown";
+}
+
 /** Remember a tool_use's denial-display target (path first, else the command).
  * @param {string} id
  * @param {{ file_path?: string, notebook_path?: string, command?: string } | undefined} inp */
@@ -95,26 +143,31 @@ function rememberTarget(id, inp) {
   const target = inp?.file_path ?? inp?.notebook_path ?? inp?.command;
   if (!target) return;
   targetByTool.set(id, String(target).slice(0, 160));
-  if (targetByTool.size > TARGET_CAP) {
-    const oldest = targetByTool.keys().next().value;
-    if (oldest !== undefined) targetByTool.delete(oldest);
-  }
+  evictOldest(targetByTool);
 }
 
 /** Record each tool_use → the agent that raised it (so canUseTool can label
- * concurrent approvals), its denial-display target, and note which spawns are
- * backgrounded.
+ * concurrent approvals), its denial-display target, whether that agent runs in the
+ * background, and note which spawns are backgrounded.
  * @param {import("@anthropic-ai/claude-agent-sdk").SDKAssistantMessage} message
  * @param {{ agentByTool: Map<string, string>, bgSpawns: Set<string> }} deps */
 function trackToolUses(message, { agentByTool, bgSpawns }) {
   const label = message.subagent_type ?? "main";
+  const parent = message.parent_tool_use_id;
+  const ancestry = parentAncestry(parent, message.subagent_type);
   for (const b of message.message?.content ?? []) {
     if (b.type === "tool_use" && b.id) {
       agentByTool.set(b.id, label);
+      ancestryByTool.set(b.id, ancestry);
+      evictOldest(ancestryByTool);
       const inp =
         /** @type {{ run_in_background?: boolean, file_path?: string, notebook_path?: string, command?: string } | undefined} */ (
           b.input
         );
+      if (inp?.run_in_background || SPAWN_TOOLS.has(b.name)) {
+        spawnAncestry.set(b.id, inp?.run_in_background ? "bg" : ancestry);
+        evictOldest(spawnAncestry, SPAWN_CAP);
+      }
       if (inp?.run_in_background) bgSpawns.add(b.id);
       rememberTarget(b.id, inp);
     }

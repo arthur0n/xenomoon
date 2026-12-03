@@ -33,7 +33,7 @@ grades against the same text.
 
 ## 1. Build one slice
 
-One slice at a time, in the Plan's order. In the right package, to the project's conventions, the
+One slice at a time, in the Plan's order. Another developer runs at the same time only when your brief says so and states a file scope separate from yours: stay inside your scope. In the right package, to the project's conventions, the
 smallest diff that does it, reusing the project's existing helpers.
 
 **Something is missing to deliver a line the Design already has** (a file it did not name, a step

@@ -1,6 +1,7 @@
 // Design tool (issue #113): shows the owner the fixed-shape Design screen and the screen of
 // Codex's findings on it, blocks until he answers, and writes his answers through the one
-// writer of the flow record (tasks-store.js writeFlowRecord). Main session only.
+// writer of the flow record (tasks-store.js writeFlowRecord). Called by the main session, or by
+// the Design agent in the foreground for the design and findings screens.
 import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { refuseQuestion } from "./question-gate.js";
@@ -13,6 +14,7 @@ import {
   approve,
   checkDesign,
   designReady,
+  designStamp,
   isLoss,
   setPublished,
 } from "../features/tasks/design-record.js";
@@ -30,7 +32,6 @@ import { DESIGN_TOOL, PROJECT_DIR } from "../core/config.js";
 /** @typedef {import("../features/tasks/design-publish.js").PublishResult} PublishResult */
 /** @typedef {(input: { issue: string, flow: FlowState }) => PublishResult} Publisher */
 
-const AGENT = "main";
 const TOOL_NAME = DESIGN_TOOL;
 
 /** @type {Readonly<Record<DesignFinding["severity"], "must fix" | "should fix" | "small">>} */
@@ -51,6 +52,47 @@ const defaultPublish = (input) => publishDesign({ ...input, projectDir: PROJECT_
 
 /** The publish line when both comments were written. */
 const PUBLISHED_LINE = "Design and Plan are on the issue.";
+
+/** The Design or findings screen waiting for the owner, per issue, in this server process. Both
+ * callers (main session, foreground Design agent) share it: one screen per issue at a time.
+ * @type {Map<string, "design" | "findings">} */
+const openScreens = new Map();
+
+/**
+ * Shows one screen of issue `key` and hands the reply to `answer`; refused, with no screen, while
+ * another screen of the same issue waits. The lock is released on every exit (answer, closed
+ * screen, thrown error).
+ * @param {string} key @param {"design" | "findings"} screen
+ * @param {() => Promise<Reply | undefined>} show @param {(reply: Reply | undefined) => Result} answer
+ * @returns {Promise<Result>} */
+async function oneScreen(key, screen, show, answer) {
+  const open = openScreens.get(key);
+  if (open)
+    return refuse(
+      `${screen} refused: the ${open} screen of #${key} is open and waits for the owner's answer. Wait for his answer to that screen, then call again.`,
+    );
+  openScreens.set(key, screen);
+  try {
+    return answer(await show());
+  } finally {
+    openScreens.delete(key);
+  }
+}
+
+/**
+ * Writes `write` into the issue's flow record only when its Design part still has the stamp
+ * the screen was shown with. The check runs on the record writeFlowRecord itself read, in the
+ * same synchronous update, so nothing written before it is overwritten unseen.
+ * @param {string} key @param {string} stamp @param {(flow: FlowState) => { state?: FlowState, error?: string }} write */
+function writeIfUnchanged(key, stamp, write) {
+  return writeFlowRecord(key, (flow) =>
+    designStamp(flow) === stamp
+      ? write(flow)
+      : {
+          error: `The Design record of #${key} changed while the screen was open (a newer approval, attack or finding answer was saved): nothing was written. Show the screen again.`,
+        },
+  );
+}
 
 /**
  * The open flow of the issue, else why not.
@@ -157,10 +199,10 @@ const changeText = (reply) => clean(reply?.values?.change);
 
 /**
  * Op "design": check the Design, show it, write the owner's approval.
- * @param {WaitFor} waitFor @param {Publisher} publish
- * @param {{ issue: string | number, title?: string, lines?: Record<string, string | undefined>, slices?: Array<{ title: string, text: string }> }} args
+ * @param {WaitFor} waitFor @param {Publisher} publish @param {string} agent the caller's label
+ * @param {{ issue: string | number, title?: string, lines?: Record<string, string | undefined>, slices?: Array<{ title: string, text: string, together?: number[] }> }} args
  * @returns {Promise<Result>} */
-async function showDesign(waitFor, publish, { issue, title, lines, slices }) {
+async function showDesign(waitFor, publish, agent, { issue, title, lines, slices }) {
   const at = flowAtDesign(issue, "design");
   if ("error" in at) return refuse(at.error);
   const checked = checkDesign({ lines, slices, issue: at.key });
@@ -172,19 +214,27 @@ async function showDesign(waitFor, publish, { issue, title, lines, slices }) {
     issue: at.key,
     title: clean(title) || `Design of #${at.key}`,
     lines: DESIGN_LINES.map(({ id, label }) => ({ id, label, text: design.lines[id] })),
-    slices: design.slices.map(({ n, title: t, text }) => ({ n, title: t, text })),
+    slices: design.slices.map(({ n, title: t, text, together }) =>
+      together ? { n, title: t, text, together: [...together] } : { n, title: t, text },
+    ),
     loss: isLoss(design.lines.notDelivered),
   };
-  const reply = await waitFor("design", { input, agent: AGENT });
-  return designReply(at.key, design, reply, publish);
+  const stamp = designStamp(at.flow);
+  return oneScreen(
+    at.key,
+    "design",
+    () => waitFor("design", { input, agent }),
+    (reply) => designReply(at.key, design, reply, publish, stamp),
+  );
 }
 
 /**
  * The owner's reply on the Design screen. Writes only on a complete all-"approve" answer.
  * On approval the Design and Plan comments are written AFTER the approval is saved.
  * @param {string} key @param {Design} design @param {Reply | undefined} reply
- * @param {Publisher} publish @returns {Result} */
-function designReply(key, design, reply, publish) {
+ * @param {Publisher} publish @param {string} stamp the record's designStamp when shown
+ * @returns {Result} */
+function designReply(key, design, reply, publish, stamp) {
   if (reply?.cancelled)
     return ok(
       `The owner closed the screen: the Design of #${key} is NOT approved. Show it again when he is back.`,
@@ -203,7 +253,7 @@ function designReply(key, design, reply, publish) {
   const answer = { slices: /** @type {Record<string, "approve">} */ (given) };
   if (reply?.values?.loss === "accept") Object.assign(answer, { loss: "accept" });
   const now = new Date().toISOString();
-  const res = writeFlowRecord(key, (flow) => approve(flow, design, answer, now));
+  const res = writeIfUnchanged(key, stamp, (flow) => approve(flow, design, answer, now));
   if ("error" in res) return refuse(res.error);
   const slices = design.slices.map((s) => `${s.n}. ${s.title}`).join("; ");
   const next = res.state.attack
@@ -239,10 +289,10 @@ function findingsMismatch(saved, given) {
 
 /**
  * Op "findings": show Codex's findings in plain words, write the owner's answer on each.
- * @param {WaitFor} waitFor
+ * @param {WaitFor} waitFor @param {string} agent the caller's label
  * @param {{ issue: string | number, title?: string, findings?: FindingInput[] }} args
  * @returns {Promise<Result>} */
-async function showFindings(waitFor, { issue, title, findings }) {
+async function showFindings(waitFor, agent, { issue, title, findings }) {
   const at = flowAtDesign(issue, "findings");
   if ("error" in at) return refuse(at.error);
   const attack = at.flow.attack;
@@ -270,15 +320,20 @@ async function showFindings(waitFor, { issue, title, findings }) {
       };
     }),
   };
-  const reply = await waitFor("design", { input, agent: AGENT });
-  return findingsReply(at.key, attack.findings, reply);
+  const stamp = designStamp(at.flow);
+  return oneScreen(
+    at.key,
+    "findings",
+    () => waitFor("design", { input, agent }),
+    (reply) => findingsReply(at.key, attack.findings, reply, stamp),
+  );
 }
 
 /**
  * The owner's reply on the findings screen. Writes only on a complete answer.
  * @param {string} key @param {DesignFinding[]} saved @param {Reply | undefined} reply
- * @returns {Result} */
-function findingsReply(key, saved, reply) {
+ * @param {string} stamp the record's designStamp when shown @returns {Result} */
+function findingsReply(key, saved, reply, stamp) {
   if (reply?.cancelled)
     return ok(
       `The owner closed the screen: the findings on #${key} are NOT answered. Show them again when he is back.`,
@@ -292,7 +347,7 @@ function findingsReply(key, saved, reply) {
       `The answer on the findings of #${key} was incomplete (every finding needs "change" or "leave"): nothing was written. Show the screen again.`,
     );
   const now = new Date().toISOString();
-  const res = writeFlowRecord(key, (flow) => answerFindings(flow, given, now));
+  const res = writeIfUnchanged(key, stamp, (flow) => answerFindings(flow, given, now));
   if ("error" in res) return refuse(res.error);
   const change = ids.filter((id) => given[id] === "change");
   const leave = ids.filter((id) => given[id] === "leave");
@@ -319,13 +374,16 @@ const LINES = z
   .describe('The eight text lines; each says what changes there, or "no change"');
 
 const DESCRIPTION =
-  "FOREGROUND, MAIN SESSION ONLY. Shows the owner an issue's technical Design, or Codex's " +
+  "Called by the main session, or by the Design agent in the foreground for the design and " +
+  "findings screens. Shows the owner an issue's technical Design, or Codex's " +
   "findings on it, on a fixed screen, and BLOCKS until he answers. The issue must have an open " +
   'flow task at the step "design". ' +
   'op "design": the Design has nine lines: eight texts (ui, api, server, db, external, deploy, ' +
   'test, notDelivered), each saying what changes there or "no change" (notDelivered: what the ' +
   'contract asked and this Design does not deliver, or "none"), and the slices. A slice is one ' +
-  "behaviour through every layer it needs; never a layer (UI, API) on its own. The owner " +
+  "behaviour through every layer it needs; never a layer (UI, API) on its own. A slice may " +
+  "carry together: the numbers of the other slices it can be built together with (one side is " +
+  "enough; the tool adds the other). The owner " +
   'answers "approve" or "change" per slice; when every slice is approved this tool writes the ' +
   "approval. The owner's approval is written by this tool only. " +
   'op "findings": after the Codex design attack is saved, send each saved finding id once with ' +
@@ -338,9 +396,11 @@ const DESCRIPTION =
 /**
  * @param {WaitFor} waitFor
  * @param {import("../core/connection.js").LiveSession["log"]} log
+ * @param {import("../core/session-permissions.js").CallerQueue} callers the label of each allowed
+ *   call, stored by canUseTool under its tool_use id (the form tool takes its own the same way)
  * @param {Publisher} [publish] writes the Design and Plan comments; default: the project's repo
  */
-export function makeDesignTool(waitFor, log, publish = defaultPublish) {
+export function makeDesignTool(waitFor, log, callers, publish = defaultPublish) {
   return tool(
     "design",
     DESCRIPTION,
@@ -352,7 +412,18 @@ export function makeDesignTool(waitFor, log, publish = defaultPublish) {
       title: z.string().optional().describe("Screen header, a few words"),
       lines: LINES.optional().describe('op "design" only'),
       slices: z
-        .array(z.object({ title: z.string(), text: z.string() }))
+        .array(
+          z.object({
+            title: z.string(),
+            text: z.string(),
+            together: z
+              .array(z.number())
+              .optional()
+              .describe(
+                "The numbers (1-based, by position) of the other slices this slice can be built together with",
+              ),
+          }),
+        )
         .optional()
         .describe('op "design" only: the slices in order; each one behaviour through its layers'),
       findings: z
@@ -367,19 +438,22 @@ export function makeDesignTool(waitFor, log, publish = defaultPublish) {
         .optional()
         .describe('op "findings" only: every finding of the saved attack, once'),
     },
-    async (args) => {
+    async (args, extra) => {
+      // Taken first, before any branch: a publish or a refused call consumes its own label (the
+      // one canUseTool stored under this call's tool_use id, read from extra._meta).
+      const agent = callers.take(TOOL_NAME, extra);
       if (args.op === "publish") return publishSaved(args.issue, publish);
       const refused = refuseQuestion({
         issue: args.issue,
         toolName: TOOL_NAME,
-        agent: AGENT,
+        agent,
         question: args.title ?? `design ${args.op}`,
         log,
       });
       if (refused) return refused;
       return args.op === "findings"
-        ? showFindings(waitFor, args)
-        : showDesign(waitFor, publish, args);
+        ? showFindings(waitFor, agent, args)
+        : showDesign(waitFor, publish, agent, args);
     },
   );
 }

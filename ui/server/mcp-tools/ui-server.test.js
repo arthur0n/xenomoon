@@ -15,6 +15,8 @@ after(() => {
 
 const { buildUiServer } = await import("./ui-server.js");
 const { DESIGN_TOOL } = await import("../core/config.js");
+const { CALLER_CAP, UNKNOWN_CALLER } = await import("../core/session-permissions.js");
+const { toolUseExtra } = await import("./design-tool-test-support.js");
 
 void test("buildUiServer registers a tool named design, served as mcp__ui__design", () => {
   const noop = () => undefined;
@@ -82,4 +84,153 @@ void test("exactly form, ask and tasks carry the always-load mark among all regi
 
 void test("DESIGN_TOOL is mcp__ui__design", () => {
   assert.equal(DESIGN_TOOL, "mcp__ui__design");
+});
+
+/** The production wiring of #111 row 1b: one caller store given to makeCanUseTool and
+ * buildUiServer, with the issue at its design stage. The ids of `analyst` are recorded through the
+ * real stream tracker as calls of a senior-analyst the main session started in the foreground.
+ * @param {Map<string, string>} agentByTool @param {string[]} analyst */
+async function wire(agentByTool, analyst) {
+  const { makeCallerQueue, makeCanUseTool } = await import("../core/session-permissions.js");
+  const { trackMessage } = await import("../core/session-stream-tracker.js");
+  const { makeTaskTool } = await import("./task-tool.js");
+  for (const to of [undefined, "direction", "contract", "design"])
+    await makeTaskTool(() => undefined).handler(
+      /** @type {any} */ ({ op: "flow", issue: 84, to, _by: "main" }),
+      {},
+    );
+  const noop = () => undefined;
+  const msg = (/** @type {string} */ id, /** @type {string | null} */ parent) =>
+    /** @type {import("@anthropic-ai/claude-agent-sdk").SDKMessage} */ (
+      /** @type {unknown} */ ({
+        type: "assistant",
+        parent_tool_use_id: parent,
+        subagent_type: parent ? "senior-analyst" : undefined,
+        message: { content: [{ type: "tool_use", id, name: "Agent", input: {} }] },
+      })
+    );
+  const deps = { agentByTool, bgSpawns: new Set(), bgBoard: new Map(), runningByTask: new Map() };
+  trackMessage(msg(`${analyst[0]}-spawn`, null), { ...deps, send: noop });
+  for (const id of analyst) trackMessage(msg(id, `${analyst[0]}-spawn`), { ...deps, send: noop });
+  const callers = makeCallerQueue();
+  /** @type {[string, string][]} */
+  const screens = [];
+  const waitFor = /** @type {import("../../lib/types.js").WaitFor} */ (
+    /** @type {unknown} */ (
+      async (/** @type {string} */ kind, /** @type {{ agent: string }} */ p) => {
+        screens.push([kind, p.agent]);
+        return { cancelled: true };
+      }
+    )
+  );
+  const canUse = makeCanUseTool({
+    session: /** @type {any} */ ({ policy: "ask", autonomousActive: false }),
+    sessionAllowed: new Set(),
+    waitFor,
+    log: noop,
+    agentByTool,
+    callers,
+  });
+  const server = buildUiServer(
+    /** @type {any} */ ({
+      waitFor,
+      callers,
+      send: noop,
+      hermesPush: noop,
+      disarm: noop,
+      log: noop,
+    }),
+  );
+  const opts = (/** @type {string} */ toolUseID) =>
+    /** @type {Parameters<typeof canUse>[2]} */ ({
+      toolUseID,
+      signal: new AbortController().signal,
+    });
+  return { canUse, server, screens, opts };
+}
+
+const DESIGN_INPUT = {
+  op: "design",
+  issue: 84,
+  lines: {
+    ui: "a",
+    api: "a",
+    server: "a",
+    db: "a",
+    external: "a",
+    deploy: "a",
+    test: "a",
+    notDelivered: "none",
+  },
+  slices: [{ title: "One", text: "do one" }],
+};
+
+// A form from the developer, then a design from the senior-analyst, both allowed; each handler
+// (registered tool, mcp.js `handler`) shows its screen with its own caller, never the other's.
+void test("buildUiServer: the design and form screens carry their own caller's label, never swapped", async () => {
+  const labels = new Map([
+    ["f1", "developer"],
+    ["d1", "senior-analyst"],
+  ]);
+  const { canUse, server, screens, opts } = await wire(labels, ["d1"]);
+  /** @typedef {{ handler: (args: unknown, extra: unknown) => Promise<unknown> }} Registered */
+  const tools = /** @type {{ instance: { _registeredTools: Record<string, Registered> } }} */ (
+    /** @type {unknown} */ (server)
+  ).instance._registeredTools;
+  const [designTool, formTool] = [tools.design, tools.form];
+  assert.ok(designTool && formTool);
+  const form = { title: "Pick", fields: [{ id: "a", label: "A", type: "text" }] };
+  assert.equal((await canUse("mcp__ui__form", form, opts("f1")))?.behavior, "allow");
+  assert.equal((await canUse(DESIGN_TOOL, DESIGN_INPUT, opts("d1")))?.behavior, "allow");
+  await designTool.handler(DESIGN_INPUT, toolUseExtra("d1"));
+  await formTool.handler(form, toolUseExtra("f1"));
+  assert.deepEqual(screens, [
+    ["design", "senior-analyst"],
+    ["form", "developer"],
+  ]);
+});
+
+// Codex finding 2, through the real MCP dispatch (client → tools/call → mcp.js validateToolInput →
+// handler): the analyst's call without issue is allowed by canUseTool, which stores its label, and
+// then rejected by schema before the handler runs. The main session's next valid call must still
+// show its screen as "main". The CLI names each call's tool_use in `_meta` (claudecode/toolUseId).
+void test("buildUiServer: a call rejected by schema leaves no label for the next caller's screen", async () => {
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+  const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
+  const { canUse, server, screens, opts } = await wire(new Map([["s1", "senior-analyst"]]), ["s1"]);
+  const bad = { op: "design" };
+  assert.equal((await canUse(DESIGN_TOOL, bad, opts("s1")))?.behavior, "allow");
+  assert.equal((await canUse(DESIGN_TOOL, DESIGN_INPUT, opts("m1")))?.behavior, "allow");
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  const mcp = /** @type {{ instance: { connect: (t: unknown) => Promise<void> } }} */ (
+    /** @type {unknown} */ (server)
+  ).instance;
+  await mcp.connect(serverSide);
+  const client = new Client({ name: "test", version: "0" });
+  await client.connect(clientSide);
+  const meta = (/** @type {string} */ id) => toolUseExtra(id)._meta;
+  const rejected = await client.callTool({ name: "design", arguments: bad, _meta: meta("s1") });
+  assert.equal(rejected.isError, true);
+  assert.match(JSON.stringify(rejected.content), /Input validation error/);
+  await client.callTool({ name: "design", arguments: DESIGN_INPUT, _meta: meta("m1") });
+  await client.close();
+  assert.deepEqual(screens, [["design", "main"]]);
+});
+
+// Codex re-check finding 2: a form allowed by canUseTool but not yet handled, then CALLER_CAP more
+// allowed forms with other ids; the cap evicts the first label. Its handler must show
+// UNKNOWN_CALLER: not "main", and not the label of another call.
+void test("buildUiServer: a form whose label the cap evicted shows unknown, never main or another's", async () => {
+  const labels = new Map([["f0", "designer"]]);
+  for (let i = 0; i < CALLER_CAP; i++) labels.set(`fx${i}`, "developer");
+  const { canUse, server, screens, opts } = await wire(labels, ["unused"]);
+  const form = { title: "Pick", fields: [{ id: "a", label: "A", type: "text" }] };
+  for (const id of labels.keys())
+    assert.equal((await canUse("mcp__ui__form", form, opts(id)))?.behavior, "allow");
+  const tools =
+    /** @type {{ instance: { _registeredTools: Record<string, { handler: (a: unknown, e: unknown) => Promise<unknown> }> } }} */ (
+      /** @type {unknown} */ (server)
+    ).instance._registeredTools;
+  await tools.form?.handler(form, toolUseExtra("f0"));
+  assert.deepEqual(screens, [["form", UNKNOWN_CALLER]]);
 });

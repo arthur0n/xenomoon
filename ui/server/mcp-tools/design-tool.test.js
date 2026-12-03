@@ -11,46 +11,18 @@ import path from "node:path";
 const scratch = mkdtempSync(path.join(tmpdir(), "xeno-designtool-"));
 process.env.GAME_DIR = scratch;
 const { makeDesignTool } = await import("./design-tool.js");
-const { makeTaskTool } = await import("./task-tool.js");
+const { makeCallerQueue } = await import("../core/session-permissions.js");
+const { DESIGN_TOOL } = await import("../core/config.js");
 const store = await import("../features/tasks/tasks-store.js");
-const { approve, checkDesign, saveAttack } = await import("../features/tasks/design-record.js");
+const { textOf, isError, moveTo, LINES, SLICES, atDesign, attacked, FINDINGS, say } =
+  await import("./design-tool-test-support.js");
+const { dispatched, toolUseExtra } = await import("./design-tool-test-support.js");
 
 beforeEach(() => {
   rmSync(path.join(scratch, ".xenomoon"), { recursive: true, force: true });
 });
 
-/** First text block of a tool result. @param {unknown} r @returns {string} */
-function textOf(r) {
-  return /** @type {{ content: { text?: string }[] }} */ (r).content[0]?.text ?? "";
-}
-/** @param {unknown} r @returns {boolean} */
-function isError(r) {
-  return /** @type {{ isError?: boolean }} */ (r).isError === true;
-}
 const tasksFile = () => readFileSync(path.join(scratch, ".xenomoon", "tasks.json"), "utf8");
-
-/** Move an issue with the real tasks tool, asserting no refusal.
- * @param {number} issue @param {string} [to] */
-async function moveTo(issue, to) {
-  const t = makeTaskTool(() => undefined);
-  const r = await t.handler(/** @type {any} */ ({ op: "flow", issue, to, _by: "main" }), {});
-  assert.ok(!isError(r), textOf(r));
-}
-
-const LINES = {
-  ui: "no change",
-  api: "no change",
-  server: "one function",
-  db: "no change",
-  external: "no change",
-  deploy: "no change",
-  test: "unit tests",
-  notDelivered: "none",
-};
-const SLICES = [
-  { title: "First", text: "do one" },
-  { title: "Second", text: "do two" },
-];
 
 /** @typedef {{ screen: string, loss?: boolean, lines: { id: string, label: string, text: string }[],
  *   slices: { n: number, title: string, text: string }[],
@@ -74,8 +46,9 @@ const PUBLISHED_OK = /** @type {Published} */ ({ ids: { design: "11", plan: "22"
 
 /** Design tool with a scripted owner reply, captured screens, a captured log and a fake
  * publisher (never gh) that records what it was asked to write.
- * @param {unknown} [reply] @param {Published | ((input: { issue: string, flow: import("../../lib/types.js").FlowState }) => Published)} [published] */
-function makeDesign(reply, published = PUBLISHED_OK) {
+ * @param {unknown} [reply] @param {Published | ((input: { issue: string, flow: import("../../lib/types.js").FlowState }) => Published)} [published]
+ * @param {import("../core/session-permissions.js").CallerQueue} [callers] */
+function makeDesign(reply, published = PUBLISHED_OK, callers = makeCallerQueue()) {
   /** @type {{ kind: string, payload: { input: Screen, agent: string } }[]} */
   const waits = [];
   /** @type {[string, Record<string, unknown>][]} */
@@ -93,13 +66,16 @@ function makeDesign(reply, published = PUBLISHED_OK) {
       (/** @type {string} */ dir, /** @type {Record<string, unknown>} */ obj) =>
         void logs.push([dir, obj])
     ),
+    callers,
     (input) => {
       publishes.push(input);
       return typeof published === "function" ? published(input) : published;
     },
   );
-  /** @param {Record<string, unknown>} input */
-  const call = (input) =>
+  let n = 0;
+  /** Calls the handler the way the dispatcher does. Without `id`, as the main session: its label
+   * is stored under a fresh id first. @param {Record<string, unknown>} input @param {string} [id] */
+  const call = (input, id) =>
     tool.handler(
       /** @type {any} */ ({
         title: undefined,
@@ -108,44 +84,11 @@ function makeDesign(reply, published = PUBLISHED_OK) {
         findings: undefined,
         ...input,
       }),
-      {},
+      id ? toolUseExtra(id) : dispatched(callers, DESIGN_TOOL, "main", `main-${++n}`),
     );
   return { call, waits, logs, publishes };
 }
 
-/** An issue at Design. @param {number} issue */
-async function atDesign(issue) {
-  await moveTo(issue);
-  await moveTo(issue, "direction");
-  await moveTo(issue, "contract");
-  await moveTo(issue, "design");
-}
-
-/** An issue at Design with an approved Design and a saved attack.
- * @param {number} issue @param {{ id: string, severity: "P0" | "P1" | "P2" | "P3", text: string }[]} findings */
-async function attacked(issue, findings) {
-  await atDesign(issue);
-  const checked = checkDesign({ lines: LINES, slices: SLICES });
-  assert.ok(checked.design, checked.error);
-  const design = checked.design;
-  const a = store.writeFlowRecord(issue, (f) =>
-    approve(f, design, { slices: { 1: "approve", 2: "approve" } }, "2026-11-28T10:00:00Z"),
-  );
-  assert.ok("state" in a, "error" in a ? a.error : "");
-  const s = store.writeFlowRecord(issue, (f) =>
-    saveAttack(f, /** @type {any} */ (findings), "2026-11-28T10:05:00Z"),
-  );
-  assert.ok("state" in s, "error" in s ? s.error : "");
-}
-
-const FINDINGS = [
-  { id: "F1", severity: /** @type {const} */ ("P0"), text: "orig one" },
-  { id: "F2", severity: /** @type {const} */ ("P1"), text: "orig two" },
-  { id: "F3", severity: /** @type {const} */ ("P2"), text: "orig three" },
-  { id: "F4", severity: /** @type {const} */ ("P3"), text: "orig four" },
-];
-/** @param {string} id */
-const say = (id) => ({ id, wrong: `w${id}`, happens: `h${id}`, suggests: `s${id}` });
 const ALL_SAID = FINDINGS.map((f) => say(f.id));
 const flowRecord = () => store.readTasks().find((x) => x.kind === "flow")?.flow;
 
@@ -557,4 +500,29 @@ void test("size: the check measures the issue's own heading: 8000 characters pas
 void test("gate: a non-numeric issue is refused, no screen", async () => {
   await atDesign(84);
   await assertRefused(makeDesign(), { ...DESIGN, issue: "abc" }, /./);
+});
+
+// #111 row 1b: the screens and the gate's log line carry the label canUseTool handed over.
+void test("caller: both screens and the gate log carry the caller's label; a publish takes its own", async () => {
+  await attacked(84, FINDINGS);
+  const callers = makeCallerQueue();
+  const d = makeDesign({ cancelled: true }, PUBLISHED_OK, callers);
+  callers.push(DESIGN_TOOL, "senior-analyst", "sa1");
+  callers.push(DESIGN_TOOL, "main", "m1");
+  callers.push(DESIGN_TOOL, "senior-analyst", "sa2");
+  await d.call(DESIGN, "sa1");
+  await d.call({ op: "publish", issue: 84 }, "m1");
+  await d.call(FIND, "sa2");
+  assert.deepEqual(
+    d.waits.map((w) => [w.payload.input.screen, w.payload.agent]),
+    [
+      ["design", "senior-analyst"],
+      ["findings", "senior-analyst"],
+    ],
+  );
+  for (const to of [undefined, "direction", "triage"]) await moveTo(85, to);
+  callers.push(DESIGN_TOOL, "senior-analyst", "sa3");
+  await d.call({ ...DESIGN, issue: 85 }, "sa3");
+  assert.equal(logOf(d).agent, "senior-analyst");
+  assert.deepEqual(callers.pending(DESIGN_TOOL), []);
 });

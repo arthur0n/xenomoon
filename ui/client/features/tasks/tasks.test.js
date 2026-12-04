@@ -328,3 +328,57 @@ void test("a flow row without a record and a non-flow row get no slice list", ()
   const notFlow = { ...plain, flow: flowWith([slice(1, "x", false)]).flow };
   assert.equal(rowOf(notFlow).querySelector(".task-slices"), null);
 });
+
+// #124 row 10: an option may be `{ label, meaning }`; its button shows the label and answers with it.
+void test("question: an object option's button shows its label and answers with it", () => {
+  /** @type {Task} */
+  const q = {
+    id: "t9",
+    title: "How far?",
+    owner: "user",
+    status: "pending",
+    kind: "question",
+    options: [{ label: "merged", meaning: "Merged into main." }],
+    created: "2026-12-04T00:00:00.000Z",
+  };
+  const pair = rowOf(q).querySelector(".task-answer-options")?.children[0];
+  const btn = pair?.children[0];
+  assert.equal(btn?.textContent, "merged");
+  // submitAnswer marks the row in the board list after sending: give it an empty list.
+  const doc = /** @type {{ getElementById: () => unknown }} */ (g.document);
+  const real = doc.getElementById;
+  doc.getElementById = () => new Node("div");
+  wire.length = 0;
+  try {
+    btn?.onclick?.();
+  } finally {
+    doc.getElementById = real;
+  }
+  assert.deepEqual(wire, [{ type: "task_update", op: "update", id: "t9", answer: "merged" }]);
+});
+
+// #124 row 11: the meaning is visible text under its button, in the small task-note style.
+void test("question: an object option's meaning is visible text under its button", () => {
+  /** @type {Task} */
+  const q = {
+    id: "t10",
+    title: "How far?",
+    owner: "user",
+    status: "pending",
+    kind: "question",
+    options: [{ label: "merged", meaning: "Merged into main." }, "plain"],
+    created: "2026-12-04T00:00:00.000Z",
+  };
+  const opts = rowOf(q).querySelector(".task-answer-options");
+  const [pair, plain] = opts?.children ?? [];
+  assert.equal(pair?.className, "task-answer-option");
+  assert.deepEqual(
+    pair?.children.map((c) => [c.className, c.textContent]),
+    [
+      ["btn", "merged"],
+      ["task-note", "Merged into main."],
+    ],
+  );
+  assert.equal(plain?.className, "btn");
+  assert.equal(plain?.textContent, "plain");
+});

@@ -7,6 +7,7 @@ import { send } from "../../core/websocket.js";
 import { subscribe, getState } from "../../core/store.js";
 import { reconcile } from "../../core/reconcile.js";
 import { agentColor, agentInitial, agentLabel, agentRole } from "../agents/agents.js";
+import { optionLabel } from "../../../lib/question-preset.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 
@@ -84,11 +85,20 @@ function buildAnswerBox(t) {
   if (t.options?.length) {
     const opts = el("div", "task-answer-options");
     for (const opt of t.options) {
-      const b = el("button", "btn", opt);
+      const label = optionLabel(opt);
+      const b = el("button", "btn", label);
       b.onclick = () => {
-        submitAnswer(t.id, opt);
+        submitAnswer(t.id, label);
       };
-      opts.append(b);
+      // An option's meaning is visible text under its button (#124), never a tooltip.
+      const meaning = typeof opt === "string" ? "" : (opt.meaning ?? "");
+      if (!meaning) {
+        opts.append(b);
+        continue;
+      }
+      const pair = el("div", "task-answer-option");
+      pair.append(b, el("div", "task-note", meaning));
+      opts.append(pair);
     }
     box.append(opts);
   }

@@ -4,7 +4,7 @@
 // new.js at the same two points the code ran before, so the order of effects relative to
 // setup.js, materialize, doctor and the integration prompts is unchanged:
 //   - prepareProject       — steps 0 to 1d (target + lock, starter, ignores, CLAUDE.md, library
-//                            stubs, branch model), before setup.js;
+//                            stubs, way of working), before setup.js;
 //   - seedProjectSettings  — step 6 (first-boot flag + policy block), after the integrations.
 // No readline, no questionnaire, no process.exit here: new.js keeps every decision and exit.
 import { existsSync, mkdirSync, cpSync, readFileSync, writeFileSync } from "node:fs";
@@ -17,6 +17,7 @@ import {
 } from "../core/domain-resolver.js";
 import { ensureIgnores } from "../core/project-side.js";
 import { hasProjectSetting, writeProjectSettings } from "../../lib/project-settings.js";
+import { readWaysOfWorking, writeWaysOfWorking } from "../../lib/ways-of-working.js";
 
 /**
  * Steps 0 to 1d of `forge new` for one project.
@@ -24,12 +25,12 @@ import { hasProjectSetting, writeProjectSettings } from "../../lib/project-setti
  *   target: string,
  *   domainName: string,
  *   DOMAIN: import("../core/domain-resolver.js").DomainDescriptor,
- *   branchModel: string,
+ *   waysOfWorking: import("../../lib/ways-of-working.js").WaysOfWorking | null,
  *   frameworkDir: string,
  * }} opts
  * @returns {void}
  */
-export function prepareProject({ target, domainName, DOMAIN, branchModel, frameworkDir }) {
+export function prepareProject({ target, domainName, DOMAIN, waysOfWorking, frameworkDir }) {
   // 0. Ensure the target exists. How the binding is remembered depends on the domain:
   //    - materialize domains (the kind a binary-backed engine needs; a deferred seam) write a
   //      project-owned lock, committed so it travels with the project (the
@@ -112,18 +113,35 @@ export function prepareProject({ target, domainName, DOMAIN, branchModel, framew
     console.log(`new: seeded project library stub → ${p}`);
   }
 
-  // 1d. Bake the branch model project-side — the runtime source of truth every session and
-  //     capability reads. Never overwritten on re-install: an existing file IS the human's
-  //     current choice (edit it, or re-run onboarding, to change the model as the project matures).
-  {
-    const modelFile = path.join(target, ".xenomoon", "branch-model");
-    if (existsSync(modelFile)) {
-      console.log(`new: ${modelFile} already set — keeping the existing branch model.`);
-    } else {
-      mkdirSync(path.dirname(modelFile), { recursive: true });
-      writeFileSync(modelFile, branchModel + "\n");
-      console.log(`new: branch model "${branchModel}" → ${modelFile}`);
-    }
+  // 1d. Record the way of working project-side (the waysOfWorking block of
+  //     .xenomoon/settings.json), through its one writer. Create-only: an existing valid block
+  //     IS the owner's current choice and is kept.
+  recordWaysOfWorking(target, waysOfWorking);
+}
+
+/**
+ * Write the block unless the project already records a valid one; every outcome is printed,
+ * except no block to write (new.js prints that one line).
+ * @param {string} target
+ * @param {import("../../lib/ways-of-working.js").WaysOfWorking | null} ways
+ * @returns {void}
+ */
+export function recordWaysOfWorking(target, ways) {
+  const existing = readWaysOfWorking(target);
+  if (existing) {
+    console.log(
+      `new: ${target} already records its way of working (${existing.way}) — keeping it.`,
+    );
+  } else if (!ways) {
+    // Nothing to write: new.js already printed the one "not recorded" line (no terminal).
+  } else if (writeWaysOfWorking(target, ways)) {
+    console.log(
+      `new: way of working "${ways.way}", main \`${ways.main}\`, go live "${ways.goLive}" → ${target}/.xenomoon/settings.json`,
+    );
+  } else {
+    console.warn(
+      `new: way of working could not be written to ${target}/.xenomoon/settings.json — the first session asks.`,
+    );
   }
 }
 

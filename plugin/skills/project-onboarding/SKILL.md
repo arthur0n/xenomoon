@@ -32,22 +32,15 @@ cannot pause for the interview that is half the point.
 4. **Stack commands**: read `package.json` scripts and map validate / build / test / smoke / e2e
    onto what the domain expects. Note the gaps plainly — no test script is a fact, not a failure.
 
-## Step 1b — the branch model
+## Step 1b — the way of working
 
-Read `<project>/.xenomoon/branch-model`: first line is the model, optional `prod=` / `dev=` lines
-override the defaults. Report it — or "none set" — in the inventory. It is confirmed or changed in
-the step-2 interview, as one `select` field:
+Read the `waysOfWorking` block in `<project>/.xenomoon/settings.json`. Report it — or "none
+recorded" — in the inventory. Its meaning is `plugin/docs/process/ways-of-working.md`.
 
-| model     | what it means                                                         |
-| --------- | --------------------------------------------------------------------- |
-| `trunk`   | work lands directly on the default branch (POC, early MVP)            |
-| `pr-main` | branch → PR → main; the branch dies at merge                          |
-| `staged`  | development is the default target; main is promotion-only and deploys |
-| `custom`  | the project has its own doctrine                                      |
-
-On a change, write the file — foreground and human-gated like every onboarding write. `custom`
-additionally lands the doctrine text in `.claude/library/branch-doctrine.md` with one pointer line
-in `CLAUDE.md`.
+Not recorded → ask the two setup questions with the ask tool, one after the other: `kind: "way"`,
+then `kind: "go-live"`. The tool writes the question and the options, and saves the answer; never
+write your own options or the settings file. Already recorded → the tool refuses the question:
+report the recorded value and ask nothing.
 
 ## Step 1c — the paid surface
 

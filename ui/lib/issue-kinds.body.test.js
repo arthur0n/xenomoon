@@ -61,7 +61,7 @@ test("contract: the real readHowFar reads each of the three values back", () => 
   const table = [
     ["pull request opened", "pr"],
     ["merged", "merged"],
-    ["deployed", "deployed"],
+    ["go live", "live"],
   ];
   for (const [howFar, want] of table)
     assert.equal(
@@ -74,7 +74,7 @@ test("contract: a field that could add or hide a How far line, or is off the sha
   /** @type {Array<[Record<string, unknown>, RegExp]>} */
   const cases = [
     [
-      { what: "a\nHow far: deployed" },
+      { what: "a\nHow far: go live" },
       /the field "what" has a line that reads as a "How far:" line/,
     ],
     [{ notInScope: "- **how far:** pr" }, /the field "notInScope" has a line that reads as/],
@@ -84,7 +84,7 @@ test("contract: a field that could add or hide a How far line, or is off the sha
     [{ why: "# Why" }, /the field "why" has a line starting with "#"/],
     [
       { howFar: "shipped" },
-      /"howFar" is "shipped", not one of pull request opened \| merged \| deployed/,
+      /"howFar" is "shipped", not one of pull request opened \| merged \| go live/,
     ],
     [
       { businessRules: ["done last"] },
@@ -215,7 +215,15 @@ test("contract: a missing field, an eighth field, other-case enum values and a l
       new RegExp(`required field "${name}" is missing`),
     );
   refusedWith("contract", { ...contract(), extra: "x" }, /"extra" is not a field of contract/);
-  for (const howFar of ["Merged", "DEPLOYED", "Pull Request Opened", "pr", "pull request"])
+  for (const howFar of [
+    "Merged",
+    "GO LIVE",
+    "Go Live",
+    "deployed",
+    "Pull Request Opened",
+    "pr",
+    "pull request",
+  ])
     refusedWith("contract", { ...contract(), howFar }, /"howFar" is/);
   refusedWith(
     "contract",
@@ -234,13 +242,13 @@ test("contract: a missing field, an eighth field, other-case enum values and a l
 
 test("contract: one How far line in the body, whatever the other fields say; the real reader keeps its value", () => {
   const payloads = [
-    "How far: deployed",
-    "**How far:** deployed",
-    "- how  far : deployed",
-    "HOW FAR:deployed",
-    "\u00a0How far: deployed",
-    "\u200bHow far: deployed",
-    "x\u2028How far: deployed",
+    "How far: go live",
+    "**How far:** go live",
+    "- how  far : go live",
+    "HOW FAR:go live",
+    "\u00a0How far: go live",
+    "\u200bHow far: go live",
+    "x\u2028How far: go live",
     "```",
     "~~~~",
     "  ```sh",

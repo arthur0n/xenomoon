@@ -21,13 +21,59 @@ import { readHowFar, howFarStop } from "./how-far.js";
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
 /** @typedef {import("./issuekit-lib.js").GhNode} GhNode */
+/** @typedef {import("./issuekit-push.js").Doctrine} Ways */
 
-/** @param {string} repo @param {Flags} flags @returns {string} */
-export function baseBranch(repo, flags) {
+// Branch names come only from the project's `waysOfWorking` block in `.xenomoon/settings.json`
+// (#124); `.issuekit.json` `base` and `prodBranch` are ignored.
+const NO_WAY =
+  "no way of working recorded: `.xenomoon/settings.json` has no valid `waysOfWorking` block. " +
+  "Answer the setup questions first (how a change reaches `main`: a push to `main`, a pull " +
+  "request into `main`, or a pull request into `develop` then `main`; and what happens after `main`)";
+
+/** The way of working of the repo issuekit runs in; a workspace child reads its parent's. */
+function waysHere() {
+  return branchDoctrine(run("git", ["rev-parse", "--show-toplevel"], { allowFail: true }).out);
+}
+
+/**
+ * The branch work starts from and pull requests go into: `--base`, else `develop` under
+ * `pr-into-develop`, else `main`. No block and no `--base` → throws, naming the setup questions.
+ * @param {Flags} flags @param {Ways} ways @returns {string} */
+export function prTarget(flags, ways) {
   if (flags.base) return String(flags.base);
-  if (cfgOf().base) return String(cfgOf().base);
-  return gh(["repo", "view", repo, "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"])
-    .out;
+  if (!ways) throw new Error(`${NO_WAY}, or pass --base <branch>.`);
+  return ways.dev;
+}
+
+/**
+ * `promote` merges `develop` into `main`, so it exists only under `pr-into-develop`; any other
+ * way, or no block, throws. `--from`/`--to` still override the two names.
+ * @param {Flags} flags @param {Ways} ways @returns {{ from: string, to: string }} */
+export function promoteLane(flags, ways) {
+  if (!ways) throw new Error(`promote: ${NO_WAY}.`);
+  if (ways.model !== "pr-into-develop")
+    throw new Error(
+      `promote merges \`develop\` into \`main\` and is used only when changes go through a pull ` +
+        `request into \`develop\`; this project's \`waysOfWorking\` is \`${ways.model}\`, where ` +
+        `changes reach \`${ways.prod}\` without it.`,
+    );
+  const from = str(flags.from) ?? ways.dev;
+  const to = str(flags.to) ?? ways.prod;
+  if (from === to) throw new Error(`promote: from and to are both \`${from}\``);
+  return { from, to };
+}
+
+/** The branches `branch prune` never deletes: the base, `main`, `develop`, the checked-out one.
+ * @param {NonNullable<Ways>} ways @param {string} base @param {string} current @returns {Set<string>} */
+export function pruneKeep(ways, base, current) {
+  return new Set([base, ways.prod, ways.dev, current].filter(Boolean));
+}
+
+/** The branch `deploy-check` reads: `--branch`, else `main` from the block, else the repo's
+ * default branch (`fallback`, called only then).
+ * @param {Flags} flags @param {Ways} ways @param {() => string} fallback @returns {string} */
+export function deployBranch(flags, ways, fallback) {
+  return str(flags.branch) ?? ways?.prod ?? fallback();
 }
 
 // branch <#>: create the issue's work branch SERVER-SIDE from base (no local checkout
@@ -38,7 +84,7 @@ export function cmdBranchNew(num, flags) {
   const issue = ghNode(["issue", "view", String(num), "-R", repo, "--json", "title"]);
   const prefix = str(flags.prefix) ?? cfgOf().branchPrefix ?? "fix";
   const name = `${prefix}/${num}-${slugify(issue.title ?? "")}`;
-  const base = baseBranch(repo, flags);
+  const base = prTarget(flags, waysHere());
   const sha = gh(["api", `repos/${repo}/git/ref/heads/${base}`, "-q", ".object.sha"]).out;
   const r = gh(
     ["api", `repos/${repo}/git/refs`, "-f", `ref=refs/heads/${name}`, "-f", `sha=${sha}`],
@@ -105,9 +151,9 @@ export function containedVerdict(name, base) {
 
 /** @param {string} name @param {Flags} flags */
 export function cmdBranchContained(name, flags) {
-  const repo = resolveRepo(flags);
+  resolveRepo(flags); // refuses at a workspace parent, as before
   if (!name) throw new Error("branch contained needs a branch name");
-  const base = baseBranch(repo, flags);
+  const base = prTarget(flags, waysHere());
   const v = containedVerdict(name, base);
   const cherry = run("git", ["cherry", `origin/${base}`, name], { allowFail: true }).out;
   console.log(`# containment of ${name} vs ${base} (content evidence, squash-safe)`);
@@ -128,17 +174,11 @@ export function cmdBranchContained(name, flags) {
 /** @param {Flags} flags */
 export function cmdBranchPrune(flags) {
   const repo = resolveRepo(flags);
-  const base = baseBranch(repo, flags);
-  const keep = new Set(
-    [
-      base,
-      cfgOf().prodBranch,
-      "main",
-      "master",
-      "development",
-      run("git", ["branch", "--show-current"], { allowFail: true }).out,
-    ].filter(Boolean),
-  );
+  const ways = waysHere();
+  if (!ways) throw new Error(`branch prune: ${NO_WAY}.`);
+  const base = prTarget(flags, ways);
+  const current = run("git", ["branch", "--show-current"], { allowFail: true }).out;
+  const keep = pruneKeep(ways, base, current);
   const branches = run("git", ["branch", "--format", "%(refname:short)"])
     .out.split("\n")
     .filter(Boolean)
@@ -169,7 +209,7 @@ export function cmdBranchPrune(flags) {
 export function cmdPrNew(num, flags) {
   const repo = resolveRepo(flags);
   const issue = ghNode(["issue", "view", String(num), "-R", repo, "--json", "title"]);
-  const base = baseBranch(repo, flags);
+  const base = prTarget(flags, waysHere());
   const prefix = str(flags.prefix) ?? cfgOf().branchPrefix ?? "fix";
   const head = str(flags.head) ?? `${prefix}/${num}-${slugify(issue.title ?? "")}`;
   // The PR needs a PUBLISHED branch with commits. Opening one against a missing or empty head
@@ -270,9 +310,10 @@ export function prGreenGate(repo, num) {
  * "How far" line against the move. Pure, so a test drives it without `gh`.
  * @param {{ move: import("./how-far.js").HowFarMove,
  *   issues: { num: string | number, readable: boolean, howFar: import("./how-far.js").HowFar }[],
- *   what?: string }} input `what` names the change in the no-issue flag (default "the change")
+ *   what?: string, main?: string }} input `what` names the change in the no-issue flag (default
+ *   "the change"); `main` is the project's main branch, named in a deploy stop
  * @returns {{ stops: string[], flags: string[] }} */
-export function contractStops({ move, issues, what = "the change" }) {
+export function contractStops({ move, issues, what = "the change", main }) {
   /** @type {string[]} */ const stops = [];
   /** @type {string[]} */ const flags = [];
   if (!issues.length) flags.push(`${what} cites no issue — nothing to check against a contract`);
@@ -283,7 +324,7 @@ export function contractStops({ move, issues, what = "the change" }) {
     else if (i.howFar === "none")
       flags.push(`${ref} has no "How far" line — not checked against a contract`);
     else {
-      const stop = howFarStop(i.howFar, move, ref);
+      const stop = howFarStop(i.howFar, move, ref, main);
       if (stop) stops.push(stop);
     }
   }
@@ -311,10 +352,10 @@ function refuseOnStops({ stops, flags }) {
   process.exit(1);
 }
 
-/** The deploy reading of push-check: true or cannot-be-told gates as deploy. @param {string} target */
-function moveInto(target) {
-  const top = run("git", ["rev-parse", "--show-toplevel"], { allowFail: true }).out;
-  return deployReaching(target, branchDoctrine(top)) !== false ? "deploy" : "merge";
+/** The deploy reading of push-check: true or cannot-be-told gates as deploy. @param {string} target
+ * @param {Ways} ways */
+function moveInto(target, ways) {
+  return deployReaching(target, ways) !== false ? "deploy" : "merge";
 }
 
 /** Issues a pull request cites: `Refs #N` (any case, several) in the body, `(#N)` in the title.
@@ -331,8 +372,10 @@ export function prCitedIssues(title, body) {
 function checkPrContract(repo, num) {
   const pr = ghNode(["pr", "view", String(num), "-R", repo, "--json", "title,body,baseRefName"]);
   const nums = prCitedIssues(pr.title ?? "", pr.body ?? "");
-  const move = moveInto(pr.baseRefName ?? "");
-  refuseOnStops(contractStops({ move, issues: readContracts(repo, nums), what: `PR #${num}` }));
+  const ways = waysHere();
+  const move = moveInto(pr.baseRefName ?? "", ways);
+  const issues = readContracts(repo, nums);
+  refuseOnStops(contractStops({ move, issues, what: `PR #${num}`, main: ways?.prod }));
 }
 
 /** The contract check of `promote` (always a deploy move); exits 1 on a stop.
@@ -364,7 +407,12 @@ function checkPromoteContract(repo, from, to) {
   });
   const what = `${from} → ${to}`;
   refuseOnStops(
-    contractStops({ move: "deploy", issues: readContracts(repo, citedIssues(subjects)), what }),
+    contractStops({
+      move: "deploy",
+      issues: readContracts(repo, citedIssues(subjects)),
+      what,
+      main: to,
+    }),
   );
 }
 
@@ -394,23 +442,13 @@ export function cmdPrMerge(num, flags) {
   );
 }
 
-// promote [--from A] [--to B]: server-side merge of the integration branch into prod
-// (gh api merges). Defaults: from=.issuekit.json base, to=prodBranch. ONE deterministic
-// call — replaces the "promote development to main" agent dispatch; touches nothing local.
+// promote [--from A] [--to B]: server-side merge of `develop` into `main` (gh api merges), only
+// under `pr-into-develop`; the names come from the `waysOfWorking` block. ONE deterministic
+// call — replaces the "merge develop into main" agent dispatch; touches nothing local.
 /** @param {Flags} flags */
 export function cmdPromote(flags) {
   const repo = resolveRepo(flags);
-  const from = str(flags.from) ?? cfgOf().base ?? "development";
-  const to =
-    str(flags.to) ??
-    cfgOf().prodBranch ??
-    String(
-      gh(["repo", "view", repo, "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"]).out,
-    );
-  if (!to || from === to)
-    throw new Error(
-      `promote: bad lane from=${from} to=${to || "?"} (set prodBranch in .issuekit.json or pass --to)`,
-    );
+  const { from, to } = promoteLane(flags, waysHere());
   checkPromoteContract(repo, from, to);
   const r = gh(["api", `repos/${repo}/merges`, "-f", `base=${to}`, "-f", `head=${from}`], {
     allowFail: true,
@@ -462,7 +500,12 @@ export function cmdDeployCheck(flags) {
     throw new Error(
       "deploy-check needs --workflow <file.yml> (or deployWorkflow in .issuekit.json)",
     );
-  const branch = str(flags.branch) ?? cfgOf().prodBranch ?? baseBranch(repo, flags);
+  const branch = deployBranch(
+    flags,
+    waysHere(),
+    () =>
+      gh(["repo", "view", repo, "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"]).out,
+  );
   const runs = ghNodes([
     "run",
     "list",

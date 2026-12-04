@@ -22,6 +22,7 @@ import {
   normalizeActionPolicy,
   readActionPolicy,
   readBrowserSettings,
+  readProjectSetting,
   readProjectSettings,
   resolveProjectDir,
   writeProjectSettings,
@@ -85,6 +86,16 @@ test("hasProjectSetting tells a present key (any value) from a missing one or a 
     assert.equal(hasProjectSetting(dir, "onboarded"), true);
     assert.equal(hasProjectSetting(dir, "policy"), true);
     assert.equal(hasProjectSetting(dir, "other"), false);
+  });
+});
+
+test("readProjectSetting returns one key's raw value, undefined when absent or inherited", () => {
+  withTmp((dir) => {
+    assert.equal(readProjectSetting(dir, "waysOfWorking"), undefined);
+    writeSettings(dir, JSON.stringify({ waysOfWorking: { way: "x" }, n: null }));
+    assert.deepEqual(readProjectSetting(dir, "waysOfWorking"), { way: "x" });
+    assert.equal(readProjectSetting(dir, "n"), null);
+    assert.equal(readProjectSetting(dir, "toString"), undefined);
   });
 });
 

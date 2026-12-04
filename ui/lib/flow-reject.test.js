@@ -201,3 +201,18 @@ test("CLI: a nested independent repo as <repo dir> moves nothing in the parent p
   assert.match(r.stdout, /not the project's repo/);
   assert.deepEqual(readFileSync(file), bytes);
 });
+
+test("a child repo of a workspace moves the task on the workspace root's board (#124)", async () => {
+  const { dir: root, file } = project(flowList("commit"));
+  const manifest = {
+    version: 1,
+    repos: [{ name: "acme-api", path: "acme-api", remote: "git@x:a/acme-api.git" }],
+  };
+  writeFileSync(path.join(root, ".xenomoon", "workspace.json"), JSON.stringify(manifest));
+  const child = path.join(root, "acme-api");
+  mkdirSync(path.join(child, ".xenomoon"), { recursive: true });
+  const res = await flowReject(child, 84, FP1, NOW);
+  assert.equal(res.written, true, res.line);
+  assert.equal(readTask(file).flow?.rejected, FP1);
+  assert.equal(existsSync(path.join(child, ".xenomoon", "tasks.json")), false);
+});

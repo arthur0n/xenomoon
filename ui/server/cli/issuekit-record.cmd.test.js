@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { cmdRecord } from "./issuekit-record.js";
+import { answerHowFar } from "./issuekit-record.fixture.js";
 import { cmdAttempt } from "./issuekit-attempt.js";
 import { parseObject } from "./issuekit-lib.js";
 import { markOf } from "../../lib/issue-texts.js";
@@ -178,7 +179,7 @@ test("replace (triage): the marked comment is found and PATCHed in place", () =>
 });
 
 test("body (contract): an original body is kept in the thread (first 4000 characters) before the body is replaced; a contract body is not kept", () => {
-  const dir = project();
+  const dir = answerHowFar(project(), "merged");
   const original = `## Symptom\nqa-verified: ${SHA}\n${"x".repeat(4100)}`;
   const fake = fakeGh({ body: original });
   const r = record("contract", contract, fake, dir);
@@ -209,7 +210,7 @@ test("body (contract): an original body is kept in the thread (first 4000 charac
 });
 
 test("body (contract): an intake body (issuekit's own, its mark last) is kept ONCE as the original, then replaced", () => {
-  const dir = project();
+  const dir = answerHowFar(project(), "merged");
   const intake = renderRecord("intake", { whatHappened: "the board drops slices" }, { issue: 7 });
   const fake = fakeGh({ body: intake });
   assert.equal(record("contract", contract, fake, dir).error, undefined);
@@ -373,7 +374,10 @@ test("contract: a HAND-WRITTEN body in the shape of a contract (the seven labels
     'Business rules: "r"',
   ].join("\n");
   const fake = fakeGh({ body: hand });
-  assert.equal(record("contract", contract, fake, project()).error, undefined);
+  assert.equal(
+    record("contract", contract, fake, answerHowFar(project(), "merged")).error,
+    undefined,
+  );
   const kept = fake.calls.filter((c) => c.args.includes("POST")).map(bodyOf);
   assert.equal(kept.length, 1, "the hand-written body is kept once");
   assert.ok(kept[0]?.startsWith(markOf("original")));
@@ -382,6 +386,9 @@ test("contract: a HAND-WRITTEN body in the shape of a contract (the seven labels
   const written = edit?.input ?? "";
   assert.ok(written.endsWith(`\n${markOf("contract")}`), "the contract carries its mark last");
   const again = fakeGh({ body: written });
-  assert.equal(record("contract", contract, again, project()).error, undefined);
+  assert.equal(
+    record("contract", contract, again, answerHowFar(project(), "merged")).error,
+    undefined,
+  );
   assert.equal(again.calls.filter((c) => c.args.includes("POST")).length, 0, "not kept");
 });

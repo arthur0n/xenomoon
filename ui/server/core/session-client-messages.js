@@ -51,7 +51,12 @@ function runPromotion(id, send) {
  * the orchestrator the moment the user replies — so the answer is delivered, not
  * polled (kills the "answered question left unread" stall). Same shape as a real
  * user message / Hermes findingsTurn. @param {Task} task @returns {SDKUserMessage} */
-function answerTurn(task) {
+export function answerTurn(task) {
+  // A setup preset's note is the outcome of this answer (tasks-store.js recordSetupAnswer).
+  const setup =
+    (task.preset === "way" || task.preset === "go-live") && task.note
+      ? `\n\nSetup: ${task.note}`
+      : "";
   return {
     type: "user",
     parent_tool_use_id: null,
@@ -61,7 +66,7 @@ function answerTurn(task) {
         {
           type: "text",
           text:
-            `[User answered question ${task.id} — "${task.title}"]\n\nAnswer: ${task.answer}\n\n` +
+            `[User answered question ${task.id} — "${task.title}"]\n\nAnswer: ${task.answer}${setup}\n\n` +
             "Act on this now: relay/apply it and move dependent work. (Already marked done on the board.)",
         },
       ],

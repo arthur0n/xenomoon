@@ -51,7 +51,7 @@ parent) is an error, not "no workspace": every reader stops and names the proble
 - `repoFor(ws, path)` (same file) — which child repo a path belongs to; `null` for the parent.
 - issuekit picks the child repo's GitHub repo from `remote` when run inside a child, instead of a
   `.issuekit.json` sitting at the parent; at the parent itself it stops and asks for a child or
-  `--repo`. A child without its own `.xenomoon/branch-model` reads the parent's.
+  `--repo`. A child without its own `waysOfWorking` block in `.xenomoon/settings.json` reads the parent's (`plugin/docs/process/ways-of-working.md`).
 - The installer (`new`) reads default branches and deploy workflows from the children, and prints
   every guess. Pulse marks its sweep degraded (children's PRs/issues are not swept yet); the epic
   tool says its store is local. The commit-label hook resolves `cd <child> && git commit`, or says

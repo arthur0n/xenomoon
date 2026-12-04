@@ -16,6 +16,7 @@ import {
   title as flowTitle,
 } from "./flow-machine.js";
 import { designReady, slicesFinished } from "./design-record.js";
+import { clampOptions } from "../../../lib/question-preset.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
@@ -33,7 +34,7 @@ function nextId(list) {
   return `t${max + 1}`;
 }
 
-/** @param {Task[]} list @param {{ title?: string, owner?: string, note?: string, status?: string, agent?: string, kind?: Task["kind"], options?: string[], answer?: string }} spec @param {string} now @returns {Task} */
+/** @param {Task[]} list @param {{ title?: string, owner?: string, note?: string, status?: string, agent?: string, kind?: Task["kind"], options?: unknown[], answer?: string }} spec @param {string} now @returns {Task} */
 export function makeTask(list, spec, now) {
   return {
     id: nextId(list),
@@ -50,9 +51,7 @@ export function makeTask(list, spec, now) {
     agent: spec.agent ? String(spec.agent).slice(0, 80) : undefined,
     // Async-question fields (mcp__ui__ask). Absent on ordinary tasks.
     ...(spec.kind === "question" || spec.kind === "objective" ? { kind: spec.kind } : {}),
-    ...(Array.isArray(spec.options) && spec.options.length
-      ? { options: spec.options.map((o) => String(o).slice(0, 120)).slice(0, 8) }
-      : {}),
+    ...(clampOptions(spec.options) ? { options: clampOptions(spec.options) } : {}),
     ...(spec.answer != null ? { answer: String(spec.answer).slice(0, 1000) } : {}),
     created: now,
   };

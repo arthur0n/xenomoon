@@ -296,9 +296,9 @@ export const shortHead = () => git(["rev-parse", "--short", "HEAD"]) || "no-git"
 export const nowIso = () => new Date().toISOString();
 
 // ── branch & PR conventions (the tool carries the convention; agents pass a number) ──
-// .issuekit.json keys: base (work-branch target; default = repo default branch),
-// branchPrefix (default "fix"), mergeMethod (squash|merge|rebase; default squash),
-// deployWorkflow + prodBranch (for deploy-check).
+// .issuekit.json keys: branchPrefix (default "fix"), mergeMethod (squash|merge|rebase; default
+// squash), deployWorkflow (for deploy-check). `base` and `prodBranch` are IGNORED: branch names
+// come only from the `waysOfWorking` block of `.xenomoon/settings.json` (#124).
 export const cfgOf = () => findConfig()?.cfg ?? {};
 
 /** @param {string} s */

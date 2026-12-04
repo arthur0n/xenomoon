@@ -22,11 +22,8 @@ jobs:
           node-version: 24
       - run: npm ci
       # The full local gate — tsc + eslint + structure + skills + agents + agnostic +
-      # contamination (as of the install-learn work, validate REALLY runs all of these) —
-      # plus the check-script tests; otherwise both live only in the bypassable husky hook.
+      # contamination, then the unit tests (npm test) and the onboarding check
+      # (npm run test:onboarding: exports the repo as a forker receives it, installs into
+      # a fixture project, asserts agents/skills/hook-merge and the godot-free payload).
+      # validate runs all of them, so this one step is the whole gate.
       - run: npm run validate
-      - run: npm test
-      # Exports the repo as a forker receives it (git archive of tracked files),
-      # installs into a fixture project, and asserts agents/skills/hook-merge —
-      # including the godot-free assertions (no engine payload ships).
-      - run: npm run test:onboarding

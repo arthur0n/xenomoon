@@ -79,8 +79,8 @@ export const TOP_LEVEL_PUSH_ASK =
  *     mutate the tree);
  *   - only the push lane (PUSH_AGENT) publishes, and it is a DIFFERENT agent from the one that
  *     authored the work — adversarial by design: verify, push when clean, FLAG problems, never fix;
- *   - a push that does NOT reach the deploy branch is the pipeline's routine work (opening a PR
- *     path under `pr-main`, feeding the dev branch under `staged`) and is allowed for the lane;
+ *   - a push that does NOT reach the deploy branch is the pipeline's routine work (a work branch
+ *     pushed for a pull request into `main`, or into `develop` under the develop way) and is allowed for the lane;
  *   - a push that reaches the deploy branch — or whose target cannot be named — is the
  *     consequential half, governed by `policy.push` (`ask` default, `allow` per-project opt-in).
  *

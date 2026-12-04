@@ -26,8 +26,21 @@ import {
   availableDomains,
 } from "../core/domain-resolver.js";
 import { installCapabilities } from "./install-capabilities.js";
-import { deploysOnPush, order, promptOpts, workspaceBranchFacts } from "./branch-model.js";
-import { loadWorkspace } from "../../lib/workspace.js";
+import {
+  deploysOnPush,
+  goLiveOrder,
+  goLivePromptOpts,
+  wayOrder,
+  wayPromptOpts,
+  workspaceBranchFacts,
+} from "./branch-model.js";
+import { projectBranchFacts } from "../../lib/git-branches.js";
+import {
+  developDefault,
+  installMain,
+  proposeWays,
+  readWaysOfWorking,
+} from "../../lib/ways-of-working.js";
 import { hasProjectSetting } from "../../lib/project-settings.js";
 import { prepareProject, seedProjectSettings } from "./prepare-project.js";
 import { pickList } from "./picklist.js";
@@ -165,56 +178,35 @@ if (listed) {
   if (why) refuse(why);
 }
 
-/** The project's own default branch — what "lands on main" actually means here — or null when
- * `dir` is not a readable repo (the caller decides, and says so).
- * @param {string} dir @returns {string | null} */
-function projectDefaultBranch(dir) {
-  for (const args of [
-    ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
-    ["rev-parse", "--abbrev-ref", "HEAD"],
-  ]) {
-    try {
-      const out = execFileSync("git", ["-C", dir, ...args], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      }).trim();
-      if (out) return out.replace(/^origin\//, "");
-    } catch {
-      /* not a repo, or no origin — try the next form */
-    }
-  }
-  return null;
-}
-
-/** Default branch + deploy-on-push workflows of the install target. A multi-repo workspace
- * parent (ui/lib/workspace.js) is not a repo: its facts come from the children, and every guess
- * is printed (probe #35 item 6) — a non-repo target no longer falls back to "main" silently.
- * @param {string} dir @returns {{ branch: string, deployWorkflows: string[] }} */
+/** VERIFIED default branch (null when git only allows a guess — never recorded, #124) +
+ * deploy-on-push workflows of the install target. A multi-repo workspace parent
+ * (ui/lib/workspace.js) is not a repo: its facts come from the children (probe #35 item 6).
+ * `branches` lists every branch name of the repo, or of all the children; `guess` is a hint only.
+ * @param {string} dir @returns {{ branch: string | null, guess: string, deployWorkflows: string[],
+ *   branches: string[], workspace: boolean }} */
 function branchFacts(dir) {
-  let ws;
+  let facts;
   try {
-    ws = loadWorkspace(dir);
+    facts = projectBranchFacts(dir);
   } catch (e) {
     console.error(`new: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);
   }
-  if (!ws) {
-    const own = projectDefaultBranch(dir);
-    if (!own)
-      console.warn(`new: ${dir} is not a readable git repo — assuming default branch "main".`);
-    const branch = own ?? "main";
-    return { branch, deployWorkflows: deploysOnPush(projectWorkflows(dir), branch) };
+  const { branch, guess, branches, workspace } = facts;
+  if (!workspace) {
+    if (!branch) console.warn(`new: ${facts.why}.`);
+    const deployWorkflows = branch ? deploysOnPush(projectWorkflows(dir), branch) : [];
+    return { branch, guess, deployWorkflows, branches, workspace: false };
   }
-  const facts = workspaceBranchFacts(
-    ws.repos.map((r) => ({
-      name: r.name,
-      branch: projectDefaultBranch(r.dir),
-      workflows: projectWorkflows(r.dir),
-    })),
-  );
-  console.log(`  Workspace parent: ${ws.repos.length} repos (${ws.file}).`);
-  for (const w of facts.warnings) console.warn(`new: workspace — ${w}`);
-  return { branch: facts.branch, deployWorkflows: facts.deployWorkflows };
+  const ws = workspaceBranchFacts({
+    guess,
+    warnings: workspace.warnings,
+    repos: workspace.repos.map((r) => ({ ...r, workflows: projectWorkflows(r.dir) })),
+  });
+  console.log(`  Workspace parent: ${workspace.repos.length} repos (${workspace.file}).`);
+  // ws.warnings adds a closing "no way of working is assumed" line; print the child facts only.
+  for (const w of workspace.warnings) console.warn(`new: workspace — ${w}`);
+  return { branch, guess, deployWorkflows: ws.deployWorkflows, branches, workspace: true };
 }
 
 /** The project's workflow files, as {name, text} — empty when it has none.
@@ -318,37 +310,78 @@ if (!(listed && installed)) {
   const why = portRefusal(Number(portAnswer), claimed);
   if (why) refuse(why);
 }
-// Branch model — the project's branch & merge convention, decided by the human here and
-// re-confirmable during onboarding. Written to <project>/.xenomoon/branch-model (the runtime
-// source every session reads); the install's .xenomoon.json gets no copy (#84). The options and
-// their ordering live in ./branch-model.js — asked as a picklist, ordered by what the PROJECT
-// does, because "land directly on main" is the wrong default on a repo that deploys from it.
-const { branch: defaultBranch, deployWorkflows } = branchFacts(target);
-const branchModels = order(deployWorkflows.length > 0);
-let branchModel = null;
-if (rl) {
-  const picked = await pickList(rl, {
-    ...promptOpts({ models: branchModels, branch: defaultBranch, deployWorkflows }),
-    label: "Branch model",
-  });
-  branchModel = picked.id;
-  if (!branchModel) {
-    console.error(
-      `new: pick 1-${branchModels.length} or a name (${branchModels.map((m) => m.id).join(", ")}) — got "${picked.answer.trim()}".`,
-    );
-    process.exit(1);
-  }
-}
-branchModel ??= branchModels[0]?.id ?? "trunk";
-// Non-interactive installs get the same evidence-based pick — but never silently, since nobody
-// saw the question. Announcing it is what makes it correctable.
-if (!rl)
-  console.log(
-    `new: branch model "${branchModel}"` +
-      (deployWorkflows.length > 0
-        ? ` — ${deployWorkflows.join(", ")} deploy on push to \`${defaultBranch}\`.`
-        : ` — nothing deploys from \`${defaultBranch}\`.`),
+// Way of working + go live — the two setup questions (ui/lib/ways-of-working.js SETUP_QUESTIONS),
+// asked here in that order, each ordered in ./branch-model.js by what the PROJECT does (the deploy
+// scan's proposal first, its workflows named). Recorded as the waysOfWorking block of
+// <project>/.xenomoon/settings.json (prepare-project.js step 1d). With nobody at the keyboard
+// nothing is recorded: the project's first Direction asks both, once (#124).
+const facts0 = branchFacts(target);
+const { branches } = facts0;
+let { branch: defaultBranch, deployWorkflows } = facts0;
+/** One setup picklist; an answer that names no option exits 1 before any write.
+ * @param {import("./branch-model.js").PromptParts} parts @param {string} label
+ * @returns {Promise<string>} */
+async function askSetup(parts, label) {
+  const picked = await pickList(/** @type {readline.Interface} */ (rl), { ...parts, label });
+  if (picked.id) return picked.id;
+  const ids = parts.items.map((i) => i.id);
+  return refuse(
+    `pick 1-${ids.length} or a name (${ids.join(", ")}) — got "${picked.answer.trim()}".`,
   );
+}
+/** Main branch when git verified none (a lone repo): asked with no default, the guess only a
+ * hint; an answer that names no branch of the repo is re-asked, the third exits 1 before any
+ * write. @returns {Promise<string>} */
+async function askMain() {
+  const r = /** @type {readline.Interface} */ (rl);
+  console.log(`  Branches: ${branches.join(", ")} (maybe "${facts0.guess}").`);
+  for (let i = 0; i < 3; i++) {
+    const answer = await r.question("Main branch (the one changes land on): ");
+    const main = installMain({ verified: null, answer, branches });
+    if (main) return main;
+    console.warn(`new: "${answer.trim()}" is not a branch of this repo — type one listed above.`);
+  }
+  return refuse("main branch not answered — no way of working recorded.");
+}
+const NOT_RECORDED =
+  "way of working and go live are not recorded; the project's first Direction asks the two setup questions once.";
+// No verified main and nothing to pick from (a workspace whose children disagree or are
+// unreadable, a folder with no branches): nothing is recorded, as without a terminal.
+const askable = !facts0.workspace && branches.length > 0;
+if (rl && !defaultBranch && askable) {
+  defaultBranch = await askMain();
+  deployWorkflows = deploysOnPush(projectWorkflows(target), defaultBranch);
+}
+/** @type {import("../../lib/ways-of-working.js").WaysOfWorking | null} */
+let waysOfWorking = null;
+if (rl && !defaultBranch) {
+  if (!readWaysOfWorking(target)) console.log(`new: default branch unknown — ${NOT_RECORDED}`);
+} else if (rl && defaultBranch) {
+  const deploys = deployWorkflows.length > 0;
+  const facts = { branch: defaultBranch, deployWorkflows };
+  const way = await askSetup(
+    wayPromptOpts({ options: wayOrder(deploys), ...facts }),
+    "Way of working",
+  );
+  const goLive = await askSetup(
+    goLivePromptOpts({ options: goLiveOrder(deploys), ...facts }),
+    "Go live",
+  );
+  let develop;
+  if (way === "pr-into-develop") {
+    const dflt = developDefault(branches, defaultBranch);
+    const ask = `Develop branch${dflt ? ` [empty = ${dflt}]` : ""}: `;
+    const answer = (await rl.question(ask)).trim();
+    develop = answer !== "" ? answer : (dflt ?? undefined);
+  }
+  waysOfWorking = proposeWays({ way, branch: defaultBranch, deployWorkflows, goLive, develop });
+  if (!waysOfWorking)
+    refuse(
+      `way of working not usable: branch "${defaultBranch}"${develop ? ` / develop "${develop}"` : ""} — letters, digits and / . _ - only, develop not main.`,
+    );
+} else if (!readWaysOfWorking(target)) {
+  console.log(`new: no terminal — ${NOT_RECORDED}`);
+}
 // Paid commands — the project's OWN spend surface, which no framework can know. The well-known
 // model endpoints are always gated (DEFAULT_SPEND_RE); what a project's `pnpm eval` or image-gen
 // script costs is a fact only its human has, and 2026-07-14 proved what an unasked one costs (a
@@ -411,9 +444,9 @@ if (!installed) {
 /** Run a child step, inheriting stdio so its output streams through. @param {string[]} args */
 const node = (...args) => execFileSync("node", args, { stdio: "inherit" });
 
-// 0-1d. Prepare the project: target + lock, starter, ignores, CLAUDE.md, library stubs, branch
-//      model (./prepare-project.js).
-prepareProject({ target, domainName, DOMAIN, branchModel, frameworkDir: FRAMEWORK_DIR });
+// 0-1d. Prepare the project: target + lock, starter, ignores, CLAUDE.md, library stubs, way of
+//      working (./prepare-project.js).
+prepareProject({ target, domainName, DOMAIN, waysOfWorking, frameworkDir: FRAMEWORK_DIR });
 
 // 2. There is no "project of the install" (#65): no root projectDir is written. The project is
 //    remembered in step 2c (the `projects` map) and the install registers itself in doctor (step 4).

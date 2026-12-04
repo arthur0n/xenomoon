@@ -160,7 +160,7 @@ export const BODY_KINDS = Object.freeze({
       field("doneWhen", "Done when", true, 6, 1200, { list: true }),
       field("notInScope", "Not in scope", true, 2, 400),
       field("howFar", "How far", true, 1, 19, {
-        values: ["pull request opened", "merged", "deployed"],
+        values: ["pull request opened", "merged", "go live"],
       }),
       field("proof", "Proof", true, 2, 400),
       field("businessRules", "Business rules", true, 5, 1000, {

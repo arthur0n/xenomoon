@@ -12,8 +12,9 @@
  * Node builtins only (same rule as branch-doctrine.js): issuekit, the hooks' node helpers and the
  * spine all load this, and none of them may drag in `config.js`.
  */
-import { readFileSync, existsSync, realpathSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
+import { realPathOr } from "./project-paths.js";
 
 export const WORKSPACE_FILE = path.join(".xenomoon", "workspace.json");
 
@@ -132,15 +133,24 @@ export function findWorkspace(start = process.cwd()) {
   }
 }
 
-/** Resolve symlinks where the path exists (macOS /var → /private/var), else leave it.
- * @param {string} p @returns {string} */
-function real(p) {
+/** The folder whose `.xenomoon/tasks.json` holds the owner's answers: the workspace root when
+ * `dir` is inside a workspace, else `dir`. The one resolver of the server's board (tasks-store),
+ * the contract's read (issuekit-record `boardFile`) and the edit gates' protection base. THROWS on
+ * an invalid manifest (loud, like `findWorkspace`); `lenient` returns `dir` instead — the gates
+ * still protect `dir` and must not fail open on a broken manifest.
+ * @param {string} dir @param {{ lenient?: boolean }} [opts] @returns {string} */
+export function ownerBoardDir(dir, { lenient = false } = {}) {
   try {
-    return realpathSync(p);
-  } catch {
-    return path.resolve(p);
+    return findWorkspace(dir)?.root ?? dir;
+  } catch (e) {
+    if (lenient) return dir;
+    throw e;
   }
 }
+
+/** Resolve symlinks where the path exists (macOS /var → /private/var), else `p` made absolute.
+ * @param {string} p @returns {string} */
+const real = (p) => realPathOr(p, (x) => path.resolve(x));
 
 /** Which child repo of the workspace `p` belongs to, or null (the parent itself, or outside).
  * @param {Workspace} ws @param {string} p @returns {(WorkspaceRepo & { dir: string }) | null} */

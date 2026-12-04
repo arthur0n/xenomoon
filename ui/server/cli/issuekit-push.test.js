@@ -24,7 +24,7 @@ const ISSUE = () => ({
   labels: ["qa:pass", "review:pass"],
   qa: lane("pass", "abc1234", "## 🧪 QA — PASS"),
   review: lane("pass", "abc1234", "## 🔎 REVIEW — pass"),
-  howFar: "deployed",
+  howFar: "live",
   pipeline: true,
 });
 
@@ -52,7 +52,7 @@ const facts = (over = {}) => ({
     headRel: "unknown",
     detail: "PR #7",
   },
-  doctrine: { model: "pr-main", prod: "main", dev: "development" },
+  doctrine: { model: "pr-into-main", prod: "main", dev: "main" },
   reaches: false,
   ...over,
 });
@@ -67,6 +67,14 @@ test("a dirty tree is a FLAG, never a STOP — and it is reported as untouched",
   const v = pushGateVerdict(facts({ dirty: [" M a.ts", "?? b.md"] }));
   assert.deepEqual(v.stops, []);
   assert.match(v.flags[0] ?? "", /DIRTY — 2 uncommitted entries, UNTOUCHED/);
+});
+
+test("no waysOfWorking block is a FLAG in Git terms, naming the settings file", () => {
+  const v = pushGateVerdict(facts({ doctrine: null, reaches: null }));
+  const flag = v.flags.find((f) => f.startsWith("no way of working")) ?? "";
+  assert.match(flag, /`waysOfWorking` block in `\.xenomoon\/settings\.json`/);
+  assert.match(flag, /gates as a push to `main`/);
+  assert.doesNotMatch(v.flags.join("\n"), /branch-model|trunk|pr-main|staged/);
 });
 
 test("no upstream STOPs unless the brief set it", () => {
@@ -395,8 +403,8 @@ test("fetchedRange: a stale local ref of a deleted remote branch is not used for
 
 const DEPLOY = /** @type {const} */ ({ reaches: true });
 
-test("how far: a deploy push passes only on deployed", () => {
-  const v = pushGateVerdict(facts({ ...DEPLOY, issues: [{ ...ISSUE(), howFar: "deployed" }] }));
+test("how far: a push that lands on main passes only on go live", () => {
+  const v = pushGateVerdict(facts({ ...DEPLOY, issues: [{ ...ISSUE(), howFar: "live" }] }));
   assert.deepEqual(v.stops, []);
   assert.deepEqual(v.flags, []);
 });
@@ -407,10 +415,16 @@ test("how far: merged, pr and unclear STOP a deploy push, naming the issue", () 
     assert.equal(v.stops.length, 1, howFar);
     assert.match(
       v.stops[0] ?? "",
-      /^Issue #42 .*so deploy is past what the owner allowed: the issue stays at state Ready/,
+      /^Issue #42 .*so landing on `main` \(go live\) is past what the owner allowed: the issue stays at state Ready/,
       howFar,
     );
   }
+});
+
+test("how far: the deploy stop names the project's main branch from the block", () => {
+  const doctrine = { model: /** @type {const} */ ("pr-into-main"), prod: "production", dev: "production" }; // prettier-ignore
+  const v = pushGateVerdict(facts({ ...DEPLOY, doctrine, issues: [{ ...ISSUE(), howFar: "merged" }] })); // prettier-ignore
+  assert.match(v.stops[0] ?? "", /^Issue #42 has "How far: merged", so landing on `production` \(go live\) is past/); // prettier-ignore
 });
 
 test("how far: no line STOPs when the issue shows pipeline state, FLAGs when it does not", () => {
@@ -418,7 +432,10 @@ test("how far: no line STOPs when the issue shows pipeline state, FLAGs when it 
     facts({ ...DEPLOY, issues: [{ ...ISSUE(), howFar: "none", pipeline: true }] }),
   );
   assert.equal(stopped.stops.length, 1);
-  assert.match(stopped.stops[0] ?? "", /Issue #42 has no "How far" line, so deploy is past/);
+  assert.match(
+    stopped.stops[0] ?? "",
+    /Issue #42 has no "How far" line, so landing on `main` \(go live\) is past/,
+  );
   const flagged = pushGateVerdict(
     facts({ ...DEPLOY, issues: [{ ...ISSUE(), howFar: "none", pipeline: false }] }),
   );
@@ -430,18 +447,21 @@ test("how far: a target that cannot be told gates as deploy; a work branch is no
   const merged = [{ ...ISSUE(), howFar: /** @type {const} */ ("merged") }];
   const unsure = pushGateVerdict(facts({ reaches: null, issues: merged }));
   assert.equal(unsure.stops.length, 1);
-  assert.match(unsure.stops[0] ?? "", /Issue #42 has "How far: merged", so deploy is past/);
+  assert.match(
+    unsure.stops[0] ?? "",
+    /Issue #42 has "How far: merged", so landing on `main` \(go live\) is past/,
+  );
   const work = pushGateVerdict(facts({ reaches: false, issues: merged }));
   assert.deepEqual(work.stops, []);
   assert.deepEqual(work.flags, []);
 });
 
-test("how far: of two issues only the one short of deployed STOPs, and an unreadable one keeps its own stop", () => {
+test("how far: of two issues only the one short of go live STOPs, and an unreadable one keeps its own stop", () => {
   const two = pushGateVerdict(
     facts({
       ...DEPLOY,
       issues: [
-        { ...ISSUE(), num: "1", howFar: "deployed" },
+        { ...ISSUE(), num: "1", howFar: "live" },
         { ...ISSUE(), num: "2", howFar: "merged" },
       ],
     }),

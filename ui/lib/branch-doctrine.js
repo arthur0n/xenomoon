@@ -1,72 +1,43 @@
-/** The branch-model file, read for GATING — shared by the permission layer and the PreToolUse hook.
- *
- * `<project>/.xenomoon/branch-model` is the human's setup-time choice (see
- * `ui/server/cli/branch-model.js`): line 1 = the model, optional `prod=`/`dev=` lines override the
- * `main`/`development` defaults. `config.js getBranchModelBlock()` renders it as session prose;
- * THIS reader gives the gates the same three facts, because the routine/consequential line for a
- * push is drawn by that choice — a work-branch push under `pr-main` is pipeline routine, a push
- * that reaches `prod` is the consequential half.
- *
- * The gates only ever use the model to RELAX (open routine pushes that used to be hard-denied),
- * never to tighten — so `custom` and an absent file return null, and null means every push gates:
- * the safe fallback, and exactly how older installs behaved.
- *
- * Node builtins only, same rule as `migrations.js`: the hook loads this directly and must not drag
- * in `config.js`, whose import triggers a load-time domain probe.
- */
-import { readFileSync } from "node:fs";
-import path from "node:path";
+// The project's way of working, read for GATING by the permission layer and the PreToolUse hook.
+// It reads only through ways-of-working.js (the `waysOfWorking` block, #124) and only RELAXES:
+// a push to a branch that is not main, a branch created under a pull-request way. A missing or
+// invalid block gives null, and null gates every push and every branch creation. Node builtins +
+// ui/lib pure modules only: the hook imports this file, so never `ui/server/core/config.js`.
+import { readWaysOfWorking, landsOnMain } from "./ways-of-working.js";
 
 /**
- * The project's branch doctrine as the gates need it, or null when it cannot draw a line
- * (`custom` model, absent/unreadable file, empty projectDir) — null gates every push.
+ * The project's way of working as the gates need it, or null when no line can be drawn (no block,
+ * an invalid block, empty projectDir); null gates every push. `dev` is the branch pull requests
+ * go into: `develop` under `pr-into-develop`, main otherwise.
  * @param {string} projectDir
- * @returns {{ model: "pr-main" | "trunk" | "staged", prod: string, dev: string } | null} */
+ * @returns {{ model: import("./ways-of-working.js").Way, prod: string, dev: string } | null} */
 export function readBranchModel(projectDir) {
-  if (!projectDir) return null;
-  let raw;
-  try {
-    raw = readFileSync(path.join(projectDir, ".xenomoon", "branch-model"), "utf8");
-  } catch {
-    return null;
-  }
-  const lines = raw
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean);
-  const model = lines[0] ?? "";
-  if (model !== "pr-main" && model !== "trunk" && model !== "staged") return null;
-  // Same parse as config.js getBranchModelBlock(): a `prod=`/`dev=` line with a value overrides.
-  /** @param {string} prefix @param {string} fallback @returns {string} */
-  const branch = (prefix, fallback) =>
-    lines.find((l) => l.startsWith(prefix) && l.length > prefix.length)?.slice(prefix.length) ??
-    fallback;
-  return { model, prod: branch("prod=", "main"), dev: branch("dev=", "development") };
+  const ways = readWaysOfWorking(projectDir);
+  if (!ways) return null;
+  return { model: ways.way, prod: ways.main, dev: ways.develop ?? ways.main };
 }
 
 /**
- * Does the project's branch model SANCTION creating work branches? Under `pr-main` and `staged`
- * the convention IS "work happens on short-lived branches" — creating one follows the setup-time
- * decision, and asking again second-guesses the human's own standing answer (live bite
- * 2026-08-21: the pipeline asked for consent to create the feature branch its model prescribes).
- * `trunk` keeps no work branches, so a creation there is a DEVIATION worth its prompt; `custom`
- * and an absent file give no convention to check against, so they gate too.
+ * Does the way of working SANCTION creating branches? Under `pr-into-main` and `pr-into-develop`
+ * each change goes on its own branch, so creating one follows the owner's setup answer and never
+ * asks. `push-to-main` keeps no branches, so a creation there is a deviation worth its prompt; no
+ * recorded way gives nothing to check against, so it gates too.
  * @param {ReturnType<typeof readBranchModel>} doctrine
  * @returns {boolean} */
 export function branchCreationRoutine(doctrine) {
-  return !!doctrine && (doctrine.model === "pr-main" || doctrine.model === "staged");
+  return !!doctrine && (doctrine.model === "pr-into-main" || doctrine.model === "pr-into-develop");
 }
 
 /**
- * Does this push reach the deploy branch? Three answers:
+ * Does this push land on main? Three answers:
  *   false — the command is the ROUTINE shape (`git push <remote> <branch>`, see
- *           `routinePushTarget`) and its branch is not `prod`: the pipeline's daily publish.
- *   true  — the routine shape targeting `prod`: this one ships.
- *   null  — no line can be drawn (no model, or not the routine shape): gates like true.
+ *           `routinePushTarget`) and its branch is not main: the pipeline's daily publish.
+ *   true  — the routine shape targeting main.
+ *   null  — no line can be drawn (no way recorded, or not the routine shape): gates like true.
  * @param {string | null} target `routinePushTarget(cmd)`
  * @param {ReturnType<typeof readBranchModel>} doctrine
  * @returns {boolean | null} */
 export function deployReaching(target, doctrine) {
-  if (!doctrine || target === null) return null;
-  return target === doctrine.prod;
+  if (!doctrine) return null;
+  return landsOnMain(target, { way: doctrine.model, main: doctrine.prod, goLive: "none" });
 }

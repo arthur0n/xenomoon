@@ -27,6 +27,8 @@ import {
   branchCreationRoutine,
 } from "../../lib/branch-doctrine.js";
 import { migrationsPending } from "../../lib/migrations.js";
+import { protectedStateFile, protectedStateDeny } from "../../lib/project-paths.js";
+import { ownerBoardDir } from "../../lib/workspace.js";
 import {
   TASK_TOOL,
   ASK_TOOL,
@@ -323,17 +325,17 @@ export function classifyConsequential(cmd, policy, agent) {
   // A raw issue write: refused for every agent (main and sub-agents alike), issuekit named.
   const issueWrite = isRawIssueWrite(cmd);
   if (issueWrite) denials.push(rawIssueWriteDeny(issueWrite, ISSUEKIT));
-  // The setup-time branch model, read once per classification — it draws the routine line for
-  // both push (deploy-reaching?) and branch creation (does the convention sanction it?).
+  // The way of working (`.xenomoon/settings.json` `waysOfWorking`), read once per classification:
+  // it draws the routine line for both push (lands on main?) and branch creation (sanctioned?).
   const doctrine = readBranchModel(PROJECT_DIR);
   let pushDenied = false;
 
   if (PUSH_RE.test(cmd)) {
     // Exactly one lane publishes. This surface knows the caller by name, so the decision is
-    // three-way: the push lane rides the branch model + policy.push, the main loop gets the
-    // routing deny (dispatch the stage), every other lane gets the report-ready deny. The
-    // branch model (the setup choice) draws routine vs deploy-reaching — fail-closed: only the
-    // strict routine shape targeting a non-prod branch is routine.
+    // three-way: the push lane rides the way of working + policy.push, the main loop gets the
+    // routing deny (dispatch the stage), every other lane gets the report-ready deny. The way of
+    // working (the owner's setup answer) draws routine vs lands-on-main — fail-closed: only the
+    // strict routine shape targeting a branch other than main is routine.
     const reaches = deployReaching(routinePushTarget(cmd), doctrine);
     const d = pushDecision(agent, isSubagent, policy.push, reaches);
     if (d.verdict === "deny") {
@@ -400,10 +402,11 @@ export function classifyConsequential(cmd, policy, agent) {
   return { denials, questions, kinds };
 }
 
-/** The branch-creation question — asked only for DEVIATIONS. The model is the standing answer
- * (live bite 2026-08-21): under pr-main/staged, creating a work branch FOLLOWS the convention the
- * human chose at setup, so it never asks; `trunk` keeps no work branches and custom/absent give
- * nothing to check, so those gate. Split out to keep the classifier under the complexity cap.
+/** The branch-creation question — asked only for DEVIATIONS. The way of working is the standing
+ * answer (live bite 2026-08-21): when each change goes on its own branch and a pull request,
+ * creating a branch FOLLOWS the owner's setup answer, so it never asks; pushing straight to main
+ * keeps no branches, and no recorded way gives nothing to check, so those gate. Split out to keep
+ * the classifier under the complexity cap.
  * @param {string} cmd @param {ReturnType<typeof getActionPolicy>} policy
  * @param {ReturnType<typeof readBranchModel>} doctrine
  * @param {string[]} kinds @param {string[]} questions */
@@ -412,8 +415,9 @@ function branchCreateQuestion(cmd, policy, doctrine, kinds, questions) {
   if (policy.branchCreate !== "ask" || branchCreationRoutine(doctrine)) return;
   kinds.push("branch-create");
   questions.push(
-    "This creates a branch, and the project's branch model does not sanction work branches " +
-      "(`trunk` keeps none; no model = nothing to check against — `.xenomoon/branch-model`). " +
+    "This creates a branch, and the project's way of working does not use branches (changes " +
+      "are pushed straight to main, or no way is recorded yet — `.xenomoon/settings.json` " +
+      "`waysOfWorking`). " +
       "Listing, switching to an existing branch and deleting are untouched.",
   );
 }
@@ -479,6 +483,21 @@ async function consequentialActionGate({ session, waitFor, log, toolName, input,
  * Keeps makeCanUseTool's arrow under the complexity cap and its file under the line cap.
  * @param {GateDeps} d */
 export async function preToolGate({ session, waitFor, log, toolName, input, agent }) {
+  // Framework-owned state (tasks.json, settings.json): no agent edits it directly, whatever the
+  // policy. The hook applies the same predicate on the surface this layer cannot see.
+  if (EDIT_TOOLS.has(toolName)) {
+    const fp = /** @type {{ file_path?: unknown, notebook_path?: unknown }} */ (input);
+    const name = protectedStateFile(
+      fp?.file_path ?? fp?.notebook_path,
+      PROJECT_DIR,
+      PROJECT_DIR,
+      ownerBoardDir(PROJECT_DIR, { lenient: true }),
+    );
+    if (name) {
+      log("auto", { type: "permission", toolName, policy: "state-file-deny" });
+      return { behavior: /** @type {const} */ ("deny"), message: protectedStateDeny(name) };
+    }
+  }
   const consequential = await consequentialActionGate({
     session,
     waitFor,

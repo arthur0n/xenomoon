@@ -1,10 +1,11 @@
 // The contract's "How far" line, read from an issue body, and the one check Publish needs:
-// may this change be merged, or deployed? Pure: no gh, no git, no file access. The caller
+// may this change be merged, or land on `main` (go live)? Pure: no gh, no git, no file access. The caller
 // fetches the body and decides whether an issue with no line is checked at all.
 // Contract shape: plugin/docs/flow/contract.md. Publish step: plugin/docs/flow/publish.md.
 
-/** @typedef {"pr" | "merged" | "deployed"} HowFarValue */
+/** @typedef {"pr" | "merged" | "live"} HowFarValue */
 /** @typedef {HowFarValue | "none" | "unclear"} HowFar */
+/** "deploy" is the move that lands on `main` (go live); the id stays for its callers. */
 /** @typedef {"merge" | "deploy"} HowFarMove */
 
 /** Value → the contract's own words, for receipts, so no caller retypes them. */
@@ -12,7 +13,7 @@ export const HOW_FAR_LABELS = Object.freeze(
   /** @type {Record<HowFarValue, string>} */ ({
     pr: "pull request opened",
     merged: "merged",
-    deployed: "deployed",
+    live: "go live",
   }),
 );
 
@@ -23,12 +24,19 @@ const VALUE_WORDS = {
   "pull request": "pr",
   pr: "pr",
   merged: "merged",
-  deployed: "deployed",
+  "go live": "live",
 };
 
 /** Which values allow which move. */
 /** @type {Record<HowFarMove, readonly string[]>} */
-const ALLOWED_BY = { merge: ["merged", "deployed"], deploy: ["deployed"] };
+const ALLOWED_BY = { merge: ["merged", "live"], deploy: ["live"] };
+
+/** Each move in Git terms, for the stop sentence; the deploy move names the project's main branch.
+ * @param {HowFarMove} move @param {string} [main] */
+const moveWords = (move, main) =>
+  move === "deploy"
+    ? `landing on ${main ? `\`${main}\`` : "the main branch"} (go live)`
+    : "a merge";
 
 // Optional bullet, optional bold around the label (colon inside or outside it), label, colon.
 const LABEL_LINE = /^\s*(?:[-*]\s+)?(?:\*\*)?\s*how\s+far\s*(?:\*\*)?\s*:\s*(?:\*\*)?(.*)$/i;
@@ -116,14 +124,15 @@ function lineSays(howFar) {
  * @param {HowFar} howFar from readHowFar
  * @param {HowFarMove} move
  * @param {number | string} issue the issue number, with or without "#"
+ * @param {string} [main] the project's main branch (`waysOfWorking.main`); absent → "the main branch"
  * @returns {string} "" when allowed, else one plain sentence that stops the move
  */
-export function howFarStop(howFar, move, issue) {
+export function howFarStop(howFar, move, issue, main) {
   const allowed = ALLOWED_BY[move] ?? [];
   if (allowed.includes(howFar)) return "";
   const ref = `#${String(issue).replace(/^#/, "")}`;
   return (
-    `Issue ${ref} ${lineSays(howFar)}, so ${move} is past what the owner allowed: ` +
+    `Issue ${ref} ${lineSays(howFar)}, so ${moveWords(move, main)} is past what the owner allowed: ` +
     `the issue stays at state Ready, not published, and only the owner changes the "How far" line.`
   );
 }

@@ -4,7 +4,7 @@
 // fakes and their handlers called directly. No SDK session, no child process.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -18,9 +18,11 @@ const { makeCallerQueue, UNKNOWN_CALLER } = await import("../core/session-permis
 const { dispatched, toolUseExtra } = await import("./design-tool-test-support.js");
 const { makeTaskTool } = await import("./task-tool.js");
 const store = await import("../features/tasks/tasks-store.js");
+const ways = await import("../../lib/ways-of-working.js");
 
 beforeEach(() => {
   rmSync(path.join(scratch, ".xenomoon"), { recursive: true, force: true });
+  rmSync(path.join(scratch, ".issuekit.json"), { force: true });
 });
 
 /** First text block of a tool result. @param {unknown} r @returns {string} */
@@ -257,4 +259,210 @@ test("form: no tool_use id, or an id with no label, shows unknown and takes no o
     [UNKNOWN_CALLER, UNKNOWN_CALLER],
   );
   assert.deepEqual(queue.pending("mcp__ui__form"), ["designer"]);
+});
+
+// #124 row 10: a preset question keeps `kind: "question"` and carries preset, repo and issue; a
+// free question carries none. Options may be `{ label, meaning }`, clamped on both store paths.
+test("store: a preset question keeps its fields beside kind question; a free one has none", () => {
+  const now = "2026-12-04T00:00:00.000Z";
+  store.addQuestion("How far?", undefined, "main", now, {
+    preset: "how-far",
+    repo: "acme/app",
+    issue: 7,
+  });
+  store.addQuestion("Free?", ["a"], "main", now);
+  const [preset, free] = store.readTasks();
+  assert.equal(preset?.kind, "question");
+  assert.deepEqual([preset?.preset, preset?.repo, preset?.issue], ["how-far", "acme/app", 7]);
+  assert.equal(free?.kind, "question");
+  assert.deepEqual([free?.preset, free?.repo, free?.issue], [undefined, undefined, undefined]);
+});
+
+test("store: a same-title preset question for another issue is a new task, the same one coalesces", () => {
+  const now = "2026-12-04T00:00:00.000Z";
+  const p = { preset: /** @type {const} */ ("how-far"), repo: "acme/app", issue: 7 };
+  store.addQuestion("How far?", undefined, "main", now, p);
+  store.addQuestion("How far?", undefined, "main", now, { ...p, issue: 8 });
+  store.addQuestion("How far?", undefined, "main", now, p);
+  assert.deepEqual(
+    store.readTasks().map((t) => t.issue),
+    [7, 8],
+  );
+});
+
+test("store: object options are clamped on a new question and on a coalesced refresh", () => {
+  const now = "2026-12-04T00:00:00.000Z";
+  const opts = Array.from({ length: 10 }, (_, i) => ({
+    label: `${i}`.padEnd(200, "x"),
+    meaning: "m".repeat(400),
+  }));
+  store.addQuestion("Pick?", opts, "main", now);
+  const fresh = store.readTasks()[0]?.options ?? [];
+  store.addQuestion("Pick?", [...opts, "plain"].slice(-3), "main", now);
+  const refreshed = store.readTasks()[0]?.options ?? [];
+  assert.equal(fresh.length, 8);
+  assert.deepEqual(fresh[0], { label: "0".padEnd(120, "x"), meaning: "m".repeat(300) });
+  assert.deepEqual(refreshed, [
+    { label: "8".padEnd(120, "x"), meaning: "m".repeat(300) },
+    { label: "9".padEnd(120, "x"), meaning: "m".repeat(300) },
+    "plain",
+  ]);
+});
+
+// #124 row 10b: preset kinds. The tool builds question and options; the agent passes kind + issue.
+/** A preset call: no agent-written question or recommendation. @param {Record<string, unknown>} over */
+const preset = (over) => ({ question: undefined, recommendation: undefined, ...over });
+
+/** Bind the scratch project to a repo through `.issuekit.json`. */
+function bindRepo() {
+  writeFileSync(path.join(scratch, ".issuekit.json"), JSON.stringify({ repo: "acme/app" }));
+}
+
+/** The only question task on the board. */
+function onlyQuestion() {
+  const qs = store.readTasks().filter((t) => t.kind === "question");
+  assert.equal(qs.length, 1);
+  return /** @type {import("../../lib/types.js").Task} */ (qs[0]);
+}
+
+const BLOCKS = [
+  { way: "push-to-main", main: "main", goLive: "none" },
+  { way: "pr-into-main", main: "main", goLive: "ci" },
+  { way: "pr-into-develop", main: "main", develop: "dev", goLive: "ci" },
+];
+
+test("how-far: options and meanings come from the recorded way, repo from .issuekit.json", async () => {
+  bindRepo();
+  for (const block of BLOCKS) {
+    rmSync(path.join(scratch, ".xenomoon"), { recursive: true, force: true });
+    assert.ok(ways.writeWaysOfWorking(scratch, block));
+    const { call, sent } = makeAsk();
+    const r = await call(preset({ kind: "how-far", issue: 7 }));
+    assert.equal(isError(r), false, textOf(r));
+    const t = onlyQuestion();
+    const want = ways.howFarOptions(ways.parseWaysOfWorking(block));
+    assert.deepEqual(
+      t.options,
+      want.map(({ label, meaning }) => ({ label, meaning })),
+    );
+    assert.equal(t.title, "How far does #7 go?");
+    assert.doesNotMatch(t.title, /recommend/);
+    assert.deepEqual([t.preset, t.repo, t.issue], ["how-far", "acme/app", 7]);
+    assert.equal(sent.length, 1);
+  }
+});
+
+test("preset kinds: agent-written question, options, recommendation or defaultAction are refused", async () => {
+  bindRepo();
+  const written = {
+    question: "Q?",
+    options: ["a"],
+    recommendation: "a",
+    defaultAction: "a",
+  };
+  for (const kind of ["how-far", "way", "go-live"]) {
+    for (const [k, v] of Object.entries(written)) {
+      const { call, sent } = makeAsk();
+      const r = await call(preset({ kind, issue: 7, [k]: v }));
+      assert.equal(isError(r), true, `${kind} ${k}`);
+      assert.match(textOf(r), new RegExp(`drop ${k} and call with kind \\+ issue only`));
+      assert.deepEqual(sent, []);
+    }
+  }
+  assert.equal(store.readTasks().length, 0);
+});
+
+test("how-far: no issue, or a non-positive issue, is refused and nothing is filed", async () => {
+  bindRepo();
+  const { call, sent } = makeAsk();
+  for (const issue of [undefined, 0, "abc"]) {
+    const r = await call(preset({ kind: "how-far", issue }));
+    assert.equal(isError(r), true);
+    assert.match(textOf(r), /needs the issue number/);
+  }
+  assert.deepEqual(sent, []);
+  assert.equal(store.readTasks().length, 0);
+});
+
+test("how-far: no project repo needs an explicit repo; an invalid repo is refused", async () => {
+  const { call } = makeAsk();
+  const none = await call(preset({ kind: "how-far", issue: 7 }));
+  assert.equal(isError(none), true);
+  assert.match(textOf(none), /pass repo: "owner\/name"/);
+  const bad = await call(preset({ kind: "how-far", issue: 7, repo: "not a repo" }));
+  assert.equal(isError(bad), true);
+  assert.match(textOf(bad), /is not owner\/name/);
+  assert.equal(store.readTasks().length, 0);
+  const ok = await call(preset({ kind: "how-far", issue: 7, repo: "acme/other" }));
+  assert.equal(isError(ok), false, textOf(ok));
+  assert.equal(onlyQuestion().repo, "acme/other");
+});
+
+test("how-far: the explicit repo wins over .issuekit.json", async () => {
+  bindRepo();
+  const { call } = makeAsk();
+  await call(preset({ kind: "how-far", issue: 7, repo: "acme/other" }));
+  assert.equal(onlyQuestion().repo, "acme/other");
+});
+
+test("way and go-live: built from SETUP_QUESTIONS when the project has no block", async () => {
+  bindRepo();
+  for (const kind of /** @type {const} */ (["way", "go-live"])) {
+    rmSync(path.join(scratch, ".xenomoon"), { recursive: true, force: true });
+    const { call } = makeAsk();
+    const r = await call(preset({ kind }));
+    assert.equal(isError(r), false, textOf(r));
+    const t = onlyQuestion();
+    const q = ways.SETUP_QUESTIONS[kind];
+    assert.equal(t.title, q.question);
+    assert.deepEqual(
+      t.options,
+      q.options.map(({ label, meaning }) => ({ label, meaning })),
+    );
+    assert.deepEqual([t.preset, t.repo, t.issue], [kind, "acme/app", undefined]);
+  }
+});
+
+test("way and go-live: refused once the block is recorded, naming what is recorded", async () => {
+  assert.ok(ways.writeWaysOfWorking(scratch, BLOCKS[2]));
+  const { call, sent } = makeAsk();
+  for (const kind of ["way", "go-live"]) {
+    const r = await call(preset({ kind }));
+    assert.equal(isError(r), true);
+    assert.match(
+      textOf(r),
+      /already recorded: pr-into-develop, main `main`, develop `dev`, go live ci/,
+    );
+  }
+  assert.deepEqual(sent, []);
+  assert.equal(store.readTasks().filter((t) => t.kind === "question").length, 0);
+});
+
+test("how-far: the owner-stop gate applies; refused off a stop, filed at one", async () => {
+  bindRepo();
+  await placeIssue(84, undefined);
+  await placeIssue(85, "design");
+  const { call, logs } = makeAsk();
+  const off = await call(preset({ kind: "how-far", issue: 84 }));
+  assert.equal(isError(off), true);
+  assert.match(textOf(off), /^question refused:/);
+  assert.equal(logs[0]?.[1].question, "How far does #84 go?");
+  const at = await call(preset({ kind: "how-far", issue: 85 }));
+  assert.equal(isError(at), false, textOf(at));
+  assert.equal(onlyQuestion().issue, 85);
+});
+
+test("free question: unchanged with a recommendation, refused without one or without a question", async () => {
+  const { call } = makeAsk();
+  const r = await call({ question: "Free?", options: ["a", "b"], defaultAction: "a" });
+  assert.equal(isError(r), false);
+  const t = onlyQuestion();
+  assert.equal(t.title, "Free?\n→ recommend: blue (proceeding with: a)");
+  assert.deepEqual(t.options, ["a", "b"]);
+  assert.equal(t.preset, undefined);
+  for (const over of [{ recommendation: undefined }, { question: undefined }]) {
+    const bad = await call({ question: "Other?", ...over });
+    assert.equal(isError(bad), true);
+    assert.match(textOf(bad), /needs question and recommendation/);
+  }
 });

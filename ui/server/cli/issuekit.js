@@ -211,7 +211,8 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
   issuekit labels-init [--repo R]
 
   BRANCH & PR — the convention lives in the tool; agents pass a number, never raw gh:
-  issuekit branch <#> [--prefix fix]     create the issue's work branch server-side from base
+  issuekit branch <#> [--prefix fix]     create the issue's work branch server-side from the
+                                         pull-request target of the way (develop or main)
   issuekit branch sync <name>            move a stale LOCAL branch to origin (safe; no reset,
                                          refuses when checked out; reflog keeps the old sha)
   issuekit branch contained <name>       content-evidence containment verdict (squash-safe;
@@ -226,8 +227,8 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
                                          every check SUCCESS/NEUTRAL/SKIPPED, else exit 1
                                          listing the blockers (nothing merged)
   issuekit pr retarget <PR#> --base B    change base (prints the no-checks-fired follow-up)
-  issuekit promote [--from A] [--to B]   server-side merge integration → prod lane
-                                         (defaults: base → prodBranch from .issuekit.json);
+  issuekit promote [--from A] [--to B]   server-side merge develop → main, only under
+                                         pr-into-develop (defaults from the waysOfWorking block);
                                          conflict → exit 1, resolve via PR
   issuekit push-check [branch] [--remote R] [--set-upstream]
                                          the push STAGE's gate in ONE call: tree (dirty = flagged,
@@ -269,7 +270,8 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
                                          without --files and -m: publish the branch's commits
                                          only (the re-run after a failed push or PR create)
 
-  .issuekit.json keys: repo, ghUser, base, branchPrefix, mergeMethod, deployWorkflow, prodBranch.
+  .issuekit.json keys: repo, ghUser, branchPrefix, mergeMethod, deployWorkflow (base and
+  prodBranch are ignored: branch names come from the waysOfWorking block).
   Repo resolves: --repo > .issuekit.json > current git repo. Optional --user runs
   \`gh auth switch\`. NEVER uses \`rtk gh\` (it truncates labels) — raw gh only.`;
 

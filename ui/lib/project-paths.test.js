@@ -1,7 +1,12 @@
 // projectLogDir (#62): the project-side log dir path.
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { projectLogDir } from "./project-paths.js";
+import {
+  projectLogDir,
+  protectedStateDeny,
+  protectedStateFile,
+  realPathOr,
+} from "./project-paths.js";
 
 test("projectLogDir puts logs under <project>/.xenomoon/logs", () => {
   assert.equal(projectLogDir("/a/b"), "/a/b/.xenomoon/logs");
@@ -9,4 +14,127 @@ test("projectLogDir puts logs under <project>/.xenomoon/logs", () => {
 
 test("projectLogDir joins a relative input without resolving it", () => {
   assert.equal(projectLogDir("a/b"), "a/b/.xenomoon/logs");
+});
+
+// protectedStateFile (#124): tasks.json / settings.json of the project's .xenomoon, however named.
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+const root = mkdtempSync(path.join(tmpdir(), "xm-state-"));
+const proj = path.join(root, "proj");
+mkdirSync(path.join(proj, ".xenomoon"), { recursive: true });
+writeFileSync(path.join(proj, ".xenomoon", "tasks.json"), "{}");
+symlinkSync(proj, path.join(root, "link"));
+after(() => {
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("protectedStateFile names tasks.json and settings.json by absolute, relative and .. paths", () => {
+  assert.equal(protectedStateFile(path.join(proj, ".xenomoon/tasks.json"), proj), "tasks.json");
+  assert.equal(protectedStateFile(".xenomoon/settings.json", proj), "settings.json");
+  assert.equal(protectedStateFile("src/../.xenomoon/tasks.json", proj), "tasks.json");
+  assert.equal(
+    protectedStateFile("../.xenomoon/tasks.json", proj, path.join(proj, "src")),
+    "tasks.json",
+  );
+});
+
+test("protectedStateFile sees through a symlinked project dir, existing file or not", () => {
+  const link = path.join(root, "link");
+  assert.equal(protectedStateFile(path.join(link, ".xenomoon/tasks.json"), proj), "tasks.json");
+  assert.equal(
+    protectedStateFile(path.join(link, ".xenomoon/settings.json"), proj),
+    "settings.json",
+  );
+});
+
+test("realPathOr resolves an existing symlink and hands a missing path to the caller's fallback", () => {
+  assert.equal(
+    realPathOr(path.join(root, "link"), () => "unused"),
+    realPathOr(proj, () => ""),
+  );
+  const missing = path.join(root, "link", "no", "..", "gone");
+  assert.equal(
+    realPathOr(missing, (x) => x),
+    missing,
+  );
+  assert.equal(realPathOr(missing, path.normalize), path.join(root, "link", "gone"));
+  assert.equal(
+    realPathOr("no-such-rel", (x) => path.resolve(x)),
+    path.resolve("no-such-rel"),
+  );
+});
+
+test("protectedStateFile leaves other .xenomoon files and other projects alone", () => {
+  assert.equal(protectedStateFile(".xenomoon/debrief-queue.md", proj), null);
+  assert.equal(protectedStateFile(".xenomoon/handoffs/tasks.json", proj), null);
+  assert.equal(protectedStateFile(path.join(root, "other/.xenomoon/tasks.json"), proj), null);
+  assert.equal(protectedStateFile(undefined, proj), null);
+});
+
+test("protectedStateFile refuses a descendant's .xenomoon/tasks.json and settings.json, created or not", () => {
+  assert.equal(protectedStateFile(path.join(proj, "app/.xenomoon/tasks.json"), proj), "tasks.json");
+  assert.equal(protectedStateFile("app/.xenomoon/settings.json", proj), "settings.json");
+  assert.equal(
+    protectedStateFile(path.join(root, "link/app/x/.xenomoon/tasks.json"), proj),
+    "tasks.json",
+  );
+  assert.equal(protectedStateFile("app/.xenomoon/debrief-queue.md", proj), null);
+});
+
+test("protectedStateFile matches .xenomoon, tasks.json and settings.json in any case", () => {
+  assert.equal(protectedStateFile(path.join(proj, ".XENOMOON/Tasks.json"), proj), "tasks.json");
+  assert.equal(protectedStateFile(".XENOMOON/Tasks.json", proj), "tasks.json");
+  assert.equal(protectedStateFile(".xenomoon/SETTINGS.JSON", proj), "settings.json");
+  assert.equal(protectedStateFile("app/.Xenomoon/Settings.json", proj), "settings.json");
+  assert.equal(protectedStateFile(".XENOMOON/debrief-queue.md", proj), null);
+  assert.equal(protectedStateFile("Tasks.json", proj), null);
+  assert.equal(protectedStateFile("src/TASKS.JSON", proj), null);
+});
+
+test("protectedStateFile keeps the project root when the typed path differs only in case", () => {
+  const upper = path.join(root, "PROJ");
+  let caseInsensitive = true;
+  try {
+    realPathOr(upper, () => {
+      throw new Error("missing");
+    });
+  } catch {
+    caseInsensitive = false;
+  }
+  if (!caseInsensitive) return; // a case-sensitive disk: PROJ is another folder, nothing to prove
+  assert.equal(protectedStateFile(path.join(upper, ".xenomoon/tasks.json"), proj), "tasks.json");
+  assert.equal(
+    protectedStateFile(path.join(upper, ".XENOMOON/SETTINGS.JSON"), proj),
+    "settings.json",
+  );
+});
+
+test("protectedStateDeny names what to use instead", () => {
+  assert.match(protectedStateDeny("tasks.json"), /mcp__ui__tasks/);
+  assert.match(protectedStateDeny("settings.json"), /setup\s+questions/);
+});
+
+test("protectedStateFile protects the owner board's tree: a child-bound session's workspace-root tasks.json", () => {
+  const ws = path.join(root, "ws");
+  const child = path.join(ws, "app");
+  mkdirSync(child, { recursive: true });
+  const rootBoard = path.join(ws, ".xenomoon", "tasks.json");
+  assert.equal(protectedStateFile(rootBoard, child), null, "shape: above PROJECT_DIR, no boardDir");
+  assert.equal(protectedStateFile(rootBoard, child, child, ws), "tasks.json");
+  assert.equal(protectedStateFile("../.xenomoon/settings.json", child, child, ws), "settings.json");
+  assert.equal(protectedStateFile(path.join(ws, "README.md"), child, child, ws), null);
+});
+
+test("protectedStateFile refuses the target of a symlinked state file", () => {
+  const p = path.join(root, "linked");
+  mkdirSync(path.join(p, ".xenomoon"), { recursive: true });
+  writeFileSync(path.join(p, "board-data.json"), "[]");
+  symlinkSync("../board-data.json", path.join(p, ".xenomoon", "tasks.json"));
+  assert.equal(protectedStateFile(path.join(p, "board-data.json"), p), "tasks.json");
+  assert.equal(protectedStateFile("board-data.json", p), "tasks.json");
+  assert.equal(protectedStateFile(".xenomoon/tasks.json", p), "tasks.json", "the link itself");
+  writeFileSync(path.join(p, "other.json"), "[]");
+  assert.equal(protectedStateFile("other.json", p), null);
 });

@@ -60,7 +60,7 @@ git push xenomoon main                # the ONLY allowed target; pre-push hook b
 
 Under the hood the command runs, in order: `git fetch upstream` → branch → `git merge --no-ff
 upstream/main` → resolve + re-drop divergences → `node scripts/rebrand.mjs` (+ `--check`) →
-`npm run check:agnostic` → `npm run validate` + `npm run test` + `npm run test:onboarding`.
+`npm run check:agnostic` → `npm run validate` (it runs the tests and the onboarding check).
 
 ## Conflicts
 

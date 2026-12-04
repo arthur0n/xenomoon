@@ -45,11 +45,14 @@ The checklist `plugin/docs/flow/direction.md` decides the route and the stops; t
    or `mcp__ui__ask` (both with `issue: <N>`; if refused, the issue is not at an owner stop: write in
    your report what you did instead), your recommendation first, options checked against the code, always a free
    answer. No technical questions (tables, modules, routes): those belong to Design.
+   How far is asked only with `mcp__ui__ask`, `kind: "how-far"` and the issue: the tool writes the
+   three options with their meaning in this project, never your own words
+   (`plugin/docs/process/ways-of-working.md`).
 3. **Every decision line is confirmed by the owner.** Here you do not apply recommendations
    without asking, and you write no PRD file.
 4. **Return to the orchestrator** the confirmed lines, his words quoted beside each: the goal,
    each product decision, what done is, the proof (whether production needs one, and how), how far
-   the work may go without him (pull request opened, merged, or deployed). The orchestrator writes the Contract on the issue. Extras go on a "Later"
+   the work may go without him (pull request opened, merged, or go live). The orchestrator writes the Contract on the issue. Extras go on a "Later"
    list.
 
 ## The bar

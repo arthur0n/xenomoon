@@ -39,9 +39,7 @@ jobs:
         env:
           XENOMOON_DENYLIST_TERMS: ${{ secrets.XENOMOON_DENYLIST_TERMS }}
       - run: npm run check:agnostic
+      # validate also runs npm test and npm run test:onboarding.
       - run: npm run validate
-        env:
-          XENOMOON_DOMAIN: webapp
-      - run: npm test
         env:
           XENOMOON_DOMAIN: webapp

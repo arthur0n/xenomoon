@@ -1,0 +1,83 @@
+// Question-task fields shared by the task store and the CLI: the one option clamp, the preset
+// fields (`preset`, `repo`, `issue`) a fixed owner question carries, and the lookup of its answer.
+// Pure: no disk, no server config, so a CLI (issuekit-record.js) can import it.
+
+/** @typedef {import("./types.js").Task} Task */
+/** @typedef {import("./types.js").QuestionPreset} QuestionPreset */
+/** @typedef {import("./types.js").TaskOption} TaskOption */
+
+export const PRESETS = /** @type {const} */ (["how-far", "way", "go-live"]);
+export const MAX_OPTIONS = 8;
+export const MAX_LABEL = 120;
+// A meaning is one or two sentences naming up to two branches (ways-of-working.js meanings()):
+// about 100 characters today; 300 leaves room for long branch names, and stays under the
+// 500 of a task note so a board row never grows past its note.
+export const MAX_MEANING = 300;
+
+const REPO = /^[\w.-]+\/[\w.-]+$/;
+
+/** Clamp a question's options: at most 8, labels ≤ 120, meanings ≤ 300. A string stays a string;
+ * an object keeps `{ label, meaning? }` and is dropped when its label is not a non-empty string.
+ * @param {unknown} options @returns {TaskOption[] | undefined} undefined when none remain */
+export function clampOptions(options) {
+  if (!Array.isArray(options)) return undefined;
+  /** @type {TaskOption[]} */
+  const out = [];
+  for (const o of /** @type {unknown[]} */ (options)) {
+    if (o === null || typeof o !== "object") {
+      out.push(String(o).slice(0, MAX_LABEL));
+      continue;
+    }
+    /** @type {{ label?: unknown, meaning?: unknown }} */
+    const obj = o;
+    const l = typeof obj.label === "string" ? obj.label.slice(0, MAX_LABEL) : "";
+    if (!l) continue;
+    const m = typeof obj.meaning === "string" ? obj.meaning.slice(0, MAX_MEANING) : "";
+    out.push(m ? { label: l, meaning: m } : { label: l });
+  }
+  return out.length ? out.slice(0, MAX_OPTIONS) : undefined;
+}
+
+/** The text of an option: the string itself, or an object option's label.
+ * @param {TaskOption} opt @returns {string} */
+export const optionLabel = (opt) => (typeof opt === "string" ? opt : opt.label);
+
+/** The valid preset fields of `spec`; an unknown preset, a repo not `owner/name`, or an issue
+ * that is not a positive integer is left out.
+ * @param {{ preset?: unknown, repo?: unknown, issue?: unknown } | undefined} spec
+ * @returns {{ preset?: QuestionPreset, repo?: string, issue?: number }} */
+export function presetFields(spec) {
+  const preset = PRESETS.find((p) => p === spec?.preset);
+  const repo = typeof spec?.repo === "string" && REPO.test(spec.repo) ? spec.repo : undefined;
+  const issue = Number(spec?.issue);
+  return {
+    ...(preset ? { preset } : {}),
+    ...(repo ? { repo } : {}),
+    ...(Number.isInteger(issue) && issue > 0 ? { issue } : {}),
+  };
+}
+
+/** Do two tasks' preset fields match (repo compared case-insensitively, as GitHub does)?
+ * @param {{ preset?: string, repo?: string, issue?: number }} a
+ * @param {{ preset?: string, repo?: string, issue?: number }} b @returns {boolean} */
+export const samePreset = (a, b) =>
+  a.preset === b.preset &&
+  (a.repo ?? "").toLowerCase() === (b.repo ?? "").toLowerCase() &&
+  a.issue === b.issue;
+
+/** The answer of the newest answered question task with this preset, repo and issue, or null.
+ * Newest = latest `created`; on a tie, the later one in the list. Null also when `want` lacks a
+ * valid preset, repo or issue.
+ * @param {Task[]} tasks @param {{ preset: QuestionPreset, repo: string, issue: number }} want
+ * @returns {string | null} */
+export function answeredPreset(tasks, want) {
+  const key = presetFields(want);
+  if (!key.preset || !key.repo || !key.issue) return null;
+  /** @type {Task | undefined} */
+  let best;
+  for (const t of tasks) {
+    if (t.kind !== "question" || t.answer == null || !t.preset || !samePreset(t, key)) continue;
+    if (!best || String(t.created) >= String(best.created)) best = t;
+  }
+  return best ? /** @type {string} */ (best.answer) : null;
+}

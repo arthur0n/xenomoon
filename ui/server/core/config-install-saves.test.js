@@ -19,6 +19,7 @@ const COPIED = [
   "lib/shell.js",
   "lib/project-paths.js",
   "lib/project-settings.js",
+  "lib/ways-of-working.js",
 ];
 
 const BASE = {

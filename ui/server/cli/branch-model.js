@@ -1,38 +1,33 @@
-// The branch-model question, as a picklist the installer can print and parse.
+// The two setup questions (way of working, go live) as picklists the installer prints and
+// parses. The questions and options are defined once in ui/lib/ways-of-working.js; this file
+// only orders them by evidence and names the project's real branch.
 //
-// It used to be three bare words with `[empty = trunk]`, and the meanings lived in a code
-// comment nobody installing would read. Worse than terse: trunk means "land directly on the
-// default branch", so on a repo that deploys from `main` the ENTER key selected "every commit
-// ships to production" — the safest-looking answer was the most dangerous one.
-//
-// So the order and the default are DERIVED from the project: if something deploys on push to
-// the default branch, `pr-main` leads and the deploy workflows are named. Same doctrine the
-// rest of the CLI follows — say what you found and why you picked it, never decide silently.
-//
-// Pure by design: the caller does the file reading, this decides and formats.
+// Order and default are DERIVED from the project: if something deploys on push to the default
+// branch, the pull-request way leads and `goLive: "ci"` is proposed, with the deploy workflows
+// named; otherwise pushing straight to main leads and `none` is proposed. Say what you found
+// and why you picked it, never decide silently. Pure.
 
 import { render, choose as pick } from "./picklist.js";
+import { SETUP_QUESTIONS } from "../../lib/ways-of-working.js";
 
-/** @typedef {{ id: string, summary: string, when: string }} BranchModel */
+/** @typedef {import("../../lib/ways-of-working.js").SetupOption} SetupOption */
 
-/** The models, in their stable definitions. Ordering is decided per project by `order()`. */
-export const BRANCH_MODELS = /** @type {BranchModel[]} */ ([
-  {
-    id: "pr-main",
-    summary: "short-lived branch → PR → default branch; the branch dies at the merge",
-    when: "nothing reaches the default branch unreviewed",
-  },
-  {
-    id: "trunk",
-    summary: "work lands directly on the default branch",
-    when: "fine while nothing deploys from it",
-  },
-  {
-    id: "staged",
-    summary: "work lands on a dev branch; the default branch takes promotion merges only",
-    when: "strictest — needs a dev branch to exist",
-  },
-]);
+/** `options` with the option `first` moved to the front, the rest in definition order.
+ * @param {SetupOption[]} options @param {string} first @returns {SetupOption[]} */
+const leading = (options, first) => [
+  ...options.filter((o) => o.id === first),
+  ...options.filter((o) => o.id !== first),
+];
+
+/** The way options, the reviewed way first when the default branch is a deploy trigger.
+ * @param {boolean} deploysFromDefault @returns {SetupOption[]} */
+export const wayOrder = (deploysFromDefault) =>
+  leading(SETUP_QUESTIONS.way.options, deploysFromDefault ? "pr-into-main" : "push-to-main");
+
+/** The go-live options, `ci` first when a deploy workflow runs on push to the default branch.
+ * @param {boolean} deploysFromDefault @returns {SetupOption[]} */
+export const goLiveOrder = (deploysFromDefault) =>
+  leading(SETUP_QUESTIONS["go-live"].options, deploysFromDefault ? "ci" : "none");
 
 /** Workflow files that run on a push to `branch`.
  *
@@ -55,103 +50,82 @@ export function deploysOnPush(workflows, branch) {
     .map(({ name }) => name);
 }
 
-/** The models with the safer one first when the default branch is a deploy trigger.
- * @param {boolean} deploysFromDefault @returns {BranchModel[]} */
-export function order(deploysFromDefault) {
-  const by = /** @param {string} id */ (id) =>
-    /** @type {BranchModel} */ (BRANCH_MODELS.find((m) => m.id === id));
-  return deploysFromDefault
-    ? [by("pr-main"), by("trunk"), by("staged")]
-    : [by("trunk"), by("pr-main"), by("staged")];
-}
-
-/** Name the actual branch instead of saying "the default branch" — on a repo whose branch is
- * `master` or `develop` the generic phrase is one more thing to translate mid-decision. The
- * article goes with it, or the line reads "the `main`".
+/** Name the actual branch instead of the generic "main" — on a repo whose branch is `master`
+ * the generic word is one more thing to translate mid-decision.
  * @param {string} text @param {string} branch @returns {string} */
-const named = (text, branch) =>
-  text
-    .replaceAll("the default branch", `\`${branch}\``)
-    .replaceAll("default branch", `\`${branch}\``);
+const named = (text, branch) => text.replace(/\bmain\b/g, `\`${branch}\``);
 
-/** The models as picklist rows, with the project's real branch name in the prose.
- * @param {BranchModel[]} models @param {string} branch
+/** The options as picklist rows, with the project's real branch name in the prose.
+ * @param {SetupOption[]} options @param {string} branch
  * @returns {import("./picklist.js").PickItem[]} */
-export const items = (models, branch) =>
-  models.map((m) => ({
-    id: m.id,
-    summary: named(m.summary, branch),
-    detail: named(m.when, branch),
+export const items = (options, branch) =>
+  options.map((o) => ({
+    id: o.id,
+    summary: named(o.label, branch),
+    detail: named(o.meaning, branch),
   }));
 
-/** The question's parts — consumed whole by the interactive picker, or rendered to a string by
+/** @typedef {{ options: SetupOption[], branch: string, deployWorkflows: string[] }} PromptInput */
+/** @typedef {{ title: string, items: import("./picklist.js").PickItem[], warning: string[], note: string[] }} PromptParts */
+
+/** The deploy evidence, one line, or none. @param {PromptInput} opts @returns {string[]} */
+const found = ({ branch, deployWorkflows }) =>
+  deployWorkflows.length > 0 ? [`${deployWorkflows.join(", ")} run on push to \`${branch}\`.`] : [];
+
+/** The way question's parts — consumed whole by the interactive picker, or rendered by
  * prompt() for the piped/CI flow. One builder so the two modes cannot drift.
- * @param {{ models: BranchModel[], branch: string, deployWorkflows: string[] }} opts
- * @returns {{ title: string, items: import("./picklist.js").PickItem[], warning: string[], note: string[] }} */
-export function promptOpts({ models, branch, deployWorkflows }) {
+ * @param {PromptInput} opts @returns {PromptParts} */
+export function wayPromptOpts(opts) {
+  const ev = found(opts);
   return {
-    title: `Branch model — how work reaches \`${branch}\`.`,
-    items: items(models, branch),
-    warning:
-      deployWorkflows.length > 0
-        ? [
-            `${deployWorkflows.join(", ")} run on push to \`${branch}\`.`,
-            `  Under \`trunk\`, every commit ships to production.`,
-          ]
-        : [],
+    title: SETUP_QUESTIONS.way.question.replace(/\bmain\b/, `\`${opts.branch}\``),
+    items: items(opts.options, opts.branch),
+    warning: ev.length > 0 ? [...ev, "  Pushing directly, every commit ships to production."] : [],
     note: [
       "A guideline the agents follow — and the line the push gates draw: a work-branch push",
-      "is routine, one reaching your deploy branch asks (policy.push). One line in",
-      "<project>/.xenomoon/branch-model; change it whenever the project does.",
+      "is routine, one reaching your deploy branch asks (policy.push). Recorded as",
+      "waysOfWorking in <project>/.xenomoon/settings.json.",
     ],
   };
 }
 
-/** What the installer prints in the piped/CI flow: the list, the warning when earned, and the
- * guideline note. @param {{ models: BranchModel[], branch: string, deployWorkflows: string[] }} opts
- * @returns {string} */
-export function prompt(opts) {
-  return render(promptOpts(opts));
+/** The go-live question's parts; the found deploy workflows are named as the evidence.
+ * @param {PromptInput} opts @returns {PromptParts} */
+export function goLivePromptOpts(opts) {
+  const ev = found(opts);
+  return {
+    title: SETUP_QUESTIONS["go-live"].question.replace(/\bmain\b/, `\`${opts.branch}\``),
+    items: items(opts.options, opts.branch),
+    warning: [],
+    note: ev.length > 0 ? ev : [`No workflow runs on push to \`${opts.branch}\`.`],
+  };
 }
 
-/** The model an answer selects. @param {string} answer @param {BranchModel[]} models
- * @returns {string | null} */
-export const choose = (answer, models) => pick(answer, items(models, ""));
+/** What the installer prints in the piped/CI flow. @param {PromptParts} parts @returns {string} */
+export const prompt = (parts) => render(parts);
 
-/** The branch facts of a multi-repo workspace parent (ui/lib/workspace.js), from its children —
- * the parent itself is not a repo, so reading IT gave "main, nothing deploys" (probe #35 item 6).
- * Pure: the caller reads each child's default branch (null = unreadable) and workflow files.
- * Every guess is returned as a warning line for the installer to print — never silent.
- * @param {{ name: string, branch: string | null, workflows: { name: string, text: string }[] }[]} children
+/** The option id an answer selects. @param {string} answer @param {SetupOption[]} options
+ * @returns {string | null} */
+export const choose = (answer, options) => pick(answer, items(options, ""));
+
+/** What the installer adds to a multi-repo workspace parent's branch facts (projectBranchFacts
+ * in ui/lib/git-branches.js — the parent itself is not a repo, so reading IT gave "main, nothing
+ * deploys", probe #35 item 6): the children's deploy-on-push workflows, prefixed by child name,
+ * and the warnings to print, ending in what happens instead of a guess — never silent. Pure: the caller reads
+ * each child's workflow files.
+ * @param {{ guess: string, warnings: string[],
+ *   repos: { name: string, branch: string | null, workflows: { name: string, text: string }[] }[] }} ws
  * @returns {{ branch: string, deployWorkflows: string[], warnings: string[] }} */
-export function workspaceBranchFacts(children) {
-  /** @type {string[]} */
-  const warnings = [];
-  /** @type {string[]} */
-  const deployWorkflows = [];
-  /** @type {Set<string>} */
-  const branches = new Set();
-  for (const c of children) {
-    if (!c.branch) {
-      warnings.push(
-        `${c.name}: not a readable git repo — its default branch and deploys are unknown`,
-      );
-      continue;
-    }
-    branches.add(c.branch);
-    deployWorkflows.push(...deploysOnPush(c.workflows, c.branch).map((w) => `${c.name}/${w}`));
-  }
-  const all = [...branches];
-  let branch = all[0] ?? "main";
-  if (all.length === 0) warnings.push(`no child repo was readable — assuming "main"`);
-  if (all.length > 1) {
-    branch = branches.has("main") ? "main" : branch;
-    warnings.push(
-      `children disagree on the default branch (${children
-        .filter((c) => c.branch)
-        .map((c) => `${c.name}=${c.branch}`)
-        .join(", ")}) — the branch model uses "${branch}"; re-check per repo`,
-    );
-  }
-  return { branch, deployWorkflows, warnings };
+export function workspaceBranchFacts({ guess, warnings, repos }) {
+  const deployWorkflows = repos.flatMap((c) =>
+    c.branch ? deploysOnPush(c.workflows, c.branch).map((w) => `${c.name}/${w}`) : [],
+  );
+  const assumed =
+    `no way of working is assumed ("${guess}" is only a guess): the first Direction asks for it, ` +
+    "or the install asks for the main branch";
+  return {
+    branch: guess,
+    deployWorkflows,
+    warnings: warnings.length > 0 ? [...warnings, assumed] : [],
+  };
 }

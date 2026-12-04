@@ -8,6 +8,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { cmdRecord } from "./issuekit-record.js";
+import { answerHowFar } from "./issuekit-record.fixture.js";
 import { pieceOf } from "./issuekit-show.js";
 import { parseObject } from "./issuekit-lib.js";
 import { renderRecord } from "../../lib/issue-kinds.js";
@@ -50,7 +51,7 @@ function recordContract(fake) {
     { kind: "contract", "from-file": "-", repo: "octo/app" },
     {
       gh: fake.gh,
-      cwd: mkdtempSync(path.join(tmpdir(), "intake-contract-")),
+      cwd: answerHowFar(mkdtempSync(path.join(tmpdir(), "intake-contract-")), "merged"),
       log: () => {},
       readInput: () => JSON.stringify(contract),
     },

@@ -10,6 +10,7 @@ import {
   loadWorkspace,
   findWorkspace,
   repoFor,
+  ownerBoardDir,
   githubSlug,
   WORKSPACE_FILE,
 } from "./workspace.js";
@@ -107,4 +108,19 @@ test("githubSlug reads ssh and https GitHub remotes, nothing else", () => {
   assert.equal(githubSlug("https://github.com/acme-co/acme-web"), "acme-co/acme-web");
   assert.equal(githubSlug("ssh://git@github.com/acme-co/acme-ops.git"), "acme-co/acme-ops");
   assert.equal(githubSlug("git@git.example.com:acme-co/acme-api.git"), null);
+});
+
+test("ownerBoardDir: the workspace root for a child, the dir itself outside a workspace", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "ws-owner-"));
+  const child = path.join(root, "app");
+  mkdirSync(path.join(root, ".xenomoon"), { recursive: true });
+  mkdirSync(child);
+  assert.equal(ownerBoardDir(child), child, "no manifest: the dir itself");
+  const repos = [{ name: "app", path: "app", remote: "git@github.com:octo/app.git" }];
+  writeFileSync(path.join(root, WORKSPACE_FILE), JSON.stringify({ version: 1, repos }));
+  assert.equal(ownerBoardDir(child), root);
+  assert.equal(ownerBoardDir(root), root);
+  writeFileSync(path.join(root, WORKSPACE_FILE), "{ broken");
+  assert.throws(() => ownerBoardDir(child), /not valid JSON/);
+  assert.equal(ownerBoardDir(child, { lenient: true }), child);
 });

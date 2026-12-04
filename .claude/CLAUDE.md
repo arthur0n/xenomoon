@@ -39,7 +39,8 @@ framework loads into every project session.
 
 ## Before committing
 
-- `npm run validate` (tsc + eslint zero-warnings + structure + skill-scope) must pass.
+- `npm run validate` (tsc + eslint zero-warnings + structure + skill-scope, then `npm test` and
+  `npm run test:onboarding`) must pass.
 - `npx prettier --write` keeps formatting clean (lint-staged also runs it on commit).
 
 ## Layout

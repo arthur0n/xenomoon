@@ -15,6 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { cmdRecord } from "./issuekit-record.js";
+import { answerHowFar } from "./issuekit-record.fixture.js";
 import { parseObject } from "./issuekit-lib.js";
 import { cmdAttempt } from "./issuekit-attempt.js";
 import { digestOf, pieceOf, recordOf } from "./issuekit-show.js";
@@ -235,7 +236,7 @@ test("round trip: a second qa ADDS a comment and the qa lane shows the newest; a
 test("contract: an empty, blank or missing body keeps nothing; the body is replaced", () => {
   for (const body of ["", "  \n\t\n", null]) {
     const fake = fakeGh({ body });
-    const r = rec("contract", contract, fake, project());
+    const r = rec("contract", contract, fake, answerHowFar(project(), "merged"));
     assert.equal(r.error, undefined);
     assert.equal(posts(fake.calls).length, 0, JSON.stringify(body));
     assert.match(r.lines[0] ?? "", /replaced the issue body \(no original text to keep\)/);
@@ -245,7 +246,7 @@ test("contract: an empty, blank or missing body keeps nothing; the body is repla
 
 test("contract: a body that is already a contract is replaced by the new one with no kept comment", () => {
   const first = fakeGh({ body: "an issue" });
-  const d = project();
+  const d = answerHowFar(project(), "merged");
   rec("contract", contract, first, d);
   const second = fakeGh({ body: first.state.body });
   const r = rec("contract", { ...contract, what: "another what" }, second, d);
@@ -258,7 +259,7 @@ test("contract: a body that is already a contract is replaced by the new one wit
 test("contract: a hand-written body is kept ONCE, quoted, then replaced; a rerun keeps nothing more", () => {
   const original = "## Symptom\nthe board drops slices\n\nsteps: open it";
   const fake = fakeGh({ body: original });
-  const d = project();
+  const d = answerHowFar(project(), "merged");
   assert.equal(rec("contract", contract, fake, d).error, undefined);
   assert.equal(fake.thread.length, 1);
   assert.equal(
@@ -272,13 +273,13 @@ test("contract: a hand-written body is kept ONCE, quoted, then replaced; a rerun
 
 test("contract: the kept text is cut at 4000 characters (code points) with the note; exactly 4000 has no note", () => {
   const long = fakeGh({ body: "😀".repeat(4001) });
-  rec("contract", contract, long, project());
+  rec("contract", contract, long, answerHowFar(project(), "merged"));
   const kept = long.thread[0]?.body ?? "";
   assert.ok(kept.includes(`> ${"😀".repeat(4000)}\n`));
   assert.ok(!kept.includes("😀".repeat(4001)));
   assert.match(kept, /\*1 more characters were left out here/);
   const exact = fakeGh({ body: "y".repeat(4000) });
-  rec("contract", contract, exact, project());
+  rec("contract", contract, exact, answerHowFar(project(), "merged"));
   assert.doesNotMatch(exact.thread[0]?.body ?? "", /left out here/);
 });
 
@@ -293,7 +294,7 @@ test("contract: gate lines in the old body are NOT read as a QA or review pass o
   assert.equal(laneVerdict("qa", [original]).state, "pass");
   assert.equal(laneVerdict("review", [original]).state, "pass");
   const fake = fakeGh({ body: original });
-  rec("contract", contract, fake, project());
+  rec("contract", contract, fake, answerHowFar(project(), "merged"));
   const bodies = fake.thread.map((c) => c.body);
   assert.equal(bodies.length, 1);
   assert.deepEqual(laneVerdict("qa", bodies), { state: "none", sha: "", heading: "" });
@@ -303,7 +304,7 @@ test("contract: gate lines in the old body are NOT read as a QA or review pass o
 test("contract: the kept comment is written and the body edit fails — the error says so; a rerun keeps no second copy", () => {
   const original = "## Symptom\nthe board drops slices";
   const fake = fakeGh({ body: original, failEdit: true });
-  const d = project();
+  const d = answerHowFar(project(), "merged");
   const r = rec("contract", contract, fake, d);
   assert.match(
     r.error ?? "",

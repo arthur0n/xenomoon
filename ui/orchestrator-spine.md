@@ -195,8 +195,8 @@ Four actions are gated by the session itself, as per-project policy rather than 
 have to remember:
 
 - **push** — the flow's Publish step owns it (`plugin/docs/flow/publish.md`); you never push. The
-  project's branch model draws the line: a routine work-branch push (`git push <remote> <branch>`,
-  non-prod) just runs; a push reaching the deploy branch — or any other shape — rides
+  project's way of working (`plugin/docs/process/ways-of-working.md`) draws the line: a routine
+  work-branch push (`git push <remote> <branch>`, not `main`) just runs; a push landing on `main` — or any other shape — rides
   `policy.push` (`ask` = a human approves, `allow` = the per-project opt-in an autonomous run
   needs).
 - **merge / promote** — `gh pr merge`, `issuekit pr merge`, `issuekit promote`: irreversible, so
@@ -204,10 +204,10 @@ have to remember:
 - **a dependency change** — adding, removing or re-pinning a package mutates the lockfile, which
   agents cannot clean. Sub-agents are refused; yours asks. A lockfile-faithful sync
   (`--frozen-lockfile`, `npm ci`) is free.
-- **creating a branch** — the project's branch model IS the standing answer: under `pr-main` and
-  `staged`, creating a work branch FOLLOWS the convention the human chose at setup, and the gate
-  stays silent — attempt it, never pre-ask in chat. The prompt exists for DEVIATIONS (`trunk`
-  keeps no work branches; no model = nothing to check). Listing, switching to an existing branch
+- **creating a branch** — the project's way of working IS the standing answer: under
+  `pr-into-main` and `pr-into-develop`, creating a work branch FOLLOWS the convention the human
+  chose at setup, and the gate stays silent — attempt it, never pre-ask in chat. The prompt exists
+  for DEVIATIONS (`push-to-main` keeps no work branches; no recorded way = nothing to check). Listing, switching to an existing branch
   and deleting are untouched.
   (One case is deliberately not caught: git can create a local branch from a plain
   `switch <name>` when that name exists on exactly one remote. Detecting it needs repo state,

@@ -2,15 +2,18 @@
 // says, while a merge in the project is classified by mergeDecision as before.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 // config.js resolves PROJECT_DIR at import: point it at a throwaway project first.
-const project = mkdtempSync(path.join(tmpdir(), "xm-uicontrol-"));
+// It is `<wsRoot>/app`, so one test can make it a workspace child.
+const wsRoot = mkdtempSync(path.join(tmpdir(), "xm-uicontrol-"));
+const project = path.join(wsRoot, "app");
+mkdirSync(project);
 process.env.GAME_DIR = project;
 after(() => {
-  rmSync(project, { recursive: true, force: true });
+  rmSync(wsRoot, { recursive: true, force: true });
 });
 
 const { classifyConsequential, preToolGate } = await import("./ui-control.js");
@@ -68,5 +71,73 @@ test("a PR merge in the project is classified by mergeDecision as before", () =>
     const d = mergeDecision("main", false, merge);
     assert.deepEqual(r.denials, []);
     assert.deepEqual(r.questions, d.verdict === "ask" ? [d.message] : []);
+  }
+});
+
+// Branch creation (#124): the question rides the waysOfWorking block, worded in Git terms.
+const { writeWaysOfWorking } = await import("../../lib/ways-of-working.js");
+const askBranches = { ...getActionPolicy(), branchCreate: /** @type {const} */ ("ask") };
+
+test("creating a branch asks with no recorded way, naming the settings block in Git terms", () => {
+  const r = classifyConsequential("git checkout -b feat/1", askBranches, "main");
+  assert.deepEqual(r.kinds, ["branch-create"]);
+  const q = r.questions[0] ?? "";
+  assert.match(q, /pushed straight to main, or no way is recorded/);
+  assert.match(q, /`\.xenomoon\/settings\.json` `waysOfWorking`/);
+  assert.doesNotMatch(q, /trunk|pr-main|staged|branch-model|branch model/);
+});
+
+test("creating a branch asks under push-to-main and passes under a pull-request way", () => {
+  assert.ok(writeWaysOfWorking(project, { way: "push-to-main", main: "main", goLive: "none" }));
+  assert.deepEqual(classifyConsequential("git switch -c x", askBranches, "main").kinds, [
+    "branch-create",
+  ]);
+  assert.ok(writeWaysOfWorking(project, { way: "pr-into-main", main: "main", goLive: "ci" }));
+  assert.deepEqual(classifyConsequential("git switch -c x", askBranches, "main").kinds, []);
+});
+
+// #124: no agent edits tasks.json / settings.json directly; other .xenomoon files keep today's rules.
+test("an edit of tasks.json or settings.json is denied for every agent; debrief-queue and reads are not", async () => {
+  const { protectedStateDeny } = await import("../../lib/project-paths.js");
+  /** @param {string} toolName @param {Record<string, unknown>} input @param {string} agent */
+  const gate = (toolName, input, agent) =>
+    preToolGate({
+      session: {},
+      waitFor: async () => ({ allow: false }),
+      log: () => {},
+      toolName,
+      input,
+      agent,
+    });
+  for (const agent of ["main", "developer"]) {
+    const tasks = await gate("Edit", { file_path: ".xenomoon/tasks.json" }, agent);
+    assert.deepEqual(tasks, { behavior: "deny", message: protectedStateDeny("tasks.json") }, agent);
+    const up = path.join(project, "src", "..", ".xenomoon", "settings.json");
+    const settings = await gate("Write", { file_path: up }, agent);
+    assert.deepEqual(settings, { behavior: "deny", message: protectedStateDeny("settings.json") });
+  }
+  const queue = path.join(project, ".xenomoon", "debrief-queue.md");
+  assert.equal(await gate("Edit", { file_path: queue }, "main"), null);
+  assert.equal(await gate("Edit", { file_path: queue }, "developer"), null);
+  assert.equal(await gate("Read", { file_path: ".xenomoon/tasks.json" }, "developer"), null);
+});
+
+test("a child-bound session's edit of the workspace root's tasks.json is denied", async () => {
+  const { protectedStateDeny } = await import("../../lib/project-paths.js");
+  mkdirSync(path.join(wsRoot, ".xenomoon"), { recursive: true });
+  const repos = [{ name: "app", path: "app", remote: "git@github.com:octo/app.git" }];
+  writeFileSync(path.join(wsRoot, ".xenomoon", "workspace.json"), JSON.stringify({ version: 1, repos })); // prettier-ignore
+  try {
+    const res = await preToolGate({
+      session: {},
+      waitFor: async () => ({ allow: false }),
+      log: () => {},
+      toolName: "Write",
+      input: { file_path: path.join(wsRoot, ".xenomoon", "tasks.json") },
+      agent: "developer",
+    });
+    assert.deepEqual(res, { behavior: "deny", message: protectedStateDeny("tasks.json") });
+  } finally {
+    rmSync(path.join(wsRoot, ".xenomoon"), { recursive: true, force: true });
   }
 });

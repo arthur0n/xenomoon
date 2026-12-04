@@ -15,7 +15,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { parseJSON } from "./json.js";
-import { projectSettingsFile } from "./project-paths.js";
+import { projectSettingsFile, realPathOr } from "./project-paths.js";
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
 const isPlainObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -72,17 +72,6 @@ function isDir(p) {
   }
 }
 
-/** Real path of an absolute `p`, else `p` normalised. Never resolves against process.cwd().
- * @param {string} p @returns {string} */
-function realOrNormal(p) {
-  if (!path.isAbsolute(p)) return path.normalize(p);
-  try {
-    return realpathSync(p);
-  } catch {
-    return path.normalize(p);
-  }
-}
-
 /**
  * The project's settings. A missing or bad file reads as not onboarded with an empty policy.
  * @param {string} projectDir
@@ -103,6 +92,16 @@ export function readProjectSettings(projectDir) {
  */
 export function hasProjectSetting(projectDir, key) {
   return Object.hasOwn(readRaw(projectDir), key);
+}
+
+/**
+ * The raw value of one top-level key, `undefined` when absent or when the file is missing,
+ * unsafe or bad (same read as every other reader here). The caller validates the shape.
+ * @param {string} projectDir @param {string} key @returns {unknown}
+ */
+export function readProjectSetting(projectDir, key) {
+  const raw = readRaw(projectDir);
+  return Object.hasOwn(raw, key) ? raw[key] : undefined;
 }
 
 /**
@@ -216,7 +215,12 @@ export function writeProjectSettings(projectDir, patch) {
 export function resolveProjectDir(cwd, home = os.homedir()) {
   if (typeof cwd !== "string" || !path.isAbsolute(cwd) || !isDir(cwd)) return "";
   try {
-    const realHome = home ? realOrNormal(home) : "";
+    // Real path of an absolute home, else home normalised: never resolved against process.cwd().
+    const realHome = !home
+      ? ""
+      : path.isAbsolute(home)
+        ? realPathOr(home, path.normalize)
+        : path.normalize(home);
     let dir = realpathSync(cwd);
     for (;;) {
       const parent = path.dirname(dir);

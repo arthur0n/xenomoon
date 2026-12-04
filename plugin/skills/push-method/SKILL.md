@@ -2,7 +2,7 @@
 name: push-method
 agents: [senior-analyst]
 domain: universal
-description: The method of the Publish step — read how far the contract allows, verify, then publish. Confirms the working tree is clean, the branch is fast-forward on the intended remote, the target fits the project's branch model, and the recorded verdicts and checks are still green; then runs exactly one `git push <remote> <branch>` and reports what went out. Any problem is FLAGGED and the step stops — it never fixes, never force-pushes, never merges, never closes the issue. Load when dispatched to publish, or when a push was refused.
+description: The method of the Publish step — read how far the contract allows, verify, then publish. Confirms the working tree is clean, the branch is fast-forward on the intended remote, the target fits the project's way of working, and the recorded verdicts and checks are still green; then runs exactly one `git push <remote> <branch>` and reports what went out. Any problem is FLAGGED and the step stops — it never fixes, never force-pushes, never merges, never closes the issue. Load when dispatched to publish, or when a push was refused.
 ---
 
 # push-method — verify, then publish
@@ -17,22 +17,21 @@ fix.**
 
 ## 0. How far
 
-Read the "How far" line of the contract (issue body): pull request opened, merged, or deployed. A
-move counts with what it sets off by itself: find out first whether a merge deploys in this project
-(its CI workflows, its `CLAUDE.md`); if it does, a merge is a deploy. The next move outside what the
+Read the "How far" line of the contract (issue body): pull request opened, merged, or go live. What
+each means in this project: `plugin/docs/process/ways-of-working.md`. Anything that lands on `main`
+is `go live`. The next move outside what the
 contract allows → stop, report the state **Ready, not published**, and write the comparison on the
 issue.
 
-Code compares the move with that line. `issuekit push-check`: a push that reaches the deploy branch
-(or where that cannot be told) is a deploy, so every issue the commits cite must say `deployed`.
+Code compares the move with that line. `issuekit push-check`: a push that lands on `main`
+(or where that cannot be told) is a go live, so every issue the commits cite must say `go live`.
 `merged` or `pull request opened` → STOP. An issue with no "How far" line → STOP when it shows
 pipeline state (a QA or review label or verdict), a FLAG otherwise. A push to a work branch is not
-checked. `issuekit pr merge <PR#>` checks the issues the pull request cites: a merge into a branch
-that reaches the deploy branch needs `deployed`; into any other branch, `merged` or `deployed`.
-`issuekit promote` is a deploy for the issues its commits cite. A STOP of this kind means the move
+checked. `issuekit pr merge <PR#>` checks the issues the pull request cites: a merge into `main`
+needs `go live`; into any other branch, `merged` or `go live`.
+`issuekit promote` is a go live for the issues its commits cite. A STOP of this kind means the move
 is past what the owner allowed: state **Ready, not published**. Only the owner changes the line;
-nobody edits it to get past the STOP. A merge into another branch that deploys by itself is not
-known to code: the judgment above decides. A `git push` or merge typed by hand is held by
+nobody edits it to get past the STOP. A `git push` or merge typed by hand is held by
 `policy.push` and `policy.merge`, not by the contract, so use these commands.
 
 ## 1. The gate — ONE call, then obey it
@@ -43,8 +42,8 @@ issuekit push-check            # HEAD's branch; add <branch> only when the brief
 
 That verb IS steps 1–6 of this stage, derived deterministically and printed as a receipt:
 where you are (a dirty tree is **FLAGGED and never touched** — you publish commits, you never
-stage, stash or clean), the project's branch model and whether this push reaches the deploy
-branch, the upstream (none → STOP; `--set-upstream` ONLY when the brief named remote+branch),
+stage, stash or clean), the project's way of working and whether this push lands on
+`main`, the upstream (none → STOP; `--set-upstream` ONLY when the brief named remote+branch),
 fast-forward-only against the fetched remote, every `(#N)` in the commits being published
 (lane labels + the NEWEST QA/REVIEW verdict, read exactly as the commit gate reads them), and
 the checks (the open PR's rollup, else the branch's last run — **with the SHA that rollup
@@ -101,8 +100,8 @@ contract allows it.
 - remote/branch and the SHA range published (`<old>..<new>`),
 - one line per issue number in the published commits,
 - the checks state you verified in step 6,
-- what happens next mechanically (CI run; on the deploy branch: the deploy). After a push to the
-  deploy branch, watch the run and name the step that failed, if one did; check the run that
+- what happens next mechanically (CI run; on `main`: the project's go live). After a push to
+  `main`, watch the run and name the step that failed, if one did; check the run that
   finished is the one of this change,
 - the issue stays open: only the Proof step closes it. If the project closes issues by itself on
   deploy (a workflow keyed on `fixed-pending-deploy`), say so before the push,

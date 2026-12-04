@@ -3,22 +3,54 @@
 // (resume). Pure disk module: no per-connection state, re-read/written on each
 // mutation. The MCP `tasks` tool (task-tool.js) and the user's `task_update`
 // messages (session.js) both funnel through applyOp.
-import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { parseJSON } from "../../../lib/json.js";
 import { projectTasksFile } from "../../../lib/project-paths.js";
+import { ownerBoardDir } from "../../../lib/workspace.js";
 import { PROJECT_DIR } from "../../core/config.js";
 import { canonicalIssue, fromLegacyTitle } from "./flow-machine.js";
 import { OWNERS, STATUSES, findOpenFlow, isOpenFlow, makeTask, setFlow } from "./flow-task.js";
 import { markSlice, sliceLine } from "./design-record.js";
+import { clampOptions, presetFields, samePreset } from "../../../lib/question-preset.js";
+import {
+  SETUP_QUESTIONS,
+  proposeWays,
+  readWaysOfWorking,
+  writeWaysOfWorking,
+} from "../../../lib/ways-of-working.js";
+import { projectBranchFacts } from "../../../lib/git-branches.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
+/** @typedef {import("../../../lib/types.js").TaskOption} TaskOption */
+/** @typedef {import("../../../lib/types.js").QuestionPreset} QuestionPreset */
 
-/** @returns {string} */
-const tasksPath = () => projectTasksFile(PROJECT_DIR);
-/** @returns {string} */
-const tasksDir = () => path.dirname(tasksPath());
+/** The board the owner answers on: the workspace root's when PROJECT_DIR is a workspace child
+ * (`ownerBoardDir`, the resolver the contract read and the edit gates share), else the project's.
+ * @returns {string} */
+const tasksPath = () => projectTasksFile(ownerBoardDir(PROJECT_DIR));
+/** The project's own `.xenomoon` (handoffs live there, whatever board the owner answers on).
+ * @returns {string} */
+const tasksDir = () => path.dirname(projectTasksFile(PROJECT_DIR));
+/** A child-bound session's board from before the owner board moved to the workspace root, or
+ * null when it is the owner board itself. Read with the owner board until the first write
+ * moves it aside, so none of its tasks is orphaned. @returns {string | null} */
+const legacyPath = () => {
+  const own = projectTasksFile(PROJECT_DIR);
+  return own === tasksPath() ? null : own;
+};
+
+/** The task list of one board file; an absent or corrupt file is an empty list.
+ * @param {string} file @returns {Task[]} */
+function readBoard(file) {
+  try {
+    const parsed = parseJSON(readFileSync(file, "utf8"));
+    return Array.isArray(parsed) ? /** @type {Task[]} */ (parsed) : [];
+  } catch {
+    return [];
+  }
+}
 
 /** Wipe `.xenomoon/handoffs/` — the transient builder→orchestrator report files. Called
  * once at server boot: by the time we restart, every prior-session handoff has been
@@ -29,21 +61,24 @@ export function reapHandoffs() {
   rmSync(path.join(tasksDir(), "handoffs"), { recursive: true, force: true });
 }
 
-/** Read the persisted list; an absent or corrupt file is an empty list.
+/** Read the persisted list: the owner board, plus the tasks of a legacy child board whose ids
+ * it lacks (see `legacyPath`).
  * @returns {Task[]} */
 export function readTasks() {
-  try {
-    const parsed = parseJSON(readFileSync(tasksPath(), "utf8"));
-    return Array.isArray(parsed) ? /** @type {Task[]} */ (parsed) : [];
-  } catch {
-    return [];
-  }
+  const list = readBoard(tasksPath());
+  const legacy = legacyPath();
+  if (!legacy) return list;
+  const ids = new Set(list.map((t) => t.id));
+  return [...list, ...readBoard(legacy).filter((t) => !ids.has(t.id))];
 }
 
-/** @param {Task[]} list */
+/** Write the owner board; a legacy child board, now merged into it, is renamed aside
+ * (`tasks.json.merged`, kept on disk, never read again). @param {Task[]} list */
 function writeTasks(list) {
-  mkdirSync(tasksDir(), { recursive: true });
+  mkdirSync(path.dirname(tasksPath()), { recursive: true });
   writeFileSync(tasksPath(), JSON.stringify(list, null, 2) + "\n");
+  const legacy = legacyPath();
+  if (legacy && existsSync(legacy)) renameSync(legacy, `${legacy}.merged`);
 }
 
 /** Who asked for a board mutation. `by: "owner"` is passed ONLY by the browser board handler
@@ -80,6 +115,18 @@ function flowGuard(list, op, origin) {
   return undefined;
 }
 
+/** Why an op on a preset question task is refused, or undefined. A preset question's answer is
+ * the owner's (answeredPreset reads the newest one), so only the browser board updates or removes
+ * it; an agent removing or rewriting one would make an older answer the newest.
+ * @param {Task[]} list @param {{ op: string, id?: string }} op @param {OpOrigin} origin
+ * @returns {string | undefined} */
+function presetGuard(list, op, origin) {
+  if (origin.by === "owner" || (op.op !== "update" && op.op !== "remove")) return undefined;
+  const target = list.find((t) => t.id === op.id);
+  if (target?.kind !== "question" || !target.preset) return undefined;
+  return `op "${op.op}" refused: ${op.id} is a preset question ("${target.preset}"); it and its answer are the owner's, changed only from the board. For a new answer, ask again with the ask tool, kind "${target.preset}".`;
+}
+
 /**
  * applyOp with the refusal reason. A refused op leaves the board unchanged and is not
  * written; `error` says why (a flow budget refusal is the one exception: its forced
@@ -99,7 +146,7 @@ export function applyTaskOp(op, now, origin = {}) {
     if (res.list !== list) writeTasks(res.list);
     return res;
   }
-  const refused = flowGuard(list, op, origin);
+  const refused = flowGuard(list, op, origin) ?? presetGuard(list, op, origin);
   if (refused) return { list, error: refused };
   if (op.op === "objective") {
     list = setObjective(list, op, now);
@@ -134,11 +181,80 @@ export function applyTaskOp(op, now, origin = {}) {
           : {}),
       };
     });
+    if (op.answer != null) {
+      const res = recordSetupAnswer(list, op.id);
+      writeTasks(res.list);
+      return res;
+    }
   } else if (op.op === "remove") {
     list = list.filter((t) => t.id !== op.id);
   }
   writeTasks(list);
   return { list };
+}
+
+/** @typedef {"way" | "go-live"} SetupPreset */
+
+/** The setup option an answer names (its exact label), or undefined.
+ * @param {SetupPreset} preset @param {string | undefined} answer */
+const setupOption = (preset, answer) =>
+  SETUP_QUESTIONS[preset].options.find((o) => o.label === answer);
+
+/** The newest answered question task of a setup preset (latest `created`; on a tie, the later
+ * one in the list). @param {Task[]} list @param {SetupPreset} preset @returns {Task | undefined} */
+function newestAnswered(list, preset) {
+  /** @type {Task | undefined} */
+  let best;
+  for (const t of list) {
+    if (t.kind !== "question" || t.preset !== preset || t.answer == null) continue;
+    if (!best || String(t.created) >= String(best.created)) best = t;
+  }
+  return best;
+}
+
+/** What answering a setup question does to the waysOfWorking block, as one line (undefined:
+ * nothing to say yet). Writes the block through its one writer once both setup questions have a
+ * valid newest answer; an existing block is never overwritten here.
+ * @param {Task[]} list @param {SetupPreset} preset @param {string | undefined} answer
+ * @returns {string | undefined} */
+function setupOutcome(list, preset, answer) {
+  if (!setupOption(preset, answer)) {
+    const labels = SETUP_QUESTIONS[preset].options.map((o) => `"${o.label}"`).join(", ");
+    return `Not recorded: the answer is not one of the options (${labels}). Ask again with the ask tool, kind "${preset}", and pick an option button.`;
+  }
+  const existing = readWaysOfWorking(PROJECT_DIR);
+  if (existing)
+    return `Not recorded: the project already records its way of working (${existing.way}, go live "${existing.goLive}"); it is kept.`;
+  const way = setupOption("way", newestAnswered(list, "way")?.answer)?.id;
+  const goLive = setupOption("go-live", newestAnswered(list, "go-live")?.answer)?.id;
+  if (!way || !goLive) return undefined;
+  let facts;
+  try {
+    facts = projectBranchFacts(PROJECT_DIR);
+  } catch (e) {
+    return `Not recorded: ${e instanceof Error ? e.message : String(e)}`;
+  }
+  const { branch, branches, why } = facts;
+  if (!branch) return `Not recorded: ${why}.`;
+  const block = proposeWays({ way, branch, deployWorkflows: [], branches, goLive });
+  if (!block || !writeWaysOfWorking(PROJECT_DIR, block))
+    return `Not recorded: way "${way}" with main \`${branch}\` is not a valid block (branch names: letters, digits and / . _ - only; develop not main), or .xenomoon/settings.json could not be written.`;
+  return `Recorded: way of working "${block.way}", main \`${block.main}\`${block.develop ? `, develop \`${block.develop}\`` : ""}, go live "${block.goLive}" → .xenomoon/settings.json.`;
+}
+
+/** After an answer: a `way` or `go-live` preset task records into the waysOfWorking block (see
+ * setupOutcome); the outcome goes on the task's note (the board shows it) and to the log.
+ * @param {Task[]} list @param {string | undefined} id @returns {{ list: Task[], info?: string }} */
+function recordSetupAnswer(list, id) {
+  const task = list.find((t) => t.id === id);
+  const preset = task?.preset;
+  if (task?.kind !== "question" || (preset !== "way" && preset !== "go-live")) return { list };
+  const info = setupOutcome(list, preset, task.answer);
+  // No outcome yet: drop an earlier answer's outcome, so the note never reports a stale one.
+  const { note: _stale, ...rest } = task;
+  if (!info) return { list: list.map((t) => (t === task ? rest : t)) };
+  console.log(`tasks: ${task.id} (${preset}) — ${info}`);
+  return { list: list.map((t) => (t === task ? { ...rest, note: info.slice(0, 500) } : t)), info };
 }
 
 /**
@@ -290,30 +406,37 @@ export function findOpenQuestion(title) {
  * the orchestrator relays it — exactly the durability a fire-and-forget worker's
  * question needs. Idempotent: a re-spawned/looping worker filing the same question
  * coalesces onto the open one (refreshing its options) rather than stacking a
- * duplicate (the addPromotion pattern). @param {string} question
- * @param {string[] | undefined} options @param {string | undefined} agent
- * @param {string} now @returns {Task[]} */
-export function addQuestion(question, options, agent, now) {
+ * duplicate (the addPromotion pattern). A preset question (`preset`, `repo`, `issue`, see
+ * ui/lib/question-preset.js) coalesces only onto an open one with the same three fields.
+ * @param {string} question @param {TaskOption[] | undefined} options
+ * @param {string | undefined} agent @param {string} now
+ * @param {{ preset?: QuestionPreset, repo?: string, issue?: number }} [preset]
+ * @returns {Task[]} */
+export function addQuestion(question, options, agent, now, preset) {
   const list = readTasks();
+  const fields = presetFields(preset);
   const open = list.find(
     (t) =>
-      t.kind === "question" && t.status !== "done" && normalizeQ(t.title) === normalizeQ(question),
+      t.kind === "question" &&
+      t.status !== "done" &&
+      normalizeQ(t.title) === normalizeQ(question) &&
+      samePreset(t, fields),
   );
   if (open) {
     // Duplicate of a still-open question: refresh options, don't stack a second record.
-    if (Array.isArray(options) && options.length) {
-      open.options = options.map((o) => String(o).slice(0, 120)).slice(0, 8);
-    }
+    const clamped = clampOptions(options);
+    if (clamped) open.options = clamped;
     writeTasks(list);
     return list;
   }
-  list.push(
-    makeTask(
+  list.push({
+    ...makeTask(
       list,
       { title: question, options, owner: "user", status: "pending", agent, kind: "question" },
       now,
     ),
-  );
+    ...fields,
+  });
   writeTasks(list);
   return list;
 }

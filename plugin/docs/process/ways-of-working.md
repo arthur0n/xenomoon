@@ -1,0 +1,69 @@
+# Ways of working
+
+How a change reaches production, in Git terms. Each project records it once. Code reads it; nothing guesses it from a branch name.
+
+## The three ways
+
+The way says where a change lands. The owner picks one per project.
+
+| Way               | In the owner's words                                                  | Used for                                         |
+| ----------------- | --------------------------------------------------------------------- | ------------------------------------------------ |
+| `push-to-main`    | Push directly to `main`. No branches, no pull requests.               | POC, MVP, experiments                            |
+| `pr-into-main`    | Branch, then pull request into `main`.                                | Projects that review before `main`               |
+| `pr-into-develop` | Branch, then pull request into `develop`, then `develop` into `main`. | Projects that collect changes on `develop` first |
+
+Under both pull request ways the work branch is deleted at merge.
+The branch names are recorded too: `main`, and `develop` for `pr-into-develop`.
+
+## How the project goes live after `main`
+
+| Go live | Meaning                                                 |
+| ------- | ------------------------------------------------------- |
+| `ci`    | A CI workflow that runs on push to `main` deploys it.   |
+| `none`  | Landing on `main` is the last step. Nothing deploys it. |
+
+The install scan proposes `ci` when a workflow runs on push to the default branch.
+
+## What the three How-far values mean
+
+The contract's "How far" line takes one of three values. The same three in every project.
+
+| Value                 | `push-to-main`            | `pr-into-main`                            | `pr-into-develop`                            |
+| --------------------- | ------------------------- | ----------------------------------------- | -------------------------------------------- |
+| `pull request opened` | no such step              | pull request into `main` open, not merged | pull request into `develop` open, not merged |
+| `merged`              | no such step              | merged into `main`                        | merged into `develop`                        |
+| `go live`             | pushed to `main` and live | merged into `main` and live               | merged into `main` and live                  |
+
+Anything that lands on `main` is checked against `go live`.
+A push of a work branch is allowed only for the push lane (the senior-analyst); the main loop is denied (`pushDecision` in `ui/lib/consequential.js`).
+Every other push is left to `policy.push`.
+The words are in `ui/lib/ways-of-working.js` (`howFarOptions`); a project's text puts its branch names and its go-live answer into each.
+
+## Where it is saved
+
+The block `waysOfWorking` in `<project>/.xenomoon/settings.json`:
+
+```
+{ "way": "push-to-main" | "pr-into-main" | "pr-into-develop",
+  "main": "<branch>", "develop": "<branch>" (only for pr-into-develop),
+  "goLive": "ci" | "none" }
+```
+
+Any other value counts as not recorded.
+The session refuses Edit, Write, MultiEdit and NotebookEdit of `.xenomoon/settings.json` and `.xenomoon/tasks.json` (`protectedStateFile` in `ui/lib/project-paths.js`, enforced in `ui/server/core/ui-control.js` and `plugin/hooks/consequential-gate.mjs`).
+A write from a shell command is not refused. It stays with review.
+This protection stops a confused agent, not a deliberate forgery. A multi-step forgery also stays with review: editing the workspace manifest, then a board it no longer protects; writing through a symlinked board; two sessions writing one board at once.
+The ask tool writes the answer.
+
+## When it is asked
+
+- At install: both questions (`ui/server/cli/new.js`).
+- Block missing: the orchestrator asks once with the ask tool, `kind: "way"` and `kind: "go-live"`, and the answer is saved. A block already recorded makes the tool refuse the question.
+- Until it is recorded, every push and branch creation asks for approval, and the session text tells the orchestrator to ask.
+
+## How far is asked
+
+The agent that confirms the Direction asks with the ask tool, `kind: "how-far"` and the issue number. The tool writes the question and the three options, each with its meaning in this project. The agent never writes its own options. The tool refuses options and question text with a kind.
+
+The contract takes the value from the owner's answer. `issuekit record --kind contract` reads the newest answered `how-far` question of the same repo and issue. It refuses when there is none, when the line differs from the answer, or when the answer is not one of the three values.
+The check reads the recorded question. A shell write to the state files is not refused, so review covers it.

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* global process */
-// PreToolUse(Bash) — the consequential-action gate for the callers the PERMISSION LAYER cannot see.
+// PreToolUse(Bash; and Edit/Write/MultiEdit/NotebookEdit for the state-file refusal) — the consequential-action gate for the callers the PERMISSION LAYER cannot see.
 //
 // `canUseTool` (ui-control.js → consequentialActionGate) gates push / dependency mutation / branch
 // creation, and it is the right place for that judgement. But it only exists inside sessions the
@@ -329,6 +329,27 @@ function blindDecide(cmd, isSubagent, why, issueDenied) {
   decide(blindDenials, blindQuestions);
 }
 
+/** A direct edit of the project's tasks.json / settings.json: DENY for every agent, the same
+ * edit-tool list, predicate and message as the permission layer (ui/lib/project-paths.js). A tool
+ * outside EDIT_TOOLS returns before any project lookup. Relative paths resolve against the
+ * session's cwd. Fail-open when the predicate cannot be loaded, like every other error.
+ * @param {string} toolName @param {unknown} filePath @param {string} cwd */
+async function stateFileGate(toolName, filePath, cwd) {
+  const { helper, why } = await loadPolicyHelper();
+  try {
+    const pp = await import(path.join(frameworkRoot(helper), "ui", "lib", "project-paths.js"));
+    if (!pp.EDIT_TOOLS.has(toolName)) return;
+    const { projectDir } = await sessionPolicy(helper, cwd, why);
+    const ws = await import(path.join(frameworkRoot(helper), "ui", "lib", "workspace.js"));
+    const dir = projectDir || cwd;
+    const board = ws.ownerBoardDir(dir, { lenient: true });
+    const name = pp.protectedStateFile(filePath, dir, cwd || projectDir, board);
+    if (name) deny(pp.protectedStateDeny(name));
+  } catch {
+    // predicate unreachable or threw: never block (header: fail-OPEN on its own errors)
+  }
+}
+
 let input = "";
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (c) => (input += c));
@@ -336,14 +357,19 @@ process.stdin.on("end", () => {
   void (async () => {
     let cmd = "";
     let isSubagent = false;
+    let toolName = "";
+    /** @type {unknown} an edit tool's target path */
+    let editPath = "";
     /** @type {unknown} the session's folder — it, not the install, names the project */
     let cwd;
     try {
       const payload =
-        /** @type {{ tool_input?: { command?: string }, agent_id?: string, cwd?: unknown }} */ (
+        /** @type {{ tool_name?: unknown, tool_input?: { command?: string, file_path?: unknown, notebook_path?: unknown }, agent_id?: string, cwd?: unknown }} */ (
           JSON.parse(input)
         );
       cmd = payload.tool_input?.command;
+      toolName = String(payload.tool_name);
+      editPath = payload.tool_input?.file_path ?? payload.tool_input?.notebook_path ?? "";
       // Only a JSON string names a folder; anything else is "no project" → every action asks.
       // A NUL cannot be part of a real path, and a C-string API would cut the value at it — the
       // cut prefix could name a real project that allows. It is "no project" too.
@@ -356,7 +382,11 @@ process.stdin.on("end", () => {
     } catch {
       process.exit(0); // unparseable payload → never block
     }
-    if (typeof cmd !== "string" || !cmd) process.exit(0);
+    // No command: not a Bash call. An edit tool meets the state-file refusal; anything else exits.
+    if (typeof cmd !== "string" || !cmd) {
+      await stateFileGate(toolName, editPath, /** @type {string} */ (cwd));
+      process.exit(0);
+    }
 
     // The reason is tracked, not just the failure. "Unreachable" and "loaded but missing an export"
     // are different repairs — one is a path problem, the other a version-skewed hook/module pair.
@@ -382,19 +412,23 @@ process.stdin.on("end", () => {
     /** @type {string[]} */ const denials = [...issueDenied];
     /** @type {string[]} */ const questions = [];
 
-    // The setup-time branch model, read once — it draws the routine line for push
-    // (deploy-reaching?) and for branch creation (does the convention sanction it?).
+    // The project's way of working, read once: it draws the routine line for push (does it land
+    // on main?) and for branch creation (does the way sanction it?).
     // FAIL-CLOSED on the doctrine module (Codex impl review, 2026-08-21): a stale or malformed
-    // branch-doctrine.js returning a truthy non-doctrine object must gate, not relax — so the
-    // prod branch is only trusted as a non-empty STRING, and "creation is routine" only as a
-    // literal boolean true from the shared helper.
-    let prod = null;
+    // branch-doctrine.js must gate, not relax, so "does not land on main" and "creation is
+    // routine" are only trusted as literal booleans from the shared helpers.
+    /** @type {(target: string | null) => boolean | null} */
+    let reachesMain = () => null;
     let branchesRoutine = false;
     try {
       const bd = await import(path.join(FRAMEWORK_DIR, "ui", "lib", "branch-doctrine.js"));
       if (typeof bd.readBranchModel === "function") {
         const doctrine = bd.readBranchModel(projectDir);
-        if (doctrine && typeof doctrine.prod === "string" && doctrine.prod) prod = doctrine.prod;
+        if (typeof bd.deployReaching === "function")
+          reachesMain = (target) => {
+            const r = bd.deployReaching(target, doctrine);
+            return r === true || r === false ? r : null;
+          };
         if (typeof bd.branchCreationRoutine === "function")
           branchesRoutine = bd.branchCreationRoutine(doctrine) === true;
       }
@@ -409,7 +443,12 @@ process.stdin.on("end", () => {
       // surface, where the pipeline and autonomous runs actually execute. Here, the branch model
       // still draws routine vs deploy-reaching, and policy governs the consequential half.
       const target = typeof m.routinePushTarget === "function" ? m.routinePushTarget(cmd) : null;
-      const reaches = prod !== null && target !== null ? target === prod : null;
+      let reaches = null;
+      try {
+        reaches = reachesMain(target);
+      } catch {
+        /* a throwing helper gates; fail-closed */
+      }
       const d = m.pushDecision(null, isSubagent, p.push, reaches);
       if (d.verdict === "deny") denials.push(d.message);
       else if (d.verdict === "ask") questions.push(d.message);
@@ -505,12 +544,13 @@ process.stdin.on("end", () => {
           "chase a difference inside the noise floor is the failure this gate exists for.",
       );
 
-    // The model is the standing answer: under pr-main/staged, creating a work branch FOLLOWS
-    // the convention the human chose at setup, so it never asks — the prompt is for DEVIATIONS.
+    // The way of working is the standing answer: under a pull-request way, creating a branch
+    // FOLLOWS the owner's setup answer, so it never asks; the prompt is for DEVIATIONS.
     if (p.branchCreate === "ask" && !branchesRoutine && m.BRANCH_CREATE_RE.test(cmd))
       questions.push(
-        "This creates a branch, and the project's branch model does not sanction work branches " +
-          "(`trunk` keeps none; no model = nothing to check against — `.xenomoon/branch-model`). " +
+        "This creates a branch, and the project's way of working does not use branches " +
+          "(push-to-main keeps none; no recorded way = nothing to check against — the " +
+          "`waysOfWorking` block of `.xenomoon/settings.json`). " +
           "Listing, switching to an existing branch and deleting are untouched.",
       );
 

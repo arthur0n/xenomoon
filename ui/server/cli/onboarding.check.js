@@ -28,6 +28,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseJSON } from "../../lib/json.js";
+import { readWaysOfWorking } from "../../lib/ways-of-working.js";
 import { loadDomain } from "../core/domain-resolver.js";
 import { KNOWLEDGE_PACK } from "./domain-pick.js";
 
@@ -318,10 +319,10 @@ try {
     path.join(second, "package.json"),
     JSON.stringify({ name: "second-fixture" }) + "\n",
   );
-  execFileSync(
+  const secondOut = execFileSync(
     "node",
     [path.join(fw, "ui", "server", "cli", "new.js"), second, "--domain", "webapp"],
-    { stdio: "pipe" },
+    { encoding: "utf8", stdio: "pipe" },
   );
 
   check("a later project is added with its own port, fully prepared, install untouched", () => {
@@ -348,7 +349,12 @@ try {
         existsSync(path.join(second, ".claude", "library", stub)),
         `${stub} must be seeded`,
       );
-    assert.ok(existsSync(path.join(second, ".xenomoon", "branch-model")), "branch-model missing");
+    assert.equal(readWaysOfWorking(second), null, "no terminal: no waysOfWorking block");
+    assert.match(secondOut, /first Direction asks the two setup questions once/);
+    assert.ok(
+      !existsSync(path.join(second, ".xenomoon", "branch-model")),
+      "no branch-model file is written any more",
+    );
     const s = /** @type {{ onboarded?: unknown }} */ (
       parseJSON(readFileSync(path.join(second, ".xenomoon", "settings.json"), "utf8"))
     );

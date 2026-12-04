@@ -8,6 +8,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { resolveRepo } from "./issuekit-lib.js";
 import { branchDoctrine } from "./issuekit-push.js";
+import { prTarget, promoteLane, deployBranch } from "./issuekit-plumb.js";
+import { writeWaysOfWorking } from "../../lib/ways-of-working.js";
 
 function workspace() {
   const root = mkdtempSync(path.join(tmpdir(), "ik-ws-"));
@@ -55,16 +57,30 @@ test("at the workspace parent with a pinned config: LOUD, never the pinned repo"
   );
 });
 
-test("branchDoctrine: a child without its own branch-model reads the workspace parent's", () => {
+test("branchDoctrine: a child without its own waysOfWorking block reads the workspace parent's", () => {
   const root = workspace();
-  writeFileSync(path.join(root, ".xenomoon", "branch-model"), "staged\n");
+  assert.ok(writeWaysOfWorking(root, { way: "pr-into-main", main: "main", goLive: "ci" }));
   assert.deepEqual(branchDoctrine(path.join(root, "acme-api")), {
-    model: "staged",
+    model: "pr-into-main",
     prod: "main",
-    dev: "development",
+    dev: "main",
   });
   mkdirSync(path.join(root, "acme-web", ".xenomoon"));
-  writeFileSync(path.join(root, "acme-web", ".xenomoon", "branch-model"), "trunk\n");
-  assert.equal(branchDoctrine(path.join(root, "acme-web"))?.model, "trunk");
+  const own = path.join(root, "acme-web");
+  assert.ok(writeWaysOfWorking(own, { way: "push-to-main", main: "main", goLive: "none" }));
+  assert.equal(branchDoctrine(own)?.model, "push-to-main");
   assert.equal(branchDoctrine(""), null);
+});
+
+test("pr, promote and deploy-check in a child with no block take the parent's branch names", () => {
+  const root = workspace();
+  const way = { way: "pr-into-develop", main: "live", develop: "integ", goLive: "ci" };
+  assert.ok(writeWaysOfWorking(root, way));
+  const ways = branchDoctrine(path.join(root, "acme-api"));
+  assert.equal(prTarget({}, ways), "integ");
+  assert.deepEqual(promoteLane({}, ways), { from: "integ", to: "live" });
+  assert.equal(
+    deployBranch({}, ways, () => "default-br"),
+    "live",
+  );
 });

@@ -1,6 +1,6 @@
 // issuekit push-check — the push STAGE's gate, as a TOOL.
 //
-// push-method §1 is six machine-checkable steps: clean tree, branch model, upstream, fast-forward,
+// push-method §1 is six machine-checkable steps: clean tree, way of working, upstream, fast-forward,
 // verdicts still green, checks. Left to an agent, the same six steps cost 13–37 tool calls and
 // 0.6–2.1M cache-read tokens per push (token audit 2026-09-01, id commit-push-cli): the analyst
 // re-read the issue thread, the transcript, the diff and the CI config before one `git push`. None
@@ -8,7 +8,7 @@
 //
 // What this verb does NOT do: push. The publish is still the lane's ONE bare `git push <remote>
 // <branch>` — the shape both permission layers recognise (ui/lib/consequential.js
-// `routinePushTarget`), where the branch model draws routine vs deploy-reaching and `policy.push`
+// `routinePushTarget`), where the way of working draws routine vs deploy-reaching and `policy.push`
 // asks the human for the consequential half. A tool that pushed from inside a `node` process would
 // be invisible to both gates, so the receipt ends with the exact command instead, and the agent runs
 // it. Two calls, no bypass.
@@ -138,7 +138,7 @@ function judgeTree(f, stops, flags) {
     );
   if (!f.doctrine)
     flags.push(
-      "no branch model (`.xenomoon/branch-model` absent or custom) — every push gates as deploy-reaching",
+      "no way of working recorded (no valid `waysOfWorking` block in `.xenomoon/settings.json`) — every push gates as a push to `main`",
     );
   if (!f.upstream && !f.setUpstream)
     stops.push(
@@ -198,7 +198,7 @@ function judgeHowFar(f, stops, flags) {
       );
       continue;
     }
-    const stop = howFarStop(i.howFar, "deploy", i.num);
+    const stop = howFarStop(i.howFar, "deploy", i.num, f.doctrine?.prod);
     if (stop) stops.push(stop);
   }
 }
@@ -389,9 +389,10 @@ function collectIssue(repo, num) {
   };
 }
 
-/** The branch doctrine for the repo at `top`. In a multi-repo workspace the toplevel is the CHILD
- * repo, but `.xenomoon/branch-model` lives in the bound PARENT (probe #35 item 11) — so a child
- * with no file of its own reads the workspace parent's, resolved via the manifest.
+/** The way of working for the repo at `top`. In a multi-repo workspace the toplevel is the CHILD
+ * repo, but the `waysOfWorking` block of `.xenomoon/settings.json` lives in the bound PARENT
+ * (probe #35 item 11) — so a child with no block of its own reads the workspace parent's,
+ * resolved via the manifest. The one reader for push-check and the branch/pr/promote verbs.
  * @param {string} top @returns {Doctrine} */
 export function branchDoctrine(top) {
   const own = readBranchModel(top);
@@ -561,7 +562,7 @@ function checksLine(c) {
 
 /** @param {PushFacts} f */
 function targetLine(f) {
-  const model = f.doctrine ? `${f.doctrine.model}, prod=${f.doctrine.prod}` : "no model";
+  const model = f.doctrine ? `${f.doctrine.model}, main=${f.doctrine.prod}` : "no way of working";
   if (f.reaches === false) return `target     work branch (${model}) — routine push, no prompt`;
   if (f.reaches === true)
     return `target     REACHES THE DEPLOY BRANCH (${model}) — policy.push asks`;

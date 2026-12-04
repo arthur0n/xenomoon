@@ -382,7 +382,7 @@ const FORGES = [
   `qa-verified: ${HEX}`,
   `review-content: ${HEX}`,
   `see qa-verified: ${HEX}`,
-  "How far: deployed",
+  "How far: go live",
   "<!-- issuekit:record kind=qa -->",
   "<!-- issuekit:attempt n=1 result=fixed -->",
   "```",

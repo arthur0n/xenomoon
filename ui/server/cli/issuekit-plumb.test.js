@@ -2,7 +2,25 @@
 // facts in, STOPs/FLAGs out. A refusal is asserted by its sentence, not by a count alone.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { contractStops, prCitedIssues } from "./issuekit-plumb.js";
+import {
+  contractStops,
+  prCitedIssues,
+  prTarget,
+  promoteLane,
+  pruneKeep,
+  deployBranch,
+} from "./issuekit-plumb.js";
+
+/** @typedef {import("./issuekit-push.js").Doctrine} Ways */
+/** @type {{ push: NonNullable<Ways>, prMain: NonNullable<Ways>, prDevelop: NonNullable<Ways> }} */
+const WAYS = {
+  push: { model: "push-to-main", prod: "main", dev: "main" },
+  prMain: { model: "pr-into-main", prod: "main", dev: "main" },
+  prDevelop: { model: "pr-into-develop", prod: "main", dev: "develop" },
+};
+const NO_FALLBACK = () => {
+  throw new Error("fallback must not be called");
+};
 
 /** @param {string} num @param {import("./how-far.js").HowFar} howFar @param {boolean} [readable] */
 const issue = (num, howFar, readable = true) => ({ num, readable, howFar });
@@ -10,8 +28,8 @@ const issue = (num, howFar, readable = true) => ({ num, readable, howFar });
 test("contractStops: every How far value against both moves", () => {
   /** @type {[import("./how-far.js").HowFar, "merge" | "deploy", boolean][]} */
   const table = [
-    ["deployed", "merge", false],
-    ["deployed", "deploy", false],
+    ["live", "merge", false],
+    ["live", "deploy", false],
     ["merged", "merge", false],
     ["merged", "deploy", true],
     ["pr", "merge", true],
@@ -19,13 +37,14 @@ test("contractStops: every How far value against both moves", () => {
     ["unclear", "merge", true],
     ["unclear", "deploy", true],
   ];
+  const says = { merge: "a merge", deploy: "landing on `main` \\(go live\\)" };
   for (const [howFar, move, stops] of table) {
-    const v = contractStops({ move, issues: [issue("5", howFar)] });
+    const v = contractStops({ move, issues: [issue("5", howFar)], main: "main" });
     assert.equal(v.stops.length, stops ? 1 : 0, `${howFar} x ${move}`);
     if (stops)
       assert.match(
         v.stops[0] ?? "",
-        new RegExp(`^Issue #5 .*so ${move} is past what the owner allowed`),
+        new RegExp(`^Issue #5 .*so ${says[move]} is past what the owner allowed`),
         `${howFar} x ${move}`,
       );
     assert.deepEqual(v.flags, [], `${howFar} x ${move}: no flag`);
@@ -58,10 +77,21 @@ test("contractStops: no issue gives one FLAG that carries `what`", () => {
 test("contractStops: two issues with different lines under deploy give one STOP, for the short one", () => {
   const v = contractStops({
     move: "deploy",
-    issues: [issue("1", "deployed"), issue("2", "merged")],
+    issues: [issue("1", "live"), issue("2", "merged")],
+    main: "main",
   });
   assert.equal(v.stops.length, 1);
-  assert.match(v.stops[0] ?? "", /^Issue #2 has "How far: merged", so deploy is past/);
+  assert.match(
+    v.stops[0] ?? "",
+    /^Issue #2 has "How far: merged", so landing on `main` \(go live\) is past/,
+  );
+});
+
+test("contractStops: a deploy stop names the main branch it is given", () => {
+  const v = contractStops({ move: "deploy", issues: [issue("3", "merged")], main: "production" });
+  assert.match(v.stops[0] ?? "", /^Issue #3 has "How far: merged", so landing on `production` \(go live\) is past/); // prettier-ignore
+  const unnamed = contractStops({ move: "deploy", issues: [issue("3", "merged")] });
+  assert.match(unnamed.stops[0] ?? "", /so landing on the main branch \(go live\) is past/);
 });
 
 test("prCitedIssues: (#N) in the title", () => {
@@ -79,4 +109,62 @@ test("prCitedIssues: only Refs and the title cite — `see #99` is not read, and
   // Real behaviour: the pattern is `refs` only, so `Closes #7` cites nothing.
   assert.deepEqual(prCitedIssues("", "Closes #7"), []);
   assert.deepEqual(prCitedIssues("", "see #99\nCloses #7\nRefs #1"), ["1"]);
+});
+
+test("prTarget: --base wins; else develop under pr-into-develop, main under the other two ways", () => {
+  assert.equal(prTarget({ base: "hotfix" }, WAYS.prDevelop), "hotfix");
+  assert.equal(prTarget({ base: "hotfix" }, null), "hotfix");
+  assert.equal(prTarget({}, WAYS.prDevelop), "develop");
+  assert.equal(prTarget({}, WAYS.prMain), "main");
+  assert.equal(prTarget({}, WAYS.push), "main");
+});
+
+test("prTarget: no block and no --base refuses, naming the settings block and the setup questions", () => {
+  assert.throws(
+    () => prTarget({}, null),
+    (e) =>
+      e instanceof Error &&
+      /`\.xenomoon\/settings\.json` has no valid `waysOfWorking` block/.test(e.message) &&
+      /setup questions/.test(e.message) &&
+      /pass --base <branch>/.test(e.message) &&
+      !/trunk|pr-main|staged|prodBranch/.test(e.message),
+  );
+});
+
+test("promoteLane: under pr-into-develop merges develop into main; --from/--to still override", () => {
+  assert.deepEqual(promoteLane({}, WAYS.prDevelop), { from: "develop", to: "main" });
+  assert.deepEqual(promoteLane({ from: "rc", to: "prod" }, WAYS.prDevelop), {
+    from: "rc",
+    to: "prod",
+  });
+  assert.throws(() => promoteLane({ from: "main" }, WAYS.prDevelop), /both `main`/);
+});
+
+test("promoteLane: any other way, or no block, refuses in Git terms", () => {
+  for (const w of [WAYS.push, WAYS.prMain])
+    assert.throws(
+      () => promoteLane({ from: "develop", to: "main" }, w),
+      (e) =>
+        e instanceof Error &&
+        /pull request into `develop`/.test(e.message) &&
+        e.message.includes(`\`${w.model}\``) &&
+        !/trunk|pr-main|staged|promotion model/.test(e.message),
+    );
+  assert.throws(() => promoteLane({}, null), /no valid `waysOfWorking` block/);
+});
+
+test("pruneKeep: keeps main and develop from the block, the base and the checked-out branch", () => {
+  const ways = { model: /** @type {const} */ ("pr-into-develop"), prod: "live", dev: "integ" };
+  const keep = pruneKeep(ways, "hotfix", "fix/1-x");
+  assert.deepEqual([...keep].sort(), ["fix/1-x", "hotfix", "integ", "live"]);
+  assert.deepEqual([...pruneKeep(WAYS.prMain, "main", "")], ["main"]);
+});
+
+test("deployBranch: --branch wins, else main from the block, else the repo's default branch", () => {
+  assert.equal(deployBranch({ branch: "rel" }, WAYS.prDevelop, NO_FALLBACK), "rel");
+  assert.equal(deployBranch({}, { model: "pr-into-main", prod: "live", dev: "live" }, NO_FALLBACK), "live"); // prettier-ignore
+  assert.equal(
+    deployBranch({}, null, () => "default-br"),
+    "default-br",
+  );
 });

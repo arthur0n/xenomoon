@@ -17,12 +17,13 @@ async function framework() {
   const { FRAMEWORK_DIR } = await import("./project-policy.mjs");
   /** @param {...string} p */
   const load = (...p) => import(path.join(FRAMEWORK_DIR, "ui", ...p));
-  const [flowTask, machine, paths, settings, json] = await Promise.all([
+  const [flowTask, machine, paths, settings, json, ws] = await Promise.all([
     load("server", "features", "tasks", "flow-task.js"),
     load("server", "features", "tasks", "flow-machine.js"),
     load("lib", "project-paths.js"),
     load("lib", "project-settings.js"),
     load("lib", "json.js"),
+    load("lib", "workspace.js"),
   ]);
   const { canonicalIssue, fromLegacyTitle, WAITING_IDS, DONE } = machine;
   return {
@@ -34,6 +35,7 @@ async function framework() {
     ...paths,
     ...settings,
     ...json,
+    ownerBoardDir: ws.ownerBoardDir,
   };
 }
 
@@ -66,7 +68,8 @@ export async function flowReject(projectDir, issue, fingerprint, now) {
     if (typeof fingerprint !== "string" || !fingerprint.trim())
       return out(`${NOT_MOVED} the fingerprint is empty.`);
     if (!projectDir) return out(`${NOT_MOVED} no project was found (no .xenomoon folder).`);
-    const file = fw.projectTasksFile(projectDir);
+    // The owner's board: the workspace root's for a child repo (lenient, like the edit gate).
+    const file = fw.projectTasksFile(fw.ownerBoardDir(projectDir, { lenient: true }));
     let text;
     try {
       text = readFileSync(file, "utf8");

@@ -89,7 +89,8 @@ function orchestratorAppend(codexOn) {
     // session is told it once and every `issuekit …` in a skill or doc resolves through it.
     "\n\n" +
     getIssuekitBlock() +
-    // The project's branch & merge doctrine (baked at install/onboarding); empty when it has none.
+    // The project's way of working (`waysOfWorking` in its settings); when none is recorded the block
+    // tells the orchestrator to ask the two setup questions, so it is never empty.
     (getBranchModelBlock() ? "\n\n" + getBranchModelBlock() : "")
   );
 }

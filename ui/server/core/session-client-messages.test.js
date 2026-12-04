@@ -199,3 +199,22 @@ test("task_update with an op the browser never sends (flow, add, objective, comp
     assert.equal(JSON.stringify(store.readTasks()), before);
   });
 });
+
+const { answerTurn } = await import("./session-client-messages.js");
+/** @typedef {import("../../lib/types.js").Task} Task */
+/** @param {Partial<Task>} t */
+const turnText = (t) => {
+  const c = answerTurn(/** @type {Task} */ ({ id: "t1", title: "Q", answer: "A", ...t })).message
+    .content;
+  return Array.isArray(c) && c[0]?.type === "text" ? c[0].text : "";
+};
+
+test("answerTurn tells the orchestrator a setup answer's outcome, and no other task's note", () => {
+  assert.match(
+    turnText({ preset: "way", note: "Not recorded: x." }),
+    /Answer: A\n\nSetup: Not recorded: x\./,
+  );
+  assert.match(turnText({ preset: "go-live", note: "Recorded: y." }), /Setup: Recorded: y\./);
+  assert.doesNotMatch(turnText({ preset: "way" }), /Setup:/);
+  assert.doesNotMatch(turnText({ note: "Not recorded: x." }), /Setup:/);
+});

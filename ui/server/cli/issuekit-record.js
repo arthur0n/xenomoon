@@ -7,7 +7,7 @@
 // `issuekit record <N> --kind <kind> --from-file <json|->`: the agent gives fields, the
 // template of ui/lib/issue-kinds.js builds the text, and it is written by the kind's mode.
 
-import { readFileSync, rmdirSync, unlinkSync } from "node:fs";
+import { existsSync, readFileSync, rmdirSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import {
   gh as realGh,
@@ -22,6 +22,9 @@ import { saveEvidence, removeEvidence } from "./issuekit-evidence.js";
 import { markOf, kindOf, clean, given } from "../../lib/issue-texts.js";
 import { KINDS, checkRecord, renderRecord, fieldList } from "../../lib/issue-kinds.js";
 import { EVIDENCE, repoFolder, repoFolderError } from "../../lib/issue-kinds.gate.js";
+import { projectTasksFile } from "../../lib/project-paths.js";
+import { answeredPreset } from "../../lib/question-preset.js";
+import { ownerBoardDir } from "../../lib/workspace.js";
 
 /** @typedef {import("./issuekit-lib.js").RunResult} RunResult */
 /** @typedef {(args: string[], opts?: { input?: string, allowFail?: boolean }) => RunResult} GhFn */
@@ -333,6 +336,61 @@ export function projectDirOf(cwd) {
   return top.status === 0 && top.out ? top.out : cwd;
 }
 
+/** The task board the owner answers on, the one the ask tool writes (tasks-store.js
+ * `projectTasksFile(ownerBoardDir(PROJECT_DIR))`): inside a multi-repo workspace the session is bound to the
+ * workspace parent, so its board (`ownerBoardDir(projectDir)`); else the project's own. A
+ * child's own `.xenomoon/tasks.json` is never read. Null when that board does not exist.
+ * @param {string} projectDir @returns {string | null} */
+export function boardFile(projectDir) {
+  const file = projectTasksFile(ownerBoardDir(projectDir));
+  return existsSync(file) ? file : null;
+}
+
+/** The tasks of a board file (a JSON list, as tasks-store.js `readTasks` reads it); [] when it
+ * is missing, corrupt or not a list. @param {string | null} file
+ * @returns {import("../../lib/types.js").Task[]} */
+function boardTasks(file) {
+  if (!file) return [];
+  try {
+    const v = /** @type {unknown} */ (JSON.parse(readFileSync(file, "utf8")));
+    return Array.isArray(v) ? /** @type {import("../../lib/types.js").Task[]} */ (v) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The contract's How far is the owner's: the answer of the newest answered `how-far` question
+ * task of this repo and issue on the board (`answeredPreset`). Refused (thrown, before any gh
+ * call) when there is none, when the answer is not one of the contract values, or when the
+ * agent's line differs. The line is required by the template, so an omitted one is refused
+ * earlier by `checkWithStandIns`: one path, the agent writes the line and the board confirms it.
+ * @param {Fields} fields @param {string} repo @param {string} issue @param {string} projectDir
+ */
+export function checkHowFar(fields, repo, issue, projectDir) {
+  const where = `record contract #${issue}`;
+  const answer = answeredPreset(boardTasks(boardFile(projectDir)), {
+    preset: "how-far",
+    repo,
+    issue: Number(issue),
+  });
+  if (answer === null)
+    throw new Error(
+      `${where}: the owner has not answered How far for ${repo}#${issue}: ask with the ask tool, kind: "how-far", issue ${issue}, and record the contract after the answer. Nothing was written.`,
+    );
+  const values = SPECS.contract?.fields.find((f) => f.name === "howFar")?.values ?? [];
+  const owner = answer.trim();
+  if (!values.includes(owner))
+    throw new Error(
+      `${where}: the owner's How far answer "${owner}" is not one of ${values.join(" | ")}: ask again with the ask tool, kind: "how-far", issue ${issue}. Nothing was written.`,
+    );
+  const line = clean(fields.howFar);
+  if (line !== owner)
+    throw new Error(
+      `${where}: How far is "${line}" but the owner answered "${owner}": write "howFar": "${owner}". Nothing was written.`,
+    );
+}
+
 /** Remove the evidence files this run saved (a later step refused or failed), then the folders
  * this run created, deepest first, each only when empty (`rmdirSync` on the exact path, never
  * recursive), stopping at the first that cannot go. A folder that existed before is never in
@@ -532,6 +590,7 @@ export function cmdRecord(pos, flags, deps = {}) {
   maybeSwitchUser(flags, { mutating: true, config: findConfig(cwd), gh });
   const repo = resolvedRepo(flags, cwd);
   const projectDir = projectDirOf(cwd);
+  if (kind === "contract") checkHowFar(req.fields, repo, issue, projectDir);
   const r = saveCheckWrite({
     projectDir,
     repo,

@@ -2,8 +2,8 @@
 // it. Lives in ui/lib so the session hooks (plugin/hooks/*.mjs, which import only ui/lib), the
 // web UI gate and the server CLIs share one definition.
 import { spawnSync } from "node:child_process";
-import { realpathSync } from "node:fs";
 import { mergesFrameworkRepo } from "./consequential.js";
+import { realPathOr } from "./project-paths.js";
 
 /** @typedef {(dir: string, args: string[]) => { status: number | null, stdout: string }} GitRunner */
 
@@ -82,13 +82,7 @@ export function frameworkRepo(dir) {
 }
 
 /** @param {string} p @returns {string} the real path, or `p` when it cannot be resolved */
-function real(p) {
-  try {
-    return realpathSync(p);
-  } catch {
-    return p;
-  }
-}
+const real = (p) => realPathOr(p, (x) => x);
 
 /**
  * Does `cmd`, run in the folder `cwd`, merge on the framework repo? Gathers the facts (real

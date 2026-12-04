@@ -70,7 +70,7 @@ test("intake: the contract's guards — How far, PRD link, heading, fence, comme
   /** @type {Array<[Record<string, unknown>, RegExp]>} */
   const cases = [
     [
-      { whatHappened: "a\nHow far: deployed" },
+      { whatHappened: "a\nHow far: go live" },
       /"whatHappened" has a line that reads as a "How far:"/,
     ],
     [

@@ -17,7 +17,7 @@
 // OTHER path to the same spend: user-typed `/codex:*` slash commands, the companion's `task`
 // verb (the rescue path), and the raw `codex` binary.
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
@@ -25,6 +25,7 @@ import { getCodexConfig, CODEX_COMPANION, PROJECT_DIR } from "../core/config.js"
 import { checkCodex } from "../integrations/codex/codex-check.js";
 import { parseJSON } from "../../lib/json.js";
 import { attackEnd, attackStart, designAttackNote } from "./design-attack.js";
+import { writeRunFile } from "./run-file.js";
 
 /** @typedef {(obj: import("../../lib/types.js").OutMsg) => void} Send */
 
@@ -83,14 +84,6 @@ function relay(send, phase, text, runId) {
     runId,
     text,
   });
-}
-
-/** Where a full review is parked so the receipt can point at it instead of carrying it.
- * @param {string} verb @returns {string} */
-function reviewFile(verb) {
-  const dir = path.join(PROJECT_DIR, ".xenomoon", "codex");
-  mkdirSync(dir, { recursive: true });
-  return path.join(dir, `${new Date().toISOString().replace(/[:.]/g, "-")}-${verb}.md`);
 }
 
 // The framework's audit rubric. This is the whole reason kind:"audit" exists: the vendored
@@ -508,11 +501,9 @@ function readPayload(stdout) {
  * record). The task verb ("audit") writes its prose to rawOutput.
  * @param {string} kind @param {CodexPayload} payload @returns {string} */
 function parkFullReview(kind, payload) {
-  const file = reviewFile(kind);
   const full =
     (payload.rawOutput ?? payload.codex?.stdout ?? "").trim() || JSON.stringify(payload, null, 2);
-  writeFileSync(file, full.endsWith("\n") ? full : `${full}\n`, "utf8");
-  return file;
+  return writeRunFile("codex", kind, full);
 }
 
 /** The mode-specific receipt body — a design attack comes back as task-verb prose, like audit.

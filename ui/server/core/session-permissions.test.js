@@ -18,7 +18,7 @@ after(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-const { CALLER_CAP, UNKNOWN_CALLER, makeCallerQueue, makeCanUseTool } =
+const { CALLER_CAP, RESEARCH_CHECK_TOOL, UNKNOWN_CALLER, makeCallerQueue, makeCanUseTool } =
   await import("./session-permissions.js");
 const { toolUseExtra } = await import("../mcp-tools/design-tool-test-support.js");
 const { trackMessage } = await import("./session-stream-tracker.js");
@@ -330,4 +330,88 @@ void test("design tool: an analyst message with no parent call is refused as unk
   assert.equal(r.behavior, "deny");
   assert.match(message(r), /must be started in the foreground by the main session/);
   assert.deepEqual([waited, callers.pending(DESIGN_TOOL)], [[], []]);
+});
+
+// #119 row A4b: who may call mcp__ui__research_check: the main session and a foreground
+// fact-checker (bare or namespaced), with no prompt; every other caller gets a deny, never a prompt.
+const CHECK = { file: "/p/f.md", checks: [] };
+
+/** Feed the tracker one call "<p>call" of an agent of `type` whose Agent spawn "<p>spawn" was
+ * started by the main session in the background or not. @param {string} p @param {string} type
+ * @param {boolean} background @returns {Map<string, string>} */
+function trackedChecker(p, type, background) {
+  /** @type {Map<string, string>} */
+  const agentByTool = new Map();
+  const d = { ...trackDeps(), agentByTool };
+  trackMessage(msg(`${p}spawn`, null, "Agent", background ? { run_in_background: true } : {}), d);
+  const call = msg(`${p}call`, `${p}spawn`, RESEARCH_CHECK_TOOL);
+  trackMessage(
+    /** @type {typeof call} */ (/** @type {unknown} */ ({ ...call, subagent_type: type })),
+    d,
+  );
+  return agentByTool;
+}
+
+/** @param {Map<string, string>} labels @param {string} toolUseID @param {string} [agentID] */
+async function checkCall(labels, toolUseID, agentID) {
+  const { canUse, waited } = setup(labels);
+  const r = await canUse(
+    RESEARCH_CHECK_TOOL,
+    CHECK,
+    agentID ? { toolUseID, agentID } : { toolUseID },
+  );
+  assert.deepEqual(waited, [], "no prompt to the owner");
+  return r;
+}
+
+const WHO = /called by the main session or a fact-checker started in the foreground only/;
+
+void test("research_check: the main session is allowed with no prompt", async () => {
+  assert.equal((await checkCall(new Map(), "rc-main")).behavior, "allow");
+});
+
+void test("research_check: a foreground fact-checker, bare or namespaced, is allowed", async () => {
+  for (const type of ["fact-checker", "xenomoon:fact-checker"]) {
+    const r = await checkCall(trackedChecker(`rc-fg-${type}-`, type, false), `rc-fg-${type}-call`);
+    assert.equal(r.behavior, "allow", type);
+  }
+});
+
+void test("research_check: another agent or an untracked worker is refused", async () => {
+  for (const type of ["developer", "xenomoon:senior-analyst"]) {
+    const r = await checkCall(trackedChecker(`rc-o-${type}-`, type, false), `rc-o-${type}-call`);
+    assert.equal(r.behavior, "deny", type);
+    assert.match(message(r), WHO);
+    assert.match(message(r), new RegExp(`this call: ${type}`));
+  }
+  const r = await checkCall(new Map(), "rc-worker", "sub-42");
+  assert.equal(r.behavior, "deny");
+  assert.match(message(r), /this call: an untracked background worker/);
+});
+
+void test("research_check: a fact-checker started in the background is refused", async () => {
+  const r = await checkCall(trackedChecker("rc-bg-", "xenomoon:fact-checker", true), "rc-bg-call");
+  assert.equal(r.behavior, "deny");
+  assert.match(message(r), WHO);
+  assert.match(message(r), /started in the background/);
+});
+
+void test("research_check: a fact-checker whose parent Agent call is unknown is refused", async () => {
+  /** @type {Map<string, string>} */
+  const labels = new Map();
+  const d = { ...trackDeps(), agentByTool: labels };
+  const call = msg("rc-unk-call", "rc-never-seen", RESEARCH_CHECK_TOOL);
+  trackMessage(
+    /** @type {typeof call} */ (
+      /** @type {unknown} */ ({ ...call, subagent_type: "fact-checker" })
+    ),
+    d,
+  );
+  labels.set("rc-untracked", "fact-checker");
+  for (const id of ["rc-unk-call", "rc-untracked"]) {
+    const r = await checkCall(labels, id);
+    assert.equal(r.behavior, "deny", id);
+    assert.match(message(r), WHO);
+    assert.match(message(r), /cannot be shown to have been started in the foreground/);
+  }
 });

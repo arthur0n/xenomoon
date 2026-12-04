@@ -23,6 +23,7 @@ import {
   CODEX_PLUGIN_DIR,
   CODEX_COMPANION,
 } from "../../core/config.js";
+import { readToolVersion } from "../tool-version.js";
 
 /** The verdict of one probe. `cli` = the `codex` binary is on PATH; `authOk` = `codex login
  * status` reports credentials; `vendored` = the plugin is cloned on disk (loadable). `ok` = all
@@ -156,8 +157,8 @@ export function checkCodex(timeoutMs = 8000, { persist = true } = {}) {
   const enabled = getCodexConfig().enabled;
   const vendored = existsSync(path.join(CODEX_PLUGIN_DIR, ".claude-plugin", "plugin.json"));
 
-  const ver = runCodex(["--version"], timeoutMs);
-  if (ver.status === null) {
+  const { status: verStatus, version } = readToolVersion("codex", timeoutMs);
+  if (verStatus === null) {
     return {
       ok: false,
       enabled,
@@ -168,8 +169,6 @@ export function checkCodex(timeoutMs = 8000, { persist = true } = {}) {
         "`codex` is not on PATH — install it with `npm i -g @openai/codex`, then `codex login`.",
     };
   }
-  const version = ver.out.replace(/^codex(?:-cli)?\s+/i, "").trim() || undefined;
-
   // `codex login status` exits 0 when authenticated, 1 when not. The printed line names the
   // active sign-in mode (ChatGPT account vs API key) — surface it for context.
   const auth = runCodex(["login", "status"], timeoutMs);

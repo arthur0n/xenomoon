@@ -9,13 +9,13 @@
 //   • Importable: `checkKimi()` → a verdict promise.
 //       Used by the portal's `POST /api/agents/kimi/check` (the Test button).
 //   • Runnable:   `npm run kimi:check` prints a one-line readiness summary.
-import { spawnSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { getKimiConfig } from "../../core/config.js";
 import { startAcpClient, ACP_PROTOCOL_VERSION } from "../acp/acp-client.js";
+import { readToolVersion } from "../tool-version.js";
 
 /** JSON-RPC error code kimi-cli's ACP server answers on `session/new` when logged out. */
 const AUTH_REQUIRED_CODE = -32000;
@@ -78,11 +78,18 @@ async function probeAcp(timeoutMs) {
 }
 
 /** Inspect the local Kimi install. Async (the ACP probe spawns the CLI); returns a verdict
- * the portal and the CLI both render. @param {number} [timeoutMs] @returns {Promise<KimiCheck>} */
-export async function checkKimi(timeoutMs = 15_000) {
+ * the portal and the CLI both render. Any nonzero `--version` exit counts as "not found".
+ * `readVersion`/`probe` are seams for tests.
+ * @param {number} [timeoutMs]
+ * @param {{ readVersion?: typeof readToolVersion, probe?: typeof probeAcp }} [deps]
+ * @returns {Promise<KimiCheck>} */
+export async function checkKimi(
+  timeoutMs = 15_000,
+  { readVersion = readToolVersion, probe = probeAcp } = {},
+) {
   const enabled = getKimiConfig().enabled;
-  const ver = spawnSync("kimi", ["--version"], { encoding: "utf8", timeout: timeoutMs });
-  if (ver.status === null || ver.status !== 0) {
+  const { status, version } = readVersion("kimi", timeoutMs);
+  if (status !== 0) {
     return {
       ok: false,
       enabled,
@@ -93,8 +100,7 @@ export async function checkKimi(timeoutMs = 15_000) {
         "`kimi` is not on PATH — install kimi-cli (`uv tool install kimi-cli` or `pipx install kimi-cli`), then `kimi login`.",
     };
   }
-  const version = (ver.stdout || "").replace(/^kimi,?\s*version\s*/i, "").trim() || undefined;
-  const acp = await probeAcp(timeoutMs);
+  const acp = await probe(timeoutMs);
   return {
     ok: acp.acpOk && acp.authOk,
     enabled,

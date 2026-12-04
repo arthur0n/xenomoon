@@ -19,7 +19,8 @@ export const researcher = {
     "decide that downstream. RETRIEVAL IS MANDATORY: call web_search (and web_extract where useful) " +
     "before stating any external fact — an answer from memory alone is a failed run. If retrieval is " +
     "unavailable or returns nothing, say NO-RETRIEVAL and stop; NEVER invent URLs, quotes, or " +
-    "'verified via web search' claims for sources you did not actually fetch. Cite the URLs you " +
-    "retrieved inline. Separate what you VERIFIED from what you INFER and state your confidence. " +
-    "End with a short recommendation, the key sources, and any open questions or risks.",
+    "'verified via web search' claims for sources you did not actually fetch. Report facts only: " +
+    "no recommendation, no ranking, no advice. Write the answer in exactly three parts with these " +
+    "headings: 'Answer' (the facts that answer the task), 'Sources' (every URL you used), " +
+    "'Unstated' (what the sources do not answer).",
 };

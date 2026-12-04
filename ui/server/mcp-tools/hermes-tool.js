@@ -8,10 +8,10 @@
 // turn — we spawn a background WATCHER that reads the run to completion:
 //   • GET /v1/runs/{id}/events (SSE) — best-effort live progress → activity feed (cosmetic).
 //   • GET /v1/runs/{id}           — authoritative state; the final findings ARE the run's `output`.
-// When the run finishes we push the findings into the session inbox as a new turn (exactly like a
-// user message), so the Hive resumes with them without anything having been held open. A run that
-// stalls on an approval gate, or runs past the wall-clock cap, is stopped (POST /v1/runs/{id}/stop)
-// and reported as done — never left hanging silently.
+// When the run finishes we park the findings in an UNVERIFIED research file and push a turn that
+// points at it into the session inbox (exactly like a user message), so the Hive resumes without
+// anything having been held open. A run that stalls on an approval gate, or runs past the
+// wall-clock cap, is stopped (POST /v1/runs/{id}/stop) and reported as done — never left hanging.
 //
 // Hermes "runs" API (docs/user-guide/features/api-server):
 //   POST /v1/runs {input, instructions?} -> {run_id, status:"started"}    (returns at once)
@@ -23,43 +23,25 @@
 //
 // Graceful absence: if Hermes is off/unconfigured the handler returns a plain advisory string
 // (never throws), so the framework runs exactly as today and the Hive dispatches a researcher itself.
-import { appendFileSync, mkdirSync, existsSync } from "node:fs";
-import path from "node:path";
 import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { parseJSON } from "../../lib/json.js";
-import { getHermesConfig, PROJECT_DIR } from "../core/config.js";
+import { getHermesConfig } from "../core/config.js";
 import { applyOp } from "../features/tasks/tasks-store.js";
 import { getPersona, PERSONA_IDS } from "../../lib/hermes-personas.js";
 import {
   detectWebBackend,
   NO_WEB_BACKEND_DISPATCH_MSG,
 } from "../integrations/hermes/hermes-check.js";
-
-/** Infra/config fault — a BROKEN TOOL (gateway down, bad request, missing model), as opposed
- * to a run that genuinely produced no result (timeout, approval stall). The two classes get
- * opposite guidance: fix-and-surface vs fall-back-to-a-native-researcher. @param {string} reason */
-const isInfraFault = (reason) =>
-  /HTTP \d|Hermes \d{3}\b|fetch failed|did not accept|ECONNREFUSED/i.test(reason);
-
-/** Deterministically log a Hermes failure to the project's debrief queue — the signal must
- * outlive the offer (a forgotten follow-up loses nothing; a debrief run drains the queue).
- * Best-effort: a failed write never breaks the failure delivery itself.
- * @param {string} runId @param {string} reason */
-function queueHermesFailure(runId, reason) {
-  try {
-    if (!existsSync(PROJECT_DIR)) return; // no bound project (tests, trunk) — nowhere to queue
-    const dir = path.join(PROJECT_DIR, ".xenomoon");
-    mkdirSync(dir, { recursive: true });
-    const day = new Date().toISOString().slice(0, 10);
-    appendFileSync(
-      path.join(dir, "debrief-queue.md"),
-      `- ${day} · hermes run ${runId} · ${isInfraFault(reason) ? "infra-fault" : "no-result"} · ${reason.slice(0, 160)}\n`,
-    );
-  } catch {
-    /* queue write is best-effort */
-  }
-}
+import {
+  classifyRun,
+  deliverAnswer,
+  failedRunGuidance,
+  fallbackTurn,
+  isInfraFault,
+  queueHermesFailure,
+  SAVE_FAILED,
+} from "./hermes-delivery.js";
 
 /** @typedef {(obj: import("../../lib/types.js").OutMsg) => void} Send */
 /** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKUserMessage} SDKUserMessage */
@@ -95,12 +77,12 @@ function parseAs(data) {
 const authHeaders = (/** @type {string} */ key) => ({ authorization: `Bearer ${key}` });
 const baseOf = (/** @type {string} */ url) => url.replace(/\/+$/, "");
 
-/** Compose a run's `instructions`: the persona's standing brief plus the Hive's task `context`.
+/** Compose a run's `instructions`: the persona's standing brief plus how the run works headless.
  * Hermes appends this to its own SOUL/base persona and layers it on its system prompt. The agent's
  * FINAL message is the deliverable (it becomes the run's `output`), so we say so explicitly — there
- * is no separate "report back" channel any more. @param {HermesPersona} persona @param {string}
- * [context] @returns {string} */
-function buildInstructions(persona, context) {
+ * is no separate "report back" channel any more. Nothing of the project goes in.
+ * @param {HermesPersona} persona @returns {string} */
+function buildInstructions(persona) {
   const headless =
     "\n\n--- How this runs ---\n" +
     "You are running headless for the Xenomoon Hive: there is no interactive human in this run. " +
@@ -122,9 +104,17 @@ function buildInstructions(persona, context) {
     "But you NEVER edit the caller's project or codebase, run their build, or write their files; you only " +
     "investigate and report. Adopting anything into their project is a separate human-gated step you " +
     "take no part in.";
-  const extra = context?.trim();
-  return persona.brief + headless + (extra ? `\n\n--- Task context ---\n${extra}` : "");
+  return persona.brief + headless + SOURCE_RULES;
 }
+
+/** The fixed closing block of every persona's instructions: how a claim must be sourced. */
+const SOURCE_RULES =
+  "\n\n--- Sources (applies to every claim) ---\n" +
+  "- Every claim carries its source URL and one sentence copied word for word from that page.\n" +
+  "- A claim with no URL and no copied sentence must not appear in your answer.\n" +
+  "- Primary sources first: official documentation, specifications, release notes, the " +
+  "project's own repository; secondary write-ups only when no primary source exists.\n" +
+  "- What the sources do not answer, say plainly that they do not answer it; never guess.";
 
 /** Create a run and return its id. The POST returns immediately; the agent loops server-side.
  * `extra` merges additional run fields (e.g. `previous_response_id` so a feedback run lands
@@ -150,57 +140,6 @@ async function createRun(base, key, task, instructions, signal, extra) {
   const runId = body?.run_id;
   if (!runId) throw new Error("Hermes did not return a run_id");
   return runId;
-}
-
-/** The synthetic user turn that delivers Hermes' findings back to the Hive (same shape as a real
- * user message — see session.js inbox.push). @param {string} runId @param {HermesPersona} persona
- * @param {string} findings @returns {SDKUserMessage} */
-function findingsTurn(runId, persona, findings) {
-  return {
-    type: "user",
-    parent_tool_use_id: null,
-    message: {
-      role: "user",
-      content: [
-        {
-          type: "text",
-          text:
-            `[Hermes · ${persona.name} — run ${runId} delivered its findings]\n\n${findings}\n\n` +
-            "Hand these to the xenomoon:researcher (name the matching research-* mode) for the human verdict + library write.",
-        },
-      ],
-    },
-  };
-}
-
-/** The synthetic user turn that tells the Hive a fired run did NOT deliver (failed, timed out, or
- * stalled on an approval gate). Re-enters the session like a user message so the Hive's prompt
- * fallback fires — dispatch the matching researcher directly instead of waiting forever.
- * @param {string} runId @param {HermesPersona} persona @param {string} reason @returns {SDKUserMessage} */
-function fallbackTurn(runId, persona, reason) {
-  const guidance = isInfraFault(reason)
-    ? "This is a BROKEN TOOL, not a missing result: the error is diagnosable (gateway down, " +
-      "bad request, missing config). READ it, surface it to the human with the likely fix — " +
-      "do NOT silently substitute a researcher for a broken gateway, and do NOT re-dispatch " +
-      "the same run until the cause is confirmed fixed. (This failure was already appended to " +
-      ".xenomoon/debrief-queue.md.)"
-    : "Hermes is ENABLED — a failed run is NOT absence, and the native-researcher fallback " +
-      "is reserved for Hermes OFF/not-configured only. Re-dispatch with a tightened scope " +
-      "(up to 3×, per the Hermes block), send mcp__ui__hermes_feedback, and if the runs keep " +
-      "dying surface it to the human. (Failure appended to .xenomoon/debrief-queue.md.)";
-  return {
-    type: "user",
-    parent_tool_use_id: null,
-    message: {
-      role: "user",
-      content: [
-        {
-          type: "text",
-          text: `[Hermes · ${persona.name} — run ${runId} did NOT deliver findings: ${reason}]\n\n${guidance}`,
-        },
-      ],
-    },
-  };
 }
 
 /** Resolve after `ms`, or early if `signal` aborts (so the watcher unblocks on teardown).
@@ -237,24 +176,6 @@ async function stopRun(base, key, runId) {
   } catch {
     /* the run will still hit its own server-side limits; nothing more we can do */
   }
-}
-
-/** Decide what a polled run state means. @param {Record<string, unknown> | null} state
- * @returns {{ kind: "pending" } | { kind: "approval" } |
- *   { kind: "completed", output: string } | { kind: "ended", reason: string }} */
-function classifyRun(state) {
-  const status = typeof state?.status === "string" ? state.status.toLowerCase() : "";
-  if (status.includes("approval")) return { kind: "approval" };
-  if (status === "completed") {
-    const out = state?.output;
-    const output = typeof out === "string" ? out : out == null ? "" : JSON.stringify(out);
-    return { kind: "completed", output };
-  }
-  if (status === "failed" || status === "cancelled" || status === "canceled") {
-    const why = typeof state?.error === "string" ? ` — ${state.error.slice(0, 200)}` : "";
-    return { kind: "ended", reason: `${status}${why}` };
-  }
-  return { kind: "pending" };
 }
 
 /** Map a Hermes tool name to a plain-language self-improvement line, or null if it isn't one.
@@ -353,16 +274,18 @@ function settleRun(runId) {
   return true;
 }
 
-/** Watch a fired run to its end and report back to the session: stream progress to the feed, push
- * the final `output` into the inbox as a Hive turn, or report failure/approval/timeout. Runs in the
- * background (the tool call has already returned). Reports each run at most once (see settleRun).
- * @param {string} base @param {string} key
- * @param {string} runId @param {HermesPersona} persona @param {Send} send @param {Push} push */
-async function watchRun(base, key, runId, persona, send, push) {
+/** Watch a fired run to its end and report back to the session: stream progress to the feed, park
+ * the final `output` in an UNVERIFIED research file and push a turn that points at it, or report
+ * failure/approval/timeout/unwritable file. Runs in the background (the tool call has already
+ * returned). Reports each run at most once (see settleRun).
+ * @param {string} base @param {string} key @param {string} runId @param {HermesPersona} persona
+ * @param {Send} send @param {Push} push @param {string} task the question, written into the file
+ * @param {number} pollMs the wait before each status read */
+async function watchRun(base, key, runId, persona, send, push, task, pollMs) {
   const ctrl = new AbortController();
   const deadline = Date.now() + RUN_WALLCLOCK_MS;
   // A run that didn't deliver: a `done` pill AND a fallback turn, so the Hive is re-engaged and
-  // its prompt fallback (dispatch the researcher) fires instead of the pipeline stalling silently.
+  // it acts on failedRunGuidance instead of the pipeline stalling silently.
   const fail = (/** @type {string} */ reason) => {
     if (!settleRun(runId)) return; // already reported by another watcher — don't double-deliver
     relay(send, persona.id, "done", `Hermes run ${runId} ${reason}.`, runId);
@@ -393,7 +316,7 @@ async function watchRun(base, key, runId, persona, send, push) {
         fail(`exceeded the ${Math.round(RUN_WALLCLOCK_MS / 60_000)}m limit and was stopped`);
         return;
       }
-      await sleep(POLL_INTERVAL_MS, ctrl.signal);
+      await sleep(pollMs, ctrl.signal);
       if (ctrl.signal.aborted) return;
       let state;
       try {
@@ -412,7 +335,15 @@ async function watchRun(base, key, runId, persona, send, push) {
         fail(verdict.reason);
         return;
       }
-      // completed
+      // completed: park the answer in a file; the Hive gets only the path, never the answer itself
+      if (settledRuns.has(runId)) return; // already reported by another watcher
+      let delivery;
+      try {
+        delivery = deliverAnswer(runId, persona, task, verdict.output);
+      } catch (err) {
+        fail(`${SAVE_FAILED}: ${err instanceof Error ? err.message : String(err)}`);
+        return;
+      }
       if (!settleRun(runId)) return; // already reported by another watcher — don't double-deliver
       relay(send, persona.id, "done", "Hermes delivered its findings.", runId);
       // Instant middle-panel banner (same moment as the board task below): the Hive's next
@@ -422,26 +353,26 @@ async function watchRun(base, key, runId, persona, send, push) {
         text: `⇠ Hermes findings received (run ${runId}) — the Hive is reading them…`,
       });
       try {
-        push(findingsTurn(runId, persona, verdict.output));
+        push(delivery.turn);
       } catch {
         /* session gone — nothing to deliver to */
       }
       // Deterministically surface the delivery as a durable, user-owned lead on the task board the
       // moment it lands — independent of the Hive's turn scheduling (same pattern as mcp__ui__ask /
-      // asset requests). The user reads the findings in the feed, then clicks this to route them.
+      // asset requests). The note points at the research file the fact-checker checks.
       try {
         const tasks = applyOp(
           {
             op: "add",
             owner: "user",
             title: `Hermes · ${persona.name} findings ready (run ${runId})`,
-            note: "Review the findings in the feed, then route to the xenomoon:researcher (matching research-* mode) for the verdict + library write.",
+            note: `Unverified answer saved to ${delivery.file}. The xenomoon:fact-checker checks it before anything from it is used.`,
           },
           new Date().toISOString(),
         );
         send({ type: "tasks", tasks });
       } catch {
-        /* board write failed — non-fatal; the feed + findingsTurn still carry the delivery */
+        /* board write failed — non-fatal; the feed + delivery turn still carry it */
       }
       return;
     }
@@ -566,19 +497,22 @@ export function makeHermesFeedbackTool(send) {
 
 /** Build the Hermes start tool. Fire-and-forget: POST the run, kick off a background watcher that
  * reads it to completion (mcp-callback-free), return at once.
- * @param {Send} send @param {Push} push the session inbox.push — how findings re-enter the Hive */
-export function makeHermesTool(send, push) {
+ * @param {Send} send @param {Push} push the session inbox.push — how findings re-enter the Hive
+ * @param {{ pollMs?: number }} [opts] the watcher's wait between status reads (tests shorten it) */
+export function makeHermesTool(send, push, { pollMs = POLL_INTERVAL_MS } = {}) {
   return tool(
     "hermes",
-    "Delegate a heavy, multi-step research/investigation to your external Hermes coworker " +
-      "(web search + memory). FIRE-AND-FORGET: this returns immediately; Hermes works in the " +
-      "background, streams progress to the feed, and delivers its findings to you LATER as a new " +
-      "message — so DO NOT wait on it; continue or wrap up the turn. Pick a `persona`: 'researcher' " +
-      "(default — cited investigation) or 'critic' (adversarially stress-test a claim/plan/findings). " +
-      "ONLY the Hive calls this. Hermes is advisory — it never writes files or adopts anything; when " +
-      "its findings arrive, hand them to the matching xenomoon:*-researcher for the verdict + library " +
-      "write. Gated (allow/deny) per call. If it reports Hermes is off/unconfigured, dispatch the " +
-      "researcher sub-agent yourself instead.",
+    // Whether a task holds project text is human judgment: code cannot tell, so no check runs.
+    "Ask your external Hermes coworker (web search + memory) ONE narrow question about ONE fact " +
+      "that public documentation answers. Put nothing of the project in it: no file paths, no " +
+      "repo or project names, no internal names. FIRE-AND-FORGET: this returns immediately; Hermes " +
+      "works in the background, streams progress to the feed, and delivers its answer to you LATER " +
+      "as a new message — so DO NOT wait on it; continue or wrap up the turn. Pick a `persona`: " +
+      "'researcher' (default — cited answer) or 'critic' (adversarially stress-test a claim). ONLY " +
+      "the Hive calls this. Hermes is advisory — it never writes into the project; its answer is " +
+      "saved to a file, and the next step is the xenomoon:fact-checker agent on that file, not the " +
+      "researcher. Gated (allow/deny) per call. If it reports Hermes is off/unconfigured, dispatch " +
+      "the xenomoon:researcher agent directly.",
     {
       task: z.string().describe("The single research question / investigation to delegate."),
       persona: z
@@ -587,19 +521,13 @@ export function makeHermesTool(send, push) {
         .describe(
           "Which coworker persona to delegate as: 'researcher' (default — deep, cited investigation) or 'critic' (adversarially stress-test a claim, plan, or set of findings).",
         ),
-      context: z
-        .string()
-        .optional()
-        .describe(
-          "Optional background woven into Hermes' instructions: what we know, constraints, what a good answer looks like.",
-        ),
     },
     async (input) => {
       const cfg = getHermesConfig();
       if (!cfg.enabled || !cfg.apiUrl || !cfg.apiKey) {
         return ok(
           "Hermes is off or not configured (enable it + set the API key in Settings, or via " +
-            "`npm run bind-project-path`). Fall back to dispatching the matching xenomoon:*-researcher yourself.",
+            "`npm run bind-project-path`). Dispatch the xenomoon:researcher agent directly.",
         );
       }
       const persona = getPersona(input.persona);
@@ -616,7 +544,7 @@ export function makeHermesTool(send, push) {
         queueHermesFailure("(not dispatched)", "no web search backend");
         return ok(NO_WEB_BACKEND_DISPATCH_MSG);
       }
-      const instructions = buildInstructions(persona, input.context);
+      const instructions = buildInstructions(persona);
       // Short timeout for the POST only — it returns fast; the watcher then reads the run.
       const ctrl = new AbortController();
       const timer = setTimeout(() => {
@@ -629,7 +557,7 @@ export function makeHermesTool(send, push) {
           ...(cfg.model ? { model: cfg.model } : {}),
         });
         // Read the run to completion in the background; the tool returns now (fire-and-forget).
-        void watchRun(base, cfg.apiKey, runId, persona, send, push);
+        void watchRun(base, cfg.apiKey, runId, persona, send, push, input.task, pollMs);
         relay(send, persona.id, "start", input.task.slice(0, 240), runId);
         return ok(
           `Hermes ${persona.name} run started (id ${runId}) — working in the background. It will ` +
@@ -648,9 +576,7 @@ export function makeHermesTool(send, push) {
                 "the error and surface it to the human with the likely fix. Do NOT silently " +
                 "substitute a researcher for a broken gateway; re-dispatch only after the cause " +
                 "is confirmed fixed. (Failure appended to .xenomoon/debrief-queue.md.)"
-            : `${msg} Hermes is ENABLED — this is not absence, and the researcher fallback is ` +
-                "reserved for Hermes OFF/not-configured only. Re-dispatch with a tightened scope " +
-                "or surface it to the human. (Failure appended to .xenomoon/debrief-queue.md.)",
+            : `${msg} ${failedRunGuidance(msg)}`,
         );
       } finally {
         clearTimeout(timer);

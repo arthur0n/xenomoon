@@ -9,6 +9,7 @@
 import { execFileSync } from "node:child_process";
 import { parseJSON } from "../../lib/json.js";
 import { judgeAll, bumpCommand, MIN_AGE_DAYS } from "./deps-policy.js";
+import { printToolVersions } from "./check-deps-tools.js";
 
 /** @param {string[]} args @returns {string} */
 function npm(args) {
@@ -78,6 +79,9 @@ function publishedAt(name, version) {
     return null;
   }
 }
+
+// Printed first: the advisory report below exits early when the tree is clean.
+printToolVersions();
 
 const severities = advisorySeverities();
 const vulnerable = Object.keys(severities);

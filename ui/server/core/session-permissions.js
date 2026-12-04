@@ -135,26 +135,43 @@ export function callerOf(agentByTool, opts) {
 /** @param {string} message */
 const deny = (message) => ({ behavior: /** @type {const} */ ("deny"), message });
 
+/** Where a caller stands against a rule that allows the main session plus one agent type started
+ * in the foreground: "main", "other" (another agent, or an untracked worker), "background",
+ * "unknown" (its start cannot be placed: fails closed) or "ok". The one caller check of the design
+ * and research-check rules. @param {Caller} caller @param {readonly string[]} types
+ * @returns {"main" | "other" | "background" | "unknown" | "ok"} */
+function foregroundRank({ agent, sub, background, unknown }, types) {
+  if (!sub) return "main";
+  if (!types.includes(agent)) return "other";
+  if (background) return "background";
+  if (unknown) return "unknown";
+  return "ok";
+}
+
+/** @param {string} agent */
+const who = (agent) => (agent === "main" ? "an untracked background worker" : agent);
+
 /** The Design tool's decision: the main session, every op; the foreground Design agent, ops
  * `design` and `findings` only (the main session publishes); every other caller refused. A Design
  * agent whose start the tracker cannot place is refused too (fails closed).
  * @param {Caller} caller @param {Record<string, unknown>} input */
-function designDecision({ agent, sub, background, unknown }, input) {
+function designDecision(caller, input) {
   const allow = { behavior: /** @type {const} */ ("allow"), updatedInput: input };
-  if (!sub) return allow;
-  if (agent !== DESIGN_AGENT)
+  const rank = foregroundRank(caller, [DESIGN_AGENT]);
+  if (rank === "main") return allow;
+  if (rank === "other")
     return deny(
       `The design tool is called by the main session or the foreground ${DESIGN_AGENT} only ` +
-        `(this call: ${agent === "main" ? "an untracked background worker" : agent}). Do not ` +
+        `(this call: ${who(caller.agent)}). Do not ` +
         "call it: return your work to the agent that called you.",
     );
-  if (background)
+  if (rank === "background")
     return deny(
       `The Design step runs in the foreground: a ${DESIGN_AGENT} started in the background ` +
         "may not call the design tool. Return your work to the caller; the Design step is run " +
         "again in the foreground.",
     );
-  if (unknown)
+  if (rank === "unknown")
     return deny(
       `This ${DESIGN_AGENT} cannot be shown to have been started in the foreground, so it may ` +
         "not call the design tool. The Design step must be started in the foreground by the " +
@@ -164,6 +181,34 @@ function designDecision({ agent, sub, background, unknown }, input) {
   return deny(
     `${DESIGN_AGENT} shows the design and findings screens only; the main session publishes. ` +
       "Return the approved Design to the main session for op publish.",
+  );
+}
+
+/** The fact-check tool (#119): it writes the check into the answer's file and decides whether the
+ * answer may be used. Not in config.js (outside this change). */
+export const RESEARCH_CHECK_TOOL = "mcp__ui__research_check";
+
+/** The one sub-agent allowed to call the fact-check tool, bare or in the plugin's namespace. */
+export const FACT_AGENT = "fact-checker";
+const FACT_AGENT_TYPES = [FACT_AGENT, `xenomoon:${FACT_AGENT}`];
+
+/** The fact-check tool's decision: the main session and a foreground fact-checker are allowed with
+ * no prompt; another agent, a background fact-checker, or one whose start is unknown is refused, so
+ * no other agent can mark an answer as checked. @param {Caller} caller
+ * @param {Record<string, unknown>} input */
+function researchCheckDecision(caller, input) {
+  const rank = foregroundRank(caller, FACT_AGENT_TYPES);
+  if (rank === "main" || rank === "ok")
+    return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
+  const reason = {
+    other: who(caller.agent),
+    background: `a ${FACT_AGENT} started in the background`,
+    unknown: `a ${FACT_AGENT} that cannot be shown to have been started in the foreground`,
+  }[rank];
+  return deny(
+    `${RESEARCH_CHECK_TOOL} is called by the main session or a ${FACT_AGENT} started in the ` +
+      `foreground only (this call: ${reason}). Do not call it: return your work to the agent ` +
+      `that called you; the main session dispatches the ${FACT_AGENT} in the foreground.`,
   );
 }
 
@@ -180,11 +225,12 @@ function codexIssueGuard(input) {
   );
 }
 
-/** The caller rules by tool: the design tool's decision, and the sub-agent design-attack guard on
- * the Codex tool. Null when the call goes on through the permission path.
+/** The caller rules by tool: the design and fact-check tools' decisions, and the sub-agent
+ * design-attack guard on the Codex tool. Null when the call goes on through the permission path.
  * @param {string} toolName @param {Caller} caller @param {Record<string, unknown>} input */
 function callerGate(toolName, caller, input) {
   if (toolName === DESIGN_TOOL) return designDecision(caller, input);
+  if (toolName === RESEARCH_CHECK_TOOL) return researchCheckDecision(caller, input);
   if (toolName === CODEX_TOOL && caller.sub) return codexIssueGuard(input);
   return null;
 }

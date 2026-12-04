@@ -15,6 +15,7 @@ import { makeAutonomousTool } from "./autonomous-tool.js";
 import { makeSetSkillTool } from "./set-skill-tool.js";
 import { makeEpicTool } from "./epic-tool.js";
 import { makePulseTool } from "./pulse-tool.js";
+import { makeResearchCheckTool } from "./research-check-tool.js";
 
 /**
  * Build the in-process "ui" MCP server for one session. Deps are the session-scoped closures the
@@ -49,6 +50,7 @@ export function buildUiServer({ waitFor, callers, send, hermesPush, disarm, log 
       makeSetSkillTool(),
       makeEpicTool(),
       makePulseTool(send),
+      makeResearchCheckTool(),
     ],
   });
 }

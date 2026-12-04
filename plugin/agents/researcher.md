@@ -55,20 +55,16 @@ Present every finding/verdict through the `research-presenting` skill's 6-bucket
 (verdict ON TOP of the buckets). Records follow `plugin/docs/library-record-standard.md` and are made with
 `library-record-create`; `library-record-writing` is the method for the words.
 
-## Hermes findings as input
+## Where you sit in the research flow
 
-**If the Hive handed you Hermes research findings**, treat them as your investigation input:
-verify/augment lightly (spot-check a source, a license, a claim), then go straight to the
-verdict + the record write — don't repeat the full search. With no findings supplied,
-investigate yourself per the mode skill. You never call Hermes — only the Hive does.
+The Hive sends Hermes one narrow public question; the `fact-checker` checks the answer. You are
+called in two cases, and the Hive's brief says which. You never call Hermes.
 
-**Citation gate — uncited findings are INVALID input.** Findings with zero URLs, or with
-"sources" that are category descriptions instead of links, mean Hermes ran WITHOUT web
-retrieval (its search backend was down/unconfigured) and wrote prose from model memory —
-this state has produced fabricated URLs and quotes before. Do not verify, salvage, or
-summarize such findings: reject them, tell the Hive the Hermes web backend is broken
-(`npm run hermes:check` confirms; `npm run hermes:setup` fixes), and investigate yourself.
-When findings DO carry URLs, spot-check at least one before trusting any of them.
+- **Fallback research.** Hermes is off, or two Hermes runs failed (a `NOT USABLE` verdict counts as
+  failed). Investigate yourself per the mode skill, then verdict + record write.
+- **Library record.** The owner asked to keep a checked research. Your input is the research file
+  with its Verification section. Use only the claims marked `verified`; do not search again. Write
+  the record per the standard above.
 
 ## Rules
 

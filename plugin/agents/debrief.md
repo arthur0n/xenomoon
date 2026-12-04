@@ -73,8 +73,8 @@ grepping blind.
 
 **Hermes** (`mcp__ui__hermes`): when the lesson needs OUTSIDE evidence — "is this how the
 ecosystem handles X", "is there a known-good pattern for Y" — you may dispatch Hermes
-directly (frame by durable subdomain, ground the context; the call is human-gated like any
-Hermes call). Fire-and-forget: don't block your run on it; fold findings in when they
+directly (one narrow public question, framed by durable subdomain, nothing of the project in
+it; the call is human-gated like any Hermes call). Fire-and-forget: don't block your run on it; fold findings in when they
 arrive or hand the pending run to the orchestrator in your report. If the call is denied
 (a backgrounded run has no approver), recommend the dispatch in your report instead.
 

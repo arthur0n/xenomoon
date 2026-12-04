@@ -20,6 +20,9 @@ import path from "node:path";
 import { parseJSON } from "../../../lib/json.js";
 import { getHermesConfig } from "../../core/config.js";
 import { hermesHome } from "./hermes-profile.js";
+// The version reader lives in a config-free module: check:deps must run without a bound domain.
+import { HERMES_CLONE, installedHermesVersion } from "../tool-version.js";
+export { HERMES_CLONE, parseHermesBanner, installedHermesVersion } from "../tool-version.js";
 
 /** The verdict of one probe. `reachable` = the gateway answered at all; `authOk` =
  * the bearer key was accepted; `ok` = both, with a usable model list.
@@ -79,7 +82,7 @@ function readEnvFile(file) {
 /** Python interpreters that might be the Hermes venv (where `ddgs` would live).
  * @returns {string[]} */
 export function hermesPythonCandidates() {
-  const cands = [path.join(homedir(), ".hermes", "hermes-agent", "venv", "bin", "python")];
+  const cands = [path.join(HERMES_CLONE, "venv", "bin", "python")];
   // The `hermes` shim's shebang points at the real interpreter.
   try {
     const shim = spawnSync("which", ["hermes"], { encoding: "utf8" }).stdout?.trim();
@@ -371,6 +374,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       }
       const list = r.models?.length ? ` — models: ${r.models.slice(0, 5).join(", ")}` : "";
       console.log(`✓ Hermes reachable at ${cfg.apiUrl}${list}`);
+      const v = installedHermesVersion();
+      if (v.semver) console.log(`  installed: Hermes ${v.semver}${v.date ? ` (${v.date})` : ""}`);
       if (r.caveat) {
         console.log(`  ⚠ ${r.caveat}`);
       } else if (r.webBackend) {

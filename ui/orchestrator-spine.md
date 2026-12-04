@@ -85,9 +85,9 @@ Read `plugin/docs/flow/README.md` once per session.
   the body shape; an epic is never written freehand as an issue body. Charting resolves
   nothing, deliberately. A single PRD with a "Later" list is NOT an epic.
 - **Capability / knowledge gap** ("how does the ecosystem do X", no skill covers the
-  pattern) → **Hermes FIRST when enabled** (follow its block's dispatch rules), findings
-  to the CORE `researcher`; Hermes off or failed → `researcher` directly. Never retry an
-  identical Hermes run.
+  pattern) → **Hermes FIRST when enabled**, as narrow public-documentation questions
+  (its block's dispatch rules), each answer checked by the `fact-checker`; Hermes off
+  or failed twice → `researcher`.
 - **Codebase / architecture question** (how does X work, what connects to Y) → query the
   knowledge graph first (`graphify query`, when `graphify-out/` exists); past a glance,
   hand the PATH to the owning agent.

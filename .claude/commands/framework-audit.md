@@ -244,13 +244,14 @@ plugin/orchestrator.md`, and the pack's agents/skills too): an edit made to the 
 
    - **D11 — Research-loop wiring (dead-wiring probe).** The struggle→research→wire-local→proceed
      loop must be REACHABLE end-to-end, not just described. Walk the chain and flag any dead link:
-     (a) the domain orchestrator has the capability/knowledge-gap routing bullet (Hermes-first when
-     enabled → `researcher` with a named `research-*` mode); (b) `ui/hermes-block.md` still carries
-     the dispatch + compound + feedback sections and names agents that exist; (c) the sources
+     (a) the domain orchestrator has the capability/knowledge-gap routing bullet (Hermes → `fact-checker` → use the checked answer;
+     the `researcher` with a named `research-*` mode as the fallback); (b) `ui/hermes-block.md` still
+     carries the dispatch + compound + feedback sections, names agents that exist, and no text tells
+     the orchestrator to pass project text to Hermes; (c) the sources
      registry the `research-skill-gap` skill points at (`library/sources/skill-sources.md`) exists
      in the installed tree (the domain pack must ship it); (d) the `research-*` mode skills are
-     scoped to the `researcher` in skill-scope; (e) consumer paragraphs ("If the Hive handed you
-     Hermes findings…") survived edits. Origin: the fork kept the consumer half of the loop while
+     scoped to the `researcher` in skill-scope; (e) the `researcher` section "Where you sit in the research flow" (fallback research, library
+     record from `verified` claims only) survived edits. Origin: the fork kept the consumer half of the loop while
      the orchestrator routing + sources registry silently dropped — agents pointed at files and
      dispatchers that didn't exist, and sessions improvised general-purpose spawns instead.
 
@@ -275,6 +276,12 @@ plugin/orchestrator.md`, and the pack's agents/skills too): an edit made to the 
      rediscovering it. An advisory with no published fix is not a finding — there is nothing to
      decide. Origin: six advisories sat against the lockfile unnoticed because nothing in
      `validate` or CI ever looked at dependencies.
+     (e) **Tool versions.** The `check:deps` output also has a `tools:` part for the Hermes and
+     Codex command lines. A `newer available` line is a finding, one per tool; the update runs only
+     when the owner applies the finding. After a Hermes update the carried local fix must be
+     re-applied and checked with `npm run hermes:check`, which prints the `git -C
+~/.hermes/hermes-agent apply <patch>` command when the fix is missing. `not checked: <reason>`
+     is reported as not checked, never as up to date.
 
 3b. **Second look outside (every pass).** After the dimensions, compare with one outside reference:
 `https://github.com/mattpocock/skills/tree/main/skills` (a public set of agent skills; first read

@@ -1,0 +1,441 @@
+// issuekit — branch cleanup: the squash-safe containment verdict and `cleanup`.
+// Split out of issuekit-plumb.js (#103); it imports from there, never the other way round.
+
+import { spawnSync } from "node:child_process";
+import { realpathSync } from "node:fs";
+import { run, plumbMark, resolveRepo } from "./issuekit-lib.js";
+import { waysHere, prTarget, noWay } from "./issuekit-plumb.js";
+
+/** @typedef {import("./issuekit-lib.js").Flags} Flags */
+/** @typedef {import("./issuekit-push.js").Doctrine} Ways */
+
+/** The branches `cleanup` never removes: the base, `main`, `develop`, the checked-out one.
+ * @param {NonNullable<Ways>} ways @param {string} base @param {string} current @returns {Set<string>} */
+export function pruneKeep(ways, base, current) {
+  return new Set([base, ways.prod, ways.dev, current].filter(Boolean));
+}
+
+// branch contained <name>: CONTENT-evidence containment verdict. `git cherry` and
+// `--merged` both lie under squash-merge; per-file two-dot diffs are the authority.
+/** @param {string} name @param {string} base */
+export function containedVerdict(name, base) {
+  run("git", ["fetch", "origin", base, name], { allowFail: true });
+  /** @param {string} r */
+  const exists = (r) =>
+    run("git", ["rev-parse", "--verify", "--quiet", r], { allowFail: true }).status === 0;
+  /** @param {string} b */
+  const ref = (b) => (exists(`origin/${b}`) ? `origin/${b}` : b);
+  const B = ref(base),
+    N = ref(name);
+  if (!exists(B)) throw new Error(`base branch not found: ${base} (neither local nor origin)`);
+  if (!exists(N))
+    throw new Error(`branch not found: ${name} (neither local nor origin — already deleted?)`);
+  return contentVerdict(B, N);
+}
+
+/** The content proof itself, on two exact refs: every file the work touched since it left the
+ * base is byte-equal in the base. `cleanup` calls it with the commit sha it will act on.
+ * @param {string} B @param {string} N */
+export function contentVerdict(B, N) {
+  const files = changedFiles(B, N);
+  if (!files.length) return { contained: true, files: [], differing: [] };
+  const differing = files.filter((f) => fileDiffers(B, N, f));
+  return { contained: differing.length === 0, files, differing };
+}
+
+/** The files touched on `N` since it left `B`, read NUL-delimited and untrimmed (`-z`), so
+ * core.quotePath quoting or a space at a name's edge never yields a name that is not the file's.
+ * `--no-renames` lists a rename's source too; `--ignore-submodules=none` overrides config that hides
+ * a gitlink change; `--no-ext-diff --no-textconv` keep diff.external and textconv helpers out.
+ * @param {string} B @param {string} N @returns {string[]} */
+function changedFiles(B, N) {
+  const r = spawnSync(
+    "git",
+    [
+      "diff",
+      "--no-ext-diff",
+      "--no-textconv",
+      "--no-renames",
+      "--ignore-submodules=none",
+      "--name-only",
+      "-z",
+      `${B}...${N}`,
+    ],
+    {
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    },
+  );
+  if (r.status !== 0) throw new Error(`git diff ${B}...${N}: ${(r.stderr || "failed").trim()}`);
+  return r.stdout.split("\0").filter(Boolean);
+}
+
+/** Does one file differ between the two refs? The name is a literal pathspec (no glob or magic).
+ * A name that is not valid UTF-8 cannot be passed back to git exactly: it counts as differing.
+ * `--no-ext-diff --no-textconv`: a helper (trusted exit code, or a textconv that maps every
+ * version to the same text) must not make a differing file read as equal.
+ * @param {string} B @param {string} N @param {string} f */
+function fileDiffers(B, N, f) {
+  if (f.includes("�")) return true;
+  const args = ["--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv"];
+  args.push("--no-renames", "--ignore-submodules=none");
+  args.push("--quiet", `${B}..${N}`, "--", f);
+  const r = run("git", args, { allowFail: true });
+  if (r.status > 1) throw new Error(`git diff ${B}..${N} -- ${f}: ${r.err || "failed"}`);
+  return r.status === 1;
+}
+
+/** @param {string} name @param {Flags} flags */
+export function cmdBranchContained(name, flags) {
+  resolveRepo(flags); // refuses at a workspace parent, as before
+  if (!name) throw new Error("branch contained needs a branch name");
+  const base = prTarget(flags, waysHere());
+  const v = containedVerdict(name, base);
+  const cherry = run("git", ["cherry", `origin/${base}`, name], { allowFail: true }).out;
+  console.log(`# containment of ${name} vs ${base} (content evidence, squash-safe)`);
+  if (cherry) console.log(`cherry (UNRELIABLE under squash — evidence only):\n${cherry}`);
+  if (v.contained)
+    console.log(
+      `CONTAINED ✓ — ${v.files.length ? `all ${v.files.length} touched file(s) byte-equal in ${base}` : "no unique changes at all"}. Safe to delete.`,
+    );
+  else {
+    console.log(`NOT CONTAINED ✗ — ${v.differing.length} file(s) differ from ${base}:`);
+    for (const f of v.differing) console.log(`  ${f}`);
+    process.exit(1);
+  }
+}
+
+// ── cleanup: one list of every leftover, local and remote; --apply removes the proven local ones ──
+
+/** @typedef {{ path: string, head: string, branch: string, locked: boolean, prunable: boolean }} Tree */
+/** One listed leftover. `mark` is `merged`, `not merged`, `kept: <reason>` or `removed`.
+ * @typedef {{ kind: "worktree" | "local" | "remote", name: string, sha: string, mark: string,
+ *   detail: string, removable: boolean, after?: string }} Item */
+/** `baseSha` is the base tip: a branch or worktree still on it has no work of its own yet.
+ * @typedef {{ base: string, keep: Set<string>, mainBranch: string, mainPath: string,
+ *   herePath: string, proven: (sha: string) => boolean, baseSha?: string }} Ctx */
+
+/** @param {string} p */
+const real = (p) => {
+  try {
+    return realpathSync(p);
+  } catch {
+    return p;
+  }
+};
+
+/** `git worktree list --porcelain` → one entry per worktree; the first is the main checkout.
+ * @param {string} text @returns {Tree[]} */
+export function parseWorktrees(text) {
+  return text
+    .split(/\n\s*\n/)
+    .map((block) => {
+      /** @type {Record<string, string>} */ const f = {};
+      for (const line of block.split("\n")) {
+        const at = line.indexOf(" ");
+        f[at < 0 ? line : line.slice(0, at)] = at < 0 ? "" : line.slice(at + 1);
+      }
+      return {
+        path: f.worktree ?? "",
+        head: f.HEAD ?? "",
+        branch: (f.branch ?? "").replace(/^refs\/heads\//, ""),
+        locked: "locked" in f,
+        prunable: "prunable" in f,
+      };
+    })
+    .filter((t) => t.path);
+}
+
+/** clean | dirty | untracked | unreadable — untracked files count, ignored ones do not.
+ * @param {string} path */
+function treeState(path) {
+  const r = run("git", ["-C", path, "status", "--porcelain", "--untracked-files=all"], {
+    allowFail: true,
+  });
+  if (r.status !== 0) return "unreadable";
+  const lines = r.out.split("\n").filter(Boolean);
+  if (lines.some((l) => !l.startsWith("??"))) return "dirty";
+  return lines.length ? "untracked" : "clean";
+}
+
+/** `symref` is the target of a symbolic ref, "" for a plain one.
+ * @param {string} prefix refs/heads or refs/remotes/origin
+ * @returns {{ name: string, sha: string, symref: string }[]} */
+function refsUnder(prefix) {
+  return run("git", ["for-each-ref", prefix, "--format=%(refname) %(objectname) %(symref)"], {
+    allowFail: true,
+  })
+    .out.split("\n")
+    .filter(Boolean)
+    .map((l) => {
+      const [ref = "", sha = "", symref = ""] = l.split(" ");
+      return { name: ref.slice(prefix.length + 1), sha, symref };
+    })
+    .filter((b) => b.name && b.name !== "HEAD");
+}
+
+/** @param {Item} item @param {string} why @returns {Item} */
+const kept = (item, why) => ({ ...item, mark: `kept: ${why}`, removable: false });
+
+/** Why a branch name is never removed, or "" when nothing protects it by name.
+ * @param {string} name @param {Ctx} ctx */
+function nameKept(name, ctx) {
+  if (name === ctx.base) return "the base";
+  if (name === ctx.mainBranch) return "checked out in the main checkout";
+  return ctx.keep.has(name) ? "main/develop of the way of working" : "";
+}
+
+/** A tip equal to the base tip: a work branch just created, not yet committed to. Another agent's
+ * cleanup run must not remove it. @param {string} sha @param {Ctx} ctx */
+const atBaseTip = (sha, ctx) => Boolean(ctx.baseSha) && sha === ctx.baseSha;
+
+/** @param {Tree} t @param {Ctx} ctx @returns {Item} */
+export function classifyTree(t, ctx) {
+  /** @type {Item} */
+  const item = {
+    kind: "worktree",
+    name: t.path,
+    sha: t.head,
+    mark: "",
+    detail: `[${t.branch || `detached ${t.head.slice(0, 9)}`}]`,
+    removable: false,
+  };
+  if (real(t.path) === ctx.mainPath) return kept(item, "the main checkout");
+  if (real(t.path) === ctx.herePath) return kept(item, "the worktree this command runs in");
+  if (t.locked) return kept(item, "locked");
+  if (t.prunable) return kept(item, "folder is gone (git worktree prune clears the record)");
+  const state = treeState(t.path);
+  if (state === "dirty") return kept(item, "uncommitted changes");
+  if (state === "untracked") return kept(item, "untracked files");
+  if (state !== "clean") return kept(item, "git status could not be read");
+  const byName = t.branch ? nameKept(t.branch, ctx) : "";
+  if (byName) return kept(item, `on ${t.branch} (${byName})`);
+  if (atBaseTip(t.head, ctx)) return kept(item, `no work of its own yet (tip = ${ctx.base})`);
+  if (!ctx.proven(t.head))
+    return t.branch
+      ? { ...item, mark: "not merged" }
+      : kept(item, "detached, commit not proven in the base");
+  return { ...item, mark: "merged", detail: `${item.detail} clean`, removable: true };
+}
+
+/** A symbolic ref is never a candidate: deleting it could reach its target.
+ * @param {{ name: string, sha: string, symref?: string }} b @param {Ctx} ctx
+ * @param {Map<string, Item>} treeOf @returns {Item} */
+export function classifyLocal(b, ctx, treeOf) {
+  /** @type {Item} */
+  const item = { kind: "local", name: b.name, sha: b.sha, mark: "", detail: "", removable: false };
+  if (b.symref) return kept(item, `symbolic ref to ${b.symref}`);
+  const byName = nameKept(b.name, ctx);
+  if (byName) return kept(item, byName);
+  if (atBaseTip(b.sha, ctx)) return kept(item, `no work of its own yet (tip = ${ctx.base})`);
+  if (!ctx.proven(b.sha)) return { ...item, mark: "not merged" };
+  const tree = treeOf.get(b.name);
+  if (tree && !tree.removable) return kept(item, `checked out in kept worktree ${tree.name}`);
+  if (!tree) return { ...item, mark: "merged", removable: true };
+  return {
+    ...item,
+    mark: "merged",
+    removable: true,
+    after: tree.name,
+    detail: `after its worktree ${tree.name}`,
+  };
+}
+
+/** Remote branches are listed only; GitHub removes them at merge (`delete_branch_on_merge`).
+ * @param {{ name: string, sha: string }} b @param {Ctx} ctx @returns {Item} */
+function classifyRemote(b, ctx) {
+  /** @type {Item} */
+  const item = {
+    kind: "remote",
+    name: `origin/${b.name}`,
+    sha: b.sha,
+    mark: "",
+    detail: "",
+    removable: false,
+  };
+  if (b.name === ctx.base || ctx.keep.has(b.name)) return kept(item, "protected branch");
+  return { ...item, mark: ctx.proven(b.sha) ? "merged" : "not merged" };
+}
+
+/** The ref the proof reads the base from, fully qualified (a tag of the same name never
+ * shadows it): origin's copy when there is one, else the local one; its sha is pinned once.
+ * @param {string} base @returns {{ ref: string, sha: string }} */
+function baseRefOf(base) {
+  for (const ref of [`refs/remotes/origin/${base}`, `refs/heads/${base}`]) {
+    const r = run("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], {
+      allowFail: true,
+    });
+    if (r.status === 0 && r.out) return { ref, sha: r.out };
+  }
+  throw new Error(`cleanup: base branch not found: ${base} (neither local nor origin)`);
+}
+
+/** Proof per exact commit, cached: the same sha is proven once.
+ * @param {string} baseRef @returns {(sha: string) => boolean} */
+function makeProver(baseRef) {
+  /** @type {Map<string, boolean>} */ const seen = new Map();
+  return (sha) => {
+    if (!seen.has(sha)) seen.set(sha, contentVerdict(baseRef, sha).contained);
+    return seen.get(sha) === true;
+  };
+}
+
+/** The branch cleanup proves against: always the recorded `main` (owner decision 4: work is
+ * removed only when proven inside `main`, never `develop`). With no `waysOfWorking` block,
+ * `--base` names the main branch; a `--base` other than the recorded main is refused.
+ * @param {Flags} flags @param {Ways} ways @returns {string} */
+export function proofBase(flags, ways) {
+  const given = flags.base ? String(flags.base) : "";
+  if (!ways) {
+    if (given) return given;
+    throw new Error(`cleanup: ${noWay()}, or pass --base <main branch>.`);
+  }
+  if (given && given !== ways.prod)
+    throw new Error(
+      `cleanup: --base ${given} is not this project's main (${ways.prod}); cleanup proves work only against main.`,
+    );
+  return ways.prod;
+}
+
+/** Collect and classify every leftover. @param {Flags} flags */
+export function collectLeftovers(flags) {
+  const ways = waysHere();
+  const base = proofBase(flags, ways);
+  const hasOrigin = run("git", ["remote", "get-url", "origin"], { allowFail: true }).status === 0;
+  const fetch = hasOrigin ? run("git", ["fetch", "--prune", "origin"], { allowFail: true }) : null;
+  const trees = parseWorktrees(run("git", ["worktree", "list", "--porcelain"]).out);
+  const mainBranch = trees[0]?.branch ?? "";
+  const { ref: baseRef, sha: baseSha } = baseRefOf(base);
+  /** @type {Ctx} */
+  const ctx = {
+    base,
+    keep: new Set([
+      ...pruneKeep(ways ?? { model: "pr-into-main", prod: "main", dev: "main" }, base, mainBranch),
+      "main",
+      "develop",
+    ]),
+    mainBranch,
+    mainPath: real(trees[0]?.path ?? ""),
+    herePath: real(run("git", ["rev-parse", "--show-toplevel"]).out),
+    proven: makeProver(baseSha),
+    baseSha,
+  };
+  const treeItems = trees.map((t) => classifyTree(t, ctx));
+  /** @type {Map<string, Item>} */ const treeOf = new Map();
+  trees.forEach((t, i) => t.branch && treeOf.set(t.branch, /** @type {Item} */ (treeItems[i])));
+  const locals = refsUnder("refs/heads").map((b) => classifyLocal(b, ctx, treeOf));
+  const remotes = hasOrigin
+    ? refsUnder("refs/remotes/origin").map((b) => classifyRemote(b, ctx))
+    : [];
+  const fetchNote = !hasOrigin
+    ? "no origin remote"
+    : fetch?.status
+      ? `fetch failed: ${fetch.err.split("\n")[0]}`
+      : "";
+  return { base, baseRef, treeItems, locals, remotes, fetchNote };
+}
+
+/** Remove one proven worktree, re-checking first that it is still clean on the proven commit.
+ * @param {Item} item @returns {Item} */
+function applyTree(item) {
+  if (treeState(item.name) !== "clean") return kept(item, "changed since the proof");
+  const head = run("git", ["-C", item.name, "rev-parse", "HEAD"], { allowFail: true }).out;
+  if (head !== item.sha) return kept(item, "its commit moved since the proof");
+  const r = run("git", ["worktree", "remove", item.name], { allowFail: true });
+  if (r.status !== 0) return kept(item, `git refused: ${r.err.split("\n")[0]}`);
+  return { ...item, mark: "removed" };
+}
+
+/** Delete `refs/heads/<name>` only if it still points to `sha`: git checks the old value under
+ * the ref lock, so a branch moved after the proof is never deleted (`git branch -D` would).
+ * `--no-deref`: a symbolic ref is removed itself, never its target.
+ * @param {string} name @param {string} sha @param {string} [cwd] */
+export function deleteBranchAt(name, sha, cwd) {
+  return run("git", ["update-ref", "--no-deref", "-d", `refs/heads/${name}`, sha], {
+    allowFail: true,
+    cwd,
+  });
+}
+
+/** Delete one proven local branch only while it still points to the proven commit and no
+ * worktree has checked it out since (update-ref, unlike `branch -D`, does not check that).
+ * @param {Item} item @param {Set<string>} goneTrees @returns {Item} */
+function applyLocal(item, goneTrees) {
+  if (item.after && !goneTrees.has(item.after))
+    return kept(item, `its worktree ${item.after} was kept`);
+  const trees = parseWorktrees(run("git", ["worktree", "list", "--porcelain"]).out);
+  const holder = trees.find((t) => t.branch === item.name);
+  if (holder) return kept(item, `checked out in worktree ${holder.path}`);
+  const r = deleteBranchAt(item.name, item.sha);
+  if (r.status === 0) return { ...item, mark: "removed", detail: `was ${item.sha.slice(0, 9)}` };
+  const now = run("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${item.name}`], {
+    allowFail: true,
+  }).out;
+  if (now !== item.sha) return kept(item, "it moved since the proof");
+  return kept(item, `git refused: ${r.err.split("\n")[0]}`);
+}
+
+/** @param {ReturnType<typeof collectLeftovers>} found */
+function applyAll(found) {
+  found.treeItems = found.treeItems.map((i) => (i.removable ? applyTree(i) : i));
+  const gone = new Set(found.treeItems.filter((i) => i.mark === "removed").map((i) => i.name));
+  found.locals = found.locals.map((i) => (i.removable ? applyLocal(i, gone) : i));
+  return [...found.treeItems, ...found.locals].filter((i) => i.mark === "removed").length;
+}
+
+/** @param {string} title @param {Item[]} items @param {boolean} apply */
+function printSection(title, items, apply) {
+  console.log(title);
+  if (!items.length) console.log("  (none)");
+  for (const i of items) {
+    const hint = i.removable && !apply ? "  (--apply removes it)" : "";
+    console.log(`  ${i.mark.padEnd(12)}  ${i.name}${i.detail ? `  ${i.detail}` : ""}${hint}`);
+  }
+}
+
+/** The repo setting that makes GitHub remove a remote branch at merge. Read only; the command
+ * that turns it on is printed, never run. A failure says "could not read", never a guess.
+ * @param {Flags} flags */
+export function deleteOnMergeLine(flags) {
+  /** @type {string} */ let repo;
+  try {
+    repo = resolveRepo(flags);
+  } catch (e) {
+    return `delete_branch_on_merge: could not read (${e instanceof Error ? e.message : String(e)})`;
+  }
+  const r = run("gh", ["api", `repos/${repo}`, "--jq", ".delete_branch_on_merge"], {
+    allowFail: true,
+    timeout: 30000,
+  });
+  if (r.status !== 0)
+    return `delete_branch_on_merge: could not read for ${repo} (${r.err.split("\n")[0]})`;
+  if (r.out === "true")
+    return `delete_branch_on_merge: on for ${repo} — GitHub removes a remote branch at merge.`;
+  if (r.out === "false")
+    return `delete_branch_on_merge: off for ${repo} — remote branches are not removed at merge. To turn it on (owner approves; not run here): gh api -X PATCH repos/${repo} -F delete_branch_on_merge=true`;
+  return `delete_branch_on_merge: could not read for ${repo} (unexpected answer "${r.out}")`;
+}
+
+// cleanup [--apply]: lists every worktree, local branch and origin branch, each merged (proven
+// by content against the exact commit, always vs main: `proofBase`), not merged, or kept with its reason. --apply removes,
+// with no prompt, only proven local branches and clean worktrees; never a remote branch.
+/** @param {Flags} flags */
+export function cmdCleanup(flags) {
+  const found = collectLeftovers(flags);
+  const removed = flags.apply ? applyAll(found) : 0;
+  console.log(
+    `# cleanup vs ${found.base} (read from ${found.baseRef}; content proof per exact commit, squash-safe)`,
+  );
+  if (found.fetchNote)
+    console.log(`note: ${found.fetchNote} — origin branches are as last fetched`);
+  printSection("worktrees:", found.treeItems, Boolean(flags.apply));
+  printSection("local branches:", found.locals, Boolean(flags.apply));
+  printSection(
+    "remote branches on origin (listed only, never removed here):",
+    found.remotes,
+    Boolean(flags.apply),
+  );
+  console.log(deleteOnMergeLine(flags));
+  if (flags.apply) console.log(`removed ${removed} local item(s).`);
+  if (removed) plumbMark("cleanup");
+}

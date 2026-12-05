@@ -49,13 +49,19 @@ export const OTHER_AGENT_PUSH_DENY =
   "ready-to-push instead: the branch, the commits, and what a push would publish. The " +
   "orchestrator dispatches the push stage from that report.";
 
+/** Every push prompt ends with this: an approval on the task board never reaches the tool-call
+ * check, so the prompt says where approval has to happen (owner decision, #103). */
+export const BOARD_APPROVAL_NOTE =
+  "A board approval does not reach this check: approve in this prompt, or stop.";
+
 export const PUSH_LANE_ASK =
   "This push REACHES THE DEPLOY BRANCH (or its target cannot be named), so it ships — the " +
   "pipeline's last gate, and this is the push lane (`push-method`) asking for it. Approve once " +
   "the branch is fast-forward on the intended remote, the commit gate's verdicts are green and " +
   "unblocked, and the checks are not red. A routine work-branch push under this project's branch " +
   "model does not ask — but ONLY in the bare shape `git push <remote> <branch>`: any chained " +
-  "command (`; echo …` exit-capture included), redirect or extra flag gates as unnameable.";
+  "command (`; echo …` exit-capture included), redirect or extra flag gates as unnameable. " +
+  BOARD_APPROVAL_NOTE;
 
 export const UNKNOWN_AGENT_PUSH_ASK =
   "`git push` toward the deploy branch (or an unnamed target). This surface cannot tell WHICH " +
@@ -63,12 +69,14 @@ export const UNKNOWN_AGENT_PUSH_ASK =
   "`push-method` — adversarial to the author — and every other lane reports ready-to-push " +
   "instead of pushing. Approve only if that lane is what is running. (A routine work-branch " +
   "push does not ask — but only in the bare shape `git push <remote> <branch>`; chains, " +
-  "redirects and extra flags gate as unnameable.)";
+  "redirects and extra flags gate as unnameable.) " +
+  BOARD_APPROVAL_NOTE;
 
 export const TOP_LEVEL_PUSH_ASK =
   "`git push` toward the deploy branch (or an unnamed target) — the pipeline's last gate. Inside " +
   "the framework the push stage is `senior-analyst` + `push-method`; from a plain terminal " +
-  "session this prompt IS that gate. Approve only if publishing this is the agreed next step.";
+  "session this prompt IS that gate. Approve only if publishing this is the agreed next step. " +
+  BOARD_APPROVAL_NOTE;
 
 /** @typedef {{ verdict: "allow" | "ask" | "deny", message: string }} LaneDecision */
 
@@ -131,15 +139,14 @@ export function routinePushTarget(cmd) {
 }
 
 // ── merge / promote ──────────────────────────────────────────────────────────
-/** PR-merge and promote commands — `gh pr merge`, `issuekit pr merge|promote`, and the destructive
- * half of `issuekit branch prune`. Plain `git merge` is NOT this: that is tree work inside a
- * branch, and the mutating-git role rules own it. Matches issuekit whether invoked bare or by its
+/** PR-merge and promote commands — `gh pr merge` and `issuekit pr merge|promote`. Plain
+ * `git merge` is NOT this: that is tree work inside a branch, and the mutating-git role rules own it. Matches issuekit whether invoked bare or by its
  * shipped path (`node …/issuekit.js`). */
 export const MERGE_RE = new RegExp(
   "(^|&&|\\|\\||;|\\|)\\s*(rtk\\s+)?(" +
     "gh\\s+pr\\s+merge\\b" +
     "|(node\\s+\\S*issuekit\\.js\\s+|issuekit\\s+)" +
-    "(pr\\s+merge\\b|promote\\b|branch\\s+prune\\s+[^&|;]*--apply\\b)" +
+    "(pr\\s+merge\\b|promote\\b)" +
     ")",
 );
 
@@ -175,7 +182,7 @@ export const FRAMEWORK_MERGE_DENY =
  * gate stops a session that types an ordinary command, and those forms are not ordinary. */
 const SEG_WRAPPER_RE =
   /^(?:rtk\s+(?:proxy\s+)?|command\s+|env(?:\s+-i|\s+-(?=\s))*\s+|time(?:\s+-p)?\s+|nohup\s+|[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)/;
-/** One segment that merges a PR or promotes (branch prune merges nothing, so it is not here).
+/** One segment that merges a PR or promotes.
  * `gh pr merge … --auto` is a `gh pr merge` and matches here. */
 const FW_MERGE_SEG_RE =
   /^(?:gh\s+pr\s+merge\b|(?:node\s+\S*issuekit\.js|issuekit)\s+(?:pr\s+merge\b|promote\b))/;

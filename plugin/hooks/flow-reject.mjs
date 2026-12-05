@@ -108,12 +108,23 @@ export async function flowReject(projectDir, issue, fingerprint, now) {
   }
 }
 
-/** The real top folder of the git repo holding `dir`, or "" when git cannot tell. @param {string} dir */
-function gitTop(dir) {
-  const r = spawnSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], { encoding: "utf8" });
-  const top = r.status === 0 ? r.stdout.trim() : "";
+/** The repo's identity: the real path of its git common dir (one for the main checkout and every
+ * worktree of it, another for an independent nested repo), or "" when git cannot tell. Every
+ * `GIT_*` variable is dropped (as `walkStart` in ui/lib/project-settings.js does) so a GIT_DIR
+ * set by the calling git hook cannot make both probes answer the same repo.
+ * @param {string} dir */
+function gitCommon(dir) {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")),
+  );
+  const r = spawnSync(
+    "git",
+    ["-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+    { encoding: "utf8", env },
+  );
+  const common = r.status === 0 ? r.stdout.trim() : "";
   try {
-    return top ? realpathSync(top) : "";
+    return common ? realpathSync(common) : "";
   } catch {
     return "";
   }
@@ -138,9 +149,10 @@ async function run(args) {
   if (!projectDir)
     return `${NOT_MOVED} no project was found from ${repoDir} (no .xenomoon folder).`;
   // A nested independent repo inside a project folder must not move the parent project's issue of
-  // the same number: the project counts only when it is the commit's own repo.
-  const projectTop = gitTop(projectDir);
-  if (!projectTop || projectTop !== gitTop(repoDir))
+  // the same number: the project counts only when it is the commit's own repo. Compared by git
+  // common dir, so a worktree of the project's repo is the same repo (#103).
+  const projectRepo = gitCommon(projectDir);
+  if (!projectRepo || projectRepo !== gitCommon(repoDir))
     return `${NOT_MOVED} the commit's repo is not the project's repo (the flow task of #${issue} in ${projectDir} belongs to another repo).`;
   return (await flowReject(projectDir, issue, fingerprint, new Date().toISOString())).line;
 }

@@ -186,6 +186,116 @@ test("resolveProjectDir on an empty or non-string cwd returns empty, never throw
   assert.equal(resolveProjectDir(/** @type {any} */ (undefined)), "");
 });
 
+/** Run git in `cwd` with no inherited GIT_* variables; throws on failure. @param {string} cwd @param {string[]} args */
+function git(cwd, args) {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")),
+  );
+  const r = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", env });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+}
+
+/** A git repo at `dir` with one empty commit. @param {string} dir */
+function gitRepo(dir) {
+  mkdirSync(dir, { recursive: true });
+  git(dir, ["init", "-q"]);
+  git(dir, [
+    "-c",
+    "user.email=t@t",
+    "-c",
+    "user.name=t",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "i",
+  ]);
+}
+
+test("resolveProjectDir (#103): a worktree outside the project resolves to the main checkout", () => {
+  withTmp((dir) => {
+    const home = path.join(dir, "home");
+    const proj = path.join(home, "proj");
+    gitRepo(proj);
+    mkdirSync(path.join(proj, ".xenomoon"));
+    const wt = path.join(home, "wt-x");
+    git(proj, ["worktree", "add", "-q", wt]);
+    assert.equal(resolveProjectDir(wt, home), proj);
+  });
+});
+
+test("resolveProjectDir (#103): a subfolder of a worktree maps to the same subfolder, else the main checkout", () => {
+  withTmp((dir) => {
+    const home = path.join(dir, "home");
+    const proj = path.join(home, "proj");
+    gitRepo(proj);
+    // A nested project marker at <main>/app is found only via the mapped subpath.
+    mkdirSync(path.join(proj, "app", ".xenomoon"), { recursive: true });
+    mkdirSync(path.join(proj, "app", "src"));
+    mkdirSync(path.join(proj, ".xenomoon"));
+    const wt = path.join(home, "wt-x");
+    git(proj, ["worktree", "add", "-q", wt]);
+    mkdirSync(path.join(wt, "app", "src"), { recursive: true });
+    mkdirSync(path.join(wt, "only-here"));
+    assert.equal(resolveProjectDir(path.join(wt, "app", "src"), home), path.join(proj, "app"));
+    assert.equal(resolveProjectDir(path.join(wt, "only-here"), home), proj);
+  });
+});
+
+test("resolveProjectDir (#103): a worktree inside the project resolves to the project (regression guard)", () => {
+  withTmp((dir) => {
+    const home = path.join(dir, "home");
+    const proj = path.join(home, "proj");
+    gitRepo(proj);
+    mkdirSync(path.join(proj, ".xenomoon"));
+    const wt = path.join(proj, "inner", "wt");
+    git(proj, ["worktree", "add", "-q", wt]);
+    mkdirSync(path.join(wt, "sub"));
+    assert.equal(resolveProjectDir(wt, home), proj);
+    assert.equal(resolveProjectDir(path.join(wt, "sub"), home), proj);
+  });
+});
+
+test("resolveProjectDir (#103): a nested independent repo with its own .xenomoon resolves to itself", () => {
+  withTmp((dir) => {
+    const home = path.join(dir, "home");
+    const proj = path.join(home, "proj");
+    gitRepo(proj);
+    mkdirSync(path.join(proj, ".xenomoon"));
+    const inner = path.join(proj, "libs", "inner");
+    gitRepo(inner);
+    mkdirSync(path.join(inner, ".xenomoon"));
+    mkdirSync(path.join(inner, "src"));
+    assert.equal(resolveProjectDir(path.join(inner, "src"), home), inner);
+  });
+});
+
+test("resolveProjectDir (#103): a nested repo without .xenomoon walks up to the outer project, as before", () => {
+  withTmp((dir) => {
+    const home = path.join(dir, "home");
+    const proj = path.join(home, "proj");
+    mkdirSync(path.join(proj, ".xenomoon"), { recursive: true });
+    const inner = path.join(proj, "libs", "inner");
+    gitRepo(inner);
+    assert.equal(resolveProjectDir(inner, home), proj);
+  });
+});
+
+test("resolveProjectDir (#103): outside any repo and in a bare repo the walk starts at cwd", () => {
+  withTmp((dir) => {
+    const home = path.join(dir, "home");
+    const proj = path.join(home, "proj");
+    const sub = path.join(proj, "plain");
+    mkdirSync(path.join(proj, ".xenomoon"), { recursive: true });
+    mkdirSync(sub);
+    assert.equal(resolveProjectDir(sub, home), proj);
+    const bare = path.join(proj, "bare.git");
+    mkdirSync(bare);
+    git(bare, ["init", "-q", "--bare"]);
+    assert.equal(resolveProjectDir(bare, home), proj);
+  });
+});
+
 const ASK_ALL = {
   push: "ask",
   merge: "ask",

@@ -32,6 +32,9 @@ git worktree remove ../wt-<slug>
   actually has rather than a local state that may be stale.
 - **Remove the worktree when done.** A left-behind worktree makes the next `git worktree list`
   ambiguous and eventually blocks a branch delete.
+- **After the work is merged**, `issuekit cleanup --apply`, run from the main checkout, removes the merged clean worktree and its branch.
+  A worktree outside the project still finds the project's answers: they are read from the main
+  checkout (`resolveProjectDir`, `ui/lib/project-settings.js:247`).
 - **Never force-push** unless the brief explicitly says so, and say that you did.
 - A **stale local branch in the user's checkout is their concern** — mention it as an FYI, never
   "fix" it by moving their HEAD.

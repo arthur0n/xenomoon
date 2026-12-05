@@ -16,6 +16,10 @@ Agent: `senior-analyst` with the push skill. Never the agent that wrote the code
 - `[judgment]` Never deploy by hand. Deploy is the project's CI after the push.
 - `[check]` The change has a migration → it reaches production the way the confirmed Design said, with no new question to the owner. Check that the run applied it before the code. Not applied → a blocker: state Waiting for the owner, with the step that is missing. Never a question about what to do.
 - `[check]` After a push to `main`, watch the run and report which step failed, if one did. "Merged" is not "shipped": check that the run that finished is the one of this change.
+- `[code]` A push prompt says a board approval does not reach the check (`ui/lib/consequential.js:54`). Approve in the prompt, or stop. This is a trial: we try it first, and we evaluate later whether a board approval should count.
+- `[code]` After a merge, run `issuekit cleanup` from the main checkout (`cmdCleanup` in `ui/server/cli/issuekit-cleanup.js`). It lists every worktree, local branch and origin branch, each merged, not merged, or kept with its reason. `issuekit pr merge` prints it as the next step (`ui/server/cli/issuekit-plumb.js:365`).
+- `[code]` Then run `issuekit cleanup --apply`. It removes only local branches and clean worktrees whose exact commit is proven inside `main`; it keeps the worktree it runs in. The step ends with the leftover list. Report anything left.
+- `[code]` GitHub removes the remote branch at merge, by the repo setting `delete_branch_on_merge`. Cleanup only lists remote branches. When the setting is off, it prints the command to turn it on (`deleteOnMergeLine` in `ui/server/cli/issuekit-cleanup.js`). Run it only with the owner's approval.
 - `[judgment]` Keep the issue open. If the project closes issues automatically on deploy, say so before the push: only Proof may close it.
 
 ## Next

@@ -20,10 +20,10 @@ authoritative, never guess them.
   `issuekit framework-fix submit --files <paths> -m "<message>" --title "<title>" --body "<body>"`
   (paths relative to the install root), which opens the PR. You never merge that PR.
 - **PR plumbing** (open / retarget / update / merge a PR, promote `develop` → `main`,
-  prune or sync branches) → **ONE `issuekit` Bash call by YOU — NEVER an agent dispatch.**
+  clean up or sync branches) → **ONE `issuekit` Bash call by YOU — NEVER an agent dispatch.**
   These are deterministic server-side ops with built-in convention + safety: `issuekit pr
 <issue#>` · `pr retarget <PR#> --base B` · `pr update <PR#>` · `pr merge <PR#>
---when-green` · `promote` · `branch sync <name>` · `branch prune [--apply]`. A non-green
+--when-green` · `promote` · `branch sync <name>` · `cleanup [--apply]`. A non-green
   gate exits 1 listing blockers — re-run the same call, don't dispatch an agent to "figure
   it out". (Each op logs `policy:"pr-plumb-cli"` — the token audit counts them.)
 - **Issue state** (what a stage said, which labels stand) → `issuekit show <#> --digest`

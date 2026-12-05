@@ -6,7 +6,8 @@
 // attempt uses a fixed template with stable `<!-- issuekit:attempt -->` markers so
 // later runs can SEARCH what was already tried and never repeat a failed approach.
 //
-// Branch/PR plumbing lives in issuekit-plumb.js; shared helpers in issuekit-lib.js.
+// Branch/PR plumbing lives in issuekit-plumb.js (branch cleanup in issuekit-cleanup.js); shared
+// helpers in issuekit-lib.js.
 
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -21,6 +22,7 @@ import {
 } from "./issuekit-lib.js";
 import { cmdNew, cmdPatch, cmdClose } from "./issuekit-issue.js";
 import { cmdBranch, cmdPr, cmdPromote, cmdDeployCheck } from "./issuekit-plumb.js";
+import { cmdBranchContained, cmdCleanup } from "./issuekit-cleanup.js";
 import { cmdCommit, cmdFingerprint } from "./issuekit-commit.js";
 import { cmdPushCheck } from "./issuekit-push.js";
 import { cmdFrameworkFix } from "./issuekit-framework.js";
@@ -217,7 +219,14 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
                                          refuses when checked out; reflog keeps the old sha)
   issuekit branch contained <name>       content-evidence containment verdict (squash-safe;
                                          per-file two-dot diffs — cherry/--merged lie)
-  issuekit branch prune [--apply]        dry-run dead-branch list; --apply deletes ONLY the proven
+  issuekit cleanup [--apply] [--base B]  list every leftover of this repo (worktrees, local and
+                                         origin branches), each merged (content proof of its exact
+                                         commit vs main; --base names main only when no way of
+                                         working is recorded), not merged, or kept: <reason>; names a
+                                         repo whose delete_branch_on_merge is off. --apply removes,
+                                         no prompt, ONLY proven local branches + clean worktrees;
+                                         never a remote branch, never the worktree it runs in
+                                         (run it from the main checkout). Works from any worktree.
   issuekit pr <issue#>                   open PR branch→base; "Refs #N" body, never Closes
   issuekit pr update <PR#> [--rebase]    merge base into the PR branch SERVER-SIDE — re-fires
                                          checks, touches nothing local (stale-PR command)
@@ -278,7 +287,7 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
 // ── dispatch ─────────────────────────────────────────────────────────────────
 
 /** Verbs that act on a specific gh account before they touch anything. */
-const SWITCHES_USER = new Set(["patch", "close", "promote", "deploy-check"]);
+const SWITCHES_USER = new Set(["patch", "close", "promote", "deploy-check", "cleanup"]);
 
 /** @type {Record<string, (pos: string[], flags: Flags) => void>} */
 const COMMANDS = {
@@ -316,7 +325,18 @@ const COMMANDS = {
     cmdClose(pos[0] ?? "", flags);
   },
   branch: (pos, flags) => {
+    // `contained` lives in issuekit-cleanup.js, which imports plumb; plumb's cmdBranch
+    // routes the rest, so neither module imports the other in a cycle.
+    const [a, b] = pos;
+    if (a === "contained") {
+      maybeSwitchUser(flags);
+      cmdBranchContained(b ?? "", flags);
+      return;
+    }
     cmdBranch(pos, flags);
+  },
+  cleanup: (_pos, flags) => {
+    cmdCleanup(flags);
   },
   pr: (pos, flags) => {
     cmdPr(pos, flags);

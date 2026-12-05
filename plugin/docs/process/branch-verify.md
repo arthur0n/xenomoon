@@ -67,7 +67,8 @@ origin/<branch>`, resolve there, push, remove the worktree. The user's checkout 
 Same rule for the rest of the gh surface: `issuekit branch <#>` (create), `issuekit pr
 <#>` (open, "Refs #N" never Closes), `issuekit pr merge <PR#>` (merge + delete head at
 merge), `issuekit pr retarget <PR#> --base <b>` (warns that no checks fire),
-`issuekit branch contained/prune` (the containment evidence below, as a command),
+`issuekit branch contained` (the containment evidence below, as a command),
+`issuekit cleanup` (lists every leftover branch and worktree; `cleanup --apply` removes the proven ones),
 `issuekit deploy-check` (the deploy conclusion below, as a command).
 
 ## Exact output matters here

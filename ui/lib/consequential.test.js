@@ -93,6 +93,19 @@ test("pushDecision: the push lane — routine allowed, deploy/unknown rides poli
   assert.equal(pushDecision(`xenomoon:${PUSH_AGENT}`, true, "ask", false).verdict, "allow");
 });
 
+// Regression guard (#103, owner decision): a task-board approval never reaches this check, so every
+// push prompt says so. Literal text on purpose: an emptied constant must turn these red.
+const BOARD_NOTE = /A board approval does not reach this check: approve in this prompt, or stop\./;
+
+test("push prompt #103: the top-level push ask says a board approval does not reach it", () => {
+  assert.match(pushDecision(null, false, "ask", true).message, BOARD_NOTE);
+});
+
+test("push prompt #103: the sub-agent (unknown) and push-lane asks say it too", () => {
+  assert.match(pushDecision(null, true, "ask", null).message, BOARD_NOTE);
+  assert.match(pushDecision(PUSH_AGENT, true, "ask", true).message, BOARD_NOTE);
+});
+
 test("pushDecision: the unnamed surface (hooks) never hard-denies — ask or allow only", () => {
   for (const isSub of [true, false])
     for (const policy of POLICIES)
@@ -112,11 +125,15 @@ test("MERGE_RE: PR-merge/promote commands, not git merge", () => {
     "issuekit pr merge 12 --when-green",
     "node /x/ui/server/cli/issuekit.js pr merge 12",
     "issuekit promote",
-    "issuekit branch prune --apply",
     "echo hi && gh pr merge 9",
   ])
     assert.equal(MERGE_RE.test(cmd), true, cmd);
-  for (const cmd of ["git merge origin/main", "issuekit branch prune", "gh pr view 12"])
+  for (const cmd of [
+    "git merge origin/main",
+    "issuekit branch prune --apply",
+    "issuekit cleanup --apply",
+    "gh pr view 12",
+  ])
     assert.equal(MERGE_RE.test(cmd), false, cmd);
 });
 

@@ -20,7 +20,7 @@ import {
   appendComment,
   checkWithStandIns,
   saveCheckWrite,
-  projectDirOf,
+  stateDirOf,
   resolvedRepo,
   standInRepo,
 } from "./issuekit-record.js";
@@ -195,7 +195,7 @@ function postAttempt(verb, num, result, given, flags, deps) {
   let r;
   try {
     r = saveCheckWrite({
-      projectDir: projectDirOf(cwd),
+      projectDir: stateDirOf(cwd),
       repo,
       issue: num,
       kind: KIND,

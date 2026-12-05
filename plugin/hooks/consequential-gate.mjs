@@ -242,8 +242,7 @@ async function loadMatchers(helper, helperWhy) {
 // would block the sanctioned stage on exactly the degraded installs where a human is watching
 // anyway. The deps deny stays a deny: it names no lane, it is the same for every worker.
 const BLIND_PUSH_RE = /\bgit\s+([^&|;]*\s)?push\b/;
-const BLIND_MERGE_RE =
-  /\bgh\s+pr\s+merge\b|\bissuekit(\.js)?\s+(pr\s+merge\b|promote\b|branch\s+prune\s+[^&|;]*--apply\b)/;
+const BLIND_MERGE_RE = /\bgh\s+pr\s+merge\b|\bissuekit(\.js)?\s+(pr\s+merge\b|promote\b)/;
 const BLIND_DEPS_RE =
   /\b(npm|pnpm|yarn|bun)\s+([^&|;]*\s)?(add|install|i|remove|uninstall|rm|update|upgrade|up|dedupe)\b/;
 const BLIND_BRANCH_RE = /\bgit\s+(-C\s+\S+\s+)?(branch|worktree)\b|\bgit\s+(checkout|switch)\s+-/;

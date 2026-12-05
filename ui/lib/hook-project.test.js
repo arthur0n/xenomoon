@@ -101,6 +101,14 @@ test("gate: the same commands in project B ask", () => {
   assertAsk(gate(PUSH, projB), /push/i);
 });
 
+// Regression guard (#103): the hook's push prompt from a real project names where approval happens.
+test("gate: project B's push prompt says a board approval does not reach this check", () => {
+  assertAsk(
+    gate(PUSH, projB),
+    /A board approval does not reach this check: approve in this prompt, or stop\./,
+  );
+});
+
 test("gate: a subfolder of project A takes A's policy", () => {
   assertSilent(gate(SPEND, path.join(projA, "src", "deep")));
 });
@@ -157,7 +165,7 @@ const answeringHelper = (body) =>
   `export const FRAMEWORK_DIR = ${JSON.stringify(FRAMEWORK)};\n` +
   `export async function projectPolicy() { return ${body}; }\n`;
 const DEPS = "npm install lodash";
-const PRUNE = "issuekit branch prune --apply";
+const MERGE = "issuekit pr merge 12";
 
 /** The DENY itself. @param {{ status: number | null, out: string }} r @param {RegExp} reason */
 function assertDeny(r, reason) {
@@ -186,13 +194,15 @@ test("gate: a helper that rejects, or answers null, still prints an ask", () => 
   }
 });
 
-test("gate: helper absent and no framework beside it, prune --apply still asks or denies on shape", () => {
-  const g = lonelyGate("no-helper-prune");
-  assertAsk(g(PRUNE), /looks like a merge\/promote[\s\S]*project-policy\.mjs could not be loaded/);
+test("gate: helper absent and no framework beside it, a merge still asks or denies on shape", () => {
+  const g = lonelyGate("no-helper-merge");
+  assertAsk(g(MERGE), /looks like a merge\/promote[\s\S]*project-policy\.mjs could not be loaded/);
   assertDeny(
-    g(PRUNE, { agent_id: "w1" }),
+    g(MERGE, { agent_id: "w1" }),
     /never a worker's[\s\S]*project-policy\.mjs could not be loaded/,
   );
+  // Regression guard (#103): `branch prune` folded into `cleanup`; the blind path no longer asks on it.
+  assertSilent(g("issuekit branch prune --apply"));
 });
 
 test("gate: helper absent in the in-place layout, the REAL matchers still judge", () => {
@@ -206,11 +216,11 @@ test("gate: helper absent in the in-place layout, the REAL matchers still judge"
   const g = (cmd, extra) => run(["node", gatePath], cmd, projA, extra);
   // Not the blind wording: the real MERGE_ASK / SUBAGENT_MERGE_DENY, plus why every action asks.
   assertAsk(
-    g(PRUNE),
+    g(MERGE),
     /^Merge \/ promote is consequential[\s\S]*Every action asks here: plugin\/hooks\/project-policy\.mjs could not be loaded/,
   );
   assertDeny(
-    g(PRUNE, { agent_id: "w1" }),
+    g(MERGE, { agent_id: "w1" }),
     /^Merging and promoting are the orchestrator's plumbing/,
   );
   assertAsk(g(SPEND), /^This command SPENDS real credits/);
@@ -368,4 +378,79 @@ test("gate: a framework root without a usable framework-remote.js goes blind and
       /looks like a merge\/promote[\s\S]*ui\/lib\/framework-remote\.js/,
     );
   }
+});
+
+// ── a session in a git worktree (#103) ────────────────────────────────────────
+// A worktree made OUTSIDE the project folder has no `.xenomoon/` above it (that folder is
+// git-ignored), so the walk must start from the main checkout.
+/** Run git in `cwd` with no inherited GIT_* variables; throws on failure. @param {string} cwd @param {string[]} args */
+function git(cwd, args) {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")),
+  );
+  const r = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", env });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+}
+
+/** A project that is a git repo with one commit, its settings, and a sibling worktree on a work
+ * branch. @param {string} name @param {Record<string, unknown>} settings */
+function worktreeProject(name, settings) {
+  const proj = path.join(root, name);
+  mkdirSync(path.join(proj, ".xenomoon"), { recursive: true });
+  writeFileSync(path.join(proj, ".xenomoon", "settings.json"), JSON.stringify(settings));
+  git(proj, ["init", "-q", "-b", "main"]);
+  git(proj, [
+    "-c",
+    "user.email=t@t",
+    "-c",
+    "user.name=t",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "i",
+  ]);
+  const wt = path.join(root, `wt-${name}`);
+  git(proj, ["worktree", "add", "-q", "-b", "work-x", wt]);
+  return { proj: realpathSync(proj), wt };
+}
+
+/** @typedef {{ policy: Record<string, unknown>, projectDir: string, why: string }} HookPolicy */
+/** The hook helper's `projectPolicy`, typed. @returns {Promise<(cwd: unknown) => Promise<HookPolicy>>} */
+async function loadProjectPolicy() {
+  /** @type {unknown} */
+  const mod = await import(path.join(HOOKS, "project-policy.mjs"));
+  return /** @type {{ projectPolicy: (cwd: unknown) => Promise<HookPolicy> }} */ (mod)
+    .projectPolicy;
+}
+
+test("project-policy: a worktree outside the project gets the project's policy and projectDir", async () => {
+  const { proj, wt } = worktreeProject("wtp-policy", { policy: { spend: "allow", push: "allow" } });
+  const projectPolicy = await loadProjectPolicy();
+  const r = await projectPolicy(wt);
+  assert.equal(realpathSync(r.projectDir), proj);
+  assert.equal(r.why, "");
+  assert.equal(r.policy.spend, "allow");
+  assert.equal(r.policy.push, "allow");
+  // Through the real gate as well: the allowing project's spend does not ask from the worktree.
+  assertSilent(gate(SPEND, wt));
+});
+
+const WAYS = { way: "pr-into-main", main: "main", goLive: "ci" };
+
+test("gate: from a worktree, a routine work-branch push under a recorded way does not land on main", () => {
+  const { wt } = worktreeProject("wtp-ways", { policy: { push: "ask" }, waysOfWorking: WAYS });
+  // The project's own folder is the reference: the same command already passes there.
+  assertSilent(gate("git push origin work-x", path.join(root, "wtp-ways")));
+  assertSilent(gate("git push origin work-x", wt));
+  // The doctrine is read, not a blanket allow: a push of main still asks.
+  assertAsk(gate("git push origin main", wt), /push/i);
+});
+
+test("gate: a folder outside any repo and project still gets no project (regression guard)", async () => {
+  const projectPolicy = await loadProjectPolicy();
+  const r = await projectPolicy(outside);
+  assert.equal(r.projectDir, "");
+  assert.match(r.why, /no project was found/);
+  assertAsk(gate(SPEND, outside), /SPENDS real credits/);
 });

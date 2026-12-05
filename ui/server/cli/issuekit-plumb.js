@@ -15,7 +15,7 @@ import {
   slugify,
   str,
 } from "./issuekit-lib.js";
-import { branchDoctrine, citedIssues } from "./issuekit-push.js";
+import { branchDoctrine, waysFolder, citedIssues } from "./issuekit-push.js";
 import { deployReaching } from "../../lib/branch-doctrine.js";
 import { readHowFar, howFarStop } from "./how-far.js";
 
@@ -25,14 +25,19 @@ import { readHowFar, howFarStop } from "./how-far.js";
 
 // Branch names come only from the project's `waysOfWorking` block in `.xenomoon/settings.json`
 // (#124); `.issuekit.json` `base` and `prodBranch` are ignored.
-const NO_WAY =
-  "no way of working recorded: `.xenomoon/settings.json` has no valid `waysOfWorking` block. " +
-  "Answer the setup questions first (how a change reaches `main`: a push to `main`, a pull " +
-  "request into `main`, or a pull request into `develop` then `main`; and what happens after `main`)";
+/** The refusal when no way of working is recorded, naming the folder looked in (`waysFolder`).
+ * @param {string} [where] @returns {string} */
+export function noWay(where = waysFolder(process.cwd())) {
+  return (
+    `no way of working recorded for ${where}: \`.xenomoon/settings.json\` has no valid \`waysOfWorking\` block. ` +
+    "Answer the setup questions first (how a change reaches `main`: a push to `main`, a pull " +
+    "request into `main`, or a pull request into `develop` then `main`; and what happens after `main`)"
+  );
+}
 
-/** The way of working of the repo issuekit runs in; a workspace child reads its parent's. */
-function waysHere() {
-  return branchDoctrine(run("git", ["rev-parse", "--show-toplevel"], { allowFail: true }).out);
+/** The way of working of the folder issuekit runs in (`branchDoctrine` of the cwd). */
+export function waysHere() {
+  return branchDoctrine(process.cwd());
 }
 
 /**
@@ -41,7 +46,7 @@ function waysHere() {
  * @param {Flags} flags @param {Ways} ways @returns {string} */
 export function prTarget(flags, ways) {
   if (flags.base) return String(flags.base);
-  if (!ways) throw new Error(`${NO_WAY}, or pass --base <branch>.`);
+  if (!ways) throw new Error(`${noWay()}, or pass --base <branch>.`);
   return ways.dev;
 }
 
@@ -50,7 +55,7 @@ export function prTarget(flags, ways) {
  * way, or no block, throws. `--from`/`--to` still override the two names.
  * @param {Flags} flags @param {Ways} ways @returns {{ from: string, to: string }} */
 export function promoteLane(flags, ways) {
-  if (!ways) throw new Error(`promote: ${NO_WAY}.`);
+  if (!ways) throw new Error(`promote: ${noWay()}.`);
   if (ways.model !== "pr-into-develop")
     throw new Error(
       `promote merges \`develop\` into \`main\` and is used only when changes go through a pull ` +
@@ -61,12 +66,6 @@ export function promoteLane(flags, ways) {
   const to = str(flags.to) ?? ways.prod;
   if (from === to) throw new Error(`promote: from and to are both \`${from}\``);
   return { from, to };
-}
-
-/** The branches `branch prune` never deletes: the base, `main`, `develop`, the checked-out one.
- * @param {NonNullable<Ways>} ways @param {string} base @param {string} current @returns {Set<string>} */
-export function pruneKeep(ways, base, current) {
-  return new Set([base, ways.prod, ways.dev, current].filter(Boolean));
 }
 
 /** The branch `deploy-check` reads: `--branch`, else `main` from the block, else the repo's
@@ -124,83 +123,6 @@ export function cmdBranchSync(name, flags) {
   console.log(
     `synced ✓ ${name} → origin/${name} (${sha}); old position stays in the reflog. repo=${repo}`,
   );
-}
-
-// branch contained <name>: CONTENT-evidence containment verdict. `git cherry` and
-// `--merged` both lie under squash-merge; per-file two-dot diffs are the authority.
-/** @param {string} name @param {string} base */
-export function containedVerdict(name, base) {
-  run("git", ["fetch", "origin", base, name], { allowFail: true });
-  /** @param {string} r */
-  const exists = (r) =>
-    run("git", ["rev-parse", "--verify", "--quiet", r], { allowFail: true }).status === 0;
-  /** @param {string} b */
-  const ref = (b) => (exists(`origin/${b}`) ? `origin/${b}` : b);
-  const B = ref(base),
-    N = ref(name);
-  if (!exists(B)) throw new Error(`base branch not found: ${base} (neither local nor origin)`);
-  if (!exists(N))
-    throw new Error(`branch not found: ${name} (neither local nor origin — already deleted?)`);
-  const files = run("git", ["diff", "--name-only", `${B}...${N}`])
-    .out.split("\n")
-    .filter(Boolean);
-  if (!files.length) return { contained: true, files: [], differing: [] };
-  const differing = files.filter((f) => run("git", ["diff", `${B}..${N}`, "--", f]).out !== "");
-  return { contained: differing.length === 0, files, differing };
-}
-
-/** @param {string} name @param {Flags} flags */
-export function cmdBranchContained(name, flags) {
-  resolveRepo(flags); // refuses at a workspace parent, as before
-  if (!name) throw new Error("branch contained needs a branch name");
-  const base = prTarget(flags, waysHere());
-  const v = containedVerdict(name, base);
-  const cherry = run("git", ["cherry", `origin/${base}`, name], { allowFail: true }).out;
-  console.log(`# containment of ${name} vs ${base} (content evidence, squash-safe)`);
-  if (cherry) console.log(`cherry (UNRELIABLE under squash — evidence only):\n${cherry}`);
-  if (v.contained)
-    console.log(
-      `CONTAINED ✓ — ${v.files.length ? `all ${v.files.length} touched file(s) byte-equal in ${base}` : "no unique changes at all"}. Safe to delete.`,
-    );
-  else {
-    console.log(`NOT CONTAINED ✗ — ${v.differing.length} file(s) differ from ${base}:`);
-    for (const f of v.differing) console.log(`  ${f}`);
-    process.exit(1);
-  }
-}
-
-// branch prune: dry-run by default; deletes (with --apply) ONLY branches proven
-// contained by content. Never trusts --merged, never deletes the unproven.
-/** @param {Flags} flags */
-export function cmdBranchPrune(flags) {
-  const repo = resolveRepo(flags);
-  const ways = waysHere();
-  if (!ways) throw new Error(`branch prune: ${NO_WAY}.`);
-  const base = prTarget(flags, ways);
-  const current = run("git", ["branch", "--show-current"], { allowFail: true }).out;
-  const keep = pruneKeep(ways, base, current);
-  const branches = run("git", ["branch", "--format", "%(refname:short)"])
-    .out.split("\n")
-    .filter(Boolean)
-    .filter((b) => !keep.has(b));
-  if (!branches.length) {
-    console.log("nothing to prune.");
-    return;
-  }
-  /** @type {string[]} */ const dead = [];
-  /** @type {string[]} */ const live = [];
-  for (const b of branches) (containedVerdict(b, base).contained ? dead : live).push(b);
-  console.log(
-    `# prune vs ${base} — ${dead.length} contained, ${live.length} hold unique work (kept). repo=${repo}`,
-  );
-  for (const b of live) console.log(`  keep   ${b}`);
-  for (const b of dead) {
-    if (flags.apply) {
-      run("git", ["branch", "-D", b]);
-      console.log(`  pruned ${b} ✓ (content-proven contained)`);
-    } else console.log(`  DEAD   ${b} — would delete (re-run with --apply)`);
-  }
-  if (flags.apply && dead.length) plumbMark("branch-prune");
 }
 
 // pr <#>: open the PR for the issue's work branch → base. "Refs #N" body — NEVER a
@@ -440,6 +362,9 @@ export function cmdPrMerge(num, flags) {
   console.log(
     `merged ✓ PR #${num} (${method}, head branch deleted). Merged ≠ done: run \`issuekit deploy-check\` before reporting this shipped.`,
   );
+  console.log(
+    "next: issuekit cleanup  (lists leftovers; --apply removes the merged local branch and worktree)",
+  );
 }
 
 // promote [--from A] [--to B]: server-side merge of `develop` into `main` (gh api merges), only
@@ -545,21 +470,11 @@ export function cmdBranch(pos, flags) {
     cmdBranchSync(b ?? "", flags);
     return;
   }
-  if (a === "contained") {
-    cmdBranchContained(b ?? "", flags);
-    return;
-  }
-  if (a === "prune") {
-    cmdBranchPrune(flags);
-    return;
-  }
   if (/^\d+$/.test(a ?? "")) {
     cmdBranchNew(a ?? "", flags);
     return;
   }
-  throw new Error(
-    "branch usage: branch <#> | branch sync <name> | branch contained <name> | branch prune [--apply]",
-  );
+  throw new Error("branch usage: branch <#> | branch sync <name> | branch contained <name>");
 }
 
 /** @param {string[]} pos @param {Flags} flags */

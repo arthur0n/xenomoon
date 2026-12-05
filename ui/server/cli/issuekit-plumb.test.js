@@ -2,13 +2,16 @@
 // facts in, STOPs/FLAGs out. A refusal is asserted by its sentence, not by a count alone.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import {
   contractStops,
   prCitedIssues,
   prTarget,
   promoteLane,
-  pruneKeep,
   deployBranch,
+  noWay,
 } from "./issuekit-plumb.js";
 
 /** @typedef {import("./issuekit-push.js").Doctrine} Ways */
@@ -153,13 +156,6 @@ test("promoteLane: any other way, or no block, refuses in Git terms", () => {
   assert.throws(() => promoteLane({}, null), /no valid `waysOfWorking` block/);
 });
 
-test("pruneKeep: keeps main and develop from the block, the base and the checked-out branch", () => {
-  const ways = { model: /** @type {const} */ ("pr-into-develop"), prod: "live", dev: "integ" };
-  const keep = pruneKeep(ways, "hotfix", "fix/1-x");
-  assert.deepEqual([...keep].sort(), ["fix/1-x", "hotfix", "integ", "live"]);
-  assert.deepEqual([...pruneKeep(WAYS.prMain, "main", "")], ["main"]);
-});
-
 test("deployBranch: --branch wins, else main from the block, else the repo's default branch", () => {
   assert.equal(deployBranch({ branch: "rel" }, WAYS.prDevelop, NO_FALLBACK), "rel");
   assert.equal(deployBranch({}, { model: "pr-into-main", prod: "live", dev: "live" }, NO_FALLBACK), "live"); // prettier-ignore
@@ -167,4 +163,24 @@ test("deployBranch: --branch wins, else main from the block, else the repo's def
     deployBranch({}, null, () => "default-br"),
     "default-br",
   );
+});
+
+test("the no-way refusal names the folder looked in", () => {
+  assert.match(noWay("/some/where"), /^no way of working recorded for \/some\/where: /);
+  const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-noway-")));
+  const was = process.cwd();
+  try {
+    process.chdir(dir); // the default folder is the cwd's way-of-working folder
+    assert.throws(
+      () => prTarget({}, null),
+      (/** @type {Error} */ e) => e.message.includes(dir),
+    );
+    assert.throws(
+      () => promoteLane({}, null),
+      (/** @type {Error} */ e) => e.message.includes(dir),
+    );
+  } finally {
+    process.chdir(was);
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -21,6 +21,7 @@ import { readBranchModel, deployReaching } from "../../lib/branch-doctrine.js";
 import { run, gh, git, resolveRepo, maybeSwitchUser, mark, str } from "./issuekit-lib.js";
 import { prGateFacts } from "./issuekit-plumb.js";
 import { findWorkspace, repoFor } from "../../lib/workspace.js";
+import { resolveProjectDir } from "../../lib/project-settings.js";
 import { readHowFar, howFarStop, HOW_FAR_LABELS } from "./how-far.js";
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
@@ -59,7 +60,7 @@ import { readHowFar, howFarStop, HOW_FAR_LABELS } from "./how-far.js";
  *   dirty: string[], ahead: number | null, behind: number | null, tip: string,
  *   commits: { sha: string, subject: string }[], rangeError: string | null,
  *   issues: IssueState[], checks: Checks,
- *   doctrine: Doctrine, reaches: boolean | null,
+ *   doctrine: Doctrine, reaches: boolean | null, waysDir?: string,
  * }} PushFacts
  */
 
@@ -138,7 +139,7 @@ function judgeTree(f, stops, flags) {
     );
   if (!f.doctrine)
     flags.push(
-      "no way of working recorded (no valid `waysOfWorking` block in `.xenomoon/settings.json`) — every push gates as a push to `main`",
+      `no way of working recorded for ${f.waysDir ?? "this folder"} (no valid \`waysOfWorking\` block in \`.xenomoon/settings.json\`) — every push gates as a push to \`main\``,
     );
   if (!f.upstream && !f.setUpstream)
     stops.push(
@@ -389,16 +390,24 @@ function collectIssue(repo, num) {
   };
 }
 
-/** The way of working for the repo at `top`. In a multi-repo workspace the toplevel is the CHILD
- * repo, but the `waysOfWorking` block of `.xenomoon/settings.json` lives in the bound PARENT
+/** The folder the way of working of `cwd` is looked up in: its project (`resolveProjectDir`, so a
+ * git worktree maps to the main checkout's project), else `cwd` itself. Named by every refusal.
+ * @param {string} cwd @returns {string} */
+export function waysFolder(cwd) {
+  return resolveProjectDir(cwd) || cwd;
+}
+
+/** THE way of working of the folder `cwd`: the `waysOfWorking` block of its project's
+ * `.xenomoon/settings.json`. In a multi-repo workspace the block lives in the bound PARENT
  * (probe #35 item 11) — so a child with no block of its own reads the workspace parent's,
  * resolved via the manifest. The one reader for push-check and the branch/pr/promote verbs.
- * @param {string} top @returns {Doctrine} */
-export function branchDoctrine(top) {
-  const own = readBranchModel(top);
-  if (own || !top) return own;
-  const ws = findWorkspace(top);
-  return ws && repoFor(ws, top) ? readBranchModel(ws.root) : null;
+ * @param {string} cwd @returns {Doctrine} */
+export function branchDoctrine(cwd) {
+  const dir = waysFolder(cwd);
+  const own = dir ? readBranchModel(dir) : null;
+  if (own || !dir) return own;
+  const ws = findWorkspace(dir);
+  return ws && repoFor(ws, dir) ? readBranchModel(ws.root) : null;
 }
 
 /** Git runner for `publishRange`, injectable so the range is testable without a repo.
@@ -496,7 +505,7 @@ function collectFacts(askedBranch, flags) {
   const ahead = upstream ? range.ahead : null;
   const behind = upstream ? range.behind : null;
 
-  const doctrine = branchDoctrine(git(["rev-parse", "--show-toplevel"]));
+  const doctrine = branchDoctrine(process.cwd());
   const reaches = deployReaching(branch, doctrine);
   const issues = citedIssues(commits).map((n) => collectIssue(repo, n));
   const checks = collectChecks(repo, remote, branch);
@@ -522,6 +531,7 @@ function collectFacts(askedBranch, flags) {
       checks,
       doctrine,
       reaches,
+      waysDir: waysFolder(process.cwd()),
     },
   };
 }

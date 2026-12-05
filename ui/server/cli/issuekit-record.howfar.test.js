@@ -2,6 +2,7 @@
 // of the same repo and issue (#124). A fake gh records every call; each project is a temp folder.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -156,4 +157,24 @@ test("other kinds are unchanged: a triage needs no board", () => {
     { gh, cwd: project(), log: () => {}, readInput: () => JSON.stringify({ summary: "s", severity: "high", area: "hub", confidence: "high" }) }, // prettier-ignore
   );
   assert.ok(calls.some((c) => c.args.includes("POST")));
+});
+
+test("a worktree outside the project reads the main checkout's board (#103)", () => {
+  const main = answerHowFar(project(), "merged");
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")),
+  );
+  /** @param {string[]} args */
+  const git = (args) => {
+    const id = ["-c", "user.name=t", "-c", "user.email=t@t"];
+    const r = spawnSync("git", [...id, ...args], { cwd: main, env, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+  };
+  git(["init", "-q"]);
+  git(["commit", "-q", "--allow-empty", "-m", "init"]);
+  const wt = path.join(project(), "wt");
+  git(["worktree", "add", "-q", "--detach", wt]);
+  const r = run(wt);
+  assert.equal(r.error, undefined);
+  assert.ok(bodyEdit(r.calls));
 });

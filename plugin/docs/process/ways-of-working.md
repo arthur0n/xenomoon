@@ -50,6 +50,7 @@ The block `waysOfWorking` in `<project>/.xenomoon/settings.json`:
 ```
 
 Any other value counts as not recorded.
+A git worktree reads the block from the main checkout (`resolveProjectDir`, `ui/lib/project-settings.js:247`), because `.xenomoon/` is git-ignored and absent in a worktree.
 The session refuses Edit, Write, MultiEdit and NotebookEdit of `.xenomoon/settings.json` and `.xenomoon/tasks.json` (`protectedStateFile` in `ui/lib/project-paths.js`, enforced in `ui/server/core/ui-control.js` and `plugin/hooks/consequential-gate.mjs`).
 A write from a shell command is not refused. It stays with review.
 This protection stops a confused agent, not a deliberate forgery. A multi-step forgery also stays with review: editing the workspace manifest, then a board it no longer protects; writing through a symlinked board; two sessions writing one board at once.

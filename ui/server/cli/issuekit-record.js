@@ -25,6 +25,7 @@ import { EVIDENCE, repoFolder, repoFolderError } from "../../lib/issue-kinds.gat
 import { projectTasksFile } from "../../lib/project-paths.js";
 import { answeredPreset } from "../../lib/question-preset.js";
 import { ownerBoardDir } from "../../lib/workspace.js";
+import { resolveProjectDir } from "../../lib/project-settings.js";
 
 /** @typedef {import("./issuekit-lib.js").RunResult} RunResult */
 /** @typedef {(args: string[], opts?: { input?: string, allowFail?: boolean }) => RunResult} GhFn */
@@ -336,6 +337,13 @@ export function projectDirOf(cwd) {
   return top.status === 0 && top.out ? top.out : cwd;
 }
 
+/** The folder whose `.xenomoon/` holds this command's state (board, evidence): the project of
+ * `resolveProjectDir(cwd)`, which maps a git worktree to its main checkout's project (#103);
+ * `projectDirOf(cwd)` when no project is found. @param {string} cwd */
+export function stateDirOf(cwd) {
+  return resolveProjectDir(cwd) || projectDirOf(cwd);
+}
+
 /** The task board the owner answers on, the one the ask tool writes (tasks-store.js
  * `projectTasksFile(ownerBoardDir(PROJECT_DIR))`): inside a multi-repo workspace the session is bound to the
  * workspace parent, so its board (`ownerBoardDir(projectDir)`); else the project's own. A
@@ -589,7 +597,7 @@ export function cmdRecord(pos, flags, deps = {}) {
   const { issue, kind } = req;
   maybeSwitchUser(flags, { mutating: true, config: findConfig(cwd), gh });
   const repo = resolvedRepo(flags, cwd);
-  const projectDir = projectDirOf(cwd);
+  const projectDir = stateDirOf(cwd);
   if (kind === "contract") checkHowFar(req.fields, repo, issue, projectDir);
   const r = saveCheckWrite({
     projectDir,

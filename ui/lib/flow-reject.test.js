@@ -188,7 +188,7 @@ test("CLI: from a sub-folder it finds the project and prints one line, exit 0; b
   assert.match(bad.stdout, /usage/);
 });
 
-test("CLI: a nested independent repo as <repo dir> moves nothing in the parent project", () => {
+test("regression guard: a nested independent repo as <repo dir> moves nothing in the parent project", () => {
   const { dir, file } = project(flowList("commit"));
   assert.equal(spawnSync("git", ["init", "-q", dir]).status, 0);
   const nested = path.join(dir, "vendor", "inner");
@@ -215,4 +215,64 @@ test("a child repo of a workspace moves the task on the workspace root's board (
   assert.equal(res.written, true, res.line);
   assert.equal(readTask(file).flow?.rejected, FP1);
   assert.equal(existsSync(path.join(child, ".xenomoon", "tasks.json")), false);
+});
+
+/** Runs git in `cwd` with no inherited GIT_* variables; asserts success.
+ * @param {string} cwd @param {string[]} args */
+function git(cwd, args) {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")),
+  );
+  const id = ["-c", "user.name=t", "-c", "user.email=t@t"];
+  const r = spawnSync("git", [...id, ...args], { cwd, env, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+}
+
+/** A repo at `dir` with one empty commit, and a worktree of it in a new temp folder outside.
+ * @param {string} dir @returns {string} the worktree folder */
+function worktreeOf(dir) {
+  git(dir, ["init", "-q"]);
+  git(dir, ["commit", "-q", "--allow-empty", "-m", "init"]);
+  const out = mkdtempSync(path.join(os.tmpdir(), "flow-reject-wt-"));
+  roots.push(out);
+  const wt = path.join(out, "wt");
+  git(dir, ["worktree", "add", "-q", "--detach", wt]);
+  return wt;
+}
+
+test("CLI: a worktree of the project's repo, outside the project, moves the task (#103)", () => {
+  const { dir, file } = project(flowList("commit"));
+  const sub = path.join(worktreeOf(dir), "src");
+  mkdirSync(sub);
+  const r = spawnSync(process.execPath, [HOOK, sub, "84", FP1], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, /nothing was moved/);
+  assert.equal(readTask(file).flow?.rejected, FP1);
+});
+
+test("CLI: a worktree of an independent repo nested in the project moves nothing (#103)", () => {
+  const { dir, file } = project(flowList("commit"));
+  git(dir, ["init", "-q"]);
+  const nested = path.join(dir, "vendor", "inner");
+  mkdirSync(nested, { recursive: true });
+  const wt = worktreeOf(nested);
+  const bytes = readFileSync(file);
+  const r = spawnSync(process.execPath, [HOOK, wt, "84", FP1], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /not the project's repo/);
+  assert.deepEqual(readFileSync(file), bytes);
+});
+
+test("CLI: with GIT_DIR set to the project's .git, a nested independent repo still moves nothing (#103)", () => {
+  const { dir, file } = project(flowList("commit"));
+  git(dir, ["init", "-q"]);
+  const nested = path.join(dir, "vendor", "inner");
+  mkdirSync(nested, { recursive: true });
+  git(nested, ["init", "-q"]);
+  const bytes = readFileSync(file);
+  const env = { ...process.env, GIT_DIR: path.join(dir, ".git") };
+  const r = spawnSync(process.execPath, [HOOK, nested, "84", FP1], { encoding: "utf8", env });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /not the project's repo/);
+  assert.deepEqual(readFileSync(file), bytes);
 });

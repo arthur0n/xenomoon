@@ -2,6 +2,11 @@
 // parser is checked against the same verdict shapes commit-gate.sh was taught by live issues.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { deployReaching } from "../../lib/branch-doctrine.js";
 import {
   laneVerdict,
   citedIssues,
@@ -9,6 +14,8 @@ import {
   relateHead,
   publishRange,
   fetchedRange,
+  branchDoctrine,
+  waysFolder,
 } from "./issuekit-push.js";
 
 /** @typedef {import("./issuekit-push.js").PushFacts} PushFacts */
@@ -477,4 +484,83 @@ test("how far: of two issues only the one short of go live STOPs, and an unreada
   assert.equal(unreadable.stops.length, 1, "only the fail-closed stop, none from the contract");
   assert.match(unreadable.stops[0] ?? "", /#42 could not be read/);
   assert.deepEqual(unreadable.flags, []);
+});
+
+// A git worktree has no `.xenomoon/` (git-ignored), so the way of working must come from the
+// MAIN checkout's project (#103). Real temp repos; real paths because macOS /var -> /private/var.
+const PR_MAIN = { model: "pr-into-main", prod: "main", dev: "main" };
+
+/** @param {string} cwd @param {string[]} args */
+const git = (cwd, args) =>
+  execFileSync("git", ["-C", cwd, ...args], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: "t",
+      GIT_AUTHOR_EMAIL: "t@t",
+      GIT_COMMITTER_NAME: "t",
+      GIT_COMMITTER_EMAIL: "t@t",
+    },
+  });
+
+/** A project (git repo, `.xenomoon/` ignored, way recorded) and a worktree of it OUTSIDE the project.
+ * @returns {{ root: string, project: string, wt: string }} */
+function projectWithWorktree() {
+  const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-wt-")));
+  const project = path.join(root, "proj");
+  const wt = path.join(root, "wt");
+  mkdirSync(path.join(project, ".xenomoon"), { recursive: true });
+  writeFileSync(
+    path.join(project, ".xenomoon", "settings.json"),
+    JSON.stringify({ waysOfWorking: { way: "pr-into-main", main: "main", goLive: "ci" } }),
+  );
+  writeFileSync(path.join(project, ".gitignore"), ".xenomoon/\n");
+  git(project, ["init", "-q", "-b", "main"]);
+  git(project, ["add", ".gitignore"]);
+  git(project, ["commit", "-q", "-m", "init"]);
+  git(project, ["worktree", "add", "-q", "-b", "work-x", wt]);
+  return { root, project, wt };
+}
+
+test("branchDoctrine: a worktree outside the project reads the project's way, also from a subfolder", () => {
+  const { root, project, wt } = projectWithWorktree();
+  try {
+    assert.deepEqual(branchDoctrine(project), PR_MAIN, "control: the project itself");
+    assert.deepEqual(branchDoctrine(wt), PR_MAIN);
+    mkdirSync(path.join(wt, "sub", "deep"), { recursive: true });
+    assert.deepEqual(branchDoctrine(path.join(wt, "sub", "deep")), PR_MAIN);
+    assert.equal(waysFolder(wt), project, "the folder looked in is the project");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("branchDoctrine: a folder with no project reads no way", () => {
+  const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-none-")));
+  try {
+    assert.equal(branchDoctrine(dir), null);
+    assert.equal(waysFolder(dir), dir, "falls back to the folder itself");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the no-way push FLAG names the folder looked in when waysDir is given", () => {
+  const flags = (/** @type {string | undefined} */ waysDir) =>
+    pushGateVerdict(facts({ doctrine: null, reaches: null, waysDir })).flags.join("\n");
+  assert.match(flags("/some/where"), /no way of working recorded for \/some\/where /);
+  assert.match(flags(undefined), /no way of working recorded for this folder /);
+});
+
+test("deployReaching: a work-branch push from the worktree is not a landing on main", () => {
+  const { root, wt } = projectWithWorktree();
+  try {
+    const doctrine = branchDoctrine(wt);
+    assert.equal(deployReaching("work-x", doctrine), false);
+    assert.equal(deployReaching("main", doctrine), true);
+    assert.equal(deployReaching("work-x", null), null, "no way recorded: no line can be drawn");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

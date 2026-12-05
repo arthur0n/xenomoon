@@ -9,10 +9,12 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { cmdAttempt } from "./issuekit-attempt.js";
 
 /** @typedef {import("./issuekit-lib.js").RunResult} RunResult */
@@ -114,4 +116,29 @@ test("attempt: both files saved, then the comment write THROWS — the saved fil
   assert.match(r.error, /gh crashed/);
   assert.match(r.error, /Nothing was written/);
   assert.equal(existsSync(path.join(dir, ".xenomoon")), false, "no evidence file, no folder");
+});
+
+// Regression guard (#103): from a git worktree outside the project, the evidence goes into the
+// main checkout's project `.xenomoon/evidence`, never into the worktree.
+test("attempt: from a worktree outside the project, the evidence lands in the project's .xenomoon, not the worktree's (#103)", () => {
+  const main = tmp("attempt-save-main-");
+  mkdirSync(path.join(main, ".xenomoon"));
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")),
+  );
+  /** @param {string[]} args */
+  const git = (args) => {
+    const id = ["-c", "user.name=t", "-c", "user.email=t@t"];
+    const r = spawnSync("git", [...id, ...args], { cwd: main, env, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+  };
+  git(["init", "-q"]);
+  git(["commit", "-q", "--allow-empty", "-m", "init"]);
+  const wt = path.join(tmp("attempt-save-wt-"), "wt");
+  git(["worktree", "add", "-q", "--detach", wt]);
+  const r = runTwoFiles(wt, { writer: writeFileSync });
+  assert.equal(r.error, "");
+  const evidence = path.join(realpathSync(main), ".xenomoon", "evidence", "octo__app", "7");
+  assert.equal(readdirSync(evidence).length, 2, "both files in the project's evidence folder");
+  assert.equal(existsSync(path.join(wt, ".xenomoon")), false, "nothing in the worktree");
 });

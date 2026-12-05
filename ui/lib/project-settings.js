@@ -2,6 +2,7 @@
 // belong to one project, not to the install (the `onboarded` flag and the approvals
 // `policy`). Pure: no config import, no side effect at import, so both the server and a
 // Claude Code hook process can import it.
+import { spawnSync } from "node:child_process";
 import {
   lstatSync,
   mkdirSync,
@@ -203,6 +204,37 @@ export function writeProjectSettings(projectDir, patch) {
 }
 
 /**
+ * Where the project walk starts (#103). Inside a git worktree (no `.xenomoon/`: it is
+ * git-ignored) the walk starts from the MAIN checkout (the parent of the common `.git`) plus
+ * the same subpath when that folder exists, else from the main checkout. Anything else (not
+ * a repo, git missing or failing, a bare repo, a nested repo whose common dir is its own
+ * `.git`) starts at `realCwd`, as before. `GIT_*` variables are dropped so a hook run under a
+ * git hook does not read the wrong repo.
+ * @param {string} realCwd real path of an existing directory
+ * @returns {string}
+ */
+function walkStart(realCwd) {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")),
+  );
+  const r = spawnSync(
+    "git",
+    ["-C", realCwd, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"],
+    { encoding: "utf8", timeout: 2000, env, stdio: ["ignore", "pipe", "ignore"] },
+  );
+  if (r.status !== 0 || typeof r.stdout !== "string") return realCwd;
+  const [commonDir = "", top = ""] = r.stdout.split("\n");
+  if (path.basename(commonDir) !== ".git" || !top) return realCwd;
+  const main = realPathOr(path.dirname(commonDir), path.normalize);
+  const realTop = realPathOr(top, path.normalize);
+  if (main === realTop) return realCwd;
+  const sub = path.relative(realTop, realCwd);
+  if (sub.startsWith("..") || path.isAbsolute(sub)) return realCwd;
+  const mapped = path.join(main, sub);
+  return isDir(mapped) ? realPathOr(mapped, path.normalize) : main;
+}
+
+/**
  * The nearest ancestor of `cwd` (itself included) that holds a `.xenomoon` directory (a
  * real one: a symlinked `.xenomoon` does not mark a project), compared on real paths. `cwd`
  * must be an absolute path to an existing directory, else "": a relative one would resolve
@@ -221,7 +253,7 @@ export function resolveProjectDir(cwd, home = os.homedir()) {
       : path.isAbsolute(home)
         ? realPathOr(home, path.normalize)
         : path.normalize(home);
-    let dir = realpathSync(cwd);
+    let dir = walkStart(realpathSync(cwd));
     for (;;) {
       const parent = path.dirname(dir);
       if (dir === realHome || parent === dir) return "";

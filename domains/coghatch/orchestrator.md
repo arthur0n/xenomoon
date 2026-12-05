@@ -26,3 +26,4 @@ the workspace `CLAUDE.md`; read it first and treat it as authoritative.
 - Conventions for a repo in the workspace are the `stack-conventions` skill's floor; the
   workspace `CLAUDE.md` overrides it.
 - Research of outside facts → `researcher`; the verdict it returns is recorded through step 2.
+- How far a change goes → ask it with the ask tool, `kind: "how-far"` and the issue number; each repo's way of working gives the three options their meaning (`plugin/docs/process/ways-of-working.md`).

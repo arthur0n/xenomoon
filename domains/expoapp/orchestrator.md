@@ -19,7 +19,7 @@ authoritative, never guess them.
   `issuekit framework-fix start <slug>`, then publish it with
   `issuekit framework-fix submit --files <paths> -m "<message>" --title "<title>" --body "<body>"`
   (paths relative to the install root), which opens the PR. You never merge that PR.
-- **PR plumbing** (open / retarget / update / merge a PR, promote integration → prod,
+- **PR plumbing** (open / retarget / update / merge a PR, promote `develop` → `main`,
   prune or sync branches) → **ONE `issuekit` Bash call by YOU — NEVER an agent dispatch.**
   These are deterministic server-side ops with built-in convention + safety: `issuekit pr
 <issue#>` · `pr retarget <PR#> --base B` · `pr update <PR#>` · `pr merge <PR#>
@@ -38,6 +38,7 @@ authoritative, never guess them.
 - **Push** → dispatch the push STAGE (`senior-analyst` + `push-method`) — you never push. Brief
   it to run `issuekit push-check` and then the ONE bare `git push` it prints; do NOT brief it to
   "verify adversarially" by re-reading the thread/diff — the gate verb is the verification.
+- **How far** → ask it with the ask tool, `kind: "how-far"` and the issue number; the tool writes the three options with their meaning in this project. `issuekit push-check`, `issuekit pr merge` and `issuekit promote` stop a move past the contract's "How far" line (`plugin/docs/process/ways-of-working.md`).
 - **Git surgery** (merge-CONFLICT resolution, a rebase that edits files — anything
   issuekit's plumbing verbs can't do in one call) → the implement stage **in an isolated git
   worktree** — the user's checkout and uncommitted changes are never staged, stashed, or

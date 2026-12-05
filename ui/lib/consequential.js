@@ -28,11 +28,12 @@ export const PUSH_AGENT = "senior-analyst";
 /** The skill that stage runs: verify the gates, then push. */
 export const PUSH_SKILL = "push-method";
 
-/** A dispatch may name an agent plugin-qualified (`xenomoon:senior-analyst`) or bare. Compare on
- * the bare name — an exact-string match would read the sanctioned lane as "some other sub-agent"
- * on exactly the installs that namespace it, turning the push stage into a dead end.
- * @param {string} agent */
-const bareAgent = (agent) => agent.slice(agent.lastIndexOf(":") + 1);
+/** A dispatch may name an agent in this plugin's namespace (`xenomoon:senior-analyst`) or bare.
+ * Compare on the bare name: an exact-string match reads the sanctioned lane as "some other
+ * sub-agent" on the installs that namespace it. Only our own prefix is stripped, so another
+ * plugin's `other:senior-analyst` stays a different agent. @param {string} agent */
+export const bareAgent = (agent) =>
+  agent.startsWith("xenomoon:") ? agent.slice("xenomoon:".length) : agent;
 
 export const MAIN_PUSH_DENY =
   "Orchestrator never publishes — push is a pipeline STAGE, not a main-loop command. Dispatch " +

@@ -5,6 +5,7 @@ import { uiControlAllow, preToolGate } from "./ui-control.js";
 import { findOpenQuestion } from "../features/tasks/tasks-store.js";
 import { CODEX_TOOL, DESIGN_TOOL, EDIT_TOOLS, FORM_TOOL } from "./config.js";
 import { ancestryOf } from "./session-stream-tracker.js";
+import { bareAgent } from "../../lib/consequential.js";
 
 /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
 /** @typedef {import("../../lib/types.js").WaitFor} WaitFor */
@@ -107,7 +108,8 @@ export function makeCallerQueue() {
   };
 }
 
-/** The agent that writes the Design, the one sub-agent allowed to call the design tool. */
+/** The agent that writes the Design, the one sub-agent allowed to call the design tool, bare or in
+ * the plugin's namespace (`xenomoon:senior-analyst`, the name the orchestrator dispatches). */
 export const DESIGN_AGENT = "senior-analyst";
 
 /** @typedef {{ agent: string, label: string, sub: boolean, background: boolean, unknown: boolean }} Caller */
@@ -138,11 +140,11 @@ const deny = (message) => ({ behavior: /** @type {const} */ ("deny"), message })
 /** Where a caller stands against a rule that allows the main session plus one agent type started
  * in the foreground: "main", "other" (another agent, or an untracked worker), "background",
  * "unknown" (its start cannot be placed: fails closed) or "ok". The one caller check of the design
- * and research-check rules. @param {Caller} caller @param {readonly string[]} types
+ * and research-check rules; the agent is compared on its bare name, so a namespaced type matches. @param {Caller} caller @param {readonly string[]} types
  * @returns {"main" | "other" | "background" | "unknown" | "ok"} */
 function foregroundRank({ agent, sub, background, unknown }, types) {
   if (!sub) return "main";
-  if (!types.includes(agent)) return "other";
+  if (!types.includes(bareAgent(agent))) return "other";
   if (background) return "background";
   if (unknown) return "unknown";
   return "ok";
@@ -190,14 +192,13 @@ export const RESEARCH_CHECK_TOOL = "mcp__ui__research_check";
 
 /** The one sub-agent allowed to call the fact-check tool, bare or in the plugin's namespace. */
 export const FACT_AGENT = "fact-checker";
-const FACT_AGENT_TYPES = [FACT_AGENT, `xenomoon:${FACT_AGENT}`];
 
 /** The fact-check tool's decision: the main session and a foreground fact-checker are allowed with
  * no prompt; another agent, a background fact-checker, or one whose start is unknown is refused, so
  * no other agent can mark an answer as checked. @param {Caller} caller
  * @param {Record<string, unknown>} input */
 function researchCheckDecision(caller, input) {
-  const rank = foregroundRank(caller, FACT_AGENT_TYPES);
+  const rank = foregroundRank(caller, [FACT_AGENT]);
   if (rank === "main" || rank === "ok")
     return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
   const reason = {

@@ -122,6 +122,39 @@ void test("design tool: the foreground senior-analyst may show design and findin
   assert.deepEqual(waited, []);
 });
 
+// #111 reopened: the orchestrator dispatches the analyst in the plugin's namespace.
+void test("design tool: the foreground analyst as xenomoon:senior-analyst may show design and findings", async () => {
+  const { canUse, waited } = setup(new Map([["tu1", "xenomoon:senior-analyst"]]));
+  for (const op of ["design", "findings"]) {
+    const r = await canUse(DESIGN_TOOL, { op, issue: 111 });
+    assert.equal(r.behavior, "allow", op);
+  }
+  assert.deepEqual(waited, []);
+});
+
+void test("design tool: a namespaced analyst in the background or another namespaced agent is refused", async () => {
+  const bg = backgroundAnalyst();
+  bg.set("tu-in", "xenomoon:senior-analyst");
+  const r = await setup(bg).canUse(
+    DESIGN_TOOL,
+    { op: "design", issue: 111 },
+    { toolUseID: "tu-in" },
+  );
+  assert.equal(r.behavior, "deny");
+  assert.match(message(r), /runs in the foreground/);
+  const o = await setup(new Map([["tu1", "xenomoon:developer"]])).canUse(DESIGN_TOOL, {
+    op: "design",
+    issue: 111,
+  });
+  assert.equal(o.behavior, "deny");
+  assert.match(message(o), /this call: xenomoon:developer/);
+  const f = await setup(new Map([["tu1", "other:senior-analyst"]])).canUse(DESIGN_TOOL, {
+    op: "design",
+    issue: 111,
+  });
+  assert.equal(f.behavior, "deny", "another plugin's namespace is not ours");
+});
+
 void test("design tool: publish from the senior-analyst is refused, the main session publishes", async () => {
   const { canUse, waited } = setup(ANALYST);
   const r = await canUse(DESIGN_TOOL, { op: "publish", issue: 111 });

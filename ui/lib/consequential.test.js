@@ -75,6 +75,11 @@ test("pushDecision: the author lanes are denied under EVERY policy — adversari
     }
 });
 
+test("pushDecision: the push lane in our namespace passes, another plugin's namespace does not", () => {
+  assert.equal(pushDecision(`xenomoon:${PUSH_AGENT}`, true, "ask", false).verdict, "allow");
+  assert.equal(pushDecision(`other:${PUSH_AGENT}`, true, "ask", false).verdict, "deny");
+});
+
 test("pushDecision: the push lane — routine allowed, deploy/unknown rides policy", () => {
   // Routine work-branch push: allowed regardless of policy.
   assert.equal(pushDecision(PUSH_AGENT, true, "ask", false).verdict, "allow");

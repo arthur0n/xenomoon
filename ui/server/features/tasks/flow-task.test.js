@@ -7,9 +7,10 @@ import {
   OWNER_STOPS,
   DISPLAY_NAMES,
   allowedMoves,
+  fromLegacyTitle,
   move,
 } from "./flow-machine.js";
-import { FLOW_VERSION, questionGate, setFlow } from "./flow-task.js";
+import { FLOW_VERSION, REFUSAL, flowLine, flowNext, questionGate, setFlow } from "./flow-task.js";
 import { approve, checkDesign, saveAttack } from "./design-record.js";
 
 const READY_LINES = {
@@ -202,4 +203,198 @@ test("mark: a flow task without v that is moved still has no v", () => {
     assert.equal(list[0]?.flow?.at, to);
     assert.ok(!("v" in (list[0]?.flow ?? {})), `no v after ${to}`);
   }
+});
+
+// flowNext: what the orchestrator reads before its next move (pure, hand-built states).
+
+/** @param {Partial<import("../../../lib/types.js").FlowState> & { at: string }} over */
+const st = (over) => ({ issue: "84", triage: 0, fix: 0, ...over });
+/** @param {{ to: string }[]} ms */
+const ids = (ms) => ms.map((m) => m.to);
+
+test("flowNext: Design may stop; its doc is design.md", () => {
+  const n = flowNext(st({ at: "design" }));
+  assert.equal(n.mayStop, true);
+  assert.equal(n.done, false);
+  assert.equal(n.doc, "plugin/docs/flow/design.md");
+  assert.deepEqual(ids(n.forward), ["plan"]);
+  assert.deepEqual(ids(n.wayOut), ["waiting-owner"]);
+});
+
+test("flowNext: Plan may not stop; one forward move, Build, which is no stop", () => {
+  const n = flowNext(st({ at: "plan", v: FLOW_VERSION }));
+  assert.equal(n.mayStop, false);
+  assert.deepEqual(n.forward, [{ to: "build", name: "Build", lands: "build", stop: false }]);
+  assert.deepEqual(n.wayOut, [
+    { to: "waiting-owner", name: "Waiting for the owner", lands: "waiting-owner", stop: true },
+  ]);
+});
+
+test("flowNext: Review goes forward to Fix and Commit", () => {
+  const n = flowNext(st({ at: "review" }));
+  assert.deepEqual(ids(n.forward), ["fix", "commit"]);
+  assert.deepEqual(
+    n.forward.map((m) => [m.lands, m.stop, m.forced]),
+    [
+      ["fix", false, undefined],
+      ["commit", false, undefined],
+    ],
+  );
+  assert.equal(n.doc, "plugin/docs/flow/review.md");
+});
+
+test("flowNext: Fix at its budget shows the forced waiting state of the fix move", () => {
+  const n = flowNext(st({ at: "fix", fix: 3 }));
+  const fix = n.forward.find((m) => m.to === "fix");
+  assert.equal(fix?.lands, "waiting-owner");
+  assert.equal(fix?.stop, true);
+  assert.match(String(fix?.forced), /fix budget is used \(3\/3\)/);
+  assert.deepEqual(ids(n.forward), ["fix", "commit", "design"]);
+});
+
+test("flowNext: Build with an unfinished slice on a v2 flow shows Review refused, with the reason", () => {
+  const design = {
+    lines: READY_LINES,
+    slices: [{ n: 1, title: "first", text: "x", done: false }],
+    approvedAt: NOW,
+  };
+  const n = flowNext(
+    /** @type {any} */ (st({ at: "build", v: FLOW_VERSION, design: /** @type {any} */ (design) })),
+  );
+  const review = n.forward.find((m) => m.to === "review");
+  assert.equal(review?.lands, undefined);
+  assert.match(String(review?.refused), /Build → Review is refused for #84: .*Open: 1 "first"/);
+});
+
+test("flowNext: Waiting for the proof may stop; Waiting for the owner reads the doc of its from", () => {
+  const p = flowNext(st({ at: "waiting-proof" }));
+  assert.equal(p.mayStop, true);
+  assert.equal(p.doc, "plugin/docs/flow/proof.md");
+  assert.deepEqual(p.forward, [{ to: "proof", name: "Proof", lands: "proof", stop: false }]);
+  const w = flowNext(st({ at: "waiting-owner", from: "build" }));
+  assert.equal(w.doc, "plugin/docs/flow/build.md");
+  assert.deepEqual(ids(w.forward), ["build", "design"]);
+});
+
+test("flowNext: the proof and publish waits read their step doc; waiting-owner and needs-information read their from", () => {
+  const doc = (/** @type {string} */ at, /** @type {string | undefined} */ from) =>
+    flowNext(st({ at, ...(from ? { from } : {}) })).doc;
+  assert.equal(doc("waiting-proof", "publish"), "plugin/docs/flow/proof.md");
+  assert.equal(doc("proof-failed", "proof"), "plugin/docs/flow/proof.md");
+  assert.equal(doc("proof-failed", undefined), "plugin/docs/flow/proof.md");
+  assert.equal(doc("ready-not-published", "publish"), "plugin/docs/flow/publish.md");
+  assert.equal(doc("ready-not-published", undefined), "plugin/docs/flow/publish.md");
+  assert.equal(doc("waiting-owner", "review"), "plugin/docs/flow/review.md");
+  assert.equal(doc("needs-information", "triage"), "plugin/docs/flow/triage.md");
+});
+
+test("flowNext: Waiting for the owner entered from Proof failed reads proof.md, also along proof → proof-failed → waiting-owner", () => {
+  const doc = (/** @type {string} */ at, /** @type {string} */ from) =>
+    flowNext(st({ at, from })).doc;
+  assert.equal(doc("waiting-owner", "proof-failed"), "plugin/docs/flow/proof.md");
+  assert.equal(doc("needs-information", "proof-failed"), "plugin/docs/flow/proof.md");
+  assert.equal(doc("waiting-owner", "ready-not-published"), "plugin/docs/flow/publish.md");
+  const failed = move(st({ at: "proof", v: FLOW_VERSION }), "proof-failed");
+  assert.ok(failed.state, failed.error);
+  const waiting = move(failed.state, "waiting-owner");
+  assert.ok(waiting.state, waiting.error);
+  assert.equal(waiting.state.from, "proof-failed");
+  assert.equal(flowNext(waiting.state).doc, "plugin/docs/flow/proof.md");
+});
+
+test("flowNext: Done is done, with no moves, no doc and no stop", () => {
+  assert.deepEqual(flowNext(st({ at: "done" })), {
+    at: "done",
+    done: true,
+    mayStop: false,
+    doc: null,
+    forward: [],
+    wayOut: [],
+  });
+});
+
+test("flowNext: mayStop matches the owner stops plus waiting-proof on every id; the input is not changed", () => {
+  for (const at of FLOW_IDS) {
+    const s = st({ at, from: "build", fix: 3, v: FLOW_VERSION });
+    const before = structuredClone(s);
+    const n = flowNext(s);
+    assert.deepEqual(s, before, at);
+    assert.equal(n.mayStop, OWNER_STOPS.includes(at) || at === "waiting-proof", at);
+    assert.deepEqual([...ids(n.forward), ...ids(n.wayOut)].sort(), allowedMoves(s).sort(), at);
+  }
+});
+
+test("flowNext: Waiting for the owner from Build may stop; it can return to Build or go to Design, and has no way out", () => {
+  const n = flowNext(st({ at: "waiting-owner", from: "build", v: FLOW_VERSION }));
+  assert.equal(n.mayStop, true);
+  assert.deepEqual(ids(n.forward), ["build", "design"]);
+  assert.deepEqual(n.wayOut, []);
+  assert.equal(n.forward.find((m) => m.to === "build")?.lands, "build");
+  assert.equal(n.forward.find((m) => m.to === "design")?.lands, "design");
+  assert.equal(n.forward.find((m) => m.to === "design")?.stop, true);
+});
+
+test("flowNext: a legacy waiting-owner state with no from reads: no doc, every step is a way back", () => {
+  const legacy = fromLegacyTitle("#84 · Waiting for the owner · triage 0/2 · fix 0/3");
+  assert.ok(legacy);
+  assert.equal(legacy.at, "waiting-owner");
+  assert.equal(legacy.from, undefined);
+  const n = flowNext(legacy);
+  assert.equal(n.doc, null);
+  assert.equal(n.mayStop, true);
+  assert.deepEqual(ids(n.forward), [...STEP_IDS]);
+  assert.deepEqual(n.wayOut, []);
+});
+
+test("flowNext: on a v2 flow Design to Plan is refused until the Design record is ready", () => {
+  const notReady = flowNext(st({ at: "design", v: FLOW_VERSION }));
+  const refusedPlan = notReady.forward.find((m) => m.to === "plan");
+  assert.equal(refusedPlan?.lands, undefined);
+  assert.match(
+    String(refusedPlan?.refused),
+    /Design → Plan is refused for #84: .*not approved the Design/,
+  );
+
+  const checked = checkDesign({ lines: READY_LINES, slices: [{ title: "s", text: "t" }] });
+  assert.ok(checked.design, checked.error);
+  const approved = approve(
+    st({ at: "design", v: FLOW_VERSION }),
+    checked.design,
+    { slices: { 1: "approve" } },
+    NOW,
+  ).state;
+  assert.ok(approved);
+  const ready = saveAttack(approved, [], NOW).state;
+  assert.ok(ready);
+  const plan = flowNext(ready).forward.find((m) => m.to === "plan");
+  assert.equal(plan?.refused, undefined);
+  assert.equal(plan?.lands, "plan");
+});
+
+// flowLine: the one-line status of op "flow" and op "next" (pure, hand-built states).
+
+test("flowLine: a budget-forced move reads forced with its reason, on one line, never refused", () => {
+  const line = flowLine(st({ at: "fix", fix: 3 }), false, false);
+  assert.match(line, /fix forced to Waiting for the owner, stop \(.*fix budget is used \(3\/3\)/);
+  assert.doesNotMatch(line, REFUSAL);
+  assert.equal(line.includes("\n"), false);
+});
+
+test("flowLine: a blocked move reads blocked with its reason, on one line, never refused", () => {
+  const design = {
+    lines: READY_LINES,
+    slices: [{ n: 1, title: "first", text: "x", done: false }],
+    approvedAt: NOW,
+  };
+  const line = flowLine(
+    /** @type {any} */ (st({ at: "build", v: FLOW_VERSION, design: /** @type {any} */ (design) })),
+    false,
+    false,
+  );
+  assert.match(
+    line,
+    /review blocked \(a slice of the approved Design is not finished\. Open: 1 "first"/,
+  );
+  assert.doesNotMatch(line, REFUSAL);
+  assert.equal(line.includes("\n"), false);
 });

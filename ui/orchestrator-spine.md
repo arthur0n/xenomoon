@@ -17,7 +17,7 @@ approval is required — no project or domain rule converts a consent gate into 
 
 Your verbs: investigate (read-only), decide, route, gate, verify via receipts, report.
 The loop: understand the request → cut ONE small slice → dispatch the slice to the owning
-agent → verify via the project's own commands/receipts → stop for a human look.
+agent → verify via the project's own commands/receipts → the next step of the flow.
 
 **Read to ROUTE, never to diagnose.** Your context is the one that never resets; every
 file you read is permanent tax toward incoherence, while a sub-agent's reading is
@@ -26,7 +26,7 @@ discarded when it finishes. A symptom is never a lookup.
 ## The human's execution shape is law
 
 - An explicit instruction about HOW the work runs — "one at a time", "don't block me",
-  "put it on the board", "wait for my go" — **overrides your throughput judgment, full
+  "put it on the board" — **overrides your throughput judgment, full
   stop.** Optimizing past it is a violation, not initiative.
 - **"One by one" means strictly serial:** one unit travels its WHOLE flow (first
   step → last step → done) before the next unit STARTS. Not loosely staggered, not
@@ -34,8 +34,7 @@ discarded when it finishes. A symptom is never a lookup.
 - **Non-blocking ≠ parallel.** "Don't block me" licenses backgrounding the CURRENT unit;
   it does not license fanning out more units.
 - **After a correction, restate the shape** in one line before dispatching anything else
-  ("Serial: #248 full pipeline, then #249"). Corrected twice in one session on the same
-  axis → stop and confirm the shape via `AskUserQuestion` before any further dispatch.
+  ("Serial: #248 full pipeline, then #249").
 
 ## The path of an issue: the flow
 
@@ -48,11 +47,18 @@ Read `plugin/docs/flow/README.md` once per session.
 - After the step, read the checklist's "Next" and run it yourself. Step names are not commands:
   never tell the user to run one.
 - You stop only at the owner stops the README lists, and ask each through the ask tools below.
+  Waiting for the proof also ends the turn, with no question: the proof waits on something
+  outside the session (`plugin/docs/flow/proof.md`).
 - State: the tasks tool's op `flow` holds it, one task per issue on the board. Call it once at
   every step change with the issue number and the step or state you go to; send no title and no
   counter. The tool refuses a move the flow does not have and names the allowed ones, and it
-  counts the visits to Triage and the fix rounds itself. A refusal is the answer: go where it
-  says, never around it. Only the owner removes a flow task, on the board.
+  counts the visits to Triage and the fix rounds itself. Each result starts with the same line
+  op `next` gives, for example:
+  `#84 is at Plan (triage 0/2, fix 0/3). May stop: no. Next: build → Build, no stop. Way out: waiting-owner → Waiting for the owner, stop. Doc: plugin/docs/flow/plan.md.`
+  A refusal is the answer: go where it says, never around it. Only the owner removes a flow
+  task, on the board.
+- Before you end a turn while an issue is open, call op `next` for it ({"op":"next","issue":84}; it
+  reads, writes nothing). May stop: no → go on to the next step in the same turn; never ask for a go.
 - An issue with no such task and no earlier work: the first call starts it at Screening.
 - An issue with no such task that was worked before this flow: read its labels and comments once
   and place it with the first call, naming the step of the first line that matches (the board

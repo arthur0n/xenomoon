@@ -22,6 +22,7 @@ const { makeTaskTool } = await import("./task-tool.js");
 const { saveDesignAttack } = await import("./design-attack.js");
 const store = await import("../features/tasks/tasks-store.js");
 const { approve, checkDesign } = await import("../features/tasks/design-record.js");
+const { REFUSAL } = await import("../features/tasks/flow-task.js");
 
 const TWO =
   'Checked every claim in the design.\n\n## [P0] Approval is stored before the owner answers\n- where: a.js:1\n- what: w\n- why: y\n- fix: f\n\n## [P2] Slice numbers are not checked\n- where: design: "x"\n- what: w\n- why: y\n- fix: f\n\nTOTAL: 2 findings (1 P0, 0 P1, 1 P2, 0 P3)\n';
@@ -108,7 +109,7 @@ async function flow(issue, to) {
       {},
     ),
   );
-  assert.doesNotMatch(out, /refused/, out);
+  assert.doesNotMatch(out, REFUSAL, out);
 }
 
 /** An approved Design on the issue. @param {number} issue @param {string} [at] */

@@ -35,14 +35,17 @@ export function makeTaskTool(send) {
       `(triage ${TRIAGE_LIMIT}, fix ${FIX_LIMIT}; over one, the issue is parked in a waiting state). ` +
       "It refuses a move the flow does not have and names the allowed ones; every result starts " +
       "with where the issue is and its allowed next moves. One task per issue; it survives " +
-      `complete_open and every other close, and only to "${DONE}" (from proof) closes it.`,
+      `complete_open and every other close, and only to "${DONE}" (from proof) closes it. ` +
+      'op "next" reads ONE issue and writes nothing: {op:"next", issue:84} — where the issue is, ' +
+      "whether you may stop there, each move with where it lands, and the way out.",
     {
       op: z
-        .enum(["add", "update", "remove", "complete_open", "objective", "flow"])
+        .enum(["add", "update", "remove", "complete_open", "objective", "flow", "next"])
         .describe(
           'Mutation to apply. "complete_open" marks ALL your own open tasks done at once. ' +
             '"objective" sets/replaces the session objective (title), or closes it (status "done"). ' +
-            '"flow" moves one issue to the step or state named in `to`, or marks one slice finished (`slice`).',
+            '"flow" moves one issue to the step or state named in `to`, or marks one slice finished (`slice`). ' +
+            '"next" reads one issue (`issue`): where it is, may you stop, the moves; writes nothing.',
         ),
       // add
       title: z
@@ -65,7 +68,7 @@ export function makeTaskTool(send) {
       issue: z
         .union([z.number(), z.string()])
         .optional()
-        .describe('flow: the issue number (84 or "84")'),
+        .describe('flow/next: the issue number (84 or "84")'),
       to: z
         .enum(FLOW_TO)
         .optional()
@@ -92,7 +95,7 @@ export function makeTaskTool(send) {
           ? { list: closeOpenAgentTasks(by), error: undefined, info: undefined }
           : applyTaskOp({ ...input, _by: by }, new Date().toISOString());
       send({ type: "tasks", tasks: list });
-      // A refusal is reported first, then op "flow"'s status line, then the board.
+      // A refusal is reported first, then op "flow"'s or op "next"'s status line, then the board.
       const text = [error, info, summarize(list)].filter(Boolean).join("\n");
       return { content: [{ type: "text", text }] };
     },

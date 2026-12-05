@@ -7,6 +7,7 @@ import {
   DONE,
   FIX_LIMIT,
   OWNER_STOPS,
+  STEP_IDS,
   TRIAGE_LIMIT,
   allowedMoves,
   canonicalIssue,
@@ -75,14 +76,60 @@ export const FLOW_VERSION = 2;
 export const findOpenFlow = (list, key) =>
   list.find((t) => isOpenFlow(t) && flowIssueOf(t) === key);
 
-/** The status line of op "flow": where the issue is now and the ids it may move to.
+/** How a refused reply begins: the error comes first, and every refusal of the tasks tool, the
+ * flow machine and the question gate opens with one of these markers. A reply is a refusal by
+ * this marker, never by the word "refused" alone (user text such as a slice title may hold it). */
+export const REFUSAL =
+  /^(?:op "[^"]+" refused:|move(?: to "[^"]+")? refused:|start refused:|question refused:)/;
+
+/** flowLine of the issue's open flow task when its state can be read, else undefined.
+ * @param {Task[]} list @param {string | number | undefined} issue @returns {string | undefined} */
+export function openFlowLine(list, issue) {
+  const key = canonicalIssue(issue);
+  const open = key ? findOpenFlow(list, key) : undefined;
+  const state = open && (open.flow ?? fromLegacyTitle(open.title));
+  return state ? flowLine(state, false, false) : undefined;
+}
+
+/** The reason of a move flowNext would refuse or force, without the refusal prefix: the
+ * status line of a move that worked never opens with a REFUSAL marker.
+ * @param {string} s @returns {string} */
+const reason = (s) =>
+  s
+    .replace(/\s+/g, " ")
+    .replace(/^op "flow" refused: the move .*? is refused for #\S+: /, "")
+    .replace(/^move refused: /, "")
+    .trim();
+
+/** One move of flowNext as text: where it lands and whether that is a stop, the forced waiting
+ * state of a budget, or why it is blocked. Kept on one line (the flow-reject hook prints it).
+ * @param {FlowNextMove} m @returns {string} */
+function moveText(m) {
+  if (m.refused != null) return `${m.to} blocked (${reason(m.refused)})`;
+  const lands = m.lands ?? m.to;
+  const stop = m.stop ? "stop" : "no stop";
+  if (m.forced != null)
+    return `${m.to} forced to ${DISPLAY_NAMES[lands] ?? lands}, ${stop} (${reason(m.forced)})`;
+  return `${m.to} → ${DISPLAY_NAMES[lands] ?? lands}, ${stop}`;
+}
+
+/** The status line of op "flow" and op "next", built from flowNext: where the issue is now,
+ * whether the orchestrator may stop there, each forward move and the way out with what really
+ * happens if taken, and the step doc. One line.
  * @param {FlowState} s @param {boolean} placed @param {boolean} done @returns {string} */
 export function flowLine(s, placed, done) {
-  if (done) return `#${s.issue} is Done; its flow task is closed.`;
+  const next = flowNext(s);
+  if (done || next.done) return `#${s.issue} is Done; its flow task is closed.`;
   const name = DISPLAY_NAMES[s.at] ?? s.at;
   const from = s.from ? ` (from ${DISPLAY_NAMES[s.from] ?? s.from})` : "";
   const where = placed ? `placed at ${name}` : `is at ${name}${from}`;
-  return `#${s.issue} ${where} (triage ${s.triage}/${TRIAGE_LIMIT}, fix ${s.fix}/${FIX_LIMIT}). Allowed next: ${allowedMoves(s).join(", ") || "none"}.`;
+  const list = (/** @type {FlowNextMove[]} */ ms) => ms.map(moveText).join("; ") || "none";
+  const doc = next.doc ? ` Doc: ${next.doc}.` : "";
+  return (
+    `#${s.issue} ${where} (triage ${s.triage}/${TRIAGE_LIMIT}, fix ${s.fix}/${FIX_LIMIT}). ` +
+    `May stop: ${next.mayStop ? "yes" : "no"}. Next: ${list(next.forward)}. ` +
+    `Way out: ${list(next.wayOut)}.${doc}`
+  );
 }
 
 /**
@@ -172,6 +219,64 @@ export function flowRules(current, res, issue) {
   return { ...res, state };
 }
 
+/** The moves that leave the work for a waiting state instead of going forward. */
+const WAY_OUT = new Set(["waiting-owner", "needs-information"]);
+
+/** Where the orchestrator may stop: an owner stop, or Waiting for the proof (a proof that
+ * cannot run stays there, plugin/docs/flow/proof.md:23). @param {string} at */
+const isStop = (at) => OWNER_STOPS.includes(at) || at === "waiting-proof";
+
+/** The step whose doc a waiting state reads, whatever its `from`: the proof and publish waits.
+ * waiting-owner and needs-information read the doc of their `from`, itself resolved through
+ * this map (waiting-owner from proof-failed reads proof.md).
+ * @type {Readonly<Record<string, string>>} */
+const WAIT_DOC = Object.freeze({
+  "waiting-proof": "proof",
+  "proof-failed": "proof",
+  "ready-not-published": "publish",
+});
+
+/** @typedef {{ to: string, name: string, lands?: string, stop?: boolean, forced?: string, refused?: string }} FlowNextMove */
+
+/**
+ * What the orchestrator reads about `state` before its next move, without making one: may
+ * it stop here, the real outcome of every allowed move (the machine's `move` plus
+ * `flowRules`: where it lands, a budget's forced waiting state as `forced`, or the refusal
+ * as `refused`), split into forward moves and the way out, and the doc of the step. Pure:
+ * reads no disk and does not change `state`.
+ * @param {FlowState} state @param {string} [issue] defaults to `state.issue`
+ * @returns {{ at: string, done: boolean, mayStop: boolean, doc: string | null, forward: FlowNextMove[], wayOut: FlowNextMove[] }} */
+export function flowNext(state, issue = state.issue) {
+  const done = state.at === DONE;
+  /** @type {FlowNextMove[]} */
+  const moves = done
+    ? []
+    : allowedMoves(state).map((to) => {
+        const res = flowRules(state, move(state, to), issue);
+        const name = DISPLAY_NAMES[to] ?? to;
+        if (!res.state) return { to, name, refused: res.error };
+        const lands = res.state.at;
+        return {
+          to,
+          name,
+          lands,
+          stop: isStop(lands),
+          ...(res.error ? { forced: res.error } : {}),
+        };
+      });
+  // A wait entered from a waiting state (waiting-owner from proof-failed) reads that state's doc.
+  const from = state.from && (WAIT_DOC[state.from] ?? state.from);
+  const step = STEP_IDS.includes(state.at) ? state.at : (WAIT_DOC[state.at] ?? from);
+  return {
+    at: state.at,
+    done,
+    mayStop: !done && isStop(state.at),
+    doc: step && STEP_IDS.includes(step) ? `plugin/docs/flow/${step}.md` : null,
+    forward: moves.filter((m) => !WAY_OUT.has(m.to)),
+    wayOut: moves.filter((m) => WAY_OUT.has(m.to)),
+  };
+}
+
 /** The steps a new flow may not be placed at: they need an approved, attacked Design first. */
 const NO_START = new Set(["plan", "build"]);
 
@@ -200,11 +305,14 @@ export function startRules(issue, to) {
  * @param {Task[]} list @param {{ title?: string, note?: string, status?: string, _by?: string, issue?: string | number, to?: string }} op @param {string} now
  * @returns {{ list: Task[], error?: string, info?: string }} */
 export function setFlow(list, op, now) {
+  // A refusal keeps the list and, when the issue's open flow state is readable, its status line.
+  const line = openFlowLine(list, op.issue);
+  /** @param {string | undefined} error */
+  const refuse = (error) => ({ list, error, ...(line ? { info: line } : {}) });
   if (op.title != null || op.status != null)
-    return {
-      list,
-      error: `op "flow" refused: it takes no "title" or "status" — the tool keeps the step and counters. Send ${FLOW_CALL}.`,
-    };
+    return refuse(
+      `op "flow" refused: it takes no "title" or "status" — the tool keeps the step and counters. Send ${FLOW_CALL}.`,
+    );
   const issue = canonicalIssue(op.issue);
   if (!issue)
     return {
@@ -213,7 +321,7 @@ export function setFlow(list, op, now) {
     };
   const open = findOpenFlow(list, issue);
   const res = open ? moveOpen(open, issue, op.to) : startRules(issue, op.to);
-  if (!res.state) return { list, error: res.error };
+  if (!res.state) return refuse(res.error);
   // Only a flow started here is marked; a move keeps the state's fields (v, design, attack) as they are.
   const state = open ? res.state : { ...res.state, v: FLOW_VERSION };
   const fields = {

@@ -9,8 +9,18 @@ import { parseJSON } from "../../../lib/json.js";
 import { projectTasksFile } from "../../../lib/project-paths.js";
 import { ownerBoardDir } from "../../../lib/workspace.js";
 import { PROJECT_DIR } from "../../core/config.js";
-import { canonicalIssue, fromLegacyTitle } from "./flow-machine.js";
-import { OWNERS, STATUSES, findOpenFlow, isOpenFlow, makeTask, setFlow } from "./flow-task.js";
+import { DONE, canonicalIssue, fromLegacyTitle } from "./flow-machine.js";
+import {
+  OWNERS,
+  STATUSES,
+  findOpenFlow,
+  flowIssueOf,
+  flowLine,
+  isOpenFlow,
+  makeTask,
+  openFlowLine,
+  setFlow,
+} from "./flow-task.js";
 import { markSlice, sliceLine } from "./design-record.js";
 import { clampOptions, presetFields, samePreset } from "../../../lib/question-preset.js";
 import {
@@ -128,9 +138,39 @@ function presetGuard(list, op, origin) {
 }
 
 /**
+ * Op "next": where `issue` is in the flow, whether the orchestrator may stop there and the
+ * moves it may make (flowLine). Read-only: the caller never writes the board for it.
+ * @param {Task[]} list @param {string | number | undefined} issue
+ * @returns {{ error?: string, info?: string }} */
+function nextOp(list, issue) {
+  const key = canonicalIssue(issue);
+  if (!key)
+    return {
+      error: `op "next" refused: issue "${issue}" is not a number. Send {op:"next", issue:84}.`,
+    };
+  const open = findOpenFlow(list, key);
+  if (open) {
+    const state = open.flow ?? fromLegacyTitle(open.title);
+    if (!state)
+      return {
+        error: `op "next" refused: the open flow task ${open.id} "${open.title}" cannot be read as a flow state; the owner must remove it.`,
+      };
+    return { info: flowLine(state, false, false) };
+  }
+  const closed = list.find(
+    (t) =>
+      t.kind === "flow" &&
+      flowIssueOf(t) === key &&
+      (t.flow ?? fromLegacyTitle(t.title))?.at === DONE,
+  );
+  if (closed) return { info: `#${key} is Done; its flow task is closed.` };
+  return { info: `#${key} has no open flow; nothing was moved.` };
+}
+
+/**
  * applyOp with the refusal reason. A refused op leaves the board unchanged and is not
  * written; `error` says why (a flow budget refusal is the one exception: its forced
- * waiting state IS written). `info` is op "flow"'s status line. Every board mutation
+ * waiting state IS written). `info` is op "flow"'s and op "next"'s status line. Every board mutation
  * path (tasks tool, browser task_update) goes through here, so the flow-task guard
  * lives here and nowhere else.
  * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, answer?: string, issue?: string | number, to?: string, slice?: number, tasks?: Array<{ title?: string, owner?: string, note?: string }> }} op
@@ -140,6 +180,8 @@ function presetGuard(list, op, origin) {
  */
 export function applyTaskOp(op, now, origin = {}) {
   let list = readTasks();
+  // Read-only: op "next" answers from the list and never writes it.
+  if (op.op === "next") return { list, ...nextOp(list, op.issue) };
   if (op.slice != null) return sliceOp(list, op);
   if (op.op === "flow") {
     const res = setFlow(list, op, now);
@@ -283,7 +325,7 @@ export function writeFlowRecord(issue, fn) {
 
 /**
  * Op "flow" with `slice`: marks slice n of the issue finished through writeFlowRecord +
- * markSlice (their refusals pass through unchanged). Refused, with nothing written, when
+ * markSlice (their refusals pass through behind the op "flow" refused: marker). Refused, with nothing written, when
  * the op is not "flow", when `to` comes too, or when `slice` is not a positive integer.
  * @param {Task[]} list @param {{ op: string, issue?: string | number, to?: string, slice?: number }} op
  * @returns {{ list: Task[], error?: string, info?: string }} */
@@ -294,19 +336,25 @@ function sliceOp(list, op) {
       list,
       error: `op "${op.op}" refused: "slice" belongs to op "flow" only ({op:"flow", issue:84, slice:2}).`,
     };
+  // Op "flow" replies carry the status line of the issue's state when it is readable.
+  const line = openFlowLine(list, op.issue);
+  /** @param {string} error */
+  const refuse = (error) => ({ list, error, ...(line ? { info: line } : {}) });
   if (op.to != null)
-    return {
-      list,
-      error: `op "flow" refused: one call moves the issue OR marks a slice: send them as two calls.`,
-    };
+    return refuse(
+      `op "flow" refused: one call moves the issue OR marks a slice: send them as two calls.`,
+    );
   if (typeof n !== "number" || !Number.isInteger(n) || n < 1)
-    return {
-      list,
-      error: `op "flow" refused: slice "${n}" is not a positive integer. Send the slice number, e.g. slice:2.`,
-    };
+    return refuse(
+      `op "flow" refused: slice "${n}" is not a positive integer. Send the slice number, e.g. slice:2.`,
+    );
   const res = writeFlowRecord(op.issue ?? "", (flow) => markSlice(flow, n));
-  if ("error" in res) return { list, error: res.error };
-  return { list: res.list, info: sliceLine(res.state, n) };
+  // writeFlowRecord and markSlice speak for every caller; op "flow" marks their refusal itself.
+  if ("error" in res) return refuse(`op "flow" refused: ${res.error}`);
+  return {
+    list: res.list,
+    info: `${sliceLine(res.state, n)}\n${flowLine(res.state, false, false)}`,
+  };
 }
 
 /** The one open objective, if the session has one. @param {Task[]} list @returns {Task | undefined} */

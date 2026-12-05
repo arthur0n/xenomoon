@@ -12,6 +12,7 @@ process.env.GAME_DIR = scratch;
 const { makeTaskTool } = await import("./task-tool.js");
 const store = await import("../features/tasks/tasks-store.js");
 const { approve, checkDesign, saveAttack } = await import("../features/tasks/design-record.js");
+const { REFUSAL } = await import("../features/tasks/flow-task.js");
 
 beforeEach(() => {
   rmSync(path.join(scratch, ".xenomoon"), { recursive: true, force: true });
@@ -66,7 +67,7 @@ const SLICES = [
 /** Move an issue with op flow, asserting no refusal. @param {number} issue @param {"design" | "plan" | "build" | "review"} to */
 async function moveTo(issue, to) {
   const out = await call({ op: "flow", issue, to, _by: "main" });
-  assert.doesNotMatch(out, /refused/, out);
+  assert.doesNotMatch(out, REFUSAL, out);
 }
 
 /** An issue in Build with an approved, attacked three-slice Design. @param {number} issue */
@@ -101,6 +102,7 @@ async function assertRefused(input, re) {
   const before = tasksFile();
   const out = await call(input);
   assert.match(out, re);
+  assert.match(out, REFUSAL, out); // read as a refusal, not as a success
   assert.equal(tasksFile(), before);
   return out;
 }
@@ -109,6 +111,11 @@ test("slice: marks slice 1 finished, leaves the others, the numbers and the titl
   await inBuild(84);
   const out = await call({ op: "flow", issue: 84, slice: 1, _by: "main" });
   assert.match(out, /slice 1 finished\. Open: 2, 3\. Finished: 1\./);
+  // The reply carries the status line of the new state too, as its own line.
+  assert.match(
+    out.split("\n")[1] ?? "",
+    /^#84 is at Build .*May stop: no\. Next: review blocked \(.*Open: 2 "Second", 3 "Third"/,
+  );
   assert.deepEqual(
     slicesOnDisk().map((s) => [s.n, s.title, s.done]),
     [

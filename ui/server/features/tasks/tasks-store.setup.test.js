@@ -34,6 +34,7 @@ git(["commit", "-q", "--allow-empty", "-m", "root"]);
 git(["branch", "development"]);
 process.env.GAME_DIR = scratch;
 const store = await import("./tasks-store.js");
+const { REFUSAL } = await import("./flow-task.js");
 const { makeTaskTool } = await import("../../mcp-tools/task-tool.js");
 const { checkHowFar } = await import("../../cli/issuekit-record.js");
 const { SETUP_QUESTIONS, readWaysOfWorking, writeWaysOfWorking } =
@@ -232,9 +233,9 @@ void test("the tasks tool refuses remove/update of a preset question; the owner'
   );
   const free = store.addQuestion("free?", [], "main", "2026-12-04T00:00:10.000Z");
   const freeId = /** @type {Task} */ (free.at(-1)).id;
-  assert.doesNotMatch(await agent({ op: "update", id: freeId, title: "renamed" }), /refused/);
+  assert.doesNotMatch(await agent({ op: "update", id: freeId, title: "renamed" }), REFUSAL);
   assert.equal(store.readTasks().find((t) => t.id === freeId)?.title, "renamed");
-  assert.doesNotMatch(await agent({ op: "remove", id: freeId }), /refused/);
+  assert.doesNotMatch(await agent({ op: "remove", id: freeId }), REFUSAL);
   assert.equal(
     store.readTasks().find((t) => t.id === freeId),
     undefined,

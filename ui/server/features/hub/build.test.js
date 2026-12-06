@@ -25,14 +25,14 @@ afterEach(() => {
   for (const r of roots.splice(0)) fs.rmSync(r, { recursive: true, force: true });
 });
 
-/** A repo root with a minimal ui/hub/ and a lockfile. */
+/** A repo root with a minimal ui/app/ and a lockfile. */
 function makeRoot() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "hub-build-"));
   roots.push(root);
-  const hub = path.join(root, "ui", "hub");
-  fs.mkdirSync(path.join(hub, "src"), { recursive: true });
+  const hub = path.join(root, "ui", "app");
+  fs.mkdirSync(path.join(hub, "src", "pages", "hub"), { recursive: true });
   fs.writeFileSync(path.join(hub, "index.html"), "<div id=root></div>");
-  fs.writeFileSync(path.join(hub, "src", "main.jsx"), "export {};");
+  fs.writeFileSync(path.join(hub, "src", "pages", "hub", "main.jsx"), "export {};");
   fs.writeFileSync(path.join(hub, "vite.config.js"), "export default {};");
   fs.writeFileSync(path.join(root, "package-lock.json"), '{"react":"19.0.0"}');
   return root;
@@ -71,7 +71,7 @@ test("a completed build is published with its record and is then not stale", asy
   /** @type {unknown} */
   const raw = JSON.parse(fs.readFileSync(hubPaths(root).recordFile, "utf8"));
   const rec = /** @type {{ inputs: Record<string, string> }} */ (raw);
-  assert.ok(rec.inputs["ui/hub/src/main.jsx"]);
+  assert.ok(rec.inputs["ui/app/src/pages/hub/main.jsx"]);
   assert.deepEqual(hubStaleness(root), { stale: false, reason: "up to date" });
   const left = fs.readdirSync(hubPaths(root).hubDir).filter((n) => n.startsWith(".build"));
   assert.deepEqual(left, [], "no temporary folder or lock left behind");
@@ -86,7 +86,7 @@ test("a fresh page is not rebuilt", async () => {
 
 test("a rebuild replaces the old page and leaves no temporary folder", async () => {
   const root = await builtRoot();
-  fs.writeFileSync(path.join(root, "ui/hub/src/main.jsx"), "export const v = 2;");
+  fs.writeFileSync(path.join(root, "ui/app/src/pages/hub/main.jsx"), "export const v = 2;");
   const res = await ensureHubBuilt({ root, runVite: fakeVite("v2") });
   assert.equal(res.built, true);
   assert.equal(page(root), "v2");
@@ -100,23 +100,23 @@ const CHANGES = [
   [
     "a modified source",
     (r) => {
-      fs.writeFileSync(path.join(r, "ui/hub/src/main.jsx"), "x");
+      fs.writeFileSync(path.join(r, "ui/app/src/pages/hub/main.jsx"), "x");
     },
-    /^changed ui\/hub\/src\/main.jsx/,
+    /^changed ui\/app\/src\/pages\/hub\/main.jsx/,
   ],
   [
     "an added file",
     (r) => {
-      fs.writeFileSync(path.join(r, "ui/hub/src/b.jsx"), "x");
+      fs.writeFileSync(path.join(r, "ui/app/src/pages/hub/b.jsx"), "x");
     },
-    /^added ui\/hub\/src\/b.jsx/,
+    /^added ui\/app\/src\/pages\/hub\/b.jsx/,
   ],
   [
     "a removed file",
     (r) => {
-      fs.rmSync(path.join(r, "ui/hub/src/main.jsx"));
+      fs.rmSync(path.join(r, "ui/app/src/pages/hub/main.jsx"));
     },
-    /^removed ui\/hub\/src\/main.jsx/,
+    /^removed ui\/app\/src\/pages\/hub\/main.jsx/,
   ],
   [
     "a lockfile-only change",
@@ -128,9 +128,9 @@ const CHANGES = [
   [
     "a Vite config change",
     (r) => {
-      fs.writeFileSync(path.join(r, "ui/hub/vite.config.js"), "//");
+      fs.writeFileSync(path.join(r, "ui/app/vite.config.js"), "//");
     },
-    /^changed ui\/hub\/vite.config.js/,
+    /^changed ui\/app\/vite.config.js/,
   ],
 ];
 for (const [name, change, reason] of CHANGES) {
@@ -143,7 +143,7 @@ for (const [name, change, reason] of CHANGES) {
   });
 }
 
-test("a change of any shared input outside ui/hub/ makes the page stale", async () => {
+test("a change of any shared input outside ui/app/ makes the page stale", async () => {
   assert.ok(SHARED_INPUTS.length > 0);
   for (const rel of SHARED_INPUTS) {
     const root = await builtRoot();
@@ -156,7 +156,7 @@ test("a change of any shared input outside ui/hub/ makes the page stale", async 
 test("a failed build throws Vite's output and keeps the old page and old record", async () => {
   const root = await builtRoot();
   const recBefore = fs.readFileSync(hubPaths(root).recordFile, "utf8");
-  fs.writeFileSync(path.join(root, "ui/hub/src/main.jsx"), "broken");
+  fs.writeFileSync(path.join(root, "ui/app/src/pages/hub/main.jsx"), "broken");
   /** Fails after writing a partial page, so only the exit status tells the failure. */
   const failing = async (/** @type {{ root: string, outDir: string }} */ o) => {
     await fakeVite("partial")(o);
@@ -259,7 +259,7 @@ test("a lock folder without an owner file does not block forever", async () => {
   assert.equal(fs.existsSync(hubPaths(root).lockDir), false);
 });
 
-test("a failed build leaves no temporary build folder and no lock in ui/hub/", async () => {
+test("a failed build leaves no temporary build folder and no lock in ui/app/", async () => {
   const root = makeRoot();
   const failing = async (/** @type {{ root: string, outDir: string }} */ o) => {
     await fakeVite("partial")(o);
@@ -273,9 +273,9 @@ test("a failed build leaves no temporary build folder and no lock in ui/hub/", a
 test("the default really builds the hub page with Vite", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "hub-build-real-"));
   roots.push(root);
-  const src = path.join(REPO, "ui", "hub");
+  const src = path.join(REPO, "ui", "app");
   const filter = (/** @type {string} */ s) => !/[/\\](dist|\.build[^/\\]*)$/.test(s);
-  fs.cpSync(src, path.join(root, "ui", "hub"), { recursive: true, filter });
+  fs.cpSync(src, path.join(root, "ui", "app"), { recursive: true, filter });
   fs.copyFileSync(path.join(REPO, "package-lock.json"), path.join(root, "package-lock.json"));
   for (const rel of SHARED_INPUTS) fs.cpSync(path.join(REPO, rel), path.join(root, rel));
   fs.symlinkSync(path.join(REPO, "node_modules"), path.join(root, "node_modules"), "dir");
@@ -394,7 +394,7 @@ test("release leaves a lock that holds another acquisition's token", async () =>
 
 test("a failing second rename puts the old page back and fails the build", async () => {
   const root = await builtRoot();
-  fs.writeFileSync(path.join(root, "ui/hub/src/main.jsx"), "export const v = 2;");
+  fs.writeFileSync(path.join(root, "ui/app/src/pages/hub/main.jsx"), "export const v = 2;");
   const renameDir = (/** @type {string} */ from, /** @type {string} */ to) => {
     if (path.basename(from).startsWith(".build-tmp-")) throw new Error("fake rename failure");
     fs.renameSync(from, to);
@@ -410,7 +410,7 @@ test("folders left by a crashed build are removed by the next build", async () =
   const { hubDir } = hubPaths(root);
   for (const n of [".build-old-a", ".build-tmp-b", ".build-dead-c", ".build-cand-d"])
     fs.mkdirSync(path.join(hubDir, n, "x"), { recursive: true });
-  fs.writeFileSync(path.join(root, "ui/hub/src/main.jsx"), "export const v = 2;");
+  fs.writeFileSync(path.join(root, "ui/app/src/pages/hub/main.jsx"), "export const v = 2;");
   await ensureHubBuilt({ root, runVite: fakeVite("v2") });
   assert.equal(page(root), "v2");
   assert.deepEqual(buildEntries(root), []);

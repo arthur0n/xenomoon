@@ -1,7 +1,7 @@
 // The hub page's top bar: the XenomoonForge mark and word, and the state of the link to the hub
 // in words (live, connecting, reconnecting), never by colour alone.
 
-const MARK = new URL("../../assets/mark.webp", import.meta.url).href;
+const MARK = new URL("../../../../assets/mark.webp", import.meta.url).href;
 
 /** @type {Record<string, string>} */
 const CONNECTION_TEXT = {

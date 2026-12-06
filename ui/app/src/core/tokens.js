@@ -1,6 +1,6 @@
-// The XenomoonForge tokens for the hub page, taken at build time (ui/hub/vite.config.js): the first
+// The XenomoonForge tokens for the hub page, taken at build time (ui/app/vite.config.js): the first
 // real `:root { ... }` block of ui/agent-ui.css, comments removed first so a commented example is
-// never taken, and checked to declare every custom property ui/hub/src/hub.css reads. Pure strings;
+// never taken, and checked to declare every custom property ui/app/src/pages/hub/hub.css reads. Pure strings;
 // no Vite, no file reads, so node --test runs it alone.
 
 /** The CSS with every comment removed; text inside quotes is kept as written.
@@ -51,7 +51,7 @@ export function readTokens(css) {
 }
 
 /** The :root block of `uiCss`; throws, naming them, when it lacks a token `pageCss` reads.
- * @param {string} uiCss ui/agent-ui.css @param {string} pageCss ui/hub/src/hub.css
+ * @param {string} uiCss ui/agent-ui.css @param {string} pageCss ui/app/src/pages/hub/hub.css
  * @returns {string} */
 export function tokenBlock(uiCss, pageCss) {
   const block = rootBlock(uiCss);
@@ -59,7 +59,7 @@ export function tokenBlock(uiCss, pageCss) {
   const missing = readTokens(pageCss).filter((t) => !has.has(t));
   if (missing.length)
     throw new Error(
-      `hub build: the :root block of ui/agent-ui.css does not declare ${missing.join(", ")}, which ui/hub/src/hub.css reads`,
+      `hub build: the :root block of ui/agent-ui.css does not declare ${missing.join(", ")}, which ui/app/src/pages/hub/hub.css reads`,
     );
   return block;
 }

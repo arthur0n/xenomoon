@@ -26,9 +26,9 @@ vendor/
 graphify-out/
 
 # Hub page build output (npm run build:hub, Vite) — derived, rebuilt on each install.
-ui/hub/dist/
+ui/app/dist/
 # Its build-at-start temporary folders and lock (ui/server/features/hub/build.js).
-ui/hub/.build*
+ui/app/.build*
 
 # Detached `npm run start:bg` process records (PID + log per game) — runtime, machine-local.
 .xenomoon-run/

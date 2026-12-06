@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { POST_TIMEOUT_MS, RETRY_MAX_MS, RETRY_MIN_MS, STREAM_URL, makeHubApi } from "./hub-api.js";
-import { withDeadline } from "../../server/core/http/test-deadline.js";
+import { withDeadline } from "../../../../server/core/http/test-deadline.js";
 
 /** @typedef {import("./hub-api.js").HubSnapshot} HubSnapshot */
 

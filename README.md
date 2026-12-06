@@ -89,7 +89,7 @@ The hub keeps one connection to the status stream of every running project. Its 
 - `GET /api/hub/status` — the rows (every project with its state).
 - `GET /api/hub/stream` — the same rows as server-sent events: one at connect, one on each change.
 - `GET /api/hub/ping` — answers `{ "hub": true, "pid": … }`; a starting hub uses it to see that a hub already runs on the port.
-- `GET /` and the page's files — the built page from `ui/hub/dist/`.
+- `GET /` and the page's files — the built page from `ui/app/dist/`.
 - `POST /api/hub/rows/<id>/start` and `/stop` — start or stop one project.
 
 Every GET route (the page too) and the start and stop routes need the hub's own Host, and an Origin that is absent or the hub's own; otherwise 403.

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { IDLE, makeRowOps } from "./row-ops.js";
 import { POST_TIMEOUT_MS, makeHubApi } from "./hub-api.js";
-import { withDeadline } from "../../server/core/http/test-deadline.js";
+import { withDeadline } from "../../../../server/core/http/test-deadline.js";
 
 /** @typedef {import("./row-ops.js").OpResult} OpResult */
 

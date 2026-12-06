@@ -1,5 +1,5 @@
 // Flat-config ESLint: plain JS (type-checked via tsconfig `checkJs` + JSDoc),
-// React only in ui/hub/ (.jsx + JSDoc, built by Vite), no path aliases.
+// React only in ui/app/ (.jsx + JSDoc, built by Vite), no path aliases.
 //
 // Two file groups, logic vs view:
 //   - node + lib + smoke-test  → strict size limits
@@ -74,8 +74,8 @@ export default [
   // `npm run codex:setup`) — not our code, never linted to our rules.
   // .claude/workflows/ holds Workflow DSL scripts (module-level `export` + top-level `return`
   // + runtime-injected globals) that no standard parser can lint; the rest of .claude/ IS linted.
-  // ui/hub/dist/ is Vite build output (npm run build:hub), not source.
-  { ignores: ["node_modules/", "logs/", "vendor/", ".claude/workflows/", "ui/hub/dist/"] },
+  // ui/app/dist/ is Vite build output (npm run build:hub), not source.
+  { ignores: ["node_modules/", "logs/", "vendor/", ".claude/workflows/", "ui/app/dist/"] },
   js.configs.recommended,
 
   // Node side — server, shared lib, smoke test, and *.check.js scripts run with
@@ -86,7 +86,7 @@ export default [
       "ui/lib/**/*.js",
       "ui/smoke-test.js",
       "ui/*.check.js",
-      "ui/hub/vite.config.js",
+      "ui/app/vite.config.js",
     ],
     languageOptions: {
       parser: tsPlugin.parser,
@@ -110,9 +110,9 @@ export default [
   },
 
   // Browser side — the client view modules (loaded as ES modules) and the hub page
-  // (React .jsx under ui/hub/src/, bundled by Vite).
+  // (React .jsx under ui/app/src/, bundled by Vite).
   {
-    files: ["ui/client/**/*.js", "ui/hub/src/**/*.{js,jsx}"],
+    files: ["ui/client/**/*.js", "ui/app/src/**/*.{js,jsx}"],
     languageOptions: {
       parser: tsPlugin.parser,
       parserOptions: {

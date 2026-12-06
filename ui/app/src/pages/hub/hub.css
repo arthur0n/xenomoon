@@ -1,5 +1,5 @@
 /* The hub page's own styles. Every colour, font and radius is a token of ui/agent-ui.css (its
-   :root block, put into the page at build time by ui/hub/vite.config.js); no second palette. */
+   :root block, put into the page at build time by ui/app/vite.config.js); no second palette. */
 
 * {
   box-sizing: border-box;

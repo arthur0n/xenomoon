@@ -3,14 +3,14 @@
 // Rows come from GET /api/hub/status and /api/hub/stream (HubViewRow, ui/server/features/hub/server.js:19-21).
 // Start and stop are offered only when ui/server/features/hub/lifecycle.js would not always refuse them.
 
-import { isPort } from "../../lib/port.js";
+import { isPort } from "../../../../lib/port.js";
 
 /** A row as the hub sends it: the HubRow (ui/server/features/hub/rows.js:23-31) plus the probe result
  * (ui/server/features/hub/status.js:9-11: state on|held|off|unbound|unknown, status, reason, conflict)
  * plus `watch: "no-stream"` (server.js:19-20, set in withEntry server.js:54-59). `status` is the project
  * status payload (ui/server/core/http/status.js:15-17: state idle|working|waiting, lastLine, sessions, at).
- * @typedef {import("../../server/features/hub/server.js").HubViewRow} HubViewRow */
-/** @typedef {import("../../server/features/hub/server.js").HubView} HubView */
+ * @typedef {import("../../../../server/features/hub/server.js").HubViewRow} HubViewRow */
+/** @typedef {import("../../../../server/features/hub/server.js").HubView} HubView */
 
 /**
  * `on-no-status`: the row is on but carries no readable project status (not heard yet).

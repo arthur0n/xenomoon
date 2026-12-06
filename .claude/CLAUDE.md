@@ -16,7 +16,7 @@ framework loads into every project session.
 ## Always
 
 - Prefix shell commands with `rtk` (a PreToolUse hook enforces it; see `.claude/settings.json`).
-- Plain JS + JSDoc only — no `.ts` files; `.jsx` only under `ui/hub/`. Types are checked via tsconfig `checkJs`.
+- Plain JS + JSDoc only — no `.ts` files; `.jsx` only under `ui/app/`. Types are checked via tsconfig `checkJs`.
 - Node/CLI scripts live in `ui/server/` so eslint's node group + tsconfig type-check them.
 - Identity: keep the bronze "lunar" identity, never upstream's look: the ringed-planet
   emblem (mark/logo/favicon), the Lunar-Bronze / Moon-Gold palette in `ui/agent-ui.css` (the `--green`
@@ -70,8 +70,9 @@ framework loads into every project session.
 - `ui/client/` — browser modules, grouped by area: `core/` (state, transport, dom/render helpers,
   `main.js` entry) and `features/{chat,activity,tasks,approvals,agents,settings,sessions,promotions,
 project,autonomous}/`. `ui/lib/` — shared JSDoc typedefs + helpers.
-- `ui/hub/` — the hub screen: React with Vite, `.jsx` with JSDoc types. `npm run hub` builds it into the
-  git-ignored `ui/hub/dist/`.
+- `ui/app/` — the React page: React with Vite, `.jsx` with JSDoc types. `src/` holds `pages/` (one folder per
+  page), `features/` (one per area), `components/` (shared pieces), `core/` (store, connection, tokens).
+  `npm run hub` builds it into the git-ignored `ui/app/dist/`.
 - `ui/server/core/domain-resolver.js` is **install-only**: `loadDomain`/`availableDomains`/
   `resolveProjectTemplate` feed the picker (`forge new`). At runtime the spine reads the BAKED
   descriptor from `.xenomoon.json` (`config.js` `DOMAIN`), never a live `domains/` pack. Godot is NOT a

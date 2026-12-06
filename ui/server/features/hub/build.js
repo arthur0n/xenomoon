@@ -1,4 +1,4 @@
-// Build-at-start for the hub page (#94): ui/hub/dist/ is rebuilt with Vite when it is missing or
+// Build-at-start for the hub page (#94): ui/app/dist/ is rebuilt with Vite when it is missing or
 // any build input's content changed since the last completed build. Vite writes into a temporary
 // folder beside dist/, which replaces dist/ only after a completed build (rolled back if the swap
 // fails); a lock folder, taken and reclaimed by atomic renames, lets one build run at a time.
@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
 
 const REPO_ROOT = fileURLToPath(new URL("../../../..", import.meta.url));
 
-/** Shared files the page uses from outside ui/hub/, relative to the repo root: the tokens (:root of
- * agent-ui.css) and the font links (index.html) read by ui/hub/vite.config.js, the favicon
- * (ui/hub/index.html), the mark (ui/hub/src/HubHeader.jsx) and the port rule (ui/hub/src/rows.js). */
+/** Shared files the page uses from outside ui/app/, relative to the repo root: the tokens (:root of
+ * agent-ui.css) and the font links (index.html) read by ui/app/vite.config.js, the favicon
+ * (ui/app/index.html), the mark (ui/app/src/pages/hub/HubHeader.jsx) and the port rule (ui/app/src/pages/hub/rows.js). */
 export const SHARED_INPUTS = [
   "ui/agent-ui.css",
   "ui/index.html",
@@ -36,7 +36,7 @@ const OWNER_FILE = "owner.json";
 
 /** @param {string} root */
 export function hubPaths(root = REPO_ROOT) {
-  const hubDir = path.join(root, "ui", "hub");
+  const hubDir = path.join(root, "ui", "app");
   const distDir = path.join(hubDir, "dist");
   return {
     root,
@@ -268,7 +268,7 @@ function releaseLock(lockDir, token) {
   if (readOwner(lockDir)?.token === token) discard(lockDir);
 }
 
-/** Under the lock: remove what a crashed build or lock step left in ui/hub/.
+/** Under the lock: remove what a crashed build or lock step left in ui/app/.
  * @param {string} hubDir */
 function removeLeftovers(hubDir) {
   for (const name of fs.readdirSync(hubDir))

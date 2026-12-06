@@ -11,6 +11,7 @@
 /** @typedef {import("../../../lib/types.js").DesignRecord} DesignRecord */
 /** @typedef {import("../../../lib/types.js").DesignFinding} DesignFinding */
 /** @typedef {import("../../../lib/types.js").DesignAttack} DesignAttack */
+/** @typedef {import("../../../lib/types.js").FindingView} FindingView */
 /** `issue`: the issue number the comments will carry, so the whole-text limit measures the
  * exact heading published (default 1).
  * @typedef {{ lines?: Partial<DesignLines>, slices?: Array<{ title?: string, text?: string, together?: unknown }>,
@@ -318,11 +319,13 @@ export function saveAttack(flow, findings, now, file) {
 /**
  * The owner's answer on every finding of the attack, at Design only. Every finding needs
  * "change" or "leave", and no answer may name an id outside the attack. A second call
- * replaces the answers.
+ * replaces the answers. `views`, when given, is the agent's view of every finding, saved
+ * beside each answer in the same write; without it the answers are stored as before views.
  * @param {FlowState} flow @param {Record<string, "change" | "leave">} answers @param {string} now
+ * @param {Record<string, FindingView>} [views]
  * @returns {DesignResult}
  */
-export function answerFindings(flow, answers, now) {
+export function answerFindings(flow, answers, now, views) {
   if (flow.at !== "design")
     return {
       error: `answer refused: #${flow.issue} is at "${flow.at}", not "design". Findings are answered only at the Design step.`,
@@ -348,11 +351,43 @@ export function answerFindings(flow, answers, now) {
     return {
       error: `answer refused: finding ${idList(bad)} has an answer that is neither "change" nor "leave".`,
     };
+  const viewError = views === undefined ? null : checkViews(views, ids);
+  if (viewError) return { error: viewError };
   /** @type {DesignAttack["answers"]} */
   const stored = {};
-  for (const id of ids)
+  for (const id of ids) {
     stored[id] = { answer: /** @type {"change" | "leave"} */ (given[id]), at: now };
+    const v = views?.[id];
+    if (v) Object.assign(stored[id], { view: v.view, why: v.why.trim() });
+  }
   return { state: { ...flow, attack: { ...flow.attack, answers: stored } } };
+}
+
+/**
+ * Why the agent's views do not fit the attack, or null: every finding id needs "agree" or
+ * "disagree" and a non-blank why, and no view may name an id outside the attack.
+ * @param {unknown} views @param {string[]} ids @returns {string | null}
+ */
+function checkViews(views, ids) {
+  if (views === null || typeof views !== "object" || Array.isArray(views))
+    return `answer refused: the views are not a map of finding id to { view, why }.`;
+  const given = /** @type {Record<string, unknown>} */ (views);
+  const missing = ids.filter((id) => !Object.hasOwn(given, id));
+  if (missing.length > 0)
+    return `answer refused: finding ${idList(missing)} has no view. Give "agree" or "disagree" and why for every finding.`;
+  const unknown = Object.keys(given).filter((id) => !ids.includes(id));
+  if (unknown.length > 0)
+    return `answer refused: ${idList(unknown)} is not a finding of the attack. Use only the finding ids: ${idList(ids) || "none"}.`;
+  const bad = ids.filter((id) => {
+    const entry = given[id];
+    if (entry === null || typeof entry !== "object") return true;
+    const v = /** @type {{ view?: unknown, why?: unknown }} */ (entry);
+    if (v.view !== "agree" && v.view !== "disagree") return true;
+    return typeof v.why !== "string" || v.why.trim() === "";
+  });
+  if (bad.length > 0)
+    return `answer refused: finding ${idList(bad)} has a view that is not "agree" or "disagree" with a non-blank why.`;
+  return null;
 }
 
 /**

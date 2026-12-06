@@ -3,7 +3,7 @@
 // (`{ findings: [] }`) can never be mistaken for a broken result.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseDesignFindings } from "./design-findings.js";
+import { parseDesignFindings, readFindingsTotal } from "./design-findings.js";
 
 const BLOCK_P0 = `## [P0] Approval is stored before the owner answers
 - where: ui/server/features/tasks/design-record.js:40-52
@@ -272,4 +272,30 @@ test("a TOTAL of 0 while blocks exist is refused", () => {
     parseDesignFindings(`${BLOCK_P0}\n\nTOTAL: 0 findings (0 P0, 0 P1, 0 P2, 0 P3)`),
     /expected 0 finding blocks.*found 1/,
   );
+});
+
+test("readFindingsTotal: a right text gives the line, the total and the per-severity counts", () => {
+  assert.deepEqual(readFindingsTotal(TWO), {
+    line: "TOTAL: 2 findings (1 P0, 0 P1, 1 P2, 0 P3)",
+    total: 2,
+    counts: { P0: 1, P1: 0, P2: 1, P3: 0 },
+  });
+});
+
+test("readFindingsTotal: a count that contradicts the blocks is an error", () => {
+  const text = `## [P1] A finding\n- what: x\n\nTOTAL: 0 findings (0 P0, 0 P1, 0 P2, 0 P3)\n`;
+  assertRefusal(readFindingsTotal(text), /finding blocks/);
+});
+
+test("readFindingsTotal: a total that matches but a severity that does not is an error", () => {
+  const text = `## [P1] A finding\n- what: x\n\nTOTAL: 1 findings (1 P0, 0 P1, 0 P2, 0 P3)\n`;
+  assertRefusal(readFindingsTotal(text), /P1/);
+});
+
+test("readFindingsTotal: a missing TOTAL line is an error", () => {
+  assertRefusal(readFindingsTotal(`${BLOCK_P0}\n`), /exactly one line/);
+});
+
+test("readFindingsTotal: an empty text is an error", () => {
+  assertRefusal(readFindingsTotal("  \n"), /empty result/);
 });

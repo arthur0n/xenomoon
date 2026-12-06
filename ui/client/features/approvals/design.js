@@ -3,8 +3,7 @@
 // lifecycle as the form card (./form.js): card in chat, mini in panel, one reply. All server text
 // goes into the DOM through textContent (el's third argument), never as HTML.
 import { el } from "../../core/dom.js";
-import { send } from "../../core/websocket.js";
-import { isPending, pendingContent, setPendingContent, settle } from "./approvals.js";
+import { admitCard, reply, settle } from "./approvals.js";
 import { mountCard } from "./form.js";
 import { togetherOf, togetherWords } from "../../../lib/issue-texts.js";
 
@@ -51,22 +50,33 @@ export function missingAnswer(input, values) {
   return null;
 }
 
-/** A pair of answer buttons; the picked one is "primary", like the form's select options.
- * @param {Array<[string, string]>} options - [value, label] @param {(v: string) => void} onPick */
+/** A pair of answer buttons; the picked one is "primary", like the form's select options. `set`
+ * picks a value from outside (a group button) exactly as a click on its button would.
+ * @param {Array<[string, string]>} options - [value, label] @param {(v: string) => void} onPick
+ * @returns {{ row: HTMLElement, set: (v: string) => void }} */
 function choice(options, onPick) {
   const row = el("div", "form-options design-choice");
+  /** @type {Map<string, HTMLElement>} */
+  const buttons = new Map();
+  /** @param {string} value */
+  const set = (value) => {
+    const b = buttons.get(value);
+    if (!b) return;
+    buttons.forEach((x) => {
+      x.classList.remove("primary");
+    });
+    b.classList.add("primary");
+    onPick(value);
+  };
   options.forEach(([value, label]) => {
     const b = el("button", "btn", label);
     b.onclick = () => {
-      row.querySelectorAll(".btn").forEach((x) => {
-        x.classList.remove("primary");
-      });
-      b.classList.add("primary");
-      onPick(value);
+      set(value);
     };
+    buttons.set(value, b);
     row.append(b);
   });
-  return row;
+  return { row, set };
 }
 
 /** @param {string} label @param {string} text */
@@ -123,7 +133,7 @@ function drawDesign(input, body, draft, blocks, changed) {
         answers[key] = v;
         block.classList.remove("invalid");
         changed();
-      }),
+      }).row,
     );
     blocks.set(`a:${key}`, block);
     body.append(block);
@@ -147,7 +157,42 @@ function drawDesign(input, body, draft, blocks, changed) {
   body.append(block);
 }
 
-/** Screen "findings": one block per finding, in the order given.
+const SERIOUS = ["must fix", "should fix", "small"];
+
+/** The agent's view of a finding, drawn under it ("Agent: agrees — why"); null on an old screen
+ * input that carries no view. @param {{ view?: string, why?: string }} f */
+function viewLine(f) {
+  if (f.view !== "agree" && f.view !== "disagree") return null;
+  const verb = f.view === "agree" ? "agrees" : "disagrees";
+  const line = el("div", "design-view", `Agent: ${verb} — ${f.why ?? ""}`);
+  line.dataset.view = f.view;
+  return line;
+}
+
+/** The group buttons above the findings: per seriousness present, in SERIOUS order, "Change all
+ * <s>" and "Leave all <s>", each setting every finding of that seriousness through its own choice.
+ * Nothing is sent. @param {Map<string, Array<(v: string) => void>>} setters - per seriousness */
+function groupRow(setters) {
+  const row = el("div", "form-options design-groups");
+  const words = /** @type {Array<[string, string]>} */ ([
+    ["change", "Change"],
+    ["leave", "Leave"],
+  ]);
+  SERIOUS.filter((s) => setters.has(s)).forEach((s) => {
+    words.forEach(([value, word]) => {
+      const b = el("button", "btn ghost", `${word} all ${s}`);
+      b.onclick = () => {
+        (setters.get(s) ?? []).forEach((pick) => {
+          pick(value);
+        });
+      };
+      row.append(b);
+    });
+  });
+  return row;
+}
+
+/** Screen "findings": the group buttons, then one block per finding, in the order given.
  * @param {Extract<DesignScreen, { screen: "findings" }>} input @param {HTMLElement} body
  * @param {DraftAnswer} draft @param {Map<string, HTMLElement>} blocks */
 function drawFindings(input, body, draft, blocks) {
@@ -156,6 +201,10 @@ function drawFindings(input, body, draft, blocks) {
     ["change", "Change the design"],
     ["leave", "Leave it"],
   ]);
+  /** @type {Map<string, Array<(v: string) => void>>} */
+  const setters = new Map();
+  /** @type {HTMLElement[]} */
+  const drawn = [];
   (input.findings ?? []).forEach((f) => {
     const block = el("div", "design-block");
     const badge = el("span", "design-badge", f.serious);
@@ -164,19 +213,22 @@ function drawFindings(input, body, draft, blocks) {
     block.append(labelled("What is wrong", f.wrong));
     block.append(labelled("What would happen", f.happens));
     block.append(labelled("What Codex suggests", f.suggests));
+    const view = viewLine(f);
+    if (view) block.append(view);
     const fold = document.createElement("details");
     fold.className = "design-original";
     fold.append(el("summary", "", "Codex's own text"), el("div", "design-text", f.original));
     block.append(fold);
-    block.append(
-      choice(opts, (v) => {
-        answers[f.id] = v;
-        block.classList.remove("invalid");
-      }),
-    );
+    const pick = choice(opts, (v) => {
+      answers[f.id] = v;
+      block.classList.remove("invalid");
+    });
+    setters.set(f.serious, [...(setters.get(f.serious) ?? []), pick.set]);
+    block.append(pick.row);
     blocks.set(`a:${f.id}`, block);
-    body.append(block);
+    drawn.push(block);
   });
+  body.append(groupRow(setters), ...drawn);
 }
 
 /** @param {number} id @param {string} label @param {() => DraftAnswer | null} values */
@@ -186,12 +238,12 @@ function actionsRow(id, label, values) {
   submit.onclick = () => {
     const v = values();
     if (!v) return; // refused: nothing is sent
-    send({ type: "reply", id, payload: { values: v } });
+    reply(id, { values: v });
     settle(id, "✓ Submitted");
   };
   const skip = el("button", "btn ghost", "Skip");
   skip.onclick = () => {
-    send({ type: "reply", id, payload: { cancelled: true } });
+    reply(id, { cancelled: true });
     settle(id, "✕ Skipped", true);
   };
   actions.append(submit, skip);
@@ -200,17 +252,7 @@ function actionsRow(id, label, values) {
 
 /** @param {import("../../../lib/types.js").DesignMsg} m */
 export function renderDesign(m) {
-  // A reconnect replays every pending request with its id: the card already drawn stays, with
-  // whatever the owner ticked or typed in it. Ids restart after a server restart, so the same id
-  // with DIFFERENT content is a new request: the old card is closed without a reply and the new
-  // one is drawn, so an answer can only be given on what the server is waiting for.
-  const content = JSON.stringify(m.input);
-  if (isPending(m.id)) {
-    if (pendingContent(m.id) === content) return;
-    settle(m.id, "Replaced by a newer screen");
-  }
-  draw(m);
-  setPendingContent(m.id, content);
+  if (admitCard(m)) draw(m); // the reconnect rule lives once, in ./approvals.js admitCard
 }
 
 /** @param {import("../../../lib/types.js").DesignMsg} m */

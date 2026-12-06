@@ -68,7 +68,7 @@ The analyst shows it. The orchestrator only starts the step and moves the issue 
 - `[code]` One attack by Codex on the approved design, before any code, through the Codex tool, run by the analyst: `kind: "adversarial-review"`, the design text in its `design` field and the number of the issue in `issue`. Without `issue` the call is refused for a sub-agent. With `issue`, the tool saves the findings for Stop 2.
 - `[code]` For a Design with exactly one slice, the Codex tool adds one fixed sentence to the attack's instructions: this is a small change, attack it as fully as any other, judge each finding by what the change needs, do not propose a bigger scope.
 - `[code]` The rubric, the effort and the one attack are the same for every size. The analyst does not write that sentence; the tool does.
-- `[code]` The tool refuses before it runs when the issue is not at Design, has no approved Design or was already attacked. A degraded run, or a text the tool cannot read, saves nothing and the receipt says so: run the attack again.
+- `[code]` The tool refuses before it runs when the issue is not at Design, has no approved Design or was already attacked; that refusal names its reason and starts nothing. Every run that started and saved nothing says "design attack NOT saved for #N", why, and how to run it again. This covers Codex off, the wrong folder, a crash, no result, a degraded run, a text the tool cannot read and a Design changed while Codex ran.
 - `[judgment]` A degraded result is not evidence: report it, do not use it.
 - `[judgment]` There is no second attack.
 
@@ -76,8 +76,12 @@ The analyst shows it. The orchestrator only starts the step and moves the issue 
 
 The analyst shows them, with `mcp__ui__design`, `op: "findings"`.
 
-- `[code]` The call carries `issue` and `findings`: one entry per saved finding, `{ id, wrong, happens, suggests }`. The ids are F1, F2, and so on, in the order of Codex's text. An attack with no findings takes no list.
+- `[code]` The call carries `issue` and `findings`: one entry per saved finding, `{ id, wrong, happens, suggests, view, why }`. The ids are F1, F2, and so on, in the order of Codex's text. An attack with no findings takes no list.
 - `[judgment]` The three sentences are plain: `wrong` what is wrong, `happens` what would happen, `suggests` what Codex suggests.
+- `[judgment]` `view` is the analyst's honest read after reading Codex's text: "agree" (the finding is right, change the Design) or "disagree". `why` is one sentence. The tool cannot judge the view.
+- `[code]` The tool refuses a finding with no `view` or a blank `why`, and names the ids.
+- `[code]` The screen shows "Agent: agrees/disagrees — <why>" under each finding. Group buttons "Change all <seriousness>" and "Leave all <seriousness>" fill in answers. The owner can flip any one and presses Submit himself.
+- `[code]` The tool saves the views with the owner's answers. The reply names the findings he answered against the agent's view ("Against your view: …").
 - `[code]` How serious a finding is comes from Codex's own grade and is set by the tool. The tool refuses a list with a saved finding missing, an unknown id or an empty sentence, and names the ids: correct the list and call again.
 - `[judgment]` A closed screen answers nothing: show the findings again.
 - `[judgment]` The owner answers each finding: "Change the design" or "Leave it". Nothing is applied before that.

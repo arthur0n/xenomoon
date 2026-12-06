@@ -19,7 +19,7 @@ process.env.CODEX_ENABLED = "true";
 process.env.CODEX_COMPANION = STUB;
 const { makeCodexTool } = await import("./codex-tool.js");
 const { makeTaskTool } = await import("./task-tool.js");
-const { saveDesignAttack } = await import("./design-attack.js");
+const { saveDesignAttack, notSavedLine, designAttackNote } = await import("./design-attack.js");
 const store = await import("../features/tasks/tasks-store.js");
 const { approve, checkDesign } = await import("../features/tasks/design-record.js");
 const { REFUSAL } = await import("../features/tasks/flow-task.js");
@@ -312,4 +312,33 @@ test("in flight: the guard is released after a run that fails, so a later attack
   installStub(TWO);
   assert.match(await codex(ATTACK), /saved for #84: 2 findings/);
   assert.equal(spawns(), 2);
+});
+
+// ── the NOT saved sentence (#115 R9) ──────────────────────────────────────────────────────────
+test("notSavedLine: a design pin gets the exact sentence; no pin or a refusal string gets nothing", () => {
+  const pin = /** @type {import("./design-attack.js").AttackPin} */ ({
+    key: "84",
+    taskId: "t",
+    approvedAt: "2026-11-28T10:00:00Z",
+    slices: 1,
+  });
+  assert.equal(
+    notSavedLine(pin, "Codex crashed"),
+    "design attack NOT saved for #84: Codex crashed. Run it again once fixed.",
+  );
+  assert.equal(notSavedLine(null, "Codex crashed"), "");
+  assert.equal(notSavedLine("a refusal text", "Codex crashed"), "");
+});
+
+test("designAttackNote: a degraded run (exit 2) is the NOT saved line with the common ending", () => {
+  const pin = /** @type {import("./design-attack.js").AttackPin} */ ({
+    key: "84",
+    taskId: "t",
+    approvedAt: "2026-11-28T10:00:00Z",
+    slices: 1,
+  });
+  assert.equal(
+    designAttackNote("design", pin, 2, "text", "/p/f.md"),
+    "design attack NOT saved for #84: the run is DEGRADED (exit 2), not evidence. Full text: /p/f.md. Run it again once fixed.",
+  );
 });

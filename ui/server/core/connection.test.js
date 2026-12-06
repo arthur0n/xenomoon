@@ -21,6 +21,7 @@ const {
   flushBuffer,
   flushedMessage,
   makeWaitFor,
+  BOOT,
   addPending,
   removePending,
 } = await import("./connection.js");
@@ -211,9 +212,50 @@ test("makeWaitFor sends the wire message and registers it through addPending", (
   /** @type {OutMsg[]} */
   const out = [];
   void makeWaitFor((o) => out.push(o), target)("form", { title: "x" });
-  assert.deepEqual(out, [{ type: "form", id: 1, title: "x" }]);
+  assert.deepEqual(out, [{ type: "form", id: 1, title: "x", boot: BOOT }]);
   assert.deepEqual(target.pending.get(1)?.msg, out[0]);
   assert.ok(target.activitySeq > 0);
+});
+
+test("makeWaitFor: every card of one waitFor carries the same non-empty boot, equal to BOOT (#115)", () => {
+  const target = {
+    pending: /** @type {import("./connection.js").Pending} */ (new Map()),
+    activitySeq: 0,
+  };
+  /** @type {Array<OutMsg & { boot?: string }>} */
+  const out = [];
+  const waitFor = makeWaitFor((o) => out.push(o), target);
+  void waitFor("form", { title: "a" });
+  void waitFor("ask", { title: "b" });
+  assert.equal(out.length, 2);
+  assert.equal(typeof BOOT, "string");
+  assert.ok(BOOT.length > 0);
+  assert.equal(out[0]?.boot, BOOT);
+  assert.equal(out[1]?.boot, BOOT);
+});
+
+test("replayPending re-sends a card with its boot unchanged (#115)", () => {
+  const { ls } = makeLs();
+  /** @type {Array<OutMsg & { boot?: string }>} */
+  const out = [];
+  void makeWaitFor((o) => out.push(o), ls)("permission", { toolName: "Bash" });
+  ls.send = (o) => out.push(o);
+  replayPending(ls);
+  assert.equal(out.length, 2);
+  assert.equal(out[1]?.boot, BOOT);
+  assert.deepEqual(out[1], out[0]);
+});
+
+test("makeWaitFor: a payload carrying its own boot cannot override the server's (#115)", () => {
+  const target = {
+    pending: /** @type {import("./connection.js").Pending} */ (new Map()),
+    activitySeq: 0,
+  };
+  /** @type {Array<OutMsg & { boot?: string }>} */
+  const out = [];
+  void makeWaitFor((o) => out.push(o), target)("form", /** @type {never} */ ({ boot: "forged" }));
+  assert.equal(out[0]?.boot, BOOT);
+  assert.deepEqual(target.pending.get(1)?.msg, out[0]);
 });
 
 test("teardown untracks the session, empties pending and bumps activitySeq", () => {

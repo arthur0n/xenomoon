@@ -18,12 +18,17 @@ const { createChatWindow } = await import("./chat-window.js");
 /** @typedef {import("./session-client-messages.js").PendingHolder} PendingHolder */
 /** @typedef {import("./session.js").SessionState} SessionState */
 
-/** A holder with one open interaction (id 7) plus the minimal other deps the handler takes. */
+/** The boot mark of the server run that raised the open interaction (connection.js BOOT). */
+const BOOT_B = "boot-B";
+
+/** A holder with one open interaction (id 7, raised under BOOT_B) plus the minimal other deps the handler takes. */
 function makeDeps() {
   const resolve = mock.fn();
   /** @type {PendingHolder} */
   const holder = {
-    pending: new Map([[7, { type: "permission", resolve, msg: { type: "permission", id: 7 } }]]),
+    pending: new Map([
+      [7, { type: "permission", resolve, msg: { type: "permission", id: 7, boot: BOOT_B } }],
+    ]),
     activitySeq: 0,
     chat: createChatWindow(),
   };
@@ -37,8 +42,9 @@ function makeDeps() {
   return { deps, holder, resolve };
 }
 
-/** @param {number} id @param {unknown} payload */
-const reply = (id, payload) => Buffer.from(JSON.stringify({ type: "reply", id, payload }));
+/** @param {number} id @param {unknown} payload @param {string} [boot] */
+const reply = (id, payload, boot = BOOT_B) =>
+  Buffer.from(JSON.stringify({ type: "reply", id, boot, payload }));
 
 test("a reply for a known id resolves with the payload, removes the entry and raises activitySeq", () => {
   const { deps, holder, resolve } = makeDeps();
@@ -56,6 +62,24 @@ test("a reply for an unknown id leaves pending and activitySeq unchanged", () =>
   assert.deepEqual([...holder.pending.keys()], [7]);
   assert.equal(holder.activitySeq, 0);
 });
+
+// #115: ids restart from 1 after a server restart, so a reply queued on a card from an earlier run
+// (another boot) must not resolve the new request that reuses its id.
+for (const [what, boot] of [
+  ["another boot", "boot-A"],
+  ["no boot", undefined],
+]) {
+  test(`a reply with the right id but ${what} resolves nothing and the card stays pending`, () => {
+    const { deps, holder, resolve } = makeDeps();
+    handleClientMessage(
+      Buffer.from(JSON.stringify({ type: "reply", id: 7, boot, payload: { allow: true } })),
+      deps,
+    );
+    assert.equal(resolve.mock.callCount(), 0);
+    assert.deepEqual([...holder.pending.keys()], [7]);
+    assert.equal(holder.activitySeq, 0);
+  });
+}
 
 /** @param {unknown} m */
 const raw = (m) => Buffer.from(JSON.stringify(m));

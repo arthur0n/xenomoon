@@ -1,7 +1,7 @@
 // Questions & approvals. The interactive card lives IN THE CHAT (where the
 // user is looking); the right panel keeps a mini indicator. Both settle
 // together. The typed-form variant (mcp__ui__form) lives in ./form.js and
-// reuses registerPending / settle from here.
+// reuses admitCard / registerPending / settle from here.
 import { $, el } from "../../core/dom.js";
 import { send } from "../../core/websocket.js";
 import { paint, agentLabel } from "../agents/agents.js";
@@ -16,10 +16,12 @@ export function agentChip(agent) {
     : null;
 }
 
-/** `content`: an optional stable text of what the card shows, so a request that comes back under
- * the same id can be told apart from a replay (server ids restart from 1 after a restart).
- * @type {Map<number, { chatCard: HTMLElement, panelCard: HTMLElement, content?: string }>} */
-const pendingCards = new Map(); // id -> { chatCard, panelCard, content? }
+/** `replay`: the JSON of the whole message the card was drawn from (it carries the server's
+ * `boot` mark), so a replay of the same request can be told apart from a new request under the
+ * same id (server ids restart from 1 after a restart). `boot`: that message's `boot`, sent back
+ * with the reply.
+ * @type {Map<number, { chatCard: HTMLElement, panelCard: HTMLElement, replay: string, boot?: string }>} */
+const pendingCards = new Map(); // id -> { chatCard, panelCard, replay, boot }
 
 const updateBadges = () => {
   const n = pendingCards.size;
@@ -29,27 +31,39 @@ const updateBadges = () => {
   $("approvals-empty").style.display = n ? "none" : "";
 };
 
-/** True while the card for `id` is drawn and not yet settled (a replayed request must not draw a
- * second one). @param {number} id */
-export const isPending = (id) => pendingCards.has(id);
-
-/** The content text kept with the pending card of `id` (undefined when none was kept).
- * @param {number} id */
-export const pendingContent = (id) => pendingCards.get(id)?.content;
-
-/** Keep `content` with the pending card of `id`; nothing happens when no card is pending.
- * @param {number} id @param {string} content */
-export function setPendingContent(id, content) {
-  const p = pendingCards.get(id);
-  if (p) p.content = content;
+/** The reconnect rule every card follows (permission, ask, form, design). A reconnect replays
+ * every pending request with its id: when the card for `m.id` is still on screen and was drawn
+ * from this exact message, it stays (with whatever was ticked or typed) and nothing is drawn.
+ * The same id with a different message (another `boot` after a server restart, or other content)
+ * is a new request: the old card is closed without a reply, so an answer can only be given on
+ * what the server is waiting for. Returns true when the caller must draw the card.
+ * @param {{ id: number }} m */
+export function admitCard(m) {
+  const p = pendingCards.get(m.id);
+  if (!p) return true;
+  if (p.replay === JSON.stringify(m)) return false;
+  settle(m.id, "Replaced by a newer screen");
+  return true;
 }
 
-/** @param {number} id @param {HTMLElement} chatCard @param {HTMLElement} panelCard */
-export function registerPending(id, chatCard, panelCard) {
-  pendingCards.set(id, { chatCard, panelCard });
+/** @param {{ id: number, boot?: string }} m - the message the card was drawn from
+ * @param {HTMLElement} chatCard @param {HTMLElement} panelCard */
+export function registerPending(m, chatCard, panelCard) {
+  pendingCards.set(m.id, { chatCard, panelCard, replay: JSON.stringify(m), boot: m.boot });
   $("chat-inner").append(chatCard);
   $("approvals-list").append(panelCard);
   updateBadges();
+}
+
+/** The one way a card answers the server: the reply carries the `boot` of the card it answers,
+ * so after a server restart an answer queued on an old card cannot resolve a new request that
+ * reuses its id (the server matches id AND boot). Call before `settle`; a card no longer pending
+ * sends nothing.
+ * @param {number} id @param {import("../../../lib/types.js").Reply} payload */
+export function reply(id, payload) {
+  const p = pendingCards.get(id);
+  if (!p) return;
+  send({ type: "reply", id, boot: p.boot ?? "", payload });
 }
 
 /** @param {number} id @param {string} note @param {boolean} [denied] */
@@ -82,15 +96,16 @@ const permissionCmd = (input) =>
 
 /** @param {Extract<import("../../../lib/types.js").ServerMsg, { type: "permission" }>} m */
 export function renderPermission(m) {
+  if (!admitCard(m)) return;
   const kind = VERB_KIND[m.toolName] ?? "task";
-  /** @param {object} payload @param {string} note @param {boolean} [denied] */
+  /** @param {import("../../../lib/types.js").Reply} payload @param {string} note @param {boolean} [denied] */
   const act = (payload, note, denied) => () => {
-    send({ type: "reply", id: m.id, payload });
+    reply(m.id, payload);
     settle(m.id, note, denied);
   };
   const mkActions = () => {
     const actions = el("div", "approval-actions");
-    /** @param {string} label @param {string} cls @param {object} payload @param {string} note @param {boolean} [denied] */
+    /** @param {string} label @param {string} cls @param {import("../../../lib/types.js").Reply} payload @param {string} note @param {boolean} [denied] */
     const mk = (label, cls, payload, note, denied) => {
       const b = el("button", `btn ${cls}`, label);
       b.onclick = act(payload, note, denied);
@@ -131,11 +146,12 @@ export function renderPermission(m) {
   row.append(el("span", `verb-pill verb-${kind}`, m.toolName));
   panelCard.append(row, mkCmd(), ...mkReason(), mkActions());
 
-  registerPending(m.id, chatCard, panelCard);
+  registerPending(m, chatCard, panelCard);
 }
 
 /** @param {Extract<import("../../../lib/types.js").ServerMsg, { type: "ask" }>} m */
 export function renderAsk(m) {
+  if (!admitCard(m)) return;
   const questions = m.input?.questions ?? [];
   const picked = questions.map(() => /** @type {Set<string>} */ (new Set()));
 
@@ -188,7 +204,7 @@ export function renderAsk(m) {
       const custom = customEl?.value.trim() ?? "";
       answers[q.question] = custom || [...(picked[qi] ?? [])].join(", ") || "";
     });
-    send({ type: "reply", id: m.id, payload: { answers } });
+    reply(m.id, { answers });
     settle(m.id, "✓ Answered");
   };
   actions.append(submit);
@@ -208,7 +224,7 @@ export function renderAsk(m) {
   };
   panelCard.append(jump);
 
-  registerPending(m.id, chatCard, panelCard);
+  registerPending(m, chatCard, panelCard);
 }
 
 /** Topbar pill jumps to the oldest pending card in the chat. */

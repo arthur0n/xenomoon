@@ -85,7 +85,14 @@ export function dispatched(callers, toolName, agent, id) {
 }
 
 /** @param {string} id */
-export const say = (id) => ({ id, wrong: `w${id}`, happens: `h${id}`, suggests: `s${id}` });
+export const say = (id) => ({
+  id,
+  wrong: `w${id}`,
+  happens: `h${id}`,
+  suggests: `s${id}`,
+  view: /** @type {const} */ ("agree"),
+  why: `y${id}`,
+});
 
 /** The codex tool's test rig, shared by codex-tool.test.js and codex-tool.design.test.js. The
  * caller sets GAME_DIR, CODEX_ENABLED and CODEX_COMPANION=`stub` BEFORE importing the tool, then

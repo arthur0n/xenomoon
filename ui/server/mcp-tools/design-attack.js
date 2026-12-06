@@ -150,11 +150,21 @@ export function saveDesignAttack(issue, prose, file, now, pin) {
  */
 export function designAttackNote(mode, pin, code, prose, file) {
   if (mode !== "design" || !pin || typeof pin !== "object") return "";
-  const { key } = pin;
   if (code !== 0)
-    return (
-      `design attack NOT saved for #${key}: the run is DEGRADED (exit ${code}), not evidence. ` +
-      `Full text: ${file}. Fix the cause and run the attack again.`
+    return notSavedLine(
+      pin,
+      `the run is DEGRADED (exit ${code}), not evidence. Full text: ${file}`,
     );
-  return saveDesignAttack(key, prose, file, new Date().toISOString(), pin);
+  return saveDesignAttack(pin.key, prose, file, new Date().toISOString(), pin);
+}
+
+/**
+ * The one line for a design attack that stopped before its result could be saved (Codex off,
+ * wrong folder, crash, no result, degraded run): "" unless `pin` is a design attack's pin.
+ * @param {string | AttackPin | null} pin what attackStart returned @param {string} reason
+ * @returns {string}
+ */
+export function notSavedLine(pin, reason) {
+  if (!pin || typeof pin !== "object") return "";
+  return `design attack NOT saved for #${pin.key}: ${reason}. Run it again once fixed.`;
 }

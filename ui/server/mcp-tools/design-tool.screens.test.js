@@ -254,3 +254,93 @@ void test("together: over a record saved before the field, the screen sends slic
   assert.match(textOf(await pending), /is approved/);
   assert.ok(savedDesign()?.slices.every((s) => !Object.hasOwn(s, "together")));
 });
+
+/** The saved answers of the attack on #84. */
+const savedAnswers = () =>
+  store.readTasks().find((t) => String(t.flow?.issue) === "84")?.flow?.attack?.answers;
+const findingsWith = (/** @type {Record<string, unknown>} */ over) => ({
+  ...FIND,
+  findings: FINDINGS.map((f) => ({ ...say(f.id), ...(f.id === "F2" ? over : {}) })),
+});
+const ALL_CHANGE = {
+  values: { findings: { F1: "change", F2: "change", F3: "change", F4: "change" } },
+};
+
+void test("views: a finding with no view or a blank why is refused naming the ids, no screen", async () => {
+  await attacked(84, FINDINGS);
+  const o = makeOwner();
+  const noView = await o.call(findingsWith({ view: undefined }));
+  assert.ok(isError(noView), textOf(noView));
+  assert.match(textOf(noView), /no view "agree" or "disagree" in: F2/);
+  const blank = await o.call(findingsWith({ why: "  " }));
+  assert.ok(isError(blank), textOf(blank));
+  assert.match(textOf(blank), /a blank why in: F2/);
+  assert.equal(o.shown.length, 0, "no screen");
+});
+
+void test("views: the screen input carries each finding's view and trimmed why", async () => {
+  await attacked(84, FINDINGS);
+  const o = makeOwner();
+  const pending = o.call(findingsWith({ view: "disagree", why: "  nope  " }));
+  await Promise.resolve();
+  const input = /** @type {{ findings: { view: string, why: string }[] }} */ (
+    /** @type {unknown} */ (o.shown[0]?.input)
+  );
+  assert.deepEqual(
+    input.findings.map((f) => [f.view, f.why]),
+    [
+      ["agree", "yF1"],
+      ["disagree", "nope"],
+      ["agree", "yF3"],
+      ["agree", "yF4"],
+    ],
+  );
+  o.answer(0, { cancelled: true });
+  await pending;
+});
+
+void test("views: after the owner submits, the record holds each answer with the agent's view and why", async () => {
+  await attacked(84, FINDINGS);
+  const o = makeOwner();
+  const pending = o.call(findingsWith({ view: "disagree", why: "nope" }));
+  await Promise.resolve();
+  o.answer(0, LEAVE_ALL);
+  await pending;
+  const a = savedAnswers();
+  assert.deepEqual(
+    ["F1", "F2"].map((id) => [a?.[id]?.answer, a?.[id]?.view, a?.[id]?.why]),
+    [
+      ["leave", "agree", "yF1"],
+      ["leave", "disagree", "nope"],
+    ],
+  );
+});
+
+void test("views: the reply names the findings answered against the view, agree+leave and disagree+change", async () => {
+  await attacked(84, FINDINGS);
+  const o = makeOwner();
+  const leave = o.call(FIND);
+  await Promise.resolve();
+  o.answer(0, LEAVE_ALL);
+  assert.match(textOf(await leave), / Against your view: F1, F2, F3, F4\./);
+  rmSync(path.join(scratch, ".xenomoon"), { recursive: true, force: true });
+  await attacked(84, FINDINGS);
+  const change = o.call({
+    ...FIND,
+    findings: FINDINGS.map((f) => ({ ...say(f.id), view: "disagree" })),
+  });
+  await Promise.resolve();
+  o.answer(1, ALL_CHANGE);
+  assert.match(textOf(await change), / Against your view: F1, F2, F3, F4\./);
+});
+
+void test("views: the reply has no Against line when every answer matches the view", async () => {
+  await attacked(84, FINDINGS);
+  const o = makeOwner();
+  const pending = o.call(findingsWith({ view: "disagree" }));
+  await Promise.resolve();
+  o.answer(0, { values: { findings: { F1: "change", F2: "leave", F3: "change", F4: "change" } } });
+  const text = textOf(await pending);
+  assert.match(text, /The owner answered the findings on #84/);
+  assert.doesNotMatch(text, /Against your view/);
+});

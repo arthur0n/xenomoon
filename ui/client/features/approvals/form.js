@@ -1,11 +1,11 @@
 // mcp__ui__form: typed form composed by the agent (see PROTOCOL.md). Same
 // lifecycle as renderAsk — card in chat, mini in panel, one reply.
 import { el } from "../../core/dom.js";
-import { send } from "../../core/websocket.js";
-import { registerPending, settle, agentChip } from "./approvals.js";
+import { admitCard, registerPending, reply, settle, agentChip } from "./approvals.js";
 
 /** @param {Extract<import("../../../lib/types.js").ServerMsg, { type: "form" }>} m */
 export function renderForm(m) {
+  if (!admitCard(m)) return;
   const form = m.input ?? {};
   const fields = form.fields ?? [];
   /** @typedef {() => string | number | boolean | string[]} FieldReader */
@@ -115,12 +115,12 @@ export function renderForm(m) {
     /** @type {Record<string, string | number | boolean | string[]>} */
     const values = {};
     readers.forEach(({ f, read }) => (values[f.id] = read()));
-    send({ type: "reply", id: m.id, payload: { values } });
+    reply(m.id, { values });
     settle(m.id, "✓ Submitted");
   };
   const skip = el("button", "btn ghost", "Skip");
   skip.onclick = () => {
-    send({ type: "reply", id: m.id, payload: { cancelled: true } });
+    reply(m.id, { cancelled: true });
     settle(m.id, "✕ Skipped", true);
   };
   actions.append(submit, skip);
@@ -130,7 +130,8 @@ export function renderForm(m) {
 
 /** The frame every form-like card shares: the chat card (agent chip + title head, the body, the
  * resolved line), the passive panel mini pointing at it, and the pending registration. Also used
- * by the Design screen (./design.js).
+ * by the Design screen (./design.js). `m` is the whole message: registerPending keeps its JSON
+ * as the card's replay mark.
  * @param {{ id: number, agent?: string }} m @param {string} title - the card head
  * @param {string} miniTitle - the panel mini text (cut to 60 chars) @param {HTMLElement} body */
 export function mountCard(m, title, miniTitle, body) {
@@ -154,5 +155,5 @@ export function mountCard(m, title, miniTitle, body) {
   };
   panelCard.append(jump);
 
-  registerPending(m.id, chatCard, panelCard);
+  registerPending(m, chatCard, panelCard);
 }

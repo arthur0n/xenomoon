@@ -2306,6 +2306,28 @@ input.cmd::placeholder {
   border-color: color-mix(in oklab, var(--amber) 55%, transparent);
 }
 
+.design-groups {
+  flex-wrap: wrap;
+}
+
+.design-view {
+  font-size: 12px;
+  line-height: 1.5;
+  padding-left: 8px;
+  border-left: 2px solid var(--border-strong);
+  color: var(--text-2);
+  white-space: pre-wrap;
+}
+
+.design-view[data-view="agree"] {
+  border-left-color: var(--green);
+}
+
+.design-view[data-view="disagree"] {
+  border-left-color: var(--amber);
+  color: var(--amber);
+}
+
 .design-original summary {
   font-size: 12px;
   color: var(--text-3);

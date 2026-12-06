@@ -23,8 +23,9 @@ import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { getCodexConfig, CODEX_COMPANION, PROJECT_DIR } from "../core/config.js";
 import { checkCodex } from "../integrations/codex/codex-check.js";
+import { readFindingsTotal } from "../integrations/codex/design-findings.js";
 import { parseJSON } from "../../lib/json.js";
-import { attackEnd, attackStart, designAttackNote } from "./design-attack.js";
+import { attackEnd, attackStart, designAttackNote, notSavedLine } from "./design-attack.js";
 import { auditPrompt, designPrompt, present } from "./codex-prompts.js";
 import { writeRunFile } from "./run-file.js";
 
@@ -252,9 +253,12 @@ function skeleton(prose, maxLines) {
 }
 
 /** The rubric mandates a `TOTAL: n findings (…)` trailer, so a skeletonized audit can still
- * state its own count as the receipt's headline. @param {string} prose @returns {string} */
+ * state its own count as the receipt's headline. Read by the one strict TOTAL reader: a missing
+ * or wrong line (bad shape, or counts that disagree with the finding blocks) says so instead.
+ * @param {string} prose @returns {string} */
 function auditHeadline(prose) {
-  return /^TOTAL:.*$/m.exec(prose)?.[0] ?? "";
+  const total = readFindingsTotal(prose);
+  return "error" in total ? `TOTAL line missing or wrong: ${total.error}` : total.line;
 }
 
 /** Thread/turn/job ids plus the resume hint — emitted only for ids the payload actually carried;
@@ -485,6 +489,95 @@ const CODEX_SCHEMA = {
     ),
 };
 
+/** An early stop: the text for the caller and, for a design attack, why nothing was saved.
+ * @typedef {{ text: string, reason: string }} EarlyStop */
+
+/** @param {unknown} err @returns {string} */
+const errText = (err) => (err instanceof Error ? err.message : String(err));
+
+/** A throw from the pinned run (after the pin, e.g. parking or saving the attack fails) becomes
+ * an early stop, so the receipt still says what broke and a design attack says NOT saved.
+ * @param {unknown} err @returns {EarlyStop} */
+function failedRun(err) {
+  const msg = errText(err);
+  return {
+    text: `Codex review did not complete: ${msg} This is a BROKEN TOOL, not a clean review — surface it to the human.`,
+    reason: `the run failed: ${msg}`,
+  };
+}
+
+/**
+ * One run, after the refusals: the receipt (a string), or an EarlyStop. Every early return here
+ * is an EarlyStop, so the handler appends the design attack's "NOT saved" line to each.
+ * @param {string} kind
+ * @param {{ base?: string, scope?: string, focus?: string, effort?: string, design?: string, only?: string, cwd?: string }} input
+ * @param {import("./design-attack.js").AttackPin | null} pin @param {Send} send
+ * @returns {Promise<string | EarlyStop>}
+ */
+async function runReview(kind, input, pin, send) {
+  const blocked = unavailable();
+  if (blocked) return { text: blocked, reason: "Codex is not available" };
+
+  const { mode, capMs, verb } = runPlan(kind, input);
+  const tree = resolveTree(input);
+  if ("error" in tree) return { text: tree.error, reason: "the folder to review is wrong" };
+  const runId = `codex-${Date.now()}`;
+  relay(send, "start", `${mode}${input.base ? ` vs ${input.base}` : ""}`, runId);
+
+  /** @type {{ code: number, stdout: string, stderr: string }} */
+  let run;
+  try {
+    run = await runCompanion(companionArgs(mode, input, tree.dir, pin?.slices), send, runId, {
+      cwd: tree.dir,
+      capMs,
+      verb,
+    });
+  } catch (err) {
+    readiness = null;
+    const msg = err instanceof Error ? err.message : String(err);
+    relay(send, "done", msg, runId);
+    return {
+      text:
+        `Codex review did not complete: ${msg} This is a BROKEN TOOL, not a clean review — ` +
+        "read it, surface it to the human with the likely fix (`codex login`, or " +
+        "`npm run codex:check`), and do not re-dispatch until the cause is confirmed fixed.",
+      reason: "Codex crashed",
+    };
+  }
+
+  const payload = readPayload(run.stdout);
+  if (!payload) {
+    readiness = null;
+    relay(send, "done", `exited ${run.code} with no JSON`, runId);
+    const detail = (run.stderr || run.stdout).trim().slice(0, 800);
+    return {
+      text:
+        `Codex exited ${run.code} without JSON output. This is a BROKEN TOOL, not a review — ` +
+        `surface it to the human.\n${detail}`,
+      reason: "Codex returned no result",
+    };
+  }
+  if (run.code !== 0) readiness = null;
+
+  let file;
+  try {
+    file = parkFullReview(mode, payload);
+  } catch (err) {
+    relay(send, "done", errText(err), runId);
+    throw err;
+  }
+  relay(send, "done", `${mode} finished (exit ${run.code})`, runId);
+  return [
+    degradedPrefix(run),
+    `tree: ${tree.label}`,
+    receiptBody(mode, payload, file),
+    ...traceLines(payload),
+    designAttackNote(mode, pin, run.code, payload.rawOutput ?? "", file),
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
 /** Build the Codex review tool. @param {Send} send */
 export function makeCodexTool(send) {
   return tool(
@@ -508,59 +601,10 @@ export function makeCodexTool(send) {
       const pin = fieldRefusal(kind, input) ?? attackStart(input);
       if (typeof pin === "string") return ok(pin);
       try {
-        const blocked = unavailable();
-        if (blocked) return ok(blocked);
-
-        const { mode, capMs, verb } = runPlan(kind, input);
-        const tree = resolveTree(input);
-        if ("error" in tree) return ok(tree.error);
-        const runId = `codex-${Date.now()}`;
-        relay(send, "start", `${mode}${input.base ? ` vs ${input.base}` : ""}`, runId);
-
-        /** @type {{ code: number, stdout: string, stderr: string }} */
-        let run;
-        try {
-          run = await runCompanion(companionArgs(mode, input, tree.dir, pin?.slices), send, runId, {
-            cwd: tree.dir,
-            capMs,
-            verb,
-          });
-        } catch (err) {
-          readiness = null;
-          const msg = err instanceof Error ? err.message : String(err);
-          relay(send, "done", msg, runId);
-          return ok(
-            `Codex review did not complete: ${msg} This is a BROKEN TOOL, not a clean review — ` +
-              "read it, surface it to the human with the likely fix (`codex login`, or " +
-              "`npm run codex:check`), and do not re-dispatch until the cause is confirmed fixed.",
-          );
-        }
-
-        const payload = readPayload(run.stdout);
-        if (!payload) {
-          readiness = null;
-          relay(send, "done", `exited ${run.code} with no JSON`, runId);
-          const detail = (run.stderr || run.stdout).trim().slice(0, 800);
-          return ok(
-            `Codex exited ${run.code} without JSON output. This is a BROKEN TOOL, not a review — ` +
-              `surface it to the human.\n${detail}`,
-          );
-        }
-        if (run.code !== 0) readiness = null;
-
-        const file = parkFullReview(mode, payload);
-        relay(send, "done", `${mode} finished (exit ${run.code})`, runId);
-        return ok(
-          [
-            degradedPrefix(run),
-            `tree: ${tree.label}`,
-            receiptBody(mode, payload, file),
-            ...traceLines(payload),
-            designAttackNote(mode, pin, run.code, payload.rawOutput ?? "", file),
-          ]
-            .filter(Boolean)
-            .join("\n"),
-        );
+        const out = await runReview(kind, input, pin, send).catch(failedRun);
+        if (typeof out === "string") return ok(out);
+        // Every early stop comes through here, so a design attack's "NOT saved" line is never lost.
+        return ok([out.text, notSavedLine(pin, out.reason)].filter(Boolean).join("\n"));
       } finally {
         attackEnd(pin);
       }

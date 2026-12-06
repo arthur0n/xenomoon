@@ -5,6 +5,7 @@
 // sub-agents survive. This module holds the logger/inbox/waitFor primitives plus the
 // detach/grace/teardown machinery and the re-attach hooks. It imports no VALUES from session.js
 // (only the SessionState type, which is erased), so there is no runtime import cycle.
+import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import path from "node:path";
 import { LOG_DIR } from "./config.js";
@@ -164,6 +165,10 @@ export function removePending(target, id) {
   if (target.pending.delete(id)) target.activitySeq = nextActivity();
 }
 
+/** This server process's mark, made once at module load: every card message carries it as `boot`,
+ * so a browser can tell a card of this run from a card of an earlier run with the same id (#115). */
+export const BOOT = randomUUID();
+
 /** @param {(obj: OutMsg) => void} send @param {PendingHolder} target @returns {WaitFor} */
 export function makeWaitFor(send, target) {
   let nextId = 1;
@@ -171,7 +176,7 @@ export function makeWaitFor(send, target) {
     const id = nextId++;
     // Keep the exact wire message: a client that re-attaches (or fully reloads) after the card
     // was raised gets it replayed (replayPending), so an open approval survives a disconnect.
-    const msg = { type, id, ...payload };
+    const msg = { type, id, ...payload, boot: BOOT };
     send(msg);
     return new Promise((resolve) => {
       addPending(target, id, { type, resolve, msg });

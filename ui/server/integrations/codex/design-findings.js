@@ -1,7 +1,7 @@
-// Format parsed (ui/server/mcp-tools/codex-tool.js, LADDER_AND_OUTPUT shared by audit + design attack):
-//   :113 "Output — markdown, findings ordered P0 first, one block each:"
-//   :114 "## [P0] <one-line title>"   (then :115-118 "- where:" / "- what:" / "- why:" / "- fix:")
-//   :120 "End with exactly one line: TOTAL: <n> findings (<a> P0, <b> P1, <c> P2, <d> P3)"
+// Format parsed (ui/server/mcp-tools/codex-prompts.js, LADDER_AND_OUTPUT shared by audit + design attack):
+//   :22 "Output — markdown, findings ordered P0 first, one block each:"
+//   :23 "## [P0] <one-line title>"   (then :24-27 "- where:" / "- what:" / "- why:" / "- fix:")
+//   :29 "End with exactly one line: TOTAL: <n> findings (<a> P0, <b> P1, <c> P2, <d> P3)"
 // Pure: no disk, no config, no process. A missing or broken result is an error, never "no findings".
 
 /** @typedef {import("../../../lib/types.js").DesignFinding} DesignFinding */
@@ -111,15 +111,11 @@ function readBlocks(body, fenced) {
   return { findings };
 }
 
-/**
- * Read the prose Codex returned for a design attack into its findings.
- * @param {string} prose
- * @returns {{ findings: DesignFinding[] } | { error: string }}
- */
-export function parseDesignFindings(prose) {
-  if (typeof prose !== "string" || prose.trim() === "") {
-    return { error: "expected the Codex design-attack text; found an empty result" };
-  }
+/** Fences, the TOTAL trailer, the finding blocks, and the trailer's counts checked against the
+ * blocks. Shared by both readers below, so the TOTAL line is read in one place only.
+ * @param {string} prose a non-empty string
+ * @returns {{ findings: DesignFinding[], line: string, total: number, counts: Record<Severity, number> } | { error: string }} */
+function readFindings(prose) {
   const lines = prose.replace(/\r\n?/g, "\n").split("\n");
   const fence = fencedLines(lines);
   if ("error" in fence) return fence;
@@ -141,5 +137,33 @@ export function parseDesignFindings(prose) {
       error: `expected ${countsText(total.counts)} (TOTAL line); found ${countsText(found)}`,
     };
   }
-  return { findings };
+  const line = (lines[total.at] ?? "").trim();
+  return { findings, line, total: total.total, counts: total.counts };
+}
+
+/**
+ * The one strict reader of Codex's TOTAL line, for the design attack and the audit alike: the
+ * line's shape, and its total and per-severity counts against the `## [P0..P3]` finding blocks.
+ * @param {string} prose
+ * @returns {{ line: string, total: number, counts: Record<Severity, number> } | { error: string }}
+ */
+export function readFindingsTotal(prose) {
+  if (typeof prose !== "string" || prose.trim() === "") {
+    return { error: "expected Codex's review text; found an empty result" };
+  }
+  const r = readFindings(prose);
+  return "error" in r ? r : { line: r.line, total: r.total, counts: r.counts };
+}
+
+/**
+ * Read the prose Codex returned for a design attack into its findings.
+ * @param {string} prose
+ * @returns {{ findings: DesignFinding[] } | { error: string }}
+ */
+export function parseDesignFindings(prose) {
+  if (typeof prose !== "string" || prose.trim() === "") {
+    return { error: "expected the Codex design-attack text; found an empty result" };
+  }
+  const r = readFindings(prose);
+  return "error" in r ? r : { findings: r.findings };
 }

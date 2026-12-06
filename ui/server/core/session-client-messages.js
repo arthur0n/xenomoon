@@ -223,9 +223,11 @@ export function handleClientMessage(raw, { log, send, inbox, holder, session }) 
     handleUserInput(msg, { send, inbox, holder, session });
   } else if (msg.type === "reply") {
     // Removal goes through removePending so a browser reply stamps activity (status endpoint, #60);
-    // an unknown id resolves nothing and changes nothing.
+    // an unknown id resolves nothing and changes nothing. Ids restart from 1 after a server
+    // restart, so the reply must also carry the boot of the card it answers: a reply queued on a
+    // card from an earlier boot never resolves a new request under the same id.
     const entry = holder.pending.get(msg.id);
-    if (entry) {
+    if (entry && typeof msg.boot === "string" && msg.boot === entry.msg.boot) {
       entry.resolve(msg.payload);
       removePending(holder, msg.id);
     }

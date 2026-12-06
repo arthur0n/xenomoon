@@ -28,7 +28,8 @@ import { DESIGN_TOOL, PROJECT_DIR } from "../core/config.js";
 /** @typedef {import("../../lib/types.js").WaitFor} WaitFor */
 /** @typedef {import("../features/tasks/design-record.js").Design} Design */
 /** @typedef {{ content: { type: "text", text: string }[], isError?: true }} Result */
-/** @typedef {{ id: string, wrong: string, happens: string, suggests: string }} FindingInput */
+/** @typedef {import("../../lib/types.js").FindingView} FindingView */
+/** @typedef {{ id: string, wrong: string, happens: string, suggests: string, view: FindingView["view"], why: string }} FindingInput */
 /** @typedef {import("../features/tasks/design-publish.js").PublishResult} PublishResult */
 /** @typedef {(input: { issue: string, flow: FlowState }) => PublishResult} Publisher */
 
@@ -277,14 +278,20 @@ function findingsMismatch(saved, given) {
   const blank = rows
     .filter((f) => !clean(f?.wrong) || !clean(f?.happens) || !clean(f?.suggests))
     .map((f) => String(f?.id ?? ""));
+  const noView = rows
+    .filter((f) => f?.view !== "agree" && f?.view !== "disagree")
+    .map((f) => String(f?.id ?? ""));
+  const noWhy = rows.filter((f) => !clean(f?.why)).map((f) => String(f?.id ?? ""));
   const parts = [
     missing.length ? `missing: ${list(missing)}` : "",
     unknown.length ? `not in the saved attack: ${list(unknown)}` : "",
     twice.length ? `sent more than once: ${list(twice)}` : "",
     blank.length ? `a blank sentence in: ${list(blank)}` : "",
+    noView.length ? `no view "agree" or "disagree" in: ${list(noView)}` : "",
+    noWhy.length ? `a blank why in: ${list(noWhy)}` : "",
   ].filter(Boolean);
   if (parts.length === 0) return undefined;
-  return `findings refused: ${parts.join("; ")}. Send each finding of the saved attack (${list(ids)}) once, with three plain sentences: wrong, happens, suggests.`;
+  return `findings refused: ${parts.join("; ")}. Send each finding of the saved attack (${list(ids)}) once, with three plain sentences (wrong, happens, suggests) and your view: "agree" or "disagree" with one sentence why.`;
 }
 
 /**
@@ -317,23 +324,30 @@ async function showFindings(waitFor, agent, { issue, title, findings }) {
         happens: clean(g.happens),
         suggests: clean(g.suggests),
         original: f.text,
+        view: g.view,
+        why: clean(g.why),
       };
     }),
   };
+  /** @type {Record<string, FindingView>} */
+  const views = {};
+  for (const f of input.findings) views[f.id] = { view: f.view, why: f.why };
   const stamp = designStamp(at.flow);
   return oneScreen(
     at.key,
     "findings",
     () => waitFor("design", { input, agent }),
-    (reply) => findingsReply(at.key, attack.findings, reply, stamp),
+    (reply) => findingsReply(at.key, attack.findings, reply, stamp, views),
   );
 }
 
 /**
  * The owner's reply on the findings screen. Writes only on a complete answer.
  * @param {string} key @param {DesignFinding[]} saved @param {Reply | undefined} reply
- * @param {string} stamp the record's designStamp when shown @returns {Result} */
-function findingsReply(key, saved, reply, stamp) {
+ * @param {string} stamp the record's designStamp when shown
+ * @param {Record<string, FindingView>} views the agent's view of each finding, by id
+ * @returns {Result} */
+function findingsReply(key, saved, reply, stamp, views) {
   if (reply?.cancelled)
     return ok(
       `The owner closed the screen: the findings on #${key} are NOT answered. Show them again when he is back.`,
@@ -347,13 +361,15 @@ function findingsReply(key, saved, reply, stamp) {
       `The answer on the findings of #${key} was incomplete (every finding needs "change" or "leave"): nothing was written. Show the screen again.`,
     );
   const now = new Date().toISOString();
-  const res = writeIfUnchanged(key, stamp, (flow) => answerFindings(flow, given, now));
+  const res = writeIfUnchanged(key, stamp, (flow) => answerFindings(flow, given, now, views));
   if ("error" in res) return refuse(res.error);
   const change = ids.filter((id) => given[id] === "change");
   const leave = ids.filter((id) => given[id] === "leave");
   const words = change.length ? ` His words: ${changeText(reply) || "(none)"}` : "";
+  const against = ids.filter((id) => (views[id]?.view === "agree") === (given[id] === "leave"));
+  const differ = against.length ? ` Against your view: ${list(against)}.` : "";
   return ok(
-    `The owner answered the findings on #${key}. To change: ${list(change)}.${words} Left: ${list(leave)}. ${readyLine(res.state)}`,
+    `The owner answered the findings on #${key}. To change: ${list(change)}.${words} Left: ${list(leave)}.${differ} ${readyLine(res.state)}`,
   );
 }
 
@@ -388,8 +404,10 @@ const DESCRIPTION =
   "approval. The owner's approval is written by this tool only. " +
   'op "findings": after the Codex design attack is saved, send each saved finding id once with ' +
   "three plain sentences (wrong: what is wrong; happens: what happens because of it; suggests: " +
-  'what Codex suggests). The owner answers "change" or "leave" per finding and this tool writes ' +
-  "his answers. " +
+  'what Codex suggests) and your view of it (view: "agree" or "disagree"; why: one sentence), ' +
+  "shown under the finding; a finding without a view or a why is refused. The owner answers " +
+  '"change" or "leave" per finding and this tool writes his answers with your views; the reply ' +
+  "names the findings he answered against your view. " +
   'op "publish": writes the Design and Plan comments on the issue again from the saved approved ' +
   "Design (they are written on every approval; use it when that write failed). No screen.";
 
@@ -433,6 +451,10 @@ export function makeDesignTool(waitFor, log, callers, publish = defaultPublish) 
             wrong: z.string().describe("What is wrong, one plain sentence"),
             happens: z.string().describe("What happens because of it, one plain sentence"),
             suggests: z.string().describe("What Codex suggests, one plain sentence"),
+            view: z
+              .enum(["agree", "disagree"])
+              .describe("Your view of the finding: agree (change the Design) or disagree"),
+            why: z.string().describe("Why you agree or disagree, one plain sentence"),
           }),
         )
         .optional()

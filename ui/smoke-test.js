@@ -56,7 +56,7 @@ function handleForm(m) {
               : "smoke";
     console.log("[form]", f.id, "→", JSON.stringify(values[f.id]));
   }
-  send({ type: "reply", id: m.id, payload: { values } });
+  send({ type: "reply", id: m.id, boot: m.boot, payload: { values } });
 }
 
 /** @param {Extract<ServerMsg, { type: "ask" }>} m */
@@ -69,7 +69,7 @@ function handleAsk(m) {
     answers[q.question] = typeof first === "string" ? first : (first?.label ?? "yes");
     console.log("[ask]", q.question, "→", answers[q.question]);
   }
-  send({ type: "reply", id: m.id, payload: { answers } });
+  send({ type: "reply", id: m.id, boot: m.boot, payload: { answers } });
 }
 
 ws.on("message", (data) => {
@@ -79,7 +79,7 @@ ws.on("message", (data) => {
   else if (m.type === "event") handleEvent(m.message);
   else if (m.type === "permission") {
     console.log("[permission]", m.toolName, "→ allowing");
-    send({ type: "reply", id: m.id, payload: { allow: true } });
+    send({ type: "reply", id: m.id, boot: m.boot, payload: { allow: true } });
   } else if (m.type === "form") handleForm(m);
   else if (m.type === "ask") handleAsk(m);
 });

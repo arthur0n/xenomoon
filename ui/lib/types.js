@@ -152,8 +152,10 @@
  * @property {string} at - ISO timestamp of the attack
  * @property {string} [file] - path of Codex's full text
  * @property {DesignFinding[]} findings - may be empty
- * @property {Record<string, { answer: "change" | "leave", at: string }>} answers - the owner's answer per finding id
+ * @property {Record<string, { answer: "change" | "leave", at: string, view?: "agree" | "disagree", why?: string }>} answers - the owner's answer per finding id; `view` and `why` are the agent's view of the finding, saved with the answer (absent on a record from before views)
  */
+/** The agent's view of one finding: agree or disagree, and one sentence why.
+ * @typedef {{ view: "agree" | "disagree", why: string }} FindingView */
 
 /**
  * A task in the right-rail board, persisted to <project>/.xenomoon/tasks.json.
@@ -237,7 +239,7 @@
  * fills the data.
  * @typedef {(
  *   | { screen: "design", issue: number | string, title: string, lines: Array<{ id: string, label: string, text: string }>, slices: Array<{ n: number, title: string, text: string, together?: number[] }>, loss: boolean }
- *   | { screen: "findings", issue: number | string, title: string, findings: Array<{ id: string, serious: "must fix" | "should fix" | "small", wrong: string, happens: string, suggests: string, original: string }> }
+ *   | { screen: "findings", issue: number | string, title: string, findings: Array<{ id: string, serious: "must fix" | "should fix" | "small", wrong: string, happens: string, suggests: string, original: string, view: FindingView["view"], why: string }> }
  * )} DesignScreen */
 /** The owner's answer on a DesignScreen, sent as `payload.values` of a reply. Screen "design": one
  * answer per slice (key "1" when there is one slice); screen "findings": one per finding id.
@@ -247,7 +249,7 @@
  * )} DesignAnswer */
 /** Server -> browser: draw the Design screen. Joins the ServerMsg union with the websocket/reducer
  * wiring (eslint's exhaustive-switch rule needs a "design" case there the moment it does).
- * @typedef {{ type: "design", id: number, input: DesignScreen, agent?: string }} DesignMsg */
+ * @typedef {{ type: "design", id: number, boot: string, input: DesignScreen, agent?: string }} DesignMsg */
 /** A chat item; `cid` is the client turn id of a typed user turn that carried one.
  * @typedef {{ role: "user" | "assistant", text: string, cid?: string }} HistoryItem */
 /** Server -> browser: the typed user turn with this client turn id was accepted and queued.
@@ -261,9 +263,9 @@
  * @typedef {(
  *   | { type: "status", text: string }
  *   | { type: "event", message: SdkEvent }
- *   | { type: "ask", id: number, input: { questions?: Question[] }, agent?: string }
- *   | { type: "form", id: number, input: FormSpec, agent?: string }
- *   | { type: "permission", id: number, toolName: string, input: ToolInput, agent?: string, reason?: string }
+ *   | { type: "ask", id: number, boot: string, input: { questions?: Question[] }, agent?: string }
+ *   | { type: "form", id: number, boot: string, input: FormSpec, agent?: string }
+ *   | { type: "permission", id: number, boot: string, toolName: string, input: ToolInput, agent?: string, reason?: string }
  *   | { type: "policy", value: string }
  *   | { type: "history", items?: HistoryItem[] }
  *   | { type: "tasks", tasks: Task[] }
@@ -293,7 +295,7 @@
 /** Browser -> server messages.
  * @typedef {(
  *   | { type: "user_input", text: string, images?: Array<{ media_type: string, data: string }>, cid?: string }
- *   | { type: "reply", id: number, payload: Reply }
+ *   | { type: "reply", id: number, boot: string, payload: Reply }
  *   | { type: "policy", value: string }
  *   | { type: "task_update", op: "update" | "remove", id: string, status?: string, answer?: string }
  *   | { type: "promotion_decide", id: string, decision: "approved" | "rejected" }

@@ -19,6 +19,8 @@ import {
   FRAMEWORK_MERGE_DENY,
   isRawIssueWrite,
   rawIssueWriteDeny,
+  isWorktreeAdd,
+  WORKTREE_ADD_DENY,
 } from "../../lib/consequential.js";
 import { frameworkRepo, mergesFrameworkAt } from "../../lib/framework-remote.js";
 import {
@@ -322,9 +324,7 @@ export function classifyConsequential(cmd, policy, agent) {
   /** @type {string[]} */ const questions = [];
   /** @type {string[]} */ const kinds = [];
   const isSubagent = agent !== "main";
-  // A raw issue write: refused for every agent (main and sub-agents alike), issuekit named.
-  const issueWrite = isRawIssueWrite(cmd);
-  if (issueWrite) denials.push(rawIssueWriteDeny(issueWrite, ISSUEKIT));
+  const worktreeAdd = everyAgentDenials(cmd, denials);
   // The way of working (`.xenomoon/settings.json` `waysOfWorking`), read once per classification:
   // it draws the routine line for both push (lands on main?) and branch creation (sanctioned?).
   const doctrine = readBranchModel(PROJECT_DIR);
@@ -396,10 +396,24 @@ export function classifyConsequential(cmd, policy, agent) {
   // project-defined script, and a command that will be refused anyway must not run it.
   if (!pushDenied) migrationQuestion(cmd, policy, kinds, questions);
 
-  branchCreateQuestion(cmd, policy, doctrine, kinds, questions);
+  // A worktree add is refused outright, so it never reaches the branch-creation question.
+  if (!worktreeAdd) branchCreateQuestion(cmd, policy, doctrine, kinds, questions);
 
   // Denials win: nothing runs, so the questions are moot.
   return { denials, questions, kinds };
+}
+
+/** The denials that hold for EVERY agent (main loop and sub-agents alike), each naming the
+ * issuekit verb that does the job: a raw issue write, and a hand-typed `git worktree add`
+ * (`issuekit worktree <N>` is the only way to make one). Split out to keep the classifier under
+ * the complexity cap.
+ * @param {string} cmd @param {string[]} denials @returns {boolean} true when it is a worktree add */
+function everyAgentDenials(cmd, denials) {
+  const issueWrite = isRawIssueWrite(cmd);
+  if (issueWrite) denials.push(rawIssueWriteDeny(issueWrite, ISSUEKIT));
+  const worktreeAdd = isWorktreeAdd(cmd);
+  if (worktreeAdd) denials.push(WORKTREE_ADD_DENY);
+  return worktreeAdd;
 }
 
 /** The branch-creation question — asked only for DEVIATIONS. The way of working is the standing

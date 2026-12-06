@@ -1,0 +1,205 @@
+// issuekit worktree <N>: where the work on issue N is built. Built in worktrees → a sibling
+// worktree of the MAIN checkout on a new issue branch at origin/<base>'s freshly fetched sha;
+// `--branch <existing>` → the same place on an existing branch; otherwise the main checkout, when
+// it is clean and not behind — on a new issue branch there when the way works on branches (a
+// pull-request way with `worktree: false`), on main under push-to-main. Never stashes, resets or
+// pulls; the only switch is that new issue branch, made from a clean, current main checkout.
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { ghNode, resolveRepo, maybeSwitchUser, plumbMark, str } from "./issuekit-lib.js";
+import { waysHere, prTarget, noWay, issueBranchName } from "./issuekit-plumb.js";
+import { checkoutState, gitRunIn } from "./issuekit-checkout.js";
+import { waysUseBranches } from "../../lib/ways-of-working.js";
+
+/** @typedef {import("./issuekit-lib.js").Flags} Flags */
+/** @typedef {ReturnType<typeof gitRunIn>} GitRun */
+
+/**
+ * The main worktree of the repo `cwd` is in, also from inside a linked worktree: the first record
+ * of `git worktree list --porcelain -z` (git-worktree(1) `list`: "The main worktree is listed
+ * first"). A bare repository has no main checkout — `git rev-parse --is-bare-repository` says
+ * "true" there, and from a linked worktree of a bare repo the first record carries the `bare`
+ * attribute (git-worktree(1) "Porcelain Format") — so both refuse; nothing is ever made in a
+ * folder derived from the common git dir. @param {string} cwd @returns {string} */
+export function mainCheckout(cwd) {
+  const git_ = gitRunIn(cwd);
+  const bare = git_(["rev-parse", "--is-bare-repository"]);
+  if (bare.status !== 0) throw new Error(`worktree: not in a git repository (${bare.err || bare.out})`); // prettier-ignore
+  const refuse = "worktree: a bare repository has no main checkout to build from; nothing made";
+  if (bare.out.trim() === "true") throw new Error(refuse);
+  const list = git_(["worktree", "list", "--porcelain", "-z"]);
+  if (list.status !== 0) throw new Error(`worktree: git worktree list: ${list.err || `exit ${list.status}`}`); // prettier-ignore
+  const fields = list.out.split("\0");
+  const first = fields.slice(0, Math.max(0, fields.indexOf("")));
+  if (first.includes("bare")) throw new Error(refuse);
+  const head = first[0] ?? "";
+  if (!head.startsWith("worktree ")) throw new Error(`worktree: git worktree list gave no main worktree`); // prettier-ignore
+  return head.slice("worktree ".length);
+}
+
+/** The sibling worktree path of issue `num`: `<parent of main>/<basename of main>-<num>`.
+ * @param {string} main @param {string | number} num @returns {string} */
+export function worktreePath(main, num) {
+  return path.join(path.dirname(main), `${path.basename(main)}-${num}`);
+}
+
+/** Run git in the main checkout; a failure throws with git's own words.
+ * @param {GitRun} git_ @param {string[]} args @returns {string} */
+function gitOrThrow(git_, args) {
+  const r = git_(args);
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.err || r.out || `exit ${r.status}`}`); // prettier-ignore
+  return r.out.trim();
+}
+
+/** Does a local branch `name` exist? @param {GitRun} git_ @param {string} name */
+const hasLocal = (git_, name) =>
+  git_(["rev-parse", "--verify", "--quiet", `refs/heads/${name}`]).status === 0;
+
+/** Does origin have branch `name`? ls-remote exit 0 = yes, 2 = no, anything else throws.
+ * @param {GitRun} git_ @param {string} name @returns {boolean} */
+function hasRemote(git_, name) {
+  const r = git_(["ls-remote", "--exit-code", "--heads", "origin", name]);
+  if (r.status === 0) return true;
+  if (r.status === 2) return false;
+  throw new Error(`worktree: could not ask origin for ${name} (${r.err || `exit ${r.status}`})`);
+}
+
+/** The main checkout's uncommitted entries as indented lines. @param {string[]} dirty */
+const entries = (dirty) => dirty.map((d) => `  ${d}`).join("\n");
+
+/** The fetched base, pinned: origin/<base>'s sha from the ONE fetch of checkoutState (explicit
+ * refspec, so a narrowed `remote.origin.fetch` cannot leave it stale). Throws when origin has no
+ * such branch or the fetch failed. @param {GitRun} git_ @param {string} base */
+function pinnedBase(git_, base) {
+  const state = checkoutState("origin", base, git_, { pin: true });
+  if (state.fetchError) throw new Error(`worktree: nothing made — ${state.fetchError}`);
+  if (state.absent || !state.sha) throw new Error(`worktree: nothing made — origin has no branch ${base}`); // prettier-ignore
+  return { ...state, sha: state.sha };
+}
+
+/** Refuse when the issue branch exists, locally or on origin. @param {GitRun} git_
+ * @param {string} name @param {string | number} num */
+function refuseExisting(git_, name, num) {
+  if (hasLocal(git_, name) || hasRemote(git_, name))
+    throw new Error(`worktree: branch ${name} already exists; nothing made. Check it out with: issuekit worktree ${num} --branch ${name}`); // prettier-ignore
+}
+
+/** The issue branch name from the issue title. @param {string | number} num @param {Flags} flags */
+function issueName(num, flags) {
+  const issue = ghNode(["issue", "view", String(num), "-R", resolveRepo(flags), "--json", "title"]);
+  return issueBranchName(num, issue.title ?? "", flags);
+}
+
+/** Behaviour 1: a new issue branch at the pinned origin/<base> sha in the sibling worktree.
+ * @param {string | number} num @param {Flags} flags @param {string} main @param {string} base */
+function newWorktree(num, flags, main, base) {
+  const git_ = gitRunIn(main);
+  const target = worktreePath(main, num);
+  const name = issueName(num, flags);
+  const state = pinnedBase(git_, base);
+  if (existsSync(target))
+    throw new Error(`worktree: ${target} already exists; nothing made. For an existing branch: issuekit worktree ${num} --branch ${name}`); // prettier-ignore
+  refuseExisting(git_, name, num);
+  gitOrThrow(git_, ["worktree", "add", "-b", name, target, state.sha]);
+  plumbMark("worktree");
+  console.log(`worktree: ${target}`);
+  console.log(`branch ✓ ${name}  (from origin/${base} @ ${state.sha})`);
+  if (state.dirty.length)
+    console.log(`FYI — the main checkout ${main} has uncommitted entries (not touched):\n${entries(state.dirty)}`); // prettier-ignore
+}
+
+/** Behaviour 2: an existing branch in the sibling worktree, for git surgery.
+ * @param {string | number} num @param {string} branch @param {string} main */
+function existingWorktree(num, branch, main) {
+  const git_ = gitRunIn(main);
+  const target = worktreePath(main, num);
+  if (existsSync(target)) throw new Error(`worktree: ${target} already exists; nothing made`);
+  const local = hasLocal(git_, branch);
+  const fetch = git_(["fetch", "origin", branch]);
+  if (fetch.status !== 0 && !local)
+    throw new Error(`worktree: nothing made — could not fetch origin/${branch} (${fetch.err.trim() || `exit ${fetch.status}`})`); // prettier-ignore
+  const args = local
+    ? ["worktree", "add", target, branch]
+    : ["worktree", "add", "-b", branch, target, `origin/${branch}`];
+  gitOrThrow(git_, args);
+  plumbMark("worktree");
+  console.log(`worktree: ${target}`);
+  console.log(`branch ✓ ${branch}  (${local ? "the local branch" : `from origin/${branch}`} @ ${gitOrThrow(git_, ["rev-parse", "--short", branch])})`); // prettier-ignore
+}
+
+/** Before the issue branch is cut in the main checkout: HEAD attached to `refs/heads/<base>` and
+ * exactly the pinned sha (not ahead, not behind). Returns why not, with what to do, or "".
+ * @param {GitRun} git_ @param {string | number} num @param {string} base @param {string} sha
+ * @param {number} ahead @param {number} behind HEAD against origin/<base> (checkoutState); behind
+ * is left to the caller's pull --ff-only stop */
+function headAtBase(git_, num, base, sha, ahead, behind) {
+  const sym = git_(["symbolic-ref", "-q", "HEAD"]);
+  const ref = sym.status === 0 ? sym.out.trim() : "";
+  if (!ref) return `HEAD is detached; switch to ${base} first (git switch ${base})`;
+  if (ref !== `refs/heads/${base}`) {
+    const on = ref.replace(/^refs\/heads\//, "");
+    return `HEAD is on ${on}, not ${base}; finish or publish that issue, then git switch ${base}; or build issue ${num} on an existing branch in its own worktree: issuekit worktree ${num} --branch <branch>`; // prettier-ignore
+  }
+  if (ahead > 0) return `${base} has ${ahead} local commit(s) not on origin/${base}; publish or drop them first`; // prettier-ignore
+  const head = git_(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
+  if (!behind && (head.status !== 0 || head.out.trim() !== sha))
+    return `HEAD is not origin/${base} @ ${sha}; bring ${base} level with origin/${base} first`; // prettier-ignore
+  return "";
+}
+
+/** A way on branches, before the issue branch is cut in the main checkout: the branch must not
+ * exist and HEAD must sit on the pinned base; else throw, nothing changed.
+ * @param {GitRun} git_ @param {{ num: string | number, name: string, main: string, base: string,
+ *   sha: string, ahead: number | null, behind: number | null }} s */
+function branchReady(git_, s) {
+  refuseExisting(git_, s.name, s.num);
+  const where = headAtBase(git_, s.num, s.base, s.sha, s.ahead ?? 0, s.behind ?? 0);
+  if (where) throw new Error(`worktree: not ready to build in ${s.main} — ${where}; nothing changed`); // prettier-ignore
+}
+
+/** Behaviour 3: no worktrees — the main checkout, when clean and not behind the pinned
+ * origin/<base>. A way that works on branches gets its issue branch there, at the pinned sha
+ * (`git switch -c`); push-to-main makes no branch.
+ * @param {string | number} num @param {Flags} flags @param {string} main @param {string} base
+ * @param {boolean} branches */
+function mainCheckoutReady(num, flags, main, base, branches) {
+  const git_ = gitRunIn(main);
+  const name = branches ? issueName(num, flags) : "";
+  const state = branches ? pinnedBase(git_, base) : checkoutState("origin", base, git_);
+  if (state.fetchError) throw new Error(`worktree: ${state.fetchError}`);
+  if (branches && state.sha) branchReady(git_, { num, name, main, base, ...state, sha: state.sha });
+  const stops = [];
+  if (state.dirty.length) stops.push(`the main checkout has uncommitted entries:\n${entries(state.dirty)}`); // prettier-ignore
+  if ((state.behind ?? 0) > 0)
+    stops.push(`it is ${state.behind} commit(s) behind origin/${base}; bring it up to date: git -C ${main} pull --ff-only`); // prettier-ignore
+  if (stops.length)
+    throw new Error(`worktree: not ready to build in ${main} — ${stops.join("\n")}`);
+  if (branches && state.sha) {
+    gitOrThrow(git_, ["switch", "-c", name, state.sha]);
+    plumbMark("worktree");
+    console.log(`branch: ${name}  (from origin/${base} @ ${state.sha})`);
+  }
+  console.log(`build in the main checkout: ${main}`);
+}
+
+/** @param {string[]} pos @param {Flags} flags */
+export function cmdWorktree(pos, flags) {
+  maybeSwitchUser(flags);
+  const num = pos[0] ?? "";
+  if (!/^\d+$/.test(num))
+    throw new Error("worktree usage: worktree <issue#> [--branch <existing>] [--base B] [--prefix p]"); // prettier-ignore
+  const main = mainCheckout(process.cwd());
+  const branch = str(flags.branch);
+  if (branch) {
+    existingWorktree(num, branch, main);
+    return;
+  }
+  const ways = waysHere();
+  if (!ways) throw new Error(`worktree: ${noWay()}.`);
+  const base = prTarget(flags, ways);
+  if (ways.worktrees) newWorktree(num, flags, main, base);
+  else {
+    const branches = waysUseBranches({ way: ways.model, main: ways.prod, goLive: "none" });
+    mainCheckoutReady(num, flags, main, base, branches);
+  }
+}

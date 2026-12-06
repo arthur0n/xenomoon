@@ -16,6 +16,8 @@ import { parseJSON } from "./json.js";
 import { projectSettingsFile } from "./project-paths.js";
 import {
   SETUP_QUESTIONS,
+  WAYS,
+  builtInWorktrees,
   developDefault,
   howFarOptions,
   installMain,
@@ -24,6 +26,7 @@ import {
   proposeWays,
   readWaysOfWorking,
   sessionText,
+  waysUseBranches,
   writeWaysOfWorking,
 } from "./ways-of-working.js";
 
@@ -364,4 +367,45 @@ test("installMain: an unverified main is never a guess — only an answer naming
 
 test("proposeWays: an unknown main (null) records nothing, never a guessed main", () => {
   assert.equal(proposeWays({ way: "push-to-main", branch: null, deployWorkflows: [] }), null);
+});
+
+test("ways: every entry carries branches, WAYS and the setup options follow the entries in order", () => {
+  const options = SETUP_QUESTIONS.way.options;
+  assert.deepEqual(
+    options.map((o) => [o.id, o.branches]),
+    [
+      ["push-to-main", false],
+      ["pr-into-main", true],
+      ["pr-into-develop", true],
+    ],
+  );
+  assert.deepEqual([...WAYS], ["push-to-main", "pr-into-main", "pr-into-develop"]);
+  assert.deepEqual(
+    options.map((o) => o.id),
+    [...WAYS],
+  );
+});
+
+test("parse: worktree false is kept; true, the string false or null is refused as null; absent stays absent", () => {
+  assert.deepEqual(parseWaysOfWorking({ ...PIM, worktree: false }), { ...PIM, worktree: false });
+  assert.deepEqual(parseWaysOfWorking({ ...PID, worktree: false }), { ...PID, worktree: false });
+  for (const bad of [true, "false", null]) {
+    assert.equal(parseWaysOfWorking({ ...PIM, worktree: bad }), null);
+    assert.equal(parseWaysOfWorking({ ...PTM, worktree: bad }), null);
+  }
+  assert.equal("worktree" in (parseWaysOfWorking(PIM) ?? {}), false);
+});
+
+test("waysUseBranches and builtInWorktrees: per way, worktree false only turns worktrees off, null is false", () => {
+  assert.equal(waysUseBranches(PTM), false);
+  assert.equal(waysUseBranches(PIM), true);
+  assert.equal(waysUseBranches(PID), true);
+  assert.equal(waysUseBranches(null), false);
+  assert.equal(builtInWorktrees(PTM), false);
+  assert.equal(builtInWorktrees({ ...PTM, worktree: false }), false);
+  assert.equal(builtInWorktrees(PIM), true);
+  assert.equal(builtInWorktrees(PID), true);
+  assert.equal(builtInWorktrees({ ...PIM, worktree: false }), false);
+  assert.equal(builtInWorktrees({ ...PID, worktree: false }), false);
+  assert.equal(builtInWorktrees(null), false);
 });

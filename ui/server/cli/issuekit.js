@@ -23,6 +23,7 @@ import {
 import { cmdNew, cmdPatch, cmdClose } from "./issuekit-issue.js";
 import { cmdBranch, cmdPr, cmdPromote, cmdDeployCheck } from "./issuekit-plumb.js";
 import { cmdBranchContained, cmdCleanup } from "./issuekit-cleanup.js";
+import { cmdWorktree } from "./issuekit-worktree.js";
 import { cmdCommit, cmdFingerprint } from "./issuekit-commit.js";
 import { cmdPushCheck } from "./issuekit-push.js";
 import { cmdFrameworkFix } from "./issuekit-framework.js";
@@ -227,6 +228,17 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
                                          no prompt, ONLY proven local branches + clean worktrees;
                                          never a remote branch, never the worktree it runs in
                                          (run it from the main checkout). Works from any worktree.
+  issuekit worktree <issue#> [--branch <existing>]
+                                         where issue N is built. Built in worktrees: fetch, then a
+                                         sibling worktree <main>-<N> of the MAIN checkout on a new
+                                         issue branch from origin/<base>; prints the path, branch
+                                         and base sha, lists the main checkout's dirty entries as
+                                         an FYI; refuses when the path or the branch exists (use
+                                         --branch). --branch <existing>: the same place on an
+                                         existing branch, any way of working. Not built in
+                                         worktrees: prints the main checkout, refusing when it is
+                                         dirty or behind (git pull --ff-only). Never stashes,
+                                         resets, pulls or switches the main checkout.
   issuekit pr <issue#>                   open PR branch→base; "Refs #N" body, never Closes
   issuekit pr update <PR#> [--rebase]    merge base into the PR branch SERVER-SIDE — re-fires
                                          checks, touches nothing local (stale-PR command)
@@ -337,6 +349,9 @@ const COMMANDS = {
   },
   cleanup: (_pos, flags) => {
     cmdCleanup(flags);
+  },
+  worktree: (pos, flags) => {
+    cmdWorktree(pos, flags);
   },
   pr: (pos, flags) => {
     cmdPr(pos, flags);

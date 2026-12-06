@@ -157,12 +157,10 @@ function runSession({
           prompt: inbox.iterable,
           options: {
             ...(resume ? { resume } : {}),
-            // Every agent — orchestrator and all sub-agents, foreground or background — runs in this
-            // one working tree. No per-agent git-worktree isolation, BY DESIGN: faster and simpler.
-            // The trade-off: concurrent builders editing overlapping/adjacent files can race (one's
-            // half-applied edit fails the other's verify gate, or clobbers its writes). We accept that
-            // residual and mitigate it in the dispatch rules (the `pipeline-dispatch` skill → "One
-            // builder at a time", and the flow's build.md / plan.md), not with isolation here.
+            // The session runs in the project folder. Under a way that works on branches, each issue
+            // is built in its own worktree, made by `issuekit worktree` (a sibling of the project
+            // folder). Approvals do not depend on the path. One builder runs at a time per worktree;
+            // the dispatch rules are in the `pipeline-dispatch` skill and the flow's build.md.
             cwd: PROJECT_DIR,
             env: SESSION_ENV, // lifts the 600s Bash timeout — see SESSION_ENV above
             // The framework's agents/skills/hooks come from the plugin (single source of truth),

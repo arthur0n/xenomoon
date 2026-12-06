@@ -6,6 +6,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
+  boardMoveLines,
   contractStops,
   prCitedIssues,
   prTarget,
@@ -17,9 +18,9 @@ import {
 /** @typedef {import("./issuekit-push.js").Doctrine} Ways */
 /** @type {{ push: NonNullable<Ways>, prMain: NonNullable<Ways>, prDevelop: NonNullable<Ways> }} */
 const WAYS = {
-  push: { model: "push-to-main", prod: "main", dev: "main" },
-  prMain: { model: "pr-into-main", prod: "main", dev: "main" },
-  prDevelop: { model: "pr-into-develop", prod: "main", dev: "develop" },
+  push: { model: "push-to-main", prod: "main", dev: "main", worktrees: false },
+  prMain: { model: "pr-into-main", prod: "main", dev: "main", worktrees: true },
+  prDevelop: { model: "pr-into-develop", prod: "main", dev: "develop", worktrees: true },
 };
 const NO_FALLBACK = () => {
   throw new Error("fallback must not be called");
@@ -158,7 +159,7 @@ test("promoteLane: any other way, or no block, refuses in Git terms", () => {
 
 test("deployBranch: --branch wins, else main from the block, else the repo's default branch", () => {
   assert.equal(deployBranch({ branch: "rel" }, WAYS.prDevelop, NO_FALLBACK), "rel");
-  assert.equal(deployBranch({}, { model: "pr-into-main", prod: "live", dev: "live" }, NO_FALLBACK), "live"); // prettier-ignore
+  assert.equal(deployBranch({}, { model: "pr-into-main", prod: "live", dev: "live", worktrees: true }, NO_FALLBACK), "live"); // prettier-ignore
   assert.equal(
     deployBranch({}, null, () => "default-br"),
     "default-br",
@@ -183,4 +184,24 @@ test("the no-way refusal names the folder looked in", () => {
     process.chdir(was);
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("boardMoveLines: after a merge, one next line per cited issue asks the flow with op next, then op flow", () => {
+  assert.deepEqual(boardMoveLines(12, ["84"]), [
+    'next: move issue #84 on the board now, in this same turn: ask the flow with op next for the move ({op:"next", issue:84}), then make it with op "flow" ({op:"flow", issue:84, to:<the move it names>}).',
+  ]);
+  assert.deepEqual(
+    boardMoveLines(12, ["1", "2"]).map((l) => l.slice(0, 22)),
+    ["next: move issue #1 on", "next: move issue #2 on"],
+  );
+});
+
+test("boardMoveLines: a PR that cites no issue is named, with the order to find its issue", () => {
+  const [line, ...rest] = boardMoveLines(12, []);
+  assert.equal(rest.length, 0);
+  assert.match(
+    line ?? "",
+    /^next: PR #12 cites no issue — find its issue, then move it on the board now/,
+  );
+  assert.match(line ?? "", /ask the flow with op next for the move/);
 });

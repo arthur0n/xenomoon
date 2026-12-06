@@ -23,6 +23,9 @@ import { prGateFacts } from "./issuekit-plumb.js";
 import { findWorkspace, repoFor } from "../../lib/workspace.js";
 import { resolveProjectDir } from "../../lib/project-settings.js";
 import { readHowFar, howFarStop, HOW_FAR_LABELS } from "./how-far.js";
+import { checkoutState } from "./issuekit-checkout.js";
+
+export { GIT_RUN, publishRange, fetchedRange } from "./issuekit-checkout.js";
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
 /** @typedef {import("./issuekit-lib.js").GhNode} GhNode */
@@ -410,81 +413,6 @@ export function branchDoctrine(cwd) {
   return ws && repoFor(ws, dir) ? readBranchModel(ws.root) : null;
 }
 
-/** Git runner for `publishRange`, injectable so the range is testable without a repo.
- * @param {string[]} args @returns {{ status: number, out: string, err: string }} */
-export const GIT_RUN = (args) => run("git", args, { allowFail: true });
-
-/** Is the destination ref there? `absent` (the remote has no such branch) answers "no" without
- * reading the local ref, and names it for `--exclude` so a stale copy hides no commit.
- * @param {string} ref @param {typeof GIT_RUN} git_ @param {boolean} absent
- * @returns {{ status: number, err: string, exclude: string[] }} */
-function probeDest(ref, git_, absent) {
-  if (absent) return { status: 1, err: "", exclude: [`--exclude=${ref.slice("refs/remotes/".length)}`] }; // prettier-ignore
-  return { ...git_(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]), exclude: [] };
-}
-
-/**
- * The commits this push would publish: exactly the ones not yet on the destination
- * `<remote>/<branch>` (the ref the printed `git push` updates). Destination present → its
- * `..HEAD` range, with ahead/behind counted against it. Absent (first push of the branch) →
- * every commit of HEAD on no branch of that remote. No count cut. A git failure other than
- * "the ref does not exist" is returned as `error` — the verdict STOPs on it, never guesses.
- * `absent` (the remote said it has no such branch) skips the local ref, which is then stale, and
- * keeps it out of the `--remotes` exclusion so its commits are listed.
- * @param {string} remote @param {string} branch @param {typeof GIT_RUN} [git_]
- * @param {{ absent?: boolean }} [opts]
- * @returns {{ dest: string | null, commits: { sha: string, subject: string }[],
- *   ahead: number | null, behind: number | null, error: string | null }} */
-export function publishRange(remote, branch, git_ = GIT_RUN, opts = {}) {
-  const ref = `refs/remotes/${remote}/${branch}`;
-  const none = { dest: null, commits: [], ahead: null, behind: null };
-  const probe = probeDest(ref, git_, opts.absent === true);
-  if (probe.status !== 0 && probe.status !== 1)
-    return { ...none, error: `git rev-parse ${ref}: ${probe.err || `exit ${probe.status}`}` };
-  const dest = probe.status === 0 ? `${remote}/${branch}` : null;
-  const args = dest
-    ? ["log", `${ref}..HEAD`, "--format=%h\t%s"]
-    : ["log", "HEAD", "--not", ...probe.exclude, `--remotes=${remote}`, "--format=%h\t%s"];
-  const log = git_(args);
-  if (log.status !== 0)
-    return { ...none, dest, error: `git ${args.slice(0, -1).join(" ")}: ${log.err || `exit ${log.status}`}` }; // prettier-ignore
-  const commits = log.out
-    .split("\n")
-    .filter(Boolean)
-    .map((l) => {
-      const [sha, ...rest] = l.split("\t");
-      return { sha: sha ?? "", subject: rest.join("\t") };
-    });
-  if (!dest) return { ...none, commits, error: null };
-  const counts = git_(["rev-list", "--left-right", "--count", `${ref}...HEAD`]);
-  if (counts.status !== 0)
-    return { ...none, dest, error: `git rev-list ${ref}...HEAD: ${counts.err || `exit ${counts.status}`}` }; // prettier-ignore
-  const [b, a] = counts.out.split(/\s+/);
-  return { dest, commits, ahead: Number(a ?? 0), behind: Number(b ?? 0), error: null };
-}
-
-/**
- * Fetch `<remote> <branch>`, then list the range. A failed fetch is a STOP (a stale remote ref
- * would hide commits), except when the remote answers that it has no such branch (first push):
- * `git ls-remote --exit-code --heads` exits 2 for that, 0 when the branch exists, 128 when the
- * remote cannot be reached — measured, so no localized stderr is parsed.
- * @param {string} remote @param {string} branch @param {typeof GIT_RUN} [git_]
- * @returns {ReturnType<typeof publishRange>} */
-export function fetchedRange(remote, branch, git_ = GIT_RUN) {
-  const fetch = git_(["fetch", remote, branch]);
-  if (fetch.status === 0) return publishRange(remote, branch, git_);
-  const ls = git_(["ls-remote", "--exit-code", "--heads", remote, branch]);
-  if (ls.status === 2) return publishRange(remote, branch, git_, { absent: true });
-  const reason = fetch.err.split("\n").find((l) => l.trim()) ?? `exit ${fetch.status}`;
-  return {
-    dest: null,
-    commits: [],
-    ahead: null,
-    behind: null,
-    error: `could not fetch ${remote}/${branch} (${reason.trim()}), so the commits this push would publish cannot be listed`, // prettier-ignore
-  };
-}
-
 /** Gather every fact the verdict reads, in the order push-method lists them.
  * @param {string} askedBranch @param {Flags} flags @returns {{ repo: string, facts: PushFacts }} */
 function collectFacts(askedBranch, flags) {
@@ -496,14 +424,12 @@ function collectFacts(askedBranch, flags) {
   const upstream = git(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]) || null;
   const remote = str(flags.remote) ?? upstream?.split("/")[0] ?? "origin";
   const setUpstream = flags["set-upstream"] === true;
-  const dirty = git(["status", "--porcelain"]).split("\n").filter(Boolean);
-
-  const range = fetchedRange(remote, branch);
-  const commits = range.commits;
+  const state = checkoutState(remote, branch);
+  const { dirty, commits } = state;
   // No upstream keeps ahead/behind null, as before: the `upstream NONE` / `--set-upstream` judgement
   // is unchanged. With one, they are counted against the destination, so they agree with the range.
-  const ahead = upstream ? range.ahead : null;
-  const behind = upstream ? range.behind : null;
+  const ahead = upstream ? state.ahead : null;
+  const behind = upstream ? state.behind : null;
 
   const doctrine = branchDoctrine(process.cwd());
   const reaches = deployReaching(branch, doctrine);
@@ -526,7 +452,7 @@ function collectFacts(askedBranch, flags) {
       behind,
       tip,
       commits,
-      rangeError: range.error,
+      rangeError: state.fetchError,
       issues,
       checks,
       doctrine,

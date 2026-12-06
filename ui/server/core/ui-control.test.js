@@ -18,7 +18,7 @@ after(() => {
 
 const { classifyConsequential, preToolGate } = await import("./ui-control.js");
 const { FRAMEWORK_DIR, ISSUEKIT, getActionPolicy } = await import("./config.js");
-const { FRAMEWORK_MERGE_DENY, mergeDecision, rawIssueWriteDeny } =
+const { FRAMEWORK_MERGE_DENY, WORKTREE_ADD_DENY, mergeDecision, rawIssueWriteDeny } =
   await import("../../lib/consequential.js");
 
 /** The server gate for one Bash command from `agent`; no human is ever asked here.
@@ -94,6 +94,29 @@ test("creating a branch asks under push-to-main and passes under a pull-request 
   ]);
   assert.ok(writeWaysOfWorking(project, { way: "pr-into-main", main: "main", goLive: "ci" }));
   assert.deepEqual(classifyConsequential("git switch -c x", askBranches, "main").kinds, []);
+});
+
+// A hand-typed `git worktree add` is refused for every agent and never reaches the branch ask.
+test("a typed git worktree add is denied for main and a sub-agent with no branch-create ask; list and issuekit pass", () => {
+  for (const agent of ["main", "developer"]) {
+    for (const cmd of [
+      "git worktree add -b x ../w origin/main",
+      "git worktree add ../w existing",
+      'sh -c "git worktree add ../w b"',
+    ]) {
+      const r = classifyConsequential(cmd, askBranches, agent);
+      assert.ok(r.denials.includes(WORKTREE_ADD_DENY), `${agent}: ${cmd}`);
+      assert.ok(!r.kinds.includes("branch-create"), `${agent}: ${cmd}`);
+    }
+    for (const cmd of [
+      "git worktree list",
+      'grep "git worktree add" notes.md',
+      `node ${FRAMEWORK_DIR}/ui/server/cli/issuekit.js worktree 12`,
+    ]) {
+      const r = classifyConsequential(cmd, askBranches, agent);
+      assert.ok(!r.denials.includes(WORKTREE_ADD_DENY), `${agent}: ${cmd}`);
+    }
+  }
 });
 
 // #124: no agent edits tasks.json / settings.json directly; other .xenomoon files keep today's rules.

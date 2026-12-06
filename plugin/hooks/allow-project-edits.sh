@@ -83,6 +83,73 @@ if [ "$allowed" -eq 0 ]; then
     case "$fp" in "$root"/*) allowed=1; break ;; esac
   done
 fi
+# An issue's LINKED worktree (`issuekit worktree <N>` makes `<parent>/<name>-<N>`, a sibling of
+# the project) draws the same grant as the project itself (#125): a project built in worktrees
+# has its sub-agents edit there, not in the main checkout. The set is the repo's own list
+# (`git worktree list --porcelain`), entries after the first (the main worktree), skipping bare
+# and prunable ones. Paths are compared after following a leaf symlink to its destination and
+# resolving symlinks of the nearest existing parent,
+# and the carve-outs apply relative to THAT worktree's root (`.claude/` above, its root design/).
+if [ "$allowed" -eq 0 ]; then
+  case "$fp" in /*) ;; *) exit 0 ;; esac
+  # A LEAF symlink (also a dangling one: `-L` is lstat-based, bash manual "Bash Conditional
+  # Expressions") is followed to its destination first, hop by hop with plain `readlink` (BSD and
+  # GNU both print the link's target; `readlink -f`/`realpath` are missing on older macOS), so the
+  # write is judged where it lands. A relative target resolves against the link's own directory.
+  tgt="$fp"
+  hops=0
+  while [ -L "$tgt" ]; do
+    hops=$((hops + 1))
+    [ "$hops" -le 40 ] || exit 0
+    link="$(readlink "$tgt")" || exit 0
+    [ -n "$link" ] || exit 0
+    case "$link" in
+      /*) tgt="$link" ;;
+      *) tgt="$(dirname "$tgt")/$link" ;;
+    esac
+  done
+  # Resolve the nearest existing parent (`cd -P`); the missing tail is kept as written, and a
+  # `..` in it could step out of the worktree unseen, so such a path is never granted here.
+  d="$(dirname "$tgt")"
+  rest="$(basename "$tgt")"
+  while [ ! -d "$d" ]; do
+    rest="$(basename "$d")/$rest"
+    d="$(dirname "$d")"
+  done
+  case "/$rest/" in */../* | */./*) exit 0 ;; esac
+  real="$(cd -P "$d" 2>/dev/null && pwd)" || exit 0
+  real="${real%/}/$rest"
+
+  wt_root=""
+  entries=0
+  cur=""
+  skip=0
+  # Check one porcelain entry (path + bare/prunable flags); sets wt_root on a match.
+  check_entry() {
+    [ -n "$cur" ] || return 0
+    entries=$((entries + 1))
+    [ "$entries" -gt 1 ] || return 0
+    [ "$skip" -eq 0 ] || return 0
+    [ -n "$wt_root" ] && return 0
+    w="$(cd -P "$cur" 2>/dev/null && pwd)" || return 0
+    case "$real" in "$w"/*) wt_root="$w" ;; esac
+  }
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      "worktree "*)
+        check_entry
+        cur="${line#worktree }"
+        skip=0
+        ;;
+      bare | "prunable" | "prunable "*) skip=1 ;;
+    esac
+  done < <(git -C "$PWD" worktree list --porcelain 2>/dev/null)
+  check_entry
+
+  [ -n "$wt_root" ] || exit 0
+  case "$real" in "$wt_root"/.claude/* | */.claude/* | "$wt_root"/design/*) exit 0 ;; esac
+  allowed=1
+fi
 [ "$allowed" -eq 1 ] || exit 0
 
 jq -cn '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"allow",permissionDecisionReason:"xenomoon: sub-agent project/library edit (background-safe grant)"}}'

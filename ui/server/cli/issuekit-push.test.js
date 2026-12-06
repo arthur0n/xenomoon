@@ -59,7 +59,7 @@ const facts = (over = {}) => ({
     headRel: "unknown",
     detail: "PR #7",
   },
-  doctrine: { model: "pr-into-main", prod: "main", dev: "main" },
+  doctrine: { model: "pr-into-main", prod: "main", dev: "main", worktrees: true },
   reaches: false,
   ...over,
 });
@@ -429,7 +429,7 @@ test("how far: merged, pr and unclear STOP a deploy push, naming the issue", () 
 });
 
 test("how far: the deploy stop names the project's main branch from the block", () => {
-  const doctrine = { model: /** @type {const} */ ("pr-into-main"), prod: "production", dev: "production" }; // prettier-ignore
+  const doctrine = { model: /** @type {const} */ ("pr-into-main"), prod: "production", dev: "production", worktrees: true }; // prettier-ignore
   const v = pushGateVerdict(facts({ ...DEPLOY, doctrine, issues: [{ ...ISSUE(), howFar: "merged" }] })); // prettier-ignore
   assert.match(v.stops[0] ?? "", /^Issue #42 has "How far: merged", so landing on `production` \(go live\) is past/); // prettier-ignore
 });
@@ -488,7 +488,7 @@ test("how far: of two issues only the one short of go live STOPs, and an unreada
 
 // A git worktree has no `.xenomoon/` (git-ignored), so the way of working must come from the
 // MAIN checkout's project (#103). Real temp repos; real paths because macOS /var -> /private/var.
-const PR_MAIN = { model: "pr-into-main", prod: "main", dev: "main" };
+const PR_MAIN = { model: "pr-into-main", prod: "main", dev: "main", worktrees: true };
 
 /** @param {string} cwd @param {string[]} args */
 const git = (cwd, args) =>

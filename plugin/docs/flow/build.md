@@ -4,6 +4,8 @@ Agents: `developer` writes the code and its test. `tester` runs the checks and j
 
 ## Before the first slice
 
+- `[code]` The first act of Build is `issuekit worktree <N>`. It prints the worktree path, the branch and the pinned `origin` sha it started from. Work in that path. When it says `build in the main checkout`, work there: on the issue branch it switched to, or on `main` under `push-to-main`. A refusal is a blocker: report it, never work around it. Never type `git worktree add`; the gate refuses it.
+- `[code]` In a project built in worktrees, an edit of the main checkout by a sub-agent is refused (`mainCheckoutEditDeny` in `ui/lib/main-checkout-edit.js`). Build in the worktree. The refusal is the gate working.
 - `[judgment]` Read the project's `CLAUDE.md` commands and its conventions before you write, not after.
 
 ## For each slice (developer)
@@ -17,8 +19,8 @@ Agents: `developer` writes the code and its test. `tester` runs the checks and j
 - `[code]` No new or removed dependency unless the Design names it. The policy refuses it for workers.
 - `[judgment]` A schema change: generate the migration with the project's tool, read the SQL, ship it with the code. Never apply it by hand.
 - `[judgment]` No secrets, no `.env` values, no hand-edited generated files.
-- `[judgment]` One builder at a time on the working tree. That is the default.
-- `[judgment]` Two developers run at the same time only when the Design marks their slices `together` and the file scope of each is stated separate in each brief. The orchestrator decides; the mark is the Design's suggestion, not an order.
+- `[judgment]` One builder at a time per worktree. Different issues build in parallel, each in its own worktree. The main checkout is one worktree.
+- `[judgment]` Two developers run on one issue at the same time only when the Design marks their slices `together` and the file scope of each is stated separate in each brief. The orchestrator decides; the mark is the Design's suggestion, not an order.
 - `[judgment]` Slices not marked together are built in the Plan's order.
 
 ## After each slice (tester)

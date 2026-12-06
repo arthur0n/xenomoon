@@ -3,9 +3,10 @@
 // per-connection mutable state (session, sessionAllowed, pending) stays in session.js.
 import { uiControlAllow, preToolGate } from "./ui-control.js";
 import { findOpenQuestion } from "../features/tasks/tasks-store.js";
-import { CODEX_TOOL, DESIGN_TOOL, EDIT_TOOLS, FORM_TOOL } from "./config.js";
+import { CODEX_TOOL, DESIGN_TOOL, EDIT_TOOLS, FORM_TOOL, PROJECT_DIR } from "./config.js";
 import { ancestryOf } from "./session-stream-tracker.js";
 import { bareAgent } from "../../lib/consequential.js";
+import { mainCheckoutEditDeny } from "../../lib/main-checkout-edit.js";
 
 /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
 /** @typedef {import("../../lib/types.js").WaitFor} WaitFor */
@@ -236,6 +237,21 @@ function callerGate(toolName, caller, input) {
   return null;
 }
 
+/** A sub-agent's edit of a file in the main checkout of a project built in worktrees: the deny
+ * result, else null (ui/lib/main-checkout-edit.js). @param {string} toolName @param {unknown} input
+ * @param {Caller} caller */
+function mainCheckoutGate(toolName, input, caller) {
+  if (!caller.sub || !input || typeof input !== "object") return null;
+  const { file_path, notebook_path } = /** @type {{ file_path?: unknown, notebook_path?: unknown }} */ (input); // prettier-ignore
+  const msg = mainCheckoutEditDeny({
+    toolName,
+    filePath: file_path ?? notebook_path,
+    projectDir: PROJECT_DIR,
+    isSubagent: true,
+  });
+  return msg ? deny(msg) : null;
+}
+
 /**
  * @param {{ session: SessionState, sessionAllowed: Set<string>, waitFor: WaitFor, log: (dir: string, obj: OutMsg) => void, agentByTool: Map<string, string>, callers: CallerQueue }} deps
  * @returns {import("@anthropic-ai/claude-agent-sdk").CanUseTool}
@@ -255,6 +271,10 @@ export function makeCanUseTool({ session, sessionAllowed, waitFor, log, agentByT
     // label concurrent approvals. opts.toolUseID is set by the SDK.
     const caller = callerOf(agentByTool, opts);
     const { agent } = caller;
+    // A sub-agent's edit of the main checkout of a project built in worktrees (#125): denied before
+    // every allow below (pre-gates, autonomous, policy `all`). The session's cwd is the main checkout.
+    const mainEdit = mainCheckoutGate(toolName, input, caller);
+    if (mainEdit) return mainEdit;
     // Deterministic pre-gates that short-circuit BEFORE the permission policy: immutable-docs dedup
     // + the screenshot/render-frame read gate (both token-heavy; godot-verify "never read a frame").
     const pre = await preToolGate({ session, waitFor, log, toolName, input, agent });

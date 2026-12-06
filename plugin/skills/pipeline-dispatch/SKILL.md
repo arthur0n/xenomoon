@@ -38,8 +38,8 @@ Checklists are under `plugin/docs/flow/`.
 You dispatch the Design step in the foreground, as the `product-owner`: you only start it and move
 the issue on.
 
-One builder at a time is the default: builders share one working tree. Two developers run at the
-same time only when the Design marks their slices `together` AND the file scope of each is stated
+One builder at a time per worktree. Different issues build in parallel, each in its own worktree.
+Two developers run on one issue at the same time only when the Design marks their slices `together` AND the file scope of each is stated
 separate in each brief. You decide; the mark is the Design's suggestion, not an order. Slices not
 marked together are built in the Plan's order. Triage is read-only.
 
@@ -49,6 +49,8 @@ It names the checklist path, the method skill, the issue and the repo, and nothi
 already says:
 
 > _"Design for #42 in owner/repo — follow `plugin/docs/flow/design.md`, run the `solution-method` skill."_
+
+A Build brief also names the worktree path that `issuekit worktree <N>` printed for the issue.
 
 A re-check after a fix says so: _"Re-check after fix round 2 on #42 — read only the fix and its
 callers; the earlier verdict does not count, run again."_

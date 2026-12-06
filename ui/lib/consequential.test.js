@@ -173,6 +173,7 @@ test("branchCreationRoutine: a pull-request way sanctions branches, the rest gat
     model,
     prod: "main",
     dev: "main",
+    worktrees: model !== "push-to-main",
   });
   assert.equal(branchCreationRoutine(d("pr-into-main")), true);
   assert.equal(branchCreationRoutine(d("pr-into-develop")), true);
@@ -190,7 +191,7 @@ test("readBranchModel + deployReaching: the waysOfWorking block draws the line, 
 
     assert.ok(writeWaysOfWorking(dir, { way: "pr-into-main", main: "main", goLive: "ci" }));
     const prMain = readBranchModel(dir);
-    assert.deepEqual(prMain, { model: "pr-into-main", prod: "main", dev: "main" });
+    assert.deepEqual(prMain, { model: "pr-into-main", prod: "main", dev: "main", worktrees: true });
     assert.equal(deployReaching("feat/42", prMain), false); // routine
     assert.equal(deployReaching("main", prMain), true); // lands on main
     assert.equal(deployReaching(null, prMain), null); // unnameable target gates
@@ -198,7 +199,12 @@ test("readBranchModel + deployReaching: the waysOfWorking block draws the line, 
     const dev = { way: "pr-into-develop", main: "production", develop: "develop", goLive: "none" };
     assert.ok(writeWaysOfWorking(dir, dev));
     const viaDevelop = readBranchModel(dir);
-    assert.deepEqual(viaDevelop, { model: "pr-into-develop", prod: "production", dev: "develop" });
+    assert.deepEqual(viaDevelop, {
+      model: "pr-into-develop",
+      prod: "production",
+      dev: "develop",
+      worktrees: true,
+    });
     assert.equal(deployReaching("develop", viaDevelop), false);
     assert.equal(deployReaching("production", viaDevelop), true);
 
@@ -207,6 +213,7 @@ test("readBranchModel + deployReaching: the waysOfWorking block draws the line, 
       model: "push-to-main",
       prod: "trunk-x",
       dev: "trunk-x",
+      worktrees: false,
     });
 
     // An invalid block → null → gate.

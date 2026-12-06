@@ -673,3 +673,8 @@ export const BRANCH_CREATE_RE = new RegExp(
     "|(checkout|switch)\\s+([^&|;]*\\s)?(-t|--track)(\\s|$)" +
     "|branch\\s+(?!-[dDmMar]|--(list|delete|move|show-current|all|remotes))\\S)",
 );
+
+// ── worktree creation ────────────────────────────────────────────────────────
+// The tokenizer-based matcher and its message live in the dotted sibling (line cap); re-exported
+// here so the permission layer and the hook import them from this one module.
+export { isWorktreeAdd, WORKTREE_ADD_DENY } from "./consequential.worktree.js";

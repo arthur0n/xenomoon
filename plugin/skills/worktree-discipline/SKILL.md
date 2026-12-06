@@ -15,17 +15,18 @@ So when the slice is git work — rebase a PR branch, resolve merge conflicts, s
 commits — do all of it somewhere else:
 
 ```bash
-git worktree add ../wt-<slug> <branch>   # a separate checkout of the same repo
-cd ../wt-<slug>                          # do EVERY step here
+issuekit worktree <N> --branch <name>    # a separate checkout of the same repo, at ../<repo>-<N>
+cd ../<repo>-<N>                         # do EVERY step here
 # … rebase / resolve / commit …
 # publishing is NOT yours: report ready-to-push; the push stage (senior-analyst +
-# push-method) publishes — a worktree add of an existing branch draws no prompt.
+# push-method) publishes.
 cd -                                     # back to the user's checkout, untouched
-git worktree remove ../wt-<slug>
+git worktree remove ../<repo>-<N>
 ```
 
 ## The rules
 
+- **Never** type `git worktree add`. The gate refuses it, also wrapped in `sh -c`. A refusal is the gate working: do not route around it. `issuekit worktree` makes the worktree.
 - **Never** stage, stash, park, reset or check out anything in the user's working tree. Not "just
   to try it", not "I'll restore it after" — the restore is the step that fails.
 - **Work from `origin/<branch>`** in the worktree, so you are resolving against what the remote

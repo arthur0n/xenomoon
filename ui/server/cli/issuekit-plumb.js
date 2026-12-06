@@ -75,14 +75,21 @@ export function deployBranch(flags, ways, fallback) {
   return str(flags.branch) ?? ways?.prod ?? fallback();
 }
 
+/** The issue's work branch name, the one convention: `<prefix>/<N>-<slug of the title>`, prefix
+ * `--prefix`, else `.issuekit.json` `branchPrefix`, else `fix`.
+ * @param {string | number} num @param {string} title @param {Flags} flags @returns {string} */
+export function issueBranchName(num, title, flags) {
+  const prefix = str(flags.prefix) ?? cfgOf().branchPrefix ?? "fix";
+  return `${prefix}/${num}-${slugify(title)}`;
+}
+
 // branch <#>: create the issue's work branch SERVER-SIDE from base (no local checkout
 // touched); agents fetch it when they start work.
 /** @param {string | number} num @param {Flags} flags */
 export function cmdBranchNew(num, flags) {
   const repo = resolveRepo(flags);
   const issue = ghNode(["issue", "view", String(num), "-R", repo, "--json", "title"]);
-  const prefix = str(flags.prefix) ?? cfgOf().branchPrefix ?? "fix";
-  const name = `${prefix}/${num}-${slugify(issue.title ?? "")}`;
+  const name = issueBranchName(num, issue.title ?? "", flags);
   const base = prTarget(flags, waysHere());
   const sha = gh(["api", `repos/${repo}/git/ref/heads/${base}`, "-q", ".object.sha"]).out;
   const r = gh(
@@ -132,8 +139,7 @@ export function cmdPrNew(num, flags) {
   const repo = resolveRepo(flags);
   const issue = ghNode(["issue", "view", String(num), "-R", repo, "--json", "title"]);
   const base = prTarget(flags, waysHere());
-  const prefix = str(flags.prefix) ?? cfgOf().branchPrefix ?? "fix";
-  const head = str(flags.head) ?? `${prefix}/${num}-${slugify(issue.title ?? "")}`;
+  const head = str(flags.head) ?? issueBranchName(num, issue.title ?? "", flags);
   // The PR needs a PUBLISHED branch with commits. Opening one against a missing or empty head
   // fails late or PRs nothing (live bite 2026-08-21: a stray empty remote branch and no PR) —
   // and the fix is never this command creating branches, it is the push stage publishing the
@@ -290,7 +296,23 @@ export function prCitedIssues(title, body) {
   return out;
 }
 
-/** The contract check of `pr merge`; exits 1 on a stop. @param {string} repo @param {string | number} num */
+/** After a merge, the line per cited issue that tells the orchestrator to move it on the board in
+ * the same turn. The CLI cannot tell whether the merge went live (deploy-check decides), so the
+ * flow's op "next" names the move (plugin/docs/flow/publish.md "## Next").
+ * @param {string | number} num the merged PR @param {string[]} issues its cited issues */
+export function boardMoveLines(num, issues) {
+  if (!issues.length)
+    return [
+      `next: PR #${num} cites no issue — find its issue, then move it on the board now, in this same turn: ask the flow with op next for the move ({op:"next", issue:<N>}), then make it with op "flow".`,
+    ];
+  return issues.map(
+    (n) =>
+      `next: move issue #${n} on the board now, in this same turn: ask the flow with op next for the move ({op:"next", issue:${n}}), then make it with op "flow" ({op:"flow", issue:${n}, to:<the move it names>}).`,
+  );
+}
+
+/** The contract check of `pr merge`; exits 1 on a stop; returns the PR's cited issues.
+ * @param {string} repo @param {string | number} num @returns {string[]} */
 function checkPrContract(repo, num) {
   const pr = ghNode(["pr", "view", String(num), "-R", repo, "--json", "title,body,baseRefName"]);
   const nums = prCitedIssues(pr.title ?? "", pr.body ?? "");
@@ -298,6 +320,7 @@ function checkPrContract(repo, num) {
   const move = moveInto(pr.baseRefName ?? "", ways);
   const issues = readContracts(repo, nums);
   refuseOnStops(contractStops({ move, issues, what: `PR #${num}`, main: ways?.prod }));
+  return nums;
 }
 
 /** The contract check of `promote` (always a deploy move); exits 1 on a stop.
@@ -345,7 +368,7 @@ export function cmdPrMerge(num, flags) {
   const method = str(flags.method) ?? cfgOf().mergeMethod ?? "squash";
   if (!["squash", "merge", "rebase"].includes(method))
     throw new Error("--method must be squash|merge|rebase");
-  checkPrContract(repo, num);
+  const cited = checkPrContract(repo, num);
   if (flags["when-green"]) {
     const blockers = prGreenGate(repo, num);
     if (blockers.length) {
@@ -365,6 +388,7 @@ export function cmdPrMerge(num, flags) {
   console.log(
     "next: issuekit cleanup  (lists leftovers; --apply removes the merged local branch and worktree)",
   );
+  for (const line of boardMoveLines(num, cited)) console.log(line);
 }
 
 // promote [--from A] [--to B]: server-side merge of `develop` into `main` (gh api merges), only

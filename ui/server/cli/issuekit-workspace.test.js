@@ -64,6 +64,7 @@ test("branchDoctrine: a child without its own waysOfWorking block reads the work
     model: "pr-into-main",
     prod: "main",
     dev: "main",
+    worktrees: true,
   });
   mkdirSync(path.join(root, "acme-web", ".xenomoon"));
   const own = path.join(root, "acme-web");

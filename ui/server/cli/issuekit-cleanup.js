@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { run, plumbMark, resolveRepo } from "./issuekit-lib.js";
 import { waysHere, prTarget, noWay } from "./issuekit-plumb.js";
+import { mainCheckoutSection } from "./issuekit-cleanup.main.js";
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
 /** @typedef {import("./issuekit-push.js").Doctrine} Ways */
@@ -310,7 +311,11 @@ export function collectLeftovers(flags) {
   const ctx = {
     base,
     keep: new Set([
-      ...pruneKeep(ways ?? { model: "pr-into-main", prod: "main", dev: "main" }, base, mainBranch),
+      ...pruneKeep(
+        ways ?? { model: "pr-into-main", prod: "main", dev: "main", worktrees: true },
+        base,
+        mainBranch,
+      ),
       "main",
       "develop",
     ]),
@@ -418,7 +423,8 @@ export function deleteOnMergeLine(flags) {
 
 // cleanup [--apply]: lists every worktree, local branch and origin branch, each merged (proven
 // by content against the exact commit, always vs main: `proofBase`), not merged, or kept with its reason. --apply removes,
-// with no prompt, only proven local branches and clean worktrees; never a remote branch.
+// with no prompt, only proven local branches and clean worktrees; never a remote branch. The
+// main checkout section (issuekit-cleanup.main.js) fast-forwards main only when proven lossless.
 /** @param {Flags} flags */
 export function cmdCleanup(flags) {
   const found = collectLeftovers(flags);
@@ -435,7 +441,9 @@ export function cmdCleanup(flags) {
     found.remotes,
     Boolean(flags.apply),
   );
+  const main = mainCheckoutSection(found.base, Boolean(flags.apply));
+  for (const line of main.lines) console.log(line);
   console.log(deleteOnMergeLine(flags));
   if (flags.apply) console.log(`removed ${removed} local item(s).`);
-  if (removed) plumbMark("cleanup");
+  if (removed || main.acted) plumbMark("cleanup");
 }

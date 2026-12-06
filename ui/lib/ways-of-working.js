@@ -4,18 +4,17 @@
 // only: the Claude Code hook process imports it, so never `ui/server/core/config.js`.
 import { readProjectSetting, writeProjectSettings } from "./project-settings.js";
 
-/** @typedef {"push-to-main" | "pr-into-main" | "pr-into-develop"} Way */
 /** @typedef {"ci" | "none"} GoLive */
 /**
- * The validated block. `develop` is set only under `pr-into-develop`.
- * @typedef {{ way: Way, main: string, develop?: string, goLive: GoLive }} WaysOfWorking
+ * The validated block. `develop` is set only under `pr-into-develop`; `worktree: false` turns
+ * built-in worktrees off under a way that uses branches (it only ever turns them off).
+ * @typedef {{ way: Way, main: string, develop?: string, goLive: GoLive, worktree?: false }} WaysOfWorking
  */
 /**
  * One How-far option.
  * @typedef {{ id: "pr" | "merged" | "live", label: "pull request opened" | "merged" | "go live", meaning: string }} HowFarOption
  */
 
-export const WAYS = /** @type {const} */ (["push-to-main", "pr-into-main", "pr-into-develop"]);
 export const GO_LIVE = /** @type {const} */ (["ci", "none"]);
 
 /** Settings key of the block. */
@@ -29,32 +28,54 @@ export const DEFAULT_DEVELOP = "develop";
  * @typedef {{ id: string, label: string, meaning: string }} SetupOption
  */
 /**
+ * One way of working: a setup option plus whether each change goes on its own branch.
+ * @typedef {SetupOption & { branches: boolean }} WayOption
+ */
+
+/** The ways of working, defined once: WAYS, the Way type and SETUP_QUESTIONS.way derive from it. */
+const WAY_OPTIONS = /** @satisfies {readonly WayOption[]} */ (
+  /** @type {const} */ ([
+    {
+      id: "push-to-main",
+      label: "Push directly to main (POC, MVP, experiments)",
+      meaning:
+        "Every change is committed and pushed straight to main. No branches, no pull requests.",
+      branches: false,
+    },
+    {
+      id: "pr-into-main",
+      label: "Branch, then pull request into main",
+      meaning: "Each change goes on its own branch; a pull request merges it into main.",
+      branches: true,
+    },
+    {
+      id: "pr-into-develop",
+      label: "Branch, then pull request into develop, then main",
+      meaning: `Each change goes on its own branch; a pull request merges it into ${DEFAULT_DEVELOP}, which is merged into main later.`,
+      branches: true,
+    },
+  ])
+);
+
+/** @typedef {(typeof WAY_OPTIONS)[number]["id"]} Way */
+
+export const WAYS = WAY_OPTIONS.map((o) => o.id);
+
+/**
+ * The one lookup from a way id to its entry.
+ * @param {Way} way @returns {WayOption | undefined} */
+const wayOption = (way) => WAY_OPTIONS.find((o) => o.id === way);
+
+/**
  * The two setup questions, defined once: the install picklist and the ask tool both read them.
  * Option ids are the block's values (`way`, `goLive`); the order here is the definition order,
  * callers reorder by evidence.
- * @type {{ way: { question: string, options: SetupOption[] }, "go-live": { question: string, options: SetupOption[] } }}
+ * @type {{ way: { question: string, options: WayOption[] }, "go-live": { question: string, options: SetupOption[] } }}
  */
 export const SETUP_QUESTIONS = {
   way: {
     question: "How do changes reach main?",
-    options: [
-      {
-        id: "push-to-main",
-        label: "Push directly to main (POC, MVP, experiments)",
-        meaning:
-          "Every change is committed and pushed straight to main. No branches, no pull requests.",
-      },
-      {
-        id: "pr-into-main",
-        label: "Branch, then pull request into main",
-        meaning: "Each change goes on its own branch; a pull request merges it into main.",
-      },
-      {
-        id: "pr-into-develop",
-        label: "Branch, then pull request into develop, then main",
-        meaning: `Each change goes on its own branch; a pull request merges it into ${DEFAULT_DEVELOP}, which is merged into main later.`,
-      },
-    ],
+    options: [...WAY_OPTIONS],
   },
   "go-live": {
     question: "What happens after a change lands on main?",
@@ -99,9 +120,26 @@ export function parseWaysOfWorking(raw) {
   const way = WAYS.find((w) => w === r.way);
   const goLive = GO_LIVE.find((g) => g === r.goLive);
   if (!way || !goLive || !isSafeBranch(r.main)) return null;
-  if (way !== "pr-into-develop") return { way, main: r.main, goLive };
+  if ("worktree" in r && r.worktree !== false) return null;
+  const wt = "worktree" in r ? { worktree: /** @type {const} */ (false) } : {};
+  if (way !== "pr-into-develop") return { way, main: r.main, goLive, ...wt };
   if (!isSafeBranch(r.develop) || r.develop === r.main) return null;
-  return { way, main: r.main, develop: r.develop, goLive };
+  return { way, main: r.main, develop: r.develop, goLive, ...wt };
+}
+
+/**
+ * Does the way of working put each change on its own branch? False for null.
+ * @param {WaysOfWorking | null} ways @returns {boolean} */
+export function waysUseBranches(ways) {
+  return !!ways && wayOption(ways.way)?.branches === true;
+}
+
+/**
+ * Does the framework create a worktree per change? Only under a way that uses branches, and
+ * never when the block says `worktree: false`. False for null.
+ * @param {WaysOfWorking | null} ways @returns {boolean} */
+export function builtInWorktrees(ways) {
+  return waysUseBranches(ways) && ways?.worktree !== false;
 }
 
 /** The develop branch name: an existing `develop` or `development` (other than main), else

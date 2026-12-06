@@ -58,8 +58,7 @@ convention lives in `issuekit` — pass a number, don't reason about git:
 2. **Stale LOCAL branch** (remote rewritten/advanced): `issuekit branch sync <name>` —
    safe pointer move; refuses when the branch is checked out; the old sha stays in the
    reflog.
-3. **Real conflicts / edits needed** — only then: `git worktree add <tmp>
-origin/<branch>`, resolve there, push, remove the worktree. The user's checkout is
+3. **Real conflicts / edits needed** — only then: `issuekit worktree <N> --branch <branch>`, resolve there, push, remove the worktree. The user's checkout is
    never touched.
 4. **The human's own terminal** — only when THEY want their checked-out branch moved;
    FYI in a report, never NEEDS YOU.

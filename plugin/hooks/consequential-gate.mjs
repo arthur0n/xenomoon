@@ -133,6 +133,8 @@ const MATCHER_EXPORTS = /** @type {const} */ ([
   ["spendsMoney", (/** @type {any} */ x) => typeof x === "function"],
   ["mergesFrameworkRepo", (/** @type {any} */ x) => typeof x === "function"],
   ["FRAMEWORK_MERGE_DENY", (/** @type {any} */ x) => typeof x === "string" && x.length > 0],
+  ["isWorktreeAdd", (/** @type {any} */ x) => typeof x === "function"],
+  ["WORKTREE_ADD_DENY", (/** @type {any} */ x) => typeof x === "string" && x.length > 0],
 ]);
 
 /** The framework root: the helper's recorded one, or the in-place layout (`<plugin>/hooks/../..`)
@@ -245,6 +247,12 @@ const BLIND_PUSH_RE = /\bgit\s+([^&|;]*\s)?push\b/;
 const BLIND_MERGE_RE = /\bgh\s+pr\s+merge\b|\bissuekit(\.js)?\s+(pr\s+merge\b|promote\b)/;
 const BLIND_DEPS_RE =
   /\b(npm|pnpm|yarn|bun)\s+([^&|;]*\s)?(add|install|i|remove|uninstall|rm|update|upgrade|up|dedupe)\b/;
+// A worktree add has to stay refused on the degraded path too: `worktree` followed anywhere by
+// `add`, shape only and conservative (quoted text and other verbs that happen to follow count too).
+const BLIND_WORKTREE_ADD_RE = /\bworktree\b[\s\S]*\badd\b/;
+const BLIND_WORKTREE_ADD_DENY =
+  "Worktrees are never made by hand: use `issuekit worktree <N>` (or `issuekit worktree <N> --branch <name>`). " +
+  "The consequential-action gate is judging on shape alone, so every command naming `worktree` and then `add` is refused. Reinstall the framework.";
 const BLIND_BRANCH_RE = /\bgit\s+(-C\s+\S+\s+)?(branch|worktree)\b|\bgit\s+(checkout|switch)\s+-/;
 // Money has to survive the degraded path too. The project's declared patterns are unreachable here
 // (they live in a config this branch may not have read), but the well-known metered hosts are a
@@ -303,6 +311,7 @@ function blindDecide(cmd, isSubagent, why, issueDenied) {
   const depsShaped = BLIND_DEPS_RE.test(cmd);
   const mergeShaped = BLIND_MERGE_RE.test(cmd);
 
+  if (BLIND_WORKTREE_ADD_RE.test(cmd)) blindDenials.push(BLIND_WORKTREE_ADD_DENY);
   if (isSubagent && depsShaped)
     blindDenials.push(
       `Agents never add, remove or re-pin packages. ${blind} A dependency-shaped command from a worker is refused.`,
@@ -328,12 +337,35 @@ function blindDecide(cmd, isSubagent, why, issueDenied) {
   decide(blindDenials, blindQuestions);
 }
 
+/** ui/lib/main-checkout-edit.js exports the edit branch calls; shape-checked like MATCHER_EXPORTS. */
+const MAIN_CHECKOUT_EXPORTS = /** @type {const} */ ([
+  ["mainCheckoutEditDeny", (/** @type {any} */ x) => typeof x === "function"],
+  ["MAIN_CHECKOUT_EDIT_DENY", (/** @type {any} */ x) => typeof x === "string"],
+]);
+
+/** A sub-agent's edit of a file in the main checkout of a project built in worktrees (#125): DENY,
+ * the same predicate and message as the permission layer (ui/lib/main-checkout-edit.js). Loaded on
+ * its own, so a skewed copy (absent, failing at load, missing an export) loses only this rule and
+ * fails OPEN like the rest of the edit branch; the state-file refusal still judges.
+ * @param {string} root @param {{ toolName: string, filePath: unknown, projectDir: string, isSubagent: boolean, cwd: string }} call */
+async function mainCheckoutGate(root, call) {
+  try {
+    const mc = await import(path.join(root, "ui", "lib", "main-checkout-edit.js"));
+    if (!MAIN_CHECKOUT_EXPORTS.every(([name, ok]) => ok(mc[name]))) return;
+    const msg = mc.mainCheckoutEditDeny(call);
+    if (typeof msg === "string" && msg) deny(msg);
+  } catch {
+    // predicate unreachable or threw: never block (header: fail-OPEN on its own errors)
+  }
+}
+
 /** A direct edit of the project's tasks.json / settings.json: DENY for every agent, the same
  * edit-tool list, predicate and message as the permission layer (ui/lib/project-paths.js). A tool
  * outside EDIT_TOOLS returns before any project lookup. Relative paths resolve against the
- * session's cwd. Fail-open when the predicate cannot be loaded, like every other error.
- * @param {string} toolName @param {unknown} filePath @param {string} cwd */
-async function stateFileGate(toolName, filePath, cwd) {
+ * session's cwd. Fail-open when the predicate cannot be loaded, like every other error. Then a
+ * sub-agent's edit of the main checkout (mainCheckoutGate).
+ * @param {string} toolName @param {unknown} filePath @param {string} cwd @param {boolean} isSubagent */
+async function stateFileGate(toolName, filePath, cwd, isSubagent) {
   const { helper, why } = await loadPolicyHelper();
   try {
     const pp = await import(path.join(frameworkRoot(helper), "ui", "lib", "project-paths.js"));
@@ -344,6 +376,8 @@ async function stateFileGate(toolName, filePath, cwd) {
     const board = ws.ownerBoardDir(dir, { lenient: true });
     const name = pp.protectedStateFile(filePath, dir, cwd || projectDir, board);
     if (name) deny(pp.protectedStateDeny(name));
+    if (projectDir)
+      await mainCheckoutGate(frameworkRoot(helper), { toolName, filePath, projectDir, isSubagent, cwd: cwd || projectDir }); // prettier-ignore
   } catch {
     // predicate unreachable or threw: never block (header: fail-OPEN on its own errors)
   }
@@ -383,7 +417,7 @@ process.stdin.on("end", () => {
     }
     // No command: not a Bash call. An edit tool meets the state-file refusal; anything else exits.
     if (typeof cmd !== "string" || !cmd) {
-      await stateFileGate(toolName, editPath, /** @type {string} */ (cwd));
+      await stateFileGate(toolName, editPath, /** @type {string} */ (cwd), isSubagent);
       process.exit(0);
     }
 
@@ -409,6 +443,9 @@ process.stdin.on("end", () => {
     // `curl <metered endpoint> && git checkout -b x` asked only about the spend, and approving that
     // one prompt created the branch unasked. Same fix as the permission layer, same reason.
     /** @type {string[]} */ const denials = [...issueDenied];
+    // A hand-typed `git worktree add`: DENY for every agent, the same matcher and message as the
+    // session gate (issuekit makes worktrees). A denial wins, so it never reaches the branch ask.
+    if (m.isWorktreeAdd(cmd)) denials.push(m.WORKTREE_ADD_DENY);
     /** @type {string[]} */ const questions = [];
 
     // The project's way of working, read once: it draws the routine line for push (does it land

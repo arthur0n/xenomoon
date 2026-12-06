@@ -8,7 +8,7 @@
 // tracker fed fake SDK messages. GAME_DIR is a temp dir.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -446,5 +446,38 @@ void test("research_check: a fact-checker whose parent Agent call is unknown is 
     assert.equal(r.behavior, "deny", id);
     assert.match(message(r), WHO);
     assert.match(message(r), /cannot be shown to have been started in the foreground/);
+  }
+});
+
+// #125 line 11: under policy `all` a sub-agent's Edit of a file in the main checkout of a project
+// built in worktrees is denied with the shared message, before the policy allow; the main loop is not
+// judged by it (its own rules apply).
+test("policy all: a sub-agent's edit of the main checkout is denied, the main loop's is not judged by it", async () => {
+  const { MAIN_CHECKOUT_EDIT_DENY } = await import("../../lib/main-checkout-edit.js");
+  const settings = path.join(project, ".xenomoon", "settings.json");
+  mkdirSync(path.dirname(settings), { recursive: true });
+  writeFileSync(settings, JSON.stringify({ waysOfWorking: { way: "pr-into-main", main: "main", goLive: "none" } })); // prettier-ignore
+  try {
+    const canUse = makeCanUseTool({
+      session: /** @type {any} */ ({ policy: "all", autonomousActive: false }),
+      sessionAllowed: new Set(),
+      waitFor: /** @type {any} */ (async () => ({})),
+      log: () => undefined,
+      agentByTool: new Map(),
+      callers: makeCallerQueue(),
+    });
+    const opts = { toolUseID: "mc1", requestId: "r1", signal: new AbortController().signal };
+    const input = {
+      file_path: path.join(project, "src", "a.js"),
+      old_string: "a",
+      new_string: "b",
+    };
+    const sub = await canUse("Edit", input, { ...opts, agentID: "worker-1" });
+    assert.equal(sub?.behavior, "deny");
+    assert.equal(message(sub), MAIN_CHECKOUT_EDIT_DENY);
+    const main = await canUse("Edit", input, opts);
+    assert.notEqual(message(main), MAIN_CHECKOUT_EDIT_DENY); // its own role rule decides it
+  } finally {
+    rmSync(settings, { force: true });
   }
 });

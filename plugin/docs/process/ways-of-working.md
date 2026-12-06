@@ -13,6 +13,25 @@ The way says where a change lands. The owner picks one per project.
 | `pr-into-develop` | Branch, then pull request into `develop`, then `develop` into `main`. | Projects that collect changes on `develop` first |
 
 Under both pull request ways the work branch is deleted at merge.
+
+## Branches and worktrees
+
+Each way states whether it works on branches (`branches` in `WAY_OPTIONS`, `ui/lib/ways-of-working.js`).
+
+| Way               | Works on branches |
+| ----------------- | ----------------- |
+| `push-to-main`    | no                |
+| `pr-into-main`    | yes               |
+| `pr-into-develop` | yes               |
+
+A way that works on branches builds every issue in its own worktree, made by `issuekit worktree <N>`.
+A way that does not builds in the main checkout.
+The code reads the property, never the way's name (`waysUseBranches`, `builtInWorktrees`).
+A new way is added in one place: `WAY_OPTIONS`.
+The optional key `worktree: false` turns worktrees off. It never turns them on.
+With it, a pull request way builds in the main checkout, on the issue branch that `issuekit worktree <N>` creates and switches to.
+Under `push-to-main` no branch is made.
+When the project builds in worktrees, a sub-agent's edit of the main checkout is refused. Its edits inside the issue's worktree are granted like project edits.
 The branch names are recorded too: `main`, and `develop` for `pr-into-develop`.
 
 ## How the project goes live after `main`
@@ -46,10 +65,11 @@ The block `waysOfWorking` in `<project>/.xenomoon/settings.json`:
 ```
 { "way": "push-to-main" | "pr-into-main" | "pr-into-develop",
   "main": "<branch>", "develop": "<branch>" (only for pr-into-develop),
-  "goLive": "ci" | "none" }
+  "goLive": "ci" | "none",
+  "worktree": false (optional) }
 ```
 
-Any other value counts as not recorded.
+Any other value counts as not recorded, including a `worktree` that is not `false`.
 A git worktree reads the block from the main checkout (`resolveProjectDir`, `ui/lib/project-settings.js:247`), because `.xenomoon/` is git-ignored and absent in a worktree.
 The session refuses Edit, Write, MultiEdit and NotebookEdit of `.xenomoon/settings.json` and `.xenomoon/tasks.json` (`protectedStateFile` in `ui/lib/project-paths.js`, enforced in `ui/server/core/ui-control.js` and `plugin/hooks/consequential-gate.mjs`).
 A write from a shell command is not refused. It stays with review.

@@ -13,10 +13,12 @@ two disagree on route or stops, the checklist decides.
 Three things own this stage, and none replaces the others:
 
 - **`issuekit commit <N> -m "…"` does it** — asks the gate, commits, then stamps the labels in the
-  same call. Bookkeeping that lives in a separate step is bookkeeping that gets skipped.
+  same call. It adds a missing `(#N)` to the subject and gives the gate the issue directly, so the
+  message may have several lines, quotes or `;`. Bookkeeping that lives in a separate step is bookkeeping that gets skipped.
   As everywhere, `issuekit` means **the shipped path your prompt names** — a bare one on PATH may be
   an older copy with no `commit` verb at all.
 - **The commit gate judges it** — deterministically, for any commit, including one typed by hand.
+  A hand `git commit` it cannot read (`-F`, a heredoc, `$(…)`, `--fixup`, `--squash`, `-c`/`-C`) gets an ask that names `issuekit commit`.
 - **This skill is the method** — when a commit is earned, what belongs in it, what to do when it is
   refused.
 
@@ -58,7 +60,7 @@ work cannot be reverted as a unit, and the next reader will not know which chang
 Verified: <the project's gates> · regression test <name> · QA pass · review pass.
 ```
 
-**`(#N)`, never `Closes #N`.** The reference is what the gate reads and what the label stamp keys
+**`(#N)` in the subject, never `Closes #N`.** Only the first line counts; a `(#N)` in the body does not. The reference is what the gate reads and what the label stamp keys
 on. `Closes` hands closing to GitHub's merge; only the Proof step closes an issue.
 
 Follow the project's own message convention where it has one (`CLAUDE.md`); the `(#N)` rule is the

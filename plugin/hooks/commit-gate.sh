@@ -70,29 +70,66 @@ if [ ! -r "$parser" ] || ! . "$parser" || ! command -v is_commit >/dev/null 2>&1
   fi
   exit 0
 fi
-is_commit "$cmd" || exit 0
+# `issuekit commit <N>` hands the gate the issue directly (payload field `xenomoon_issue`; a real Claude
+# Code hook payload never carries it). The command is then issuekit's own `git commit`, built as an
+# argument list in the project's folder: no message to read, one commit, no -C. So the gate skips the
+# command reading and takes the repo from the payload cwd. A present value that is not digits-only is
+# not an issue number: ask, never allow.
+xm_present="$(printf '%s' "$payload" | jq -r 'if type == "object" and has("xenomoon_issue") then "yes" else "" end' 2>/dev/null)"
+if [ -n "$xm_present" ]; then
+  xm_issue="$(printf '%s' "$payload" | jq -r '.xenomoon_issue | if type == "string" then . else tojson end' 2>/dev/null)"
+  if ! [[ "$xm_issue" =~ ^[0-9]+$ ]]; then
+    decision ask "The commit came with an issue field the gate cannot use: \"${xm_issue:0:80}\" is not an issue number (digits only). Approve only if you know this commit is green; otherwise run \`issuekit commit <N>\` with the issue's number."
+    exit 0
+  fi
+  n="$xm_issue"
+  cdir=""
+else
+  is_commit "$cmd" || exit 0
 
-# ONE commit per command. The gate evaluates the issue state once, before the line runs, so a
-# second commit in the same line would be judged by the first one's verdict — on a HEAD that has
-# already moved, possibly citing a different issue. The SHA binding is only a binding if every
-# commit is checked against the code it actually records.
-if [ "$(commit_count "$cmd")" -gt 1 ]; then
-  decision deny "This command runs more than one \`git commit\`. The gate judges the issue state ONCE, before the line runs, so every commit after the first would ride on a verdict recorded for different code. Split them into separate commands — each one gets its own check."
-  exit 0
-fi
+  # The command read ONCE (each read starts node): commit_load fills the parser's cache in THIS shell,
+  # so commit_read, commit_dir_count and commit_dir below reuse it. The line is `issue <N> <commits>`,
+  # `none <commits>` or `unreadable <commits> <why>` — commit-parse.sh explains the narrowings. The
+  # folder comes from the same reading (its decoded -C values), and only after an unreadable reading
+  # has asked: a reader that could not run gives no folder at all, never one scanned from the text.
+  commit_load "$cmd"
+  read -r read_state read_a read_rest <<<"$(commit_read "$cmd")"
+  if [ "$read_state" = issue ]; then
+    commits="${read_rest%% *}"
+  else
+    commits="$read_a"
+  fi
 
-# ONE repo per commit. git applies every `-C` in sequence, while commit_dir returns only the last, so a
-# command with two `-C` folders cannot be tied to one repo here.
-if [ "$(commit_dir_count "$cmd")" -gt 1 ]; then
-  decision ask "This command names more than one -C folder, so the gate cannot tell which repo the commit records. Give the commit with one -C, or run it from inside the repo."
-  exit 0
-fi
+  # ONE commit per command. The gate evaluates the issue state once, before the line runs, so a
+  # second commit in the same line would be judged by the first one's verdict — on a HEAD that has
+  # already moved, possibly citing a different issue. The SHA binding is only a binding if every
+  # commit is checked against the code it actually records.
+  if [ "${commits:-0}" -gt 1 ] 2>/dev/null; then
+    decision deny "This command runs more than one \`git commit\`. The gate judges the issue state ONCE, before the line runs, so every commit after the first would ride on a verdict recorded for different code. Split them into separate commands — each one gets its own check."
+    exit 0
+  fi
 
-# The issue must come from the COMMIT's own message — commit-parse.sh explains the narrowings.
-n="$(commit_issue "$cmd")"
-if [ -z "$n" ]; then
-  decision ask "No (#N) issue reference — an issue-less commit bypasses the whole commit gate. Approve ONLY a true chore/docs commit. A code/CI/infra change belongs to an issue: deny this, file it (feedback), and let the flow commit it with (#N) at its Commit step."
-  exit 0
+  # ONE repo per commit. git applies every `-C` in sequence, while commit_dir returns only the last, so a
+  # command with two `-C` folders cannot be tied to one repo here.
+  if [ "$(commit_dir_count "$cmd")" -gt 1 ]; then
+    decision ask "This command names more than one -C folder, so the gate cannot tell which repo the commit records. Give the commit with one -C, or run it from inside the repo."
+    exit 0
+  fi
+
+  # The issue must come from the COMMIT's own message. A message the reader could not read for sure is
+  # not "no issue": it asks, and points at the command that gives the gate the issue directly.
+  case "$read_state" in
+    issue) n="$read_a" ;;
+    unreadable)
+      decision ask "The gate could not read this commit's message (${read_rest:-no reason given}). Commit with \`issuekit commit <N> -m \"<subject> (#N)\"\`: it gives the gate the issue directly."
+      exit 0
+      ;;
+    *)
+      decision ask "No (#N) issue reference — an issue-less commit bypasses the whole commit gate. Approve ONLY a true chore/docs commit. A code/CI/infra change belongs to an issue: deny this, file it (feedback), and let the flow commit it with (#N) at its Commit step."
+      exit 0
+      ;;
+  esac
+  cdir="$(commit_dir "$cmd")"
 fi
 
 # Everything below is about ONE repo: the one this commit runs in. `git -C ../sib commit` records
@@ -101,8 +138,7 @@ fi
 # across repos.
 # ONE folder is that repo: the `-C` dir (a relative one resolved against the payload's cwd), else the
 # payload's cwd, else the hook's own working folder. The sha, the issue, the fingerprint and the
-# rejection all use it.
-cdir="$(commit_dir "$cmd")"
+# rejection all use it. (`cdir` is set above: the -C folder, or empty for issuekit commit.)
 base="${payload_cwd:-$PWD}"
 case "$cdir" in
   "") repo_dir="$base" ;;

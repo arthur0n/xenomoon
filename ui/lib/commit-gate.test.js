@@ -102,9 +102,10 @@ function contentOf(dir, e = env) {
 }
 
 /** Write the fixture (null = the stand-in prints nothing) and run the hook on `command`. `dir` is the
- * hook's working folder, `payloadCwd` the `cwd` of the payload (none by default).
+ * hook's working folder, `payloadCwd` the `cwd` of the payload (none by default), `extra` more
+ * payload fields (e.g. `xenomoon_issue`).
  * @param {{ labels?: string[], comments?: string[] } | null} issue @param {string} command
- * @param {{ dir?: string, payloadCwd?: string }} [opts] */
+ * @param {{ dir?: string, payloadCwd?: string, extra?: Record<string, unknown> }} [opts] */
 function gate(issue, command = 'git commit -m "x (#5)"', opts = {}) {
   writeFileSync(
     fixture,
@@ -116,7 +117,7 @@ function gate(issue, command = 'git commit -m "x (#5)"', opts = {}) {
         }),
   );
   const r = spawnSync("bash", [HOOK], {
-    input: JSON.stringify({ tool_input: { command }, cwd: opts.payloadCwd }),
+    input: JSON.stringify({ tool_input: { command }, cwd: opts.payloadCwd, ...opts.extra }),
     cwd: opts.dir ?? repo,
     env,
     encoding: "utf8",
@@ -182,6 +183,44 @@ test("commit-gate: a commit message with no (#N) asks", { skip }, () => {
   const r = gate({ labels: GREEN }, 'git commit -m "no issue here"');
   assert.equal(r.decision, "ask");
   assert.match(r.reason, /No \(#N\) issue reference/);
+});
+
+// --- #5: issuekit commit hands the issue over; a hand commit is read once ----------------------
+
+test(
+  "commit-gate: the issue field skips the command reading and allows a green commit",
+  { skip },
+  () => {
+    const green = { labels: GREEN, comments: [qaPass(head), reviewPass(head)] };
+    const r = gate(green, 'git commit -m "fix: run git commit twice"', {
+      extra: { xenomoon_issue: 5 },
+    });
+    assert.equal(r.decision, "allow");
+    assert.match(r.reason, /Gate green for #5/);
+  },
+);
+
+test("commit-gate: an issue field that is not digits-only asks, never allows", { skip }, () => {
+  const green = { labels: GREEN, comments: [qaPass(head), reviewPass(head)] };
+  const r = gate(green, 'git commit -m "x (#5)"', { extra: { xenomoon_issue: "5; rm" } });
+  assert.equal(r.decision, "ask");
+  assert.match(r.reason, /"5; rm" is not an issue number/);
+});
+
+test("commit-gate: a hand heredoc commit asks and names issuekit commit", { skip }, () => {
+  const r = gate({ labels: GREEN }, `git commit -m "$(cat <<'EOF'\nfix (#5)\nEOF\n)"`);
+  assert.equal(r.decision, "ask");
+  assert.match(
+    r.reason,
+    /could not read this commit's message \(.+\)\. Commit with `issuekit commit/,
+  );
+});
+
+test("commit-gate: a hand commit with a ; inside the quoted message allows", { skip }, () => {
+  const green = { labels: GREEN, comments: [qaPass(head), reviewPass(head)] };
+  const r = gate(green, 'git commit -m "fix: a; b (#5)"');
+  assert.equal(r.decision, "allow");
+  assert.match(r.reason, /Gate green for #5/);
 });
 
 test("commit-gate: an unreadable issue asks", { skip }, () => {
@@ -362,6 +401,24 @@ test(
     const other = run(here);
     assert.equal(other.decision, "deny");
     assert.match(other.reason, new RegExp(`committing on ${sib.sha.slice(0, 7)}`));
+  },
+);
+
+test(
+  "commit-gate: a -C on the message's second line is not the folder; the current repo is judged",
+  { skip },
+  () => {
+    const here = newRepo("msg-here");
+    const green = newRepo("msg-green");
+    // The pass is for the OTHER folder: judging it would allow, so a wrong folder is observable.
+    const r = gate(
+      { labels: GREEN, comments: [qaPass(green.sha, green.id), reviewPass(green.sha, green.id)] },
+      `git commit -m 'fix (#5)\n-C ${green.dir}'`,
+      { dir: here.dir, payloadCwd: here.dir },
+    );
+    assert.notEqual(r.decision, "allow");
+    assert.equal(r.decision, "deny");
+    assert.match(r.reason, new RegExp(`committing on ${here.sha.slice(0, 7)}`));
   },
 );
 

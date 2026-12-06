@@ -25,6 +25,12 @@ cmd="$(jq -r '.tool_input.command // empty' 2>/dev/null)"
 . "$(dirname "$0")/commit-parse.sh"
 is_commit "$cmd" || exit 0
 
+# Read ONCE here, in the hook's own shell: each $(commit_issue …)/$(commit_dir …) below is a
+# subshell, and a cache filled inside one dies with it, so a second read that failed gave an empty
+# folder = this repo. No reading → no stamp.
+commit_load "$cmd"
+[ -n "$COMMIT_READ_JSON" ] || exit 0
+
 n="$(commit_issue "$cmd")"
 [ -z "$n" ] && exit 0
 

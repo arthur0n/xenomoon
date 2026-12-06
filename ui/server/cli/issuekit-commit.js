@@ -33,13 +33,72 @@ const FINGERPRINT = hookScript("tree-fingerprint.sh");
 export const REASON_MAX = 300;
 
 /**
- * Ask the commit gate about a command, exactly as the hook would.
- * @param {string} command @returns {{ decision: string, reason: string }}
+ * The message as committed: the issue reference `(#num)` counts only in the subject (the first
+ * line). A subject without it gets ` (#num)` at its end; the body is kept as it is.
+ * @param {string} message @param {string} num @returns {string}
  */
-function askGate(command) {
+export function withSubjectIssue(message, num) {
+  const nl = message.indexOf("\n");
+  const subject = nl === -1 ? message : message.slice(0, nl);
+  if (subject.includes(`(#${num})`)) return message;
+  const rest = nl === -1 ? "" : message.slice(nl);
+  // A CR of a CRLF line end and trailing spaces stay out of the way of the reference.
+  return `${subject.replace(/\s+$/, "")} (#${num})${rest}`;
+}
+
+/**
+ * The message `cmdCommit` commits, or a refusal. The subject is the first non-blank line: leading
+ * blank lines go, because git's cleanup would strip them and make a later line the subject
+ * (git-commit(1) `--cleanup`: "strip"/"whitespace" strip leading empty lines). A subject starting
+ * with `#` is refused: under `commit.cleanup=strip` (git-config(1) `commit.cleanup`) git drops it
+ * as commentary, and the `(#N)` with it. Only the subject counts: a different `(#M)` there is
+ * refused; one in the body is kept.
+ * @param {string} message @param {string} num @returns {string}
+ */
+export function commitMessage(message, num) {
+  const trimmed = message.replace(/^(?:[ \t]*\r?\n)+/, "");
+  const subject = trimmed.split("\n")[0] ?? "";
+  if (!subject.trim()) throw new Error("commit needs a message with a subject line");
+  if (subject.startsWith("#"))
+    throw new Error(
+      `the subject starts with "#" ("${subject}"); git can drop such a line as a comment, and ` +
+        "the (#N) with it. Start the subject with text.",
+    );
+  const wrong = [...subject.matchAll(/\(#(\d+)\)/g)].map((m) => m[1]).filter((c) => c !== num);
+  if (wrong.length)
+    throw new Error(
+      `the subject cites (#${wrong.join("), (#")}) but you asked to commit #${num}. ` +
+        "The gate would judge one issue while the labels landed on another — commit the issue the " +
+        "message is about, or fix the message.",
+    );
+  return withSubjectIssue(trimmed, num);
+}
+
+/**
+ * The git argv of the commit. `--cleanup=whitespace` is explicit so a repo's `commit.cleanup`
+ * cannot strip `#` lines from the message (git-config(1) `commit.cleanup`).
+ * @param {string} full @returns {string[]}
+ */
+export const commitArgs = (full) => ["commit", "--cleanup=whitespace", "-m", full];
+
+/**
+ * The payload the gate reads: the hook's shape plus `xenomoon_issue`, the issue number given
+ * directly, so the gate parses nothing from the command on this path.
+ * @param {string} command @param {string} num @param {string} cwd
+ * @returns {{ tool_input: { command: string }, cwd: string, xenomoon_issue: number }}
+ */
+export function gatePayload(command, num, cwd) {
+  return { tool_input: { command }, cwd, xenomoon_issue: Number(num) };
+}
+
+/**
+ * Ask the commit gate about a command, exactly as the hook would, with the issue number.
+ * @param {string} command @param {string} num @returns {{ decision: string, reason: string }}
+ */
+function askGate(command, num) {
   if (!existsSync(GATE)) return { decision: "missing", reason: `no commit gate at ${GATE}` };
   // The hook finds the repo of the commit from the payload's cwd, as it does for a real tool call.
-  const payload = JSON.stringify({ tool_input: { command }, cwd: process.cwd() });
+  const payload = JSON.stringify(gatePayload(command, num, process.cwd()));
   const r = run("bash", [GATE], { input: payload, allowFail: true });
   // A gate that could not run is not a gate that said yes. Every command this function is asked
   // about IS a commit (cmdCommit built it), so silence means the gate broke — bash missing, jq
@@ -140,29 +199,21 @@ export function cmdCommit(num, flags) {
   // The reference is the pipeline's thread between a commit and its issue — and it is what the gate
   // and the label reconciliation both key on. Add it rather than failing on a message that forgot.
   //
-  // But a message citing a DIFFERENT issue splits the stage in two: the gate would judge the issue
+  // But a subject citing a DIFFERENT issue splits the stage in two: the gate would judge the issue
   // in the message while the labels — and any override record — landed on the one in the argument.
   // The evidence has to sit on the issue whose gate was actually judged, so a mismatch is refused
   // before anything is asked, posted or committed.
-  const cited = [...message.matchAll(/\(#(\d+)\)/g)].map((m) => m[1]);
-  const wrong = cited.filter((c) => c !== num);
-  if (wrong.length)
-    throw new Error(
-      `the message cites (#${wrong.join("), (#")}) but you asked to commit #${num}. ` +
-        "The gate would judge one issue while the labels landed on another — commit the issue the " +
-        "message is about, or fix the message.",
-    );
-  const full = cited.length ? message : `${message} (#${num})`;
+  const full = commitMessage(message, num);
 
   if (!git(["diff", "--cached", "--name-only"]))
     throw new Error("nothing staged — stage the fix first (the commit stage records what QA saw)");
 
-  const { decision, reason } = askGate(`git commit -m ${JSON.stringify(full)}`);
+  const { decision, reason } = askGate(`git commit -m ${JSON.stringify(full)}`, num);
   // A DENY is final: no flag overrides a blocking verdict.
   if (decision === "deny") throw new Error(`the commit gate refused this commit:\n  ${reason}`);
   if (decision !== "allow") recordOverrideOrRefuse(repo, num, flags, decision, reason);
 
-  const r = run("git", ["commit", "-m", full], { allowFail: true });
+  const r = run("git", commitArgs(full), { allowFail: true });
   if (r.status !== 0) throw new Error(`git commit failed:\n${r.err || r.out}`);
 
   // Confirm the commit actually landed before touching labels: a pre-commit hook can fail after the

@@ -19,54 +19,111 @@ COMMIT_TOKEN="(^|[^[:alnum:]_])git(${GIT_OPT})*[[:space:]]+commit([[:space:]]|$)
 # $1 = the command
 is_commit() { printf '%s' "$1" | grep -Eq "$COMMIT_TOKEN"; }
 
-# How many commits does this command run? `grep -c` counts LINES, and a chained command is one
-# line, so the matches themselves are counted.
-# $1 = the command
-commit_count() { printf '%s' "$1" | grep -Eo "$COMMIT_TOKEN" | wc -l | tr -d ' '; }
+# The folder of this file, taken when it is sourced, so commit_read finds commit-message.mjs beside it.
+COMMIT_PARSE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# The issue this COMMIT cites — never a reference from elsewhere in the line.
-#
-# Two narrowings, each closing a way for the wrong issue to be picked: the slice starts at the
-# commit token and stops at the next top-level separator (so `echo "(#123)" && git commit …` and
-# `git commit … && echo "(#456)"` cannot supply it), and only `-m` / `--message` values are read
-# (so a reference inside `--author` or a pathspec cannot either). No reference found prints
-# nothing, and each caller decides what that means.
+# How many `git commit` tokens the line holds. `grep -c` counts LINES, and a chained command is one
+# line, so the matches themselves are counted. Used only when the message reader cannot run.
+# $1 = the command
+commit_token_count() { printf '%s' "$1" | grep -Eo "$COMMIT_TOKEN" | wc -l | tr -d ' '; }
+
+# The reader's shape, checked on the slurped output: exactly ONE JSON object with a whole commit count,
+# a list of string `dirs`, and one of the three states with its own field.
+COMMIT_SHAPE='length == 1 and (.[0] | type == "object"
+  and (.commits | type == "number" and . >= 0 and . == floor)
+  and (.dirs | type == "array" and all(.[]; type == "string"))
+  and ((.state == "issue" and (.issue | type == "number" and . >= 0 and . == floor))
+    or .state == "none"
+    or (.state == "unreadable" and (.why | type == "string"))))'
+
+# The cached reading: the command it was read for, and the reader's JSON line ("" = it could not run).
+COMMIT_READ_FOR=""
+COMMIT_READ_JSON=""
+COMMIT_READ_DONE=""
+
+# Read the command ONCE through the quote-aware reader (ui/lib/commit-message.js through
+# commit-message.mjs) into the cache above. Call it directly, not inside $(…), so the cache outlives
+# the call: commit_read, commit_dir and commit_dir_count then reuse it and node starts once. The
+# output must be exactly one line holding one JSON object of COMMIT_SHAPE; anything else (node
+# missing, a non-zero exit, two lines, malformed JSON, jq missing) leaves no reading.
+# $1 = the command
+commit_load() {
+  if [ -n "$COMMIT_READ_DONE" ] && [ "$COMMIT_READ_FOR" = "$1" ]; then return 0; fi
+  local out=""
+  if command -v node >/dev/null 2>&1; then
+    out="$(printf '%s' "$1" | node "$COMMIT_PARSE_DIR/commit-message.mjs" 2>/dev/null)" || out=""
+  fi
+  case "$out" in *$'\n'*) out="" ;; esac
+  if [ -n "$out" ] && ! printf '%s' "$out" | jq -se "$COMMIT_SHAPE" >/dev/null 2>&1; then out=""; fi
+  COMMIT_READ_FOR="$1"
+  COMMIT_READ_JSON="$out"
+  COMMIT_READ_DONE=1
+}
+
+# The reading as ONE line: `issue <N> <commits>`, `none <commits>` or `unreadable <commits> <why>`.
+# When the reader cannot run the line is `unreadable <token count> the message reader could not run`:
+# unreadable, never "no issue", and the count falls back to commit_token_count so the one-commit rule
+# still holds.
+# $1 = the command
+commit_read() {
+  commit_load "$1"
+  if [ -n "$COMMIT_READ_JSON" ]; then
+    printf '%s' "$COMMIT_READ_JSON" | jq -r '
+      if .state == "issue" then "issue \(.issue) \(.commits)"
+      elif .state == "none" then "none \(.commits)"
+      else "unreadable \(.commits) \(.why | gsub("\\s+"; " ") | ltrimstr(" ") | rtrimstr(" ")
+        | if . == "" then "no reason given" else . end)"
+      end'
+  else
+    printf 'unreadable %s the message reader could not run\n' "$(commit_token_count "$1")"
+  fi
+}
+
+# How many commits does this command run? The reader's count (the token count when it cannot run).
+# $1 = the command
+commit_count() {
+  local state a b
+  read -r state a b _ <<<"$(commit_read "$1")"
+  if [ "$state" = issue ]; then printf '%s' "$b"; else printf '%s' "$a"; fi
+}
+
+# The issue this COMMIT cites: the `(#N)` in the SUBJECT (first line of the first -m) of the first
+# commit in the line, read with shell quoting by ui/lib/commit-message.js. A reference elsewhere in
+# the line, in another option or in the body does not count. Prints N, or nothing when there is no
+# reference OR the command cannot be read for sure; each caller decides what nothing means.
 # $1 = the command
 commit_issue() {
-  local args msg
-  args="$(printf '%s' "$1" | sed -E "s/^.*${COMMIT_TOKEN}//" | sed -E 's/[[:space:]]*(&&|\|\||;|\|).*$//')"
-  msg="$(printf '%s' "$args" | sed -nE "s/.*(-m|--message)[[:space:]=]+'([^']*)'.*/\2/p")"
-  [ -n "$msg" ] || msg="$(printf '%s' "$args" | sed -nE 's/.*(-m|--message)[[:space:]=]+"([^"]*)".*/\2/p')"
-  [ -n "$msg" ] || msg="$(printf '%s' "$args" | sed -nE 's/.*(-m|--message)[[:space:]=]+([^[:space:]]+).*/\2/p')"
-  printf '%s' "$msg" | grep -oE '\(#[0-9]+\)' | head -1 | tr -dc '0-9'
+  local state n
+  read -r state n _ <<<"$(commit_read "$1")"
+  if [ "$state" = issue ]; then printf '%s' "$n"; fi
 }
 
 # The directory the commit actually runs in. `git -C <path> commit` commits in ANOTHER repo, so a
 # caller that checks HEAD — or edits an issue — in the hook's own cwd is inspecting the wrong tree
 # and can label an issue in a repo that never committed. Prints nothing when there is no -C, which
 # every caller reads as "here".
+#
+# The folder is the reader's `dirs` (the last `-C` wins, as in git's own sequence), decoded with
+# shell quoting. It used to be sed over the raw command, which is line-based: a message whose SECOND
+# line starts `-C /other` gave `/other`, and the gate judged another repo while git committed here.
+# When the reader cannot run this prints nothing and never falls back to scanning the text; every
+# caller has already stopped on the unreadable reading (the gate asks, the label stamp sees no issue).
 # $1 = the command
 commit_dir() {
-  local before raw
-  # Only the options BEFORE the subcommand can select the repo — so a `-C` inside the commit
-  # message is not mistaken for one.
-  before="$(printf '%s' "$1" | sed -E 's/[[:space:]]+commit([[:space:]].*)?$//')"
-  raw="$(printf '%s' "$before" |
-    grep -oE -- "-C[[:space:]]+(\"[^\"]*\"|'[^']*'|[^[:space:]]+)" | tail -1 |
-    sed -E 's/^-C[[:space:]]+//')"
-  # strip one layer of quoting, so callers can use the value directly
-  raw="${raw%\"}"
-  raw="${raw#\"}"
-  raw="${raw%\'}"
-  raw="${raw#\'}"
-  printf '%s' "$raw"
+  commit_load "$1"
+  [ -n "$COMMIT_READ_JSON" ] || return 0
+  printf '%s' "$COMMIT_READ_JSON" | jq -j '.dirs | last // ""'
 }
 
-# How many `-C` options does the git invocation that commits carry? Counted inside the commit token
-# only (git and its options up to `commit`), so a `-C` in the message, or in another command of the
-# line, does not count. `-c key=value` is not counted.
+# How many `-C` options does the git invocation that commits carry? The length of the reader's
+# `dirs`, so a `-C` in the message, or in another command of the line, does not count, and
+# `-c key=value` is not counted. 0 when the reader cannot run.
 # $1 = the command
 commit_dir_count() {
-  printf '%s' "$1" | grep -Eo "$COMMIT_TOKEN" | head -1 |
-    grep -oE -- "[[:space:]]-C[[:space:]]+(\"[^\"]*\"|'[^']*'|[^[:space:]]+)" | wc -l | tr -d ' '
+  commit_load "$1"
+  if [ -n "$COMMIT_READ_JSON" ]; then
+    printf '%s' "$COMMIT_READ_JSON" | jq -r '.dirs | length'
+  else
+    printf '0'
+  fi
 }

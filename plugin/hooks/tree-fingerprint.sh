@@ -3,7 +3,10 @@
 # untracked non-ignored files; top-level .xenomoon/ left out) of the repo that holds [dir].
 # Built on a temporary index, so the real index and working tree are untouched.
 # Exit non-zero with one stderr line when dir is not a git repo or has no first commit.
+# Every inherited GIT_* is dropped first, so a calling hook's GIT_WORK_TREE cannot pick the repo.
 set -u
+
+for v in $(compgen -e GIT_); do unset "$v"; done
 
 dir="${1:-.}"
 

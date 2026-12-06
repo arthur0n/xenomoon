@@ -8,7 +8,7 @@
 // the tool spawns one process and reads its stdout — so stubbing it covers the real path.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -47,46 +47,15 @@ function installStub(payload, exitCode = 0, json = true) {
   );
 }
 
-/** @returns {{ send: (o: OutMsg) => void, msgs: OutMsg[] }} */
-function makeSend() {
-  /** @type {OutMsg[]} */
-  const msgs = [];
-  return { send: (o) => msgs.push(o), msgs };
-}
-
-/** Call the tool and return its text result. Optional keys are spread in explicitly because the
- * SDK's InferShape keeps them required-as-`| undefined` (same trick as hermes-tool.test.js).
- * @param {{ kind?: "review" | "adversarial-review" | "audit", base?: string, scope?: "auto" | "working-tree" | "branch", focus?: string, cwd?: string, effort?: "low" | "medium" | "high" | "xhigh", design?: string, only?: string }} input
- * @param {(o: OutMsg) => void} send @returns {Promise<string>} */
-async function run(input, send) {
-  const t = makeCodexTool(send);
-  const res = await t.handler(
-    {
-      kind: undefined,
-      base: undefined,
-      scope: undefined,
-      focus: undefined,
-      cwd: undefined,
-      effort: undefined,
-      design: undefined,
-      only: undefined,
-      issue: undefined,
-      ...input,
-    },
-    {},
-  );
-  return /** @type {{ content: { text?: string }[] }} */ (res).content[0]?.text ?? "";
-}
-
-/** The review files the tool parked under the project's .xenomoon/codex/. @returns {string[]} */
-function parked() {
-  const dir = path.join(TMP, ".xenomoon", "codex");
-  try {
-    return readdirSync(dir).map((f) => path.join(dir, f));
-  } catch {
-    return [];
-  }
-}
+// The stub, `run`, `makeSend`, `parked`, the argv recorder and TASK_HEAD are shared with
+// codex-tool.design.test.js; they live in design-tool-test-support.js.
+const { codexRig } = await import("./design-tool-test-support.js");
+const { run, makeSend, parked, installRecorder, recorded, ARGV_FILE, TASK_HEAD } = codexRig({
+  tmp: TMP,
+  stub: STUB,
+  makeCodexTool,
+  projectDir: PROJECT_DIR,
+});
 
 beforeEach(() => {
   process.env.CODEX_ENABLED = "true";
@@ -371,114 +340,7 @@ test("Codex switched off returns a setup answer and spawns nothing", async () =>
 // ── design attack (adversarial-review + design) and restrictive re-check (audit + only) ──────
 // These need the EXACT argv array, not a space-joined echo, so this stub records it as JSON to a
 // marker file. The file's absence after a call is the proof that nothing spawned.
-const ARGV_FILE = path.join(TMP, "argv.json");
-
-/** Like installStub, but records argv (as a JSON array) to ARGV_FILE.
- * @param {unknown} payload */
-function installRecorder(payload) {
-  rmSync(ARGV_FILE, { force: true });
-  writeFileSync(
-    STUB,
-    `import { writeFileSync } from "node:fs";\n` +
-      `writeFileSync(${JSON.stringify(ARGV_FILE)}, JSON.stringify(process.argv.slice(2)));\n` +
-      `process.stdout.write(${JSON.stringify(JSON.stringify(payload))});\n`,
-    "utf8",
-  );
-}
-
-/** The argv the last recorded spawn received. @returns {string[]} */
-function recorded() {
-  const v = /** @type {unknown} */ (JSON.parse(readFileSync(ARGV_FILE, "utf8")));
-  assert.ok(Array.isArray(v), "recorded argv is an array");
-  return v.map(String);
-}
 const sha = (/** @type {string} */ s) => createHash("sha256").update(s).digest("hex");
-const TASK_HEAD = ["task", "--cwd", PROJECT_DIR, "--effort", "high", "--json"];
-
-test("design: rides the task verb with the design rubric, never a review flag", async () => {
-  installRecorder({ status: "completed", rawOutput: "TOTAL: 0 findings (0 P0, 0 P1, 0 P2, 0 P3)" });
-  await run(
-    { kind: "adversarial-review", design: "Add a cache.", base: "main", scope: "branch" },
-    makeSend().send,
-  );
-  const argv = recorded();
-  assert.deepEqual(argv.slice(0, 6), TASK_HEAD, "exact verb and flags");
-  assert.equal(argv.length, 7, "the prompt is ONE argv string");
-  for (const f of ["--write", "--background", "--base", "--scope"])
-    assert.ok(!argv.includes(f), `no ${f}`);
-  const prompt = String(argv[6]);
-  assert.ok(prompt.startsWith("You are attacking a DESIGN"), "the rubric opens the prompt");
-  assert.match(prompt, /verify every fact it states/);
-  assert.match(prompt, /Never write, edit or create any file/);
-  assert.match(prompt, /\[P0\] data loss, a security hole/, "the shared ladder");
-  assert.match(prompt, /TOTAL: <n> findings/, "the shared trailer");
-  assert.ok(!prompt.includes("You are auditing code"), "not the audit opening");
-});
-
-test("design: the text arrives byte-for-byte — multibyte, quotes, newlines, leading dash", async () => {
-  installRecorder({ status: "completed", rawOutput: "ok" });
-  const design = `-x --write first line\nçãé 漢字 🚀 "double" 'single' \`tick\`\n\n  -- end\\n\n  \n`;
-  await run({ kind: "adversarial-review", design }, makeSend().send);
-  const prompt = String(recorded()[6]);
-  assert.ok(prompt.includes(`--- DESIGN ---\n${design}\n--- END DESIGN ---`), "design intact");
-});
-
-test("design: focus is appended; receipt and park come from the audit's prose path", async () => {
-  const prose =
-    '## [P1] Cache never expires\n- where: design: "keep forever"\n\nTOTAL: 1 findings (0 P0, 1 P1, 0 P2, 0 P3)';
-  installRecorder({ status: "completed", threadId: "th_d", rawOutput: prose });
-  const text = await run(
-    { kind: "adversarial-review", design: "keep forever", focus: "expiry" },
-    makeSend().send,
-  );
-  assert.match(
-    String(recorded()[6]),
-    /Weight these areas first, but attack the whole design: expiry\./,
-  );
-  assert.match(text, /^TOTAL: 1 findings \(0 P0, 1 P1, 0 P2, 0 P3\)$/m, "TOTAL headline");
-  assert.match(text, /Cache never expires/);
-  assert.ok(!/verdict:/.test(text), "not the structured receipt");
-  const file = String(/full review: (.+)$/m.exec(text)?.[1]);
-  assert.match(file, /-design\.md$/);
-  assert.match(readFileSync(file, "utf8"), /Cache never expires/);
-});
-
-test("design: over 64 KB in UTF-8 bytes is refused before any spawn; 64 KB exactly runs", async () => {
-  installRecorder({ status: "completed", rawOutput: "ok" });
-  const before = parked().length;
-  const { send, msgs } = makeSend();
-  // "é" is 2 bytes: 32769 chars = 65538 bytes — under the limit in chars, over it in bytes.
-  const text = await run({ kind: "adversarial-review", design: "é".repeat(32769) }, send);
-  assert.match(
-    text,
-    /design is 65538 bytes; the limit is 65536 bytes \(64 KB\)\. Nothing was run\./,
-  );
-  assert.ok(!existsSync(ARGV_FILE), "no spawn");
-  assert.equal(msgs.length, 0, "no feed rows");
-  assert.equal(parked().length, before, "no park file");
-
-  await run({ kind: "adversarial-review", design: "é".repeat(32768) }, makeSend().send);
-  assert.ok(existsSync(ARGV_FILE), "exactly 65536 bytes is allowed");
-});
-
-test("design: design + focus are bounded together — a small design with a huge focus is refused", async () => {
-  installRecorder({ status: "completed", rawOutput: "ok" });
-  const before = parked().length;
-  const { send, msgs } = makeSend();
-  const text = await run(
-    { kind: "adversarial-review", design: "x", focus: "x".repeat(500000) },
-    send,
-  );
-  assert.equal(
-    text,
-    "design + focus is 500001 bytes (design 1, focus 500000); the limit is 65536 bytes " +
-      "(64 KB) for both together. Nothing was run. Shorten the design text or the focus, or " +
-      "attack it in parts.",
-  );
-  assert.ok(!existsSync(ARGV_FILE), "no spawn");
-  assert.equal(msgs.length, 0, "no feed rows");
-  assert.equal(parked().length, before, "no park file");
-});
 
 test("design on another kind is refused, naming adversarial-review; nothing spawns", async () => {
   for (const kind of /** @type {const} */ (["review", "audit"])) {

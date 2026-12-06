@@ -3,7 +3,16 @@
 // the real index. The script is only spawned, never imported.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, test } from "node:test";
@@ -247,4 +256,47 @@ test("not a git repository: exit 2 and empty stdout", { skip }, () => {
   const r = fingerprint(tmp());
   assert.equal(r.status, 2);
   assert.equal(r.out, "");
+});
+
+/** Repo A (the one fingerprinted) and repo B (a decoy with different content), so a leak of an
+ * inherited GIT_* variable into the script shows up as B's id.
+ * @returns {{ a: string, b: string, want: string }} */
+function twoRepos() {
+  const a = makeRepo();
+  const b = makeRepo();
+  writeFileSync(path.join(b, "decoy.txt"), "decoy\n");
+  const want = ok(a);
+  assert.notEqual(ok(b), want);
+  return { a, b, want };
+}
+
+test("inherited GIT_DIR and GIT_WORK_TREE of another repo do not pick the repo", { skip }, () => {
+  const { a, b, want } = twoRepos();
+  const r = fingerprint(a, { ...env, GIT_DIR: path.join(b, ".git"), GIT_WORK_TREE: b });
+  assert.equal(r.status, 0, r.err);
+  assert.equal(r.id, want);
+});
+
+test("an inherited GIT_WORK_TREE alone does not pick the repo", { skip }, () => {
+  const { a, b, want } = twoRepos();
+  const r = fingerprint(a, { ...env, GIT_WORK_TREE: b });
+  assert.equal(r.status, 0, r.err);
+  assert.equal(r.id, want);
+});
+
+test("an inherited GIT_INDEX_FILE is neither used nor touched", { skip }, () => {
+  const { a, want } = twoRepos();
+  const absent = path.join(tmp(), "no-such-index");
+  const r = fingerprint(a, { ...env, GIT_INDEX_FILE: absent });
+  assert.equal(r.status, 0, r.err);
+  assert.equal(r.id, want);
+  assert.equal(existsSync(absent), false);
+  const kept = path.join(tmp(), "kept-index");
+  writeFileSync(kept, "not an index\n");
+  const before = statSync(kept);
+  const r2 = fingerprint(a, { ...env, GIT_INDEX_FILE: kept });
+  assert.equal(r2.status, 0, r2.err);
+  assert.equal(r2.id, want);
+  assert.equal(readFileSync(kept, "utf8"), "not an index\n");
+  assert.equal(statSync(kept).mtimeMs, before.mtimeMs);
 });

@@ -1,0 +1,166 @@
+// The design attack through the codex tool (#110, #124): the design tests moved here from
+// codex-tool.test.js, and the one-slice sentence. The stub, `run`, the recorder and the rest come
+// from design-tool-test-support.js (codexRig); a flow task with an approved Design is
+// seeded with the same support (atDesign) and the real design record.
+import { test, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+const TMP = mkdtempSync(path.join(tmpdir(), "xeno-codex-design-"));
+const STUB = path.join(TMP, "stub-companion.mjs");
+process.env.XENOMOON_DOMAIN = "webapp";
+process.env.GAME_DIR = TMP;
+process.env.CODEX_ENABLED = "true";
+process.env.CODEX_COMPANION = STUB;
+const { makeCodexTool } = await import("./codex-tool.js");
+const { PROJECT_DIR } = await import("../core/config.js");
+const { ONE_SLICE_NOTE } = await import("./codex-prompts.js");
+const S = await import("./design-tool-test-support.js");
+const { writeFlowRecord } = await import("../features/tasks/tasks-store.js");
+const { approve, checkDesign } = await import("../features/tasks/design-record.js");
+const { run, makeSend, parked, installRecorder, recorded, ARGV_FILE, TASK_HEAD } = S.codexRig({
+  tmp: TMP,
+  stub: STUB,
+  makeCodexTool,
+  projectDir: PROJECT_DIR,
+});
+
+beforeEach(() => {
+  process.env.CODEX_ENABLED = "true";
+});
+
+test("design: rides the task verb with the design rubric, never a review flag", async () => {
+  installRecorder({ status: "completed", rawOutput: "TOTAL: 0 findings (0 P0, 0 P1, 0 P2, 0 P3)" });
+  await run(
+    { kind: "adversarial-review", design: "Add a cache.", base: "main", scope: "branch" },
+    makeSend().send,
+  );
+  const argv = recorded();
+  assert.deepEqual(argv.slice(0, 6), TASK_HEAD, "exact verb and flags");
+  assert.equal(argv.length, 7, "the prompt is ONE argv string");
+  for (const f of ["--write", "--background", "--base", "--scope"])
+    assert.ok(!argv.includes(f), `no ${f}`);
+  const prompt = String(argv[6]);
+  assert.ok(prompt.startsWith("You are attacking a DESIGN"), "the rubric opens the prompt");
+  assert.match(prompt, /verify every fact it states/);
+  assert.match(prompt, /Never write, edit or create any file/);
+  assert.match(prompt, /\[P0\] data loss, a security hole/, "the shared ladder");
+  assert.match(prompt, /TOTAL: <n> findings/, "the shared trailer");
+  assert.ok(!prompt.includes("You are auditing code"), "not the audit opening");
+});
+
+test("design: the text arrives byte-for-byte — multibyte, quotes, newlines, leading dash", async () => {
+  installRecorder({ status: "completed", rawOutput: "ok" });
+  const design = `-x --write first line\nçãé 漢字 🚀 "double" 'single' \`tick\`\n\n  -- end\\n\n  \n`;
+  await run({ kind: "adversarial-review", design }, makeSend().send);
+  const prompt = String(recorded()[6]);
+  assert.ok(prompt.includes(`--- DESIGN ---\n${design}\n--- END DESIGN ---`), "design intact");
+});
+
+test("design: focus is appended; receipt and park come from the audit's prose path", async () => {
+  const prose =
+    '## [P1] Cache never expires\n- where: design: "keep forever"\n\nTOTAL: 1 findings (0 P0, 1 P1, 0 P2, 0 P3)';
+  installRecorder({ status: "completed", threadId: "th_d", rawOutput: prose });
+  const text = await run(
+    { kind: "adversarial-review", design: "keep forever", focus: "expiry" },
+    makeSend().send,
+  );
+  assert.match(
+    String(recorded()[6]),
+    /Weight these areas first, but attack the whole design: expiry\./,
+  );
+  assert.match(text, /^TOTAL: 1 findings \(0 P0, 1 P1, 0 P2, 0 P3\)$/m, "TOTAL headline");
+  assert.match(text, /Cache never expires/);
+  assert.ok(!/verdict:/.test(text), "not the structured receipt");
+  const file = String(/full review: (.+)$/m.exec(text)?.[1]);
+  assert.match(file, /-design\.md$/);
+  assert.match(readFileSync(file, "utf8"), /Cache never expires/);
+});
+
+test("design: over 64 KB in UTF-8 bytes is refused before any spawn; 64 KB exactly runs", async () => {
+  installRecorder({ status: "completed", rawOutput: "ok" });
+  const before = parked().length;
+  const { send, msgs } = makeSend();
+  // "é" is 2 bytes: 32769 chars = 65538 bytes — under the limit in chars, over it in bytes.
+  const text = await run({ kind: "adversarial-review", design: "é".repeat(32769) }, send);
+  assert.match(
+    text,
+    /design is 65538 bytes; the limit is 65536 bytes \(64 KB\)\. Nothing was run\./,
+  );
+  assert.ok(!existsSync(ARGV_FILE), "no spawn");
+  assert.equal(msgs.length, 0, "no feed rows");
+  assert.equal(parked().length, before, "no park file");
+
+  await run({ kind: "adversarial-review", design: "é".repeat(32768) }, makeSend().send);
+  assert.ok(existsSync(ARGV_FILE), "exactly 65536 bytes is allowed");
+});
+
+test("design: design + focus are bounded together — a small design with a huge focus is refused", async () => {
+  installRecorder({ status: "completed", rawOutput: "ok" });
+  const before = parked().length;
+  const { send, msgs } = makeSend();
+  const text = await run(
+    { kind: "adversarial-review", design: "x", focus: "x".repeat(500000) },
+    send,
+  );
+  assert.equal(
+    text,
+    "design + focus is 500001 bytes (design 1, focus 500000); the limit is 65536 bytes " +
+      "(64 KB) for both together. Nothing was run. Shorten the design text or the focus, or " +
+      "attack it in parts.",
+  );
+  assert.ok(!existsSync(ARGV_FILE), "no spawn");
+  assert.equal(msgs.length, 0, "no feed rows");
+  assert.equal(parked().length, before, "no park file");
+});
+
+// ── the one-slice sentence (#110) ─────────────────────────────────────────────────────────────
+/** Attack the approved Design of `issue` (at Design, `n` approved slices) and return the prompt.
+ * @param {number} issue @param {number} n @param {{ withIssue?: boolean }} [o] */
+async function promptFor(issue, n, { withIssue = true } = {}) {
+  await S.atDesign(issue);
+  const slices = S.SLICES.slice(0, n);
+  const checked = checkDesign({ lines: S.LINES, slices });
+  assert.ok(checked.design, checked.error);
+  const design = checked.design;
+  /** @type {Record<number, "approve">} */
+  const votes = Object.fromEntries(slices.map((_, i) => [i + 1, /** @type {const} */ ("approve")]));
+  const a = writeFlowRecord(issue, (f) =>
+    approve(f, design, { slices: votes }, "2026-11-28T10:00:00Z"),
+  );
+  assert.ok("state" in a, "error" in a ? a.error : "");
+  installRecorder({ status: "completed", rawOutput: "TOTAL: 0 findings (0 P0, 0 P1, 0 P2, 0 P3)" });
+  await run(
+    { kind: "adversarial-review", design: "Add a cache.", ...(withIssue ? { issue } : {}) },
+    makeSend().send,
+  );
+  return String(recorded()[6]);
+}
+
+test("one-slice approved Design: the prompt carries the small-change sentence right before the design", async () => {
+  const prompt = await promptFor(601, 1);
+  assert.ok(
+    prompt.includes(`${ONE_SLICE_NOTE}\n--- DESIGN ---\n`),
+    "note directly before the marker",
+  );
+});
+
+test("two-slice approved Design: no sentence, the rest of the prompt is the one-slice prompt", async () => {
+  const one = await promptFor(602, 1);
+  const two = await promptFor(603, 2);
+  assert.ok(!two.includes(ONE_SLICE_NOTE), "no sentence");
+  assert.equal(
+    two,
+    one
+      .split("\n")
+      .filter((l) => l !== ONE_SLICE_NOTE)
+      .join("\n"),
+  );
+});
+
+test("no issue: no sentence, even for a one-slice Design", async () => {
+  const prompt = await promptFor(604, 1, { withIssue: false });
+  assert.ok(!prompt.includes(ONE_SLICE_NOTE), "no sentence");
+});

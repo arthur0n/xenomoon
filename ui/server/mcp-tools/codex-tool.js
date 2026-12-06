@@ -25,6 +25,7 @@ import { getCodexConfig, CODEX_COMPANION, PROJECT_DIR } from "../core/config.js"
 import { checkCodex } from "../integrations/codex/codex-check.js";
 import { parseJSON } from "../../lib/json.js";
 import { attackEnd, attackStart, designAttackNote } from "./design-attack.js";
+import { auditPrompt, designPrompt, present } from "./codex-prompts.js";
 import { writeRunFile } from "./run-file.js";
 
 /** @typedef {(obj: import("../../lib/types.js").OutMsg) => void} Send */
@@ -86,116 +87,8 @@ function relay(send, phase, text, runId) {
   });
 }
 
-// The framework's audit rubric. This is the whole reason kind:"audit" exists: the vendored
-// adversarial template is calibrated for PRECISION ("prefer one strong finding over several weak
-// ones"), which on a live project produced one finding per round for ten rounds. The companion's
-// `task` verb carries no template and no outputSchema, so the rubric and the output shape must
-// both live in the prompt text. Wording is domain-agnostic BY REQUIREMENT — this file is inside
-// check:agnostic's scan scope. The read-only rule, the ladder, the output block and the TOTAL
-// trailer are SHARED with the design attack below — one rubric text, two openings.
-const READ_ONLY_RULE = [
-  "- Never run `git fetch` or any writing command — your sandbox is read-only; the attempt",
-  "  fails and burns the run. Local read-only git commands (`git diff`, `git log`) are fine.",
-];
-const LADDER_AND_OUTPUT = [
-  "Severity ladder — label every finding with exactly one:",
-  "  [P0] data loss, a security hole, or a break in the main path",
-  "  [P1] wrong behavior under a real, reachable condition",
-  "  [P2] a defect with a workaround, or a correctness risk under future change",
-  "  [P3] hygiene: dead code, misleading names, guards missing with no live impact",
-  "",
-  "Output — markdown, findings ordered P0 first, one block each:",
-  "## [P0] <one-line title>",
-  "- where: <path>:<line>-<line>",
-  "- what: <what is wrong, 1-2 sentences>",
-  "- why: <the concrete failure scenario>",
-  "- fix: <the smallest correct change>",
-  "",
-  "End with exactly one line: TOTAL: <n> findings (<a> P0, <b> P1, <c> P2, <d> P3)",
-];
-const AUDIT_RUBRIC = [
-  "You are auditing code in this repository. This is an EXHAUSTIVE ADVERSARIAL AUDIT, not a",
-  "review: attempt to refute the code's correctness, and enumerate everything that survives",
-  "your own scrutiny.",
-  "",
-  "Rules:",
-  "- Enumerate EVERY defect you can substantiate. Do NOT prefer one strong finding, do NOT stop",
-  "  at the first problem, and do NOT collapse a class of problems into one item.",
-  "- Every finding needs file:line evidence from code you actually read, and a concrete,",
-  "  reachable failure scenario. If you cannot point at a line, drop the finding.",
-  "- Read ONLY files relevant to the stated scope; do not crawl the whole repository.",
-  ...READ_ONLY_RULE,
-  '- "Nothing found" is a valid answer ONLY if you inspected the whole scope and say so.',
-  "",
-  ...LADDER_AND_OUTPUT,
-].join("\n");
-
-// The design attack: same ladder and output, aimed at a design that exists only as text (no
-// diff for a review verb to read). It always OPENS the prompt, so the design text is never the
-// first token the companion parses — a leading dash in it cannot be read as a flag.
-const DESIGN_RUBRIC = [
-  "You are attacking a DESIGN for this repository before any code for it exists. This is an",
-  "EXHAUSTIVE ADVERSARIAL DESIGN REVIEW: attempt to refute the approach, and enumerate every",
-  "problem that survives your own scrutiny.",
-  "",
-  "Rules:",
-  "- Read the repository files the design names and verify every fact it states about them",
-  "  (paths, functions, current behavior). A stated fact the code contradicts is a finding.",
-  "- Enumerate EVERY problem you can substantiate. Do NOT prefer one strong finding, do NOT stop",
-  "  at the first problem, and do NOT collapse a class of problems into one item.",
-  "- Every finding needs evidence: file:line from code you actually read, or the design line it",
-  "  attacks quoted verbatim. If you can point at neither, drop the finding.",
-  "- Never write, edit or create any file. You review; you do not implement.",
-  ...READ_ONLY_RULE,
-  '- "Nothing found" is a valid answer ONLY if you checked every claim the design makes and say so.',
-  '- In the output block, `where:` is <path>:<line> or design: "<the quoted design line>".',
-  "",
-  ...LADDER_AND_OUTPUT,
-].join("\n");
-
 // A design rides as ONE argv string; bounded well under ARG_MAX before anything spawns.
 const DESIGN_MAX_BYTES = 64 * 1024;
-
-/** A string field that carries text — empty or whitespace-only counts as absent.
- * @param {string | undefined} s @returns {s is string} */
-const present = (s) => typeof s === "string" && s.trim() !== "";
-
-/** The audit prompt: rubric + scope + the caller's focus. The `task` verb takes no --base/--scope
- * flags, so scope becomes a SENTENCE — passing those flags to `task` would be a usage error.
- * Focus APPENDS to the rubric, never replaces it. `only` is a RESTRICTIVE scope (a re-check
- * after a fix): it replaces the scope sentence, and nothing outside it is reported.
- * @param {{ focus?: string, base?: string, scope?: string, only?: string }} input
- * @returns {string} */
-function auditPrompt(input) {
-  const only = present(input.only);
-  const scope = only
-    ? `Scope: ONLY ${input.only}. Read and report only what is inside this scope; a finding ` +
-      "outside it is not reported, even if you see one."
-    : input.base
-      ? `Scope: the changes on this branch relative to \`${input.base}\`.`
-      : input.scope === "working-tree"
-        ? "Scope: the uncommitted working tree as it stands."
-        : input.scope === "branch"
-          ? "Scope: everything this branch changes."
-          : "Scope: the working tree as it stands.";
-  const focus = !input.focus
-    ? ""
-    : only
-      ? `Weight these areas first: ${input.focus}.`
-      : `Weight these areas first, but audit everything in scope: ${input.focus}.`;
-  return [AUDIT_RUBRIC, "", scope, focus].filter(Boolean).join("\n");
-}
-
-/** The design-attack prompt: rubric, the caller's focus, then the design text verbatim between
- * markers. @param {{ focus?: string, design?: string }} input @returns {string} */
-function designPrompt(input) {
-  const focus = input.focus
-    ? `Weight these areas first, but attack the whole design: ${input.focus}.`
-    : "";
-  return [DESIGN_RUBRIC, "", focus, "--- DESIGN ---", input.design, "--- END DESIGN ---"]
-    .filter(Boolean)
-    .join("\n");
-}
 
 /** Why this call's fields cannot run together, or null. Checked BEFORE anything spawns, so a
  * refusal never costs a run. @param {string} kind
@@ -464,8 +357,10 @@ function unavailable() {
  * A design attack (`mode` "design") rides the same `task` verb as audit: no diff exists to review.
  * @param {string} mode
  * @param {{ base?: string, scope?: string, focus?: string, effort?: string, design?: string, only?: string }} input
- * @param {string} tree @returns {string[]} */
-function companionArgs(mode, input, tree) {
+ * @param {string} tree
+ * @param {number} [slices] the approved Design's slice count (design mode only; 1 adds the
+ *   one-slice note) @returns {string[]} */
+function companionArgs(mode, input, tree, slices) {
   if (mode === "audit" || mode === "design")
     return [
       "task",
@@ -474,7 +369,7 @@ function companionArgs(mode, input, tree) {
       "--effort",
       input.effort ?? DEFAULT_EFFORT,
       "--json",
-      mode === "design" ? designPrompt(input) : auditPrompt(input),
+      mode === "design" ? designPrompt(input, { slices }) : auditPrompt(input),
     ];
   const kind = mode;
   /** @type {string[]} */
@@ -625,7 +520,7 @@ export function makeCodexTool(send) {
         /** @type {{ code: number, stdout: string, stderr: string }} */
         let run;
         try {
-          run = await runCompanion(companionArgs(mode, input, tree.dir), send, runId, {
+          run = await runCompanion(companionArgs(mode, input, tree.dir, pin?.slices), send, runId, {
             cwd: tree.dir,
             capMs,
             verb,

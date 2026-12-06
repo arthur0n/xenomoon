@@ -2,6 +2,8 @@
 // a fixed Design, fixed findings, and an issue moved to Design (and attacked) with the real tasks
 // tool. Import it with `await import` AFTER setting GAME_DIR to a temp dir.
 import assert from "node:assert/strict";
+import { readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { makeTaskTool } from "./task-tool.js";
 import { writeFlowRecord } from "../features/tasks/tasks-store.js";
 import { approve, checkDesign, saveAttack } from "../features/tasks/design-record.js";
@@ -84,3 +86,72 @@ export function dispatched(callers, toolName, agent, id) {
 
 /** @param {string} id */
 export const say = (id) => ({ id, wrong: `w${id}`, happens: `h${id}`, suggests: `s${id}` });
+
+/** The codex tool's test rig, shared by codex-tool.test.js and codex-tool.design.test.js. The
+ * caller sets GAME_DIR, CODEX_ENABLED and CODEX_COMPANION=`stub` BEFORE importing the tool, then
+ * passes the tool factory in. `installRecorder` makes the stub record its argv to `argv.json`.
+ * @param {{ tmp: string, stub: string, makeCodexTool: typeof import("./codex-tool.js").makeCodexTool, projectDir: string }} o */
+export function codexRig({ tmp, stub, makeCodexTool, projectDir }) {
+  /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
+  const ARGV_FILE = path.join(tmp, "argv.json");
+  return {
+    ARGV_FILE,
+    TASK_HEAD: ["task", "--cwd", projectDir, "--effort", "high", "--json"],
+    /** @returns {{ send: (o: OutMsg) => void, msgs: OutMsg[] }} */
+    makeSend() {
+      /** @type {OutMsg[]} */
+      const msgs = [];
+      return { send: (o) => msgs.push(o), msgs };
+    },
+    /** Call the tool and return its text result. Optional keys are spread in explicitly because
+     * the SDK's InferShape keeps them required-as-`| undefined` (same trick as hermes-tool.test.js).
+     * @param {{ kind?: "review" | "adversarial-review" | "audit", base?: string, scope?: "auto" | "working-tree" | "branch", focus?: string, cwd?: string, effort?: "low" | "medium" | "high" | "xhigh", design?: string, only?: string, issue?: string | number }} input
+     * @param {(o: OutMsg) => void} send @returns {Promise<string>} */
+    async run(input, send) {
+      const t = makeCodexTool(send);
+      const res = await t.handler(
+        {
+          kind: undefined,
+          base: undefined,
+          scope: undefined,
+          focus: undefined,
+          cwd: undefined,
+          effort: undefined,
+          design: undefined,
+          only: undefined,
+          issue: undefined,
+          ...input,
+        },
+        {},
+      );
+      return /** @type {{ content: { text?: string }[] }} */ (res).content[0]?.text ?? "";
+    },
+    /** The review files the tool parked under the project's .xenomoon/codex/. @returns {string[]} */
+    parked() {
+      const dir = path.join(tmp, ".xenomoon", "codex");
+      try {
+        return readdirSync(dir).map((f) => path.join(dir, f));
+      } catch {
+        return [];
+      }
+    },
+    /** Like a plain stub, but records argv (as a JSON array) to ARGV_FILE. The file's absence
+     * after a call is the proof that nothing spawned. @param {unknown} payload */
+    installRecorder(payload) {
+      rmSync(ARGV_FILE, { force: true });
+      writeFileSync(
+        stub,
+        `import { writeFileSync } from "node:fs";\n` +
+          `writeFileSync(${JSON.stringify(ARGV_FILE)}, JSON.stringify(process.argv.slice(2)));\n` +
+          `process.stdout.write(${JSON.stringify(JSON.stringify(payload))});\n`,
+        "utf8",
+      );
+    },
+    /** The argv the last recorded spawn received. @returns {string[]} */
+    recorded() {
+      const v = /** @type {unknown} */ (JSON.parse(readFileSync(ARGV_FILE, "utf8")));
+      assert.ok(Array.isArray(v), "recorded argv is an array");
+      return v.map(String);
+    },
+  };
+}

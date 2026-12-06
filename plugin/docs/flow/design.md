@@ -66,6 +66,8 @@ The analyst shows it. The orchestrator only starts the step and moves the issue 
 ## The attack
 
 - `[code]` One attack by Codex on the approved design, before any code, through the Codex tool, run by the analyst: `kind: "adversarial-review"`, the design text in its `design` field and the number of the issue in `issue`. Without `issue` the call is refused for a sub-agent. With `issue`, the tool saves the findings for Stop 2.
+- `[code]` For a Design with exactly one slice, the Codex tool adds one fixed sentence to the attack's instructions: this is a small change, attack it as fully as any other, judge each finding by what the change needs, do not propose a bigger scope.
+- `[code]` The rubric, the effort and the one attack are the same for every size. The analyst does not write that sentence; the tool does.
 - `[code]` The tool refuses before it runs when the issue is not at Design, has no approved Design or was already attacked. A degraded run, or a text the tool cannot read, saves nothing and the receipt says so: run the attack again.
 - `[judgment]` A degraded result is not evidence: report it, do not use it.
 - `[judgment]` There is no second attack.

@@ -11,8 +11,9 @@ import { findOpenFlow } from "../features/tasks/flow-task.js";
 import { readTasks, writeFlowRecord } from "../features/tasks/tasks-store.js";
 
 /** @typedef {import("../../lib/types.js").DesignFinding} DesignFinding */
-/** What one run attacks: the issue, its open flow task's id and the Design's approval time.
- * @typedef {{ key: string, taskId: string, approvedAt: string }} AttackPin */
+/** What one run attacks: the issue, its open flow task's id, the Design's approval time
+ * and its number of slices (`slices`, read in the same step as `approvedAt`; nothing reads it yet).
+ * @typedef {{ key: string, taskId: string, approvedAt: string, slices: number }} AttackPin */
 
 const NOTHING_RUN = "Nothing was run.";
 /** Issues with a design attack in flight (this process). Added by attackStart, removed by
@@ -85,7 +86,12 @@ function pinOf(key) {
       `the Design of #${key} was already attacked (${findingsWord(flow.attack.findings.length)}): ` +
       `show them with \`mcp__ui__design\`, op \`findings\`. ${NOTHING_RUN}`
     );
-  return { key, taskId: open.id, approvedAt: flow.design.approvedAt };
+  return {
+    key,
+    taskId: open.id,
+    approvedAt: flow.design.approvedAt,
+    slices: flow.design.slices.length,
+  };
 }
 
 /** Whether the open flow task of the pinned issue is still the one attacked, with the same

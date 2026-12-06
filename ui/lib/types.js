@@ -158,6 +158,14 @@
  * @typedef {{ view: "agree" | "disagree", why: string }} FindingView */
 
 /**
+ * The objective's tag: how a set of issues runs (ui/server/features/tasks/tasks-store.js setObjective).
+ * @typedef {object} ObjectiveTag
+ * @property {"parallel" | "serial"} shape - the issues move side by side, or one after another
+ * @property {number} limit - parallel: how many issues move at once (a guideline, a positive integer)
+ * @property {Array<{ issue: number, mark?: "done" | "dropped" }>} issues - the request's issues in its order, no duplicates; `mark` is set when the issue's flow closes
+ */
+
+/**
  * A task in the right-rail board, persisted to <project>/.xenomoon/tasks.json.
  * @typedef {object} Task
  * @property {string} id - short slug, e.g. "t3"
@@ -167,6 +175,7 @@
  * @property {string} [note] - optional one-line detail
  * @property {string} [agent] - internal: creating agent ("main" | "background" | a subagent_type), used to close a sub-agent's tasks when it finishes
  * @property {"question" | "objective" | "flow"} [kind] - "question": filed via mcp__ui__ask (async human-gate), renders an answer input; "objective": the human's standing ask for this session, pinned first on the board and echoed first in every tasks-tool result (at most one open); "flow": the state of one issue in the flow (`#84 · step · counters`), one open per issue, changed or closed only by the tasks tool's op "flow"
+ * @property {ObjectiveTag} [tag] - objective only: how the set of issues of the request runs (set by the tasks tool's op "objective")
  * @property {FlowState} [flow] - flow only: the issue's step, waiting state and counters (ui/server/features/tasks/flow-machine.js)
  * @property {TaskOption[]} [options] - question only: suggested answers the user can one-click (clamped by ui/lib/question-preset.js clampOptions)
  * @property {string} [answer] - question only: the user's answer (set via task_update; the orchestrator relays it)

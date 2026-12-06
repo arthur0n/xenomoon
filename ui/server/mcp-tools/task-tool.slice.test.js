@@ -39,6 +39,7 @@ function args(input) {
     issue: undefined,
     to: undefined,
     slice: undefined,
+    tag: undefined,
     ...input,
   };
 }

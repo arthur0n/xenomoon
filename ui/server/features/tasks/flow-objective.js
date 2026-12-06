@@ -1,0 +1,75 @@
+// The lines of a tagged objective (issue #129): which issue of the request moves now, which
+// waits and behind whom. Pure list code, guidance only: nothing here refuses or writes. Op
+// "next" with no issue and `summarize` both print these lines (tasks-store.js).
+import { DISPLAY_NAMES, OWNER_STOPS, allowedMoves, fromLegacyTitle } from "./flow-machine.js";
+import { findOpenFlow, flowLine, openObjective } from "./flow-task.js";
+
+/** @typedef {import("../../../lib/types.js").Task} Task */
+/** @typedef {import("../../../lib/types.js").FlowState} FlowState */
+/** @typedef {{ n: number, mark?: "done" | "dropped", open: boolean, state?: FlowState }} Row */
+
+/** The steps that write `main`, one issue at a time (flow-machine.js STEP_IDS "commit", "publish"). */
+const TURN = new Set(["commit", "publish"]);
+
+/** At an owner stop (flow-machine.js OWNER_STOPS). @param {Row} r */
+const atOwnerStop = (r) => !!r.state && OWNER_STOPS.includes(r.state.at);
+/** At Commit or Publish. @param {Row} r */
+const inTurn = (r) => !!r.state && TURN.has(r.state.at);
+/** At Commit/Publish or one move from it. @param {Row} r */
+const nearTurn = (r) =>
+  inTurn(r) || (!!r.state && allowedMoves(r.state).some((to) => TURN.has(to)));
+
+/** The rows that may move now: serial → the first open issue; parallel → every started issue,
+ * then issues not started in tag order while fewer than `limit` move.
+ * @param {Row[]} live @param {import("../../../lib/types.js").ObjectiveTag} tag @returns {Set<Row>} */
+function movingRows(live, tag) {
+  if (tag.shape === "serial") return new Set(live.slice(0, 1));
+  const moving = new Set(live.filter((r) => r.open));
+  for (const r of live) if (!r.open && moving.size < tag.limit) moving.add(r);
+  return moving;
+}
+
+/** The line of one moving issue: the owner queue first, then the Commit/Publish turn, then its
+ * flow line, or how to start it. @param {Row} r @param {Row | undefined} asker @param {Row | undefined} holder */
+function movingLine(r, asker, holder) {
+  const s = r.state;
+  if (r.open && !s)
+    return `#${r.n} has an open flow task that cannot be read; the owner must remove it.`;
+  if (!s) return `#${r.n} start: {op:"flow", issue:${r.n}, to:"screening"}`;
+  if (atOwnerStop(r) && asker)
+    return asker === r
+      ? `#${r.n} needs your answer now (${DISPLAY_NAMES[s.at] ?? s.at})`
+      : `#${r.n} waits behind #${asker.n} for the owner's answer`;
+  if (holder && holder !== r && nearTurn(r))
+    return `#${r.n} waits behind #${holder.n} for Commit/Publish; update from main before its turn`;
+  return flowLine(s, false, false);
+}
+
+/**
+ * The lines of the open objective's tag, one per issue in tag order, or undefined when there
+ * is no open objective or it has no tag. Marked issues read done/dropped; serial lets only the
+ * first open issue move; parallel lets started issues and the first issues up to `limit` move;
+ * among moving issues the first at an owner stop asks, the first at Commit/Publish holds the turn.
+ * @param {Task[]} list @returns {string[] | undefined} */
+export function objectiveLines(list) {
+  const tag = openObjective(list)?.tag;
+  if (!tag) return undefined;
+  /** @type {Row[]} */
+  const rows = tag.issues.map((i) => {
+    const open = findOpenFlow(list, String(i.issue));
+    const state = open && (open.flow ?? fromLegacyTitle(open.title));
+    return { n: i.issue, mark: i.mark, open: !!open, ...(state ? { state } : {}) };
+  });
+  const live = rows.filter((r) => !r.mark);
+  const moving = movingRows(live, tag);
+  const order = live.filter((r) => moving.has(r));
+  const asker = order.find(atOwnerStop);
+  const holder = order.find(inTurn);
+  const first = live[0];
+  return rows.map((r) => {
+    if (r.mark) return `#${r.n} ${r.mark}`;
+    if (moving.has(r)) return movingLine(r, asker, holder);
+    if (tag.shape === "serial") return `#${r.n} waits: serial, behind #${first?.n}`;
+    return `#${r.n} over the guideline of ${tag.limit} (guidance only, nothing is blocked)`;
+  });
+}

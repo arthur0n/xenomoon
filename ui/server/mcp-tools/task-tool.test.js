@@ -4,7 +4,7 @@
 // GAME_DIR is a temp dir so the board file (.xenomoon/tasks.json) never touches a real game.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -79,4 +79,81 @@ test("objective: pinned first in every result, survives complete_open, replaced 
   out = await obj({ status: "done", _by: "main" });
   assert.doesNotMatch(textOf(out), /^OBJECTIVE/);
   assert.equal(lastTasks().find((x) => x.kind === "objective")?.status, "done");
+});
+
+/** op "objective" with extra input (a tag), through the handler. @param {ReturnType<typeof makeTool>["t"]} t @param {Record<string, unknown>} extra */
+const objective = (t, extra) =>
+  t.handler(
+    /** @type {any} */ ({ ...args({ op: "add" }), _by: "main", ...extra, op: "objective" }),
+    {},
+  );
+const TAG = { shape: "parallel", limit: 3, issues: [84, 85, 86] };
+
+test("objective tag: stored on the objective, issues in the request's order with no marks", async () => {
+  const { t, lastTasks } = makeTool();
+  await objective(t, { title: "close #84 #85 #86", tag: TAG });
+  const aim = lastTasks().find((x) => x.kind === "objective");
+  assert.deepEqual(aim?.tag, {
+    shape: "parallel",
+    limit: 3,
+    issues: [{ issue: 84 }, { issue: 85 }, { issue: 86 }],
+  });
+});
+
+test("objective tag: each bad field is refused by name with an example, and nothing is written", async () => {
+  const { t, lastTasks } = makeTool();
+  await objective(t, { title: "close them", tag: TAG });
+  const before = JSON.stringify(lastTasks());
+  /** @type {Array<[Record<string, unknown>, RegExp]>} */
+  const bad = [
+    [{ ...TAG, shape: "both" }, /tag\.shape/],
+    [{ ...TAG, limit: 0 }, /tag\.limit/],
+    [{ ...TAG, limit: 1.5 }, /tag\.limit/],
+    [{ ...TAG, issues: [] }, /tag\.issues/],
+    [{ ...TAG, issues: [84, 84] }, /tag\.issues lists an issue twice/],
+    [{ ...TAG, issues: [84, -2] }, /tag\.issues/],
+  ];
+  for (const [tag, field] of bad) {
+    const out = textOf(await objective(t, { title: "other words", tag }));
+    assert.match(out, /^op "objective" refused: /);
+    assert.match(out, field);
+    assert.match(
+      out,
+      /Example: \{op:"objective", tag:\{shape:"parallel", limit:3, issues:\[84, 85, 86\]\}\}/,
+    );
+    assert.equal(JSON.stringify(lastTasks()), before); // board unchanged, title included
+  }
+});
+
+test("objective tag: a call without a tag keeps it; a new tag replaces it (marks reset); done closes", async () => {
+  const { t, lastTasks } = makeTool();
+  await objective(t, { title: "close them", tag: TAG });
+  await objective(t, { title: "close them, worker/ first" });
+  const aim = () => lastTasks().find((x) => x.kind === "objective");
+  assert.equal(aim()?.tag?.shape, "parallel");
+  assert.equal(aim()?.title, "close them, worker/ first");
+  await objective(t, { tag: { shape: "serial", limit: 1, issues: [86, 84] } });
+  assert.deepEqual(aim()?.tag, {
+    shape: "serial",
+    limit: 1,
+    issues: [{ issue: 86 }, { issue: 84 }],
+  });
+  await objective(t, { status: "done" });
+  assert.equal(aim()?.status, "done");
+  assert.equal(lastTasks().filter((x) => x.kind === "objective").length, 1);
+});
+
+test("objective tag: a tag with no title and no open objective is refused, nothing written", async () => {
+  const { t, lastTasks } = makeTool();
+  const out = textOf(await objective(t, { tag: TAG }));
+  assert.match(out, /^op "objective" refused: a tag needs a title, and there is no open objective/);
+  assert.match(out, /Nothing was written/);
+  assert.deepEqual(lastTasks(), []); // the board stays empty
+  assert.equal(existsSync(path.join(scratch, ".xenomoon", "tasks.json")), false); // no write
+});
+
+test("objective without a tag: no tag field, exactly as before", async () => {
+  const { t, lastTasks } = makeTool();
+  await objective(t, { title: "close the open issues" });
+  assert.equal("tag" in (lastTasks()[0] ?? {}), false);
 });

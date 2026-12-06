@@ -18,9 +18,12 @@ import {
   flowLine,
   isOpenFlow,
   makeTask,
+  markObjective,
   openFlowLine,
+  openObjective,
   setFlow,
 } from "./flow-task.js";
+import { objectiveLines } from "./flow-objective.js";
 import { markSlice, sliceLine } from "./design-record.js";
 import { clampOptions, presetFields, samePreset } from "../../../lib/question-preset.js";
 import {
@@ -33,6 +36,7 @@ import { projectBranchFacts } from "../../../lib/git-branches.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
+/** @typedef {import("../../../lib/types.js").ObjectiveTag} ObjectiveTag */
 /** @typedef {import("../../../lib/types.js").TaskOption} TaskOption */
 /** @typedef {import("../../../lib/types.js").QuestionPreset} QuestionPreset */
 
@@ -139,10 +143,15 @@ function presetGuard(list, op, origin) {
 
 /**
  * Op "next": where `issue` is in the flow, whether the orchestrator may stop there and the
- * moves it may make (flowLine). Read-only: the caller never writes the board for it.
+ * moves it may make (flowLine). No issue and an open objective with a tag: one line per issue
+ * of the tag (objectiveLines), printed once by summarize under OBJECTIVE. Read-only: the caller never writes the board for it.
  * @param {Task[]} list @param {string | number | undefined} issue
  * @returns {{ error?: string, info?: string }} */
 function nextOp(list, issue) {
+  const lines = issue == null || issue === "" ? objectiveLines(list) : undefined;
+  // The lines themselves print once, under the OBJECTIVE line of the board summary.
+  if (lines)
+    return { info: 'op "next": the line for each issue of the objective is under OBJECTIVE.' };
   const key = canonicalIssue(issue);
   if (!key)
     return {
@@ -173,7 +182,7 @@ function nextOp(list, issue) {
  * waiting state IS written). `info` is op "flow"'s and op "next"'s status line. Every board mutation
  * path (tasks tool, browser task_update) goes through here, so the flow-task guard
  * lives here and nowhere else.
- * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, answer?: string, issue?: string | number, to?: string, slice?: number, tasks?: Array<{ title?: string, owner?: string, note?: string }> }} op
+ * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, answer?: string, issue?: string | number, to?: string, slice?: number, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string }> }} op
  * @param {string} now
  * @param {OpOrigin} [origin] default: not the owner
  * @returns {{ list: Task[], error?: string, info?: string }}
@@ -190,9 +199,8 @@ export function applyTaskOp(op, now, origin = {}) {
   }
   const refused = flowGuard(list, op, origin) ?? presetGuard(list, op, origin);
   if (refused) return { list, error: refused };
-  if (op.op === "objective") {
-    list = setObjective(list, op, now);
-  } else if (op.op === "add") {
+  if (op.op === "objective") return writeObjective(list, op, now);
+  if (op.op === "add") {
     const specs = Array.isArray(op.tasks) ? op.tasks : [op];
     for (const spec of specs) {
       // `_by` (the creating agent) rides on the top-level op — inject it into
@@ -229,10 +237,20 @@ export function applyTaskOp(op, now, origin = {}) {
       return res;
     }
   } else if (op.op === "remove") {
-    list = list.filter((t) => t.id !== op.id);
+    list = removeTask(list, op.id);
   }
   writeTasks(list);
   return { list };
+}
+
+/** The list without task `id`. Removing an OPEN flow task (only the owner can, flowGuard)
+ * marks its issue "dropped" on the objective's tag, in the same write.
+ * @param {Task[]} list @param {string | undefined} id @returns {Task[]} */
+function removeTask(list, id) {
+  const target = list.find((t) => t.id === id);
+  const rest = list.filter((t) => t.id !== id);
+  const issue = target && isOpenFlow(target) ? flowIssueOf(target) : undefined;
+  return issue ? markObjective(rest, issue, "dropped") : rest;
 }
 
 /** @typedef {"way" | "go-live"} SetupPreset */
@@ -357,9 +375,7 @@ function sliceOp(list, op) {
   };
 }
 
-/** The one open objective, if the session has one. @param {Task[]} list @returns {Task | undefined} */
-export const openObjective = (list) =>
-  list.find((t) => t.kind === "objective" && t.status !== "done");
+export { openObjective };
 
 /**
  * The human's OBJECTIVE for the session — the standing answer to "what are we here to do".
@@ -371,26 +387,76 @@ export const openObjective = (list) =>
  * new subsystem. At most one open: setting again REPLACES the title (same id); `status:"done"`
  * closes it — that close is the session's closure, not the last receipt. owner:"user" keeps it
  * clear of the pruner and every agent task-closer; only the human or the orchestrator ends it.
- * @param {Task[]} list @param {{ title?: string, note?: string, status?: string, _by?: string }} op @param {string} now
- * @returns {Task[]} */
+ * A `tag` (ObjectiveTag) records how the request's issues run; it is checked first (a bad one
+ * refuses the whole op), a new one replaces the stored one (marks reset), and a call without
+ * one keeps it.
+ * @param {Task[]} list @param {{ title?: string, note?: string, status?: string, _by?: string, tag?: unknown }} op @param {string} now
+ * @returns {{ list: Task[], error?: string }} */
 function setObjective(list, op, now) {
+  const checked = op.tag === undefined ? {} : objectiveTag(op.tag);
+  if (checked.error) return { list, error: checked.error };
+  const tag = checked.tag;
   const open = openObjective(list);
   if (op.status === "done") {
-    return open ? list.map((t) => (t.id === open.id ? { ...t, status: "done" } : t)) : list;
+    return {
+      list: open ? list.map((t) => (t.id === open.id ? { ...t, status: "done" } : t)) : list,
+    };
   }
   const title = op.title != null ? String(op.title).slice(0, 200) : open?.title;
-  if (!title) return list;
-  const note = op.note != null ? String(op.note).slice(0, 500) : open?.note;
-  if (open)
-    return list.map((t) => (t.id === open.id ? { ...t, title, ...(note ? { note } : {}) } : t));
-  return [
-    ...list,
-    makeTask(
+  if (!title && tag) {
+    const example = '{op:"objective", title:"close #84 #85", tag:{...}}';
+    return {
       list,
-      { title, note, owner: "user", status: "in_progress", agent: op._by, kind: "objective" },
-      now,
-    ),
-  ];
+      error: `op "objective" refused: a tag needs a title, and there is no open objective. Nothing was written. Send the title with the tag: ${example}`,
+    };
+  }
+  if (!title) return { list };
+  const note = op.note != null ? String(op.note).slice(0, 500) : open?.note;
+  const extra = { ...(note ? { note } : {}), ...(tag ? { tag } : {}) };
+  if (open) return { list: list.map((t) => (t.id === open.id ? { ...t, title, ...extra } : t)) };
+  const spec = { title, note, owner: "user", status: "in_progress", agent: op._by };
+  return { list: [...list, { ...makeTask(list, { ...spec, kind: "objective" }, now), ...extra }] };
+}
+
+/** setObjective, written unless refused (a refused op writes nothing).
+ * @param {Task[]} list @param {Parameters<typeof setObjective>[1]} op @param {string} now */
+function writeObjective(list, op, now) {
+  const res = setObjective(list, op, now);
+  if (!res.error) writeTasks(res.list);
+  return res;
+}
+
+/** A whole number above zero. @param {unknown} n @returns {n is number} */
+const positiveInt = (n) => Number.isInteger(n) && /** @type {number} */ (n) > 0;
+
+/** An issue number canonicalIssue reads back as itself (1e21 prints "1e+21": refused).
+ * @param {unknown} n @returns {n is number} */
+const issueNumber = (n) =>
+  Number.isSafeInteger(n) && positiveInt(n) && canonicalIssue(n) === String(n);
+
+/** The objective tag from op "objective"'s `tag` input, or why it is refused.
+ * @param {unknown} raw @returns {{ tag?: ObjectiveTag, error?: string }} */
+function objectiveTag(raw) {
+  const t = /** @type {{ shape?: unknown, limit?: unknown, issues?: unknown }} */ (raw ?? {});
+  const bad = !["parallel", "serial"].includes(/** @type {string} */ (t.shape))
+    ? 'tag.shape must be "parallel" or "serial"'
+    : !positiveInt(t.limit)
+      ? "tag.limit must be a whole number of 1 or more"
+      : !Array.isArray(t.issues) || t.issues.length === 0
+        ? "tag.issues must list at least one issue number"
+        : !t.issues.every(issueNumber)
+          ? "tag.issues must hold issue numbers (whole numbers of 1 or more)"
+          : new Set(t.issues).size !== t.issues.length
+            ? "tag.issues lists an issue twice"
+            : undefined;
+  if (bad) {
+    const example = '{op:"objective", tag:{shape:"parallel", limit:3, issues:[84, 85, 86]}}';
+    return { error: `op "objective" refused: ${bad}. Nothing was written. Example: ${example}` };
+  }
+  const issues = /** @type {number[]} */ (t.issues).map((issue) => ({ issue }));
+  return {
+    tag: { shape: /** @type {ObjectiveTag["shape"]} */ (t.shape), limit: Number(t.limit), issues },
+  };
 }
 
 /** Drop agent-owned `done` tasks at a turn boundary so the board reflects live
@@ -561,7 +627,12 @@ export function closeStragglerTasks(running, anyBackgroundLive = true) {
 export function summarize(list) {
   // The objective leads every result — the aim re-enters context on every board call.
   const aim = openObjective(list);
-  const head = aim ? `OBJECTIVE: ${aim.title}\n` : "";
+  // A tagged objective lists its issues under it, the same lines as op "next" with no issue.
+  const lines =
+    objectiveLines(list)
+      ?.map((l) => `${l}\n`)
+      .join("") ?? "";
+  const head = aim ? `OBJECTIVE: ${aim.title}\n${lines}` : "";
   const rest = aim ? list.filter((t) => t.id !== aim.id) : list;
   const open = rest.filter((t) => t.status !== "done");
   const done = rest.length - open.length;

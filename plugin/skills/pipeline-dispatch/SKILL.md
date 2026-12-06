@@ -39,6 +39,8 @@ You dispatch the Design step in the foreground, as the `product-owner`: you only
 the issue on.
 
 One builder at a time per worktree. Different issues build in parallel, each in its own worktree.
+Several issues in one request: see "Several issues at once" in `plugin/docs/flow/README.md`; the
+tool gives guidance and refuses nothing. You make an issue update from current `main` and re-run its checks before it takes the Commit/Publish turn.
 Two developers run on one issue at the same time only when the Design marks their slices `together` AND the file scope of each is stated
 separate in each brief. You decide; the mark is the Design's suggestion, not an order. Slices not
 marked together are built in the Plan's order. Triage is read-only.

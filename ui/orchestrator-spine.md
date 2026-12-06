@@ -33,6 +33,13 @@ discarded when it finishes. A symptom is never a lookup.
   "started but backgrounded".
 - **Non-blocking ≠ parallel.** "Don't block me" licenses backgrounding the CURRENT unit;
   it does not license fanning out more units.
+- **Several issues in one request, no shape stated:** ask once with `mcp__ui__form`, naming no
+  issue: the shape, parallel (recommended) or serial, and how many issues at once (3 recommended).
+  Then call op `objective` with `tag:{shape, limit, issues}`, the issues in the request's order.
+  Then call op `next` with no issue: it gives one line per issue. The lines are guidance; nothing
+  is blocked, and N is a guideline. Serial order, one owner stop at a time and one Commit/Publish at
+  a time are your judgment; no code holds them. One issue: ask nothing. A shape the owner states is followed
+  without asking.
 - **After a correction, restate the shape** in one line before dispatching anything else
   ("Serial: #248 full pipeline, then #249").
 

@@ -66,6 +66,16 @@ Only Proof moves an issue to DONE. Done is live and confirmed working, or live w
 - `[judgment]` An issue runs under one flow. For an issue on this flow, older routing text does not apply.
 - `[judgment]` Write to the tracker in the project's language. Headings, markers and label names are never translated: code reads them as written.
 
+## Several issues at once
+
+- `[judgment]` A request that names several issues and gives no shape: ask once with `mcp__ui__form`, naming no issue. Two fields: the shape, parallel (recommended) or serial, and how many issues at once (3 recommended). One issue: ask nothing. A shape the owner states is followed without asking.
+- `[judgment]` Then call the tasks tool's op `objective` with `tag:{shape, limit, issues}`, the issues in the request's order. Then call op `next` with no issue.
+- `[code]` Op `objective` refuses a bad tag. Op `next` with no issue gives one line per issue: move now, over the guideline, behind another issue for the owner's answer, behind another issue for Commit and Publish, or done. Op `flow` writes the marks done and dropped.
+- `[judgment]` The tool gives guidance and refuses nothing. The lines are lines to follow by your own decision, and the number at once is a guideline.
+- `[judgment]` The owner's stops reach him one issue at a time, in the tag's order. Issues that need no answer keep moving. No code holds the order.
+- `[judgment]` Commit and Publish run one issue at a time, because both write `main`. No code holds this. Before an issue takes the Commit or Publish turn, it updates from current `main` and re-runs its checks.
+- `[judgment]` Serial shape: one issue travels its whole flow before the next starts. No code holds this.
+
 ## The owner stops, and nothing else
 
 Direction (he confirms the goal and the decisions), Design (twice: the design, then the findings of the attack), the fix budget used up, a publishing move past what he allowed, and a failed proof. The project's settings may approve only the publishing moves. Everywhere else the work goes on without asking.

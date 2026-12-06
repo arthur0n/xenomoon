@@ -76,6 +76,24 @@ export const FLOW_VERSION = 2;
 export const findOpenFlow = (list, key) =>
   list.find((t) => isOpenFlow(t) && flowIssueOf(t) === key);
 
+/** The one open objective, if the session has one. @param {Task[]} list @returns {Task | undefined} */
+export const openObjective = (list) =>
+  list.find((t) => t.kind === "objective" && t.status !== "done");
+
+/** The one writer of an objective tag mark: `issue`'s entry in the open objective's tag gets
+ * `mark` (its flow reached Done, or its open flow task was removed). No open objective, no
+ * tag, or an issue not in the tag → the same `list`.
+ * @param {Task[]} list @param {string} issue canonical @param {"done" | "dropped"} mark
+ * @returns {Task[]} */
+export function markObjective(list, issue, mark) {
+  const aim = openObjective(list);
+  const tag = aim?.tag;
+  const n = Number(issue);
+  if (!aim || !tag?.issues.some((i) => i.issue === n)) return list;
+  const issues = tag.issues.map((i) => (i.issue === n ? { ...i, mark } : i));
+  return list.map((t) => (t.id === aim.id ? { ...t, tag: { ...tag, issues } } : t));
+}
+
 /** How a refused reply begins: the error comes first, and every refusal of the tasks tool, the
  * flow machine and the question gate opens with one of these markers. A reply is a refusal by
  * this marker, never by the word "refused" alone (user text such as a slice title may hold it). */
@@ -331,12 +349,15 @@ export function setFlow(list, op, now) {
     ...(res.done ? { status: /** @type {Task["status"]} */ ("done") } : {}),
   };
   const info = flowLine(state, !open && !!state.placed, !!res.done);
-  if (open)
+  if (open) {
+    const moved = list.map((t) => (t.id === open.id ? { ...t, ...fields } : t));
     return {
-      list: list.map((t) => (t.id === open.id ? { ...t, ...fields } : t)),
+      // Done on an issue of the objective's tag marks it there, in the same write.
+      list: res.done ? markObjective(moved, issue, "done") : moved,
       error: res.error,
       info,
     };
+  }
   const task = makeTask(list, { owner: "agent", status: "in_progress", agent: op._by }, now);
   return { list: [...list, { ...task, ...fields, kind: "flow" }], info };
 }

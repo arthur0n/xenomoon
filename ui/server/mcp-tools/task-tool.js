@@ -28,7 +28,8 @@ export function makeTaskTool(send) {
       'your run, call op "complete_open" once to close all your own open tasks. ' +
       'op "objective" pins the human\'s standing ask for the session (title = their words, ' +
       "verbatim); every result echoes it first — read it before each dispatch, and close it " +
-      'with status "done" only when it is met. ' +
+      'with status "done" only when it is met. With several issues it also takes `tag` ' +
+      '({shape, limit, issues}), which op "next" with no issue reads. ' +
       'op "flow" moves ONE issue through the flow: {op:"flow", issue:84, to:"design"} — one call ' +
       "per step change (the first call may omit `to`: Screening, or name a later step to place it " +
       "there). No title or status: the tool keeps the step and counts the two budgets itself " +
@@ -37,7 +38,8 @@ export function makeTaskTool(send) {
       "with where the issue is and its allowed next moves. One task per issue; it survives " +
       `complete_open and every other close, and only to "${DONE}" (from proof) closes it. ` +
       'op "next" reads ONE issue and writes nothing: {op:"next", issue:84} — where the issue is, ' +
-      "whether you may stop there, each move with where it lands, and the way out.",
+      "whether you may stop there, each move with where it lands, and the way out. With no issue, and " +
+      "an objective that has a `tag`, it gives one guidance line per tagged issue.",
     {
       op: z
         .enum(["add", "update", "remove", "complete_open", "objective", "flow", "next"])
@@ -64,6 +66,12 @@ export function makeTaskTool(send) {
         .enum(["pending", "in_progress", "done"])
         .optional()
         .describe('update: new status; objective: "done" closes it; not for flow (refused)'),
+      tag: z
+        .object({ shape: z.string(), limit: z.number(), issues: z.array(z.number()) })
+        .optional()
+        .describe(
+          'objective: how the request\'s issues run, {shape:"parallel"|"serial", limit:3, issues:[84, 85]}; omitted keeps the stored tag',
+        ),
       // flow
       issue: z
         .union([z.number(), z.string()])

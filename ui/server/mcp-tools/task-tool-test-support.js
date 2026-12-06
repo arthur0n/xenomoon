@@ -25,7 +25,7 @@ export function textOf(r) {
 }
 
 /** Fill the optional keys the SDK's InferShape keeps required (as `| undefined`).
- * @param {{ op: "add" | "update" | "remove" | "complete_open" | "objective" | "flow", title?: string,
+ * @param {{ op: "add" | "update" | "remove" | "complete_open" | "objective" | "flow" | "next", title?: string,
  *   owner?: "agent" | "user", note?: string, id?: string,
  *   status?: "pending" | "in_progress" | "done", _by?: string, issue?: string | number,
  *   to?: (typeof import("../features/tasks/flow-machine.js").FLOW_IDS)[number], slice?: number }} input */
@@ -41,6 +41,7 @@ export function args(input) {
     issue: undefined,
     to: undefined,
     slice: undefined,
+    tag: undefined,
     ...input,
   };
 }

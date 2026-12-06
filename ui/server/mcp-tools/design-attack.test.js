@@ -105,6 +105,7 @@ async function flow(issue, to) {
         status: undefined,
         _by: "main",
         slice: undefined,
+        tag: undefined,
       },
       {},
     ),

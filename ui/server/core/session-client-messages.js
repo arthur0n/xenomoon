@@ -231,8 +231,12 @@ export function handleClientMessage(raw, { log, send, inbox, holder, session }) 
       entry.resolve(msg.payload);
       removePending(holder, msg.id);
     }
-  } else if (msg.type === "policy" && POLICIES.includes(msg.value)) {
-    session.policy = msg.value;
+  } else if (msg.type === "policy") {
+    // Echo the policy now in force (the applied value, or the current one for a refused value), so
+    // a page that showed its own pick converges to the server's in every order (a queued pick
+    // applied after a reconnect's resync included).
+    if (POLICIES.includes(msg.value)) session.policy = msg.value;
+    send({ type: "policy", value: session.policy });
   } else if (handleBoardMessage(msg, send, inbox)) {
     // A board mutation (task status/removal, or a promotion approve/reject) —
     // handled and rebroadcast inside the helper.

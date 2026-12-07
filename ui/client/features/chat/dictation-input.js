@@ -21,11 +21,16 @@ import { createDictation, insertAt } from "./dictation.js";
  * @property {{ toggle: (token: string, force?: boolean) => unknown }} classList
  * @property {{ [key: string]: string | undefined }} dataset
  * @property {(type: "pointerdown", listener: (event: { button: number, preventDefault: () => void }) => void) => void} addEventListener
+ * @property {(type: "pointerdown", listener: (event: { button: number, preventDefault: () => void }) => void) => void} removeEventListener
  */
 
 /** @typedef {{ textContent: string | null }} DictationHint */
 
-/** @typedef {{ addEventListener: (type: "pointerup" | "pointercancel" | "blur", listener: () => void) => void }} DictationWindow */
+/**
+ * @typedef {object} DictationWindow
+ * @property {(type: "pointerup" | "pointercancel" | "blur", listener: () => void) => void} addEventListener
+ * @property {(type: "pointerup" | "pointercancel" | "blur", listener: () => void) => void} removeEventListener
+ */
 
 /** @type {Record<DictationState, string>} */
 const TITLES = {
@@ -46,7 +51,10 @@ const TITLES = {
  *   env?: object,
  *   onChange?: () => void,
  * }} options
- * @returns {{ release: () => void }}
+ * @returns {{ release: () => void, detach: () => void, cancel: () => void }} detach releases a
+ *   running hold, removes every listener this call added and silences every later dictation
+ *   callback. cancel closes the current hold for good (after a send): it is released and its later
+ *   results write nothing even when the input still holds what was written; listeners stay.
  */
 export function attachDictation({ textarea, button, hint, win = window, env, onChange }) {
   /** @type {DictationState} */ let state = "unsupported";
@@ -56,10 +64,12 @@ export function attachDictation({ textarea, button, hint, win = window, env, onC
   let base = "";
   let selStart = 0;
   let selEnd = 0;
+  /** After detach() nothing here writes the input, the button or the hint again. */
+  let detached = false;
 
   /** @param {{ final: string, interim: string }} text */
   function onText({ final, interim }) {
-    if (!holding) return;
+    if (detached || !holding) return;
     if (textarea.value !== written) {
       // Somebody else changed the input (Send, a chip, typing): the hold is closed.
       holding = false;
@@ -80,6 +90,7 @@ export function attachDictation({ textarea, button, hint, win = window, env, onC
    * @param {string} [reason]
    */
   function onState(next, reason) {
+    if (detached) return;
     state = next;
     if (state !== "listening") holding = false;
     const blocked = state === "unsupported" || state === "denied";
@@ -94,7 +105,8 @@ export function attachDictation({ textarea, button, hint, win = window, env, onC
 
   const dictation = createDictation({ onText, onState, env });
 
-  button.addEventListener("pointerdown", (event) => {
+  /** @param {{ button: number, preventDefault: () => void }} event */
+  const onDown = (event) => {
     if (event.button !== 0) return;
     event.preventDefault();
     // Only ready (listen) or needs-download (install) accept a press. While listening,
@@ -107,7 +119,8 @@ export function attachDictation({ textarea, button, hint, win = window, env, onC
     // press() reports "listening" synchronously when a hold really starts.
     // (Read from the button: the narrowed `state` above does not see that change.)
     holding = button.dataset.state === "listening";
-  });
+  };
+  button.addEventListener("pointerdown", onDown);
 
   const release = () => {
     dictation.release();
@@ -116,6 +129,22 @@ export function attachDictation({ textarea, button, hint, win = window, env, onC
   win.addEventListener("pointercancel", release);
   win.addEventListener("blur", release);
 
+  const detach = () => {
+    if (detached) return;
+    dictation.release();
+    detached = true;
+    button.removeEventListener("pointerdown", onDown);
+    win.removeEventListener("pointerup", release);
+    win.removeEventListener("pointercancel", release);
+    win.removeEventListener("blur", release);
+  };
+
+  const cancel = () => {
+    if (!holding) return;
+    holding = false;
+    dictation.release();
+  };
+
   void dictation.init();
-  return { release };
+  return { release, detach, cancel };
 }

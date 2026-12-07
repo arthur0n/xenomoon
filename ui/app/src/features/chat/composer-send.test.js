@@ -84,3 +84,69 @@ void test("the box grows with its content up to 120 px", () => {
   assert.equal(grownHeight(120), 120);
   assert.equal(grownHeight(400), 120);
 });
+
+const PNG = { media_type: "image/png", data: "QQ==", dataUrl: "data:image/png;base64,QQ==" };
+const JPG = { media_type: "image/jpeg", data: "Qg==", dataUrl: "data:image/jpeg;base64,Qg==" };
+
+void test("images without text send, in composer.js order", () => {
+  const h = harness();
+  assert.equal(sendComposer("  ", h, [PNG]), true);
+  assert.deepEqual(h.calls, ["addUser", "update:thinking", "send", "update:busy"]);
+  assert.equal(h.sent.length, 1);
+});
+
+void test("whitespace text with an empty attachment list sends nothing", () => {
+  const h = harness();
+  assert.equal(sendComposer(" \n ", h, []), false);
+  assert.deepEqual(h.calls, []);
+  assert.deepEqual(h.sent, []);
+});
+
+void test("the user turn gets the data URLs and the text", () => {
+  const h = harness();
+  sendComposer("look", h, [PNG, JPG]);
+  assert.deepEqual(h.added, [["look", [PNG.dataUrl, JPG.dataUrl]]]);
+});
+
+/** The harness plus an `onSent` that logs into the same call list. @param {ReturnType<typeof harness>} h */
+const withOnSent = (h) => ({
+  ...h,
+  onSent: () => {
+    h.calls.push("onSent");
+  },
+});
+
+void test("onSent runs once, last, after a text send", () => {
+  const h = harness();
+  assert.equal(sendComposer("go", withOnSent(h)), true);
+  assert.deepEqual(h.calls, ["addUser", "update:thinking", "send", "update:busy", "onSent"]);
+});
+
+void test("onSent runs once, last, after an image-only send with empty text", () => {
+  const h = harness();
+  assert.equal(sendComposer("", withOnSent(h), [PNG]), true);
+  assert.deepEqual(h.calls, ["addUser", "update:thinking", "send", "update:busy", "onSent"]);
+});
+
+void test("onSent does not run when nothing is sent", () => {
+  const h = harness();
+  assert.equal(sendComposer("  ", withOnSent(h), []), false);
+  assert.deepEqual(h.calls, []);
+  assert.deepEqual(h.sent, []);
+});
+
+void test("the user_input payload carries media_type + data, no dataUrl", () => {
+  const h = harness();
+  sendComposer("look", h, [PNG, JPG]);
+  assert.deepEqual(h.sent, [
+    {
+      type: "user_input",
+      text: "look",
+      images: [
+        { media_type: "image/png", data: "QQ==" },
+        { media_type: "image/jpeg", data: "Qg==" },
+      ],
+      cid: "c1",
+    },
+  ]);
+});

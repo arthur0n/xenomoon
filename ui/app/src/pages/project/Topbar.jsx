@@ -1,5 +1,5 @@
 // The project page's top bar with the ids and classes of ui/index.html:19-101: side panel toggle,
-// brand, project chip, then approvals, autonomous and pulse pills, usage, session status, the 🧩
+// brand, project chip, then approvals, autonomous and pulse pills, usage, mode select, session status, the 🧩
 // skills and ⚙ settings buttons (both windows mount here) and activity toggle; `send` reaches the two
 // pills. The tab title follows the project as loadState (project-tree.js:275-288) sets it.
 import { useEffect, useState } from "react";
@@ -12,6 +12,7 @@ import SettingsModal from "../../features/agents-portal/SettingsModal.jsx";
 import ApprovalsPill from "../../features/approvals/ApprovalsPill.jsx";
 import AutonomousPill from "../../features/autonomous/AutonomousPill.jsx";
 import PulsePill from "../../features/autonomous/PulsePill.jsx";
+import ModeSelect from "../../features/sessions/ModeSelect.jsx";
 import { SkillsButton, SkillsModal } from "../../features/settings/SkillsModal.jsx";
 import { topbarModelText, usageText } from "../../features/sessions/status-view.js";
 
@@ -130,6 +131,7 @@ export default function Topbar({ send, panels, onToggleSidebar, onToggleActivity
         <AutonomousPill send={send} />
         <PulsePill send={send} />
         <Usage />
+        <ModeSelect send={send} />
         <SessionStatus />
         <SkillsButton />
         <SettingsButton />

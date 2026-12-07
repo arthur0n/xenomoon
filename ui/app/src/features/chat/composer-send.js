@@ -1,8 +1,11 @@
-// The composer's DOM-free rules, as ui/client/features/chat/composer.js does them (text only: no
-// pasted images, no dictation): the send flow and its order, the send button's label and class,
+// The composer's DOM-free rules, as ui/client/features/chat/composer.js does them (no dictation;
+// pasted-image rules in attachments.js): the send flow and its order, the send button's label and class,
 // the send key, and the box's grown height.
 
+import { chatImages, imagesPayload } from "./attachments.js";
+
 /** @typedef {import("../../core/store.js").AppStore} AppStore */
+/** @typedef {import("./attachments.js").Attachment} Attachment */
 
 /** The tallest the input box grows, in px (composer.js:17). */
 export const MAX_COMPOSER_HEIGHT = 120;
@@ -28,17 +31,22 @@ export const grownHeight = (scrollHeight) => Math.min(scrollHeight, MAX_COMPOSER
 
 /**
  * Send what the box holds, in composer.js:106-122's order: the optimistic user turn, thinking on,
- * the `user_input` message, then busy + "running". Whitespace-only text sends nothing.
+ * the `user_input` message, then busy + "running". Sends when the trimmed text is non-empty or
+ * there is at least one attachment (composer.js:108); otherwise sends nothing. After a send (never a
+ * refused one) `onSent` runs once, last: the composer stops a dictation hold that belongs to it.
  * @param {string} value - the textarea's value
- * @param {{ store: Pick<AppStore, "addUser" | "update">, send: (msg: object) => void }} deps
- * @returns {boolean} whether a message went out (the caller then clears the box)
+ * @param {{ store: Pick<AppStore, "addUser" | "update">, send: (msg: object) => void,
+ *   onSent?: () => void }} deps
+ * @param {readonly Attachment[]} [attachments] - pasted images going out with this message
+ * @returns {boolean} whether a message went out (the caller then clears the box and attachments)
  */
-export function sendComposer(value, { store, send }) {
+export function sendComposer(value, { store, send, onSent }, attachments = []) {
   const text = value.trim();
-  if (!text) return false;
-  const cid = store.addUser(text, []);
+  if (!text && !attachments.length) return false;
+  const cid = store.addUser(text, chatImages(attachments));
   store.update((s) => ({ ...s, thinking: { active: true, label: THINKING_LABEL } }));
-  send({ type: "user_input", text, images: [], cid });
+  send({ type: "user_input", text, images: imagesPayload(attachments), cid });
   store.update((s) => ({ ...s, busy: true, session: { ...s.session, status: "running" } }));
+  onSent?.();
   return true;
 }

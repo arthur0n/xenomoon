@@ -104,6 +104,30 @@ test("a reply and a compact add no chat item", () => {
   assert.deepEqual(holder.chat.items(), []);
 });
 
+// #127: a policy is echoed through the session's send (ls.send, session.js bindSocket), so a page
+// that showed its own pick converges to the server's even when the pick lands after a resync.
+test("a policy in POLICIES is applied and the applied value is sent back on the session's send", () => {
+  const { deps } = makeDeps();
+  deps.session.policy = "ask";
+  handleClientMessage(raw({ type: "policy", value: "all" }), deps);
+  assert.equal(deps.session.policy, "all");
+  assert.deepEqual(
+    deps.send.mock.calls.map((c) => /** @type {unknown} */ (c.arguments[0])),
+    [{ type: "policy", value: "all" }],
+  );
+});
+
+test("a refused policy leaves the session unchanged and sends the current value back", () => {
+  const { deps } = makeDeps();
+  deps.session.policy = "edits";
+  handleClientMessage(raw({ type: "policy", value: "bogus" }), deps);
+  assert.equal(deps.session.policy, "edits");
+  assert.deepEqual(
+    deps.send.mock.calls.map((c) => /** @type {unknown} */ (c.arguments[0])),
+    [{ type: "policy", value: "edits" }],
+  );
+});
+
 const { validCid } = await import("./session-client-messages.js");
 const CID = "a1b2-C3_d4";
 

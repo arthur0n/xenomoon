@@ -98,6 +98,8 @@ async function makeWorld(opts = {}) {
   /** @type {((event: { button: number, preventDefault: () => void }) => void)[]} */
   const downListeners = [];
   /** @type {Record<string, (() => void)[]>} */ const winListeners = {};
+  /** Every add/remove, in order: "add:pointerdown", "remove:blur"... */
+  /** @type {string[]} */ const listenerLog = [];
   const caret = opts.caret ?? (opts.text ?? "").length;
 
   /** @type {{ ranges: [number, number][], focuses: number, changes: number, value: string, selectionStart: number | null, selectionEnd: number | null }} */
@@ -148,8 +150,14 @@ async function makeWorld(opts = {}) {
       touched,
     ),
     dataset: recorded("button.dataset", rawDataset, touched),
-    addEventListener(_type, listener) {
+    addEventListener(type, listener) {
+      listenerLog.push(`add:${type}`);
       downListeners.push(listener);
+    },
+    removeEventListener(type, listener) {
+      listenerLog.push(`remove:${type}`);
+      const i = downListeners.indexOf(listener);
+      if (i >= 0) downListeners.splice(i, 1);
     },
   };
   const winTarget = {
@@ -158,7 +166,18 @@ async function makeWorld(opts = {}) {
      * @param {() => void} listener
      */
     addEventListener(type, listener) {
+      listenerLog.push(`add:${type}`);
       (winListeners[type] ??= []).push(listener);
+    },
+    /**
+     * @param {"pointerup" | "pointercancel" | "blur"} type
+     * @param {() => void} listener
+     */
+    removeEventListener(type, listener) {
+      listenerLog.push(`remove:${type}`);
+      const list = winListeners[type] ?? [];
+      const i = list.indexOf(listener);
+      if (i >= 0) list.splice(i, 1);
     },
   };
   const hintTarget = { textContent: /** @type {string | null} */ ("seed") };
@@ -168,18 +187,22 @@ async function makeWorld(opts = {}) {
   const win = recorded("win", winTarget, touched);
   const hint = recorded("hint", hintTarget, touched);
 
-  const handle = attachDictation({
-    textarea,
-    button,
-    hint,
-    win,
-    env: opts.env ?? { SpeechRecognition: fake.Ctor },
-    onChange: () => {
-      ta.changes++;
-    },
-  });
-  // init() awaits available(): let its microtasks run (no timers).
-  for (let i = 0; i < 5; i++) await Promise.resolve();
+  const attach = async () => {
+    const h = attachDictation({
+      textarea,
+      button,
+      hint,
+      win,
+      env: opts.env ?? { SpeechRecognition: fake.Ctor },
+      onChange: () => {
+        ta.changes++;
+      },
+    });
+    // init() awaits available(): let its microtasks run (no timers).
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    return h;
+  };
+  const handle = await attach();
 
   return {
     fake,
@@ -197,6 +220,8 @@ async function makeWorld(opts = {}) {
     },
     hint: hintTarget,
     handle,
+    attach,
+    listenerLog,
     /** @param {number} [buttonNumber] */
     press(buttonNumber = 0) {
       /** @type {string[]} */ const prevented = [];
@@ -431,4 +456,84 @@ void test("the hint says downloading, and stays empty while listening and in rea
   w.live().end();
   assert.equal(w.button.dataset.state, "ready");
   assert.equal(w.hint.textContent, "");
+});
+
+void test("detach removes the four listeners it added; a second detach is harmless", async () => {
+  const w = await makeWorld();
+  w.handle.detach();
+  w.handle.detach();
+  const adds = w.listenerLog.filter((e) => e.startsWith("add:")).map((e) => e.slice(4));
+  const removes = w.listenerLog.filter((e) => e.startsWith("remove:")).map((e) => e.slice(7));
+  assert.deepEqual(adds.sort(), ["blur", "pointercancel", "pointerdown", "pointerup"]);
+  assert.deepEqual(removes.sort(), adds, "each added listener is removed exactly once");
+  assert.deepEqual(w.press(), [], "a press after detach reaches no listener");
+  assert.equal(w.fake.instances.length, 0, "a press after detach starts nothing");
+});
+
+void test("detach during a hold releases it, and later text or state writes nothing", async () => {
+  const w = await makeWorld({ text: "draft" });
+  w.press();
+  const rec = w.live();
+  rec.hear("hello");
+  assert.equal(w.ta.value, "draft hello");
+  const changes = w.ta.changes;
+  w.handle.detach();
+  assert.equal(rec.stops, 1, "the running hold was released");
+  w.touched.clear();
+  rec.hear("hello world");
+  rec.fail("not-allowed");
+  rec.end();
+  assert.equal(w.ta.value, "draft hello", "a late result writes nothing");
+  assert.equal(w.ta.changes, changes, "no onChange");
+  assert.equal(w.button.dataset.state, "listening", "a late state writes nothing");
+  assert.deepEqual([...w.touched], [], "neither textarea, button nor hint was touched");
+});
+
+// #127: an image-only send leaves the box "" as it was, so the outside-change check cannot see it;
+// the composer cancels the hold after the send instead.
+void test("cancel during a hold releases it; a later result writes nothing though the value is unchanged", async () => {
+  const w = await makeWorld();
+  w.press();
+  const rec = w.live();
+  w.handle.cancel();
+  assert.equal(rec.stops, 1, "the hold was released");
+  rec.hear("late words");
+  assert.equal(w.ta.value, "", "the late result is not written into the empty box");
+  assert.equal(w.ta.changes, 0, "no onChange");
+});
+
+void test("a new press after cancel starts a fresh hold that writes", async () => {
+  const w = await makeWorld();
+  w.press();
+  w.handle.cancel();
+  w.live().end();
+  w.press();
+  assert.equal(w.fake.instances.length, 2, "the press starts a new recognition");
+  w.live().hear("fresh");
+  assert.equal(w.ta.value, "fresh");
+  assert.equal(w.ta.changes, 1);
+});
+
+void test("cancel with no hold stops nothing and leaves the button ready", async () => {
+  const w = await makeWorld();
+  w.handle.cancel();
+  assert.equal(w.fake.instances.length, 0);
+  assert.equal(w.button.dataset.state, "ready");
+  w.press();
+  w.handle.release();
+  w.live().end();
+  w.handle.cancel();
+  assert.equal(w.live().stops, 1, "cancel after the hold ended stops nothing more");
+});
+
+void test("attach, detach, attach on the same elements leaves one live instance: one press, one hold", async () => {
+  const w = await makeWorld();
+  w.handle.detach();
+  const second = await w.attach();
+  assert.equal(w.button.dataset.state, "ready");
+  w.press();
+  assert.equal(w.fake.instances.length, 1, "one press starts one recognition");
+  w.fireWin("pointerup");
+  assert.equal(w.live().stops, 1, "one release stops it once");
+  second.detach();
 });

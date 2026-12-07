@@ -9,6 +9,7 @@ import "../../../../agent-ui.css";
 import { appStore } from "../../core/store.js";
 import { makeConnection } from "../../core/connection.js";
 import { projectInfo } from "../../core/project-info.js";
+import { browserStorage, restoreWidths } from "../../core/panel-widths.js";
 import { sessions } from "../../features/sessions/sessions-data.js";
 import { agents, makeAgentsPoller } from "../../features/agents-portal/agents-data.js";
 import Composer from "../../features/chat/Composer.jsx";
@@ -23,6 +24,10 @@ if (!root) throw new Error("project: #root is missing from ui/app/project.html")
 // object and its effect keeps body in step afterwards.
 const startPanels = readStartPanels();
 applyPanelClasses(document.body, startPanels);
+// Stored panel widths onto the root variables before the first paint, as restorePanelWidths does.
+restoreWidths(browserStorage, (cssVar, px) => {
+  document.documentElement.style.setProperty(cssVar, px + "px");
+});
 
 const connection = makeConnection({
   store: appStore,

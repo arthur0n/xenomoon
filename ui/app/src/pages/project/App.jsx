@@ -4,6 +4,7 @@
 import RunningStrip from "../../features/activity/RunningStrip.jsx";
 import ChatList from "../../features/chat/ChatList.jsx";
 import ActivityPanel from "./ActivityPanel.jsx";
+import Resizer from "./Resizer.jsx";
 import Sidebar from "./Sidebar.jsx";
 import Topbar from "./Topbar.jsx";
 import usePanels from "./usePanels.js";
@@ -24,6 +25,9 @@ export default function App({ send, composer = null, initialPanels }) {
       />
       <div className="app-body">
         <Sidebar send={send} />
+        {/* Both seams sit here in ui/index.html's order; agent-ui.css places them absolutely. */}
+        <Resizer name="sidebar" />
+        <Resizer name="activity" />
         <main className="main">
           <ChatList send={send} />
           <RunningStrip send={send} />

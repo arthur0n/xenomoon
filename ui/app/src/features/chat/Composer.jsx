@@ -1,11 +1,26 @@
-// The composer zone of the old page (index.html:226-281), text only: the quick-fill chips, the input
-// box that grows to 120 px, the send button that reads "Queue Message" while busy, and the hint.
-// Not here yet: pasted images (#composer-attachments), dictation (#mic-btn, #mic-hint) and the
-// transcript chip (#transcript-open). The rules live in composer-send.js.
-import { useEffect, useRef } from "react";
+// The composer zone of the old page (index.html:226-281): the quick-fill chips, pasted images
+// (#composer-attachments), the input box that grows to 120 px, the send button ("Queue Message"
+// while busy), the hold-to-talk mic (MicButton.jsx) and the hints; the transcript chip opens TranscriptModal.
+// Rules: composer-send.js, attachments.js, attachment-slots.js; image decoding: image-read.js.
+import { useEffect, useRef, useState } from "react";
 import { appStore, useStore } from "../../core/store.js";
 import { grownHeight, isSendKey, sendClass, sendComposer, sendLabel } from "./composer-send.js";
 import { applyRequest, onComposerRequest } from "./composer-text.js";
+import { pastedImageFiles } from "./attachments.js";
+import {
+  addSlots,
+  canSendNow,
+  failSlot,
+  readyAttachments,
+  removeSlot,
+  resolveSlot,
+} from "./attachment-slots.js";
+import { readImage } from "./image-read.js";
+import MicButton, { useDictation } from "./MicButton.jsx";
+import { modals } from "../../core/modals.js";
+import TranscriptModal from "../sessions/TranscriptModal.jsx";
+
+/** @typedef {import("./attachment-slots.js").Slot} Slot */
 
 /** The quick chips: label and the text they put in the box (index.html:229-246). */
 const CHIPS = [
@@ -38,12 +53,67 @@ export default function Composer({ send, store = appStore }) {
   const busy = useStore((s) => s.busy, store);
   /** @type {import("react").RefObject<HTMLTextAreaElement | null>} */
   const boxRef = useRef(null);
+  /** @type {[readonly Slot[], import("react").Dispatch<import("react").SetStateAction<readonly Slot[]>>]} */
+  const [slots, setSlots] = useState(/** @type {readonly Slot[]} */ ([]));
+  const nextId = useRef(0);
+  /** @type {import("react").RefObject<HTMLButtonElement | null>} */
+  const micRef = useRef(null);
+  /** @type {import("react").RefObject<HTMLDivElement | null>} */
+  const micHintRef = useRef(null);
+  const cancelDictation = useDictation({
+    boxRef,
+    buttonRef: micRef,
+    hintRef: micHintRef,
+    onChange: () => {
+      if (boxRef.current) autoGrow(boxRef.current);
+    },
+  });
+  const alive = useRef(false);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const sendable = canSendNow(slots);
 
   const sendNow = () => {
     const box = boxRef.current;
-    if (!box || !sendComposer(box.value, { store, send })) return;
+    // While an image is still being read the send is refused, so it neither goes without it nor
+    // joins the next message.
+    if (!box || !sendable) return;
+    // onSent: a hold still open belongs to the sent message, so its late speech must not land in
+    // the next draft (an image-only send leaves the box "" as it was; the outside-change check
+    // misses it).
+    const deps = { store, send, onSent: cancelDictation };
+    if (!sendComposer(box.value, deps, readyAttachments(slots))) return;
     box.value = "";
+    setSlots([]);
     autoGrow(box);
+  };
+
+  /** @param {import("react").ClipboardEvent<HTMLTextAreaElement>} e */
+  const onPaste = (e) => {
+    const files = pastedImageFiles(e.clipboardData.items);
+    if (!files.length) return;
+    e.preventDefault();
+    const reads = files.map((file) => ({ file, id: ++nextId.current }));
+    setSlots((list) =>
+      addSlots(
+        list,
+        reads.map((r) => r.id),
+      ),
+    );
+    reads.forEach(({ file, id }) => {
+      void readImage(file).then(
+        (att) => {
+          if (alive.current) setSlots((list) => resolveSlot(list, id, att));
+        },
+        () => {
+          if (alive.current) setSlots((list) => failSlot(list, id));
+        },
+      );
+    });
   };
 
   // Requests from other features (fillComposer / appendToComposer); StrictMode-safe: the channel
@@ -72,6 +142,31 @@ export default function Composer({ send, store = appStore }) {
               {c.label}
             </button>
           ))}
+          <button
+            className="chip"
+            id="transcript-open"
+            onClick={() => {
+              modals.open("transcript");
+            }}
+          >
+            + harvest transcript
+          </button>
+        </div>
+        <TranscriptModal send={send} />
+        <div className="composer-attachments" id="composer-attachments" hidden={slots.length === 0}>
+          {slots.map((slot) => (
+            <span className="attach-chip" key={slot.id}>
+              {slot.attachment ? <img src={slot.attachment.dataUrl} alt="pasted image" /> : "…"}
+              <button
+                title="Remove image"
+                onClick={() => {
+                  setSlots((list) => removeSlot(list, slot.id));
+                }}
+              >
+                ✕
+              </button>
+            </span>
+          ))}
         </div>
         <div className="composer">
           <textarea
@@ -79,6 +174,7 @@ export default function Composer({ send, store = appStore }) {
             rows={1}
             placeholder="Tell the agents what to build…"
             ref={boxRef}
+            onPaste={onPaste}
             onInput={(e) => {
               autoGrow(e.currentTarget);
             }}
@@ -88,10 +184,12 @@ export default function Composer({ send, store = appStore }) {
               sendNow();
             }}
           />
-          <button className={sendClass(busy)} id="send-btn" onClick={sendNow}>
+          <MicButton buttonRef={micRef} />
+          <button className={sendClass(busy)} id="send-btn" disabled={!sendable} onClick={sendNow}>
             {sendLabel(busy)}
           </button>
         </div>
+        <div className="composer-dictation-hint" id="mic-hint" role="status" ref={micHintRef} />
         <div className="composer-hint">
           Enter to send · Shift+Enter for newline · paste images · hold the mic to dictate
         </div>

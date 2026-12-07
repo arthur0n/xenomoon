@@ -1,8 +1,8 @@
-// The inline answer box of a question task, buildAnswerBox + the answered swap of updateRow in
-// ui/client/features/tasks/tasks.js: option buttons (a meaning shown under its button), a text box
-// and Send; once the task has an answer, only "✓ <answer>" for the life of the row. The draft is
-// this component's state, so it survives snapshots of the same task (rows are keyed by rowKey).
-// `disabled`: an answer was sent from this row and is still latched (BoardRow, makeAnswerLatch).
+// The inline answer box of a question task: option buttons (a meaning shown under its button), a
+// text box and Send; once the task has an answer, only "✓ <answer>" for the life of the row. The
+// draft is this component's state, so it survives snapshots of the same task (rows are keyed by
+// rowKey). `disabled`: an answer was sent from this row and is still latched (BoardRow,
+// makeAnswerLatch).
 import { Fragment, useState } from "react";
 
 /**
@@ -15,7 +15,7 @@ import { Fragment, useState } from "react";
 export default function TaskAnswer({ question, onAnswer, disabled = false }) {
   const [draft, setDraft] = useState("");
   const [answered, setAnswered] = useState(question.answered);
-  // The old board swaps once and never goes back: a later snapshot without an answer keeps it.
+  // The row swaps once and never goes back: a later snapshot without an answer keeps it.
   if (question.answered && !answered) setAnswered(question.answered);
   if (answered) {
     return (

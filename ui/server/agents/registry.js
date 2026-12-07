@@ -3,7 +3,7 @@
 // each descriptor only POINTS at the agent's existing config trio (core/config.js) and
 // probe (integrations/*-check.js) — the runtime paths (prompt blocks, MCP tools, plugin
 // mounts in session.js) stay bespoke per agent and are NOT dispatched through here.
-// This is what the Agents portal (ui/client/features/agents-portal/) and the generic
+// This is what the Agents portal (ui/app/src/features/agents-portal/) and the generic
 // /api/agents routes render, so adding a future agent = its integration files + one
 // descriptor here.
 import {

@@ -1,8 +1,8 @@
-// Markdown text drawn by the old page's renderMarkdown (core/markdown.js:93): a DocumentFragment
+// Markdown text drawn by renderMarkdown (core/markdown.js): a DocumentFragment
 // built with textContent only. A layout effect swaps the container's children for a fresh render on
 // mount and on every text change (replaceChildren, so a StrictMode re-run never duplicates nodes).
 import { useLayoutEffect, useRef } from "react";
-import { renderMarkdown } from "../../../client/core/markdown.js";
+import { renderMarkdown } from "../core/markdown.js";
 
 /** @param {{ text: string, className?: string }} props */
 export default function Markdown({ text, className }) {

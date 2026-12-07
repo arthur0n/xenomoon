@@ -1,9 +1,9 @@
-// Hold-to-talk mic of the composer (index.html:258-278). The old module dictation-input.js owns
+// Hold-to-talk mic of the composer. The module dictation-input.js owns
 // the button's disabled, title, "listening" class and data-state and the hint's text: React
 // renders none of them, so the two never write the same thing. Composer renders the hint itself
 // (it sits outside .composer) and calls useDictation once both elements exist.
 import { useCallback, useEffect, useRef } from "react";
-import { attachDictation } from "../../../../client/features/chat/dictation-input.js";
+import { attachDictation } from "./dictation-input.js";
 
 /**
  * Attaches dictation once and detaches on unmount; under StrictMode's double effect the first

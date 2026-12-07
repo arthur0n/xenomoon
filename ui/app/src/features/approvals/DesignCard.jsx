@@ -1,18 +1,18 @@
-// The Design card in the chat (design.js:21-122, 214-293), screen "design": the owner approves a
+// The Design card in the chat, screen "design": the owner approves a
 // technical Design per slice or asks for a change. Rules come from design-rules.js; the draft lives
 // in component state. Choice, Labelled and DesignActions are exported for the findings screen,
 // which DesignFindings.jsx draws when `screen` is "findings".
 import { useRef, useState } from "react";
 import { appStore } from "../../core/store.js";
 import { answerApproval } from "./approval-actions.js";
-import { isNoChange, missingAnswer } from "../../../../client/features/approvals/design-rules.js";
+import { designReply, isNoChange, missingAnswer } from "./design-rules.js";
 import { togetherOf, togetherWords } from "../../../../lib/issue-texts.js";
 import CardFrame from "./CardFrame.jsx";
 import DesignFindings from "./DesignFindings.jsx";
 
-/** @typedef {import("../../../../client/core/store.js").Approval} Approval */
+/** @typedef {import("../../core/state.js").Approval} Approval */
 /** @typedef {import("../../../../lib/types.js").DesignScreen} DesignScreen */
-/** @typedef {import("../../../../client/features/approvals/design-rules.js").DraftAnswer} DraftAnswer */
+/** @typedef {import("./design-rules.js").DraftAnswer} DraftAnswer */
 /** @typedef {{ n: number, title: string, text: string, together?: number[] }} Slice */
 /** @typedef {Record<string, HTMLDivElement | null>} BlockRefs */
 
@@ -21,7 +21,7 @@ const SLICE_OPTIONS = /** @type {Array<[string, string]>} */ ([
   ["change", "Change"],
 ]);
 
-/** A pair of answer buttons (design.js:21-44); the picked one is "primary".
+/** A pair of answer buttons; the picked one is "primary".
  * @param {{ options: Array<[string, string]>, value: string | undefined, disabled: boolean, onPick: (v: string) => void }} props */
 export function Choice({ options, value, disabled, onPick }) {
   return (
@@ -43,7 +43,7 @@ export function Choice({ options, value, disabled, onPick }) {
   );
 }
 
-/** A label and its text (design.js:47-51). @param {{ label: string, text: string, muted?: boolean }} props */
+/** A label and its text. @param {{ label: string, text: string, muted?: boolean }} props */
 export function Labelled({ label, text, muted = false }) {
   return (
     <div className={muted ? "design-row muted" : "design-row"}>
@@ -53,17 +53,17 @@ export function Labelled({ label, text, muted = false }) {
   );
 }
 
-/** Submit and Skip (design.js:215-231). `values` returns the reply values, or null to refuse:
+/** Submit and Skip. `values` returns the reply values, or null to refuse:
  * nothing is sent then. @param {{ approval: Approval, send: (msg: object) => void, label: string, values: () => DraftAnswer | null }} props */
 export function DesignActions({ approval, send, label, values }) {
   const settled = Boolean(approval.settled);
   const submit = () => {
     const v = values();
     if (!v) return;
-    answerApproval({ store: appStore, send }, approval, { values: v }, "✓ Submitted");
+    answerApproval({ store: appStore, send }, approval, designReply(v), "✓ Submitted");
   };
   const skip = () => {
-    answerApproval({ store: appStore, send }, approval, { cancelled: true }, "✕ Skipped", true);
+    answerApproval({ store: appStore, send }, approval, designReply(null), "✕ Skipped", true);
   };
   return (
     <div className="approval-actions">
@@ -77,7 +77,7 @@ export function DesignActions({ approval, send, label, values }) {
   );
 }
 
-/** One slice block (design.js:58-68): numbered title when `many`, text, `together` words; no slice
+/** One slice block: numbered title when `many`, text, `together` words; no slice
  * is the bare head "The whole design". @param {{ s: Slice | null, many: boolean, invalid: boolean,
  * blockRef: (node: HTMLDivElement | null) => void, children: import("react").ReactNode }} props */
 function SliceBlock({ s, many, invalid, blockRef, children }) {
@@ -94,7 +94,7 @@ function SliceBlock({ s, many, invalid, blockRef, children }) {
   );
 }
 
-/** Screen "design" (design.js:74-122, 257-292).
+/** Screen "design".
  * @param {{ approval: Approval, send: (msg: object) => void, input: Extract<DesignScreen, { screen: "design" }> }} props */
 function DesignScreenBody({ approval, send, input }) {
   const settled = Boolean(approval.settled);

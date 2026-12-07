@@ -1,4 +1,4 @@
-// The tool-approval mode select (index.html:63-67, main.js:45-47). It shows only what the server
+// The tool-approval mode select. It shows only what the server
 // confirmed: a pick sends `{ type: "policy", value }` and writes nothing; the server's echo
 // (session-client-messages.js) sets the store's policy. Disabled while the connection is not open.
 // Rules: mode-view.js.

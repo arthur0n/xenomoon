@@ -1,10 +1,10 @@
-// Tests for the composer's DOM-free rules (composer-send.js) against ui/client/features/chat/composer.js.
+// Tests for the composer's DOM-free rules (composer-send.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { initialState } from "../../../../client/core/store.js";
+import { initialState } from "../../core/state.js";
 import { grownHeight, isSendKey, sendClass, sendComposer, sendLabel } from "./composer-send.js";
 
-/** @typedef {import("../../../../client/core/store.js").State} State */
+/** @typedef {import("../../core/state.js").State} State */
 
 /** A fake store and send that log every call, in order, and fold `update`s into a real state.
  * @param {Partial<State>} [start] */

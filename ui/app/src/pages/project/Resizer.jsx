@@ -1,4 +1,4 @@
-// One draggable panel seam (ui/index.html div.panel-resizer, ui/client/core/resize.js setupResizer):
+// One draggable panel seam (div.panel-resizer):
 // the drag sets the panel's root CSS variable and, at its end, stores both widths. Every end
 // (pointerup, pointercancel, lost capture, unmount) goes through the driver's one finish().
 import { useEffect, useRef } from "react";

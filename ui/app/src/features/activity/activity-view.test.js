@@ -112,7 +112,7 @@ void test("fmt: seconds under a minute, then minutes and seconds", () => {
   assert.equal(fmt(61), "1m 1s");
 });
 
-/** @param {Partial<import("../../../../client/core/store.js").RunningAgent>} o */
+/** @param {Partial<import("../../core/state.js").RunningAgent>} o */
 const run = (o) => ({ id: "a", label: "developer", desc: "", started: 0, background: false, ...o });
 
 void test("stale sweep keeps the same array when nothing is stale and drops old chips", () => {

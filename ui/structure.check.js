@@ -1,15 +1,7 @@
-// Structure guard — the domain-folder convention is ENFORCED here, not just documented in
-// .claude/CLAUDE.md. `ui/server/` and `ui/client/` must contain only domain subfolders; a new
-// module belongs IN a domain (server: core/ (+core/http/), integrations/<name>/,
-// features/<domain>/, mcp-tools/, cli/ — client: core/ or features/<domain>/), never loose at
-// the top level. Catches the failure mode the reorg can silently regress: a flat file dropped
-// back into ui/server/ or ui/client/. `ui/app/` (the React + Vite app) holds only APP_TOP; its
-// code lives in ui/app/src/, whose top level holds only the APP_SRC folders (pages/<page>/,
-// features/<area>/, components/, core/) and no loose file; code there is .jsx/.js only (CSS and
-// assets are fine). APP_TOP entries and the APP_SRC folders must be the right kind (file or
-// folder, never a symlink), and no .jsx file lives anywhere under ui/ outside ui/app/src/. Each
-// message says where the file belongs. Bare-node, no test runner (same style as
-// ui/reducer.check.js); wired into `npm run validate`, the pre-commit hook, and CI.
+// Structure guard (bare node; in `npm run validate`, pre-commit and CI): ui/server/ holds only domain
+// folders; ui/app/ holds only APP_TOP and its code lives in ui/app/src/ (pages, features, components,
+// core; .jsx/.js only); no .jsx elsewhere under ui/, no symlink; the old hand-written page (ui/client/,
+// ui/index.html) never comes back, e.g. through an upstream sync. Each message says where a file goes.
 //   node ui/structure.check.js        # exits 1 (and lists offenders) on any violation
 import { readdirSync } from "node:fs";
 import path from "node:path";
@@ -17,7 +9,9 @@ import { fileURLToPath } from "node:url";
 
 const UI = path.dirname(fileURLToPath(import.meta.url)); // ui/
 // Trees that must stay free of loose top-level code files.
-const GUARDED = ["server", "client"];
+const GUARDED = ["server"];
+// The old hand-written page, replaced by the React page in ui/app/ (#127); it must not come back.
+const GONE = ["client", "index.html"];
 // Code files only — a top-level README.md or similar doc is fine; a stray module is not.
 const CODE = /\.(js|mjs|cjs|jsx|ts|tsx)$/;
 // ui/app/ top level: the Vite entry pages + config, the source folder, the git-ignored build.
@@ -41,6 +35,8 @@ const WHERE =
   "page code goes in ui/app/src/pages/<page>/, shared pieces in components/, one area per folder in features/, store/connection/tokens in core/";
 
 const violations = [];
+// Compared case-blind on ui/'s own entries, so ui/Client/ or ui/INDEX.html on a case-sensitive disk is caught.
+const back = readdirSync(UI).filter((name) => GONE.includes(name.toLowerCase()));
 for (const tree of GUARDED) {
   for (const e of readdirSync(path.join(UI, tree), { withFileTypes: true })) {
     if (e.isFile() && CODE.test(e.name)) violations.push(`ui/${tree}/${e.name}`);
@@ -179,17 +175,20 @@ if (jsxBad.length) {
   );
   for (const v of jsxBad) console.error(`    ${v}`);
 }
+if (back.length) {
+  console.error("✗ structure: the old hand-written page is back under ui/:");
+  for (const name of back) console.error(`    ui/${name}`);
+  console.error(
+    "  The project page is the React page in ui/app/ (#127): delete it; port what it adds to ui/app/src/.",
+  );
+}
 if (violations.length) {
   console.error("✗ structure: loose top-level module(s) break the by-domain layout:");
   for (const v of violations) console.error(`    ${v}`);
-  console.error(
-    "  Move each into a domain folder — server: core/ (+core/http/), integrations/<name>/,",
-  );
-  console.error(
-    "  features/<domain>/, mcp-tools/, cli/ · client: core/ or features/<domain>/. See .claude/CLAUDE.md → Layout.",
-  );
+  console.error("  Move each into a domain folder — core/ (+core/http/), integrations/<name>/,");
+  console.error("  features/<domain>/, mcp-tools/, cli/. See .claude/CLAUDE.md → Layout.");
 }
-if (violations.length || appBad.length || jsxBad.length) process.exit(1);
+if (back.length || violations.length || appBad.length || jsxBad.length) process.exit(1);
 console.log(
-  "ok  ui/server and ui/client hold only domain folders (no stray top-level modules); ui/app holds only its pages, src/ only pages, features, components, core (.jsx/.js code); no .jsx elsewhere under ui/.",
+  "ok  ui/server holds only domain folders (no stray top-level modules); no ui/client or ui/index.html; ui/app holds only its pages, src/ only pages, features, components, core (.jsx/.js code); no .jsx elsewhere under ui/.",
 );

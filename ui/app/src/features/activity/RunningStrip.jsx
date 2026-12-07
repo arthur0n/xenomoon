@@ -1,17 +1,17 @@
-// The running-agents strip (running.js, index.html:222-224): one painted chip per in-flight
+// The running-agents strip : one painted chip per in-flight
 // sub-agent with its elapsed time, a ✕ for background workers and the turn "■ Stop". Timers,
 // stops and the stale sweep live in running-driver.js (one driver per mount, disposed on cleanup);
 // the tick only stores `now` so the elapsed texts redraw each second.
 import { useCallback, useEffect, useLayoutEffect, useState } from "react";
-import { paint } from "../../../../client/features/agents/agents.js";
+import { paint } from "../../core/agents.js";
 import { appStore, useStore } from "../../core/store.js";
 import { chipView, fmt } from "./activity-view.js";
 import { makeRunningDriver } from "./running-driver.js";
 
-/** @typedef {import("../../../../client/core/store.js").RunningAgent} RunningAgent */
+/** @typedef {import("../../core/state.js").RunningAgent} RunningAgent */
 /** @typedef {import("./running-driver.js").RunningDriver} RunningDriver */
 
-/** One chip (running.js:76-96). @param {{ r: RunningAgent, now: number,
+/** One chip. @param {{ r: RunningAgent, now: number,
  * onStop: (r: RunningAgent) => void }} props */
 function RunningChip({ r, now, onStop }) {
   const v = chipView(r);

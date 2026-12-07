@@ -1,7 +1,7 @@
 // Pure rules behind the React approval cards (permission, ask, form): plain data in, plain data
-// out, no DOM and no React. Mirrors ui/client/features/approvals/approvals.js and form.js; the
+// out, no DOM and no React. The
 // cards hold their draft in component state and call these.
-import { VERB_KIND, stripEnvPrefix } from "../../../../client/core/format.js";
+import { VERB_KIND, stripEnvPrefix } from "../../core/format.js";
 
 /** @typedef {import("../../../../lib/types.js").ToolInput} ToolInput */
 /** @typedef {import("../../../../lib/types.js").Question} Question */
@@ -57,7 +57,7 @@ export function shortenPath(t, projectDir) {
   return out + t.slice(from);
 }
 
-/** The command line and verb-pill kind of a permission card (approvals.js:90-100).
+/** The command line and verb-pill kind of a permission card.
  * @param {string} toolName @param {ToolInput | undefined} input @param {string} [projectDir]
  * @returns {{ cmd: string, kind: string }} */
 export function permissionView(toolName, input, projectDir) {
@@ -67,9 +67,9 @@ export function permissionView(toolName, input, projectDir) {
   return { cmd: shortenPath(raw, projectDir), kind: VERB_KIND[toolName] ?? "task" };
 }
 
-/** The text of a pointer mini in the right panel (ask: approvals.js:219; form and design:
- * form.js:150 with the mini title of form.js:128 and design.js:241). A permission mini has none.
- * @param {import("../../../../client/core/store.js").Approval} a @returns {string} */
+/** The text of a pointer mini in the right panel (ask, form and design).
+ * A permission mini has none.
+ * @param {import("../../core/state.js").Approval} a @returns {string} */
 export function miniText(a) {
   if (a.kind === "ask") return `❓ ${a.questions?.[0]?.question?.slice(0, 60) ?? "question"}`;
   if (a.kind === "form") return `📋 ${(a.form?.title ?? "form").slice(0, 60)}`;
@@ -80,7 +80,7 @@ export function miniText(a) {
   return "";
 }
 
-/** An ask option's label, string or `{label}` (approvals.js:168).
+/** An ask option's label, string or `{label}`.
  * @param {NonNullable<Question["options"]>[number]} opt @returns {string} */
 export const optionLabel = (opt) => (typeof opt === "string" ? opt : opt.label);
 
@@ -99,7 +99,7 @@ export const toggleAskPick = (picks, questions, qi, label) =>
     i === qi ? togglePick(picks[i] ?? [], label, q.multiSelect) : (picks[i] ?? []),
   );
 
-/** The reply `answers` (approvals.js:198-206): own answer trimmed, else picks joined, else "".
+/** The reply `answers`: own answer trimmed, else picks joined, else "".
  * @param {Question[]} questions @param {string[][]} picks @param {string[]} own
  * @returns {Record<string, string>} */
 export function askAnswers(questions, picks, own) {
@@ -115,7 +115,7 @@ export function askAnswers(questions, picks, own) {
 /** HTML "valid floating-point number": what `<input type="number">` keeps as its value. */
 const VALID_FLOAT = /^-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?$/;
 
-/** The starting draft per field id (form.js:36, 48-51, 84); note fields have none. A number
+/** The starting draft per field id; note fields have none. A number
  * default the number input would reject starts empty, as the browser shows it.
  * @param {FormField[]} fields @returns {Record<string, FieldDraft>} */
 export function formInitial(fields) {
@@ -126,7 +126,7 @@ export function formInitial(fields) {
     if (f.type === "checkbox") draft[f.id] = f.value === true;
     else if (f.type === "select" || f.type === "multiselect") {
       const initial = Array.isArray(f.value) ? f.value : f.value != null ? [f.value] : [];
-      // A Set, like form.js:48-51: a default picked twice is one pick, first order kept.
+      // A Set: a default picked twice is one pick, first order kept.
       const picks = [...new Set(initial.map(String))];
       draft[f.id] = picks.filter((v) => (f.options ?? []).some((o) => o.label === v));
     } else {
@@ -137,7 +137,7 @@ export function formInitial(fields) {
   return draft;
 }
 
-/** A field's value as form.js's readers give it (form.js:40, 76, 90-93).
+/** A field's value as form.js's readers give it.
  * @param {FormField} f @param {FieldDraft | undefined} d @returns {FieldValue} */
 function readField(f, d) {
   if (f.type === "checkbox") return d === true;
@@ -149,7 +149,7 @@ function readField(f, d) {
   return f.type === "number" && v !== "" ? Number(v) : v;
 }
 
-/** Ids of required fields with no value (form.js:103-107).
+/** Ids of required fields with no value.
  * @param {FormField[]} fields @param {Record<string, FieldDraft>} draft @returns {string[]} */
 export const formMissing = (fields, draft) =>
   fields
@@ -160,7 +160,7 @@ export const formMissing = (fields, draft) =>
     })
     .map((f) => f.id);
 
-/** The reply `values` (form.js:115-118); note fields never appear.
+/** The reply `values`; note fields never appear.
  * @param {FormField[]} fields @param {Record<string, FieldDraft>} draft
  * @returns {Record<string, FieldValue>} */
 export function formValues(fields, draft) {

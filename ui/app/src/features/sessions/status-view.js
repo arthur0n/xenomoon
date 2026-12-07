@@ -1,8 +1,7 @@
 // Pure rules of the session strip and topbar texts for the React project page.
-// Mirrors ui/client/features/activity/statusbar.js (which writes the DOM directly):
-// context meter, plan usage, usage text, model texts and the session status line.
+// Context meter, plan usage, usage text, model texts and the session status line.
 
-/** @typedef {import("../../../../client/core/store.js").State} State */
+/** @typedef {import("../../core/state.js").State} State */
 
 /** @typedef {{ width: string, barClass: string, labelClass: string, label: string }} ContextMeter */
 

@@ -1,4 +1,4 @@
-// panel-prefs.js on a fake storage and plain widths: the old page's panel rules (resize.js).
+// panel-prefs.js on a fake storage and plain widths: the panel rules.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {

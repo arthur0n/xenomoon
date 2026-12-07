@@ -1,4 +1,4 @@
-// The form card in the chat (form.js:6-129): the agent's typed form (note, checkbox, select,
+// The form card in the chat: the agent's typed form (note, checkbox, select,
 // multiselect, text, number, textarea), Submit and Skip. The draft lives in component state and
 // the rules in card-rules.js; Submit marks missing required fields and scrolls to the first one.
 // A settled card disables every control.
@@ -8,11 +8,11 @@ import { answerApproval } from "./approval-actions.js";
 import { formInitial, formMissing, formValues, togglePick } from "./card-rules.js";
 import CardFrame from "./CardFrame.jsx";
 
-/** @typedef {import("../../../../client/core/store.js").Approval} Approval */
+/** @typedef {import("../../core/state.js").Approval} Approval */
 /** @typedef {import("../../../../lib/types.js").FormField} FormField */
 /** @typedef {string | boolean | string[]} FieldDraft */
 
-/** One field's control (form.js:32-95); notes are rendered by the caller.
+/** One field's control; notes are rendered by the caller.
  * @param {{ f: FormField, value: FieldDraft | undefined, disabled: boolean, onChange: (v: FieldDraft) => void }} props */
 function FieldControl({ f, value, disabled, onChange }) {
   if (f.type === "checkbox") {

@@ -12,20 +12,19 @@ import { fileURLToPath } from "node:url";
 const REPO_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 
 /** Shared files the page uses from outside ui/app/, relative to the repo root: the tokens (:root of
- * agent-ui.css) and the font links (index.html) read by ui/app/vite.config.js, the favicon
+ * agent-ui.css) read by ui/app/vite.config.js, the favicon
  * (ui/app/index.html), the mark (ui/app/src/pages/hub/HubHeader.jsx) and the port rule (ui/app/src/pages/hub/rows.js). */
 export const SHARED_INPUTS = [
   "ui/agent-ui.css",
-  "ui/index.html",
   "ui/assets/favicon.png",
   "ui/assets/mark.webp",
   "ui/lib/port.js",
 ];
 
-/** Folders outside ui/app/ whose code the project page bundles through its store (ui/client/ core
- * modules and the ui/lib/ helpers they import): every non-test code file under them is an input.
- * Some are never bundled; a needless rebuild is accepted, a missed input is not. */
-export const SHARED_TREES = ["ui/client", "ui/lib"];
+/** Folders outside ui/app/ whose code the pages bundle (the ui/lib/ helpers the reducer and views
+ * import): every non-test code file under them is an input. Some are never bundled; a needless
+ * rebuild is accepted, a missed input is not. */
+export const SHARED_TREES = ["ui/lib"];
 
 /** A code file under SHARED_TREES that counts as a build input; tests do not. */
 const TREE_INPUT = /\.(js|jsx|css|json)$/;

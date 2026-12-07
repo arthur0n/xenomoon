@@ -65,8 +65,8 @@ gate — faster, less safe; still runs validate). Let `REF = <remote>/<branch>`.
      improvements. These are the point of the sync.
    - **Godot/engine payload we'll drop** — engine files, `godot-*` skills/agents, `godot-docs`,
      the game library. Cross-check against `SEAMS.md` "Intentional upstream divergences."
-   - **Identity/branding hunks we resolve as OURS** — anything touching `ui/index.html`,
-     `ui/agent-ui.css`, emblem/favicon assets, or the settings glyph.
+   - **Identity/branding hunks we resolve as OURS** — anything touching `ui/agent-ui.css`,
+     `ui/app/project.html`, `ui/app/index.html`, `ui/app/src/core/fonts.js`, emblem/favicon assets, or the settings glyph.
      If a large release is landing (dozens of commits, thousands of lines), say so explicitly —
      the merge below will be a real analysis session, not a rubber stamp. Name anything that looks
      like it would regress our product (e.g. a re-pixel of the UI, a port change, a re-godot-ing).
@@ -82,8 +82,12 @@ gate — faster, less safe; still runs validate). Let `REF = <remote>/<branch>`.
      committed rebrand had flipped `xenodot → xenomoon`. Keep **our xenomoon spelling + upstream's
      real change** on that line. Don't hand-fix every occurrence — resolve the substantive hunk,
      then step 6's `rebrand.mjs` re-flips any `xenodot` the merge re-introduced.
-   - **Identity / color / branding** (`ui/index.html`, `ui/agent-ui.css`, emblem/favicon assets,
-     settings glyph) → **OURS**: `rtk git checkout --ours -- <file>` then `rtk git add <file>`.
+   - **`ui/client/**` and `ui/index.html`** — upstream has them, this fork does not. Do not merge a
+     hunk touching either: resolve as deleted (`rtk git rm -r --cached` / `git checkout --ours`),
+     and port its behavior by hand into `ui/app/src/` only when wanted. `ui/structure.check.js`
+     fails if either comes back.
+   - **Identity / color / branding** (`ui/agent-ui.css`, `ui/app/project.html`, `ui/app/index.html`,
+     `ui/app/src/core/fonts.js`, emblem/favicon assets, settings glyph) → **OURS**: `rtk git checkout --ours -- <file>` then `rtk git add <file>`.
      Take upstream's structural/behavioral change by hand only if it's real and non-cosmetic, but
      every color/emblem/brand hunk stays bronze. Keep our settings glyph `⚙` (drop upstream's `🎛️`).
    - **Behavioral seam files** (the SHORT list in `SEAMS.md` "Upstream files we are allowed to

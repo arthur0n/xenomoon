@@ -1,4 +1,4 @@
-// The "harvest a transcript" window's draft, kept outside the window: the old page only hides it, so
+// The "harvest a transcript" window's draft, kept outside the window: closing only hides it, so
 // the title, the "building" line, the transcript and the error line survive Cancel and the backdrop
 // and are cleared only after a save. `saving` (one request at a time) lives here too, so it also
 // survives a close while the request is pending.

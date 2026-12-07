@@ -78,9 +78,10 @@ palette. Never reintroduce upstream's green alien identity.
 transcripts,skills,autonomous,pulse}/`, `mcp-tools/` (in-process `makeXTool` SDK tools),
   `cli/` (`setup`, `new`, `doctor`, `materialize`, `install-capabilities`, release
   scripts). `domain-resolver.js` is install-only.
-- `ui/client/` — browser modules: `core/` (state, transport, render, `main.js`) and
-  `features/{chat,activity,tasks,approvals,agents,settings,sessions,promotions,project,
-autonomous,pulse}/`. `ui/lib/` — shared JSDoc typedefs.
+- `ui/app/` — the React pages built by Vite into `ui/app/dist/`: the hub page (`index.html`) and
+  the project page (`project.html`, served by each project server at `/`). `src/` holds
+  `pages/`, `features/`, `components/` and `core/` (store, connection, reducer, state).
+  `ui/lib/` — shared JSDoc typedefs.
 - `docs/` and `.claude/` — **forge-local only** (never referenced from `plugin/` or
   `ui/server`). `docs/fork/` holds VISION, SEAMS, SYNC, ORCHESTRATOR, DOWNSTREAM;
   `docs/ROSTER.md` the agent roster doctrine.

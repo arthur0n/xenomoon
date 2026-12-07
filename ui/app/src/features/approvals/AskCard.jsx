@@ -1,4 +1,4 @@
-// The ask card in the chat (approvals.js:152-212): per question its text, one button per option
+// The ask card in the chat: per question its text, one button per option
 // and an own-answer field, then "Answer". Picks and own answers are the card's draft state; the
 // reply goes through `answerApproval` (reply, then settle); a settled card disables every control.
 import { Fragment, useState } from "react";
@@ -7,7 +7,7 @@ import { answerApproval } from "./approval-actions.js";
 import { askAnswers, optionLabel, toggleAskPick } from "./card-rules.js";
 import CardFrame from "./CardFrame.jsx";
 
-/** @typedef {import("../../../../client/core/store.js").Approval} Approval */
+/** @typedef {import("../../core/state.js").Approval} Approval */
 
 /** @param {{ approval: Approval, send: (msg: object) => void }} props */
 export default function AskCard({ approval, send }) {

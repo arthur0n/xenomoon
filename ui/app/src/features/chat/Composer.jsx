@@ -1,4 +1,4 @@
-// The composer zone of the old page (index.html:226-281): the quick-fill chips, pasted images
+// The composer zone: the quick-fill chips, pasted images
 // (#composer-attachments), the input box that grows to 120 px, the send button ("Queue Message"
 // while busy), the hold-to-talk mic (MicButton.jsx) and the hints; the transcript chip opens TranscriptModal.
 // Rules: composer-send.js, attachments.js, attachment-slots.js; image decoding: image-read.js.
@@ -19,27 +19,17 @@ import { readImage } from "./image-read.js";
 import MicButton, { useDictation } from "./MicButton.jsx";
 import { modals } from "../../core/modals.js";
 import TranscriptModal from "../sessions/TranscriptModal.jsx";
+import { QUICK_CHIPS } from "./quick-chips.js";
 
 /** @typedef {import("./attachment-slots.js").Slot} Slot */
 
-/** The quick chips: label and the text they put in the box (index.html:229-246). */
-const CHIPS = [
-  {
-    label: "report a bug",
-    fill: "I hit a bug: <describe it> — turn it into a clean, triage-ready issue",
-  },
-  { label: "analyze issue", fill: "triage the next open untriaged issue" },
-  { label: "build & verify", fill: "run the project's build and checks, then report the results" },
-  { label: "project state", fill: "what is the current state of the project?" },
-];
-
-/** @param {HTMLTextAreaElement} box - re-measure and grow (composer.js:15-18) */
+/** @param {HTMLTextAreaElement} box - re-measure and grow */
 function autoGrow(box) {
   box.style.height = "auto";
   box.style.height = `${grownHeight(box.scrollHeight)}px`;
 }
 
-/** Put a request's text in the box, grow it and focus it, as dom.js:32-49 do.
+/** Put a request's text in the box, grow it and focus it.
  * @param {HTMLTextAreaElement | null} box @param {import("./composer-text.js").ComposerRequest} req */
 function applyTo(box, req) {
   if (!box) return;
@@ -130,7 +120,7 @@ export default function Composer({ send, store = appStore }) {
     <div className="composer-zone">
       <div className="composer-inner">
         <div className="quick-actions">
-          {CHIPS.map((c) => (
+          {QUICK_CHIPS.map((c) => (
             <button
               key={c.label}
               className="chip"

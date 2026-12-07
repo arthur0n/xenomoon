@@ -1,5 +1,4 @@
-// The 🧩 topbar button and the Skills window (#skills-btn, #skills-modal of ui/index.html; openSkills,
-// saveSkills, renderAgentSkills of ui/client/features/settings/settings.js). The window renders the
+// The 🧩 topbar button and the Skills window (#skills-btn, #skills-modal). The window renders the
 // setup wizard after its own content, so the wizard stacks above it and reads its /api/skills answer.
 // Rules: skills-view.js; requests: skills-data.js.
 import { Fragment, useEffect, useRef, useState } from "react";
@@ -227,7 +226,7 @@ function SkillsBody() {
   };
 
   // The wizard just wrote the overrides: show the restart text, then load /api/skills again and
-  // rebuild the lists from it (the old page left them empty, so its Save erased the opt-ins).
+  // rebuild the lists from it (so a Save never erases the opt-ins).
   const afterSetup = async () => {
     setSession("after-setup");
     setRestartNote(false);

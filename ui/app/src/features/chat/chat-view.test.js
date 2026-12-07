@@ -11,8 +11,8 @@ import {
   shouldScrollAfter,
   shouldStickToBottom,
 } from "./chat-view.js";
-import { reduce } from "../../../../client/core/reducer.js";
-import { initialState } from "../../../../client/core/store.js";
+import { reduce } from "../../core/reducer.js";
+import { initialState } from "../../core/state.js";
 
 /** @typedef {import("./chat-view.js").ChatEntry} ChatEntry */
 /** @typedef {import("../../../../lib/types.js").ServerMsg} ServerMsg */

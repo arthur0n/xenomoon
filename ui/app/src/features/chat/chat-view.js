@@ -1,11 +1,11 @@
 // The chat screen's pure decisions, kept apart from React and the DOM so node --test covers them:
 // a stable key per chat entry, where approval cards and the Plan card sit, whether an update scrolls
-// the view to the bottom (chat.js:94-139), and the agent, label and initial an agent entry shows.
-import { agentInitial, agentLabel } from "../../../../client/features/agents/agents.js";
+// the view to the bottom, and the agent, label and initial an agent entry shows.
+import { agentInitial, agentLabel } from "../../core/agents.js";
 
-/** @typedef {import("../../../../client/core/store.js").ChatEntry} ChatEntry */
+/** @typedef {import("../../core/state.js").ChatEntry} ChatEntry */
 
-/** How close to the bottom (px) still counts as "at the bottom" (chat.js:111). */
+/** How close to the bottom (px) still counts as "at the bottom". */
 export const STICK_PX = 80;
 
 /**
@@ -31,7 +31,7 @@ export function shouldStickToBottom({ scrollTop, scrollHeight, clientHeight }) {
 
 /**
  * True when `chat` starts with exactly the entry objects of `drawn` (same references, in order): the
- * list was extended, not replaced (chat.js:94-97).
+ * list was extended, not replaced.
  * @param {readonly ChatEntry[]} drawn @param {readonly ChatEntry[]} chat @returns {boolean}
  */
 export function extendsDrawn(drawn, chat) {
@@ -40,9 +40,9 @@ export function extendsDrawn(drawn, chat) {
 }
 
 /**
- * Whether the view scrolls to the bottom after an update (chat.js:124,139): a replaced list always,
+ * Whether the view scrolls to the bottom after an update: a replaced list always,
  * an extended list only when the view was near the bottom before it, a thinking row that just
- * appeared always, and a changed Plan card always (todos.js:35 calls scrollChat unconditionally).
+ * appeared always, and a changed Plan card always (the Plan card always scrolls).
  * A changed thinking label or a removed row does not scroll.
  * @param {{ drawn: readonly ChatEntry[], chat: readonly ChatEntry[], nearBottom: boolean,
  *   thinkingAppeared: boolean, todosChanged?: boolean }} update
@@ -54,7 +54,7 @@ export function shouldScrollAfter({ drawn, chat, nearBottom, thinkingAppeared, t
   return nearBottom || !extendsDrawn(drawn, chat);
 }
 
-/** @typedef {import("../../../../client/core/store.js").Approval} Approval */
+/** @typedef {import("../../core/state.js").Approval} Approval */
 /** One row of the chat column: a chat entry, an approval card or the Plan card.
  * @typedef {{ type: "entry", key: string, entry: ChatEntry }
  *   | { type: "card", key: string, approval: Approval }
@@ -108,7 +108,7 @@ export function chatRows(chat, approvals, todo) {
 
 /**
  * The Plan card after an update. The first non-empty list places it at the chat length; a later list
- * keeps its place, an empty list leaves it as it was (todos.js:10). A chat shorter than its place
+ * keeps its place, an empty list leaves it as it was. A chat shorter than its place
  * (a history snapshot) lowers the place to the chat length for good, so new entries land after the
  * card. Nothing changed returns `plan` itself (the caller's guarded set is then a no-op).
  * @param {Plan | null} plan @param {readonly Todo[]} todos @param {number} chatLength
@@ -123,8 +123,8 @@ export function nextPlan(plan, todos, chatLength) {
 }
 
 /**
- * What the head of an agent entry shows: the agent (`who`, "main" when absent, chat.js:86), its
- * display label and its avatar initial (chat.js:49).
+ * What the head of an agent entry shows: the agent (`who`, "main" when absent, its
+ * display label and its avatar initial.
  * @param {ChatEntry} entry
  * @returns {{ agent: string, label: string, initial: string }}
  */

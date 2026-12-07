@@ -1,8 +1,6 @@
-// The "harvest a transcript" window's rules, as the old page's ui/client/features/sessions/transcript.js
-// applies them: the draft, the submit check and request body, the harvest prompt, and the outcome of
-// the POST /api/transcript answer (an error text, or the prompt and the chat message to send).
-// harvestPrompt is a copy: the old one lives unexported inside that DOM module.
-
+// The "harvest a transcript" window's rules: the draft, the submit check and request body, the
+// harvest prompt, and the outcome of the POST /api/transcript answer (an error text, or the prompt
+// and the chat message to send).
 /** @typedef {{ title: string, building: string, text: string }} Draft */
 /** @typedef {{ ok: true, data: unknown } | { ok: false }} Result */
 /** @typedef {{ type: "user_input", text: string, cid: string }} UserInput */

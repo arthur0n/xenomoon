@@ -1,8 +1,8 @@
 // The chip naming the agent that raised a card: `span.card-agent` with the agent's label, painted by
-// the old page's `paint` exactly as approvals.js:13-17 `agentChip` does; nothing for no agent or
+// `paint` (core/agents.js); nothing for no agent or
 // "main". The ref callback changes only with `agent`; painting is idempotent under StrictMode.
 import { useCallback } from "react";
-import { agentLabel, paint } from "../../../client/features/agents/agents.js";
+import { agentLabel, paint } from "../core/agents.js";
 
 /** @param {{ agent?: string }} props */
 export default function AgentChip({ agent }) {

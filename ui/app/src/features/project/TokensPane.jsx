@@ -1,5 +1,4 @@
-// The Tokens view of the project pane: mirrors renderTokens in
-// ui/client/features/project/project-tree.js. Loads /api/usage on mount, on "↺ refresh" and after each
+// The Tokens view of the project pane. Loads /api/usage on mount, on "↺ refresh" and after each
 // project reload (useProject's object changes); only the newest load of a mounted pane writes state.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useProject } from "../../core/project-info.js";
@@ -70,7 +69,7 @@ export default function TokensPane() {
     });
   }, []);
 
-  // Runs on mount and again when the project reloads (like loadState → renderTokens on the old page).
+  // Runs on mount and again when the project reloads (the tokens follow the project).
   useEffect(() => {
     fetchUsage();
     return () => {

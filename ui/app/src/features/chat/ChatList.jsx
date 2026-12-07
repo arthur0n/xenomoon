@@ -1,7 +1,7 @@
-// The chat column of the old page (chat.js:94-144): `chat` entries, approval cards and the Plan card
+// The chat column of the project page: `chat` entries, approval cards and the Plan card
 // (`chatRows`), the thinking row last, in `div.chat-scroll#chat-scroll > div.chat-inner#chat-inner`.
-// After each commit the view scrolls as chat.js and todos.js did (`shouldScrollAfter`); a card arriving
-// never scrolls (approvals.js registerPending), it only refreshes the "near the bottom" height.
+// After each commit the view scrolls by `shouldScrollAfter`; a card arriving
+// never scrolls, it only refreshes the "near the bottom" height.
 import { useLayoutEffect, useRef, useState } from "react";
 import { useStore } from "../../core/store.js";
 import ApprovalCard from "../approvals/ApprovalCard.jsx";

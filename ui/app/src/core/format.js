@@ -25,7 +25,7 @@ export const VERB_KIND = {
 export const stripEnvPrefix = (t) => t.replace(/^(?:\w+=\S+\s*&&\s*)+/, "");
 
 /** The single most informative field of a tool call, for the activity log.
- * @param {import("../../lib/types.js").ToolInput} [input] @returns {string} */
+ * @param {import("../../../lib/types.js").ToolInput} [input] @returns {string} */
 export const toolDetail = (input) =>
   input?.file_path ??
   (input?.command ? stripEnvPrefix(input.command) : null) ??

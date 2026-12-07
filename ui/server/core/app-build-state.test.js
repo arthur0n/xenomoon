@@ -1,4 +1,4 @@
-// The background page build's state (#127) as /app/ shows it, through makeAppPage on a port-0
+// The background page build's state (#127) as the project page at / shows it, through makeAppPage on a port-0
 // server with a temporary dist/ and a fake build (resolves, rejects, never settles): no Vite runs.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -38,7 +38,7 @@ after(async () => {
   fs.rmSync(ROOT, { recursive: true, force: true });
 });
 
-/** A fresh dist folder (optionally with a page) and a holder on `ensureBuilt`, served at /app/.
+/** A fresh dist folder (optionally with a page) and a holder on `ensureBuilt`, served at /.
  * @param {() => Promise<{ built: boolean, reason: string }>} ensureBuilt @param {boolean} withPage */
 function setup(ensureBuilt, withPage) {
   const distDir = path.join(ROOT, `dist-${++n}`);
@@ -60,7 +60,7 @@ function setup(ensureBuilt, withPage) {
 }
 
 /** @param {string} [p] @returns {Promise<{ status: number, text: string, retry: string | undefined }>} */
-async function getApp(p = "/app/") {
+async function getApp(p = "/") {
   const r = await fetch(`http://127.0.0.1:${port}${p}`);
   return {
     status: r.status,
@@ -80,14 +80,14 @@ const settlesSoon = (p) =>
     ),
   ]);
 
-test("a build that never settles: start() stays pending and /app/ answers 503 being built, retry-after 2", async () => {
+test("a build that never settles: start() stays pending and / answers 503 being built, retry-after 2", async () => {
   const { holder } = setup(() => new Promise(() => {}), false);
   const started = holder.start();
   assert.equal(await settlesSoon(started), false);
   assert.deepEqual(await getApp(), { status: 503, text: BUILDING, retry: "2" });
 });
 
-test("a build that succeeds: /app/ answers 200 with the page and one success line is logged", async () => {
+test("a build that succeeds: / answers 200 with the page and one success line is logged", async () => {
   /** @type {string} */
   let dist = "";
   const { distDir, holder, lines } = setup(async () => {
@@ -152,17 +152,17 @@ test("a throw of any kind (sync, non-Error, lock timeout) ends in the failed sta
   }
 });
 
-test("a rebuild in progress: /app/ and its files answer 503 retry-after 2 over an old page; once it succeeds, 200", async () => {
+test("a rebuild in progress: / and its files answer 503 retry-after 2 over an old page; once it succeeds, 200", async () => {
   /** @type {(v: { built: boolean, reason: string }) => void} */
   let finish = () => {};
   const { holder } = setup(() => new Promise((r) => (finish = r)), true);
   const started = holder.start();
-  for (const p of ["/app/", "/app/assets/x.js"])
+  for (const p of ["/", "/assets/x.js"])
     assert.deepEqual(await getApp(p), { status: 503, text: BUILDING, retry: "2" }, p);
   finish({ built: true, reason: "changed x" });
   await started;
   assert.deepEqual(await getApp(), { status: 200, text: PAGE, retry: undefined });
-  assert.deepEqual(await getApp("/app/assets/x.js"), {
+  assert.deepEqual(await getApp("/assets/x.js"), {
     status: 200,
     text: ASSET,
     retry: undefined,

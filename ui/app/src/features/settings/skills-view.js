@@ -1,6 +1,4 @@
-// The Skills window's rules (the pure half of renderSkillToggles, collectOverrides, renderAgentSkills,
-// collectAgentSkillChanges and saveSkills in ui/client/features/settings/settings.js). The old page
-// keeps the ticks in DOM checkboxes; here they live in plain draft objects these functions create and
+// The Skills window's rules (the ticks live in plain draft objects these functions create and
 // read. No DOM, no request.
 
 /** @typedef {{ name: string, description: string }} Skill */
@@ -22,8 +20,8 @@ export const SAVED_COLOR = "#6c6";
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
 const isObject = (v) => typeof v === "object" && v !== null;
 
-/** True when the /api/skills answer has the lists the window reads (the old page threw otherwise
- * and showed SKILLS_LOAD_FAILED). @param {unknown} a @returns {a is SkillsAnswer} */
+/** True when the /api/skills answer has the lists the window reads (otherwise
+ * SKILLS_LOAD_FAILED shows). @param {unknown} a @returns {a is SkillsAnswer} */
 export const isSkillsAnswer = (a) =>
   isObject(a) && Array.isArray(a["builtins"]) && Array.isArray(a["workspace"]);
 

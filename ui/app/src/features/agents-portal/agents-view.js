@@ -1,6 +1,5 @@
 // Pure rules of the external ("paid") agents on the React page: the side-panel strip and
-// the Settings cards. Mirrors ui/client/features/agents-portal/paid-agents.js + portal.js
-// (DOM modules, so the rules are copied, not imported). A card's values live in a plain
+// the Settings cards. A card's values live in a plain
 // draft object; these functions build, read and refresh it. No request is made here.
 
 /** @typedef {import("../../../../lib/types.js").AgentPublicDescriptor} AgentDescriptor */
@@ -143,7 +142,7 @@ export function cardHead(d) {
   return { label: d.label, blurb: ` — ${d.blurb} `, docHref: d.docHref };
 }
 
-/** The check body: text and password inputs only, trimmed (selects skipped, as the old page).
+/** The check body: text and password inputs only, trimmed (selects skipped).
  * @param {AgentDescriptor} d @param {AgentDraft} draft */
 export function checkBody(d, draft) {
   /** @type {Record<string, string>} */
@@ -187,7 +186,7 @@ export function agentSettings(descs, drafts) {
 }
 
 /** The draft after Set up: each non-secret text/password input takes the fresh saved value
- * when it is non-empty (typed text is overwritten, as the old page); secrets and the select
+ * when it is non-empty (typed text is overwritten); secrets and the select
  * stay. @param {AgentDescriptor} fresh @param {AgentDraft} draft @returns {AgentDraft} */
 export function refreshCardFields(fresh, draft) {
   const fields = { ...draft.fields };

@@ -1,4 +1,4 @@
-// makeTranscriptData: the old page's path, method, header and body; a rejected fetch gives
+// makeTranscriptData: the path, method, header and body; a rejected fetch gives
 // { ok: false }; the server's 400 JSON answer passes its body through.
 import { test } from "node:test";
 import assert from "node:assert/strict";

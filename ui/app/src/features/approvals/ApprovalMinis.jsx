@@ -1,7 +1,6 @@
-// The right panel's mini cards, one per pending approval (approvals.js:141-149, 214-227 and
-// form.js:145-156). A permission mini answers like the chat card (both read the same store
-// approval, so either settles both); ask, form and design minis point at their chat card. A settled
-// approval drops out of the list, as `settle` removes the old mini (approvals.js:74).
+// The right panel's mini cards, one per pending approval. A permission mini answers like the chat
+// card (both read the same store approval, so either settles both); ask, form and design minis point
+// at their chat card. A settled approval drops out of the list, as `settle` removes the old mini.
 import AgentChip from "../../components/AgentChip.jsx";
 import { useStore } from "../../core/store.js";
 import { useProjectDir } from "../../core/project-info.js";
@@ -9,7 +8,7 @@ import { pendingApprovals } from "./approval-actions.js";
 import { miniText, permissionView } from "./card-rules.js";
 import { PermissionParts } from "./PermissionCard.jsx";
 
-/** @typedef {import("../../../../client/core/store.js").Approval} Approval */
+/** @typedef {import("../../core/state.js").Approval} Approval */
 /** @typedef {(msg: object) => void} Send */
 
 /** The mini row's head: the agent chip and a space, when an agent other than main raised it.

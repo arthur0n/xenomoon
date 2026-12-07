@@ -1,7 +1,6 @@
-// The done-task fade of the tasks board, the retire machinery of ui/client/features/tasks/tasks.js
-// (armRetire/cancelRetire/render) as a hook. retireStep (tasks-view.js) says which ids revive and
-// which arm; the timers live in a ref (one per id, never stacked), state holds only what the render
-// needs: the dismissed ids and the fading ids. Every timer is cleared on unmount.
+// The done-task fade of the tasks board, as a hook. retireStep (tasks-view.js) says which ids revive
+// and which arm; the timers live in a ref (one per id, never stacked), state holds only what the
+// render needs: the dismissed ids and the fading ids. Every timer is cleared on unmount.
 import { useEffect, useRef, useState } from "react";
 import { FADE_AFTER_MS, FADE_MS, retireStep } from "./tasks-view.js";
 

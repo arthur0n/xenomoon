@@ -39,7 +39,7 @@ git add .claude/framework-audits/LEDGER.md
 
 npx lint-staged
 
-# Enforce the by-domain layout: no loose modules at the top of ui/server or ui/client.
+# Enforce the by-domain layout: no loose modules at the top of ui/server, and no ui/client or ui/index.html.
 node ui/structure.check.js
 
 # Name gate: no known project or locally denylisted client name in the staged changes

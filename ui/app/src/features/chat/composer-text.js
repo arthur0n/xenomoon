@@ -1,14 +1,14 @@
-// Other features put text into the composer without knowing the component, as the old page's
-// fillComposer / appendToComposer do (ui/client/core/dom.js:28-49). DOM-free: the text rules, and a
+// Other features put text into the composer without knowing the component (fill and
+// append). DOM-free: the text rules, and a
 // one-listener request channel that keeps requests made while no composer is mounted.
 
 /** @typedef {{ kind: "fill" | "append", text: string }} ComposerRequest */
 /** @typedef {(req: ComposerRequest) => void} ComposerListener */
 
-/** Fill replaces the text (dom.js:34). @param {string} _prev @param {string} text */
+/** Fill replaces the text. @param {string} _prev @param {string} text */
 export const filled = (_prev, text) => text;
 
-/** Append joins with one space, or is the whole text when the box is empty (dom.js:45).
+/** Append joins with one space, or is the whole text when the box is empty.
  * @param {string} prev @param {string} text */
 export const appended = (prev, text) => (prev ? `${prev} ${text}` : text);
 

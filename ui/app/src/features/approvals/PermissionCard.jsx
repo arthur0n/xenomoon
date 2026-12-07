@@ -1,14 +1,14 @@
-// The permission card in the chat (approvals.js:98-139): the tool's verb pill + " waiting for your
+// The permission card in the chat : the tool's verb pill + " waiting for your
 // approval", the command line, the reason when the server gave one, and Allow once / Always / Deny.
 // Each button answers through `answerApproval` (reply, then settle); a settled card disables them.
-// The command is shown without the project folder (from /api/state), as the old page shows it.
+// The command is shown without the project folder (from /api/state).
 import { appStore } from "../../core/store.js";
 import { useProjectDir } from "../../core/project-info.js";
 import { answerApproval } from "./approval-actions.js";
 import { permissionView } from "./card-rules.js";
 import CardFrame from "./CardFrame.jsx";
 
-/** @typedef {import("../../../../client/core/store.js").Approval} Approval */
+/** @typedef {import("../../core/state.js").Approval} Approval */
 /** @typedef {import("../../../../lib/types.js").Reply} Reply */
 
 /** @type {{ label: string, cls: string, payload: Reply, note: string, denied?: boolean }[]} */

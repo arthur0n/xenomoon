@@ -1,22 +1,15 @@
-// The single client-side source of truth. Every server message folds into
-// `state` through the reducer; each view subscribes to ONE slice and renders
-// from it. One truth, one paint path — which is what removes the "desync"
-// class the old imperative-per-message UI suffered (see reducer.js).
-//
-// Per-slice subscription (not a central render) keeps a repaint O(its slice):
-// a `tasks` message only repaints the task board, because the reducer returns a
-// NEW reference for a changed slice and the SAME reference for untouched ones,
-// and dispatch only notifies listeners whose slice reference actually changed.
-import { reduce } from "./reducer.js";
+// The project page's state shape (the State typedefs) and its start value. The store (store.js)
+// starts from initialState() and folds every server message through reduce() (reducer.js).
+// The reducer returns a NEW reference for a changed slice and the SAME one for untouched slices.
 
-/** @typedef {import("../../lib/types.js").Task} Task */
-/** @typedef {import("../../lib/types.js").Promotion} Promotion */
-/** @typedef {import("../../lib/types.js").Todo} Todo */
-/** @typedef {import("../../lib/types.js").LogEntry} LogEntry */
-/** @typedef {import("../../lib/types.js").FormSpec} FormSpec */
-/** @typedef {import("../../lib/types.js").Question} Question */
-/** @typedef {import("../../lib/types.js").ToolInput} ToolInput */
-/** @typedef {import("../../lib/types.js").ServerMsg} ServerMsg */
+/** @typedef {import("../../../lib/types.js").Task} Task */
+/** @typedef {import("../../../lib/types.js").Promotion} Promotion */
+/** @typedef {import("../../../lib/types.js").Todo} Todo */
+/** @typedef {import("../../../lib/types.js").LogEntry} LogEntry */
+/** @typedef {import("../../../lib/types.js").FormSpec} FormSpec */
+/** @typedef {import("../../../lib/types.js").Question} Question */
+/** @typedef {import("../../../lib/types.js").ToolInput} ToolInput */
+/** @typedef {import("../../../lib/types.js").ServerMsg} ServerMsg */
 
 /** A chat-column entry. Entries are immutable; the view tells an append from a replace by reference.
  * `cid` is the client turn id of a user turn typed on this page or carried by a history item.
@@ -34,7 +27,7 @@ import { reduce } from "./reducer.js";
  * @property {number} at                - chat length when the card arrived
  * @property {Question[]} [questions]   - kind "ask"
  * @property {FormSpec} [form]          - kind "form"
- * @property {import("../../lib/types.js").DesignScreen} [design] - kind "design"
+ * @property {import("../../../lib/types.js").DesignScreen} [design] - kind "design"
  * @property {string} [toolName]        - kind "permission"
  * @property {ToolInput} [toolInput]    - kind "permission"
  * @property {string} [reason]          - kind "permission", when the server gave one
@@ -65,8 +58,8 @@ import { reduce } from "./reducer.js";
  * @property {{ model: string, status: string, id?: string | null, contextPct?: number, contextTokens?: number, contextMax?: number }} session - `id` is the SDK session id, the reconnect/re-attach key (set by the server's `session` message)
  * @property {Record<string, { pct?: number, status?: string, resetsAt?: number }>} rateLimit - claude.ai plan utilization, keyed by window (five_hour | seven_day | …)
  * @property {boolean} busy                - hive MAIN turn in flight (drives the composer button)
- * @property {import("../../lib/types.js").Autonomous} autonomousMode - the standing Main Goal + ON/OFF flag (header badge)
- * @property {Omit<import("../../lib/types.js").Pulse, "seen">} pulse - ambient landing sweep; the LED reads this (server owns it, `seen` stays server-side)
+ * @property {import("../../../lib/types.js").Autonomous} autonomousMode - the standing Main Goal + ON/OFF flag (header badge)
+ * @property {Omit<import("../../../lib/types.js").Pulse, "seen">} pulse - ambient landing sweep; the LED reads this (server owns it, `seen` stays server-side)
  */
 
 /** @returns {State} */
@@ -112,63 +105,4 @@ export function initialState() {
       lastError: null,
     },
   };
-}
-
-/** @type {State} */
-let state = initialState();
-
-/** @typedef {{ slice: keyof State, fn: (value: unknown, full: Readonly<State>) => void }} Listener */
-/** @type {Set<Listener>} */
-const listeners = new Set();
-
-/** @returns {Readonly<State>} */
-export const getState = () => state;
-
-/**
- * Subscribe to ONE slice. Fires immediately with the current value, then on
- * every change where the slice reference differs. Returns an unsubscribe fn.
- * @template {keyof State} K
- * @param {K} slice
- * @param {(value: State[K], full: Readonly<State>) => void} fn
- * @returns {() => void}
- */
-export function subscribe(slice, fn) {
-  const loose = /** @type {(value: unknown, full: Readonly<State>) => void} */ (
-    /** @type {unknown} */ (fn)
-  );
-  /** @type {Listener} */
-  const entry = { slice, fn: loose };
-  listeners.add(entry);
-  fn(state[slice], state);
-  return () => {
-    listeners.delete(entry);
-  };
-}
-
-/** @param {Readonly<State>} prev @param {Readonly<State>} next */
-function notify(prev, next) {
-  for (const { slice, fn } of listeners) {
-    if (!Object.is(prev[slice], next[slice])) fn(next[slice], next);
-  }
-}
-
-/** Fold a server message into state and notify the slices that changed.
- * @param {ServerMsg} msg */
-export function dispatch(msg) {
-  const next = reduce(state, msg);
-  if (next === state) return;
-  const prev = state;
-  state = next;
-  notify(prev, next);
-}
-
-/** Apply a local (non-protocol) state change — connection open/close, the
- * composer's optimistic user message + busy flag. Same notify path as dispatch.
- * @param {(s: Readonly<State>) => State} fn */
-export function update(fn) {
-  const next = fn(state);
-  if (next === state) return;
-  const prev = state;
-  state = next;
-  notify(prev, next);
 }

@@ -1,12 +1,11 @@
-// Pure-function checks for the store reducer — run with bare node:
+// Pure-function checks for the page reducer (ui/app/src/core/reducer.js) — run with bare node:
 //   node ui/reducer.check.js
-// There is no test runner in this project, but reduce() is DOM-free and pure,
-// so it can be exercised directly. These assert the fold behavior AND the
-// identity-diff invariant the per-slice store subscription depends on. Not part
-// of `npm run validate`; run by hand after touching reducer.js.
+// reduce() is DOM-free and pure, so it is exercised directly. These assert the fold behavior AND
+// the identity-diff invariant the store's selectors depend on. Runs in `npm test` (so in
+// `npm run validate`).
 import assert from "node:assert/strict";
-import { absorbByText, reduce } from "./client/core/reducer.js";
-import { initialState } from "./client/core/store.js";
+import { absorbByText, reduce } from "./app/src/core/reducer.js";
+import { initialState } from "./app/src/core/state.js";
 import { chatItem } from "./lib/chat-items.js";
 
 /** @typedef {import("./lib/types.js").ServerMsg} ServerMsg */
@@ -38,7 +37,7 @@ const toolResult = (toolUseId) => ({
 /** @param {import("./lib/types.js").RunningAgentWire[]} agents @returns {ServerMsg} */
 const running = (agents) => ({ type: "running", agents });
 
-/** @param {Partial<import("./client/core/store.js").RunningAgent>} [over] @returns {import("./client/core/store.js").RunningAgent} */
+/** @param {Partial<import("./app/src/core/state.js").RunningAgent>} [over] @returns {import("./app/src/core/state.js").RunningAgent} */
 const chip = (over = {}) => ({
   id: "tu",
   label: "w",
@@ -263,7 +262,7 @@ const SNAP_CHAT = [
 ];
 
 check("history replaces the chat (banner, user, agent gone) and keeps other slices", () => {
-  /** @type {import("./client/core/store.js").State} */
+  /** @type {import("./app/src/core/state.js").State} */
   const s0 = {
     ...initialState(),
     chat: [
@@ -357,7 +356,7 @@ check("an assistant event with no text blocks adds no chat entry and does not th
 // ---- a typed turn the server has not confirmed survives a chat replace (#96) ----
 
 /** The state chat.js addUser builds: the entry with its cid, the cid pending.
- * @param {import("./client/core/store.js").State} s @param {string} text @param {string} cid */
+ * @param {import("./app/src/core/state.js").State} s @param {string} text @param {string} cid */
 const typed = (s, text, cid) => ({
   ...s,
   chat: [...s.chat, /** @type {const} */ ({ kind: "user", text, cid })],
@@ -365,7 +364,7 @@ const typed = (s, text, cid) => ({
 });
 /** @param {string} cid @returns {ServerMsg} */
 const ack = (cid) => ({ type: "user_ack", cid });
-/** @param {import("./client/core/store.js").State} s @param {string} text */
+/** @param {import("./app/src/core/state.js").State} s @param {string} text */
 const count = (s, text) => s.chat.filter((e) => e.kind === "user" && e.text === text).length;
 
 check("user_ack removes the cid from pendingTurns and keeps the chat reference", () => {

@@ -2,7 +2,7 @@
 // (the store's, set by the server's `policy` echo) and is disabled while the connection is not
 // open, so no pick is queued behind a closed socket.
 
-/** The three options, value and label (index.html:63-67). */
+/** The three options, value and label. */
 export const MODE_OPTIONS = /** @type {const} */ ([
   ["ask", "Ask each tool"],
   ["edits", "Ask for edits only"],

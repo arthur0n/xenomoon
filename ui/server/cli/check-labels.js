@@ -32,15 +32,15 @@ const SCAN = [
   "ui/orchestrator-spine.md",
   "ui/codex-block.md",
   // The shipped UI's quick-action chips FILL the user's prompt box — the most user-visible surface
-  // there is, and the one a markdown-only scan never sees.
-  "ui/index.html",
+  // there is, and the one a markdown-only scan never sees (the React composer maps over this list).
+  "ui/app/src/features/chat/quick-chips.js",
   "docs",
   // A generator that writes a stale string is the same failure, one level removed.
   "ui/server/cli/new.js",
 ];
 const SKIP_DIRS = new Set(["node_modules", ".git", "logs", "vendor"]);
-// `.html` is in here because the shipped UI has quick-action chips that FILL the user's
-// prompt box — the most user-visible surface of all, and the one a markdown-only scan misses.
+// `.html` is kept for any HTML a pack ships; the page's quick-action chips are scanned by name in
+// SCAN above (ui/app/src/features/chat/quick-chips.js).
 const TEXT = /\.(md|sh|json|js|html)$/;
 
 /** Families CORE owns end-to-end: if the framework writes one of these, it must be canonical. */

@@ -20,7 +20,6 @@ import { projectState } from "./http/project-state.js";
 import { recentSessions, deleteSession } from "../features/transcripts/transcripts.js";
 import { writeTranscript } from "../features/transcripts/transcript-write.js";
 import { readTasks, reapHandoffs } from "../features/tasks/tasks-store.js";
-import { serveStatic } from "./http/static.js";
 import { makeRequestHandler } from "./http/request-handler.js";
 import { makeAppPage } from "./http/app-page.js";
 import { ensureAppBuilt } from "./app-build.js";
@@ -305,7 +304,7 @@ function handleRestartPost(_req, res) {
   }, 150);
 }
 
-// The React page builds in the background once listening; /app/ shows its state meanwhile.
+// The React page builds in the background once listening; / shows its state meanwhile.
 const appBuild = makeAppBuildState({ ensureBuilt: () => ensureAppBuilt() });
 
 const statusStream = makeStatusStream({ payload: currentStatus, subscribe: onStatusChange });
@@ -316,7 +315,6 @@ const server = http.createServer(
     postRoutes: POST_ROUTES,
     deleteSession,
     handleAgentApi,
-    serveStatic,
     appPage: makeAppPage({ state: appBuild.state }),
     status: {
       path: "/api/status",

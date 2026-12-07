@@ -1,6 +1,6 @@
-// The topbar pill "N waiting on you" (index.html:39-41), painted as approvals.js:26-32 does: the
+// The topbar pill "N waiting on you" : the
 // badge is the pending count and the button is hidden (display: none) while nothing is pending. A
-// click scrolls the oldest pending card in the chat into view (approvals.js:231-236), found by the
+// click scrolls the oldest pending card in the chat into view, found by the
 // `data-approval-key` CardFrame puts on each card.
 import { useStore } from "../../core/store.js";
 import { pendingApprovals } from "./approval-actions.js";

@@ -16,7 +16,7 @@ const CHIPS = [
   { key: "files", label: "Files" },
 ];
 
-/** One log row (activity-log.js:102-145). Props stay the same for an existing entry while the
+/** One log row. Props stay the same for an existing entry while the
  * filters are unchanged, so `memo` skips it when a new entry arrives.
  * @param {{ entry: LogEntry, time: string, dir: string, chip: string, agent: string }} props */
 function LogRowImpl({ entry, time, dir, chip, agent }) {

@@ -1,9 +1,7 @@
 // Pure rules of the side panel's last section (Promote / Design / Agents / Skills / Tokens) for
-// the React page. Mirrors ui/client/features/project/project-tree.js and
-// ui/client/features/promotions/promotions.js (rules there live inside DOM modules, so the
-// small pure parts are copied here as data).
-import { agentLabel, agentInitial } from "../../../../client/features/agents/agents.js";
-import { homePath } from "../../../../client/features/project/header-text.js";
+// the React page. Small pure parts, as data.
+import { agentLabel, agentInitial } from "../../core/agents.js";
+import { homePath } from "./header-text.js";
 
 /** @typedef {import("../../../../lib/types.js").ProjectState} ProjectState */
 /** @typedef {import("../../../../lib/types.js").Promotion} Promotion */

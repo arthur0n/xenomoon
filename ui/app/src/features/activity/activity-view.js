@@ -1,11 +1,11 @@
 // Pure rules behind the React activity log and running strip: plain data in, plain data out, no
-// DOM and no React. Mirrors ui/client/features/activity/activity-log.js and running.js; the
+// DOM and no React. The
 // components hold the chip/agent picks and timers and call these.
-import { agentLabel, agentInitial, agentRole } from "../../../../client/features/agents/agents.js";
+import { agentLabel, agentInitial, agentRole } from "../../core/agents.js";
 import { shortenPath } from "../approvals/card-rules.js";
 
 /** @typedef {import("../../../../lib/types.js").LogEntry} LogEntry */
-/** @typedef {import("../../../../client/core/store.js").RunningAgent} RunningAgent */
+/** @typedef {import("../../core/state.js").RunningAgent} RunningAgent */
 /** @typedef {{ name: string, title: string, sigil: string, role: string }} AgentTag */
 /** @typedef {{ className: string, text: string | undefined, color: string | undefined }} VerbPill */
 /** @typedef {{ className: string, kind: string, agents: string, who: AgentTag[], spawn: boolean,
@@ -13,10 +13,10 @@ import { shortenPath } from "../approvals/card-rules.js";
 
 /** How long the strip waits for task_notification after a stop before dropping the chip. */
 export const STOP_FALLBACK_MS = 4000;
-/** A chip older than this is force-dropped (running.js:18-23). */
+/** A chip older than this is force-dropped. */
 export const MAX_CHIP_AGE_MS = 30 * 60 * 1000;
 
-/** The agent tag of a log row (activity-log.js:15-23, color painted by the component).
+/** The agent tag of a log row (color painted by the component).
  * @param {string} name @returns {AgentTag} */
 export const agentTag = (name) => ({
   name,
@@ -25,7 +25,7 @@ export const agentTag = (name) => ({
   role: agentRole(name),
 });
 
-/** activity-log.js:85-91 with the clock as a parameter. @param {Date} d @returns {string} */
+/** The clock text, with the clock as a parameter. @param {Date} d @returns {string} */
 export function timeText(d) {
   let h = d.getHours();
   const ampm = h >= 12 ? "PM" : "AM";
@@ -34,7 +34,7 @@ export function timeText(d) {
   return `${two(h)}:${two(d.getMinutes())}:${two(d.getSeconds())} ${ampm}`;
 }
 
-/** What one log row shows (activity-log.js:102-145). The `who` list is one tag, or for a spawn
+/** What one log row shows. The `who` list is one tag, or for a spawn
  * the parent then the child (the component puts the " ▸ " arrow between them).
  * @param {LogEntry} entry @param {string | undefined} projectDir @returns {LogRowView} */
 export function logRowView(entry, projectDir) {
@@ -47,7 +47,7 @@ export function logRowView(entry, projectDir) {
     spawn,
   };
   if (entry.kind === "say") return { ...base, text: entry.text };
-  // A pill that merely restates the agent's role is noise (activity-log.js:127-133).
+  // A pill that merely restates the agent's role is noise.
   const redundant =
     typeof entry.verb === "string" &&
     entry.verb !== "" &&
@@ -60,7 +60,7 @@ export function logRowView(entry, projectDir) {
 
 /** @typedef {(kind: string) => boolean} KindFilter */
 const FILE_KINDS = ["read", "edit", "write"];
-/** Exclude-list for tools on purpose: row kinds are open (activity-log.js:34-37).
+/** Exclude-list for tools on purpose: row kinds are open.
  * @type {Record<string, KindFilter>} */
 const FILTERS = {
   all: () => true,
@@ -72,7 +72,7 @@ const FILTERS = {
  * @param {string | null | undefined} key @returns {KindFilter} */
 export const filterFor = (key) => FILTERS[key ?? "all"] ?? FILTERS.all ?? (() => true);
 
-/** A row shows when the chip AND the picked agent ("" = all) accept it (activity-log.js:57-61).
+/** A row shows when the chip AND the picked agent ("" = all) accept it.
  * @param {string | null | undefined} chipKey @param {string} agent
  * @param {{ kind: string, agents: string }} row @returns {boolean} */
 export function rowVisible(chipKey, agent, row) {
@@ -91,13 +91,13 @@ export function agentOptions(log) {
   return [...seen].map((value) => ({ value, label: agentRole(value) }));
 }
 
-/** Elapsed text (running.js:29-32). @param {number} seconds @returns {string} */
+/** Elapsed text. @param {number} seconds @returns {string} */
 export function fmt(seconds) {
   const m = Math.floor(seconds / 60);
   return m ? `${m}m ${seconds % 60}s` : `${seconds}s`;
 }
 
-/** Drop chips past MAX_CHIP_AGE_MS; the same array when nothing is stale (running.js:36-42).
+/** Drop chips past MAX_CHIP_AGE_MS; the same array when nothing is stale.
  * @param {RunningAgent[]} running @param {number} now @returns {RunningAgent[]} */
 export function sweepStale(running, now) {
   const kept = running.filter((r) => now - r.started < MAX_CHIP_AGE_MS);
@@ -111,7 +111,7 @@ export function stopRequest(r) {
   return { message: { type: "stop_task", taskId: r.taskId }, taskId: r.taskId };
 }
 
-/** Mark one chip stopping; the others keep their reference (running.js:62-65).
+/** Mark one chip stopping; the others keep their reference.
  * @param {RunningAgent[]} running @param {string} id @returns {RunningAgent[]} */
 export const markStopping = (running, id) =>
   running.map((x) => (x.id === id ? { ...x, stopping: true } : x));
@@ -121,7 +121,7 @@ export const markStopping = (running, id) =>
 export const dropTask = (running, taskId) =>
   running.some((x) => x.taskId === taskId) ? running.filter((x) => x.taskId !== taskId) : running;
 
-/** What a running chip shows (running.js:76-96).
+/** What a running chip shows.
  * @param {RunningAgent} r
  * @returns {{ label: string, desc: string, stopping: boolean, canStop: boolean }} */
 export const chipView = (r) => ({

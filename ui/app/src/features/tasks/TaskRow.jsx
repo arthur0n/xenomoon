@@ -1,9 +1,8 @@
-// One row of the tasks board, the same elements and classes as createRow/updateRow in
-// ui/client/features/tasks/tasks.js. What it shows comes from rowView (tasks-view.js); the clicks use
+// One row of the tasks board. What it shows comes from rowView (tasks-view.js); the clicks use
 // task-rules.js. The board passes row classes (fading, answering), a tick class (struck) and an
 // answer box (children, drawn after the note) without the row knowing them; a new `tickKey` remounts
 // the tick so its CSS stamp animation plays again.
-import { NEXT_STATUS, TICK, removeClick } from "../../../../client/features/tasks/task-rules.js";
+import { NEXT_STATUS, TICK, removeClick } from "./task-rules.js";
 import { rowView } from "./tasks-view.js";
 
 /** @typedef {import("../../../../lib/types.js").Task} Task */

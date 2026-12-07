@@ -1,7 +1,7 @@
-// The "thinking…" row of the old page (chat.js:127-144): `div.msg-thinking` with a pulsing dot and
+// The "thinking…" row: `div.msg-thinking` with a pulsing dot and
 // the status text (the slice's label, "thinking…" when empty). Nothing when the slice is inactive.
 
-/** @typedef {import("../../../../client/core/store.js").Thinking} ThinkingState */
+/** @typedef {import("../../core/state.js").Thinking} ThinkingState */
 
 /** @param {{ thinking: ThinkingState }} props */
 export default function Thinking({ thinking }) {

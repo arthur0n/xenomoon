@@ -1,5 +1,4 @@
-// The Tokens tab's loader: one GET /api/usage per load(), as renderTokens in
-// ui/client/features/project/project-tree.js fetches it. Never throws: a non-ok answer, a rejected
+// The Tokens tab's loader: one GET /api/usage per load(). Never throws: a non-ok answer, a rejected
 // fetch or a non-object body is { ok: false }.
 
 /** @typedef {import("./tokens-view.js").Usage} Usage */

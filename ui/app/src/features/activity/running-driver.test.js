@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { makeRunningDriver } from "./running-driver.js";
 import { makeStore } from "../../core/store.js";
 
-/** @typedef {import("../../../../client/core/store.js").RunningAgent} RunningAgent */
+/** @typedef {import("../../core/state.js").RunningAgent} RunningAgent */
 
 const NOW = 100_000_000;
 

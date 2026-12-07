@@ -1,4 +1,4 @@
-// The "harvest a transcript" window's one request, as the old page sends it (postJSON of
+// The "harvest a transcript" window's one request (postJSON of
 // ui/lib/json.js): POST /api/transcript with a JSON { name, text } body. Resolves to
 // { ok: true, data } or { ok: false } (rejected fetch, unparsable body, an answer that is not JSON)
 // and never throws; a non-2xx JSON answer (the server's 400 { error }) passes its body through.

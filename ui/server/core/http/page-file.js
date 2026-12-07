@@ -1,5 +1,5 @@
-// The built pages (#94, #127): GET answers a file from the dist/ folder, for the hub and the project
-// server's /app/. "/" is the index page; every other path is looked up inside dist/ only. A dot segment
+// The built pages (#94, #127): GET answers a file from the dist/ folder, for the hub (at /) and the
+// project server (at /). "/" is the index page; every other path is looked up inside dist/ only. A dot segment
 // (".", "..", the build record, any dot-file), NUL, a bad escape, a directory, a missing or hidden file
 // or a symlink out of dist/ is a 404; no index fallback. Every .html answer is no-cache.
 import fs from "node:fs/promises";

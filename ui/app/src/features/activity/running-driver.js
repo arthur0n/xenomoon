@@ -1,4 +1,4 @@
-// Timers of the React running-agents strip (running.js:46-73, 99-118) as a plain object with
+// Timers of the React running-agents strip as a plain object with
 // injected timers: the 1 s ticker that runs only while chips exist, the stale sweep, the chip
 // stop with its 4 s fallback, and the turn stop. No DOM and no React; the rules come from
 // activity-view.js. dispose() leaves nothing pending, so a StrictMode re-mount is safe.
@@ -10,8 +10,8 @@ import {
   STOP_FALLBACK_MS,
 } from "./activity-view.js";
 
-/** @typedef {import("../../../../client/core/store.js").RunningAgent} RunningAgent */
-/** @typedef {import("../../../../client/core/store.js").State} State */
+/** @typedef {import("../../core/state.js").RunningAgent} RunningAgent */
+/** @typedef {import("../../core/state.js").State} State */
 
 /**
  * Timer functions in method form so the platform ones (whose handle types differ) fit.

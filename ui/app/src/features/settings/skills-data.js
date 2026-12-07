@@ -1,4 +1,4 @@
-// The Skills window's requests, as the old page sends them (fetchJSON / postJSON of ui/lib/json.js):
+// The Skills window's requests (fetchJSON / postJSON of ui/lib/json.js):
 // GET /api/skills and /api/agent-skills; POST /api/skills, /api/agent-skills, /api/setup/skills with a
 // JSON body. Each resolves to { ok: true, data } or { ok: false } (rejected fetch, unparsable body, a
 // POST answer that is not JSON) and never throws; a non-2xx JSON answer passes its body through.

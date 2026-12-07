@@ -23,7 +23,7 @@
     "noImplicitReturns": true,
     "noFallthroughCasesInSwitch": true,
 
-    // One config carries both the DOM lib (for ui/client/) and node types
+    // One config carries both the DOM lib (for ui/app/src/) and node types
     // (for ui/server/). Browser files nominally "see" node globals — accepted
     // trade-off; ESLint's per-file globals is what actually catches global misuse.
     "types": ["node"]

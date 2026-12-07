@@ -1,8 +1,8 @@
-// One agent's tag in the activity log (activity-log.js:15-23): `span.agent-tag` painted by the old
+// One agent's tag in the activity log: `span.agent-tag` painted by the old
 // page's `paint`, the full label on hover, then the sigil and the role. The ref callback changes
 // only with `name`; painting is idempotent under StrictMode.
 import { useCallback } from "react";
-import { paint } from "../../../../client/features/agents/agents.js";
+import { paint } from "../../core/agents.js";
 import { agentTag } from "./activity-view.js";
 
 /** @param {{ name: string }} props */

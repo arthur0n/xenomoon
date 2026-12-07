@@ -1,4 +1,4 @@
-// Tests for the pasted-image rules (attachments.js) against ui/client/features/chat/composer.js.
+// Tests for the pasted-image rules (attachments.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {

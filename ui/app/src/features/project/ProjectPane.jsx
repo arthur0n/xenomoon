@@ -1,9 +1,8 @@
 // The project pane of the side panel's last section: the "no project" banner and the Design /
-// Agents / Skills / Tokens view. Mirrors renderBanner, renderDesign, renderAgents, renderSkills and
-// newItemBtn in ui/client/features/project/project-tree.js; MoreSection.jsx mounts it.
+// Agents / Skills / Tokens view. MoreSection.jsx mounts it.
 import { useCallback } from "react";
 import { useProject } from "../../core/project-info.js";
-import { paint } from "../../../../client/features/agents/agents.js";
+import { paint } from "../../core/agents.js";
 import { appendToComposer, fillComposer } from "../chat/composer-text.js";
 import { NEW_PROMPTS, designRow, agentRow, bannerLines, rowKeys } from "./project-view.js";
 import TokensPane from "./TokensPane.jsx";
@@ -68,7 +67,7 @@ function NewItemButton({ kind, label }) {
   );
 }
 
-/** One agent row, painted by the old page's `paint` (idempotent under StrictMode).
+/** One agent row, painted by `paint` (idempotent under StrictMode).
  * @param {{ agent: import("../../../../lib/types.js").AgentEntry }} props */
 function AgentItem({ agent }) {
   const r = agentRow(agent);

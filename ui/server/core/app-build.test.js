@@ -185,7 +185,7 @@ test("a Vite run that wrote no project page is a failed build and keeps the old 
   assert.deepEqual(buildEntries(root), []);
 });
 
-/** A built root with `rel` (under ui/client/ or ui/lib/) present in the recorded build.
+/** A built root with `rel` (under ui/app/src/ or ui/lib/) present in the recorded build.
  * @param {string} rel */
 async function builtRootWith(rel) {
   const root = makeRoot();
@@ -195,9 +195,9 @@ async function builtRootWith(rel) {
   return root;
 }
 
-test("a change of a code file under ui/client/ or ui/lib/ makes the page stale", async () => {
-  assert.deepEqual(SHARED_TREES, ["ui/client", "ui/lib"]);
-  for (const rel of ["ui/client/core/reducer.js", "ui/lib/json.js"]) {
+test("a change of a code file under ui/app/src/ or ui/lib/ makes the page stale", async () => {
+  assert.deepEqual(SHARED_TREES, ["ui/lib"]);
+  for (const rel of ["ui/app/src/core/reducer.js", "ui/lib/json.js"]) {
     const root = await builtRootWith(rel);
     assert.equal(appStaleness(root).stale, false);
     fs.writeFileSync(path.join(root, rel), "v2");
@@ -205,8 +205,8 @@ test("a change of a code file under ui/client/ or ui/lib/ makes the page stale",
   }
 });
 
-test("a test file under ui/client/ or ui/lib/ is not a build input", async () => {
-  for (const rel of ["ui/client/core/reducer.test.js", "ui/lib/json.test.js"]) {
+test("a test file under ui/lib/ is not a build input", async () => {
+  for (const rel of ["ui/lib/json.test.js", "ui/lib/core/reducer.test.js"]) {
     const root = await builtRootWith(rel);
     fs.writeFileSync(path.join(root, rel), "v2");
     assert.deepEqual(appStaleness(root), { stale: false, reason: "up to date" });

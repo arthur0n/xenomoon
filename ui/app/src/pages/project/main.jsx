@@ -34,7 +34,7 @@ const connection = makeConnection({
   host: location.host,
   search: location.search,
   WebSocket,
-  // As ui/client/core/websocket.js: a finished turn reloads the project state (agents may have
+  // A finished turn reloads the project state (agents may have
   // created files).
   onMessage: (msg) => {
     if (msg.type === "event" && msg.message.type === "result") void projectInfo.reload();
@@ -45,7 +45,7 @@ connection.start();
 void projectInfo.load();
 // The recent sessions list; a failure leaves it empty.
 void sessions.load();
-// The external agents catalog: now, after 15 s, then every 2 min (as paid-agents.js); browser
+// The external agents catalog: now, after 15 s, then every 2 min; browser
 // timers wrapped so they are not called detached from window.
 makeAgentsPoller({
   load: agents.load,

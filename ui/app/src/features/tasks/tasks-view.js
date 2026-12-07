@@ -1,13 +1,8 @@
-// Pure rules of the tasks board, read from ui/client/features/tasks/tasks.js (render, the retire
-// machinery, updateOwnerChip, drawSlices, updateRow, buildAnswerBox). Plain data in, plain data out:
+// Pure rules of the tasks board, (rows, the retire machinery, owner chip, slices,
+// answer box). Plain data in, plain data out:
 // the React board drives the timers and draws; the tick glyph and next-status tables come in as
-// arguments (they live in ui/client/features/tasks/task-rules.js).
-import {
-  agentColor,
-  agentInitial,
-  agentLabel,
-  agentRole,
-} from "../../../../client/features/agents/agents.js";
+// arguments (they live in task-rules.js).
+import { agentColor, agentInitial, agentLabel, agentRole } from "../../core/agents.js";
 import { optionLabel } from "../../../../lib/question-preset.js";
 
 /** @typedef {import("../../../../lib/types.js").Task} Task */

@@ -82,9 +82,14 @@ re-drop them (the merge brings them back because lineage is preserved — that's
   on its own terms if ever wanted.
 - **Identity (bronze "lunar") — never revert to upstream's look.** Keep the ringed-planet emblem
   (mark/logo/favicon) + Lunar-Bronze / Moon-Gold palette in `ui/agent-ui.css` (the `--green` token is
-  Moon Gold, NOT green) + brand word "XenomoonForge". On any sync touching `ui/index.html`,
-  `ui/agent-ui.css`, or emblem/favicon assets, take upstream's behavior/structure only and resolve
+  Moon Gold, NOT green) + brand word "XenomoonForge". On any sync touching `ui/agent-ui.css`,
+  `ui/app/project.html`, `ui/app/index.html`, `ui/app/src/core/fonts.js`, or emblem/favicon assets, take upstream's behavior/structure only and resolve
   every color/identity hunk as OURS. Keep our settings glyph `⚙` (drop upstream's `🎛️`).
+- **`ui/client/**` and `ui/index.html` — NOT carried.** Upstream still has the hand-written page
+  (`ui/index.html` + the `ui/client/` modules); this fork has one page, the React page in `ui/app/`.
+  On a sync, a hunk touching either path is not merged: resolve it as deleted (ours). When its
+  behavior is wanted, port it by hand into `ui/app/src/`. `ui/structure.check.js` fails if
+  either path comes back.
 - **Godot skills / agents / library (e.g. `dba53ce`) — NOT carried.** Re-drop on every merge:
   `plugin/skills/godot-*`, `plugin/agents/{game-designer,level-designer,godot-*}.md`, and ALL of
   `plugin/library/` EXCEPT our CORE files (`README.md`, `sources/framework-sources.md` — the
@@ -104,9 +109,9 @@ re-drop them (the merge brings them back because lineage is preserved — that's
   `assets/fps_poc.png`).
 - **Game feature dirs — NOT carried (added at the v0.2.x sync, upstream v0.2.0).** The res:// asset
   library + level editor are game-only. Re-drop `ui/server/features/{assets,levels}`,
-  `ui/client/features/{assets,level-editor}`, `ui/server/mcp-tools/asset-tool.js`, and remove their
+  `ui/server/mcp-tools/asset-tool.js` (and upstream's `ui/client/features/{assets,level-editor}`, which are not carried either), and remove their
   wiring from the took-theirs `ui/server/mcp-tools/ui-server.js` (`makeAssetTool`) +
-  `ui/client/core/main.js` (`initGetAssets`/`initDrawLevel`). Keep our OURS `ui-server.js`/`main.js`.
+  upstream's `ui/client/core/main.js` (`initGetAssets`/`initDrawLevel`). Keep our OURS `ui-server.js`/`main.js`.
 - **New game agents / skills — NOT carried (v0.2.x).** Drop `plugin/agents/{bug-triage,art-director,
 asset-advisor,addon-researcher}.md` (game roles) and `plugin/skills/level-design-principles/`. Fix
   any kept skill/agent frontmatter that references a dropped agent (e.g. `research-presenting` audience

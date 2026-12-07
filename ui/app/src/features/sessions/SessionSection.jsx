@@ -1,5 +1,5 @@
-// The Session section on top of the side panel, `section.rail-session` of ui/index.html:107-142:
-// "compact" and "+ new" (ui/client/core/main.js:51-56), the live strip (statusbar.js: dot, model,
+// The Session section on top of the side panel, `section.rail-session`:
+// "compact" and "+ new", the live strip (dot, model,
 // status line, context meter, plan usage) and the recent sessions. Rules: status-view.js.
 import { useState } from "react";
 import { useStore } from "../../core/store.js";

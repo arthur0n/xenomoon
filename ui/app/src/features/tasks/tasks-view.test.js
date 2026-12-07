@@ -133,6 +133,15 @@ void test("row: flow slices are sorted by n with mark, class and tip", () => {
   ]);
 });
 
+void test("row: no slices for a flow row without a design, nor for a non-flow row carrying one", () => {
+  const slices = [{ n: 1, title: "x", text: "", done: false }];
+  const flow = /** @type {Task["flow"]} */ (/** @type {unknown} */ ({ design: { slices } }));
+  const gone = /** @type {Task["flow"]} */ (/** @type {unknown} */ ({ design: null }));
+  assert.deepEqual(view({ kind: "flow" }).slices, []);
+  assert.deepEqual(view({ kind: "flow", flow: gone }).slices, []);
+  assert.deepEqual(view({ flow }).slices, []);
+});
+
 void test("row: question options carry label and meaning (empty when none)", () => {
   const q = view({
     kind: "question",

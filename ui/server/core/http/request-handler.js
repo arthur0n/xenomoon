@@ -12,7 +12,6 @@ import { redactFor } from "./status-redact.js";
  *   postRoutes: Record<string, (req: Req, res: Res) => void>,
  *   deleteSession: (id: string) => boolean,
  *   handleAgentApi: (req: Req, res: Res, url: string) => void,
- *   serveStatic: (req: Req, res: Res) => void,
  *   appPage: (req: Req, res: Res, pathname: string) => boolean,
  *   status: {
  *     path: string,
@@ -62,7 +61,7 @@ function routeStatus(req, res, status, pathname) {
 }
 
 /** Every non-status request: a foreign Host or Origin (#89) gets 403 before any handler or
- * static file runs. True when refused.
+ * page file runs. True when refused.
  * @param {Req} req @param {Res} res @returns {boolean} */
 function refuseForeign(req, res) {
   const refusal = requestRefusal(req.headers);
@@ -80,8 +79,6 @@ export function makeRequestHandler(deps) {
     const pathname = url.split("?")[0] ?? "";
     if (routeStatus(req, res, deps.status, pathname)) return;
     if (refuseForeign(req, res)) return;
-    // The React page's /app/ rule (#127): before every table, so /app/… never reaches serveStatic.
-    if (deps.appPage(req, res, pathname)) return;
     const getRoute = deps.getRoutes[pathname];
     if (getRoute && req.method === "GET") {
       res.writeHead(200, { "content-type": "application/json" });
@@ -104,6 +101,7 @@ export function makeRequestHandler(deps) {
       postRoute(req, res);
       return;
     }
-    deps.serveStatic(req, res);
+    // The page (#127) answers everything else: /, /assets/, the /app redirect, a 404.
+    deps.appPage(req, res, pathname);
   };
 }

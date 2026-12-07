@@ -1,5 +1,5 @@
-// The Settings (⚙) window as ui/index.html #settings-modal and settings.js open/save/"Apply &
-// restart": opens at once and loads the catalog fresh (the old page waited for it before showing);
+// The Settings (⚙) window (#settings-modal) with Save and "Apply &
+// restart": opens at once and loads the catalog fresh;
 // one AgentCard per agent, every card's draft kept here by agent id so Save can read them.
 import { useEffect, useRef, useState } from "react";
 import { Modal } from "../../components/Modal.jsx";
@@ -15,7 +15,7 @@ import { restartPlan, saveError } from "./card-flow.js";
 
 const RESTART_TITLE =
   "Save-independent: restarts the UI server (sessions reconnect). Only needed for a domain/project switch — config and prompt edits apply per-session without it.";
-const RELOAD_AFTER_MS = 3500; // restart takes ~2-4 s (settings.js:386-400)
+const RELOAD_AFTER_MS = 3500; // restart takes ~2-4 s
 
 const close = () => {
   modals.close("settings");

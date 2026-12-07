@@ -1,9 +1,9 @@
-// The project page's top bar with the ids and classes of ui/index.html:19-101: side panel toggle,
+// The project page's top bar with: side panel toggle,
 // brand, project chip, then approvals, autonomous and pulse pills, usage, mode select, session status, the 🧩
 // skills and ⚙ settings buttons (both windows mount here) and activity toggle; `send` reaches the two
-// pills. The tab title follows the project as loadState (project-tree.js:275-288) sets it.
+// pills. The tab title follows the project.
 import { useEffect, useState } from "react";
-import { chipPath, homePath, pageTitle } from "../../../../client/features/project/header-text.js";
+import { chipPath, homePath, pageTitle } from "../../features/project/header-text.js";
 import { PANELS, panelButton } from "../../core/panel-prefs.js";
 import { useProject } from "../../core/project-info.js";
 import { useStore } from "../../core/store.js";
@@ -18,7 +18,7 @@ import { topbarModelText, usageText } from "../../features/sessions/status-view.
 
 const MARK = new URL("../../../../assets/mark.webp", import.meta.url).href;
 
-/** The XenomoonForge mark and word (index.html:30-33); `busy` while the hive works (statusbar.js:108). */
+/** The XenomoonForge mark and word; `busy` while the hive works. */
 function Brand() {
   const busy = useStore((s) => s.busy);
   return (
@@ -31,7 +31,7 @@ function Brand() {
   );
 }
 
-/** Project name and path (index.html:34-37, project-tree.js:281-285): "—" and no path until
+/** Project name and path: "—" and no path until
  * /api/state answered; then the tab title follows the project. */
 function ProjectChip() {
   const project = useProject();
@@ -50,7 +50,7 @@ function ProjectChip() {
   );
 }
 
-/** Session consumption (index.html:62, statusbar.js:92-104): empty until something was spent. */
+/** Session consumption: empty until something was spent. */
 function Usage() {
   const usage = useStore((s) => s.usage);
   const u = usageText(usage);
@@ -61,8 +61,8 @@ function Usage() {
   );
 }
 
-/** The connection dot and model name (index.html:68-71), painted as statusbar.js:13-19,77-88 does:
- * the dot pulses while the socket is open; "disconnected" only after the socket was open once. */
+/** The connection dot and model name: the dot pulses while the socket is open; "disconnected"
+ * only after the socket was open once. */
 function SessionStatus() {
   const open = useStore((s) => s.connection.open);
   const model = useStore((s) => s.session.model);
@@ -78,7 +78,7 @@ function SessionStatus() {
   );
 }
 
-/** The ⚙ button (index.html:82-88) that opens the Settings window. */
+/** The ⚙ button that opens the Settings window. */
 function SettingsButton() {
   return (
     <button
@@ -98,7 +98,7 @@ function SettingsButton() {
 
 const TOGGLE_LABEL = { sidebar: "Toggle side panel", activity: "Toggle activity panel" };
 
-/** A topbar panel toggle (index.html:20-29 and 89-97), painted as resize.js:57-64 does.
+/** A topbar panel toggle.
  * @param {{ name: import("../../core/panel-prefs.js").PanelName, collapsed: boolean,
  * onToggle: () => void }} props */
 function PanelToggle({ name, collapsed, onToggle }) {

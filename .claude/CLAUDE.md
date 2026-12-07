@@ -21,8 +21,8 @@ framework loads into every project session.
 - Identity: keep the bronze "lunar" identity, never upstream's look: the ringed-planet
   emblem (mark/logo/favicon), the Lunar-Bronze / Moon-Gold palette in `ui/agent-ui.css` (the `--green`
   token is Moon Gold, not green), and the brand word "XenomoonForge". Upstream's green alien-head
-  emblem and alien-green palette do not come back. When a sync touches `ui/index.html`,
-  `ui/agent-ui.css`, or emblem/favicon assets, take upstream's behavior/structure only and resolve
+  emblem and alien-green palette do not come back. When a sync touches `ui/agent-ui.css`,
+  `ui/app/project.html`, `ui/app/index.html`, `ui/app/src/core/fonts.js`, or emblem/favicon assets, take upstream's behavior/structure only and resolve
   every color/identity/branding hunk as OURS. Sync runbook: `docs/fork/SEAMS.md`.
 - Sync is one-way: fetch from upstream, publish only to our repo. This is a domain-focused fork of
   the godot source `arthur0n/xenodot-forge` (the `upstream` and `origin` remotes). We only ever
@@ -67,11 +67,10 @@ framework loads into every project session.
   `mcp-tools/` (the in-process `makeXTool` SDK tools), and `cli/` (`setup`, `new`, `doctor`,
   `materialize`, `update-badges`, `release-*`; `promote` lives in `features/promotions/`). New files
   go in the matching area.
-- `ui/client/` — browser modules, grouped by area: `core/` (state, transport, dom/render helpers,
-  `main.js` entry) and `features/{chat,activity,tasks,approvals,agents,settings,sessions,promotions,
-project,autonomous}/`. `ui/lib/` — shared JSDoc typedefs + helpers.
+- `ui/lib/` — shared JSDoc typedefs + helpers.
 - `ui/app/` — the React pages (hub, `index.html`; project, `project.html`): React with Vite, `.jsx` with JSDoc types. `src/` holds `pages/` (one folder per
-  page), `features/` (one per area), `components/` (shared pieces), `core/` (store, connection, tokens).
+  page), `features/` (one per area), `components/` (shared pieces), `core/` (store, connection, tokens, and the reducer, state, format, markdown, dom and agents helpers shared by the views).
+  The project server serves the built project page at `/`; there is no other page and no `ui/client/`.
   One Vite build makes both into the git-ignored `ui/app/dist/`: `npm run hub` runs it before it listens, each project
   server runs it in the background once it listens (`ui/server/core/app-build.js`).
 - `ui/server/core/domain-resolver.js` is **install-only**: `loadDomain`/`availableDomains`/

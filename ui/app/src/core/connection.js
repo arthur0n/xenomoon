@@ -1,7 +1,7 @@
-// The project page's websocket: the behaviour of ui/client/core/websocket.js without its DOM calls.
+// The project page's websocket: one session socket with no DOM calls.
 // Every parsed server message goes to store.dispatch, then to an optional onMessage hook. Host, page
 // query, WebSocket constructor and timer are injected; nothing connects until start(). On close it
-// retries with backoff to `?resume=<id>`, then gives up with the old "ended — refresh" status.
+// retries with backoff to `?resume=<id>`, then gives up with the "ended — refresh" status.
 import { parseJSON } from "../../../lib/json.js";
 
 /** @typedef {import("../../../lib/types.js").ServerMsg} ServerMsg */

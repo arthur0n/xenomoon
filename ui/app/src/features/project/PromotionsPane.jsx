@@ -1,6 +1,5 @@
-// The Promote pane's list, `div#promotions-list` + `div#promotions-empty` of ui/index.html:202-203,
-// mirroring ui/client/features/promotions/promotions.js. Rules: ./project-view.js. Rows are keyed
-// by id AND status; "Promote now" resets on every snapshot, as the old full re-render does.
+// The Promote pane's list, `div#promotions-list` + `div#promotions-empty`. Rules: ./project-view.js.
+// Rows are keyed by id AND status; "Promote now" resets on every snapshot.
 import { useMemo, useState } from "react";
 import { useStore } from "../../core/store.js";
 import { decideMessage, livePromotions, promoRow, runMessage, showEmpty } from "./project-view.js";

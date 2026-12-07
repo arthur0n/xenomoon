@@ -1,13 +1,13 @@
-// The project page's state: a Zustand vanilla store that starts from the old page's initialState()
-// and folds every server message through the old page's reduce(). The reducer keeps the reference of
+// The project page's state: a Zustand vanilla store that starts from initialState() (state.js)
+// and folds every server message through reduce() (reducer.js). The reducer keeps the reference of
 // every slice it did not change, so a React selector on such a slice does not re-render. Local
-// changes (connection, optimistic user turn) use the same transitions as ui/client/.
+// changes (connection, optimistic user turn) are the transitions below.
 import { createStore } from "zustand/vanilla";
 import { useStore as useZustandStore } from "zustand";
-import { initialState } from "../../../client/core/store.js";
-import { reduce } from "../../../client/core/reducer.js";
+import { initialState } from "./state.js";
+import { reduce } from "./reducer.js";
 
-/** @typedef {import("../../../client/core/store.js").State} State */
+/** @typedef {import("./state.js").State} State */
 /** @typedef {import("../../../lib/types.js").ServerMsg} ServerMsg */
 
 /**
@@ -25,7 +25,7 @@ import { reduce } from "../../../client/core/reducer.js";
  *   approval with this `key` gets `settled`; an unknown or settled one leaves the state unchanged
  */
 
-/** A client turn id in the server's `[A-Za-z0-9_-]{1,64}` rule (same choice as chat.js newCid).
+/** A client turn id in the server's `[A-Za-z0-9_-]{1,64}` rule (a random UUID).
  * @returns {string} */
 function defaultCid() {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();

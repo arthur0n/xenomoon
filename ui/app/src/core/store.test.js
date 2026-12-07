@@ -1,10 +1,10 @@
-// store.js under bare node: the Zustand store folds messages through the old reducer, keeps untouched
-// slices by reference, and applies the old page's local changes. No DOM, no socket.
+// store.js under bare node: the Zustand store folds messages through the reducer, keeps untouched
+// slices by reference, and applies the local changes. No DOM, no socket.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
-import { initialState } from "../../../client/core/store.js";
+import { initialState } from "./state.js";
 import { makeStore, useStore } from "./store.js";
 
 /** @typedef {import("../../../lib/types.js").ServerMsg} ServerMsg */
@@ -69,7 +69,7 @@ function twoCards() {
     store.dispatch(msg({ type: "permission", id, boot: "b1", toolName: "Bash", input: {} }));
   return store;
 }
-/** @param {import("../../../client/core/store.js").State} s */
+/** @param {import("./state.js").State} s */
 const pendingKeys = (s) => s.approvals.filter((a) => !a.settled).map((a) => a.key);
 
 void test("settleApproval settles one card as a new object and keeps every other reference", () => {

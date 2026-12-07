@@ -2,24 +2,24 @@
 // slice; events append or fold. This is a port of the old websocket.js
 // `handle*` dispatch — "mutate the DOM" became "return new state." Each fold
 // keeps a slice's reference stable unless it actually changed, so the store's
-// per-slice subscribers only fire on real changes (see store.js).
+// selectors only fire on real changes (see store.js).
 //
 // Imports are deliberately DOM-free (format.js + agents.js have no browser
 // globals at import time), so this module — and reducer.check.js — run under
 // bare node.
 import { VERB_KIND, toolDetail } from "./format.js";
-import { agentLabel } from "../features/agents/agents.js";
-import { getPersona } from "../../lib/hermes-personas.js";
-import { chatItem } from "../../lib/chat-items.js";
+import { agentLabel } from "./agents.js";
+import { getPersona } from "../../../lib/hermes-personas.js";
+import { chatItem } from "../../../lib/chat-items.js";
 
-/** @typedef {import("./store.js").State} State */
-/** @typedef {import("./store.js").ChatEntry} ChatEntry */
-/** @typedef {import("./store.js").RunningAgent} RunningAgent */
-/** @typedef {import("./store.js").Approval} Approval */
-/** @typedef {import("../../lib/types.js").ServerMsg} ServerMsg */
-/** @typedef {import("../../lib/types.js").SdkEvent} SdkEvent */
-/** @typedef {import("../../lib/types.js").ContentBlock} ContentBlock */
-/** @typedef {import("../../lib/types.js").HistoryItem} HistoryItem */
+/** @typedef {import("./state.js").State} State */
+/** @typedef {import("./state.js").ChatEntry} ChatEntry */
+/** @typedef {import("./state.js").RunningAgent} RunningAgent */
+/** @typedef {import("./state.js").Approval} Approval */
+/** @typedef {import("../../../lib/types.js").ServerMsg} ServerMsg */
+/** @typedef {import("../../../lib/types.js").SdkEvent} SdkEvent */
+/** @typedef {import("../../../lib/types.js").ContentBlock} ContentBlock */
+/** @typedef {import("../../../lib/types.js").HistoryItem} HistoryItem */
 
 /** @param {State} s @param {ServerMsg} msg @returns {State} */
 export function reduce(s, msg) {
@@ -240,7 +240,7 @@ function lastFreeUserItem(items, text, used) {
 
 /** @typedef {Extract<ServerMsg, { type: "ask" | "form" | "design" | "permission" }>} CardMsg */
 
-/** The reconnect rule of the old page's `admitCard` (features/approvals/approvals.js): a replay
+/** The reconnect rule of `admitCard`: a replay
  * of the exact message a pending card was drawn from changes nothing; the same id with another
  * message settles the pending card ("Replaced by a newer screen") and appends the new one; no
  * pending card with that id (none, or only settled ones) appends. @param {State} s
@@ -351,12 +351,12 @@ const RUNNING_GRACE_MS = 4000;
  * (started, stopping, desc) and gains the server's taskId/background; a chip the client
  * never folded (missed spawn) is added. Identity-preserving on an equivalent result, so a
  * no-op snapshot doesn't repaint the strip. @param {State} s
- * @param {import("../../lib/types.js").RunningAgentWire[]} agents @returns {State} */
+ * @param {import("../../../lib/types.js").RunningAgentWire[]} agents @returns {State} */
 function foldRunningSnapshot(s, agents) {
   const now = Date.now();
-  /** @type {Map<string, import("../../lib/types.js").RunningAgentWire>} */
+  /** @type {Map<string, import("../../../lib/types.js").RunningAgentWire>} */
   const byTool = new Map();
-  /** @type {Map<string, import("../../lib/types.js").RunningAgentWire>} */
+  /** @type {Map<string, import("../../../lib/types.js").RunningAgentWire>} */
   const byTask = new Map();
   for (const a of agents) {
     if (a.toolUseId) byTool.set(a.toolUseId, a);

@@ -1,6 +1,6 @@
 // The project server's background page build (#127): start() runs the one build function without
 // being awaited and never rejects (Node 24 exits on an unhandled rejection); state() gives the
-// build's phase and the text /app/ shows: while "building" every /app/ answer is that 503, also
+// build's phase and the text the page at / shows: while "building" every page answer is that 503, also
 // when an older page is on disk. The build and the log are injected for tests.
 
 /** @typedef {{ phase: "building" | "ok" | "failed", text: string, retryAfter?: number }} AppState */

@@ -1,4 +1,4 @@
-// makeAgentRequests: each request is the old page's postJSON (POST, JSON content-type, JSON body,
+// makeAgentRequests: each request is a postJSON (POST, JSON content-type, JSON body,
 // encoded agent id); any JSON answer passes through whatever its status; a rejected fetch or a
 // non-JSON answer resolves to { ok: false }.
 import { test } from "node:test";

@@ -1,13 +1,13 @@
 // The browser fold of the card messages (ask, form, design, permission; #113, #127): the fields a
-// card needs are kept, and a replay follows the old page's admitCard rule (same message: nothing
+// card needs are kept, and a replay follows the admitCard rule (same message: nothing
 // changes; same id, other message: the old card settles, the new one appends). The reducer is pure
 // and DOM-free: called directly on a state.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { reduce } from "./reducer.js";
-import { initialState } from "./store.js";
+import { initialState } from "./state.js";
 
-/** @typedef {import("../../lib/types.js").ServerMsg} ServerMsg */
+/** @typedef {import("../../../lib/types.js").ServerMsg} ServerMsg */
 
 /** @param {string} id @returns {ServerMsg} */
 const designMsg = (id) =>
@@ -99,7 +99,7 @@ void test("another message under a pending id settles the old card and appends t
 
 void test("a replay after a local settle appends a new pending card with a new key", () => {
   const s0 = reduce(initialState(), perm());
-  const old = /** @type {import("./store.js").Approval} */ (s0.approvals[0]);
+  const old = /** @type {import("./state.js").Approval} */ (s0.approvals[0]);
   const settled = { ...s0, approvals: [{ ...old, settled: { note: "Allowed" } }] };
   const s1 = reduce(settled, perm());
   assert.equal(s1.approvals.length, 2);

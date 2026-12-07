@@ -13,7 +13,7 @@
 // still formats it); everything else — including the rest of `.claude/` — keeps the full
 // strict gate + the unlinted-file guardrail. This matches eslint.config.js `ignores` exactly.
 //
-// HTML is intentionally left out so index.html's hand-tuned markup isn't reflowed.
+// HTML is intentionally left out so the pages' (ui/app/*.html) hand-tuned markup isn't reflowed.
 const isWorkflowScript = (f) => /(^|\/)\.claude\/workflows\//.test(f);
 
 export default {

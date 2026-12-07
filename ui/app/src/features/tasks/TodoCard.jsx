@@ -1,4 +1,4 @@
-// The Plan card of the old page (ui/client/features/tasks/todos.js): the agent's TodoWrite list as a
+// The Plan card: the agent's TodoWrite list as a
 // progress card in the chat, same structure, id and class names. Pure presentation; ChatList decides
 // where it sits and keeps the last non-empty list.
 

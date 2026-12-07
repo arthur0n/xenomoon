@@ -1,6 +1,5 @@
 // Pure rules of the two topbar pills (Autonomous Mode and Pulse) for the React page.
-// Mirrors ui/client/features/autonomous/autonomous.js and ui/client/features/pulse/pulse.js
-// (those keep their own copies inside DOM modules). Plain data in, plain data out; `now` is injected.
+// Plain data in, plain data out; `now` is injected.
 
 /** @typedef {import("../../../../lib/types.js").Autonomous} Autonomous */
 /** @typedef {Omit<import("../../../../lib/types.js").Pulse, "seen">} PulseView */

@@ -1,5 +1,5 @@
 // Side and activity panel state of the project page: start state, body classes, toggles and scrim
-// tap, built on the pure rules of core/panel-prefs.js. Choices persist under the old page's keys.
+// tap, built on the pure rules of core/panel-prefs.js. Choices persist under stored keys.
 import { useCallback, useEffect, useState } from "react";
 import {
   PANELS,
@@ -24,7 +24,7 @@ function prefStorage() {
   }
 }
 
-/** The page's start state from storage and the window, as the old page computes it. */
+/** The page's start state from storage and the window. */
 export function readStartPanels() {
   const view = {
     portrait: window.matchMedia("(orientation: portrait)").matches,

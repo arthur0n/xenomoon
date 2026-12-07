@@ -11,7 +11,7 @@
 // (`hermes -p <name>`, its own gateway), the heavier native path.
 //
 // Pure data + helpers, no browser/node globals — safe to import from the server tool, the client
-// reducer, and the node-run reducer.check.js alike.
+// reducer (ui/app/src/core/reducer.js), and the node-run reducer.check.js alike.
 import { researcher } from "./personas/researcher/persona.js";
 import { critic } from "./personas/critic/persona.js";
 

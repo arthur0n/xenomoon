@@ -1,6 +1,5 @@
-// The side panel's last section, `section.rail-section.rail-more` of ui/index.html:171-211:
-// the tab bar (Promote, Design, Agents, Skills, Tokens, rescan) and the two panes, mirroring
-// renderTab/showPane/initProjectTabs of ui/client/features/project/project-tree.js. Rules:
+// The side panel's last section, `section.rail-section.rail-more`:
+// the tab bar (Promote, Design, Agents, Skills, Tokens, rescan) and the two panes. Rules:
 // ./project-view.js. ProjectPane renders the banner and the tree only while a project tab is on.
 import { useMemo, useState } from "react";
 import { useStore } from "../../core/store.js";

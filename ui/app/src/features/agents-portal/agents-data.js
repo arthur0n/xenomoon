@@ -1,7 +1,6 @@
-// The external ("paid") agents catalog for the project page (the data of
-// ui/client/features/agents-portal/paid-agents.js): GET /api/agents; a usable answer (a non-empty
-// list) replaces the stored one, anything else keeps it; only the newest load's answer is stored.
-// The poller loads at start, again after 15 s, then every 2 min (paid-agents.js:75-78).
+// The external ("paid") agents catalog for the project page: GET /api/agents; a usable answer (a
+// non-empty list) replaces the stored one, anything else keeps it; only the newest load's answer is
+// stored. The poller loads at start, again after 15 s, then every 2 min.
 import { createStore } from "zustand/vanilla";
 import { useStore as useZustandStore } from "zustand";
 

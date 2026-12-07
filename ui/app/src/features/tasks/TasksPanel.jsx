@@ -1,10 +1,9 @@
-// The inside of the Tasks section: the head with the live count and the board, the same elements
-// and ids as ui/index.html `rail-tasks` and render() in ui/client/features/tasks/tasks.js. The list
-// rule is boardList (tasks-view.js); useRetire drives the done-task fade; BoardRow adds the
-// per-row state of the old board (the tick stamp, the answering mark, the answer box).
+// The inside of the Tasks section: the head with the live count and the board (`rail-tasks`). The
+// list rule is boardList (tasks-view.js); useRetire drives the done-task fade; BoardRow adds the
+// per-row state of the board (the tick stamp, the answering mark, the answer box).
 import { useEffect, useMemo, useState } from "react";
 import { appStore, useStore } from "../../core/store.js";
-import { NEXT_STATUS, TICK } from "../../../../client/features/tasks/task-rules.js";
+import { NEXT_STATUS, TICK } from "./task-rules.js";
 import TaskAnswer from "./TaskAnswer.jsx";
 import TaskRow from "./TaskRow.jsx";
 import { boardList, makeAnswerLatch, rowKey, rowView, tickStamps } from "./tasks-view.js";
@@ -12,7 +11,7 @@ import { useRetire } from "./useRetire.js";
 
 /** @typedef {import("../../../../lib/types.js").Task} Task */
 
-/** One row with the state the old board kept on its DOM node: the last status seen (the tick
+/** One row with the state the board keeps per row: the last status seen (the tick
  * stamps when it turns done, updateRow), and the answer sent but not yet confirmed (submitAnswer).
  * @param {{ task: Task, send: (msg: object) => void, fading: boolean }} props */
 function BoardRow({ task, send, fading }) {

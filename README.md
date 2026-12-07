@@ -78,7 +78,7 @@ npm run hub              # http://127.0.0.1:3110 (XENOMOON_HUB_PORT); serves the
 ```
 
 `npm run hub` builds `ui/app/` (the hub page and the project page) when it is missing or its inputs changed. A failed build stops the hub with the error.
-A project server serves the hand-written page at `/` and the React project page at `/app/` (503 while the build runs, which it starts once the server listens).
+A project server serves the built project page from `ui/app/dist/` at `/`. The build starts once the server listens; `/` answers 503 while the build runs, and after a failed build only when no earlier built page exists; else the last built page is served. `/app` and `/app/` redirect to `/`.
 The page lists every project with its state: needs you, working, idle, off. Other states show as they are: held, unbound, unknown, and "on, update this install" for a project whose install is not updated.
 Projects that need you come first, with the text of what they wait for.
 The list follows `GET /api/hub/stream`; there is no reload.

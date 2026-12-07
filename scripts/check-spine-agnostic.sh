@@ -59,7 +59,7 @@ if [ -n "$engine" ]; then
   leak=1
 fi
 
-# 2. Game identity — the role-MAP keys live in JS (e.g. ui/client/.../agents.js).
+# 2. Game identity — the role-MAP keys live in JS (e.g. ui/app/src/core/agents.js).
 KEYS='"(game|level)-designer"[[:space:]]*:'
 if git grep -nIE "$KEYS" -- '*.js' >/dev/null 2>&1; then
   echo "FAIL: game role-map keys in the spine —" >&2

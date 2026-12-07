@@ -1,7 +1,7 @@
-// Pure task-board rules shared by the old DOM board (tasks.js) and the React page.
+// Pure task-board rules of the React tasks board (TasksPanel.jsx, TaskRow.jsx).
 // Imports nothing that touches the DOM at load.
 
-/** @typedef {import("../../../lib/types.js").Task} Task */
+/** @typedef {import("../../../../lib/types.js").Task} Task */
 
 /** @type {Record<string, string>} Status click order. */
 export const NEXT_STATUS = { pending: "in_progress", in_progress: "done", done: "pending" };

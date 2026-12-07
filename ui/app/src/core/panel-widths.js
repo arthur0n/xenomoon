@@ -1,6 +1,5 @@
 // Panel seam rules for the React page: stored widths, the width from the pointer, and a DOM-free
-// drag driver. Mirrors ui/client/core/resize.js:5-31 and 125-155 (a DOM module that cannot be
-// imported); same storage key and JSON shape, so both pages read each other's widths.
+// drag driver. One storage key and one JSON shape for both widths.
 // Storage, CSS variables and the body class are passed in; nothing is read at module load.
 
 /** @typedef {"sidebar" | "activity"} SeamName */
@@ -13,13 +12,13 @@
  * @property {"left" | "right"} side - which edge the panel is on
  * @property {number} min
  * @property {number} max
- * @property {number} default    - used when the variable does not parse (resize.js:26-27)
+ * @property {number} default    - used when the variable does not parse
  */
 
-/** localStorage key, shared with the old page (resize.js:6). */
+/** localStorage key of the stored widths. */
 export const WIDTHS_KEY = "xenomoon-panel-widths";
 
-/** @type {Readonly<Record<SeamName, Readonly<Seam>>>} limits from ui/client/core/main.js:26-27 */
+/** @type {Readonly<Record<SeamName, Readonly<Seam>>>} the width limits of each seam */
 export const SEAMS = Object.freeze({
   sidebar: Object.freeze({
     id: "resize-sidebar",
@@ -74,7 +73,7 @@ export function readWidths(storage) {
   return out;
 }
 
-/** Put the stored widths on the root variables (resize.js:10-18).
+/** Put the stored widths on the root variables.
  * @param {WidthStorage} storage @param {(cssVar: string, px: number) => void} setVar */
 export function restoreWidths(storage, setVar) {
   const w = readWidths(storage);
@@ -84,13 +83,13 @@ export function restoreWidths(storage, setVar) {
   }
 }
 
-/** The panel width for a pointer x, clamped (resize.js:141-142).
+/** The panel width for a pointer x, clamped.
  * @param {Readonly<Seam>} seam @param {number} clientX @param {number} innerWidth */
 export const widthFromPointer = (seam, clientX, innerWidth) =>
   clamp(seam, seam.side === "left" ? clientX : innerWidth - clientX);
 
 /** Both current widths from the computed variables, the default when one does not parse
- * (resize.js:21-28). @param {(cssVar: string) => string} getVar @returns {Required<Widths>} */
+ *. @param {(cssVar: string) => string} getVar @returns {Required<Widths>} */
 export const widthsFromStyle = (getVar) => ({
   sidebar: parseInt(getVar(SEAMS.sidebar.cssVar)) || SEAMS.sidebar.default,
   activity: parseInt(getVar(SEAMS.activity.cssVar)) || SEAMS.activity.default,

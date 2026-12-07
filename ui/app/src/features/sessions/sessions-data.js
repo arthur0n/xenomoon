@@ -1,4 +1,4 @@
-// Recent sessions for the project page (the data of ui/client/features/sessions/sessions.js):
+// Recent sessions for the project page :
 // GET /api/sessions without the resumed session, at most 12, in the server's order; a failure
 // keeps the last list, and only the newest load's answer is stored. remove(id) DELETEs one, drops
 // it from the list at once on 200/404, and loads again however the delete ended; a load started
@@ -10,7 +10,7 @@ import { useStore as useZustandStore } from "zustand";
 /** @typedef {{ list: RecentSession[] }} SessionsState */
 /** @typedef {(url: string, init?: { method: string }) => Promise<{ ok: boolean, status?: number, json: () => Promise<unknown> }>} FetchFn */
 
-export const MAX_SESSIONS = 12; // the old page's cap on rows
+export const MAX_SESSIONS = 12; // the cap on rows
 
 /**
  * @typedef {object} SessionsStore

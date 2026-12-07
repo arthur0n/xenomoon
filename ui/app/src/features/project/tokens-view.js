@@ -1,5 +1,4 @@
 // Pure figures of the Tokens tab for the React page: the /api/usage answer as rows of data.
-// Mirrors renderTokens in ui/client/features/project/project-tree.js (DOM-only there).
 
 /** @typedef {{ name: string, input: number, output: number, cacheCreate: number, cacheRead: number, cost: number, total: number }} UsageSession */
 /** @typedef {{ sessionCount: number, totalCount: number, totals: { input: number, output: number, cacheCreate: number, cacheRead: number, cost: number }, hitRate: number, accepted: number, costPerAcceptedChange: number | null, tokensPerAcceptedChange: number | null, topSessions: UsageSession[] }} Usage */

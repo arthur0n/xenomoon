@@ -1,5 +1,4 @@
-// The side panel's "Paid agents" strip, `section#paid-agents` of ui/index.html:159-167, as
-// ui/client/features/agents-portal/paid-agents.js paints it. Hidden until the first usable
+// The side panel's "Paid agents" strip, `section#paid-agents`. Hidden until the first usable
 // catalog (agents-data.js; main.jsx runs the poll); rows and badge from agents-view.js
 // `paidStrip`. A click anywhere on the section opens the Settings window.
 import { useMemo } from "react";

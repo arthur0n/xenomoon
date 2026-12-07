@@ -1,7 +1,5 @@
-// The Autonomous Mode pill and its goal window, with the ids and classes of ui/index.html:42-51 and
-// 468-488, behaving as ui/client/features/autonomous/autonomous.js (Modal portals the window to body).
-// Unlike the old page, the state
-// line, disabled flag, Stop and the Start label follow the live store while open; the typed goal stays.
+// The Autonomous Mode pill and its goal window, (Modal portals the window to body). The state line,
+// disabled flag, Stop and the Start label follow the live store while open; the typed goal stays.
 import { useState } from "react";
 import { Modal } from "../../components/Modal.jsx";
 import { modals } from "../../core/modals.js";

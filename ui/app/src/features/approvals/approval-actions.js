@@ -1,8 +1,8 @@
-// How a React approval card answers the server: the old page's reply-then-settle rule
-// (ui/client/features/approvals/approvals.js reply/settle) over the React store. A card that
+// How a React approval card answers the server: the reply-then-settle rule
+// over the React store. A card that
 // is no longer pending sends nothing, so a second click or a stale card never answers twice.
 
-/** @typedef {import("../../../../client/core/store.js").Approval} Approval */
+/** @typedef {import("../../core/state.js").Approval} Approval */
 /** @typedef {import("../../../../lib/types.js").Reply} Reply */
 
 /**

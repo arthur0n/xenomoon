@@ -1,5 +1,5 @@
 // The transcript window's rules: the submit check, the request body, the harvest prompt and the
-// three outcomes of the save, with the chat message shaped as the old page sends it.
+// three outcomes of the save, with the chat message shaped as it is sent.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {

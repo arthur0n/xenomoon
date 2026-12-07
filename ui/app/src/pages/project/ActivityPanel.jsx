@@ -1,5 +1,5 @@
-// The project page's right panel, `aside.activity` of ui/index.html:286-315: the approvals frame
-// (index.html:287-294) with its pending count, minis and empty line (approvals.js:26-32 paints them),
+// The project page's right panel, `aside.activity`: the approvals frame
+// with its pending count, minis and empty line,
 // then the activity head, log and foot. Shown or hidden by the body class `hide-activity` (usePanels).
 import { useStore } from "../../core/store.js";
 import ActivityLog from "../../features/activity/ActivityLog.jsx";

@@ -35,11 +35,11 @@ const server = http.createServer(
       calls.push(`agent:${url}`);
       res.end("agent");
     },
-    serveStatic: (req, res) => {
-      calls.push(`static:${req.url}`);
-      res.end("static");
+    appPage: (req, res, pathname) => {
+      calls.push(`page:${req.method} ${pathname}`);
+      res.end("page");
+      return true;
     },
-    appPage: () => false,
     status: {
       path: "/api/status",
       payload: () => (payloadCalls.push(1), PAYLOAD),
@@ -188,10 +188,18 @@ test("/api/status still answers the snapshot, not the stream", async () => {
   assert.equal(streamCalls.length, 0);
 });
 
-test("an unknown path falls through to serveStatic", async () => {
-  const r = await fetch(`${base}/nope.html`);
-  assert.equal(await r.text(), "static");
-  assert.ok(calls.includes("static:/nope.html"));
+test("the page rule comes after every table: an unknown path and a table miss reach it, a hit never", async () => {
+  const before = calls.length;
+  await (await fetch(`${base}/nope.html?x=1`)).text();
+  await (await fetch(`${base}/api/post`)).text();
+  await (await fetch(`${base}/api/state`)).text();
+  await (await fetch(`${base}/`, { method: "POST" })).text();
+  assert.deepEqual(calls.slice(before), [
+    "page:GET /nope.html",
+    "page:GET /api/post",
+    "state",
+    "page:POST /",
+  ]);
 });
 
 test("/api/status from a foreign Host (DNS rebinding): 403, payload never built", async () => {

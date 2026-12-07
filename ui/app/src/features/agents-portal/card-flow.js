@@ -1,5 +1,5 @@
-// What a Settings agent card shows for Test, Sign in and Set up (portal.js testAgent, runAgentAuth,
-// runAgentSetup) and the Save outcome (settings.js save), with the old page's texts. Requests and
+// What a Settings agent card shows for Test, Sign in and Set up (test, sign in,
+// set up) and the Save outcome, with their texts. Requests and
 // the catalog load are injected; the card owns its state through onStatus/onOutput. No React here.
 import { checkBody, verdictText } from "./agents-view.js";
 
@@ -15,7 +15,7 @@ import { checkBody, verdictText } from "./agents-view.js";
  * @property {(fresh: AgentDescriptor) => void} [onRefreshed]
  */
 
-/** A JSON object answer, else null (the old page's `r.x` on a non-object threw into its catch).
+/** A JSON object answer, else null (a non-object answer gives null).
  * @param {import("./agents-requests.js").RequestResult} r @returns {Record<string, unknown> | null} */
 function answer(r) {
   return r.ok && r.data !== null && typeof r.data === "object"
@@ -88,7 +88,7 @@ export async function runSetup(deps, d) {
  * its deps with onStatus/onOutput/onRefreshed bound to it; once a newer `begin` ran, those calls are
  * dropped. Requests and loadCatalog pass through (a superseded Set up still runs its later steps
  * and its catalog reload still updates the shared store; only the card writes are dropped).
- * `begin` clears the card's output (the old page kept the previous operation's output). */
+ * `begin` clears the card's output (a card never shows the previous operation's output). */
 export function makeOpGate() {
   let current = 0;
   return {
@@ -125,7 +125,7 @@ export function saveError(r) {
 }
 
 /** "Apply & restart" after its save: the same rule as Save — an error answer or a failed save
- * request shows its text and nothing restarts (the old page restarted regardless); otherwise
+ * request shows its text and nothing restarts (a failed save never restarts); otherwise
  * restart. @param {import("./agents-requests.js").RequestResult} saveResult
  * @returns {{ kind: "error", text: string } | { kind: "restart" }} */
 export function restartPlan(saveResult) {

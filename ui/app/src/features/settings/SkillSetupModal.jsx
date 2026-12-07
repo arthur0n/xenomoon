@@ -1,5 +1,4 @@
-// The skill setup wizard (#skill-setup-modal of ui/index.html; openSkillSetup, applyContext and
-// saveSkillSetupWizard of ui/client/features/settings/settings.js). Rendered by SkillsModal, which
+// The skill setup wizard (#skill-setup-modal). Rendered by SkillsModal, which
 // passes the /api/skills answer and is told when a save succeeded. Also exports the toggle list both
 // windows draw. Rules: wizard-view.js; requests: skills-data.js.
 import { useEffect, useRef, useState } from "react";

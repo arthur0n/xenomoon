@@ -1,5 +1,4 @@
-// The skill setup wizard's rules (the pure half of renderWizardToggles, applyContext,
-// saveSkillSetupWizard and the step-1 "Next" check in ui/client/features/settings/settings.js).
+// The skill setup wizard's rules (toggles, context, save and the step-1 "Next" check).
 // Ticks live in the drafts of skills-view.js. No DOM, no request.
 import { draftOverrides, skillList } from "./skills-view.js";
 

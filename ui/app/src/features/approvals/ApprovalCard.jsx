@@ -5,7 +5,7 @@ import DesignCard from "./DesignCard.jsx";
 import FormCard from "./FormCard.jsx";
 import PermissionCard from "./PermissionCard.jsx";
 
-/** @typedef {import("../../../../client/core/store.js").Approval} Approval */
+/** @typedef {import("../../core/state.js").Approval} Approval */
 
 /** @param {{ approval: Approval, send: (msg: object) => void }} props */
 export default function ApprovalCard({ approval, send }) {

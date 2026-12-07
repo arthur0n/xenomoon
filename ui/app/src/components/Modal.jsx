@@ -1,7 +1,6 @@
-// The shared window frame: div.modal-overlay#<id> > div.modal > div.modal-head + children, as the old
-// page's windows in ui/index.html, portalled to body (their place there; .topbar is a stacking context).
-// Rendered only while open, so content and local state start fresh on each open. A click whose target
-// is the backdrop itself closes it (the old page's rule).
+// The shared window frame: div.modal-overlay#<id> > div.modal > div.modal-head + children, portalled
+// to body (.topbar is a stacking context). Rendered only while open, so content and local state
+// start fresh on each open. A click whose target is the backdrop itself closes it.
 import { createPortal } from "react-dom";
 import { modals, useModalOpen } from "../core/modals.js";
 

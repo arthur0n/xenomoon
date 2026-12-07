@@ -1,16 +1,16 @@
-// The Design card's "findings" screen (design.js:124-212, 243-293): the owner answers each kept
+// The Design card's "findings" screen: the owner answers each kept
 // Codex finding (change the design or leave it), per finding or per seriousness group; the dropped
 // findings sit behind a toggle. Rules come from design-rules.js; the draft lives in component state.
 import { useRef, useState } from "react";
-import { missingAnswer } from "../../../../client/features/approvals/design-rules.js";
+import { findingsScreen, missingAnswer } from "./design-rules.js";
 import { Choice, DesignActions, Labelled } from "./DesignCard.jsx";
 
-/** @typedef {import("../../../../client/core/store.js").Approval} Approval */
+/** @typedef {import("../../core/state.js").Approval} Approval */
 /** @typedef {import("../../../../lib/types.js").DesignScreen} DesignScreen */
 /** @typedef {Extract<DesignScreen, { screen: "findings" }>} FindingsScreen */
 /** @typedef {FindingsScreen["findings"][number]} Finding */
 /** @typedef {NonNullable<FindingsScreen["dropped"]>} Dropped */
-/** @typedef {import("../../../../client/features/approvals/design-rules.js").DraftAnswer} DraftAnswer */
+/** @typedef {import("./design-rules.js").DraftAnswer} DraftAnswer */
 
 const SERIOUS = ["must fix", "should fix", "small"];
 const FINDING_OPTIONS = /** @type {Array<[string, string]>} */ ([
@@ -22,7 +22,7 @@ const GROUP_WORDS = /** @type {Array<[string, string]>} */ ([
   ["leave", "Leave"],
 ]);
 
-/** The agent's view of a finding (design.js:128-134); nothing on an input without a view.
+/** The agent's view of a finding; nothing on an input without a view.
  * @param {{ f: { view?: string, why?: string } }} props */
 function ViewLine({ f }) {
   if (f.view !== "agree" && f.view !== "disagree") return null;
@@ -34,7 +34,7 @@ function ViewLine({ f }) {
   );
 }
 
-/** The dropped findings behind a toggle (design.js:162-170). @param {{ head: string, dropped: Dropped }} props */
+/** The dropped findings behind a toggle. @param {{ head: string, dropped: Dropped }} props */
 function DroppedFold({ head, dropped }) {
   return (
     <details className="design-dropped">
@@ -48,7 +48,7 @@ function DroppedFold({ head, dropped }) {
   );
 }
 
-/** One kept finding (design.js:186-208). @param {{ f: Finding, value: string | undefined,
+/** One kept finding. @param {{ f: Finding, value: string | undefined,
  * invalid: boolean, disabled: boolean, blockRef: (node: HTMLDivElement | null) => void,
  * onPick: (v: string) => void }} props */
 function FindingBlock({ f, value, invalid, disabled, blockRef, onPick }) {
@@ -162,36 +162,24 @@ function FindingsForm({ approval, send, input }) {
   );
 }
 
-/** Screen "findings", including the two short screens of design.js:244-256.
+/** Screen "findings", including the two short screens.
  * @param {{ approval: Approval, send: (msg: object) => void, input: FindingsScreen }} props */
 export default function DesignFindings({ approval, send, input }) {
-  const findings = input.findings ?? [];
-  const dropped = input.dropped ?? [];
-  if (!findings.length && dropped.length) {
-    return (
-      <div className="approval-body design">
-        <DroppedFold head={`0 kept, ${dropped.length} dropped`} dropped={dropped} />
-        <DesignActions
-          approval={approval}
-          send={send}
-          label="OK"
-          values={() => ({ noneKeptOk: true })}
-        />
-      </div>
-    );
-  }
-  if (!findings.length) {
-    return (
-      <div className="approval-body design">
+  const screen = findingsScreen(input);
+  if (screen.kind === "form") return <FindingsForm approval={approval} send={send} input={input} />;
+  return (
+    <div className="approval-body design">
+      {screen.kind === "noneKept" ? (
+        <DroppedFold head={screen.head} dropped={input.dropped ?? []} />
+      ) : (
         <div className="form-desc">Codex found nothing to change.</div>
-        <DesignActions
-          approval={approval}
-          send={send}
-          label="Continue"
-          values={() => ({ findings: {} })}
-        />
-      </div>
-    );
-  }
-  return <FindingsForm approval={approval} send={send} input={input} />;
+      )}
+      <DesignActions
+        approval={approval}
+        send={send}
+        label={screen.label}
+        values={() => screen.values}
+      />
+    </div>
+  );
 }

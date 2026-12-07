@@ -1,5 +1,5 @@
 // Facts about the project that do not come over the websocket: the whole GET /api/state answer
-// (as loadState in ui/client/features/project/project-tree.js keeps it). load() fetches until one
+// (the page keeps it as served). load() fetches until one
 // success; reload() always fetches (rescan button, end of a turn), one fetch at a time with at most
 // one more queued. A failed or malformed answer keeps the last good state. Creating fetches nothing.
 import { createStore } from "zustand/vanilla";

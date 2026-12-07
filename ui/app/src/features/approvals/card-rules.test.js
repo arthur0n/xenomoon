@@ -15,7 +15,7 @@ import {
 } from "./card-rules.js";
 
 /** @typedef {import("../../../../lib/types.js").FormField} FormField */
-/** @typedef {import("../../../../client/core/store.js").Approval} Approval */
+/** @typedef {import("../../core/state.js").Approval} Approval */
 
 void test("form: a default picked twice is one pick (a Set, like form.js), sent once", () => {
   /** @type {FormField[]} */

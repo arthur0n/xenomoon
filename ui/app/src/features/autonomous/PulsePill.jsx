@@ -1,6 +1,5 @@
-// The Pulse LED with the ids and classes of ui/index.html:52-60, painted as
-// ui/client/features/pulse/pulse.js. The tooltip's relative times use the time the pulse slice last
-// changed (the old page's staleness too): `now` is stamped in an effect keyed on the slice.
+// The Pulse LED with a tooltip. The tooltip's relative times use the time the pulse slice last
+// changed (its staleness): `now` is stamped in an effect keyed on the slice.
 import { useEffect, useState } from "react";
 import { useStore } from "../../core/store.js";
 import { pulseLed, pulseToggle } from "./pills-view.js";

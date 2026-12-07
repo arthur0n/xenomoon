@@ -1,7 +1,7 @@
-// The "harvest a transcript" window (index.html:323-355, transcript.js): title, "building" line and raw
+// The "harvest a transcript" window: title, "building" line and raw
 // transcript bound to the draft store (transcript-draft.js), which outlives the window. "Add & harvest"
 // saves once at a time; on success: clear, close, reload the project state, add the prompt as a user
-// turn and send it (no thinking step, as the old page). Rules: transcript-view.js.
+// turn and send it (no thinking step). Rules: transcript-view.js.
 import { useEffect, useRef } from "react";
 import { Modal } from "../../components/Modal.jsx";
 import { modals } from "../../core/modals.js";
@@ -46,7 +46,7 @@ function TranscriptBody({ send }) {
   const titleRef = useRef(null);
   /** @type {import("react").RefObject<HTMLTextAreaElement | null>} */
   const textRef = useRef(null);
-  // Mounted only while open, so this runs on each open (transcript.js:12).
+  // Mounted only while open, so this runs on each open.
   useEffect(() => {
     titleRef.current?.focus();
   }, []);

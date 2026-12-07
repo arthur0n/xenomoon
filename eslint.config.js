@@ -3,8 +3,8 @@
 //
 // Two file groups, logic vs view:
 //   - node + lib + smoke-test  → strict size limits
-//   - client/ (the browser view) → relaxed per-function limits,
-//     since DOM-building functions are verbose the same way JSX is.
+//   - ui/app/src/ (the browser pages, .js + .jsx) → relaxed per-function limits,
+//     since components are verbose the way DOM-building code is.
 // Both groups share the full rule set (style + type-aware strictness).
 
 import js from "@eslint/js";
@@ -109,10 +109,9 @@ export default [
     rules: { "@typescript-eslint/no-floating-promises": "off" },
   },
 
-  // Browser side — the client view modules (loaded as ES modules) and the hub page
-  // (React .jsx under ui/app/src/, bundled by Vite).
+  // Browser side — the hub and project pages (React .jsx + .js under ui/app/src/, bundled by Vite).
   {
-    files: ["ui/client/**/*.js", "ui/app/src/**/*.{js,jsx}"],
+    files: ["ui/app/src/**/*.{js,jsx}"],
     languageOptions: {
       parser: tsPlugin.parser,
       parserOptions: {

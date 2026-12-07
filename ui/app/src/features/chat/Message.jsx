@@ -1,4 +1,4 @@
-// One chat entry with the old page's structure and classes (chat.js:46-86): a user turn
+// One chat entry: a user turn
 // (`div.msg-user`, attached images then text), an agent message (`div.msg-agent`: who, copy button,
 // markdown body) or a session banner (`div.session-banner`).
 import { useEffect, useState } from "react";
@@ -11,7 +11,7 @@ import { agentHead } from "./chat-view.js";
 /** @type {Record<"idle" | "copied" | "failed", string>} */
 const COPY_TEXT = { idle: "⧉", copied: "✓", failed: "✕" };
 
-/** The copy button: copies `text`, shows ✓ for 1.2 s, or ✕ when the clipboard refuses (chat.js:50-64).
+/** The copy button: copies `text`, shows ✓ for 1.2 s, or ✕ when the clipboard refuses.
  * @param {{ text: string }} props */
 function CopyButton({ text }) {
   const [state, setState] = useState(/** @type {keyof typeof COPY_TEXT} */ ("idle"));

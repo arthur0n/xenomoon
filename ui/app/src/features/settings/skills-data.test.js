@@ -1,4 +1,4 @@
-// makeSkillsData: the old page's paths, methods, headers and bodies; a rejected fetch, an unparsable
+// makeSkillsData: the paths, methods, headers and bodies; a rejected fetch, an unparsable
 // body or a POST answer that is not JSON gives { ok: false }; a non-2xx JSON body passes through.
 import { test } from "node:test";
 import assert from "node:assert/strict";

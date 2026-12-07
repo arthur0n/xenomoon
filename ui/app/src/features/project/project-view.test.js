@@ -1,7 +1,7 @@
 // Pure tests for the side panel's last section rules (project-view.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agentLabel, agentInitial } from "../../../../client/features/agents/agents.js";
+import { agentLabel, agentInitial } from "../../core/agents.js";
 import {
   NEW_PROMPTS,
   TAB_KEY,

@@ -1,4 +1,4 @@
-// The project page's shell with the regions, ids and classes of ui/index.html: the top bar
+// The project page's shell with the regions: the top bar
 // (Topbar.jsx), the body grid (side panel, chat, activity panel) and the small-screen scrim.
 // Panel state lives in usePanels (body classes drive the grid). The composer comes in as `composer`.
 import RunningStrip from "../../features/activity/RunningStrip.jsx";

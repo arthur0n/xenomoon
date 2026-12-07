@@ -77,7 +77,8 @@ Start, stop and watch every project from the hub, run in the install:
 npm run hub              # http://127.0.0.1:3110 (XENOMOON_HUB_PORT); serves the hub page there
 ```
 
-`npm run hub` builds the page when it is missing or its inputs changed. A failed build stops the hub with the error.
+`npm run hub` builds `ui/app/` (the hub page and the project page) when it is missing or its inputs changed. A failed build stops the hub with the error.
+A project server serves the hand-written page at `/` and the React project page at `/app/` (503 while the build runs, which it starts once the server listens).
 The page lists every project with its state: needs you, working, idle, off. Other states show as they are: held, unbound, unknown, and "on, update this install" for a project whose install is not updated.
 Projects that need you come first, with the text of what they wait for.
 The list follows `GET /api/hub/stream`; there is no reload.

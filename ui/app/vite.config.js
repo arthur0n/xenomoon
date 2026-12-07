@@ -1,14 +1,16 @@
-// Vite config for the hub page (ui/app/). `npm run build:hub` builds index.html + src/
-// into ui/app/dist/ (git-ignored). Root is this folder, whatever the cwd. The page takes the
-// XenomoonForge tokens (the :root block of ui/agent-ui.css) and the font links of ui/index.html
-// at build time, so there is one source; the rest of agent-ui.css is the main UI's, not the hub's.
+// Vite config for ui/app/: two pages, index.html (hub, served at /) and project.html (served at
+// /app/ by each project server), built into ui/app/dist/ (git-ignored) with relative URLs. Both
+// pages get the font links of ui/index.html at build time; the hub also gets the XenomoonForge
+// tokens (the :root block of ui/agent-ui.css), the project page imports the whole stylesheet.
 import fs from "node:fs";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 import { tokenBlock } from "./src/core/tokens.js";
 
+const ROOT = fileURLToPath(new URL(".", import.meta.url));
 const UI_CSS = fileURLToPath(new URL("../agent-ui.css", import.meta.url));
 const UI_HTML = fileURLToPath(new URL("../index.html", import.meta.url));
 const HUB_CSS = fileURLToPath(new URL("./src/pages/hub/hub.css", import.meta.url));
@@ -24,26 +26,39 @@ export function fontsHref(html) {
 /** @returns {import("vite").Plugin} */
 const xenomoonIdentity = () => ({
   name: "xenomoon-identity",
-  transformIndexHtml: () => [
-    { tag: "link", attrs: { rel: "preconnect", href: "https://fonts.googleapis.com" } },
-    {
-      tag: "link",
-      attrs: { rel: "preconnect", href: "https://fonts.gstatic.com", crossorigin: "anonymous" },
-    },
-    {
-      tag: "link",
-      attrs: { rel: "stylesheet", href: fontsHref(fs.readFileSync(UI_HTML, "utf8")) },
-    },
-    {
+  transformIndexHtml: (_html, ctx) => {
+    /** @type {import("vite").HtmlTagDescriptor[]} */
+    const tags = [
+      { tag: "link", attrs: { rel: "preconnect", href: "https://fonts.googleapis.com" } },
+      {
+        tag: "link",
+        attrs: { rel: "preconnect", href: "https://fonts.gstatic.com", crossorigin: "anonymous" },
+      },
+      {
+        tag: "link",
+        attrs: { rel: "stylesheet", href: fontsHref(fs.readFileSync(UI_HTML, "utf8")) },
+      },
+    ];
+    // The project page imports the whole agent-ui.css, :root included: no token block there.
+    if (path.basename(ctx.filename) === "project.html") return tags;
+    tags.push({
       tag: "style",
       children: tokenBlock(fs.readFileSync(UI_CSS, "utf8"), fs.readFileSync(HUB_CSS, "utf8")),
       injectTo: "head",
-    },
-  ],
+    });
+    return tags;
+  },
 });
 
 export default defineConfig({
-  root: fileURLToPath(new URL(".", import.meta.url)),
+  root: ROOT,
+  base: "./",
   plugins: [react(), xenomoonIdentity()],
-  build: { outDir: "dist", emptyOutDir: true },
+  build: {
+    outDir: "dist",
+    emptyOutDir: true,
+    rolldownOptions: {
+      input: { index: path.join(ROOT, "index.html"), project: path.join(ROOT, "project.html") },
+    },
+  },
 });

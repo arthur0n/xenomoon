@@ -70,9 +70,10 @@ framework loads into every project session.
 - `ui/client/` — browser modules, grouped by area: `core/` (state, transport, dom/render helpers,
   `main.js` entry) and `features/{chat,activity,tasks,approvals,agents,settings,sessions,promotions,
 project,autonomous}/`. `ui/lib/` — shared JSDoc typedefs + helpers.
-- `ui/app/` — the React page: React with Vite, `.jsx` with JSDoc types. `src/` holds `pages/` (one folder per
+- `ui/app/` — the React pages (hub, `index.html`; project, `project.html`): React with Vite, `.jsx` with JSDoc types. `src/` holds `pages/` (one folder per
   page), `features/` (one per area), `components/` (shared pieces), `core/` (store, connection, tokens).
-  `npm run hub` builds it into the git-ignored `ui/app/dist/`.
+  One Vite build makes both into the git-ignored `ui/app/dist/`: `npm run hub` runs it before it listens, each project
+  server runs it in the background once it listens (`ui/server/core/app-build.js`).
 - `ui/server/core/domain-resolver.js` is **install-only**: `loadDomain`/`availableDomains`/
   `resolveProjectTemplate` feed the picker (`forge new`). At runtime the spine reads the BAKED
   descriptor from `.xenomoon.json` (`config.js` `DOMAIN`), never a live `domains/` pack. Godot is NOT a

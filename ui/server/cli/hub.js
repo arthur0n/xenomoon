@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { makeRowLoader } from "../features/hub/rows.js";
 import { aggregate } from "../features/hub/status.js";
 import { makeLifecycle } from "../features/hub/lifecycle.js";
-import { ensureHubBuilt } from "../features/hub/build.js";
+import { ensureAppBuilt } from "../core/app-build.js";
 import {
   closeHub,
   makeHubFeed,
@@ -81,7 +81,7 @@ export async function buildFailedBeforeListen({ ensureBuilt, errLog, exit }) {
     await ensureBuilt();
     return false;
   } catch (err) {
-    // A HubBuildError's message already carries Vite's output.
+    // An AppBuildError's message already carries Vite's output.
     errLog(err instanceof Error ? err.message : String(err));
     exit(1);
     return true;
@@ -200,4 +200,4 @@ export async function runHub({
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url))
-  await runHub({ ensureBuilt: ensureHubBuilt });
+  await runHub({ ensureBuilt: ensureAppBuilt });

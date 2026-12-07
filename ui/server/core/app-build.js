@@ -1,4 +1,4 @@
-// Build-at-start for the hub page (#94): ui/app/dist/ is rebuilt with Vite when it is missing or
+// Build-at-start for the two pages of ui/app/ (#94, #127): ui/app/dist/ is rebuilt with Vite when it is missing or
 // any build input's content changed since the last completed build. Vite writes into a temporary
 // folder beside dist/, which replaces dist/ only after a completed build (rolled back if the swap
 // fails); a lock folder, taken and reclaimed by atomic renames, lets one build run at a time.
@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const REPO_ROOT = fileURLToPath(new URL("../../../..", import.meta.url));
+const REPO_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 
 /** Shared files the page uses from outside ui/app/, relative to the repo root: the tokens (:root of
  * agent-ui.css) and the font links (index.html) read by ui/app/vite.config.js, the favicon
@@ -22,8 +22,20 @@ export const SHARED_INPUTS = [
   "ui/lib/port.js",
 ];
 
+/** Folders outside ui/app/ whose code the project page bundles through its store (ui/client/ core
+ * modules and the ui/lib/ helpers they import): every non-test code file under them is an input.
+ * Some are never bundled; a needless rebuild is accepted, a missed input is not. */
+export const SHARED_TREES = ["ui/client", "ui/lib"];
+
+/** A code file under SHARED_TREES that counts as a build input; tests do not. */
+const TREE_INPUT = /\.(js|jsx|css|json)$/;
+const TREE_TEST = /\.test\.jsx?$/;
+
+/** The pages one build makes; a build without every one of them is not complete. */
+export const PAGES = ["index.html", "project.html"];
+
 /** The build record, written inside the built folder so it is published with the page. */
-export const RECORD_NAME = ".hub-build.json";
+export const RECORD_NAME = ".app-build.json";
 
 /** Temporary build folders and the lock all start with this; the stale check skips them. */
 const BUILD_PREFIX = ".build";
@@ -35,16 +47,16 @@ const LEFTOVER = /^\.build-(old|tmp|dead|cand)-/;
 const OWNER_FILE = "owner.json";
 
 /** @param {string} root */
-export function hubPaths(root = REPO_ROOT) {
-  const hubDir = path.join(root, "ui", "app");
-  const distDir = path.join(hubDir, "dist");
+export function appPaths(root = REPO_ROOT) {
+  const appDir = path.join(root, "ui", "app");
+  const distDir = path.join(appDir, "dist");
   return {
     root,
-    hubDir,
+    appDir,
     distDir,
     recordFile: path.join(distDir, RECORD_NAME),
-    lockDir: path.join(hubDir, `${BUILD_PREFIX}.lock`),
-    viteConfig: path.join(hubDir, "vite.config.js"),
+    lockDir: path.join(appDir, `${BUILD_PREFIX}.lock`),
+    viteConfig: path.join(appDir, "vite.config.js"),
   };
 }
 
@@ -52,14 +64,27 @@ export function hubPaths(root = REPO_ROOT) {
 const sha256 = (file) => createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 
 /** Every file under `dir`, skipping dist/, node_modules/ and the build's own temporary entries.
- * @param {string} dir @param {string} hubDir @param {string[]} out @returns {string[]} */
-function walk(dir, hubDir, out) {
+ * @param {string} dir @param {string} appDir @param {string[]} out @returns {string[]} */
+function walk(dir, appDir, out) {
   for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, ent.name);
-    if (dir === hubDir && (ent.name === "dist" || ent.name.startsWith(BUILD_PREFIX))) continue;
+    if (dir === appDir && (ent.name === "dist" || ent.name.startsWith(BUILD_PREFIX))) continue;
     if (ent.name === "node_modules") continue;
-    if (ent.isDirectory()) walk(full, hubDir, out);
+    if (ent.isDirectory()) walk(full, appDir, out);
     else if (ent.isFile()) out.push(full);
+  }
+  return out;
+}
+
+/** Every non-test code file under `dir` (none when it does not exist), skipping node_modules/.
+ * @param {string} dir @param {string[]} out @returns {string[]} */
+function walkTree(dir, out) {
+  if (!fs.existsSync(dir)) return out;
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, ent.name);
+    if (ent.name === "node_modules") continue;
+    if (ent.isDirectory()) walkTree(full, out);
+    else if (ent.isFile() && TREE_INPUT.test(ent.name) && !TREE_TEST.test(ent.name)) out.push(full);
   }
   return out;
 }
@@ -67,11 +92,12 @@ function walk(dir, hubDir, out) {
 /** Content fingerprint of every build input, keyed by path relative to the repo root.
  * @param {string} [root] @returns {Record<string, string>} */
 export function buildInputs(root = REPO_ROOT) {
-  const p = hubPaths(root);
-  const files = new Set(walk(p.hubDir, p.hubDir, []));
+  const p = appPaths(root);
+  const files = new Set(walk(p.appDir, p.appDir, []));
   files.add(p.viteConfig);
   files.add(path.join(root, "package-lock.json"));
   for (const rel of SHARED_INPUTS) files.add(path.join(root, rel));
+  for (const rel of SHARED_TREES) for (const f of walkTree(path.join(root, rel), [])) files.add(f);
   /** @type {Record<string, string>} */
   const inputs = {};
   for (const file of [...files].sort()) {
@@ -98,10 +124,10 @@ function readRecord(file) {
 
 /** Whether the built page must be rebuilt, with the first reason found.
  * @param {string} [root] @returns {{ stale: boolean, reason: string }} */
-export function hubStaleness(root = REPO_ROOT) {
-  const p = hubPaths(root);
-  if (!fs.existsSync(path.join(p.distDir, "index.html")))
-    return { stale: true, reason: "no built page" };
+export function appStaleness(root = REPO_ROOT) {
+  const p = appPaths(root);
+  const missing = PAGES.find((name) => !fs.existsSync(path.join(p.distDir, name)));
+  if (missing) return { stale: true, reason: `no built page ${missing}` };
   const old = readRecord(p.recordFile);
   if (!old) return { stale: true, reason: "no build record" };
   const now = buildInputs(root);
@@ -119,7 +145,7 @@ export function hubStaleness(root = REPO_ROOT) {
  * @type {RunVite} */
 export function runViteBuild({ root, outDir }) {
   const bin = path.join(root, "node_modules", "vite", "bin", "vite.js");
-  const args = [bin, "build", "--config", hubPaths(root).viteConfig, "--outDir", outDir];
+  const args = [bin, "build", "--config", appPaths(root).viteConfig, "--outDir", outDir];
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [...args, "--emptyOutDir"], { cwd: root });
     let output = "";
@@ -139,11 +165,11 @@ export function runViteBuild({ root, outDir }) {
 }
 
 /** A failed hub build; `output` is what Vite printed. */
-export class HubBuildError extends Error {
+export class AppBuildError extends Error {
   /** @param {string} message @param {string} output */
   constructor(message, output) {
     super(`${message}\n${output}`);
-    this.name = "HubBuildError";
+    this.name = "AppBuildError";
     this.output = output;
   }
 }
@@ -255,7 +281,7 @@ async function takeLock(lockDir, { waitMs, pollMs }) {
     if (Date.now() >= deadline) {
       const who = owner.pid === null ? "unknown" : `pid ${owner.pid}`;
       throw new Error(
-        `hub build: another build (${who}) still holds ${lockDir} after ${waitMs} ms`,
+        `app build: another build (${who}) still holds ${lockDir} after ${waitMs} ms`,
       );
     }
     await pause(pollMs);
@@ -269,10 +295,10 @@ function releaseLock(lockDir, token) {
 }
 
 /** Under the lock: remove what a crashed build or lock step left in ui/app/.
- * @param {string} hubDir */
-function removeLeftovers(hubDir) {
-  for (const name of fs.readdirSync(hubDir))
-    if (LEFTOVER.test(name)) fs.rmSync(path.join(hubDir, name), { recursive: true, force: true });
+ * @param {string} appDir */
+function removeLeftovers(appDir) {
+  for (const name of fs.readdirSync(appDir))
+    if (LEFTOVER.test(name)) fs.rmSync(path.join(appDir, name), { recursive: true, force: true });
 }
 
 /** @typedef {(from: string, to: string) => void} RenameDir */
@@ -289,21 +315,24 @@ function publish(tmpDir, distDir, renameDir) {
   } catch (err) {
     if (hadOld) fs.renameSync(oldDir, distDir);
     const msg = err instanceof Error ? err.message : String(err);
-    throw new HubBuildError("hub build: could not publish; the previous page is kept", msg);
+    throw new AppBuildError("app build: could not publish; the previous page is kept", msg);
   }
   if (hadOld) fs.rmSync(oldDir, { recursive: true, force: true });
 }
 
-/** Build into a temporary folder and publish it with its record; throws HubBuildError on failure.
+/** Build into a temporary folder and publish it with its record; throws AppBuildError on failure.
  * @param {{ root: string, runVite: RunVite, renameDir: RenameDir }} o */
 async function buildAndPublish({ root, runVite, renameDir }) {
-  const p = hubPaths(root);
+  const p = appPaths(root);
   const inputs = buildInputs(root);
   const tmpDir = sibling(p.distDir, "tmp");
   try {
     const res = await runVite({ root, outDir: tmpDir });
-    if (!res.ok || !fs.existsSync(path.join(tmpDir, "index.html")))
-      throw new HubBuildError("hub build failed; the previous page is kept", res.output);
+    const missing = PAGES.find((name) => !fs.existsSync(path.join(tmpDir, name)));
+    if (!res.ok || missing) {
+      const why = res.ok ? `${res.output}\nthe build wrote no ${String(missing)}` : res.output;
+      throw new AppBuildError("app build failed; the previous page is kept", why);
+    }
     fs.writeFileSync(path.join(tmpDir, RECORD_NAME), JSON.stringify({ inputs }, null, 2));
     publish(tmpDir, p.distDir, renameDir);
   } finally {
@@ -318,20 +347,20 @@ async function buildAndPublish({ root, runVite, renameDir }) {
 /** Build the hub page when stale. A second caller during a build waits for it, then re-checks.
  * @param {EnsureOptions} [o]
  * @returns {Promise<{ built: boolean, reason: string }>} */
-export async function ensureHubBuilt({
+export async function ensureAppBuilt({
   root = REPO_ROOT,
   runVite = runViteBuild,
   waitMs = 60_000,
   pollMs = 100,
   renameDir = fs.renameSync,
 } = {}) {
-  const first = hubStaleness(root);
+  const first = appStaleness(root);
   if (!first.stale) return { built: false, reason: first.reason };
-  const { lockDir, hubDir } = hubPaths(root);
+  const { lockDir, appDir } = appPaths(root);
   const token = await takeLock(lockDir, { waitMs, pollMs });
   try {
-    removeLeftovers(hubDir);
-    const now = hubStaleness(root);
+    removeLeftovers(appDir);
+    const now = appStaleness(root);
     if (!now.stale) return { built: false, reason: now.reason };
     await buildAndPublish({ root, runVite, renameDir });
     return { built: true, reason: now.reason };

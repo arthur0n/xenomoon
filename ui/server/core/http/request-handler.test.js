@@ -39,6 +39,7 @@ const server = http.createServer(
       calls.push(`static:${req.url}`);
       res.end("static");
     },
+    appPage: () => false,
     status: {
       path: "/api/status",
       payload: () => (payloadCalls.push(1), PAYLOAD),
@@ -56,7 +57,7 @@ let port = 0;
 /** A request with a forged Host (fetch cannot set Host), to the real 127.0.0.1 listener.
  * @param {string} path @param {string} host @param {string} [method]
  * @param {Record<string, string>} [extra] more request headers, sent as given (even an empty value)
- * @returns {Promise<{ status: number, body: string }>} */
+ * @returns {Promise<{ status: number, body: string, headers: http.IncomingHttpHeaders }>} */
 function rawRequest(path, host, method = "GET", extra = {}) {
   /** @type {http.ClientRequest | undefined} */
   let req;
@@ -69,7 +70,7 @@ function rawRequest(path, host, method = "GET", extra = {}) {
           let body = "";
           res.on("data", (c) => (body += c));
           res.on("end", () => {
-            resolve({ status: res.statusCode ?? 0, body });
+            resolve({ status: res.statusCode ?? 0, body, headers: res.headers });
           });
           res.on("error", reject);
         },
@@ -237,6 +238,19 @@ test("both status routes still answer on 127.0.0.1:<port> and localhost:<port>",
   }
 });
 
+/** The security headers every guard refusal carries, so a refused page cannot be framed or sniffed. */
+const REFUSAL_HEADERS = {
+  "x-content-type-options": "nosniff",
+  "x-frame-options": "DENY",
+  "content-security-policy": "frame-ancestors 'none'",
+};
+
+/** @param {{ headers: http.IncomingHttpHeaders }} r @param {string} what */
+function assertRefusalHeaders(r, what) {
+  for (const [k, v] of Object.entries(REFUSAL_HEADERS))
+    assert.equal(r.headers[k], v, `${what} ${k}`);
+}
+
 /** The requests a foreign Origin or Host must never let through: one per dispatch branch. */
 const GUARDED = /** @type {const} */ ([
   ["POST", "/api/post"],
@@ -246,23 +260,25 @@ const GUARDED = /** @type {const} */ ([
   ["GET", "/index.html"],
 ]);
 
-test("#89 a foreign Origin on every non-status route: 403, handler never called", async () => {
+test("#89 a foreign Origin on every non-status route: 403 with the security headers, handler never called", async () => {
   const host = `127.0.0.1:${port}`;
   const before = calls.length;
   for (const [method, path] of GUARDED) {
     const r = await rawRequest(path, host, method, { origin: "http://evil.example" });
     assert.equal(r.status, 403, `${method} ${path}`);
     assert.deepEqual(JSON.parse(r.body), { error: "forbidden origin" }, `${method} ${path}`);
+    assertRefusalHeaders(r, `${method} ${path}`);
   }
   assert.equal(calls.length, before);
 });
 
-test("#89 a foreign Host on every non-status route: 403, handler never called", async () => {
+test("#89 a foreign Host on every non-status route: 403 with the security headers, handler never called", async () => {
   const before = calls.length;
   for (const [method, path] of GUARDED) {
     const r = await rawRequest(path, `evil.example:${port}`, method);
     assert.equal(r.status, 403, `${method} ${path}`);
     assert.deepEqual(JSON.parse(r.body), { error: "forbidden host" }, `${method} ${path}`);
+    assertRefusalHeaders(r, `${method} ${path}`);
   }
   assert.equal(calls.length, before);
 });

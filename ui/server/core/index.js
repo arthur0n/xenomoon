@@ -22,6 +22,9 @@ import { writeTranscript } from "../features/transcripts/transcript-write.js";
 import { readTasks, reapHandoffs } from "../features/tasks/tasks-store.js";
 import { serveStatic } from "./http/static.js";
 import { makeRequestHandler } from "./http/request-handler.js";
+import { makeAppPage } from "./http/app-page.js";
+import { ensureAppBuilt } from "./app-build.js";
+import { makeAppBuildState } from "./app-build-state.js";
 import { currentStatus } from "./http/status.js";
 import { makeStatusStream } from "./http/status-stream.js";
 import { attachSessionUpgrade } from "./http/upgrade.js";
@@ -302,6 +305,9 @@ function handleRestartPost(_req, res) {
   }, 150);
 }
 
+// The React page builds in the background once listening; /app/ shows its state meanwhile.
+const appBuild = makeAppBuildState({ ensureBuilt: () => ensureAppBuilt() });
+
 const statusStream = makeStatusStream({ payload: currentStatus, subscribe: onStatusChange });
 
 const server = http.createServer(
@@ -311,6 +317,7 @@ const server = http.createServer(
     deleteSession,
     handleAgentApi,
     serveStatic,
+    appPage: makeAppPage({ state: appBuild.state }),
     status: {
       path: "/api/status",
       payload: currentStatus,
@@ -361,6 +368,8 @@ wss.on("close", () => {
 /** What runs once the server is actually listening. */
 function onListening() {
   console.log(`UI on http://localhost:${PORT} — project: ${PROJECT_DIR}`);
+  // Not awaited and never rejects: a slow or failed build leaves / working.
+  void appBuild.start();
   // Boot-time cleanup: clear last session's transient builder handoff files (all consumed
   // by now). Deterministic, stateless — see reapHandoffs / the Handoffs orchestrator rule.
   reapHandoffs();

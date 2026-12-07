@@ -71,7 +71,8 @@
     "react-dom": "19.3.1",
     "typescript": "6.0.3",
     "typescript-eslint": "8.74.0",
-    "vite": "8.4.1"
+    "vite": "8.4.1",
+    "zustand": "5.1.0"
   },
   "versionsResearched": {
     "2026-12-07": [
@@ -93,7 +94,8 @@
       "vite",
       "@vitejs/plugin-react",
       "@types/react",
-      "@types/react-dom"
+      "@types/react-dom",
+      "zustand"
     ],
     "2026-11-30": [
       "@anthropic-ai/claude-agent-sdk",

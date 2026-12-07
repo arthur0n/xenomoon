@@ -2,6 +2,7 @@
 // server: index.js listens at import, so nothing inside it is importable. Route tables and
 // handlers come in as deps; this file owns only the dispatch order.
 import { corsOrigin, isLocalHost, requestRefusal } from "./cors.js";
+import { BASE_HEADERS } from "./page-file.js";
 import { redactFor } from "./status-redact.js";
 
 /** @typedef {import("node:http").IncomingMessage} Req */
@@ -12,6 +13,7 @@ import { redactFor } from "./status-redact.js";
  *   deleteSession: (id: string) => boolean,
  *   handleAgentApi: (req: Req, res: Res, url: string) => void,
  *   serveStatic: (req: Req, res: Res) => void,
+ *   appPage: (req: Req, res: Res, pathname: string) => boolean,
  *   status: {
  *     path: string,
  *     payload: () => unknown,
@@ -65,7 +67,7 @@ function routeStatus(req, res, status, pathname) {
 function refuseForeign(req, res) {
   const refusal = requestRefusal(req.headers);
   if (refusal === null) return false;
-  res.writeHead(403, { "content-type": "application/json" });
+  res.writeHead(403, { "content-type": "application/json", ...BASE_HEADERS });
   res.end(JSON.stringify({ error: refusal }));
   return true;
 }
@@ -78,6 +80,8 @@ export function makeRequestHandler(deps) {
     const pathname = url.split("?")[0] ?? "";
     if (routeStatus(req, res, deps.status, pathname)) return;
     if (refuseForeign(req, res)) return;
+    // The React page's /app/ rule (#127): before every table, so /app/… never reaches serveStatic.
+    if (deps.appPage(req, res, pathname)) return;
     const getRoute = deps.getRoutes[pathname];
     if (getRoute && req.method === "GET") {
       res.writeHead(200, { "content-type": "application/json" });

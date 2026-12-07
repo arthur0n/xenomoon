@@ -27,7 +27,7 @@ graphify-out/
 
 # Hub page build output (npm run build:hub, Vite) — derived, rebuilt on each install.
 ui/app/dist/
-# Its build-at-start temporary folders and lock (ui/server/features/hub/build.js).
+# Its build-at-start temporary folders and lock (ui/server/core/app-build.js).
 ui/app/.build*
 
 # Detached `npm run start:bg` process records (PID + log per game) — runtime, machine-local.

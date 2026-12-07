@@ -5,8 +5,8 @@
 // read or drive the hub. Ids resolve only through load().rows. Status and stream read one feed.
 import http from "node:http";
 import { makeStatusStream } from "../../core/http/status-stream.js";
-import { hubPaths } from "./build.js";
-import { sendPageFile } from "./page.js";
+import { appPaths } from "../../core/app-build.js";
+import { sendPageFile } from "../../core/http/page-file.js";
 import { makeWatcher } from "./watcher.js";
 
 /** @typedef {import("./rows.js").HubRow} HubRow */
@@ -218,7 +218,7 @@ async function sendGet(deps, req, res, pathname) {
     return;
   }
   if (!pathname.startsWith("/api/")) {
-    await sendPageFile(res, deps.distDir ?? hubPaths().distDir, pathname);
+    await sendPageFile(res, deps.distDir ?? appPaths().distDir, pathname);
     return;
   }
   if (pathname === PING_PATH) {

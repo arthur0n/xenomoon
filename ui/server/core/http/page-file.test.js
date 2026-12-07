@@ -7,11 +7,16 @@ import http from "node:http";
 import fs from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { makeHubFeed, makeHubHandler, makeHubStream, startHubServer } from "./server.js";
-import { RECORD_NAME } from "./build.js";
-import { pageSegments } from "./page.js";
+import {
+  makeHubFeed,
+  makeHubHandler,
+  makeHubStream,
+  startHubServer,
+} from "../../features/hub/server.js";
+import { RECORD_NAME } from "../app-build.js";
+import { pageSegments } from "./page-file.js";
 import { runHub } from "../../cli/hub.js";
-import { withDeadline } from "../../core/http/test-deadline.js";
+import { withDeadline } from "./test-deadline.js";
 
 const ROOT = fs.mkdtempSync(path.join(tmpdir(), "hub-page-"));
 const DIST = path.join(ROOT, "dist");
@@ -116,6 +121,12 @@ test("each asset type answers its content type with nosniff and no no-cache", as
     assert.equal(r.headers["x-content-type-options"], "nosniff", rel);
     assert.equal(r.headers["cache-control"], undefined, rel);
   }
+});
+
+test("any .html file, not only index.html, answers no-cache", async () => {
+  fs.writeFileSync(path.join(DIST, "project.html"), "<title>project</title>");
+  const r = await get("/project.html");
+  assert.deepEqual([r.status, r.headers["cache-control"]], [200, "no-cache"]);
 });
 
 test("/, an asset and a 404 refuse to be framed (X-Frame-Options and frame-ancestors)", async () => {

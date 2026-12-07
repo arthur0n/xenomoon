@@ -1,12 +1,14 @@
 // The project page's shell with the regions, ids and classes of ui/index.html: the top bar (side
-// panel toggle, brand, approvals pill, session status), the body grid (side panel, chat) and the
-// small-screen scrim. Panel state lives in usePanels (body classes drive the grid); the activity
-// panel is not built yet and stays collapsed. The composer comes in as `composer`.
+// panel toggle, brand, approvals pill, session status, activity toggle), the body grid (side
+// panel, chat, activity panel) and the small-screen scrim. Panel state lives in usePanels (body
+// classes drive the grid). The composer comes in as `composer`.
 import { useState } from "react";
-import { panelButton } from "../../core/panel-prefs.js";
+import { PANELS, panelButton } from "../../core/panel-prefs.js";
 import { useStore } from "../../core/store.js";
+import RunningStrip from "../../features/activity/RunningStrip.jsx";
 import ApprovalsPill from "../../features/approvals/ApprovalsPill.jsx";
 import ChatList from "../../features/chat/ChatList.jsx";
+import ActivityPanel from "./ActivityPanel.jsx";
 import Sidebar from "./Sidebar.jsx";
 import usePanels from "./usePanels.js";
 
@@ -44,17 +46,20 @@ function SessionStatus() {
   );
 }
 
-/** The topbar side panel toggle (index.html:20-29), painted as resize.js:57-64 does.
- * @param {{ collapsed: boolean, onToggle: () => void }} props */
-function SidebarToggle({ collapsed, onToggle }) {
-  const b = panelButton("sidebar", collapsed);
+const TOGGLE_LABEL = { sidebar: "Toggle side panel", activity: "Toggle activity panel" };
+
+/** A topbar panel toggle (index.html:20-29 and 89-97), painted as resize.js:57-64 does.
+ * @param {{ name: import("../../core/panel-prefs.js").PanelName, collapsed: boolean,
+ * onToggle: () => void }} props */
+function PanelToggle({ name, collapsed, onToggle }) {
+  const b = panelButton(name, collapsed);
   return (
     <button
       className="rail-toggle"
-      id="sidebar-toggle"
+      id={PANELS[name].btnId}
       type="button"
       title={b.title}
-      aria-label="Toggle side panel"
+      aria-label={TOGGLE_LABEL[name]}
       aria-expanded={b.ariaExpanded}
       onClick={onToggle}
     >
@@ -68,23 +73,26 @@ function SidebarToggle({ collapsed, onToggle }) {
  * the cards answer through; `composer`: the composer zone; `initialPanels`: the start state main.jsx
  * already put on body */
 export default function App({ send, composer = null, initialPanels }) {
-  const { panels, toggleSidebar, tapScrim } = usePanels(initialPanels);
+  const { panels, toggleSidebar, toggleActivity, tapScrim } = usePanels(initialPanels);
   return (
     <div className="app">
       <header className="topbar">
-        <SidebarToggle collapsed={panels.sidebar} onToggle={toggleSidebar} />
+        <PanelToggle name="sidebar" collapsed={panels.sidebar} onToggle={toggleSidebar} />
         <Brand />
         <div className="topbar-right">
           <ApprovalsPill />
           <SessionStatus />
+          <PanelToggle name="activity" collapsed={panels.activity} onToggle={toggleActivity} />
         </div>
       </header>
       <div className="app-body">
         <Sidebar send={send} />
         <main className="main">
           <ChatList send={send} />
+          <RunningStrip send={send} />
           {composer}
         </main>
+        <ActivityPanel send={send} />
       </div>
       {/* Shown by agent-ui.css on small screens while a drawer is open (= scrimShown). */}
       <div className="scrim" id="scrim" aria-hidden="true" onClick={tapScrim} />

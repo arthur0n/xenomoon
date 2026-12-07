@@ -8,6 +8,7 @@ import { createRoot } from "react-dom/client";
 import "../../../../agent-ui.css";
 import { appStore } from "../../core/store.js";
 import { makeConnection } from "../../core/connection.js";
+import { projectInfo } from "../../core/project-info.js";
 import Composer from "../../features/chat/Composer.jsx";
 import App from "./App.jsx";
 import { applyPanelClasses, readStartPanels } from "./usePanels.js";
@@ -15,8 +16,8 @@ import { applyPanelClasses, readStartPanels } from "./usePanels.js";
 const root = document.getElementById("root");
 if (!root) throw new Error("project: #root is missing from ui/app/project.html");
 
-// Start panel state (stored choice, else the window's default; activity forced collapsed) put on
-// body once before mount, so the first paint already has the right grid; App starts from the same
+// Start panel state (stored choice, else the window's default) with both classes put on body once
+// before mount, so the first paint already has the right grid; App starts from the same
 // object and its effect keeps body in step afterwards.
 const startPanels = readStartPanels();
 applyPanelClasses(document.body, startPanels);
@@ -28,6 +29,8 @@ const connection = makeConnection({
   WebSocket,
 });
 connection.start();
+// The project folder (for shortened paths), fetched once; a failure only leaves paths in full.
+void projectInfo.load();
 
 createRoot(root).render(
   <StrictMode>

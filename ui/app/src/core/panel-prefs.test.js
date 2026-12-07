@@ -95,6 +95,28 @@ void test("startState default, activity panel: collapsed at 720, open at 721", (
   assert.equal(startState(s, { portrait: false, width: 721 }).activity, false);
 });
 
+void test("startState small screen, both stored open: the side panel wins, activity starts collapsed", () => {
+  const s = fakeStorage({ [SB]: "0", [AC]: "0" });
+  assert.deepEqual(startState(s, { portrait: true, width: 400 }), {
+    sidebar: false,
+    activity: true,
+  });
+});
+
+void test("startState wide screen, both stored open: both start open", () => {
+  const s = fakeStorage({ [SB]: "0", [AC]: "0" });
+  assert.deepEqual(startState(s, { portrait: false, width: 1400 }), {
+    sidebar: false,
+    activity: false,
+  });
+});
+
+void test("startState small-screen rule writes nothing: the stored desktop choice survives", () => {
+  const s = fakeStorage({ [SB]: "0", [AC]: "0" });
+  startState(s, { portrait: true, width: 400 });
+  assert.deepEqual(Object.fromEntries(s.map), { [SB]: "0", [AC]: "0" });
+});
+
 void test("togglePanel small screen: opening one closes the other, both persisted", () => {
   const s = fakeStorage();
   const r = togglePanel({ sidebar: true, activity: false }, "sidebar", 720);

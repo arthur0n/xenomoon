@@ -72,13 +72,15 @@ export function persistPanels(storage, state, names) {
   for (const n of names) writePanelPref(storage, n, state[n]);
 }
 
-/** Start state: stored choice, else the old default (resize.js:79-81, 104).
+/** Start state: stored choice, else the old default (resize.js:79-81, 104). On a small screen the
+ * panels are overlapping drawers, so when both would start open the activity panel starts collapsed
+ * (the side panel wins). Nothing is written: a desktop's stored choice survives. resize.js:104 does
+ * not do this; it opens both drawers at once.
  * @param {PrefStorage} storage @param {{ portrait: boolean, width: number }} view @returns {PanelState} */
 export function startState(storage, { portrait, width }) {
-  return {
-    sidebar: readPanelPref(storage, "sidebar") ?? (portrait || width < NARROW_BELOW),
-    activity: readPanelPref(storage, "activity") ?? isSmall(width),
-  };
+  const sidebar = readPanelPref(storage, "sidebar") ?? (portrait || width < NARROW_BELOW);
+  const activity = readPanelPref(storage, "activity") ?? isSmall(width);
+  return { sidebar, activity: activity || (isSmall(width) && !sidebar) };
 }
 
 /** A button press (resize.js:107-113): flip the pressed panel and persist it; opening one on a

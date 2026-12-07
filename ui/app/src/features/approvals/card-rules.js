@@ -9,12 +9,53 @@ import { VERB_KIND, stripEnvPrefix } from "../../../../client/core/format.js";
 /** @typedef {string | boolean | string[]} FieldDraft - checkbox: boolean; select/multiselect: picks; else text */
 /** @typedef {string | number | boolean | string[]} FieldValue */
 
-/** Same as `shorten` at ui/client/features/activity/activity-log.js:95, which lives in a DOM
- * module and reads `view.projectDir`; here the project dir is a parameter. Remove the copy with
- * the old client.
+/** A code point that clearly ends a path: whitespace or a shell/punctuation separator. */
+const SEPARATOR = /^[\s"'`:;,()|&<>=[\]{}]$/u;
+
+/** Start/end of text (undefined) or a separator; anything else may continue a name.
+ * @param {string | undefined} c one whole code point @returns {boolean} */
+const isSeparator = (c) => c === undefined || SEPARATOR.test(c);
+
+/** The whole code point ending just before `i` (a surrogate pair is one).
+ * @param {string} t @param {number} i @returns {string | undefined} */
+function codePointBefore(t, i) {
+  if (i === 0) return undefined;
+  const low = t.charCodeAt(i - 1);
+  const pair = low >= 0xdc00 && low <= 0xdfff && i >= 2 && t.charCodeAt(i - 2) >= 0xd800;
+  return pair && t.charCodeAt(i - 2) <= 0xdbff ? t.slice(i - 2, i) : t[i - 1];
+}
+
+/** The whole code point starting at `i`. @param {string} t @param {number} i
+ * @returns {string | undefined} */
+const codePointAt = (t, i) =>
+  i < t.length ? String.fromCodePoint(/** @type {number} */ (t.codePointAt(i))) : undefined;
+
+/** The project folder cut out of a text, only where it is clearly the whole path. Rule: the
+ * folder is cut only when the code point before it is start of text, whitespace or a separator,
+ * and the one after is end of text, whitespace, a separator (→ ".") or `/` (`<dir>/` → "").
+ * Anything else (letters of any script, digits, marks, emoji, `-_.~+@%\*?$`) keeps the text in
+ * full. A trailing `/` on the folder is ignored; the folder `/` shortens nothing.
  * @param {string | undefined} t @param {string | undefined} projectDir @returns {string} */
-export const shortenPath = (t, projectDir) =>
-  projectDir && t ? t.replaceAll(projectDir + "/", "").replaceAll(projectDir, ".") : (t ?? "");
+export function shortenPath(t, projectDir) {
+  const dir = projectDir?.replace(/\/+$/, "");
+  if (!dir || !t) return t ?? "";
+  let out = "";
+  let from = 0;
+  for (let at = t.indexOf(dir); at !== -1; ) {
+    const end = at + dir.length;
+    const next = codePointAt(t, end);
+    const leftOk = isSeparator(codePointBefore(t, at));
+    if (leftOk && next === "/") {
+      out += t.slice(from, at);
+      from = end + 1;
+    } else if (leftOk && isSeparator(next)) {
+      out += t.slice(from, at) + ".";
+      from = end;
+    }
+    at = t.indexOf(dir, Math.max(from, at + 1));
+  }
+  return out + t.slice(from);
+}
 
 /** The command line and verb-pill kind of a permission card (approvals.js:90-100).
  * @param {string} toolName @param {ToolInput | undefined} input @param {string} [projectDir]
@@ -24,6 +65,19 @@ export function permissionView(toolName, input, projectDir) {
     ? stripEnvPrefix(input.command)
     : (input?.file_path ?? JSON.stringify(input ?? {}).slice(0, 200));
   return { cmd: shortenPath(raw, projectDir), kind: VERB_KIND[toolName] ?? "task" };
+}
+
+/** The text of a pointer mini in the right panel (ask: approvals.js:219; form and design:
+ * form.js:150 with the mini title of form.js:128 and design.js:241). A permission mini has none.
+ * @param {import("../../../../client/core/store.js").Approval} a @returns {string} */
+export function miniText(a) {
+  if (a.kind === "ask") return `❓ ${a.questions?.[0]?.question?.slice(0, 60) ?? "question"}`;
+  if (a.kind === "form") return `📋 ${(a.form?.title ?? "form").slice(0, 60)}`;
+  if (a.kind === "design") {
+    const d = a.design;
+    return `📋 ${(d ? `#${d.issue} · ${d.title}` : "design").slice(0, 60)}`;
+  }
+  return "";
 }
 
 /** An ask option's label, string or `{label}` (approvals.js:168).

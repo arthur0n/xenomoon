@@ -2,7 +2,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FIX_LIMIT } from "./flow-machine.js";
 import { FLOW_VERSION, setFlow } from "./flow-task.js";
-import { answerFindings, approve, checkDesign, markSlice, saveAttack } from "./design-record.js";
+import {
+  ackNoneKept,
+  answerFindings,
+  approve,
+  checkDesign,
+  dropFinding,
+  markSlice,
+  saveAttack,
+} from "./design-record.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
@@ -107,6 +115,23 @@ test("design → plan is allowed: attack with no findings, all findings left, or
   allowedPlan(approved(changed, T(4)));
 });
 
+test("design → plan with every finding dropped needs the owner's OK of the 0-kept screen; with one kept it needs that answer, not the OK", () => {
+  const base = attacked(approved(atDesign(), T(1)), [F1, { ...F1, id: "F2", kind: "tech" }], T(2));
+  const drop = (/** @type {FlowState} */ s, /** @type {string} */ id) => {
+    const r = dropFinding(s, { id, why: "settled", by: "senior-analyst" }, T(3));
+    assert.ok(r.state, r.error);
+    return r.state;
+  };
+  const one = drop(base, "F1");
+  refusedPlan(one, /finding F2 has no answer/);
+  allowedPlan(answered(one, { F2: "leave" }, T(4)));
+  const all = drop(one, "F2");
+  refusedPlan(all, /every finding \(2\) was dropped/);
+  const ok = ackNoneKept(all, T(5));
+  assert.ok(ok.state, ok.error);
+  allowedPlan(ok.state);
+});
+
 /** A marked flow with a full record, at `at` (a later step), ready to return to Design. @param {Partial<FlowState>} over @returns {FlowState} */
 const withRecord = (over) => ({
   ...answered(attacked(approved(atDesign(), T(1)), [F1], T(2)), { F1: "leave" }, T(3)),
@@ -114,34 +139,55 @@ const withRecord = (over) => ({
 });
 
 /** @param {FlowState} before @param {FlowState | undefined} after */
-function dropsApproval(before, after) {
+function dropsRecord(before, after) {
+  assert.ok(before.design && before.attack, "the record to drop is there before the return");
   assert.equal(after?.at, "design");
   assert.equal("design" in (after ?? {}), false);
-  assert.deepEqual(after?.attack, before.attack);
+  assert.equal("attack" in (after ?? {}), false);
   assert.equal(after?.fix, before.fix);
   assert.equal(after?.triage, before.triage);
+  const back = /** @type {FlowState} */ (after);
   // Until a new approval the way to Plan stays shut.
-  const list = listOf(/** @type {FlowState} */ (after));
-  const r = setFlow(list, { issue: 84, to: "plan" }, T(9));
-  assert.match(r.error ?? "", /has not approved the Design/);
-  assert.equal(r.list, list);
-  // A new approval opens it again (the kept attack is answered).
-  allowedPlan(approved(/** @type {FlowState} */ (after), T(5)));
+  refusedPlan(back, /has not approved the Design/);
+  // A new approval alone is not enough: the old attack is gone, a new one must run.
+  const reapproved = approved(back, T(5));
+  refusedPlan(reapproved, /was not attacked/);
+  // The new attack is accepted (the old one no longer blocks it) and, answered, opens Plan.
+  allowedPlan(answered(attacked(reapproved, [F1], T(6)), { F1: "leave" }, T(7)));
 }
 
-test("fix → design (redesign, round 3) drops the approval and keeps the attack and counters", () => {
+test("fix → design (redesign, round 3) drops the approval and the attack, keeps the counters", () => {
   const before = withRecord({ at: "fix", fix: FIX_LIMIT, triage: 1 });
   const r = setFlow(listOf(before), { issue: 84, to: "design" }, T(9));
   assert.equal(r.error, undefined);
-  dropsApproval(before, r.list[0]?.flow);
+  dropsRecord(before, r.list[0]?.flow);
   assert.equal(r.list[0]?.flow?.redesigned, true);
 });
 
-test("waiting-owner entered from build → design drops the approval the same way", () => {
+test("waiting-owner entered from build → design drops the approval and the attack the same way", () => {
   const before = withRecord({ at: "waiting-owner", from: "build", fix: 2, triage: 1 });
   const r = setFlow(listOf(before), { issue: 84, to: "design" }, T(9));
   assert.equal(r.error, undefined);
-  dropsApproval(before, r.list[0]?.flow);
+  dropsRecord(before, r.list[0]?.flow);
+});
+
+test("plan → waiting-owner → design (the owner's word) drops the approval and the attack the same way", () => {
+  const before = withRecord({ at: "plan", fix: 0, triage: 1 });
+  const wait = setFlow(listOf(before), { issue: 84, to: "waiting-owner" }, T(8));
+  assert.equal(wait.error, undefined);
+  assert.equal(wait.list[0]?.flow?.from, "plan");
+  assert.deepEqual(wait.list[0]?.flow?.attack, before.attack, "waiting alone keeps the record");
+  const r = setFlow(wait.list, { issue: 84, to: "design" }, T(9));
+  assert.equal(r.error, undefined);
+  dropsRecord(before, r.list[0]?.flow);
+});
+
+test("plan → design directly stays refused, naming the allowed moves", () => {
+  const list = listOf(withRecord({ at: "plan" }));
+  const r = setFlow(list, { issue: 84, to: "design" }, T(9));
+  assert.match(r.error ?? "", /refused/);
+  assert.match(r.error ?? "", /Allowed: build, waiting-owner/);
+  assert.equal(r.list, list);
 });
 
 test("waiting-owner entered from design → design leaves the record untouched", () => {
@@ -151,25 +197,45 @@ test("waiting-owner entered from design → design leaves the record untouched",
   assert.equal(r.list[0]?.flow?.at, "design");
   assert.deepEqual(r.list[0]?.flow?.design, before.design);
   assert.deepEqual(r.list[0]?.flow?.attack, before.attack);
+  // No return: the saved attack stays, and a second attack on it is refused.
+  const again = saveAttack(/** @type {FlowState} */ (r.list[0]?.flow), [], T(10));
+  assert.equal(again.state, undefined);
+  assert.match(again.error ?? "", /#84 was already attacked \(1 finding\)/);
 });
 
-test("a task without v: design → plan needs no record, and a return to design keeps its fields", () => {
+test("contract → design changes nothing on the record", () => {
+  const before = withRecord({ at: "contract" });
+  const r = setFlow(listOf(before), { issue: 84, to: "design" }, T(9));
+  assert.equal(r.error, undefined);
+  assert.deepEqual(r.list[0]?.flow?.design, before.design);
+  assert.deepEqual(r.list[0]?.flow?.attack, before.attack);
+});
+
+test("a task without v: design → plan needs no record, and a return to design drops the approval and the attack", () => {
   const { v: _v, ...old } = atDesign();
   const r = setFlow(listOf(old), { issue: 84, to: "plan" }, T(9));
   assert.equal(r.error, undefined);
   assert.equal(r.list[0]?.flow?.at, "plan");
   assert.ok(!("v" in (r.list[0]?.flow ?? {})));
-  // The same return paths that drop the record on a marked task leave it whole here.
+  // The same return paths that drop the record on a marked task drop it here too, and the
+  // task stays unmarked (no version-gated check is enrolled).
   for (const over of [
     { at: "fix", fix: FIX_LIMIT },
     { at: "waiting-owner", from: "build" },
+    { at: "waiting-owner", from: "plan" },
   ]) {
     const { v: _w, ...rec } = withRecord(over);
+    assert.ok(rec.design && rec.attack, over.at);
     const back = setFlow(listOf(rec), { issue: 84, to: "design" }, T(9));
     assert.equal(back.error, undefined, over.at);
-    assert.equal(back.list[0]?.flow?.at, "design");
-    assert.deepEqual(back.list[0]?.flow?.design, rec.design, over.at);
-    assert.deepEqual(back.list[0]?.flow?.attack, rec.attack, over.at);
+    const flow = back.list[0]?.flow;
+    assert.equal(flow?.at, "design");
+    assert.equal("design" in (flow ?? {}), false, `${over.at} ${over.from ?? ""}`);
+    assert.equal("attack" in (flow ?? {}), false, `${over.at} ${over.from ?? ""}`);
+    assert.equal("v" in (flow ?? {}), false);
+    // Still unmarked: design → plan needs no record.
+    const on = setFlow(back.list, { issue: 84, to: "plan" }, T(10));
+    assert.equal(on.error, undefined, over.at);
   }
 });
 

@@ -28,6 +28,11 @@ const TWO =
   'Checked every claim in the design.\n\n## [P0] Approval is stored before the owner answers\n- where: a.js:1\n- what: w\n- why: y\n- fix: f\n\n## [P2] Slice numbers are not checked\n- where: design: "x"\n- what: w\n- why: y\n- fix: f\n\nTOTAL: 2 findings (1 P0, 0 P1, 1 P2, 0 P3)\n';
 const ZERO =
   "Nothing found: I checked every claim the design makes.\n\nTOTAL: 0 findings (0 P0, 0 P1, 0 P2, 0 P3)\n";
+/** Three findings marked by side: F1 tech, F2 business, F3 tech. */
+const MIXED =
+  '## [P1][tech] Cache has no bound\n- where: design: "cache"\n\n## [P2][business] Refund rule missing?\n- where: design: "refund"\n\n## [P3][tech] Log line unclear\n- where: a.js:2\n\nTOTAL: 3 findings (0 P0, 1 P1, 1 P2, 1 P3)\n';
+const ONLY_BUSINESS =
+  '## [P2][business] Who approves a refund?\n- where: design: "refund"\n\nTOTAL: 1 findings (0 P0, 0 P1, 1 P2, 0 P3)\n';
 const BAD = TWO.split("\n\n## [P2]")[0] + "\n\nTOTAL: 3 findings (1 P0, 1 P1, 1 P2, 0 P3)\n";
 
 /** Install the stub: it counts its spawns in SPAWNS and prints the payload. One spawn per run.
@@ -81,6 +86,7 @@ async function codex(input) {
       design: undefined,
       only: undefined,
       issue: undefined,
+      businessRules: undefined,
       ...input,
     },
     {},
@@ -208,6 +214,7 @@ test("after the run: zero findings saves an empty attack, not 'not saved'", asyn
   const out = await codex(ATTACK);
   assert.match(out, /saved for #84: 0 findings/);
   assert.doesNotMatch(out, /NOT saved/);
+  assert.doesNotMatch(out, /Dispatch|senior-analyst|product-owner|op "drop"/, "no dispatch line");
   assert.deepEqual(flowOf()?.attack?.findings, []);
 });
 
@@ -231,22 +238,69 @@ test("after the run: a degraded run (non-zero exit) saves nothing and says NOT s
   assert.equal(flowOf()?.attack, undefined);
 });
 
-test("nothing else changes: a design attack without issue has no note and leaves the file alone", async () => {
-  const none = await codex({ kind: "adversarial-review", design: "the design" });
-  assert.doesNotMatch(none, /saved for|NOT saved/);
+/** The refusal of a design attack without issue: it names what to pass. */
+const NEEDS_ISSUE =
+  /^a design attack needs issue: pass issue:<N> of an issue at Design with an approved Design; /;
+
+test("before the run: a design attack without issue is refused, naming what to pass", async () => {
+  await assertRefused({ kind: "adversarial-review", design: "the design" }, NEEDS_ISSUE);
   assert.equal(existsSync(TASKS), false, "the tasks file was not created");
+});
+
+test("before the run: without issue it is refused even when an issue has an approved Design", async () => {
   await flow(84, "design");
   approveDesign(84);
-  const before = readFileSync(TASKS, "utf8");
-  const again = await codex({ kind: "adversarial-review", design: "the design" });
-  assert.doesNotMatch(again, /saved for|NOT saved/);
-  assert.equal(readFileSync(TASKS, "utf8"), before);
+  await assertRefused({ kind: "adversarial-review", design: "the design" }, NEEDS_ISSUE);
+  await assertRefused(
+    { kind: "adversarial-review", design: "the design", issue: " " },
+    NEEDS_ISSUE,
+  );
+  assert.equal(flowOf()?.attack, undefined, "nothing saved");
 });
 
 test("nothing else changes: kind review without issue is unaffected", async () => {
   const out = await codex({ kind: "review" });
-  assert.doesNotMatch(out, /saved for|NOT saved/);
+  assert.doesNotMatch(out, /saved for|NOT saved|needs issue/);
+  assert.equal(spawns(), 1, "the review ran");
   assert.equal(existsSync(TASKS), false);
+});
+
+// ── the reply names the two dispatches (#123, Tech design line 4) ─────────────────────────────
+const TECH_LINE =
+  /^- tech findings (.+) → the senior-analyst: keep or drop each of them with mcp__ui__design, op "drop"/m;
+const BUSINESS_LINE =
+  /^- business findings (.+) → the product-owner: keep or drop each of them with mcp__ui__design, op "drop"/m;
+
+/** A design attack on #84 at Design with an approved Design, the stub printing `raw`.
+ * @param {string} raw */
+async function attackWith(raw) {
+  installStub(raw);
+  await flow(84, "design");
+  approveDesign(84);
+  return codex(ATTACK);
+}
+
+test("after the run: the reply lists the ids per side and names both dispatches, started together", async () => {
+  const out = await attackWith(MIXED);
+  assert.match(out, /^saved for #84: 3 findings \(0 P0, 1 P1, 1 P2, 1 P3\)\.$/m);
+  assert.match(out, /^tech: F1, F3 · business: F2$/m);
+  assert.match(out, /all started at the same time by the orchestrator/);
+  assert.equal(TECH_LINE.exec(out)?.[1], "F1, F3");
+  assert.equal(BUSINESS_LINE.exec(out)?.[1], "F2");
+});
+
+test("after the run: only tech findings (no mark counts as tech) → no product-owner line", async () => {
+  const out = await attackWith(TWO);
+  assert.match(out, /^tech: F1, F2$/m);
+  assert.equal(TECH_LINE.exec(out)?.[1], "F1, F2");
+  assert.doesNotMatch(out, /business|product-owner/);
+});
+
+test("after the run: only business findings → no senior-analyst line", async () => {
+  const out = await attackWith(ONLY_BUSINESS);
+  assert.match(out, /^business: F1$/m);
+  assert.equal(BUSINESS_LINE.exec(out)?.[1], "F1");
+  assert.doesNotMatch(out, /tech|senior-analyst/);
 });
 
 test("saveDesignAttack: an issue that left Design after the check saves nothing and the note carries the error", async () => {

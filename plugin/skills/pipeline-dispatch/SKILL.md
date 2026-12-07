@@ -35,8 +35,8 @@ Checklists are under `plugin/docs/flow/`.
 | Publish   | `senior-analyst`                                          | `publish.md`   | `push-method`                        |
 | Proof     | `uat-runner`                                              | `proof.md`     | the pack's UAT lane                  |
 
-You dispatch the Design step in the foreground, as the `product-owner`: you only start it and move
-the issue on.
+You dispatch the Design step's `senior-analyst` in the foreground: it writes the design, gets the
+owner's approval and ends. Then you run the attack on the design (below) and move the issue on.
 
 One builder at a time per worktree. Different issues build in parallel, each in its own worktree.
 Several issues in one request: see "Several issues at once" in `plugin/docs/flow/README.md`; the
@@ -70,10 +70,12 @@ which was reviewed).
   domain's usual suspects) as `focus`. It is the only kind that enumerates every finding.
 - **The re-check after a fix** → `kind:"audit"` with `only`: the open findings, the fix and the
   callers of what it changed. `only` is a restrictive scope: nothing outside it is read or reported.
-- **The attack on the design** → the Design agent (`senior-analyst`, foreground) runs it itself
-  with `kind:"adversarial-review"`, `design`: the text of the approved design, and `issue`: the
-  number of the issue, so the tool saves the findings for the second screen. No file in the tree is
-  needed. You do not run it and you do not show the Design screens (`design.md`).
+- **The attack on the design** → you run it after the owner approved the design, with
+  `kind:"adversarial-review"`, `design`: the text of the approved design, `issue`: the number of
+  the issue (refused without it), and `businessRules`: the contract's `Business rules:` line or the
+  project's documentation. The reply lists the finding ids per side: start the `senior-analyst`
+  (tech) and the `product-owner` (business) at the same time, then show the owner the kept
+  findings (`design.md`).
 - `kind:"review"` ignores `focus`: not used by the flow.
 
 **Receipts.** One that opens `PARTIAL —` is not a verdict yet: dispatch `xenomoon:handoff-summarizer`

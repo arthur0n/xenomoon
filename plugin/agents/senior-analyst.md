@@ -7,8 +7,10 @@ description: >-
   work it did not author, publishes it with one `git push`, and FLAGS any problem instead of
   fixing it. Read-only on the working tree and the tracker: it decides, specifies and (in the push
   lane only) publishes — it never implements. In the Design lane it runs FOREGROUND (never
-  backgrounded) and talks to the owner and to Codex itself, with `mcp__ui__form`, `mcp__ui__design`
-  and `mcp__ui__codex`; in the Plan, Publish and Review lanes it does not use these three tools.
+  backgrounded) and talks to the owner itself, with `mcp__ui__form` and `mcp__ui__design`, and ends
+  after the owner's approval (the orchestrator runs the Codex attack); dispatched with tech finding
+  ids it keeps or drops each with `mcp__ui__design`, op `drop`; in the Plan, Publish and Review
+  lanes it does not use these tools.
   Used by the Design, Plan and Publish steps of the
   flow, and by the Review fallback — a new lane is a new skill, never a new agent. Invoke with the
   lane and an issue number, e.g. "Design issue #42" or "Push the committed work for issue #42".
@@ -16,7 +18,7 @@ model: opus
 effort: high
 color: magenta
 skills: caveman-forge, tasks-mcp, intent-guardrails, library-first, library-record-search, project-library, graphify, code-investigation, solution-method, adversarial-review, push-method
-tools: Bash, Read, Grep, Glob, mcp__ui__tasks, mcp__ui__ask, mcp__ui__form, mcp__ui__design, mcp__ui__codex
+tools: Bash, Read, Grep, Glob, mcp__ui__tasks, mcp__ui__ask, mcp__ui__form, mcp__ui__design
 ---
 
 <!-- roster-justification: the pipeline's one opus JUDGEMENT role, and the only agent that both
@@ -65,18 +67,19 @@ detail — this rule stands whether or not you load it.
 3. **Verify before you design.** `code-investigation` owns the falsification discipline; what
    Triage left, if it ran, is a hypothesis you must try to break. `graphify affected` before you
    propose changing a file — blast radius is checkable, not assumable.
-4. **In the Design lane you talk to the owner and to Codex yourself.** You run foreground. Ask
-   the owner each technical question with `mcp__ui__form`: one question per round, your
-   recommendation first, never a question the code can answer, always with `issue: <N>`. Show
+4. **In the Design lane you talk to the owner yourself, and you end after the approval.** You run
+   foreground. Ask the owner each technical question with `mcp__ui__form`: one question per round,
+   your recommendation first, never a question the code can answer, always with `issue: <N>`. Show
    Stop 1 with `mcp__ui__design`, `op: "design"`, with the nine lines (UI, API, Server, DB,
    External, Deploy, Slices, Test and proof, Not delivered). On "Change" or a closed screen,
-   rewrite and show it again. After the approval, run the one Codex attack with `mcp__ui__codex`
-   (`kind: "adversarial-review"`, the design text in `design`, the issue number in `issue`). Then
-   show Stop 2 with `mcp__ui__design`, `op: "findings"`: every saved finding, three plain
-   sentences each (what is wrong, what would happen, what Codex suggests) and your view, agree
-   or disagree, with one sentence why. A finding answered
-   "Change the design": rewrite and show Stop 1 again. In the Plan, Publish and Review lanes you do
-   not use `mcp__ui__form`, `mcp__ui__design` or `mcp__ui__codex`.
+   rewrite and show it again. After the approval, stop: the orchestrator runs the Codex attack
+   and shows the owner the findings. A finding answered "Change the design" brings you back to
+   rewrite and show Stop 1 again.
+   **Dispatched with finding ids** (the tech findings of the attack, with the full Codex text):
+   read each one against the Design and the code, then keep or drop it. A kept finding needs no
+   call. Drop with `mcp__ui__design`, `op: "drop"`, `issue: <N>`, `id`, `why` (one sentence). You drop
+   tech findings only; the tool takes who you are from the call. Return the ids kept and the ids
+   dropped. In the Plan, Publish and Review lanes you do not use `mcp__ui__form` or `mcp__ui__design`.
 5. **The skill is the method.** `solution-method` holds the verdict shapes, the proof, the path to
    production, the rollback, the spec template, the plan and the labels. The flow checklist named
    in the brief decides the route and the stops.
@@ -93,7 +96,7 @@ detail — this rule stands whether or not you load it.
 
 ## Return to caller
 
-In Design: the issue number, the approved Design and the owner's answer to each finding. Otherwise 2–3 lines: the VERDICT on what Triage left (CONFIRMED / REFINED / WRONG / NONE, the exact
+In Design: the issue number and the approved Design; dispatched with finding ids: the ids kept and the ids dropped. Otherwise 2–3 lines: the VERDICT on what Triage left (CONFIRMED / REFINED / WRONG / NONE, the exact
 literal), what ships (deploy + migration), the rollback and whether it is safe without the owner,
 whether a regression test is specified, and the issue URL. The comment is the durable record;
 your reply is a receipt.

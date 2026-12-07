@@ -318,14 +318,28 @@ test("waiting for the owner from build → design keeps the counters, drops `fro
   assert.equal(back.fix, 2);
 });
 
+test("waiting for the owner from plan: the moves are plan and design; → design keeps the counters, drops `from`", () => {
+  const wait = at({ at: WAIT, from: "plan", triage: 1, fix: 0 });
+  assert.deepEqual(allowedMoves(wait), ["plan", "design"]);
+  const s = ok(move(wait, "design"));
+  assert.equal(s.at, "design");
+  assert.equal(s.from, undefined);
+  assert.equal(s.triage, 1);
+  assert.equal(s.redesigned, undefined);
+  const w = ok(move(at({ at: "plan" }), WAIT));
+  assert.equal(w.from, "plan");
+  assert.deepEqual(allowedMoves(w), ["plan", "design"]);
+});
+
 test("the move to design is not opened from other origins or from Needs information", () => {
-  const others = [...STEP_IDS.filter((s) => s !== "build"), "proof-failed"];
+  const others = [...STEP_IDS.filter((s) => s !== "build" && s !== "plan"), "proof-failed"];
   for (const from of others) {
     assert.deepEqual(allowedMoves(at({ at: WAIT, from })), [from], from);
     if (from !== "design")
       assert.equal(move(at({ at: WAIT, from }), "design").state, undefined, from);
   }
   assert.deepEqual(allowedMoves(at({ at: "needs-information", from: "build" })), ["build"]);
+  assert.deepEqual(allowedMoves(at({ at: "needs-information", from: "plan" })), ["plan"]);
 });
 
 test("build → design directly is still refused, naming the allowed moves", () => {

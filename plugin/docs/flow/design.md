@@ -1,6 +1,6 @@
 # Design
 
-Agent: `senior-analyst`, foreground only (its questions pause for an answer). It writes the Design, asks the owner, shows both stops and runs the Codex attack itself. Codex attacks it. Job: the technical shape, on the facts of the code.
+Agent: `senior-analyst`, foreground only (its questions pause for an answer). It writes the Design, asks the owner and shows Stop 1, then ends. The orchestrator runs the Codex attack and shows Stop 2. The analyst comes back only to keep or drop its tech findings. Job: the technical shape, on the facts of the code.
 The Design owns: the facts read, the files of the change, the path to production, the technical part of the proof, how it is rolled back, the slices.
 
 ## Do
@@ -48,10 +48,10 @@ The slices are decided here and nowhere else.
 
 ## Stop 1: the owner approves the design
 
-The analyst shows it. The orchestrator only starts the step and moves the issue on. The project's settings cannot approve this stop.
+The analyst shows it and ends after the approval. The orchestrator only starts the step and moves the issue on. The project's settings cannot approve this stop.
 
 - `[code]` Tool `mcp__ui__design`, `op: "design"`, with `issue`, `title`, the eight text lines and the slices. It refuses a Design with a line empty or with no slice, and an issue that is not at Design.
-- `[code]` The design tool allows the main session and the foreground `senior-analyst` only. A background run or another agent is refused.
+- `[code]` The design tool allows the main session and the foreground `senior-analyst` only, except op `drop`, which the `product-owner` and the `senior-analyst` also call, foreground or background, and the `product-owner` calls nothing else (`session-permissions.js:166-190`). Another agent is refused.
 - `[code]` `op: "publish"` stays with the main session.
 - `[code]` One design screen per issue at a time, inside one running server. An answer to a screen older than the record is refused.
 - `[code]` One slice: the owner gives one answer for the whole design. More than one slice: one answer per slice. The Design is approved only when every slice is approved.
@@ -65,33 +65,56 @@ The analyst shows it. The orchestrator only starts the step and moves the issue 
 
 ## The attack
 
-- `[code]` One attack by Codex on the approved design, before any code, through the Codex tool, run by the analyst: `kind: "adversarial-review"`, the design text in its `design` field and the number of the issue in `issue`. Without `issue` the call is refused for a sub-agent. With `issue`, the tool saves the findings for Stop 2.
-- `[code]` For a Design with exactly one slice, the Codex tool adds one fixed sentence to the attack's instructions: this is a small change, attack it as fully as any other, judge each finding by what the change needs, do not propose a bigger scope.
-- `[code]` The rubric, the effort and the one attack are the same for every size. The analyst does not write that sentence; the tool does.
-- `[code]` The tool refuses before it runs when the issue is not at Design, has no approved Design or was already attacked; that refusal names its reason and starts nothing. Every run that started and saved nothing says "design attack NOT saved for #N", why, and how to run it again. This covers Codex off, the wrong folder, a crash, no result, a degraded run, a text the tool cannot read and a Design changed while Codex ran.
+Run by the orchestrator (the main session), not by the analyst. The analyst has ended after the approval.
+
+- `[code]` One attack by Codex on the approved design, before any code, through the Codex tool: `kind: "adversarial-review"`, the design text in `design`, the number of the issue in `issue` (`design-attack.js:38-57`). Without `issue` the call is refused for every caller (`design-attack.js:40-44`), and for a sub-agent also before the tool starts (`session-permissions.js:242-250`).
+- `[judgment]` The orchestrator fills `businessRules` with the `Business rules:` line of the issue's contract, or with the rules in the project's documentation. No rules found → it leaves the field out.
+- `[code]` No `businessRules` → the prompt says none were given and Codex still marks every finding (`codex-prompts.js:83-86`). The field counts in the 64 KB limit with `design` and `focus` and is refused without `design` (`codex-tool.refusals.js:15-24,62-68`).
+- `[code]` With rules, the prompt tells Codex: do not reopen them, do not add new ones in the tech design, say it as a question when one seems missing, and attack the tech design first (`codex-prompts.js:88-90`).
+- `[code]` Codex marks each finding heading `[business]` or `[tech]` (`codex-prompts.js:69-70`). The tool saves the mark as the finding's kind; a heading with no mark is `tech` (`design-findings.js:109-111`).
+- `[code]` For a Design with exactly one slice, the Codex tool adds one fixed sentence to the attack's instructions: this is a small change, attack it as fully as any other, judge each finding by what the change needs, do not propose a bigger scope (`codex-prompts.js:129-131`).
+- `[code]` The rubric, the effort and the one attack are the same for every size. The orchestrator does not write that sentence; the tool does.
+- `[code]` The tool refuses before it runs when the issue is not at Design, has no approved Design or was already attacked; that refusal names its reason and starts nothing (`design-attack.js:81-95`). Every run that started and saved nothing says "design attack NOT saved for #N", why, and how to run it again (`design-attack.js:154-173,203-206`). This covers Codex off, the wrong folder, a crash, no result, a degraded run, a text the tool cannot read and a Design changed while Codex ran.
 - `[judgment]` A degraded result is not evidence: report it, do not use it.
-- `[judgment]` There is no second attack.
+- `[judgment]` One Codex run per Design. Codex does not answer a drop.
 
-## Stop 2: the owner reads the findings
+## Keep or drop
 
-The analyst shows them, with `mcp__ui__design`, `op: "findings"`.
+- `[code]` The reply after the saved attack lists the finding ids per side (`tech: F1, F3 · business: F2`) and one dispatch line per side that has findings (`design-attack.js:127-143`): tech → `senior-analyst`, business → `product-owner`.
+- `[judgment]` The orchestrator starts both dispatches at the same time and only forwards. The tool names the dispatches; it cannot start them. Each dispatch carries the issue number, the ids of that side and the full Codex text (the reply names the parked file).
+- `[code]` Each agent keeps or drops each of its findings with `mcp__ui__design`, `op: "drop"`, `issue`, `id`, `why` (`design-tool.js:523-531`). Keeping is not a call: a finding not dropped is kept.
+- `[code]` Who drops comes from the calling agent, never from an input. The product-owner drops only business findings, the senior-analyst only tech ones; a finding with no kind is tech (`design-drop.js:26,66-79`; `design-record.js:327-352`).
+- `[code]` The tool refuses a drop with no reason, a finding dropped twice, a finding the owner already answered, an unknown id, and a drop at any step but Design (`design-record.js:337-351,361-366`). The refusal names why.
+- `[code]` Both agents may drop in the foreground or in the background. The product-owner may call no other op (`session-permissions.js:172-190`).
+- `[code]` A drop is saved on the attack with who, why and when (`design-record.js:371-374`) and posted as one comment on the issue (`design-drop.js:86`). A failed post is named in the reply and does not undo the drop (`design-drop.js:90-93`).
+- `[judgment]` One sentence why for every drop. A drop is for a finding that is wrong, already settled by the contract or the design, or not worth the owner's time.
+- `[judgment]` The product-owner never reopens a confirmed business rule. A business finding that asks for a missing rule is kept.
+- `[judgment]` When both agents have answered, the orchestrator goes on to Stop 2.
 
-- `[code]` The call carries `issue` and `findings`: one entry per saved finding, `{ id, wrong, happens, suggests, view, why }`. The ids are F1, F2, and so on, in the order of Codex's text. An attack with no findings takes no list.
+## Stop 2: the owner reads the kept findings
+
+The orchestrator shows them, with `mcp__ui__design`, `op: "findings"`. The analyst is not part of it.
+
+- `[code]` The call carries `issue` and `findings`: one entry per KEPT finding, `{ id, wrong, happens, suggests, view, why }`. The ids are F1, F2, and so on, in the order of Codex's text. The tool refuses a dropped id, a kept finding missing, an unknown id, an empty sentence, a missing `view` or a blank `why`, and names the ids (`design-tool.js:287-315`).
 - `[judgment]` The three sentences are plain: `wrong` what is wrong, `happens` what would happen, `suggests` what Codex suggests.
-- `[judgment]` `view` is the analyst's honest read after reading Codex's text: "agree" (the finding is right, change the Design) or "disagree". `why` is one sentence. The tool cannot judge the view.
-- `[code]` The tool refuses a finding with no `view` or a blank `why`, and names the ids.
+- `[judgment]` `view` is the orchestrator's honest read after reading Codex's text: "agree" (the finding is right, change the Design) or "disagree". `why` is one sentence. The tool cannot judge the view.
+- `[code]` The owner sees only the kept findings. One line "N dropped" under them opens, on a click, who dropped each one and why (`design.js:198-205,247`).
 - `[code]` The screen shows "Agent: agrees/disagrees — <why>" under each finding. Group buttons "Change all <seriousness>" and "Leave all <seriousness>" fill in answers. The owner can flip any one and presses Submit himself.
 - `[code]` The tool saves the views with the owner's answers. The reply names the findings he answered against the agent's view ("Against your view: …").
-- `[code]` How serious a finding is comes from Codex's own grade and is set by the tool. The tool refuses a list with a saved finding missing, an unknown id or an empty sentence, and names the ids: correct the list and call again.
+- `[code]` How serious a finding is comes from Codex's own grade and is set by the tool.
+- `[code]` Findings and every one dropped: send `findings: []`. The screen says "0 kept, N dropped", with the reasons one click away, and one OK button. The OK is saved (`design-tool.js:372-389`; `design.js:279-285`). Skip or a closed screen saves nothing.
 - `[judgment]` A closed screen answers nothing: show the findings again.
-- `[judgment]` The owner answers each finding: "Change the design" or "Leave it". Nothing is applied before that.
-- `[judgment]` A finding answered "Change the design" → the analyst rewrites the Design and shows it again at Stop 1 for a new approval.
-- `[judgment]` No findings → the screen says so and the owner continues.
+- `[judgment]` The owner answers each kept finding: "Change the design" or "Leave it". Nothing is applied before that.
+- `[judgment]` A finding answered "Change the design" → the Design agent is dispatched again, rewrites the Design and shows it again at Stop 1 for a new approval. The attack stays; there is no new attack for a rewrite.
+- `[judgment]` An attack with no findings → the screen says so and the owner continues.
 
 ## Next
 
 Plan.
 
-- `[code]` The tasks tool refuses the move from Design to Plan unless the owner approved the Design through the design tool, the attack is saved, every finding has an answer, and no finding answered "Change the design" is newer than the last approval. The refusal says what is missing.
-- `[code]` Back in Design from a later step (from Fix, or from Waiting for the owner entered from Build), the old approval is dropped. The attack and its answers stay and the counters keep their count. The move to Plan waits for a new approval at Stop 1. There is no second attack.
+- `[code]` The tasks tool refuses the move from Design to Plan unless the owner approved the Design through the design tool, the attack is saved, every kept finding has an answer, no kept finding answered "Change the design" is newer than the last approval, and, when every finding was dropped, the owner's OK of the "0 kept" screen is saved (`design-record.js:514-561`). The refusal says what is missing.
+- `[code]` Back in Design from a later step, the approval and the attack are both dropped (`flow-task.js:216-219,239-242`). That is: from Fix at round 3, from Waiting for the owner entered from Build, and from Waiting for the owner entered from Plan (`flow-machine.js:112-116`). The counters keep their count.
+- `[judgment]` A return to Design from Plan or Build goes through Waiting for the owner, on the owner's word.
+- `[code]` After such a return the old findings, answers and drops are gone from the flow task. The orchestrator holds the history of the earlier attacks. A new approval at Stop 1 is followed by a new attack, with the keep or drop round and Stop 2 again.
+- `[code]` A rewrite inside Design, after a finding answered "Change the design", keeps the attack (`approve` spreads the flow, `design-record.js:146-169`) and gets no new attack. The move to Plan waits for the new approval.
 - `[code]` A new approval starts every slice open again, also the ones that were finished. The tester runs the checks again before marking a slice.

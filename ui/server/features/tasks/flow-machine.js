@@ -107,9 +107,13 @@ export const FLOW_TABLE = Object.freeze({
 });
 
 /** From waiting-owner, the plain moves open besides the return to `from` (build.md:13:
- * the work no longer fits the Design, so on the owner's word it goes back to Design). */
+ * the work no longer fits the Design, so on the owner's word it goes back to Design; the
+ * same from Plan, #123 Tech design 7). */
 const RETURN_EXTRA = Object.freeze(
-  /** @type {Record<string, readonly string[]>} */ ({ build: Object.freeze(["design"]) }),
+  /** @type {Record<string, readonly string[]>} */ ({
+    plan: Object.freeze(["design"]),
+    build: Object.freeze(["design"]),
+  }),
 );
 
 /** Entering one of these records `from`; leaving any state clears it. */

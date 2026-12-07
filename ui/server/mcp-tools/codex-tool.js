@@ -27,6 +27,7 @@ import { readFindingsTotal } from "../integrations/codex/design-findings.js";
 import { parseJSON } from "../../lib/json.js";
 import { attackEnd, attackStart, designAttackNote, notSavedLine } from "./design-attack.js";
 import { auditPrompt, designPrompt, present } from "./codex-prompts.js";
+import { fieldRefusal } from "./codex-tool.refusals.js";
 import { writeRunFile } from "./run-file.js";
 
 /** @typedef {(obj: import("../../lib/types.js").OutMsg) => void} Send */
@@ -86,41 +87,6 @@ function relay(send, phase, text, runId) {
     runId,
     text,
   });
-}
-
-// A design rides as ONE argv string; bounded well under ARG_MAX before anything spawns.
-const DESIGN_MAX_BYTES = 64 * 1024;
-
-/** Why this call's fields cannot run together, or null. Checked BEFORE anything spawns, so a
- * refusal never costs a run. @param {string} kind
- * @param {{ design?: string, only?: string, focus?: string }} input @returns {string | null} */
-function fieldRefusal(kind, input) {
-  if (present(input.design) && kind !== "adversarial-review")
-    return (
-      `design is read only by kind:"adversarial-review" (a design attack); this call is ` +
-      `kind:"${kind}". Nothing was run. Call again with kind:"adversarial-review" and design.`
-    );
-  if (present(input.only) && kind !== "audit")
-    return (
-      `only is read only by kind:"audit" (a re-check after a fix); this call is ` +
-      `kind:"${kind}". Nothing was run. Call again with kind:"audit" and only.`
-    );
-  if (!present(input.design)) return null;
-  // Both ride the same argv prompt on a design run, so the bound covers both together.
-  const designBytes = Buffer.byteLength(input.design, "utf8");
-  const focusBytes = input.focus ? Buffer.byteLength(input.focus, "utf8") : 0;
-  const bytes = designBytes + focusBytes;
-  if (bytes <= DESIGN_MAX_BYTES) return null;
-  if (focusBytes === 0)
-    return (
-      `design is ${bytes} bytes; the limit is ${DESIGN_MAX_BYTES} bytes (64 KB). Nothing was ` +
-      "run. Shorten the design text, or attack it in parts."
-    );
-  return (
-    `design + focus is ${bytes} bytes (design ${designBytes}, focus ${focusBytes}); the limit ` +
-    `is ${DESIGN_MAX_BYTES} bytes (64 KB) for both together. Nothing was run. Shorten the ` +
-    "design text or the focus, or attack it in parts."
-  );
 }
 
 /** Which tree this call reviews. A pipeline lane runs in a git worktree; without `cwd` the
@@ -360,7 +326,7 @@ function unavailable() {
  * emitted ALWAYS so there is one code path and the reviewed tree is never ambiguous.
  * A design attack (`mode` "design") rides the same `task` verb as audit: no diff exists to review.
  * @param {string} mode
- * @param {{ base?: string, scope?: string, focus?: string, effort?: string, design?: string, only?: string }} input
+ * @param {{ base?: string, scope?: string, focus?: string, effort?: string, design?: string, only?: string, businessRules?: string }} input
  * @param {string} tree
  * @param {number} [slices] the approved Design's slice count (design mode only; 1 adds the
  *   one-slice note) @returns {string[]} */
@@ -473,7 +439,13 @@ const CODEX_SCHEMA = {
     .string()
     .optional()
     .describe(
-      "adversarial-review only: the design text to attack (e.g. a design posted as an issue comment), before any code exists. Codex verifies its facts against the repository and enumerates findings on the audit's P0–P3 ladder. base/scope are not used. Max 64 KB (UTF-8 bytes); empty counts as absent.",
+      "adversarial-review only: the design text to attack (e.g. a design posted as an issue comment), before any code exists. Codex verifies its facts against the repository and enumerates findings on the audit's P0–P3 ladder. base/scope are not used. Max 64 KB (UTF-8 bytes) together with focus and businessRules; empty counts as absent.",
+    ),
+  businessRules: z
+    .string()
+    .optional()
+    .describe(
+      "design attack only: the business rules the owner agreed, filled by the orchestrator from the issue's contract or the project's documentation. Codex does not reopen them or add new ones, asks when one seems missing, and marks each finding [business] or [tech]. Counts in the 64 KB budget; empty counts as absent.",
     ),
   only: z
     .string()

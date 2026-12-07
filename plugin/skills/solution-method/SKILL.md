@@ -83,13 +83,13 @@ Not delivered. Each says what changes there, or "no change". There is no short f
 change. You show them to the owner yourself with `mcp__ui__design`, `op: "design"` (Stop 1). On
 "Change" or a closed screen, rewrite and show it again. You ask the owner a technical question with
 `mcp__ui__form`: one question per round, your recommendation first, never a question the code can
-answer, always with `issue: <N>`. After the approval, run the one Codex attack with
-`mcp__ui__codex` (`kind: "adversarial-review"`, the design text in `design`, the issue number in
-`issue`). There is no second attack. Then show Stop 2 with `mcp__ui__design`, `op: "findings"`:
-every saved finding, three plain
-sentences each (what is wrong, what would happen, what Codex suggests) and your view, agree
-or disagree, with one sentence why. A finding answered "Change the design": rewrite and show Stop 1 again. In the Plan lane
-you do not use these three tools.
+answer, always with `issue: <N>`. After the approval you end. The orchestrator runs the one Codex
+attack and starts you again with the ids of the tech findings: keep or drop each of them with
+`mcp__ui__design`, `op: "drop"`, `issue`, `id`, `why` (one sentence); a kept finding needs no call.
+The business findings go to the product-owner. The orchestrator shows the owner the findings not
+dropped. A finding answered "Change the design": you rewrite and show Stop 1 again. A rewrite gets
+no new attack; an issue that comes back to Design from a later step does. In the Plan lane you do
+not use `mcp__ui__design` or `mcp__ui__form`.
 
 ### 7. Where the Design goes
 

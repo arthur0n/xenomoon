@@ -4,7 +4,7 @@
 // on the issue's flow task are read from Codex's own full text (the parked file's content),
 // never from an agent's copy. Writes go through tasks-store.js (writeFlowRecord) only.
 // This file must not import codex-tool.js (no import cycle).
-import { parseDesignFindings } from "../integrations/codex/design-findings.js";
+import { findingKind, parseDesignFindings } from "../integrations/codex/design-findings.js";
 import { saveAttack } from "../features/tasks/design-record.js";
 import { canonicalIssue, fromLegacyTitle } from "../features/tasks/flow-machine.js";
 import { findOpenFlow } from "../features/tasks/flow-task.js";
@@ -27,14 +27,21 @@ const hasText = (s) => typeof s === "string" && s.trim() !== "";
 const findingsWord = (n) => `${n} finding${n === 1 ? "" : "s"}`;
 
 /**
- * Why a call with `issue` cannot run (a string), or the pin of what it attacks; null without
- * `issue`. Checked before Codex runs, so a paid run never starts when its result could not be
- * saved. A pin marks the issue as running: the caller must hand it to attackEnd when the run ends.
+ * Why a call cannot run (a string), or the pin of what it attacks; null for a call that is not a
+ * design attack and has no `issue`. A design attack without `issue` is refused (#123, Tech design
+ * line 8): its findings would have nowhere to be saved. Checked before Codex runs, so a paid run
+ * never starts when its result could not be saved. A pin marks the issue as running: the caller
+ * must hand it to attackEnd when the run ends. The codex tool's fieldRefusal has already refused
+ * `design` on any kind but "adversarial-review", so `design` here means a design attack.
  * @param {{ issue?: string | number, design?: string }} input @returns {string | AttackPin | null}
  */
 export function attackStart(input) {
   const { issue } = input;
-  if (issue == null || (typeof issue === "string" && issue.trim() === "")) return null;
+  if (issue == null || (typeof issue === "string" && issue.trim() === ""))
+    return hasText(input.design)
+      ? "a design attack needs issue: pass issue:<N> of an issue at Design with an approved " +
+          `Design; the findings are saved on it. ${NOTHING_RUN} Call again with issue.`
+      : null;
   if (!hasText(input.design))
     return (
       'issue is read only by a design attack (kind:"adversarial-review" with design). ' +
@@ -107,13 +114,42 @@ function tally(findings) {
   return `${n("P0")} P0, ${n("P1")} P1, ${n("P2")} P2, ${n("P3")} P3`;
 }
 
+/** Who keeps or drops each side's findings (#123, Tech design line 4). */
+const SIDES = /** @type {const} */ ([
+  ["tech", "senior-analyst"],
+  ["business", "product-owner"],
+]);
+
+/**
+ * The ids per side and one dispatch line per side that has findings, for saved `findings`
+ * (at least one). @param {DesignFinding[]} findings @returns {string[]}
+ */
+function dispatchLines(findings) {
+  const sides = SIDES.map(([kind, agent]) => ({
+    kind,
+    agent,
+    ids: findings.filter((f) => findingKind(f) === kind).map((f) => f.id),
+  })).filter((s) => s.ids.length > 0);
+  return [
+    sides.map((s) => `${s.kind}: ${s.ids.join(", ")}`).join(" · "),
+    "Dispatch now, all started at the same time by the orchestrator (it only forwards):",
+    ...sides.map(
+      (s) =>
+        `- ${s.kind} findings ${s.ids.join(", ")} → the ${s.agent}: keep or drop each of them ` +
+        'with mcp__ui__design, op "drop" (a reason for each drop).',
+    ),
+    'Then show the owner the findings not dropped with mcp__ui__design, op "findings".',
+  ];
+}
+
 /**
  * Parse Codex's FULL design-attack text and save its findings on the issue's flow task.
  * @param {string | number} issue @param {string} prose the full text (as parked in `file`)
  * @param {string} file the parked file @param {string} now ISO time
  * @param {AttackPin} [pin] when given, saved only while the issue's open flow task still has the
  *   pinned task id and approval time (both read in the same synchronous step as the write)
- * @returns {string} a one-line note for the receipt
+ * @returns {string} the note for the receipt: one line, plus the ids per side and the dispatch
+ *   lines when findings were saved
  */
 export function saveDesignAttack(issue, prose, file, now, pin) {
   if (pin && !stillPinned(pin))
@@ -135,10 +171,10 @@ export function saveDesignAttack(issue, prose, file, now, pin) {
       `design attack NOT saved for #${issue}: ${res.error} Full text: ${file}. ` +
       "Nothing was saved on the issue."
     );
-  return (
-    `saved for #${issue}: ${findings.length} findings (${tally(findings)}). ` +
-    'Show them to the owner with mcp__ui__design, op "findings".'
-  );
+  const saved = `saved for #${issue}: ${findings.length} findings (${tally(findings)}).`;
+  if (findings.length === 0)
+    return `${saved} Show them to the owner with mcp__ui__design, op "findings".`;
+  return [saved, ...dispatchLines(findings)].join("\n");
 }
 
 /**

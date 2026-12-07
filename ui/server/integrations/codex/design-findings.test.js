@@ -3,7 +3,7 @@
 // (`{ findings: [] }`) can never be mistaken for a broken result.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseDesignFindings, readFindingsTotal } from "./design-findings.js";
+import { findingKind, parseDesignFindings, readFindingsTotal } from "./design-findings.js";
 
 const BLOCK_P0 = `## [P0] Approval is stored before the owner answers
 - where: ui/server/features/tasks/design-record.js:40-52
@@ -47,10 +47,17 @@ test("a valid text returns F1, F2 in order with severity, title and the whole bl
       {
         id: "F1",
         severity: "P0",
+        kind: "tech",
         title: "Approval is stored before the owner answers",
         text: BLOCK_P0,
       },
-      { id: "F2", severity: "P2", title: "Slice numbers are not checked", text: BLOCK_P2 },
+      {
+        id: "F2",
+        severity: "P2",
+        kind: "tech",
+        title: "Slice numbers are not checked",
+        text: BLOCK_P2,
+      },
     ],
   });
 });
@@ -74,7 +81,13 @@ test("one finding is accepted with `1 finding` in the singular", () => {
   const r = parseDesignFindings(`${BLOCK_P2}\n\nTOTAL: 1 finding (0 P0, 0 P1, 1 P2, 0 P3)`);
   assert.deepEqual(r, {
     findings: [
-      { id: "F1", severity: "P2", title: "Slice numbers are not checked", text: BLOCK_P2 },
+      {
+        id: "F1",
+        severity: "P2",
+        kind: "tech",
+        title: "Slice numbers are not checked",
+        text: BLOCK_P2,
+      },
     ],
   });
 });
@@ -177,7 +190,13 @@ test("a `## ` line and a TOTAL line inside a fenced block are text of the block"
       r,
       {
         findings: [
-          { id: "F1", severity: "P2", title: "Slice numbers are not checked", text: block },
+          {
+            id: "F1",
+            severity: "P2",
+            kind: "tech",
+            title: "Slice numbers are not checked",
+            text: block,
+          },
         ],
       },
       fence,
@@ -203,7 +222,7 @@ const TOTAL_P1 = "TOTAL: 1 findings (0 P0, 1 P1, 0 P2, 0 P3)";
 /** @param {string} block @param {string} total */
 function assertOneP1(block, total = TOTAL_P1) {
   assert.deepEqual(parseDesignFindings(`${block}\n\n${total}\n`), {
-    findings: [{ id: "F1", severity: "P1", title: "Approval bypass", text: block }],
+    findings: [{ id: "F1", severity: "P1", kind: "tech", title: "Approval bypass", text: block }],
   });
 }
 
@@ -298,4 +317,85 @@ test("readFindingsTotal: a missing TOTAL line is an error", () => {
 
 test("readFindingsTotal: an empty text is an error", () => {
   assertRefusal(readFindingsTotal("  \n"), /empty result/);
+});
+
+/** One finding block under `heading`, with its TOTAL line. @param {string} heading */
+const one = (heading) => `${heading}\n- what: x\n\nTOTAL: 1 finding (1 P0, 0 P1, 0 P2, 0 P3)\n`;
+/** The kind and title of the one finding under `heading`. @param {string} heading */
+function kindTitle(heading) {
+  const r = parseDesignFindings(one(heading));
+  assert.ok("findings" in r, JSON.stringify(r));
+  const f = r.findings[0];
+  assert.ok(f);
+  return { kind: f.kind, title: f.title };
+}
+
+test("a [business] mark gives kind business and a title without the mark", () => {
+  assert.deepEqual(kindTitle("## [P0][business] Refunds skip the approval"), {
+    kind: "business",
+    title: "Refunds skip the approval",
+  });
+});
+
+test("a [tech] mark gives kind tech and a title without the mark", () => {
+  assert.deepEqual(kindTitle("## [P0][tech] The lock is never released"), {
+    kind: "tech",
+    title: "The lock is never released",
+  });
+});
+
+test("the mark is read in any case and with whitespace between the brackets", () => {
+  assert.deepEqual(kindTitle("## [P0]  [BUSINESS]  Refunds skip the approval"), {
+    kind: "business",
+    title: "Refunds skip the approval",
+  });
+  assert.deepEqual(kindTitle("## [P0] [Tech] The lock leaks"), {
+    kind: "tech",
+    title: "The lock leaks",
+  });
+});
+
+test("a heading with no mark is tech and keeps its title", () => {
+  assert.deepEqual(kindTitle("## [P0] The lock leaks"), { kind: "tech", title: "The lock leaks" });
+});
+
+test("any other bracket text is tech and stays in the title", () => {
+  assert.deepEqual(kindTitle("## [P0][business-rule] Refunds"), {
+    kind: "tech",
+    title: "[business-rule] Refunds",
+  });
+  assert.deepEqual(kindTitle("## [P0] Refunds [business]"), {
+    kind: "tech",
+    title: "Refunds [business]",
+  });
+});
+
+test("a mark with no title after it is refused like a missing title", () => {
+  assertRefusal(parseDesignFindings(one("## [P0][business]")), /title after \[P0\]/);
+});
+
+test("the mark does not change the id, the severity counts or the TOTAL reader", () => {
+  const text = `## [P1][business] A\n\n## [P2][tech] B\n\nTOTAL: 2 findings (0 P0, 1 P1, 1 P2, 0 P3)\n`;
+  const r = parseDesignFindings(text);
+  assert.ok("findings" in r);
+  assert.deepEqual(
+    r.findings.map((f) => [f.id, f.severity, f.kind]),
+    [
+      ["F1", "P1", "business"],
+      ["F2", "P2", "tech"],
+    ],
+  );
+  assert.deepEqual(readFindingsTotal(text), {
+    line: "TOTAL: 2 findings (0 P0, 1 P1, 1 P2, 0 P3)",
+    total: 2,
+    counts: { P0: 0, P1: 1, P2: 1, P3: 0 },
+  });
+});
+
+test("findingKind: a finding saved without kind is tech; a set kind is kept", () => {
+  assert.equal(findingKind({ id: "F1", severity: "P0", title: "t", text: "t" }), "tech");
+  assert.equal(
+    findingKind({ id: "F1", severity: "P0", kind: "business", title: "t", text: "t" }),
+    "business",
+  );
 });

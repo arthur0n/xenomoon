@@ -10,7 +10,7 @@ import { togetherOf, togetherWords } from "../../../lib/issue-texts.js";
 /** @typedef {import("../../../lib/types.js").DesignScreen} DesignScreen */
 /** @typedef {import("../../../lib/types.js").DesignAnswer} DesignAnswer */
 /** The answer as the card holds it while the owner fills it in (any subset of DesignAnswer).
- * @typedef {{ slices?: Record<string, string>, findings?: Record<string, string>, loss?: string, change?: string }} DraftAnswer */
+ * @typedef {{ slices?: Record<string, string>, findings?: Record<string, string>, loss?: string, change?: string, noneKeptOk?: true }} DraftAnswer */
 /** What blocks a submit: an unanswered slice or finding (by its answer key), the loss box, or the
  * "What to change" text.
  * @typedef {{ kind: "slice" | "finding", key: string } | { kind: "loss" } | { kind: "change" }} Missing */
@@ -192,7 +192,21 @@ function groupRow(setters) {
   return row;
 }
 
-/** Screen "findings": the group buttons, then one block per finding, in the order given.
+/** The dropped findings behind a toggle: the summary `head`, then one line per drop with who
+ * dropped it and why. @param {string} head
+ * @param {Array<{ id: string, by: string, why: string }>} dropped */
+function droppedFold(head, dropped) {
+  const fold = document.createElement("details");
+  fold.className = "design-dropped";
+  fold.append(el("summary", "", head));
+  dropped.forEach((d) => {
+    fold.append(el("div", "design-text", `${d.id} — dropped by the ${d.by}: ${d.why}`));
+  });
+  return fold;
+}
+
+/** Screen "findings": the group buttons, then one block per kept finding, in the order given, then
+ * one "N dropped" line with the reasons behind a toggle when any was dropped.
  * @param {Extract<DesignScreen, { screen: "findings" }>} input @param {HTMLElement} body
  * @param {DraftAnswer} draft @param {Map<string, HTMLElement>} blocks */
 function drawFindings(input, body, draft, blocks) {
@@ -229,6 +243,8 @@ function drawFindings(input, body, draft, blocks) {
     drawn.push(block);
   });
   body.append(groupRow(setters), ...drawn);
+  const dropped = input.dropped ?? [];
+  if (dropped.length) body.append(droppedFold(`${dropped.length} dropped`, dropped));
 }
 
 /** @param {number} id @param {string} label @param {() => DraftAnswer | null} values */
@@ -260,6 +276,14 @@ function draw(m) {
   const input = m.input;
   const title = `#${input.issue} · ${input.title}`;
   const body = el("div", "approval-body design");
+  const dropped = input.screen === "findings" ? (input.dropped ?? []) : [];
+  if (input.screen === "findings" && !(input.findings ?? []).length && dropped.length) {
+    // Nothing kept: one short screen, the reasons one click away, one OK (Skip saves nothing).
+    body.append(droppedFold(`0 kept, ${dropped.length} dropped`, dropped));
+    body.append(actionsRow(m.id, "OK", () => ({ noneKeptOk: true })));
+    mountCard(m, title, title, body);
+    return;
+  }
   if (input.screen === "findings" && !(input.findings ?? []).length) {
     body.append(el("div", "form-desc", "Codex found nothing to change."));
     body.append(actionsRow(m.id, "Continue", () => ({ findings: {} })));

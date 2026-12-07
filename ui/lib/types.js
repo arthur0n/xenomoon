@@ -117,7 +117,7 @@
  * @property {string} [placed] - the step the issue entered the flow at, when not Screening
  * @property {string} [rejected] - the content fingerprint the commit hook last refused (one fix round per refused content)
  * @property {DesignRecord} [design] - the Design the owner approved (ui/server/features/tasks/design-record.js)
- * @property {DesignAttack} [attack] - the one Codex attack on the approved Design and the owner's answers; survives a later approval
+ * @property {DesignAttack} [attack] - the one Codex attack on the approved Design and the owner's answers; survives a later approval inside Design, cleared with the approval by a return to Design from a later step
  * @property {{ design?: string, plan?: string }} [published] - GitHub comment ids (digit strings) of the Design and Plan comments on the issue; kept beside `design` so a new approval and a return to Design replace the same comments
  * @property {number} [v] - FLOW_VERSION (flow-task.js) on a flow started since it existed; absent on an older one
  */
@@ -145,14 +145,18 @@
  * @property {boolean} [lossAccepted] - true only when the owner accepted a "Not delivered" loss
  */
 /** One finding of a Codex design attack (ui/server/integrations/codex/design-findings.js); `text` is
- * the whole block as Codex wrote it. @typedef {{ id: string, severity: "P0" | "P1" | "P2" | "P3", title: string, text: string }} DesignFinding */
+ * the whole block as Codex wrote it. `kind` is the heading's
+ * `[business]`/`[tech]` mark; absent on an attack saved before kinds, read as tech (`findingKind`).
+ * @typedef {{ id: string, severity: "P0" | "P1" | "P2" | "P3", kind?: "business" | "tech", title: string, text: string }} DesignFinding */
 /**
  * The one Codex attack on an approved Design (ui/server/features/tasks/design-record.js).
  * @typedef {object} DesignAttack
  * @property {string} at - ISO timestamp of the attack
  * @property {string} [file] - path of Codex's full text
  * @property {DesignFinding[]} findings - may be empty
- * @property {Record<string, { answer: "change" | "leave", at: string, view?: "agree" | "disagree", why?: string }>} answers - the owner's answer per finding id; `view` and `why` are the agent's view of the finding, saved with the answer (absent on a record from before views)
+ * @property {Record<string, { answer: "change" | "leave", at: string, view?: "agree" | "disagree", why?: string }>} answers - the owner's answer per KEPT finding id (a dropped finding has none); `view` and `why` are the agent's view of the finding, saved with the answer (absent on a record from before views)
+ * @property {Record<string, { by: "product-owner" | "senior-analyst", why: string, at: string }>} [drops] - the findings dropped before the owner's answers, per finding id: the product-owner drops only business findings, the senior-analyst only tech ones; absent = nothing dropped
+ * @property {string} [noneKeptOkAt] - ISO timestamp of the owner's OK of the "0 kept, N dropped" screen, saved only when every finding was dropped
  */
 /** The agent's view of one finding: agree or disagree, and one sentence why.
  * @typedef {{ view: "agree" | "disagree", why: string }} FindingView */
@@ -245,16 +249,20 @@
 // ---------- WebSocket messages ----------
 /** The fixed-shape screen the owner approves a technical Design on (issue #113): the Design itself
  * (its eight lines and its slices) or Codex's findings on it. The browser draws it; the agent only
- * fills the data.
+ * fills the data. Screen "findings" lists only the KEPT findings; `dropped` (absent = none) lists
+ * the dropped ones with who and why, shown behind a toggle; no finding and ≥1 dropped is the
+ * "0 kept, N dropped" screen.
  * @typedef {(
  *   | { screen: "design", issue: number | string, title: string, lines: Array<{ id: string, label: string, text: string }>, slices: Array<{ n: number, title: string, text: string, together?: number[] }>, loss: boolean }
- *   | { screen: "findings", issue: number | string, title: string, findings: Array<{ id: string, serious: "must fix" | "should fix" | "small", wrong: string, happens: string, suggests: string, original: string, view: FindingView["view"], why: string }> }
+ *   | { screen: "findings", issue: number | string, title: string, findings: Array<{ id: string, serious: "must fix" | "should fix" | "small", wrong: string, happens: string, suggests: string, original: string, view: FindingView["view"], why: string }>, dropped?: Array<{ id: string, by: "product-owner" | "senior-analyst", why: string }> }
  * )} DesignScreen */
 /** The owner's answer on a DesignScreen, sent as `payload.values` of a reply. Screen "design": one
- * answer per slice (key "1" when there is one slice); screen "findings": one per finding id.
+ * answer per slice (key "1" when there is one slice); screen "findings": one per kept finding id,
+ * or, on the "0 kept, N dropped" screen, the owner's OK.
  * @typedef {(
  *   | { slices: Record<string, "approve" | "change">, loss?: "accept", change?: string }
  *   | { findings: Record<string, "change" | "leave">, change?: string }
+ *   | { noneKeptOk: true }
  * )} DesignAnswer */
 /** Server -> browser: draw the Design screen. Joins the ServerMsg union with the websocket/reducer
  * wiring (eslint's exhaustive-switch rule needs a "design" case there the moment it does).

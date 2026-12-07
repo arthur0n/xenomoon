@@ -10,6 +10,7 @@ import { findOpenFlow } from "../features/tasks/flow-task.js";
 import { canonicalIssue, fromLegacyTitle } from "../features/tasks/flow-machine.js";
 import {
   DESIGN_LINES,
+  ackNoneKept,
   answerFindings,
   approve,
   checkDesign,
@@ -19,6 +20,7 @@ import {
   setPublished,
 } from "../features/tasks/design-record.js";
 import { publishDesign } from "../features/tasks/design-publish.js";
+import { defaultPostDrop, dropOp } from "./design-drop.js";
 import { DESIGN_TOOL, PROJECT_DIR } from "../core/config.js";
 
 /** @typedef {import("../../lib/types.js").FlowState} FlowState */
@@ -31,6 +33,8 @@ import { DESIGN_TOOL, PROJECT_DIR } from "../core/config.js";
 /** @typedef {import("../../lib/types.js").FindingView} FindingView */
 /** @typedef {{ id: string, wrong: string, happens: string, suggests: string, view: FindingView["view"], why: string }} FindingInput */
 /** @typedef {import("../features/tasks/design-publish.js").PublishResult} PublishResult */
+/** @typedef {NonNullable<FlowState["attack"]>} Attack */
+/** @typedef {{ id: string, by: "product-owner" | "senior-analyst", why: string }} DroppedView */
 /** @typedef {(input: { issue: string, flow: FlowState }) => PublishResult} Publisher */
 
 const TOOL_NAME = DESIGN_TOOL;
@@ -90,7 +94,7 @@ function writeIfUnchanged(key, stamp, write) {
     designStamp(flow) === stamp
       ? write(flow)
       : {
-          error: `The Design record of #${key} changed while the screen was open (a newer approval, attack or finding answer was saved): nothing was written. Show the screen again.`,
+          error: `The Design record of #${key} changed while the screen was open (a newer approval, attack, finding answer, a drop or the owner's OK was saved): nothing was written. Show the screen again.`,
         },
   );
 }
@@ -124,7 +128,7 @@ function flowAtDesign(issue, what) {
   const { key, flow } = at;
   if (flow.at !== "design")
     return {
-      error: `${what} refused: #${key} is at "${flow.at}", not "design". The Design screens are shown only at the Design step: move the issue to Design with the tasks tool ({op:"flow", issue:${key}, to:"design"}) when the flow allows it, then show the screen.`,
+      error: `${what} refused: #${key} is at "${flow.at}", not "design". The Design screens are shown only at the Design step. The way back to Design: from Plan or Build, move the issue to "waiting-owner" (Waiting for the owner), then, on the owner's word, to "design", with the tasks tool ({op:"flow", issue:${key}, to:"waiting-owner"}, then {op:"flow", issue:${key}, to:"design"}); then show the screen.`,
     };
   return { key, flow };
 }
@@ -264,16 +268,29 @@ function designReply(key, design, reply, publish, stamp) {
   return ok(`The Design of #${key} is approved. Slices: ${slices}. ${next}\n${published}`);
 }
 
+/** The dropped findings of the attack, in the attack's order: id, who dropped it and why.
+ * @param {Attack} attack @returns {DroppedView[]} */
+function droppedOf(attack) {
+  const drops = attack.drops ?? {};
+  return attack.findings.flatMap((f) => {
+    const d = drops[f.id];
+    return d ? [{ id: f.id, by: d.by, why: d.why }] : [];
+  });
+}
+
 /**
- * Why the caller's findings do not match the saved attack, or undefined.
- * @param {DesignFinding[]} saved @param {FindingInput[] | undefined} given
+ * Why the caller's findings do not match the KEPT findings of the saved attack, or undefined.
+ * A dropped id is refused by name, with who dropped it and why.
+ * @param {DesignFinding[]} saved the kept findings @param {DroppedView[]} dropped
+ * @param {FindingInput[] | undefined} given
  * @returns {string | undefined} */
-function findingsMismatch(saved, given) {
+function findingsMismatch(saved, dropped, given) {
   const rows = Array.isArray(given) ? given : [];
   const ids = saved.map((f) => f.id);
   const sent = rows.map((f) => String(f?.id ?? ""));
   const missing = ids.filter((id) => !sent.includes(id));
-  const unknown = sent.filter((id) => !ids.includes(id));
+  const gone = dropped.filter((d) => sent.includes(d.id));
+  const unknown = sent.filter((id) => !ids.includes(id) && !gone.some((d) => d.id === id));
   const twice = sent.filter((id, i) => sent.indexOf(id) !== i);
   const blank = rows
     .filter((f) => !clean(f?.wrong) || !clean(f?.happens) || !clean(f?.suggests))
@@ -283,6 +300,9 @@ function findingsMismatch(saved, given) {
     .map((f) => String(f?.id ?? ""));
   const noWhy = rows.filter((f) => !clean(f?.why)).map((f) => String(f?.id ?? ""));
   const parts = [
+    ...gone.map(
+      (d) => `${d.id} was dropped by the ${d.by} (${d.why}); it is not shown to the owner`,
+    ),
     missing.length ? `missing: ${list(missing)}` : "",
     unknown.length ? `not in the saved attack: ${list(unknown)}` : "",
     twice.length ? `sent more than once: ${list(twice)}` : "",
@@ -291,11 +311,13 @@ function findingsMismatch(saved, given) {
     noWhy.length ? `a blank why in: ${list(noWhy)}` : "",
   ].filter(Boolean);
   if (parts.length === 0) return undefined;
-  return `findings refused: ${parts.join("; ")}. Send each finding of the saved attack (${list(ids)}) once, with three plain sentences (wrong, happens, suggests) and your view: "agree" or "disagree" with one sentence why.`;
+  return `findings refused: ${parts.join("; ")}. Send each kept finding of the saved attack (${list(ids)}) once, with three plain sentences (wrong, happens, suggests) and your view: "agree" or "disagree" with one sentence why.`;
 }
 
 /**
- * Op "findings": show Codex's findings in plain words, write the owner's answer on each.
+ * Op "findings": show Codex's KEPT findings in plain words (a dropped one never; under them one
+ * "N dropped" line with who and why), write the owner's answer on each. Nothing kept of 1 or more
+ * findings: the "0 kept, N dropped" screen, whose OK is saved.
  * @param {WaitFor} waitFor @param {string} agent the caller's label
  * @param {{ issue: string | number, title?: string, findings?: FindingInput[] }} args
  * @returns {Promise<Result>} */
@@ -307,7 +329,9 @@ async function showFindings(waitFor, agent, { issue, title, findings }) {
     return refuse(
       `findings refused: #${at.key} has no saved attack. Run the Codex design attack with the issue number (${at.key}) first.`,
     );
-  const mismatch = findingsMismatch(attack.findings, findings);
+  const dropped = droppedOf(attack);
+  const kept = attack.findings.filter((f) => !dropped.some((d) => d.id === f.id));
+  const mismatch = findingsMismatch(kept, dropped, findings);
   if (mismatch) return refuse(mismatch);
   const byId = new Map((findings ?? []).map((f) => [String(f.id), f]));
   /** @type {DesignScreen} */
@@ -315,7 +339,8 @@ async function showFindings(waitFor, agent, { issue, title, findings }) {
     screen: "findings",
     issue: at.key,
     title: clean(title) || `Findings on the Design of #${at.key}`,
-    findings: attack.findings.map((f) => {
+    ...(dropped.length ? { dropped } : {}),
+    findings: kept.map((f) => {
       const g = /** @type {FindingInput} */ (byId.get(f.id));
       return {
         id: f.id,
@@ -337,14 +362,37 @@ async function showFindings(waitFor, agent, { issue, title, findings }) {
     at.key,
     "findings",
     () => waitFor("design", { input, agent }),
-    (reply) => findingsReply(at.key, attack.findings, reply, stamp, views),
+    (reply) =>
+      kept.length === 0 && dropped.length > 0
+        ? noneKeptReply(at.key, dropped.length, reply, stamp)
+        : findingsReply(at.key, kept, reply, stamp, views),
   );
 }
 
 /**
- * The owner's reply on the findings screen. Writes only on a complete answer.
- * @param {string} key @param {DesignFinding[]} saved @param {Reply | undefined} reply
+ * The owner's reply on the "0 kept, N dropped" screen: his OK saves through ackNoneKept with the
+ * same stamp check as the answers; a closed screen or any other reply saves nothing.
+ * @param {string} key @param {number} n the dropped count @param {Reply | undefined} reply
  * @param {string} stamp the record's designStamp when shown
+ * @returns {Result} */
+function noneKeptReply(key, n, reply, stamp) {
+  if (reply?.cancelled)
+    return ok(
+      `The owner closed the screen: the "0 kept, ${n} dropped" screen of #${key} is NOT OK'd. Show it again when he is back.`,
+    );
+  if (reply?.values?.noneKeptOk !== true)
+    return refuse(
+      `The answer on the "0 kept, ${n} dropped" screen of #${key} was not the owner's OK: nothing was written. Show the screen again.`,
+    );
+  const res = writeIfUnchanged(key, stamp, (flow) => ackNoneKept(flow, new Date().toISOString()));
+  if ("error" in res) return refuse(res.error);
+  return ok(`The owner OK'd "0 kept, ${n} dropped" on #${key}. ${readyLine(res.state)}`);
+}
+
+/**
+ * The owner's reply on the findings screen. Writes only on a complete answer.
+ * @param {string} key @param {DesignFinding[]} saved the kept findings
+ * @param {Reply | undefined} reply @param {string} stamp the record's designStamp when shown
  * @param {Record<string, FindingView>} views the agent's view of each finding, by id
  * @returns {Result} */
 function findingsReply(key, saved, reply, stamp, views) {
@@ -402,14 +450,19 @@ const DESCRIPTION =
   "enough; the tool adds the other). The owner " +
   'answers "approve" or "change" per slice; when every slice is approved this tool writes the ' +
   "approval. The owner's approval is written by this tool only. " +
-  'op "findings": after the Codex design attack is saved, send each saved finding id once with ' +
+  'op "findings": after the Codex design attack is saved, send each KEPT (not dropped) finding ' +
+  "id once with " +
   "three plain sentences (wrong: what is wrong; happens: what happens because of it; suggests: " +
   'what Codex suggests) and your view of it (view: "agree" or "disagree"; why: one sentence), ' +
   "shown under the finding; a finding without a view or a why is refused. The owner answers " +
   '"change" or "leave" per finding and this tool writes his answers with your views; the reply ' +
-  "names the findings he answered against your view. " +
+  "names the findings he answered against your view. A dropped id is refused; when every finding " +
+  'was dropped, send findings: [] and the owner OKs a "0 kept, N dropped" screen. ' +
   'op "publish": writes the Design and Plan comments on the issue again from the saved approved ' +
-  "Design (they are written on every approval; use it when that write failed). No screen.";
+  "Design (they are written on every approval; use it when that write failed). No screen. " +
+  'op "drop": called by the product-owner (drops a business finding) or the senior-analyst ' +
+  "(drops a tech finding) only, before the owner answers: send the finding id and why (one " +
+  "sentence). The drop is saved and posted as one comment on the issue. No screen.";
 
 /**
  * @param {WaitFor} waitFor
@@ -417,15 +470,23 @@ const DESCRIPTION =
  * @param {import("../core/session-permissions.js").CallerQueue} callers the label of each allowed
  *   call, stored by canUseTool under its tool_use id (the form tool takes its own the same way)
  * @param {Publisher} [publish] writes the Design and Plan comments; default: the project's repo
+ * @param {import("./design-drop.js").DropPoster} [postDrop] posts a drop's comment; default: the
+ *   project's repo
  */
-export function makeDesignTool(waitFor, log, callers, publish = defaultPublish) {
+export function makeDesignTool(
+  waitFor,
+  log,
+  callers,
+  publish = defaultPublish,
+  postDrop = defaultPostDrop,
+) {
   return tool(
     "design",
     DESCRIPTION,
     {
       op: z
-        .enum(["design", "findings", "publish"])
-        .describe('Which screen to show; "publish" shows none'),
+        .enum(["design", "findings", "publish", "drop"])
+        .describe('Which screen to show; "publish" and "drop" show none'),
       issue: z.union([z.number(), z.string()]).describe("The issue number, e.g. 84"),
       title: z.string().optional().describe("Screen header, a few words"),
       lines: LINES.optional().describe('op "design" only'),
@@ -458,13 +519,16 @@ export function makeDesignTool(waitFor, log, callers, publish = defaultPublish) 
           }),
         )
         .optional()
-        .describe('op "findings" only: every finding of the saved attack, once'),
+        .describe('op "findings" only: every kept (not dropped) finding of the saved attack, once'),
+      id: z.string().optional().describe('op "drop" only: the id of the finding to drop, e.g. F2'),
+      why: z.string().optional().describe('op "drop" only: why it is dropped, one sentence'),
     },
     async (args, extra) => {
       // Taken first, before any branch: a publish or a refused call consumes its own label (the
       // one canUseTool stored under this call's tool_use id, read from extra._meta).
       const agent = callers.take(TOOL_NAME, extra);
       if (args.op === "publish") return publishSaved(args.issue, publish);
+      if (args.op === "drop") return dropOp(args, agent, postDrop, openFlowOf);
       const refused = refuseQuestion({
         issue: args.issue,
         toolName: TOOL_NAME,

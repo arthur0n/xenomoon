@@ -109,9 +109,13 @@ export function makeCallerQueue() {
   };
 }
 
-/** The agent that writes the Design, the one sub-agent allowed to call the design tool, bare or in
- * the plugin's namespace (`xenomoon:senior-analyst`, the name the orchestrator dispatches). */
+/** The agent that writes the Design, the sub-agent allowed to call the design tool's design and
+ * findings ops, bare or in the plugin's namespace (`xenomoon:senior-analyst`, the name the
+ * orchestrator dispatches). */
 export const DESIGN_AGENT = "senior-analyst";
+
+/** The agent that drops business findings (#123): it may call the design tool's op "drop" only. */
+export const PRODUCT_AGENT = "product-owner";
 
 /** @typedef {{ agent: string, label: string, sub: boolean, background: boolean, unknown: boolean }} Caller */
 
@@ -154,14 +158,33 @@ function foregroundRank({ agent, sub, background, unknown }, types) {
 /** @param {string} agent */
 const who = (agent) => (agent === "main" ? "an untracked background worker" : agent);
 
-/** The Design tool's decision: the main session, every op; the foreground Design agent, ops
- * `design` and `findings` only (the main session publishes); every other caller refused. A Design
- * agent whose start the tracker cannot place is refused too (fails closed).
+/** The Design tool's decision: the main session, every op; op `drop`, the product-owner or the
+ * Design agent, foreground or background (the tool refuses a main-session drop); the product-owner,
+ * no other op; the foreground Design agent, ops `design` and `findings` only (the main session
+ * publishes); every other caller refused. A Design agent whose start the tracker cannot place is
+ * refused design and findings (fails closed).
  * @param {Caller} caller @param {Record<string, unknown>} input */
 function designDecision(caller, input) {
   const allow = { behavior: /** @type {const} */ ("allow"), updatedInput: input };
   const rank = foregroundRank(caller, [DESIGN_AGENT]);
   if (rank === "main") return allow;
+  const bare = bareAgent(caller.agent);
+  // #123: the product-owner and the senior-analyst both drop findings, and the orchestrator starts
+  // them together, so either may run in the background: op "drop" does not ask for the foreground.
+  if (input.op === "drop") {
+    if (bare === PRODUCT_AGENT || bare === DESIGN_AGENT) return allow;
+    return deny(
+      `Op "drop" is called by the ${PRODUCT_AGENT} (business findings) or the ${DESIGN_AGENT} ` +
+        `(tech findings) only (this call: ${who(caller.agent)}). Do not call it: return your ` +
+        "work to the agent that called you.",
+    );
+  }
+  if (bare === PRODUCT_AGENT)
+    return deny(
+      `The ${PRODUCT_AGENT} may only drop business findings with op "drop" of the design tool. ` +
+        `Op "${String(input.op)}" belongs to the ${DESIGN_AGENT} (design, findings) or the main ` +
+        "session (publish): return your work to the agent that called you.",
+    );
   if (rank === "other")
     return deny(
       `The design tool is called by the main session or the foreground ${DESIGN_AGENT} only ` +

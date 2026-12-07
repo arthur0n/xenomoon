@@ -213,27 +213,33 @@ const MOVE_CHECKS = Object.freeze({
   "build>review": slicesFinished,
 });
 
-/** Entering Design from a later step: a new approval must replace the old record. @param {FlowState} s */
-const redesigns = (s) => s.at === "fix" || (s.at === "waiting-owner" && s.from === "build");
+/** Entering Design from a later step (Fix at round 3, Waiting for the owner entered from
+ * Plan or Build): a new approval and a new attack must replace the old record. @param {FlowState} s */
+const redesigns = (s) =>
+  s.at === "fix" || (s.at === "waiting-owner" && (s.from === "build" || s.from === "plan"));
 
 /**
- * The rules a v2 flow (`v === FLOW_VERSION`) adds to a move the machine accepted: a move in
- * MOVE_CHECKS is refused until its check is ready, and entering Design from a later step
- * drops the approval (`design`; the attack stays). An older flow, a refusal and a forced
- * waiting state (budget) pass unchanged.
+ * The rules a flow adds to a move the machine accepted. Any flow: entering Design from a
+ * later step drops the approval (`design`) and the attack (`attack`), so a new attack can
+ * run (#123 Tech design 1, 7). A v2 flow (`v === FLOW_VERSION`) only: a move in MOVE_CHECKS
+ * is refused until its check is ready. A refusal and a forced waiting state (budget) pass
+ * unchanged.
  * @param {FlowState} current @param {{ state?: FlowState, error?: string, done?: boolean }} res @param {string} issue
  * @returns {{ state?: FlowState, error?: string, done?: boolean }} */
 export function flowRules(current, res, issue) {
-  if (current.v !== FLOW_VERSION || !res.state || res.error) return res;
+  if (!res.state || res.error) return res;
   const to = res.state.at;
-  const check = MOVE_CHECKS[`${current.at}>${to}`]?.(current);
-  if (check && !check.ready)
-    return {
-      error: `op "flow" refused: the move ${DISPLAY_NAMES[current.at] ?? current.at} → ${DISPLAY_NAMES[to] ?? to} is refused for #${issue}: ${check.missing}`,
-    };
+  if (current.v === FLOW_VERSION) {
+    const check = MOVE_CHECKS[`${current.at}>${to}`]?.(current);
+    if (check && !check.ready)
+      return {
+        error: `op "flow" refused: the move ${DISPLAY_NAMES[current.at] ?? current.at} → ${DISPLAY_NAMES[to] ?? to} is refused for #${issue}: ${check.missing}`,
+      };
+  }
   if (to !== "design" || !redesigns(current)) return res;
   const state = { ...res.state };
   delete state.design;
+  delete state.attack;
   return { ...res, state };
 }
 

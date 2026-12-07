@@ -15,8 +15,15 @@ const TOTAL_SHAPE =
 const TOTAL_FORMAT = "`TOTAL: <n> findings (<a> P0, <b> P1, <c> P2, <d> P3)`";
 const HEADING = /^##\s/;
 const SEVERITY_HEADING = /^##\s*\[(P[0-3])\]\s*(.*)$/;
+// The kind mark R1 asks for right after the severity (codex-prompts.js): `[business]` or `[tech]`,
+// any case, whitespace allowed before it. Any other bracket text stays in the title.
+const KIND_MARK = /^\[(business|tech)\]\s*/i;
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
+
+/** A finding's kind: a finding saved before kinds existed has none and counts as tech.
+ * @param {DesignFinding} f @returns {"business" | "tech"} */
+export const findingKind = (f) => f.kind ?? "tech";
 
 /** @param {Record<Severity, number>} c @returns {string} */
 const countsText = (c) => SEVERITIES.map((s) => `${c[s]} ${s}`).join(", ");
@@ -98,7 +105,10 @@ function readBlocks(body, fenced) {
         error: `expected block ${k + 1} to start with \`## [P0..P3] <title>\`; found "${headLine}"`,
       };
     }
-    const title = (head[2] ?? "").trim();
+    const rest = (head[2] ?? "").trim();
+    const mark = KIND_MARK.exec(rest);
+    const kind = mark?.[1]?.toLowerCase() === "business" ? "business" : "tech";
+    const title = mark ? rest.slice(mark[0].length).trim() : rest;
     if (title === "") {
       return { error: `expected block ${k + 1} to have a title after [${head[1]}]; found none` };
     }
@@ -106,7 +116,8 @@ function readBlocks(body, fenced) {
       .slice(start, starts[k + 1] ?? body.length)
       .join("\n")
       .trim();
-    findings.push({ id: `F${k + 1}`, severity: /** @type {Severity} */ (head[1]), title, text });
+    const severity = /** @type {Severity} */ (head[1]);
+    findings.push({ id: `F${k + 1}`, severity, kind, title, text });
   }
   return { findings };
 }

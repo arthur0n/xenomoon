@@ -6,20 +6,20 @@ One issue moves through twelve steps. Each step has one job, its agent and one c
 Screening → Direction ⇄ Triage → Contract → Design → Plan → Build → Review ⇄ Fix → Commit → Publish → Proof → DONE
 ```
 
-| Step      | Agent                      | Job                                                               | Checklist      |
-| --------- | -------------------------- | ----------------------------------------------------------------- | -------------- |
-| Screening | `junior-analyst`           | Can this issue enter the flow?                                    | `screening.md` |
-| Direction | `product-owner`            | The goal from the business side, confirmed by the owner           | `direction.md` |
-| Triage    | `junior-analyst`           | Read the code and bring the facts                                 | `triage.md`    |
-| Contract  | orchestrator               | Write the issue once, product side only                           | `contract.md`  |
-| Design    | `senior-analyst`           | The technical shape and the slices, attacked once before any code | `design.md`    |
-| Plan      | `senior-analyst`           | The checks green; the approved slices as the tool wrote them      | `plan.md`      |
-| Build     | `developer`, `tester`      | The code and its tests, slice by slice                            | `build.md`     |
-| Review    | Codex                      | One full review of the whole change                               | `review.md`    |
-| Fix       | `developer`, same reviewer | Close the findings of the review                                  | `fix.md`       |
-| Commit    | orchestrator               | Record the change                                                 | `commit.md`    |
-| Publish   | `senior-analyst`           | Send it as far as the contract allows                             | `publish.md`   |
-| Proof     | `uat-runner`               | Confirm it works in production                                    | `proof.md`     |
+| Step      | Agent                      | Job                                                          | Checklist      |
+| --------- | -------------------------- | ------------------------------------------------------------ | -------------- |
+| Screening | `junior-analyst`           | Can this issue enter the flow?                               | `screening.md` |
+| Direction | `product-owner`            | The goal from the business side, confirmed by the owner      | `direction.md` |
+| Triage    | `junior-analyst`           | Read the code and bring the facts                            | `triage.md`    |
+| Contract  | orchestrator               | Write the issue once, product side only                      | `contract.md`  |
+| Design    | `senior-analyst`           | The technical shape and the slices, attacked before any code | `design.md`    |
+| Plan      | `senior-analyst`           | The checks green; the approved slices as the tool wrote them | `plan.md`      |
+| Build     | `developer`, `tester`      | The code and its tests, slice by slice                       | `build.md`     |
+| Review    | Codex                      | One full review of the whole change                          | `review.md`    |
+| Fix       | `developer`, same reviewer | Close the findings of the review                             | `fix.md`       |
+| Commit    | orchestrator               | Record the change                                            | `commit.md`    |
+| Publish   | `senior-analyst`           | Send it as far as the contract allows                        | `publish.md`   |
+| Proof     | `uat-runner`               | Confirm it works in production                               | `proof.md`     |
 
 ## How to read a checklist
 
@@ -61,7 +61,7 @@ Only Proof moves an issue to DONE. Done is live and confirmed working, or live w
 - `[code]` `mcp__ui__design` always names its issue and works only while that issue is at Design. At any other step it refuses and shows nothing.
 - `[judgment]` A new issue is created only on the owner's word. Something you notice on the way is one line on the owner's list.
 - `[code]` The step, the state, the visits to Triage and the fix rounds are kept by the tasks tool's op `flow`: one task on the board per issue, moved once at every step change. The tool refuses a move this flow does not have and a round over a budget, and names where the issue goes. Only the owner removes that task. The comment each agent leaves on the issue is the record of its step.
-- `[code]` The tool also refuses Design → Plan unless the Design is approved and attacked, and Build → Review while a slice is open. These two checks hold for a flow started after they were introduced. A new flow cannot be started at Plan or Build; it starts at Design or earlier.
+- `[code]` The tool also refuses Design → Plan unless the Design is approved, attacked and every kept finding answered, and Build → Review while a slice is open. These two checks hold for a flow started after they were introduced. A new flow cannot be started at Plan or Build; it starts at Design or earlier. A return to Design from a later step drops the approval and the attack (`design.md`, "Next").
 - `[judgment]` The Design names the files of the change and the review reads the real diff. No code keeps a list of files.
 - `[judgment]` An issue runs under one flow. For an issue on this flow, older routing text does not apply.
 - `[judgment]` Write to the tracker in the project's language. Headings, markers and label names are never translated: code reads them as written.
@@ -78,4 +78,4 @@ Only Proof moves an issue to DONE. Done is live and confirmed working, or live w
 
 ## The owner stops, and nothing else
 
-Direction (he confirms the goal and the decisions), Design (twice: the design, then the findings of the attack), the fix budget used up, a publishing move past what he allowed, and a failed proof. The project's settings may approve only the publishing moves. Everywhere else the work goes on without asking.
+Direction (he confirms the goal and the decisions), Design (twice: the design, then the kept findings of the attack), the fix budget used up, a publishing move past what he allowed, and a failed proof. The project's settings may approve only the publishing moves. Everywhere else the work goes on without asking.

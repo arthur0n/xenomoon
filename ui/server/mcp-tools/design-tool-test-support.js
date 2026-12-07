@@ -112,7 +112,7 @@ export function codexRig({ tmp, stub, makeCodexTool, projectDir }) {
     },
     /** Call the tool and return its text result. Optional keys are spread in explicitly because
      * the SDK's InferShape keeps them required-as-`| undefined` (same trick as hermes-tool.test.js).
-     * @param {{ kind?: "review" | "adversarial-review" | "audit", base?: string, scope?: "auto" | "working-tree" | "branch", focus?: string, cwd?: string, effort?: "low" | "medium" | "high" | "xhigh", design?: string, only?: string, issue?: string | number }} input
+     * @param {{ kind?: "review" | "adversarial-review" | "audit", base?: string, scope?: "auto" | "working-tree" | "branch", focus?: string, cwd?: string, effort?: "low" | "medium" | "high" | "xhigh", design?: string, only?: string, issue?: string | number, businessRules?: string }} input
      * @param {(o: OutMsg) => void} send @returns {Promise<string>} */
     async run(input, send) {
       const t = makeCodexTool(send);
@@ -127,6 +127,7 @@ export function codexRig({ tmp, stub, makeCodexTool, projectDir }) {
           design: undefined,
           only: undefined,
           issue: undefined,
+          businessRules: undefined,
           ...input,
         },
         {},

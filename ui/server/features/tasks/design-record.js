@@ -22,6 +22,7 @@
 
 /** The eight text lines of the template, in order: their one home is ui/lib/issue-texts.js. */
 import { DESIGN_LINES, checkDesignText, togetherOf } from "../../../lib/issue-texts.js";
+import { findingKind } from "../../integrations/codex/design-findings.js";
 export { DESIGN_LINES };
 
 /** @param {unknown} v */
@@ -291,7 +292,8 @@ const ms = (t) => (typeof t === "string" ? new Date(t).getTime() : NaN);
 
 /**
  * Saves the one Codex attack on the approved Design, at Design only. An attack with no
- * findings is still an attack. A Design is attacked once: a saved attack is never replaced.
+ * findings is still an attack. A saved attack is never replaced: a return to Design clears it
+ * (flow-machine.js), and only then does a new attack run.
  * @param {FlowState} flow @param {DesignFinding[]} findings @param {string} now @param {string} [file]
  * @returns {DesignResult}
  */
@@ -307,7 +309,7 @@ export function saveAttack(flow, findings, now, file) {
   if (flow.attack) {
     const n = flow.attack.findings.length;
     return {
-      error: `attack refused: #${flow.issue} was already attacked (${n} finding${n === 1 ? "" : "s"}). A Design is attacked once; the saved attack stays.`,
+      error: `attack refused: #${flow.issue} was already attacked (${n} finding${n === 1 ? "" : "s"}). A new attack runs only after a return to Design.`,
     };
   }
   /** @type {DesignAttack} */
@@ -316,9 +318,92 @@ export function saveAttack(flow, findings, now, file) {
   return { state: { ...flow, attack } };
 }
 
+/** The ids of the attack's findings that were not dropped, in order.
+ * @param {DesignAttack} attack @returns {string[]} */
+const keptIds = (attack) =>
+  attack.findings.map((f) => f.id).filter((id) => !Object.hasOwn(attack.drops ?? {}, id));
+
+/** Who may drop which kind of finding. */
+const DROP_SIDE = /** @type {const} */ ({ "product-owner": "business", "senior-analyst": "tech" });
+
 /**
- * The owner's answer on every finding of the attack, at Design only. Every finding needs
- * "change" or "leave", and no answer may name an id outside the attack. A second call
+ * Why a drop does not fit the attack, or null. `by` is checked first, the rest in the order
+ * of the refusals the dispatch lists.
+ * @param {DesignAttack} attack @param {{ id?: unknown, why?: unknown, by?: unknown }} drop
+ * @returns {string | null}
+ */
+function dropError(attack, drop) {
+  const { id, why, by } = drop;
+  if (typeof by !== "string" || !Object.hasOwn(DROP_SIDE, by))
+    return `drop refused: "${String(by)}" may not drop a finding. Only the product-owner (business findings) or the senior-analyst (tech findings) drops one.`;
+  const f = attack.findings.find((x) => x.id === id);
+  if (!f)
+    return `drop refused: ${String(id)} is not a finding of the attack. Use one of the finding ids: ${idList(attack.findings.map((x) => x.id)) || "none"}.`;
+  if (!clean(why))
+    return `drop refused: no reason given for ${f.id}. Write in one sentence why the finding is dropped.`;
+  if (Object.hasOwn(attack.drops ?? {}, f.id))
+    return `drop refused: ${f.id} is already dropped. A finding is dropped once.`;
+  if (Object.hasOwn(attack.answers ?? {}, f.id))
+    return `drop refused: the owner already answered ${f.id}. An answered finding stays; only an unanswered one is dropped.`;
+  const kind = findingKind(f);
+  if (DROP_SIDE[/** @type {keyof typeof DROP_SIDE} */ (by)] !== kind)
+    return `drop refused: ${f.id} is a ${kind} finding and the ${by} drops only ${DROP_SIDE[/** @type {keyof typeof DROP_SIDE} */ (by)]} ones. Leave it to the ${kind === "business" ? "product-owner" : "senior-analyst"}.`;
+  return null;
+}
+
+/**
+ * Drops one finding of the saved attack before the owner answers, at Design only: the
+ * product-owner drops a business finding, the senior-analyst a tech one (a finding with no kind
+ * is tech), with one sentence why. A dropped finding is not shown to the owner for an answer.
+ * @param {FlowState} flow @param {{ id: string, why: string, by: "product-owner" | "senior-analyst" }} drop
+ * @param {string} now @returns {DesignResult}
+ */
+export function dropFinding(flow, drop, now) {
+  if (flow.at !== "design")
+    return {
+      error: `drop refused: #${flow.issue} is at "${flow.at}", not "design". Findings are dropped only at the Design step.`,
+    };
+  if (!flow.attack)
+    return {
+      error: `drop refused: #${flow.issue} has no saved attack. Run the Codex design attack first.`,
+    };
+  const error = dropError(flow.attack, drop ?? {});
+  if (error) return { error };
+  const entry = { by: drop.by, why: clean(drop.why), at: now };
+  const drops = { ...flow.attack.drops, [drop.id]: entry };
+  return { state: { ...flow, attack: { ...flow.attack, drops } } };
+}
+
+/**
+ * The owner's OK of the "0 kept, N dropped" screen, at Design only: saved only when the attack
+ * has findings and every one was dropped. A second OK replaces the time.
+ * @param {FlowState} flow @param {string} now @returns {DesignResult}
+ */
+export function ackNoneKept(flow, now) {
+  if (flow.at !== "design")
+    return {
+      error: `OK refused: #${flow.issue} is at "${flow.at}", not "design". The "0 kept" screen is answered only at the Design step.`,
+    };
+  if (!flow.attack)
+    return {
+      error: `OK refused: #${flow.issue} has no saved attack. Run the Codex design attack first.`,
+    };
+  const kept = keptIds(flow.attack);
+  if (kept.length > 0)
+    return {
+      error: `OK refused: finding ${idList(kept)} is kept. The owner answers the kept findings instead.`,
+    };
+  if (flow.attack.findings.length === 0)
+    return {
+      error: `OK refused: the attack of #${flow.issue} has no findings and nothing was dropped, so there is nothing to OK.`,
+    };
+  return { state: { ...flow, attack: { ...flow.attack, noneKeptOkAt: now } } };
+}
+
+/**
+ * The owner's answer on every KEPT finding of the attack (one not dropped), at Design only.
+ * Every kept finding needs "change" or "leave"; an answer for a dropped finding or an id
+ * outside the attack is refused. A second call
  * replaces the answers. `views`, when given, is the agent's view of every finding, saved
  * beside each answer in the same write; without it the answers are stored as before views.
  * @param {FlowState} flow @param {Record<string, "change" | "leave">} answers @param {string} now
@@ -335,11 +420,16 @@ export function answerFindings(flow, answers, now, views) {
       error: `answer refused: #${flow.issue} has no saved attack. Run the Codex design attack first.`,
     };
   const given = answers ?? {};
-  const ids = flow.attack.findings.map((f) => f.id);
+  const dropped = Object.keys(given).filter((id) => Object.hasOwn(flow.attack?.drops ?? {}, id));
+  if (dropped.length > 0)
+    return {
+      error: `answer refused: finding ${idList(dropped)} was dropped. Answer only the kept findings.`,
+    };
+  const ids = keptIds(flow.attack);
   const missing = ids.filter((id) => !Object.hasOwn(given, id));
   if (missing.length > 0)
     return {
-      error: `answer refused: finding ${idList(missing)} has no answer. Answer "change" or "leave" for every finding.`,
+      error: `answer refused: finding ${idList(missing)} has no answer. Answer "change" or "leave" for every kept finding.`,
     };
   const unknown = Object.keys(given).filter((id) => !ids.includes(id));
   if (unknown.length > 0)
@@ -393,21 +483,31 @@ function checkViews(views, ids) {
 /**
  * The fingerprint of the Design part of a flow record: what a Design or findings screen was
  * shown against. It covers the approval (its `approvedAt`, new on every approval), the saved
- * attack (its `at`) and every finding answer with its time. Two equal stamps mean no approval,
- * attack or answer was written in between. Slice ticks (Build only) and comment ids are left out.
+ * attack (its `at`), every finding answer with its time, every drop and the owner's OK of the
+ * "0 kept" screen. Two equal stamps mean no approval, attack, answer, drop or OK was written in
+ * between. Slice ticks (Build only) and comment ids are left out.
  * @param {FlowState} flow @returns {string}
  */
 export function designStamp(flow) {
   const { design, attack } = flow;
   return JSON.stringify({
     approvedAt: design ? design.approvedAt : null,
-    attack: attack ? { at: attack.at, answers: attack.answers ?? {} } : null,
+    attack: attack
+      ? {
+          at: attack.at,
+          answers: attack.answers ?? {},
+          // only when present: a record with neither keeps the stamp string it had before drops
+          ...(attack.drops ? { drops: attack.drops } : {}),
+          ...(attack.noneKeptOkAt ? { noneKeptOkAt: attack.noneKeptOkAt } : {}),
+        }
+      : null,
   });
 }
 
 /**
- * Whether the Design may leave the Design step: approved, attacked, every finding
- * answered, and every "change" answered before the latest approval. A missing attack is
+ * Whether the Design may leave the Design step: approved, attacked, every kept (not dropped)
+ * finding answered, every "change" answered before the latest approval, and, when every finding
+ * was dropped, the owner's OK of the "0 kept" screen saved. An attack with no findings needs none. A missing attack is
  * never read as "no findings"; an unparsable time is not ready.
  * @param {FlowState} flow @returns {{ ready: true } | { ready: false, missing: string }}
  */
@@ -419,8 +519,14 @@ export function designReady(flow) {
     };
   if (!flow.attack)
     return { ready: false, missing: "the Design was not attacked: run the Codex design attack." };
-  const { findings, answers } = flow.attack;
-  const open = findings.map((f) => f.id).filter((id) => !answers?.[id]);
+  const { findings, answers, noneKeptOkAt } = flow.attack;
+  const kept = keptIds(flow.attack);
+  if (findings.length > 0 && kept.length === 0 && !noneKeptOkAt)
+    return {
+      ready: false,
+      missing: `every finding (${findings.length}) was dropped: show the owner the "0 kept, ${findings.length} dropped" screen with the design tool and save the OK.`,
+    };
+  const open = kept.filter((id) => !answers?.[id]);
   if (open.length > 0)
     return {
       ready: false,
@@ -432,14 +538,14 @@ export function designReady(flow) {
       ready: false,
       missing: `the approval time of the Design ("${flow.design.approvedAt}") is unreadable: show the Design to the owner again with the design tool and get a new approval.`,
     };
-  const unreadable = findings.map((f) => f.id).filter((id) => Number.isNaN(ms(answers[id]?.at)));
+  const unreadable = kept.filter((id) => Number.isNaN(ms(answers[id]?.at)));
   if (unreadable.length > 0)
     return {
       ready: false,
       missing: `the answer time of finding ${idList(unreadable)} is unreadable: show the findings to the owner again with the design tool.`,
     };
-  const stale = findings
-    .map((f) => ({ id: f.id, a: answers[f.id] }))
+  const stale = kept
+    .map((id) => ({ id, a: answers[id] }))
     .filter(({ a }) => a?.answer === "change")
     .filter(({ a }) => {
       const at = ms(a?.at);

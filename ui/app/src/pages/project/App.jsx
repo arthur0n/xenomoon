@@ -16,7 +16,12 @@ export default function App({ send, composer = null, initialPanels }) {
   const { panels, toggleSidebar, toggleActivity, tapScrim } = usePanels(initialPanels);
   return (
     <div className="app">
-      <Topbar panels={panels} onToggleSidebar={toggleSidebar} onToggleActivity={toggleActivity} />
+      <Topbar
+        send={send}
+        panels={panels}
+        onToggleSidebar={toggleSidebar}
+        onToggleActivity={toggleActivity}
+      />
       <div className="app-body">
         <Sidebar send={send} />
         <main className="main">

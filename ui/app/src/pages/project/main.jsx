@@ -10,6 +10,7 @@ import { appStore } from "../../core/store.js";
 import { makeConnection } from "../../core/connection.js";
 import { projectInfo } from "../../core/project-info.js";
 import { sessions } from "../../features/sessions/sessions-data.js";
+import { agents, makeAgentsPoller } from "../../features/agents-portal/agents-data.js";
 import Composer from "../../features/chat/Composer.jsx";
 import App from "./App.jsx";
 import { applyPanelClasses, readStartPanels } from "./usePanels.js";
@@ -39,6 +40,19 @@ connection.start();
 void projectInfo.load();
 // The recent sessions list; a failure leaves it empty.
 void sessions.load();
+// The external agents catalog: now, after 15 s, then every 2 min (as paid-agents.js); browser
+// timers wrapped so they are not called detached from window.
+makeAgentsPoller({
+  load: agents.load,
+  setTimeout: (fn, ms) => setTimeout(fn, ms),
+  clearTimeout: (h) => {
+    clearTimeout(/** @type {number} */ (h));
+  },
+  setInterval: (fn, ms) => setInterval(fn, ms),
+  clearInterval: (h) => {
+    clearInterval(/** @type {number} */ (h));
+  },
+}).start();
 
 createRoot(root).render(
   <StrictMode>

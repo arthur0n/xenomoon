@@ -2,9 +2,10 @@
 // box that grows to 120 px, the send button that reads "Queue Message" while busy, and the hint.
 // Not here yet: pasted images (#composer-attachments), dictation (#mic-btn, #mic-hint) and the
 // transcript chip (#transcript-open). The rules live in composer-send.js.
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { appStore, useStore } from "../../core/store.js";
 import { grownHeight, isSendKey, sendClass, sendComposer, sendLabel } from "./composer-send.js";
+import { applyRequest, onComposerRequest } from "./composer-text.js";
 
 /** The quick chips: label and the text they put in the box (index.html:229-246). */
 const CHIPS = [
@@ -23,6 +24,15 @@ function autoGrow(box) {
   box.style.height = `${grownHeight(box.scrollHeight)}px`;
 }
 
+/** Put a request's text in the box, grow it and focus it, as dom.js:32-49 do.
+ * @param {HTMLTextAreaElement | null} box @param {import("./composer-text.js").ComposerRequest} req */
+function applyTo(box, req) {
+  if (!box) return;
+  box.value = applyRequest(box.value, req);
+  autoGrow(box);
+  box.focus();
+}
+
 /** @param {{ send: (msg: object) => void, store?: import("../../core/store.js").AppStore }} props */
 export default function Composer({ send, store = appStore }) {
   const busy = useStore((s) => s.busy, store);
@@ -36,15 +46,15 @@ export default function Composer({ send, store = appStore }) {
     autoGrow(box);
   };
 
-  /** Replace the box's text, grow it and focus it, as fillComposer does (dom.js:32-38).
-   * @param {string} text */
-  const fill = (text) => {
-    const box = boxRef.current;
-    if (!box) return;
-    box.value = text;
-    autoGrow(box);
-    box.focus();
-  };
+  // Requests from other features (fillComposer / appendToComposer); StrictMode-safe: the channel
+  // keeps one listener and drains its queue once.
+  useEffect(
+    () =>
+      onComposerRequest((req) => {
+        applyTo(boxRef.current, req);
+      }),
+    [],
+  );
 
   return (
     <div className="composer-zone">
@@ -56,7 +66,7 @@ export default function Composer({ send, store = appStore }) {
               className="chip"
               data-fill={c.fill}
               onClick={() => {
-                fill(c.fill);
+                applyTo(boxRef.current, { kind: "fill", text: c.fill });
               }}
             >
               {c.label}

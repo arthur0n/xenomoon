@@ -2,7 +2,7 @@
 // string, failures leave "" without rejecting, and a later load after a failure tries again.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { makeProjectInfo } from "./project-info.js";
+import { makeProjectInfo, selectProject } from "./project-info.js";
 
 /** A fake fetch that records its calls and answers from `answers` in order (last one repeats).
  * @param {(() => Promise<{ ok: boolean, json: () => Promise<unknown> }>)[]} answers */
@@ -80,4 +80,77 @@ void test("subscribers are notified once on success, never on failure", async ()
   await info.load();
   await info.load();
   assert.equal(n, 1);
+});
+
+void test("the whole answer is stored; useProject's selector returns that stored object", async () => {
+  const body = { dir: "/p", name: "proj", found: true };
+  const info = makeProjectInfo({ fetch: fakeFetch([answer(body)]).fetch });
+  assert.equal(selectProject(info.api.getState()), null);
+  await info.load();
+  assert.deepEqual(info.api.getState().project, body);
+  assert.equal(selectProject(info.api.getState()), selectProject(info.api.getState()));
+  assert.equal(selectProject(info.api.getState()), info.api.getState().project);
+});
+
+void test("reload fetches again after a load and replaces; a failed or bad reload keeps the last state", async () => {
+  const f = fakeFetch([
+    answer({ dir: "/p", name: "a" }),
+    answer({ dir: "/p", name: "b" }),
+    () => Promise.reject(new Error("down")),
+    answer({ dir: 7, name: "c" }),
+    answer("not an object"),
+  ]);
+  const info = makeProjectInfo({ fetch: f.fetch });
+  await info.load();
+  await info.reload();
+  assert.equal(f.calls.length, 2);
+  const good = info.api.getState();
+  assert.equal(good.project?.name, "b");
+  for (let i = 0; i < 3; i += 1) await info.reload();
+  assert.equal(f.calls.length, 5);
+  assert.equal(info.api.getState(), good);
+});
+
+void test("a reload with equal content stores a new project object and notifies (TokensPane reloads on it)", async () => {
+  const fresh = () => answer({ dir: "/p", name: "a" })(); // a new parsed object per answer, as JSON is
+  const info = makeProjectInfo({ fetch: fakeFetch([fresh, fresh]).fetch });
+  await info.load();
+  const first = selectProject(info.api.getState());
+  let notified = 0;
+  info.api.subscribe(() => (notified += 1));
+  await info.reload();
+  const second = selectProject(info.api.getState());
+  assert.deepEqual(second, first);
+  assert.notEqual(second, first);
+  assert.equal(notified, 1);
+});
+
+void test("reloads during a running fetch queue exactly one more fetch", async () => {
+  /** @type {(() => void)[]} */
+  const release = [];
+  let n = 0;
+  const info = makeProjectInfo({
+    fetch: () => {
+      n += 1;
+      const body = { dir: `/p${n}` };
+      return new Promise((resolve) => {
+        release.push(() => {
+          resolve({ ok: true, json: () => Promise.resolve(body) });
+        });
+      });
+    },
+  });
+  const first = info.reload();
+  const second = info.reload();
+  const third = info.reload();
+  assert.equal(second, third);
+  assert.equal(n, 1);
+  release[0]?.();
+  await first;
+  await Promise.resolve();
+  assert.equal(n, 2);
+  release[1]?.();
+  await second;
+  assert.equal(n, 2);
+  assert.equal(info.getDir(), "/p2");
 });

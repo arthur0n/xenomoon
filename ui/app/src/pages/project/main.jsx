@@ -9,6 +9,7 @@ import "../../../../agent-ui.css";
 import { appStore } from "../../core/store.js";
 import { makeConnection } from "../../core/connection.js";
 import { projectInfo } from "../../core/project-info.js";
+import { sessions } from "../../features/sessions/sessions-data.js";
 import Composer from "../../features/chat/Composer.jsx";
 import App from "./App.jsx";
 import { applyPanelClasses, readStartPanels } from "./usePanels.js";
@@ -27,10 +28,17 @@ const connection = makeConnection({
   host: location.host,
   search: location.search,
   WebSocket,
+  // As ui/client/core/websocket.js: a finished turn reloads the project state (agents may have
+  // created files).
+  onMessage: (msg) => {
+    if (msg.type === "event" && msg.message.type === "result") void projectInfo.reload();
+  },
 });
 connection.start();
-// The project folder (for shortened paths), fetched once; a failure only leaves paths in full.
+// The project state (folder for shortened paths), fetched once; a failure only leaves paths in full.
 void projectInfo.load();
+// The recent sessions list; a failure leaves it empty.
+void sessions.load();
 
 createRoot(root).render(
   <StrictMode>

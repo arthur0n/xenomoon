@@ -41,7 +41,7 @@ export function shortenPath(t, projectDir) {
   if (!dir || !t) return t ?? "";
   let out = "";
   let from = 0;
-  for (let at = t.indexOf(dir); at !== -1; ) {
+  for (let at = t.indexOf(dir); at !== -1;) {
     const end = at + dir.length;
     const next = codePointAt(t, end);
     const leftOk = isSeparator(codePointBefore(t, at));

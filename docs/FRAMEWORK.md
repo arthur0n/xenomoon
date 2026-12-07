@@ -144,7 +144,7 @@ Forge-local (in `.claude/commands/`, run on the trunk by the human, never shippe
 ## Invariants (do not violate)
 
 1. Plain JS + JSDoc only — no `.ts`. `npm run validate` (tsc checkJs + eslint
-   zero-warnings + structure + skill-scope, then the tests and the onboarding check) must pass before commit.
+   zero-warnings + prettier format check + structure + skill-scope, then the tests and the onboarding check) must pass before commit.
 2. Prefix shell commands with `rtk` (hook-enforced).
 3. Never push to any `xenodot-forge` remote; publish only `git push xenomoon main`.
 4. Bronze identity everywhere; never upstream's green.

@@ -48,7 +48,7 @@ export function isInstallDir(dir) {
 /** Nearest ancestor of `from` that is an install, or null when outside one.
  * @param {string} from @returns {string|null} */
 export function findInstallRoot(from) {
-  for (let dir = path.resolve(from); ; ) {
+  for (let dir = path.resolve(from); ;) {
     if (isInstallDir(dir)) return dir;
     const up = path.dirname(dir);
     if (up === dir) return null;

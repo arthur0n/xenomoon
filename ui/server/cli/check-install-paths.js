@@ -14,6 +14,7 @@
 //   - hooks.json is MERGED, never copied (mergeHooks)                    -> sanctioned, see below
 //   - library/<kind>/index.md is REBUILT from CORE + pack records         -> sanctioned, see below
 //   - .claude-plugin/, templates/ are NOT installed at all               -> never a collision
+// "Tracked" also covers untracked, not-ignored files under plugin/: they collide once committed.
 //
 // Bare-node, no deps; wired into `npm run validate`. Mirrors gen-skill-scope.js.
 //   node ui/server/cli/check-install-paths.js
@@ -76,11 +77,21 @@ function installTargets(packPlugin) {
   return targets;
 }
 
-const tracked = new Set(
-  execFileSync("git", ["ls-files", "plugin"], { cwd: FRAMEWORK_DIR, encoding: "utf8" })
-    .split("\n")
-    .filter(Boolean),
-);
+/** CORE paths under plugin/, each marked tracked or untracked. Untracked-but-not-ignored files
+ * count: they are CORE the moment they are committed, and a collision found only then is a red CI.
+ * Ignored files (installed pack output) do not. @returns {Map<string, "tracked" | "untracked">} */
+function corePaths() {
+  const ls = (/** @type {string[]} */ ...flags) =>
+    execFileSync("git", ["ls-files", ...flags, "plugin"], { cwd: FRAMEWORK_DIR, encoding: "utf8" })
+      .split("\n")
+      .filter(Boolean);
+  /** @type {Map<string, "tracked" | "untracked">} */
+  const out = new Map();
+  for (const f of ls("--others", "--exclude-standard")) out.set(f, "untracked");
+  for (const f of ls("--cached")) out.set(f, "tracked");
+  return out;
+}
+const core = corePaths();
 
 // A RENAMED pack must claim its old name. A bound clone bakes the pack NAME into .xenomoon.json,
 // so renaming the directory leaves every such clone dying at loadDomain — before it can update to
@@ -178,13 +189,16 @@ if (existsSync(DOMAINS_DIR))
         continue;
       }
       const target = `plugin/${rel}`;
-      if (!tracked.has(target)) continue;
+      const state = core.get(target);
+      if (!state) continue;
       if (isSanctioned(target)) {
         sanctionedHits.add(target);
         continue;
       }
       collisions.push(
-        `    domains/${d.name}/plugin/${rel}\n      installs over TRACKED ${target} — CORE content is lost on \`forge new --domain ${d.name}\``,
+        state === "tracked"
+          ? `    domains/${d.name}/plugin/${rel}\n      installs over TRACKED ${target} — CORE content is lost on \`forge new --domain ${d.name}\``
+          : `    domains/${d.name}/plugin/${rel}\n      installs over UNTRACKED ${target} — commit or remove it: once committed it is CORE and this collides`,
       );
     }
   }
@@ -216,7 +230,9 @@ if (forbiddenDirs.length) {
 }
 
 if (collisions.length) {
-  console.error(`✗ install-paths: ${collisions.length} pack file(s) would clobber tracked CORE:`);
+  console.error(
+    `✗ install-paths: ${collisions.length} pack file(s) would clobber CORE (tracked or untracked):`,
+  );
   for (const c of collisions) console.error(c);
   console.error(
     "  Fix: drop the pack's copy (CORE owns the path), rename it to a pack-specific name, or —\n" +

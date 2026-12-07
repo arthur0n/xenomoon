@@ -2,6 +2,9 @@
 // at most 300 characters. A fake gh records every call; nothing reaches gh or the network.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import {
   recordOverrideOrRefuse,
   REASON_MAX,
@@ -9,6 +12,8 @@ import {
   gatePayload,
   commitMessage,
   commitArgs,
+  assertSameRepo,
+  cmdCommit,
 } from "./issuekit-commit.js";
 
 /** @typedef {import("./issuekit-lib.js").RunResult} RunResult */
@@ -171,4 +176,76 @@ test("commit argv: the commit runs with an explicit --cleanup=whitespace before 
     "-m",
     "fix: x (#5)",
   ]);
+});
+
+// Same-repo check (#77, #136): the gate and the labels must read one repo. cmdCommit runs the check
+// before anything else, so these calls pass a non-numeric issue number: a refusal by the check
+// shows its own message; one that passed the check stops at "needs an issue number", with no git
+// or gh call made. The folder lookup is injected; the cwd is an empty temp dir so no real
+// `.issuekit.json` (and no gh identity switch) is read.
+/** @param {() => void} fn */
+function inEmptyDir(fn) {
+  const before = process.cwd();
+  const dir = mkdtempSync(path.join(tmpdir(), "issuekit-commit-"));
+  process.chdir(dir);
+  try {
+    fn();
+  } finally {
+    process.chdir(before);
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("commit repo check: target owner/B from a checkout of owner/A is refused naming both; no lookup past the check", () => {
+  inEmptyDir(() => {
+    let looked = 0;
+    const lookup = () => {
+      looked++;
+      return { repo: "owner/A", err: "" };
+    };
+    assert.throws(
+      () => {
+        cmdCommit("x", { repo: "owner/B", m: "fix" }, { folderRepo: lookup });
+      },
+      (/** @type {Error} */ e) =>
+        /checkout of owner\/A/.test(e.message) &&
+        /labels would go to owner\/B/.test(e.message) &&
+        /Refusing to commit/.test(e.message) &&
+        !/issue number/.test(e.message),
+    );
+    assert.equal(looked, 1);
+    assert.throws(() => {
+      assertSameRepo("owner/B", { repo: "owner/A", err: "" });
+    }, /owner\/A.*owner\/B/s);
+  });
+});
+
+test("commit repo check: the same repo in another case is not refused", () => {
+  assert.doesNotThrow(() => {
+    assertSameRepo("Owner/A", { repo: "owner/a", err: "" });
+  });
+  inEmptyDir(() => {
+    assert.throws(() => {
+      cmdCommit("x", { repo: "Owner/A" }, { folderRepo: () => ({ repo: "owner/a", err: "" }) });
+    }, /needs an issue number/);
+  });
+});
+
+test("commit repo check: a folder whose repo is unknown is refused with the reason", () => {
+  assert.throws(() => {
+    assertSameRepo("owner/B", { repo: "", err: "gh: not a git repository" });
+  }, /cannot tell the GitHub repo of this folder \(gh: not a git repository\).*refusing to commit/s);
+  inEmptyDir(() => {
+    assert.throws(
+      () => {
+        cmdCommit(
+          "x",
+          { repo: "owner/B" },
+          { folderRepo: () => ({ repo: "", err: "gh: no remote" }) },
+        );
+      },
+      (/** @type {Error} */ e) =>
+        /gh: no remote/.test(e.message) && !/issue number/.test(e.message),
+    );
+  });
 });

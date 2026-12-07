@@ -83,11 +83,11 @@ npm start <project>     # cwd of the SDK session = <project>
 
 ### 1C. Orchestrator first turn
 
-| Check                                               | Expected                                                                                                                       | Verdict |
+| Check | Expected | Verdict |
 | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------- | --------------------------------------- | --- |
-| Orchestrator is **not** auto-started                | nothing runs until the first user message (it's a system-prompt append)                                                        |         |
-| Send a first message (e.g. "what is this project?") | orchestrator responds using the project tree as cwd; should **not** invoke `xenomoon:*` agents (none exist in an empty domain) |         |
-| Human-gated loop holds                              | it asks/cuts a slice/verifies with `npm run build                                                                              | lint    | test --if-present` rather than guessing |     |
+| Orchestrator is **not** auto-started | nothing runs until the first user message (it's a system-prompt append) | |
+| Send a first message (e.g. "what is this project?") | orchestrator responds using the project tree as cwd; should **not** invoke `xenomoon:*` agents (none exist in an empty domain) | |
+| Human-gated loop holds | it asks/cuts a slice/verifies with `npm run build                                                                              | lint    | test --if-present` rather than guessing | |
 
 **Phase 1 verdict:** ✅ **PASS** (2026-06-20). `npm ci` (216 pkgs) → `npm run install-project -- <project>
 --domain=app` (locked, wired in place, doctor OK) → `npm start` boots on `http://localhost:3117`,
@@ -136,15 +136,15 @@ Hermes is a **separate program with its own model + billing**; no hosted endpoin
 
 > Cost: ~$0.25–$2.50 per deep run on whatever provider you pick. Only run 3.7 if you want to spend it.
 
-| Step | Command / action                        | Expected                                                                                     | Verdict                                                                                                                                                                                       |
+| Step | Command / action | Expected | Verdict |
 | ---- | --------------------------------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --- |
-| 3.1  | Guided setup                            | `npm run hermes:setup` (or `-- --yes`)                                                       | installs `hermes` if missing; writes `~/.hermes/.env` (`API_SERVER_*`), sets `platform_toolsets.api_server: [web,search,memory,skills]`, installs SOUL, wires `.xenomoon.json` `hermes` block |     |
-| 3.2  | **De-Godot the SOUL**                   | inspect `~/.hermes/SOUL.md` — the installed persona is Godot-flavored                        | for a non-game project, delete it (use Hermes' default) or edit to a generic/TS framing. **Seam:** SOUL template is game-specific (S7)                                                        |     |
-| 3.3  | Provider auth                           | `hermes portal open` (Nous) or `hermes auth add` (other)                                     | one-time browser/API auth                                                                                                                                                                     |     |
-| 3.4  | Run gateway                             | `hermes gateway` in its own terminal                                                         | serves `http://localhost:8642`                                                                                                                                                                |     |
-| 3.5  | Verify toolset safety                   | `npm run hermes:check`                                                                       | "no machine-access tools" — Hermes can't touch the project's code                                                                                                                             |     |
-| 3.6  | Point Xenomoon at it                    | ⚙ Settings → enable, URL + server key → **Test connection** (probes `/v1/models`, no charge) | green                                                                                                                                                                                         |     |
-| 3.7  | (optional, billable) Real research task | ask the Hive a capability/knowledge-gap question; approve the `mcp__ui__hermes` gate         | fire-and-forget; watcher streams Hermes lines; result returns as a message                                                                                                                    |     |
+| 3.1 | Guided setup | `npm run hermes:setup` (or `-- --yes`) | installs `hermes` if missing; writes `~/.hermes/.env` (`API_SERVER_*`), sets `platform_toolsets.api_server: [web,search,memory,skills]`, installs SOUL, wires `.xenomoon.json` `hermes` block | |
+| 3.2 | **De-Godot the SOUL** | inspect `~/.hermes/SOUL.md` — the installed persona is Godot-flavored | for a non-game project, delete it (use Hermes' default) or edit to a generic/TS framing. **Seam:** SOUL template is game-specific (S7) | |
+| 3.3 | Provider auth | `hermes portal open` (Nous) or `hermes auth add` (other) | one-time browser/API auth | |
+| 3.4 | Run gateway | `hermes gateway` in its own terminal | serves `http://localhost:8642` | |
+| 3.5 | Verify toolset safety | `npm run hermes:check` | "no machine-access tools" — Hermes can't touch the project's code | |
+| 3.6 | Point Xenomoon at it | ⚙ Settings → enable, URL + server key → **Test connection** (probes `/v1/models`, no charge) | green | |
+| 3.7 | (optional, billable) Real research task | ask the Hive a capability/knowledge-gap question; approve the `mcp__ui__hermes` gate | fire-and-forget; watcher streams Hermes lines; result returns as a message | |
 
 **Likely seams:** SOUL persona (3.2). Also: with an empty domain there's no `*-researcher` agent to
 hand Hermes findings to (the Godot flow does researcher → `library/` → promote). Record what happens
@@ -159,15 +159,15 @@ to results when there's no researcher to adopt them.
 **Objective:** confirm Codex review works on the project's TS code. Off by default, gated, vendored
 locally. **Billed to your ChatGPT/OpenAI account**, not Anthropic.
 
-| Step | Command / action   | Expected                                                                                                                  | Verdict                                                                                                              |
+| Step | Command / action | Expected | Verdict |
 | ---- | ------------------ | ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | --- |
-| 4.1  | Prereq             | Node ≥ 18.18; `@openai/codex` CLI                                                                                         |                                                                                                                      |
-| 4.2  | Setup              | `npm run codex:setup`                                                                                                     | checks/install CLI, clones `codex-plugin-cc` into gitignored `vendor/`, sets `.xenomoon.json` `codex:{enabled:true}` |     |
-| 4.3  | Login              | `codex login` (or `! codex login` in-session)                                                                             | one-time auth                                                                                                        |     |
-| 4.4  | **Model gotcha**   | if ChatGPT login: set `model = "gpt-5.5"` in `~/.codex/config.toml` (the `*-codex` variants are rejected on ChatGPT auth) | routable model                                                                                                       |     |
-| 4.5  | Readiness          | `npm run codex:check`                                                                                                     | CLI present, logged in, plugin vendored, model routable                                                              |     |
-| 4.6  | Session wiring     | confirm `session.js` appended the Codex plugin (only when `enabled` **and** vendored)                                     | plugin in the SDK `plugins` array                                                                                    |     |
-| 4.7  | Review the project | in a session type `/codex:review --base main` (slash commands run only when **you** type them)                            | Codex posts findings on the TS diff; advisory only                                                                   |     |
+| 4.1 | Prereq | Node ≥ 18.18; `@openai/codex` CLI | |
+| 4.2 | Setup | `npm run codex:setup` | checks/install CLI, clones `codex-plugin-cc` into gitignored `vendor/`, sets `.xenomoon.json` `codex:{enabled:true}` | |
+| 4.3 | Login | `codex login` (or `! codex login` in-session) | one-time auth | |
+| 4.4 | **Model gotcha** | if ChatGPT login: set `model = "gpt-5.5"` in `~/.codex/config.toml` (the `*-codex` variants are rejected on ChatGPT auth) | routable model | |
+| 4.5 | Readiness | `npm run codex:check` | CLI present, logged in, plugin vendored, model routable | |
+| 4.6 | Session wiring | confirm `session.js` appended the Codex plugin (only when `enabled` **and** vendored) | plugin in the SDK `plugins` array | |
+| 4.7 | Review the project | in a session type `/codex:review --base main` (slash commands run only when **you** type them) | Codex posts findings on the TS diff; advisory only | |
 
 **Domain check:** Codex review is language-agnostic, so this should be the **cleanest** of the four —
 a good signal of "what onboarding looks like when nothing is game-coupled." Caveat: the

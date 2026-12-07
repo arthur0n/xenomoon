@@ -11,6 +11,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseJSON } from "../../lib/json.js";
+import { isPort } from "../../lib/port.js";
 import { readRegistry } from "./install-registry.js";
 import { readProfiles, salvageProfiles } from "./profiles.js";
 
@@ -20,14 +21,15 @@ export const DEFAULT_PORT = 3117;
 /** File access the port rules use, injectable so tests never touch real install files.
  * @typedef {{ readFile?: (file: string) => string, exists?: (dir: string) => boolean }} PortDeps */
 
-/** The port recorded in an install's own config, or null when it never stated one.
+/** The port recorded in an install's own config, or null when it never stated one or the
+ * value is not a port (ui/lib/port.js isPort: an integer from 1 to 65535).
  * @param {string} installDir @param {PortDeps} [deps] @returns {number | null} */
 export function savedPort(installDir, { readFile = (f) => readFileSync(f, "utf8") } = {}) {
   try {
     const cfg = /** @type {{ port?: unknown }} */ (
       parseJSON(readFile(path.join(installDir, ".xenomoon.json")))
     );
-    return typeof cfg.port === "number" ? cfg.port : null;
+    return isPort(cfg.port) ? cfg.port : null;
   } catch {
     return null;
   }

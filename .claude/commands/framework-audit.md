@@ -135,17 +135,17 @@ status.
    - **D2 — Project/path contamination in skills.** A skill must be domain-agnostic (this is what
      `check:agnostic` / `check:contamination` gate deterministically). Grep `plugin/skills/*/SKILL.md`
      **and any shipped library prose `plugin/library/**/_.md`** (it ships to every project too) for:
-project proper nouns, character/mechanic/entity/screen names, binary names, hardcoded paths
-(`../<project>`, absolutes, specific project source files), "project-local" self-declarations.
-Quote `file:line`. **skill = METHOD, project = FACTS:** strip the skill to the agnostic method.
-The project's specific facts already live PROJECT-LOCAL (the bound project repo's `.claude/`/`design/`/ its own`library/`) — do NOT copy the worked example into `plugin/library/` (it ships
-to every project = re-contamination; that folder is for AGNOSTIC records only). Apply this to
-AGENT prompts too (`description:`/`name:`/ body / cache namespaces), not just skills — and to
-domain-PARADIGM lock-in (see D3). **Roadmap citations are the same bug:**`docs/roadmap/_.md`is forge-local project history (a specific project's plan, retired once that project ships) —
-grep for`docs/roadmap/`, `Phase-N`/`Phase N`/`phase A3`-style ids, and phase-gate language
-("the Phase-5 gate") in any shipped file. Citing it as scope/reference authority is D2
-contamination; give the agnostic technical rationale instead and drop the citation entirely.
-`docs/roadmap/\*.md` itself is NEVER an audit target — it's allowed to be as project-specific as it
+     project proper nouns, character/mechanic/entity/screen names, binary names, hardcoded paths
+     (`../<project>`, absolutes, specific project source files), "project-local" self-declarations.
+     Quote `file:line`. **skill = METHOD, project = FACTS:** strip the skill to the agnostic method.
+     The project's specific facts already live PROJECT-LOCAL (the bound project repo's `.claude/`/`design/`/ its own`library/`) — do NOT copy the worked example into `plugin/library/` (it ships
+     to every project = re-contamination; that folder is for AGNOSTIC records only). Apply this to
+     AGENT prompts too (`description:`/`name:`/ body / cache namespaces), not just skills — and to
+     domain-PARADIGM lock-in (see D3). **Roadmap citations are the same bug:**`docs/roadmap/_.md`is forge-local project history (a specific project's plan, retired once that project ships) —
+     grep for`docs/roadmap/`, `Phase-N`/`Phase N`/`phase A3`-style ids, and phase-gate language
+     ("the Phase-5 gate") in any shipped file. Citing it as scope/reference authority is D2
+     contamination; give the agnostic technical rationale instead and drop the citation entirely.
+     `docs/roadmap/\*.md` itself is NEVER an audit target — it's allowed to be as project-specific as it
      likes; only flag a SHIPPED file (skill/agent/library) that points at it.
 
    - **D3 — Name vs scope.** Does each skill's `name` match what it actually covers? Flag

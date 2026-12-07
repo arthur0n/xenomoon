@@ -205,7 +205,7 @@ function taintedNames(code) {
       name: m[1] ?? "",
       init: pathPart(expressionAt(code, (m.index ?? 0) + m[0].length)),
     });
-  for (let grew = true; grew; ) {
+  for (let grew = true; grew;) {
     grew = false;
     for (const { name, init } of inits)
       if (!names.has(name) && namesConfig(init, names)) {
@@ -258,7 +258,7 @@ function addReassignments(code, ns, aliases) {
   const obj = `(?:(${ID})\\s*\\.\\s*(?:promises\\s*\\.\\s*)?)?`;
   const re = new RegExp(`(?<![\\w$.])(${ID})\\s*=\\s*${obj}(${ID})\\s*(?=[;,)}\\n]|$)`, "g");
   const found = [...code.matchAll(re)];
-  for (let grew = true; grew; ) {
+  for (let grew = true; grew;) {
     grew = false;
     for (const [, local = "", owner, from = ""] of found) {
       const api = aliases.get(from) ?? (WRITE_CALLS.has(from) ? from : undefined);

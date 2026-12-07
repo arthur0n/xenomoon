@@ -1,6 +1,10 @@
 // The install half: what OTHER installs already hold, and what this one therefore gets.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
 import { otherGatewayPorts, resolveInstallIdentity } from "./hermes-identity.js";
 
 const INSTALLS = { "/ws/alpha-xm": "/ws/alpha", "/ws/beta-xm": "/ws/beta" };
@@ -54,4 +58,30 @@ test("explicit flags beat everything", () => {
     installs: {},
   });
   assert.deepEqual(id, { profile: "chosen", port: "9999" });
+});
+
+test("without `installs` the live registry file is read, so another install's port is skipped (#79)", () => {
+  // REGISTRY_FILE is fixed at import time, so the lookup runs in a child that imports fresh.
+  const tmp = mkdtempSync(path.join(tmpdir(), "xm-ident-"));
+  try {
+    const other = path.join(tmp, "beta-xm");
+    mkdirSync(other);
+    writeFileSync(path.join(other, "package.json"), JSON.stringify({ name: "xenomoon" }));
+    writeFileSync(
+      path.join(other, ".xenomoon.json"),
+      JSON.stringify({ hermes: { apiUrl: "http://localhost:8643" } }),
+    );
+    const registry = path.join(tmp, "installs.json");
+    writeFileSync(registry, JSON.stringify({ version: 1, installs: { [other]: "/ws/beta" } }));
+    const code = `import(${JSON.stringify(new URL("./hermes-identity.js", import.meta.url).href)})
+      .then((m) => console.log(m.resolveInstallIdentity({ saved: {}, domain: "webapp",
+        projectDir: "/ws/alpha", frameworkDir: "/ws/alpha-xm" }).port));`;
+    const out = execFileSync(process.execPath, ["-e", code], {
+      env: { ...process.env, XENOMOON_REGISTRY: registry },
+      encoding: "utf8",
+    });
+    assert.equal(out.trim(), "8653");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });

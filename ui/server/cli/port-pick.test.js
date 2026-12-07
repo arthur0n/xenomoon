@@ -39,6 +39,19 @@ test("a saved port is read; an install without one reports null", () => {
   assert.equal(savedPort(path.join(root, "nope")), null);
 });
 
+test("a saved port that is not an integer 1-65535 reads as null (#77)", () => {
+  /** @type {Array<[string, number, number | null]>} */
+  const table = [
+    ["zero", 0, null],
+    ["fraction", 1.5, null],
+    ["too high", 70000, null],
+    ["valid", 3120, 3120],
+  ];
+  for (const [name, port, want] of table) {
+    assert.equal(savedPort(install(`sp-${name.replace(" ", "-")}`, port)), want, name);
+  }
+});
+
 test("an install with NO saved port still claims the default", () => {
   // The heart of the bug: treating it as free is what let a second install take the same port.
   const other = install("c", null);

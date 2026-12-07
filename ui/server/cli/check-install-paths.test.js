@@ -20,8 +20,9 @@ after(() => {
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
 
 /** A committed temp framework holding `files` plus the script; returns the check's result.
- * @param {string} name @param {Record<string, string>} files */
-function run(name, files) {
+ * `late` files are written AFTER the commit, so they stay untracked.
+ * @param {string} name @param {Record<string, string>} files @param {Record<string, string>} [late] */
+function run(name, files, late = {}) {
   const dir = path.join(tmp, name);
   for (const [rel, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
@@ -39,6 +40,10 @@ function run(name, files) {
   git("init", "-q");
   git("add", "-A");
   git("commit", "-q", "--no-verify", "-m", "fixture");
+  for (const [rel, text] of Object.entries(late)) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), text);
+  }
   const r = spawnSync("node", [script], { encoding: "utf8", env });
   return { code: r.status, out: r.stdout, err: r.stderr };
 }
@@ -68,4 +73,23 @@ test("an index.md nested deeper than library/<kind>/ still collides", () => {
   });
   assert.equal(r.code, 1);
   assert.match(r.err, /installs over TRACKED plugin\/library\/sources\/sub\/index\.md/);
+});
+
+test("a pack file over an UNTRACKED, not-ignored plugin/ file collides and says UNTRACKED", () => {
+  const r = run(
+    "untracked",
+    { "domains/p/plugin/skills/s/SKILL.md": "pack\n" },
+    { "plugin/skills/s/SKILL.md": "core\n" },
+  );
+  assert.equal(r.code, 1);
+  assert.match(r.err, /installs over UNTRACKED plugin\/skills\/s\/SKILL\.md/);
+});
+
+test("the same untracked plugin/ path matched by a .gitignore is install output, not CORE", () => {
+  const r = run(
+    "untracked-ignored",
+    { "domains/p/plugin/skills/s/SKILL.md": "pack\n", ".gitignore": "plugin/skills/s/\n" },
+    { "plugin/skills/s/SKILL.md": "installed\n" },
+  );
+  assert.equal(r.code, 0, r.err);
 });

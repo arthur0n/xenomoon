@@ -57,8 +57,8 @@ export function otherGatewayPorts(selfDir, installs, readApiUrl = savedHermesUrl
  *   frameworkDir: string, installs?: Record<string, unknown> }} opts
  * @returns {{ profile: string, port: string }} */
 export function resolveInstallIdentity(opts) {
-  const installs =
-    opts.installs ?? /** @type {Record<string, unknown>} */ (readRegistry().installs ?? {});
+  // readRegistry() RETURNS the installs map; reading `.installs` off it gave undefined (#79).
+  const installs = opts.installs ?? readRegistry();
   const profile =
     opts.flagProfile ?? opts.saved?.profile ?? profileFor(opts.domain, opts.projectDir);
   const port =

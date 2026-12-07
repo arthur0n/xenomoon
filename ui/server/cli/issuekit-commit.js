@@ -11,7 +11,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { run, gh, git, resolveRepo, maybeSwitchUser, str } from "./issuekit-lib.js";
+import { run, gh, git, resolveRepo, folderRepo, maybeSwitchUser, str } from "./issuekit-lib.js";
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
 
@@ -183,14 +183,37 @@ export function recordOverrideOrRefuse(repo, num, flags, decision, reason, ghFn 
 }
 
 /**
+ * Refuse a commit whose labels would land on another repo than the one the gate judges. The gate
+ * reads the issue with gh in the commit folder, so labels and override records must go to that
+ * same repo; a folder gh cannot place is refused too, since the gate could not read the issue.
+ * @param {string} target the repo issuekit would label (resolveRepo)
+ * @param {{ repo: string, err: string }} here the commit folder's repo (folderRepo)
+ */
+export function assertSameRepo(target, here) {
+  const fix = `run \`issuekit commit\` from a checkout of ${target} (or drop --repo / fix .issuekit.json)`;
+  if (!here.repo)
+    throw new Error(
+      `cannot tell the GitHub repo of this folder (${here.err}), so the commit gate could not read the issue either — refusing to commit.\n  Labels would go to ${target}: ${fix}.`,
+    );
+  if (here.repo.toLowerCase() !== target.toLowerCase())
+    throw new Error(
+      `this folder is a checkout of ${here.repo}, but the labels would go to ${target} — the gate would judge ${here.repo}'s issue, not ${target}'s. Refusing to commit.\n  ${fix}.`,
+    );
+}
+
+/**
  * `issuekit commit <#N> -m "<message>"` — commit the staged fix for an issue, then reconcile its
  * deploy-gate labels. Never pushes: publishing is the push stage's (`senior-analyst` +
  * `push-method`, gated by the branch model and policy.push).
+ * `deps.folderRepo`: the lookup of the commit folder's repo (a seam of the tests; default gh in cwd).
  * @param {string} num @param {Flags} flags
+ * @param {{ folderRepo?: (cwd: string) => { repo: string, err: string } }} [deps]
  */
-export function cmdCommit(num, flags) {
+export function cmdCommit(num, flags, { folderRepo: lookup = folderRepo } = {}) {
   maybeSwitchUser(flags);
   const repo = resolveRepo(flags);
+  // Before anything is asked, posted, labelled or committed: the gate and the labels must agree on the repo.
+  assertSameRepo(repo, lookup(process.cwd()));
   if (!/^\d+$/.test(num))
     throw new Error('commit needs an issue number: `issuekit commit 42 -m "…"`');
 

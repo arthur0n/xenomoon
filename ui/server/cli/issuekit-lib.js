@@ -235,6 +235,20 @@ export function configuredRepo(cwd, c) {
   return c?.cfg?.repo && !w.ignoreConfig ? c.cfg.repo : null;
 }
 
+/**
+ * The GitHub repo of a folder as gh sees it (`gh repo view` run there): the repo the commit gate
+ * reads issues from. `repo` is owner/name, or empty with `err` saying why gh could not tell.
+ * @param {string} [cwd] @returns {{ repo: string, err: string }}
+ */
+export function folderRepo(cwd) {
+  const r = gh(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"], {
+    allowFail: true,
+    cwd,
+  });
+  if (r.status === 0 && r.out) return { repo: r.out, err: "" };
+  return { repo: "", err: r.err || `gh repo view exited ${r.status} with no repo` };
+}
+
 // repo: --repo > workspace child (manifest) > .issuekit.json > current repo (gh resolves from cwd)
 /** @param {Flags} flags @param {string} [cwd] @returns {string} */
 export function resolveRepo(flags, cwd = process.cwd()) {
@@ -242,10 +256,8 @@ export function resolveRepo(flags, cwd = process.cwd()) {
   if (flagRepo) return flagRepo;
   const repo = configuredRepo(cwd, findConfig(cwd));
   if (repo) return repo;
-  const r = gh(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"], {
-    allowFail: true,
-  });
-  if (r.status === 0 && r.out) return r.out;
+  const here = folderRepo();
+  if (here.repo) return here.repo;
   throw new Error(
     "No repo. Pass --repo owner/name, run `issuekit init`, or run inside a GitHub repo.",
   );

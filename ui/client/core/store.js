@@ -22,16 +22,22 @@ import { reduce } from "./reducer.js";
  * `cid` is the client turn id of a user turn typed on this page or carried by a history item.
  * @typedef {{ kind: "user" | "agent" | "banner", who?: string, text: string, images?: string[], cid?: string }} ChatEntry */
 
-/** A pending interactive card (ask | form | design | permission), keyed by server id and
- * settled in place when the user replies.
+/** An interactive card (ask | form | design | permission), settled in place when the user replies
+ * or a newer screen replaces it. Server ids repeat after a restart; `key` is unique.
  * @typedef {object} Approval
  * @property {number} id
+ * @property {string} key               - `${boot}#${id}#${n}`, stable for the card's life
  * @property {"ask" | "form" | "design" | "permission"} kind
  * @property {string} [agent]
+ * @property {string} boot              - the server start the message came from
+ * @property {string} replay            - JSON of the whole message (the replay mark)
+ * @property {number} at                - chat length when the card arrived
  * @property {Question[]} [questions]   - kind "ask"
  * @property {FormSpec} [form]          - kind "form"
+ * @property {import("../../lib/types.js").DesignScreen} [design] - kind "design"
  * @property {string} [toolName]        - kind "permission"
  * @property {ToolInput} [toolInput]    - kind "permission"
+ * @property {string} [reason]          - kind "permission", when the server gave one
  * @property {{ note: string, denied?: boolean }} [settled]
  */
 
@@ -48,7 +54,7 @@ import { reduce } from "./reducer.js";
  * @property {Promotion[]} promotions      - replaced wholesale by every `promotions` snapshot
  * @property {string} policy              - replaced by every `policy` snapshot
  * @property {RunningAgent[]} running      - folded from spawn / tool_result / task events
- * @property {Approval[]} approvals        - keyed by id; appended then settled in place
+ * @property {Approval[]} approvals        - appended then settled in place; ids repeat after a server restart, `key` is unique
  * @property {ChatEntry[]} chat            - replaced by a history snapshot, otherwise appended (agent text, banners, user input)
  * @property {string[]} pendingTurns       - cids of turns typed here that the server has not acknowledged (`user_ack`); a history replace keeps their chat entries
  * @property {LogEntry[]} activity         - append-only (oldest first; the view prepends)

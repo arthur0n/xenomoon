@@ -1,10 +1,11 @@
 // The project page's shell with the regions, ids and classes of ui/index.html: the top bar (brand,
-// session status) and the body grid. The side panels have no content yet, so they are not rendered:
+// approvals pill, session status) and the body grid. The side panels have no content yet, so they are not rendered:
 // main.jsx sets `sidebar-collapsed` and `hide-activity` on body, which turns .app-body into the one
 // chat column the old page shows with both panels collapsed. The composer is passed in as
 // `composer` (rendered under the chat list).
 import { useState } from "react";
 import { useStore } from "../../core/store.js";
+import ApprovalsPill from "../../features/approvals/ApprovalsPill.jsx";
 import ChatList from "../../features/chat/ChatList.jsx";
 
 const MARK = new URL("../../../../assets/mark.webp", import.meta.url).href;
@@ -41,19 +42,21 @@ function SessionStatus() {
   );
 }
 
-/** @param {{ composer?: import("react").ReactNode }} props - the composer zone (a later row) */
-export default function App({ composer = null }) {
+/** @param {{ send: (msg: object) => void, composer?: import("react").ReactNode }} props - `send`:
+ * the socket send the approval cards answer through; `composer`: the composer zone */
+export default function App({ send, composer = null }) {
   return (
     <div className="app">
       <header className="topbar">
         <Brand />
         <div className="topbar-right">
+          <ApprovalsPill />
           <SessionStatus />
         </div>
       </header>
       <div className="app-body">
         <main className="main">
-          <ChatList />
+          <ChatList send={send} />
           {composer}
         </main>
       </div>

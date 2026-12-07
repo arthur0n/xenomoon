@@ -29,6 +29,6 @@ connection.start();
 
 createRoot(root).render(
   <StrictMode>
-    <App composer={<Composer send={connection.send} />} />
+    <App send={connection.send} composer={<Composer send={connection.send} />} />
   </StrictMode>,
 );

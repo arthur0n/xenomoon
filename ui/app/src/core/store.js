@@ -21,6 +21,8 @@ import { reduce } from "../../../client/core/reducer.js";
  * @property {() => void} markReconnecting - status "reconnecting…"
  * @property {() => void} markEnded - retries spent: running cleared, status "ended — refresh…"
  * @property {(text: string, images?: string[]) => string} addUser - optimistic user turn; returns its cid
+ * @property {(key: string, note: string, denied?: boolean) => void} settleApproval - the pending
+ *   approval with this `key` gets `settled`; an unknown or settled one leaves the state unchanged
  */
 
 /** A client turn id in the server's `[A-Za-z0-9_-]{1,64}` rule (same choice as chat.js newCid).
@@ -83,6 +85,17 @@ export function makeStore({ newCid = defaultCid } = {}) {
         pendingTurns: [...s.pendingTurns, cid],
       }));
       return cid;
+    },
+    settleApproval: (key, note, denied) => {
+      update((s) => {
+        const target = s.approvals.find((a) => a.key === key && !a.settled);
+        if (!target) return s;
+        const settled = { note, ...(denied ? { denied: true } : {}) };
+        return {
+          ...s,
+          approvals: s.approvals.map((a) => (a === target ? { ...a, settled } : a)),
+        };
+      });
     },
   };
 }

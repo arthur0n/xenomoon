@@ -62,6 +62,44 @@ void test("addUser pushes a pending user turn with the injected cid", () => {
   assert.deepEqual(s.pendingTurns, ["c1", "c1"]);
 });
 
+/** A store holding two pending permission cards (ids 1 and 2, boot "b1"). */
+function twoCards() {
+  const store = makeStore();
+  for (const id of [1, 2])
+    store.dispatch(msg({ type: "permission", id, boot: "b1", toolName: "Bash", input: {} }));
+  return store;
+}
+/** @param {import("../../../client/core/store.js").State} s */
+const pendingKeys = (s) => s.approvals.filter((a) => !a.settled).map((a) => a.key);
+
+void test("settleApproval settles one card as a new object and keeps every other reference", () => {
+  const store = twoCards();
+  const before = store.getState();
+  store.settleApproval("b1#1#0", "Allowed");
+  const after = store.getState();
+  assert.deepEqual(after.approvals[0]?.settled, { note: "Allowed" });
+  assert.notEqual(after.approvals[0], before.approvals[0]);
+  assert.equal(after.approvals[1], before.approvals[1]);
+  assert.deepEqual(pendingKeys(before), ["b1#1#0", "b1#2#0"]);
+  for (const k of /** @type {(keyof typeof before)[]} */ (Object.keys(before)))
+    if (k !== "approvals") assert.equal(after[k], before[k], k);
+});
+
+void test("settleApproval with denied marks the card denied", () => {
+  const store = twoCards();
+  store.settleApproval("b1#2#0", "Denied", true);
+  assert.deepEqual(store.getState().approvals[1]?.settled, { note: "Denied", denied: true });
+});
+
+void test("settleApproval on an unknown key or a settled card keeps the state reference", () => {
+  const store = twoCards();
+  store.settleApproval("b1#1#0", "Allowed");
+  const before = store.getState();
+  store.settleApproval("nope#9#0", "x");
+  store.settleApproval("b1#1#0", "again", true);
+  assert.equal(store.getState(), before);
+});
+
 void test("useStore returns the selected part of the given store's state", () => {
   const store = makeStore();
   const View = () =>

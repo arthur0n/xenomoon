@@ -1,6 +1,7 @@
-// The browser fold of a "design" message (#113, plan row 5): one approval card per id, a replay of
-// the same id after a reconnect leaves one, and a form card with another id is not disturbed. The
-// reducer is pure and DOM-free: called directly on a state.
+// The browser fold of the card messages (ask, form, design, permission; #113, #127): the fields a
+// card needs are kept, and a replay follows the old page's admitCard rule (same message: nothing
+// changes; same id, other message: the old card settles, the new one appends). The reducer is pure
+// and DOM-free: called directly on a state.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { reduce } from "./reducer.js";
@@ -45,4 +46,117 @@ void test("a design message does not disturb a form approval with another id", (
     ],
   );
   assert.equal(both.approvals[0], withForm.approvals[0]);
+});
+
+/** @param {Record<string, unknown>} m @returns {ServerMsg} */
+const msg = (m) => /** @type {ServerMsg} */ (/** @type {unknown} */ (m));
+const perm = (id = 1, boot = "b1", extra = {}) =>
+  msg({ type: "permission", id, boot, toolName: "Write", input: { file_path: "/a" }, ...extra });
+
+void test("each kind keeps boot, agent, replay and its content", () => {
+  const ask = msg({
+    type: "ask",
+    id: 1,
+    boot: "b1",
+    agent: "dev",
+    input: { questions: [{ q: 1 }] },
+  });
+  const form = msg({ type: "form", id: 2, boot: "b1", input: { title: "t" } });
+  const design = msg({ type: "design", id: 3, boot: "b1", input: { pass: "plan" } });
+  const s = [ask, form, design].reduce(reduce, initialState());
+  const [a, f, d] = s.approvals;
+  assert.equal(a?.boot, "b1");
+  assert.equal(a?.agent, "dev");
+  assert.deepEqual(a?.questions, [{ q: 1 }]);
+  assert.equal(a?.replay, JSON.stringify(ask));
+  assert.deepEqual(f?.form, { title: "t" });
+  assert.deepEqual(d?.design, { pass: "plan" });
+  assert.equal(d?.replay, JSON.stringify(design));
+});
+
+void test("a permission keeps toolName, input and reason; no reason means no field", () => {
+  const s = reduce(reduce(initialState(), perm(1, "b1", { reason: "outside root" })), perm(2));
+  assert.equal(s.approvals[0]?.toolName, "Write");
+  assert.deepEqual(s.approvals[0]?.toolInput, { file_path: "/a" });
+  assert.equal(s.approvals[0]?.reason, "outside root");
+  assert.equal("reason" in (s.approvals[1] ?? {}), false);
+});
+
+void test("the same permission message again keeps the state reference", () => {
+  const once = reduce(initialState(), perm());
+  assert.equal(reduce(once, perm()), once);
+});
+
+void test("another message under a pending id settles the old card and appends the new", () => {
+  const s0 = reduce(reduce(initialState(), formMsg("f1")), perm(1, "b1"));
+  const s1 = reduce(s0, perm(1, "b2"));
+  assert.equal(s1.approvals.length, 3);
+  assert.equal(s1.approvals[0], s0.approvals[0]);
+  assert.deepEqual(s1.approvals[1]?.settled, { note: "Replaced by a newer screen" });
+  assert.equal(s1.approvals[2]?.boot, "b2");
+  assert.equal(s1.approvals[2]?.settled, undefined);
+});
+
+void test("a replay after a local settle appends a new pending card with a new key", () => {
+  const s0 = reduce(initialState(), perm());
+  const old = /** @type {import("./store.js").Approval} */ (s0.approvals[0]);
+  const settled = { ...s0, approvals: [{ ...old, settled: { note: "Allowed" } }] };
+  const s1 = reduce(settled, perm());
+  assert.equal(s1.approvals.length, 2);
+  assert.equal(s1.approvals[1]?.settled, undefined);
+  assert.notEqual(s1.approvals[1]?.key, old.key);
+  assert.deepEqual(s1.approvals[0]?.settled, { note: "Allowed" });
+});
+
+void test("at is the chat length when the card arrives", () => {
+  const s0 = { ...initialState(), chat: [{ kind: /** @type {const} */ ("banner"), text: "x" }] };
+  assert.equal(reduce(s0, perm()).approvals[0]?.at, 1);
+});
+
+const status = msg({ type: "status", text: "s" });
+const emptyHistory = msg({ type: "history", items: [] });
+
+void test("a history that replaces the chat: card A past the end moves to 0, then B lands at 0", () => {
+  const before = [status, status, status, perm(1)].reduce(reduce, initialState());
+  assert.equal(before.approvals[0]?.at, 3);
+  const after = reduce(before, emptyHistory);
+  assert.equal(after.chat.length, 0);
+  assert.equal(after.approvals[0]?.at, 0);
+  assert.equal(before.approvals[0]?.at, 3); // a new object, the old one untouched
+  assert.equal(reduce(after, perm(1)), after); // the identical replay changes nothing
+  const s = reduce(after, perm(2));
+  assert.deepEqual(
+    s.approvals.map((a) => [a.id, a.at]),
+    [
+      [1, 0],
+      [2, 0],
+    ],
+  );
+  assert.equal(s.approvals[0], after.approvals[0]);
+});
+
+void test("history at-clamp references: unmoved cards and an unmoved list keep theirs", () => {
+  const s0 = [status, perm(1), status, status, perm(2)].reduce(reduce, initialState());
+  const s1 = reduce(s0, msg({ type: "history", items: [{ role: "assistant", text: "x" }] }));
+  assert.equal(s1.approvals[0], s0.approvals[0]); // at 1, not past the new length 1
+  assert.notEqual(s1.approvals[1], s0.approvals[1]);
+  assert.equal(s1.approvals[1]?.at, 1);
+  const s2 = reduce(s1, msg({ type: "history", items: [{ role: "assistant", text: "y" }] }));
+  assert.notEqual(s2.chat, s1.chat);
+  assert.equal(s2.approvals, s1.approvals);
+  assert.equal(reduce(s2, msg({ type: "history", items: [{ role: "assistant", text: "y" }] })), s2);
+});
+
+void test("keys stay unique and stable across a restart that reuses the id", () => {
+  const steps = [perm(1, "b1"), perm(1, "b2"), perm(1, "b1"), perm(1, "b2", { reason: "r" })];
+  /** @type {string[][]} */
+  const seen = [];
+  const s = steps.reduce((acc, m) => {
+    const next = reduce(acc, m);
+    seen.push(next.approvals.map((a) => a.key));
+    return next;
+  }, initialState());
+  const keys = s.approvals.map((a) => a.key);
+  assert.equal(new Set(keys).size, 4);
+  for (const ks of seen) assert.deepEqual(ks, keys.slice(0, ks.length));
 });

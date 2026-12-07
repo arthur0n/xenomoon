@@ -1,6 +1,6 @@
 // The chat screen's pure decisions, kept apart from React and the DOM so node --test covers them:
-// a stable key per chat entry, whether an update scrolls the view to the bottom (chat.js:94-139),
-// and the agent, label and initial an agent entry shows (chat.js:49,86).
+// a stable key per chat entry, where approval cards sit among the entries, whether an update scrolls
+// the view to the bottom (chat.js:94-139), and the agent, label and initial an agent entry shows.
 import { agentInitial, agentLabel } from "../../../../client/features/agents/agents.js";
 
 /** @typedef {import("../../../../client/core/store.js").ChatEntry} ChatEntry */
@@ -51,6 +51,42 @@ export function shouldScrollAfter({ drawn, chat, nearBottom, thinkingAppeared })
   if (thinkingAppeared) return true;
   if (drawn === chat) return false;
   return nearBottom || !extendsDrawn(drawn, chat);
+}
+
+/** @typedef {import("../../../../client/core/store.js").Approval} Approval */
+/** One row of the chat column: a chat entry or an approval card.
+ * @typedef {{ type: "entry", key: string, entry: ChatEntry }
+ *   | { type: "card", key: string, approval: Approval }} ChatRow */
+
+/** Prefix of a card row's key; chat keys never start with it (they are `u:` or `<kind>:`). */
+export const CARD_KEY_PREFIX = "card:";
+
+/**
+ * The rows the chat column renders: every chat entry (keyed by `chatKey`) with each approval placed
+ * before the entry at index `at`, i.e. after the first `at` entries. Approvals with the same `at`
+ * keep their order in `approvals`; an `at` past the end of the chat (a history snapshot shortened it)
+ * places the card at the end, order kept. Card rows are keyed `card:<approval.key>`.
+ * @param {readonly ChatEntry[]} chat @param {readonly Approval[]} approvals @returns {ChatRow[]}
+ */
+export function chatRows(chat, approvals) {
+  /** @type {ChatRow[]} */
+  const rows = [];
+  /** @param {Approval} approval @returns {ChatRow} */
+  const card = (approval) => ({ type: "card", key: CARD_KEY_PREFIX + approval.key, approval });
+  /** @type {Map<number, Approval[]>} */
+  const byAt = new Map();
+  for (const approval of approvals) {
+    const at = Math.min(Math.max(approval.at, 0), chat.length);
+    const list = byAt.get(at);
+    if (list) list.push(approval);
+    else byAt.set(at, [approval]);
+  }
+  chat.forEach((entry, i) => {
+    for (const approval of byAt.get(i) ?? []) rows.push(card(approval));
+    rows.push({ type: "entry", key: chatKey(entry, i), entry });
+  });
+  for (const approval of byAt.get(chat.length) ?? []) rows.push(card(approval));
+  return rows;
 }
 
 /**

@@ -271,7 +271,17 @@ check("history replaces the chat (banner, user, agent gone) and keeps other slic
       { kind: "user", text: "old" },
       { kind: "agent", who: "main", text: "old answer" },
     ],
-    approvals: [{ id: 7, kind: "permission", toolName: "Write" }],
+    approvals: [
+      {
+        id: 7,
+        key: "b#7#0",
+        kind: "permission",
+        boot: "b",
+        replay: "{}",
+        at: 0,
+        toolName: "Write",
+      },
+    ],
     tasks: [{ id: "t1", title: "x", owner: "agent", status: "pending", created: "" }],
     activity: [{ kind: "say", agent: "dev", text: "working" }],
   };

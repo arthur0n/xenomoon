@@ -1,15 +1,20 @@
-// Tests for the chat screen's pure decisions (chat-view.js): entry keys, stick-to-bottom, agent head.
+// Tests for the chat screen's pure decisions (chat-view.js): entry keys, card placement,
+// stick-to-bottom, agent head.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   agentHead,
   chatKey,
+  chatRows,
   extendsDrawn,
   shouldScrollAfter,
   shouldStickToBottom,
 } from "./chat-view.js";
+import { reduce } from "../../../../client/core/reducer.js";
+import { initialState } from "../../../../client/core/store.js";
 
 /** @typedef {import("./chat-view.js").ChatEntry} ChatEntry */
+/** @typedef {import("../../../../lib/types.js").ServerMsg} ServerMsg */
 
 /** @param {readonly ChatEntry[]} chat @returns {string[]} */
 const keysOf = (chat) => chat.map((e, i) => chatKey(e, i));
@@ -115,4 +120,102 @@ void test("a named agent keeps its id and shows its display label and initial", 
     label: "Project · Bug Triage",
     initial: "B",
   });
+});
+
+/** @typedef {import("./chat-view.js").Approval} Approval */
+
+/** @param {number} id @param {number} at @param {Partial<Approval>} [more] @returns {Approval} */
+const card = (id, at, more = {}) => ({
+  id,
+  key: `b#${id}#${at}`,
+  kind: "permission",
+  boot: "b",
+  replay: "{}",
+  at,
+  ...more,
+});
+
+/** @type {ChatEntry[]} */
+const threeEntries = [
+  { kind: "user", text: "q", cid: "c1" },
+  { kind: "agent", text: "a" },
+  { kind: "agent", text: "b" },
+];
+
+/** @param {ReturnType<typeof chatRows>} rows @returns {string[]} */
+const rowKeys = (rows) => rows.map((r) => r.key);
+
+void test("chat rows: no approvals gives one entry row per chat entry, keyed by chatKey", () => {
+  const rows = chatRows(threeEntries, []);
+  assert.deepEqual(rowKeys(rows), keysOf(threeEntries));
+  assert.deepEqual(
+    rows.map((r) => (r.type === "entry" ? r.entry : null)),
+    threeEntries,
+  );
+});
+
+void test("chat rows: a card sits after the first `at` entries", () => {
+  const rows = chatRows(threeEntries, [card(1, 2), card(2, 0)]);
+  assert.deepEqual(rowKeys(rows), ["card:b#2#0", "u:c1", "agent:1", "card:b#1#2", "agent:2"]);
+});
+
+void test("chat rows: cards with the same `at` keep their order in approvals", () => {
+  const rows = chatRows(threeEntries, [card(5, 1), card(3, 1), card(4, 1)]);
+  assert.deepEqual(rowKeys(rows), [
+    "u:c1",
+    "card:b#5#1",
+    "card:b#3#1",
+    "card:b#4#1",
+    "agent:1",
+    "agent:2",
+  ]);
+});
+
+void test("chat rows: an `at` past the end of the chat puts the card last, order kept", () => {
+  const rows = chatRows(threeEntries, [card(1, 9), card(2, 3), card(3, 4)]);
+  assert.deepEqual(rowKeys(rows), [
+    "u:c1",
+    "agent:1",
+    "agent:2",
+    "card:b#1#9",
+    "card:b#2#3",
+    "card:b#3#4",
+  ]);
+});
+
+void test("chat rows: two cards sharing a server id get distinct keys from their `key`", () => {
+  const rows = chatRows(threeEntries, [
+    card(1, 1, { key: "boot1#1#0" }),
+    card(1, 1, { key: "boot2#1#1" }),
+  ]);
+  const keys = rowKeys(rows);
+  assert.equal(new Set(keys).size, keys.length);
+  assert.deepEqual(keys.slice(1, 3), ["card:boot1#1#0", "card:boot2#1#1"]);
+});
+
+void test("chat rows: cards after a replaced chat (reducer at 0, 0) stay A, B above new text", () => {
+  // Real reducer run: 3 status, A, empty history, A again, B, then a new status (#127 review).
+  /** @param {object} m @returns {ServerMsg} */
+  const msg = (m) => /** @type {ServerMsg} */ (m);
+  /** @param {number} id */
+  const perm = (id) =>
+    msg({ type: "permission", id, boot: "b", toolName: "Bash", input: { command: "ls" } });
+  const status = msg({ type: "status", text: "s" });
+  let s = initialState();
+  for (const m of [status, status, status, perm(1), msg({ type: "history", items: [] })])
+    s = reduce(s, m);
+  s = reduce(reduce(s, perm(1)), perm(2));
+  /** @param {ReturnType<typeof chatRows>} rows */
+  const shape = (rows) => rows.map((r) => (r.type === "card" ? `card ${r.approval.id}` : "entry"));
+  assert.deepEqual(shape(chatRows(s.chat, s.approvals)), ["card 1", "card 2"]);
+  s = reduce(s, status);
+  assert.deepEqual(shape(chatRows(s.chat, s.approvals)), ["card 1", "card 2", "entry"]);
+});
+
+void test("chat rows: a settled card is still placed, with its approval object", () => {
+  const settled = card(7, 1, { settled: { note: "✕ Denied — not run", denied: true } });
+  const rows = chatRows(threeEntries, [settled]);
+  const row = rows[1];
+  assert.equal(row?.type, "card");
+  assert.equal(row?.type === "card" && row.approval, settled);
 });

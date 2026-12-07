@@ -44,11 +44,7 @@ export function reduce(s, msg) {
     case "form":
     case "design":
     case "permission":
-      // De-dupe on id: a re-attaching client gets its open cards replayed (replayPending), which
-      // would otherwise double-append one already in the store on an in-page reconnect.
-      return s.approvals.some((a) => a.id === msg.id)
-        ? s
-        : { ...s, approvals: [...s.approvals, toApproval(msg)] };
+      return foldCard(s, msg);
     case "session":
       return { ...s, session: { ...s.session, id: msg.id } }; // reconnect key (see websocket.js)
     case "permission_denied":
@@ -190,8 +186,23 @@ function foldHistory(s, items) {
       );
     });
   const samePending = pending.length === s.pendingTurns.length;
-  if (same && samePending) return s;
-  return { ...s, chat: same ? s.chat : chat, pendingTurns: samePending ? s.pendingTurns : pending };
+  const approvals = clampAt(s.approvals, chat.length);
+  if (same && samePending && approvals === s.approvals) return s;
+  return {
+    ...s,
+    chat: same ? s.chat : chat,
+    pendingTurns: samePending ? s.pendingTurns : pending,
+    approvals,
+  };
+}
+
+/** Cards placed past the end of a replaced chat move to its end, so a card placed later and
+ * new entries keep their order behind it. Unchanged cards (and the list, if none moved) keep
+ * their reference. @param {State["approvals"]} approvals @param {number} len
+ * @returns {State["approvals"]} */
+function clampAt(approvals, len) {
+  if (!approvals.some((a) => a.at > len)) return approvals;
+  return approvals.map((a) => (a.at > len ? { ...a, at: len } : a));
 }
 
 /** The cids of pending local user entries that a snapshot USER item WITHOUT a cid holds by
@@ -227,18 +238,43 @@ function lastFreeUserItem(items, text, used) {
   return -1;
 }
 
-/** @param {Extract<ServerMsg, { type: "ask" | "form" | "design" | "permission" }>} msg @returns {Approval} */
-function toApproval(msg) {
-  if (msg.type === "ask")
-    return { id: msg.id, kind: "ask", agent: msg.agent, questions: msg.input?.questions };
-  if (msg.type === "form") return { id: msg.id, kind: "form", agent: msg.agent, form: msg.input };
-  if (msg.type === "design") return { id: msg.id, kind: "design", agent: msg.agent };
+/** @typedef {Extract<ServerMsg, { type: "ask" | "form" | "design" | "permission" }>} CardMsg */
+
+/** The reconnect rule of the old page's `admitCard` (features/approvals/approvals.js): a replay
+ * of the exact message a pending card was drawn from changes nothing; the same id with another
+ * message settles the pending card ("Replaced by a newer screen") and appends the new one; no
+ * pending card with that id (none, or only settled ones) appends. @param {State} s
+ * @param {CardMsg} msg @returns {State} */
+function foldCard(s, msg) {
+  const replay = JSON.stringify(msg);
+  const old = s.approvals.find((a) => a.id === msg.id && !a.settled);
+  if (old?.replay === replay) return s;
+  const kept = old
+    ? s.approvals.map((a) =>
+        a === old ? { ...a, settled: { note: "Replaced by a newer screen" } } : a,
+      )
+    : s.approvals;
+  return { ...s, approvals: [...kept, toApproval(s, msg, replay)] };
+}
+
+/** `key` is `${boot}#${id}#${n}`, n = how many approvals with this boot and id the state already
+ * holds: unique while the slice is append-only (the reducer never removes an approval).
+ * @param {State} s @param {CardMsg} msg @param {string} replay @returns {Approval} */
+function toApproval(s, msg, replay) {
+  const boot = msg.boot ?? "";
+  const n = s.approvals.filter((a) => a.id === msg.id && a.boot === boot).length;
+  const base = { id: msg.id, agent: msg.agent, boot, replay, at: s.chat.length };
+  const key = `${boot}#${msg.id}#${n}`;
+  if (msg.type === "ask") return { ...base, key, kind: "ask", questions: msg.input?.questions };
+  if (msg.type === "form") return { ...base, key, kind: "form", form: msg.input };
+  if (msg.type === "design") return { ...base, key, kind: "design", design: msg.input };
   return {
-    id: msg.id,
+    ...base,
+    key,
     kind: "permission",
-    agent: msg.agent,
     toolName: msg.toolName,
     toolInput: msg.input,
+    ...(msg.reason !== undefined ? { reason: msg.reason } : {}),
   };
 }
 

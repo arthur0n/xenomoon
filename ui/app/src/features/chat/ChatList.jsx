@@ -1,17 +1,20 @@
-// The chat column of the old page (chat.js:94-144): every `chat` entry as a `Message`, the thinking
-// row always last, inside `div.chat-scroll#chat-scroll > div.chat-inner#chat-inner`. After each
-// commit the view scrolls to the bottom as chat.js did (`shouldScrollAfter`); "near the bottom" is
-// measured against the content height before the update, kept from the last commit and each scroll.
+// The chat column of the old page (chat.js:94-144): `chat` entries and approval cards (`chatRows`),
+// the thinking row last, in `div.chat-scroll#chat-scroll > div.chat-inner#chat-inner`. After each
+// commit the view scrolls as chat.js did (`shouldScrollAfter`); a card arriving never scrolls
+// (approvals.js registerPending), it only refreshes the height "near the bottom" is measured from.
 import { useLayoutEffect, useRef } from "react";
 import { useStore } from "../../core/store.js";
+import ApprovalCard from "../approvals/ApprovalCard.jsx";
 import Message from "./Message.jsx";
 import Thinking from "./Thinking.jsx";
-import { chatKey, shouldScrollAfter, shouldStickToBottom } from "./chat-view.js";
+import { chatRows, shouldScrollAfter, shouldStickToBottom } from "./chat-view.js";
 
 /** @typedef {import("./chat-view.js").ChatEntry} ChatEntry */
 
-export default function ChatList() {
+/** @param {{ send: (msg: object) => void }} props - the socket send the cards answer through */
+export default function ChatList({ send }) {
   const chat = useStore((s) => s.chat);
+  const approvals = useStore((s) => s.approvals);
   const thinking = useStore((s) => s.thinking);
   const boxRef = useRef(/** @type {HTMLDivElement | null} */ (null));
   const drawn = useRef(/** @type {readonly ChatEntry[]} */ ([]));
@@ -34,7 +37,7 @@ export default function ChatList() {
     drawn.current = chat;
     wasThinking.current = thinking.active;
     heightBefore.current = box.scrollHeight;
-  }, [chat, thinking.active]);
+  }, [chat, approvals, thinking.active]);
 
   const onScroll = () => {
     if (boxRef.current) heightBefore.current = boxRef.current.scrollHeight;
@@ -43,9 +46,13 @@ export default function ChatList() {
   return (
     <div className="chat-scroll" id="chat-scroll" ref={boxRef} onScroll={onScroll}>
       <div className="chat-inner" id="chat-inner">
-        {chat.map((entry, i) => (
-          <Message key={chatKey(entry, i)} entry={entry} />
-        ))}
+        {chatRows(chat, approvals).map((row) =>
+          row.type === "entry" ? (
+            <Message key={row.key} entry={row.entry} />
+          ) : (
+            <ApprovalCard key={row.key} approval={row.approval} send={send} />
+          ),
+        )}
         <Thinking thinking={thinking} />
       </div>
     </div>

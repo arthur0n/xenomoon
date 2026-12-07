@@ -1,0 +1,163 @@
+// The form card in the chat (form.js:6-129): the agent's typed form (note, checkbox, select,
+// multiselect, text, number, textarea), Submit and Skip. The draft lives in component state and
+// the rules in card-rules.js; Submit marks missing required fields and scrolls to the first one.
+// A settled card disables every control.
+import { useRef, useState } from "react";
+import { appStore } from "../../core/store.js";
+import { answerApproval } from "./approval-actions.js";
+import { formInitial, formMissing, formValues, togglePick } from "./card-rules.js";
+import CardFrame from "./CardFrame.jsx";
+
+/** @typedef {import("../../../../client/core/store.js").Approval} Approval */
+/** @typedef {import("../../../../lib/types.js").FormField} FormField */
+/** @typedef {string | boolean | string[]} FieldDraft */
+
+/** One field's control (form.js:32-95); notes are rendered by the caller.
+ * @param {{ f: FormField, value: FieldDraft | undefined, disabled: boolean, onChange: (v: FieldDraft) => void }} props */
+function FieldControl({ f, value, disabled, onChange }) {
+  if (f.type === "checkbox") {
+    return (
+      <label className="form-check">
+        <input
+          type="checkbox"
+          checked={value === true}
+          disabled={disabled}
+          onChange={(e) => {
+            onChange(e.target.checked);
+          }}
+        />
+        {f.label ?? f.id}
+      </label>
+    );
+  }
+  const label = (
+    <label className="form-label">
+      {f.label ?? f.id}
+      {f.required ? <span className="req"> *</span> : null}
+    </label>
+  );
+  if (f.type === "select" || f.type === "multiselect") {
+    const picks = Array.isArray(value) ? value : [];
+    return (
+      <>
+        {label}
+        <div className="form-options">
+          {(f.options ?? []).map((opt) => (
+            <button
+              key={opt.label}
+              type="button"
+              className={picks.includes(opt.label) ? "btn primary" : "btn"}
+              title={opt.description}
+              disabled={disabled}
+              onClick={() => {
+                onChange(togglePick(picks, opt.label, f.type === "multiselect"));
+              }}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </>
+    );
+  }
+  const text = typeof value === "string" ? value : "";
+  /** @param {{ target: { value: string } }} e */
+  const onInput = (e) => {
+    onChange(e.target.value);
+  };
+  return (
+    <>
+      {label}
+      {f.type === "textarea" ? (
+        <textarea
+          className="form-input"
+          rows={3}
+          placeholder={f.placeholder}
+          value={text}
+          disabled={disabled}
+          onChange={onInput}
+        />
+      ) : (
+        <input
+          className="form-input"
+          type={f.type === "number" ? "number" : "text"}
+          placeholder={f.placeholder}
+          value={text}
+          disabled={disabled}
+          onChange={onInput}
+        />
+      )}
+    </>
+  );
+}
+
+/** @param {{ approval: Approval, send: (msg: object) => void }} props */
+export default function FormCard({ approval, send }) {
+  const form = approval.form ?? {};
+  const fields = form.fields ?? [];
+  const settled = Boolean(approval.settled);
+  const [draft, setDraft] = useState(() => formInitial(fields));
+  const [invalid, setInvalid] = useState(/** @type {string[]} */ ([]));
+  /** @type {import("react").RefObject<Record<string, HTMLDivElement | null>>} */
+  const wraps = useRef({});
+
+  /** @param {string} id @param {FieldDraft} v */
+  const change = (id, v) => {
+    setDraft((d) => ({ ...d, [id]: v }));
+    setInvalid((ids) => ids.filter((x) => x !== id));
+  };
+  const submit = () => {
+    const missing = formMissing(fields, draft);
+    if (missing.length) {
+      setInvalid(missing);
+      wraps.current[missing[0] ?? ""]?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+    const payload = { values: formValues(fields, draft) };
+    answerApproval({ store: appStore, send }, approval, payload, "✓ Submitted");
+  };
+  const skip = () => {
+    answerApproval({ store: appStore, send }, approval, { cancelled: true }, "✕ Skipped", true);
+  };
+
+  return (
+    <CardFrame approval={approval} title={form.title ?? "Form"}>
+      <div className="approval-body">
+        {form.description ? <div className="form-desc">{form.description}</div> : null}
+        {fields.map((f) => (
+          <div
+            key={f.id}
+            className={invalid.includes(f.id) ? "form-field invalid" : "form-field"}
+            ref={(node) => {
+              wraps.current[f.id] = node;
+            }}
+          >
+            {f.type === "note" ? (
+              <>
+                {f.label ? <div className="form-note-label">{f.label}</div> : null}
+                {f.value != null ? <div className="form-note">{String(f.value)}</div> : null}
+              </>
+            ) : (
+              <FieldControl
+                f={f}
+                value={draft[f.id]}
+                disabled={settled}
+                onChange={(v) => {
+                  change(f.id, v);
+                }}
+              />
+            )}
+          </div>
+        ))}
+        <div className="approval-actions">
+          <button type="button" className="btn primary" disabled={settled} onClick={submit}>
+            {form.submitLabel ?? "Submit"}
+          </button>
+          <button type="button" className="btn ghost" disabled={settled} onClick={skip}>
+            Skip
+          </button>
+        </div>
+      </div>
+    </CardFrame>
+  );
+}

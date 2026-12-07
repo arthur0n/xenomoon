@@ -29,7 +29,8 @@ Code compares the move with that line. `issuekit push-check`: a push that lands 
 pipeline state (a QA or review label or verdict), a FLAG otherwise. A push to a work branch is not
 checked. `issuekit pr merge <PR#>` checks the issues the pull request cites: a merge into `main`
 needs `go live`; into any other branch, `merged` or `go live`.
-`issuekit promote` is a go live for the issues its commits cite. A STOP of this kind means the move
+Go live on `pr-into-develop` is a pull request `develop` → `main`, opened with `gh pr create` and
+merged by the orchestrator with `issuekit pr merge --when-green`. A STOP of this kind means the move
 is past what the owner allowed: state **Ready, not published**. Only the owner changes the line;
 nobody edits it to get past the STOP. A `git push` or merge typed by hand is held by
 `policy.push` and `policy.merge`, not by the contract, so use these commands.
@@ -92,8 +93,11 @@ The orchestrator opens it (`issuekit pr <N>`); your report carries the lines its
 before and after evidence, and what the Design said about undoing the change. It says `Refs #N`,
 never `Closes`. A merge is not yours:
 the code refuses merge and promote for every worker (`ui/lib/consequential.js` `mergeDecision`);
-report merge-ready, and the orchestrator merges under the project's `policy.merge` when the
-contract allows it.
+report merge-ready. The orchestrator then runs `issuekit pr merge <PR#> --when-green` itself when
+the contract's How far is `merged` or `go live`. The permission prompt of `policy.merge` is the
+only gate; the owner is not asked in chat.
+On the develop way, go live is a second pull request, `develop` into `main`: open it with
+`gh pr create` and report it merge-ready, the same way.
 
 ## 4. The report — the receipt
 

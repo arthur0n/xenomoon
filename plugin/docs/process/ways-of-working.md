@@ -47,13 +47,15 @@ The install scan proposes `ci` when a workflow runs on push to the default branc
 
 The contract's "How far" line takes one of three values. The same three in every project.
 
-| Value                 | `push-to-main`            | `pr-into-main`                            | `pr-into-develop`                            |
-| --------------------- | ------------------------- | ----------------------------------------- | -------------------------------------------- |
-| `pull request opened` | no such step              | pull request into `main` open, not merged | pull request into `develop` open, not merged |
-| `merged`              | no such step              | merged into `main`                        | merged into `develop`                        |
-| `go live`             | pushed to `main` and live | merged into `main` and live               | merged into `main` and live                  |
+| Value                 | `push-to-main`            | `pr-into-main`                            | `pr-into-develop`                               |
+| --------------------- | ------------------------- | ----------------------------------------- | ----------------------------------------------- |
+| `pull request opened` | no such step              | pull request into `main` open, not merged | pull request into `develop` open, not merged    |
+| `merged`              | no such step              | merged into `main`                        | merged into `develop`                           |
+| `go live`             | pushed to `main` and live | merged into `main` and live               | `develop` → `main` pull request merged and live |
 
 Anything that lands on `main` is checked against `go live`.
+On `pr-into-develop`, go live is a pull request `develop` → `main`: the publisher opens it (`gh pr create`) and the orchestrator merges it with `issuekit pr merge --when-green`.
+With `merged`, the issue leaves Publish with its branch and worktree kept, named "kept until it reaches main". Cleanup removes only work proven inside `main`.
 A push of a work branch is allowed only for the push lane (the senior-analyst); the main loop is denied (`pushDecision` in `ui/lib/consequential.js`).
 Every other push is left to `policy.push`.
 The words are in `ui/lib/ways-of-working.js` (`howFarOptions`); a project's text puts its branch names and its go-live answer into each.

@@ -85,13 +85,15 @@ Check them first, and report a missing one as BLOCKED rather than guessing:
 - **Is the target actually up?** A device not booted, a bundler not serving, a URL not answering —
   all BLOCKED, each with its one-line fix.
 
-**The browser is the project's Chrome profile.** Its id is `browser.deviceId` in the project's
-`.xenomoon/settings.json`. Before opening any page, call `mcp__claude-in-chrome__select_browser`
+**The browser is the project's Chrome profile.** Its id is `browser.deviceId` in the
+`.xenomoon/settings.json` the gate reads: the nearest folder that has `.xenomoon/`, searching up
+from the session's folder, and inside a git worktree from the main checkout. Not a workspace folder
+above the repo. Before opening any page, call `mcp__claude-in-chrome__select_browser`
 with that id. Names of browsers are not reliable; only the id is used. Never pick another browser
 and never call `switch_browser`. Setup not ready, never a failed proof and never a guess:
 
 - No `browser.deviceId` in the settings → add the id of the project's Chrome profile to
-  `.xenomoon/settings.json` as `browser.deviceId`.
+  that `.xenomoon/settings.json` as `browser.deviceId`.
 - The id is not among the connected browsers → open Chrome in that profile with the Claude extension
   running.
 - The page shows a sign-in instead of the app → sign in once in that profile.

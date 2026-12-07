@@ -6,7 +6,6 @@ import {
   run,
   gh,
   ghNode,
-  ghNodes,
   cfgOf,
   parseObject,
   plumbMark,
@@ -18,6 +17,7 @@ import {
 import { branchDoctrine, waysFolder, citedIssues } from "./issuekit-push.js";
 import { deployReaching } from "../../lib/branch-doctrine.js";
 import { readHowFar, howFarStop } from "./how-far.js";
+import { runOfCommit, branchTip } from "./ci-run.js";
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
 /** @typedef {import("./issuekit-lib.js").GhNode} GhNode */
@@ -438,9 +438,9 @@ export function cmdPrRetarget(num, flags) {
   );
 }
 
-// deploy-check: the ONLY sanctioned deploy verification. Reads the last COMPLETED
-// run's conclusion — a green PR gate says NOTHING about deploy health, and an
-// in-flight run is never polled or waited on.
+// deploy-check: the ONLY sanctioned deploy verification. Reads the run of the deploy
+// workflow for the exact commit at the tip of the deploy branch on GitHub — a green PR gate
+// says NOTHING about deploy health, and a run in flight is never polled or waited on.
 /** @param {Flags} flags */
 export function cmdDeployCheck(flags) {
   const repo = resolveRepo(flags);
@@ -455,35 +455,28 @@ export function cmdDeployCheck(flags) {
     () =>
       gh(["repo", "view", repo, "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"]).out,
   );
-  const runs = ghNodes([
-    "run",
-    "list",
-    "-R",
-    repo,
-    `--workflow=${workflow}`,
-    `--branch=${branch}`,
-    "--status=completed",
-    "--limit",
-    "1",
-    "--json",
-    "conclusion,headSha,displayTitle,updatedAt",
-  ]);
-  if (!runs.length) {
-    console.error(`deploy-check ✗ no completed ${workflow} runs on ${branch}`);
+  const sha = branchTip(repo, branch);
+  const v = deployVerdict(workflow, branch, sha, runOfCommit({ repo, workflow, branch, sha }));
+  if (!v.ok) {
+    console.error(v.line);
     process.exit(1);
   }
-  const r = runs[0];
-  if (!r) {
-    console.error(`deploy-check ✗ no completed ${workflow} runs on ${branch}`);
-    process.exit(1);
-    return;
-  }
-  const line = `${workflow} on ${branch}: ${r.conclusion} — "${r.displayTitle}" (${(r.headSha ?? "").slice(0, 7)}, ${r.updatedAt})`;
-  if (r.conclusion !== "success") {
-    console.error(`deploy-check ✗ ${line}`);
-    process.exit(1);
-  }
-  console.log(`deploy-check ✓ ${line}`);
+  console.log(v.line);
+}
+
+/** The deploy-check line for the run of the branch tip `tip`, and whether it passes.
+ * @param {string} workflow @param {string} branch @param {string} tip
+ * @param {import("./ci-run.js").CommitRun} run @returns {{ ok: boolean, line: string }} */
+export function deployVerdict(workflow, branch, tip, run) {
+  const at = `${workflow} on ${branch}`;
+  const sha = ` (${tip.slice(0, 7)})`;
+  if (run.state === "success")
+    return { ok: true, line: `deploy-check ✓ ${at}${sha}: success — ${run.url}` };
+  if (run.state === "failed")
+    return { ok: false, line: `deploy-check ✗ ${at}${sha}: failed at "${run.failedStep}" — ${run.url}` }; // prettier-ignore
+  if (run.state === "running")
+    return { ok: false, line: `deploy-check ✗ ${at}${sha}: still running, not waited on — ${run.url}` }; // prettier-ignore
+  return { ok: false, line: `deploy-check ✗ ${at}: no run for the tip commit ${tip}` };
 }
 
 /** @param {string[]} pos @param {Flags} flags */

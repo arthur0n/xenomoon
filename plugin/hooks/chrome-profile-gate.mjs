@@ -7,7 +7,8 @@
 // ANOTHER Chrome profile with `select_browser` and read pages there. A hook decision is applied
 // before the permission function, in every mode, so the gate lives here.
 //
-// The project's profile is `browser.deviceId` in `<project>/.xenomoon/settings.json`, read through
+// The project's profile is `browser.deviceId` in `.xenomoon/settings.json` of the nearest folder
+// with `.xenomoon/` above the session (from the main checkout in a worktree), read through
 // ui/lib/project-settings.js (the one reader of that file); the project is resolved from the
 // payload's `cwd`, as project-policy.mjs does. `select_browser` passes (silent, exit 0) only with
 // exactly that id. `switch_browser` (a click in Chrome picks the profile) is always refused.
@@ -23,13 +24,13 @@ export const SELECT_TOOL = "mcp__claude-in-chrome__select_browser";
 export const SWITCH_TOOL = "mcp__claude-in-chrome__switch_browser";
 
 const FIX =
-  "Add the id of the project's Chrome profile to `.xenomoon/settings.json` as `browser.deviceId`.";
+  "Add the id of the project's Chrome profile to the `.xenomoon/settings.json` of the nearest folder that has `.xenomoon/`, searching up from the session's folder (from the main checkout inside a git worktree), as `browser.deviceId`.";
 export const REASONS = Object.freeze({
   wrongProfile:
-    "This is not the project's Chrome profile. Call select_browser with the id in `browser.deviceId` of `.xenomoon/settings.json`, the only profile this project may use.",
+    "This is not the project's Chrome profile. Call select_browser with the id in `browser.deviceId` of the `.xenomoon/settings.json` of the nearest folder that has `.xenomoon/`, searching up from the session's folder (from the main checkout inside a git worktree), the only profile this project may use.",
   notReady: `The Chrome profile setup is not ready: the project has no Chrome profile set. ${FIX}`,
   switchRefused:
-    "switch_browser is refused: the project's Chrome profile is chosen by the project's setting, not by a click. Call select_browser with the id in `browser.deviceId` of `.xenomoon/settings.json`.",
+    "switch_browser is refused: the project's Chrome profile is chosen by the project's setting, not by a click. Call select_browser with the id in `browser.deviceId` of the `.xenomoon/settings.json` of the nearest folder that has `.xenomoon/`, searching up from the session's folder (from the main checkout inside a git worktree).",
   unreadable: `The Chrome profile gate could not read the hook input or the project's settings, so the call is refused. Check that the session runs inside the project and that \`.xenomoon/settings.json\` is valid JSON. ${FIX}`,
 });
 

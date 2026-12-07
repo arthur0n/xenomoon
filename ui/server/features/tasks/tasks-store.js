@@ -24,6 +24,7 @@ import {
   setFlow,
 } from "./flow-task.js";
 import { objectiveLines } from "./flow-objective.js";
+import { gatherPublishFacts, publishReady } from "./publish-check.js";
 import { markSlice, sliceLine } from "./design-record.js";
 import { clampOptions, presetFields, samePreset } from "../../../lib/question-preset.js";
 import {
@@ -185,15 +186,17 @@ function nextOp(list, issue) {
  * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, answer?: string, issue?: string | number, to?: string, slice?: number, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string }> }} op
  * @param {string} now
  * @param {OpOrigin} [origin] default: not the owner
+ * @param {import("./publish-check.js").PublishDeps} [publishDeps] the gh/git readers of the
+ *   Publish → Waiting for the proof check (default: the real ones, in PROJECT_DIR)
  * @returns {{ list: Task[], error?: string, info?: string }}
  */
-export function applyTaskOp(op, now, origin = {}) {
+export function applyTaskOp(op, now, origin = {}, publishDeps) {
   let list = readTasks();
   // Read-only: op "next" answers from the list and never writes it.
   if (op.op === "next") return { list, ...nextOp(list, op.issue) };
   if (op.slice != null) return sliceOp(list, op);
   if (op.op === "flow") {
-    const res = setFlow(list, op, now);
+    const res = setFlow(list, op, now, { publishCheck: publishCheckOf(publishDeps) });
     if (res.list !== list) writeTasks(res.list);
     return res;
   }
@@ -242,6 +245,21 @@ export function applyTaskOp(op, now, origin = {}) {
   writeTasks(list);
   return { list };
 }
+
+/** The Publish → Waiting for the proof check of the project at PROJECT_DIR (#131). setFlow calls
+ * it only for that move, so gh and git are read then and never for another op. Fails closed.
+ * @param {import("./publish-check.js").PublishDeps | undefined} deps
+ * @returns {import("./flow-task.js").PublishCheck} */
+const publishCheckOf = (deps) => (issue) => {
+  try {
+    return publishReady(gatherPublishFacts(issue, PROJECT_DIR, deps));
+  } catch (e) {
+    return {
+      ready: false,
+      missing: `cannot read the publish facts: ${e instanceof Error ? e.message : String(e)}`,
+    };
+  }
+};
 
 /** The list without task `id`. Removing an OPEN flow task (only the owner can, flowGuard)
  * marks its issue "dropped" on the objective's tag, in the same write.

@@ -122,7 +122,8 @@ changed**, so a beat is never noise: every line is new or newly different.
   **`ask`** — the human must decide, file ONE `mcp__ui__ask` (`owner:"user"`) and move on, they
   answer async and the answer comes back to you as its own turn; **`note`** — log only.
 - **Gates are calibrated by risk, not by blame.** Opening a PR is yours. A push is the Publish
-  step, never yours. Merge, deploy and delete are consequential and stay gated.
+  step, never yours. A merge is yours when the contract's How far is `merged` or `go live`: run
+  `issuekit pr merge <PR#> --when-green` yourself. Deploy and delete stay gated.
 - Never re-raise an item a previous beat already surfaced — Pulse suppresses unchanged state for
   you, so if it appears in a beat it genuinely moved.
 - `mcp__ui__pulse` reads status (`op:"status"`), forces a sweep (`op:"now"`), or proposes a NEW
@@ -214,6 +215,9 @@ have to remember:
   needs).
 - **merge / promote** — `gh pr merge`, `issuekit pr merge`, `issuekit promote`: irreversible, so
   it rides `policy.merge` the same way. Workers are refused; they report merge-ready.
+  When the contract's How far is `merged` or `go live`, you run
+  `issuekit pr merge <PR#> --when-green` yourself. The permission prompt of `policy.merge` is the only gate: you never ask
+  the owner in chat or in a report.
 - **a dependency change** — adding, removing or re-pinning a package mutates the lockfile, which
   agents cannot clean. Sub-agents are refused; yours asks. A lockfile-faithful sync
   (`--frozen-lockfile`, `npm ci`) is free.

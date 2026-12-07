@@ -189,7 +189,15 @@ test("flow: to done closes only from proof; then it is pruned", async () => {
   await walk(t, 84, TO_PROOF.slice(3, 5));
   // A v2 flow leaves Build only with every slice finished.
   await t.handler(args({ op: "flow", issue: 84, slice: 1, _by: "main" }), {});
-  await walk(t, 84, TO_PROOF.slice(5));
+  await walk(t, 84, TO_PROOF.slice(5, 8));
+  // Leaving Publish reads GitHub and git (#131); this folder has no way of working, so it is refused.
+  const pub = await t.handler(
+    args({ op: "flow", issue: 84, to: "waiting-proof", _by: "main" }),
+    {},
+  );
+  assert.match(head(pub), /^op "flow" refused: the move Publish → Waiting for the proof/);
+  store.writeFlowRecord(84, (f) => ({ state: { ...f, at: "waiting-proof" } }));
+  await walk(t, 84, ["proof"]);
   const out = await t.handler(args({ op: "flow", issue: 84, to: "done", _by: "main" }), {});
   assert.equal(head(out), "#84 is Done; its flow task is closed.");
   assert.equal(lastTasks().find((x) => x.flow?.issue === "84")?.status, "done");

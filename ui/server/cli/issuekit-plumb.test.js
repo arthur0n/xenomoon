@@ -12,6 +12,7 @@ import {
   prTarget,
   promoteLane,
   deployBranch,
+  deployVerdict,
   noWay,
 } from "./issuekit-plumb.js";
 
@@ -204,4 +205,25 @@ test("boardMoveLines: a PR that cites no issue is named, with the order to find 
     /^next: PR #12 cites no issue — find its issue, then move it on the board now/,
   );
   assert.match(line ?? "", /ask the flow with op next for the move/);
+});
+
+const TIP = "c0ffee1234567890c0ffee1234567890c0ffee12";
+
+test("deployVerdict: a green run of the tip commit passes with the ✓ line and its link", () => {
+  const v = deployVerdict("deploy.yml", "main", TIP, { state: "success", url: "https://x/r/1" });
+  assert.deepEqual(v, { ok: true, line: "deploy-check ✓ deploy.yml on main (c0ffee1): success — https://x/r/1" }); // prettier-ignore
+});
+
+test("deployVerdict: a red run fails naming the failed step; a running one fails saying it is still running", () => {
+  const red = deployVerdict("deploy.yml", "main", TIP, { state: "failed", url: "https://x/r/2", failedStep: "deploy / Upload" }); // prettier-ignore
+  assert.equal(red.ok, false);
+  assert.match(red.line, /^deploy-check ✗ deploy\.yml on main \(c0ffee1\): failed at "deploy \/ Upload" — https:\/\/x\/r\/2$/); // prettier-ignore
+  const running = deployVerdict("deploy.yml", "main", TIP, { state: "running", url: "https://x/r/3" }); // prettier-ignore
+  assert.equal(running.ok, false);
+  assert.match(running.line, /^deploy-check ✗ .*still running, not waited on — https:\/\/x\/r\/3$/);
+});
+
+test("deployVerdict: no run for the tip fails, naming the full sha", () => {
+  const v = deployVerdict("deploy.yml", "main", TIP, { state: "none" });
+  assert.deepEqual(v, { ok: false, line: `deploy-check ✗ deploy.yml on main: no run for the tip commit ${TIP}` }); // prettier-ignore
 });

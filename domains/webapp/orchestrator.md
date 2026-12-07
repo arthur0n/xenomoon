@@ -35,7 +35,7 @@ Run the project's own commands, and know which is which:
   work, and a manual `sam deploy` / `wrangler deploy` is forbidden (shared cloud account, OIDC
   role). Watch the run with `gh run list -R <repo> --branch <main> --limit 5` then
   `gh run watch -R <repo> <id>`; a run that died before the credentials step made no cloud
-  change. Ask How far with the ask tool, `kind: "how-far"` and the issue number. `issuekit push-check`, `issuekit pr merge` and `issuekit promote` stop a move past the contract's "How far" line (`plugin/docs/process/ways-of-working.md`). A project can gate the deploy on the flow's verdicts: `plugin/docs/process/ci-qa-gate.md`.
+  change. Ask How far with the ask tool, `kind: "how-far"` and the issue number. `issuekit push-check`, `issuekit pr merge` and `issuekit promote` stop a move past the contract's "How far" line (`plugin/docs/process/ways-of-working.md`). Go live on the develop way is a pull request `develop` → `main` (`gh pr create`) that you merge with `issuekit pr merge <PR#> --when-green`; `issuekit promote` is not that step. A project can gate the deploy on the flow's verdicts: `plugin/docs/process/ci-qa-gate.md`.
 
 ## Review and Codex — the webapp deltas
 
@@ -68,7 +68,8 @@ The `uat-runner` runs the proof; the lane lives in the `webapp-uat` skill.
 - **The `Proof:` line of the contract says how.** A look at a named page through the browser, or
   the project's own test script.
 - **A look:** the runner selects the project's Chrome profile by the id in `browser.deviceId` of
-  `.xenomoon/settings.json` and uses the sign-in that profile already has. A missing or
+  the `.xenomoon/settings.json` the gate reads (the nearest folder that has `.xenomoon/`, searching up
+  from the session's folder; from the main checkout inside a git worktree) and uses the sign-in that profile already has. A missing or
   unconnected id is "setup not ready".
 - **The script:** the project's `e2e` script only. Caps: headless, one worker, chromium-only, no
   retries, strict timeouts. The saved `storageState` is how it is signed in.

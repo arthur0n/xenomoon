@@ -57,13 +57,15 @@ A look at the page through Chrome counts as the proof, equal to the suite. The `
 issue's contract says which one, and what must be seen. The Design gives the exact page.
 
 - what you may do in the browser depends on what the `Proof:` line asks.
-- the Chrome profile is the project's: its id is `browser.deviceId` in the project's
-  `.xenomoon/settings.json`. Before opening any page, call `mcp__claude-in-chrome__select_browser`
+- the Chrome profile is the project's: its id is `browser.deviceId` in the
+  `.xenomoon/settings.json` the gate reads: the nearest folder that has `.xenomoon/`, searching up
+  from the session's folder, and inside a git worktree from the main checkout. Not a workspace
+  folder above the repo. Before opening any page, call `mcp__claude-in-chrome__select_browser`
   with that id. Names of browsers are not reliable; only the id is used. Never pick another browser
   and never call `switch_browser`.
 - setup not ready, each with its one-line fix, never a failed proof and never a guess:
   - no `browser.deviceId` in the settings → add the id of the project's Chrome profile to
-    `.xenomoon/settings.json` as `browser.deviceId`;
+    that `.xenomoon/settings.json` as `browser.deviceId`;
   - the id is not among the connected browsers → open Chrome in that profile with the Claude
     extension running;
   - the page shows a sign-in instead of the app → sign in once in that profile.

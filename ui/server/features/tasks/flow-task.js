@@ -190,10 +190,24 @@ export function questionGate(list, issue) {
   };
 }
 
+/** May issue `issue` leave Publish for Waiting for the proof? Answers like designReady. The
+ * tasks store builds it from publish-check.js (gh and git reads); this file never reads them.
+ * @typedef {(issue: string) => { ready: true } | { ready: false, missing: string }} PublishCheck */
+
+/** The move whose check reads GitHub and git, run for every flow, old ones included (#131). */
+const PUBLISH_MOVE = "publish>waiting-proof";
+
+/** setFlow's answer when its caller gave no PublishCheck: the move fails closed. @type {PublishCheck} */
+const NO_PUBLISH_CHECK = () => ({
+  ready: false,
+  missing: 'no publish check was given to this move; only the tasks op "flow" can make it',
+});
+
 /** The move asked of an open flow task, or why there is none (title-only task upgraded first).
  * @param {Task} open @param {string} issue @param {string | undefined} to
+ * @param {PublishCheck} [publishCheck] the publish>waiting-proof check (see flowRules)
  * @returns {{ state?: FlowState, error?: string, done?: boolean }} */
-export function moveOpen(open, issue, to) {
+export function moveOpen(open, issue, to, publishCheck) {
   const current = open.flow ?? fromLegacyTitle(open.title);
   if (!current)
     return {
@@ -203,7 +217,7 @@ export function moveOpen(open, issue, to) {
     return {
       error: `op "flow" refused: "to" is required once #${issue} is in the flow; it is at ${DISPLAY_NAMES[current.at] ?? current.at}. Allowed: ${allowedMoves(current).join(", ") || "none"}.`,
     };
-  return flowRules(current, move(current, to), issue);
+  return flowRules(current, move(current, to), issue, publishCheck);
 }
 
 /** The checks a v2 flow must pass to make one move, keyed `from>to`. Each answers like designReady.
@@ -221,21 +235,27 @@ const redesigns = (s) =>
 /**
  * The rules a flow adds to a move the machine accepted. Any flow: entering Design from a
  * later step drops the approval (`design`) and the attack (`attack`), so a new attack can
- * run (#123 Tech design 1, 7). A v2 flow (`v === FLOW_VERSION`) only: a move in MOVE_CHECKS
- * is refused until its check is ready. A refusal and a forced waiting state (budget) pass
- * unchanged.
+ * run (#123 Tech design 1, 7). Any flow: Publish → Waiting for the proof is refused until
+ * `publishCheck` is ready; with no `publishCheck` (flowNext, pure) that move is not checked here.
+ * A v2 flow (`v === FLOW_VERSION`) only: a move in MOVE_CHECKS is refused until its check is
+ * ready. A refusal and a forced waiting state (budget) pass unchanged.
  * @param {FlowState} current @param {{ state?: FlowState, error?: string, done?: boolean }} res @param {string} issue
+ * @param {PublishCheck} [publishCheck]
  * @returns {{ state?: FlowState, error?: string, done?: boolean }} */
-export function flowRules(current, res, issue) {
+export function flowRules(current, res, issue, publishCheck) {
   if (!res.state || res.error) return res;
   const to = res.state.at;
-  if (current.v === FLOW_VERSION) {
-    const check = MOVE_CHECKS[`${current.at}>${to}`]?.(current);
-    if (check && !check.ready)
-      return {
-        error: `op "flow" refused: the move ${DISPLAY_NAMES[current.at] ?? current.at} → ${DISPLAY_NAMES[to] ?? to} is refused for #${issue}: ${check.missing}`,
-      };
-  }
+  const key = `${current.at}>${to}`;
+  const check =
+    key === PUBLISH_MOVE
+      ? publishCheck?.(issue)
+      : current.v === FLOW_VERSION
+        ? MOVE_CHECKS[key]?.(current)
+        : undefined;
+  if (check && !check.ready)
+    return {
+      error: `op "flow" refused: the move ${DISPLAY_NAMES[current.at] ?? current.at} → ${DISPLAY_NAMES[to] ?? to} is refused for #${issue}: ${check.missing}`,
+    };
   if (to !== "design" || !redesigns(current)) return res;
   const state = { ...res.state };
   delete state.design;
@@ -326,9 +346,11 @@ export function startRules(issue, to) {
  * pruned like any done agent task; while open, every other closer and generic
  * update/remove skips or refuses it (isOpenFlow guards). A refusal returns the same
  * `list` (not written), except a budget refusal, whose forced waiting state is saved.
+ * Publish → Waiting for the proof asks `opts.publishCheck`; without one that move is refused.
  * @param {Task[]} list @param {{ title?: string, note?: string, status?: string, _by?: string, issue?: string | number, to?: string }} op @param {string} now
+ * @param {{ publishCheck?: PublishCheck }} [opts]
  * @returns {{ list: Task[], error?: string, info?: string }} */
-export function setFlow(list, op, now) {
+export function setFlow(list, op, now, opts = {}) {
   // A refusal keeps the list and, when the issue's open flow state is readable, its status line.
   const line = openFlowLine(list, op.issue);
   /** @param {string | undefined} error */
@@ -344,7 +366,9 @@ export function setFlow(list, op, now) {
       error: `op "flow" refused: issue "${op.issue}" is not a number. Send ${FLOW_CALL}.`,
     };
   const open = findOpenFlow(list, issue);
-  const res = open ? moveOpen(open, issue, op.to) : startRules(issue, op.to);
+  const res = open
+    ? moveOpen(open, issue, op.to, opts.publishCheck ?? NO_PUBLISH_CHECK)
+    : startRules(issue, op.to);
   if (!res.state) return refuse(res.error);
   // Only a flow started here is marked; a move keeps the state's fields (v, design, attack) as they are.
   const state = open ? res.state : { ...res.state, v: FLOW_VERSION };

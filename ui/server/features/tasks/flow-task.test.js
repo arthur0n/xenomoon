@@ -398,3 +398,68 @@ test("flowLine: a blocked move reads blocked with its reason, on one line, never
   assert.doesNotMatch(line, REFUSAL);
   assert.equal(line.includes("\n"), false);
 });
+
+// Publish → Waiting for the proof (#131): checked for every flow, old ones included.
+
+/** A flow task at Publish, with or without the v2 mark. @param {boolean} v2 @returns {Task[]} */
+const atPublish = (v2) => [
+  flowTask({
+    title: "#84 · Publish",
+    flow: { issue: "84", at: "publish", triage: 0, fix: 0, ...(v2 ? { v: FLOW_VERSION } : {}) },
+  }),
+];
+
+test("publish: an old flow (no v) is refused by the check, in the MOVE_CHECKS format; the list is kept", () => {
+  /** @type {string[]} */ const asked = [];
+  const list = atPublish(false);
+  const r = setFlow(list, { issue: 84, to: "waiting-proof" }, NOW, {
+    publishCheck: (issue) => (asked.push(issue), { ready: false, missing: "#84 is not merged" }),
+  });
+  assert.equal(
+    r.error,
+    'op "flow" refused: the move Publish → Waiting for the proof is refused for #84: #84 is not merged',
+  );
+  assert.equal(r.list, list);
+  assert.deepEqual(asked, ["84"]);
+});
+
+test("publish: a ready check lets a v2 flow and an old flow move to Waiting for the proof", () => {
+  for (const v2 of [true, false]) {
+    const r = setFlow(atPublish(v2), { issue: 84, to: "waiting-proof" }, NOW, {
+      publishCheck: () => ({ ready: true }),
+    });
+    assert.equal(r.error, undefined, String(v2));
+    assert.equal(r.list[0]?.flow?.at, "waiting-proof");
+  }
+});
+
+test("publish: setFlow with no check fails closed on that move only; other moves never ask it", () => {
+  const none = setFlow(atPublish(true), { issue: 84, to: "waiting-proof" }, NOW);
+  assert.match(none.error ?? "", /refused for #84: no publish check was given to this move/);
+  let asked = 0;
+  const check = () => (asked++, { ready: false, missing: "x" });
+  for (const to of ["ready-not-published", "waiting-owner"]) {
+    const r = setFlow(atPublish(true), { issue: 84, to }, NOW, { publishCheck: check });
+    assert.equal(r.error, undefined, to);
+  }
+  assert.equal(asked, 0);
+});
+
+test("publish: the other MOVE_CHECKS keep their version gate; flowNext reads no check", () => {
+  // An old flow at Build with no slices still moves to Review (slicesFinished is v2-only).
+  const build = flowTask({
+    title: "#84 · Build",
+    flow: { issue: "84", at: "build", triage: 0, fix: 0 },
+  });
+  const r = setFlow([build], { issue: 84, to: "review" }, NOW, {
+    publishCheck: () => ({ ready: false, missing: "x" }),
+  });
+  assert.equal(r.error, undefined);
+  const wp = flowNext(st({ at: "publish" })).forward.find((m) => m.to === "waiting-proof");
+  assert.deepEqual(wp, {
+    to: "waiting-proof",
+    name: "Waiting for the proof",
+    lands: "waiting-proof",
+    stop: true,
+  });
+});

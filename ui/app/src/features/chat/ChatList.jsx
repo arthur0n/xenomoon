@@ -1,24 +1,34 @@
-// The chat column of the old page (chat.js:94-144): `chat` entries and approval cards (`chatRows`),
-// the thinking row last, in `div.chat-scroll#chat-scroll > div.chat-inner#chat-inner`. After each
-// commit the view scrolls as chat.js did (`shouldScrollAfter`); a card arriving never scrolls
-// (approvals.js registerPending), it only refreshes the height "near the bottom" is measured from.
-import { useLayoutEffect, useRef } from "react";
+// The chat column of the old page (chat.js:94-144): `chat` entries, approval cards and the Plan card
+// (`chatRows`), the thinking row last, in `div.chat-scroll#chat-scroll > div.chat-inner#chat-inner`.
+// After each commit the view scrolls as chat.js and todos.js did (`shouldScrollAfter`); a card arriving
+// never scrolls (approvals.js registerPending), it only refreshes the "near the bottom" height.
+import { useLayoutEffect, useRef, useState } from "react";
 import { useStore } from "../../core/store.js";
 import ApprovalCard from "../approvals/ApprovalCard.jsx";
+import TodoCard from "../tasks/TodoCard.jsx";
 import Message from "./Message.jsx";
 import Thinking from "./Thinking.jsx";
-import { chatRows, shouldScrollAfter, shouldStickToBottom } from "./chat-view.js";
+import { chatRows, nextPlan, shouldScrollAfter, shouldStickToBottom } from "./chat-view.js";
 
 /** @typedef {import("./chat-view.js").ChatEntry} ChatEntry */
+/** @typedef {import("./chat-view.js").Todo} Todo */
+/** @typedef {import("./chat-view.js").Plan} Plan */
 
 /** @param {{ send: (msg: object) => void }} props - the socket send the cards answer through */
 export default function ChatList({ send }) {
   const chat = useStore((s) => s.chat);
   const approvals = useStore((s) => s.approvals);
   const thinking = useStore((s) => s.thinking);
+  const todos = useStore((s) => s.todos);
+  const [plan, setPlan] = useState(/** @type {Plan | null} */ (null));
+  // A guarded set during render (React re-renders this component before its children); the rule is
+  // nextPlan. Unchanged inputs return the same plan, so no set, no loop, StrictMode-safe.
+  const next = nextPlan(plan, todos, chat.length);
+  if (next !== plan) setPlan(next);
   const boxRef = useRef(/** @type {HTMLDivElement | null} */ (null));
   const drawn = useRef(/** @type {readonly ChatEntry[]} */ ([]));
   const wasThinking = useRef(false);
+  const shownTodos = useRef(/** @type {readonly Todo[] | null} */ (null));
   const heightBefore = useRef(0);
 
   // Layout effect: runs after the DOM has the new rows and before the browser paints.
@@ -31,13 +41,14 @@ export default function ChatList({ send }) {
       clientHeight: box.clientHeight,
     });
     const thinkingAppeared = thinking.active && !wasThinking.current;
-    if (shouldScrollAfter({ drawn: drawn.current, chat, nearBottom, thinkingAppeared })) {
-      box.scrollTop = box.scrollHeight;
-    }
+    const todosChanged = plan !== null && plan.todos !== shownTodos.current;
+    const update = { drawn: drawn.current, chat, nearBottom, thinkingAppeared, todosChanged };
+    if (shouldScrollAfter(update)) box.scrollTop = box.scrollHeight;
     drawn.current = chat;
     wasThinking.current = thinking.active;
+    shownTodos.current = plan?.todos ?? null;
     heightBefore.current = box.scrollHeight;
-  }, [chat, approvals, thinking.active]);
+  }, [chat, approvals, thinking.active, plan]);
 
   const onScroll = () => {
     if (boxRef.current) heightBefore.current = boxRef.current.scrollHeight;
@@ -46,11 +57,13 @@ export default function ChatList({ send }) {
   return (
     <div className="chat-scroll" id="chat-scroll" ref={boxRef} onScroll={onScroll}>
       <div className="chat-inner" id="chat-inner">
-        {chatRows(chat, approvals).map((row) =>
+        {chatRows(chat, approvals, plan ?? undefined).map((row) =>
           row.type === "entry" ? (
             <Message key={row.key} entry={row.entry} />
-          ) : (
+          ) : row.type === "card" ? (
             <ApprovalCard key={row.key} approval={row.approval} send={send} />
+          ) : (
+            plan && <TodoCard key={row.key} todos={plan.todos} />
           ),
         )}
         <Thinking thinking={thinking} />

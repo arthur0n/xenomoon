@@ -10,14 +10,16 @@ import { appStore } from "../../core/store.js";
 import { makeConnection } from "../../core/connection.js";
 import Composer from "../../features/chat/Composer.jsx";
 import App from "./App.jsx";
+import { applyPanelClasses, readStartPanels } from "./usePanels.js";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("project: #root is missing from ui/app/project.html");
 
-// Both side panels are collapsed, as the old page's toggles do (client/core/resize.js:86,96): the
-// grid keeps only the chat column (agent-ui.css:172-174, 3748-3753). Set once before mount, so no
-// effect (and no StrictMode double run) is involved.
-document.body.classList.add("sidebar-collapsed", "hide-activity");
+// Start panel state (stored choice, else the window's default; activity forced collapsed) put on
+// body once before mount, so the first paint already has the right grid; App starts from the same
+// object and its effect keeps body in step afterwards.
+const startPanels = readStartPanels();
+applyPanelClasses(document.body, startPanels);
 
 const connection = makeConnection({
   store: appStore,
@@ -29,6 +31,10 @@ connection.start();
 
 createRoot(root).render(
   <StrictMode>
-    <App send={connection.send} composer={<Composer send={connection.send} />} />
+    <App
+      send={connection.send}
+      composer={<Composer send={connection.send} />}
+      initialPanels={startPanels}
+    />
   </StrictMode>,
 );

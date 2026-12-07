@@ -1,0 +1,189 @@
+// Pure rules of the tasks board, read from ui/client/features/tasks/tasks.js (render, the retire
+// machinery, updateOwnerChip, drawSlices, updateRow, buildAnswerBox). Plain data in, plain data out:
+// the React board drives the timers and draws; the tick glyph and next-status tables come in as
+// arguments (they live in ui/client/features/tasks/task-rules.js).
+import {
+  agentColor,
+  agentInitial,
+  agentLabel,
+  agentRole,
+} from "../../../../client/features/agents/agents.js";
+import { optionLabel } from "../../../../lib/question-preset.js";
+
+/** @typedef {import("../../../../lib/types.js").Task} Task */
+/** @typedef {Readonly<Record<string, string>>} StatusTable */
+
+/** How long a done task stays on the board before its fade starts. */
+export const FADE_AFTER_MS = 5000;
+/** The fade itself; must match the `.task-row.fading` CSS transition in ui/agent-ui.css. */
+export const FADE_MS = 420;
+
+/** The tasks shown, the objective pinned first and the rest in the given order (a stable sort),
+ * and the live count (shown and not done) for the section badge.
+ * @param {readonly Task[]} tasks @param {ReadonlySet<string>} dismissed
+ * @returns {{ visible: Task[], live: number }} */
+export function boardList(tasks, dismissed) {
+  const visible = tasks
+    .filter((t) => !dismissed.has(t.id))
+    .sort((a, b) => Number(b.kind === "objective") - Number(a.kind === "objective"));
+  return { visible, live: visible.filter((t) => t.status !== "done").length };
+}
+
+/** One retire step on a new snapshot. `revive`: every task not done — leave the dismissed set and
+ * cancel its countdown (a reused id or a toggled-back task paints again). `arm`: the shown done
+ * tasks that need a countdown (the caller keeps one timer per id).
+ * @param {readonly Task[]} tasks @param {ReadonlySet<string>} dismissed
+ * @returns {{ revive: string[], arm: string[] }} */
+export function retireStep(tasks, dismissed) {
+  const revive = tasks.filter((t) => t.status !== "done").map((t) => t.id);
+  const arm = tasks.filter((t) => t.status === "done" && !dismissed.has(t.id)).map((t) => t.id);
+  return { revive, arm };
+}
+
+/** The React key of a board row: the id plus its `created` stamp (set once when the server makes the
+ * task), so a new task under a reused id is a new row with fresh state; the id alone when absent.
+ * @param {Task} t @returns {string} */
+export const rowKey = (t) => (t.created ? `${t.id}@${t.created}` : t.id);
+
+/**
+ * @typedef {object} AnswerLatch
+ * @property {(answer: string, open: boolean) => string | null} take - the trimmed text the first
+ *   time (and latches in the same call); null when blank (no latch) or already taken
+ * @property {(open: boolean, settled: boolean) => boolean} onConnection - feed every connection
+ *   state; true when it released the latch
+ * @property {() => void} release
+ * @property {() => boolean} taken
+ */
+
+/** One row's answer latch. Release rule: a close releases it only when the answer was on the wire
+ * (taken while open, or flushed from the outbox by a later open) and the task is not settled
+ * (no answer, not done). A take while closed stays latched until an open has flushed it.
+ * @returns {AnswerLatch} */
+export function makeAnswerLatch() {
+  let held = false;
+  let onWire = false;
+  return {
+    take(answer, open) {
+      const text = answer.trim();
+      if (held || !text) return null;
+      held = true;
+      onWire = open;
+      return text;
+    },
+    onConnection(open, settled) {
+      if (!held) return false;
+      if (open) {
+        onWire = true; // sent directly, or flushed by connection.js right after markOpen
+        return false;
+      }
+      if (!onWire || settled) return false;
+      held = false;
+      onWire = false;
+      return true;
+    },
+    release() {
+      held = false;
+      onWire = false;
+    },
+    taken: () => held,
+  };
+}
+
+/** True when the tick stamps in: the row's status flips to done from a known status that was not
+ * done (never on first load or a re-render). @param {string | undefined} prevStatus @param {string} status */
+export const tickStamps = (prevStatus, status) =>
+  status === "done" && Boolean(prevStatus) && prevStatus !== "done";
+
+/** @typedef {{ className: string, title: string, sigil: string | null, label: string, color: string | null }} OwnerStamp */
+
+/** The owner stamp: flow → plain "Flow"; agent → sigil + role tinted by its color when the creator
+ * is known, else a generic "A"/"Agent"; user → "Objective" or "You".
+ * @param {Task} t @returns {OwnerStamp} */
+export function ownerStamp(t) {
+  if (t.kind === "flow")
+    return {
+      className: "owner-chip owner-flow",
+      title: "",
+      sigil: null,
+      label: "Flow",
+      color: null,
+    };
+  if (t.owner === "agent") {
+    const agent = t.agent;
+    if (!agent)
+      return {
+        className: "owner-chip owner-agent",
+        title: "",
+        sigil: "A",
+        label: "Agent",
+        color: null,
+      };
+    return {
+      className: "owner-chip owner-agent identified",
+      title: agentLabel(agent),
+      sigil: agentInitial(agent),
+      label: agentRole(agent),
+      color: agentColor(agent),
+    };
+  }
+  const label = t.kind === "objective" ? "Objective" : "You";
+  return { className: "owner-chip owner-user", title: "", sigil: null, label, color: null };
+}
+
+/** @typedef {{ n: number, title: string, mark: string, className: string, tip: string }} SliceView */
+
+/** A flow row's approved Design slices sorted by n; empty for any other row. @param {Task} t
+ * @returns {SliceView[]} */
+export function sliceViews(t) {
+  const slices = t.kind === "flow" ? (t.flow?.design?.slices ?? []) : [];
+  return [...slices]
+    .sort((a, b) => a.n - b.n)
+    .map((s) => ({
+      n: s.n,
+      title: s.title,
+      mark: s.done ? "✓" : "○",
+      className: `task-slice ${s.done ? "slice-done" : "slice-open"}`,
+      tip: `Slice ${s.n}: ${s.done ? "finished" : "open"}`,
+    }));
+}
+
+/**
+ * @typedef {object} RowView
+ * @property {string[]} classes - row classes besides `task-row`
+ * @property {{ glyph: string, title: string, next: string } | null} tick - null: a flow row (empty slot)
+ * @property {OwnerStamp} owner
+ * @property {string} title
+ * @property {string | null} note
+ * @property {SliceView[]} slices
+ * @property {{ options: Array<{ label: string, meaning: string }>, answered: string | null } | null} question
+ */
+
+/** What one row shows. `tickTable`/`nextStatus` are task-rules.js TICK and NEXT_STATUS.
+ * @param {Task} t @param {StatusTable} tickTable @param {StatusTable} nextStatus @returns {RowView} */
+export function rowView(t, tickTable, nextStatus) {
+  const owner = ownerStamp(t);
+  const classes = [`status-${t.status}`, `owner-${t.owner}`];
+  if (t.kind === "objective") classes.push("kind-objective");
+  if (t.kind === "flow") classes.push("kind-flow");
+  if (t.kind !== "flow" && t.owner === "agent" && t.agent) classes.push("identified");
+  const next = nextStatus[t.status] ?? "pending";
+  return {
+    classes,
+    tick:
+      t.kind === "flow" ? null : { glyph: tickTable[t.status] ?? "○", title: `mark ${next}`, next },
+    owner,
+    title: t.title,
+    note: t.note?.length ? t.note : null,
+    slices: sliceViews(t),
+    question:
+      t.kind === "question"
+        ? {
+            options: (t.options ?? []).map((o) => ({
+              label: optionLabel(o),
+              meaning: typeof o === "string" ? "" : (o.meaning ?? ""),
+            })),
+            answered: t.answer ? `✓ ${t.answer}` : null,
+          }
+        : null,
+  };
+}

@@ -7,6 +7,7 @@ import {
   chatKey,
   chatRows,
   extendsDrawn,
+  nextPlan,
   shouldScrollAfter,
   shouldStickToBottom,
 } from "./chat-view.js";
@@ -15,6 +16,7 @@ import { initialState } from "../../../../client/core/store.js";
 
 /** @typedef {import("./chat-view.js").ChatEntry} ChatEntry */
 /** @typedef {import("../../../../lib/types.js").ServerMsg} ServerMsg */
+/** @typedef {import("./chat-view.js").Todo} Todo */
 
 /** @param {readonly ChatEntry[]} chat @returns {string[]} */
 const keysOf = (chat) => chat.map((e, i) => chatKey(e, i));
@@ -212,10 +214,77 @@ void test("chat rows: cards after a replaced chat (reducer at 0, 0) stay A, B ab
   assert.deepEqual(shape(chatRows(s.chat, s.approvals)), ["card 1", "card 2", "entry"]);
 });
 
+void test("plan row: without a plan the rows are the same as before", () => {
+  const cards = [card(1, 2), card(2, 0)];
+  assert.deepEqual(chatRows(threeEntries, cards, undefined), chatRows(threeEntries, cards));
+  assert.equal(
+    chatRows(threeEntries, cards).some((r) => r.type === "todo"),
+    false,
+  );
+});
+
+void test("plan row: after the first `at` entries, after cards with a smaller or equal `at`", () => {
+  const rows = chatRows(threeEntries, [card(3, 2), card(1, 1), card(2, 2)], { at: 2 });
+  assert.deepEqual(rowKeys(rows), [
+    "u:c1",
+    "card:b#1#1",
+    "agent:1",
+    "card:b#3#2",
+    "card:b#2#2",
+    "todo",
+    "agent:2",
+  ]);
+  assert.deepEqual(rowKeys(chatRows(threeEntries, [card(4, 3)], { at: 1 })), [
+    "u:c1",
+    "todo",
+    "agent:1",
+    "agent:2",
+    "card:b#4#3",
+  ]);
+});
+
+void test("plan row: an `at` past the end puts it last, after the end cards", () => {
+  const rows = chatRows(threeEntries, [card(1, 9), card(2, 3)], { at: 7 });
+  assert.deepEqual(rowKeys(rows).slice(3), ["card:b#1#9", "card:b#2#3", "todo"]);
+});
+
+void test("plan row: its key collides with no entry or card key", () => {
+  // A chat entry of an unknown kind "todo" would be keyed "todo:0", never "todo".
+  const odd = /** @type {ChatEntry} */ (/** @type {unknown} */ ({ kind: "todo", text: "x" }));
+  const chat = [odd, ...threeEntries];
+  const rows = chatRows(chat, [card(1, 0, { key: "todo" })], { at: 0 });
+  const keys = rowKeys(rows);
+  assert.equal(new Set(keys).size, keys.length);
+  assert.equal(keys.filter((k) => k === "todo").length, 1);
+});
+
 void test("chat rows: a settled card is still placed, with its approval object", () => {
   const settled = card(7, 1, { settled: { note: "✕ Denied — not run", denied: true } });
   const rows = chatRows(threeEntries, [settled]);
   const row = rows[1];
   assert.equal(row?.type, "card");
   assert.equal(row?.type === "card" && row.approval, settled);
+});
+
+void test("plan place: first todos set it, later todos keep it, a shorter chat lowers it for good", () => {
+  /** @type {Todo[]} */
+  const a = [{ content: "a", status: "pending" }];
+  /** @type {Todo[]} */
+  const b = [{ content: "b", status: "pending" }];
+  const first = nextPlan(null, a, 3);
+  assert.deepEqual(first, { at: 3, todos: a });
+  const later = nextPlan(first, b, 5);
+  assert.deepEqual(later, { at: 3, todos: b });
+  const emptied = nextPlan(later, [], 0);
+  assert.deepEqual(emptied, { at: 0, todos: b });
+  assert.equal(nextPlan(emptied, [], 4), emptied); // growth after that keeps the place
+});
+
+void test("plan place: unchanged input returns the same plan; no plan and no todos stays none", () => {
+  /** @type {Todo[]} */
+  const a = [{ content: "a", status: "pending" }];
+  const plan = nextPlan(null, a, 2);
+  assert.equal(nextPlan(plan, a, 2), plan);
+  assert.equal(nextPlan(plan, [], 2), plan);
+  assert.equal(nextPlan(null, [], 2), null);
 });

@@ -1,0 +1,89 @@
+// One row of the tasks board, the same elements and classes as createRow/updateRow in
+// ui/client/features/tasks/tasks.js. What it shows comes from rowView (tasks-view.js); the clicks use
+// task-rules.js. The board passes row classes (fading, answering), a tick class (struck) and an
+// answer box (children, drawn after the note) without the row knowing them; a new `tickKey` remounts
+// the tick so its CSS stamp animation plays again.
+import { NEXT_STATUS, TICK, removeClick } from "../../../../client/features/tasks/task-rules.js";
+import { rowView } from "./tasks-view.js";
+
+/** @typedef {import("../../../../lib/types.js").Task} Task */
+
+/**
+ * @param {{
+ *   task: Task,
+ *   send: (msg: object) => void,
+ *   extraClasses?: readonly string[],
+ *   tickClass?: string,
+ *   tickKey?: number,
+ *   children?: import("react").ReactNode,
+ * }} props
+ */
+export default function TaskRow({
+  task,
+  send,
+  extraClasses = [],
+  tickClass = "",
+  tickKey = 0,
+  children,
+}) {
+  const view = rowView(task, TICK, NEXT_STATUS);
+  const { owner, tick } = view;
+  const style = owner.color
+    ? /** @type {import("react").CSSProperties} */ ({ "--agent-color": owner.color })
+    : undefined;
+  return (
+    <div
+      className={["task-row", ...view.classes, ...extraClasses].join(" ")}
+      data-status={task.status}
+      style={style}
+    >
+      {tick ? (
+        <button
+          key={tickKey}
+          className={tickClass ? `task-tick ${tickClass}` : "task-tick"}
+          title={tick.title}
+          onClick={() => {
+            send({ type: "task_update", op: "update", id: task.id, status: tick.next });
+          }}
+        >
+          {tick.glyph}
+        </button>
+      ) : (
+        <span className="task-tick-slot" />
+      )}
+      <div className="task-body">
+        <div className="task-title-row">
+          <span className={owner.className} title={owner.title}>
+            {owner.sigil !== null && <span className="owner-sigil">{owner.sigil}</span>}
+            <span className="owner-label">{owner.label}</span>
+          </span>
+          <span className="task-title">{view.title}</span>
+        </div>
+        <div className="task-note" style={view.note ? undefined : { display: "none" }}>
+          {view.note ?? ""}
+        </div>
+        {children}
+        {view.slices.length > 0 && (
+          <ul className="task-slices">
+            {view.slices.map((s) => (
+              <li key={s.n} className={s.className} title={s.tip}>
+                <span className="task-slice-mark">{s.mark}</span>
+                <span className="task-slice-n">{`${s.n}.`}</span>
+                <span className="task-slice-title">{s.title}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <button
+        className="task-remove"
+        title="remove task"
+        onClick={() => {
+          removeClick(task, (text) => window.confirm(text), send);
+        }}
+      >
+        ×
+      </button>
+    </div>
+  );
+}

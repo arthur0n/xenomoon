@@ -1,12 +1,14 @@
-// The project page's shell with the regions, ids and classes of ui/index.html: the top bar (brand,
-// approvals pill, session status) and the body grid. The side panels have no content yet, so they are not rendered:
-// main.jsx sets `sidebar-collapsed` and `hide-activity` on body, which turns .app-body into the one
-// chat column the old page shows with both panels collapsed. The composer is passed in as
-// `composer` (rendered under the chat list).
+// The project page's shell with the regions, ids and classes of ui/index.html: the top bar (side
+// panel toggle, brand, approvals pill, session status), the body grid (side panel, chat) and the
+// small-screen scrim. Panel state lives in usePanels (body classes drive the grid); the activity
+// panel is not built yet and stays collapsed. The composer comes in as `composer`.
 import { useState } from "react";
+import { panelButton } from "../../core/panel-prefs.js";
 import { useStore } from "../../core/store.js";
 import ApprovalsPill from "../../features/approvals/ApprovalsPill.jsx";
 import ChatList from "../../features/chat/ChatList.jsx";
+import Sidebar from "./Sidebar.jsx";
+import usePanels from "./usePanels.js";
 
 const MARK = new URL("../../../../assets/mark.webp", import.meta.url).href;
 
@@ -42,12 +44,35 @@ function SessionStatus() {
   );
 }
 
-/** @param {{ send: (msg: object) => void, composer?: import("react").ReactNode }} props - `send`:
- * the socket send the approval cards answer through; `composer`: the composer zone */
-export default function App({ send, composer = null }) {
+/** The topbar side panel toggle (index.html:20-29), painted as resize.js:57-64 does.
+ * @param {{ collapsed: boolean, onToggle: () => void }} props */
+function SidebarToggle({ collapsed, onToggle }) {
+  const b = panelButton("sidebar", collapsed);
+  return (
+    <button
+      className="rail-toggle"
+      id="sidebar-toggle"
+      type="button"
+      title={b.title}
+      aria-label="Toggle side panel"
+      aria-expanded={b.ariaExpanded}
+      onClick={onToggle}
+    >
+      {b.glyph}
+    </button>
+  );
+}
+
+/** @param {{ send: (msg: object) => void, composer?: import("react").ReactNode,
+ * initialPanels?: import("../../core/panel-prefs.js").PanelState }} props - `send`: the socket send
+ * the cards answer through; `composer`: the composer zone; `initialPanels`: the start state main.jsx
+ * already put on body */
+export default function App({ send, composer = null, initialPanels }) {
+  const { panels, toggleSidebar, tapScrim } = usePanels(initialPanels);
   return (
     <div className="app">
       <header className="topbar">
+        <SidebarToggle collapsed={panels.sidebar} onToggle={toggleSidebar} />
         <Brand />
         <div className="topbar-right">
           <ApprovalsPill />
@@ -55,11 +80,14 @@ export default function App({ send, composer = null }) {
         </div>
       </header>
       <div className="app-body">
+        <Sidebar send={send} />
         <main className="main">
           <ChatList send={send} />
           {composer}
         </main>
       </div>
+      {/* Shown by agent-ui.css on small screens while a drawer is open (= scrimShown). */}
+      <div className="scrim" id="scrim" aria-hidden="true" onClick={tapScrim} />
     </div>
   );
 }

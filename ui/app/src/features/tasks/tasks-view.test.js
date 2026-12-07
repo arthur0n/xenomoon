@@ -1,0 +1,211 @@
+// Pure tests for the tasks board rules (tasks-view.js).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  boardList,
+  makeAnswerLatch,
+  retireStep,
+  rowKey,
+  rowView,
+  tickStamps,
+} from "./tasks-view.js";
+
+/** @typedef {import("../../../../lib/types.js").Task} Task */
+
+const TICK = { pending: "○", in_progress: "◐", done: "✓" };
+const NEXT = { pending: "in_progress", in_progress: "done", done: "pending" };
+
+/** @param {Partial<Task>} p @returns {Task} */
+const task = (p) => ({ id: "t1", title: "x", owner: "user", status: "pending", created: "", ...p });
+
+/** @param {Partial<Task>} p */
+const view = (p) => rowView(task(p), TICK, NEXT);
+
+void test("board: the objective is pinned first, the rest keep their order", () => {
+  const tasks = [
+    task({ id: "a" }),
+    task({ id: "b" }),
+    task({ id: "o", kind: "objective" }),
+    task({ id: "c" }),
+  ];
+  assert.deepEqual(
+    boardList(tasks, new Set()).visible.map((t) => t.id),
+    ["o", "a", "b", "c"],
+  );
+});
+
+void test("board: dismissed tasks are hidden", () => {
+  const tasks = [task({ id: "a", status: "done" }), task({ id: "b" })];
+  assert.deepEqual(
+    boardList(tasks, new Set(["a"])).visible.map((t) => t.id),
+    ["b"],
+  );
+});
+
+void test("board: the live count is shown tasks not done", () => {
+  const tasks = [
+    task({ id: "a", status: "done" }),
+    task({ id: "b", status: "in_progress" }),
+    task({ id: "c" }),
+  ];
+  assert.equal(boardList(tasks, new Set(["c"])).live, 1);
+});
+
+void test("retire: every task not done leaves dismissed and has its countdown cancelled", () => {
+  const tasks = [
+    task({ id: "a" }),
+    task({ id: "b", status: "done" }),
+    task({ id: "c", status: "in_progress" }),
+  ];
+  assert.deepEqual(retireStep(tasks, new Set(["a", "b"])).revive, ["a", "c"]);
+});
+
+void test("retire: shown done tasks are armed, dismissed ones are not", () => {
+  const tasks = [
+    task({ id: "a", status: "done" }),
+    task({ id: "b", status: "done" }),
+    task({ id: "c" }),
+  ];
+  assert.deepEqual(retireStep(tasks, new Set(["b"])).arm, ["a"]);
+});
+
+void test("row: a flow row has no tick; others get the glyph and 'mark <next>'", () => {
+  assert.equal(view({ kind: "flow" }).tick, null);
+  assert.deepEqual(view({ status: "in_progress" }).tick, {
+    glyph: "◐",
+    title: "mark done",
+    next: "done",
+  });
+});
+
+void test("row: an agent-owned task with a known agent is stamped and tinted", () => {
+  const v = view({ owner: "agent", agent: "developer" });
+  assert.deepEqual(v.owner, {
+    className: "owner-chip owner-agent identified",
+    title: "Developer",
+    sigil: "D",
+    label: "Developer",
+    color: "oklch(0.79 0.12 60)",
+  });
+  assert.ok(v.classes.includes("identified"));
+});
+
+void test("row: an agent-owned task with no agent gets the generic stamp", () => {
+  const v = view({ owner: "agent" });
+  assert.deepEqual(v.owner, {
+    className: "owner-chip owner-agent",
+    title: "",
+    sigil: "A",
+    label: "Agent",
+    color: null,
+  });
+  assert.deepEqual(v.classes, ["status-pending", "owner-agent"]);
+});
+
+void test("row: the user's objective reads 'Objective', a user task 'You'", () => {
+  const o = view({ kind: "objective" });
+  assert.equal(o.owner.label, "Objective");
+  assert.ok(o.classes.includes("kind-objective"));
+  assert.equal(view({}).owner.label, "You");
+});
+
+void test("row: a flow row reads 'Flow' with no sigil, colour or identified class", () => {
+  const v = view({ kind: "flow", owner: "agent", agent: "developer" });
+  assert.deepEqual(v.owner, {
+    className: "owner-chip owner-flow",
+    title: "",
+    sigil: null,
+    label: "Flow",
+    color: null,
+  });
+  assert.deepEqual(v.classes, ["status-pending", "owner-agent", "kind-flow"]);
+});
+
+void test("row: flow slices are sorted by n with mark, class and tip", () => {
+  const slices = [
+    { n: 2, title: "two", text: "", done: false },
+    { n: 1, title: "one", text: "", done: true },
+  ];
+  const flow = /** @type {Task["flow"]} */ (/** @type {unknown} */ ({ design: { slices } }));
+  assert.deepEqual(view({ kind: "flow", flow }).slices, [
+    { n: 1, title: "one", mark: "✓", className: "task-slice slice-done", tip: "Slice 1: finished" },
+    { n: 2, title: "two", mark: "○", className: "task-slice slice-open", tip: "Slice 2: open" },
+  ]);
+});
+
+void test("row: question options carry label and meaning (empty when none)", () => {
+  const q = view({
+    kind: "question",
+    options: ["yes", { label: "no", meaning: "stop here" }],
+  }).question;
+  assert.deepEqual(q, {
+    options: [
+      { label: "yes", meaning: "" },
+      { label: "no", meaning: "stop here" },
+    ],
+    answered: null,
+  });
+  assert.equal(view({}).question, null);
+});
+
+void test("row: an answered question shows the answer text; an empty note is none", () => {
+  const v = view({ kind: "question", answer: "go", note: "" });
+  assert.equal(v.question?.answered, "✓ go");
+  assert.equal(v.note, null);
+});
+
+void test("stamp: only a flip to done from a known status that was not done", () => {
+  assert.equal(tickStamps("pending", "done"), true);
+  assert.equal(tickStamps(undefined, "done"), false);
+  assert.equal(tickStamps("done", "done"), false);
+  assert.equal(tickStamps("done", "pending"), false);
+});
+
+void test("latch: two takes in a row, the first gets the trimmed text, the second null", () => {
+  const latch = makeAnswerLatch();
+  assert.equal(latch.take("  yes ", true), "yes");
+  assert.equal(latch.taken(), true);
+  assert.equal(latch.take("no", true), null);
+});
+
+void test("latch: blank text returns null and does not latch", () => {
+  const latch = makeAnswerLatch();
+  assert.equal(latch.take("   ", true), null);
+  assert.equal(latch.taken(), false);
+  assert.equal(latch.take("yes", true), "yes");
+});
+
+void test("latch: after release a take goes again", () => {
+  const latch = makeAnswerLatch();
+  latch.take("yes", true);
+  latch.release();
+  assert.equal(latch.take("no", true), "no");
+});
+
+void test("latch: a close releases only an answer on the wire for an unsettled task", () => {
+  const sentOpen = makeAnswerLatch();
+  sentOpen.take("yes", true);
+  assert.equal(sentOpen.onConnection(true, false), false);
+  assert.equal(sentOpen.onConnection(false, false), true);
+  assert.equal(sentOpen.take("yes", false), "yes");
+  const settled = makeAnswerLatch();
+  settled.take("yes", true);
+  assert.equal(settled.onConnection(false, true), false);
+  assert.equal(settled.taken(), true);
+  const queued = makeAnswerLatch();
+  queued.take("yes", false);
+  assert.equal(queued.onConnection(false, false), false);
+  assert.equal(queued.take("again", false), null);
+  assert.equal(queued.onConnection(true, false), false);
+  assert.equal(queued.onConnection(false, false), true);
+  assert.equal(makeAnswerLatch().onConnection(false, false), false);
+});
+
+void test("row key: same task keeps it, a reused id gets a new one, no created falls back to id", () => {
+  const first = task({ id: "t1", created: "2026-12-07T10:00:00.000Z" });
+  const again = task({ id: "t1", created: "2026-12-07T10:00:00.000Z", answer: "yes" });
+  const reused = task({ id: "t1", created: "2026-12-07T10:05:00.000Z" });
+  assert.equal(rowKey(first), rowKey(again));
+  assert.notEqual(rowKey(first), rowKey(reused));
+  assert.equal(rowKey(task({ id: "t1", created: "" })), "t1");
+});

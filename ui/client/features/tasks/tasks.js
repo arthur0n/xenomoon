@@ -8,13 +8,11 @@ import { subscribe, getState } from "../../core/store.js";
 import { reconcile } from "../../core/reconcile.js";
 import { agentColor, agentInitial, agentLabel, agentRole } from "../agents/agents.js";
 import { optionLabel } from "../../../lib/question-preset.js";
+import { NEXT_STATUS, TICK, flowRemoveText, removeClick } from "./task-rules.js";
+
+export { flowRemoveText, removeClick };
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
-
-/** @type {Record<string, string>} Status click order. */
-const NEXT_STATUS = { pending: "in_progress", in_progress: "done", done: "pending" };
-/** @type {Record<string, string>} */
-const TICK = { pending: "○", in_progress: "◐", done: "✓" };
 
 const FADE_AFTER = 5000;
 const FADE_MS = 420; // must match the .task-row.fading transition
@@ -117,21 +115,6 @@ function buildAnswerBox(t) {
   row.append(input, send_);
   box.append(row);
   return box;
-}
-
-/** The confirm text for removing a flow task, naming the issue as its title shows it
- * (`#84 · Design · …` → `#84`). @param {Task} t @returns {string} */
-export function flowRemoveText(t) {
-  const issue = /^#\d+/.exec(t.title)?.[0] ?? `"${t.title}"`;
-  return `Remove the flow state of ${issue}? The issue then starts again from zero.`;
-}
-
-/** What a click on a row's × does: a flow task asks first and is removed only on accept;
- * every other task is removed at once. The server lets only this browser path remove a flow task.
- * @param {Task} t @param {(text: string) => boolean} ask @param {(msg: object) => void} out */
-export function removeClick(t, ask, out) {
-  if (t.kind === "flow" && !ask(flowRemoveText(t))) return;
-  out({ type: "task_update", op: "remove", id: t.id });
 }
 
 /** The task each row shows NOW. The reconciler reuses a row when a server id comes back, so the

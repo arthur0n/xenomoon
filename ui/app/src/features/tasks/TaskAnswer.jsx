@@ -1,0 +1,81 @@
+// The inline answer box of a question task, buildAnswerBox + the answered swap of updateRow in
+// ui/client/features/tasks/tasks.js: option buttons (a meaning shown under its button), a text box
+// and Send; once the task has an answer, only "✓ <answer>" for the life of the row. The draft is
+// this component's state, so it survives snapshots of the same task (rows are keyed by rowKey).
+// `disabled`: an answer was sent from this row and is still latched (BoardRow, makeAnswerLatch).
+import { Fragment, useState } from "react";
+
+/**
+ * @param {{
+ *   question: { options: Array<{ label: string, meaning: string }>, answered: string | null },
+ *   onAnswer: (text: string) => void,
+ *   disabled?: boolean,
+ * }} props
+ */
+export default function TaskAnswer({ question, onAnswer, disabled = false }) {
+  const [draft, setDraft] = useState("");
+  const [answered, setAnswered] = useState(question.answered);
+  // The old board swaps once and never goes back: a later snapshot without an answer keeps it.
+  if (question.answered && !answered) setAnswered(question.answered);
+  if (answered) {
+    return (
+      <div className="task-answer">
+        <div className="task-answer-done">{answered}</div>
+      </div>
+    );
+  }
+  const { options } = question;
+  return (
+    <div className="task-answer">
+      {options.length > 0 && (
+        <div className="task-answer-options">
+          {options.map((o, i) => {
+            const button = (
+              <button
+                className="btn"
+                disabled={disabled}
+                onClick={() => {
+                  onAnswer(o.label);
+                }}
+              >
+                {o.label}
+              </button>
+            );
+            return o.meaning ? (
+              <div key={i} className="task-answer-option">
+                {button}
+                <div className="task-note">{o.meaning}</div>
+              </div>
+            ) : (
+              <Fragment key={i}>{button}</Fragment>
+            );
+          })}
+        </div>
+      )}
+      <div className="task-answer-row">
+        <input
+          className="task-answer-input"
+          type="text"
+          placeholder="Your answer…"
+          value={draft}
+          disabled={disabled}
+          onChange={(e) => {
+            setDraft(e.target.value);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") onAnswer(draft);
+          }}
+        />
+        <button
+          className="btn primary"
+          disabled={disabled}
+          onClick={() => {
+            onAnswer(draft);
+          }}
+        >
+          Send
+        </button>
+      </div>
+    </div>
+  );
+}

@@ -44,7 +44,7 @@ Pushes (`ui/lib/git-identity.js:489`):
 Issues repo (`ui/lib/github-context.js`):
 
 - With `issuesRepo`, issue reads and writes go to that repo: the epic and design tools, questions to the owner and the pulse checks.
-- The commit subject names the issue in the form `(issue 56)`, not `(#56)`, when `issuesRepo` differs from the code repo or the code repo is unknown (`issueRefForm`, `:78`). The commit hooks read that form (`plugin/hooks/commit-gate.sh`, `commit-label.sh`).
+- The commit subject names the issue in the form `(issue 56)`, not `(#56)`, when `issuesRepo` differs from the code repo or the code repo is unknown (`issueRefForm`, `:78`). `issuekit commit` writes that form, also in the split `test:` and `docs:` subjects, and the commit gate reads the issue in the issues repo (`plugin/hooks/commit-gate.sh`, `gateIssueRef`).
 - `--repo X` in a two-repo project: a verb outside `commit`, `pr`, `branch`, `push-check`, `promote`, `deploy-check`, `cleanup` and `worktree` takes X as the issues repo only. One of those code verbs accepts only X equal to the code repo, and any other X is refused before it runs (`flagRepos`, `ui/server/cli/issuekit-lib.js:351`, `CODE_VERBS` at `:335`).
 
 ## Issue references

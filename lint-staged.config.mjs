@@ -15,12 +15,21 @@
 //
 // HTML is intentionally left out so the pages' (ui/app/*.html) hand-tuned markup isn't reflowed.
 const isWorkflowScript = (f) => /(^|\/)\.claude\/workflows\//.test(f);
+// lint-staged splits a function task's string with string-argv, no shell
+// (node_modules/lint-staged/lib/getSpawnedTask.js): each name is quoted so a name with a space
+// stays one argument, with the quote it does not contain (string-argv has no escapes), and a
+// name starting with "-" gets "./" so the tool never reads it as an option (#138).
+const arg = (f) => {
+  const name = f.startsWith("-") ? `./${f}` : f;
+  return name.includes('"') ? `'${name}'` : `"${name}"`;
+};
+const args = (files) => files.map(arg).join(" ");
 
 export default {
   "**/*.{js,jsx}": (staged) => {
-    const cmds = [`prettier --write ${staged.join(" ")}`];
+    const cmds = [`prettier --write ${args(staged)}`];
     const lintable = staged.filter((f) => !isWorkflowScript(f));
-    if (lintable.length) cmds.unshift(`eslint --max-warnings 0 --fix ${lintable.join(" ")}`);
+    if (lintable.length) cmds.unshift(`eslint --max-warnings 0 --fix ${args(lintable)}`);
     return cmds;
   },
   "**/*.{json,md,css}": ["prettier --write"],

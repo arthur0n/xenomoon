@@ -54,11 +54,11 @@ Codex attack itself. You do not show a Design screen and you do not run that att
 
 ## Commit gate
 
-The `commit-gate` hook decides every commit that names an issue (`(#N)`, or `(issue N)` when the project's issues live in another repo, `plugin/docs/process/project-github.md`): it allows one only when the issue carries
+The `commit-gate` hook decides every commit. A typed `git commit` is refused; only `issuekit commit <N> -m "…"` commits, and it asks the hook once. The issue is named `(#N)`, or `(issue N)` when the project's issues live in another repo (`plugin/docs/process/project-github.md`). The hook allows it only when the issue carries
 `qa:pass` + `review:pass`, no `qa:blocked` / `review:changes`, and the newest verdicts'
 `qa-verified:` / `review-verified:` SHAs equal the commit's parent (current HEAD). A pass earned
 on other code is denied ("verified at `<a>`, committing on `<b>`"); a verdict with no marker
-becomes a human ask. The pass also carries `qa-content:` / `review-content:` (the output of `issuekit fingerprint`): a mark different from the working tree denies the commit and moves the issue to Fix (an issue that waits is not moved); a pass with no content mark, or content not staged, becomes a human ask. Stage everything first and give the commit in a command of its own. `commit-label` then stamps `committed` + `fixed-pending-deploy` and drops
+becomes a human ask. The pass also carries `qa-content:` / `review-content:` (the output of `issuekit fingerprint`): a mark different from the working tree denies the commit and moves the issue to Fix (an issue that waits is not moved); a pass with no content mark, or content not staged, becomes a human ask. Stage everything first and give the commit in a command of its own. `issuekit commit` makes up to three commits (code, tests, docs or chore; a kind with no files is skipped), then stamps `committed` + `fixed-pending-deploy` and drops
 `needs-deploy`. On a gate miss, name the failing condition — never force.
 
 ## Proof in a browser (the method of the Proof step)

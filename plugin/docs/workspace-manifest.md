@@ -54,8 +54,8 @@ parent) is an error, not "no workspace": every reader stops and names the proble
   `--repo`. With exactly one child, a verb run from the parent acts in that child (`onlyChild` in `ui/lib/workspace.js`). A child without its own `waysOfWorking` block in `.xenomoon/settings.json` reads the parent's (`plugin/docs/process/ways-of-working.md`).
 - The installer (`new`) reads default branches and deploy workflows from the children, and prints
   every guess. Pulse marks its sweep degraded (children's PRs/issues are not swept yet); the epic
-  tool says its store is local. The commit-label hook resolves `cd <child> && git commit`, or says
-  the labels were not stamped; the issue-dedup hook ignores a parent `.issuekit.json`.
+  tool says its store is local. `issuekit commit` takes the repo from the folder it runs in: run it from the child checkout, or it
+  stops (a parent folder, or a repo that is not the one the labels go to, is refused); the issue-dedup hook ignores a parent `.issuekit.json`.
 
 ## Preparing a new workspace
 

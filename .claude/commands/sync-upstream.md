@@ -90,12 +90,6 @@ gate — faster, less safe; still runs validate). Let `REF = <remote>/<branch>`.
      `ui/app/src/core/fonts.js`, emblem/favicon assets, settings glyph) → **OURS**: `rtk git checkout --ours -- <file>` then `rtk git add <file>`.
      Take upstream's structural/behavioral change by hand only if it's real and non-cosmetic, but
      every color/emblem/brand hunk stays bronze. Keep our settings glyph `⚙` (drop upstream's `🎛️`).
-   - **Styles for something our React page does not have** (a hunk in `ui/agent-ui.css` whose class or
-     id no page source under `ui/app` names): `npm run check:styles` refuses it. Drop the hunk, or first
-     port the page part into `ui/app/src/` and then keep the styles. A class name built at run time goes
-     on the RUNTIME list in `ui/styles.check.js` (#144). The identity rule above decides colors and
-     brand only: when a structural change is taken by hand into `ui/agent-ui.css`, the file must still
-     pass `npm run check:styles`.
    - **Behavioral seam files** (the SHORT list in `SEAMS.md` "Upstream files we are allowed to
      edit": `package.json`, `ui/server/core/config.js`, `ui/server/core/http/project-state.js`,
      `ui/server/cli/{new,doctor,gen-manifest}.js`, `ui/server/features/skills/skill-registry.js`,
@@ -139,7 +133,7 @@ level-designer,godot-*}.md`, and ALL of `plugin/library/` **EXCEPT our own CORE 
    re-drop mistake from steps 4–5 — fix those files and re-run until clean. Never route around it.
 
 8. **Validate + tests (deterministic — must pass).** `rtk npm run validate` (tsc + eslint
-   zero-warnings + structure + skill-scope + styles), then `XENOMOON_DOMAIN=webapp rtk npm run test`
+   zero-warnings + structure + skill-scope), then `XENOMOON_DOMAIN=webapp rtk npm run test`
    (reducer + skills — needs a bound domain), and unless `--no-test`,
    `rtk npm run test:onboarding` (7/7 — the godot-free clean-install regression). If anything
    fails, fix what the merge broke before handing off.

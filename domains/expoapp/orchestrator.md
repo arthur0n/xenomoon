@@ -31,8 +31,9 @@ authoritative, never guess them.
   dump piped through jq/python: the digest is the same shape every time, capped head+tail, and
   a repeat of an identical fetch in one context is denied by the `issue-dedup` hook.
 - **Commit** (once `qa:pass` + `review:pass` are on the issue) → **direct, no agent:** ONE
-  `git add <files> && git commit -m "… <ref>"` by YOU, `<ref>` being `(#N)`, or `(issue N)` when the project's issues live in another repo (`plugin/docs/process/project-github.md`) — the `commit-gate` hook re-derives the
-  verdicts and their SHAs and denies anything non-green; `commit-label` stamps the labels. A
+  `git add <files>`, then `issuekit commit <N> -m "<type>: <summary> <ref>"` by YOU, `<ref>` being `(#N)`, or `(issue N)` when the project's issues live in another repo (`plugin/docs/process/project-github.md`) — it asks the
+  `commit-gate` hook, which re-derives the verdicts and their SHAs and denies anything non-green;
+  issuekit stamps the labels. A typed `git commit` is refused. A
   "Commit …" agent dispatch is a whole subagent run (~1M cache-read tokens, measured) spent
   re-reading skills before typing the same command.
 - **Push** → dispatch the push STAGE (`senior-analyst` + `push-method`) — you never push. Brief

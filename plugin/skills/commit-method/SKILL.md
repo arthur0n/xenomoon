@@ -17,8 +17,10 @@ Three things own this stage, and none replaces the others:
   message may have several lines, quotes or `;`. Bookkeeping that lives in a separate step is bookkeeping that gets skipped.
   As everywhere, `issuekit` means **the shipped path your prompt names** — a bare one on PATH may be
   an older copy with no `commit` verb at all.
-- **The commit gate judges it** — deterministically, for any commit, including one typed by hand.
-  A hand `git commit` it cannot read (`-F`, a heredoc, `$(…)`, `--fixup`, `--squash`, `-c`/`-C`) gets an ask that names `issuekit commit`.
+- **The commit gate judges it** — deterministically, for every commit. A typed `git commit`, in any
+  shape (also inside `sh -c`), is refused with "use `issuekit commit <N> …`". Only `issuekit commit` commits.
+  It makes up to three commits: code (your subject), tests (`test: …`), docs or chore (`docs:` or
+  `chore:`). A kind with no files is skipped. It is a guideline, not a content check.
 - **This skill is the method** — when a commit is earned, what belongs in it, what to do when it is
   refused.
 

@@ -91,3 +91,21 @@ export const ISSUE_REF_PATTERN = Object.freeze({
 /** The reference for issue `n` in `form`: `(#56)` or `(issue 56)`.
  * @param {number} n @param {IssueRefForm} form @returns {string} */
 export const renderIssueRef = (n, form) => (form === "words" ? `(issue ${n})` : `(#${n})`);
+
+/** The issues repo a commit gate in `cwd` names to `gh` with -R ("" = the code repo, no -R) and the
+ * reference of issue `n` in the project's form (#138, #140). No `issuesRepo` in the `github` block
+ * (checked first, without git): `(#N)`, no -R. With one, the form is `issueRefForm` with the code
+ * repo from `remoteRepo` (the checkout's origin); a `hash` form needs no -R either. THROWS, naming
+ * the file, when the settings or their `github` block are broken: the gate asks then.
+ * @param {string} cwd an absolute path @param {number} n
+ * @param {(dir: string) => string | null} remoteRepo @returns {{ issuesRepo: string, ref: string }} */
+export function gateIssueRef(cwd, n, remoteRepo) {
+  // The settings lookup runs once (it may ask git for a linked worktree's main checkout).
+  const found = resolveProjectDir(cwd);
+  /** @type {GithubContextDeps} */
+  const deps = { config: () => null, projectDir: () => found };
+  const issuesRepo = resolveGithubContext(cwd, deps).github?.issuesRepo;
+  if (!issuesRepo) return { issuesRepo: "", ref: renderIssueRef(n, "hash") };
+  const form = issueRefForm(resolveGithubContext(cwd, { ...deps, remoteRepo }));
+  return { issuesRepo: form === "hash" ? "" : issuesRepo, ref: renderIssueRef(n, form) };
+}

@@ -2,27 +2,23 @@
 // broadcast to the browser (no real side effect), so canUseTool auto-allows them without
 // the permission gate. Split out of session.js to keep makeCanUseTool's complexity (and
 // that file's length) in check.
-import { existsSync, readdirSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
 // The matchers live in ui/lib because the PreToolUse hook enforces the SAME rules on the surface
 // this layer cannot see — sub-agents, and terminal sessions with no server. Two copies would mean
 // two answers to "is this a push", and the permissive one would be the one that ships.
+// The command is read ONCE, by the shell reader, into facts (`commandFactsAt` → `readCommand`,
+// #138); this file decides from the facts and never tests the command text itself.
 import {
-  PUSH_RE,
-  MERGE_RE,
-  BRANCH_CREATE_RE,
   pushDecision,
   mergeDecision,
-  routinePushTarget,
-  mutatesDependencies,
-  spendsMoney,
   FRAMEWORK_MERGE_DENY,
-  isRawIssueWrite,
   rawIssueWriteDeny,
-  isWorktreeAdd,
   WORKTREE_ADD_DENY,
 } from "../../lib/consequential.js";
-import { frameworkRepo, mergesFrameworkAt } from "../../lib/framework-remote.js";
+import { frameworkRepo, commandFactsAt } from "../../lib/framework-remote.js";
+import { lexSegments } from "../../lib/shell-read.js";
+import { gitMutates } from "../../lib/consequential.read.js";
 import {
   readBranchModel,
   deployReaching,
@@ -117,7 +113,7 @@ function pipelineRoster() {
 }
 
 // Raw issue WRITES (`gh issue` writes, `gh api` issue writes) are refused for EVERY agent by
-// classifyConsequential below, with the matcher `isRawIssueWrite` from ui/lib/consequential.js —
+// classifyConsequential below, with the `rawIssueWrite` fact of `readCommand` (ui/lib) —
 // the one the hook uses too. READS are not: the orchestrator routes on labels and state.
 //
 // Consequential actions that are JUDGEMENT, not verification. These were three shell hooks; they
@@ -127,46 +123,20 @@ function pipelineRoster() {
 // Unlike orchestratorGate below, these apply to EVERY agent — and for push the rule names ONE
 // lane: the push stage (PUSH_AGENT + push-method) publishes, the orchestrator is routed to
 // dispatching it, and every other lane is routed to a ready-to-push report.
-// State-mutating git subcommands. Read verbs (status/log/diff/show/fetch/branch-list/
-// worktree-list/rev-parse/ls-files) stay allowed — the orchestrator routes on them.
-// Three shapes, because the mutating word is not always the subcommand:
-//   1. subcommands that always mutate;
-//   2. worktree/remote/submodule — the mutating VERB is the NEXT word, so their list/status
-//      forms stay open (`git worktree list` is how the orchestrator checks isolation);
-//   3. `git branch` — a READ by default (`-a`, `-v`, `--list`), mutating only behind a
-//      delete/move/copy/force flag, so `branch -D` no longer slips through as a "read verb".
-// `push` is deliberately NOT here: it publishes, it does not mutate the tree, and every push
-// decision — including the main loop's routing deny — is owned by classifyConsequential via
-// pushDecision(), so there is exactly one answer per role. `pull` stays: it moves the tree.
-const GIT_MUTATE_SUB =
-  "(add|commit|stash|rebase|merge|reset|pull|cherry-pick|revert|am|apply|restore|switch|checkout|rm|mv|clean|tag)\\b";
-const GIT_MUTATE_NESTED =
-  "worktree\\s+(add|remove|move|prune|repair|lock|unlock)\\b" +
-  "|remote\\s+(add|remove|rm|rename|set-url|set-head|set-branches|prune)\\b" +
-  "|submodule\\s+(add|update|init|deinit|sync|set-url|set-branch|absorbgitdirs)\\b";
-const GIT_MUTATE_BRANCH_FLAG =
-  "branch\\s+([^&|;]*\\s)?(-[DdMmCcf]|--(delete|move|copy|force|set-upstream-to|unset-upstream))\\b";
-const GIT_MUTATE_RE = new RegExp(
-  `(^|&&|\\|\\||;|\\|)\\s*(rtk\\s+)?git\\s+(-C\\s+\\S+\\s+)?(${GIT_MUTATE_SUB}|${GIT_MUTATE_NESTED}|${GIT_MUTATE_BRANCH_FLAG})`,
-);
+// State-mutating git: `gitMutates` (ui/lib/consequential.read.js), shared with the terminal hook
+// block-main-loop-mutations.sh. Read verbs (status/log/diff/show/fetch/branch-list/worktree-list/
+// rev-parse/ls-files) stay allowed — the orchestrator routes on them. `push` is deliberately NOT
+// in it: every push decision — including the main loop's routing deny — is owned by
+// classifyConsequential via pushDecision(), so there is exactly one answer per role. It is tested
+// against ONE segment of the reader (`lexSegments`), never the raw command: a quoted `; git reset`
+// inside an `issuekit commit -m` message is an argument, not a git call.
 
 // Build/test/gate commands the main loop may never run itself. Live bite (2026-08-11): a
 // developer agent died on the Bash timeout mid-gate and the Hive ran `pnpm -C worker
 // validate` itself to "produce the receipt" — the exact absorb-the-worker's-job defection
 // the spine forbids in prose. Verification belongs to the owning agent's context.
 const BUILD_GATE_RE =
-  /(^|&&|\|\||;|\|)\s*(rtk\s+)?((pnpm|npm|yarn|bun)\s+(-C\s+\S+\s+)?(run\s+)?(validate|test)\b|(npx\s+)?(vitest|jest|tsc|eslint)\b|(npx\s+)?playwright\s+test\b)/;
-
-// The deterministic commit gate (commit-gate.sh re-derives the lane verdicts and their SHAs at
-// commit time and denies anything non-green). It is CORE now, so the carve-out is universal: the
-// pipeline's commit stage is the orchestrator's sanctioned direct git write — add/commit only,
-// everything else stays denied. The check remains because a trimmed or hand-edited plugin tree
-// without the hook must NOT get the carve-out: no gate, no exception.
-let _commitGateHook = /** @type {boolean | null} */ (null);
-function hasCommitGateHook() {
-  _commitGateHook ??= existsSync(join(FRAMEWORK_PLUGIN_DIR, "hooks", "commit-gate.sh"));
-  return _commitGateHook;
-}
+  /^\s*(rtk\s+)?((pnpm|npm|yarn|bun)\s+(-C\s+\S+\s+)?(run\s+)?(validate|test)\b|(npx\s+)?(vitest|jest|tsc|eslint)\b|(npx\s+)?playwright\s+test\b)/;
 
 // NO DEFERRAL to the consequential-action hook, deliberately, and it cost two attempts to land here.
 //
@@ -188,13 +158,10 @@ function hasCommitGateHook() {
 // pointer + constraints, far below the re-specify-everything failure mode.
 const MAX_DISPATCH_BRIEF_CHARS = 2500;
 
-const GIT_ADD_COMMIT_ONLY_RE =
-  /^(\s*(rtk\s+)?git\s+(-C\s+\S+\s+)?(add|commit)\b[^&|;]*)(&&\s*(rtk\s+)?git\s+(-C\s+\S+\s+)?(add|commit)\b[^&|;]*)*$/;
-
-// The carve-out exists because commit-gate.sh judges the COMMIT. A standalone `git add` reaches no
-// gate at all: nothing checks it, nothing prompts, and it stages whatever is in the user's tree for
-// someone else's later commit. So staging only ever rides along with the commit it is for.
-const HAS_GIT_COMMIT_RE = /(^|&&|\|\||;|\|)\s*(rtk\s+)?git\s+(-C\s+\S+\s+)?commit\b/;
+/** Does any segment of the command, as the reader splits it (`lexSegments`), match `re`? The
+ * words are joined back with single spaces, so `re` is anchored at the segment's start.
+ * @param {string} cmd @param {RegExp} re @returns {boolean} */
+const anySegment = (cmd, re) => lexSegments(cmd).some((seg) => re.test(seg.join(" ")));
 
 /** Deny message for a main-loop Bash command that bypasses the framework, or null.
  * Live bite (2026-08-01): the Hive hand-cranked `git commit` on the USER's working tree
@@ -203,17 +170,17 @@ const HAS_GIT_COMMIT_RE = /(^|&&|\|\||;|\|)\s*(rtk\s+)?git\s+(-C\s+\S+\s+)?commi
 function mainBashDenyMessage(input) {
   const cmd = /** @type {{ command?: unknown }} */ (input)?.command;
   if (typeof cmd !== "string") return null;
-  if (hasCommitGateHook() && GIT_ADD_COMMIT_ONLY_RE.test(cmd.trim()) && HAS_GIT_COMMIT_RE.test(cmd))
-    return null;
-  if (GIT_MUTATE_RE.test(cmd))
+  // No add+commit carve-out (#138): a typed `git add`/`git commit` is denied like every other
+  // mutating git; commits go through `issuekit commit <N>`.
+  if (lexSegments(cmd).some(gitMutates))
     return (
       "Orchestrator never touches the working tree — mutating git is denied for the main " +
       "loop (read verbs like status/log/diff stay open). Dispatch the developer agent; for " +
       "rebases/conflicts have it work in an ISOLATED git worktree so the user's uncommitted " +
-      "changes are never staged, stashed, or parked. Commits land via the pipeline's commit " +
-      "stage, and publishing via the push stage."
+      "changes are never staged, stashed, or parked. Commits go through `issuekit commit <N>`, " +
+      "and publishing via the push stage."
     );
-  if (BUILD_GATE_RE.test(cmd))
+  if (anySegment(cmd, BUILD_GATE_RE))
     return (
       "Build/test gates are denied for the main loop — verification runs in the OWNING " +
       "agent's context and comes back as a receipt; producing the receipt yourself is " +
@@ -281,10 +248,10 @@ function orchestratorGate({ log, toolName, input, agent }) {
 /** The migration check, added to the push question when a project has opted in. Split out so the
  * classifier stays under the complexity cap — and because this is the one check that SHELLS OUT,
  * which is worth keeping visible on its own.
- * @param {string} cmd @param {ReturnType<typeof getActionPolicy>} policy
+ * @param {CommandFacts} facts @param {ReturnType<typeof getActionPolicy>} policy
  * @param {string[]} kinds @param {string[]} questions */
-function migrationQuestion(cmd, policy, kinds, questions) {
-  if (!PUSH_RE.test(cmd) || policy.migrationPush !== "ask" || !policy.migrationsPending) return;
+function migrationQuestion(facts, policy, kinds, questions) {
+  if (!facts.push || policy.migrationPush !== "ask" || !policy.migrationsPending) return;
   const result = migrationsPending(policy.migrationsPending, PROJECT_DIR);
   if (result.state === "pending") {
     kinds.push("migrations");
@@ -308,10 +275,16 @@ let fwRepo = null;
 /** @param {string} dir @returns {string | null} */
 const cachedFrameworkRepo = (dir) => (fwRepo ??= { repo: frameworkRepo(dir) }).repo;
 
-/** Does this command merge on the framework repo? The shared `mergesFrameworkAt` the hook also
- * calls; the session's folder here is the project. @param {string} cmd @returns {boolean} */
-function mergesFramework(cmd) {
-  return mergesFrameworkAt(cmd, PROJECT_DIR, FRAMEWORK_DIR, { readRepo: cachedFrameworkRepo });
+/** @typedef {import("../../lib/consequential.read.js").CommandFacts} CommandFacts */
+
+/** Every fact of this command, read ONCE: the shared `commandFactsAt` the hook also calls; the
+ * session's folder here is the project. @param {string} cmd
+ * @param {ReturnType<typeof getActionPolicy>} policy @returns {CommandFacts} */
+function commandFacts(cmd, policy) {
+  return commandFactsAt(cmd, PROJECT_DIR, FRAMEWORK_DIR, {
+    readRepo: cachedFrameworkRepo,
+    spendPatterns: policy.spendPatterns,
+  });
 }
 
 /** Which consequential things does ONE command do? Every category is classified BEFORE anything is
@@ -320,23 +293,30 @@ function mergesFramework(cmd) {
  * @param {string} cmd @param {ReturnType<typeof getActionPolicy>} policy @param {string} agent
  * @returns {{ denials: string[], questions: string[], kinds: string[] }} */
 export function classifyConsequential(cmd, policy, agent) {
+  return classifyFacts(commandFacts(cmd, policy), policy, agent);
+}
+
+/** `classifyConsequential` on a command already read into its facts.
+ * @param {CommandFacts} facts @param {ReturnType<typeof getActionPolicy>} policy
+ * @param {string} agent @returns {{ denials: string[], questions: string[], kinds: string[] }} */
+function classifyFacts(facts, policy, agent) {
   /** @type {string[]} */ const denials = [];
   /** @type {string[]} */ const questions = [];
   /** @type {string[]} */ const kinds = [];
   const isSubagent = agent !== "main";
-  const worktreeAdd = everyAgentDenials(cmd, denials);
+  const worktreeAdd = everyAgentDenials(facts, denials);
   // The way of working (`.xenomoon/settings.json` `waysOfWorking`), read once per classification:
   // it draws the routine line for both push (lands on main?) and branch creation (sanctioned?).
   const doctrine = readBranchModel(PROJECT_DIR);
   let pushDenied = false;
 
-  if (PUSH_RE.test(cmd)) {
+  if (facts.push) {
     // Exactly one lane publishes. This surface knows the caller by name, so the decision is
     // three-way: the push lane rides the way of working + policy.push, the main loop gets the
     // routing deny (dispatch the stage), every other lane gets the report-ready deny. The way of
     // working (the owner's setup answer) draws routine vs lands-on-main — fail-closed: only the
     // strict routine shape targeting a branch other than main is routine.
-    const reaches = deployReaching(routinePushTarget(cmd), doctrine);
+    const reaches = deployReaching(facts.pushTarget, doctrine);
     const d = pushDecision(agent, isSubagent, policy.push, reaches);
     if (d.verdict === "deny") {
       denials.push(d.message);
@@ -347,10 +327,10 @@ export function classifyConsequential(cmd, policy, agent) {
     }
   }
 
-  if (mergesFramework(cmd)) {
+  if (facts.frameworkMerge) {
     // The owner merges framework PRs, whatever the project's merge policy says.
     denials.push(FRAMEWORK_MERGE_DENY);
-  } else if (MERGE_RE.test(cmd)) {
+  } else if (facts.merge) {
     // Merge/promote is the orchestrator's plumbing under policy.merge; workers report merge-ready.
     const d = mergeDecision(agent, isSubagent, policy.merge);
     if (d.verdict === "deny") denials.push(d.message);
@@ -360,7 +340,7 @@ export function classifyConsequential(cmd, policy, agent) {
     }
   }
 
-  if (mutatesDependencies(cmd)) {
+  if (facts.deps) {
     if (isSubagent)
       denials.push(
         "A new dependency is a DESIGN decision, not an implementation detail — agents never add, " +
@@ -383,7 +363,7 @@ export function classifyConsequential(cmd, policy, agent) {
   // `Bash(curl *)` and `Bash(node *)` are allow-listed, and only an ask overrides an allow rule.
   // Asked of every caller, sub-agents included: a worker spending is not wrong because of who it
   // is, it is wrong because nobody agreed to the cost.
-  if (policy.spend === "ask" && spendsMoney(cmd, policy.spendPatterns)) {
+  if (policy.spend === "ask" && facts.spend) {
     kinds.push("spend");
     questions.push(
       "This command SPENDS real credits against a metered API. Confirm the exact scope first — how " +
@@ -394,10 +374,10 @@ export function classifyConsequential(cmd, policy, agent) {
 
   // Never on a DENIED push (Codex impl review, 2026-08-21): the checker SHELLS OUT to a
   // project-defined script, and a command that will be refused anyway must not run it.
-  if (!pushDenied) migrationQuestion(cmd, policy, kinds, questions);
+  if (!pushDenied) migrationQuestion(facts, policy, kinds, questions);
 
   // A worktree add is refused outright, so it never reaches the branch-creation question.
-  if (!worktreeAdd) branchCreateQuestion(cmd, policy, doctrine, kinds, questions);
+  if (!worktreeAdd) branchCreateQuestion(facts, policy, doctrine, kinds, questions);
 
   // Denials win: nothing runs, so the questions are moot.
   return { denials, questions, kinds };
@@ -407,13 +387,11 @@ export function classifyConsequential(cmd, policy, agent) {
  * issuekit verb that does the job: a raw issue write, and a hand-typed `git worktree add`
  * (`issuekit worktree <N>` is the only way to make one). Split out to keep the classifier under
  * the complexity cap.
- * @param {string} cmd @param {string[]} denials @returns {boolean} true when it is a worktree add */
-function everyAgentDenials(cmd, denials) {
-  const issueWrite = isRawIssueWrite(cmd);
-  if (issueWrite) denials.push(rawIssueWriteDeny(issueWrite, ISSUEKIT));
-  const worktreeAdd = isWorktreeAdd(cmd);
-  if (worktreeAdd) denials.push(WORKTREE_ADD_DENY);
-  return worktreeAdd;
+ * @param {CommandFacts} facts @param {string[]} denials @returns {boolean} true when it is a worktree add */
+function everyAgentDenials(facts, denials) {
+  if (facts.rawIssueWrite) denials.push(rawIssueWriteDeny(facts.rawIssueWrite, ISSUEKIT));
+  if (facts.worktreeAdd) denials.push(WORKTREE_ADD_DENY);
+  return facts.worktreeAdd;
 }
 
 /** The branch-creation question — asked only for DEVIATIONS. The way of working is the standing
@@ -421,11 +399,11 @@ function everyAgentDenials(cmd, denials) {
  * creating a branch FOLLOWS the owner's setup answer, so it never asks; pushing straight to main
  * keeps no branches, and no recorded way gives nothing to check, so those gate. Split out to keep
  * the classifier under the complexity cap.
- * @param {string} cmd @param {ReturnType<typeof getActionPolicy>} policy
+ * @param {CommandFacts} facts @param {ReturnType<typeof getActionPolicy>} policy
  * @param {ReturnType<typeof readBranchModel>} doctrine
  * @param {string[]} kinds @param {string[]} questions */
-function branchCreateQuestion(cmd, policy, doctrine, kinds, questions) {
-  if (!BRANCH_CREATE_RE.test(cmd)) return;
+function branchCreateQuestion(facts, policy, doctrine, kinds, questions) {
+  if (!facts.branchCreate) return;
   if (policy.branchCreate !== "ask" || branchCreationRoutine(doctrine)) return;
   kinds.push("branch-create");
   questions.push(
@@ -455,7 +433,8 @@ async function consequentialActionGate({ session, waitFor, log, toolName, input,
   const policy = getActionPolicy();
   // Identity misses in agent tracking read as "main" (session-permissions.js) and fail SAFE into
   // the routing deny — log push-shaped commands with the resolved agent so a miss is findable.
-  if (PUSH_RE.test(cmd)) log("auto", { type: "permission", toolName, policy: `push-${agent}` });
+  const facts = commandFacts(cmd, policy);
+  if (facts.push) log("auto", { type: "permission", toolName, policy: `push-${agent}` });
 
   /** @param {string} message */
   const deny = (message) => ({ behavior: /** @type {const} */ ("deny"), message });
@@ -476,7 +455,7 @@ async function consequentialActionGate({ session, waitFor, log, toolName, input,
       : deny(message);
   };
 
-  const { denials, questions, kinds } = classifyConsequential(cmd, policy, agent);
+  const { denials, questions, kinds } = classifyFacts(facts, policy, agent);
   if (denials.length) return deny(denials.join("\n\n"));
   if (questions.length)
     return askHuman(

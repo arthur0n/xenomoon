@@ -2,7 +2,8 @@
 // it. Lives in ui/lib so the session hooks (plugin/hooks/*.mjs, which import only ui/lib), the
 // web UI gate and the server CLIs share one definition.
 import { spawnSync } from "node:child_process";
-import { mergesFrameworkRepo } from "./consequential.js";
+import { readCommand } from "./consequential.read.js";
+import { readShell } from "./shell-read.js";
 import { realPathOr } from "./project-paths.js";
 
 /** @typedef {(dir: string, args: string[]) => { status: number | null, stdout: string }} GitRunner */
@@ -84,20 +85,46 @@ export function frameworkRepo(dir) {
 /** @param {string} p @returns {string} the real path, or `p` when it cannot be resolved */
 const real = (p) => realPathOr(p, (x) => x);
 
+/** The cheap pre-test for a framework merge, on the words the reader unquoted (never the raw
+ * text, so `gh pr mer"ge"` counts): merge words, and the two GraphQL merge mutations (no word
+ * boundary there). Only decides whether the framework repo is worth reading. */
+const MERGE_WORDS_RE = /\b(merge|merges|promote)\b|mergePullRequest|enablePullRequestAutoMerge/i;
+
 /**
- * Does `cmd`, run in the folder `cwd`, merge on the framework repo? Gathers the facts (real
- * folders, the framework's `owner/name`) and judges them with the pure `mergesFrameworkRepo`.
- * The repo is read only for a merge-shaped command, through `readRepo` (a caller may cache it).
+ * Every fact a gate decides from (`readCommand`), for `cmd` run in the folder `cwd`. Gathers the
+ * framework-merge context first (real folders, the framework's `owner/name`); the repo is read
+ * only for a merge-shaped command, through `readRepo` (a caller may cache it). Without merge
+ * words there is no framework context, so the framework-merge fact is false, as before.
+ * @param {string} cmd @param {unknown} cwd @param {string} frameworkDir
+ * @param {{ readRepo?: (dir: string) => string | null, spendPatterns?: string[] }} [deps]
+ * @returns {import("./consequential.read.js").CommandFacts}
+ */
+export function commandFactsAt(
+  cmd,
+  cwd,
+  frameworkDir,
+  { readRepo = frameworkRepo, spendPatterns = [] } = {},
+) {
+  const r = readShell(cmd);
+  const words = [...r.segs, ...r.subst].flat().concat(r.comments).join(" ");
+  if (!MERGE_WORDS_RE.test(words)) return readCommand(cmd, { spendPatterns });
+  const dir = real(frameworkDir);
+  const here = typeof cwd === "string" && cwd ? real(cwd) : "";
+  return readCommand(cmd, {
+    cwd: here,
+    frameworkDir: dir,
+    frameworkRepo: readRepo(dir),
+    spendPatterns,
+  });
+}
+
+/**
+ * Does `cmd`, run in the folder `cwd`, merge on the framework repo? The `frameworkMerge` fact of
+ * `commandFactsAt`.
  * @param {string} cmd @param {unknown} cwd @param {string} frameworkDir
  * @param {{ readRepo?: (dir: string) => string | null }} [deps]
  * @returns {boolean}
  */
 export function mergesFrameworkAt(cmd, cwd, frameworkDir, { readRepo = frameworkRepo } = {}) {
-  // The cheap pre-test: merge words, and the two GraphQL merge mutations (no word boundary there).
-  if (!/\b(merge|merges|promote)\b|mergePullRequest|enablePullRequestAutoMerge/i.test(cmd))
-    return false;
-  const dir = real(frameworkDir);
-  const repo = readRepo(dir);
-  const here = typeof cwd === "string" && cwd ? real(cwd) : "";
-  return mergesFrameworkRepo(cmd, here, dir, repo) === true;
+  return commandFactsAt(cmd, cwd, frameworkDir, { readRepo }).frameworkMerge;
 }

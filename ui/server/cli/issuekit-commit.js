@@ -13,9 +13,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { run, gh, git, folderRepo, maybeSwitchUser, str, findConfig, projectGithub, verbRepos, codeFolder } from "./issuekit-lib.js"; // prettier-ignore
 import { ISSUE_REF_PATTERN, renderIssueRef } from "../../lib/github-context.js";
-import { readCommit } from "../../lib/commit-message.js";
+import { foreignIssueRefWhy } from "../../lib/shell-read.cmd.js";
 import { checkCommitIdentity } from "../../lib/git-identity.js";
 import { readGitFacts } from "../../lib/git-identity.facts.js";
+import { commitPlan } from "./issuekit-commit.split.js";
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
 /** @typedef {import("../../lib/github-context.js").IssueRefForm} IssueRefForm */
@@ -57,24 +58,15 @@ export function withSubjectIssue(message, num, form = "hash") {
  * @param {string} num @param {IssueRefForm} form */
 const issueName = (num, form) => (form === "words" ? `issue ${num}` : `#${num}`);
 
-/** Why the commit reader refuses `text`, given to it as the one `-m` git gets, or "". Asks the
- * reader itself, so the CLI and the hooks give one answer in one wording.
- * @param {string} text @param {IssueRefForm} form @param {string} issuesRepo */
-function readerRefusal(text, form, issuesRepo) {
-  const quoted = `'${text.replace(/'/g, `'\\''`)}'`;
-  const r = readCommit(`git commit -m ${quoted}`, { form, issuesRepo });
-  return r.state === "unreadable" ? (r.why ?? "") : "";
-}
-
 /**
  * The message `cmdCommit` commits, or a refusal. The subject is the first non-blank line: leading
  * blank lines go, because git's cleanup would strip them and make a later line the subject
  * (git-commit(1) `--cleanup`: "strip"/"whitespace" strip leading empty lines). A subject starting
  * with `#` is refused: under `commit.cleanup=strip` (git-config(1) `commit.cleanup`) git drops it
  * as commentary, and the `(#N)` with it. Only the subject counts: a different `(#M)` there is
- * refused; one in the body is kept. In the `words` form the reader judges the WHOLE message as
- * committed (the one `-m` git gets), with `issuesRepo`: a reference GitHub resolves in the code
- * repo, in the subject or the body, is refused with the reader's reason.
+ * refused; one in the body is kept. In the `words` form the WHOLE message as committed is judged
+ * (`foreignIssueRefWhy`, shell-read.cmd.js), with `issuesRepo`: a reference GitHub resolves in the
+ * code repo, in the subject or the body, is refused with its reason.
  * @param {string} message @param {string} num @param {IssueRefForm} [form]
  * @param {string} [issuesRepo] the repo issuekit labels (verbRepos `issues`) @returns {string}
  */
@@ -89,14 +81,9 @@ export function commitMessage(message, num, form = "hash", issuesRepo = "") {
         `the ${ref} with it. Start the subject with text.`,
     );
   if (form === "words") {
-    const why = readerRefusal(withSubjectIssue(trimmed, num, form), form, issuesRepo);
+    const why = foreignIssueRefWhy(withSubjectIssue(trimmed, num, form), issuesRepo);
     if (why) throw new Error(`the commit message cannot be committed: ${why}`);
   }
-  const refused = form === "words" ? "" : readerRefusal(subject, form, "");
-  if (refused)
-    throw new Error(
-      `the subject "${subject}" cannot be committed: ${refused}. Write ${ref} instead.`,
-    );
   const all = new RegExp(ISSUE_REF_PATTERN[form].source, "g");
   const wrong = [...subject.matchAll(all)].map((m) => m[1] ?? "").filter((c) => c !== num);
   if (wrong.length)
@@ -248,8 +235,15 @@ export function assertSameRepo(target, here, issues = target) {
  * `commitEmail` (#140): the same rule as the git-identity hook (`checkCommitIdentity`), read with
  * this folder's git config (`readGitFacts`) and `env`. No `github` block: nothing to check.
  * @param {string} cwd @param {{ commitEmail: string } | null} github
- * @param {Record<string, string | undefined>} env @param {typeof readGitFacts} [readFacts] */
-export function assertCommitIdentity(cwd, github, env, readFacts = readGitFacts) {
+ * @param {Record<string, string | undefined>} env @param {typeof readGitFacts} [readFacts]
+ * @param {string} [after] what the refusal says was done (midway through a split, the split says it) */
+export function assertCommitIdentity(
+  cwd,
+  github,
+  env,
+  readFacts = readGitFacts,
+  after = "Nothing was posted or committed.",
+) {
   const r = checkCommitIdentity({
     command: "git commit --cleanup=whitespace -m issuekit",
     env,
@@ -258,7 +252,7 @@ export function assertCommitIdentity(cwd, github, env, readFacts = readGitFacts)
   });
   if (r.decision === "deny")
     throw new Error(
-      `${r.reason}\n  The repo is ${cwd}: \`git -C ${JSON.stringify(cwd)} config user.email ${github?.commitEmail ?? ""}\`. Nothing was posted or committed.`,
+      `${r.reason}\n  The repo is ${cwd}: \`git -C ${JSON.stringify(cwd)} config user.email ${github?.commitEmail ?? ""}\`.${after ? ` ${after}` : ""}`,
     );
 }
 
@@ -269,17 +263,101 @@ const noteFolder = (cwd) => {
 };
 
 /**
- * `issuekit commit <#N> -m "<message>"` — commit the staged fix for an issue, then reconcile its
- * deploy-gate labels. Never pushes: publishing is the push stage's (`senior-analyst` +
- * `push-method`, gated by the branch model and policy.push).
- * `deps.folderRepo`: the lookup of the commit folder's repo (a seam of the tests; default gh in cwd).
- * `deps.env`: the environment git commits with (default the process's).
+ * Stage `paths` as they are in `tree` (a tree id), or as in HEAD when `tree` is empty (unstaging
+ * them). `git reset [<tree-ish>] --pathspec-from-file` touches only the index, so a change left
+ * unstaged in the working tree stays unstaged; a path absent from the tree leaves the index (a
+ * staged deletion). Literal pathspecs: a `*` in a file name is not a glob. `paths` are
+ * repo-relative (`git diff --cached --name-only`), so git runs at the top level `top`, never in
+ * the caller's subfolder.
+ * @param {string[]} paths @param {string} tree @param {string} top
+ */
+function stageFrom(paths, tree, top) {
+  if (!paths.length) return;
+  const args = ["-C", top, "--literal-pathspecs", "reset", "-q", ...(tree ? [tree] : [])];
+  run("git", [...args, "--pathspec-from-file=-", "--pathspec-file-nul"], {
+    input: paths.join("\0"),
+  });
+}
+
+/**
+ * Commit the index of `cwd` with `message`; returns the short sha. Throws when git fails or no new
+ * commit with `ref` (the issue in the project's form) in its subject landed (a pre-commit hook can
+ * fail after the gate said yes).
+ * @param {string} message @param {string} ref @param {string} cwd @returns {string}
+ */
+function commitOnce(message, ref, cwd) {
+  const before = git(["rev-parse", "HEAD"], cwd);
+  const r = run("git", commitArgs(message), { allowFail: true, cwd });
+  if (r.status !== 0) throw new Error(`git commit failed:\n${r.err || r.out}`);
+  const subject = git(["log", "-1", "--pretty=%s"], cwd);
+  if (git(["rev-parse", "HEAD"], cwd) === before || !subject.includes(ref))
+    throw new Error(`commit did not land as expected (HEAD is "${subject}")`);
+  return git(["rev-parse", "--short", "HEAD"], cwd);
+}
+
+/**
+ * Make the commits of `steps` in order (#138). Before the first, every later kind is unstaged; each
+ * later kind is staged again from `tree` (the full staged change) just before its commit. Before
+ * each commit `checkIdentity` runs again: a hook of the commit before may have changed git's
+ * identity. A failure stages every kind left again, keeps the commits made, and throws naming both.
+ * @param {import("./issuekit-commit.split.js").Step[]} steps @param {string} num
+ * @param {IssueRefForm} form @param {string} cwd the commit folder @param {() => void} checkIdentity
+ */
+function commitSteps(steps, num, form, cwd, checkIdentity) {
+  const tree = steps.length > 1 ? run("git", ["write-tree"], { cwd }).out : "";
+  const top = git(["rev-parse", "--show-toplevel"], cwd);
+  /** @type {string[]} */
+  const done = [];
+  for (const [i, step] of steps.entries()) {
+    try {
+      checkIdentity();
+      if (tree)
+        stageFrom(
+          i === 0 ? steps.slice(1).flatMap((s) => s.paths) : step.paths,
+          i ? tree : "",
+          top,
+        );
+      const sha = commitOnce(step.message, renderIssueRef(Number(num), form), cwd);
+      done.push(`${step.kind} ${sha}`);
+      console.log(`committed ${sha} — ${step.message.split("\n")[0] ?? ""}`);
+    } catch (e) {
+      const left = steps.slice(i);
+      if (tree)
+        stageFrom(
+          left.flatMap((s) => s.paths),
+          tree,
+          top,
+        );
+      const subject =
+        (left.length === 1 ? left[0]?.message : steps[0]?.message)?.split("\n")[0] ?? "";
+      throw new Error(
+        `${/** @type {Error} */ (e).message}\n` +
+          `  committed: ${done.join(", ") || "none"}\n` +
+          `  left: ${left.map((s) => s.kind).join(", ")} — staged again; fix the cause, then finish with\n` +
+          `  issuekit commit ${num} -m ${JSON.stringify(subject)}\n` +
+          "  Labels NOT changed.",
+        { cause: e },
+      );
+    }
+  }
+}
+
+/**
+ * `issuekit commit <#N> -m "<message>"` — commit the staged fix for an issue, split into up to
+ * three commits (code, tests, docs/chore; #138), then reconcile its deploy-gate labels once. Never
+ * pushes: publishing is the push stage's (`senior-analyst` + `push-method`, gated by the branch
+ * model and policy.push).
+ * Seams of the tests: `deps.folderRepo` (the commit folder's repo; default gh in cwd),
+ * `deps.askGate` (default the commit-gate script), `deps.gh` (labels and override record),
+ * `deps.env` (the environment git commits with; default the process's).
  * The issue is read and labelled in the ISSUES repo; the folder must be the CODE repo (#140). At the
  * parent of a one-child workspace the commit folder is that child (`codeFolder`), and it is printed.
  * @param {string} num @param {Flags} flags
- * @param {{ folderRepo?: (cwd: string) => { repo: string, err: string }, env?: Record<string, string | undefined> }} [deps]
+ * @param {{ folderRepo?: (cwd: string) => { repo: string, err: string }, askGate?: typeof askGate, gh?: typeof gh, env?: Record<string, string | undefined> }} [deps]
  */
-export function cmdCommit(num, flags, { folderRepo: lookup = folderRepo, env = process.env } = {}) {
+export function cmdCommit(num, flags, deps = {}) {
+  const { folderRepo: lookup = folderRepo, askGate: ask = askGate, gh: ghFn = gh } = deps;
+  const env = deps.env ?? process.env;
   const cwd = codeFolder(process.cwd());
   maybeSwitchUser(flags, { cwd });
   const { code, issues: repo, form } = verbRepos(flags, cwd);
@@ -298,29 +376,31 @@ export function cmdCommit(num, flags, { folderRepo: lookup = folderRepo, env = p
   // The evidence has to sit on the issue whose gate was actually judged, so a mismatch is refused
   // before anything is asked, posted or committed.
   const full = commitMessage(message, num, form, repo);
-  assertCommitIdentity(cwd, projectGithub(cwd, findConfig(cwd)), env);
+  const github = projectGithub(cwd, findConfig(cwd));
+  assertCommitIdentity(cwd, github, env);
 
-  if (!git(["diff", "--cached", "--name-only"], cwd))
+  // --no-renames: a rename is its deletion plus its addition, so each side sorts on its own path.
+  const files = git(["diff", "--cached", "--name-only", "--no-renames", "-z"], cwd)
+    .split("\0")
+    .filter(Boolean);
+  if (!files.length)
     throw new Error("nothing staged — stage the fix first (the commit stage records what QA saw)");
 
-  const { decision, reason } = askGate(`git commit -m ${JSON.stringify(full)}`, num, cwd);
+  // Asked ONCE, against the full staged change, before the first commit.
+  const { decision, reason } = ask(`git commit -m ${JSON.stringify(full)}`, num, cwd);
   // A DENY is final: no flag overrides a blocking verdict.
   if (decision === "deny") throw new Error(`the commit gate refused this commit:\n  ${reason}`);
-  if (decision !== "allow") recordOverrideOrRefuse(repo, num, flags, decision, reason);
+  if (decision !== "allow") recordOverrideOrRefuse(repo, num, flags, decision, reason, ghFn);
 
-  const r = run("git", commitArgs(full), { allowFail: true, cwd });
-  if (r.status !== 0) throw new Error(`git commit failed:\n${r.err || r.out}`);
-
-  // Confirm the commit actually landed before touching labels: a pre-commit hook can fail after the
-  // gate said yes, and labels claiming a fix is committed when it is not are worse than no labels.
-  const subject = git(["log", "-1", "--pretty=%s"], cwd);
-  if (!subject.includes(renderIssueRef(Number(num), form)))
-    throw new Error(`commit did not land as expected (HEAD is "${subject}") — labels NOT changed`);
-  const sha = git(["rev-parse", "--short", "HEAD"], cwd);
+  // Labels only after every commit landed: labels claiming a fix is committed when it is not are
+  // worse than no labels.
+  commitSteps(commitPlan(files, full, num, form), num, form, cwd, () => {
+    assertCommitIdentity(cwd, github, env, readGitFacts, "");
+  });
 
   // Bookkeeping, in the same call as the act it records. This used to be a separate model step, and
   // skipping it left merged fixes open forever (the deploy workflow closes on `fixed-pending-deploy`).
-  const labelled = gh(
+  const labelled = ghFn(
     [
       "issue",
       "edit",
@@ -336,7 +416,6 @@ export function cmdCommit(num, flags, { folderRepo: lookup = folderRepo, env = p
     ],
     { allowFail: true },
   );
-  console.log(`committed ${sha} — ${full}`);
   noteFolder(cwd);
   const name = issueName(num, form);
   if (labelled.status === 0) console.log(`  ${name}: committed + fixed-pending-deploy`);

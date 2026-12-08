@@ -1,10 +1,10 @@
 /** The push half of the git identity guard (#140): reads a `git push` segment's destination and
  * judges it against the remotes of the folder it runs in. Pure; git-identity.js drives it. */
 
-import { baseName } from "./commit-message.js";
+import { baseName } from "./shell-read.js";
 import { COMMIT_VERBS } from "./git-identity.verbs.js";
 
-/** @typedef {import("./commit-message.lex.js").Word} Word */
+/** @typedef {import("./shell-read.js").Word} Word */
 /** @typedef {import("./git-identity.js").Scan} Scan */
 /** @typedef {import("./git-identity.js").Vars} Vars */
 /** @typedef {import("./git-identity.js").FactsAt} FactsAt */
@@ -68,7 +68,7 @@ export const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh"]);
 const PUSH_WORDS = new Set(["push", "send-pack"]);
 /** The words after `git` that mark a command this guard must read: a push, a commit-creating
  * verb, a config write (aliases, credentials), `subtree` / `lfs` (their push). A hidden `commit`
- * is left to readCommit's count, which names it. */
+ * is left to countCommits (shell-read.cmd.js), which counts it. */
 const ACT_WORDS = new Set([...PUSH_WORDS, ...Object.keys(COMMIT_VERBS), "subtree", "lfs", "config"].filter((w) => w !== "commit")); // prettier-ignore
 const PUSH_TEXT = /\bgit\b[\s\S]*?\b(push|send-pack)\b/;
 const ACT_TEXT = new RegExp(String.raw`\bgit\b[\s\S]*?\b(${[...ACT_WORDS].join("|")})\b`);
@@ -96,11 +96,12 @@ export function changesRemotes(sub, rest) {
 }
 
 /** A git or gh command this check does not read word by word — behind a prefix it does not know
- * (`sudo`, `xargs`), in backticks, or inside an expansion string — and what it may do: "push",
- * "act" (another git command the guard judges), "gh", or null. @param {Word[]} words @param {string} head
- * @returns {"push" | "act" | "gh" | null} */
+ * (`sudo`, `xargs`), or inside an expansion string — and what it may do: "push", "act" (another
+ * git command the guard judges), "gh", or null. A word whose only substitutions are unquoted ones
+ * is left out: the reader gave their commands as commands of their own, which are judged.
+ * @param {Word[]} words @param {string} head @returns {"push" | "act" | "gh" | null} */
 export function hiddenAct(words, head) {
-  const inside = words.filter((w) => w.expand).map((w) => w.text);
+  const inside = words.filter((w) => w.expand && (!w.subst || w.held)).map((w) => w.text);
   if (inside.some((t) => PUSH_TEXT.test(t))) return "push";
   if (inside.some((t) => ACT_TEXT.test(t))) return "act";
   if (inside.some((t) => /\bgh\b/.test(t))) return "gh";

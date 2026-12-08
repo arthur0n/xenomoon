@@ -11,6 +11,7 @@ import { run, codeFolder, configuredRepo, projectConfig, projectGithub } from ".
 import { runOfCommit, READ_TIMEOUT_MS } from "../../cli/ci-run.js";
 import { readWaysOfWorking } from "../../../lib/ways-of-working.js";
 import { issueRefForm, renderIssueRef } from "../../../lib/github-context.js";
+import { deploysOnPush, projectWorkflows } from "../../../lib/deploy-workflows.js";
 
 /** @typedef {import("../../../lib/ways-of-working.js").WaysOfWorking} WaysOfWorking */
 /** @typedef {import("../../cli/issuekit-lib.js").VerbRepos} VerbRepos */
@@ -32,10 +33,12 @@ export const CHECK_DEADLINE_MS = 30_000;
  * `promotion`: under pr-into-develop + go live, the merged develop → main PR whose head contains
  * the develop merge commit. `mainCommit`: under push-to-main, the newest commit on main whose
  * subject cites (#N). `run`: the deploy run of the landing commit (null when not read).
+ * `deployWorkflow`: the workflow whose run is read; `deployFound`: set only when `.issuekit.json`
+ * names none, the workflows of the code folder that deploy on push to main (one is then used, #138).
  * `branchLeft` / `worktrees`: local leftovers of the PR's head branch in the project folder.
  * @typedef {{ issue: string, errors: string[], howFar: HowFar, ways: WaysOfWorking | null,
  *   pr: CitingPr | null, promotion: { number: number, mergeCommit: string } | null,
- *   mainCommit: string | null, deployWorkflow: string, run: CommitRun | null,
+ *   mainCommit: string | null, deployWorkflow: string, deployFound?: string[], run: CommitRun | null,
  *   branchLeft: boolean, worktrees: string[], note?: string, form?: VerbRepos["form"] }} PublishFacts */
 // `form`: how the project cites an issue (#140); omitted = "hash" (`#N` / `(#N)`).
 
@@ -44,7 +47,8 @@ export const CHECK_DEADLINE_MS = 30_000;
 const issueName = (n, form = "hash") =>
   form === "words" ? renderIssueRef(Number(n), form) : `#${n}`;
 
-/** @typedef {{ ready: true } | { ready: false, missing: string }} Readiness */
+/** `note`: on a pass, the deploy workflow the check found itself (#138).
+ * @typedef {{ ready: true, note?: string } | { ready: false, missing: string }} Readiness */
 
 const KEPT = "kept until it reaches main";
 
@@ -66,6 +70,23 @@ export function landingCommit(f) {
   if (!f.pr?.merged) return null;
   if (f.ways.way === "pr-into-main") return f.pr.mergeCommit || null;
   return f.promotion?.mergeCommit ?? null;
+}
+
+/** The found deploy workflow as the check names it, "" when `.issuekit.json` set it (#138): the
+ * detection matches triggers only, so the owner sees which workflow was trusted.
+ * @param {Pick<PublishFacts, "deployWorkflow" | "deployFound">} f */
+const foundNote = (f) =>
+  f.deployFound && f.deployWorkflow
+    ? `deploy workflow ${f.deployWorkflow} (found, not set in .issuekit.json)`
+    : "";
+
+/** No deploy workflow: what the detection found. @param {PublishFacts} f @param {WaysOfWorking} w */
+function noWorkflow(f, w) {
+  const found = f.deployFound ?? [];
+  const set = "set deployWorkflow in .issuekit.json";
+  if (found.length > 1)
+    return `several workflows deploy on push to ${w.main}: ${found.join(", ")} — ${set}`;
+  return `no workflow deploys on push to ${w.main} — ${set}`;
 }
 
 /** The missing line of a deploy run, "" when it is green. @param {CommitRun | null} r @param {string} sha */
@@ -90,9 +111,10 @@ function liveMissing(f, w) {
     return [];
   }
   if (w.goLive === "none") return [];
-  if (!f.deployWorkflow) return ["no deploy workflow is set: add deployWorkflow to .issuekit.json"];
+  if (!f.deployWorkflow) return [noWorkflow(f, w)];
   const line = runMissing(f.run, landing);
-  return line ? [line] : [];
+  const via = foundNote(f);
+  return line ? [via ? `${line} (${via})` : line] : [];
 }
 
 /** The leftovers of the head branch. @param {PublishFacts} f @returns {string[]} */
@@ -131,7 +153,9 @@ export function publishReady(f) {
       missing = f.howFar === "live" || !f.mainCommit ? liveMissing(f, w) : [];
     else missing = prWayMissing(f, w);
   }
-  return missing.length ? { ready: false, missing: missing.join("; ") } : { ready: true };
+  if (missing.length) return { ready: false, missing: missing.join("; ") };
+  const note = f.ways?.goLive === "ci" && f.howFar === "live" ? foundNote(f) : "";
+  return note ? { ready: true, note } : { ready: true };
 }
 
 // ── reading the facts ────────────────────────────────────────────────────────
@@ -142,7 +166,8 @@ export function publishReady(f) {
 /**
  * Injectable readers. `gh` / `git` return stdout and throw on failure (git runs in projectDir);
  * `ways` reads the way of working; `config` the project's `.issuekit.json` (null: none);
- * `repo` the GitHub owner/name of the project folder, or (#140) its `{ code, issues, form }`:
+ * `workflows` the workflow files of the code folder (read only when the config names no deploy
+ * workflow, #138); `repo` the GitHub owner/name of the project folder, or (#140) its `{ code, issues, form }`:
  * pull requests, commits and runs on `code`, the issue on `issues`, citations in `form`. Each gets
  * a Slice as its second argument (the default readers time every process they start with it).
  * `now`: the clock in ms. `run`: the process runner of the default readers (issuekit-lib `run`).
@@ -150,6 +175,7 @@ export function publishReady(f) {
  *   git?: (args: string[], slice: Slice) => string,
  *   ways?: (dir: string, slice: Slice) => WaysOfWorking | null,
  *   config?: (dir: string, slice: Slice) => { deployWorkflow?: string } | null,
+ *   workflows?: (dir: string, slice: Slice) => import("../../../lib/deploy-workflows.js").WorkflowFile[],
  *   repo?: (dir: string, slice: Slice) => string | VerbRepos, now?: () => number,
  *   run?: typeof run }} PublishDeps */
 
@@ -408,6 +434,19 @@ function gatherPr(f, io, repo, ways, target) {
     );
 }
 
+/** None set in `.issuekit.json`: the workflows of the code repo that deploy on push to main, as
+ * setup finds them; exactly one is used, by its bare file name (#138). Sets `deployFound`.
+ * @param {PublishFacts} f @param {(dir: string) => import("../../../lib/deploy-workflows.js").WorkflowFile[]} list
+ * @param {string} codeDir */
+function findDeployWorkflow(f, list, codeDir) {
+  if (f.deployWorkflow || f.errors.length) return;
+  const main = f.ways?.main ?? "";
+  const read = () => deploysOnPush(list(codeDir), main);
+  const found = attempt(f.errors, `the workflows of ${codeDir}`, read, []);
+  f.deployFound = found;
+  if (found.length === 1) f.deployWorkflow = found[0] ?? "";
+}
+
 /**
  * Read the facts publishReady needs for issue `issue` of the project at `projectDir`. The way of
  * working is read at `projectDir`; the repo, the deploy workflow and the local git leftovers in
@@ -472,6 +511,7 @@ export function gatherPublishFacts(issue, projectDir, deps = {}) {
     () => wrap(deps.config ?? defaultConfig(exec))(codeDir)?.deployWorkflow ?? "",
     "",
   );
+  findDeployWorkflow(f, wrap(deps.workflows ?? projectWorkflows), codeDir);
   const sha = landingCommit(f);
   if (sha && f.deployWorkflow)
     f.run = attempt(

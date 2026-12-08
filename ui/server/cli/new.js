@@ -13,7 +13,6 @@
 //
 // The chosen domain is written as a project-owned lock (.xenomoon-project.json), committed with
 // the project so the binding travels and the framework can't later drive it as the wrong domain.
-import { readdirSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import readline from "node:readline/promises";
 import path from "node:path";
@@ -27,7 +26,6 @@ import {
 } from "../core/domain-resolver.js";
 import { installCapabilities } from "./install-capabilities.js";
 import {
-  deploysOnPush,
   goLiveOrder,
   goLivePromptOpts,
   wayOrder,
@@ -35,6 +33,7 @@ import {
   workspaceBranchFacts,
 } from "./branch-model.js";
 import { projectBranchFacts } from "../../lib/git-branches.js";
+import { deploysOnPush, projectWorkflows } from "../../lib/deploy-workflows.js";
 import {
   developDefault,
   installMain,
@@ -229,19 +228,6 @@ function branchFacts(dir) {
   // ws.warnings adds a closing "no way of working is assumed" line; print the child facts only.
   for (const w of workspace.warnings) console.warn(`new: workspace — ${w}`);
   return { branch, guess, deployWorkflows: ws.deployWorkflows, branches, workspace: true };
-}
-
-/** The project's workflow files, as {name, text} — empty when it has none.
- * @param {string} dir @returns {{ name: string, text: string }[]} */
-function projectWorkflows(dir) {
-  const wfDir = path.join(dir, ".github", "workflows");
-  try {
-    return readdirSync(wfDir)
-      .filter((f) => /\.ya?ml$/.test(f))
-      .map((name) => ({ name, text: readFileSync(path.join(wfDir, name), "utf8") }));
-  } catch {
-    return [];
-  }
 }
 
 // Determine the install domain: explicit flag wins; else an existing lock (re-install); else the

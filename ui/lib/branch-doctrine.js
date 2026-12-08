@@ -43,10 +43,10 @@ export function branchCreationRoutine(doctrine) {
 /**
  * Does this push land on main? Three answers:
  *   false — the command is the ROUTINE shape (`git push <remote> <branch>`, see
- *           `routinePushTarget`) and its branch is not main: the pipeline's daily publish.
+ *           `pushTargetIn`) and its branch is not main: the pipeline's daily publish.
  *   true  — the routine shape targeting main.
  *   null  — no line can be drawn (no way recorded, or not the routine shape): gates like true.
- * @param {string | null} target `routinePushTarget(cmd)`
+ * @param {string | null} target `pushTargetIn(segs, bare)`
  * @param {ReturnType<typeof readBranchModel>} doctrine
  * @returns {boolean | null} */
 export function deployReaching(target, doctrine) {

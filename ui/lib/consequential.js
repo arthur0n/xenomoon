@@ -11,15 +11,28 @@
  * A second definition is a second answer to "is this a push", and the layer that says no is the one
  * that ships. This is the `commit-parse.sh` doctrine — two hooks, one parser — in JS.
  *
- * NO IMPORTS, deliberately. A hook must be able to load this without pulling in `config.js`, whose
- * import triggers a load-time domain/engine probe (the same reason `skill-registry.js` refuses it).
- * The one exception is the re-export of its own dotted sibling `consequential.issue.js` (moved out
- * for the line cap), which itself imports nothing.
+ * NO CONFIG IMPORTS, deliberately. A hook must be able to load this without pulling in `config.js`,
+ * whose import triggers a load-time domain/engine probe (the same reason `skill-registry.js`
+ * refuses it). Its only imports are the shell reader `shell-read.js` and its own dotted siblings
+ * (`consequential.worktree.js` for `gitReadings`, and the re-exported `consequential.issue.js` /
+ * `consequential.worktree.js`, moved out for the line cap), which import only the reader.
+ *
+ * Every matcher takes the reader's segments (`Seg[]`, #138): only the reader sees the text, so a
+ * quoted `; git push` is an argument, never a command. No export here takes the command text:
+ * `consequential.read.js` → `readCommand` reads a command once into every fact, and
+ * `framework-remote.js` → `commandFactsAt` adds the framework checkout to that read.
  */
+import { scopeOf, stripRunWords } from "./shell-read.js";
+import { gitReadings } from "./consequential.worktree.js";
+
+/** @typedef {import("./shell-read.js").Seg} Seg */
 
 // ── push ─────────────────────────────────────────────────────────────────────
-/** `git push` anywhere in a command line, including behind `rtk` and `-C <path>`. */
-export const PUSH_RE = /(^|&&|\|\||;|\|)\s*(rtk\s+)?git\s+(-C\s+\S+\s+)?push\b/;
+/** Does any segment run `git push` (behind `rtk` and the other run words, past git's global
+ * options such as `-C <path>`)? @param {Seg[]} segs @returns {boolean} */
+export function pushIn(segs) {
+  return segs.some((seg) => gitReadings(seg).some((a) => a[0] === "push"));
+}
 
 // ── the push lane ────────────────────────────────────────────────────────────
 /** The ONE agent that may publish — the pipeline's push STAGE. Named here, once, so the permission
@@ -114,7 +127,7 @@ export function pushDecision(agent, isSubagent, policy, deployReaching) {
  * THREAT BOUNDARY, stated once for every matcher in this file: these gates are guardrails against
  * agent DRIFT — an agent typing the honest command gets the honest rule. They are not a sandbox
  * against deliberate evasion (`sh -c`, `env` prefixes, aliases, xargs): every hook in this
- * framework is fail-open regex by the same deliberate stance, and a session determined to evade
+ * framework is fail-open matching by the same deliberate stance, and a session determined to evade
  * its own guardrails is a trust failure no matcher fixes.
  *
  * The branch a push lands on — but ONLY when the command is the one ROUTINE shape, fail-closed:
@@ -125,30 +138,43 @@ export function pushDecision(agent, isSubagent, policy, deployReaching) {
  * refspec, `--delete`, `--mirror`, `--all`, `--tags`, `--force*`, `--repo`, `-o`, quoted refs,
  * chains around it — returns null, and null GATES. A publish gate must never guess what git would
  * do with flag arity; the narrow shape is the one whose meaning is beyond argument, and the push
- * lane's skill is told to use exactly it.
- * @param {string} cmd @returns {string | null} the branch, or null = not the routine shape */
-export function routinePushTarget(cmd) {
-  const m =
-    /^\s*(?:rtk\s+)?git\s+(?:-C\s+\S+\s+)?push\s+(?:(?:-u|--set-upstream)\s+)?([A-Za-z0-9._][A-Za-z0-9._-]*)\s+([A-Za-z0-9._/][A-Za-z0-9._/-]*)\s*$/.exec(
-      cmd,
-    );
-  if (!m) return null;
-  const branch = /** @type {string} */ (m[2]);
-  if (branch === "HEAD") return null;
+ * lane's skill is told to use exactly it. Read on segments: the command must be ONE segment, and
+ * `bare` (`readShell`) says its text holds no quote, escape, expansion, operator or comment.
+ * @param {Seg[]} segs @param {boolean} bare @returns {string | null} the branch, or null */
+export function pushTargetIn(segs, bare) {
+  const w = segs[0];
+  if (!bare || segs.length !== 1 || !w) return null;
+  const args = routinePushArgs(w);
+  if (!args) return null;
+  const [remote = "", branch = "", ...extra] = args;
+  if (extra.length || !/^[A-Za-z0-9._][A-Za-z0-9._-]*$/.test(remote)) return null;
+  if (!/^[A-Za-z0-9._/][A-Za-z0-9._/-]*$/.test(branch) || branch === "HEAD") return null;
   return branch;
+}
+
+/** The words after `[rtk] git [-C <dir>] push [-u|--set-upstream]`, or null when the segment
+ * does not start that way. @param {Seg} w @returns {string[] | null} */
+function routinePushArgs(w) {
+  let i = w[0] === "rtk" ? 1 : 0;
+  if (w[i] !== "git") return null;
+  i += w[i + 1] === "-C" && w[i + 2] !== undefined ? 3 : 1;
+  if (w[i] !== "push") return null;
+  return w.slice(w[i + 1] === "-u" || w[i + 1] === "--set-upstream" ? i + 2 : i + 1);
 }
 
 // ── merge / promote ──────────────────────────────────────────────────────────
 /** PR-merge and promote commands — `gh pr merge` and `issuekit pr merge|promote`. Plain
  * `git merge` is NOT this: that is tree work inside a branch, and the mutating-git role rules own it. Matches issuekit whether invoked bare or by its
- * shipped path (`node …/issuekit.js`). */
-export const MERGE_RE = new RegExp(
-  "(^|&&|\\|\\||;|\\|)\\s*(rtk\\s+)?(" +
-    "gh\\s+pr\\s+merge\\b" +
-    "|(node\\s+\\S*issuekit\\.js\\s+|issuekit\\s+)" +
-    "(pr\\s+merge\\b|promote\\b)" +
-    ")",
-);
+ * shipped path (`node …/issuekit.js`). @param {string[]} w a segment's words, run words stripped */
+function mergeWords(w) {
+  if (w[0] === "gh") return w[1] === "pr" && w[2] === "merge";
+  const i = w[0] === "issuekit" ? 1 : w[0] === "node" && /issuekit\.js$/.test(w[1] ?? "") ? 2 : 0;
+  return i > 0 && ((w[i] === "pr" && w[i + 1] === "merge") || w[i] === "promote");
+}
+/** Does any segment merge a PR or promote? @param {Seg[]} segs @returns {boolean} */
+export function mergeIn(segs) {
+  return segs.some((seg) => mergeWords(stripRunWords(seg)));
+}
 
 export const SUBAGENT_MERGE_DENY =
   "Merging and promoting are the orchestrator's plumbing, never a worker's. Report merge-ready — " +
@@ -175,51 +201,22 @@ export function mergeDecision(agent, isSubagent, policy) {
 export const FRAMEWORK_MERGE_DENY =
   "framework PRs are merged by the owner (issue #99); open or update the PR with issuekit framework-fix";
 
-/** One leading wrapper that runs the rest of the segment as the real command: `rtk [proxy]`,
- * `command`, `env [-i] …`, `time [-p]`, `nohup`, or a `VAR=x` assignment. Stripped repeatedly.
- * NOT covered, by design: a subshell (`( … )`, `$( … )`, `bash -c`), `xargs`, `eval`, an alias or
- * a shell function. Per SECURITY.md a deliberate bypass by a hostile actor is out of scope; this
- * gate stops a session that types an ordinary command, and those forms are not ordinary. */
-const SEG_WRAPPER_RE =
-  /^(?:rtk\s+(?:proxy\s+)?|command\s+|env(?:\s+-i|\s+-(?=\s))*\s+|time(?:\s+-p)?\s+|nohup\s+|[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)/;
-/** One segment that merges a PR or promotes.
- * `gh pr merge … --auto` is a `gh pr merge` and matches here. */
-const FW_MERGE_SEG_RE =
-  /^(?:gh\s+pr\s+merge\b|(?:node\s+\S*issuekit\.js|issuekit)\s+(?:pr\s+merge\b|promote\b))/;
 /** `gh api …repos/<owner>/<name>/merges` or `…/pulls/<n>/merge`, captured owner and name. */
 const GH_API_MERGE_RE =
   /^gh\s+api\b.*?\brepos\/([^/\s"']+)\/([^/\s"']+)\/(?:merges|pulls\/\d+\/merge)\b/;
-const GH_GRAPHQL_RE = /^gh\s+api\s+graphql\b/;
 const GRAPHQL_MERGE_RE = /\b(?:mergePullRequest|enablePullRequestAutoMerge)\b/i;
 const REPO_FLAG_RE = /(?:^|\s)(?:-R|--repo)(?:\s+|=)["']?([^\s"']+)/;
 /** A PR named by URL (`https://github.com/<owner>/<name>/pull/<n>`), captured owner and name. */
 const PR_URL_RE = /(?:^|[\s"'])https?:\/\/[^/\s"']+\/([^/\s"']+)\/([^/\s"']+)\/pull\/\d+/;
-const CD_RE = /^(?:rtk\s+)?cd\s+(.+)$/;
-/** One part of a shell word: 'single', "double" (its \-escapes kept for a later pass), \x, or bare
- * text. `$` and a backtick match no part, so an expansion leaves the word unread. */
-const WORD_PART_RE = /'([^']*)'|"((?:[^"\\$`]|\\.)*)"|\\(.)|([^\s'"\\$`]+)/y;
 
-/** The folder a `cd` argument names, read as ONE shell word (quotes, backslash escapes), or null
- * when the text alone cannot tell it: a leading `~` or `-`, a `$` expansion, a backtick, an
- * unclosed quote, an empty word, or more than one word. @param {string} arg @returns {string | null} */
-function cdTarget(arg) {
-  if (/^[~-]/.test(arg)) return null;
-  let out = "";
-  WORD_PART_RE.lastIndex = 0;
-  let m = WORD_PART_RE.exec(arg);
-  for (; m; m = WORD_PART_RE.exec(arg)) {
-    const dq = m[2] === undefined ? undefined : m[2].replace(/\\([\\"$`])/g, "$1");
-    out += m[1] ?? dq ?? m[3] ?? m[4] ?? "";
-    if (WORD_PART_RE.lastIndex === arg.length) return out || null;
-  }
-  return null;
-}
-
-/** The segment with its leading wrappers removed. @param {string} seg @returns {string} */
-function stripWrappers(seg) {
-  let s = seg;
-  for (let m = SEG_WRAPPER_RE.exec(s); m?.[0]; m = SEG_WRAPPER_RE.exec(s)) s = s.slice(m[0].length);
-  return s;
+/** The folder a `cd` segment's words name, or null when the words alone cannot tell it: a leading
+ * `~` or `-`, a `$` expansion (`literalDollars` false), an empty word, no word (`cd`, `cd $(pwd)`:
+ * the reader split the substitution off) or more than one word.
+ * @param {string[]} args @param {boolean} literalDollars */
+function cdTarget(args, literalDollars) {
+  const to = args[0] ?? "";
+  if (args.length !== 1 || to === "" || /^[~-]/.test(to)) return null;
+  return to.includes("$") && !literalDollars ? null : to;
 }
 
 /** `dir` made absolute against `base` with `.`/`..` folded, by string alone (no imports here).
@@ -251,10 +248,10 @@ function normRepo(s) {
 }
 
 /** A `gh api graphql` merge (`mergePullRequest`, `enablePullRequestAutoMerge`) is the framework's
- * when it runs inside the framework folder or its text names the framework's `owner/name`. Limit:
+ * when it runs inside the framework folder or its words name the framework's `owner/name`. Limit:
  * the mutation takes a PR node id, and a node id does not name the repo, so the same mutation run
  * from a project folder with only an id is not caught.
- * @param {string} text this segment and the rest of the line (a query may span lines)
+ * @param {string} text this segment's words and those of the segments after it
  * @param {boolean} inFolder @param {string | null} fwRepo @returns {boolean} */
 function graphqlMergesFramework(text, inFolder, fwRepo) {
   if (!GRAPHQL_MERGE_RE.test(text)) return false;
@@ -263,17 +260,20 @@ function graphqlMergesFramework(text, inFolder, fwRepo) {
 
 /** Does this one segment merge on the framework repo? An explicit repo (`-R`/`--repo`, a PR URL,
  * or the `gh api` URL) decides alone; without one the folder the segment runs in decides.
- * @param {string} seg wrappers already stripped @param {string} rest `seg` and what follows it
- * @param {boolean} inFolder @param {string | null} fwRepo @returns {boolean} */
-function segmentMergesFramework(seg, rest, inFolder, fwRepo) {
-  if (GH_GRAPHQL_RE.test(seg)) return graphqlMergesFramework(rest, inFolder, fwRepo);
+ * @param {string[]} w the segment's words, run words stripped @param {string} rest the words of
+ * this segment and those after it @param {boolean} inFolder @param {string | null} fwRepo
+ * @returns {boolean} */
+function segmentMergesFramework(w, rest, inFolder, fwRepo) {
+  const seg = w.join(" ");
+  if (w[0] === "gh" && w[1] === "api" && w[2] === "graphql")
+    return graphqlMergesFramework(rest, inFolder, fwRepo);
   const api = GH_API_MERGE_RE.exec(seg);
   if (api) {
     // `{owner}/{repo}` is filled in by gh from the folder's own repo.
     if (api[1] === "{owner}" && api[2] === "{repo}") return inFolder;
     return fwRepo !== null && normRepo(`${api[1]}/${api[2]}`) === fwRepo;
   }
-  if (!FW_MERGE_SEG_RE.test(seg)) return false;
+  if (!mergeWords(w)) return false;
   const flag = REPO_FLAG_RE.exec(seg);
   const url = PR_URL_RE.exec(seg);
   if (!flag && !url) return inFolder;
@@ -283,38 +283,71 @@ function segmentMergesFramework(seg, rest, inFolder, fwRepo) {
 }
 
 /**
- * Does this command merge a PR, or promote, on the FRAMEWORK repo? Per segment (`&&`, `||`, `;`,
- * `|`): the target is the framework when an explicit `-R`/`--repo` or a `gh api` URL names
+ * Does this command merge a PR, or promote, on the FRAMEWORK repo? Per segment of the reader:
+ * the target is the framework when an explicit `-R`/`--repo` or a `gh api` URL names
  * `frameworkRepo`, or, with no explicit repo, when the segment's folder is inside `frameworkDir`.
- * That folder starts at `cwd` and follows `cd <dir>` segments. A `git -C <dir>` changes the folder
- * of its own git segment only, never a later one (`gh` has no `-C`). Leading wrappers (`command`,
- * `env`, `VAR=x`, `time`, `nohup`, `rtk [proxy]`) are stripped first.
+ * That folder starts at `cwd` and follows `cd <dir>` segments of the same shell: a child shell
+ * (`( … )`, `$( … )`, backticks, `sh -c`, `scopeOf`) starts in its parent's folder, and its `cd`
+ * never moves the parent's. `text.subst` (the substitutions read apart from their place) runs in
+ * every folder the command's own shell passes through. A `git -C <dir>` changes the folder
+ * of its own git segment only, never a later one (`gh` has no `-C`). The run words (`command`,
+ * `env`, `VAR=x`, `time`, `nohup`, `rtk [proxy]`, …) are stripped first (`stripRunWords`).
  * `frameworkRepo` is null when `frameworkRemote` gave `{ error }`: the repo-name test is then
  * skipped and the folder test alone decides.
- * @param {string} cmd the Bash command text
+ * @param {Seg[]} segs the reader's segments
  * @param {string} cwd the session's folder (absolute; "" when unknown)
  * @param {string} frameworkDir the framework checkout (absolute; "" when unknown)
  * @param {string | null} frameworkRepo the framework's `owner/name`, or null
+ * @param {{ comments?: string[], literalDollars?: boolean, subst?: Seg[] }} [text] from `readShell`: the `#`
+ *   comments (a GraphQL merge counts when one names the framework's `owner/name`) and whether a
+ *   `$` left in a `cd` word is literal (default false: the folder is then unknown)
  * @returns {boolean}
  */
-export function mergesFrameworkRepo(cmd, cwd, frameworkDir, frameworkRepo) {
+export function frameworkMergeIn(segs, cwd, frameworkDir, frameworkRepo, text = {}) {
   const fwRepo = frameworkRepo ? normRepo(frameworkRepo) : null;
-  const inFw = (/** @type {string} */ d) => frameworkDir !== "" && insideDir(d, frameworkDir);
-  let here = cwd ? resolveDir("/", cwd) : "";
-  const segs = cmd.split(/&&|\|\||;|\||\n/).map((s) => stripWrappers(s.trim()));
-  for (const [i, seg] of segs.entries()) {
-    const cd = CD_RE.exec(seg);
-    if (cd) {
-      const to = cdTarget(cd[1] ?? "");
-      // A word text cannot resolve (`~`, `-`, `$VAR`, `$(…)`) makes the folder unknown.
+  /** @param {Seg[]} run @param {string} start */
+  const walk = (run, start) =>
+    walkFolders(run, start, { ...text, frameworkDir, fwRepo, comments: text.comments ?? [] });
+  const top = walk(segs, cwd ? resolveDir("/", cwd) : "");
+  if (top.merges) return true;
+  return [...top.seen].some((d) => walk(text.subst ?? [], d).merges);
+}
+
+/** Walk `segs` from the folder `start` ("" unknown), one folder per shell scope (`scopeOf`): does
+ * a segment merge on the framework, and which folders did the command's own shell pass through?
+ * @param {Seg[]} segs @param {string} start
+ * @param {{ comments: string[], literalDollars?: boolean, frameworkDir: string, fwRepo: string | null }} o
+ * @returns {{ merges: boolean, seen: Set<string> }} */
+function walkFolders(segs, start, o) {
+  const inFw = (/** @type {string} */ d) => o.frameworkDir !== "" && insideDir(d, o.frameworkDir);
+  /** @type {Map<string, string>} */
+  const dirs = new Map([["", start]]);
+  /** A scope's folder; a child scope not seen yet starts in its parent's. @param {string} s @returns {string} */
+  const dirOf = (s) => {
+    const known = dirs.get(s);
+    if (known !== undefined) return known;
+    const inherited = dirOf(s.slice(0, s.lastIndexOf("/")));
+    dirs.set(s, inherited);
+    return inherited;
+  };
+  const seen = new Set([start]);
+  const words = segs.map((seg) => stripRunWords(seg));
+  for (const [i, w] of words.entries()) {
+    const scope = scopeOf(segs[i] ?? []);
+    const here = dirOf(scope);
+    if (w[0] === "cd") {
+      const to = cdTarget(w.slice(1), o.literalDollars === true);
+      // A word the reader cannot resolve (`~`, `-`, `$VAR`) makes the folder unknown.
       const known = to !== null && (here !== "" || to.startsWith("/"));
-      here = known ? resolveDir(here || "/", to) : "";
+      dirs.set(scope, known ? resolveDir(here || "/", to) : "");
+      if (scope === "") seen.add(dirs.get(scope) ?? "");
       continue;
     }
-    const rest = segs.slice(i).join(" ");
-    if (seg && segmentMergesFramework(seg, rest, here !== "" && inFw(here), fwRepo)) return true;
+    const rest = [...words.slice(i).map((x) => x.join(" ")), ...o.comments].join(" ");
+    if (w.length && segmentMergesFramework(w, rest, here !== "" && inFw(here), o.fwRepo))
+      return { merges: true, seen };
   }
-  return false;
+  return { merges: false, seen };
 }
 
 // ── dependencies ─────────────────────────────────────────────────────────────
@@ -354,10 +387,11 @@ const DEP_FAITHFUL_RE = /--frozen-lockfile|(^|[^\w])npm\s+ci(\s|$)/;
  * `yarn workspace app add react` — which is precisely where an unintended lockfile change is
  * hardest to notice. So: find the manager, then walk past its options (and the values they eat) to
  * the first real token.
- * @param {string} seg @returns {string | null}
+ * @param {string | Seg} seg a segment's words (or its text, split on white space)
+ * @returns {string | null}
  */
 export function packageManagerVerb(seg) {
-  const tokens = seg.trim().split(/\s+/).filter(Boolean);
+  const tokens = typeof seg === "string" ? seg.trim().split(/\s+/).filter(Boolean) : seg;
   let i = tokens.findIndex((t) => ["pnpm", "npm", "yarn", "bun"].includes(t));
   if (i === -1) return null;
   i += 1;
@@ -378,17 +412,17 @@ export function packageManagerVerb(seg) {
 }
 
 /**
- * Does this command line mutate dependencies ANYWHERE in it?
+ * Does any segment mutate dependencies?
  *
  * Classified PER SEGMENT: testing the faithful-sync exemption against the whole string was
  * launderable, because `npm ci && npm install lodash` contains a faithful sync and the whole line
  * then read as faithful. A safe neighbour does not vouch for a risky one.
- * @param {string} cmd @returns {boolean}
+ * @param {Seg[]} segs @returns {boolean}
  */
-export function mutatesDependencies(cmd) {
-  return cmd.split(/&&|\|\||;|\|/).some((seg) => {
+export function depsIn(segs) {
+  return segs.some((seg) => {
     const verb = packageManagerVerb(seg);
-    return verb !== null && DEP_VERBS.has(verb) && !DEP_FAITHFUL_RE.test(seg);
+    return verb !== null && DEP_VERBS.has(verb) && !DEP_FAITHFUL_RE.test(seg.join(" "));
   });
 }
 
@@ -463,100 +497,36 @@ const SPEND_WRAPPERS = new Set([
   "timeout",
 ]);
 
-/**
- * The command split into what the shell would RUN and the bodies of heredocs fed to a runner.
+/*
+ * Heredoc bodies. The reader skips a body fed to anything but a shell reading stdin: those bytes
+ * are FILE CONTENT (`cat > report.md <<'EOF'`), and scanning them for spend produced the noisiest
+ * false positive of all: an issue report ABOUT this gate quoted `curl https://api.openai.com/...`
+ * as its own evidence, and writing the report asked for spend consent.
  *
- * A quoted-delimiter heredoc (`<<'EOF'` / `<<"EOF"`) undergoes no expansion — it is literal bytes.
- * When the line introducing it runs a non-executor (`cat > report.md`, `tee`, `mkdir -p x && cat >
- * y`), those bytes are FILE CONTENT and the shell never runs a word of them. Scanning them for
- * spend is scanning a document, and it produced the noisiest false positive of all: an issue report
- * ABOUT this gate quoted `curl https://api.openai.com/...` as its own evidence, and writing the
- * report asked for spend consent.
- *
- * The exemption is withheld exactly where the body IS executed. An UNQUOTED delimiter expands, so
- * `$(…)` inside it runs — that body is left inline and segment-scoped like any other text. A body
- * fed to a RUNNER (`bash <<'EOF'`, `python3 <<'EOF'` — stdin is a script) comes back separately in
- * `executed`, because segment scoping cannot read it: a metered host inside a Python script sits on
- * a line whose first word is `import` or `urllib`, not a binary. An executor was handed the whole
- * body, so the whole body is the haystack.
- * @param {string} cmd @returns {{ rest: string, executed: string }}
+ * The exemption is withheld exactly where the body IS executed. A substitution inside an UNQUOTED
+ * delimiter runs — it comes back in `readShell` → `subst` and is read like any segment. A
+ * quoted-delimiter body fed to a RUNNER (`bash <<'EOF'`, `python3 <<'EOF'` — stdin is a script)
+ * comes back in `readShell` → `scripts` and is the whole haystack: a metered host inside a Python
+ * script sits on a line whose first word is `import` or `urllib`, not a binary.
  */
-function splitHeredocs(cmd) {
-  const lines = cmd.split("\n");
-  /** @type {string[]} */
-  const rest = [];
-  /** @type {string[]} */
-  const executed = [];
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i] ?? "";
-    rest.push(line);
-    const m = /<<-?\s*(['"])([A-Za-z_][A-Za-z0-9_]*)\1/.exec(line);
-    if (!m) continue;
-    const delim = m[2];
-    let j = i + 1;
-    while (j < lines.length && (lines[j] ?? "").trim() !== delim) j++;
-    const body = lines.slice(i + 1, j);
-    // The introducing line minus its redirection — what would actually run.
-    if (isRunner(segmentExecutable(line.split("<<")[0] ?? ""))) executed.push(...body);
-    // An unterminated heredoc means the rest of the string is body; it leaves `rest` either way.
-    i = Math.min(j, lines.length - 1);
-  }
-  return { rest: rest.join("\n"), executed: executed.join("\n") };
-}
-
-/**
- * The command line split into the pieces the shell would run separately.
- *
- * Deliberately NOT `mutatesDependencies`' split (above): that gate has its own live-bite history
- * and its own shape, and one shared splitter would make a fix for either one a change to both.
- *
- * Command substitution and grouping normalise to separators FIRST, before the split: without it
- * `echo $(pnpm eval:test)` reads as an `echo` — an inspection command — while the shell really
- * runs the paid one inside it.
- * @param {string} cmd @returns {string[]}
- */
-function splitSegments(cmd) {
-  return (
-    cmd
-      // ONLY the openers become separators. Closing `)` / `}` deliberately do NOT: normalising them
-      // too shredded a runner away from its own argument — `node -e "fetch('https://host/x')"` split
-      // at the paren, leaving the hostname in a segment whose "executable" was a quoted URL, and the
-      // one genuine spend in that shape went silent. The opener is what hides a command; the closer
-      // hides nothing. Grouping keeps working because `{ … ; }` and `( … ; )` carry real separators,
-      // and segmentExecutable strips a leading bracket from the first token.
-      .replace(/\$\(|`/g, ";")
-      .split(/&&|\|\||;|\||\n/)
-      .map((s) => s.trim())
-      .filter(Boolean)
-  );
-}
 
 /**
  * The token a segment would actually EXECUTE, or null if there is none.
  *
  * Consumes from the front repeatedly, because the prefixes stack: `rtk`, an env assignment, a
  * global flag and a bare duration can all sit in front of the real binary
- * (`timeout 300 pnpm eval:test` → `pnpm`).
- * @param {string} seg @returns {string | null}
+ * (`timeout 300 pnpm eval:test` → `pnpm`). The reader has removed quotes and split `$(…)`,
+ * backticks and grouping, so a quoted mention is an argument and never reaches this position.
+ * @param {Seg} seg @returns {string | null}
  */
 function segmentExecutable(seg) {
-  // A markdown line is not a command. Reports written by heredoc are the ordinary traffic in a
-  // project that documents its own API usage, and their bullets/quotes otherwise parse as an
-  // executable: `- \`worker/src/ai.ts\`` skips the `-` as a flag and lands on a path-shaped token.
-  // Bailing here keeps prose out of BOTH tests below (live bite 2026-08-30).
-  if (/^\s*(?:[-*>#]\s|\d+[.)]\s|\|)/.test(seg)) return null;
-  const tokens = seg
-    .split(/\s+/)
-    .map((t) => t.replace(/^[({]+/, "")) // `( pnpm eval:test )` — the bracket is not the binary
-    .filter(Boolean);
-  for (const t of tokens) {
+  for (const word of stripRunWords(seg)) {
+    const t = word.replace(/^[({]+/, ""); // `{ pnpm eval:test; }` — the bracket is not the binary
+    if (t === "") continue;
     if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(t)) continue; // FOO=1
-    if (SPEND_WRAPPERS.has(t)) continue; // rtk / env / timeout …
+    if (SPEND_WRAPPERS.has(t)) continue; // rtk / env / timeout / xargs …
     if (t.startsWith("-")) continue; // a global flag
     if (/^\d+[smh]?$/.test(t)) continue; // `timeout 300 …`
-    // A quoted or backticked token is being TALKED ABOUT, not run. The splitter already turned
-    // backticks into separators, so what survives here is a stray quote — prose, not a binary.
-    if (/["']/.test(t)) return null;
     return t;
   }
   return null;
@@ -574,13 +544,42 @@ function isRunner(exe) {
   return /\.(sh|bash|zsh|mjs|cjs)$/.test(exe);
 }
 
+/** Does this text hold a metered host or a usable pattern (substring, case ignored)?
+ * @param {string} hay @param {string[]} usable */
+function scriptSpends(hay, usable) {
+  if (DEFAULT_SPEND_RE.test(hay)) return true;
+  const low = hay.toLowerCase();
+  return usable.some((p) => low.includes(p.toLowerCase()));
+}
+
+/** Does one runner segment hold a metered host or a pattern whose words appear in order?
+ * @param {Seg} seg @param {string[]} usable */
+function segmentSpends(seg, usable) {
+  const text = seg.join(" ");
+  if (DEFAULT_SPEND_RE.test(text)) return true;
+  if (usable.length === 0) return false;
+  // The executable is INCLUDED in the haystack, so `pnpm diagnose` can match its own runner.
+  const tokens = text.toLowerCase().split(/\s+/).filter(Boolean);
+  return usable.some((p) => {
+    const parts = p.toLowerCase().split(/\s+/).filter(Boolean);
+    let from = 0;
+    for (const part of parts) {
+      const hit = tokens.findIndex((t, k) => k >= from && t.includes(part));
+      if (hit === -1) return false;
+      from = hit + 1;
+    }
+    return parts.length > 0;
+  });
+}
+
 /**
  * Does this command spend real money?
  *
  * ONE test, applied per SEGMENT, and only to a segment whose EXECUTABLE is a runner (`pnpm`,
  * `node`, `npx`, `curl`, `docker`, `./run.sh`, `./node_modules/.bin/promptfoo`, …). Within such a
  * segment two things count as spend: a DEFAULT metered hostname, and any of the PROJECT's own
- * declared patterns.
+ * declared patterns. A word of a real segment counts, quoted or not: `curl "https://api.openai.com/v1"`
+ * is a runner holding the host as its argument.
  *
  * The hostname test used to run against the FULL command string, on the reasoning that a billed
  * endpoint anywhere is spend. That cost more than it bought. It bit live 2026-08-30 in a project
@@ -591,12 +590,11 @@ function isRunner(exe) {
  * project that names that hostname all day.
  *
  * Naming a metered host to `grep` / `rg` / `sed` / `cat` / `echo` / `jq` / `git` — or inside a
- * heredoc body, or a markdown bullet — is INSPECTION or WRITING, never a call. Only an executor
- * can spend.
+ * heredoc body that is data — is INSPECTION or WRITING, never a call. Only an executor can spend.
  *
- * NARROWING, stated: an executor absent from RUNNERS and not written as an explicit path now
- * reads as prose. RUNNERS therefore names the network-capable binaries explicitly; add to it
- * rather than reverting to the full-string test.
+ * NARROWING, stated: an executor absent from RUNNERS and not written as an explicit path reads as
+ * prose. RUNNERS therefore names the network-capable binaries explicitly; add to it rather than
+ * reverting to the full-string test.
  *
  * Why the runner rule exists: a gate that fires on inspection trains approve-by-reflex, and reflex
  * approval is what lets the real spend through. That is not theory — it bit live. A pattern is
@@ -612,69 +610,74 @@ function isRunner(exe) {
  *
  * An unusable pattern is SKIPPED rather than fatal: a typo in a hand-edited config must not take
  * the whole gate down with it, and the remaining patterns still hold.
- * @param {string} cmd @param {string[]} [patterns] @returns {boolean}
+ * @param {Seg[]} segs the reader's segments and the substitutions that run (`readShell` → `segs`
+ *   + `subst`) @param {{ intro: Seg, body: string }[]} scripts quoted-delimiter heredoc bodies
+ *   (`readShell` → `scripts`) @param {string[]} [patterns] @returns {boolean}
  */
-export function spendsMoney(cmd, patterns = []) {
+export function spendIn(segs, scripts, patterns = []) {
   const usable = patterns.filter((p) => typeof p === "string" && p.length > 0);
-  const { rest, executed } = splitHeredocs(cmd);
   // A script handed to an executor on stdin: no segment scoping, the executor runs all of it.
-  if (executed) {
-    if (DEFAULT_SPEND_RE.test(executed)) return true;
-    const hay = executed.toLowerCase();
-    if (usable.some((p) => hay.includes(p.toLowerCase()))) return true;
-  }
-  return splitSegments(rest).some((seg) => {
-    if (!isRunner(segmentExecutable(seg))) return false;
-    if (DEFAULT_SPEND_RE.test(seg)) return true;
-    if (usable.length === 0) return false;
-    // The executable is INCLUDED in the haystack, so `pnpm diagnose` can match its own runner.
-    const tokens = seg.toLowerCase().split(/\s+/).filter(Boolean);
-    return usable.some((p) => {
-      const parts = p.toLowerCase().split(/\s+/).filter(Boolean);
-      let from = 0;
-      for (const part of parts) {
-        const hit = tokens.findIndex((t, k) => k >= from && t.includes(part));
-        if (hit === -1) return false;
-        from = hit + 1;
-      }
-      return parts.length > 0;
-    });
-  });
+  for (const s of scripts)
+    if (isRunner(segmentExecutable(s.intro)) && scriptSpends(s.body, usable)) return true;
+  return segs.some((seg) => isRunner(segmentExecutable(seg)) && segmentSpends(seg, usable));
 }
 
 // ── raw issue writes ─────────────────────────────────────────────────────────
 // The matcher and its message live in the dotted sibling (line cap); re-exported here so the
 // permission layer and the hook import them from this one module.
-export { isRawIssueWrite, rawIssueWriteDeny } from "./consequential.issue.js";
+export { rawIssueWriteDeny } from "./consequential.issue.js";
 
 // ── branch creation ──────────────────────────────────────────────────────────
 // Branch CREATION only. Listing, deleting and switching to an existing branch are not this.
-const GIT_PRE = "(^|&&|\\|\\||;|\\|)\\s*(rtk\\s+)?git\\s+(-C\\s+\\S+\\s+)?";
-export const BRANCH_CREATE_RE = new RegExp(
-  GIT_PRE +
-    // `worktree add` creates a branch in exactly two shapes: an explicit `-b/-B`, or the
-    // single-path form (git auto-creates a branch named after the path). The TWO-ARG form —
-    // `git worktree add <path> <existing-ref>` — checks out an existing ref and creates NOTHING;
-    // it is the worktree-discipline recipe's daily move, and flagging it froze the developer on
-    // ordinary isolated work (live bite 2026-08-20). `--detach` creates no branch in any shape.
-    "(checkout\\s+-[bB]|switch\\s+(-[cC]|--create)" +
-    "|worktree\\s+add\\s+([^&|;]*\\s)?-[bB]([\\s]|$)" +
-    "|worktree\\s+add\\s+(?!(?:[^&|;]*--detach))(--\\S+\\s+)*[^-\\s][^\\s&|;]*\\s*($|&&|\\|\\||;|\\|)" +
-    // `--track` / `-t` creates a LOCAL branch from a remote one — it forks history exactly like
-    // -b does, and it reads like a checkout, which is what makes it easy to miss.
-    //
-    // STATED BOUNDARY, not an oversight: git's DWIM (`--guess`, on by default) also creates a local
-    // branch from `git switch <name>` when <name> exists on exactly one remote. Catching that needs
-    // repo state — does the local branch exist? — which no matcher here can know. Prompting on EVERY
-    // plain switch/checkout would fire on ordinary sub-agent work and train reflexive approval,
-    // which is worse than the gap. It is also the narrow case: the main loop cannot reach a plain
-    // switch at all (the role gate denies mutating git for it), and what DWIM materialises is a
-    // branch that already exists on the remote, not new history.
-    "|(checkout|switch)\\s+([^&|;]*\\s)?(-t|--track)(\\s|$)" +
-    "|branch\\s+(?!-[dDmMar]|--(list|delete|move|show-current|all|remotes))\\S)",
-);
+//
+// `worktree add` creates a branch in exactly two shapes: an explicit `-b/-B`, or the single-path
+// form (git auto-creates a branch named after the path). The TWO-ARG form —
+// `git worktree add <path> <existing-ref>` — checks out an existing ref and creates NOTHING; it is
+// the worktree-discipline recipe's daily move, and flagging it froze the developer on ordinary
+// isolated work (live bite 2026-08-20). `--detach` creates no branch in any shape.
+//
+// `--track` / `-t` creates a LOCAL branch from a remote one — it forks history exactly like -b
+// does, and it reads like a checkout, which is what makes it easy to miss.
+//
+// STATED BOUNDARY, not an oversight: git's DWIM (`--guess`, on by default) also creates a local
+// branch from `git switch <name>` when <name> exists on exactly one remote. Catching that needs
+// repo state — does the local branch exist? — which no matcher here can know. Prompting on EVERY
+// plain switch/checkout would fire on ordinary sub-agent work and train reflexive approval, which
+// is worse than the gap. It is also the narrow case: the main loop cannot reach a plain switch at
+// all (the role gate denies mutating git for it), and what DWIM materialises is a branch that
+// already exists on the remote, not new history.
+
+/** Does `git worktree add <args>` create a branch? @param {string[]} args the words after `add` */
+function worktreeAddCreates(args) {
+  if (args.some((x) => x === "-b" || x === "-B")) return true;
+  if (args.some((x) => x.includes("--detach"))) return false;
+  const k = args.findIndex((x) => !(x.startsWith("--") && x.length > 2));
+  return k !== -1 && k === args.length - 1 && !(args[k] ?? "").startsWith("-");
+}
+
+/** Does one git segment (from its subcommand on) create a branch? @param {string[]} a */
+function createsBranch(a) {
+  const [sub = "", first = "", ...more] = a;
+  const rest = [first, ...more];
+  if (sub === "checkout" && /^-[bB]/.test(first)) return true;
+  if (sub === "switch" && /^(?:-[cC]|--create)/.test(first)) return true;
+  if ((sub === "checkout" || sub === "switch") && rest.some((x) => x === "-t" || x === "--track"))
+    return true;
+  if (sub === "branch")
+    return (
+      a.length > 1 &&
+      first !== "" &&
+      !/^(?:-[dDmMar]|--(?:list|delete|move|show-current|all|remotes))/.test(first)
+    );
+  return sub === "worktree" && first === "add" && worktreeAddCreates(more);
+}
+
+/** Does any segment create a branch? @param {Seg[]} segs @returns {boolean} */
+export function branchCreateIn(segs) {
+  return segs.some((seg) => gitReadings(seg).some(createsBranch));
+}
 
 // ── worktree creation ────────────────────────────────────────────────────────
 // The tokenizer-based matcher and its message live in the dotted sibling (line cap); re-exported
 // here so the permission layer and the hook import them from this one module.
-export { isWorktreeAdd, WORKTREE_ADD_DENY } from "./consequential.worktree.js";
+export { WORKTREE_ADD_DENY } from "./consequential.worktree.js";

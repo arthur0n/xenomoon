@@ -2,13 +2,13 @@
  * project's, and a `git push` the project keeps for its owner or that leaves for anything but an
  * HTTPS GitHub address. Pure: the caller passes the environment and, per folder, git's config facts. */
 
-import { dropRedirections } from "./commit-message.lex.js";
-import { baseName, folderAt, joinDir, lexCommands, readCommit } from "./commit-message.js";
+import { baseName, lexCommands } from "./shell-read.js";
+import { countCommits, dropRedirections, folderAt, joinDir } from "./shell-read.cmd.js";
 import { changesRemotes, configVar, configVarWhy, credentialConfigWhy, hiddenAct, OWNER_PUSH, pushWhy, readPush, READ_VARS, SHELLS } from "./git-identity.push.js"; // prettier-ignore
 import { commitKind, expandAlias, runsCommandsWhy } from "./git-identity.verbs.js";
 import { gitOptionKind, isOwnerOnlyGhWrite, isPushVerb } from "./remote-write.js";
 
-/** @typedef {import("./commit-message.lex.js").Word} Word */
+/** @typedef {import("./shell-read.js").Word} Word */
 /** @typedef {import("./git-identity.push.js").PushRemote} PushRemote */
 /** @typedef {import("./git-identity.push.js").PushRead} PushRead */
 /** @typedef {{ decision: "allow" | "deny", reason: string }} IdentityDecision */
@@ -339,7 +339,7 @@ function stripLead(words, local) {
 }
 
 /** The folder segment `k` runs in: the shared reader's `folderAt`, taken from `base`.
- * @param {Scan} scan @param {import("./commit-message.lex.js").Seg[]} segs @param {number} k @param {Where} base
+ * @param {Scan} scan @param {import("./shell-read.js").Cmd[]} segs @param {number} k @param {Where} base
  * @returns {Where} */
 function whereAt(scan, segs, k, base) {
   if (scan.lost) return { why: scan.lost };
@@ -353,6 +353,8 @@ function whereAt(scan, segs, k, base) {
 function scanCommand(scan, command, base) {
   const segs = lexCommands(command);
   segs.forEach((seg, k) => {
+    // A shell's `-c` string and an `eval` are read again by `nested`, with the variables in force.
+    if (seg.via === "c" || seg.via === "eval") return;
     /** @type {Vars} */
     const local = new Map();
     const words = stripLead(dropRedirections(seg.words).words, local);
@@ -456,7 +458,7 @@ export function checkCommitIdentity(input) {
     reason: `This git commit cannot be checked: ${why}. This project commits as ${want}; run a plain \`git commit\` with no identity override.`,
   });
   if (scan.unread.length) return { decision: "deny", reason: unreadGit(scan.unread[0] ?? "") };
-  if (scan.commits.length < readCommit(command).commits)
+  if (scan.commits.length < countCommits(command))
     return unread("a git commit is written in a form this check cannot read");
   for (const c of scan.commits) {
     if ("why" in c) return unread(c.why);

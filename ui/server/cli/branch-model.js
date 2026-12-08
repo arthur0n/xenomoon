@@ -9,6 +9,7 @@
 
 import { render, choose as pick } from "./picklist.js";
 import { SETUP_QUESTIONS } from "../../lib/ways-of-working.js";
+import { deploysOnPush } from "../../lib/deploy-workflows.js";
 
 /** @typedef {import("../../lib/ways-of-working.js").SetupOption} SetupOption */
 
@@ -28,27 +29,6 @@ export const wayOrder = (deploysFromDefault) =>
  * @param {boolean} deploysFromDefault @returns {SetupOption[]} */
 export const goLiveOrder = (deploysFromDefault) =>
   leading(SETUP_QUESTIONS["go-live"].options, deploysFromDefault ? "ci" : "none");
-
-/** Workflow files that run on a push to `branch`.
- *
- * Deliberately conservative: it matches the `on: push:` trigger listing the branch, NOT the
- * word "deploy" anywhere in the file. A workflow that merely mentions deployment is not a
- * deployment, and a false warning here would train someone to ignore a true one.
- * @param {{ name: string, text: string }[]} workflows @param {string} branch
- * @returns {string[]} names, in the order given */
-export function deploysOnPush(workflows, branch) {
-  return workflows
-    .filter(({ text }) => {
-      const on = /(^|\n)on:\s*(\n[\s\S]*?)?(?=\n\S|$)/.exec(text)?.[0] ?? "";
-      const push = /(^|\n)\s+push:\s*(\n[\s\S]*?)?(?=\n\s{0,2}\S|$)/.exec(on)?.[0] ?? "";
-      if (!push) return false;
-      const branches = /branches:\s*(\[[^\]]*\]|(?:\n\s+-\s*\S+)+)/.exec(push)?.[1] ?? "";
-      // No `branches:` filter means every branch, which includes this one.
-      if (!branches) return true;
-      return new RegExp(`(^|[\\s\\[,'"-])${branch}([\\s\\],'"]|$)`).test(branches);
-    })
-    .map(({ name }) => name);
-}
 
 /** Name the actual branch instead of the generic "main" — on a repo whose branch is `master`
  * the generic word is one more thing to translate mid-decision.

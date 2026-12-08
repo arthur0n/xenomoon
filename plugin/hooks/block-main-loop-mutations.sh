@@ -21,9 +21,8 @@
 #                                           SANCTIONED plumbing path — the line is ROLE, not risk)
 #   sub-agent (agent_id present)  → allow  (the developer legitimately does git surgery)
 #
-# Carve-out: when the domain pack ships commit-gate.sh, an add/commit-only line is the pipeline's
-# commit stage and is allowed through to THAT gate (which re-derives qa/review + their SHAs).
-# Mirrors ui-control.js hasCommitGateHook() so both layers agree.
+# `git add` stays open: the main loop stages its files, then commits with `issuekit commit <N>`.
+# A typed `git commit` is denied like every other mutating git (#138).
 #
 # Reads the PreToolUse payload on stdin; emits a decision (exit 0) only on a match.
 payload="$(cat)"
@@ -52,30 +51,22 @@ issuekit_note() { printf ' (`issuekit` means the copy shipped with this framewor
 # PreToolUse) now owns that judgement, policy-aware: ask by default, allow by per-project opt-in,
 # and a worker's merge-shaped command stays refused there.
 
-# The pipeline's commit stage: let add/commit through to the COMMIT GATE, which re-derives the lane
-# verdicts and their recorded SHAs.
-#
-# The line must actually CONTAIN a commit. A standalone `git add` reaches no gate at all — the
-# commit gate only judges `git commit` — so allowing it would let the main loop stage the user's
-# working tree with nothing checking it and no prompt, for someone else to commit later. Staging
-# rides along with the commit it is for, or not at all. (ui-control.js enforces the same pair for
-# web-UI sessions; this hook is the terminal's half.)
-addcommit_re='^[[:space:]]*(rtk[[:space:]]+)?git[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?(add|commit)[^&|;]*(&&[[:space:]]*(rtk[[:space:]]+)?git[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?(add|commit)[^&|;]*)*$'
-commit_re='(^|&&|\|\||;|\|)[[:space:]]*(rtk[[:space:]]+)?git[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?commit([[:space:]]|$)'
-if [ -f "${CLAUDE_PLUGIN_ROOT:-}/hooks/commit-gate.sh" ] &&
-  printf '%s' "$cmd" | grep -Eq "$addcommit_re" &&
-  printf '%s' "$cmd" | grep -Eq "$commit_re"; then
-  exit 0
+# State-mutating git (or a push), read by the one shell reader through `git_mutates`
+# (commit-parse.sh → shell-read.mjs → ui/lib gitMutates, the same definition ui-control.js uses):
+# quotes, `sh -c`, `eval`, `$(…)` and run words like `rtk` are read, quoted text is never a command.
+rc=2
+# shellcheck source=./commit-parse.sh
+if . "$(dirname "$0")/commit-parse.sh" 2>/dev/null && command -v git_mutates >/dev/null 2>&1; then
+  git_mutates "$cmd"
+  rc=$?
+fi
+# Reader unavailable (node missing, the helper missing, a broken install): deny only a line naming `git` as a word, and
+# let the rest through — no ask storm on every command (same reasoning as commit-gate.sh).
+if [ "$rc" -eq 2 ] && printf '%s' "$cmd" | grep -Eq '(^|[^[:alnum:]_.-])git([^[:alnum:]_.-]|$)'; then
+  rc=0
 fi
 
-# State-mutating git. Read verbs stay open. Three shapes, mirroring ui-control.js GIT_MUTATE_RE:
-# always-mutating subcommands; worktree/remote/submodule whose mutating VERB is the next word
-# (their list/status forms stay open); and `git branch`, a READ unless a delete/move/force flag
-# is present.
-git_pre='(^|&&|\|\||;|\|)[[:space:]]*(rtk[[:space:]]+)?git[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?'
-mutate_re="${git_pre}""((add|commit|stash|rebase|merge|reset|push|pull|cherry-pick|revert|am|apply|restore|switch|checkout|rm|mv|clean|tag)([[:space:]]|"'$'")"'|worktree[[:space:]]+(add|remove|move|prune|repair|lock|unlock)|remote[[:space:]]+(add|remove|rm|rename|set-url|set-head|set-branches|prune)|submodule[[:space:]]+(add|update|init|deinit|sync|set-url|set-branch|absorbgitdirs)|branch[[:space:]]+([^&|;]*[[:space:]])?(-[DdMmCcf]|--(delete|move|copy|force|set-upstream-to|unset-upstream))([[:space:]]|$))'
-
-if printf '%s' "$cmd" | grep -Eq "$mutate_re"; then
-  decision deny "Orchestrator never touches the working tree — mutating git is denied for the MAIN LOOP (sub-agents keep it; read-only git stays open, since investigation is your job). The sanctioned paths: PR/branch plumbing → issuekit (\`issuekit branch <#>\`, \`issuekit pr <#>\`, \`issuekit pr update <PR#>\`, \`issuekit branch sync <name>\`) — ONE Bash call by you, never an agent dispatch; anything that changes code → dispatch the owning agent; a real conflict → have it work in an ISOLATED worktree from origin/<branch> (\`issuekit worktree <N> --branch <name>\`), so the user's uncommitted changes are never staged, stashed or parked. Commits land via the pipeline's commit stage, and publishing via the push stage (\`senior-analyst\` + \`push-method\` — dispatch it, never push yourself).$(issuekit_note)"
+if [ "$rc" -eq 0 ]; then
+  decision deny "Orchestrator never touches the working tree — mutating git is denied for the MAIN LOOP (sub-agents keep it; read-only git stays open, since investigation is your job). The sanctioned paths: PR/branch plumbing → issuekit (\`issuekit branch <#>\`, \`issuekit pr <#>\`, \`issuekit pr update <PR#>\`, \`issuekit branch sync <name>\`) — ONE Bash call by you, never an agent dispatch; anything that changes code → dispatch the owning agent; a real conflict → have it work in an ISOLATED worktree from origin/<branch> (\`issuekit worktree <N> --branch <name>\`), so the user's uncommitted changes are never staged, stashed or parked. Commits go through \`issuekit commit <N>\`, and publishing via the push stage (\`senior-analyst\` + \`push-method\` — dispatch it, never push yourself).$(issuekit_note)"
 fi
 exit 0

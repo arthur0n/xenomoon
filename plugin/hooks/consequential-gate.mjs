@@ -122,19 +122,15 @@ async function sessionPolicy(helper, cwd, helperWhy) {
   }
 }
 
+/** ui/lib/consequential.js exports this gate decides with. The command itself is read ONCE, by
+ * `commandFactsAt` (framework-remote.js → consequential.read.js `readCommand`, #138): this file
+ * holds no matcher of its own and never tests the command text while the rules are loaded. */
 const MATCHER_EXPORTS = /** @type {const} */ ([
-  ["PUSH_RE", (/** @type {any} */ x) => x instanceof RegExp],
-  ["MERGE_RE", (/** @type {any} */ x) => x instanceof RegExp],
-  ["BRANCH_CREATE_RE", (/** @type {any} */ x) => x instanceof RegExp],
   ["pushDecision", (/** @type {any} */ x) => typeof x === "function"],
   ["mergeDecision", (/** @type {any} */ x) => typeof x === "function"],
-  ["routinePushTarget", (/** @type {any} */ x) => typeof x === "function"],
-  ["mutatesDependencies", (/** @type {any} */ x) => typeof x === "function"],
-  ["spendsMoney", (/** @type {any} */ x) => typeof x === "function"],
-  ["mergesFrameworkRepo", (/** @type {any} */ x) => typeof x === "function"],
   ["FRAMEWORK_MERGE_DENY", (/** @type {any} */ x) => typeof x === "string" && x.length > 0],
-  ["isWorktreeAdd", (/** @type {any} */ x) => typeof x === "function"],
   ["WORKTREE_ADD_DENY", (/** @type {any} */ x) => typeof x === "string" && x.length > 0],
+  ["rawIssueWriteDeny", (/** @type {any} */ x) => typeof x === "function"],
 ]);
 
 /** The framework root: the helper's recorded one, or the in-place layout (`<plugin>/hooks/../..`)
@@ -144,15 +140,22 @@ const frameworkRoot = (helper) =>
     ? helper.FRAMEWORK_DIR
     : path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
-/** The raw-issue-write classifier, loaded ON ITS OWN (ui/lib/consequential.issue.js and its one
- * sibling import nothing else), so a failure of the other matchers does not lose it. Null when it
- * cannot be loaded or lacks an export. @param {string} root
- * @returns {Promise<{ isRawIssueWrite: (cmd: string) => string | null, rawIssueWriteDeny: (form: string, ik: string) => string } | null>} */
+/** The raw-issue-write classifier for the BLIND path, loaded ON ITS OWN (ui/lib/consequential.issue.js
+ * and the reader shell-read.js, its one sibling, import nothing else), so a failure of the other
+ * matchers does not lose it. Null when either cannot be loaded or lacks an export.
+ * @param {string} root
+ * @returns {Promise<{ issueWriteIn: (segs: string[][]) => string | null, lexSegments: (cmd: string) => string[][], rawIssueWriteDeny: (form: string, ik: string) => string } | null>} */
 async function loadIssueClassifier(root) {
   try {
     const c = await import(path.join(root, "ui", "lib", "consequential.issue.js"));
-    const ok = typeof c.isRawIssueWrite === "function" && typeof c.rawIssueWriteDeny === "function";
-    return ok ? c : null;
+    const r = await import(path.join(root, "ui", "lib", "shell-read.js"));
+    const ok =
+      typeof c.issueWriteIn === "function" &&
+      typeof c.rawIssueWriteDeny === "function" &&
+      typeof r.lexSegments === "function";
+    return ok
+      ? { issueWriteIn: c.issueWriteIn, lexSegments: r.lexSegments, rawIssueWriteDeny: c.rawIssueWriteDeny } // prettier-ignore
+      : null;
   } catch {
     return null;
   }
@@ -172,7 +175,7 @@ const BLIND_ISSUE_OR_API_RE = /issue|api/;
  * @param {string} root @returns {string[]} */
 function issueDenials(cmd, cls, root) {
   if (cls) {
-    const form = cls.isRawIssueWrite(cmd);
+    const form = cls.issueWriteIn(cls.lexSegments(cmd));
     return form
       ? [cls.rawIssueWriteDeny(form, path.join(root, "ui", "server", "cli", "issuekit.js"))]
       : [];
@@ -180,7 +183,7 @@ function issueDenials(cmd, cls, root) {
   if (!BLIND_GH_RE.test(cmd) || !BLIND_ISSUE_OR_API_RE.test(cmd)) return [];
   return [
     "The raw issue-write check could not be loaded (ui/lib/consequential.issue.js is absent, " +
-      "failed at load, or lacks isRawIssueWrite/rawIssueWriteDeny), so every `gh` command that " +
+      "failed at load, or lacks issueWriteIn/rawIssueWriteDeny, or shell-read.js is unusable), so every `gh` command that " +
       "names `issue` or `api` is refused, reads included. Reinstall the framework. To write on an " +
       "issue meanwhile, use issuekit (`issuekit record|attempt|new|patch|close|resolve`).",
   ];
@@ -188,7 +191,7 @@ function issueDenials(cmd, cls, root) {
 
 /** ui/lib/framework-remote.js exports this gate calls; shape-checked like MATCHER_EXPORTS. */
 const REMOTE_EXPORTS = /** @type {const} */ ([
-  ["mergesFrameworkAt", (/** @type {any} */ x) => typeof x === "function"],
+  ["commandFactsAt", (/** @type {any} */ x) => typeof x === "function"],
 ]);
 
 /** The real matchers, LOADED and the right shape. An import that merely succeeds is not enough: a
@@ -233,7 +236,7 @@ async function loadMatchers(helper, helperWhy) {
     const skew = `ui/lib/framework-remote.js loaded but is missing: ${frMissing.join(", ")} (version-skewed install)`;
     return { m: null, root, why: helperWhy ? `${helperWhy}; ${skew}` : skew };
   }
-  return { m: { ...mod, mergesFrameworkAt: fr.mergesFrameworkAt }, root, why: helperWhy };
+  return { m: { ...mod, commandFactsAt: fr.commandFactsAt }, root, why: helperWhy };
 }
 
 // Last-resort tripwires for when the real matchers cannot be loaded. Deliberately CRUDE and
@@ -425,11 +428,14 @@ process.stdin.on("end", () => {
     // are different repairs — one is a path problem, the other a version-skewed hook/module pair.
     const { helper, why: helperWhy } = await loadPolicyHelper();
     const { m, root: FRAMEWORK_DIR, why } = await loadMatchers(helper, helperWhy);
-    // A raw issue write: DENY for the main agent and sub-agents alike, the same matcher and the
-    // same message as the permission layer (issuekit writes on an issue). Its classifier is loaded
-    // on its own, so it still judges when the other matchers are blind.
-    const issueDenied = issueDenials(cmd, await loadIssueClassifier(FRAMEWORK_DIR), FRAMEWORK_DIR);
     if (!m) {
+      // A raw issue write is still judged when the other matchers are blind: its classifier is
+      // loaded on its own.
+      const issueDenied = issueDenials(
+        cmd,
+        await loadIssueClassifier(FRAMEWORK_DIR),
+        FRAMEWORK_DIR,
+      );
       blindDecide(cmd, isSubagent, why, issueDenied);
       process.exit(0);
     }
@@ -439,13 +445,21 @@ process.stdin.on("end", () => {
     // asks; `noProject` names the cause and rides along on the question.
     const { policy: p, projectDir, why: noProject } = await sessionPolicy(helper, cwd, why);
 
+    // The command is read ONCE, by the shell reader, into every fact decided on below (#138):
+    // text inside quotes is an argument, never a push, merge or anything else.
+    const facts = m.commandFactsAt(cmd, cwd, FRAMEWORK_DIR, { spendPatterns: p.spendPatterns });
+
     // Classify EVERYTHING before deciding. Returning on the first match meant a command like
     // `curl <metered endpoint> && git checkout -b x` asked only about the spend, and approving that
     // one prompt created the branch unasked. Same fix as the permission layer, same reason.
-    /** @type {string[]} */ const denials = [...issueDenied];
+    // A raw issue write: DENY for the main agent and sub-agents alike, the same matcher and the
+    // same message as the permission layer (issuekit writes on an issue).
+    /** @type {string[]} */ const denials = facts.rawIssueWrite
+      ? [m.rawIssueWriteDeny(facts.rawIssueWrite, path.join(FRAMEWORK_DIR, "ui", "server", "cli", "issuekit.js"))] // prettier-ignore
+      : [];
     // A hand-typed `git worktree add`: DENY for every agent, the same matcher and message as the
     // session gate (issuekit makes worktrees). A denial wins, so it never reaches the branch ask.
-    if (m.isWorktreeAdd(cmd)) denials.push(m.WORKTREE_ADD_DENY);
+    if (facts.worktreeAdd) denials.push(m.WORKTREE_ADD_DENY);
     /** @type {string[]} */ const questions = [];
 
     // The project's way of working, read once: it draws the routine line for push (does it land
@@ -472,16 +486,15 @@ process.stdin.on("end", () => {
       /* no doctrine → everything gates; fail-closed */
     }
 
-    if (m.PUSH_RE.test(cmd)) {
+    if (facts.push) {
       // STATED BOUNDARY (Codex plan review, 2026-08-21): this surface cannot name the caller —
       // the payload carries only agent_id presence — so it enforces role COARSELY (sub vs main)
       // plus policy. The named push lane (senior-analyst + push-method) is enforced on the server
       // surface, where the pipeline and autonomous runs actually execute. Here, the branch model
       // still draws routine vs deploy-reaching, and policy governs the consequential half.
-      const target = typeof m.routinePushTarget === "function" ? m.routinePushTarget(cmd) : null;
       let reaches = null;
       try {
-        reaches = reachesMain(target);
+        reaches = reachesMain(facts.pushTarget);
       } catch {
         /* a throwing helper gates; fail-closed */
       }
@@ -544,10 +557,10 @@ process.stdin.on("end", () => {
       }
     }
 
-    if (m.mergesFrameworkAt(cmd, cwd, FRAMEWORK_DIR)) {
+    if (facts.frameworkMerge) {
       // The owner merges framework PRs, whatever the project's merge policy says.
       denials.push(m.FRAMEWORK_MERGE_DENY);
-    } else if (m.MERGE_RE.test(cmd)) {
+    } else if (facts.merge) {
       // Merge/promote: workers report merge-ready; the main loop rides policy.merge. Same shared
       // decision the permission layer uses — one definition, one answer.
       const d = m.mergeDecision(null, isSubagent, p.merge);
@@ -555,7 +568,7 @@ process.stdin.on("end", () => {
       else if (d.verdict === "ask") questions.push(d.message);
     }
 
-    if (m.mutatesDependencies(cmd)) {
+    if (facts.deps) {
       if (isSubagent)
         denials.push(
           "A new dependency is a DESIGN decision, not an implementation detail — agents never add, " +
@@ -573,7 +586,7 @@ process.stdin.on("end", () => {
 
     // Asked of every caller, sub-agents included: a worker spending is not wrong because of who it
     // is, it is wrong because nobody agreed to the cost.
-    if (p.spend === "ask" && m.spendsMoney(cmd, p.spendPatterns))
+    if (p.spend === "ask" && facts.spend)
       questions.push(
         "This command SPENDS real credits against a metered API. Confirm the exact scope first — " +
           "how many calls, and whether one sample was validated before a batch. A repeat run to " +
@@ -582,7 +595,7 @@ process.stdin.on("end", () => {
 
     // The way of working is the standing answer: under a pull-request way, creating a branch
     // FOLLOWS the owner's setup answer, so it never asks; the prompt is for DEVIATIONS.
-    if (p.branchCreate === "ask" && !branchesRoutine && m.BRANCH_CREATE_RE.test(cmd))
+    if (p.branchCreate === "ask" && !branchesRoutine && facts.branchCreate)
       questions.push(
         "This creates a branch, and the project's way of working does not use branches " +
           "(push-to-main keeps none; no recorded way = nothing to check against — the " +

@@ -1,0 +1,114 @@
+/** One read of a command for every consequential gate (#138): the text is read ONCE by the shell
+ * reader (`readShell` in shell-read.js), and every matcher answers from the segments. Imports only
+ * the reader and the consequential matchers — never `config.js`, so the PreToolUse
+ * hook can load it. */
+import { readShell } from "./shell-read.js";
+import {
+  branchCreateIn,
+  depsIn,
+  frameworkMergeIn,
+  mergeIn,
+  pushIn,
+  pushTargetIn,
+  spendIn,
+} from "./consequential.js";
+import { issueWriteIn } from "./consequential.issue.js";
+import { gitReadings, worktreeAddIn } from "./consequential.worktree.js";
+
+/** @typedef {import("./shell-read.js").Seg} Seg */
+
+// State-mutating git, read from ONE segment (#138; moved here from ui-control.js so the web UI's
+// role gate and the terminal hook block-main-loop-mutations.sh share one definition):
+//   1. subcommands that always mutate;
+//   2. `worktree`/`remote`/`submodule` whose mutating VERB is the next word (their list/status
+//      forms stay open: `git worktree list` is how the orchestrator checks isolation);
+//   3. `git branch`, a READ by default (`-a`, `-v`, `--list`), mutating only behind a
+//      delete/move/copy/force/upstream flag.
+// `push` is NOT here: it publishes, it does not mutate the tree. The web UI decides it in
+// classifyConsequential; the terminal hook adds it itself (`readHookFacts`).
+// `add` is NOT here either: the main loop stages its files, then runs `issuekit commit <N>`; the
+// gate is a guideline, not a wall (owner, 2026-12-08: "We can allow git add then").
+const GIT_MUTATE_SUB = new Set(
+  "commit stash rebase merge reset pull cherry-pick revert am apply restore switch checkout rm mv clean tag".split(
+    " ",
+  ),
+);
+/** @type {Record<string, Set<string>>} */
+const GIT_MUTATE_NESTED = {
+  worktree: new Set("add remove move prune repair lock unlock".split(" ")),
+  remote: new Set("add remove rm rename set-url set-head set-branches prune".split(" ")),
+  submodule: new Set("add update init deinit sync set-url set-branch absorbgitdirs".split(" ")),
+};
+const GIT_BRANCH_MUTATE_FLAG =
+  /^(?:-[A-Za-z]*[DdMmCcf][A-Za-z]*|--(?:delete|move|copy|force|set-upstream-to|unset-upstream)(?:=.*)?)$/;
+
+/** Does this segment run a state-mutating git subcommand (push excluded)? The run words (`rtk`,
+ * `env`, …) and git's global options are skipped by `gitReadings` (every reading counts).
+ * @param {Seg} seg @returns {boolean} */
+export function gitMutates(seg) {
+  return gitReadings(seg).some(([sub = "", ...rest]) => {
+    if (GIT_MUTATE_SUB.has(sub)) return true;
+    const nested = GIT_MUTATE_NESTED[sub];
+    if (nested) return nested.has(rest[0] ?? "");
+    return sub === "branch" && rest.some((w) => GIT_BRANCH_MUTATE_FLAG.test(w));
+  });
+}
+
+/** The two facts the terminal hooks need (shell-read.mjs), from ONE read of `cmd`: its segments
+ * plus the substitutions that run (`sh -c`, `eval`, `$(…)`, backticks). `commit`: a segment runs
+ * `git [global options] commit`. `gitMutate`: a segment mutates the repo or pushes.
+ * @param {string} cmd @returns {{ commit: boolean, gitMutate: boolean }} */
+export function readHookFacts(cmd) {
+  const r = readShell(cmd);
+  const running = [...r.segs, ...r.subst];
+  const runs = (/** @type {Seg} */ seg, /** @type {string} */ sub) =>
+    gitReadings(seg).some((a) => a[0] === sub);
+  return {
+    commit: running.some((seg) => runs(seg, "commit")),
+    gitMutate: running.some((seg) => gitMutates(seg) || runs(seg, "push")),
+  };
+}
+
+/** What the matchers need beyond the command: the session's folder and the framework checkout
+ * (absolute; "" when unknown), the framework's `owner/name` (null when unknown), and the
+ * project's declared spend patterns.
+ * @typedef {{ cwd?: string, frameworkDir?: string, frameworkRepo?: string | null, spendPatterns?: string[] }} ReadContext */
+
+/** Every fact a gate decides from.
+ * @typedef {object} CommandFacts
+ * @property {boolean} push a segment runs `git push`
+ * @property {string | null} pushTarget the branch of the routine push shape, or null (gates)
+ * @property {boolean} merge a segment merges a PR or promotes
+ * @property {boolean} frameworkMerge that merge lands on the framework repo
+ * @property {boolean} deps a segment changes dependencies
+ * @property {boolean} spend a runner segment (or a script fed to one) calls a metered endpoint
+ * @property {boolean} branchCreate a segment creates a git branch
+ * @property {string | null} rawIssueWrite the raw issue write matched (e.g. `gh issue comment`)
+ * @property {boolean} worktreeAdd a segment makes a git worktree by hand */
+
+/** Read `cmd` once and answer every consequential check from its segments and the substitutions
+ * that run (`$(…)` and backticks in double quotes or heredocs, at any nesting): a command the
+ * shell executes is a command wherever it is written. `pushTarget` reads the segments alone (its
+ * shape is one bare segment).
+ * @param {string} cmd the Bash command text @param {ReadContext} [ctx] @returns {CommandFacts} */
+export function readCommand(cmd, ctx = {}) {
+  const r = readShell(cmd);
+  const running = [...r.segs, ...r.subst];
+  return {
+    push: pushIn(running),
+    pushTarget: pushTargetIn(r.segs, r.bare),
+    merge: mergeIn(running),
+    frameworkMerge: frameworkMergeIn(
+      r.segs,
+      ctx.cwd ?? "",
+      ctx.frameworkDir ?? "",
+      ctx.frameworkRepo ?? null,
+      r,
+    ),
+    deps: depsIn(running),
+    spend: spendIn(running, r.scripts, ctx.spendPatterns ?? []),
+    branchCreate: branchCreateIn(running),
+    rawIssueWrite: issueWriteIn(running),
+    worktreeAdd: worktreeAddIn(running),
+  };
+}

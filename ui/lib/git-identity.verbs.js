@@ -2,7 +2,7 @@
  * that run other commands it cannot read, and how an alias expands. Pure; git-identity.js drives it.
  * Sources: `git help <verb>` and `git --list-cmds=builtins` on git 2.51.2. */
 
-/** @typedef {import("./commit-message.lex.js").Word} Word */
+/** @typedef {import("./shell-read.js").Word} Word */
 /** @typedef {import("./git-identity.js").FolderFacts} FolderFacts */
 
 /** git's builtin commands (`git --list-cmds=builtins`, git 2.51.2), minus the deprecated ones an

@@ -99,6 +99,11 @@
   --tarnish: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='180'%3E%3Cfilter id='t'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.012 0.016' numOctaves='3' seed='6' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23t)' opacity='0.5'/%3E%3C/svg%3E");
 }
 
+body.density-compact {
+  --pad: 11px;
+  --row-gap: 6px;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -190,7 +195,8 @@ body.sidebar-collapsed.hide-activity .app-body {
   transition: background 0.12s ease;
 }
 
-.panel-resizer:hover::after {
+.panel-resizer:hover::after,
+.panel-resizer.dragging::after {
   background: var(--accent);
 }
 
@@ -536,6 +542,10 @@ body.resizing iframe {
   background: var(--panel-2);
 }
 
+.usage .sep {
+  color: var(--text-3);
+}
+
 .mode-select {
   appearance: none;
   background: var(--panel-2)
@@ -598,6 +608,10 @@ body.resizing iframe {
   display: flex;
   flex-direction: column;
   min-height: 0;
+}
+
+.side-section {
+  padding: 0 12px;
 }
 
 .side-head {
@@ -833,9 +847,48 @@ body.resizing iframe {
 }
 
 /* Project tree */
+.tree-group {
+  margin-bottom: 10px;
+}
+
+.tree-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--text-2);
+  cursor: pointer;
+  user-select: none;
+}
+
+.tree-group-head .chev {
+  display: inline-block;
+  width: 10px;
+  font-size: 9px;
+  color: var(--text-3);
+  transition: transform 0.15s var(--ease-out);
+}
+
+.tree-group.collapsed .chev {
+  transform: rotate(-90deg);
+}
+
+.tree-group.collapsed .tree-item,
+.tree-group.collapsed .tree-empty {
+  display: none;
+}
+
 .session-card.loading {
   opacity: 0.55;
   pointer-events: none;
+}
+
+.tree-group-head .count {
+  font-size: 10.5px;
+  color: var(--text-3);
+  font-family: var(--font-mono);
 }
 
 .tree-item {
@@ -926,6 +979,87 @@ body.resizing iframe {
 
 .tree-empty::before {
   content: "— ";
+}
+
+/* Sidebar tabs — Assets | Agents | Skills */
+.side-tabs {
+  display: flex;
+  gap: 2px;
+  margin: 0 4px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.side-tab {
+  flex: 1;
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+  padding: 5px 2px 7px;
+  cursor: pointer;
+  transition: color 0.12s ease;
+}
+
+.side-tab:hover {
+  color: var(--text-2);
+}
+
+.side-tab.on {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+
+.side-tab .count {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--text-3);
+  margin-left: 5px;
+}
+
+.side-tab.on .count {
+  color: var(--accent-text);
+}
+
+/* Assets tree — project root first, groups nested inside */
+.tree-root-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+  user-select: none;
+}
+
+.tree-root-head .chev {
+  display: inline-block;
+  width: 10px;
+  font-size: 9px;
+  color: var(--text-3);
+  transition: transform 0.15s var(--ease-out);
+}
+
+.tree-root.collapsed .chev {
+  transform: rotate(-90deg);
+}
+
+.tree-root.collapsed .tree-nest {
+  display: none;
+}
+
+.tree-nest {
+  margin-left: 8px;
+  padding-left: 9px;
+  border-left: 1px solid var(--border);
 }
 
 /* "+ new agent" / "+ new skill" — a blank work order */
@@ -1228,6 +1362,189 @@ body.resizing iframe {
   display: none;
 }
 
+/* ---------------- Get Assets tab ---------------- */
+
+.sources-intro {
+  padding: 0 4px 10px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+/* Stencilled field label — a stamped caption above each section/field. */
+.asset-field-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 10px 4px 5px;
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.asset-field-label::before {
+  content: "";
+  width: 4px;
+  height: 4px;
+  transform: rotate(45deg);
+  background: color-mix(in oklab, var(--accent) 70%, transparent);
+  flex: none;
+}
+
+/* Generators directory — link rows with an at-a-glance caption. */
+.gen-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0 4px 4px;
+}
+
+.gen-link {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    border-color 0.12s ease,
+    background 0.12s ease;
+}
+
+.gen-link:hover {
+  border-color: var(--accent-border);
+  background: var(--accent-dim);
+}
+
+.gen-note {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--text-3);
+}
+
+/* Asset spec card — a cut billet holding one asset to generate. */
+.asset-card {
+  margin: 0 4px 12px;
+  padding: 11px 12px 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%);
+}
+
+.asset-card-head {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: 0.01em;
+}
+
+.asset-card .asset-field-label {
+  margin-left: 0;
+  margin-right: 0;
+}
+
+/* Prompt block — a copy-ready well; the copy button rides the top-right. */
+.asset-prompt {
+  position: relative;
+  background: var(--well);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+}
+
+.asset-prompt-text {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: all;
+}
+
+.asset-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--panel-3);
+  color: var(--text-2);
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.asset-copy:hover {
+  color: var(--accent-text);
+  border-color: var(--accent-border);
+}
+
+/* Spec rows — Size / Alpha / Tileable, each a stamped key + its value. */
+.asset-specs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.asset-spec {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+  font-size: 11.5px;
+}
+
+.asset-spec-k {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.asset-spec-v {
+  color: var(--text);
+}
+
+/* Generator chips at the foot of the card. */
+.asset-gens {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.asset-gen {
+  padding: 3px 10px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-sm);
+  background: var(--accent-dim);
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.asset-gen:hover {
+  background: color-mix(in oklab, var(--accent) 22%, transparent);
+}
+
 /* ---------------- Main / chat ---------------- */
 
 .main {
@@ -1505,6 +1822,30 @@ body.resizing iframe {
   border-radius: var(--radius-sm);
   padding: 1px 5px;
   color: var(--accent-text);
+}
+
+/* Tool group (collapsed tool calls) */
+.tool-group {
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-3);
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  cursor: pointer;
+}
+
+.tool-group:hover {
+  color: var(--text-2);
+  border-color: var(--border-strong);
+}
+
+.tool-group .chev {
+  font-size: 9px;
 }
 
 /* Todo / progress card — the work order, a cut billet like the user plate. */
@@ -1792,6 +2133,12 @@ input.cmd::placeholder {
 .approval.resolved .card-head {
   background: none;
   border-bottom-color: var(--border);
+}
+
+/* Addon library verdict indicator (sidebar tree) */
+.verdict-dot {
+  font-size: 8px;
+  vertical-align: 1px;
 }
 
 /* Form tool (mcp__ui__form) — typed fields inside an approval card */
@@ -3226,6 +3573,30 @@ input.cmd::placeholder {
 .muted {
   color: var(--text-3);
   font-weight: 400;
+}
+
+/* Get-assets modal — one card per open request / ad-hoc upload. */
+.asset-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+.asset-card .modal-head {
+  font-size: 14px;
+  margin-bottom: 2px;
+}
+.asset-card .form-input {
+  margin: 6px 0;
+}
+.asset-path-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.asset-path-row .form-input {
+  flex: 1;
+  margin: 6px 0 0;
 }
 
 /* Async question (mcp__ui__ask) — inline answer affordance on a task-board row. */

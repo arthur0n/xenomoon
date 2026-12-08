@@ -8,7 +8,7 @@
 //
 // What this verb does NOT do: push. The publish is still the lane's ONE bare `git push <remote>
 // <branch>` — the shape both permission layers recognise (ui/lib/consequential.js
-// `routinePushTarget`), where the way of working draws routine vs deploy-reaching and `policy.push`
+// `pushTargetIn`), where the way of working draws routine vs deploy-reaching and `policy.push`
 // asks the human for the consequential half. A tool that pushed from inside a `node` process would
 // be invisible to both gates, so the receipt ends with the exact command instead, and the agent runs
 // it. Two calls, no bypass.

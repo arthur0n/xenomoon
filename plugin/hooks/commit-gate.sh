@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
 # PreToolUse(Bash) — DETERMINISTIC commit gate. CORE: every project gets it, because "commit only
 # when green" is the flow's promise (plugin/docs/flow/commit.md), and a promise enforced by memory
-# is not enforced. This hook re-derives the verdict from the issue itself at the moment `git commit`
-# runs:
+# is not enforced. A commit goes through `issuekit commit <N>` (#138): it hands this hook the issue
+# number in the payload field `xenomoon_issue`, and the hook re-derives the verdict from the issue
+# itself at that moment:
 #
-#   commit cites its issue  → gh labels MUST show qa:pass + review:pass and NO qa:blocked /
+#   issuekit commit <N>     → gh labels MUST show qa:pass + review:pass and NO qa:blocked /
 #                             review:changes, AND the SHA each verdict recorded must be the
 #                             PARENT of this commit (current HEAD) → explicit ALLOW (no prompt;
 #                             the flow's Review or Fix step earned it). Any gate miss → DENY
 #                             naming the exact failing condition and the flow step to go back to.
-#   no issue in the message → ASK (a non-pipeline commit is the human's call, not blocked).
+#   a typed `git commit`    → DENY, pointing at `issuekit commit`. The hook no longer reads a
+#                             typed command's message, -C or count: the one shell reader
+#                             (ui/lib/shell-read.js via commit-parse.sh `has_commit`) only says
+#                             whether a segment the shell runs is a commit.
 #   gh unreachable / error  → ASK (fail-closed to the human, never fail-open).
 #
 # The SHA binding is the point: a label is a STICKER anyone can move, so a label-only gate
@@ -40,8 +44,10 @@ cmd="$(printf '%s' "$payload" | jq -r '.tool_input.command // empty' 2>/dev/null
 jq_rc=$?
 # jq missing, or jq failing on the payload, used to leave `cmd` empty and exit 0 with no decision —
 # the gate gone for every commit. The ask below is STATIC (printf only): `decision` quotes with jq.
+# Without jq nothing in the payload can be read for sure, so ANY `commit` in it asks (#137): a
+# `git<TAB>commit` and an issuekit payload too. A payload with no `commit` at all cannot commit.
 if [ "$jq_rc" -ne 0 ]; then
-  if printf '%s' "$payload" | grep -Eq '(^|[^[:alnum:]_])git[^&|;]*[[:space:]]commit([[:space:]]|$)'; then
+  if printf '%s' "$payload" | grep -q 'commit'; then
     printf '%s' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"The commit gate could not read the command (jq missing or failed), so it cannot judge this command. Install jq, or approve only if you know this commit is green."}}'
   fi
   exit 0
@@ -54,112 +60,79 @@ decision() { # $1 = allow|deny|ask, $2 = reason
     "$1" "$(printf '%s' "$2" | jq -Rs .)"
 }
 
-# Command parsing is SHARED with the label stamp — see commit-parse.sh for why one parser.
+# Commit detection lives in commit-parse.sh (`has_commit`, through the one shell reader).
 #
 # `decision` is defined ABOVE this on purpose. A missing or unreadable parser used to leave
-# `is_commit` undefined; `is_commit "$cmd" || exit 0` then exited 0 with no JSON at all, and a
+# the check undefined; `<check> "$cmd" || exit 0` then exited 0 with no JSON at all, and a
 # packaging or permissions error silently removed the gate from every commit.
 parser="$(dirname "$0")/commit-parse.sh"
 # shellcheck source=./commit-parse.sh
-if [ ! -r "$parser" ] || ! . "$parser" || ! command -v is_commit >/dev/null 2>&1; then
-  # Speak up ONLY for something that looks like a commit. Prompting on every git command would turn
-  # `git status` and `git log` into approval requests in a broken install — and a human trained to
-  # approve reflexively is worse than no gate at all, because the real warnings lose their signal.
-  if printf '%s' "$cmd" | grep -Eq '(^|[^[:alnum:]_])git[^&|;]*[[:space:]]commit([[:space:]]|$)'; then
+if [ ! -r "$parser" ] || ! . "$parser" || ! command -v has_commit >/dev/null 2>&1; then
+  # Speak up ONLY when the payload holds `commit` (as with jq missing). Prompting on every command
+  # would turn `git status` and `git log` into approval requests in a broken install — and a human
+  # trained to approve reflexively is worse than no gate at all, because the real warnings lose
+  # their signal.
+  if printf '%s' "$payload" | grep -q 'commit'; then
     decision ask "The commit gate could not load its command parser ($parser). It cannot judge this command, and it will not stay silent about a git command it cannot judge. Reinstall the plugin, or approve only if you know this commit is green."
   fi
   exit 0
 fi
 # `issuekit commit <N>` hands the gate the issue directly (payload field `xenomoon_issue`; a real Claude
 # Code hook payload never carries it). The command is then issuekit's own `git commit`, built as an
-# argument list in the project's folder: no message to read, one commit, no -C. So the gate skips the
-# command reading and takes the repo from the payload cwd. A present value that is not digits-only is
-# not an issue number: ask, never allow.
+# argument list in the project's folder: no message to read, one commit, no -C. So the gate reads no
+# command and takes the repo from the payload cwd. A present value that is not digits-only is not an
+# issue number: ask, never allow.
 xm_present="$(printf '%s' "$payload" | jq -r 'if type == "object" and has("xenomoon_issue") then "yes" else "" end' 2>/dev/null)"
-if [ -n "$xm_present" ]; then
-  xm_issue="$(printf '%s' "$payload" | jq -r '.xenomoon_issue | if type == "string" then . else tojson end' 2>/dev/null)"
-  if ! [[ "$xm_issue" =~ ^[0-9]+$ ]]; then
-    decision ask "The commit came with an issue field the gate cannot use: \"${xm_issue:0:80}\" is not an issue number (digits only). Approve only if you know this commit is green; otherwise run \`issuekit commit <N>\` with the issue's number."
-    exit 0
-  fi
-  n="$xm_issue"
-  cdir=""
-  # The reader still decides the issues repo and the reference form for the payload's folder: a
-  # neutral one-commit command read there, with the issue handed over for the reference. No reading,
-  # or one that cannot be used (a broken settings file), asks: the issue's repo is not known.
-  xm_cmd='git commit -m issuekit'
-  commit_load "$xm_cmd" "$payload_cwd" "$n"
-  read -r read_state read_a read_rest <<<"$(commit_read "$xm_cmd")"
-  if [ "$read_state" = unreadable ]; then
-    decision ask "The gate could not tell which repo holds issue $n (${read_rest:-no reason given}). Approve only if you know this commit is green."
-    exit 0
-  fi
-  ref="$(commit_ref "$xm_cmd")"
-  issues_repo="$(commit_issues_repo "$xm_cmd")"
-else
-  is_commit "$cmd" || exit 0
-
-  # The command read ONCE (each read starts node): commit_load fills the parser's cache in THIS shell,
-  # so commit_read, commit_dir_count and commit_dir below reuse it. The line is `issue <N> <commits>`,
-  # `none <commits>` or `unreadable <commits> <why>` — commit-parse.sh explains the narrowings. The
-  # folder comes from the same reading (its decoded -C values), and only after an unreadable reading
-  # has asked: a reader that could not run gives no folder at all, never one scanned from the text.
-  commit_load "$cmd" "$payload_cwd"
-  read -r read_state read_a read_rest <<<"$(commit_read "$cmd")"
-  if [ "$read_state" = issue ]; then
-    commits="${read_rest%% *}"
-  else
-    commits="$read_a"
-  fi
-
-  # ONE commit per command. The gate evaluates the issue state once, before the line runs, so a
-  # second commit in the same line would be judged by the first one's verdict — on a HEAD that has
-  # already moved, possibly citing a different issue. The SHA binding is only a binding if every
-  # commit is checked against the code it actually records.
-  if [ "${commits:-0}" -gt 1 ] 2>/dev/null; then
-    decision deny "This command runs more than one \`git commit\`. The gate judges the issue state ONCE, before the line runs, so every commit after the first would ride on a verdict recorded for different code. Split them into separate commands — each one gets its own check."
-    exit 0
-  fi
-
-  # ONE repo per commit. git applies every `-C` in sequence, while commit_dir returns only the last, so a
-  # command with two `-C` folders cannot be tied to one repo here.
-  if [ "$(commit_dir_count "$cmd")" -gt 1 ]; then
-    decision ask "This command names more than one -C folder, so the gate cannot tell which repo the commit records. Give the commit with one -C, or run it from inside the repo."
-    exit 0
-  fi
-
-  # The issue must come from the COMMIT's own message. A message the reader could not read for sure is
-  # not "no issue": it asks, and points at the command that gives the gate the issue directly. The
-  # reference is the project's form, rendered by the reader (`(#N)` or `(issue N)`); a two-repo
-  # project's `(#N)` subject is unreadable with that reason. `(#N)` is the text only when the reader
-  # could not run at all, so no form is known.
-  ref="$(commit_ref "$cmd")"
-  issues_repo="$(commit_issues_repo "$cmd")"
-  case "$read_state" in
-    issue) n="$read_a" ;;
-    unreadable)
-      decision ask "The gate could not read this commit's message (${read_rest:-no reason given}). Commit with \`issuekit commit <N> -m \"<subject> ${ref:-(#N)}\"\`: it gives the gate the issue directly."
-      exit 0
+if [ -z "$xm_present" ]; then
+  # Any other command: a typed commit is refused (#138), whatever its message says. The reader
+  # decides what is a commit, so quoted text (`echo "git commit"`, `issuekit commit 5 -m "git
+  # commit"`) is silent, and `sh -c`, `eval`, `$(…)` and `rtk git -C … commit` are commits.
+  has_commit "$cmd"
+  case $? in
+    0)
+      decision deny "Typed git commit is refused: use \`issuekit commit <N> -m \"<type>: <summary> (#N)\"\`. It hands the commit gate the issue, so the gate checks the QA and review passes of that issue before the commit lands."
       ;;
+    1) ;;
     *)
-      decision ask "No $ref issue reference — an issue-less commit bypasses the whole commit gate. Approve ONLY a true chore/docs commit. A code/CI/infra change belongs to an issue: deny this, file it (feedback), and let the flow commit it with $ref at its Commit step."
-      exit 0
+      # Unavailable reader: fail closed, but only where a commit could be (as the parser-missing path).
+      if printf '%s' "$cmd" | grep -q 'commit'; then
+        decision ask "The commit gate could not run its shell reader (node, plugin/hooks/shell-read.mjs or ui/lib/shell-read.js missing or failing), so it cannot tell whether this command commits. Approve only if it does not commit, or commit with \`issuekit commit <N>\`."
+      fi
       ;;
   esac
-  # The folder, after the command's own `cd`s (a workspace agent commits with `cd <child> && git
-  # commit`). One the reader cannot follow is not "here": judging the hook's folder would read another
-  # repo's issue and HEAD.
-  dir_why="$(commit_dir_why "$cmd")"
-  if [ -n "$dir_why" ]; then
-    decision ask "The gate could not read the folder this commit runs in ($dir_why), so it cannot tell which repo's issue and HEAD to check. Commit with \`git -C <dir> commit\`, or run \`issuekit commit <N>\` from inside that repo."
-    exit 0
-  fi
-  cdir="$(commit_dir "$cmd")"
+  exit 0
 fi
+xm_issue="$(printf '%s' "$payload" | jq -r '.xenomoon_issue | if type == "string" then . else tojson end' 2>/dev/null)"
+if ! [[ "$xm_issue" =~ ^[0-9]+$ ]]; then
+  decision ask "The commit came with an issue field the gate cannot use: \"${xm_issue:0:80}\" is not an issue number (digits only). Approve only if you know this commit is green; otherwise run \`issuekit commit <N>\` with the issue's number."
+  exit 0
+fi
+n="$xm_issue"
 
-# How every message below names the issue. One-repo project: `#N`, the text of today. With an
-# issues repo `#N` would name the CODE repo's issue N, so it reads `issue N (<issues repo>)`.
-# `issue_tag` follows the word "issue" in a message; `issue_at` stands alone.
+# Everything below is about ONE repo: the one this commit runs in. Reading the issue of one folder
+# while comparing SHAs in another would judge one repo's commit by another repo's pipeline state, and
+# issue numbers collide freely across repos.
+# ONE folder is that repo: the payload's cwd (issuekit commit runs its git there), else the hook's own
+# working folder. The sha, the fingerprint and the rejection all use it.
+repo_dir="${payload_cwd:-$PWD}"
+
+# Which repo holds the issue and how it is named (#140): read from that folder by github-context.js
+# (resolveGithubContext, issueRefForm, renderIssueRef) through shell-read.mjs `--issue-ref`. A project
+# whose issues live in another repo names it with -R and the issue as `(issue N)`; with no `github`
+# block it is the code repo gh resolves from the folder, named `(#N)`. A settings file that cannot be
+# read, or no node, asks: the issue's repo is not known.
+ctx=""
+command -v node >/dev/null 2>&1 && ctx="$(node "$hook_dir/shell-read.mjs" --issue-ref "$repo_dir" "$n" 2>/dev/null)"
+if ! printf '%s' "$ctx" | jq -e '(.issuesRepo | type == "string") and (.ref | type == "string" and length > 0)' >/dev/null 2>&1; then
+  decision ask "The gate could not tell which repo holds issue $n (${ctx:-node or plugin/hooks/shell-read.mjs could not run}). Approve only if you know this commit is green."
+  exit 0
+fi
+issues_repo="$(printf '%s' "$ctx" | jq -j '.issuesRepo')"
+ref="$(printf '%s' "$ctx" | jq -j '.ref')"
+
+# How every message below names the issue. One-repo project: `#N`. With an issues repo `#N` would
+# name the CODE repo's issue N, so it reads `issue N (<issues repo>)`. `issue_tag` follows the word
+# "issue" in a message; `issue_at` stands alone.
 if [ -n "$issues_repo" ]; then
   issue_tag="$n ($issues_repo)"
   issue_at="issue $issue_tag"
@@ -168,22 +141,9 @@ else
   issue_at="#$n"
 fi
 
-# Everything below is about ONE repo: the one this commit runs in. `git -C ../sib commit` records
-# there, so its issue lives there too — reading the issue here while comparing SHAs against ../sib
-# would judge one repo's commit by another repo's pipeline state, and issue numbers collide freely
-# across repos.
-# ONE folder is that repo: the commit's folder after its `cd`s and -C (a relative one resolved against
-# the payload's cwd), else the payload's cwd, else the hook's own working folder. The sha, the issue,
-# the fingerprint and the rejection all use it. (`cdir` is set above, or empty for issuekit commit.)
-base="${payload_cwd:-$PWD}"
-case "$cdir" in
-  "") repo_dir="$base" ;;
-  /*) repo_dir="$cdir" ;;
-  *) repo_dir="$base/$cdir" ;;
-esac
-# The issue lives in the project's issues repo when the reader named one (-R), else in the code repo
-# that gh resolves from the folder: exactly the call of a project with no \`github\` block. This is the
-# gate's only gh call.
+# The issue lives in the project's issues repo when there is one (-R), else in the code repo that gh
+# resolves from the folder: exactly the call of a project with no `github` block. This is the gate's
+# only gh call.
 gh_repo=()
 [ -n "$issues_repo" ] && gh_repo=(-R "$issues_repo")
 issue="$(cd "$repo_dir" 2>/dev/null && gh issue view "$n" "${gh_repo[@]}" --json labels,comments 2>/dev/null)"

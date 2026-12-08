@@ -1,8 +1,10 @@
 /** Raw issue writes (#114) — moved out of consequential.js (line cap) and re-exported by it, so
  * both layers still import ONE definition from consequential.js. Its ONLY import is its sibling
- * consequential.shell.js (the tokenizer), which imports nothing: the PreToolUse hook loads this
+ * shell-read.js (the tokenizer), which imports nothing: the PreToolUse hook loads this
  * file ON ITS OWN, apart from the other matchers, so a failure of those does not lose it. */
-import { baseName, lexSegments, stripRunWords } from "./consequential.shell.js";
+import { baseName, stripRunWords } from "./shell-read.js";
+
+/** @typedef {import("./shell-read.js").Seg} Seg */
 
 // ── raw issue writes ─────────────────────────────────────────────────────────
 /* Every agent writes on an issue through issuekit, which builds the text from fields with limits.
@@ -254,15 +256,16 @@ function nextPositional(w, from, valueFlags) {
   return i;
 }
 
-/** Does this command write an issue without issuekit? Per segment (`&&`, `||`, `;`, `|`, `&`,
+/** Does any segment write an issue without issuekit? Per segment (`&&`, `||`, `;`, `|`, `&`,
  * newline, `(`, `$(`, backtick), quote-aware, redirections left out wherever they stand:
  * `gh issue create|new|edit|comment|close|reopen|delete|lock|unlock|pin|unpin|transfer|develop`
  * (not `--help`/`-h`, not `develop --list`), a `gh api` write (a POST/PATCH/PUT/DELETE method, or a
  * body option with no method) on an issue REST path, or `gh api graphql` whose query runs an issue
  * mutation. Reads, `gh pr …`, other paths, quoted mentions and issuekit pass. See the LIMIT above.
- * @param {string} cmd @returns {string | null} the matched form (e.g. `gh issue comment`), or null */
-export function isRawIssueWrite(cmd) {
-  for (const seg of lexSegments(cmd)) {
+ * Reads the reader's segments (`readShell` → `segs`), never the text.
+ * @param {Seg[]} segs @returns {string | null} the matched form (e.g. `gh issue comment`), or null */
+export function issueWriteIn(segs) {
+  for (const seg of segs) {
     const hit = segmentIssueWrite(seg);
     if (hit) return hit;
   }

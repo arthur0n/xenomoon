@@ -167,9 +167,9 @@ export function writeProjectLock(projectDir, domain) {
 
 /** The domain a caller explicitly REQUESTED (an override), or null — env XENOMOON_DOMAIN, then the
  *  framework's own `.xenomoon.json` `domain`. Absence is null (NOT the default).
- *  @param {string} frameworkDir @returns {string|null} */
-function readRequestedDomain(frameworkDir) {
-  if (process.env.XENOMOON_DOMAIN) return process.env.XENOMOON_DOMAIN;
+ *  @param {string} frameworkDir @param {NodeJS.ProcessEnv} env @returns {string|null} */
+function readRequestedDomain(frameworkDir, env) {
+  if (env.XENOMOON_DOMAIN) return env.XENOMOON_DOMAIN;
   return readDomainKey(path.join(frameworkDir, ".xenomoon.json"));
 }
 
@@ -248,10 +248,13 @@ export function resolvePackDir(name, frameworkDir = SELF_FRAMEWORK_DIR) {
 /** Resolve the active domain NAME for a project. The project's lock is AUTHORITATIVE; an explicit
  *  override that disagrees is REFUSED (no silent override). There is NO default: with neither a lock
  *  nor an override, resolution THROWS — a project is never silently driven as some fallback domain.
- *  @param {string} projectDir @param {string} [frameworkDir] @returns {string} */
-export function resolveDomainName(projectDir, frameworkDir = SELF_FRAMEWORK_DIR) {
+ *  `opts.requested` (the `domain` of the project's entry in the framework's `projects` map) is the
+ *  requested name when given, ahead of env and the root `domain`; `opts.env` replaces process.env.
+ *  @param {string} projectDir @param {string} [frameworkDir]
+ *  @param {{ requested?: string | null, env?: NodeJS.ProcessEnv }} [opts] @returns {string} */
+export function resolveDomainName(projectDir, frameworkDir = SELF_FRAMEWORK_DIR, opts = {}) {
   const locked = readProjectLock(projectDir);
-  const requested = readRequestedDomain(frameworkDir);
+  const requested = opts.requested ?? readRequestedDomain(frameworkDir, opts.env ?? process.env);
   // Compare CANONICAL names. The two sides can legitimately disagree by rename alone — the update
   // path heals the framework config while the project's lock still holds the old name — and a
   // string compare would then refuse to start a project that is bound to exactly the same pack.
@@ -262,7 +265,7 @@ export function resolveDomainName(projectDir, frameworkDir = SELF_FRAMEWORK_DIR)
   if (locked && requested && !same) {
     throw new Error(
       `domain mismatch: this project is locked to "${locked}" but "${requested}" was requested ` +
-        `(via env XENOMOON_DOMAIN or .xenomoon.json). The project lock wins — drop the override, or ` +
+        `(via its entry in .xenomoon.json, env XENOMOON_DOMAIN or the root "domain"). The project lock wins — drop the override, or ` +
         `re-install the project for "${requested}".`,
     );
   }

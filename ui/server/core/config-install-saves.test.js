@@ -14,6 +14,13 @@ const SRC_UI = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..
 const COPIED = [
   "server/core/config.js",
   "server/core/domain-resolver.js",
+  "server/core/project-domain.js",
+  "server/cli/project-entry.js",
+  "server/cli/validate-path.js",
+  "server/cli/port-pick.js",
+  "server/cli/install-registry.js",
+  "server/cli/profiles.js",
+  "lib/port.js",
   "lib/install-config.js",
   "lib/json.js",
   "lib/shell.js",
@@ -74,6 +81,12 @@ before(() => {
     mkdirSync(path.dirname(path.join(ws, "ui", rel)), { recursive: true });
     cpSync(path.join(SRC_UI, rel), path.join(ws, "ui", rel));
   }
+  // config.js reads the project's descriptor from domains/<name>/domain.json.
+  mkdirSync(path.join(ws, "domains", "webapp"), { recursive: true });
+  cpSync(
+    path.join(SRC_UI, "..", "domains", "webapp", "domain.json"),
+    path.join(ws, "domains", "webapp", "domain.json"),
+  );
   const project = path.join(ws, "site");
   mkdirSync(project);
   const script = path.join(ws, "child.mjs");

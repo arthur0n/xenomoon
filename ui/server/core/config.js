@@ -15,7 +15,7 @@ import {
   writeProjectSettings,
 } from "../../lib/project-settings.js";
 import { readWaysOfWorking, sessionText } from "../../lib/ways-of-working.js";
-import { resolveActiveDomain } from "./domain-resolver.js";
+import { resolveProjectDomain } from "./project-domain.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 /** The ui/ directory (this file lives in ui/server/core/). */
@@ -87,12 +87,19 @@ function resolveProjectDir() {
 
 export const PROJECT_DIR = resolveProjectDir();
 
-/** The installed domain's runtime descriptor (engine/project marker, inventory extensions,
- * commands, …). "Domain" is an INSTALL-TIME PICKER: `forge new --domain X` bakes X's descriptor into
- * `.xenomoon.json` (`domainDescriptor`) and copies X's capabilities into the single `plugin/` tree.
- * At runtime we read the baked descriptor — there is no live `domains/` on any runtime path. The
- * fallback to `resolveActiveDomain` covers a clone installed before this bake existed (migration). */
-export const DOMAIN = SAVED.domainDescriptor ?? resolveActiveDomain(PROJECT_DIR, FRAMEWORK_DIR);
+const PROJECT_DOMAIN = resolveProjectDomain({
+  frameworkDir: FRAMEWORK_DIR,
+  projectDir: PROJECT_DIR,
+});
+
+/** This project's domain descriptor (engine/project marker, inventory extensions, commands, …),
+ * read from `domains/<name>/domain.json`; the name comes from the project's entry in the
+ * `.xenomoon.json` `projects` map, else the project lock, XENOMOON_DOMAIN, or the root `domain`
+ * (./project-domain.js). The baked `domainDescriptor` is not read. */
+export const DOMAIN = PROJECT_DOMAIN.descriptor;
+
+/** This project's domain pack plugin dir (`domains/<pack>/plugin`). Not loaded by anything yet. */
+export const DOMAIN_PLUGIN_DIR = PROJECT_DOMAIN.domainPluginDir;
 
 /** The framework's ONE capability tree (agents, skills, commands, hooks, orchestrator) packaged as a
  * local Claude Code plugin — loaded into every session via the SDK `plugins` option (see session.js)
@@ -100,7 +107,7 @@ export const DOMAIN = SAVED.domainDescriptor ?? resolveActiveDomain(PROJECT_DIR,
  * regardless of cwd. The domain picker installed the chosen pack's capabilities INTO this tree at
  * install time, so there is exactly one plugin dir at runtime (a domain is no longer a separate
  * runtime tree). */
-export const FRAMEWORK_PLUGIN_DIR = path.join(FRAMEWORK_DIR, "plugin");
+export const FRAMEWORK_PLUGIN_DIR = PROJECT_DOMAIN.frameworkPluginDir;
 
 /** The active domain's engine/runtime descriptor. Resolution (first hit wins):
  * env (`ENGINE_NAME` / `ENGINE_PROJECT_FILE` / `ENGINE_BIN`) → `.xenomoon.json`

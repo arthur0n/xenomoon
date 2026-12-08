@@ -42,6 +42,9 @@ npx lint-staged
 # Enforce the by-domain layout: no loose modules at the top of ui/server, and no ui/client or ui/index.html.
 node ui/structure.check.js
 
+# Unused-style gate: every class and id selector in a ui/ stylesheet is named by a page source.
+node ui/styles.check.js
+
 # Name gate: no known project or locally denylisted client name in the staged changes
 # (added lines + paths). Terms: docs/process/denylist.md. Runs last so it sees everything the
 # steps above staged. Non-interactive, so agent/CI commits work the same as terminal ones.

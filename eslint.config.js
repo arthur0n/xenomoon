@@ -86,6 +86,7 @@ export default [
       "ui/lib/**/*.js",
       "ui/smoke-test.js",
       "ui/*.check.js",
+      "ui/*.check.test.js",
       "ui/app/vite.config.js",
     ],
     languageOptions: {

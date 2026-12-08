@@ -90,6 +90,12 @@ re-drop them (the merge brings them back because lineage is preserved — that's
   On a sync, a hunk touching either path is not merged: resolve it as deleted (ours). When its
   behavior is wanted, port it by hand into `ui/app/src/`. `ui/structure.check.js` fails if
   either path comes back.
+- **Styles for something our React page does not have — NOT carried (#144).** `npm run check:styles`
+  (`ui/styles.check.js`, part of `npm run validate`) refuses any class or id selector in a page
+  stylesheet (`ui/agent-ui.css`, `ui/app/src/pages/hub/hub.css`, any `.css` under `ui/`) that no page
+  source under `ui/app` names. On a sync, drop such a hunk in `ui/agent-ui.css`, or first port the page
+  part into `ui/app/src/` and then keep the styles. A class name built at run time goes on the RUNTIME
+  list in `ui/styles.check.js`, with the file that builds it.
 - **Godot skills / agents / library (e.g. `dba53ce`) — NOT carried.** Re-drop on every merge:
   `plugin/skills/godot-*`, `plugin/agents/{game-designer,level-designer,godot-*}.md`, and ALL of
   `plugin/library/` EXCEPT our CORE files (`README.md`, `sources/framework-sources.md` — the

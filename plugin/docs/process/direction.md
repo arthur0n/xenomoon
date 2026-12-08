@@ -35,6 +35,36 @@ redirect. That can happen in any web app, so it is a lesson of the web app domai
 
 How a finding is routed between the three levels today: `plugin/docs/process/updates-routing.md`.
 
+## Folders on a machine
+
+**Today.** The install command makes one framework copy per domain, named `<domain>-xm`, in the
+folder it is run from. A project is linked by its full path, saved in that copy's
+`.xenomoon.json`; the session works inside the project's own folder, wherever that folder is.
+The work on an issue is built in a folder beside the repo's main checkout, named
+`<checkout folder>-<issue number>`.
+
+**Target** (#146).
+
+```
+<workspace>/              one per machine; its name carries no domain (for example `xenomoon-hub`)
+├── framework/            the one framework copy; the hub is started here
+│   ├── plugin/           the framework's own agents, skills and hooks
+│   └── domains/<name>/   one folder per domain: its routing, settings, skills and lessons
+└── projects/<name>/      every project; the work folders of its issues are made beside its repo
+```
+
+- A folder's name says what is inside it. The framework copy is not named after the hub or after
+  a domain.
+- A domain is a folder inside the framework copy. It is never a folder of its own on the machine.
+- Projects are not grouped by domain on disk. Every project entry in the framework copy's
+  `.xenomoon.json` carries a `domain` key, and the hub page shows the groups. Today the key is
+  optional and nothing writes it.
+- A project whose repo may not be moved stays where it is and is linked by its full path. This is
+  the only exception to `projects/<name>/`.
+- Lessons of a project: `<project>/.claude/library/`. State of a project: `<project>/.xenomoon/`.
+  Lessons of a domain: `domains/<name>/plugin/library/`.
+- The machine's list of framework copies, `~/.xenomoon/installs.json`, names one copy.
+
 ## When something stands in the way
 
 This rule holds for every agent, in every project.

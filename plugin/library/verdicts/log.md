@@ -3,6 +3,7 @@
 ## 2026-12-08
 
 - **Update** one-install-per-domain-projects-as-profiles — Still what the code does; the target is one install per machine (three-levels-framework-domain-project)
+- **Update** three-levels-framework-domain-project — Order changed by the owner: the one-install change (#146) comes before the first project of a second domain; no second framework copy
 
 ## 2026-11-17
 

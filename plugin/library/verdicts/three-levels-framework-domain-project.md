@@ -23,9 +23,9 @@ This is the target. Today is still one install per domain; `plugin/docs/process/
 
 One hub per domain.
 A domain that holds only lessons learned.
-One install for every domain built now, before the first project of a second domain.
+A second framework copy for the first project of a second domain.
 
 ## Consequences
 
-A second domain is its own install until the one-install change lands.
+The first project of a second domain waits for the one-install change (#146).
 A lesson moves up one level only after the owner approves it.

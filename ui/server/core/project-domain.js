@@ -13,10 +13,16 @@ export function frameworkPluginDir(frameworkDir) {
   return path.join(frameworkDir, "plugin");
 }
 
+/** One domain pack's plugin folder (`domains/<pack>/plugin`). `name` is the pack folder name.
+ * @param {string} frameworkDir @param {string} name @returns {string} */
+export function domainPluginDirOf(frameworkDir, name) {
+  return path.join(frameworkDir, "domains", name, "plugin");
+}
+
 /** The `domain` of the `projects` entry whose dir is the folder `projectDir`, or null. Entries
  * without a string dir are skipped, so one bad entry never hides the others.
  * @param {string} frameworkDir @param {string} projectDir @returns {string | null} */
-function entryDomain(frameworkDir, projectDir) {
+export function entryDomain(frameworkDir, projectDir) {
   const { projects } = readInstallConfig(frameworkDir);
   if (typeof projects !== "object" || projects === null) return null;
   /** @type {Record<string, Profile>} */
@@ -44,6 +50,6 @@ export function resolveProjectDomain({ frameworkDir, projectDir, env = process.e
     name: packDir,
     descriptor,
     frameworkPluginDir: frameworkPluginDir(frameworkDir),
-    domainPluginDir: path.join(frameworkDir, "domains", packDir, "plugin"),
+    domainPluginDir: domainPluginDirOf(frameworkDir, packDir),
   };
 }

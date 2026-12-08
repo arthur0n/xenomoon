@@ -6,19 +6,28 @@
 // their audience with the gate reporting green.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { resolveBuilders } from "./skill-registry.js";
 
-/** A throwaway framework root. @param {{ descriptor?: unknown, packs?: Record<string, unknown> }} shape */
+/** A loadable domain.json with `extra` fields. @param {Record<string, unknown>} extra */
+const loadable = (extra) => ({
+  engine: { name: "node", projectFile: "package.json" },
+  inventory: { scenes: [], scripts: [".js"] },
+  plugin: "plugin",
+  orchestrator: "orchestrator.md",
+  ...extra,
+});
+
+/** A throwaway framework root with a project folder `proj`. `config` (a function of the project
+ * dir) becomes `.xenomoon.json`. @param {{ config?: (project: string) => unknown, packs?: Record<string, unknown> }} shape */
 function fixture(shape) {
-  const root = mkdtempSync(path.join(tmpdir(), "xm-builders-"));
-  if (shape.descriptor !== undefined) {
-    writeFileSync(
-      path.join(root, ".xenomoon.json"),
-      JSON.stringify({ domainDescriptor: shape.descriptor }),
-    );
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "xm-builders-")));
+  const project = path.join(root, "proj");
+  mkdirSync(project);
+  if (shape.config !== undefined) {
+    writeFileSync(path.join(root, ".xenomoon.json"), JSON.stringify(shape.config(project)));
   }
   for (const [name, domain] of Object.entries(shape.packs ?? {})) {
     mkdirSync(path.join(root, "domains", name), { recursive: true });
@@ -27,20 +36,48 @@ function fixture(shape) {
   return root;
 }
 
-test("a baked descriptor wins, and names the cohort", () => {
+/** A config binding the project to `domain` through its `projects` entry.
+ * @param {string} domain @returns {(project: string) => unknown} */
+const boundTo = (domain) => (project) => ({
+  projectDir: project,
+  projects: { mine: { dir: project, domain } },
+});
+
+test("the project's entry domain wins over env, and names the cohort", () => {
   const root = fixture({
-    descriptor: { builders: ["developer"] },
-    packs: { web: { builders: [] } },
+    config: boundTo("web"),
+    packs: { web: loadable({ builders: ["developer"] }), other: loadable({ builders: [] }) },
   });
-  assert.deepEqual(resolveBuilders(root, { XENOMOON_DOMAIN: "web" }), {
+  assert.deepEqual(resolveBuilders(root, { XENOMOON_DOMAIN: "other" }), {
     builders: ["developer"],
-    source: "baked",
+    source: "project",
   });
 });
 
-test("a baked EMPTY list is an answer, not an absence — the gate must still enforce", () => {
-  const root = fixture({ descriptor: { builders: [] } });
-  assert.deepEqual(resolveBuilders(root, {}), { builders: [], source: "baked" });
+test("a project domain with an EMPTY cohort is an answer, not an absence — the gate must still enforce", () => {
+  const root = fixture({ config: boundTo("web"), packs: { web: loadable({ builders: [] }) } });
+  assert.deepEqual(resolveBuilders(root, {}), { builders: [], source: "project" });
+});
+
+test("env GAME_DIR names the project when the config names none", () => {
+  const root = fixture({
+    config: (project) => ({ projects: { mine: { dir: project, domain: "web" } } }),
+    packs: { web: loadable({ builders: ["developer"] }) },
+  });
+  assert.deepEqual(resolveBuilders(root, { GAME_DIR: path.join(root, "proj") }), {
+    builders: ["developer"],
+    source: "project",
+  });
+});
+
+test("a projects entry naming a pack that cannot be loaded is invalid, never unbound", () => {
+  const root = fixture({ config: boundTo("nope"), packs: { web: loadable({ builders: [] }) } });
+  assert.deepEqual(resolveBuilders(root, {}), { builders: [], source: "invalid" });
+});
+
+test("the baked domainDescriptor is not read", () => {
+  const root = fixture({ config: () => ({ domainDescriptor: { builders: ["baked"] } }) });
+  assert.deepEqual(resolveBuilders(root, {}), { builders: [], source: "unbound" });
 });
 
 test("no binding falls back to the domain the environment names (how CI runs the gate)", () => {
@@ -63,11 +100,6 @@ test("a bare trunk with no binding and no env is UNBOUND — nobody answered", (
   assert.deepEqual(resolveBuilders(fixture({}), {}), { builders: [], source: "unbound" });
 });
 
-test("a descriptor without a builders key is not an answer", () => {
-  const root = fixture({ descriptor: { engine: { name: "node" } } });
-  assert.deepEqual(resolveBuilders(root, {}), { builders: [], source: "unbound" });
-});
-
 test("an EXPLICIT env name that matches no pack is invalid, never tolerated as unbound", () => {
   const root = fixture({ packs: { web: { builders: ["developer"] } } });
   assert.deepEqual(resolveBuilders(root, { XENOMOON_DOMAIN: "nope" }), {
@@ -88,11 +120,14 @@ test("an env name is never used as a path escape", () => {
 });
 
 test("non-string entries are dropped rather than trusted into an audience", () => {
-  const root = fixture({ descriptor: { builders: ["developer", 7, null, "tester"] } });
+  const root = fixture({
+    config: boundTo("web"),
+    packs: { web: loadable({ builders: ["developer", 7, null, "tester"] }) },
+  });
   assert.deepEqual(resolveBuilders(root, {}).builders, ["developer", "tester"]);
 });
 
-test("a BAKED descriptor that exists but cannot be parsed is invalid, not absent", () => {
+test("a .xenomoon.json that exists but cannot be parsed is invalid, not absent", () => {
   const root = mkdtempSync(path.join(tmpdir(), "xm-builders-"));
   writeFileSync(path.join(root, ".xenomoon.json"), "{ not json");
   assert.deepEqual(resolveBuilders(root, {}), { builders: [], source: "invalid" });

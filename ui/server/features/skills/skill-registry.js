@@ -7,10 +7,15 @@
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  entryDomain,
+  frameworkPluginDir,
+  resolveProjectDomain,
+} from "../../core/project-domain.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)); // ui/server/features/skills
 const ROOT = path.join(HERE, "..", "..", "..", "..");
-const PLUGIN = path.join(ROOT, "plugin");
+const PLUGIN = frameworkPluginDir(ROOT);
 export const SKILLS_DIR = path.join(PLUGIN, "skills");
 export const AGENTS_DIR = path.join(PLUGIN, "agents");
 
@@ -24,13 +29,14 @@ export const ORCH = "@orchestrator";
  * agents preloading skills outside their audience.
  * A descriptor that exists but cannot be READ is `invalid` — a broken explicit choice, which must
  * be loud rather than quietly join the tolerated state.
- * @typedef {"baked" | "env" | "unbound" | "invalid"} BuildersSource */
+ * @typedef {"project" | "env" | "unbound" | "invalid"} BuildersSource */
 
 /** Resolve the `builders` audience token — the ACTIVE domain's code-writers. CORE ships no builder
- * of its own: each pack declares its cohort in its `domain.json`, which `forge new` bakes into
- * `.xenomoon.json`'s `domainDescriptor`.
+ * of its own: each pack declares its cohort in its `domain.json`.
  *
- * The baked descriptor wins. Failing that, an explicitly named domain is read from the catalog: a
+ * The project's domain wins (./project-domain.js: its `projects` entry, else its lock, …); the
+ * project is env GAME_DIR, else the `projectDir` in `.xenomoon.json`, as config.js finds it. The
+ * baked `domainDescriptor` is not read. Failing that, an explicitly named domain is read from the catalog: a
  * clean clone has no binding, which is how CI runs this gate, and CI pins XENOMOON_DOMAIN for
  * exactly that reason ("the gate pins one explicitly"). config.js already honoured that env var;
  * this module did not, so the token expanded to nobody and every CORE agent listing a
@@ -61,12 +67,8 @@ export function resolveBuilders(root, env) {
     }
   };
 
-  const baked = read(path.join(root, ".xenomoon.json"), (v) => {
-    const cfg = /** @type {{ domainDescriptor?: { builders?: unknown } }} */ (v);
-    return cfg.domainDescriptor?.builders;
-  });
-  if (baked.found) return { builders: baked.builders, source: "baked" };
-  if (baked.invalid) return { builders: [], source: "invalid" };
+  const project = projectBuilders(root, env);
+  if (project) return project;
 
   // An env request is EXPLICIT. A typo or a stale CI setting must not read as "no domain selected" —
   // that is the one state this gate tolerates, so an unresolvable request would let a misconfigured
@@ -76,9 +78,7 @@ export function resolveBuilders(root, env) {
     if (!/^[a-z0-9][a-z0-9-]*$/i.test(name)) return { builders: [], source: "invalid" };
     const located = packDescriptor(root, name);
     if (located.conflicted || !located.file) return { builders: [], source: "invalid" };
-    // A named pack that parses HAS answered, even if it declares no cohort — unlike the baked
-    // descriptor, where a missing `builders` key is an older binding that should fall through to
-    // the env request rather than assert "no builders".
+    // A named pack that parses HAS answered, even if it declares no cohort.
     const pack = read(located.file, (v) => {
       const d = /** @type {{ builders?: unknown }} */ (v);
       return d.builders ?? [];
@@ -88,6 +88,37 @@ export function resolveBuilders(root, env) {
       : { builders: pack.builders, source: "env" };
   }
   return { builders: [], source: "unbound" };
+}
+
+/** The builders of the project's domain, or null when no project domain resolves (then the env
+ * request decides). A `.xenomoon.json` that exists but cannot be parsed, or a `projects` entry
+ * naming a domain that cannot be loaded, is `invalid`: an explicit choice, broken, is never
+ * "no domain".
+ * @param {string} root @param {Record<string, string | undefined>} env
+ * @returns {{ builders: string[], source: BuildersSource } | null} */
+function projectBuilders(root, env) {
+  const file = path.join(root, ".xenomoon.json");
+  /** @type {unknown} */
+  let parsed = null;
+  try {
+    if (existsSync(file)) parsed = /** @type {unknown} */ (JSON.parse(readFileSync(file, "utf8")));
+  } catch {
+    return { builders: [], source: "invalid" };
+  }
+  const saved = /** @type {{ projectDir?: unknown } | null} */ (parsed)?.projectDir;
+  // GAME_DIR first, as config.js resolves the project (an empty value is no project).
+  let dir = typeof saved === "string" ? saved : "";
+  if (env.GAME_DIR) dir = env.GAME_DIR;
+  if (!dir) return null;
+  const projectDir = path.resolve(root, dir);
+  try {
+    const { descriptor } = resolveProjectDomain({ frameworkDir: root, projectDir, env });
+    // Non-string entries are dropped rather than trusted into an audience.
+    const builders = descriptor.builders.filter((x) => typeof x === "string");
+    return { builders, source: "project" };
+  } catch {
+    return entryDomain(root, projectDir) ? { builders: [], source: "invalid" } : null;
+  }
 }
 
 /** The `domain.json` a domain NAME refers to, honouring renames — mirroring `resolvePackDir` in

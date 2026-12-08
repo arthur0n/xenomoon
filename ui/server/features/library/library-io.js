@@ -12,16 +12,17 @@ import {
   buildIndex,
   linkProblems,
 } from "../../../lib/records.js";
+import { domainPluginDirOf, frameworkPluginDir } from "../../core/project-domain.js";
 
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 
 /** The framework's library roots: plugin/library + every domain pack's plugin/library. */
 export function defaultRoots() {
-  const roots = [path.join(REPO, "plugin", "library")];
+  const roots = [path.join(frameworkPluginDir(REPO), "library")];
   const domains = path.join(REPO, "domains");
   if (existsSync(domains))
     for (const d of readdirSync(domains, { withFileTypes: true })) {
-      const lib = path.join(domains, d.name, "plugin", "library");
+      const lib = path.join(domainPluginDirOf(REPO, d.name), "library");
       if (d.isDirectory() && existsSync(lib)) roots.push(lib);
     }
   return roots;

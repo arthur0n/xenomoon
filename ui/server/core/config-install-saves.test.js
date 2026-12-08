@@ -135,3 +135,83 @@ for (const label of ["empty", "invalid"]) {
     });
   }
 }
+
+// One framework copy, projects of several domains: DOMAIN comes from the project's entry in the
+// copy's `projects` map (#146), never from the baked `domainDescriptor`. DOMAIN is computed once
+// per process, so each project is its own child process; one child per test at most.
+const DOMAIN_CHILD = `
+const cfg = await import(process.argv[3] + "/ui/server/core/config.js");
+console.log(JSON.stringify({ name: cfg.DOMAIN.name, engine: cfg.DOMAIN.engine.name }));
+`;
+
+/** A temp framework copy with domains `x` and `y` and the given `.xenomoon.json` text.
+ * @param {string} configText @returns {string} */
+function frameworkWith(configText) {
+  const root = mkdtempSync(path.join(tmpdir(), "xm-config-domain-"));
+  for (const rel of COPIED) {
+    mkdirSync(path.dirname(path.join(root, "ui", rel)), { recursive: true });
+    cpSync(path.join(SRC_UI, rel), path.join(root, "ui", rel));
+  }
+  for (const name of ["x", "y"]) {
+    mkdirSync(path.join(root, "domains", name), { recursive: true });
+    writeFileSync(
+      path.join(root, "domains", name, "domain.json"),
+      JSON.stringify({
+        name,
+        engine: { name: `engine-${name}`, projectFile: "package.json" },
+        inventory: { scenes: [], scripts: [".js"] },
+        plugin: `domains/${name}/plugin`,
+        orchestrator: `domains/${name}/orchestrator.md`,
+      }),
+    );
+  }
+  mkdirSync(path.join(root, "pa"));
+  mkdirSync(path.join(root, "pb"));
+  writeFileSync(path.join(root, ".xenomoon.json"), configText);
+  writeFileSync(path.join(root, "child.mjs"), DOMAIN_CHILD);
+  return root;
+}
+
+/** DOMAIN of a server process started for `project`. @param {string} root @param {string} project */
+function domainOf(root, project) {
+  const r = spawnSync(process.execPath, [path.join(root, "child.mjs"), project, root], {
+    encoding: "utf8",
+    env: { ...process.env, GAME_DIR: "", XENOMOON_DOMAIN: "" },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  return /** @type {{ name: string, engine: string }} */ (
+    parseJSON(r.stdout.trim().split("\n").pop() ?? "")
+  );
+}
+
+test("DOMAIN: two projects of two domains in one .xenomoon.json each get their own entry's domain", () => {
+  const root = frameworkWith(
+    JSON.stringify({
+      projects: {
+        a: { dir: "pa", domain: "x" },
+        b: { dir: "pb", domain: "y" },
+      },
+    }),
+  );
+  try {
+    assert.deepEqual(domainOf(root, path.join(root, "pa")), { name: "x", engine: "engine-x" });
+    assert.deepEqual(domainOf(root, path.join(root, "pb")), { name: "y", engine: "engine-y" });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("DOMAIN: a baked domainDescriptor naming another domain does not change a project that has an entry", () => {
+  const root = frameworkWith(
+    JSON.stringify({
+      domain: "y",
+      domainDescriptor: { name: "y", engine: { name: "engine-y", projectFile: "package.json" } },
+      projects: { a: { dir: "pa", domain: "x" } },
+    }),
+  );
+  try {
+    assert.deepEqual(domainOf(root, path.join(root, "pa")), { name: "x", engine: "engine-x" });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

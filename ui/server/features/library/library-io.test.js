@@ -109,3 +109,18 @@ ${body}`,
   assert.deepEqual(res.errors, []);
   assert.equal(res.records, 1);
 });
+
+test("defaultRoots: the framework library plus each domain pack's plugin/library that exists", async () => {
+  const { defaultRoots, REPO } = await import("./library-io.js");
+  const domains = path.join(REPO, "domains");
+  const packs = fs
+    .readdirSync(domains, { withFileTypes: true })
+    .filter(
+      (d) => d.isDirectory() && fs.existsSync(path.join(domains, d.name, "plugin", "library")),
+    )
+    .map((d) => path.join(domains, d.name, "plugin", "library"));
+  const roots = defaultRoots();
+  assert.equal(roots[0], path.join(REPO, "plugin", "library"));
+  assert.ok(packs.length > 0);
+  assert.deepEqual(roots.slice(1).sort(), packs.sort());
+});

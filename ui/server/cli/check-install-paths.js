@@ -1,15 +1,15 @@
-// Install-collision gate — a domain pack must never CLOBBER a trunk-tracked file.
+// Domain-pack shape gate. What it guards today (#146: a session reads `domains/<name>/plugin/` in
+// place and the installer copies nothing from a pack):
+//   - a renamed pack declares its old name in `formerNames` (clones bake the name),
+//   - a pack's plugin.json `name` is its folder name (capabilities namespace as `<name>:`),
+//   - no pack ships `commands/` (not a capability surface).
 //
-// `forge new --domain X` copies the pack's capability tree INTO plugin/ (install-capabilities.js).
-// Any pack file whose install target is a git-TRACKED path silently overwrites CORE content, and
-// the local edit then rides every later `git pull --ff-only --autostash` as a stash/pop hazard.
-// This bit twice for real: a trunk-tracked `library/sources/skill-sources.md` broke `xenomoon
-// update` in every bound clone, and webapp's `library/README.md` quietly replaced the CORE library
-// README (found 2026-08-15 by this check's first run).
-//
-// It models the REAL install surface, not a naive file walk — the two disagree, and the naive
-// version reports phantom collisions:
-//   - CAP_SUBDIRS (agents/skills/library) are copied WHOLESALE          -> collision if tracked
+// The rest of this file — the clobber, `.gitignore` and unsafe-name checks — models the OLD
+// install, which copied the pack's tree INTO plugin/ so a pack file could overwrite a tracked CORE
+// file (it bit twice: `library/sources/skill-sources.md` broke `xenomoon update`, and webapp's
+// `library/README.md` replaced the CORE README, found 2026-08-15). Nothing is copied any more, so
+// those three checks protect nothing at install time; they still run, over the old copy surface:
+//   - CAP_SUBDIRS (agents/skills/library) were copied WHOLESALE          -> collision if tracked
 //   - hooks/*.sh are copied file-by-file                                 -> collision if tracked
 //   - hooks.json is MERGED, never copied (mergeHooks)                    -> sanctioned, see below
 //   - library/<kind>/index.md is REBUILT from CORE + pack records         -> sanctioned, see below
@@ -27,7 +27,7 @@ import { frameworkPluginDir, domainPluginDirOf } from "../core/project-domain.js
 const FRAMEWORK_DIR = path.resolve(fileURLToPath(new URL(".", import.meta.url)), "..", "..", "..");
 const DOMAINS_DIR = path.join(FRAMEWORK_DIR, "domains");
 
-// Must mirror install-capabilities.js CAP_SUBDIRS.
+// The subtrees the old install copied wholesale (the copy left install-capabilities.js in #146).
 const CAP_SUBDIRS = ["agents", "skills", "library"];
 
 // Commands are not an install surface any more, and a pack that still ships them must FAIL rather
@@ -35,20 +35,20 @@ const CAP_SUBDIRS = ["agents", "skills", "library"];
 // would silently not exist, and nothing would say why. Refusing is the only honest answer.
 const FORBIDDEN_SUBDIRS = ["commands"];
 
-// Paths a pack may legitimately write even though CORE tracks them, because the installer MERGES
-// rather than overwrites. Keep this list tiny and justified — each entry is a file whose CORE
-// content survives an install.
+// Paths a pack could legitimately write under the old copy install even though CORE tracks them,
+// because that installer MERGED rather than overwrote. Each entry is a file whose CORE content
+// survived an install.
 const SANCTIONED_MERGE = new Set(["plugin/hooks/hooks.json"]);
-// A kind index is DERIVED: the installer keeps CORE's copy and regenerates it from CORE + pack
-// records after the copy (install-capabilities.js step 3c, checkRoots), so CORE's entries survive.
-// Exactly one directory between library/ and index.md — a deeper index.md or any RECORD file is
-// copied wholesale and still collides.
+// A kind index is DERIVED: the old install kept CORE's copy and regenerated it from CORE + pack
+// records after the copy, so CORE's entries survived. Exactly one directory between library/ and
+// index.md — a deeper index.md or any RECORD file was copied wholesale and still collides here.
 const KIND_INDEX = /^plugin\/library\/[^/]+\/index\.md$/;
 /** @param {string} target plugin-rooted path */
 const isSanctioned = (target) => SANCTIONED_MERGE.has(target) || KIND_INDEX.test(target);
 
-/** Mirrors install-capabilities.js UNSAFE_NAME — names that cannot be declared as install output
- * without changing what the manifest matches. */
+/** Names that the old install could not declare as install output without changing what the
+ * generated plugin/.gitignore manifest matches (the copy and its preflight left
+ * install-capabilities.js in #146; a pack file is no longer install output). */
 const UNSAFE_NAME = /[\n\r\0*?[\]!#\\]|^\s|\s$/;
 
 /** Every file under `dir`, relative to it. @param {string} dir @returns {string[]} */
@@ -156,9 +156,46 @@ if (unclaimedRenames.length) {
   process.exit(1);
 }
 
+// A pack's plugin name is its folder name (#146): the session loads `domains/<name>/plugin/` in
+// place and its capabilities namespace as `<name>:`, so a manifest naming it anything else would
+// put the pack's skills and agents under a name nothing else in the framework uses.
+/** @type {string[]} */
+const nameMismatches = [];
+if (existsSync(DOMAINS_DIR))
+  for (const d of readdirSync(DOMAINS_DIR, { withFileTypes: true })) {
+    if (!d.isDirectory()) continue;
+    const manifest = path.join(
+      domainPluginDirOf(FRAMEWORK_DIR, d.name),
+      ".claude-plugin",
+      "plugin.json",
+    );
+    if (!existsSync(manifest)) continue;
+    /** @type {unknown} */
+    let name;
+    try {
+      /** @type {unknown} */
+      const parsed = JSON.parse(readFileSync(manifest, "utf8"));
+      name = /** @type {{ name?: unknown } | null} */ (parsed)?.name;
+    } catch {
+      name = "(unreadable JSON)";
+    }
+    if (name !== d.name)
+      nameMismatches.push(
+        `    ${path.relative(FRAMEWORK_DIR, manifest)}\n      name is ${JSON.stringify(name)}, expected "${d.name}"`,
+      );
+  }
+if (nameMismatches.length) {
+  console.error(
+    `✗ install-paths: ${nameMismatches.length} pack plugin name(s) differ from the pack folder:`,
+  );
+  for (const m of nameMismatches) console.error(m);
+  console.error('  Set the plugin.json "name" to the folder name under domains/.');
+  process.exit(1);
+}
+
 /** @type {string[]} */
 const collisions = [];
-/** Tracked targets a pack writes that the installer merges. @type {Set<string>} */
+/** Tracked targets a pack wrote that the old installer merged. @type {Set<string>} */
 const sanctionedHits = new Set();
 /** Packs shipping a capability class that is no longer installable. @type {string[]} */
 const forbiddenDirs = [];
@@ -179,16 +216,15 @@ if (existsSync(DOMAINS_DIR))
     for (const rel of installTargets(packPlugin)) {
       // A pack may not ship a `.gitignore`. Copied into `plugin/`, it becomes LIVE git config for
       // that subtree, able to hide framework files that are not install output at all — the exact
-      // inverse of the install manifest's purpose. The installer throws on this; catching it here
-      // tells the pack AUTHOR at `npm run validate` time instead of at someone's install.
+      // inverse of the install manifest's purpose. (The old copy install threw on this; nothing
+      // copies a pack file since #146.)
       if (path.basename(rel) === ".gitignore") {
         ignoreFiles.push(`    domains/${d.name}/plugin/${rel}  (ships ignore semantics)`);
         continue;
       }
       // A path segment carrying gitignore syntax would become an extra RULE in the generated
       // install manifest (a newline splits an entry, `*` matches siblings, `!` re-includes), so
-      // install output could hide framework files it never wrote. The installer preflights the
-      // same condition; this tells the pack author first.
+      // install output could hide framework files it never wrote — under the old copy install.
       if (rel.split("/").some((seg) => UNSAFE_NAME.test(seg))) {
         ignoreFiles.push(`    domains/${d.name}/plugin/${rel}  (unsafe name)`);
         continue;

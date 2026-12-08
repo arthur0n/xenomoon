@@ -10,6 +10,7 @@ import {
   DOMAIN,
   FRAMEWORK_DIR,
   FRAMEWORK_PLUGIN_DIR,
+  DOMAIN_PLUGIN_DIR,
   hermesPublicConfig,
   codexPublicConfig,
   getOnboarded,
@@ -162,11 +163,13 @@ export function projectState(dir = PROJECT_DIR, installDir = FRAMEWORK_DIR) {
       }),
     scenes: walk(dir, DOMAIN.inventory.scenes, [], dir, ignore),
     scripts: walk(dir, DOMAIN.inventory.scripts, [], dir, ignore),
-    // Capabilities come from the xenomoon plugin (the framework source); a project may also
-    // carry its own unpromoted agents/skills in .claude/. Show both, plugin first.
+    // Capabilities come from the xenomoon plugin (the framework source) and the project's domain
+    // plugin (domains/<name>/plugin/; a missing folder yields nothing); a project may also carry
+    // its own unpromoted agents/skills in .claude/. Show all, framework first.
     agents: [
       ...collectAgents([
         path.join(FRAMEWORK_PLUGIN_DIR, "agents"),
+        path.join(DOMAIN_PLUGIN_DIR, "agents"),
         path.join(dir, ".claude", "agents"),
       ]),
       // Hermes and Codex are external workers behind mcp tools, not SDK agent .md files — so
@@ -184,6 +187,7 @@ export function projectState(dir = PROJECT_DIR, installDir = FRAMEWORK_DIR) {
     ],
     skills: collectSkills([
       path.join(FRAMEWORK_PLUGIN_DIR, "skills"),
+      path.join(DOMAIN_PLUGIN_DIR, "skills"),
       path.join(dir, ".claude", "skills"),
     ]),
     // External Hermes researcher config for the settings panel — key-free (hasKey only).

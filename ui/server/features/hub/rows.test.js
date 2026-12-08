@@ -182,6 +182,32 @@ test("a project entry without a domain takes the install's installed domain", ()
   );
 });
 
+test("with no root domain and no descriptor, each entry gives its own domain, none gives null", () => {
+  const files = new Map([
+    [REGISTRY, registryText({ "/tmp/install-a": null })],
+    [
+      FILE_A,
+      installText({
+        projects: {
+          alpha: { dir: "/tmp/project-a", port: 4001, domain: "webapp" },
+          beta: { dir: "/tmp/project-b", port: 4002, domain: "expoapp" },
+          gamma: { dir: "/tmp/project-c", port: 4003 },
+        },
+      }),
+    ],
+  ]);
+  const { rows, errors } = loaderOver(files).load();
+  assert.deepEqual(errors, []);
+  assert.deepEqual(
+    rows.map((r) => [r.name, r.domain]),
+    [
+      ["alpha", "webapp"],
+      ["beta", "expoapp"],
+      ["gamma", null],
+    ],
+  );
+});
+
 test("an install with zero projects, or no install file, gives no row and no error", () => {
   const files = new Map([
     [REGISTRY, registryText({ "/tmp/install-a": "/tmp/project-a", "/tmp/install-b": null })],

@@ -5,7 +5,7 @@
 import { lstatSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { isInstallDir } from "./install-registry.js";
-import { installedDomain, readInstallConfig } from "./project-entry.js";
+import { projectDomains, readInstallConfig } from "./project-entry.js";
 
 /** @typedef {{ dir: string, domain: string | null }} KnownInstall */
 /** What the folder a new install would take holds today.
@@ -57,13 +57,23 @@ export function installFolder(cwd, domain) {
   return path.resolve(cwd, `${domain}-xm`);
 }
 
-/** Each registered install with its installed domain. A dir that is gone or no longer an install
- * has domain null, and so does a half-finished one (installedDomain needs both config fields).
+/** The domain an install holds, or null: the domain of its first `projects` entry (an entry
+ * without one takes the root `domain` an older install wrote). An install with no project entry —
+ * fresh, or a first run that stopped half-way — holds none (#146: no descriptor is baked any more).
+ * @param {Record<string, unknown>} cfg @returns {string | null} */
+export function heldDomain(cfg) {
+  const p = cfg.projects;
+  const has = typeof p === "object" && p !== null && Object.keys(p).length > 0;
+  return has ? (projectDomains(cfg)[0] ?? null) : null;
+}
+
+/** Each registered install with its held domain (heldDomain). A dir that is gone or no longer an
+ * install has domain null, and so does a half-finished one (no project entry yet).
  * @param {string[]} dirs @returns {KnownInstall[]} */
 export function describeInstalls(dirs) {
   return dirs.map((dir) => ({
     dir,
-    domain: isInstallDir(dir) ? installedDomain(readInstallConfig(dir)) : null,
+    domain: isInstallDir(dir) ? heldDomain(readInstallConfig(dir)) : null,
   }));
 }
 
@@ -80,8 +90,7 @@ export function describeFolder(dir) {
   }
   try {
     if (!statSync(dir).isDirectory()) return { kind: "other" };
-    if (isInstallDir(dir))
-      return { kind: "install", domain: installedDomain(readInstallConfig(dir)) };
+    if (isInstallDir(dir)) return { kind: "install", domain: heldDomain(readInstallConfig(dir)) };
     return readdirSync(dir).length === 0 ? { kind: "empty" } : { kind: "other" };
   } catch (err) {
     return { kind: "unreadable", code: codeOf(err) };

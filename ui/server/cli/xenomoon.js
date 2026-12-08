@@ -177,14 +177,14 @@ switch (verb) {
   }
   case "update": {
     // ROOT's own copy, not `here`. install-capabilities resolves the framework it operates on from
-    // its OWN file location and ignores cwd, so running the CLI's copy re-applied the overlay in
-    // whichever install this linked `xenomoon` happens to live in — while the install named by
-    // --install got the pull and no overlay. It is also the copy the pull is about to update, so an
-    // update runs the NEW installer rather than the one shipped beside the CLI.
+    // its OWN file location and ignores cwd, so running the CLI's copy would refresh whichever
+    // install this linked `xenomoon` happens to live in — while the install named by --install got
+    // the pull. It is also the copy the pull is about to update, so an update runs the NEW
+    // installer rather than the one shipped beside the CLI.
     const installer = path.join(ROOT, "ui", "server", "cli", "install-capabilities.js");
-    // Checked BEFORE anything mutates. The overlay is not an optional last step — an install with
-    // updated code and stale pack files is the mismatch this verb exists to repair — so a target
-    // that cannot receive one must be refused while it is still untouched.
+    // Checked BEFORE anything mutates. The install step is not optional — it rewrites the
+    // per-machine generated files and migrates an old pack copy out of plugin/ (#146) — so a target
+    // that cannot run it must be refused while it is still untouched.
     if (!existsSync(installer)) {
       console.error(
         `xenomoon update: ${ROOT} does not look like a xenomoon install — no ui/server/cli/install-capabilities.js.\n` +
@@ -192,16 +192,16 @@ switch (verb) {
       );
       process.exit(1);
     }
-    // An installed clone is LEGITIMATELY dirty: the domain pack was copied over plugin/ at
-    // install (README/hooks overlays), and learnings accumulate locally. --autostash parks
-    // those changes around the pull and re-applies them (a pop conflict keeps the stash and
-    // says so). Then the pack overlay is RE-APPLIED from the (possibly updated) domains/
-    // tree — pack-owned files come back canonical even if the pop conflicted on them.
+    // An installed clone is LEGITIMATELY dirty: learnings accumulate locally (and an older
+    // install still has a pack copied over plugin/). --autostash parks those changes around the
+    // pull and re-applies them (a pop conflict keeps the stash and says so). Then the install step
+    // runs: generated files rewritten, an old pack copy migrated out of plugin/. Packs themselves
+    // are read in place from domains/, so the pull alone brings their new version.
     execFileSync("git", ["pull", "--ff-only", "--autostash"], { cwd: ROOT, stdio: "inherit" });
     execFileSync("npm", ["ci"], { cwd: ROOT, stdio: "inherit" });
     // Say exactly what state the install is in. "Update failed" after a successful pull and npm ci
-    // reads as "nothing happened", and a half-updated install — new code, stale pack files — is the
-    // one outcome nobody would go looking for.
+    // reads as "nothing happened", and a half-updated install — new code, stale generated files or
+    // an old pack copy still in plugin/ — is the one outcome nobody would go looking for.
     //
     // The two ways this fails need DIFFERENT recovery, which is why they are not one branch: when
     // the installer merely failed, running it again is the fix; when the pull took the file away,
@@ -209,8 +209,8 @@ switch (verb) {
     // the preflight for the very same reason.
     if (!existsSync(installer)) {
       console.error(
-        `xenomoon update: ${ROOT} was pulled and its dependencies installed, but ui/server/cli/install-capabilities.js is GONE from the tree after the pull — the pack overlay could NOT be applied.\n` +
-          `  The install has NEW framework code and STALE pack files, and re-running update will refuse for the same reason.\n` +
+        `xenomoon update: ${ROOT} was pulled and its dependencies installed, but ui/server/cli/install-capabilities.js is GONE from the tree after the pull — the install step could NOT run.\n` +
+          `  The install has NEW framework code and STALE generated files, and re-running update will refuse for the same reason.\n` +
           `  Find a revision that still carries it:\n` +
           `    git -C ${shq(ROOT)} log --oneline -- ui/server/cli/install-capabilities.js\n` +
           `  or reinstall the framework beside your project: xenomoon install`,
@@ -221,8 +221,8 @@ switch (verb) {
       execFileSync("node", [installer], { cwd: ROOT, stdio: "inherit" });
     } catch {
       console.error(
-        `xenomoon update: ${ROOT} was pulled and its dependencies installed, but re-applying the pack overlay FAILED.\n` +
-          `  The install has NEW framework code and STALE pack files. Re-run \`xenomoon update --install=${shq(ROOT)}\`, or apply the overlay directly:\n` +
+        `xenomoon update: ${ROOT} was pulled and its dependencies installed, but the install step FAILED.\n` +
+          `  The install has NEW framework code and STALE generated files. Re-run \`xenomoon update --install=${shq(ROOT)}\`, or run the install step directly:\n` +
           `    node ${shq(installer)}`,
       );
       process.exit(1);

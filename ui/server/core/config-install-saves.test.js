@@ -15,6 +15,7 @@ const COPIED = [
   "server/core/config.js",
   "server/core/domain-resolver.js",
   "server/core/project-domain.js",
+  "server/core/project-dir.js",
   "server/core/plugin-dirs.js",
   "server/cli/project-entry.js",
   "server/cli/validate-path.js",

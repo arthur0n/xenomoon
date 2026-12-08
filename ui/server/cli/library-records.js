@@ -9,7 +9,12 @@
 //        (--rejected "<text>" | --consequences "<text>" | --keep-sections)
 //   node ui/server/cli/library-records.js check
 //   node ui/server/cli/library-records.js migrate [root...]   (legacy records → the #73 standard)
-// Every command takes --root (default plugin/library; a project passes <project>/.claude/library).
+// Every command takes --root, the ONE place records are written (default plugin/library; a project
+// passes <project>/.claude/library). `search` also reads the project's domain library, read-only:
+// --domain-root, default env XENOMOON_DOMAIN_LIBRARY (config.js exports it to the session as
+// domains/<name>/plugin/library); "" reads none. Each hit names the root it came from. A command
+// that would write a domain record (or --root set to the domain library) is refused, exit 1: domain
+// records are changed in the framework repo, never from an install (#146).
 // amend/supersede log the note to <root>/<kind>/log.md (never the body) and refuse any record that
 // would fail the strict field + body check, so a legacy record must be migrated first.
 import { execFileSync } from "node:child_process";
@@ -36,6 +41,7 @@ const { values: opt, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     root: { type: "string" },
+    "domain-root": { type: "string" },
     title: { type: "string" },
     description: { type: "string" },
     tags: { type: "string" },
@@ -52,6 +58,9 @@ const { values: opt, positionals } = parseArgs({
   },
 });
 const root = path.resolve(opt.root ?? path.join(frameworkPluginDir(REPO), "library"));
+const domainOpt = opt["domain-root"] ?? process.env.XENOMOON_DOMAIN_LIBRARY ?? "";
+/** The domain library read beside --root, or null. Read-only: nothing here writes to it. */
+const domainRoot = domainOpt ? path.resolve(domainOpt) : null;
 /** Repo-relative when inside the framework, absolute otherwise. @param {string} f */
 const shown = (f) => (f.startsWith(REPO) ? path.relative(REPO, f) : f);
 const today = () => new Date().toISOString().slice(0, 10);
@@ -70,6 +79,26 @@ const csv = (s) =>
 function fail(msg) {
   console.error(`✗ ${msg}`);
   process.exit(1);
+}
+
+/**
+ * Refuse (exit 1, nothing written) a write that would land in the domain library.
+ * @param {string} target the record or library root that would be written
+ * @returns {never}
+ */
+function refuseDomainWrite(target) {
+  const name = /domains\/([^/]+)\/plugin\/library/.exec(target)?.[1] ?? "<name>";
+  return fail(
+    `${shown(target)} is in the domain library, which an install reads and never writes — ` +
+      `nothing written. Change a domain record in the framework repo: edit ` +
+      `domains/${name}/plugin/library/ there (or run this CLI there, outside a session, with ` +
+      `--root domains/${name}/plugin/library), then commit and push it.`,
+  );
+}
+
+/** Refuse when `base`, a library about to be written, is the domain library. @param {string} base */
+function guardWriteRoot(base) {
+  if (domainRoot && path.resolve(base) === domainRoot) refuseDomainWrite(base);
 }
 
 /**
@@ -126,6 +155,7 @@ function cmdNew() {
   if (!kind || !slug || !opt.description) fail("usage: new <kind> <slug> --description <verdict>");
   if (!KEBAB.test(slug)) fail(`slug \`${slug}\` must be kebab-case`);
   if (!KEBAB.test(kind)) fail(`kind \`${kind}\` must be kebab-case`);
+  guardWriteRoot(root);
   const status = opt.status ?? "draft";
   if (!RECORD_STATUSES.includes(/** @type {any} */ (status)))
     fail(`unknown status \`${status}\` (allowed: ${RECORD_STATUSES.join("|")})`);
@@ -153,11 +183,23 @@ function cmdNew() {
   console.log(`wrote ${shown(file)} (index regenerated)`);
 }
 
-/** `search` — filter records by tag / status / kind / text; meaning is the agent reading the lines. */
+/**
+ * `search` — filter records by tag / status / kind / text over --root and the domain library;
+ * meaning is the agent reading the lines. Each line starts with `[<root>]`, the library it is in.
+ */
 function cmdSearch() {
   const text = opt.text?.toLowerCase();
   let hits = 0;
-  for (const kd of readLibrary(root)) {
+  const roots = domainRoot && domainRoot !== root ? [root, domainRoot] : [root];
+  for (const base of roots) hits += searchRoot(base, text);
+  if (!hits) console.log("no records match");
+}
+
+/** Print the hits of one library root; returns their count.
+ * @param {string} base @param {string | undefined} text */
+function searchRoot(base, text) {
+  let hits = 0;
+  for (const kd of readLibrary(base)) {
     if (opt.kind && kd.kind !== opt.kind) continue;
     for (const r of kd.records) {
       if (opt.tag && !r.tags.includes(opt.tag)) continue;
@@ -169,10 +211,10 @@ function cmdSearch() {
       if (text && !hay.includes(text)) continue;
       hits += 1;
       const tags = r.tags.length ? ` [${r.tags.join(", ")}]` : "";
-      console.log(`${kd.kind}/${r.slug} (${r.status})${tags} — ${r.description}`);
+      console.log(`[${shown(base)}] ${kd.kind}/${r.slug} (${r.status})${tags} — ${r.description}`);
     }
   }
-  if (!hits) console.log("no records match");
+  return hits;
 }
 
 /**
@@ -184,7 +226,11 @@ function load(ref) {
   const [kind, slug] = parts;
   if (parts.length !== 2 || !kind || !slug || !KEBAB.test(kind) || !KEBAB.test(slug))
     fail(`\`${ref ?? ""}\` must be kind/slug in kebab-case`);
+  guardWriteRoot(root);
   const file = path.join(root, kind, `${slug}.md`);
+  const inDomain = domainRoot ? path.join(domainRoot, kind, `${slug}.md`) : null;
+  // load() serves only amend/supersede, which write what they load: a domain record is refused.
+  if (!existsSync(file) && inDomain && existsSync(inDomain)) refuseDomainWrite(inDomain);
   if (!existsSync(file)) fail(`${shown(file)} does not exist`);
   const text = readFileSync(file, "utf8");
   const data = parseFrontmatter(text).data ?? {};
@@ -365,6 +411,7 @@ function cmdMigrate() {
   let changed = 0;
   let total = 0;
   let folders = 0;
+  for (const base of roots) guardWriteRoot(base);
   for (const base of roots) {
     if (!existsSync(base)) continue;
     for (const e of readdirSync(base, { withFileTypes: true })) {

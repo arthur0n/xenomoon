@@ -24,7 +24,8 @@ import {
   PROJECT_LOCK_FILE,
   availableDomains,
 } from "../core/domain-resolver.js";
-import { installCapabilities } from "./install-capabilities.js";
+import { installCapabilities, migrationLine } from "./install-capabilities.js";
+import { heldDomain } from "./bootstrap-target.js";
 import {
   goLiveOrder,
   goLivePromptOpts,
@@ -55,8 +56,7 @@ import {
 import { validateProjectPath, canonicalPath } from "./validate-path.js";
 import { readProfiles } from "./profiles.js";
 import {
-  installedDomain,
-  domainRefusal,
+  laterProjectDomain,
   entryForDir,
   nameRefusal,
   portRefusal,
@@ -151,11 +151,12 @@ function refuse(msg) {
 }
 
 // ---- First project or a later one (#65) ----------------------------------------------------
-// One install per domain; a project is an entry of the `projects` map in .xenomoon.json. An
-// install whose domain is already installed (./project-entry.js installedDomain) only ADDS the
-// project: no pack copy, no re-bake, no install-level questions or root writes.
+// One framework copy serves projects of several domains (#146); a project is an entry of the
+// `projects` map in .xenomoon.json that names its own `domain`. An install that already has a
+// project entry (./bootstrap-target.js heldDomain) only ADDS the project: no install run, no
+// install-level questions or root writes.
 const installCfg = readInstallConfig(FRAMEWORK_DIR);
-const installed = installedDomain(installCfg);
+const installed = heldDomain(installCfg);
 const parsedMap = readProfiles(FRAMEWORK_DIR);
 if (!parsedMap.ok) refuse(`${path.join(FRAMEWORK_DIR, ".xenomoon.json")}: ${parsedMap.reason}`);
 const projectsMap = parsedMap.projects;
@@ -169,9 +170,12 @@ if (installed) {
       return domainFlag;
     }
   })();
-  const why = domainRefusal(installed, requested);
-  if (why) refuse(why);
-  domainFlag = installed;
+  // Another domain than the existing projects' is accepted; with no flag a listed project keeps
+  // its own, a new one takes the one domain the existing projects share.
+  const own = requested ?? listed?.entry.domain ?? null;
+  const later = laterProjectDomain(installCfg, own, availableDomains(FRAMEWORK_DIR));
+  if ("refuse" in later) refuse(later.refuse);
+  domainFlag = later.domain;
 }
 // The project path is validated here for every run, first or later, before the first write:
 // hard rows refuse, soft rows warn (--allow-nonlocal downgrades locality).
@@ -182,7 +186,9 @@ for (const p of pathProblems.filter((p) => !p.hard)) console.warn(`⚠ ${p.msg}`
 const hardPathProblems = pathProblems.filter((p) => p.hard).map((p) => p.msg);
 if (hardPathProblems.length) refuse(hardPathProblems.join("; "));
 if (installed)
-  console.log(`new: "${installed}" is already installed here — adding ${target} as a project.`);
+  console.log(
+    `new: this install already has projects — adding ${target} as a "${domainFlag}" project.`,
+  );
 // Project name — the folder name unless `--name` says otherwise; asked when interactive.
 let projectName = listed?.name ?? nameFlag ?? path.basename(target);
 if (listed) {
@@ -251,7 +257,7 @@ if (!domainName && rl) {
     availableDomains(FRAMEWORK_DIR),
   );
   const picked = await pickList(rl, {
-    title: "Domain for this project — the capability pack installed into `plugin/`.",
+    title: "Domain for this project — the capability pack it loads from `domains/<name>/plugin/`.",
     items: domainItems,
     note: detected
       ? [`Detected ${detected.id} from ${detected.why}.`]
@@ -440,13 +446,13 @@ domainName = resolvePackDir(domainName, FRAMEWORK_DIR);
 // Propagate to the spawned child steps so they resolve the same domain (they also read the lock).
 process.env.XENOMOON_DOMAIN = domainName;
 
-// The PICKER's core act: install this domain's capabilities into the framework's single `plugin/`
-// tree and bake its runtime descriptor into .xenomoon.json. After this the framework is one tree and
-// there is no "domain" at runtime — nothing under domains/ is read once the server is running.
-// A later project skips it: the domain is installed once per install (#65).
+// The framework-level install outputs (hooks/*.generated, learning scaffolds, their manifest) and
+// the migration of an old pack copy. Nothing is copied from the pack: a session reads
+// domains/<name>/plugin/ in place, and the domain is the project entry's own (step 2c, #146).
+// A later project skips it: the install outputs are written once per install (#65).
 if (!installed) {
-  const { copied } = installCapabilities(FRAMEWORK_DIR, domainName);
-  console.log(`new: installed "${domainName}" capabilities into plugin/ (${copied.join(", ")}).`);
+  const { migration } = installCapabilities(FRAMEWORK_DIR, domainName);
+  console.log(migrationLine(migration));
 }
 
 /** Run a child step, inheriting stdio so its output streams through. @param {string[]} args */
@@ -459,37 +465,37 @@ prepareProject({ target, domainName, DOMAIN, waysOfWorking, frameworkDir: FRAMEW
 // 2. There is no "project of the install" (#65): no root projectDir is written. The project is
 //    remembered in step 2c (the `projects` map) and the install registers itself in doctor (step 4).
 
-// 2b. A non-materialize domain writes no project lock, so the framework must remember the domain
-//     itself — persist it into .xenomoon.json beside the path (materialize domains rely on the
-//     committed project lock instead). First project only, like step 2.
+// 2b. The domain is remembered in the project's own entry (step 2c, #146), never at the root; the
+//     root `domain` an older install wrote stays readable as a fallback. First project only.
 //     The root port is ALWAYS written: an absent port is not "the default" — it is two installs
 //     silently resolving to the same one, and the server that starts first serving the other's UI.
 const rootPatch =
-  !installed && !DOMAIN.materializeIntoProject
-    ? { domain: domainName, port: Number(portAnswer) }
-    : null;
+  !installed && !DOMAIN.materializeIntoProject ? { port: Number(portAnswer) } : null;
 if (rootPatch && listed) {
   const why = mergeInstallConfig(FRAMEWORK_DIR, rootPatch);
   if (why) refuse(why);
 }
 
 // 2c. The project's entry in the install's `projects` map (#65) — the first project under the
-//     install's port, a later one under its own, written together with 2b's root fields. A listed
+//     install's port, a later one under its own, with its own domain (#146), written together
+//     with 2b's root port. A listed
 //     folder keeps its entry untouched. The write re-checks name and port against the file as
 //     it is now, so a run that took either meanwhile makes this one write nothing and exit 1.
 if (!listed) {
   const why = addProjectEntry(
     FRAMEWORK_DIR,
     projectName,
-    { dir: target, port: Number(portAnswer) },
+    { dir: target, port: Number(portAnswer), domain: domainName },
     { includeRoot, patch: rootPatch ?? {} },
   );
   if (why) refuse(why);
-  console.log(`new: project "${projectName}" → ${target} on port ${portAnswer} (projects map).`);
+  console.log(
+    `new: project "${projectName}" (${domainName}) → ${target} on port ${portAnswer} (projects map).`,
+  );
 }
 if (rootPatch) {
   const cfgFile = path.join(FRAMEWORK_DIR, ".xenomoon.json");
-  console.log(`new: bound domain "${domainName}" on port ${portAnswer} in ${cfgFile}.`);
+  console.log(`new: bound the install to port ${portAnswer} in ${cfgFile}.`);
 }
 
 // 3. Materialize the domain's per-project files: tools/ copied, library/ symlinked (if any).

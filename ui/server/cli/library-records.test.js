@@ -28,7 +28,9 @@ const lib = () => mkdtempSync(path.join(tmpdir(), "library-records-"));
  * @param {{ env?: NodeJS.ProcessEnv, cwd?: string, unset?: (k: string) => boolean }} [o]
  */
 function cli(root, args, o = {}) {
-  const env = { ...process.env, ...o.env };
+  // A session's domain library never leaks in from the shell running the tests.
+  /** @type {NodeJS.ProcessEnv} */
+  const env = { ...process.env, XENOMOON_DOMAIN_LIBRARY: "", ...o.env };
   for (const k of Object.keys(env)) if (o.unset?.(k)) delete env[k];
   const r = spawnSync("node", [CLI, ...args, "--root", root], {
     encoding: "utf8",
@@ -343,4 +345,63 @@ test("a reference outside kebab-case kind/slug is refused before anything is rea
   assert.equal(read(parent, "outside.md"), before);
   assert.equal(existsSync(path.join(parent, "log.md")), false);
   assert.equal(existsSync(path.join(root, "log.md")), false);
+});
+
+/** A framework library and a domain library (`<tmp>/domains/webapp/plugin/library`), one record each. */
+function twoLibraries() {
+  const root = lib();
+  const dom = path.join(lib(), "domains", "webapp", "plugin", "library");
+  mkdirSync(dom, { recursive: true });
+  mk(root, ["verdicts", "core-rule", "--description", "Core retries twice."]);
+  mk(dom, ["verdicts", "dom-rule", "--description", "Domain retries thrice."]);
+  return { root, dom, env: { XENOMOON_DOMAIN_LIBRARY: dom } };
+}
+
+test("#146: search reads --root and the domain library; each hit names the root it came from", () => {
+  const { root, dom, env } = twoLibraries();
+  const r = cli(root, ["search", "--text", "retries"], { env });
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, new RegExp(`^\\[${root}\\] verdicts/core-rule \\(draft\\) — Core`, "m"));
+  assert.match(r.out, new RegExp(`^\\[${dom}\\] verdicts/dom-rule \\(draft\\) — Domain`, "m"));
+  // --domain-root overrides the env; "" reads no domain library.
+  const none = cli(root, ["search", "--text", "retries", "--domain-root", ""], { env });
+  assert.doesNotMatch(none.out, /dom-rule/);
+  assert.match(none.out, /core-rule/);
+});
+
+test("#146: amend/supersede of a domain record is refused (exit 1), nothing written anywhere", () => {
+  const { root, dom, env } = twoLibraries();
+  const before = read(dom, "verdicts/dom-rule.md");
+  const amend = cli(root, ["amend", "verdicts/dom-rule", "--note", "n", "--keep-sections"], {
+    env,
+  });
+  assert.equal(amend.code, 1);
+  assert.match(amend.err, /domain library, which an install reads and never writes/);
+  assert.match(amend.err, /framework repo: edit domains\/webapp\/plugin\/library\//);
+  const sup = cli(
+    root,
+    ["supersede", "verdicts/dom-rule", "verdicts/core-rule", "--keep-sections"],
+    {
+      env,
+    },
+  );
+  assert.equal(sup.code, 1);
+  assert.match(sup.err, /never writes/);
+  assert.equal(read(dom, "verdicts/dom-rule.md"), before);
+  assert.equal(existsSync(path.join(dom, "verdicts", "log.md")), false);
+  assert.equal(existsSync(path.join(root, "verdicts", "log.md")), false);
+  assert.doesNotMatch(read(root, "verdicts/core-rule.md"), /supersedes/);
+});
+
+test("#146: --root set to the session's domain library is refused for new and migrate", () => {
+  const { dom, env } = twoLibraries();
+  const made = cli(dom, ["new", "verdicts", "x", "--description", "X.", "--by", "human:t"], {
+    env,
+  });
+  assert.equal(made.code, 1);
+  assert.match(made.err, /never writes/);
+  assert.equal(existsSync(path.join(dom, "verdicts", "x.md")), false);
+  const mig = cli(dom, ["migrate"], { env });
+  assert.equal(mig.code, 1);
+  assert.match(mig.err, /never writes/);
 });

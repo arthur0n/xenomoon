@@ -57,7 +57,7 @@ function fakeInstall(dir, cfg) {
   if (cfg) writeFileSync(path.join(dir, ".xenomoon.json"), JSON.stringify(cfg));
   return dir;
 }
-const WEBAPP = { domain: "webapp", domainDescriptor: { name: "webapp" } };
+const WEBAPP = { projects: { app: { dir: "/p", domain: "webapp" } } };
 
 test("one registered install of the domain → use it", () => {
   const installs = [
@@ -145,12 +145,18 @@ test("an unknown domain is refused before anything is cloned", () => {
 
 test("half-finished config and a vanished dir do not count as having the domain", () => {
   const root = mkdtempSync(path.join(tmpdir(), "xm-bt-"));
-  const half = fakeInstall(path.join(root, "half"), { domain: "webapp" }); // no descriptor
+  const half = fakeInstall(path.join(root, "half"), { domain: "webapp" }); // no project entry
   const full = fakeInstall(path.join(root, "full"), WEBAPP);
+  // An older install: the root domain, entries naming none — the root names them.
+  const old = fakeInstall(path.join(root, "old"), {
+    domain: "expoapp",
+    projects: { a: { dir: "/a" } },
+  });
   const gone = path.join(root, "gone");
-  assert.deepEqual(describeInstalls([half, full, gone]), [
+  assert.deepEqual(describeInstalls([half, full, old, gone]), [
     { dir: half, domain: null },
     { dir: full, domain: "webapp" },
+    { dir: old, domain: "expoapp" },
     { dir: gone, domain: null },
   ]);
   const installs = describeInstalls([half, gone]);

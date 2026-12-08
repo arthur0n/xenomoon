@@ -182,3 +182,19 @@ test("a named pack with no builders key has still answered — no cohort, decida
     source: "env",
   });
 });
+
+test("a server started with only a path argument gets that project's builders (#146)", () => {
+  const root = fixture({
+    config: (project) => ({ projects: { mine: { dir: project, domain: "web" } } }),
+    packs: { web: loadable({ builders: ["developer"] }) },
+  });
+  const project = path.join(root, "proj");
+  assert.deepEqual(resolveBuilders(root, {}, { argv: [project], cwd: "/" }), {
+    builders: ["developer"],
+    source: "project",
+  });
+  assert.deepEqual(resolveBuilders(root, {}, { argv: ["--allow=x", "proj"], cwd: root }), {
+    builders: ["developer"],
+    source: "project",
+  });
+});

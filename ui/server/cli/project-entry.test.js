@@ -11,8 +11,8 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
-  installedDomain,
-  domainRefusal,
+  laterProjectDomain,
+  projectDomains,
   entryForDir,
   nameRefusal,
   portRefusal,
@@ -27,22 +27,35 @@ import { parseJSON } from "../../lib/json.js";
 const INSTALL = "/installs/web";
 const projects = { shop: { dir: "/work/shop", port: 3117 }, blog: { dir: "../blog", port: 3118 } };
 
-test("installedDomain: baked descriptor + domain name = installed; either alone = fresh", () => {
-  assert.equal(
-    installedDomain({ domain: "webapp", domainDescriptor: { name: "webapp" } }),
+test("#146: projectDomains: each entry's own domain, else the root domain, no repeats", () => {
+  const projects = {
+    a: { dir: "/w/a", domain: "webapp" },
+    b: { dir: "/w/b" },
+    c: { dir: "/w/c", domain: "expoapp" },
+  };
+  assert.deepEqual(projectDomains({ domain: "coghatch", projects }), [
     "webapp",
-  );
-  assert.equal(installedDomain({ domainDescriptor: { name: "webapp" } }), null);
-  assert.equal(installedDomain({ domain: "webapp" }), null);
-  assert.equal(installedDomain({}), null);
+    "coghatch",
+    "expoapp",
+  ]);
+  assert.deepEqual(projectDomains({ projects }), ["webapp", "expoapp"]);
+  assert.deepEqual(projectDomains({ domain: "webapp" }), ["webapp"]);
+  assert.deepEqual(projectDomains({}), []);
 });
 
-test("domainRefusal: omitted or same domain passes; another domain names the installed one", () => {
-  assert.equal(domainRefusal("webapp", null), null);
-  assert.equal(domainRefusal("webapp", "webapp"), null);
-  const why = domainRefusal("webapp", "expoapp");
-  assert.match(why ?? "", /"webapp" domain installed/);
-  assert.match(why ?? "", /"expoapp" domain's own install/);
+test("#146: laterProjectDomain: a flag wins; no flag takes the one domain; several refuse", () => {
+  const avail = ["coghatch", "expoapp", "webapp"];
+  const one = { projects: { a: { dir: "/w/a", domain: "webapp" } } };
+  assert.deepEqual(laterProjectDomain(one, "expoapp", avail), { domain: "expoapp" });
+  assert.deepEqual(laterProjectDomain(one, null, avail), { domain: "webapp" });
+  assert.deepEqual(laterProjectDomain({ domain: "webapp", projects: {} }, null, avail), {
+    domain: "webapp",
+  });
+  const two = { projects: { ...one.projects, b: { dir: "/w/b", domain: "expoapp" } } };
+  const r = laterProjectDomain(two, null, avail);
+  assert.ok("refuse" in r, "several domains and no flag must refuse");
+  assert.match(r.refuse, /several domains \(webapp, expoapp\)/);
+  assert.match(r.refuse, /--domain <name> \(available: coghatch, expoapp, webapp\)/);
 });
 
 test("entryForDir: finds the entry by resolved dir, relative dirs against the install", () => {

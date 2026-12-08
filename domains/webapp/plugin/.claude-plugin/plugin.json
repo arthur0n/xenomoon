@@ -1,5 +1,5 @@
 {
-  "name": "xenomoon-webapp",
+  "name": "webapp",
   "description": "Web app domain package for React + Node.js. Ships an issue-driven, human-gated pipeline — the CORE flow of twelve steps, from Screening to Proof. Generic head start; learns each project's conventions on top.",
   "version": "0.1.0",
   "author": { "name": "Xenomoon Forge" }

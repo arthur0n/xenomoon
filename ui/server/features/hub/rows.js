@@ -8,7 +8,6 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { REGISTRY_FILE, isInstallDir, parseRegistry } from "../../cli/install-registry.js";
 import { projectsOf, readProfiles } from "../../cli/profiles.js";
-import { installedDomain } from "../../cli/project-entry.js";
 import { parseJSON } from "../../../lib/json.js";
 
 /** @typedef {import("../../cli/profiles.js").ProjectEntry} ProjectEntry */
@@ -83,11 +82,12 @@ function readFailure(err) {
   return String(e?.code ?? e?.message ?? err);
 }
 
-/** The domain an install file says is installed (one install carries one domain), or null.
- * @param {string} text @returns {string | null} */
+/** The root `domain` an older install file wrote (before #146 moved it onto project entries), or
+ * null — the fallback for an entry that names none. @param {string} text @returns {string | null} */
 function installDomain(text) {
   try {
-    return installedDomain(/** @type {Record<string, unknown>} */ (parseJSON(text)));
+    const d = /** @type {{ domain?: unknown }} */ (parseJSON(text)).domain;
+    return typeof d === "string" && d ? d : null;
   } catch {
     return null;
   }
@@ -177,7 +177,7 @@ export function makeRowLoader({
     );
     const goodText = good.text;
     if (typeof goodText !== "string") return [];
-    // A project entry names a domain only when it differs from the install's; else the install's.
+    // A project entry names its own domain (#146); an older entry without one takes the root's.
     const ofInstall = installDomain(goodText);
     return projectsOf(install, { readFile: () => goodText }).map((entry) => ({
       ...entry,

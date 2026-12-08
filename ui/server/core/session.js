@@ -32,7 +32,7 @@ import { resolveSessionSkills } from "../features/skills/skills.js";
 import { trackMessage, settleAllBackground } from "./session-stream-tracker.js";
 import { makeCallerQueue, makeCanUseTool } from "./session-permissions.js";
 import { handleClientMessage } from "./session-client-messages.js";
-import { resolveSessionPlugins } from "./session-plugins.js";
+import { resolveSessionPlugins, resolveSessionRoots } from "./session-plugins.js";
 import { browserExtraArgs } from "./session-browser.js";
 import { buildSessionEnv } from "./session-env.js";
 
@@ -51,6 +51,7 @@ import {
   getKimiConfig,
   PROJECT_DIR,
   FRAMEWORK_PLUGIN_DIR,
+  DOMAIN_PLUGIN_DIR,
   CODEX_PLUGIN_DIR,
   getCodexConfig,
   AUTO_ALLOW_TOOLS,
@@ -138,11 +139,12 @@ function runSession({
       } else {
         send({ type: "status", text: `session starting in ${PROJECT_DIR}` });
       }
-      // The xenomoon spine ALWAYS loads; the OPTIONAL Codex reviewer plugin is appended only
-      // when enabled AND vendored (see session-plugins.js — the one source of that gating).
+      // The framework plugin ALWAYS loads, then the domain plugin when its folder exists; the
+      // OPTIONAL Codex plugin only when enabled AND vendored (session-plugins.js owns the gating).
       const codexOn = getCodexConfig().enabled && existsSync(CODEX_PLUGIN_DIR);
       const plugins = resolveSessionPlugins({
         baseDir: FRAMEWORK_PLUGIN_DIR,
+        domainDir: DOMAIN_PLUGIN_DIR,
         codexEnabled: getCodexConfig().enabled,
         codexDir: CODEX_PLUGIN_DIR,
       });
@@ -168,11 +170,11 @@ function runSession({
             // subagent becomes delegable when the Codex plugin is on. skipMcpDiscovery inside:
             // the UI owns its MCP tools (below). Capabilities namespace as `xenomoon:`.
             plugins,
-            // The capability plugin (agents/skills/hooks) and its knowledge base (library/)
-            // live OUTSIDE the project cwd. Mount it as an extra working root so researcher
+            // The framework plugin (agents/skills/hooks, library/) and the domain plugin live
+            // OUTSIDE the project cwd. Mount each as an extra working root so researcher
             // agents can read it AND write new knowledge / promoted capabilities back into
             // the framework (the self-improvement loop). Gated by policy + hooks.
-            additionalDirectories: [FRAMEWORK_PLUGIN_DIR],
+            additionalDirectories: resolveSessionRoots(FRAMEWORK_PLUGIN_DIR, DOMAIN_PLUGIN_DIR),
             // Pick up the project's CLAUDE.md + any project-local .claude/ (project-specific
             // agents/skills the user hasn't promoted to the framework yet).
             settingSources: ["user", "project", "local"],

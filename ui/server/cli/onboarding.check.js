@@ -30,7 +30,12 @@ import { fileURLToPath } from "node:url";
 import { parseJSON } from "../../lib/json.js";
 import { readWaysOfWorking } from "../../lib/ways-of-working.js";
 import { loadDomain } from "../core/domain-resolver.js";
-import { frameworkPluginDir, domainPluginDirOf } from "../core/project-domain.js";
+import {
+  frameworkPluginDir,
+  domainPluginDirOf,
+  resolveProjectDomain,
+} from "../core/project-domain.js";
+import { resolveSessionPlugins } from "../core/session-plugins.js";
 import { KNOWLEDGE_PACK } from "./domain-pick.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url)); // ui/server/cli
@@ -197,11 +202,39 @@ try {
     assert.doesNotMatch(firstOut, /xenomoon (up|start)\b/, "no single-server start is offered");
   });
 
-  check("forge new binds the install to the webapp domain (framework .xenomoon.json)", () => {
-    const cfg = /** @type {{domain?: string}} */ (
+  // #146: the domain is the project's own, in its entry; the root names none.
+  check("forge new binds the project to the webapp domain in its own projects entry", () => {
+    const cfg = /** @type {{domain?: string, projects?: Record<string, {domain?: string}>}} */ (
       parseJSON(readFileSync(path.join(fw, ".xenomoon.json"), "utf8"))
     );
-    assert.equal(cfg.domain, "webapp", "framework .xenomoon.json domain must be webapp");
+    const entry = cfg.projects?.[path.basename(project)];
+    assert.equal(entry?.domain, "webapp", "the project's entry must name the webapp domain");
+    assert.ok(!Object.hasOwn(cfg, "domain"), "the install root must name no domain");
+  });
+
+  // #146: the install copies nothing from the pack into plugin/; a session reads it in place.
+  check("plugin/ holds no webapp pack file and the install bakes no descriptor", () => {
+    const plugin = frameworkPluginDir(fw);
+    const pack = domainPluginDirOf(fw, "webapp");
+    for (const rel of ["skills/webapp-uat", "skills/domain-conventions", "orchestrator.md"])
+      assert.ok(!existsSync(path.join(plugin, rel)), `plugin/${rel} must not be copied in`);
+    assert.ok(existsSync(path.join(plugin, "hooks", "framework-root.generated")));
+    const cfg = /** @type {object} */ (
+      parseJSON(readFileSync(path.join(fw, ".xenomoon.json"), "utf8"))
+    );
+    assert.ok(!Object.hasOwn(cfg, "domainDescriptor"), "no domainDescriptor is baked");
+    const d = resolveProjectDomain({ frameworkDir: fw, projectDir: project, env: {} });
+    const plugins = resolveSessionPlugins({
+      baseDir: d.frameworkPluginDir,
+      domainDir: d.domainPluginDir,
+      codexEnabled: false,
+      codexDir: path.join(fw, "none"),
+    }).map((p) => p.path);
+    assert.deepEqual(plugins, [plugin, pack], "the session loads plugin/ and the webapp pack");
+    const seen = plugins.filter((p) =>
+      existsSync(path.join(p, "skills", "webapp-uat", "SKILL.md")),
+    );
+    assert.deepEqual(seen, [pack], "the webapp skills are seen through domains/webapp/plugin only");
   });
 
   check("the project stays PURE — webapp copies no framework code in", () => {
@@ -286,23 +319,19 @@ try {
     },
   );
 
-  check(
-    "the install's .xenomoon.json carries no onboarded/policy/branchModel, keeps domain+port",
-    () => {
-      const cfg = /** @type {Record<string, unknown>} */ (
-        parseJSON(readFileSync(path.join(fw, ".xenomoon.json"), "utf8"))
-      );
-      for (const k of ["onboarded", "policy", "branchModel"])
-        assert.ok(!Object.hasOwn(cfg, k), `framework .xenomoon.json must not hold "${k}"`);
-      assert.equal(cfg.domain, "webapp", "domain must stay");
-      assert.equal(typeof cfg.port, "number", "port must stay");
-    },
-  );
+  check("the install's .xenomoon.json carries no onboarded/policy/branchModel, keeps port", () => {
+    const cfg = /** @type {Record<string, unknown>} */ (
+      parseJSON(readFileSync(path.join(fw, ".xenomoon.json"), "utf8"))
+    );
+    for (const k of ["onboarded", "policy", "branchModel"])
+      assert.ok(!Object.hasOwn(cfg, k), `framework .xenomoon.json must not hold "${k}"`);
+    assert.equal(typeof cfg.port, "number", "port must stay");
+  });
 
   // #65: one install, many projects — each is an entry of the `projects` map in .xenomoon.json.
   const cfgFile = path.join(fw, ".xenomoon.json");
   /** @typedef {{ domain?: string, port?: number, projectDir?: string,
-   *   projects?: Record<string, { dir: string, port?: number }> }} InstallCfg */
+   *   projects?: Record<string, { dir: string, port?: number, domain?: string }> }} InstallCfg */
   const readCfg = () => /** @type {InstallCfg} */ (parseJSON(readFileSync(cfgFile, "utf8")));
   const first = readCfg();
 
@@ -310,7 +339,11 @@ try {
     "the first project lands in the projects map only: no root projectDir, install port",
     () => {
       assert.deepEqual(first.projects, {
-        [path.basename(project)]: { dir: realpathSync(project), port: first.port },
+        [path.basename(project)]: {
+          dir: realpathSync(project),
+          port: first.port,
+          domain: "webapp",
+        },
       });
       assert.ok(!Object.hasOwn(first, "projectDir"), "the install must have NO root projectDir");
     },
@@ -322,17 +355,18 @@ try {
     path.join(second, "package.json"),
     JSON.stringify({ name: "second-fixture" }) + "\n",
   );
-  const secondOut = execFileSync(
-    "node",
-    [path.join(fw, "ui", "server", "cli", "new.js"), second, "--domain", "webapp"],
-    { encoding: "utf8", stdio: "pipe" },
-  );
+  // No --domain: a later project takes the one domain the existing projects share (#146).
+  const secondOut = execFileSync("node", [path.join(fw, "ui", "server", "cli", "new.js"), second], {
+    encoding: "utf8",
+    stdio: "pipe",
+  });
 
   check("a later project is added with its own port, fully prepared, install untouched", () => {
     const cfg = readCfg();
     const entry = cfg.projects?.[path.basename(second)];
     assert.equal(entry?.dir, realpathSync(second), "the second project must be in the map");
     assert.equal(typeof entry?.port, "number", "the second project must get a port");
+    assert.equal(entry?.domain, "webapp", "no --domain: the existing projects' one domain");
     assert.notEqual(entry?.port, first.port, "the second project must get a DIFFERENT port");
     assert.equal(cfg.domain, first.domain, "the install's domain must not change");
     assert.equal(cfg.port, first.port, "the install's root port must not change");
@@ -364,7 +398,8 @@ try {
     assert.equal(s.onboarded, false, "the second project must be seeded not onboarded");
   });
 
-  check("a project of another domain is refused before any write", () => {
+  // #146: one framework copy serves projects of several domains.
+  check("a project of another domain is accepted, with its own domain, others unchanged", () => {
     /** Sorted relative path + size of every file under plugin/{agents,skills}. @returns {string} */
     const fingerprint = () =>
       ["agents", "skills"]
@@ -379,27 +414,38 @@ try {
         })
         .sort()
         .join("\n");
-    const bytesBefore = readFileSync(cfgFile);
+    const before = readCfg();
     const pluginBefore = fingerprint();
     const third = path.join(work, "mobile");
     mkdirSync(third, { recursive: true });
-    let status = 0;
-    let stderr = "";
-    try {
-      execFileSync(
-        "node",
-        [path.join(fw, "ui", "server", "cli", "new.js"), third, "--domain", "expoapp"],
-        { stdio: "pipe" },
-      );
-    } catch (e) {
-      const err = /** @type {{ status?: number, stderr?: Buffer }} */ (e);
-      status = err.status ?? 1;
-      stderr = String(err.stderr ?? "");
-    }
-    assert.notEqual(status, 0, "another domain must exit non-zero");
-    assert.match(stderr, /"webapp" domain installed/, "the refusal must name the installed domain");
-    assert.ok(readFileSync(cfgFile).equals(bytesBefore), ".xenomoon.json must be byte-identical");
+    writeFileSync(path.join(third, "package.json"), JSON.stringify({ name: "mobile" }) + "\n");
+    execFileSync(
+      "node",
+      [path.join(fw, "ui", "server", "cli", "new.js"), third, "--domain", "expoapp"],
+      { stdio: "pipe" },
+    );
+    const cfg = readCfg();
+    const entry = cfg.projects?.[path.basename(third)];
+    assert.equal(entry?.dir, realpathSync(third), "the expoapp project must be in the map");
+    assert.equal(entry?.domain, "expoapp", "its entry must carry its own domain");
+    for (const name of Object.keys(before.projects ?? {}))
+      assert.deepEqual(cfg.projects?.[name], before.projects?.[name], `${name} entry unchanged`);
+    assert.equal(cfg.port, before.port, "the install's root port must not change");
+    assert.ok(!Object.hasOwn(cfg, "domain"), "the install root must name no domain");
     assert.equal(fingerprint(), pluginBefore, "plugin/ must be unchanged");
+  });
+
+  check("with projects of several domains, no --domain is refused before any write", () => {
+    const bytesBefore = readFileSync(cfgFile);
+    const fourth = path.join(work, "unsure");
+    const r = spawnSync("node", [path.join(fw, "ui", "server", "cli", "new.js"), fourth], {
+      encoding: "utf8",
+    });
+    assert.equal(r.status, 1, "no --domain with several domains must exit 1");
+    assert.match(r.stderr, /pass --domain <name>/, "the refusal must name --domain");
+    assert.match(r.stderr, /available: [^)]*expoapp[^)]*webapp/, "and the available domains");
+    assert.ok(readFileSync(cfgFile).equals(bytesBefore), ".xenomoon.json must be byte-identical");
+    assert.ok(!existsSync(fourth), "the project folder must not be created");
   });
 
   console.log(`\nonboarding: ${passed} checks passed.`);

@@ -8,7 +8,8 @@ description: Search library records by tag, status, kind or a word, with no data
 # Search records
 
 `REC` is `node "$XENOMOON_LIBRARY/../../ui/server/cli/library-records.js"`; add
-`--root <project>/.claude/library` to search a project library.
+`--root <project>/.claude/library` to search a project library. `search` also reads this
+project's domain library (`$XENOMOON_DOMAIN_LIBRARY`, read-only); `--domain-root ""` skips it.
 
 1. **Filter mechanically** — `search` (fields: `plugin/docs/library-record-standard.md`), any mix of filters, each narrows. For a plain list, read the generated `<kind>/index.md`:
 
@@ -17,7 +18,8 @@ description: Search library records by tag, status, kind or a word, with no data
    $REC search --kind verdicts --text retries
    ```
 
-   One line per hit: `kind/slug (status) [tags] — description`.
+   One line per hit: `[<library>] kind/slug (status) [tags] — description`; `<library>` is the
+   root the record lives in (framework, project or domain library).
 
 2. **Judge meaning yourself** — read the descriptions; open only the records whose verdict
    bears on the question. A `deprecated` hit is history: follow the record that supersedes it

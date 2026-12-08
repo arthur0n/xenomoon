@@ -16,6 +16,7 @@ import {
 } from "../../lib/project-settings.js";
 import { readWaysOfWorking, sessionText } from "../../lib/ways-of-working.js";
 import { resolveProjectDomain } from "./project-domain.js";
+import { projectDirFrom } from "./project-dir.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 /** The ui/ directory (this file lives in ui/server/core/). */
@@ -70,22 +71,12 @@ const SAVED = (() => {
 
 /** Where this server process reads its project from. The framework is
  * independent of the project: it points at this folder in place and never
- * vendors or tracks it. Resolution order (first hit wins):
- *   1. a path argument:        `npm start /path/to/project` (how the hub and `xenomoon up` start one)
- *   2. the GAME_DIR env var
- *   3. the saved path:         a root `projectDir` in `.xenomoon.json`, which only an old install
- *                              still carries; it is read as a fallback and never written
- *   4. default sibling:        `../project` (next to the framework folder)
- */
-function resolveProjectDir() {
-  const argPath = args.find((a) => !a.startsWith("--"));
-  if (argPath) return path.resolve(argPath);
-  if (process.env.GAME_DIR) return path.resolve(process.env.GAME_DIR);
-  if (SAVED.projectDir) return path.resolve(SAVED.projectDir);
-  return path.resolve(FRAMEWORK_DIR, "..", "project");
-}
-
-export const PROJECT_DIR = resolveProjectDir();
+ * vendors or tracks it. The path argument, GAME_DIR, then an old install's root `projectDir`
+ * (./project-dir.js, the rule the skill registry shares); with none, the default sibling
+ * `../project` (next to the framework folder). */
+export const PROJECT_DIR =
+  projectDirFrom({ argv: args, env: process.env, saved: SAVED.projectDir, cwd: process.cwd() }) ??
+  path.resolve(FRAMEWORK_DIR, "..", "project");
 
 const PROJECT_DOMAIN = resolveProjectDomain({
   frameworkDir: FRAMEWORK_DIR,
@@ -152,6 +143,9 @@ process.env.XENOMOON_PLUGIN = FRAMEWORK_PLUGIN_DIR;
 export const LOG_DIR = projectLogDir(PROJECT_DIR);
 process.env.XENOMOON_LOG_DIR = LOG_DIR;
 process.env.XENOMOON_LIBRARY = path.join(FRAMEWORK_PLUGIN_DIR, "library");
+// This project's domain library, read in place (#146): the records CLI searches it beside
+// XENOMOON_LIBRARY and refuses to write it.
+process.env.XENOMOON_DOMAIN_LIBRARY = path.join(DOMAIN_PLUGIN_DIR, "library");
 // The external shared-asset library (see ASSET_LIBRARY). Exported so the spawned session,
 // its agents (asset-advisor reads/verifies the sourced file here) and validate.sh can locate
 // it regardless of cwd; the project reaches the same bytes via the x-shared-assets symlink.
@@ -506,21 +500,18 @@ export const EFFORT = /** @type {import("@anthropic-ai/claude-agent-sdk").Effort
 );
 // The orchestrator prompt is TWO layers: the domain-agnostic spine (`ui/orchestrator-spine.md`,
 // ships with the framework — dispatch/tasks/background/asking doctrine every domain shares) plus
-// the installed domain block in the capability tree at `plugin/orchestrator.md` (the domain picker
-// installed it there; routing table + pipeline only). Keeping the spine framework-side means a
-// doctrine fix reaches every clone on `git pull` — no reinstall — and a pack can never ship
-// without the spine (the failure mode: a lean pack orchestrator drops the shared doctrine and the
-// session loses task/background/serial discipline). Read PER CALL (session start) — like
-// getHermesConfig — so edits take effect on the NEXT SESSION without a server restart. The
-// fallback to the live `domains/<name>/orchestrator.md` covers a clone installed before the
-// picker copied it (migration).
+// THIS project's domain block, `domains/<name>/orchestrator.md` (`DOMAIN.orchestrator`; routing
+// table + pipeline only). One framework copy serves projects of several domains (#146), so the
+// block is the project's own pack's, never `plugin/orchestrator.md`. Keeping the spine
+// framework-side means a doctrine fix reaches every clone on `git pull` — no reinstall — and a
+// pack can never ship without the spine (the failure mode: a lean pack orchestrator drops the
+// shared doctrine and the session loses task/background/serial discipline). Read PER CALL
+// (session start) — like getHermesConfig — so edits take effect on the NEXT SESSION without a
+// server restart.
 /** @returns {string} */
 export function getOrchestratorPrompt() {
   const spine = readFileSync(path.join(UI_DIR, "orchestrator-spine.md"), "utf8");
-  const installed = path.join(FRAMEWORK_PLUGIN_DIR, "orchestrator.md");
-  const domain = existsSync(installed)
-    ? readFileSync(installed, "utf8")
-    : readFileSync(path.join(FRAMEWORK_DIR, DOMAIN.orchestrator), "utf8");
+  const domain = readFileSync(path.join(FRAMEWORK_DIR, DOMAIN.orchestrator), "utf8");
   return spine + "\n\n" + domain;
 }
 /** @returns {string} */

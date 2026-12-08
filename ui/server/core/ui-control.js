@@ -37,6 +37,7 @@ import {
   GENERIC_SUBAGENT_TYPES,
   FRAMEWORK_DIR,
   FRAMEWORK_PLUGIN_DIR,
+  DOMAIN_PLUGIN_DIR,
   PROJECT_DIR,
   ISSUEKIT,
   getActionPolicy,
@@ -97,18 +98,23 @@ async function gateImageRead({ session, waitFor, log, toolName, input, agent }) 
 // instruction layer kept losing to the model's generic priors, so the affordance
 // is removed instead of pleaded with. Sub-agents (agent !== "main") pass through.
 
-/** The installed agent roster (plugin/agents/*.md basenames), cached per process.
+/** The installed agent roster (agents/*.md basenames of the framework plugin, then of the
+ * project's domain plugin; a missing folder adds nothing), cached per process.
  * @returns {string[]} */
 let _roster = /** @type {string[] | null} */ (null);
 function pipelineRoster() {
   if (_roster) return _roster;
-  try {
-    _roster = readdirSync(join(FRAMEWORK_PLUGIN_DIR, "agents"))
-      .filter((f) => f.endsWith(".md"))
-      .map((f) => f.slice(0, -3));
-  } catch {
-    _roster = [];
+  /** @type {Set<string>} */
+  const names = new Set();
+  for (const dir of [FRAMEWORK_PLUGIN_DIR, DOMAIN_PLUGIN_DIR]) {
+    try {
+      for (const f of readdirSync(join(dir, "agents")))
+        if (f.endsWith(".md")) names.add(f.slice(0, -3));
+    } catch {
+      /* no agents folder in this plugin */
+    }
   }
+  _roster = [...names];
   return _roster;
 }
 

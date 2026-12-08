@@ -13,6 +13,7 @@ import {
   PROJECT_DIR,
   FRAMEWORK_DIR,
   FRAMEWORK_PLUGIN_DIR,
+  DOMAIN_PLUGIN_DIR,
   ENGINE,
   ENGINE_LABEL,
   DOMAIN,
@@ -202,8 +203,14 @@ function assetLibraryLinked() {
 // Bring the project's generated files up to date (tools copied, library linked), then check.
 prepareGame(PROJECT_DIR);
 
-const pluginAgents = countFiles(path.join(FRAMEWORK_PLUGIN_DIR, "agents"), ".md");
-const pluginSkills = countDirs(path.join(FRAMEWORK_PLUGIN_DIR, "skills"));
+// The framework plugin and the project's domain plugin (read in place, #146) together: a pack's
+// capabilities are no longer copied into the framework plugin.
+const pluginAgents = [FRAMEWORK_PLUGIN_DIR, DOMAIN_PLUGIN_DIR]
+  .map((d) => countFiles(path.join(d, "agents"), ".md"))
+  .reduce((a, b) => a + b, 0);
+const pluginSkills = [FRAMEWORK_PLUGIN_DIR, DOMAIN_PLUGIN_DIR]
+  .map((d) => countDirs(path.join(d, "skills")))
+  .reduce((a, b) => a + b, 0);
 
 // Learning scaffolds: heal-on-doctor — creates <plugin>/{skills,library}/ + kind indexes when
 // absent (any domain), so XENOMOON_LIBRARY always resolves and promotions have a destination.

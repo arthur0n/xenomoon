@@ -112,3 +112,19 @@ test("the same untracked plugin/ path matched by a .gitignore is install output,
   );
   assert.equal(r.code, 0, r.err);
 });
+
+test("a pack whose plugin.json name differs from its folder is refused with the file and expected name", () => {
+  const r = run("name-mismatch", {
+    "domains/p/plugin/.claude-plugin/plugin.json": '{ "name": "xenomoon-p" }\n',
+  });
+  assert.equal(r.code, 1);
+  assert.match(r.err, /domains\/p\/plugin\/\.claude-plugin\/plugin\.json/);
+  assert.match(r.err, /name is "xenomoon-p", expected "p"/);
+});
+
+test("a pack whose plugin.json name is its folder name passes", () => {
+  const r = run("name-match", {
+    "domains/p/plugin/.claude-plugin/plugin.json": '{ "name": "p" }\n',
+  });
+  assert.equal(r.code, 0, r.err);
+});

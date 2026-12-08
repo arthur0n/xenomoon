@@ -14,24 +14,33 @@ import { MAX_PORT, isPort } from "./profiles.js";
 
 /** @typedef {import("./profiles.js").Profile} Profile */
 
-/** The domain this install already has installed, or null on a fresh install. The durable
- * evidence is the pair new.js leaves behind: the descriptor baked by installCapabilities
- * (`domainDescriptor`) and the domain name written in step 2b (`domain`). Either one alone is
- * a run that stopped half-way, which is treated as fresh so the next run completes it.
- * @param {Record<string, unknown>} cfg @returns {string | null} */
-export function installedDomain(cfg) {
-  const baked = typeof cfg.domainDescriptor === "object" && cfg.domainDescriptor !== null;
-  return baked && typeof cfg.domain === "string" && cfg.domain ? cfg.domain : null;
+/** The domain each existing project of the install names, in map order, without repeats: an
+ * entry's own `domain` (#146), else the root `domain` an older install wrote as a fallback. With
+ * no entry yet, the root `domain` alone (an install whose first run stopped before its entry).
+ * @param {Record<string, unknown>} cfg @returns {string[]} */
+export function projectDomains(cfg) {
+  const root = typeof cfg.domain === "string" && cfg.domain ? cfg.domain : null;
+  const entries = Object.values(projectsOf(cfg));
+  const named = entries.length
+    ? entries.map((e) => (typeof e?.domain === "string" && e.domain ? e.domain : root))
+    : [root];
+  return [...new Set(named.filter((d) => d !== null))];
 }
 
-/** Why a later project may not use `requested` (already canonical), or null when it may.
- * @param {string} installed @param {string | null} requested @returns {string | null} */
-export function domainRefusal(installed, requested) {
-  if (!requested || requested === installed) return null;
-  return (
-    `this install has the "${installed}" domain installed; a "${requested}" project needs ` +
-    `the "${requested}" domain's own install (one framework install per domain).`
-  );
+/** The domain of a later project: `requested` (already canonical) when given, any domain the
+ * copy has or not; with no flag, the one domain every existing project names. Projects of
+ * several domains and no flag is refused, naming `--domain <name>` and the available domains.
+ * @param {Record<string, unknown>} cfg @param {string | null} requested
+ * @param {string[]} available @returns {{ domain: string } | { refuse: string }} */
+export function laterProjectDomain(cfg, requested, available) {
+  if (requested) return { domain: requested };
+  const held = projectDomains(cfg);
+  if (held.length === 1 && held[0]) return { domain: held[0] };
+  return {
+    refuse:
+      `this install holds projects of several domains (${held.join(", ")}); pass ` +
+      `--domain <name> (available: ${available.join(", ")}).`,
+  };
 }
 
 /** The map entry whose dir is the folder `dir`, or null. Both sides are compared as REAL
@@ -133,7 +142,7 @@ export function mergeInstallConfig(installDir, patch) {
 }
 
 /** Add one entry to the install's `projects` map, keeping every other entry and field; `patch`
- * (the first run's root domain + port) lands in the same write. Ownership is checked inside the
+ * (the first run's root port) lands in the same write. Ownership is checked inside the
  * update, on the file as it is read for this write: a name another run gave to a different
  * folder, or a port another run took since validation, writes nothing and returns the refusal;
  * so does a file that cannot be read (null = written). Without a cross-process lock a window

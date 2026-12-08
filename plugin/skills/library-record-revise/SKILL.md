@@ -9,6 +9,8 @@ description: Change a decision record that already exists — amend it (same rec
 
 `REC` is `node "$XENOMOON_LIBRARY/../../ui/server/cli/library-records.js"`; add
 `--root <project>/.claude/library` for a project library. Records are named `kind/slug`.
+A record that `search` shows from the domain library (`domains/<name>/plugin/library`) is
+read-only here: `amend` and `supersede` refuse it (exit 1). It is changed in the framework repo.
 
 ## Pick one
 

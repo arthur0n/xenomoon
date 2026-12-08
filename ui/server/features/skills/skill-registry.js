@@ -12,6 +12,7 @@ import {
   frameworkPluginDir,
   resolveProjectDomain,
 } from "../../core/project-domain.js";
+import { projectDirFrom } from "../../core/project-dir.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)); // ui/server/features/skills
 const ROOT = path.join(HERE, "..", "..", "..", "..");
@@ -35,7 +36,8 @@ export const ORCH = "@orchestrator";
  * of its own: each pack declares its cohort in its `domain.json`.
  *
  * The project's domain wins (./project-domain.js: its `projects` entry, else its lock, …); the
- * project is env GAME_DIR, else the `projectDir` in `.xenomoon.json`, as config.js finds it. The
+ * project is found by core/project-dir.js, the rule config.js uses: the process's path argument,
+ * env GAME_DIR, else an old install's root `projectDir` in `.xenomoon.json`. The
  * baked `domainDescriptor` is not read. Failing that, an explicitly named domain is read from the catalog: a
  * clean clone has no binding, which is how CI runs this gate, and CI pins XENOMOON_DOMAIN for
  * exactly that reason ("the gate pins one explicitly"). config.js already honoured that env var;
@@ -46,8 +48,10 @@ export const ORCH = "@orchestrator";
  * and this module must stay loadable under `npm run validate`. Taking root and env as arguments also
  * makes the resolution testable against a fixture instead of only the real tree.
  * @param {string} root @param {Record<string, string | undefined>} env
+ * @param {{ argv?: string[], cwd?: string }} [proc] the process's arguments (after the script)
+ *   and its working folder, as config.js reads them; none = no path argument, `root`
  * @returns {{ builders: string[], source: BuildersSource }} */
-export function resolveBuilders(root, env) {
+export function resolveBuilders(root, env, proc = {}) {
   /** @param {unknown} d */
   const list = (d) => (Array.isArray(d) ? d.filter((x) => typeof x === "string") : []);
   /** Read one descriptor. A file that EXISTS but cannot be read is `invalid`, never absent: it was
@@ -67,7 +71,7 @@ export function resolveBuilders(root, env) {
     }
   };
 
-  const project = projectBuilders(root, env);
+  const project = projectBuilders(root, env, proc);
   if (project) return project;
 
   // An env request is EXPLICIT. A typo or a stale CI setting must not read as "no domain selected" —
@@ -95,8 +99,9 @@ export function resolveBuilders(root, env) {
  * naming a domain that cannot be loaded, is `invalid`: an explicit choice, broken, is never
  * "no domain".
  * @param {string} root @param {Record<string, string | undefined>} env
+ * @param {{ argv?: string[], cwd?: string }} proc
  * @returns {{ builders: string[], source: BuildersSource } | null} */
-function projectBuilders(root, env) {
+function projectBuilders(root, env, proc) {
   const file = path.join(root, ".xenomoon.json");
   /** @type {unknown} */
   let parsed = null;
@@ -105,12 +110,13 @@ function projectBuilders(root, env) {
   } catch {
     return { builders: [], source: "invalid" };
   }
-  const saved = /** @type {{ projectDir?: unknown } | null} */ (parsed)?.projectDir;
-  // GAME_DIR first, as config.js resolves the project (an empty value is no project).
-  let dir = typeof saved === "string" ? saved : "";
-  if (env.GAME_DIR) dir = env.GAME_DIR;
-  if (!dir) return null;
-  const projectDir = path.resolve(root, dir);
+  const projectDir = projectDirFrom({
+    argv: proc.argv ?? [],
+    env,
+    saved: /** @type {{ projectDir?: unknown } | null} */ (parsed)?.projectDir,
+    cwd: proc.cwd ?? root,
+  });
+  if (!projectDir) return null;
   try {
     const { descriptor } = resolveProjectDomain({ frameworkDir: root, projectDir, env });
     // Non-string entries are dropped rather than trusted into an audience.
@@ -170,7 +176,10 @@ function packDescriptor(root, name) {
   };
 }
 
-const RESOLVED_BUILDERS = resolveBuilders(ROOT, process.env);
+const RESOLVED_BUILDERS = resolveBuilders(ROOT, process.env, {
+  argv: process.argv.slice(2),
+  cwd: process.cwd(),
+});
 /** The active domain's code-writers, or empty when no domain answered. @type {string[]} */
 export const BUILDERS = RESOLVED_BUILDERS.builders;
 /** How BUILDERS was resolved — see the typedef for why callers need to know.

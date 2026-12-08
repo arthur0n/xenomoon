@@ -23,19 +23,19 @@ Godot stays the exclusive product of the upstream we forked from — it is **not
 ## How it's put together
 
 - **This repo is the trunk.** It is never bound to a project directly.
-- **One install per domain, today** (named `<domain>-xm`, e.g. `webapp-xm`). The target is one install per machine that serves several domains: `plugin/docs/process/direction.md`. An install is a full framework checkout that holds **many projects**: the `projects` map in its gitignored `.xenomoon.json` lists each one (name → folder, port).
-- **Domains are install-time pickers only.** Installing copies the chosen pack's agents and skills into `plugin/` and bakes the descriptor into `.xenomoon.json`. Nothing under `domains/` is read at runtime.
-- **At runtime there is exactly ONE capability tree: `plugin/`.** Every session loads it.
+- **One framework copy holds many projects, of several domains.** The `projects` map in its gitignored `.xenomoon.json` lists each one (name → folder, port, domain). The quick-start command names a new copy `<domain>-xm` (e.g. `webapp-xm`). The folder layout still to come is in `plugin/docs/process/direction.md`.
+- **A project's domain is the `domain` of its entry.** Nothing is copied from a pack into `plugin/`.
+- **A session loads two plugins, both read in place:** the framework's `plugin/` and the project's `domains/<name>/plugin/`. The routing is `ui/orchestrator-spine.md` plus `domains/<name>/orchestrator.md`.
 - **Your project stays pure.** The framework reads it in place; project-side state is confined to `<project>/.xenomoon/` plus project-owned capabilities in `<project>/.claude/`.
 
 ```
-xenomoon/                      ← the INSTALL (fork/clone; your projects of that domain are added to it)
-├── plugin/                    ← the framework's ONE plugin tree: loaded into EVERY session
+xenomoon/                      ← the framework copy (fork/clone; your projects are added to it)
+├── plugin/                    ← the framework's plugin: loaded into EVERY session
 │   ├── skills/  agents/  hooks/                 (capabilities, safety gates)
 │   └── docs/process/          (direction.md · updates-routing.md · repo-boundary.md · promotion.md · project-github.md)
-├── domains/<name>/            ← install-time PICKER packs (webapp, expoapp) — never loaded at runtime
+├── domains/<name>/            ← domain packs (webapp, expoapp)
 │   ├── domain.json  orchestrator.md
-│   └── plugin/                ← the pack's capabilities, COPIED into plugin/ on install
+│   └── plugin/                ← the pack's capabilities: loaded, in place, into the sessions of its projects
 ├── ui/                        ← the server + web app that runs sessions
 └── docs/  scripts/            ← repo meta
 ```
@@ -52,26 +52,26 @@ mkdir -p workspace && cd workspace          # the folder where the install will 
 npx github:arthur0n/xenomoon ../myapp --domain=webapp    # ../myapp must already exist
 ```
 
-If an install of that domain is already registered on this machine, the project is added to it
-(no clone). If none is, it creates ONE install named `<domain>-xm` in the folder you ran the
-command from (`workspace/webapp-xm`); two registered installs of the same domain make it stop and
+If a copy holding that domain is already registered on this machine, the project is added to it
+(no clone). If none is, it creates ONE copy named `<domain>-xm` in the folder you ran the
+command from (`workspace/webapp-xm`); two registered copies of the same domain make it stop and
 list them. Then it asks: port → Hermes/Codex/Kimi. If your project already uses Claude, it offers
 the onboarding interview. It also links the `xenomoon` CLI.
 
-Add a second project of the same domain from inside the install, with the same command the first
-one used:
+Add a project from inside the copy, of the same domain or of another:
 
 ```bash
 cd webapp-xm
-npm run install-project -- ../shop [--name=shop] [--port=3118]
+npm run install-project -- ../shop [--domain=webapp] [--name=shop] [--port=3118]
 ```
 
 A project that works as its own GitHub account takes `--github-user=<login> --github-commit-email=<email>`, and optionally `--github-issues-repo=<owner/repo>` and `--no-agent-push`. See `plugin/docs/process/project-github.md`.
 
-The first run installs the domain; every later run only adds and prepares the project (ignore
-lines, a `CLAUDE.md` when it has none, library stubs, branch model, its own port, its own
-`.xenomoon/settings.json`). A project of another domain needs that domain's install, so a different
-`--domain` is refused.
+Every run adds and prepares the project (ignore lines, a `CLAUDE.md` when it has none, library
+stubs, branch model, its own port, its own `.xenomoon/settings.json`) and writes its `domain` into
+its entry. A project of a second domain is accepted. Without `--domain`, a later project takes the
+one domain the existing projects share; when they share none, the command stops and asks for
+`--domain`.
 
 Start, stop and watch every project from the hub, run in the install:
 
@@ -103,7 +103,7 @@ The `xenomoon` CLI:
 
 ```bash
 xenomoon doctor          # health check of one project
-xenomoon update          # pull the latest framework
+xenomoon update          # pull the latest framework; migrates a copy installed the old way once
 xenomoon promote         # apply approved promotions
 xenomoon list            # every project of every install on this machine, with its folder and port
 ```
@@ -117,7 +117,7 @@ Already have the framework checked out? Same flow, minus step zero:
 
 ```bash
 npm ci
-npm run install-project -- <PATH> --domain=webapp   # add a project (the first run installs the domain)
+npm run install-project -- <PATH> --domain=webapp   # add a project of that domain
 npm run hub                                         # start, stop and watch the projects
 ```
 
@@ -127,7 +127,7 @@ identically without it; `doctor` reports it as a soft check.
 
 ## What works today
 
-- **A domain-neutral spine.** Everything domain-specific — project marker, orchestrator prompt, capabilities, build and verify commands — is read from the pack descriptor baked at install time. No hardcoded product.
+- **A domain-neutral spine.** Everything domain-specific — project marker, orchestrator prompt, capabilities, build and verify commands — is read from the project's domain pack, `domains/<name>/domain.json`. No hardcoded product.
 - **Deterministic per-project install**, including into existing projects, never scaffolding over your code. The binding is a committed lock, read literally; a conflicting override is **refused**, not silently applied.
 - **Two shipped packs.** **`webapp`**: React + Node, running the issue-driven flow in [plugin/docs/flow/README.md](plugin/docs/flow/README.md): each step has its agent and one checklist, and only the Proof step closes an issue. **`expoapp`**: React Native / Expo, both platforms, with simulator and emulator lanes for the Proof step plus local-run and ship skills.
 - **A CLI that refuses to guess.** Every verb resolves the project from your location (or `--project=<name>`), says which one it picked, and stops when that is ambiguous.

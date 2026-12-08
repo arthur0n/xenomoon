@@ -17,8 +17,21 @@ redirect. That can happen in any web app, so it is a lesson of the web app domai
 
 ## Today
 
-- One framework install per domain. A second domain on the same machine is a second install.
-- Installing copies the domain's pack into `plugin/` and fixes the domain for that install.
+- One framework copy serves projects of several domains. A project's domain is the `domain` key
+  of its entry in the copy's `.xenomoon.json` `projects` map (`ui/server/core/project-domain.js`).
+- `npm run install-project -- <dir> --domain=<name>` writes the entry (`ui/server/cli/new.js`).
+  A project of a second domain is accepted. Without `--domain`, a later project takes the one
+  domain the existing projects share, and is refused when they share none.
+- Nothing is copied from a pack into `plugin/`. A session loads two plugins, the framework's
+  `plugin/` and `domains/<name>/plugin/`, both read in place (`ui/server/core/session-plugins.js`).
+  The routing is `ui/orchestrator-spine.md` plus `domains/<name>/orchestrator.md`.
+- Plugin folder paths are built only in `ui/server/core/plugin-dirs.js`.
+  `npm run check:plugin-paths` refuses any other.
+- `xenomoon update` migrates a copy installed the old way once (`ui/server/cli/migrate-one-copy.js`).
+  A single-project copy keeps its root `domain`.
+- Library search reads the framework library and the project's domain library. A write goes only
+  to the framework library. A domain record is changed in the framework repo under
+  `domains/<name>/plugin/library/`.
 - One hub per machine. It lists the projects of every install and starts each project through
   its own install.
 - An approved promotion moves the file into the install's `plugin/`. It does not reach the
@@ -27,8 +40,7 @@ redirect. That can happen in any web app, so it is a lesson of the web app domai
 
 ## Target
 
-- One framework install per machine. It serves projects of several domains (#146).
-- The domain is chosen per project, and the pack is read from `domains/<name>/` in place.
+- One framework copy per machine, in the folder layout below (#146).
 - A promoted lesson lands in the domain's pack and reaches the framework repo as a pull request (#147).
 - A record enters a shared library only after the owner approves it (#147).
 - The hub page groups the projects by domain (#149).
@@ -37,8 +49,8 @@ How a finding is routed between the three levels today: `plugin/docs/process/upd
 
 ## Folders on a machine
 
-**Today.** The install command makes one framework copy per domain, named `<domain>-xm`, in the
-folder it is run from. A project is linked by its full path, saved in that copy's
+**Today.** The quick-start command makes one framework copy per domain, named `<domain>-xm`, in the
+folder it is run from (`ui/server/cli/bootstrap-target.js:56-58`). A project is linked by its full path, saved in that copy's
 `.xenomoon.json`; the session works inside the project's own folder, wherever that folder is.
 The work on an issue is built in a folder beside the repo's main checkout, named
 `<checkout folder>-<issue number>`.
@@ -57,8 +69,8 @@ The work on an issue is built in a folder beside the repo's main checkout, named
   a domain.
 - A domain is a folder inside the framework copy. It is never a folder of its own on the machine.
 - Projects are not grouped by domain on disk. Every project entry in the framework copy's
-  `.xenomoon.json` carries a `domain` key, and the hub page shows the groups. Today the key is
-  optional and nothing writes it.
+  `.xenomoon.json` carries a `domain` key, and the hub page shows the groups. Today
+  `install-project` writes the key, and the hub page does not group by it (#149).
 - A project whose repo may not be moved stays where it is and is linked by its full path. This is
   the only exception to `projects/<name>/`.
 - Lessons of a project: `<project>/.claude/library/`. State of a project: `<project>/.xenomoon/`.

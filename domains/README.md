@@ -1,25 +1,33 @@
 # Domain packs
 
 A **domain pack** retargets this framework from one kind of work to another (React/Node web apps
-today; Salesforce, etc. next) without forking the spine. A domain is an **install-time picker**:
-`install-project --domain <name>` COPIES the picked pack's capabilities into the framework's single
-`plugin/` tree and BAKES its descriptor into `.xenomoon.json`; at runtime the spine (`ui/`, `.claude/`,
-`plugin/`) reads only that baked descriptor via `ui/server/core/config.js` — never a live pack, and
-`ui/server/core/domain-resolver.js` runs at install only. This whole directory is **additive** —
+today; Salesforce, etc. next) without forking the spine. A domain is **chosen per project**:
+`install-project --domain <name>` writes it as the `domain` of the project's entry in
+`.xenomoon.json`. Nothing is copied into `plugin/` and no descriptor is baked: a session loads the
+framework's `plugin/` and `domains/<name>/plugin/` in place, and reads `domains/<name>/domain.json`
+and `orchestrator.md` through `ui/server/core/project-domain.js` and `config.js`. A pack's plugin
+name equals its folder name. This whole directory is **additive** —
 upstream owns nothing here, so it never causes a merge conflict on a sync.
 
 Godot is NOT a domain here. It stays the exclusive upstream product (`arthur0n/xenodot-forge`); this
 fork pulls only domain-agnostic improvements (curated), so the engine payload never lands.
 
-## Picking the domain (install-time only)
+## Picking the domain (per project)
 
-Today a domain is chosen **once per install** (one framework install per domain; it then holds many
-projects of that domain, and a project of another domain needs that domain's install) —
-`install-project --domain <name>`
-(`ui/server/cli/install-capabilities.js`) copies the pack into `plugin/` and bakes its descriptor into
-the install's `.xenomoon.json` (`domainDescriptor`); the pick is also recorded there as `"domain"`.
-At runtime `config.js` reads that baked descriptor — nothing re-resolves a pack, and there is **no
-silent default**: an unbound framework has no baked descriptor to read.
+A domain is chosen **once per project**: `install-project --domain <name>` (`ui/server/cli/new.js`)
+writes it into the project's entry in the framework copy's `.xenomoon.json`. One copy holds
+projects of several domains. Without `--domain`, a later project takes the one domain the existing
+projects share, and the command stops when they share none. A project whose entry names no domain
+takes the copy's root `domain` (an old single-project copy keeps one); with neither, and no
+`XENOMOON_DOMAIN` or project lock, the server refuses to start: there is **no silent default**.
+
+`xenomoon update` runs `ui/server/cli/install-capabilities.js`, which migrates a copy installed the
+old way once (`ui/server/cli/migrate-one-copy.js`): pack copies leave `plugin/`, locally edited ones
+move to `plugin/.xenomoon/migrated/`, and the root `domain` moves onto the project entries.
+
+Records: library search reads the framework library and the project's domain library. A write goes
+only to the framework library. A domain record is changed in the framework repo under
+`domains/<name>/plugin/library/`.
 
 ## What a pack declares (`domains/<name>/domain.json`)
 
@@ -27,7 +35,7 @@ silent default**: an unbound framework has no baked descriptor to read.
 | ------------------------------------------- | ---------------------- | --------------------------------------------------------------------------------------------- |
 | `engine.name` / `engine.projectFile`        | `config.js` (`ENGINE`) | runtime name + on-disk project marker                                                         |
 | `inventory.scenes` / `.scripts` / `.ignore` | `project-state.js`     | file extensions the live inventory scans, plus dirs to skip                                   |
-| `plugin`                                    | `session.js`           | the domain's capability plugin (loaded alongside CORE `plugin/`)                              |
+| `plugin`                                    | `session.js`           | the domain's capability plugin (loaded alongside CORE `plugin/`, read in place)               |
 | `orchestrator`                              | `config.js`            | the DOMAIN block of the session prompt (appended after the shared `ui/orchestrator-spine.md`) |
 | `commands`                                  | `gen-manifest.js`      | build/verify commands written into the manifest                                               |
 | `populated`                                 | `doctor.js`            | ships capabilities (hard checks) vs. learns the project                                       |

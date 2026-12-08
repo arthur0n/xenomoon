@@ -45,17 +45,18 @@ framework loads into every project session.
 
 ## Layout
 
-- `plugin/` — the framework's **ONE capability tree** (the only one loaded at runtime): agents,
+- `plugin/` — the framework's capability tree (loaded in every session): agents,
   skills, commands, hooks, `orchestrator.md`, plus the meta skills (`caveman`, `agent-report`,
   `tasks-mcp`, `autonomous-main-goal`), safety hooks, `handoff-summarizer`, and the researcher learning
-  loop. `forge new --domain X` installs the picked pack's capabilities INTO this tree; after install
-  there is no "domain" at runtime — it is just the framework, one tree. Capabilities namespace as
-  `xenomoon:<name>`.
-- `domains/<name>/` — the **install-source catalog** (`webapp`, `expoapp`). A **domain is an install-time
-  PICKER only**: each pack ships agents/commands/skills, a `domain.json` descriptor, and an
-  `orchestrator.md`, and `forge new --domain X` (`ui/server/cli/install-capabilities.js`) COPIES those
-  into `plugin/` and bakes the descriptor into `.xenomoon.json`. **Nothing under `domains/` is loaded,
-  resolved, or read at runtime** — the session loads exactly one plugin (`session.js`). `webapp` is a
+  loop. Nothing is copied into it from a pack. A session loads it together with the project's domain
+  plugin, `domains/<name>/plugin/`. Capabilities namespace as `xenomoon:<name>`.
+- `domains/<name>/` — the domain packs (`webapp`, `expoapp`). A **domain is chosen per project**: its
+  name is the `domain` of the project's entry in `.xenomoon.json`, written by
+  `npm run install-project -- <dir> --domain=<name>`.
+  Each pack ships a `plugin/` (agents, skills), a `domain.json` descriptor and an `orchestrator.md`.
+  Nothing is copied into `plugin/` and no descriptor is baked: a session loads two plugins, the
+  framework's `plugin/` and `domains/<name>/plugin/`, read in place
+  (`ui/server/core/session-plugins.js`). A pack's plugin name equals its folder name. `webapp` is a
   populated head-start (issue-driven triage → solution → implement pipeline); `expoapp` is a populated
   React Native/Expo pack (one pack, both platforms). `domains/` stays off the upstream-sync
   surface (see `docs/fork/SEAMS.md`).
@@ -73,9 +74,10 @@ framework loads into every project session.
   The project server serves the built project page at `/`; there is no other page and no `ui/client/`.
   One Vite build makes both into the git-ignored `ui/app/dist/`: `npm run hub` runs it before it listens, each project
   server runs it in the background once it listens (`ui/server/core/app-build.js`).
-- `ui/server/core/domain-resolver.js` is **install-only**: `loadDomain`/`availableDomains`/
-  `resolveProjectTemplate` feed the picker (`forge new`). At runtime the spine reads the BAKED
-  descriptor from `.xenomoon.json` (`config.js` `DOMAIN`), never a live `domains/` pack. Godot is NOT a
+- `ui/server/core/project-domain.js` gives a project its domain and its two plugin folders;
+  `domain-resolver.js` (`loadDomain`/`availableDomains`/`resolveProjectTemplate`) reads
+  `domains/<name>/`. Plugin folder paths are built only in `ui/server/core/plugin-dirs.js`
+  (`npm run check:plugin-paths` refuses any other). Godot is NOT a
   domain here; it stays the exclusive upstream product, and we pull only curated, domain-agnostic
   updates so the engine payload never lands.
 - Never put project-specific files in the framework; it points at an external project, reads it in

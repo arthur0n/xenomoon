@@ -23,27 +23,28 @@ palette. Never reintroduce upstream's green alien identity.
 
 ## Direction — read this before changing the install model
 
-Three levels: the **framework** (one install per machine, fixed in one place), the **domain** (a
+Three levels: the **framework** (one copy per machine, fixed in one place), the **domain** (a
 kind of product: it changes how the framework works for that product and holds the lessons true
 for anyone building it) and the **project** (one client's work; its lessons never leave it). A
 lesson moves up one level only when it is no longer about the client and the owner approved it.
 
-The section below describes **today**: one install per domain. The target is one install that
-serves several domains. `plugin/docs/process/direction.md` lists Today and Target apart, and the
-rule for a thing that stands in the way: report it and propose one issue, never work around it.
+The section below describes **today**: one framework copy serves projects of several domains. The
+target is the folder layout of one copy per machine. `plugin/docs/process/direction.md` lists Today
+and Target apart, and the rule for a thing that stands in the way: report it and propose one issue,
+never work around it.
 
-## Core model — trunk, clones, domains, one plugin tree
+## Core model — trunk, clones, domains, two plugins
 
 - **This repo is the trunk.** It is never bound to a project directly.
-- **One install per domain, today** (`<domain>-xm`, e.g. `webapp-xm`). An install is a full framework
-  checkout that holds **many projects**: its gitignored `.xenomoon.json` carries the `projects` map
-  (name → dir, port), the baked `domainDescriptor` and the worker config. Each project is added with
-  `npm run install-project -- <dir>` and started from the hub (`npm run hub`), one page that lists every project with its state, starts and stops each one, and shows the address of each project that is on, with an Open button that reuses the browser tab named after the project.
-- **Domains are install-time pickers only** (`domains/webapp|expoapp`). `npm run install-project -- <dir>
---domain=X` COPIES the pack's agents/skills/commands into `plugin/` and bakes the
-  descriptor into `.xenomoon.json`. **Nothing under `domains/` is read at runtime.**
-- **At runtime there is exactly ONE capability tree: `plugin/`.** Every session loads it
-  (namespaced `xenomoon:<name>`).
+- **One framework copy holds many projects, of several domains** (the quick-start command names a
+  new copy `<domain>-xm`, e.g. `webapp-xm`). A copy is a full framework checkout: its gitignored
+  `.xenomoon.json` carries the `projects` map (name → dir, port, domain) and the worker config. Each
+  project is added with `npm run install-project -- <dir> --domain=<name>` and started from the hub (`npm run hub`), one page that lists every project with its state, starts and stops each one, and shows the address of each project that is on, with an Open button that reuses the browser tab named after the project.
+- **A project's domain is the `domain` key of its entry** (`domains/webapp|expoapp`). Nothing is
+  copied from a pack into `plugin/`, and no descriptor is baked.
+- **A session loads two plugins, both read in place:** the framework's `plugin/` and
+  `domains/<name>/plugin/` of the project's domain (namespaced `xenomoon:<name>`). Routing is
+  `ui/orchestrator-spine.md` plus `domains/<name>/orchestrator.md`.
 - **CORE owns the FLOW; a pack ships SKILLS.** The flow is what the framework IS
   (see the goal above), so it cannot be an optional pack feature: trunk `plugin/` ships the
   whole flow roster (`junior-analyst`, `senior-analyst`, `product-owner`, `developer`, `tester`,
@@ -72,23 +73,24 @@ rule for a thing that stands in the way: report it and propose one issue, never 
 
 ## Stable layout — directions, not inventory
 
-- `plugin/` — the one runtime capability tree (see above). `plugin/docs/` ships with the
+- `plugin/` — the framework's capability tree (see above). `plugin/docs/` ships with the
   plugin and may be referenced by capabilities/runtime. There is **no `plugin/commands/`**:
   the framework ships no command files, the installer does not install any, and
   `check:install-paths` refuses a pack that ships one.
-  **In a BOUND clone this tree also holds the installed pack's files.** They are install
-  OUTPUT — the pack under `domains/` is their source — and the install declares exactly which
-  paths it wrote in a generated `plugin/.gitignore` (`ui/server/core/install-output.js`). So
-  `git status` stays clean and no `git add` can publish one project's install as framework
-  content. Do not hand-edit that manifest; re-running the install regenerates it, and a path the
-  pack stops shipping drops out of it and becomes visible again.
-- `domains/<name>/` — install-source catalog. Off the upstream-sync surface.
+  **In an installed copy this tree also holds what the install writes:** the per-machine
+  `hooks/*.generated` paths and the learning scaffolds. The install declares exactly which paths
+  it wrote in a generated `plugin/.gitignore` (`ui/server/core/install-output.js`). So
+  `git status` stays clean and no `git add` can publish one machine's install as framework
+  content. Do not hand-edit that manifest; re-running the install regenerates it.
+- `domains/<name>/` — the domain packs, read in place by the sessions of their projects. Off the
+  upstream-sync surface.
 - `ui/server/` — Node server + CLI, by area: `core/` (+`core/http/`; `session.js` loads
-  the one plugin, `config.js` reads the BAKED descriptor from `.xenomoon.json`),
+  the framework plugin and the project's domain plugin, `config.js` reads the project's domain
+  from its entry in `.xenomoon.json` through `project-domain.js`),
   `integrations/{hermes,codex}/` (external LLM workers), `features/{tasks,promotions,
 transcripts,skills,autonomous,pulse}/`, `mcp-tools/` (in-process `makeXTool` SDK tools),
   `cli/` (`setup`, `new`, `doctor`, `materialize`, `install-capabilities`, release
-  scripts). `domain-resolver.js` is install-only.
+  scripts). Plugin folder paths are built only in `core/plugin-dirs.js`.
 - `ui/app/` — the React pages built by Vite into `ui/app/dist/`: the hub page (`index.html`) and
   the project page (`project.html`, served by each project server at `/`). `src/` holds
   `pages/`, `features/`, `components/` and `core/` (store, connection, reducer, state).

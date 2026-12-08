@@ -20,9 +20,10 @@ applies.
   head-start), `domains/expoapp/` (React Native / Expo, both platforms) and `domains/coghatch/`
   (knowledge and build pack for a multi-repo stack; working name). The upstream we
   track is a Godot framework, but Xenomoon ships **no** godot domain, plugin, or engine binary.
-- `ui/server/core/domain-resolver.js` + `ui/server/cli/install-capabilities.js` — the INSTALL-time
-  domain picker: `forge new --domain X` copies pack X's capabilities into `plugin/` and bakes X's
-  descriptor into `.xenomoon.json`. At runtime the spine reads the baked descriptor, never `domains/`.
+- `ui/server/core/domain-resolver.js` + `ui/server/core/project-domain.js` +
+  `ui/server/core/plugin-dirs.js` — the project's domain: `npm run install-project -- <dir> --domain=X` writes X into the
+  project's entry in `.xenomoon.json`, and the spine reads `domains/X/domain.json` and
+  `domains/X/plugin/` in place. `ui/server/cli/install-capabilities.js` copies nothing from a pack.
   New files → no conflict.
 
 ## Upstream files we are allowed to edit (keep this list SHORT)
@@ -44,16 +45,17 @@ code, plus why it's unavoidable.
 
 Each value above is sourced from the active domain pack rather than hardcoded, so the spine
 carries no domain-specific literals (the onboarding gate proves a clean install/run). The
-`config.js` and `new.js` rows have since grown: `config.js` also resolves `DOMAIN` from the
-**project lock** (`.xenodot-project.json`, authoritative, mismatch-refused) and sources
-`FRAMEWORK_PLUGIN_DIR` + `ORCHESTRATOR_PROMPT` from it; `new.js` is now the deterministic
-`--domain` install (writes the lock, wires non-greenfield).
+`config.js` and `new.js` rows have since grown: `config.js` resolves `DOMAIN` from the
+project's entry in `.xenomoon.json` (the **project lock** `.xenomoon-project.json` is
+authoritative, mismatch-refused) and sources `FRAMEWORK_PLUGIN_DIR` + `DOMAIN_PLUGIN_DIR` and
+`getOrchestratorPrompt()` from it; `new.js` is the deterministic `--domain` install (writes the
+lock and the project's entry, wires non-greenfield).
 
 ### Deferred seams (degrade harmlessly, route later)
 
-- `ui/server/core/session.js` — loads the framework's ONE capability plugin (`config.js`
-  `FRAMEWORK_PLUGIN_DIR` = `plugin/`, now an alias of `CORE_PLUGIN_DIR`). The domain picker already
-  merged the pack into `plugin/` at install, so there is no second runtime plugin to load.
+- `ui/server/core/session.js` — loads two plugins: the framework's (`config.js`
+  `FRAMEWORK_PLUGIN_DIR` = `plugin/`) and the project's domain plugin (`DOMAIN_PLUGIN_DIR` =
+  `domains/<name>/plugin/`), through `ui/server/core/session-plugins.js`.
 - Engine-binary probing — only domains whose `engine.needsBinary` is true resolve an external
   binary; Node/web domains drive their toolchain through package scripts and need none.
 - `gen-manifest.js` render block + the INI project-marker parsing — only meaningful for an

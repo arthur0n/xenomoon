@@ -11,7 +11,8 @@ and nothing else. No research, no review, no other tools.
 2. Stop each of them: `curl -s -X POST http://127.0.0.1:3110/api/hub/rows/<id>/stop`.
 3. Stop the hub (the process that runs `npm run hub`).
 4. Update: `cd <install> && node ui/server/cli/xenomoon.js update`. It pulls, installs the
-   dependencies and re-applies the pack. It must end with exit 0.
+   dependencies and runs the install outputs (`ui/server/cli/install-capabilities.js`), which also
+   migrates a copy installed the old way once. It must end with exit 0.
 5. Check: `git -C <install> log --oneline -1` shows the commit that was pushed.
 6. Start the hub: `cd <install> && npm run hub`. Wait for `hub listening`.
 7. Start each project from step 1: `curl -s -X POST http://127.0.0.1:3110/api/hub/rows/<id>/start`.

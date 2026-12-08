@@ -1,4 +1,4 @@
-// Raw issue writes (#114): `isRawIssueWrite` refuses every listed write form and passes its
+// Raw issue writes (#114): `readCommand` → `rawIssueWrite` refuses every listed write form and passes its
 // counterexamples; the real PreToolUse hook (run as a child process) DENIES them for the main agent
 // and for sub-agents with the shared message; and the permission layer gives the same verdict as
 // the hook for the same table.
@@ -9,7 +9,11 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { isRawIssueWrite, rawIssueWriteDeny } from "./consequential.js";
+import { rawIssueWriteDeny } from "./consequential.js";
+import { readCommand } from "./consequential.read.js";
+
+/** The raw issue write the reader finds, or null. @param {string} cmd */
+const rawWrite = (cmd) => readCommand(cmd).rawIssueWrite;
 import { parseJSON } from "./json.js";
 
 const GATE = path.join(
@@ -140,12 +144,12 @@ const VALID = [
   'node /x/issuekit.js new --title "gh issue create" --from-file n.json',
 ];
 
-test("isRawIssueWrite: every write form is refused, naming the form", () => {
-  for (const [cmd, form] of VIOLATIONS) assert.equal(isRawIssueWrite(cmd), form, cmd);
+test("issueWriteIn: every write form is refused, naming the form", () => {
+  for (const [cmd, form] of VIOLATIONS) assert.equal(rawWrite(cmd), form, cmd);
 });
 
-test("isRawIssueWrite: reads, PRs, other paths, quoted mentions and issuekit pass", () => {
-  for (const cmd of VALID) assert.equal(isRawIssueWrite(cmd), null, cmd);
+test("issueWriteIn: reads, PRs, other paths, quoted mentions and issuekit pass", () => {
+  for (const cmd of VALID) assert.equal(rawWrite(cmd), null, cmd);
 });
 
 test("rawIssueWriteDeny names the issuekit command for each need and the shipped path", () => {
@@ -292,7 +296,7 @@ const WRITTEN = [
 ];
 
 test("matcher: directly written writes are caught, naming the form", () => {
-  for (const [cmd, form] of WRITTEN) assert.equal(isRawIssueWrite(cmd), form, cmd);
+  for (const [cmd, form] of WRITTEN) assert.equal(rawWrite(cmd), form, cmd);
 });
 
 /** Reads and unrelated commands that must pass. */
@@ -324,11 +328,11 @@ const READS = [
 ];
 
 test("matcher: reads, other commands and quoted or heredoc mentions are not caught", () => {
-  for (const cmd of READS) assert.equal(isRawIssueWrite(cmd), null, cmd);
+  for (const cmd of READS) assert.equal(rawWrite(cmd), null, cmd);
 });
 
 /** @param {string[]} cmds the commands the matcher misses (null) */
-const missed = (cmds) => cmds.filter((c) => isRawIssueWrite(c) === null);
+const missed = (cmds) => cmds.filter((c) => rawWrite(c) === null);
 
 test("a write after a shell keyword (then / do / else / elif / if / while / until / ! / { / time) is caught", () => {
   assert.deepEqual(
@@ -394,7 +398,7 @@ test("reads after the same keywords and wrappers still pass; `command -v` only l
     "then echo gh issue comment 5",
     "timeout 5 echo gh issue close 5",
   ])
-    assert.equal(isRawIssueWrite(cmd), null, cmd);
+    assert.equal(rawWrite(cmd), null, cmd);
 });
 
 /** Both layers for one table: [command, the form, or null when allowed]. @type {[string, string | null][]} */

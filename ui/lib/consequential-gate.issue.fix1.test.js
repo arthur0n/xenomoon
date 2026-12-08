@@ -9,21 +9,25 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { isRawIssueWrite, rawIssueWriteDeny } from "./consequential.js";
+import { rawIssueWriteDeny } from "./consequential.js";
+import { readCommand } from "./consequential.read.js";
+
+/** The raw issue write the reader finds, or null. @param {string} cmd */
+const rawWrite = (cmd) => readCommand(cmd).rawIssueWrite;
 import { parseJSON } from "./json.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const GATE = path.join(HERE, "..", "..", "plugin", "hooks", "consequential-gate.mjs");
 
 /** @param {string[]} cmds @returns {string[]} the commands the matcher misses */
-const missed = (cmds) => cmds.filter((c) => isRawIssueWrite(c) === null);
+const missed = (cmds) => cmds.filter((c) => rawWrite(c) === null);
 /** @param {string[]} cmds @returns {string[]} the commands the matcher refuses */
-const caught = (cmds) => cmds.filter((c) => isRawIssueWrite(c) !== null);
+const caught = (cmds) => cmds.filter((c) => rawWrite(c) !== null);
 
 // ── C1: redirections ─────────────────────────────────────────────────────────
 
 test("C1: a write is caught with redirections before, between and after its words", () => {
-  assert.equal(isRawIssueWrite("< /dev/null gh issue close 3"), "gh issue close");
+  assert.equal(rawWrite("< /dev/null gh issue close 3"), "gh issue close");
   assert.deepEqual(
     missed([
       "</dev/null gh issue close 3",
@@ -70,7 +74,7 @@ test("C1: reads with the same redirections still pass", () => {
 
 test("C2: an option VALUE that looks like a method or a path does not hide a write", () => {
   assert.equal(
-    isRawIssueWrite("gh api repos/o/r/issues/3 -X PATCH -f state=closed --template '-XGET'"),
+    rawWrite("gh api repos/o/r/issues/3 -X PATCH -f state=closed --template '-XGET'"),
     "gh api PATCH repos/o/r/issues/3",
   );
   assert.deepEqual(
@@ -156,8 +160,7 @@ test("C4: a GraphQL mutation is refused, after a query, behind an alias, around 
     ],
     ["gh api graphql --raw-field='query=mutation{lockLockable(input:{}){x}}'", "lockLockable"],
   ]);
-  for (const [cmd, field] of cases)
-    assert.equal(isRawIssueWrite(cmd), `gh api graphql ${field}`, cmd);
+  for (const [cmd, field] of cases) assert.equal(rawWrite(cmd), `gh api graphql ${field}`, cmd);
 });
 
 // ── C5: read forms of listed verbs ───────────────────────────────────────────
@@ -216,7 +219,7 @@ function blindInstall(withClassifier) {
   copyFileSync(GATE, path.join(root, "plugin", "hooks", "consequential-gate.mjs"));
   if (withClassifier) {
     mkdirSync(path.join(root, "ui", "lib"), { recursive: true });
-    for (const f of ["consequential.issue.js", "consequential.shell.js"])
+    for (const f of ["consequential.issue.js", "shell-read.js"])
       copyFileSync(path.join(HERE, f), path.join(root, "ui", "lib", f));
   }
   return root;

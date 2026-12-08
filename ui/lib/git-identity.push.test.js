@@ -145,3 +145,28 @@ test("routes around the identity: with no github block every form is allowed, as
     allowed(checkPushIdentity({ command: p, factsAt: HERE, github: null }), label);
   }
 });
+
+test("#138 a $( … ) or backtick in the middle of a push: the env prefix still counts, a folder from it is unknown", () => {
+  const map = at({ "": facts() });
+  const env =
+    "env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.pushurl GIT_CONFIG_VALUE_0=ssh://example.invalid/repo";
+  for (const c of [
+    `${env} \`true\` git push origin main`,
+    `${env} $(true) git push origin main`,
+    `${env} git push origin main`,
+  ])
+    denied(push(c, map), /cannot be checked/);
+  for (const c of [
+    "git -C $(pwd) push origin",
+    "git -C `pwd` push origin",
+    'git -C "$(pwd)" push origin',
+  ])
+    denied(push(c, map), /a git option uses a shell expansion/);
+  for (const c of ["git -C $(pwd) commit -m x", "git -C `pwd` commit -m x"])
+    denied(commit(c, map), /git -C value cannot be read/);
+  allowed(
+    push("git push origin $(git branch --show-current)", map),
+    "a destination read apart from the remote",
+  );
+  allowed(push("git push origin main", map), "the twin");
+});

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { gitOptionKind, gitVerb, isOwnerOnlyGhWrite, isRemoteWrite } from "./remote-write.js";
-import { GIT_VALUE_OPTS as FROM_COMMIT_MESSAGE } from "./commit-message.js";
+import { gitReadings } from "./consequential.worktree.js";
 
 test("gitOptionKind: each option of `git help git` (2.51.2) reads as git reads it; an unknown one is null", () => {
   /** @type {[string, string | null][]} */
@@ -23,8 +23,8 @@ test("gitVerb: --attr-source <tree-ish> is skipped with its value; an unknown op
   assert.equal(isRemoteWrite("git", ["--attr-source", "HEAD", "status"]), false);
 });
 
-test("commit-message.js re-exports the one GIT_VALUE_OPTS list", () => {
-  assert.ok(FROM_COMMIT_MESSAGE.has("--attr-source"));
+test("the shell reader's git readings skip git's options through gitOptionKind (#138)", () => {
+  assert.deepEqual(gitReadings(["git", "--attr-source", "HEAD", "commit"])[0], ["commit"]);
 });
 
 test("isOwnerOnlyGhWrite: pull-request and ref writes are the owner's; issue and label writes and reads are not", () => {

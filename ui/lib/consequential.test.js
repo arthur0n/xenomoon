@@ -6,36 +6,32 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import {
-  PUSH_RE,
-  MERGE_RE,
-  BRANCH_CREATE_RE,
-  PUSH_AGENT,
-  pushDecision,
-  mergeDecision,
-  routinePushTarget,
-  spendsMoney,
-  mergesFrameworkRepo,
-} from "./consequential.js";
+import { PUSH_AGENT, pushDecision, mergeDecision } from "./consequential.js";
+import { readCommand } from "./consequential.read.js";
 import { readBranchModel, deployReaching, branchCreationRoutine } from "./branch-doctrine.js";
 import { writeWaysOfWorking } from "./ways-of-working.js";
 
 /** Both policy values, typed for checkJs. @type {("ask" | "allow")[]} */
 const POLICIES = ["ask", "allow"];
 
+/** The routine push target, read by the reader. @param {string} cmd */
+const pushTarget = (cmd) => readCommand(cmd).pushTarget;
+/** Does the command spend? @param {string} cmd @param {string[]} [patterns] */
+const spends = (cmd, patterns) => readCommand(cmd, { spendPatterns: patterns }).spend;
+
 test("PUSH_RE: push shapes match, lookalikes do not", () => {
   for (const cmd of ["git push", "rtk git push", "git -C ../wt push", "x && git push", "git push;"])
-    assert.equal(PUSH_RE.test(cmd), true, cmd);
+    assert.equal(readCommand(cmd).push, true, cmd);
   for (const cmd of ["git pushd", "npm run push-docs", "echo git-push"])
-    assert.equal(PUSH_RE.test(cmd), false, cmd);
+    assert.equal(readCommand(cmd).push, false, cmd);
 });
 
-test("routinePushTarget: ONLY the strict shape names a branch — everything else null (fail-closed)", () => {
-  assert.equal(routinePushTarget("git push origin feat/42"), "feat/42");
-  assert.equal(routinePushTarget("rtk git push origin feat/42"), "feat/42");
-  assert.equal(routinePushTarget("git -C ../wt push origin fix-1"), "fix-1");
-  assert.equal(routinePushTarget("git push -u origin feat/42"), "feat/42");
-  assert.equal(routinePushTarget("git push --set-upstream origin main"), "main");
+test("pushTargetIn: ONLY the strict shape names a branch — everything else null (fail-closed)", () => {
+  assert.equal(pushTarget("git push origin feat/42"), "feat/42");
+  assert.equal(pushTarget("rtk git push origin feat/42"), "feat/42");
+  assert.equal(pushTarget("git -C ../wt push origin fix-1"), "fix-1");
+  assert.equal(pushTarget("git push -u origin feat/42"), "feat/42");
+  assert.equal(pushTarget("git push --set-upstream origin main"), "main");
   for (const cmd of [
     "git push", // bare — target unstated
     "git push origin", // remote only
@@ -53,7 +49,7 @@ test("routinePushTarget: ONLY the strict shape names a branch — everything els
     'git push origin "feat/42"', // quoted — not the bare shape
     "git commit -m x && git push origin feat/42", // chained — the whole line must be the push
   ])
-    assert.equal(routinePushTarget(cmd), null, cmd);
+    assert.equal(pushTarget(cmd), null, cmd);
 });
 
 test("pushDecision: the orchestrator is denied under EVERY policy — routing, not policy", () => {
@@ -127,14 +123,14 @@ test("MERGE_RE: PR-merge/promote commands, not git merge", () => {
     "issuekit promote",
     "echo hi && gh pr merge 9",
   ])
-    assert.equal(MERGE_RE.test(cmd), true, cmd);
+    assert.equal(readCommand(cmd).merge, true, cmd);
   for (const cmd of [
     "git merge origin/main",
     "issuekit branch prune --apply",
     "issuekit cleanup --apply",
     "gh pr view 12",
   ])
-    assert.equal(MERGE_RE.test(cmd), false, cmd);
+    assert.equal(readCommand(cmd).merge, false, cmd);
 });
 
 test("mergeDecision: workers denied under every policy; main rides policy.merge", () => {
@@ -153,7 +149,7 @@ test("BRANCH_CREATE_RE: worktree add of an EXISTING branch is not branch creatio
     "rtk git worktree add ../wt existing",
     "git worktree add --detach ../wt",
   ])
-    assert.equal(BRANCH_CREATE_RE.test(cmd), false, cmd);
+    assert.equal(readCommand(cmd).branchCreate, false, cmd);
   for (const cmd of [
     "git worktree add ../wt", // single-path form auto-creates a branch
     "git worktree add -b new ../wt",
@@ -163,9 +159,9 @@ test("BRANCH_CREATE_RE: worktree add of an EXISTING branch is not branch creatio
     "git checkout --track origin/x",
     "git branch new-thing",
   ])
-    assert.equal(BRANCH_CREATE_RE.test(cmd), true, cmd);
+    assert.equal(readCommand(cmd).branchCreate, true, cmd);
   for (const cmd of ["git switch main", "git branch -d old", "git branch --list"])
-    assert.equal(BRANCH_CREATE_RE.test(cmd), false, cmd);
+    assert.equal(readCommand(cmd).branchCreate, false, cmd);
 });
 
 test("branchCreationRoutine: a pull-request way sanctions branches, the rest gates", () => {
@@ -259,18 +255,18 @@ const SPEND_PATTERNS = [
   "pnpm diagnose",
 ];
 
-test("spendsMoney: metered hostnames spend from any RUNNER segment", () => {
+test("spendIn: metered hostnames spend from any RUNNER segment", () => {
   for (const cmd of [
     "curl https://api.openai.com/v1/chat",
     "curl -s 'https://API.OPENAI.COM/v1'",
     `node -e "fetch('https://generativelanguage.googleapis.com/x')"`,
     "x && curl https://api.anthropic.com/v1",
   ])
-    assert.equal(spendsMoney(cmd, []), true, cmd);
-  assert.equal(spendsMoney("curl https://example.com/api", []), false);
+    assert.equal(spends(cmd, []), true, cmd);
+  assert.equal(spends("curl https://example.com/api", []), false);
 });
 
-test("spendsMoney: project patterns need the RUNNER position — inspection never asks", () => {
+test("spendIn: project patterns need the RUNNER position — inspection never asks", () => {
   for (const cmd of [
     'grep -rn "eval:test" docs/',
     "rtk grep eval:test .",
@@ -283,7 +279,7 @@ test("spendsMoney: project patterns need the RUNNER position — inspection neve
     'git log -S"eval:test"',
     `jq '.scripts["eval:test"]' package.json`,
   ])
-    assert.equal(spendsMoney(cmd, SPEND_PATTERNS), false, cmd);
+    assert.equal(spends(cmd, SPEND_PATTERNS), false, cmd);
   for (const cmd of [
     "pnpm -C worker eval:test",
     "npm run eval:test",
@@ -292,10 +288,10 @@ test("spendsMoney: project patterns need the RUNNER position — inspection neve
     "npx promptfoo eval -c f.yaml",
     "pnpm diagnose",
   ])
-    assert.equal(spendsMoney(cmd, SPEND_PATTERNS), true, cmd);
+    assert.equal(spends(cmd, SPEND_PATTERNS), true, cmd);
 });
 
-test("spendsMoney: the runner survives rtk, env prefixes, chains, subshells and redirects", () => {
+test("spendIn: the runner survives rtk, env prefixes, chains, subshells and redirects", () => {
   for (const cmd of [
     "rtk pnpm -C worker eval:test",
     "FOO=1 pnpm eval:test",
@@ -307,35 +303,35 @@ test("spendsMoney: the runner survives rtk, env prefixes, chains, subshells and 
     "pnpm eval:test 2>&1 | tee log",
     "pnpm eval:test\npnpm gen:facts",
   ])
-    assert.equal(spendsMoney(cmd, SPEND_PATTERNS), true, cmd);
+    assert.equal(spends(cmd, SPEND_PATTERNS), true, cmd);
   for (const cmd of [
     "pnpm ls | grep eval:test",
     "git status && grep -rn eval:test docs/",
     'cat a.md | rg "promptfoo eval"',
   ])
-    assert.equal(spendsMoney(cmd, SPEND_PATTERNS), false, cmd);
+    assert.equal(spends(cmd, SPEND_PATTERNS), false, cmd);
 });
 
-test("spendsMoney: pattern shapes — script name, path-as-argument, multiword with workspace flags", () => {
-  assert.equal(spendsMoney("pnpm --filter web gen:assets", SPEND_PATTERNS), true);
-  assert.equal(spendsMoney("pnpm -C worker diagnose", ["pnpm diagnose"]), true);
-  assert.equal(spendsMoney("./node_modules/.bin/promptfoo eval", SPEND_PATTERNS), true);
-  assert.equal(spendsMoney("node ./scripts/gen-assets.ts", SPEND_PATTERNS), true);
-  assert.equal(spendsMoney('pnpm -C worker "eval:test"', SPEND_PATTERNS), true);
-  assert.equal(spendsMoney("pnpm run build", ["pnpm diagnose"]), false);
-  assert.equal(spendsMoney("pnpm install", SPEND_PATTERNS), false);
+test("spendIn: pattern shapes — script name, path-as-argument, multiword with workspace flags", () => {
+  assert.equal(spends("pnpm --filter web gen:assets", SPEND_PATTERNS), true);
+  assert.equal(spends("pnpm -C worker diagnose", ["pnpm diagnose"]), true);
+  assert.equal(spends("./node_modules/.bin/promptfoo eval", SPEND_PATTERNS), true);
+  assert.equal(spends("node ./scripts/gen-assets.ts", SPEND_PATTERNS), true);
+  assert.equal(spends('pnpm -C worker "eval:test"', SPEND_PATTERNS), true);
+  assert.equal(spends("pnpm run build", ["pnpm diagnose"]), false);
+  assert.equal(spends("pnpm install", SPEND_PATTERNS), false);
 });
 
-test("spendsMoney: unusable patterns are skipped, never fatal", () => {
+test("spendIn: unusable patterns are skipped, never fatal", () => {
   // A hand-edited config can hold junk; the gate skips it and the good patterns still hold.
   const junk = /** @type {string[]} */ (/** @type {unknown} */ (["", null, 42, "eval:test"]));
   const allJunk = /** @type {string[]} */ (/** @type {unknown} */ ([null, 42]));
-  assert.equal(spendsMoney("pnpm eval:test", junk), true);
-  assert.equal(spendsMoney("pnpm build", allJunk), false);
-  assert.equal(spendsMoney("pnpm eval:test"), false);
+  assert.equal(spends("pnpm eval:test", junk), true);
+  assert.equal(spends("pnpm build", allJunk), false);
+  assert.equal(spends("pnpm eval:test"), false);
 });
 
-test("spendsMoney: a metered hostname NAMED by an inspector is not a call", () => {
+test("spendIn: a metered hostname NAMED by an inspector is not a call", () => {
   // Live bite 2026-08-30, on a project whose whole subject is the OpenAI API: the hostname test
   // ran against the FULL command string, so reading, searching and describing the endpoint all
   // asked for spend consent. Every one of these is a false prompt, and false prompts are how a
@@ -351,10 +347,10 @@ test("spendsMoney: a metered hostname NAMED by an inspector is not a call", () =
     'jq ".hosts[\\"api.openai.com\\"]" config.json',
     "echo api.openai.com",
   ])
-    assert.equal(spendsMoney(cmd, SPEND_PATTERNS), false, cmd);
+    assert.equal(spends(cmd, SPEND_PATTERNS), false, cmd);
 });
 
-test("spendsMoney: a DATA heredoc body is a document, not a command", () => {
+test("spendIn: a DATA heredoc body is a document, not a command", () => {
   // The report that documented this very bug quoted `curl https://api.openai.com/...` as its own
   // evidence — and writing it asked for spend. A quoted-delimiter heredoc feeding a non-executor
   // is file content; the shell runs none of it.
@@ -366,17 +362,17 @@ test("spendsMoney: a DATA heredoc body is a document, not a command", () => {
     "curl https://api.openai.com/v1/images/edits -d @p.json",
     "EOF",
   ].join("\n");
-  assert.equal(spendsMoney(report, SPEND_PATTERNS), false);
-  assert.equal(spendsMoney("tee r.md <<'EOF'\npnpm eval:test\nEOF", SPEND_PATTERNS), false);
+  assert.equal(spends(report, SPEND_PATTERNS), false);
+  assert.equal(spends("tee r.md <<'EOF'\npnpm eval:test\nEOF", SPEND_PATTERNS), false);
 
   // Withheld exactly where the body IS executed: stdin to a runner, or an unquoted delimiter
   // (which expands, so a substitution inside it runs).
-  assert.equal(spendsMoney("bash <<'EOF'\ncurl https://api.openai.com/v1\nEOF", []), true);
-  assert.equal(spendsMoney("python3 <<'EOF'\nimport x  # api.openai.com\nEOF", []), true);
-  assert.equal(spendsMoney("cat > r.md <<EOF\n$(pnpm eval:test)\nEOF", SPEND_PATTERNS), true);
+  assert.equal(spends("bash <<'EOF'\ncurl https://api.openai.com/v1\nEOF", []), true);
+  assert.equal(spends("python3 <<'EOF'\nimport x  # api.openai.com\nEOF", []), true);
+  assert.equal(spends("cat > r.md <<EOF\n$(pnpm eval:test)\nEOF", SPEND_PATTERNS), true);
 });
 
-test("spendsMoney: markdown prose never reads as an executable", () => {
+test("spendIn: markdown prose never reads as an executable", () => {
   // Report bodies are bullets and backticked paths. `- \`worker/src/ai.ts\`` skipped the `-` as a
   // flag and landed on a path-shaped token, which the old path-shape heuristic called a runner.
   for (const cmd of [
@@ -387,43 +383,44 @@ test("spendsMoney: markdown prose never reads as an executable", () => {
     "# api.groq.com notes",
     "| host | api.cohere.ai |",
   ])
-    assert.equal(spendsMoney(cmd, SPEND_PATTERNS), false, cmd);
+    assert.equal(spends(cmd, SPEND_PATTERNS), false, cmd);
 });
 
-test("spendsMoney: grouping and network runners still spend", () => {
-  assert.equal(spendsMoney("( pnpm eval:test )", SPEND_PATTERNS), true);
-  assert.equal(spendsMoney("{ pnpm diagnose; }", SPEND_PATTERNS), true);
-  assert.equal(spendsMoney("echo $(pnpm diagnose)", SPEND_PATTERNS), true);
-  assert.equal(spendsMoney("docker run img curl https://api.openai.com/v1", []), true);
-  assert.equal(spendsMoney("http POST https://api.openai.com/v1", []), true);
-  assert.equal(spendsMoney("timeout 300 rtk pnpm eval:test", SPEND_PATTERNS), true);
+test("spendIn: grouping and network runners still spend", () => {
+  assert.equal(spends("( pnpm eval:test )", SPEND_PATTERNS), true);
+  assert.equal(spends("{ pnpm diagnose; }", SPEND_PATTERNS), true);
+  assert.equal(spends("echo $(pnpm diagnose)", SPEND_PATTERNS), true);
+  assert.equal(spends("docker run img curl https://api.openai.com/v1", []), true);
+  assert.equal(spends("http POST https://api.openai.com/v1", []), true);
+  assert.equal(spends("timeout 300 rtk pnpm eval:test", SPEND_PATTERNS), true);
 });
 
-// ── mergesFrameworkRepo (#99): a merge on the framework repo ─────────────────
+// ── frameworkMerge (#99): a merge on the framework repo ──────────────────────
 const FW = "/work/acme-forge";
 const PROJ = "/work/alpha-project";
 /** @param {string} cmd @param {string} cwd @param {string | null} [repo] */
-const fwMerge = (cmd, cwd, repo = "acme/forge") => mergesFrameworkRepo(cmd, cwd, FW, repo);
+const fwMerge = (cmd, cwd, repo = "acme/forge") =>
+  readCommand(cmd, { cwd, frameworkDir: FW, frameworkRepo: repo }).frameworkMerge;
 
-test("mergesFrameworkRepo: a PR merge is the framework's when the folder is inside it", () => {
+test("frameworkMergeIn: a PR merge is the framework's when the folder is inside it", () => {
   assert.equal(fwMerge("gh pr merge 12", FW), true);
   assert.equal(fwMerge("gh pr merge 12", `${FW}/ui/lib`), true);
   assert.equal(fwMerge("gh pr merge 12", PROJ), false);
 });
 
-test("mergesFrameworkRepo: an explicit repo decides alone, case-insensitively", () => {
+test("frameworkMergeIn: an explicit repo decides alone, case-insensitively", () => {
   assert.equal(fwMerge("gh pr merge 12 -R acme/forge", PROJ), true);
   assert.equal(fwMerge("gh pr merge 12 --repo=ACME/FORGE", PROJ), true);
   assert.equal(fwMerge("gh pr merge 12 -R alpha-org/beta", FW), false);
 });
 
-test("mergesFrameworkRepo: issuekit merge and promote follow the folder", () => {
+test("frameworkMergeIn: issuekit merge and promote follow the folder", () => {
   assert.equal(fwMerge("issuekit pr merge 12", FW), true);
   assert.equal(fwMerge("issuekit promote", FW), true);
   assert.equal(fwMerge("issuekit promote", PROJ), false);
 });
 
-test("mergesFrameworkRepo: gh api merge endpoints are decided by the repo in the path", () => {
+test("frameworkMergeIn: gh api merge endpoints are decided by the repo in the path", () => {
   for (const cmd of [
     "gh api repos/acme/forge/merges -f base=main -f head=x",
     "gh api -X PUT repos/acme/forge/pulls/7/merge",
@@ -433,15 +430,16 @@ test("mergesFrameworkRepo: gh api merge endpoints are decided by the repo in the
   }
 });
 
-test("mergesFrameworkRepo: a folder named in the command counts, an unknown one does not", () => {
+test("frameworkMergeIn: a folder named in the command counts, an unknown one does not", () => {
   assert.equal(fwMerge(`cd ${FW} && gh pr merge 3`, PROJ), true);
   assert.equal(fwMerge("cd ~ && gh pr merge 3", FW), false);
 });
 
-test("mergesFrameworkRepo: a cd path is read as one shell word, so a spaced folder counts", () => {
+test("frameworkMergeIn: a cd path is read as one shell word, so a spaced folder counts", () => {
   const spaced = "/work/framework install";
   /** @param {string} cmd @param {string} cwd */
-  const at = (cmd, cwd) => mergesFrameworkRepo(cmd, cwd, spaced, "acme/forge");
+  const at = (cmd, cwd) =>
+    readCommand(cmd, { cwd, frameworkDir: spaced, frameworkRepo: "acme/forge" }).frameworkMerge;
   for (const word of [
     `"${spaced}"`,
     `'${spaced}'`,
@@ -469,13 +467,13 @@ test("mergesFrameworkRepo: a cd path is read as one shell word, so a spaced fold
   assert.equal(at('cd "/work/framework install/\\$x" && gh pr merge 7', "/work/project"), true);
 });
 
-test("mergesFrameworkRepo: git -C changes only its own segment, never a later merge", () => {
+test("frameworkMergeIn: git -C changes only its own segment, never a later merge", () => {
   assert.equal(fwMerge(`rtk git -C ${FW} fetch && rtk gh pr merge 3`, PROJ), false);
   assert.equal(fwMerge(`git -C ${FW} status && gh pr merge 7`, PROJ), false);
   assert.equal(fwMerge(`git -C ${PROJ} status && gh pr merge 7`, FW), true);
 });
 
-test("mergesFrameworkRepo: a leading wrapper does not hide the merge", () => {
+test("frameworkMergeIn: a leading wrapper does not hide the merge", () => {
   for (const pre of ["command ", "env GH_X=1 ", "GH_X=1 ", "time ", "nohup ", "rtk proxy env "]) {
     assert.equal(fwMerge(`${pre}gh pr merge 3`, FW), true, pre);
     assert.equal(fwMerge(`${pre}gh pr merge 3 -R acme/forge`, PROJ), true, pre);
@@ -485,7 +483,7 @@ test("mergesFrameworkRepo: a leading wrapper does not hide the merge", () => {
   assert.equal(fwMerge("cd /tmp && GH_X='a b' gh pr merge 3 --repo acme/forge", PROJ), true);
 });
 
-test("mergesFrameworkRepo: quoted repo flags and a PR URL name the repo", () => {
+test("frameworkMergeIn: quoted repo flags and a PR URL name the repo", () => {
   assert.equal(fwMerge('gh pr merge 3 -R "acme/forge"', PROJ), true);
   assert.equal(fwMerge("gh pr merge 3 --repo='acme/forge'", PROJ), true);
   assert.equal(fwMerge("gh pr merge https://github.com/acme/forge/pull/7", PROJ), true);
@@ -494,7 +492,7 @@ test("mergesFrameworkRepo: quoted repo flags and a PR URL name the repo", () => 
   assert.equal(fwMerge("gh pr merge https://github.com/acme/forge/pull/7", PROJ, null), false);
 });
 
-test("mergesFrameworkRepo: auto-merge and GraphQL merge mutations", () => {
+test("frameworkMergeIn: auto-merge and GraphQL merge mutations", () => {
   assert.equal(fwMerge("gh pr merge 3 --auto --squash", FW), true);
   const q = (/** @type {string} */ m) =>
     `gh api graphql -f query='mutation { ${m}(input: {pullRequestId: "PR_x"}) { clientMutationId } }'`;
@@ -510,12 +508,12 @@ test("mergesFrameworkRepo: auto-merge and GraphQL merge mutations", () => {
   assert.equal(fwMerge("gh api graphql -f query='{ viewer { login } }'", FW), false);
 });
 
-test("mergesFrameworkRepo: with no known repo the folder test still decides", () => {
+test("frameworkMergeIn: with no known repo the folder test still decides", () => {
   assert.equal(fwMerge("gh pr merge 3", FW, null), true);
   assert.equal(fwMerge("gh pr merge 3 -R acme/forge", PROJ, null), false);
 });
 
-test("mergesFrameworkRepo: commands that merge nothing are false inside the framework", () => {
+test("frameworkMergeIn: commands that merge nothing are false inside the framework", () => {
   assert.equal(fwMerge("gh pr view 12", FW), false);
   assert.equal(fwMerge("gh pr list", FW), false);
 });

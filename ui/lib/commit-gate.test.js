@@ -70,8 +70,10 @@ after(() => {
 });
 
 /** Write the fixture (null = the stand-in prints nothing) and run the hook on `command`. `dir` is the
- * hook's working folder, `payloadCwd` the `cwd` of the payload (none by default), `extra` more
- * payload fields (e.g. `xenomoon_issue`).
+ * hook's working folder, `payloadCwd` the `cwd` of the payload (none by default), `extra` the
+ * payload's issue fields. By default the payload is an issuekit one, `xenomoon_issue: 5`, as
+ * issuekit-commit.js `gatePayload` sends it (#138: a typed commit is refused before any verdict), so
+ * every verdict test tests the verdict. `extra: {}` sends a typed command with no issue field.
  * @param {{ labels?: string[], comments?: string[] } | null} issue @param {string} command
  * @param {{ dir?: string, payloadCwd?: string, extra?: Record<string, unknown> }} [opts] */
 function gate(issue, command = 'git commit -m "x (#5)"', opts = {}) {
@@ -85,7 +87,11 @@ function gate(issue, command = 'git commit -m "x (#5)"', opts = {}) {
         }),
   );
   const r = spawnSync("bash", [HOOK], {
-    input: JSON.stringify({ tool_input: { command }, cwd: opts.payloadCwd, ...opts.extra }),
+    input: JSON.stringify({
+      tool_input: { command },
+      cwd: opts.payloadCwd,
+      ...(opts.extra ?? { xenomoon_issue: 5 }),
+    }),
     cwd: opts.dir ?? repo,
     env,
     encoding: "utf8",
@@ -138,13 +144,56 @@ test("commit-gate: a review-verified sha that is not HEAD denies", { skip }, () 
   assert.match(r.reason, /review verified #5 at aaaaaaa/);
 });
 
-test("commit-gate: a commit message with no (#N) asks", { skip }, () => {
-  const r = gate({ labels: GREEN }, 'git commit -m "no issue here"');
-  assert.equal(r.decision, "ask");
-  assert.match(r.reason, /No \(#N\) issue reference/);
+/** The refusal of a typed commit (#138), as the hook words it. */
+const REFUSED =
+  /^Typed git commit is refused: use `issuekit commit <N> -m "<type>: <summary> \(#N\)"`/;
+
+test("commit-gate: a typed commit with no (#N) is refused, naming issuekit", { skip }, () => {
+  const r = gate({ labels: GREEN }, 'git commit -m "no issue here"', { extra: {} });
+  assert.equal(r.decision, "deny");
+  assert.match(r.reason, REFUSED);
 });
 
-// --- #5: issuekit commit hands the issue over; a hand commit is read once ----------------------
+// --- #138: a typed commit is refused; the reader says what a commit is ----------------------------
+
+test(
+  "commit-gate: a typed commit is refused in every shape, green issue or not, before gh",
+  { skip },
+  () => {
+    const green = { labels: GREEN, comments: [qaPass(head), reviewPass(head)] };
+    for (const command of [
+      'git commit -m "x (#5)"',
+      'git commit -m "fix: a; b (#5)"',
+      `git commit -m "$(cat <<'EOF'\nfix (#5)\nEOF\n)"`,
+      'sh -c "git commit -m x"',
+      "eval git commit -m x",
+      'echo "$(git commit -m x)"',
+      "rtk git -C /r commit -m x",
+      `git commit -m 'fix (#5)\n-C ${root}'`,
+      "git\tcommit -m x",
+      "git --attr-source HEAD commit -m x",
+      "git --frob x commit -m x",
+    ]) {
+      const r = gate(green, command, { extra: {} });
+      assert.equal(r.decision, "deny", command);
+      assert.match(r.reason, REFUSED, command);
+    }
+  },
+);
+
+test("commit-gate: quoted commit text and other commands are silent", { skip }, () => {
+  for (const command of [
+    'issuekit commit 5 -m "fix git commit text"',
+    'echo "git commit"',
+    "git status",
+  ]) {
+    const r = rawGate(command, env["PATH"] ?? "");
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout, "", command);
+  }
+});
+
+// --- #5: issuekit commit hands the issue over --------------------------------------------------
 
 test(
   "commit-gate: the issue field skips the command reading and allows a green commit",
@@ -164,22 +213,6 @@ test("commit-gate: an issue field that is not digits-only asks, never allows", {
   const r = gate(green, 'git commit -m "x (#5)"', { extra: { xenomoon_issue: "5; rm" } });
   assert.equal(r.decision, "ask");
   assert.match(r.reason, /"5; rm" is not an issue number/);
-});
-
-test("commit-gate: a hand heredoc commit asks and names issuekit commit", { skip }, () => {
-  const r = gate({ labels: GREEN }, `git commit -m "$(cat <<'EOF'\nfix (#5)\nEOF\n)"`);
-  assert.equal(r.decision, "ask");
-  assert.match(
-    r.reason,
-    /could not read this commit's message \(.+\)\. Commit with `issuekit commit/,
-  );
-});
-
-test("commit-gate: a hand commit with a ; inside the quoted message allows", { skip }, () => {
-  const green = { labels: GREEN, comments: [qaPass(head), reviewPass(head)] };
-  const r = gate(green, 'git commit -m "fix: a; b (#5)"');
-  assert.equal(r.decision, "allow");
-  assert.match(r.reason, /Gate green for #5/);
 });
 
 test("commit-gate: an unreadable issue asks", { skip }, () => {
@@ -332,18 +365,17 @@ test(
 );
 
 test(
-  "commit-gate: git -C <sibling> commit is judged by the sibling's HEAD and content",
+  "commit-gate: an issuekit payload is judged by its cwd's HEAD and content, not the hook's folder",
   { skip },
   () => {
     const here = newRepo("here");
     const sib = newRepo("sibling");
     assert.notEqual(here.sha, sib.sha);
-    const command = `git -C ${sib.dir} commit -m "x (#5)"`;
     /** @param {{ sha: string, id: string }} m */
     const run = (m) =>
-      gate({ labels: GREEN, comments: [qaPass(m.sha, m.id), reviewPass(m.sha, m.id)] }, command, {
+      gate({ labels: GREEN, comments: [qaPass(m.sha, m.id), reviewPass(m.sha, m.id)] }, undefined, {
         dir: here.dir,
-        payloadCwd: here.dir,
+        payloadCwd: sib.dir,
       });
     const ok = run(sib);
     assert.equal(ok.decision, "allow");
@@ -351,24 +383,6 @@ test(
     const other = run(here);
     assert.equal(other.decision, "deny");
     assert.match(other.reason, new RegExp(`committing on ${sib.sha.slice(0, 7)}`));
-  },
-);
-
-test(
-  "commit-gate: a -C on the message's second line is not the folder; the current repo is judged",
-  { skip },
-  () => {
-    const here = newRepo("msg-here");
-    const green = newRepo("msg-green");
-    // The pass is for the OTHER folder: judging it would allow, so a wrong folder is observable.
-    const r = gate(
-      { labels: GREEN, comments: [qaPass(green.sha, green.id), reviewPass(green.sha, green.id)] },
-      `git commit -m 'fix (#5)\n-C ${green.dir}'`,
-      { dir: here.dir, payloadCwd: here.dir },
-    );
-    assert.notEqual(r.decision, "allow");
-    assert.equal(r.decision, "deny");
-    assert.match(r.reason, new RegExp(`committing on ${here.sha.slice(0, 7)}`));
   },
 );
 
@@ -408,10 +422,10 @@ function markerGh(label) {
 }
 
 /** Run the hook with PATH replaced; the raw result, no decision parsing.
- * @param {string} command @param {string} pathValue */
-function rawGate(command, pathValue) {
+ * @param {string} command @param {string} pathValue @param {Record<string, unknown>} [extra] */
+function rawGate(command, pathValue, extra = {}) {
   return spawnSync("bash", [HOOK], {
-    input: JSON.stringify({ tool_input: { command } }),
+    input: JSON.stringify({ tool_input: { command }, ...extra }),
     cwd: repo,
     env: { ...env, PATH: pathValue },
     encoding: "utf8",
@@ -421,38 +435,40 @@ function rawGate(command, pathValue) {
 /** @param {string} bin */
 const withGh = (bin) => `${bin}${path.delimiter}${env["PATH"] ?? ""}`;
 
-test("commit-gate: two -C folders ask naming -C, before the issue is read", { skip }, () => {
-  const { bin, marker } = markerGh("twoc");
-  writeFileSync(fixture, JSON.stringify({ labels: [], comments: [] }));
-  const r = rawGate(`git -C ${repo} -C ${root} commit -m "x (#5)"`, withGh(bin));
-  assert.equal(r.status, 0, r.stderr);
-  const out = /** @type {Out} */ (parseJSON(r.stdout)).hookSpecificOutput;
-  assert.equal(out.permissionDecision, "ask");
-  assert.match(out.permissionDecisionReason, /-C/);
-  assert.equal(existsSync(marker), false, "gh must not be called before the ask");
-});
+test(
+  "commit-gate: a typed commit with two -C folders is refused before the issue is read",
+  { skip },
+  () => {
+    const { bin, marker } = markerGh("twoc");
+    writeFileSync(fixture, JSON.stringify({ labels: [], comments: [] }));
+    const r = rawGate(`git -C ${repo} -C ${root} commit -m "x (#5)"`, withGh(bin));
+    assert.equal(r.status, 0, r.stderr);
+    const out = /** @type {Out} */ (parseJSON(r.stdout)).hookSpecificOutput;
+    assert.equal(out.permissionDecision, "deny");
+    assert.match(out.permissionDecisionReason, REFUSED);
+    assert.equal(existsSync(marker), false, "gh must not be called before the refusal");
+  },
+);
 
 test(
-  "commit-gate: -C a -C b only inside the commit message is not two -C folders",
+  "commit-gate: commit text inside an issuekit command's message is silent, gh never called",
   { skip },
   () => {
     const { bin, marker } = markerGh("msgc");
     writeFileSync(fixture, JSON.stringify({ labels: [], comments: [] }));
-    const r = rawGate(`git commit -m "x (#5) -C a -C b"`, withGh(bin));
+    const r = rawGate(`issuekit commit 5 -m "x (#5) git -C a -C b commit"`, withGh(bin));
     assert.equal(r.status, 0, r.stderr);
-    const out = /** @type {Out} */ (parseJSON(r.stdout)).hookSpecificOutput;
-    // The normal decision for an empty issue: no pipeline state, an ask that is not the -C one.
-    assert.equal(existsSync(marker), true, "the issue was read, so the -C check did not fire");
-    assert.equal(out.permissionDecision, "ask");
-    assert.match(out.permissionDecisionReason, /no pipeline state/);
+    assert.equal(r.stdout, "");
+    assert.equal(existsSync(marker), false, "gh must not be called for a non-commit");
   },
 );
 
-/** A bin dir with symlinks to only the tools the hook uses before its first jq call (no jq). */
-function noJqBin() {
-  const bin = path.join(root, "nojq-bin");
+/** A bin dir with symlinks to only the named tools.
+ * @param {string} label @param {string} tools space-separated */
+function toolBin(label, tools) {
+  const bin = path.join(root, label);
   mkdirSync(bin);
-  for (const tool of "bash git grep cat dirname sed tr wc head awk sort".split(" ")) {
+  for (const tool of tools.split(" ")) {
     const found = (process.env["PATH"] ?? "")
       .split(path.delimiter)
       .map((d) => path.join(d, tool))
@@ -462,9 +478,12 @@ function noJqBin() {
   }
   return bin;
 }
+const BASE_TOOLS = "bash git grep cat dirname sed tr wc head awk sort";
+/** The tools the hook uses before its first jq call (no jq). */
+const noJqBin = () => toolBin("nojq-bin", BASE_TOOLS);
 
 test(
-  "commit-gate: with jq missing a commit asks in valid JSON, a non-commit is silent",
+  "commit-gate: with jq missing any payload holding commit asks in valid JSON, others are silent",
   { skip },
   () => {
     const bin = noJqBin();
@@ -472,11 +491,38 @@ test(
       env: { PATH: bin },
     });
     assert.notEqual(probe.status, 0, "jq must be hidden");
-    const commit = rawGate('git commit -m "x (#5)"', bin);
+    // #137: `git<TAB>commit` and an issuekit payload ask too; nothing can be read without jq.
+    for (const [command, extra] of /** @type {[string, Record<string, unknown>][]} */ ([
+      ['git commit -m "x (#5)"', {}],
+      ["git\tcommit -m x", {}],
+      ['git commit -m "x (#5)"', { xenomoon_issue: 5 }],
+    ])) {
+      const commit = rawGate(command, bin, extra);
+      assert.equal(commit.status, 0, commit.stderr);
+      const out = /** @type {Out} */ (parseJSON(commit.stdout)).hookSpecificOutput;
+      assert.equal(out.permissionDecision, "ask", command);
+      assert.match(out.permissionDecisionReason, /jq/);
+    }
+    const other = rawGate("git status", bin);
+    assert.equal(other.status, 0, other.stderr);
+    assert.equal(other.stdout, "");
+  },
+);
+
+test(
+  "commit-gate: with the shell reader unavailable (no node) a commit asks, a non-commit is silent",
+  { skip },
+  () => {
+    const bin = toolBin("nonode-bin", `${BASE_TOOLS} jq`);
+    const probe = spawnSync(path.join(bin, "bash"), ["-c", "command -v node"], {
+      env: { PATH: bin },
+    });
+    assert.notEqual(probe.status, 0, "node must be hidden");
+    const commit = rawGate("git commit -m x", bin);
     assert.equal(commit.status, 0, commit.stderr);
     const out = /** @type {Out} */ (parseJSON(commit.stdout)).hookSpecificOutput;
     assert.equal(out.permissionDecision, "ask");
-    assert.match(out.permissionDecisionReason, /jq/);
+    assert.match(out.permissionDecisionReason, /shell reader/);
     const other = rawGate("git status", bin);
     assert.equal(other.status, 0, other.stderr);
     assert.equal(other.stdout, "");

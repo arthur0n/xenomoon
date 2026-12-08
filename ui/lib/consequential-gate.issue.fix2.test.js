@@ -8,17 +8,20 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { isRawIssueWrite } from "./consequential.js";
-import { lexSegments } from "./consequential.shell.js";
+import { readCommand } from "./consequential.read.js";
+
+/** The raw issue write the reader finds, or null. @param {string} cmd */
+const rawWrite = (cmd) => readCommand(cmd).rawIssueWrite;
+import { lexSegments } from "./shell-read.js";
 import { parseJSON } from "./json.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const GATE = path.join(HERE, "..", "..", "plugin", "hooks", "consequential-gate.mjs");
 
 /** @param {string[]} cmds @returns {string[]} the commands the matcher misses */
-const missed = (cmds) => cmds.filter((c) => isRawIssueWrite(c) === null);
+const missed = (cmds) => cmds.filter((c) => rawWrite(c) === null);
 /** @param {string[]} cmds @returns {string[]} the commands the matcher refuses */
-const caught = (cmds) => cmds.filter((c) => isRawIssueWrite(c) !== null);
+const caught = (cmds) => cmds.filter((c) => rawWrite(c) !== null);
 
 // ── D1: file-descriptor prefixes ─────────────────────────────────────────────
 
@@ -89,8 +92,7 @@ test("D4: a CR ends a GraphQL comment; an escaped triple quote does not end a bl
     ],
     ["gh api graphql -f 'query=﻿mutation { , addComment(input: {}) { x } }'", "addComment"],
   ]);
-  for (const [cmd, field] of cases)
-    assert.equal(isRawIssueWrite(cmd), `gh api graphql ${field}`, cmd);
+  for (const [cmd, field] of cases) assert.equal(rawWrite(cmd), `gh api graphql ${field}`, cmd);
 });
 
 // The attack cases above already change verdict when a lexical rule is removed: case 1 (a comment

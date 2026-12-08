@@ -2,7 +2,7 @@
 // at most 300 characters. A fake gh records every call; nothing reaches gh or the network.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -15,6 +15,7 @@ import {
   assertSameRepo,
   cmdCommit,
 } from "./issuekit-commit.js";
+import { run } from "./issuekit-lib.js";
 
 /** @typedef {import("./issuekit-lib.js").RunResult} RunResult */
 
@@ -248,4 +249,204 @@ test("commit repo check: a folder whose repo is unknown is refused with the reas
         /gh: no remote/.test(e.message) && !/issue number/.test(e.message),
     );
   });
+});
+
+// #138: one staged change is committed as up to three commits — code, tests, docs/chore — after ONE
+// gate call; the labels are stamped once, after the last. Each test builds the smallest temp repo
+// that shows the behaviour; the gate and gh are fakes, so nothing leaves the machine.
+/** @param {string[]} args @param {string} cwd */
+const g = (args, cwd) => run("git", args, { cwd }).out;
+
+/**
+ * A temp repo with one base commit of `base` files, then `change(dir)` run and everything staged.
+ * @param {Record<string, string>} base @param {(dir: string) => void} change
+ */
+function tempRepo(base, change) {
+  const dir = mkdtempSync(path.join(tmpdir(), "issuekit-split-"));
+  g(["init", "-q"], dir);
+  for (const [k, v] of [
+    ["user.email", "t@example.invalid"],
+    ["user.name", "t"],
+    ["commit.gpgsign", "false"],
+    ["core.hooksPath", ".git/hooks"],
+  ])
+    g(["config", String(k), String(v)], dir);
+  /** @param {Record<string, string>} files */
+  const put = (files) => {
+    for (const [f, body] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+      writeFileSync(path.join(dir, f), body);
+    }
+  };
+  put({ "base.txt": "base\n", ...base });
+  g(["add", "-A"], dir);
+  g(["commit", "-qm", "base"], dir);
+  change(dir);
+  g(["add", "-A"], dir);
+  return { dir, put };
+}
+
+/**
+ * Run cmdCommit for #5 inside `dir` with a counting gate (allow) and a recording gh.
+ * @param {string} dir @param {string} m
+ */
+function commitIn(dir, m) {
+  const before = process.cwd();
+  let gateCalls = 0;
+  const fake = fakeGh();
+  /** @type {string[]} */
+  const out = [];
+  const log = console.log;
+  console.log = (/** @type {unknown} */ s) => out.push(String(s));
+  process.chdir(dir);
+  /** @type {unknown} */
+  let error = null;
+  try {
+    cmdCommit(
+      "5",
+      { repo: "o/r", m },
+      {
+        folderRepo: () => ({ repo: "o/r", err: "" }),
+        askGate: () => {
+          gateCalls++;
+          return { decision: "allow", reason: "" };
+        },
+        gh: fake.gh,
+      },
+    );
+  } catch (e) {
+    error = e;
+  } finally {
+    console.log = log;
+    process.chdir(before);
+  }
+  const labels = fake.calls.filter((c) => c[0] === "issue" && c[1] === "edit").length;
+  return { gateCalls, labels, out, error: /** @type {Error | null} */ (error) };
+}
+
+/** Subjects and changed files of the last `n` commits, oldest first. @param {string} dir @param {number} n */
+const lastCommits = (dir, n) =>
+  g(["log", `-${n}`, "--reverse", "--name-status", "--no-renames", "--format=@%s"], dir)
+    .split("@")
+    .filter(Boolean)
+    .map((c) => {
+      const [subject = "", ...rest] = c.trim().split("\n");
+      return { subject, files: rest.filter(Boolean).map((l) => l.replace(/\t/g, " ")) };
+    });
+
+/** @param {string} dir */
+const done = (dir) => {
+  rmSync(dir, { recursive: true, force: true });
+};
+
+test("commit split: code + tests + docs staged → three commits in order, one gate call, labels once", () => {
+  const { dir } = tempRepo({}, (d) => {
+    writeFileSync(path.join(d, "a.js"), "a\n");
+    writeFileSync(path.join(d, "a.test.js"), "t\n");
+    writeFileSync(path.join(d, "README.md"), "r\n");
+    writeFileSync(path.join(d, "package.json"), "{}\n");
+  });
+  const r = commitIn(dir, "fix(cli): split the commit (#5)\n\nbody");
+  assert.equal(r.error, null);
+  assert.deepEqual(lastCommits(dir, 3), [
+    { subject: "fix(cli): split the commit (#5)", files: ["A a.js"] },
+    { subject: "test: split the commit (#5)", files: ["A a.test.js"] },
+    { subject: "docs: split the commit (#5)", files: ["A README.md", "A package.json"] },
+  ]);
+  assert.equal(g(["log", "-3", "--reverse", "--format=%b"], dir).trim(), "body");
+  assert.equal(r.gateCalls, 1);
+  assert.equal(r.labels, 1);
+  assert.equal(r.out.filter((l) => l.startsWith("committed ")).length, 3);
+  done(dir);
+});
+
+test("commit split: only code staged → one commit with the subject verbatim", () => {
+  const { dir } = tempRepo({}, (d) => {
+    writeFileSync(path.join(d, "a.js"), "a\n");
+  });
+  const r = commitIn(dir, "feat: one thing (#5)");
+  assert.equal(r.error, null);
+  assert.deepEqual(lastCommits(dir, 1), [{ subject: "feat: one thing (#5)", files: ["A a.js"] }]);
+  assert.equal(g(["rev-list", "--count", "HEAD"], dir), "2");
+  assert.equal(r.labels, 1);
+  done(dir);
+});
+
+test("commit split: tests + chore only → two commits, the second chore: when no doc is in it", () => {
+  const { dir } = tempRepo({}, (d) => {
+    mkdirSync(path.join(d, "tests"));
+    writeFileSync(path.join(d, "tests", "x.js"), "t\n");
+    writeFileSync(path.join(d, "ci.yml"), "c\n");
+  });
+  const r = commitIn(dir, "fix: two kinds");
+  assert.equal(r.error, null);
+  assert.deepEqual(lastCommits(dir, 2), [
+    { subject: "test: two kinds (#5)", files: ["A tests/x.js"] },
+    { subject: "chore: two kinds (#5)", files: ["A ci.yml"] },
+  ]);
+  assert.equal(g(["rev-list", "--count", "HEAD"], dir), "3");
+  done(dir);
+});
+
+test("commit split: a rename across kinds and a deletion land in the right commits; unstaged edits stay unstaged", () => {
+  const { dir, put } = tempRepo(
+    { "old.test.js": "o\n", "gone.md": "g\n", "keep.js": "k\n" },
+    (d) => {
+      g(["mv", "old.test.js", "new.js"], d);
+      g(["rm", "-q", "gone.md"], d);
+    },
+  );
+  put({ "keep.js": "k\nunstaged\n" });
+  const r = commitIn(dir, "fix: move it (#5)");
+  assert.equal(r.error, null);
+  assert.deepEqual(lastCommits(dir, 3), [
+    { subject: "fix: move it (#5)", files: ["A new.js"] },
+    { subject: "test: move it (#5)", files: ["D old.test.js"] },
+    { subject: "docs: move it (#5)", files: ["D gone.md"] },
+  ]);
+  assert.equal(g(["status", "--porcelain"], dir), "M keep.js");
+  done(dir);
+});
+
+test("commit split: a failure on the 2nd commit keeps the 1st, names the kinds left, stages them again, sets no label", () => {
+  const { dir } = tempRepo({}, (d) => {
+    writeFileSync(path.join(d, "a.js"), "a\n");
+    writeFileSync(path.join(d, "a.test.js"), "t\n");
+    writeFileSync(path.join(d, "notes.md"), "n\n");
+    const hook = path.join(d, ".git", "hooks", "pre-commit");
+    writeFileSync(
+      hook,
+      "#!/bin/sh\ngit diff --cached --name-only | grep -q '\\.test\\.' && exit 1\nexit 0\n",
+    );
+    chmodSync(hook, 0o755);
+  });
+  const r = commitIn(dir, "fix: half (#5)");
+  assert.ok(r.error);
+  assert.match(r.error.message, /git commit failed/);
+  assert.match(r.error.message, /committed: code [0-9a-f]+/);
+  assert.match(r.error.message, /left: tests, docs/);
+  assert.match(r.error.message, /issuekit commit 5 -m "fix: half \(#5\)"/);
+  assert.deepEqual(lastCommits(dir, 1), [{ subject: "fix: half (#5)", files: ["A a.js"] }]);
+  assert.deepEqual(g(["diff", "--cached", "--name-only"], dir).split("\n"), [
+    "a.test.js",
+    "notes.md",
+  ]);
+  assert.equal(r.gateCalls, 1);
+  assert.equal(r.labels, 0);
+  done(dir);
+});
+
+test("commit split: run from a subfolder, the repo-relative paths still split at the top level (#138 item 6)", () => {
+  const { dir } = tempRepo({}, (d) => {
+    mkdirSync(path.join(d, "app"));
+    writeFileSync(path.join(d, "app", "a.js"), "a\n");
+    writeFileSync(path.join(d, "app", "README.md"), "r\n");
+  });
+  const r = commitIn(path.join(dir, "app"), "fix: from a subfolder (#5)");
+  assert.equal(r.error, null);
+  assert.deepEqual(lastCommits(dir, 2), [
+    { subject: "fix: from a subfolder (#5)", files: ["A app/a.js"] },
+    { subject: "docs: from a subfolder (#5)", files: ["A app/README.md"] },
+  ]);
+  done(dir);
 });

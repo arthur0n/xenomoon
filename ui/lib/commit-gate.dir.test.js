@@ -1,14 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
@@ -77,38 +69,21 @@ function wsGate(label, command, parentRepo = false) {
   return { ...w, ...decisionOf(r), ghDirs };
 }
 
+// #138: a typed commit is refused whatever folder it would run in; the folder of `cd <child> &&
+// git commit` is no longer read for the gate (issuekit commit runs in the code folder itself).
 test(
-  "commit-gate #140: cd <child> && git commit from a workspace parent judges the child",
+  "commit-gate #138: a typed cd <child> && git commit from a workspace parent is refused, no issue read",
   { skip },
   () => {
-    const r = wsGate("cdws", `cd child && git commit -m "x (#5)"`);
-    assert.deepEqual(r.ghDirs, [realpathSync(r.dir)]);
-    assert.equal(r.decision, "allow", r.reason);
-    assert.match(r.reason, new RegExp(r.sha.slice(0, 7)));
-  },
-);
-
-test(
-  "commit-gate #140: a cd the gate cannot read asks, naming git -C and issuekit commit",
-  { skip },
-  () => {
-    const r = wsGate("cdunk", `cd "$CHILD" && git commit -m "x (#5)"`);
-    assert.equal(r.decision, "ask");
-    assert.match(r.reason, /could not read the folder this commit runs in/);
-    assert.match(r.reason, /git -C <dir> commit/);
-    assert.match(r.reason, /issuekit commit/);
-    assert.deepEqual(r.ghDirs, [], "the issue is not read for an unknown folder");
-  },
-);
-
-test(
-  "commit-gate #140: a parent that is itself a repo is not judged; the cd target is",
-  { skip },
-  () => {
-    // The pass is for the child's HEAD and content: judging the parent repo would not allow.
-    const r = wsGate("cdparent", `cd child && git commit -m "x (#5)"`, true);
-    assert.deepEqual(r.ghDirs, [realpathSync(r.dir)]);
-    assert.equal(r.decision, "allow", r.reason);
-    assert.match(r.reason, new RegExp(r.sha.slice(0, 7)));
+    for (const [label, command, parentRepo] of /** @type {[string, string, boolean][]} */ ([
+      ["cdws", `cd child && git commit -m "x (#5)"`, false],
+      ["cdunk", `cd "$CHILD" && git commit -m "x (#5)"`, false],
+      ["cdparent", `cd child && git commit -m "x (#5)"`, true],
+    ])) {
+      const r = wsGate(label, command, parentRepo);
+      assert.equal(r.decision, "deny", `${command}: ${r.reason}`);
+      assert.match(r.reason, /^Typed git commit is refused: use `issuekit commit/);
+      assert.deepEqual(r.ghDirs, [], command);
+    }
   },
 );

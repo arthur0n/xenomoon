@@ -1,9 +1,9 @@
 // The git-worktree-add match tables — split from consequential.test.js to keep it under the file cap.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isWorktreeAdd } from "./consequential.js";
+import { readCommand } from "./consequential.read.js";
 
-test("isWorktreeAdd: a hand-typed `git worktree add` matches in every spelling", () => {
+test("worktreeAddIn: a hand-typed `git worktree add` matches in every spelling", () => {
   for (const cmd of [
     "git worktree add ../w",
     "rtk git worktree add -b x ../w origin/main",
@@ -41,10 +41,10 @@ test("isWorktreeAdd: a hand-typed `git worktree add` matches in every spelling",
     "cat <<-E\n\tl `git worktree add ../w`\n\tE",
     'sh -c "echo \\"\\$(git worktree add w)\\""',
   ])
-    assert.equal(isWorktreeAdd(cmd), true, cmd);
+    assert.equal(readCommand(cmd).worktreeAdd, true, cmd);
 });
 
-test("isWorktreeAdd: other worktree verbs and lookalikes do not match", () => {
+test("worktreeAddIn: other worktree verbs and lookalikes do not match", () => {
   for (const cmd of [
     "git worktree list",
     "git worktree remove ../w",
@@ -72,5 +72,5 @@ test("isWorktreeAdd: other worktree verbs and lookalikes do not match", () => {
     "bash -c 'git worktree list'",
     "command -v git",
   ])
-    assert.equal(isWorktreeAdd(cmd), false, cmd);
+    assert.equal(readCommand(cmd).worktreeAdd, false, cmd);
 });

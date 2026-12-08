@@ -144,3 +144,12 @@ test("the hook denies a sub-agent's edit of the main checkout under pr-into-main
     rmSync(settings, { force: true });
   }
 });
+
+// #138 row 6: the hook reads the command once; text inside a quoted argument is never a push.
+test("the hook is silent on a push quoted in an issuekit commit message, and asks on a real push", () => {
+  assert.equal(hookBash('issuekit commit 5 -m "fix; git push later"', false), "");
+  const out = /** @type {{ hookSpecificOutput: { permissionDecision: string } }} */ (
+    parseJSON(hookBash("git push origin main", false))
+  ).hookSpecificOutput;
+  assert.equal(out.permissionDecision, "ask");
+});

@@ -237,7 +237,7 @@ test("git: only push and send-pack write; global options before the verb are ski
   ]);
 });
 
-// The value options are GIT_VALUE_OPTS (ui/lib/commit-message.js); `git help git` (2.51.2) lists the rest.
+// The value options are GIT_VALUE_OPTS (ui/lib/remote-write.js); `git help git` (2.51.2) lists the rest.
 test("git: every global option with a value skips it, subtree/lfs push write, an unknown option counts as a write", () => {
   check([
     ["git", ["--git-dir", "/x/.git", "push", "origin", "main"], true, "git --git-dir x push pushes (verified on a local bare repo)"], // prettier-ignore

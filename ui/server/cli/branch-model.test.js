@@ -3,7 +3,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  deploysOnPush,
   wayOrder,
   goLiveOrder,
   wayPromptOpts,
@@ -14,41 +13,6 @@ import {
 } from "./branch-model.js";
 import { SETUP_QUESTIONS } from "../../lib/ways-of-working.js";
 import { childDefaultBranch } from "../../lib/git-branches.js";
-
-/** @param {string} text */
-const wf = (text) => [{ name: "w.yml", text }];
-
-test("a push trigger listing the branch is a deploy trigger", () => {
-  assert.deepEqual(deploysOnPush(wf("on:\n  push:\n    branches: [main]\n"), "main"), ["w.yml"]);
-  assert.deepEqual(deploysOnPush(wf("on:\n  push:\n    branches:\n      - main\n"), "main"), [
-    "w.yml",
-  ]);
-});
-
-test("a push with no branch filter fires on every branch, including this one", () => {
-  assert.deepEqual(deploysOnPush(wf("on:\n  push:\n"), "main"), ["w.yml"]);
-});
-
-test("another branch is not this branch", () => {
-  assert.deepEqual(deploysOnPush(wf("on:\n  push:\n    branches: [develop]\n"), "main"), []);
-});
-
-test("a similarly-named branch does not match", () => {
-  assert.deepEqual(deploysOnPush(wf("on:\n  push:\n    branches: [maintenance]\n"), "main"), []);
-});
-
-test("pull_request alone is not a push", () => {
-  assert.deepEqual(
-    deploysOnPush(wf("on:\n  pull_request:\n    branches: [main]\n"), "main"),
-    [],
-    "a PR check is not a deployment",
-  );
-});
-
-test("the word deploy is not evidence — only the trigger is", () => {
-  // A false warning trains people to ignore the true one.
-  assert.deepEqual(deploysOnPush(wf("name: deploy docs\non:\n  workflow_dispatch:\n"), "main"), []);
-});
 
 test("deploying from the default branch puts the pull-request way and ci first", () => {
   assert.equal(wayOrder(true)[0]?.id, "pr-into-main");

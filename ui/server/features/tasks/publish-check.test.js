@@ -108,7 +108,7 @@ test("publishReady: go live with goLive none needs no run; with ci and no workfl
   assert.deepEqual(publishReady(facts({ howFar: "live", ways: none })), { ready: true });
   assert.equal(
     missing(facts({ howFar: "live", deployWorkflow: "" })),
-    "no deploy workflow is set: add deployWorkflow to .issuekit.json",
+    "no workflow deploys on push to main — set deployWorkflow in .issuekit.json",
   );
 });
 

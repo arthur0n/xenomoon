@@ -194,3 +194,56 @@ test("identity end to end: a wrong identity is refused before git runs and befor
   assert.equal(noBlock?.status, 0, noBlock?.err);
   assert.equal(noBlock?.author, BAD);
 });
+
+// ── #138: a hook between the split commits can change git's identity ─────────────────────────────
+test("identity midway: a post-commit hook that changes user.email stops the next split commit, naming the kinds left", () => {
+  const repo = mkdtempSync(path.join(tmpdir(), "ik-mid-"));
+  const before = process.cwd();
+  try {
+    mkdirSync(path.join(repo, ".xenomoon"));
+    const github = { user: "acme-bot", commitEmail: WANT };
+    writeFileSync(path.join(repo, ".xenomoon", "settings.json"), JSON.stringify({ github }));
+    startedOn(path.join(repo, ".xenomoon", "settings.json"));
+    writeFileSync(path.join(repo, ".issuekit.json"), JSON.stringify({ repo: "acme-co/acme-api" }));
+    for (const args of [
+      ["init", "-q", "-b", "main"],
+      ["config", "user.name", "Dev"],
+      ["config", "user.email", WANT],
+      ["config", "commit.gpgsign", "false"],
+      ["config", "core.hooksPath", ".git/hooks"],
+      ["commit", "-q", "--allow-empty", "-m", "first"],
+    ])
+      spawnSync("git", args, { cwd: repo });
+    writeFileSync(path.join(repo, ".git", "info", "exclude"), ".xenomoon\n.issuekit.json\n", { flag: "a" }); // prettier-ignore
+    const hook = path.join(repo, ".git", "hooks", "post-commit");
+    writeFileSync(hook, `#!/bin/sh\ngit config user.email ${BAD}\n`);
+    chmodSync(hook, 0o755);
+    writeFileSync(path.join(repo, "a.js"), "a\n");
+    writeFileSync(path.join(repo, "a.test.js"), "t\n");
+    spawnSync("git", ["add", "a.js", "a.test.js"], { cwd: repo });
+    process.chdir(repo);
+    const deps = {
+      folderRepo: () => ({ repo: "acme-co/acme-api", err: "" }),
+      askGate: () => ({ decision: "allow", reason: "" }),
+      gh: () => ({ status: 0, out: "", err: "" }),
+      env: {},
+    };
+    assert.throws(
+      () => {
+        cmdCommit("7", { m: "fix: x" }, /** @type {any} */ (deps));
+      },
+      (/** @type {Error} */ e) =>
+        new RegExp(`author email ${BAD.replace(/\./g, "\\.")}`).test(e.message) &&
+        /committed: code \w+/.test(e.message) &&
+        /left: tests — staged again/.test(e.message) &&
+        !/Nothing was posted or committed/.test(e.message),
+    );
+    const log = spawnSync("git", ["log", "--pretty=%s"], { cwd: repo, encoding: "utf8" }).stdout;
+    assert.deepEqual(log.trim().split("\n"), ["fix: x (#7)", "first"]);
+    const staged = spawnSync("git", ["diff", "--cached", "--name-only"], { cwd: repo, encoding: "utf8" }).stdout; // prettier-ignore
+    assert.equal(staged.trim(), "a.test.js");
+  } finally {
+    process.chdir(before);
+    rmSync(repo, { recursive: true, force: true });
+  }
+});

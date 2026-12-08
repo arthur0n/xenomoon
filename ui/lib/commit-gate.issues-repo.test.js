@@ -1,6 +1,7 @@
-// commit-gate.sh in a project whose issues live in another repo (#140): the issue is read with
-// `-R <issuesRepo>`, the messages name it as `(issue N)`, and a `(#N)` subject asks. The `gh`
-// stand-in logs its argv; an issue of the same number in the code repo's fixture is never judged.
+// commit-gate.sh in a project whose issues live in another repo (#140): `issuekit commit`'s issue
+// is read with `-R <issuesRepo>` and the messages name it as `(issue N)`; a typed commit is refused
+// before any issue is read (#138). The `gh` stand-in logs its argv; an issue of the same number in
+// the code repo's fixture is never judged.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -89,24 +90,18 @@ function fixture(label, o = {}) {
 const gate = (label, command, o = {}) => fixture(label, o).run(command, o.extra);
 
 const VIEW_R = `issue view 5 -R ${ISSUES_REPO} --json labels,comments`;
+/** The payload field issuekit commit hands the gate. */
+const XM = { xenomoon_issue: 5 };
 
-test("commit-gate #140: an (issue N) commit reads the issue in the issues repo", { skip }, () => {
-  const r = gate("words", 'git commit -m "fix: x (issue 5)"');
-  assert.deepEqual(r.calls, [VIEW_R]);
-  assert.equal(r.decision, "allow", r.reason);
-});
-
-test(
-  "commit-gate #140: a (#N) subject in a two-repo project asks, naming (issue N)",
-  { skip },
-  () => {
-    const r = gate("hash-refused", 'git commit -m "fix: x (#5)"');
-    assert.equal(r.decision, "ask");
-    assert.match(r.reason, /"#5".*names issues as \(issue N\): write \(issue 5\)/);
-    assert.match(r.reason, /issuekit commit <N> -m "<subject> \(issue N\)"/);
-    assert.deepEqual(r.calls, [], "no issue is read for a refused reference");
-  },
-);
+test("commit-gate #138/#140: a typed commit in a two-repo project is refused, no issue read", { skip }, () => {
+  const f = fixture("typed");
+  for (const command of ['git commit -m "fix: x (issue 5)"', 'git commit -m "fix: x (#5)"']) {
+    const r = f.run(command);
+    assert.equal(r.decision, "deny", command);
+    assert.match(r.reason, /^Typed git commit is refused/);
+    assert.deepEqual(r.calls, [], command);
+  }
+}); // prettier-ignore
 
 test("commit-gate #140: issuekit commit's issue is read in the issues repo", { skip }, () => {
   const r = gate("xm", "git commit -m anything", { extra: { xenomoon_issue: 5 } });
@@ -118,7 +113,7 @@ test(
   "commit-gate #140: an unreadable issue in the issues repo names it as (issue N)",
   { skip },
   () => {
-    const r = gate("unread", 'git commit -m "fix: x (issue 5)"', { issues: "" });
+    const r = gate("unread", "git commit -m anything", { issues: "", extra: XM });
     assert.deepEqual(r.calls, [VIEW_R]);
     assert.equal(r.decision, "ask");
     assert.match(r.reason, /^Commit cites \(issue 5\) but the issue could not be read/);
@@ -131,10 +126,7 @@ test(
   () => {
     const f = fixture("dir");
     /** @type {[string, object | undefined][]} */
-    const cases = [
-      ['git commit -m "fix: x (issue 5)"', undefined],
-      ["git commit -m anything", { xenomoon_issue: 5 }],
-    ];
+    const cases = [["git commit -m anything", XM]];
     for (const [command, extra] of cases) {
       // Twin 1: code repo blocked, issues repo green -> allow.
       f.set("blocked", "green");
@@ -166,11 +158,11 @@ test(
     const VIEW = "issue view 5 --json labels,comments";
     /** @type {[string, object | undefined, string, string[]][]} */
     const table = [
-      ['git commit -m "fix: x (#5)"', undefined, "allow", [VIEW]],
-      [`git -C ${f.dir} commit -m "fix: x (#5)"`, undefined, "allow", [VIEW]],
-      ["git commit -m anything", { xenomoon_issue: 5 }, "allow", [VIEW]],
-      ['git commit -m "fix: x (issue 5)"', undefined, "ask", []],
-      ['git commit -m "chore: no issue"', undefined, "ask", []],
+      ['git commit -m "fix: x (#5)"', undefined, "deny", []],
+      [`git -C ${f.dir} commit -m "fix: x (#5)"`, undefined, "deny", []],
+      ["git commit -m anything", XM, "allow", [VIEW]],
+      ['git commit -m "fix: x (issue 5)"', undefined, "deny", []],
+      ['git commit -m "chore: no issue"', undefined, "deny", []],
     ];
     for (const [command, extra, decision, calls] of table) {
       const r = f.run(command, extra);
@@ -185,18 +177,32 @@ test(
   "commit-gate #140: a deny in a two-repo project names issue 5 (issues repo), never a bare #5; no block keeps #5",
   { skip },
   () => {
-    const two = gate("deny-name", 'git commit -m "fix: x (issue 5)"', { issues: "blocked" });
+    const two = gate("deny-name", "git commit -m x", { issues: "blocked", extra: XM });
     assert.equal(two.decision, "deny", two.reason);
     assert.match(
       two.reason,
       new RegExp(`^Gate: the NEWEST QA verdict on issue 5 \\(${ISSUES_REPO}\\) is BLOCKED`),
     );
     assert.doesNotMatch(two.reason, /#5/);
-    const one = gate("deny-hash", 'git commit -m "fix: x (#5)"', {
+    const one = gate("deny-hash", "git commit -m x", {
       issuesRepo: "",
       code: "blocked",
+      extra: XM,
     });
     assert.equal(one.decision, "deny", one.reason);
     assert.match(one.reason, /^Gate: the NEWEST QA verdict on #5 is BLOCKED \(the labels/);
+  },
+);
+
+test(
+  "commit-gate #140: settings the gate cannot read ask on issuekit commit, naming the file; no issue is read",
+  { skip },
+  () => {
+    const f = fixture("broken");
+    writeFileSync(path.join(f.dir, ".xenomoon", "settings.json"), `{ "github": { not json`);
+    const r = f.run("git commit -m x", XM);
+    assert.equal(r.decision, "ask", r.reason);
+    assert.match(r.reason, /^The gate could not tell which repo holds issue 5 \(.*settings/);
+    assert.deepEqual(r.calls, []);
   },
 );

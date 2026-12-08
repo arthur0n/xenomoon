@@ -10,7 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { commitMessage, cmdCommit } from "./issuekit-commit.js";
 import { deleteOnMergeLine } from "./issuekit-cleanup.js";
-import { readCommit } from "../../lib/commit-message.js";
+import { foreignIssueRefWhy } from "../../lib/shell-read.cmd.js";
 import { asProjectServer, startedOn } from "../core/gh-identity-test-support.js";
 
 after(asProjectServer(undefined)); // puts back this run's marker; each settings write below sets it (#140)
@@ -81,12 +81,9 @@ test("words form: the subject gets (issue N) once; a subject that has it is kept
   assert.throws(() => commitMessage("fix: (issue 9)", "56", "words"), /cites \(issue 9\) but you asked to commit issue 56/); // prettier-ignore
 });
 
-/** The reader's own reason for a `words`-form message, given as the one -m git gets.
+/** The reason a `words`-form message is refused (shell-read.cmd.js), as issuekit commit asks it.
  * @param {string} message */
-const readerWhy = (message) => {
-  const r = readCommit(`git commit -m '${message}'`, { form: "words", issuesRepo: ISSUES });
-  return r.state === "unreadable" ? r.why : "";
-};
+const readerWhy = (message) => foreignIssueRefWhy(message, ISSUES) ?? "";
 
 test("words form: a typed (#N) subject is refused with the reader's reason, not tagged twice", () => {
   const why = readerWhy("fix: a thing (#56) (issue 56)\n\nbody");

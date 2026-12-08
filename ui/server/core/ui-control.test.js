@@ -164,3 +164,50 @@ test("a child-bound session's edit of the workspace root's tasks.json is denied"
     rmSync(path.join(wsRoot, ".xenomoon"), { recursive: true, force: true });
   }
 });
+
+// #138 row 6: the main-loop gates test each reader segment, never the raw command string.
+/** The gate for one main-loop Bash command; every question a human would see is collected.
+ * @param {string} command */
+async function mainGate(command) {
+  /** @type {string[]} */ const asked = [];
+  const res = await preToolGate({
+    session: { autonomousActive: false },
+    waitFor: async (_k, o) => (
+      asked.push(typeof o?.reason === "string" ? o.reason : ""),
+      { allow: true }
+    ),
+    log: () => {},
+    toolName: "Bash",
+    input: { command },
+    agent: "main",
+  });
+  return { res, asked };
+}
+const TREE_DENY = "Orchestrator never touches the working tree";
+
+test("a main-loop git add is not denied: staging comes before issuekit commit", async () => {
+  const { res } = await mainGate("git add a b");
+  assert.ok(res?.behavior !== "deny", JSON.stringify(res));
+});
+
+test("a main-loop typed git add && git commit is denied as working-tree git", async () => {
+  const { res } = await mainGate("git add a && git commit -m x");
+  assert.equal(res?.behavior, "deny");
+  assert.ok(res?.behavior === "deny" && res.message.startsWith(TREE_DENY), JSON.stringify(res));
+});
+
+test("a main-loop issuekit commit with `; git reset` or `; npm test` in its message is not denied by the tree or build gate", async () => {
+  for (const msg of ["x; git reset", "x; npm test"]) {
+    const { res } = await mainGate(`issuekit commit 5 -m "${msg}"`);
+    const text = res?.behavior === "deny" ? res.message : "";
+    assert.doesNotMatch(text, /Orchestrator never touches|Build\/test gates are denied/, msg);
+  }
+});
+
+test("a main-loop issuekit commit with a quoted git push draws no push denial or question", async () => {
+  const { res, asked } = await mainGate('issuekit commit 5 -m "fix; git push later"');
+  assert.notEqual(res?.behavior, "deny", JSON.stringify(res));
+  assert.deepEqual(asked, []);
+  const real = await mainGate("git push origin main");
+  assert.ok(real.res?.behavior === "deny" || real.asked.length > 0, "a real push is still gated");
+});

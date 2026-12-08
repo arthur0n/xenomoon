@@ -33,6 +33,7 @@ import { writeInstallOutput, isInstallOutput } from "../core/install-output.js";
 import { ensureDomainLibrary } from "../features/promotions/ensure-library.js";
 import { checkRoots } from "../features/library/library-io.js";
 import { mergeInstallConfig } from "./project-entry.js";
+import { frameworkPluginDir } from "../core/project-domain.js";
 
 /** Capability subdirs copied from the pack's plugin into the framework plugin. `.claude-plugin/`
  * (the pack's own manifest) is deliberately NOT copied — the base `plugin/.claude-plugin/plugin.json`
@@ -186,7 +187,7 @@ function mergeHooks(baseFile, packFile) {
 export function installCapabilities(frameworkDir, domainName) {
   const descriptor = loadDomain(domainName, frameworkDir);
   const packDir = path.join(frameworkDir, descriptor.plugin); // domains/<name>/plugin
-  const pluginDir = path.join(frameworkDir, "plugin");
+  const pluginDir = frameworkPluginDir(frameworkDir);
 
   // PREFLIGHT — validate the whole install surface BEFORE writing a single file. Rejecting a bad
   // pack file mid-copy would leave the earlier files already written and undeclared (the manifest

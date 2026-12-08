@@ -12,12 +12,13 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseJSON } from "../../lib/json.js";
+import { frameworkPluginDir } from "../core/project-domain.js";
 
 // Deliberately NOT imported from core/config.js: config resolves the active domain at
 // import time and THROWS on an unbound framework — but badges must stay committable on
 // the unbound trunk (this runs in pre-commit). The two paths are derivable locally.
 const FRAMEWORK_DIR = path.resolve(fileURLToPath(new URL(".", import.meta.url)), "..", "..", "..");
-const FRAMEWORK_PLUGIN_DIR = path.join(FRAMEWORK_DIR, "plugin");
+const FRAMEWORK_PLUGIN_DIR = frameworkPluginDir(FRAMEWORK_DIR);
 
 /** Count what the repo SHIPS — i.e. what git tracks — never what happens to be on disk.
  * A clone with a domain pack installed carries the pack's agents/skills in plugin/ as

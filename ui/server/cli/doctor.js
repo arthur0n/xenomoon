@@ -29,6 +29,7 @@ import { locate } from "../features/promotions/promote-run.js";
 import { registerInstall, readRegistry } from "./install-registry.js";
 import { listeningServers, orphans, report } from "./orphan-servers.js";
 import { hooksOffWarning } from "./install-main-guard.js";
+import { frameworkPluginDir } from "../core/project-domain.js";
 
 /** Count files with a suffix in a dir (0 if missing). @param {string} dir @param {string} suffix */
 function countFiles(dir, suffix) {
@@ -122,7 +123,7 @@ function projectAgentNamingIssues() {
     return issues; // no project agents — clean
   }
   const frameworkNames = new Set(
-    readdirSync(path.join(FRAMEWORK_DIR, "plugin", "agents"))
+    readdirSync(path.join(frameworkPluginDir(FRAMEWORK_DIR), "agents"))
       .filter((f) => f.endsWith(".md"))
       .map((f) => f.replace(/\.md$/, "")),
   );

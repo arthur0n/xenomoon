@@ -20,6 +20,7 @@ import { isClientShareable } from "../../lib/records.js";
 import { REPO, readLibrary } from "../features/library/library-io.js";
 import { scanPath } from "../features/promotions/contamination.js";
 import { loadDenylist } from "./denylist.js";
+import { frameworkPluginDir } from "../core/project-domain.js";
 import { knownProjectTerms, readInstallsMap } from "./known-projects.js";
 
 /**
@@ -106,7 +107,7 @@ function main() {
     process.exit(1);
   }
   const out = path.resolve(opt.out);
-  const root = path.resolve(opt.root ?? path.join(REPO, "plugin", "library"));
+  const root = path.resolve(opt.root ?? path.join(frameworkPluginDir(REPO), "library"));
   const problem = outProblem(out);
   if (problem) {
     console.error(`✗ ${problem}`);

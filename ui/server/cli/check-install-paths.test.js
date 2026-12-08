@@ -11,6 +11,21 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SCRIPT = fileURLToPath(new URL("./check-install-paths.js", import.meta.url));
+const REPO = fileURLToPath(new URL("../../../", import.meta.url));
+/** The script's own imports (the plugin-folder helpers and what they read), copied beside it. */
+const MODULES = [
+  "ui/server/core/project-domain.js",
+  "ui/server/core/plugin-dirs.js",
+  "ui/server/core/domain-resolver.js",
+  "ui/server/cli/project-entry.js",
+  "ui/server/cli/profiles.js",
+  "ui/server/cli/install-registry.js",
+  "ui/server/cli/port-pick.js",
+  "ui/server/cli/validate-path.js",
+  "ui/lib/json.js",
+  "ui/lib/port.js",
+  "ui/lib/install-config.js",
+];
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "check-install-paths-test-"));
 after(() => {
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -31,6 +46,10 @@ function run(name, files, late = {}) {
   const script = path.join(dir, "ui/server/cli/check-install-paths.js");
   fs.mkdirSync(path.dirname(script), { recursive: true });
   fs.copyFileSync(SCRIPT, script);
+  for (const rel of MODULES) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.copyFileSync(path.join(REPO, rel), path.join(dir, rel));
+  }
   const git = (/** @type {string[]} */ ...args) =>
     execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t.invalid", ...args], {
       cwd: dir,

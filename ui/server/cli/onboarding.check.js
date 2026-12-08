@@ -30,6 +30,7 @@ import { fileURLToPath } from "node:url";
 import { parseJSON } from "../../lib/json.js";
 import { readWaysOfWorking } from "../../lib/ways-of-working.js";
 import { loadDomain } from "../core/domain-resolver.js";
+import { frameworkPluginDir, domainPluginDirOf } from "../core/project-domain.js";
 import { KNOWLEDGE_PACK } from "./domain-pick.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url)); // ui/server/cli
@@ -77,18 +78,18 @@ try {
 
   check("framework ships the CORE plugin + the webapp domain pack (committed)", () => {
     assert.ok(
-      existsSync(path.join(fw, "plugin", ".claude-plugin", "plugin.json")),
+      existsSync(path.join(frameworkPluginDir(fw), ".claude-plugin", "plugin.json")),
       "CORE plugin/.claude-plugin/plugin.json must ship",
     );
     assert.ok(
-      countMd(path.join(fw, "plugin", "agents")) > 0 &&
-        countDirs(path.join(fw, "plugin", "skills")) > 0,
+      countMd(path.join(frameworkPluginDir(fw), "agents")) > 0 &&
+        countDirs(path.join(frameworkPluginDir(fw), "skills")) > 0,
       "CORE plugin/{agents,skills} must ship with content",
     );
     assert.ok(
       existsSync(path.join(fw, "domains", "webapp", "domain.json")) &&
         existsSync(path.join(fw, "domains", "webapp", "orchestrator.md")) &&
-        existsSync(path.join(fw, "domains", "webapp", "plugin", ".claude-plugin", "plugin.json")),
+        existsSync(path.join(domainPluginDirOf(fw, "webapp"), ".claude-plugin", "plugin.json")),
       "the webapp domain pack (domain.json + orchestrator.md + plugin) must ship",
     );
     assert.ok(
@@ -104,7 +105,9 @@ try {
     assert.ok(
       existsSync(path.join(pack, "orchestrator.md")) &&
         existsSync(path.join(pack, "templates", "CLAUDE.md")) &&
-        existsSync(path.join(pack, "plugin", ".claude-plugin", "plugin.json")),
+        existsSync(
+          path.join(domainPluginDirOf(fw, KNOWLEDGE_PACK), ".claude-plugin", "plugin.json"),
+        ),
       `the ${KNOWLEDGE_PACK} pack (orchestrator.md + templates/CLAUDE.md + plugin) must ship`,
     );
     const d = loadDomain(KNOWLEDGE_PACK, fw);
@@ -366,7 +369,7 @@ try {
     const fingerprint = () =>
       ["agents", "skills"]
         .flatMap((d) => {
-          const root = path.join(fw, "plugin", d);
+          const root = path.join(frameworkPluginDir(fw), d);
           return readdirSync(root, { recursive: true, withFileTypes: true })
             .filter((e) => e.isFile())
             .map((e) => {

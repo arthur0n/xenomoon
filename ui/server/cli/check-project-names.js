@@ -29,9 +29,15 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { knownProjectTerms, readInstallsMap } from "./known-projects.js";
 import { loadDenylist, findTerms, addedLines } from "./denylist.js";
+import { frameworkPluginDir } from "../core/project-domain.js";
 
 const FRAMEWORK_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-const TREES = ["ui", "plugin", "domains", "scripts"];
+const TREES = [
+  "ui",
+  path.relative(FRAMEWORK_DIR, frameworkPluginDir(FRAMEWORK_DIR)),
+  "domains",
+  "scripts",
+];
 /** Text files worth reading. Anything else cannot leak a name a human typed. */
 const TEXT = /\.(js|mjs|cjs|ts|tsx|jsx|json|md|sh|bash|yml|yaml|css|html|txt)$/i;
 const ZERO_SHA = /^0+$/;

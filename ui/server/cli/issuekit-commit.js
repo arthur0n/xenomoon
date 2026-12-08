@@ -17,6 +17,7 @@ import { foreignIssueRefWhy } from "../../lib/shell-read.cmd.js";
 import { checkCommitIdentity } from "../../lib/git-identity.js";
 import { readGitFacts } from "../../lib/git-identity.facts.js";
 import { commitPlan } from "./issuekit-commit.split.js";
+import { frameworkPluginDir } from "../core/project-domain.js";
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
 /** @typedef {import("../../lib/github-context.js").IssueRefForm} IssueRefForm */
@@ -24,11 +25,7 @@ import { commitPlan } from "./issuekit-commit.split.js";
 /** Path of a script in plugin/hooks, built from this file's own location. @param {string} name */
 const hookScript = (name) =>
   path.join(
-    path.dirname(fileURLToPath(import.meta.url)),
-    "..",
-    "..",
-    "..",
-    "plugin",
+    frameworkPluginDir(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..")),
     "hooks",
     name,
   );

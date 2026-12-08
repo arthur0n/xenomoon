@@ -22,6 +22,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { frameworkPluginDir, domainPluginDirOf } from "../core/project-domain.js";
 
 const FRAMEWORK_DIR = path.resolve(fileURLToPath(new URL(".", import.meta.url)), "..", "..", "..");
 const DOMAINS_DIR = path.join(FRAMEWORK_DIR, "domains");
@@ -82,7 +83,11 @@ function installTargets(packPlugin) {
  * Ignored files (installed pack output) do not. @returns {Map<string, "tracked" | "untracked">} */
 function corePaths() {
   const ls = (/** @type {string[]} */ ...flags) =>
-    execFileSync("git", ["ls-files", ...flags, "plugin"], { cwd: FRAMEWORK_DIR, encoding: "utf8" })
+    execFileSync(
+      "git",
+      ["ls-files", ...flags, path.relative(FRAMEWORK_DIR, frameworkPluginDir(FRAMEWORK_DIR))],
+      { cwd: FRAMEWORK_DIR, encoding: "utf8" },
+    )
       .split("\n")
       .filter(Boolean);
   /** @type {Map<string, "tracked" | "untracked">} */
@@ -162,7 +167,7 @@ const ignoreFiles = [];
 if (existsSync(DOMAINS_DIR))
   for (const d of readdirSync(DOMAINS_DIR, { withFileTypes: true })) {
     if (!d.isDirectory()) continue;
-    const packPlugin = path.join(DOMAINS_DIR, d.name, "plugin");
+    const packPlugin = domainPluginDirOf(FRAMEWORK_DIR, d.name);
     if (!existsSync(packPlugin)) continue;
     // A pack shipping a forbidden capability class is REFUSED, not silently dropped. `commands/`
     // stopped being an install surface when the framework's own were re-homed into skills — but a

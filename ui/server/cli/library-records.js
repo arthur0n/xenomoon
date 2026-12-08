@@ -25,6 +25,7 @@ import {
   checkRoots,
   defaultRoots,
 } from "../features/library/library-io.js";
+import { frameworkPluginDir } from "../core/project-domain.js";
 import { migrateRecord } from "../features/library/library-migrate.js";
 import {
   prospectiveLinkProblems,
@@ -50,7 +51,7 @@ const { values: opt, positionals } = parseArgs({
     "keep-sections": { type: "boolean" },
   },
 });
-const root = path.resolve(opt.root ?? path.join(REPO, "plugin", "library"));
+const root = path.resolve(opt.root ?? path.join(frameworkPluginDir(REPO), "library"));
 /** Repo-relative when inside the framework, absolute otherwise. @param {string} f */
 const shown = (f) => (f.startsWith(REPO) ? path.relative(REPO, f) : f);
 const today = () => new Date().toISOString().slice(0, 10);

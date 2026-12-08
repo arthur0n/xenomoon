@@ -16,6 +16,7 @@ import { readFileSync, writeFileSync, existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseJSON } from "../../lib/json.js";
+import { frameworkPluginDir } from "./plugin-dirs.js";
 
 /** A project's domain lock, written into the project by install — DISTINCT from the framework's
  *  own `.xenomoon.json` (which lives at the framework root). Committed with the project so the
@@ -321,6 +322,6 @@ export function resolveActiveDomain(projectDir, frameworkDir = SELF_FRAMEWORK_DI
 export function resolveProjectTemplate(name, frameworkDir = SELF_FRAMEWORK_DIR) {
   const domainTpl = path.join(frameworkDir, "domains", name, "templates", "CLAUDE.md");
   if (existsSync(domainTpl)) return domainTpl;
-  const coreTpl = path.join(frameworkDir, "plugin", "templates", "CLAUDE.md");
+  const coreTpl = path.join(frameworkPluginDir(frameworkDir), "templates", "CLAUDE.md");
   return existsSync(coreTpl) ? coreTpl : null;
 }

@@ -1,23 +1,14 @@
 // A project's domain, decided per project so one framework copy serves projects of several
 // domains. Pure: it never imports config.js, it only reads files (the framework's .xenomoon.json,
 // the project lock, domains/<name>/domain.json).
-import path from "node:path";
 import { entryForDir, readInstallConfig } from "../cli/project-entry.js";
 import { loadDomain, resolveDomainName, resolvePackDir } from "./domain-resolver.js";
+import { frameworkPluginDir, domainPluginDirOf } from "./plugin-dirs.js";
+
+export { frameworkPluginDir, domainPluginDirOf };
 
 /** @typedef {import("./domain-resolver.js").DomainDescriptor} DomainDescriptor */
 /** @typedef {import("../cli/profiles.js").Profile} Profile */
-
-/** The framework's one capability tree. @param {string} frameworkDir @returns {string} */
-export function frameworkPluginDir(frameworkDir) {
-  return path.join(frameworkDir, "plugin");
-}
-
-/** One domain pack's plugin folder (`domains/<pack>/plugin`). `name` is the pack folder name.
- * @param {string} frameworkDir @param {string} name @returns {string} */
-export function domainPluginDirOf(frameworkDir, name) {
-  return path.join(frameworkDir, "domains", name, "plugin");
-}
 
 /** The `domain` of the `projects` entry whose dir is the folder `projectDir`, or null. Entries
  * without a string dir are skipped, so one bad entry never hides the others.

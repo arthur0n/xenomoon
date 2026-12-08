@@ -14,6 +14,7 @@
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { frameworkPluginDir, domainPluginDirOf } from "../core/project-domain.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const MODELS = new Set(["opus", "sonnet", "haiku"]);
@@ -23,11 +24,11 @@ const MODELS = new Set(["opus", "sonnet", "haiku"]);
 
 /** Agent dirs to scan: CORE plus every domain pack. @returns {string[]} */
 function agentDirs() {
-  const dirs = [path.join(ROOT, "plugin", "agents")];
+  const dirs = [path.join(frameworkPluginDir(ROOT), "agents")];
   const domains = path.join(ROOT, "domains");
   if (existsSync(domains))
     for (const d of readdirSync(domains, { withFileTypes: true }))
-      if (d.isDirectory()) dirs.push(path.join(domains, d.name, "plugin", "agents"));
+      if (d.isDirectory()) dirs.push(path.join(domainPluginDirOf(ROOT, d.name), "agents"));
   return dirs.filter((d) => existsSync(d));
 }
 

@@ -20,6 +20,7 @@
 import { readdirSync, readFileSync, statSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { frameworkPluginDir } from "../core/project-domain.js";
 import { PIPELINE_LABELS, ISSUEKIT_LABELS, RETIRED_LABELS } from "./issuekit-labels.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -27,7 +28,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..",
 /** Where the framework's own text lives. A bound clone's install output under plugin/ is included
  * deliberately — a pack that ships a stale label name is exactly what this catches. */
 const SCAN = [
-  "plugin",
+  path.relative(ROOT, frameworkPluginDir(ROOT)),
   "domains",
   "ui/orchestrator-spine.md",
   "ui/codex-block.md",

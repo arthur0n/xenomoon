@@ -25,11 +25,12 @@ import { fileURLToPath } from "node:url";
 import { scanPath, filesUnder } from "../features/promotions/contamination.js";
 import { loadDenylist, findTerms } from "./denylist.js";
 import { installTerms } from "./known-projects.js";
+import { frameworkPluginDir, domainPluginDirOf } from "../core/project-domain.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url)); // ui/server/cli
 const FRAMEWORK_DIR = path.join(here, "..", "..", "..");
 const DOMAINS_DIR = path.join(FRAMEWORK_DIR, "domains");
-const PLUGIN_DIR = path.join(FRAMEWORK_DIR, "plugin");
+const PLUGIN_DIR = frameworkPluginDir(FRAMEWORK_DIR);
 
 // The terms of EVERY project this install serves (its `projects` map + a legacy root
 // `projectDir`), read straight from .xenomoon.json by installTerms — never `config.js`: its
@@ -61,7 +62,7 @@ if (existsSync(DOMAINS_DIR))
   for (const d of readdirSync(DOMAINS_DIR, { withFileTypes: true })) {
     if (!d.isDirectory()) continue;
     for (const sub of ["skills", "library"])
-      targets.push([path.join(DOMAINS_DIR, d.name, "plugin", sub), sub === "library"]);
+      targets.push([path.join(domainPluginDirOf(FRAMEWORK_DIR, d.name), sub), sub === "library"]);
   }
 for (const sub of ["skills", "library"])
   targets.push([path.join(PLUGIN_DIR, sub), sub === "library"]);

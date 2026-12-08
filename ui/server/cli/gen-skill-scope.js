@@ -23,6 +23,7 @@ import {
 } from "../features/skills/skill-registry.js";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import path from "node:path";
+import { domainPluginDirOf } from "../core/project-domain.js";
 
 const { skills, agents, agentNames, expected, errors } = loadRegistry();
 const onDisk = new Set(skills.keys());
@@ -96,11 +97,12 @@ const isCoreAgent = (/** @type {string} */ id) => id !== ORCH && !installedAgent
 const packSlots = (() => {
   /** @type {Set<string>} */
   const out = new Set();
-  const domainsDir = path.join(SKILLS_DIR, "..", "..", "domains");
+  const frameworkDir = path.join(SKILLS_DIR, "..", "..");
+  const domainsDir = path.join(frameworkDir, "domains");
   try {
     for (const pack of readdirSync(domainsDir, { withFileTypes: true })) {
       if (!pack.isDirectory()) continue;
-      const dir = path.join(domainsDir, pack.name, "plugin", "skills");
+      const dir = path.join(domainPluginDirOf(frameworkDir, pack.name), "skills");
       if (!existsSync(dir)) continue;
       for (const s of readdirSync(dir, { withFileTypes: true }))
         if (s.isDirectory()) out.add(s.name);
@@ -116,7 +118,7 @@ const packSlots = (() => {
 // state that tolerates builder drift).
 if (BUILDERS_SOURCE === "invalid")
   errors.push(
-    "the active domain descriptor could not be read — `.xenomoon.json`'s `domainDescriptor`, or the `domains/<XENOMOON_DOMAIN>/domain.json` it names, is malformed. Fix it: until then the `builders` audience cannot be resolved and this gate cannot judge builder scoping.",
+    "the project's domain could not be read — `.xenomoon.json` is malformed, or the `domain` of this project's entry in its `projects` map (or XENOMOON_DOMAIN) names a `domains/<name>/domain.json` that is missing or malformed. Fix it: until then the `builders` audience cannot be resolved and this gate cannot judge builder scoping.",
   );
 
 for (const [id, want] of expected) {

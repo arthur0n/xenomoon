@@ -45,7 +45,7 @@ That verb IS steps 1–6 of this stage, derived deterministically and printed as
 where you are (a dirty tree is **FLAGGED and never touched** — you publish commits, you never
 stage, stash or clean), the project's way of working and whether this push lands on
 `main`, the upstream (none → STOP; `--set-upstream` ONLY when the brief named remote+branch),
-fast-forward-only against the fetched remote, every `(#N)` in the commits being published
+fast-forward-only against the fetched remote, every issue reference (`(#N)`, or `(issue N)` in a project whose issues live in another repo) in the commits being published
 (lane labels + the NEWEST QA/REVIEW verdict, read exactly as the commit gate reads them), and
 the checks (the open PR's rollup, else the branch's last run — **with the SHA that rollup
 belongs to**, because a red is only yours if it is bound to what you are pushing).
@@ -54,7 +54,7 @@ belongs to**, because a red is only yours if it is bound to what you are pushing
 - **exit 1 = STOP.** Put its `STOP` lines in your report verbatim — each names the stage that
   owns the fix (`issuekit branch sync` / the developer in a worktree / implement). You fix
   nothing; the stage ends.
-- **exit 0 = PASS.** Its last line is the exact push command. Run that, nothing else.
+- **exit 0 = PASS.** Its last line is the exact push command. Run that, nothing else. When it says `ready for the owner` (the project sets `github.noAgentPush`), its last line is the owner's command: do not run it, report it. See `plugin/docs/process/project-github.md`.
 - **`FLAG` lines are report material** (dirty entries, pending checks, an unrecognised verdict
   word, no pipeline state on an issue) — name the decision they imply; never wait silently.
 - **A red rollup on an ANCESTOR of your tip is a FLAG, not a STOP.** The red is bound to code
@@ -71,7 +71,7 @@ you did not author the commits and you obey a gate you did not write.
 
 ## 2. The push
 
-Exactly one command, in the one routine shape the gates recognise:
+Exactly one command, in the one routine shape the gates recognise (in a project with `github.noAgentPush` no agent pushes; the hook denies it):
 
 ```
 git push <remote> <branch>
@@ -90,7 +90,7 @@ refuses it; framework fixes are published by `issuekit framework-fix submit`.
 ## 3. The pull request
 
 The orchestrator opens it (`issuekit pr <N>`); your report carries the lines its body needs: the
-before and after evidence, and what the Design said about undoing the change. It says `Refs #N`,
+before and after evidence, and what the Design said about undoing the change. It says `Refs #N` (`Refs (issue N)` when the project's issues live in another repo),
 never `Closes`. A merge is not yours:
 the code refuses merge and promote for every worker (`ui/lib/consequential.js` `mergeDecision`);
 report merge-ready. The orchestrator then runs `issuekit pr merge <PR#> --when-green` itself when

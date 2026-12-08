@@ -1,16 +1,16 @@
 # Publish
 
-Agent: `senior-analyst` with the push skill. Never the agent that wrote the code. Job: send the change as far as the contract allows, through the project's own path. Nothing here closes the issue.
+Agent: `senior-analyst` with the push skill. Never the agent that wrote the code. Job: send the change as far as the contract allows, through the project's own path. Nothing here closes the issue. In a project with `github.noAgentPush` no agent pushes: see `plugin/docs/process/project-github.md`.
 
 ## Do
 
 - `[judgment]` Read the "How far" line of the contract: pull request opened, merged, or go live. What each means in this project: `plugin/docs/process/ways-of-working.md`.
 - `[judgment]` A move counts with what it sets off by itself. Anything that lands on `main` is `go live`: a push to `main`, or a merge into `main`. It needs the approval of a deploy.
-- `[code]` `issuekit push-check` and `issuekit pr merge` compare the move with the "How far" line. A STOP → state Ready, not published. Only the owner changes the line.
+- `[code]` `issuekit push-check` and `issuekit pr merge` compare the move with the "How far" line. A STOP → state Ready, not published. Only the owner changes the line. With `github.noAgentPush` the flow never enters Publish: the issue waits in Ready, not published for the owner's push.
 - `[judgment]` On a pull-request way (`pr-into-main`, `pr-into-develop`), How far `merged` or `go live`: the orchestrator runs `issuekit pr merge <PR#> --when-green` itself. The permission prompt of `policy.merge` is the only gate. Nobody asks the owner in chat or in a report.
 - `[judgment]` Go live on the develop way: the publisher opens a pull request `develop` → `main` (`gh pr create`). The orchestrator merges it with `issuekit pr merge <PR#> --when-green`.
 - `[judgment]` A `git push` or a merge typed by hand is held by the project's approvals (`policy.push`, `policy.merge`), not by the contract. Use these commands.
-- `[check]` One call to `issuekit push-check`, then obey it. Exit 1 → stop and quote its STOP lines. Exit 0 → run the one command it prints, exactly.
+- `[check]` One call to `issuekit push-check`, then obey it. Exit 1 → stop and quote its STOP lines. Exit 0 → run the one command it prints, exactly. With `github.noAgentPush` it prints the command for the owner to run, and the agent does not run it.
 - `[code]` The push is a bare `git push <remote> <branch>`. No force, no tags, no chained commands.
 - `[code]` A push that lands on `main` follows the project's push setting (ask, or allow).
 - `[judgment]` A problem is flagged, never fixed here. A dirty tree is flagged and not touched.

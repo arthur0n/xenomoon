@@ -595,7 +595,7 @@ export function cmdRecord(pos, flags, deps = {}) {
   const { gh = realGh, cwd = process.cwd(), now = new Date(), log = console.log } = deps;
   const req = request(pos, flags, deps.readInput ?? readSource);
   const { issue, kind } = req;
-  maybeSwitchUser(flags, { mutating: true, config: findConfig(cwd), gh });
+  maybeSwitchUser(flags, { mutating: true, config: findConfig(cwd), gh, cwd });
   const repo = resolvedRepo(flags, cwd);
   const projectDir = stateDirOf(cwd);
   if (kind === "contract") checkHowFar(req.fields, repo, issue, projectDir);

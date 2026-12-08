@@ -69,10 +69,6 @@ import {
  * handlers. `autonomousLoop` is set by runSession once the check loop is built.
  * @typedef {{ policy: string, query?: { interrupt?: () => Promise<void>, stopTask?: (taskId: string) => Promise<void> }, autonomousLoop?: { arm: (fireNow?: boolean) => void, disarm: () => void }, autonomousActive?: boolean, pulseId?: number, fetchedDocs?: Set<string> }} SessionState */
 
-// The session's variables: Bash timeouts lifted, fork subagents off, auto-background dropped
-// (issue #120). The rules and their reasons live in session-env.js.
-const SESSION_ENV = buildSessionEnv(process.env);
-
 /** Everything appended to Claude Code's own preset: the orchestrator role, then the blocks that
  * describe THIS session's actual team and tools. Hermes/Kimi/Codex appear only when those
  * integrations are on, so the routing instructions never name a worker that is not there.
@@ -162,7 +158,10 @@ function runSession({
             // folder). Approvals do not depend on the path. One builder runs at a time per worktree;
             // the dispatch rules are in the `pipeline-dispatch` skill and the flow's build.md.
             cwd: PROJECT_DIR,
-            env: SESSION_ENV, // lifts the 600s Bash timeout — see SESSION_ENV above
+            // The session's variables (Bash timeouts lifted, fork subagents off, auto-background
+            // dropped; rules in session-env.js), read from process.env NOW: the server sets the
+            // project's GitHub identity after this module loads (index.js), so never a load-time copy.
+            env: buildSessionEnv(process.env),
             // The framework's agents/skills/hooks come from the plugin (single source of truth),
             // not from copies in the project — the project folder stays pure. Its slash commands
             // (`/codex:review`) expand from the user's prompt text, and its `codex:codex-rescue`

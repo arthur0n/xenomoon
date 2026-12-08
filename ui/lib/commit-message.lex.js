@@ -3,8 +3,10 @@
 
 /** `quoted`: some character of the word came from quotes or a backslash escape.
  * @typedef {{ text: string, expand: boolean, unclosed: boolean, quoted?: boolean, redir?: boolean, dup?: boolean }} Word */
-/** @typedef {{ words: Word[], grouped: boolean }} Seg */
-/** @typedef {{ s: string, i: number, depth: number, segs: Seg[], seg: Word[], grouped: boolean, word: Word | null }} Lex */
+/** `groups`: the ids of the subshells / substitutions open around the segment, outermost first;
+ * `sep`: the separator that ended it (`&&`, `||`, `;`, `|`, `&`, newline), "" at a parenthesis or the end.
+ * @typedef {{ words: Word[], grouped: boolean, groups: number[], sep: string }} Seg */
+/** @typedef {{ s: string, i: number, depth: number, segs: Seg[], seg: Word[], grouped: boolean, word: Word | null, stack: number[], next: number }} Lex */
 
 /** @param {Lex} L @returns {Word} */
 function cur(L) {
@@ -16,10 +18,13 @@ function endWord(L) {
   if (L.word) L.seg.push(L.word);
   L.word = null;
 }
-/** @param {Lex} L */
-function endSeg(L) {
+/** A separator right after a `)` belongs to the group's last segment. @param {Lex} L @param {string} [sep] */
+function endSeg(L, sep = "") {
   endWord(L);
-  if (L.seg.length) L.segs.push({ words: L.seg, grouped: L.grouped || L.depth > 0 });
+  const last = L.segs.at(-1);
+  if (L.seg.length)
+    L.segs.push({ words: L.seg, grouped: L.grouped || L.depth > 0, groups: [...L.stack], sep });
+  else if (sep && last?.sep === ")") last.sep = sep;
   L.seg = [];
   L.grouped = L.depth > 0;
 }
@@ -99,8 +104,10 @@ function readRedir(L) {
 /** An unquoted `(` or `)`: a subshell or command-substitution boundary. Everything inside is a
  * grouped segment. @param {Lex} L @param {string} c */
 function readParen(L, c) {
-  endSeg(L);
+  endSeg(L, c);
   L.depth = Math.max(0, L.depth + (c === "(" ? 1 : -1));
+  if (c === "(") L.stack.push(++L.next);
+  else L.stack.pop();
   L.grouped = L.depth > 0;
   L.i++;
 }
@@ -114,7 +121,7 @@ function step(L) {
   else if (c === "<" || c === ">") readRedir(L);
   else if (c === "(" || c === ")") readParen(L, c);
   else if (sep) {
-    endSeg(L);
+    endSeg(L, L.s.slice(L.i, L.i + sep));
     L.i += sep;
   } else if (c === " " || c === "\t") {
     endWord(L);
@@ -130,7 +137,17 @@ function step(L) {
  * words. @param {string} s @returns {Seg[]} */
 export function lexCommands(s) {
   /** @type {Lex} */
-  const L = { s, i: 0, depth: 0, segs: [], seg: [], grouped: false, word: null };
+  const L = {
+    s,
+    i: 0,
+    depth: 0,
+    segs: [],
+    seg: [],
+    grouped: false,
+    word: null,
+    stack: [],
+    next: 0,
+  };
   while (L.i < s.length) step(L);
   endSeg(L);
   return L.segs;

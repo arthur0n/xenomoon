@@ -5,12 +5,17 @@
 import { statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { run, slugify } from "./issuekit-lib.js";
+import { slugify } from "./issuekit-lib.js";
+// The remote-write gate's runner (#140): a push or PR create is refused under the INVOKING
+// project's `github.noAgentPush` (the process cwd), never the framework checkout's settings.
+import { run, ownerPushRefusal } from "./issuekit-remote.js";
 import { boundInstall, currentBranch, frameworkRemote, runGit } from "./install-main-guard.js";
 
 /** @typedef {import("./install-main-guard.js").GitRunner} GitRunner */
 /** @typedef {typeof run} ExecRunner */
-/** @typedef {{ git?: GitRunner, exec?: ExecRunner, bound?: (dir: string) => boolean }} FixDeps */
+/** `project`: the folder of the project the CLI was invoked from (default the process cwd); its
+ * `github.noAgentPush` refuses `submit` before anything is committed or pushed.
+ * @typedef {{ git?: GitRunner, exec?: ExecRunner, bound?: (dir: string) => boolean, project?: string }} FixDeps */
 /** @typedef {{ files: string[], message?: string, title?: string, body?: string }} SubmitArgs */
 /** @typedef {{ number: number, url: string }} FixPr */
 /** @typedef {{ remote: string, repo: string, branch: string, pr: FixPr | null }} PublishPlan */
@@ -429,6 +434,9 @@ export function frameworkFixPublish(dir, plan, args, deps = {}) {
  * @returns {{ ok: true, lines: string[] } | { ok: false, refusal: string }}
  */
 export function frameworkFixSubmit(dir, args, deps = {}) {
+  const what = "issuekit framework-fix submit";
+  const owner = ownerPushRefusal(deps.project ?? process.cwd(), what);
+  if (owner) return { ok: false, refusal: `${owner}\nnothing was committed or pushed` };
   const planned = publishPlan(dir, args, deps);
   if ("refusal" in planned) return { ok: false, refusal: planned.refusal };
   /** @type {string[]} */

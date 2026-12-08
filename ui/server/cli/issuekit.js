@@ -19,6 +19,8 @@ import {
   parseArgs,
   resolveRepo,
   maybeSwitchUser,
+  verbRepos,
+  enterProjectIdentity,
 } from "./issuekit-lib.js";
 import { cmdNew, cmdPatch, cmdClose } from "./issuekit-issue.js";
 import { cmdBranch, cmdPr, cmdPromote, cmdDeployCheck } from "./issuekit-plumb.js";
@@ -68,9 +70,10 @@ body:
 /** @param {Flags} flags */
 function cmdInit(flags) {
   maybeSwitchUser(flags);
-  const repo = resolveRepo(flags);
-  console.log(`init: ${repo}`);
-  const ok = printLabelReport(syncLabels(repo, [...PIPELINE_LABELS, ...ISSUEKIT_LABELS]));
+  // The labels live where the issues are; `.issuekit.json` `repo` names the CODE repo (#140).
+  const { code: repo, issues } = verbRepos(flags);
+  console.log(`init: ${issues}${issues === repo ? "" : ` (issues; code repo ${repo})`}`);
+  const ok = printLabelReport(syncLabels(issues, [...PIPELINE_LABELS, ...ISSUEKIT_LABELS]));
   // Do not bind the project to a repo whose label vocabulary the gates cannot use: a written
   // .issuekit.json says "this is set up", and the next stage would believe it.
   if (!ok)
@@ -387,6 +390,7 @@ function main() {
     process.exit(2);
   }
   try {
+    enterProjectIdentity(sub, flags); // the binding first: before any flag or verb (#140)
     if (SWITCHES_USER.has(sub)) maybeSwitchUser(flags);
     command(pos, flags);
   } catch (e) {

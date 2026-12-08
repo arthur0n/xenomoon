@@ -1,8 +1,8 @@
 {
   "name": "coghatch",
   "formerNames": [],
-  "label": "Stack Knowledge (multi-repo)",
-  "description": "Knowledge pack for a multi-repo tech stack: decisions, conventions, guidelines and client-shareable docs, kept as library records, not code. Search records before deciding, record each decision once, reference it by slug.",
+  "label": "Stack Knowledge and Build (multi-repo)",
+  "description": "Pack for a multi-repo tech stack: knowledge (decisions, conventions, guidelines and client-shareable docs kept as library records) and build (code issues in the child repos run the core flow). Search records before deciding, record each decision once, reference it by slug.",
   "populated": true,
   "engine": {
     "name": "workspace",
@@ -10,7 +10,7 @@
   },
   "inventory": {
     "scenes": [],
-    "scripts": [".md"],
+    "scripts": [".md", ".ts", ".tsx", ".js", ".mjs"],
     "ignore": ["node_modules", ".git", "dist", "build", "coverage"]
   },
   "materializeIntoProject": false,

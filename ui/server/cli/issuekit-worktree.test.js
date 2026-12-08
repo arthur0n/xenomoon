@@ -417,3 +417,30 @@ describe("worktree: the pure helpers", () => {
     assert.equal(worktreePath("/a/b/proj", 12), "/a/b/proj-12");
   });
 });
+
+/** Make `r.root` a workspace whose manifest lists `repos` (`proj` is the clone under test).
+ * @param {ReturnType<typeof makeRepo>} r @param {string[]} repos */
+function asWorkspace(r, repos) {
+  mkdirSync(path.join(r.root, ".xenomoon"), { recursive: true });
+  const list = repos.map((p) => ({ name: p, path: p, remote: `git@github.com:acme-co/${p}.git` }));
+  writeFileSync(path.join(r.root, ".xenomoon", "workspace.json"), JSON.stringify({ version: 1, repos: list })); // prettier-ignore
+}
+
+test("one-child workspace parent: the verb builds from the child, as run inside it", () => {
+  const r = makeRepo("ik-wt-ws-");
+  try {
+    r.setWays({ way: "pr-into-main", main: "main", goLive: "none" });
+    asWorkspace(r, ["proj"]);
+    const at = r.verb(r.root, ["7"]);
+    assert.equal(at.status, 0, at.err);
+    assert.match(at.out, new RegExp(`worktree: ${path.join(r.root, "proj-7")}\n`));
+    const inside = r.verb(r.clone, ["8"]);
+    assert.equal(inside.out.replace(/(proj-|fix\/)8/g, "$17"), at.out);
+    asWorkspace(r, ["proj", "other"]);
+    const two = r.verb(r.root, ["9"]);
+    assert.notEqual(two.status, 0);
+    assert.match(two.err, /worktree: not in a git repository/);
+  } finally {
+    rmSync(r.root, { recursive: true, force: true });
+  }
+});

@@ -35,7 +35,7 @@
     "check:install-config": "node ui/server/cli/check-install-config-writes.js",
     "library:index": "node ui/server/cli/gen-library-index.js --write",
     "check:deps": "node ui/server/cli/check-deps.js",
-    "test": "node --test $(find ui -name '*.test.js' -not -path '*/node_modules/*') && node ui/reducer.check.js && node ui/server/features/skills/skills.check.js && node ui/server/features/pulse/pulse.check.js",
+    "test": "env -u XENOMOON_GH_IDENTITY node --test $(find ui -name '*.test.js' -not -path '*/node_modules/*') && node ui/reducer.check.js && node ui/server/features/skills/skills.check.js && node ui/server/features/pulse/pulse.check.js",
     "test:onboarding": "node ui/server/cli/onboarding.check.js",
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix --max-warnings 0",

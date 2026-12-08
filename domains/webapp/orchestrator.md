@@ -54,7 +54,7 @@ Codex attack itself. You do not show a Design screen and you do not run that att
 
 ## Commit gate
 
-The `commit-gate` hook decides every `(#N)` commit: it allows one only when the issue carries
+The `commit-gate` hook decides every commit that names an issue (`(#N)`, or `(issue N)` when the project's issues live in another repo, `plugin/docs/process/project-github.md`): it allows one only when the issue carries
 `qa:pass` + `review:pass`, no `qa:blocked` / `review:changes`, and the newest verdicts'
 `qa-verified:` / `review-verified:` SHAs equal the commit's parent (current HEAD). A pass earned
 on other code is denied ("verified at `<a>`, committing on `<b>`"); a verdict with no marker

@@ -188,7 +188,7 @@ function postAttempt(verb, num, result, given, flags, deps) {
   const fields = { ...base, n: N_STAND_IN };
   const early = checkWithStandIns(KIND, fields, Object.keys(files), num, standInRepo(flags));
   if (early) throw new Error(`${verb} #${num}: ${early} Nothing was written.`);
-  maybeSwitchUser(flags, { mutating: true, config: findConfig(cwd), gh });
+  maybeSwitchUser(flags, { mutating: true, config: findConfig(cwd), gh, cwd });
   const repo = resolvedRepo(flags, cwd);
   const n = attemptCount(repo, num, gh) + 1;
   const temps = stdinTemps(files, num, readInput, deps.writeTemp ?? writeFileSync);

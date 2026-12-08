@@ -28,10 +28,14 @@ COMMIT_PARSE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 commit_token_count() { printf '%s' "$1" | grep -Eo "$COMMIT_TOKEN" | wc -l | tr -d ' '; }
 
 # The reader's shape, checked on the slurped output: exactly ONE JSON object with a whole commit count,
-# a list of string `dirs`, and one of the three states with its own field.
+# a list of string `dirs`, a string `dir` (or null with a string `dirWhy`), a string `issuesRepo`, a
+# non-empty string `ref`, and one of the three states with its own field.
 COMMIT_SHAPE='length == 1 and (.[0] | type == "object"
   and (.commits | type == "number" and . >= 0 and . == floor)
   and (.dirs | type == "array" and all(.[]; type == "string"))
+  and ((.dir | type == "string") and .dirWhy == null or .dir == null and (.dirWhy | type == "string"))
+  and (.issuesRepo | type == "string")
+  and (.ref | type == "string" and length > 0)
   and ((.state == "issue" and (.issue | type == "number" and . >= 0 and . == floor))
     or .state == "none"
     or (.state == "unreadable" and (.why | type == "string"))))'
@@ -46,12 +50,14 @@ COMMIT_READ_DONE=""
 # the call: commit_read, commit_dir and commit_dir_count then reuse it and node starts once. The
 # output must be exactly one line holding one JSON object of COMMIT_SHAPE; anything else (node
 # missing, a non-zero exit, two lines, malformed JSON, jq missing) leaves no reading.
-# $1 = the command
+# The first load of a command fixes its folder and issue; later calls with the same command reuse it.
+# $1 = the command, $2 = the folder it starts in (the hook payload's cwd; "" = the hook's own),
+# $3 = an issue number handed over directly (issuekit commit), rendered into commit_ref
 commit_load() {
   if [ -n "$COMMIT_READ_DONE" ] && [ "$COMMIT_READ_FOR" = "$1" ]; then return 0; fi
   local out=""
   if command -v node >/dev/null 2>&1; then
-    out="$(printf '%s' "$1" | node "$COMMIT_PARSE_DIR/commit-message.mjs" 2>/dev/null)" || out=""
+    out="$(printf '%s' "$1" | node "$COMMIT_PARSE_DIR/commit-message.mjs" "${2:-}" "${3:-}" 2>/dev/null)" || out=""
   fi
   case "$out" in *$'\n'*) out="" ;; esac
   if [ -n "$out" ] && ! printf '%s' "$out" | jq -se "$COMMIT_SHAPE" >/dev/null 2>&1; then out=""; fi
@@ -87,7 +93,8 @@ commit_count() {
   if [ "$state" = issue ]; then printf '%s' "$b"; else printf '%s' "$a"; fi
 }
 
-# The issue this COMMIT cites: the `(#N)` in the SUBJECT (first line of the first -m) of the first
+# The issue this COMMIT cites: the reference in the project's form (`(#N)`, or `(issue N)` when it
+# names issues that way, e.g. a two-repo project, see commit_ref) in the SUBJECT (first line of the first -m) of the first
 # commit in the line, read with shell quoting by ui/lib/commit-message.js. A reference elsewhere in
 # the line, in another option or in the body does not count. Prints N, or nothing when there is no
 # reference OR the command cannot be read for sure; each caller decides what nothing means.
@@ -98,21 +105,49 @@ commit_issue() {
   if [ "$state" = issue ]; then printf '%s' "$n"; fi
 }
 
-# The directory the commit actually runs in. `git -C <path> commit` commits in ANOTHER repo, so a
-# caller that checks HEAD — or edits an issue — in the hook's own cwd is inspecting the wrong tree
-# and can label an issue in a repo that never committed. Prints nothing when there is no -C, which
-# every caller reads as "here".
+# The repo `gh` must target with -R for this commit's issue: the project's `github.issuesRepo` when it
+# is not the code repo. Nothing = the code repo (no -R, as before), or no reading. Decided in node
+# (commit-message.mjs), never here.
+# $1 = the command
+commit_issues_repo() {
+  commit_load "$1"
+  [ -n "$COMMIT_READ_JSON" ] || return 0
+  printf '%s' "$COMMIT_READ_JSON" | jq -j '.issuesRepo'
+}
+
+# The issue's reference in the project's form, rendered in node: `(#56)` or `(issue 56)`, with `N`
+# for the number when the commit cites none. Nothing when there is no reading.
+# $1 = the command
+commit_ref() {
+  commit_load "$1"
+  [ -n "$COMMIT_READ_JSON" ] || return 0
+  printf '%s' "$COMMIT_READ_JSON" | jq -j '.ref'
+}
+
+# The directory the commit actually runs in. `git -C <path> commit` and `cd <child> && git commit`
+# commit in ANOTHER repo, so a caller that checks HEAD — or edits an issue — in the hook's own cwd is
+# inspecting the wrong tree and can label an issue in a repo that never committed. Prints nothing
+# when the commit runs here, which every caller reads as "here"; a relative folder is relative to
+# the hook's cwd.
 #
-# The folder is the reader's `dirs` (the last `-C` wins, as in git's own sequence), decoded with
-# shell quoting. It used to be sed over the raw command, which is line-based: a message whose SECOND
-# line starts `-C /other` gave `/other`, and the gate judged another repo while git committed here.
-# When the reader cannot run this prints nothing and never falls back to scanning the text; every
-# caller has already stopped on the unreadable reading (the gate asks, the label stamp sees no issue).
+# The folder is the reader's `dir`: its leading `cd`s and `-C` values in order, decoded with shell
+# quoting (ui/lib/commit-message.js folderAt). It used to be sed over the raw command, which is
+# line-based: a message whose SECOND line starts `-C /other` gave `/other`. When the reader cannot
+# run, or the folder cannot be read (commit_dir_why), this prints nothing and never falls back to
+# scanning the text; the gate asks on both.
 # $1 = the command
 commit_dir() {
   commit_load "$1"
   [ -n "$COMMIT_READ_JSON" ] || return 0
-  printf '%s' "$COMMIT_READ_JSON" | jq -j '.dirs | last // ""'
+  printf '%s' "$COMMIT_READ_JSON" | jq -j '.dir // ""'
+}
+
+# Why the commit's folder cannot be read (a `cd "$X"`, pushd, a cd in a pipe…), or nothing.
+# $1 = the command
+commit_dir_why() {
+  commit_load "$1"
+  [ -n "$COMMIT_READ_JSON" ] || return 0
+  printf '%s' "$COMMIT_READ_JSON" | jq -j '.dirWhy // ""'
 }
 
 # How many `-C` options does the git invocation that commits carry? The length of the reader's

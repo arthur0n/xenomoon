@@ -4,8 +4,8 @@
 // fog (not-yet-specified), out-of-scope, child slices. The TOOL owns the shape and
 // the writes — agents pass params, never hand-edit the body — so the ceremony stays
 // deterministic. Store: a GitHub issue labelled `epic` on the project repo (raw `gh`,
-// issuekit-style) when the project has an origin remote; otherwise a local
-// design/epics/<slug>.md with the identical body.
+// issuekit-style) when the project names an issues repo (settings `github.issuesRepo`, every gh
+// call then carries -R) or has an origin remote; otherwise a local design/epics/<slug>.md.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -13,7 +13,10 @@ import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { PROJECT_DIR } from "../core/config.js";
 import { loadWorkspace } from "../../lib/workspace.js";
+import { resolveGithubContext } from "../../lib/github-context.js";
+import { projectConfig } from "../cli/issuekit-lib.js";
 import { clean } from "../../lib/issue-texts.js";
+import { assertIdentityCurrent } from "../core/gh-token.js";
 import {
   EPIC_LIMITS,
   entryError,
@@ -36,13 +39,46 @@ const SECTIONS = /** @type {const} */ ([
  * fakes gh and sees every call. @typedef {(cmd: string, args: string[], opts: object) => string} Exec */
 let run = /** @type {Exec} */ (/** @type {unknown} */ (execFileSync));
 
-/** @param {string[]} args @returns {string} */
-function gh(args) {
-  return run("gh", args, {
+/** The repo every gh call targets: the issues repo, or null for gh's own (today's) choice.
+ * @typedef {string | null} Repo */
+/** @param {Repo} repo @returns {string[]} */
+const repoArgs = (repo) => (repo ? ["-R", repo] : []);
+
+/** @param {string[]} args @param {Repo} repo @returns {string} */
+function gh(args, repo) {
+  return run("gh", [...args, ...repoArgs(repo)], {
     cwd: PROJECT_DIR,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   });
+}
+
+/** issuekit-lib's runner shape over the one seam, for `projectConfig` (its git probe).
+ * @type {NonNullable<Parameters<typeof projectConfig>[1]>["run"]} */
+const kitRun = (cmd, args, opts = {}) => {
+  try {
+    const out = run(cmd, args, {
+      cwd: opts.cwd,
+      input: opts.input,
+      encoding: "utf8",
+      stdio: "pipe",
+    });
+    return { status: 0, out: String(out).trim(), err: "" };
+  } catch (e) {
+    if (!opts.allowFail) throw e;
+    const x = /** @type {{ status?: number, stderr?: string, message?: string }} */ (e);
+    return { status: x.status ?? 1, out: "", err: (x.stderr ?? x.message ?? "").trim() };
+  }
+};
+
+/** The issues repo the project's settings name (`github.issuesRepo`), else null. Read on every
+ * op, never cached. THROWS, naming the settings file, when the binding cannot be read.
+ * @returns {Repo} */
+function issuesRepo() {
+  const config = (/** @type {string} */ dir) => projectConfig(dir, { run: kitRun });
+  const { github } = resolveGithubContext(PROJECT_DIR, { config });
+  assertIdentityCurrent(github); // a token of a user the settings no longer name (#140)
+  return github?.issuesRepo ?? null;
 }
 
 /** @returns {boolean} whether the project repo has an origin remote (→ GitHub store). */
@@ -55,12 +91,15 @@ function hasOrigin() {
   }
 }
 
+/** The GitHub store: a named issues repo, else an origin remote. @param {Repo} repo */
+const githubStore = (repo) => !!repo || hasOrigin();
+
 /** A multi-repo workspace parent (ui/lib/workspace.js) has no origin, so hasOrigin() picks the
  * LOCAL store — a correct-looking answer that is a silent choice (probe #35 item 5). Say it on
- * every result instead. Empty when the project has an origin or is not a workspace.
- * @returns {string} */
-function workspaceNote() {
-  if (hasOrigin()) return "";
+ * every result instead. Empty when the store is GitHub or the project is not a workspace.
+ * @param {Repo} repo @returns {string} */
+function workspaceNote(repo) {
+  if (githubStore(repo)) return "";
   try {
     const ws = loadWorkspace(PROJECT_DIR);
     return ws
@@ -214,12 +253,12 @@ const notEpic = (num) =>
   `#${num} is not an epic (it has no "epic" label), so the epic tool does not read or edit ` +
   `it; nothing was written. Use op:"list" to find the epic's number, or op:"chart" to create one.`;
 
-/** @param {ReturnType<typeof resolveRef>} loc
+/** @param {ReturnType<typeof resolveRef>} loc @param {Repo} repo
  * @returns {{ title: string, body: string, epic: boolean }} */
-function load(loc) {
+function load(loc, repo) {
   if (loc.kind === "github") {
     const raw = /** @type {unknown} */ (
-      JSON.parse(gh(["issue", "view", loc.num, "--json", "title,body,labels"]))
+      JSON.parse(gh(["issue", "view", loc.num, "--json", "title,body,labels"], repo))
     );
     const j = /** @type {{ title: string, body?: string, labels?: Array<{ name?: string }> }} */ (
       raw
@@ -236,10 +275,11 @@ function load(loc) {
   };
 }
 
-/** @param {ReturnType<typeof resolveRef>} loc @param {string} title @param {string} body */
-function store(loc, title, body) {
+/** @param {ReturnType<typeof resolveRef>} loc @param {string} title @param {string} body
+ * @param {Repo} repo */
+function store(loc, title, body, repo) {
   if (loc.kind === "github") {
-    run("gh", ["issue", "edit", loc.num, "--body-file", "-"], {
+    run("gh", ["issue", "edit", loc.num, "--body-file", "-", ...repoArgs(repo)], {
       cwd: PROJECT_DIR,
       input: body,
       encoding: "utf8",
@@ -270,8 +310,9 @@ function summary(title, map) {
  *   question?: string, owner?: string, from_fog?: string, name?: string, answer?: string,
  *   link?: string, reason?: string }} EpicInput */
 
-/** op:"chart" — create the epic on the picked store. @param {EpicInput} input @returns {string} */
-function opChart(input) {
+/** op:"chart" — create the epic on the picked store. @param {EpicInput} input @param {Repo} repo
+ * @returns {string} */
+function opChart(input, repo) {
   const title = input.title ?? "untitled epic";
   const map = parse("");
   const before = snapshot(map);
@@ -282,9 +323,9 @@ function opChart(input) {
   const err = opError(before, map, added);
   if (err) return `${err} Nothing was written.`;
   const body = serialize(map);
-  if (hasOrigin()) {
+  if (githubStore(repo)) {
     try {
-      gh(["label", "create", "epic", "--color", "B08D57", "--description", "Xenomoon epic"]);
+      gh(["label", "create", "epic", "--color", "B08D57", "--description", "Xenomoon epic"], repo);
     } catch {
       /* label already exists */
     }
@@ -301,6 +342,7 @@ function opChart(input) {
         "-",
         "--assignee",
         "@me",
+        ...repoArgs(repo),
       ],
       { cwd: PROJECT_DIR, input: body, encoding: "utf8" },
     );
@@ -311,14 +353,17 @@ function opChart(input) {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
-  store({ kind: "local", file: path.join(localDir(), `${slug}.md`) }, `Epic: ${title}`, body);
+  const file = path.join(localDir(), `${slug}.md`);
+  store({ kind: "local", file }, `Epic: ${title}`, body, null);
   return `epic charted (local): design/epics/${slug}.md — ref "${slug}".`;
 }
 
-/** op:"list" — open epics on the active store. @returns {string} */
-function opList() {
-  if (hasOrigin())
-    return gh(["issue", "list", "--label", "epic", "--state", "open"]).trim() || "no open epics";
+/** op:"list" — open epics on the active store. @param {Repo} repo @returns {string} */
+function opList(repo) {
+  if (githubStore(repo))
+    return (
+      gh(["issue", "list", "--label", "epic", "--state", "open"], repo).trim() || "no open epics"
+    );
   const files = existsSync(localDir())
     ? readdirSync(localDir()).filter((f) => f.endsWith(".md"))
     : [];
@@ -409,7 +454,8 @@ export function makeEpicTool(deps = {}) {
     "Contract surface for xeno-epics — durable containers for efforts bigger than one " +
       "slice (goal, open decisions, decisions ledger, fog, out-of-scope, slices). The tool " +
       "owns the body shape and every write; never edit an epic by hand. Stored as a GitHub " +
-      "issue labelled `epic` on the project repo when it has an origin remote, else " +
+      "issue labelled `epic` on the project's issues repo (settings github.issuesRepo) or, " +
+      "without one, on the project repo when it has an origin remote, else " +
       "design/epics/<slug>.md. `ref` is the issue number (e.g. 42) or the local slug. " +
       "Route each open decision to its owning agent (see the xeno-epic skill); resolve ONE " +
       "decision per session. A GitHub ref must carry the `epic` label. Each new entry, each " +
@@ -454,19 +500,27 @@ export function makeEpicTool(deps = {}) {
       reason: z.string().optional().describe("scope_out: why this is beyond the goal"),
     },
     async (rawInput) => {
+      /** @type {Repo | undefined} undefined until the op has read the settings */
+      let repo;
       /** @param {string} text */
       const ok = (text) => ({
-        content: [{ type: /** @type {const} */ ("text"), text: text + workspaceNote() }],
+        content: [
+          {
+            type: /** @type {const} */ ("text"),
+            text: text + (repo === undefined ? "" : workspaceNote(repo)),
+          },
+        ],
       });
       try {
+        repo = issuesRepo();
         const input = cleanInput(rawInput);
         const textErr = inputError(Object.fromEntries(TEXT_FIELDS.map((f) => [f, input[f]])));
         if (textErr) return ok(`${textErr} Nothing was written.`);
-        if (input.op === "chart") return ok(opChart(input));
-        if (input.op === "list") return ok(opList());
+        if (input.op === "chart") return ok(opChart(input, repo));
+        if (input.op === "list") return ok(opList(repo));
         if (!input.ref) return ok(`op "${input.op}" needs a ref (issue number or local slug).`);
         const loc = resolveRef(input.ref);
-        const { title, body, epic } = load(loc);
+        const { title, body, epic } = load(loc, repo);
         if (!epic && loc.kind === "github") return ok(notEpic(loc.num));
         const map = parse(body);
         if (input.op === "status") return ok(summary(title, map));
@@ -487,7 +541,7 @@ export function makeEpicTool(deps = {}) {
           mutation(input, map, new Date().toISOString().slice(0, 10), added) ??
           opError(before, map, added);
         if (err) return ok(`${err} Nothing was written.`);
-        store(loc, title, serialize(map));
+        store(loc, title, serialize(map), repo);
         return ok(summary(title, map));
       } catch (e) {
         return ok(`epic tool error: ${e instanceof Error ? e.message : String(e)}`);

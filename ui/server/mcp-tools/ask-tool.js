@@ -11,9 +11,11 @@ import { z } from "zod";
 import { addQuestion } from "../features/tasks/tasks-store.js";
 import { refuseQuestion } from "./question-gate.js";
 import { PROJECT_DIR } from "../core/config.js";
-import { configuredRepo, projectConfig } from "../cli/issuekit-lib.js";
+import { projectConfig } from "../cli/issuekit-lib.js";
+import { resolveGithubContext } from "../../lib/github-context.js";
 import { howFarOptions, readWaysOfWorking, SETUP_QUESTIONS } from "../../lib/ways-of-working.js";
 import { presetFields } from "../../lib/question-preset.js";
+import { assertIdentityCurrent } from "../core/gh-token.js";
 
 /** @typedef {import("../../lib/types.js").QuestionPreset} QuestionPreset */
 /** @typedef {{ question?: string, recommendation?: string, defaultAction?: string, options?: string[], issue?: number | string, repo?: string, kind?: QuestionPreset }} AskInput */
@@ -23,13 +25,20 @@ import { presetFields } from "../../lib/question-preset.js";
 /** @param {string} text @returns {ErrorResult} */
 const fail = (text) => ({ content: [{ type: "text", text }], isError: true });
 
-/** The project's repo (`owner/name`) as issuekit resolves it (workspace child, else
- * `.issuekit.json` repo), or null when none is named or the folder names no single repo. */
+/** The repo holding the project's issues (`owner/name`), resolved on every call (#140): the
+ * settings' `github.issuesRepo`, else the code repo issuekit names (workspace child, else
+ * `.issuekit.json` repo), else null when none is named. A binding that exists but cannot be read
+ * is an error naming its file, never "no repo". @returns {{ repo: string | null } | ErrorResult} */
 function projectRepo() {
   try {
-    return configuredRepo(PROJECT_DIR, projectConfig(PROJECT_DIR));
-  } catch {
-    return null;
+    const config = (/** @type {string} */ dir) => projectConfig(dir);
+    const ctx = resolveGithubContext(PROJECT_DIR, { config });
+    assertIdentityCurrent(ctx.github); // a token of a user the settings no longer name (#140)
+    return { repo: ctx.issuesRepo };
+  } catch (e) {
+    return fail(
+      `ask refused: the project's GitHub binding could not be read: ${/** @type {Error} */ (e).message}`,
+    );
   }
 }
 
@@ -40,8 +49,9 @@ function presetRepo(input) {
     const repo = presetFields({ repo: input.repo }).repo;
     return repo ? { repo } : fail(`ask refused: repo "${input.repo}" is not owner/name.`);
   }
-  const repo = projectRepo();
-  return repo ? { repo } : {};
+  const found = projectRepo();
+  if ("isError" in found) return found;
+  return found.repo ? { repo: found.repo } : {};
 }
 
 /** The question, options and preset fields of a preset kind, built here, never by the agent.

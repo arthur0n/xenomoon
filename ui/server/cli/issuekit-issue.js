@@ -87,8 +87,9 @@ export function cmdNew(pos, flags, deps = {}) {
   const bad = titleError(title);
   if (bad) throw new Error(`new: ${bad}. Nothing was created.`);
   const body = intakeBody(flags, deps.readInput ?? readSource);
-  maybeSwitchUser(flags, { mutating: true, config: findConfig(cwd), gh });
-  const repo = resolveRepo(flags, cwd);
+  const config = findConfig(cwd);
+  maybeSwitchUser(flags, { mutating: true, config, gh, cwd });
+  const repo = resolveRepo(flags, cwd, config);
   // dedup: search open issues for the title
   const dup = ghList(gh, [
     "search",

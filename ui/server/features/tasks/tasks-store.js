@@ -34,6 +34,8 @@ import {
   writeWaysOfWorking,
 } from "../../../lib/ways-of-working.js";
 import { projectBranchFacts } from "../../../lib/git-branches.js";
+import { readGithubSettings } from "../../../lib/project-settings.js";
+import { assertIdentityCurrent } from "../../core/gh-token.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
@@ -96,6 +98,21 @@ function writeTasks(list) {
   if (legacy && existsSync(legacy)) renameSync(legacy, `${legacy}.merged`);
 }
 
+/** The bound project's flow rules, read at each op so a changed settings file applies without
+ * a restart: `noAgentPush` from its `github` block (no block → off). A broken settings file or
+ * block refuses the op (`error`), never reads as off.
+ * @param {string} op @returns {{ rules: import("./flow-task.js").ProjectRules } | { error: string }} */
+function projectRules(op) {
+  try {
+    const github = readGithubSettings(PROJECT_DIR);
+    assertIdentityCurrent(github); // a token of a user the settings no longer name (#140)
+    return { rules: { noAgentPush: github?.noAgentPush === true } };
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+    return { error: `op "${op}" refused: the project settings cannot be read: ${why}` };
+  }
+}
+
 /** Who asked for a board mutation. `by: "owner"` is passed ONLY by the browser board handler
  * (session-client-messages.js): the owner's click is the one path allowed to remove an open
  * flow task. Every other caller passes nothing and is treated as not the owner.
@@ -147,8 +164,9 @@ function presetGuard(list, op, origin) {
  * moves it may make (flowLine). No issue and an open objective with a tag: one line per issue
  * of the tag (objectiveLines), printed once by summarize under OBJECTIVE. Read-only: the caller never writes the board for it.
  * @param {Task[]} list @param {string | number | undefined} issue
+ * @param {import("./flow-task.js").ProjectRules} rules
  * @returns {{ error?: string, info?: string }} */
-function nextOp(list, issue) {
+function nextOp(list, issue, rules) {
   const lines = issue == null || issue === "" ? objectiveLines(list) : undefined;
   // The lines themselves print once, under the OBJECTIVE line of the board summary.
   if (lines)
@@ -165,7 +183,7 @@ function nextOp(list, issue) {
       return {
         error: `op "next" refused: the open flow task ${open.id} "${open.title}" cannot be read as a flow state; the owner must remove it.`,
       };
-    return { info: flowLine(state, false, false) };
+    return { info: flowLine(state, false, false, rules) };
   }
   const closed = list.find(
     (t) =>
@@ -192,14 +210,8 @@ function nextOp(list, issue) {
  */
 export function applyTaskOp(op, now, origin = {}, publishDeps) {
   let list = readTasks();
-  // Read-only: op "next" answers from the list and never writes it.
-  if (op.op === "next") return { list, ...nextOp(list, op.issue) };
-  if (op.slice != null) return sliceOp(list, op);
-  if (op.op === "flow") {
-    const res = setFlow(list, op, now, { publishCheck: publishCheckOf(publishDeps) });
-    if (res.list !== list) writeTasks(res.list);
-    return res;
-  }
+  if (op.op === "next" || op.op === "flow") return flowOp(list, op, now, publishDeps);
+  if (op.slice != null) return sliceOp(list, op, {});
   const refused = flowGuard(list, op, origin) ?? presetGuard(list, op, origin);
   if (refused) return { list, error: refused };
   if (op.op === "objective") return writeObjective(list, op, now);
@@ -244,6 +256,25 @@ export function applyTaskOp(op, now, origin = {}, publishDeps) {
   }
   writeTasks(list);
   return { list };
+}
+
+/** Op "next" and op "flow" (a move, or a slice mark) under the bound project's rules
+ * (projectRules); a settings file that cannot be read refuses them.
+ * @param {Task[]} list @param {Parameters<typeof applyTaskOp>[0]} op @param {string} now
+ * @param {import("./publish-check.js").PublishDeps} [publishDeps] see applyTaskOp
+ * @returns {{ list: Task[], error?: string, info?: string }} */
+function flowOp(list, op, now, publishDeps) {
+  const read = projectRules(op.op);
+  if ("error" in read) return { list, error: read.error };
+  // Read-only: op "next" answers from the list and never writes it.
+  if (op.op === "next") return { list, ...nextOp(list, op.issue, read.rules) };
+  if (op.slice != null) return sliceOp(list, op, read.rules);
+  const res = setFlow(list, op, now, {
+    ...read.rules,
+    publishCheck: publishCheckOf(publishDeps),
+  });
+  if (res.list !== list) writeTasks(res.list);
+  return res;
 }
 
 /** The Publish → Waiting for the proof check of the project at PROJECT_DIR (#131). setFlow calls
@@ -364,8 +395,9 @@ export function writeFlowRecord(issue, fn) {
  * markSlice (their refusals pass through behind the op "flow" refused: marker). Refused, with nothing written, when
  * the op is not "flow", when `to` comes too, or when `slice` is not a positive integer.
  * @param {Task[]} list @param {{ op: string, issue?: string | number, to?: string, slice?: number }} op
+ * @param {import("./flow-task.js").ProjectRules} rules
  * @returns {{ list: Task[], error?: string, info?: string }} */
-function sliceOp(list, op) {
+function sliceOp(list, op, rules) {
   const n = op.slice;
   if (op.op !== "flow")
     return {
@@ -373,7 +405,7 @@ function sliceOp(list, op) {
       error: `op "${op.op}" refused: "slice" belongs to op "flow" only ({op:"flow", issue:84, slice:2}).`,
     };
   // Op "flow" replies carry the status line of the issue's state when it is readable.
-  const line = openFlowLine(list, op.issue);
+  const line = openFlowLine(list, op.issue, rules);
   /** @param {string} error */
   const refuse = (error) => ({ list, error, ...(line ? { info: line } : {}) });
   if (op.to != null)
@@ -389,7 +421,7 @@ function sliceOp(list, op) {
   if ("error" in res) return refuse(`op "flow" refused: ${res.error}`);
   return {
     list: res.list,
-    info: `${sliceLine(res.state, n)}\n${flowLine(res.state, false, false)}`,
+    info: `${sliceLine(res.state, n)}\n${flowLine(res.state, false, false, rules)}`,
   };
 }
 

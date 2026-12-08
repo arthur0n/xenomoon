@@ -3,31 +3,25 @@
  * which ignored quotes. Pure; the lexer is commit-message.lex.js. Anything it cannot read for sure is "unreadable". */
 
 import { dropRedirections, lexCommands } from "./commit-message.lex.js";
+import { ISSUE_REF_PATTERN } from "./github-context.js";
+import { GIT_VALUE_OPTS } from "./remote-write.js";
 
+/** @typedef {import("./github-context.js").IssueRefForm} IssueRefForm */
 /** @typedef {import("./commit-message.lex.js").Word} Word */
 /** @typedef {import("./commit-message.lex.js").Seg} Seg */
-/** @typedef {{ commits: number, dirs: string[], state: "issue", issue: number } | { commits: number, dirs: string[], state: "none" } | { commits: number, dirs: string[], state: "unreadable", why: string }} CommitRead */
+/** `dirs`: the -C values of the commit's git; `dir`: the folder it runs in, relative to where the
+ * command starts ("" = there), after every `cd` and -C; null when it cannot be read, `dirWhy` says why.
+ * @typedef {{ commits: number, dirs: string[], dir: string | null, dirWhy: string | null }} CommitBase */
+/** @typedef {CommitBase & ({ state: "issue", issue: number } | { state: "none" } | { state: "unreadable", why: string })} CommitRead */
 /** @typedef {{ kind: "none" } | { kind: "commit", args: Word[], dirs: string[], why: string | null, count: number }} SegRead */
 
-export { lexCommands };
-
-/** Git global options that take the next word as their value. */
-const GIT_VALUE_OPTS = new Set([
-  "-C",
-  "-c",
-  "--git-dir",
-  "--work-tree",
-  "--namespace",
-  "--super-prefix",
-  "--config-env",
-]);
+export { lexCommands, GIT_VALUE_OPTS };
 const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh", "fish", "eval"]);
 const GIT_COMMIT_TEXT = /\bgit\b[\s\S]*?\bcommit\b/g;
+/** A command word without its directory: `/usr/bin/git` → `git`. @param {string} t */
+export const baseName = (t) => t.slice(t.lastIndexOf("/") + 1);
 /** @param {string} t */
-const isGit = (t) => {
-  const bare = t.replace(/^`+/, "");
-  return bare.slice(bare.lastIndexOf("/") + 1) === "git";
-};
+const isGit = (t) => baseName(t.replace(/^`+/, "")) === "git";
 
 /** The `git … commit` of a segment: index of git, of commit (-1 when the subcommand is not
  * commit), and whether every global option is `-C`/`-c` with a value.
@@ -53,7 +47,7 @@ function hiddenCommit(words, grouped) {
     if (grouped) return { why: "git commit inside a subshell or substitution", count: 1 };
     return { why: `git commit behind \`${words[0]?.text ?? ""}\``, count: 1 };
   }
-  const sh = words.findIndex((w) => SHELLS.has(w.text.slice(w.text.lastIndexOf("/") + 1)));
+  const sh = words.findIndex((w) => SHELLS.has(baseName(w.text)));
   const count = gitCommitMentions(words.filter((w, k) => w.expand || (sh !== -1 && k > sh)));
   return count ? { why: "git commit inside a shell string or expansion", count } : null;
 }
@@ -175,31 +169,133 @@ function subjectOf(msgs) {
   );
 }
 
-/** How many commits the command runs, the -C dirs of the first, and the issue cited by its
- * subject. A commit the reader cannot account for is counted and makes the reading unreadable.
- * @param {string} command @returns {CommitRead} */
-export function readCommit(command) {
-  const reads = lexCommands(command)
-    .map(readSegment)
-    .filter((r) => r.kind === "commit");
+// ── the folder a command runs in ─────────────────────────────────────────────
+/** Separators that run a side in a subshell (`|`, `&`) or make a `cd` conditional (`||`). */
+const UNSURE_SEPS = new Set(["|", "||", "&"]);
+/** A word bash may rewrite before cd sees it: tilde, glob or brace expansion. */
+const REWRITTEN = /^~|[*?[\]{}]/;
+const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
+
+/** `to` taken from the folder `from` ("" = the starting folder), as `cd` and git's -C do (`git help
+ * git`, -C: a non-absolute path is relative to the preceding one, an empty one leaves it unchanged).
+ * @param {string} from @param {string} to */
+export const joinDir = (from, to) =>
+  !to ? from : to.startsWith("/") || !from ? to : `${from.replace(/\/+$/, "")}/${to}`;
+
+/** Where `cd <words>` goes from `from`, or why it cannot be read. @param {Word[]} arg @param {string} from */
+function cdTarget(arg, from) {
+  const w = arg[0];
+  if (arg.length !== 1 || !w?.text || w.text.startsWith("-"))
+    return { why: "a cd with no folder, an option or several arguments" };
+  if (w.expand || w.unclosed || REWRITTEN.test(w.text))
+    return { why: `cd ${w.text} uses a shell expansion` };
+  return { dir: joinDir(from, w.text) };
+}
+
+/** How one segment moves the shell's folder: not at all (null), to a folder, or unreadably.
+ * @param {Seg} seg @param {string} from @returns {{ dir: string } | { why: string } | null} */
+function moveOf(seg, from) {
+  const all = dropRedirections(seg.words).words;
+  const words = all.slice(
+    Math.max(
+      0,
+      all.findIndex((w) => !ASSIGNMENT.test(w.text)),
+    ),
+  );
+  const head = words[0]?.text ?? "";
+  const next = words[1]?.text ?? "";
+  if (["pushd", "popd"].includes(head)) return { why: `${head} changes the folder` };
+  if (["builtin", "command", "rtk"].includes(head) && ["cd", "pushd", "popd"].includes(next))
+    return { why: `\`${head} ${next}\` changes the folder` };
+  return head === "cd" ? cdTarget(words.slice(1), from) : null;
+}
+
+/** The folder segment `k` runs in, relative to where the command starts ("" = there): every earlier
+ * `cd` in its own shell (the same subshell or one around it) applies, a `cd` in a closed subshell does
+ * not. A move the reader cannot follow (an expansion, pushd/popd, a `cd` in a pipe or behind `||` /
+ * `&`) gives `dir: null` and why. Callers with a lexed command can use it for any segment.
+ * @param {Seg[]} segs @param {number} k @returns {{ dir: string, why: null } | { dir: null, why: string }} */
+export function folderAt(segs, k) {
+  const at = segs[k]?.groups ?? [];
+  const unsure = { dir: null, why: "a cd is joined by |, || or &, so it may not apply" };
+  let dir = "";
+  let moved = false;
+  for (let j = 0; j < k; j++) {
+    const seg = /** @type {Seg} */ (segs[j]);
+    if (!seg.groups.every((g, n) => at[n] === g)) continue;
+    const move = moveOf(seg, dir);
+    if (move && "why" in move) return { dir: null, why: move.why };
+    if (move && UNSURE_SEPS.has(segs[j - 1]?.sep ?? "")) return unsure;
+    if (move) [dir, moved] = [move.dir, true];
+    if (moved && UNSURE_SEPS.has(seg.sep)) return unsure;
+  }
+  return { dir, why: null };
+}
+
+/** A GitHub issue reference (GitHub Docs, "Autolinked references and URLs": `#26`, `GH-26`,
+ * `owner/repo#26`), with a closing keyword before it when there is one ("Linking a pull request to
+ * an issue": close[sd], fix(e[sd]), resolve[sd]). Rule: a reference counts only at an autolink
+ * boundary, not after a letter, digit, `_`, `/`, `&`, `-` or `.` (so `page#3`, `C#7`, URL fragments
+ * do not) and not before a word character (so `#1234ff` does not); after other punctuation is
+ * UNVERIFIED and counts (stricter); an all-digit hex colour (`#123456`) is a reference and is refused. */
+const ISSUE_LINK =
+  /(?:\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+)?(?:(?<![\w/&.-])([\w.-]+\/[\w.-]+)?#(\d+)(?!\w)|\bgh-(\d+)\b)/gi;
+
+/** Why a `words`-form message is refused: its first GitHub reference that does not name
+ * `issuesRepo` (a bare `#N` or `GH-N` resolves in the code repo), or null.
+ * @param {string} text the whole message @param {string} issuesRepo `owner/name`, "" = unknown */
+function codeRepoRefWhy(text, issuesRepo) {
+  for (const m of text.matchAll(ISSUE_LINK)) {
+    if (issuesRepo && m[1]?.toLowerCase() === issuesRepo.toLowerCase()) continue;
+    const n = m[2] ?? m[3] ?? "N";
+    return `the commit message has "${m[0]}", which GitHub links to an issue outside this project's issues repo; this project names issues as (issue N): write (issue ${n})`; // prettier-ignore
+  }
+  return null;
+}
+
+/** The issue a subject cites in `form` (github-context.js `issueRefForm`). In `words` form the
+ * WHOLE message (`msgs`, every -m) is refused when it holds a GitHub reference outside
+ * `issuesRepo` (codeRepoRefWhy), also beside `(issue N)`. In `hash` form `(issue N)` is simply no
+ * issue, and `(#N)` beside it is read. @param {string} subject @param {IssueRefForm} form
+ * @param {string[]} msgs @param {string} issuesRepo
+ * @returns {{ issue: number } | { why: string } | null} */
+function citedIssue(subject, form, msgs, issuesRepo) {
+  const why = form === "words" ? codeRepoRefWhy(msgs.join("\n"), issuesRepo) : null;
+  if (why) return { why };
+  const m = ISSUE_REF_PATTERN[form].exec(subject);
+  return m ? { issue: Number(m[1]) } : null;
+}
+
+/** How many commits the command runs, the -C dirs of the first, the folder it runs in, and the
+ * issue cited by its subject in `opts.form` (default `hash`; `opts.issuesRepo` is the `words`
+ * form's issues repo). A commit the reader cannot account for is counted and makes the reading
+ * unreadable. The reader sees only `-m`/`--message` text: `-F`/`--file`, `-C`/`-c`, `--no-edit`,
+ * `--amend` without -m and any other option are unreadable, so no message is judged unseen.
+ * @param {string} command @param {{ form?: IssueRefForm, issuesRepo?: string }} [opts] @returns {CommitRead} */
+export function readCommit(command, opts = {}) {
+  const segs = lexCommands(command);
+  const all = segs.map(readSegment);
+  const reads = all.filter((r) => r.kind === "commit");
   const commits = reads.reduce((n, r) => n + (r.kind === "commit" ? r.count : 0), 0);
   const first = reads[0];
-  if (!first) return { commits, dirs: [], state: "none" };
-  const dirs = first.dirs;
+  if (first?.kind !== "commit") return { commits, dirs: [], dir: "", dirWhy: null, state: "none" };
+  const where = folderAt(segs, all.indexOf(first));
+  const dir = where.dir === null ? null : first.dirs.reduce(joinDir, where.dir);
+  const base = { commits, dirs: first.dirs, dir, dirWhy: where.why };
   const bad = reads.find((r) => r.why);
-  if (bad?.why) return { commits, dirs, state: "unreadable", why: bad.why };
+  if (bad?.why) return { ...base, state: "unreadable", why: bad.why };
   const { msgs, why } = readMessages(first.args);
-  if (why) return { commits, dirs, state: "unreadable", why };
+  if (why) return { ...base, state: "unreadable", why };
   const subject = subjectOf(msgs);
   if (/^\s*#/.test(subject))
     return {
-      commits,
-      dirs,
+      ...base,
       state: "unreadable",
       why: "subject starts with # (a comment under commit.cleanup=strip)",
     };
-  const m = /\(#(\d+)\)/.exec(subject);
-  return m
-    ? { commits, dirs, state: "issue", issue: Number(m[1]) }
-    : { commits, dirs, state: "none" };
+  const cited = citedIssue(subject, opts.form ?? "hash", msgs, opts.issuesRepo ?? "");
+  if (!cited) return { ...base, state: "none" };
+  return "why" in cited
+    ? { ...base, state: "unreadable", why: cited.why }
+    : { ...base, state: "issue", issue: cited.issue };
 }

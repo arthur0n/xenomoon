@@ -32,7 +32,7 @@ Godot stays the exclusive product of the upstream we forked from — it is **not
 xenomoon/                      ← the INSTALL (fork/clone; your projects of that domain are added to it)
 ├── plugin/                    ← the framework's ONE plugin tree: loaded into EVERY session
 │   ├── skills/  agents/  hooks/                 (capabilities, safety gates)
-│   └── docs/process/          (updates-routing.md · repo-boundary.md · promotion.md)
+│   └── docs/process/          (updates-routing.md · repo-boundary.md · promotion.md · project-github.md)
 ├── domains/<name>/            ← install-time PICKER packs (webapp, expoapp) — never loaded at runtime
 │   ├── domain.json  orchestrator.md
 │   └── plugin/                ← the pack's capabilities, COPIED into plugin/ on install
@@ -65,6 +65,8 @@ one used:
 cd webapp-xm
 npm run install-project -- ../shop [--name=shop] [--port=3118]
 ```
+
+A project that works as its own GitHub account takes `--github-user=<login> --github-commit-email=<email>`, and optionally `--github-issues-repo=<owner/repo>` and `--no-agent-push`. See `plugin/docs/process/project-github.md`.
 
 The first run installs the domain; every later run only adds and prepares the project (ignore
 lines, a `CLAUDE.md` when it has none, library stubs, branch model, its own port, its own

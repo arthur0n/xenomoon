@@ -1,7 +1,8 @@
 /** Worktree creation (#125) — moved out of consequential.js (line cap) and re-exported by it, so
- * both layers import ONE definition from consequential.js. Its ONLY import is the tokenizer
- * sibling consequential.shell.js, the one the raw-issue-write matcher reads with. */
+ * both layers import ONE definition from consequential.js. It imports the tokenizer sibling
+ * consequential.shell.js (the raw-issue-write matcher reads with it) and git's option list. */
 import { baseName, lexSegments, stripRunWords } from "./consequential.shell.js";
+import { GIT_VALUE_OPTS } from "./remote-write.js"; // git's global options that take the next word
 
 // `issuekit worktree <N>` is the ONLY way an agent makes a worktree; it spawns git inside node, so
 // its own `worktree add` never reaches this matcher. Every hand-typed `git … worktree add` is
@@ -23,15 +24,6 @@ import { baseName, lexSegments, stripRunWords } from "./consequential.shell.js";
 // function, a script file, `find -exec`, and a shell's `-c` payload built from an expansion are not
 // seen. These gates stop drift, not a deliberate bypass.
 
-/** git global options that take the NEXT word as their value. */
-const GIT_VALUE_OPTS = new Set([
-  "-C",
-  "-c",
-  "--git-dir",
-  "--work-tree",
-  "--namespace",
-  "--config-env",
-]);
 /** xargs options that take the NEXT word as their value (GNU and BSD). */
 const XARGS_VALUE_OPTS =
   /^(?:-[EIJLRSPadns]|--(?:eof|replace|max-lines|max-args|max-procs|arg-file|delimiter|max-chars|process-slot-var))$/;

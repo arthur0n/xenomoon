@@ -1,11 +1,26 @@
 // prepare-project.js step 1d (#124): the way of working goes through the one writer, create-only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { readWaysOfWorking, writeWaysOfWorking } from "../../lib/ways-of-working.js";
-import { recordWaysOfWorking } from "./prepare-project.js";
+import { readGithubSettings, writeProjectSettings } from "../../lib/project-settings.js";
+import {
+  githubBlockFromFlags,
+  prepareProject,
+  recordWaysOfWorking,
+  seedProjectSettings,
+} from "./prepare-project.js";
 
 const PIM = /** @type {const} */ ({ way: "pr-into-main", main: "main", goLive: "ci" });
 
@@ -52,5 +67,244 @@ test("no block to write leaves the project unrecorded and prints nothing", () =>
     recordWaysOfWorking(dir, null);
     assert.equal(readWaysOfWorking(dir), null);
     assert.deepEqual(logs, []);
+  });
+});
+
+/**
+ * Seed CLAUDE.md through prepareProject from a synthetic pack template (step 1b).
+ * @param {string} dir @param {string} template @returns {string} the written CLAUDE.md
+ */
+function seedFrom(dir, template) {
+  const frameworkDir = path.join(dir, "fw");
+  const target = path.join(dir, "acme-api");
+  mkdirSync(path.join(frameworkDir, "domains", "acme", "templates"), { recursive: true });
+  writeFileSync(path.join(frameworkDir, "domains", "acme", "templates", "CLAUDE.md"), template);
+  const DOMAIN = /** @type {import("../core/domain-resolver.js").DomainDescriptor} */ (
+    /** @type {unknown} */ ({
+      label: "Acme",
+      materializeIntoProject: false,
+      engine: { projectFile: "package.json" },
+    })
+  );
+  prepareProject({ target, domainName: "acme", DOMAIN, waysOfWorking: null, frameworkDir });
+  return readFileSync(path.join(target, "CLAUDE.md"), "utf8");
+}
+
+test("a {{WORKSPACE_NAME}} template is seeded with the project name", () => {
+  withTmp((dir) => {
+    const out = seedFrom(dir, "# {{WORKSPACE_NAME}} workspace\n\n- {{path}}\n");
+    assert.equal(out, "# acme-api workspace\n\n- {{path}}\n");
+  });
+});
+
+test("a {{PROJECT_NAME}} template keeps today's fill and leaves no name placeholder", () => {
+  withTmp((dir) => {
+    const out = seedFrom(dir, "# {{PROJECT_NAME}}\n{{PROJECT_NAME}} / {{WORKSPACE_NAME}}\n");
+    assert.equal(out, "# acme-api\nacme-api / acme-api\n");
+    assert.doesNotMatch(out, /\{\{(PROJECT|WORKSPACE)_NAME\}\}/);
+  });
+});
+
+// #140: the install flags write the optional github block, checked by readGithubSettings.
+/** @type {Parameters<typeof githubBlockFromFlags>[0]} */
+const NO_FLAGS = { user: null, commitEmail: null, issuesRepo: null, noAgentPush: false };
+const ACME = { ...NO_FLAGS, user: "acme-bot", commitEmail: "dev@example.invalid" };
+
+test("github flags build the block; no flags build none and refuse nothing", () => {
+  assert.deepEqual(githubBlockFromFlags(NO_FLAGS), { block: null, error: null });
+  const full = { ...ACME, issuesRepo: "acme-co/acme-issues", noAgentPush: true };
+  assert.deepEqual(githubBlockFromFlags(full), {
+    block: {
+      user: "acme-bot",
+      commitEmail: "dev@example.invalid",
+      issuesRepo: "acme-co/acme-issues",
+      noAgentPush: true,
+    },
+    error: null,
+  });
+});
+
+test("an incomplete github flag set is refused, naming the flag and an example", () => {
+  /** @type {[typeof NO_FLAGS, RegExp][]} */
+  const cases = [
+    [
+      { ...NO_FLAGS, user: "acme-bot" },
+      /go together, e\.g\. --github-user=acme-bot --github-commit-email=dev@example\.invalid$/,
+    ],
+    [
+      { ...NO_FLAGS, commitEmail: "dev@example.invalid" },
+      /^--github-user and --github-commit-email go together/,
+    ],
+    [
+      { ...NO_FLAGS, issuesRepo: "acme-co/acme-issues" },
+      /^--github-issues-repo needs --github-user and --github-commit-email, e\.g\./,
+    ],
+    [{ ...NO_FLAGS, noAgentPush: true }, /^--no-agent-push needs --github-user/],
+  ];
+  for (const [flags, re] of cases) {
+    const r = githubBlockFromFlags(flags);
+    assert.equal(r.block, null);
+    assert.match(String(r.error), re);
+  }
+});
+
+test("a bad github flag value is refused by the reader's own rules, naming the flag", () => {
+  /** @type {[typeof NO_FLAGS, RegExp][]} */
+  const cases = [
+    [
+      { ...ACME, user: "-acme-bot" },
+      /^--github-user is invalid: expected a GitHub login .* e\.g\. --github-user=acme-bot$/,
+    ],
+    [
+      { ...ACME, commitEmail: "dev example.invalid" },
+      /^--github-commit-email is invalid: .* e\.g\. --github-commit-email=dev@example\.invalid$/,
+    ],
+    [
+      { ...ACME, issuesRepo: "acme-issues" },
+      /^--github-issues-repo is invalid: .* e\.g\. --github-issues-repo=acme-co\/acme-issues$/,
+    ],
+    [{ ...ACME, user: "" }, /^--github-user is invalid/],
+  ];
+  for (const [flags, re] of cases) {
+    const r = githubBlockFromFlags(flags);
+    assert.equal(r.block, null);
+    assert.match(String(r.error), re);
+  }
+});
+
+test("the seed writes the github block only when given one", () => {
+  withTmp((dir) => {
+    const block = { user: "acme-bot", commitEmail: "dev@example.invalid" };
+    seedProjectSettings({ target: dir, hasPolicyBlock: false, spendPatterns: [] });
+    assert.equal(readGithubSettings(dir), null);
+    seedProjectSettings({ target: dir, hasPolicyBlock: true, spendPatterns: [], github: block });
+    assert.deepEqual(readGithubSettings(dir), { ...block, issuesRepo: null, noAgentPush: false });
+  });
+});
+
+test("an existing github block is kept and the differing keys are named", () => {
+  withTmp((dir, logs) => {
+    const own = { user: "acme-bot", commitEmail: "old@example.invalid" };
+    assert.ok(writeProjectSettings(dir, { github: own }));
+    const github = { user: "acme-bot", commitEmail: "dev@example.invalid", noAgentPush: true };
+    seedProjectSettings({ target: dir, hasPolicyBlock: true, spendPatterns: [], github });
+    assert.equal(readGithubSettings(dir)?.commitEmail, "old@example.invalid");
+    const out = logs.join("\n");
+    assert.match(out, /already has a github block — kept it, the flags are not applied/);
+    assert.match(
+      out,
+      /differs in: commitEmail \(kept "old@example\.invalid", flag "dev@example\.invalid"\), noAgentPush \(kept absent, flag true\)\./,
+    );
+    assert.doesNotMatch(out, /user \(/);
+  });
+});
+
+const SETTINGS = (/** @type {string} */ dir) => path.join(dir, ".xenomoon", "settings.json");
+/** @param {string} dir @returns {Record<string, unknown>} */
+const rawSettings = (dir) => {
+  const out = /** @type {unknown} */ (JSON.parse(readFileSync(SETTINGS(dir), "utf8")));
+  return /** @type {Record<string, unknown>} */ (out);
+};
+
+test("every refused github flag set names its FLAG (never the settings key) and holds an example", () => {
+  /** @type {typeof NO_FLAGS[]} */
+  const sets = [
+    { ...NO_FLAGS, user: "acme-bot" },
+    { ...NO_FLAGS, commitEmail: "dev@example.invalid" },
+    { ...NO_FLAGS, issuesRepo: "acme-co/acme-issues" },
+    { ...NO_FLAGS, noAgentPush: true },
+    { ...ACME, user: "" },
+    { ...ACME, commitEmail: "" },
+    { ...ACME, issuesRepo: "" },
+    { ...ACME, user: "-acme-bot" },
+    { ...ACME, commitEmail: "dev @example.invalid" },
+    { ...ACME, issuesRepo: "acme-issues" },
+  ];
+  for (const flags of sets) {
+    const { block, error } = githubBlockFromFlags(flags);
+    assert.equal(block, null, JSON.stringify(flags));
+    assert.match(String(error), /^--[a-z-]+ .* e\.g\. --[a-z-]+/, JSON.stringify(flags));
+    assert.doesNotMatch(String(error), /commitEmail|issuesRepo|noAgentPush|github\./);
+  }
+});
+
+test("the full flag set is written exactly, and the two required alone read back with defaults", () => {
+  withTmp((dir) => {
+    const full = { user: "acme-bot", commitEmail: "dev@example.invalid" };
+    const flags = { ...ACME, issuesRepo: "acme-co/acme-issues", noAgentPush: true };
+    const { block } = githubBlockFromFlags(flags);
+    seedProjectSettings({ target: dir, hasPolicyBlock: true, spendPatterns: [], github: block });
+    const expected = { ...full, issuesRepo: "acme-co/acme-issues", noAgentPush: true };
+    assert.deepEqual(rawSettings(dir).github, expected);
+    assert.deepEqual(readGithubSettings(dir), expected);
+  });
+  withTmp((dir) => {
+    const { block } = githubBlockFromFlags(ACME);
+    seedProjectSettings({ target: dir, hasPolicyBlock: true, spendPatterns: [], github: block });
+    assert.deepEqual(rawSettings(dir).github, {
+      user: "acme-bot",
+      commitEmail: "dev@example.invalid",
+    });
+    const read = readGithubSettings(dir);
+    assert.equal(read?.issuesRepo, null);
+    assert.equal(read?.noAgentPush, false);
+  });
+});
+
+test("the validation temp dir is gone after a valid, a refused and an incomplete call", () => {
+  const priv = mkdtempSync(path.join(tmpdir(), "xm-flags-leak-"));
+  const saved = process.env.TMPDIR;
+  process.env.TMPDIR = priv; // os.tmpdir() reads it per call: the prefix dir lands in `priv` only
+  try {
+    githubBlockFromFlags({ ...ACME, noAgentPush: true });
+    githubBlockFromFlags({ ...ACME, issuesRepo: "acme-issues" });
+    githubBlockFromFlags({ ...NO_FLAGS, user: "acme-bot" });
+    assert.deepEqual(readdirSync(priv), []);
+    // the prefix is really used: a leak would show up here, so the empty listing means something
+    assert.equal(path.dirname(path.join(tmpdir(), "x")), priv);
+  } finally {
+    if (saved === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = saved;
+    rmSync(priv, { recursive: true, force: true });
+  }
+});
+
+test("no github flags: the settings file has no github key and the other keys match the plain seed", () => {
+  const seedOf = (/** @type {Record<string, unknown> | null | undefined} */ github) => {
+    /** @type {Record<string, unknown>} */
+    let out = {};
+    withTmp((dir) => {
+      seedProjectSettings({ target: dir, hasPolicyBlock: false, spendPatterns: ["x"], github });
+      out = rawSettings(dir);
+    });
+    return out;
+  };
+  const plain = seedOf(undefined);
+  assert.equal("github" in plain, false);
+  assert.deepEqual(Object.keys(plain).sort(), ["onboarded", "policy"]);
+  assert.equal("github" in seedOf(null), false);
+  const { github, ...rest } = seedOf({ user: "acme-bot", commitEmail: "dev@example.invalid" });
+  assert.ok(github);
+  assert.deepEqual(rest, plain);
+});
+
+test("an existing github block leaves the file byte-identical and the line names exactly the differing keys", () => {
+  withTmp((dir, logs) => {
+    const own = { user: "acme-bot", commitEmail: "old@example.invalid", noAgentPush: true };
+    assert.ok(writeProjectSettings(dir, { onboarded: true, github: own }));
+    const before = readFileSync(SETTINGS(dir), "utf8");
+    const github = {
+      ...own,
+      commitEmail: "dev@example.invalid",
+      issuesRepo: "acme-co/acme-issues",
+    };
+    seedProjectSettings({ target: dir, hasPolicyBlock: true, spendPatterns: [], github });
+    assert.equal(readFileSync(SETTINGS(dir), "utf8"), before);
+    const named = [...logs.join("\n").matchAll(/(\w+) \(kept /g)].map((m) => m[1]);
+    assert.deepEqual(named, ["commitEmail", "issuesRepo"]);
+    logs.length = 0;
+    seedProjectSettings({ target: dir, hasPolicyBlock: true, spendPatterns: [], github: own });
+    assert.equal(readFileSync(SETTINGS(dir), "utf8"), before);
+    assert.match(logs.join("\n"), /\(same values\)\./);
   });
 });

@@ -3,10 +3,24 @@
 // "next" with no issue and `summarize` both print these lines (tasks-store.js).
 import { DISPLAY_NAMES, OWNER_STOPS, allowedMoves, fromLegacyTitle } from "./flow-machine.js";
 import { findOpenFlow, flowLine, openObjective } from "./flow-task.js";
+import { PROJECT_DIR } from "../../core/config.js";
+import { readGithubSettings } from "../../../lib/project-settings.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
 /** @typedef {{ n: number, mark?: "done" | "dropped", open: boolean, state?: FlowState }} Row */
+
+/** The bound project's flow rules for the guidance lines, read at each call like the store's
+ * projectRules (tasks-store.js). A settings file or block that cannot be read reads as
+ * noAgentPush ON: a guidance line never sends the agent to Publish when the store refuses ops.
+ * @returns {import("./flow-task.js").ProjectRules} */
+function guidanceRules() {
+  try {
+    return { noAgentPush: readGithubSettings(PROJECT_DIR)?.noAgentPush === true };
+  } catch {
+    return { noAgentPush: true };
+  }
+}
 
 /** The steps that write `main`, one issue at a time (flow-machine.js STEP_IDS "commit", "publish"). */
 const TURN = new Set(["commit", "publish"]);
@@ -30,8 +44,9 @@ function movingRows(live, tag) {
 }
 
 /** The line of one moving issue: the owner queue first, then the Commit/Publish turn, then its
- * flow line, or how to start it. @param {Row} r @param {Row | undefined} asker @param {Row | undefined} holder */
-function movingLine(r, asker, holder) {
+ * flow line, or how to start it. @param {Row} r @param {Row | undefined} asker @param {Row | undefined} holder
+ * @param {import("./flow-task.js").ProjectRules} rules */
+function movingLine(r, asker, holder, rules) {
   const s = r.state;
   if (r.open && !s)
     return `#${r.n} has an open flow task that cannot be read; the owner must remove it.`;
@@ -42,7 +57,7 @@ function movingLine(r, asker, holder) {
       : `#${r.n} waits behind #${asker.n} for the owner's answer`;
   if (holder && holder !== r && nearTurn(r))
     return `#${r.n} waits behind #${holder.n} for Commit/Publish; update from main before its turn`;
-  return flowLine(s, false, false);
+  return flowLine(s, false, false, rules);
 }
 
 /**
@@ -50,8 +65,10 @@ function movingLine(r, asker, holder) {
  * is no open objective or it has no tag. Marked issues read done/dropped; serial lets only the
  * first open issue move; parallel lets started issues and the first issues up to `limit` move;
  * among moving issues the first at an owner stop asks, the first at Commit/Publish holds the turn.
- * @param {Task[]} list @returns {string[] | undefined} */
-export function objectiveLines(list) {
+ * `rules` default to the project's (guidanceRules).
+ * @param {Task[]} list @param {import("./flow-task.js").ProjectRules} [rules]
+ * @returns {string[] | undefined} */
+export function objectiveLines(list, rules = guidanceRules()) {
   const tag = openObjective(list)?.tag;
   if (!tag) return undefined;
   /** @type {Row[]} */
@@ -68,7 +85,7 @@ export function objectiveLines(list) {
   const first = live[0];
   return rows.map((r) => {
     if (r.mark) return `#${r.n} ${r.mark}`;
-    if (moving.has(r)) return movingLine(r, asker, holder);
+    if (moving.has(r)) return movingLine(r, asker, holder, rules);
     if (tag.shape === "serial") return `#${r.n} waits: serial, behind #${first?.n}`;
     return `#${r.n} over the guideline of ${tag.limit} (guidance only, nothing is blocked)`;
   });

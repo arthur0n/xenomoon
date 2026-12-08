@@ -3,7 +3,7 @@
 A fail-closed job on the project side that makes the pipeline's commit gate enforceable at the
 deploy boundary, not just advisory.
 
-Before a deploy, grep the head commit message for issue refs `(#N)`. For each referenced issue,
+Before a deploy, grep the head commit message for issue refs `(#N)` (`(issue N)` when the project's issues live in another repo: `plugin/docs/process/project-github.md`). For each referenced issue,
 require `qa:pass` and `review:pass`, and the absence of `qa:blocked` and `review:changes`. Fail the
 deploy if any referenced issue misses the gate, or if the labels cannot be read. A missing signal
 blocks; it never ships.

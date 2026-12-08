@@ -68,6 +68,15 @@ export async function flowReject(projectDir, issue, fingerprint, now) {
     if (typeof fingerprint !== "string" || !fingerprint.trim())
       return out(`${NOT_MOVED} the fingerprint is empty.`);
     if (!projectDir) return out(`${NOT_MOVED} no project was found (no .xenomoon folder).`);
+    // The project's flow rules, as the store reads them (tasks-store.js projectRules): a
+    // settings file or github block that cannot be read moves nothing, like a broken tasks file.
+    let rules;
+    try {
+      rules = { noAgentPush: fw.readGithubSettings(projectDir)?.noAgentPush === true };
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      return out(`${NOT_MOVED} the project settings cannot be read: ${why}`);
+    }
     // The owner's board: the workspace root's for a child repo (lenient, like the edit gate).
     const file = fw.projectTasksFile(fw.ownerBoardDir(projectDir, { lenient: true }));
     let text;
@@ -90,12 +99,12 @@ export async function flowReject(projectDir, issue, fingerprint, now) {
     // setFlow would START a flow placed at Fix when none is open: that is not a refused commit.
     if (!open) return out(`${NOT_MOVED} #${key} has no open flow task.`);
     if (open.flow && open.flow.rejected === fingerprint)
-      return out(fw.flowLine(open.flow, false, false));
+      return out(fw.flowLine(open.flow, false, false, rules));
     // A waiting state belongs to the owner: a refused commit never takes the issue out of it.
     const current = open.flow ?? fw.fromLegacyTitle(open.title);
     if (current && (fw.WAITING_IDS.includes(current.at) || current.at === fw.DONE))
-      return out(fw.flowLine(current, false, current.at === fw.DONE));
-    const res = fw.setFlow(list, { op: "flow", issue: key, to: "fix" }, now);
+      return out(fw.flowLine(current, false, current.at === fw.DONE, rules));
+    const res = fw.setFlow(list, { op: "flow", issue: key, to: "fix" }, now, rules);
     if (res.list === list)
       return out(res.error ?? res.info ?? `${NOT_MOVED} #${key} was not moved.`);
     const next = res.list.map((t) =>

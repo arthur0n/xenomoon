@@ -1,0 +1,93 @@
+/** One resolver of a project's GitHub context (#140): which folder's settings apply, which git
+ * checkout and repo the code action targets, and which repo holds the issues. Node builtins and
+ * ui/lib only (hooks import it); it runs no process itself: the `.issuekit.json` lookup and the
+ * gh/git fallback are injected by the caller, so each keeps its own runner and timeout. */
+import { codeChild, findWorkspace, githubSlug, repoFor } from "./workspace.js";
+import { readGithubSettings, resolveProjectDir } from "./project-settings.js";
+import { realPathOr } from "./project-paths.js";
+import path from "node:path";
+
+/** @typedef {import("./project-settings.js").GithubSettings} GithubSettings */
+/** A found `.issuekit.json`: its folder and parsed content (issuekit-lib `findConfig` shape).
+ * @typedef {{ dir: string, cfg?: { repo?: string } }} FoundConfig */
+/** `config`: the caller's `.issuekit.json` lookup from a folder (issuekit-lib `findConfig` or
+ * `projectConfig`); it THROWS on a broken file. `remoteRepo`: `owner/name` of the checkout at a
+ * dir from gh or git, or null; omitted, a repo no file names stays null. `projectDir`: the bound
+ * folder of a cwd; defaults to project-settings `resolveProjectDir` ("" = none).
+ * @typedef {{ config: (dir: string) => FoundConfig | null,
+ *   remoteRepo?: (dir: string) => string | null,
+ *   projectDir?: (cwd: string) => string }} GithubContextDeps */
+/** @typedef {{ settingsDir: string | null, codeDir: string | null, codeRepo: string | null,
+ *   issuesRepo: string | null, github: GithubSettings | null }} GithubContext */
+
+/** The code repo of a workspace child, in issuekit's order (`workspaceRepo`): the child's OWN
+ * `.issuekit.json` repo, else the manifest `remote` (GitHub), else the checkout's remote.
+ * @param {import("./workspace.js").Workspace} ws @param {string} childDir @param {string} remote
+ * @param {GithubContextDeps} deps @returns {string | null} */
+function childRepo(ws, childDir, remote, deps) {
+  const c = deps.config(childDir);
+  const own = c && repoFor(ws, c.dir)?.dir === childDir;
+  const named = own ? c.cfg?.repo : githubSlug(remote);
+  return named ?? deps.remoteRepo?.(childDir) ?? null;
+}
+
+/** The GitHub context of `cwd` (an absolute path). THROWS, naming the file, when the workspace
+ * manifest, the settings file, its `github` block or a `.issuekit.json` exists but is broken:
+ * an explicit binding is never replaced by another repo or by "no block".
+ * @param {string} cwd @param {GithubContextDeps} deps @returns {GithubContext} */
+export function resolveGithubContext(cwd, deps) {
+  const real = realPathOr(cwd, (p) => path.resolve(p));
+  const ws = findWorkspace(real);
+  if (ws) {
+    const child = codeChild(ws, real);
+    const codeRepo = child ? childRepo(ws, child.dir, child.remote, deps) : null;
+    return withSettings(ws.root, child ? child.dir : null, codeRepo);
+  }
+  const settingsDir = (deps.projectDir ?? resolveProjectDir)(real) || null;
+  const codeDir = settingsDir ?? real;
+  const codeRepo = deps.config(real)?.cfg?.repo ?? deps.remoteRepo?.(codeDir) ?? null;
+  return withSettings(settingsDir, codeDir, codeRepo);
+}
+
+/** @param {string | null} settingsDir @param {string | null} codeDir
+ * @param {string | null} codeRepo @returns {GithubContext} */
+function withSettings(settingsDir, codeDir, codeRepo) {
+  const github = settingsDir ? readGithubSettings(settingsDir) : null;
+  const issuesRepo = github?.issuesRepo ?? codeRepo;
+  return { settingsDir, codeDir, codeRepo, issuesRepo, github };
+}
+
+/** True only when both repos are known and differ. Compared case-insensitively: GitHub resolves
+ * owner and repo names regardless of case (`gh api repos/CLI/CLI` answers `cli/cli`).
+ * @param {Pick<GithubContext, "codeRepo" | "issuesRepo">} ctx @returns {boolean} */
+export function issuesRepoDiffers(ctx) {
+  const { codeRepo, issuesRepo } = ctx;
+  return !!codeRepo && !!issuesRepo && codeRepo.toLowerCase() !== issuesRepo.toLowerCase();
+}
+
+/** How a commit subject names its issue: `hash` = `(#56)`, `words` = `(issue 56)`.
+ * @typedef {"hash" | "words"} IssueRefForm */
+
+/** The one rule for which form a project's commits use. `words` when the `github` block sets
+ * `issuesRepo` and it is not the code repo: on the code repo's GitHub page `#56` links to that
+ * repo's own issue 56, and `owner/repo#56` would write the tracker's name into its history.
+ * `words` also when `issuesRepo` is set and the code repo is UNKNOWN (`codeRepo` null): that side
+ * can write neither a wrong link nor the tracker's name. `hash` with no block, no `issuesRepo`, or
+ * `issuesRepo` equal to the code repo (case-insensitive).
+ * @param {Pick<GithubContext, "codeRepo" | "github">} ctx @returns {IssueRefForm} */
+export function issueRefForm(ctx) {
+  const issuesRepo = ctx.github?.issuesRepo;
+  if (!issuesRepo) return "hash";
+  if (!ctx.codeRepo) return "words";
+  return issuesRepoDiffers({ codeRepo: ctx.codeRepo, issuesRepo }) ? "words" : "hash";
+}
+
+/** The reader's pattern per form, group 1 = the issue number. Match these, never a second regex. */
+export const ISSUE_REF_PATTERN = Object.freeze({
+  hash: /\(#(\d+)\)/,
+  words: /\(issue (\d+)\)/,
+});
+
+/** The reference for issue `n` in `form`: `(#56)` or `(issue 56)`.
+ * @param {number} n @param {IssueRefForm} form @returns {string} */
+export const renderIssueRef = (n, form) => (form === "words" ? `(issue ${n})` : `(#${n})`);

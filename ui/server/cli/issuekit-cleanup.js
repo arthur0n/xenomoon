@@ -3,8 +3,9 @@
 
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
-import { run, plumbMark, resolveRepo } from "./issuekit-lib.js";
+import { run, plumbMark, resolveCodeRepo } from "./issuekit-lib.js";
 import { waysHere, prTarget, noWay } from "./issuekit-plumb.js";
+import { enterCodeFolder } from "./issuekit-push.js";
 import { mainCheckoutSection } from "./issuekit-cleanup.main.js";
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
@@ -88,7 +89,8 @@ function fileDiffers(B, N, f) {
 
 /** @param {string} name @param {Flags} flags */
 export function cmdBranchContained(name, flags) {
-  resolveRepo(flags); // refuses at a workspace parent, as before
+  enterCodeFolder();
+  resolveCodeRepo(flags); // refuses at a workspace parent with two or more children, as before
   if (!name) throw new Error("branch contained needs a branch name");
   const base = prTarget(flags, waysHere());
   const v = containedVerdict(name, base);
@@ -404,7 +406,7 @@ function printSection(title, items, apply) {
 export function deleteOnMergeLine(flags) {
   /** @type {string} */ let repo;
   try {
-    repo = resolveRepo(flags);
+    repo = resolveCodeRepo(flags);
   } catch (e) {
     return `delete_branch_on_merge: could not read (${e instanceof Error ? e.message : String(e)})`;
   }
@@ -427,6 +429,7 @@ export function deleteOnMergeLine(flags) {
 // main checkout section (issuekit-cleanup.main.js) fast-forwards main only when proven lossless.
 /** @param {Flags} flags */
 export function cmdCleanup(flags) {
+  enterCodeFolder();
   const found = collectLeftovers(flags);
   const removed = flags.apply ? applyAll(found) : 0;
   console.log(

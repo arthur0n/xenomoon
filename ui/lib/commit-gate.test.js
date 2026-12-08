@@ -4,7 +4,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
-  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -16,24 +15,23 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { setFlow } from "../server/features/tasks/flow-task.js";
+import {
+  GREEN,
+  HOOK,
+  HOOKS,
+  childEnv,
+  contentOf as fingerprint,
+  decisionOf,
+  initRepo,
+  qaPass as passQa,
+  reviewPass as passReview,
+  skip,
+  writeGh,
+} from "./commit-gate-test-support.js";
 import { parseJSON } from "./json.js";
 
-const HOOKS = path.join(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-  "plugin",
-  "hooks",
-);
-const HOOK = path.join(HOOKS, "commit-gate.sh");
 const ISSUE_CLI = path.join(HOOKS, "..", "..", "ui", "server", "cli", "issuekit.js");
-
-/** @param {string} bin */
-const has = (bin) => spawnSync(bin, ["--version"]).status === 0;
-const missing = ["jq", "git", "bash"].filter((b) => !has(b));
-const skip = missing.length > 0 && `${missing.join(", ")} not on PATH`;
 
 /** @type {string} */ let root = "";
 /** @type {string} */ let repo = "";
@@ -42,14 +40,8 @@ const skip = missing.length > 0 && `${missing.join(", ")} not on PATH`;
 /** @type {string} */ let content = "";
 /** @type {NodeJS.ProcessEnv} */ let env = {};
 
-/** The child environment: a copy of ours without any inherited GIT_* key. */
-function childEnv(/** @type {string} */ binDir) {
-  /** @type {NodeJS.ProcessEnv} */
-  const e = { ...process.env };
-  for (const k of Object.keys(e)) if (k.startsWith("GIT_")) delete e[k];
-  e["PATH"] = `${binDir}${path.delimiter}${process.env["PATH"] ?? ""}`;
-  return e;
-}
+/** @param {string} dir @param {NodeJS.ProcessEnv} [e] */
+const contentOf = (dir, e = env) => fingerprint(dir, e);
 
 before(() => {
   if (skip) return;
@@ -58,16 +50,7 @@ before(() => {
   const bin = path.join(root, "bin");
   fixture = path.join(root, "issue.json");
   const e = childEnv(bin);
-  for (const args of [
-    ["init", "-q", "-b", "main", repo],
-    ["-C", repo, "config", "user.name", "t"],
-    ["-C", repo, "config", "user.email", "t@example.com"],
-    ["-C", repo, "config", "commit.gpgsign", "false"],
-    ["-C", repo, "commit", "-q", "--allow-empty", "-m", "init"],
-  ]) {
-    const r = spawnSync("git", args, { env: e, encoding: "utf8" });
-    assert.equal(r.status, 0, r.stderr);
-  }
+  initRepo(repo, "init", e);
   head = spawnSync("git", ["-C", repo, "rev-parse", "HEAD"], {
     env: e,
     encoding: "utf8",
@@ -78,28 +61,13 @@ before(() => {
   assert.equal(spawnSync("git", ["-C", repo, "add", "a.txt"], { env: e }).status, 0);
   content = contentOf(repo, e);
   mkdirSync(bin);
-  const gh = path.join(bin, "gh");
-  writeFileSync(gh, `#!/bin/sh\ncat "${fixture}"\n`);
-  chmodSync(gh, 0o755);
+  writeGh(bin, fixture);
   env = e;
 });
 
 after(() => {
   if (root) rmSync(root, { recursive: true, force: true });
 });
-
-/** The content id of `dir`, computed by the real tree-fingerprint.sh.
- * @param {string} dir @param {NodeJS.ProcessEnv} [e] */
-function contentOf(dir, e = env) {
-  const r = spawnSync("bash", [path.join(HOOKS, "tree-fingerprint.sh"), dir], {
-    env: e,
-    encoding: "utf8",
-  });
-  assert.equal(r.status, 0, r.stderr);
-  const id = r.stdout.trim();
-  assert.match(id, /^[0-9a-f]{40}$/);
-  return id;
-}
 
 /** Write the fixture (null = the stand-in prints nothing) and run the hook on `command`. `dir` is the
  * hook's working folder, `payloadCwd` the `cwd` of the payload (none by default), `extra` more
@@ -122,23 +90,14 @@ function gate(issue, command = 'git commit -m "x (#5)"', opts = {}) {
     env,
     encoding: "utf8",
   });
-  assert.equal(r.status, 0, r.stderr);
-  const out =
-    /** @type {{ hookSpecificOutput: { permissionDecision: string, permissionDecisionReason: string } }} */ (
-      parseJSON(r.stdout)
-    ).hookSpecificOutput;
-  return { decision: out.permissionDecision, reason: out.permissionDecisionReason };
+  return decisionOf(r);
 }
 
-/** @param {string} sha */
 /** @param {string} sha @param {string} [id] the content mark (default: the test repo's content) */
-const qaPass = (sha, id = content) =>
-  `## 🧪 QA — PASS\n\nall green\n\nqa-verified: ${sha}\nqa-content: ${id}`;
+const qaPass = (sha, id = content) => passQa(sha, id);
 /** @param {string} sha @param {string} [id] the content mark (default: the test repo's content) */
-const reviewPass = (sha, id = content) =>
-  `## 🔎 REVIEW — pass\n\nlooks right\n\nreview-verified: ${sha}\nreview-content: ${id}`;
+const reviewPass = (sha, id = content) => passReview(sha, id);
 const PRE_PR = "## 🚦 PRE-PR — not-ready\n\nnot ready\n\n*pre-PR review · senior-analyst*";
-const GREEN = ["qa:pass", "review:pass"];
 
 test("commit-gate: QA pass and review pass at HEAD allow", { skip }, () => {
   const r = gate({ labels: GREEN, comments: [qaPass(head), reviewPass(head)] });
@@ -235,16 +194,7 @@ test("commit-gate: an unreadable issue asks", { skip }, () => {
  * @param {string} label */
 function newRepo(label) {
   const dir = path.join(root, label);
-  for (const args of [
-    ["init", "-q", "-b", "main", dir],
-    ["-C", dir, "config", "user.name", "t"],
-    ["-C", dir, "config", "user.email", "t@example.test"],
-    ["-C", dir, "config", "commit.gpgsign", "false"],
-    ["-C", dir, "commit", "-q", "--allow-empty", "-m", label],
-  ]) {
-    const r = spawnSync("git", args, { env, encoding: "utf8" });
-    assert.equal(r.status, 0, r.stderr);
-  }
+  initRepo(dir, label, env);
   writeFileSync(path.join(dir, "a.txt"), `${label}\n`);
   git(dir, "add", "a.txt");
   const sha = git(dir, "rev-parse", "HEAD");
@@ -453,9 +403,7 @@ function markerGh(label) {
   const bin = path.join(root, `${label}-bin`);
   const marker = path.join(root, `${label}-gh-called`);
   mkdirSync(bin);
-  const gh = path.join(bin, "gh");
-  writeFileSync(gh, `#!/bin/sh\ntouch "${marker}"\ncat "${fixture}"\n`);
-  chmodSync(gh, 0o755);
+  writeGh(bin, fixture, `touch "${marker}"`);
   return { bin, marker };
 }
 

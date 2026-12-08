@@ -11,6 +11,7 @@ import { WebSocketServer } from "ws";
 import { parseJSON } from "../../lib/json.js";
 import { PORT, PROJECT_DIR, PROJECT_FOUND, CONFIG_FILE, DOMAIN, ENGINE_LABEL } from "./config.js";
 import { tryEnsureIgnores, ensureLogDir } from "./project-side.js";
+import { applyProjectGithubIdentity } from "./gh-token.js";
 import { AGENT_REGISTRY } from "../agents/registry.js";
 import { listAgentsWithHealth, startHealthSweeps } from "../agents/agents-health.js";
 import { handleAgentApi } from "../agents/agents-http.js";
@@ -109,6 +110,16 @@ function handleSettingsPost(req, res) {
     res.writeHead("error" in result ? 400 : 200, { "content-type": "application/json" });
     res.end(JSON.stringify(result));
   });
+}
+
+// The project's GitHub identity before anything calls gh (and before the session env is built):
+// a project that names a github user runs as that user, or the server does not start.
+try {
+  const identity = applyProjectGithubIdentity({ projectDir: PROJECT_DIR, env: process.env });
+  if (identity) console.log(`github: gh calls act as ${identity.user}`);
+} catch (e) {
+  console.error(`\nCould not start the UI server: ${/** @type {Error} */ (e).message}`);
+  process.exit(1);
 }
 
 ensureLogDir(PROJECT_DIR);

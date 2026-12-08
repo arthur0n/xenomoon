@@ -18,7 +18,9 @@
 // unrecognised verdict word is UNKNOWN, never a pass). The gate judged the commit when it landed;
 // this judges whether that judgement still stands today, and it must read the lanes the same way.
 import { readBranchModel, deployReaching } from "../../lib/branch-doctrine.js";
-import { run, gh, git, resolveRepo, maybeSwitchUser, mark, str } from "./issuekit-lib.js";
+import { verbRepos, maybeSwitchUser, mark, str, codeFolder } from "./issuekit-lib.js";
+import { ISSUE_REF_PATTERN } from "../../lib/github-context.js";
+import { run, gh, git, ownerPushRefusal } from "./issuekit-remote.js";
 import { prGateFacts } from "./issuekit-plumb.js";
 import { findWorkspace, repoFor } from "../../lib/workspace.js";
 import { resolveProjectDir } from "../../lib/project-settings.js";
@@ -114,12 +116,16 @@ export function laneVerdict(lane, comments) {
   return { state: "unknown", sha: "", heading: line.slice(0, 120) };
 }
 
-/** Issue numbers cited by the commits being published — each `(#N)`, once, in order.
- * @param {{ subject: string }[]} commits */
-export function citedIssues(commits) {
+/** @typedef {import("./issuekit-lib.js").VerbRepos} VerbRepos */
+
+/** Issue numbers cited by the commits being published — each `(#N)` (or `(issue N)` in the
+ * `words` form), once, in order.
+ * @param {{ subject: string }[]} commits @param {VerbRepos["form"]} [form] */
+export function citedIssues(commits, form = "hash") {
   /** @type {string[]} */ const out = [];
+  const re = new RegExp(ISSUE_REF_PATTERN[form].source, "g");
   for (const c of commits)
-    for (const m of c.subject.matchAll(/\(#(\d+)\)/g)) {
+    for (const m of c.subject.matchAll(re)) {
       const n = m[1] ?? "";
       if (n && !out.includes(n)) out.push(n);
     }
@@ -393,6 +399,15 @@ function collectIssue(repo, num) {
   };
 }
 
+/** THE entry step of every verb that acts on code (#140): at the parent of a one-child workspace
+ * the process moves into that child (`codeFolder`), so every git and gh call, config read and
+ * `branchDoctrine` of the verb runs where it would run inside the child — no call site can forget
+ * a cwd. Anywhere else (a child, a plain repo, two or more children) nothing changes. */
+export function enterCodeFolder() {
+  const dir = codeFolder(process.cwd());
+  if (dir !== process.cwd()) process.chdir(dir);
+}
+
 /** The folder the way of working of `cwd` is looked up in: its project (`resolveProjectDir`, so a
  * git worktree maps to the main checkout's project), else `cwd` itself. Named by every refusal.
  * @param {string} cwd @returns {string} */
@@ -414,9 +429,9 @@ export function branchDoctrine(cwd) {
 }
 
 /** Gather every fact the verdict reads, in the order push-method lists them.
- * @param {string} askedBranch @param {Flags} flags @returns {{ repo: string, facts: PushFacts }} */
+ * @param {string} askedBranch @param {Flags} flags @returns {{ repos: VerbRepos, facts: PushFacts }} */
 function collectFacts(askedBranch, flags) {
-  const repo = resolveRepo(flags);
+  const repos = verbRepos(flags);
   const current = git(["branch", "--show-current"]);
   if (!current)
     throw new Error("not on a branch (detached HEAD or not a git repo) — nothing to publish");
@@ -433,14 +448,14 @@ function collectFacts(askedBranch, flags) {
 
   const doctrine = branchDoctrine(process.cwd());
   const reaches = deployReaching(branch, doctrine);
-  const issues = citedIssues(commits).map((n) => collectIssue(repo, n));
-  const checks = collectChecks(repo, remote, branch);
+  const issues = citedIssues(commits, repos.form).map((n) => collectIssue(repos.issues, n));
+  const checks = collectChecks(repos.code, remote, branch);
   // The ancestry is read AFTER the fetch above, so the PR head is in this clone when the remote
   // has it. Anything still unresolvable stays "unknown" and keeps its STOP.
   const tip = git(["rev-parse", "HEAD"]);
   checks.headRel = relateHead(checks.headSha, tip);
   return {
-    repo,
+    repos,
     facts: {
       branch,
       current,
@@ -505,9 +520,10 @@ function targetLine(f) {
   return `target     cannot draw the line (${model}) — gates as deploy-reaching`;
 }
 
-/** @param {PushFacts} f @param {string} repo */
-function receipt(f, repo) {
-  const lines = [`# push-check ${f.branch} → ${f.remote}/${f.branch}  (repo ${repo})`];
+/** @param {PushFacts} f @param {VerbRepos} repos */
+function receipt(f, repos) {
+  const issues = repos.issues === repos.code ? "" : `, issues ${repos.issues}`;
+  const lines = [`# push-check ${f.branch} → ${f.remote}/${f.branch}  (repo ${repos.code}${issues})`]; // prettier-ignore
   lines.push(`tree       ${f.dirty.length ? `DIRTY (${f.dirty.length}, untouched)` : "clean"}`);
   const counts = f.ahead !== null ? ` (ahead ${f.ahead}, behind ${f.behind})` : "";
   lines.push(`upstream   ${f.upstream ?? "NONE"}${counts}`);
@@ -526,10 +542,11 @@ function receipt(f, repo) {
  * `issuekit push-check [branch] [--remote R] [--set-upstream]` — verify, and print the one push.
  * @param {string[]} pos @param {Flags} flags */
 export function cmdPushCheck(pos, flags) {
+  enterCodeFolder();
   maybeSwitchUser(flags, { mutating: false });
-  const { repo, facts } = collectFacts(pos[0] ?? "", flags);
+  const { repos, facts } = collectFacts(pos[0] ?? "", flags);
   const { stops, flags: notes } = pushGateVerdict(facts);
-  console.log(receipt(facts, repo));
+  console.log(receipt(facts, repos));
   for (const n of notes) console.log(`FLAG       ${n}`);
   mark("commit-push-cli", "push-check");
   if (stops.length) {
@@ -544,6 +561,12 @@ export function cmdPushCheck(pos, flags) {
     return;
   }
   const u = facts.upstream ? "" : "-u ";
+  // push-check only reads, so it runs with noAgentPush on; then the push it found is the owner's.
+  const owner = ownerPushRefusal(process.cwd(), "The push");
+  if (owner) {
+    console.log(`PASS ✓ — ready for the owner. ${owner}\n  owner runs: git push ${u}${facts.remote} ${facts.branch}`); // prettier-ignore
+    return;
+  }
   console.log(
     `PASS ✓ — publish with exactly this, nothing chained:\n  git push ${u}${facts.remote} ${facts.branch}`,
   );

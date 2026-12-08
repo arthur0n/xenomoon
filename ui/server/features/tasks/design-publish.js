@@ -4,9 +4,12 @@
  * and on its op "publish". The repo is the PROJECT's (resolved in the project dir), never
  * the framework's. Writes nothing to the flow record: the caller saves the returned ids.
  */
+import { resolveGithubContext } from "../../../lib/github-context.js";
 import { renderDesign, renderPlan } from "../../../lib/issue-texts.js";
 import { upsertComment as realUpsert } from "../../cli/issuekit-record.js";
+import { assertIdentityCurrent } from "../../core/gh-token.js";
 import {
+  codeFolder,
   configuredRepo,
   maybeSwitchUser,
   projectConfig,
@@ -33,20 +36,27 @@ const timed = (run) => (cmd, args, opts) =>
   run(cmd, args, { ...opts, timeout: PUBLISH_TIMEOUT_MS });
 
 /**
- * Where and as whom the comments are written. The project's OWN `.issuekit.json` (inside its
- * git repo, never a parent folder's), read ONCE, gives both the repo (else the workspace
- * manifest, else gh run IN the project dir) and the pinned account, which is switched to or
- * refused (`maybeSwitchUser`, mutating). Every process goes through `run`. Never throws.
+ * Where and as whom the comments are written, resolved on every call. The settings' `github`
+ * block (#140) wins: its `issuesRepo` is the repo, and no account is switched (the process
+ * already carries the project's token). Else the project's OWN `.issuekit.json` (inside its
+ * git repo, never a parent folder's), read ONCE, gives the repo (else the workspace manifest,
+ * else gh run IN the project dir) and the pinned account, switched to or refused
+ * (`maybeSwitchUser`, mutating). Every process goes through `run`. Never throws. The repo is
+ * resolved in the code folder (`codeFolder`: the only child of a one-child workspace parent). A
+ * token installed for a user the block no longer names refuses (`assertIdentityCurrent`).
  * @param {string} projectDir @param {RunFn} run @returns {{ repo: string } | { error: string }}
  */
 export function projectTarget(projectDir, run) {
   /** @type {GhFn} */
   const gh = (args, opts) => run("gh", args, opts);
   try {
-    const dir = realOr(projectDir);
+    const dir = codeFolder(realOr(projectDir));
     const config = projectConfig(dir, { run });
-    const repo = configuredRepo(dir, config) ?? ghRepo(projectDir, dir, run);
-    maybeSwitchUser({}, { mutating: true, config, gh });
+    const lookup = (/** @type {string} */ d) => (d === dir ? config : projectConfig(d, { run }));
+    const { github } = resolveGithubContext(dir, { config: lookup });
+    assertIdentityCurrent(github);
+    const repo = github?.issuesRepo ?? configuredRepo(dir, config) ?? ghRepo(projectDir, dir, run);
+    if (!github) maybeSwitchUser({}, { mutating: true, config, gh });
     return { repo };
   } catch (e) {
     return { error: `nothing was written: ${/** @type {Error} */ (e).message}` };

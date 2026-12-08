@@ -7,7 +7,16 @@
 //                            stubs, way of working), before setup.js;
 //   - seedProjectSettings  — step 6 (first-boot flag + policy block), after the integrations.
 // No readline, no questionnaire, no process.exit here: new.js keeps every decision and exit.
-import { existsSync, mkdirSync, cpSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  cpSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseJSON } from "../../lib/json.js";
 import {
@@ -16,8 +25,26 @@ import {
   PROJECT_LOCK_FILE,
 } from "../core/domain-resolver.js";
 import { ensureIgnores } from "../core/project-side.js";
-import { hasProjectSetting, writeProjectSettings } from "../../lib/project-settings.js";
+import {
+  hasProjectSetting,
+  readGithubSettings,
+  readProjectSetting,
+  writeProjectSettings,
+} from "../../lib/project-settings.js";
 import { readWaysOfWorking, writeWaysOfWorking } from "../../lib/ways-of-working.js";
+
+/** Template placeholders that stand for the project's name (a pack may call it a workspace). */
+const PROJECT_NAME_PLACEHOLDERS = ["{{PROJECT_NAME}}", "{{WORKSPACE_NAME}}"];
+
+/**
+ * Fill every project-name placeholder of a CLAUDE.md template; the other `{{…}}` stay for the human.
+ * @param {string} template
+ * @param {string} projectName
+ * @returns {string}
+ */
+export function fillProjectName(template, projectName) {
+  return PROJECT_NAME_PLACEHOLDERS.reduce((t, ph) => t.replaceAll(ph, projectName), template);
+}
 
 /**
  * Steps 0 to 1d of `forge new` for one project.
@@ -84,8 +111,7 @@ export function prepareProject({ target, domainName, DOMAIN, waysOfWorking, fram
     } catch {
       /* no/invalid package.json — keep the folder name */
     }
-    const tpl = readFileSync(templatePath, "utf8").replaceAll("{{PROJECT_NAME}}", projectName);
-    writeFileSync(claudeMd, tpl);
+    writeFileSync(claudeMd, fillProjectName(readFileSync(templatePath, "utf8"), projectName));
     console.log(
       `new: seeded CLAUDE.md project-facts template (fill in the {{…}} placeholders) → ${claudeMd}`,
     );
@@ -145,12 +171,89 @@ export function recordWaysOfWorking(target, ways) {
   }
 }
 
+/** The install flags of the `github` block, by key, with a valid example each. */
+const GITHUB_FLAGS = {
+  user: ["--github-user", "--github-user=acme-bot"],
+  commitEmail: ["--github-commit-email", "--github-commit-email=dev@example.invalid"],
+  issuesRepo: ["--github-issues-repo", "--github-issues-repo=acme-co/acme-issues"],
+  noAgentPush: ["--no-agent-push", "--no-agent-push"],
+};
+
+/** Why a github flag set without both required flags is refused.
+ * @param {string | null} user @param {string | null} commitEmail @param {string | null} issuesRepo
+ * @returns {string} */
+function githubComboError(user, commitEmail, issuesRepo) {
+  const both = `${GITHUB_FLAGS.user[1]} ${GITHUB_FLAGS.commitEmail[1]}`;
+  if (user !== null || commitEmail !== null)
+    return `--github-user and --github-commit-email go together, e.g. ${both}`;
+  const flag = issuesRepo !== null ? GITHUB_FLAGS.issuesRepo[0] : GITHUB_FLAGS.noAgentPush[0];
+  return `${flag} needs --github-user and --github-commit-email, e.g. ${both}`;
+}
+
 /**
- * Step 6 of `forge new` for one project: the first-boot flag + the policy block, create-only.
- * @param {{ target: string, hasPolicyBlock: boolean, spendPatterns: string[] }} opts
+ * The `github` block the install flags ask for, checked by readGithubSettings itself (the rules
+ * are not exported, so the candidate is read back from a throwaway settings file). Pure for the
+ * project and the install: only a temp dir is written, and removed. `block` is null without flags.
+ * @param {{ user: string | null, commitEmail: string | null, issuesRepo: string | null, noAgentPush: boolean }} flags
+ * @returns {{ block: Record<string, unknown> | null, error: string | null }}
+ */
+export function githubBlockFromFlags({ user, commitEmail, issuesRepo, noAgentPush }) {
+  if (user === null && commitEmail === null && issuesRepo === null && !noAgentPush)
+    return { block: null, error: null };
+  if (user === null || commitEmail === null)
+    return { block: null, error: githubComboError(user, commitEmail, issuesRepo) };
+  /** @type {Record<string, unknown>} */
+  const block = { user, commitEmail };
+  if (issuesRepo !== null) block.issuesRepo = issuesRepo;
+  if (noAgentPush) block.noAgentPush = true;
+  const dir = mkdtempSync(path.join(tmpdir(), "xm-github-flags-"));
+  try {
+    mkdirSync(path.join(dir, ".xenomoon"));
+    writeFileSync(path.join(dir, ".xenomoon", "settings.json"), JSON.stringify({ github: block }));
+    readGithubSettings(dir);
+    return { block, error: null };
+  } catch (e) {
+    const m = /"github\.(\w+)" is invalid; expected (.*)$/.exec(
+      String(e instanceof Error ? e.message : e),
+    );
+    const [flag, example] = GITHUB_FLAGS[/** @type {keyof typeof GITHUB_FLAGS} */ (m?.[1])] ?? [];
+    if (!m || !flag) throw e;
+    return { block: null, error: `${flag} is invalid: expected ${m[2]}, e.g. ${example}` };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The lines to print when the project already has a `github` block and the flags asked for one:
+ * the block is kept, and each key that differs is named with both values (no secret in it).
+ * @param {string} target @param {unknown} existing @param {Record<string, unknown>} block
+ * @returns {string}
+ */
+function keptGithubLine(target, existing, block) {
+  const own =
+    existing && typeof existing === "object"
+      ? /** @type {Record<string, unknown>} */ (existing)
+      : {};
+  const diff = Object.keys(GITHUB_FLAGS)
+    .filter((k) => JSON.stringify(own[k]) !== JSON.stringify(block[k]))
+    .map(
+      (k) =>
+        `${k} (kept ${JSON.stringify(own[k]) ?? "absent"}, flag ${JSON.stringify(block[k]) ?? "absent"})`,
+    );
+  return (
+    `new: ${target} already has a github block — kept it, the flags are not applied` +
+    (diff.length ? `; differs in: ${diff.join(", ")}.` : " (same values).")
+  );
+}
+
+/**
+ * Step 6 of `forge new` for one project: the first-boot flag + the policy block, create-only,
+ * and the `github` block when the install flags gave one (create-only too).
+ * @param {{ target: string, hasPolicyBlock: boolean, spendPatterns: string[], github?: Record<string, unknown> | null }} opts
  * @returns {void}
  */
-export function seedProjectSettings({ target, hasPolicyBlock, spendPatterns }) {
+export function seedProjectSettings({ target, hasPolicyBlock, spendPatterns, github = null }) {
   // 6. First-boot flag: the SERVER kicks off onboarding in the first UI session (the session
   //    has the plugin loaded, so the command exists with full tooling — forms + board). Only
   //    set on a fresh install; a re-install of an already-onboarded project keeps its flag.
@@ -175,6 +278,13 @@ export function seedProjectSettings({ target, hasPolicyBlock, spendPatterns }) {
         spendPatterns,
         codexReview: "ask",
       };
-    if (Object.keys(seed).length > 0) writeProjectSettings(target, seed);
+    if (github && hasProjectSetting(target, "github"))
+      console.log(keptGithubLine(target, readProjectSetting(target, "github"), github));
+    else if (github) seed.github = github;
+    const wrote = Object.keys(seed).length > 0 && writeProjectSettings(target, seed);
+    if (wrote && seed.github)
+      console.log(
+        `new: github block (user ${String(github?.user)}) → ${target}/.xenomoon/settings.json`,
+      );
   }
 }

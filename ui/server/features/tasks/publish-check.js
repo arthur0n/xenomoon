@@ -7,11 +7,13 @@
 import { readHowFar } from "../../cli/how-far.js";
 import { prCitedIssues } from "../../cli/issuekit-plumb.js";
 import { citedIssues } from "../../cli/issuekit-push.js";
-import { run, configuredRepo, projectConfig } from "../../cli/issuekit-lib.js";
+import { run, codeFolder, configuredRepo, projectConfig, projectGithub } from "../../cli/issuekit-lib.js"; // prettier-ignore
 import { runOfCommit, READ_TIMEOUT_MS } from "../../cli/ci-run.js";
 import { readWaysOfWorking } from "../../../lib/ways-of-working.js";
+import { issueRefForm, renderIssueRef } from "../../../lib/github-context.js";
 
 /** @typedef {import("../../../lib/ways-of-working.js").WaysOfWorking} WaysOfWorking */
+/** @typedef {import("../../cli/issuekit-lib.js").VerbRepos} VerbRepos */
 /** @typedef {import("../../cli/how-far.js").HowFar} HowFar */
 /** @typedef {import("../../cli/ci-run.js").CommitRun} CommitRun */
 
@@ -34,7 +36,13 @@ export const CHECK_DEADLINE_MS = 30_000;
  * @typedef {{ issue: string, errors: string[], howFar: HowFar, ways: WaysOfWorking | null,
  *   pr: CitingPr | null, promotion: { number: number, mergeCommit: string } | null,
  *   mainCommit: string | null, deployWorkflow: string, run: CommitRun | null,
- *   branchLeft: boolean, worktrees: string[], note?: string }} PublishFacts */
+ *   branchLeft: boolean, worktrees: string[], note?: string, form?: VerbRepos["form"] }} PublishFacts */
+// `form`: how the project cites an issue (#140); omitted = "hash" (`#N` / `(#N)`).
+
+/** The issue as the check's lines name it: `#N` in the `hash` form, `(issue N)` in `words`.
+ * @param {string} n @param {VerbRepos["form"]} [form] */
+const issueName = (n, form = "hash") =>
+  form === "words" ? renderIssueRef(Number(n), form) : `#${n}`;
 
 /** @typedef {{ ready: true } | { ready: false, missing: string }} Readiness */
 
@@ -77,7 +85,8 @@ function liveMissing(f, w) {
   if (!landing) {
     if (w.way === "pr-into-develop" && f.pr?.merged)
       return [`no develop → main pull request containing ${sha7(f.pr.mergeCommit)} is merged`];
-    if (w.way === "push-to-main") return [`no commit on ${w.main} cites (#${f.issue})`];
+    if (w.way === "push-to-main")
+      return [`no commit on ${w.main} cites ${renderIssueRef(Number(f.issue), f.form ?? "hash")}`];
     return [];
   }
   if (w.goLive === "none") return [];
@@ -97,7 +106,7 @@ function leftoverMissing(f) {
 
 /** The PR ways. @param {PublishFacts} f @param {WaysOfWorking} w @returns {string[]} */
 function prWayMissing(f, w) {
-  if (!f.pr) return [`no pull request cites #${f.issue}`];
+  if (!f.pr) return [`no pull request cites ${issueName(f.issue, f.form)}`];
   if (f.howFar === "pr") return [];
   if (!f.pr.merged) return [`the pull request #${f.pr.number} is not merged`];
   const keep = w.way === "pr-into-develop" && f.howFar === "merged";
@@ -133,13 +142,16 @@ export function publishReady(f) {
 /**
  * Injectable readers. `gh` / `git` return stdout and throw on failure (git runs in projectDir);
  * `ways` reads the way of working; `config` the project's `.issuekit.json` (null: none);
- * `repo` the GitHub owner/name of the project folder. Each gets a Slice as its second argument
- * (the default readers time every process they start with it). `now`: the clock in ms.
+ * `repo` the GitHub owner/name of the project folder, or (#140) its `{ code, issues, form }`:
+ * pull requests, commits and runs on `code`, the issue on `issues`, citations in `form`. Each gets
+ * a Slice as its second argument (the default readers time every process they start with it).
+ * `now`: the clock in ms. `run`: the process runner of the default readers (issuekit-lib `run`).
  * @typedef {{ gh?: (args: string[], slice: Slice) => string,
  *   git?: (args: string[], slice: Slice) => string,
  *   ways?: (dir: string, slice: Slice) => WaysOfWorking | null,
  *   config?: (dir: string, slice: Slice) => { deployWorkflow?: string } | null,
- *   repo?: (dir: string, slice: Slice) => string, now?: () => number }} PublishDeps */
+ *   repo?: (dir: string, slice: Slice) => string | VerbRepos, now?: () => number,
+ *   run?: typeof run }} PublishDeps */
 
 /** One check's deadline. `wrap` makes a reader refuse to start past it, and turns any failure
  * past it into "GitHub did not answer within <n> s — ask for the move again".
@@ -169,22 +181,56 @@ function budgetOf(now) {
   return { wrap };
 }
 
-/** The default runner, each process timed by the slice. @param {string} cmd @param {string} [cwd] */
-const timed = (cmd, cwd) => (/** @type {string[]} */ args, /** @type {Slice} */ slice) =>
-  run(cmd, args, { cwd, timeout: slice() }).out;
+/** The default runner, each process timed by the slice. @param {typeof run} exec
+ * @param {string} cmd @param {string} [cwd] */
+const timed = (exec, cmd, cwd) => (/** @type {string[]} */ args, /** @type {Slice} */ slice) =>
+  exec(cmd, args, { cwd, timeout: slice() }).out;
 
-/** @param {Slice} slice */
-const sliced = (slice) =>
-  /** @type {typeof run} */ ((cmd, args, o) => run(cmd, args, { ...o, timeout: slice() }));
+/** @param {typeof run} exec @param {Slice} slice */
+const sliced = (exec, slice) =>
+  /** @type {typeof run} */ ((cmd, args, o) => exec(cmd, args, { ...o, timeout: slice() }));
 
-/** The project's repo: the workspace manifest / `.issuekit.json`, else gh in the folder.
- * @param {string} dir @param {Slice} slice @returns {string} */
-function defaultRepo(dir, slice) {
-  const c = projectConfig(dir, { run: sliced(slice) });
-  return (
+/** The project's repos (#140). Code: the workspace manifest / `.issuekit.json`, else gh in the
+ * folder. Issues and form: the settings' `github` block through `projectGithub` and
+ * `issueRefForm`, as `verbRepos` composes them (no `issuesRepo`: the code repo, `hash`).
+ * @param {typeof run} exec @returns {(dir: string, slice: Slice) => VerbRepos} */
+const defaultRepo = (exec) => (dir, slice) => {
+  const c = projectConfig(dir, { run: sliced(exec, slice) });
+  const code =
     configuredRepo(dir, c) ??
-    timed("gh", dir)(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"], slice)
-  );
+    timed(
+      exec,
+      "gh",
+      dir,
+    )(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"], slice);
+  const github = projectGithub(dir, c);
+  return {
+    code,
+    issues: github?.issuesRepo ?? code,
+    form: issueRefForm({ codeRepo: code, github }),
+  };
+};
+
+/** A `repo` reader's answer as the three repos: a bare string is one repo for all, `hash`.
+ * Null when a repo is empty (the check stops there, as with no repo).
+ * @param {string | VerbRepos} r @returns {VerbRepos | null} */
+function reposOf(r) {
+  /** @type {VerbRepos} */
+  const repos = typeof r === "string" ? { code: r, issues: r, form: "hash" } : r;
+  return repos.code && repos.issues ? repos : null;
+}
+
+/** Reads How far from the issue, on the ISSUES repo; sets `f.form` when it is not `hash` (#140).
+ * @param {PublishFacts} f @param {(a: string[]) => string} gh @param {VerbRepos} repos */
+function readIssue(f, gh, repos) {
+  const n = f.issue;
+  if (repos.form !== "hash") f.form = repos.form;
+  const body = () =>
+    /** @type {{ body?: unknown } | null} */ (
+      json(gh(["issue", "view", n, "-R", repos.issues, "--json", "body"]))
+    )?.body;
+  const what = f.form ? `issue ${n} of ${repos.issues}` : `issue #${n}`;
+  f.howFar = attempt(f.errors, what, () => readHowFar(body()), "none");
 }
 
 /** @param {unknown} e */
@@ -236,29 +282,36 @@ const CITING_LIMITS = [50, 200, 1000];
  * search grows (CITING_LIMITS) until one cites or the results end (fewer rows than asked); the
  * check's deadline still bounds it (io.gh throws). `prCitedIssues` (the `Refs #N` / `(#N)` reader
  * of `issuekit pr merge`) decides what cites.
- * @param {(a: string[]) => string} gh @param {string} repo @param {string} n @param {string} base
+ * In the `words` form (#140) only `Refs (issue N)` / `(issue N)` cite: a `#N` names the code
+ * repo's own issue N.
+ * @param {(a: string[]) => string} gh @param {string} repo the CODE repo @param {string} n
+ * @param {string} base @param {VerbRepos["form"]} form
  * @returns {CitingPr | null} */
-function citingPr(gh, repo, n, base) {
+function citingPr(gh, repo, n, base, form) {
   const fields = "number,title,body,state,baseRefName,headRefName,headRefOid,mergeCommit";
   const query = `${n} in:title,body sort:created-desc`;
   for (const limit of CITING_LIMITS) {
     const args = ["--base", base, "--search", query, "--limit", String(limit), "--json", fields];
     const all = rows(gh(["pr", "list", "-R", repo, "--state", "all", ...args]));
-    const pick = newestCiting(all, n, base);
+    const pick = newestCiting(all, n, base, form);
     if (pick) return pick;
     if (all.length < limit) return null;
   }
-  throw new Error(`more than ${CITING_LIMITS.at(-1)} pull requests match #${n} and none cites it`);
+  const name = issueName(n, form);
+  throw new Error(
+    `more than ${CITING_LIMITS.at(-1)} pull requests match ${name} and none cites it`,
+  );
 }
 
 /** The newest row into `base` that cites #N, merged or open, as a CitingPr.
- * @param {GhRow[]} all @param {string} n @param {string} base @returns {CitingPr | null} */
-function newestCiting(all, n, base) {
+ * @param {GhRow[]} all @param {string} n @param {string} base @param {VerbRepos["form"]} form
+ * @returns {CitingPr | null} */
+function newestCiting(all, n, base, form) {
   const list = all.filter(
     (p) =>
       p.baseRefName === base &&
       (p.state === "MERGED" || p.state === "OPEN") &&
-      prCitedIssues(p.title ?? "", p.body ?? "").includes(n),
+      prCitedIssues(p.title ?? "", p.body ?? "", form).includes(n),
   );
   const pick = list.sort((a, b) => Number(b.number) - Number(a.number))[0];
   if (!pick) return null;
@@ -290,14 +343,15 @@ function promotionOf(gh, repo, w, sha) {
 
 /** The newest commit on main whose subject cites (#N): main's commits page by page, newest
  * first, until one cites or history ends (bounded by the check's deadline, which throws).
- * @param {(a: string[]) => string} gh @param {string} repo @param {string} main @param {string} n */
-function mainCommitOf(gh, repo, main, n) {
+ * @param {(a: string[]) => string} gh @param {string} repo the CODE repo @param {string} main
+ * @param {string} n @param {VerbRepos["form"]} form */
+function mainCommitOf(gh, repo, main, n, form) {
   const PER_PAGE = 100;
   for (let page = 1; ; page++) {
     const q = `sha=${encodeURIComponent(main)}&per_page=${PER_PAGE}&page=${page}`;
     const list = rows(gh(["api", `repos/${repo}/commits?${q}`]));
     const hit = list.find((c) =>
-      citedIssues([{ subject: (c.commit?.message ?? "").split("\n")[0] ?? "" }]).includes(n),
+      citedIssues([{ subject: (c.commit?.message ?? "").split("\n")[0] ?? "" }], form).includes(n),
     );
     if (hit) return hit.sha ?? null;
     if (list.length < PER_PAGE) return null;
@@ -316,9 +370,9 @@ function leftovers(git, head) {
 }
 
 /** The deploy workflow of the project's `.issuekit.json` (where `issuekit deploy-check` reads it).
- * @param {string} dir */
-const defaultConfig = (dir, /** @type {Slice} */ slice) =>
-  projectConfig(dir, { run: sliced(slice) })?.cfg ?? null;
+ * @param {typeof run} exec */
+const defaultConfig = (exec) => (/** @type {string} */ dir, /** @type {Slice} */ slice) =>
+  projectConfig(dir, { run: sliced(exec, slice) })?.cfg ?? null;
 
 /** The PR side: the citing PR, its leftovers, the promotion PR (develop + go live).
  * @param {PublishFacts} f @param {{ gh: (a: string[]) => string, git: (a: string[]) => string }} io (deadline-wrapped)
@@ -327,8 +381,8 @@ function gatherPr(f, io, repo, ways, target) {
   const e = f.errors;
   f.pr = attempt(
     e,
-    `the pull requests citing #${f.issue}`,
-    () => citingPr(io.gh, repo, f.issue, target),
+    `the pull requests citing ${issueName(f.issue, f.form)}`,
+    () => citingPr(io.gh, repo, f.issue, target, f.form ?? "hash"),
     null,
   );
   const pr = f.pr;
@@ -355,14 +409,19 @@ function gatherPr(f, io, repo, ways, target) {
 }
 
 /**
- * Read the facts publishReady needs for issue `issue` of the project at `projectDir`.
+ * Read the facts publishReady needs for issue `issue` of the project at `projectDir`. The way of
+ * working is read at `projectDir`; the repo, the deploy workflow and the local git leftovers in
+ * its code folder (`codeFolder`: the only child of a one-child workspace parent, else the folder).
  * @param {string | number} issue @param {string} projectDir @param {PublishDeps} [deps]
  * @returns {PublishFacts}
  */
 export function gatherPublishFacts(issue, projectDir, deps = {}) {
   const n = String(issue).replace(/^#/, "");
   const { wrap } = budgetOf(deps.now ?? Date.now);
-  const io = { gh: wrap(deps.gh ?? timed("gh")), git: wrap(deps.git ?? timed("git", projectDir)) };
+  const exec = deps.run ?? run;
+  let codeDir = projectDir; // set by the repo read below, before any git runs
+  const localGit = (/** @type {string[]} */ a, /** @type {Slice} */ s) => timed(exec, "git", codeDir)(a, s); // prettier-ignore
+  const io = { gh: wrap(deps.gh ?? timed(exec, "gh")), git: wrap(deps.git ?? localGit) };
   /** @type {PublishFacts} */
   const f = {
     issue: n,
@@ -384,33 +443,33 @@ export function gatherPublishFacts(issue, projectDir, deps = {}) {
     () => wrap(deps.ways ?? readWaysOfWorking)(projectDir),
     null,
   );
-  const repo = attempt(
+  const repos = attempt(
     e,
     `the GitHub repo of ${projectDir}`,
-    () => wrap(deps.repo ?? defaultRepo)(projectDir),
-    "",
+    () => {
+      codeDir = codeFolder(projectDir);
+      return reposOf(wrap(deps.repo ?? defaultRepo(exec))(codeDir));
+    },
+    null,
   );
-  if (!ways || !repo) return f;
+  if (!ways || !repos) return f;
+  const repo = repos.code;
   f.ways = ways;
-  const issueBody = () =>
-    /** @type {{ body?: unknown } | null} */ (
-      json(io.gh(["issue", "view", n, "-R", repo, "--json", "body"]))
-    )?.body;
-  f.howFar = attempt(e, `issue #${n}`, () => readHowFar(issueBody()), "none");
+  readIssue(f, io.gh, repos);
   const target = prTargetOf(ways);
   if (target) gatherPr(f, io, repo, ways, target);
   else if (f.howFar !== "none")
     f.mainCommit = attempt(
       e,
       `the commits on ${ways.main}`,
-      () => mainCommitOf(io.gh, repo, ways.main, n),
+      () => mainCommitOf(io.gh, repo, ways.main, n, repos.form),
       null,
     );
   if (f.howFar !== "live" || ways.goLive !== "ci") return f;
   f.deployWorkflow = attempt(
     e,
     "the deploy workflow",
-    () => wrap(deps.config ?? defaultConfig)(projectDir)?.deployWorkflow ?? "",
+    () => wrap(deps.config ?? defaultConfig(exec))(codeDir)?.deployWorkflow ?? "",
     "",
   );
   const sha = landingCommit(f);

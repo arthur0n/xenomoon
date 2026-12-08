@@ -5,7 +5,14 @@ import { readCommit } from "./commit-message.js";
 
 /** @param {string} cmd @param {number} issue @param {number} [commits] */
 const isIssue = (cmd, issue, commits = 1) => {
-  assert.deepEqual(readCommit(cmd), { commits, dirs: [], state: "issue", issue });
+  assert.deepEqual(readCommit(cmd), {
+    commits,
+    dirs: [],
+    dir: "",
+    dirWhy: null,
+    state: "issue",
+    issue,
+  });
 };
 /** @param {string} cmd @param {RegExp} why */
 const isUnreadable = (cmd, why) => {
@@ -31,6 +38,8 @@ test("another command's text never supplies the issue", () => {
   assert.deepEqual(readCommit(`echo "(#1)" && git commit -m "x"`), {
     commits: 1,
     dirs: [],
+    dir: "",
+    dirWhy: null,
     state: "none",
   });
 });
@@ -44,6 +53,8 @@ test("(#N) only in a second -m is not read", () => {
   assert.deepEqual(readCommit(`git commit -m "subject" -m "body (#9)"`), {
     commits: 1,
     dirs: [],
+    dir: "",
+    dirWhy: null,
     state: "none",
   });
 });
@@ -60,6 +71,8 @@ test("rtk wrapper and a quoted -C path are a commit", () => {
   assert.deepEqual(readCommit(`rtk git -C "a b" commit -m 'x (#3)'`), {
     commits: 1,
     dirs: ["a b"],
+    dir: "a b",
+    dirWhy: null,
     state: "issue",
     issue: 3,
   });
@@ -100,6 +113,8 @@ test("not a commit: commits 0, state none", () => {
   assert.deepEqual(readCommit(`git status && echo "git commit -m 'x (#1)'"`), {
     commits: 0,
     dirs: [],
+    dir: "",
+    dirWhy: null,
     state: "none",
   });
 });
@@ -114,6 +129,8 @@ test("issue forms: trailing (#N), semicolons in the subject, no reference", () =
   assert.deepEqual(readCommit(`git commit -m "fix: no reference here"`), {
     commits: 1,
     dirs: [],
+    dir: "",
+    dirWhy: null,
     state: "none",
   });
   assert.equal(readCommit(`git commit -m "fix: see #5 and (#x)"`).state, "none");
@@ -137,6 +154,8 @@ test("first -m is the subject: (#N) there is read, only in a later -m is not", (
   assert.deepEqual(readCommit(`git commit -m "fix: s" -m "body (#9)"`), {
     commits: 1,
     dirs: [],
+    dir: "",
+    dirWhy: null,
     state: "none",
   });
 });
@@ -145,6 +164,8 @@ test("a non-commit before or after the commit does not change the reading", () =
   assert.deepEqual(readCommit(`echo "(#1)" && git commit -m "fix: none"`), {
     commits: 1,
     dirs: [],
+    dir: "",
+    dirWhy: null,
     state: "none",
   });
   isIssue(`git add . && git commit -m "fix: x (#10)" && git push`, 10);
@@ -218,6 +239,8 @@ test("F3: dirs are the -C values between git and commit, never message text", ()
   assert.deepEqual(readCommit(`git commit -m 'fix (#5)\n-C /green-repo'`), {
     commits: 1,
     dirs: [],
+    dir: "",
+    dirWhy: null,
     state: "issue",
     issue: 5,
   });
@@ -256,4 +279,78 @@ test("a commit inside the message's $(…) or backticks counts (Codex Q1)", () =
   assert.equal(readCommit(sub).commits, 2);
   assert.equal(readCommit("git commit -m \"`git commit -qm 'i (#9)'` (#5)\"").commits, 2);
   assert.equal(readCommit(`git commit -m "$(printf 'x (#5)')"`).commits, 1);
+});
+
+// --- #140: the folder a commit runs in, after the command's own cd ------------------------------
+
+/** @param {string} cmd */
+const where = (cmd) => {
+  const r = readCommit(cmd);
+  return { dir: r.dir, dirWhy: r.dirWhy };
+};
+/** @param {string} cmd @param {string} dir */
+const runsIn = (cmd, dir) => {
+  assert.deepEqual(where(cmd), { dir, dirWhy: null }, cmd);
+};
+/** @param {string} cmd */
+const unknownDir = (cmd) => {
+  const r = where(cmd);
+  assert.equal(r.dir, null, cmd);
+  assert.match(r.dirWhy ?? "", /\S/, cmd);
+};
+
+test("#140: a leading cd gives the commit's folder; relative cds and -C accumulate", () => {
+  runsIn(`cd child && git commit -m 'x (#5)'`, "child");
+  runsIn(`cd child; git commit -m 'x (#5)'`, "child");
+  runsIn(`cd a && cd b && git commit -m 'x (#5)'`, "a/b");
+  runsIn(`cd /abs/child && git commit -m 'x (#5)'`, "/abs/child");
+  runsIn(`cd a && cd /abs && git commit -m 'x (#5)'`, "/abs");
+  runsIn(`cd "a b" && git -C sub commit -m 'x (#5)'`, "a b/sub");
+  runsIn(`cd child && git -C /abs commit -m 'x (#5)'`, "/abs");
+  runsIn(`(cd child && git commit -m 'x (#5)')`, "child");
+  runsIn(`git -C a -C b commit -m 'x (#5)'`, "a/b");
+  runsIn(`git commit -m 'x (#5)'`, "");
+});
+
+test("#140: a cd in a closed subshell, a substitution or after the commit does not apply", () => {
+  runsIn(`(cd elsewhere) && git commit -m 'x (#5)'`, "");
+  runsIn(`echo $(cd elsewhere) && git commit -m 'x (#5)'`, "");
+  runsIn(`git commit -m 'x (#5)' && cd elsewhere`, "");
+  runsIn(`cd a && (cd b) && git commit -m 'x (#5)'`, "a");
+});
+
+test("#140: a cd the reader cannot follow makes the folder unknown, never the start", () => {
+  for (const cmd of [
+    `cd "$DIR" && git commit -m 'x (#5)'`,
+    `cd $(pwd) && git commit -m 'x (#5)'`,
+    `cd - && git commit -m 'x (#5)'`,
+    `cd && git commit -m 'x (#5)'`,
+    `cd ~/repo && git commit -m 'x (#5)'`,
+    `pushd child && git commit -m 'x (#5)'`,
+    `cd a && popd && git commit -m 'x (#5)'`,
+    `cd a || true; git commit -m 'x (#5)'`,
+    `echo | cd a && git commit -m 'x (#5)'`,
+    `(true) || cd a; git commit -m 'x (#5)'`,
+  ])
+    unknownDir(cmd);
+  // The issue is still read: the folder is a separate answer.
+  assert.equal(readCommit(`cd "$DIR" && git commit -m 'x (#5)'`).state, "issue");
+});
+
+test("#140: a cd in front does not change how many commits a hidden form counts", () => {
+  /** @type {[string, number][]} */
+  const rows = [
+    [`sh -c 'git commit -m "x (#5)"'`, 1],
+    [`(git commit -m "x (#5)")`, 1],
+    [`echo $(git commit -m x)`, 1],
+    [`git commit -m "$(git commit -m z)"`, 2],
+    [`sh -c 'git commit -m a; git commit -m b'`, 2],
+    [`echo $(git commit -m x) && git commit -m 'y (#5)'`, 2],
+    [`git commit -m 'x (#5)' && (git commit -m y)`, 2],
+  ];
+  for (const [hidden, commits] of rows) {
+    assert.equal(readCommit(hidden).commits, commits, hidden);
+    assert.equal(readCommit(`cd a && ${hidden}`).commits, commits, `cd a && ${hidden}`);
+    assert.equal(readCommit(`cd "$D" && ${hidden}`).commits, commits, `cd "$D" && ${hidden}`);
+  }
 });

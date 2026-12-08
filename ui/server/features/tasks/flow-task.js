@@ -21,6 +21,9 @@ import { clampOptions } from "../../../lib/question-preset.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
+/** The project's rules the caller reads and passes in as plain values (this module reads no
+ * settings): `noAgentPush`, the project forbids every agent push (`github.noAgentPush`).
+ * @typedef {{ noAgentPush?: boolean }} ProjectRules */
 
 export const OWNERS = new Set(["agent", "user"]);
 export const STATUSES = new Set(["pending", "in_progress", "done"]);
@@ -101,12 +104,13 @@ export const REFUSAL =
   /^(?:op "[^"]+" refused:|move(?: to "[^"]+")? refused:|start refused:|question refused:)/;
 
 /** flowLine of the issue's open flow task when its state can be read, else undefined.
- * @param {Task[]} list @param {string | number | undefined} issue @returns {string | undefined} */
-export function openFlowLine(list, issue) {
+ * @param {Task[]} list @param {string | number | undefined} issue @param {ProjectRules} [rules]
+ * @returns {string | undefined} */
+export function openFlowLine(list, issue, rules = {}) {
   const key = canonicalIssue(issue);
   const open = key ? findOpenFlow(list, key) : undefined;
   const state = open && (open.flow ?? fromLegacyTitle(open.title));
-  return state ? flowLine(state, false, false) : undefined;
+  return state ? flowLine(state, false, false, rules) : undefined;
 }
 
 /** The reason of a move flowNext would refuse or force, without the refusal prefix: the
@@ -131,22 +135,30 @@ function moveText(m) {
   return `${m.to} → ${DISPLAY_NAMES[lands] ?? lands}, ${stop}`;
 }
 
+/** What an issue at Commit or Ready, not published waits for when no agent may push. */
+const OWNER_PUSH =
+  " Publishing is the owner's in this project (github.noAgentPush): no agent pushes; the issue waits in Ready, not published for the owner's push.";
+/** Where OWNER_PUSH is said: the step that would enter Publish, and the state it lands in instead. */
+const OWNER_PUSH_AT = new Set(["commit", "ready-not-published"]);
+
 /** The status line of op "flow" and op "next", built from flowNext: where the issue is now,
  * whether the orchestrator may stop there, each forward move and the way out with what really
  * happens if taken, and the step doc. One line.
- * @param {FlowState} s @param {boolean} placed @param {boolean} done @returns {string} */
-export function flowLine(s, placed, done) {
-  const next = flowNext(s);
+ * @param {FlowState} s @param {boolean} placed @param {boolean} done @param {ProjectRules} [rules]
+ * @returns {string} */
+export function flowLine(s, placed, done, rules = {}) {
+  const next = flowNext(s, s.issue, rules);
   if (done || next.done) return `#${s.issue} is Done; its flow task is closed.`;
   const name = DISPLAY_NAMES[s.at] ?? s.at;
   const from = s.from ? ` (from ${DISPLAY_NAMES[s.from] ?? s.from})` : "";
   const where = placed ? `placed at ${name}` : `is at ${name}${from}`;
   const list = (/** @type {FlowNextMove[]} */ ms) => ms.map(moveText).join("; ") || "none";
   const doc = next.doc ? ` Doc: ${next.doc}.` : "";
+  const owner = rules.noAgentPush && OWNER_PUSH_AT.has(s.at) ? OWNER_PUSH : "";
   return (
     `#${s.issue} ${where} (triage ${s.triage}/${TRIAGE_LIMIT}, fix ${s.fix}/${FIX_LIMIT}). ` +
     `May stop: ${next.mayStop ? "yes" : "no"}. Next: ${list(next.forward)}. ` +
-    `Way out: ${list(next.wayOut)}.${doc}`
+    `Way out: ${list(next.wayOut)}.${owner}${doc}`
   );
 }
 
@@ -197,6 +209,9 @@ export function questionGate(list, issue) {
 /** The move whose check reads GitHub and git, run for every flow, old ones included (#131). */
 const PUBLISH_MOVE = "publish>waiting-proof";
 
+/** What a move takes besides the list: the project's rules and the Publish check.
+ * @typedef {ProjectRules & { publishCheck?: PublishCheck }} FlowOpts */
+
 /** setFlow's answer when its caller gave no PublishCheck: the move fails closed. @type {PublishCheck} */
 const NO_PUBLISH_CHECK = () => ({
   ready: false,
@@ -205,9 +220,9 @@ const NO_PUBLISH_CHECK = () => ({
 
 /** The move asked of an open flow task, or why there is none (title-only task upgraded first).
  * @param {Task} open @param {string} issue @param {string | undefined} to
- * @param {PublishCheck} [publishCheck] the publish>waiting-proof check (see flowRules)
+ * @param {FlowOpts} [opts] the project's rules and the publish>waiting-proof check (see flowRules)
  * @returns {{ state?: FlowState, error?: string, done?: boolean }} */
-export function moveOpen(open, issue, to, publishCheck) {
+export function moveOpen(open, issue, to, opts = {}) {
   const current = open.flow ?? fromLegacyTitle(open.title);
   if (!current)
     return {
@@ -217,7 +232,7 @@ export function moveOpen(open, issue, to, publishCheck) {
     return {
       error: `op "flow" refused: "to" is required once #${issue} is in the flow; it is at ${DISPLAY_NAMES[current.at] ?? current.at}. Allowed: ${allowedMoves(current).join(", ") || "none"}.`,
     };
-  return flowRules(current, move(current, to), issue, publishCheck);
+  return flowRules(current, move(current, to), issue, opts);
 }
 
 /** The checks a v2 flow must pass to make one move, keyed `from>to`. Each answers like designReady.
@@ -235,20 +250,22 @@ const redesigns = (s) =>
 /**
  * The rules a flow adds to a move the machine accepted. Any flow: entering Design from a
  * later step drops the approval (`design`) and the attack (`attack`), so a new attack can
- * run (#123 Tech design 1, 7). Any flow: Publish → Waiting for the proof is refused until
- * `publishCheck` is ready; with no `publishCheck` (flowNext, pure) that move is not checked here.
+ * run (#123 Tech design 1, 7). A move that enters Publish lands as noPush says, before any
+ * other check. Any flow: Publish → Waiting for the proof is refused until `opts.publishCheck`
+ * is ready; with no `publishCheck` (flowNext, pure) that move is not checked here.
  * A v2 flow (`v === FLOW_VERSION`) only: a move in MOVE_CHECKS is refused until its check is
  * ready. A refusal and a forced waiting state (budget) pass unchanged.
  * @param {FlowState} current @param {{ state?: FlowState, error?: string, done?: boolean }} res @param {string} issue
- * @param {PublishCheck} [publishCheck]
+ * @param {FlowOpts} [opts]
  * @returns {{ state?: FlowState, error?: string, done?: boolean }} */
-export function flowRules(current, res, issue, publishCheck) {
+export function flowRules(current, res, issue, opts = {}) {
   if (!res.state || res.error) return res;
   const to = res.state.at;
+  if (to === "publish") return noPush(res, opts);
   const key = `${current.at}>${to}`;
   const check =
     key === PUBLISH_MOVE
-      ? publishCheck?.(issue)
+      ? opts.publishCheck?.(issue)
       : current.v === FLOW_VERSION
         ? MOVE_CHECKS[key]?.(current)
         : undefined;
@@ -261,6 +278,16 @@ export function flowRules(current, res, issue, publishCheck) {
   delete state.design;
   delete state.attack;
   return { ...res, state };
+}
+
+/** With `rules.noAgentPush`, a result that enters Publish goes on through the machine's own
+ * Publish → Ready, not published move (flow-machine.js FLOW_TABLE), so no push is dispatched.
+ * Any other result passes unchanged.
+ * @param {{ state?: FlowState, error?: string, done?: boolean }} res @param {ProjectRules} rules
+ * @returns {{ state?: FlowState, error?: string, done?: boolean }} */
+function noPush(res, rules) {
+  if (!rules.noAgentPush || res.error || res.state?.at !== "publish") return res;
+  return move(res.state, "ready-not-published");
 }
 
 /** The moves that leave the work for a waiting state instead of going forward. */
@@ -288,15 +315,15 @@ const WAIT_DOC = Object.freeze({
  * `flowRules`: where it lands, a budget's forced waiting state as `forced`, or the refusal
  * as `refused`), split into forward moves and the way out, and the doc of the step. Pure:
  * reads no disk and does not change `state`.
- * @param {FlowState} state @param {string} [issue] defaults to `state.issue`
+ * @param {FlowState} state @param {string} [issue] defaults to `state.issue` @param {ProjectRules} [rules]
  * @returns {{ at: string, done: boolean, mayStop: boolean, doc: string | null, forward: FlowNextMove[], wayOut: FlowNextMove[] }} */
-export function flowNext(state, issue = state.issue) {
+export function flowNext(state, issue = state.issue, rules = {}) {
   const done = state.at === DONE;
   /** @type {FlowNextMove[]} */
   const moves = done
     ? []
     : allowedMoves(state).map((to) => {
-        const res = flowRules(state, move(state, to), issue);
+        const res = flowRules(state, move(state, to), issue, rules);
         const name = DISPLAY_NAMES[to] ?? to;
         if (!res.state) return { to, name, refused: res.error };
         const lands = res.state.at;
@@ -327,11 +354,11 @@ const NO_START = new Set(["plan", "build"]);
 /**
  * Starts the flow of `issue` at `to` (the machine's `start`), refused at a step in NO_START:
  * a new flow has no approved Design, so it starts at Design or earlier. A machine refusal
- * passes unchanged.
- * @param {string} issue @param {string | undefined} to
+ * passes unchanged; a flow placed at Publish lands as noPush says.
+ * @param {string} issue @param {string | undefined} to @param {ProjectRules} [rules]
  * @returns {{ state?: FlowState, error?: string, done?: boolean }} */
-export function startRules(issue, to) {
-  if (to == null || !NO_START.has(to)) return start(issue, to);
+export function startRules(issue, to, rules = {}) {
+  if (to == null || !NO_START.has(to)) return noPush(start(issue, to), rules);
   return {
     error: `op "flow" refused: a new flow cannot start at ${DISPLAY_NAMES[to] ?? to} because #${issue} has no approved Design. Start at Design with {op:"flow", issue:${issue}, to:"design"}, get the Design approved and attacked, then move on.`,
   };
@@ -348,11 +375,12 @@ export function startRules(issue, to) {
  * `list` (not written), except a budget refusal, whose forced waiting state is saved.
  * Publish → Waiting for the proof asks `opts.publishCheck`; without one that move is refused.
  * @param {Task[]} list @param {{ title?: string, note?: string, status?: string, _by?: string, issue?: string | number, to?: string }} op @param {string} now
- * @param {{ publishCheck?: PublishCheck }} [opts]
+ * @param {FlowOpts} [opts] the project's rules, read by the caller, and the publish check (flowRules)
  * @returns {{ list: Task[], error?: string, info?: string }} */
 export function setFlow(list, op, now, opts = {}) {
+  const rules = { noAgentPush: opts.noAgentPush };
   // A refusal keeps the list and, when the issue's open flow state is readable, its status line.
-  const line = openFlowLine(list, op.issue);
+  const line = openFlowLine(list, op.issue, rules);
   /** @param {string | undefined} error */
   const refuse = (error) => ({ list, error, ...(line ? { info: line } : {}) });
   if (op.title != null || op.status != null)
@@ -367,8 +395,11 @@ export function setFlow(list, op, now, opts = {}) {
     };
   const open = findOpenFlow(list, issue);
   const res = open
-    ? moveOpen(open, issue, op.to, opts.publishCheck ?? NO_PUBLISH_CHECK)
-    : startRules(issue, op.to);
+    ? moveOpen(open, issue, op.to, {
+        ...rules,
+        publishCheck: opts.publishCheck ?? NO_PUBLISH_CHECK,
+      })
+    : startRules(issue, op.to, rules);
   if (!res.state) return refuse(res.error);
   // Only a flow started here is marked; a move keeps the state's fields (v, design, attack) as they are.
   const state = open ? res.state : { ...res.state, v: FLOW_VERSION };
@@ -378,7 +409,7 @@ export function setFlow(list, op, now, opts = {}) {
     ...(op.note != null ? { note: String(op.note).slice(0, 500) } : {}),
     ...(res.done ? { status: /** @type {Task["status"]} */ ("done") } : {}),
   };
-  const info = flowLine(state, !open && !!state.placed, !!res.done);
+  const info = flowLine(state, !open && !!state.placed, !!res.done, rules);
   if (open) {
     const moved = list.map((t) => (t.id === open.id ? { ...t, ...fields } : t));
     return {

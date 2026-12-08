@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { setFlow } from "../server/features/tasks/flow-task.js";
+import { flowLine, setFlow } from "../server/features/tasks/flow-task.js";
 import { parseJSON } from "./json.js";
 
 const HOOK = path.join(
@@ -159,6 +159,69 @@ test("nothing is written without an open flow task, with no move to fix, or with
   assert.equal(noFile.written, false);
   assert.match(noFile.line, /no tasks file/);
   assert.equal(existsSync(none.file), false);
+});
+
+// #140: the line the hook prints follows the project's github.noAgentPush.
+const OWNER_SENTENCE = /Publishing is the owner's in this project/;
+const PUBLISH_MOVE = /→ Publish[,;.]/;
+/** The project's settings file. @param {string} dir @param {unknown} [noAgentPush] undefined → no github block */
+function settings(dir, noAgentPush) {
+  const github = { user: "octo-cat", commitEmail: "dev@example.invalid", noAgentPush };
+  const body = noAgentPush === undefined ? {} : { github };
+  writeFileSync(path.join(dir, ".xenomoon", "settings.json"), JSON.stringify(body));
+}
+/** The two boards whose line is a flowLine: at Commit already refused for FP1, and at Ready, not
+ * published (built with the flag on). */
+function lineBoards() {
+  const commit = flowList("commit").map((t) =>
+    t.flow ? { ...t, flow: { ...t.flow, rejected: FP1 } } : t,
+  );
+  let ready = flowList("commit");
+  ready = setFlow(ready, { issue: 84, to: "publish" }, NOW, { noAgentPush: true }).list;
+  assert.equal(ready[0]?.flow?.at, "ready-not-published");
+  return [commit, ready];
+}
+
+test("noAgentPush on: at Commit (same fingerprint) and at Ready, not published, no Publish move, the owner sentence", async () => {
+  for (const list of lineBoards()) {
+    const { dir, file } = project(list);
+    settings(dir, true);
+    const before = readFileSync(file);
+    const res = await flowReject(dir, 84, FP1, NOW);
+    assert.equal(res.written, false);
+    assert.deepEqual(readFileSync(file), before);
+    assert.match(res.line, OWNER_SENTENCE);
+    assert.doesNotMatch(res.line, PUBLISH_MOVE);
+  }
+});
+
+test("noAgentPush off or no github block: the line of today, byte for byte", async () => {
+  for (const flag of [false, undefined]) {
+    for (const list of lineBoards()) {
+      const { dir } = project(list);
+      settings(dir, flag);
+      const res = await flowReject(dir, 84, FP1, NOW);
+      const state = list[0]?.flow;
+      assert.ok(state);
+      assert.equal(res.line, flowLine(state, false, false));
+    }
+  }
+  const commitState = lineBoards()[0]?.[0]?.flow;
+  assert.ok(commitState);
+  assert.match(flowLine(commitState, false, false), PUBLISH_MOVE);
+});
+
+test("a broken github block moves nothing and says the settings cannot be read", async () => {
+  const { dir, file } = project(flowList("commit"));
+  settings(dir, "yes");
+  const before = readFileSync(file);
+  const res = await flowReject(dir, 84, FP1, NOW);
+  assert.equal(res.written, false);
+  assert.deepEqual(readFileSync(file), before);
+  assert.match(
+    res.line,
+    /^flow-reject: nothing was moved: the project settings cannot be read: .*noAgentPush/,
+  );
 });
 
 test("a corrupt tasks file is not touched and does not throw", async () => {

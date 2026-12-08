@@ -7,49 +7,17 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { callTool, makeFakeRunner, writesOf } from "./epic-tool-test-support.js";
 
 const PROJECT = mkdtempSync(path.join(tmpdir(), "xeno-epic-"));
 process.env.GAME_DIR = PROJECT;
 const { makeEpicTool } = await import("./epic-tool.js");
 
-/** @type {Record<string, Record<string, unknown>>} */
-let issues = {};
-/** @type {Array<{ cmd: string, args: string[] }>} */
-let calls = [];
-/** Whether the fake project has an origin remote (false → the local store). */
-let origin = true;
-
-/** @param {string} cmd @param {string[]} args */
-function fakeExec(cmd, args) {
-  calls.push({ cmd, args });
-  if (cmd === "git") {
-    if (!origin) throw new Error("no origin");
-    return "git@example.test:o/r.git";
-  }
-  if (args[0] === "issue" && args[1] === "view") {
-    const it = issues[args[2] ?? ""];
-    if (!it) throw new Error(`no issue ${args[2]}`);
-    return JSON.stringify(it);
-  }
-  if (args[0] === "issue" && args[1] === "create") return "https://example.test/o/r/issues/9\n";
-  return "";
-}
-
-/** The write calls the fake saw: an issue edit or create, or a label create. */
-const writes = () =>
-  calls.filter(
-    (c) =>
-      c.cmd === "gh" &&
-      ((c.args[0] === "issue" && (c.args[1] === "edit" || c.args[1] === "create")) ||
-        (c.args[0] === "label" && c.args[1] === "create")),
-  );
-
-const t = makeEpicTool({ exec: fakeExec });
-/** @param {Record<string, string>} input */
-const call = async (input) => {
-  const r = await t.handler(/** @type {any} */ (input), {});
-  return r.content.map((c) => ("text" in c ? c.text : "")).join("");
-};
+const fake = makeFakeRunner();
+const writes = () => writesOf(fake.calls);
+const t = makeEpicTool({ exec: fake.exec });
+/** @param {object} input */
+const call = (input) => callTool(t, input);
 
 /** @param {string} fog the "Not yet specified" section content */
 const epicBody = (fog = "- one dim question") =>
@@ -68,9 +36,9 @@ const epicBody = (fog = "- one dim question") =>
   ].join("\n");
 
 beforeEach(() => {
-  calls = [];
-  origin = true;
-  issues = {
+  fake.calls = [];
+  fake.origin = true;
+  fake.issues = {
     7: { title: "a flow issue", body: "## Contract\n\nkeep me", labels: [{ name: "bug" }] },
     8: { title: "Epic: big", body: epicBody(), labels: [{ name: "epic" }] },
   };
@@ -82,7 +50,7 @@ test("an op that edits a non-epic issue is refused before any write", async () =
   assert.match(out, /op:"list"/);
   assert.match(out, /op:"chart"/);
   assert.deepEqual(writes(), []);
-  const views = calls.filter((c) => c.args[1] === "view");
+  const views = fake.calls.filter((c) => c.args[1] === "view");
   assert.equal(views.length, 1, "one gh call loads body and labels");
   assert.match(views[0]?.args.join(" ") ?? "", /labels/);
 });
@@ -114,7 +82,7 @@ test("a `<!--` in an entry is refused before gh is called", async () => {
   const out = await call({ op: "fog", ref: "8", question: "hide <!-- this" });
   assert.match(out, /contains "<!--"/);
   assert.deepEqual(
-    calls.filter((c) => c.cmd === "gh"),
+    fake.calls.filter((c) => c.cmd === "gh"),
     [],
   );
 });
@@ -127,7 +95,7 @@ test("a chart title over 100 characters is refused before the label is created",
 
 test("a section already over its limit may shrink but not grow", async () => {
   const fog = Array.from({ length: 43 }, (_, i) => `- dim ${i}`).join("\n");
-  issues[8] = { title: "Epic: big", body: epicBody(fog), labels: [{ name: "epic" }] };
+  fake.issues[8] = { title: "Epic: big", body: epicBody(fog), labels: [{ name: "epic" }] };
   const grow = await call({ op: "fog", ref: "8", question: "one more" });
   assert.match(grow, /the section "Not yet specified" is 44 lines long, over the limit of 40/);
   assert.match(grow, /already over the limit/);
@@ -149,7 +117,7 @@ const EDIT_OPS = /** @type {Array<Record<string, string>>} */ ([
 
 test("every editing op on a non-epic issue is refused and writes nothing", async () => {
   for (const input of EDIT_OPS) {
-    calls = [];
+    fake.calls = [];
     const out = await call({ ...input, ref: "7" });
     assert.match(out, /#7 is not an epic/, input.op);
     assert.deepEqual(writes(), [], input.op);
@@ -158,7 +126,7 @@ test("every editing op on a non-epic issue is refused and writes nothing", async
 
 test("every editing op on a labelled epic makes exactly one issue edit", async () => {
   for (const input of EDIT_OPS) {
-    calls = [];
+    fake.calls = [];
     const out = await call({ ...input, ref: "8" });
     assert.match(out, /^epic: Epic: big/, input.op);
     assert.equal(writes().length, 1, input.op);
@@ -179,26 +147,26 @@ test("the label guard: only an object with name exactly `epic` lets an issue thr
     ["null entry in the list", [null], false],
   ]);
   for (const [label, labels, passes] of shapes) {
-    calls = [];
-    issues[9] = { title: "Epic: shape", body, labels };
+    fake.calls = [];
+    fake.issues[9] = { title: "Epic: shape", body, labels };
     const out = await call({ op: "fog", ref: "9", question: "q" });
     assert.equal(writes().length, passes ? 1 : 0, label);
     assert.equal(/#9 is not an epic/.test(out), !passes, label);
   }
   // labels missing from the JSON altogether
-  calls = [];
-  issues[9] = { title: "Epic: shape", body };
+  fake.calls = [];
+  fake.issues[9] = { title: "Epic: shape", body };
   assert.match(await call({ op: "fog", ref: "9", question: "q" }), /#9 is not an epic/);
   assert.deepEqual(writes(), []);
   // labels that are not a list: the load throws, the tool reports it, nothing is written
-  calls = [];
-  issues[9] = { title: "Epic: shape", body, labels: { name: "epic" } };
+  fake.calls = [];
+  fake.issues[9] = { title: "Epic: shape", body, labels: { name: "epic" } };
   assert.match(await call({ op: "fog", ref: "9", question: "q" }), /epic tool error/);
   assert.deepEqual(writes(), []);
 });
 
 test("the local store has no label guard but keeps the limits, inside the project dir", async () => {
-  origin = false;
+  fake.origin = false;
   const created = await call({ op: "chart", title: "Loc epic", goal: "ship" });
   assert.match(created, /epic charted \(local\): design\/epics\/loc-epic\.md/);
   const file = path.join(PROJECT, "design", "epics", "loc-epic.md");
@@ -212,7 +180,7 @@ test("the local store has no label guard but keeps the limits, inside the projec
   assert.match(ok, /^epic: Epic: Loc epic/);
   assert.match(readFileSync(file, "utf8"), /x{398}/);
   assert.deepEqual(
-    calls.filter((c) => c.cmd === "gh"),
+    fake.calls.filter((c) => c.cmd === "gh"),
     [],
     "no gh call for a local epic",
   );
@@ -220,17 +188,17 @@ test("the local store has no label guard but keeps the limits, inside the projec
 
 test("a chart with a Goal over its limit creates nothing", async () => {
   for (const goal of ["g".repeat(801), "a\nb\nc\nd\ne\nf"]) {
-    calls = [];
+    fake.calls = [];
     const out = await call({ op: "chart", title: "ok", goal });
     assert.match(out, /the section "Goal" is \d+ (characters|lines) long/);
     assert.match(out, /Nothing was written/);
     assert.deepEqual(writes(), []);
     assert.deepEqual(
-      calls.filter((c) => c.cmd === "gh"),
+      fake.calls.filter((c) => c.cmd === "gh"),
       [],
     );
   }
-  origin = false;
+  fake.origin = false;
   await call({ op: "chart", title: "Never made", goal: "g".repeat(801) });
   assert.equal(existsSync(path.join(PROJECT, "design", "epics", "never-made.md")), false);
 });
@@ -268,14 +236,14 @@ for (const mark of ["<!--", "-->"]) {
       { op: "slice", ref: "8", link: bad },
     ]);
     for (const input of inputs) {
-      calls = [];
+      fake.calls = [];
       const out = await call(input);
       const what = JSON.stringify(input);
       assert.match(out, new RegExp(`contains "${mark}"`), what);
       assert.match(out, /Nothing was written/, what);
       // only the workspace note's git probe runs: no gh call, so no read and no write
       assert.deepEqual(
-        calls.filter((c) => c.cmd === "gh"),
+        fake.calls.filter((c) => c.cmd === "gh"),
         [],
         what,
       );
@@ -285,7 +253,7 @@ for (const mark of ["<!--", "-->"]) {
 
 test("deciding on an epic whose Open decisions are over the limit is allowed: it shrinks", async () => {
   const open = Array.from({ length: 42 }, (_, i) => `- [ ] q${i}`).join("\n");
-  issues[8] = {
+  fake.issues[8] = {
     title: "Epic: big",
     body: `## Goal\n\nship\n\n## Open decisions\n\n${open}\n`,
     labels: [{ name: "epic" }],
@@ -302,7 +270,7 @@ test("deciding on an epic whose Open decisions are over the limit is allowed: it
 test("the whole body over its limit refuses an op that grows it, even when the section fits", async () => {
   const sec = (/** @type {string} */ name, /** @type {number} */ n) =>
     `## ${name}\n\n` + Array.from({ length: n }, (_, i) => `- ${name[0]}${i}`).join("\n");
-  issues[8] = {
+  fake.issues[8] = {
     title: "Epic: big",
     body: [
       "## Goal\n\nship",
@@ -342,13 +310,13 @@ test("every text input with a heading line is refused by name before gh is calle
     { op: "slice", ref: "8", link: "#9\n## Goal\nx" },
   ];
   for (const input of inputs) {
-    calls = [];
+    fake.calls = [];
     const out = await call(input);
     const field = Object.keys(input).find((k) => /(^|\n)[ \t]*#+([ \t]|$)/.test(input[k] ?? ""));
     assert.match(out, new RegExp(`the ${field} has a line that starts with "#"`), out);
     assert.match(out, /write it without a heading line\. Nothing was written\./);
     assert.deepEqual(
-      calls.filter((c) => c.cmd === "gh"),
+      fake.calls.filter((c) => c.cmd === "gh"),
       [],
       JSON.stringify(input),
     );
@@ -360,7 +328,7 @@ test("every text input with a heading line is refused by name before gh is calle
 
 test("the sizes are measured on the body as it is parsed back: a stored indented heading that the op moves to column 0 cannot grow another section past its limit", async () => {
   const fog = ["- dim", "   ## Goal", "   l1", "   l2", "   l3", "   l4", "   l5"].join("\n");
-  issues[8] = { title: "Epic: big", body: epicBody(fog), labels: [{ name: "epic" }] };
+  fake.issues[8] = { title: "Epic: big", body: epicBody(fog), labels: [{ name: "epic" }] };
   const out = await call({ op: "fog", ref: "8", question: "one more" });
   assert.match(out, /the section "Goal" is 7 lines long, over the limit of 5/);
   assert.match(out, /Nothing was written/);
@@ -371,19 +339,19 @@ test("the sizes are measured on the body as it is parsed back: a stored indented
 
 test("the two-step attack: an entry with a heading after U+00A0 (or U+FEFF, U+3000, a vertical tab) is refused at the first op", async () => {
   for (const ws of ["\u00a0", "\ufeff", "\u3000", "\v"]) {
-    calls = [];
+    fake.calls = [];
     const out = await call({ op: "fog", ref: "8", question: `q\n${ws}## Goal\ninjected` });
     assert.match(out, /the question has a line that starts with "#".*Nothing was written\./s);
     assert.deepEqual(writes(), [], JSON.stringify(ws));
   }
-  calls = [];
+  fake.calls = [];
   const ok = await call({ op: "fog", ref: "8", question: "see #42, and a # mid-line" });
   assert.match(ok, /fog: 2/);
   assert.equal(writes().length, 1, "a legal entry with #42 or a mid-line # is accepted");
 });
 
 test("a stored line that the op's trim would turn into a heading is refused before any write, naming the section that would change", async () => {
-  issues[8] = {
+  fake.issues[8] = {
     title: "Epic: big",
     body: epicBody("- q\n\u00a0## Goal\ninjected"),
     labels: [{ name: "epic" }],
@@ -399,7 +367,7 @@ test("a stored line that the op's trim would turn into a heading is refused befo
 
 test("an untouched section whose stored text would read back as a heading refuses an op on another section", async () => {
   const body = `${epicBody()}\n\n## Notes\n\n\u3000## Goal\ninjected\n`;
-  issues[8] = { title: "Epic: big", body, labels: [{ name: "epic" }] };
+  fake.issues[8] = { title: "Epic: big", body, labels: [{ name: "epic" }] };
   const out = await call({ op: "slice", ref: "8", link: "#42" });
   assert.match(
     out,

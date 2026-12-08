@@ -2,26 +2,22 @@
 // PR number and never assemble raw `gh`/`git` themselves, so the branch naming, the base
 // resolution, the squash-safe containment check and the green-gate all stay deterministic.
 
-import {
-  run,
-  gh,
-  ghNode,
-  cfgOf,
-  parseObject,
-  plumbMark,
-  resolveRepo,
-  maybeSwitchUser,
-  slugify,
-  str,
-} from "./issuekit-lib.js";
-import { branchDoctrine, waysFolder, citedIssues } from "./issuekit-push.js";
+import { cfgOf, parseObject, plumbMark, resolveCodeRepo, maybeSwitchUser, slugify, str, verbRepos } from "./issuekit-lib.js"; // prettier-ignore
+import { run, gh, ghNode, assertMayWriteRemote } from "./issuekit-remote.js";
+import { branchDoctrine, waysFolder, citedIssues, enterCodeFolder } from "./issuekit-push.js";
+import { ISSUE_REF_PATTERN, renderIssueRef } from "../../lib/github-context.js";
 import { deployReaching } from "../../lib/branch-doctrine.js";
 import { readHowFar, howFarStop } from "./how-far.js";
-import { runOfCommit, branchTip } from "./ci-run.js";
+import { runOfCommit, branchTip, READ_TIMEOUT_MS } from "./ci-run.js";
+
+/** deploy-check's CI reads (ci-run.js) through the wrapped gh of issuekit-remote.js, never the
+ * bare issuekit-lib one. @type {import("./ci-run.js").CiDeps} */
+const CI_READS = { gh: (args) => gh(args, { timeout: READ_TIMEOUT_MS }).out };
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
 /** @typedef {import("./issuekit-lib.js").GhNode} GhNode */
 /** @typedef {import("./issuekit-push.js").Doctrine} Ways */
+/** @typedef {import("./issuekit-push.js").VerbRepos} VerbRepos */
 
 // Branch names come only from the project's `waysOfWorking` block in `.xenomoon/settings.json`
 // (#124); `.issuekit.json` `base` and `prodBranch` are ignored.
@@ -35,7 +31,8 @@ export function noWay(where = waysFolder(process.cwd())) {
   );
 }
 
-/** The way of working of the folder issuekit runs in (`branchDoctrine` of the cwd). */
+/** The way of working of the folder issuekit runs in (`branchDoctrine` of the cwd, which each verb
+ * entry has already moved into its code folder: `enterCodeFolder`). */
 export function waysHere() {
   return branchDoctrine(process.cwd());
 }
@@ -87,8 +84,9 @@ export function issueBranchName(num, title, flags) {
 // touched); agents fetch it when they start work.
 /** @param {string | number} num @param {Flags} flags */
 export function cmdBranchNew(num, flags) {
-  const repo = resolveRepo(flags);
-  const issue = ghNode(["issue", "view", String(num), "-R", repo, "--json", "title"]);
+  assertMayWriteRemote(`issuekit branch ${num}`);
+  const { code: repo, issues } = verbRepos(flags);
+  const issue = ghNode(["issue", "view", String(num), "-R", issues, "--json", "title"]);
   const name = issueBranchName(num, issue.title ?? "", flags);
   const base = prTarget(flags, waysHere());
   const sha = gh(["api", `repos/${repo}/git/ref/heads/${base}`, "-q", ".object.sha"]).out;
@@ -114,7 +112,7 @@ export function cmdBranchNew(num, flags) {
 // reset --hard: refuses when the branch is checked out; branch -f touches no files.
 /** @param {string} name @param {Flags} flags */
 export function cmdBranchSync(name, flags) {
-  const repo = resolveRepo(flags);
+  const repo = resolveCodeRepo(flags);
   if (!name) throw new Error("branch sync needs a branch name");
   const current = run("git", ["branch", "--show-current"], { allowFail: true }).out;
   if (current === name)
@@ -133,11 +131,14 @@ export function cmdBranchSync(name, flags) {
 }
 
 // pr <#>: open the PR for the issue's work branch → base. "Refs #N" body — NEVER a
-// Closes/Fixes keyword, so nothing auto-closes on merge before deploy is verified.
+// Closes/Fixes keyword, so nothing auto-closes on merge before deploy is verified. With issues in
+// another repo the PR cites `(issue N)`: no `#`, so GitHub links and closes nothing in the code repo
+// (`#N` means the PR's own repo; a keyword before `owner/repo#N` closes across repos — GitHub docs,
+// "Linking a pull request to an issue").
 /** @param {string | number} num @param {Flags} flags */
 export function cmdPrNew(num, flags) {
-  const repo = resolveRepo(flags);
-  const issue = ghNode(["issue", "view", String(num), "-R", repo, "--json", "title"]);
+  const { code: repo, issues, form } = verbRepos(flags);
+  const issue = ghNode(["issue", "view", String(num), "-R", issues, "--json", "title"]);
   const base = prTarget(flags, waysHere());
   const head = str(flags.head) ?? issueBranchName(num, issue.title ?? "", flags);
   // The PR needs a PUBLISHED branch with commits. Opening one against a missing or empty head
@@ -158,6 +159,7 @@ export function cmdPrNew(num, flags) {
         `never published. Route it through the push stage (senior-analyst + push-method), then ` +
         `re-run \`issuekit pr ${num}\`.`,
     );
+  const cite = form === "words" ? renderIssueRef(Number(num), form) : null;
   const r = gh([
     "pr",
     "create",
@@ -168,9 +170,9 @@ export function cmdPrNew(num, flags) {
     "--head",
     head,
     "--title",
-    `${issue.title} (#${num})`,
+    `${issue.title} ${cite ?? `(#${num})`}`,
     "--body",
-    `Refs #${num} — deploy-gated; do not auto-close the issue on merge.`,
+    `Refs ${cite ?? `#${num}`} — deploy-gated; do not auto-close the issue on merge.`,
   ]);
   plumbMark("pr-new");
   console.log(r.out);
@@ -180,7 +182,7 @@ export function cmdPrNew(num, flags) {
 // touches nothing local. THE command for stale PR branches; no reasoning needed.
 /** @param {string | number} num @param {Flags} flags */
 export function cmdPrUpdate(num, flags) {
-  const repo = resolveRepo(flags);
+  const repo = resolveCodeRepo(flags);
   if (!num) throw new Error("pr update needs a PR number");
   const args = ["pr", "update-branch", String(num), "-R", repo];
   if (flags.rebase) args.push("--rebase");
@@ -286,12 +288,22 @@ function moveInto(target, ways) {
   return deployReaching(target, ways) !== false ? "deploy" : "merge";
 }
 
-/** Issues a pull request cites: `Refs #N` (any case, several) in the body, `(#N)` in the title.
- * @param {string} title @param {string} body @returns {string[]} */
-export function prCitedIssues(title, body) {
-  const out = citedIssues([{ subject: title }]);
-  for (const m of body.matchAll(/\brefs\b((?:[\s,]*(?:and\s+)?#\d+)+)/gi))
-    for (const n of (m[1] ?? "").matchAll(/#(\d+)/g))
+const REFS_LIST = {
+  hash: { list: /\brefs\b((?:[\s,]*(?:and\s+)?#\d+)+)/gi, one: /#(\d+)/g },
+  words: {
+    list: new RegExp(String.raw`\brefs\b((?:[\s,]*(?:and\s+)?${ISSUE_REF_PATTERN.words.source})+)`, "gi"), // prettier-ignore
+    one: new RegExp(ISSUE_REF_PATTERN.words.source, "g"),
+  },
+};
+
+/** Issues a pull request cites: `Refs #N` (any case, several) in the body, `(#N)` in the title;
+ * in the `words` form `Refs (issue N)` and `(issue N)`. A plain `#N` there names the CODE repo's
+ * issue, so it is not read as the tracker's.
+ * @param {string} title @param {string} body @param {VerbRepos["form"]} [form] @returns {string[]} */
+export function prCitedIssues(title, body, form = "hash") {
+  const out = citedIssues([{ subject: title }], form);
+  for (const m of body.matchAll(REFS_LIST[form].list))
+    for (const n of (m[1] ?? "").matchAll(REFS_LIST[form].one))
       if (n[1] && !out.includes(n[1])) out.push(n[1]);
   return out;
 }
@@ -312,21 +324,21 @@ export function boardMoveLines(num, issues) {
 }
 
 /** The contract check of `pr merge`; exits 1 on a stop; returns the PR's cited issues.
- * @param {string} repo @param {string | number} num @returns {string[]} */
-function checkPrContract(repo, num) {
-  const pr = ghNode(["pr", "view", String(num), "-R", repo, "--json", "title,body,baseRefName"]);
-  const nums = prCitedIssues(pr.title ?? "", pr.body ?? "");
+ * @param {VerbRepos} repos @param {string | number} num @returns {string[]} */
+function checkPrContract(repos, num) {
+  const pr = ghNode(["pr", "view", String(num), "-R", repos.code, "--json", "title,body,baseRefName"]); // prettier-ignore
+  const nums = prCitedIssues(pr.title ?? "", pr.body ?? "", repos.form);
   const ways = waysHere();
   const move = moveInto(pr.baseRefName ?? "", ways);
-  const issues = readContracts(repo, nums);
+  const issues = readContracts(repos.issues, nums);
   refuseOnStops(contractStops({ move, issues, what: `PR #${num}`, main: ways?.prod }));
   return nums;
 }
 
 /** The contract check of `promote` (always a deploy move); exits 1 on a stop.
- * @param {string} repo @param {string} from @param {string} to */
-function checkPromoteContract(repo, from, to) {
-  const r = gh(["api", `repos/${repo}/compare/${to}...${from}`], { allowFail: true });
+ * @param {VerbRepos} repos @param {string} from @param {string} to */
+function checkPromoteContract(repos, from, to) {
+  const r = gh(["api", `repos/${repos.code}/compare/${to}...${from}`], { allowFail: true });
   const cmp = r.status === 0 ? parseObject(r.out) : null;
   const commits = Array.isArray(cmp?.commits)
     ? /** @type {{ commit?: { message?: unknown } }[]} */ (cmp.commits)
@@ -354,7 +366,7 @@ function checkPromoteContract(repo, from, to) {
   refuseOnStops(
     contractStops({
       move: "deploy",
-      issues: readContracts(repo, citedIssues(subjects)),
+      issues: readContracts(repos.issues, citedIssues(subjects, repos.form)),
       what,
       main: to,
     }),
@@ -363,12 +375,13 @@ function checkPromoteContract(repo, from, to) {
 
 /** @param {string | number} num @param {Flags} flags */
 export function cmdPrMerge(num, flags) {
-  const repo = resolveRepo(flags);
+  const repos = verbRepos(flags);
+  const repo = repos.code;
   if (!num) throw new Error("pr merge needs a PR number");
   const method = str(flags.method) ?? cfgOf().mergeMethod ?? "squash";
   if (!["squash", "merge", "rebase"].includes(method))
     throw new Error("--method must be squash|merge|rebase");
-  const cited = checkPrContract(repo, num);
+  const cited = checkPrContract(repos, num);
   if (flags["when-green"]) {
     const blockers = prGreenGate(repo, num);
     if (blockers.length) {
@@ -396,9 +409,12 @@ export function cmdPrMerge(num, flags) {
 // call — replaces the "merge develop into main" agent dispatch; touches nothing local.
 /** @param {Flags} flags */
 export function cmdPromote(flags) {
-  const repo = resolveRepo(flags);
+  enterCodeFolder();
+  assertMayWriteRemote("issuekit promote");
+  const repos = verbRepos(flags);
+  const repo = repos.code;
   const { from, to } = promoteLane(flags, waysHere());
-  checkPromoteContract(repo, from, to);
+  checkPromoteContract(repos, from, to);
   const r = gh(["api", `repos/${repo}/merges`, "-f", `base=${to}`, "-f", `head=${from}`], {
     allowFail: true,
   });
@@ -428,7 +444,7 @@ export function cmdPromote(flags) {
 // workflows — the follow-up update is printed so the check gap can't go unnoticed.
 /** @param {string | number} num @param {Flags} flags */
 export function cmdPrRetarget(num, flags) {
-  const repo = resolveRepo(flags);
+  const repo = resolveCodeRepo(flags);
   if (!num || !flags.base) throw new Error("pr retarget needs a PR number and --base <branch>");
   gh(["pr", "edit", String(num), "-R", repo, "--base", String(flags.base)]);
   plumbMark("pr-retarget");
@@ -443,7 +459,8 @@ export function cmdPrRetarget(num, flags) {
 // says NOTHING about deploy health, and a run in flight is never polled or waited on.
 /** @param {Flags} flags */
 export function cmdDeployCheck(flags) {
-  const repo = resolveRepo(flags);
+  enterCodeFolder();
+  const repo = resolveCodeRepo(flags);
   const workflow = str(flags.workflow) ?? cfgOf().deployWorkflow;
   if (!workflow)
     throw new Error(
@@ -455,8 +472,9 @@ export function cmdDeployCheck(flags) {
     () =>
       gh(["repo", "view", repo, "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"]).out,
   );
-  const sha = branchTip(repo, branch);
-  const v = deployVerdict(workflow, branch, sha, runOfCommit({ repo, workflow, branch, sha }));
+  const sha = branchTip(repo, branch, CI_READS);
+  const tipRun = runOfCommit({ repo, workflow, branch, sha }, CI_READS);
+  const v = deployVerdict(workflow, branch, sha, tipRun);
   if (!v.ok) {
     console.error(v.line);
     process.exit(1);
@@ -481,6 +499,7 @@ export function deployVerdict(workflow, branch, tip, run) {
 
 /** @param {string[]} pos @param {Flags} flags */
 export function cmdBranch(pos, flags) {
+  enterCodeFolder();
   maybeSwitchUser(flags);
   const [a, b] = pos;
   if (a === "sync") {
@@ -496,8 +515,11 @@ export function cmdBranch(pos, flags) {
 
 /** @param {string[]} pos @param {Flags} flags */
 export function cmdPr(pos, flags) {
-  maybeSwitchUser(flags);
+  enterCodeFolder();
   const [a, b] = pos;
+  // Every pr verb writes (create, update-branch, merge, edit): refused before any call.
+  assertMayWriteRemote(`issuekit pr ${pos.join(" ")}`.trim());
+  maybeSwitchUser(flags);
   if (a === "update") {
     cmdPrUpdate(b ?? "", flags);
     return;

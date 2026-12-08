@@ -16,7 +16,7 @@ project's `CLAUDE.md`, or resolve it with
 that does not match what the project documents, stops intake** — do not guess and do not file
 "somewhere".
 
-issuekit resolves the repo itself from `.issuekit.json`, so normally you pass nothing; check it
+issuekit resolves the repo itself from `.issuekit.json` and the project's `github.issuesRepo` (the issues go to the project's issues repo, which may not be the code repo), so normally you pass nothing; check it
 agrees with the project's own docs, and pass `--repo` only when you must override it deliberately.
 
 Someone just described something. Before it becomes an issue, it has to be classified, because the

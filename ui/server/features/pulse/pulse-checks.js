@@ -19,10 +19,16 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PROJECT_DIR } from "../../core/config.js";
 import { loadWorkspace } from "../../../lib/workspace.js";
+import { resolveGithubContext } from "../../../lib/github-context.js";
+import { assertIdentityCurrent } from "../../core/gh-token.js";
 
 /** @typedef {import("../../../lib/types.js").PulseItem} PulseItem */
 
-const run = promisify(execFile);
+/** The one seam for every child process (git, gh): `runChecks(scope, { run })` swaps it for one
+ * sweep so a test fakes gh and never spawns it. Rejects like execFile (`code`, `killed`).
+ * @typedef {(bin: string, args: string[], opts: object) => Promise<{ stdout: string }>} Runner */
+const execRun = /** @type {Runner} */ (/** @type {unknown} */ (promisify(execFile)));
+let run = execRun;
 const FRAMEWORK_DIR = path.resolve(
   fileURLToPath(new URL(".", import.meta.url)),
   "..",
@@ -280,11 +286,16 @@ async function openPRs(cwd) {
 }
 
 /** Open issues whose fix is already merged — the "shipped but the tracker doesn't know" case, and
- * open issues explicitly waiting on the human. @param {string} cwd @returns {Promise<PulseItem[]>} */
-async function stalledIssues(cwd) {
+ * open issues explicitly waiting on the human. `issuesRepo` (settings `github.issuesRepo`) adds
+ * `-R`; null keeps gh's own choice, the checkout's repo (#140).
+ * @param {string} cwd @param {string | null} issuesRepo @returns {Promise<PulseItem[]>} */
+async function stalledIssues(cwd, issuesRepo) {
   const out = await shLoud(
     "gh",
-    ["issue", "list", "--state", "open", "--limit", "40", "--json", "number,title,labels"],
+    [
+      ...["issue", "list", "--state", "open", "--limit", "40", "--json", "number,title,labels"],
+      ...(issuesRepo ? ["-R", issuesRepo] : []),
+    ],
     cwd,
   );
   if (out === null) return [];
@@ -310,15 +321,18 @@ async function stalledIssues(cwd) {
 
 /** Run every check for the configured scope. Returns items plus a soft error string — a degraded
  * environment (no gh/auth/origin) is reported ONCE via `note`, not as a failure.
- * @param {"project" | "forge" | "both"} scope
+ * @param {"project" | "forge" | "both"} scope @param {{ run?: Runner }} [deps]
  * @returns {Promise<{ items: PulseItem[], error: string | null, degraded: boolean }>} */
-export async function runChecks(scope) {
+export async function runChecks(scope, deps = {}) {
   // `failures` is module-level (every check pushes into it without threading an accumulator
   // through eight signatures), which makes this function NON-RE-ENTRANT: two overlapping sweeps
   // would reset each other's list and report the wrong faults. beat() already serializes the
   // timer/tool/arm paths with its own guard, but runChecks is EXPORTED — so it serializes itself
   // here rather than trusting every future caller to know that.
-  const mine = inFlight.then(() => sweep(scope));
+  const mine = inFlight.then(() => {
+    run = deps.run ?? execRun; // per sweep: the queue keeps one sweep's runner from leaking
+    return sweep(scope);
+  });
   inFlight = mine.then(
     () => undefined,
     () => undefined,
@@ -329,8 +343,9 @@ export async function runChecks(scope) {
 /** No origin is a legitimate answer for a local-only REPO — but a multi-repo workspace parent
  * (ui/lib/workspace.js) has no origin either, and its children's PRs and issues are never swept
  * (probe #35 item 4). That is a blind spot, not an answer: the sweep is DEGRADED so the LED says so.
- * @param {string} cwd */
-function workspaceBlindSpot(cwd) {
+ * With an issues repo the issue check IS swept (by `-R`), so only the PR check is named.
+ * @param {string} cwd @param {boolean} issuesSwept */
+function workspaceBlindSpot(cwd, issuesSwept) {
   let ws;
   try {
     ws = loadWorkspace(cwd);
@@ -340,8 +355,66 @@ function workspaceBlindSpot(cwd) {
   }
   if (ws)
     failures.push(
-      `workspace parent (${ws.repos.length} repos): open-PR/stalled-issue checks are not swept per child repo yet`,
+      `workspace parent (${ws.repos.length} repos): ${issuesSwept ? "open-PR" : "open-PR/stalled-issue"} checks are not swept per child repo yet`,
     );
+}
+
+/** Where the issue check looks: `{ repo }` (null = the checkout's repo, today's call); "unreadable"
+ * when the `github` binding cannot be read (the issue check is skipped, never falls back to the
+ * code repo's issues); "identity" when the token in this process is not the user the settings name
+ * (#140): then NO gh call runs at all, or it would read GitHub as the wrong account. Both recorded.
+ * @param {string} cwd @returns {{ repo: string | null } | "unreadable" | "identity"} */
+function issuesTarget(cwd) {
+  /** @type {import("../../../lib/github-context.js").GithubContext} */
+  let ctx;
+  try {
+    // config: no `.issuekit.json` lookup — only `github.issuesRepo` is read here, and the lookup's
+    // sync git probe would block the event loop this file keeps free (rule 1 above).
+    ctx = resolveGithubContext(cwd, { config: () => null });
+  } catch (e) {
+    failures.push(`issue check: ${e instanceof Error ? e.message : String(e)}`);
+    return "unreadable";
+  }
+  try {
+    assertIdentityCurrent(ctx.github);
+  } catch (e) {
+    failures.push(`GitHub checks skipped: ${e instanceof Error ? e.message : String(e)}`);
+    return "identity";
+  }
+  return { repo: ctx.github?.issuesRepo ?? null };
+}
+
+/** The gh checks: open PRs on the checkout's repo, stalled issues on the issues repo.
+ * @param {string} cwd @returns {Promise<PulseItem[]>} */
+async function githubChecks(cwd) {
+  /** @type {PulseItem[]} */
+  const items = [];
+  const target = issuesTarget(cwd);
+  if (target === "identity") return items; // wrong account in this process: not one gh call
+  const issues = target === "unreadable" ? null : target;
+  const origin = await hasOrigin(cwd);
+  // An issues repo needs no origin: a workspace parent that is not a git repo still has its
+  // issue check. The PR check stays on the checkout (no `-R`), so it needs the origin.
+  if (origin || issues?.repo) {
+    const gh = await ghState(cwd);
+    if (gh === "ready") {
+      if (origin) items.push(...(await openPRs(cwd)));
+      if (issues) items.push(...(await stalledIssues(cwd, issues.repo)));
+    } else if (gh === "unauthenticated")
+      // An ANSWER, not a fault: gh works, you are logged out. A note, suppressed after the
+      // first beat — and NOT degraded, so Pulse may still sleep on a clean local repo.
+      items.push({
+        id: "env:gh-unauthenticated",
+        fp: "no-auth",
+        action: "note",
+        title: "gh not authenticated — PR/issue checks are off (`gh auth login`)",
+      });
+    // gh === "broken" already pushed a failure in ghState(), so the sweep is degraded and the
+    // LED says so. It must NOT also emit a note: the note would be suppressed as unchanged
+    // after beat 1, and Pulse would go quiet with half its eyes shut.
+  }
+  if (!origin) workspaceBlindSpot(cwd, !!issues?.repo);
+  return items;
 }
 
 /** One sweep. Only ever entered via runChecks()'s queue. @param {"project" | "forge" | "both"} scope
@@ -354,22 +427,7 @@ async function sweep(scope) {
   if (scope === "project" || scope === "both") {
     const cwd = PROJECT_DIR;
     items.push(...(await unpushedBranches(cwd, "")), ...(await strayWorktrees(cwd, "")));
-    if (await hasOrigin(cwd)) {
-      const gh = await ghState(cwd);
-      if (gh === "ready") items.push(...(await openPRs(cwd)), ...(await stalledIssues(cwd)));
-      else if (gh === "unauthenticated")
-        // An ANSWER, not a fault: gh works, you are logged out. A note, suppressed after the
-        // first beat — and NOT degraded, so Pulse may still sleep on a clean local repo.
-        items.push({
-          id: "env:gh-unauthenticated",
-          fp: "no-auth",
-          action: "note",
-          title: "gh not authenticated — PR/issue checks are off (`gh auth login`)",
-        });
-      // gh === "broken" already pushed a failure in ghState(), so the sweep is degraded and the
-      // LED says so. It must NOT also emit a note: the note would be suppressed as unchanged
-      // after beat 1, and Pulse would go quiet with half its eyes shut.
-    } else workspaceBlindSpot(cwd);
+    items.push(...(await githubChecks(cwd)));
   }
 
   // The forge itself: this session's own lesson — framework commits sat unpushed for hours and

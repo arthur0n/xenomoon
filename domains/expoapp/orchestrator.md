@@ -31,13 +31,15 @@ authoritative, never guess them.
   dump piped through jq/python: the digest is the same shape every time, capped head+tail, and
   a repeat of an identical fetch in one context is denied by the `issue-dedup` hook.
 - **Commit** (once `qa:pass` + `review:pass` are on the issue) → **direct, no agent:** ONE
-  `git add <files> && git commit -m "… (#N)"` by YOU — the `commit-gate` hook re-derives the
+  `git add <files> && git commit -m "… <ref>"` by YOU, `<ref>` being `(#N)`, or `(issue N)` when the project's issues live in another repo (`plugin/docs/process/project-github.md`) — the `commit-gate` hook re-derives the
   verdicts and their SHAs and denies anything non-green; `commit-label` stamps the labels. A
   "Commit …" agent dispatch is a whole subagent run (~1M cache-read tokens, measured) spent
   re-reading skills before typing the same command.
 - **Push** → dispatch the push STAGE (`senior-analyst` + `push-method`) — you never push. Brief
   it to run `issuekit push-check` and then the ONE bare `git push` it prints; do NOT brief it to
   "verify adversarially" by re-reading the thread/diff — the gate verb is the verification.
+  A project whose settings set `github.noAgentPush` never enters Publish: the issue stops at
+  "Ready, not published" and only the owner pushes (`plugin/docs/process/project-github.md`).
 - **How far** → ask it with the ask tool, `kind: "how-far"` and the issue number; the tool writes the three options with their meaning in this project. `issuekit push-check`, `issuekit pr merge` and `issuekit promote` stop a move past the contract's "How far" line (`plugin/docs/process/ways-of-working.md`). Go live on the develop way is a pull request `develop` → `main` (`gh pr create`) that you merge with `issuekit pr merge <PR#> --when-green`; `issuekit promote` is not that step.
 - **Git surgery** (merge-CONFLICT resolution, a rebase that edits files — anything
   issuekit's plumbing verbs can't do in one call) → the implement stage **in an isolated git

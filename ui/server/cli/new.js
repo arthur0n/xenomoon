@@ -42,7 +42,7 @@ import {
   readWaysOfWorking,
 } from "../../lib/ways-of-working.js";
 import { hasProjectSetting } from "../../lib/project-settings.js";
-import { prepareProject, seedProjectSettings } from "./prepare-project.js";
+import { githubBlockFromFlags, prepareProject, seedProjectSettings } from "./prepare-project.js";
 import { pickList } from "./picklist.js";
 import { domainPickItems } from "./domain-pick-rows.js";
 import {
@@ -83,6 +83,15 @@ let domainFlag = null;
 let portFlag = null;
 /** @type {string | null} the project's name in the install's `projects` map (#65) */
 let nameFlag = null;
+/** `--github-*` value flags → their key in the project's `github` settings block. */
+const GITHUB_FLAG =
+  /** @type {Record<string, "user" | "commitEmail" | "issuesRepo" | undefined>} */ ({
+    "--github-user": "user",
+    "--github-commit-email": "commitEmail",
+    "--github-issues-repo": "issuesRepo",
+  });
+/** @type {{ user: string | null, commitEmail: string | null, issuesRepo: string | null, noAgentPush: boolean }} */
+const githubFlags = { user: null, commitEmail: null, issuesRepo: null, noAgentPush: false };
 const positional = [];
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
@@ -93,10 +102,23 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === "--port") portFlag = argv[++i] ?? null;
   else if (a.startsWith("--name=")) nameFlag = a.slice("--name=".length);
   else if (a === "--name") nameFlag = argv[++i] ?? null;
-  else if (!a.startsWith("--")) positional.push(a);
+  else if (a === "--no-agent-push") githubFlags.noAgentPush = true;
+  else {
+    const [flag = "", ...value] = a.split("=");
+    const key = GITHUB_FLAG[flag];
+    if (key) githubFlags[key] = value.length ? value.join("=") : (argv[++i] ?? "");
+    else if (!a.startsWith("--")) positional.push(a);
+  }
 }
 if (portFlag !== null && !/^\d+$/.test(portFlag)) {
   console.error(`new: --port must be a number (got "${portFlag}").`);
+  process.exit(1);
+}
+// The optional `github` block (./prepare-project.js githubBlockFromFlags): a bad flag set is
+// refused here, before any write; without the flags nothing about github is written or asked.
+const { block: githubBlock, error: githubError } = githubBlockFromFlags(githubFlags);
+if (githubError) {
+  console.error(`new: ${githubError}`);
   process.exit(1);
 }
 
@@ -515,7 +537,7 @@ if (rl && !installed) {
 }
 
 // 6. First-boot flag + consequential-action policy block, create-only (./prepare-project.js).
-seedProjectSettings({ target, hasPolicyBlock, spendPatterns });
+seedProjectSettings({ target, hasPolicyBlock, spendPatterns, github: githubBlock });
 rl?.close();
 
 // The hub is the only entry point (plugin/library/verdicts/hub-is-the-only-entry-point.md).

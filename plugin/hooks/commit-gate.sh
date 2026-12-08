@@ -4,12 +4,12 @@
 # is not enforced. This hook re-derives the verdict from the issue itself at the moment `git commit`
 # runs:
 #
-#   commit references (#N)  → gh labels MUST show qa:pass + review:pass and NO qa:blocked /
+#   commit cites its issue  → gh labels MUST show qa:pass + review:pass and NO qa:blocked /
 #                             review:changes, AND the SHA each verdict recorded must be the
 #                             PARENT of this commit (current HEAD) → explicit ALLOW (no prompt;
 #                             the flow's Review or Fix step earned it). Any gate miss → DENY
 #                             naming the exact failing condition and the flow step to go back to.
-#   no (#N) in the message  → ASK (a non-pipeline commit is the human's call, not blocked).
+#   no issue in the message → ASK (a non-pipeline commit is the human's call, not blocked).
 #   gh unreachable / error  → ASK (fail-closed to the human, never fail-open).
 #
 # The SHA binding is the point: a label is a STICKER anyone can move, so a label-only gate
@@ -84,6 +84,18 @@ if [ -n "$xm_present" ]; then
   fi
   n="$xm_issue"
   cdir=""
+  # The reader still decides the issues repo and the reference form for the payload's folder: a
+  # neutral one-commit command read there, with the issue handed over for the reference. No reading,
+  # or one that cannot be used (a broken settings file), asks: the issue's repo is not known.
+  xm_cmd='git commit -m issuekit'
+  commit_load "$xm_cmd" "$payload_cwd" "$n"
+  read -r read_state read_a read_rest <<<"$(commit_read "$xm_cmd")"
+  if [ "$read_state" = unreadable ]; then
+    decision ask "The gate could not tell which repo holds issue $n (${read_rest:-no reason given}). Approve only if you know this commit is green."
+    exit 0
+  fi
+  ref="$(commit_ref "$xm_cmd")"
+  issues_repo="$(commit_issues_repo "$xm_cmd")"
 else
   is_commit "$cmd" || exit 0
 
@@ -92,7 +104,7 @@ else
   # `none <commits>` or `unreadable <commits> <why>` — commit-parse.sh explains the narrowings. The
   # folder comes from the same reading (its decoded -C values), and only after an unreadable reading
   # has asked: a reader that could not run gives no folder at all, never one scanned from the text.
-  commit_load "$cmd"
+  commit_load "$cmd" "$payload_cwd"
   read -r read_state read_a read_rest <<<"$(commit_read "$cmd")"
   if [ "$read_state" = issue ]; then
     commits="${read_rest%% *}"
@@ -117,41 +129,70 @@ else
   fi
 
   # The issue must come from the COMMIT's own message. A message the reader could not read for sure is
-  # not "no issue": it asks, and points at the command that gives the gate the issue directly.
+  # not "no issue": it asks, and points at the command that gives the gate the issue directly. The
+  # reference is the project's form, rendered by the reader (`(#N)` or `(issue N)`); a two-repo
+  # project's `(#N)` subject is unreadable with that reason. `(#N)` is the text only when the reader
+  # could not run at all, so no form is known.
+  ref="$(commit_ref "$cmd")"
+  issues_repo="$(commit_issues_repo "$cmd")"
   case "$read_state" in
     issue) n="$read_a" ;;
     unreadable)
-      decision ask "The gate could not read this commit's message (${read_rest:-no reason given}). Commit with \`issuekit commit <N> -m \"<subject> (#N)\"\`: it gives the gate the issue directly."
+      decision ask "The gate could not read this commit's message (${read_rest:-no reason given}). Commit with \`issuekit commit <N> -m \"<subject> ${ref:-(#N)}\"\`: it gives the gate the issue directly."
       exit 0
       ;;
     *)
-      decision ask "No (#N) issue reference — an issue-less commit bypasses the whole commit gate. Approve ONLY a true chore/docs commit. A code/CI/infra change belongs to an issue: deny this, file it (feedback), and let the flow commit it with (#N) at its Commit step."
+      decision ask "No $ref issue reference — an issue-less commit bypasses the whole commit gate. Approve ONLY a true chore/docs commit. A code/CI/infra change belongs to an issue: deny this, file it (feedback), and let the flow commit it with $ref at its Commit step."
       exit 0
       ;;
   esac
+  # The folder, after the command's own `cd`s (a workspace agent commits with `cd <child> && git
+  # commit`). One the reader cannot follow is not "here": judging the hook's folder would read another
+  # repo's issue and HEAD.
+  dir_why="$(commit_dir_why "$cmd")"
+  if [ -n "$dir_why" ]; then
+    decision ask "The gate could not read the folder this commit runs in ($dir_why), so it cannot tell which repo's issue and HEAD to check. Commit with \`git -C <dir> commit\`, or run \`issuekit commit <N>\` from inside that repo."
+    exit 0
+  fi
   cdir="$(commit_dir "$cmd")"
+fi
+
+# How every message below names the issue. One-repo project: `#N`, the text of today. With an
+# issues repo `#N` would name the CODE repo's issue N, so it reads `issue N (<issues repo>)`.
+# `issue_tag` follows the word "issue" in a message; `issue_at` stands alone.
+if [ -n "$issues_repo" ]; then
+  issue_tag="$n ($issues_repo)"
+  issue_at="issue $issue_tag"
+else
+  issue_tag="#$n"
+  issue_at="#$n"
 fi
 
 # Everything below is about ONE repo: the one this commit runs in. `git -C ../sib commit` records
 # there, so its issue lives there too — reading the issue here while comparing SHAs against ../sib
 # would judge one repo's commit by another repo's pipeline state, and issue numbers collide freely
 # across repos.
-# ONE folder is that repo: the `-C` dir (a relative one resolved against the payload's cwd), else the
-# payload's cwd, else the hook's own working folder. The sha, the issue, the fingerprint and the
-# rejection all use it. (`cdir` is set above: the -C folder, or empty for issuekit commit.)
+# ONE folder is that repo: the commit's folder after its `cd`s and -C (a relative one resolved against
+# the payload's cwd), else the payload's cwd, else the hook's own working folder. The sha, the issue,
+# the fingerprint and the rejection all use it. (`cdir` is set above, or empty for issuekit commit.)
 base="${payload_cwd:-$PWD}"
 case "$cdir" in
   "") repo_dir="$base" ;;
   /*) repo_dir="$cdir" ;;
   *) repo_dir="$base/$cdir" ;;
 esac
-issue="$(cd "$repo_dir" 2>/dev/null && gh issue view "$n" --json labels,comments 2>/dev/null)"
+# The issue lives in the project's issues repo when the reader named one (-R), else in the code repo
+# that gh resolves from the folder: exactly the call of a project with no \`github\` block. This is the
+# gate's only gh call.
+gh_repo=()
+[ -n "$issues_repo" ] && gh_repo=(-R "$issues_repo")
+issue="$(cd "$repo_dir" 2>/dev/null && gh issue view "$n" "${gh_repo[@]}" --json labels,comments 2>/dev/null)"
 # "Could not READ the issue" and "the issue has no labels" are different facts. Conflating them —
 # by testing the label list for emptiness — meant an issue whose labels were removed, or whose
 # label write failed after a BLOCKING verdict was posted, never reached the deny branches at all:
 # the comment said blocked, the gate asked, and a human approval shipped it.
 if [ -z "$issue" ] || ! printf '%s' "$issue" | jq -e 'has("comments")' >/dev/null 2>&1; then
-  decision ask "Commit cites (#$n) but the issue could not be read (gh failed, no such issue, or unusable output). Fail-closed: human approval required."
+  decision ask "Commit cites $ref but the issue could not be read (gh failed, no such issue, or unusable output). Fail-closed: human approval required."
   exit 0
 fi
 labels="$(printf '%s' "$issue" | jq -r '.labels[]?.name' 2>/dev/null)"
@@ -159,7 +200,7 @@ labels="$(printf '%s' "$issue" | jq -r '.labels[]?.name' 2>/dev/null)"
 # The code this commit will actually record: its parent is HEAD — of that same repo.
 head_sha="$(git -C "$repo_dir" rev-parse HEAD 2>/dev/null)"
 if [ -z "$head_sha" ]; then
-  decision ask "Commit cites (#$n) but HEAD could not be resolved (unborn branch or not a git repo), so the recorded QA/review SHAs cannot be checked. Fail-closed: human approval required."
+  decision ask "Commit cites $ref but HEAD could not be resolved (unborn branch or not a git repo), so the recorded QA/review SHAs cannot be checked. Fail-closed: human approval required."
   exit 0
 fi
 
@@ -282,7 +323,7 @@ content_check() {
   fp="$(bash "$hook_dir/tree-fingerprint.sh" "$repo_dir" 2>&1)"
   rc=$?
   if [ "$rc" -ne 0 ] || ! printf '%s' "$fp" | grep -Eqx '[0-9a-f]{40}'; then
-    decision ask "Issue #$n is green at HEAD $(short "$head_sha"), but the content fingerprint of $repo_dir could not be computed (${fp:-no output, exit $rc}), so the pass cannot be tied to the content being committed. Approve only if you know nothing changed since the pass."
+    decision ask "Issue $issue_tag is green at HEAD $(short "$head_sha"), but the content fingerprint of $repo_dir could not be computed (${fp:-no output, exit $rc}), so the pass cannot be tied to the content being committed. Approve only if you know nothing changed since the pass."
     return
   fi
   diff_lanes=""
@@ -294,7 +335,7 @@ content_check() {
   if [ -n "$diff_lanes" ]; then
     line="$(node "$hook_dir/flow-reject.mjs" "$repo_dir" "$n" "$fp" 2>/dev/null)"
     [ -n "$line" ] || line="The flow task could not be moved (node or flow-reject.mjs could not run)."
-    decision deny "Gate: the content of #$n changed after the pass — $diff_lanes, the content being committed is $(short "$fp"). The pass is cancelled; a refused content counts as one fix round, once per content. $line Go back to the flow's Fix step for a new pass on this content."
+    decision deny "Gate: the content of $issue_at changed after the pass — $diff_lanes, the content being committed is $(short "$fp"). The pass is cancelled; a refused content counts as one fix round, once per content. $line Go back to the flow's Fix step for a new pass on this content."
     return
   fi
   top="$(git -C "$repo_dir" rev-parse --show-toplevel 2>/dev/null)"
@@ -304,50 +345,50 @@ content_check() {
   } 2>/dev/null | sort -u)"
   staged_xm="$(git -C "$top" diff --cached --name-only -- ':(top).xenomoon' 2>/dev/null)"
   if [ -n "$unstaged" ]; then
-    decision ask "Issue #$n matches the pass, but content is not staged: $(printf '%s\n' "$unstaged" | name_files). The commit would record less than the pass saw. Stage it first in a command of its own, or approve if those files are not part of this change."
+    decision ask "Issue $issue_tag matches the pass, but content is not staged: $(printf '%s\n' "$unstaged" | name_files). The commit would record less than the pass saw. Stage it first in a command of its own, or approve if those files are not part of this change."
   elif [ -n "$staged_xm" ]; then
-    decision ask "Issue #$n matches the pass, but a staged file is under .xenomoon/ ($(printf '%s\n' "$staged_xm" | name_files)), and the content fingerprint does not cover that folder. Approve only if that file belongs in this commit."
+    decision ask "Issue $issue_tag matches the pass, but a staged file is under .xenomoon/ ($(printf '%s\n' "$staged_xm" | name_files)), and the content fingerprint does not cover that folder. Approve only if that file belongs in this commit."
   else
-    decision allow "Gate green for #$n: qa:pass + review:pass, no blocks, both verdicts verified at HEAD $(short "$head_sha"), and the content matches the pass ($(short "$fp")). Deterministic auto-commit permitted (publishing is the flow's Publish step, gated by policy.push)."
+    decision allow "Gate green for $issue_at: qa:pass + review:pass, no blocks, both verdicts verified at HEAD $(short "$head_sha"), and the content matches the pass ($(short "$fp")). Deterministic auto-commit permitted (publishing is the flow's Publish step, gated by policy.push)."
   fi
 }
 
 has() { printf '%s\n' "$labels" | grep -qxF "$1"; }
 if [ -z "$pipeline_state" ]; then
-  decision ask "Commit cites (#$n), but that issue carries no pipeline state at all — no qa:/review: label, no QA or review verdict comment. This gate judges ONE pipeline (labelled stages + SHA-bound verdicts); a project that does not run it should not be denied by it. Approve if this project commits without that pipeline; otherwise place the issue in the flow (a new issue starts at Screening) and commit it at the flow's Commit step."
+  decision ask "Commit cites $ref, but that issue carries no pipeline state at all — no qa:/review: label, no QA or review verdict comment. This gate judges ONE pipeline (labelled stages + SHA-bound verdicts); a project that does not run it should not be denied by it. Approve if this project commits without that pipeline; otherwise place the issue in the flow (a new issue starts at Screening) and commit it at the flow's Commit step."
 elif [ "$qa_verdict" = "BLOCKED" ]; then
   # The newest QA verdict blocks, whatever the labels say. A stale `qa:pass` next to a newer block
   # is precisely the partial-failure this ordering exists to catch — the comment is the verdict.
-  decision deny "Gate: the NEWEST QA verdict on #$n is BLOCKED (the labels may still say qa:pass — a label edit that failed does not unblock a fix). Go back to the flow's Fix step; its new pass at HEAD is what lets this commit through."
+  decision deny "Gate: the NEWEST QA verdict on $issue_at is BLOCKED (the labels may still say qa:pass — a label edit that failed does not unblock a fix). Go back to the flow's Fix step; its new pass at HEAD is what lets this commit through."
 elif [ "$review_verdict" = "BLOCKED" ]; then
-  decision deny "Gate: the NEWEST review verdict on #$n demanded changes (whatever the labels say). Go back to the flow's Fix step; its new pass at HEAD is what lets this commit through."
+  decision deny "Gate: the NEWEST review verdict on $issue_at demanded changes (whatever the labels say). Go back to the flow's Fix step; its new pass at HEAD is what lets this commit through."
 elif has "qa:blocked"; then
-  decision deny "Gate: issue #$n carries qa:blocked — QA blocked this fix, and a stale block outranks a pass. Go back to the flow's Fix step."
+  decision deny "Gate: issue $issue_tag carries qa:blocked — QA blocked this fix, and a stale block outranks a pass. Go back to the flow's Fix step."
 elif has "review:changes"; then
-  decision deny "Gate: issue #$n carries review:changes — review demanded changes. Go back to the flow's Fix step."
+  decision deny "Gate: issue $issue_tag carries review:changes — review demanded changes. Go back to the flow's Fix step."
 # The label denies sit ABOVE the unreadable-verdict asks on purpose. An unrecognised heading beside a
 # blocking LABEL is not an open question — it is a block whose wording drifted, and asking about it
 # would let the one case this change was written for downgrade a hard deny to a prompt.
 elif [ "${qa_verdict%% *}" = "UNKNOWN" ]; then
-  decision ask "The newest QA verdict on #$n uses a word this gate does not know, so it cannot tell a pass from a block: \"${qa_verdict#UNKNOWN }\". The canonical QA verdict is PASS or BLOCKED. Go back to the flow's Fix step so the pass is written in words the gate can read; approve only if you have read that comment yourself and it is a genuine pass."
+  decision ask "The newest QA verdict on $issue_at uses a word this gate does not know, so it cannot tell a pass from a block: \"${qa_verdict#UNKNOWN }\". The canonical QA verdict is PASS or BLOCKED. Go back to the flow's Fix step so the pass is written in words the gate can read; approve only if you have read that comment yourself and it is a genuine pass."
 elif [ "${review_verdict%% *}" = "UNKNOWN" ]; then
-  decision ask "The newest review verdict on #$n uses a word this gate does not know, so it cannot tell a pass from a block: \"${review_verdict#UNKNOWN }\". The canonical review verdict is pass or changes — an external reviewer's own vocabulary (approve / needs-attention) must be MAPPED when it is folded into the lane, never pasted raw. Go back to the flow's Fix step so the pass is written in words the gate can read; approve only if you have read that comment yourself and it is a genuine pass."
+  decision ask "The newest review verdict on $issue_at uses a word this gate does not know, so it cannot tell a pass from a block: \"${review_verdict#UNKNOWN }\". The canonical review verdict is pass or changes — an external reviewer's own vocabulary (approve / needs-attention) must be MAPPED when it is folded into the lane, never pasted raw. Go back to the flow's Fix step so the pass is written in words the gate can read; approve only if you have read that comment yourself and it is a genuine pass."
 elif [ -n "$evidence_unreconciled" ]; then
-  decision ask "A reviewer's findings on #$n (a '## 🔎 CODEX REVIEW' / '## 🔎 INTERNAL REVIEW' comment) landed AFTER the lane's own verdict, and no reconciled '## 🔎 REVIEW' followed — so the standing verdict predates a reviewer nobody folded in. Go back to the flow's Fix step; its reviewer writes ONE verdict that folds in every finding, where any block wins. Approve only if you have read those findings yourself and they raise nothing."
+  decision ask "A reviewer's findings on $issue_at (a '## 🔎 CODEX REVIEW' / '## 🔎 INTERNAL REVIEW' comment) landed AFTER the lane's own verdict, and no reconciled '## 🔎 REVIEW' followed — so the standing verdict predates a reviewer nobody folded in. Go back to the flow's Fix step; its reviewer writes ONE verdict that folds in every finding, where any block wins. Approve only if you have read those findings yourself and they raise nothing."
 elif ! has "qa:pass"; then
-  decision deny "Gate: issue #$n lacks qa:pass. Go back to the flow's $back_step step; it writes the pass this commit needs."
+  decision deny "Gate: issue $issue_tag lacks qa:pass. Go back to the flow's $back_step step; it writes the pass this commit needs."
 elif ! has "review:pass"; then
-  decision deny "Gate: issue #$n lacks review:pass. Go back to the flow's $back_step step; it writes the pass this commit needs."
+  decision deny "Gate: issue $issue_tag lacks review:pass. Go back to the flow's $back_step step; it writes the pass this commit needs."
 elif [ -z "$qa_sha" ] || [ -z "$review_sha" ]; then
-  decision ask "Issue #$n is label-green but carries no PASS-verdict SHA marker — either its verdicts predate SHA binding, or the newest verdict was a BLOCK/changes whose marker carries no authority (no $([ -z "$qa_sha" ] && printf 'qa-verified')$([ -z "$qa_sha" ] && [ -z "$review_sha" ] && printf ' / ')$([ -z "$review_sha" ] && printf 'review-verified') marker), so the pass cannot be tied to the code being committed. Approve only if you know this green covers HEAD $(short "$head_sha"); otherwise go back to the flow's Fix step for a new pass at HEAD."
+  decision ask "Issue $issue_tag is label-green but carries no PASS-verdict SHA marker — either its verdicts predate SHA binding, or the newest verdict was a BLOCK/changes whose marker carries no authority (no $([ -z "$qa_sha" ] && printf 'qa-verified')$([ -z "$qa_sha" ] && [ -z "$review_sha" ] && printf ' / ')$([ -z "$review_sha" ] && printf 'review-verified') marker), so the pass cannot be tied to the code being committed. Approve only if you know this green covers HEAD $(short "$head_sha"); otherwise go back to the flow's Fix step for a new pass at HEAD."
 elif [ "$qa_sha" != "$head_sha" ]; then
-  decision deny "Gate: QA verified #$n at $(short "$qa_sha") — committing on $(short "$head_sha"). The pass belongs to code that is no longer HEAD (a label is a sticker, the SHA is the artifact). Go back to the flow's Fix step for a new pass at HEAD."
+  decision deny "Gate: QA verified $issue_at at $(short "$qa_sha") — committing on $(short "$head_sha"). The pass belongs to code that is no longer HEAD (a label is a sticker, the SHA is the artifact). Go back to the flow's Fix step for a new pass at HEAD."
 elif [ "$review_sha" != "$head_sha" ]; then
-  decision deny "Gate: review verified #$n at $(short "$review_sha") — committing on $(short "$head_sha"). The pass belongs to code that is no longer HEAD. Go back to the flow's Fix step for a new pass at HEAD."
+  decision deny "Gate: review verified $issue_at at $(short "$review_sha") — committing on $(short "$head_sha"). The pass belongs to code that is no longer HEAD. Go back to the flow's Fix step for a new pass at HEAD."
 # The content marks sit BELOW the sha denies on purpose: a pass at the wrong sha is a deny whatever
 # its content marks say, and asking about a missing mark first would downgrade that deny to a prompt.
 elif [ -z "$qa_content" ] || [ -z "$review_content" ]; then
-  decision ask "Issue #$n is green at HEAD $(short "$head_sha") but its pass carries no content mark (no $([ -z "$qa_content" ] && printf 'qa-content')$([ -z "$qa_content" ] && [ -z "$review_content" ] && printf ' / ')$([ -z "$review_content" ] && printf 'review-content') mark), so the pass cannot be tied to the content being committed. Approve only if you know nothing changed since the pass; otherwise go back to the flow's Fix step for a new pass (the tester and reviewer write the mark with \`issuekit fingerprint\`)."
+  decision ask "Issue $issue_tag is green at HEAD $(short "$head_sha") but its pass carries no content mark (no $([ -z "$qa_content" ] && printf 'qa-content')$([ -z "$qa_content" ] && [ -z "$review_content" ] && printf ' / ')$([ -z "$review_content" ] && printf 'review-content') mark), so the pass cannot be tied to the content being committed. Approve only if you know nothing changed since the pass; otherwise go back to the flow's Fix step for a new pass (the tester and reviewer write the mark with \`issuekit fingerprint\`)."
 else
   content_check
 fi

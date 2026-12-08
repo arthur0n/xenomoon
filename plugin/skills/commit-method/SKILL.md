@@ -60,10 +60,10 @@ work cannot be reverted as a unit, and the next reader will not know which chang
 Verified: <the project's gates> · regression test <name> · QA pass · review pass.
 ```
 
-**`(#N)` in the subject, never `Closes #N`.** Only the first line counts; a `(#N)` in the body does not. The reference is what the gate reads and what the label stamp keys
+**`(#N)` in the subject, never `Closes #N`.** In a project whose issues live in another repo (`github.issuesRepo`) the reference is `(issue N)`, and a `(#N)` subject is not accepted: `plugin/docs/process/project-github.md`. Only the first line counts; a reference in the body does not. The reference is what the gate reads and what the label stamp keys
 on. `Closes` hands closing to GitHub's merge; only the Proof step closes an issue.
 
-Follow the project's own message convention where it has one (`CLAUDE.md`); the `(#N)` rule is the
+Follow the project's own message convention where it has one (`CLAUDE.md`); the issue-reference rule is the
 part that is not negotiable, because machinery depends on it.
 
 ## 3. When the gate refuses

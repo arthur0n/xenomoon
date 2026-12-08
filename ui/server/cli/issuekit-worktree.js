@@ -6,8 +6,9 @@
 // pulls; the only switch is that new issue branch, made from a clean, current main checkout.
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { ghNode, resolveRepo, maybeSwitchUser, plumbMark, str } from "./issuekit-lib.js";
-import { waysHere, prTarget, noWay, issueBranchName } from "./issuekit-plumb.js";
+import { ghNode, verbRepos, maybeSwitchUser, plumbMark, str, codeFolder } from "./issuekit-lib.js";
+import { prTarget, noWay, issueBranchName } from "./issuekit-plumb.js";
+import { branchDoctrine } from "./issuekit-push.js";
 import { checkoutState, gitRunIn } from "./issuekit-checkout.js";
 import { waysUseBranches } from "../../lib/ways-of-working.js";
 
@@ -84,9 +85,12 @@ function refuseExisting(git_, name, num) {
     throw new Error(`worktree: branch ${name} already exists; nothing made. Check it out with: issuekit worktree ${num} --branch ${name}`); // prettier-ignore
 }
 
-/** The issue branch name from the issue title. @param {string | number} num @param {Flags} flags */
+/** The issue branch name from the issue title, read on the ISSUES repo (`verbRepos`: `worktree`
+ * is a code verb, so a `--repo` naming another repo was refused before anything ran).
+ * @param {string | number} num @param {Flags} flags */
 function issueName(num, flags) {
-  const issue = ghNode(["issue", "view", String(num), "-R", resolveRepo(flags), "--json", "title"]);
+  const issues = verbRepos(flags, process.cwd(), "worktree").issues;
+  const issue = ghNode(["issue", "view", String(num), "-R", issues, "--json", "title"]);
   return issueBranchName(num, issue.title ?? "", flags);
 }
 
@@ -182,19 +186,22 @@ function mainCheckoutReady(num, flags, main, base, branches) {
   console.log(`build in the main checkout: ${main}`);
 }
 
-/** @param {string[]} pos @param {Flags} flags */
+/** At the parent of a one-child workspace: as run inside that child (`codeFolder`).
+ * @param {string[]} pos @param {Flags} flags */
 export function cmdWorktree(pos, flags) {
-  maybeSwitchUser(flags);
+  const dir = codeFolder(process.cwd());
+  if (str(flags.repo)) verbRepos(flags, process.cwd(), "worktree"); // the --repo rule, before any git
+  maybeSwitchUser(flags, { cwd: dir });
   const num = pos[0] ?? "";
   if (!/^\d+$/.test(num))
     throw new Error("worktree usage: worktree <issue#> [--branch <existing>] [--base B] [--prefix p]"); // prettier-ignore
-  const main = mainCheckout(process.cwd());
+  const main = mainCheckout(dir);
   const branch = str(flags.branch);
   if (branch) {
     existingWorktree(num, branch, main);
     return;
   }
-  const ways = waysHere();
+  const ways = branchDoctrine(dir);
   if (!ways) throw new Error(`worktree: ${noWay()}.`);
   const base = prTarget(flags, ways);
   if (ways.worktrees) newWorktree(num, flags, main, base);

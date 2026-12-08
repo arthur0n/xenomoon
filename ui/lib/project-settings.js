@@ -51,14 +51,42 @@ function settingsPathIsSafe(projectDir) {
   return !st || st.isFile();
 }
 
-/** The file's content as an object, or `{}` when missing, unreadable, unsafe (see
- * settingsPathIsSafe), not JSON or not an object.
+/** The file's content as an object, `{}` only when the file does not exist. THROWS, naming
+ * the file and the cause, when it is unsafe (see settingsPathIsSafe), unreadable, not JSON or
+ * not an object: a reader that must not fall back uses this one.
+ * `lenient(text)` true: a file that is not JSON or not an object reads as `{}` instead.
+ * @param {string} projectDir @param {(text: string) => boolean} [lenient] @returns {Record<string, unknown>} */
+function readRawStrict(projectDir, lenient = () => false) {
+  const file = projectSettingsFile(projectDir);
+  /** @param {string} cause @returns {never} */
+  const fail = (cause) => {
+    throw new Error(`${file}: ${cause}; fix or remove the file`);
+  };
+  if (!settingsPathIsSafe(projectDir)) fail("not a regular file inside the project");
+  let text = "";
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code === "ENOENT") return {};
+    fail(`cannot be read (${/** @type {Error} */ (e).message})`);
+  }
+  let data;
+  try {
+    data = parseJSON(text);
+  } catch (e) {
+    if (lenient(text)) return {};
+    fail(`not valid JSON (${/** @type {Error} */ (e).message})`);
+  }
+  if (isPlainObject(data)) return data;
+  return lenient(text) ? {} : fail("not a JSON object");
+}
+
+/** The file's content as an object, or `{}` when missing, unreadable, unsafe, not JSON or
+ * not an object (readRawStrict, every failure read as defaults).
  * @param {string} projectDir @returns {Record<string, unknown>} */
 function readRaw(projectDir) {
-  if (!settingsPathIsSafe(projectDir)) return {};
   try {
-    const data = parseJSON(readFileSync(projectSettingsFile(projectDir), "utf8"));
-    return isPlainObject(data) ? data : {};
+    return readRawStrict(projectDir);
   } catch {
     return {};
   }
@@ -170,6 +198,81 @@ export function readBrowserSettings(projectDir) {
   const b = readRaw(projectDir).browser;
   const id = isPlainObject(b) ? b.deviceId : undefined;
   return { deviceId: typeof id === "string" && id.length > 0 ? id : "" };
+}
+
+/** @typedef {{ user: string, commitEmail: string, issuesRepo: string | null, noAgentPush: boolean }} GithubSettings */
+
+// A GitHub login as the signup form states it: letters, digits and single hyphens, no leading
+// or trailing hyphen, at most 39 characters. Kept conservative: legacy logins outside it fail.
+const GITHUB_LOGIN = /^(?=.{1,39}$)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/;
+const GITHUB_REPO_NAME = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/;
+
+/** @param {unknown} v @returns {boolean} */
+const isGithubRepo = (v) => {
+  const [owner = "", name = "", ...rest] = typeof v === "string" ? v.split("/") : [];
+  return rest.length === 0 && GITHUB_LOGIN.test(owner) && GITHUB_REPO_NAME.test(name);
+};
+
+/** Per key: its check (an absent key is `undefined`) and what a valid value looks like.
+ * @type {[string, (v: unknown) => boolean, string][]} */
+const GITHUB_RULES = [
+  [
+    "user",
+    (v) => typeof v === "string" && GITHUB_LOGIN.test(v),
+    'a GitHub login such as "octo-cat" (letters, digits, single hyphens)',
+  ],
+  [
+    "commitEmail",
+    (v) => typeof v === "string" && /^[^@\s]+@[^@\s]+$/.test(v),
+    'an email such as "dev@example.invalid" (one @, no spaces)',
+  ],
+  [
+    "issuesRepo",
+    (v) => v === undefined || isGithubRepo(v),
+    'absent, or "<owner>/<name>" such as "acme-co/acme-issues"',
+  ],
+  ["noAgentPush", (v) => v === undefined || typeof v === "boolean", "absent, true or false"],
+];
+const GITHUB_KEYS = GITHUB_RULES.map(([key]) => key);
+
+/** An unparseable settings file reads as no block only when, BOM removed, it has no "github" in
+ * any case, no \u or \x escape, no NUL and no invalid UTF-8 (read as U+FFFD); else it stops (#140).
+ * @param {string} text */
+const noBlockText = (text) => {
+  const t = text.startsWith("\uFEFF") ? text.slice(1) : text;
+  return !/github|\\[ux]/i.test(t) && !t.includes("\u0000") && !t.includes("\uFFFD");
+};
+
+/**
+ * The project's GitHub binding: the `github` block of the settings file. `null` when the file
+ * or the block is absent (the binding is off). A file that exists but cannot be read safely
+ * (see readRawStrict), or a block that is there but broken, THROWS, naming
+ * the file, the key and a valid value: an explicit binding that cannot be read must stop the
+ * caller, never fall back to the unbound behaviour.
+ * @param {string} projectDir @returns {GithubSettings | null}
+ */
+export function readGithubSettings(projectDir) {
+  const raw = readRawStrict(projectDir, noBlockText);
+  if (!Object.hasOwn(raw, "github")) return null;
+  const g = raw.github;
+  /** @param {string} key @param {string} valid @returns {never} */
+  const fail = (key, valid) => {
+    throw new Error(`${projectSettingsFile(projectDir)}: "${key}" is invalid; expected ${valid}`);
+  };
+  if (!isPlainObject(g)) return fail("github", "an object with user and commitEmail");
+  for (const key of Object.keys(g)) {
+    if (!GITHUB_KEYS.includes(key))
+      fail(`github.${key}`, `only the keys ${GITHUB_KEYS.join(", ")}`);
+  }
+  for (const [key, check, valid] of GITHUB_RULES) {
+    if (!check(g[key])) fail(`github.${key}`, valid);
+  }
+  return {
+    user: /** @type {string} */ (g.user),
+    commitEmail: /** @type {string} */ (g.commitEmail),
+    issuesRepo: typeof g.issuesRepo === "string" ? g.issuesRepo : null,
+    noAgentPush: g.noAgentPush === true,
+  };
 }
 
 /**

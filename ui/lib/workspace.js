@@ -163,6 +163,36 @@ export function repoFor(ws, p) {
   return null;
 }
 
+/** The only child of the workspace: the repo when the manifest lists exactly one, else null
+ * (two or more: which one is meant is not known, and nothing guesses it).
+ * @param {Workspace} ws @returns {(WorkspaceRepo & { dir: string }) | null} */
+export function onlyChild(ws) {
+  return ws.repos.length === 1 ? (ws.repos[0] ?? null) : null;
+}
+
+/** Why `child` cannot be the code folder a verb moves into from the parent, or "" when it can. It
+ * must exist; its REAL path must be inside the parent's (a link out takes the verb, and every
+ * settings lookup from its cwd, outside the workspace); it must hold its own `.git`, checked here
+ * and never by git, which would climb to a repo above the parent. Reads the disk, runs nothing.
+ * @param {Workspace} ws @param {WorkspaceRepo & { dir: string }} child @returns {string} */
+export function childFolderProblem(ws, child) {
+  if (!existsSync(child.dir)) return "that folder does not exist";
+  const root = real(ws.root);
+  const dir = real(child.dir);
+  if (!dir.startsWith(root + path.sep))
+    return `its real path ${dir} is outside the workspace ${root}`;
+  if (!existsSync(path.join(child.dir, ".git")))
+    return "it is not the top of a git work tree (no .git of its own)";
+  return "";
+}
+
+/** The child repo whose code `p` works on: the child `p` is in, else (`p` at the parent) the
+ * only child, else null. @param {Workspace} ws @param {string} p
+ * @returns {(WorkspaceRepo & { dir: string }) | null} */
+export function codeChild(ws, p) {
+  return repoFor(ws, p) ?? onlyChild(ws);
+}
+
 /** `owner/name` from a GitHub remote URL (ssh or https), or null for any other host.
  * @param {string} remote @returns {string | null} */
 export function githubSlug(remote) {

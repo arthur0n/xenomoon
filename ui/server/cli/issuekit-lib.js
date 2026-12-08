@@ -9,7 +9,9 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync, existsSync, realpathSync } from "node:fs";
 import { join, dirname, sep } from "node:path";
 import { tmpdir } from "node:os";
-import { findWorkspace, repoFor, githubSlug } from "../../lib/workspace.js";
+import { findWorkspace, repoFor, githubSlug, onlyChild, childFolderProblem } from "../../lib/workspace.js"; // prettier-ignore
+import { resolveGithubContext, issueRefForm, issuesRepoDiffers } from "../../lib/github-context.js"; // prettier-ignore
+import { applyProjectGithubIdentity, assertIdentityCurrent, installedUser } from "../core/gh-token.js"; // prettier-ignore
 
 /**
  * Flags parsed off argv. A flag is a string when it took a value and `true` when it is one of
@@ -101,9 +103,9 @@ export const ghNode = (args) => /** @type {GhNode} */ (ghJson(args) ?? {});
 /** A list of issue/PR nodes. @param {string[]} args @returns {GhNode[]} */
 export const ghNodes = (args) => /** @type {GhNode[]} */ (ghJson(args) ?? []);
 
-/** @param {string[]} args */
-export function git(args) {
-  const r = run("git", args, { allowFail: true });
+/** `cwd`: the folder git runs in (default the process's). @param {string[]} args @param {string} [cwd] */
+export function git(args, cwd) {
+  const r = run("git", args, { allowFail: true, cwd });
   return r.status === 0 ? r.out : "";
 }
 
@@ -249,17 +251,124 @@ export function folderRepo(cwd) {
   return { repo: "", err: r.err || `gh repo view exited ${r.status} with no repo` };
 }
 
-// repo: --repo > workspace child (manifest) > .issuekit.json > current repo (gh resolves from cwd)
-/** @param {Flags} flags @param {string} [cwd] @returns {string} */
-export function resolveRepo(flags, cwd = process.cwd()) {
+/** @typedef {{ path?: string, dir: string, cfg?: IssuekitConfig } | null} FoundConfig */
+
+/** The `github` block of the project's settings at `cwd` (#140), null when none. THROWS naming
+ * the file when the settings or the block are broken. `config`: the `.issuekit.json` already
+ * found from `cwd`, passed through so it is read once.
+ * @param {string} cwd @param {FoundConfig} config */
+export function projectGithub(cwd, config) {
+  const real = realOr(cwd);
+  const lookup = (/** @type {string} */ d) => (d === cwd || d === real ? config : findConfig(d));
+  const github = resolveGithubContext(cwd, { config: lookup }).github;
+  assertIdentityCurrent(github); // a token installed for another user is stale (#140 G5)
+  return github;
+}
+
+/** The ISSUES repo: --repo > the settings' `github.issuesRepo` > `resolveCodeRepo`'s order.
+ * `config`: the `.issuekit.json` the caller already found from `cwd` (omitted: found here).
+ * @param {Flags} flags @param {string} [cwd] @param {FoundConfig} [config] @returns {string} */
+export function resolveRepo(flags, cwd = process.cwd(), config) {
   const flagRepo = str(flags.repo);
   if (flagRepo) return flagRepo;
-  const repo = configuredRepo(cwd, findConfig(cwd));
+  const c = config === undefined ? findConfig(cwd) : config;
+  findWorkspace(cwd); // a broken manifest fails here with the message it always had
+  return projectGithub(cwd, c)?.issuesRepo ?? resolveCodeRepo(flags, cwd, c);
+}
+
+/** THE folder a code action at `cwd` works in (every verb's code folder comes from here, and
+ * `enterCodeFolder` moves into it): the only child (`onlyChild`) when `cwd` is in a workspace with
+ * exactly one child repo and in no child (the parent or a notes folder of it), else `cwd` itself.
+ * THROWS on a broken manifest, and when the only child fails `childFolderProblem`: no fallback to
+ * the parent or to git's climb. The path returned is the manifest's, never the link's target.
+ * @param {string} cwd @returns {string} */
+export function codeFolder(cwd) {
+  const ws = findWorkspace(cwd);
+  if (!ws || repoFor(ws, cwd)) return cwd;
+  const child = onlyChild(ws);
+  if (!child) return cwd;
+  const problem = childFolderProblem(ws, child);
+  if (problem)
+    throw new Error(
+      `workspace manifest ${ws.file} lists one child, "${child.path}" (${child.dir}), and ${problem}. ` +
+        `The verb stops: fix that entry's "path" or clone the repo there, or run the verb inside the repo.`,
+    );
+  return child.dir;
+}
+
+// code repo: --repo (as `flagRepos` allows) > workspace child (manifest) > .issuekit.json > current
+// repo (gh in cwd); never `github.issuesRepo` — pull requests, branches and CI live in the code
+// repo. At the parent of a one-child workspace: the answer inside that child (`codeFolder`).
+/** @param {Flags} flags @param {string} [cwd] @param {FoundConfig} [config] @returns {string} */
+export function resolveCodeRepo(flags, cwd = process.cwd(), config) {
+  const flagRepo = str(flags.repo);
+  if (flagRepo) return flagRepos(flagRepo, cwd, config, cliVerb()).code;
+  const dir = codeFolder(cwd);
+  const child = dir === cwd ? undefined : dir; // gh asks there; else in the process cwd, as before
+  const found = child || config === undefined ? findConfig(dir) : config;
+  const repo = configuredRepo(dir, found);
   if (repo) return repo;
-  const here = folderRepo();
+  const here = folderRepo(child);
   if (here.repo) return here.repo;
   throw new Error(
     "No repo. Pass --repo owner/name, run `issuekit init`, or run inside a GitHub repo.",
+  );
+}
+
+/** The repos one verb talks to, resolved once (#140): `issues` for every issue read, `code` for
+ * refs, pull requests, checks and merges, `form` how this project's text cites an issue. With no
+ * `github.issuesRepo` both are `resolveRepo`'s answer, as before; `--repo` is `flagRepos`'s.
+ * @typedef {{ code: string, issues: string, form: import("../../lib/github-context.js").IssueRefForm }} VerbRepos */
+/** `verb`: the verb as typed (`cliVerb`), which `flagRepos` judges `--repo` for.
+ * @param {Flags} flags @param {string} [cwd] @param {string} [verb] @returns {VerbRepos} */
+export function verbRepos(flags, cwd = process.cwd(), verb = cliVerb()) {
+  const flagRepo = str(flags.repo);
+  if (flagRepo) return flagRepos(flagRepo, cwd, findConfig(cwd), verb);
+  const config = findConfig(cwd);
+  const issues = resolveRepo(flags, cwd, config);
+  const github = projectGithub(cwd, config);
+  const code = github?.issuesRepo ? resolveCodeRepo(flags, cwd, config) : issues;
+  return { code, issues, form: issueRefForm({ codeRepo: code, github }) };
+}
+
+/** The verbs that write to the code side or bind an issue to code (#140). */
+export const CODE_VERBS = new Set(["commit", "pr", "branch", "push-check", "promote", "deploy-check", "cleanup", "worktree"]); // prettier-ignore
+
+/** The verb this process runs, as typed: `commit`, `pr`, `pr merge`, `branch sync`… ("" when none).
+ * @param {string[]} [argv] the words after the script @returns {string} */
+export function cliVerb(argv = process.argv.slice(2)) {
+  const [verb = "", sub = ""] = argv;
+  return (verb === "pr" || verb === "branch") && /^[a-z]/.test(sub) ? `${verb} ${sub}` : verb;
+}
+
+/** THE one rule of what `--repo X` may move (#140); `verbRepos` and `resolveCodeRepo` both ask it.
+ * One-repo project (no `github.issuesRepo`, or it is the code repo): X is both repos, `hash`, as
+ * before. Two-repo project: for a verb outside `CODE_VERBS` X is the issues repo only (the code
+ * repo and the `words` form stay); a code verb accepts only X = the code repo it uses anyway, and
+ * any other X THROWS, before the verb runs git or writes anything.
+ * @param {string} flagRepo @param {string} cwd @param {FoundConfig | undefined} config
+ * @param {string} verb @returns {VerbRepos} */
+export function flagRepos(flagRepo, cwd, config, verb) {
+  const c = config === undefined ? findConfig(cwd) : config;
+  const github = projectGithub(cwd, c);
+  const issuesRepo = github?.issuesRepo;
+  /** @type {VerbRepos} */
+  const asBefore = { code: flagRepo, issues: flagRepo, form: "hash" };
+  if (!issuesRepo) return asBefore;
+  const where = `this project keeps issues in ${issuesRepo} and code in`;
+  /** @type {string} */ let code;
+  try {
+    code = resolveCodeRepo({}, cwd, c);
+  } catch (e) {
+    throw new Error(`${where} a repo that could not be read (${e instanceof Error ? e.message : String(e)}), so --repo ${flagRepo} cannot be checked; run inside the code repo without --repo.`, { cause: e }); // prettier-ignore
+  }
+  if (!issuesRepoDiffers({ codeRepo: code, issuesRepo })) return asBefore;
+  const form = issueRefForm({ codeRepo: code, github });
+  if (!CODE_VERBS.has(verb.split(" ")[0] ?? "")) return { code, issues: flagRepo, form };
+  if (!issuesRepoDiffers({ codeRepo: code, issuesRepo: flagRepo }))
+    return { code, issues: issuesRepo, form };
+  throw new Error(
+    `${where} ${code}; --repo cannot move a ${verb || "code action"}; drop the flag.`,
   );
 }
 
@@ -270,12 +379,26 @@ export function resolveRepo(flags, cwd = process.cwd()) {
 // ignored (`allowFail`), which meant the comment, issue or PR quietly landed under whatever
 // account happened to be logged in — wrong audit trail, possibly wrong permissions, and
 // unrecoverable once posted. A read may proceed with a warning; a write may not.
+/** @typedef {{ path?: string, dir?: string, cfg?: IssuekitConfig } | null} GivenConfig */
+
+/** The `.issuekit.json` `ghUser` to switch to, or undefined. A project whose settings carry a
+ * `github` block (#140) is never switched: the process already carries that user's token
+ * (GH_TOKEN), and the machine's active account stays as it is.
+ * @param {GivenConfig | undefined} config @param {string | undefined} cwd */
+function pinnedUser(config, cwd) {
+  const dir = cwd ?? config?.dir ?? process.cwd();
+  const c = config === undefined ? findConfig(dir) : config;
+  if (projectGithub(dir, c && { ...c, dir: c.dir ?? dir })) return undefined;
+  return c?.cfg?.ghUser;
+}
+
 /** `config`: the config whose `ghUser` counts (null: none); omitted, the one `findConfig()`
- * finds from the process cwd, read only when `flags.user` is not given. `gh`: the gh runner.
+ * finds from `cwd`, read only when `flags.user` is not given. `cwd`: where the project's settings
+ * are looked up (default `config.dir`, else the process cwd). `gh`: the gh runner.
  * @param {Flags} flags
- * @param {{ mutating?: boolean, config?: { cfg?: IssuekitConfig } | null, gh?: typeof gh }} [opts] */
-export function maybeSwitchUser(flags, { mutating = true, config, gh: ghFn = gh } = {}) {
-  const user = str(flags.user) ?? (config === undefined ? findConfig() : config)?.cfg?.ghUser;
+ * @param {{ mutating?: boolean, config?: GivenConfig, gh?: typeof gh, cwd?: string }} [opts] */
+export function maybeSwitchUser(flags, { mutating = true, config, gh: ghFn = gh, cwd } = {}) {
+  const user = str(flags.user) ?? pinnedUser(config, cwd);
   if (!user) return;
   const sw = ghFn(["auth", "switch", "--user", user], { allowFail: true });
   if (sw.status === 0) return;
@@ -289,6 +412,37 @@ export function maybeSwitchUser(flags, { mutating = true, config, gh: ghFn = gh 
     `pinned gh identity "${user}" could not be activated (${sw.err || "gh auth switch failed"}) — ` +
       `a write would land as ${now}. Run \`gh auth login --user ${user}\`, or pass --user explicitly.`,
   );
+}
+
+/** Verbs that never reach GitHub (`fingerprint` hashes the local diff): the binding is still
+ * checked, but no identity is installed for them. */
+export const LOCAL_VERBS = new Set(["fingerprint"]);
+
+/** THE CLI's entry step (#140), before any flag decides anything: the project's GitHub binding at
+ * `cwd` is read (a broken manifest, settings file or block THROWS, whatever `--repo` says); with a
+ * block, `--user` other than its user is refused and an equal one dropped (no `gh auth switch`);
+ * then, unless `verb` is local, `env` is made to carry that user's token when its marker is absent
+ * or names another user (a shell the project server did not start), and a stale one is removed
+ * when there is no block. A failed token lookup throws its message. `run`: the gh runner.
+ * @param {string} verb @param {Flags} flags
+ * @param {{ cwd?: string, env?: Record<string, string | undefined>, run?: import("../core/gh-token.js").GhRun }} [opts] */
+export function enterProjectIdentity(
+  verb,
+  flags,
+  { cwd = process.cwd(), env = process.env, run: ghRun } = {},
+) {
+  // prettier-ignore
+  const ctx = resolveGithubContext(cwd, { config: () => null });
+  const github = ctx.github;
+  const flagUser = str(flags.user);
+  if (github && flagUser !== undefined) {
+    if (flagUser !== github.user)
+      throw new Error(`this project's GitHub user is \`${github.user}\`; --user cannot change it; drop the flag`); // prettier-ignore
+    delete flags.user;
+  }
+  if (LOCAL_VERBS.has(verb) || installedUser(env) === github?.user) return;
+  const projectDir = ctx.settingsDir ?? cwd;
+  applyProjectGithubIdentity({ projectDir, env, readSettings: () => github, ...(ghRun ? { run: ghRun } : {}) }); // prettier-ignore
 }
 
 /** The path `tmpFile` writes for `name` (known before anything is written). @param {string} name */

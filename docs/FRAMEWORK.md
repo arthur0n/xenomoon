@@ -21,10 +21,21 @@ upstream's product, NOT ours: we fetch only curated, domain-agnostic improvement
 Our brand is **XenomoonForge**: bronze/lunar identity, ringed-planet emblem, Moon-Gold
 palette. Never reintroduce upstream's green alien identity.
 
+## Direction — read this before changing the install model
+
+Three levels: the **framework** (one install per machine, fixed in one place), the **domain** (a
+kind of product: it changes how the framework works for that product and holds the lessons true
+for anyone building it) and the **project** (one client's work; its lessons never leave it). A
+lesson moves up one level only when it is no longer about the client and the owner approved it.
+
+The section below describes **today**: one install per domain. The target is one install that
+serves several domains. `plugin/docs/process/direction.md` lists Today and Target apart, and the
+rule for a thing that stands in the way: report it and propose one issue, never work around it.
+
 ## Core model — trunk, clones, domains, one plugin tree
 
 - **This repo is the trunk.** It is never bound to a project directly.
-- **One install per domain** (`<domain>-xm`, e.g. `webapp-xm`). An install is a full framework
+- **One install per domain, today** (`<domain>-xm`, e.g. `webapp-xm`). An install is a full framework
   checkout that holds **many projects**: its gitignored `.xenomoon.json` carries the `projects` map
   (name → dir, port), the baked `domainDescriptor` and the worker config. Each project is added with
   `npm run install-project -- <dir>` and started from the hub (`npm run hub`), one page that lists every project with its state, starts and stops each one, and shows the address of each project that is on, with an Open button that reuses the browser tab named after the project.

@@ -265,6 +265,10 @@ session in the project does not pass through it — there, the same discipline i
 - **Promote deliberately.** A project-local capability that proves broadly useful → file
   `mcp__ui__promote` (`{ kind, name, reason }`) — the tool IS the record; you never move
   files; the human approves. Default to keeping things local.
+- **A block on the direction becomes an issue.** `plugin/docs/process/direction.md` holds where
+  the framework is going (framework, domain, project). When the code or a document stands in the
+  way of its Target, do not work around it: report it and propose one framework issue to the
+  human, who approves before it is opened.
 
 ## Reporting
 

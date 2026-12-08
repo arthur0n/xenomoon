@@ -12,7 +12,7 @@ Two ideas anchor it:
 
 1. **Per-project, deterministic install.** You `install --domain <name>` into a project. The
    choice is written to a committed lock (`.xenomoon-project.json`) and read literally — no agent
-   inference, no "what are you building?" prompt. One install per domain holds many projects; each project is **independent**
+   inference, no "what are you building?" prompt. Today one install per domain holds many projects (the target, one install per machine, is in `docs/FRAMEWORK.md`, section Direction); each project is **independent**
    and the framework **learns that project**. Works on existing (non-greenfield) projects, additively.
 
 2. **Packages are portable.** A domain package is an **agentskills.io `SKILL.md` / `SOUL.md`

@@ -7,6 +7,8 @@ Every finding, fix, or learning answers ONE question before it lands anywhere:
 Each scope has exactly ONE landing path. Routing a finding down the wrong path is how
 learnings die in ledgers and spine hacks leak into domains — when unsure, ask the human.
 
+What each level is, and where the three are going: `plugin/docs/process/direction.md`.
+
 ## The three paths
 
 **FRAMEWORK** — a defect or gap in the spine itself: a hook, the orchestrator machinery,
@@ -27,8 +29,10 @@ hides it from every other domain.
 **DOMAIN** — a missing or wrong capability of the active domain: a technique worth a
 skill, a verdict/finding worth a library record, an agent-prompt gap in the pack.
 → Drafted project-local (`.claude/skills/<name>/`, `.claude/library/<kind>/<slug>.md`),
-filed on the **promotions board**, and — on human approval — lands in
-`domains/<name>/plugin/{skills,library}/`. Optionally contributed upstream as a PR.
+filed on the **promotions board**, and — on human approval — is moved into the install's
+`plugin/{skills,library}/`. That is where the code puts it today; it does not reach the pack in
+`domains/<name>/plugin/` or the framework repo. The target (the pack, then a pull request) is in
+`plugin/docs/process/direction.md`.
 A newly promoted capability loads on the **next session** (the plugin roster is read at
 session start — that session restart is cheap and by design; only a domain/project switch
 needs a server restart).

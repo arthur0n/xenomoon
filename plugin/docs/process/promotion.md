@@ -2,8 +2,8 @@
 
 A new capability (a **skill**, **agent**, **tool**, or **library record**) starts
 **project-local** in the bound project — `<project>/.claude/{skills,agents,library}/…` or
-`<project>/tools/…` — and is usable immediately. It is **promoted** into this plugin, the ONE
-capability tree that ships to every install, only when it clears the gate below.
+`<project>/tools/…` — and is usable immediately. It is **promoted** into the `plugin/` tree of
+the install that holds the project, and only into that install, when it clears the gate below.
 **Default: stay local.** Promote deliberately, so the framework stays lean and doesn't bloat.
 
 ## Rubric — promote only if all four hold
@@ -31,7 +31,8 @@ a domain learning, never a spine fix and never a project fact. See
 3. **On approval**, the human runs in the forge:
    `npm run promote -- --pending` (or `npm run promote -- <skills|agents|tools|library> <name>`).
    The file move is `promoteOne` in `ui/server/features/promotions/promote-run.js`: the capability
-   moves into `plugin/<kind>/` and re-materializes to every install.
+   moves into `plugin/<kind>/` of that install. It stays in that install: no step carries it to
+   another install or to the framework repo (see `plugin/docs/process/direction.md`, Today).
 4. **Fails the rubric** → stays local.
 
 ## The contamination gate

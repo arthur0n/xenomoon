@@ -1,5 +1,9 @@
 # verdicts — log
 
+## 2026-12-08
+
+- **Update** one-install-per-domain-projects-as-profiles — Still what the code does; the target is one install per machine (three-levels-framework-domain-project)
+
 ## 2026-11-17
 
 - **Update** project-tab-is-an-iframe-with-status — The owner decided a click opens the project's own page in a new browser tab: no iframe.

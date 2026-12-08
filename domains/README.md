@@ -13,7 +13,7 @@ fork pulls only domain-agnostic improvements (curated), so the engine payload ne
 
 ## Picking the domain (install-time only)
 
-A domain is chosen **once per install** (one framework install per domain; it then holds many
+Today a domain is chosen **once per install** (one framework install per domain; it then holds many
 projects of that domain, and a project of another domain needs that domain's install) —
 `install-project --domain <name>`
 (`ui/server/cli/install-capabilities.js`) copies the pack into `plugin/` and bakes its descriptor into

@@ -23,7 +23,7 @@ Godot stays the exclusive product of the upstream we forked from — it is **not
 ## How it's put together
 
 - **This repo is the trunk.** It is never bound to a project directly.
-- **One install per domain** (named `<domain>-xm`, e.g. `webapp-xm`). An install is a full framework checkout that holds **many projects**: the `projects` map in its gitignored `.xenomoon.json` lists each one (name → folder, port).
+- **One install per domain, today** (named `<domain>-xm`, e.g. `webapp-xm`). The target is one install per machine that serves several domains: `plugin/docs/process/direction.md`. An install is a full framework checkout that holds **many projects**: the `projects` map in its gitignored `.xenomoon.json` lists each one (name → folder, port).
 - **Domains are install-time pickers only.** Installing copies the chosen pack's agents and skills into `plugin/` and bakes the descriptor into `.xenomoon.json`. Nothing under `domains/` is read at runtime.
 - **At runtime there is exactly ONE capability tree: `plugin/`.** Every session loads it.
 - **Your project stays pure.** The framework reads it in place; project-side state is confined to `<project>/.xenomoon/` plus project-owned capabilities in `<project>/.claude/`.
@@ -32,7 +32,7 @@ Godot stays the exclusive product of the upstream we forked from — it is **not
 xenomoon/                      ← the INSTALL (fork/clone; your projects of that domain are added to it)
 ├── plugin/                    ← the framework's ONE plugin tree: loaded into EVERY session
 │   ├── skills/  agents/  hooks/                 (capabilities, safety gates)
-│   └── docs/process/          (updates-routing.md · repo-boundary.md · promotion.md · project-github.md)
+│   └── docs/process/          (direction.md · updates-routing.md · repo-boundary.md · promotion.md · project-github.md)
 ├── domains/<name>/            ← install-time PICKER packs (webapp, expoapp) — never loaded at runtime
 │   ├── domain.json  orchestrator.md
 │   └── plugin/                ← the pack's capabilities, COPIED into plugin/ on install
@@ -40,7 +40,7 @@ xenomoon/                      ← the INSTALL (fork/clone; your projects of tha
 └── docs/  scripts/            ← repo meta
 ```
 
-Your project stays a separate repo and hosts none of this — see `plugin/docs/process/repo-boundary.md`. How learnings route between framework, domain, and project: `plugin/docs/process/updates-routing.md`.
+Your project stays a separate repo and hosts none of this — see `plugin/docs/process/repo-boundary.md`. How learnings route between framework, domain, and project: `plugin/docs/process/updates-routing.md`. Where the three levels are going: `plugin/docs/process/direction.md`.
 
 ## Quick start — from a machine with NOTHING
 

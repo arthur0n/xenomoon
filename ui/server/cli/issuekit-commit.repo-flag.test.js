@@ -172,7 +172,7 @@ test("commit --repo <code repo>: accepted; `(issue 5)` in the code history, the 
   assert.equal(r.status, 0, r.err);
   assert.equal(r.commits, 1);
   assert.equal(r.subject, "fix: a thing (issue 5)");
-  assert.deepEqual(r.keys, ["<issues>: issue comment 5", "<issues>: issue edit 5", "<issues>: issue view 5", "none: repo view"]); // prettier-ignore
+  assert.deepEqual(r.keys, ["<issues>: issue comment 5", "<issues>: issue edit 5", "<issues>: issue view 5", "<issues>: label list", "none: repo view"]); // prettier-ignore
 });
 
 test("pr --repo <code repo>: accepted; the issue is read in the issues repo, the PR opened in the code repo citing `(issue 5)`", async () => {

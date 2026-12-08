@@ -22,7 +22,7 @@ const FAKE_GH = `#!/bin/sh
 printf '%s\\n' "$*" >> "$FAKE_GH_LOG"
 case "$1 $2" in
   "repo view") echo ${CODE} ;;
-  "label list") echo '[]' ;;
+  "label list") echo '[{"name":"committed"},{"name":"fixed-pending-deploy"},{"name":"needs-deploy"}]' ;;
   "issue view") exit 1 ;;
   "api repos/${CODE}") echo true ;;
 esac

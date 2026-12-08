@@ -196,12 +196,15 @@ export function diffLabels(existing, specs) {
  * unreported — the exact two failures this module exists to prevent. */
 const LABEL_PAGE = 500;
 
-/** Every label on the repo, by name. THROWS rather than returning an empty map: an inventory we
- * could not read is not an empty repo, and treating it as one would "create" every label, report
- * failures as drift, and still exit 0.
- * @param {string} repo @returns {Map<string, LabelSpec>} */
-function readLabels(repo) {
-  const out = gh(
+/** @typedef {{ labels: Map<string, LabelSpec> | null, err: string, cause?: unknown }} LabelRead */
+
+/** Every label on the repo, by name — the ONE reader (`syncLabels` and `issuekit commit`, #142).
+ * Never throws: `labels` is null and `err` says why when the inventory could not be read (gh failed,
+ * unreadable JSON, not a list, or LABEL_PAGE rows or more). An inventory we could not read is not an
+ * empty repo; each caller decides what that means for it.
+ * @param {string} repo @param {typeof gh} [ghFn] the gh to call (tests pass a fake) @returns {LabelRead} */
+export function listLabels(repo, ghFn = gh) {
+  const out = ghFn(
     [
       "label",
       "list",
@@ -215,26 +218,39 @@ function readLabels(repo) {
     { allowFail: true },
   );
   if (out.status !== 0)
-    throw new Error(
-      `cannot read ${repo}'s labels (${out.err || "gh failed"}) — check \`gh auth status\``,
-    );
+    return {
+      labels: null,
+      err: `cannot read ${repo}'s labels (${out.err || "gh failed"}) — check \`gh auth status\``,
+    };
   /** @type {unknown} */
   let parsed;
   try {
     parsed = JSON.parse(out.out || "[]");
   } catch (e) {
-    throw new Error(`gh returned unreadable label JSON for ${repo}`, { cause: e });
+    return { labels: null, err: `gh returned unreadable label JSON for ${repo}`, cause: e };
   }
-  if (!Array.isArray(parsed)) throw new Error(`gh returned a non-list of labels for ${repo}`);
+  if (!Array.isArray(parsed))
+    return { labels: null, err: `gh returned a non-list of labels for ${repo}` };
   if (parsed.length >= LABEL_PAGE)
-    throw new Error(
-      `${repo} has at least ${LABEL_PAGE} labels — this tool would not see the rest, so it refuses to ` +
+    return {
+      labels: null,
+      err:
+        `${repo} has at least ${LABEL_PAGE} labels — this tool would not see the rest, so it refuses to ` +
         "decide what is missing. Prune the label set, or raise LABEL_PAGE with pagination.",
-    );
+    };
   /** @type {Map<string, LabelSpec>} */
   const map = new Map();
   for (const row of /** @type {LabelSpec[]} */ (parsed)) if (row?.name) map.set(row.name, row);
-  return map;
+  return { labels: map, err: "" };
+}
+
+/** `listLabels`, THROWING when the inventory could not be read: `syncLabels` must not treat an
+ * unread inventory as an empty repo — it would "create" every label, report failures as drift, and
+ * still exit 0. @param {string} repo @returns {Map<string, LabelSpec>} */
+function readLabels(repo) {
+  const r = listLabels(repo);
+  if (!r.labels) throw new Error(r.err, { cause: r.cause });
+  return r.labels;
 }
 
 /** Print a label report the way `init` and `labels-init` both want it, and say whether the repo

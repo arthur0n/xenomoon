@@ -42,7 +42,7 @@ mkdirSync(path.join(ROOT, "home"));
 writeFileSync(
   path.join(ROOT, "bin", "gh"),
   `#!/bin/sh\nprintf '%s\\n' "$*" | tr '\\n' ' ' | sed 's/ $//' >> "$FAKE_GH_LOG"; echo >> "$FAKE_GH_LOG"\ncase "$*" in\n` +
-    `  "label list "*) echo '[]' ;;\n` +
+    `  "label list "*) echo '[{"name":"committed"},{"name":"fixed-pending-deploy"},{"name":"needs-deploy"}]' ;;\n` +
     `  "search issues "*) echo '[{"number":5,"title":"hit","state":"OPEN","url":"u","labels":[]}]' ;;\n` +
     `  "issue view 5 -R ${ISSUES} "*) echo '${ISSUE("Tracker title", "OPEN", "tracker-label")}' ;;\n` +
     `  "issue view 5 -R ${CODE} "*) echo '${ISSUE("Code title", "CLOSED", "code-label")}' ;;\n` +
@@ -187,7 +187,7 @@ const ROWS = [
   { name: "promote", args: ["promote"], develop: true, expect: [VIEW, `${API}/compare/main...develop`, `${API}/merges`] }, // prettier-ignore
   { name: "deploy-check", args: ["deploy-check", "--workflow", "deploy.yml", "--branch", "main"], expect: [`${API}/commits/main`, "code: run list"] }, // prettier-ignore
   { name: "push-check", args: ["push-check"], prep: cited, expect: [VIEW, "code: pr list", "code: run list"] }, // prettier-ignore
-  { name: "commit", args: ["commit", "5", "-m", "fix: a thing", "--force", "--reason", "test run"], prep: staged, expect: [VIEW, "issues: issue comment 5", "issues: issue edit 5", "none: repo view"] }, // prettier-ignore
+  { name: "commit", args: ["commit", "5", "-m", "fix: a thing", "--force", "--reason", "test run"], prep: staged, expect: [VIEW, "issues: issue comment 5", "issues: issue edit 5", "issues: label list", "none: repo view"] }, // prettier-ignore
   { name: "fingerprint", args: ["fingerprint"], expect: [] },
 ];
 /** Not driven: `framework-fix` works on the framework checkout this script lives in, never on the

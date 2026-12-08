@@ -17,6 +17,7 @@ import { foreignIssueRefWhy } from "../../lib/shell-read.cmd.js";
 import { checkCommitIdentity } from "../../lib/git-identity.js";
 import { readGitFacts } from "../../lib/git-identity.facts.js";
 import { commitPlan } from "./issuekit-commit.split.js";
+import { listLabels } from "./issuekit-labels.js";
 import { frameworkPluginDir } from "../core/project-domain.js";
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
@@ -339,6 +340,40 @@ function commitSteps(steps, num, form, cwd, checkIdentity) {
   }
 }
 
+/** The deploy-gate labels the commit stage sets, and the one it removes. */
+const ADD_LABELS = ["committed", "fixed-pending-deploy"];
+const REMOVE_LABELS = ["needs-deploy"];
+/**
+ * Set the deploy-gate labels on issue `num` in `repo`, only those the repo has (#142): gh refuses
+ * the whole edit when one named label is missing. The repo's labels are read once (`listLabels`, the one
+ * reader); when they cannot be read the edit names all three, as before. When the repo has neither add-label there
+ * is no edit. Returns the line to print: what was set, what the repo lacks.
+ * @param {string} repo @param {string} num @param {string} name the issue as messages name it
+ * @param {typeof gh} ghFn @returns {string}
+ */
+export function stampLabels(repo, num, name, ghFn) {
+  const have = listLabels(repo, ghFn).labels;
+  const has = (/** @type {string} */ l) => !have || have.has(l);
+  const add = ADD_LABELS.filter(has);
+  const remove = REMOVE_LABELS.filter(has);
+  const missing = [...ADD_LABELS, ...REMOVE_LABELS].filter((l) => !has(l));
+  if (add.length) {
+    const flags = [...add.flatMap((l) => ["--add-label", l]), ...remove.flatMap((l) => ["--remove-label", l])]; // prettier-ignore
+    const r = ghFn(["issue", "edit", String(num), "-R", repo, ...flags], { allowFail: true });
+    if (r.status !== 0)
+      return (
+        `  ${name}: LABELS NOT SET (${r.err || "gh failed"}) — the deploy workflow closes on\n` +
+        "  fixed-pending-deploy, so set it by hand or this fix stays open after it ships."
+      );
+  }
+  const set = add.length ? add.join(" + ") : "no label set";
+  const lacks = missing.length ? ` (${repo} has no ${missing.join(", ")} label)` : "";
+  const deploy = missing.includes("fixed-pending-deploy")
+    ? " — without fixed-pending-deploy the deploy workflow does not close this issue; close it by hand once it ships"
+    : "";
+  return `  ${name}: ${set}${lacks}${deploy}`;
+}
+
 /**
  * `issuekit commit <#N> -m "<message>"` — commit the staged fix for an issue, split into up to
  * three commits (code, tests, docs/chore; #138), then reconcile its deploy-gate labels once. Never
@@ -397,29 +432,8 @@ export function cmdCommit(num, flags, deps = {}) {
 
   // Bookkeeping, in the same call as the act it records. This used to be a separate model step, and
   // skipping it left merged fixes open forever (the deploy workflow closes on `fixed-pending-deploy`).
-  const labelled = ghFn(
-    [
-      "issue",
-      "edit",
-      String(num),
-      "-R",
-      repo,
-      "--add-label",
-      "committed",
-      "--add-label",
-      "fixed-pending-deploy",
-      "--remove-label",
-      "needs-deploy",
-    ],
-    { allowFail: true },
-  );
+  const labelled = stampLabels(repo, num, issueName(num, form), ghFn);
   noteFolder(cwd);
-  const name = issueName(num, form);
-  if (labelled.status === 0) console.log(`  ${name}: committed + fixed-pending-deploy`);
-  else
-    console.log(
-      `  ${name}: LABELS NOT SET (${labelled.err || "gh failed"}) — the deploy workflow closes on\n` +
-        "  fixed-pending-deploy, so set it by hand or this fix stays open after it ships.",
-    );
+  console.log(labelled);
   console.log("  not pushed — publishing is the push stage's.");
 }

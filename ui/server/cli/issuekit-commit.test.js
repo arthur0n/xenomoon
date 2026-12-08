@@ -25,7 +25,8 @@ function fakeGh() {
   /** @param {string[]} args @returns {RunResult} */
   const gh = (args) => {
     calls.push(args);
-    return { status: 0, out: "", err: "" };
+    const labels = ["committed", "fixed-pending-deploy", "needs-deploy"].map((name) => ({ name }));
+    return { status: 0, out: args[0] === "label" ? JSON.stringify(labels) : "", err: "" };
   };
   return { gh, calls };
 }

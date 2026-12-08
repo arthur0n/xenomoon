@@ -7,6 +7,7 @@ import {
   printLabelReport,
   PIPELINE_LABELS,
   ISSUEKIT_LABELS,
+  listLabels,
 } from "./issuekit-labels.js";
 
 /** @param {[string, string, string][]} rows */
@@ -165,4 +166,23 @@ test("printLabelReport says NOT ok when anything blocking is present", () => {
   } finally {
     console.log = log;
   }
+});
+
+test("listLabels: one gh call; a read is a map by name, an unread inventory is null with the reason, never a throw", () => {
+  /** @type {string[][]} */
+  const calls = [];
+  /** @param {{ status: number, out: string, err: string }} answer */
+  const ghOf = (answer) => (/** @type {string[]} */ args) => (calls.push(args), answer);
+  const ok = listLabels("o/r", ghOf({ status: 0, out: '[{"name":"a","color":"c","description":"d"}]', err: "" })); // prettier-ignore
+  assert.deepEqual(calls, [["label", "list", "-R", "o/r", "--limit", "500", "--json", "name,color,description"]]); // prettier-ignore
+  assert.deepEqual([...(ok.labels ?? new Map()).keys()], ["a"]);
+  assert.equal(ok.err, "");
+  const failed = listLabels("o/r", ghOf({ status: 1, out: "", err: "boom" }));
+  assert.deepEqual(failed, { labels: null, err: "cannot read o/r's labels (boom) — check `gh auth status`" }); // prettier-ignore
+  const many = listLabels("o/r", ghOf({ status: 0, out: JSON.stringify(Array.from({ length: 500 }, (_, i) => ({ name: `l${i}` }))), err: "" })); // prettier-ignore
+  assert.equal(many.labels, null);
+  assert.match(many.err, /^o\/r has at least 500 labels/);
+  const bad = listLabels("o/r", ghOf({ status: 0, out: "{", err: "" }));
+  assert.equal(bad.labels, null);
+  assert.ok(bad.cause instanceof SyntaxError);
 });

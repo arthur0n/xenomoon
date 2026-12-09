@@ -13,7 +13,7 @@
 // Two callers: consequential-gate.mjs imports `projectPolicy`, and require-codex-consent.sh runs
 // this file as a CLI — `node project-policy.mjs <policyKey> <cwd>` prints `allow` or `ask`, and
 // prints `ask` on every failure.
-import { readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -26,13 +26,19 @@ const HERE = path.dirname(fileURLToPath(import.meta.url)); // <plugin>/hooks
  * plugin is loaded where it was built — an install route that copies the directory breaks that
  * silently, and a silent break here means the gates stop existing on the one surface they were
  * written for. Same failure the issuekit path hit, same fix.
+ *
+ * The recorded path counts only while it still holds the framework (`ui/lib/project-settings.js`,
+ * the module every hook path needs), the same rule issuekit-path.sh applies with `[ -f ]`: a
+ * framework folder renamed after install left a dead path here, and every hook importing through
+ * it went blind (#146). A dead path falls through to the copy this hook runs from.
  * @returns {string} */
 function frameworkDir() {
   try {
     const recorded = readFileSync(path.join(HERE, "framework-root.generated"), "utf8")
       .split("\n")[0]
       .trim();
-    if (recorded) return recorded;
+    if (recorded && existsSync(path.join(recorded, "ui", "lib", "project-settings.js")))
+      return recorded;
   } catch {
     /* not installed through the CLI yet — fall back to the in-place layout */
   }

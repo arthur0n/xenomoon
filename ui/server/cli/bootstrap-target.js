@@ -1,5 +1,6 @@
-// Which install `xenomoon install` (bootstrap.js) adds a project to (#65): one framework install
-// per domain, and a project is a profile of that install, never a clone of its own. The decision
+// Which framework copy `xenomoon install` (bootstrap.js) adds a project to (#65, #146): one copy
+// per machine serves projects of every domain, and a project is an entry of that copy, never a
+// clone of its own. The decision
 // is pure (`bootstrapTarget`); `describeInstalls` and `describeFolder` are the only file reads,
 // and they feed it. Dependency-free like bootstrap.js: nothing here imports config.js.
 import { lstatSync, readdirSync, statSync } from "node:fs";
@@ -14,7 +15,6 @@ import { projectDomains, readInstallConfig } from "./project-entry.js";
  *   | { kind: "unreadable", code: string }} Folder */
 /** @typedef {{ use: string }
  *   | { create: string, reuse: boolean }
- *   | { ask: "domain", options: string[] }
  *   | { refuse: string[] }} Target */
 
 /** Flags that take a value, as `--flag=value` or `--flag value` (new.js accepts both). */
@@ -50,11 +50,10 @@ export function parseBootstrapArgs(args) {
   return out;
 }
 
-/** The folder a new install of `domain` takes: named after the domain, in the directory
- * bootstrap runs in (the same place today's per-project name was resolved against).
- * @param {string} cwd @param {string} domain @returns {string} */
-export function installFolder(cwd, domain) {
-  return path.resolve(cwd, `${domain}-xm`);
+/** The folder a new framework copy takes: `framework`, in the directory bootstrap runs in.
+ * @param {string} cwd @returns {string} */
+export function installFolder(cwd) {
+  return path.resolve(cwd, "framework");
 }
 
 /** The domain an install holds, or null: the domain of its first `projects` entry (an entry
@@ -67,14 +66,14 @@ export function heldDomain(cfg) {
   return has ? (projectDomains(cfg)[0] ?? null) : null;
 }
 
-/** Each registered install with its held domain (heldDomain). A dir that is gone or no longer an
- * install has domain null, and so does a half-finished one (no project entry yet).
+/** Each registered dir that is still an install, with its held domain (heldDomain; null for a
+ * half-finished one with no project entry yet). A dir that is gone or no longer an install is left
+ * out: it is not a copy a project can join.
  * @param {string[]} dirs @returns {KnownInstall[]} */
 export function describeInstalls(dirs) {
-  return dirs.map((dir) => ({
-    dir,
-    domain: isInstallDir(dir) ? heldDomain(readInstallConfig(dir)) : null,
-  }));
+  return dirs
+    .filter((dir) => isInstallDir(dir))
+    .map((dir) => ({ dir, domain: heldDomain(readInstallConfig(dir)) }));
 }
 
 /** What `dir` holds. Never throws: anything that is not a directory (a regular file, a socket…)
@@ -104,24 +103,21 @@ function codeOf(err) {
 }
 
 /** @param {KnownInstall[]} list @returns {string[]} */
-const listed = (list) => list.map((i) => `  ${i.dir}  (${i.domain})`);
+const listed = (list) => list.map((i) => `  ${i.dir}  (${i.domain ?? "no project yet"})`);
 
-/** A new install of `domain` at `dir`, given what `dir` holds today.
- * @param {string} domain @param {string} dir @param {Folder} folder @returns {Target} */
-function createAt(domain, dir, folder) {
+/** A new framework copy at `dir`, given what `dir` holds today: an install already there (of any
+ * domain) is reused, never cloned over.
+ * @param {string} dir @param {Folder} folder @returns {Target} */
+function createAt(dir, folder) {
   if (folder.kind === "absent" || folder.kind === "empty") return { create: dir, reuse: false };
-  if (folder.kind === "install" && (folder.domain === null || folder.domain === domain)) {
-    return { create: dir, reuse: true };
-  }
+  if (folder.kind === "install") return { create: dir, reuse: true };
   const what =
-    folder.kind === "install"
-      ? `is an install of the "${folder.domain}" domain`
-      : folder.kind === "unreadable"
-        ? `cannot be read (${folder.code})`
-        : "is not empty and not a xenomoon install";
+    folder.kind === "unreadable"
+      ? `cannot be read (${folder.code})`
+      : "is not empty and not a xenomoon install";
   return {
     refuse: [
-      `✗ ${dir} ${what}; a new "${domain}" install would go there.`,
+      `✗ ${dir} ${what}; a new framework copy would go there.`,
       `  Move that folder, or run from another directory.`,
     ],
   };
@@ -130,62 +126,50 @@ function createAt(domain, dir, folder) {
 /**
  * @typedef {object} TargetInput
  * @property {string | null} domain    the chosen domain (canonical), null when none was given
- * @property {KnownInstall[]} installs every registered install with its installed domain
+ * @property {KnownInstall[]} installs every registered framework copy (describeInstalls)
  * @property {string} project          the project dir (for the messages)
- * @property {string} folder           where a new install of `domain` would go (installFolder)
+ * @property {string} folder           where a new copy would go (installFolder)
  * @property {() => Folder} existing   what that folder holds today — called only when no
- *   registered install decides it, so an irrelevant folder is never read
+ *   registered copy decides it, so an irrelevant folder is never read
  * @property {string[]} [known]        the domains this package ships; empty = do not check
- * @property {boolean} [interactive]   a terminal can answer: ask the domain instead of refusing
+ * @property {boolean} [interactive]   a terminal can answer install-project's domain question
  */
 
-/** Decide: add the project to the registered install of the domain, create that domain's one
- * install, or refuse. Never two installs of one domain picked by guess, never a clone over a
+/** Decide, whatever the domain: one registered copy → add the project to it; none → create the
+ * one copy; several → refuse and list them. Never a copy picked by guess, never a clone over a
  * folder that is something else.
  * @param {TargetInput} input @returns {Target} */
 export function bootstrapTarget(input) {
   const { domain, installs, project, folder, existing, known = [], interactive = false } = input;
-  const withDomain = installs.filter((i) => i.domain !== null);
-  if (!domain) {
-    const [only] = withDomain;
-    if (only && withDomain.length === 1) return { use: only.dir };
-    if (interactive) return { ask: "domain", options: known };
+  const [only] = installs;
+  if (only && installs.length === 1) return { use: only.dir };
+  if (installs.length > 1) {
     return {
       refuse: [
-        withDomain.length === 0
-          ? `✗ no domain given and no install registered on this machine; the new install is named after its domain.`
-          : `✗ no domain given and ${withDomain.length} installs are registered:`,
-        ...listed(withDomain),
+        `✗ ${installs.length} framework copies are registered on this machine; one is expected:`,
+        ...listed(installs),
+        `  Say which: xenomoon install ${project} --install=<path>`,
+      ],
+    };
+  }
+  if (domain && known.length > 0 && !known.includes(domain)) {
+    return { refuse: [`✗ unknown domain "${domain}" (available: ${known.join(", ")}).`] };
+  }
+  if (!domain && !interactive) {
+    // install-project would stop on the missing domain after the clone; stop before it.
+    return {
+      refuse: [
+        `✗ no domain given and no terminal to ask it; the new project needs one.`,
         `  Pass --domain=<name>${known.length ? ` (available: ${known.join(", ")})` : ""}, e.g. xenomoon install ${project} --domain=${known[0] ?? "webapp"}`,
       ],
     };
   }
-  const matches = withDomain.filter((i) => i.domain === domain);
-  const [match] = matches;
-  if (match && matches.length === 1) return { use: match.dir };
-  if (matches.length > 1) {
-    return {
-      refuse: [
-        `✗ ${matches.length} registered installs have the "${domain}" domain; one install per domain is expected:`,
-        ...listed(matches),
-        `  Say which: xenomoon install ${project} --install=<path> --domain=${domain}`,
-      ],
-    };
-  }
-  if (known.length > 0 && !known.includes(domain)) {
-    return { refuse: [`✗ unknown domain "${domain}" (available: ${known.join(", ")}).`] };
-  }
-  return createAt(domain, folder, existing());
+  return createAt(folder, existing());
 }
 
-/** The install named explicitly (--install=<path> or XENOMOON_INSTALL), or a refusal.
- * @param {string} dir @param {Folder} folder @param {string | null} domain @returns {Target} */
-export function explicitTarget(dir, folder, domain) {
+/** The copy named explicitly (--install=<path> or XENOMOON_INSTALL), for any domain, or a refusal.
+ * @param {string} dir @param {Folder} folder @returns {Target} */
+export function explicitTarget(dir, folder) {
   if (folder.kind !== "install") return { refuse: [`✗ not a xenomoon install: ${dir}`] };
-  if (domain && folder.domain && folder.domain !== domain) {
-    return {
-      refuse: [`✗ ${dir} has the "${folder.domain}" domain installed, not "${domain}".`],
-    };
-  }
   return { use: dir };
 }

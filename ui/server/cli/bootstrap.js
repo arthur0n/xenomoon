@@ -5,14 +5,13 @@
 //   cd workspace/
 //   npx github:arthur0n/xenomoon [<project>] [--domain=<name>] [--name=…] [--port=…]
 //
-// One framework install per domain; a project is a profile of that install (#65). So it first
-// asks for your project folder (unless given), then decides with bootstrap-target.js: when an
-// install of the domain is registered on this machine it adds the project to THAT install (no
-// clone); when none is, it clones ONE install named `<domain>-xm` in the current directory,
-// installs deps, links the `xenomoon` CLI; then it hands off to the install questionnaire
-// (port → integrations → /onboard). --install=<path> (or XENOMOON_INSTALL) names the install to
-// use. With no --domain and no single registered install to fall back on, a terminal is asked
-// for the domain (new.js's picklist) and the answer is forwarded so install-project does not ask.
+// One framework copy per machine serves projects of every domain; a project is an entry of that
+// copy (#65, #146). So it first asks for your project folder (unless given), then decides with
+// bootstrap-target.js, whatever the domain: when one copy is registered on this machine it adds
+// the project to THAT copy (no clone); when none is, it clones ONE copy named `framework` in the
+// current directory, installs deps, links the `xenomoon` CLI; when several are, it stops and
+// lists them. Then it hands off to the install questionnaire (domain → port → integrations →
+// /onboard). --install=<path> (or XENOMOON_INSTALL) names the copy to use, for any domain.
 // Deliberately dependency-free and config.js-free (nothing is bound yet).
 import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { execFileSync, execSync } from "node:child_process";
@@ -21,7 +20,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { foreignBins, conflictReport } from "./link-conflicts.js";
 import { readRegistry } from "./install-registry.js";
-import { pickList } from "./picklist.js";
 import { availableDomains, resolvePackDir } from "../core/domain-resolver.js";
 import {
   bootstrapTarget,
@@ -31,7 +29,6 @@ import {
   installFolder,
   parseBootstrapArgs,
 } from "./bootstrap-target.js";
-import { domainPickItems } from "./domain-pick-rows.js";
 
 const REPO = "https://github.com/arthur0n/xenomoon.git";
 const TARBALL = "https://codeload.github.com/arthur0n/xenomoon/tar.gz/refs/heads/main";
@@ -66,10 +63,10 @@ const OWN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."
 
 console.log(`Xenomoon — domain-focused agent framework (fork of Xenodot Forge)
 
-One framework install per domain, INSIDE the current directory
+One framework copy serves every domain; a new one goes INSIDE the current directory
 (${cwd}).
-A project is added to its domain's install; your project is never modified (one .gitignore
-line only); the install holds everything it learns about your projects.
+A project is added to that copy; your project is never modified (one .gitignore line only);
+the copy holds everything it learns about your projects.
 `);
 
 // 1. The project — you say where it is. Relative answers resolve INSIDE this directory.
@@ -88,8 +85,8 @@ if (!existsSync(project)) {
   process.exit(1);
 }
 
-// 2. The install — the domain's registered one, else ONE new install named after the domain.
-//    The domain is compared under the pack's current name, as install-project stores it.
+// 2. The copy — the one registered, whatever the domain, else ONE new copy named `framework`.
+//    A given domain is compared under the pack's current name, as install-project stores it.
 const known = availableDomains(OWN_ROOT);
 /** @param {string | null} name @returns {string | null} */
 const canonical = (name) => {
@@ -100,15 +97,15 @@ const canonical = (name) => {
     return name;
   }
 };
-/** @param {string | null} domain @returns {import("./bootstrap-target.js").Target} */
-const decide = (domain) => {
+/** @returns {import("./bootstrap-target.js").Target} */
+const decide = () => {
   if (installArg) {
     const dir = path.resolve(cwd, installArg);
-    return explicitTarget(dir, describeFolder(dir), domain);
+    return explicitTarget(dir, describeFolder(dir));
   }
-  const folder = domain ? installFolder(cwd, domain) : cwd;
+  const folder = installFolder(cwd);
   return bootstrapTarget({
-    domain,
+    domain: canonical(domainArg),
     installs: describeInstalls(Object.keys(readRegistry())),
     project,
     folder,
@@ -117,34 +114,7 @@ const decide = (domain) => {
     interactive,
   });
 };
-let domain = canonical(domainArg);
-let target = decide(domain);
-if ("ask" in target && rl) {
-  // The domain names the install, so it is asked HERE (new.js's picklist, this package's packs)
-  // and forwarded — install-project then finds it given and does not ask again.
-  const { items, detected } = domainPickItems(OWN_ROOT, project, target.options);
-  const picked = await pickList(rl, {
-    title: "Domain for this project — the capability pack its install carries.",
-    items,
-    note: detected
-      ? [`Detected ${detected.id} from ${detected.why}.`]
-      : ["Nothing in the project decided it — pick the one that matches your stack."],
-    label: "Domain",
-  });
-  if (!picked.id) {
-    console.error(
-      `✗ pick 1-${items.length} or a name (${items.map((d) => d.id).join(", ")}) — got "${picked.answer.trim()}".`,
-    );
-    process.exit(1);
-  }
-  domain = canonical(picked.id);
-  forwarded.push(`--domain=${picked.id}`);
-  target = decide(domain);
-}
-if ("ask" in target) {
-  console.error("✗ the domain is needed and could not be asked.");
-  process.exit(1);
-}
+const target = decide();
 if ("refuse" in target) {
   for (const line of target.refuse) console.error(line);
   process.exit(1);
@@ -158,7 +128,7 @@ const installProject = (dir) =>
 if ("use" in target) {
   rl?.close();
   console.log(
-    `Adding ${project} to the install at ${target.use} (one install per domain — no clone).\n`,
+    `Adding ${project} to the install at ${target.use} (one framework copy — no clone).\n`,
   );
   installProject(target.use);
   process.exit(0);
@@ -169,7 +139,7 @@ if (target.reuse) {
   console.log(`Found an existing install at ${dest} — reusing it.`);
 } else {
   // 3. Fetch the framework: git when available (updates = git pull), tarball otherwise.
-  console.log(`No "${domain}" install is registered — creating it at ${dest}.`);
+  console.log(`No framework copy is registered — creating it at ${dest}.`);
   mkdirSync(dest, { recursive: true });
   // Hard timeouts + one retry: a stalled connection must never wedge the install.
   // The retry clones over HTTP/1.1: an HTTP/2 pack download was seen to stall for minutes where

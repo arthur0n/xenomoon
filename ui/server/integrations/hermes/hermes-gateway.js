@@ -4,7 +4,7 @@
 //   • skipped if a gateway is ALREADY reachable (your own `hermes gateway` terminal, or
 //     a prior start, keeps winning — we never start a second one / fight for the port);
 //   • the gateway is Hermes' OWN external process; we run it as a managed child and kill
-//     it on our exit so `npm start`/Ctrl+C doesn't leave an orphan;
+//     it on our exit (a step of core/shutdown.js) so `npm start`/Ctrl+C doesn't leave an orphan;
 //   • a missing `hermes` binary or a launch error only WARNS — the UI starts regardless.
 import { spawn } from "node:child_process";
 import { openSync, closeSync } from "node:fs";
@@ -12,6 +12,7 @@ import path from "node:path";
 import { getHermesConfig, LOG_DIR } from "../../core/config.js";
 import { checkHermes, checkNousRescuePatch, NOUS_RESCUE_CAVEAT } from "./hermes-check.js";
 import { hermesEnv } from "./hermes-profile.js";
+import { registerShutdownStep } from "../../core/shutdown.js";
 
 /** Kill a child gateway once, ignoring if it's already gone.
  * @param {import("node:child_process").ChildProcess} child */
@@ -19,19 +20,32 @@ function stopGateway(child) {
   if (!child.killed) child.kill("SIGTERM");
 }
 
-/** Wire process-exit + signal handlers so we don't orphan the spawned gateway. Node
- * suppresses the default signal-termination once a listener exists, so each handler must
- * exit explicitly. @param {import("node:child_process").ChildProcess} child */
-function killOnExit(child) {
-  process.once("exit", () => {
+/** Stop the gateway and resolve once it has exited (at once when it already has).
+ * @param {import("node:child_process").ChildProcess} child @returns {Promise<void>} */
+export function stopGatewayAndWait(child) {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  const exited = new Promise((resolve) =>
+    child.once("exit", () => {
+      resolve(undefined);
+    }),
+  );
+  stopGateway(child);
+  return /** @type {Promise<void>} */ (exited);
+}
+
+/** Don't orphan the spawned gateway: its stop is a step of the server's shutdown path (which
+ * owns SIGINT/SIGTERM and the exit), and a synchronous `exit` listener still kills it when the
+ * process exits some other way (a direct `process.exit`).
+ * @param {import("node:child_process").ChildProcess} child
+ * @param {{ proc?: { once(event: "exit", fn: () => void): unknown },
+ *   register?: (name: string, step: () => Promise<void>) => unknown }} [deps] */
+export function killOnExit(child, deps = {}) {
+  const proc = deps.proc ?? process;
+  const register = deps.register ?? registerShutdownStep;
+  proc.once("exit", () => {
     stopGateway(child);
   });
-  for (const sig of /** @type {const} */ (["SIGINT", "SIGTERM"])) {
-    process.once(sig, () => {
-      stopGateway(child);
-      process.exit(0);
-    });
-  }
+  register("hermes-gateway", () => stopGatewayAndWait(child));
 }
 
 /** Start `hermes gateway` if Hermes is enabled and not already up. Returns the child

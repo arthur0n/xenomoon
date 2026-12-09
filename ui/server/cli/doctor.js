@@ -31,6 +31,7 @@ import { registerInstall, readRegistry } from "./install-registry.js";
 import { listeningServers, orphans, report } from "./orphan-servers.js";
 import { hooksOffWarning } from "./install-main-guard.js";
 import { frameworkPluginDir } from "../core/project-domain.js";
+import { hookRows } from "./doctor-hooks.js";
 
 /** Count files with a suffix in a dir (0 if missing). @param {string} dir @param {string} suffix */
 function countFiles(dir, suffix) {
@@ -373,6 +374,9 @@ const checks = [
   // problem; an enabled-but-broken one is the silent failure this catches). Fix hints come
   // from each probe's own error text.
   ...(await integrationRows()),
+  // The hooks' own framework root, every module they import from it, and a marketplace copy of
+  // the plugin whose hooks would run beside these (#146).
+  ...(await hookRows(FRAMEWORK_DIR)),
   // A bound install protects main through its husky hooks; the row shows only when they are off.
   ...((w) => (w ? [{ ok: false, hard: false, label: w }] : []))(hooksOffWarning(FRAMEWORK_DIR)),
   // Registry reconciliation. The machine's install index is what lets a verb find the right

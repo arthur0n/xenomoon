@@ -6,9 +6,9 @@ import { brokerCwd, parseProcessTable, sweepProjectBrokers } from "./broker-swee
 
 const PROJ = "/work/proj";
 const BROKER = "/x/plugins/codex/scripts/app-server-broker.mjs";
-/** @param {string} cwd */
-const brokerArgs = (cwd) =>
-  `/usr/bin/node ${BROKER} serve --endpoint unix:/t/s --cwd ${cwd} --pid-file /t/p`;
+/** @param {string} cwd @param {string} [endpoint] */
+const brokerArgs = (cwd, endpoint = "unix:/t/s") =>
+  `/usr/bin/node ${BROKER} serve --endpoint ${endpoint} --cwd ${cwd} --pid-file /t/p`;
 
 /** A fake world: a mutable process table, cwds, a clock, and a record of every signal.
  * A broker's working folder defaults to its `--cwd`, as the vendored spawn sets it.
@@ -342,4 +342,72 @@ test("a discovery that uses up the stop deadline signals nothing", async () => {
   assert.equal(r.outcome, "kept");
   assert.match(r.reason, /stop deadline reached before signalling/);
   assert.deepEqual(w.signals, []);
+});
+
+test("a broker whose --cwd and working folder are two different folders inside the project is kept", async () => {
+  const w = world([{ pid: 100, ppid: 1, args: brokerArgs(`${PROJ}/a`) }], { 100: `${PROJ}/b` });
+  const r = await sweepProjectBrokers(PROJ, w.deps);
+  assert.equal(r.outcome, "kept");
+  assert.deepEqual(r.unconfirmed, [100]);
+  assert.deepEqual(w.signals, []);
+
+  const slash = world(
+    [{ pid: 100, ppid: 1, args: brokerArgs(`${PROJ}/`) }],
+    { 100: PROJ },
+    {
+      100: "SIGTERM",
+    },
+  );
+  const r2 = await sweepProjectBrokers(PROJ, slash.deps);
+  assert.deepEqual(r2.brokers, [100]);
+  assert.deepEqual(slash.signals, [[100, "SIGTERM"]]);
+});
+
+test("a sleep that runs past the deadline ends the sweep: no read and no signal after it", async () => {
+  const w = world([{ pid: 100, ppid: 1, args: brokerArgs(PROJ) }]);
+  const costs = [0, 1000, 0, 1];
+  let call = 0;
+  const list = w.deps.listProcesses;
+  w.deps.listProcesses = async (ms) => {
+    const procs = await list(ms);
+    const cost = Math.min(costs[call++] ?? 0, ms);
+    await w.deps.sleep(cost); // advances the fake clock
+    w.sleeps.pop();
+    return procs;
+  };
+  const sleep = w.deps.sleep;
+  const deps = {
+    ...w.deps,
+    /** @param {number} ms */
+    sleep: async (ms) => sleep(ms === 200 ? 600 : ms),
+    deadlineMs: 1400,
+  };
+  const r = await sweepProjectBrokers(PROJ, deps);
+  assert.deepEqual(w.signals, [[100, "SIGTERM"]]);
+  assert.ok(
+    w.signalTimes.every((t) => t <= 1400),
+    `signals at ${w.signalTimes.join(", ")} ms`,
+  );
+  assert.ok(
+    w.timeouts.every((c) => c.at < 1400 && c.timeoutMs > 0),
+    JSON.stringify(w.timeouts),
+  );
+  assert.match(r.reason, /stop deadline reached before SIGKILL/);
+});
+
+test("same pid and start time but another --endpoint is another process, never signalled", async () => {
+  const w = world([
+    { pid: 100, ppid: 1, start: "T1", args: brokerArgs(PROJ, "unix:/tmp/cxc-aaaa/broker.sock") },
+  ]);
+  const cwdsOf = w.deps.cwdsOf;
+  w.deps.cwdsOf = async (pids, ms) => {
+    const r = await cwdsOf(pids, ms);
+    w.mutate(() => [
+      { pid: 100, ppid: 1, start: "T1", args: brokerArgs(PROJ, "unix:/tmp/cxc-bbbb/broker.sock") },
+    ]);
+    return r;
+  };
+  const r = await sweepProjectBrokers(PROJ, w.deps);
+  assert.deepEqual(w.signals, []);
+  assert.match(r.reason, /pids were reused before signalling/);
 });

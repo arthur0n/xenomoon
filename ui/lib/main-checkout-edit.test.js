@@ -96,3 +96,19 @@ test("a file in a nested registered worktree passes; a nested plain folder is st
   assert.equal(judge(path.join(proj, "wt", "plain", "a.js")), MAIN_CHECKOUT_EDIT_DENY);
   assert.equal(judge(path.join(proj, "src", "a.js")), MAIN_CHECKOUT_EDIT_DENY);
 });
+
+test("a workspace parent: the child repo's main checkout is denied, its sibling worktree and the parent's own files pass (#140)", () => {
+  const ws = path.join(parent, "ws");
+  const child = path.join(ws, "app");
+  mkdirSync(path.join(ws, ".xenomoon"), { recursive: true });
+  mkdirSync(path.join(child, "src"), { recursive: true });
+  mkdirSync(path.join(ws, "app-12"), { recursive: true });
+  spawnSync("git", ["init", "-q", child]);
+  writeFileSync(path.join(ws, ".xenomoon", "workspace.json"), JSON.stringify({ version: 1, repos: [{ name: "app", path: "app", remote: "https://github.com/o/app.git" }] })); // prettier-ignore
+  writeFileSync(projectSettingsFile(ws), JSON.stringify({ waysOfWorking: PR }));
+  /** @param {string} f */
+  const j = (f) => mainCheckoutEditDeny({ toolName: "Edit", filePath: f, projectDir: ws, isSubagent: true }); // prettier-ignore
+  assert.equal(j(path.join(child, "src", "a.js")), MAIN_CHECKOUT_EDIT_DENY);
+  assert.equal(j(path.join(ws, "app-12", "a.js")), null);
+  assert.equal(j(path.join(ws, "notes.md")), null);
+});

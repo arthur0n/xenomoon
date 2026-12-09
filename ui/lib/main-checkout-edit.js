@@ -10,6 +10,7 @@ import { realpathSync } from "node:fs";
 import path from "node:path";
 import { readBranchModel } from "./branch-doctrine.js";
 import { EDIT_TOOLS, realPathOr } from "./project-paths.js";
+import { loadWorkspace } from "./workspace.js";
 
 /** The refusal an edit of the main checkout gets. */
 export const MAIN_CHECKOUT_EDIT_DENY =
@@ -59,6 +60,30 @@ function linkedWorktreeRoots(dir) {
   return roots;
 }
 
+/** The main checkouts of the project: each child repo of a workspace parent (the parent itself is
+ * no git repo, #140), else projectDir. A manifest that cannot be read keeps projectDir, so the
+ * guard never fails open. @param {string} projectDir @returns {string[]} */
+function mainCheckouts(projectDir) {
+  try {
+    const ws = loadWorkspace(projectDir);
+    if (ws) return ws.repos.map((r) => r.dir);
+  } catch {
+    /* broken manifest: judge projectDir as one checkout */
+  }
+  return [projectDir];
+}
+
+/** Is the resolved `target` inside one of the project's main checkouts, and not inside a registered
+ * linked worktree nested under it? @param {string} projectDir @param {string} target */
+function inMainCheckout(projectDir, target) {
+  for (const dir of mainCheckouts(projectDir)) {
+    const root = realAsFarAsExists(path.normalize(dir));
+    if (!within(target, root)) continue;
+    return !linkedWorktreeRoots(root).some((w) => w !== root && within(target, w));
+  }
+  return false;
+}
+
 /**
  * The deny message for a sub-agent's edit of a file in the main checkout of a project built in
  * worktrees, or null when the edit may go on. The main checkout is `projectDir` (the session's
@@ -75,12 +100,10 @@ export function mainCheckoutEditDeny({ toolName, filePath, projectDir, isSubagen
   if (typeof filePath !== "string" || !filePath || filePath.includes("\0")) return null;
   if (typeof projectDir !== "string" || !path.isAbsolute(projectDir)) return null;
   if (readBranchModel(projectDir)?.worktrees !== true) return null;
-  const root = realAsFarAsExists(path.normalize(projectDir));
+  const project = realAsFarAsExists(path.normalize(projectDir));
   const base = typeof cwd === "string" && path.isAbsolute(cwd) ? cwd : projectDir;
   const target = realAsFarAsExists(path.resolve(base, filePath));
-  if (!within(target, root)) return null;
-  if (within(target, path.join(root, ".xenomoon"))) return null;
-  // A registered linked worktree nested under the main checkout is not the main checkout.
-  if (linkedWorktreeRoots(root).some((w) => w !== root && within(target, w))) return null;
-  return MAIN_CHECKOUT_EDIT_DENY;
+  if (!within(target, project)) return null;
+  if (within(target, path.join(project, ".xenomoon"))) return null;
+  return inMainCheckout(projectDir, target) ? MAIN_CHECKOUT_EDIT_DENY : null;
 }

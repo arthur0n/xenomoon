@@ -50,7 +50,7 @@ export function reduce(s, msg) {
     case "permission_denied":
       return foldDenied(s, msg);
     case "ask_card":
-      return s; // drawn from the `tasks` snapshot (ChatList → card-rules.js boardAskSeen)
+      return foldAskCard(s, msg);
     case "idle":
       return foldIdle(s);
     case "context":
@@ -157,6 +157,14 @@ function foldIdle(s) {
     running: [],
     session: { ...s.session, status: s.session.status || "idle" },
   };
+}
+
+/** A board question card was asked: a "board" chat entry marks its place in the timeline, once per
+ * task id (a re-ask of the same task keeps its first place; the card there reads the live task).
+ * @param {State} s @param {Extract<ServerMsg, { type: "ask_card" }>} msg @returns {State} */
+function foldAskCard(s, msg) {
+  if (s.chat.some((e) => e.kind === "board" && e.taskId === msg.taskId)) return s;
+  return { ...s, chat: [...s.chat, { kind: "board", text: msg.question, taskId: msg.taskId }] };
 }
 
 /** A history snapshot REPLACES the chat (banners included), followed by the entries of

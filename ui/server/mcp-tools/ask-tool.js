@@ -87,13 +87,13 @@ function branchNames() {
   }
 }
 
-/** A project setup question (#151): way and go-live as before; develop, branches, worktree and
- * default-stop only when it is the next one the board's answers leave open (one at a time;
- * refused once answered or decided by an earlier answer).
+/** A project setup question (#151): way as before; develop, branches, worktree, default-stop and
+ * go-live only when it is the next one the board's answers leave open (one at a time, go-live
+ * last; refused once answered or decided by an earlier answer).
  * @param {Exclude<QuestionPreset, "how-far">} kind
  * @returns {{ question: string, options: BuiltOption[] } | ErrorResult} */
 function setupKindQuestion(kind) {
-  if (kind === "way" || kind === "go-live") return SETUP_QUESTIONS[kind];
+  if (kind === "way") return SETUP_QUESTIONS.way;
   const names = branchNames();
   const answers = setupAnswers(readTasks(), names.develop);
   const next = nextSetupKind(answers);
@@ -255,7 +255,8 @@ const ASK_DESCRIPTION =
   "go-live, or the setup kinds develop, branches, worktree, default-stop, one at a time in that " +
   "order, when the project has no recorded way of working) and nothing else; the tool writes " +
   "the question and its options. A setup question, and a how-far question while at most one " +
-  "flow issue is in progress, is shown in the chat as a card: stop and wait for the answer. " +
+  "flow issue is in progress, is shown in the chat as a card: stop and wait for the answer; " +
+  "one card at a time, another kind is refused while one is open. " +
   "`redo: true` with an answered setup kind asks it again (also after the way of working is " +
   "recorded); the owner's next click replaces the answer. Use redo only when the owner says " +
   "an answer is wrong.";
@@ -386,6 +387,8 @@ const FILED = {
 function askPreset(send, log, input) {
   const built = buildPreset(input);
   if ("isError" in built) return built;
+  const busy = chatBusy(input.kind, readTasks());
+  if (busy) return busy;
   const agent = input._by ?? "background";
   const refused = refuseQuestion({
     issue: input.issue,
@@ -418,6 +421,27 @@ export const openFlowCount = (list) =>
  * the chat while at most one flow issue is in progress, else on the board.
  * @param {QuestionPreset} preset @param {Task[]} list */
 export const inChat = (preset, list) => preset !== "how-far" || openFlowCount(list) <= 1;
+
+/** One chat card at a time (#151): a question that would show in the chat is refused while an
+ * open, unanswered preset question of another kind shows there. The same kind shows its own
+ * record again; board-only questions never block and are never blocked.
+ * @param {QuestionPreset} kind @param {Task[]} list @returns {ErrorResult | null} */
+function chatBusy(kind, list) {
+  if (!inChat(kind, list)) return null;
+  const open = list.find(
+    (t) =>
+      t.kind === "question" &&
+      t.preset !== undefined &&
+      t.preset !== kind &&
+      t.status !== "done" &&
+      !t.answer &&
+      inChat(t.preset, list),
+  );
+  if (!open) return null;
+  return fail(
+    `ask refused: one question at a time in the chat: ${open.id} ("${open.preset}") is still open. Wait for its answer; it arrives as a turn.`,
+  );
+}
 
 /** The chat card bound to the board record: same task id; the browser answers it with the board's
  * own answer message (`task_update`, op "update", id = taskId), so the board task stays the one

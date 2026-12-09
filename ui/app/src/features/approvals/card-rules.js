@@ -172,6 +172,7 @@ export function formValues(fields, draft) {
 
 // ---------- Board ask cards (#151): a preset question task shown in the chat ----------
 /** @typedef {import("../../../../lib/types.js").Task} Task */
+/** @typedef {import("../../core/state.js").ChatEntry} ChatEntry */
 
 /** Is this question task still waiting? Any recorded answer marks it done (tasks-store.js).
  * @param {Task} t @returns {boolean} */
@@ -186,19 +187,20 @@ function opensBoardCard(t, tasks) {
   return tasks.filter((f) => f.kind === "flow" && f.status !== "done").length <= 1;
 }
 
-/** The ids of board cards this page has drawn: `seen` plus every open task the chat rule shows.
- * Unchanged → the same array (a guarded set during render cannot loop). After a reload `seen` is
- * empty, so only open questions come back; an answer seen on this page stays as a settled card.
- * @param {readonly string[]} seen @param {readonly Task[]} tasks @returns {readonly string[]} */
-export function boardAskSeen(seen, tasks) {
-  const add = tasks.filter((t) => !seen.includes(t.id) && opensBoardCard(t, tasks));
-  return add.length ? [...seen, ...add.map((t) => t.id)] : seen;
+/** The board questions drawn after the last chat row: those with no "board" entry in `chat` (after a
+ * reload the history holds none) that the chat rule shows open, or that this page already drew at
+ * the tail (`held`: answered there, the card stays as a settled card). Board order.
+ * @param {readonly Task[]} tasks @param {readonly ChatEntry[]} chat
+ * @param {readonly string[]} [held] @returns {Task[]} */
+export function boardAskTail(tasks, chat, held = []) {
+  const placed = new Set(chat.flatMap((e) => (e.kind === "board" && e.taskId ? [e.taskId] : [])));
+  return tasks.filter(
+    (t) =>
+      !placed.has(t.id) &&
+      t.kind === "question" &&
+      (held.includes(t.id) || opensBoardCard(t, tasks)),
+  );
 }
-
-/** The question tasks drawn as chat cards, in board order: seen ones still on the board.
- * @param {readonly Task[]} tasks @param {readonly string[]} seen @returns {Task[]} */
-export const boardAskCards = (tasks, seen) =>
-  tasks.filter((t) => t.kind === "question" && seen.includes(t.id));
 
 /** A task's options as `{ label, meaning }` (a plain string has no meaning).
  * @param {Task} t @returns {{ label: string, meaning: string }[]} */

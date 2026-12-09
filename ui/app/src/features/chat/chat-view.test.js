@@ -288,3 +288,42 @@ void test("plan place: unchanged input returns the same plan; no plan and no tod
   assert.equal(nextPlan(plan, [], 2), plan);
   assert.equal(nextPlan(null, [], 2), null);
 });
+
+/** An ask_card message for task `taskId` (ui/server/mcp-tools/ask-tool.js askCardMsg).
+ * @param {string} taskId @returns {ServerMsg} */
+const askCard = (taskId) => ({
+  type: "ask_card",
+  taskId,
+  question: `q ${taskId}?`,
+  options: [],
+  preset: "branches",
+  agent: "main",
+});
+/** @param {string} text @returns {ServerMsg} */
+const statusMsg = (text) => ({ type: "status", text });
+
+void test("ask_card places the board card in the timeline; later messages go below it", () => {
+  let s = reduce(initialState(), statusMsg("before"));
+  s = reduce(s, askCard("t1"));
+  s = reduce(s, statusMsg("after"));
+  const rows = chatRows(s.chat, []);
+  assert.deepEqual(
+    rows.map((r) => (r.type === "board" ? `board ${r.taskId}` : r.key)),
+    ["banner:0", "board t1", "banner:2"],
+  );
+  assert.equal(rows[1]?.key, "b:t1");
+});
+
+void test("a second ask_card for the same task adds nothing (same state)", () => {
+  const s1 = reduce(reduce(initialState(), askCard("t1")), statusMsg("x"));
+  assert.equal(reduce(s1, askCard("t1")), s1);
+  assert.equal(reduce(s1, askCard("t2")).chat.length, 3);
+});
+
+void test("an appended board entry scrolls like a message: near the bottom only", () => {
+  const before = reduce(initialState(), statusMsg("a"));
+  const after = reduce(before, askCard("t1"));
+  const update = { drawn: before.chat, chat: after.chat, thinkingAppeared: false };
+  assert.equal(shouldScrollAfter({ ...update, nearBottom: true }), true);
+  assert.equal(shouldScrollAfter({ ...update, nearBottom: false }), false);
+});

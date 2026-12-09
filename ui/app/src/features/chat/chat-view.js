@@ -55,13 +55,18 @@ export function shouldScrollAfter({ drawn, chat, nearBottom, thinkingAppeared, t
 }
 
 /** @typedef {import("../../core/state.js").Approval} Approval */
-/** One row of the chat column: a chat entry, an approval card or the Plan card.
+/** One row of the chat column: a chat entry, an approval card, a board question card or the Plan card.
  * @typedef {{ type: "entry", key: string, entry: ChatEntry }
  *   | { type: "card", key: string, approval: Approval }
+ *   | { type: "board", key: string, taskId: string }
  *   | { type: "todo", key: string }} ChatRow */
 
 /** Prefix of a card row's key; chat keys never start with it (they are `u:` or `<kind>:`). */
 export const CARD_KEY_PREFIX = "card:";
+/** A board question card's row key, `b:<taskId>`: the same key in the timeline and at the tail
+ * (card-rules.js boardAskTail), so a card that moves into the timeline keeps its node. No chat kind is
+ * "b", so no chat key equals it. @param {string} taskId @returns {string} */
+export const boardKey = (taskId) => `b:${taskId}`;
 /** The Plan card's row key: it has no colon, so no chat key (`u:`/`<kind>:`) or card key equals it. */
 export const TODO_KEY = "todo";
 
@@ -71,6 +76,7 @@ export const TODO_KEY = "todo";
  * keep their order in `approvals`; an `at` past the end of the chat (a history snapshot shortened it)
  * places the card at the end, order kept. Card rows are keyed `card:<approval.key>`. With `todo`, one
  * Plan row (key `TODO_KEY`) sits after the first `todo.at` entries and after the cards with that `at`.
+ * A "board" entry becomes a board card row (key `boardKey(taskId)`) in its place.
  * @param {readonly ChatEntry[]} chat @param {readonly Approval[]} approvals
  * @param {{ at: number }} [todo] - where the Plan card was placed (the chat length when it appeared)
  * @returns {ChatRow[]}
@@ -96,7 +102,11 @@ export function chatRows(chat, approvals, todo) {
   };
   chat.forEach((entry, i) => {
     slot(i);
-    rows.push({ type: "entry", key: chatKey(entry, i), entry });
+    rows.push(
+      entry.kind === "board" && entry.taskId
+        ? { type: "board", key: boardKey(entry.taskId), taskId: entry.taskId }
+        : { type: "entry", key: chatKey(entry, i), entry },
+    );
   });
   slot(chat.length);
   return rows;

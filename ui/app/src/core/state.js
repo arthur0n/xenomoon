@@ -13,7 +13,9 @@
 
 /** A chat-column entry. Entries are immutable; the view tells an append from a replace by reference.
  * `cid` is the client turn id of a user turn typed on this page or carried by a history item.
- * @typedef {{ kind: "user" | "agent" | "banner", who?: string, text: string, images?: string[], cid?: string }} ChatEntry */
+ * A "board" entry marks where board question `taskId` was asked (`ask_card`, #151); its card is drawn
+ * there from the `tasks` snapshot, `text` keeps the question.
+ * @typedef {{ kind: "user" | "agent" | "banner" | "board", who?: string, text: string, images?: string[], cid?: string, taskId?: string }} ChatEntry */
 
 /** An interactive card (ask | form | design | permission), settled in place when the user replies
  * or a newer screen replaces it. Server ids repeat after a restart; `key` is unique.

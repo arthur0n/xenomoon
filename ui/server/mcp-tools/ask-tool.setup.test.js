@@ -230,12 +230,14 @@ test("suggest (#151 row 10): an id the question lacks, or suggest on how-far, is
   assert.equal(store.readTasks().length, before);
 });
 
-/** Put `n` open flow tasks (and one done) on the board. @param {number} n */
-function flows(n) {
+/** Put `n` open flow tasks (and one done) on the board, after the tasks `keep`.
+ * @param {number} n @param {Task[]} [keep] */
+function flows(n, keep = []) {
   const now = new Date().toISOString();
   /** @type {(i: number, status: string) => object} */
   const flow = (i, status) => ({ id: `f${i}`, title: `#${i}`, owner: "agent", status, kind: "flow", created: now }); // prettier-ignore
   const list = [
+    ...keep,
     ...Array.from({ length: n }, (_, i) => flow(i + 1, "in_progress")),
     flow(99, "done"),
   ];
@@ -281,4 +283,41 @@ test("one-channel guard (#151 row 10): a free inline copy of the chat-card quest
   assert.ok(other);
   assert.equal(other.behavior, "allow");
   assert.deepEqual(waited, ["ask"]);
+});
+
+test("one card (#151): another chat kind is refused while a card is open, naming it; the same kind shows its record again", async () => {
+  await ask({ kind: "develop" });
+  const dev = question("develop");
+  const hf = await ask({ kind: "how-far", issue: 7 });
+  assert.equal(isError(hf.r), true);
+  assert.equal(
+    textOf(hf.r),
+    `ask refused: one question at a time in the chat: ${dev.id} ("develop") is still open. Wait for its answer; it arrives as a turn.`,
+  );
+  assert.deepEqual(hf.sent, []);
+  const again = await ask({ kind: "develop" });
+  assert.equal(isError(again.r), false, textOf(again.r));
+  assert.deepEqual(cards(again.sent).map((c) => c.taskId), [dev.id]); // prettier-ignore
+  assert.equal(store.readTasks().filter((t) => t.kind === "question").length, 1);
+});
+
+test("one card (#151): a how-far in the chat blocks a setup kind; a board-only how-far neither blocks nor is blocked", async () => {
+  flows(1);
+  await ask({ kind: "how-far", issue: 7 });
+  const blocked = await ask({ kind: "develop" });
+  assert.match(textOf(blocked.r), /one question at a time in the chat: \S+ \("how-far"\)/);
+  flows(2);
+  await ask({ kind: "how-far", issue: 8 });
+  const dev = await ask({ kind: "develop" });
+  assert.equal(isError(dev.r), false, textOf(dev.r));
+  const board = await ask({ kind: "how-far", issue: 9 });
+  assert.equal(isError(board.r), false, textOf(board.r));
+  assert.match(textOf(board.r), /filed to the board/);
+});
+
+test("go-live keeps its turn (#151): refused before the other setup kinds are settled", async () => {
+  const { r, sent } = await ask({ kind: "go-live" });
+  assert.equal(isError(r), true);
+  assert.match(textOf(r), /setup question "go-live" is not the next one.*Ask kind "develop" next/);
+  assert.deepEqual(sent, []);
 });

@@ -47,8 +47,9 @@ async function askKind(kind) {
   return /** @type {any} */ (await t.handler(/** @type {any} */ (input), {}));
 }
 const askHowFar = () => askKind("how-far");
-/** Every preset kind of the tool's schema. */
-const KINDS = ["how-far", "way", "go-live"];
+/** One preset kind of each path: how-far, the older way, and the first setup kind (go-live waits
+ * its turn, ask-tool.setup.test.js). */
+const KINDS = ["how-far", "way", "develop"];
 
 const questions = () => store.readTasks().filter((t) => t.kind === "question");
 
@@ -156,7 +157,7 @@ void test("a settings file with invalid JSON and no word github reads as no bloc
   }
 });
 
-void test("no repo known at all keeps today's results: how-far asks for the repo, way and go-live are filed without one", async () => {
+void test("no repo known at all keeps today's results: how-far asks for the repo, way is filed without one (go-live waits its turn: ask-tool.setup.test.js)", async () => {
   rmSync(KIT, { force: true });
   const far = await askHowFar();
   assert.equal(far.isError, true);
@@ -165,7 +166,7 @@ void test("no repo known at all keeps today's results: how-far asks for the repo
     /this project names no single repo, pass repo: "owner\/name"/,
   );
   assert.equal(questions().length, 0);
-  for (const kind of ["way", "go-live"]) {
+  for (const kind of ["way"]) {
     const r = await askKind(kind);
     assert.notEqual(r.isError, true, `${kind}: ${r.content[0]?.text}`);
     assert.equal(questions().at(-1)?.preset, kind);

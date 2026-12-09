@@ -277,8 +277,8 @@
  * against it so a missed lifecycle event self-heals on the next snapshot.
  * @typedef {{ taskId: string, toolUseId: string, label: string, desc: string, started: number, background: boolean }} RunningAgentWire */
 /** Server -> browser: a preset question drawn as a chat card, bound to board task `taskId`. The
- * page answers it with the board's `task_update` (op "update"); the card itself is rebuilt from the
- * `tasks` snapshot (card-rules.js boardAskSeen), so this message adds nothing to the store.
+ * page answers it with the board's `task_update` (op "update"); the reducer marks the card's place
+ * with a "board" chat entry and the card itself is drawn there from the `tasks` snapshot.
  * @typedef {{ type: "ask_card", taskId: string, question: string,
  *   options: { label: string, meaning: string }[], preset: QuestionPreset, repo?: string,
  *   issue?: number, agent: string }} AskCardMsg */

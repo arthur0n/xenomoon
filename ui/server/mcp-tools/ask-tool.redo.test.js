@@ -200,3 +200,13 @@ test("redo pair: an answered kind is accepted with redo and asked as a card", as
   assert.equal(isError(r), false, textOf(r));
   assert.equal(cardsOf(sent).length, 1);
 });
+
+test("redo (#151 one card): a correction while another setup card is open is refused, naming it", async () => {
+  await askClick("develop", lab("develop", "develop"));
+  await ask({ kind: "worktree" });
+  const wt = question("worktree");
+  const { r, sent } = await ask({ kind: "develop", redo: true });
+  assert.equal(isError(r), true);
+  assert.match(textOf(r), new RegExp(`one question at a time in the chat: ${wt.id} \\("worktree"\\)`)); // prettier-ignore
+  assert.deepEqual(sent, []);
+});

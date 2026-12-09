@@ -4,9 +4,8 @@ import assert from "node:assert/strict";
 import {
   askAnswers,
   boardAnswerMsg,
-  boardAskCards,
   boardAskOptions,
-  boardAskSeen,
+  boardAskTail,
   boardAskSettled,
   boardAskStamp,
   formInitial,
@@ -247,45 +246,51 @@ const flow = (id) => ({
   created: "",
 });
 
-void test("board card: an open preset question draws; a free question or a todo does not", () => {
+/** A "board" chat entry for task `taskId` (reducer.js foldAskCard). @param {string} taskId */
+const placed = (taskId) => ({ kind: /** @type {const} */ ("board"), text: "?", taskId });
+
+void test("board tail: an open preset question with no chat entry draws; a free question or a todo does not", () => {
   const tasks = [
     q({ id: "a", preset: "branches" }),
     q({ id: "b" }),
     q({ id: "c", kind: undefined, preset: "way" }),
   ];
-  assert.deepEqual(boardAskSeen([], tasks), ["a"]);
   assert.deepEqual(
-    boardAskCards(tasks, ["a"]).map((t) => t.id),
+    boardAskTail(tasks, []).map((t) => t.id),
     ["a"],
   );
 });
 
-void test("board card: how-far draws with one open flow issue, not with two; once drawn it stays", () => {
+void test("board tail: how-far draws with one open flow issue, not with two", () => {
   const one = [q({ id: "h", preset: "how-far" }), flow("f1")];
   const two = [...one, flow("f2")];
-  assert.deepEqual(boardAskSeen([], one), ["h"]);
-  assert.deepEqual(boardAskSeen([], two), []);
   assert.deepEqual(
-    boardAskCards(two, ["h"]).map((t) => t.id),
+    boardAskTail(one, []).map((t) => t.id),
     ["h"],
+  );
+  assert.deepEqual(boardAskTail(two, []), []);
+});
+
+void test("board tail: a question with a chat entry is not at the tail; an answered one with none is not drawn", () => {
+  const answered = q({ id: "a", preset: "worktree", status: "done", answer: "yes" });
+  const open = q({ id: "o", preset: "worktree" });
+  const other = q({ id: "p", preset: "worktree" });
+  assert.equal(boardAskSettled(answered), true);
+  assert.equal(boardAskSettled(open), false);
+  const chat = [{ kind: /** @type {const} */ ("user"), text: "hi" }, placed("o")];
+  assert.deepEqual(
+    boardAskTail([answered, open, other], chat).map((t) => t.id),
+    ["p"],
   );
 });
 
-void test("board card: settled vs open — a reload draws only open ones; a seen answer stays settled", () => {
+void test("board tail: a card this page drew at the tail stays there once answered", () => {
   const answered = q({ id: "a", preset: "worktree", status: "done", answer: "yes" });
-  const open = q({ id: "o", preset: "worktree" });
-  assert.equal(boardAskSettled(answered), true);
-  assert.equal(boardAskSettled(open), false);
-  assert.deepEqual(boardAskSeen([], [answered, open]), ["o"]);
-  const seen = ["a", "o"];
-  assert.equal(boardAskSeen(seen, [answered, open]), seen, "unchanged → same array");
   assert.deepEqual(
-    boardAskCards([answered, open], seen).map((t) => [t.id, boardAskSettled(t)]),
-    [
-      ["a", true],
-      ["o", false],
-    ],
+    boardAskTail([answered], [], ["a"]).map((t) => t.id),
+    ["a"],
   );
+  assert.deepEqual(boardAskTail([answered], [placed("a")], ["a"]), []);
 });
 
 void test("board card: a click sends the label with no typed; own words send typed: true", () => {

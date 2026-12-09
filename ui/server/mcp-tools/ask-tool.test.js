@@ -412,9 +412,9 @@ test("how-far: the explicit repo wins over .issuekit.json", async () => {
   assert.equal(onlyQuestion().repo, "acme/other");
 });
 
-test("way and go-live: built from SETUP_QUESTIONS when the project has no block", async () => {
+test("way: built from SETUP_QUESTIONS when the project has no block (go-live waits its turn: ask-tool.setup.test.js)", async () => {
   bindRepo();
-  for (const kind of /** @type {const} */ (["way", "go-live"])) {
+  for (const kind of /** @type {const} */ (["way"])) {
     rmSync(path.join(scratch, ".xenomoon"), { recursive: true, force: true });
     const { call } = makeAsk();
     const r = await call(preset({ kind }));

@@ -1,10 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { hookModules, hookRows, marketplaceRows, moduleRows, rootRow } from "./doctor-hooks.js";
+import {
+  hookModules,
+  hookRows,
+  marketplaceRows,
+  moduleRows,
+  rootRow,
+  terminalRoute,
+} from "./doctor-hooks.js";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
@@ -104,5 +111,110 @@ test("marketplaceRows warns on a xenomoon marketplace install with its uninstall
     assert.equal(row.ok, false);
     assert.equal(row.hard, false);
     assert.match(row.label, /`\/plugin uninstall xenomoon@xenomoon-forge`/);
+  });
+});
+
+test("terminalRoute prints claude with the framework and the domain plugin dirs", () => {
+  const lines = terminalRoute("/x/plugin", {
+    name: "webapp",
+    domainPluginDir: "/x/domains/webapp/plugin",
+  });
+  assert.equal(lines[1], "    claude --plugin-dir /x/plugin --plugin-dir /x/domains/webapp/plugin");
+  assert.match(lines[0] ?? "", /the webapp domain plugin/);
+  assert.ok(!lines.join("\n").includes("marketplace"));
+});
+
+test("terminalRoute quotes a path with spaces", () => {
+  const lines = terminalRoute("/my dir/plugin", {
+    name: "webapp",
+    domainPluginDir: "/my dir/domains/webapp/plugin",
+  });
+  assert.equal(
+    lines[1],
+    "    claude --plugin-dir '/my dir/plugin' --plugin-dir '/my dir/domains/webapp/plugin'",
+  );
+});
+
+test("terminalRoute without a domain prints the framework plugin only and says so", () => {
+  const lines = terminalRoute("/x/plugin", null);
+  assert.equal(lines[1], "    claude --plugin-dir /x/plugin");
+  assert.match(lines[0] ?? "", /domain is not set/);
+});
+
+test("hookModules: a loader that is defined but never called adds no module", () => {
+  const src = [
+    'const load = (...p) => import(path.join(FRAMEWORK_DIR, "ui", ...p));',
+    "async function lib(name) {",
+    '  return import(path.join(FRAMEWORK_DIR, "ui", "lib", name));',
+    "}",
+    '// await lib("commented.js");',
+  ].join("\n");
+  assert.deepEqual(hookModules([{ file: "x.mjs", src }]), []);
+});
+
+test("hookModules on the real hooks lists the loader-loaded families, once each", () => {
+  const dir = path.join(REPO, "plugin", "hooks");
+  const hooks = readdirSync(dir)
+    .filter((f) => f.endsWith(".mjs"))
+    .map((file) => ({ file, src: readFileSync(path.join(dir, file), "utf8") }));
+  const keys = hookModules(hooks).map((m) => m.rel.join("/"));
+  assert.equal(new Set(keys).size, keys.length);
+  assert.equal(keys.length, 17);
+  assert.ok(
+    keys.some((k) => k.endsWith("flow-task.js")),
+    "flow-task",
+  );
+  assert.ok(
+    keys.some((k) => k.endsWith("git-identity.js")),
+    "git-identity",
+  );
+  assert.ok(
+    keys.some((k) => /consequential\.read/.test(k)),
+    "consequential.read",
+  );
+});
+
+test("marketplaceRows reads a flat file and survives a null or non-object body", async () => {
+  await inTemp((home) => {
+    const dir = path.join(home, ".claude", "plugins");
+    mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, "installed_plugins.json");
+    writeFileSync(file, JSON.stringify({ "xenomoon@m": [{}] }));
+    assert.equal(marketplaceRows(home).length, 1);
+    for (const body of ["null", "42", '"x"', "[]"]) {
+      writeFileSync(file, body);
+      assert.deepEqual(marketplaceRows(home), [], body);
+    }
+  });
+});
+
+test("hookRows: hooks that resolve another root give a hard root row naming both", async () => {
+  await inTemp(async (fw) => {
+    const hooks = path.join(fw, "plugin", "hooks");
+    mkdirSync(hooks, { recursive: true });
+    writeFileSync(path.join(hooks, "project-policy.mjs"), 'export const FRAMEWORK_DIR = "/old/xenomoon";\n'); // prettier-ignore
+    const rows = await hookRows(fw, path.join(fw, "nohome"));
+    const [root, mods] = rows;
+    assert.ok(root && mods);
+    assert.equal(root.ok, false);
+    assert.equal(root.hard, true);
+    assert.ok(root.label.includes("/old/xenomoon") && root.label.includes(fw));
+    assert.equal(mods.ok, true);
+  });
+});
+
+test("hookRows: a project-policy that fails to import is one hard row, marketplace rows still follow", async () => {
+  await inTemp(async (fw) => {
+    const hooks = path.join(fw, "plugin", "hooks");
+    mkdirSync(hooks, { recursive: true });
+    writeFileSync(path.join(hooks, "project-policy.mjs"), "throw new Error('nope');\n");
+    const home = path.join(fw, "home");
+    mkdirSync(path.join(home, ".claude", "plugins"), { recursive: true });
+    writeFileSync(path.join(home, ".claude", "plugins", "installed_plugins.json"), JSON.stringify({ plugins: { "xenomoon@m": [{}] } })); // prettier-ignore
+    const rows = await hookRows(fw, home);
+    assert.equal(rows.length, 2);
+    assert.ok(!rows[0]?.ok && rows[0]?.hard);
+    assert.match(rows[0]?.label ?? "", /cannot resolve the framework root.*nope/);
+    assert.equal(rows[1]?.hard, false);
   });
 });

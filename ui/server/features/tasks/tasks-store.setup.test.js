@@ -105,13 +105,17 @@ void test("way words that are no option label are kept as the owner's words, not
   assert.equal(res.info, task.note);
 });
 
-void test("an existing block is never overwritten by an answer", () => {
+// A redo (ask tool) correction: the one-question `way` form never rewrites a recorded block; a
+// setup kind's click (go-live) rewrites its one field through the one writer.
+void test("a recorded block keeps a `way` answer; a go-live click rewrites only goLive", () => {
   const own = { way: "push-to-main", main: "master", goLive: "none" };
   assert.ok(writeWaysOfWorking(scratch, own));
-  answer("way", label("way", "pr-into-main"));
-  const { task } = answer("go-live", label("go-live", "ci"));
+  const way = answer("way", label("way", "pr-into-main")).task;
   assert.deepEqual(readWaysOfWorking(scratch), own);
-  assert.match(task.note ?? "", /already records its way of working \(push-to-main/);
+  assert.match(way.note ?? "", /already records its way of working \(push-to-main/);
+  const { task } = answer("go-live", label("go-live", "ci"));
+  assert.deepEqual(readWaysOfWorking(scratch), { ...own, goLive: "ci" });
+  assert.match(task.note ?? "", /^Recorded: .*go live "ci"/);
 });
 
 void test("the newest answered task of a preset is the one recorded", () => {
@@ -427,14 +431,17 @@ void test("go-live typed words are kept, the go-live click records the block", (
   assert.equal(task.ownWords, "we deploy by hand");
 });
 
-void test("the setup kinds never overwrite an existing block", () => {
+void test("with a recorded block, each setup kind's click rewrites its one field (a correction)", () => {
   const own = { way: "push-to-main", main: "master", goLive: "none" };
   assert.ok(writeWaysOfWorking(scratch, own));
   say("develop", lab("develop", "main-only"));
+  assert.deepEqual(readWaysOfWorking(scratch), own, "main only under push-to-main: no change");
   say("branches", lab("branches", "yes"));
-  say("worktree", lab("worktree", "yes"));
+  assert.equal(readWaysOfWorking(scratch)?.way, "pr-into-main");
+  say("worktree", lab("worktree", "no"));
   say("go-live", lab("go-live", "ci"));
   const { task } = say("default-stop", lab("default-stop", "pr"));
-  assert.deepEqual(readWaysOfWorking(scratch), own);
-  assert.match(task.note ?? "", /already records its way of working \(push-to-main/);
+  const want = { way: "pr-into-main", main: "master", goLive: "ci", worktree: false, defaultStop: "pr" }; // prettier-ignore
+  assert.deepEqual(readWaysOfWorking(scratch), want);
+  assert.match(task.note ?? "", /^Recorded: way of working "pr-into-main", main `master`/);
 });

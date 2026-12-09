@@ -7,12 +7,15 @@
 // how-far. Kept words live in the task's own `ownWords` field (#151 C5/C8), never in the note.
 import { PROJECT_DIR } from "../../core/config.js";
 import {
+  DEFAULT_DEVELOP,
   SETUP_QUESTIONS,
+  blockAnswers,
   developDefault,
   nextSetupKind,
   proposeWays,
   readWaysOfWorking,
   setupAnswers,
+  setupMain,
   wayOf,
   writeWaysOfWorking,
 } from "../../../lib/ways-of-working.js";
@@ -70,7 +73,7 @@ const setupOption = (preset, answer) =>
   SETUP_QUESTIONS[preset].options.find((o) => o.label === answer);
 
 /** The newest answered question task of a setup preset (latest `created`; on a tie, the later
- * one in the list). @param {Task[]} list @param {SetupPreset} preset @returns {Task | undefined} */
+ * one in the list). @param {Task[]} list @param {OwnWordsKind} preset @returns {Task | undefined} */
 function newestAnswered(list, preset) {
   /** @type {Task | undefined} */
   let best;
@@ -91,7 +94,8 @@ function validAnswer(list, task, kind) {
   return setupAnswers(others, "develop")[ANSWER_KEY[kind]] !== undefined;
 }
 
-/** The repo's main branch facts, or a "Not recorded" line. @returns {{ branch: string, branches: string[] } | string} */
+/** The repo's main branch (setupMain: `main` / `master` when it exists, else the verified
+ * default branch) and its branches, or a "Not recorded" line. @returns {{ branch: string, branches: string[] } | string} */
 function branchFacts() {
   let facts;
   try {
@@ -99,8 +103,9 @@ function branchFacts() {
   } catch (e) {
     return `Not recorded: ${e instanceof Error ? e.message : String(e)}`;
   }
-  if (!facts.branch) return `Not recorded: ${facts.why}.`;
-  return { branch: facts.branch, branches: facts.branches };
+  const main = setupMain(facts.branches, facts.branch);
+  if (!main) return `Not recorded: ${facts.why}.`;
+  return { branch: main, branches: facts.branches };
 }
 
 /** Write a proposed block through the one writer; the outcome line.
@@ -150,15 +155,68 @@ function wayFormOutcome(list) {
   return writeBlock(block, way, facts.branch);
 }
 
+/** A recorded block with the one field a click on a setup kind answers rewritten through the one
+ * writer (a correction, ask redo). A develop or branches click also drops defaultStop: that
+ * question is reopened (its options depend on the route). @param {WaysOfWorking} existing
+ * @param {Task[]} list @param {Exclude<OwnWordsKind, "way">} kind @returns {string} */
+function rewriteField(existing, list, kind) {
+  const facts = branchFacts();
+  const branches = typeof facts === "string" ? [] : facts.branches;
+  const dev = existing.develop ?? developDefault(branches, existing.main) ?? DEFAULT_DEVELOP;
+  const key = ANSWER_KEY[kind];
+  const a = { ...blockAnswers(existing), [key]: setupAnswers(list, dev)[key] };
+  if (kind === "develop" && a.develop) a.branches = true; // a develop branch implies them
+  if (kind === "develop" || kind === "branches") delete a.defaultStop;
+  const way = wayOf(a);
+  if (!way) return `Not recorded: a develop branch needs a feature branch per change.`;
+  const block = proposeWays({
+    way,
+    branch: existing.main,
+    deployWorkflows: [],
+    branches,
+    goLive: a.goLive,
+    ...(a.develop ? { develop: a.develop } : {}),
+    ...(a.worktree === false ? { worktree: false } : {}),
+    ...(a.defaultStop ? { defaultStop: a.defaultStop } : {}),
+  });
+  return writeBlock(block, way, existing.main);
+}
+
 /** What a valid setup answer does to the waysOfWorking block, as one line (undefined: nothing to
- * say yet). An existing block is never overwritten here.
- * @param {Task[]} list @returns {string | undefined} */
-function writeOutcome(list) {
+ * say yet). A recorded block keeps the `way` form's answers; a setup kind's click rewrites its
+ * one field (rewriteField). @param {Task[]} list @param {OwnWordsKind} kind
+ * @returns {string | undefined} */
+function writeOutcome(list, kind) {
   const existing = readWaysOfWorking(PROJECT_DIR);
+  if (existing && kind !== "way") return rewriteField(existing, list, kind);
   if (existing)
     return `Not recorded: the project already records its way of working (${existing.way}, go live "${existing.goLive}"); it is kept.`;
   return setupKindsOutcome(list) ?? wayFormOutcome(list);
 }
+
+/** A setup answer replaces the earlier ones of its kind (a correction, ask redo): their answers
+ * are cleared. A develop or branches answer reopens an answered default-stop question (status
+ * open, answer and own words cleared): its options depend on the route.
+ * @param {Task[]} list @param {Task} task the answered task @param {OwnWordsKind} kind
+ * @returns {{ list: Task[], reopened: boolean }} */
+function settleCorrection(list, task, kind) {
+  /** @param {Task} t @returns {Task} */
+  const cleared = ({ answer: _a, ...t }) => t;
+  let next = list.map((t) =>
+    t !== task && t.kind === "question" && t.preset === kind && t.answer != null ? cleared(t) : t,
+  );
+  if (kind !== "develop" && kind !== "branches") return { list: next, reopened: false };
+  const stop = newestAnswered(next, "default-stop");
+  if (!stop) return { list: next, reopened: false };
+  const { ownWords: _w, ...open } = cleared(stop);
+  /** @type {Task} */
+  const reopened = { ...open, status: "pending", note: REOPENED };
+  next = next.map((t) => (t === stop ? reopened : t.preset === "default-stop" && t.answer != null ? cleared(t) : t)); // prettier-ignore
+  return { list: next, reopened: true };
+}
+
+/** The note on a default-stop question a develop or branches correction reopened. */
+const REOPENED = `Reopened: the route changed; ask kind "default-stop" again.`;
 
 /** Words typed on a preset question, or a click that records nothing: kept in `ownWords` (the
  * newest replaces older ones), the question's answer and status untouched (an unanswered one
@@ -192,12 +250,14 @@ function recordClick(list, task) {
   const kind = OWN_WORDS_KINDS.find((k) => k === task.preset);
   if (!kind) return { list };
   if (!validAnswer(list, task, kind)) return undefined;
-  const info = writeOutcome(list);
+  const settled = kind === "way" ? { list, reopened: false } : settleCorrection(list, task, kind);
+  const outcome = writeOutcome(settled.list, kind);
+  const info = outcome && settled.reopened ? `${outcome} ${REOPENED}` : outcome;
   // No outcome yet: drop an earlier answer's outcome, so the note never reports a stale one.
   const { note: _stale, ...rest } = task;
   if (info) console.log(`tasks: ${task.id} (${kind}) — ${info}`);
   const next = info ? { ...rest, note: info.slice(0, 500) } : rest;
-  return { list: list.map((t) => (t === task ? next : t)), ...(info ? { info } : {}) };
+  return { list: settled.list.map((t) => (t === task ? next : t)), ...(info ? { info } : {}) };
 }
 
 /** An answer on a preset question (setup kinds and how-far; #151 C5): only a click on one of the

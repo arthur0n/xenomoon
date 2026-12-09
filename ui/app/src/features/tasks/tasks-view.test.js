@@ -51,6 +51,43 @@ void test("board: the live count is shown tasks not done", () => {
   assert.equal(boardList(tasks, new Set(["c"])).live, 1);
 });
 
+void test("board: a setup question is off the list and out of the count, every setup kind", () => {
+  // Named here, not read from SETUP_ORDER, so a kind dropped from the list fails this test.
+  const kinds = /** @type {const} */ ([
+    "develop",
+    "branches",
+    "worktree",
+    "default-stop",
+    "go-live",
+  ]);
+  for (const preset of kinds) {
+    const tasks = [
+      task({ id: "s", kind: "question", preset }),
+      task({ id: "q", kind: "question" }),
+    ];
+    const { visible, live } = boardList(tasks, new Set());
+    assert.deepEqual(
+      visible.map((t) => t.id),
+      ["q"],
+      preset,
+    );
+    assert.equal(live, 1, preset);
+  }
+});
+
+void test("board: a how-far question and an ordinary question still show and count", () => {
+  const tasks = [
+    task({ id: "h", kind: "question", preset: "how-far" }),
+    task({ id: "q", kind: "question" }),
+  ];
+  const { visible, live } = boardList(tasks, new Set());
+  assert.deepEqual(
+    visible.map((t) => t.id),
+    ["h", "q"],
+  );
+  assert.equal(live, 2);
+});
+
 void test("retire: every task not done leaves dismissed and has its countdown cancelled", () => {
   const tasks = [
     task({ id: "a" }),

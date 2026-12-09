@@ -15,6 +15,7 @@ import {
   developDefault,
   nextSetupKind,
   proposeWays,
+  setupMain,
   setupQuestion,
   wayOf,
 } from "../../lib/ways-of-working.js";
@@ -211,9 +212,11 @@ function answerOf(kind, id) {
  * The installer's setup interview: each unsettled kind in SETUP_ORDER, one picklist at a time,
  * then the block from proposeWays. `pick` returns the picked option id (null: none); `text`
  * reads one typed line. An `error` result means nothing may be recorded — the caller refuses.
- * @param {InterviewInput} input
+ * @param {InterviewInput} given
  * @returns {Promise<{ ways: import("../../lib/ways-of-working.js").WaysOfWorking, asked: SetupKind[] } | { error: string }>} */
-export async function setupInterview(input) {
+export async function setupInterview(given) {
+  // main is `main` / `master` when the repo has it, never the develop default (setupMain).
+  const input = { ...given, branch: setupMain(given.branches, given.branch) ?? given.branch };
   const { branch, branches, deployWorkflows } = input;
   /** @type {SetupAnswers} */
   const answers = {};

@@ -3,7 +3,7 @@
 // the React board drives the timers and draws; the tick glyph and next-status tables come in as
 // arguments (they live in task-rules.js).
 import { agentColor, agentInitial, agentLabel, agentRole } from "../../core/agents.js";
-import { optionLabel } from "../../../../lib/question-preset.js";
+import { isSetupPreset, optionLabel } from "../../../../lib/question-preset.js";
 
 /** @typedef {import("../../../../lib/types.js").Task} Task */
 /** @typedef {Readonly<Record<string, string>>} StatusTable */
@@ -14,12 +14,14 @@ export const FADE_AFTER_MS = 5000;
 export const FADE_MS = 420;
 
 /** The tasks shown, the objective pinned first and the rest in the given order (a stable sort),
- * and the live count (shown and not done) for the section badge.
+ * and the live count (shown and not done) for the section badge. A setup question (#151) is kept
+ * in the store as the record its answer is written to, but shows only as the chat card: never on
+ * the board, never in the count. A how-far or ordinary question still shows.
  * @param {readonly Task[]} tasks @param {ReadonlySet<string>} dismissed
  * @returns {{ visible: Task[], live: number }} */
 export function boardList(tasks, dismissed) {
   const visible = tasks
-    .filter((t) => !dismissed.has(t.id))
+    .filter((t) => !dismissed.has(t.id) && !isSetupPreset(t.preset))
     .sort((a, b) => Number(b.kind === "objective") - Number(a.kind === "objective"));
   return { visible, live: visible.filter((t) => t.status !== "done").length };
 }

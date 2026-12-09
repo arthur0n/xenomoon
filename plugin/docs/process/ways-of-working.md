@@ -94,14 +94,15 @@ The ask tool writes the answer.
 ## When it is asked
 
 - At install: the setup questions, one at a time (`ui/server/cli/new.js:317`).
-- Block missing: the agent asks with the ask tool, one kind at a time, in this order: `develop`, `branches`, `worktree`, `default-stop`, `go-live` (`SETUP_ORDER`, `ui/lib/ways-of-working.js:77`). The tool refuses a kind that is not next or that an earlier answer decided (`ui/server/mcp-tools/ask-tool.js:93`). A setup question shows as a chat card (`ui/server/mcp-tools/ask-tool.js:345`).
+- Block missing: the agent asks with the ask tool, one kind at a time, in this order: `develop`, `branches`, `worktree`, `default-stop`, `go-live` (`SETUP_ORDER`, `ui/lib/ways-of-working.js:77`). The tool refuses a kind that is not next or that an earlier answer decided (`ui/server/mcp-tools/ask-tool.js:99`). A setup question shows as a chat card (`ui/server/mcp-tools/ask-tool.js:409`).
 - Words typed on a setup question are kept, never recorded. The agent asks again with `suggest` set to the matching option id. Only a click on an option records it (`ui/server/features/tasks/tasks-store.setup.js:4-6`).
+- The owner says an answer is wrong: the agent asks that kind again with `redo: true`, also after the block is recorded; the owner's next click replaces the answer and rewrites that one field, and a `develop` or `branches` correction reopens `default-stop` (`redoQuestion`, `ui/server/mcp-tools/ask-tool.js`; `settleCorrection`, `ui/server/features/tasks/tasks-store.setup.js`).
 - Until it is recorded, every push and branch creation asks for approval, and the session text tells the orchestrator to ask.
 
 ## How far is asked
 
 The agent that confirms the Direction asks with the ask tool, `kind: "how-far"` and the issue number. The tool writes the question and the stop points of the route, each with its meaning in this project, the project's default stop first. The owner follows the project default or picks another stop. The agent never writes its own options. The tool refuses options and question text with a kind.
-With at most one flow issue open the question shows in the chat; with more, on the board (`inChat`, `ui/server/mcp-tools/ask-tool.js:348`).
+With at most one flow issue open the question shows in the chat; with more, on the board (`inChat`, `ui/server/mcp-tools/ask-tool.js:420`).
 
 The contract takes the value from the owner's answer. `issuekit record --kind contract` reads the newest answered `how-far` question of the same repo and issue. It refuses when there is none, when the line differs from the answer, or when the answer is not a label of the route.
 The check reads the recorded question. A shell write to the state files is not refused, so review covers it.

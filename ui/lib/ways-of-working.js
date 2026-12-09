@@ -3,6 +3,7 @@
 // a push target, the How-far options and the session text. Node builtins + ui/lib pure modules
 // only: the Claude Code hook process imports it, so never `ui/server/core/config.js`.
 import { readProjectSetting, writeProjectSettings } from "./project-settings.js";
+import { SETUP_ORDER } from "./question-preset.js";
 import { STOP_IDS, STOP_LABELS, stopOfLabel, stopPoints, stopRoute } from "./stop-points.js";
 
 /** @typedef {import("./stop-points.js").StopId} StopId */
@@ -73,8 +74,8 @@ const wayOption = (way) => WAY_OPTIONS.find((o) => o.id === way);
  * route questions come first and together, so default-stop follows the answers it depends on;
  * go-live is last: no other answer depends on it and it reads naturally once the route to main
  * is known. @typedef {"develop" | "branches" | "worktree" | "default-stop" | "go-live"} SetupKind */
-/** @type {readonly SetupKind[]} */
-export const SETUP_ORDER = ["develop", "branches", "worktree", "default-stop", "go-live"];
+/** One home: question-preset.js (browser-safe, the board imports it). */
+export { SETUP_ORDER };
 
 /** @typedef {{ question: string, options: SetupOption[] }} SetupQuestion */
 /** @param {string} yes @param {string} yesMeaning @param {string} no @param {string} noMeaning
@@ -299,8 +300,8 @@ function answerValue(kind, answer, a, develop) {
   return stop && stop !== "live" && (!route || stopRoute(route).includes(stop)) ? stop : undefined;
 }
 
-/** @type {Record<SetupKind, keyof SetupAnswers>} */
-const ANSWER_KEY = {
+/** The SetupAnswers key each setup kind answers. @type {Record<SetupKind, keyof SetupAnswers>} */
+export const SETUP_ANSWER_KEY = {
   develop: "develop",
   branches: "branches",
   worktree: "worktree",
@@ -323,7 +324,7 @@ export function setupAnswers(tasks, develop) {
       if (!best || String(t.created) >= String(best.created)) best = t;
     }
     const v = best?.answer == null ? undefined : answerValue(kind, best.answer, a, develop);
-    if (v !== undefined) a[ANSWER_KEY[kind]] = v;
+    if (v !== undefined) a[SETUP_ANSWER_KEY[kind]] = v;
   }
   return /** @type {SetupAnswers} */ (a);
 }
@@ -350,6 +351,31 @@ export function developDefault(branches, main) {
   const existing = ["develop", "development"].find((b) => b !== main && branches.includes(b));
   if (existing) return existing;
   return DEFAULT_DEVELOP !== main ? DEFAULT_DEVELOP : null;
+}
+
+/** The main branch of setup options and of the recorded block: the branch named `main`, else
+ * `master`, when it exists locally or on the remote (`branches`), even when the repo's default
+ * branch is another one (a develop branch is never main); else the default branch given. An
+ * unknown default (null: e.g. workspace children that disagree) stays unknown, never filled.
+ * The one derivation, used by the ask tool, the board's setup writer and the install.
+ * @param {string[]} branches @param {string | null} branch @returns {string | null} */
+export function setupMain(branches, branch) {
+  if (branch === null) return null;
+  return ["main", "master"].find((b) => branches.includes(b)) ?? branch;
+}
+
+/** The setup answers a recorded block stands for: what a correction (ask redo) starts from.
+ * worktree is unset under push-to-main (decided there). Pure.
+ * @param {WaysOfWorking} ways @returns {SetupAnswers} */
+export function blockAnswers(ways) {
+  const branches = ways.way !== "push-to-main";
+  return {
+    develop: ways.develop ?? null,
+    branches,
+    ...(branches ? { worktree: ways.worktree !== false } : {}),
+    ...(ways.defaultStop ? { defaultStop: ways.defaultStop } : {}),
+    goLive: ways.goLive,
+  };
 }
 
 /** The main branch an install may record, or null: the VERIFIED default branch

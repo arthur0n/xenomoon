@@ -51,6 +51,8 @@ the settings file. A setup question shows as a card in the chat: stop and wait f
 Words the owner types are kept, never recorded. Ask again with `suggest` set to the id of the
 option that matches; only the owner's click records. Already recorded → the tool refuses the
 question: report the recorded value and ask nothing.
+Only when the owner says an answer is wrong: ask that kind again with `redo: true` (also after it is
+recorded); the owner's next click replaces the answer.
 
 ## Step 1c — the paid surface
 

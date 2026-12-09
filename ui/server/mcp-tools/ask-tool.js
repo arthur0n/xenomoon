@@ -16,24 +16,29 @@ import { projectConfig } from "../cli/issuekit-lib.js";
 import { resolveGithubContext } from "../../lib/github-context.js";
 import {
   DEFAULT_DEVELOP,
+  SETUP_ANSWER_KEY,
+  blockAnswers,
   developDefault,
   howFarOptions,
   nextSetupKind,
   readWaysOfWorking,
   setupAnswers,
+  setupMain,
   setupQuestion,
   SETUP_QUESTIONS,
 } from "../../lib/ways-of-working.js";
 import { projectBranchFacts } from "../../lib/git-branches.js";
-import { presetFields } from "../../lib/question-preset.js";
+import { isSetupPreset, presetFields } from "../../lib/question-preset.js";
 import { assertIdentityCurrent } from "../core/gh-token.js";
 
 /** @typedef {import("../../lib/types.js").QuestionPreset} QuestionPreset */
-/** @typedef {{ question?: string, recommendation?: string, defaultAction?: string, options?: string[], issue?: number | string, repo?: string, kind?: QuestionPreset, suggest?: string }} AskInput */
+/** @typedef {{ question?: string, recommendation?: string, defaultAction?: string, options?: string[], issue?: number | string, repo?: string, kind?: QuestionPreset, suggest?: string, redo?: boolean }} AskInput */
 /** @typedef {{ content: { type: "text", text: string }[], isError: true }} ErrorResult */
 /** @typedef {{ id?: string, label: string, meaning: string }} BuiltOption */
 /** @typedef {{ text: string, options: BuiltOption[], preset: { preset: QuestionPreset, repo?: string, issue?: number } }} BuiltPreset */
 /** @typedef {import("../../lib/types.js").Task} Task */
+/** @typedef {import("../../lib/ways-of-working.js").WaysOfWorking} WaysOfWorking */
+/** @typedef {import("../../lib/ways-of-working.js").SetupKind} SetupKind */
 
 /** @param {string} text @returns {ErrorResult} */
 const fail = (text) => ({ content: [{ type: "text", text }], isError: true });
@@ -67,14 +72,15 @@ function presetRepo(input) {
   return found.repo ? { repo: found.repo } : {};
 }
 
-/** The project's main branch and the develop branch a "Main plus a develop branch" answer names
+/** The project's main branch (setupMain: `main` / `master` when it exists, even when the default
+ * branch is a develop branch) and the develop branch a "Main plus a develop branch" answer names
  * (developDefault over its branches); "main" / DEFAULT_DEVELOP when git cannot say. They only
- * name branches in option meanings; the block records the main git verifies (row 9).
+ * name branches in option meanings; the block records the same main (tasks-store.setup.js).
  * @returns {{ main: string, develop: string }} */
 function branchNames() {
   try {
     const f = projectBranchFacts(PROJECT_DIR);
-    const main = f.branch ?? f.guess;
+    const main = setupMain(f.branches, f.guess) ?? f.guess; // guess = the default when known
     return { main, develop: developDefault(f.branches, main) ?? DEFAULT_DEVELOP };
   } catch {
     return { main: "main", develop: DEFAULT_DEVELOP };
@@ -99,6 +105,50 @@ function setupKindQuestion(kind) {
   }
   return setupQuestion(kind, answers, names, keptWords(kind));
 }
+
+/** The branch names of the recorded block, else the repo's (branchNames).
+ * @param {WaysOfWorking | null} ways @returns {{ main: string, develop: string }} */
+function namesFor(ways) {
+  const n = branchNames();
+  return ways ? { main: ways.main, develop: ways.develop ?? n.develop } : n;
+}
+
+/** The setup answers in force: the recorded block's (blockAnswers), else the board's.
+ * @param {WaysOfWorking | null} ways @param {{ develop: string }} names */
+const answersInForce = (ways, names) =>
+  ways ? blockAnswers(ways) : setupAnswers(readTasks(), names.develop);
+
+/** A setup question rebuilt with its own answer left out: a correction (redo), or a question a
+ * correction reopened while the block is recorded. @param {SetupKind} kind
+ * @param {WaysOfWorking | null} ways @returns {{ question: string, options: BuiltOption[] }} */
+function rebuilt(kind, ways) {
+  const names = namesFor(ways);
+  const answers = { ...answersInForce(ways, names) };
+  delete answers[SETUP_ANSWER_KEY[kind]];
+  return setupQuestion(kind, answers, names, keptWords(kind));
+}
+
+/** A correction (`redo: true`): only a setup kind that has an answer (on the board, or in the
+ * recorded block); the question is rebuilt and filed again, and the owner's next click on it
+ * replaces the answer (tasks-store.setup.js).
+ * @param {Exclude<QuestionPreset, "how-far">} kind @param {WaysOfWorking | null} ways
+ * @returns {{ question: string, options: BuiltOption[] } | ErrorResult} */
+function redoQuestion(kind, ways) {
+  if (kind === "way")
+    return fail(
+      'ask refused: redo is for the setup kinds develop, branches, worktree, default-stop, go-live, not "way".',
+    );
+  if (answersInForce(ways, namesFor(ways))[SETUP_ANSWER_KEY[kind]] === undefined)
+    return fail(
+      `ask refused: redo of "${kind}": it has no answer to correct (not answered yet, or decided by an earlier answer). Ask it without redo when it is the next one.`,
+    );
+  return rebuilt(kind, ways);
+}
+
+/** Is a question of this setup kind open on the board (e.g. reopened by a correction)?
+ * @param {QuestionPreset} kind */
+const openSetupTask = (kind) =>
+  readTasks().some((t) => t.kind === "question" && t.preset === kind && t.status !== "done");
 
 /** The owner's words kept on the open question of a setup kind (its `ownWords`; a task written
  * before, its note: keptOwnWords), or
@@ -129,6 +179,21 @@ function suggestFirst(kind, options, suggest) {
   return [first, ...options.filter((o) => o !== hit)];
 }
 
+/** A setup kind's question: a correction (redo); with the block recorded, only a question a
+ * correction reopened (else refused, naming the block); else the next one (setupKindQuestion).
+ * @param {Exclude<QuestionPreset, "how-far">} kind @param {WaysOfWorking | null} ways
+ * @param {boolean} redo @returns {{ question: string, options: BuiltOption[] } | ErrorResult} */
+function setupBuilt(kind, ways, redo) {
+  if (redo) return redoQuestion(kind, ways);
+  if (!ways) return setupKindQuestion(kind);
+  if (kind !== "way" && openSetupTask(kind)) return rebuilt(kind, ways);
+  return fail(
+    `ask refused: the way of working is already recorded: ${ways.way}, main \`${ways.main}\`` +
+      (ways.develop ? `, develop \`${ways.develop}\`` : "") +
+      `, go live ${ways.goLive}. Do not ask it again; to correct one answer the owner says is wrong, pass redo: true.`,
+  );
+}
+
 /** The question, options and preset fields of a preset kind, built here, never by the agent.
  * @param {AskInput & { kind: QuestionPreset }} input @returns {BuiltPreset | ErrorResult} */
 function buildPreset(input) {
@@ -146,9 +211,8 @@ function buildPreset(input) {
   if ("isError" in r) return r;
   const issue = presetFields({ issue: input.issue }).issue;
   if (kind === "how-far") {
-    if (input.suggest !== undefined) {
-      return fail('ask refused: suggest is for a setup kind only, not "how-far".');
-    }
+    const extra = ["suggest", "redo"].find((k) => input[/** @type {keyof AskInput} */ (k)] !== undefined); // prettier-ignore
+    if (extra) return fail(`ask refused: ${extra} is for a setup kind only, not "how-far".`);
     if (!issue) return fail('ask refused: kind "how-far" needs the issue number (issue: <n>).');
     if (!r.repo) {
       return fail(
@@ -166,14 +230,7 @@ function buildPreset(input) {
     };
   }
   const ways = readWaysOfWorking(PROJECT_DIR);
-  if (ways) {
-    return fail(
-      `ask refused: the way of working is already recorded: ${ways.way}, main \`${ways.main}\`` +
-        (ways.develop ? `, develop \`${ways.develop}\`` : "") +
-        `, go live ${ways.goLive}. Do not ask it again.`,
-    );
-  }
-  const q = setupKindQuestion(kind);
+  const q = setupBuilt(kind, ways, input.redo === true);
   if ("isError" in q) return q;
   const options =
     input.suggest === undefined ? q.options : suggestFirst(kind, q.options, input.suggest);
@@ -185,6 +242,24 @@ function buildPreset(input) {
   };
 }
 
+/** The ask tool's description, read by the agent. */
+const ASK_DESCRIPTION =
+  "The BACKGROUND counterpart to mcp__ui__form. Ask the user a question WITHOUT blocking — " +
+  "files it onto the task board (the task panel) for " +
+  "them to answer asynchronously, and returns immediately. Use this from " +
+  "background/autonomous/headless work where you can't pause for a reply; the orchestrator " +
+  "relays the answer on a later turn. Do NOT wait on it — file the question, then " +
+  "continue with your best judgment or wrap up. (Foreground agents that can pause " +
+  "should use mcp__ui__form instead.) A question that names an issue is refused when that " +
+  "issue is not at an owner stop. Fixed owner questions: pass `kind` (how-far + issue; way or " +
+  "go-live, or the setup kinds develop, branches, worktree, default-stop, one at a time in that " +
+  "order, when the project has no recorded way of working) and nothing else; the tool writes " +
+  "the question and its options. A setup question, and a how-far question while at most one " +
+  "flow issue is in progress, is shown in the chat as a card: stop and wait for the answer. " +
+  "`redo: true` with an answered setup kind asks it again (also after the way of working is " +
+  "recorded); the owner's next click replaces the answer. Use redo only when the owner says " +
+  "an answer is wrong.";
+
 /**
  * @param {(obj: import("../../lib/types.js").OutMsg) => void} send
  * @param {import("../core/connection.js").LiveSession["log"]} log
@@ -192,18 +267,7 @@ function buildPreset(input) {
 export function makeAskTool(send, log) {
   return tool(
     "ask",
-    "The BACKGROUND counterpart to mcp__ui__form. Ask the user a question WITHOUT blocking — " +
-      "files it onto the task board (the task panel) for " +
-      "them to answer asynchronously, and returns immediately. Use this from " +
-      "background/autonomous/headless work where you can't pause for a reply; the orchestrator " +
-      "relays the answer on a later turn. Do NOT wait on it — file the question, then " +
-      "continue with your best judgment or wrap up. (Foreground agents that can pause " +
-      "should use mcp__ui__form instead.) A question that names an issue is refused when that " +
-      "issue is not at an owner stop. Fixed owner questions: pass `kind` (how-far + issue; way or " +
-      "go-live, or the setup kinds develop, branches, worktree, default-stop, one at a time in that " +
-      "order, when the project has no recorded way of working) and nothing else; the tool writes " +
-      "the question and its options. A setup question, and a how-far question while at most one " +
-      "flow issue is in progress, is shown in the chat as a card: stop and wait for the answer.",
+    ASK_DESCRIPTION,
     {
       kind: z
         .enum(["how-far", "way", "go-live", "develop", "branches", "worktree", "default-stop"])
@@ -219,6 +283,13 @@ export function makeAskTool(send, log) {
         .describe(
           "Setup kinds only: the id of the option that matches the owner's own words kept on the " +
             "open question (e.g. develop:<name>). It goes first; only the owner's click records it.",
+        ),
+      redo: z
+        .boolean()
+        .optional()
+        .describe(
+          "Setup kinds only: ask an answered setup question again because the owner says the " +
+            "answer is wrong. Never on your own initiative.",
         ),
       repo: z
         .string()
@@ -336,7 +407,7 @@ function askPreset(send, log, input) {
   );
   if (!task || !inChat(built.preset.preset, list)) return FILED;
   send(askCardMsg(task, options, built.preset, agent));
-  return shownInChat(task.id);
+  return shownInChat(task.id, built.preset.preset);
 }
 
 /** Open flow issues: flow tasks not done, counted by code (#151 row 10). @param {Task[]} list */
@@ -366,13 +437,14 @@ export function askCardMsg(task, options, preset, agent) {
   };
 }
 
-/** The tool result of a question shown in the chat. @param {string} id */
-const shownInChat = (id) => ({
+/** The tool result of a question shown in the chat; a setup question's record is not on the board.
+ * @param {string} id @param {QuestionPreset} preset */
+const shownInChat = (id, preset) => ({
   content: [
     {
       type: /** @type {const} */ ("text"),
       text:
-        `Question shown in the chat as a card (record ${id} on the board). Stop and wait: the ` +
+        `Question shown in the chat as a card (record ${id} ${isSetupPreset(preset) ? "holds the answer" : "on the board"}). Stop and wait: the ` +
         "owner's answer arrives as a turn. Do not ask it again, inline or with the ask tool.",
     },
   ],

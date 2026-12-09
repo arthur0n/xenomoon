@@ -30,6 +30,7 @@ const COPIED = [
   "lib/project-settings.js",
   "lib/ways-of-working.js",
   "lib/stop-points.js",
+  "lib/question-preset.js",
 ];
 
 const BASE = {

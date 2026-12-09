@@ -87,7 +87,7 @@ phrasable all evaporate between sessions. That is what an **epic** holds. Load t
 `xeno-epic` skill and chart one BEFORE writing any PRD.
 
 - **Every write goes through `mcp__ui__epic`** (`chart`, then `open` / `fog` / `scope_out`
-  / `decide`). The tool owns the body shape — **never hand-write an epic as an issue body**,
+  / `decide`; `goal` sets or replaces the goal of an existing epic). The tool owns the body shape — **never hand-write an epic as an issue body**,
   even though you could; a freehand epic loses the frontier/fog structure the next session
   reads.
 - **`op:"list"` before you chart** — if an open epic already covers this work, record the

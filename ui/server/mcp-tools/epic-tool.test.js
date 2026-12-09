@@ -108,12 +108,24 @@ test("a section already over its limit may shrink but not grow", async () => {
 
 /** Every op that edits an existing epic (the MUTATIONS table) with its smallest valid input. */
 const EDIT_OPS = /** @type {Array<Record<string, string>>} */ ([
+  { op: "goal", goal: "g" },
   { op: "open", question: "q" },
   { op: "decide", name: "pick", answer: "a" },
   { op: "fog", question: "q" },
   { op: "scope_out", question: "q" },
   { op: "slice", link: "#5" },
 ]);
+
+test("goal replaces the goal of an existing epic and keeps its other sections", async () => {
+  const out = await call({ op: "goal", ref: "8", goal: "ship the new flow" });
+  assert.match(out, /goal: ship the new flow/);
+  assert.doesNotMatch(out, /ship it/);
+  assert.match(out, /open decisions \(1\)/);
+  assert.equal(writes().length, 1);
+  fake.calls = [];
+  assert.match(await call({ op: "goal", ref: "8" }), /goal needs `goal`/);
+  assert.deepEqual(writes(), []);
+});
 
 test("every editing op on a non-epic issue is refused and writes nothing", async () => {
   for (const input of EDIT_OPS) {

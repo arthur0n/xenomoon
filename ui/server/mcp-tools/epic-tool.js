@@ -376,6 +376,12 @@ function opList(repo) {
  * mutation applied and the epic should be stored + summarized.
  * @type {Record<string, (input: EpicInput, map: Map<string, string[]>, today: string, added: Array<[string, string]>) => string | null>} */
 const MUTATIONS = {
+  goal(input, map, _today, added) {
+    if (!input.goal) return "goal needs `goal`.";
+    map.set("Goal", []);
+    append(map, "Goal", input.goal, added);
+    return null;
+  },
   open(input, map, _today, added) {
     if (!input.question) return "open needs `question`.";
     if (input.from_fog) removeMatch(map, "Not yet specified", input.from_fog);
@@ -443,6 +449,17 @@ function cleanInput(input) {
   return /** @type {EpicInput} */ (out);
 }
 
+/** The op parameter: every op, with what it does. */
+const OP = z
+  .enum(["chart", "goal", "status", "next", "open", "decide", "fog", "scope_out", "slice", "list"])
+  .describe(
+    "chart: create an epic · goal: set or replace the goal of an existing epic · " +
+      "status: full summary · next: first open decision · " +
+      "open: add an open decision (optionally graduating a fog line) · decide: resolve " +
+      "a decision into the ledger · fog: note a not-yet-specifiable question · " +
+      "scope_out: rule work beyond the goal · slice: link a child slice · list: open epics",
+  );
+
 /**
  * @param {{ exec?: Exec }} [deps] `exec`
  *   replaces execFileSync for gh and git (tests only).
@@ -461,17 +478,13 @@ export function makeEpicTool(deps = {}) {
       "decision per session. A GitHub ref must carry the `epic` label. Each new entry, each " +
       "section and the whole body have size limits: an op past one is refused, never cut.",
     {
-      op: z
-        .enum(["chart", "status", "next", "open", "decide", "fog", "scope_out", "slice", "list"])
-        .describe(
-          "chart: create an epic · status: full summary · next: first open decision · " +
-            "open: add an open decision (optionally graduating a fog line) · decide: resolve " +
-            "a decision into the ledger · fog: note a not-yet-specifiable question · " +
-            "scope_out: rule work beyond the goal · slice: link a child slice · list: open epics",
-        ),
+      op: OP,
       ref: z.string().optional().describe("issue number or local slug (all ops except chart/list)"),
       title: z.string().optional().describe("chart: epic title; also the local slug fallback"),
-      goal: z.string().optional().describe("chart: destination, 1–2 lines — what done looks like"),
+      goal: z
+        .string()
+        .optional()
+        .describe("chart, goal: destination, 1–2 lines — what done looks like"),
       notes: z
         .string()
         .optional()

@@ -27,7 +27,7 @@ already over a limit can still be made shorter.
   `open` / `fog` / `scope_out`). Charting resolves nothing, deliberately — report the epic ref and
   its frontier.
 - **an epic ref** (issue number or slug) → WORK it: `op:"next"`, route that ONE decision to its
-  owning agent, record with `op:"decide"`, graduate fog.
+  owning agent, record with `op:"decide"`, graduate fog. A missing or changed goal: `op:"goal"`.
 - **nothing** → `op:"list"`, then ask which epic — or offer to chart the topic under discussion.
 
 ## When an epic is warranted (orchestrator's call)

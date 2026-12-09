@@ -39,7 +39,7 @@ const input = ({ existing = { kind: "absent" }, ...over }) => ({
   domain: "webapp",
   installs: [],
   project: PROJECT,
-  folder: installFolder(CWD, "webapp"),
+  folder: installFolder(CWD),
   existing: () => existing,
   known: ["webapp", "expoapp"],
   ...over,
@@ -59,91 +59,77 @@ function fakeInstall(dir, cfg) {
 }
 const WEBAPP = { projects: { app: { dir: "/p", domain: "webapp" } } };
 
-test("one registered install of the domain → use it", () => {
-  const installs = [
-    { dir: "/i/web", domain: "webapp" },
-    { dir: "/i/expo", domain: "expoapp" },
-  ];
-  assert.deepEqual(bootstrapTarget(input({ installs })), { use: "/i/web" });
+test("one registered copy → use it, whatever the domain given or held", () => {
+  const installs = [{ dir: "/i/one", domain: "expoapp" }];
+  for (const domain of ["webapp", "expoapp", null]) {
+    assert.deepEqual(bootstrapTarget(input({ domain, installs })), { use: "/i/one" });
+  }
+  const fresh = [{ dir: "/i/fresh", domain: null }]; // a copy with no project entry yet
+  assert.deepEqual(bootstrapTarget(input({ installs: fresh })), { use: "/i/fresh" });
 });
 
-test("no registered install of the domain → create <cwd>/<domain>-xm", () => {
-  const installs = [{ dir: "/i/expo", domain: "expoapp" }];
-  assert.deepEqual(bootstrapTarget(input({ installs })), { create: "/ws/webapp-xm", reuse: false });
+test("one registered copy → use it, the destination folder is never read", () => {
+  const installs = [{ dir: "/i/web", domain: "webapp" }];
+  const existing = () => assert.fail("the destination folder was read");
+  assert.deepEqual(bootstrapTarget({ ...input({ installs }), existing }), { use: "/i/web" });
 });
 
-test("two registered installs of the domain → refuse, listing both", () => {
+test("several registered copies → refuse, listing each, naming --install=<path>", () => {
   const installs = [
     { dir: "/i/a", domain: "webapp" },
-    { dir: "/i/b", domain: "webapp" },
+    { dir: "/i/b", domain: null },
   ];
-  const r = bootstrapTarget(input({ installs }));
-  assert.ok("refuse" in r);
-  const text = r.refuse.join("\n");
-  assert.match(text, /2 registered installs have the "webapp" domain/);
-  assert.match(text, /\/i\/a/);
-  assert.match(text, /\/i\/b/);
-  assert.match(text, /xenomoon install \/ws\/app --install=<path> --domain=webapp/);
+  for (const domain of ["webapp", null]) {
+    assert.deepEqual(bootstrapTarget(input({ domain, installs, interactive: true })), {
+      refuse: [
+        `✗ 2 framework copies are registered on this machine; one is expected:`,
+        `  /i/a  (webapp)`,
+        `  /i/b  (no project yet)`,
+        `  Say which: xenomoon install /ws/app --install=<path>`,
+      ],
+    });
+  }
 });
 
-test("the domain-named folder is an unregistered install of the same domain → reuse it", () => {
-  const existing = /** @type {const} */ ({ kind: "install", domain: "webapp" });
-  assert.deepEqual(bootstrapTarget(input({ existing })), { create: "/ws/webapp-xm", reuse: true });
+test("no registered copy → create <cwd>/framework, with or without a domain in a terminal", () => {
+  assert.equal(installFolder(CWD), "/ws/framework");
+  const create = { create: "/ws/framework", reuse: false };
+  assert.deepEqual(bootstrapTarget(input({})), create);
+  assert.deepEqual(bootstrapTarget(input({ domain: null, interactive: true })), create);
 });
 
-test("the domain-named folder is something else → refuse, never clone over it", () => {
+test("the framework folder is an unregistered install of any domain → reuse it", () => {
+  const reuse = { create: "/ws/framework", reuse: true };
+  for (const domain of ["webapp", "expoapp", null]) {
+    const existing = /** @type {const} */ ({ kind: "install", domain });
+    assert.deepEqual(bootstrapTarget(input({ existing })), reuse);
+  }
+});
+
+test("the framework folder is something else → refuse, never clone over it", () => {
   const r = bootstrapTarget(input({ existing: { kind: "other" } }));
-  assert.ok("refuse" in r);
-  assert.match(r.refuse.join("\n"), /webapp-xm is not empty and not a xenomoon install/);
-});
-
-test("the domain-named folder is an install of another domain → refuse", () => {
-  const existing = /** @type {const} */ ({ kind: "install", domain: "expoapp" });
-  const r = bootstrapTarget(input({ existing }));
-  assert.ok("refuse" in r);
-  assert.match(r.refuse.join("\n"), /an install of the "expoapp" domain/);
-});
-
-test("no --domain: the only domain install is used; none or several → refuse naming --domain", () => {
-  const one = [{ dir: "/i/web", domain: "webapp" }];
-  assert.deepEqual(bootstrapTarget(input({ domain: null, installs: one })), { use: "/i/web" });
-  const none = bootstrapTarget(input({ domain: null }));
-  assert.ok("refuse" in none);
-  assert.match(none.refuse.join("\n"), /Pass --domain=<name> \(available: webapp, expoapp\)/);
-  const two = [...one, { dir: "/i/expo", domain: "expoapp" }];
-  const r = bootstrapTarget(input({ domain: null, installs: two }));
-  assert.ok("refuse" in r);
-  assert.match(r.refuse.join("\n"), /2 installs are registered/);
-});
-
-test("no --domain in a terminal: none or several installs → ask the domain, one → use it", () => {
-  const one = [{ dir: "/i/web", domain: "webapp" }];
-  const ask = { ask: "domain", options: ["webapp", "expoapp"] };
-  assert.deepEqual(bootstrapTarget(input({ domain: null, interactive: true })), ask);
-  const two = [...one, { dir: "/i/expo", domain: "expoapp" }];
-  assert.deepEqual(bootstrapTarget(input({ domain: null, installs: two, interactive: true })), ask);
-  const only = bootstrapTarget(input({ domain: null, installs: one, interactive: true }));
-  assert.deepEqual(only, { use: "/i/web" });
-  // A given domain is never asked again, terminal or not.
-  assert.deepEqual(bootstrapTarget(input({ interactive: true })), {
-    create: "/ws/webapp-xm",
-    reuse: false,
+  assert.deepEqual(r, {
+    refuse: [
+      `✗ /ws/framework is not empty and not a xenomoon install; a new framework copy would go there.`,
+      `  Move that folder, or run from another directory.`,
+    ],
   });
 });
 
-test("no --domain, not a terminal: still the refusal naming --domain, never an ask", () => {
-  const r = bootstrapTarget(input({ domain: null, interactive: false }));
+test("no copy, no --domain, not a terminal → refuse naming --domain before any clone", () => {
+  const existing = () => assert.fail("the destination folder was read");
+  const r = bootstrapTarget({ ...input({ domain: null }), existing });
   assert.ok("refuse" in r);
-  assert.match(r.refuse.join("\n"), /no domain given and no install registered/);
+  assert.match(r.refuse.join("\n"), /no domain given and no terminal to ask it/);
+  assert.match(r.refuse.join("\n"), /Pass --domain=<name> \(available: webapp, expoapp\)/);
 });
 
 test("an unknown domain is refused before anything is cloned", () => {
   const r = bootstrapTarget(input({ domain: "nope" }));
-  assert.ok("refuse" in r);
-  assert.match(r.refuse.join("\n"), /unknown domain "nope"/);
+  assert.deepEqual(r, { refuse: [`✗ unknown domain "nope" (available: webapp, expoapp).`] });
 });
 
-test("half-finished config and a vanished dir do not count as having the domain", () => {
+test("describeInstalls: a vanished or non-install dir is left out; a half-finished copy stays", () => {
   const root = mkdtempSync(path.join(tmpdir(), "xm-bt-"));
   const half = fakeInstall(path.join(root, "half"), { domain: "webapp" }); // no project entry
   const full = fakeInstall(path.join(root, "full"), WEBAPP);
@@ -153,17 +139,14 @@ test("half-finished config and a vanished dir do not count as having the domain"
     projects: { a: { dir: "/a" } },
   });
   const gone = path.join(root, "gone");
-  assert.deepEqual(describeInstalls([half, full, old, gone]), [
+  assert.deepEqual(describeInstalls([half, full, old, gone, root]), [
     { dir: half, domain: null },
     { dir: full, domain: "webapp" },
     { dir: old, domain: "expoapp" },
-    { dir: gone, domain: null },
   ]);
-  const installs = describeInstalls([half, gone]);
-  assert.deepEqual(bootstrapTarget(input({ installs })), { create: "/ws/webapp-xm", reuse: false });
 });
 
-test("describeFolder and explicitTarget", () => {
+test("describeFolder and explicitTarget: a named copy is used for any domain", () => {
   const root = mkdtempSync(path.join(tmpdir(), "xm-bt-"));
   const full = fakeInstall(path.join(root, "full"), WEBAPP);
   mkdirSync(path.join(root, "empty"));
@@ -172,19 +155,14 @@ test("describeFolder and explicitTarget", () => {
   assert.deepEqual(describeFolder(path.join(root, "empty")), { kind: "empty" });
   assert.deepEqual(describeFolder(root), { kind: "other" });
   assert.deepEqual(describeFolder(full), { kind: "install", domain: "webapp" });
-  assert.deepEqual(explicitTarget(full, describeFolder(full), "webapp"), { use: full });
-  assert.ok("refuse" in explicitTarget(full, describeFolder(full), "expoapp"));
-  assert.ok("refuse" in explicitTarget(root, describeFolder(root), null));
-});
-
-test("one registered install of the domain → use it, the destination folder is never read", () => {
-  const installs = [{ dir: "/i/web", domain: "webapp" }];
-  const existing = () => assert.fail("the destination folder was read");
-  assert.deepEqual(bootstrapTarget({ ...input({ installs }), existing }), { use: "/i/web" });
+  assert.deepEqual(explicitTarget(full, describeFolder(full)), { use: full });
+  assert.deepEqual(explicitTarget(root, describeFolder(root)), {
+    refuse: [`✗ not a xenomoon install: ${root}`],
+  });
 });
 
 test("describeFolder on a regular file → other, no throw", () => {
-  const file = path.join(mkdtempSync(path.join(tmpdir(), "xm-bt-")), "webapp-xm");
+  const file = path.join(mkdtempSync(path.join(tmpdir(), "xm-bt-")), "framework");
   writeFileSync(file, "");
   assert.deepEqual(describeFolder(file), { kind: "other" });
 });
@@ -195,7 +173,7 @@ test(
   "describeFolder on a directory it cannot list → unreadable with EACCES, no throw",
   { skip: IS_ROOT && "root lists a mode-000 directory anyway" },
   () => {
-    const dir = path.join(mkdtempSync(path.join(tmpdir(), "xm-bt-")), "webapp-xm");
+    const dir = path.join(mkdtempSync(path.join(tmpdir(), "xm-bt-")), "framework");
     mkdirSync(dir);
     writeFileSync(path.join(dir, "f"), "");
     chmodSync(dir, 0o000);
@@ -209,29 +187,28 @@ test(
 
 test("describeFolder on a broken symlink → unreadable with ENOENT, not absent", () => {
   const root = mkdtempSync(path.join(tmpdir(), "xm-bt-"));
-  const link = path.join(root, "webapp-xm");
+  const link = path.join(root, "framework");
   symlinkSync(path.join(root, "gone"), link);
   assert.deepEqual(describeFolder(link), { kind: "unreadable", code: "ENOENT" });
 });
 
-test("no registered install + an unreadable <cwd>/<domain>-xm → refuse naming the path and the code", () => {
-  const folder = "/ws/webapp-xm";
-  const r = bootstrapTarget(input({ folder, existing: { kind: "unreadable", code: "EACCES" } }));
+test("no registered copy + an unreadable <cwd>/framework → refuse naming the path and the code", () => {
+  const r = bootstrapTarget(input({ existing: { kind: "unreadable", code: "EACCES" } }));
   assert.deepEqual(r, {
     refuse: [
-      `✗ /ws/webapp-xm cannot be read (EACCES); a new "webapp" install would go there.`,
+      `✗ /ws/framework cannot be read (EACCES); a new framework copy would go there.`,
       `  Move that folder, or run from another directory.`,
     ],
   });
 });
 
-test("no registered install + a regular file at <cwd>/<domain>-xm → refuse, never clone", () => {
+test("no registered copy + a regular file at <cwd>/framework → refuse, never clone", () => {
   const cwd = mkdtempSync(path.join(tmpdir(), "xm-bt-"));
-  const folder = installFolder(cwd, "webapp");
+  const folder = installFolder(cwd);
   writeFileSync(folder, "x");
   const r = bootstrapTarget({ ...input({ folder }), existing: () => describeFolder(folder) });
   assert.ok("refuse" in r);
-  assert.match(r.refuse.join("\n"), /webapp-xm is not empty and not a xenomoon install/);
+  assert.match(r.refuse.join("\n"), /framework is not empty and not a xenomoon install/);
 });
 
 test("parseBootstrapArgs: positional project, --install consumed, the rest forwarded", () => {
@@ -272,23 +249,24 @@ function runBootstrap(box, args, script = BOOTSTRAP) {
   return spawnSync("node", [script, ...args], { cwd: box.root, env, encoding: "utf8" });
 }
 
-test("probe: a registered webapp install gets the project — install-project ran, no clone", () => {
+test("probe: the one registered copy gets a project of another domain — install-project ran, no clone", () => {
   const box = sandbox();
   box.installs.push(fakeInstall(path.join(box.root, "some-xm"), WEBAPP));
-  const r = runBootstrap(box, ["app", "--domain=webapp"]);
+  box.installs.push(path.join(box.root, "gone")); // a vanished registered dir is ignored
+  const r = runBootstrap(box, ["app", "--domain=expoapp"]);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /Adding .*app to the install at .*some-xm/);
   const ran = /** @type {unknown} */ (
     JSON.parse(readFileSync(path.join(box.installs[0] ?? "", "ran.json"), "utf8"))
   );
-  assert.deepEqual(ran, [path.join(realpathSync(box.root), "app"), "--domain=webapp"]);
+  assert.deepEqual(ran, [path.join(realpathSync(box.root), "app"), "--domain=expoapp"]);
   assert.equal(existsSync(box.gitLog), false, "git was never called");
 });
 
-test("probe: a regular FILE named webapp-xm in the cwd does not stop the registered install", () => {
+test("probe: a regular FILE named framework in the cwd does not stop the registered copy", () => {
   const box = sandbox();
   box.installs.push(fakeInstall(path.join(box.root, "some-xm"), WEBAPP));
-  writeFileSync(path.join(box.root, "webapp-xm"), "x");
+  writeFileSync(path.join(box.root, "framework"), "x");
   const r = runBootstrap(box, ["app", "--domain=webapp"]);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /Adding .*app to the install at .*some-xm/);
@@ -296,24 +274,25 @@ test("probe: a regular FILE named webapp-xm in the cwd does not stop the registe
   assert.equal(existsSync(box.gitLog), false, "git was never called");
 });
 
-test("probe: two registered webapp installs → exit 1, both listed, nothing ran", () => {
+test("probe: two registered copies → exit 1, both listed, nothing ran", () => {
   const box = sandbox();
   box.installs.push(fakeInstall(path.join(box.root, "a-xm"), WEBAPP));
-  box.installs.push(fakeInstall(path.join(box.root, "b-xm"), WEBAPP));
+  box.installs.push(fakeInstall(path.join(box.root, "b-xm"), { domain: "expoapp" }));
   const r = runBootstrap(box, ["app", "--domain=webapp"]);
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /2 registered installs have the "webapp" domain/);
+  assert.match(r.stderr, /2 framework copies are registered on this machine/);
+  assert.match(r.stderr, /--install=<path>/);
   assert.match(r.stderr, /a-xm[\s\S]*b-xm/);
   for (const d of box.installs) assert.equal(existsSync(path.join(d, "ran.json")), false);
   assert.equal(existsSync(box.gitLog), false, "git was never called");
 });
 
-test("probe: no webapp install registered → clones into <cwd>/webapp-xm (stub git refuses)", () => {
+test("probe: no copy registered → clones into <cwd>/framework (stub git refuses)", () => {
   const box = sandbox();
   const r = runBootstrap(box, ["app", "--domain=webapp"]);
   assert.notEqual(r.status, 0);
   const calls = readFileSync(box.gitLog, "utf8").trim().split("\n");
-  const dest = path.join(realpathSync(box.root), "webapp-xm");
+  const dest = path.join(realpathSync(box.root), "framework");
   // The first attempt is a plain clone; the one retry clones over HTTP/1.1.
   assert.deepEqual(calls, [
     `clone --depth 1 https://github.com/arthur0n/xenomoon.git ${dest}`,
@@ -321,16 +300,20 @@ test("probe: no webapp install registered → clones into <cwd>/webapp-xm (stub 
   ]);
 });
 
-test("probe: `xenomoon install --install=<path>` reaches that install — no registry, no clone", () => {
-  const box = sandbox(); // nothing registered: without the flag this would clone webapp-xm
+test("probe: `xenomoon install --install=<path>` reaches that copy for another domain — no clone", () => {
+  const box = sandbox(); // nothing registered: without the flag this would clone framework
   const inst = fakeInstall(path.join(box.root, "named-xm"), WEBAPP);
-  const r = runBootstrap(box, ["install", "app", `--install=${inst}`, "--domain=webapp"], XENOMOON);
+  const r = runBootstrap(
+    box,
+    ["install", "app", `--install=${inst}`, "--domain=expoapp"],
+    XENOMOON,
+  );
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /Adding .*app to the install at .*named-xm/);
   const ran = /** @type {unknown} */ (
     JSON.parse(readFileSync(path.join(inst, "ran.json"), "utf8"))
   );
-  assert.deepEqual(ran, [path.join(realpathSync(box.root), "app"), "--domain=webapp"]);
+  assert.deepEqual(ran, [path.join(realpathSync(box.root), "app"), "--domain=expoapp"]);
   assert.equal(existsSync(box.gitLog), false, "git was never called");
 });
 
@@ -339,6 +322,38 @@ test("probe: no --domain, nothing registered, not a terminal → exit 1 naming -
   const r = runBootstrap(box, ["app"]);
   assert.equal(r.status, 1);
   assert.match(r.stderr, /Pass --domain=<name>/);
-  assert.equal(existsSync(path.join(box.root, "webapp-xm")), false);
+  assert.equal(existsSync(path.join(box.root, "framework")), false);
+  assert.equal(existsSync(box.gitLog), false, "git was never called");
+});
+
+test("probe: one copy holding projects of two domains is still the one copy; no --domain is forwarded as none", () => {
+  const box = sandbox();
+  const inst = fakeInstall(path.join(box.root, "mixed-xm"), {
+    projects: {
+      a: { dir: "/a", domain: "webapp" },
+      b: { dir: "/b", domain: "expoapp" },
+    },
+  });
+  box.installs.push(inst);
+  const r = runBootstrap(box, ["app"]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /Adding .*app to the install at .*mixed-xm/);
+  const ran = /** @type {unknown} */ (
+    JSON.parse(readFileSync(path.join(inst, "ran.json"), "utf8"))
+  );
+  assert.deepEqual(ran, [path.join(realpathSync(box.root), "app")]);
+  assert.equal(existsSync(box.gitLog), false, "git was never called");
+});
+
+test("probe: --install with no --domain reaches that copy, even with several registered", () => {
+  const box = sandbox();
+  box.installs.push(fakeInstall(path.join(box.root, "a-xm"), WEBAPP));
+  const inst = fakeInstall(path.join(box.root, "b-xm"), { domain: "expoapp" });
+  box.installs.push(inst);
+  const r = runBootstrap(box, ["install", "app", `--install=${inst}`], XENOMOON);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /Adding .*app to the install at .*b-xm/);
+  assert.equal(existsSync(path.join(box.installs[0] ?? "", "ran.json")), false);
+  assert.equal(existsSync(path.join(inst, "ran.json")), true);
   assert.equal(existsSync(box.gitLog), false, "git was never called");
 });

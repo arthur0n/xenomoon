@@ -89,10 +89,16 @@ export function rootRow(hookRoot, ownRoot) {
 /** @param {string} file @returns {Promise<unknown>} */
 const importFile = (file) => import(pathToFileURL(file).href);
 
+/** The hooks' own specifier: they `import(path.join(FRAMEWORK_DIR, ...))`, a plain path, so a
+ * non-absolute root is a bare specifier there. Doctor imports the same string, never a URL it
+ * built itself, so it cannot report OK for a module the hooks fail on.
+ * @param {string} file @returns {Promise<unknown>} */
+const hookImport = (file) => import(file);
+
 /** One hard row per module the hooks cannot load, or one OK row for all of them.
  * @param {string} root @param {HookModule[]} mods
  * @param {(file: string) => Promise<unknown>} [load] @returns {Promise<Row[]>} */
-export async function moduleRows(root, mods, load = importFile) {
+export async function moduleRows(root, mods, load = hookImport) {
   /** @type {Row[]} */
   const bad = [];
   for (const m of mods) {
@@ -149,6 +155,8 @@ export async function hookRows(frameworkDir, home) {
     const why = e instanceof Error ? e.message : String(e);
     return [{ ok: false, hard: true, label: `hooks cannot resolve the framework root: hooks/project-policy.mjs fails to import: ${why}` }, ...marketplaceRows(home)]; // prettier-ignore
   }
+  if (typeof hookRoot !== "string" || !path.isAbsolute(hookRoot))
+    return [{ ok: false, hard: true, label: `hooks resolve the framework root to ${JSON.stringify(hookRoot)}, which is not an absolute path — the hooks cannot import framework modules through it; reinstall the plugin from this install` }, ...marketplaceRows(home)]; // prettier-ignore
   const root = rootRow(hookRoot, frameworkDir);
   const mods = await moduleRows(hookRoot, hookModules(readHooks(hooksDir)));
   return [root, ...mods, ...marketplaceRows(home)];

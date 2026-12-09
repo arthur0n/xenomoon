@@ -6,8 +6,11 @@ import { sweepProjectBrokers } from "./broker-sweep.js";
 import { registerShutdownStep } from "../../core/shutdown.js";
 
 // The stop sweep must finish inside one shutdown step (DEFAULT_STEP_TIMEOUT_MS, 1500 ms), so
-// its SIGTERM grace is shorter than the start sweep's.
+// its SIGTERM grace is shorter than the start sweep's, and one overall deadline bounds the whole
+// sweep (ps and lsof timeouts, the wait, SIGKILL): when the deadline comes first, SIGKILL is sent
+// at the deadline. The start sweep keeps the longer defaults.
 export const STOP_GRACE_MS = 1000;
+export const STOP_DEADLINE_MS = 1400;
 
 /**
  * @typedef {object} WireDeps
@@ -45,7 +48,10 @@ export function wireBrokerSweep(projectDir, deps = {}) {
       }),
   };
   d.register("codex-broker-sweep", () =>
-    sweepOnce(projectDir, "stop", d, { graceMs: STOP_GRACE_MS }),
+    sweepOnce(projectDir, "stop", d, {
+      graceMs: STOP_GRACE_MS,
+      deadlineMs: STOP_DEADLINE_MS,
+    }),
   );
   return sweepOnce(projectDir, "start", d);
 }

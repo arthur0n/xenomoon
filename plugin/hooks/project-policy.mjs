@@ -30,14 +30,19 @@ const HERE = path.dirname(fileURLToPath(import.meta.url)); // <plugin>/hooks
  * The recorded path counts only while it still holds the framework (`ui/lib/project-settings.js`,
  * the module every hook path needs), the same rule issuekit-path.sh applies with `[ -f ]`: a
  * framework folder renamed after install left a dead path here, and every hook importing through
- * it went blind (#146). A dead path falls through to the copy this hook runs from.
+ * it went blind (#146). A dead path falls through to the copy this hook runs from. So does a
+ * relative one (`.`, `ui/..`): it exists against the process cwd, but `import(path.join(...))`
+ * then gets a bare specifier and fails, so only an absolute path counts.
  * @returns {string} */
 function frameworkDir() {
   try {
     const recorded = readFileSync(path.join(HERE, "framework-root.generated"), "utf8")
       .split("\n")[0]
       .trim();
-    if (recorded && existsSync(path.join(recorded, "ui", "lib", "project-settings.js")))
+    if (
+      path.isAbsolute(recorded) &&
+      existsSync(path.join(recorded, "ui", "lib", "project-settings.js"))
+    )
       return recorded;
   } catch {
     /* not installed through the CLI yet — fall back to the in-place layout */

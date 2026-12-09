@@ -42,8 +42,8 @@ import { parseCwdLines } from "../../cli/orphan-servers.js";
  * @typedef {object} SweepResult
  * @property {"none" | "kept" | "stopped"} outcome
  * @property {string} reason
- * @property {number[]} brokers broker pids whose `--cwd` and working folder are both in the folder
- * @property {number[]} unconfirmed broker pids kept because the two folders disagree or one is unknown
+ * @property {number[]} brokers broker pids whose `--cwd` and working folder are one folder, in it
+ * @property {number[]} unconfirmed broker pids kept because the two folders differ or one is unknown
  * @property {ProcCwd[]} live live Claude processes working in the folder
  * @property {number[]} terminated pids sent SIGTERM
  * @property {number[]} killed pids sent SIGKILL after the grace period
@@ -103,7 +103,13 @@ function inside(dir, candidate) {
   return candidate === dir || candidate.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
 }
 
-/** What makes a pid the same process across two reads. @param {Proc} p */
+/** What makes a pid the same process across two reads: pid (the map key) + `lstart` + the full
+ * command line. `lstart` has 1 s resolution, so a pid recycled in the same second shares it; the
+ * command line still differs, because every vendored broker carries `--endpoint` with a path made
+ * from its own fresh `fs.mkdtempSync` folder (vendor/codex-plugin-cc/plugins/codex/scripts/lib/
+ * broker-lifecycle.mjs:15-16 createBrokerSessionDir, :131-133 endpoint from that folder;
+ * broker-endpoint.mjs:10-16 `unix:<dir>/broker.sock`, or a pipe named after the folder on win32).
+ * @param {Proc} p */
 function identity(p) {
   return `${p.start ?? ""}\u0000${p.args}`;
 }
@@ -147,20 +153,31 @@ function stillAlive(table, targets) {
   return table.filter((p) => targets.get(p.pid) === identity(p)).map((p) => p.pid);
 }
 
-/** A command timeout that never runs past the deadline.
+/** A command timeout that never runs past the deadline; 0 or less means the budget is spent
+ * and no command may start (an expired budget never becomes a 1 ms command).
  * @param {Required<SweepDeps>} d @param {number} end */
 function timeLeft(d, end) {
-  return Math.max(1, Math.min(COMMAND_TIMEOUT_MS, end - d.now()));
+  return Math.min(COMMAND_TIMEOUT_MS, end - d.now());
 }
 
-/** Re-read the table and return the targets that are still the same processes, or null when
- * the table cannot be read (then nothing may be signalled).
- * @param {Required<SweepDeps>} d @param {Map<number, string>} targets @param {number} end */
+const EXPIRED = "stop deadline reached";
+
+/** @param {Required<SweepDeps>} d @param {number} end */
+function expired(d, end) {
+  return d.now() >= end;
+}
+
+/** Re-read the table and return the targets that are still the same processes, or why that
+ * cannot be told (then nothing may be signalled). No read starts once the deadline is reached.
+ * @param {Required<SweepDeps>} d @param {Map<number, string>} targets @param {number} end
+ * @returns {Promise<number[] | { error: string }>} */
 async function aliveTargets(d, targets, end) {
+  const ms = timeLeft(d, end);
+  if (ms <= 0) return { error: EXPIRED };
   try {
-    return stillAlive(await d.listProcesses(timeLeft(d, end)), targets);
+    return stillAlive(await d.listProcesses(ms), targets);
   } catch {
-    return null;
+    return { error: "process list unavailable" };
   }
 }
 
@@ -170,8 +187,7 @@ async function aliveTargets(d, targets, end) {
  * @param {Required<SweepDeps>} d @param {Proc[]} brokers @param {number} end */
 async function stopAll(d, brokers, end) {
   const out = { terminated: /** @type {number[]} */ ([]), killed: /** @type {number[]} */ ([]) };
-  if (d.now() >= end - d.killReserveMs)
-    return { ...out, skipped: "stop deadline reached before signalling" };
+  if (d.now() >= end - d.killReserveMs) return { ...out, skipped: `${EXPIRED} before signalling` };
   /** @type {Proc[]} */
   let fresh;
   try {
@@ -179,6 +195,7 @@ async function stopAll(d, brokers, end) {
   } catch (err) {
     return { ...out, skipped: `process list unavailable before signalling: ${String(err)}` };
   }
+  if (expired(d, end)) return { ...out, skipped: `${EXPIRED} before signalling` };
   const byPid = new Map(fresh.map((p) => [p.pid, p]));
   const roots = brokers.filter((b) => {
     const now = byPid.get(b.pid);
@@ -195,12 +212,15 @@ async function stopAll(d, brokers, end) {
   );
   out.terminated = signalAll(d.kill, order, "SIGTERM");
   const killAt = Math.min(d.now() + d.graceMs, end - d.killReserveMs);
+  // The SIGKILL follows only a read that STARTED before the deadline (its timeout ends at the
+  // deadline); a sleep that runs past it ends the sweep with no further read or signal.
   let alive = await aliveTargets(d, targets, end);
-  while (alive !== null && alive.length > 0 && d.now() < killAt) {
+  while (Array.isArray(alive) && alive.length > 0 && d.now() < killAt) {
     await d.sleep(Math.min(d.pollMs, Math.max(0, killAt - d.now())));
+    if (expired(d, end)) return { ...out, skipped: `${EXPIRED} before SIGKILL` };
     alive = await aliveTargets(d, targets, end);
   }
-  if (alive === null) return { ...out, skipped: "process list unavailable before SIGKILL" };
+  if (!Array.isArray(alive)) return { ...out, skipped: `${alive.error} before SIGKILL` };
   const left = new Set(alive);
   out.killed = signalAll(
     d.kill,
@@ -277,8 +297,9 @@ async function claudeSessions(d, dir, claudes, cwds, end) {
   );
   if (missing.size > 0) {
     const still = await aliveTargets(d, missing, end);
-    if (still === null)
-      return { live: [], unknown: "working folders unknown: process list unavailable" };
+    if (!Array.isArray(still))
+      return { live: [], unknown: `working folders unknown: ${still.error}` };
+    if (expired(d, end)) return { live: [], unknown: EXPIRED };
     if (still.length > 0)
       return { live: [], unknown: `working folder unknown for Claude pid ${still.join(", ")}` };
   }
@@ -286,8 +307,16 @@ async function claudeSessions(d, dir, claudes, cwds, end) {
   return { live: cwds.filter((c) => pids.has(c.pid) && inside(dir, real(d.realpath, c.cwd))) };
 }
 
-/** Split the `--cwd` candidates into brokers whose own working folder is in `dir` too, and the
- * rest (folder outside, or unknown), which are never stopped.
+/** A folder as compared: its real path, no trailing slash.
+ * @param {(p: string) => string} realpath @param {string} p */
+function canon(realpath, p) {
+  const r = real(realpath, p);
+  const trimmed = r.replace(/[\\/]+$/, "");
+  return trimmed === "" ? r.slice(0, 1) : trimmed;
+}
+
+/** Split the `--cwd` candidates into brokers whose `--cwd` and own working folder are the SAME
+ * folder, in `dir`, and the rest (the two differ, or one is unknown), which are never stopped.
  * @param {Required<SweepDeps>} d @param {string} dir @param {Proc[]} candidates
  * @param {ProcCwd[]} cwds */
 function confirmBrokers(d, dir, candidates, cwds) {
@@ -298,7 +327,10 @@ function confirmBrokers(d, dir, candidates, cwds) {
   const unconfirmed = [];
   for (const p of candidates) {
     const cwd = cwdOf.get(p.pid);
-    if (cwd !== undefined && inside(dir, real(d.realpath, cwd))) confirmed.push(p);
+    const flag = brokerCwd(p.args);
+    const same =
+      cwd !== undefined && flag !== null && canon(d.realpath, cwd) === canon(d.realpath, flag);
+    if (same && inside(dir, canon(d.realpath, cwd))) confirmed.push(p);
     else unconfirmed.push(p.pid);
   }
   return { confirmed, unconfirmed };
@@ -317,6 +349,7 @@ export async function sweepProjectBrokers(projectDir, deps = {}) {
   const dir = real(d.realpath, projectDir);
   /** @type {Proc[]} */
   let table;
+  if (timeLeft(d, end) <= 0) return result({ outcome: "none", reason: EXPIRED });
   try {
     table = await d.listProcesses(timeLeft(d, end));
   } catch (err) {
@@ -329,6 +362,7 @@ export async function sweepProjectBrokers(projectDir, deps = {}) {
   if (candidates.length === 0)
     return result({ outcome: "none", reason: "no Codex broker for this folder" });
   const all = candidates.map((p) => p.pid);
+  if (expired(d, end)) return result({ outcome: "kept", reason: EXPIRED, brokers: all });
   const claudes = table.filter((p) => isClaudeProcess(p.args));
   /** @type {ProcCwd[]} */
   let cwds;
@@ -341,6 +375,7 @@ export async function sweepProjectBrokers(projectDir, deps = {}) {
       brokers: all,
     });
   }
+  if (expired(d, end)) return result({ outcome: "kept", reason: EXPIRED, brokers: all });
   const sessions = await claudeSessions(d, dir, claudes, cwds, end);
   if (sessions.unknown) return result({ outcome: "kept", reason: sessions.unknown, brokers: all });
   const { live } = sessions;

@@ -87,7 +87,7 @@ function orchestratorAppend(codexOn) {
     "\n\n" +
     getIssuekitBlock() +
     // The project's way of working (`waysOfWorking` in its settings); when none is recorded the block
-    // tells the orchestrator to ask the two setup questions, so it is never empty.
+    // tells the orchestrator to ask the setup questions one at a time, so it is never empty.
     (getBranchModelBlock() ? "\n\n" + getBranchModelBlock() : "")
   );
 }

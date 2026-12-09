@@ -1,28 +1,21 @@
-# {{WORKSPACE_NAME}} — workspace facts
+# {{WORKSPACE_NAME}} — workspace
 
-> Index only: facts and pointers. Rules live in library records, referenced by slug.
+> Framework side only. Each repo's own `CLAUDE.md` holds its facts, gate, commands and rules;
+> this file links them and copies none of them.
+
+## How the framework works
+
+- This folder is the workspace parent: it holds the child repos and `.xenomoon/workspace.json`
+  (framework folder: `plugin/docs/workspace-manifest.md`, not in this workspace). It is not a repo itself.
+- Decisions, conventions and guidelines are kept as records; code changes happen inside a child
+  repo, under that repo's own `CLAUDE.md`.
+- With one child repo, a command run from this folder acts in it; with several, name the repo.
+
+## Library
+
+- Records live in `.claude/library/<kind>/`, one decision per record; `index.md` and `log.md` are
+  generated (framework folder: `plugin/docs/library-record-standard.md`).
+- Search first (`library-record-search`), save a new decision with `library-record-create`,
+  change a standing one with `library-record-revise`.
 
 ## Repos
-
-- `{{acme-api}}` — {{one line: what it is}}
-- `{{acme-web}}` — {{one line: what it is}}
-
-One child repo or several: with one, a command run from the workspace folder acts in it; with
-several, name the repo (`plugin/docs/workspace-manifest.md`).
-
-## Commands
-
-Run inside the child repo. Fill in each, or write `none`.
-
-- Gate: {{the one command that must pass before a commit}}
-- Dev / run: {{the command that starts the repo locally}}
-- Local proof: {{the command that runs the proof on a local cluster or the local dev server}}
-
-## Tech tags
-
-{{the `tags` values records use, e.g. node, postgres, react}}
-
-## Where things are
-
-- Records: `.claude/library/<kind>/index.md`
-- Shareable docs: {{path}}

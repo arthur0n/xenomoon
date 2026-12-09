@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { checkRecord, modeOf, renderRecord } from "./issue-kinds.js";
 import { kindOf } from "./issue-texts.js";
 import { readHowFar } from "../server/cli/how-far.js";
+import { STOP_LABELS } from "./stop-points.js";
 import { ATTEMPT_RE, recordOf, resultOf } from "../server/cli/issuekit-show.js";
 import { laneVerdict } from "../server/cli/issuekit-push.js";
 
@@ -56,18 +57,28 @@ test("contract: every field at its maximum, the mark line counted, still fits th
   assert.equal(readHowFar(text), "pr", "the How far line is still read with the mark under it");
 });
 
-test("contract: the real readHowFar reads each of the three values back", () => {
+test("contract: every stop label and the legacy go live validate, and the real readHowFar reads each back", () => {
   /** @type {Array<[string, string]>} */
   const table = [
-    ["pull request opened", "pr"],
-    ["merged", "merged"],
+    ...Object.entries(STOP_LABELS).map(([id, l]) => /** @type {[string, string]} */ ([l, id])),
     ["go live", "live"],
   ];
-  for (const [howFar, want] of table)
+  for (const [howFar, want] of table) {
+    assert.deepEqual(checkRecord("contract", { ...contract(), howFar }, { issue: 1 }), {}, howFar);
     assert.equal(
       readHowFar(renderRecord("contract", { ...contract(), howFar }, { issue: 1 })),
       want,
     );
+  }
+});
+
+test("contract: How far no commit validates; an invented or near-miss label is refused", () => {
+  assert.deepEqual(
+    checkRecord("contract", { ...contract(), howFar: "no commit" }, { issue: 1 }),
+    {},
+  );
+  for (const howFar of ["no commits", "merged to develop", "pull request to main", "push it", ""])
+    refusedWith("contract", { ...contract(), howFar }, /"howFar" is/);
 });
 
 test("contract: a field that could add or hide a How far line, or is off the shape, is refused", () => {
@@ -84,7 +95,7 @@ test("contract: a field that could add or hide a How far line, or is off the sha
     [{ why: "# Why" }, /the field "why" has a line starting with "#"/],
     [
       { howFar: "shipped" },
-      /"howFar" is "shipped", not one of pull request opened \| merged \| go live/,
+      /"howFar" is "shipped", not one of no commit \| commit \| push \| pull request opened \| merged \| pull request to main opened \| merged to main \| go live:/,
     ],
     [
       { businessRules: ["done last"] },

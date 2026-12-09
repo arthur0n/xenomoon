@@ -17,6 +17,7 @@ import { foreignIssueRefWhy } from "../../lib/shell-read.cmd.js";
 import { checkCommitIdentity } from "../../lib/git-identity.js";
 import { readGitFacts } from "../../lib/git-identity.facts.js";
 import { commitPlan } from "./issuekit-commit.split.js";
+import { howFarCommitRefusal } from "./issuekit-commit.howfar.js";
 import { listLabels } from "./issuekit-labels.js";
 import { frameworkPluginDir } from "../core/project-domain.js";
 
@@ -418,6 +419,9 @@ export function cmdCommit(num, flags, deps = {}) {
   if (!files.length)
     throw new Error("nothing staged — stage the fix first (the commit stage records what QA saw)");
 
+  // The owner's "How far: no commit" (#151) refuses before the gate is asked; the gate reads it too.
+  const stop = howFarCommitRefusal(repo, num, ghFn);
+  if (stop) throw new Error(`the issue's How far line refuses this commit:\n  ${stop}`);
   // Asked ONCE, against the full staged change, before the first commit.
   const { decision, reason } = ask(`git commit -m ${JSON.stringify(full)}`, num, cwd);
   // A DENY is final: no flag overrides a blocking verdict.

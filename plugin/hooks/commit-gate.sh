@@ -146,13 +146,41 @@ fi
 # only gh call.
 gh_repo=()
 [ -n "$issues_repo" ] && gh_repo=(-R "$issues_repo")
-issue="$(cd "$repo_dir" 2>/dev/null && gh issue view "$n" "${gh_repo[@]}" --json labels,comments 2>/dev/null)"
+issue="$(cd "$repo_dir" 2>/dev/null && gh issue view "$n" "${gh_repo[@]}" --json labels,comments,body 2>/dev/null)"
 # "Could not READ the issue" and "the issue has no labels" are different facts. Conflating them —
 # by testing the label list for emptiness — meant an issue whose labels were removed, or whose
 # label write failed after a BLOCKING verdict was posted, never reached the deny branches at all:
 # the comment said blocked, the gate asked, and a human approval shipped it.
 if [ -z "$issue" ] || ! printf '%s' "$issue" | jq -e 'has("comments")' >/dev/null 2>&1; then
   decision ask "Commit cites $ref but the issue could not be read (gh failed, no such issue, or unusable output). Fail-closed: human approval required."
+  exit 0
+fi
+# How far (#151): an issue whose contract says "How far: no commit" is never committed, whatever its
+# QA and review say. The line is read by ui/server/cli/how-far.js (readHowFar / howFarStop), the one
+# reader, through node at the framework root (the installer's recorded one, else <plugin>/hooks/../..,
+# the order of shell-read.mjs); no parser of it lives in shell. node or the reader failing → ask.
+HOW_FAR_JS='import path from "node:path";
+import { pathToFileURL } from "node:url";
+const [hookDir = ".", n = ""] = process.argv.slice(1);
+const here = path.resolve(hookDir);
+let root = path.join(here, "..", "..");
+try {
+  const h = await import(pathToFileURL(path.join(here, "project-policy.mjs")).href);
+  if (typeof h.FRAMEWORK_DIR === "string" && h.FRAMEWORK_DIR) root = h.FRAMEWORK_DIR;
+} catch {}
+const m = await import(pathToFileURL(path.join(root, "ui", "server", "cli", "how-far.js")).href);
+let s = "";
+for await (const c of process.stdin) s += c;
+const howFar = m.readHowFar(JSON.parse(s).body);
+if (howFar === "no-commit") process.stdout.write(m.howFarStop(howFar, "commit", n));'
+how_far_stop="$(printf '%s' "$issue" | node --input-type=module -e "$HOW_FAR_JS" "$hook_dir" "$n" 2>/dev/null)"
+how_far_rc=$?
+if [ "$how_far_rc" -ne 0 ]; then
+  decision ask "Commit cites $ref, but the gate could not read the issue's \"How far\" line (node or ui/server/cli/how-far.js could not run, exit $how_far_rc). Approve only if you know the owner allowed a commit."
+  exit 0
+fi
+if [ -n "$how_far_stop" ]; then
+  decision deny "Gate: $how_far_stop The change stays uncommitted for the owner; no QA or review pass overrides the owner's \"How far\" line."
   exit 0
 fi
 labels="$(printf '%s' "$issue" | jq -r '.labels[]?.name' 2>/dev/null)"

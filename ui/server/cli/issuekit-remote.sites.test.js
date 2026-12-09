@@ -72,6 +72,8 @@ const PUSH = [
   { at: "426", sig: "git(branch --show-current)", argv: ["git", ["branch", "--show-current"]], writes: false, why: "local" }, // prettier-ignore
   { at: "430", sig: "git(rev-parse --abbrev-ref --symbolic-full-name)", argv: ["git", ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]], writes: false, why: "local" }, // prettier-ignore
   { at: "446", sig: "git(rev-parse HEAD)", argv: ["git", ["rev-parse", "HEAD"]], writes: false, why: "local" }, // prettier-ignore
+  { at: "263", sig: "run(git config branch.$.remote)", argv: ["git", ["config", "branch.x.remote"]], writes: false, why: "local: the branch's configured remote (#151)" }, // prettier-ignore
+  { at: "271", sig: "run(git)", argv: ["git", ["log", "origin/x..x", "--format=%h"]], writes: false, why: "local: the commits a push publishes (#151)" }, // prettier-ignore
 ];
 
 /** @param {string[]} from @param {string[]} minus the entries of `from` left after removing `minus` once each */

@@ -42,28 +42,43 @@ export const rowKey = (t) => (t.created ? `${t.id}@${t.created}` : t.id);
 
 /**
  * @typedef {object} AnswerLatch
- * @property {(answer: string, open: boolean) => string | null} take - the trimmed text the first
- *   time (and latches in the same call); null when blank (no latch) or already taken
+ * @property {(answer: string, open: boolean, stamp?: string | null) => string | null} take - the
+ *   trimmed text the first time (and latches in the same call, keeping the task's stamp); null
+ *   when blank (no latch) or already taken
  * @property {(open: boolean, settled: boolean) => boolean} onConnection - feed every connection
  *   state; true when it released the latch
+ * @property {(stamp: string | null, settled: boolean) => boolean} onTask - feed every task
+ *   snapshot's stamp; true when it released the latch
  * @property {() => void} release
  * @property {() => boolean} taken
  */
 
 /** One row's answer latch. Release rule: a close releases it only when the answer was on the wire
  * (taken while open, or flushed from the outbox by a later open) and the task is not settled
- * (no answer, not done). A take while closed stays latched until an open has flushed it.
+ * (no answer, not done). A take while closed stays latched until an open has flushed it. The
+ * server's answer releases it too: an unsettled task whose stamp (card-rules.js boardAskStamp) is
+ * no longer the one taken with the answer was refreshed (own words kept, a re-ask), so the row
+ * may answer again.
  * @returns {AnswerLatch} */
 export function makeAnswerLatch() {
   let held = false;
   let onWire = false;
+  /** @type {string | null} */
+  let takenAt = null;
   return {
-    take(answer, open) {
+    take(answer, open, stamp = null) {
       const text = answer.trim();
       if (held || !text) return null;
       held = true;
       onWire = open;
+      takenAt = stamp;
       return text;
+    },
+    onTask(stamp, settled) {
+      if (!held || settled || stamp === takenAt) return false;
+      held = false;
+      onWire = false;
+      return true;
     },
     onConnection(open, settled) {
       if (!held) return false;

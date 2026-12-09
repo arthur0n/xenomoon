@@ -3,6 +3,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readHowFar, howFarStop, HOW_FAR_LABELS } from "./how-far.js";
+import { STOP_LABELS } from "../../lib/stop-points.js";
+
+/** @typedef {import("../../lib/ways-of-working.js").WaysOfWorking} WaysOfWorking */
+/** @typedef {import("./how-far.js").HowFar} HowFar */
+/** @type {{ toMain: WaysOfWorking, prMain: WaysOfWorking, develop: WaysOfWorking }} */
+const WAYS = {
+  toMain: { way: "push-to-main", main: "trunk", goLive: "none" },
+  prMain: { way: "pr-into-main", main: "trunk", goLive: "ci" },
+  develop: { way: "pr-into-develop", main: "trunk", develop: "dev", goLive: "ci" },
+};
 
 const ALL = /** @type {const} */ (["pr", "merged", "live", "none", "unclear"]);
 const MOVES = /** @type {const} */ (["merge", "deploy"]);
@@ -142,11 +152,7 @@ test("a stop sentence names the issue as #N for 110, '110' and '#110'", () => {
 });
 
 test("a stop sentence quotes the contract's words and says Ready, not published", () => {
-  assert.deepEqual(HOW_FAR_LABELS, {
-    pr: "pull request opened",
-    merged: "merged",
-    live: "go live",
-  });
+  assert.deepEqual(HOW_FAR_LABELS, { ...STOP_LABELS, live: "go live" });
   for (const howFar of /** @type {const} */ (["pr", "merged"])) {
     const got = howFarStop(howFar, "deploy", "#7");
     assert.ok(got.includes(HOW_FAR_LABELS[howFar]), got);
@@ -190,4 +196,103 @@ test("the deploy stop names the project's main branch, else says the main branch
     /so landing on the main branch \(go live\) is past/,
   );
   assert.match(howFarStop("pr", "merge", 7, "production"), /so a merge is past/);
+});
+
+test("every stop label reads back as its stop id, in any case; go live stays the legacy live", () => {
+  for (const [id, label] of Object.entries(STOP_LABELS)) {
+    assert.equal(readHowFar(`How far: ${label}, as the owner confirmed`), id, label);
+    assert.equal(readHowFar(`- **How far:** ${label.toUpperCase()}`), id, label);
+  }
+  assert.equal(readHowFar("How far: go live"), "live");
+  assert.equal(readHowFar("How far: merged to main\nHow far: merged"), "unclear");
+});
+
+test("deploy lands on the route's last point: allowed there, refused one point short", () => {
+  /** @type {Array<[WaysOfWorking, HowFar, HowFar]>} */
+  const table = [
+    [WAYS.toMain, "push", "commit"],
+    [WAYS.prMain, "merged", "pr"],
+    [WAYS.develop, "merged-main", "merged"],
+  ];
+  for (const [ways, at, short] of table) {
+    assert.equal(howFarStop(at, "deploy", 7, undefined, ways), "", `${ways.way} ${at}`);
+    assert.equal(howFarStop("live", "deploy", 7, undefined, ways), "", `${ways.way} live`);
+    assert.match(
+      howFarStop(short, "deploy", 7, undefined, ways),
+      /landing on `trunk` \(go live\) is past/,
+    );
+  }
+});
+
+test("the stop-point moves are decided by the route: allowed at or past, refused before or off it", () => {
+  assert.equal(howFarStop("push", "push", 7, undefined, WAYS.toMain), "");
+  assert.match(howFarStop("commit", "push", 7, undefined, WAYS.toMain), /so a push is past/);
+  assert.equal(howFarStop("commit", "commit", 7, undefined, WAYS.prMain), "");
+  assert.match(howFarStop("no-commit", "commit", 7, undefined, WAYS.prMain), /so a commit is past/);
+  assert.equal(howFarStop("pr", "pr", 7, undefined, WAYS.prMain), "");
+  assert.match(
+    howFarStop("push", "pr", 7, undefined, WAYS.toMain),
+    /so opening a pull request is past/,
+  );
+  assert.equal(howFarStop("merged-main", "merge-main", 7, undefined, WAYS.develop), "");
+  assert.match(
+    howFarStop("pr-main", "merge-main", 7, undefined, WAYS.develop),
+    /so a merge into `trunk` is past/,
+  );
+  assert.equal(howFarStop("merged", "merge", 7, undefined, WAYS.prMain), "");
+  assert.match(howFarStop("pr", "merge", 7, undefined, WAYS.prMain), /so a merge is past/);
+});
+
+test("a stop sentence names the stop's label, and an explicit main wins over the ways' main", () => {
+  const got = howFarStop("pr-main", "merge-main", 7, undefined, WAYS.develop);
+  assert.ok(got.includes('has "How far: pull request to main opened"'), got);
+  assert.match(howFarStop("pr", "deploy", 7, "prod", WAYS.prMain), /landing on `prod`/);
+});
+
+test("push: refused at commit and allowed at push, on every route that has the point", () => {
+  for (const ways of [WAYS.toMain, WAYS.prMain, WAYS.develop]) {
+    assert.match(howFarStop("commit", "push", 7, undefined, ways), /so a push is past/, ways.way);
+    assert.equal(howFarStop("push", "push", 7, undefined, ways), "", ways.way);
+  }
+});
+
+test("pr: refused at push and allowed at pr, on the routes with a pull request", () => {
+  for (const ways of [WAYS.prMain, WAYS.develop]) {
+    assert.match(
+      howFarStop("push", "pr", 7, undefined, ways),
+      /so opening a pull request is past/,
+      ways.way,
+    );
+    assert.equal(howFarStop("pr", "pr", 7, undefined, ways), "", ways.way);
+  }
+});
+
+test("merge-main under pr-into-develop: refused at merged, allowed at merged-main; never on pr-into-main", () => {
+  assert.match(
+    howFarStop("merged", "merge-main", 7, undefined, WAYS.develop),
+    /so a merge into `trunk` is past/,
+  );
+  assert.equal(howFarStop("merged-main", "merge-main", 7, undefined, WAYS.develop), "");
+  assert.notEqual(howFarStop("merged", "merge-main", 7, undefined, WAYS.prMain), "");
+  assert.notEqual(howFarStop("live", "merge-main", 7, undefined, WAYS.prMain), "");
+});
+
+test("deploy under push-to-main is the push move: same answer at every stop", () => {
+  for (const stop of /** @type {const} */ (["no-commit", "commit", "push", "live", "merged"])) {
+    assert.equal(
+      howFarStop(stop, "deploy", 7, undefined, WAYS.toMain) === "",
+      howFarStop(stop, "push", 7, undefined, WAYS.toMain) === "",
+      stop,
+    );
+  }
+  assert.equal(howFarStop("push", "deploy", 7, undefined, WAYS.toMain), "");
+  assert.notEqual(howFarStop("commit", "deploy", 7, undefined, WAYS.toMain), "");
+});
+
+test("a new stop label inside a fence reads as none; two different new labels are unclear", () => {
+  assert.equal(readHowFar("```\nHow far: no commit\n```"), "none");
+  assert.equal(readHowFar("~~~\nHow far: pull request to main opened\n~~~"), "none");
+  assert.equal(readHowFar("How far: push\nHow far: commit"), "unclear");
+  assert.equal(readHowFar("How far: no commit\nHow far: merged to main"), "unclear");
+  assert.equal(readHowFar("How far: push\nHow far: push, as the owner confirmed"), "push");
 });

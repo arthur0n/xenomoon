@@ -408,7 +408,10 @@ test("fetchedRange: a stale local ref of a deleted remote branch is not used for
   assert.equal(r.error, null);
 });
 
-const DEPLOY = /** @type {const} */ ({ reaches: true });
+// #151: a push reaching main is the route's last-point move, so under pr-into-main "merged" now
+// allows it; these tests keep pinning a "merged" STOP under pr-into-develop, where it is short of main.
+const DEV = { model: /** @type {const} */ ("pr-into-develop"), prod: "main", dev: "develop", worktrees: true }; // prettier-ignore
+const DEPLOY = /** @type {const} */ ({ reaches: true, doctrine: DEV });
 
 test("how far: a push that lands on main passes only on go live", () => {
   const v = pushGateVerdict(facts({ ...DEPLOY, issues: [{ ...ISSUE(), howFar: "live" }] }));
@@ -416,7 +419,7 @@ test("how far: a push that lands on main passes only on go live", () => {
   assert.deepEqual(v.flags, []);
 });
 
-test("how far: merged, pr and unclear STOP a deploy push, naming the issue", () => {
+test("how far: merged (under pr-into-develop), pr and unclear STOP a deploy push, naming the issue", () => {
   for (const howFar of /** @type {const} */ (["merged", "pr", "unclear"])) {
     const v = pushGateVerdict(facts({ ...DEPLOY, issues: [{ ...ISSUE(), howFar }] }));
     assert.equal(v.stops.length, 1, howFar);
@@ -428,8 +431,8 @@ test("how far: merged, pr and unclear STOP a deploy push, naming the issue", () 
   }
 });
 
-test("how far: the deploy stop names the project's main branch from the block", () => {
-  const doctrine = { model: /** @type {const} */ ("pr-into-main"), prod: "production", dev: "production", worktrees: true }; // prettier-ignore
+test("how far: the deploy stop names the project's main branch from the block (pr-into-develop, #151)", () => {
+  const doctrine = { ...DEV, prod: "production" };
   const v = pushGateVerdict(facts({ ...DEPLOY, doctrine, issues: [{ ...ISSUE(), howFar: "merged" }] })); // prettier-ignore
   assert.match(v.stops[0] ?? "", /^Issue #42 has "How far: merged", so landing on `production` \(go live\) is past/); // prettier-ignore
 });
@@ -450,20 +453,20 @@ test("how far: no line STOPs when the issue shows pipeline state, FLAGs when it 
   assert.match(flagged.flags.join("\n"), /#42 has no "How far" line and no pipeline state/);
 });
 
-test("how far: a target that cannot be told gates as deploy; a work branch is not checked", () => {
+test("how far: a target that cannot be told gates as deploy; a work branch push allows merged (#151: pr-into-develop)", () => {
   const merged = [{ ...ISSUE(), howFar: /** @type {const} */ ("merged") }];
-  const unsure = pushGateVerdict(facts({ reaches: null, issues: merged }));
+  const unsure = pushGateVerdict(facts({ reaches: null, doctrine: DEV, issues: merged }));
   assert.equal(unsure.stops.length, 1);
   assert.match(
     unsure.stops[0] ?? "",
     /Issue #42 has "How far: merged", so landing on `main` \(go live\) is past/,
   );
-  const work = pushGateVerdict(facts({ reaches: false, issues: merged }));
+  const work = pushGateVerdict(facts({ reaches: false, doctrine: DEV, issues: merged }));
   assert.deepEqual(work.stops, []);
   assert.deepEqual(work.flags, []);
 });
 
-test("how far: of two issues only the one short of go live STOPs, and an unreadable one keeps its own stop", () => {
+test("how far: of two issues only the one short of go live STOPs (pr-into-develop, #151), and an unreadable one keeps its own stop", () => {
   const two = pushGateVerdict(
     facts({
       ...DEPLOY,

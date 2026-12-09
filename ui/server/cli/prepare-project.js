@@ -32,6 +32,7 @@ import {
   writeProjectSettings,
 } from "../../lib/project-settings.js";
 import { readWaysOfWorking, writeWaysOfWorking } from "../../lib/ways-of-working.js";
+import { loadWorkspace } from "../../lib/workspace.js";
 
 /** Template placeholders that stand for the project's name (a pack may call it a workspace). */
 const PROJECT_NAME_PLACEHOLDERS = ["{{PROJECT_NAME}}", "{{WORKSPACE_NAME}}"];
@@ -44,6 +45,67 @@ const PROJECT_NAME_PLACEHOLDERS = ["{{PROJECT_NAME}}", "{{WORKSPACE_NAME}}"];
  */
 export function fillProjectName(template, projectName) {
   return PROJECT_NAME_PLACEHOLDERS.reduce((t, ph) => t.replaceAll(ph, projectName), template);
+}
+
+/**
+ * One `## Repos` line for a workspace child: its name, its folder, and a relative link to its own
+ * CLAUDE.md (`<repo>/CLAUDE.md`, else `<repo>/.claude/CLAUDE.md`), or "no CLAUDE.md yet".
+ * @param {string} root @param {{ name: string, path: string, dir: string }} repo
+ * @returns {string}
+ */
+function repoLine(root, repo) {
+  const own = [path.join(repo.dir, "CLAUDE.md"), path.join(repo.dir, ".claude", "CLAUDE.md")].find(
+    (f) => existsSync(f),
+  );
+  const rel = (/** @type {string} */ p) => path.relative(root, p).split(path.sep).join("/");
+  const link = own ? `[${rel(own)}](${rel(own)})` : "no CLAUDE.md yet";
+  return `- \`${repo.name}\` — folder \`${rel(repo.dir)}/\` — ${link}`;
+}
+
+/**
+ * The project's name: its package.json `name`, else the folder name.
+ * @param {string} target @returns {string}
+ */
+function projectNameOf(target) {
+  try {
+    const pkg = /** @type {{ name?: unknown }} */ (
+      parseJSON(readFileSync(path.join(target, "package.json"), "utf8"))
+    );
+    if (typeof pkg.name === "string" && pkg.name) return pkg.name;
+  } catch {
+    /* no/invalid package.json — keep the folder name */
+  }
+  return path.basename(target);
+}
+
+/**
+ * Step 1b: seed a CLAUDE.md "project facts" template the orchestrator + agents treat as
+ * authoritative — the active domain's own template if the pack ships one, else the CORE neutral
+ * baseline. Written ONLY when the project has none: an existing CLAUDE.md (yours, or one a starter
+ * shipped) is never overwritten. For a workspace parent (`.xenomoon/workspace.json`) the template's
+ * fixed lines get one line per repo linking that repo's own CLAUDE.md (#151). This is the
+ * project's OWN committed doc, not framework working-state — so it is intentionally NOT gitignored.
+ * @param {string} target @param {string} domainName @param {string} frameworkDir
+ * @returns {void}
+ */
+function seedClaudeMd(target, domainName, frameworkDir) {
+  const claudeMd = path.join(target, "CLAUDE.md");
+  const ws = loadWorkspace(target);
+  if (existsSync(claudeMd)) {
+    console.log(
+      ws
+        ? `new: ${target} already has a CLAUDE.md — kept it; the onboarding will propose the workspace change.`
+        : `new: ${target} already has a CLAUDE.md — leaving it untouched.`,
+    );
+    return;
+  }
+  const templatePath = resolveProjectTemplate(domainName, frameworkDir);
+  if (!templatePath) return;
+  let text = fillProjectName(readFileSync(templatePath, "utf8"), projectNameOf(target));
+  if (ws) text = `${text.trimEnd()}\n\n${ws.repos.map((r) => repoLine(target, r)).join("\n")}\n`;
+  writeFileSync(claudeMd, text);
+  const hint = text.includes("{{") ? " (fill in the {{…}} placeholders)" : "";
+  console.log(`new: seeded CLAUDE.md project-facts template${hint} → ${claudeMd}`);
 }
 
 /**
@@ -92,30 +154,8 @@ export function prepareProject({ target, domainName, DOMAIN, waysOfWorking, fram
   // non-materialize (install-in-place) domain like webapp.
   ensureIgnores(target, DOMAIN.materializeIntoProject);
 
-  // 1b. Seed a CLAUDE.md "project facts" template the orchestrator + agents treat as authoritative —
-  //     the active domain's own template if the pack ships one, else the CORE neutral baseline. Written
-  //     ONLY when the project has none: an existing CLAUDE.md (yours, or one a starter shipped) is never
-  //     overwritten. This is the project's OWN committed doc (project facts, in your voice), not framework
-  //     working-state — so unlike .xenomoon/ it is intentionally NOT gitignored.
-  const claudeMd = path.join(target, "CLAUDE.md");
-  const templatePath = resolveProjectTemplate(domainName, frameworkDir);
-  if (existsSync(claudeMd)) {
-    console.log(`new: ${target} already has a CLAUDE.md — leaving it untouched.`);
-  } else if (templatePath) {
-    let projectName = path.basename(target);
-    try {
-      const pkg = /** @type {{ name?: unknown }} */ (
-        parseJSON(readFileSync(path.join(target, "package.json"), "utf8"))
-      );
-      if (typeof pkg.name === "string" && pkg.name) projectName = pkg.name;
-    } catch {
-      /* no/invalid package.json — keep the folder name */
-    }
-    writeFileSync(claudeMd, fillProjectName(readFileSync(templatePath, "utf8"), projectName));
-    console.log(
-      `new: seeded CLAUDE.md project-facts template (fill in the {{…}} placeholders) → ${claudeMd}`,
-    );
-  }
+  // 1b. Seed CLAUDE.md, create-only (seedClaudeMd).
+  seedClaudeMd(target, domainName, frameworkDir);
 
   // 1c. Seed the project library stubs the CLAUDE.md index points at (CLAUDE.md is an INDEX;
   //     full durable content lives here). Only ever created, never overwritten.

@@ -4,7 +4,7 @@
 
 import { cfgOf, parseObject, plumbMark, resolveCodeRepo, maybeSwitchUser, slugify, str, verbRepos } from "./issuekit-lib.js"; // prettier-ignore
 import { run, gh, ghNode, assertMayWriteRemote } from "./issuekit-remote.js";
-import { branchDoctrine, waysFolder, citedIssues, enterCodeFolder } from "./issuekit-push.js";
+import { branchDoctrine, waysFolder, citedIssues, enterCodeFolder, stopWays } from "./issuekit-push.js"; // prettier-ignore
 import { ISSUE_REF_PATTERN, renderIssueRef } from "../../lib/github-context.js";
 import { deployReaching } from "../../lib/branch-doctrine.js";
 import { readHowFar, howFarStop } from "./how-far.js";
@@ -139,8 +139,14 @@ export function cmdBranchSync(name, flags) {
 export function cmdPrNew(num, flags) {
   const { code: repo, issues, form } = verbRepos(flags);
   const issue = ghNode(["issue", "view", String(num), "-R", issues, "--json", "title"]);
-  const base = prTarget(flags, waysHere());
+  const ways = waysHere();
+  const base = prTarget(flags, ways);
   const head = str(flags.head) ?? issueBranchName(num, issue.title ?? "", flags);
+  // The contract (#151): opening the pull request is move "pr" ("pr-main" for the develop → main
+  // pull request, prMove), refused below its point before the compare and the create. The body is
+  // read the way a merge reads it (readContracts); no "How far" line is a FLAG, an unreadable body a STOP.
+  const contract = { move: prMove(base, ways), issues: readContracts(issues, [String(num)]) };
+  refuseOnStops(contractStops({ ...contract, main: ways?.prod, ways: stopWays(ways) }), "no pull request opened"); // prettier-ignore
   // The PR needs a PUBLISHED branch with commits. Opening one against a missing or empty head
   // fails late or PRs nothing (live bite 2026-08-21: a stray empty remote branch and no PR) —
   // and the fix is never this command creating branches, it is the push stage publishing the
@@ -176,6 +182,13 @@ export function cmdPrNew(num, flags) {
   ]);
   plumbMark("pr-new");
   console.log(r.out);
+}
+
+/** The move opening a pull request into `base` is: "pr-main" when it targets main under
+ * pr-into-develop (the promotion PR, point "pull request to main opened"), else "pr".
+ * @param {string} base @param {Ways} ways @returns {"pr" | "pr-main"} */
+export function prMove(base, ways) {
+  return ways?.model === "pr-into-develop" && base === ways.prod ? "pr-main" : "pr";
 }
 
 // pr update <PR#>: merge base into the PR branch SERVER-SIDE — re-fires checks,
@@ -240,10 +253,12 @@ export function prGreenGate(repo, num) {
  * "How far" line against the move. Pure, so a test drives it without `gh`.
  * @param {{ move: import("./how-far.js").HowFarMove,
  *   issues: { num: string | number, readable: boolean, howFar: import("./how-far.js").HowFar }[],
- *   what?: string, main?: string }} input `what` names the change in the no-issue flag (default
- *   "the change"); `main` is the project's main branch, named in a deploy stop
+ *   what?: string, main?: string, ways?: import("../../lib/ways-of-working.js").WaysOfWorking | null }} input `what` names the change in the no-issue flag (default
+ *   "the change"); `main` is the project's main branch, named in a deploy stop; `ways` is the
+ *   project's way of working (`stopWays`), which draws the route each move is judged on (#151);
+ *   absent → the full stop list
  * @returns {{ stops: string[], flags: string[] }} */
-export function contractStops({ move, issues, what = "the change", main }) {
+export function contractStops({ move, issues, what = "the change", main, ways = null }) {
   /** @type {string[]} */ const stops = [];
   /** @type {string[]} */ const flags = [];
   if (!issues.length) flags.push(`${what} cites no issue — nothing to check against a contract`);
@@ -254,7 +269,7 @@ export function contractStops({ move, issues, what = "the change", main }) {
     else if (i.howFar === "none")
       flags.push(`${ref} has no "How far" line — not checked against a contract`);
     else {
-      const stop = howFarStop(i.howFar, move, ref, main);
+      const stop = howFarStop(i.howFar, move, ref, main, ways);
       if (stop) stops.push(stop);
     }
   }
@@ -272,17 +287,19 @@ function readContracts(repo, nums) {
   });
 }
 
-/** Print the flags; on any stop print the refusal on stderr and exit 1 — before any merge call.
- * @param {{ stops: string[], flags: string[] }} verdict */
-function refuseOnStops({ stops, flags }) {
+/** Print the flags; on any stop print the refusal on stderr and exit 1 — before any write call.
+ * @param {{ stops: string[], flags: string[] }} verdict @param {string} [outcome] what did not happen */
+function refuseOnStops({ stops, flags }, outcome = "not merged") {
   for (const f of flags) console.log(`FLAG — ${f}`);
   if (!stops.length) return;
-  console.error(`STOP ✗ — ${stops.length} blocker(s); not merged:`);
+  console.error(`STOP ✗ — ${stops.length} blocker(s); ${outcome}:`);
   for (const s of stops) console.error(`  • ${s}`);
   process.exit(1);
 }
 
-/** The deploy reading of push-check: true or cannot-be-told gates as deploy. @param {string} target
+/** The deploy reading of push-check: true or cannot-be-told gates as deploy, the route's last-point
+ * move (#151: a merge into `main` needs "merged" under pr-into-main, "merged to main" under
+ * pr-into-develop); a merge into any other branch is "merge" ("merged"). @param {string} target
  * @param {Ways} ways */
 function moveInto(target, ways) {
   return deployReaching(target, ways) !== false ? "deploy" : "merge";
@@ -331,13 +348,14 @@ function checkPrContract(repos, num) {
   const ways = waysHere();
   const move = moveInto(pr.baseRefName ?? "", ways);
   const issues = readContracts(repos.issues, nums);
-  refuseOnStops(contractStops({ move, issues, what: `PR #${num}`, main: ways?.prod }));
+  refuseOnStops(contractStops({ move, issues, what: `PR #${num}`, main: ways?.prod, ways: stopWays(ways) })); // prettier-ignore
   return nums;
 }
 
-/** The contract check of `promote` (always a deploy move); exits 1 on a stop.
- * @param {VerbRepos} repos @param {string} from @param {string} to */
-function checkPromoteContract(repos, from, to) {
+/** The contract check of `promote` (always a deploy move: "merged to main" under pr-into-develop,
+ * the only way promote runs under); exits 1 on a stop.
+ * @param {VerbRepos} repos @param {string} from @param {string} to @param {Ways} ways */
+function checkPromoteContract(repos, from, to, ways) {
   const r = gh(["api", `repos/${repos.code}/compare/${to}...${from}`], { allowFail: true });
   const cmp = r.status === 0 ? parseObject(r.out) : null;
   const commits = Array.isArray(cmp?.commits)
@@ -369,6 +387,7 @@ function checkPromoteContract(repos, from, to) {
       issues: readContracts(repos.issues, citedIssues(subjects, repos.form)),
       what,
       main: to,
+      ways: stopWays(ways),
     }),
   );
 }
@@ -413,8 +432,9 @@ export function cmdPromote(flags) {
   assertMayWriteRemote("issuekit promote");
   const repos = verbRepos(flags);
   const repo = repos.code;
-  const { from, to } = promoteLane(flags, waysHere());
-  checkPromoteContract(repos, from, to);
+  const ways = waysHere();
+  const { from, to } = promoteLane(flags, ways);
+  checkPromoteContract(repos, from, to, ways);
   const r = gh(["api", `repos/${repo}/merges`, "-f", `base=${to}`, "-f", `head=${from}`], {
     allowFail: true,
   });

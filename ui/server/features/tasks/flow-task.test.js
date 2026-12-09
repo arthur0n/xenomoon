@@ -67,7 +67,7 @@ function refused(r) {
   return r;
 }
 
-test("OWNER_STOPS is exactly the six owner stops, all known flow ids", () => {
+test("OWNER_STOPS is exactly the seven owner stops, all known flow ids", () => {
   assert.deepEqual(
     [...OWNER_STOPS],
     [
@@ -75,6 +75,7 @@ test("OWNER_STOPS is exactly the six owner stops, all known flow ids", () => {
       "design",
       "needs-information",
       "waiting-owner",
+      "ready-not-committed",
       "ready-not-published",
       "proof-failed",
     ],
@@ -230,14 +231,15 @@ test("flowNext: Plan may not stop; one forward move, Build, which is no stop", (
   ]);
 });
 
-test("flowNext: Review goes forward to Fix and Commit", () => {
+test("flowNext: Review goes forward to Fix, Commit and Ready, not committed", () => {
   const n = flowNext(st({ at: "review" }));
-  assert.deepEqual(ids(n.forward), ["fix", "commit"]);
+  assert.deepEqual(ids(n.forward), ["fix", "commit", "ready-not-committed"]);
   assert.deepEqual(
     n.forward.map((m) => [m.lands, m.stop, m.forced]),
     [
       ["fix", false, undefined],
       ["commit", false, undefined],
+      ["ready-not-committed", true, undefined],
     ],
   );
   assert.equal(n.doc, "plugin/docs/flow/review.md");
@@ -249,7 +251,7 @@ test("flowNext: Fix at its budget shows the forced waiting state of the fix move
   assert.equal(fix?.lands, "waiting-owner");
   assert.equal(fix?.stop, true);
   assert.match(String(fix?.forced), /fix budget is used \(3\/3\)/);
-  assert.deepEqual(ids(n.forward), ["fix", "commit", "design"]);
+  assert.deepEqual(ids(n.forward), ["fix", "commit", "ready-not-committed", "design"]);
 });
 
 test("flowNext: Build with an unfinished slice on a v2 flow shows Review refused, with the reason", () => {
@@ -284,6 +286,7 @@ test("flowNext: the proof and publish waits read their step doc; waiting-owner a
   assert.equal(doc("proof-failed", undefined), "plugin/docs/flow/proof.md");
   assert.equal(doc("ready-not-published", "publish"), "plugin/docs/flow/publish.md");
   assert.equal(doc("ready-not-published", undefined), "plugin/docs/flow/publish.md");
+  assert.equal(doc("ready-not-committed", "review"), "plugin/docs/flow/commit.md");
   assert.equal(doc("waiting-owner", "review"), "plugin/docs/flow/review.md");
   assert.equal(doc("needs-information", "triage"), "plugin/docs/flow/triage.md");
 });

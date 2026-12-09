@@ -25,6 +25,7 @@ import {
   branchCreationRoutine,
 } from "../../lib/branch-doctrine.js";
 import { migrationsPending } from "../../lib/migrations.js";
+import { pushContractStops } from "../cli/issuekit-push.js";
 import { protectedStateFile, protectedStateDeny } from "../../lib/project-paths.js";
 import { ownerBoardDir } from "../../lib/workspace.js";
 import {
@@ -299,13 +300,14 @@ function commandFacts(cmd, policy) {
  * @param {string} cmd @param {ReturnType<typeof getActionPolicy>} policy @param {string} agent
  * @returns {{ denials: string[], questions: string[], kinds: string[] }} */
 export function classifyConsequential(cmd, policy, agent) {
-  return classifyFacts(commandFacts(cmd, policy), policy, agent);
+  return classifyFacts(commandFacts(cmd, policy), policy, agent, cmd);
 }
 
 /** `classifyConsequential` on a command already read into its facts.
  * @param {CommandFacts} facts @param {ReturnType<typeof getActionPolicy>} policy
- * @param {string} agent @returns {{ denials: string[], questions: string[], kinds: string[] }} */
-function classifyFacts(facts, policy, agent) {
+ * @param {string} agent @param {string} cmd the command the facts were read from
+ * @returns {{ denials: string[], questions: string[], kinds: string[] }} */
+function classifyFacts(facts, policy, agent, cmd) {
   /** @type {string[]} */ const denials = [];
   /** @type {string[]} */ const questions = [];
   /** @type {string[]} */ const kinds = [];
@@ -323,7 +325,9 @@ function classifyFacts(facts, policy, agent) {
     // working (the owner's setup answer) draws routine vs lands-on-main — fail-closed: only the
     // strict routine shape targeting a branch other than main is routine.
     const reaches = deployReaching(facts.pushTarget, doctrine);
-    const d = pushDecision(agent, isSubagent, policy.push, reaches);
+    // The issues' "How far" lines, read at the push itself (#151): push-check is not the only way out.
+    const c = pushContractStops(cmd, PROJECT_DIR, doctrine, reaches);
+    const d = pushDecision(agent, isSubagent, policy.push, reaches, c.stops, c.unreadable);
     if (d.verdict === "deny") {
       denials.push(d.message);
       pushDenied = true;
@@ -461,7 +465,7 @@ async function consequentialActionGate({ session, waitFor, log, toolName, input,
       : deny(message);
   };
 
-  const { denials, questions, kinds } = classifyFacts(facts, policy, agent);
+  const { denials, questions, kinds } = classifyFacts(facts, policy, agent, cmd);
   if (denials.length) return deny(denials.join("\n\n"));
   if (questions.length)
     return askHuman(

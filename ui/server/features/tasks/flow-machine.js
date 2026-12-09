@@ -1,5 +1,5 @@
 /**
- * The flow of one issue as a pure state machine: twelve steps, five waiting states and
+ * The flow of one issue as a pure state machine: twelve steps, six waiting states and
  * DONE (plugin/docs/flow/README.md). No file access and no store: the caller keeps the
  * FlowState and asks this module where it may go next. Every move comes from FLOW_TABLE;
  * a refused move returns `{ error }` that names where the issue is and what is allowed.
@@ -28,6 +28,7 @@ export const STEP_IDS = Object.freeze([
 export const WAITING_IDS = Object.freeze([
   "needs-information",
   "waiting-owner",
+  "ready-not-committed",
   "ready-not-published",
   "waiting-proof",
   "proof-failed",
@@ -40,6 +41,7 @@ export const OWNER_STOPS = Object.freeze([
   "design",
   "needs-information",
   "waiting-owner",
+  "ready-not-committed",
   "ready-not-published",
   "proof-failed",
 ]);
@@ -60,6 +62,7 @@ export const DISPLAY_NAMES = Object.freeze({
   proof: "Proof",
   "needs-information": "Needs information",
   "waiting-owner": "Waiting for the owner",
+  "ready-not-committed": "Ready, not committed",
   "ready-not-published": "Ready, not published",
   "waiting-proof": "Waiting for the proof",
   "proof-failed": "Proof failed",
@@ -93,13 +96,21 @@ export const FLOW_TABLE = Object.freeze({
   design: ["plan", W],
   plan: ["build", W],
   build: ["review", W],
-  review: [{ to: "fix", count: "fix" }, "commit", W],
-  fix: [{ to: "fix", count: "fix" }, "commit", { to: "design", redesign: true }, W],
+  review: [{ to: "fix", count: "fix" }, "commit", "ready-not-committed", W],
+  fix: [
+    { to: "fix", count: "fix" },
+    "commit",
+    "ready-not-committed",
+    { to: "design", redesign: true },
+    W,
+  ],
   commit: ["publish", { to: "fix", count: "fix" }, W],
   publish: ["waiting-proof", "ready-not-published", W],
   proof: [DONE, "proof-failed", "waiting-proof", W],
   "needs-information": [RETURN],
   "waiting-owner": [RETURN],
+  // The issue's stop is "no commit": the change waits uncommitted until the owner's word.
+  "ready-not-committed": ["commit"],
   "ready-not-published": ["publish"],
   "waiting-proof": ["proof"],
   "proof-failed": [{ to: "fix", count: "fix" }, W],

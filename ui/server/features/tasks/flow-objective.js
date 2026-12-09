@@ -5,6 +5,11 @@ import { DISPLAY_NAMES, OWNER_STOPS, allowedMoves, fromLegacyTitle } from "./flo
 import { findOpenFlow, flowLine, openObjective } from "./flow-task.js";
 import { PROJECT_DIR } from "../../core/config.js";
 import { readGithubSettings } from "../../../lib/project-settings.js";
+import { resolveGithubContext } from "../../../lib/github-context.js";
+import { answeredPreset } from "../../../lib/question-preset.js";
+import { routeStop, stopOfLabel } from "../../../lib/stop-points.js";
+import { readWaysOfWorking } from "../../../lib/ways-of-working.js";
+import { projectConfig } from "../../cli/issuekit-lib.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
@@ -19,6 +24,25 @@ function guidanceRules() {
     return { noAgentPush: readGithubSettings(PROJECT_DIR)?.noAgentPush === true };
   } catch {
     return { noAgentPush: true };
+  }
+}
+
+/** The issue's How far stop (#151): the newest answered "how-far" question of the project's issues
+ * repo (resolved as the ask tool resolves it, so its questions match) and this issue, label → id
+ * (stopOfLabel) → the project's route (routeStop). No answer, an answer that is no label, an issue
+ * that is not a number, or a binding that cannot be read → null, the rules of today. The store's
+ * moves (tasks-store.js) and the guidance lines both read it here.
+ * @param {Task[]} list @param {unknown} issue @returns {string | null} */
+export function issueStop(list, issue) {
+  const n = Number(issue);
+  if (!Number.isInteger(n) || n <= 0) return null;
+  try {
+    const repo = resolveGithubContext(PROJECT_DIR, { config: (d) => projectConfig(d) }).issuesRepo;
+    if (!repo) return null;
+    const answer = answeredPreset(list, { preset: "how-far", repo, issue: n });
+    return routeStop(stopOfLabel(answer), readWaysOfWorking(PROJECT_DIR));
+  } catch {
+    return null;
   }
 }
 
@@ -65,7 +89,8 @@ function movingLine(r, asker, holder, rules) {
  * is no open objective or it has no tag. Marked issues read done/dropped; serial lets only the
  * first open issue move; parallel lets started issues and the first issues up to `limit` move;
  * among moving issues the first at an owner stop asks, the first at Commit/Publish holds the turn.
- * `rules` default to the project's (guidanceRules).
+ * `rules` default to the project's (guidanceRules); each issue's line adds its How far stop
+ * (issueStop) unless `rules` names one, so no line sends the agent past the stop.
  * @param {Task[]} list @param {import("./flow-task.js").ProjectRules} [rules]
  * @returns {string[] | undefined} */
 export function objectiveLines(list, rules = guidanceRules()) {
@@ -85,7 +110,10 @@ export function objectiveLines(list, rules = guidanceRules()) {
   const first = live[0];
   return rows.map((r) => {
     if (r.mark) return `#${r.n} ${r.mark}`;
-    if (moving.has(r)) return movingLine(r, asker, holder, rules);
+    if (moving.has(r)) {
+      const own = "stop" in rules ? rules : { ...rules, stop: issueStop(list, r.n) };
+      return movingLine(r, asker, holder, own);
+    }
     if (tag.shape === "serial") return `#${r.n} waits: serial, behind #${first?.n}`;
     return `#${r.n} over the guideline of ${tag.limit} (guidance only, nothing is blocked)`;
   });

@@ -4,11 +4,11 @@ Agent: `senior-analyst` with the push skill. Never the agent that wrote the code
 
 ## Do
 
-- `[judgment]` Read the "How far" line of the contract: pull request opened, merged, or go live. What each means in this project: `plugin/docs/process/ways-of-working.md`.
-- `[judgment]` A move counts with what it sets off by itself. Anything that lands on `main` is `go live`: a push to `main`, or a merge into `main`. It needs the approval of a deploy.
+- `[judgment]` Read the "How far" line of the contract: a stop point of the route (no commit, commit, push, pull request opened, merged, and on the develop way pull request to main opened, merged to main). What each means in this project: `plugin/docs/process/ways-of-working.md`.
+- `[judgment]` A move counts with what it sets off by itself. Anything that lands on `main` is the last point of the route: a push to `main`, or a merge into `main`. It needs the approval of a deploy.
 - `[code]` `issuekit push-check` and `issuekit pr merge` compare the move with the "How far" line. A STOP → state Ready, not published. Only the owner changes the line. With `github.noAgentPush` the flow never enters Publish: the issue waits in Ready, not published for the owner's push.
-- `[judgment]` On a pull-request way (`pr-into-main`, `pr-into-develop`), How far `merged` or `go live`: the orchestrator runs `issuekit pr merge <PR#> --when-green` itself. The permission prompt of `policy.merge` is the only gate. Nobody asks the owner in chat or in a report.
-- `[judgment]` Go live on the develop way: the publisher opens a pull request `develop` → `main` (`gh pr create`). The orchestrator merges it with `issuekit pr merge <PR#> --when-green`.
+- `[judgment]` On a pull-request way (`pr-into-main`, `pr-into-develop`), How far `merged` or later: the orchestrator runs `issuekit pr merge <PR#> --when-green` itself. The permission prompt of `policy.merge` is the only gate. Nobody asks the owner in chat or in a report.
+- `[judgment]` Stop `merged to main` on the develop way: the publisher opens a pull request `develop` → `main` (`gh pr create`). The orchestrator merges it with `issuekit pr merge <PR#> --when-green`.
 - `[judgment]` A `git push` or a merge typed by hand is held by the project's approvals (`policy.push`, `policy.merge`), not by the contract. Use these commands.
 - `[check]` One call to `issuekit push-check`, then obey it. Exit 1 → stop and quote its STOP lines. Exit 0 → run the one command it prints, exactly. With `github.noAgentPush` it prints the command for the owner to run, and the agent does not run it.
 - `[code]` The push is a bare `git push <remote> <branch>`. No force, no tags, no chained commands.
@@ -31,9 +31,9 @@ Agent: `senior-analyst` with the push skill. Never the agent that wrote the code
 
 Went live → state Waiting for the proof → Proof. Not allowed further → state Ready, not published.
 
-- `[code]` The move to Waiting for the proof is refused until:
-  - on a pull-request way, the newest pull request citing `#N` into the target branch is merged (`merged`, `go live`); under `push-to-main` there is no pull request: a `main` commit whose subject cites `(#N)` is enough;
-  - for `go live` with a deploy (`goLive: ci`), the CI run of the landing commit is green: the merge commit of the pull request into `main`; on the develop way, of the `develop` → `main` pull request; under `push-to-main`, the newest `main` commit that cites `(#N)`. With `goLive: none`, landing on `main` is enough, no run;
+- `[code]` Publish expects what the stop reaches (`ui/server/features/tasks/publish-check.js:154-181`): nothing at `no commit` or `commit`; a push under `push-to-main` is the landing on `main`. The move to Waiting for the proof is refused until:
+  - on a pull-request way, the newest pull request citing `#N` into the target branch is merged (`merged` or later); under `push-to-main` there is no pull request: a `main` commit whose subject cites `(#N)` is enough;
+  - for the route's last point with a deploy (`goLive: ci`), the CI run of the landing commit is green: the merge commit of the pull request into `main`; on the develop way, of the `develop` → `main` pull request; under `push-to-main`, the newest `main` commit that cites `(#N)`. With `goLive: none`, landing on `main` is enough, no run;
   - the branch and the worktree are gone (not on the develop way with `merged`), and the main checkout is level with the remote `main` (`git rev-parse main` equals `git rev-parse origin/main`): a push from a worktree leaves it behind until `issuekit cleanup --apply` fast-forwards it.
 - `[code]` The refusal names what is missing.
 - `[code]` A run that is still running: watch it until it ends, then ask for the move again.

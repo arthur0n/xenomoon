@@ -308,3 +308,105 @@ test("an existing github block leaves the file byte-identical and the line names
     assert.match(logs.join("\n"), /\(same values\)\./);
   });
 });
+
+// #151 row 14: a workspace parent's CLAUDE.md is the template's fixed lines plus one line per repo
+// linking that repo's own CLAUDE.md; an existing one is kept.
+const COGHATCH_TEMPLATE = path.resolve(
+  import.meta.dirname,
+  "..",
+  "..",
+  "..",
+  "domains",
+  "coghatch",
+  "templates",
+  "CLAUDE.md",
+);
+
+/**
+ * Run prepareProject on a workspace parent with three repos: one with CLAUDE.md, one with
+ * .claude/CLAUDE.md, one with neither. Returns the parent folder.
+ * @param {string} dir @param {string | null} existing a CLAUDE.md already in the parent
+ * @returns {string}
+ */
+function prepareWorkspace(dir, existing) {
+  const frameworkDir = path.join(dir, "fw");
+  const target = path.join(dir, "alpha-shop");
+  const tpl = path.join(frameworkDir, "domains", "acme", "templates");
+  mkdirSync(tpl, { recursive: true });
+  writeFileSync(path.join(tpl, "CLAUDE.md"), readFileSync(COGHATCH_TEMPLATE, "utf8"));
+  mkdirSync(path.join(target, ".xenomoon"), { recursive: true });
+  mkdirSync(path.join(target, "acme-api"), { recursive: true });
+  mkdirSync(path.join(target, "web", "acme-web", ".claude"), { recursive: true });
+  mkdirSync(path.join(target, "acme-docs"), { recursive: true });
+  writeFileSync(path.join(target, "acme-api", "CLAUDE.md"), "# api\n");
+  writeFileSync(path.join(target, "web", "acme-web", ".claude", "CLAUDE.md"), "# web\n");
+  const repos = [
+    ["acme-api", "acme-api"],
+    ["acme-web", "web/acme-web"],
+    ["acme-docs", "acme-docs"],
+  ].map(([name, p]) => ({ name, path: p, remote: `git@github.com:acme-co/${name}.git` }));
+  writeFileSync(
+    path.join(target, ".xenomoon", "workspace.json"),
+    JSON.stringify({ version: 1, repos }),
+  );
+  if (existing !== null) writeFileSync(path.join(target, "CLAUDE.md"), existing);
+  const DOMAIN = /** @type {import("../core/domain-resolver.js").DomainDescriptor} */ (
+    /** @type {unknown} */ ({
+      label: "Acme",
+      materializeIntoProject: false,
+      engine: { projectFile: ".xenomoon/workspace.json" },
+    })
+  );
+  prepareProject({ target, domainName: "acme", DOMAIN, waysOfWorking: null, frameworkDir });
+  return target;
+}
+
+test("a workspace parent with no CLAUDE.md gets the fixed lines and one link per repo", () => {
+  withTmp((dir, logs) => {
+    const out = readFileSync(path.join(prepareWorkspace(dir, null), "CLAUDE.md"), "utf8");
+    assert.match(out, /^# alpha-shop — workspace\n/);
+    assert.ok(
+      out.endsWith(
+        "## Repos\n\n" +
+          "- `acme-api` — folder `acme-api/` — [acme-api/CLAUDE.md](acme-api/CLAUDE.md)\n" +
+          "- `acme-web` — folder `web/acme-web/` — " +
+          "[web/acme-web/.claude/CLAUDE.md](web/acme-web/.claude/CLAUDE.md)\n" +
+          "- `acme-docs` — folder `acme-docs/` — no CLAUDE.md yet\n",
+      ),
+      out,
+    );
+    assert.doesNotMatch(out, /\{\{/);
+    const seeded = logs.filter((l) => l.includes("seeded CLAUDE.md"));
+    assert.equal(seeded.length, 1);
+    assert.doesNotMatch(seeded[0] ?? "", /placeholders/);
+  });
+});
+
+test("an existing workspace CLAUDE.md is kept byte for byte, also on a re-install", () => {
+  withTmp((dir, logs) => {
+    const own = "# ours\n{{keep me}}\n";
+    const target = prepareWorkspace(dir, own);
+    assert.equal(readFileSync(path.join(target, "CLAUDE.md"), "utf8"), own);
+    const frameworkDir = path.join(dir, "fw");
+    const DOMAIN = /** @type {import("../core/domain-resolver.js").DomainDescriptor} */ (
+      /** @type {unknown} */ ({
+        label: "Acme",
+        materializeIntoProject: false,
+        engine: { projectFile: ".xenomoon/workspace.json" },
+      })
+    );
+    prepareProject({ target, domainName: "acme", DOMAIN, waysOfWorking: null, frameworkDir });
+    assert.equal(readFileSync(path.join(target, "CLAUDE.md"), "utf8"), own);
+    const kept = logs.filter((l) => l.includes("already has a CLAUDE.md"));
+    assert.equal(kept.length, 2);
+    for (const l of kept)
+      assert.match(l, /kept it; the onboarding will propose the workspace change/);
+    assert.equal(logs.filter((l) => l.includes("seeded CLAUDE.md")).length, 0);
+  });
+});
+
+test("the workspace template carries no command placeholder and only the name token", () => {
+  const tpl = readFileSync(COGHATCH_TEMPLATE, "utf8");
+  assert.deepEqual([...new Set(tpl.match(/\{\{[^}]*\}\}/g))], ["{{WORKSPACE_NAME}}"]);
+  assert.doesNotMatch(tpl, /^- (Gate|Dev \/ run|Local proof):/m);
+});

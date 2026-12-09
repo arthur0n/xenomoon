@@ -1,5 +1,5 @@
-// The two setup questions (way of working, go live) as picklists the installer prints and
-// parses. The questions and options are defined once in ui/lib/ways-of-working.js; this file
+// The setup questions as picklists the installer prints and parses: the installer's interview
+// (setupInterview, below) and the older way/go-live pair kept for old callers. The questions and options are defined once in ui/lib/ways-of-working.js; this file
 // only orders them by evidence and names the project's real branch.
 //
 // Order and default are DERIVED from the project: if something deploys on push to the default
@@ -8,7 +8,16 @@
 // and why you picked it, never decide silently. Pure.
 
 import { render, choose as pick } from "./picklist.js";
-import { SETUP_QUESTIONS } from "../../lib/ways-of-working.js";
+import {
+  DEFAULT_DEVELOP,
+  SETUP_QUESTIONS,
+  developConfirmOption,
+  developDefault,
+  nextSetupKind,
+  proposeWays,
+  setupQuestion,
+  wayOf,
+} from "../../lib/ways-of-working.js";
 import { deploysOnPush } from "../../lib/deploy-workflows.js";
 
 /** @typedef {import("../../lib/ways-of-working.js").SetupOption} SetupOption */
@@ -48,7 +57,8 @@ export const items = (options, branch) =>
 /** @typedef {{ options: SetupOption[], branch: string, deployWorkflows: string[] }} PromptInput */
 /** @typedef {{ title: string, items: import("./picklist.js").PickItem[], warning: string[], note: string[] }} PromptParts */
 
-/** The deploy evidence, one line, or none. @param {PromptInput} opts @returns {string[]} */
+/** The deploy evidence, one line, or none.
+ * @param {{ branch: string, deployWorkflows: string[] }} opts @returns {string[]} */
 const found = ({ branch, deployWorkflows }) =>
   deployWorkflows.length > 0 ? [`${deployWorkflows.join(", ")} run on push to \`${branch}\`.`] : [];
 
@@ -109,3 +119,141 @@ export function workspaceBranchFacts({ guess, warnings, repos }) {
     warnings: warnings.length > 0 ? [...warnings, assumed] : [],
   };
 }
+
+// ── the setup interview (#151) ───────────────────────────────────────────────
+// The installer asks the project decisions one at a time, in SETUP_ORDER (develop, feature
+// branches, worktrees, default stop, go live) through nextSetupKind, so an earlier answer skips
+// the ones it decides; the block is written once, by proposeWays, when all are answered. Typed
+// words are never recorded on their own: a typed develop name becomes an option the owner picks.
+
+/** @typedef {import("../../lib/ways-of-working.js").SetupKind} SetupKind */
+/** @typedef {import("../../lib/ways-of-working.js").SetupAnswers} SetupAnswers */
+/** @typedef {PromptParts & { label: string, kind: SetupKind }} SetupPrompt */
+/** @typedef {{ pick: (p: SetupPrompt) => Promise<string | null>, text: (q: string) => Promise<string>,
+ *   branch: string, branches: string[], deployWorkflows: string[] }} InterviewInput */
+
+/** The picklist label per setup kind. @type {Record<SetupKind, string>} */
+const SETUP_LABELS = {
+  develop: "Develop branch",
+  branches: "Feature branches",
+  worktree: "Worktrees",
+  "default-stop": "Default stop",
+  "go-live": "Go live",
+};
+
+/** The recommended option per kind, first in the list: the deploy scan leads branches and go live.
+ * @param {SetupKind} kind @param {boolean} deploys @returns {string | null} */
+function recommended(kind, deploys) {
+  if (kind === "branches") return deploys ? "yes" : "no";
+  if (kind === "go-live") return deploys ? "ci" : "none";
+  return null;
+}
+
+/** One setup question's picklist parts, the real branch named, the deploy evidence noted.
+ * @param {SetupKind} kind @param {SetupAnswers} answers @param {InterviewInput} input
+ * @param {{ main: string, develop: string }} names @param {string} [words] @returns {SetupPrompt} */
+export function setupPrompt(kind, answers, input, names, words) {
+  const q = setupQuestion(kind, answers, names, words);
+  const ev = found(input);
+  const first = words ? `develop:${words.trim()}` : recommended(kind, ev.length > 0);
+  const deployWarn = kind === "branches" && ev.length > 0;
+  return {
+    kind,
+    label: SETUP_LABELS[kind],
+    title: q.question.replace(/\bmain\b/, `\`${input.branch}\``),
+    items: items(first ? leading(q.options, first) : q.options, input.branch),
+    warning: deployWarn ? [...ev, "  Pushing directly, every commit ships to production."] : [],
+    note:
+      kind === "go-live" && ev.length === 0
+        ? [`No workflow runs on push to \`${input.branch}\`.`]
+        : ev,
+  };
+}
+
+/** The develop answer: null for main only; else the branch name, asked as text with the proposed
+ * one as default — a typed other name is only kept when the owner then picks the option that
+ * names it. A string result that is not a branch is the refusal.
+ * @param {InterviewInput} input @param {{ main: string, develop: string | null }} names
+ * @returns {Promise<{ develop: string | null } | { error: string }>} */
+async function askDevelop(input, names) {
+  const n = { main: names.main, develop: names.develop ?? DEFAULT_DEVELOP };
+  const id = await input.pick(setupPrompt("develop", {}, input, n));
+  if (id === "main-only") return { develop: null };
+  if (id !== "develop") return { error: `develop branch: no option picked.` };
+  const hint = names.develop ? ` [empty = ${names.develop}]` : "";
+  const typed = (await input.text(`Develop branch name${hint}: `)).trim();
+  if (typed === "" || typed === names.develop) {
+    return names.develop ? { develop: names.develop } : { error: "develop branch not named." };
+  }
+  if (!developConfirmOption(typed, names.main))
+    return {
+      error: `"${typed}" is not a usable develop branch name (letters, digits and / . _ - only, not main).`,
+    };
+  const confirm = await input.pick(setupPrompt("develop", {}, input, n, typed));
+  if (confirm === `develop:${typed}`) return { develop: typed };
+  if (confirm === "main-only") return { develop: null };
+  return confirm === "develop" && names.develop
+    ? { develop: names.develop }
+    : { error: "develop branch not confirmed." };
+}
+
+/** One non-develop answer's value from the picked option id. @param {SetupKind} kind
+ * @param {string} id @returns {Partial<SetupAnswers>} */
+function answerOf(kind, id) {
+  if (kind === "branches") return { branches: id === "yes" };
+  if (kind === "worktree") return { worktree: id === "yes" };
+  if (kind === "default-stop")
+    return { defaultStop: /** @type {SetupAnswers["defaultStop"]} */ (id) };
+  return { goLive: /** @type {SetupAnswers["goLive"]} */ (id) };
+}
+
+/**
+ * The installer's setup interview: each unsettled kind in SETUP_ORDER, one picklist at a time,
+ * then the block from proposeWays. `pick` returns the picked option id (null: none); `text`
+ * reads one typed line. An `error` result means nothing may be recorded — the caller refuses.
+ * @param {InterviewInput} input
+ * @returns {Promise<{ ways: import("../../lib/ways-of-working.js").WaysOfWorking, asked: SetupKind[] } | { error: string }>} */
+export async function setupInterview(input) {
+  const { branch, branches, deployWorkflows } = input;
+  /** @type {SetupAnswers} */
+  const answers = {};
+  /** @type {SetupKind[]} */
+  const asked = [];
+  const names = { main: branch, develop: developDefault(branches, branch) };
+  for (let kind = nextSetupKind(answers); kind; kind = nextSetupKind(answers)) {
+    asked.push(kind);
+    if (kind === "develop") {
+      const d = await askDevelop(input, names);
+      if ("error" in d) return d;
+      answers.develop = d.develop;
+      continue;
+    }
+    const n = { main: branch, develop: answers.develop ?? DEFAULT_DEVELOP };
+    const id = await input.pick(setupPrompt(kind, answers, input, n));
+    if (!id) return { error: `${SETUP_LABELS[kind]}: no option picked.` };
+    Object.assign(answers, answerOf(kind, id));
+  }
+  const ways = proposeWays({
+    way: wayOf(answers) ?? "",
+    branch,
+    deployWorkflows,
+    branches,
+    goLive: answers.goLive,
+    develop: answers.develop ?? undefined,
+    defaultStop: answers.defaultStop,
+    worktree: answers.worktree,
+  });
+  return ways
+    ? { ways, asked }
+    : {
+        error: `way of working not usable: branch "${branch}" — letters, digits and / . _ - only, develop not main.`,
+      };
+}
+
+/** The install's setup step: a project that records its block is asked nothing and keeps it
+ * (ways null: prepare-project keeps the recorded block, defaultStop included); else the interview.
+ * @param {import("../../lib/ways-of-working.js").WaysOfWorking | null} recorded
+ * @param {InterviewInput} input
+ * @returns {Promise<{ ways: import("../../lib/ways-of-working.js").WaysOfWorking | null, asked: SetupKind[] } | { error: string }>} */
+export const installSetup = (recorded, input) =>
+  recorded ? Promise.resolve({ ways: null, asked: [] }) : setupInterview(input);

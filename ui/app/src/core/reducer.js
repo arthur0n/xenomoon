@@ -49,6 +49,8 @@ export function reduce(s, msg) {
       return { ...s, session: { ...s.session, id: msg.id } }; // reconnect key (see websocket.js)
     case "permission_denied":
       return foldDenied(s, msg);
+    case "ask_card":
+      return s; // drawn from the `tasks` snapshot (ChatList → card-rules.js boardAskSeen)
     case "idle":
       return foldIdle(s);
     case "context":

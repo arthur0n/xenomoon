@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseJSON } from "./json.js";
 import { projectSettingsFile } from "./project-paths.js";
+import { STOP_IDS, STOP_LABELS } from "./stop-points.js";
 import {
   SETUP_QUESTIONS,
   WAYS,
@@ -159,56 +160,54 @@ test("landsOnMain: main true, other branch false, null without ways or target", 
   assert.equal(landsOnMain(null, PTM), null);
 });
 
-test("howFarOptions: three options in fixed order with ids and labels", () => {
+// #151: howFarOptions now returns the route's stop points (stop-points.js), not the three old options.
+test("howFarOptions (#151): the route's stop ids and STOP_LABELS per way, all seven without a way, never go live", () => {
+  const ids = (/** @type {import("./ways-of-working.js").WaysOfWorking | null} */ w) =>
+    howFarOptions(w).map((o) => o.id);
+  assert.deepEqual(ids(PTM), ["no-commit", "commit", "push"]);
+  assert.deepEqual(ids(PIM), ["no-commit", "commit", "push", "pr", "merged"]);
+  assert.deepEqual(ids(PID), [...STOP_IDS]);
+  assert.deepEqual(ids(null), [...STOP_IDS]);
   for (const w of [PTM, PIM, PID, null]) {
-    const opts = howFarOptions(w);
-    assert.deepEqual(
-      opts.map((o) => [o.id, o.label]),
-      [
-        ["pr", "pull request opened"],
-        ["merged", "merged"],
-        ["live", "go live"],
-      ],
-    );
+    for (const o of howFarOptions(w)) {
+      assert.equal(o.label, STOP_LABELS[o.id]);
+      assert.notEqual(o.label, "go live");
+    }
   }
 });
 
-test("howFarOptions: push-to-main meanings", () => {
-  const none = "No such step in this project: changes are pushed straight to `main`.";
-  assert.deepEqual(
-    howFarOptions(PTM).map((o) => o.meaning),
-    [none, none, "Pushed to `main`. A CI workflow then deploys it."],
-  );
-});
-
-test("howFarOptions: pr-into-main meanings", () => {
-  assert.deepEqual(
-    howFarOptions(PIM).map((o) => o.meaning),
-    [
-      "A pull request into `main` is opened, not merged.",
-      "Merged into `main`. In this project that is the go-live step, so this value stops at the pull request.",
-      "Merged into `main`. Nothing deploys after `main`.",
-    ],
-  );
-});
-
-test("howFarOptions: pr-into-develop meanings name both branches", () => {
-  const w = { ...PID, main: "prod", develop: "dev", goLive: /** @type {const} */ ("none") };
-  assert.deepEqual(
-    howFarOptions(w).map((o) => o.meaning),
-    [
-      "A pull request into `dev` is opened, not merged.",
-      "Merged into `dev`. Nothing reaches `prod`.",
-      "Merged from `dev` into `prod`. Nothing deploys after `prod`.",
-    ],
-  );
-});
-
-test("howFarOptions: no recorded way gives the not-recorded meaning on all three", () => {
+test("howFarOptions (#151): meanings name the project's branches; no way gives the not-recorded meaning", () => {
+  const w = { ...PID, main: "prod", develop: "dev" };
+  const m = Object.fromEntries(howFarOptions(w).map((o) => [o.id, o.meaning]));
+  assert.equal(m.merged, "Merged into `dev`; nothing reaches `prod`.");
+  assert.equal(m["merged-main"], "`dev` merged into `prod`.");
+  assert.equal(howFarOptions(PTM)[2]?.meaning, "Pushed to `main`.");
   const msg = "This project has not recorded its way of working yet.";
   assert.deepEqual(
     howFarOptions(null).map((o) => o.meaning),
-    [msg, msg, msg],
+    STOP_IDS.map(() => msg),
+  );
+});
+
+test("howFarOptions (#151): the project's defaultStop comes first, marked as the default; others keep route order", () => {
+  const plain = howFarOptions(PIM);
+  const got = howFarOptions({ ...PIM, defaultStop: "pr" });
+  assert.deepEqual(
+    got.map((o) => o.id),
+    ["pr", "no-commit", "commit", "push", "merged"],
+  );
+  assert.equal(
+    got[0]?.meaning,
+    "Pull request into `main` opened, not merged. This is the project's default stop.",
+  );
+  assert.deepEqual(
+    got.slice(1),
+    plain.filter((o) => o.id !== "pr"),
+  );
+  assert.equal(got.filter((o) => /default stop/.test(o.meaning)).length, 1);
+  assert.deepEqual(
+    plain.map((o) => o.id),
+    ["no-commit", "commit", "push", "pr", "merged"],
   );
 });
 
@@ -259,9 +258,11 @@ test("setup questions: the closed set, in order, each option a label and a meani
     assert.ok(parseWaysOfWorking({ way: "push-to-main", main: "main", goLive: o.id }));
 });
 
-test("sessionText: no recorded way asks the two setup questions before any push or merge", () => {
+// #151: the setup questions are now asked one at a time, by ask kind.
+test("sessionText: no recorded way asks the setup questions one at a time before any push or merge", () => {
   const t = sessionText(null);
-  assert.match(t, /two setup questions/);
+  assert.match(t, /one at a time/);
+  assert.match(t, /kind develop, then branches, then worktree, then default-stop, then go-live/);
   assert.match(t, /before any push or merge/);
 });
 
@@ -304,7 +305,8 @@ test("howFarOptions and sessionText never use the retired words, for every way x
     }
   }
   all.push(sessionText(null), ...howFarOptions(null).map((o) => o.meaning));
-  assert.equal(all.length, 6 * 7 + 4);
+  // #151: the route's stop points (3 + 5 + 7 per goLive), label and meaning each, + 6 texts; null: 1 + 7.
+  assert.equal(all.length, 2 * 15 * 2 + 6 + 8);
   for (const t of all) assert.doesNotMatch(t, retired);
 });
 

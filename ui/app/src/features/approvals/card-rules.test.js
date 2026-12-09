@@ -3,6 +3,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   askAnswers,
+  boardAnswerMsg,
+  boardAskCards,
+  boardAskOptions,
+  boardAskSeen,
+  boardAskSettled,
+  boardAskStamp,
   formInitial,
   formMissing,
   formValues,
@@ -217,4 +223,122 @@ void test("form: values read like the old readers; note absent; empty number sta
   assert.deepEqual(values, { c: true, s: "a", m: ["b"], num: 4.5, t: "hi" });
   assert.equal(formValues(FIELDS, formInitial(FIELDS)).num, 3);
   assert.equal(formValues([{ id: "e", type: "number" }], { e: "  " }).e, "");
+});
+
+// ---------- Board ask cards (#151) ----------
+/** @typedef {import("../../../../lib/types.js").Task} Task */
+/** @param {Partial<Task>} over @returns {Task} */
+const q = (over) => ({
+  id: "t1",
+  title: "Which way?",
+  owner: "user",
+  status: "pending",
+  kind: "question",
+  created: "2026-12-09T00:00:00Z",
+  ...over,
+});
+/** @param {string} id @returns {Task} */
+const flow = (id) => ({
+  id,
+  title: id,
+  owner: "agent",
+  status: "pending",
+  kind: "flow",
+  created: "",
+});
+
+void test("board card: an open preset question draws; a free question or a todo does not", () => {
+  const tasks = [
+    q({ id: "a", preset: "branches" }),
+    q({ id: "b" }),
+    q({ id: "c", kind: undefined, preset: "way" }),
+  ];
+  assert.deepEqual(boardAskSeen([], tasks), ["a"]);
+  assert.deepEqual(
+    boardAskCards(tasks, ["a"]).map((t) => t.id),
+    ["a"],
+  );
+});
+
+void test("board card: how-far draws with one open flow issue, not with two; once drawn it stays", () => {
+  const one = [q({ id: "h", preset: "how-far" }), flow("f1")];
+  const two = [...one, flow("f2")];
+  assert.deepEqual(boardAskSeen([], one), ["h"]);
+  assert.deepEqual(boardAskSeen([], two), []);
+  assert.deepEqual(
+    boardAskCards(two, ["h"]).map((t) => t.id),
+    ["h"],
+  );
+});
+
+void test("board card: settled vs open — a reload draws only open ones; a seen answer stays settled", () => {
+  const answered = q({ id: "a", preset: "worktree", status: "done", answer: "yes" });
+  const open = q({ id: "o", preset: "worktree" });
+  assert.equal(boardAskSettled(answered), true);
+  assert.equal(boardAskSettled(open), false);
+  assert.deepEqual(boardAskSeen([], [answered, open]), ["o"]);
+  const seen = ["a", "o"];
+  assert.equal(boardAskSeen(seen, [answered, open]), seen, "unchanged → same array");
+  assert.deepEqual(
+    boardAskCards([answered, open], seen).map((t) => [t.id, boardAskSettled(t)]),
+    [
+      ["a", true],
+      ["o", false],
+    ],
+  );
+});
+
+void test("board card: a click sends the label with no typed; own words send typed: true", () => {
+  assert.deepEqual(boardAnswerMsg("t1", { label: "Main only" }), {
+    type: "task_update",
+    op: "update",
+    id: "t1",
+    answer: "Main only",
+  });
+  assert.deepEqual(boardAnswerMsg("t1", { own: "  a branch per issue " }), {
+    type: "task_update",
+    op: "update",
+    id: "t1",
+    answer: "a branch per issue",
+    typed: true,
+  });
+  // Own words equal to a label are still typed: the server keeps them, it does not record them.
+  assert.equal(boardAnswerMsg("t1", { own: "Main only" })?.typed, true);
+  assert.equal(boardAnswerMsg("t1", { label: "Main only", own: "mine" })?.answer, "mine");
+  assert.equal(boardAnswerMsg("t1", { own: "   " }), null);
+});
+
+void test("board card: a refresh after typed words changes the stamp (card enabled again)", () => {
+  const before = q({ id: "r", preset: "develop", options: ["main"] });
+  const kept = { ...before, ownWords: "develop then staging" };
+  const reasked = { ...kept, options: ["develop:staging", "main"] };
+  assert.notEqual(boardAskStamp(kept), boardAskStamp(before), "ownWords set");
+  assert.notEqual(boardAskStamp(reasked), boardAskStamp(kept), "new options");
+  assert.notEqual(boardAskStamp({ ...before, status: "in_progress" }), boardAskStamp(before));
+  assert.equal(boardAskSettled(reasked), false);
+});
+
+void test("board card: an answered task keeps its stamp and stays settled", () => {
+  const answered = q({
+    id: "s",
+    preset: "worktree",
+    options: ["yes"],
+    status: "done",
+    answer: "yes",
+  });
+  assert.equal(
+    boardAskStamp({ ...answered }),
+    boardAskStamp(answered),
+    "same snapshot → same stamp",
+  );
+  assert.equal(boardAskSettled(answered), true);
+});
+
+void test("board card: options keep their meaning; a plain string has none", () => {
+  const t = q({ options: ["A", { label: "B", meaning: "means B" }, { label: "C" }] });
+  assert.deepEqual(boardAskOptions(t), [
+    { label: "A", meaning: "" },
+    { label: "B", meaning: "means B" },
+    { label: "C", meaning: "" },
+  ]);
 });

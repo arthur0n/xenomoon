@@ -8,19 +8,32 @@
 // should still use mcp__ui__form (a real, blocking form) instead.
 import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
-import { addQuestion } from "../features/tasks/tasks-store.js";
+import { addQuestion, normalizeQ, readTasks } from "../features/tasks/tasks-store.js";
+import { keptOwnWords } from "../features/tasks/tasks-store.setup.js";
 import { refuseQuestion } from "./question-gate.js";
 import { PROJECT_DIR } from "../core/config.js";
 import { projectConfig } from "../cli/issuekit-lib.js";
 import { resolveGithubContext } from "../../lib/github-context.js";
-import { howFarOptions, readWaysOfWorking, SETUP_QUESTIONS } from "../../lib/ways-of-working.js";
+import {
+  DEFAULT_DEVELOP,
+  developDefault,
+  howFarOptions,
+  nextSetupKind,
+  readWaysOfWorking,
+  setupAnswers,
+  setupQuestion,
+  SETUP_QUESTIONS,
+} from "../../lib/ways-of-working.js";
+import { projectBranchFacts } from "../../lib/git-branches.js";
 import { presetFields } from "../../lib/question-preset.js";
 import { assertIdentityCurrent } from "../core/gh-token.js";
 
 /** @typedef {import("../../lib/types.js").QuestionPreset} QuestionPreset */
-/** @typedef {{ question?: string, recommendation?: string, defaultAction?: string, options?: string[], issue?: number | string, repo?: string, kind?: QuestionPreset }} AskInput */
+/** @typedef {{ question?: string, recommendation?: string, defaultAction?: string, options?: string[], issue?: number | string, repo?: string, kind?: QuestionPreset, suggest?: string }} AskInput */
 /** @typedef {{ content: { type: "text", text: string }[], isError: true }} ErrorResult */
-/** @typedef {{ text: string, options: { label: string, meaning: string }[], preset: { preset: QuestionPreset, repo?: string, issue?: number } }} BuiltPreset */
+/** @typedef {{ id?: string, label: string, meaning: string }} BuiltOption */
+/** @typedef {{ text: string, options: BuiltOption[], preset: { preset: QuestionPreset, repo?: string, issue?: number } }} BuiltPreset */
+/** @typedef {import("../../lib/types.js").Task} Task */
 
 /** @param {string} text @returns {ErrorResult} */
 const fail = (text) => ({ content: [{ type: "text", text }], isError: true });
@@ -54,6 +67,68 @@ function presetRepo(input) {
   return found.repo ? { repo: found.repo } : {};
 }
 
+/** The project's main branch and the develop branch a "Main plus a develop branch" answer names
+ * (developDefault over its branches); "main" / DEFAULT_DEVELOP when git cannot say. They only
+ * name branches in option meanings; the block records the main git verifies (row 9).
+ * @returns {{ main: string, develop: string }} */
+function branchNames() {
+  try {
+    const f = projectBranchFacts(PROJECT_DIR);
+    const main = f.branch ?? f.guess;
+    return { main, develop: developDefault(f.branches, main) ?? DEFAULT_DEVELOP };
+  } catch {
+    return { main: "main", develop: DEFAULT_DEVELOP };
+  }
+}
+
+/** A project setup question (#151): way and go-live as before; develop, branches, worktree and
+ * default-stop only when it is the next one the board's answers leave open (one at a time;
+ * refused once answered or decided by an earlier answer).
+ * @param {Exclude<QuestionPreset, "how-far">} kind
+ * @returns {{ question: string, options: BuiltOption[] } | ErrorResult} */
+function setupKindQuestion(kind) {
+  if (kind === "way" || kind === "go-live") return SETUP_QUESTIONS[kind];
+  const names = branchNames();
+  const answers = setupAnswers(readTasks(), names.develop);
+  const next = nextSetupKind(answers);
+  if (next !== kind) {
+    return fail(
+      `ask refused: setup question "${kind}" is not the next one: it is already answered or decided by an earlier answer, or an earlier one is still open. ` +
+        (next ? `Ask kind "${next}" next.` : "Every setup question is answered."),
+    );
+  }
+  return setupQuestion(kind, answers, names, keptWords(kind));
+}
+
+/** The owner's words kept on the open question of a setup kind (its `ownWords`; a task written
+ * before, its note: keptOwnWords), or
+ * undefined. @param {QuestionPreset} kind */
+function keptWords(kind) {
+  const open = readTasks().find(
+    (t) => t.kind === "question" && t.preset === kind && t.status !== "done",
+  );
+  return keptOwnWords(open);
+}
+
+/** The options with the suggested one first, its meaning saying it was matched from the owner's
+ * words (#151 row 10); refused when the id is no option of the built question. The check runs on
+ * the option ids, before they are dropped for the board.
+ * @param {QuestionPreset} kind @param {BuiltOption[]} options @param {string} suggest
+ * @returns {BuiltOption[] | ErrorResult} */
+function suggestFirst(kind, options, suggest) {
+  const hit = options.find((o) => o.id === suggest);
+  if (!hit) {
+    const ids = options.flatMap((o) => (o.id ? [`"${o.id}"`] : []));
+    return fail(
+      `ask refused: suggest "${suggest}" is no option of kind "${kind}"; valid ids: ${ids.join(", ")}.`,
+    );
+  }
+  const words = keptWords(kind);
+  const from = words == null ? "the owner's words" : `the owner's words ${JSON.stringify(words)}`;
+  const first = { ...hit, meaning: `Matched from ${from}. ${hit.meaning}` };
+  return [first, ...options.filter((o) => o !== hit)];
+}
+
 /** The question, options and preset fields of a preset kind, built here, never by the agent.
  * @param {AskInput & { kind: QuestionPreset }} input @returns {BuiltPreset | ErrorResult} */
 function buildPreset(input) {
@@ -71,6 +146,9 @@ function buildPreset(input) {
   if ("isError" in r) return r;
   const issue = presetFields({ issue: input.issue }).issue;
   if (kind === "how-far") {
+    if (input.suggest !== undefined) {
+      return fail('ask refused: suggest is for a setup kind only, not "how-far".');
+    }
     if (!issue) return fail('ask refused: kind "how-far" needs the issue number (issue: <n>).');
     if (!r.repo) {
       return fail(
@@ -95,10 +173,14 @@ function buildPreset(input) {
         `, go live ${ways.goLive}. Do not ask it again.`,
     );
   }
-  const q = SETUP_QUESTIONS[kind];
+  const q = setupKindQuestion(kind);
+  if ("isError" in q) return q;
+  const options =
+    input.suggest === undefined ? q.options : suggestFirst(kind, q.options, input.suggest);
+  if ("isError" in options) return options;
   return {
     text: q.question,
-    options: q.options.map(({ label, meaning }) => ({ label, meaning })),
+    options: options.map(({ id, label, meaning }) => ({ id, label, meaning })),
     preset: { preset: kind, ...(r.repo ? { repo: r.repo } : {}), ...(issue ? { issue } : {}) },
   };
 }
@@ -118,15 +200,25 @@ export function makeAskTool(send, log) {
       "continue with your best judgment or wrap up. (Foreground agents that can pause " +
       "should use mcp__ui__form instead.) A question that names an issue is refused when that " +
       "issue is not at an owner stop. Fixed owner questions: pass `kind` (how-far + issue; way or " +
-      "go-live when the project has no recorded way of working) and nothing else; the tool writes " +
-      "the question and its options.",
+      "go-live, or the setup kinds develop, branches, worktree, default-stop, one at a time in that " +
+      "order, when the project has no recorded way of working) and nothing else; the tool writes " +
+      "the question and its options. A setup question, and a how-far question while at most one " +
+      "flow issue is in progress, is shown in the chat as a card: stop and wait for the answer.",
     {
       kind: z
-        .enum(["how-far", "way", "go-live"])
+        .enum(["how-far", "way", "go-live", "develop", "branches", "worktree", "default-stop"])
         .optional()
         .describe(
-          "A fixed owner question the tool builds: how-far (needs issue), way, go-live. With a kind, " +
+          "A fixed owner question the tool builds: how-far (needs issue); the setup kinds develop, " +
+            "branches, worktree, default-stop, go-live (way: the older one-question form). With a kind, " +
             "do not pass question, options, recommendation or defaultAction.",
+        ),
+      suggest: z
+        .string()
+        .optional()
+        .describe(
+          "Setup kinds only: the id of the option that matches the owner's own words kept on the " +
+            "open question (e.g. develop:<name>). It goes first; only the owner's click records it.",
         ),
       repo: z
         .string()
@@ -232,13 +324,56 @@ function askPreset(send, log, input) {
     log,
   });
   if (refused) return refused;
-  const list = addQuestion(
-    built.text,
-    built.options,
-    agent,
-    new Date().toISOString(),
-    built.preset,
-  );
+  const options = built.options.map(({ label, meaning }) => ({ label, meaning }));
+  const list = addQuestion(built.text, options, agent, new Date().toISOString(), built.preset);
   send({ type: "tasks", tasks: list });
-  return FILED;
+  const task = list.find(
+    (t) =>
+      t.kind === "question" &&
+      t.status !== "done" &&
+      t.preset === built.preset.preset &&
+      normalizeQ(t.title) === normalizeQ(built.text),
+  );
+  if (!task || !inChat(built.preset.preset, list)) return FILED;
+  send(askCardMsg(task, options, built.preset, agent));
+  return shownInChat(task.id);
 }
+
+/** Open flow issues: flow tasks not done, counted by code (#151 row 10). @param {Task[]} list */
+export const openFlowCount = (list) =>
+  list.filter((t) => t.kind === "flow" && t.status !== "done").length;
+
+/** Where a preset question shows: a setup kind always in the chat (it stops the flow); how-far in
+ * the chat while at most one flow issue is in progress, else on the board.
+ * @param {QuestionPreset} preset @param {Task[]} list */
+export const inChat = (preset, list) => preset !== "how-far" || openFlowCount(list) <= 1;
+
+/** The chat card bound to the board record: same task id; the browser answers it with the board's
+ * own answer message (`task_update`, op "update", id = taskId), so the board task stays the one
+ * record. Not a paused interaction: nothing waits on it server-side.
+ * @param {Task} task @param {{ label: string, meaning: string }[]} options
+ * @param {BuiltPreset["preset"]} preset @param {string} agent */
+export function askCardMsg(task, options, preset, agent) {
+  return {
+    type: "ask_card",
+    taskId: task.id,
+    question: task.title,
+    options,
+    preset: preset.preset,
+    ...(preset.repo ? { repo: preset.repo } : {}),
+    ...(preset.issue ? { issue: preset.issue } : {}),
+    agent,
+  };
+}
+
+/** The tool result of a question shown in the chat. @param {string} id */
+const shownInChat = (id) => ({
+  content: [
+    {
+      type: /** @type {const} */ ("text"),
+      text:
+        `Question shown in the chat as a card (record ${id} on the board). Stop and wait: the ` +
+        "owner's answer arrives as a turn. Do not ask it again, inline or with the ask tool.",
+    },
+  ],
+});

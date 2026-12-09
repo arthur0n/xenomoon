@@ -14,7 +14,10 @@ import { mainCheckoutEditDeny } from "../../lib/main-checkout-edit.js";
 
 /** One-channel guard for inline asks: if any question in an `AskUserQuestion` call
  * matches an already-open board question (filed via `mcp__ui__ask`), return a deny
- * result pointing at it; else null. Stops a second, divergent record (t224/t140).
+ * result pointing at it; else null. Stops a second, divergent record (t224/t140). The ask
+ * tool's chat card (#151 row 10) is that same record shown in the chat: it is sent by the tool,
+ * never through this approver, and answered through the board's answer op, so nothing here
+ * stands in its way; only a free inline copy of it is refused.
  * @param {unknown} input @returns {{ behavior: "deny", message: string } | null} */
 function denyIfQuestionOpen(input) {
   if (!input || typeof input !== "object") return null;
@@ -27,8 +30,9 @@ function denyIfQuestionOpen(input) {
       return {
         behavior: /** @type {const} */ ("deny"),
         message:
-          `A question on this decision is already open on the board (${open.id}: "${open.title}"). ` +
-          "Don't ask inline — its answer will arrive as a turn. Wait for it, or act on your best judgment.",
+          `A question on this decision is already open on the board (${open.id}: "${open.title}"), ` +
+          "shown there or as a card in the chat. Don't ask inline — its answer will arrive as a " +
+          "turn. Wait for it, or act on your best judgment.",
       };
     }
   }

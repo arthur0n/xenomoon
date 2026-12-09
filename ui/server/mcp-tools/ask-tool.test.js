@@ -348,7 +348,14 @@ test("how-far: options and meanings come from the recorded way, repo from .issue
     assert.equal(t.title, "How far does #7 go?");
     assert.doesNotMatch(t.title, /recommend/);
     assert.deepEqual([t.preset, t.repo, t.issue], ["how-far", "acme/app", 7]);
-    assert.equal(sent.length, 1);
+    // No flow in progress: the board record is also shown in the chat as a card (#151 row 10).
+    assert.deepEqual(
+      sent.map((m) => /** @type {{ type: string, taskId?: string }} */ (m)).map((m) => [m.type, m.taskId]), // prettier-ignore
+      [
+        ["tasks", undefined],
+        ["ask_card", t.id],
+      ],
+    );
   }
 });
 

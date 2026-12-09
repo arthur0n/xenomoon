@@ -2,13 +2,13 @@
 // text box and Send; once the task has an answer, only "✓ <answer>" for the life of the row. The
 // draft is this component's state, so it survives snapshots of the same task (rows are keyed by
 // rowKey). `disabled`: an answer was sent from this row and is still latched (BoardRow,
-// makeAnswerLatch).
+// makeAnswerLatch). `typed` tells a click on an option (false) from words typed in the box (true).
 import { Fragment, useState } from "react";
 
 /**
  * @param {{
  *   question: { options: Array<{ label: string, meaning: string }>, answered: string | null },
- *   onAnswer: (text: string) => void,
+ *   onAnswer: (text: string, typed: boolean) => void,
  *   disabled?: boolean,
  * }} props
  */
@@ -35,7 +35,7 @@ export default function TaskAnswer({ question, onAnswer, disabled = false }) {
                 className="btn"
                 disabled={disabled}
                 onClick={() => {
-                  onAnswer(o.label);
+                  onAnswer(o.label, false);
                 }}
               >
                 {o.label}
@@ -63,14 +63,14 @@ export default function TaskAnswer({ question, onAnswer, disabled = false }) {
             setDraft(e.target.value);
           }}
           onKeyDown={(e) => {
-            if (e.key === "Enter") onAnswer(draft);
+            if (e.key === "Enter") onAnswer(draft, true);
           }}
         />
         <button
           className="btn primary"
           disabled={disabled}
           onClick={() => {
-            onAnswer(draft);
+            onAnswer(draft, true);
           }}
         >
           Send

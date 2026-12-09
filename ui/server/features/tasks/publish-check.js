@@ -10,6 +10,7 @@ import { citedIssues } from "../../cli/issuekit-push.js";
 import { run, codeFolder, configuredRepo, projectConfig, projectGithub } from "../../cli/issuekit-lib.js"; // prettier-ignore
 import { runOfCommit, READ_TIMEOUT_MS } from "../../cli/ci-run.js";
 import { readWaysOfWorking } from "../../../lib/ways-of-working.js";
+import { STOP_IDS, routeStop, stopAllows, stopRoute } from "../../../lib/stop-points.js";
 import { issueRefForm, renderIssueRef } from "../../../lib/github-context.js";
 import { deploysOnPush, projectWorkflows } from "../../../lib/deploy-workflows.js";
 
@@ -17,6 +18,7 @@ import { deploysOnPush, projectWorkflows } from "../../../lib/deploy-workflows.j
 /** @typedef {import("../../cli/issuekit-lib.js").VerbRepos} VerbRepos */
 /** @typedef {import("../../cli/how-far.js").HowFar} HowFar */
 /** @typedef {import("../../cli/ci-run.js").CommitRun} CommitRun */
+/** @typedef {import("../../../lib/stop-points.js").StopId} StopId */
 
 /** Milliseconds ALL reads of one check may take together (one read alone: READ_TIMEOUT_MS of
  * ci-run.js). Each read gets min(READ_TIMEOUT_MS, time left); past it no read starts and the
@@ -30,8 +32,8 @@ export const CHECK_DEADLINE_MS = 30_000;
 /**
  * Everything the check reads. `errors`: "cannot read …" lines (any one refuses the move).
  * `pr`: the newest PR citing #N into the target (closed unmerged ones ignored), null when none.
- * `promotion`: under pr-into-develop + go live, the merged develop → main PR whose head contains
- * the develop merge commit. `mainCommit`: under push-to-main, the newest commit on main whose
+ * `promotion`: under pr-into-develop, the develop → main PR whose head contains the develop merge
+ * commit: an open one at pr-main, a merged one at the route's last point (#151). `mainCommit`: under push-to-main, the newest commit on main whose
  * subject cites (#N). `run`: the deploy run of the landing commit (null when not read).
  * `deployWorkflow`: the workflow whose run is read; `deployFound`: set only when `.issuekit.json`
  * names none, the workflows of the code folder that deploy on push to main (one is then used, #138).
@@ -99,7 +101,12 @@ function runMissing(r, sha) {
   return `no deploy run for ${sha7(sha)} yet`;
 }
 
-/** Go live's part: the landing commit and, with goLive ci, its green run.
+/** The legacy "go live" line is the one value that asks for the deploy run (with goLive ci): a
+ * stop id that lands on main checks the landing only, so "merged" keeps today's result (#151).
+ * @param {Pick<PublishFacts, "howFar">} f */
+const wantsRun = (f) => f.howFar === "live";
+
+/** A stop on main: the landing commit and, when the line asks for it (wantsRun), its green run.
  * @param {PublishFacts} f @param {WaysOfWorking} w @returns {string[]} */
 function liveMissing(f, w) {
   const landing = landingCommit(f);
@@ -110,12 +117,28 @@ function liveMissing(f, w) {
       return [`no commit on ${w.main} cites ${renderIssueRef(Number(f.issue), f.form ?? "hash")}`];
     return [];
   }
-  if (w.goLive === "none") return [];
+  if (w.goLive === "none" || !wantsRun(f)) return [];
   if (!f.deployWorkflow) return [noWorkflow(f, w)];
   const line = runMissing(f.run, landing);
   const via = foundNote(f);
   return line ? [via ? `${line} (${via})` : line] : [];
 }
+
+/**
+ * The stop Publish holds the issue to (#151): `routeStop` on the project's route, and a stop id
+ * past the route's end reads as its last point (the legacy "pull request opened" / "merged"
+ * under push-to-main read as the push to main). Null: no line, or one that cannot be read.
+ * @param {HowFar} howFar @param {WaysOfWorking} ways @returns {StopId | null} */
+export function publishStop(howFar, ways) {
+  const at = routeStop(howFar, ways);
+  if (at || !STOP_IDS.includes(/** @type {StopId} */ (howFar))) return at;
+  return stopRoute(ways).at(-1) ?? null;
+}
+
+/** Does the stop land on main: the route's last point (#151)? Then Publish also needs the
+ * landing commit, and the head branch and worktree gone.
+ * @param {StopId | null} stop @param {WaysOfWorking | null} ways */
+const landsOnMain = (stop, ways) => !!ways && stop !== null && stop === stopRoute(ways).at(-1);
 
 /** The leftovers of the head branch. @param {PublishFacts} f @returns {string[]} */
 function leftoverMissing(f) {
@@ -126,13 +149,29 @@ function leftoverMissing(f) {
   return out;
 }
 
-/** The PR ways. @param {PublishFacts} f @param {WaysOfWorking} w @returns {string[]} */
-function prWayMissing(f, w) {
+/** The PR ways: push expects no pull request; pr an open one; a merge stop its merge; the
+ * branch and worktree go, and the landing is checked, only once the stop lands on main.
+ * @param {PublishFacts} f @param {WaysOfWorking} w @param {StopId} stop @returns {string[]} */
+function prWayMissing(f, w, stop) {
+  if (!stopAllows(stop, "pr", w)) return [];
   if (!f.pr) return [`no pull request cites ${issueName(f.issue, f.form)}`];
-  if (f.howFar === "pr") return [];
+  if (!stopAllows(stop, "merge", w)) return [];
   if (!f.pr.merged) return [`the pull request #${f.pr.number} is not merged`];
-  const keep = w.way === "pr-into-develop" && f.howFar === "merged";
-  return [...(keep ? [] : leftoverMissing(f)), ...(f.howFar === "live" ? liveMissing(f, w) : [])];
+  if (landsOnMain(stop, w)) return [...leftoverMissing(f), ...liveMissing(f, w)];
+  if (!stopAllows(stop, "pr-main", w) || f.promotion) return [];
+  return [`no open ${w.develop} → ${w.main} pull request contains ${sha7(f.pr.mergeCommit)}`];
+}
+
+/** What Publish expects at the stop: nothing pushed at no commit / commit; under push-to-main
+ * the push is the landing on main. @param {PublishFacts} f @param {WaysOfWorking | null} w
+ * @param {StopId | null} stop @returns {string[]} */
+function stopMissing(f, w, stop) {
+  if (!w)
+    return ["cannot read the way of working: .xenomoon/settings.json has no valid waysOfWorking block"]; // prettier-ignore
+  if (!stop) return ["How far is missing or unreadable"];
+  if (!stopAllows(stop, "push", w)) return [];
+  if (w.way === "push-to-main") return liveMissing(f, w);
+  return prWayMissing(f, w, stop);
 }
 
 /**
@@ -140,21 +179,11 @@ function prWayMissing(f, w) {
  * @param {PublishFacts} f @returns {Readiness}
  */
 export function publishReady(f) {
-  /** @type {string[]} */ let missing = [...f.errors];
-  if (!missing.length) {
-    const w = f.ways;
-    if (!w)
-      missing = [
-        "cannot read the way of working: .xenomoon/settings.json has no valid waysOfWorking block",
-      ];
-    else if (!["pr", "merged", "live"].includes(f.howFar))
-      missing = ["How far is missing or unreadable"];
-    else if (w.way === "push-to-main")
-      missing = f.howFar === "live" || !f.mainCommit ? liveMissing(f, w) : [];
-    else missing = prWayMissing(f, w);
-  }
+  const w = f.ways;
+  const stop = w ? publishStop(f.howFar, w) : null;
+  const missing = f.errors.length ? f.errors : stopMissing(f, w, stop);
   if (missing.length) return { ready: false, missing: missing.join("; ") };
-  const note = f.ways?.goLive === "ci" && f.howFar === "live" ? foundNote(f) : "";
+  const note = w?.goLive === "ci" && wantsRun(f) ? foundNote(f) : "";
   return note ? { ready: true, note } : { ready: true };
 }
 
@@ -350,15 +379,16 @@ function newestCiting(all, n, base, form) {
   };
 }
 
-/** The newest merged develop → main PR whose head commit (`headRefOid`) contains `sha`, whatever its
- * merge method. Containment by the GitHub compare API `compare/<sha>...<head>`: status "ahead"
+/** The newest develop → main PR in `state` (open at pr-main, merged at merged-main) whose head
+ * commit (`headRefOid`) contains `sha`, whatever its merge method. Containment by the GitHub compare API `compare/<sha>...<head>`: status "ahead"
  * or "identical" means `sha` is an ancestor of the head; no local fetch needed.
- * @param {(a: string[]) => string} gh @param {string} repo @param {WaysOfWorking} w @param {string} sha */
-function promotionOf(gh, repo, w, sha) {
+ * @param {(a: string[]) => string} gh @param {string} repo @param {WaysOfWorking} w @param {string} sha
+ * @param {"open" | "merged"} state */
+function promotionOf(gh, repo, w, sha, state) {
   const list = ["--limit", "20", "--json", "number,headRefOid,mergeCommit"];
   const head = ["--base", w.main, "--head", w.develop ?? ""];
-  const merged = rows(gh(["pr", "list", "-R", repo, "--state", "merged", ...head, ...list]));
-  for (const p of merged.sort((a, b) => Number(b.number) - Number(a.number))) {
+  const found = rows(gh(["pr", "list", "-R", repo, "--state", state, ...head, ...list]));
+  for (const p of found.sort((a, b) => Number(b.number) - Number(a.number))) {
     const cmp = `repos/${repo}/compare/${sha}...${p.headRefOid ?? ""}`;
     const status = gh(["api", cmp, "--jq", ".status"]).trim();
     if (status === "ahead" || status === "identical")
@@ -400,10 +430,11 @@ function leftovers(git, head) {
 const defaultConfig = (exec) => (/** @type {string} */ dir, /** @type {Slice} */ slice) =>
   projectConfig(dir, { run: sliced(exec, slice) })?.cfg ?? null;
 
-/** The PR side: the citing PR, its leftovers, the promotion PR (develop + go live).
+/** The PR side: the citing PR, its leftovers past a merge stop, the promotion PR (develop: the
+ * open one at pr-main, the merged one at a stop that lands on main; no read before pr-main).
  * @param {PublishFacts} f @param {{ gh: (a: string[]) => string, git: (a: string[]) => string }} io (deadline-wrapped)
- * @param {string} repo @param {WaysOfWorking} ways @param {string} target */
-function gatherPr(f, io, repo, ways, target) {
+ * @param {string} repo @param {WaysOfWorking} ways @param {string} target @param {StopId} stop */
+function gatherPr(f, io, repo, ways, target, stop) {
   const e = f.errors;
   f.pr = attempt(
     e,
@@ -412,7 +443,7 @@ function gatherPr(f, io, repo, ways, target) {
     null,
   );
   const pr = f.pr;
-  if (!pr?.merged || f.howFar === "pr") return;
+  if (!pr?.merged || !stopAllows(stop, "merge", ways)) return;
   const none = { branchLeft: false, worktrees: [] };
   Object.assign(
     f,
@@ -424,14 +455,16 @@ function gatherPr(f, io, repo, ways, target) {
     ),
   );
   if (ways.way !== "pr-into-develop") return;
-  if (f.howFar === "merged") f.note = KEPT;
-  else
-    f.promotion = attempt(
-      e,
-      `the ${ways.develop} → ${ways.main} pull requests`,
-      () => promotionOf(io.gh, repo, ways, pr.mergeCommit),
-      null,
-    );
+  const onMain = landsOnMain(stop, ways);
+  if (!onMain) f.note = KEPT;
+  if (!stopAllows(stop, "pr-main", ways)) return;
+  const state = onMain ? "merged" : "open";
+  f.promotion = attempt(
+    e,
+    `the ${onMain ? "" : "open "}${ways.develop} → ${ways.main} pull requests`,
+    () => promotionOf(io.gh, repo, ways, pr.mergeCommit, state),
+    null,
+  );
 }
 
 /** None set in `.issuekit.json`: the workflows of the code repo that deploy on push to main, as
@@ -445,6 +478,20 @@ function findDeployWorkflow(f, list, codeDir) {
   const found = attempt(f.errors, `the workflows of ${codeDir}`, read, []);
   f.deployFound = found;
   if (found.length === 1) f.deployWorkflow = found[0] ?? "";
+}
+
+/** What the stop expects is read, nothing more (#151): no stop, or one before the push, reads
+ * nothing; push on a PR way no pull request; push-to-main the newest main commit citing (#N).
+ * @param {PublishFacts} f @param {{ gh: (a: string[]) => string, git: (a: string[]) => string }} io (deadline-wrapped)
+ * @param {VerbRepos} repos @param {WaysOfWorking} ways */
+function gatherToStop(f, io, repos, ways) {
+  const stop = publishStop(f.howFar, ways);
+  if (!stop || !stopAllows(stop, "push", ways)) return;
+  const target = prTargetOf(ways);
+  if (!target) {
+    const read = () => mainCommitOf(io.gh, repos.code, ways.main, f.issue, repos.form);
+    f.mainCommit = attempt(f.errors, `the commits on ${ways.main}`, read, null);
+  } else if (stopAllows(stop, "pr", ways)) gatherPr(f, io, repos.code, ways, target, stop);
 }
 
 /**
@@ -495,16 +542,8 @@ export function gatherPublishFacts(issue, projectDir, deps = {}) {
   const repo = repos.code;
   f.ways = ways;
   readIssue(f, io.gh, repos);
-  const target = prTargetOf(ways);
-  if (target) gatherPr(f, io, repo, ways, target);
-  else if (f.howFar !== "none")
-    f.mainCommit = attempt(
-      e,
-      `the commits on ${ways.main}`,
-      () => mainCommitOf(io.gh, repo, ways.main, n, repos.form),
-      null,
-    );
-  if (f.howFar !== "live" || ways.goLive !== "ci") return f;
+  gatherToStop(f, io, repos, ways);
+  if (!wantsRun(f) || ways.goLive !== "ci") return f;
   f.deployWorkflow = attempt(
     e,
     "the deploy workflow",

@@ -25,7 +25,10 @@ import { prGateFacts } from "./issuekit-plumb.js";
 import { findWorkspace, repoFor } from "../../lib/workspace.js";
 import { resolveProjectDir } from "../../lib/project-settings.js";
 import { readHowFar, howFarStop, HOW_FAR_LABELS } from "./how-far.js";
-import { checkoutState } from "./issuekit-checkout.js";
+import { checkoutState, publishRange } from "./issuekit-checkout.js";
+import { readShell } from "../../lib/shell-read.js";
+import { pushRefIn } from "../../lib/consequential.js";
+import path from "node:path";
 
 export { GIT_RUN, publishRange, fetchedRange } from "./issuekit-checkout.js";
 
@@ -194,22 +197,125 @@ function judgeIssue(i, stops, flags) {
 const showsPipeline = (labels, qa, review) =>
   labels.some((l) => /^(qa|review):/.test(l)) || qa.state !== "none" || review.state !== "none";
 
-/** The contract's "How far" line, checked only when the push is a deploy move (it reaches the
- * deploy branch, or the line cannot be drawn). No line: a STOP when the issue shows pipeline
- * state, else a FLAG (no contract to check against).
- * @param {PushFacts} f @param {string[]} stops @param {string[]} flags */
-function judgeHowFar(f, stops, flags) {
-  if (f.reaches === false) return;
-  for (const i of f.issues) {
+/** The project's way of working in the shape the stop points read (ui/lib/stop-points.js), from
+ * the gate's doctrine; null when none is recorded (howFarStop then reads the full stop list).
+ * @param {Doctrine} d @returns {import("../../lib/ways-of-working.js").WaysOfWorking | null} */
+export function stopWays(d) {
+  if (!d) return null;
+  const develop = d.model === "pr-into-develop" ? { develop: d.dev } : {};
+  return { way: d.model, main: d.prod, goLive: "none", ...develop };
+}
+
+/** The contract's "How far" line against the push (#151) — THE one check, shared by push-check
+ * (judgeHowFar) and the actual push gate (`pushContractStops` → ui/lib/consequential.js
+ * `pushDecision`). A push to a work branch is move "push": only a readable stop below it ("no
+ * commit", "commit") refuses; no line or an unreadable line keeps the pass it had. A push that
+ * reaches the deploy branch (or whose line cannot be drawn) is the route's last-point move
+ * ("deploy"); there no line is a STOP when the issue shows pipeline state, else a FLAG (no contract
+ * to check against). An unreadable issue is skipped here (judgeIssue owns it).
+ * @param {IssueState[]} issues @param {boolean | null} reaches @param {Doctrine} doctrine
+ * @returns {{ stops: string[], flags: string[] }} */
+export function howFarPushStops(issues, reaches, doctrine) {
+  /** @type {string[]} */ const stops = [];
+  /** @type {string[]} */ const flags = [];
+  const ways = stopWays(doctrine);
+  for (const i of issues) {
     if (!i.readable) continue;
+    if (reaches === false) {
+      const read = i.howFar !== "none" && i.howFar !== "unclear";
+      const stop = read ? howFarStop(i.howFar, "push", i.num, doctrine?.prod, ways) : "";
+      if (stop) stops.push(stop);
+      continue;
+    }
     if (i.howFar === "none" && !i.pipeline) {
       flags.push(
         `#${i.num} has no "How far" line and no pipeline state — not checked against a contract`,
       );
       continue;
     }
-    const stop = howFarStop(i.howFar, "deploy", i.num, f.doctrine?.prod);
+    const stop = howFarStop(i.howFar, "deploy", i.num, doctrine?.prod, ways);
     if (stop) stops.push(stop);
+  }
+  return { stops, flags };
+}
+
+/** @param {PushFacts} f @param {string[]} stops @param {string[]} flags */
+function judgeHowFar(f, stops, flags) {
+  const r = howFarPushStops(f.issues, f.reaches, f.doctrine);
+  stops.push(...r.stops);
+  flags.push(...r.flags);
+}
+
+/** `git log <range> --format=%h\t%s` lines → commits. @param {string} out */
+const commitLines = (out) =>
+  out
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => {
+      const [sha, ...rest] = l.split("\t");
+      return { sha: sha ?? "", subject: rest.join("\t") };
+    });
+
+/** The reads `pushContractStops` makes, each in the pushed repo's folder `at`; injectable. */
+export const PUSH_CONTRACT_IO = {
+  /** The branch's configured remote, or null. @param {string} branch @param {string} at */
+  remoteOf: (branch, at) => {
+    const out = run("git", ["config", `branch.${branch}.remote`], { allowFail: true, cwd: at });
+    return out.out.trim() === "" ? null : out.out.trim();
+  },
+  /** The commits the push of `branch` publishes: `<remote>/<branch>..<branch>`; with no such
+   * remote ref, the branch's commits on no branch of that remote; failing both, `publishRange`'s.
+   * @param {string} remote @param {string} branch @param {string} at */
+  commits: (remote, branch, at) => {
+    /** @param {string[]} args */
+    const git_ = (args) => run("git", args, { allowFail: true, cwd: at });
+    const range = `refs/remotes/${remote}/${branch}..refs/heads/${branch}`;
+    const log = git_(["log", range, "--format=%h\t%s"]);
+    if (log.status === 0) return commitLines(log.out);
+    // A first push (no remote ref): the branch's commits on no branch of that remote.
+    const first = git_(["log", `refs/heads/${branch}`, "--not", `--remotes=${remote}`, "--format=%h\t%s"]); // prettier-ignore
+    return first.status === 0 ? commitLines(first.out) : publishRange(remote, branch, git_).commits;
+  },
+  /** @param {string} at */
+  repos: (at) => verbRepos({}, at),
+  /** @param {string} repo @param {string} num @returns {IssueState} */
+  issue: (repo, num) => collectIssue(repo, num),
+};
+
+/** The How-far STOPs for the ACTUAL push command `cmd` run in `cwd` (#151 C1), judged by
+ * `howFarPushStops` on the issues cited by the commits it publishes, and what could not be read
+ * (#151 T1). Only the routine shape (`pushRefIn`, the parse behind `pushTarget`) is read: its remote
+ * (else the branch's configured remote, else origin), its branch, its `-C` folder. Any other shape,
+ * an unreadable issue, an unreadable line or a read that throws (no repo, no gh) is named in
+ * `unreadable`, which `pushDecision` turns into an ask where today allows. An issue with no line,
+ * or no cited issue (checked before the issues repo is read), adds nothing: today's decision.
+ * @param {string} cmd @param {string} cwd @param {Doctrine} doctrine @param {boolean | null} reaches
+ * @param {typeof PUSH_CONTRACT_IO} [io] @returns {{ stops: string[], unreadable: string[] }} */
+export function pushContractStops(cmd, cwd, doctrine, reaches, io = PUSH_CONTRACT_IO) {
+  try {
+    const r = readShell(cmd);
+    const ref = pushRefIn(r.segs, r.bare);
+    if (!ref)
+      return { stops: [], unreadable: ["the push is not the routine `git push <remote> <branch>` shape, so the commits it publishes cannot be read"] }; // prettier-ignore
+    const at = ref.dir ? path.resolve(cwd, ref.dir) : cwd;
+    const remote = ref.remote === "" ? (io.remoteOf(ref.branch, at) ?? "origin") : ref.remote;
+    const commits = io.commits(remote, ref.branch, at);
+    // No commit cites an issue in either form: no contract to read, so no repo is needed.
+    if (!citedIssues(commits, "hash").length && !citedIssues(commits, "words").length)
+      return { stops: [], unreadable: [] };
+    const repos = io.repos(at);
+    const cited = citedIssues(commits, repos.form).map((n) => io.issue(repos.issues, n));
+    const unreadable = cited.flatMap((i) =>
+      !i.readable
+        ? [`issue #${i.num} could not be read`]
+        : i.howFar === "unclear"
+          ? [`issue #${i.num} has a "How far" line that cannot be read`]
+          : [],
+    );
+    const judged = cited.filter((i) => i.readable && i.howFar !== "none" && i.howFar !== "unclear");
+    return { stops: howFarPushStops(judged, reaches, doctrine).stops, unreadable };
+  } catch (e) {
+    return { stops: [], unreadable: [`a git or gh read failed: ${e instanceof Error ? e.message : String(e)}`] }; // prettier-ignore
   }
 }
 

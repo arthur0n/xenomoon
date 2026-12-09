@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FIX_LIMIT } from "./flow-machine.js";
-import { FLOW_VERSION, setFlow } from "./flow-task.js";
+import { FLOW_VERSION, flowNext, setFlow } from "./flow-task.js";
 import {
   ackNoneKept,
   answerFindings,
@@ -376,4 +376,85 @@ test("a new flow at an unknown id keeps the machine's own refusal", () => {
   const r = setFlow(list, { issue: 84, to: "nowhere" }, T(0));
   assert.match(r.error ?? "", /^start refused: "nowhere" is not a step/);
   assert.equal(r.list, list);
+});
+
+// #151: the issue's How far stop (rules.stop) holds the flow before Commit or Publish.
+/** A v2 flow task at `at`. @param {string} at @param {Partial<FlowState>} [extra] @returns {Task[]} */
+const heldAt = (at, extra = {}) => [
+  {
+    id: "t1",
+    title: `#84 · ${at}`,
+    owner: "agent",
+    status: "in_progress",
+    kind: "flow",
+    created: T(0),
+    flow: { issue: "84", at, triage: 0, fix: 0, v: FLOW_VERSION, ...extra },
+  },
+];
+/** setFlow on `list` to `to` with `opts`: where it lands and the status line.
+ * @param {Task[]} list @param {string} to @param {import("./flow-task.js").FlowOpts} [opts] */
+function land(list, to, opts = {}) {
+  const r = setFlow(list, { issue: 84, to }, T(1), opts);
+  assert.equal(r.error, undefined, `${to} ${JSON.stringify(opts)}`);
+  return { at: r.list[0]?.flow?.at, info: r.info ?? "" };
+}
+
+test("stop no-commit: Review or Fix → Commit lands in Ready, not committed; an unknown or later stop still enters Commit", () => {
+  for (const from of ["review", "fix"]) {
+    const held = land(heldAt(from, { fix: 1 }), "commit", { stop: "no-commit" });
+    assert.equal(held.at, "ready-not-committed", from);
+    assert.match(held.info, /stop is no commit: it waits in Ready, not committed/);
+    for (const stop of [undefined, null, "commit", "push"])
+      assert.equal(land(heldAt(from, { fix: 1 }), "commit", { stop }).at, "commit", `${stop}`);
+  }
+});
+
+test("Ready, not committed: the owner's word sends it to Commit (not held again); any other move is refused", () => {
+  assert.equal(land(heldAt("ready-not-committed"), "commit", { stop: "no-commit" }).at, "commit");
+  const r = setFlow(heldAt("ready-not-committed"), { issue: 84, to: "publish" }, T(1), {
+    stop: "no-commit",
+  });
+  assert.match(r.error ?? "", /^move to "publish" refused: .*Allowed: commit\.$/);
+});
+
+test("stop commit: Commit → Publish lands in Ready, not published, and the line says the stop holds it; push enters Publish", () => {
+  const held = land(heldAt("commit"), "publish", { stop: "commit" });
+  assert.equal(held.at, "ready-not-published");
+  assert.match(held.info, /stop is commit: it waits in Ready, not published for the owner's word/);
+  assert.doesNotMatch(held.info, /noAgentPush/);
+  for (const stop of [undefined, null, "push", "no-commit"])
+    assert.equal(land(heldAt("commit"), "publish", { stop }).at, "publish", `${stop}`);
+  assert.equal(land(heldAt("ready-not-published"), "publish", { stop: "commit" }).at, "publish");
+});
+
+test("noAgentPush with a stop past commit still ends in Ready, not published; the line names noAgentPush, not the stop", () => {
+  for (const stop of ["push", "pr", "merged", "commit", null]) {
+    const held = land(heldAt("commit"), "publish", { noAgentPush: true, stop });
+    assert.equal(held.at, "ready-not-published", `${stop}`);
+    assert.match(held.info, /github\.noAgentPush/);
+    assert.doesNotMatch(held.info, /stop is/);
+  }
+  const again = land(heldAt("ready-not-published"), "publish", { noAgentPush: true, stop: "push" });
+  assert.equal(again.at, "ready-not-published");
+});
+
+test("flowNext shows the hold: at Review, commit lands in Ready, not committed (a stop) only at stop no-commit", () => {
+  const s = heldAt("review")[0]?.flow;
+  assert.ok(s);
+  const commit = (/** @type {string | null} */ stop) =>
+    flowNext(s, "84", { stop }).forward.find((m) => m.to === "commit");
+  assert.deepEqual(commit("no-commit"), {
+    to: "commit",
+    name: "Commit",
+    lands: "ready-not-committed",
+    stop: true,
+  });
+  assert.deepEqual(commit(null), { to: "commit", name: "Commit", lands: "commit", stop: false });
+});
+
+test("a hold the machine does not allow passes: the return from Waiting for the owner to Commit, a flow placed at Commit", () => {
+  const back = land(heldAt("waiting-owner", { from: "commit" }), "commit", { stop: "no-commit" });
+  assert.equal(back.at, "commit");
+  assert.equal(land([], "commit", { stop: "no-commit" }).at, "commit");
+  assert.equal(land([], "publish", { stop: "commit" }).at, "ready-not-published");
 });

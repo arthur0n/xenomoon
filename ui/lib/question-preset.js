@@ -6,7 +6,17 @@
 /** @typedef {import("./types.js").QuestionPreset} QuestionPreset */
 /** @typedef {import("./types.js").TaskOption} TaskOption */
 
-export const PRESETS = /** @type {const} */ (["how-far", "way", "go-live"]);
+// how-far, way, go-live: the issue questions; develop, branches, worktree, default-stop: the project setup
+// questions (#151). Additive: a stored question of any listed kind keeps its preset.
+export const PRESETS = /** @type {const} */ ([
+  "how-far",
+  "way",
+  "go-live",
+  "develop",
+  "branches",
+  "worktree",
+  "default-stop",
+]);
 export const MAX_OPTIONS = 8;
 export const MAX_LABEL = 120;
 // A meaning is one or two sentences naming up to two branches (ways-of-working.js meanings()):

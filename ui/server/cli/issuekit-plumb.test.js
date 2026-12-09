@@ -9,12 +9,14 @@ import {
   boardMoveLines,
   contractStops,
   prCitedIssues,
+  prMove,
   prTarget,
   promoteLane,
   deployBranch,
   deployVerdict,
   noWay,
 } from "./issuekit-plumb.js";
+import { stopWays } from "./issuekit-push.js";
 
 /** @typedef {import("./issuekit-push.js").Doctrine} Ways */
 /** @type {{ push: NonNullable<Ways>, prMain: NonNullable<Ways>, prDevelop: NonNullable<Ways> }} */
@@ -97,6 +99,83 @@ test("contractStops: a deploy stop names the main branch it is given", () => {
   assert.match(v.stops[0] ?? "", /^Issue #3 has "How far: merged", so landing on `production` \(go live\) is past/); // prettier-ignore
   const unnamed = contractStops({ move: "deploy", issues: [issue("3", "merged")] });
   assert.match(unnamed.stops[0] ?? "", /so landing on the main branch \(go live\) is past/);
+});
+
+// #151: with the project's way, each move is judged on its route (stopWays draws it).
+/** @param {NonNullable<Ways>} w */
+const routeOf = (w) => stopWays(w);
+
+test("contractStops (#151): a merge into develop needs merged; a pull request needs pull request opened", () => {
+  const into = (
+    /** @type {import("./how-far.js").HowFar} */ howFar,
+    /** @type {"merge" | "pr"} */ move,
+  ) => contractStops({ move, issues: [issue("6", howFar)], ways: routeOf(WAYS.prDevelop) }).stops;
+  assert.match(
+    into("pr", "merge")[0] ?? "",
+    /^Issue #6 has "How far: pull request opened", so a merge is past/,
+  );
+  assert.deepEqual(into("merged", "merge"), []);
+  assert.match(
+    into("push", "pr")[0] ?? "",
+    /^Issue #6 has "How far: push", so opening a pull request is past/,
+  );
+  assert.deepEqual(into("pr", "pr"), []);
+});
+
+test("contractStops (#151): a merge into main needs merged on pr-into-main, merged to main on pr-into-develop", () => {
+  const intoMain = (
+    /** @type {NonNullable<Ways>} */ w,
+    /** @type {import("./how-far.js").HowFar} */ howFar,
+  ) =>
+    contractStops({ move: "deploy", issues: [issue("7", howFar)], main: "main", ways: routeOf(w) })
+      .stops;
+  assert.deepEqual(intoMain(WAYS.prMain, "merged"), []);
+  assert.match(
+    intoMain(WAYS.prMain, "pr")[0] ?? "",
+    /^Issue #7 has "How far: pull request opened", so landing on `main`/,
+  );
+  assert.match(
+    intoMain(WAYS.prDevelop, "merged")[0] ?? "",
+    /^Issue #7 has "How far: merged", so landing on `main`/,
+  );
+  assert.deepEqual(intoMain(WAYS.prDevelop, "merged-main"), []);
+  assert.deepEqual(intoMain(WAYS.prDevelop, "live"), [], "legacy go live keeps its pass");
+  assert.deepEqual(intoMain(WAYS.prMain, "live"), [], "legacy go live keeps its pass");
+});
+
+test("contractStops (#151): opening a pull request is refused under push-to-main at every line, allowed at pull request opened under pr-into-main", () => {
+  const open = (
+    /** @type {NonNullable<Ways>} */ w,
+    /** @type {import("./how-far.js").HowFar} */ howFar,
+  ) => contractStops({ move: "pr", issues: [issue("6", howFar)], ways: routeOf(w) }).stops;
+  /** @type {import("./how-far.js").HowFar[]} */
+  const every = ["no-commit", "commit", "push", "pr", "merged", "pr-main", "merged-main", "live", "unclear"]; // prettier-ignore
+  for (const howFar of every) {
+    const stops = open(WAYS.push, howFar);
+    assert.equal(stops.length, 1, howFar);
+    assert.match(stops[0] ?? "", /^Issue #6 .*so opening a pull request is past what the owner allowed/, howFar); // prettier-ignore
+  }
+  assert.deepEqual(open(WAYS.prMain, "pr"), []);
+  assert.equal(open(WAYS.prMain, "push").length, 1);
+});
+
+test("prMove (#151): a pull request into main under pr-into-develop is pr-main; into develop, and on the other ways, pr", () => {
+  assert.equal(prMove("main", WAYS.prDevelop), "pr-main");
+  assert.equal(prMove("develop", WAYS.prDevelop), "pr");
+  assert.equal(prMove("main", WAYS.prMain), "pr");
+  assert.equal(prMove("main", WAYS.push), "pr");
+  assert.equal(prMove("main", null), "pr");
+});
+
+test("contractStops (#151): the develop → main pull request is refused at merged, allowed at pull request to main opened; a feature pull request into develop at pull request opened", () => {
+  const open = (
+    /** @type {"pr" | "pr-main"} */ move,
+    /** @type {import("./how-far.js").HowFar} */ howFar,
+  ) => contractStops({ move, issues: [issue("6", howFar)], main: "main", ways: routeOf(WAYS.prDevelop) }).stops; // prettier-ignore
+  assert.match(open("pr-main", "merged")[0] ?? "", /^Issue #6 has "How far: merged", so opening a pull request into `main` is past/); // prettier-ignore
+  assert.deepEqual(open("pr-main", "pr-main"), []);
+  assert.deepEqual(open("pr", "pr"), []);
+  assert.equal(open("pr", "push").length, 1);
 });
 
 test("prCitedIssues: (#N) in the title", () => {

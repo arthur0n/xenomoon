@@ -20,7 +20,7 @@ The Design owns: the facts read, the files of the change, the path to production
 - `[judgment]` A change the old code cannot survive (a column removed or renamed, a meaning changed) does not go out in one deploy. The design cuts it into deploys where each migration works with the code already in production: add first, switch the code, remove last. Each deploy is named in the design.
 - `[judgment]` The owner's yes to the design covers the database change and the way it reaches production. No later step asks him again about it.
 - `[judgment]` How it is rolled back, and whether that is safe to do without the owner. The answer goes on the "Deploy" line.
-- `[judgment]` Does a technical fact break a line of the contract (for example a change that cannot be undone, when he approved "go live", or a `Proof:` line that cannot be done)? → write it on the "Not delivered" line. The owner accepts or refuses it at Stop 1.
+- `[judgment]` Does a technical fact break a line of the contract (for example a change that cannot be undone, when his How far stop lands on main, or a `Proof:` line that cannot be done)? → write it on the "Not delivered" line. The owner accepts or refuses it at Stop 1.
 
 ## The template
 

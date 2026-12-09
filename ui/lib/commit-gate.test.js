@@ -74,7 +74,7 @@ after(() => {
  * payload's issue fields. By default the payload is an issuekit one, `xenomoon_issue: 5`, as
  * issuekit-commit.js `gatePayload` sends it (#138: a typed commit is refused before any verdict), so
  * every verdict test tests the verdict. `extra: {}` sends a typed command with no issue field.
- * @param {{ labels?: string[], comments?: string[] } | null} issue @param {string} command
+ * @param {{ labels?: string[], comments?: string[], body?: string } | null} issue @param {string} command
  * @param {{ dir?: string, payloadCwd?: string, extra?: Record<string, unknown> }} [opts] */
 function gate(issue, command = 'git commit -m "x (#5)"', opts = {}) {
   writeFileSync(
@@ -84,6 +84,7 @@ function gate(issue, command = 'git commit -m "x (#5)"', opts = {}) {
       : JSON.stringify({
           labels: (issue.labels ?? []).map((name) => ({ name })),
           comments: (issue.comments ?? []).map((body) => ({ body })),
+          ...(issue.body === undefined ? {} : { body: issue.body }),
         }),
   );
   const r = spawnSync("bash", [HOOK], {
@@ -110,6 +111,51 @@ test("commit-gate: QA pass and review pass at HEAD allow", { skip }, () => {
   assert.equal(r.decision, "allow");
   assert.match(r.reason, /Gate green for #5/);
 });
+
+// #151: the owner's "How far" line, read by how-far.js through node, outranks green evidence. Paired
+// bodies, identical green QA + review at HEAD: "no commit" denies naming the stop, "commit" allows.
+test(
+  "commit-gate: How far: no commit denies a green issue; How far: commit allows it",
+  { skip },
+  () => {
+    const green = { labels: GREEN, comments: [qaPass(head), reviewPass(head)] };
+    const no = gate({ ...green, body: "## Contract\n\nHow far: no commit\n" });
+    assert.equal(no.decision, "deny");
+    assert.match(
+      no.reason,
+      /Issue #5 has "How far: no commit", so a commit is past what the owner allowed/,
+    );
+    assert.match(no.reason, /stays uncommitted for the owner/);
+    const yes = gate({ ...green, body: "## Contract\n\nHow far: commit\n" });
+    assert.equal(yes.decision, "allow");
+    assert.match(yes.reason, /Gate green for #5/);
+  },
+);
+
+test("commit-gate: a body with no How far line keeps today's green allow", { skip }, () => {
+  const r = gate({
+    labels: GREEN,
+    comments: [qaPass(head), reviewPass(head)],
+    body: "no line here",
+  });
+  assert.equal(r.decision, "allow");
+  assert.match(r.reason, /Gate green for #5/);
+});
+
+test(
+  "commit-gate: How far: no commit inside a fenced block reads none: today's green allow",
+  { skip },
+  () => {
+    const r = gate({
+      labels: GREEN,
+      comments: [qaPass(head), reviewPass(head)],
+      body: "## Contract\n\n```\nHow far: no commit\n```\n",
+    });
+    assert.equal(r.decision, "allow");
+    assert.match(r.reason, /Gate green for #5/);
+    assert.doesNotMatch(r.reason, /How far/);
+  },
+);
 
 test("commit-gate: an older PRE-PR not-ready comment no longer vetoes", { skip }, () => {
   const r = gate({ labels: GREEN, comments: [PRE_PR, qaPass(head), reviewPass(head)] });

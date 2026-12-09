@@ -3,6 +3,7 @@
 // per-row state of the board (the tick stamp, the answering mark, the answer box).
 import { useEffect, useMemo, useState } from "react";
 import { appStore, useStore } from "../../core/store.js";
+import { boardAskSettled, boardAskStamp } from "../approvals/card-rules.js";
 import { NEXT_STATUS, TICK } from "./task-rules.js";
 import TaskAnswer from "./TaskAnswer.jsx";
 import TaskRow from "./TaskRow.jsx";
@@ -25,22 +26,36 @@ function BoardRow({ task, send, fading }) {
   }
   if (answering && (task.answer || task.status === "done")) setAnswering(false);
   // The latch decides and latches in one call, so two submits in the same tick cannot both pass;
-  // `sent` mirrors it for render. A close after the answer went out unlatches an unsettled row.
+  // `sent` mirrors it for render. A close after the answer went out unlatches an unsettled row, and
+  // so does a refresh of the task (its boardAskStamp moved: typed words kept as `ownWords`, a re-ask).
   const [latch] = useState(makeAnswerLatch);
   const [sent, setSent] = useState(false);
   const open = useStore((s) => s.connection.open);
-  const settled = Boolean(task.answer) || task.status === "done";
+  const settled = boardAskSettled(task);
+  const stamp = boardAskStamp(task);
   useEffect(() => {
     if (!latch.onConnection(open, settled)) return;
     setSent(false);
     setAnswering(false);
   }, [latch, open, settled]);
+  useEffect(() => {
+    if (!latch.onTask(stamp, settled)) return;
+    setSent(false);
+    setAnswering(false);
+  }, [latch, stamp, settled]);
   const question = task.kind === "question" ? rowView(task, TICK, NEXT_STATUS).question : null;
-  /** @param {string} answer */
-  const submit = (answer) => {
-    const text = latch.take(answer, appStore.getState().connection.open);
+  /** Typed words go out with `typed: true` (a preset question keeps them, #151 C5).
+   * @param {string} answer @param {boolean} typed */
+  const submit = (answer, typed) => {
+    const text = latch.take(answer, appStore.getState().connection.open, stamp);
     if (text === null) return;
-    send({ type: "task_update", op: "update", id: task.id, answer: text });
+    send({
+      type: "task_update",
+      op: "update",
+      id: task.id,
+      answer: text,
+      ...(typed ? { typed } : {}),
+    });
     setAnswering(true);
     setSent(true);
   };
@@ -55,6 +70,9 @@ function BoardRow({ task, send, fading }) {
       tickClass={stamps > 0 ? "struck" : ""}
       tickKey={stamps}
     >
+      {question && task.ownWords && !settled ? (
+        <div className="task-note">Your words, not recorded: {task.ownWords}</div>
+      ) : null}
       {question && <TaskAnswer question={question} onAnswer={submit} disabled={sent} />}
     </TaskRow>
   );

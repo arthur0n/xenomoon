@@ -91,6 +91,16 @@ export const TOP_LEVEL_PUSH_ASK =
   "session this prompt IS that gate. Approve only if publishing this is the agreed next step. " +
   BOARD_APPROVAL_NOTE;
 
+export const HOW_FAR_PUSH_DENY =
+  "This push is past the issue's \"How far\" line (the owner's contract, #151). Nothing is " +
+  "published; report ready and stop — the owner moves the line, not the lane:";
+
+export const HOW_FAR_UNREADABLE_ASK =
+  "The issue's \"How far\" line (the owner's contract, #151) could not be read for this push, so " +
+  "it is not allowed on its own. Approve only if publishing this is the agreed next step. " +
+  BOARD_APPROVAL_NOTE +
+  "\nNot read:";
+
 /** @typedef {{ verdict: "allow" | "ask" | "deny", message: string }} LaneDecision */
 
 /**
@@ -112,13 +122,30 @@ export const TOP_LEVEL_PUSH_ASK =
  * @param {"ask" | "allow"} policy the project's `.xenomoon/settings.json` → policy.push
  * @param {boolean | null} deployReaching does this push land on a deploy branch — null when the
  *   target could not be determined (bare `git push`, unknown refspec), which gates like true
+ * @param {string[]} [contractStops] the How-far STOPs of the issues the pushed commits cite
+ *   (ui/server/cli/issuekit-push.js `pushContractStops`, #151): any one refuses the push on every
+ *   surface and under every policy — the owner's contract, not a role question
+ * @param {string[]} [unreadable] what `pushContractStops` could not read (a push that is not the
+ *   routine shape, an unreadable issue or line, a failed read): a push allowed today ASKS instead,
+ *   because a contract that cannot be read is never an allow (#151 T1); one that asks keeps its ask
  * @returns {LaneDecision} */
-export function pushDecision(agent, isSubagent, policy, deployReaching) {
+export function pushDecision(
+  agent,
+  isSubagent,
+  policy,
+  deployReaching,
+  contractStops = [],
+  unreadable = [],
+) {
   if (agent === "main") return { verdict: "deny", message: MAIN_PUSH_DENY };
   if (agent !== null && bareAgent(agent) !== PUSH_AGENT)
     return { verdict: "deny", message: OTHER_AGENT_PUSH_DENY };
-  if (deployReaching === false) return { verdict: "allow", message: "" };
-  if (policy === "allow") return { verdict: "allow", message: "" };
+  if (contractStops.length)
+    return { verdict: "deny", message: `${HOW_FAR_PUSH_DENY}\n${contractStops.join("\n")}` };
+  if (deployReaching === false || policy === "allow")
+    return unreadable.length
+      ? { verdict: "ask", message: `${HOW_FAR_UNREADABLE_ASK}\n${unreadable.join("\n")}` }
+      : { verdict: "allow", message: "" };
   if (agent !== null) return { verdict: "ask", message: PUSH_LANE_ASK };
   return { verdict: "ask", message: isSubagent ? UNKNOWN_AGENT_PUSH_ASK : TOP_LEVEL_PUSH_ASK };
 }
@@ -142,6 +169,14 @@ export function pushDecision(agent, isSubagent, policy, deployReaching) {
  * `bare` (`readShell`) says its text holds no quote, escape, expansion, operator or comment.
  * @param {Seg[]} segs @param {boolean} bare @returns {string | null} the branch, or null */
 export function pushTargetIn(segs, bare) {
+  return pushRefIn(segs, bare)?.branch ?? null;
+}
+
+/** The routine shape's parts (`pushTargetIn`'s one parse): the `-C` folder (null when none), the
+ * remote and the branch; null for every other form. Read by the How-far check at the push (#151).
+ * @param {Seg[]} segs @param {boolean} bare
+ * @returns {{ dir: string | null, remote: string, branch: string } | null} */
+export function pushRefIn(segs, bare) {
   const w = segs[0];
   if (!bare || segs.length !== 1 || !w) return null;
   const args = routinePushArgs(w);
@@ -149,7 +184,8 @@ export function pushTargetIn(segs, bare) {
   const [remote = "", branch = "", ...extra] = args;
   if (extra.length || !/^[A-Za-z0-9._][A-Za-z0-9._-]*$/.test(remote)) return null;
   if (!/^[A-Za-z0-9._/][A-Za-z0-9._/-]*$/.test(branch) || branch === "HEAD") return null;
-  return branch;
+  const git = w.indexOf("git");
+  return { dir: w[git + 1] === "-C" ? (w[git + 2] ?? null) : null, remote, branch };
 }
 
 /** The words after `[rtk] git [-C <dir>] push [-u|--set-upstream]`, or null when the segment

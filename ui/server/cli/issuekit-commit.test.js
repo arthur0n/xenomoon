@@ -19,13 +19,19 @@ import { run } from "./issuekit-lib.js";
 
 /** @typedef {import("./issuekit-lib.js").RunResult} RunResult */
 
-function fakeGh() {
+/** @param {string | null} [body] the issue body `issue view` prints (none: empty output, as before;
+ * null: the fetch fails, exit 1) */
+function fakeGh(body) {
   /** @type {string[][]} */
   const calls = [];
   /** @param {string[]} args @returns {RunResult} */
   const gh = (args) => {
     calls.push(args);
     const labels = ["committed", "fixed-pending-deploy", "needs-deploy"].map((name) => ({ name }));
+    if (args[0] === "issue" && args[1] === "view" && body === null)
+      return { status: 1, out: "", err: "gh: not found" };
+    if (args[0] === "issue" && args[1] === "view" && body !== undefined)
+      return { status: 0, out: JSON.stringify({ body }), err: "" };
     return { status: 0, out: args[0] === "label" ? JSON.stringify(labels) : "", err: "" };
   };
   return { gh, calls };
@@ -288,13 +294,14 @@ function tempRepo(base, change) {
 }
 
 /**
- * Run cmdCommit for #5 inside `dir` with a counting gate (allow) and a recording gh.
- * @param {string} dir @param {string} m
+ * Run cmdCommit for #5 inside `dir` with a counting gate (allow) and a recording gh; `body` is the
+ * issue body gh prints (none: empty output; null: the fetch fails).
+ * @param {string} dir @param {string} m @param {string | null} [body]
  */
-function commitIn(dir, m) {
+function commitIn(dir, m, body) {
   const before = process.cwd();
   let gateCalls = 0;
-  const fake = fakeGh();
+  const fake = fakeGh(body);
   /** @type {string[]} */
   const out = [];
   const log = console.log;
@@ -450,4 +457,43 @@ test("commit split: run from a subfolder, the repo-relative paths still split at
     { subject: "docs: from a subfolder (#5)", files: ["A app/README.md"] },
   ]);
   done(dir);
+});
+
+// #151: "How far: no commit" refuses before the gate is asked; "How far: commit" commits as before.
+test("commit how far: no commit refuses before the gate, nothing committed; commit is allowed", () => {
+  const { dir } = tempRepo({}, (d) => {
+    writeFileSync(path.join(d, "a.js"), "a\n");
+  });
+  try {
+    const head = g(["rev-parse", "HEAD"], dir);
+    const no = commitIn(dir, "fix: a", "How far: no commit\n");
+    assert.match(no.error?.message ?? "", /How far line refuses this commit/);
+    assert.match(no.error?.message ?? "", /Issue #5 has "How far: no commit", so a commit is past/);
+    assert.match(no.error?.message ?? "", /stays staged and uncommitted for the owner/);
+    assert.equal(no.gateCalls, 0);
+    assert.equal(no.labels, 0);
+    assert.equal(g(["rev-parse", "HEAD"], dir), head);
+    const yes = commitIn(dir, "fix: a", "How far: commit\n");
+    assert.equal(yes.error, null);
+    assert.equal(yes.gateCalls, 1);
+    assert.notEqual(g(["rev-parse", "HEAD"], dir), head);
+  } finally {
+    done(dir);
+  }
+});
+
+// #151: a body gh cannot fetch gives no How-far refusal from the command; the gate (hook) decides.
+test("commit how far: a failed body fetch is no refusal from the command; the gate is asked", () => {
+  const { dir } = tempRepo({}, (d) => {
+    writeFileSync(path.join(d, "a.js"), "a\n");
+  });
+  try {
+    const head = g(["rev-parse", "HEAD"], dir);
+    const r = commitIn(dir, "fix: a", null);
+    assert.equal(r.error, null);
+    assert.equal(r.gateCalls, 1);
+    assert.notEqual(g(["rev-parse", "HEAD"], dir), head);
+  } finally {
+    done(dir);
+  }
 });

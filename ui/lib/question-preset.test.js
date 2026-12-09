@@ -64,3 +64,39 @@ test("answeredPreset: another repo, issue or preset, a free question, or a bad w
   assert.equal(answeredPreset(tasks, WANT), null);
   assert.equal(answeredPreset([q({ answer: "x", issue: undefined })], { ...WANT, issue: 0 }), null);
 });
+
+test("presetFields (#151): every kind keeps its preset, the old three and the four setup kinds", () => {
+  for (const preset of [
+    "how-far",
+    "way",
+    "go-live",
+    "develop",
+    "branches",
+    "worktree",
+    "default-stop",
+  ])
+    assert.deepEqual(presetFields({ preset, repo: "acme/app", issue: 3 }), {
+      preset,
+      repo: "acme/app",
+      issue: 3,
+    });
+});
+
+test("presetFields (#151): an unknown kind is still stripped, also a near miss of a new one", () => {
+  for (const preset of ["deploy", "Develop", "worktrees", "default_stop", "branch", ""])
+    assert.deepEqual(presetFields({ preset, repo: "acme/app", issue: 3 }), {
+      repo: "acme/app",
+      issue: 3,
+    });
+});
+
+test("answeredPreset (#151): a new kind is found, and never answers for another kind", () => {
+  const tasks = [
+    q({ answer: "main plus develop", preset: "develop" }),
+    q({ answer: "merged", preset: "default-stop", created: "2026-12-02T00:00:00.000Z" }),
+  ];
+  assert.equal(answeredPreset(tasks, { ...WANT, preset: "develop" }), "main plus develop");
+  assert.equal(answeredPreset(tasks, { ...WANT, preset: "default-stop" }), "merged");
+  assert.equal(answeredPreset(tasks, { ...WANT, preset: "worktree" }), null);
+  assert.equal(answeredPreset(tasks, WANT), null);
+});

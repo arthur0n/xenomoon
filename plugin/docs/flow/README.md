@@ -36,7 +36,8 @@ An issue is in one step or in one of these states, never in two. A state is save
 
 - **Needs information**: facts are missing from the author. Fixed shape: "What we established so far" and "What we still need from you", with specific questions. When the author answers, the work goes on from where it stopped. Nothing is asked twice and no counter starts again.
 - **Waiting for the owner**: the work cannot go on without him. Either one named decision he can really take (he could say no, and the work would differ), or one named thing that is missing and only he can give. A missing thing is stated, never dressed as a question. Silence is never a yes.
-- **Ready, not published**: built and reviewed. Publishing waits for an approval, or for the owner's own push when the project sets `github.noAgentPush` (`plugin/docs/process/project-github.md`).
+- **Ready, not committed**: built and reviewed, the issue's stop is `no commit`. Nothing is committed. The owner's word moves it to Commit.
+- **Ready, not published**: committed (stop `commit`), or built and reviewed. Publishing waits for an approval, for the owner's word, or for the owner's own push when the project sets `github.noAgentPush` (`plugin/docs/process/project-github.md`).
 - **Waiting for the proof**: published, not yet confirmed in production.
 - **Proof failed**: published and not working.
 

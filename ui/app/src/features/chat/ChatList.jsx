@@ -5,6 +5,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { useStore } from "../../core/store.js";
 import ApprovalCard from "../approvals/ApprovalCard.jsx";
+import BoardAskCard from "../approvals/BoardAskCard.jsx";
+import { boardAskCards, boardAskSeen } from "../approvals/card-rules.js";
 import TodoCard from "../tasks/TodoCard.jsx";
 import Message from "./Message.jsx";
 import Thinking from "./Thinking.jsx";
@@ -20,6 +22,12 @@ export default function ChatList({ send }) {
   const approvals = useStore((s) => s.approvals);
   const thinking = useStore((s) => s.thinking);
   const todos = useStore((s) => s.todos);
+  const tasks = useStore((s) => s.tasks);
+  // Board ask cards (#151) come from the `tasks` snapshot; the ids drawn on this page are kept so
+  // an answered card stays, settled. Same guarded set as the plan: unchanged → same array.
+  const [seen, setSeen] = useState(/** @type {readonly string[]} */ ([]));
+  const nextSeen = boardAskSeen(seen, tasks);
+  if (nextSeen !== seen) setSeen(nextSeen);
   const [plan, setPlan] = useState(/** @type {Plan | null} */ (null));
   // A guarded set during render (React re-renders this component before its children); the rule is
   // nextPlan. Unchanged inputs return the same plan, so no set, no loop, StrictMode-safe.
@@ -48,7 +56,7 @@ export default function ChatList({ send }) {
     wasThinking.current = thinking.active;
     shownTodos.current = plan?.todos ?? null;
     heightBefore.current = box.scrollHeight;
-  }, [chat, approvals, thinking.active, plan]);
+  }, [chat, approvals, thinking.active, plan, seen]);
 
   const onScroll = () => {
     if (boxRef.current) heightBefore.current = boxRef.current.scrollHeight;
@@ -66,6 +74,9 @@ export default function ChatList({ send }) {
             plan && <TodoCard key={row.key} todos={plan.todos} />
           ),
         )}
+        {boardAskCards(tasks, seen).map((t) => (
+          <BoardAskCard key={`board:${t.id}`} task={t} send={send} />
+        ))}
         <Thinking thinking={thinking} />
       </div>
     </div>

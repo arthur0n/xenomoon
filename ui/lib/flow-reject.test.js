@@ -81,6 +81,21 @@ test("a flow task at commit and a new fingerprint moves to fix, counts the round
   assert.match(res.line, /#84/);
 });
 
+test("with the sync hold file in the owner project the refused commit moves nothing; the line says why", async () => {
+  const { dir, file } = project(flowList("commit"));
+  writeFileSync(path.join(dir, ".xenomoon", "sync-hold.json"), JSON.stringify({ entries: [] }));
+  const before = readFileSync(file);
+  const res = await flowReject(dir, 84, FP1, NOW);
+  assert.equal(res.written, false);
+  assert.match(res.line, /sync hold/);
+  assert.deepEqual(readFileSync(file), before);
+  assert.equal(readTask(file).flow?.at, "commit");
+  // Pair: the same project once the hold is cleared moves to Fix as today.
+  rmSync(path.join(dir, ".xenomoon", "sync-hold.json"));
+  assert.equal((await flowReject(dir, 84, FP1, NOW)).written, true);
+  assert.equal(readTask(file).flow?.at, "fix");
+});
+
 test("the same fingerprint again writes nothing and does not count again", async () => {
   const { dir, file } = project(flowList("commit"));
   await flowReject(dir, 84, FP1, NOW);
@@ -278,6 +293,22 @@ test("a child repo of a workspace moves the task on the workspace root's board (
   assert.equal(res.written, true, res.line);
   assert.equal(readTask(file).flow?.rejected, FP1);
   assert.equal(existsSync(path.join(child, ".xenomoon", "tasks.json")), false);
+});
+
+test("a child repo's refused commit moves nothing while the workspace root holds the sync hold", async () => {
+  const { dir: root, file } = project(flowList("commit"));
+  const manifest = {
+    version: 1,
+    repos: [{ name: "acme-api", path: "acme-api", remote: "git@x:a/acme-api.git" }],
+  };
+  writeFileSync(path.join(root, ".xenomoon", "workspace.json"), JSON.stringify(manifest));
+  writeFileSync(path.join(root, ".xenomoon", "sync-hold.json"), JSON.stringify({ entries: [] }));
+  const child = path.join(root, "acme-api");
+  mkdirSync(path.join(child, ".xenomoon"), { recursive: true });
+  const res = await flowReject(child, 84, FP1, NOW);
+  assert.equal(res.written, false);
+  assert.match(res.line, /sync hold/);
+  assert.equal(readTask(file).flow?.at, "commit");
 });
 
 /** Runs git in `cwd` with no inherited GIT_* variables; asserts success.

@@ -15,6 +15,12 @@ human, never silently.
 **Foreground only.** Every write under the project is human-gated, one at a time. A backgrounded run
 cannot pause for the interview that is half the point.
 
+## Step 0 — the sync list
+
+When the first message shows a `[Sync hold]` list, show it to the owner first, one line per entry,
+and ask for the go. Start no issue flow until the owner says go. Only the owner's go in the chat
+clears the hold, with the command in that message.
+
 ## Step 1 — inventory, read-only, no judgement
 
 1. **Their `CLAUDE.md`** (and `docs/conventions.md` if present): match what it holds to the
@@ -37,10 +43,14 @@ cannot pause for the interview that is half the point.
 Read the `waysOfWorking` block in `<project>/.xenomoon/settings.json`. Report it — or "none
 recorded" — in the inventory. Its meaning is `plugin/docs/process/ways-of-working.md`.
 
-Not recorded → ask the two setup questions with the ask tool, one after the other: `kind: "way"`,
-then `kind: "go-live"`. The tool writes the question and the options, and saves the answer; never
-write your own options or the settings file. Already recorded → the tool refuses the question:
-report the recorded value and ask nothing.
+Not recorded → ask the setup questions with the ask tool, one at a time, in this order:
+`kind: "develop"`, `"branches"`, `"worktree"`, `"default-stop"`, `"go-live"`. The tool refuses a
+kind that is not next, or that an earlier answer already decided. Do not use `kind: "way"`. The
+tool writes the question and the options, and saves the answer; never write your own options or
+the settings file. A setup question shows as a card in the chat: stop and wait for the answer.
+Words the owner types are kept, never recorded. Ask again with `suggest` set to the id of the
+option that matches; only the owner's click records. Already recorded → the tool refuses the
+question: report the recorded value and ask nothing.
 
 ## Step 1c — the paid surface
 
@@ -92,6 +102,12 @@ or workspace, not to the project. They are not reviewed, not judged, not compare
 project's file, not named in a brief to another agent, and never changed. When the project keeps
 its rules in `.claude/CLAUDE.md` inside its own folder, that is the file reviewed; no second file
 is created beside it.
+
+**A workspace parent.** When the folder holds several repos (`.xenomoon/workspace.json`), its
+`CLAUDE.md` links each repo's own `CLAUDE.md`. Read each linked file and ask the owner only what
+the repos' files do not answer. When the parent already has a `CLAUDE.md`, the install never
+writes it. Propose replacing each value copied from a repo with a link to that repo's file: one
+edit at a time, the owner confirms each, nothing is written before.
 
 **The project library, scaffolded — `.claude/library/`** with `README.md` (the index),
 `business-rules.md`, and `explorations/`. Empty is fine and expected; what is NOT fine is absent,

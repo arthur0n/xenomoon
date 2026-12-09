@@ -387,7 +387,7 @@ try {
         `${stub} must be seeded`,
       );
     assert.equal(readWaysOfWorking(second), null, "no terminal: no waysOfWorking block");
-    assert.match(secondOut, /first Direction asks the two setup questions once/);
+    assert.match(secondOut, /first Direction asks the setup questions once, one at a time/);
     assert.ok(
       !existsSync(path.join(second, ".xenomoon", "branch-model")),
       "no branch-model file is written any more",

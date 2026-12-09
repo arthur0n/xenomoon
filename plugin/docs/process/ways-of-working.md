@@ -43,22 +43,34 @@ The branch names are recorded too: `main`, and `develop` for `pr-into-develop`.
 
 The install scan proposes `ci` when a workflow runs on push to the default branch.
 
-## What the three How-far values mean
+## What the How-far stop points mean
 
-The contract's "How far" line takes one of three values. The same three in every project.
+The contract's "How far" line takes one stop point of the project's route. The labels are the same in every project; the meaning names the project's branches.
 
-| Value                 | `push-to-main`            | `pr-into-main`                            | `pr-into-develop`                               |
-| --------------------- | ------------------------- | ----------------------------------------- | ----------------------------------------------- |
-| `pull request opened` | no such step              | pull request into `main` open, not merged | pull request into `develop` open, not merged    |
-| `merged`              | no such step              | merged into `main`                        | merged into `develop`                           |
-| `go live`             | pushed to `main` and live | merged into `main` and live               | `develop` → `main` pull request merged and live |
+| Stop point                    | `push-to-main` | `pr-into-main` | `pr-into-develop`  |
+| ----------------------------- | -------------- | -------------- | ------------------ |
+| `no commit`                   | yes            | yes            | yes                |
+| `commit`                      | yes            | yes            | yes                |
+| `push`                        | yes            | yes            | yes                |
+| `pull request opened`         | no such step   | into `main`    | into `develop`     |
+| `merged`                      | no such step   | into `main`    | into `develop`     |
+| `pull request to main opened` | no such step   | no such step   | `develop` → `main` |
+| `merged to main`              | no such step   | no such step   | `develop` → `main` |
 
-Anything that lands on `main` is checked against `go live`.
-On `pr-into-develop`, go live is a pull request `develop` → `main`: the publisher opens it (`gh pr create`) and the orchestrator merges it with `issuekit pr merge --when-green`.
+The route is in `ROUTES` (`ui/lib/stop-points.js:44`), the labels in `STOP_LABELS` (`ui/lib/stop-points.js:31`).
+The old lines `pull request opened`, `merged` and `go live` still read. `go live` is the last point of the route (`routeStop`, `ui/lib/stop-points.js:131`).
+A move is allowed when its point is at or before the stop (`stopAllows`, `ui/lib/stop-points.js:143`).
+
+- `no commit`: `issuekit commit` and the commit hook refuse (`ui/server/cli/issuekit-commit.howfar.js:29`, `plugin/hooks/commit-gate.sh:175`).
+- Below `push`, `pull request opened` or `merged`: a push, a pull request or a merge is refused (`ui/server/cli/issuekit-push.js:218`, `ui/server/cli/issuekit-plumb.js:265`).
+- Publish checks what the stop expects (`ui/server/features/tasks/publish-check.js:154-181`).
+
+Anything that lands on `main` is the route's last point.
+On `pr-into-develop`, the pull request `develop` → `main` is opened by the publisher (`gh pr create`) and merged by the orchestrator with `issuekit pr merge --when-green`.
 With `merged`, the issue leaves Publish with its branch and worktree kept, named "kept until it reaches main". Cleanup removes only work proven inside `main`.
 A push of a work branch is allowed only for the push lane (the senior-analyst); the main loop is denied (`pushDecision` in `ui/lib/consequential.js`).
 Every other push is left to `policy.push`.
-The words are in `ui/lib/ways-of-working.js` (`howFarOptions`); a project's text puts its branch names and its go-live answer into each.
+The words are in `ui/lib/stop-points.js` (`stopPoints`); `howFarOptions` puts the project's default stop first (`ui/lib/ways-of-working.js:424`).
 
 ## Where it is saved
 
@@ -68,6 +80,7 @@ The block `waysOfWorking` in `<project>/.xenomoon/settings.json`:
 { "way": "push-to-main" | "pr-into-main" | "pr-into-develop",
   "main": "<branch>", "develop": "<branch>" (only for pr-into-develop),
   "goLive": "ci" | "none",
+  "defaultStop": "<stop id on the route>" (optional),
   "worktree": false (optional) }
 ```
 
@@ -80,13 +93,25 @@ The ask tool writes the answer.
 
 ## When it is asked
 
-- At install: both questions (`ui/server/cli/new.js`).
-- Block missing: the orchestrator asks once with the ask tool, `kind: "way"` and `kind: "go-live"`, and the answer is saved. A block already recorded makes the tool refuse the question.
+- At install: the setup questions, one at a time (`ui/server/cli/new.js:317`).
+- Block missing: the agent asks with the ask tool, one kind at a time, in this order: `develop`, `branches`, `worktree`, `default-stop`, `go-live` (`SETUP_ORDER`, `ui/lib/ways-of-working.js:77`). The tool refuses a kind that is not next or that an earlier answer decided (`ui/server/mcp-tools/ask-tool.js:93`). A setup question shows as a chat card (`ui/server/mcp-tools/ask-tool.js:345`).
+- Words typed on a setup question are kept, never recorded. The agent asks again with `suggest` set to the matching option id. Only a click on an option records it (`ui/server/features/tasks/tasks-store.setup.js:4-6`).
 - Until it is recorded, every push and branch creation asks for approval, and the session text tells the orchestrator to ask.
 
 ## How far is asked
 
-The agent that confirms the Direction asks with the ask tool, `kind: "how-far"` and the issue number. The tool writes the question and the three options, each with its meaning in this project. The agent never writes its own options. The tool refuses options and question text with a kind.
+The agent that confirms the Direction asks with the ask tool, `kind: "how-far"` and the issue number. The tool writes the question and the stop points of the route, each with its meaning in this project, the project's default stop first. The owner follows the project default or picks another stop. The agent never writes its own options. The tool refuses options and question text with a kind.
+With at most one flow issue open the question shows in the chat; with more, on the board (`inChat`, `ui/server/mcp-tools/ask-tool.js:348`).
 
-The contract takes the value from the owner's answer. `issuekit record --kind contract` reads the newest answered `how-far` question of the same repo and issue. It refuses when there is none, when the line differs from the answer, or when the answer is not one of the three values.
+The contract takes the value from the owner's answer. `issuekit record --kind contract` reads the newest answered `how-far` question of the same repo and issue. It refuses when there is none, when the line differs from the answer, or when the answer is not a label of the route.
 The check reads the recorded question. A shell write to the state files is not refused, so review covers it.
+
+## Where an issue waits for the stop
+
+- Stop `no commit`: after Review or Fix the issue waits in Ready, not committed. The owner's word moves it to Commit (`ui/server/features/tasks/flow-task.js:311`, `ui/server/features/tasks/flow-machine.js:113`).
+- Stop `commit`: after Commit the issue waits in Ready, not published (`ui/server/features/tasks/flow-task.js:312`).
+- `github.noAgentPush` holds every entry into Publish in Ready, not published (`ui/server/features/tasks/flow-task.js:321`).
+
+## The sync hold
+
+The install fetches each repo, then fast-forwards the checked-out branch, `main` and `develop` when they are only behind. Any other branch state is listed in `.xenomoon/sync-hold.json` (`ui/lib/repo-sync.js:27`). The first session message shows the list and asks the owner's go (`ui/server/core/first-boot.js:25`). No flow moves past Screening until the owner's go clears the hold (`ui/server/features/tasks/flow-task.holds.js:11`).

@@ -1,6 +1,6 @@
 # Commit
 
-Agent: the orchestrator. The commit hook decides. Job: record the change. It never publishes.
+Agent: the orchestrator. The commit hook decides. Job: record the change. It never publishes. Stop `no commit`: the issue does not enter Commit; it waits in Ready, not committed until the owner's word (`ui/server/features/tasks/flow-task.js:311`), and `issuekit commit` and the hook refuse (`ui/server/cli/issuekit-commit.howfar.js:29`, `plugin/hooks/commit-gate.sh:175`).
 
 ## Do
 
@@ -20,8 +20,8 @@ Agent: the orchestrator. The commit hook decides. Job: record the change. It nev
 
 ## Stop
 
-None. When the commit hook asks, the owner answers the hook; that is not a stop of the flow.
+None. Under stop `commit` the issue waits in Ready, not published after Commit, for the owner's word (`ui/server/features/tasks/flow-task.js:312`). When the commit hook asks, the owner answers the hook; that is not a stop of the flow.
 
 ## Next
 
-Publish.
+Publish, unless the stop is `commit` or lower: then the issue waits in Ready, not published (stop `commit`) or never entered Commit (stop `no commit`).

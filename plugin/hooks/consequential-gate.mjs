@@ -470,10 +470,13 @@ process.stdin.on("end", () => {
     /** @type {(target: string | null) => boolean | null} */
     let reachesMain = () => null;
     let branchesRoutine = false;
+    /** @type {() => unknown} the doctrine read below, for the How-far check at a push */
+    let doctrineOf = () => null;
     try {
       const bd = await import(path.join(FRAMEWORK_DIR, "ui", "lib", "branch-doctrine.js"));
       if (typeof bd.readBranchModel === "function") {
         const doctrine = bd.readBranchModel(projectDir);
+        doctrineOf = () => doctrine;
         if (typeof bd.deployReaching === "function")
           reachesMain = (target) => {
             const r = bd.deployReaching(target, doctrine);
@@ -498,7 +501,28 @@ process.stdin.on("end", () => {
       } catch {
         /* a throwing helper gates; fail-closed */
       }
-      const d = m.pushDecision(null, isSubagent, p.push, reaches);
+      // The issues' "How far" lines, read at the push itself (#151): push-check is not the only
+      // way out. Loaded by the recorded framework root like every module here; a module that
+      // cannot load or answers nonsense adds no refusal (today's decision stands). What the check
+      // itself could not read (another push shape, an unreadable issue or line) asks (#151 T1).
+      /** @type {string[]} */ let stops = [];
+      /** @type {string[]} */ let unreadable = [];
+      try {
+        const ip = await import(
+          path.join(FRAMEWORK_DIR, "ui", "server", "cli", "issuekit-push.js")
+        );
+        const got =
+          typeof ip.pushContractStops === "function"
+            ? ip.pushContractStops(cmd, cwd || projectDir, doctrineOf(), reaches)
+            : null;
+        /** @param {unknown} a @returns {string[]} */
+        const strings = (a) => (Array.isArray(a) ? a.filter((x) => typeof x === "string") : []);
+        stops = strings(got?.stops);
+        unreadable = strings(got?.unreadable);
+      } catch {
+        /* unreadable contract → today's decision */
+      }
+      const d = m.pushDecision(null, isSubagent, p.push, reaches, stops, unreadable);
       if (d.verdict === "deny") denials.push(d.message);
       else if (d.verdict === "ask") questions.push(d.message);
 

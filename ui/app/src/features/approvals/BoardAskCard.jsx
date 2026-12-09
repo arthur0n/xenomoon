@@ -1,0 +1,85 @@
+// The chat card of a preset board question (#151): the question, one button per option (its
+// meaning as the tooltip), an own-answer field and "Answer". It answers with the board's own
+// `task_update` (card-rules.js boardAnswerMsg) and settles from the `tasks` snapshot
+// (boardAskSettled). After a send it waits disabled until the server's task changes
+// (boardAskStamp): typed words come back as `ownWords` on a still-open task, maybe with new
+// options, and the card is enabled again. Same frame classes as CardFrame.jsx, which is bound to
+// an Approval, not a board task.
+import { useState } from "react";
+import AgentChip from "../../components/AgentChip.jsx";
+import { boardAnswerMsg, boardAskOptions, boardAskSettled, boardAskStamp } from "./card-rules.js";
+
+/** @typedef {import("../../../../lib/types.js").Task} Task */
+
+/** @param {{ task: Task, send: (msg: object) => void }} props */
+export default function BoardAskCard({ task, send }) {
+  const [own, setOwn] = useState("");
+  // The task's stamp when the last answer went out; null before any send.
+  const [sentAt, setSentAt] = useState(/** @type {string | null} */ (null));
+  const settled = boardAskSettled(task);
+  const stamp = boardAskStamp(task);
+  const off = settled || sentAt === stamp;
+  /** @param {{ label?: string, own?: string }} pick */
+  const answer = (pick) => {
+    const msg = boardAnswerMsg(task.id, pick);
+    if (!msg || off) return;
+    send(msg);
+    setSentAt(stamp);
+    if (msg.typed) setOwn("");
+  };
+  return (
+    <div className={settled ? "card approval resolved" : "card approval"} data-task-id={task.id}>
+      <div className="card-head">
+        {task.agent && task.agent !== "main" ? (
+          <>
+            <AgentChip agent={task.agent} />{" "}
+          </>
+        ) : null}
+        Question for you
+      </div>
+      <div className="approval-body">
+        <div className="approval-mini-row">{task.title}</div>
+        {task.ownWords && !settled ? (
+          <div className="approval-mini-row">Your words, not recorded: {task.ownWords}</div>
+        ) : null}
+        {boardAskOptions(task).map((o) => (
+          <button
+            key={o.label}
+            type="button"
+            className="btn"
+            title={o.meaning || undefined}
+            disabled={off}
+            onClick={() => {
+              answer({ label: o.label });
+            }}
+          >
+            {o.label}
+          </button>
+        ))}
+        <input
+          type="text"
+          className="cmd"
+          placeholder="or type your own answer…"
+          value={own}
+          disabled={off}
+          onChange={(e) => {
+            setOwn(e.target.value);
+          }}
+        />
+        <div className="approval-actions">
+          <button
+            type="button"
+            className="btn primary"
+            disabled={off || !own.trim()}
+            onClick={() => {
+              answer({ own });
+            }}
+          >
+            Answer
+          </button>
+        </div>
+      </div>
+      <div className="approval-resolved">{settled ? `✓ Answered: ${task.answer ?? ""}` : ""}</div>
+    </div>
+  );
+}

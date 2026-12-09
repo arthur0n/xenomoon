@@ -27,11 +27,12 @@ after(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-/** @param {string[]} labels @param {string[]} comments */
-const issueJson = (labels, comments) =>
+/** @param {string[]} labels @param {string[]} comments @param {string} [body] the issue body */
+const issueJson = (labels, comments, body) =>
   JSON.stringify({
     labels: labels.map((name) => ({ name })),
     comments: comments.map((body) => ({ body })),
+    ...(body === undefined ? {} : { body }),
   });
 
 /** A fresh acme-api repo (with an issues repo unless `issuesRepo` is ""), and a runner for the gate in
@@ -60,6 +61,7 @@ function fixture(label, o = {}) {
     green: issueJson(GREEN, passes),
     blocked: issueJson(GREEN, [...passes, "## 🧪 QA — blocked\n\nno"]),
     bare: issueJson([], []),
+    nocommit: issueJson(GREEN, passes, "## Contract\n\nHow far: no commit\n"),
     "": "",
   };
   const files = [path.join(root, `${label}-code.json`), path.join(root, `${label}-issues.json`)];
@@ -89,7 +91,7 @@ function fixture(label, o = {}) {
  * @param {Parameters<typeof fixture>[1] & { extra?: object }} [o] */
 const gate = (label, command, o = {}) => fixture(label, o).run(command, o.extra);
 
-const VIEW_R = `issue view 5 -R ${ISSUES_REPO} --json labels,comments`;
+const VIEW_R = `issue view 5 -R ${ISSUES_REPO} --json labels,comments,body`;
 /** The payload field issuekit commit hands the gate. */
 const XM = { xenomoon_issue: 5 };
 
@@ -151,11 +153,28 @@ test(
 );
 
 test(
+  "commit-gate #151: a two-repo project: the issues repo's How far: no commit denies green evidence",
+  { skip },
+  () => {
+    const f = fixture("howfar");
+    const ok = f.run("git commit -m anything", XM);
+    assert.equal(ok.decision, "allow", ok.reason);
+    f.set("blocked", "nocommit");
+    const no = f.run("git commit -m anything", XM);
+    assert.equal(no.decision, "deny", no.reason);
+    assert.match(no.reason, /^Gate: Issue #5 has "How far: no commit", so a commit is past/);
+    assert.match(no.reason, /stays uncommitted for the owner/);
+    assert.doesNotMatch(no.reason, /NEWEST QA verdict/);
+    assert.deepEqual(no.calls, [VIEW_R]);
+  },
+);
+
+test(
   "commit-gate #140: no github block: one table, never an -R, today's decisions",
   { skip },
   () => {
     const f = fixture("table", { issuesRepo: "" });
-    const VIEW = "issue view 5 --json labels,comments";
+    const VIEW = "issue view 5 --json labels,comments,body";
     /** @type {[string, object | undefined, string, string[]][]} */
     const table = [
       ['git commit -m "fix: x (#5)"', undefined, "deny", []],

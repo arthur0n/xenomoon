@@ -8,7 +8,7 @@ import path from "node:path";
 
 const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "xeno-objective-")));
 process.env.GAME_DIR = scratch;
-const { objectiveLines } = await import("./flow-objective.js");
+const { objectiveLines, issueStop } = await import("./flow-objective.js");
 const { flowLine, setFlow } = await import("./flow-task.js");
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
@@ -80,4 +80,49 @@ test("a broken github block reads as the flag on: the line never sends the agent
   settings({ ...gh(true), noAgentPush: "yes" });
   const [line] = objectiveLines(board(["commit"])) ?? [];
   assert.match(String(line), OWNER_SENTENCE);
+});
+
+// #151: each issue's line follows its How far stop (the owner's answered "how-far" question).
+test("issue at Review whose owner answered no commit: the line moves Commit into Ready, not committed; no answer: into Commit", () => {
+  settings({ ...gh(false), issuesRepo: "octo-co/app" });
+  const placed = board(["review"]);
+  const question = /** @type {Task} */ (
+    /** @type {unknown} */ ({ id: "q1", kind: "question", status: "done", owner: "user", title: "How far?", created: NOW, preset: "how-far", repo: "octo-co/app", issue: 84, answer: "no commit" }) // prettier-ignore
+  );
+  const [held] = objectiveLines([...placed, question]) ?? [];
+  assert.match(String(held), /commit → Ready, not committed/);
+  // Pair: the same board without the answer.
+  const [free] = objectiveLines(placed) ?? [];
+  assert.match(String(free), /commit → Commit/);
+});
+
+// issueStop (#151): the stop of one issue from the board and the project's binding.
+/** A how-far question: `answer` null → unanswered. @param {number} i @param {number} issue @param {string | null} answer */
+const howFar = (i, issue, answer) =>
+  /** @type {Task} */ (
+    /** @type {unknown} */ ({ id: `q${i}`, kind: "question", status: answer == null ? "pending" : "done", owner: "user", title: "How far?", created: `2026-12-09T00:00:0${i}.000Z`, preset: "how-far", repo: "octo-co/app", issue, ...(answer == null ? {} : { answer }) }) // prettier-ignore
+  );
+
+test("issueStop: an issue that is not a number gives null; a number with an answer gives its stop", () => {
+  settings({ ...gh(false), issuesRepo: "octo-co/app" });
+  const list = [howFar(1, 84, "no commit")];
+  assert.equal(issueStop(list, "abc"), null);
+  assert.equal(issueStop(list, undefined), null);
+  // Pair: the same list for issue 84.
+  assert.equal(issueStop(list, "84"), "no-commit");
+});
+
+test("issueStop: a github block the binding cannot read gives null, not a throw", () => {
+  const list = [howFar(1, 84, "no commit")];
+  settings({ ...gh(false), issuesRepo: "octo-co/app" });
+  assert.equal(issueStop(list, 84), "no-commit");
+  settings({ ...gh(false), noAgentPush: "yes", issuesRepo: "octo-co/app" }); // a github block that fails its checks
+  assert.equal(issueStop(list, 84), null);
+});
+
+test("issueStop: an unanswered how-far question newer than an answered one does not hide the answer", () => {
+  settings({ ...gh(false), issuesRepo: "octo-co/app" });
+  assert.equal(issueStop([howFar(1, 84, "no commit"), howFar(2, 84, null)], 84), "no-commit");
+  // Pair: a newer answered question wins.
+  assert.equal(issueStop([howFar(1, 84, "no commit"), howFar(2, 84, "push")], 84), "push");
 });

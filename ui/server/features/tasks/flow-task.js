@@ -18,12 +18,15 @@ import {
 } from "./flow-machine.js";
 import { designReady, slicesFinished } from "./design-record.js";
 import { clampOptions } from "../../../lib/question-preset.js";
+import { syncHoldRefusal } from "./flow-task.holds.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
 /** The project's rules the caller reads and passes in as plain values (this module reads no
- * settings): `noAgentPush`, the project forbids every agent push (`github.noAgentPush`).
- * @typedef {{ noAgentPush?: boolean }} ProjectRules */
+ * settings): `noAgentPush`, the project forbids every agent push (`github.noAgentPush`);
+ * `stop`, the issue's How far stop id (ui/lib/stop-points.js), null or absent when unknown;
+ * `syncHold`, the path of the install's sync hold file when it is present (flow-task.holds.js).
+ * @typedef {{ noAgentPush?: boolean, stop?: string | null, syncHold?: string | null }} ProjectRules */
 
 export const OWNERS = new Set(["agent", "user"]);
 export const STATUSES = new Set(["pending", "in_progress", "done"]);
@@ -140,6 +143,27 @@ const OWNER_PUSH =
   " Publishing is the owner's in this project (github.noAgentPush): no agent pushes; the issue waits in Ready, not published for the owner's push.";
 /** Where OWNER_PUSH is said: the step that would enter Publish, and the state it lands in instead. */
 const OWNER_PUSH_AT = new Set(["commit", "ready-not-published"]);
+/** What the issue's stop holds, said where it holds: the step before the hold and the hold itself. */
+const STOP_NOTES = Object.freeze(
+  /** @type {Record<string, { at: ReadonlySet<string>, note: string }>} */ ({
+    "no-commit": {
+      at: new Set(["review", "fix", "ready-not-committed"]),
+      note: " The issue's stop is no commit: it waits in Ready, not committed, the change left uncommitted, for the owner's word.",
+    },
+    commit: {
+      at: new Set(["commit", "ready-not-published"]),
+      note: " The issue's stop is commit: it waits in Ready, not published for the owner's word.",
+    },
+  }),
+);
+
+/** Which hold the status line names at `at`: noAgentPush first, else the issue's stop.
+ * @param {string} at @param {ProjectRules} rules @returns {string} */
+function holdNote(at, rules) {
+  if (rules.noAgentPush && OWNER_PUSH_AT.has(at)) return OWNER_PUSH;
+  const stop = rules.stop ? STOP_NOTES[rules.stop] : undefined;
+  return stop?.at.has(at) ? stop.note : "";
+}
 
 /** The status line of op "flow" and op "next", built from flowNext: where the issue is now,
  * whether the orchestrator may stop there, each forward move and the way out with what really
@@ -154,7 +178,7 @@ export function flowLine(s, placed, done, rules = {}) {
   const where = placed ? `placed at ${name}` : `is at ${name}${from}`;
   const list = (/** @type {FlowNextMove[]} */ ms) => ms.map(moveText).join("; ") || "none";
   const doc = next.doc ? ` Doc: ${next.doc}.` : "";
-  const owner = rules.noAgentPush && OWNER_PUSH_AT.has(s.at) ? OWNER_PUSH : "";
+  const owner = holdNote(s.at, rules);
   return (
     `#${s.issue} ${where} (triage ${s.triage}/${TRIAGE_LIMIT}, fix ${s.fix}/${FIX_LIMIT}). ` +
     `May stop: ${next.mayStop ? "yes" : "no"}. Next: ${list(next.forward)}. ` +
@@ -250,8 +274,8 @@ const redesigns = (s) =>
 /**
  * The rules a flow adds to a move the machine accepted. Any flow: entering Design from a
  * later step drops the approval (`design`) and the attack (`attack`), so a new attack can
- * run (#123 Tech design 1, 7). A move that enters Publish lands as noPush says, before any
- * other check. Any flow: Publish → Waiting for the proof is refused until `opts.publishCheck`
+ * run (#123 Tech design 1, 7). A move that enters Commit or Publish lands as hold says,
+ * before any other check. Any flow: Publish → Waiting for the proof is refused until `opts.publishCheck`
  * is ready; with no `publishCheck` (flowNext, pure) that move is not checked here.
  * A v2 flow (`v === FLOW_VERSION`) only: a move in MOVE_CHECKS is refused until its check is
  * ready. A refusal and a forced waiting state (budget) pass unchanged.
@@ -260,8 +284,9 @@ const redesigns = (s) =>
  * @returns {{ state?: FlowState, error?: string, done?: boolean }} */
 export function flowRules(current, res, issue, opts = {}) {
   if (!res.state || res.error) return res;
+  const held = hold(current, res, opts);
+  if (held !== res) return held;
   const to = res.state.at;
-  if (to === "publish") return noPush(res, opts);
   const key = `${current.at}>${to}`;
   const check =
     key === PUBLISH_MOVE
@@ -280,14 +305,38 @@ export function flowRules(current, res, issue, opts = {}) {
   return { ...res, state };
 }
 
-/** With `rules.noAgentPush`, a result that enters Publish goes on through the machine's own
- * Publish → Ready, not published move (flow-machine.js FLOW_TABLE), so no push is dispatched.
- * Any other result passes unchanged.
- * @param {{ state?: FlowState, error?: string, done?: boolean }} res @param {ProjectRules} rules
- * @returns {{ state?: FlowState, error?: string, done?: boolean }} */
-function noPush(res, rules) {
-  if (!rules.noAgentPush || res.error || res.state?.at !== "publish") return res;
-  return move(res.state, "ready-not-published");
+/** The waiting state the issue's stop puts in place of the step entered, `stop>step`. */
+const STOP_HOLDS = Object.freeze(
+  /** @type {Record<string, string>} */ ({
+    "no-commit>commit": "ready-not-committed",
+    "commit>publish": "ready-not-published",
+  }),
+);
+
+/** The waiting state a result entering `to` lands in instead, if any: noAgentPush holds every
+ * entry into Publish; the issue's stop holds once, so the owner's word that leaves its waiting
+ * state (`from`) goes on. @param {string} to @param {ProjectRules} rules @param {string} [from]
+ * @returns {string | undefined} */
+function holdOf(to, rules, from) {
+  if (to === "publish" && rules.noAgentPush) return "ready-not-published";
+  const held = STOP_HOLDS[`${rules.stop}>${to}`];
+  return held && held !== from ? held : undefined;
+}
+
+/** A result that enters a held step goes to its waiting state instead (holdOf), so nothing is
+ * committed or pushed: Publish goes on through the machine's own Publish → Ready, not published
+ * move; Commit is replaced by the move from `current` (Review or Fix) to Ready, not committed.
+ * No hold, or a hold the machine does not allow from there (a return from Waiting for the owner,
+ * a flow placed at Commit), passes the result unchanged.
+ * @param {FlowState | undefined} current @param {{ state?: FlowState, error?: string, done?: boolean }} res
+ * @param {ProjectRules} rules @returns {{ state?: FlowState, error?: string, done?: boolean }} */
+function hold(current, res, rules) {
+  const to = res.state?.at;
+  const at = !res.error && to ? holdOf(to, rules, current?.at) : undefined;
+  const base = to === "publish" ? res.state : current;
+  if (!at || !base) return res;
+  const held = move(base, at);
+  return held.state ? held : res;
 }
 
 /** The moves that leave the work for a waiting state instead of going forward. */
@@ -304,6 +353,7 @@ const isStop = (at) => OWNER_STOPS.includes(at) || at === "waiting-proof";
 const WAIT_DOC = Object.freeze({
   "waiting-proof": "proof",
   "proof-failed": "proof",
+  "ready-not-committed": "commit",
   "ready-not-published": "publish",
 });
 
@@ -354,11 +404,11 @@ const NO_START = new Set(["plan", "build"]);
 /**
  * Starts the flow of `issue` at `to` (the machine's `start`), refused at a step in NO_START:
  * a new flow has no approved Design, so it starts at Design or earlier. A machine refusal
- * passes unchanged; a flow placed at Publish lands as noPush says.
+ * passes unchanged; a flow placed at Publish lands as hold says.
  * @param {string} issue @param {string | undefined} to @param {ProjectRules} [rules]
  * @returns {{ state?: FlowState, error?: string, done?: boolean }} */
 export function startRules(issue, to, rules = {}) {
-  if (to == null || !NO_START.has(to)) return noPush(start(issue, to), rules);
+  if (to == null || !NO_START.has(to)) return hold(undefined, start(issue, to), rules);
   return {
     error: `op "flow" refused: a new flow cannot start at ${DISPLAY_NAMES[to] ?? to} because #${issue} has no approved Design. Start at Design with {op:"flow", issue:${issue}, to:"design"}, get the Design approved and attacked, then move on.`,
   };
@@ -378,7 +428,7 @@ export function startRules(issue, to, rules = {}) {
  * @param {FlowOpts} [opts] the project's rules, read by the caller, and the publish check (flowRules)
  * @returns {{ list: Task[], error?: string, info?: string }} */
 export function setFlow(list, op, now, opts = {}) {
-  const rules = { noAgentPush: opts.noAgentPush };
+  const rules = { noAgentPush: opts.noAgentPush, stop: opts.stop, syncHold: opts.syncHold };
   // A refusal keeps the list and, when the issue's open flow state is readable, its status line.
   const line = openFlowLine(list, op.issue, rules);
   /** @param {string | undefined} error */
@@ -394,6 +444,8 @@ export function setFlow(list, op, now, opts = {}) {
       error: `op "flow" refused: issue "${op.issue}" is not a number. Send ${FLOW_CALL}.`,
     };
   const open = findOpenFlow(list, issue);
+  const held = syncHoldRefusal(issue, !!open, op.to, rules);
+  if (held) return refuse(held);
   const res = open
     ? moveOpen(open, issue, op.to, {
         ...rules,

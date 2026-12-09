@@ -210,6 +210,20 @@ void test("latch: a close releases only an answer on the wire for an unsettled t
   assert.equal(makeAnswerLatch().onConnection(false, false), false);
 });
 
+void test("latch: a refreshed unsettled task releases it; an unchanged or answered one keeps it", () => {
+  const refreshed = makeAnswerLatch();
+  refreshed.take("my words", true, "s1");
+  assert.equal(refreshed.onTask("s1", false), false, "same stamp: still waiting for the server");
+  assert.equal(refreshed.take("again", true, "s1"), null, "no double send");
+  assert.equal(refreshed.onTask("s2", false), true, "own words kept or re-asked");
+  assert.equal(refreshed.take("yes", true, "s2"), "yes");
+  const answered = makeAnswerLatch();
+  answered.take("yes", true, "s1");
+  assert.equal(answered.onTask("s2", true), false, "settled stays latched");
+  assert.equal(answered.taken(), true);
+  assert.equal(makeAnswerLatch().onTask("s2", false), false, "nothing taken, nothing released");
+});
+
 void test("row key: same task keeps it, a reused id gets a new one, no created falls back to id", () => {
   const first = task({ id: "t1", created: "2026-12-07T10:00:00.000Z" });
   const again = task({ id: "t1", created: "2026-12-07T10:00:00.000Z", answer: "yes" });

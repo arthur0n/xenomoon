@@ -1,0 +1,228 @@
+// Setup answers (#124, #151): a setup question task's answer records the project's waysOfWorking
+// block through its one writer; the outcome goes on the task's note. The one-question `way` form
+// with `go-live` writes once both are answered; the #151 kinds (develop, branches, worktree,
+// default-stop, go-live) write once nextSetupKind says none is left. Words the owner typed that
+// are no option of any setup question (way included; a typed develop branch name too, #151 fix)
+// are kept and the question stays open: only a click on an option records it. The same holds for
+// how-far. Kept words live in the task's own `ownWords` field (#151 C5/C8), never in the note.
+import { PROJECT_DIR } from "../../core/config.js";
+import {
+  SETUP_QUESTIONS,
+  developDefault,
+  nextSetupKind,
+  proposeWays,
+  readWaysOfWorking,
+  setupAnswers,
+  wayOf,
+  writeWaysOfWorking,
+} from "../../../lib/ways-of-working.js";
+import { projectBranchFacts } from "../../../lib/git-branches.js";
+import { optionLabel } from "../../../lib/question-preset.js";
+
+/** @typedef {import("../../../lib/types.js").Task} Task */
+/** @typedef {import("../../../lib/ways-of-working.js").SetupKind} SetupKind */
+/** @typedef {import("../../../lib/ways-of-working.js").WaysOfWorking} WaysOfWorking */
+
+/** @typedef {"way" | "go-live"} SetupPreset */
+
+/** The setup kinds whose typed words are kept rather than recorded: every one (#151 fix). */
+const OWN_WORDS_KINDS = /** @type {const} */ ([
+  "way",
+  "develop",
+  "branches",
+  "worktree",
+  "default-stop",
+  "go-live",
+]);
+/** @typedef {(typeof OWN_WORDS_KINDS)[number]} OwnWordsKind */
+
+/** @type {Record<Exclude<OwnWordsKind, "way">, "develop" | "branches" | "worktree" | "defaultStop" | "goLive">} */
+const ANSWER_KEY = {
+  develop: "develop",
+  branches: "branches",
+  worktree: "worktree",
+  "default-stop": "defaultStop",
+  "go-live": "goLive",
+};
+
+/** The longest own words kept (#151 C8): longer typed words are refused whole, never cut. */
+export const MAX_OWN_WORDS = 1000;
+
+/** The owner's words a note keeps, or undefined. Read fallback only, for tasks written before
+ * own words had their field (`Owner's words: "<json>". …`). @param {string | undefined} note */
+export function ownWordsOf(note) {
+  const m = /^Owner's words: ("(?:[^"\\]|\\.)*")/.exec(note ?? "");
+  if (!m) return undefined;
+  try {
+    return String(JSON.parse(m[1] ?? ""));
+  } catch {
+    return undefined;
+  }
+}
+
+/** The owner's words kept on a task: its `ownWords`, else (a task written before) its note.
+ * @param {Task | undefined} task @returns {string | undefined} */
+export const keptOwnWords = (task) => task?.ownWords ?? ownWordsOf(task?.note);
+
+/** The setup option an answer names (its exact label), or undefined.
+ * @param {SetupPreset} preset @param {string | undefined} answer */
+const setupOption = (preset, answer) =>
+  SETUP_QUESTIONS[preset].options.find((o) => o.label === answer);
+
+/** The newest answered question task of a setup preset (latest `created`; on a tie, the later
+ * one in the list). @param {Task[]} list @param {SetupPreset} preset @returns {Task | undefined} */
+function newestAnswered(list, preset) {
+  /** @type {Task | undefined} */
+  let best;
+  for (const t of list) {
+    if (t.kind !== "question" || t.preset !== preset || t.answer == null) continue;
+    if (!best || String(t.created) >= String(best.created)) best = t;
+  }
+  return best;
+}
+
+/** Does this task's answer give its setup kind a value: a `way` option label, else setupAnswers'
+ * own reading with the other answers of that kind left out? Typed develop words never do (#151
+ * fix); the develop confirmation option's label does.
+ * @param {Task[]} list @param {Task} task @param {OwnWordsKind} kind @returns {boolean} */
+function validAnswer(list, task, kind) {
+  if (kind === "way") return !!setupOption("way", task.answer);
+  const others = list.filter((t) => t === task || t.preset !== kind);
+  return setupAnswers(others, "develop")[ANSWER_KEY[kind]] !== undefined;
+}
+
+/** The repo's main branch facts, or a "Not recorded" line. @returns {{ branch: string, branches: string[] } | string} */
+function branchFacts() {
+  let facts;
+  try {
+    facts = projectBranchFacts(PROJECT_DIR);
+  } catch (e) {
+    return `Not recorded: ${e instanceof Error ? e.message : String(e)}`;
+  }
+  if (!facts.branch) return `Not recorded: ${facts.why}.`;
+  return { branch: facts.branch, branches: facts.branches };
+}
+
+/** Write a proposed block through the one writer; the outcome line.
+ * @param {WaysOfWorking | null} block @param {string} way @param {string} branch @returns {string} */
+function writeBlock(block, way, branch) {
+  if (!block || !writeWaysOfWorking(PROJECT_DIR, block))
+    return `Not recorded: way "${way}" with main \`${branch}\` is not a valid block (branch names: letters, digits and / . _ - only; develop not main), or .xenomoon/settings.json could not be written.`;
+  const extra = [
+    block.develop ? `, develop \`${block.develop}\`` : "",
+    block.worktree === false ? ", no worktrees" : "",
+    block.defaultStop ? `, default stop "${block.defaultStop}"` : "",
+  ].join("");
+  return `Recorded: way of working "${block.way}", main \`${block.main}\`${extra}, go live "${block.goLive}" → .xenomoon/settings.json.`;
+}
+
+/** The #151 block once every setup kind is settled (nextSetupKind none); undefined while one is
+ * open. @param {Task[]} list @returns {string | undefined} */
+function setupKindsOutcome(list) {
+  if (nextSetupKind(setupAnswers(list, "develop")) !== null) return undefined;
+  const facts = branchFacts();
+  if (typeof facts === "string") return facts;
+  const a = setupAnswers(list, developDefault(facts.branches, facts.branch) ?? "develop");
+  const way = wayOf(a);
+  if (!way) return `Not recorded: a develop branch needs a feature branch per change.`;
+  const block = proposeWays({
+    way,
+    branch: facts.branch,
+    deployWorkflows: [],
+    branches: facts.branches,
+    goLive: a.goLive,
+    ...(a.develop ? { develop: a.develop } : {}),
+    ...(a.worktree === false ? { worktree: false } : {}),
+    ...(a.defaultStop ? { defaultStop: a.defaultStop } : {}),
+  });
+  return writeBlock(block, way, facts.branch);
+}
+
+/** The one-question `way` form: the block once `way` and `go-live` both have a valid newest
+ * answer; undefined while one is missing. @param {Task[]} list @returns {string | undefined} */
+function wayFormOutcome(list) {
+  const way = setupOption("way", newestAnswered(list, "way")?.answer)?.id;
+  const goLive = setupOption("go-live", newestAnswered(list, "go-live")?.answer)?.id;
+  if (!way || !goLive) return undefined;
+  const facts = branchFacts();
+  if (typeof facts === "string") return facts;
+  const block = proposeWays({ way, ...facts, deployWorkflows: [], goLive });
+  return writeBlock(block, way, facts.branch);
+}
+
+/** What a valid setup answer does to the waysOfWorking block, as one line (undefined: nothing to
+ * say yet). An existing block is never overwritten here.
+ * @param {Task[]} list @returns {string | undefined} */
+function writeOutcome(list) {
+  const existing = readWaysOfWorking(PROJECT_DIR);
+  if (existing)
+    return `Not recorded: the project already records its way of working (${existing.way}, go live "${existing.goLive}"); it is kept.`;
+  return setupKindsOutcome(list) ?? wayFormOutcome(list);
+}
+
+/** Words typed on a preset question, or a click that records nothing: kept in `ownWords` (the
+ * newest replaces older ones), the question's answer and status untouched (an unanswered one
+ * stays open), the note asking for a confirmation. Empty or over-long words are refused whole.
+ * @param {Task[]} list @param {Task} task @param {string} text
+ * @returns {{ list: Task[], info?: string, error?: string }} */
+function keepOwnWords(list, task, text) {
+  const words = text.trim();
+  if (!words) return { list, error: `answer refused: ${task.id} got no words; nothing was stored.` }; // prettier-ignore
+  if (words.length > MAX_OWN_WORDS)
+    return {
+      list,
+      error: `answer refused: the typed words are ${words.length} characters; at most ${MAX_OWN_WORDS} are kept. Shorten them and send again; nothing was stored.`,
+    };
+  const kind = task.preset;
+  const how = kind === "how-far" ? "and the issue" : "suggesting the option that matches";
+  const info = `Not recorded: kept as the owner's own words; a confirmation is needed. Ask again with the ask tool, kind "${kind}", ${how}; only the owner's click on it records it.`;
+  /** @type {Task} */
+  const next = { ...task, ownWords: words, note: info };
+  if (task.answer == null) next.status = "pending";
+  console.log(`tasks: ${task.id} (${kind}) — own words kept, not recorded`);
+  return { list: list.map((t) => (t === task ? next : t)), info };
+}
+
+/** A click on an option of a preset question: how-far records it as is; a setup kind records
+ * into the waysOfWorking block, its outcome on the note (the board shows it) and to the log.
+ * Undefined when a setup click gives its kind no value (kept as words instead).
+ * @param {Task[]} list the list with `task` answered @param {Task} task
+ * @returns {{ list: Task[], info?: string } | undefined} */
+function recordClick(list, task) {
+  const kind = OWN_WORDS_KINDS.find((k) => k === task.preset);
+  if (!kind) return { list };
+  if (!validAnswer(list, task, kind)) return undefined;
+  const info = writeOutcome(list);
+  // No outcome yet: drop an earlier answer's outcome, so the note never reports a stale one.
+  const { note: _stale, ...rest } = task;
+  if (info) console.log(`tasks: ${task.id} (${kind}) — ${info}`);
+  const next = info ? { ...rest, note: info.slice(0, 500) } : rest;
+  return { list: list.map((t) => (t === task ? next : t)), ...(info ? { info } : {}) };
+}
+
+/** An answer on a preset question (setup kinds and how-far; #151 C5): only a click on one of the
+ * question's option labels (`typed` not true) records; typed words, or text that is no option
+ * label, are kept (keepOwnWords). Undefined when the op is no answer on a preset question.
+ * Words kept before (or on a legacy note) move to `ownWords` and stay.
+ * @param {Task[]} list @param {{ id?: string, answer?: string, typed?: boolean }} op
+ * @returns {{ list: Task[], info?: string, error?: string } | undefined} */
+export function presetAnswer(list, op) {
+  if (op.answer == null) return undefined;
+  const found = list.find((t) => t.id === op.id);
+  if (found?.kind !== "question" || !found.preset) return undefined;
+  const words = keptOwnWords(found);
+  const task = words == null ? found : { ...found, ownWords: words };
+  const base = list.map((t) => (t === found ? task : t));
+  const text = String(op.answer);
+  const isLabel = (task.options ?? []).some((o) => optionLabel(o) === text);
+  if (op.typed !== true && isLabel) {
+    /** @type {Task} */
+    const answered = { ...task, answer: text, status: "done" };
+    const res = recordClick(
+      base.map((t) => (t === task ? answered : t)),
+      answered,
+    );
+    if (res) return res;
+  }
+  return keepOwnWords(base, task, text);
+}

@@ -96,7 +96,7 @@ test("flow: a first call at a later step says placed at <Step> and records it", 
   const out = await t.handler(args({ op: "flow", issue: 84, to: "review", _by: "main" }), {});
   assert.match(
     head(out),
-    /^#84 placed at Review .*Next: fix → Fix, no stop; commit → Commit, no stop\. Way out: waiting-owner → Waiting for the owner, stop\. Doc: plugin\/docs\/flow\/review\.md\.$/,
+    /^#84 placed at Review .*Next: fix → Fix, no stop; commit → Commit, no stop; ready-not-committed → Ready, not committed, stop\. Way out: waiting-owner → Waiting for the owner, stop\. Doc: plugin\/docs\/flow\/review\.md\.$/,
   );
   assert.equal(lastTasks()[0]?.flow?.placed, "review");
   assert.equal(lastTasks()[0]?.title, "#84 · Review · triage 0/2 · fix 0/3 · placed at Review");

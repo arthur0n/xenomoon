@@ -169,3 +169,61 @@ export function formValues(fields, draft) {
   for (const f of fields) if (f.type !== "note") values[f.id] = readField(f, draft[f.id]);
   return values;
 }
+
+// ---------- Board ask cards (#151): a preset question task shown in the chat ----------
+/** @typedef {import("../../../../lib/types.js").Task} Task */
+
+/** Is this question task still waiting? Any recorded answer marks it done (tasks-store.js).
+ * @param {Task} t @returns {boolean} */
+export const boardAskSettled = (t) => t.status === "done" || t.answer != null;
+
+/** The server's chat rule (ui/server/mcp-tools/ask-tool.js `inChat`), read from the board alone:
+ * a preset question shows in the chat, how-far only while at most one flow issue is open.
+ * @param {Task} t @param {readonly Task[]} tasks @returns {boolean} */
+function opensBoardCard(t, tasks) {
+  if (t.kind !== "question" || !t.preset || boardAskSettled(t)) return false;
+  if (t.preset !== "how-far") return true;
+  return tasks.filter((f) => f.kind === "flow" && f.status !== "done").length <= 1;
+}
+
+/** The ids of board cards this page has drawn: `seen` plus every open task the chat rule shows.
+ * Unchanged → the same array (a guarded set during render cannot loop). After a reload `seen` is
+ * empty, so only open questions come back; an answer seen on this page stays as a settled card.
+ * @param {readonly string[]} seen @param {readonly Task[]} tasks @returns {readonly string[]} */
+export function boardAskSeen(seen, tasks) {
+  const add = tasks.filter((t) => !seen.includes(t.id) && opensBoardCard(t, tasks));
+  return add.length ? [...seen, ...add.map((t) => t.id)] : seen;
+}
+
+/** The question tasks drawn as chat cards, in board order: seen ones still on the board.
+ * @param {readonly Task[]} tasks @param {readonly string[]} seen @returns {Task[]} */
+export const boardAskCards = (tasks, seen) =>
+  tasks.filter((t) => t.kind === "question" && seen.includes(t.id));
+
+/** A task's options as `{ label, meaning }` (a plain string has no meaning).
+ * @param {Task} t @returns {{ label: string, meaning: string }[]} */
+export const boardAskOptions = (t) =>
+  (t.options ?? []).map((o) =>
+    typeof o === "string"
+      ? { label: o, meaning: "" }
+      : { label: o.label, meaning: o.meaning ?? "" },
+  );
+
+/** The board's own answer message: the owner's words (trimmed) when given, sent with
+ * `typed: true` (the server keeps them as `ownWords` and leaves the question open); else the
+ * option label with no `typed`; null when there is neither (nothing is sent).
+ * @param {string} taskId @param {{ label?: string, own?: string }} pick
+ * @returns {{ type: "task_update", op: "update", id: string, answer: string, typed?: true } | null} */
+export function boardAnswerMsg(taskId, pick) {
+  const own = pick.own?.trim() ?? "";
+  if (own) return { type: "task_update", op: "update", id: taskId, answer: own, typed: true };
+  const label = pick.label ?? "";
+  return label ? { type: "task_update", op: "update", id: taskId, answer: label } : null;
+}
+
+/** What the server can change on an open question task after an answer went out: its status,
+ * its options (a re-ask) and its kept own words. A card's pending send holds only while this
+ * stays the same, so a refresh of the same task id enables the card again.
+ * @param {Task} t @returns {string} */
+export const boardAskStamp = (t) =>
+  JSON.stringify([t.status, boardAskOptions(t), t.ownWords ?? null]);

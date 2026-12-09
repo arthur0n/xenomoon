@@ -66,6 +66,9 @@ const EDGES = [
   ["review", "commit"],
   ["fix", "fix", { fix: 1 }],
   ["fix", "commit"],
+  ["review", "ready-not-committed"],
+  ["fix", "ready-not-committed"],
+  ["ready-not-committed", "commit"],
   ["commit", "publish"],
   ["commit", "fix", { fix: 1 }],
   ["publish", "waiting-proof"],
@@ -93,8 +96,9 @@ test("refusals return no state and list the allowed moves", () => {
   const cases = [
     ["screening", "build", ["direction", "needs-information", WAIT]],
     ["triage", "contract", ["direction", WAIT]],
-    ["review", "publish", ["fix", "commit", WAIT]],
-    ["fix", "design", ["fix", "commit", WAIT]],
+    ["review", "publish", ["fix", "commit", "ready-not-committed", WAIT]],
+    ["fix", "design", ["fix", "commit", "ready-not-committed", WAIT]],
+    ["ready-not-committed", "publish", ["commit"]],
     ["ready-not-published", "proof", ["publish"]],
     ["waiting-proof", "done", ["proof"]],
   ];
@@ -151,7 +155,12 @@ test("return from Waiting for the owner to fix at round 3 is not counted; the ne
 });
 
 test("fix → design only at round 3, only once, and sets redesigned", () => {
-  assertRefused(move(at({ at: "fix", fix: 2 }), "design"), ["fix", "commit", WAIT]);
+  assertRefused(move(at({ at: "fix", fix: 2 }), "design"), [
+    "fix",
+    "commit",
+    "ready-not-committed",
+    WAIT,
+  ]);
   const s = ok(move(at({ at: "fix", fix: 3 }), "design"));
   assert.equal(s.at, "design");
   assert.equal(s.redesigned, true);
@@ -162,7 +171,7 @@ test("fix → design only at round 3, only once, and sets redesigned", () => {
   assert.equal(forced.at, WAIT, "after the redesign, a still-open finding waits for the owner");
   assert.equal(forced.from, "review");
   const refused = move({ ...again, at: "fix" }, "design");
-  assertRefused(refused, ["fix", "commit", WAIT]);
+  assertRefused(refused, ["fix", "commit", "ready-not-committed", WAIT]);
   assert.match(refused.error ?? "", /only in round 3\/3 and only once/);
 });
 

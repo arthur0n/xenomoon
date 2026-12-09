@@ -10,6 +10,7 @@
 
 import { clean, field, given, item, kind, markOf } from "./issue-texts.js";
 import { forgedLine } from "./issue-kinds.gate.js";
+import { STOP_LABELS } from "./stop-points.js";
 
 /** @typedef {import("./issue-kinds.js").KindSpec} KindSpec */
 /** @typedef {import("./issue-kinds.js").Fields} Fields */
@@ -146,6 +147,11 @@ function attemptRender(k, spec, f, issue) {
 const asFile = (flag) =>
   `pass the long output as a file with ${flag} (the issue carries the path and a short conclusion)`;
 
+/** The contract's How far values: the stop labels (#151), plus the legacy "go live" so an old
+ * contract still validates ("pull request opened" and "merged" are stop labels already). */
+const HOW_FAR_VALUES = [...Object.values(STOP_LABELS), "go live"];
+const HOW_FAR_MAX = Math.max(...HOW_FAR_VALUES.map((v) => v.length));
+
 /** The body, attempt and prd kinds, in table order. */
 export const BODY_KINDS = Object.freeze({
   contract: kind({
@@ -159,9 +165,7 @@ export const BODY_KINDS = Object.freeze({
       field("why", "Why", true, 1, 200),
       field("doneWhen", "Done when", true, 6, 1200, { list: true }),
       field("notInScope", "Not in scope", true, 2, 400),
-      field("howFar", "How far", true, 1, 19, {
-        values: ["pull request opened", "merged", "go live"],
-      }),
+      field("howFar", "How far", true, 1, HOW_FAR_MAX, { values: HOW_FAR_VALUES }),
       field("proof", "Proof", true, 2, 400),
       field("businessRules", "Business rules", true, 5, 1000, {
         list: true,

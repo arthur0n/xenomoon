@@ -17,23 +17,25 @@ fix.**
 
 ## 0. How far
 
-Read the "How far" line of the contract (issue body): pull request opened, merged, or go live. What
-each means in this project: `plugin/docs/process/ways-of-working.md`. Anything that lands on `main`
-is `go live`. The next move outside what the
+Read the "How far" line of the contract (issue body): a stop point of the route (no commit, commit,
+push, pull request opened, merged, and on the develop way pull request to main opened, merged to
+main). What each means in this project: `plugin/docs/process/ways-of-working.md`. Anything that lands
+on `main` is the last point of the route (the old `go live`). The next move outside what the
 contract allows → stop, report the state **Ready, not published**, and write the comparison on the
 issue.
 
-Code compares the move with that line. `issuekit push-check`: a push that lands on `main`
-(or where that cannot be told) is a go live, so every issue the commits cite must say `go live`.
-`merged` or `pull request opened` → STOP. An issue with no "How far" line → STOP when it shows
-pipeline state (a QA or review label or verdict), a FLAG otherwise. A push to a work branch is not
-checked. `issuekit pr merge <PR#>` checks the issues the pull request cites: a merge into `main`
-needs `go live`; into any other branch, `merged` or `go live`.
-Go live on `pr-into-develop` is a pull request `develop` → `main`, opened with `gh pr create` and
-merged by the orchestrator with `issuekit pr merge --when-green`. A STOP of this kind means the move
+Code compares the move with that line (`howFarStop`, `ui/server/cli/how-far.js:157`). `issuekit push-check`: a push that lands on `main`
+(or where that cannot be told) reaches the last point of the route, so every issue the commits cite must say that point
+(or `go live`). A stop before it → STOP. An issue with no "How far" line → STOP when it shows
+pipeline state (a QA or review label or verdict), a FLAG otherwise. A push to a work branch is checked against the `push` point: `no commit` and `commit` → STOP. `issuekit pr merge <PR#>` checks the issues the pull request cites: a merge into `main`
+needs the last point of the route; into any other branch, `merged` or later.
+The last point on `pr-into-develop` is `merged to main`: a pull request `develop` → `main`, opened with `issuekit pr <N> --head develop --base main` (checked
+against `pull request to main opened`) and merged by the orchestrator with `issuekit pr merge --when-green`. A STOP of this kind means the move
 is past what the owner allowed: state **Ready, not published**. Only the owner changes the line;
-nobody edits it to get past the STOP. A `git push` or merge typed by hand is held by
-`policy.push` and `policy.merge`, not by the contract, so use these commands.
+nobody edits it to get past the STOP. A `git push` typed by hand is checked against the same
+stop when its target branch and the issues its commits cite can be read (`pushContractStops`,
+`ui/server/cli/issuekit-push.js`); a merge typed by hand is held by `policy.merge` only, so use
+these commands.
 
 ## 1. The gate — ONE call, then obey it
 
@@ -94,17 +96,18 @@ before and after evidence, and what the Design said about undoing the change. It
 never `Closes`. A merge is not yours:
 the code refuses merge and promote for every worker (`ui/lib/consequential.js` `mergeDecision`);
 report merge-ready. The orchestrator then runs `issuekit pr merge <PR#> --when-green` itself when
-the contract's How far is `merged` or `go live`. The permission prompt of `policy.merge` is the
+the contract's How far reaches the merge (`merged` or later). The permission prompt of `policy.merge` is the
 only gate; the owner is not asked in chat.
-On the develop way, go live is a second pull request, `develop` into `main`: open it with
-`gh pr create` and report it merge-ready, the same way.
+On the develop way, landing on `main` is a second pull request, `develop` into `main`: the
+orchestrator opens it with `issuekit pr <N> --head develop --base main` when the stop is
+`pull request to main opened` or later; report it merge-ready, the same way.
 
 ## 4. The report — the receipt
 
 - remote/branch and the SHA range published (`<old>..<new>`),
 - one line per issue number in the published commits,
 - the checks state you verified in step 6,
-- what happens next mechanically (CI run; on `main`: the project's go live). After a push to
+- what happens next mechanically (CI run; on `main`: whatever the project runs on main). After a push to
   `main`, watch the run and name the step that failed, if one did; check the run that
   finished is the one of this change,
 - the issue stays open: only the Proof step closes it. If the project closes issues by itself on

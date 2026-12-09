@@ -22,7 +22,7 @@ One message, one line per item, his words quoted beside each:
 1. The goal.
 2. Each product decision.
 3. What done is.
-4. How far the work may go without him: pull request opened, merged, or go live. Ask with the ask tool, `kind: "how-far"` and the issue; the tool gives the three options with their meaning in this project (`plugin/docs/process/ways-of-working.md`).
+4. How far the work may go without him: follow the project's default stop, or pick another stop. Ask with the ask tool, `kind: "how-far"` and the issue; the tool gives the stop points of the route with their meaning in this project, the default first (`plugin/docs/process/ways-of-working.md`).
 5. The proof: whether this issue needs a proof in production, and how it is done (for example a look at a named page through the browser, or the project's own test script). Bring your recommendation, grounded in what you read. Ask what must be seen and where, not how it is built.
 
 A line he did not confirm is not a decision: ask again or drop it. The project's settings cannot confirm this stop.

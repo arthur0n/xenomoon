@@ -159,7 +159,7 @@ test("hookModules on the real hooks lists the loader-loaded families, once each"
     .map((file) => ({ file, src: readFileSync(path.join(dir, file), "utf8") }));
   const keys = hookModules(hooks).map((m) => m.rel.join("/"));
   assert.equal(new Set(keys).size, keys.length);
-  assert.equal(keys.length, 17);
+  assert.equal(keys.length, 19); // #151: the gates also load issuekit-push.js and repo-sync.js
   assert.ok(
     keys.some((k) => k.endsWith("flow-task.js")),
     "flow-task",

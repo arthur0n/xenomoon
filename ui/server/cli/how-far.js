@@ -1,42 +1,67 @@
 // The contract's "How far" line, read from an issue body, and the one check Publish needs:
-// may this change be merged, or land on `main` (go live)? Pure: no gh, no git, no file access. The caller
+// may this move happen under it? The stop points and their order live in ui/lib/stop-points.js. Pure: no gh, no git, no file access. The caller
 // fetches the body and decides whether an issue with no line is checked at all.
 // Contract shape: plugin/docs/flow/contract.md. Publish step: plugin/docs/flow/publish.md.
 
-/** @typedef {"pr" | "merged" | "live"} HowFarValue */
+import { STOP_LABELS, STOP_MOVES, stopAllows, stopRoute } from "../../lib/stop-points.js";
+
+/** @typedef {import("../../lib/stop-points.js").StopId} StopId */
+/** @typedef {import("../../lib/stop-points.js").StopMove} StopMove */
+/** @typedef {import("../../lib/ways-of-working.js").WaysOfWorking} WaysOfWorking */
+/** A stop id (#151), or the legacy "live" ("go live"), which routeStop maps to the route's last point. */
+/** @typedef {StopId | "live"} HowFarValue */
 /** @typedef {HowFarValue | "none" | "unclear"} HowFar */
-/** "deploy" is the move that lands on `main` (go live); the id stays for its callers. */
-/** @typedef {"merge" | "deploy"} HowFarMove */
+/** The stop-point moves, plus the legacy "deploy": the move that lands on `main` (go live),
+ * i.e. the move that reaches the route's last point; the id stays for its callers. */
+/** @typedef {StopMove | "deploy"} HowFarMove */
 
 /** Value → the contract's own words, for receipts, so no caller retypes them. */
 export const HOW_FAR_LABELS = Object.freeze(
-  /** @type {Record<HowFarValue, string>} */ ({
-    pr: "pull request opened",
-    merged: "merged",
-    live: "go live",
-  }),
+  /** @type {Record<HowFarValue, string>} */ ({ ...STOP_LABELS, live: "go live" }),
 );
 
-/** @type {Record<string, HowFarValue>} */
+/** Every label (and the legacy synonyms) → its value. @type {Record<string, HowFarValue>} */
 const VALUE_WORDS = {
-  "pull request opened": "pr",
+  ...Object.fromEntries(Object.entries(HOW_FAR_LABELS).map(([id, label]) => [label, id])),
   "pr opened": "pr",
   "pull request": "pr",
   pr: "pr",
-  merged: "merged",
-  "go live": "live",
 };
 
-/** Which values allow which move. */
-/** @type {Record<HowFarMove, readonly string[]>} */
-const ALLOWED_BY = { merge: ["merged", "live"], deploy: ["live"] };
+/** The point a route ends on → the move that reaches it, for the legacy "deploy".
+ * @type {Partial<Record<StopId, StopMove>>} */
+const MOVE_TO = {
+  commit: "commit",
+  push: "push",
+  pr: "pr",
+  merged: "merge",
+  "pr-main": "pr-main",
+  "merged-main": "merge-main",
+};
 
-/** Each move in Git terms, for the stop sentence; the deploy move names the project's main branch.
- * @param {HowFarMove} move @param {string} [main] */
-const moveWords = (move, main) =>
-  move === "deploy"
-    ? `landing on ${main ? `\`${main}\`` : "the main branch"} (go live)`
-    : "a merge";
+/** The stop-point move a HowFarMove means under the project's route; undefined for an unknown move.
+ * @param {HowFarMove} move @param {WaysOfWorking | null} ways @returns {StopMove | undefined} */
+function stopMove(move, ways) {
+  if (move !== "deploy") return STOP_MOVES.includes(move) ? move : undefined;
+  const route = stopRoute(ways);
+  const last = route[route.length - 1];
+  return last ? MOVE_TO[last] : undefined;
+}
+
+/** @param {string} [main] */
+const mainRef = (main) => (main ? `\`${main}\`` : "the main branch");
+
+/** Each move in Git terms, for the stop sentence; never the word deploy.
+ * @type {Record<HowFarMove, (main?: string) => string>} */
+const MOVE_WORDS = {
+  commit: () => "a commit",
+  push: () => "a push",
+  pr: () => "opening a pull request",
+  merge: () => "a merge",
+  "merge-main": (main) => `a merge into ${mainRef(main)}`,
+  "pr-main": (main) => `opening a pull request into ${mainRef(main)}`,
+  deploy: (main) => `landing on ${mainRef(main)} (go live)`,
+};
 
 // Optional bullet, optional bold around the label (colon inside or outside it), label, colon.
 const LABEL_LINE = /^\s*(?:[-*]\s+)?(?:\*\*)?\s*how\s+far\s*(?:\*\*)?\s*:\s*(?:\*\*)?(.*)$/i;
@@ -88,7 +113,7 @@ function valueOf(raw) {
     .replace(/\s+/g, " ")
     .trim()
     .toLowerCase();
-  return VALUE_WORDS[text] ?? "unclear";
+  return Object.hasOwn(VALUE_WORDS, text) ? (VALUE_WORDS[text] ?? "unclear") : "unclear";
 }
 
 /**
@@ -114,25 +139,30 @@ export function readHowFar(body) {
  */
 function lineSays(howFar) {
   if (howFar === "none") return 'has no "How far" line';
-  const label = HOW_FAR_LABELS[/** @type {HowFarValue} */ (howFar)];
+  const label = Object.hasOwn(HOW_FAR_LABELS, howFar)
+    ? HOW_FAR_LABELS[/** @type {HowFarValue} */ (howFar)]
+    : undefined;
   if (label) return `has "How far: ${label}"`;
   return 'has a "How far" line that cannot be read (an unknown value, or lines that disagree)';
 }
 
 /**
- * May this move happen under the issue's "How far" line?
+ * May this move happen under the issue's "How far" line? Decided by stopAllows on the project's
+ * route; "deploy" is the move that reaches the route's last point.
  * @param {HowFar} howFar from readHowFar
  * @param {HowFarMove} move
  * @param {number | string} issue the issue number, with or without "#"
- * @param {string} [main] the project's main branch (`waysOfWorking.main`); absent → "the main branch"
+ * @param {string} [main] the project's main branch; absent → `ways.main`, else "the main branch"
+ * @param {WaysOfWorking | null} [ways] the project's way of working; absent → the full stop list
  * @returns {string} "" when allowed, else one plain sentence that stops the move
  */
-export function howFarStop(howFar, move, issue, main) {
-  const allowed = ALLOWED_BY[move] ?? [];
-  if (allowed.includes(howFar)) return "";
+export function howFarStop(howFar, move, issue, main, ways = null) {
+  const sm = stopMove(move, ways);
+  if (sm && stopAllows(howFar, sm, ways)) return "";
   const ref = `#${String(issue).replace(/^#/, "")}`;
+  const words = (MOVE_WORDS[move] ?? MOVE_WORDS.merge)(main ?? ways?.main);
   return (
-    `Issue ${ref} ${lineSays(howFar)}, so ${moveWords(move, main)} is past what the owner allowed: ` +
+    `Issue ${ref} ${lineSays(howFar)}, so ${words} is past what the owner allowed: ` +
     `the issue stays at state Ready, not published, and only the owner changes the "How far" line.`
   );
 }

@@ -98,7 +98,7 @@ test("refused, no gh call: a free-text answer is not a How far value", () => {
   const r = run(answerHowFar(project(), "ship it when ready"));
   assert.match(
     r.error ?? "",
-    /answer "ship it when ready" is not one of pull request opened \| merged \| go live/,
+    /answer "ship it when ready" is not one of no commit \| .* \| merged to main \| go live:/,
   );
   assert.deepEqual(r.calls, []);
 });
@@ -109,6 +109,19 @@ test("newest answer wins: an older `go live` then a newer `merged` → merged pa
   assert.equal(run(d).error, undefined);
   const r = run(d, { ...contract, howFar: "go live" });
   assert.match(r.error ?? "", /How far is "go live" but the owner answered "merged"/);
+});
+
+test("a new stop label answered by the owner passes; the same line against another answer is refused", () => {
+  const howFar = "pull request to main opened";
+  const r = run(answerHowFar(project(), howFar), { ...contract, howFar });
+  assert.equal(r.error, undefined);
+  assert.match(bodyEdit(r.calls)?.input ?? "", /^How far: pull request to main opened\b/m);
+  const refused = run(answerHowFar(project(), "merged to main"), { ...contract, howFar });
+  assert.match(
+    refused.error ?? "",
+    /How far is "pull request to main opened" but the owner answered "merged to main"/,
+  );
+  assert.deepEqual(refused.calls, []);
 });
 
 test("refused before any gh call: an omitted How far line (the template requires it)", () => {

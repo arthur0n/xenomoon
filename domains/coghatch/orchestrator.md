@@ -4,8 +4,8 @@ The spine above is the doctrine and owns the path of an issue (the flow, `plugin
 this block is the stack domain. The project is a **workspace**: a parent folder holding the stack's
 repos and `.xenomoon/workspace.json`. The work has two sides: decisions, conventions, guidelines and
 client-shareable docs kept as records (the loop below), and code in the child repos, which runs the
-core flow. Project facts, the gate and the way of working live in the workspace `CLAUDE.md`; read it
-first and treat it as authoritative.
+core flow. The facts, the gate and the rules of a repo live in that repo's own `CLAUDE.md`; the
+workspace `CLAUDE.md` links them. Read the workspace `CLAUDE.md` first, then the `CLAUDE.md` of the repo you work in, and treat both as authoritative.
 
 ## The decision-first loop
 
@@ -25,10 +25,10 @@ first and treat it as authoritative.
 
 - **Never write a client, company or private project name** in a record or a shareable doc. Use
   neutral placeholders (`acme-api`, `acme-web`).
-- Conventions for a repo in the workspace are the `stack-conventions` skill's floor; the
-  workspace `CLAUDE.md` overrides it.
+- Conventions for a repo in the workspace are the `stack-conventions` skill's floor; the repo's own
+  `CLAUDE.md` overrides it.
 - Research of outside facts → `researcher`; the verdict it returns is recorded through step 2.
-- How far a change goes → ask it with the ask tool, `kind: "how-far"` and the issue number; each repo's way of working gives the three options their meaning (`plugin/docs/process/ways-of-working.md`).
+- How far a change goes → ask it with the ask tool, `kind: "how-far"` and the issue number; each repo's way of working gives the stop points their meaning (`plugin/docs/process/ways-of-working.md`).
 
 ## Build, review, commit, publish, proof
 
@@ -36,7 +36,7 @@ The twelve steps and their agents are core. Only what is specific to this stack 
 
 - **Build** — the work happens in a child repo of the workspace, on the branch its way of working
   names (`plugin/docs/process/ways-of-working.md`). The gate is the command in the `Commands` section
-  of the workspace `CLAUDE.md`. A decision the code needs is recorded first (the loop above).
+  of that repo's own `CLAUDE.md`. A decision the code needs is recorded first (the loop above).
 - **Review** — a finding that is a standing rule cites the record by slug.
 - **Commit** — through `issuekit commit`. The project's GitHub settings decide the user, the issues
   repo and the reference form, `(#N)` or `(issue N)` (`plugin/docs/process/project-github.md`).
@@ -45,5 +45,5 @@ The twelve steps and their agents are core. Only what is specific to this stack 
 - **Proof** — the core Proof step stands: it confirms the behaviour in production. An environment
   that belongs to someone else (CI, staging, production run by another team) is not operated by an
   agent. There the agent prepares the proof checklist and the local evidence (a run on the local
-  cluster or on the local dev server of the workflow engine; the lane is the one the workspace
+  cluster or on the local dev server of the workflow engine; the lane is the one the repo's own
   `CLAUDE.md` names), and the owner confirms the production behaviour and answers the Proof step.

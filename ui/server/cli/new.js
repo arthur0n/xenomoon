@@ -26,22 +26,12 @@ import {
 } from "../core/domain-resolver.js";
 import { installCapabilities, migrationLine } from "./install-capabilities.js";
 import { heldDomain } from "./bootstrap-target.js";
-import {
-  goLiveOrder,
-  goLivePromptOpts,
-  wayOrder,
-  wayPromptOpts,
-  workspaceBranchFacts,
-} from "./branch-model.js";
+import { installSetup, workspaceBranchFacts } from "./branch-model.js";
 import { projectBranchFacts } from "../../lib/git-branches.js";
 import { deploysOnPush, projectWorkflows } from "../../lib/deploy-workflows.js";
-import {
-  developDefault,
-  installMain,
-  proposeWays,
-  readWaysOfWorking,
-} from "../../lib/ways-of-working.js";
+import { installMain, readWaysOfWorking } from "../../lib/ways-of-working.js";
 import { hasProjectSetting } from "../../lib/project-settings.js";
+import { installSync } from "../../lib/repo-sync.js";
 import { githubBlockFromFlags, prepareProject, seedProjectSettings } from "./prepare-project.js";
 import { pickList } from "./picklist.js";
 import { domainPickItems } from "./domain-pick-rows.js";
@@ -324,19 +314,21 @@ if (!(listed && installed)) {
   const why = portRefusal(Number(portAnswer), claimed);
   if (why) refuse(why);
 }
-// Way of working + go live — the two setup questions (ui/lib/ways-of-working.js SETUP_QUESTIONS),
-// asked here in that order, each ordered in ./branch-model.js by what the PROJECT does (the deploy
-// scan's proposal first, its workflows named). Recorded as the waysOfWorking block of
-// <project>/.xenomoon/settings.json (prepare-project.js step 1d). With nobody at the keyboard
-// nothing is recorded: the project's first Direction asks both, once (#124).
+// The setup questions (ui/lib/ways-of-working.js SETUP_ORDER: develop, feature branches,
+// worktrees, default stop, go live), asked one at a time by ./branch-model.js setupInterview,
+// an earlier answer skipping the ones it decides, the deploy scan's proposal first. Recorded as
+// the waysOfWorking block of <project>/.xenomoon/settings.json (prepare-project.js step 1d). A
+// project that already records the block is asked nothing and keeps it. With nobody at the
+// keyboard nothing is recorded: the project's first Direction asks them, once (#124, #151).
 const facts0 = branchFacts(target);
 const { branches } = facts0;
 let { branch: defaultBranch, deployWorkflows } = facts0;
+const recordedWays = readWaysOfWorking(target);
 /** One setup picklist; an answer that names no option exits 1 before any write.
- * @param {import("./branch-model.js").PromptParts} parts @param {string} label
+ * @param {import("./branch-model.js").PromptParts & { label: string }} parts
  * @returns {Promise<string>} */
-async function askSetup(parts, label) {
-  const picked = await pickList(/** @type {readline.Interface} */ (rl), { ...parts, label });
+async function askSetup(parts) {
+  const picked = await pickList(/** @type {readline.Interface} */ (rl), parts);
   if (picked.id) return picked.id;
   const ids = parts.items.map((i) => i.id);
   return refuse(
@@ -358,42 +350,31 @@ async function askMain() {
   return refuse("main branch not answered — no way of working recorded.");
 }
 const NOT_RECORDED =
-  "way of working and go live are not recorded; the project's first Direction asks the two setup questions once.";
+  "way of working and go live are not recorded; the project's first Direction asks the setup questions once, one at a time.";
 // No verified main and nothing to pick from (a workspace whose children disagree or are
 // unreadable, a folder with no branches): nothing is recorded, as without a terminal.
 const askable = !facts0.workspace && branches.length > 0;
-if (rl && !defaultBranch && askable) {
+if (rl && !recordedWays && !defaultBranch && askable) {
   defaultBranch = await askMain();
   deployWorkflows = deploysOnPush(projectWorkflows(target), defaultBranch);
 }
 /** @type {import("../../lib/ways-of-working.js").WaysOfWorking | null} */
 let waysOfWorking = null;
-if (rl && !defaultBranch) {
-  if (!readWaysOfWorking(target)) console.log(`new: default branch unknown — ${NOT_RECORDED}`);
+if (!recordedWays && rl && !defaultBranch) {
+  console.log(`new: default branch unknown — ${NOT_RECORDED}`);
 } else if (rl && defaultBranch) {
-  const deploys = deployWorkflows.length > 0;
-  const facts = { branch: defaultBranch, deployWorkflows };
-  const way = await askSetup(
-    wayPromptOpts({ options: wayOrder(deploys), ...facts }),
-    "Way of working",
-  );
-  const goLive = await askSetup(
-    goLivePromptOpts({ options: goLiveOrder(deploys), ...facts }),
-    "Go live",
-  );
-  let develop;
-  if (way === "pr-into-develop") {
-    const dflt = developDefault(branches, defaultBranch);
-    const ask = `Develop branch${dflt ? ` [empty = ${dflt}]` : ""}: `;
-    const answer = (await rl.question(ask)).trim();
-    develop = answer !== "" ? answer : (dflt ?? undefined);
-  }
-  waysOfWorking = proposeWays({ way, branch: defaultBranch, deployWorkflows, goLive, develop });
-  if (!waysOfWorking)
-    refuse(
-      `way of working not usable: branch "${defaultBranch}"${develop ? ` / develop "${develop}"` : ""} — letters, digits and / . _ - only, develop not main.`,
-    );
-} else if (!readWaysOfWorking(target)) {
+  // A recorded block is asked nothing; prepare-project keeps it (and its defaultStop) unchanged.
+  const r = /** @type {readline.Interface} */ (rl);
+  const setup = await installSetup(recordedWays, {
+    pick: askSetup,
+    text: (q) => r.question(q),
+    branch: defaultBranch,
+    branches,
+    deployWorkflows,
+  });
+  if ("error" in setup) refuse(setup.error);
+  else waysOfWorking = setup.ways;
+} else if (!recordedWays) {
   console.log(`new: no terminal — ${NOT_RECORDED}`);
 }
 // Paid commands — the project's OWN spend surface, which no framework can know. The well-known
@@ -497,6 +478,11 @@ if (rootPatch) {
   const cfgFile = path.join(FRAMEWORK_DIR, ".xenomoon.json");
   console.log(`new: bound the install to port ${portAnswer} in ${cfgFile}.`);
 }
+
+// 2d. Bring the working branches level with the remote (../../lib/repo-sync.js): the checked-out
+//     branch, main and develop of each repo are fast-forwarded; what cannot be is written to
+//     <project>/.xenomoon/sync-hold.json for the owner to see before the agent starts.
+for (const line of installSync(target)) console.log(`new: ${line}`);
 
 // 3. Materialize the domain's per-project files: tools/ copied, library/ symlinked (if any).
 node(path.join(here, "materialize.js"), target);

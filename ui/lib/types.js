@@ -101,7 +101,7 @@
 /** @typedef {{ content: string, status: "pending" | "in_progress" | "completed" }} Todo */
 
 // ---------- Tasks (persistent orchestrator to-do board) ----------
-/** @typedef {"how-far" | "way" | "go-live"} QuestionPreset */
+/** @typedef {"how-far" | "way" | "go-live" | "develop" | "branches" | "worktree" | "default-stop"} QuestionPreset */
 /** A question option: a plain label, or a label with what it means in this project.
  * @typedef {string | { label: string, meaning?: string }} TaskOption */
 /**
@@ -183,6 +183,7 @@
  * @property {FlowState} [flow] - flow only: the issue's step, waiting state and counters (ui/server/features/tasks/flow-machine.js)
  * @property {TaskOption[]} [options] - question only: suggested answers the user can one-click (clamped by ui/lib/question-preset.js clampOptions)
  * @property {string} [answer] - question only: the user's answer (set via task_update; the orchestrator relays it)
+ * @property {string} [ownWords] - preset question only: words the owner typed (task_update with `typed: true`, or text that is no option label), kept and never recorded as the answer; at most 1000 characters (ui/server/features/tasks/tasks-store.setup.js MAX_OWN_WORDS)
  * @property {QuestionPreset} [preset] - question only: a fixed owner question built from ui/lib/ways-of-working.js; separate from `kind`, which stays "question"
  * @property {string} [repo] - preset question only: the repo it is about, `owner/name`
  * @property {number} [issue] - preset question only: the issue it is about
@@ -275,6 +276,12 @@
  * owns this set (its `runningByTask` map); the client reconciles `state.running`
  * against it so a missed lifecycle event self-heals on the next snapshot.
  * @typedef {{ taskId: string, toolUseId: string, label: string, desc: string, started: number, background: boolean }} RunningAgentWire */
+/** Server -> browser: a preset question drawn as a chat card, bound to board task `taskId`. The
+ * page answers it with the board's `task_update` (op "update"); the card itself is rebuilt from the
+ * `tasks` snapshot (card-rules.js boardAskSeen), so this message adds nothing to the store.
+ * @typedef {{ type: "ask_card", taskId: string, question: string,
+ *   options: { label: string, meaning: string }[], preset: QuestionPreset, repo?: string,
+ *   issue?: number, agent: string }} AskCardMsg */
 /**
  * Server -> browser. Discriminated on `type`.
  * @typedef {(
@@ -298,6 +305,7 @@
  *   | { type: "idle" }
  *   | UserAckMsg
  *   | DesignMsg
+ *   | AskCardMsg
  * )} ServerMsg */
 
 /** A row in the activity log. `color` (optional) is an inline pill color — used by Hermes
@@ -314,7 +322,7 @@
  *   | { type: "user_input", text: string, images?: Array<{ media_type: string, data: string }>, cid?: string }
  *   | { type: "reply", id: number, boot: string, payload: Reply }
  *   | { type: "policy", value: string }
- *   | { type: "task_update", op: "update" | "remove", id: string, status?: string, answer?: string }
+ *   | { type: "task_update", op: "update" | "remove", id: string, status?: string, answer?: string, typed?: boolean }
  *   | { type: "promotion_decide", id: string, decision: "approved" | "rejected" }
  *   | { type: "promotion_run", id: string }
  *   | { type: "stop" }

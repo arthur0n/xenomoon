@@ -3,17 +3,20 @@
 // a push target, the How-far options and the session text. Node builtins + ui/lib pure modules
 // only: the Claude Code hook process imports it, so never `ui/server/core/config.js`.
 import { readProjectSetting, writeProjectSettings } from "./project-settings.js";
+import { STOP_IDS, STOP_LABELS, stopOfLabel, stopPoints, stopRoute } from "./stop-points.js";
+
+/** @typedef {import("./stop-points.js").StopId} StopId */
+/** @typedef {import("./stop-points.js").StopPoint} StopPoint */
+/** @typedef {import("./types.js").Task} Task */
 
 /** @typedef {"ci" | "none"} GoLive */
 /**
  * The validated block. `develop` is set only under `pr-into-develop`; `worktree: false` turns
- * built-in worktrees off under a way that uses branches (it only ever turns them off).
- * @typedef {{ way: Way, main: string, develop?: string, goLive: GoLive, worktree?: false }} WaysOfWorking
+ * built-in worktrees off under a way that uses branches (it only ever turns them off);
+ * `defaultStop` (#151) is the project's default How-far stop, a stop id on the way's route.
+ * @typedef {{ way: Way, main: string, develop?: string, goLive: GoLive, worktree?: false, defaultStop?: StopId }} WaysOfWorking
  */
-/**
- * One How-far option.
- * @typedef {{ id: "pr" | "merged" | "live", label: "pull request opened" | "merged" | "go live", meaning: string }} HowFarOption
- */
+/** One How-far option (#151): a stop point of the project's route. @typedef {StopPoint} HowFarOption */
 
 export const GO_LIVE = /** @type {const} */ (["ci", "none"]);
 
@@ -66,16 +69,77 @@ export const WAYS = WAY_OPTIONS.map((o) => o.id);
  * @param {Way} way @returns {WayOption | undefined} */
 const wayOption = (way) => WAY_OPTIONS.find((o) => o.id === way);
 
+/** The project setup questions the ask tool puts, one at a time, in this order (#151). The
+ * route questions come first and together, so default-stop follows the answers it depends on;
+ * go-live is last: no other answer depends on it and it reads naturally once the route to main
+ * is known. @typedef {"develop" | "branches" | "worktree" | "default-stop" | "go-live"} SetupKind */
+/** @type {readonly SetupKind[]} */
+export const SETUP_ORDER = ["develop", "branches", "worktree", "default-stop", "go-live"];
+
+/** @typedef {{ question: string, options: SetupOption[] }} SetupQuestion */
+/** @param {string} yes @param {string} yesMeaning @param {string} no @param {string} noMeaning
+ * @returns {SetupOption[]} */
+const yesNo = (yes, yesMeaning, no, noMeaning) => [
+  { id: "yes", label: yes, meaning: yesMeaning },
+  { id: "no", label: no, meaning: noMeaning },
+];
+
+/** @param {string} develop @returns {string} */
+const developMeaning = (develop) =>
+  `Changes land on \`${develop}\` first; it is merged into main later. To name another branch (staging, …), type its name as your own answer.`;
+
 /**
- * The two setup questions, defined once: the install picklist and the ask tool both read them.
- * Option ids are the block's values (`way`, `goLive`); the order here is the definition order,
- * callers reorder by evidence.
- * @type {{ way: { question: string, options: WayOption[] }, "go-live": { question: string, options: SetupOption[] } }}
+ * The setup questions, defined once: the install picklist and the ask tool both read them.
+ * Option ids are the answers' values; the order here is the definition order, callers reorder
+ * by evidence. `way` is the install's one-question form of develop + branches (#124);
+ * default-stop lists every stop point: setupQuestion narrows it to the route.
+ * @type {{ way: { question: string, options: WayOption[] } } & Record<SetupKind, SetupQuestion>}
  */
 export const SETUP_QUESTIONS = {
   way: {
     question: "How do changes reach main?",
     options: [...WAY_OPTIONS],
+  },
+  develop: {
+    question: "Do changes reach main directly, or through a develop branch first?",
+    options: [
+      {
+        id: "main-only",
+        label: "Main only",
+        meaning: "Changes reach main; there is no develop branch.",
+      },
+      {
+        id: "develop",
+        label: "Main plus a develop branch",
+        meaning: developMeaning(DEFAULT_DEVELOP),
+      },
+    ],
+  },
+  branches: {
+    question: "Does each change go on its own feature branch?",
+    options: yesNo(
+      "Yes, a feature branch per change",
+      "Each change goes on its own branch; a pull request merges it.",
+      "No, push to main",
+      "Every change is committed and pushed straight to main. No branches, no pull requests.",
+    ),
+  },
+  worktree: {
+    question: "Does each feature branch get its own git worktree?",
+    options: yesNo(
+      "Yes, a worktree per change",
+      "The framework creates a separate git worktree for each change's branch.",
+      "No worktrees",
+      "Each change's branch is checked out in the project folder itself.",
+    ),
+  },
+  "default-stop": {
+    question: "How far does a change go unless its issue says otherwise?",
+    options: STOP_IDS.map((id) => ({
+      id,
+      label: STOP_LABELS[id],
+      meaning: "The project's default stop; an issue can set its own.",
+    })),
   },
   "go-live": {
     question: "What happens after a change lands on main?",
@@ -122,9 +186,146 @@ export function parseWaysOfWorking(raw) {
   if (!way || !goLive || !isSafeBranch(r.main)) return null;
   if ("worktree" in r && r.worktree !== false) return null;
   const wt = "worktree" in r ? { worktree: /** @type {const} */ (false) } : {};
-  if (way !== "pr-into-develop") return { way, main: r.main, goLive, ...wt };
+  const stop = defaultStopField(r, { way, main: r.main, goLive });
+  if (!stop) return null;
+  if (way !== "pr-into-develop") return { way, main: r.main, goLive, ...wt, ...stop };
   if (!isSafeBranch(r.develop) || r.develop === r.main) return null;
-  return { way, main: r.main, develop: r.develop, goLive, ...wt };
+  return { way, main: r.main, develop: r.develop, goLive, ...wt, ...stop };
+}
+
+/** The block's optional defaultStop: {} when absent, null when it is no stop id on the route.
+ * @param {Record<string, unknown>} r @param {WaysOfWorking} base
+ * @returns {{ defaultStop?: StopId } | null} */
+function defaultStopField(r, base) {
+  if (!("defaultStop" in r)) return {};
+  const id = stopRoute(base).find((s) => s === r.defaultStop);
+  return id ? { defaultStop: id } : null;
+}
+
+/** The setup answers so far (#151): develop is the develop branch name, null for main only.
+ * @typedef {{ develop?: string | null, branches?: boolean, worktree?: boolean,
+ *   defaultStop?: StopId, goLive?: GoLive }} SetupAnswers */
+
+/** The one derivation of the stored way from the develop and branches answers: a develop branch
+ * means pull requests into it (branches implied), else branches decide; null while unknown or
+ * for a develop branch without feature branches. @param {SetupAnswers} a @returns {Way | null} */
+export function wayOf({ develop, branches }) {
+  if (develop) return branches === false ? null : "pr-into-develop";
+  if (develop !== null || branches === undefined) return null;
+  return branches ? "pr-into-main" : "push-to-main";
+}
+
+/** Is a setup kind settled: answered, or decided by an earlier answer (a develop branch implies
+ * feature branches; pushing to main skips worktrees)? @param {SetupKind} kind
+ * @param {SetupAnswers} a @returns {boolean} */
+function settled(kind, a) {
+  if (kind === "develop") return a.develop !== undefined;
+  if (kind === "branches") return a.branches !== undefined || !!a.develop;
+  if (kind === "worktree") return a.worktree !== undefined || wayOf(a) === "push-to-main";
+  if (kind === "default-stop") return a.defaultStop !== undefined;
+  return a.goLive !== undefined;
+}
+
+/** The next setup question to ask, in SETUP_ORDER, skipping settled ones; null when all are.
+ * Pure. @param {SetupAnswers} answers @returns {SetupKind | null} */
+export function nextSetupKind(answers) {
+  return SETUP_ORDER.find((k) => !settled(k, answers)) ?? null;
+}
+
+/** A provisional block for the route the answers imply, to name branches in meanings; null
+ * while the way is unknown. @param {SetupAnswers} a @param {string} main
+ * @returns {WaysOfWorking | null} */
+function routeOf(a, main) {
+  const way = wayOf(a);
+  if (!way) return null;
+  return { way, main, goLive: "none", ...(a.develop ? { develop: a.develop } : {}) };
+}
+
+/** The label of the develop confirmation option (#151 fix): it names the branch the owner typed.
+ * @param {string} name @returns {string} */
+const developNamedLabel = (name) => `Main plus a develop branch named \`${name}\``;
+
+/** The develop branch a confirmation option's label names, or undefined.
+ * @param {string} label @returns {string | undefined} */
+function developOfLabel(label) {
+  const name = /^Main plus a develop branch named `([^`]+)`$/.exec(label)?.[1];
+  return isSafeBranch(name) ? name : undefined;
+}
+
+/** The develop confirmation option built from the owner's kept words (#151 fix): only when the
+ * words are a safe branch name other than main; its id is stable, `develop:<name>`.
+ * @param {string | undefined} words @param {string} main @returns {SetupOption | undefined} */
+export function developConfirmOption(words, main) {
+  const name = words?.trim();
+  if (!isSafeBranch(name) || name === main) return undefined;
+  const label = developNamedLabel(name);
+  return { id: `develop:${name}`, label, meaning: developMeaning(name) };
+}
+
+/** A setup question as the ask tool puts it: develop names the develop branch and, from the
+ * owner's kept words, may add the confirmation option (developConfirmOption); default-stop
+ * offers only the stop points of the route the answers imply (every point while unknown).
+ * @param {SetupKind} kind @param {SetupAnswers} answers
+ * @param {{ main: string, develop: string }} names the main and the proposed develop branch
+ * @param {string} [words] the owner's words kept on the open question's note
+ * @returns {SetupQuestion} */
+export function setupQuestion(kind, answers, names, words) {
+  const q = SETUP_QUESTIONS[kind];
+  if (kind === "develop") {
+    const options = q.options.map((o) =>
+      o.id === "develop" ? { ...o, meaning: developMeaning(names.develop) } : o,
+    );
+    const confirm = developConfirmOption(words, names.main);
+    return { question: q.question, options: confirm ? [...options, confirm] : options };
+  }
+  if (kind !== "default-stop") return q;
+  return { question: q.question, options: stopPoints(routeOf(answers, names.main)) };
+}
+
+/** One answer's value, or undefined for no valid answer. Typed develop words are no answer
+ * (#151 fix): only an option label counts, the confirmation option's label naming its branch.
+ * @param {SetupKind} kind @param {string} answer
+ * @param {SetupAnswers} a @param {string} develop @returns {string | boolean | null | undefined} */
+function answerValue(kind, answer, a, develop) {
+  const id = SETUP_QUESTIONS[kind].options.find((o) => o.label === answer.trim())?.id;
+  if (kind === "develop") {
+    if (id) return id === "develop" ? develop : null;
+    return developOfLabel(answer.trim());
+  }
+  if (kind === "branches" || kind === "worktree") return id ? id === "yes" : undefined;
+  if (kind === "go-live") return id;
+  const stop = stopOfLabel(answer);
+  const route = routeOf(a, "main");
+  return stop && stop !== "live" && (!route || stopRoute(route).includes(stop)) ? stop : undefined;
+}
+
+/** @type {Record<SetupKind, keyof SetupAnswers>} */
+const ANSWER_KEY = {
+  develop: "develop",
+  branches: "branches",
+  worktree: "worktree",
+  "default-stop": "defaultStop",
+  "go-live": "goLive",
+};
+
+/** The setup answers on the board: per kind, the newest answered question task of that preset
+ * (latest `created`; on a tie, the later one), read in SETUP_ORDER. Pure.
+ * @param {Task[]} tasks @param {string} develop the develop branch "Main plus a develop branch" names
+ * @returns {SetupAnswers} */
+export function setupAnswers(tasks, develop) {
+  /** @type {Record<string, unknown>} */
+  const a = {};
+  for (const kind of SETUP_ORDER) {
+    /** @type {Task | undefined} */
+    let best;
+    for (const t of tasks) {
+      if (t.kind !== "question" || t.preset !== kind || t.answer == null) continue;
+      if (!best || String(t.created) >= String(best.created)) best = t;
+    }
+    const v = best?.answer == null ? undefined : answerValue(kind, best.answer, a, develop);
+    if (v !== undefined) a[ANSWER_KEY[kind]] = v;
+  }
+  return /** @type {SetupAnswers} */ (a);
 }
 
 /**
@@ -168,14 +369,23 @@ export function installMain({ verified, answer, branches }) {
  * it), the develop branch answered (else developDefault over `branches`). null when the result
  * is outside the closed set (e.g. an unsafe branch name) or when `branch` is null (unknown:
  * never filled with a guess) — the caller says so.
+ * The answered `defaultStop` and `worktree: false` are carried as given (#151).
  * @param {{ way: string, branch: string | null, deployWorkflows: string[], branches?: string[],
- *   goLive?: string, develop?: string }} opts
+ *   goLive?: string, develop?: string, defaultStop?: string, worktree?: boolean }} opts
  * @returns {WaysOfWorking | null} */
-export function proposeWays({ way, branch, deployWorkflows, branches = [], goLive, develop }) {
+export function proposeWays(opts) {
+  const { way, branch, deployWorkflows, branches = [], goLive, develop, defaultStop } = opts;
   if (branch === null) return null;
   const go = goLive ?? (deployWorkflows.length > 0 ? "ci" : "none");
   const dev = way === "pr-into-develop" ? (develop ?? developDefault(branches, branch)) : null;
-  return parseWaysOfWorking({ way, main: branch, goLive: go, ...(dev ? { develop: dev } : {}) });
+  return parseWaysOfWorking({
+    way,
+    main: branch,
+    goLive: go,
+    ...(dev ? { develop: dev } : {}),
+    ...(opts.worktree === false ? { worktree: false } : {}),
+    ...(defaultStop !== undefined ? { defaultStop } : {}),
+  });
 }
 
 /** The project's recorded way of working, or null. @param {string} projectDir @returns {WaysOfWorking | null} */
@@ -206,45 +416,17 @@ export function landsOnMain(target, ways) {
   return target === ways.main;
 }
 
-/** @param {WaysOfWorking} w @returns {string} */
-const goLiveSentence = (w) =>
-  w.goLive === "ci" ? " A CI workflow then deploys it." : ` Nothing deploys after \`${w.main}\`.`;
-
-/** @param {WaysOfWorking} w @returns {[string, string, string]} pr, merged, live meanings */
-function meanings(w) {
-  const main = `\`${w.main}\``;
-  if (w.way === "push-to-main") {
-    const none = `No such step in this project: changes are pushed straight to ${main}.`;
-    return [none, none, `Pushed to ${main}.${goLiveSentence(w)}`];
-  }
-  if (w.way === "pr-into-main") {
-    return [
-      `A pull request into ${main} is opened, not merged.`,
-      `Merged into ${main}. In this project that is the go-live step, so this value stops at the pull request.`,
-      `Merged into ${main}.${goLiveSentence(w)}`,
-    ];
-  }
-  const dev = `\`${w.develop}\``;
-  return [
-    `A pull request into ${dev} is opened, not merged.`,
-    `Merged into ${dev}. Nothing reaches ${main}.`,
-    `Merged from ${dev} into ${main}.${goLiveSentence(w)}`,
-  ];
-}
-
-const NOT_RECORDED = "This project has not recorded its way of working yet.";
-
 /**
- * The three How-far options, always in this order, with their meaning in this project.
+ * The How-far options (#151): the stop points of the project's route (stop-points.js labels,
+ * meanings naming its branches), the project's defaultStop first and marked as the default.
  * @param {WaysOfWorking | null} ways @returns {HowFarOption[]}
  */
 export function howFarOptions(ways) {
-  const [pr, merged, live] = ways ? meanings(ways) : [NOT_RECORDED, NOT_RECORDED, NOT_RECORDED];
-  return [
-    { id: "pr", label: "pull request opened", meaning: pr },
-    { id: "merged", label: "merged", meaning: merged },
-    { id: "live", label: "go live", meaning: live },
-  ];
+  const points = stopPoints(ways);
+  const def = points.find((p) => p.id === ways?.defaultStop);
+  if (!def) return points;
+  const marked = { ...def, meaning: `${def.meaning} This is the project's default stop.` };
+  return [marked, ...points.filter((p) => p !== def)];
 }
 
 const DELETE_AT_MERGE = "The work branch is deleted at merge, in the same task.";
@@ -255,7 +437,7 @@ const DELETE_AT_MERGE = "The work branch is deleted at merge, in the same task."
  */
 export function sessionText(ways) {
   if (!ways) {
-    return "This project has not recorded its way of working. Ask the owner the two setup questions (how changes reach main, and what happens after main) once, before any push or merge.";
+    return `This project has not recorded its way of working. Ask the owner the setup questions once, one at a time, before any push or merge: the ask tool with kind ${SETUP_ORDER.join(", then ")}; it refuses a question already answered or decided by an earlier answer.`;
   }
   const main = `\`${ways.main}\``;
   const deploy =

@@ -43,7 +43,7 @@ only to the framework library. A domain record is changed in the framework repo 
 
 A pack may also ship `templates/CLAUDE.md` — a project-facts template `npm run install-project` seeds into a
 freshly-bound project (falling back to the CORE neutral `plugin/templates/CLAUDE.md`; an existing
-`CLAUDE.md` is never overwritten).
+`CLAUDE.md` is never overwritten). For a workspace parent the template is fixed framework lines, and the install adds one line per repo linking that repo's own `CLAUDE.md` (`ui/server/cli/prepare-project.js:82-100`).
 
 ## Shared CORE infrastructure (free to every pack)
 

@@ -10,7 +10,7 @@ import { promoteOne } from "../features/promotions/promote-run.js";
 import { handleAutonomousControl } from "../features/autonomous/autonomous-control.js";
 import { armPulse, disarmPulse } from "../features/pulse/pulse-store.js";
 import { beatNow, publish, noteHumanActivity } from "../features/pulse/pulse-control.js";
-import { applyOp, pruneDoneTasks } from "../features/tasks/tasks-store.js";
+import { applyTaskOp, pruneDoneTasks } from "../features/tasks/tasks-store.js";
 import { POLICIES, PROJECT_DIR } from "./config.js";
 import { removePending } from "./connection.js";
 
@@ -52,7 +52,8 @@ function runPromotion(id, send) {
  * polled (kills the "answered question left unread" stall). Same shape as a real
  * user message / Hermes findingsTurn. @param {Task} task @returns {SDKUserMessage} */
 export function answerTurn(task) {
-  // A setup preset's note is the outcome of this answer (tasks-store.js recordSetupAnswer).
+  if (task.answer == null && task.ownWords != null) return ownWordsTurn(task);
+  // A setup preset's note is the outcome of this answer (tasks-store.setup.js recordSetupAnswer).
   const setup =
     (task.preset === "way" || task.preset === "go-live") && task.note
       ? `\n\nSetup: ${task.note}`
@@ -68,6 +69,26 @@ export function answerTurn(task) {
           text:
             `[User answered question ${task.id} — "${task.title}"]\n\nAnswer: ${task.answer}${setup}\n\n` +
             "Act on this now: relay/apply it and move dependent work. (Already marked done on the board.)",
+        },
+      ],
+    },
+  };
+}
+
+/** The turn for words the owner typed on a preset question (#151 C5): kept, never recorded; the
+ * question stays open until the owner clicks an option. @param {Task} task @returns {SDKUserMessage} */
+function ownWordsTurn(task) {
+  return {
+    type: "user",
+    parent_tool_use_id: null,
+    message: {
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text:
+            `[User typed words on question ${task.id} — "${task.title}"]\n\nOwner's words (not recorded): ${JSON.stringify(task.ownWords)}\n\n${task.note ?? ""}\n\n` +
+            "The question is still open: only the owner's click on an option records it.",
         },
       ],
     },
@@ -92,9 +113,14 @@ function handleBoardMessage(msg, send, inbox) {
     if (msg.op === "remove" && cancelKimiBoardTask(msg.id)) {
       send({ type: "status", text: "cancelling the Kimi run tied to that task…" });
     }
-    // The owner's own click: the one origin allowed to remove an open flow task.
-    const list = applyOp(msg, new Date().toISOString(), { by: "owner" });
+    // The owner's own click: the one origin allowed to remove an open flow task. `typed: true`
+    // marks words the owner typed: a preset question keeps them and records nothing (#151 C5).
+    const { list, error } = applyTaskOp(msg, new Date().toISOString(), { by: "owner" });
     send({ type: "tasks", tasks: list });
+    if (error) {
+      send({ type: "status", text: error });
+      return true;
+    }
     // Push the answer to the orchestrator instead of relying on it to scan the
     // board. Only on an actual answer submission, and only for async questions,
     // so status toggles / removals / re-clicks don't spawn spurious turns.

@@ -57,6 +57,14 @@ parent) is an error, not "no workspace": every reader stops and names the proble
   tool says its store is local. `issuekit commit` takes the repo from the folder it runs in: run it from the child checkout, or it
   stops (a parent folder, or a repo that is not the one the labels go to, is refused); the issue-dedup hook ignores a parent `.issuekit.json`.
 
+## The parent's `CLAUDE.md`
+
+A new parent gets a `CLAUDE.md` of fixed framework lines and one line per repo, each linking that repo's own `CLAUDE.md` (`<repo>/CLAUDE.md`, else `<repo>/.claude/CLAUDE.md`), or "no CLAUDE.md yet" (`repoLine`, `ui/server/cli/prepare-project.js:57`). It holds no placeholder and copies no repo fact. A parent that already has a `CLAUDE.md` is never written; the onboarding proposes the change (`ui/server/cli/prepare-project.js:92-100`).
+
+## Syncing the repos at install
+
+For each child repo the install fetches, then fast-forwards the checked-out branch, `main` and `develop` when they are only behind. Anything else is listed in `.xenomoon/sync-hold.json` (`ui/lib/repo-sync.js:1-27`).
+
 ## Preparing a new workspace
 
 ```

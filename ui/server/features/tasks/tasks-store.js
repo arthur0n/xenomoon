@@ -23,18 +23,13 @@ import {
   openObjective,
   setFlow,
 } from "./flow-task.js";
-import { objectiveLines } from "./flow-objective.js";
+import { issueStop, objectiveLines } from "./flow-objective.js";
 import { gatherPublishFacts, publishReady } from "./publish-check.js";
 import { markSlice, sliceLine } from "./design-record.js";
 import { clampOptions, presetFields, samePreset } from "../../../lib/question-preset.js";
-import {
-  SETUP_QUESTIONS,
-  proposeWays,
-  readWaysOfWorking,
-  writeWaysOfWorking,
-} from "../../../lib/ways-of-working.js";
-import { projectBranchFacts } from "../../../lib/git-branches.js";
+import { presetAnswer } from "./tasks-store.setup.js";
 import { readGithubSettings } from "../../../lib/project-settings.js";
+import { readSyncHold } from "../../../lib/repo-sync.js";
 import { assertIdentityCurrent } from "../../core/gh-token.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
@@ -121,7 +116,7 @@ function projectRules(op) {
 /**
  * Apply one mutation and persist. Returns the new list (caller broadcasts it).
  * Unknown ids are ignored so a stale UI click can't throw.
- * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, answer?: string, tasks?: Array<{ title?: string, owner?: string, note?: string }> }} op
+ * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, answer?: string, typed?: boolean, tasks?: Array<{ title?: string, owner?: string, note?: string }> }} op
  * @param {string} now ISO timestamp (the caller stamps it — keeps this testable)
  * @param {OpOrigin} [origin] default: not the owner
  * @returns {Task[]}
@@ -201,7 +196,7 @@ function nextOp(list, issue, rules) {
  * waiting state IS written). `info` is op "flow"'s and op "next"'s status line. Every board mutation
  * path (tasks tool, browser task_update) goes through here, so the flow-task guard
  * lives here and nowhere else.
- * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, answer?: string, issue?: string | number, to?: string, slice?: number, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string }> }} op
+ * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, answer?: string, typed?: boolean, issue?: string | number, to?: string, slice?: number, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string }> }} op
  * @param {string} now
  * @param {OpOrigin} [origin] default: not the owner
  * @param {import("./publish-check.js").PublishDeps} [publishDeps] the gh/git readers of the
@@ -224,6 +219,12 @@ export function applyTaskOp(op, now, origin = {}, publishDeps) {
       list.push(task);
     }
   } else if (op.op === "update") {
+    // An answer on a preset question records only from a click on an option (#151 C5).
+    const preset = presetAnswer(list, op);
+    if (preset) {
+      if (!preset.error) writeTasks(preset.list);
+      return preset;
+    }
     list = list.map((t) => {
       if (t.id !== op.id) return t;
       return {
@@ -246,11 +247,6 @@ export function applyTaskOp(op, now, origin = {}, publishDeps) {
           : {}),
       };
     });
-    if (op.answer != null) {
-      const res = recordSetupAnswer(list, op.id);
-      writeTasks(res.list);
-      return res;
-    }
   } else if (op.op === "remove") {
     list = removeTask(list, op.id);
   }
@@ -266,11 +262,17 @@ export function applyTaskOp(op, now, origin = {}, publishDeps) {
 function flowOp(list, op, now, publishDeps) {
   const read = projectRules(op.op);
   if ("error" in read) return { list, error: read.error };
-  // Read-only: op "next" answers from the list and never writes it.
-  if (op.op === "next") return { list, ...nextOp(list, op.issue, read.rules) };
-  if (op.slice != null) return sliceOp(list, op, read.rules);
-  const res = setFlow(list, op, now, {
+  // The issue's How far stop (#151); none → null, the rules of today.
+  const rules = {
     ...read.rules,
+    stop: issueStop(list, canonicalIssue(op.issue)),
+    syncHold: readSyncHold(PROJECT_DIR)?.file ?? null,
+  };
+  // Read-only: op "next" answers from the list and never writes it.
+  if (op.op === "next") return { list, ...nextOp(list, op.issue, rules) };
+  if (op.slice != null) return sliceOp(list, op, rules);
+  const res = setFlow(list, op, now, {
+    ...rules,
     publishCheck: publishCheckOf(publishDeps),
   });
   if (res.list !== list) writeTasks(res.list);
@@ -300,70 +302,6 @@ function removeTask(list, id) {
   const rest = list.filter((t) => t.id !== id);
   const issue = target && isOpenFlow(target) ? flowIssueOf(target) : undefined;
   return issue ? markObjective(rest, issue, "dropped") : rest;
-}
-
-/** @typedef {"way" | "go-live"} SetupPreset */
-
-/** The setup option an answer names (its exact label), or undefined.
- * @param {SetupPreset} preset @param {string | undefined} answer */
-const setupOption = (preset, answer) =>
-  SETUP_QUESTIONS[preset].options.find((o) => o.label === answer);
-
-/** The newest answered question task of a setup preset (latest `created`; on a tie, the later
- * one in the list). @param {Task[]} list @param {SetupPreset} preset @returns {Task | undefined} */
-function newestAnswered(list, preset) {
-  /** @type {Task | undefined} */
-  let best;
-  for (const t of list) {
-    if (t.kind !== "question" || t.preset !== preset || t.answer == null) continue;
-    if (!best || String(t.created) >= String(best.created)) best = t;
-  }
-  return best;
-}
-
-/** What answering a setup question does to the waysOfWorking block, as one line (undefined:
- * nothing to say yet). Writes the block through its one writer once both setup questions have a
- * valid newest answer; an existing block is never overwritten here.
- * @param {Task[]} list @param {SetupPreset} preset @param {string | undefined} answer
- * @returns {string | undefined} */
-function setupOutcome(list, preset, answer) {
-  if (!setupOption(preset, answer)) {
-    const labels = SETUP_QUESTIONS[preset].options.map((o) => `"${o.label}"`).join(", ");
-    return `Not recorded: the answer is not one of the options (${labels}). Ask again with the ask tool, kind "${preset}", and pick an option button.`;
-  }
-  const existing = readWaysOfWorking(PROJECT_DIR);
-  if (existing)
-    return `Not recorded: the project already records its way of working (${existing.way}, go live "${existing.goLive}"); it is kept.`;
-  const way = setupOption("way", newestAnswered(list, "way")?.answer)?.id;
-  const goLive = setupOption("go-live", newestAnswered(list, "go-live")?.answer)?.id;
-  if (!way || !goLive) return undefined;
-  let facts;
-  try {
-    facts = projectBranchFacts(PROJECT_DIR);
-  } catch (e) {
-    return `Not recorded: ${e instanceof Error ? e.message : String(e)}`;
-  }
-  const { branch, branches, why } = facts;
-  if (!branch) return `Not recorded: ${why}.`;
-  const block = proposeWays({ way, branch, deployWorkflows: [], branches, goLive });
-  if (!block || !writeWaysOfWorking(PROJECT_DIR, block))
-    return `Not recorded: way "${way}" with main \`${branch}\` is not a valid block (branch names: letters, digits and / . _ - only; develop not main), or .xenomoon/settings.json could not be written.`;
-  return `Recorded: way of working "${block.way}", main \`${block.main}\`${block.develop ? `, develop \`${block.develop}\`` : ""}, go live "${block.goLive}" → .xenomoon/settings.json.`;
-}
-
-/** After an answer: a `way` or `go-live` preset task records into the waysOfWorking block (see
- * setupOutcome); the outcome goes on the task's note (the board shows it) and to the log.
- * @param {Task[]} list @param {string | undefined} id @returns {{ list: Task[], info?: string }} */
-function recordSetupAnswer(list, id) {
-  const task = list.find((t) => t.id === id);
-  const preset = task?.preset;
-  if (task?.kind !== "question" || (preset !== "way" && preset !== "go-live")) return { list };
-  const info = setupOutcome(list, preset, task.answer);
-  // No outcome yet: drop an earlier answer's outcome, so the note never reports a stale one.
-  const { note: _stale, ...rest } = task;
-  if (!info) return { list: list.map((t) => (t === task ? rest : t)) };
-  console.log(`tasks: ${task.id} (${preset}) — ${info}`);
-  return { list: list.map((t) => (t === task ? { ...rest, note: info.slice(0, 500) } : t)), info };
 }
 
 /**

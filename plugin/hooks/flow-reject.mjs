@@ -17,13 +17,14 @@ async function framework() {
   const { FRAMEWORK_DIR } = await import("./project-policy.mjs");
   /** @param {...string} p */
   const load = (...p) => import(path.join(FRAMEWORK_DIR, "ui", ...p));
-  const [flowTask, machine, paths, settings, json, ws] = await Promise.all([
+  const [flowTask, machine, paths, settings, json, ws, sync] = await Promise.all([
     load("server", "features", "tasks", "flow-task.js"),
     load("server", "features", "tasks", "flow-machine.js"),
     load("lib", "project-paths.js"),
     load("lib", "project-settings.js"),
     load("lib", "json.js"),
     load("lib", "workspace.js"),
+    load("lib", "repo-sync.js"),
   ]);
   const { canonicalIssue, fromLegacyTitle, WAITING_IDS, DONE } = machine;
   return {
@@ -36,7 +37,16 @@ async function framework() {
     ...settings,
     ...json,
     ownerBoardDir: ws.ownerBoardDir,
+    readSyncHold: sync.readSyncHold,
   };
+}
+
+/** The sync hold file of the owner project, else of the commit's own project (a child repo's
+ * hold, if one was left there), or null when neither has one.
+ * @param {{ readSyncHold: (dir: string) => { file: string } | null }} fw
+ * @param {string} owner @param {string} projectDir @returns {string | null} */
+function holdFile(fw, owner, projectDir) {
+  return fw.readSyncHold(owner)?.file ?? fw.readSyncHold(projectDir)?.file ?? null;
 }
 
 /** Whole content to a sibling temp file, then one rename. @param {string} file @param {Task[]} list */
@@ -70,15 +80,21 @@ export async function flowReject(projectDir, issue, fingerprint, now) {
     if (!projectDir) return out(`${NOT_MOVED} no project was found (no .xenomoon folder).`);
     // The project's flow rules, as the store reads them (tasks-store.js projectRules): a
     // settings file or github block that cannot be read moves nothing, like a broken tasks file.
+    // The owner's board: the workspace root's for a child repo (lenient, like the edit gate).
+    const owner = fw.ownerBoardDir(projectDir, { lenient: true });
     let rules;
     try {
-      rules = { noAgentPush: fw.readGithubSettings(projectDir)?.noAgentPush === true };
+      rules = {
+        noAgentPush: fw.readGithubSettings(projectDir)?.noAgentPush === true,
+        // The install's sync hold (#151 row 13), read from the owner project as the task store
+        // does: while it is there the refused commit moves nothing (setFlow refuses the move).
+        syncHold: holdFile(fw, owner, projectDir),
+      };
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       return out(`${NOT_MOVED} the project settings cannot be read: ${why}`);
     }
-    // The owner's board: the workspace root's for a child repo (lenient, like the edit gate).
-    const file = fw.projectTasksFile(fw.ownerBoardDir(projectDir, { lenient: true }));
+    const file = fw.projectTasksFile(owner);
     let text;
     try {
       text = readFileSync(file, "utf8");

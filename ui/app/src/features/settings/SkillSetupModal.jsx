@@ -211,9 +211,13 @@ function SkillSetupBody({ skills, onSaved }) {
  * opens the window only once it has one); `onSaved` runs after a successful save, once it closed.
  * @param {{ skills: SkillsAnswer | null, onSaved: () => void }} props */
 export function SkillSetupModal({ skills, onSaved }) {
-  return (
-    <Modal name="skill-setup" id="skill-setup-modal" head="Skill Setup">
-      {skills && <SkillSetupBody skills={skills} onSaved={onSaved} />}
-    </Modal>
-  );
+  return setupFrame(skills && <SkillSetupBody skills={skills} onSaved={onSaved} />);
 }
+
+/** The window's frame: around its content, and around its guard's message after a crash.
+ * @param {import("react").ReactNode} m */
+export const setupFrame = (m) => (
+  <Modal name="skill-setup" id="skill-setup-modal" head="Skill Setup">
+    {m}
+  </Modal>
+);

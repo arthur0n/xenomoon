@@ -1,6 +1,7 @@
 // The composer zone: the quick-fill chips, pasted images
 // (#composer-attachments), the input box that grows to 120 px, the send button ("Queue Message"
-// while busy), the hold-to-talk mic (MicButton.jsx) and the hints; the transcript chip opens TranscriptModal.
+// while busy), the hold-to-talk mic (MicButton.jsx) and the hints; the transcript chip opens
+// TranscriptModal, which sits in its own guard.
 // Rules: composer-send.js, attachments.js, attachment-slots.js; image decoding: image-read.js.
 import { useEffect, useRef, useState } from "react";
 import { appStore, useStore } from "../../core/store.js";
@@ -18,7 +19,8 @@ import {
 import { readImage } from "./image-read.js";
 import MicButton, { useDictation } from "./MicButton.jsx";
 import { modals } from "../../core/modals.js";
-import TranscriptModal from "../sessions/TranscriptModal.jsx";
+import TranscriptModal, { transcriptFrame } from "../sessions/TranscriptModal.jsx";
+import { WindowGuard } from "../../components/WindowGuard.jsx";
 import { QUICK_CHIPS } from "./quick-chips.js";
 
 /** @typedef {import("./attachment-slots.js").Slot} Slot */
@@ -142,7 +144,9 @@ export default function Composer({ send, store = appStore }) {
             + harvest transcript
           </button>
         </div>
-        <TranscriptModal send={send} />
+        <WindowGuard name="transcript" part="Transcript window" frame={transcriptFrame}>
+          <TranscriptModal send={send} />
+        </WindowGuard>
         <div className="composer-attachments" id="composer-attachments" hidden={slots.length === 0}>
           {slots.map((slot) => (
             <span className="attach-chip" key={slot.id}>

@@ -1,6 +1,8 @@
 // The project page's shell with the regions: the top bar
 // (Topbar.jsx), the body grid (side panel, chat, activity panel) and the small-screen scrim.
 // Panel state lives in usePanels (body classes drive the grid). The composer comes in as `composer`.
+// Each of the four parts sits in its own guard; ProjectPage adds the page guard (main.jsx mounts it).
+import { PartGuard } from "../../components/PartGuard.jsx";
 import RunningStrip from "../../features/activity/RunningStrip.jsx";
 import ChatList from "../../features/chat/ChatList.jsx";
 import ActivityPanel from "./ActivityPanel.jsx";
@@ -17,26 +19,48 @@ export default function App({ send, composer = null, initialPanels }) {
   const { panels, toggleSidebar, toggleActivity, tapScrim } = usePanels(initialPanels);
   return (
     <div className="app">
-      <Topbar
-        send={send}
-        panels={panels}
-        onToggleSidebar={toggleSidebar}
-        onToggleActivity={toggleActivity}
-      />
+      {/* A crashed part's message takes the part's own element and class: same grid cell, same
+          body-class hiding, same small-screen drawer. */}
+      <PartGuard part="top bar" as="header" className="topbar">
+        <Topbar
+          send={send}
+          panels={panels}
+          onToggleSidebar={toggleSidebar}
+          onToggleActivity={toggleActivity}
+        />
+      </PartGuard>
       <div className="app-body">
-        <Sidebar send={send} />
+        <PartGuard part="side panel" as="aside" className="sidebar">
+          <Sidebar send={send} />
+        </PartGuard>
         {/* Both seams sit here in ui/index.html's order; agent-ui.css places them absolutely. */}
         <Resizer name="sidebar" />
         <Resizer name="activity" />
         <main className="main">
-          <ChatList send={send} />
-          <RunningStrip send={send} />
-          {composer}
+          <PartGuard part="chat">
+            <ChatList send={send} />
+            <RunningStrip send={send} />
+            {composer}
+          </PartGuard>
         </main>
-        <ActivityPanel send={send} />
+        <PartGuard part="activity panel" as="aside" className="activity">
+          <ActivityPanel send={send} />
+        </PartGuard>
       </div>
       {/* Shown by agent-ui.css on small screens while a drawer is open (= scrimShown). */}
       <div className="scrim" id="scrim" aria-hidden="true" onClick={tapScrim} />
     </div>
+  );
+}
+
+/** @typedef {Parameters<typeof App>[0]} AppProps */
+
+/** The whole project page as main.jsx mounts it: <App /> inside the outermost (page) guard.
+ * @param {AppProps} props @returns {import("react").JSX.Element} */
+export function ProjectPage(props) {
+  return (
+    <PartGuard part="project page" page>
+      <App {...props} />
+    </PartGuard>
   );
 }

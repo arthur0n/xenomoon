@@ -85,6 +85,7 @@ export default [
       "ui/server/**/*.js",
       "ui/lib/**/*.js",
       "ui/smoke-test.js",
+      "ui/jsx-test-loader.js",
       "ui/*.check.js",
       "ui/*.check.test.js",
       "ui/app/vite.config.js",
@@ -125,5 +126,12 @@ export default [
     },
     plugins: { "@typescript-eslint": tsPlugin.plugin },
     rules: { ...sharedRules, ...viewLimits, "no-console": ["error", { allow: ["warn", "error"] }] },
+  },
+
+  // node:test files in .jsx — the same relaxed floating-promise rule as ui/**/*.test.js. It sits after
+  // the browser block because that block's sharedRules would switch the rule back on.
+  {
+    files: ["ui/app/src/**/*.test.jsx"],
+    rules: { "@typescript-eslint/no-floating-promises": "off" },
   },
 ];

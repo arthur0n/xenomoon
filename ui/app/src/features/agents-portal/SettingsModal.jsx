@@ -150,11 +150,15 @@ function SettingsWindow() {
   );
 }
 
+/** The window's frame: around its content, and around its guard's message after a crash.
+ * @param {import("react").ReactNode} m */
+export const settingsFrame = (m) => (
+  <Modal name="settings" id="settings-modal" head="Settings">
+    {m}
+  </Modal>
+);
+
 /** The window frame; the ⚙ button opens it. */
 export default function SettingsModal() {
-  return (
-    <Modal name="settings" id="settings-modal" head="Settings">
-      <SettingsWindow />
-    </Modal>
-  );
+  return settingsFrame(<SettingsWindow />);
 }

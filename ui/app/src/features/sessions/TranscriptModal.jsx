@@ -127,11 +127,15 @@ function TranscriptBody({ send }) {
   );
 }
 
+/** The window's frame: around its content, and around its guard's message after a crash.
+ * @param {import("react").ReactNode} m */
+export const transcriptFrame = (m) => (
+  <Modal name="transcript" id="transcript-modal" head="Harvest a transcript">
+    {m}
+  </Modal>
+);
+
 /** @param {{ send: (msg: object) => void }} props */
 export default function TranscriptModal({ send }) {
-  return (
-    <Modal name="transcript" id="transcript-modal" head="Harvest a transcript">
-      <TranscriptBody send={send} />
-    </Modal>
-  );
+  return transcriptFrame(<TranscriptBody send={send} />);
 }

@@ -74,12 +74,23 @@ export function screenOf(row) {
 /** @param {string} a @param {string} b @returns {number} */
 const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
+/** The row's name when it is text, else "": hub-api.js does not check it, and a name that is no
+ * text must not throw where the page sorts or labels rows (outside each row's own guard).
+ * @param {HubViewRow} row @returns {string} */
+export function nameOf(row) {
+  const name = /** @type {unknown} */ (row.name);
+  return typeof name === "string" ? name : "";
+}
+
 /** Rank, then name, then id: two events with the same rows give the same order. Returns a new array.
  * @param {HubViewRow[]} rows @returns {HubViewRow[]} */
 export function sortRows(rows) {
   return rows
     .map((row) => ({ row, rank: RANK[stateOf(row)] }))
-    .sort((a, b) => a.rank - b.rank || byText(a.row.name, b.row.name) || byText(a.row.id, b.row.id))
+    .sort(
+      (a, b) =>
+        a.rank - b.rank || byText(nameOf(a.row), nameOf(b.row)) || byText(a.row.id, b.row.id),
+    )
     .map(({ row }) => row);
 }
 

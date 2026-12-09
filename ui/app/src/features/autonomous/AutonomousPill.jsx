@@ -1,7 +1,9 @@
-// The Autonomous Mode pill and its goal window, (Modal portals the window to body). The state line,
-// disabled flag, Stop and the Start label follow the live store while open; the typed goal stays.
+// The Autonomous Mode pill and its goal window, (Modal portals the window to body); the window sits in
+// its own guard, so its crash leaves the pill. The state line, disabled flag, Stop and the Start
+// label follow the live store while open; the typed goal stays.
 import { useState } from "react";
 import { Modal } from "../../components/Modal.jsx";
+import { WindowGuard } from "../../components/WindowGuard.jsx";
 import { modals } from "../../core/modals.js";
 import { useStore } from "../../core/store.js";
 import {
@@ -84,6 +86,14 @@ function AutonomousWindow({ send }) {
   );
 }
 
+/** The window's frame: around its content, and around its guard's message after a crash.
+ * @param {import("react").ReactNode} m */
+const frame = (m) => (
+  <Modal name="autonomous" id="autonomous-modal" head="Autonomous Mode">
+    {m}
+  </Modal>
+);
+
 /** @param {{ send: (msg: object) => void }} props */
 export default function AutonomousPill({ send }) {
   const a = useStore((s) => s.autonomousMode);
@@ -103,9 +113,9 @@ export default function AutonomousPill({ send }) {
         <span className="auto-dot" id="autonomous-dot" />
         <span id="autonomous-label">{b.label}</span>
       </button>
-      <Modal name="autonomous" id="autonomous-modal" head="Autonomous Mode">
-        <AutonomousWindow send={send} />
-      </Modal>
+      <WindowGuard name="autonomous" part="Autonomous window" frame={frame}>
+        {frame(<AutonomousWindow send={send} />)}
+      </WindowGuard>
     </>
   );
 }

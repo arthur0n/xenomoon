@@ -13,7 +13,7 @@ import { browserStorage, restoreWidths } from "../../core/panel-widths.js";
 import { sessions } from "../../features/sessions/sessions-data.js";
 import { agents, makeAgentsPoller } from "../../features/agents-portal/agents-data.js";
 import Composer from "../../features/chat/Composer.jsx";
-import App from "./App.jsx";
+import { ProjectPage } from "./App.jsx";
 import { applyPanelClasses, readStartPanels } from "./usePanels.js";
 
 const root = document.getElementById("root");
@@ -61,7 +61,7 @@ makeAgentsPoller({
 
 createRoot(root).render(
   <StrictMode>
-    <App
+    <ProjectPage
       send={connection.send}
       composer={<Composer send={connection.send} />}
       initialPanels={startPanels}

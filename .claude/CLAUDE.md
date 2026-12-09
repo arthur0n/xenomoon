@@ -72,6 +72,10 @@ framework loads into every project session.
 - `ui/app/` — the React pages (hub, `index.html`; project, `project.html`): React with Vite, `.jsx` with JSDoc types. `src/` holds `pages/` (one folder per
   page), `features/` (one per area), `components/` (shared pieces), `core/` (store, connection, tokens, and the reducer, state, format, markdown, dom and agents helpers shared by the views).
   The project server serves the built project page at `/`; there is no other page and no `ui/client/`.
+  Screen tests are `*.test.jsx` files beside the screen (`npm test` loads them through
+  `ui/jsx-test-loader.js`; `src/core/test-dom.js` gives them a browser-like environment and must be their
+  first import). Every page part, window and hub row sits in a `PartGuard` (`src/components/PartGuard.jsx`;
+  a window in `WindowGuard`), so a crash shows a message in that part only; a new part or window gets its own guard and a crash test.
   One Vite build makes both into the git-ignored `ui/app/dist/`: `npm run hub` runs it before it listens, each project
   server runs it in the background once it listens (`ui/server/core/app-build.js`).
 - `ui/server/core/project-domain.js` gives a project its domain and its two plugin folders;

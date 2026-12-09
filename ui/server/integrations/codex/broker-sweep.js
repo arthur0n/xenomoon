@@ -184,6 +184,9 @@ async function aliveTargets(d, targets, end) {
 /** Re-read the table right before SIGTERM; signal only the brokers that are still the same
  * processes, and their descendants in that fresh table. Wait up to graceMs (cut to the
  * deadline), re-read, SIGKILL what is still the same process.
+ * Accepted limits (owner, 2026-12-09, #146): a pid can still be reused in the instant between the
+ * fresh read and kill(), since macOS has no pidfd; a SIGKILL whose check read ends just past the
+ * deadline can land after it, still inside the shutdown step (shutdown.js:24 DEFAULT_STEP_TIMEOUT_MS 1500).
  * @param {Required<SweepDeps>} d @param {Proc[]} brokers @param {number} end */
 async function stopAll(d, brokers, end) {
   const out = { terminated: /** @type {number[]} */ ([]), killed: /** @type {number[]} */ ([]) };

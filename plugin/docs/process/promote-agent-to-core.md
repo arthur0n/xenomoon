@@ -67,7 +67,8 @@ skill.
 9. **Test it on real work** in a bound clone before promoting the next agent. A promotion that has
    never run is a guess. Note where it can run: the web UI loads `plugin/` directly
    (`session.js` → `resolveSessionPlugins`), so a server restart is the whole install; a plain
-   terminal session needs `/plugin marketplace add <framework>` + `/plugin install`, and without
+   terminal session needs `claude --plugin-dir <copy>/plugin --plugin-dir <copy>/domains/<domain>/plugin`
+   (`ui/server/cli/doctor-hooks.js:165-172`; there is no marketplace route), and without
    that the new agent is simply not a dispatchable subagent type.
 10. **Then retire the copies** — one tree at a time, sweeping every reference (agents' `skills:`
     and body refs, commands, orchestrator routing, READMEs, templates, hooks, `domain.json`,

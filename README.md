@@ -23,7 +23,7 @@ Godot stays the exclusive product of the upstream we forked from — it is **not
 ## How it's put together
 
 - **This repo is the trunk.** It is never bound to a project directly.
-- **One framework copy holds many projects, of several domains.** The `projects` map in its gitignored `.xenomoon.json` lists each one (name → folder, port, domain). The quick-start command names a new copy `<domain>-xm` (e.g. `webapp-xm`). The folder layout still to come is in `plugin/docs/process/direction.md`.
+- **One framework copy holds many projects, of several domains.** The `projects` map in its gitignored `.xenomoon.json` lists each one (name → folder, port, domain). The quick-start command names a new copy `framework`. The folder layout still to come is in `plugin/docs/process/direction.md`.
 - **A project's domain is the `domain` of its entry.** Nothing is copied from a pack into `plugin/`.
 - **A session loads two plugins, both read in place:** the framework's `plugin/` and the project's `domains/<name>/plugin/`. The routing is `ui/orchestrator-spine.md` plus `domains/<name>/orchestrator.md`.
 - **Your project stays pure.** The framework reads it in place; project-side state is confined to `<project>/.xenomoon/` plus project-owned capabilities in `<project>/.claude/`.
@@ -52,16 +52,16 @@ mkdir -p workspace && cd workspace          # the folder where the install will 
 npx github:arthur0n/xenomoon ../myapp --domain=webapp    # ../myapp must already exist
 ```
 
-If a copy holding that domain is already registered on this machine, the project is added to it
-(no clone). If none is, it creates ONE copy named `<domain>-xm` in the folder you ran the
-command from (`workspace/webapp-xm`); two registered copies of the same domain make it stop and
-list them. Then it asks: port → Hermes/Codex/Kimi. If your project already uses Claude, it offers
+If one copy is registered on this machine, the project is added to it, whatever its domain
+(no clone). If none is, it creates ONE copy named `framework` in the folder you ran the
+command from (`workspace/framework`). If several are registered, it stops and lists them; name one
+with `--install=<copy>`, for any domain (`ui/server/cli/bootstrap-target.js:53-56,138-151`). Then it asks: port → Hermes/Codex/Kimi. If your project already uses Claude, it offers
 the onboarding interview. It also links the `xenomoon` CLI.
 
 Add a project from inside the copy, of the same domain or of another:
 
 ```bash
-cd webapp-xm
+cd framework
 npm run install-project -- ../shop [--domain=webapp] [--name=shop] [--port=3118]
 ```
 

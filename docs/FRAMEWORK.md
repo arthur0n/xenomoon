@@ -23,7 +23,9 @@ palette. Never reintroduce upstream's green alien identity.
 
 ## Direction — read this before changing the install model
 
-Three levels: the **framework** (one copy per machine, fixed in one place), the **domain** (a
+Three levels: the **framework** (one copy per machine is the target; older per-domain copies can
+still be registered, and then the install stops and asks for `--install=<copy>`,
+`ui/server/cli/bootstrap-target.js:147-153`), the **domain** (a
 kind of product: it changes how the framework works for that product and holds the lessons true
 for anyone building it) and the **project** (one client's work; its lessons never leave it). A
 lesson moves up one level only when it is no longer about the client and the owner approved it.
@@ -37,7 +39,7 @@ never work around it.
 
 - **This repo is the trunk.** It is never bound to a project directly.
 - **One framework copy holds many projects, of several domains** (the quick-start command names a
-  new copy `<domain>-xm`, e.g. `webapp-xm`). A copy is a full framework checkout: its gitignored
+  new copy `framework`). A copy is a full framework checkout: its gitignored
   `.xenomoon.json` carries the `projects` map (name → dir, port, domain) and the worker config. Each
   project is added with `npm run install-project -- <dir> --domain=<name>` and started from the hub (`npm run hub`), one page that lists every project with its state, starts and stops each one, and shows the address of each project that is on, with an Open button that reuses the browser tab named after the project.
 - **A project's domain is the `domain` key of its entry** (`domains/webapp|expoapp`). Nothing is
@@ -177,5 +179,5 @@ Forge-local (in `.claude/commands/`, run on the trunk by the human, never shippe
    `docs/ROSTER.md`, `plugin/docs/process/`. 5. In an install: the project's `CLAUDE.md`
    index + `<project>/.claude/library/`. Only after these, fall back to reading source.
 
-Live reference install (example, may age): a `webapp-xm` install holding the webapp-domain
-projects added to it.
+Live reference install (example, may age): a `framework` copy holding the projects added to it,
+of one or several domains.

@@ -40,7 +40,7 @@ redirect. That can happen in any web app, so it is a lesson of the web app domai
 
 ## Target
 
-- One framework copy per machine, in the folder layout below (#146).
+- One framework copy per machine, in the folder layout below (#146). The copy choice and the name `framework` are done; the `projects/<name>/` folders are still open.
 - A promoted lesson lands in the domain's pack and reaches the framework repo as a pull request (#147).
 - A record enters a shared library only after the owner approves it (#147).
 - The hub page groups the projects by domain (#149).
@@ -49,8 +49,10 @@ How a finding is routed between the three levels today: `plugin/docs/process/upd
 
 ## Folders on a machine
 
-**Today.** The quick-start command makes one framework copy per domain, named `<domain>-xm`, in the
-folder it is run from (`ui/server/cli/bootstrap-target.js:56-58`). A project is linked by its full path, saved in that copy's
+**Today.** The quick-start command joins the one registered framework copy, whatever the domain of
+the project. When none is registered, it makes one copy named `framework` in the folder it is run
+from. When several are registered, it stops and lists them (`ui/server/cli/bootstrap-target.js:53-56,138-151`).
+Old copies named after a domain, still on a machine, are handled by #150 and by the owner. A project is linked by its full path, saved in that copy's
 `.xenomoon.json`; the session works inside the project's own folder, wherever that folder is.
 The work on an issue is built in a folder beside the repo's main checkout, named
 `<checkout folder>-<issue number>`.

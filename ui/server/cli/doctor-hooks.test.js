@@ -218,3 +218,30 @@ test("hookRows: a project-policy that fails to import is one hard row, marketpla
     assert.equal(rows[1]?.hard, false);
   });
 });
+
+test("hookRows: a non-absolute hook root is one hard row, never an OK module row", async () => {
+  await inTemp(async (fw) => {
+    const hooks = path.join(fw, "plugin", "hooks");
+    mkdirSync(hooks, { recursive: true });
+    writeFileSync(path.join(hooks, "project-policy.mjs"), 'export const FRAMEWORK_DIR = ".";\n');
+    const rows = await hookRows(fw, path.join(fw, "nohome"));
+    assert.equal(rows.length, 1);
+    assert.ok(!rows[0]?.ok && rows[0]?.hard);
+    assert.match(rows[0]?.label ?? "", /"\.", which is not an absolute path/);
+  });
+});
+
+test("moduleRows imports the hooks' own plain-path specifier: a relative root fails as it does in the hooks", async () => {
+  const before = process.cwd();
+  process.chdir(REPO);
+  try {
+    const rows = await moduleRows(".", [
+      { hook: "h.mjs", rel: ["ui", "lib", "project-settings.js"] },
+    ]);
+    assert.equal(rows.length, 1);
+    assert.ok(!rows[0]?.ok && rows[0]?.hard);
+    assert.match(rows[0]?.label ?? "", /fails to import: ui\/lib\/project-settings\.js/);
+  } finally {
+    process.chdir(before);
+  }
+});

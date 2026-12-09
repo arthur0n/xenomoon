@@ -1,5 +1,5 @@
 // node:test coverage for broker-sweep.js. Every side effect is a fake: no real process is listed,
-// looked up or signalled, and the grace period runs on a fake clock.
+// looked up or signalled, and the grace period and the deadline run on a fake clock.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { brokerCwd, parseProcessTable, sweepProjectBrokers } from "./broker-sweep.js";
@@ -11,26 +11,51 @@ const brokerArgs = (cwd) =>
   `/usr/bin/node ${BROKER} serve --endpoint unix:/t/s --cwd ${cwd} --pid-file /t/p`;
 
 /** A fake world: a mutable process table, cwds, a clock, and a record of every signal.
+ * A broker's working folder defaults to its `--cwd`, as the vendored spawn sets it.
  * `dieOn` names the signal each pid obeys (absent = ignores both, so only KILL in reality).
- * @param {{ pid: number, ppid: number, args: string }[]} procs
- * @param {Record<number, string>} [cwds]
- * @param {Record<number, string>} [dieOn] */
-function world(procs, cwds = {}, dieOn = {}) {
+ * `psCostMs` / `lsofCostMs` advance the fake clock per call, for a slow discovery.
+ * @param {{ pid: number, ppid: number, args: string, start?: string }[]} procs
+ * @param {Record<number, string>} [cwdsIn]
+ * @param {Record<number, string>} [dieOn]
+ * @param {{ psCostMs?: number, lsofCostMs?: number }} [cost] */
+function world(procs, cwdsIn = {}, dieOn = {}, cost = {}) {
   let table = [...procs];
   let clock = 0;
+  /** @type {Record<number, string>} */
+  const cwds = {};
+  for (const p of procs) {
+    const c = brokerCwd(p.args);
+    if (c !== null) cwds[p.pid] = c;
+  }
+  Object.assign(cwds, cwdsIn);
   /** @type {[number, string][]} */
   const signals = [];
   /** @type {number[]} */
+  const signalTimes = [];
+  /** @type {number[]} */
   const sleeps = [];
+  /** @type {{ at: number, timeoutMs: number }[]} */
+  const timeouts = [];
   const deps = {
-    listProcesses: async () => table.map((p) => ({ ...p })),
-    /** @param {number[]} pids */
-    cwdsOf: async (pids) =>
-      pids.filter((pid) => cwds[pid]).map((pid) => ({ pid, cwd: cwds[pid] ?? "" })),
+    /** @param {number} timeoutMs */
+    listProcesses: async (timeoutMs) => {
+      timeouts.push({ at: clock, timeoutMs });
+      clock += Math.min(cost.psCostMs ?? 0, timeoutMs);
+      if ((cost.psCostMs ?? 0) > timeoutMs) throw new Error("ps timed out");
+      return table.map((p) => ({ ...p }));
+    },
+    /** @param {number[]} pids @param {number} timeoutMs */
+    cwdsOf: async (pids, timeoutMs) => {
+      timeouts.push({ at: clock, timeoutMs });
+      clock += Math.min(cost.lsofCostMs ?? 0, timeoutMs);
+      if ((cost.lsofCostMs ?? 0) > timeoutMs) throw new Error("lsof timed out");
+      return pids.filter((pid) => cwds[pid]).map((pid) => ({ pid, cwd: cwds[pid] ?? "" }));
+    },
     /** @param {number} pid @param {string} sig */
     kill: (pid, sig) => {
       if (!table.some((p) => p.pid === pid)) throw new Error("ESRCH");
       signals.push([pid, sig]);
+      signalTimes.push(clock);
       if (dieOn[pid] === sig || sig === "SIGKILL") table = table.filter((p) => p.pid !== pid);
     },
     /** @param {number} ms */
@@ -44,7 +69,9 @@ function world(procs, cwds = {}, dieOn = {}) {
   return {
     deps,
     signals,
+    signalTimes,
     sleeps,
+    timeouts,
     /** @param {(t: typeof table) => typeof table} f */
     mutate: (f) => {
       table = f(table);
@@ -52,10 +79,11 @@ function world(procs, cwds = {}, dieOn = {}) {
   };
 }
 
-test("parses the ps table and reads a broker's --cwd, spaces included", () => {
-  assert.deepEqual(parseProcessTable("  12   1 /usr/bin/node a b\n\n 7 12 x\n"), [
-    { pid: 12, ppid: 1, args: "/usr/bin/node a b" },
-    { pid: 7, ppid: 12, args: "x" },
+test("parses the ps table with start times and reads a broker's --cwd, spaces included", () => {
+  const out = "  12   1 Wed Dec  9 00:09:22 2026     /usr/bin/node a b\n\n 7 12 x\n";
+  assert.deepEqual(parseProcessTable(out), [
+    { pid: 12, ppid: 1, start: "Wed Dec  9 00:09:22 2026", args: "/usr/bin/node a b" },
+    { pid: 7, ppid: 12, start: "", args: "x" },
   ]);
   assert.equal(brokerCwd(brokerArgs("/a b/c")), "/a b/c");
   assert.equal(brokerCwd("/usr/bin/node /x/other.mjs serve --cwd /a"), null);
@@ -194,7 +222,7 @@ test("a Claude process lsof gives no folder for, gone on re-read, does not keep 
   );
   w.deps.cwdsOf = async () => {
     w.mutate((t) => t.filter((p) => p.pid !== 500)); // exited between ps and lsof
-    return [];
+    return [{ pid: 100, cwd: PROJ }];
   };
   const r = await sweepProjectBrokers(PROJ, w.deps);
   assert.equal(r.outcome, "stopped");
@@ -216,5 +244,102 @@ test("a Claude executable whose path has a space is still seen as live", async (
   const r = await sweepProjectBrokers(PROJ, w.deps);
   assert.equal(r.outcome, "kept");
   assert.match(r.reason, /pid 500/);
+  assert.deepEqual(w.signals, []);
+});
+
+test("a broker pid reused between discovery and SIGTERM is never signalled", async () => {
+  for (const reused of [
+    { pid: 100, ppid: 1, start: "T2", args: "/usr/bin/vim notes.txt" },
+    { pid: 100, ppid: 1, start: "T2", args: brokerArgs(PROJ) },
+  ]) {
+    const w = world([{ pid: 100, ppid: 1, start: "T1", args: brokerArgs(PROJ) }]);
+    const cwdsOf = w.deps.cwdsOf;
+    w.deps.cwdsOf = async (pids, ms) => {
+      const r = await cwdsOf(pids, ms);
+      w.mutate(() => [reused]); // the broker exited and its pid now names another process
+      return r;
+    };
+    const r = await sweepProjectBrokers(PROJ, w.deps);
+    assert.deepEqual(w.signals, []);
+    assert.equal(r.outcome, "kept");
+    assert.match(r.reason, /pids were reused before signalling/);
+  }
+});
+
+test("a pid reused with the same command line but a new start time is not killed", async () => {
+  const w = world([{ pid: 100, ppid: 1, start: "T1", args: brokerArgs(PROJ) }]);
+  const sleep = w.deps.sleep;
+  w.deps.sleep = async (ms) => {
+    await sleep(ms);
+    w.mutate(() => [{ pid: 100, ppid: 1, start: "T2", args: brokerArgs(PROJ) }]);
+  };
+  const r = await sweepProjectBrokers(PROJ, { ...w.deps, graceMs: 500 });
+  assert.deepEqual(r.killed, []);
+  assert.deepEqual(w.signals, [[100, "SIGTERM"]]);
+});
+
+test("a broker whose working folder disagrees with its --cwd, or is unknown, is kept", async () => {
+  const other = `${PROJ} --x/other`; // another project; its --cwd reads as PROJ
+  const w = world(
+    [
+      { pid: 100, ppid: 1, args: brokerArgs(other) },
+      { pid: 200, ppid: 1, args: brokerArgs(PROJ) },
+    ],
+    { 100: other },
+  );
+  const r = await sweepProjectBrokers(PROJ, { ...w.deps, graceMs: 0 });
+  assert.deepEqual(r.unconfirmed, [100]);
+  assert.ok(w.signals.every(([pid]) => pid !== 100));
+  assert.deepEqual(r.brokers, [200]);
+
+  const lone = world([{ pid: 100, ppid: 1, args: brokerArgs(other) }], { 100: other });
+  const r2 = await sweepProjectBrokers(PROJ, lone.deps);
+  assert.equal(r2.outcome, "kept");
+  assert.match(r2.reason, /kept broker pid 100: working folder outside the folder or unknown/);
+  assert.deepEqual(lone.signals, []);
+
+  const unknown = world([{ pid: 100, ppid: 1, args: brokerArgs(PROJ) }]);
+  unknown.deps.cwdsOf = async () => [];
+  const r3 = await sweepProjectBrokers(PROJ, unknown.deps);
+  assert.equal(r3.outcome, "kept");
+  assert.deepEqual(unknown.signals, []);
+});
+
+test("a slow discovery still gets SIGKILL out inside the stop deadline", async () => {
+  const w = world(
+    [
+      { pid: 100, ppid: 1, args: brokerArgs(PROJ) },
+      { pid: 101, ppid: 100, args: "codex app-server" },
+    ],
+    {},
+    {},
+    { psCostMs: 150, lsofCostMs: 400 },
+  );
+  const r = await sweepProjectBrokers(PROJ, {
+    ...w.deps,
+    graceMs: 1000,
+    pollMs: 250,
+    deadlineMs: 1400,
+  });
+  assert.deepEqual(r.killed, [101, 100]);
+  const kills = w.signals.flatMap(([, sig], i) =>
+    sig === "SIGKILL" ? [w.signalTimes[i] ?? 0] : [],
+  );
+  assert.equal(kills.length, 2);
+  assert.ok(
+    kills.every((t) => t <= 1400),
+    `SIGKILL at ${kills.join(", ")} ms`,
+  );
+  assert.ok(
+    w.timeouts.every((c) => c.at + c.timeoutMs <= 1400),
+    JSON.stringify(w.timeouts),
+  );
+});
+
+test("a discovery that uses up the stop deadline signals nothing", async () => {
+  const w = world([{ pid: 100, ppid: 1, args: brokerArgs(PROJ) }], {}, {}, { lsofCostMs: 1300 });
+  const r = await sweepProjectBrokers(PROJ, { ...w.deps, deadlineMs: 1400 });
+  assert.equal(r.outcome, "kept");
+  assert.match(r.reason, /stop deadline reached before signalling/);
   assert.deepEqual(w.signals, []);
 });

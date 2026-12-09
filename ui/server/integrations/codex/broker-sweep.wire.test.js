@@ -1,7 +1,7 @@
 // node:test coverage for broker-sweep.wire.js: the sweep and the register are fakes.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { STOP_GRACE_MS, wireBrokerSweep } from "./broker-sweep.wire.js";
+import { STOP_DEADLINE_MS, STOP_GRACE_MS, wireBrokerSweep } from "./broker-sweep.wire.js";
 
 /** @typedef {import("./broker-sweep.js").SweepResult} SweepResult */
 /** @param {(dir: string, deps?: object) => Promise<Pick<SweepResult, "outcome" | "reason">>} sweep */
@@ -36,7 +36,10 @@ test("wireBrokerSweep sweeps the project folder at start and registers the stop 
   assert.deepEqual([...h.steps.keys()], ["codex-broker-sweep"]);
   assert.deepEqual(h.lines, ["codex: start broker sweep stopped: stopped 2 broker(s)"]);
   await h.steps.get("codex-broker-sweep")?.();
-  assert.deepEqual(h.calls[1], { dir: "/proj", deps: { graceMs: STOP_GRACE_MS } });
+  assert.deepEqual(h.calls[1], {
+    dir: "/proj",
+    deps: { graceMs: STOP_GRACE_MS, deadlineMs: STOP_DEADLINE_MS },
+  });
   assert.equal(h.lines[1], "codex: stop broker sweep stopped: stopped 2 broker(s)");
 });
 
@@ -61,7 +64,8 @@ test("wireBrokerSweep logs a failing sweep and never rejects, at start or stop",
   ]);
 });
 
-test("the stop sweep's grace fits inside one shutdown step", async () => {
+test("the stop sweep's grace and whole deadline fit inside one shutdown step", async () => {
   const { DEFAULT_STEP_TIMEOUT_MS } = await import("../../core/shutdown.js");
-  assert.ok(STOP_GRACE_MS < DEFAULT_STEP_TIMEOUT_MS);
+  assert.ok(STOP_GRACE_MS < STOP_DEADLINE_MS);
+  assert.ok(STOP_DEADLINE_MS < DEFAULT_STEP_TIMEOUT_MS);
 });

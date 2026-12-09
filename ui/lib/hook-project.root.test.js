@@ -81,6 +81,10 @@ test("project-policy: a whitespace-only framework-root.generated falls back too"
   assert.equal(await rootForRaw("  \t \n"), path.join(hooks, "..", ".."));
 });
 
+test("project-policy: a relative recorded root (`.`) falls back even where it resolves against the cwd", async () => {
+  assert.equal(await rootForRaw(".\n"), path.join(hooks, "..", ".."));
+});
+
 test("gate: with a stale recorded root, `gh issue list` loads the classifier and is not refused", () => {
   writeFileSync(path.join(hooks, "framework-root.generated"), `${STALE}\n`);
   const r = spawnSync("node", [path.join(hooks, "consequential-gate.mjs")], {

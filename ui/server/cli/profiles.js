@@ -12,7 +12,7 @@ export { MAX_PORT, isPort };
 /** @typedef {{ dir: string, port?: number, domain?: string }} Profile */
 
 /** True when `child` is `parent` or sits underneath it. Compares resolved paths segment-wise so
- * `/ws/alpha-xm` is NOT treated as living inside `/ws/alpha`. It lives here, not in
+ * `/ws/alpha-copy` is NOT treated as living inside `/ws/alpha`. It lives here, not in
  * install-registry.js, because install-registry imports this module for project resolution.
  * @param {string} parent @param {string} child @returns {boolean} */
 export function contains(parent, child) {

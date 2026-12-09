@@ -17,6 +17,9 @@ import { listAgentsWithHealth, startHealthSweeps } from "../agents/agents-health
 import { handleAgentApi } from "../agents/agents-http.js";
 import { sweepKimiWorktrees } from "../integrations/kimi/kimi-worktree.js";
 import { maybeStartHermesGateway } from "../integrations/hermes/hermes-gateway.js";
+import { wireBrokerSweep } from "../integrations/codex/broker-sweep.wire.js";
+import { runShutdown } from "./shutdown.js";
+import { makeRestartExit } from "./restart-exit.js";
 import { projectState } from "./http/project-state.js";
 import { recentSessions, deleteSession } from "../features/transcripts/transcripts.js";
 import { writeTranscript } from "../features/transcripts/transcript-write.js";
@@ -289,17 +292,19 @@ function handleRestartPost(_req, res) {
   );
   // One idempotent exit path shared by close() and the watchdog below — BOTH must
   // respawn under bare `npm start`, or a slow close leaves the server dead with no heir.
-  let gone = false;
+  // It runs the shutdown steps (Hermes, the Codex broker sweep) before it exits.
+  const exitAfterShutdown = makeRestartExit({
+    runShutdown,
+    supervised: Boolean(process.env.XENOMOON_SUPERVISED),
+    respawn: () => {
+      spawn(process.argv0, process.argv.slice(1), { detached: true, stdio: "inherit" }).unref();
+    },
+    exit: (code) => {
+      process.exit(code);
+    },
+  });
   const go = () => {
-    if (gone) return;
-    gone = true;
-    if (process.env.XENOMOON_SUPERVISED) process.exit(87);
-    const child = spawn(process.argv0, process.argv.slice(1), {
-      detached: true,
-      stdio: "inherit",
-    });
-    child.unref();
-    process.exit(0);
+    void exitAfterShutdown();
   };
   // Give the response a beat to flush, then close and go.
   setTimeout(() => {
@@ -389,6 +394,9 @@ function onListening() {
   // Bring up the Hermes gateway too when Hermes is on (opt-in, skipped if already up).
   // Non-blocking and non-fatal: the UI is fully usable whether or not this succeeds.
   void maybeStartHermesGateway();
+  // Stop the Codex brokers this folder left behind when no live Claude process works here;
+  // the same sweep runs again as a shutdown step. Non-blocking; it logs and never throws.
+  void wireBrokerSweep(PROJECT_DIR);
   // Background health sweeps for enabled paid agents — feeds the rail strip's live ⚠
   // (e.g. Hermes up but web search backend missing) without the user clicking Test.
   startHealthSweeps();

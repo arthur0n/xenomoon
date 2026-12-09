@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseJSON } from "../../lib/json.js";
+import { shq } from "../../lib/shell.js";
 import { frameworkPluginDir } from "../core/plugin-dirs.js";
 
 /** @typedef {{ ok: boolean, hard: boolean, label: string }} Row */
@@ -151,4 +152,23 @@ export async function hookRows(frameworkDir, home) {
   const root = rootRow(hookRoot, frameworkDir);
   const mods = await moduleRows(hookRoot, hookModules(readHooks(hooksDir)));
   return [root, ...mods, ...marketplaceRows(home)];
+}
+
+/** A path for the shell: quoted only when it holds whitespace. @param {string} p */
+const shellPath = (p) => (/\s/.test(p) ? shq(p) : p);
+
+/** The terminal route doctor prints on success (#146): Claude Code started with the framework
+ * plugin and the project's domain plugin. `domain` null: the project has no domain, so the
+ * framework plugin alone, and the text says so.
+ * @param {string} frameworkPluginDir
+ * @param {{ name: string, domainPluginDir: string } | null} domain @returns {string[]} */
+export function terminalRoute(frameworkPluginDir, domain) {
+  const dirs = [frameworkPluginDir, ...(domain ? [domain.domainPluginDir] : [])];
+  return [
+    domain
+      ? `  Terminal use: start Claude Code with the framework plugin and the ${domain.name} domain plugin —`
+      : "  Terminal use: the domain is not set for this project, so only the framework plugin loads —",
+    `    claude ${dirs.map((d) => `--plugin-dir ${shellPath(d)}`).join(" ")}`,
+    "  (The web UI loads the plugins automatically — no install needed.)",
+  ];
 }

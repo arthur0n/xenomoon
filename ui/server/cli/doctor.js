@@ -31,7 +31,7 @@ import { registerInstall, readRegistry } from "./install-registry.js";
 import { listeningServers, orphans, report } from "./orphan-servers.js";
 import { hooksOffWarning } from "./install-main-guard.js";
 import { frameworkPluginDir } from "../core/project-domain.js";
-import { hookRows } from "./doctor-hooks.js";
+import { hookRows, terminalRoute } from "./doctor-hooks.js";
 
 /** Count files with a suffix in a dir (0 if missing). @param {string} dir @param {string} suffix */
 function countFiles(dir, suffix) {
@@ -439,10 +439,9 @@ if (hardFails > 0) {
   process.exit(1);
 }
 console.log("doctor: OK");
-console.log(
-  "  Terminal use: install the plugin once —\n" +
-    "    /plugin marketplace add " +
-    path.dirname(FRAMEWORK_PLUGIN_DIR) +
-    "\n    /plugin install xenomoon@xenomoon-forge\n" +
-    "  (The web UI loads the plugin automatically — no install needed.)",
-);
+// config.js already resolved this project's domain (it stops before here when none resolves).
+for (const line of terminalRoute(FRAMEWORK_PLUGIN_DIR, {
+  name: DOMAIN.name,
+  domainPluginDir: DOMAIN_PLUGIN_DIR,
+}))
+  console.log(line);

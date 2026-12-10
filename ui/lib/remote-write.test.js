@@ -37,6 +37,7 @@ test("isOwnerOnlyGhWrite: pull-request and ref writes are the owner's; issue and
     ["issue comment 5 -b x", false], ["issue close 5", false], ["label create x", false],
     ["api repos/a/b/issues/5/comments -f body=x", false], ["api repos/a/b/labels?per_page=1 -X POST", false],
     ["api /repos/a/b/issues/5/labels -f labels[]=x", false], ["pr view 7", false], ["api repos/a/b/pulls", false],
+    ["auth switch --hostname github.com --user x", false], ["auth status", false], ["auth login", true], ["auth logout", true],
   ]; // prettier-ignore
   for (const [args, owner] of table) assert.equal(isOwnerOnlyGhWrite(args.split(" ")), owner, args);
 });

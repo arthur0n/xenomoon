@@ -16,6 +16,7 @@
 //   xenomoon update           pull the latest framework (git)
 //   xenomoon promote          apply approved promotions from the board
 //   xenomoon list             every install on this machine, and which owns the global bin
+//   xenomoon hub              print the running hub as the hub page shows it (XENOMOON_HUB_PORT)
 //
 // Any verb takes --install=<path> (or XENOMOON_INSTALL) to name its target explicitly.
 // doctor | start | up | stop | restart act on ONE project of that install, chosen by
@@ -251,10 +252,23 @@ switch (verb) {
     }
     break;
   }
+  case "hub": {
+    // No install and no project: "hub" is not a ROOT_VERB, so no resolution ran above. hub.js only
+    // starts a hub when it is the entry file (its last lines), so importing hubPort starts nothing.
+    const { hubPort } = await import("./hub.js");
+    const { printHub } = await import("./hub-print.js");
+    process.exitCode = await printHub({
+      port: hubPort(process.env.XENOMOON_HUB_PORT),
+      fetch,
+      log: console.log,
+      errLog: console.error,
+    });
+    break;
+  }
   default:
     console.error(
       `xenomoon: unknown verb "${verb}"\n` +
-        `  install | doctor | start [profile] | up | stop | restart | update | promote | list\n` +
+        `  install | doctor | start [profile] | up | stop | restart | update | promote | list | hub\n` +
         `  any verb: --install=<path> to name the target install explicitly\n` +
         `  doctor | start | up | stop | restart: --project=<name> to name the project`,
     );

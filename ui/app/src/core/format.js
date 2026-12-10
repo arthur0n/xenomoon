@@ -37,17 +37,5 @@ export const toolDetail = (input) =>
   input?.title ??
   (input ? JSON.stringify(input).slice(0, 120) : "");
 
-/** "stuck since HH:MM" (24-hour, local time of `since`, #130), the one text of the hub row and the
- * project header; plain "stuck" when `since` is missing or not a time. `timeZone` is for tests.
- * @param {string | undefined} since ISO time @param {string} [timeZone] @returns {string} */
-export function stuckLabel(since, timeZone) {
-  const t = since ? new Date(since) : null;
-  if (!t || Number.isNaN(t.getTime())) return "stuck";
-  const fmt = new Intl.DateTimeFormat("en-GB", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-    timeZone,
-  });
-  return `stuck since ${fmt.format(t)}`;
-}
+/** "stuck since HH:MM": lives in ui/lib/stuck-label.js (shared with the hub list). */
+export { stuckLabel } from "../../../lib/stuck-label.js";

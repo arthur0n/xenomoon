@@ -86,6 +86,7 @@ Projects that need you come first, with the text of what they wait for.
 The list follows `GET /api/hub/stream`; there is no reload.
 Each project has start and stop. A project that is on shows its own address, `http://127.0.0.1:<port>/`, as text. Next to the address is an Open button. It asks the browser for the tab with the name of that project and port. A tab the hub opened before has that name: it is not reloaded, and the hub asks the browser to bring it to the front. When the browser finds none, a new tab opens at the address and shows a new session of the project.
 The hub page shows no project page inside itself and talks only to the hub.
+`xenomoon hub` prints what the hub page shows, in text: the groups, each project with its state and address, and what it waits for.
 Adding a project stays a command: `npm run install-project -- <dir>`.
 While the hub runs on a Mac, the Mac shows a notification with the project's name and its question when a project starts to wait for you. When more than 20 are waiting to be shown at once, the oldest of them are dropped.
 Start the hub with `XENOMOON_HUB_NOTIFY=0` to turn the notifications off.

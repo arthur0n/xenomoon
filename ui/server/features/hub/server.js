@@ -61,15 +61,17 @@ function withEntry(row, entry) {
 /**
  * The hub's one source of rows: the watcher's row source is load + aggregate, kept as the latest
  * view; an "on" row carries the watcher's live status. Listeners hear every refresh and every
- * watcher change (the stream drops the ones that change nothing).
+ * watcher change (the stream drops the ones that change nothing). `onRowChange` hears each entry
+ * the watcher stores or drops, after the page listeners; its throw or rejection is swallowed.
  * @param {{
  *   load: () => { rows: HubRow[], errors: HubError[] },
  *   aggregate: (rows: HubRow[]) => Promise<{ rows: HubRowStatus[], at: string }>,
  *   intervalMs?: number,
  *   noStreamRetryTicks?: number,
+ *   onRowChange?: (id: string, entry: WatchEntry | null) => unknown,
  * }} options
  * @returns {HubFeed} */
-export function makeHubFeed({ load, aggregate, intervalMs, noStreamRetryTicks }) {
+export function makeHubFeed({ load, aggregate, intervalMs, noStreamRetryTicks, onRowChange }) {
   /** @type {{ rows: HubRowStatus[], errors: HubError[], at: string } | null} */
   let latest = null;
   /** @type {unknown} */
@@ -98,6 +100,12 @@ export function makeHubFeed({ load, aggregate, intervalMs, noStreamRetryTicks })
     ...(noStreamRetryTicks !== undefined ? { noStreamRetryTicks } : {}),
   });
   const offWatcher = watcher.onChange(notify);
+  // The watcher catches a throw but ignores a returned promise: its rejection is caught here.
+  const offRow = onRowChange
+    ? watcher.onChange((id, entry) => {
+        void Promise.resolve(onRowChange(id, entry)).catch(() => {});
+      })
+    : () => {};
   let stopped = false;
   /** @type {() => void} */
   let markStopped = () => {};
@@ -133,6 +141,7 @@ export function makeHubFeed({ load, aggregate, intervalMs, noStreamRetryTicks })
       markStopped();
       watcher.stop();
       offWatcher();
+      offRow();
       listeners.clear();
     },
   };
@@ -156,11 +165,12 @@ export function makeHubStream(feed) {
   });
 }
 
-/** Stop the watcher, end every open stream response, then wait for the server to close.
- * @param {{ server: import("node:http").Server, feed: HubFeed, stream: HubStream }} parts
+/** Stop the watcher and the notifier, end every open stream response, then wait for the server to close.
+ * @param {{ server: import("node:http").Server, feed: HubFeed, stream: HubStream, notifier?: { stop: () => void } }} parts
  * @returns {Promise<void>} */
-export function closeHub({ server, feed, stream }) {
+export function closeHub({ server, feed, stream, notifier }) {
   feed.stop();
+  notifier?.stop();
   stream.closeAll();
   return new Promise((resolve) => {
     server.close(() => {

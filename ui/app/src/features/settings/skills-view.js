@@ -1,6 +1,8 @@
 // The Skills window's rules (the ticks live in plain draft objects these functions create and
 // read. No DOM, no request.
 
+import { SAVE_FAILED } from "../../core/format.js";
+
 /** @typedef {{ name: string, description: string }} Skill */
 /** @typedef {{ workspace: Skill[], builtins: string[], overrides: Record<string, string>, setupDone?: boolean, contexts?: Record<string, string[]> }} SkillsAnswer */
 /** @typedef {{ name: string, model: string | null, skills: string[], core: string[] }} AgentSkills */
@@ -14,7 +16,7 @@
 
 export const NONE_FOUND = "None found.";
 export const SKILLS_LOAD_FAILED = "Couldn't load skills — is the server up to date?";
-export const SKILLS_SAVE_FAILED = "Save failed — restart the UI server (npm start) and try again.";
+export const SKILLS_SAVE_FAILED = SAVE_FAILED;
 export const SAVED_COLOR = "#6c6";
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
@@ -153,7 +155,7 @@ export function saveOutcome(results, agentChanges) {
   if (agentChanges)
     return {
       kind: "saved-agents",
-      text: `✓ Saved ${agentChanges} agent-skill change(s) — restart the framework (npm start) to load them.`,
+      text: `✓ Saved ${agentChanges} agent-skill change(s) — stop and start this project in the hub to load them.`,
       color: SAVED_COLOR,
     };
   return { kind: "close" };

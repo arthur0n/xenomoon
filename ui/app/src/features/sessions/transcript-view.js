@@ -1,13 +1,15 @@
 // The "harvest a transcript" window's rules: the draft, the submit check and request body, the
 // harvest prompt, and the outcome of the POST /api/transcript answer (an error text, or the prompt
 // and the chat message to send).
+import { SAVE_FAILED } from "../../core/format.js";
+
 /** @typedef {{ title: string, building: string, text: string }} Draft */
 /** @typedef {{ ok: true, data: unknown } | { ok: false }} Result */
 /** @typedef {{ type: "user_input", text: string, cid: string }} UserInput */
 /** @typedef {{ kind: "error", error: string } | { kind: "saved", prompt: string, message: UserInput }} Outcome */
 
 export const EMPTY_TEXT = "Paste the transcript text first.";
-export const SAVE_FAILED = "Save failed — restart the UI server (npm start) and try again.";
+export { SAVE_FAILED };
 export const NOT_SAVED = "Could not save the transcript.";
 
 /** @returns {Draft} */

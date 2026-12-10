@@ -3,6 +3,9 @@
 // including the node-run reducer.check.js. (Lives apart from activity-log.js,
 // which pulls in browser-only modules, so the reducer can stay node-runnable.)
 
+/** The error line every Save shows when its request fails (no answer from the project server). */
+export const SAVE_FAILED = "Save failed. Stop and start this project in the hub, then try again.";
+
 /** Tool name -> log "kind" (drives the verb-pill color and the filter chips).
  * @type {Record<string, string>} */
 export const VERB_KIND = {

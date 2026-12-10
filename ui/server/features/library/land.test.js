@@ -342,6 +342,53 @@ test("a landed decision amended, then re-marked internal: land refuses naming it
   assert.deepEqual(files(), {});
 });
 
+test("a now-internal client copy deleted by hand: counted until land, which rebuilds the index without it", () => {
+  const { s, deps, dir } = rig([A]);
+  landClient("7", deps);
+  const file = path.join(dir, "7-records-are-one-file-each.md");
+  writeFileSync(file, `${readFileSync(file, "utf8")}\nAmended.\n`);
+  s.keep = [{ ...A, audience: "internal" }];
+  assert.ok("refused" in landClient("7", deps));
+  rmSync(file);
+  const index = () => readFileSync(path.join(dir, "index.md"), "utf8");
+  assert.match(index(), /Records are one file each/);
+  assert.equal(unlandedCount("7", deps), 1);
+  const r = landClient("7", deps);
+  assert.ok("text" in r, JSON.stringify(r));
+  assert.match(r.text, /index rebuilt: decisions$/);
+  assert.doesNotMatch(index(), /Records are one file each|7-records-are-one-file-each/);
+  assert.deepEqual(s.landed, []);
+  assert.equal(unlandedCount("7", deps), 0);
+});
+
+test("a land with nothing to do on a consistent folder leaves the index bytes and the flow alone", () => {
+  const { s, deps, dir } = rig([A]);
+  landClient("7", deps);
+  const before = readFileSync(path.join(dir, "index.md"));
+  let saves = 0;
+  const counting = (/** @type {string} */ i, /** @type {FlowFn} */ fn) => {
+    const r = deps.writeFlow(i, fn);
+    if ("state" in r) saves++;
+    return r;
+  };
+  const again = landClient("7", { ...deps, writeFlow: counting });
+  assert.ok("text" in again && !("wrote" in again));
+  assert.deepEqual(readFileSync(path.join(dir, "index.md")), before);
+  assert.equal(saves, 0);
+  assert.equal(s.landed?.length, 1);
+});
+
+test("landInternal reconciles a listed internal file deleted by hand: index rebuilt, entry dropped", () => {
+  const projectDir = tmp("internal-gone");
+  const dir = path.join(projectDir, ".claude", "library", "decisions");
+  const deps = internalDeps(projectDir);
+  landInternal("7", /** @type {import("../../../lib/types.js").DesignKeep[]} */ ([C]), deps);
+  rmSync(path.join(dir, "7-the-key-stays-local.md"));
+  assert.match(String(landInternal("7", [], deps)), /index rebuilt: decisions$/);
+  assert.doesNotMatch(readFileSync(path.join(dir, "index.md"), "utf8"), /The key stays local/);
+  assert.equal(landInternal("7", [], deps), null);
+});
+
 test("an old string-only land list is read as hash unknown: an unchanged file gets its hash, a rewrite is refused", () => {
   const { s, deps } = rig([A]);
   landClient("7", deps);

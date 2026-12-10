@@ -16,6 +16,7 @@ import {
 } from "./project-library.js";
 import { checkedWrite } from "./project-write.js";
 import { leftText, undo } from "./project-write.undo.js";
+import { readLibrary, syncIndex } from "./library-io.js";
 import { reindex } from "./record-ops.js";
 import { renderRecord } from "./record-ops.text.js";
 import { RecordRefusal, newJournal, safeRemove, safeWrite } from "./safe-path.js";
@@ -27,7 +28,8 @@ export { landBy };
 /** @typedef {import("../../../lib/types.js").HeldRecord} HeldRecord */
 /** @typedef {import("../../../lib/types.js").LandedEntry} LandedEntry */
 /** `kept`: own files changed after their land whose record left the sources: left in place, still listed.
- * @typedef {{ written: string[], unchanged: string[], removed: string[], kept: string[] }} Landed */
+ * `indexed`: kinds whose index land rebuilt with no record of that kind written or removed.
+ * @typedef {{ written: string[], unchanged: string[], removed: string[], kept: string[], indexed: string[] }} Landed */
 /** One stored record as land writes it; `id` is `kind/slug`.
  * @typedef {{ id: string, kind: string, slug: string, title?: string, description: string,
  *   audience: "client" | "internal", status?: string, tags?: string[],
@@ -165,7 +167,7 @@ function landPlan(root, issue, records, listed, nowInternal) {
   if (foreign.length)
     return { refused: `${foreign[0]} carries the mark of issue ${issue} but was not written by its land: rename or remove it; nothing written` }; // prettier-ignore
   /** @type {Landed} */
-  const plan = { written: [], unchanged: [], removed: [], kept: [] };
+  const plan = { written: [], unchanged: [], removed: [], kept: [], indexed: [] };
   /** @type {Map<string, string>} */
   const texts = new Map();
   /** @type {LandedEntry[]} */
@@ -210,6 +212,22 @@ function planRemovals(own, stored, plan, next) {
   }
 }
 
+/** The id of a land-list entry. @param {LandedEntry} e */
+const entryId = (e) => (typeof e === "string" ? e : e.id);
+
+/** The distinct kinds of `kind/slug` ids. @param {string[]} ids @returns {string[]} */
+const kindsOf = (ids) => [...new Set(ids.map((id) => String(id.split("/")[0])))];
+
+/** Of `kinds`, those whose index under `root` does not match its record files (`syncIndex`, no
+ * write), or is missing beside a record file: what land rebuilds even when no record changes.
+ * @param {string} root @param {string[]} kinds @returns {string[]} */
+function staleIndexes(root, kinds) {
+  return readLibrary(root, { strict: false })
+    .filter((kd) => kinds.includes(kd.kind))
+    .filter((kd) => (kd.hasIndex ? syncIndex(kd, false) : kd.bodies.size > 0))
+    .map((kd) => kd.kind);
+}
+
 /**
  * Write or bring in line the records of one issue under `root`: every record rendered and checked
  * first, then a new or changed record (re)written, an own file no longer in `records` removed, the
@@ -235,14 +253,16 @@ export function landRecords(
     const p = landPlan(root, issue, records, listed, nowInternal);
     if (!p.plan) return { refused: p.refused };
     const { plan, texts, next } = p;
-    if (!plan.written.length && !plan.removed.length) return { landed: plan, listed: next };
+    const changed = kindsOf([...plan.removed, ...plan.written]);
+    const held = kindsOf([...records.map((r) => r.id), ...listed.map(entryId)]);
+    plan.indexed = staleIndexes(root, held).filter((k) => !changed.includes(k));
+    if (!changed.length && !plan.indexed.length) return { landed: plan, listed: next };
     const done = checkedWrite(
       root,
       () => {
         for (const id of plan.removed) safeRemove(root, path.join(root, `${id}.md`));
         for (const id of plan.written) safeWrite(root, path.join(root, `${id}.md`), String(texts.get(id))); // prettier-ignore
-        const kinds = new Set([...plan.removed, ...plan.written].map((id) => id.split("/")[0]));
-        for (const kind of kinds) reindex(root, String(kind));
+        for (const kind of [...changed, ...plan.indexed]) reindex(root, kind);
       },
       check,
       journal,
@@ -258,8 +278,9 @@ export function landRecords(
  * @param {Landed} l @param {string} where @param {string} [what]  the heading's subject */
 export function landedText(l, where, what = "decisions to keep") {
   const lines = [`${what} in ${where}:`];
-  for (const k of /** @type {const} */ (["written", "unchanged", "removed", "kept"]))
-    if (l[k].length) lines.push(`  ${k === "kept" ? "kept (changed after land)" : k}: ${l[k].join(", ")}`); // prettier-ignore
+  const label = { written: "written", unchanged: "unchanged", removed: "removed", kept: "kept (changed after land)", indexed: "index rebuilt" }; // prettier-ignore
+  for (const k of /** @type {const} */ (["written", "unchanged", "removed", "kept", "indexed"]))
+    if (l[k].length) lines.push(`  ${label[k]}: ${l[k].join(", ")}`);
   if (lines.length === 1) lines.push("  none");
   return lines.join("\n");
 }
@@ -344,9 +365,9 @@ function notRecorded(issue, e, journal) {
     : `${head}; the library change was undone: nothing was changed`;
 }
 
-/** Whether the flow of `issue` lists a land under `root` that still has a file there.
- * @param {string} root @param {string} issue @param {LandedEntry[] | undefined} listed */
-const hasOwn = (root, issue, listed) => ownFiles(root, issue, listed ?? []).own.size > 0;
+/** Whether a land list has an entry (a file land wrote, present or not: land reconciles it).
+ * @param {LandedEntry[] | undefined} listed */
+const hasListed = (listed) => (listed ?? []).length > 0;
 
 /** The ids of a flow's internal sources. @param {string} issue */
 const internalIds = (issue) => (/** @type {FlowState} */ f) =>
@@ -368,7 +389,7 @@ export function landClient(issue, deps) {
   const records = storedRecords(tasks, issue, "client") ?? [];
   const changeDir = deps.changeDirFor(Number(issue));
   const root = changeDir && clientLibraryRoot(changeDir);
-  if (!records.length && !(root && hasOwn(root, issue, open.flow?.landed)))
+  if (!records.length && !hasListed(open.flow?.landed))
     return { text: `issue ${issue} has no stored client record (decision to keep or held record): nothing written.` }; // prettier-ignore
   if (!changeDir || !root) return { refused: noChangeDirRefusal(issue, deps) };
   const writeFlow = deps.writeFlow ?? storeWriter;
@@ -377,7 +398,7 @@ export function landClient(issue, deps) {
   const res = landOnFlow(writeFlow, issue, root, pick, "landed", deps.check, internalIds(issue));
   if ("refused" in res) return res;
   const { landed } = res;
-  const changed = landed.written.length + landed.removed.length > 0;
+  const changed = landed.written.length + landed.removed.length + landed.indexed.length > 0;
   const text = landedText(landed, changeDir, `stored records of issue ${issue}`);
   return { text, ...(changed ? { wrote: changeDir } : {}) };
 }
@@ -389,7 +410,8 @@ export function landClient(issue, deps) {
  * amended after land and counts as LANDED; a different file with no known hash counts as not landed.
  * Pending removals count too: each landed file whose record left the client sources (removed from
  * the design, re-marked internal) and that land would remove (`removable`) is one not landed; so is
- * one whose record is now internal, whatever its bytes (land refuses it: `nowInternalText`).
+ * one whose record is now internal, whatever its bytes (land refuses it: `nowInternalText`); so is
+ * a listed entry, not a stored record, whose file is absent (land drops it and rebuilds its index).
  * @param {string} issue @param {LandDeps} deps @returns {number}
  */
 export function unlandedCount(issue, deps) {
@@ -399,14 +421,19 @@ export function unlandedCount(issue, deps) {
   if (!records.length && !listed.length) return 0;
   const changeDir = deps.changeDirFor(Number(issue));
   if (!changeDir) return records.length;
-  const { own } = ownFiles(clientLibraryRoot(changeDir), issue, listed);
+  const root = clientLibraryRoot(changeDir);
+  const { own } = ownFiles(root, issue, listed);
   const stored = new Set(records.map((r) => r.id));
   const internal = new Set((storedRecords(tasks, issue, "internal") ?? []).map((r) => r.id));
   const withdrawn = [...own].filter(
     ([id, f]) => !stored.has(id) && (removable(f) || internal.has(id)),
   ).length;
+  const absent = listed
+    .map(entryId)
+    .filter((id) => !stored.has(id) && !existsSync(path.join(root, `${id}.md`))).length;
   return (
     withdrawn +
+    absent +
     records.filter((r) => {
       const old = own.get(r.id);
       if (old === undefined) return true;
@@ -437,7 +464,7 @@ export function landInternal(
     if (!writeFlow) return no("no task board to record what it wrote");
     /** @param {FlowState} f */
     const pick = (f) =>
-      !records.length && !hasOwn(root, issue, f.landedInternal)
+      !records.length && !hasListed(f.landedInternal)
         ? UNCHANGED
         : (internalLibraryRefusal(projectDir) ?? records);
     const res = landOnFlow(writeFlow, issue, root, pick, "landedInternal", check);

@@ -8,7 +8,7 @@
   color: var(--accent-text);
 }
 .settings-code {
-  background: var(--bg-1, #000);
+  background: var(--bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   padding: 10px 12px;

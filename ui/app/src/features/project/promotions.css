@@ -21,7 +21,7 @@
   opacity: 0.7;
 }
 .promo-name {
-  font-family: var(--mono, monospace);
+  font-family: var(--font-mono);
   font-size: 13px;
 }
 .promo-reason {

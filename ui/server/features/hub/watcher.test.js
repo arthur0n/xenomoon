@@ -2,7 +2,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseEvents } from "./watcher.js";
 import { withDeadline } from "../../core/http/test-deadline.js";
-import { IDLE, fakeProject, rowSource, on, watch, stateOf } from "./watcher-test-support.js";
+import {
+  IDLE,
+  fakeProject,
+  rowSource,
+  on,
+  watch,
+  stateOf,
+  sentTo,
+} from "./watcher-test-support.js";
 
 /** @typedef {import("./watcher.js").WatchRow} WatchRow */
 
@@ -115,27 +123,24 @@ test("404 is kept as no-stream and not asked again every tick", async (t) => {
 
 test("a no-stream row is asked again after noStreamRetryTicks refreshes", async (t) => {
   const p = await fakeProject(t, { mode: "404" });
-  const src = rowSource([on("a", p.port)]);
-  const { w } = watch(t, { rows: src.rows, noStreamRetryTicks: 3 });
-  /** @type {number[]} */
-  const at = [];
-  const firstTwo = withDeadline("two requests", (r) => {
-    const em = { count: 0 };
-    const record = async () => {
-      await p.nextRequest();
-      at.push(src.calls());
-      em.count += 1;
-      if (em.count === 2) r(undefined);
-      else void record();
-    };
-    void record();
-  });
+  const sent = sentTo(t, p.port);
+  // the interval never fires: every refresh after start() is the test's own
+  const rows = rowSource([on("a", p.port)]).rows;
+  const { w, nextChange } = watch(t, { rows, noStreamRetryTicks: 3, intervalMs: 600_000 });
+  const noStream = nextChange();
   await w.start();
-  await firstTwo;
-  assert.deepEqual(
-    at.map((n) => n - (at[0] ?? 0)),
-    [0, 3],
-  );
+  assert.equal(stateOf((await noStream)[1]), "no-stream");
+  assert.equal(sent(), 1);
+  const second = p.nextRequest();
+  /** GETs sent so far, read after each refresh. @type {number[]} */
+  const after = [];
+  for (let i = 0; i < 4; i++) {
+    await w.refresh();
+    after.push(sent());
+  }
+  assert.deepEqual(after, [1, 1, 2, 2]);
+  await second;
+  assert.equal(p.requests.length, 2);
 });
 
 test("never two connections to one row", async (t) => {

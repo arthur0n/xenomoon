@@ -2,6 +2,7 @@
 // on port 0, an editable row source, and a watcher that records every change and stops itself.
 import http from "node:http";
 import { EventEmitter } from "node:events";
+import diagnosticsChannel from "node:diagnostics_channel";
 import { makeWatcher, STREAM_PATH } from "./watcher.js";
 import { withDeadline } from "../../core/http/test-deadline.js";
 
@@ -101,6 +102,25 @@ export function rowSource(initial) {
         em.on("call", on);
       }),
   };
+}
+
+/** Counts the HTTP requests this process creates to 127.0.0.1:`port`. A request is counted inside
+ * the `http.get` call that creates it, so a test reads exactly which refresh sent one, with no
+ * wait on the network.
+ * @param {import("node:test").TestContext} t @param {number} port @returns {() => number} */
+export function sentTo(t, port) {
+  const host = `127.0.0.1:${port}`;
+  let count = 0;
+  /** @param {unknown} msg */
+  const onCreated = (msg) => {
+    const req = /** @type {{ request: import("node:http").ClientRequest }} */ (msg).request;
+    if (req.getHeader("host") === host) count += 1;
+  };
+  diagnosticsChannel.subscribe("http.client.request.created", onCreated);
+  t.after(() => {
+    diagnosticsChannel.unsubscribe("http.client.request.created", onCreated);
+  });
+  return () => count;
 }
 
 /** @param {string} id @param {number} port @returns {WatchRow} */

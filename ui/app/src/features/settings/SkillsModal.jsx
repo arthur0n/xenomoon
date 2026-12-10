@@ -139,7 +139,7 @@ function SkillsBody() {
             />
           </Fragment>
         ) : (
-          session === "loading" && LOADING
+          (session === "loading" || session === "after-setup") && LOADING
         )}
       </div>
       {session === "failed" && (

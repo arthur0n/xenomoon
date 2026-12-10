@@ -41,7 +41,7 @@ void test("a usable answer is stored and returned; null before it", async () => 
   assert.deepEqual(f.calls, ["/api/agents"]);
 });
 
-void test("a rejected, unparsable, non-list or empty answer keeps the stored catalog", async () => {
+void test("a rejected, unparsable or non-list answer is null, an empty one []; both keep the stored catalog", async () => {
   const f = fakeFetch([
     answer([agent("hermes")]),
     () => Promise.reject(new Error("down")),
@@ -52,7 +52,8 @@ void test("a rejected, unparsable, non-list or empty answer keeps the stored cat
   const a = makeAgents({ fetch: f.fetch });
   await a.load();
   const kept = a.api.getState().catalog;
-  for (let i = 0; i < 4; i += 1) assert.equal(await a.load(), null);
+  for (let i = 0; i < 3; i += 1) assert.equal(await a.load(), null);
+  assert.deepEqual(await a.load(), []);
   assert.equal(f.calls.length, 5);
   assert.equal(a.api.getState().catalog, kept);
 });

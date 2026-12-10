@@ -47,6 +47,10 @@ const BUILD_PREFIX = ".build";
  * a claim names a lock that is already gone, or one whose reclaimer is still at work. */
 const LEFTOVER = /^\.build-(old|tmp|dead|cand)-/;
 
+/** What a removal or a write gets when another process removes or writes the same folder at that
+ * moment. Any other code (a permission, a full disk) is a real failure and is thrown. */
+const RACE_CODES = ["ENOTEMPTY", "ENOENT", "EINVAL"];
+
 const OWNER_FILE = "owner.json";
 
 /** @param {string} root */
@@ -262,9 +266,15 @@ function tryAcquire(lockDir, token) {
     fs.renameSync(cand, lockDir);
     return true;
   } catch (err) {
-    fs.rmSync(cand, { recursive: true, force: true });
-    // ENOENT: a lock holder removed this candidate as a leftover; try again
-    if (["ENOTEMPTY", "EEXIST", "ENOENT"].includes(String(errCode(err)))) return false;
+    // A lock holder removes candidates as leftovers (removeLeftovers), also while this one is being
+    // written (ENOENT, or EINVAL from the write) or cleaned up here (the removal below can then fail).
+    try {
+      fs.rmSync(cand, { recursive: true, force: true });
+    } catch (cleanupErr) {
+      // the holder is removing it at this moment; its removal finishes the job
+      if (!RACE_CODES.includes(String(errCode(cleanupErr)))) throw cleanupErr;
+    }
+    if ([...RACE_CODES, "EEXIST"].includes(String(errCode(err)))) return false;
     throw err;
   }
 }
@@ -321,11 +331,20 @@ function releaseLock(lockDir, token) {
   if (readOwner(lockDir)?.token === token) discard(lockDir);
 }
 
-/** Under the lock: remove what a crashed build or lock step left in ui/app/.
+/** Under the lock: remove what a crashed build or lock step left in ui/app/. A candidate can be a
+ * waiter's live one, written while it is removed here: that removal may fail, and the waiter then
+ * removes its own candidate (tryAcquire).
  * @param {string} appDir */
 function removeLeftovers(appDir) {
-  for (const name of fs.readdirSync(appDir))
-    if (LEFTOVER.test(name)) fs.rmSync(path.join(appDir, name), { recursive: true, force: true });
+  for (const name of fs.readdirSync(appDir)) {
+    if (!LEFTOVER.test(name)) continue;
+    try {
+      fs.rmSync(path.join(appDir, name), { recursive: true, force: true });
+    } catch (err) {
+      const candidate = name.startsWith(`${BUILD_PREFIX}-cand-`);
+      if (!candidate || !RACE_CODES.includes(String(errCode(err)))) throw err;
+    }
+  }
 }
 
 /** @typedef {(from: string, to: string) => void} RenameDir */

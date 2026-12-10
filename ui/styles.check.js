@@ -44,7 +44,7 @@ const NOT_READ = "is not read by ui/styles.check.js:";
  * @param {string} text
  * @returns {{ text: string, open: { line: number, what: string, fix: string } | null }}
  */
-function blankCssComments(text) {
+export function blankCssComments(text) {
   let out = "";
   let i = 0;
   while (i < text.length) {
@@ -282,7 +282,7 @@ export function unusedSelectors(sheets, sources, runtime) {
  * @param {string} text
  * @returns {string}
  */
-function stripJsComments(text) {
+export function stripJsComments(text) {
   return jsCode(text, 0, false)[0];
 }
 

@@ -265,9 +265,9 @@
 }
 
 .auto-pill.pulse-pill.found {
-  color: var(--warn-text, #e8b96a);
-  background: color-mix(in oklab, #e8b96a 14%, transparent);
-  border-color: color-mix(in oklab, #e8b96a 45%, transparent);
+  color: var(--amber);
+  background: color-mix(in oklab, var(--amber) 14%, transparent);
+  border-color: color-mix(in oklab, var(--amber) 45%, transparent);
 }
 
 .auto-pill.pulse-pill.found .auto-dot {

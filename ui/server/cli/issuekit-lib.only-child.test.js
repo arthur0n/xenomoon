@@ -2,7 +2,8 @@
 // the parent stop is today's, word for word.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { codeFolder, resolveCodeRepo, verbRepos } from "./issuekit-lib.js";
@@ -58,6 +59,44 @@ test("two children: the parent stop is today's message", () => {
     const file = path.join(root, ".xenomoon", "workspace.json");
     const want = `cwd ${root} is the workspace parent (${file}), not a child repo — cd into one of [acme-api, acme-web] or pass --repo owner/name.`; // prettier-ignore
     assert.throws(() => resolveCodeRepo({}, root), { message: want });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("codeFolder: a linked worktree of the only child is its own code folder; the parent and a notes folder still give the child", () => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "ik-only-wt-")));
+  try {
+    mkdirSync(path.join(root, ".xenomoon"));
+    writeFileSync(path.join(root, ".xenomoon", "workspace.json"), JSON.stringify({ version: 1, repos: [API] })); // prettier-ignore
+    const child = path.join(root, "acme-api");
+    const wt = path.join(root, "acme-api-12");
+    const env = { ...process.env, GIT_CONFIG_NOSYSTEM: "1", HOME: root };
+    for (const args of [
+      ["init", "-q", child],
+      [
+        "-C",
+        child,
+        "-c",
+        "user.name=D",
+        "-c",
+        "user.email=d@example.invalid",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "base",
+      ],
+      ["-C", child, "worktree", "add", "-q", "-b", "fix/12", wt],
+    ])
+      // prettier-ignore
+      assert.equal(spawnSync("git", args, { env }).status, 0, args.join(" "));
+    mkdirSync(path.join(wt, "src"));
+    mkdirSync(path.join(root, "notes"));
+    assert.equal(codeFolder(wt), wt);
+    assert.equal(codeFolder(path.join(wt, "src")), path.join(wt, "src"));
+    assert.equal(codeFolder(root), child);
+    assert.equal(codeFolder(path.join(root, "notes")), child);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

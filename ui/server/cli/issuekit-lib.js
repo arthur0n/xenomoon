@@ -10,6 +10,7 @@ import { readFileSync, writeFileSync, existsSync, realpathSync } from "node:fs";
 import { join, dirname, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { findWorkspace, repoFor, githubSlug, onlyChild, childFolderProblem } from "../../lib/workspace.js"; // prettier-ignore
+import { worktreeChild } from "../../lib/linked-worktrees.js";
 import { resolveGithubContext, issueRefForm, issuesRepoDiffers } from "../../lib/github-context.js"; // prettier-ignore
 import { applyProjectGithubIdentity, assertIdentityCurrent, installedUser } from "../core/gh-token.js"; // prettier-ignore
 
@@ -278,7 +279,9 @@ export function resolveRepo(flags, cwd = process.cwd(), config) {
 
 /** THE folder a code action at `cwd` works in (every verb's code folder comes from here, and
  * `enterCodeFolder` moves into it): the only child (`onlyChild`) when `cwd` is in a workspace with
- * exactly one child repo and in no child (the parent or a notes folder of it), else `cwd` itself.
+ * exactly one child repo and in no child (the parent or a notes folder of it) nor in a registered
+ * linked worktree of one (`worktreeChild`: `issuekit worktree` makes it beside the child), else
+ * `cwd` itself.
  * THROWS on a broken manifest, and when the only child fails `childFolderProblem`: no fallback to
  * the parent or to git's climb. The path returned is the manifest's, never the link's target.
  * @param {string} cwd @returns {string} */
@@ -293,7 +296,7 @@ export function codeFolder(cwd) {
       `workspace manifest ${ws.file} lists one child, "${child.path}" (${child.dir}), and ${problem}. ` +
         `The verb stops: fix that entry's "path" or clone the repo there, or run the verb inside the repo.`,
     );
-  return child.dir;
+  return worktreeChild(ws, cwd) ? cwd : child.dir; // a sibling worktree is its own code folder
 }
 
 // code repo: --repo (as `flagRepos` allows) > workspace child (manifest) > .issuekit.json > current

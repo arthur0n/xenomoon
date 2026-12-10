@@ -12,7 +12,7 @@ import { armPulse, disarmPulse } from "../features/pulse/pulse-store.js";
 import { beatNow, publish, noteHumanActivity } from "../features/pulse/pulse-control.js";
 import { applyTaskOp, pruneDoneTasks } from "../features/tasks/tasks-store.js";
 import { POLICIES, PROJECT_DIR } from "./config.js";
-import { removePending } from "./connection.js";
+import { applyAnswer } from "./connection.js";
 
 /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
 /** @typedef {import("../../lib/types.js").ClientMsg} ClientMsg */
@@ -58,6 +58,11 @@ export function answerTurn(task) {
     (task.preset === "way" || task.preset === "go-live") && task.note
       ? `\n\nSetup: ${task.note}`
       : "";
+  // The owner's answer on a wait card ended the wait (#112 R11c): it names the move to make.
+  const wait =
+    task.wait === true && task.issue != null
+      ? `\n\nThe wait is answered: move #${task.issue} with {op:"flow", issue:${task.issue}, to:${JSON.stringify(task.answer)}}.`
+      : "";
   return {
     type: "user",
     parent_tool_use_id: null,
@@ -67,7 +72,7 @@ export function answerTurn(task) {
         {
           type: "text",
           text:
-            `[User answered question ${task.id} — "${task.title}"]\n\nAnswer: ${task.answer}${setup}\n\n` +
+            `[User answered question ${task.id} — "${task.title}"]\n\nAnswer: ${task.answer}${setup}${wait}\n\n` +
             "Act on this now: relay/apply it and move dependent work. (Already marked done on the board.)",
         },
       ],
@@ -248,15 +253,10 @@ export function handleClientMessage(raw, { log, send, inbox, holder, session }) 
   if (msg.type === "user_input") {
     handleUserInput(msg, { send, inbox, holder, session });
   } else if (msg.type === "reply") {
-    // Removal goes through removePending so a browser reply stamps activity (status endpoint, #60);
-    // an unknown id resolves nothing and changes nothing. Ids restart from 1 after a server
-    // restart, so the reply must also carry the boot of the card it answers: a reply queued on a
-    // card from an earlier boot never resolves a new request under the same id.
-    const entry = holder.pending.get(msg.id);
-    if (entry && typeof msg.boot === "string" && msg.boot === entry.msg.boot) {
-      entry.resolve(msg.payload);
-      removePending(holder, msg.id);
-    }
+    // applyAnswer is the one path that resolves a card from a reply (#132): it checks the boot (ids
+    // restart from 1 after a server restart, #115), resolves the card once through removePending
+    // (activity stamp, #60) and keeps a receipt. Every reply gets exactly one reply_result back.
+    send({ type: "reply_result", ...applyAnswer(holder, msg) });
   } else if (msg.type === "policy") {
     // Echo the policy now in force (the applied value, or the current one for a refused value), so
     // a page that showed its own pick converges to the server's in every order (a queued pick

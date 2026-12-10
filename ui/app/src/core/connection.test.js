@@ -83,13 +83,14 @@ void test("url carries ?resume from the page query, then from the store's sessio
   assert.equal(h.last().url, "ws://h:1/?resume=s%262");
 });
 
-void test("send queues while the socket is down and flushes in order on open", () => {
+void test("send queues while the socket is down and flushes in order once open and greeted", () => {
   const h = harness();
   h.conn.send({ n: 1 });
   h.conn.start();
   h.conn.send({ n: 2 });
   assert.deepEqual(h.last().sent, []);
   h.last().open();
+  h.last().onmessage?.({ data: '{"type":"hello","buildId":null,"boot":"b"}' });
   h.conn.send({ n: 3 });
   assert.deepEqual(h.last().sent, ['{"n":1}', '{"n":2}', '{"n":3}']);
 });

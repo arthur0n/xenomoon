@@ -64,6 +64,39 @@ test("a GraphQL merge run in the framework folder is denied too", () => {
   }
 });
 
+test("a framework PR merge by another door is denied with the message that names the door", () => {
+  for (const cmd of [
+    `cd ${FRAMEWORK_DIR} && gh pr merge 12 --squash`,
+    `cd ${FRAMEWORK_DIR} && gh api -X PUT repos/{owner}/{repo}/pulls/12/merge`,
+  ]) {
+    const r = classifyConsequential(cmd, allowMerges, "main");
+    assert.deepEqual(r.denials, [FRAMEWORK_MERGE_DENY], cmd);
+    assert.match(FRAMEWORK_MERGE_DENY, /only through `issuekit pr merge <PR#>`/);
+  }
+});
+
+test("a framework PR merge through issuekit pr merge is judged as a project merge (#105)", () => {
+  for (const merge of /** @type {const} */ (["allow", "ask"])) {
+    const policy = { ...getActionPolicy(), merge };
+    for (const agent of ["main", "developer"]) {
+      const fw = classifyConsequential(
+        `cd ${FRAMEWORK_DIR} && issuekit pr merge 12`,
+        policy,
+        agent,
+      );
+      const proj = classifyConsequential("issuekit pr merge 12", policy, agent);
+      assert.deepEqual(fw, proj, `${merge} ${agent}`);
+      assert.ok(!fw.denials.includes(FRAMEWORK_MERGE_DENY), `${merge} ${agent}`);
+    }
+  }
+  const pass = classifyConsequential(
+    `cd ${FRAMEWORK_DIR} && issuekit pr merge 12`,
+    allowMerges,
+    "main",
+  );
+  assert.deepEqual(pass, { denials: [], questions: [], kinds: [] });
+});
+
 test("a PR merge in the project is classified by mergeDecision as before", () => {
   for (const merge of /** @type {const} */ (["allow", "ask"])) {
     const policy = { ...getActionPolicy(), merge };

@@ -17,6 +17,7 @@ import { unregisterSession } from "../features/pulse/pulse-control.js";
 import { readTasks } from "../features/tasks/tasks-store.js";
 import { readPromotions } from "../features/promotions/promotions-store.js";
 import { readAutonomous } from "../features/autonomous/autonomous-store.js";
+import { readBuildId } from "./app-build.js";
 
 /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
 /** @typedef {import("../../lib/types.js").Reply} Reply */
@@ -24,7 +25,11 @@ import { readAutonomous } from "../features/autonomous/autonomous-store.js";
 /** @typedef {import("../../lib/types.js").RunningAgentWire} RunningChip */
 /** @typedef {import("./session.js").SessionState} SessionState */
 /** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKUserMessage} SDKUserMessage */
-/** @typedef {{ type: string, resolve: (value: Reply) => void, msg: OutMsg }} PendingEntry */
+/** @typedef {import("../../lib/types.js").ApplyOutcome} ApplyOutcome */
+/** @typedef {import("../../lib/types.js").ReplyResult} ReplyResult */
+/** An open card. `apply` (optional) is its tool's own applier: it gets the owner's reply first and
+ * says whether it took it; without one, a reply that reaches the card is applied (#132).
+ * @typedef {{ type: string, resolve: (value: Reply) => void, msg: OutMsg, apply?: (reply: Reply) => ApplyOutcome }} PendingEntry */
 /** @typedef {Map<number, PendingEntry>} Pending */
 /** @typedef {ReturnType<typeof createInbox>} Inbox */
 /** A swappable browser connection: the live socket (null while detached) plus the queue of
@@ -169,19 +174,113 @@ export function removePending(target, id) {
  * so a browser can tell a card of this run from a card of an earlier run with the same id (#115). */
 export const BOOT = randomUUID();
 
+/** The first message a page gets on every connection, a fresh start or a re-attach (#132): the id
+ * of the app build this server serves (readBuildId; null when there is no built dist) and this
+ * server run's BOOT, so the page can tell that the server now runs other code or another run.
+ * @returns {{ type: "hello", buildId: string | null, boot: string }} */
+export function helloMessage() {
+  return { type: "hello", buildId: readBuildId(), boot: BOOT };
+}
+
 /** @param {(obj: OutMsg) => void} send @param {PendingHolder} target @returns {WaitFor} */
 export function makeWaitFor(send, target) {
   let nextId = 1;
-  return (type, payload) => {
+  return (type, payload, apply) => {
     const id = nextId++;
     // Keep the exact wire message: a client that re-attaches (or fully reloads) after the card
     // was raised gets it replayed (replayPending), so an open approval survives a disconnect.
     const msg = { type, id, ...payload, boot: BOOT };
     send(msg);
     return new Promise((resolve) => {
-      addPending(target, id, { type, resolve, msg });
+      addPending(target, id, apply ? { type, resolve, msg, apply } : { type, resolve, msg });
     });
   };
+}
+
+/** How many answered or ended cards one session keeps a receipt for (#132). A repeat of a reply to
+ * one of them gets its first result back; past this bound the oldest receipt is dropped. */
+export const MAX_RECEIPTS = 100;
+
+/** Why a reply was not applied, as the page shows it (#132). */
+export const NOT_APPLIED = {
+  restarted: "the server restarted: this card is from an earlier run",
+  unknown: "no open card has this id",
+  ended: "the screen ended",
+  answered: "the card was already answered",
+};
+
+/** @typedef {{ boot: unknown, payload: string, ended: boolean, result: ReplyResult }} Receipt */
+/** Receipts per holder (its answered and ended cards, oldest first), beside the holder so no
+ * session type changes. @type {WeakMap<PendingHolder, Map<number, Receipt>>} */
+const receipts = new WeakMap();
+
+/** @param {PendingHolder} holder @param {number} id @param {Receipt} receipt */
+function keepReceipt(holder, id, receipt) {
+  /** @type {Map<number, Receipt>} */
+  const map = receipts.get(holder) ?? new Map();
+  receipts.set(holder, map);
+  map.set(id, receipt);
+  if (map.size > MAX_RECEIPTS) map.delete(/** @type {number} */ (map.keys().next().value));
+}
+
+/** @param {number} id @param {string} reason @returns {ReplyResult} */
+const notApplied = (id, reason) => ({ id, applied: false, reason });
+
+/** The answer to a reply for a card that is no longer open: its receipt's result (an ended card, or
+ * a repeat of the applied reply), "already answered" (another reply), "unknown" (no receipt).
+ * @param {number} id @param {Receipt | undefined} receipt @param {string} said @returns {ReplyResult} */
+function receiptAnswer(id, receipt, said) {
+  if (!receipt) return notApplied(id, NOT_APPLIED.unknown);
+  return receipt.ended || receipt.payload === said
+    ? receipt.result
+    : notApplied(id, NOT_APPLIED.answered);
+}
+
+/** The card's tool's verdict on a reply (a throw is a refusal); a card with no applier takes it.
+ * @param {PendingEntry} entry @param {Reply} payload @returns {ApplyOutcome} */
+function toolOutcome(entry, payload) {
+  try {
+    return entry.apply ? entry.apply(payload) : { applied: true };
+  } catch (err) {
+    return { applied: false, reason: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/** The one way an owner's reply resolves a card (#132). Checks the reply's boot against the card's,
+ * lets the card's tool apply it (PendingEntry.apply), then resolves the card once and keeps its
+ * receipt. A repeat of an applied reply gets the first result back and resolves nothing; a reply to
+ * a card that ended (teardown, endCard) is not applied, "the screen ended". A reply the tool refuses
+ * leaves the card open and is not kept, so a corrected answer can still apply. Synchronous.
+ * @param {PendingHolder} holder the session's open cards
+ * @param {{ id: number, boot: unknown, payload: Reply }} reply the page's reply message
+ * @returns {ReplyResult} `{ id, applied: true }` or `{ id, applied: false, reason }` */
+export function applyAnswer(holder, { id, boot, payload }) {
+  const entry = holder.pending.get(id);
+  const receipt = receipts.get(holder)?.get(id);
+  const cardBoot = entry ? entry.msg.boot : (receipt?.boot ?? BOOT);
+  if (typeof boot !== "string" || boot !== cardBoot) return notApplied(id, NOT_APPLIED.restarted);
+  const said = JSON.stringify(payload ?? null);
+  if (!entry) return receiptAnswer(id, receipt, said);
+  const outcome = toolOutcome(entry, payload);
+  if (!outcome.applied) return notApplied(id, outcome.reason ?? "the answer was refused");
+  entry.resolve(payload);
+  removePending(holder, id);
+  /** @type {ReplyResult} */
+  const result = { id, applied: true };
+  keepReceipt(holder, id, { boot: cardBoot, payload: said, ended: false, result });
+  return result;
+}
+
+/** End an open card without the owner (teardown): resolve it with `value` and keep the receipt
+ * that answers any later reply to it "not applied: the screen ended" (#132).
+ * @param {PendingHolder} holder @param {number} id @param {Reply} value */
+export function endCard(holder, id, value) {
+  const entry = holder.pending.get(id);
+  if (!entry) return;
+  entry.resolve(value);
+  removePending(holder, id);
+  const result = notApplied(id, NOT_APPLIED.ended);
+  keepReceipt(holder, id, { boot: entry.msg.boot ?? BOOT, payload: "", ended: true, result });
 }
 
 /** Decide a detached session's fate. Attached OR actively working → keep alive (cancel any pending
@@ -219,9 +318,8 @@ export function teardown(ls) {
   // detached one keeps receiving beats (its inbox is alive and the turn output buffers for replay).
   if (ls.session.pulseId != null) unregisterSession(ls.session.pulseId);
   ls.inbox.close();
-  for (const [id, { type, resolve }] of ls.pending) {
-    resolve(type === "permission" ? { allow: false } : { cancelled: true });
-    removePending(ls, id);
+  for (const [id, { type }] of ls.pending) {
+    endCard(ls, id, type === "permission" ? { allow: false } : { cancelled: true });
   }
   untrackSession(ls);
   ls.abort.abort();

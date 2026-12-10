@@ -31,7 +31,7 @@ Agents: `developer` writes the code and its test. `tester` runs the checks and j
 
 ## When it is red
 
-- `[code, not built]` Checks red after a slice → fix once. Still red → state Waiting for the owner, with the red check. Count the one fix on the issue.
+- `[code]` Checks red after a slice → the tester marks it red with the tasks tool: `{ op: "flow", issue: <N>, slice: <n>, red: true }`. Fix once. The second red of the slice moves the issue to Waiting for the owner and opens his card with the red slice (`RED_LIMIT`, `markSliceRed` in `ui/server/features/tasks/design-record.js`). The reds count per slice, apart from the fix rounds.
 
 ## Report
 

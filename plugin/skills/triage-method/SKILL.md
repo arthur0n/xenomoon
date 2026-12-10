@@ -19,38 +19,21 @@ Investigation discipline (falsify, cite, git archaeology, confidence) lives in
 A few minutes, no deep reading of the code.
 
 1. Read the body and the comments.
-2. Search open **and closed** issues for the same symptom (`issuekit search`). A closed one whose
-   symptom is back is a **regression**: say so, with its number.
-3. Real and understandable? If not, say **exactly** what is missing, never "needs more info".
-4. The kind: broken against how it works today, or how it should behave. A note that mixes both
-   is two things: say so.
-5. Does it fit one issue? The unit is what one session can **close** end to end. Do not atomize
+2. Does it fit one issue? The unit is what one session can **close** end to end. Do not atomize
    into one issue per concern; do not bundle more than a session can finish. Coupled work rides
    together (a shared fix and its call sites). Bigger → propose the split.
 
 Write it with `issuekit record <N> --kind screening --from-file <json|->`. Fields: `duplicate`
-(yes|no), `searched`, `kind` (bug|behaviour), `fitsOneIssue` (yes|no), `missing` (optional). A second
-run replaces the one Screening comment. Screening writes no labels.
+(yes|no), `searched`, `kind` (bug|behaviour), `fitsOneIssue` (yes|no), `missing` (optional).
+Screening writes no labels.
 
 ## Triage — the deep form
 
-1. **Read it fully.** Body and comments first: earlier steps leave findings there.
-2. **Records before code** (`library-first`), then the graph, raw search last.
-3. **Already built?** Search by what it does, not by the words of the request. Say where you
-   looked.
-4. **Symptom or cause?** If the issue patches a symptom of a deeper problem, name the deeper
+1. **Symptom or cause?** If the issue patches a symptom of a deeper problem, name the deeper
    problem: _would this issue exist if X worked as intended?_
-5. **For a bug, the report** — try to reproduce it and answer one of `confirmed` (with the code
+2. **For a bug, the report** — try to reproduce it and answer one of `confirmed` (with the code
    path), `failed`, `not enough detail` (with the exact missing facts). This is about the report;
    the cause is separate.
-6. **For a bug, the cause** — try to disprove it per `code-investigation`: if the known-good code
-   has the same pattern, the cause is wrong. A regression → git log and blame: did the commit
-   introduce the bug or only expose it?
-7. **Product questions.** What the project already decided wins over what the code does; a
-   conflict between the two is a product question. Write each with its options, each option
-   checked against the code. You ask the owner nothing: a question for him is an output.
-8. Cite only `path:line` you opened. Quote errors word for word. Keep "read" apart from "ran".
-9. Stop at the facts and the cause. No patch, no plan.
 
 ### Severity rubric (for the `sev:*` label)
 
@@ -77,9 +60,6 @@ values; the tool builds the comment. **Omit any field you have nothing for.**
   its path in the comment. Never type the `evidence` field.
 
 A field over its limit is refused: the refusal names the field and the limit. Shorten it.
-
-A second visit from Direction runs the same command and replaces the one Triage comment: give the
-full current facts.
 
 **Language: the project's.** Where the project's own instructions state a language for its
 tracker, write the field values in it; otherwise English. The tool writes the heading and the field

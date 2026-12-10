@@ -1,0 +1,132 @@
+// `pr merge` asks the one merge decision (#105, #99; ui/lib/merge-decision.js) before it merges:
+// the issue's "How far" AND a Codex PR review receipt for the PR's current head SHA. An allow
+// merges pinned with `--match-head-commit <reviewed sha>`; a deny prints the STOP and sends no
+// merge. gh is a fake on PATH that logs its argv; nothing reaches a real remote.
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"; // prettier-ignore
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { formatReviewReceipt } from "../../lib/merge-decision.js";
+import { frameworkRepo } from "../../lib/framework-remote.js";
+import { FRAMEWORK_DIR } from "./issuekit-framework.js";
+import { prMergeDecision } from "./issuekit-plumb.js";
+
+const CLI = fileURLToPath(new URL("./issuekit.js", import.meta.url));
+const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-merge-")));
+const BIN = path.join(ROOT, "bin");
+const LOG = path.join(ROOT, "gh.log");
+const REPO = "acme-co/acme-api";
+const HEAD = "a".repeat(40);
+const OLD = "b".repeat(40);
+after(() => {
+  rmSync(ROOT, { recursive: true, force: true });
+});
+mkdirSync(BIN);
+writeFileSync(
+  path.join(BIN, "gh"),
+  `#!/bin/sh\necho "$*" >> "${LOG}"\ncase "$1 $2" in\n` +
+    `  "pr view") printf '%s\\n' "$IK_PR" ;;\n` +
+    `  "issue view") printf '{"title":"Add thing","body":"%s"}\\n' "$IK_BODY" ;;\n  *) echo '{}' ;;\nesac\n`,
+);
+chmodSync(path.join(BIN, "gh"), 0o755);
+
+/** A receipt comment for `sha`. @param {string} sha @param {number} [p1] */
+const receipt = (sha, p1 = 0) => ({
+  body: formatReviewReceipt({ sha, verdict: p1 ? "fix" : "pass", counts: { p0: 0, p1, p2: 1, p3: 0 } }), // prettier-ignore
+});
+/** The PR the fake gh answers. @param {{ body: string }[]} comments @param {string} [base] */
+const pr = (comments, base = "main") =>
+  JSON.stringify({ title: "Add thing (#5)", body: "Refs #5", baseRefName: base, headRefOid: HEAD, comments }); // prettier-ignore
+
+/** A project with this way of working. @param {string} name @param {object} waysOfWorking */
+function project(name, waysOfWorking) {
+  const dir = path.join(ROOT, name);
+  mkdirSync(path.join(dir, ".xenomoon"), { recursive: true });
+  const github = { user: "acme-bot", commitEmail: "dev@example.invalid" };
+  writeFileSync(path.join(dir, ".xenomoon", "settings.json"), JSON.stringify({ github, waysOfWorking })); // prettier-ignore
+  return dir;
+}
+const MAIN = project("main", { way: "pr-into-main", main: "main", goLive: "none" });
+const DEV = project("dev", { way: "pr-into-develop", main: "main", develop: "develop", goLive: "none" }); // prettier-ignore
+
+/** Run `issuekit pr merge 7` in `cwd`; its exit code, output and the gh argv it logged.
+ * @param {string} cwd @param {{ pr: string, body: string, repo?: string }} fake */
+function merge(cwd, fake) {
+  rmSync(LOG, { force: true });
+  const env = { ...process.env, PATH: `${BIN}${path.delimiter}${process.env.PATH}`, XENOMOON_GH_IDENTITY: "acme-bot", IK_PR: fake.pr, IK_BODY: fake.body }; // prettier-ignore
+  const r = spawnSync(process.execPath, [CLI, "pr", "merge", "7", "--repo", fake.repo ?? REPO], { cwd, env, encoding: "utf8" }); // prettier-ignore
+  return { status: r.status, out: r.stdout, err: r.stderr, gh: existsSync(LOG) ? readFileSync(LOG, "utf8") : "" }; // prettier-ignore
+}
+/** A refusal: exit 1, the STOP naming `reason`, and no merge sent. @param {ReturnType<typeof merge>} r @param {RegExp} reason */
+function refused(r, reason) {
+  assert.equal(r.status, 1, r.out);
+  assert.match(r.err, /^STOP ✗ — 1 blocker\(s\); not merged:\n {2}• /);
+  assert.match(r.err, reason);
+  assert.doesNotMatch(r.gh, /^pr merge/m);
+}
+
+test("pr merge: How far allows and a passing receipt is on the head commit → merges pinned to that commit", () => {
+  const r = merge(MAIN, { pr: pr([receipt(HEAD)]), body: "How far: merged" });
+  assert.equal(r.status, 0, r.err);
+  assert.match(r.gh, /^pr view 7 -R acme-co\/acme-api --json title,body,baseRefName,headRefOid,comments$/m); // prettier-ignore
+  assert.match(r.gh, new RegExp(`^pr merge 7 -R acme-co/acme-api --squash --delete-branch --match-head-commit ${HEAD}$`, "m")); // prettier-ignore
+  assert.match(r.out, /merged ✓ PR #7/);
+});
+
+test("pr merge: no receipt, a receipt of an older commit, or a P1 finding → refused, nothing merged", () => {
+  refused(merge(MAIN, { pr: pr([]), body: "How far: merged" }), /No Codex PR review receipt/);
+  refused(merge(MAIN, { pr: pr([receipt(OLD)]), body: "How far: merged" }), /for another commit, not the PR's head aaaaaaaaaaaa/); // prettier-ignore
+  refused(merge(MAIN, { pr: pr([receipt(HEAD, 1)]), body: "How far: merged" }), /found P0 0 · P1 1\. The issue goes back to Fix/); // prettier-ignore
+});
+
+test("pr merge: How far short of the merge refuses even with a passing receipt; the reason names the issue", () => {
+  const r = merge(MAIN, { pr: pr([receipt(HEAD)]), body: "How far: pull request opened" });
+  refused(r, /• #5: The issue has "How far: pull request opened", which stops before this merge/);
+});
+
+test("pr merge, the develop → main pull request under pr-into-develop is move merge-main: merged refuses, merged to main merges", () => {
+  const no = merge(DEV, { pr: pr([receipt(HEAD)]), body: "How far: merged" });
+  refused(no, /#5: The issue has "How far: merged", which stops before this merge/);
+  const yes = merge(DEV, { pr: pr([receipt(HEAD)]), body: "How far: merged to main" });
+  assert.equal(yes.status, 0, yes.err);
+  assert.match(yes.gh, new RegExp(`^pr merge 7 -R acme-co/acme-api --squash --delete-branch --match-head-commit ${HEAD}$`, "m")); // prettier-ignore
+  // A feature pull request into develop is a plain merge: merged is enough.
+  const feature = merge(DEV, { pr: pr([receipt(HEAD)], "develop"), body: "How far: merged" });
+  assert.equal(feature.status, 0, feature.err);
+});
+
+const FW = frameworkRepo(FRAMEWORK_DIR);
+test(
+  "pr merge of a framework PR: the issue is read on the framework repo and judged on the full stop list, not the project's route",
+  { skip: FW ? false : "this checkout has no framework remote" },
+  () => {
+    const fw = /** @type {string} */ (FW);
+    // Under push-to-main a merge is not on the project's route, so a project PR is refused there…
+    const push = project("push", { way: "push-to-main", main: "main", goLive: "none" });
+    refused(merge(push, { pr: pr([receipt(HEAD)]), body: "How far: merged" }), /stops before this merge/); // prettier-ignore
+    // …while the framework PR, run from the same folder, follows its framework issue's How far.
+    const r = merge(push, { pr: pr([receipt(HEAD)]), body: "How far: merged", repo: fw });
+    assert.equal(r.status, 0, r.err);
+    assert.ok(r.gh.includes(`issue view 5 -R ${fw} --json body`), r.gh);
+    assert.ok(r.gh.includes(`pr merge 7 -R ${fw} --squash --delete-branch --match-head-commit ${HEAD}`), r.gh); // prettier-ignore
+    // The same decision refuses a framework PR with no review.
+    refused(merge(push, { pr: pr([]), body: "How far: merged", repo: fw }), /No Codex PR review receipt/); // prettier-ignore
+  },
+);
+
+test("prMergeDecision: no cited issue and an unreadable issue deny; every issue must allow; the allow carries the head SHA", () => {
+  const base = { headSha: HEAD, comments: [receipt(HEAD).body], ways: null, move: /** @type {const} */ ("merge") }; // prettier-ignore
+  /** @param {string} num @param {import("./how-far.js").HowFar} howFar @param {boolean} [readable] */
+  const issue = (num, howFar, readable = true) => ({ num, readable, howFar });
+  const none = prMergeDecision({ ...base, issues: [] });
+  assert.deepEqual([none.allow, none.allow ? "" : none.code], [false, "how-far"]);
+  assert.match(none.reason, /^The issue has no "How far" line/);
+  const unread = prMergeDecision({ ...base, issues: [issue("4", "merged", false)] });
+  assert.match(unread.reason, /^#4: The issue's "How far" line cannot be read/);
+  const second = prMergeDecision({ ...base, issues: [issue("1", "merged"), issue("2", "push")] });
+  assert.match(second.reason, /^#2: The issue has "How far: push"/);
+  assert.deepEqual(prMergeDecision({ ...base, issues: [issue("1", "merged"), issue("2", "live")] }), { allow: true, sha: HEAD, reason: "" }); // prettier-ignore
+});

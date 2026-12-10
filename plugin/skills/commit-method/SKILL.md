@@ -12,15 +12,11 @@ two disagree on route or stops, the checklist decides.
 
 Three things own this stage, and none replaces the others:
 
-- **`issuekit commit <N> -m "…"` does it** — asks the gate, commits, then stamps the labels in the
-  same call. It adds a missing `(#N)` to the subject and gives the gate the issue directly, so the
-  message may have several lines, quotes or `;`. Bookkeeping that lives in a separate step is bookkeeping that gets skipped.
+- **`issuekit commit <N> -m "…"` does it** — Bookkeeping that lives in a separate step is bookkeeping that gets skipped.
   As everywhere, `issuekit` means **the shipped path your prompt names** — a bare one on PATH may be
   an older copy with no `commit` verb at all.
 - **The commit gate judges it** — deterministically, for every commit. A typed `git commit`, in any
   shape (also inside `sh -c`), is refused with "use `issuekit commit <N> …`". Only `issuekit commit` commits.
-  It makes up to three commits: code (your subject), tests (`test: …`), docs or chore (`docs:` or
-  `chore:`). A kind with no files is skipped. It is a guideline, not a content check.
 - **This skill is the method** — when a commit is earned, what belongs in it, what to do when it is
   refused.
 
@@ -32,24 +28,16 @@ is recording it.
 Commit when QA and review passed and both verdicts recorded the SHA you are committing on. You do
 not re-run them: the gate re-checks them, at the moment the commit runs, from the issue itself.
 
-HEAD does not move during Build and Fix, so the gate also compares the content. The hook compares the
-fingerprint of the working tree (`issuekit fingerprint`) with the `qa-content:` and `review-content:`
-marks of the two pass comments. Different → the hook denies the commit, cancels the pass and moves
-the issue to Fix. Equal but something is not staged → the hook asks the human, because the commit
-would not record what the pass saw.
-
-Stage everything first, then give the commit in a command of its own. The hook compares when the
-command is given, not at the end of it; what a project's own pre-commit hooks change is not compared.
+HEAD does not move during Build and Fix, so the gate also compares the content.
 
 In a terminal session, the owner's word before the commit. In a project session, none.
 
-**Do not pre-judge the gate by reading labels.** A label is a cache of a verdict; the verdict is the
+A label is a cache of a verdict; the verdict is the
 comment. Ask the tool and read what it says.
 
 ## 2. What the commit contains
 
-**The issue's fix, and nothing else.** Check `git status --porcelain` before you stage: an unrelated
-file in the tree means stop and say so, not stage it anyway. A commit that carries someone else's
+**The issue's fix, and nothing else.** A commit that carries someone else's
 work cannot be reverted as a unit, and the next reader will not know which change broke what.
 
 **The message threads the commit to its issue:**
@@ -62,7 +50,7 @@ work cannot be reverted as a unit, and the next reader will not know which chang
 Verified: <the project's gates> · regression test <name> · QA pass · review pass.
 ```
 
-**`(#N)` in the subject, never `Closes #N`.** In a project whose issues live in another repo (`github.issuesRepo`) the reference is `(issue N)`, and a `(#N)` subject is not accepted: `plugin/docs/process/project-github.md`. Only the first line counts; a reference in the body does not. The reference is what the gate reads and what the label stamp keys
+**`(#N)` in the subject, never `Closes #N`.** The reference is what the gate reads and what the label stamp keys
 on. `Closes` hands closing to GitHub's merge; only the Proof step closes an issue.
 
 Follow the project's own message convention where it has one (`CLAUDE.md`); the issue-reference rule is the
@@ -81,8 +69,7 @@ The refusal names the failing condition. Route on it rather than working around 
   with what you found (which labels and verdicts exist, which do not). Do not retry the commit until
   they have answered.
 
-**Every refusal ends one of two ways: you go to the step it names, or you stop and hand it
-to the human. There is no third way.** Not rephrasing the command, not staging differently, not
+Not rephrasing the command, not staging differently, not
 committing without the reference so the gate stops matching. A gate you talked your way past
 protects nothing, and the next person cannot tell it was bypassed.
 
@@ -92,8 +79,7 @@ someone signed, findable later. Reach for it when the human has told you to; not
 
 ## 4. The Commit step does not publish
 
-Publishing is the Publish step's: `senior-analyst` running `push-method`, never the author. Never
-commit while a builder works on the same tree.
+Publishing is the Publish step's: `senior-analyst` running `push-method`, never the author.
 
 ## 5. The design doc is not part of the path of an issue
 

@@ -174,6 +174,40 @@ export function approve(flow, design, answer, now) {
  * @param {FlowState} flow @param {number} n @returns {DesignResult}
  */
 export function markSlice(flow, n) {
+  return changeSlice(flow, n, (s) => ({ ...s, done: true }));
+}
+
+/** The reds a slice may take in Build: this many (the second) moves the issue to Waiting for the
+ * owner with its wait card (#83). The one fix allowed after a red is the first red. */
+export const RED_LIMIT = 2;
+
+/**
+ * Marks slice `n` red: its Build failed its checks (#83). Counts `reds` on the slice, its own
+ * counter apart from the fix rounds; `done` is untouched, and a later finished mark keeps the
+ * count (a history of the slice). Same refusals as markSlice.
+ * @param {FlowState} flow @param {number} n @returns {DesignResult}
+ */
+export function markSliceRed(flow, n) {
+  return changeSlice(flow, n, (s) => ({ ...s, reds: (s.reds ?? 0) + 1 }));
+}
+
+/** The reds counted on slice `n` (0 when none or no such slice).
+ * @param {FlowState} flow @param {number} n @returns {number} */
+export function sliceReds(flow, n) {
+  return flow.design?.slices.find((s) => s.n === n)?.reds ?? 0;
+}
+
+/** Slice `n` named for a reply or the owner: its number and title.
+ * @param {FlowState} flow @param {number} n @returns {string} */
+export function sliceName(flow, n) {
+  const s = flow.design?.slices.find((x) => x.n === n);
+  return s ? `slice ${n} "${s.title}"` : `slice ${n}`;
+}
+
+/** Slice `n` changed by `fn`, at Build only, on an approved Design, for an existing slice.
+ * @param {FlowState} flow @param {number} n @param {(s: DesignSlice) => DesignSlice} fn
+ * @returns {DesignResult} */
+function changeSlice(flow, n, fn) {
   if (flow.at !== "build")
     return {
       error: `slice refused: #${flow.issue} is at "${flow.at}", not "build". Slices are ticked off only during Build.`,
@@ -187,7 +221,7 @@ export function markSlice(flow, n) {
     return {
       error: `slice refused: there is no slice ${n}. Use one of the slice numbers: ${numbers(slices)}.`,
     };
-  const next = slices.map((s) => (s.n === n ? { ...s, done: true } : s));
+  const next = slices.map((s) => (s.n === n ? fn(s) : s));
   return { state: { ...flow, design: { ...flow.design, slices: next } } };
 }
 

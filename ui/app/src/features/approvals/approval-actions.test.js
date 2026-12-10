@@ -27,7 +27,7 @@ function at(store, i = 0) {
   return a;
 }
 
-void test("answerApproval sends the reply with id and boot, then settles the card", () => {
+void test("answerApproval sends the reply with id and boot, then marks the card sending", () => {
   const { store, send, sent } = setup();
   assert.equal(answerApproval({ store, send }, at(store), { allow: true }, "Allowed"), true);
   assert.deepEqual(sent, [
@@ -36,7 +36,8 @@ void test("answerApproval sends the reply with id and boot, then settles the car
       settledAtSend: undefined,
     },
   ]);
-  assert.deepEqual(at(store).settled, { note: "Allowed" });
+  assert.equal(at(store).settled, undefined);
+  assert.deepEqual(at(store).sending, { payload: { allow: true }, note: "Allowed" });
 });
 
 void test("a second answer to the same card sends nothing and changes nothing", () => {
@@ -47,7 +48,7 @@ void test("a second answer to the same card sends nothing and changes nothing", 
   assert.equal(answerApproval({ store, send }, a, { allow: true }, "Allowed"), false);
   assert.equal(sent.length, 1);
   assert.equal(store.getState(), after);
-  assert.deepEqual(at(store).settled, { note: "Denied", denied: true });
+  assert.deepEqual(at(store).sending, { payload: { allow: false }, note: "Denied", denied: true });
 });
 
 void test("a card without boot replies with boot ''", () => {
@@ -59,6 +60,7 @@ void test("a card without boot replies with boot ''", () => {
 void test("a replay after a settle reopens the card, and answering it sends again", () => {
   const { store, send, sent } = setup();
   answerApproval({ store, send }, at(store), { allow: true }, "Allowed");
+  store.dispatch({ type: "reply_result", id: 1, applied: true });
   store.dispatch(/** @type {ServerMsg} */ (card));
   const reopened = pendingApprovals(store.getState().approvals);
   assert.deepEqual(
@@ -67,5 +69,6 @@ void test("a replay after a settle reopens the card, and answering it sends agai
   );
   assert.equal(answerApproval({ store, send }, at(store, 1), { allow: true }, "Allowed"), true);
   assert.equal(sent.length, 2);
+  store.dispatch({ type: "reply_result", id: 1, applied: true });
   assert.deepEqual(pendingApprovals(store.getState().approvals), []);
 });

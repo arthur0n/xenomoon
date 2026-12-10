@@ -4,17 +4,18 @@
 // Start and stop are offered only when ui/server/features/hub/lifecycle.js would not always refuse them.
 
 import { isPort } from "../../../../lib/port.js";
+import { stuckLabel } from "../../core/format.js";
 
 /** A row as the hub sends it: the HubRow (ui/server/features/hub/rows.js:23-31) plus the probe result
  * (ui/server/features/hub/status.js:9-11: state on|held|off|unbound|unknown, status, reason, conflict)
  * plus `watch: "no-stream"` (server.js:19-20, set in withEntry server.js:54-59). `status` is the project
- * status payload (ui/server/core/http/status.js:15-17: state idle|working|waiting, lastLine, sessions, at).
+ * status payload (ui/server/core/http/status.js:16-19: state idle|working|stuck|waiting, lastLine, sessions, at, since).
  * @typedef {import("../../../../server/features/hub/server.js").HubViewRow} HubViewRow */
 /** @typedef {import("../../../../server/features/hub/server.js").HubView} HubView */
 
 /**
  * `on-no-status`: the row is on but carries no readable project status (not heard yet).
- * @typedef {"needs-you" | "working" | "idle" | "on-no-status" | "no-stream" | "held" | "unknown" | "unbound" | "off"} ScreenState
+ * @typedef {"needs-you" | "stuck" | "working" | "idle" | "on-no-status" | "no-stream" | "held" | "unknown" | "unbound" | "off"} ScreenState
  */
 /** `waiting` (the project's lastLine) is present only on "needs-you".
  * @typedef {{ state: ScreenState, label: string, waiting?: string }} RowScreen */
@@ -26,6 +27,7 @@ import { isPort } from "../../../../lib/port.js";
 /** @type {Record<ScreenState, string>} */
 export const LABELS = {
   "needs-you": "needs you",
+  stuck: "stuck",
   working: "working",
   idle: "idle",
   "on-no-status": "on, no status yet",
@@ -40,6 +42,7 @@ export const LABELS = {
  * @type {Record<ScreenState, number>} */
 const RANK = {
   "needs-you": 0,
+  stuck: 1,
   working: 1,
   idle: 2,
   "on-no-status": 3,
@@ -51,7 +54,7 @@ const RANK = {
 };
 
 /** Screen states of a running server of this project (stop applies). */
-const ON_STATES = new Set(["needs-you", "working", "idle", "on-no-status", "no-stream"]);
+const ON_STATES = new Set(["needs-you", "stuck", "working", "idle", "on-no-status", "no-stream"]);
 
 /** @param {HubViewRow} row @returns {ScreenState} */
 function stateOf(row) {
@@ -59,7 +62,7 @@ function stateOf(row) {
   if (row.watch === "no-stream") return "no-stream";
   const project = row.status?.state;
   if (project === "waiting") return "needs-you";
-  if (project === "working" || project === "idle") return project;
+  if (project === "stuck" || project === "working" || project === "idle") return project;
   return "on-no-status";
 }
 
@@ -67,7 +70,8 @@ function stateOf(row) {
  * @param {HubViewRow} row @returns {RowScreen} */
 export function screenOf(row) {
   const state = stateOf(row);
-  const screen = { state, label: LABELS[state] };
+  const label = state === "stuck" ? stuckLabel(row.status?.since) : LABELS[state];
+  const screen = { state, label };
   return state === "needs-you" ? { ...screen, waiting: row.status?.lastLine ?? "" } : screen;
 }
 

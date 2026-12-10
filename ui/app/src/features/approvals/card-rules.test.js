@@ -11,6 +11,7 @@ import {
   formInitial,
   formMissing,
   formValues,
+  isWaitCard,
   miniText,
   optionLabel,
   permissionView,
@@ -346,4 +347,26 @@ void test("board card: options keep their meaning; a plain string has none", () 
     { label: "B", meaning: "means B" },
     { label: "C", meaning: "" },
   ]);
+});
+
+void test("wait card: one page rule (a question marked wait); no preset, a free question or a todo is none", () => {
+  assert.equal(isWaitCard(q({ wait: true, issue: 84 })), true);
+  assert.equal(isWaitCard(q({ issue: 84 })), false);
+  assert.equal(isWaitCard(q({ kind: undefined, wait: true })), false);
+});
+
+void test("board tail: an open wait card draws (live, and again after a reload) though it has no preset; answered, it is gone", () => {
+  const wait = q({ id: "w", wait: true, issue: 84, options: ["build", "design"] });
+  const tasks = [flow("f1"), flow("f2"), q({ id: "b", issue: 84 }), wait];
+  assert.deepEqual(
+    boardAskTail(tasks, []).map((t) => t.id),
+    ["w"],
+  );
+  const typed = { ...wait, ownWords: "not sure yet" };
+  assert.deepEqual(
+    boardAskTail([typed], []).map((t) => t.id),
+    ["w"],
+  );
+  const answered = { ...wait, status: /** @type {const} */ ("done"), answer: "build" };
+  assert.deepEqual(boardAskTail([answered], []), []);
 });

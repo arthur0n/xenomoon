@@ -2,6 +2,9 @@
 // (served at / by each project server), built into ui/app/dist/ (git-ignored) with relative URLs.
 // Both pages get the font links (src/core/fonts.js) at build time; the hub also gets the XenomoonForge
 // tokens (the :root block of ui/agent-ui.css), the project page imports the whole stylesheet.
+// The bundle carries the build id (#132) as the compile-time constant __XENOMOON_BUILD_ID__: the id
+// ui/server/core/app-build.js computes and hands over in XENOMOON_BUILD_ID, or null for a build
+// started another way (npm run build:hub).
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,6 +46,8 @@ export default defineConfig({
   root: ROOT,
   base: "./",
   plugins: [react(), xenomoonIdentity()],
+  // A string value is pasted in as code (vite dist/node/chunks/node.js handleDefineValue), so it is quoted.
+  define: { __XENOMOON_BUILD_ID__: JSON.stringify(process.env.XENOMOON_BUILD_ID ?? null) },
   build: {
     outDir: "dist",
     emptyOutDir: true,

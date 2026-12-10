@@ -64,10 +64,11 @@ export async function emitContextUsage(q, send) {
 /** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKMessage} SDKMessage */
 /** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKUserMessage} SDKUserMessage */
 /** @typedef {{ agentByTool: Map<string, string>, bgSpawns: Set<string>, bgBoard: Map<string, string>, runningByTask: Map<string, RunningChip>, send: (obj: OutMsg) => void }} TrackDeps */
-/** @typedef {{ send: (obj: OutMsg) => void, trackMessage: (m: SDKMessage, deps: TrackDeps) => void, trackDeps: TrackDeps, busy: { value: boolean }, sid: { value: string | null }, overload: { value: boolean }, onSessionId?: (id: string) => void, onBusyChange?: () => void, activity: Activity }} StreamDeps */
+/** @typedef {{ send: (obj: OutMsg) => void, trackMessage: (m: SDKMessage, deps: TrackDeps) => void, trackDeps: TrackDeps, busy: { value: boolean }, sid: { value: string | null }, overload: { value: boolean }, onSessionId?: (id: string) => void, onBusyChange?: () => void, onTurnEnd?: (result: SDKMessage) => void, activity: Activity }} StreamDeps */
 /** The status-endpoint activity fields and the chat window streamQuery keeps current (a
- * LiveSession satisfies it).
- * @typedef {{ lastLine: string, runningAgents: number, activitySeq: number, chat: import("./chat-window.js").ChatWindow }} Activity */
+ * LiveSession satisfies it). `lastMessageAt`: wall-clock ms of the session's last message of any
+ * kind, main turn or sub-agent (#130); in memory only, unset until the first message.
+ * @typedef {{ lastLine: string, runningAgents: number, activitySeq: number, lastMessageAt?: number, chat: import("./chat-window.js").ChatWindow }} Activity */
 
 const RETRY_DELAY_MS = 5 * 60 * 1000; // 5 min between API-529 retries
 const MAX_529_RETRIES = 3; // cap so a sustained outage can't loop forever
@@ -157,9 +158,21 @@ export function lastTextLine(message, max = 200) {
  * @param {StreamDeps} deps */
 async function streamQuery(
   q,
-  { send, trackMessage, trackDeps, busy, sid, overload, onSessionId, onBusyChange, activity },
+  {
+    send,
+    trackMessage,
+    trackDeps,
+    busy,
+    sid,
+    overload,
+    onSessionId,
+    onBusyChange,
+    onTurnEnd,
+    activity,
+  },
 ) {
   for await (const message of q) {
+    activity.lastMessageAt = Date.now(); // any message resets the stuck clock (#130)
     const sessionId = /** @type {{ session_id?: string }} */ (message).session_id;
     if (sessionId) {
       sid.value = sessionId; // live id so a 529 retry can resume this session
@@ -190,6 +203,7 @@ async function streamQuery(
       busy.value = false;
       onBusyChange?.();
       void emitContextUsage(q, send);
+      onTurnEnd?.(message); // the turn-end nudge decision (turn-end.js, #112)
     }
   }
 }
@@ -212,6 +226,7 @@ async function streamQuery(
  *   resumeId: string | null,
  *   onSessionId?: (id: string) => void,
  *   onBusyChange?: () => void,
+ *   onTurnEnd?: (result: SDKMessage) => void,
  *   activity: Activity,
  * }} deps */
 export async function runWithRetry({
@@ -226,6 +241,7 @@ export async function runWithRetry({
   resumeId,
   onSessionId,
   onBusyChange,
+  onTurnEnd,
   activity,
 }) {
   const sid = { value: resumeId };
@@ -244,6 +260,7 @@ export async function runWithRetry({
         overload,
         onSessionId,
         onBusyChange,
+        onTurnEnd,
         activity,
       });
     } catch (err) {

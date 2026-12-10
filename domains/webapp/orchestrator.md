@@ -15,9 +15,11 @@ when-used · cost) is in `docs/ROSTER.md` at the framework root.
 
 - **A framework defect** (a hook, a gate, the server, a CORE skill) is not worked around in the
   project and is not committed on the install's `main`. Fix it on a branch with
-  `issuekit framework-fix start <slug>`, then publish it with
+  `issuekit framework-fix start <issue> [<slug>]` (the framework issue number), then publish it with
   `issuekit framework-fix submit --files <paths> -m "<message>" --title "<title>" --body "<body>"`
-  (paths relative to the install root), which opens the PR. You never merge that PR.
+  (paths relative to the install root), which opens the PR citing the issue. The PR merges only
+  through `issuekit pr merge <PR#>`, after a Codex review of its head commit
+  (`mcp__ui__codex`, `kind: "pr-review"`, `issue: <N>`, `cwd`: the worktree of the PR branch).
 - **Your shell is for routing state only** — labels, run status, `git status`, board and
   config reads: the facts that pick a route. The moment a command would read SOURCE to
   form a hypothesis about a cause, that command is a step's job — dispatch it.

@@ -414,10 +414,18 @@ test("frameworkMergeIn: an explicit repo decides alone, case-insensitively", () 
   assert.equal(fwMerge("gh pr merge 12 -R alpha-org/beta", FW), false);
 });
 
-test("frameworkMergeIn: issuekit merge and promote follow the folder", () => {
-  assert.equal(fwMerge("issuekit pr merge 12", FW), true);
+test("frameworkMergeIn: issuekit promote follows the folder", () => {
   assert.equal(fwMerge("issuekit promote", FW), true);
   assert.equal(fwMerge("issuekit promote", PROJ), false);
+});
+
+test("frameworkMergeIn: issuekit pr merge is the supported door, not a framework merge (#105)", () => {
+  assert.equal(fwMerge("issuekit pr merge 12", FW), false);
+  assert.equal(fwMerge("node /x/ui/server/cli/issuekit.js pr merge 12 -R acme/forge", PROJ), false);
+  assert.equal(fwMerge("rtk issuekit pr merge https://github.com/acme/forge/pull/7", PROJ), false);
+  // Another door in the same command is still a framework merge.
+  assert.equal(fwMerge("issuekit pr merge 12 && gh pr merge 13", FW), true);
+  assert.equal(fwMerge("issuekit pr merge 12; gh pr merge 13 -R acme/forge", PROJ), true);
 });
 
 test("frameworkMergeIn: gh api merge endpoints are decided by the repo in the path", () => {

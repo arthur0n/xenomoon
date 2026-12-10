@@ -248,6 +248,33 @@ test("task_update with an op the browser never sends (flow, add, objective, comp
   });
 });
 
+test("task_update answer from the browser on the wait card records the owner's answer; the issue then leaves the wait", () => {
+  withFlowTask(() => {
+    const { deps } = makeDeps();
+    store.applyTaskOp({ op: "flow", issue: 84, to: "waiting-owner", _by: "main" }, "now");
+    const card = store.openWaitCard(store.readTasks(), 84);
+    assert.ok(card);
+    const msg = {
+      type: "task_update",
+      op: "update",
+      id: card.id,
+      answer: /** @type {string} */ (card.options?.[0]),
+    };
+    handleClientMessage(raw(msg), deps);
+    assert.equal(store.openWaitCard(store.readTasks(), 84), undefined);
+    assert.equal(store.readTasks().find((t) => t.id === card.id)?.status, "done");
+    const turn = JSON.stringify(deps.inbox.push.mock.calls[0]?.arguments[0]);
+    assert.match(turn, /The wait is answered: move #84 with/);
+    const moved = store.applyTaskOp({ op: "flow", issue: 84, to: "screening", _by: "main" }, "now");
+    assert.equal(moved.error, undefined);
+    assert.equal(store.readTasks()[0]?.flow?.at, "screening");
+    const before = JSON.stringify(store.readTasks());
+    handleClientMessage(raw({ ...msg, answer: "screening" }), deps);
+    assert.equal(JSON.stringify(store.readTasks()), before, "a second answer changes nothing");
+    assert.equal(deps.inbox.push.mock.callCount(), 1);
+  });
+});
+
 const { answerTurn } = await import("./session-client-messages.js");
 /** @typedef {import("../../lib/types.js").Task} Task */
 /** @param {Partial<Task>} t */

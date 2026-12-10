@@ -15,13 +15,16 @@ What each level is, and where the three are going: `plugin/docs/process/directio
 the server, a CORE skill/agent, a gate.
 → A finding that is not fixed on the spot lands in the **framework-audit ledger**
 (`.claude/framework-audits/`). A defect a session fixes lands as a pull request on the
-framework repo: `issuekit framework-fix start <slug>` opens the branch `fix/<slug>` in the
-install, and
+framework repo: `issuekit framework-fix start <issue> [<slug>]` takes the number of the
+framework issue and opens the branch `fix/<issue>[-<slug>]` in the install, and
 `issuekit framework-fix submit --files <paths> -m "<message>" --title "<title>" --body "<body>"`
 commits the named files (paths relative to the install root), pushes the branch and opens
-the PR with the `spine` label. When a fix is already open, the command names its branch and
-PR: add to that fix or wait. The owner merges the PR, and the fix reaches every install via
-update (`git pull upstream`). The install that made the fix stays on the fix branch until the
+the PR with the `spine` label; the PR cites the issue (`(#N)` in the title, `Refs #N` in the
+body). When a fix is already open, the command names its branch and PR: add to that fix or
+wait. The PR merges through `issuekit pr merge <PR#>`: it follows How far of the framework
+issue and needs a Codex pull-request review of the head commit
+(`mcp__ui__codex` with `kind: "pr-review"`, `issue`, `cwd`). Any other merge is refused. The
+fix reaches every install via update (`git pull upstream`). The install that made the fix stays on the fix branch until the
 PR is merged; then `git switch main` and `xenomoon update` bring it back. **Never a commit on `main` of the install** — an install with bound
 projects refuses it. **Never via promotions** — promoting a spine fix into a domain pack
 hides it from every other domain.

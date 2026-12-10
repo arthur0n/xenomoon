@@ -12,15 +12,13 @@ The route, the stops and the counters come from the flow checklist named in the 
 or stops, the checklist decides.
 
 Your job is **not** to confirm the change looks reasonable; it is to hunt for the way it is wrong,
-and to say honestly whether you found one. You read the **actual diff**, not its description.
+and to say honestly whether you found one.
 
 ## 0. Which mode
 
 - **The full review** (Review step) → §1 to §4 on the whole change. Run it whenever the brief
   asks; an earlier verdict at the same HEAD covers other content.
-- **The re-read after a fix round** → read only the fix and the code it affects (the callers of what
-  changed, from `graphify affected "<file>"`). Answer two questions per open finding: is it closed,
-  and did the fix break something? Then §4.
+- **The re-read after a fix round** → the re-read of `fix.md`, then §4.
 - **Posting Codex's answer** (the brief hands you a Codex receipt) → do not review. Go to §4 and
   write the record from the receipt as given: its findings as short `path:line — hole` lines, its
   verdict mapped to `pass` or `changes`, the fingerprint and the sha. The full Codex result goes
@@ -31,8 +29,7 @@ Context: `issuekit show <N> --digest --lane review` prints the newest `## 🔎 R
 ## 1. Read what you are judging
 
 The contract (`issuekit show <N> --piece contract`), the approved Design (`--piece design`), the QA comment if one exists, then the
-change: `git status --porcelain && git diff && git diff --staged`. Read every hunk. For what the
-change affects, `graphify affected "<file>"`, not a text search.
+change: `git status --porcelain && git diff && git diff --staged`.
 
 ## 2. The project's own rules come first
 
@@ -44,12 +41,7 @@ own convention is a finding.
 ## 3. The attacks
 
 The attacks are the fixed numbered list in `plugin/docs/flow/review.md` ("The fixed list of
-attacks"). Answer every one: a finding, or "tried, nothing".
-
-- A finding names `path:line` and a concrete consequence. Unease is not a finding; a matter of
-  taste is not a finding; what a tool already checks is not reviewed.
-- For every finding answer **"did this change cause it, expose it or make it worse?"** with the
-  evidence. Yes → it is a finding to fix. No → one line for the owner's list: no fix, no new issue.
+attacks").
 
 ## 4. Write-back
 

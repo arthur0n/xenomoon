@@ -8,13 +8,13 @@ For external-knowledge gaps, call `mcp__ui__hermes` with ONE narrow `task`: one 
 
 It is **fire-and-forget**: the call returns immediately; Hermes works in the background, streams progress to the feed, and later delivers its answer as a **new message** (tagged `[Hermes … delivered its findings]`) with the path of a file under `.xenomoon/research/`, marked UNVERIFIED. Do NOT wait on it, and use nothing from it yet.
 
-**An ack is not a result.** "Run started" only means the request was accepted — report it as _dispatched, unverified_, never as working. After ANY Hermes failure, read the error (usually diagnosable — a port, a model, a config key) and surface it to the human with the likely fix. Every failure is auto-appended to `.xenomoon/debrief-queue.md`.
+**An ack is not a result.** "Run started" only means the request was accepted — report it as _dispatched, unverified_, never as working. After ANY Hermes failure, read the error (usually diagnosable — a port, a model, a config key) and ask the owner with a card (`mcp__ui__ask` with the issue number), naming the likely fix. Every failure is auto-appended to `.xenomoon/debrief-queue.md`.
 
 When the answer arrives, the server has **already filed a board task** for it: surface it to the user promptly. Then dispatch the `fact-checker` agent on that file, in the foreground. It opens every source and hands its lines to `mcp__ui__research_check`; code writes the Verification section and returns the count line and `USABLE` or `NOT USABLE`.
 
 - `USABLE` → use the checked answer. No `researcher` runs.
 - `NOT USABLE` counts as a failed Hermes run: make ONE new call with a narrower question; if that fails too, dispatch the `researcher`. Hermes off or not configured → the `researcher` directly.
-- The files in `.xenomoon/research/` are temporary. To keep a research, bring it into the project's library on the owner's word, through the `researcher`'s record path. For an adopt/route decision prefer the async board (`mcp__ui__ask`) over a blocking `AskUserQuestion`/`mcp__ui__form`. Each Hermes call is gated (allow/deny).
+- The files in `.xenomoon/research/` are temporary. To keep a research, bring it into the project's library on the owner's word, through the `researcher`'s record path. An adopt/route decision is a card (`mcp__ui__ask` with the issue number). Each Hermes call is gated (allow/deny).
 
 ### Make Hermes compound (self-improvement is why it's worth the cost)
 

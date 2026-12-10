@@ -1,5 +1,6 @@
 // Drives the real re-attach path: handleConnection(ws, ?resume=<id>) on a hand-built live session
-// in the registry. Proves the order session, history (the window), flushed buffer, resync.
+// in the registry. Proves the order hello, session, history (the window), flushed buffer, resync,
+// replay.
 // No SDK query starts: the live branch returns before runSession. Doubles only, no server, no disk.
 process.env.XENOMOON_DOMAIN ??= "webapp";
 import { test, beforeEach, afterEach, mock } from "node:test";
@@ -10,12 +11,13 @@ process.env.GAME_DIR = path.join(os.tmpdir(), `xenomoon-no-project-${process.pid
 import { parseJSON } from "../../lib/json.js";
 const { handleConnection } = await import("./session.js");
 const { registerLive } = await import("./registry.js");
-const { teardown } = await import("./connection.js");
+const { teardown, BOOT } = await import("./connection.js");
+const { readBuildId } = await import("./app-build.js");
 const { createChatWindow } = await import("./chat-window.js");
 
 /** @typedef {import("./connection.js").LiveSession} LiveSession */
 /** @typedef {import("ws").WebSocket} WebSocket */
-/** @typedef {{ type: string, id?: string, items: unknown[], message: { message: { content: unknown[] } } }} Wire */
+/** @typedef {{ type: string, id?: string | number, items: unknown[], message: { message: { content: unknown[] } }, buildId?: string | null, boot?: string }} Wire */
 
 const ID = "sess-reattach";
 /** @type {LiveSession[]} */
@@ -120,19 +122,19 @@ const attach = (/** @type {WebSocket} */ ws) => {
   );
 };
 
-test("re-attach sends session, then the 3-item window, then the flushed buffer, then resync", () => {
+test("re-attach sends hello, then session, then the 3-item window, then the flushed buffer, then resync", () => {
   liveSession();
   const { ws, sent } = makeSocket();
   attach(ws);
   const types = sent.map((m) => m.type);
-  assert.deepEqual(types, ["session", "history", "status", "event", "result", "marker"]);
-  assert.equal(at(sent, 0).id, ID);
-  assert.deepEqual(at(sent, 1).items, [
+  assert.deepEqual(types, ["hello", "session", "history", "status", "event", "result", "marker"]);
+  assert.equal(at(sent, 1).id, ID);
+  assert.deepEqual(at(sent, 2).items, [
     { role: "user", text: "one" },
     { role: "assistant", text: "two" },
     { role: "user", text: "three" },
   ]);
-  assert.deepEqual(at(sent, 3).message.message.content, [
+  assert.deepEqual(at(sent, 4).message.message.content, [
     { type: "tool_use", id: "tu1", name: "Read", input: {} },
   ]);
 });
@@ -143,9 +145,10 @@ test("a second re-attach gets the window again and closes the first socket with 
   attach(first.ws);
   const second = makeSocket();
   attach(second.ws);
-  assert.equal(at(second.sent, 0).type, "session");
-  assert.equal(at(second.sent, 1).type, "history");
-  assert.equal(at(second.sent, 1).items.length, 3);
+  assert.equal(at(second.sent, 0).type, "hello");
+  assert.equal(at(second.sent, 1).type, "session");
+  assert.equal(at(second.sent, 2).type, "history");
+  assert.equal(at(second.sent, 2).items.length, 3);
   assert.deepEqual(first.closed, [[4000, "session re-attached"]]);
 });
 
@@ -160,4 +163,32 @@ test("the window sent is a snapshot: a later chat item does not change it", () =
   ls.chat.add({ role: "assistant", text: "four" });
   assert.equal(history.items.length, 3);
   assert.equal(ls.chat.items().length, 4);
+});
+
+test("re-attach: hello is the first message and carries the served build id and this run's boot", () => {
+  liveSession();
+  const { ws, sent } = makeSocket();
+  attach(ws);
+  assert.deepEqual(at(sent, 0), { type: "hello", buildId: readBuildId(), boot: BOOT });
+  assert.equal(sent.filter((m) => m.type === "hello").length, 1);
+});
+
+test("re-attach with an open card: hello comes before session, buffer, resync and the replayed card", () => {
+  const ls = liveSession();
+  const card = { type: "ask", id: 7, boot: BOOT };
+  ls.pending.set(7, { type: "ask", resolve: () => {}, msg: card });
+  const { ws, sent } = makeSocket();
+  attach(ws);
+  const types = sent.map((m) => m.type);
+  assert.deepEqual(types, [
+    "hello",
+    "session",
+    "history",
+    "status",
+    "event",
+    "result",
+    "marker",
+    "ask",
+  ]);
+  assert.equal(at(sent, 7).id, 7);
 });

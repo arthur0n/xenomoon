@@ -12,7 +12,10 @@ process.env.GAME_DIR = scratch;
 const { makeAskTool } = await import("./ask-tool.js");
 const store = await import("../features/tasks/tasks-store.js");
 const ways = await import("../../lib/ways-of-working.js");
-const { makeCanUseTool, makeCallerQueue } = await import("../core/session-permissions.js");
+const { ASK_BUILTIN_REFUSED, makeCanUseTool, makeCallerQueue } =
+  await import("../core/session-permissions.js");
+const { refuseQuestion } = await import("./question-gate.js");
+const { FLOW_VERSION } = await import("../features/tasks/flow-task.js");
 
 /** @typedef {import("../../lib/types.js").Task} Task */
 
@@ -260,7 +263,7 @@ test("placement (#151 row 10): how-far is a chat card with at most one flow in p
   assert.match(textOf(two.r), /filed to the board/);
 });
 
-test("one-channel guard (#151 row 10): a free inline copy of the chat-card question is denied; another question passes", async () => {
+test("one-channel guard (#151 row 10): a free inline copy of the chat-card question is denied; another built-in question is refused (#112)", async () => {
   await ask({ kind: "develop" });
   /** @type {string[]} */
   const waited = [];
@@ -280,9 +283,8 @@ test("one-channel guard (#151 row 10): a free inline copy of the chat-card quest
   assert.match(/** @type {{ message: string }} */ (dup).message, /as a card in the chat/);
   assert.deepEqual(waited, []);
   const other = await canUse("AskUserQuestion", q("Ship the docs today?"), opts);
-  assert.ok(other);
-  assert.equal(other.behavior, "allow");
-  assert.deepEqual(waited, ["ask"]);
+  assert.deepEqual(other, { behavior: "deny", message: ASK_BUILTIN_REFUSED });
+  assert.deepEqual(waited, []);
 });
 
 test("one card (#151): another chat kind is refused while a card is open, naming it; the same kind shows its record again", async () => {
@@ -320,4 +322,35 @@ test("go-live keeps its turn (#151): refused before the other setup kinds are se
   assert.equal(isError(r), true);
   assert.match(textOf(r), /setup question "go-live" is not the next one.*Ask kind "develop" next/);
   assert.deepEqual(sent, []);
+});
+
+/** One open flow task of #84 mid-work (at build, not an owner stop). */
+function midWork() {
+  const now = new Date().toISOString();
+  const flow = { issue: "84", at: "build", triage: 0, fix: 0, placed: "build", v: FLOW_VERSION };
+  const t = { id: "f1", title: "#84 · build", owner: "agent", status: "in_progress", kind: "flow", created: now, flow }; // prettier-ignore
+  mkdirSync(path.join(scratch, ".xenomoon"), { recursive: true });
+  writeFileSync(path.join(scratch, ".xenomoon", "tasks.json"), JSON.stringify([t]));
+}
+
+test("setup preset (#112): asked with no issue while one issue is mid-work, it passes the gate and shows", async () => {
+  midWork();
+  const { r, sent } = await ask({ kind: "develop" });
+  assert.equal(isError(r), false, textOf(r));
+  assert.deepEqual(cards(sent).map((c) => c.taskId), [question("develop").id]); // prettier-ignore
+});
+
+test("refuseQuestion (#112): passes the preset to the gate; the same question without it counts as the mid-work issue", () => {
+  midWork();
+  /** @type {unknown[]} */
+  const logged = [];
+  const q = { issue: undefined, toolName: /** @type {const} */ ("mcp__ui__ask"), agent: "a", question: "Develop?" }; // prettier-ignore
+  /** @type {import("../core/connection.js").LiveSession["log"]} */
+  const log = (...a) => void logged.push(a);
+  assert.equal(refuseQuestion({ ...q, log, preset: "develop" }), undefined);
+  assert.deepEqual(logged, []);
+  const r = refuseQuestion({ ...q, log });
+  assert.equal(r?.isError, true);
+  assert.match(textOf(r), /counts as #84/);
+  assert.equal(logged.length, 1);
 });

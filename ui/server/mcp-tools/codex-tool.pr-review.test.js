@@ -1,0 +1,212 @@
+// Codex kind "pr-review" (#105): the review of a pull request's diff before the merge. The
+// companion is a stub script (CODEX_COMPANION), and gh and the tasks op are fakes handed to
+// makeCodexTool, so no Codex run, no gh call and no PR comment ever leaves the test.
+import { test, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+const TMP = mkdtempSync(path.join(tmpdir(), "xeno-codex-pr-"));
+const STUB = path.join(TMP, "stub-companion.mjs");
+const ARGV_FILE = path.join(TMP, "argv.json");
+process.env.XENOMOON_DOMAIN = "webapp";
+process.env.GAME_DIR = TMP;
+process.env.CODEX_ENABLED = "true";
+process.env.CODEX_COMPANION = STUB;
+const { makeCodexTool } = await import("./codex-tool.js");
+const { PR_ATTACKS } = await import("./codex-tool.pr-review.js");
+const { decideMerge, formatReviewReceipt, parseReviewReceipt } =
+  await import("../../lib/merge-decision.js");
+
+const HEAD = "a".repeat(40);
+const BASE = "b".repeat(40);
+const WORKTREE = path.join(TMP, "lane");
+mkdirSync(WORKTREE, { recursive: true });
+
+/** One finding block of the audit output shape. @param {string} sev */
+const block = (sev) => `## [${sev}] A hole\n- where: app.js:3\n- what: it breaks.\n`;
+const P1_PROSE = `${block("P1")}\nTOTAL: 1 findings (0 P0, 1 P1, 0 P2, 0 P3)\n`;
+const P2_PROSE = `${block("P2")}\nTOTAL: 1 findings (0 P0, 0 P1, 1 P2, 0 P3)\n`;
+
+/** The stub records its argv and prints `payload` as the companion's JSON, exiting `code`.
+ * @param {unknown} payload @param {number} [code] */
+function installStub(payload, code = 0) {
+  rmSync(ARGV_FILE, { force: true });
+  writeFileSync(
+    STUB,
+    `import { writeFileSync } from "node:fs";\n` +
+      `writeFileSync(${JSON.stringify(ARGV_FILE)}, JSON.stringify(process.argv.slice(2)));\n` +
+      `process.stdout.write(${JSON.stringify(JSON.stringify(payload))});\n` +
+      `process.exitCode = ${code};\n`,
+    "utf8",
+  );
+}
+
+/** @returns {string[]} */
+function recordedArgv() {
+  const v = /** @type {unknown} */ (JSON.parse(readFileSync(ARGV_FILE, "utf8")));
+  return Array.isArray(v) ? v.map(String) : [];
+}
+
+/** Fake gh and tasks op, recording every call. */
+function fakes() {
+  /** @type {{ args: string[], cwd: string, input?: string }[]} */
+  const gh = [];
+  /** @type {unknown[]} */
+  const flow = [];
+  return {
+    gh,
+    flow,
+    deps: {
+      /** @param {string[]} args @param {{ cwd: string, input?: string }} opts */
+      gh: (args, opts) => {
+        gh.push({ args, ...opts });
+        if (args[1] === "view")
+          return {
+            code: 0,
+            stdout: JSON.stringify({ number: 42, headRefOid: HEAD, baseRefOid: BASE }),
+            stderr: "",
+          };
+        return { code: 0, stdout: "", stderr: "" };
+      },
+      /** @param {unknown} op */
+      flow: async (op) => {
+        flow.push(op);
+        return "#105 · fix";
+      },
+    },
+  };
+}
+
+/** Call the tool. @param {Record<string, unknown>} input @param {ReturnType<typeof fakes>} f */
+async function call(input, f) {
+  const t = makeCodexTool(() => undefined, f.deps);
+  const res = await t.handler(/** @type {any} */ ({ kind: "pr-review", ...input }), {});
+  return /** @type {{ content: { text?: string }[] }} */ (res).content[0]?.text ?? "";
+}
+
+beforeEach(() => {
+  process.env.CODEX_ENABLED = "true";
+});
+
+test("pr-review: a P1 posts the fix receipt for the head read before the run and sends the issue to Fix", async () => {
+  installStub({ status: "completed", threadId: "th_pr", rawOutput: P1_PROSE });
+  const f = fakes();
+  const text = await call({ issue: 105, cwd: WORKTREE }, f);
+
+  const expected = formatReviewReceipt({
+    sha: HEAD,
+    verdict: "fix",
+    counts: { p0: 0, p1: 1, p2: 0, p3: 0 },
+  });
+  assert.deepEqual(
+    f.gh.map((c) => c.args),
+    [
+      ["pr", "view", "--json", "number,headRefOid,baseRefOid"],
+      ["pr", "comment", "42", "--body-file", "-"],
+    ],
+  );
+  assert.equal(f.gh[1]?.input, expected, "the comment body is the receipt");
+  assert.ok(
+    f.gh.every((c) => c.cwd === WORKTREE),
+    "gh runs in the reviewed tree",
+  );
+  assert.deepEqual(parseReviewReceipt(f.gh[1]?.input)?.sha, HEAD);
+  assert.deepEqual(f.flow, [{ op: "flow", issue: "105", to: "fix" }]);
+  assert.match(text, /verdict fix \(P0 0 · P1 1\)\. #105 goes back to Fix/);
+  assert.match(text, /thread: th_pr/, "trace ids stay in the receipt");
+});
+
+test("pr-review: no P0/P1 posts a pass receipt and the issue stays at Publish", async () => {
+  installStub({ status: "completed", rawOutput: P2_PROSE });
+  const f = fakes();
+  const text = await call({ issue: "105" }, f);
+
+  const body = f.gh[1]?.input;
+  assert.equal(
+    body,
+    formatReviewReceipt({ sha: HEAD, verdict: "pass", counts: { p0: 0, p1: 0, p2: 1, p3: 0 } }),
+  );
+  assert.deepEqual(f.flow, [], "no tasks op");
+  assert.match(text, /#105 stays at Publish/);
+  const merge = decideMerge({ howFar: "merged", headSha: HEAD, comments: [body] });
+  assert.equal(merge.allow, true, "the posted receipt lets the merge through, pinned to the head");
+});
+
+test("pr-review: the run is the task verb in the tree, over base...head, with the fixed attack list", async () => {
+  installStub({ status: "completed", rawOutput: P2_PROSE });
+  await call({ issue: 105, cwd: WORKTREE }, fakes());
+
+  const argv = recordedArgv();
+  assert.deepEqual(argv.slice(0, 6), ["task", "--cwd", WORKTREE, "--effort", "high", "--json"]);
+  const prompt = argv[6] ?? "";
+  assert.ok(prompt.includes(`git diff ${BASE}...${HEAD}`), "the diff is base...head");
+  assert.match(prompt, /TOTAL: <n> findings/, "the audit ladder and TOTAL line ride along");
+  assert.ok(PR_ATTACKS.length > 0 && PR_ATTACKS.length <= 8);
+  PR_ATTACKS.forEach((a, i) => {
+    assert.ok(prompt.includes(`${i + 1}. ${a}`), `attack ${i + 1}`);
+  });
+});
+
+test("pr-review: a DEGRADED run posts no receipt and moves nothing; the merge stays denied", async () => {
+  installStub({ status: "completed", rawOutput: P1_PROSE }, 1);
+  const f = fakes();
+  const text = await call({ issue: 105 }, f);
+
+  assert.match(text, /^DEGRADED — /);
+  assert.deepEqual(
+    f.gh.map((c) => c.args[1]),
+    ["view"],
+    "no gh pr comment",
+  );
+  assert.deepEqual(f.flow, [], "no tasks op");
+  assert.match(text, /No receipt was posted on PR #42 and #105 did not move/);
+  const merge = decideMerge({ howFar: "merged", headSha: HEAD, comments: [] });
+  assert.equal(merge.allow ? "allow" : merge.code, "no-review");
+});
+
+test("pr-review: Codex unavailable runs nothing, reads no PR, posts nothing, moves nothing", async () => {
+  installStub({ status: "completed", rawOutput: P1_PROSE });
+  process.env.CODEX_ENABLED = "false";
+  const f = fakes();
+  const text = await call({ issue: 105 }, f);
+
+  assert.match(text, /Codex is off/);
+  assert.equal(existsSync(ARGV_FILE), false, "nothing spawned");
+  assert.deepEqual(f.gh, []);
+  assert.deepEqual(f.flow, []);
+});
+
+test("pr-review: a wrong TOTAL line posts no receipt and moves nothing", async () => {
+  installStub({
+    status: "completed",
+    rawOutput: `${block("P1")}\nTOTAL: 0 findings (0 P0, 0 P1, 0 P2, 0 P3)\n`,
+  });
+  const f = fakes();
+  const text = await call({ issue: 105 }, f);
+
+  assert.deepEqual(
+    f.gh.map((c) => c.args[1]),
+    ["view"],
+  );
+  assert.deepEqual(f.flow, []);
+  assert.match(text, /did not move: the TOTAL line is missing or wrong/);
+});
+
+test("pr-review refusals: no issue, or no pull request on the tree's branch, run nothing", async () => {
+  installStub({ status: "completed", rawOutput: P1_PROSE });
+  const f = fakes();
+  assert.match(await call({ cwd: WORKTREE }, f), /a pr-review needs issue/);
+  assert.deepEqual(f.gh, [], "refused before gh");
+  f.deps.gh = (args, opts) => {
+    f.gh.push({ args, ...opts });
+    return { code: 1, stdout: "", stderr: "no pull requests found for branch" };
+  };
+  assert.match(
+    await call({ issue: 105, cwd: WORKTREE }, f),
+    /could not read the pull request of the branch .*no pull requests found/,
+  );
+  assert.equal(existsSync(ARGV_FILE), false, "nothing spawned");
+  assert.deepEqual(f.flow, []);
+});

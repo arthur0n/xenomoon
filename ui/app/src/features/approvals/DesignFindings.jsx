@@ -2,6 +2,7 @@
 // Codex finding (change the design or leave it), per finding or per seriousness group; the dropped
 // findings sit behind a toggle. Rules come from design-rules.js; the draft lives in component state.
 import { useRef, useState } from "react";
+import { cardView } from "./card-view.js";
 import { findingsScreen, missingAnswer } from "./design-rules.js";
 import { Choice, DesignActions, Labelled } from "./DesignCard.jsx";
 
@@ -73,7 +74,7 @@ function FindingBlock({ f, value, invalid, disabled, blockRef, onPick }) {
 /** The full findings screen: group buttons, finding blocks, dropped fold, "What to change", actions.
  * @param {{ approval: Approval, send: (msg: object) => void, input: FindingsScreen }} props */
 function FindingsForm({ approval, send, input }) {
-  const settled = Boolean(approval.settled);
+  const locked = cardView(approval).locked;
   const [answers, setAnswers] = useState(/** @type {Record<string, string>} */ ({}));
   const [change, setChange] = useState("");
   const [invalid, setInvalid] = useState(/** @type {string[]} */ ([]));
@@ -110,7 +111,7 @@ function FindingsForm({ approval, send, input }) {
               key={`${s}:${v}`}
               type="button"
               className="btn ghost"
-              disabled={settled}
+              disabled={locked}
               onClick={() => {
                 pick(
                   findings.filter((f) => f.serious === s).map((f) => f.id),
@@ -129,7 +130,7 @@ function FindingsForm({ approval, send, input }) {
           f={f}
           value={answers[f.id]}
           invalid={invalid.includes(`a:${f.id}`)}
-          disabled={settled}
+          disabled={locked}
           blockRef={(node) => {
             blocks.current[`a:${f.id}`] = node;
           }}
@@ -150,7 +151,7 @@ function FindingsForm({ approval, send, input }) {
           className="form-input"
           rows={3}
           value={change}
-          disabled={settled}
+          disabled={locked}
           onChange={(e) => {
             setChange(e.target.value);
             setInvalid((keys) => keys.filter((k) => k !== "change"));

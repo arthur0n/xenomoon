@@ -316,6 +316,11 @@ void test("publish: after the issue went back to Design (Build, Waiting for the 
   await moveTo(84, "plan");
   await moveTo(84, "build");
   await moveTo(84, "waiting-owner");
+  // The owner's answer on the wait card (the page's task_update) opens the way out (#112 R11c).
+  const waitCard = store.openWaitCard(store.readTasks(), 84);
+  assert.ok(waitCard);
+  const pick = { op: "update", id: waitCard.id, answer: "design" };
+  assert.equal(store.applyTaskOp(pick, "now", { by: "owner" }).error, undefined);
   await moveTo(84, "design");
   assert.equal(flowRecord()?.at, "design");
   /** @type {(string | undefined)[][]} */

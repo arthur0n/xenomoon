@@ -6,15 +6,20 @@ import assert from "node:assert/strict";
 import { readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ISSUES, workspace as build } from "./issuekit-only-child-test-support.js";
+import { formatReviewReceipt } from "../../lib/merge-decision.js";
 const CODE = "acme-co/acme-api";
+/** PR 5's head commit, with a passing Codex review receipt for it on the PR (#105). */
+const HEAD = "a".repeat(40);
+const RECEIPT = formatReviewReceipt({ sha: HEAD, verdict: "pass", counts: { p0: 0, p1: 0, p2: 0, p3: 0 } }); // prettier-ignore
+const PR5 = JSON.stringify({ title: "Fix (issue 7)", body: "Refs (issue 7)", baseRefName: "develop", headRefOid: HEAD, comments: [{ body: RECEIPT }] }); // prettier-ignore
 /** @typedef {import("./issuekit-only-child-test-support.js").Run} Run */
 const CASES = `
-  "issue view "*) echo '{"title":"Fix the thing","body":"no contract"}' ;;
+  "issue view "*) echo '{"title":"Fix the thing","body":"How far: merged"}' ;;
   "api repos/${CODE}/git/ref/heads/"*) echo abcdef1234567 ;;
   "api repos/${CODE}/compare/main...develop") echo '{"total_commits":0,"commits":[]}' ;;
   "api repos/${CODE}/compare/"*) echo 2 ;;
   "api repos/${CODE}/merges "*) echo '{"sha":"1234567890"}' ;;
-  "pr view 5 "*) echo '{"title":"Fix (issue 7)","body":"Refs (issue 7)","baseRefName":"develop"}' ;;
+  "pr view 5 "*) printf '%s\\n' '${PR5}' ;;
   "pr create "*) echo https://example.invalid/pull/9 ;;
   "api repos/${CODE}/commits/"*) echo 0123456789abcdef0123456789abcdef01234567 ;;
   "run list "*) echo '[{"databaseId":1,"headSha":"0123456789abcdef0123456789abcdef01234567","status":"completed","conclusion":"success","createdAt":"t","url":"https://example.invalid/run/1"}]' ;;`;

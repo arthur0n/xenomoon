@@ -74,3 +74,33 @@ test("worktreeAddIn: other worktree verbs and lookalikes do not match", () => {
   ])
     assert.equal(readCommand(cmd).worktreeAdd, false, cmd);
 });
+
+// #128: the reader hardened against a comment in a substitution, a deep nesting and a partly
+// quoted heredoc delimiter (bash and zsh probed 2026-12-09: each runs as asserted here).
+test("#128 a `)` inside a `#` comment does not close a substitution: the command after it runs", () => {
+  assert.equal(readCommand('echo "$( # )\ngit worktree add ../w\n)"').worktreeAdd, true);
+});
+
+test("#128 a partly quoted or escaped heredoc delimiter makes the body literal", () => {
+  for (const cmd of [
+    "cat <<E''\n$(git worktree add ../w)\nE",
+    "cat <<E\\OF\n$(git worktree add ../w)\nEOF",
+    'cat <<"E"F\n`git worktree add ../w`\nEF',
+  ])
+    assert.equal(readCommand(cmd).worktreeAdd, false, cmd);
+});
+
+test("#128 the commands after a partly quoted heredoc body are still read", () => {
+  for (const cmd of [
+    "cat <<E''\nx\nE\ngit worktree add ../w",
+    'cat <<E\\OF\nx\nEOF\necho "$(git worktree add ../w)"',
+  ])
+    assert.equal(readCommand(cmd).worktreeAdd, true, cmd);
+});
+
+/** `n` double-quoted substitutions, one inside the other, around a worktree add. @param {number} n */
+const deep = (n) => 'echo "$('.repeat(n) + "git worktree add ../w" + ')"'.repeat(n);
+
+test("#128 below the depth budget a deep substitution is read in full (no silent cut-off at 8)", () => {
+  assert.equal(readCommand(deep(150)).worktreeAdd, true);
+});

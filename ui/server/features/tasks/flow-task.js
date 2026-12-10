@@ -17,7 +17,7 @@ import {
   title as flowTitle,
 } from "./flow-machine.js";
 import { designReady, slicesFinished } from "./design-record.js";
-import { clampOptions } from "../../../lib/question-preset.js";
+import { clampOptions, isSetupPreset } from "../../../lib/question-preset.js";
 import { syncHoldRefusal } from "./flow-task.holds.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
@@ -186,13 +186,49 @@ export function flowLine(s, placed, done, rules = {}) {
   );
 }
 
-/**
- * May a question go to the owner about `issue` now? Only at an OWNER_STOPS state. No
- * issue, no open flow task, or a flow task that cannot be read → it passes.
- * @param {Task[]} list @param {string | number | null | undefined} issue
+/** The canonical issues with an open flow task (isOpenFlow, flowIssueOf), each once, in list order.
+ * @param {Task[]} list @returns {string[]} */
+export const openFlowIssues = (list) => [
+  ...new Set(
+    list
+      .filter(isOpenFlow)
+      .map(flowIssueOf)
+      .filter((k) => k !== undefined),
+  ),
+];
+
+/** questionGate for a question that names no issue (#112 decision 1): a setup preset passes; with
+ * exactly one open flow issue it is judged as that issue; with two or more it must name its issue;
+ * with none it passes.
+ * @param {Task[]} list @param {string | undefined} preset
  * @returns {{ ok: true } | { ok: false, message: string, at?: string }} */
-export function questionGate(list, issue) {
-  if (issue == null || String(issue).trim() === "") return { ok: true };
+function noIssueGate(list, preset) {
+  if (isSetupPreset(preset)) return { ok: true };
+  const open = openFlowIssues(list);
+  if (open.length === 0) return { ok: true };
+  if (open.length > 1)
+    return {
+      ok: false,
+      message:
+        `question refused: the question names no issue and ${open.length} issues are open in the ` +
+        `flow (${open.map((k) => `#${k}`).join(", ")}). Ask again with the issue it is about ` +
+        `(issue: <N>).`,
+    };
+  const [only] = open;
+  const r = questionGate(list, only);
+  if (r.ok) return r;
+  const note = `the question names no issue and #${only} is the one issue open in the flow, so it counts as #${only}. `;
+  return { ...r, message: r.message.replace(/^question refused: /, `question refused: ${note}`) };
+}
+
+/**
+ * May a question go to the owner about `issue` now? Only at an OWNER_STOPS state. No open flow
+ * task, or a flow task that cannot be read → it passes. No issue → noIssueGate.
+ * @param {Task[]} list @param {string | number | null | undefined} issue
+ * @param {{ preset?: string }} [opts] `preset`, the preset of a preset ask (a setup preset passes)
+ * @returns {{ ok: true } | { ok: false, message: string, at?: string }} */
+export function questionGate(list, issue, opts = {}) {
+  if (issue == null || String(issue).trim() === "") return noIssueGate(list, opts.preset);
   const key = canonicalIssue(issue);
   if (!key)
     return {

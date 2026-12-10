@@ -11,6 +11,7 @@ import { VERB_KIND, toolDetail } from "./format.js";
 import { agentLabel } from "./agents.js";
 import { getPersona } from "../../../lib/hermes-personas.js";
 import { chatItem } from "../../../lib/chat-items.js";
+import { foldReplyResult } from "./card-reply.js";
 
 /** @typedef {import("./state.js").State} State */
 /** @typedef {import("./state.js").ChatEntry} ChatEntry */
@@ -35,9 +36,7 @@ export function reduce(s, msg) {
     case "history":
       return foldHistory(s, msg.items ?? []);
     case "user_ack":
-      return s.pendingTurns.includes(msg.cid)
-        ? { ...s, pendingTurns: s.pendingTurns.filter((c) => c !== msg.cid) }
-        : s; // the chat array is untouched: no redraw
+      return foldUserAck(s, msg.cid);
     case "status":
       return { ...s, chat: [...s.chat, { kind: "banner", text: msg.text }] };
     case "ask":
@@ -49,6 +48,8 @@ export function reduce(s, msg) {
       return { ...s, session: { ...s.session, id: msg.id } }; // reconnect key (see websocket.js)
     case "permission_denied":
       return foldDenied(s, msg);
+    case "reply_result":
+      return foldReplyResult(s, msg);
     case "ask_card":
       return foldAskCard(s, msg);
     case "idle":
@@ -73,9 +74,18 @@ export function reduce(s, msg) {
       return { ...s, pulse: msg.payload }; // SNAPSHOT — replace
     case "event":
       return reduceEvent(s, msg.message);
+    case "hello": // checked by connection.js; no state of its own
     default:
       return s;
   }
+}
+
+/** The server took turn `cid`: it leaves `pendingTurns`; the chat array is untouched (no redraw).
+ * @param {State} s @param {string} cid @returns {State} */
+function foldUserAck(s, cid) {
+  return s.pendingTurns.includes(cid)
+    ? { ...s, pendingTurns: s.pendingTurns.filter((c) => c !== cid) }
+    : s;
 }
 
 /** A relayed progress line from the external Hermes researcher (mcp__ui__hermes). Logs

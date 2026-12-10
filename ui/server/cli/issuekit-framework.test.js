@@ -103,13 +103,13 @@ const refusalOf = (r) => {
 
 const FIX = { branch: "fix/alpha-bug" };
 
-test("start: on a clean bound main it creates fix/<slug> and names the submit command", () => {
+test("start: on a clean bound main it creates fix/<issue>-<slug> and names the submit command", () => {
   const f = fakes();
-  const r = frameworkFixStart("/fw", "Alpha bug", f.deps);
+  const r = frameworkFixStart("/fw", "12 Alpha bug", f.deps);
   assert.equal(r.ok, true);
   assert.deepEqual(
     f.gitCalls.filter((c) => c[0] === "switch"),
-    [["switch", "-c", "fix/alpha-bug"]],
+    [["switch", "-c", "fix/12-alpha-bug"]],
   );
   assert.match(String(r.ok && r.line), /issuekit framework-fix submit --files/);
 });
@@ -119,12 +119,12 @@ test("start: off main it names the branch, the open PR number and address; a gh 
     branch: "fix/beta",
     prList: { status: 0, out: JSON.stringify([{ number: 7, url: PR_URL }]) },
   });
-  const a = refusalOf(frameworkFixStart("/fw", "x", open.deps));
+  const a = refusalOf(frameworkFixStart("/fw", "12 x", open.deps));
   assert.match(a, /fix\/beta/);
   assert.match(a, /#7/);
   assert.ok(a.includes(PR_URL));
   const broken = fakes({ branch: "fix/beta", prList: { status: 1, out: "", err: "no network" } });
-  const b = refusalOf(frameworkFixStart("/fw", "x", broken.deps));
+  const b = refusalOf(frameworkFixStart("/fw", "12 x", broken.deps));
   assert.match(b, /fix\/beta/);
   assert.match(b, /PR could not be read/);
   assert.equal(open.gitCalls.filter((c) => c[0] === "switch").length, 0);
@@ -132,7 +132,7 @@ test("start: off main it names the branch, the open PR number and address; a gh 
 
 test("start: a project name in the slug is refused and no branch is created", () => {
   const f = fakes({ nameHit: "zebrafish" });
-  const msg = refusalOf(frameworkFixStart("/fw", "zebrafish crash", f.deps));
+  const msg = refusalOf(frameworkFixStart("/fw", "12 zebrafish crash", f.deps));
   assert.equal(msg, NAME_HIT);
   assert.equal(f.gitCalls.filter((c) => c[0] === "switch").length, 0);
 });
@@ -140,7 +140,7 @@ test("start: a project name in the slug is refused and no branch is created", ()
 test("a project name in the current branch name is refused before any gh call: start and submit", () => {
   const branch = { branch: "fix/zebrafish-crash", nameHit: "zebrafish" };
   const s = fakes(branch);
-  assert.equal(refusalOf(frameworkFixStart("/fw", "x", s.deps)), NAME_HIT);
+  assert.equal(refusalOf(frameworkFixStart("/fw", "12 x", s.deps)), NAME_HIT);
   assert.equal(s.execCalls.filter((c) => c.cmd === "gh").length, 0);
   const p = fakes(branch);
   const msg = refusalOf(frameworkFixSubmit("/fw", { files: [], title: "t", body: "b" }, p.deps));
@@ -151,11 +151,11 @@ test("a project name in the current branch name is refused before any gh call: s
 
 test("start: staged files on main are refused; an unbound checkout gets the runs-no-projects text", () => {
   const staged = fakes({ staged: "a.js\0" });
-  const a = refusalOf(frameworkFixStart("/fw", "x", staged.deps));
+  const a = refusalOf(frameworkFixStart("/fw", "12 x", staged.deps));
   assert.match(a, /staged changes \(a\.js\)/);
   assert.equal(staged.gitCalls.filter((c) => c[0] === "switch").length, 0);
   const unbound = fakes({ bound: false });
-  assert.equal(refusalOf(frameworkFixStart("/fw", "x", unbound.deps)), NOT_BOUND);
+  assert.equal(refusalOf(frameworkFixStart("/fw", "12 x", unbound.deps)), NOT_BOUND);
   assert.match(NOT_BOUND, /runs no projects/);
 });
 
@@ -228,7 +228,7 @@ test("commit: bad arguments are each refused and nothing is added or committed",
 
 test("publish: a name in the title is refused with no push and no pr create", () => {
   const f = fakes({ nameHit: "zebrafish-title" });
-  const plan = { remote: "origin", repo: "alpha/zebrafish", branch: "fix/x", pr: null };
+  const plan = { remote: "origin", repo: "alpha/zebrafish", branch: "fix/12-x", pr: null };
   const msg = refusalOf(
     frameworkFixPublish("/fw", plan, { files: [], title: "zebrafish-title", body: "b" }, f.deps),
   );
@@ -240,7 +240,7 @@ test("publish: a name in the title is refused with no push and no pr create", ()
 
 test("publish: pushes to the frameworkRemote and the branch, never main; odd branch names are refused first", () => {
   const f = fakes({
-    branch: "fix/x",
+    branch: "fix/12-x",
     remotes: "origin\nxenomoon\n",
     url: "git@github.com:alpha/zebrafish.git",
   });
@@ -248,7 +248,7 @@ test("publish: pushes to the frameworkRemote and the branch, never main; odd bra
   assert.equal(r.ok, true);
   assert.deepEqual(
     f.execOf("git", "push").map((c) => c.args),
-    [["push", "-u", "xenomoon", "fix/x"]],
+    [["push", "-u", "xenomoon", "fix/12-x"]],
   );
   for (const odd of ["fix/a:b", "+fix/x", "refs/heads/x", "main"]) {
     const g = fakes({ branch: odd });
@@ -259,25 +259,25 @@ test("publish: pushes to the frameworkRemote and the branch, never main; odd bra
 });
 
 test("publish: pr create gets repo, base, head, label, title, body; an open PR means no create", () => {
-  const f = fakes({ branch: "fix/x" });
+  const f = fakes({ branch: "fix/12-x" });
   const r = frameworkFixSubmit("/fw", { files: [], title: "The title", body: "The body" }, f.deps);
   assert.equal(r.ok, true);
   const creates = f.execOf("gh", "pr").filter((c) => c.args[1] === "create");
   assert.deepEqual(
     creates.map((c) => c.args),
     [
-      ["pr", "create", "-R", "alpha/zebrafish", "--base", "main", "--head", "fix/x"].concat([
+      ["pr", "create", "-R", "alpha/zebrafish", "--base", "main", "--head", "fix/12-x"].concat([
         "--title",
-        "The title",
+        "The title (#12)",
         "--body",
-        "The body",
+        "The body\n\nRefs #12",
         "--label",
         "spine",
       ]),
     ],
   );
   const open = fakes({
-    branch: "fix/x",
+    branch: "fix/12-x",
     prList: { status: 0, out: JSON.stringify([{ number: 7, url: PR_URL }]) },
   });
   const u = frameworkFixSubmit("/fw", { files: [] }, open.deps);
@@ -289,17 +289,17 @@ test("publish: pr create gets repo, base, head, label, title, body; an open PR m
 test("publish: a failed pr create after the push says so and the retry commits nothing", (t) => {
   const dir = checkout(t, ["a.txt"]);
   const f = fakes({
-    branch: "fix/x",
+    branch: "fix/12-x",
     tree: "a.txt\0",
     create: { status: 1, out: "", err: "gh: rate limited" },
   });
   const args = { files: ["a.txt"], message: "m", title: "T", body: "B" };
   const msg = refusalOf(frameworkFixSubmit(dir, args, f.deps));
-  assert.match(msg, /pushed fix\/x to origin, but gh pr create failed/);
+  assert.match(msg, /pushed fix\/12-x to origin, but gh pr create failed/);
   assert.match(msg, /retry: issuekit framework-fix submit --title "T" --body "B"/);
   assert.equal(f.execOf("git", "push").length, 1);
 
-  const again = fakes({ branch: "fix/x" });
+  const again = fakes({ branch: "fix/12-x" });
   const r = frameworkFixSubmit(dir, parseSubmitArgs(["--title", "T", "--body", "B"]), again.deps);
   assert.equal(r.ok, true);
   assert.equal(again.execOf("git", "commit").length + again.execOf("git", "add").length, 0);

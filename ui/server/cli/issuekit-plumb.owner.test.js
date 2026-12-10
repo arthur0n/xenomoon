@@ -8,6 +8,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { formatReviewReceipt } from "../../lib/merge-decision.js";
 
 const CLI = fileURLToPath(new URL("./issuekit.js", import.meta.url));
 const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-owner-")));
@@ -17,10 +18,15 @@ after(() => {
   rmSync(ROOT, { recursive: true, force: true });
 });
 mkdirSync(BIN);
+/** The PR's head commit; a passing Codex review receipt for it is on the PR (#105), so a merge
+ * that How far allows goes ahead, pinned to it. */
+const HEAD = "a".repeat(40);
+const RECEIPT = formatReviewReceipt({ sha: HEAD, verdict: "pass", counts: { p0: 0, p1: 0, p2: 0, p3: 0 } }); // prettier-ignore
+const PR_VIEW = JSON.stringify({ title: "Add thing (#5)", body: "", baseRefName: "main", headRefOid: HEAD, comments: [{ body: RECEIPT }] }); // prettier-ignore
 writeFileSync(
   path.join(BIN, "gh"),
   `#!/bin/sh\necho "$*" >> "${LOG}"\ncase "$1 $2" in\n` +
-    `  "pr view") echo '{"title":"Add thing (#5)","body":"","baseRefName":"main"}' ;;\n` +
+    `  "pr view") printf '%s\\n' '${PR_VIEW}' ;;\n` +
     `  "issue view") printf '{"title":"Add thing","body":"%s"}\\n' "$IK_BODY" ;;\n` +
     `  "api repos/"*"/compare/"*) echo '{"total_commits":1,"commits":[{"commit":{"message":"fix: thing (#5)"}}]}' ;;\n` +
     `  "api repos/"*"/commits/"*) echo 0123456789abcdef0123456789abcdef01234567 ;;\n  *) echo '{}' ;;\nesac\n`,
@@ -73,9 +79,9 @@ test("flag off, no block, no settings file: pr merge runs its merge exactly as b
     ["nofile", undefined],
   ];
   for (const [name, github] of cases) {
-    const r = issuekit(project(name, github), ["pr", "merge", "7"]);
+    const r = issuekit(project(name, github), ["pr", "merge", "7"], "How far: merged");
     assert.equal(r.status, 0, `${name}: ${r.err}`);
-    assert.match(r.gh, /^pr merge 7 -R acme-co\/acme-api --squash --delete-branch$/m, name);
+    assert.match(r.gh, new RegExp(`^pr merge 7 -R acme-co/acme-api --squash --delete-branch --match-head-commit ${HEAD}$`, "m"), name); // prettier-ignore
     assert.match(r.out, /merged ✓ PR #7/, name);
   }
 });
@@ -164,11 +170,11 @@ test("pr merge into main under pr-into-develop: merged refuses; merged to main m
   const dir = wayProject("pr-merge-main", { way: "pr-into-develop", main: "main", develop: "develop", goLive: "none" }); // prettier-ignore
   const refused = issuekit(dir, ["pr", "merge", "7"], "How far: merged");
   assert.equal(refused.status, 1, refused.err);
-  assert.match(refused.err, /STOP ✗ — 1 blocker\(s\); not merged:\n {2}• Issue #5 has "How far: merged", so landing on `main` \(go live\) is past/); // prettier-ignore
+  assert.match(refused.err, /STOP ✗ — 1 blocker\(s\); not merged:\n {2}• #5: The issue has "How far: merged", which stops before this merge/); // prettier-ignore
   assert.doesNotMatch(refused.gh, /^pr merge/m);
   const merged = issuekit(dir, ["pr", "merge", "7"], "How far: merged to main");
   assert.equal(merged.status, 0, merged.err);
-  assert.match(merged.gh, /^pr merge 7 -R acme-co\/acme-api --squash --delete-branch$/m);
+  assert.match(merged.gh, new RegExp(`^pr merge 7 -R acme-co/acme-api --squash --delete-branch --match-head-commit ${HEAD}$`, "m")); // prettier-ignore
 });
 
 test("pr <#> under push-to-main: a pull request is not on the route, so even pull request opened refuses it and no pr create runs", () => {

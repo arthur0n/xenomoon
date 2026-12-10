@@ -10,6 +10,13 @@
 /** @typedef {string | { to: string, count?: Counter, redesign?: boolean }} Edge */
 /** @typedef {{ to: string, count?: Counter, redesign?: boolean }} Move */
 /** @typedef {{ state?: FlowState, error?: string, done?: boolean }} MoveResult */
+/** The card the owner answers to end a stay in Waiting for the owner (#112 R11). `card`: the id of
+ * the board question task the store opened on entering; `answered` is set through answerWait when
+ * the owner's answer on it is recorded (tasks-store.wait.js ownerWaitAnswer). Leaving the state drops it.
+ * @typedef {{ card: string, answered?: boolean }} WaitCard */
+/** A FlowState with the fields of #112 R11: `wait` (WaitCard) and `reworked` (build → waiting for
+ * the owner → design was used; allowed once per issue).
+ * @typedef {FlowState & { wait?: WaitCard, reworked?: boolean }} WaitFlow */
 
 export const STEP_IDS = Object.freeze([
   "screening",
@@ -105,7 +112,9 @@ export const FLOW_TABLE = Object.freeze({
     W,
   ],
   commit: ["publish", { to: "fix", count: "fix" }, W],
-  publish: ["waiting-proof", "ready-not-published", W],
+  // A serious finding of the pull-request review sends the issue back to Fix: one fix round
+  // of the same budget (#105 R15a).
+  publish: ["waiting-proof", "ready-not-published", { to: "fix", count: "fix" }, W],
   proof: [DONE, "proof-failed", "waiting-proof", W],
   "needs-information": [RETURN],
   "waiting-owner": [RETURN],
@@ -142,6 +151,10 @@ export function canonicalIssue(issue) {
 /** @param {FlowState} state */
 const canRedesign = (state) => state.fix === FIX_LIMIT && !state.redesigned;
 
+/** Build → waiting for the owner → design was used once already (#112 decision 2).
+ * @param {WaitFlow} state */
+const reworkUsed = (state) => state.from === "build" && state.reworked === true;
+
 /** What can enter waiting-owner / needs-information per FLOW_TABLE: the only valid `from`. */
 const ORIGINS = new Set([...STEP_IDS, "proof-failed"]);
 
@@ -153,7 +166,7 @@ function movesOf(state) {
     // was never recorded, so any step is accepted as the return target, once. An origin
     // that could never enter a waiting state (e.g. "done") counts as not recorded.
     if (!state.from || !ORIGINS.has(state.from)) return STEP_IDS.map((to) => ({ to }));
-    const extra = state.at === W ? (RETURN_EXTRA[state.from] ?? []) : [];
+    const extra = state.at === W && !reworkUsed(state) ? (RETURN_EXTRA[state.from] ?? []) : [];
     return [state.from, ...extra].map((to) => ({ to }));
   });
 }
@@ -179,7 +192,9 @@ function refuse(state, to) {
   const why =
     to === "design" && state.at === "fix"
       ? ` Fix → design is allowed only in round ${FIX_LIMIT}/${FIX_LIMIT} and only once.`
-      : "";
+      : to === "design" && state.at === W && reworkUsed(state)
+        ? ` Build → waiting for the owner → design is allowed once per issue, and #${state.issue} used it.`
+        : "";
   return {
     error: `move to "${to}" refused: #${state.issue} is at ${where(state)}.${why} Allowed: ${allowed.join(", ") || "none"}.`,
   };
@@ -196,8 +211,11 @@ function overBudget(state, counter) {
 
 /** @param {FlowState} state @param {Move} m @returns {FlowState} */
 function enter(state, m) {
+  /** @type {WaitFlow} */
   const next = { ...state, at: m.to };
   delete next.from;
+  delete next.wait;
+  if (state.at === W && state.from === "build" && m.to === "design") next.reworked = true;
   if (m.count) next[m.count] = state[m.count] + 1;
   if (m.redesign) next.redesigned = true;
   if (HOLDS_FROM.has(m.to)) next.from = state.at;
@@ -218,6 +236,33 @@ export function move(state, to) {
   if (m.count && state[m.count] >= LIMITS[m.count]) return overBudget(state, m.count);
   const next = enter(state, m);
   return to === DONE ? { state: next, done: true } : { state: next };
+}
+
+/**
+ * Why op "flow" may not take the issue out of Waiting for the owner to `to`, or undefined
+ * (#112 decision 2): leaving needs the owner's answer on the wait card (answerWait).
+ * Pure: the store asks it before the move and opens the card when none is open.
+ * @param {WaitFlow} state @param {string} to @returns {string | undefined} */
+export function waitRefusal(state, to) {
+  if (state.at !== W || to === W || state.wait?.answered === true) return undefined;
+  const on = state.wait ? `card ${state.wait.card}` : "a wait card, and none is open";
+  return `move to "${to}" refused: #${state.issue} is at ${where(state)} and leaves it only after the owner's answer on ${on}. Wait for that answer; do not ask in plain text.`;
+}
+
+/**
+ * The owner's answer on the wait card `card` (#112 R11c): the store calls it once that answer is
+ * the owner's (the page's task_update, tasks-store.wait.js ownerWaitAnswer). Accepted once, only
+ * for the open, unanswered wait card of a state in Waiting for the owner.
+ * @param {WaitFlow} state @param {string} card
+ * @returns {{ state?: WaitFlow, error?: string }} */
+export function answerWait(state, card) {
+  const head = `answer on card ${card} refused: #${state.issue}`;
+  if (state.at !== W || !state.wait)
+    return { error: `${head} is at ${where(state)} with no open wait card.` };
+  if (state.wait.card !== card)
+    return { error: `${head} waits on card ${state.wait.card}, not on ${card}.` };
+  if (state.wait.answered) return { error: `${head} already has the owner's answer on it.` };
+  return { state: { ...state, wait: { card, answered: true } } };
 }
 
 /**

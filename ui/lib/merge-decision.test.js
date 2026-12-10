@@ -1,0 +1,145 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  RECEIPT_MARKER,
+  decideMerge,
+  formatReviewReceipt,
+  parseReviewReceipt,
+} from "./merge-decision.js";
+
+const HEAD = "a".repeat(40);
+const OLD = "b".repeat(40);
+/** @typedef {import("./ways-of-working.js").WaysOfWorking} WaysOfWorking */
+/** @param {object} w */
+const ways = (w) => /** @type {WaysOfWorking} */ (/** @type {unknown} */ (w));
+const PIM = ways({ way: "pr-into-main", main: "main" });
+const PID = ways({ way: "pr-into-develop", main: "main", develop: "develop" });
+const zero = { p0: 0, p1: 0, p2: 0, p3: 0 };
+/** @param {string} sha @param {Partial<typeof zero>} [c] */
+const receipt = (sha, c = {}) => {
+  const counts = { ...zero, ...c };
+  return formatReviewReceipt({
+    sha,
+    verdict: counts.p0 + counts.p1 === 0 ? "pass" : "fix",
+    counts,
+  });
+};
+/** The decision, typed wide so a test reads `code` on either result.
+ * @param {Record<string, unknown>} over
+ * @returns {{ allow: boolean, sha: string | null, reason: string, code?: string }} */
+const decide = (over) =>
+  decideMerge(
+    /** @type {Parameters<typeof decideMerge>[0]} */ ({
+      howFar: "merged",
+      headSha: HEAD,
+      comments: [receipt(HEAD)],
+      ways: PIM,
+      ...over,
+    }),
+  );
+
+test("allow: How far merged + a pass receipt for the head → allow, pinned to the reviewed SHA", () => {
+  assert.deepEqual(decide({}), { allow: true, sha: HEAD, reason: "" });
+  // a framework PR (no way of working) follows the same rule; an upper-case head is normalised
+  const fw = decide({ ways: null, headSha: HEAD.toUpperCase(), howFar: "live" });
+  assert.deepEqual(fw, { allow: true, sha: HEAD, reason: "" });
+});
+
+test("deny how-far: a stop before the merge, and no / unreadable How far line, deny with the line's words", () => {
+  for (const [howFar, words] of [
+    ["pr", 'has "How far: pull request opened"'],
+    ["none", 'has no "How far" line'],
+    ["unclear", "line cannot be read"],
+  ]) {
+    const r = decide({ howFar });
+    assert.equal(r.allow, false, howFar);
+    assert.equal(r.code, "how-far");
+    assert.equal(r.sha, null);
+    assert.ok(r.reason.includes(String(words)), r.reason);
+    assert.match(r.reason, /stops before this merge.*only the owner raises/);
+  }
+});
+
+test("deny how-far: merged stops before the develop → main merge; merged-main allows it", () => {
+  const r = decide({ ways: PID, move: "merge-main" });
+  assert.equal(r.code, "how-far");
+  assert.equal(decide({ ways: PID, move: "merge-main", howFar: "merged-main" }).allow, true);
+});
+
+test("deny no-review: no receipt, or only human comments without the marker line", () => {
+  const human = `- head: ${HEAD}\n- verdict: pass\n- findings: P0 0 · P1 0 · P2 0 · P3 0`;
+  for (const comments of [[], ["LGTM", human]]) {
+    const r = decide({ comments });
+    assert.equal(r.code, "no-review");
+    assert.match(r.reason, /No Codex PR review receipt.*Run the Codex pr-review/);
+  }
+});
+
+test("deny stale-review: the only receipt is for an older SHA", () => {
+  const r = decide({ comments: [receipt(OLD)] });
+  assert.equal(r.allow, false);
+  assert.equal(r.code, "stale-review");
+  assert.match(r.reason, /another commit, not the PR's head aaaaaaaaaaaa.*again on the head/);
+});
+
+test("deny serious-findings: the head's receipt has P0/P1 → back to Fix", () => {
+  const r = decide({ comments: [receipt(HEAD, { p1: 2, p2: 1 })] });
+  assert.equal(r.code, "serious-findings");
+  assert.match(r.reason, /found P0 0 · P1 2\. The issue goes back to Fix/);
+});
+
+test("the newest receipt for the head wins; a pass for an older SHA does not count", () => {
+  const pass = receipt(HEAD);
+  const fix = receipt(HEAD, { p0: 1 });
+  assert.equal(decide({ comments: [pass, fix] }).code, "serious-findings");
+  assert.equal(decide({ comments: [fix, pass] }).allow, true);
+  assert.equal(decide({ comments: [receipt(OLD), fix] }).code, "serious-findings");
+});
+
+test("deny input (fail closed): missing or malformed head SHA, comments not a list, unknown move", () => {
+  for (const over of [
+    { headSha: undefined },
+    { headSha: "abc123" },
+    { comments: null },
+    { comments: "text" },
+    { move: "push" },
+  ]) {
+    const r = decide(over);
+    assert.equal(r.allow, false, JSON.stringify(over));
+    assert.equal(r.code, "input");
+    assert.match(r.reason, /could not read its input.*retry/);
+  }
+});
+
+test("receipt round trip: format → parse returns the same receipt; marker is the first line", () => {
+  const r = /** @type {const} */ ({
+    sha: OLD,
+    verdict: "fix",
+    counts: { p0: 1, p1: 0, p2: 3, p3: 4 },
+  });
+  const body = formatReviewReceipt(r);
+  assert.equal(body.split("\n")[0], RECEIPT_MARKER);
+  assert.deepEqual(parseReviewReceipt(body), r);
+  assert.deepEqual(parseReviewReceipt(body.replace(/\n/g, "\r\n")), r);
+});
+
+test("receipt parse/format refuse what is not a receipt (fail closed)", () => {
+  const good = receipt(HEAD);
+  for (const bad of [
+    null,
+    `quoted:\n${good}`,
+    good.replace("verdict: pass", "verdict: fix"),
+    `${good}\n- head: ${OLD}`,
+    good.replace(HEAD, "xyz"),
+  ]) {
+    assert.equal(parseReviewReceipt(bad), null, String(bad));
+  }
+  assert.throws(() =>
+    formatReviewReceipt(
+      /** @type {any} */ ({ sha: HEAD, verdict: "pass", counts: { ...zero, p0: 1 } }),
+    ),
+  );
+  assert.throws(() =>
+    formatReviewReceipt(/** @type {any} */ ({ sha: "short", verdict: "pass", counts: zero })),
+  );
+});

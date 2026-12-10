@@ -2,6 +2,8 @@
 // a change instead of polling. One event at connect, then one per real change (`state`, `sessions`
 // or `lastLine`; the `at` timestamp alone is not a change). The payload source and the change
 // subscription come in as deps, so a test drives it with no config or env; `changeKey` overrides it.
+// A change made by time alone (working → stuck, #130) has no event: a timer re-reads the status
+// every RECHECK_MS while a stream is open and sends only what differs from the last event sent.
 import { redactFor } from "./status-redact.js";
 
 /** @typedef {import("node:http").IncomingMessage} Req */
@@ -11,7 +13,10 @@ import { redactFor } from "./status-redact.js";
  *   subscribe: (listener: () => void) => () => void,
  *   changeKey?: (view: unknown) => string,
  * }} StatusStreamDeps */
-/** @typedef {{ res: Res, release: () => void }} StreamConn */
+/** @typedef {{ res: Res, send: () => void, release: () => void }} StreamConn */
+
+/** How often an open stream re-reads the status for a change that no event announces. */
+export const RECHECK_MS = 60 * 1000;
 
 const SSE_HEADERS = Object.freeze({
   "content-type": "text/event-stream",
@@ -23,7 +28,7 @@ const SSE_HEADERS = Object.freeze({
  * @param {unknown} view @returns {string} */
 function projectChangeKey(view) {
   const v = /** @type {Record<string, unknown>} */ (view ?? {});
-  return JSON.stringify([v.state, v.sessions, v.lastLine]);
+  return JSON.stringify([v.state, v.sessions, v.lastLine, v.since]);
 }
 
 /** `changeKey` builds the comparable string from a connection's view; it decides "changed".
@@ -33,12 +38,28 @@ export function makeStatusStream({ payload, subscribe, changeKey = projectChange
   const open = new Set();
   // Set by closeAll, never cleared: a request handled after it would stay open past the close.
   let closed = false;
+  /** @type {ReturnType<typeof setInterval> | undefined} */
+  let recheck;
+
+  /** Runs only while a stream is open, and never keeps the process alive. */
+  const syncRecheck = () => {
+    if (open.size > 0 && !recheck) {
+      recheck = setInterval(() => {
+        for (const conn of [...open]) conn.send();
+      }, RECHECK_MS);
+      recheck.unref();
+    } else if (open.size === 0 && recheck) {
+      clearInterval(recheck);
+      recheck = undefined;
+    }
+  };
 
   /** Leaves the open set once; the set membership is what makes close + closeAll safe together.
    * @param {StreamConn} conn */
   const drop = (conn) => {
     if (!open.delete(conn)) return;
     conn.release();
+    syncRecheck();
   };
 
   /** @param {Req} req @param {Res} res */
@@ -75,12 +96,14 @@ export function makeStatusStream({ payload, subscribe, changeKey = projectChange
     /** @type {StreamConn} */
     const conn = {
       res,
+      send,
       release: () => {
         unsubscribe();
         res.off("drain", onDrain);
       },
     };
     open.add(conn);
+    syncRecheck();
     res.on("close", () => {
       drop(conn);
     });

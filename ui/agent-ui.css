@@ -1784,6 +1784,16 @@ input.cmd::placeholder {
   display: flex;
 }
 
+/* #132: a reply on its way ("Sending…") or not applied ("Not applied: …") shows its note under the open body. */
+.approval.sending .approval-resolved,
+.approval.refused .approval-resolved {
+  display: flex;
+}
+
+.approval.sending .approval-resolved {
+  opacity: 0.7;
+}
+
 .approval.resolved {
   border-color: color-mix(in oklab, var(--green) 30%, transparent);
   background: var(--panel);

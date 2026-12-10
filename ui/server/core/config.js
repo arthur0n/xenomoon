@@ -165,7 +165,7 @@ export const PROJECT_FOUND = existsSync(path.join(PROJECT_DIR, ENGINE.projectFil
 export const PORT = Number(process.env.PORT ?? SAVED.port ?? 3117);
 
 // Default permission policy for new sessions: ask | edits | all.
-// Override per session from the UI header. AskUserQuestion always prompts.
+// Override per session from the UI header. Questions use mcp__ui__ask (issue number), outside it.
 export const POLICIES = ["ask", "edits", "all"];
 export const DEFAULT_POLICY = args.find((a) => a.startsWith("--allow="))?.split("=")[1] ?? "ask";
 if (!POLICIES.includes(DEFAULT_POLICY)) {
@@ -180,7 +180,7 @@ export { EDIT_TOOLS } from "../../lib/project-paths.js";
 export const GENERIC_SUBAGENT_TYPES = new Set(["Explore", "general-purpose"]);
 
 // In-process MCP tool the main agent calls to put a typed form in front of the
-// user (see makeFormTool). Like AskUserQuestion, the form IS the user
+// user (see makeFormTool). Like mcp__ui__ask, the form IS the user
 // interaction, so it bypasses the permission policy.
 export const FORM_TOOL = "mcp__ui__form";
 

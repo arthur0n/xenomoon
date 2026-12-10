@@ -3,7 +3,7 @@
 // is read only when the shell it feeds reads its commands from stdin.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { lexCommands, lexSegments } from "./shell-read.js";
+import { READ_DEPTH, ShellTooDeep, lexCommands, lexSegments, readShell } from "./shell-read.js";
 
 /** @param {[string, string[][]][]} rows */
 const check = (rows) => {
@@ -181,4 +181,63 @@ test("#138 a $( … ) or backtick in the middle of a command is a word of it; it
   const word = lexCommands('git -C "$(pwd)" push')[0]?.words[2];
   assert.deepEqual([word?.text, word?.expand, !!word?.subst, !!word?.held], ["$(pwd)", true, false, true]); // prettier-ignore
   assert.equal(lexCommands("echo `open")[1]?.words[1]?.unclosed, true);
+});
+
+// ── #128: comments in a substitution, the depth budget, the delimiter word ──
+
+test("#128 closeParen: a `)` in a `#` comment inside $( … ) closes nothing; `a#b` is no comment", () => {
+  assert.deepEqual(readShell('echo "$( # )\ngit push\n)"').subst, [["git", "push"]]);
+  assert.deepEqual(readShell('echo "$(echo a#b)" ; git log').subst, [["echo", "a#b"]]);
+});
+
+test("#128 heredoc delimiter: the whole word is dequoted; any quoted part keeps the body literal", () => {
+  for (const [op, delim] of [
+    ["E''", "E"],
+    ["E\\OF", "EOF"],
+    ['"E"F', "EF"],
+    ["'E'\"F\"", "EF"],
+  ]) {
+    const cmds = lexCommands(`cat <<${op}\nbody\n${delim}\ngit push`);
+    assert.deepEqual(
+      cmds.map((c) => c.argv),
+      [["cat"], ["git", "push"]],
+      op,
+    );
+    const word = cmds[0]?.words[2];
+    assert.deepEqual([word?.text, word?.quoted, word?.operand], [delim, true, true], op);
+  }
+  assert.equal(lexCommands("cat <<EOF\nx\nEOF")[0]?.words[2]?.quoted, false);
+});
+
+test("#128 heredoc fed to a shell: a partly quoted delimiter ends the body at its dequoted word", () => {
+  check([["bash <<E''\ngit push\nE\necho done", [["bash"], ["git", "push"], ["echo", "done"]]]]);
+});
+
+/** `n` substitutions written one inside the other. @param {number} n @param {boolean} dq */
+const nest = (n, dq) =>
+  dq
+    ? 'echo "$('.repeat(n) + "git push" + ')"'.repeat(n)
+    : "echo " + "$(echo ".repeat(n) + "git push" + ")".repeat(n);
+
+test("#128 depth budget: below it the read is whole; past it the command is unreadable, nothing read", () => {
+  const below = readShell(nest(150, true));
+  assert.equal(below.unreadable, false);
+  assert.ok(below.subst.some((s) => s.join(" ") === "git push"));
+  const unreadable = { segs: [], subst: [], scripts: [], comments: [], literalDollars: false, bare: false, unreadable: true }; // prettier-ignore
+  for (const n of [READ_DEPTH + 50, 10000]) {
+    assert.deepEqual(readShell(nest(n, true)), unreadable, `dq ${n}`);
+    assert.deepEqual(readShell(nest(n, false)), unreadable, `unquoted ${n}`);
+  }
+});
+
+test("#128 depth budget: lexCommands past it throws ShellTooDeep, never a RangeError", () => {
+  assert.equal(lexCommands(nest(150, false)).at(-1)?.argv[0], "echo");
+  assert.throws(() => lexCommands(nest(10000, false)), ShellTooDeep);
+});
+
+test("#128 depth budget: a text that is both a payload and a body is read once (work grows with nesting, not 2^n)", () => {
+  const r = readShell('echo "$(eval '.repeat(20) + "git push" + ')"'.repeat(20));
+  assert.equal(r.unreadable, false);
+  assert.ok(r.subst.some((s) => s.join(" ") === "git push"));
+  assert.ok(r.subst.length < 2000, `${r.subst.length} segments`);
 });

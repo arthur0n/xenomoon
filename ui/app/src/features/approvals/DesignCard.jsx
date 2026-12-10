@@ -7,6 +7,7 @@ import { appStore } from "../../core/store.js";
 import { answerApproval } from "./approval-actions.js";
 import { designReply, isNoChange, missingAnswer } from "./design-rules.js";
 import { togetherOf, togetherWords } from "../../../../lib/issue-texts.js";
+import { cardView } from "./card-view.js";
 import CardFrame from "./CardFrame.jsx";
 import DesignFindings from "./DesignFindings.jsx";
 
@@ -56,7 +57,7 @@ export function Labelled({ label, text, muted = false }) {
 /** Submit and Skip. `values` returns the reply values, or null to refuse:
  * nothing is sent then. @param {{ approval: Approval, send: (msg: object) => void, label: string, values: () => DraftAnswer | null }} props */
 export function DesignActions({ approval, send, label, values }) {
-  const settled = Boolean(approval.settled);
+  const locked = cardView(approval).locked;
   const submit = () => {
     const v = values();
     if (!v) return;
@@ -67,10 +68,10 @@ export function DesignActions({ approval, send, label, values }) {
   };
   return (
     <div className="approval-actions">
-      <button type="button" className="btn primary" disabled={settled} onClick={submit}>
+      <button type="button" className="btn primary" disabled={locked} onClick={submit}>
         {label}
       </button>
-      <button type="button" className="btn ghost" disabled={settled} onClick={skip}>
+      <button type="button" className="btn ghost" disabled={locked} onClick={skip}>
         Skip
       </button>
     </div>
@@ -97,7 +98,7 @@ function SliceBlock({ s, many, invalid, blockRef, children }) {
 /** Screen "design".
  * @param {{ approval: Approval, send: (msg: object) => void, input: Extract<DesignScreen, { screen: "design" }> }} props */
 function DesignScreenBody({ approval, send, input }) {
-  const settled = Boolean(approval.settled);
+  const locked = cardView(approval).locked;
   const [slices, setSlices] = useState(/** @type {Record<string, string>} */ ({}));
   const [loss, setLoss] = useState(false);
   const [change, setChange] = useState("");
@@ -152,7 +153,7 @@ function DesignScreenBody({ approval, send, input }) {
             <Choice
               options={SLICE_OPTIONS}
               value={slices[key]}
-              disabled={settled}
+              disabled={locked}
               onPick={(v) => {
                 setSlices((a) => ({ ...a, [key]: v }));
                 clear(`a:${key}`);
@@ -176,7 +177,7 @@ function DesignScreenBody({ approval, send, input }) {
             <input
               type="checkbox"
               checked={loss}
-              disabled={settled}
+              disabled={locked}
               onChange={(e) => {
                 setLoss(e.target.checked);
                 clear("loss");
@@ -198,7 +199,7 @@ function DesignScreenBody({ approval, send, input }) {
           className="form-input"
           rows={3}
           value={change}
-          disabled={settled}
+          disabled={locked}
           onChange={(e) => {
             setChange(e.target.value);
             clear("change");

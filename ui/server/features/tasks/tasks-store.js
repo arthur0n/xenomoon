@@ -25,9 +25,25 @@ import {
 } from "./flow-task.js";
 import { issueStop, objectiveLines } from "./flow-objective.js";
 import { gatherPublishFacts, publishReady } from "./publish-check.js";
-import { markSlice, sliceLine } from "./design-record.js";
+import {
+  RED_LIMIT,
+  markSlice,
+  markSliceRed,
+  sliceLine,
+  sliceName,
+  sliceReds,
+} from "./design-record.js";
 import { clampOptions, presetFields, samePreset } from "../../../lib/question-preset.js";
 import { presetAnswer } from "./tasks-store.setup.js";
+import {
+  heldWaitCards,
+  ownerWaitAnswer,
+  repairWaits,
+  waitCardGuard,
+  waitHold,
+  withWaitCard,
+} from "./tasks-store.wait.js";
+export { openWaitCard } from "./tasks-store.wait.js";
 import { readGithubSettings } from "../../../lib/project-settings.js";
 import { readSyncHold } from "../../../lib/repo-sync.js";
 import { assertIdentityCurrent } from "../../core/gh-token.js";
@@ -154,6 +170,12 @@ function presetGuard(list, op, origin) {
   return `op "${op.op}" refused: ${op.id} is a preset question ("${target.preset}"); it and its answer are the owner's, changed only from the board. For a new answer, ask again with the ask tool, kind "${target.preset}".`;
 }
 
+/** Why a board op is refused (flowGuard, presetGuard, waitCardGuard), or undefined.
+ * @param {Task[]} list @param {Parameters<typeof applyTaskOp>[0]} op @param {OpOrigin} origin
+ * @returns {string | undefined} */
+const boardGuard = (list, op, origin) =>
+  flowGuard(list, op, origin) ?? presetGuard(list, op, origin) ?? waitCardGuard(list, op, origin);
+
 /**
  * Op "next": where `issue` is in the flow, whether the orchestrator may stop there and the
  * moves it may make (flowLine). No issue and an open objective with a tag: one line per issue
@@ -196,7 +218,7 @@ function nextOp(list, issue, rules) {
  * waiting state IS written). `info` is op "flow"'s and op "next"'s status line. Every board mutation
  * path (tasks tool, browser task_update) goes through here, so the flow-task guard
  * lives here and nowhere else.
- * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, answer?: string, typed?: boolean, issue?: string | number, to?: string, slice?: number, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string }> }} op
+ * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, answer?: string, typed?: boolean, issue?: string | number, to?: string, slice?: number, red?: boolean, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string }> }} op
  * @param {string} now
  * @param {OpOrigin} [origin] default: not the owner
  * @param {import("./publish-check.js").PublishDeps} [publishDeps] the gh/git readers of the
@@ -204,10 +226,11 @@ function nextOp(list, issue, rules) {
  * @returns {{ list: Task[], error?: string, info?: string }}
  */
 export function applyTaskOp(op, now, origin = {}, publishDeps) {
-  let list = readTasks();
-  if (op.op === "next" || op.op === "flow") return flowOp(list, op, now, publishDeps);
-  if (op.slice != null) return sliceOp(list, op, {});
-  const refused = flowGuard(list, op, origin) ?? presetGuard(list, op, origin);
+  // Op "flow" repairs a lost wait card itself (waitHold names the new card in its refusal).
+  if (op.op === "next" || op.op === "flow") return flowOp(readTasks(), op, now, publishDeps);
+  let list = readRepaired(now);
+  if (op.slice != null) return sliceOp(list, op, {}, now);
+  const refused = boardGuard(list, op, origin);
   if (refused) return { list, error: refused };
   if (op.op === "objective") return writeObjective(list, op, now);
   if (op.op === "add") {
@@ -219,8 +242,9 @@ export function applyTaskOp(op, now, origin = {}, publishDeps) {
       list.push(task);
     }
   } else if (op.op === "update") {
+    // The owner's answer on a wait card: recorded with the wait's end in one write (#112 R11c).
     // An answer on a preset question records only from a click on an option (#151 C5).
-    const preset = presetAnswer(list, op);
+    const preset = ownerWaitAnswer(list, op, origin) ?? presetAnswer(list, op);
     if (preset) {
       if (!preset.error) writeTasks(preset.list);
       return preset;
@@ -254,6 +278,14 @@ export function applyTaskOp(op, now, origin = {}, publishDeps) {
   return { list };
 }
 
+/** The board, with a fresh card written for a wait whose card was lost (#112 R11e).
+ * @param {string} now @returns {Task[]} */
+function readRepaired(now) {
+  const repaired = repairWaits(readTasks(), now);
+  if (repaired.cards.length) writeTasks(repaired.list);
+  return repaired.list;
+}
+
 /** Op "next" and op "flow" (a move, or a slice mark) under the bound project's rules
  * (projectRules); a settings file that cannot be read refuses them.
  * @param {Task[]} list @param {Parameters<typeof applyTaskOp>[0]} op @param {string} now
@@ -270,13 +302,20 @@ function flowOp(list, op, now, publishDeps) {
   };
   // Read-only: op "next" answers from the list and never writes it.
   if (op.op === "next") return { list, ...nextOp(list, op.issue, rules) };
-  if (op.slice != null) return sliceOp(list, op, rules);
+  if (op.slice != null) return sliceOp(list, op, rules, now);
+  const held = waitHold(list, op, now);
+  if (held?.write) writeTasks(held.list);
+  if (held) return { list: held.list, error: held.error };
   const res = setFlow(list, op, now, {
     ...rules,
     publishCheck: publishCheckOf(publishDeps),
   });
-  if (res.list !== list) writeTasks(res.list);
-  return res;
+  // Entering Waiting for the owner (a move or a forced budget stop) opens its card in the same write.
+  const carded = withWaitCard(res.list, op.issue, now, op._by);
+  if (carded.list !== list) writeTasks(carded.list);
+  if (!carded.card) return res;
+  const said = `Card ${carded.card} is open for the owner; the issue leaves the wait on the owner's answer there.`;
+  return { ...res, list: carded.list, info: res.info ? `${res.info}\n${said}` : said };
 }
 
 /** The Publish → Waiting for the proof check of the project at PROJECT_DIR (#131). setFlow calls
@@ -332,10 +371,11 @@ export function writeFlowRecord(issue, fn) {
  * Op "flow" with `slice`: marks slice n of the issue finished through writeFlowRecord +
  * markSlice (their refusals pass through behind the op "flow" refused: marker). Refused, with nothing written, when
  * the op is not "flow", when `to` comes too, or when `slice` is not a positive integer.
- * @param {Task[]} list @param {{ op: string, issue?: string | number, to?: string, slice?: number }} op
- * @param {import("./flow-task.js").ProjectRules} rules
+ * With `red: true` it marks the slice red instead (redSliceOp, #83).
+ * @param {Task[]} list @param {{ op: string, issue?: string | number, to?: string, slice?: number, red?: boolean, _by?: string }} op
+ * @param {import("./flow-task.js").ProjectRules} rules @param {string} now
  * @returns {{ list: Task[], error?: string, info?: string }} */
-function sliceOp(list, op, rules) {
+function sliceOp(list, op, rules, now) {
   const n = op.slice;
   if (op.op !== "flow")
     return {
@@ -354,6 +394,9 @@ function sliceOp(list, op, rules) {
     return refuse(
       `op "flow" refused: slice "${n}" is not a positive integer. Send the slice number, e.g. slice:2.`,
     );
+  if (op.red != null && op.red !== true)
+    return refuse(`op "flow" refused: "red" is true or absent ({op:"flow", issue:84, slice:2, red:true}).`); // prettier-ignore
+  if (op.red === true) return redSliceOp(op, n, rules, now, refuse);
   const res = writeFlowRecord(op.issue ?? "", (flow) => markSlice(flow, n));
   // writeFlowRecord and markSlice speak for every caller; op "flow" marks their refusal itself.
   if ("error" in res) return refuse(`op "flow" refused: ${res.error}`);
@@ -361,6 +404,31 @@ function sliceOp(list, op, rules) {
     list: res.list,
     info: `${sliceLine(res.state, n)}\n${flowLine(res.state, false, false, rules)}`,
   };
+}
+
+/**
+ * Op "flow" with `slice` and `red: true` (#83): counts a red on slice n (markSliceRed), written
+ * through writeFlowRecord. The RED_LIMIT-th red of the slice then moves the issue to Waiting for
+ * the owner (setFlow) and opens its wait card in that write, the card's note naming the slice.
+ * @param {{ issue?: string | number, _by?: string }} op @param {number} n
+ * @param {import("./flow-task.js").ProjectRules} rules @param {string} now
+ * @param {(error: string) => { list: Task[], error: string }} refuse
+ * @returns {{ list: Task[], error?: string, info?: string }} */
+function redSliceOp(op, n, rules, now, refuse) {
+  const res = writeFlowRecord(op.issue ?? "", (flow) => markSliceRed(flow, n));
+  if ("error" in res) return refuse(`op "flow" refused: ${res.error}`);
+  const reds = sliceReds(res.state, n);
+  const name = sliceName(res.state, n);
+  const head = `#${res.state.issue}: ${name} is red (its checks failed in Build): red ${reds} of ${RED_LIMIT}.`;
+  if (reds < RED_LIMIT)
+    return { list: res.list, info: `${head}\n${flowLine(res.state, false, false, rules)}` };
+  const why = `${name[0]?.toUpperCase()}${name.slice(1)} failed its checks ${reds === 2 ? "twice" : `${reds} times`} in Build.`;
+  const moved = setFlow(res.list, { issue: op.issue, to: "waiting-owner" }, now, rules);
+  if (moved.error) return { list: res.list, error: `${head} ${moved.error}` };
+  const carded = withWaitCard(moved.list, op.issue, now, op._by, why);
+  writeTasks(carded.list);
+  const said = carded.card ? `\nCard ${carded.card} is open for the owner: ${why}` : "";
+  return { list: carded.list, info: `${head} ${why}\n${moved.info ?? ""}${said}` };
 }
 
 export { openObjective };
@@ -455,8 +523,9 @@ function objectiveTag(raw) {
  * @returns {Task[] | null} */
 export function pruneDoneTasks() {
   const list = readTasks();
+  const held = heldWaitCards(list); // a card a wait still names stays (#112 R11e)
   const kept = list.filter(
-    (t) => t.status !== "done" || (t.owner !== "agent" && t.kind !== "objective"),
+    (t) => held.has(t.id) || t.status !== "done" || (t.owner !== "agent" && t.kind !== "objective"),
   );
   if (kept.length === list.length) return null;
   writeTasks(kept);
@@ -521,6 +590,7 @@ export function addQuestion(question, options, agent, now, preset) {
     (t) =>
       t.kind === "question" &&
       t.status !== "done" &&
+      t.wait !== true && // never a wait card: only the owner's answer changes it (#112 R11)
       normalizeQ(t.title) === normalizeQ(question) &&
       samePreset(t, fields),
   );
@@ -550,11 +620,14 @@ export function addQuestion(question, options, agent, now, preset) {
  * the new list so the caller can broadcast + summarize.
  * @param {string} [agent] @returns {Task[]} */
 export function closeOpenAgentTasks(agent) {
-  // An open flow task is closed only by op "flow" (setFlow), never by a run's close-out.
-  const list = readTasks().map((t) =>
+  // An open flow task is closed only by op "flow" (setFlow), a wait card only by the owner's answer.
+  const all = readTasks();
+  const held = heldWaitCards(all);
+  const list = all.map((t) =>
     t.owner === "agent" &&
     t.status !== "done" &&
     t.kind !== "flow" &&
+    !held.has(t.id) &&
     (agent == null || t.agent === agent)
       ? { ...t, status: /** @type {Task["status"]} */ ("done") }
       : t,
@@ -589,9 +662,11 @@ export function closeOpenByAgent(agent) {
  * @returns {Task[] | null} */
 export function closeStragglerTasks(running, anyBackgroundLive = true) {
   const list = readTasks();
+  const held = heldWaitCards(list);
   let changed = false;
   const next = list.map((t) => {
     if (
+      held.has(t.id) ||
       t.owner !== "agent" ||
       t.status === "done" ||
       t.kind === "flow" ||

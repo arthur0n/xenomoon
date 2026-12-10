@@ -203,10 +203,85 @@ function routinePushArgs(w) {
  * `git merge` is NOT this: that is tree work inside a branch, and the mutating-git role rules own it. Matches issuekit whether invoked bare or by its
  * shipped path (`node …/issuekit.js`). @param {string[]} w a segment's words, run words stripped */
 function mergeWords(w) {
-  if (w[0] === "gh") return w[1] === "pr" && w[2] === "merge";
+  if (w[0] === "gh") return ghArgs(w).path.slice(0, 2).join(" ") === "pr merge";
   const i = w[0] === "issuekit" ? 1 : w[0] === "node" && /issuekit\.js$/.test(w[1] ?? "") ? 2 : 0;
   return i > 0 && ((w[i] === "pr" && w[i + 1] === "merge") || w[i] === "promote");
 }
+/** gh's short flags that take a value (`-R` repo; `pr merge` -b -F -t -A; `api` -X -H -f -F -q -t
+ * -p) and its long ones. */
+const GH_SHORT_VALUE = new Set(["R", "b", "F", "t", "A", "X", "H", "f", "q", "p"]);
+const GH_LONG_VALUE = new Set(
+  ["repo", "body", "body-file", "subject", "author-email", "match-head-commit", "method", "header"]
+    .concat(["raw-field", "field", "input", "jq", "template", "hostname", "cache", "preview"])
+    .map((n) => `--${n}`),
+);
+/** A gh (or issuekit) segment's words read as cobra/pflag read them, probed on gh 2.82.1 (#99):
+ * a flag may stand anywhere, also before the subcommand (`gh -R o/n pr view 1`, `gh pr -R o/n view
+ * 1`); the repo flag is `-R o/n`, `-Ro/n`, `-R=o/n`, `--repo o/n`, `--repo=o/n`, or the last
+ * flag of a short cluster (`-sRo/n`, `-sR o/n`); a long flag is never abbreviated. `path`: the
+ * words that are no flag and no flag's value (subcommands, then arguments). `repos`: every repo
+ * flag's value ("" when none follows). @param {string[]} w the words, the program first
+ * @returns {{ path: string[], repos: string[] }} */
+function ghArgs(w) {
+  /** @type {string[]} */ const path = [];
+  /** @type {string[]} */ const repos = [];
+  for (let i = 1; i < w.length; i++) {
+    const a = w[i] ?? "";
+    if (a === "--") {
+      path.push(...w.slice(i + 1));
+      break;
+    }
+    const long = /^(--[^=]+)(=)?([\s\S]*)$/.exec(a);
+    const short = long ? null : /^-([^-][\s\S]*)$/.exec(a);
+    if (!long && !short) path.push(a);
+    const got = long ? longFlag(long) : shortFlag(short?.[1] ?? "");
+    if (!got) continue;
+    const value = got.value ?? w[++i] ?? "";
+    if (got.flag === "-R" || got.flag === "--repo") repos.push(value);
+  }
+  return { path, repos };
+}
+/** A long flag that takes a value, with its `=` value if written. @param {RegExpExecArray} m */
+function longFlag(m) {
+  const flag = m[1] ?? "";
+  return GH_LONG_VALUE.has(flag) ? { flag, value: m[2] ? (m[3] ?? "") : undefined } : null;
+}
+/** The first flag of a short cluster that takes a value; the rest of the cluster (one leading
+ * `=` dropped) is its value, else the next word is. @param {string} cluster */
+function shortFlag(cluster) {
+  const k = [...cluster].findIndex((c) => GH_SHORT_VALUE.has(c));
+  if (k === -1) return null;
+  const rest = cluster.slice(k + 1);
+  return { flag: `-${cluster[k] ?? ""}`, value: rest === "" ? undefined : rest.replace(/^=/, "") };
+}
+/** `GH_REPO` as the gh process of one segment sees it (#99 round 2); gh targets it when no `-R`
+ * is given (`gh api --help`; probed on gh 2.82.1 with read-only `gh pr view 1 --json url`, both
+ * `GH_REPO=o/n gh …` and `env GH_REPO=o/n gh …` aim at o/n). Three cases: (1) an assignment
+ * prefix of that gh command itself (`GH_REPO=o/n gh …`, `env GH_REPO=o/n gh …`, also after
+ * `rtk proxy`) names the repo; (2) a `GH_REPO` set anywhere else in the text (an assignment or a
+ * prefix of another segment, `export`/`declare`/`typeset`/`readonly`/`local GH_REPO…`, inside a
+ * subshell, a `-c` string or `eval`) cannot be resolved by reading: it adds an unresolved name
+ * (""), which fails closed as a framework merge by another door; (3) a `GH_REPO=x` that is an
+ * ordinary argument of another command (`echo GH_REPO=x`) sets nothing and is ignored, so the
+ * folder decides. @param {Seg} seg @param {Seg[]} setters every segment that sets GH_REPO
+ * @returns {string[]} */
+function ghEnvFor(seg, setters) {
+  const own = setters.includes(seg) ? runPrefix(seg).filter((x) => x.startsWith("GH_REPO=")) : [];
+  const elsewhere = setters.some((x) => x !== seg);
+  return [...own.map((x) => x.slice(8)), ...(elsewhere ? [""] : [])];
+}
+/** The run words before a segment's real executable (`stripRunWords`). @param {Seg} seg */
+const runPrefix = (seg) => seg.slice(0, seg.length - stripRunWords(seg).length);
+const EXPORTERS = new Set(["export", "declare", "typeset", "readonly", "local"]);
+/** @param {Seg} seg */
+const exportsGhRepo = (seg) => {
+  const w = stripRunWords(seg);
+  return EXPORTERS.has(w[0] ?? "") && w.slice(1).some((x) => /^GH_REPO(=|$)/.test(x));
+};
+/** Does a segment set GH_REPO (case 1 or 2 of `ghEnvFor`)? @param {Seg} seg */
+const setsGhRepo = (seg) =>
+  runPrefix(seg).some((x) => x.startsWith("GH_REPO=")) || exportsGhRepo(seg);
+
 /** Does any segment merge a PR or promote? @param {Seg[]} segs @returns {boolean} */
 export function mergeIn(segs) {
   return segs.some((seg) => mergeWords(stripRunWords(seg)));
@@ -235,13 +310,23 @@ export function mergeDecision(agent, isSubagent, policy) {
 
 // ── merge on the framework repo ──────────────────────────────────────────────
 export const FRAMEWORK_MERGE_DENY =
-  "framework PRs are merged by the owner (issue #99); open or update the PR with issuekit framework-fix";
+  "framework PRs are merged only through `issuekit pr merge <PR#>` (issues #99, #105): it checks " +
+  "the cited issue's How far and the Codex review of the head commit, and merges that commit only";
+
+/** The supported merge door: `issuekit pr merge` (bare or `node …/issuekit.js`). It runs
+ * decideMerge and pins the reviewed commit itself (issuekit-plumb.js `checkPrMerge`), so a gate
+ * judges it as any other PR merge. @param {string[]} w a segment's words, run words stripped */
+function supportedMergeDoor(w) {
+  const i = w[0] === "issuekit" ? 1 : w[0] === "node" && /issuekit\.js$/.test(w[1] ?? "") ? 2 : 0;
+  return i > 0 && w[i] === "pr" && w[i + 1] === "merge";
+}
+/** A merge or promote by any door but `issuekit pr merge`. @param {string[]} w */
+const otherMergeDoor = (w) => mergeWords(w) && !supportedMergeDoor(w);
 
 /** `gh api …repos/<owner>/<name>/merges` or `…/pulls/<n>/merge`, captured owner and name. */
 const GH_API_MERGE_RE =
-  /^gh\s+api\b.*?\brepos\/([^/\s"']+)\/([^/\s"']+)\/(?:merges|pulls\/\d+\/merge)\b/;
+  /(?:^|[\s"'/])repos\/([^/\s"']+)\/([^/\s"']+)\/(?:merges|pulls\/\d+\/merge)\b/;
 const GRAPHQL_MERGE_RE = /\b(?:mergePullRequest|enablePullRequestAutoMerge)\b/i;
-const REPO_FLAG_RE = /(?:^|\s)(?:-R|--repo)(?:\s+|=)["']?([^\s"']+)/;
 /** A PR named by URL (`https://github.com/<owner>/<name>/pull/<n>`), captured owner and name. */
 const PR_URL_RE = /(?:^|[\s"'])https?:\/\/[^/\s"']+\/([^/\s"']+)\/([^/\s"']+)\/pull\/\d+/;
 
@@ -294,32 +379,47 @@ function graphqlMergesFramework(text, inFolder, fwRepo) {
   return inFolder || (fwRepo !== null && text.toLowerCase().includes(fwRepo));
 }
 
-/** Does this one segment merge on the framework repo? An explicit repo (`-R`/`--repo`, a PR URL,
- * or the `gh api` URL) decides alone; without one the folder the segment runs in decides.
+/** Does this one segment merge on the framework repo? An explicit repo (`-R`/`--repo` in any form
+ * gh reads, `GH_REPO`, a PR URL, or the `gh api` URL; read from the words by `ghArgs`) decides
+ * alone; without one the folder the segment runs in decides.
  * @param {string[]} w the segment's words, run words stripped @param {string} rest the words of
  * this segment and those after it @param {boolean} inFolder @param {string | null} fwRepo
- * @returns {boolean} */
-function segmentMergesFramework(w, rest, inFolder, fwRepo) {
+ * @param {{ repos: string[], literalDollars: boolean }} env the command's `GH_REPO` values and
+ *   whether its `$` are literal @returns {boolean} */
+function segmentMergesFramework(w, rest, inFolder, fwRepo, env) {
   const seg = w.join(" ");
-  if (w[0] === "gh" && w[1] === "api" && w[2] === "graphql")
-    return graphqlMergesFramework(rest, inFolder, fwRepo);
-  const api = GH_API_MERGE_RE.exec(seg);
-  if (api) {
-    // `{owner}/{repo}` is filled in by gh from the folder's own repo.
-    if (api[1] === "{owner}" && api[2] === "{repo}") return inFolder;
-    return fwRepo !== null && normRepo(`${api[1]}/${api[2]}`) === fwRepo;
+  const gh = ghArgs(w);
+  const ghEnv = w[0] === "gh" ? env.repos : [];
+  if (w[0] === "gh" && gh.path[0] === "api") {
+    if (gh.path[1] === "graphql") return graphqlMergesFramework(rest, inFolder, fwRepo);
+    const api = GH_API_MERGE_RE.exec(gh.path.slice(1).join(" "));
+    if (!api) return false;
+    // `{owner}/{repo}` is filled in by gh from GH_REPO, else from the folder's own repo.
+    if (api[1] === "{owner}" && api[2] === "{repo}")
+      return ghEnv.length ? namesFramework(ghEnv, fwRepo, env.literalDollars) : inFolder;
+    return namesFramework([`${api[1]}/${api[2]}`], fwRepo, env.literalDollars);
   }
-  if (!mergeWords(w)) return false;
-  const flag = REPO_FLAG_RE.exec(seg);
+  // The gate judges the door; the door (`issuekit pr merge`) judges the merge with decideMerge.
+  if (!otherMergeDoor(w)) return false;
   const url = PR_URL_RE.exec(seg);
-  if (!flag && !url) return inFolder;
-  if (fwRepo === null) return false;
-  const named = [flag ? (flag[1] ?? "") : "", url ? `${url[1]}/${url[2]}` : ""];
-  return named.some((r) => r !== "" && normRepo(r) === fwRepo);
+  const named = [...gh.repos, ...ghEnv, ...(url ? [`${url[1]}/${url[2]}`] : [])];
+  return named.length ? namesFramework(named, fwRepo, env.literalDollars) : inFolder;
+}
+
+/** Do the repos a merge names include the framework's? A name the words cannot resolve (empty, a
+ * `$` or backtick expansion, no `owner/name`) fails closed: it counts as the framework (#99).
+ * With no known framework repo only an unresolved name counts.
+ * @param {string[]} named @param {string | null} fwRepo @param {boolean} literalDollars */
+function namesFramework(named, fwRepo, literalDollars) {
+  return named.some((r) => {
+    const repo = !literalDollars && /[$`]/.test(r) ? null : normRepo(r);
+    return repo === null || (fwRepo !== null && repo === fwRepo);
+  });
 }
 
 /**
- * Does this command merge a PR, or promote, on the FRAMEWORK repo? Per segment of the reader:
+ * Does this command merge a PR, or promote, on the FRAMEWORK repo by a door other than
+ * `issuekit pr merge` (`supportedMergeDoor`, which is judged as a plain merge)? Per segment:
  * the target is the framework when an explicit `-R`/`--repo` or a `gh api` URL names
  * `frameworkRepo`, or, with no explicit repo, when the segment's folder is inside `frameworkDir`.
  * That folder starts at `cwd` and follows `cd <dir>` segments of the same shell: a child shell
@@ -341,9 +441,10 @@ function segmentMergesFramework(w, rest, inFolder, fwRepo) {
  */
 export function frameworkMergeIn(segs, cwd, frameworkDir, frameworkRepo, text = {}) {
   const fwRepo = frameworkRepo ? normRepo(frameworkRepo) : null;
+  const ghSetters = [...segs, ...(text.subst ?? [])].filter(setsGhRepo);
   /** @param {Seg[]} run @param {string} start */
   const walk = (run, start) =>
-    walkFolders(run, start, { ...text, frameworkDir, fwRepo, comments: text.comments ?? [] });
+    walkFolders(run, start, { ...text, frameworkDir, fwRepo, comments: text.comments ?? [], ghSetters }); // prettier-ignore
   const top = walk(segs, cwd ? resolveDir("/", cwd) : "");
   if (top.merges) return true;
   return [...top.seen].some((d) => walk(text.subst ?? [], d).merges);
@@ -352,7 +453,7 @@ export function frameworkMergeIn(segs, cwd, frameworkDir, frameworkRepo, text = 
 /** Walk `segs` from the folder `start` ("" unknown), one folder per shell scope (`scopeOf`): does
  * a segment merge on the framework, and which folders did the command's own shell pass through?
  * @param {Seg[]} segs @param {string} start
- * @param {{ comments: string[], literalDollars?: boolean, frameworkDir: string, fwRepo: string | null }} o
+ * @param {{ comments: string[], literalDollars?: boolean, frameworkDir: string, fwRepo: string | null, ghSetters: Seg[] }} o
  * @returns {{ merges: boolean, seen: Set<string> }} */
 function walkFolders(segs, start, o) {
   const inFw = (/** @type {string} */ d) => o.frameworkDir !== "" && insideDir(d, o.frameworkDir);
@@ -380,7 +481,8 @@ function walkFolders(segs, start, o) {
       continue;
     }
     const rest = [...words.slice(i).map((x) => x.join(" ")), ...o.comments].join(" ");
-    if (w.length && segmentMergesFramework(w, rest, here !== "" && inFw(here), o.fwRepo))
+    const env = { repos: ghEnvFor(segs[i] ?? [], o.ghSetters), literalDollars: o.literalDollars === true }; // prettier-ignore
+    if (w.length && segmentMergesFramework(w, rest, here !== "" && inFw(here), o.fwRepo, env))
       return { merges: true, seen };
   }
   return { merges: false, seen };

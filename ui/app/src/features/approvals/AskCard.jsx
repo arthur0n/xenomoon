@@ -1,10 +1,11 @@
 // The ask card in the chat: per question its text, one button per option
 // and an own-answer field, then "Answer". Picks and own answers are the card's draft state; the
-// reply goes through `answerApproval` (reply, then settle); a settled card disables every control.
+// reply goes through `answerApproval` (reply, then settle); a sending or settled card disables every control (card-view.js).
 import { Fragment, useState } from "react";
 import { appStore } from "../../core/store.js";
 import { answerApproval } from "./approval-actions.js";
 import { askAnswers, optionLabel, toggleAskPick } from "./card-rules.js";
+import { cardView } from "./card-view.js";
 import CardFrame from "./CardFrame.jsx";
 
 /** @typedef {import("../../core/state.js").Approval} Approval */
@@ -14,7 +15,7 @@ export default function AskCard({ approval, send }) {
   const questions = approval.questions ?? [];
   const [picks, setPicks] = useState(/** @type {string[][]} */ ([]));
   const [own, setOwn] = useState(/** @type {string[]} */ ([]));
-  const settled = Boolean(approval.settled);
+  const locked = cardView(approval).locked;
   return (
     <CardFrame approval={approval} title="Question for you">
       <div className="approval-body">
@@ -31,7 +32,7 @@ export default function AskCard({ approval, send }) {
                   type="button"
                   className={(picks[qi] ?? []).includes(label) ? "btn primary" : "btn"}
                   title={title}
-                  disabled={settled}
+                  disabled={locked}
                   onClick={() => {
                     setPicks((p) => toggleAskPick(p, questions, qi, label));
                   }}
@@ -45,7 +46,7 @@ export default function AskCard({ approval, send }) {
               className="cmd"
               placeholder="or type your own answer…"
               value={own[qi] ?? ""}
-              disabled={settled}
+              disabled={locked}
               onChange={(e) => {
                 const value = e.target.value;
                 setOwn((o) => {
@@ -61,7 +62,7 @@ export default function AskCard({ approval, send }) {
           <button
             type="button"
             className="btn primary"
-            disabled={settled}
+            disabled={locked}
             onClick={() => {
               const payload = { answers: askAnswers(questions, picks, own) };
               answerApproval({ store: appStore, send }, approval, payload, "✓ Answered");

@@ -2,6 +2,16 @@
 // Every parsed server message goes to store.dispatch, then to an optional onMessage hook. Host, page
 // query, WebSocket constructor and timer are injected; nothing connects until start(). On close it
 // retries with backoff to `?resume=<id>`, then gives up with the "ended — refresh" status.
+// Each connection's first server message is `hello {buildId, boot}` (#132): until it is checked the
+// outbox stays held, so nothing queued reaches a server that runs other code than this page. A
+// differing build id (both strings) reloads the page once per server id (sessionStorage guard).
+// A card `reply` stays in the outbox until its `reply_result` arrives: each new connection sends it
+// again after its hello is checked (the server's receipt answers a repeat with the first result and
+// applies nothing twice), and it is never restamped, so a reply from an older boot gets "restarted".
+// A reload would lose the in-memory outbox, so with unacknowledged replies held the differing hello
+// first sends them on that connection (a plain `reply` any build understands) and reloads when each
+// got its reply_result, or after RELOAD_WAIT_MS; other messages stay held meanwhile, also on any
+// later connection (each later hello sends only the held replies until the reload).
 import { parseJSON } from "../../../lib/json.js";
 
 /** @typedef {import("../../../lib/types.js").ServerMsg} ServerMsg */
@@ -10,6 +20,23 @@ import { parseJSON } from "../../../lib/json.js";
 export const MAX_RECONNECT_ATTEMPTS = 10;
 export const MAX_BACKOFF_MS = 15_000;
 const OPEN = 1; // WebSocket.OPEN
+/** sessionStorage key: the server build id this page last reloaded for (the no-loop guard). */
+export const RELOAD_GUARD_KEY = "xenomoon.reloadedFor";
+/** The longest a pending reload waits for the reply_result of each held reply. */
+export const RELOAD_WAIT_MS = 3_000;
+
+/* global __XENOMOON_BUILD_ID__ -- declared in ./build-id.globals.js, defined by the Vite build */
+/** The bundle's own build id; the name exists only inside a Vite bundle. @returns {string | null} */
+const ownBuildId = () => (typeof __XENOMOON_BUILD_ID__ === "string" ? __XENOMOON_BUILD_ID__ : null);
+
+/** @returns {Pick<Storage, "getItem" | "setItem"> | null} */
+function browserSession() {
+  try {
+    return globalThis.sessionStorage ?? null;
+  } catch {
+    return null; // storage blocked: no guard, so no reload
+  }
+}
 
 /**
  * The part of a WebSocket this module uses; the handlers take the DOM's events (lib.dom.d.ts
@@ -31,24 +58,63 @@ const OPEN = 1; // WebSocket.OPEN
  * @property {new (url: string) => SocketLike} WebSocket
  * @property {(fn: () => void, ms: number) => unknown} [setTimeout]
  * @property {(msg: ServerMsg) => void} [onMessage] - runs after the store saw the message
+ * @property {string | null} [buildId] - this page's build id; default `__XENOMOON_BUILD_ID__`
+ * @property {() => void} [reload] - default `location.reload()`
+ * @property {Pick<Storage, "getItem" | "setItem"> | null} [storage] - default sessionStorage
  */
+
+/** A card reply, held until its reply_result. @param {object} msg
+ * @returns {msg is { type: "reply", id: unknown }} */
+const isReply = (msg) => "type" in msg && msg.type === "reply";
 
 /** Backoff before retry number `n` (1-based). @param {number} n @returns {number} */
 export const backoffMs = (n) => Math.min(1000 * 2 ** (n - 1), MAX_BACKOFF_MS);
 
 /**
+ * True when the page must reload for this server build: both ids are strings, they differ, and the
+ * page has not already reloaded for this server id (the guard is written before the reload).
+ * @param {string | null} own @param {unknown} server
+ * @param {Pick<Storage, "getItem" | "setItem"> | null} storage @returns {boolean}
+ */
+function shouldReload(own, server, storage) {
+  if (typeof own !== "string" || typeof server !== "string" || own === server || !storage)
+    return false;
+  try {
+    if (storage.getItem(RELOAD_GUARD_KEY) === server) return false;
+    storage.setItem(RELOAD_GUARD_KEY, server);
+    return true;
+  } catch {
+    return false; // no guard can be kept: never risk a reload loop
+  }
+}
+
+/**
+ * `boot()` is the boot of the latest checked hello (null before the first one).
  * @param {ConnectionDeps} deps
- * @returns {{ start: () => void, send: (msg: object) => void, url: () => string }}
+ * @returns {{ start: () => void, send: (msg: object) => void, url: () => string, boot: () => string | null }}
  */
 export function makeConnection(deps) {
   const { store, host, onMessage } = deps;
   const later = deps.setTimeout ?? ((fn, ms) => globalThis.setTimeout(fn, ms));
+  const pageBuildId = deps.buildId === undefined ? ownBuildId() : deps.buildId;
+  const reload =
+    deps.reload ??
+    (() => {
+      globalThis.location.reload();
+    });
+  const storage = deps.storage === undefined ? browserSession() : deps.storage;
   const resumeId = new URLSearchParams(deps.search ?? "").get("resume");
   /** @type {SocketLike | null} */
   let ws = null;
   let attempts = 0;
-  /** @type {object[]} */
-  const outbox = [];
+  let helloChecked = false; // of the current socket; the outbox is held until it is true
+  /** @type {string | null} */
+  let boot = null;
+  /** Queued messages in order; a reply keeps `sentOn` (the socket it last went out on) until acked.
+   * @type {{ msg: object, sentOn?: SocketLike }[]} */
+  let outbox = [];
+  let reloadPending = false; // a differing hello was seen; the reload waits for the held replies
+  let reloaded = false;
 
   const url = () => {
     const id = store.getState().session.id ?? resumeId;
@@ -56,7 +122,45 @@ export function makeConnection(deps) {
   };
 
   const flush = () => {
-    while (ws?.readyState === OPEN && outbox.length) ws.send(JSON.stringify(outbox.shift()));
+    const sock = ws;
+    if (!helloChecked || sock?.readyState !== OPEN) return;
+    for (const entry of outbox.filter((e) => e.sentOn !== sock)) {
+      sock.send(JSON.stringify(entry.msg));
+      if (isReply(entry.msg)) entry.sentOn = sock;
+      else outbox = outbox.filter((e) => e !== entry);
+    }
+  };
+
+  /** A reply_result acknowledges the held reply with its id: it leaves the outbox. @param {unknown} id */
+  const acknowledge = (id) => {
+    outbox = outbox.filter((e) => !(isReply(e.msg) && e.msg.id === id));
+  };
+
+  const reloadOnce = () => {
+    if (reloaded) return;
+    reloaded = true;
+    reload();
+  };
+
+  /** While a reload is pending, send each held reply not yet sent on the open socket. */
+  const sendHeldReplies = () => {
+    const sock = ws;
+    if (sock?.readyState !== OPEN) return;
+    for (const entry of outbox.filter((e) => isReply(e.msg) && e.sentOn !== sock)) {
+      sock.send(JSON.stringify(entry.msg));
+      entry.sentOn = sock;
+    }
+  };
+
+  /** Reload now when no reply is held, else after the held replies are acknowledged (or the wait). */
+  const reloadAfterReplies = () => {
+    if (!outbox.some((e) => isReply(e.msg))) {
+      reloadOnce();
+      return;
+    }
+    reloadPending = true;
+    sendHeldReplies();
+    later(reloadOnce, RELOAD_WAIT_MS);
   };
 
   /** @param {{ data: unknown }} ev */
@@ -68,8 +172,25 @@ export function makeConnection(deps) {
     } catch {
       return; // malformed frame: nothing reaches the store
     }
+    if (msg.type === "hello") {
+      // A reload is already scheduled (in memory, across reconnects): the guard key only records
+      // that one was decided for a build id, so a later hello still sends the held replies alone.
+      if (reloadPending) {
+        sendHeldReplies();
+        return;
+      }
+      if (shouldReload(pageBuildId, msg.buildId, storage)) {
+        reloadAfterReplies();
+        return; // other messages stay held: nothing else goes to a server that runs other code
+      }
+      boot = msg.boot;
+      helloChecked = true;
+    }
+    if (msg.type === "reply_result") acknowledge(msg.id);
+    if (reloadPending && !outbox.some((e) => isReply(e.msg))) reloadOnce();
     store.dispatch(msg);
     onMessage?.(msg);
+    flush();
   };
 
   const onClose = () => {
@@ -86,6 +207,7 @@ export function makeConnection(deps) {
   function connect() {
     const sock = new deps.WebSocket(url());
     ws = sock;
+    helloChecked = false;
     sock.onopen = () => {
       attempts = 0;
       store.markOpen();
@@ -101,9 +223,11 @@ export function makeConnection(deps) {
       if (!ws) connect();
     },
     send: (msg) => {
-      if (ws?.readyState === OPEN) ws.send(JSON.stringify(msg));
-      else outbox.push(msg);
+      outbox.push({ msg });
+      if (reloadPending && isReply(msg)) sendHeldReplies();
+      flush();
     },
     url,
+    boot: () => boot,
   };
 }

@@ -18,7 +18,8 @@ import { boundInstall, currentBranch, frameworkRemote, runGit } from "./install-
  * @typedef {{ git?: GitRunner, exec?: ExecRunner, bound?: (dir: string) => boolean, project?: string }} FixDeps */
 /** @typedef {{ files: string[], message?: string, title?: string, body?: string }} SubmitArgs */
 /** @typedef {{ number: number, url: string }} FixPr */
-/** @typedef {{ remote: string, repo: string, branch: string, pr: FixPr | null }} PublishPlan */
+/** `issue`: the framework issue the branch is for (`fix/<issue>-…`); the PR cites it.
+ * @typedef {{ remote: string, repo: string, branch: string, pr: FixPr | null, issue?: number }} PublishPlan */
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -125,22 +126,32 @@ export function nameRefusal(dir, text, { exec = run } = {}) {
 export const SUBMIT_HINT =
   'issuekit framework-fix submit --files <paths> -m "<message>" --title "<title>" --body "<body>"';
 
+export const START_USAGE =
+  "usage: issuekit framework-fix start <issue> [<slug>]; <issue> is the number of the framework issue the fix is for (its PR cites it and is merged by that issue's How far)";
+
+/** The framework issue a fix branch is for: `fix/<issue>` or `fix/<issue>-<slug>`, else null.
+ * @param {string} branch @returns {number | null} */
+export function fixIssueOf(branch) {
+  const m = /^fix\/(\d+)(?:-|$)/.exec(branch);
+  return m ? Number(m[1]) : null;
+}
+
 /**
- * `start <slug>`: from a clean main, create and switch to `fix/<slug>`.
- * @param {string} dir @param {string} slug @param {FixDeps} [deps]
+ * `start <issue> [<slug>]`: from a clean main, create and switch to `fix/<issue>[-<slug>]`.
+ * `text` is the words after the verb; a missing or non-numeric issue number is refused first.
+ * @param {string} dir @param {string} text @param {FixDeps} [deps]
  * @returns {{ ok: true, branch: string, line: string } | { ok: false, refusal: string }}
  */
-export function frameworkFixStart(dir, slug, deps = {}) {
+export function frameworkFixStart(dir, text, deps = {}) {
   const { git = runGit } = deps;
+  const [first = "", ...words] = text.trim().split(/\s+/);
+  const issue = /^#?([1-9]\d*)$/.exec(first)?.[1];
+  if (!issue) return { ok: false, refusal: START_USAGE };
   const refused = startRefusal(dir, deps);
   if (refused) return { ok: false, refusal: refused };
+  const slug = words.join(" ");
   const name = slugify(slug);
-  if (!name)
-    return {
-      ok: false,
-      refusal: `the slug "${slug}" has no letters or digits; pass a short name of the fix`,
-    };
-  const branch = `fix/${name}`;
+  const branch = name ? `fix/${issue}-${name}` : `fix/${issue}`;
   const named = nameRefusal(dir, `${slug}\n${branch}\n`, deps);
   if (named) return { ok: false, refusal: named };
   if (git(dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).status === 0) {
@@ -197,13 +208,13 @@ export function parseSubmitArgs(argv) {
  */
 export function publishBranchRefusal(branch) {
   if (!branch) {
-    return "the framework checkout is on a detached HEAD; run git switch main, then issuekit framework-fix start <slug>";
+    return "the framework checkout is on a detached HEAD; run git switch main, then issuekit framework-fix start <issue>";
   }
   if (branch === "main") {
-    return "the framework checkout is on main; run issuekit framework-fix start <slug> first";
+    return "the framework checkout is on main; run issuekit framework-fix start <issue> first";
   }
   if (branch.includes(":") || branch.startsWith("+") || branch.startsWith("refs/")) {
-    return `the branch name ${branch} is not pushed (it contains ":" or starts with "+" or "refs/"); run issuekit framework-fix start <slug> from main`;
+    return `the branch name ${branch} is not pushed (it contains ":" or starts with "+" or "refs/"); run issuekit framework-fix start <issue> from main`;
   }
   return null;
 }
@@ -341,6 +352,17 @@ const prReadRefusal = (branch, found) =>
     ? `${found.named}\nnothing was committed or pushed`
     : `the open PR of ${branch} could not be read (${found.error}); nothing was committed or pushed`;
 
+/** The refusal for the first publish of `branch` (no open PR yet), or null: the branch must name
+ * its framework issue (`fix/<issue>-…`, the PR cites it) and `--title`/`--body` must be given.
+ * @param {string} branch @param {number | null} issue @param {SubmitArgs} args @returns {string | null} */
+function firstPublishRefusal(branch, issue, { title, body }) {
+  if (issue === null)
+    return `${branch} names no framework issue, so its PR could cite none; start the fix with issuekit framework-fix start <issue> and move the work there; nothing was committed or pushed`;
+  if (!title?.trim() || !body?.trim())
+    return `the first publish of ${branch} needs --title "<title>" and --body "<body>": they become the PR's title and description; nothing was committed or pushed`;
+  return null;
+}
+
 /**
  * What publishing the checked-out branch needs, or a refusal when the checkout is unbound, the
  * branch is not publishable, there is no publishing remote, the open PR cannot be read, or the
@@ -358,12 +380,20 @@ export function publishPlan(dir, { title, body }, deps = {}) {
   if ("error" in target) return { refusal: target.error };
   const found = openFixPr(dir, branch, deps);
   if (!("pr" in found)) return { refusal: prReadRefusal(branch, found) };
-  if (!found.pr && (!title?.trim() || !body?.trim())) {
-    return {
-      refusal: `the first publish of ${branch} needs --title "<title>" and --body "<body>": they become the PR's title and description; nothing was committed or pushed`,
-    };
-  }
-  return { plan: { ...target, branch, pr: found.pr } };
+  const issue = fixIssueOf(branch);
+  const first = found.pr ? null : firstPublishRefusal(branch, issue, { files: [], title, body });
+  if (first) return { refusal: first };
+  return { plan: { ...target, branch, pr: found.pr, ...(issue === null ? {} : { issue }) } };
+}
+
+/** The `--title`/`--body` of a new fix PR, citing `issue` the way `pr merge` reads it
+ * (prCitedIssues in issuekit-plumb.js, the form `issuekit pr` writes): `(#N)` after the title and
+ * a `Refs #N` line in the body. Never a Closes/Fixes keyword.
+ * @param {string} title @param {string} body @param {number} [issue] @returns {string[]} */
+function citeIssue(title, body, issue) {
+  if (issue === undefined) return ["--title", title, "--body", body];
+  const t = title.includes(`(#${issue})`) ? title : `${title} (#${issue})`;
+  return ["--title", t, "--body", `${body}\n\nRefs #${issue}`];
 }
 
 /**
@@ -411,7 +441,8 @@ export function frameworkFixPublish(dir, plan, args, deps = {}) {
       lines: [`${done}; PR #${pr.number} ${pr.url} was updated by the push`, waitsLine(branch)],
     };
   const ghArgs = ["pr", "create", "-R", repo, "--base", "main", "--head", branch];
-  const made = exec("gh", [...ghArgs, "--title", title, "--body", body, "--label", "spine"], {
+  const cited = citeIssue(title, body, plan.issue);
+  const made = exec("gh", [...ghArgs, ...cited, "--label", "spine"], {
     cwd: dir,
     allowFail: true,
   });
@@ -479,6 +510,6 @@ export function cmdFrameworkFix(pos, argv = process.argv.slice(4)) {
   const [verb = "", ...rest] = pos;
   const handler = VERBS[verb];
   if (!handler) throw new Error(`framework-fix needs a verb: ${Object.keys(VERBS).join(" | ")}`);
-  if (verb === "start" && rest.length === 0) throw new Error("framework-fix start needs a <slug>");
+  if (verb === "start" && rest.length === 0) throw new Error(START_USAGE);
   handler(rest, argv);
 }

@@ -1,0 +1,194 @@
+// Op "flow" with `slice` and `red: true` (#83 R13): a slice whose Build failed its checks is
+// marked red, the reds counted per slice apart from the fix rounds, and the second red of the
+// same slice moves the issue to Waiting for the owner with its wait card. Each test reads the
+// tasks file back. GAME_DIR is a temp dir, so the board file never touches a real project.
+import { test, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+const scratch = mkdtempSync(path.join(tmpdir(), "xeno-taskred-"));
+process.env.GAME_DIR = scratch;
+const { makeTaskTool } = await import("./task-tool.js");
+const store = await import("../features/tasks/tasks-store.js");
+const { RED_LIMIT, approve, checkDesign, saveAttack } =
+  await import("../features/tasks/design-record.js");
+const { REFUSAL } = await import("../features/tasks/flow-task.js");
+
+beforeEach(() => {
+  rmSync(path.join(scratch, ".xenomoon"), { recursive: true, force: true });
+});
+
+/** First text block of a tool result. @param {unknown} r @returns {string} */
+function textOf(r) {
+  return /** @type {{ content: { text?: string }[] }} */ (r).content[0]?.text ?? "";
+}
+
+/** Fill the optional keys the SDK's InferShape keeps required (as `| undefined`).
+ * @param {{ op: "flow", issue?: number, to?: (typeof import("../features/tasks/flow-machine.js").FLOW_IDS)[number],
+ *   slice?: number, red?: boolean, _by?: string }} input */
+function args(input) {
+  return {
+    title: undefined,
+    owner: undefined,
+    note: undefined,
+    tasks: undefined,
+    id: undefined,
+    status: undefined,
+    _by: undefined,
+    issue: undefined,
+    to: undefined,
+    slice: undefined,
+    red: undefined,
+    tag: undefined,
+    ...input,
+  };
+}
+
+const t = makeTaskTool(() => undefined);
+/** One tool call. @param {Parameters<typeof args>[0]} input */
+const call = async (input) => textOf(await t.handler(args(input), {}));
+const tasksFile = () => readFileSync(path.join(scratch, ".xenomoon", "tasks.json"), "utf8");
+
+const LINES = {
+  ui: "no change",
+  api: "no change",
+  server: "one function",
+  db: "no change",
+  external: "no change",
+  deploy: "no change",
+  test: "unit tests",
+  notDelivered: "none",
+};
+const SLICES = [
+  { title: "First", text: "do one" },
+  { title: "Second", text: "do two" },
+];
+
+/** Move an issue with op flow, asserting no refusal. @param {number} issue @param {"design" | "plan" | "build" | "review" | "fix"} to */
+async function moveTo(issue, to) {
+  const out = await call({ op: "flow", issue, to, _by: "main" });
+  assert.doesNotMatch(out, REFUSAL, out);
+}
+
+/** An issue in Build with an approved, attacked two-slice Design. @param {number} issue */
+async function inBuild(issue) {
+  await moveTo(issue, "design");
+  const checked = checkDesign({ lines: LINES, slices: SLICES });
+  assert.ok(checked.design, checked.error);
+  const design = checked.design;
+  const ok = store.writeFlowRecord(issue, (f) =>
+    approve(f, design, { slices: { 1: "approve", 2: "approve" } }, "2026-12-09T10:00:00Z"),
+  );
+  assert.ok("state" in ok, "error" in ok ? ok.error : "");
+  const attacked = store.writeFlowRecord(issue, (f) => saveAttack(f, [], "2026-12-09T10:05:00Z"));
+  assert.ok("state" in attacked, "error" in attacked ? attacked.error : "");
+  await moveTo(issue, "plan");
+  await moveTo(issue, "build");
+}
+
+/** The issue's flow state, as read from the tasks file. */
+const flowOnDisk = () => store.readTasks().find((x) => x.kind === "flow")?.flow;
+/** [n, reds, done] of every slice on disk (reds 0 when absent). */
+const redsOnDisk = () =>
+  (flowOnDisk()?.design?.slices ?? []).map((s) => [s.n, s.reds ?? 0, s.done]);
+/** @param {number} n */
+const red = (n) => call({ op: "flow", issue: 84, slice: n, red: true, _by: "tester" });
+
+test("red: the first red of a slice is counted on it and does not move the issue", async () => {
+  await inBuild(84);
+  const out = await red(1);
+  assert.doesNotMatch(out, REFUSAL, out);
+  assert.match(out, /#84: slice 1 "First" is red \(its checks failed in Build\): red 1 of 2\./);
+  assert.deepEqual(redsOnDisk(), [
+    [1, 1, false],
+    [2, 0, false],
+  ]);
+  assert.equal(flowOnDisk()?.at, "build");
+  assert.equal(store.openWaitCard(store.readTasks(), 84), undefined);
+});
+
+test("red: reds are counted per slice; one red on each of two slices moves nothing", async () => {
+  await inBuild(84);
+  await red(1);
+  await red(2);
+  assert.deepEqual(redsOnDisk(), [
+    [1, 1, false],
+    [2, 1, false],
+  ]);
+  assert.equal(flowOnDisk()?.at, "build");
+  assert.equal(store.openWaitCard(store.readTasks(), 84), undefined);
+});
+
+test("red: the second red of the same slice moves the issue to waiting-owner with its wait card naming the slice", async () => {
+  assert.equal(RED_LIMIT, 2);
+  await inBuild(84);
+  await red(2);
+  const out = await red(2);
+  assert.doesNotMatch(out, REFUSAL, out);
+  const flow = flowOnDisk();
+  assert.equal(flow?.at, "waiting-owner");
+  assert.equal(flow?.from, "build");
+  assert.equal(flow?.fix, 0); // a red spends no fix round
+  assert.deepEqual(redsOnDisk(), [
+    [1, 0, false],
+    [2, 2, false],
+  ]);
+  const card = store.openWaitCard(store.readTasks(), 84);
+  assert.ok(card, "a wait card is open");
+  assert.equal(card.owner, "user");
+  assert.equal(card.note, 'Slice 2 "Second" failed its checks twice in Build.');
+  assert.match(out, new RegExp(`Card ${card.id} is open for the owner: Slice 2 "Second" failed its checks twice`)); // prettier-ignore
+});
+
+test("red: a later finished mark keeps the slice's red count", async () => {
+  await inBuild(84);
+  await red(1);
+  const out = await call({ op: "flow", issue: 84, slice: 1, _by: "tester" });
+  assert.doesNotMatch(out, REFUSAL, out);
+  assert.deepEqual(redsOnDisk(), [
+    [1, 1, true],
+    [2, 0, false],
+  ]);
+});
+
+test("red: the red count is apart from the fix rounds (a fix round keeps it, a red spends none)", async () => {
+  await inBuild(84);
+  await red(1);
+  assert.equal(flowOnDisk()?.fix, 0);
+  await call({ op: "flow", issue: 84, slice: 1, _by: "tester" });
+  await call({ op: "flow", issue: 84, slice: 2, _by: "tester" });
+  await moveTo(84, "review");
+  await moveTo(84, "fix");
+  const flow = flowOnDisk();
+  assert.equal(flow?.fix, 1);
+  assert.deepEqual(redsOnDisk(), [
+    [1, 1, true],
+    [2, 0, true],
+  ]);
+});
+
+test("red: red:false and red without a slice are refused in Build; the tasks file is unchanged", async () => {
+  await inBuild(84);
+  const before = tasksFile();
+  for (const input of [
+    { op: /** @type {const} */ ("flow"), issue: 84, slice: 1, red: false },
+    { op: /** @type {const} */ ("flow"), issue: 84, red: true },
+  ]) {
+    const out = await call({ ...input, _by: "tester" });
+    assert.match(out, REFUSAL, out);
+    assert.equal(tasksFile(), before);
+  }
+});
+
+test("red: refused outside Build (an approved Design kept in waiting-owner); the tasks file is unchanged", async () => {
+  await inBuild(84);
+  await call({ op: "flow", issue: 84, to: "waiting-owner", _by: "main" });
+  assert.equal(flowOnDisk()?.at, "waiting-owner");
+  const before = tasksFile();
+  const out = await red(1);
+  assert.match(out, /slice refused: #84 is at "waiting-owner", not "build"/);
+  assert.match(out, REFUSAL, out);
+  assert.equal(tasksFile(), before);
+});

@@ -16,9 +16,11 @@ authoritative, never guess them.
   `plugin/docs/flow/`.
 - **A framework defect** (a hook, a gate, the server, a CORE skill) is not worked around in the
   project and is not committed on the install's `main`. Fix it on a branch with
-  `issuekit framework-fix start <slug>`, then publish it with
+  `issuekit framework-fix start <issue> [<slug>]` (the framework issue number), then publish it with
   `issuekit framework-fix submit --files <paths> -m "<message>" --title "<title>" --body "<body>"`
-  (paths relative to the install root), which opens the PR. You never merge that PR.
+  (paths relative to the install root), which opens the PR citing the issue. The PR merges only
+  through `issuekit pr merge <PR#>`, after a Codex review of its head commit
+  (`mcp__ui__codex`, `kind: "pr-review"`, `issue: <N>`, `cwd`: the worktree of the PR branch).
 - **PR plumbing** (open / retarget / update / merge a PR,
   clean up or sync branches) → **ONE `issuekit` Bash call by YOU — NEVER an agent dispatch.**
   These are deterministic server-side ops with built-in convention + safety: `issuekit pr

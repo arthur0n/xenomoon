@@ -5,6 +5,7 @@
 import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { applyTaskOp, closeOpenAgentTasks, summarize } from "../features/tasks/tasks-store.js";
+import { RED_LIMIT } from "../features/tasks/design-record.js";
 import { DONE, FIX_LIMIT, FLOW_IDS, TRIAGE_LIMIT } from "../features/tasks/flow-machine.js";
 
 /** The ids op "flow" accepts in `to`, from the flow machine (never retyped). */
@@ -89,6 +90,13 @@ export function makeTaskTool(send) {
         .describe(
           'flow: marks slice n of the issue finished ({op:"flow", issue:84, slice:2}), only while ' +
             "the issue is in Build; slices cannot be added, removed or renamed here; never with `to`",
+        ),
+      red: z
+        .boolean()
+        .optional()
+        .describe(
+          'flow, with `slice`: marks slice n red instead, its checks failed in Build ({op:"flow", issue:84, slice:2, red:true}). ' +
+            `Reds count per slice, apart from the fix rounds; red ${RED_LIMIT} of a slice moves the issue to waiting-owner with a card for the owner`,
         ),
       // Internal: the creating agent, set by the server (canUseTool) — do not set it yourself.
       _by: z.string().optional().describe("internal — server-set; ignore"),

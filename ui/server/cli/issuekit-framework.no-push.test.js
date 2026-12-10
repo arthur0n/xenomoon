@@ -32,7 +32,7 @@ function fakes() {
     bound: () => true,
     git: (_dir, args) => {
       calls.push(`git ${args.join(" ")}`);
-      if (args[0] === "symbolic-ref") return { status: 0, stdout: "fix/x\n" };
+      if (args[0] === "symbolic-ref") return { status: 0, stdout: "fix/12-x\n" };
       if (args[0] === "remote" && args[1] === "get-url")
         return { status: 0, stdout: "https://github.com/acme-co/acme-framework.git\n" };
       if (args[0] === "remote") return { status: 0, stdout: "origin\n" };

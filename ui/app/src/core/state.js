@@ -34,6 +34,10 @@
  * @property {ToolInput} [toolInput]    - kind "permission"
  * @property {string} [reason]          - kind "permission", when the server gave one
  * @property {{ note: string, denied?: boolean }} [settled]
+ * @property {{ payload: import("../../../lib/types.js").Reply, note: string, denied?: boolean }} [sending]
+ *   - clicked, its `reply_result` not yet here; `payload` is the answer sent (#132)
+ * @property {{ reason: string, payload: import("../../../lib/types.js").Reply }} [refused]
+ *   - the server did not apply the last answer: the card is open again, `payload` is that answer
  */
 
 /** A live sub-agent chip. `started` drives the view's elapsed ticker.

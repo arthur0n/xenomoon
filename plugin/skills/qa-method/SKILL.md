@@ -15,9 +15,7 @@ A green build is not a pass: the load-bearing check is whether the bug can come 
 
 ## 0. Which moment
 
-- **After a slice in Build** → §2 and §3 for the packages the slice touched. Checks green → mark the
-  slice with the tasks tool: `{ op: "flow", issue: <N>, slice: <n> }`
-  (only while the issue is in Build; it cannot add, remove or rename a slice). No comment, no
+- **After a slice in Build** → §2 and §3 for the packages the slice touched. No comment, no
   label: report the result to your caller.
 - **The pass at Review, or a re-check after a fix round** → the whole method, ending in §5. Run it
   whenever the brief asks, even when an earlier comment says PASS at the same HEAD: after a fix HEAD
@@ -47,7 +45,7 @@ For what else the change can break, `graphify affected "<changed-file>"`, not a 
 ## 3. Re-run the project's checks — every package the change touches
 
 Use **this project's own commands** (its `CLAUDE.md` command list), never assumed ones, and never a
-bare compiler binary. Do not skip a touched package because another one passed.
+bare compiler binary.
 
 - **validate** (type-check + lint at zero warnings + unit tests)
 - **build**
@@ -97,8 +95,6 @@ and the marker lines the commit gate reads. Terse, one line per field.
   failing check or the missing/weak test, one line each) and `verified`, never `content`: the tool writes `qa-blocked-at: <sha>` for it, and `qa-verified:` /
   `qa-content:` only on a PASS.
 - Take `verified` and `content` when you test, after the final check, so they match what you judged.
-  `content` is the fingerprint of the whole working tree. HEAD does not move during Build and Fix,
-  the content does, so the commit hook compares it with the working tree at the commit.
 - The commit gate reads `qa-verified:` as proof this code passed. The tool refuses a verdict whose
   marks do not fit it, so a blocked change cannot carry the pass mark.
 - Long output (a failing run) goes in a file: `--evidence-file <path>` saves it and puts its path in

@@ -36,6 +36,16 @@ export const PAGES = ["index.html", "project.html"];
 /** The build record, written inside the built folder so it is published with the page. */
 export const RECORD_NAME = ".app-build.json";
 
+/** The build id (#132), written beside the record inside the built folder; the bundle carries the same
+ * id as the compile-time constant `__XENOMOON_BUILD_ID__` (ui/app/vite.config.js). */
+export const BUILD_ID_NAME = ".app-build-id";
+
+/** The environment variable that hands the build id to the Vite config. */
+export const BUILD_ID_ENV = "XENOMOON_BUILD_ID";
+
+/** A build id as buildIdOf makes it. */
+const BUILD_ID_SHAPE = /^[0-9a-f]{64}$/;
+
 /** Temporary build folders and the lock all start with this; the stale check skips them. */
 const BUILD_PREFIX = ".build";
 
@@ -54,6 +64,7 @@ export function appPaths(root = REPO_ROOT) {
     appDir,
     distDir,
     recordFile: path.join(distDir, RECORD_NAME),
+    buildIdFile: path.join(distDir, BUILD_ID_NAME),
     lockDir: path.join(appDir, `${BUILD_PREFIX}.lock`),
     viteConfig: path.join(appDir, "vite.config.js"),
   };
@@ -106,6 +117,25 @@ export function buildInputs(root = REPO_ROOT) {
   return inputs;
 }
 
+/** The build record `{ inputs }` as it is written to RECORD_NAME.
+ * @param {Record<string, string>} inputs @returns {string} */
+const recordText = (inputs) => JSON.stringify({ inputs }, null, 2);
+
+/** The one build id: a sha256 of the build record exactly as it is written.
+ * @param {Record<string, string>} inputs @returns {string} */
+export const buildIdOf = (inputs) => createHash("sha256").update(recordText(inputs)).digest("hex");
+
+/** The build id of the built page in dist/, or null when there is no dist, no id file or no valid id.
+ * @param {string} [root] @returns {string | null} */
+export function readBuildId(root = REPO_ROOT) {
+  try {
+    const id = fs.readFileSync(appPaths(root).buildIdFile, "utf8").trim();
+    return BUILD_ID_SHAPE.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 /** @param {string} file @returns {unknown} */
 const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
 
@@ -138,15 +168,19 @@ export function appStaleness(root = REPO_ROOT) {
   return { stale: false, reason: "up to date" };
 }
 
-/** @typedef {(o: { root: string, outDir: string }) => Promise<{ ok: boolean, output: string }>} RunVite */
+/** @typedef {(o: { root: string, outDir: string, buildId: string }) => Promise<{ ok: boolean, output: string }>} RunVite */
 
-/** The real build: `vite build` with the hub config into `outDir`, output captured.
+/** The real build: `vite build` with the hub config into `outDir`, output captured; the build id
+ * goes to the config in BUILD_ID_ENV.
  * @type {RunVite} */
-export function runViteBuild({ root, outDir }) {
+export function runViteBuild({ root, outDir, buildId }) {
   const bin = path.join(root, "node_modules", "vite", "bin", "vite.js");
   const args = [bin, "build", "--config", appPaths(root).viteConfig, "--outDir", outDir];
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [...args, "--emptyOutDir"], { cwd: root });
+    const child = spawn(process.execPath, [...args, "--emptyOutDir"], {
+      cwd: root,
+      env: { ...process.env, [BUILD_ID_ENV]: buildId },
+    });
     let output = "";
     child.stdout.on("data", (d) => {
       output += String(d);
@@ -324,15 +358,17 @@ function publish(tmpDir, distDir, renameDir) {
 async function buildAndPublish({ root, runVite, renameDir }) {
   const p = appPaths(root);
   const inputs = buildInputs(root);
+  const buildId = buildIdOf(inputs);
   const tmpDir = sibling(p.distDir, "tmp");
   try {
-    const res = await runVite({ root, outDir: tmpDir });
+    const res = await runVite({ root, outDir: tmpDir, buildId });
     const missing = PAGES.find((name) => !fs.existsSync(path.join(tmpDir, name)));
     if (!res.ok || missing) {
       const why = res.ok ? `${res.output}\nthe build wrote no ${String(missing)}` : res.output;
       throw new AppBuildError("app build failed; the previous page is kept", why);
     }
-    fs.writeFileSync(path.join(tmpDir, RECORD_NAME), JSON.stringify({ inputs }, null, 2));
+    fs.writeFileSync(path.join(tmpDir, RECORD_NAME), recordText(inputs));
+    fs.writeFileSync(path.join(tmpDir, BUILD_ID_NAME), buildId);
     publish(tmpDir, p.distDir, renameDir);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });

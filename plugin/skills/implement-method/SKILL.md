@@ -36,12 +36,7 @@ grades against the same text.
 One slice at a time, in the Plan's order. Another developer runs at the same time only when your brief says so and states a file scope separate from yours: stay inside your scope. In the right package, to the project's conventions, the
 smallest diff that does it, reusing the project's existing helpers.
 
-**Something is missing to deliver a line the Design already has** (a file it did not name, a step
-in the project's workflow) → it is part of this work: do it and name it first in your report.
-**The work would change what the Design decided** (another approach, another behaviour, another
-table, another slice) → stop and report the Design line and the fact that breaks it: state
-Waiting for the owner. No way around it, and no question about something he cannot refuse. Work bigger than the
-contract → stop and say so; a new issue needs the owner's word.
+Work bigger than the contract → stop and say so; a new issue needs the owner's word.
 
 ## 2. Prove it — with the project's own commands
 
@@ -49,25 +44,12 @@ Read the project's `CLAUDE.md` command list; all must be green for every package
 
 - **validate** (type-check, lint at zero warnings, unit tests) and **build**.
 - **The test the Design's "Test and proof" line names**, including any extract-to-pure-function refactor it
-  specified. It goes **red without the change and green with it**: a test that passes on the old
-  code guards nothing. Skip only when the spec marked it not automatable.
+  specified. Skip only when the spec marked it not automatable.
 - **Schema change** → generate the migration with the project's tool, read the SQL, ship it with
   the code, add the scope entry for any new user-owned table. Never hand-apply SQL.
 
-**Never weaken a check to go green**: no skipped test, no disabled lint rule, no widened type.
-Green by weakening looks the same as green by fixing at the moment it happens.
-
-**Never add or remove a dependency** unless the design names that exact package: a new dependency
-is a design decision and dirties a lockfile the pipeline cannot clean.
-
-No secrets, no `.env` values, no hand-edited generated files.
-
-Red after the slice → fix once. Still red → stop with the red check, and count the one fix on the
-issue.
-
 ## 3. Record and hand back
 
-The tester marks each finished slice with the tasks tool; you do not.
 When the last slice is green, label `implemented` as a record; a label that does not exist fails
 the edit, so say which.
 

@@ -39,16 +39,22 @@ function denyIfQuestionOpen(input) {
   return null;
 }
 
-/** Handle an inline `AskUserQuestion`: deny it when the decision is already open on
- * the board (one-channel guard), otherwise pause for the user's pick. Extracted so
- * makeCanUseTool's arrow stays under the complexity cap. @param {unknown} input
- * @param {string} agent @param {WaitFor} waitFor */
-async function handleAskQuestion(input, agent, waitFor) {
-  const denied = denyIfQuestionOpen(input);
-  if (denied) return denied;
-  const answers = await waitFor("ask", { input, agent });
-  const base = /** @type {Record<string, unknown>} */ (input);
-  return { behavior: /** @type {const} */ ("allow"), updatedInput: { ...base, ...answers } };
+/** Why the built-in question tool is refused in a project session (#112): it shows the owner no
+ * card and names no issue, so the question gate cannot judge it. */
+export const ASK_BUILTIN_REFUSED =
+  "AskUserQuestion is refused in a project session: it gives the owner no card. Use " +
+  "mcp__ui__ask with the issue number (issue: <N>) of the issue the question is about.";
+
+/** Decide an inline `AskUserQuestion`: a copy of a question already open on the board is denied
+ * pointing at it (one-channel guard); every other one is denied with ASK_BUILTIN_REFUSED.
+ * @param {unknown} input */
+function handleAskQuestion(input) {
+  return (
+    denyIfQuestionOpen(input) ?? {
+      behavior: /** @type {const} */ ("deny"),
+      message: ASK_BUILTIN_REFUSED,
+    }
+  );
 }
 
 /** @typedef {{ push: (toolName: string, agent: string, toolUseId: string) => void, take: (toolName: string, extra?: unknown) => string, pending: (toolName: string) => string[] }} CallerQueue */
@@ -306,7 +312,7 @@ export function makeCanUseTool({ session, sessionAllowed, waitFor, log, agentByT
     // + the screenshot/render-frame read gate (both token-heavy; godot-verify "never read a frame").
     const pre = await preToolGate({ session, waitFor, log, toolName, input, agent });
     if (pre) return pre;
-    if (toolName === "AskUserQuestion") return handleAskQuestion(input, agent, waitFor);
+    if (toolName === "AskUserQuestion") return handleAskQuestion(input);
     const gated = callerGate(toolName, caller, input);
     const call = { agent: caller.label, toolUseID: opts.toolUseID };
     if (gated) return handOff(toolName, call, gated);

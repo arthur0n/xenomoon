@@ -24,6 +24,7 @@ import {
   flushBuffer,
   replayPending,
   onSocketDetach,
+  helloMessage,
 } from "./connection.js";
 import { readAutonomous } from "../features/autonomous/autonomous-store.js";
 import { makeCheckLoop } from "../features/autonomous/autonomous-control.js";
@@ -35,6 +36,8 @@ import { handleClientMessage } from "./session-client-messages.js";
 import { resolveSessionPlugins, resolveSessionRoots } from "./session-plugins.js";
 import { browserExtraArgs } from "./session-browser.js";
 import { buildSessionEnv } from "./session-env.js";
+import { countPushes, makeTurnEnd } from "./turn-end.js";
+import { readTasks } from "../features/tasks/tasks-store.js";
 
 import {
   DEFAULT_POLICY,
@@ -57,6 +60,14 @@ import {
   AUTO_ALLOW_TOOLS,
   DOMAIN,
 } from "./config.js";
+
+/**
+ * The settings a project session loads: the project's (CLAUDE.md, .claude/) and its local file.
+ * No "user": the owner's personal ~/.claude setup (his CLAUDE.md, skills, hooks) stays out of
+ * project sessions, so the orchestrator follows the framework's rules, not personal ones (#112).
+ * @type {readonly ("project" | "local")[]}
+ */
+export const SETTING_SOURCES = Object.freeze(["project", "local"]);
 
 /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
 /** @typedef {import("../../lib/types.js").Reply} Reply */
@@ -92,9 +103,23 @@ function orchestratorAppend(codexOn) {
   );
 }
 
+/** The turn-end hook of one session: a turn that ends mid-work with nothing waiting on the owner
+ * gets one nudge (turn-end.js, #112). @param {LiveSession} ls
+ * @param {import("./turn-end.js").CountedInbox} inbox @param {Map<string, RunningChip>} running */
+const turnEndHook = (ls, inbox, running) =>
+  makeTurnEnd({
+    readTasks,
+    pending: ls.pending,
+    runningAgents: () => running.size,
+    inbox,
+    busy: ls.busy,
+    abort: ls.abort,
+    send: ls.send,
+  });
+
 /**
  * Drive the Claude Code session and stream its messages to the browser.
- * @param {{ resumeId: string | null, inbox: ReturnType<typeof createInbox>, send: (obj: OutMsg) => void, canUseTool: import("@anthropic-ai/claude-agent-sdk").CanUseTool, abort: AbortController, waitFor: WaitFor, agentByTool: Map<string, string>, callers: import("./session-permissions.js").CallerQueue, session: SessionState, ls: LiveSession }} deps
+ * @param {{ resumeId: string | null, inbox: import("./turn-end.js").CountedInbox, send: (obj: OutMsg) => void, canUseTool: import("@anthropic-ai/claude-agent-sdk").CanUseTool, abort: AbortController, waitFor: WaitFor, agentByTool: Map<string, string>, callers: import("./session-permissions.js").CallerQueue, session: SessionState, ls: LiveSession }} deps
  */
 function runSession({
   resumeId,
@@ -176,8 +201,8 @@ function runSession({
             // the framework (the self-improvement loop). Gated by policy + hooks.
             additionalDirectories: resolveSessionRoots(FRAMEWORK_PLUGIN_DIR, DOMAIN_PLUGIN_DIR),
             // Pick up the project's CLAUDE.md + any project-local .claude/ (project-specific
-            // agents/skills the user hasn't promoted to the framework yet).
-            settingSources: ["user", "project", "local"],
+            // agents/skills the user hasn't promoted to the framework yet). Never "user".
+            settingSources: [...SETTING_SOURCES],
             // Bare-name pre-approval for the read/research/exec toolset, so a
             // BACKGROUNDED (headless) sub-agent — which has no approver and so auto-denies
             // anything not pre-approved — can actually research. Argument-scoped settings
@@ -236,6 +261,7 @@ function runSession({
         resumeId,
         onSessionId,
         onBusyChange,
+        onTurnEnd: turnEndHook(ls, inbox, runningByTask), // the turn-end nudge (#112)
         activity: ls, // the status endpoint's lastLine/runningAgents/activitySeq (issue #60)
       });
     } catch (err) {
@@ -285,6 +311,7 @@ function reattach(ls, ws) {
   ls.conn.socket = ws;
   bindSocket(ws, ls);
   evaluateGrace(ls); // attached now → cancels any pending teardown
+  ls.send(helloMessage()); // first, before the session id, the buffer, resync and the replay (#132)
   ls.send({ type: "session", id: ls.id }); // (re)assert the client's reconnect key
   ls.send({ type: "history", items: ls.chat.items() });
   flushBuffer(ls);
@@ -296,9 +323,11 @@ function reattach(ls, ws) {
 /** Wire up one browser connection. If it presents a `?resume=<id>` for a session still LIVE in the
  * registry (brief disconnect / laptop wake / refresh within the grace window), re-attach to it — the
  * sub-agents never died. Otherwise build a fresh session (disk-resume when `?resume` is set but the
- * session is gone: grace expired or server restarted).
- * @param {import("ws").WebSocket} ws @param {import("node:http").IncomingMessage} req */
-export function handleConnection(ws, req) {
+ * session is gone: grace expired or server restarted). Either way the first message is `hello`.
+ * `run` starts the session (runSession); a test passes a double so no SDK query starts.
+ * @param {import("ws").WebSocket} ws @param {import("node:http").IncomingMessage} req
+ * @param {typeof runSession} [run] */
+export function handleConnection(ws, req, run = runSession) {
   const resumeId = new URL(req.url ?? "/", "http://localhost").searchParams.get("resume");
 
   const existing = getLive(resumeId);
@@ -310,7 +339,7 @@ export function handleConnection(ws, req) {
   /** @type {Conn} */
   const conn = { socket: ws, buffer: [] };
   const { log, send, end } = createLogger(conn);
-  const inbox = createInbox();
+  const inbox = countPushes(createInbox()); // the push count lets a turn-end nudge yield to input
   /** @type {Pending} */
   const pending = new Map();
   /** @type {SessionState} */
@@ -353,8 +382,9 @@ export function handleConnection(ws, req) {
     callers,
   });
 
+  send(helloMessage()); // first, before resync and any session output (#132)
   bindSocket(ws, ls);
-  runSession({
+  run({
     resumeId,
     inbox,
     send,

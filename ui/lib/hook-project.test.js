@@ -313,7 +313,7 @@ test("gate: a framework merge is denied whether the project's merge policy is al
   for (const merge of ["allow", "ask"]) {
     const g = lonelyGate(`fw-merge-${merge}`, answeringHelper(allModes(merge)));
     const r = g(FW_MERGE);
-    assertDeny(r, /^framework PRs are merged by the owner/);
+    assertDeny(r, /^framework PRs are merged only through `issuekit pr merge <PR#>`/);
     const reason = /** @type {{ hookSpecificOutput: { permissionDecisionReason: string } }} */ (
       parseJSON(r.out)
     ).hookSpecificOutput.permissionDecisionReason;
@@ -330,6 +330,29 @@ test("gate: a wrapped framework merge and a PR URL naming the framework are deni
     return;
   }
   assertDeny(g(`nohup gh pr merge "https://github.com/${repo}/pull/7"`), /^framework PRs/);
+});
+
+test("gate: the framework repo attached to -R, or before the subcommand, is denied (#99)", (t) => {
+  const repo = frameworkRepo(FRAMEWORK);
+  if (repo === null) {
+    t.skip("this checkout has no framework remote to name");
+    return;
+  }
+  const g = lonelyGate("fw-merge-attached", answeringHelper(allModes("allow")));
+  assertDeny(g(`gh pr merge 42 -R${repo} --squash`), /^framework PRs/);
+  assertDeny(g(`gh -R ${repo} pr merge 42`), /^framework PRs/);
+});
+
+test("gate: a framework PR merge through issuekit pr merge rides the merge policy (#105)", () => {
+  const cmd = `cd ${FRAMEWORK} && issuekit pr merge 3`;
+  assertSilent(lonelyGate("fw-door-allow", answeringHelper(allModes("allow")))(cmd));
+  assertAsk(lonelyGate("fw-door-ask", answeringHelper(allModes("ask")))(cmd), /Merge \/ promote/);
+});
+
+test("gate: a framework PR merge by gh api is denied naming the supported door", () => {
+  const g = lonelyGate("fw-merge-api", answeringHelper(allModes("allow")));
+  const r = g(`cd ${FRAMEWORK} && gh api -X PUT repos/{owner}/{repo}/pulls/3/merge`);
+  assertDeny(r, /only through `issuekit pr merge <PR#>`/);
 });
 
 /** A gate whose helper names `<root>/<dir>` as the framework root, under merge policy allow. That

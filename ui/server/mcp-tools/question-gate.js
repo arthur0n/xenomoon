@@ -14,11 +14,12 @@ import { canonicalIssue } from "../features/tasks/flow-machine.js";
  *   agent: string,
  *   question: string,
  *   log: import("../core/connection.js").LiveSession["log"],
- * }} q
+ *   preset?: string,
+ * }} q `preset`: the preset of a preset ask (a setup preset passes)
  * @returns {{ content: { type: "text", text: string }[], isError: true } | undefined}
  */
-export function refuseQuestion({ issue, toolName, agent, question, log }) {
-  const gate = questionGate(readTasks(), issue);
+export function refuseQuestion({ issue, toolName, agent, question, log, preset }) {
+  const gate = questionGate(readTasks(), issue, { preset });
   if (gate.ok) return undefined;
   log("auto", {
     type: "question-refused",

@@ -327,6 +327,7 @@ a {
   color: var(--green);
 }
 
+.row[data-state="stuck"] .row-state,
 .row[data-state="held"] .row-state,
 .row[data-state="unknown"] .row-state,
 .row[data-state="no-stream"] .row-state {
@@ -382,6 +383,7 @@ a {
   border-color: var(--green);
 }
 
+.row[data-state="stuck"] .marker,
 .row[data-state="held"] .marker,
 .row[data-state="unknown"] .marker,
 .row[data-state="no-stream"] .marker {

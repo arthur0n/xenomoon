@@ -10,6 +10,7 @@ import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { addQuestion, normalizeQ, readTasks } from "../features/tasks/tasks-store.js";
 import { keptOwnWords } from "../features/tasks/tasks-store.setup.js";
+import { isWaitCard } from "../features/tasks/tasks-store.wait.js";
 import { refuseQuestion } from "./question-gate.js";
 import { PROJECT_DIR } from "../core/config.js";
 import { projectConfig } from "../cli/issuekit-lib.js";
@@ -396,6 +397,7 @@ function askPreset(send, log, input) {
     agent,
     question: built.text,
     log,
+    preset: built.preset.preset,
   });
   if (refused) return refused;
   const options = built.options.map(({ label, meaning }) => ({ label, meaning }));
@@ -428,18 +430,20 @@ export const inChat = (preset, list) => preset !== "how-far" || openFlowCount(li
  * @param {QuestionPreset} kind @param {Task[]} list @returns {ErrorResult | null} */
 function chatBusy(kind, list) {
   if (!inChat(kind, list)) return null;
+  // An open wait card (#112 R11d) counts as an open chat card, by the store's one rule.
   const open = list.find(
     (t) =>
-      t.kind === "question" &&
-      t.preset !== undefined &&
-      t.preset !== kind &&
       t.status !== "done" &&
       !t.answer &&
-      inChat(t.preset, list),
+      (isWaitCard(t) ||
+        (t.kind === "question" &&
+          t.preset !== undefined &&
+          t.preset !== kind &&
+          inChat(t.preset, list))),
   );
   if (!open) return null;
   return fail(
-    `ask refused: one question at a time in the chat: ${open.id} ("${open.preset}") is still open. Wait for its answer; it arrives as a turn.`,
+    `ask refused: one question at a time in the chat: ${open.id} ("${open.preset ?? "wait"}") is still open. Wait for its answer; it arrives as a turn.`,
   );
 }
 

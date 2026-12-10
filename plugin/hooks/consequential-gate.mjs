@@ -161,6 +161,15 @@ async function loadIssueClassifier(root) {
   }
 }
 
+/** The refusal of a command nested past the shell reader's depth budget (#128), or null for any
+ * other error: the reader (ui/lib/shell-read.js) throws `ShellTooDeep` for it, and an unreadable
+ * command is refused, never judged on all-false facts. Matched by name: the reader is loaded by
+ * path. @param {unknown} e @returns {string | null} */
+const tooDeepDeny = (e) =>
+  e instanceof Error && e.name === "ShellTooDeep"
+    ? `This command is nested too deep to read (${e.message}), so it is refused. Write it with fewer substitutions or quotes nested one inside another.`
+    : null;
+
 /** Deliberately crude and fail-closed, and it runs ONLY when the framework install is broken (the
  * classifier itself cannot be loaded): `gh` as a word bounded on both sides by anything that is not
  * a letter, digit, `_` or `-` (so a redirection, a quote, a parenthesis, a slash of a full path all
@@ -175,7 +184,14 @@ const BLIND_ISSUE_OR_API_RE = /issue|api/;
  * @param {string} root @returns {string[]} */
 function issueDenials(cmd, cls, root) {
   if (cls) {
-    const form = cls.issueWriteIn(cls.lexSegments(cmd));
+    let form;
+    try {
+      form = cls.issueWriteIn(cls.lexSegments(cmd));
+    } catch (e) {
+      const deep = tooDeepDeny(e);
+      if (deep) return [deep];
+      throw e;
+    }
     return form
       ? [cls.rawIssueWriteDeny(form, path.join(root, "ui", "server", "cli", "issuekit.js"))]
       : [];
@@ -446,8 +462,16 @@ process.stdin.on("end", () => {
     const { policy: p, projectDir, why: noProject } = await sessionPolicy(helper, cwd, why);
 
     // The command is read ONCE, by the shell reader, into every fact decided on below (#138):
-    // text inside quotes is an argument, never a push, merge or anything else.
-    const facts = m.commandFactsAt(cmd, cwd, FRAMEWORK_DIR, { spendPatterns: p.spendPatterns });
+    // text inside quotes is an argument, never a push, merge or anything else. A command nested
+    // past the reader's depth budget has no facts: it is refused (#128).
+    let facts;
+    try {
+      facts = m.commandFactsAt(cmd, cwd, FRAMEWORK_DIR, { spendPatterns: p.spendPatterns });
+    } catch (e) {
+      const deep = tooDeepDeny(e);
+      if (deep) deny(deep);
+      throw e;
+    }
 
     // Classify EVERYTHING before deciding. Returning on the first match meant a command like
     // `curl <metered endpoint> && git checkout -b x` asked only about the spend, and approving that
@@ -582,7 +606,7 @@ process.stdin.on("end", () => {
     }
 
     if (facts.frameworkMerge) {
-      // The owner merges framework PRs, whatever the project's merge policy says.
+      // A framework PR merge by any door but `issuekit pr merge`, whatever the merge policy says.
       denials.push(m.FRAMEWORK_MERGE_DENY);
     } else if (facts.merge) {
       // Merge/promote: workers report merge-ready; the main loop rides policy.merge. Same shared

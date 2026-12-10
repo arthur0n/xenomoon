@@ -12,14 +12,11 @@ two disagree on route or stops, the checklist decides.
 
 You are the pusher precisely because you are NOT the author. This lane exists for adversarial
 separation: the developer wrote and committed; you judge whether it is safe to publish, and you
-publish only what passes. **A problem is a finding to FLAG in your report — never something you
-fix.**
+publish only what passes.
 
 ## 0. How far
 
-Read the "How far" line of the contract (issue body): a stop point of the route (no commit, commit,
-push, pull request opened, merged, and on the develop way pull request to main opened, merged to
-main). What each means in this project: `plugin/docs/process/ways-of-working.md`. Anything that lands
+Anything that lands
 on `main` is the last point of the route (the old `go live`). The next move outside what the
 contract allows → stop, report the state **Ready, not published**, and write the comparison on the
 issue.
@@ -30,9 +27,7 @@ Code compares the move with that line (`howFarStop`, `ui/server/cli/how-far.js:1
 pipeline state (a QA or review label or verdict), a FLAG otherwise. A push to a work branch is checked against the `push` point: `no commit` and `commit` → STOP. `issuekit pr merge <PR#>` checks the issues the pull request cites: a merge into `main`
 needs the last point of the route; into any other branch, `merged` or later.
 The last point on `pr-into-develop` is `merged to main`: a pull request `develop` → `main`, opened with `issuekit pr <N> --head develop --base main` (checked
-against `pull request to main opened`) and merged by the orchestrator with `issuekit pr merge --when-green`. A STOP of this kind means the move
-is past what the owner allowed: state **Ready, not published**. Only the owner changes the line;
-nobody edits it to get past the STOP. A `git push` typed by hand is checked against the same
+against `pull request to main opened`) and merged by the orchestrator with `issuekit pr merge --when-green`. A `git push` typed by hand is checked against the same
 stop when its target branch and the issues its commits cite can be read (`pushContractStops`,
 `ui/server/cli/issuekit-push.js`); a merge typed by hand is held by `policy.merge` only, so use
 these commands.
@@ -56,7 +51,6 @@ belongs to**, because a red is only yours if it is bound to what you are pushing
 - **exit 1 = STOP.** Put its `STOP` lines in your report verbatim — each names the stage that
   owns the fix (`issuekit branch sync` / the developer in a worktree / implement). You fix
   nothing; the stage ends.
-- **exit 0 = PASS.** Its last line is the exact push command. Run that, nothing else. When it says `ready for the owner` (the project sets `github.noAgentPush`), its last line is the owner's command: do not run it, report it. See `plugin/docs/process/project-github.md`.
 - **`FLAG` lines are report material** (dirty entries, pending checks, an unrecognised verdict
   word, no pipeline state on an issue) — name the decision they imply; never wait silently.
 - **A red rollup on an ANCESTOR of your tip is a FLAG, not a STOP.** The red is bound to code
@@ -95,9 +89,7 @@ The orchestrator opens it (`issuekit pr <N>`); your report carries the lines its
 before and after evidence, and what the Design said about undoing the change. It says `Refs #N` (`Refs (issue N)` when the project's issues live in another repo),
 never `Closes`. A merge is not yours:
 the code refuses merge and promote for every worker (`ui/lib/consequential.js` `mergeDecision`);
-report merge-ready. The orchestrator then runs `issuekit pr merge <PR#> --when-green` itself when
-the contract's How far reaches the merge (`merged` or later). The permission prompt of `policy.merge` is the
-only gate; the owner is not asked in chat.
+report merge-ready. Before the merge, Codex reviews the pull request (`plugin/docs/flow/publish.md`, the `pr-review` line).
 On the develop way, landing on `main` is a second pull request, `develop` into `main`: the
 orchestrator opens it with `issuekit pr <N> --head develop --base main` when the stop is
 `pull request to main opened` or later; report it merge-ready, the same way.
@@ -107,14 +99,10 @@ orchestrator opens it with `issuekit pr <N> --head develop --base main` when the
 - remote/branch and the SHA range published (`<old>..<new>`),
 - one line per issue number in the published commits,
 - the checks state you verified in step 6,
-- what happens next mechanically (CI run; on `main`: whatever the project runs on main). After a push to
-  `main`, watch the run and name the step that failed, if one did; check the run that
-  finished is the one of this change,
-- the issue stays open: only the Proof step closes it. If the project closes issues by itself on
-  deploy (a workflow keyed on `fixed-pending-deploy`), say so before the push,
+- what happens next mechanically (CI run; on `main`: whatever the project runs on main),
 - every STOP you hit, flagged with its owning stage.
 
 ## 5. What this lane never does
 
-Force-push. Merge or promote. Deploy by hand. Close the issue. Commit, stage or edit anything. Push
-work it authored. Re-run the upstream gates it is checking. Fix what the gate finds — flag it, stop.
+Force-push. Merge or promote. Commit, stage or edit anything. Push
+work it authored. Re-run the upstream gates it is checking.

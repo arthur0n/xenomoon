@@ -2,7 +2,7 @@
  * reader (`readShell` in shell-read.js), and every matcher answers from the segments. Imports only
  * the reader and the consequential matchers — never `config.js`, so the PreToolUse
  * hook can load it. */
-import { readShell } from "./shell-read.js";
+import { ShellTooDeep, readShell } from "./shell-read.js";
 import {
   branchCreateIn,
   depsIn,
@@ -54,12 +54,23 @@ export function gitMutates(seg) {
   });
 }
 
+/** `readShell(cmd)`, refused when the command nests past the reader's depth budget (#128): an
+ * unreadable command has no facts, so it THROWS `ShellTooDeep` and every gate's could-not-read
+ * path refuses it, never all-false facts that let it pass.
+ * @param {string} cmd @returns {import("./shell-read.js").ShellRead} */
+function readOrRefuse(cmd) {
+  const r = readShell(cmd);
+  if (r.unreadable) throw new ShellTooDeep();
+  return r;
+}
+
 /** The two facts the terminal hooks need (shell-read.mjs), from ONE read of `cmd`: its segments
  * plus the substitutions that run (`sh -c`, `eval`, `$(…)`, backticks). `commit`: a segment runs
- * `git [global options] commit`. `gitMutate`: a segment mutates the repo or pushes.
+ * `git [global options] commit`. `gitMutate`: a segment mutates the repo or pushes. Throws
+ * `ShellTooDeep` past the depth budget (`readOrRefuse`).
  * @param {string} cmd @returns {{ commit: boolean, gitMutate: boolean }} */
 export function readHookFacts(cmd) {
-  const r = readShell(cmd);
+  const r = readOrRefuse(cmd);
   const running = [...r.segs, ...r.subst];
   const runs = (/** @type {Seg} */ seg, /** @type {string} */ sub) =>
     gitReadings(seg).some((a) => a[0] === sub);
@@ -79,7 +90,7 @@ export function readHookFacts(cmd) {
  * @property {boolean} push a segment runs `git push`
  * @property {string | null} pushTarget the branch of the routine push shape, or null (gates)
  * @property {boolean} merge a segment merges a PR or promotes
- * @property {boolean} frameworkMerge that merge lands on the framework repo
+ * @property {boolean} frameworkMerge a merge of a framework PR by any door other than `issuekit pr merge`
  * @property {boolean} deps a segment changes dependencies
  * @property {boolean} spend a runner segment (or a script fed to one) calls a metered endpoint
  * @property {boolean} branchCreate a segment creates a git branch
@@ -89,10 +100,10 @@ export function readHookFacts(cmd) {
 /** Read `cmd` once and answer every consequential check from its segments and the substitutions
  * that run (`$(…)` and backticks in double quotes or heredocs, at any nesting): a command the
  * shell executes is a command wherever it is written. `pushTarget` reads the segments alone (its
- * shape is one bare segment).
+ * shape is one bare segment). Throws `ShellTooDeep` past the depth budget (`readOrRefuse`).
  * @param {string} cmd the Bash command text @param {ReadContext} [ctx] @returns {CommandFacts} */
 export function readCommand(cmd, ctx = {}) {
-  const r = readShell(cmd);
+  const r = readOrRefuse(cmd);
   const running = [...r.segs, ...r.subst];
   return {
     push: pushIn(running),

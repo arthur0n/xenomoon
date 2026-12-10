@@ -113,12 +113,12 @@ HTTP 200, title "Xenomoon Forge", `/api/state` → `{name:"<project>", found:tru
 
 The empty-domain orchestrator says capabilities are "authored project-locally first." Test that loop:
 
-| Step | Action                                                                               | Expected                                                                                   | Verdict |
-| ---- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ | ------- |
-| 2B.1 | Create `<project>/.claude/agents/ts-dev.md` (a minimal TS/Node implementer agent)    | file created in the project's `.claude/`                                                   |         |
-| 2B.2 | Restart/refresh session (session loads `settingSources: ["user","project","local"]`) | the project's `.claude/` agents are honored                                                |         |
-| 2B.3 | Ask the orchestrator to delegate a tiny task to `ts-dev`                             | subagent spawns with the project as cwd, edits gated by the project's own permission hooks |         |
-| 2B.4 | Confirm purity                                                                       | the new agent lives in the project's `.claude/`, **not** in the framework `plugin/`        |         |
+| Step | Action                                                                            | Expected                                                                                   | Verdict |
+| ---- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ------- |
+| 2B.1 | Create `<project>/.claude/agents/ts-dev.md` (a minimal TS/Node implementer agent) | file created in the project's `.claude/`                                                   |         |
+| 2B.2 | Restart/refresh session (session loads `settingSources: ["project","local"]`)     | the project's `.claude/` agents are honored                                                |         |
+| 2B.3 | Ask the orchestrator to delegate a tiny task to `ts-dev`                          | subagent spawns with the project as cwd, edits gated by the project's own permission hooks |         |
+| 2B.4 | Confirm purity                                                                    | the new agent lives in the project's `.claude/`, **not** in the framework `plugin/`        |         |
 
 **Open question:** for a non-greenfield app, do project-local `.claude/agents` give enough leverage,
 or do we want a shared **capability pack** (`domains/<name>/plugin/agents/*`) with generic

@@ -87,6 +87,33 @@ const scopeNow = (L) => L.scopes.at(-1) ?? L.base;
  * @param {Word[]} words @returns {Seg} */
 const argvOf = (words) => words.filter((w) => !w.redir && !w.operand).map((w) => w.text);
 
+/** The reader's ONE depth budget (#128): every recursive descent of the reader (a lexed text, a
+ * `$(` closed, a payload or substitution body scanned) is one level. Past it the command is
+ * unreadable: `ShellTooDeep` is thrown, `readShell` answers `unreadable`, never a partial read. */
+export const READ_DEPTH = 200;
+/** Thrown when a command nests past `READ_DEPTH`, or is written in a shape the reader does not
+ * read (`reason`: a heredoc delimiter it cannot match as the shell does); `readShell` turns it into
+ * `unreadable`, and the hooks refuse it by this name. */
+export class ShellTooDeep extends Error {
+  /** @param {string} [reason] */
+  constructor(reason) {
+    super(reason ?? `the command nests deeper than ${READ_DEPTH} levels, so it cannot be read`);
+    this.name = "ShellTooDeep";
+  }
+}
+let depthNow = 0;
+/** Run one level of the reader under the depth budget.
+ * @template T @param {() => T} fn @returns {T} */
+function nested(fn) {
+  if (depthNow >= READ_DEPTH) throw new ShellTooDeep();
+  depthNow++;
+  try {
+    return fn();
+  } finally {
+    depthNow--;
+  }
+}
+
 /** The word in progress, started when none is. @param {Lex} L @returns {Word} */
 function cur(L) {
   L.word ??= { text: "", expand: false, unclosed: false };
@@ -172,10 +199,60 @@ function readQuoted(L) {
   w.quoted = true;
   L.i = i;
 }
-/** A heredoc operator `<<[-]DELIM`: 1 the `-`, 2 a single-quoted delimiter, 3 a double-quoted
- * one, 4 the backslash of `<<\\DELIM`, 5 the unquoted (or backslash-quoted) delimiter. Only group
- * 5 without group 4 leaves the body expanding. The ONE heredoc pattern of the reader. */
-const HEREDOC_RE = /^<<(-?)\s*(?:'([^']*)'|"([^"]*)"|(\\?)([^\s;&|<>()]+))/;
+/** One part of a heredoc delimiter word at `j`, after quote removal: a plain character; an
+ * escaped one (`\x`); a backslash-newline, a line continuation that the shell removes and that
+ * quotes nothing; or a quoted run (in double quotes a backslash-newline is removed, and a `\` before
+ * `\`, `"`, `$` or a backtick). Probed bash 3.2.57 and zsh 5.9: `<<EO\⏎F` and `<<-EO\⏎F` end at
+ * `EOF` with an expanding body, `<<"EO\⏎F"` at `EOF` with a literal one, `<<'EO\⏎F'` at no line.
+ * An unquoted `$` or backtick is refused (the shell reads `<<$(echo EOF)` as one word, spaces
+ * included, and matches it literally): `ShellTooDeep`, never a guess. `end`: its last index
+ * (s.length when a quote never closes); `quoted`: it was quoted or escaped.
+ * @param {string} s @param {number} j */
+function delimPart(s, j) {
+  const q = s[j] ?? "";
+  if (q === "\\" && s[j + 1] === "\n") return { text: "", end: j + 1, quoted: false };
+  if (q === "\\") return { text: s[j + 1] ?? "", end: j + 1, quoted: true };
+  if (q === "$" || q === "`")
+    throw new ShellTooDeep("a heredoc delimiter with $ or ` cannot be read");
+  return q === "'" || q === '"' ? delimQuoted(s, j, q) : { text: q, end: j, quoted: false };
+}
+/** A quoted run of a heredoc delimiter word at `j`, opened by `q` (see `delimPart`).
+ * @param {string} s @param {number} j @param {string} q */
+function delimQuoted(s, j, q) {
+  let text = "";
+  let k = j + 1;
+  for (; k < s.length && s[k] !== q; k++) {
+    if (q === '"' && s[k] === "\\" && s[k + 1] === "\n") k++;
+    else {
+      if (q === '"' && s[k] === "\\" && /[\\"$`]/.test(s[k + 1] ?? "")) k++;
+      text += s[k] ?? "";
+    }
+  }
+  return { text, end: k, quoted: true };
+}
+
+/** The heredoc operator `<<[-]WORD` at `i` (#128): the ONE delimiter-word parser of the reader,
+ * used by the lexer's body skip and by the substitution scan. The whole word is read and
+ * dequoted (bash(1) "Here Documents": quote removal is performed on the word); any quoted or
+ * escaped part (`'E'`, `"E"`, `\E`, `E''`, `E\OF`) makes the body literal (`expand` false).
+ * `end`: the index after the word. Null: no word follows.
+ * @param {string} s @param {number} i @returns {{ strip: boolean, delim: string, expand: boolean, end: number } | null} */
+function heredocOp(s, i) {
+  let j = i + 2;
+  const strip = s[j] === "-";
+  if (strip) j++;
+  while (s[j] === " " || s[j] === "\t") j++;
+  const start = j;
+  let delim = "";
+  let quoted = false;
+  for (; j < s.length && !/[\s;&|<>()]/.test(s[j] ?? ""); j++) {
+    const p = delimPart(s, j);
+    delim += p.text;
+    quoted ||= p.quoted;
+    j = p.end;
+  }
+  return j === start ? null : { strip, delim, expand: !quoted, end: Math.min(j, s.length) };
+}
 
 /** One heredoc body from `at` (the character after a newline) to its delimiter line, or to the
  * end: its lines and the index after the delimiter line. The ONE body scan of the reader.
@@ -199,17 +276,15 @@ function heredocBody(s, at, h) {
  * (fail closed: the next word is a word of the command). @param {Lex} L */
 function readHeredocOp(L) {
   const prefix = endWordBeforeRedirect(L);
-  const m = HEREDOC_RE.exec(L.s.slice(L.i));
-  L.words.push({ text: `${prefix}<<${m?.[1] ?? ""}`, expand: false, unclosed: false, redir: true }); // prettier-ignore
-  if (!m) {
+  const h = heredocOp(L.s, L.i);
+  L.words.push({ text: `${prefix}<<${h?.strip ? "-" : ""}`, expand: false, unclosed: false, redir: true }); // prettier-ignore
+  if (!h) {
     L.i += 1;
     return;
   }
-  const delim = m[2] ?? m[3] ?? m[5] ?? "";
-  const quoted = m[5] === undefined || !!m[4];
-  L.words.push({ text: delim, expand: false, unclosed: false, quoted, operand: true });
-  L.heredocs.push({ delim, strip: m[1] === "-", words: L.words, scope: scopeNow(L) });
-  L.i += m[0].length - 1;
+  L.words.push({ text: h.delim, expand: false, unclosed: false, quoted: !h.expand, operand: true }); // prettier-ignore
+  L.heredocs.push({ delim: h.delim, strip: h.strip, words: L.words, scope: scopeNow(L) });
+  L.i = h.end - 1;
 }
 /** At a newline: skip each pending heredoc body; a body fed to a shell that reads its commands
  * from stdin is lexed as commands.
@@ -336,19 +411,23 @@ function lexWordChar(L, c, next) {
 }
 
 /** `s` lexed in the shell scope `base`: its commands, their segments and the shell code it hands
- * on. @param {string} s @param {string} base @returns {{ cmds: Cmd[], segs: Seg[], payloads: string[] }} */
+ * on. One level of the reader's depth budget.
+ * @param {string} s @param {string} base @returns {{ cmds: Cmd[], segs: Seg[], payloads: string[] }} */
 function lex(s, base) {
-  /** @type {Lex} */
-  const L = {
-    ...{ s, i: 0, cmds: [], words: [], word: null, drop: false, heredocs: [] },
-    ...{ base, scopes: [], subst: [], payloads: [], last: null },
-  };
-  for (; L.i < s.length; L.i++) lexChar(L, s[L.i] ?? "");
-  endSeg(L);
-  return { cmds: L.cmds, segs: L.cmds.map((c) => c.argv).filter((a) => a.length), payloads: L.payloads }; // prettier-ignore
+  return nested(() => {
+    /** @type {Lex} */
+    const L = {
+      ...{ s: maskShifts(s), i: 0, cmds: [], words: [], word: null, drop: false, heredocs: [] },
+      ...{ base, scopes: [], subst: [], payloads: [], last: null },
+    };
+    for (; L.i < s.length; L.i++) lexChar(L, s[L.i] ?? "");
+    endSeg(L);
+    return { cmds: L.cmds, segs: L.cmds.map((c) => c.argv).filter((a) => a.length), payloads: L.payloads }; // prettier-ignore
+  });
 }
 
-/** The command split into segments of unquoted words, redirections left out.
+/** The command split into segments of unquoted words, redirections left out. Throws
+ * `ShellTooDeep` past the depth budget, as `lexCommands` does.
  * @param {string} s @returns {Seg[]} */
 export function lexSegments(s) {
   return lex(s, "").segs;
@@ -449,8 +528,9 @@ function innerCommand(seg) {
  * fed them, the text of its `#` comments (not commands; the framework-merge check reads a repo
  * named there, as it always has), and whether the text has only the characters of the bare
  * routine push shape. `literalDollars`: every `$` of the text is literal (inside single quotes or
- * backslash-escaped), so a `$` left in a word expands nothing.
- * @typedef {{ segs: Seg[], subst: Seg[], scripts: { intro: Seg, body: string }[], comments: string[], literalDollars: boolean, bare: boolean }} ShellRead */
+ * backslash-escaped), so a `$` left in a word expands nothing. `unreadable`: the command nests past
+ * the reader's depth budget (`READ_DEPTH`), nothing of it was read; a gate must refuse it.
+ * @typedef {{ segs: Seg[], subst: Seg[], scripts: { intro: Seg, body: string }[], comments: string[], literalDollars: boolean, bare: boolean, unreadable: boolean }} ShellRead */
 
 // A command substitution (`$(…)`, backticks) inside double quotes or inside the body of a heredoc
 // with an UNQUOTED delimiter still runs (bash(1) "Here Documents": no quoting in the delimiter →
@@ -469,19 +549,81 @@ function substitutionEnd(s, i) {
   return end;
 }
 
-/** Index of the `)` closing a `$(` whose body starts at `from`, quote-aware; s.length if none.
+/** Index of the `)` closing a `$(` whose body starts at `from`, quote-aware; s.length if none. An
+ * escape, single quotes and a `#` comment are skipped as `skipData` skips them (#128: a `)` in a
+ * comment closes nothing). One level of the reader's depth budget.
  * @param {string} s @param {number} from @returns {number} */
 function closeParen(s, from) {
-  let depth = 1;
-  for (let i = from; i < s.length; i++) {
-    const c = s[i];
-    if (c === "\\") i++;
-    else if (c === "'") i = s.indexOf("'", i + 1) === -1 ? s.length : s.indexOf("'", i + 1);
-    else if (c === '"') i = scanExpanding(s, i + 1, true, []);
-    else if (c === "(") depth++;
-    else if (c === ")" && --depth === 0) return i;
+  return nested(() => {
+    let depth = 1;
+    for (let i = from; i < s.length; i++) {
+      const c = s[i];
+      const skip = skipData(s, i);
+      if (skip !== -1) i = skip;
+      else if (c === '"') i = scanExpanding(s, i + 1, true, []);
+      else if (c === "(") depth++;
+      else if (c === ")" && --depth === 0) return i;
+    }
+    return s.length;
+  });
+}
+
+/** Arithmetic (#128 round 2): `$(( … ))`, `$[ … ]` and the `(( … ))` command hold no heredoc, a
+ * `<<` in them is a shift. Probed bash 3.2.57 and zsh 5.9: `$((1 << $n))`, `((x = 1 << n))`,
+ * `for ((i=1<<1; …))`, `let "y = 1 << n"` and `$[1 << 3]` shift; unquoted `let y=1<<3` reads a
+ * heredoc (so `let` is read as any command); `$( (` with a space is a subshell; a `((` or `$((`
+ * whose first `)` at its level is not followed by `)` is a nested subshell, not arithmetic
+ * (`((cat)<<X` reads a heredoc, `$((echo hi) )` runs echo), and the reader agrees. Every shift is
+ * written `≪` (a word character to the reader) before any pass reads the text, so the lexer and
+ * the substitution scan agree; the substitutions in the arithmetic are read as before
+ * (`$((1 << $(git push)))` reports the push). Arithmetic is found by lexical context (#128
+ * round 3): single quotes and comments are skipped (`skipData`), and in double quotes only a
+ * `$((` or `$[` opens one (`"((cat <<X) )"` is literal text in both shells).
+ * @param {string} s @returns {string} */
+function maskShifts(s) {
+  /** @type {Set<number>} */
+  const shifts = new Set();
+  let dq = false;
+  for (let i = 0; s.includes("<<") && i < s.length; i++) {
+    const skip = dq ? (s[i] === "\\" ? i + 1 : -1) : skipData(s, i);
+    if (skip !== -1) i = skip;
+    else if (s[i] === '"') dq = !dq;
+    else if (!dq || s[i] === "$") for (const k of arithAt(s, i)) shifts.add(k);
   }
-  return s.length;
+  return s.replace(/<</g, (m, /** @type {number} */ at) => (shifts.has(at) ? "≪" : m));
+}
+/** The shifts of the arithmetic that starts at `i` (none when none does). A bare `((` that is no
+ * arithmetic and holds a `<<` is refused: bash 3.2.57 runs the lines of `((cat <<X⏎echo RAN⏎X⏎) )`
+ * as commands, zsh 5.9 reads them as the heredoc; `$((` and `((cat)<<X` agree in both.
+ * @param {string} s @param {number} i @returns {number[]} */
+function arithAt(s, i) {
+  const from = s.startsWith("$((", i) ? i + 3 : /^(?:\$\[|\(\()/.test(s.slice(i, i + 2)) ? i + 2 : -1; // prettier-ignore
+  const got = from === -1 ? [] : arithShifts(s, from, s[i + 1] === "[" ? "]" : "))");
+  if (got === null && s[i] === "(" && s[i - 1] !== "$")
+    throw new ShellTooDeep(
+      "a `((` that is no arithmetic holds a `<<`, which bash and zsh read apart",
+    );
+  return got ?? [];
+}
+/** The shifts of one arithmetic whose text starts at `from` and ends at `close` (`]` or `))`), at
+ * its own level (a substitution in it is skipped); none when it does not close so. A nested
+ * `$((` is read as parentheses, its shifts included. Null: it does not close so, and holds one.
+ * @param {string} s @param {number} from @param {string} close @returns {number[] | null} */
+function arithShifts(s, from, close) {
+  const open = close === "]" ? "[" : "(";
+  /** @type {number[]} */
+  const shifts = [];
+  for (let k = from, depth = 0; k < s.length; k++) {
+    const skip = skipData(s, k);
+    const sub = s.startsWith("$((", k) ? -1 : substitutionEnd(s, k);
+    if (skip !== -1) k = skip;
+    else if (s[k] === '"') k = scanExpanding(s, k + 1, true, []);
+    else if (sub !== -1) k = sub;
+    else if (s.startsWith("<<", k)) shifts.push(k++);
+    else if (s[k] === open) depth++;
+    else if (s[k] === close[0] && depth-- === 0) return s.startsWith(close, k) ? shifts : shifts.length ? null : []; // prettier-ignore
+  }
+  return [];
 }
 
 /** Collect the substitution bodies of an expanding run from `from`: up to the closing `"` when
@@ -543,15 +685,14 @@ function quotedSubstitutions(s, comments) {
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
     const skip = skipData(s, i);
-    const m = c === "<" ? HEREDOC_RE.exec(s.slice(i)) : null;
+    const h = skip === -1 && s.startsWith("<<", i) ? heredocOp(s, i) : null;
     if (skip !== -1) {
       if (c === "#") comments?.push(s.slice(i + 1, skip + 1));
       i = skip;
     } else if (c === '"') i = scanExpanding(s, i + 1, true, out);
-    else if (m) {
-      const delim = m[2] ?? m[3] ?? m[5] ?? "";
-      docs.push({ delim, strip: m[1] === "-", expand: m[5] !== undefined && !m[4] });
-      i += m[0].length - 1;
+    else if (h) {
+      docs.push(h);
+      i = h.end - 1;
     } else if (c === "\n" && docs.length) {
       i = heredocBodies(s, i, docs, out);
       docs = [];
@@ -563,15 +704,23 @@ function quotedSubstitutions(s, comments) {
 /** Segments of the substitutions that run from double quotes or expanding heredoc bodies, at
  * any nesting, also inside the shell code a segment hands on (a `-c` string, `eval` words, a
  * heredoc body fed to a shell), which is read in full the same way. Each runs in a child scope.
- * @param {string} cmd @param {number} depth @returns {Seg[]} */
-function substSegments(cmd, depth) {
-  if (depth > 8) return [];
-  const nested = lex(cmd, "").payloads.flatMap((p) => substSegments(p, depth + 1));
-  const bodies = quotedSubstitutions(cmd).flatMap((b) => [
-    ...lex(b, childScope("")).segs,
-    ...substSegments(b, depth + 1),
-  ]);
-  return [...bodies, ...nested];
+ * One level of the reader's depth budget (it replaced a silent cut-off at 8 levels, #128). A text
+ * reached twice (a payload is also a substitution body: `"$(eval "$(…)")"`) is read once per call
+ * (`seen`), and a segment is listed once, so the work grows with the nesting, not 2^nesting.
+ * @param {string} cmd @param {Map<string, Seg[]>} [seen] @returns {Seg[]} */
+function substSegments(cmd, seen = new Map()) {
+  const known = seen.get(cmd);
+  if (known) return known;
+  const segs = nested(() => {
+    const inner = lex(cmd, "").payloads.flatMap((p) => substSegments(p, seen));
+    const bodies = quotedSubstitutions(cmd).flatMap((b) => [
+      ...lex(b, childScope("")).segs,
+      ...substSegments(b, seen),
+    ]);
+    return [...new Set([...bodies, ...inner])];
+  });
+  seen.set(cmd, segs);
+  return segs;
 }
 
 /** Quoted-delimiter heredoc bodies (`<<'EOF'`, `<<"EOF"`) with the segment that receives them on
@@ -608,18 +757,26 @@ function dollarsLiteral(s) {
   return true;
 }
 
-/** THE reader's entry: a command read once for the consequential matchers.
- * @param {string} cmd @returns {ShellRead} */
-export function readShell(cmd) {
+/** THE reader's entry: a command read once for the consequential matchers. Past the depth budget
+ * nothing of it is read: `unreadable` is set and every list is empty.
+ * @param {string} raw @returns {ShellRead} */
+export function readShell(raw) {
   /** @type {string[]} */
   const comments = [];
-  quotedSubstitutions(cmd, comments);
-  return {
-    segs: lexSegments(cmd),
-    subst: substSegments(cmd, 0),
-    scripts: quotedHeredocs(cmd),
-    comments,
-    literalDollars: dollarsLiteral(cmd),
-    bare: /^[\sA-Za-z0-9._/~-]*$/.test(cmd),
-  };
+  try {
+    const cmd = maskShifts(raw);
+    quotedSubstitutions(cmd, comments);
+    return {
+      segs: lexSegments(cmd),
+      subst: substSegments(cmd),
+      scripts: quotedHeredocs(cmd),
+      comments,
+      literalDollars: dollarsLiteral(cmd),
+      bare: /^[\sA-Za-z0-9._/~-]*$/.test(cmd),
+      unreadable: false,
+    };
+  } catch (e) {
+    if (!(e instanceof ShellTooDeep)) throw e;
+    return { segs: [], subst: [], scripts: [], comments: [], literalDollars: false, bare: false, unreadable: true }; // prettier-ignore
+  }
 }

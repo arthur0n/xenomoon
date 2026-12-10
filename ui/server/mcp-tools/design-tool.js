@@ -36,6 +36,10 @@ import { DESIGN_TOOL, PROJECT_DIR } from "../core/config.js";
 /** @typedef {NonNullable<FlowState["attack"]>} Attack */
 /** @typedef {{ id: string, by: "product-owner" | "senior-analyst", why: string }} DroppedView */
 /** @typedef {(input: { issue: string, flow: FlowState }) => PublishResult} Publisher */
+/** @typedef {import("../../lib/types.js").ApplyOutcome} ApplyOutcome */
+/** The tool's decision on an owner's reply, made while the card is still open (#132): refused
+ * (the card stays open and the page is told why), or taken, with the tool result to return.
+ * @typedef {{ refused: string } | { done: () => Result }} Decision */
 
 const TOOL_NAME = DESIGN_TOOL;
 
@@ -46,6 +50,8 @@ const SERIOUS = Object.freeze({ P0: "must fix", P1: "must fix", P2: "should fix"
 const ok = (text) => ({ content: [{ type: "text", text }] });
 /** @param {string} text @returns {Result} */
 const refuse = (text) => ({ content: [{ type: "text", text }], isError: true });
+/** A taken reply whose tool result is `text`. @param {string} text @returns {Decision} */
+const done = (text) => ({ done: () => ok(text) });
 /** @param {unknown} v */
 const clean = (v) => (typeof v === "string" ? v.trim() : "");
 /** @param {string[]} ids */
@@ -64,13 +70,16 @@ const PUBLISHED_LINE = "Design and Plan are on the issue.";
 const openScreens = new Map();
 
 /**
- * Shows one screen of issue `key` and hands the reply to `answer`; refused, with no screen, while
- * another screen of the same issue waits. The lock is released on every exit (answer, closed
- * screen, thrown error).
+ * Shows one screen of issue `key` and hands the reply to `decide`; refused, with no screen, while
+ * another screen of the same issue waits. `show` gets the card's applier (#132): `decide` runs on
+ * the owner's reply BEFORE the card resolves, so a refused reply goes back to the page as "not
+ * applied" with its reason and the card stays open. A card ended without the owner (teardown) is
+ * decided on its end value. The lock is released on every exit (answer, closed screen, thrown error).
  * @param {string} key @param {"design" | "findings"} screen
- * @param {() => Promise<Reply | undefined>} show @param {(reply: Reply | undefined) => Result} answer
+ * @param {(apply: (reply: Reply) => ApplyOutcome) => Promise<Reply | undefined>} show
+ * @param {(reply: Reply | undefined) => Decision} decide
  * @returns {Promise<Result>} */
-async function oneScreen(key, screen, show, answer) {
+async function oneScreen(key, screen, show, decide) {
   const open = openScreens.get(key);
   if (open)
     return refuse(
@@ -78,7 +87,16 @@ async function oneScreen(key, screen, show, answer) {
     );
   openScreens.set(key, screen);
   try {
-    return answer(await show());
+    /** @type {Decision | undefined} */
+    let taken;
+    const reply = await show((r) => {
+      const d = decide(r);
+      if ("refused" in d) return { applied: false, reason: d.refused };
+      taken = d;
+      return { applied: true };
+    });
+    const d = taken ?? decide(reply);
+    return "refused" in d ? refuse(d.refused) : d.done();
   } finally {
     openScreens.delete(key);
   }
@@ -228,7 +246,7 @@ async function showDesign(waitFor, publish, agent, { issue, title, lines, slices
   return oneScreen(
     at.key,
     "design",
-    () => waitFor("design", { input, agent }),
+    (apply) => waitFor("design", { input, agent }, apply),
     (reply) => designReply(at.key, design, reply, publish, stamp),
   );
 }
@@ -238,34 +256,40 @@ async function showDesign(waitFor, publish, agent, { issue, title, lines, slices
  * On approval the Design and Plan comments are written AFTER the approval is saved.
  * @param {string} key @param {Design} design @param {Reply | undefined} reply
  * @param {Publisher} publish @param {string} stamp the record's designStamp when shown
- * @returns {Result} */
+ * @returns {Decision} */
 function designReply(key, design, reply, publish, stamp) {
   if (reply?.cancelled)
-    return ok(
+    return done(
       `The owner closed the screen: the Design of #${key} is NOT approved. Show it again when he is back.`,
     );
   const ids = design.slices.map((s) => String(s.n));
   const given = /** @type {Record<string, string>} */ (reply?.values?.slices);
   if (!answersExactly(given, ids, ["approve", "change"]))
-    return refuse(
-      `The answer on the Design of #${key} was incomplete (every slice needs "approve" or "change"): nothing was written. Show the screen again.`,
-    );
+    return {
+      refused: `The answer on the Design of #${key} was incomplete (every slice needs "approve" or "change"): nothing was written. Show the screen again.`,
+    };
   const changed = ids.filter((id) => given[id] === "change");
   if (changed.length > 0)
-    return ok(
+    return done(
       `The Design of #${key} is NOT approved: the owner asked to change slice ${list(changed)}. His words: ${changeText(reply) || "(none)"}`,
     );
   const answer = { slices: /** @type {Record<string, "approve">} */ (given) };
   if (reply?.values?.loss === "accept") Object.assign(answer, { loss: "accept" });
   const now = new Date().toISOString();
   const res = writeIfUnchanged(key, stamp, (flow) => approve(flow, design, answer, now));
-  if ("error" in res) return refuse(res.error);
+  if ("error" in res) return { refused: res.error };
+  const state = res.state;
   const slices = design.slices.map((s) => `${s.n}. ${s.title}`).join("; ");
-  const next = res.state.attack
-    ? readyLine(res.state)
+  const next = state.attack
+    ? readyLine(state)
     : `Next: run the Codex design attack with this issue number (${key}).`;
-  const published = publishLine(key, res.state, publish);
-  return ok(`The Design of #${key} is approved. Slices: ${slices}. ${next}\n${published}`);
+  // The comments are written after the card resolved, never inside the applier.
+  return {
+    done: () =>
+      ok(
+        `The Design of #${key} is approved. Slices: ${slices}. ${next}\n${publishLine(key, state, publish)}`,
+      ),
+  };
 }
 
 /** The dropped findings of the attack, in the attack's order: id, who dropped it and why.
@@ -361,7 +385,7 @@ async function showFindings(waitFor, agent, { issue, title, findings }) {
   return oneScreen(
     at.key,
     "findings",
-    () => waitFor("design", { input, agent }),
+    (apply) => waitFor("design", { input, agent }, apply),
     (reply) =>
       kept.length === 0 && dropped.length > 0
         ? noneKeptReply(at.key, dropped.length, reply, stamp)
@@ -374,19 +398,19 @@ async function showFindings(waitFor, agent, { issue, title, findings }) {
  * same stamp check as the answers; a closed screen or any other reply saves nothing.
  * @param {string} key @param {number} n the dropped count @param {Reply | undefined} reply
  * @param {string} stamp the record's designStamp when shown
- * @returns {Result} */
+ * @returns {Decision} */
 function noneKeptReply(key, n, reply, stamp) {
   if (reply?.cancelled)
-    return ok(
+    return done(
       `The owner closed the screen: the "0 kept, ${n} dropped" screen of #${key} is NOT OK'd. Show it again when he is back.`,
     );
   if (reply?.values?.noneKeptOk !== true)
-    return refuse(
-      `The answer on the "0 kept, ${n} dropped" screen of #${key} was not the owner's OK: nothing was written. Show the screen again.`,
-    );
+    return {
+      refused: `The answer on the "0 kept, ${n} dropped" screen of #${key} was not the owner's OK: nothing was written. Show the screen again.`,
+    };
   const res = writeIfUnchanged(key, stamp, (flow) => ackNoneKept(flow, new Date().toISOString()));
-  if ("error" in res) return refuse(res.error);
-  return ok(`The owner OK'd "0 kept, ${n} dropped" on #${key}. ${readyLine(res.state)}`);
+  if ("error" in res) return { refused: res.error };
+  return done(`The owner OK'd "0 kept, ${n} dropped" on #${key}. ${readyLine(res.state)}`);
 }
 
 /**
@@ -394,10 +418,10 @@ function noneKeptReply(key, n, reply, stamp) {
  * @param {string} key @param {DesignFinding[]} saved the kept findings
  * @param {Reply | undefined} reply @param {string} stamp the record's designStamp when shown
  * @param {Record<string, FindingView>} views the agent's view of each finding, by id
- * @returns {Result} */
+ * @returns {Decision} */
 function findingsReply(key, saved, reply, stamp, views) {
   if (reply?.cancelled)
-    return ok(
+    return done(
       `The owner closed the screen: the findings on #${key} are NOT answered. Show them again when he is back.`,
     );
   const ids = saved.map((f) => f.id);
@@ -405,18 +429,18 @@ function findingsReply(key, saved, reply, stamp, views) {
     reply?.values?.findings ?? (ids.length === 0 ? {} : undefined)
   );
   if (!answersExactly(given, ids, ["change", "leave"]))
-    return refuse(
-      `The answer on the findings of #${key} was incomplete (every finding needs "change" or "leave"): nothing was written. Show the screen again.`,
-    );
+    return {
+      refused: `The answer on the findings of #${key} was incomplete (every finding needs "change" or "leave"): nothing was written. Show the screen again.`,
+    };
   const now = new Date().toISOString();
   const res = writeIfUnchanged(key, stamp, (flow) => answerFindings(flow, given, now, views));
-  if ("error" in res) return refuse(res.error);
+  if ("error" in res) return { refused: res.error };
   const change = ids.filter((id) => given[id] === "change");
   const leave = ids.filter((id) => given[id] === "leave");
   const words = change.length ? ` His words: ${changeText(reply) || "(none)"}` : "";
   const against = ids.filter((id) => (views[id]?.view === "agree") === (given[id] === "leave"));
   const differ = against.length ? ` Against your view: ${list(against)}.` : "";
-  return ok(
+  return done(
     `The owner answered the findings on #${key}. To change: ${list(change)}.${words} Left: ${list(leave)}.${differ} ${readyLine(res.state)}`,
   );
 }

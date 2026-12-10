@@ -28,6 +28,7 @@ import { parseJSON } from "../../lib/json.js";
 import { attackEnd, attackStart, designAttackNote, notSavedLine } from "./design-attack.js";
 import { auditPrompt, designPrompt, present } from "./codex-prompts.js";
 import { fieldRefusal } from "./codex-tool.refusals.js";
+import * as PR from "./codex-tool.pr-review.js";
 import { writeRunFile } from "./run-file.js";
 
 /** @typedef {(obj: import("../../lib/types.js").OutMsg) => void} Send */
@@ -329,9 +330,10 @@ function unavailable() {
  * @param {{ base?: string, scope?: string, focus?: string, effort?: string, design?: string, only?: string, businessRules?: string }} input
  * @param {string} tree
  * @param {number} [slices] the approved Design's slice count (design mode only; 1 adds the
- *   one-slice note) @returns {string[]} */
-function companionArgs(mode, input, tree, slices) {
-  if (mode === "audit" || mode === "design")
+ *   one-slice note) @param {PR.PrPin | null} [pr] a pr-review's pin (its prompt)
+ * @returns {string[]} */
+function companionArgs(mode, input, tree, slices, pr) {
+  if (mode === "audit" || mode === "design" || mode === "pr-review")
     return [
       "task",
       "--cwd",
@@ -339,7 +341,11 @@ function companionArgs(mode, input, tree, slices) {
       "--effort",
       input.effort ?? DEFAULT_EFFORT,
       "--json",
-      mode === "design" ? designPrompt(input, { slices }) : auditPrompt(input),
+      pr
+        ? PR.prReviewPrompt(pr)
+        : mode === "design"
+          ? designPrompt(input, { slices })
+          : auditPrompt(input),
     ];
   const kind = mode;
   /** @type {string[]} */
@@ -376,7 +382,7 @@ function parkFullReview(kind, payload) {
  * @param {string} file @returns {string} */
 function receiptBody(mode, payload, file) {
   if (mode === "adversarial-review") return receiptFromStructured(payload, file);
-  if (mode === "audit" || mode === "design") {
+  if (mode === "audit" || mode === "design" || mode === "pr-review") {
     const prose = (payload.rawOutput ?? "").trim();
     return receiptFromProse(prose, auditHeadline(prose), file, AUDIT_SKELETON_LINES, "");
   }
@@ -396,16 +402,18 @@ function runPlan(kind, input) {
   const mode = kind === "adversarial-review" && present(input.design) ? "design" : kind;
   if (mode === "design") return { mode, capMs: AUDIT_WALLCLOCK_MS, verb: "attacking the design" };
   if (mode === "audit") return { mode, capMs: AUDIT_WALLCLOCK_MS, verb: "auditing" };
+  if (mode === "pr-review")
+    return { mode, capMs: AUDIT_WALLCLOCK_MS, verb: "reviewing the pull request" };
   return { mode, capMs: RUN_WALLCLOCK_MS, verb: "reviewing" };
 }
 
 /** The tool input schema — module level so the factory stays under the function cap. */
 const CODEX_SCHEMA = {
   kind: z
-    .enum(["review", "adversarial-review", "audit"])
+    .enum(["review", "adversarial-review", "audit", "pr-review"])
     .optional()
     .describe(
-      "'review' (default) — Codex's native review of the target diff (mergeability headline). 'adversarial-review' — high-precision challenge to the approach; one strong objection by design; with `design` it instead attacks a design text before any code exists. 'audit' — exhaustive enumeration of every defect against a severity ladder; slowest and priciest; with `only` it re-checks just that scope.",
+      "'review' (default) — Codex's native review of the target diff (mergeability headline). 'adversarial-review' — high-precision challenge to the approach; one strong objection by design; with `design` it instead attacks a design text before any code exists. 'audit' — exhaustive enumeration of every defect against a severity ladder; slowest and priciest; with `only` it re-checks just that scope. 'pr-review' — before a merge: reviews the pull request of the `cwd` tree's branch (base…head) with a fixed attack list, posts the receipt on the PR (head commit + verdict) and, on a P0/P1, sends `issue` back to Fix.",
     ),
   base: z
     .string()
@@ -457,7 +465,7 @@ const CODEX_SCHEMA = {
     .union([z.number(), z.string()])
     .optional()
     .describe(
-      "design attack only: the issue whose approved Design is attacked; the findings are saved on it for the owner's findings screen",
+      "design attack: the issue whose approved Design is attacked; the findings are saved on it for the owner's findings screen. pr-review: the issue the pull request carries; a P0/P1 sends it back to Fix",
     ),
 };
 
@@ -482,24 +490,27 @@ function failedRun(err) {
  * One run, after the refusals: the receipt (a string), or an EarlyStop. Every early return here
  * is an EarlyStop, so the handler appends the design attack's "NOT saved" line to each.
  * @param {string} kind
- * @param {{ base?: string, scope?: string, focus?: string, effort?: string, design?: string, only?: string, cwd?: string }} input
+ * @param {{ base?: string, scope?: string, focus?: string, effort?: string, design?: string, only?: string, cwd?: string, issue?: string | number }} input
  * @param {import("./design-attack.js").AttackPin | null} pin @param {Send} send
+ * @param {PR.PrDeps} deps the pr-review's gh and tasks-op runners
  * @returns {Promise<string | EarlyStop>}
  */
-async function runReview(kind, input, pin, send) {
+async function runReview(kind, input, pin, send, deps) {
   const blocked = unavailable();
   if (blocked) return { text: blocked, reason: "Codex is not available" };
 
   const { mode, capMs, verb } = runPlan(kind, input);
   const tree = resolveTree(input);
   if ("error" in tree) return { text: tree.error, reason: "the folder to review is wrong" };
+  const pr = PR.prReviewStart(kind, input, deps.gh, tree.dir);
+  if (typeof pr === "string") return { text: pr, reason: "the pull request cannot be read" };
   const runId = `codex-${Date.now()}`;
   relay(send, "start", `${mode}${input.base ? ` vs ${input.base}` : ""}`, runId);
 
   /** @type {{ code: number, stdout: string, stderr: string }} */
   let run;
   try {
-    run = await runCompanion(companionArgs(mode, input, tree.dir, pin?.slices), send, runId, {
+    run = await runCompanion(companionArgs(mode, input, tree.dir, pin?.slices, pr), send, runId, {
       cwd: tree.dir,
       capMs,
       verb,
@@ -545,13 +556,16 @@ async function runReview(kind, input, pin, send) {
     receiptBody(mode, payload, file),
     ...traceLines(payload),
     designAttackNote(mode, pin, run.code, payload.rawOutput ?? "", file),
+    await PR.prReviewNote(pr, run.code, payload.rawOutput ?? "", deps),
   ]
     .filter(Boolean)
     .join("\n");
 }
 
-/** Build the Codex review tool. @param {Send} send */
-export function makeCodexTool(send) {
+/** Build the Codex review tool. @param {Send} send
+ * @param {Partial<PR.PrDeps>} [deps] the pr-review's gh and tasks-op runners (default: real) */
+export function makeCodexTool(send, deps = {}) {
+  const prDeps = { gh: deps.gh ?? PR.defaultGh, flow: deps.flow ?? PR.defaultFlow(send) };
   return tool(
     "codex",
     "Run ONE code review through your external Codex coworker (OpenAI's model, OpenAI's billing — " +
@@ -562,7 +576,8 @@ export function makeCodexTool(send) {
       'the approach itself and returns schema-checked findings; kind:"audit" enumerates EVERY ' +
       "defect against a severity ladder (slowest and priciest). To attack a DESIGN that exists " +
       'only as text (before any code), pass kind:"adversarial-review" + design. To re-check a ' +
-      'fix without a full re-audit, pass kind:"audit" + only. Pass cwd to review a git ' +
+      'fix without a full re-audit, pass kind:"audit" + only. Before a merge, pass ' +
+      'kind:"pr-review" + issue + cwd: the receipt goes on the PR. Pass cwd to review a git ' +
       "worktree instead of the bound project. Read-only: Codex never edits, " +
       "stages, or commits. The permission prompt on this call IS the human's consent — do not " +
       "offer a review in chat first and do not ask twice. One round per slice is the default.",
@@ -570,10 +585,13 @@ export function makeCodexTool(send) {
     async (input) => {
       const kind = input.kind ?? "review";
       // A string is a refusal; a design attack's pin holds its issue as running until `finally`.
-      const pin = fieldRefusal(kind, input) ?? attackStart(input);
+      const pin =
+        fieldRefusal(kind, input) ??
+        PR.prRefusal(kind, input) ??
+        (kind === "pr-review" ? null : attackStart(input));
       if (typeof pin === "string") return ok(pin);
       try {
-        const out = await runReview(kind, input, pin, send).catch(failedRun);
+        const out = await runReview(kind, input, pin, send, prDeps).catch(failedRun);
         if (typeof out === "string") return ok(out);
         // Every early stop comes through here, so a design attack's "NOT saved" line is never lost.
         return ok([out.text, notSavedLine(pin, out.reason)].filter(Boolean).join("\n"));

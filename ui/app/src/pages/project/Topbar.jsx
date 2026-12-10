@@ -15,6 +15,7 @@ import PulsePill from "../../features/autonomous/PulsePill.jsx";
 import ModeSelect from "../../features/sessions/ModeSelect.jsx";
 import { SkillsButton, SkillsModal } from "../../features/settings/SkillsModal.jsx";
 import { topbarModelText, usageText } from "../../features/sessions/status-view.js";
+import { stuckLabel } from "../../core/format.js";
 
 const MARK = new URL("../../../../assets/mark.webp", import.meta.url).href;
 
@@ -78,6 +79,25 @@ function SessionStatus() {
   );
 }
 
+/** "stuck since HH:MM" while this project's status (/api/status/stream, #130) is stuck; else nothing. */
+function StuckNote() {
+  const [status, setStatus] = useState(/** @type {{ state?: string, since?: string }} */ ({}));
+  useEffect(() => {
+    if (typeof EventSource === "undefined") return undefined;
+    const es = new EventSource("/api/status/stream");
+    es.onmessage = (e) => {
+      const data = /** @type {unknown} */ (JSON.parse(String(e.data)));
+      setStatus(/** @type {{ state?: string, since?: string }} */ (data));
+    };
+    return () => {
+      es.close();
+    };
+  }, []);
+  return status.state === "stuck" ? (
+    <span className="usage">{stuckLabel(status.since)}</span>
+  ) : null;
+}
+
 /** The ⚙ button that opens the Settings window. */
 function SettingsButton() {
   return (
@@ -133,6 +153,7 @@ export default function Topbar({ send, panels, onToggleSidebar, onToggleActivity
         <Usage />
         <ModeSelect send={send} />
         <SessionStatus />
+        <StuckNote />
         <SkillsButton />
         <SettingsButton />
         <SettingsModal />

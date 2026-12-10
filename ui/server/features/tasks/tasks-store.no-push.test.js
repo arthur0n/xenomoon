@@ -203,9 +203,21 @@ function reach(issue, how) {
     });
     writeFileSync(tasksFile, JSON.stringify(list, null, 2) + "\n");
   }
+  if (how.legacy?.startsWith("Waiting") || how.moves?.at(-1) === "waiting-owner") answerWait(issue);
   const found = board().find((x) => x.kind === "flow");
   assert.ok(found);
   return found;
+}
+
+/** The owner's answer on the issue's wait card (#112 R11c: the page's task_update, origin owner),
+ * a click on its first option, so the issue may leave the wait.
+ * A legacy wait has no card yet: the first refused move opens it. @param {string} issue */
+function answerWait(issue) {
+  if (!store.openWaitCard(board(), issue)) flow({ issue, to: "publish" });
+  const card = store.openWaitCard(board(), issue);
+  assert.ok(card, `#${issue} has a wait card`);
+  const pick = { op: "update", id: card.id, answer: /** @type {string} */ (card.options?.[0]) };
+  assert.equal(store.applyTaskOp(pick, "now", { by: "owner" }).error, undefined);
 }
 
 test("noAgentPush on: from each of those states, publish lands in Ready, not published with that state's record", () => {
@@ -219,7 +231,11 @@ test("noAgentPush on: from each of those states, publish lands in Ready, not pub
     assert.equal(r.error, undefined, key);
     const after = flowOf(r);
     const was = before.flow ?? { issue, at: "", triage: 0, fix: 0 };
-    const { from: _from, ...kept } = was;
+    const {
+      from: _from,
+      wait: _wait,
+      ...kept
+    } = /** @type {import("./flow-machine.js").WaitFlow} */ (was);
     assert.deepEqual(after?.flow, { ...kept, at: "ready-not-published" }, key);
     const placed = was.placed ? ` · placed at ${was.placed === "review" ? "Review" : "?"}` : "";
     assert.equal(

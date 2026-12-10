@@ -13,6 +13,7 @@ import {
   appStaleness,
   reclaimLock,
   runViteBuild,
+  readBuildId,
   RECORD_NAME,
   SHARED_INPUTS,
   SHARED_TREES,
@@ -315,7 +316,7 @@ test("a failed build leaves no temporary build folder and no lock in ui/app/", a
   assert.deepEqual(left, []);
 });
 
-test("the default really builds both pages with Vite, with relative script URLs", async () => {
+test("the default really builds both pages with Vite, with relative script URLs and the build id", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "hub-build-real-"));
   roots.push(root);
   const src = path.join(REPO, "ui", "app");
@@ -325,8 +326,17 @@ test("the default really builds both pages with Vite, with relative script URLs"
   for (const rel of [...SHARED_INPUTS, ...SHARED_TREES])
     fs.cpSync(path.join(REPO, rel), path.join(root, rel), { recursive: true });
   fs.symlinkSync(path.join(REPO, "node_modules"), path.join(root, "node_modules"), "dir");
+  // page code that reads the compile-time build id, so the bundle must carry it
+  const entry = path.join(root, "ui", "app", "src", "pages", "project", "main.jsx");
+  fs.appendFileSync(entry, "\nglobalThis.xmBuildId = __XENOMOON_BUILD_ID__;\n");
   const res = await ensureAppBuilt({ root, runVite: runViteBuild });
   assert.equal(res.built, true);
+  const id = readBuildId(root) ?? "no id";
+  const assets = path.join(appPaths(root).distDir, "assets");
+  const js = fs.readdirSync(assets).filter((n) => n.endsWith(".js"));
+  const bundle = js.map((n) => fs.readFileSync(path.join(assets, n), "utf8")).join("\n");
+  const carried = new RegExp(`xmBuildId\\s*=\\s*[\`"']${id}[\`"']`).test(bundle);
+  assert.ok(carried, `the bundle sets xmBuildId to the build id ${id}`);
   const script = /<script type="module"[^>]*src="\.\/assets\/[^"]+\.js"/;
   assert.match(page(root), script);
   const project = fs.readFileSync(path.join(appPaths(root).distDir, "project.html"), "utf8");

@@ -6,9 +6,11 @@ import { cfgOf, parseObject, plumbMark, resolveCodeRepo, maybeSwitchUser, slugif
 import { run, gh, ghNode, assertMayWriteRemote } from "./issuekit-remote.js";
 import { branchDoctrine, waysFolder, citedIssues, enterCodeFolder, stopWays } from "./issuekit-push.js"; // prettier-ignore
 import { ISSUE_REF_PATTERN, renderIssueRef } from "../../lib/github-context.js";
-import { deployReaching } from "../../lib/branch-doctrine.js";
 import { readHowFar, howFarStop } from "./how-far.js";
 import { runOfCommit, branchTip, READ_TIMEOUT_MS } from "./ci-run.js";
+import { decideMerge } from "../../lib/merge-decision.js";
+import { frameworkRepo } from "../../lib/framework-remote.js";
+import { FRAMEWORK_DIR } from "./issuekit-framework.js";
 
 /** deploy-check's CI reads (ci-run.js) through the wrapped gh of issuekit-remote.js, never the
  * bare issuekit-lib one. @type {import("./ci-run.js").CiDeps} */
@@ -297,14 +299,6 @@ function refuseOnStops({ stops, flags }, outcome = "not merged") {
   process.exit(1);
 }
 
-/** The deploy reading of push-check: true or cannot-be-told gates as deploy, the route's last-point
- * move (#151: a merge into `main` needs "merged" under pr-into-main, "merged to main" under
- * pr-into-develop); a merge into any other branch is "merge" ("merged"). @param {string} target
- * @param {Ways} ways */
-function moveInto(target, ways) {
-  return deployReaching(target, ways) !== false ? "deploy" : "merge";
-}
-
 const REFS_LIST = {
   hash: { list: /\brefs\b((?:[\s,]*(?:and\s+)?#\d+)+)/gi, one: /#(\d+)/g },
   words: {
@@ -340,16 +334,49 @@ export function boardMoveLines(num, issues) {
   );
 }
 
-/** The contract check of `pr merge`; exits 1 on a stop; returns the PR's cited issues.
- * @param {VerbRepos} repos @param {string | number} num @returns {string[]} */
-function checkPrContract(repos, num) {
-  const pr = ghNode(["pr", "view", String(num), "-R", repos.code, "--json", "title,body,baseRefName"]); // prettier-ignore
-  const nums = prCitedIssues(pr.title ?? "", pr.body ?? "", repos.form);
-  const ways = waysHere();
-  const move = moveInto(pr.baseRefName ?? "", ways);
-  const issues = readContracts(repos.issues, nums);
-  refuseOnStops(contractStops({ move, issues, what: `PR #${num}`, main: ways?.prod, ways: stopWays(ways) })); // prettier-ignore
-  return nums;
+/**
+ * The merge decision of `pr merge` from facts already read (#105, #99): each cited issue's "How
+ * far" and the PR's review receipts go to the ONE decision, ui/lib/merge-decision.js
+ * `decideMerge`. No cited issue is judged as no "How far" line; an unreadable issue as an
+ * unreadable line; the first deny wins. Pure, so a test drives it without `gh`.
+ * @param {{ issues: { num: string | number, readable: boolean, howFar: import("./how-far.js").HowFar }[],
+ *   headSha: unknown, comments: unknown, ways: import("../../lib/ways-of-working.js").WaysOfWorking | null,
+ *   move: import("../../lib/merge-decision.js").MergeMove }} input
+ * @returns {import("../../lib/merge-decision.js").MergeResult} */
+export function prMergeDecision({ issues, headSha, comments, ways, move }) {
+  const judged = issues.length ? issues : [{ num: "", readable: true, howFar: /** @type {const} */ ("none") }]; // prettier-ignore
+  /** @type {import("../../lib/merge-decision.js").MergeResult | null} */ let allowed = null;
+  for (const i of judged) {
+    const howFar = i.readable ? i.howFar : "unclear";
+    const v = decideMerge({ howFar, headSha, comments, ways, move });
+    if (!v.allow) return i.num && v.code === "how-far" ? { ...v, reason: `#${i.num}: ${v.reason}` } : v; // prettier-ignore
+    allowed ??= v;
+  }
+  return /** @type {import("../../lib/merge-decision.js").MergeResult} */ (allowed);
+}
+
+/** Is `repo` the framework's own repo (a framework-fix PR, #99)? Then its issue and "How far" are
+ * read on that repo and the full stop list judges it. @param {string} repo */
+function isFrameworkRepo(repo) {
+  const fw = frameworkRepo(FRAMEWORK_DIR);
+  return fw !== null && fw.toLowerCase() === repo.toLowerCase();
+}
+
+/** The merge check of `pr merge` (prMergeDecision); exits 1 on a deny, before any write call.
+ * The develop → main pull request under pr-into-develop is move "merge-main", any other "merge".
+ * @param {VerbRepos} repos @param {string | number} num @returns {{ sha: string, cited: string[] }} */
+function checkPrMerge(repos, num) {
+  const pr = ghNode(["pr", "view", String(num), "-R", repos.code, "--json", "title,body,baseRefName,headRefOid,comments"]); // prettier-ignore
+  const framework = isFrameworkRepo(repos.code);
+  const nums = prCitedIssues(pr.title ?? "", pr.body ?? "", framework ? "hash" : repos.form);
+  const ways = framework ? null : stopWays(waysHere());
+  const into = pr.baseRefName ?? "";
+  const move = ways?.way === "pr-into-develop" && into === ways.main ? "merge-main" : "merge";
+  const issues = readContracts(framework ? repos.code : repos.issues, nums);
+  const comments = Array.isArray(pr.comments) ? pr.comments.map((c) => c?.body) : null;
+  const v = prMergeDecision({ issues, headSha: pr.headRefOid, comments, ways, move });
+  if (!v.allow) refuseOnStops({ stops: [v.reason], flags: [] });
+  return { sha: String(v.sha), cited: nums };
 }
 
 /** The contract check of `promote` (always a deploy move: "merged to main" under pr-into-develop,
@@ -400,7 +427,7 @@ export function cmdPrMerge(num, flags) {
   const method = str(flags.method) ?? cfgOf().mergeMethod ?? "squash";
   if (!["squash", "merge", "rebase"].includes(method))
     throw new Error("--method must be squash|merge|rebase");
-  const cited = checkPrContract(repos, num);
+  const { sha, cited } = checkPrMerge(repos, num);
   if (flags["when-green"]) {
     const blockers = prGreenGate(repo, num);
     if (blockers.length) {
@@ -412,7 +439,9 @@ export function cmdPrMerge(num, flags) {
       process.exit(1);
     }
   }
-  gh(["pr", "merge", String(num), "-R", repo, `--${method}`, "--delete-branch"]);
+  // gh pr merge --help: "--match-head-commit SHA  Commit SHA that the pull request head must
+  // match to allow merge" — a push after the review makes this merge fail.
+  gh(["pr", "merge", String(num), "-R", repo, `--${method}`, "--delete-branch", "--match-head-commit", sha]); // prettier-ignore
   plumbMark("pr-merge");
   console.log(
     `merged ✓ PR #${num} (${method}, head branch deleted). Merged ≠ done: run \`issuekit deploy-check\` before reporting this shipped.`,

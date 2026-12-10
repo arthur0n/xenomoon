@@ -10,11 +10,20 @@ export { statusName } from "./project-state.js";
 
 /** @typedef {import("../connection.js").LiveSession} LiveSession */
 /** @typedef {import("../connection.js").PendingEntry} PendingEntry */
-/** The fields of a LiveSession the status reads (a real LiveSession fits).
- * @typedef {Pick<LiveSession, "pending" | "busy" | "lastLine" | "runningAgents" | "activitySeq">} StatusSession */
+/** The fields of a LiveSession the status reads (a real LiveSession fits). `lastMessageAt` is the
+ * wall-clock ms of the session's last message, kept by stream.js (#130).
+ * @typedef {Pick<LiveSession, "pending" | "busy" | "lastLine" | "runningAgents" | "activitySeq"> & { lastMessageAt?: number }} StatusSession */
 /** @typedef {{ name: string, path: string, domain: string, port: number, pid: number }} StatusEnv */
-/** @typedef {"idle" | "working" | "waiting"} StatusState */
-/** @typedef {StatusEnv & { state: StatusState, sessions: number, lastLine: string, at: string }} StatusPayload */
+/** @typedef {"idle" | "working" | "stuck" | "waiting"} StatusState */
+/** `since` (ISO time of the stuck session's last message) is present only when state is "stuck".
+ * @typedef {StatusEnv & { state: StatusState, sessions: number, lastLine: string, at: string, since?: string }} StatusPayload */
+
+/** A busy session silent this long is stuck (#130; owner decision: 15 minutes). */
+export const STUCK_AFTER_MS = 15 * 60 * 1000;
+
+/** Busy and no message for STUCK_AFTER_MS. @param {StatusSession} s @param {number} now */
+const isStuck = (s, now) =>
+  s.busy.value && s.lastMessageAt !== undefined && now - s.lastMessageAt >= STUCK_AFTER_MS;
 
 /** @param {unknown} v @returns {string} */
 const str = (v) => (typeof v === "string" ? v : "");
@@ -43,14 +52,22 @@ function mostRecent(list) {
   );
 }
 
-/** Pure status snapshot. `waiting` (any pending card of any type) beats `working` (busy turn or a
- * running sub-agent) beats `idle`. @param {StatusSession[]} sessions @param {number} now
+/** Pure status snapshot. `waiting` (any pending card of any type) beats `stuck` (a busy session
+ * silent for STUCK_AFTER_MS; `since` = the oldest such last message) beats `working` (busy turn or
+ * a running sub-agent) beats `idle`. @param {StatusSession[]} sessions @param {number} now
  * @param {StatusEnv} env @returns {StatusPayload} */
 export function statusPayload(sessions, now, env) {
   const waiting = sessions.filter((s) => s.pending.size > 0);
   const working = sessions.some((s) => s.busy.value || s.runningAgents > 0);
+  const stuckAt = sessions.flatMap((s) => (isStuck(s, now) ? [s.lastMessageAt ?? now] : []));
   /** @type {StatusState} */
-  const state = waiting.length ? "waiting" : working ? "working" : "idle";
+  const state = waiting.length
+    ? "waiting"
+    : stuckAt.length
+      ? "stuck"
+      : working
+        ? "working"
+        : "idle";
   // The newest card (Map keeps insertion order) of the most recently active waiting session.
   const card = [...(mostRecent(waiting)?.pending.values() ?? [])].at(-1);
   const lastLine = card ? pendingText(card.msg) : (mostRecent(sessions)?.lastLine ?? "");
@@ -65,6 +82,7 @@ export function statusPayload(sessions, now, env) {
     sessions: sessions.length,
     lastLine,
     at: new Date(now).toISOString(),
+    ...(state === "stuck" ? { since: new Date(Math.min(...stuckAt)).toISOString() } : {}),
   };
 }
 

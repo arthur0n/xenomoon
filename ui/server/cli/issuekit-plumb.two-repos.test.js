@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { prCitedIssues } from "./issuekit-plumb.js";
+import { formatReviewReceipt } from "../../lib/merge-decision.js";
 
 const CLI = fileURLToPath(new URL("./issuekit.js", import.meta.url));
 const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-tworepos-")));
@@ -20,16 +21,19 @@ after(() => {
   rmSync(ROOT, { recursive: true, force: true });
 });
 mkdirSync(BIN);
+/** The PR's head commit, with a passing Codex review receipt for it on the PR (#105). */
+const HEAD = "a".repeat(40);
+const RECEIPT = formatReviewReceipt({ sha: HEAD, verdict: "pass", counts: { p0: 0, p1: 0, p2: 0, p3: 0 } }); // prettier-ignore
 const PR = (/** @type {string} */ title, /** @type {string} */ body) =>
-  JSON.stringify({ title, body, baseRefName: "main", state: "OPEN", mergeable: "MERGEABLE", statusCheckRollup: [], headRefOid: "abc" }); // prettier-ignore
+  JSON.stringify({ title, body, baseRefName: "main", state: "OPEN", mergeable: "MERGEABLE", statusCheckRollup: [], headRefOid: HEAD, comments: [{ body: RECEIPT }] }); // prettier-ignore
 const COMMITS = JSON.stringify({ total_commits: 1, commits: [{ commit: { message: "Add thing (issue 5)" } }] }); // prettier-ignore
 writeFileSync(
   path.join(BIN, "gh"),
   `#!/bin/sh\necho "$*" >> "${LOG}"\ncase "$*" in\n` +
     `  "issue view 5 -R ${ISSUES} "*) echo '{"title":"Tracker title","body":"How far: go live"}' ;;\n` +
     `  "issue view 5 -R ${CODE} "*) echo '{"title":"Code title","body":"How far: pull request opened"}' ;;\n` +
-    `  "pr view 7 "*) echo '${PR("Add thing (issue 5)", "Refs (issue 5) — deploy-gated")}' ;;\n` +
-    `  "pr view 8 "*) echo '${PR("Add thing (#5)", "Refs #5")}' ;;\n` +
+    `  "pr view 7 "*) printf '%s\\n' '${PR("Add thing (issue 5)", "Refs (issue 5) — deploy-gated")}' ;;\n` +
+    `  "pr view 8 "*) printf '%s\\n' '${PR("Add thing (#5)", "Refs #5")}' ;;\n` +
     `  "api repos/"*"/git/ref/heads/"*) echo abcdef1234567 ;;\n` +
     `  "api repos/"*"/compare/main...develop") echo '${COMMITS}' ;;\n` +
     `  "api repos/"*"/compare/"*) echo 3 ;;\n` +
@@ -98,9 +102,9 @@ test("pr <#>, no issuesRepo: one repo for everything and the (#N) / Refs #N text
 test("pr merge: PR read and merged in the code repo, the cited (issue 5) contract read from the issues repo", () => {
   const r = issuekit(TWO, ["pr", "merge", "7"]);
   assert.equal(r.status, 0, r.err);
-  assert.ok(r.gh.includes(`pr view 7 -R ${CODE} --json title,body,baseRefName`), r.gh.join("\n"));
+  assert.ok(r.gh.includes(`pr view 7 -R ${CODE} --json title,body,baseRefName,headRefOid,comments`), r.gh.join("\n")); // prettier-ignore
   assert.ok(r.gh.includes(`issue view 5 -R ${ISSUES} --json body`), r.gh.join("\n"));
-  assert.ok(r.gh.includes(`pr merge 7 -R ${CODE} --squash --delete-branch`), r.gh.join("\n"));
+  assert.ok(r.gh.includes(`pr merge 7 -R ${CODE} --squash --delete-branch --match-head-commit ${HEAD}`), r.gh.join("\n")); // prettier-ignore
   assert.match(r.out, /^next: move issue #5 on the board/m);
 });
 
@@ -110,11 +114,12 @@ test("pr merge --when-green: the merge gate reads the PR in the code repo", () =
   assert.ok(r.gh.includes(`pr view 7 -R ${CODE} --json state,mergeable,mergeStateStatus,statusCheckRollup,headRefOid`), r.gh.join("\n")); // prettier-ignore
 });
 
-test("pr merge, a PR citing plain #5 in a two-repo project: #5 is the code repo's, no issue is read", () => {
+test("pr merge, a PR citing plain #5 in a two-repo project: #5 is the code repo's, no issue is read, so no How far allows the merge", () => {
   const r = issuekit(TWO, ["pr", "merge", "8"]);
-  assert.equal(r.status, 0, r.err);
+  assert.equal(r.status, 1, r.out);
   assert.ok(!r.gh.some((l) => l.startsWith("issue view")), r.gh.join("\n"));
-  assert.match(r.out, /^FLAG — PR #8 cites no issue/m);
+  assert.ok(!r.gh.some((l) => l.startsWith("pr merge")), r.gh.join("\n"));
+  assert.match(r.err, /^ {2}• The issue has no "How far" line, which stops before this merge/m);
 });
 
 test("promote: compare and merge in the code repo, the (issue 5) contract from the issues repo", () => {

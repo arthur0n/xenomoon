@@ -17,7 +17,7 @@ import {
   WORKTREE_ADD_DENY,
 } from "../../lib/consequential.js";
 import { frameworkRepo, commandFactsAt } from "../../lib/framework-remote.js";
-import { lexSegments } from "../../lib/shell-read.js";
+import { ShellTooDeep, lexSegments } from "../../lib/shell-read.js";
 import { gitMutates } from "../../lib/consequential.read.js";
 import {
   readBranchModel,
@@ -66,7 +66,7 @@ const IMAGE_RE = /\.(png|jpe?g|webp|gif|bmp)$/i;
 
 /** The stub returned when an image Read is refused — points at the numeric gate + disk frame. */
 export const SCREENSHOT_STUB =
-  "Image reads are GATED (a render/screenshot frame is token-heavy base64). Framework rule: never read a frame into chat — trust the NUMERIC/deterministic gate output instead. The image stays on disk for human inspection only. If a human genuinely must eyeball it, surface that via AskUserQuestion at the END of the pipeline.";
+  "Image reads are GATED (a render/screenshot frame is token-heavy base64). Framework rule: never read a frame into chat — trust the NUMERIC/deterministic gate output instead. The image stays on disk for human inspection only. If a human genuinely must eyeball it, surface that via mcp__ui__ask with the issue number at the END of the pipeline.";
 
 /** Is this a Read of an image file (a screenshot/render frame)? Such a Read floods context with
  * ~thousands of base64 tokens, so it is gated (human-approved / denied when headless), never at-will.
@@ -170,6 +170,17 @@ const MAX_DISPATCH_BRIEF_CHARS = 2500;
  * @param {string} cmd @param {RegExp} re @returns {boolean} */
 const anySegment = (cmd, re) => lexSegments(cmd).some((seg) => re.test(seg.join(" ")));
 
+/** The ONE answer of this file to a command nested past the shell reader's depth budget (#128):
+ * the reader throws `ShellTooDeep`, and an unreadable command is refused, never allowed on facts
+ * it could not read. Any other error is rethrown. @param {unknown} e @returns {string} */
+function tooDeepMessage(e) {
+  if (!(e instanceof ShellTooDeep)) throw e;
+  return (
+    `This command is nested too deep to read (${e.message}), so it is refused. ` +
+    "Write it with fewer substitutions or quotes nested one inside another."
+  );
+}
+
 /** Deny message for a main-loop Bash command that bypasses the framework, or null.
  * Live bite (2026-08-01): the Hive hand-cranked `git commit` on the USER's working tree
  * to unblock a rebase — exactly the class the worktree-isolated developer owns.
@@ -177,6 +188,16 @@ const anySegment = (cmd, re) => lexSegments(cmd).some((seg) => re.test(seg.join(
 function mainBashDenyMessage(input) {
   const cmd = /** @type {{ command?: unknown }} */ (input)?.command;
   if (typeof cmd !== "string") return null;
+  try {
+    return mainBashDenyFor(cmd);
+  } catch (e) {
+    return tooDeepMessage(e);
+  }
+}
+
+/** `mainBashDenyMessage` on the command text; throws `ShellTooDeep` past the depth budget.
+ * @param {string} cmd @returns {string | null} */
+function mainBashDenyFor(cmd) {
   // No add+commit carve-out (#138): a typed `git add`/`git commit` is denied like every other
   // mutating git; commits go through `issuekit commit <N>`.
   if (lexSegments(cmd).some(gitMutates))
@@ -211,7 +232,7 @@ function isQueueAppend(input) {
  * generic subagents (the roster owns the work), mutating git and build gates. (Raw issue writes
  * are refused for every agent in classifyConsequential, not here.)
  * Returns a deny decision or null. @param {GateDeps} d */
-function orchestratorGate({ log, toolName, input, agent }) {
+export function orchestratorGate({ log, toolName, input, agent }) {
   if (agent !== "main") return null;
   const deny = (/** @type {string} */ message) => {
     log("auto", { type: "permission", toolName, policy: "orchestrator-gate" });
@@ -300,7 +321,13 @@ function commandFacts(cmd, policy) {
  * @param {string} cmd @param {ReturnType<typeof getActionPolicy>} policy @param {string} agent
  * @returns {{ denials: string[], questions: string[], kinds: string[] }} */
 export function classifyConsequential(cmd, policy, agent) {
-  return classifyFacts(commandFacts(cmd, policy), policy, agent, cmd);
+  let facts;
+  try {
+    facts = commandFacts(cmd, policy);
+  } catch (e) {
+    return { denials: [tooDeepMessage(e)], questions: [], kinds: [] };
+  }
+  return classifyFacts(facts, policy, agent, cmd);
 }
 
 /** `classifyConsequential` on a command already read into its facts.
@@ -338,7 +365,7 @@ function classifyFacts(facts, policy, agent, cmd) {
   }
 
   if (facts.frameworkMerge) {
-    // The owner merges framework PRs, whatever the project's merge policy says.
+    // A framework PR merge by any door but `issuekit pr merge`, whatever the merge policy says.
     denials.push(FRAMEWORK_MERGE_DENY);
   } else if (facts.merge) {
     // Merge/promote is the orchestrator's plumbing under policy.merge; workers report merge-ready.
@@ -443,7 +470,12 @@ async function consequentialActionGate({ session, waitFor, log, toolName, input,
   const policy = getActionPolicy();
   // Identity misses in agent tracking read as "main" (session-permissions.js) and fail SAFE into
   // the routing deny — log push-shaped commands with the resolved agent so a miss is findable.
-  const facts = commandFacts(cmd, policy);
+  let facts;
+  try {
+    facts = commandFacts(cmd, policy);
+  } catch (e) {
+    return { behavior: /** @type {const} */ ("deny"), message: tooDeepMessage(e) };
+  }
   if (facts.push) log("auto", { type: "permission", toolName, policy: `push-${agent}` });
 
   /** @param {string} message */

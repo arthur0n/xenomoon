@@ -120,6 +120,8 @@
  * @property {DesignAttack} [attack] - the one Codex attack on the approved Design and the owner's answers; survives a later approval inside Design, cleared with the approval by a return to Design from a later step
  * @property {{ design?: string, plan?: string }} [published] - GitHub comment ids (digit strings) of the Design and Plan comments on the issue; kept beside `design` so a new approval and a return to Design replace the same comments
  * @property {number} [v] - FLOW_VERSION (flow-task.js) on a flow started since it existed; absent on an older one
+ * @property {{ card: string, answered?: boolean }} [wait] - waiting-owner only: the wait card (board question task id) the store opened on entering, `answered` once the owner's answer on it is recorded (ui/server/features/tasks/tasks-store.wait.js); dropped on leaving
+ * @property {boolean} [reworked] - build → waiting-owner → design was used (allowed once per issue)
  */
 /**
  * The eight text lines of a Design; "no change" / "none" are valid answers.
@@ -135,7 +137,8 @@
  */
 /** One slice of a Design. `together`: the numbers of the other slices it can be built together
  * with, two-way, sorted, never empty; absent when none (as on a slice saved before the field).
- * @typedef {{ n: number, title: string, text: string, together?: number[], done: boolean }} DesignSlice */
+ * `reds`: how many times its Build failed its checks (#83), absent when never.
+ * @typedef {{ n: number, title: string, text: string, together?: number[], done: boolean, reds?: number }} DesignSlice */
 /**
  * An approved Design, kept on the FlowState.
  * @typedef {object} DesignRecord
@@ -183,10 +186,11 @@
  * @property {FlowState} [flow] - flow only: the issue's step, waiting state and counters (ui/server/features/tasks/flow-machine.js)
  * @property {TaskOption[]} [options] - question only: suggested answers the user can one-click (clamped by ui/lib/question-preset.js clampOptions)
  * @property {string} [answer] - question only: the user's answer (set via task_update; the orchestrator relays it)
- * @property {string} [ownWords] - preset question only: words the owner typed (task_update with `typed: true`, or text that is no option label), kept and never recorded as the answer; at most 1000 characters (ui/server/features/tasks/tasks-store.setup.js MAX_OWN_WORDS)
+ * @property {string} [ownWords] - preset question or wait card only: words the owner typed (task_update with `typed: true`, or text that is no option label), kept and never recorded as the answer; at most 1000 characters (ui/server/features/tasks/tasks-store.setup.js MAX_OWN_WORDS)
  * @property {QuestionPreset} [preset] - question only: a fixed owner question built from ui/lib/ways-of-working.js; separate from `kind`, which stays "question"
  * @property {string} [repo] - preset question only: the repo it is about, `owner/name`
- * @property {number} [issue] - preset question only: the issue it is about
+ * @property {number} [issue] - preset question or wait card only: the issue it is about
+ * @property {true} [wait] - question only: the wait card of the issue's stay in Waiting for the owner; only the owner's answer from the page records it (ui/server/features/tasks/tasks-store.wait.js isWaitCard; the page's twin is card-rules.js isWaitCard)
  * @property {string} created - ISO timestamp
  */
 
@@ -300,6 +304,8 @@
  *   | { type: "hermes", phase: "start" | "progress" | "done", runId?: string, text: string, persona?: string }
  *   | { type: "extAgent", agentId: string, label: string, color?: string, phase: "start" | "progress" | "done", runId?: string, text: string }
  *   | { type: "session", id: string | null }
+ *   | { type: "hello", buildId: string | null, boot: string }
+ *   | ({ type: "reply_result" } & ReplyResult)
  *   | { type: "autonomousMode", payload: Autonomous }
  *   | { type: "pulse", payload: Pulse }
  *   | { type: "idle" }
@@ -331,8 +337,13 @@
  *   | { type: "autonomous_mode", action: "start" | "stop", goal?: string }
  *   | { type: "pulse_mode", action: "start" | "stop" | "now" }
  * )} ClientMsg */
-/** Pauses the session, sends the prompt, resolves when the browser replies.
- * @typedef {(type: string, payload: Record<string, unknown>) => Promise<Reply>} WaitFor */
+/** A card's tool's own verdict on an owner reply (PendingEntry.apply, #132).
+ * @typedef {{ applied: boolean, reason?: string }} ApplyOutcome */
+/** What applyAnswer returns and the page gets as `reply_result` (#132): `reason` only when not applied.
+ * @typedef {{ id: number, applied: boolean, reason?: string }} ReplyResult */
+/** Pauses the session, sends the prompt, resolves when the browser replies. `apply` (optional) is the
+ * tool's applier: it sees the reply first, and a refused reply leaves the card open (#132).
+ * @typedef {(type: string, payload: Record<string, unknown>, apply?: (reply: Reply) => ApplyOutcome) => Promise<Reply>} WaitFor */
 /** A single line from a Claude Code .jsonl transcript (the subset we read).
  * @typedef {{ type?: string, isSidechain?: boolean, uuid?: string, timestamp?: string, message?: { content?: string | Array<{ type?: string, text?: string }> } }} TranscriptEntry */
 

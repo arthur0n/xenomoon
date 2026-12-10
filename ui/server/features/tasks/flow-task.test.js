@@ -92,10 +92,13 @@ test("every step and waiting id: an owner stop passes, any other is refused at t
   }
 });
 
-test("no issue passes: undefined, null and an empty string", () => {
+test("no issue (undefined, null, empty) with one open flow issue at Build is judged as #84 and refused", () => {
   const list = listAt("build");
-  for (const issue of [undefined, null, ""])
-    assert.deepEqual(questionGate(list, issue), { ok: true });
+  for (const issue of [undefined, null, ""]) {
+    const r = refused(questionGate(list, issue));
+    assert.equal(r.at, "build");
+    assert.match(r.message, /^question refused: the question names no issue and #84 is the one issue open in the flow, so it counts as #84\. #84 is at Build/); // prettier-ignore
+  }
 });
 
 test("an issue with no open flow task passes; so does a closed one", () => {

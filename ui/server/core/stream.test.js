@@ -147,3 +147,22 @@ test("the chat window holds only main-conversation assistant text; what is sent 
   assert.equal(sent.length, messages.length);
   for (const [i, m] of sent.entries()) assert.equal(m, messages[i]);
 });
+
+test("any message, a system one or a sub-agent's, stamps lastMessageAt with the wall clock (#130)", async () => {
+  const sub = /** @type {SDKMessage} */ (
+    /** @type {unknown} */ ({ ...assistant(["sub"]), parent_tool_use_id: "toolu_1" })
+  );
+  for (const messages of [[SYSTEM], [sub]]) {
+    const act = {
+      lastLine: "",
+      runningAgents: 0,
+      activitySeq: 0,
+      lastMessageAt: 0,
+      chat: createChatWindow(),
+    };
+    const before = Date.now();
+    await run(messages, { activity: act });
+    assert.ok((act.lastMessageAt ?? 0) >= before, "the message reset the clock");
+    assert.ok((act.lastMessageAt ?? Infinity) <= Date.now());
+  }
+});

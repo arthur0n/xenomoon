@@ -10,6 +10,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, re
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { formatReviewReceipt } from "../../lib/merge-decision.js";
 
 const CLI = fileURLToPath(new URL("./issuekit.js", import.meta.url));
 const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-verbs-")));
@@ -32,7 +33,10 @@ after(() => {
 
 const ISSUE = (/** @type {string} */ t, /** @type {string} */ s, /** @type {string} */ l) =>
   JSON.stringify({ number: 5, title: t, state: s, url: "https://example.invalid/5", body: "How far: go live", labels: [{ name: l }], comments: [] }); // prettier-ignore
-const PR = JSON.stringify({ title: "Add thing (issue 5)", body: "Refs (issue 5) — deploy-gated", baseRefName: "main", state: "OPEN", mergeable: "MERGEABLE", statusCheckRollup: [], headRefOid: "abc" }); // prettier-ignore
+/** The PR's head commit and the Codex review receipt for it, which `pr merge` needs (merge-decision). */
+const HEAD = "e".repeat(40);
+const RECEIPT = formatReviewReceipt({ sha: HEAD, verdict: "pass", counts: { p0: 0, p1: 0, p2: 0, p3: 0 } }); // prettier-ignore
+const PR = JSON.stringify({ title: "Add thing (issue 5)", body: "Refs (issue 5) — deploy-gated", baseRefName: "main", state: "OPEN", mergeable: "MERGEABLE", statusCheckRollup: [], headRefOid: HEAD, comments: [{ body: RECEIPT }] }); // prettier-ignore
 /** The tip commit of main the fake answers; the deploy run row carries it (deploy-check reads
  * the tip, then the runs of that commit). */
 const TIP = "d".repeat(40);
@@ -47,7 +51,7 @@ writeFileSync(
     `  "issue view 5 -R ${ISSUES} "*) echo '${ISSUE("Tracker title", "OPEN", "tracker-label")}' ;;\n` +
     `  "issue view 5 -R ${CODE} "*) echo '${ISSUE("Code title", "CLOSED", "code-label")}' ;;\n` +
     `  "issue create "*) echo https://example.invalid/issues/9 ;;\n` +
-    `  "pr view 7 "*) echo '${PR}' ;;\n  "pr create "*) echo https://example.invalid/pull/7 ;;\n` +
+    `  "pr view 7 "*) printf '%s\\n' '${PR}' ;;\n  "pr create "*) echo https://example.invalid/pull/7 ;;\n` +
     `  "pr list "*) echo '[]' ;;\n  "run list "*) echo '[{"status":"completed","conclusion":"success","headSha":"${TIP}","workflowName":"ci","displayTitle":"d","updatedAt":"t"}]' ;;\n` +
     `  "api repos/"*"/commits/"*) echo ${TIP} ;;\n` +
     `  "api -X POST repos/"*"/comments "*) echo '{"id":123}' ;;\n` +

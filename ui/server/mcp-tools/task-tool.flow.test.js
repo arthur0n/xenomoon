@@ -399,6 +399,11 @@ test("no other door: a move with op flow keeps design, attack and v; extra keys 
   store.applyTaskOp({ op: "flow", issue: 84, to: "design", _by: "main" }, "now");
   record(84);
   store.applyTaskOp({ op: "flow", issue: 84, to: "waiting-owner", _by: "main" }, "now");
+  // The owner's answer on the wait card (the page's task_update) opens the way out (#112 R11c).
+  const waitCard = store.openWaitCard(store.readTasks(), 84);
+  assert.ok(waitCard);
+  const pick = { op: "update", id: waitCard.id, answer: "design" };
+  assert.equal(store.applyTaskOp(pick, "now", { by: "owner" }).error, undefined);
   const kept = store.readTasks()[0]?.flow;
   assert.equal(kept?.v, FLOW_VERSION);
   assert.equal(kept?.design?.approvedAt, "now");
@@ -415,7 +420,7 @@ test("no other door: a move with op flow keeps design, attack and v; extra keys 
   assert.equal(res.error, undefined);
   const after = store.readTasks()[0]?.flow;
   assert.equal(after?.at, "design");
-  const { from: _from, ...keptRest } = kept ?? { issue: "" };
+  const { from: _from, wait: _wait, ...keptRest } = /** @type {any} */ (kept ?? { issue: "" });
   assert.deepEqual({ ...after, at: "x" }, { ...keptRest, at: "x" });
   assert.equal(after?.attack, undefined);
 });

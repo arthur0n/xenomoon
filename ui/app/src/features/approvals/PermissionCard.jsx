@@ -1,11 +1,12 @@
 // The permission card in the chat : the tool's verb pill + " waiting for your
 // approval", the command line, the reason when the server gave one, and Allow once / Always / Deny.
-// Each button answers through `answerApproval` (reply, then settle); a settled card disables them.
+// Each button answers through `answerApproval` (reply, then settle); a sending or settled card disables them (card-view.js).
 // The command is shown without the project folder (from /api/state).
 import { appStore } from "../../core/store.js";
 import { useProjectDir } from "../../core/project-info.js";
 import { answerApproval } from "./approval-actions.js";
 import { permissionView } from "./card-rules.js";
+import { cardView } from "./card-view.js";
 import CardFrame from "./CardFrame.jsx";
 
 /** @typedef {import("../../core/state.js").Approval} Approval */
@@ -81,7 +82,7 @@ export default function PermissionCard({ approval, send }) {
           approval={approval}
           send={send}
           cmd={cmd}
-          disabled={Boolean(approval.settled)}
+          disabled={cardView(approval).locked}
         />
       </div>
     </CardFrame>

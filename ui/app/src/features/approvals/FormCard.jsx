@@ -1,11 +1,12 @@
 // The form card in the chat: the agent's typed form (note, checkbox, select,
 // multiselect, text, number, textarea), Submit and Skip. The draft lives in component state and
 // the rules in card-rules.js; Submit marks missing required fields and scrolls to the first one.
-// A settled card disables every control.
+// A sending or settled card disables every control (card-view.js).
 import { useRef, useState } from "react";
 import { appStore } from "../../core/store.js";
 import { answerApproval } from "./approval-actions.js";
 import { formInitial, formMissing, formValues, togglePick } from "./card-rules.js";
+import { cardView } from "./card-view.js";
 import CardFrame from "./CardFrame.jsx";
 
 /** @typedef {import("../../core/state.js").Approval} Approval */
@@ -95,7 +96,7 @@ function FieldControl({ f, value, disabled, onChange }) {
 export default function FormCard({ approval, send }) {
   const form = approval.form ?? {};
   const fields = form.fields ?? [];
-  const settled = Boolean(approval.settled);
+  const locked = cardView(approval).locked;
   const [draft, setDraft] = useState(() => formInitial(fields));
   const [invalid, setInvalid] = useState(/** @type {string[]} */ ([]));
   /** @type {import("react").RefObject<Record<string, HTMLDivElement | null>>} */
@@ -141,7 +142,7 @@ export default function FormCard({ approval, send }) {
               <FieldControl
                 f={f}
                 value={draft[f.id]}
-                disabled={settled}
+                disabled={locked}
                 onChange={(v) => {
                   change(f.id, v);
                 }}
@@ -150,10 +151,10 @@ export default function FormCard({ approval, send }) {
           </div>
         ))}
         <div className="approval-actions">
-          <button type="button" className="btn primary" disabled={settled} onClick={submit}>
+          <button type="button" className="btn primary" disabled={locked} onClick={submit}>
             {form.submitLabel ?? "Submit"}
           </button>
-          <button type="button" className="btn ghost" disabled={settled} onClick={skip}>
+          <button type="button" className="btn ghost" disabled={locked} onClick={skip}>
             Skip
           </button>
         </div>

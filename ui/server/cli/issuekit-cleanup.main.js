@@ -8,8 +8,9 @@
 // (never deleted) and the COPIES are proven again. The fast-forward never overwrites an ignored
 // file. A passed path is restored to HEAD, then fast-forwarded to P: its content is in history.
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, lstatSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, unlinkSync } from "node:fs"; // prettier-ignore
+import { chmodSync, copyFileSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, symlinkSync, unlinkSync } from "node:fs"; // prettier-ignore
 import path from "node:path";
+import { realPathOr } from "../../lib/project-paths.js";
 import { checkoutState, gitRunIn } from "./issuekit-checkout.js";
 import { mainCheckout } from "./issuekit-worktree.js";
 
@@ -226,11 +227,35 @@ function dropDirty(dir, entries) {
   return "";
 }
 
+/** Why the backup path `at` would land outside the git dir on disk, or "" when it would not: the
+ * real path of the git dir and of each existing step from it down to `at` (a dangling link counts
+ * as existing and is refused) must stay at or below the git dir's real path. Limit: this is a
+ * check before the write, not a lock — a link swapped in between this check and the mkdir/copy
+ * that follow is not caught.
+ * @param {string} gitDir absolute @param {string} at absolute, below gitDir @returns {string} */
+function linkedOut(gitDir, at) {
+  const real = realPathOr(gitDir, () => "", realpathSync.native);
+  if (!real) return `the git dir ${JSON.stringify(gitDir)} cannot be resolved`;
+  for (let step = gitDir, rest = path.relative(gitDir, at).split(path.sep); rest.length;) {
+    step = path.join(step, /** @type {string} */ (rest.shift()));
+    try {
+      lstatSync(step);
+    } catch {
+      return ""; // the rest does not exist yet: mkdir makes it below a checked step
+    }
+    const got = realPathOr(step, () => "", realpathSync.native);
+    if (!got || (got !== real && !got.startsWith(real + path.sep)))
+      return `${step} is a link that leads ${got ? `to ${got}, ` : "nowhere, "}outside the git dir ${real}`; // prettier-ignore
+  }
+  return "";
+}
+
 /** Copy every dirty path that exists into `<git-common-dir>/xenomoon-cleanup/<UTC stamp>/`,
  * relative paths kept, symlinks as symlinks, file mode kept. Never deleted. The common dir is
  * read exactly: only rev-parse's final newline is removed (git-rev-parse(1), git 2.51, has no
  * `-z`), so a git dir whose name ends in whitespace keeps it; the backup root must resolve inside
- * that dir, else nothing is copied.
+ * that dir, else nothing is copied. On disk too: no existing step of the backup path may be a
+ * symlink that leads out of the git dir's real path (`linkedOut`).
  * @param {string} dir @param {string[]} paths @returns {{ at: string, err: string }} */
 export function backupDirty(dir, paths) {
   const common = git(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
@@ -241,6 +266,8 @@ export function backupDirty(dir, paths) {
   const rel = path.relative(gitDir, at);
   if (!gitDir || !path.isAbsolute(gitDir) || !rel || rel.startsWith("..") || path.isAbsolute(rel))
     return { at: "", err: `the backup root ${at} is not inside the git dir ${JSON.stringify(gitDir)}` }; // prettier-ignore
+  const out = linkedOut(gitDir, at);
+  if (out) return { at: "", err: `the backup root ${at} is not written: ${out}. Nothing was copied.` }; // prettier-ignore
   try {
     mkdirSync(at, { recursive: true });
     for (const p of paths) {

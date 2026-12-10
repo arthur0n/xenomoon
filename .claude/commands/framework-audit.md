@@ -149,8 +149,7 @@ status.
      likes; only flag a SHIPPED file (skill/agent/library) that points at it.
 
    - **D3 — Name vs scope.** Does each skill's `name` match what it actually covers? Flag
-     names too broad for narrow content or too narrow for broad content (the classic: a
-     `combat` skill/agent that's really only ranged/melee/dot — resolved here by splitting). Propose a
+     names too broad for narrow content or too narrow for broad content. Propose a
      truer name; apply the same lens to agent names. **Scope includes PARADIGM/DOMAIN fit:** flag a
      skill silently locked to one paradigm the framework spans more than one of (a platform, a
      rendering/UI mode, a domain the pack doesn't universally share). The fix is usually to SCOPE it
@@ -158,12 +157,8 @@ status.
      not to force one skill to cover both.
 
    - **D4 — Data-driven orientation.** Does each skill teach **data-driven** systems
-     (Resources / `.tres` / `@export` tunables / dictionaries / config) or a hardcoded
-     one-off? BUT judge PROPORTION (the framework's own rule): **`@export` tunables ARE data-driven**
-     (designer-tunable, no code change), and a SINGLE-instance rig (one player / camera / lighting)
-     with `@export`s does NOT need a Resource — forcing one is the over-engineering the framework
-     warns against. Values in a scene / material / shader-uniform also count as data. Flag ONLY
-     MULTI-instance systems (enemies, abilities, items) that hardcode per-instance instead of
+     or a hardcoded one-off? Flag ONLY
+     MULTI-instance systems that hardcode per-instance instead of
      authoring data. Expect most D4 flags to be false positives — say so.
 
    - **D5 — Agent prompt bloat / duplication.** `wc -l -w plugin/agents/*.md`; flag the largest +
@@ -221,7 +216,7 @@ plugin/orchestrator.md`, and the pack's agents/skills too): an edit made to the 
        before/after measurement, not a hunch — say which are measured vs hypothesised.
 
    - **D10 — Abstraction-level / domain-layering.** Does each capability sit at ONE altitude — a
-     GENERIC baseline (engine/quality/way-of-work: renderer defaults, folder layout, naming,
+     GENERIC baseline (quality/way-of-work: folder layout, naming,
      warnings-as-errors, structural workflows) OR a DOMAIN/AESTHETIC payload — and never fuse the two
      into one un-swappable block? D2 catches one PROJECT's facts; D10 catches one DOMAIN's/art-style's
      payload smuggled into a capability whose name or role promises generality. The tell: a
@@ -233,12 +228,10 @@ plugin/orchestrator.md`, and the pack's agents/skills too): an edit made to the 
      or vice versa) — does the generic half
      still apply cleanly and the payload half fall away as a swappable layer? Also flag
      DEPENDENCY-DIRECTION INVERSIONS: a generic workflow living INSIDE a domain-named capability so a
-     second domain must depend on the first (the HD import skill inheriting the structural
-     mesh-import flow FROM the pixel-art skill) — the generic core should be the base BOTH aesthetics
+     second domain must depend on the first — the generic core should be the base BOTH aesthetics
      import. Fix pattern: split the generic baseline into its own neutral capability; the payload
      becomes a thin layer on top. Expect false positives: a payload-tier capability SHOULD carry
      domain constants — only flag them where the declared tier is GENERIC. Origin:
-     godot-project-conventions fused a quality baseline with 3D-pixel-art payload (fixed 322e4da);
      invisible to every single-domain loop (contamination gates catch one project's facts, session
      mining only sees the domain in use) — surfaced only by a fork's second-domain strip.
 
@@ -323,9 +316,9 @@ and skills, then a person in review. Hold this pass against it:
   are enough for the routine check.
 
 4. **Judge + id each finding.** EXPECT most findings to be false positives on inspection — they are
-   hypotheses until checked against the actual files: generic industry vocabulary (tank/grunt/runner)
-   ≠ contamination; `@export` ≠ hardcoded; a single-consumer or single-instance pattern ≠ something to
-   extract or Resource-ify. Keep only opportunities that survive that scrutiny — a false "fix this" is
+   hypotheses until checked against the actual files: generic industry vocabulary
+   ≠ contamination; a single-consumer or single-instance pattern ≠ something to
+   extract. Keep only opportunities that survive that scrutiny — a false "fix this" is
    worse than silence — and reclassify the rest to `skip`/`later` WITH the reason. (Real fixes this
    loop has found: cross-agent verbatim dup, project-name contamination, an over-broad agent, an opaque
    name, a paradigm-locked skill. Non-fixes correctly skipped: generic vocab, data-driven rigs,

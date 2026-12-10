@@ -4,18 +4,42 @@
 // returns immediately. Tasks can be owned by the agent or handed to the user.
 import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
-import { applyTaskOp, closeOpenAgentTasks, summarize } from "../features/tasks/tasks-store.js";
+import {
+  applyTaskOp,
+  closeOpenAgentTasks,
+  readTasks,
+  summarize,
+} from "../features/tasks/tasks-store.js";
 import { RED_LIMIT } from "../features/tasks/design-record.js";
 import { DONE, FIX_LIMIT, FLOW_IDS, TRIAGE_LIMIT } from "../features/tasks/flow-machine.js";
+import { pauseNoticeFor, pauseOp } from "../features/tasks/pause.js";
+import { PROJECT_DIR } from "../core/config.js";
 
 /** The ids op "flow" accepts in `to`, from the flow machine (never retyped). */
 const FLOW_TO = /** @type {[string, ...string[]]} */ ([...FLOW_IDS]);
+
+/** The tool's ops; "pause" and "continue" are the owner's pause (pause.js). */
+const OPS = /** @type {const} */ ([
+  ...["add", "update", "remove", "complete_open", "objective", "flow", "next"],
+  ...["pause", "continue"],
+]);
 
 const TASK_SPEC = z.object({
   title: z.string().describe("Short, discrete task title"),
   owner: z.enum(["agent", "user"]).optional().describe('Who must do it (default "agent")'),
   note: z.string().optional().describe("Optional one-line detail"),
 });
+
+/** One op of the tool: "complete_open" closes the caller's tasks; "pause" / "continue" write or
+ * remove the pause file (pause.js) and only read the board; every other op is applyTaskOp's.
+ * @param {Parameters<typeof applyTaskOp>[0] & { _by: string }} input @param {string} now
+ * @returns {{ list: import("../../lib/types.js").Task[], error?: string, info?: string }} */
+function runOp(input, now) {
+  if (input.op === "complete_open") return { list: closeOpenAgentTasks(input._by) };
+  if (input.op === "pause" || input.op === "continue")
+    return { list: readTasks(), info: pauseOp(input.op, PROJECT_DIR, now) };
+  return applyTaskOp(input, now);
+}
 
 /** @param {(obj: import("../../lib/types.js").OutMsg) => void} send */
 export function makeTaskTool(send) {
@@ -40,15 +64,17 @@ export function makeTaskTool(send) {
       `complete_open and every other close, and only to "${DONE}" (from proof) closes it. ` +
       'op "next" reads ONE issue and writes nothing: {op:"next", issue:84} — where the issue is, ' +
       "whether you may stop there, each move with where it lands, and the way out. With no issue, and " +
-      "an objective that has a `tag`, it gives one guidance line per tagged issue.",
+      "an objective that has a `tag`, it gives one guidance line per tagged issue. " +
+      'When the owner says pause, call op "pause"; when the owner says continue, call op "continue".',
     {
       op: z
-        .enum(["add", "update", "remove", "complete_open", "objective", "flow", "next"])
+        .enum(OPS)
         .describe(
           'Mutation to apply. "complete_open" marks ALL your own open tasks done at once. ' +
             '"objective" sets/replaces the session objective (title), or closes it (status "done"). ' +
             '"flow" moves one issue to the step or state named in `to`, or marks one slice finished (`slice`). ' +
-            '"next" reads one issue (`issue`): where it is, may you stop, the moves; writes nothing.',
+            '"next" reads one issue (`issue`): where it is, may you stop, the moves; writes nothing. ' +
+            '"pause" / "continue": only on the owner\'s word; they touch no task.',
         ),
       // add
       title: z
@@ -106,13 +132,11 @@ export function makeTaskTool(send) {
       // granted by the allow-subagent-ui-control hook (which bypasses canUseTool), so
       // `_by` is absent here — attribute it to "background" (the bridge's own label).
       const by = input._by ?? "background";
-      const { list, error, info } =
-        input.op === "complete_open"
-          ? { list: closeOpenAgentTasks(by), error: undefined, info: undefined }
-          : applyTaskOp({ ...input, _by: by }, new Date().toISOString());
+      const { list, error, info } = runOp({ ...input, _by: by }, new Date().toISOString());
       send({ type: "tasks", tasks: list });
       // A refusal is reported first, then op "flow"'s or op "next"'s status line, then the board.
-      const text = [error, info, summarize(list)].filter(Boolean).join("\n");
+      const notice = pauseNoticeFor(PROJECT_DIR, input.op, [error, info]);
+      const text = [error, info, notice, summarize(list)].filter(Boolean).join("\n");
       return { content: [{ type: "text", text }] };
     },
     // The task board and flow tool must always be loaded: tool search never defers this schema.

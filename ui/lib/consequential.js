@@ -22,7 +22,7 @@
  * `consequential.read.js` → `readCommand` reads a command once into every fact, and
  * `framework-remote.js` → `commandFactsAt` adds the framework checkout to that read.
  */
-import { scopeOf, stripRunWords } from "./shell-read.js";
+import { readShell, scopeOf, stripRunWords } from "./shell-read.js";
 import { gitReadings } from "./consequential.worktree.js";
 
 /** @typedef {import("./shell-read.js").Seg} Seg */
@@ -204,9 +204,16 @@ function routinePushArgs(w) {
  * shipped path (`node …/issuekit.js`). @param {string[]} w a segment's words, run words stripped */
 function mergeWords(w) {
   if (w[0] === "gh") return ghArgs(w).path.slice(0, 2).join(" ") === "pr merge";
-  const i = w[0] === "issuekit" ? 1 : w[0] === "node" && /issuekit\.js$/.test(w[1] ?? "") ? 2 : 0;
+  const i = issuekitVerbAt(w);
   return i > 0 && ((w[i] === "pr" && w[i + 1] === "merge") || w[i] === "promote");
 }
+/** Where issuekit's verb stands in a segment's words (bare `issuekit` 1, `node …/issuekit.js` 2),
+ * 0 when the segment is no issuekit call. @param {string[]} w */
+const issuekitVerbAt = (w) =>
+  w[0] === "issuekit" ? 1 : w[0] === "node" && /issuekit\.js$/.test(w[1] ?? "") ? 2 : 0;
+/** A PR merge (`gh pr merge`, `issuekit pr merge`): the merge words but `issuekit promote`.
+ * @param {string[]} w */
+const prMergeWords = (w) => mergeWords(w) && w[issuekitVerbAt(w) || -1] !== "promote";
 /** gh's short flags that take a value (`-R` repo; `pr merge` -b -F -t -A; `api` -X -H -f -F -q -t
  * -p) and its long ones. */
 const GH_SHORT_VALUE = new Set(["R", "b", "F", "t", "A", "X", "H", "f", "q", "p"]);
@@ -296,6 +303,12 @@ export const MERGE_ASK =
   "next step and its checks are green (`issuekit pr merge <PR#> --when-green` refuses on a red " +
   "run instead of merging blind).";
 
+/** A project PR merge typed by hand in a project-server session (#159): the server layer and the
+ * hook (marker `XENOMOON_PROJECT_SESSION`) both refuse it with this text. */
+export const HAND_MERGE_DENY =
+  "A merge is not typed by hand in a project session. Call the publish tool (mcp__ui__publish) " +
+  "with the issue: it runs the review, the CI wait and the merge in order. Nothing was run.";
+
 /**
  * Who may merge a PR / promote, and how. Sub-agents never do (they report merge-ready); the main
  * loop is governed by `policy.merge` — `ask` puts a human on it, `allow` is the per-project opt-in
@@ -317,7 +330,7 @@ export const FRAMEWORK_MERGE_DENY =
  * decideMerge and pins the reviewed commit itself (issuekit-plumb.js `checkPrMerge`), so a gate
  * judges it as any other PR merge. @param {string[]} w a segment's words, run words stripped */
 function supportedMergeDoor(w) {
-  const i = w[0] === "issuekit" ? 1 : w[0] === "node" && /issuekit\.js$/.test(w[1] ?? "") ? 2 : 0;
+  const i = issuekitVerbAt(w);
   return i > 0 && w[i] === "pr" && w[i + 1] === "merge";
 }
 /** A merge or promote by any door but `issuekit pr merge`. @param {string[]} w */
@@ -369,9 +382,9 @@ function normRepo(s) {
 }
 
 /** A `gh api graphql` merge (`mergePullRequest`, `enablePullRequestAutoMerge`) is the framework's
- * when it runs inside the framework folder or its words name the framework's `owner/name`. Limit:
- * the mutation takes a PR node id, and a node id does not name the repo, so the same mutation run
- * from a project folder with only an id is not caught.
+ * when it runs inside the framework folder or its words name the framework's `owner/name`. The
+ * mutation takes a PR node id, which does not name the repo: outside those two cases it counts as
+ * a project merge (`segmentMergesProject`), refused in a project session.
  * @param {string} text this segment's words and those of the segments after it
  * @param {boolean} inFolder @param {string | null} fwRepo @returns {boolean} */
 function graphqlMergesFramework(text, inFolder, fwRepo) {
@@ -385,8 +398,9 @@ function graphqlMergesFramework(text, inFolder, fwRepo) {
  * @param {string[]} w the segment's words, run words stripped @param {string} rest the words of
  * this segment and those after it @param {boolean} inFolder @param {string | null} fwRepo
  * @param {{ repos: string[], literalDollars: boolean }} env the command's `GH_REPO` values and
- *   whether its `$` are literal @returns {boolean} */
-function segmentMergesFramework(w, rest, inFolder, fwRepo, env) {
+ *   whether its `$` are literal @param {(w: string[]) => boolean} [door] the merge words judged
+ *   (default: every door but `issuekit pr merge`) @returns {boolean} */
+function segmentMergesFramework(w, rest, inFolder, fwRepo, env, door = otherMergeDoor) {
   const seg = w.join(" ");
   const gh = ghArgs(w);
   const ghEnv = w[0] === "gh" ? env.repos : [];
@@ -400,7 +414,7 @@ function segmentMergesFramework(w, rest, inFolder, fwRepo, env) {
     return namesFramework([`${api[1]}/${api[2]}`], fwRepo, env.literalDollars);
   }
   // The gate judges the door; the door (`issuekit pr merge`) judges the merge with decideMerge.
-  if (!otherMergeDoor(w)) return false;
+  if (!door(w)) return false;
   const url = PR_URL_RE.exec(seg);
   const named = [...gh.repos, ...ghEnv, ...(url ? [`${url[1]}/${url[2]}`] : [])];
   return named.length ? namesFramework(named, fwRepo, env.literalDollars) : inFolder;
@@ -440,11 +454,62 @@ function namesFramework(named, fwRepo, literalDollars) {
  * @returns {boolean}
  */
 export function frameworkMergeIn(segs, cwd, frameworkDir, frameworkRepo, text = {}) {
+  return mergeWalk(segs, cwd, frameworkDir, frameworkRepo, text, segmentMergesFramework);
+}
+
+/**
+ * Does this command merge a pull request that is NOT the framework's (#159): `gh pr merge`,
+ * `issuekit pr merge` (any door) or a `gh api` merge URL, whose target `frameworkMergeIn`'s
+ * rules do not place on the framework? `issuekit promote` is not counted. A target the words
+ * cannot resolve counts as the framework there, so it is not counted here; a `gh api graphql`
+ * merge (`mergePullRequest`, `enablePullRequestAutoMerge`) names a node id, not a repo, so one
+ * that `graphqlMergesFramework` does not place on the framework counts here (fails closed).
+ * Same arguments as `frameworkMergeIn`. @param {Seg[]} segs @param {string} cwd
+ * @param {string} frameworkDir @param {string | null} frameworkRepo
+ * @param {{ comments?: string[], literalDollars?: boolean, subst?: Seg[] }} [text] @returns {boolean}
+ */
+export function projectPrMergeIn(segs, cwd, frameworkDir, frameworkRepo, text = {}) {
+  return mergeWalk(segs, cwd, frameworkDir, frameworkRepo, text, segmentMergesProject);
+}
+
+/** One segment merges a PR that is not the framework's. Arguments as `segmentMergesFramework`.
+ * @type {SegmentHit} */
+function segmentMergesProject(w, rest, inFolder, fwRepo, env) {
+  const gh = ghArgs(w);
+  const api = w[0] === "gh" && gh.path[0] === "api";
+  if (api && gh.path[1] === "graphql")
+    return GRAPHQL_MERGE_RE.test(rest) && !graphqlMergesFramework(rest, inFolder, fwRepo);
+  if (api ? !GH_API_MERGE_RE.test(gh.path.slice(1).join(" ")) : !prMergeWords(w)) return false;
+  return !segmentMergesFramework(w, rest, inFolder, fwRepo, env, api ? undefined : prMergeWords);
+}
+
+/** A project PR merge typed by hand (#159), read from the raw command: the one check of the server
+ * layer (ui-control.js `handMerge`) and the hook (`handMergeInSession`). The merge words come
+ * first, so `readRepo` (which may shell out) runs only for a merge-shaped command. Throws what
+ * `readShell` throws. @param {string} cmd @param {string} dir the session's folder ("" unknown)
+ * @param {string} fwDir the framework checkout @param {(dir: string) => string | null} readRepo
+ * @param {(p: string) => string} real the caller's realpath (the path itself on failure)
+ * @returns {boolean} */
+export function handMergeIn(cmd, dir, fwDir, readRepo, real) {
+  const r = readShell(cmd);
+  const words = [...r.segs, ...r.subst].flat().join(" ");
+  if (!/\bmerges?\b/.test(words) && !GRAPHQL_MERGE_RE.test(words)) return false;
+  const fw = real(fwDir);
+  return projectPrMergeIn(r.segs, dir ? real(dir) : "", fw, readRepo(fw), r);
+}
+
+/** @typedef {(w: string[], rest: string, inFolder: boolean, fwRepo: string | null, env: { repos: string[], literalDollars: boolean }) => boolean} SegmentHit */
+
+/** `frameworkMergeIn`'s walk with the per-segment test `hit`.
+ * @param {Seg[]} segs @param {string} cwd @param {string} frameworkDir
+ * @param {string | null} frameworkRepo @param {{ comments?: string[], literalDollars?: boolean, subst?: Seg[] }} text
+ * @param {SegmentHit} hit @returns {boolean} */
+function mergeWalk(segs, cwd, frameworkDir, frameworkRepo, text, hit) {
   const fwRepo = frameworkRepo ? normRepo(frameworkRepo) : null;
   const ghSetters = [...segs, ...(text.subst ?? [])].filter(setsGhRepo);
   /** @param {Seg[]} run @param {string} start */
   const walk = (run, start) =>
-    walkFolders(run, start, { ...text, frameworkDir, fwRepo, comments: text.comments ?? [], ghSetters }); // prettier-ignore
+    walkFolders(run, start, { ...text, frameworkDir, fwRepo, comments: text.comments ?? [], ghSetters, hit }); // prettier-ignore
   const top = walk(segs, cwd ? resolveDir("/", cwd) : "");
   if (top.merges) return true;
   return [...top.seen].some((d) => walk(text.subst ?? [], d).merges);
@@ -453,7 +518,7 @@ export function frameworkMergeIn(segs, cwd, frameworkDir, frameworkRepo, text = 
 /** Walk `segs` from the folder `start` ("" unknown), one folder per shell scope (`scopeOf`): does
  * a segment merge on the framework, and which folders did the command's own shell pass through?
  * @param {Seg[]} segs @param {string} start
- * @param {{ comments: string[], literalDollars?: boolean, frameworkDir: string, fwRepo: string | null, ghSetters: Seg[] }} o
+ * @param {{ comments: string[], literalDollars?: boolean, frameworkDir: string, fwRepo: string | null, ghSetters: Seg[], hit: SegmentHit }} o
  * @returns {{ merges: boolean, seen: Set<string> }} */
 function walkFolders(segs, start, o) {
   const inFw = (/** @type {string} */ d) => o.frameworkDir !== "" && insideDir(d, o.frameworkDir);
@@ -482,7 +547,7 @@ function walkFolders(segs, start, o) {
     }
     const rest = [...words.slice(i).map((x) => x.join(" ")), ...o.comments].join(" ");
     const env = { repos: ghEnvFor(segs[i] ?? [], o.ghSetters), literalDollars: o.literalDollars === true }; // prettier-ignore
-    if (w.length && segmentMergesFramework(w, rest, here !== "" && inFw(here), o.fwRepo, env))
+    if (w.length && o.hit(w, rest, here !== "" && inFw(here), o.fwRepo, env))
       return { merges: true, seen };
   }
   return { merges: false, seen };

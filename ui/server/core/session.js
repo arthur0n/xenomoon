@@ -38,6 +38,7 @@ import { browserExtraArgs } from "./session-browser.js";
 import { buildSessionEnv } from "./session-env.js";
 import { countPushes, makeTurnEnd } from "./turn-end.js";
 import { readTasks } from "../features/tasks/tasks-store.js";
+import { isPaused } from "../features/tasks/pause.js";
 
 import {
   DEFAULT_POLICY,
@@ -114,6 +115,7 @@ const turnEndHook = (ls, inbox, running) =>
     inbox,
     busy: ls.busy,
     abort: ls.abort,
+    paused: () => isPaused(PROJECT_DIR), // quiet under the pause (#159)
     send: ls.send,
   });
 

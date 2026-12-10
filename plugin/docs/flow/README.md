@@ -6,20 +6,20 @@ One issue moves through twelve steps. Each step has one job, its agent and one c
 Screening → Direction ⇄ Triage → Contract → Design → Plan → Build → Review ⇄ Fix → Commit → Publish → Proof → DONE
 ```
 
-| Step      | Agent                      | Job                                                          | Checklist      |
-| --------- | -------------------------- | ------------------------------------------------------------ | -------------- |
-| Screening | `junior-analyst`           | Can this issue enter the flow?                               | `screening.md` |
-| Direction | `product-owner`            | The goal from the business side, confirmed by the owner      | `direction.md` |
-| Triage    | `junior-analyst`           | Read the code and bring the facts                            | `triage.md`    |
-| Contract  | orchestrator               | Write the issue once, product side only                      | `contract.md`  |
-| Design    | `senior-analyst`           | The technical shape and the slices, attacked before any code | `design.md`    |
-| Plan      | `senior-analyst`           | The checks green; the approved slices as the tool wrote them | `plan.md`      |
-| Build     | `developer`, `tester`      | The code and its tests, slice by slice                       | `build.md`     |
-| Review    | Codex                      | One full review of the whole change                          | `review.md`    |
-| Fix       | `developer`, same reviewer | Close the findings of the review                             | `fix.md`       |
-| Commit    | orchestrator               | Record the change                                            | `commit.md`    |
-| Publish   | `senior-analyst`           | Send it as far as the contract allows                        | `publish.md`   |
-| Proof     | `uat-runner`               | Confirm it works in production                               | `proof.md`     |
+| Step      | Agent                        | Job                                                          | Checklist      |
+| --------- | ---------------------------- | ------------------------------------------------------------ | -------------- |
+| Screening | `junior-analyst`             | Can this issue enter the flow?                               | `screening.md` |
+| Direction | `product-owner`              | The goal from the business side, confirmed by the owner      | `direction.md` |
+| Triage    | `junior-analyst`             | Read the code and bring the facts                            | `triage.md`    |
+| Contract  | orchestrator                 | Write the issue once, product side only                      | `contract.md`  |
+| Design    | `senior-analyst`             | The technical shape and the slices, attacked before any code | `design.md`    |
+| Plan      | `senior-analyst`             | The checks green; the approved slices as the tool wrote them | `plan.md`      |
+| Build     | `developer`, `tester`        | The code and its tests, slice by slice                       | `build.md`     |
+| Review    | Codex                        | One full review of the whole change                          | `review.md`    |
+| Fix       | `developer`, same reviewer   | Close the findings of the review                             | `fix.md`       |
+| Commit    | orchestrator                 | Record the change                                            | `commit.md`    |
+| Publish   | orchestrator, `publish` tool | Send it as far as the contract allows                        | `publish.md`   |
+| Proof     | `uat-runner`                 | Confirm it works in production                               | `proof.md`     |
 
 ## How to read a checklist
 

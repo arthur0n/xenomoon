@@ -22,6 +22,10 @@ export function buildSessionEnv(inherited) {
     BASH_DEFAULT_TIMEOUT_MS: inherited.BASH_DEFAULT_TIMEOUT_MS ?? "600000",
     BASH_MAX_TIMEOUT_MS: inherited.BASH_MAX_TIMEOUT_MS ?? "3600000",
     CLAUDE_CODE_FORK_SUBAGENT: inherited.CLAUDE_CODE_FORK_SUBAGENT ?? "0",
+    // Tells the consequential-gate hook it runs in a project-server session, where a project PR
+    // merge typed by hand is refused (#159). Set here, never in process.env, so the server's own
+    // child processes (the publish tool's verbs) do not carry it. Always set; inherited ignored.
+    XENOMOON_PROJECT_SESSION: "1",
   };
   delete env.CLAUDE_AUTO_BACKGROUND_TASKS;
   return env;

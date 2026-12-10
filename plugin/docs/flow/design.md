@@ -24,7 +24,7 @@ The Design owns: the facts read, the files of the change, the path to production
 
 ## The template
 
-- `[code]` The Design has nine lines, in this order: UI, API, Server, DB, External, Deploy, Slices, Test and proof, Not delivered.
+- `[code]` The Design has nine lines, in this order: UI, API, Server, DB, External, Deploy, Test and proof, Not delivered, Slices (`DESIGN_LINES` and `designText` in `ui/lib/issue-texts.js`: eight text lines, then the slices).
 - `[judgment]` Every line is answered: what changes there, or "no change". No line is left out.
 - `[judgment]` External: the other services and packages the change uses or adds.
 - `[judgment]` Deploy: the settings, the CI, the way to production and how it is undone.
@@ -69,10 +69,10 @@ Run by the orchestrator (the main session), not by the analyst. The analyst has 
 
 - `[code]` One attack by Codex on the approved design, before any code, through the Codex tool: `kind: "adversarial-review"`, the design text in `design`, the number of the issue in `issue` (`design-attack.js:38-57`). Without `issue` the call is refused for every caller (`design-attack.js:40-44`), and for a sub-agent also before the tool starts (`session-permissions.js:242-250`).
 - `[judgment]` The orchestrator fills `businessRules` with the `Business rules:` line of the issue's contract, or with the rules in the project's documentation. No rules found → it leaves the field out.
-- `[code]` No `businessRules` → the prompt says none were given and Codex still marks every finding (`codex-prompts.js:83-86`). The field counts in the 64 KB limit with `design` and `focus` and is refused without `design` (`codex-tool.refusals.js:15-24,62-68`).
+- `[code]` No `businessRules` → the prompt says none were given and Codex still marks every finding (`codex-prompts.js:109-114`). The field counts in the 64 KB limit with `design` and `focus` and is refused without `design` (`codex-tool.refusals.js:15-24,62-68`).
 - `[code]` With rules, the prompt tells Codex: do not reopen them, do not add new ones in the tech design, say it as a question when one seems missing, and attack the tech design first (`codex-prompts.js:88-90`).
 - `[code]` Codex marks each finding heading `[business]` or `[tech]` (`codex-prompts.js:69-70`). The tool saves the mark as the finding's kind; a heading with no mark is `tech` (`design-findings.js:109-111`).
-- `[code]` For a Design with exactly one slice, the Codex tool adds one fixed sentence to the attack's instructions: this is a small change, attack it as fully as any other, judge each finding by what the change needs, do not propose a bigger scope (`codex-prompts.js:129-131`).
+- `[code]` For a Design with exactly one slice, the Codex tool adds one fixed sentence to the attack's instructions: this is a small change, attack it as fully as any other, judge each finding by what the change needs, do not propose a bigger scope (`codex-prompts.js:157-161`).
 - `[code]` The rubric, the effort and the one attack are the same for every size. The orchestrator does not write that sentence; the tool does.
 - `[code]` The tool refuses before it runs when the issue is not at Design, has no approved Design or was already attacked; that refusal names its reason and starts nothing (`design-attack.js:81-95`). Every run that started and saved nothing says "design attack NOT saved for #N", why, and how to run it again (`design-attack.js:154-173,203-206`). This covers Codex off, the wrong folder, a crash, no result, a degraded run, a text the tool cannot read and a Design changed while Codex ran.
 - `[judgment]` A degraded result is not evidence: report it, do not use it.
@@ -113,7 +113,7 @@ The orchestrator shows them, with `mcp__ui__design`, `op: "findings"`. The analy
 Plan.
 
 - `[code]` The tasks tool refuses the move from Design to Plan unless the owner approved the Design through the design tool, the attack is saved, every kept finding has an answer, no kept finding answered "Change the design" is newer than the last approval, and, when every finding was dropped, the owner's OK of the "0 kept" screen is saved (`design-record.js:514-561`). The refusal says what is missing.
-- `[code]` Back in Design from a later step, the approval and the attack are both dropped (`flow-task.js:216-219,239-242`). That is: from Fix at round 3, from Waiting for the owner entered from Build, and from Waiting for the owner entered from Plan (`flow-machine.js:112-116`). The counters keep their count.
+- `[code]` Back in Design from a later step, the approval and the attack are both dropped (`flow-task.js:307-310,339-343`). That is: from Fix at round 3, from Waiting for the owner entered from Build, and from Waiting for the owner entered from Plan (`flow-machine.js:113,134-139,154`). The counters keep their count.
 - `[judgment]` A return to Design from Plan or Build goes through Waiting for the owner, on the owner's word.
 - `[code]` After such a return the old findings, answers and drops are gone from the flow task. The orchestrator holds the history of the earlier attacks. A new approval at Stop 1 is followed by a new attack, with the keep or drop round and Stop 2 again.
 - `[code]` A rewrite inside Design, after a finding answered "Change the design", keeps the attack (`approve` spreads the flow, `design-record.js:146-169`) and gets no new attack. The move to Plan waits for the new approval.

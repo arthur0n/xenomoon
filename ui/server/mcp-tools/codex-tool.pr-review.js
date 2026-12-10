@@ -122,28 +122,62 @@ export function prReviewPrompt(pin) {
   ].join("\n");
 }
 
-/** After the run: post the receipt and, on P0/P1, send the issue back to Fix. A DEGRADED run or
- * a review whose TOTAL line cannot be read posts nothing and moves nothing.
- * Not a pr-review (no pin) → "". @param {PrPin | null} pin @param {number} code the companion's
- * exit @param {string} prose @param {PrDeps} deps @returns {Promise<string>} */
-export async function prReviewNote(pin, code, prose, deps) {
-  if (!pin) return "";
+/** What one pr-review judged and posted. `verdict` and `counts` are null when the review could not
+ * be judged (DEGRADED run, unreadable TOTAL); a judged review whose comment failed keeps them with
+ * `posted` false, and a caller moves the board only on `posted`. `text` is the sentence about the
+ * receipt, or why none was posted.
+ * @typedef {{ posted: boolean, verdict: "pass" | "fix" | null, counts: { p0: number, p1: number, p2: number, p3: number } | null, head: string, pr: number, issue: string, text: string }} PrOutcome */
+
+/** After the run: judge the review and post the receipt. Moves nothing: the move to Fix is
+ * prReviewMove's, owned by the caller. A DEGRADED run or a review whose TOTAL line cannot be read
+ * posts nothing. @param {PrPin} pin @param {number} code the companion's exit
+ * @param {string} prose @param {PrGh} gh @returns {PrOutcome} */
+export function prReviewReceipt(pin, code, prose, gh) {
+  const at = { head: pin.head, pr: pin.pr, issue: pin.issue };
+  /** @param {string} text @returns {PrOutcome} */
+  const unjudged = (text) => ({ posted: false, verdict: null, counts: null, ...at, text });
   const none = `No receipt was posted on PR #${pin.pr} and #${pin.issue} did not move`;
-  if (code !== 0) return `${none}: the run is DEGRADED (exit ${code}). The merge stays denied.`;
+  if (code !== 0)
+    return unjudged(`${none}: the run is DEGRADED (exit ${code}). The merge stays denied.`);
   const total = readFindingsTotal(prose.trim());
   if ("error" in total)
-    return `${none}: the TOTAL line is missing or wrong (${total.error}). Re-run the pr-review.`;
+    return unjudged(
+      `${none}: the TOTAL line is missing or wrong (${total.error}). Re-run the pr-review.`,
+    );
   const { P0: p0, P1: p1, P2: p2, P3: p3 } = total.counts;
-  const verdict = p0 + p1 > 0 ? "fix" : "pass";
-  const body = formatReviewReceipt({ sha: pin.head, verdict, counts: { p0, p1, p2, p3 } });
-  const posted = deps.gh(["pr", "comment", String(pin.pr), "--body-file", "-"], {
+  const counts = { p0, p1, p2, p3 };
+  const verdict = /** @type {"pass" | "fix"} */ (p0 + p1 > 0 ? "fix" : "pass");
+  const body = formatReviewReceipt({ sha: pin.head, verdict, counts });
+  const r = gh(["pr", "comment", String(pin.pr), "--body-file", "-"], {
     cwd: pin.cwd,
     input: body,
   });
-  if (posted.code !== 0)
-    return `${none}: gh pr comment exited ${posted.code} (${posted.stderr.trim().slice(0, 300)}).`;
+  const judged = { verdict, counts, ...at };
+  if (r.code !== 0)
+    return {
+      posted: false,
+      ...judged,
+      text: `${none}: gh pr comment exited ${r.code} (${r.stderr.trim().slice(0, 300)}).`,
+    };
   const said = `Receipt posted on PR #${pin.pr} for head ${pin.head}: verdict ${verdict}`;
-  if (verdict === "pass") return `${said}. #${pin.issue} stays at Publish.`;
-  const moved = await deps.flow({ op: "flow", issue: pin.issue, to: "fix" });
-  return `${said} (P0 ${p0} · P1 ${p1}). #${pin.issue} goes back to Fix:\n${moved}`;
+  const text = verdict === "pass" ? `${said}.` : `${said} (P0 ${p0} · P1 ${p1}).`;
+  return { posted: true, ...judged, text };
+}
+
+/** The codex tool's own step after the receipt: a posted fix verdict sends the issue back to Fix;
+ * a pass says it stays at Publish. Anything not posted is returned as is.
+ * @param {PrOutcome} out @param {PrFlow} flow @returns {Promise<string>} */
+export async function prReviewMove(out, flow) {
+  if (!out.posted) return out.text;
+  if (out.verdict === "pass") return `${out.text} #${out.issue} stays at Publish.`;
+  const moved = await flow({ op: "flow", issue: out.issue, to: "fix" });
+  return `${out.text} #${out.issue} goes back to Fix:\n${moved}`;
+}
+
+/** After the run: post the receipt and, on P0/P1, send the issue back to Fix (the codex tool's
+ * path). Not a pr-review (no pin) → "". @param {PrPin | null} pin @param {number} code the
+ * companion's exit @param {string} prose @param {PrDeps} deps @returns {Promise<string>} */
+export async function prReviewNote(pin, code, prose, deps) {
+  if (!pin) return "";
+  return prReviewMove(prReviewReceipt(pin, code, prose, deps.gh), deps.flow);
 }

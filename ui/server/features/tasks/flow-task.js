@@ -18,15 +18,17 @@ import {
 } from "./flow-machine.js";
 import { designReady, slicesFinished } from "./design-record.js";
 import { clampOptions, isSetupPreset } from "../../../lib/question-preset.js";
-import { syncHoldRefusal } from "./flow-task.holds.js";
+import { flowHoldRefusal } from "./flow-task.holds.js";
+import { publishNote } from "./flow-task.publish.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
 /** The project's rules the caller reads and passes in as plain values (this module reads no
  * settings): `noAgentPush`, the project forbids every agent push (`github.noAgentPush`);
  * `stop`, the issue's How far stop id (ui/lib/stop-points.js), null or absent when unknown;
- * `syncHold`, the path of the install's sync hold file when it is present (flow-task.holds.js).
- * @typedef {{ noAgentPush?: boolean, stop?: string | null, syncHold?: string | null }} ProjectRules */
+ * `syncHold`, the path of the install's sync hold file when it is present (flow-task.holds.js);
+ * `paused`, the `since` of the owner's pause when it is there (pause.js).
+ * @typedef {{ noAgentPush?: boolean, stop?: string | null, syncHold?: string | null, paused?: string | null }} ProjectRules */
 
 export const OWNERS = new Set(["agent", "user"]);
 export const STATUSES = new Set(["pending", "in_progress", "done"]);
@@ -182,7 +184,7 @@ export function flowLine(s, placed, done, rules = {}) {
   return (
     `#${s.issue} ${where} (triage ${s.triage}/${TRIAGE_LIMIT}, fix ${s.fix}/${FIX_LIMIT}). ` +
     `May stop: ${next.mayStop ? "yes" : "no"}. Next: ${list(next.forward)}. ` +
-    `Way out: ${list(next.wayOut)}.${owner}${doc}`
+    `Way out: ${list(next.wayOut)}.${owner}${publishNote(s)}${doc}`
   );
 }
 
@@ -464,7 +466,8 @@ export function startRules(issue, to, rules = {}) {
  * @param {FlowOpts} [opts] the project's rules, read by the caller, and the publish check (flowRules)
  * @returns {{ list: Task[], error?: string, info?: string }} */
 export function setFlow(list, op, now, opts = {}) {
-  const rules = { noAgentPush: opts.noAgentPush, stop: opts.stop, syncHold: opts.syncHold };
+  const { noAgentPush, stop, syncHold, paused } = opts;
+  const rules = { noAgentPush, stop, syncHold, paused };
   // A refusal keeps the list and, when the issue's open flow state is readable, its status line.
   const line = openFlowLine(list, op.issue, rules);
   /** @param {string | undefined} error */
@@ -480,7 +483,7 @@ export function setFlow(list, op, now, opts = {}) {
       error: `op "flow" refused: issue "${op.issue}" is not a number. Send ${FLOW_CALL}.`,
     };
   const open = findOpenFlow(list, issue);
-  const held = syncHoldRefusal(issue, !!open, op.to, rules);
+  const held = flowHoldRefusal(issue, !!open, op.to, rules);
   if (held) return refuse(held);
   const res = open
     ? moveOpen(open, issue, op.to, {

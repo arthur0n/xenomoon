@@ -44,5 +44,14 @@ payload="$(cat)"
 agent_id="$(printf '%s' "$payload" | jq -r '.agent_id // empty' 2>/dev/null)"
 [ -z "$agent_id" ] && exit 0
 
+# The tasks tool's pause / continue (#159) end or start the owner's pause: main session only. A
+# grant here would skip canUseTool's refusal (session-permissions.js `callerGate`), so refuse here
+# with the same text (a background worker never reaches canUseTool).
+op="$(printf '%s' "$payload" | jq -r 'if .tool_name == "mcp__ui__tasks" then (.tool_input.op // empty) else empty end' 2>/dev/null)"
+if [ "$op" = "pause" ] || [ "$op" = "continue" ]; then
+  jq -cn '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:"Only the orchestrator pauses or continues, on the owner'"'"'s word. Report back."}}'
+  exit 0
+fi
+
 jq -cn '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"allow",permissionDecisionReason:"xenomoon: sub-agent async UI-control tool (background-safe grant)"}}'
 exit 0

@@ -323,7 +323,7 @@ and skills, then a person in review. Hold this pass against it:
    loop has found: cross-agent verbatim dup, project-name contamination, an over-broad agent, an opaque
    name, a paradigm-locked skill. Non-fixes correctly skipped: generic vocab, data-driven rigs,
    single-consumer orchestrator rules.) Give each surviving finding a **stable id** `<Dn>-<slug>`
-   (e.g. `D1-combat`, `D2-greybox`, `D5-research-presenting`) — the fix command targets findings by
+   (e.g. `D1-roster-overlap`, `D2-stale-citation`, `D5-research-presenting`) — the fix command targets findings by
    this id, so reuse the same id across runs for the same issue.
    **Then classify each survivor's SCOPE** (`plugin/docs/process/updates-routing.md`): a
    FRAMEWORK/spine defect → the ledger (below, the normal path). A missing DOMAIN capability

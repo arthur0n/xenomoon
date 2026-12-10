@@ -67,19 +67,19 @@ function registeredTools() {
   )._registeredTools;
 }
 
-void test("form, ask and tasks are always loaded (never deferred by tool search)", () => {
+void test("form, ask, tasks and publish are always loaded (never deferred by tool search)", () => {
   const tools = registeredTools();
-  for (const name of ["form", "ask", "tasks"]) {
+  for (const name of ["form", "ask", "tasks", "publish"]) {
     assert.equal(tools[name]?._meta?.["anthropic/alwaysLoad"], true, `${name} is not always-load`);
   }
 });
 
-void test("exactly form, ask and tasks carry the always-load mark among all registered tools", () => {
+void test("exactly form, ask, tasks and publish carry the always-load mark among all registered tools", () => {
   const tools = registeredTools();
   const names = Object.keys(tools);
   assert.ok(names.length > 3, `tools: ${names.join(", ")}`);
   const marked = names.filter((name) => tools[name]?._meta?.["anthropic/alwaysLoad"] === true);
-  assert.deepEqual(marked.sort(), ["ask", "form", "tasks"]);
+  assert.deepEqual(marked.sort(), ["ask", "form", "publish", "tasks"]);
 });
 
 void test("DESIGN_TOOL is mcp__ui__design", () => {

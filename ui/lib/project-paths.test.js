@@ -138,3 +138,17 @@ test("protectedStateFile refuses the target of a symlinked state file", () => {
   writeFileSync(path.join(p, "other.json"), "[]");
   assert.equal(protectedStateFile("other.json", p), null);
 });
+
+// #159: the owner's pause file is state too — only the tasks tool's ops "pause" / "continue" write it.
+test("protectedStateFile names pause.json of any project .xenomoon, in any case", () => {
+  assert.equal(protectedStateFile(path.join(proj, ".xenomoon/pause.json"), proj), "pause.json");
+  assert.equal(protectedStateFile(".XENOMOON/Pause.JSON", proj), "pause.json");
+  assert.equal(protectedStateFile("app/.xenomoon/pause.json", proj), "pause.json");
+  assert.equal(protectedStateFile("pause.json", proj), null);
+});
+
+test("protectedStateDeny for pause.json names the ops that set and end the pause", () => {
+  const msg = protectedStateDeny("pause.json");
+  assert.match(msg, /Direct edits of \.xenomoon\/pause\.json are refused/);
+  assert.match(msg, /ops "pause" and "continue"/);
+});

@@ -36,7 +36,7 @@
 // Fail-OPEN on its own errors. A guard that wedges every Bash call on its own bug is a worse
 // failure than the one it prevents, and this matches block-destructive-git.sh and both projects'
 // guards.
-import { statSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -252,7 +252,32 @@ async function loadMatchers(helper, helperWhy) {
     const skew = `ui/lib/framework-remote.js loaded but is missing: ${frMissing.join(", ")} (version-skewed install)`;
     return { m: null, root, why: helperWhy ? `${helperWhy}; ${skew}` : skew };
   }
-  return { m: { ...mod, commandFactsAt: fr.commandFactsAt }, root, why: helperWhy };
+  const frameworkRepo = typeof fr.frameworkRepo === "function" ? fr.frameworkRepo : null;
+  return { m: { ...mod, commandFactsAt: fr.commandFactsAt, frameworkRepo }, root, why: helperWhy };
+}
+
+/** In a project-server session (`XENOMOON_PROJECT_SESSION=1`, set by session-env.js
+ * `buildSessionEnv`) a project PR merge typed by hand is refused whatever policy.merge says
+ * (#159): the server layer's own refusal (ui-control.js `handMerge`) never runs when this hook
+ * stays silent. Same check (`handMergeIn`) and text. False outside such a session, and
+ * when anything it needs is unusable (fail-OPEN, as the header says).
+ * @param {any} m @param {string} cmd @param {string} dir the session's folder ("" unknown)
+ * @param {string} root @param {(dir: string) => string | null} readRepo @returns {Promise<boolean>} */
+async function handMergeInSession(m, cmd, dir, root, readRepo) {
+  if (process.env.XENOMOON_PROJECT_SESSION !== "1") return false;
+  if (typeof m.handMergeIn !== "function" || typeof m.HAND_MERGE_DENY !== "string") return false;
+  const real = (/** @type {string} */ p) => {
+    try {
+      return realpathSync(p);
+    } catch {
+      return p;
+    }
+  };
+  try {
+    return m.handMergeIn(cmd, dir, root, readRepo, real) === true;
+  } catch {
+    return false;
+  }
 }
 
 // Last-resort tripwires for when the real matchers cannot be loaded. Deliberately CRUDE and
@@ -464,9 +489,14 @@ process.stdin.on("end", () => {
     // The command is read ONCE, by the shell reader, into every fact decided on below (#138):
     // text inside quotes is an argument, never a push, merge or anything else. A command nested
     // past the reader's depth budget has no facts: it is refused (#128).
+    // The framework's `owner/name`, read at most once (git) for both the facts and the hand-merge rule.
+    /** @type {{ repo: string | null } | null} */ let fwRepo = null;
+    const readRepo = m.frameworkRepo
+      ? { readRepo: (/** @type {string} */ d) => (fwRepo ??= { repo: m.frameworkRepo(d) }).repo }
+      : {};
     let facts;
     try {
-      facts = m.commandFactsAt(cmd, cwd, FRAMEWORK_DIR, { spendPatterns: p.spendPatterns });
+      facts = m.commandFactsAt(cmd, cwd, FRAMEWORK_DIR, { spendPatterns: p.spendPatterns, ...readRepo }); // prettier-ignore
     } catch (e) {
       const deep = tooDeepDeny(e);
       if (deep) deny(deep);
@@ -608,6 +638,19 @@ process.stdin.on("end", () => {
     if (facts.frameworkMerge) {
       // A framework PR merge by any door but `issuekit pr merge`, whatever the merge policy says.
       denials.push(m.FRAMEWORK_MERGE_DENY);
+    } else if (
+      readRepo.readRepo &&
+      (await handMergeInSession(
+        m,
+        cmd,
+        String(cwd || projectDir),
+        FRAMEWORK_DIR,
+        readRepo.readRepo,
+      ))
+    ) {
+      // A project PR merge typed by hand in a project-server session (#159): only the publish tool
+      // merges one. A worker keeps its own refusal (mergeDecision's, as today).
+      denials.push(isSubagent ? m.mergeDecision(null, true, p.merge).message : m.HAND_MERGE_DENY);
     } else if (facts.merge) {
       // Merge/promote: workers report merge-ready; the main loop rides policy.merge. Same shared
       // decision the permission layer uses — one definition, one answer.

@@ -10,7 +10,7 @@ import { gh } from "./issuekit-lib.js";
 export const READ_TIMEOUT_MS = 20_000;
 
 /** @typedef {{ state: "success", url: string }
- *   | { state: "failed", url: string, failedStep: string }
+ *   | { state: "failed", url: string, failedStep: string, conclusion?: string }
  *   | { state: "running", url: string }
  *   | { state: "none" }} CommitRun */
 
@@ -85,7 +85,57 @@ export function runOfCommit({ repo, workflow, branch, sha }, deps = {}) {
     );
     return v?.jobs ?? [];
   });
-  return { state: "failed", url, failedStep: firstFailedStep(jobs) || `run ${run.conclusion}` };
+  const failedStep = firstFailedStep(jobs) || `run ${run.conclusion}`;
+  return { state: "failed", url, failedStep, conclusion: String(run.conclusion ?? "") };
+}
+
+/** @typedef {{ state: "success", url: string }
+ *   | { state: "failed", url: string, failedStep: string }
+ *   | { state: "undecided", reason: "no-run" | "cancelled" | "time-limit" | "gh-error",
+ *       detail: string, url?: string }} WaitVerdict */
+
+/** @typedef {{ pollMs?: number, graceMs?: number, limitMs?: number }} WaitLimits
+ * `pollMs` between reads (15 s), `graceMs` for a run to appear (90 s), `limitMs` in all (20 min). */
+
+/** @typedef {CiDeps & { sleep?: (ms: number) => Promise<void>, now?: () => number }} WaitDeps */
+
+/** The verdict for one read after `waited` ms, or null to keep waiting.
+ * @param {CommitRun} run @param {number} waited @param {number} graceMs @param {number} limitMs
+ * @returns {WaitVerdict | null} */
+function judge(run, waited, graceMs, limitMs) {
+  const s = Math.round(waited / 1000);
+  if (run.state === "success") return run;
+  if (run.state === "failed" && run.conclusion === "cancelled")
+    return { state: "undecided", reason: "cancelled", detail: "the run was cancelled", url: run.url }; // prettier-ignore
+  if (run.state === "failed") return { state: "failed", url: run.url, failedStep: run.failedStep };
+  if (run.state === "none" && waited >= Math.min(graceMs, limitMs))
+    return { state: "undecided", reason: "no-run", detail: `no run started within ${s} s` };
+  if (run.state === "running" && waited >= limitMs)
+    return { state: "undecided", reason: "time-limit", detail: `still running after ${s} s`, url: run.url }; // prettier-ignore
+  return null;
+}
+
+/** Waits for the run of one commit (the newest run decides, as in runOfCommit) until it is
+ * decided or a limit passes. Never throws: a gh failure is "undecided" with gh's text.
+ * @param {{ repo: string, workflow: string, branch: string, sha: string }} q
+ * @param {WaitLimits} [limits] @param {WaitDeps} [deps] @returns {Promise<WaitVerdict>} */
+export async function waitForRun(q, limits = {}, deps = {}) {
+  const { pollMs = 15_000, graceMs = 90_000, limitMs = 20 * 60_000 } = limits;
+  const now = deps.now ?? Date.now;
+  const sleep = deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+  const start = now();
+  for (;;) {
+    /** @type {CommitRun} */
+    let run;
+    try {
+      run = runOfCommit(q, deps);
+    } catch (e) {
+      return { state: "undecided", reason: "gh-error", detail: e instanceof Error ? e.message : String(e) }; // prettier-ignore
+    }
+    const verdict = judge(run, now() - start, graceMs, limitMs);
+    if (verdict) return verdict;
+    await sleep(pollMs);
+  }
 }
 
 /** The commit at the tip of `branch` on GitHub. @param {string} repo @param {string} branch

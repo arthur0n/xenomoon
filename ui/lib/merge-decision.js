@@ -109,6 +109,11 @@ function howFarWords(howFar) {
   return 'The issue\'s "How far" line cannot be read';
 }
 
+/** The way out of a missing or stale review, for both kinds of session (#159). */
+export const REVIEW_WAY_OUT =
+  "In a project session, call the publish tool (mcp__ui__publish) with the issue. Otherwise, " +
+  'run the codex tool with kind "pr-review", the issue and cwd, then merge.';
+
 /**
  * May this pull request be merged? Allowed only when How far reaches the merge (stopAllows on the
  * project's route) AND the newest receipt among `comments` for the PR's current head SHA has
@@ -141,16 +146,15 @@ export function decideMerge({ howFar, headSha, comments, ways = null, move = "me
   if (receipts.length === 0) {
     return deny(
       "no-review",
-      "No Codex PR review receipt is on this pull request. Run the Codex pr-review on the " +
-        "PR's head commit, then merge.",
+      `No Codex PR review receipt is on this pull request. ${REVIEW_WAY_OUT}`,
     );
   }
   const mine = receipts.filter((r) => r.sha === head).at(-1);
   if (!mine) {
     return deny(
       "stale-review",
-      `The Codex PR review is for another commit, not the PR's head ${head.slice(0, 12)}. ` +
-        "Run the Codex pr-review again on the head commit, then merge.",
+      `The Codex PR review is for another commit, not the PR's head ${head.slice(0, 12)}, so it ` +
+        `runs again on the head commit. ${REVIEW_WAY_OUT}`,
     );
   }
   if (mine.verdict !== "pass") {

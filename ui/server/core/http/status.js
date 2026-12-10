@@ -1,10 +1,12 @@
-// Per-server status snapshot (#60): one small, disk-free JSON answer to "what is this install
-// doing right now?" — idle / working / waiting on the human — built from the live session registry.
-// The env part (name/path/domain/port/pid) is resolved ONCE at module load, so a polled request
-// never touches disk.
+// Per-server status snapshot (#60): one small JSON answer to "what is this install doing right
+// now?" — idle / working / waiting on the human — built from the live session registry plus the
+// board's blocked flow tasks (#159, read through the task store). The env part
+// (name/path/domain/port/pid) is resolved ONCE at module load.
 import { PROJECT_DIR, DOMAIN, PORT } from "../config.js";
 import { liveSessions } from "../registry.js";
 import { hubName } from "./project-state.js";
+import { readTasks } from "../../features/tasks/tasks-store.js";
+import { flowIssueOf, isOpenFlow } from "../../features/tasks/flow-task.js";
 // The name rule lives in project-state.js (one copy for /api/state and /api/status).
 export { statusName } from "./project-state.js";
 
@@ -54,26 +56,43 @@ function mostRecent(list) {
   );
 }
 
-/** Pure status snapshot. `waiting` (any pending card of any type) beats `stuck` (a busy session
+/** The issues of the board's open flow tasks that hold a blocked record (#159, flow-blocked.js),
+ * in board order. @param {import("../../../lib/types.js").Task[]} list @returns {string[]} */
+export function blockedIssues(list) {
+  return list.flatMap((t) => {
+    const issue = isOpenFlow(t) && t.flow?.blocked ? flowIssueOf(t) : undefined;
+    return issue ? [issue] : [];
+  });
+}
+
+/** "blocked: #12, #15", or "" for no issue. @param {string[]} issues @returns {string} */
+const blockedLineOf = (issues) =>
+  issues.length ? `blocked: ${issues.map((n) => `#${n}`).join(", ")}` : "";
+
+/** Pure status snapshot. `waiting` (any pending card of any type, or an open flow task blocked at
+ * Publish: `blocked`, its issues, read off the board by the caller) beats `stuck` (a busy session
  * silent for STUCK_AFTER_MS; `since` = the oldest such last message) beats `working` (busy turn or
- * a running sub-agent) beats `idle`. @param {StatusSession[]} sessions @param {number} now
- * @param {StatusEnv} env @returns {StatusPayload} */
-export function statusPayload(sessions, now, env) {
+ * a running sub-agent) beats `idle`. A card's text beats "blocked: #N" as the lastLine.
+ * @param {StatusSession[]} sessions @param {number} now @param {StatusEnv} env
+ * @param {string[]} [blocked] @returns {StatusPayload} */
+export function statusPayload(sessions, now, env, blocked = []) {
   const waiting = sessions.filter((s) => s.pending.size > 0);
+  const blockedText = blockedLineOf(blocked);
   const working = sessions.some((s) => s.busy.value || s.runningAgents > 0);
   const stuckAt = sessions.flatMap((s) => (isStuck(s, now) ? [s.lastMessageAt ?? now] : []));
   /** @type {StatusState} */
-  const state = waiting.length
-    ? "waiting"
-    : stuckAt.length
-      ? "stuck"
-      : working
-        ? "working"
-        : "idle";
+  const state =
+    waiting.length || blockedText
+      ? "waiting"
+      : stuckAt.length
+        ? "stuck"
+        : working
+          ? "working"
+          : "idle";
   // The newest card (Map keeps insertion order) of the most recently active waiting session.
   const card = [...(mostRecent(waiting)?.pending.values() ?? [])].at(-1);
   const recent = mostRecent(sessions);
-  const lastLine = card ? pendingText(card.msg) : (recent?.lastLine ?? "");
+  const lastLine = card ? pendingText(card.msg) : blockedText || (recent?.lastLine ?? "");
   const activity = recent?.activity;
   const { name, path, domain, port, pid } = env;
   return {
@@ -105,7 +124,8 @@ export function statusEnv() {
   return ENV;
 }
 
-/** The live snapshot for the route. @param {number} [now] @returns {StatusPayload} */
+/** The live snapshot for the route; the board is read through the task store.
+ * @param {number} [now] @returns {StatusPayload} */
 export function currentStatus(now = Date.now()) {
-  return statusPayload(liveSessions(), now, statusEnv());
+  return statusPayload(liveSessions(), now, statusEnv(), blockedIssues(readTasks()));
 }

@@ -124,6 +124,15 @@
  * @property {number} [v] - FLOW_VERSION (flow-task.js) on a flow started since it existed; absent on an older one
  * @property {{ card: string, answered?: boolean }} [wait] - waiting-owner only: the wait card (board question task id) the store opened on entering, `answered` once the owner's answer on it is recorded (ui/server/features/tasks/tasks-store.wait.js); dropped on leaving
  * @property {boolean} [reworked] - build → waiting-owner → design was used (allowed once per issue)
+ * @property {BlockedRecord} [blocked] - a Publish failure nothing can repair (ui/server/features/tasks/flow-blocked.js); dropped by a move
+ */
+/**
+ * @typedef {object} BlockedRecord
+ * @property {string} key - what was tried: head commit + refusal code (blockedKey)
+ * @property {string} code - the refusal code
+ * @property {string} text - the exact refusal text
+ * @property {string} part - the Publish chain part that refused
+ * @property {string} at - ISO time of the refusal
  */
 /**
  * The eight text lines of a Design; "no change" / "none" are valid answers.

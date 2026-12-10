@@ -22,7 +22,16 @@ test("without inherited values the defaults are set", () => {
     BASH_DEFAULT_TIMEOUT_MS: "600000",
     BASH_MAX_TIMEOUT_MS: "3600000",
     CLAUDE_CODE_FORK_SUBAGENT: "0",
+    XENOMOON_PROJECT_SESSION: "1",
   });
+});
+
+test("the project-session marker is always 1, whatever was inherited (#159)", () => {
+  for (const value of ["0", "", "yes"])
+    assert.equal(
+      buildSessionEnv({ XENOMOON_PROJECT_SESSION: value }).XENOMOON_PROJECT_SESSION,
+      "1",
+    );
 });
 
 test("inherited Bash timeouts and fork setting win over the defaults", () => {

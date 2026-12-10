@@ -6,6 +6,7 @@ status: deprecated
 tags: [infra, network, security]
 source: hub M20
 generated: { by: human:migrate, at: 2026-10-01T00:00:00Z }
+superseded_by: /verdicts/public-host-global-load-balancer.md
 ---
 
 The public host was attached with a Cloud Run domain mapping (DNS-only record), accepted as an interim risk because it has no price line, despite being Pre-GA and unable to disable TLS 1.0/1.1.

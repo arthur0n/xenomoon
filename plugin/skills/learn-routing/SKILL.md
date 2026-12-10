@@ -40,11 +40,11 @@ candidates per run. **Zero is a fine answer** and the most common correct one.
 
 ## 3. Classify — every candidate is exactly one scope
 
-| scope         | what it is                                                                            | lands as                                         |
-| ------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| **DOMAIN**    | a repeatable technique, or a hard-won verdict/footgun any project in this domain hits | a skill or a library record, promoted for review |
-| **PROJECT**   | a fact or rule of THIS project — a business rule, a data-model intent                 | a proposed line in the project's own library     |
-| **FRAMEWORK** | the spine itself failed — a hook, the orchestrator, a gate                            | a finding for the framework owner                |
+| scope         | what it is                                                                            | lands as                                        |
+| ------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| **DOMAIN**    | a repeatable technique, or a hard-won verdict/footgun any project in this domain hits | a skill promoted for review, or a domain record |
+| **PROJECT**   | a fact or rule of THIS project — a business rule, a data-model intent                 | a record in the project's own library           |
+| **FRAMEWORK** | the spine itself failed — a hook, the orchestrator, a gate                            | a finding for the framework owner               |
 
 ## 4. Land it
 
@@ -52,17 +52,15 @@ candidates per run. **Zero is a fine answer** and the most common correct one.
 following the `write-a-skill` method (trigger-rich description, steps, verification), then file it:
 `mcp__ui__promote` `{ kind: "skills", name: "<name>", reason: "<one line>" }`.
 
-**DOMAIN library record** (a verdict, finding or footgun) → write
-`<project>/.claude/library/<kind>/<slug>.md` — kinds are `findings` · `verdicts` · `tools` — with
-`library-record-create` (format: `plugin/docs/library-record-standard.md`; words:
-`library-record-writing`), then `mcp__ui__promote`
-`{ kind: "library", name: "<kind>/<slug>.md", reason: "…" }`.
+**DOMAIN library record** (a verdict, finding or footgun) → state it in your report to the owner,
+agnostic, as a proposal. The promote tool refuses kind `library`
+(promotion into the domain library is issue #147, not built yet; the record stays in the project
+library). No project agent writes into a domain library.
 
-**PROJECT convention** → propose the exact line(s) for the project's
-`.claude/library/business-rules.md`, plus its one-line `CLAUDE.md` index pointer, as a human-gated
-edit. `CLAUDE.md` stays an INDEX, never the content sink. Never promoted, never PR'd. Use this arm
-only for a fact that surfaced OUTSIDE any agent's normal flow — normally capture is a side effect of
-the producing agent's own output.
+**PROJECT convention** → a record in the project's library, written with `mcp__ui__library`
+(`project-library` says which kind, which audience and when). A business rule waits for the
+owner's yes. Never promoted, never PR'd. Use this arm only for a fact that surfaced OUTSIDE any
+agent's normal flow — normally capture is a side effect of the producing agent's own output.
 
 **FRAMEWORK finding** → append it to the framework's own feedback flow where one exists — the
 `/framework-feedback` mechanism lives in the FORGE checkout, not in an installed project, so from a

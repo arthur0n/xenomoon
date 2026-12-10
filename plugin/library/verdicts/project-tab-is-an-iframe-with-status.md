@@ -5,6 +5,7 @@ description: A hub tab is the project's own UI in an iframe on the project's por
 status: deprecated
 tags: [hub, architecture, ui]
 generated: { by: human:arthur0n, at: 2026-11-09T13:45:55.930Z }
+superseded_by: /verdicts/project-opens-in-its-own-tab.md
 ---
 
 A hub tab is the project's own UI in an iframe on the project's port, kept alive when hidden; its status dot comes from `GET /api/status` polled, pushed early by `postMessage`.

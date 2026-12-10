@@ -1,7 +1,9 @@
 // Records CLI — the mechanical half of the library-record-* skills (#25–#27, #73). The agent
 // writes the words; this writes the frontmatter, the kind log and the kind index so they stay exact.
 //   node ui/server/cli/library-records.js new <kind> <slug> --description "<verdict>"
-//        [--title "<title>"] [--tags a,b] [--status draft|stable|deprecated] [--by <who>]
+//        [--title "<title>"] [--tags a,b] [--status draft|stable|deprecated] [--by <who>] [--audience internal|client]
+//        [--why "<text>"] [--context "<text>"] [--rejected "<text>"] [--consequences "<text>"]
+//        (each also --why-file <path> etc., for a multi-line text)
 //   node ui/server/cli/library-records.js search [--tag t] [--status s] [--kind k] [--text word]
 //   node ui/server/cli/library-records.js amend <kind/slug> --note "<change>" [--via <kind/slug>]
 //        (--rejected "<text>" | --consequences "<text>" | --keep-sections)
@@ -9,33 +11,45 @@
 //        (--rejected "<text>" | --consequences "<text>" | --keep-sections)
 //   node ui/server/cli/library-records.js check
 //   node ui/server/cli/library-records.js migrate [root...]   (legacy records → the #73 standard)
+//   node ui/server/cli/library-records.js migrate --v03 [--dry-run] [root...]   (OKF v0.2 → v0.3, #76)
 // Every command takes --root, the ONE place records are written (default plugin/library; a project
-// passes <project>/.claude/library). `search` also reads the project's domain library, read-only:
+// passes <project>/.claude/library). Or `--project <dir> --audience client|internal` (never with --root;
+// the audience is required by new/amend/supersede): the project's library exactly as the session tool
+// writes it (project-write.js): kinds business-rules|decisions|findings, `new` needs --why, internal is
+// refused where git would deliver it, client goes to <dir>/docs/library or that of `--change <dir>` (a
+// worktree), the root strict-checked after the write and undone when it added a problem. `search` also reads the project's domain library, read-only:
 // --domain-root, default env XENOMOON_DOMAIN_LIBRARY (config.js exports it to the session as
 // domains/<name>/plugin/library); "" reads none. Each hit names the root it came from. A command
 // that would write a domain record (or --root set to the domain library) is refused, exit 1: domain
 // records are changed in the framework repo, never from an install (#146).
 // amend/supersede log the note to <root>/<kind>/log.md (never the body) and refuse any record that
 // would fail the strict field + body check, so a legacy record must be migrated first.
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { formatValue, parseFrontmatter, setFrontmatterFields } from "../../lib/frontmatter.js";
-import { RECORD_STATUSES, RESERVED, bodyProblems, fieldProblems } from "../../lib/records.js";
-import {
-  REPO,
-  readLibrary,
-  syncIndex,
-  checkRoots,
-  defaultRoots,
-} from "../features/library/library-io.js";
+import { RECORD_STATUSES, RESERVED } from "../../lib/records.js";
+import { REPO, checkRoots, defaultRoots } from "../features/library/library-io.js";
 import { frameworkPluginDir } from "../core/project-domain.js";
 import { migrateRecord } from "../features/library/library-migrate.js";
 import {
-  prospectiveLinkProblems,
-  roundTripProblems,
-} from "../features/library/library-write-check.js";
+  RecordRefusal,
+  amendRecord,
+  createRecord,
+  guardWriteRoot,
+  reindex,
+  searchRecords,
+  shown,
+  strictProblems,
+  supersedeRecord,
+} from "../features/library/record-ops.js";
+import { clientLibraryRoot, internalLibraryRoot } from "../features/library/project-library.js";
+import {
+  checkedWrite,
+  newContentRefusal,
+  placeRecord,
+  refsKindRefusal,
+} from "../features/library/project-write.js";
+import { runMigrateV03 } from "./library-records.v03.js";
 
 const { values: opt, positionals } = parseArgs({
   allowPositionals: true,
@@ -55,17 +69,23 @@ const { values: opt, positionals } = parseArgs({
     rejected: { type: "string" },
     consequences: { type: "string" },
     "keep-sections": { type: "boolean" },
+    audience: { type: "string" },
+    v03: { type: "boolean" },
+    project: { type: "string" },
+    change: { type: "string" },
+    why: { type: "string" },
+    "why-file": { type: "string" },
+    context: { type: "string" },
+    "context-file": { type: "string" },
+    "rejected-file": { type: "string" },
+    "consequences-file": { type: "string" },
+    "dry-run": { type: "boolean" },
   },
 });
 const root = path.resolve(opt.root ?? path.join(frameworkPluginDir(REPO), "library"));
 const domainOpt = opt["domain-root"] ?? process.env.XENOMOON_DOMAIN_LIBRARY ?? "";
 /** The domain library read beside --root, or null. Read-only: nothing here writes to it. */
 const domainRoot = domainOpt ? path.resolve(domainOpt) : null;
-/** Repo-relative when inside the framework, absolute otherwise. @param {string} f */
-const shown = (f) => (f.startsWith(REPO) ? path.relative(REPO, f) : f);
-const today = () => new Date().toISOString().slice(0, 10);
-/** A kind or slug: kebab-case, so a reference never leaves its root. */
-const KEBAB = /^[a-z0-9][a-z0-9-]*$/;
 /** @param {string | undefined} s */
 const csv = (s) =>
   s
@@ -81,106 +101,99 @@ function fail(msg) {
   process.exit(1);
 }
 
-/**
- * Refuse (exit 1, nothing written) a write that would land in the domain library.
- * @param {string} target the record or library root that would be written
- * @returns {never}
- */
-function refuseDomainWrite(target) {
-  const name = /domains\/([^/]+)\/plugin\/library/.exec(target)?.[1] ?? "<name>";
-  return fail(
-    `${shown(target)} is in the domain library, which an install reads and never writes — ` +
-      `nothing written. Change a domain record in the framework repo: edit ` +
-      `domains/${name}/plugin/library/ there (or run this CLI there, outside a session, with ` +
-      `--root domains/${name}/plugin/library), then commit and push it.`,
-  );
-}
-
-/** Refuse when `base`, a library about to be written, is the domain library. @param {string} base */
-function guardWriteRoot(base) {
-  if (domainRoot && path.resolve(base) === domainRoot) refuseDomainWrite(base);
-}
+if (opt.project !== undefined && opt.root !== undefined)
+  fail("--project and --root each name the library: give one of them");
+if (opt.change !== undefined && opt.project === undefined) fail("--change goes with --project");
+/** The project folder of `--project`, or null; its change folder (`--change`, else itself). */
+const projectDir = opt.project === undefined ? null : path.resolve(opt.project);
+const changeDir = projectDir && path.resolve(opt.change ?? projectDir);
 
 /**
- * Regenerate the index of one kind (creating it when missing).
- * @param {string} kind @param {string} [base]  the library root (default --root)
+ * The text of `--<name>`, or of the file `--<name>-file` names; undefined when neither is given.
+ * @param {"why" | "context" | "rejected" | "consequences"} name
  */
-function reindex(kind, base = root) {
-  const kd = readLibrary(base).find((k) => k.kind === kind);
-  if (!kd) return;
-  for (const p of kd.problems) console.warn(`⚠ ${p}`);
-  if (!kd.hasIndex) {
-    writeFileSync(
-      path.join(kd.dir, "index.md"),
-      `# ${kind} — index\n\nOne line per record, sorted by filename: \`- [<title>](<slug>.md) — <description>\`\n`,
-    );
-    kd.hasIndex = true;
+function textOpt(name) {
+  const v = opt[name];
+  const f = opt[`${name}-file`];
+  if (f === undefined) return v;
+  if (v !== undefined) fail(`give --${name} or --${name}-file, not both`);
+  if (!existsSync(f)) fail(`--${name}-file ${f} does not exist`);
+  return readFileSync(f, "utf8");
+}
+/** The record content flags: new's sections; amend/supersede take rejected and consequences. */
+const body = {
+  why: textOpt("why"),
+  context: textOpt("context"),
+  rejected: textOpt("rejected"),
+  consequences: textOpt("consequences"),
+};
+
+/** A library root to be written: refused when it is the domain library. @param {string} base */
+const guardRoot = (base) => {
+  guardWriteRoot(base, domainRoot);
+};
+/** The library the operations write, and the domain library they refuse to write. */
+const lib = { root, domainRoot };
+/** Print the warnings an operation returned. @param {string[]} warnings */
+const warn = (warnings) => {
+  for (const p of warnings) console.warn(`⚠ ${p}`);
+};
+/** The --rejected / --consequences / --keep-sections options of amend and supersede. */
+const sections = () => ({
+  rejected: body.rejected,
+  consequences: body.consequences,
+  keepSections: opt["keep-sections"],
+});
+
+/** Print a write's warnings, then its line. @param {{ warnings: string[], line: string }} r */
+function said(r) {
+  warn(r.warnings);
+  console.log(r.line);
+}
+
+/**
+ * Run one write on the library: --root's as it is, or with --project the project's root the
+ * audience picks, refused as the session tool refuses and undone when it adds a problem.
+ * @param {() => string | null} refusal  the project-side refusal of the input, or null
+ * @param {(l: { root: string, domainRoot: string | null }) => { warnings: string[], line: string }} run
+ *   the write; its warnings and its success line are printed once it stands
+ */
+function write(refusal, run) {
+  if (!projectDir || !changeDir) {
+    said(run(lib));
+    return;
   }
-  syncIndex(kd, true);
+  const at = placeRecord(opt.audience, { projectDir, changeDir }, "no change folder");
+  if (typeof at === "string") fail(at);
+  const bad = refusal();
+  if (bad) fail(bad);
+  const done = checkedWrite(at.root, () => run({ root: at.root, domainRoot: null }));
+  if ("refused" in done) fail(done.refused);
+  else said(done.wrote);
 }
 
-/** `generated.by`: --by, else `human:<git user.name>`, else `human:unknown`. */
-function author() {
-  if (opt.by) return opt.by;
-  try {
-    const name = execFileSync("git", ["config", "user.name"], { encoding: "utf8", stdio: "pipe" });
-    if (name.trim()) return `human:${name.trim()}`;
-  } catch {
-    // no git, or no user.name configured
-  }
-  return "human:unknown";
-}
-
-/**
- * The strict field + body problems of one record's complete text, each prefixed with its name.
- * @param {string} label @param {string} text @param {string} [folder]  its kind folder, when known
- */
-function strictProblems(label, text, folder) {
-  const { data, body } = parseFrontmatter(text);
-  const problems = data
-    ? [...fieldProblems(data, { strict: true, folder }), ...bodyProblems(body)]
-    : ["no frontmatter"];
-  return problems.map((p) => `${label}: ${p}`);
-}
-
-/** Refuse (exit 1, nothing written) when any problem is listed. @param {string} what @param {string[]} problems */
-function refuseOn(what, problems) {
-  if (problems.length)
-    fail(`${what} — nothing written; fix these first:\n  ${problems.join("\n  ")}`);
-}
-
-/** `new <kind> <slug>` — write one record skeleton in the OKF v0.2 shape. */
+/** `new <kind> <slug>` — write one record in the OKF v0.3 shape (a skeleton without --why etc.). */
 function cmdNew() {
   const [kind, slug] = positionals.slice(1);
   if (!kind || !slug || !opt.description) fail("usage: new <kind> <slug> --description <verdict>");
-  if (!KEBAB.test(slug)) fail(`slug \`${slug}\` must be kebab-case`);
-  if (!KEBAB.test(kind)) fail(`kind \`${kind}\` must be kebab-case`);
-  guardWriteRoot(root);
-  const status = opt.status ?? "draft";
-  if (!RECORD_STATUSES.includes(/** @type {any} */ (status)))
-    fail(`unknown status \`${status}\` (allowed: ${RECORD_STATUSES.join("|")})`);
-  const dir = path.join(root, kind);
-  const file = path.join(dir, `${slug}.md`);
-  if (existsSync(file)) fail(`${shown(file)} exists — amend or supersede it instead`);
-  /** @type {[string, import("../../lib/frontmatter.js").FrontmatterValue][]} */
-  const fields = [
-    ["type", kind],
-    ["title", opt.title ?? slug],
-    ["description", opt.description],
-    ["status", status],
-    ["tags", csv(opt.tags)],
-    ["generated", { by: author(), at: new Date().toISOString() }],
-  ];
-  const fm = fields.map(([k, v]) => `${k}: ${formatValue(v)}`).join("\n");
-  const text = `---\n${fm}\n---\n\n${opt.description}\n\n## Why\n\n## Rejected\n\n## Consequences\n\n`;
-  refuseOn(`new ${kind}/${slug}`, [
-    ...roundTripProblems(text, Object.fromEntries(fields), { exact: true }),
-    ...strictProblems(`${kind}/${slug}`, text),
-  ]);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(file, text);
-  reindex(kind);
-  console.log(`wrote ${shown(file)} (index regenerated)`);
+  const rec = {
+    kind,
+    slug,
+    description: opt.description,
+    title: opt.title,
+    tags: csv(opt.tags),
+    status: opt.status,
+    by: opt.by,
+    audience: opt.audience,
+    sections: body,
+  };
+  write(
+    () => newContentRefusal({ kind, why: body.why, status: opt.status }),
+    (l) => {
+      const { file, warnings } = createRecord(l, rec);
+      return { warnings, line: `wrote ${shown(file)} (index regenerated)` };
+    },
+  );
 }
 
 /**
@@ -188,202 +201,55 @@ function cmdNew() {
  * meaning is the agent reading the lines. Each line starts with `[<root>]`, the library it is in.
  */
 function cmdSearch() {
-  const text = opt.text?.toLowerCase();
+  if (opt.status !== undefined && !RECORD_STATUSES.includes(/** @type {any} */ (opt.status)))
+    fail(`unknown status \`${opt.status}\` (allowed: ${RECORD_STATUSES.join("|")})`);
   let hits = 0;
-  const roots = domainRoot && domainRoot !== root ? [root, domainRoot] : [root];
-  for (const base of roots) hits += searchRoot(base, text);
+  // --project reads what the session tool's search reads: the client part, the internal part.
+  const own =
+    projectDir && changeDir
+      ? [clientLibraryRoot(changeDir), internalLibraryRoot(projectDir)]
+      : [root];
+  const roots = domainRoot && !own.includes(domainRoot) ? [...own, domainRoot] : own;
+  for (const base of roots) hits += searchRoot(base);
   if (!hits) console.log("no records match");
 }
 
-/** Print the hits of one library root; returns their count.
- * @param {string} base @param {string | undefined} text */
-function searchRoot(base, text) {
-  let hits = 0;
-  for (const kd of readLibrary(base)) {
-    if (opt.kind && kd.kind !== opt.kind) continue;
-    for (const r of kd.records) {
-      if (opt.tag && !r.tags.includes(opt.tag)) continue;
-      // r.status is the normalised OKF word (draft|stable|deprecated).
-      if (opt.status && r.status !== opt.status) continue;
-      const hay = [r.slug, r.title, r.description, ...r.tags, ...r.supersedes, ...r.amends]
-        .join(" ")
-        .toLowerCase();
-      if (text && !hay.includes(text)) continue;
-      hits += 1;
-      const tags = r.tags.length ? ` [${r.tags.join(", ")}]` : "";
-      console.log(`[${shown(base)}] ${kd.kind}/${r.slug} (${r.status})${tags} — ${r.description}`);
-    }
+/** Print the hits of one library root; returns their count. @param {string} base */
+function searchRoot(base) {
+  const hits = searchRecords(base, opt);
+  for (const { kind, record: r } of hits) {
+    const tags = r.tags.length ? ` [${r.tags.join(", ")}]` : "";
+    console.log(`[${shown(base)}] ${kind}/${r.slug} (${r.status})${tags} — ${r.description}`);
   }
-  return hits;
+  return hits.length;
 }
 
-/**
- * Resolve a `kind/slug` argument to its file, frontmatter and kind.
- * @param {string | undefined} ref
- */
-function load(ref) {
-  const parts = (ref ?? "").replace(/\.md$/, "").split("/");
-  const [kind, slug] = parts;
-  if (parts.length !== 2 || !kind || !slug || !KEBAB.test(kind) || !KEBAB.test(slug))
-    fail(`\`${ref ?? ""}\` must be kind/slug in kebab-case`);
-  guardWriteRoot(root);
-  const file = path.join(root, kind, `${slug}.md`);
-  const inDomain = domainRoot ? path.join(domainRoot, kind, `${slug}.md`) : null;
-  // load() serves only amend/supersede, which write what they load: a domain record is refused.
-  if (!existsSync(file) && inDomain && existsSync(inDomain)) refuseDomainWrite(inDomain);
-  if (!existsSync(file)) fail(`${shown(file)} does not exist`);
-  const text = readFileSync(file, "utf8");
-  const data = parseFrontmatter(text).data ?? {};
-  /** @param {string} key */
-  const listOf = (key) => {
-    const v = data[key];
-    return Array.isArray(v) ? v : typeof v === "string" && v ? [v] : [];
-  };
-  return { kind, slug, file, text, listOf };
-}
-
-/** The challenge: a change must say what it rejected and what follows, or confirm neither moved. */
-function challenge() {
-  if (opt.rejected === undefined && opt.consequences === undefined && !opt["keep-sections"])
-    fail(
-      "a change must say what was rejected and what follows: pass --rejected <text>, " +
-        "--consequences <text>, or --keep-sections to confirm those sections stay as they are",
-    );
-}
-
-/**
- * Append `line` as the last line of `heading` in a body. A missing `## Rejected` is created
- * before `## Consequences` (or at the end); a missing `## Consequences` at the end.
- * @param {string} body @param {string} heading @param {string} line
- */
-function appendToSection(body, heading, line) {
-  const lines = body.split("\n");
-  const at = lines.indexOf(heading);
-  if (at === -1) {
-    const before = heading === "## Rejected" ? lines.indexOf("## Consequences") : -1;
-    if (before !== -1) {
-      lines.splice(before, 0, heading, "", line, "");
-      return lines.join("\n");
-    }
-    return `${body.trimEnd()}\n\n${heading}\n\n${line}\n`;
-  }
-  let end = lines.findIndex((l, i) => i > at && l.startsWith("## "));
-  if (end === -1) end = lines.length;
-  let last = end - 1;
-  while (last > at && !lines[last]?.trim()) last -= 1;
-  if (last === at) lines.splice(at + 1, 0, "", line);
-  else lines.splice(last + 1, 0, line);
-  return lines.join("\n");
-}
-
-/** Apply --rejected / --consequences to one record's full text. @param {string} text */
-function withSections(text) {
-  const { body } = parseFrontmatter(text);
-  let next = body;
-  if (opt.rejected !== undefined) next = appendToSection(next, "## Rejected", `- ${opt.rejected}`);
-  if (opt.consequences !== undefined)
-    next = appendToSection(next, "## Consequences", `- ${opt.consequences}`);
-  return text.slice(0, text.length - body.length) + next;
-}
-
-/**
- * The kind's log.md with one `- **Update** <slug> — <note>` line under today's `## YYYY-MM-DD`
- * (sections newest first; today's created right after the H1 when absent).
- * @param {string} kind @param {string} slug @param {string} note
- * @returns {{ file: string, text: string }}
- */
-function logged(kind, slug, note) {
-  const file = path.join(root, kind, "log.md");
-  const entry = `- **Update** ${slug} — ${note}`;
-  const day = `## ${today()}`;
-  if (!existsSync(file)) return { file, text: `# ${kind} — log\n\n${day}\n\n${entry}\n` };
-  const lines = readFileSync(file, "utf8").split("\n");
-  const at = lines.indexOf(day);
-  if (at === -1) {
-    const h1 = lines.findIndex((l) => l.startsWith("# "));
-    lines.splice(h1 + 1, 0, "", day, "", entry);
-    return { file, text: lines.join("\n") };
-  }
-  let end = lines.findIndex((l, i) => i > at && l.startsWith("## "));
-  if (end === -1) end = lines.length;
-  let last = end - 1;
-  while (last > at && !lines[last]?.trim()) last -= 1;
-  lines.splice(last + 1, 0, entry);
-  return { file, text: lines.join("\n") };
-}
-
-/**
- * `supersede <old> <new>` — old → deprecated, new.supersedes += old, the challenge applied to
- * the NEW record, the note logged in the old record's kind.
- */
+/** `supersede <old> <new>` — see supersedeRecord. */
 function cmdSupersede() {
-  challenge();
-  const old = load(positionals[1]);
-  const next = load(positionals[2]);
-  const ref = old.kind === next.kind ? old.slug : `${old.kind}/${old.slug}`;
-  const list = next.listOf("supersedes");
-  const oldPatch = { status: "deprecated" };
-  const oldText = setFrontmatterFields(old.text, oldPatch);
-  const nextPatch = { supersedes: list.includes(ref) ? list : [...list, ref] };
-  // An already-present link leaves the text as is (a wrapped list is never half-rewritten).
-  const nextText = withSections(
-    list.includes(ref) ? next.text : setFrontmatterFields(next.text, nextPatch),
-  );
-  const writes = [
-    { file: old.file, text: oldText },
-    { file: next.file, text: nextText },
-  ];
-  refuseOn(`supersede ${old.kind}/${old.slug}`, [
-    ...roundTripProblems(oldText, oldPatch),
-    ...roundTripProblems(nextText, nextPatch),
-    ...strictProblems(`${old.kind}/${old.slug}`, oldText),
-    ...strictProblems(`${next.kind}/${next.slug}`, nextText),
-    ...prospectiveLinkProblems(root, writes),
-  ]);
-  const log = logged(old.kind, old.slug, opt.note ?? `superseded by ${next.kind}/${next.slug}`);
-  writeFileSync(old.file, oldText);
-  writeFileSync(next.file, nextText);
-  writeFileSync(log.file, log.text);
-  reindex(old.kind);
-  if (next.kind !== old.kind) reindex(next.kind);
-  console.log(
-    `${old.kind}/${old.slug} superseded by ${next.kind}/${next.slug} (logged, indexes regenerated)`,
+  const op = { oldRef: positionals[1] ?? "", newRef: positionals[2] ?? "", note: opt.note };
+  write(
+    () => refsKindRefusal([op.oldRef, op.newRef]),
+    (l) => {
+      const r = supersedeRecord(l, { ...op, ...sections() });
+      return {
+        warnings: r.warnings,
+        line: `${r.old} superseded by ${r.next} (logged, indexes regenerated)`,
+      };
+    },
   );
 }
 
-/**
- * `amend <target> --note "<what changed>" [--via <kind/slug>]` — ONE record keeps living: its
- * status stays, the note goes to the kind's log.md, --rejected/--consequences extend its body.
- * `--via` names a record that carries the amendment; it gets `amends: [target]`.
- */
+/** `amend <target> --note "<what changed>" [--via <kind/slug>]` — see amendRecord. */
 function cmdAmend() {
   if (opt.by) fail("amend takes --via <kind/slug> for the carrying record (--by is new's author)");
-  const t = load(positionals[1]);
-  if (!opt.note) fail("usage: amend <kind/slug> --note <what changed> [--via <kind/slug>]");
-  challenge();
-  const targetText = withSections(t.text);
-  /** @type {{ file: string, text: string }[]} */
-  const writes = [{ file: t.file, text: targetText }];
-  const problems = strictProblems(`${t.kind}/${t.slug}`, targetText);
-  let viaKind = t.kind;
-  if (opt.via) {
-    const via = load(opt.via);
-    viaKind = via.kind;
-    const ref = via.kind === t.kind ? t.slug : `${t.kind}/${t.slug}`;
-    const list = via.listOf("amends");
-    const patch = { amends: list.includes(ref) ? list : [...list, ref] };
-    const viaText = list.includes(ref) ? via.text : setFrontmatterFields(via.text, patch);
-    problems.push(...roundTripProblems(viaText, patch));
-    problems.push(...strictProblems(`${via.kind}/${via.slug}`, viaText));
-    writes.push({ file: via.file, text: viaText });
-    problems.push(...prospectiveLinkProblems(root, writes));
-  }
-  refuseOn(`amend ${t.kind}/${t.slug}`, problems);
-  writes.push(logged(t.kind, t.slug, opt.note));
-  for (const w of writes) writeFileSync(w.file, w.text);
-  if (viaKind !== t.kind) reindex(viaKind);
-  reindex(t.kind);
-  console.log(`${t.kind}/${t.slug} amended (logged, index regenerated)`);
+  const op = { ref: positionals[1] ?? "", note: opt.note, via: opt.via };
+  write(
+    () => refsKindRefusal([op.ref, op.via]),
+    (l) => {
+      const r = amendRecord(l, { ...op, ...sections() });
+      return { warnings: r.warnings, line: `${r.target} amended (logged, index regenerated)` };
+    },
+  );
 }
 
 /** `check` — the library gate for --root (field shapes, index drift). */
@@ -396,8 +262,8 @@ function cmdCheck() {
 
 /**
  * `migrate [root...]` — every record under each root (positionals, else --root, else the default
- * roots) to the #73 standard; writes changed files, reindexes every folder holding a record, then
- * runs the strict field + body check on every record and exits 1 when any problem remains.
+ * roots) to OKF v0.3 (migrateLibraryV03) and the #73 standard; writes changed files, reindexes every
+ * folder holding a record, strict-checks every record and exits 1 when any problem remains.
  */
 function cmdMigrate() {
   const roots =
@@ -406,12 +272,23 @@ function cmdMigrate() {
       : opt.root
         ? [root]
         : defaultRoots();
+  if (opt["dry-run"] && !opt.v03) fail("--dry-run goes with migrate --v03");
+  for (const base of roots) guardRoot(base);
+  if (opt.v03) process.exit(runMigrateV03(roots, { dryRun: Boolean(opt["dry-run"]), shown }));
+  // The v0.3 library pass first: only it turns `supersedes` into `superseded_by` on the old
+  // record, so the #73 pass then strict-checks records that carry no v0.2 key (#76).
+  const v03 = runMigrateV03(roots.filter(existsSync), { dryRun: false, shown });
+  migrateLegacy(roots);
+  if (v03) process.exit(1);
+}
+
+/** The #73 transform over each root (see cmdMigrate). @param {string[]} roots */
+function migrateLegacy(roots) {
   /** @type {string[]} */
   const problems = [];
   let changed = 0;
   let total = 0;
   let folders = 0;
-  for (const base of roots) guardWriteRoot(base);
   for (const base of roots) {
     if (!existsSync(base)) continue;
     for (const e of readdirSync(base, { withFileTypes: true })) {
@@ -441,7 +318,7 @@ function cmdMigrate() {
       }
       if (files.length) {
         folders += 1;
-        reindex(e.name, base);
+        warn(reindex(base, e.name));
       }
     }
   }
@@ -461,4 +338,10 @@ const COMMANDS = {
 };
 const run = COMMANDS[positionals[0] ?? ""];
 if (!run) fail(`commands: ${Object.keys(COMMANDS).join(", ")}`);
-else run();
+try {
+  run();
+} catch (e) {
+  // A refusal prints as before (✗ <message>, exit 1); any other error stays a crash.
+  if (e instanceof RecordRefusal) fail(e.message);
+  throw e;
+}

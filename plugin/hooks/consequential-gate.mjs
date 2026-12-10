@@ -378,6 +378,20 @@ async function mainCheckoutGate(root, call) {
   }
 }
 
+/** An edit of a library record (#76): DENY for every agent, the same predicate and message as the
+ * permission layer (ui/lib/library-paths.js). Loaded on its own, so a skewed copy loses only this
+ * rule (fail-OPEN, like mainCheckoutGate).
+ * @param {string} root @param {{ toolName: string, filePath: unknown, root: string, base: string }} call */
+async function libraryRecordGate(root, call) {
+  try {
+    const lp = await import(path.join(root, "ui", "lib", "library-paths.js"));
+    const msg = typeof lp.libraryRecordDeny === "function" ? lp.libraryRecordDeny(call) : null;
+    if (typeof msg === "string" && msg) deny(msg);
+  } catch {
+    // predicate unreachable or threw: never block (header: fail-OPEN on its own errors)
+  }
+}
+
 /** A direct edit of the project's tasks.json / settings.json: DENY for every agent, the same
  * edit-tool list, predicate and message as the permission layer (ui/lib/project-paths.js). A tool
  * outside EDIT_TOOLS returns before any project lookup. Relative paths resolve against the
@@ -395,6 +409,7 @@ async function stateFileGate(toolName, filePath, cwd, isSubagent) {
     const board = ws.ownerBoardDir(dir, { lenient: true });
     const name = pp.protectedStateFile(filePath, dir, cwd || projectDir, board);
     if (name) deny(pp.protectedStateDeny(name));
+    await libraryRecordGate(frameworkRoot(helper), { toolName, filePath, root: dir, base: cwd || dir }); // prettier-ignore
     if (projectDir)
       await mainCheckoutGate(frameworkRoot(helper), { toolName, filePath, projectDir, isSubagent, cwd: cwd || projectDir }); // prettier-ignore
   } catch {

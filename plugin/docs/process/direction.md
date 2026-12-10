@@ -75,7 +75,7 @@ The work on an issue is built in a folder beside the repo's main checkout, named
   `install-project` writes the key, and the hub page does not group by it (#149).
 - A project whose repo may not be moved stays where it is and is linked by its full path. This is
   the only exception to `projects/<name>/`.
-- Lessons of a project: `<project>/.claude/library/`. State of a project: `<project>/.xenomoon/`.
+- Lessons of a project: `<project>/docs/library/` (client) and `<project>/.claude/library/` (internal). State of a project: `<project>/.xenomoon/`.
   Lessons of a domain: `domains/<name>/plugin/library/`.
 - The machine's list of framework copies, `~/.xenomoon/installs.json`, names one copy.
 

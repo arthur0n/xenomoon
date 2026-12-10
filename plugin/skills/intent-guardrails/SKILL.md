@@ -45,7 +45,7 @@ your report what you did.
 
 An intent question answered in chat evaporates. When the human settles what the feature is meant
 to do, that answer is a durable product fact — say so in your output and name where it should be
-recorded (the project's business-rules / product-facts record). The next investigator then reads
+recorded (a `business-rules` record of the project library; `project-library`). The next investigator then reads
 it instead of asking again, and guardrail (a) covers the area from then on.
 
 ## The test before you hypothesise

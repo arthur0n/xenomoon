@@ -3,7 +3,6 @@ type: verdicts
 title: One shared failure handler, mailing ops
 description: Every workflow function is registered with one shared onFailure handler that mails the ops address with function id, run id, event id and error message only, never the payload or secrets.
 status: stable
-supersedes: [failure-alerts-to-sender-and-ops]
 tags: [observability, email, workflow-engine, security]
 source: platform D2
 generated: { by: human:migrate, at: 2026-09-10T00:00:00Z }

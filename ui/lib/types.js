@@ -6,7 +6,6 @@
 
 // ---------- /api/state (project inventory) ----------
 /** @typedef {{ path: string, title: string }} DesignDoc */
-/** @typedef {{ path: string, title: string, type: string | null, description: string | null }} LibraryEntry */
 /** @typedef {{ name: string, model: string | null }} AgentEntry */
 /** Browser-safe Hermes config (no API key — `hasKey` only). @typedef {{ enabled: boolean, apiUrl: string | null, model: string, hasKey: boolean, models: string[], roles: string[] }} HermesPublicConfig */
 /** Verdict from probing a Hermes gateway (`POST /api/hermes/check`). @typedef {{ ok: boolean, reachable: boolean, authOk: boolean, status?: number, models?: string[], tools?: string[], error?: string }} HermesCheck */
@@ -39,7 +38,6 @@
  * @property {boolean} onboarded - false until the first-boot /onboard kickoff has fired for this project (`<project>/.xenomoon/settings.json`, see config.js getOnboarded)
  * @property {boolean} needsSetup - true while the project is not set up and its setup has not started (first-boot.js needsSetup); the page offers a button that sends `start_setup`
  * @property {DesignDoc[]} designDocs
- * @property {LibraryEntry[]} library
  * @property {string[]} scenes
  * @property {string[]} scripts
  * @property {AgentEntry[]} agents
@@ -124,6 +122,27 @@
  * @property {number} [v] - FLOW_VERSION (flow-task.js) on a flow started since it existed; absent on an older one
  * @property {{ card: string, answered?: boolean }} [wait] - waiting-owner only: the wait card (board question task id) the store opened on entering, `answered` once the owner's answer on it is recorded (ui/server/features/tasks/tasks-store.wait.js); dropped on leaving
  * @property {boolean} [reworked] - build → waiting-owner → design was used (allowed once per issue)
+ * @property {HeldRecord[]} [held] - client records written through the library tool before the issue had a change folder (#76); the library tool's `land` writes them there at Build
+ * @property {LandedEntry[]} [landed] - the records the library tool's `land` wrote into the change folder for this issue (#76); land rewrites or removes only these, and only while their bytes are the ones it wrote
+ * @property {LandedEntry[]} [landedInternal] - the internal decisions to keep written into the project folder at approval (#76); same rule, its own place
+ */
+/**
+ * One record a land wrote (#76): its `kind/slug` and the sha256 of the file bytes land wrote. The
+ * older string-only form (`kind/slug`) is still read, as "hash unknown".
+ * @typedef {string | { id: string, sha256: string }} LandedEntry
+ */
+/**
+ * A client record held on a flow until its change folder exists (#76): the complete `new` input,
+ * already checked as a direct write is. `by` is the agent that called the library tool.
+ * @typedef {object} HeldRecord
+ * @property {"business-rules" | "decisions" | "findings"} kind
+ * @property {string} slug
+ * @property {string} [title]
+ * @property {string} description
+ * @property {string} [status]
+ * @property {string[]} [tags]
+ * @property {{ why?: string, context?: string, rejected?: string, consequences?: string }} sections
+ * @property {string} [by]
  */
 /**
  * The eight text lines of a Design; "no change" / "none" are valid answers.
@@ -148,7 +167,12 @@
  * @property {DesignSlice[]} slices - numbered 1..k in order
  * @property {string} approvedAt - ISO timestamp of the owner's approval
  * @property {boolean} [lossAccepted] - true only when the owner accepted a "Not delivered" loss
+ * @property {DesignKeep[]} [keep] - the decisions to keep (#76); absent when none
  */
+/** One decision to keep of a Design (#76): a tech decision that outlives the change and becomes a
+ * `decisions` record (ui/server/features/tasks/design-record.keep.js). `sentence`: the decision;
+ * `audience`: where its record goes (client: with the change; internal: the project's own folder).
+ * @typedef {{ sentence: string, why: string, audience: "client" | "internal", title?: string }} DesignKeep */
 /** One finding of a Codex design attack (ui/server/integrations/codex/design-findings.js); `text` is
  * the whole block as Codex wrote it. `kind` is the heading's
  * `[business]`/`[tech]` mark; absent on an attack saved before kinds, read as tech (`findingKind`).
@@ -260,7 +284,7 @@
  * the dropped ones with who and why, shown behind a toggle; no finding and ≥1 dropped is the
  * "0 kept, N dropped" screen.
  * @typedef {(
- *   | { screen: "design", issue: number | string, title: string, lines: Array<{ id: string, label: string, text: string }>, slices: Array<{ n: number, title: string, text: string, together?: number[] }>, loss: boolean }
+ *   | { screen: "design", issue: number | string, title: string, lines: Array<{ id: string, label: string, text: string }>, slices: Array<{ n: number, title: string, text: string, together?: number[] }>, loss: boolean, keep?: DesignKeep[] }
  *   | { screen: "findings", issue: number | string, title: string, findings: Array<{ id: string, serious: "must fix" | "should fix" | "small", wrong: string, happens: string, suggests: string, original: string, view: FindingView["view"], why: string }>, dropped?: Array<{ id: string, by: "product-owner" | "senior-analyst", why: string }> }
  * )} DesignScreen */
 /** The owner's answer on a DesignScreen, sent as `payload.values` of a reply. Screen "design": one

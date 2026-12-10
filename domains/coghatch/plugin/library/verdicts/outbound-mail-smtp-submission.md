@@ -6,6 +6,7 @@ status: deprecated
 tags: [email, infra]
 source: platform D1
 generated: { by: human:migrate, at: 2026-09-09T00:00:00Z }
+superseded_by: /verdicts/outbound-mail-transactional-api.md
 ---
 
 Outbound automation mail was first sent by authenticated SMTP submission on port 465 to a hosted mailbox, because GCP blocks port 25 and adds no new vendor.

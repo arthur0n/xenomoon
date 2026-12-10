@@ -1,7 +1,7 @@
 # Promotion — project-local → framework plugin
 
-A new capability (a **skill**, **agent**, **tool**, or **library record**) starts
-**project-local** in the bound project — `<project>/.claude/{skills,agents,library}/…` or
+A new capability (a **skill**, **agent** or **tool**) starts
+**project-local** in the bound project — `<project>/.claude/{skills,agents}/…` or
 `<project>/tools/…` — and is usable immediately. It is **promoted** into the `plugin/` tree of
 the install that holds the project, and only into that install, when it clears the gate below.
 **Default: stay local.** Promote deliberately, so the framework stays lean and doesn't bloat.
@@ -21,6 +21,10 @@ Promotion is the DOMAIN path of the three-way routing convention — a promoted 
 a domain learning, never a spine fix and never a project fact. See
 `plugin/docs/process/updates-routing.md` for how FRAMEWORK / DOMAIN / PROJECT updates route.
 
+`mcp__ui__promote` and the promote run refuse kind `library`: "A library record is not promoted through
+this flow: promotion into the domain library is issue #147 and is not built yet. The record stays in the
+project library." See `project-library`.
+
 ## Flow
 
 1. **Author project-local**, usable immediately.
@@ -29,7 +33,7 @@ a domain learning, never a spine fix and never a project fact. See
    rubric and **offers** promotion to the human — it never auto-promotes. Agents never move files
    themselves.
 3. **On approval**, the human runs in the forge:
-   `npm run promote -- --pending` (or `npm run promote -- <skills|agents|tools|library> <name>`).
+   `npm run promote -- --pending` (or `npm run promote -- <skills|agents|tools> <name>`).
    The file move is `promoteOne` in `ui/server/features/promotions/promote-run.js`: the capability
    moves into `plugin/<kind>/` of that install. It stays in that install: no step carries it to
    another install or to the framework repo (see `plugin/docs/process/direction.md`, Today).

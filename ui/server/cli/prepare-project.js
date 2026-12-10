@@ -4,7 +4,7 @@
 // new.js at the same two points the code ran before, so the order of effects relative to
 // setup.js, materialize, doctor and the integration prompts is unchanged:
 //   - prepareProject       — steps 0 to 1d (target + lock, starter, ignores, CLAUDE.md, library
-//                            stubs, way of working), before setup.js;
+//                            project file, way of working), before setup.js;
 //   - seedProjectSettings  — step 6 (first-boot flag + policy block), after the integrations.
 // No readline, no questionnaire, no process.exit here: new.js keeps every decision and exit.
 import {
@@ -25,6 +25,7 @@ import {
   PROJECT_LOCK_FILE,
 } from "../core/domain-resolver.js";
 import { ensureIgnores } from "../core/project-side.js";
+import { internalLibraryRoot, PROJECT_FILE } from "../features/library/project-library.js";
 import {
   hasProjectSetting,
   readGithubSettings,
@@ -157,32 +158,35 @@ export function prepareProject({ target, domainName, DOMAIN, waysOfWorking, fram
   // 1b. Seed CLAUDE.md, create-only (seedClaudeMd).
   seedClaudeMd(target, domainName, frameworkDir);
 
-  // 1c. Seed the project library stubs the CLAUDE.md index points at (CLAUDE.md is an INDEX;
-  //     full durable content lives here). Only ever created, never overwritten.
-  const projectLibrary = path.join(target, ".claude", "library");
-  const LIBRARY_STUBS = {
-    "business-rules.md":
-      "# Business rules / product facts\n\n" +
-      "Standing facts about what this product does / doesn't do — captured product INTENT,\n" +
-      "in the user's own words, verbatim. Product-owner-maintained, human-gated. The agents treat\n" +
-      "this doc as AUTHORITATIVE intent. Empty until the first design seeds it.\n",
-    "project.md":
-      "# Project details\n\n" +
-      "Extended project details too long for a CLAUDE.md one-liner — infra notes, service\n" +
-      "map, environment quirks. Keep CLAUDE.md as the index; put the content here.\n",
-  };
-  for (const [stub, content] of Object.entries(LIBRARY_STUBS)) {
-    const p = path.join(projectLibrary, stub);
-    if (existsSync(p)) continue;
-    mkdirSync(projectLibrary, { recursive: true });
-    writeFileSync(p, content);
-    console.log(`new: seeded project library stub → ${p}`);
-  }
+  // 1c. Seed the project library (seedProjectLibrary).
+  seedProjectLibrary(target);
 
   // 1d. Record the way of working project-side (the waysOfWorking block of
   //     .xenomoon/settings.json), through its one writer. Create-only: an existing valid block
   //     IS the owner's current choice and is kept.
   recordWaysOfWorking(target, waysOfWorking);
+}
+
+/**
+ * Seed the project library (#76): the internal part gets `project.md`, the one plain file the
+ * CLAUDE.md index points at; business rules are records now, so no flat `business-rules.md` is
+ * seeded. The client part (`docs/library`) gets nothing: git keeps no empty folder and the
+ * library tool creates the kind folders with the first record. Create-only: an existing file
+ * (a flat `business-rules.md` included) is kept as it is.
+ * @param {string} target
+ * @returns {void}
+ */
+export function seedProjectLibrary(target) {
+  const p = path.join(internalLibraryRoot(target), PROJECT_FILE);
+  if (existsSync(p)) return;
+  mkdirSync(path.dirname(p), { recursive: true });
+  writeFileSync(
+    p,
+    "# Project details\n\n" +
+      "Extended project details too long for a CLAUDE.md one-liner — infra notes, service\n" +
+      "map, environment quirks. Keep CLAUDE.md as the index; put the content here.\n",
+  );
+  console.log(`new: seeded project library stub → ${p}`);
 }
 
 /**

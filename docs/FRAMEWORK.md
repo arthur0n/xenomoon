@@ -109,9 +109,15 @@ transcripts,skills,autonomous,pulse}/`, `mcp-tools/` (in-process `makeXTool` SDK
   dispatches an agent for every other step and never tells the human to run a command; it never implements.
   Discovery belongs to the owning agent (no pre-dispatch scouting). Answer length
   matches the question.
-- **Project facts live project-side**: `<project>/.claude/library/` indexed by the
-  project's `CLAUDE.md` (index-only doctrine — CLAUDE.md points, never dumps). Read the
-  index, follow pointers; project rules override framework defaults.
+- **Project facts live project-side**, in the project library: records in `docs/library/`
+  (client may see them) and `.claude/library/` (internal), indexed by the project's `CLAUDE.md`
+  (index-only doctrine — CLAUDE.md points, never dumps). Read the index, follow pointers;
+  project rules override framework defaults.
+- **Two libraries.** Test: true for another client using the same product → the domain library
+  (`domains/<name>/plugin/library/`, client-agnostic, no project agent writes there); else the
+  project library. Records are written only through the `mcp__ui__library` tool and found with
+  its `search` action. A lesson reaches the domain library by promotion from a project, approved
+  by the owner (issue #147, not built). `plugin/library/` is the framework's own documentation.
 - Routing doctrine (webapp pack): vague brief → the design path first; bug → issue-tracker
   search first (issuekit; never re-try `DO-NOT-RETRY` attempts); research → Hermes
   worker first when enabled; every defect enters the flow at Screening.
@@ -139,7 +145,7 @@ The framework is designed to learn — per project and about itself.
 Shipped (in `plugin/`, run in installs):
 
 - **learn / debrief / contribute commands + researcher agent** — turn session outcomes
-  into project-local capabilities (`p-*` agents, skills, library records) and queue
+  into project-local capabilities (`p-*` agents, skills, project library records) and queue
   material for promotion.
 - **promotions** (`ui/server/features/promotions/`, `<project>/.xenomoon/promotions.json`)
   — human-gated flow that promotes project-learned capabilities upward.
@@ -178,7 +184,7 @@ Forge-local (in `.claude/commands/`, run on the trunk by the human, never shippe
    is architectural: `graphify query "<question>"` when `graphify-out/` exists, else
    `docs/fork/VISION.md` + `docs/fork/SEAMS.md`. 4. For roster/capability questions:
    `docs/ROSTER.md`, `plugin/docs/process/`. 5. In an install: the project's `CLAUDE.md`
-   index + `<project>/.claude/library/`. Only after these, fall back to reading source.
+   index + the project library (`docs/library/`, `.claude/library/`). Only after these, fall back to reading source.
 
 Live reference install (example, may age): a `framework` copy holding the projects added to it,
 of one or several domains.

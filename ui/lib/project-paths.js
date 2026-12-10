@@ -54,7 +54,7 @@ export function realPathOr(p, orElse, resolve = realpathSync) {
  * returns the on-disk case on a case-insensitive disk (macOS); the JS one does not (Node docs,
  * doc/api/fs.md:4600 "No case conversion is performed on case-insensitive file systems").
  * @param {string} p @returns {string} */
-function realAsFarAsExists(p) {
+export function realAsFarAsExists(p) {
   let head = p;
   let tail = "";
   for (;;) {

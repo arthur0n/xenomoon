@@ -3,7 +3,6 @@ type: verdicts
 title: Writes proven by one real run
 description: There is no dry-run gate; a new write path is proven by one real production run on records the owner names and cleans up after, and sending mail is not treated as a write.
 status: stable
-supersedes: [write-dry-run-gate]
 tags: [testing, email]
 source: platform D3
 generated: { by: human:migrate, at: 2026-09-11T00:00:00Z }

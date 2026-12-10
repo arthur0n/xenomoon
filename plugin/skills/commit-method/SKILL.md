@@ -84,7 +84,7 @@ Publishing is the Publish step's: `senior-analyst` running `push-method`, never 
 ## 5. The design doc is not part of the path of an issue
 
 If the issue carried a PRD, nothing is archived here and no second commit follows. Moving its
-durable facts into the project's library is separate work, done only when the owner asks for it.
+durable facts into the project library (`mcp__ui__library`) is separate work, done only when the owner asks for it.
 Note it as one line on the owner's list. It never goes into the fix commit: the fix must stay
 revertable on its own.
 

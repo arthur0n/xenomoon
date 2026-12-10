@@ -3,7 +3,7 @@ type: verdicts
 title: Only readable file types reach the agent as files
 description: A pipeline passes only image and PDF attachments to the agent as files and names every other attachment in the message text, because the model provider rejects other file types before any request.
 status: stable
-amends: [one-message-one-run-agent-owns-thread]
+x-xenomoon-amends: [one-message-one-run-agent-owns-thread]
 tags: [llm, agent-forge, email]
 source: platform D17
 generated: { by: human:migrate, at: 2026-09-12T00:00:00Z }

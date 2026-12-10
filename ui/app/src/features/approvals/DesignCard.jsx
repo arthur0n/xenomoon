@@ -10,6 +10,7 @@ import { togetherOf, togetherWords } from "../../../../lib/issue-texts.js";
 import { cardView } from "./card-view.js";
 import CardFrame from "./CardFrame.jsx";
 import DesignFindings from "./DesignFindings.jsx";
+import DesignKeep from "./DesignKeep.jsx";
 
 /** @typedef {import("../../core/state.js").Approval} Approval */
 /** @typedef {import("../../../../lib/types.js").DesignScreen} DesignScreen */
@@ -162,6 +163,7 @@ function DesignScreenBody({ approval, send, input }) {
           </SliceBlock>
         );
       })}
+      <DesignKeep keep={input.keep} />
       {input.loss ? (
         <div
           className={

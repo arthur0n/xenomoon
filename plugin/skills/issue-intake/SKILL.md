@@ -85,7 +85,7 @@ duplicate before creating, which raw `gh` does not. Echo each number and URL.
 
 Intent goes to the **`product-owner`**, foreground only: it round-trips forms with the human, so a
 backgrounded run cannot pause for the answers and stalls. It interviews, captures business rules
-verbatim, may propose a human-gated addition to the project's own library, and writes one small PRD
+verbatim, writes each confirmed rule to the project library with `mcp__ui__library` (kind `business-rules`, after the owner's yes), and writes one small PRD
 to `design/<slug>.md`.
 
 **Linking the PRD on the issue is yours** — the product-owner stays domain-neutral and does not

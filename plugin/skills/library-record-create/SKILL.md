@@ -7,8 +7,9 @@ description: Create one decision record in `library/<kind>/` with its kind index
 
 # Create a decision record
 
-`REC` below is `node "$XENOMOON_LIBRARY/../../ui/server/cli/library-records.js"`; `--root` defaults
-to the framework library, pass `<project>/.claude/library` for a project record.
+`REC` below is `node "$XENOMOON_LIBRARY/../../ui/server/cli/library-records.js"`. `--root` defaults to the framework library. A project record is written with the tool
+`mcp__ui__library` (`project-library`), never by Edit or Write; from a terminal, `--project <dir>
+--audience client|internal` replaces `--root`.
 
 1. **Search first** — `$REC search --text "<key word>"`. A hit
    means revise that record, not a second one.
@@ -16,8 +17,7 @@ to the framework library, pass `<project>/.claude/library` for a project record.
 
    ```bash
    $REC new <kind> <slug> \
-     --title "<title>" --description "<one-line verdict>" --tags a,b [--status stable] \
-     [--root <project>/.claude/library]
+     --title "<title>" --description "<one-line verdict>" --tags a,b [--status stable]
    ```
 
    Status starts `draft`; pass `stable` only when the human already said yes.

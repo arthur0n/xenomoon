@@ -3,7 +3,7 @@ type: verdicts
 title: Pipelines reference saved agents by name
 description: Every pipeline call references its saved agent by name and sends no inline agent spec, so the harness alone holds the prompts.
 status: stable
-amends: [pipeline-sessions-tagged-and-hidden]
+x-xenomoon-amends: [pipeline-sessions-tagged-and-hidden]
 tags: [agent-forge, workflow-engine]
 source: forge A29
 generated: { by: human:migrate, at: 2026-09-28T00:00:00Z }

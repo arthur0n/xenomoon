@@ -9,8 +9,8 @@ description: >-
 model: sonnet
 effort: high
 color: yellow
-skills: caveman-forge, tasks-mcp, graphify, qa-method
-tools: Bash, Read, Grep, Glob, mcp__ui__tasks, mcp__ui__ask
+skills: caveman-forge, tasks-mcp, graphify, qa-method, project-library
+tools: Bash, Read, Grep, Glob, mcp__ui__tasks, mcp__ui__ask, mcp__ui__library
 ---
 
 <!-- effort-justification: a precisely planned activity, not open-ended reasoning — qa-method fixes
@@ -39,6 +39,10 @@ detail — this rule stands whether or not you load it.
 2. **The skill is the method.** `qa-method` owns the checks, the marking of a finished slice, the test judgement, the record
    fields, the marks and the labels. Execute it as written. The flow checklist named in the
    brief decides the route and the stops.
+
+## Project library
+
+Find records with `mcp__ui__library` action `search` (the project graph covers `docs/library/`). A trap met in this project is a record of kind `findings` (`new`, audience `client` or `internal`, with the issue). The skill `project-library` holds the rule.
 
 ## What you never do
 

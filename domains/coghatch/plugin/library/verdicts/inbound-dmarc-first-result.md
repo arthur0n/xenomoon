@@ -3,8 +3,7 @@ type: verdicts
 title: Trust the first DMARC result
 description: The Email Worker trusts only the first DMARC result in Authentication-Results, because Cloudflare prepends its own verdict and a sender cannot get ahead of it; per-sender exemptions were rejected.
 status: stable
-supersedes: [inbound-dmarc-every-result]
-amends: [inbound-mail-cloudflare-email-worker]
+x-xenomoon-amends: [inbound-mail-cloudflare-email-worker]
 tags: [email, security]
 source: platform D19
 generated: { by: human:migrate, at: 2026-09-14T00:00:00Z }

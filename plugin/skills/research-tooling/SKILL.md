@@ -8,7 +8,7 @@ description: Researcher MODE — agent-capability gate (tooling research). Use w
 # Mode: tooling research (the capability gate)
 
 You turn a flagged _capability gap_ into a **tool-definition**: a small build spec + registry
-entry for a tool an agent can later discover and call. Output: `library/tools/<slug>.md` + a
+entry for a tool an agent can later discover and call. Output: `$XENOMOON_LIBRARY/tools/<slug>.md` + a
 recommendation. Tools live in the active domain pack's `tools/` and are registered there. You
 never write the tool, never touch `tools/` or project files.
 
@@ -35,8 +35,8 @@ If a stateless CLI can cover the need at all, it wins.
 
 In this order — stop when you can write the definition:
 
-1. **Do we already have it?** Glob the pack's `tools/` and `library/tools/`, read the pack's
-   tool registry, and the project's `CLAUDE.md` index (+ `.claude/library/` conventions). An
+1. **Do we already have it?** Glob the pack's `tools/` and `$XENOMOON_LIBRARY/tools/`, read the pack's
+   tool registry, and the project's `CLAUDE.md` index (+ the project library's conventions, found with `search` of `mcp__ui__library`). An
    existing tool or skill covering the gap = say so and stop — a successful result. A prior
    verdict is revisited only if the gap explains what changed.
 2. **Can we build it thin ourselves?** Most stateless capabilities are a few lines wrapping a
@@ -52,7 +52,7 @@ In this order — stop when you can write the definition:
    what we had fell short. Decide CLI vs MCP (above).
 2. **Scout** (order above). For a lift: read the actual tool, confirm license, confirm the
    slice lifts without dragging in a whole bridge.
-3. **Write the tool-definition** — `library/tools/<slug>.md` (see Tool-definition record below). Write it even
+3. **Write the tool-definition** — `$XENOMOON_LIBRARY/tools/<slug>.md` (see Tool-definition record below). Write it even
    when the verdict is "build thin" — it is both the build spec and the registry entry the
    next session reuses.
 4. **Ask the human** (`mcp__ui__form` foreground / `mcp__ui__ask` backgrounded): read-only
@@ -83,5 +83,5 @@ One record per capability, created with `library-record-create` (`$REC` is defin
 ## Mode-specific return
 
 The gap + transport decision + where you looked, the verdict + human's decision, the
-`library/tools/<slug>.md` path, on adopt the one-line build task (incl. registry
+`$XENOMOON_LIBRARY/tools/<slug>.md` path, on adopt the one-line build task (incl. registry
 registration) + what to observe when it works, cache cleanup confirmed.

@@ -6,6 +6,7 @@ status: deprecated
 tags: [auth, security]
 source: hub D5
 generated: { by: human:migrate, at: 2026-08-30T00:00:00Z }
+superseded_by: /verdicts/one-access-list-behind-front-door.md
 ---
 
 Access was gated twice, by "assignment required" on the identity provider app (IT decides who may enter) and by the access hub ACL (which apps), so each owner answered one question.

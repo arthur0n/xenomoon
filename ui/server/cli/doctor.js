@@ -32,6 +32,7 @@ import { listeningServers, orphans, report } from "./orphan-servers.js";
 import { hooksOffWarning } from "./install-main-guard.js";
 import { frameworkPluginDir } from "../core/project-domain.js";
 import { hookRows, terminalRoute } from "./doctor-hooks.js";
+import { INTERNAL_LIBRARY_DIR } from "../features/library/project-library.js";
 
 /** Count files with a suffix in a dir (0 if missing). @param {string} dir @param {string} suffix */
 function countFiles(dir, suffix) {
@@ -184,15 +185,6 @@ function hasGraphify() {
 }
 
 /** @returns {boolean} */
-function libraryLinked() {
-  try {
-    return lstatSync(path.join(PROJECT_DIR, "library")).isSymbolicLink();
-  } catch {
-    return false;
-  }
-}
-
-/** @returns {boolean} */
 function assetLibraryLinked() {
   try {
     return lstatSync(path.join(PROJECT_DIR, RES_ASSET_MOUNT)).isSymbolicLink();
@@ -272,7 +264,6 @@ const checks = [
           hard: false,
           label: "facts manifest generated (.xenomoon/manifest.json)",
         },
-        { ok: libraryLinked(), hard: false, label: "library/ symlinked to the plugin" },
         {
           ok: assetLibraryLinked(),
           hard: false,
@@ -307,7 +298,7 @@ const checks = [
     try {
       granted = readFileSync(grants, "utf8")
         .split("\n")
-        .some((l) => l.trim() === ".claude/library");
+        .some((l) => l.trim() === INTERNAL_LIBRARY_DIR);
     } catch {
       /* absent → not granted */
     }

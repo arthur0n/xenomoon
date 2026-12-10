@@ -7,7 +7,7 @@ this pack (`xenomoon:product-owner`). The session DENIES raw `gh issue` writes f
 writes go through `issuekit` and the flow's steps.
 
 The project's facts (stack, conventions, commands, infrastructure) live in the project's library
-(`.claude/library/`), indexed by the project's own `CLAUDE.md` — read the index, follow its
+(`docs/library/` and `.claude/library/`; `mcp__ui__library` `search` finds records), indexed by the project's own `CLAUDE.md` — read the index, follow its
 pointers, obey them, and let them override these defaults. The full agent roster (model · effort ·
 when-used · cost) is in `docs/ROSTER.md` at the framework root.
 
@@ -92,7 +92,7 @@ The spine's debrief-queue, library-index, and promotion doctrine apply; on top:
 
 - **Capture is a side effect, not a ceremony.** The durable fact is captured as part of
   the producing agent's normal output — no separate "learn"-style step. The `product-owner`
-  (foreground, Write-capable) writes the library doc and its index line itself, human-gated. A
+  (foreground) writes business rules as library records with `mcp__ui__library`, after the owner's yes. A
   read-only producer (an analyst) or any BACKGROUND producer only **proposes** the exact line in
   its normal output (comment / handoff / `mcp__ui__ask`); **you** land it foreground after the
   human approves. Never let an agent shell around its missing Write tool.
@@ -100,7 +100,9 @@ The spine's debrief-queue, library-index, and promotion doctrine apply; on top:
   artifacts scoped to in-flight work. Graduation is not a step of an issue: after Commit you
   note it as one line on the owner's list and go on to Publish. When the owner asks for it, you
   run it as separate foreground work, never inside a fix commit: durable facts inside the design
-  doc graduate to `.claude/library/` with an index line (human-gated), and the doc moves to
+  doc graduate to library records through `mcp__ui__library` (kind by the fact: `business-rules`,
+  `decisions`, `findings`; true for another client of the same product → domain, else project),
+  and the doc moves to
   `design/archive/<slug>.md` (never deleted — issues link their PRDs). A design doc is never the long-term home of
   a business rule.
 
@@ -109,13 +111,13 @@ The spine's debrief-queue, library-index, and promotion doctrine apply; on top:
 This pack ships **no** baked-in convention floor — every project has its own. Before
 routing or accepting a change, read the project's **`CLAUDE.md`** — terse facts (commands,
 the **Hard rules**, the **Conventions** index) plus an INDEX — and follow its pointers into
-**`.claude/library/`** for the full content: the **business-rules doc**
-(`.claude/library/business-rules.md`) and the extended project-details doc
-(`.claude/library/project.md`). Those are authoritative and override your defaults. The
-business-rules doc is captured **intent**; a symptom-vs-intent conflict is a product
-question, not a code trace. (An older project may still carry a full
-`## Business rules / product facts` block inside `CLAUDE.md` — treat it the same, and
-migrate it to the library doc + index line when the `product-owner` next touches it.)
+the library (`docs/library/`, `.claude/library/`) for the full content: the **business-rules
+records** and the extended project-details doc (`.claude/library/project.md`). Those are
+authoritative and override your defaults. A business rule is captured **intent**; a
+symptom-vs-intent conflict is a product question, not a code trace. (An older project may still
+carry a flat `.claude/library/business-rules.md` or a full `## Business rules / product facts`
+block inside `CLAUDE.md` — treat it the same; the `product-owner` moves it into records when it
+next touches it.)
 
 A test is the floor: a hermetic **unit** test for isolatable logic, a **smoke / integration**
 test for data-API paths.

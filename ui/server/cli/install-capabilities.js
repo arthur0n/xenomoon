@@ -5,7 +5,8 @@
 //   - the `hooks/*.generated` files (per-machine absolute paths the hooks read),
 //   - the learning scaffolds (features/promotions/ensure-library.js),
 //   - the manifest that declares both as install output (core/install-output.js),
-// and one migration step: a copy installed the old way is cleaned by ./migrate-one-copy.js first.
+// and two migrations: an old pack copy (./migrate-one-copy.js) first; the install's own v0.2 library
+// records to OKF v0.3 before the strict check.
 //
 // Idempotent + repairable: safe to re-run. Runs against the FRAMEWORK clone (frameworkDir), never
 // the bound project — the project stays pure.
@@ -16,7 +17,8 @@ import { readInstallConfigStrict } from "../../lib/install-config.js";
 import { loadDomain } from "../core/domain-resolver.js";
 import { writeInstallOutput } from "../core/install-output.js";
 import { ensureDomainLibrary } from "../features/promotions/ensure-library.js";
-import { checkRoots } from "../features/library/library-io.js";
+import { checkRoots, defaultRoots } from "../features/library/library-io.js";
+import { migrateLibraryV03 } from "../features/library/library-migrate.js";
 import { frameworkPluginDir } from "../core/project-domain.js";
 import { migrateOneCopy } from "./migrate-one-copy.js";
 
@@ -29,7 +31,8 @@ const installConfigError = (reason) =>
  * neither copied nor written anywhere.
  * @param {string} frameworkDir the framework clone root
  * @param {string} [domainName] the picked domain pack (first project), checked only
- * @returns {{ generated: string[], migration: import("./migrate-one-copy.js").MigrationReport }} */
+ * @returns {{ generated: string[], migration: import("./migrate-one-copy.js").MigrationReport,
+ *   library: string[] }} `library`: the lines {@link migrateLibraries} printed */
 export function installCapabilities(frameworkDir, domainName) {
   if (domainName) loadDomain(domainName, frameworkDir);
   const pluginDir = frameworkPluginDir(frameworkDir);
@@ -64,7 +67,12 @@ export function installCapabilities(frameworkDir, domainName) {
   writeInstallOutput(pluginDir, generated);
   ensureDomainLibrary(pluginDir);
 
-  // 4. Every kind index of the framework library rebuilt from its records, with the strict gate
+  // 4. An install keeps records of its own (promoted lessons) that a pull does not rewrite: they
+  //    are moved to OKF v0.3 here, before the strict check below would refuse their v0.2 keys.
+  const library = migrateLibraries(frameworkDir);
+  for (const line of library) console.log(line);
+
+  // 5. Every kind index of the framework library rebuilt from its records, with the strict gate
   //    `check:library` runs — the final guard on what the tree holds after the migration.
   const { errors } = checkRoots([path.join(pluginDir, "library")], true);
   if (errors.length)
@@ -72,7 +80,42 @@ export function installCapabilities(frameworkDir, domainName) {
       "install-capabilities: the framework library fails the strict check:\n" +
         errors.map((e) => `  ${e}`).join("\n"),
     );
-  return { generated, migration };
+  return { generated, migration, library };
+}
+
+/** Move every library root of the install (the strict check's own roots) from OKF v0.2 to v0.3.
+ * One line per root that changed; a root with problems is left untouched and named with them; a
+ * root with nothing to do says nothing. Never throws for one root, a reported problem or a thrown
+ * error alike: the root is named and the next one is moved; the strict check reports what is left.
+ * @param {string} frameworkDir @returns {string[]} */
+export function migrateLibraries(frameworkDir) {
+  /** @type {string[]} */
+  const lines = [];
+  for (const root of defaultRoots(frameworkDir)) {
+    const rel = path.relative(frameworkDir, root);
+    const { changes, problems } = migrateRoot(root);
+    if (problems.length)
+      lines.push(
+        `install-capabilities: ${rel} not moved to OKF v0.3 — nothing written there, ` +
+          `${problems.length} problem(s) to fix by hand:\n` +
+          problems.map((p) => `  ${p}`).join("\n"),
+      );
+    else if (changes.length)
+      lines.push(
+        `install-capabilities: ${rel} moved to OKF v0.3 — ${changes.length} file(s) changed.`,
+      );
+  }
+  return lines;
+}
+
+/** One root's migration; an error it throws (a record it cannot read) becomes its one problem.
+ * @param {string} root @returns {{ changes: unknown[], problems: string[] }} */
+function migrateRoot(root) {
+  try {
+    return migrateLibraryV03(root);
+  } catch (e) {
+    return { changes: [], problems: [e instanceof Error ? e.message : String(e)] };
+  }
 }
 
 /** One line saying what the migration did. @param {import("./migrate-one-copy.js").MigrationReport} r

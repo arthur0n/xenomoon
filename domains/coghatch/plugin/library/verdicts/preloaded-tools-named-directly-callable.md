@@ -3,7 +3,7 @@ type: verdicts
 title: Tell the model which tools are preloaded
 description: The harness's deferred-tools instruction must name a server's preloaded tools as directly callable, or the model keeps running discovery on them.
 status: stable
-amends: [preload-most-used-tools]
+x-xenomoon-amends: [preload-most-used-tools]
 tags: [agent-forge, mcp, llm]
 source: forge A27
 generated: { by: human:migrate, at: 2026-09-26T00:00:00Z }

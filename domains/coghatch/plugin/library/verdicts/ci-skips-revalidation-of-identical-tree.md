@@ -3,7 +3,7 @@ type: verdicts
 title: Do not re-validate an identical tree on main
 description: A push to main skips the validation jobs when the same repo's own validate run already passed on the identical git tree, proven by a tree-named artifact; the build still runs.
 status: stable
-amends: [ci-one-workflow-docs-only-runs-nothing]
+x-xenomoon-amends: [ci-one-workflow-docs-only-runs-nothing]
 tags: [ci]
 source: forge A38
 generated: { by: human:migrate, at: 2026-10-01T00:00:00Z }

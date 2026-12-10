@@ -3,7 +3,7 @@ type: verdicts
 title: Retry the receiver; no ingestion queue
 description: No ingestion queue in front of the receiver: the Email Worker buffers the mail once and retries the receiver on network errors, 429 and 5xx with backoff before rejecting, because the workflow engine is already a durable queue.
 status: stable
-amends: [inbound-mail-cloudflare-email-worker]
+x-xenomoon-amends: [inbound-mail-cloudflare-email-worker]
 tags: [email, infra, network]
 source: platform D23
 generated: { by: human:migrate, at: 2026-09-14T00:00:00Z }

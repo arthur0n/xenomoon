@@ -37,8 +37,13 @@ Agents: `developer` writes the code and its test. `tester` runs the checks and j
 
 - `[code]` A builder in the background writes its report file last, the `gate:` line first, and answers only `<path> — gate PASS` or `gate FAIL`.
 
+## Before leaving Build
+
+- `[code]` Run the library tool (`mcp__ui__library`) with action `land` and the issue. It writes the issue's stored records (the Design's client decisions to keep, the records held on the issue) into the worktree's `docs/library/`. It can run again.
+- `[code]` The move from Build to Review is refused while a stored record is not landed. An issue with no worktree: `land` refuses and names `issuekit worktree <N>`.
+
 ## Next
 
-More slices → the next slice. None left → Review.
+More slices → the next slice. None left → `land`, then Review.
 
 - `[code]` The tasks tool refuses the move from Build to Review while a slice is open, and names the open slices. An issue with no approved Design on record is refused too; the refusal names the way: Waiting for the owner, then Design.

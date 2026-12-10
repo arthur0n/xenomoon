@@ -5,7 +5,6 @@ description: Each project runs as its own server process; the hub does not frame
 status: stable
 tags: [hub, architecture]
 generated: { by: human:arthur0n, at: 2026-11-17T14:56:09.946Z }
-supersedes: [one-process-per-project]
 ---
 
 Each project runs as its own server process; the hub does not frame or proxy a project page, it links to it.

@@ -3,7 +3,7 @@ type: verdicts
 title: Secret expiry labels, alerts and rotation order
 description: Every long-lived secret the boot script reads carries an expires label, the hourly sampler logs its days-to-expiry, an alert fires 30 days before, and rotation is one new version plus one restart with the origin delete last.
 status: stable
-amends: [internal-proxy-tls-private-ca]
+x-xenomoon-amends: [internal-proxy-tls-private-ca]
 tags: [secrets, security, observability]
 source: platform D40
 generated: { by: human:migrate, at: 2026-10-13T00:00:00Z }

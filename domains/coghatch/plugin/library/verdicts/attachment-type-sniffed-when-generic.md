@@ -3,7 +3,7 @@ type: verdicts
 title: Correct a generic attachment type from its bytes
 description: When a mail declares a generic binary type for an attachment, the receiver detects PDF, PNG or JPEG from the first bytes and carries that type; a specific declared type is believed, and the extension is never used.
 status: stable
-amends: [inbound-routing-by-address-in-pipeline]
+x-xenomoon-amends: [inbound-routing-by-address-in-pipeline]
 tags: [email]
 source: platform D20
 generated: { by: human:migrate, at: 2026-09-21T00:00:00Z }

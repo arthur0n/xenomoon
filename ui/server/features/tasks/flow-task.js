@@ -19,6 +19,7 @@ import {
 import { designReady, slicesFinished } from "./design-record.js";
 import { clampOptions, isSetupPreset } from "../../../lib/question-preset.js";
 import { syncHoldRefusal } from "./flow-task.holds.js";
+import { landRefusal } from "./flow-task.library.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
@@ -269,8 +270,9 @@ export function questionGate(list, issue, opts = {}) {
 /** The move whose check reads GitHub and git, run for every flow, old ones included (#131). */
 const PUBLISH_MOVE = "publish>waiting-proof";
 
-/** What a move takes besides the list: the project's rules and the Publish check.
- * @typedef {ProjectRules & { publishCheck?: PublishCheck }} FlowOpts */
+/** What a move takes besides the list: the project's rules, the Publish check and the count of
+ * unlanded decisions to keep (flow-task.library.js; Build → Review is refused while it is above 0).
+ * @typedef {ProjectRules & { publishCheck?: PublishCheck, unlandedCount?: import("./flow-task.library.js").UnlandedCount }} FlowOpts */
 
 /** setFlow's answer when its caller gave no PublishCheck: the move fails closed. @type {PublishCheck} */
 const NO_PUBLISH_CHECK = () => ({
@@ -307,6 +309,20 @@ const MOVE_CHECKS = Object.freeze({
 const redesigns = (s) =>
   s.at === "fix" || (s.at === "waiting-owner" && (s.from === "build" || s.from === "plan"));
 
+/** Why the move `key` of `current` is refused by its check or the library rule, or null.
+ * @param {FlowState} current @param {string} key `from>to` @param {string} issue @param {FlowOpts} opts
+ * @returns {string | null} */
+function moveMissing(current, key, issue, opts) {
+  const check =
+    key === PUBLISH_MOVE
+      ? opts.publishCheck?.(issue)
+      : current.v === FLOW_VERSION
+        ? MOVE_CHECKS[key]?.(current)
+        : undefined;
+  if (check && !check.ready) return check.missing;
+  return landRefusal(key, issue, opts.unlandedCount);
+}
+
 /**
  * The rules a flow adds to a move the machine accepted. Any flow: entering Design from a
  * later step drops the approval (`design`) and the attack (`attack`), so a new attack can
@@ -314,7 +330,8 @@ const redesigns = (s) =>
  * before any other check. Any flow: Publish → Waiting for the proof is refused until `opts.publishCheck`
  * is ready; with no `publishCheck` (flowNext, pure) that move is not checked here.
  * A v2 flow (`v === FLOW_VERSION`) only: a move in MOVE_CHECKS is refused until its check is
- * ready. A refusal and a forced waiting state (budget) pass unchanged.
+ * ready. Any flow: Build → Review is refused while `opts.unlandedCount` is above 0 (#76).
+ * A refusal and a forced waiting state (budget) pass unchanged.
  * @param {FlowState} current @param {{ state?: FlowState, error?: string, done?: boolean }} res @param {string} issue
  * @param {FlowOpts} [opts]
  * @returns {{ state?: FlowState, error?: string, done?: boolean }} */
@@ -323,16 +340,10 @@ export function flowRules(current, res, issue, opts = {}) {
   const held = hold(current, res, opts);
   if (held !== res) return held;
   const to = res.state.at;
-  const key = `${current.at}>${to}`;
-  const check =
-    key === PUBLISH_MOVE
-      ? opts.publishCheck?.(issue)
-      : current.v === FLOW_VERSION
-        ? MOVE_CHECKS[key]?.(current)
-        : undefined;
-  if (check && !check.ready)
+  const missing = moveMissing(current, `${current.at}>${to}`, issue, opts);
+  if (missing)
     return {
-      error: `op "flow" refused: the move ${DISPLAY_NAMES[current.at] ?? current.at} → ${DISPLAY_NAMES[to] ?? to} is refused for #${issue}: ${check.missing}`,
+      error: `op "flow" refused: the move ${DISPLAY_NAMES[current.at] ?? current.at} → ${DISPLAY_NAMES[to] ?? to} is refused for #${issue}: ${missing}`,
     };
   if (to !== "design" || !redesigns(current)) return res;
   const state = { ...res.state };
@@ -486,6 +497,7 @@ export function setFlow(list, op, now, opts = {}) {
     ? moveOpen(open, issue, op.to, {
         ...rules,
         publishCheck: opts.publishCheck ?? NO_PUBLISH_CHECK,
+        unlandedCount: opts.unlandedCount,
       })
     : startRules(issue, op.to, rules);
   if (!res.state) return refuse(res.error);

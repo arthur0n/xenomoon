@@ -381,11 +381,18 @@ try {
       "first entry unchanged",
     );
     assert.ok(existsSync(path.join(second, "CLAUDE.md")), "CLAUDE.md must be seeded");
-    for (const stub of ["business-rules.md", "project.md"])
-      assert.ok(
-        existsSync(path.join(second, ".claude", "library", stub)),
-        `${stub} must be seeded`,
-      );
+    assert.ok(
+      existsSync(path.join(second, ".claude", "library", "project.md")),
+      "project.md seeded",
+    );
+    assert.ok(
+      !existsSync(path.join(second, ".claude", "library", "business-rules.md")),
+      "no flat business-rules.md: business rules are records (#76)",
+    );
+    assert.ok(
+      !existsSync(path.join(second, "docs", "library")),
+      "the client library is created by the first record, not by prepare",
+    );
     assert.equal(readWaysOfWorking(second), null, "no terminal: no waysOfWorking block");
     assert.match(secondOut, /first Direction asks the setup questions once, one at a time/);
     assert.ok(

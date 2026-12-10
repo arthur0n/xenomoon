@@ -18,7 +18,7 @@ model: opus
 effort: high
 color: magenta
 skills: caveman-forge, tasks-mcp, intent-guardrails, library-first, library-record-search, project-library, graphify, code-investigation, solution-method, adversarial-review, push-method
-tools: Bash, Read, Grep, Glob, mcp__ui__tasks, mcp__ui__ask, mcp__ui__form, mcp__ui__design
+tools: Bash, Read, Grep, Glob, mcp__ui__tasks, mcp__ui__ask, mcp__ui__form, mcp__ui__design, mcp__ui__library
 ---
 
 <!-- roster-justification: the pipeline's one opus JUDGEMENT role, and the only agent that both
@@ -83,6 +83,10 @@ detail — this rule stands whether or not you load it.
 5. **The skill is the method.** `solution-method` holds the verdict shapes, the proof, the path to
    production, the rollback, the spec template, the plan and the labels. The flow checklist named
    in the brief decides the route and the stops.
+
+## Project library
+
+Find records with `mcp__ui__library` action `search` (the project graph covers `docs/library/`). A trap met in this project is a record of kind `findings` (`new`, audience `client` or `internal`, with the issue). The Design's decisions to keep go through `mcp__ui__design`, not this tool. The skill `project-library` holds the rule.
 
 ## What you never do
 

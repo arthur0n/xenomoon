@@ -22,6 +22,7 @@ import {
 import { publishDesign } from "../features/tasks/design-publish.js";
 import { defaultPostDrop, dropOp } from "./design-drop.js";
 import { DESIGN_TOOL, PROJECT_DIR } from "../core/config.js";
+import { KEEP_DESCRIPTION, KEEP_SCHEMA, defaultLandKeep } from "./design-tool.keep.js";
 
 /** @typedef {import("../../lib/types.js").FlowState} FlowState */
 /** @typedef {import("../../lib/types.js").DesignFinding} DesignFinding */
@@ -223,13 +224,20 @@ const changeText = (reply) => clean(reply?.values?.change);
 /**
  * Op "design": check the Design, show it, write the owner's approval.
  * @param {WaitFor} waitFor @param {Publisher} publish @param {string} agent the caller's label
- * @param {{ issue: string | number, title?: string, lines?: Record<string, string | undefined>, slices?: Array<{ title: string, text: string, together?: number[] }> }} args
+ * @param {{ issue: string | number, title?: string, lines?: Record<string, string | undefined>, slices?: Array<{ title: string, text: string, together?: number[] }>, keep?: unknown }} args
+ * @param {import("./design-tool.keep.js").LandKeep} landKeep writes the internal records on approval
  * @returns {Promise<Result>} */
-async function showDesign(waitFor, publish, agent, { issue, title, lines, slices }) {
+async function showDesign(
+  waitFor,
+  publish,
+  agent,
+  { issue, title, lines, slices, keep },
+  landKeep,
+) {
   const at = flowAtDesign(issue, "design");
   if ("error" in at) return refuse(at.error);
-  const checked = checkDesign({ lines, slices, issue: at.key });
-  if (!checked.design) return refuse(`design refused: ${checked.error}`);
+  const checked = checkDesign({ lines, slices, keep, issue: at.key });
+  if (checked.error || !checked.design) return refuse(`design refused: ${checked.error}`);
   const design = checked.design;
   /** @type {DesignScreen} */
   const input = {
@@ -241,13 +249,14 @@ async function showDesign(waitFor, publish, agent, { issue, title, lines, slices
       together ? { n, title: t, text, together: [...together] } : { n, title: t, text },
     ),
     loss: isLoss(design.lines.notDelivered),
+    ...(design.keep ? { keep: design.keep.map((k) => ({ ...k })) } : {}),
   };
   const stamp = designStamp(at.flow);
   return oneScreen(
     at.key,
     "design",
     (apply) => waitFor("design", { input, agent }, apply),
-    (reply) => designReply(at.key, design, reply, publish, stamp),
+    (reply) => designReply(at.key, design, reply, publish, stamp, landKeep),
   );
 }
 
@@ -256,8 +265,9 @@ async function showDesign(waitFor, publish, agent, { issue, title, lines, slices
  * On approval the Design and Plan comments are written AFTER the approval is saved.
  * @param {string} key @param {Design} design @param {Reply | undefined} reply
  * @param {Publisher} publish @param {string} stamp the record's designStamp when shown
+ * @param {import("./design-tool.keep.js").LandKeep} landKeep the internal records, written once approved
  * @returns {Decision} */
-function designReply(key, design, reply, publish, stamp) {
+function designReply(key, design, reply, publish, stamp, landKeep) {
   if (reply?.cancelled)
     return done(
       `The owner closed the screen: the Design of #${key} is NOT approved. Show it again when he is back.`,
@@ -279,6 +289,8 @@ function designReply(key, design, reply, publish, stamp) {
   const res = writeIfUnchanged(key, stamp, (flow) => approve(flow, design, answer, now));
   if ("error" in res) return { refused: res.error };
   const state = res.state;
+  // The internal decisions to keep are written at once (#76 tech design 7); never undoes the approval.
+  const kept = landKeep(key, design.keep);
   const slices = design.slices.map((s) => `${s.n}. ${s.title}`).join("; ");
   const next = state.attack
     ? readyLine(state)
@@ -287,7 +299,7 @@ function designReply(key, design, reply, publish, stamp) {
   return {
     done: () =>
       ok(
-        `The Design of #${key} is approved. Slices: ${slices}. ${next}\n${publishLine(key, state, publish)}`,
+        `The Design of #${key} is approved. Slices: ${slices}. ${next}\n${publishLine(key, state, publish)}${kept ? `\n${kept}` : ""}`,
       ),
   };
 }
@@ -474,6 +486,7 @@ const DESCRIPTION =
   "enough; the tool adds the other). The owner " +
   'answers "approve" or "change" per slice; when every slice is approved this tool writes the ' +
   "approval. The owner's approval is written by this tool only. " +
+  KEEP_DESCRIPTION +
   'op "findings": after the Codex design attack is saved, send each KEPT (not dropped) finding ' +
   "id once with " +
   "three plain sentences (wrong: what is wrong; happens: what happens because of it; suggests: " +
@@ -496,6 +509,8 @@ const DESCRIPTION =
  * @param {Publisher} [publish] writes the Design and Plan comments; default: the project's repo
  * @param {import("./design-drop.js").DropPoster} [postDrop] posts a drop's comment; default: the
  *   project's repo
+ * @param {import("./design-tool.keep.js").LandKeep} [landKeep] writes an approved Design's internal
+ *   decisions to keep; default: into the project folder's internal library
  */
 export function makeDesignTool(
   waitFor,
@@ -503,6 +518,7 @@ export function makeDesignTool(
   callers,
   publish = defaultPublish,
   postDrop = defaultPostDrop,
+  landKeep = defaultLandKeep,
 ) {
   return tool(
     "design",
@@ -529,6 +545,7 @@ export function makeDesignTool(
         )
         .optional()
         .describe('op "design" only: the slices in order; each one behaviour through its layers'),
+      keep: KEEP_SCHEMA,
       findings: z
         .array(
           z.object({
@@ -563,7 +580,7 @@ export function makeDesignTool(
       if (refused) return refused;
       return args.op === "findings"
         ? showFindings(waitFor, agent, args)
-        : showDesign(waitFor, publish, agent, args);
+        : showDesign(waitFor, publish, agent, args, landKeep);
     },
   );
 }

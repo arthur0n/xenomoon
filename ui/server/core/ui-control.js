@@ -34,6 +34,7 @@ import {
   PROMOTE_TOOL,
   AUTONOMOUS_TOOL,
   EPIC_TOOL,
+  LIBRARY_TOOL,
   EDIT_TOOLS,
   GENERIC_SUBAGENT_TYPES,
   FRAMEWORK_DIR,
@@ -46,7 +47,7 @@ import {
 
 // These get the calling agent stamped as `_by` so the server can attribute the record
 // (task/question/promotion owner). The server overrides any model-supplied `_by`.
-const STAMP_BY_TOOLS = new Set([TASK_TOOL, ASK_TOOL, PROMOTE_TOOL]);
+const STAMP_BY_TOOLS = new Set([TASK_TOOL, ASK_TOOL, PROMOTE_TOOL, LIBRARY_TOOL]);
 // These auto-allow with no stamp. EPIC_TOOL writes the project's tracker, but it is the
 // contract surface for that exact write (template-shaped, deterministic) — gating it would
 // push agents back to freehand `gh` through Bash.

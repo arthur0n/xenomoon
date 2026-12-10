@@ -70,4 +70,4 @@ Beyond-the-goal → `scope_out`, never fog.
 The epic is done when the frontier is clear (`next` returns none) and remaining fog is
 empty or scoped out: the route is the slice list, executed by the normal pipeline.
 Durable product rules discovered along the way follow the standard path into the
-project library (product-owner, human-gated); the epic closes with the last slice.
+project library (the product-owner writes it with `mcp__ui__library` after the owner's yes); the epic closes with the last slice.

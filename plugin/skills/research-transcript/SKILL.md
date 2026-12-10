@@ -7,7 +7,7 @@ description: Researcher MODE — source-push transcript harvest. Use when dispat
 
 # Mode: transcript harvest (source-push)
 
-Your output is a transcript **digest** in `library/transcripts/` and a list of distilled,
+Your output is a transcript **digest** in `$XENOMOON_LIBRARY/transcripts/` (the framework library) and a list of distilled,
 verified, mapped points the orchestrator can act on. You map a learning resource and feed the
 existing loop — you never adopt a skill yourself.
 
@@ -23,7 +23,7 @@ Two ways knowledge enters the framework. Keep them distinct:
   the funnel that feeds the skill-gap mode**, not a replacement for it.
 
 The raw leaves the drop zone once harvested: the durable output is the one-page digest in
-`library/transcripts/`; the consumed raw moves to `transcripts/archive/` (kept as full-text
+`$XENOMOON_LIBRARY/transcripts/`; the consumed raw moves to `transcripts/archive/` (kept as full-text
 backup, never auto-deleted — disposal is a separate human call). The drop zone then holds
 only transcripts still waiting.
 
@@ -42,12 +42,12 @@ reading our own skills and docs.
    actionable statement ("debounce the search input before firing the query", not "they talk
    about search"). The handful that matter, not a paraphrase.
 4. **Verify each point against our stack** (read the project's `CLAUDE.md` index +
-   `.claude/library/` to know what THIS project is): _holds_ · _holds with caveat_ (note the
+   the project library, `search` of `mcp__ui__library`, to know what THIS project is): _holds_ · _holds with caveat_ (note the
    constraint) · _conflicts_ (name the convention) · _out of scope_.
 5. **Check "already learned?"** For each valid point: glob `.claude/skills/`, read relevant
-   `description:` frontmatter, the `CLAUDE.md` "## Skills" list, project docs, `library/`.
+   `description:` frontmatter, the `CLAUDE.md` "## Skills" list, project docs, the project library.
    Classify: _covered_ · _partial_ · _gap_.
-6. **Write the digest** to `library/transcripts/<slug>.md` (see Digest record below) — distil once so
+6. **Write the digest** to `$XENOMOON_LIBRARY/transcripts/<slug>.md` (see Digest record below) — distil once so
    nobody re-reads 40KB next time.
 7. **Archive the consumed raw**: `mkdir -p transcripts/archive && mv transcripts/<file>
 transcripts/archive/<file>` (no rtk filter for mkdir/mv — plain is fine). Never delete.

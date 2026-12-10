@@ -3,7 +3,7 @@ type: verdicts
 title: A caller that stops waiting cancels the call
 description: Every connections request accepts an optional caller AbortSignal; an abort ends the call with no further attempt and is reported as its own non-retryable outcome, never a timeout.
 status: stable
-amends: [connection-layer-in-process]
+x-xenomoon-amends: [connection-layer-in-process]
 tags: [connections]
 source: platform D25
 generated: { by: human:migrate, at: 2026-10-08T00:00:00Z }

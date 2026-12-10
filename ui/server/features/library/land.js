@@ -102,6 +102,11 @@ const hashesOf = (listed) =>
 export const amendedText = (file) =>
   `${file} was changed after it was landed. To keep the change, leave the file and remove this decision from the design (approve the design again); to drop the change, delete the file and run land again.`;
 
+/** The refusal when a landed client file whose decision is now internal was changed after land.
+ * @param {string} file */
+export const nowInternalText = (file) =>
+  `This decision is now internal and its client copy was changed after it was landed: move what you want to keep into the internal record with the library tool (amend), then delete the file ${file} and run land again.`;
+
 /** @typedef {{ text: string, sha: string, landedSha: string | null }} OwnFile */
 
 /** An own file changed after its land: its bytes differ from the hash land wrote (a known hash only).
@@ -151,9 +156,11 @@ function ownFiles(root, issue, listed) {
  * two stored records of one id; a record that cannot be written; an own file to rewrite whose
  * bytes are not the ones its land wrote). An own file to remove whose bytes are not the ones its
  * land wrote is kept: left in place and still listed, so it is never foreign.
+ * A landed file whose record is now in `nowInternal` (the issue's internal sources) and that is not
+ * removable refuses: its changed client copy is neither delivered silently nor deleted.
  * @param {string} root @param {string | number} issue @param {LandRecord[]} records
- * @param {LandedEntry[]} listed */
-function landPlan(root, issue, records, listed) {
+ * @param {LandedEntry[]} listed @param {Set<string>} nowInternal */
+function landPlan(root, issue, records, listed, nowInternal) {
   const { own, foreign } = ownFiles(root, issue, listed);
   if (foreign.length)
     return { refused: `${foreign[0]} carries the mark of issue ${issue} but was not written by its land: rename or remove it; nothing written` }; // prettier-ignore
@@ -181,7 +188,10 @@ function landPlan(root, issue, records, listed) {
     plan.written.push(r.id);
     next.push({ id: r.id, sha256: sha256(text) });
   }
-  planRemovals(own, new Set(records.map((r) => r.id)), plan, next);
+  const stored = new Set(records.map((r) => r.id));
+  const stuck = [...own].find(([id, f]) => !stored.has(id) && nowInternal.has(id) && !removable(f)); // prettier-ignore
+  if (stuck) return { refused: nowInternalText(path.join(root, `${stuck[0]}.md`)) };
+  planRemovals(own, stored, plan, next);
   return { plan, texts, next };
 }
 
@@ -209,11 +219,20 @@ function planRemovals(own, stored, plan, next) {
  * @param {string} root @param {string | number} issue @param {LandRecord[]} records
  * @param {LandedEntry[]} listed @param {(root: string) => string[]} [check]  the strict root check
  * @param {import("./safe-path.js").Journal} [journal]
+ * @param {Set<string>} [nowInternal]  ids of the issue's internal sources (landPlan)
  * @returns {{ landed: Landed, listed: LandedEntry[] } | { refused: string }}
  */
-export function landRecords(root, issue, records, listed, check, journal = newJournal(root)) {
+export function landRecords(
+  root,
+  issue,
+  records,
+  listed,
+  check,
+  journal = newJournal(root),
+  nowInternal = new Set(),
+) {
   try {
-    const p = landPlan(root, issue, records, listed);
+    const p = landPlan(root, issue, records, listed, nowInternal);
     if (!p.plan) return { refused: p.refused };
     const { plan, texts, next } = p;
     if (!plan.written.length && !plan.removed.length) return { landed: plan, listed: next };
@@ -282,9 +301,10 @@ const UNCHANGED = "\u0000unchanged";
  * @param {(flow: FlowState) => LandRecord[] | string} pick  the records, or a refusal text
  * @param {"landed" | "landedInternal"} key
  * @param {((root: string) => string[]) | undefined} check
+ * @param {(flow: FlowState) => Set<string>} [internalOf]  the ids of the flow's internal sources
  * @returns {{ landed: Landed } | { refused: string }}
  */
-function landOnFlow(writeFlow, issue, root, pick, key, check) {
+function landOnFlow(writeFlow, issue, root, pick, key, check, internalOf) {
   /** @type {{ landed: Landed } | { refused: string } | undefined} */
   let out;
   let pending = false;
@@ -299,7 +319,7 @@ function landOnFlow(writeFlow, issue, root, pick, key, check) {
         out = { refused: picked };
         return { error: picked };
       }
-      const r = landRecords(root, issue, picked, listed, check, journal);
+      const r = landRecords(root, issue, picked, listed, check, journal, internalOf?.(flow));
       out = "refused" in r ? r : { landed: r.landed };
       if ("refused" in r) return { error: r.refused };
       if (JSON.stringify(r.listed) === JSON.stringify(listed)) return { error: UNCHANGED };
@@ -328,6 +348,14 @@ function notRecorded(issue, e, journal) {
  * @param {string} root @param {string} issue @param {LandedEntry[] | undefined} listed */
 const hasOwn = (root, issue, listed) => ownFiles(root, issue, listed ?? []).own.size > 0;
 
+/** The ids of a flow's internal sources. @param {string} issue */
+const internalIds = (issue) => (/** @type {FlowState} */ f) =>
+  new Set(
+    landSources(f, issue)
+      .filter((r) => r.audience === "internal")
+      .map((r) => r.id),
+  );
+
 /**
  * The library tool's `land`: the stored client records of `issue` into its change folder.
  * @param {string} issue  canonical @param {LandDeps} deps
@@ -346,7 +374,7 @@ export function landClient(issue, deps) {
   const writeFlow = deps.writeFlow ?? storeWriter;
   if (!writeFlow) return { refused: "`land` has no task board to record what it wrote: nothing written" }; // prettier-ignore
   const pick = (/** @type {FlowState} */ f) => landSources(f, issue).filter((r) => r.audience === "client"); // prettier-ignore
-  const res = landOnFlow(writeFlow, issue, root, pick, "landed", deps.check);
+  const res = landOnFlow(writeFlow, issue, root, pick, "landed", deps.check, internalIds(issue));
   if ("refused" in res) return res;
   const { landed } = res;
   const changed = landed.written.length + landed.removed.length > 0;
@@ -360,7 +388,8 @@ export function landClient(issue, deps) {
  * without an open flow. Rule: a listed file whose bytes differ from the hash its land wrote was
  * amended after land and counts as LANDED; a different file with no known hash counts as not landed.
  * Pending removals count too: each landed file whose record left the client sources (removed from
- * the design, re-marked internal) and that land would remove (`removable`) is one not landed.
+ * the design, re-marked internal) and that land would remove (`removable`) is one not landed; so is
+ * one whose record is now internal, whatever its bytes (land refuses it: `nowInternalText`).
  * @param {string} issue @param {LandDeps} deps @returns {number}
  */
 export function unlandedCount(issue, deps) {
@@ -372,7 +401,10 @@ export function unlandedCount(issue, deps) {
   if (!changeDir) return records.length;
   const { own } = ownFiles(clientLibraryRoot(changeDir), issue, listed);
   const stored = new Set(records.map((r) => r.id));
-  const withdrawn = [...own].filter(([id, f]) => !stored.has(id) && removable(f)).length;
+  const internal = new Set((storedRecords(tasks, issue, "internal") ?? []).map((r) => r.id));
+  const withdrawn = [...own].filter(
+    ([id, f]) => !stored.has(id) && (removable(f) || internal.has(id)),
+  ).length;
   return (
     withdrawn +
     records.filter((r) => {

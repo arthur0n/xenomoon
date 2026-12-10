@@ -9,11 +9,12 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { landClient, landInternal, unlandedCount } from "./land.js";
+import { landClient, landInternal, nowInternalText, unlandedCount } from "./land.js";
 
 const tmp = (/** @type {string} */ p) => mkdtempSync(path.join(tmpdir(), `land-${p}-`));
 const A = { sentence: "Records are one file each", why: "A diff names it.", audience: "client" };
@@ -315,12 +316,28 @@ test("unlandedCount counts a landed record withdrawn from the client sources unt
   assert.equal(unlandedCount("7", deps), 1);
   const fileB = path.join(dir, "7-search-reads-both-parts.md");
   const landedB = readFileSync(fileB, "utf8");
+  s.keep = [A]; // left the design (not re-marked internal)
   writeFileSync(fileB, `${landedB}\nAmended.\n`);
   assert.equal(unlandedCount("7", deps), 0); // amended after land: kept, never blocking
   writeFileSync(fileB, landedB);
   s.keep = [];
   assert.equal(unlandedCount("7", deps), 2);
   landClient("7", deps);
+  assert.equal(unlandedCount("7", deps), 0);
+  assert.deepEqual(files(), {});
+});
+
+test("a landed decision amended, then re-marked internal: land refuses naming it, the count blocks, deleting it unsticks", () => {
+  const { s, deps, dir, files } = rig([A]);
+  landClient("7", deps);
+  const file = path.join(dir, "7-records-are-one-file-each.md");
+  writeFileSync(file, `${readFileSync(file, "utf8")}\nAmended.\n`);
+  s.keep = [{ ...A, audience: "internal" }];
+  assert.equal(unlandedCount("7", deps), 1);
+  assert.deepEqual(landClient("7", deps), { refused: nowInternalText(file) });
+  assert.match(readFileSync(file, "utf8"), /Amended\./);
+  rmSync(file);
+  assert.ok("text" in landClient("7", deps));
   assert.equal(unlandedCount("7", deps), 0);
   assert.deepEqual(files(), {});
 });

@@ -441,13 +441,25 @@ a {
   background: var(--panel-3);
 }
 
-.btn-quiet {
+.btn.primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.btn.primary:hover {
+  background: color-mix(in oklab, var(--accent) 85%, white);
+}
+
+.btn-quiet,
+.btn.ghost {
   border-color: var(--border-strong);
   background: transparent;
   color: var(--text-2);
 }
 
-.btn-quiet:hover {
+.btn-quiet:hover,
+.btn.ghost:hover {
   border-color: var(--text-3);
   background: var(--panel);
   color: var(--text);
@@ -462,6 +474,42 @@ a {
   cursor: progress;
   opacity: 1;
   border-style: dashed;
+}
+
+/* The message shown in place of a part that crashed (components/PartGuard.jsx). A copy of the
+   .part-guard block of ui/agent-ui.css, which the hub does not load. */
+.part-guard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in oklab, var(--red) 40%, transparent);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 13px;
+}
+.part-guard-page {
+  max-width: 480px;
+  margin: 15vh auto;
+}
+.part-guard-title,
+.part-guard-error {
+  margin: 0;
+}
+.part-guard-title {
+  font-weight: 600;
+}
+.part-guard-error {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+.part-guard-actions {
+  display: flex;
+  gap: 8px;
 }
 
 /* ---------------- Phone ---------------- */

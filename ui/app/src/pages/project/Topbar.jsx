@@ -1,19 +1,20 @@
 // The project page's top bar with: side panel toggle,
 // brand, project chip, then approvals, autonomous and pulse pills, usage, mode select, session status, the 🧩
-// skills and ⚙ settings buttons (both windows mount here) and activity toggle; `send` reaches the two
-// pills. The tab title follows the project.
+// skills and ⚙ settings buttons (both windows mount here, each in its own guard) and activity toggle;
+// `send` reaches the two pills. The tab title follows the project.
 import { useEffect, useState } from "react";
+import { WindowGuard } from "../../components/WindowGuard.jsx";
 import { chipPath, homePath, pageTitle } from "../../features/project/header-text.js";
 import { PANELS, panelButton } from "../../core/panel-prefs.js";
 import { useProject } from "../../core/project-info.js";
 import { useStore } from "../../core/store.js";
 import { modals } from "../../core/modals.js";
-import SettingsModal from "../../features/agents-portal/SettingsModal.jsx";
+import SettingsModal, { settingsFrame } from "../../features/agents-portal/SettingsModal.jsx";
 import ApprovalsPill from "../../features/approvals/ApprovalsPill.jsx";
 import AutonomousPill from "../../features/autonomous/AutonomousPill.jsx";
 import PulsePill from "../../features/autonomous/PulsePill.jsx";
 import ModeSelect from "../../features/sessions/ModeSelect.jsx";
-import { SkillsButton, SkillsModal } from "../../features/settings/SkillsModal.jsx";
+import { SkillsButton, SkillsModal, skillsFrame } from "../../features/settings/SkillsModal.jsx";
 import { topbarModelText, usageText } from "../../features/sessions/status-view.js";
 import { stuckLabel } from "../../core/format.js";
 
@@ -156,8 +157,12 @@ export default function Topbar({ send, panels, onToggleSidebar, onToggleActivity
         <StuckNote />
         <SkillsButton />
         <SettingsButton />
-        <SettingsModal />
-        <SkillsModal />
+        <WindowGuard name="settings" part="Settings window" frame={settingsFrame}>
+          <SettingsModal />
+        </WindowGuard>
+        <WindowGuard name="skills" part="Skills window" frame={skillsFrame}>
+          <SkillsModal />
+        </WindowGuard>
         <PanelToggle name="activity" collapsed={panels.activity} onToggle={onToggleActivity} />
       </div>
     </header>

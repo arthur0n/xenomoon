@@ -3,11 +3,12 @@
 // own group; the page adds grouping, the connection notices, the tab title, and each row's running
 // request (row-ops.js), with focus put back on the same control when a row moves group.
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { PartGuard } from "../../components/PartGuard.jsx";
 import HubHeader from "./HubHeader.jsx";
 import HubNotices from "./HubNotices.jsx";
 import ProjectRow from "./ProjectRow.jsx";
 import { IDLE, makeRowOps } from "./row-ops.js";
-import { rowItems } from "./rows.js";
+import { nameOf, rowItems } from "./rows.js";
 
 /** @typedef {ReturnType<typeof import("./hub-api.js").makeHubApi>} HubApi */
 /** @typedef {import("./hub-api.js").HubSnapshot} HubSnapshot */
@@ -25,13 +26,9 @@ function RowGroup({ id, title, items, api, className, ops, opMap }) {
       </h2>
       <ul className="rows">
         {items.map((item) => (
-          <ProjectRow
-            key={item.row.id}
-            item={item}
-            api={api}
-            op={opMap.get(item.row.id) ?? IDLE}
-            run={ops.run}
-          />
+          <PartGuard key={item.row.id} part={`${nameOf(item.row) || "project"} row`} as="li">
+            <ProjectRow item={item} api={api} op={opMap.get(item.row.id) ?? IDLE} run={ops.run} />
+          </PartGuard>
         ))}
       </ul>
     </section>
@@ -95,6 +92,16 @@ export default function App({ api }) {
         )}
       </main>
     </div>
+  );
+}
+
+/** The whole hub page as main.jsx mounts it: <App /> inside the outermost (page) guard.
+ * @param {{ api: HubApi }} props @returns {import("react").JSX.Element} */
+export function HubPage({ api }) {
+  return (
+    <PartGuard part="hub page" page>
+      <App api={api} />
+    </PartGuard>
   );
 }
 

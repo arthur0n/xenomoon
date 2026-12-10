@@ -3,6 +3,7 @@
 // Rules: skills-view.js; requests: skills-data.js.
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Modal } from "../../components/Modal.jsx";
+import { WindowGuard } from "../../components/WindowGuard.jsx";
 import { modals } from "../../core/modals.js";
 import {
   agentBlocks,
@@ -21,7 +22,7 @@ import {
 } from "./skills-view.js";
 import { AFTER_SETUP_WORKSPACE } from "./wizard-view.js";
 import { skillsData } from "./skills-data.js";
-import { SkillSetupModal, SkillToggleRows } from "./SkillSetupModal.jsx";
+import { SkillSetupModal, SkillToggleRows, setupFrame } from "./SkillSetupModal.jsx";
 
 /** @typedef {import("./skills-view.js").SkillsAnswer} SkillsAnswer */
 /** @typedef {import("./skills-view.js").AgentSkillsAnswer} AgentSkillsAnswer */
@@ -355,21 +356,27 @@ function SkillsBody() {
           Save
         </button>
       </div>
-      <SkillSetupModal
-        skills={wizardSkills}
-        onSaved={() => {
-          void afterSetup();
-        }}
-      />
+      <WindowGuard name="skill-setup" part="Skill setup window" frame={setupFrame}>
+        <SkillSetupModal
+          skills={wizardSkills}
+          onSaved={() => {
+            void afterSetup();
+          }}
+        />
+      </WindowGuard>
     </>
   );
 }
 
+/** The window's frame: around its content, and around its guard's message after a crash.
+ * @param {import("react").ReactNode} m */
+export const skillsFrame = (m) => (
+  <Modal name="skills" id="skills-modal" head="Skills">
+    {m}
+  </Modal>
+);
+
 /** The Skills window "skills"; it also renders the setup wizard window "skill-setup" above it. */
 export function SkillsModal() {
-  return (
-    <Modal name="skills" id="skills-modal" head="Skills">
-      <SkillsBody />
-    </Modal>
-  );
+  return skillsFrame(<SkillsBody />);
 }

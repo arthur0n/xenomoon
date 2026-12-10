@@ -63,7 +63,8 @@ export function gitWrite(args) {
   return isPushVerb(v.verb, v.rest) ? "push" : "";
 }
 
-/** `gh <group> <verb>` pairs that only read. Every other gh call counts as a write (fail-closed).
+/** `gh <group> <verb>` pairs that write nothing to GitHub: reads, and `auth switch`, which only
+ * changes the machine's active stored account (#157). Every other gh call counts as a write (fail-closed).
  * @type {Record<string, string[] | undefined>} */
 const GH_READS = {
   issue: ["view", "list", "status"],
@@ -71,7 +72,7 @@ const GH_READS = {
   run: ["view", "list"],
   repo: ["view"],
   label: ["list"],
-  auth: ["status"],
+  auth: ["status", "switch"],
 };
 /** `gh api --help` flags that matter here: the method and the body/field flags (a field makes the
  * default method POST). Short ones: `i` takes no value, the others take the attached rest or the

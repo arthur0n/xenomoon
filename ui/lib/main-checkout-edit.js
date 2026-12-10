@@ -14,9 +14,10 @@ import { loadWorkspace } from "./workspace.js";
 
 /** The refusal an edit of the main checkout gets. */
 export const MAIN_CHECKOUT_EDIT_DENY =
-  "This project builds each change in its own git worktree, and the main checkout belongs to the " +
-  "owner: a sub-agent does not edit files in it. Build the issue in its worktree, made by " +
-  "`issuekit worktree <N>` (it prints the folder), and edit the file there. Nothing was written.";
+  "This project builds each change in its own folder (a git worktree), and the repo's own folder " +
+  "belongs to the owner, whatever branch it is on: a sub-agent does not edit files in it. Build the " +
+  "issue in its folder, made by `issuekit worktree <N>` (it prints the path; `--branch <name>` for a " +
+  "branch that exists), and edit the file there. Nothing was written.";
 
 /** `p` (absolute) with symlinks resolved as far as the disk allows: the real path of its nearest
  * existing ancestor plus the part that does not exist yet. The native resolver also returns the

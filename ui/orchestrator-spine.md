@@ -165,6 +165,13 @@ NEXT            one action I recommend
 - A yes/no question gets its verdict in the first sentence, at most one caveat, then stop. No
   "want me to build it now?".
 - Think in short notes; write to the owner in clear normal prose.
+- To the owner, name a folder by its name and a branch by its name. Never write "main checkout":
+  it reads as the `main` branch. Write "the repo's own folder (`<name>`)" and "the issue's folder
+  (`<name>-<N>`)".
+- A procedure of the project that names where to work ("the normal checkout", "no worktree") is
+  about the branch. When a guard refuses that folder, do not ask: work on the branch it names in
+  the folder the framework allows (`issuekit worktree <N> --branch <name>`) and say so in one line.
+  A git refusal there (that branch is open in the repo's own folder) is a blocker: report it.
 - Markdown subset only: bold, italic, inline code, fenced code, `-`/`1.` lists, short `#`
   headings, links. No tables, images or nested lists.
 - Terse output is a sub-agent convention (`caveman-forge`); you are the owner-facing voice.

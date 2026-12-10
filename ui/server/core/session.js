@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { sessionHistory } from "../features/transcripts/transcripts.js";
 import { buildUiServer } from "../mcp-tools/ui-server.js";
-import { maybeKickoffOnboarding } from "./first-boot.js";
+import { maybeKickoffSyncHold } from "./first-boot.js";
 import { createChatWindow } from "./chat-window.js";
 import { runWithRetry } from "./stream.js";
 import { getLive, trackSession } from "./registry.js";
@@ -152,7 +152,9 @@ function runSession({
   void (async () => {
     try {
       ls.resync(); // the same authoritative snapshots a re-attaching client gets
-      maybeKickoffOnboarding(inbox.push);
+      // Only the sync hold speaks by itself; a project that needs setup waits for the page's
+      // `start_setup` (session-client-messages.js, first-boot.js startSetup).
+      maybeKickoffSyncHold(inbox.push);
       // Re-arm the check loop if a goal survived the reconnect (resync already sent the flag).
       // fireNow=true on resume: first interval tick is 5 min away
       checkLoop.arm((session.autonomousActive = readAutonomous().active));
@@ -367,6 +369,7 @@ export function handleConnection(ws, req, run = runSession) {
     done: false,
     resync: () => {}, // replaced by runSession once its authoritative snapshots exist
     lastLine: "",
+    activity: "", // stream.js activityLine: the tool in use or the last text line (status `activity`)
     runningAgents: 0,
     activitySeq: 0,
     chat: createChatWindow(), // empty; runSession seeds it on a disk resume

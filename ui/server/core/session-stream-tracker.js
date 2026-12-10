@@ -3,7 +3,7 @@
 // sub-agent's own tasks when it finishes, surface auto-denials, and sweep stragglers at
 // turn end. The mutable maps are explicit dependencies (owned by runSession) — no closure
 // state lives here.
-import { runningChip, emitRunning } from "./stream.js";
+import { runningChip, emitRunning, toolTarget } from "./stream.js";
 import {
   applyOp,
   addBackgroundTask,
@@ -140,9 +140,9 @@ function parentAncestry(parent, subagentType) {
  * @param {string} id
  * @param {{ file_path?: string, notebook_path?: string, command?: string } | undefined} inp */
 function rememberTarget(id, inp) {
-  const target = inp?.file_path ?? inp?.notebook_path ?? inp?.command;
+  const target = toolTarget(inp);
   if (!target) return;
-  targetByTool.set(id, String(target).slice(0, 160));
+  targetByTool.set(id, target.slice(0, 160));
   evictOldest(targetByTool);
 }
 

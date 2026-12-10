@@ -1,7 +1,7 @@
-// Tests for the hub page's list logic (rows.js): screen state, order, actions, address.
+// Tests for the hub page's list logic (rows.js): screen state, sections, actions, address.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { actionsOf, addressOf, rowItems, screenOf, sortRows, tabNameOf } from "./rows.js";
+import { actionsOf, addressOf, rowSections, screenOf, tabNameOf } from "./rows.js";
 
 /** @typedef {import("./rows.js").HubViewRow} HubViewRow */
 
@@ -40,6 +40,7 @@ void test("on + waiting is needs-you and carries the waiting text", () => {
     state: "needs-you",
     label: "needs you",
     waiting: "approve deploy?",
+    domain: "",
   });
 });
 
@@ -74,39 +75,106 @@ void test("off, held, unknown, unbound show their own plain words", () => {
   ]);
 });
 
-void test("order: needs-you, working, idle, no-status, no-stream, held, unknown, unbound, off", () => {
+/** @param {HubViewRow[]} rows @returns {[string, string[]][]} each section's key and row ids */
+const shape = (rows) => rowSections(rows).map((s) => [s.key, s.items.map((i) => i.row.id)]);
+
+void test("sections: needs you first, then one per domain alphabetically, then no domain last", () => {
   const rows = [
-    row({ id: "off", state: "off" }),
-    row({ id: "unb", state: "unbound", port: null }),
-    row({ id: "unk", state: "unknown" }),
-    row({ id: "held", state: "held" }),
-    { ...on("idle"), id: "ns", watch: /** @type {const} */ ("no-stream") },
-    row({ id: "nos", state: "on" }),
-    { ...on("idle"), id: "idle" },
-    { ...on("working"), id: "work" },
-    { ...on("waiting"), id: "wait" },
+    row({ id: "n", name: "n", domain: null }),
+    row({ id: "w", name: "w", domain: "webapp" }),
+    { ...on("waiting"), id: "q", name: "q", domain: "webapp" },
+    row({ id: "e", name: "e", domain: "expoapp" }),
   ];
   assert.deepEqual(
-    sortRows(rows).map((r) => r.id),
-    ["wait", "work", "idle", "nos", "ns", "held", "unk", "unb", "off"],
+    rowSections(rows).map((s) => [s.key, s.title]),
+    [
+      ["needs-you", "Needs you"],
+      ["domain:expoapp", "expoapp"],
+      ["domain:webapp", "webapp"],
+      ["no-domain", "No domain"],
+    ],
   );
 });
 
-void test("inside a group by name then id, whatever the input order", () => {
+void test("no needs-you section when no row needs you, and no empty sections", () => {
+  assert.deepEqual(shape([row({ id: "w", domain: "webapp" })]), [["domain:webapp", ["w"]]]);
+  assert.deepEqual(rowSections([]), []);
+});
+
+void test("needs you gathers rows of every domain and of none; each row is in exactly one section", () => {
   const rows = [
-    row({ id: "b", name: "beta" }),
-    row({ id: "z", name: "alpha" }),
-    row({ id: "y", name: "alpha" }),
+    { ...on("waiting"), id: "a", name: "a", domain: "webapp" },
+    { ...on("waiting"), id: "b", name: "b", domain: "expoapp" },
+    { ...on("waiting"), id: "c", name: "c", domain: null },
+    row({ id: "d", name: "d", domain: "webapp" }),
   ];
-  const expected = ["y", "z", "b"];
+  assert.deepEqual(shape(rows), [
+    ["needs-you", ["a", "b", "c"]],
+    ["domain:webapp", ["d"]],
+  ]);
+});
+
+void test("a row with an empty or non-text domain goes to no domain", () => {
+  const odd = /** @type {string} */ (/** @type {unknown} */ (42));
   assert.deepEqual(
-    sortRows(rows).map((r) => r.id),
-    expected,
+    shape([row({ id: "x", domain: "" }), row({ id: "y", name: "b", domain: odd })]),
+    [["no-domain", ["x", "y"]]],
   );
-  assert.deepEqual(
-    sortRows([...rows].reverse()).map((r) => r.id),
-    expected,
-  );
+});
+
+void test("inside a section rows stand by name then id, whatever the input order", () => {
+  const rows = [
+    row({ id: "b", name: "beta", domain: "webapp" }),
+    row({ id: "z", name: "alpha", domain: "webapp" }),
+    row({ id: "y", name: "alpha", domain: "webapp" }),
+  ];
+  const expected = [["domain:webapp", ["y", "z", "b"]]];
+  assert.deepEqual(shape(rows), expected);
+  assert.deepEqual(shape([...rows].reverse()), expected);
+});
+
+void test("needs-you rows stand by name then id too", () => {
+  const rows = [
+    { ...on("waiting"), id: "z", name: "beta" },
+    { ...on("waiting"), id: "y", name: "alpha" },
+    { ...on("waiting"), id: "x", name: "alpha" },
+  ];
+  assert.deepEqual(shape(rows), [["needs-you", ["x", "y", "z"]]]);
+});
+
+void test("a state change does not move a row inside its domain", () => {
+  /** @param {"idle" | "working"} a @param {HubViewRow["state"]} b */
+  const rows = (a, b) => [
+    row({ id: "c", name: "gamma", domain: "webapp", state: b }),
+    { ...on(a), id: "a", name: "alpha", domain: "webapp" },
+    row({ id: "b", name: "beta", domain: "webapp", state: "unknown" }),
+  ];
+  const expected = [["domain:webapp", ["a", "b", "c"]]];
+  assert.deepEqual(shape(rows("idle", "off")), expected);
+  assert.deepEqual(shape(rows("working", "held")), expected);
+});
+
+void test("a working row carries its activity with the project folder cut out", () => {
+  const r = { ...on("working"), status: { ...on("working").status, activity: "Edit /p/src/a.js" } };
+  assert.deepEqual(screenOf(/** @type {HubViewRow} */ (r)), {
+    state: "working",
+    label: "working",
+    activity: "Edit src/a.js",
+  });
+});
+
+void test("activity is absent when not sent, and on every state but working", () => {
+  assert.equal("activity" in screenOf(on("working")), false);
+  for (const state of /** @type {const} */ (["idle", "waiting"])) {
+    const r = { ...on(state), status: { ...on(state).status, activity: "Read /p/x" } };
+    assert.equal("activity" in screenOf(/** @type {HubViewRow} */ (r)), false, state);
+  }
+});
+
+void test('a needs-you row\'s screen carries its domain; "" when it has none', () => {
+  assert.equal(screenOf({ ...on("waiting"), domain: "expoapp" }).domain, "expoapp");
+  assert.equal(screenOf(on("waiting")).domain, "");
+  assert.equal("domain" in screenOf({ ...on("idle"), domain: "expoapp" }), false);
 });
 
 void test("an on row with a port offers stop and open", () => {
@@ -167,8 +235,10 @@ void test("addressOf and open: an on row whose port is not an integer from 1 to 
   assert.equal(addressOf(row({ state: "on", port: 4100 })), "http://127.0.0.1:4100/");
 });
 
-void test("rowItems returns the sorted rows with screen and actions", () => {
-  const items = rowItems([row({ id: "o" }), { ...on("waiting", "q?"), id: "w" }]);
+void test("each section item carries the row, its screen, actions and address", () => {
+  const items = rowSections([row({ id: "o" }), { ...on("waiting", "q?"), id: "w" }]).flatMap(
+    (s) => s.items,
+  );
   assert.deepEqual(
     items.map((i) => [i.row.id, i.screen.state, i.actions.stop, i.address]),
     [
@@ -199,8 +269,10 @@ void test("open is not offered on off, held, unknown, unbound, nor on an on row 
   assert.equal(actionsOf(row({ state: "on", port: null }), []).open, false);
 });
 
-void test("rowItems carries open on each item", () => {
-  const items = rowItems([row({ id: "o" }), { ...on("idle"), id: "i" }]);
+void test("each section item carries open", () => {
+  const items = rowSections([row({ id: "o", name: "b" }), { ...on("idle"), id: "i" }]).flatMap(
+    (s) => s.items,
+  );
   assert.deepEqual(
     items.map((i) => [i.row.id, i.actions.open]),
     [

@@ -55,6 +55,7 @@ import { readBuildId } from "./app-build.js";
  *   done: boolean,
  *   resync: () => void,
  *   lastLine: string,
+ *   activity?: string,
  *   runningAgents: number,
  *   activitySeq: number,
  *   chat: import("./chat-window.js").ChatWindow,
@@ -153,6 +154,10 @@ export function createInbox() {
     close() {
       closed = true;
       wake?.();
+    },
+    /** True once closed (the session's teardown): a push after it is never read. */
+    get closed() {
+      return closed;
     },
   };
 }

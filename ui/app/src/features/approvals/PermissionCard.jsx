@@ -3,7 +3,7 @@
 // Each button answers through `answerApproval` (reply, then settle); a sending or settled card disables them (card-view.js).
 // The command is shown without the project folder (from /api/state).
 import { appStore } from "../../core/store.js";
-import { useProjectDir } from "../../core/project-info.js";
+import { usePathFolders } from "../../core/project-info.js";
 import { answerApproval } from "./approval-actions.js";
 import { permissionView } from "./card-rules.js";
 import { cardView } from "./card-view.js";
@@ -67,9 +67,9 @@ export function PermissionParts({ approval, send, cmd, disabled }) {
 
 /** @param {{ approval: Approval, send: (msg: object) => void }} props */
 export default function PermissionCard({ approval, send }) {
-  const projectDir = useProjectDir();
+  const folders = usePathFolders();
   const toolName = approval.toolName ?? "";
-  const { cmd, kind } = permissionView(toolName, approval.toolInput, projectDir);
+  const { cmd, kind } = permissionView(toolName, approval.toolInput, folders);
   const title = (
     <>
       <span className={`verb-pill verb-${kind}`}>{toolName}</span> waiting for your approval

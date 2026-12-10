@@ -2,6 +2,7 @@
 // out, no DOM and no React. The
 // cards hold their draft in component state and call these.
 import { VERB_KIND, stripEnvPrefix } from "../../core/format.js";
+import { shortenPath } from "../../core/paths.js";
 
 /** @typedef {import("../../../../lib/types.js").ToolInput} ToolInput */
 /** @typedef {import("../../../../lib/types.js").Question} Question */
@@ -9,62 +10,15 @@ import { VERB_KIND, stripEnvPrefix } from "../../core/format.js";
 /** @typedef {string | boolean | string[]} FieldDraft - checkbox: boolean; select/multiselect: picks; else text */
 /** @typedef {string | number | boolean | string[]} FieldValue */
 
-/** A code point that clearly ends a path: whitespace or a shell/punctuation separator. */
-const SEPARATOR = /^[\s"'`:;,()|&<>=[\]{}]$/u;
-
-/** Start/end of text (undefined) or a separator; anything else may continue a name.
- * @param {string | undefined} c one whole code point @returns {boolean} */
-const isSeparator = (c) => c === undefined || SEPARATOR.test(c);
-
-/** The whole code point ending just before `i` (a surrogate pair is one).
- * @param {string} t @param {number} i @returns {string | undefined} */
-function codePointBefore(t, i) {
-  if (i === 0) return undefined;
-  const low = t.charCodeAt(i - 1);
-  const pair = low >= 0xdc00 && low <= 0xdfff && i >= 2 && t.charCodeAt(i - 2) >= 0xd800;
-  return pair && t.charCodeAt(i - 2) <= 0xdbff ? t.slice(i - 2, i) : t[i - 1];
-}
-
-/** The whole code point starting at `i`. @param {string} t @param {number} i
- * @returns {string | undefined} */
-const codePointAt = (t, i) =>
-  i < t.length ? String.fromCodePoint(/** @type {number} */ (t.codePointAt(i))) : undefined;
-
-/** The project folder cut out of a text, only where it is clearly the whole path. Rule: the
- * folder is cut only when the code point before it is start of text, whitespace or a separator,
- * and the one after is end of text, whitespace, a separator (→ ".") or `/` (`<dir>/` → "").
- * Anything else (letters of any script, digits, marks, emoji, `-_.~+@%\*?$`) keeps the text in
- * full. A trailing `/` on the folder is ignored; the folder `/` shortens nothing.
- * @param {string | undefined} t @param {string | undefined} projectDir @returns {string} */
-export function shortenPath(t, projectDir) {
-  const dir = projectDir?.replace(/\/+$/, "");
-  if (!dir || !t) return t ?? "";
-  let out = "";
-  let from = 0;
-  for (let at = t.indexOf(dir); at !== -1;) {
-    const end = at + dir.length;
-    const next = codePointAt(t, end);
-    const leftOk = isSeparator(codePointBefore(t, at));
-    if (leftOk && next === "/") {
-      out += t.slice(from, at);
-      from = end + 1;
-    } else if (leftOk && isSeparator(next)) {
-      out += t.slice(from, at) + ".";
-      from = end;
-    }
-    at = t.indexOf(dir, Math.max(from, at + 1));
-  }
-  return out + t.slice(from);
-}
-
 /** The command line and verb-pill kind of a permission card.
- * @param {string} toolName @param {ToolInput | undefined} input @param {string} [projectDir]
+ * @param {string} toolName @param {ToolInput | undefined} input
+ * @param {import("../../core/paths.js").PathFolders} [folders] - the project and install folders
  * @returns {{ cmd: string, kind: string }} */
-export function permissionView(toolName, input, projectDir) {
+export function permissionView(toolName, input, folders) {
   const raw = input?.command
     ? stripEnvPrefix(input.command)
     : (input?.file_path ?? JSON.stringify(input ?? {}).slice(0, 200));
-  return { cmd: shortenPath(raw, projectDir), kind: VERB_KIND[toolName] ?? "task" };
+  return { cmd: shortenPath(raw, folders), kind: VERB_KIND[toolName] ?? "task" };
 }
 
 /** The text of a pointer mini in the right panel (ask, form and design).

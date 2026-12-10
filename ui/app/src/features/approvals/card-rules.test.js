@@ -15,7 +15,6 @@ import {
   miniText,
   optionLabel,
   permissionView,
-  shortenPath,
   toggleAskPick,
   togglePick,
 } from "./card-rules.js";
@@ -42,73 +41,20 @@ void test("form: a default picked twice is one pick (a Set, like form.js), sent 
 });
 
 void test("permission: env prefix stripped, project dir shortened, verb kind", () => {
-  const v = permissionView("Bash", { command: "A=1 && B=2 && ls /p/src /p" }, "/p");
+  const v = permissionView("Bash", { command: "A=1 && B=2 && ls /p/src /p" }, { project: "/p" });
   assert.deepEqual(v, { cmd: "ls src .", kind: "bash" });
 });
 
-void test("shorten: a sibling folder (-, digit, .) stays in full", () => {
-  const cmd = "rm -rf /work/app-prod /work/app2 /work/app.bak /work/app_x";
-  assert.equal(shortenPath(cmd, "/work/app"), cmd);
-});
-
-void test("shorten: the folder as a whole path is cut, bare, quoted or before a file", () => {
-  assert.equal(shortenPath("cat /work/app/src/a.js", "/work/app"), "cat src/a.js");
-  assert.equal(shortenPath("cd /work/app && ls", "/work/app"), "cd . && ls");
-  assert.equal(shortenPath('ls "/work/app"', "/work/app"), 'ls "."');
-  assert.equal(shortenPath("/work/app", "/work/app"), ".");
-});
-
-void test("shorten: a longer path ending in the folder is not cut (left boundary)", () => {
-  const cmd = "ls /data/work/app x/work/app/a.js";
-  assert.equal(shortenPath(cmd, "/work/app"), cmd);
-});
-
-void test("shorten: a folder with regex characters and a space is matched as text", () => {
-  const dir = "/w/a.b+(c) d";
-  assert.equal(shortenPath(`ls '${dir}/x' ${dir}`, dir), "ls 'x' .");
-  assert.equal(shortenPath("ls /w/aXbc d", dir), "ls /w/aXbc d");
-  assert.equal(shortenPath(`ls ${dir}x ${dir}.bak`, dir), `ls ${dir}x ${dir}.bak`);
-});
-
-void test("shorten: an astral letter, a combining mark or an emoji after the folder keeps it", () => {
-  for (const tail of ["\u{10400}", "́", "\u{1F600}", "\u{1F600}/x"]) {
-    const cmd = `rm -rf /work/app${tail}`;
-    assert.equal(shortenPath(cmd, "/work/app"), cmd);
-  }
-});
-
-void test("shorten: an astral letter before the folder keeps it (left boundary)", () => {
-  const cmd = "ls \u{10400}/work/app/x \u{1F600}/work/app";
-  assert.equal(shortenPath(cmd, "/work/app"), cmd);
-});
-
-void test("shorten: = and : are separators; ~ @ \\ + $ before the folder are not", () => {
-  const dir = "/work/app";
-  assert.equal(shortenPath(`x --out=${dir}/b PATH=${dir}:/bin`, dir), "x --out=b PATH=.:/bin");
-  const kept = `ls ~${dir} @${dir}/a \\${dir} +${dir} $${dir}`;
-  assert.equal(shortenPath(kept, dir), kept);
-});
-
-void test("shorten: the folder / shortens nothing; a trailing / on the folder is ignored", () => {
-  assert.equal(shortenPath("rm -rf / /etc", "/"), "rm -rf / /etc");
-  assert.equal(shortenPath("cat /work/app/a /work/app", "/work/app/"), "cat a .");
-  assert.equal(shortenPath("ls /work/app-prod", "/work/app/"), "ls /work/app-prod");
-});
-
-void test("shorten: 200 000 characters of sibling folders stay in full, quickly", () => {
-  const cmd = "/work/app-".repeat(20_000);
-  const t0 = performance.now();
-  assert.equal(shortenPath(cmd, "/work/app"), cmd);
-  assert.ok(performance.now() - t0 < 1000);
-});
-
-void test("shorten: an empty or missing folder shortens nothing", () => {
-  assert.equal(shortenPath("ls /work/app", ""), "ls /work/app");
-  assert.equal(shortenPath("ls /work/app", undefined), "ls /work/app");
-});
-
 void test("permission: file_path is the line when there is no command", () => {
-  assert.equal(permissionView("Edit", { file_path: "/p/a.js" }, "/p").cmd, "a.js");
+  assert.equal(permissionView("Edit", { file_path: "/p/a.js" }, { project: "/p" }).cmd, "a.js");
+});
+
+void test("permission: a path inside the install folder shows relative to the install", () => {
+  const folders = { project: "/p", install: "/opt/xm" };
+  assert.equal(
+    permissionView("Read", { file_path: "/opt/xm/plugin/docs/x.md" }, folders).cmd,
+    "plugin/docs/x.md",
+  );
 });
 
 void test("permission: JSON fallback cut at 200; unknown tool is task", () => {

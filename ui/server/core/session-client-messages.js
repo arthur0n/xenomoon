@@ -13,6 +13,8 @@ import { beatNow, publish, noteHumanActivity } from "../features/pulse/pulse-con
 import { applyTaskOp, pruneDoneTasks } from "../features/tasks/tasks-store.js";
 import { POLICIES, PROJECT_DIR } from "./config.js";
 import { applyAnswer } from "./connection.js";
+import { setupStarted, startSetup } from "./first-boot.js";
+import { liveSessions } from "./registry.js";
 
 /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
 /** @typedef {import("../../lib/types.js").ClientMsg} ClientMsg */
@@ -20,7 +22,8 @@ import { applyAnswer } from "./connection.js";
 /** @typedef {import("./session.js").SessionState} SessionState */
 /** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKUserMessage} SDKUserMessage */
 /** The inbox surface this dispatcher needs (the full inbox lives in session.js).
- * @typedef {{ push: (msg: SDKUserMessage) => void }} InboxLike */
+ * `closed` is true once the session ended (connection.js createInbox): a push is never read then.
+ * @typedef {{ push: (msg: SDKUserMessage) => void, readonly closed?: boolean }} InboxLike */
 /** The live session as this dispatcher sees it: its pending interactions and its chat window.
  * @typedef {import("./connection.js").PendingHolder & { chat: import("./chat-window.js").ChatWindow }} PendingHolder */
 /** @typedef {(obj: OutMsg) => void} Send */
@@ -263,6 +266,21 @@ export function handleClientMessage(raw, { log, send, inbox, holder, session }) 
     // applied after a reconnect's resync included).
     if (POLICIES.includes(msg.value)) session.policy = msg.value;
     send({ type: "policy", value: session.policy });
+  } else if (msg.type === "start_setup") {
+    // The owner's click on the page's setup notice: the onboarding turn goes into THIS session,
+    // once per project (startSetup); every page of the project is told, so each hides its notice.
+    // Like user_input it queues behind a running turn rather than being refused while busy.
+    // An ended session's inbox is closed: nothing is marked and nothing sent, so the page keeps
+    // its button. A click on a notice whose setup another page already started gets the answer
+    // alone (no second turn, no broadcast), so its button does not stay disabled.
+    /** @type {import("../../lib/types.js").SetupStartedMsg} */
+    const started = { type: "setup_started" };
+    if (inbox.closed) return;
+    if (startSetup(inbox.push)) {
+      for (const ls of liveSessions()) ls.send(started);
+    } else if (setupStarted()) {
+      send(started);
+    }
   } else if (handleBoardMessage(msg, send, inbox)) {
     // A board mutation (task status/removal, or a promotion approve/reject) —
     // handled and rebroadcast inside the helper.

@@ -12,11 +12,13 @@ export { statusName } from "./project-state.js";
 /** @typedef {import("../connection.js").PendingEntry} PendingEntry */
 /** The fields of a LiveSession the status reads (a real LiveSession fits). `lastMessageAt` is the
  * wall-clock ms of the session's last message, kept by stream.js (#130).
- * @typedef {Pick<LiveSession, "pending" | "busy" | "lastLine" | "runningAgents" | "activitySeq"> & { lastMessageAt?: number }} StatusSession */
+ * @typedef {Pick<LiveSession, "pending" | "busy" | "lastLine" | "activity" | "runningAgents" | "activitySeq"> & { lastMessageAt?: number }} StatusSession */
 /** @typedef {{ name: string, path: string, domain: string, port: number, pid: number }} StatusEnv */
 /** @typedef {"idle" | "working" | "stuck" | "waiting"} StatusState */
 /** `since` (ISO time of the stuck session's last message) is present only when state is "stuck".
- * @typedef {StatusEnv & { state: StatusState, sessions: number, lastLine: string, at: string, since?: string }} StatusPayload */
+ * `activity` (the most recently active session's tool in use or last text line, stream.js
+ * activityLine) is absent when that session has none.
+ * @typedef {StatusEnv & { state: StatusState, sessions: number, lastLine: string, activity?: string, at: string, since?: string }} StatusPayload */
 
 /** A busy session silent this long is stuck (#130; owner decision: 15 minutes). */
 export const STUCK_AFTER_MS = 15 * 60 * 1000;
@@ -70,7 +72,9 @@ export function statusPayload(sessions, now, env) {
         : "idle";
   // The newest card (Map keeps insertion order) of the most recently active waiting session.
   const card = [...(mostRecent(waiting)?.pending.values() ?? [])].at(-1);
-  const lastLine = card ? pendingText(card.msg) : (mostRecent(sessions)?.lastLine ?? "");
+  const recent = mostRecent(sessions);
+  const lastLine = card ? pendingText(card.msg) : (recent?.lastLine ?? "");
+  const activity = recent?.activity;
   const { name, path, domain, port, pid } = env;
   return {
     name,
@@ -81,6 +85,7 @@ export function statusPayload(sessions, now, env) {
     state,
     sessions: sessions.length,
     lastLine,
+    ...(activity ? { activity } : {}),
     at: new Date(now).toISOString(),
     ...(state === "stuck" ? { since: new Date(Math.min(...stuckAt)).toISOString() } : {}),
   };

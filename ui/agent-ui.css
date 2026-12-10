@@ -1355,10 +1355,17 @@ body.resizing iframe {
   font-family: var(--font-ui);
   font-size: 12.5px;
   color: var(--text);
+  /* Keep the line breaks and inner spaces the user typed; a long unbroken
+     token still wraps inside the plate. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
+/* Capped at the chat column: its nowrap text would otherwise widen the row past the column, and the
+   shrinking status and detail below (min-width: 0) could never cut. */
 .msg-thinking {
   align-self: flex-start;
+  max-width: 100%;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1391,9 +1398,19 @@ body.resizing iframe {
 }
 
 .thinking-status {
+  display: flex;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.thinking-verb {
+  flex-shrink: 0;
+}
+
+.thinking-detail {
+  min-width: 0;
 }
 
 .msg-agent {
@@ -2959,6 +2976,12 @@ input.cmd::placeholder {
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--text-2);
+}
+
+/* A long path is cut at its START (the file name stays visible): rtl box, ltr text inside. The
+   activity row and the thinking line share this one rule. */
+.log-detail,
+.thinking-detail {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2966,14 +2989,16 @@ input.cmd::placeholder {
   text-align: left;
 }
 
-.log-detail bdo {
+.log-detail bdo,
+.thinking-detail bdo {
   unicode-bidi: bidi-override;
   direction: ltr;
 }
 
 /* Bash rows truncate at the END — the beginning of a command carries the
    meaning; file paths elsewhere keep start-truncation (filename matters). */
-.log-row[data-kind="bash"] .log-detail {
+.log-row[data-kind="bash"] .log-detail,
+.thinking-detail[data-cut="end"] {
   direction: ltr;
 }
 
@@ -3060,6 +3085,15 @@ input.cmd::placeholder {
   background: color-mix(in oklab, var(--amber) 7%, transparent);
   border: 1px solid color-mix(in oklab, var(--amber) 40%, transparent);
   border-radius: 4px;
+}
+
+/* The setup notice reuses the banner's look as one row at the top of the chat column. */
+.setup-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 10px 24px 0;
 }
 
 .project-banner strong {

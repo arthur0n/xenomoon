@@ -1,7 +1,7 @@
 // row-ops.js with hand-held promises: nothing here renders React or waits on a clock.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { IDLE, makeRowOps } from "./row-ops.js";
+import { IDLE, SETTLE_MS, blockedOf, makeRowOps } from "./row-ops.js";
 import { POST_TIMEOUT_MS, makeHubApi } from "./hub-api.js";
 import { withDeadline } from "../../../../server/core/http/test-deadline.js";
 
@@ -17,6 +17,39 @@ function held() {
   return { promise, resolve };
 }
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/** A clock run by hand: `fire()` runs every timer still set; `cleared` lists the cleared handles. */
+function handClock() {
+  /** @type {Map<number, () => void>} */
+  const pending = new Map();
+  /** @type {number[]} */
+  const delays = [];
+  /** @type {unknown[]} */
+  const cleared = [];
+  let next = 0;
+  const timers = {
+    set: (/** @type {() => void} */ fn, /** @type {number} */ ms) => {
+      next += 1;
+      pending.set(next, fn);
+      delays.push(ms);
+      return next;
+    },
+    clear: (/** @type {unknown} */ h) => {
+      cleared.push(h);
+      pending.delete(/** @type {number} */ (h));
+    },
+  };
+  const fire = () => {
+    for (const [h, fn] of [...pending]) {
+      pending.delete(h);
+      fn();
+    }
+  };
+  return { timers, fire, delays, cleared, pending };
+}
+
+/** @param {string} id @param {string} state */
+const states = (id, state) => new Map([[id, state]]);
 
 void test("run: a second request for a busy row is not sent; another row's is", () => {
   const ops = makeRowOps();
@@ -67,13 +100,99 @@ void test("run: a successful open keeps the refusal of an earlier stop", async (
 
 void test("run: a successful start or stop clears an earlier refusal", async () => {
   for (const kind of /** @type {const} */ (["start", "stop"])) {
-    const ops = makeRowOps();
+    const ops = makeRowOps({ timers: handClock().timers });
     ops.run("a", "stop", () => Promise.resolve({ ok: false, reason: "stop refused" }));
     await Promise.resolve();
     ops.run("a", kind, () => Promise.resolve({ ok: true }));
     await Promise.resolve();
-    assert.deepEqual(ops.snapshot().get("a"), IDLE, kind);
+    assert.deepEqual(ops.snapshot().get("a"), { busy: kind, problem: null }, kind);
   }
+});
+
+void test("settle: an accepted start stays busy until the feed shows another state for the row", async () => {
+  const clock = handClock();
+  const ops = makeRowOps({ timers: clock.timers });
+  ops.keep(["a"], states("a", "off"));
+  ops.run("a", "start", () => Promise.resolve({ ok: true }));
+  await flush();
+  assert.deepEqual(ops.snapshot().get("a"), { busy: "start", problem: null }, "answered");
+  ops.keep(["a"], states("a", "off"));
+  assert.equal(ops.snapshot().get("a")?.busy, "start", "the same state keeps it busy");
+  ops.keep(["a"], states("a", "on"));
+  assert.deepEqual(ops.snapshot().get("a"), IDLE);
+  assert.deepEqual([clock.cleared, clock.pending.size], [[1], 0], "its timer is cleared");
+});
+
+void test("settle: an accepted stop ends SETTLE_MS after the answer when the state never changes", async () => {
+  const clock = handClock();
+  const ops = makeRowOps({ timers: clock.timers });
+  ops.keep(["a"], states("a", "on"));
+  ops.run("a", "stop", () => Promise.resolve({ ok: true }));
+  await flush();
+  assert.deepEqual(clock.delays, [SETTLE_MS]);
+  assert.equal(SETTLE_MS, 6000);
+  assert.equal(ops.snapshot().get("a")?.busy, "stop");
+  clock.fire();
+  assert.deepEqual(ops.snapshot().get("a"), IDLE);
+});
+
+void test("settle: a new state shown before the answer ends busy when the answer comes", async () => {
+  const clock = handClock();
+  const ops = makeRowOps({ timers: clock.timers });
+  ops.keep(["a"], states("a", "off"));
+  const p = held();
+  ops.run("a", "start", () => p.promise);
+  ops.keep(["a"], states("a", "on"));
+  assert.equal(ops.snapshot().get("a")?.busy, "start", "still busy while the request runs");
+  p.resolve({ ok: true });
+  await flush();
+  assert.deepEqual(ops.snapshot().get("a"), IDLE);
+  assert.deepEqual(clock.delays, [], "no settle timer");
+});
+
+void test("settle: a refused start ends busy at once with its message and sets no timer", async () => {
+  const clock = handClock();
+  const ops = makeRowOps({ timers: clock.timers });
+  ops.keep(["a"], states("a", "off"));
+  ops.run("a", "start", () => Promise.resolve({ ok: false, reason: "port 4101 in use" }));
+  await flush();
+  assert.deepEqual(ops.snapshot().get("a"), {
+    busy: null,
+    problem: { reason: "port 4101 in use" },
+  });
+  assert.deepEqual(clock.delays, []);
+});
+
+void test("settle: a row that leaves while it waits, and dispose, clear the timer", async () => {
+  const clock = handClock();
+  const ops = makeRowOps({ timers: clock.timers });
+  ops.keep(
+    ["a", "b"],
+    new Map([
+      ["a", "off"],
+      ["b", "off"],
+    ]),
+  );
+  ops.run("a", "start", () => Promise.resolve({ ok: true }));
+  ops.run("b", "start", () => Promise.resolve({ ok: true }));
+  await flush();
+  ops.keep(["b"], states("b", "off"));
+  assert.deepEqual([clock.cleared, ops.snapshot().has("a")], [[1], false], "a left");
+  ops.dispose();
+  assert.deepEqual([clock.cleared, clock.pending.size], [[1, 2], 0], "dispose");
+});
+
+void test("blockedOf: busy blocks every button; reconnecting blocks start and stop, not open", () => {
+  assert.deepEqual(
+    [
+      blockedOf(null, "start", false),
+      blockedOf("open", "start", false),
+      blockedOf(null, "start", true),
+      blockedOf(null, "stop", true),
+      blockedOf(null, "open", true),
+    ],
+    [false, true, true, true, false],
+  );
 });
 
 void test("keep: a row that left the list drops its result; one that came back stays busy", async () => {

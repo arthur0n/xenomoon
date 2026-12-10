@@ -5,14 +5,16 @@ import { cleanup, mount } from "../../core/test-dom.js";
 import { StrictMode } from "react";
 import { appStore } from "../../core/store.js";
 import { initialState } from "../../core/state.js";
+import { projectInfo } from "../../core/project-info.js";
 import App from "./App.jsx";
 
 /** @typedef {import("../../../../lib/types.js").ServerMsg} ServerMsg */
 
-/** Unmount, empty the store and the body classes usePanels set. */
+/** Unmount, empty the stores and the body classes usePanels set. */
 export function resetPage() {
   cleanup();
   appStore.update(() => initialState());
+  projectInfo.api.setState({ project: null }); // a test may store a project answer
   document.body.className = ""; // usePanels puts the panel classes on body
 }
 

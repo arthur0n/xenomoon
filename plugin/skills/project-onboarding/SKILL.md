@@ -2,7 +2,7 @@
 name: project-onboarding
 agents: [orchestrator]
 domain: universal
-description: Install the framework onto a project that ALREADY uses Claude — inventory what exists, report conflicts without touching them, negotiate the CLAUDE.md merge and the business-rules interview through the product-owner, every write human-gated. Load on first boot of a bound project, or when re-running onboarding by hand.
+description: Install the framework onto a project that ALREADY uses Claude — inventory what exists, report conflicts without touching them, negotiate the CLAUDE.md merge and the business-rules interview through the product-owner, every write human-gated. Load when the owner starts the setup from the project page ("Start setup"), or when re-running onboarding by hand.
 ---
 
 # Onboarding a project that already has a Claude life

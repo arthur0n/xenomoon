@@ -1,23 +1,19 @@
-// First-boot onboarding kickoff — one-shot, per project. The flag lives in the project's
-// `.xenomoon/settings.json` (missing = not onboarded); the first session to connect (when the bound project already has a Claude
-// life) gets ONE injected turn telling the orchestrator to load the `project-onboarding`
-// skill — the UI session has
-// the plugins loaded, so the command exists there with full tooling (forms + the promotions
-// board). The flag flips immediately (kickoff fires once); the skill stays manually
-// re-runnable any time.
+// First-boot onboarding — one-shot, per project. The flag lives in the project's
+// `.xenomoon/settings.json` (missing = not onboarded). A project that already has a Claude life
+// and is not onboarded NEEDS SETUP (needsSetup, the one rule): a connecting page is no longer
+// given a turn by itself; /api/state says `needsSetup`, the page shows a button, and its
+// `start_setup` message (startSetup) injects ONE turn telling the orchestrator to load the
+// `project-onboarding` skill — the UI session has the plugins loaded, so the command exists there
+// with full tooling (forms + the promotions board). The flag flips at once (setup starts once);
+// the skill stays manually re-runnable any time.
 // While the install's sync hold is there (ui/lib/repo-sync.js, #151 row 13) every session's first
-// message also carries its list and asks the owner's go, whether or not onboarding ran.
+// message still carries its list and asks the owner's go, by itself (maybeKickoffSyncHold).
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import {
-  PROJECT_DIR,
-  FRAMEWORK_DIR,
-  FRAMEWORK_PLUGIN_DIR,
-  getOnboarded,
-  markOnboarded,
-} from "./config.js";
+import { PROJECT_DIR, FRAMEWORK_DIR, FRAMEWORK_PLUGIN_DIR } from "./config.js";
 import { holdLine, readSyncHold } from "../../lib/repo-sync.js";
+import { readProjectSettings, writeProjectSettings } from "../../lib/project-settings.js";
 
 /** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKUserMessage} SDKUserMessage */
 
@@ -57,26 +53,60 @@ const onboardingText = () =>
   "interview to the product-owner. Every write is human-gated. When it finishes, " +
   "tell the user to START A NEW SESSION so the results load.";
 
-/** Push the session's kickoff turn: the sync hold when its file is there, and the onboarding
- * kickoff on the first boot of an existing-Claude project. Nothing when neither applies.
+/** @param {string} text @returns {SDKUserMessage} */
+const userTurn = (text) => ({
+  type: "user",
+  parent_tool_use_id: null,
+  message: { role: "user", content: [{ type: "text", text }] },
+});
+
+/** The setup deps: the project folder and its onboarded flag (read and flipped in that folder's
+ * settings; config.js getOnboarded/markOnboarded are the same calls on PROJECT_DIR).
+ * @typedef {{ projectDir?: string, onboarded?: () => boolean, mark?: () => void }} SetupDeps */
+
+/** Project folders whose setup this server process started: the flag write is best-effort, so a
+ * failed write still starts the setup only once per process. @type {Set<string>} */
+const started = new Set();
+
+/** The project's setup was already started: in this process, or marked onboarded on disk.
+ * @param {SetupDeps} [deps] tests @returns {boolean} */
+export function setupStarted(deps = {}) {
+  const { projectDir = PROJECT_DIR } = deps;
+  const { onboarded = () => readProjectSettings(projectDir).onboarded } = deps;
+  return started.has(projectDir) || Boolean(onboarded());
+}
+
+/** The one rule for "this project needs setup": its setup not started (setupStarted), and it
+ * already has a Claude life (a CLAUDE.md or a .claude folder). /api/state and `start_setup` both
+ * ask it. @param {SetupDeps} [deps] tests @returns {boolean} */
+export function needsSetup(deps = {}) {
+  const { projectDir = PROJECT_DIR } = deps;
+  return (
+    !setupStarted(deps) &&
+    (existsSync(path.join(projectDir, "CLAUDE.md")) || existsSync(path.join(projectDir, ".claude")))
+  );
+}
+
+/** Start the setup (the owner's `start_setup` click): push the onboarding turn once. False when
+ * the project does not need setup, so a second click, or a second page, starts nothing.
+ * @param {(msg: SDKUserMessage) => void} push @param {SetupDeps} [deps] tests @returns {boolean} */
+export function startSetup(push, deps = {}) {
+  const { projectDir = PROJECT_DIR } = deps;
+  const { mark = () => writeProjectSettings(projectDir, { onboarded: true }) } = deps;
+  if (!needsSetup(deps)) return false;
+  // One-shot: marked BEFORE the run can succeed, so the turn names a concrete file as well as the
+  // skill — a model that cannot resolve the skill would otherwise skip onboarding permanently.
+  started.add(projectDir);
+  mark();
+  push(userTurn(onboardingText()));
+  return true;
+}
+
+/** Push the session's kickoff turn when the sync hold file is there; nothing otherwise. A project
+ * that needs setup is not started here: the page offers it (needsSetup, startSetup).
  * @param {(msg: SDKUserMessage) => void} push
- * @param {{ projectDir?: string, onboarded?: () => boolean, mark?: () => void }} [deps] tests */
-export function maybeKickoffOnboarding(push, deps = {}) {
-  const { projectDir = PROJECT_DIR, onboarded = getOnboarded, mark = markOnboarded } = deps;
-  const hold = syncHoldKickoff(projectDir);
-  const onboard =
-    !onboarded() &&
-    (existsSync(path.join(projectDir, "CLAUDE.md")) ||
-      existsSync(path.join(projectDir, ".claude")));
-  // One-shot: this fires BEFORE the run can succeed, so the kickoff names a concrete file as
-  // well as the skill — a model that cannot resolve the skill would otherwise skip onboarding
-  // permanently, with nothing to retry it.
-  if (onboard) mark();
-  const text = [hold, onboard ? onboardingText() : null].filter(Boolean).join("\n\n");
-  if (!text) return;
-  push({
-    type: "user",
-    parent_tool_use_id: null,
-    message: { role: "user", content: [{ type: "text", text }] },
-  });
+ * @param {{ projectDir?: string }} [deps] tests */
+export function maybeKickoffSyncHold(push, deps = {}) {
+  const hold = syncHoldKickoff(deps.projectDir ?? PROJECT_DIR);
+  if (hold) push(userTurn(hold));
 }

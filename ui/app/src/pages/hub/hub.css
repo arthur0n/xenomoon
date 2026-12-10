@@ -334,6 +334,25 @@ a {
   color: var(--amber);
 }
 
+/* The domain of a "Needs you" row (that group mixes domains). */
+.row-domain {
+  padding: 0 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 0.75rem;
+  color: var(--text-2);
+}
+
+/* What a working project does now: one quiet line. */
+.row-activity {
+  margin: 0.2rem 0 0;
+  overflow: hidden;
+  font-size: 0.8rem;
+  color: var(--text-3);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .row-waiting {
   max-width: 65ch;
   margin: 0.55rem 0 0;

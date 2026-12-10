@@ -5,7 +5,7 @@
 process.env.XENOMOON_DOMAIN ??= "webapp";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-const { runWithRetry, lastTextLine } = await import("./stream.js");
+const { runWithRetry, lastTextLine, activityLine } = await import("./stream.js");
 const { createChatWindow } = await import("./chat-window.js");
 
 /** @typedef {import("./stream.js").SDKMessage} SDKMessage */
@@ -104,10 +104,64 @@ test("lastTextLine: last non-empty trimmed line across text items, cut at 200", 
   assert.equal(lastTextLine(assistant([])), null);
 });
 
+test("the 200 cut never leaves half an emoji at the end of lastLine or activity", () => {
+  const line = `${"a".repeat(199)}\u{1F600} after`; // the emoji's high half is unit 200
+  const msg = assistant([line]);
+  assert.equal(lastTextLine(msg), "a".repeat(199));
+  assert.equal(activityLine(msg), "a".repeat(199));
+});
+
 test("assistant with text sets lastLine; one without text keeps it but bumps activitySeq", async () => {
   const { act, seqs } = await run([assistant(["hello\nworld  "]), assistant([], true)]);
   assert.equal(act.lastLine, "world");
   assert.ok(act.activitySeq > (seqs[1] ?? Infinity), "text-less assistant message still bumps");
+});
+
+/** An assistant message from ordered blocks: a string is a text item, an object a tool call.
+ * @param {(string | { name: string, input: Record<string, unknown> })[]} blocks @returns {SDKMessage} */
+function blocks(blocks) {
+  const content = blocks.map((b, i) =>
+    typeof b === "string" ? { type: "text", text: b } : { type: "tool_use", id: `t${i}`, ...b },
+  );
+  return /** @type {SDKMessage} */ (
+    /** @type {unknown} */ ({ type: "assistant", message: { content }, parent_tool_use_id: null })
+  );
+}
+
+test("a tool-only message after prose: activity is the tool line, lastLine stays the prose", async () => {
+  const { act } = await run([
+    blocks(["Looking at the file."]),
+    blocks([{ name: "Edit", input: { file_path: "/abs/path/x.js", old_string: "a" } }]),
+  ]);
+  assert.equal(act.activity, "Edit /abs/path/x.js");
+  assert.equal(act.lastLine, "Looking at the file.");
+});
+
+test("later prose replaces the tool line as the activity", async () => {
+  const { act } = await run([
+    blocks([{ name: "Bash", input: { command: "npm test" } }]),
+    blocks(["All green.\n"]),
+  ]);
+  assert.equal(act.activity, "All green.");
+});
+
+test("one message with text and tools ends on its last block, in order", async () => {
+  const { act } = await run([
+    blocks(["first", { name: "Read", input: { file_path: "/a.js" } }, "then this"]),
+  ]);
+  assert.equal(act.activity, "then this");
+  const { act: act2 } = await run([
+    blocks(["prose", { name: "Read", input: { file_path: "/a.js" } }, { name: "Grep", input: {} }]),
+  ]);
+  assert.equal(act2.activity, "Grep", "a tool without a target is its name alone");
+});
+
+test("the activity line is cut to 200 characters, a tool line and a text line alike", async () => {
+  const long = "y".repeat(300);
+  const { act } = await run([blocks([{ name: "Bash", input: { command: long } }])]);
+  assert.equal(act.activity, `Bash ${long}`.slice(0, 200));
+  const { act: act2 } = await run([blocks([long])]);
+  assert.equal(act2.activity, long.slice(0, 200));
 });
 
 test("result bumps activitySeq", async () => {

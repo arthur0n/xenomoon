@@ -2,7 +2,7 @@
 // string, failures leave "" without rejecting, and a later load after a failure tries again.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { makeProjectInfo, selectProject } from "./project-info.js";
+import { makeProjectInfo, selectFolders, selectNeedsSetup, selectProject } from "./project-info.js";
 
 /** A fake fetch that records its calls and answers from `answers` in order (last one repeats).
  * @param {(() => Promise<{ ok: boolean, json: () => Promise<unknown> }>)[]} answers */
@@ -153,4 +153,96 @@ void test("reloads during a running fetch queue exactly one more fetch", async (
   await second;
   assert.equal(n, 2);
   assert.equal(info.getDir(), "/p2");
+});
+
+void test("the install folder is kept next to the project folder as the shortenPath folders", async () => {
+  const info = makeProjectInfo({
+    fetch: fakeFetch([answer({ dir: "/p", installDir: "/opt/xm" })]).fetch,
+  });
+  assert.deepEqual(info.getFolders(), {});
+  await info.load();
+  assert.deepEqual(info.getFolders(), { project: "/p", install: "/opt/xm" });
+  assert.equal(info.getFolders(), selectFolders(info.api.getState()));
+});
+
+void test("a reload with the same folders keeps the same folders object; a changed folder replaces it", async () => {
+  const f = fakeFetch([
+    answer({ dir: "/p", installDir: "/opt/xm", name: "a" }),
+    answer({ dir: "/p", installDir: "/opt/xm", name: "b" }),
+    answer({ dir: "/p", installDir: "/opt/other" }),
+  ]);
+  const info = makeProjectInfo({ fetch: f.fetch });
+  await info.load();
+  const first = info.getFolders();
+  await info.reload();
+  assert.equal(info.api.getState().project?.name, "b");
+  assert.equal(info.getFolders(), first);
+  await info.reload();
+  assert.notEqual(info.getFolders(), first);
+  assert.deepEqual(info.getFolders(), { project: "/p", install: "/opt/other" });
+});
+
+void test("needsSetup is kept from /api/state; setupStarted clears it until the next answer", async () => {
+  const f = fakeFetch([
+    answer({ dir: "/p", needsSetup: true }),
+    answer({ dir: "/p", needsSetup: true }),
+  ]);
+  const info = makeProjectInfo({ fetch: f.fetch });
+  const needs = () => selectNeedsSetup(info.api.getState());
+  assert.equal(needs(), false, "nothing before an answer");
+  info.setupStarted();
+  assert.equal(info.api.getState().project, null, "no answer yet: nothing to clear");
+  await info.load();
+  assert.equal(needs(), true);
+  info.setupStarted();
+  assert.equal(needs(), false);
+  assert.equal(info.getDir(), "/p", "the rest of the answer stays");
+  await info.reload();
+  assert.equal(needs(), true, "the next answer is kept as served");
+});
+
+/** A fetch whose answers are released by hand, in any order; `release[i](body)` answers request i. */
+function heldFetch() {
+  /** @type {((body: unknown) => void)[]} */
+  const release = [];
+  /** @param {string} _url */
+  const fetch = (_url) =>
+    new Promise((resolve) => {
+      release.push((body) => {
+        resolve({ ok: true, json: () => Promise.resolve(body) });
+      });
+    });
+  return { fetch, release };
+}
+
+void test("an answer to a request sent before setupStarted does not bring needsSetup back", async () => {
+  const h = heldFetch();
+  const info = makeProjectInfo({ fetch: h.fetch });
+  const needs = () => selectNeedsSetup(info.api.getState());
+  const pending = info.load();
+  info.setupStarted(); // before the very first answer
+  h.release[0]?.({ dir: "/p", needsSetup: true, name: "late" });
+  await pending;
+  assert.equal(needs(), false, "a late answer sent before the start is not taken as needsSetup");
+  assert.equal(info.api.getState().project?.name, "late", "the rest of the late answer is kept");
+  const after = info.reload();
+  h.release[1]?.({ dir: "/p", needsSetup: true });
+  await after;
+  assert.equal(needs(), true, "an answer to a request sent after the start is kept as served");
+});
+
+void test("a reload sent before setupStarted and answered after it keeps needsSetup false", async () => {
+  const h = heldFetch();
+  const info = makeProjectInfo({ fetch: h.fetch });
+  const needs = () => selectNeedsSetup(info.api.getState());
+  const first = info.load();
+  h.release[0]?.({ dir: "/p", needsSetup: true });
+  await first;
+  assert.equal(needs(), true);
+  const stale = info.reload();
+  info.setupStarted();
+  assert.equal(needs(), false);
+  h.release[1]?.({ dir: "/p", needsSetup: true });
+  await stale;
+  assert.equal(needs(), false);
 });

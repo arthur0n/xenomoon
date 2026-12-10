@@ -31,8 +31,8 @@ export const RETRY_MAX_MS = 15000;
  * status probe of up to 1.5 s (status.js:81) plus a script of up to 20 s (lifecycle.js:26,35). */
 export const POST_TIMEOUT_MS = 45000;
 
-/** @type {Timers} */
-const defaultTimers = {
+/** The real clock; a test passes its own. @type {Timers} */
+export const defaultTimers = {
   set: (fn, ms) => setTimeout(fn, ms),
   clear: (handle) => {
     clearTimeout(/** @type {number} */ (handle));

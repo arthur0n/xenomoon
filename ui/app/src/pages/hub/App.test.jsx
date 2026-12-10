@@ -1,10 +1,13 @@
-// The hub page on screen: rows land in their group; a row that crashes shows the guard's message
+// The hub page on screen: one group per section of rows.js in its order; a "Needs you" row shows its
+// domain, a working row its activity line; a row that crashes shows the guard's message
 // while the other rows stay; a crash outside the rows shows the whole-page message (HubPage, as main.jsx mounts it).
 import { cleanup, mount } from "../../core/test-dom.js";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { StrictMode } from "react";
+import { StrictMode, act } from "react";
 import App, { HubPage } from "./App.jsx";
+import ProjectRow from "./ProjectRow.jsx";
+import { IDLE, makeRowOps } from "./row-ops.js";
 
 afterEach(cleanup);
 
@@ -29,29 +32,100 @@ function fakeApi(rows) {
   };
 }
 
-/** @param {string} id @param {string} name @param {Record<string, unknown>} status */
-const onRow = (id, name, status) => ({ id, name, state: "on", port: 4100, status, stale: false });
+/** @param {string} id @param {string} name @param {Record<string, unknown>} status @param {string} [domain] */
+const onRow = (id, name, status, domain) => ({
+  id,
+  name,
+  state: "on",
+  port: 4100,
+  status,
+  stale: false,
+  ...(domain === undefined ? {} : { domain }),
+});
 
-/** Names shown in one group, in order. @param {HTMLElement} c @param {string} group */
-const namesIn = (c, group) =>
-  [...c.querySelectorAll(`.${group} .row-name`)].map((n) => n.textContent ?? "");
+/** Names shown in one group (its rows.js section key), in order. @param {HTMLElement} c @param {string} key */
+const namesIn = (c, key) =>
+  [...c.querySelectorAll(`[data-section="${key}"] .row-name`)].map((n) => n.textContent ?? "");
+
+/** The groups on the page as "key: title", in order. @param {HTMLElement} c */
+const groupsOf = (c) =>
+  [...c.querySelectorAll("section.group")].map(
+    (g) =>
+      `${g.getAttribute("data-section")}: ${g.querySelector(".group-title")?.firstChild?.textContent?.trim()}`,
+  );
+
+/** One ProjectRow alone, for `screen`. @param {import("./rows.js").RowScreen} screen */
+const mountRow = (screen) => {
+  const row = /** @type {import("./rows.js").HubViewRow} */ (
+    /** @type {unknown} */ (onRow("a", "alpha", {}))
+  );
+  const item = { row, screen, actions: { start: false, stop: false, open: false }, address: null };
+  return mount(
+    <ProjectRow item={item} api={fakeApi([])} op={IDLE} stale={false} run={() => true} />,
+  ).container;
+};
 
 /** @param {import("node:test").TestContext} t */
 const quietConsole = (t) => t.mock.method(console, "error", () => {});
 
 void test("a running row and a row that needs you land in their own groups", () => {
   const api = fakeApi([
-    onRow("a", "alpha", { state: "working" }),
-    onRow("b", "beta", { state: "waiting", lastLine: "Pick one" }),
+    onRow("a", "alpha", { state: "working" }, "web"),
+    onRow("b", "beta", { state: "waiting", lastLine: "Pick one" }, "web"),
   ]);
   const { container } = mount(
     <StrictMode>
       <App api={api} />
     </StrictMode>,
   );
-  assert.deepEqual(namesIn(container, "g-needs"), ["beta"]);
-  assert.deepEqual(namesIn(container, "g-rest"), ["alpha"]);
+  assert.deepEqual(namesIn(container, "needs-you"), ["beta"]);
+  assert.deepEqual(namesIn(container, "domain:web"), ["alpha"]);
+  assert.equal(
+    container.querySelector(".g-needs [data-row='b']") !== null,
+    true,
+    "needs you as cards",
+  );
   assert.equal(container.querySelector(".part-guard") === null, true, "no guard message");
+});
+
+void test("the groups stand in section order with their titles", () => {
+  const api = fakeApi([
+    onRow("n", "none", { state: "idle" }),
+    onRow("w", "web-1", { state: "idle" }, "webapp"),
+    onRow("e", "expo-1", { state: "idle" }, "expoapp"),
+    onRow("q", "asks", { state: "waiting", lastLine: "?" }, "webapp"),
+  ]);
+  const { container } = mount(<App api={api} />);
+  assert.deepEqual(groupsOf(container), [
+    "needs-you: Needs you",
+    "domain:expoapp: expoapp",
+    "domain:webapp: webapp",
+    "no-domain: No domain",
+  ]);
+  assert.deepEqual(namesIn(container, "domain:webapp"), ["web-1"]);
+});
+
+void test("one domain and nothing waiting: one group titled with the domain", () => {
+  const api = fakeApi([onRow("a", "alpha", { state: "idle" }, "webapp")]);
+  const { container } = mount(<App api={api} />);
+  assert.deepEqual(groupsOf(container), ["domain:webapp: webapp"]);
+});
+
+void test("a needs-you row shows its domain label, and none when it has no domain", () => {
+  const screen = { state: /** @type {const} */ ("needs-you"), label: "Needs you", waiting: "" };
+  const withDomain = mountRow({ ...screen, domain: "webapp" });
+  assert.equal(withDomain.querySelector(".row-meta .row-domain")?.textContent, "webapp");
+  cleanup();
+  const without = mountRow({ ...screen, domain: "" });
+  assert.equal(without.querySelector(".row-domain") === null, true, "no empty label");
+});
+
+void test("a working row shows its activity in one line; an idle row none", () => {
+  const working = mountRow({ state: "working", label: "Working", activity: "Read src/a.js" });
+  assert.equal(working.querySelector(".row-meta + .row-activity")?.textContent, "Read src/a.js");
+  cleanup();
+  const idle = mountRow({ state: "idle", label: "Idle" });
+  assert.equal(idle.querySelector(".row-activity") === null, true, "no activity line");
 });
 
 void test("a row that throws while rendering shows its message; the other row stays", (t) => {
@@ -69,7 +143,7 @@ void test("a row that throws while rendering shows its message; the other row st
   const titles = [...container.querySelectorAll(".part-guard-title")].map((n) => n.textContent);
   assert.deepEqual(titles, ["The beta row stopped working."]);
   assert.equal(container.querySelector(".part-guard")?.tagName, "LI", "the message is a list item");
-  assert.deepEqual(namesIn(container, "g-rest"), ["alpha"]);
+  assert.deepEqual(namesIn(container, "no-domain"), ["alpha"]);
   assert.equal(container.querySelector(".part-guard-page") === null, true, "the page still stands");
 });
 
@@ -85,7 +159,7 @@ void test("a row whose name is no text shows its own message; the healthy row an
       <HubPage api={api} />
     </StrictMode>,
   );
-  assert.deepEqual(namesIn(container, "g-rest"), ["alpha"]);
+  assert.deepEqual(namesIn(container, "no-domain"), ["alpha"]);
   const titles = [...container.querySelectorAll(".part-guard-title")].map((n) => n.textContent);
   assert.deepEqual(titles, ["The project row stopped working."]);
   assert.equal(container.querySelector(".part-guard-page") === null, true, "no page message");
@@ -118,4 +192,102 @@ void test("a crash outside the rows shows the whole-page message", (t) => {
     true,
     "the page is replaced by the message",
   );
+});
+
+/** A hub client whose snapshots the test pushes with `push`; it counts start requests.
+ * @param {Record<string, unknown>[]} rows */
+function liveApi(rows) {
+  /** @type {(s: import("./hub-api.js").HubSnapshot) => void} */
+  let listener = () => {};
+  const count = { starts: 0 };
+  const api = /** @type {HubApi} */ ({
+    subscribe: (l) => {
+      listener = l;
+      return () => {};
+    },
+    startRow: () => {
+      count.starts += 1;
+      return Promise.resolve({ ok: true });
+    },
+    stopRow: () => Promise.resolve({ ok: true }),
+  });
+  /** @param {"live" | "reconnecting"} connection @param {Record<string, unknown>[]} [now] */
+  const push = (connection, now = rows) => {
+    act(() => {
+      listener({
+        rows: /** @type {import("./hub-api.js").HubPageRow[]} */ (/** @type {unknown} */ (now)),
+        errors: [],
+        connection,
+      });
+    });
+  };
+  return { api, push, count };
+}
+
+/** @param {HTMLElement} c @param {string} kind */
+const buttonOf = (c, kind) =>
+  /** @type {HTMLButtonElement | null} */ (c.querySelector(`[data-control="${kind}"]`));
+
+const offRow = { ...onRow("a", "alpha", {}), state: "off", port: 4200 };
+
+void test("reconnecting blocks Start and Stop (a click sends nothing) but not Open; live frees them", () => {
+  const { api, push, count } = liveApi([offRow, onRow("b", "beta", { state: "idle" })]);
+  const { container } = mount(<App api={api} />);
+  push("reconnecting");
+  const start = buttonOf(container, "start");
+  assert.deepEqual(
+    [
+      start?.getAttribute("aria-disabled"),
+      buttonOf(container, "stop")?.getAttribute("aria-disabled"),
+    ],
+    ["true", "true"],
+  );
+  assert.equal(buttonOf(container, "open")?.getAttribute("aria-disabled"), null, "open stays");
+  act(() => start?.click());
+  assert.equal(count.starts, 0, "no request while reconnecting");
+  push("live");
+  assert.equal(buttonOf(container, "start")?.getAttribute("aria-disabled"), null);
+  act(() => buttonOf(container, "start")?.click());
+  assert.equal(count.starts, 1);
+});
+
+/** Mounts App on one off row with a hand clock, clicks Start and lets the accepted answer land.
+ * @param {unknown[]} cleared */
+async function startedRow(cleared) {
+  const timers = { set: () => 7, clear: (/** @type {unknown} */ h) => void cleared.push(h) };
+  const { api, push } = liveApi([offRow]);
+  const mounted = mount(<App api={api} rowOps={makeRowOps({ timers })} />);
+  push("live");
+  await act(async () => {
+    buttonOf(mounted.container, "start")?.click();
+    await new Promise((r) => setTimeout(r, 0));
+  });
+  return { ...mounted, push };
+}
+
+void test("an accepted start shows Starting… until the feed shows the row on, then Stop is free", async () => {
+  /** @type {unknown[]} */
+  const cleared = [];
+  const { container, push } = await startedRow(cleared);
+  assert.equal(buttonOf(container, "start")?.textContent, "Starting…", "busy after the answer");
+  push("live", [offRow]);
+  assert.equal(buttonOf(container, "start")?.getAttribute("aria-busy"), "true", "same state");
+  push("live", [{ ...offRow, state: "on" }]);
+  assert.deepEqual(
+    [
+      buttonOf(container, "start"),
+      buttonOf(container, "stop")?.getAttribute("aria-disabled"),
+      cleared,
+    ],
+    [null, null, [7]],
+  );
+});
+
+void test("unmounting the page clears a waiting start's settle timer", async () => {
+  /** @type {unknown[]} */
+  const cleared = [];
+  const { unmount } = await startedRow(cleared);
+  assert.deepEqual(cleared, [], "still waiting");
+  unmount();
+  assert.deepEqual(cleared, [7]);
 });

@@ -25,7 +25,7 @@ function fakes() {
   const unsubWaiters = [];
   return {
     payload: () => ({ ...current }),
-    /** @param {Partial<typeof current>} patch */
+    /** @param {Partial<typeof current> & { activity?: string }} patch */
     set(patch) {
       current = { ...current, ...patch };
     },
@@ -206,6 +206,24 @@ test("stream: a lastLine change is a change for a connection without Origin", as
   f.notify();
   await c.waitFor(2);
   assert.equal(c.events[1]?.lastLine, "next line");
+});
+
+test("stream: an activity-only change sends one event; a notification with nothing changed sends none", async (t) => {
+  const f = fakes();
+  const s = await startServer(t, f);
+  const c = await connect(s.port);
+  await c.waitFor(1);
+  f.set({ activity: "Read a.js" });
+  f.notify();
+  await c.waitFor(2);
+  f.notify(); // the same payload again
+  // Positive marker: the next real change must be the very next event.
+  f.set({ sessions: 2 });
+  f.notify();
+  await c.waitFor(3);
+  assert.equal(c.events.length, 3);
+  assert.equal(c.events[1]?.activity, "Read a.js");
+  assert.equal(c.events[2]?.sessions, 2);
 });
 
 test("stream: a request with any Origin never receives lastLine and gets no CORS header", async (t) => {

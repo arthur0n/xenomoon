@@ -3,7 +3,7 @@
 // at their chat card. A settled approval drops out of the list, as `settle` removes the old mini.
 import AgentChip from "../../components/AgentChip.jsx";
 import { useStore } from "../../core/store.js";
-import { useProjectDir } from "../../core/project-info.js";
+import { usePathFolders } from "../../core/project-info.js";
 import { pendingApprovals } from "./approval-actions.js";
 import { miniText, permissionView } from "./card-rules.js";
 import { PermissionParts } from "./PermissionCard.jsx";
@@ -24,9 +24,9 @@ function Chip({ agent }) {
 
 /** @param {{ approval: Approval, send: Send }} props */
 function PermissionMini({ approval, send }) {
-  const projectDir = useProjectDir();
+  const folders = usePathFolders();
   const toolName = approval.toolName ?? "";
-  const { cmd, kind } = permissionView(toolName, approval.toolInput, projectDir);
+  const { cmd, kind } = permissionView(toolName, approval.toolInput, folders);
   return (
     <div className="approval-mini">
       <div className="approval-mini-row">

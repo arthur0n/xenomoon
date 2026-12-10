@@ -5,7 +5,7 @@
 process.env.XENOMOON_DOMAIN ??= "webapp";
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
-import { rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 // A project dir that does not exist, so the task store reads an empty board and never writes
@@ -13,7 +13,9 @@ import path from "node:path";
 const NO_PROJECT = path.join(os.tmpdir(), `xenomoon-no-project-${process.pid}-${Date.now()}`);
 process.env.GAME_DIR = NO_PROJECT;
 const { handleClientMessage } = await import("./session-client-messages.js");
+const { needsSetup } = await import("./first-boot.js");
 const { createChatWindow } = await import("./chat-window.js");
+const { trackSession, untrackSession } = await import("./registry.js");
 
 /** @typedef {import("./session-client-messages.js").PendingHolder} PendingHolder */
 /** @typedef {import("./session.js").SessionState} SessionState */
@@ -292,4 +294,72 @@ test("answerTurn tells the orchestrator a setup answer's outcome, and no other t
   assert.match(turnText({ preset: "go-live", note: "Recorded: y." }), /Setup: Recorded: y\./);
   assert.doesNotMatch(turnText({ preset: "way" }), /Setup:/);
   assert.doesNotMatch(turnText({ note: "Not recorded: x." }), /Setup:/);
+});
+
+// Runs before the start test below: the setup of this process's project starts only once.
+test("start_setup on an ended session (closed inbox) marks nothing, pushes nothing and tells no page", () => {
+  mkdirSync(NO_PROJECT, { recursive: true });
+  writeFileSync(path.join(NO_PROJECT, "CLAUDE.md"), "# p\n");
+  const page = mock.fn();
+  const tracked = /** @type {import("./connection.js").LiveSession} */ (
+    /** @type {unknown} */ ({ send: page })
+  );
+  trackSession(tracked);
+  try {
+    const { deps } = makeDeps();
+    const ended = { ...deps, inbox: { push: deps.inbox.push, closed: true } };
+    handleClientMessage(Buffer.from(JSON.stringify({ type: "start_setup" })), ended);
+    assert.equal(deps.inbox.push.mock.callCount(), 0);
+    assert.equal(needsSetup(), true);
+    assert.equal(existsSync(path.join(NO_PROJECT, ".xenomoon", "settings.json")), false);
+    assert.equal(page.mock.callCount(), 0);
+    assert.equal(deps.send.mock.callCount(), 0);
+  } finally {
+    untrackSession(tracked);
+    rmSync(NO_PROJECT, { recursive: true, force: true });
+  }
+});
+
+test("start_setup injects the onboarding turn into the sending session once, and every connected page is told setup_started", () => {
+  mkdirSync(NO_PROJECT, { recursive: true });
+  writeFileSync(path.join(NO_PROJECT, "CLAUDE.md"), "# p\n");
+  // Two connected pages of this project (the registry's tracked sessions), as their send sees it.
+  const pages = [mock.fn(), mock.fn()];
+  const tracked = pages.map(
+    (send) =>
+      /** @type {import("./connection.js").LiveSession} */ (/** @type {unknown} */ ({ send })),
+  );
+  for (const ls of tracked) trackSession(ls);
+  try {
+    const { deps } = makeDeps();
+    const other = makeDeps().deps;
+    handleClientMessage(Buffer.from(JSON.stringify({ type: "start_setup" })), deps);
+    assert.equal(deps.inbox.push.mock.callCount(), 1);
+    /** @type {unknown} */
+    const pushed = deps.inbox.push.mock.calls[0]?.arguments[0];
+    const turn = /** @type {{ message: { content: Array<{ text: string }> } }} */ (pushed);
+    assert.match(turn.message.content[0]?.text ?? "", /^\[First boot\]/);
+    for (const send of pages) {
+      assert.deepEqual(
+        send.mock.calls.map((c) => /** @type {unknown} */ (c.arguments[0])),
+        [{ type: "setup_started" }],
+      );
+    }
+    // A second click, on this page or another, starts nothing and tells no page again.
+    handleClientMessage(Buffer.from(JSON.stringify({ type: "start_setup" })), deps);
+    handleClientMessage(Buffer.from(JSON.stringify({ type: "start_setup" })), other);
+    assert.equal(deps.inbox.push.mock.callCount(), 1);
+    assert.equal(other.inbox.push.mock.callCount(), 0);
+    for (const send of pages) assert.equal(send.mock.callCount(), 1);
+    // ...but each requester alone is answered, so its button does not stay disabled.
+    for (const d of [deps, other]) {
+      assert.deepEqual(
+        d.send.mock.calls.map((c) => /** @type {unknown} */ (c.arguments[0])),
+        [{ type: "setup_started" }],
+      );
+    }
+  } finally {
+    for (const ls of tracked) untrackSession(ls);
+    rmSync(NO_PROJECT, { recursive: true, force: true });
+  }
 });

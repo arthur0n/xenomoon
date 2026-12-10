@@ -1,22 +1,50 @@
 // The running request (start, stop or open) and the last refusal of each row, keyed by row id and
 // kept outside the row component: a row that moves to the other group (and is remounted) stays busy and keeps its message,
 // a second request for a row never starts while one runs, and the result for a row that has left the
-// list is dropped. No React; App.jsx reads it through useSyncExternalStore.
+// list is dropped. An accepted start or stop keeps the row busy until the feed shows the row in
+// another state than the one it had when the request was sent, or SETTLE_MS after the answer: the
+// server answers before its watcher refreshes the feed, so without this the row shows its old
+// buttons for a moment. While the page is reconnecting the start and stop buttons are blocked
+// (blockedOf). No React; App.jsx reads it through useSyncExternalStore.
+
+import { defaultTimers } from "./hub-api.js";
 
 /** @typedef {"start" | "stop" | "open"} Busy */
 /** @typedef {{ reason: string }} Problem */
 /** @typedef {{ busy: Busy | null, problem: Problem | null }} RowOp */
 /** @typedef {{ ok: true } | { ok: false, reason: string }} OpResult */
+/** @typedef {import("./hub-api.js").Timers} Timers */
+/** @typedef {{ timers?: Timers, settleMs?: number }} RowOpsDeps */
+
+/** The longest an accepted start or stop waits for the feed to show the row's new state. */
+export const SETTLE_MS = 6000;
 
 /** @type {RowOp} */
 export const IDLE = Object.freeze({ busy: null, problem: null });
 
-export function makeRowOps() {
+/** Whether a row's `kind` button is blocked: while any request of the row runs, and for start and
+ * stop while the page is reconnecting. Open is not: it only opens the project's own address in a tab
+ * (open-project.js) and never talks to the hub.
+ * @param {Busy | null} busy @param {Busy} kind @param {boolean} stale */
+export function blockedOf(busy, kind, stale) {
+  return busy !== null || (stale && kind !== "open");
+}
+
+/** @param {RowOpsDeps} [deps] */
+export function makeRowOps(deps = {}) {
+  const timers = deps.timers ?? defaultTimers;
+  const settleMs = deps.settleMs ?? SETTLE_MS;
   /** Replaced, never mutated, on every change, so it is a valid store snapshot.
    * @type {ReadonlyMap<string, RowOp>} */
   let ops = new Map();
   /** The ids of the rows on the page, or null before the first list. @type {Set<string> | null} */
   let present = null;
+  /** The last state the feed showed for each row. @type {Map<string, string>} */
+  const states = new Map();
+  /** Each accepted-or-running start/stop waiting for its row's new state: the state when it was
+   * sent, whether the feed already showed another, and the settle timer once answered.
+   * @type {Map<string, { from: string | undefined, moved: boolean, timer: unknown }>} */
+  const waits = new Map();
   /** @type {Set<() => void>} */
   const listeners = new Set();
 
@@ -36,15 +64,38 @@ export function makeRowOps() {
     };
   };
 
-  /** The rows now on the page: the refusals of the others are forgotten (a running request is kept
-   * until it ends, so a row that comes back meanwhile is still busy).
-   * @param {Iterable<string>} ids */
-  const keep = (ids) => {
+  /** Ends a start/stop wait: its timer is cleared. @param {string} id */
+  const endWait = (id) => {
+    const w = waits.get(id);
+    if (w?.timer !== null && w?.timer !== undefined) timers.clear(w.timer);
+    waits.delete(id);
+  };
+
+  /** The rows now on the page, with their states: the refusals of the others are forgotten (a
+   * running request is kept until it ends, so a row that comes back meanwhile is still busy); an
+   * answered start/stop whose row left, or now shows another state, ends.
+   * @param {Iterable<string>} ids @param {ReadonlyMap<string, string>} [now] each row's state */
+  const keep = (ids, now) => {
     present = new Set(ids);
-    const gone = [...ops].filter(([id, op]) => !present?.has(id) && op.busy === null);
-    if (gone.length)
+    for (const [id, state] of now ?? []) states.set(id, state);
+    for (const id of [...states.keys()]) if (!present.has(id)) states.delete(id);
+    /** @type {string[]} */
+    const settled = [];
+    for (const [id, w] of waits) {
+      const gone = !present.has(id);
+      if (!gone && (!now || !now.has(id) || now.get(id) === w.from)) continue;
+      if (w.timer !== null) settled.push(id);
+      else if (!gone) w.moved = true;
+    }
+    for (const id of settled) endWait(id);
+    const drop = [...ops].filter(
+      ([id, op]) => !present?.has(id) && (op.busy === null || settled.includes(id)),
+    );
+    const idle = settled.filter((id) => present?.has(id));
+    if (drop.length || idle.length)
       update((m) => {
-        for (const [id] of gone) m.delete(id);
+        for (const [id] of drop) m.delete(id);
+        for (const id of idle) m.set(id, { busy: null, problem: m.get(id)?.problem ?? null });
       });
   };
 
@@ -56,12 +107,25 @@ export function makeRowOps() {
     const was = ops.get(id) ?? IDLE;
     if (was.busy !== null) return false;
     update((m) => m.set(id, { busy: kind, problem: was.problem }));
+    if (kind !== "open") waits.set(id, { from: states.get(id), moved: false, timer: null });
     /** @param {OpResult} res */
     const done = (res) => {
+      const wait = waits.get(id);
       if (present && !present.has(id)) {
+        endWait(id);
         update((m) => m.delete(id));
         return;
       }
+      if (res.ok && wait && !wait.moved) {
+        // Accepted: busy until the feed shows another state (keep) or settleMs pass.
+        wait.timer = timers.set(() => {
+          waits.delete(id);
+          update((m) => m.set(id, { busy: null, problem: m.get(id)?.problem ?? null }));
+        }, settleMs);
+        update((m) => m.set(id, { busy: kind, problem: null }));
+        return;
+      }
+      endWait(id);
       const problem = !res.ok ? { reason: res.reason } : kind === "open" ? was.problem : null;
       update((m) => m.set(id, { busy: null, problem }));
     };
@@ -83,6 +147,10 @@ export function makeRowOps() {
     subscribe,
     keep,
     run,
+    /** Clears every settle timer (the page unmounts). */
+    dispose: () => {
+      for (const id of [...waits.keys()]) endWait(id);
+    },
     /** @returns {ReadonlyMap<string, RowOp>} */
     snapshot: () => ops,
   };

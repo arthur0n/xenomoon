@@ -29,15 +29,20 @@ restoreWidths(browserStorage, (cssVar, px) => {
   document.documentElement.style.setProperty(cssVar, px + "px");
 });
 
+// Each hello after the first is a reconnect: setup may have started meanwhile, so the project state
+// is fetched again (the first one is covered by load() below).
+let hellos = 0;
 const connection = makeConnection({
   store: appStore,
   host: location.host,
   search: location.search,
   WebSocket,
   // A finished turn reloads the project state (agents may have
-  // created files).
+  // created files). Setup started (on this page or another) hides the setup notice.
   onMessage: (msg) => {
     if (msg.type === "event" && msg.message.type === "result") void projectInfo.reload();
+    if (msg.type === "setup_started") projectInfo.setupStarted();
+    if (msg.type === "hello" && hellos++ > 0) void projectInfo.reload();
   },
 });
 connection.start();

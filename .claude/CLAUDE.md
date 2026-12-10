@@ -76,6 +76,8 @@ framework loads into every project session.
   `ui/jsx-test-loader.js`; `src/core/test-dom.js` gives them a browser-like environment and must be their
   first import). Every page part, window and hub row sits in a `PartGuard` (`src/components/PartGuard.jsx`;
   a window in `WindowGuard`), so a crash shows a message in that part only; a new part or window gets its own guard and a crash test.
+  A path is shortened for display only by `shortenPath` (`src/core/paths.js`), when it is drawn: the stored state keeps the full text. A new place
+  that shows a path calls it with the folders from `usePathFolders()` (human judgment, because no check can know that a text is a path).
   One Vite build makes both into the git-ignored `ui/app/dist/`: `npm run hub` runs it before it listens, each project
   server runs it in the background once it listens (`ui/server/core/app-build.js`).
 - `ui/server/core/project-domain.js` gives a project its domain and its two plugin folders;

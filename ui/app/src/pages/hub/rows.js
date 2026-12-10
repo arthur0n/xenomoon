@@ -1,10 +1,12 @@
 // The hub page's list logic, pure: each row's screen state and label, the list order, the buttons
-// a row offers, the address it shows and offers to open, and the tab name it opens in. No React, no DOM.
+// a row offers, the address it shows and offers to open, the tab name it opens in, and the page's
+// groups (needs you, then one per domain; rows by name inside, never by state). No React, no DOM.
 // Rows come from GET /api/hub/status and /api/hub/stream (HubViewRow, ui/server/features/hub/server.js:19-21).
 // Start and stop are offered only when ui/server/features/hub/lifecycle.js would not always refuse them.
 
 import { isPort } from "../../../../lib/port.js";
 import { stuckLabel } from "../../core/format.js";
+import { shortenPath } from "../../core/paths.js";
 
 /** A row as the hub sends it: the HubRow (ui/server/features/hub/rows.js:23-31) plus the probe result
  * (ui/server/features/hub/status.js:9-11: state on|held|off|unbound|unknown, status, reason, conflict)
@@ -17,12 +19,17 @@ import { stuckLabel } from "../../core/format.js";
  * `on-no-status`: the row is on but carries no readable project status (not heard yet).
  * @typedef {"needs-you" | "stuck" | "working" | "idle" | "on-no-status" | "no-stream" | "held" | "unknown" | "unbound" | "off"} ScreenState
  */
-/** `waiting` (the project's lastLine) is present only on "needs-you".
- * @typedef {{ state: ScreenState, label: string, waiting?: string }} RowScreen */
+/** `waiting` (the project's lastLine) and `domain` (the row's domain, "" when it has none) are
+ * present only on "needs-you"; `activity` (the tool in use or last text line, project folder cut
+ * out) only on "working", and only when the server sent one.
+ * @typedef {{ state: ScreenState, label: string, waiting?: string, domain?: string, activity?: string }} RowScreen */
 /** `open`: the project's own page can be opened (exactly when addressOf gives an address).
  * @typedef {{ start: boolean, stop: boolean, open: boolean }} RowActions */
 /** `address`: the project's own page, shown and offered to open, only while its server is on.
  * @typedef {{ row: HubViewRow, screen: RowScreen, actions: RowActions, address: string | null }} RowItem */
+/** One group of the page: "needs-you" (title "Needs you"), `domain:<name>` (title the domain name
+ * as sent) or "no-domain" (title "No domain"). Items stand by name, then id.
+ * @typedef {{ key: string, title: string, items: RowItem[] }} RowSection */
 
 /** @type {Record<ScreenState, string>} */
 export const LABELS = {
@@ -38,21 +45,6 @@ export const LABELS = {
   off: "off",
 };
 
-/** Sort rank per screen state: needs you first, the on rows, the rest, off last.
- * @type {Record<ScreenState, number>} */
-const RANK = {
-  "needs-you": 0,
-  stuck: 1,
-  working: 1,
-  idle: 2,
-  "on-no-status": 3,
-  "no-stream": 4,
-  held: 5,
-  unknown: 6,
-  unbound: 7,
-  off: 8,
-};
-
 /** Screen states of a running server of this project (stop applies). */
 const ON_STATES = new Set(["needs-you", "stuck", "working", "idle", "on-no-status", "no-stream"]);
 
@@ -66,13 +58,19 @@ function stateOf(row) {
   return "on-no-status";
 }
 
-/** The row's screen state and label; the waiting text only for "needs-you".
+/** The row's screen state and label; the waiting text and domain only for "needs-you"; the
+ * activity, project folder cut out (paths.js shortenPath), only for "working" when it was sent.
  * @param {HubViewRow} row @returns {RowScreen} */
 export function screenOf(row) {
   const state = stateOf(row);
   const label = state === "stuck" ? stuckLabel(row.status?.since) : LABELS[state];
   const screen = { state, label };
-  return state === "needs-you" ? { ...screen, waiting: row.status?.lastLine ?? "" } : screen;
+  if (state === "needs-you")
+    return { ...screen, waiting: row.status?.lastLine ?? "", domain: domainOf(row) };
+  const activity = /** @type {unknown} */ (row.status?.activity);
+  if (state === "working" && typeof activity === "string" && activity !== "")
+    return { ...screen, activity: shortenPath(activity, { project: row.status?.path }) };
+  return screen;
 }
 
 /** @param {string} a @param {string} b @returns {number} */
@@ -86,17 +84,15 @@ export function nameOf(row) {
   return typeof name === "string" ? name : "";
 }
 
-/** Rank, then name, then id: two events with the same rows give the same order. Returns a new array.
- * @param {HubViewRow[]} rows @returns {HubViewRow[]} */
-export function sortRows(rows) {
-  return rows
-    .map((row) => ({ row, rank: RANK[stateOf(row)] }))
-    .sort(
-      (a, b) =>
-        a.rank - b.rank || byText(nameOf(a.row), nameOf(b.row)) || byText(a.row.id, b.row.id),
-    )
-    .map(({ row }) => row);
+/** The row's domain when it is non-empty text, else "" (unbound row, or a value hub-api.js did not check).
+ * @param {HubViewRow} row @returns {string} */
+function domainOf(row) {
+  const domain = /** @type {unknown} */ (row.domain);
+  return typeof domain === "string" ? domain : "";
 }
+
+/** Name, then id: a row's place never depends on its state. @param {RowItem} a @param {RowItem} b */
+const byNameThenId = (a, b) => byText(nameOf(a.row), nameOf(b.row)) || byText(a.row.id, b.row.id);
 
 /** The project's own address while its server is on and its port is an integer from 1 to 65535
  * (a number, not a string); null otherwise.
@@ -135,13 +131,34 @@ export function actionsOf(row, rows) {
   return { start: false, stop: false, open };
 }
 
-/** The whole list for the page: sorted, each row with its screen, actions and address.
- * @param {HubViewRow[]} rows @returns {RowItem[]} */
-export function rowItems(rows) {
-  return sortRows(rows).map((row) => ({
-    row,
-    screen: screenOf(row),
-    actions: actionsOf(row, rows),
-    address: addressOf(row),
-  }));
+/** The page's groups, in order: "Needs you" (any domain) when a row needs you, then one group per
+ * domain in alphabetical order, then "No domain" for rows without one. A row is in exactly one
+ * group; inside a group rows stand by name, then id, so a state change never moves a row inside
+ * its domain. Each item carries the row's screen, actions and address.
+ * @param {HubViewRow[]} rows @returns {RowSection[]} */
+export function rowSections(rows) {
+  /** @type {RowItem[]} */
+  const needs = [];
+  /** @type {Map<string, RowItem[]>} */
+  const byDomain = new Map();
+  for (const row of rows) {
+    const item = {
+      row,
+      screen: screenOf(row),
+      actions: actionsOf(row, rows),
+      address: addressOf(row),
+    };
+    const group = item.screen.state === "needs-you" ? needs : (byDomain.get(domainOf(row)) ?? []);
+    group.push(item);
+    if (group !== needs) byDomain.set(domainOf(row), group);
+  }
+  /** @type {RowSection[]} */
+  const sections = [];
+  if (needs.length) sections.push({ key: "needs-you", title: "Needs you", items: needs });
+  for (const domain of [...byDomain.keys()].filter((d) => d !== "").sort(byText))
+    sections.push({ key: `domain:${domain}`, title: domain, items: byDomain.get(domain) ?? [] });
+  const none = byDomain.get("");
+  if (none) sections.push({ key: "no-domain", title: "No domain", items: none });
+  for (const s of sections) s.items.sort(byNameThenId);
+  return sections;
 }

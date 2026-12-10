@@ -160,3 +160,38 @@ void test("keys stay unique and stable across a restart that reuses the id", () 
   assert.equal(new Set(keys).size, 4);
   for (const ks of seen) assert.deepEqual(ks, keys.slice(0, ks.length));
 });
+
+// #107: the thinking line and the denied banner keep the full value; the views shorten and cut it.
+const LONG = `/p/${"deep/".repeat(20)}file.js`;
+/** @param {Record<string, unknown>} block */
+const toolUse = (block) =>
+  msg({ type: "event", message: { type: "assistant", message: { content: [block] } } });
+
+void test("the thinking line keeps the verb, the full detail and whether it is cut at its end", () => {
+  const read = reduce(
+    initialState(),
+    toolUse({ type: "tool_use", id: "r", name: "Read", input: { file_path: LONG } }),
+  );
+  assert.deepEqual(read.thinking, { active: true, label: "Read", detail: LONG, endCut: false });
+  const cmd = `ls ${LONG}`;
+  const bash = reduce(
+    initialState(),
+    toolUse({ type: "tool_use", id: "b", name: "Bash", input: { command: cmd } }),
+  );
+  assert.deepEqual(bash.thinking, { active: true, label: "Bash", detail: cmd, endCut: true });
+  const desc = `review ${LONG}`;
+  const input = { subagent_type: "developer", description: desc };
+  const spawn = reduce(
+    initialState(),
+    toolUse({ type: "tool_use", id: "s", name: "Agent", input }),
+  );
+  assert.deepEqual(spawn.thinking, { active: true, label: "Spawn", detail: desc, endCut: true });
+});
+
+void test("a background denial's banner keeps the full target and is marked as holding paths", () => {
+  const denied = { type: "permission_denied", toolName: "Write", target: LONG, background: true };
+  const s = reduce(initialState(), msg({ ...denied, agent: "developer" }));
+  const banner = s.chat.at(-1);
+  assert.equal(banner?.text.includes(`on \`${LONG}\``), true, banner?.text);
+  assert.equal(banner?.paths, true);
+});

@@ -17,11 +17,12 @@ import {
 } from "./activity-view.js";
 
 const DIR = "/home/p";
+const FOLDERS = { project: DIR };
 
 void test("spawn row: class, agents, parent and child tags, shortened detail", () => {
   const v = logRowView(
     { kind: "spawn", agent: "main", child: "developer", verb: "spawn", detail: `${DIR}/src/a.js` },
-    DIR,
+    FOLDERS,
   );
   assert.equal(v.className, "log-row is-new spawn");
   assert.equal(v.agents, "main developer");
@@ -41,13 +42,21 @@ void test("spawn row: class, agents, parent and child tags, shortened detail", (
 void test("a log detail naming a sibling of the project folder is kept in full", () => {
   const v = logRowView(
     { kind: "bash", agent: "main", verb: "bash", detail: `rm -rf ${DIR}-prod` },
-    DIR,
+    FOLDERS,
   );
   assert.equal(v.detail, "rm -rf /home/p-prod");
 });
 
+void test("a log detail inside the install folder shows relative to the install", () => {
+  const v = logRowView(
+    { kind: "read", agent: "main", verb: "read", detail: "/opt/xm/plugin/docs/x.md" },
+    { project: DIR, install: "/opt/xm" },
+  );
+  assert.equal(v.detail, "plugin/docs/x.md");
+});
+
 void test("say row: say class, one tag, the text and no pill", () => {
-  const v = logRowView({ kind: "say", agent: "main", text: "hello" }, DIR);
+  const v = logRowView({ kind: "say", agent: "main", text: "hello" }, FOLDERS);
   assert.equal(v.className, "log-row is-new say");
   assert.equal(v.agents, "main");
   assert.equal(v.who.length, 1);
@@ -56,13 +65,13 @@ void test("say row: say class, one tag, the text and no pill", () => {
 });
 
 void test("a pill repeating the role is dropped; one that adds something is kept", () => {
-  assert.equal(logRowView({ kind: "codex", agent: "codex", verb: "reviewer" }, DIR).pill, null);
-  const kept = logRowView({ kind: "hermes", agent: "hermes", verb: "Critic" }, DIR).pill;
+  assert.equal(logRowView({ kind: "codex", agent: "codex", verb: "reviewer" }, FOLDERS).pill, null);
+  const kept = logRowView({ kind: "hermes", agent: "hermes", verb: "Critic" }, FOLDERS).pill;
   assert.deepEqual(kept, { className: "verb-pill verb-hermes", text: "Critic", color: undefined });
 });
 
 void test("the entry color rides on the pill", () => {
-  const v = logRowView({ kind: "hermes", agent: "hermes", verb: "Critic", color: "#123" }, DIR);
+  const v = logRowView({ kind: "hermes", agent: "hermes", verb: "Critic", color: "#123" }, FOLDERS);
   assert.equal(v.pill?.color, "#123");
 });
 
@@ -158,4 +167,10 @@ void test("chip view: stop offered only for a background chip with a task id not
   assert.equal(chipView(run({ background: false, taskId: "t1" })).canStop, false);
   assert.equal(chipView(run({ background: true })).canStop, false);
   assert.equal(chipView(run({ background: true, taskId: "t1", stopping: true })).canStop, false);
+});
+
+void test("a running chip shows its description with the folders cut out (#107)", () => {
+  const r = run({ desc: "review /p/src/a.js and /opt/xm/x" });
+  assert.equal(chipView(r, { project: "/p", install: "/opt/xm" }).desc, "review src/a.js and x");
+  assert.equal(chipView(r).desc, "review /p/src/a.js and /opt/xm/x", "no folders: in full");
 });

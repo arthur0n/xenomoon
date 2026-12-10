@@ -5,6 +5,7 @@ import { mount } from "../../core/test-dom.js";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { StrictMode } from "react";
+import { projectInfo } from "../../core/project-info.js";
 import { ProjectPage } from "./App.jsx";
 import { ALL, EXAMPLE, page, quietConsole, resetPage, send, shown } from "./test-page.jsx";
 
@@ -64,6 +65,35 @@ void test("an activity panel crash (an agent label that is no text) leaves the o
   const want = { titles: ["The activity panel stopped working."], ...ALL, activityPanel: false };
   assert.deepEqual(shown(c), want);
   assert.equal(c.querySelector(".part-guard")?.className, "part-guard activity");
+});
+
+void test("a setup notice crash (a needsSetup that throws) leaves the other parts", (t) => {
+  quietConsole(t);
+  projectInfo.api.setState({
+    project: /** @type {import("../../../../lib/types.js").ProjectState} */ (
+      /** @type {unknown} */ ({
+        name: "p",
+        dir: "/p",
+        found: true,
+        designDocs: [],
+        library: [],
+        scenes: [],
+        scripts: [],
+        agents: [],
+        skills: [],
+        get needsSetup() {
+          throw new Error("needsSetup failed");
+        },
+      })
+    ),
+  });
+  const c = page(EXAMPLE);
+  assert.deepEqual(shown(c), { titles: ["The setup notice stopped working."], ...ALL });
+  assert.equal(
+    c.querySelector("main.main > .part-guard + #chat-scroll") !== null,
+    true,
+    "above the chat",
+  );
 });
 
 void test("a crash outside the parts shows the whole-page message", (t) => {

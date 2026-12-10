@@ -22,8 +22,15 @@ import { foldReplyResult } from "./card-reply.js";
 /** @typedef {import("../../../lib/types.js").ContentBlock} ContentBlock */
 /** @typedef {import("../../../lib/types.js").HistoryItem} HistoryItem */
 
+/** The four card messages, folded by foldCard. */
+const CARD_TYPES = new Set(["ask", "form", "design", "permission"]);
+/** @param {ServerMsg} msg @returns {msg is CardMsg} */
+const isCard = (msg) => CARD_TYPES.has(msg.type);
+
 /** @param {State} s @param {ServerMsg} msg @returns {State} */
 export function reduce(s, msg) {
+  // The cards go first, so the switch stays inside the complexity limit (one label per message).
+  if (isCard(msg)) return foldCard(s, msg);
   switch (msg.type) {
     case "tasks":
       return { ...s, tasks: msg.tasks }; // SNAPSHOT — replace
@@ -39,11 +46,6 @@ export function reduce(s, msg) {
       return foldUserAck(s, msg.cid);
     case "status":
       return { ...s, chat: [...s.chat, { kind: "banner", text: msg.text }] };
-    case "ask":
-    case "form":
-    case "design":
-    case "permission":
-      return foldCard(s, msg);
     case "session":
       return { ...s, session: { ...s.session, id: msg.id } }; // reconnect key (see websocket.js)
     case "permission_denied":
@@ -75,6 +77,7 @@ export function reduce(s, msg) {
     case "event":
       return reduceEvent(s, msg.message);
     case "hello": // checked by connection.js; no state of its own
+    case "setup_started": // main.jsx clears needsSetup in the project-info store; no state here
     default:
       return s;
   }
@@ -100,7 +103,7 @@ function foldHermes(s, msg) {
     thinking:
       msg.phase === "done"
         ? { active: false, label: "" }
-        : { active: true, label: `${persona.name} · ${detail.slice(0, 60)}` },
+        : { active: true, label: persona.name, detail, endCut: true },
     activity: [
       ...s.activity,
       { kind: "hermes", agent: "hermes", verb: persona.name, detail, color: persona.color },
@@ -119,7 +122,7 @@ function foldExtAgent(s, msg) {
     thinking:
       msg.phase === "done"
         ? { active: false, label: "" }
-        : { active: true, label: `${msg.label} · ${detail.slice(0, 60)}` },
+        : { active: true, label: msg.label, detail, endCut: true },
     activity: [
       ...s.activity,
       { kind: msg.agentId, agent: msg.agentId, verb: msg.label, detail, color: msg.color },
@@ -144,13 +147,10 @@ function foldDenied(s, msg) {
   // "background" is the server's fallback when the denied worker ran detached and
   // couldn't be attributed — it is a label, not an agent name.
   const who = msg.agent === "background" ? "A background agent" : agentLabel(msg.agent ?? "agent");
-  // Middle-ellipsize the target: the head names the root, the tail is the part a
-  // human needs to grant; the full value stays in the activity row.
-  const t = msg.target ?? "";
-  const short = t.length > 72 ? `${t.slice(0, 24)}…${t.slice(-44)}` : t;
-  const target = short ? ` on \`${short}\`` : "";
+  // The full target is kept; the view shortens the paths in the text when it draws it.
+  const target = msg.target ? ` on \`${msg.target}\`` : "";
   const text = `${who} couldn't use ${msg.toolName}${target} — auto-denied: a backgrounded (headless) agent has no approver. Grant the path in \`.xenomoon/write-grants\` and re-dispatch, or run the step foreground.`;
-  return { ...next, chat: [...next.chat, { kind: "banner", text }] };
+  return { ...next, chat: [...next.chat, { kind: "banner", text, paths: true }] };
 }
 
 /** Session/turn truly settled (every SDK stream exit path emits this). Clear the
@@ -529,7 +529,7 @@ function foldToolUse(s, b, who) {
   const detail = toolDetail(b.input);
   return {
     ...s,
-    thinking: { active: true, label: detail ? `${verb} · ${detail.slice(0, 60)}` : verb },
+    thinking: { active: true, label: verb, detail, endCut: name === "Bash" },
     activity: [...s.activity, { kind: VERB_KIND[name] ?? "task", verb, agent: who, detail }],
   };
 }
@@ -551,7 +551,7 @@ function foldSpawn(s, b, who) {
   return {
     ...s,
     running: [...s.running, chip],
-    thinking: { active: true, label: `Spawn · ${(desc || label).slice(0, 60)}` },
+    thinking: { active: true, label: "Spawn", detail: desc || label, endCut: true },
     activity: [...s.activity, { kind: "spawn", agent: who, child: label, detail: desc }],
   };
 }

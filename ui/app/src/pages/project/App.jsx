@@ -1,10 +1,11 @@
 // The project page's shell with the regions: the top bar
 // (Topbar.jsx), the body grid (side panel, chat, activity panel) and the small-screen scrim.
 // Panel state lives in usePanels (body classes drive the grid). The composer comes in as `composer`.
-// Each of the four parts sits in its own guard; ProjectPage adds the page guard (main.jsx mounts it).
+// Each of the five parts (the setup notice above the chat is one) sits in its own guard; ProjectPage adds the page guard (main.jsx mounts it).
 import { PartGuard } from "../../components/PartGuard.jsx";
 import RunningStrip from "../../features/activity/RunningStrip.jsx";
 import ChatList from "../../features/chat/ChatList.jsx";
+import SetupNotice from "../../features/project/SetupNotice.jsx";
 import ActivityPanel from "./ActivityPanel.jsx";
 import Resizer from "./Resizer.jsx";
 import Sidebar from "./Sidebar.jsx";
@@ -37,6 +38,10 @@ export default function App({ send, composer = null, initialPanels }) {
         <Resizer name="sidebar" />
         <Resizer name="activity" />
         <main className="main">
+          {/* Above the transcript, so a first-time user sees it at once; its own part. */}
+          <PartGuard part="setup notice">
+            <SetupNotice send={send} />
+          </PartGuard>
           <PartGuard part="chat">
             <ChatList send={send} />
             <RunningStrip send={send} />

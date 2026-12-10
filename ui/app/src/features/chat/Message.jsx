@@ -4,6 +4,8 @@
 import { useEffect, useState } from "react";
 import AgentAvatar from "../../components/AgentAvatar.jsx";
 import Markdown from "../../components/Markdown.jsx";
+import { usePathFolders } from "../../core/project-info.js";
+import { shortenPath } from "../../core/paths.js";
 import { agentHead } from "./chat-view.js";
 
 /** @typedef {import("./chat-view.js").ChatEntry} ChatEntry */
@@ -41,6 +43,14 @@ function CopyButton({ text }) {
   );
 }
 
+/** A session banner; one with `paths` (a denial) shows its paths short, also once the folders load.
+ * @param {{ entry: ChatEntry }} props */
+function Banner({ entry }) {
+  const folders = usePathFolders();
+  const text = entry.paths ? shortenPath(entry.text, folders) : entry.text;
+  return <div className="session-banner">{text}</div>;
+}
+
 /** @param {{ entry: ChatEntry }} props */
 export default function Message({ entry }) {
   if (entry.kind === "user") {
@@ -54,7 +64,7 @@ export default function Message({ entry }) {
       </div>
     );
   }
-  if (entry.kind === "banner") return <div className="session-banner">{entry.text}</div>;
+  if (entry.kind === "banner") return <Banner entry={entry} />;
   const { agent, label } = agentHead(entry);
   return (
     <div className="msg-agent">

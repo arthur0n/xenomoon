@@ -9,13 +9,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 const { statusPayload, statusEnv, statusName } = await import("./status.js");
 const { projectName, hubName, projectState } = await import("./project-state.js");
+const { startSetup } = await import("../first-boot.js");
 
 /** @typedef {import("./status.js").StatusSession} StatusSession */
 
 const ENV = { name: "demo", path: "/p/demo", domain: "webapp", port: 3117, pid: 42 };
 const NOW = Date.UTC(2026, 10, 9, 12, 0, 0);
 
-/** @param {Partial<{ pending: [number, unknown][], busy: boolean, lastLine: string, runningAgents: number, activitySeq: number }>} [o]
+/** @param {Partial<{ pending: [number, unknown][], busy: boolean, lastLine: string, activity: string, runningAgents: number, activitySeq: number }>} [o]
  * @returns {StatusSession} */
 function fake(o = {}) {
   return /** @type {StatusSession} */ (
@@ -23,6 +24,7 @@ function fake(o = {}) {
       pending: new Map(o.pending ?? []),
       busy: { value: o.busy ?? false },
       lastLine: o.lastLine ?? "",
+      activity: o.activity ?? "",
       runningAgents: o.runningAgents ?? 0,
       activitySeq: o.activitySeq ?? 0,
     })
@@ -91,6 +93,16 @@ test("lastLine comes from the highest activitySeq regardless of array order", ()
   const c = fake({ lastLine: "middle", activitySeq: 5 });
   assert.equal(statusPayload([b, a, c], NOW, ENV).lastLine, "newest");
   assert.equal(statusPayload([a, c, b], NOW, ENV).lastLine, "newest");
+});
+
+test("activity comes from the most recently active session; absent when it has none", () => {
+  const a = fake({ activity: "Bash npm test", activitySeq: 3 });
+  const b = fake({ activity: "Edit /abs/x.js", activitySeq: 9 });
+  assert.equal(statusPayload([b, a], NOW, ENV).activity, "Edit /abs/x.js");
+  assert.equal(statusPayload([a, b], NOW, ENV).activity, "Edit /abs/x.js");
+  const p = statusPayload([a, fake({ activitySeq: 10 })], NOW, ENV);
+  assert.equal("activity" in p, false, "the newest session has no activity: no key");
+  assert.equal("activity" in statusPayload([], NOW, ENV), false);
 });
 
 test("when waiting, lastLine is the pending text of the most recently active waiting session", () => {
@@ -164,5 +176,36 @@ test("/api/state's name is the hub's name for the project, else its package.json
   } finally {
     rmSync(dir, { recursive: true, force: true });
     rmSync(install, { recursive: true, force: true });
+  }
+});
+
+test("/api/state carries the install folder as installDir, next to the project folder", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "xm-status-beta-"));
+  const install = mkdtempSync(path.join(tmpdir(), "xm-status-install-"));
+  try {
+    const state = projectState(dir, install);
+    assert.equal(state.dir, dir);
+    assert.equal(state.installDir, install);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(install, { recursive: true, force: true });
+  }
+});
+
+test("/api/state says needsSetup while a project with a Claude life is not set up, and false once its setup started", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "xm-status-setup-"));
+  const plain = mkdtempSync(path.join(tmpdir(), "xm-status-plain-"));
+  const install = mkdtempSync(path.join(tmpdir(), "xm-status-install-"));
+  try {
+    assert.equal(projectState(plain, install).needsSetup, false);
+    writeFileSync(path.join(dir, "CLAUDE.md"), "# p\n");
+    assert.equal(projectState(dir, install).needsSetup, true);
+    assert.equal(
+      startSetup(() => {}, { projectDir: dir }),
+      true,
+    );
+    assert.equal(projectState(dir, install).needsSetup, false); // a page that connects later
+  } finally {
+    for (const d of [dir, plain, install]) rmSync(d, { recursive: true, force: true });
   }
 });

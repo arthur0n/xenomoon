@@ -4,7 +4,7 @@
 // so a new entry renders one row; a filtered-out row stays mounted with `display: none`.
 import { memo, useMemo, useRef, useState } from "react";
 import { useStore } from "../../core/store.js";
-import { useProjectDir } from "../../core/project-info.js";
+import { usePathFolders } from "../../core/project-info.js";
 import AgentTag from "./AgentTag.jsx";
 import { agentOptions, logRowView, rowVisible, timeText } from "./activity-view.js";
 
@@ -18,9 +18,10 @@ const CHIPS = [
 
 /** One log row. Props stay the same for an existing entry while the
  * filters are unchanged, so `memo` skips it when a new entry arrives.
- * @param {{ entry: LogEntry, time: string, dir: string, chip: string, agent: string }} props */
-function LogRowImpl({ entry, time, dir, chip, agent }) {
-  const v = useMemo(() => logRowView(entry, dir), [entry, dir]);
+ * @param {{ entry: LogEntry, time: string, folders: import("../../core/paths.js").PathFolders, chip: string,
+ *   agent: string }} props */
+function LogRowImpl({ entry, time, folders, chip, agent }) {
+  const v = useMemo(() => logRowView(entry, folders), [entry, folders]);
   const [first, child] = v.who;
   const pill = v.pill;
   return (
@@ -69,7 +70,7 @@ const LogRow = memo(LogRowImpl);
 /** The three blocks of `aside.activity`; the panel that holds them mounts this. */
 export default function ActivityLog() {
   const log = useStore((s) => s.activity);
-  const dir = useProjectDir();
+  const folders = usePathFolders();
   const [chip, setChip] = useState("all");
   const [agent, setAgent] = useState("");
   const [clearedAt, setClearedAt] = useState(0);
@@ -88,7 +89,14 @@ export default function ActivityLog() {
     const entry = log[i];
     if (!entry) continue;
     rows.push(
-      <LogRow key={i} entry={entry} time={times[i] ?? ""} dir={dir} chip={chip} agent={agent} />,
+      <LogRow
+        key={i}
+        entry={entry}
+        time={times[i] ?? ""}
+        folders={folders}
+        chip={chip}
+        agent={agent}
+      />,
     );
   }
 

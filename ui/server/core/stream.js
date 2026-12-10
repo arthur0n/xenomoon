@@ -67,8 +67,9 @@ export async function emitContextUsage(q, send) {
 /** @typedef {{ send: (obj: OutMsg) => void, trackMessage: (m: SDKMessage, deps: TrackDeps) => void, trackDeps: TrackDeps, busy: { value: boolean }, sid: { value: string | null }, overload: { value: boolean }, onSessionId?: (id: string) => void, onBusyChange?: () => void, onTurnEnd?: (result: SDKMessage) => void, activity: Activity }} StreamDeps */
 /** The status-endpoint activity fields and the chat window streamQuery keeps current (a
  * LiveSession satisfies it). `lastMessageAt`: wall-clock ms of the session's last message of any
- * kind, main turn or sub-agent (#130); in memory only, unset until the first message.
- * @typedef {{ lastLine: string, runningAgents: number, activitySeq: number, lastMessageAt?: number, chat: import("./chat-window.js").ChatWindow }} Activity */
+ * kind, main turn or sub-agent (#130); in memory only, unset until the first message. `activity`:
+ * what the session does now, the later of the tool in use and the last text line (activityLine).
+ * @typedef {{ lastLine: string, activity?: string, runningAgents: number, activitySeq: number, lastMessageAt?: number, chat: import("./chat-window.js").ChatWindow }} Activity */
 
 const RETRY_DELAY_MS = 5 * 60 * 1000; // 5 min between API-529 retries
 const MAX_529_RETRIES = 3; // cap so a sustained outage can't loop forever
@@ -144,12 +145,56 @@ export function lastTextLine(message, max = 200) {
     b.type === "text" ? [b.text] : [],
   );
   if (texts.length === 0) return null;
+  return lastLineOf(texts, max);
+}
+
+/** The last non-empty trimmed line across `texts`, cut to `max` ("" when none).
+ * @param {string[]} texts @param {number} max */
+function lastLineOf(texts, max) {
   const lines = texts
     .join("\n")
     .split("\n")
     .map((l) => l.trim())
     .filter(Boolean);
-  return (lines.at(-1) ?? "").slice(0, max);
+  return cutTo(lines.at(-1) ?? "", max);
+}
+
+/** `s` cut to `max` UTF-16 units, minus a high surrogate the cut left without its low half, so
+ * the status `activity` and `lastLine` never end on half an emoji.
+ * @param {string} s @param {number} max @returns {string} */
+function cutTo(s, max) {
+  const cut = s.slice(0, Math.max(0, max));
+  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
+}
+
+/** @typedef {{ file_path?: string, notebook_path?: string, command?: string }} ToolTargetInput */
+
+/** A tool call's target:its file or notebook path, else its command; undefined when it has none.
+ * The one home of the rule for the tracker's denial display and the status activity line.
+ * @param {ToolTargetInput | undefined} input
+ * @returns {string | undefined} */
+export function toolTarget(input) {
+  const target = input?.file_path ?? input?.notebook_path ?? input?.command;
+  return target ? String(target) : undefined;
+}
+
+/** The activity an assistant message ends on: its last block in order, a tool call as
+ * `"<Tool> <target>"` or a text item as its last non-empty line, cut to `max`; null when no block
+ * gives one (the caller then keeps its old activity).
+ * @param {SDKMessage} message @param {number} [max] @returns {string | null} */
+export function activityLine(message, max = 200) {
+  if (message.type !== "assistant") return null;
+  for (const b of [...(message.message?.content ?? [])].reverse()) {
+    if (b.type === "tool_use") {
+      const target = toolTarget(/** @type {ToolTargetInput | undefined} */ (b.input));
+      return cutTo(target ? `${b.name} ${target}` : b.name, max);
+    }
+    if (b.type === "text") {
+      const line = lastLineOf([b.text], max);
+      if (line) return line;
+    }
+  }
+  return null;
 }
 
 /** Stream one query's messages to the browser: capture the live session id (for resume),
@@ -194,6 +239,8 @@ async function streamQuery(
       activity.chat.addMessage(message);
       const line = lastTextLine(message);
       if (line !== null) activity.lastLine = line;
+      const now = activityLine(message);
+      if (now !== null) activity.activity = now; // the tool in use or the last text, whichever is later
       activity.activitySeq = nextActivity(); // every assistant message is activity, text or not
       busy.value = true;
       onBusyChange?.();

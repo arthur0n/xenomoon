@@ -1,33 +1,47 @@
 // The hub page: every project as one row, fed only by the hub client's stream (hub-api.js) and the
-// list logic of rows.js (order, state, label, buttons). Projects that need you come first, in their
-// own group; the page adds grouping, the connection notices, the tab title, and each row's running
-// request (row-ops.js), with focus put back on the same control when a row moves group.
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+// list logic of rows.js (groups, order, state, label, buttons). One group per rowSections section, in
+// its order: "Needs you" (any domain) on top, then one per domain, then "No domain". The page adds the
+// connection notices, the tab title, and each row's running request (row-ops.js), with focus put back
+// on the same control when a row moves group.
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PartGuard } from "../../components/PartGuard.jsx";
 import HubHeader from "./HubHeader.jsx";
 import HubNotices from "./HubNotices.jsx";
 import ProjectRow from "./ProjectRow.jsx";
 import { IDLE, makeRowOps } from "./row-ops.js";
-import { nameOf, rowItems } from "./rows.js";
+import { nameOf, rowSections } from "./rows.js";
 
 /** @typedef {ReturnType<typeof import("./hub-api.js").makeHubApi>} HubApi */
 /** @typedef {import("./hub-api.js").HubSnapshot} HubSnapshot */
 /** @typedef {import("./rows.js").HubViewRow} HubViewRow */
 /** @typedef {import("./rows.js").RowItem} RowItem */
 /** @typedef {import("./row-ops.js").RowOps} RowOps */
-/** @typedef {{ ops: RowOps, opMap: ReadonlyMap<string, import("./row-ops.js").RowOp> }} OpsProps */
+/** @typedef {{ ops: RowOps, opMap: ReadonlyMap<string, import("./row-ops.js").RowOp>, stale: boolean }} OpsProps */
 
-/** @param {{ id: string, title: string, items: RowItem[], api: HubApi, className: string } & OpsProps} props */
-function RowGroup({ id, title, items, api, className, ops, opMap }) {
+/** One section of rows.js as a group; "Needs you" draws its rows as cards (`g-needs`).
+ * @param {{ section: import("./rows.js").RowSection, api: HubApi } & OpsProps} props */
+function RowGroup({ section, api, ops, opMap, stale }) {
+  const { key, title, items } = section;
+  const id = useId();
   return (
-    <section className={`group ${className}`} aria-labelledby={id}>
+    <section
+      className={key === "needs-you" ? "group g-needs" : "group"}
+      data-section={key}
+      aria-labelledby={id}
+    >
       <h2 id={id} className="group-title">
         {title} <span className="group-count">{items.length}</span>
       </h2>
       <ul className="rows">
         {items.map((item) => (
           <PartGuard key={item.row.id} part={`${nameOf(item.row) || "project"} row`} as="li">
-            <ProjectRow item={item} api={api} op={opMap.get(item.row.id) ?? IDLE} run={ops.run} />
+            <ProjectRow
+              item={item}
+              api={api}
+              op={opMap.get(item.row.id) ?? IDLE}
+              stale={stale}
+              run={ops.run}
+            />
           </PartGuard>
         ))}
       </ul>
@@ -35,23 +49,31 @@ function RowGroup({ id, title, items, api, className, ops, opMap }) {
   );
 }
 
-/** @param {{ api: HubApi }} props @returns {import("react").JSX.Element} */
-export default function App({ api }) {
+/** @param {{ api: HubApi, rowOps?: RowOps }} props `rowOps` for tests (an injected clock)
+ * @returns {import("react").JSX.Element} */
+export default function App({ api, rowOps }) {
   const [snapshot, setSnapshot] = useState(/** @type {HubSnapshot | null} */ (null));
   useEffect(() => api.subscribe(setSnapshot), [api]);
 
   // hub-api.js checks only id and state; the rows are the hub's HubViewRow (server.js:19-21).
   const rows = /** @type {HubViewRow[]} */ (/** @type {unknown} */ (snapshot?.rows ?? []));
-  const items = rowItems(rows);
-  const needs = items.filter((i) => i.screen.state === "needs-you");
-  const rest = items.filter((i) => i.screen.state !== "needs-you");
+  const sections = rowSections(rows);
+  const needs = sections.find((s) => s.key === "needs-you")?.items ?? [];
   const stale = snapshot?.connection === "reconnecting";
-  const [ops] = useState(makeRowOps);
+  const [ops] = useState(() => rowOps ?? makeRowOps());
   const opMap = useSyncExternalStore(ops.subscribe, ops.snapshot);
-  const ids = rows.map((r) => r.id).join("\n");
+  useEffect(() => ops.dispose, [ops]);
+  // Each row as "id\tstate": the effect runs again when a row comes, goes or changes state.
+  const seen = rows.map((r) => `${r.id}\t${r.state}`).join("\n");
   useEffect(() => {
-    ops.keep(ids ? ids.split("\n") : []);
-  }, [ops, ids]);
+    const pairs = seen
+      ? seen.split("\n").map((l) => /** @type {[string, string]} */ (l.split("\t")))
+      : [];
+    ops.keep(
+      pairs.map(([id]) => id),
+      new Map(pairs),
+    );
+  }, [ops, seen]);
   const refocus = useRefocus();
 
   useEffect(() => {
@@ -68,28 +90,16 @@ export default function App({ api }) {
         onBlur={refocus.onBlur}
       >
         <HubNotices snapshot={snapshot} />
-        {needs.length > 0 && (
+        {sections.map((section) => (
           <RowGroup
-            id="g-needs"
-            title="Needs you"
-            items={needs}
+            key={section.key}
+            section={section}
             api={api}
-            className="g-needs"
             ops={ops}
             opMap={opMap}
+            stale={stale}
           />
-        )}
-        {rest.length > 0 && (
-          <RowGroup
-            id="g-rest"
-            title={needs.length ? "Other projects" : "Projects"}
-            items={rest}
-            api={api}
-            className="g-rest"
-            ops={ops}
-            opMap={opMap}
-          />
-        )}
+        ))}
       </main>
     </div>
   );
@@ -105,7 +115,7 @@ export function HubPage({ api }) {
   );
 }
 
-/** A row that moves group is remounted, and its focused control with it. This remembers the last
+/** A row that moves group (into or out of "Needs you") is remounted, and its focused control with it. This remembers the last
  * focused row control (row id + control kind) and, after each render that left focus on the body,
  * focuses the same control of the same row when it still exists. A blur the user made (the element
  * is still in the page) forgets it. */

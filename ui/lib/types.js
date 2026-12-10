@@ -34,8 +34,10 @@
  * @typedef {object} ProjectState
  * @property {string} name
  * @property {string} dir
+ * @property {string} installDir - the install (framework) folder, absolute; the page cuts it from shown paths
  * @property {boolean} found - whether dir holds a recognized project (has the domain's project marker)
  * @property {boolean} onboarded - false until the first-boot /onboard kickoff has fired for this project (`<project>/.xenomoon/settings.json`, see config.js getOnboarded)
+ * @property {boolean} needsSetup - true while the project is not set up and its setup has not started (first-boot.js needsSetup); the page offers a button that sends `start_setup`
  * @property {DesignDoc[]} designDocs
  * @property {LibraryEntry[]} library
  * @property {string[]} scenes
@@ -276,6 +278,10 @@
  * @typedef {{ role: "user" | "assistant", text: string, cid?: string }} HistoryItem */
 /** Server -> browser: the typed user turn with this client turn id was accepted and queued.
  * @typedef {{ type: "user_ack", cid: string }} UserAckMsg */
+/** Server -> browser, to every connected page of the project: its setup has started (the
+ * `start_setup` click, first-boot.js startSetup), so each page hides its setup notice (the page's
+ * connection hook clears `needsSetup` in its project-info store; the reducer keeps no state for it).
+ * @typedef {{ type: "setup_started" }} SetupStartedMsg */
 /** One in-flight sub-agent in the authoritative running-strip snapshot. The server
  * owns this set (its `runningByTask` map); the client reconciles `state.running`
  * against it so a missed lifecycle event self-heals on the next snapshot.
@@ -312,6 +318,7 @@
  *   | UserAckMsg
  *   | DesignMsg
  *   | AskCardMsg
+ *   | SetupStartedMsg
  * )} ServerMsg */
 
 /** A row in the activity log. `color` (optional) is an inline pill color — used by Hermes
@@ -334,6 +341,7 @@
  *   | { type: "stop" }
  *   | { type: "stop_task", taskId: string }
  *   | { type: "compact" }
+ *   | { type: "start_setup" }
  *   | { type: "autonomous_mode", action: "start" | "stop", goal?: string }
  *   | { type: "pulse_mode", action: "start" | "stop" | "now" }
  * )} ClientMsg */

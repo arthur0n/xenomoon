@@ -15,7 +15,8 @@
  * `cid` is the client turn id of a user turn typed on this page or carried by a history item.
  * A "board" entry marks where board question `taskId` was asked (`ask_card`, #151); its card is drawn
  * there from the `tasks` snapshot, `text` keeps the question.
- * @typedef {{ kind: "user" | "agent" | "banner" | "board", who?: string, text: string, images?: string[], cid?: string, taskId?: string }} ChatEntry */
+ * A banner with `paths` holds full paths the view shortens when it draws it (a denial's target).
+ * @typedef {{ kind: "user" | "agent" | "banner" | "board", who?: string, text: string, images?: string[], cid?: string, taskId?: string, paths?: boolean }} ChatEntry */
 
 /** An interactive card (ask | form | design | permission), settled in place when the user replies
  * or a newer screen replaces it. Server ids repeat after a restart; `key` is unique.
@@ -44,8 +45,11 @@
  * @typedef {{ id: string, label: string, desc: string, started: number,
  *   background: boolean, taskId?: string, stopping?: boolean }} RunningAgent */
 
-/** The "thinking…" indicator state (what tool the hive is on right now).
- * @typedef {{ active: boolean, label: string }} Thinking */
+/** The "thinking…" indicator state (what tool the hive is on right now). `label` is the verb (always
+ * shown); `detail` is the full, uncut target (a path, a command, a description), shortened and cut
+ * only when drawn; `endCut` marks a detail cut at its end when too long (a shell command or prose); a
+ * path is cut at its start, so the file name stays visible.
+ * @typedef {{ active: boolean, label: string, detail?: string, endCut?: boolean }} Thinking */
 
 /**
  * @typedef {object} State

@@ -4,6 +4,7 @@
 // the tick only stores `now` so the elapsed texts redraw each second.
 import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { paint } from "../../core/agents.js";
+import { usePathFolders } from "../../core/project-info.js";
 import { appStore, useStore } from "../../core/store.js";
 import { chipView, fmt } from "./activity-view.js";
 import { makeRunningDriver } from "./running-driver.js";
@@ -11,10 +12,10 @@ import { makeRunningDriver } from "./running-driver.js";
 /** @typedef {import("../../core/state.js").RunningAgent} RunningAgent */
 /** @typedef {import("./running-driver.js").RunningDriver} RunningDriver */
 
-/** One chip. @param {{ r: RunningAgent, now: number,
+/** One chip. @param {{ r: RunningAgent, now: number, folders: import("../../core/paths.js").PathFolders,
  * onStop: (r: RunningAgent) => void }} props */
-function RunningChip({ r, now, onStop }) {
-  const v = chipView(r);
+function RunningChip({ r, now, folders, onStop }) {
+  const v = chipView(r, folders);
   const ref = useCallback(
     /** @param {HTMLDivElement | null} node */ (node) => {
       if (node) paint(node, r.label);
@@ -66,6 +67,7 @@ const PLATFORM = {
 /** @param {{ send: (msg: object) => void }} props */
 export default function RunningStrip({ send }) {
   const running = useStore((s) => s.running);
+  const folders = usePathFolders();
   const [now, setNow] = useState(0);
   const [driver, setDriver] = useState(/** @type {RunningDriver | null} */ (null));
 
@@ -102,7 +104,7 @@ export default function RunningStrip({ send }) {
       style={running.length ? undefined : { display: "none" }}
     >
       {running.map((r) => (
-        <RunningChip key={r.id} r={r} now={now} onStop={onStop} />
+        <RunningChip key={r.id} r={r} now={now} folders={folders} onStop={onStop} />
       ))}
       {running.length ? (
         <button

@@ -2,7 +2,7 @@
 // DOM and no React. The
 // components hold the chip/agent picks and timers and call these.
 import { agentLabel, agentInitial, agentRole } from "../../core/agents.js";
-import { shortenPath } from "../approvals/card-rules.js";
+import { shortenPath } from "../../core/paths.js";
 
 /** @typedef {import("../../../../lib/types.js").LogEntry} LogEntry */
 /** @typedef {import("../../core/state.js").RunningAgent} RunningAgent */
@@ -36,8 +36,9 @@ export function timeText(d) {
 
 /** What one log row shows. The `who` list is one tag, or for a spawn
  * the parent then the child (the component puts the " ▸ " arrow between them).
- * @param {LogEntry} entry @param {string | undefined} projectDir @returns {LogRowView} */
-export function logRowView(entry, projectDir) {
+ * @param {LogEntry} entry @param {import("../../core/paths.js").PathFolders} [folders] - the
+ * project and install folders @returns {LogRowView} */
+export function logRowView(entry, folders) {
   const spawn = entry.kind === "spawn";
   const base = {
     className: "log-row is-new" + (entry.kind === "say" ? " say" : "") + (spawn ? " spawn" : ""),
@@ -55,7 +56,7 @@ export function logRowView(entry, projectDir) {
   const pill = redundant
     ? null
     : { className: `verb-pill verb-${entry.kind}`, text: entry.verb, color: entry.color };
-  return { ...base, pill, detail: shortenPath(entry.detail, projectDir) };
+  return { ...base, pill, detail: shortenPath(entry.detail, folders) };
 }
 
 /** @typedef {(kind: string) => boolean} KindFilter */
@@ -121,12 +122,12 @@ export const markStopping = (running, id) =>
 export const dropTask = (running, taskId) =>
   running.some((x) => x.taskId === taskId) ? running.filter((x) => x.taskId !== taskId) : running;
 
-/** What a running chip shows.
- * @param {RunningAgent} r
+/** What a running chip shows; the description with the folders cut out (shortenPath).
+ * @param {RunningAgent} r @param {import("../../core/paths.js").PathFolders} [folders]
  * @returns {{ label: string, desc: string, stopping: boolean, canStop: boolean }} */
-export const chipView = (r) => ({
+export const chipView = (r, folders = {}) => ({
   label: agentLabel(r.label),
-  desc: r.desc,
+  desc: shortenPath(r.desc, folders),
   stopping: Boolean(r.stopping),
   canStop: Boolean(r.background && r.taskId && !r.stopping),
 });

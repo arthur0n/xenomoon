@@ -18,6 +18,7 @@ import {
 import { parseFrontmatter } from "../../../lib/frontmatter.js";
 import { readProfiles } from "../../cli/profiles.js";
 import { entryForDir } from "../../cli/project-entry.js";
+import { needsSetup } from "../first-boot.js";
 
 /**
  * @param {string} dir
@@ -133,10 +134,14 @@ export function projectState(dir = PROJECT_DIR, installDir = FRAMEWORK_DIR) {
   return {
     name,
     dir,
+    // The install (framework) folder: the page cuts it from a shown path, as it does `dir`.
+    installDir,
     // false → PROJECT_DIR has no engine project file (the domain's marker); the UI shows a setup
     // banner instead of empty panels (see loadState in project-tree.js).
     found: PROJECT_FOUND,
     onboarded: getOnboarded(),
+    // The page offers the setup button while this is true (first-boot.js needsSetup, the one rule).
+    needsSetup: needsSetup({ projectDir: dir }),
     designDocs: walk(path.join(dir, "design"), [".md"], [], dir)
       .filter((f) => !f.endsWith("README.md"))
       .map((f) => ({ path: f, title: firstHeading(path.join(dir, f)) })),

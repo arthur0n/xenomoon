@@ -2,7 +2,7 @@
 name: library-first
 agents: [junior-analyst, senior-analyst]
 domain: universal
-description: Check the written record BEFORE investigating — search the project library (authoritative product intent) then the framework library (findings/verdicts/tools/sources indexes), and only then the code or the graph. Points at the record standard that makes a record findable, and the "nothing covers this → propose the record" output line. Load at the START of any investigation, triage or research task.
+description: Check the written record BEFORE investigating — search the project library (authoritative product intent) and the domain library, then the framework library (findings/verdicts/tools/sources indexes), and only then the code or the graph. Points at the record standard that makes a record findable, and the "nothing covers this → propose the record" output line. Load at the START of any investigation, triage or research task.
 ---
 
 # Library first — read the record before you re-derive it
@@ -19,17 +19,18 @@ prevent, pointed the other way.
 
 ## Search order
 
-**1. The project library — `<project>/.claude/library/`.** Authoritative product INTENT: business
-rules, product facts, standing decisions, in the owner's own words. If it contradicts what the
-code does, that is a finding, not a mistake to correct silently.
+**1. The project and domain libraries.** The project library (`docs/library/` and `.claude/library/`)
+is authoritative product INTENT: business rules, decisions, findings, in the owner's own words. If
+it contradicts what the code does, that is a finding, not a mistake to correct silently. Search
+both parts and the domain library with the tool `mcp__ui__library`:
 
-```bash
-ls "$PROJECT/.claude/library/"                       # what exists at all
-rg -il "<key terms>" "$PROJECT/.claude/library/"     # which record mentions it
+```
+{ action: "search", query: "<key terms>" }     # lines: [client|internal|domain|held on #N] kind/slug (status) Title — description
 ```
 
-Read the project's `CLAUDE.md` index first when one exists — it points at the records
-(index-only doctrine: `CLAUDE.md` points, it never dumps content).
+The project graph (graphify) covers `docs/library/`. Read the project's `CLAUDE.md` index first
+when one exists — it points at the records (index-only doctrine: `CLAUDE.md` points, it never
+dumps content).
 
 **2. The framework library — `plugin/library/<kind>/`.** Kinds: `findings` (traps met for real),
 `verdicts` (a decision kept so it is not re-researched), `tools`, `sources` (where to fetch raw
@@ -52,8 +53,9 @@ propose the record that should exist, so the gap closes instead of recurring:
 **RECORD:** none found — propose `findings/<slug>.md` — "<the one-line verdict it would carry>"
 ```
 
-Propose; never write it yourself unless writing records is your job. A record is a durable claim
-and it is human-gated — see `library-record-writing` for the writing method.
+Propose it; write it with the tool only when writing records is your job (`project-library`
+says who writes which kind). A business rule waits for the owner's yes. `library-record-writing`
+is the writing method.
 
 **And close the loop at the END of the work, not only at the start.** Reading first stops you
 repeating an investigation; writing after is what stops the NEXT one repeating yours. When the
@@ -69,6 +71,6 @@ Fields and caps: `plugin/docs/library-record-standard.md`. Find by tag, status o
 The `description` is the line that shows up in the index, so it must carry the verdict itself —
 "rejected: needs a paid plan for the only feature we wanted" beats "notes about tool X".
 
-**Where the scaffold is incomplete, say so rather than assuming:** a project library whose docs
-carry no frontmatter and no index cannot be searched by anything but `rg`. That is a real gap —
-report it the same way you report a missing record, and let the human decide when it grows one.
+**Where a project still holds a flat legacy file, say so rather than assuming:** a file with no
+frontmatter and no index (the flat `.claude/library/business-rules.md` of a project not migrated
+yet) cannot be found by `search`. Read it, and report it the same way you report a missing record.

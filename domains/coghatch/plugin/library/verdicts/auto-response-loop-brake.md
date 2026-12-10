@@ -3,7 +3,7 @@ type: verdicts
 title: Mail loop brake
 description: An automatic response is never answered, an address never answers itself, and every outbound mail declares itself automatic; the inbound refusal ends the run as completed before any step, so no alert mail is sent.
 status: stable
-amends:
+x-xenomoon-amends:
   [
     inbound-routing-by-address-in-pipeline,
     agent-per-email-address,

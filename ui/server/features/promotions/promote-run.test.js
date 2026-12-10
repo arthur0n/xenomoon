@@ -13,6 +13,7 @@ const scratch = mkdtempSync(path.join(tmpdir(), "xeno-promote-"));
 process.env.GAME_DIR = scratch;
 const { locate, promoteOne } = await import("./promote-run.js");
 const { FRAMEWORK_PLUGIN_DIR } = await import("../../core/config.js");
+const { businessTermsFor } = await import("./contamination.js");
 
 test("locate: dst defaults to the base plugin and flips with an explicit pluginDir", () => {
   const project = path.join(scratch, "some-project");
@@ -30,19 +31,6 @@ test("locate: dst defaults to the base plugin and flips with an explicit pluginD
     locate("agents", "helper", project, otherPlugin)?.dst,
     path.join(otherPlugin, "agents", "helper.md"),
   );
-});
-
-test("library kind: flat names (the project's durable docs) are never promotable", () => {
-  const project = path.join(scratch, "flat-guard-project");
-  assert.equal(locate("library", "business-rules.md", project), null);
-  assert.equal(locate("library", "project.md", project), null);
-  // pluginDir fixture: promoteOne heals the pack's library scaffolds before locating,
-  // so pointing it at the real plugin would scaffold the actual repo from a test.
-  const r = promoteOne("library", "business-rules.md", project, {
-    pluginDir: path.join(scratch, "flat-guard-plugin"),
-  });
-  assert.equal(r.ok, false);
-  assert.match(r.msg, /never promotable/);
 });
 
 test("promoteOne: moves into the pluginDir it is given (end to end on disk)", () => {
@@ -66,45 +54,25 @@ test("promoteOne: moves into the pluginDir it is given (end to end on disk)", ()
   assert.ok(!existsSync(path.join(FRAMEWORK_PLUGIN_DIR, "skills", "neat-thing")));
 });
 
-test("library kind: accepted by all four validation points, moves, and appends the index", async () => {
-  const { PROMOTE_KINDS } = await import("./promote-run.js");
-  assert.ok(PROMOTE_KINDS.has("library"));
-  const { addPromotion } = await import("./promotions-store.js");
-  assert.ok(typeof addPromotion === "function"); // store KINDS accepts it via addPromotion below
+test("library kind: refused with the #147 sentence, flat or <kind>/<slug>; the record stays and no plugin is touched", async () => {
+  const { LIBRARY_NOT_PROMOTED, PROMOTE_KINDS } = await import("./promote-run.js");
+  assert.ok(!PROMOTE_KINDS.has("library"));
   const root = path.join(scratch, "library-promotion");
   const project = path.join(root, "project");
   const fixturePlugin = path.join(root, "plugin-fixture");
-  mkdirSync(path.join(project, ".claude", "library", "findings"), { recursive: true });
-  writeFileSync(
-    path.join(project, ".claude", "library", "findings", "lockfile-drift.md"),
-    "---\nname: lockfile-drift\ndescription: agents must never mutate lockfiles uninvited\n---\nAgnostic finding body.\n",
+  const record = path.join(project, ".claude", "library", "findings", "lockfile-drift.md");
+  mkdirSync(path.dirname(record), { recursive: true });
+  writeFileSync(record, "---\nname: lockfile-drift\ndescription: x\n---\nAgnostic finding body.\n");
+  for (const name of ["findings/lockfile-drift.md", "business-rules.md"]) {
+    const r = promoteOne("library", name, project, { pluginDir: fixturePlugin });
+    assert.deepEqual(r, { ok: false, msg: `skip library/${name}: ${LIBRARY_NOT_PROMOTED}` });
+  }
+  assert.equal(
+    LIBRARY_NOT_PROMOTED,
+    "A library record is not promoted through this flow: promotion into the domain library is issue #147 and is not built yet. The record stays in the project library.",
   );
-  const loc = locate("library", "findings/lockfile-drift.md", project, fixturePlugin);
-  assert.ok(loc);
-  assert.equal(loc.src, path.join(project, ".claude", "library", "findings", "lockfile-drift.md"));
-  assert.equal(loc.dst, path.join(fixturePlugin, "library", "findings", "lockfile-drift.md"));
-  const r = promoteOne("library", "findings/lockfile-drift.md", project, {
-    pluginDir: fixturePlugin,
-  });
-  assert.equal(r.ok, true, r.msg);
-  assert.ok(existsSync(loc.dst));
-  const index = readFileSync(path.join(fixturePlugin, "library", "findings", "index.md"), "utf8");
-  assert.match(index, /\[lockfile-drift\]\(lockfile-drift\.md\) — agents must never mutate/);
-});
-
-test("library kind: the records-only mapping signal blocks a one-project record", () => {
-  const root = path.join(scratch, "library-contaminated");
-  const project = path.join(root, "project");
-  mkdirSync(path.join(project, ".claude", "library", "verdicts"), { recursive: true });
-  writeFileSync(
-    path.join(project, ".claude", "library", "verdicts", "coupled.md"),
-    "---\nname: coupled\ndescription: x\n---\nValid for our stack only.\n",
-  );
-  const r = promoteOne("library", "verdicts/coupled.md", project, {
-    pluginDir: path.join(root, "plugin-fixture"),
-  });
-  assert.equal(r.ok, false);
-  assert.match(r.msg, /one-project-mapping/);
+  assert.ok(existsSync(record));
+  assert.ok(!existsSync(fixturePlugin));
 });
 
 test("per-project denylist: the bound project's name blocks promotion (privacy floor)", () => {
@@ -135,4 +103,12 @@ test("promoteOne: an explicit base pluginDir keeps the project-path message and 
   assert.equal(r.ok, true);
   assert.equal(r.msg, "moved skills/project-thing → plugin");
   assert.ok(existsSync(path.join(basePlugin, "skills", "project-thing", "SKILL.md")));
+});
+
+test("businessTermsFor: reads the project file from the project folder's internal library", () => {
+  const project = path.join(scratch, "terms-project");
+  mkdirSync(path.join(project, ".claude", "library"), { recursive: true });
+  const fact = "the billing service settles every order at midnight";
+  writeFileSync(path.join(project, ".claude", "library", "project.md"), `# Project\n\n- ${fact}\n`);
+  assert.deepEqual(businessTermsFor(project), [fact]);
 });

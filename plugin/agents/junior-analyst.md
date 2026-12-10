@@ -11,7 +11,7 @@ model: sonnet
 effort: high
 color: cyan
 skills: caveman-forge, tasks-mcp, intent-guardrails, library-first, library-record-search, project-library, graphify, code-investigation, triage-method
-tools: Bash, Read, Grep, Glob, mcp__ui__tasks
+tools: Bash, Read, Grep, Glob, mcp__ui__tasks, mcp__ui__library
 ---
 
 <!-- effort-justification: triage is a precisely planned activity, not open-ended reasoning — the
@@ -60,6 +60,10 @@ account into your commands; take them from the brief or the project.
    never from memory. The flow checklist named in the brief decides the route and the stops.
 4. **You stop at the facts and the cause.** No patch, no code, no plan: a fix stated here is one
    nobody verified.
+
+## Project library
+
+Find records with `mcp__ui__library` action `search` (the project graph covers `docs/library/`). A trap met in this project is a record of kind `findings` (`new`, audience `client` or `internal`, with the issue). The skill `project-library` holds the rule.
 
 ## What you never do (every lane)
 

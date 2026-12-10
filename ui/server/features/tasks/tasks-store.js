@@ -25,6 +25,8 @@ import {
 } from "./flow-task.js";
 import { issueStop, objectiveLines } from "./flow-objective.js";
 import { gatherPublishFacts, publishReady } from "./publish-check.js";
+import { unlandedCount, useFlowWriter } from "../library/land.js";
+import { changeDirFor } from "../library/change-folder.js";
 import {
   RED_LIMIT,
   markSlice,
@@ -47,6 +49,9 @@ export { openWaitCard } from "./tasks-store.wait.js";
 import { readGithubSettings } from "../../../lib/project-settings.js";
 import { readSyncHold } from "../../../lib/repo-sync.js";
 import { assertIdentityCurrent } from "../../core/gh-token.js";
+
+// A land records what it wrote on the flow through this file's one flow writer (#76).
+useFlowWriter(writeFlowRecord);
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
@@ -309,6 +314,12 @@ function flowOp(list, op, now, publishDeps) {
   const res = setFlow(list, op, now, {
     ...rules,
     publishCheck: publishCheckOf(publishDeps),
+    // Build → Review waits for the stored client decisions to keep (#76); counted only for that move.
+    unlandedCount: (issue) =>
+      unlandedCount(issue, {
+        readTasks: () => list,
+        changeDirFor: (n) => changeDirFor(PROJECT_DIR, n),
+      }),
   });
   // Entering Waiting for the owner (a move or a forced budget stop) opens its card in the same write.
   const carded = withWaitCard(res.list, op.issue, now, op._by);

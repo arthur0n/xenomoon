@@ -6,6 +6,7 @@ status: deprecated
 tags: [email, security]
 source: platform D19
 generated: { by: human:migrate, at: 2026-09-08T00:00:00Z }
+superseded_by: /verdicts/inbound-dmarc-first-result.md
 ---
 
 The Email Worker first required every DMARC result in Authentication-Results to be pass, because Cloudflare does not strip a sender's forged Authentication-Results header.

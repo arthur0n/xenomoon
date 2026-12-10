@@ -7,7 +7,7 @@ description: How the researcher writes the words of a durable `library/<kind>/` 
 
 # Writing a library record (the shared method)
 
-A researcher's durable artifact is a `library/<kind>/<slug>.md` record — written on EVERY verdict, including "build it ourselves" / "build thin", so the next session doesn't re-research. The format is `plugin/docs/library-record-standard.md`; `library-record-create` runs the CLI. This skill owns how to write the words.
+A researcher's durable artifact is a `library/<kind>/<slug>.md` record — written on EVERY verdict, including "build it ourselves" / "build thin", so the next session doesn't re-research. The format is `plugin/docs/library-record-standard.md`; `library-record-create` runs the CLI; a project record is written with `mcp__ui__library` (`project-library`). This skill owns how to write the words.
 
 ## Write the words
 
@@ -40,4 +40,4 @@ Once the thing you evaluated is actually installed/built and USED, append a tiny
 - **What** — the one fact worth remembering.
 - **Why** — why it matters / what it prevents next time.
 - **Gotcha** — the trap that bit us (a broken assumption, a sharp edge).
-- **Universal vs project** — generalizes to any project, or specific to THIS one? Concrete project facts (exact business names/numbers, this project's own data model or bugs) use the placeholder standard (`plugin/docs/process/promotion.md`, criterion 1) or stay in the project's own local library — never in `library/` (it ships to every install).
+- **Universal vs project** — generalizes to any project, or specific to THIS one? Concrete project facts (exact business names/numbers, this project's own data model or bugs) use the placeholder standard (`plugin/docs/process/promotion.md`, criterion 1) or stay in the project library (`docs/library/` or `.claude/library/`, written with `mcp__ui__library`; `project-library`) — never in the framework's `library/` (it ships to every install).

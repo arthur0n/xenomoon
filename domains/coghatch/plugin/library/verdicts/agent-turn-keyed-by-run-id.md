@@ -3,7 +3,7 @@ type: verdicts
 title: Agent turns keyed by the run id
 description: One question is one agent turn, created once under keys taken from the workflow run id, so every retry of a run lands on the same session and the same turn and never creates a second one.
 status: stable
-amends: [agent-harness-serves-every-agent]
+x-xenomoon-amends: [agent-harness-serves-every-agent]
 tags: [agent-forge, workflow-engine]
 source: platform D33
 generated: { by: human:migrate, at: 2026-10-09T00:00:00Z }

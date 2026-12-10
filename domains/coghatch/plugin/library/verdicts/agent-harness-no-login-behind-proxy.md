@@ -6,6 +6,7 @@ status: deprecated
 tags: [agent-forge, auth]
 source: forge D1
 generated: { by: human:migrate, at: 2026-09-21T00:00:00Z }
+superseded_by: /verdicts/harness-login-verified-idp-subject.md
 ---
 
 For the pilot the agent harness ran with no login, bound to localhost and reached only through an authenticated tunnel, the same trust model as the old runtime.

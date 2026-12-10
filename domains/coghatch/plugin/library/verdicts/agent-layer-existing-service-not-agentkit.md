@@ -6,6 +6,7 @@ status: deprecated
 tags: [agent-forge, workflow-engine, llm]
 source: platform D11
 generated: { by: human:migrate, at: 2026-09-03T00:00:00Z }
+superseded_by: /verdicts/agent-harness-serves-every-agent.md
 ---
 
 Pipelines first called an existing private agent service synchronously, one workflow step per call, rather than adopting AgentKit, because the agents were fixed procedures with a closed JSON contract.

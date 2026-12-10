@@ -5,6 +5,7 @@ description: Each project runs as its own server process behind the hub; the hub
 status: deprecated
 tags: [hub, architecture]
 generated: { by: human:arthur0n, at: 2026-11-09T13:45:55.751Z }
+superseded_by: /verdicts/hub-does-not-frame-or-proxy.md
 ---
 
 Each project runs as its own server process behind the hub; the hub never hosts a project session in-process.

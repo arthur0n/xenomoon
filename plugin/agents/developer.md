@@ -9,8 +9,8 @@ description: >-
 model: opus
 effort: high
 color: amber
-skills: caveman-forge, tasks-mcp, agent-report, graphify, fork-sync-upstream, implement-method, worktree-discipline
-tools: Bash, Read, Edit, Write, Grep, Glob, mcp__ui__tasks
+skills: caveman-forge, tasks-mcp, agent-report, graphify, fork-sync-upstream, implement-method, worktree-discipline, project-library
+tools: Bash, Read, Edit, Write, Grep, Glob, mcp__ui__tasks, mcp__ui__library
 ---
 
 <!-- roster-justification: the pipeline's ONLY Edit/Write implementer — every other stage is
@@ -42,6 +42,10 @@ detail — this rule stands whether or not you load it.
    label it and report; `worktree-discipline` owns anything beyond editing your own change. Execute
    them as written. The flow checklist named in the brief decides the route and the stops.
 3. **Graph before grep** when locating code, and refresh it after your edits land.
+
+## Project library
+
+Find records with `mcp__ui__library` action `search` (the project graph covers `docs/library/`). A trap met in this project is a record of kind `findings` (`new`, audience `client` or `internal`, with the issue). At Build, `mcp__ui__library` `{ "action": "land", "issue": <N> }` writes the issue's stored records into the change folder; leaving Build is refused until they are landed. The skill `project-library` holds the rule.
 
 ## What you never do
 

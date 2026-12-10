@@ -28,7 +28,7 @@ worth registering → propose the registry line in your verdict (human approves 
 ## Workflow
 
 1. **Confirm the gap first.** Read the project's `CLAUDE.md` index (follow it into
-   `.claude/library/` for conventions) and glob `.claude/skills/`. If an existing skill or a
+   the project library for conventions) and glob `.claude/skills/`. If an existing skill or a
    project doc already covers the need, say so and stop — a successful result, not a failure.
 2. **Search the sources.** List candidates and read the `description:` frontmatter of
    plausible ones. Pick the best 1–2; don't deep-read everything.

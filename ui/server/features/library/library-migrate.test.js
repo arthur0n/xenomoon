@@ -3,9 +3,13 @@
 // output again must return it unchanged.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { parseFrontmatter } from "../../../lib/frontmatter.js";
-import { bodyProblems, fieldProblems } from "../../../lib/records.js";
-import { migrateRecord } from "./library-migrate.js";
+import { bodyProblems, fieldProblems, linkProblems } from "../../../lib/records.js";
+import { readLibrary } from "./library-io.js";
+import { migrateLibraryV03, migrateRecord } from "./library-migrate.js";
 
 const MTIME = new Date("2026-10-15T23:30:00Z");
 
@@ -190,7 +194,7 @@ test("(i) a fenced `## Why` line inside ## Context stays content, not a heading"
   assert.match(out.body, /## Context\n\n```md\n## Why\nfake\n```\n\n\*\*Notes\*\*\n\nn1\n$/);
 });
 
-test("(j) a prettier-wrapped amends list keeps all 3 links, written single-line", () => {
+test("(j) a prettier-wrapped amends list keeps all 3 links, written single-line as x-xenomoon-amends", () => {
   const text = [
     "---",
     "name: auto-response-loop-brake",
@@ -210,15 +214,23 @@ test("(j) a prettier-wrapped amends list keeps all 3 links, written single-line"
     "",
   ].join("\n");
   const { data, text: out } = migrate(text, "verdicts");
-  assert.deepEqual(data.amends, [
+  assert.deepEqual(data["x-xenomoon-amends"], [
     "inbound-routing-by-address-in-pipeline",
     "agent-per-email-address",
     "one-message-one-run-agent-owns-thread",
   ]);
+  assert.equal("amends" in data, false);
   assert.match(
     out,
-    /^amends: \[inbound-routing-by-address-in-pipeline, agent-per-email-address, one-message-one-run-agent-owns-thread\]$/m,
+    /^x-xenomoon-amends: \[inbound-routing-by-address-in-pipeline, agent-per-email-address, one-message-one-run-agent-owns-thread\]$/m,
   );
+});
+
+test("(j2) a v0.2 audience is written as x-xenomoon-audience, its value kept", () => {
+  const text = "---\nkind: verdicts\ndescription: D.\naudience: client\n---\n\nX.\n";
+  const { data } = migrate(text, "verdicts");
+  assert.equal(data["x-xenomoon-audience"], "client");
+  assert.equal("audience" in data, false);
 });
 
 test("(k) an empty amends: or supersedes: [] is dropped, not written", () => {
@@ -324,4 +336,200 @@ test("(q) a description that reads as structure is written bold as decision and 
   );
   assert.equal(out.body.trimStart().split("\n")[0], "**# Decision**");
   assert.deepEqual(section(out.body, "## Why"), ["**# Decision**"]);
+});
+
+// migrateLibraryV03 (#76): a whole root OKF v0.2 → v0.3, on temp folders.
+
+/** A temp library root holding `files` (`kind/slug.md` → text); removed after `fn`. */
+function withRoot(
+  /** @type {Record<string, string>} */ files,
+  /** @type {(root: string, read: (rel: string) => string) => void} */ fn,
+) {
+  const root = mkdtempSync(path.join(os.tmpdir(), "lib-v03-"));
+  try {
+    for (const [rel, text] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+      writeFileSync(path.join(root, rel), text);
+    }
+    fn(root, (rel) => readFileSync(path.join(root, rel), "utf8"));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+/** A record: frontmatter `lines` between the fences, then a fixed body. @param {string[]} lines */
+const rec = (...lines) => `---\n${lines.join("\n")}\n---\n\nDecision line.\n\n## Why\n\nBecause.\n`;
+const GEN = "generated: { by: human:x, at: 2026-01-01T00:00:00Z }";
+const OLD = rec("type: decisions", "title: Old", "status: deprecated", GEN);
+const NEW = rec("type: decisions", "title: New", "supersedes: [old]", "tags: [a]", GEN);
+
+test("v0.3: supersedes on the new record becomes superseded_by (root form) on the old one", () => {
+  withRoot({ "decisions/old.md": OLD, "decisions/new.md": NEW }, (root, read) => {
+    const out = migrateLibraryV03(root);
+    assert.deepEqual(out.problems, []);
+    assert.equal(out.wrote, true);
+    assert.equal(
+      read("decisions/old.md"),
+      OLD.replace(`${GEN}\n`, `${GEN}\nsuperseded_by: /decisions/new.md\n`),
+    );
+    assert.equal(read("decisions/new.md"), NEW.replace("supersedes: [old]\n", ""));
+    const records = readLibrary(root, { strict: false }).flatMap((k) => k.records);
+    assert.deepEqual(linkProblems(records), []);
+  });
+});
+
+test("v0.3: a cross-kind supersedes writes the replacement's own kind in the path", () => {
+  const next = rec("type: findings", "title: N", "supersedes: [decisions/old]", GEN);
+  withRoot({ "decisions/old.md": OLD, "findings/next.md": next }, (root, read) => {
+    migrateLibraryV03(root);
+    assert.match(read("decisions/old.md"), /^superseded_by: \/findings\/next\.md$/m);
+  });
+});
+
+test("v0.3: amends and audience are renamed in place, a wrapped list and the body kept", () => {
+  const text = rec(
+    "type: decisions",
+    "amends:",
+    "  [a,",
+    "   b]",
+    "audience: client",
+    "tags: [t]",
+    GEN,
+  );
+  withRoot({ "decisions/x.md": text }, (root, read) => {
+    const out = migrateLibraryV03(root);
+    const want = text
+      .replace("amends:", "x-xenomoon-amends:")
+      .replace("audience:", "x-xenomoon-audience:");
+    assert.equal(read("decisions/x.md"), want);
+    assert.deepEqual(out.changes, [
+      {
+        file: "decisions/x.md",
+        changes: ["amends → x-xenomoon-amends", "audience → x-xenomoon-audience"],
+      },
+    ]);
+  });
+});
+
+test("v0.3: a dry run reports the changes and writes nothing", () => {
+  withRoot({ "decisions/old.md": OLD, "decisions/new.md": NEW }, (root, read) => {
+    const out = migrateLibraryV03(root, { dryRun: true });
+    assert.equal(out.wrote, false);
+    assert.deepEqual(out.changes.map((c) => c.file).sort(), [
+      "decisions/new.md",
+      "decisions/old.md",
+    ]);
+    assert.equal(read("decisions/old.md"), OLD);
+    assert.equal(read("decisions/new.md"), NEW);
+  });
+});
+
+test("v0.3: a second run changes nothing and reports nothing", () => {
+  const amends = rec("type: decisions", "amends: [old]", GEN);
+  withRoot(
+    { "decisions/old.md": OLD, "decisions/new.md": NEW, "decisions/am.md": amends },
+    (root, read) => {
+      migrateLibraryV03(root);
+      const first = ["old", "new", "am"].map((s) => read(`decisions/${s}.md`));
+      const again = migrateLibraryV03(root);
+      assert.deepEqual(again, { changes: [], problems: [], wrote: false });
+      assert.deepEqual(
+        ["old", "new", "am"].map((s) => read(`decisions/${s}.md`)),
+        first,
+      );
+    },
+  );
+});
+
+test("v0.3: a mixed root (old already has superseded_by, same-folder form) only loses supersedes", () => {
+  const old = rec("type: decisions", "status: deprecated", "superseded_by: new.md", GEN);
+  withRoot({ "decisions/old.md": old, "decisions/new.md": NEW }, (root, read) => {
+    const out = migrateLibraryV03(root);
+    assert.deepEqual(out.problems, []);
+    assert.equal(read("decisions/old.md"), old);
+    assert.deepEqual(
+      out.changes.map((c) => c.file),
+      ["decisions/new.md"],
+    );
+  });
+});
+
+test("v0.3: a supersedes naming a missing record is a problem and nothing in the root is written", () => {
+  const lost = rec("type: decisions", "supersedes: [gone]", GEN);
+  const amends = rec("type: decisions", "amends: [lost]", GEN);
+  withRoot({ "decisions/lost.md": lost, "decisions/am.md": amends }, (root, read) => {
+    const out = migrateLibraryV03(root);
+    assert.deepEqual(out.problems, [
+      "decisions/lost.md: supersedes `gone`, which is not in the library",
+    ]);
+    assert.equal(out.wrote, false);
+    assert.equal(read("decisions/lost.md"), lost);
+    assert.equal(read("decisions/am.md"), amends);
+  });
+});
+
+test("v0.3: an old record already superseded_by another path is a problem, nothing written", () => {
+  const old = rec(
+    "type: decisions",
+    "status: deprecated",
+    "superseded_by: /decisions/other.md",
+    GEN,
+  );
+  const other = rec("type: decisions", GEN);
+  withRoot(
+    { "decisions/old.md": old, "decisions/new.md": NEW, "decisions/other.md": other },
+    (root, read) => {
+      const out = migrateLibraryV03(root);
+      assert.match(
+        out.problems.join("\n"),
+        /old\.md: superseded_by `\/decisions\/other\.md`, but decisions\/new\.md supersedes it/,
+      );
+      assert.equal(out.wrote, false);
+      assert.equal(read("decisions/new.md"), NEW);
+    },
+  );
+});
+
+test("v0.3: one record superseded by two records is a problem", () => {
+  const twin = rec("type: decisions", "supersedes: [old]", GEN);
+  withRoot(
+    { "decisions/old.md": OLD, "decisions/new.md": NEW, "decisions/twin.md": twin },
+    (root) => {
+      const out = migrateLibraryV03(root);
+      assert.deepEqual(out.problems, [
+        "decisions/old.md: superseded by both decisions/new.md and decisions/twin.md",
+      ]);
+      assert.equal(out.wrote, false);
+    },
+  );
+});
+
+test("v0.3: a v0.2 key beside its own key: same value dropped, different value a problem", () => {
+  const same = rec("type: decisions", "audience: client", "x-xenomoon-audience: client", GEN);
+  const diff = rec("type: decisions", "audience: client", "x-xenomoon-audience: internal", GEN);
+  withRoot({ "decisions/same.md": same }, (root, read) => {
+    migrateLibraryV03(root);
+    assert.equal(read("decisions/same.md"), same.replace("audience: client\n", ""));
+  });
+  withRoot({ "decisions/diff.md": diff }, (root) => {
+    assert.deepEqual(migrateLibraryV03(root).problems, [
+      "decisions/diff.md: `audience` and `x-xenomoon-audience` differ; keep one by hand",
+    ]);
+  });
+});
+
+test("v0.3: CRLF line endings are kept", () => {
+  const text = rec("type: decisions", "amends: [a]", GEN).replace(/\n/g, "\r\n");
+  withRoot({ "decisions/x.md": text }, (root, read) => {
+    migrateLibraryV03(root);
+    assert.equal(read("decisions/x.md"), text.replace("amends:", "x-xenomoon-amends:"));
+  });
+});
+
+test("v0.3: a record that supersedes itself is a problem, nothing written", () => {
+  const self = rec("type: decisions", "supersedes: [self]", GEN);
+  withRoot({ "decisions/self.md": self }, (root, read) => {
+    assert.deepEqual(migrateLibraryV03(root).problems, ["decisions/self.md: supersedes itself"]);
+    assert.equal(read("decisions/self.md"), self);
+  });
 });

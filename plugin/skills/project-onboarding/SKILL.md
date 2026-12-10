@@ -25,7 +25,7 @@ clears the hold, with the command in that message.
 
 1. **Their `CLAUDE.md`** (and `docs/conventions.md` if present): match what it holds to the
    template's sections — What it is · Data model and tenancy · Commands · Hard rules · Conventions ·
-   Library index → `.claude/library/business-rules.md` — by meaning, not by heading name. Report
+   Library index → the project library — by meaning, not by heading name. Report
    the sections found and the sections missing as a checklist.
 2. **Their `.claude/skills/`**: list each skill, name and description line. **The default verdict
    for every one is KEEP PROJECT-LOCAL.** Flag only the clearly generic — no project nouns,
@@ -92,7 +92,7 @@ sections. The review:
    behind; or it is **removed**. Stack and infrastructure detail moves to `README.md`. Pages of
    conventions move to one doc per area, indexed under Conventions.
 3. Lists the missing sections and proposes adding each: the commands mapping from step 1.4, a
-   `## Library index` scaffold pointing at an empty `.claude/library/business-rules.md`, a
+   `## Library index` section that points at the project library (`docs/library/`, `.claude/library/`), a
    Conventions index.
 4. Names the project's `CLAUDE.md` when it is over 200 lines (the limit is for that file only, not
    for the docs it points to), a procedure that could be a skill, and a rule a check could enforce.
@@ -111,21 +111,19 @@ the repos' files do not answer. When the parent already has a `CLAUDE.md`, the i
 writes it. Propose replacing each value copied from a repo with a link to that repo's file: one
 edit at a time, the owner confirms each, nothing is written before.
 
-**The project library, scaffolded — `.claude/library/`** with `README.md` (the index),
-`business-rules.md`, and `explorations/`. Empty is fine and expected; what is NOT fine is absent,
-because a library that does not exist is never looked in, and every session then rediscovers the
-same things from scratch. **Onboarding is the only moment guaranteed to happen once per project,
-so it is where the shelf gets built** — what fills it is the work that comes after. The method,
-and who writes which kind, is `project-library`; load it before proposing the scaffold.
+**The project library.** It has two places: `docs/library/` in the repo and `.claude/library/` in the
+project folder. No flat `business-rules.md` is seeded: records are written with `mcp__ui__library`.
+A project that holds a flat `.claude/library/business-rules.md` keeps it until the migration. The
+method, and who writes which kind, is `project-library`; load it before the interview.
 
 **A business-rules interview, where intent comes from what the user SAYS.** Code-mining is banned as
 a question source: a rule reverse-engineered from an implemented check is a restatement of enforced
 code — there is nothing to decide, so it is not a business rule. Ask open questions ("what should
 agents know about how this product is _meant_ to work that the code cannot tell them?"). A rule
-earns the block only when it is non-obvious, decision-bearing, or has a failure history.
+earns a record only when it is non-obvious, decision-bearing, or has a failure history.
 
-**"Nothing to capture yet" is a first-class outcome.** An empty scaffold and zero rules is a
-SUCCESS, not a gap to fill. Rules accrue later as a side effect of real work. (When the block IS
+**"Nothing to capture yet" is a first-class outcome.** An empty library and zero rules is a
+SUCCESS, not a gap to fill. Rules accrue later as a side effect of real work. (When the library IS
 filled it earns its keep twice: it bootstraps the analysts' intent guardrail and the contamination
 check's business-terms signal.)
 

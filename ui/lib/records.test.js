@@ -14,6 +14,9 @@ import {
   OKF_STATUS,
   RECORD_STATUSES,
   LEGACY_STATUSES,
+  FLAG_V02_KEYS,
+  v02Keys,
+  pathKey,
 } from "./records.js";
 
 const doc = `---
@@ -324,12 +327,16 @@ test("fieldProblems strict: type must equal the folder; an empty link list is re
   ]);
   assert.deepEqual(
     fieldProblems(
-      { ...okf, type: "sources", amends: "", supersedes: [] },
+      { ...okf, type: "sources", "x-xenomoon-amends": "", superseded_by: "" },
       { strict: true, folder: "sources" },
     ),
-    ["`supersedes` is empty: drop the key", "`amends` is empty: drop the key"],
+    ["`x-xenomoon-amends` is empty: drop the key", "`superseded_by` is empty: drop the key"],
   );
-  assert.deepEqual(fieldProblems({ ...okf, amends: "" }), [], "non-strict stays silent");
+  assert.deepEqual(
+    fieldProblems({ ...okf, "x-xenomoon-amends": "" }),
+    [],
+    "non-strict stays silent",
+  );
 });
 
 test("bodyProblems: a shorter fence of the same char does not close a longer one (CommonMark)", () => {
@@ -357,4 +364,126 @@ test("generatedProblems: generated.by is required and non-empty", () => {
     parseFrontmatter("---\ndescription: D.\ngenerated: { at: 2026-01-01T00:00:00Z }\n---\n").data ??
     {};
   assert.deepEqual(fieldProblems(data), ["missing `generated.by`"]);
+});
+
+// OKF v0.3 (#76): superseded_by on the deprecated record, own keys x-xenomoon-*, v0.2 still read, flagged by strict.
+test("toRecord reads superseded_by and the x-xenomoon keys; x- audience wins, amends lists merge", () => {
+  const { data } = parseFrontmatter(
+    "---\ndescription: d\nstatus: deprecated\nsuperseded_by: /verdicts/new.md\nx-xenomoon-amends: [a]\namends: [b]\nx-xenomoon-audience: client\naudience: internal\n---\n",
+  );
+  const r = toRecord("old", "verdicts", data ?? {});
+  assert.equal(r.supersededBy, "/verdicts/new.md");
+  assert.deepEqual(r.amends, ["a", "b"]);
+  assert.equal(r.audience, "client");
+  assert.equal(isClientShareable(rec("s", { "x-xenomoon-audience": "client" })), true);
+  assert.equal(rec("s", {}).supersededBy, "");
+});
+
+test("fieldProblems strict: a v0.3 record with unknown keys passes (§4.1 Extensions)", () => {
+  const data = {
+    type: "verdicts",
+    title: "t",
+    description: "d",
+    status: "deprecated",
+    superseded_by: "new.md",
+    "x-xenomoon-amends": ["a"],
+    "x-xenomoon-audience": "internal",
+    "x-acme-owner": "someone",
+    unknown_key: ["x"],
+    generated: { by: "human:test", at: "2026-12-10T10:00:00Z" },
+  };
+  assert.deepEqual(fieldProblems(data, { strict: true, folder: "verdicts" }), []);
+});
+
+test("fieldProblems: x-xenomoon-audience value, x-xenomoon-amends list, superseded_by scalar", () => {
+  const p = fieldProblems({
+    description: "d",
+    "x-xenomoon-audience": "public",
+    "x-xenomoon-amends": "a",
+    superseded_by: ["a", "b"],
+  });
+  assert.deepEqual(p, [
+    "`superseded_by` must be a scalar",
+    "x-xenomoon-audience `public` is not one of internal|client",
+    "`x-xenomoon-amends` must be an inline list: x-xenomoon-amends: [a, b]",
+  ]);
+  const strict = fieldProblems({ "x-xenomoon-amends": [] }, { strict: true });
+  assert.ok(strict.includes("`x-xenomoon-amends` is empty: drop the key"));
+});
+
+const v02 = {
+  type: "verdicts",
+  title: "t",
+  description: "d",
+  supersedes: ["old"],
+  amends: ["other"],
+  audience: "client",
+  generated: { by: "human:test", at: "2026-12-10T10:00:00Z" },
+};
+
+test("FLAG_V02_KEYS is on: strict flags v0.2 keys by default, non-strict does not", () => {
+  assert.equal(FLAG_V02_KEYS, true);
+  assert.equal(fieldProblems(v02, { strict: true, folder: "verdicts" }).length, 3);
+  assert.deepEqual(fieldProblems(v02), []);
+});
+
+test("flagV02: strict names each v0.2 key present", () => {
+  assert.deepEqual(v02Keys(v02), ["supersedes", "amends", "audience"]);
+  assert.deepEqual(fieldProblems(v02, { strict: true, folder: "verdicts", flagV02: true }), [
+    "OKF v0.2 key `supersedes`: rewrite the record to v0.3",
+    "OKF v0.2 key `amends`: rewrite the record to v0.3",
+    "OKF v0.2 key `audience`: rewrite the record to v0.3",
+  ]);
+  assert.deepEqual(fieldProblems(v02, { flagV02: true }), [], "never outside strict");
+});
+
+test("pathKey: root path, folder-relative path, `..`, fragment, URI (spec §6)", () => {
+  assert.equal(pathKey("/findings/x.md", "verdicts"), "findings/x");
+  assert.equal(pathKey("new.md", "verdicts"), "verdicts/new");
+  assert.equal(pathKey("./new.md#why", "verdicts"), "verdicts/new");
+  assert.equal(pathKey("../findings/x.md", "verdicts"), "findings/x");
+  assert.equal(pathKey("https://example.com/a.md", "verdicts"), "https://example.com/a.md");
+});
+
+test("linkProblems: a v0.3 superseded_by chain passes, root and relative forms", () => {
+  const recs = [
+    rec("old", { status: "deprecated", superseded_by: "new.md" }),
+    rec("older", { status: "deprecated", superseded_by: "/verdicts/new.md" }),
+    rec("new", {}),
+  ];
+  assert.deepEqual(linkProblems(recs), []);
+});
+
+test("linkProblems: a superseded_by target that does not exist", () => {
+  const p = linkProblems([rec("old", { status: "deprecated", superseded_by: "ghost.md" })]);
+  assert.deepEqual(p, ["verdicts/old: superseded_by `ghost.md`, which does not exist"]);
+});
+
+test("linkProblems: a record with superseded_by must be deprecated", () => {
+  const p = linkProblems([rec("old", { superseded_by: "new.md" }), rec("new", {})]);
+  assert.deepEqual(p, [
+    "verdicts/old: superseded_by `verdicts/new`, but its own status is `stable` (expected deprecated)",
+  ]);
+});
+
+test("linkProblems: superseded_by itself is a self link", () => {
+  const p = linkProblems([rec("me", { status: "deprecated", superseded_by: "me.md" })]);
+  assert.ok(p.includes("verdicts/me: superseded_by itself"));
+});
+
+test("linkProblems: one replacement stated both ways counts once; two replacements fail", () => {
+  const both = [
+    rec("old", { status: "deprecated", superseded_by: "new.md" }),
+    rec("new", { supersedes: ["old"] }),
+  ];
+  assert.deepEqual(linkProblems(both), []);
+  const two = linkProblems([...both, rec("other", { supersedes: ["old"] })]);
+  assert.deepEqual(two, [
+    "verdicts/old: status is `deprecated` and 2 records supersede it (expected exactly one)",
+  ]);
+});
+
+test("linkProblems: a v0.2 supersedes target that does not exist stays a problem", () => {
+  const p = linkProblems([rec("new", { supersedes: ["ghost"] })]);
+  assert.deepEqual(p, ["verdicts/new: supersedes `ghost`, which does not exist"]);
 });

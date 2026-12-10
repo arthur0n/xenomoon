@@ -3,7 +3,7 @@ type: verdicts
 title: Proxy TLS with a private CA
 description: The VM's auth proxy serves TLS only, with a server certificate signed by a private CA every caller trusts, because encryption of the Cloud Run to VM hop is implied by Google's docs, not documented.
 status: stable
-amends: [vm-no-public-ip-cloud-nat]
+x-xenomoon-amends: [vm-no-public-ip-cloud-nat]
 tags: [network, security, secrets, observability]
 source: platform D12
 generated: { by: human:migrate, at: 2026-09-30T00:00:00Z }

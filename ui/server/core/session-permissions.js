@@ -7,6 +7,7 @@ import { CODEX_TOOL, DESIGN_TOOL, EDIT_TOOLS, FORM_TOOL, PROJECT_DIR } from "./c
 import { ancestryOf } from "./session-stream-tracker.js";
 import { bareAgent } from "../../lib/consequential.js";
 import { mainCheckoutEditDeny } from "../../lib/main-checkout-edit.js";
+import { libraryRecordDeny } from "../../lib/library-paths.js";
 
 /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
 /** @typedef {import("../../lib/types.js").WaitFor} WaitFor */
@@ -285,6 +286,20 @@ function mainCheckoutGate(toolName, input, caller) {
   return msg ? deny(msg) : null;
 }
 
+/** Any agent's edit of a library record (#76): the deny result, else null (ui/lib/library-paths.js).
+ * @param {string} toolName @param {unknown} input */
+function libraryRecordGate(toolName, input) {
+  if (!input || typeof input !== "object") return null;
+  const { file_path, notebook_path } = /** @type {{ file_path?: unknown, notebook_path?: unknown }} */ (input); // prettier-ignore
+  const msg = libraryRecordDeny({ toolName, filePath: file_path ?? notebook_path, root: PROJECT_DIR }); // prettier-ignore
+  return msg ? deny(msg) : null;
+}
+
+/** The edit refusals that come before every allow: the main checkout's, then a library record's.
+ * @param {string} toolName @param {unknown} input @param {Caller} caller */
+const editGate = (toolName, input, caller) =>
+  mainCheckoutGate(toolName, input, caller) ?? libraryRecordGate(toolName, input);
+
 /**
  * @param {{ session: SessionState, sessionAllowed: Set<string>, waitFor: WaitFor, log: (dir: string, obj: OutMsg) => void, agentByTool: Map<string, string>, callers: CallerQueue }} deps
  * @returns {import("@anthropic-ai/claude-agent-sdk").CanUseTool}
@@ -306,8 +321,9 @@ export function makeCanUseTool({ session, sessionAllowed, waitFor, log, agentByT
     const { agent } = caller;
     // A sub-agent's edit of the main checkout of a project built in worktrees (#125): denied before
     // every allow below (pre-gates, autonomous, policy `all`). The session's cwd is the main checkout.
-    const mainEdit = mainCheckoutGate(toolName, input, caller);
-    if (mainEdit) return mainEdit;
+    // Then any agent's edit of a library record (#76): records are written by the library tool only.
+    const editDeny = editGate(toolName, input, caller);
+    if (editDeny) return editDeny;
     // Deterministic pre-gates that short-circuit BEFORE the permission policy: immutable-docs dedup
     // + the screenshot/render-frame read gate (both token-heavy; godot-verify "never read a frame").
     const pre = await preToolGate({ session, waitFor, log, toolName, input, agent });

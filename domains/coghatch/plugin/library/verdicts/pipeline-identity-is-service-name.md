@@ -3,7 +3,7 @@ type: verdicts
 title: A pipeline's identity is its service name
 description: A pipeline identifies itself with one fixed service name per pipeline, not with the mailbox that triggered the run; the sender stays in the pipeline's own run record.
 status: stable
-amends: [tool-identity-is-attribution-until-login]
+x-xenomoon-amends: [tool-identity-is-attribution-until-login]
 tags: [agent-forge, auth, workflow-engine]
 source: forge A36
 generated: { by: human:migrate, at: 2026-09-30T00:00:00Z }

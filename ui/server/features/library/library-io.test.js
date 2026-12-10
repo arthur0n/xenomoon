@@ -124,3 +124,14 @@ test("defaultRoots: the framework library plus each domain pack's plugin/library
   assert.ok(packs.length > 0);
   assert.deepEqual(roots.slice(1).sort(), packs.sort());
 });
+
+test("defaultRoots(repo): the roots of the named framework folder, not this checkout's", async () => {
+  const { defaultRoots } = await import("./library-io.js");
+  const repo = path.join(tmp, "other-install");
+  for (const rel of ["plugin/library", "domains/a/plugin/library", "domains/b/plugin"])
+    fs.mkdirSync(path.join(repo, rel), { recursive: true });
+  assert.deepEqual(defaultRoots(repo), [
+    path.join(repo, "plugin", "library"),
+    path.join(repo, "domains", "a", "plugin", "library"),
+  ]);
+});

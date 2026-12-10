@@ -3,7 +3,7 @@ type: verdicts
 title: The write mock lives in the connection
 description: The ERP write mock lives in the connections package behind one env switch mapping record type to an existing id; it is a tool to turn on when a run must not write, not a phase every write path owes.
 status: stable
-amends: [writes-proven-by-one-real-run]
+x-xenomoon-amends: [writes-proven-by-one-real-run]
 tags: [connections, testing]
 source: platform D15
 generated: { by: human:migrate, at: 2026-09-12T00:00:00Z }

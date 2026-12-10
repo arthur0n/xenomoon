@@ -3,7 +3,7 @@ type: verdicts
 title: Pipeline-shaped agent addresses
 description: An agent address whose function must act on the agent's answer (validate a closed JSON object, read the record back, format the reply) is its own pipeline; an address that only relays the agent's prose is the generic ask-agent function.
 status: stable
-amends: [agent-per-email-address]
+x-xenomoon-amends: [agent-per-email-address]
 tags: [agent-forge, workflow-engine, email]
 source: platform D27
 generated: { by: human:migrate, at: 2026-09-16T00:00:00Z }

@@ -18,11 +18,11 @@ const indexSeed = (kind) =>
 
 const LIBRARY_README = `# Domain library — learned records
 
-Durable, PROMOTED learnings for this domain: one page per record, machine-face frontmatter
-(\`name\`/\`description\` a router can act on), kind dirs with an \`index.md\` each. Records
-arrive via the promotions board (kind \`library\`) from a bound project's
-\`.claude/library/<kind>/<slug>.md\` draft — see \`plugin/docs/process/updates-routing.md\`
-(the DOMAIN path) and the \`library-record-writing\` skill (the format contract).
+Durable learnings for this domain: one page per record, machine-face frontmatter
+(\`name\`/\`description\` a router can act on), kind dirs with an \`index.md\` each. No project
+agent writes here and the promotions board does not move library records: promotion of a
+project's lesson into this library is issue #147 and is not built yet. See the
+\`library-record-writing\` skill (the format contract).
 `;
 
 const SKILLS_README = `# Domain skills — promoted capabilities

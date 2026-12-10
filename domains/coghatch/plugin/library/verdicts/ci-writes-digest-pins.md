@@ -3,7 +3,7 @@ type: verdicts
 title: CI writes pins; merging the pin PR approves the roll
 description: A digest pin is written by CI as a pull request, and the owner's merge of that pin PR is the one approval of a roll; the pin workflow trusts nothing in the dispatch payload beyond what it verifies against the registry and the source run.
 status: stable
-amends: [images-built-in-ci-pinned-by-digest]
+x-xenomoon-amends: [images-built-in-ci-pinned-by-digest]
 tags: [ci, security, infra]
 source: platform D37
 generated: { by: human:migrate, at: 2026-10-09T00:00:00Z }

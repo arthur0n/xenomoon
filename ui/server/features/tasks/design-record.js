@@ -15,14 +15,16 @@
 /** `issue`: the issue number the comments will carry, so the whole-text limit measures the
  * exact heading published (default 1).
  * @typedef {{ lines?: Partial<DesignLines>, slices?: Array<{ title?: string, text?: string, together?: unknown }>,
- *   issue?: number | string }} DesignInput */
-/** @typedef {{ lines: DesignLines, slices: DesignSlice[] }} Design */
+ *   keep?: unknown, issue?: number | string }} DesignInput */
+/** @typedef {{ lines: DesignLines, slices: DesignSlice[], keep?: DesignKeep[] }} Design */
+/** @typedef {import("../../../lib/types.js").DesignKeep} DesignKeep */
 /** @typedef {{ slices: Record<string, "approve" | "change">, loss?: "accept" }} DesignAnswer */
 /** @typedef {{ state?: FlowState, error?: string }} DesignResult */
 
 /** The eight text lines of the template, in order: their one home is ui/lib/issue-texts.js. */
 import { DESIGN_LINES, checkDesignText, togetherOf } from "../../../lib/issue-texts.js";
 import { findingKind } from "../../integrations/codex/design-findings.js";
+import { checkKeep } from "./design-record.keep.js";
 export { DESIGN_LINES };
 
 /** @param {unknown} v */
@@ -54,7 +56,8 @@ function checkLines(raw) {
  * Checks a Design against the template: every line filled, at least one slice, every
  * slice with a title and a text, and every size limit of ui/lib/issue-texts.js met (its
  * `checkDesignText` refusal is returned as is). Content is not judged ("no change",
- * "none" are fine). Only this check runs the limits: a saved record is never re-measured.
+ * "none" are fine). Only this check runs the limits: a saved record is never re-measured. The
+ * optional decisions to keep are checked by design-record.keep.js; `keep` is absent when none.
  * @param {DesignInput} input @returns {{ design?: Design, error?: string }}
  */
 export function checkDesign(input) {
@@ -70,9 +73,13 @@ export function checkDesign(input) {
     if (!one.slice) return { error: one.error };
     slices.push(one.slice);
   }
-  const size = checkDesignText(checked.lines, slices, { issue: input?.issue });
+  const kept = checkKeep(input?.keep);
+  if (!kept.keep) return { error: kept.error };
+  const keep = kept.keep.length > 0 ? kept.keep : undefined;
+  const size = checkDesignText(checked.lines, slices, { issue: input?.issue, keep });
   if (size.error) return { error: size.error };
-  return { design: { lines: checked.lines, slices: mirrorTogether(slices) } };
+  const design = { lines: checked.lines, slices: mirrorTogether(slices) };
+  return { design: keep ? { ...design, keep } : design };
 }
 
 /**
@@ -166,6 +173,7 @@ export function approve(flow, design, answer, now) {
     approvedAt: now,
   };
   if (loss) record.lossAccepted = true;
+  if (design.keep?.length) record.keep = design.keep.map((k) => ({ ...k }));
   return { state: { ...flow, design: record } };
 }
 

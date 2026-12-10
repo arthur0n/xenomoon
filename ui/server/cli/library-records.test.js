@@ -1,50 +1,13 @@
-// Records CLI (#73 row 4a): `new` writes the OKF v0.2 skeleton, amend/supersede take the
+// Records CLI (#73 row 4a, #76): `new` writes the OKF v0.3 skeleton, amend/supersede take the
 // challenge, log to <kind>/log.md and refuse records that fail the strict check. Every test runs
 // the CLI as a process against a temp library; nothing touches the real library folders.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { cli, lib, mk } from "./library-records-test-support.js";
 
-const CLI = fileURLToPath(new URL("./library-records.js", import.meta.url));
 const today = () => new Date().toISOString().slice(0, 10);
-
-/** A fresh, empty library root outside any git repo. */
-const lib = () => mkdtempSync(path.join(tmpdir(), "library-records-"));
-
-/**
- * Run the CLI against `root`; returns exit code and output. `unset` drops variables from the env.
- * @param {string} root @param {string[]} args
- * @param {{ env?: NodeJS.ProcessEnv, cwd?: string, unset?: (k: string) => boolean }} [o]
- */
-function cli(root, args, o = {}) {
-  // A session's domain library never leaks in from the shell running the tests.
-  /** @type {NodeJS.ProcessEnv} */
-  const env = { ...process.env, XENOMOON_DOMAIN_LIBRARY: "", ...o.env };
-  for (const k of Object.keys(env)) if (o.unset?.(k)) delete env[k];
-  const r = spawnSync("node", [CLI, ...args, "--root", root], {
-    encoding: "utf8",
-    cwd: o.cwd,
-    env,
-  });
-  return { code: r.status, out: r.stdout, err: r.stderr };
-}
-
-/** `new` through the CLI itself, asserting it worked. @param {string} root @param {string[]} args */
-function mk(root, args) {
-  const r = cli(root, ["new", ...args, "--by", "human:test"]);
-  assert.equal(r.code, 0, r.err);
-}
 
 /** @param {string} root @param {string} rel */
 const read = (root, rel) => readFileSync(path.join(root, rel), "utf8");
@@ -151,7 +114,7 @@ test("log.md: today's section goes before older ones; a second amend appends und
   );
 });
 
-test("amend --via gives the carrying record amends: [target], its body untouched", () => {
+test("amend --via gives the carrying record x-xenomoon-amends: [target], its body untouched", () => {
   const root = lib();
   mk(root, ["decisions", "a", "--description", "A."]);
   mk(root, ["other", "b", "--description", "B."]);
@@ -168,20 +131,23 @@ test("amend --via gives the carrying record amends: [target], its body untouched
   ]);
   assert.equal(r.code, 0, r.err);
   const after = read(root, "other/b.md");
-  assert.match(after, /\namends: \[decisions\/a\]\n/);
+  assert.match(after, /\nx-xenomoon-amends: \[decisions\/a\]\n/);
+  assert.doesNotMatch(after, /^amends:/m);
   assert.equal(bodyOf(after), bodyOf(before));
   assert.equal(cli(root, ["check"]).code, 0);
 });
 
-test("supersede: old deprecated, new supersedes it and gains the consequence, default note logged", () => {
+test("supersede: old deprecated with superseded_by, new gains the consequence and no link key", () => {
   const root = lib();
   mk(root, ["decisions", "old", "--description", "Old.", "--status", "stable"]);
   mk(root, ["decisions", "new", "--description", "New.", "--status", "stable"]);
   const r = cli(root, ["supersede", "decisions/old", "decisions/new", "--consequences", "y"]);
   assert.equal(r.code, 0, r.err);
-  assert.match(read(root, "decisions/old.md"), /\nstatus: deprecated\n/);
+  const old = read(root, "decisions/old.md");
+  assert.match(old, /\nstatus: deprecated\n/);
+  assert.match(old, /\nsuperseded_by: \/decisions\/new\.md\n/);
   const next = read(root, "decisions/new.md");
-  assert.match(next, /\nsupersedes: \[old\]\n/);
+  assert.doesNotMatch(next, /^supersedes:/m);
   assert.deepEqual(section(next, "## Consequences"), ["- y"]);
   assert.match(
     read(root, "decisions/log.md"),
@@ -265,6 +231,23 @@ test("migrate: legacy + unindexed body-only folder → standard records, sources
   assert.doesNotMatch(read(root, "decisions/a.md"), /^(name|kind|date):|## Changes/m);
   const check = cli(root, ["check"]);
   assert.equal(check.code, 0, check.err);
+});
+
+test("migrate: legacy supersedes/amends/audience leave no v0.2 key; the old record gets superseded_by", () => {
+  const root = legacyLibrary();
+  const b = legacyRecord("b", "Use B.").replace(
+    "date: 2026-09-30\n",
+    "date: 2026-09-30\nsupersedes: [a]\namends: [a]\naudience: client\n",
+  );
+  writeFileSync(path.join(root, "decisions", "b.md"), b);
+  const r = cli(root, ["migrate"]);
+  assert.equal(r.code, 0, r.err);
+  assert.doesNotMatch(read(root, "decisions/b.md"), /^(supersedes|amends|audience):/m);
+  assert.match(
+    read(root, "decisions/b.md"),
+    /\nx-xenomoon-amends: \[a\]\nx-xenomoon-audience: client\n/,
+  );
+  assert.match(read(root, "decisions/a.md"), /\nsuperseded_by: \/decisions\/b\.md\n/);
 });
 
 test("migrate twice: the second run exits 0 and leaves every file byte-identical", () => {

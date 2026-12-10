@@ -3,7 +3,7 @@ type: verdicts
 title: The upstream's identity token must be the session user
 description: When a proxied upstream sets its identity-token cookie, the front door reads the token's oid and refuses the cookie unless it equals the signed-in session's oid, so the upstream can never act as a different person than the access list and logs name.
 status: stable
-amends: [proxied-upstream-cookies-bound-to-user]
+x-xenomoon-amends: [proxied-upstream-cookies-bound-to-user]
 tags: [auth, security]
 source: hub M21
 generated: { by: human:migrate, at: 2026-10-06T00:00:00Z }

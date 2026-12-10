@@ -3,7 +3,7 @@
 // server is read through its registered-tools table; nothing is started and no session exists.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -13,8 +13,8 @@ after(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-const { buildUiServer } = await import("./ui-server.js");
-const { DESIGN_TOOL } = await import("../core/config.js");
+const { buildUiServer, LIBRARY_BY } = await import("./ui-server.js");
+const { DESIGN_TOOL, LIBRARY_TOOL } = await import("../core/config.js");
 const { CALLER_CAP, UNKNOWN_CALLER } = await import("../core/session-permissions.js");
 const { toolUseExtra } = await import("./design-tool-test-support.js");
 
@@ -233,4 +233,33 @@ void test("buildUiServer: a form whose label the cap evicted shows unknown, neve
     ).instance._registeredTools;
   await tools.form?.handler(form, toolUseExtra("f0"));
   assert.deepEqual(screens, [["form", UNKNOWN_CALLER]]);
+});
+
+// #76 b3b: the library tool is in the built server as mcp__ui__library, writes into the session's
+// project folder (PROJECT_DIR, here a folder in no git repo, so the internal part is allowed), and
+// the `_by` that canUseTool stamps passes the real MCP dispatch and ends in the record as agent:<name>.
+void test("buildUiServer: mcp__ui__library writes an internal record in the session's project", async () => {
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+  const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
+  const tools = registeredTools();
+  assert.ok(tools.library, `tools: ${Object.keys(tools).join(", ")}`);
+  assert.equal(LIBRARY_TOOL, "mcp__ui__library");
+  const noop = () => undefined;
+  const server = buildUiServer(/** @type {any} */ ({ waitFor: noop, send: noop, log: noop }));
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await /** @type {{ instance: { connect: (t: unknown) => Promise<void> } }} */ (
+    /** @type {unknown} */ (server)
+  ).instance.connect(serverSide);
+  const client = new Client({ name: "test", version: "0" });
+  await client.connect(clientSide);
+  const args = {
+    ...{ action: "new", audience: "internal", kind: "decisions", slug: "one-way" },
+    ...{ title: "One way", description: "One way to write.", why: "So it is checked." },
+  };
+  const r = await client.callTool({ name: "library", arguments: { ...args, _by: "developer" } });
+  await client.close();
+  assert.equal(r.isError, undefined, JSON.stringify(r.content));
+  const file = path.join(project, ".claude", "library", "decisions", "one-way.md");
+  assert.match(readFileSync(file, "utf8"), /generated: \{ by: agent:developer,/);
+  assert.notEqual(LIBRARY_BY, "agent:developer");
 });

@@ -6,6 +6,7 @@ status: deprecated
 tags: [testing, security]
 source: platform D3
 generated: { by: human:migrate, at: 2026-09-03T00:00:00Z }
+superseded_by: /verdicts/writes-proven-by-one-real-run.md
 ---
 
 Every write step (ERP POST, mail send) first sat behind a dry-run flag that logged the payload without posting, because no meaningful ERP sandbox was available.

@@ -10,10 +10,11 @@ workspace `CLAUDE.md` links them. Read the workspace `CLAUDE.md` first, then the
 ## The decision-first loop
 
 1. **Search before deciding.** Any question that could already be settled → the
-   `library-record-search` skill first. A standing record is the answer; cite it by slug.
+   `search` action of `mcp__ui__library` first. A standing record is the answer; cite it by slug.
 2. **Decide, then record once.** A new decision, convention or guideline → the
-   `library-record-create` skill. A change to a standing one → the `library-record-revise` skill
-   (amend or supersede, never a silent edit). Shape per the `library-record-writing` skill.
+   `new` action of `mcp__ui__library`. A change to a standing one → `amend` or `replace`
+   (never a silent edit). Which library, and the call shapes: the `project-library` skill; the
+   words: `library-record-writing`.
 3. **One rule, one place.** A rule lives in exactly one record; docs, READMEs and other records
    reference it by slug and never restate it.
 4. **No ledgers.** No running logs, changelogs or decision tables beside the records — the record

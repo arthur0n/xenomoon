@@ -6,6 +6,7 @@ status: deprecated
 tags: [observability, email]
 source: platform D2
 generated: { by: human:migrate, at: 2026-09-03T00:00:00Z }
+superseded_by: /verdicts/failure-alerts-one-shared-handler.md
 ---
 
 Failure alerts were first sent to both the forwarding employee and an ops address, since the forwarder can fix the input and ops needs the pattern.

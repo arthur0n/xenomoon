@@ -3,7 +3,7 @@ type: verdicts
 title: Tools server records the claimed user
 description: The tools server records the asking user's header on every connection, file and agent call for attribution, enforces nothing on it, and records an out-of-shape value only as 'invalid', never verbatim.
 status: stable
-amends: [tool-identity-is-attribution-until-login]
+x-xenomoon-amends: [tool-identity-is-attribution-until-login]
 tags: [mcp, observability, security]
 source: tools-server 5
 generated: { by: human:migrate, at: 2026-10-02T00:00:00Z }

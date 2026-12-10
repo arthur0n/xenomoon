@@ -224,6 +224,11 @@ export const AUTONOMOUS_TOOL = "mcp__ui__autonomous";
 // through Bash `gh`, with no contract.
 export const EPIC_TOOL = "mcp__ui__epic";
 
+// In-process MCP tool any agent of the session calls to write a project record (#76, see
+// mcp-tools/library-tool.js): new / amend / replace, checked and undone on a failed check by the
+// tool itself. Auto-allowed with the caller stamped as `_by`, like the task board.
+export const LIBRARY_TOOL = "mcp__ui__library";
+
 // In-process MCP tool the HIVE (orchestrator main loop) calls to delegate the heavy
 // investigation half of research to an external Hermes Agent. Unlike the UI-control
 // tools above it is a REAL side effect (a billable network call), so it deliberately

@@ -3,7 +3,7 @@ type: verdicts
 title: One budget per question, then cancel
 description: Each agent has one time budget per question, fixed from the turn's server creation time; the wait polls until terminal or deadline, reads once more, then cancels the turn by id, so no turn runs after its caller stops waiting.
 status: stable
-amends: [agent-harness-serves-every-agent]
+x-xenomoon-amends: [agent-harness-serves-every-agent]
 tags: [agent-forge, workflow-engine]
 source: platform D33
 generated: { by: human:migrate, at: 2026-10-09T00:00:00Z }

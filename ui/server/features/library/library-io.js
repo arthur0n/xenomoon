@@ -1,9 +1,10 @@
 // Library file IO shared by the index generator (gen-library-index.js) and the records CLI
 // (library-records.js). Pure field logic lives in ui/lib/records.js.
-import { readFileSync, readdirSync, existsSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseFrontmatter } from "../../../lib/frontmatter.js";
+import { writeRecorded } from "./safe-path.js";
 import {
   RESERVED,
   toRecord,
@@ -16,13 +17,14 @@ import { domainPluginDirOf, frameworkPluginDir } from "../../core/project-domain
 
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 
-/** The framework's library roots: plugin/library + every domain pack's plugin/library. */
-export function defaultRoots() {
-  const roots = [path.join(frameworkPluginDir(REPO), "library")];
-  const domains = path.join(REPO, "domains");
+/** The framework's library roots: plugin/library + every domain pack's plugin/library.
+ * @param {string} [repo] the framework clone root; this checkout when omitted */
+export function defaultRoots(repo = REPO) {
+  const roots = [path.join(frameworkPluginDir(repo), "library")];
+  const domains = path.join(repo, "domains");
   if (existsSync(domains))
     for (const d of readdirSync(domains, { withFileTypes: true })) {
-      const lib = path.join(domainPluginDirOf(REPO, d.name), "library");
+      const lib = path.join(domainPluginDirOf(repo, d.name), "library");
       if (d.isDirectory() && existsSync(lib)) roots.push(lib);
     }
   return roots;
@@ -95,7 +97,7 @@ export function syncIndex(kd, write) {
   const current = readFileSync(file, "utf8");
   const next = buildIndex(current, kd.records);
   if (next === current) return false;
-  if (write) writeFileSync(file, next);
+  if (write) writeRecorded(file, next); // journaled: the checked write's undo puts it back
   return true;
 }
 

@@ -3,8 +3,7 @@ type: verdicts
 title: Switch-back is a written runbook
 description: Switch-back is a one-page runbook per agent naming the settings to restore, applied by hand; it is neither a gate nor automatic, and each switch has its own issue.
 status: stable
-supersedes: [migration-switches-forward-only]
-amends: [migration-switches-one-agent-at-a-time]
+x-xenomoon-amends: [migration-switches-one-agent-at-a-time]
 tags: [agent-forge, migration]
 source: forge A35
 generated: { by: human:migrate, at: 2026-09-29T00:00:00Z }

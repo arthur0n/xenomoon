@@ -3,7 +3,7 @@ type: verdicts
 title: Agent harness UI behind the proxy, one caller
 description: The VM proxy forwards to the agent harness as a third upstream under one stripped path prefix for exactly one caller, the access hub; any other caller gets the same bare 401, enforced in code.
 status: stable
-amends: [vm-no-public-ip-cloud-nat]
+x-xenomoon-amends: [vm-no-public-ip-cloud-nat]
 tags: [network, security, auth, agent-forge]
 source: platform D34
 generated: { by: human:migrate, at: 2026-09-30T00:00:00Z }

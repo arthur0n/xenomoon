@@ -3,7 +3,7 @@ type: verdicts
 title: Tool section generated from the agent config
 description: The harness writes each agent's tool section from the agent's config (preloaded tools and the complete server list), and a server-not-found error names the agent's servers; prompts are never edited per tool.
 status: stable
-amends: [preloaded-tools-named-directly-callable]
+x-xenomoon-amends: [preloaded-tools-named-directly-callable]
 tags: [agent-forge, mcp, llm]
 source: forge A40
 generated: { by: human:migrate, at: 2026-10-03T00:00:00Z }

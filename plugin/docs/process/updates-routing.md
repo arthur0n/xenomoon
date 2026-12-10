@@ -31,32 +31,32 @@ hides it from every other domain.
 
 **DOMAIN** — a missing or wrong capability of the active domain: a technique worth a
 skill, a verdict/finding worth a library record, an agent-prompt gap in the pack.
-→ Drafted project-local (`.claude/skills/<name>/`, `.claude/library/<kind>/<slug>.md`),
-filed on the **promotions board**, and — on human approval — is moved into the install's
-`plugin/{skills,library}/`. That is where the code puts it today; it does not reach the pack in
+→ A skill is drafted project-local (`.claude/skills/<name>/`), filed on the **promotions board**,
+and — on human approval — is moved into the install's `plugin/skills/`. It does not reach the pack in
 `domains/<name>/plugin/` or the framework repo. The target (the pack, then a pull request) is in
-`plugin/docs/process/direction.md`.
+`plugin/docs/process/direction.md`. The promote tool refuses kind `library`: a library record is not promoted through this flow
+(promotion into the domain library is issue #147, not built yet); it stays in the project library.
 A newly promoted capability loads on the **next session** (the plugin roster is read at
 session start — that session restart is cheap and by design; only a domain/project switch
 needs a server restart).
 
 **PROJECT** — a fact or rule of THIS project only: business rules, data-model facts,
 naming conventions, "we don't use X".
-→ Lands in the project's library (`.claude/library/business-rules.md` / `project.md`,
-with a one-line pointer in the project `CLAUDE.md` index) or `.claude/skills/`.
+→ Lands in the project's library (`docs/library/` or `.claude/library/`, written with
+`mcp__ui__library`; `project-library`) or `.claude/skills/`.
 **Never leaves the project** — not promotable, not PR-able; the contamination gate is
 the backstop, the human gate the guarantee.
 
 ## Decision table
 
-| Symptom                                                      | Scope            | Landing path                                         | Who gates           |
-| ------------------------------------------------------------ | ---------------- | ---------------------------------------------------- | ------------------- |
-| A hook/gate misfired, orchestrator routed wrong, server bug  | FRAMEWORK        | `issuekit framework-fix` → PR on the framework repo  | framework owner     |
-| "Agents keep re-solving X in every webapp project"           | DOMAIN           | draft → promotions board → domain pack               | board approval      |
-| A hard-won verdict/footgun worth remembering across projects | DOMAIN (library) | `.claude/library/` draft → board → `library/<kind>/` | board approval      |
-| "In this project, column X is unused / flow Y is intended"   | PROJECT          | `.claude/library/business-rules.md` + index line     | human edit approval |
-| An efficiency find that's really a missing domain tool       | DOMAIN           | draft → promotions board → domain pack               | board approval      |
-| An efficiency find in the spine's own machinery              | FRAMEWORK        | audit ledger, or `issuekit framework-fix` when fixed | framework owner     |
+| Symptom                                                      | Scope            | Landing path                                         | Who gates       |
+| ------------------------------------------------------------ | ---------------- | ---------------------------------------------------- | --------------- |
+| A hook/gate misfired, orchestrator routed wrong, server bug  | FRAMEWORK        | `issuekit framework-fix` → PR on the framework repo  | framework owner |
+| "Agents keep re-solving X in every webapp project"           | DOMAIN           | draft → promotions board → domain pack               | board approval  |
+| A hard-won verdict/footgun worth remembering across projects | DOMAIN (library) | proposed to the owner → domain library (#147)        | owner approval  |
+| "In this project, column X is unused / flow Y is intended"   | PROJECT          | a `business-rules` record, `mcp__ui__library`        | owner's yes     |
+| An efficiency find that's really a missing domain tool       | DOMAIN           | draft → promotions board → domain pack               | board approval  |
+| An efficiency find in the spine's own machinery              | FRAMEWORK        | audit ledger, or `issuekit framework-fix` when fixed | framework owner |
 
 ## Fork users
 

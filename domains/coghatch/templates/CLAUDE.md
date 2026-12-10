@@ -13,9 +13,11 @@
 
 ## Library
 
-- Records live in `.claude/library/<kind>/`, one decision per record; `index.md` and `log.md` are
-  generated (framework folder: `plugin/docs/library-record-standard.md`).
-- Search first (`library-record-search`), save a new decision with `library-record-create`,
-  change a standing one with `library-record-revise`.
+- Records live in `docs/library/<kind>/` (the client may see them) and `.claude/library/<kind>/`
+  (internal), one decision per record; `index.md` and `log.md` are generated (framework folder:
+  `plugin/docs/library-record-standard.md`). Knowledge true for another client of the same product
+  belongs to the domain library.
+- Write, amend and replace records with the `mcp__ui__library` tool, never by hand; find them with
+  its `search` action first.
 
 ## Repos

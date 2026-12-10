@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { addPromotion, summarize } from "../features/promotions/promotions-store.js";
-import { locate } from "../features/promotions/promote-run.js";
+import { LIBRARY_NOT_PROMOTED, locate } from "../features/promotions/promote-run.js";
 import { PROJECT_DIR } from "../core/config.js";
 
 /** File-time applicability check — a promotion that can never apply must be REJECTED at
@@ -18,14 +18,8 @@ import { PROJECT_DIR } from "../core/config.js";
  * entries once rotted for a fortnight). Returns a rejection message, or null when fine.
  * @param {string} kind @param {string} name @returns {string | null} */
 function unappliable(kind, name) {
-  const loc = locate(kind, name, PROJECT_DIR);
-  if (!loc)
-    return (
-      `promote REJECTED: ${kind}/${name} is not promotable — flat library names ` +
-      `(business-rules.md, project.md) are the project's durable docs and never leave the ` +
-      `project. Library drafts use <kind>/<slug>.md (findings/…, verdicts/…, tools/…).`
-    );
-  const { src, dst } = loc;
+  if (kind === "library") return `promote REJECTED: ${LIBRARY_NOT_PROMOTED}`;
+  const { src, dst } = locate(kind, name, PROJECT_DIR);
   if (existsSync(dst))
     return (
       `promote REJECTED: ${kind}/${name} already exists in the plugin (${dst}). Promote only ` +
@@ -55,13 +49,15 @@ export function makePromoteTool(send) {
     {
       kind: z
         .enum(["tools", "skills", "agents", "library"])
-        .describe("What kind of capability to promote."),
+        .describe(
+          "What kind of capability to promote. `library` is refused: a library record is not " +
+            "promoted through this flow (issue #147).",
+        ),
       name: z
         .string()
         .describe(
           "Its name as it lives project-local: a tools/ filename (e.g. profile_frame.gd), a " +
-            ".claude/skills/<name> dir, a .claude/agents/<name>(.md), or a library record " +
-            "path <kind>/<slug>.md under .claude/library/ (kinds: findings, verdicts, tools).",
+            ".claude/skills/<name> dir, or a .claude/agents/<name>(.md).",
         ),
       reason: z
         .string()

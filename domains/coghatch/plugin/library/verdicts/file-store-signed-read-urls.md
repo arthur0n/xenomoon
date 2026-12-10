@@ -3,7 +3,7 @@ type: verdicts
 title: Signed read URLs from the file store
 description: After each upload the file store mints a V4 signed read URL through the IAM signBlob API, with no downloaded key, valid 7 days to match the bucket lifecycle, so downstream readers need no credential.
 status: stable
-amends: [file-store-gcs-json-api-no-sdk]
+x-xenomoon-amends: [file-store-gcs-json-api-no-sdk]
 tags: [security, infra, agent-forge]
 source: platform D18
 generated: { by: human:migrate, at: 2026-09-11T00:00:00Z }

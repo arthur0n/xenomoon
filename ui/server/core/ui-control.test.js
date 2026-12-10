@@ -16,8 +16,8 @@ after(() => {
   rmSync(wsRoot, { recursive: true, force: true });
 });
 
-const { classifyConsequential, preToolGate } = await import("./ui-control.js");
-const { FRAMEWORK_DIR, ISSUEKIT, getActionPolicy } = await import("./config.js");
+const { classifyConsequential, preToolGate, uiControlAllow } = await import("./ui-control.js");
+const { FRAMEWORK_DIR, ISSUEKIT, LIBRARY_TOOL, getActionPolicy } = await import("./config.js");
 const { FRAMEWORK_MERGE_DENY, WORKTREE_ADD_DENY, mergeDecision, rawIssueWriteDeny } =
   await import("../../lib/consequential.js");
 
@@ -243,4 +243,15 @@ test("a main-loop issuekit commit with a quoted git push draws no push denial or
   assert.deepEqual(asked, []);
   const real = await mainGate("git push origin main");
   assert.ok(real.res?.behavior === "deny" || real.asked.length > 0, "a real push is still gated");
+});
+
+// #76: any agent of the session may call the library tool with no prompt; its name is stamped as
+// `_by` over whatever the model sent.
+test("the library tool is auto-allowed for any agent, with the caller stamped as _by", () => {
+  for (const agent of ["main", "developer", "xenomoon:product-owner"]) {
+    assert.deepEqual(uiControlAllow(LIBRARY_TOOL, { action: "new", _by: "forged" }, agent), {
+      behavior: "allow",
+      updatedInput: { action: "new", _by: agent },
+    });
+  }
 });

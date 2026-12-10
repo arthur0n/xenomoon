@@ -120,3 +120,68 @@ test("an old copied tree is migrated: the copy goes, the domain moves onto the p
   assert.match(migrationLine(r.migration), /migrated the old "t" pack copy.*1 removed/);
   assert.equal(installCapabilities(dir).migration.nothingToDo, true);
 });
+
+// OKF v0.3 (#76): an install's own v0.2 records are moved before the strict check.
+/** CORE_REC / PACK_REC with a v0.2 `audience:` key. @param {string} text */
+const v02 = (text) => text.replace(/^type: (.*)$/m, "type: $1\naudience: client");
+const V02_LIBS = {
+  "plugin/library/sources/framework-sources.md": v02(CORE_REC),
+  "domains/t/plugin/library/sources/skill-sources.md": v02(PACK_REC),
+};
+
+test("v0.2 records in the framework and a domain library are moved to v0.3, one line per root", () => {
+  const dir = framework("v02", V02_LIBS);
+  const r = installCapabilities(dir);
+  assert.deepEqual(r.library, [
+    "install-capabilities: plugin/library moved to OKF v0.3 — 1 file(s) changed.",
+    `install-capabilities: ${path.join("domains", "t", "plugin", "library")} moved to OKF v0.3 — 1 file(s) changed.`,
+  ]);
+  for (const rel of Object.keys(V02_LIBS)) {
+    assert.doesNotMatch(read(dir, rel), /^audience:/m, rel);
+    assert.match(read(dir, rel), /^x-xenomoon-audience: client$/m, rel);
+  }
+});
+
+test("a second install changes no record and prints no library line", () => {
+  const dir = framework("v02-again", V02_LIBS);
+  installCapabilities(dir);
+  const first = Object.keys(V02_LIBS).map((rel) => read(dir, rel));
+  assert.deepEqual(installCapabilities(dir).library, []);
+  assert.deepEqual(
+    Object.keys(V02_LIBS).map((rel) => read(dir, rel)),
+    first,
+  );
+});
+
+test("a domain root with a problem is named with it, left untouched, and the install goes on", () => {
+  const lost = v02(PACK_REC).replace(/^type: (.*)$/m, "type: $1\nsupersedes: [gone]");
+  const dir = framework("v02-problem", {
+    ...V02_LIBS,
+    "domains/t/plugin/library/sources/skill-sources.md": lost,
+  });
+  const r = installCapabilities(dir);
+  assert.equal(read(dir, "domains/t/plugin/library/sources/skill-sources.md"), lost);
+  const [fwLine = "", pack = ""] = r.library;
+  assert.match(fwLine, /^install-capabilities: plugin\/library moved/);
+  assert.match(pack, /domains\/t\/plugin\/library not moved .* 1 problem\(s\)/);
+  assert.match(pack, /\n {2}sources\/skill-sources\.md: supersedes `gone`/);
+});
+
+test("an install whose library is already v0.3 prints no library line", () => {
+  assert.deepEqual(installCapabilities(framework("v03")).library, []);
+});
+
+test("a domain root whose migration throws is named with the error and the install goes on", () => {
+  const dir = framework("v02-throws", V02_LIBS);
+  const unreadable = path.join(dir, "domains/t/plugin/library/sources/skill-sources.md");
+  fs.chmodSync(unreadable, 0o000);
+  try {
+    const r = installCapabilities(dir);
+    const [fwLine = "", pack = ""] = r.library;
+    assert.match(fwLine, /^install-capabilities: plugin\/library moved/);
+    assert.match(pack, /domains\/t\/plugin\/library not moved .* 1 problem\(s\)/);
+    assert.match(pack, /\n {2}.*EACCES/);
+  } finally {
+    fs.chmodSync(unreadable, 0o644);
+  }
+});

@@ -1,6 +1,7 @@
 // The Tokens view of the project pane. Loads /api/usage on mount, on "↺ refresh" and after each
 // project reload (useProject's object changes); only the newest load of a mounted pane writes state.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { LoadError } from "../../components/LoadError.jsx";
 import { useProject } from "../../core/project-info.js";
 import { usage } from "./usage-data.js";
 import { tokensRows, sessionRows, TOKENS_NOTE } from "./tokens-view.js";
@@ -78,6 +79,11 @@ export default function TokensPane() {
   }, [fetchUsage, project]);
 
   if (view.kind === "loading") return <div className="tree-empty">loading…</div>;
-  if (view.kind === "failed") return <div className="tree-empty">failed to load</div>;
+  if (view.kind === "failed")
+    return (
+      <div className="tree-empty">
+        <LoadError message="failed to load" onRetry={fetchUsage} />
+      </div>
+    );
   return <TokensTab data={view.data} onRefresh={fetchUsage} />;
 }

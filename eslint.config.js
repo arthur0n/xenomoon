@@ -128,6 +128,45 @@ export default [
     rules: { ...sharedRules, ...viewLimits, "no-console": ["error", { allow: ["warn", "error"] }] },
   },
 
+  // One home for page requests: a page source calls ui/app/src/core/request.js, never `fetch(` itself
+  // (seven data files once carried their own copy). Tests fake fetch, so they are not covered.
+  {
+    files: ["ui/app/src/**/*.{js,jsx}"],
+    ignores: ["ui/app/src/**/*.test.{js,jsx}", "ui/app/src/core/request.js"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        ...[
+          "CallExpression[callee.name='fetch']",
+          "CallExpression[callee.property.name='fetch']",
+          "MemberExpression[computed=true][property.value='fetch']",
+        ].map((selector) => ({
+          selector,
+          message: "Send the request through ui/app/src/core/request.js (request or postJSON).",
+        })),
+      ],
+    },
+  },
+  // The global `fetch` is not named either (an alias or a default parameter would pass the rule above).
+  // The hub's row request (pages/hub/hub-api.js) hands it to its own timeout code, so it is exempt here only.
+  {
+    files: ["ui/app/src/**/*.{js,jsx}"],
+    ignores: [
+      "ui/app/src/**/*.test.{js,jsx}",
+      "ui/app/src/core/request.js",
+      "ui/app/src/pages/hub/hub-api.js",
+    ],
+    rules: {
+      "no-restricted-globals": [
+        "error",
+        {
+          name: "fetch",
+          message: "Use pageFetch of ui/app/src/core/request.js, not the global fetch.",
+        },
+      ],
+    },
+  },
+
   // node:test files in .jsx — the same relaxed floating-promise rule as ui/**/*.test.js. It sits after
   // the browser block because that block's sharedRules would switch the rule back on.
   {

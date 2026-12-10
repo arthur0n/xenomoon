@@ -157,6 +157,7 @@ void test("answer guards: a body without the lists is refused (the load failure 
 
 void test("Save is blocked while the lists load or after a failed load", () => {
   assert.equal(canSaveSkills("loading", false), false);
+  assert.equal(canSaveSkills("failed", false), false);
 });
 
 void test("Save is allowed once both lists loaded and the drafts were made from them", () => {

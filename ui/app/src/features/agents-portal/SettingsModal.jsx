@@ -2,6 +2,7 @@
 // restart": opens at once and loads the catalog fresh;
 // one AgentCard per agent, every card's draft kept here by agent id so Save can read them.
 import { useEffect, useRef, useState } from "react";
+import { LoadError } from "../../components/LoadError.jsx";
 import { Modal } from "../../components/Modal.jsx";
 import { modals } from "../../core/modals.js";
 import AgentCard from "./AgentCard.jsx";
@@ -16,6 +17,7 @@ import { restartPlan, saveError } from "./card-flow.js";
 const RESTART_TITLE =
   "Save-independent: restarts the UI server (sessions reconnect). Only needed for a domain/project switch — config and prompt edits apply per-session without it.";
 const RELOAD_AFTER_MS = 3500; // restart takes ~2-4 s
+const LOAD_FAILED = "Couldn't load settings — is the server up to date?";
 
 const close = () => {
   modals.close("settings");
@@ -27,22 +29,35 @@ function SettingsWindow() {
   const [drafts, setDrafts] = useState(/** @type {Record<string, AgentDraft>} */ ({}));
   const [error, setError] = useState("");
   const [restarting, setRestarting] = useState(false);
+  const [load, setLoad] = useState(/** @type {"loading" | "failed" | "ready"} */ ("loading"));
+  const [retrying, setRetrying] = useState(false);
   const alive = useRef(false);
   const loaded = useRef(false);
+  const loadingRef = useRef(false); // one load at a time: "Try again" while one runs sends nothing
+
+  const loadCatalog = () => {
+    if (loadingRef.current) return;
+    loadingRef.current = true;
+    setRetrying(true);
+    void agents.load().then((catalog) => {
+      loadingRef.current = false;
+      if (!alive.current) return;
+      setRetrying(false);
+      if (!catalog) {
+        setLoad("failed");
+        return;
+      }
+      setDescs(catalog);
+      setDrafts(Object.fromEntries(catalog.map((d) => [d.id, initialDraft(d)])));
+      setLoad("ready");
+    });
+  };
 
   useEffect(() => {
     alive.current = true;
     if (!loaded.current) {
       loaded.current = true; // one load per open, also under StrictMode's second run
-      void agents.load().then((catalog) => {
-        if (!alive.current) return;
-        if (!catalog) {
-          setError("Couldn't load settings — is the server up to date?");
-          return;
-        }
-        setDescs(catalog);
-        setDrafts(Object.fromEntries(catalog.map((d) => [d.id, initialDraft(d)])));
-      });
+      loadCatalog();
     }
     return () => {
       alive.current = false;
@@ -100,6 +115,10 @@ function SettingsWindow() {
         cards come from the server&apos;s agent registry.
       </p>
       <div id="agents-portal-list">
+        {load === "loading" && <span className="muted">Loading…</span>}
+        {load === "failed" && (
+          <LoadError message={LOAD_FAILED} busy={retrying} onRetry={loadCatalog} />
+        )}
         {descs.map((d) => {
           const draft = drafts[d.id];
           if (!draft) return null;

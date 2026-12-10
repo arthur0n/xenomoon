@@ -8,7 +8,7 @@
 /**
  * @typedef {object} Seam
  * @property {string} id         - the seam element's id (ui/index.html)
- * @property {string} cssVar     - root CSS variable the grid reads (agent-ui.css)
+ * @property {string} cssVar     - root CSS variable the grid reads (pages/project/frame.css)
  * @property {"left" | "right"} side - which edge the panel is on
  * @property {number} min
  * @property {number} max

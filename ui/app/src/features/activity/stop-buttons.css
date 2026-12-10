@@ -1,0 +1,40 @@
+/* Stop button on the running-agents strip — interrupts the current turn */
+.running-stop {
+  margin-left: auto;
+  padding: 2px 10px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--red);
+  background: color-mix(in oklab, var(--red) 12%, transparent);
+  border: 1px solid color-mix(in oklab, var(--red) 38%, transparent);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.running-stop:hover {
+  background: color-mix(in oklab, var(--red) 22%, transparent);
+}
+
+/* Per-chip stop on a backgrounded worker — stops just that agent (stop_task),
+   distinct from the strip's group ■ Stop which interrupts the hive turn. */
+.running-agent .chip-stop {
+  margin-left: 2px;
+  padding: 0 5px;
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-3);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.running-agent .chip-stop:hover {
+  color: var(--red);
+  border-color: color-mix(in oklab, var(--red) 40%, transparent);
+}
+
+.modal .form-label {
+  margin-top: 6px;
+}

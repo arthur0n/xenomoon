@@ -23,6 +23,19 @@ void test("two windows open at once; closing one keeps the other", () => {
   assert.equal(m.isOpen("skill-setup"), false);
 });
 
+void test("top is the open window opened last; closing it gives the one below", () => {
+  const m = makeModals();
+  assert.equal(m.top(), null);
+  m.open("skills");
+  m.open("skill-setup");
+  m.open("skills"); // already open: stays below
+  assert.equal(m.top(), "skill-setup");
+  m.close("skill-setup");
+  assert.equal(m.top(), "skills");
+  m.close("skills");
+  assert.equal(m.top(), null);
+});
+
 void test("opening an open window or closing a closed one notifies no one", () => {
   const m = makeModals();
   m.open("autonomous");

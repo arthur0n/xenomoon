@@ -214,6 +214,66 @@ test("a test file under ui/lib/ is not a build input", async () => {
   }
 });
 
+const TOKENS = "ui/app/src/core/tokens.css";
+/** Each page's stylesheets in load order (repo-relative), read from the real page sources. */
+function pageSheets() {
+  const app = path.join(REPO, "ui", "app");
+  const html = fs.readFileSync(path.join(app, "index.html"), "utf8");
+  const hub = [...html.matchAll(/<link rel="stylesheet" href="\/([^"]+\.css)"/g)].map(
+    (m) => `ui/app/${m[1]}`,
+  );
+  const mainDir = path.join(app, "src", "pages", "project");
+  const main = fs.readFileSync(path.join(mainDir, "main.jsx"), "utf8");
+  const project = [...main.matchAll(/^import "([^"]+\.css)";$/gm)].map((m) =>
+    path
+      .relative(REPO, path.join(mainDir, String(m[1])))
+      .split(path.sep)
+      .join("/"),
+  );
+  return { hub, project: project.flatMap(withImports) };
+}
+/** @param {string} rel @returns {string} the stylesheet without comments */
+const sheet = (rel) =>
+  fs.readFileSync(path.join(REPO, rel), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+/** A stylesheet followed by the files its `@import`s load, in order (repo-relative).
+ * @param {string} rel @returns {string[]} */
+function withImports(rel) {
+  const imports = [...sheet(rel).matchAll(/^@import "([^"]+)";$/gm)].map((m) =>
+    path.posix.join(path.posix.dirname(rel), String(m[1])),
+  );
+  return [rel, ...imports.flatMap(withImports)];
+}
+
+test("both pages load the one tokens file first, and every stylesheet they load is under ui/app/src/", () => {
+  const { hub, project } = pageSheets();
+  assert.deepEqual(hub, [
+    TOKENS,
+    "ui/app/src/pages/hub/hub.css",
+    "ui/app/src/components/part-guard.css",
+  ]);
+  assert.deepEqual(project.slice(0, 2), [TOKENS, "ui/app/src/pages/project/project.css"]);
+  assert.ok(project.includes("ui/app/src/components/part-guard.css"), "both pages load part-guard");
+  for (const rel of [...hub, ...project]) {
+    assert.ok(rel.startsWith("ui/app/src/"), `${rel} is under ui/app/src/`);
+    assert.ok(fs.existsSync(path.join(REPO, rel)), `${rel} exists`);
+  }
+});
+
+test("only the tokens file declares :root, and it declares every token the hub stylesheets read", () => {
+  const { hub, project } = pageSheets();
+  for (const rel of [...hub, ...project].filter((r) => r !== TOKENS))
+    assert.doesNotMatch(sheet(rel), /:root\s*\{/, `${rel} declares no :root block`);
+  const declared = new Set([...sheet(TOKENS).matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
+  const css = hub
+    .filter((r) => r !== TOKENS)
+    .map(sheet)
+    .join("\n");
+  const own = new Set([...css.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
+  const read = [...css.matchAll(/var\(\s*(--[\w-]+)/g)].map((m) => String(m[1]));
+  const missing = [...new Set(read)].filter((t) => !own.has(t) && !declared.has(t));
+  assert.deepEqual(missing, [], `the hub stylesheets read tokens ${TOKENS} does not declare`);
+});
+
 test("a second build during a first waits for it and never writes a folder", async () => {
   const root = makeRoot();
   /** @type {string[]} */

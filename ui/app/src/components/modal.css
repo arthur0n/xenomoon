@@ -1,0 +1,49 @@
+/* Transcript harvest modal — paste a raw transcript, framework writes it to the
+   game's transcripts/ drop zone and runs the researcher (transcript mode). */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: oklch(0 0 0 / 0.55);
+}
+
+.modal {
+  width: min(640px, 100%);
+  max-height: 90vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 18px;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 18px 50px oklch(0 0 0 / 0.5);
+}
+
+/* The frame takes focus only when the window has nothing focusable: no ring around the whole window. */
+.modal:focus {
+  outline: none;
+}
+
+.modal-head {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.modal-sub {
+  margin: 0 0 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.modal-sub code {
+  font-family: var(--font-mono);
+  color: var(--accent-text);
+}

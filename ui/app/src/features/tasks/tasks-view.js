@@ -10,7 +10,7 @@ import { isSetupPreset, optionLabel } from "../../../../lib/question-preset.js";
 
 /** How long a done task stays on the board before its fade starts. */
 export const FADE_AFTER_MS = 5000;
-/** The fade itself; must match the `.task-row.fading` CSS transition in ui/agent-ui.css. */
+/** The fade itself; must match the `.task-row.fading` CSS transition in features/tasks/tasks-board.css. */
 export const FADE_MS = 420;
 
 /** The tasks shown, the objective pinned first and the rest in the given order (a stable sort),

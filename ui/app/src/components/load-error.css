@@ -1,0 +1,10 @@
+/* A failed data load with "Try again" (components/LoadError.jsx). */
+.load-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--red);
+  font-family: var(--font-ui);
+  font-size: 12px;
+}

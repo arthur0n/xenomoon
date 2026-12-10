@@ -1,0 +1,100 @@
+/* ── Token usage tab ───────────────────────────────────────── */
+.tokens-tab {
+  padding: 6px 0 8px;
+  display: flex;
+  flex-direction: column;
+}
+.tokens-kv {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 3px 14px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+.tokens-kv-key {
+  color: var(--text-3);
+}
+.tokens-kv-val {
+  color: var(--text-2);
+  font-weight: 500;
+}
+.tokens-hit .tokens-kv-key {
+  color: var(--text-2);
+  font-size: 12px;
+}
+.tokens-hit .tokens-kv-val {
+  color: var(--accent-text);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+}
+.tokens-divider {
+  margin: 5px 14px;
+  border: none;
+  border-top: 1px solid var(--border);
+}
+.tokens-section-head {
+  padding: 4px 14px 2px;
+  font-family: var(--font-ui);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-3);
+}
+.tokens-session {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 3px 14px;
+  border-radius: var(--radius-sm);
+  cursor: default;
+}
+.tokens-session:hover {
+  background: var(--panel-2);
+}
+.tokens-session-name {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+.tokens-session-meta {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-3);
+}
+.tokens-session-breakdown {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--text-3);
+  opacity: 0.75;
+}
+.tokens-session-current {
+  background: var(--panel-2);
+}
+.tokens-session-current .tokens-session-name {
+  color: var(--accent, var(--text-1));
+}
+.tokens-note {
+  padding: 8px 14px 4px;
+  font-family: var(--font-ui);
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--text-3);
+}
+.tokens-refresh {
+  align-self: flex-end;
+  margin: 0 14px 4px;
+  padding: 2px 8px;
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-3);
+  font-size: 11px;
+  font-family: var(--font-ui);
+  cursor: pointer;
+}
+.tokens-refresh:hover {
+  border-color: var(--accent-border);
+  color: var(--accent-text);
+}

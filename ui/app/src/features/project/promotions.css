@@ -1,0 +1,40 @@
+/* Promotions board — game-local capability → framework plugin requests. */
+.promo-row {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 7px 9px;
+  margin-bottom: 6px;
+  background: var(--well);
+}
+.promo-row.status-approved {
+  border-color: var(--green, var(--border-strong));
+}
+.promo-head {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+.promo-kind {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.7;
+}
+.promo-name {
+  font-family: var(--mono, monospace);
+  font-size: 13px;
+}
+.promo-reason {
+  font-size: 12px;
+  opacity: 0.85;
+  margin: 3px 0;
+}
+.promo-status {
+  font-size: 11px;
+  opacity: 0.7;
+}
+.promo-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}

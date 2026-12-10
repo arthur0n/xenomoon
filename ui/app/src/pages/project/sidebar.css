@@ -1,0 +1,367 @@
+/* ---------------- Sidebar ---------------- */
+
+.sidebar {
+  border-right: 1px solid var(--border);
+  background-color: var(--panel);
+  background-image: var(--metal-grain), var(--plate-mill), var(--plate-sheen);
+  background-blend-mode: soft-light, normal, normal;
+  overflow: hidden; /* the session strip stays pinned; the workbench body scrolls */
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px 8px;
+}
+
+/* Stencilled section labels, stamped with an ember chip */
+.side-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+/* Stamped ember chip — a struck rivet head, glowing from the forge. */
+.side-label::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  transform: rotate(45deg);
+  background: var(--accent);
+  box-shadow: 0 0 5px color-mix(in oklab, var(--accent) 60%, transparent);
+  flex: none;
+}
+
+.icon-btn {
+  background: none;
+  border: none;
+  color: var(--text-3);
+  font-size: 11px;
+  font-family: var(--font-ui);
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+}
+
+.icon-btn:hover {
+  color: var(--text);
+  background: var(--panel-3);
+}
+
+/* Header icons (settings 🎛️, skills 🧩) — a comfortably bigger tap target than the tiny
+   default .icon-btn, which is shared with text buttons like "+ new" / "clear". */
+.topbar-right .icon-btn {
+  font-size: 15px;
+  padding: 4px 7px;
+  line-height: 1;
+}
+
+.badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  background: var(--amber);
+  color: oklch(0.2 0.03 85);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+/* Session cards */
+.session-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  cursor: pointer;
+  margin-bottom: 4px;
+}
+
+.session-card:hover {
+  background: var(--panel-2);
+}
+
+/* The live session sits on the bench still hot — a quenched-edge bar
+   bleeds machine-spirit light down its left flank. */
+.session-card.active {
+  position: relative;
+  background: var(--accent-dim);
+  border-color: var(--accent-border);
+}
+
+.session-card.active::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 2px;
+  bottom: 2px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  box-shadow: 0 0 7px color-mix(in oklab, var(--accent) 70%, transparent);
+}
+
+.session-card .name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text);
+}
+
+.session-card .meta {
+  font-size: 11px;
+  color: var(--text-3);
+  padding-left: 14px;
+}
+
+.session-card.active .meta {
+  color: var(--text-2);
+}
+
+/* Context-window meter — how full the orchestrator transcript is this session.
+   Crosses moon-gold -> brass -> iron-red so the user knows when to compact/reset before a
+   long session gets expensive (every turn re-reads the whole prefix). */
+.ctx-meter {
+  height: 4px;
+  margin: 5px 0 0 14px;
+  border-radius: 2px;
+  background: var(--panel-3);
+  overflow: hidden;
+}
+
+.ctx-bar {
+  height: 100%;
+  width: 0;
+  border-radius: 2px;
+  background: var(--green);
+  transition:
+    width 0.4s ease,
+    background-color 0.3s ease;
+}
+
+.ctx-bar.ctx-warn {
+  background: var(--amber);
+}
+
+.ctx-bar.ctx-hot {
+  background: var(--red);
+  animation: ctx-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes ctx-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 color-mix(in oklab, var(--red) 0%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 7px color-mix(in oklab, var(--red) 75%, transparent);
+  }
+}
+
+.ctx-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-3);
+  padding-left: 14px;
+}
+
+.ctx-label.ctx-hot {
+  color: var(--red);
+}
+
+/* Account-level plan burn (claude.ai rate-limit utilization), shown next to the
+   per-session context meter. */
+.plan-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-3);
+  padding-left: 14px;
+}
+
+.plan-label.ctx-warn {
+  color: var(--amber);
+}
+
+.plan-label.ctx-hot {
+  color: var(--red);
+}
+
+.plan-label:empty {
+  display: none;
+}
+
+.side-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.session-del-btn {
+  display: none;
+  margin-left: auto;
+  flex-shrink: 0;
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 1;
+  padding: 1px 5px;
+  cursor: pointer;
+}
+
+.session-del-btn:hover,
+.session-del-btn.confirm {
+  background: color-mix(in oklab, var(--red) 12%, transparent);
+  color: var(--red);
+  border-color: color-mix(in oklab, var(--red) 40%, transparent);
+}
+
+.session-card:hover .session-del-btn {
+  display: inline-flex;
+  align-items: center;
+}
+
+.dot.idle {
+  background: var(--text-3);
+}
+
+/* Project tree */
+.session-card.loading {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.tree-item {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 3px 4px 3px 14px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-2);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  position: relative;
+}
+
+.tree-item:hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+.tree-item-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tree-add-btn {
+  display: none;
+  margin-left: auto;
+  flex-shrink: 0;
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 1;
+  padding: 1px 5px;
+  cursor: pointer;
+}
+
+.tree-add-btn:hover {
+  background: var(--accent);
+  color: var(--bg);
+  border-color: var(--accent);
+}
+
+.tree-item:hover .tree-add-btn {
+  display: inline-flex;
+  align-items: center;
+}
+
+.tree-item .desc {
+  font-family: var(--font-ui);
+  font-size: 11px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Agents roster — the cast, each by its identity sigil + branded name, so the
+   same hue that tags an agent in the running strip and log tags it here too.
+   The literal routing id + model trail as the dim caption on the right. */
+.tree-item.agent-item {
+  align-items: center;
+}
+
+.agent-item-name {
+  flex: none;
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--agent-color, var(--text));
+}
+
+.tree-item.agent-item .desc {
+  margin-left: auto;
+  padding-left: 8px;
+  font-size: 10px;
+  text-align: right;
+}
+
+.tree-empty {
+  padding: 2px 4px 2px 14px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.tree-empty::before {
+  content: "— ";
+}
+
+/* "+ new agent" / "+ new skill" — a blank work order */
+.new-item-btn {
+  display: block;
+  width: calc(100% - 8px);
+  margin: 10px 4px 0;
+  padding: 6px 10px;
+  background: none;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+  transition:
+    color 0.12s ease,
+    border-color 0.12s ease,
+    background 0.12s ease;
+}
+
+.new-item-btn:hover {
+  color: var(--accent-text);
+  border-color: var(--accent-border);
+  background: var(--accent-dim);
+}

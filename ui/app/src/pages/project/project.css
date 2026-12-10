@@ -1,0 +1,31 @@
+/* The project page's styles, one file per area beside the code it styles, in cascade order:
+   a later file wins over an earlier one, and small-screens.css stays after the desktop rules
+   it overrides. Loaded by main.jsx after core/tokens.css. */
+@import "../../core/base.css";
+@import "./frame.css";
+@import "./topbar.css";
+@import "./sidebar.css";
+@import "./left-rail.css";
+@import "../../features/chat/chat.css";
+@import "../../features/approvals/approval-card.css";
+@import "../../components/buttons.css";
+@import "../../components/part-guard.css";
+@import "../../components/load-error.css";
+@import "../../features/approvals/card-states-forms.css";
+@import "../../features/chat/streaming.css";
+@import "../../features/chat/composer.css";
+@import "../../features/activity/activity-column.css";
+@import "../../features/tasks/tasks-board.css";
+@import "../../features/activity/activity-log.css";
+@import "../../core/scrollbars.css";
+@import "./reduced-motion.css";
+@import "../../features/project/project-banner.css";
+@import "../../components/modal.css";
+@import "../../features/activity/stop-buttons.css";
+@import "../../features/project/promotions.css";
+@import "../../components/modal-form.css";
+@import "../../features/settings/hermes-settings.css";
+@import "../../features/tasks/task-answer.css";
+@import "../../features/project/tokens-pane.css";
+@import "./small-screens.css";
+@import "../../features/agents-portal/paid-agents.css";

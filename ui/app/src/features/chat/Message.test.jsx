@@ -43,7 +43,7 @@ void test("a user entry with images renders the images, then the text", () => {
 
 void test("the .msg-user rule keeps line breaks and wraps long words (read from the stylesheet)", () => {
   // happy-dom computes no layout, so the style is proven from the file itself.
-  const css = readFileSync(new URL("../../../../agent-ui.css", import.meta.url), "utf8");
+  const css = readFileSync(new URL("./chat.css", import.meta.url), "utf8");
   const start = css.indexOf("\n.msg-user {");
   assert.notEqual(start, -1, "the .msg-user rule exists");
   const block = css.slice(start, css.indexOf("}", start));

@@ -1,0 +1,256 @@
+/* Tasks board — the orchestrator's persistent to-do list, its own section in
+   the left rail (see .rail-tasks / #tasks-list). */
+.task-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+  padding: 7px 9px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  transition:
+    opacity 0.42s var(--ease-out),
+    transform 0.42s var(--ease-out);
+}
+
+/* The session objective — the human's standing ask, pinned first. Moon-Gold accent
+   (the identity token) so the aim reads apart from the work beneath it. */
+.task-row.kind-objective {
+  border-color: color-mix(in oklab, var(--green) 55%, var(--border));
+  box-shadow: inset 2px 0 0 var(--green);
+}
+.task-row.kind-objective .task-title {
+  font-weight: 600;
+}
+
+/* A done task retires: it slides off and clears 5s after completion (see
+   tasks.js). Transform + opacity only — the gap closes when the row is
+   removed at the end of the fade. */
+.task-row.fading {
+  opacity: 0;
+  transform: translateX(12px);
+  pointer-events: none;
+}
+
+.task-row.status-done {
+  opacity: 0.62;
+}
+
+.task-tick {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1.3;
+  padding: 0;
+  color: var(--text-3);
+}
+
+.task-row.status-in_progress .task-tick {
+  color: var(--amber);
+}
+
+.task-row.status-done .task-tick {
+  color: var(--green);
+}
+
+/* A task struck done — the ✓ lands like a punch hitting the billet: a quick
+   press in that settles, no rebound. One-shot, armed only on the live flip. */
+.task-tick.struck {
+  animation: tick-strike 0.32s var(--ease-out);
+}
+
+@keyframes tick-strike {
+  0% {
+    transform: scale(2);
+    opacity: 0;
+  }
+
+  60% {
+    transform: scale(0.86);
+    opacity: 1;
+  }
+
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* Answer submitted — spin the tick while waiting for the orchestrator to pick it up. */
+.task-row.answering .task-tick {
+  color: transparent;
+  position: relative;
+  overflow: visible;
+}
+
+.task-row.answering .task-tick::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border: 1.5px solid transparent;
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: task-spin 0.7s linear infinite;
+}
+
+@keyframes task-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.task-body {
+  min-width: 0;
+}
+
+.task-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.task-title {
+  word-break: break-word;
+}
+
+.task-row.status-done .task-title {
+  text-decoration: line-through;
+}
+
+.task-note {
+  color: var(--text-3);
+  font-size: 11px;
+  margin-top: 2px;
+}
+
+/* A flow row's approved Design slices: read-only lines, open (○) or finished (✓ + struck). */
+.task-slices {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+.task-slice {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 2px;
+}
+
+.task-slice-mark,
+.task-slice-n {
+  flex: none;
+}
+
+.task-slice-title {
+  min-width: 0;
+  word-break: break-word;
+}
+
+.task-slice.slice-done {
+  color: var(--text-3);
+}
+
+.task-slice.slice-done .task-slice-mark {
+  color: var(--green);
+}
+
+.task-slice.slice-done .task-slice-title {
+  text-decoration: line-through;
+}
+
+/* Owner stamp — who the task belongs to, read at a glance. A user task is
+   blue ("You"); an agent task names its Xenomoon (a filled sigil + role) in that
+   agent's identity color, the same hue it wears in the running strip and the
+   activity log. A legacy agent task with no recorded creator stays plain accent. */
+.owner-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+}
+
+.owner-chip.owner-agent {
+  padding-left: 2px; /* agent chips always carry a sigil — snug it in */
+  color: var(--accent);
+  background: color-mix(in oklab, var(--accent) 12%, transparent);
+  border-color: color-mix(in oklab, var(--accent) 30%, transparent);
+}
+
+.owner-chip.owner-user {
+  color: var(--blue);
+  background: color-mix(in oklab, var(--blue) 12%, transparent);
+  border-color: color-mix(in oklab, var(--blue) 30%, transparent);
+}
+
+/* A flow task — one issue's flow state, stamped in the Moon-Gold identity token. */
+.owner-chip.owner-flow {
+  color: var(--green);
+  background: color-mix(in oklab, var(--green) 12%, transparent);
+  border-color: color-mix(in oklab, var(--green) 30%, transparent);
+}
+
+/* An identified agent task — tinted by its Xenomoon's color. */
+.owner-chip.identified {
+  color: var(--agent-color, var(--accent));
+  background: color-mix(in oklab, var(--agent-color, var(--accent)) 13%, transparent);
+  border-color: color-mix(in oklab, var(--agent-color, var(--accent)) 34%, transparent);
+}
+
+/* The forge punch: a small stamped square holding the agent's initial, inked
+   dark on the agent's own color so it reads like a struck maker's mark. */
+.owner-sigil {
+  display: grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  border-radius: 1px;
+  font-family: var(--font-display);
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: color-mix(in oklab, var(--bg) 86%, var(--agent-color, var(--accent)));
+  background: var(--agent-color, var(--accent));
+}
+
+/* The owning Xenomoon's color, carried onto the row as a left accent — no reflow
+   (an inset bar, not a wider border), so a task gaining an agent doesn't shift. */
+.task-row.owner-agent.identified {
+  box-shadow: inset 2px 0 0 color-mix(in oklab, var(--agent-color, var(--accent)) 72%, transparent);
+}
+
+.task-remove {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--text-3);
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 2px;
+}
+
+.task-remove:hover {
+  color: var(--red);
+}
+
+.activity-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid var(--border);
+}

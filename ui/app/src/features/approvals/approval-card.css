@@ -1,0 +1,85 @@
+/* Approval card — hot metal on the bench: brass caution stripes
+   across the head, and it cools to moon-gold once handled. */
+.approval {
+  border-color: color-mix(in oklab, var(--amber) 38%, transparent);
+  background: color-mix(in oklab, var(--amber) 4%, var(--panel));
+}
+
+.approval .card-head {
+  background: var(--hazard);
+  border-bottom-color: color-mix(in oklab, var(--amber) 25%, transparent);
+}
+
+.approval .verb-pill {
+  background: color-mix(in oklab, var(--amber) 16%, transparent);
+  color: var(--amber);
+  border-color: color-mix(in oklab, var(--amber) 35%, transparent);
+}
+
+.approval-body {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cmd {
+  background: var(--well);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 9px 12px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-2);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.cmd .prompt {
+  color: var(--green);
+}
+
+/* renderAsk reuses .cmd as the free-text answer input */
+input.cmd {
+  color: var(--text);
+  outline: none;
+}
+
+input.cmd:focus {
+  border-color: var(--accent-border);
+}
+
+input.cmd::placeholder {
+  color: var(--text-3);
+}
+
+/* WHY an approval is being asked. The gate names every consequential thing one command does; the
+   card used to show the command alone, so approving a metered API call looked like approving `ls`.
+   Bordered rather than coloured-in: it must read as information the human needs, not an alarm they
+   learn to dismiss. */
+.approval-reason {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-left: 2px solid var(--green);
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--fg-dim);
+  white-space: pre-wrap;
+}
+
+/* The panel mini is a glance, not the decision surface — the chat card carries the full reason.
+   Clamped so a multi-consequence prompt cannot push the queue off-screen. */
+.approval-mini .approval-reason {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.approval-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}

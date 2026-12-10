@@ -1,0 +1,157 @@
+/* ============================================================
+   Small screens — phones and the Galaxy Z Fold 5 (folded cover
+   ~344px wide, unfolded inner ~673px, both portrait-tall). The
+   desktop above is the 3-column bench; here the chat fills the
+   screen and the side + activity panels become off-canvas drawers
+   opened from the same topbar keys, with a tap-to-dismiss scrim.
+   Placed last so these rules win over the desktop collapse rules.
+   ============================================================ */
+
+/* The scrim is inert anywhere but the small-screen drawers below. */
+.scrim {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .app {
+    /* dvh survives the mobile browser's collapsing address bar */
+    height: 100dvh;
+  }
+
+  /* Chat owns the whole body in every collapse combination. */
+  .app-body,
+  body.sidebar-collapsed .app-body,
+  body.hide-activity .app-body,
+  body.sidebar-collapsed.hide-activity .app-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* No seams to drag without side-by-side columns. */
+  #resize-sidebar,
+  #resize-activity {
+    display: none !important;
+  }
+
+  /* Both panels: fixed drawers below the topbar, off-canvas until opened. The
+     base transform parks them off-screen; the open state slides them back. */
+  .sidebar,
+  .activity {
+    position: fixed;
+    top: 50px;
+    bottom: 0;
+    width: min(86vw, 330px);
+    z-index: 60;
+    overflow-y: auto;
+    box-shadow: 0 10px 44px oklch(0 0 0 / 0.55);
+    transition: transform 0.26s var(--ease-out);
+  }
+
+  .sidebar {
+    left: 0;
+    border-right: 1px solid var(--border-strong);
+    transform: translateX(-101%);
+  }
+
+  /* In the drawer the whole rail scrolls — let each section size to its content
+     instead of competing for a fixed viewport height. */
+  .rail-section,
+  .rail-tasks,
+  .rail-more {
+    flex: none;
+  }
+
+  .rail-body,
+  .session-scroll {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .activity {
+    right: 0;
+    border-left: 1px solid var(--border-strong);
+    transform: translateX(101%);
+  }
+
+  /* Open = the collapse class is absent. Keep the panel displayed (override the
+     desktop `display:none`) so it can slide rather than vanish. */
+  body.sidebar-collapsed .sidebar {
+    display: flex;
+  }
+
+  body:not(.sidebar-collapsed) .sidebar,
+  body:not(.hide-activity) .activity {
+    transform: none;
+  }
+
+  /* Backdrop behind an open drawer; tap to dismiss (wired in resize.js). */
+  .scrim {
+    position: fixed;
+    inset: 50px 0 0 0;
+    z-index: 55;
+    background: color-mix(in oklab, var(--bg) 60%, transparent);
+    backdrop-filter: blur(1.5px);
+  }
+
+  body:not(.sidebar-collapsed) .scrim,
+  body:not(.hide-activity) .scrim {
+    display: block;
+  }
+
+  /* Topbar: shed the widest, least-essential bits so the keys + status fit. */
+  .topbar {
+    gap: 8px;
+    padding: 0 10px;
+  }
+
+  .usage,
+  .project-chip .path {
+    display: none;
+  }
+
+  .topbar-right {
+    gap: 8px;
+  }
+
+  /* Quick actions scroll sideways instead of stacking and eating height. */
+  .quick-actions {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .quick-actions::-webkit-scrollbar {
+    display: none;
+  }
+
+  .quick-actions .chip {
+    flex: none;
+  }
+
+  /* Tighter gutters so text isn't squeezed on a ~344px cover screen. */
+  .chat-scroll {
+    padding: 14px 14px;
+  }
+
+  .composer-zone {
+    padding: 10px 12px 12px;
+  }
+
+  .msg-agent,
+  .msg-user {
+    max-width: 100%;
+  }
+}
+
+/* The folded cover screen (~344px) — drop the wordmark and project chip; the
+   mark, the two drawer keys, the approval mode and the status dot are enough. */
+@media (max-width: 430px) {
+  .brand-word,
+  .project-chip {
+    display: none;
+  }
+
+  .mode-select {
+    max-width: 8.5em;
+  }
+}

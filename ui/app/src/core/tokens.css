@@ -1,0 +1,93 @@
+/* XenomoonForge design tokens: the one :root block both pages load first (the hub page from
+   ui/app/index.html, the project page from ui/app/src/pages/project/main.jsx), before their own
+   stylesheets (ui/app/src/pages/hub/hub.css, ui/app/src/pages/project/project.css). Every colour, font and radius of
+   either page is one of these. */
+
+:root {
+  /* XenoMoon — warm lunar bronze / antique moon tan etched over a deep
+     space-navy void, straight off the engraved emblem. The bronze is the
+     identity; nothing here is green. */
+  --accent: #c2a17a; /* Lunar Bronze — the logo line-work; primary brand / interactive */
+  --accent-text: #d5b993; /* lifted tan — accent used as text/links */
+  --accent-bright: #e7d5b7; /* warm moon-white — hottest emphasis */
+  --accent-dim: color-mix(in oklab, var(--accent) 14%, transparent);
+  --accent-border: color-mix(in oklab, var(--accent) 40%, transparent);
+
+  /* Void Ink Navy void under Soft Black Navy panels — the lunar night. */
+  --bg: #060c13; /* Void Ink Navy — the emblem's ground */
+  --panel: #0d131a; /* Soft Black Navy — sunk for depth */
+  --panel-2: color-mix(in oklab, var(--panel), white 6%);
+  --panel-3: color-mix(in oklab, var(--panel), white 12%);
+  --well: #03060b; /* inset well, sunk below bg */
+  --border: color-mix(in oklab, #80878d 16%, transparent); /* faint steel hairline */
+  --border-strong: color-mix(in oklab, #80878d 30%, transparent);
+
+  --text: #e8e2d6; /* Pale Sand — primary */
+  --text-2: #b9b2a4; /* dimmed sand — secondary */
+  /* Tertiary clears WCAG AA on --panel — soft steel that reads cleanly. */
+  --text-3: #8a9098; /* Soft Steel */
+  /* Decoration only — glyphs/markers/rules that are seen, never read. */
+  --text-4: #6f665c; /* Muted Taupe */
+
+  /* Mono lunar semantics, no green anywhere: moon-gold lights up for success,
+     brass = caution, weathered iron = danger, steel = info, mauve = tag. */
+  --green: #d5bc70; /* Moon Gold — success / healthy (the lit highlight) */
+  --amber: #daa576; /* Brass — caution */
+  --red: #c16a52;
+  --blue: #7fa0b5;
+  --purple: #a38fa0;
+
+  --radius: 3px;
+  --radius-sm: 2px;
+
+  --pad: 16px;
+  --row-gap: 10px;
+  --chat-width: 760px;
+  --sidebar-w: 252px;
+  --activity-w: 356px;
+
+  /* Agent attribution color tokens — the name hash picks only the hue;
+     saturation/lightness live here so they stay in step with the palette. */
+  --agent-s: 42%;
+  --agent-l: 71%;
+
+  --font-display: "Bricolage Grotesque", "Archivo", sans-serif;
+  --font-ui: "Archivo", -apple-system, "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Brass caution stripes — approval surfaces wear them */
+  --hazard: repeating-linear-gradient(
+    135deg,
+    color-mix(in oklab, var(--amber) 6.5%, transparent) 0 7px,
+    transparent 7px 14px
+  );
+
+  /* Forged-iron texture. Desaturated fractal grain meant to be blended in
+     soft-light so it modulates the metal (light catches the ridges, shadow
+     pools in the pits) rather than flatly lightening it. Tiled, GPU-cheap,
+     no image request. */
+  --metal-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='m'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23m)' opacity='0.55'/%3E%3C/svg%3E");
+
+  /* Rolled-plate sheen — a single broad light streak, as if forge-light
+     rakes across the bench at an angle. */
+  --plate-sheen: linear-gradient(
+    115deg,
+    transparent 28%,
+    oklch(0.95 0.03 80 / 0.03) 47%,
+    transparent 66%
+  );
+
+  /* Milled hairlines — faint vertical tooling marks for chrome panels. */
+  --plate-mill: repeating-linear-gradient(
+    90deg,
+    oklch(0.95 0.03 80 / 0.014) 0 1px,
+    transparent 1px 3px
+  );
+
+  /* Tarnish — broad, desaturated noise blended in soft-light to give worn
+     steel its uneven light/dark patches (wider scale than --metal-grain, so
+     it reads as weathering across the plate, not fine tooling grain). */
+  --tarnish: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='180'%3E%3Cfilter id='t'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.012 0.016' numOctaves='3' seed='6' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23t)' opacity='0.5'/%3E%3C/svg%3E");
+}

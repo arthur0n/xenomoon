@@ -1,0 +1,211 @@
+// The polymorphic SDK `event` fold of the page reducer (reducer.js): system, assistant, user,
+// result and rate-limit events, and the chat blocks of an assistant message. Pure and
+// DOM-free, like reducer.js.
+import { VERB_KIND, toolDetail } from "./format.js";
+import { agentLabel } from "./agents.js";
+import { chatItem } from "../../../lib/chat-items.js";
+
+/** @typedef {import("./state.js").State} State */
+/** @typedef {import("./state.js").RunningAgent} RunningAgent */
+/** @typedef {import("../../../lib/types.js").SdkEvent} SdkEvent */
+/** @typedef {import("../../../lib/types.js").ContentBlock} ContentBlock */
+
+/** @param {State} s @param {SdkEvent} m @returns {State} */
+export function reduceEvent(s, m) {
+  if (m.type === "system" && m.subtype === "init") return foldInit(s, m);
+  if (m.type === "system" && m.subtype === "task_started") return foldTaskStarted(s, m);
+  if (m.type === "system" && m.subtype === "task_notification") return foldTaskNotification(s, m);
+  if (m.type === "assistant") return foldAssistant(s, m);
+  if (m.type === "user") return foldUser(s, m);
+  if (m.type === "result") return foldResult(s, m);
+  if (m.type === "rate_limit_event") return foldRateLimit(s, m);
+  return s; // unknown subtype — identity-preserving no-op
+}
+
+/** Stash the claude.ai plan's live utilization, keyed by window (five_hour |
+ * seven_day | …), so the session panel can show actual plan burn ("plan: N%")
+ * next to the per-session context meter. @param {State} s @param {SdkEvent} m @returns {State} */
+function foldRateLimit(s, m) {
+  const info = m.rate_limit_info;
+  if (!info?.rateLimitType) return s;
+  const pct =
+    info.utilization == null
+      ? undefined
+      : info.utilization <= 1
+        ? info.utilization * 100
+        : info.utilization;
+  return {
+    ...s,
+    rateLimit: {
+      ...s.rateLimit,
+      [info.rateLimitType]: { pct, status: info.status, resetsAt: info.resetsAt },
+    },
+  };
+}
+
+/** @param {State} s @param {SdkEvent} m @returns {State} */
+function foldInit(s, m) {
+  const model = m.model ?? "";
+  return {
+    ...s,
+    session: { model, status: "running" },
+    activity: [...s.activity, { kind: "session", agent: "main", verb: "Sess", detail: model }],
+  };
+}
+
+/** Bind a backgrounded spawn's SDK task id to its chip (so it survives the
+ * end-of-turn clear and gets a per-chip stop). @param {State} s @param {SdkEvent} m @returns {State} */
+function foldTaskStarted(s, m) {
+  const id = m.tool_use_id;
+  const taskId = m.task_id;
+  if (!id || !taskId) return s;
+  let changed = false;
+  const running = s.running.map((r) => {
+    if (r.id !== id) return r;
+    changed = true;
+    return { ...r, taskId, background: true };
+  });
+  return changed ? { ...s, running } : s;
+}
+
+/** A backgrounded worker settled: drop its chip and post a result banner.
+ * @param {State} s @param {SdkEvent} m @returns {State} */
+function foldTaskNotification(s, m) {
+  const chip = s.running.find(
+    (r) =>
+      (m.tool_use_id != null && r.id === m.tool_use_id) ||
+      (m.task_id != null && r.taskId === m.task_id),
+  );
+  const running = chip ? s.running.filter((r) => r !== chip) : s.running;
+  const tail = m.summary ? ` — ${m.summary.slice(0, 160)}` : "";
+  const text = `${agentLabel(chip?.label ?? "agent")} ${m.status ?? "done"}${tail}`;
+  return { ...s, running, chat: [...s.chat, { kind: "banner", text }] };
+}
+
+/** Turn end: fold usage, drop the thinking indicator, clear FOREGROUND chips
+ * (background workers outlive the turn), mark idle. Replaces running.js#clearAll
+ * — now a pure state transition that can't desync the DOM. @param {State} s @param {SdkEvent} m @returns {State} */
+function foldResult(s, m) {
+  const u = m.usage ?? {};
+  const hasForeground = s.running.some((r) => !r.background);
+  const cost = (m.total_cost_usd ?? 0).toFixed(3);
+  // Per-turn `result.usage` accumulated into a session ledger. Cache classes
+  // usually dwarf raw input/output, so dropping them (as before) under-reported
+  // the meter by an order of magnitude — count all four.
+  return {
+    ...s,
+    usage: {
+      cost: s.usage.cost + (m.total_cost_usd ?? 0),
+      input: s.usage.input + (u.input_tokens ?? 0),
+      output: s.usage.output + (u.output_tokens ?? 0),
+      cacheCreate: s.usage.cacheCreate + (u.cache_creation_input_tokens ?? 0),
+      cacheRead: s.usage.cacheRead + (u.cache_read_input_tokens ?? 0),
+    },
+    busy: false,
+    thinking: { active: false, label: "" },
+    running: hasForeground ? s.running.filter((r) => r.background) : s.running,
+    session: {
+      ...s.session,
+      status: `idle · last turn ${Math.round((m.duration_ms ?? 0) / 1000)}s`,
+    },
+    activity: [
+      ...s.activity,
+      {
+        kind: "session",
+        agent: "main",
+        verb: "Sess",
+        detail: `turn ${m.subtype ?? ""} — $${cost}`,
+      },
+    ],
+  };
+}
+
+/** @param {State} s @param {SdkEvent} m @returns {State} */
+function foldAssistant(s, m) {
+  const who = m.subagent_type ?? labelForParent(s, m.parent_tool_use_id) ?? "main";
+  let next = who === "main" && !s.busy ? { ...s, busy: true } : s;
+  if (who === "main") next = foldMainText(next, m);
+  for (const b of m.message?.content ?? []) next = foldBlock(next, b, who);
+  return next;
+}
+
+/** Main's prose: one chat entry per message, built as the stored chat builds it.
+ * @param {State} s @param {SdkEvent} m @returns {State} */
+function foldMainText(s, m) {
+  const item = chatItem(m);
+  if (!item) return s;
+  return { ...s, chat: [...s.chat, { kind: "agent", who: "main", text: item.text }] };
+}
+
+/** The actor for a sub-agent message that omits subagent_type: the chip its
+ * spawn id maps to. @param {State} s @param {string | null | undefined} parentId @returns {string | undefined} */
+function labelForParent(s, parentId) {
+  if (!parentId) return undefined;
+  return s.running.find((r) => r.id === parentId)?.label;
+}
+
+/** @param {State} s @param {ContentBlock} b @param {string} who @returns {State} */
+function foldBlock(s, b, who) {
+  if (b.type === "text") return foldText(s, b.text ?? "", who);
+  if (b.type === "tool_use") return foldToolUse(s, b, who);
+  return s;
+}
+
+/** A sub-agent's prose goes to the activity log; main's is folded once per message
+ * by foldMainText. @param {State} s @param {string} text @param {string} who @returns {State} */
+function foldText(s, text, who) {
+  if (who === "main" || !text.trim()) return s;
+  return {
+    ...s,
+    activity: [...s.activity, { kind: "say", agent: who, text: text.trim().slice(0, 200) }],
+  };
+}
+
+/** @param {State} s @param {ContentBlock} b @param {string} who @returns {State} */
+function foldToolUse(s, b, who) {
+  const name = b.name ?? "tool";
+  if ((name === "Task" || name === "Agent") && b.id) return foldSpawn(s, b, who);
+  if (name === "TodoWrite" && b.input?.todos) return { ...s, todos: b.input.todos };
+  const verb = name === "mcp__ui__form" ? "Form" : name;
+  const detail = toolDetail(b.input);
+  return {
+    ...s,
+    thinking: { active: true, label: verb, detail, endCut: name === "Bash" },
+    activity: [...s.activity, { kind: VERB_KIND[name] ?? "task", verb, agent: who, detail }],
+  };
+}
+
+/** @param {State} s @param {ContentBlock} b @param {string} who @returns {State} */
+function foldSpawn(s, b, who) {
+  const id = b.id;
+  if (!id) return s;
+  const label = b.input?.subagent_type ?? "agent";
+  const desc = b.input?.description ?? "";
+  /** @type {RunningAgent} */
+  const chip = {
+    id,
+    label,
+    desc,
+    started: Date.now(),
+    background: Boolean(b.input?.run_in_background),
+  };
+  return {
+    ...s,
+    running: [...s.running, chip],
+    thinking: { active: true, label: "Spawn", detail: desc || label, endCut: true },
+    activity: [...s.activity, { kind: "spawn", agent: who, child: label, detail: desc }],
+  };
+}
+
+/** A tool_result ends a FOREGROUND sub-agent (a backgrounded worker's immediate
+ * "running in the background" result must not remove its chip — its
+ * task_notification does). @param {State} s @param {SdkEvent} m @returns {State} */
+function foldUser(s, m) {
+  let running = s.running;
+  for (const b of m.message?.content ?? []) {
+    if (b.type !== "tool_result" || !b.tool_use_id) continue;
+    const chip = running.find((r) => r.id === b.tool_use_id);
+    if (chip && !chip.background) running = running.filter((r) => r !== chip);
+  }
+  return running === s.running ? s : { ...s, running };
+}

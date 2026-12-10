@@ -1,0 +1,39 @@
+/* ============================================================
+   XenoMoon — UI styles
+   "Lunar etching": warm bronze / antique-tan line-work over a
+   deep space-navy void — the engraved logo, made interface.
+   Moonlit panels, sharp corners, stamped labels; the bronze is the
+   one accent, lit to moon-gold on success.
+   Palette: Void Ink Navy · Soft Black Navy · Lunar Bronze ·
+     Antique Moon Tan · Warm Moon-White · Pale Sand · Soft Steel ·
+     Muted Taupe · Dark Graphite · (success) Moon Gold.
+   Bricolage Grotesque (display) · Archivo (UI) · IBM Plex Mono.
+   ============================================================ */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+::selection {
+  background: color-mix(in oklab, var(--accent) 30%, transparent);
+}

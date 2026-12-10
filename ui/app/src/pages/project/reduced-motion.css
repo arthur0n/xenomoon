@@ -1,0 +1,15 @@
+@media (prefers-reduced-motion: reduce) {
+  .dot.pulse,
+  .status-dot,
+  .live-dot,
+  .cursor,
+  .todo.running .tick::after,
+  .task-tick.struck,
+  .brand.busy .brand-mark {
+    animation: none;
+  }
+
+  .log-row.is-new {
+    animation: none;
+  }
+}

@@ -5,6 +5,7 @@
 // before that delete succeeded never shows it again.
 import { createStore } from "zustand/vanilla";
 import { useStore as useZustandStore } from "zustand";
+import { pageFetch, request } from "../../core/request.js";
 
 /** @typedef {import("../../../../lib/types.js").RecentSession} RecentSession */
 /** @typedef {{ list: RecentSession[] }} SessionsState */
@@ -23,10 +24,7 @@ export const MAX_SESSIONS = 12; // the cap on rows
  * @param {{ fetch?: FetchFn, resumeId?: string | null | (() => string | null) }} [opts]
  * @returns {SessionsStore}
  */
-export function makeSessions({
-  fetch = (url, init) => globalThis.fetch(url, init),
-  resumeId = null,
-} = {}) {
+export function makeSessions({ fetch = pageFetch, resumeId = null } = {}) {
   const api = createStore(/** @returns {SessionsState} */ () => ({ list: [] }));
   const resumed = () => (typeof resumeId === "function" ? resumeId() : resumeId);
 
@@ -34,33 +32,29 @@ export function makeSessions({
 
   const load = async () => {
     const mine = ++generation;
-    try {
-      const res = await fetch("/api/sessions");
-      if (!res.ok) return;
-      const body = await res.json();
-      if (!Array.isArray(body) || mine !== generation) return;
-      const skip = resumed();
-      const list = /** @type {RecentSession[]} */ (body)
-        .filter((s) => s.id !== skip)
-        .slice(0, MAX_SESSIONS);
-      api.setState({ list }, true);
-    } catch {
-      // keep the last list
-    }
+    // a failure of any kind keeps the last list
+    const answer = await request(fetch, "/api/sessions");
+    if (!answer?.ok) return;
+    const body = await answer.read();
+    if (!body.ok || !Array.isArray(body.data) || mine !== generation) return;
+    const skip = resumed();
+    const list = /** @type {RecentSession[]} */ (body.data)
+      .filter((s) => s.id !== skip)
+      .slice(0, MAX_SESSIONS);
+    api.setState({ list }, true);
   };
 
   /** @param {string} id */
   const remove = async (id) => {
-    try {
-      const res = await fetch(`/api/sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
-      // 200 {deleted:true} or 404 {deleted:false} (already gone): removed at once, here. Every
-      // load started before this line is superseded by the load below (generation), so none of
-      // them can show it again.
-      if (res.ok || res.status === 404) {
-        api.setState({ list: api.getState().list.filter((s) => s.id !== id) }, true);
-      }
-    } catch {
-      // a rejected delete leaves the row; the list is loaded again either way
+    const answer = await request(fetch, `/api/sessions/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    // 200 {deleted:true} or 404 {deleted:false} (already gone): removed at once, here. Every
+    // load started before this line is superseded by the load below (generation), so none of
+    // them can show it again. A rejected delete (null) leaves the row; the list is loaded again
+    // either way.
+    if (answer && (answer.ok || answer.status === 404)) {
+      api.setState({ list: api.getState().list.filter((s) => s.id !== id) }, true);
     }
     await load();
   };

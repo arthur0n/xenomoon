@@ -1,0 +1,327 @@
+/* ---------------- Composer ---------------- */
+
+.composer-zone {
+  /* A grayish worn-steel tray carved into the foot of the bench — neutral
+     metal, weathered by tarnish, and recessed for depth the same way the
+     center well is: dark hugs the walls, a lit lip catches at the top. */
+  border-top: 1px solid var(--border-strong);
+  background-color: oklch(0.185 0.012 80);
+  background-image:
+    var(--tarnish), var(--metal-grain),
+    linear-gradient(
+      180deg,
+      oklch(0.95 0.02 80 / 0.028) 0%,
+      transparent 28%,
+      oklch(0 0 0 / 0.12) 100%
+    );
+  background-blend-mode: soft-light, soft-light, normal;
+  padding: 10px 24px 14px;
+  position: relative;
+  z-index: 1;
+  /* Recessed tray — left/right/bottom walls sink, a thin lit rim tops it. */
+  box-shadow:
+    inset 16px 0 26px -20px oklch(0 0 0 / 0.85),
+    inset -16px 0 26px -20px oklch(0 0 0 / 0.85),
+    inset 0 -14px 20px -16px oklch(0 0 0 / 0.7),
+    inset 0 1px 0 oklch(0.96 0.02 80 / 0.07);
+}
+
+/* Forge-console fittings scribed into the tray, behind the inputs (z-index:
+   -1) at a faint whisper. Two layers, both symmetric: hex-socket bolts pinning
+   the four corners of the plate, and a matched pair of rotary knobs (identical
+   size, both needles at 12 o'clock) flanking the input. */
+.composer-zone::before,
+.composer-zone::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.3;
+  background-repeat: no-repeat;
+}
+
+/* Four matching hex-socket bolts, one per corner — the same url repeated so
+   each corner position gets its own bolt. */
+.composer-zone::before {
+  opacity: 0.34;
+  background-size: 22px 22px;
+  background-position:
+    left 16px top 12px,
+    right 16px top 12px,
+    left 16px bottom 12px,
+    right 16px bottom 12px;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg fill='none' stroke='%23d6c2ac' stroke-width='5'%3E%3Ccircle cx='50' cy='50' r='40'/%3E%3Cpath d='M50 30 67 40 67 60 50 70 33 60 33 40Z'/%3E%3C/g%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg fill='none' stroke='%23d6c2ac' stroke-width='5'%3E%3Ccircle cx='50' cy='50' r='40'/%3E%3Cpath d='M50 30 67 40 67 60 50 70 33 60 33 40Z'/%3E%3C/g%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg fill='none' stroke='%23d6c2ac' stroke-width='5'%3E%3Ccircle cx='50' cy='50' r='40'/%3E%3Cpath d='M50 30 67 40 67 60 50 70 33 60 33 40Z'/%3E%3C/g%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg fill='none' stroke='%23d6c2ac' stroke-width='5'%3E%3Ccircle cx='50' cy='50' r='40'/%3E%3Cpath d='M50 30 67 40 67 60 50 70 33 60 33 40Z'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+/* Matched pair of knobs, mirrored in the left/right gutters. */
+.composer-zone::after {
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg fill='none' stroke='%23d6c2ac' stroke-width='2.5'%3E%3Ccircle cx='50' cy='50' r='30'/%3E%3Ccircle cx='50' cy='50' r='43' stroke-width='1.5' stroke-dasharray='1.5 7'/%3E%3Cpath d='M50 50 50 26'/%3E%3C/g%3E%3Ccircle cx='50' cy='50' r='4' fill='%23d6c2ac'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg fill='none' stroke='%23d6c2ac' stroke-width='2.5'%3E%3Ccircle cx='50' cy='50' r='30'/%3E%3Ccircle cx='50' cy='50' r='43' stroke-width='1.5' stroke-dasharray='1.5 7'/%3E%3Cpath d='M50 50 50 26'/%3E%3C/g%3E%3Ccircle cx='50' cy='50' r='4' fill='%23d6c2ac'/%3E%3C/svg%3E");
+  background-size: 44px 44px;
+  background-position:
+    left 18px center,
+    right 18px center;
+}
+
+.composer-inner {
+  max-width: var(--chat-width);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+/* Running agents — a status strip at the bottom of the chat (above the
+   composer), one chip per in-flight sub-agent; several can show at once. */
+.running-agents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  max-width: var(--chat-width);
+  margin: 0 auto;
+  padding: 2px 24px 8px;
+}
+
+.running-agent {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  color: var(--text-2);
+  padding: 3px 9px 3px 8px;
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--agent-color, var(--accent));
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+}
+
+.running-agent .agent-name {
+  color: var(--agent-color, var(--text));
+}
+
+.running-agent .elapsed {
+  font-family: var(--font-mono);
+  color: var(--text-3);
+}
+
+.running-agent .running-target {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-3);
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A chip whose ✕ was clicked: dimmed while it waits to settle (or self-heals). */
+.running-agent.stopping {
+  opacity: 0.55;
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 1px;
+  transform: rotate(45deg);
+  background: var(--agent-color, var(--accent));
+  animation: pulse-sm 1.2s ease-in-out infinite;
+  flex: none;
+}
+
+/* Agent chip on approval / form / question cards — ties a card to its agent. */
+.card-agent {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--agent-color, var(--accent-text));
+  padding: 1px 6px;
+  border: 1px solid color-mix(in oklab, var(--agent-color, var(--accent)) 45%, var(--border));
+  border-radius: var(--radius-sm);
+  background: color-mix(in oklab, var(--agent-color, var(--accent)) 12%, transparent);
+}
+
+.quick-actions {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+/* Quick actions: bench tags, not pills. Prose labels read in the UI face;
+   a notched corner keeps the stamped-billet language. */
+.chip {
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-2);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%);
+  padding: 4px 12px;
+  cursor: pointer;
+  transition:
+    border-color 0.12s ease,
+    color 0.12s ease;
+}
+
+.chip:hover {
+  color: var(--accent-text);
+  border-color: var(--accent-border);
+}
+
+.composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: 6px 6px 6px 14px;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.composer:focus-within {
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 3px var(--accent-dim);
+}
+
+.composer textarea {
+  flex: 1;
+  background: none;
+  border: none;
+  outline: none;
+  resize: none;
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 6px 0;
+  max-height: 120px;
+}
+
+.composer textarea::placeholder {
+  color: var(--text-3);
+}
+
+/* Hold-to-talk dictation button beside Send: quiet until a hold is listening. */
+.mic-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  padding: 0 10px;
+  background: transparent;
+  color: var(--text-3);
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.mic-btn:hover {
+  color: var(--accent-text);
+}
+
+.mic-btn.listening {
+  color: var(--bg);
+  border-color: var(--accent-bright);
+  background: var(--accent);
+  animation: mic-pulse 1.2s ease-in-out infinite;
+}
+
+.mic-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+@keyframes mic-pulse {
+  0%,
+  100% {
+    background: var(--accent);
+  }
+  50% {
+    background: var(--accent-bright);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mic-btn.listening {
+    animation: none;
+  }
+}
+
+.composer-hint {
+  text-align: center;
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+
+/* Why the mic is disabled, as one visible line; takes no space when empty */
+.composer-dictation-hint {
+  text-align: center;
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+
+.composer-dictation-hint:empty {
+  display: none;
+}
+
+/* Pasted-image thumbnails queued above the composer */
+.composer-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 0;
+}
+
+.attach-chip {
+  position: relative;
+  display: inline-block;
+}
+
+.attach-chip img {
+  display: block;
+  height: 48px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+}
+
+.attach-chip button {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  font-size: 9px;
+  line-height: 1;
+  color: var(--text-2);
+  background-color: var(--panel-3);
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.attach-chip button:hover {
+  color: var(--red);
+}
+
+/* Image attached to a sent user message */
+.msg-user img.msg-image {
+  display: block;
+  max-width: 220px;
+  max-height: 160px;
+  margin: 4px 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+}

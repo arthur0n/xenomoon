@@ -8,7 +8,7 @@
 /**
  * @typedef {object} Panel
  * @property {string} key       - localStorage key of the stored choice
- * @property {string} bodyClass - class on <body> that ui/agent-ui.css collapses on
+ * @property {string} bodyClass - class on <body> that pages/project/frame.css collapses on
  * @property {string} btnId     - the topbar button's id
  * @property {string} glyphIn   - glyph while collapsed
  * @property {string} glyphOut  - glyph while open
@@ -97,7 +97,7 @@ export function togglePanel(state, pressed, width) {
   return { state: next, persist };
 }
 
-/** The scrim shows on small screens while either drawer is open (agent-ui.css .scrim rules).
+/** The scrim shows on small screens while either drawer is open (pages/project/small-screens.css .scrim rules).
  * @param {PanelState} state @param {number} width */
 export const scrimShown = (state, width) => isSmall(width) && (!state.sidebar || !state.activity);
 

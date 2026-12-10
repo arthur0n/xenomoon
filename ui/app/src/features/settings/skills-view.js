@@ -127,8 +127,9 @@ export function agentSkillChanges(answer, draft) {
 }
 
 /** @typedef {{ builtins: SkillList, workspace: SkillList }} SessionLists */
-/** @typedef {"loading" | "after-setup" | SessionLists} SessionState - "loading" also stands for a
- * failed load; "after-setup": a wizard save cleared the lists and /api/skills is loading again */
+/** @typedef {"loading" | "failed" | "after-setup" | SessionLists} SessionState - "loading": the
+ * window's first load runs; "failed": its load failed (the error and "Try again" show, no
+ * "Loading…"); "after-setup": a wizard save cleared the lists and /api/skills is loading again */
 
 /** Whether Save may send the session overrides: POST /api/skills replaces the whole map, so only
  * when both lists loaded and the drafts were made from them (never while loading, after a failed

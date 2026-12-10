@@ -1,5 +1,5 @@
 // The Google Fonts stylesheet both pages load (ui/app/vite.config.js puts the link into their head
-// at build time): Bricolage Grotesque, Archivo and IBM Plex Mono, the families ui/agent-ui.css names.
+// at build time): Bricolage Grotesque, Archivo and IBM Plex Mono, the families ui/app/src/core/tokens.css names.
 
 /** The stylesheet URL, as ui/index.html:10 had it (entities decoded). */
 export const FONTS_HREF =

@@ -11,15 +11,9 @@ import { fileURLToPath } from "node:url";
 
 const REPO_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 
-/** Shared files the page uses from outside ui/app/, relative to the repo root: the tokens (:root of
- * agent-ui.css) read by ui/app/vite.config.js, the favicon
+/** Shared files the page uses from outside ui/app/, relative to the repo root: the favicon
  * (ui/app/index.html), the mark (ui/app/src/pages/hub/HubHeader.jsx) and the port rule (ui/app/src/pages/hub/rows.js). */
-export const SHARED_INPUTS = [
-  "ui/agent-ui.css",
-  "ui/assets/favicon.png",
-  "ui/assets/mark.webp",
-  "ui/lib/port.js",
-];
+export const SHARED_INPUTS = ["ui/assets/favicon.png", "ui/assets/mark.webp", "ui/lib/port.js"];
 
 /** Folders outside ui/app/ whose code the pages bundle (the ui/lib/ helpers the reducer and views
  * import): every non-test code file under them is an input. Some are never bundled; a needless

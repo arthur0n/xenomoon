@@ -1,5 +1,6 @@
-/* The hub page's own styles. Every colour, font and radius is a token of ui/agent-ui.css (its
-   :root block, put into the page at build time by ui/app/vite.config.js); no second palette. */
+/* The hub page's own styles. Every colour, font and radius is a token of ui/app/src/core/tokens.css
+   (linked before this file by ui/app/index.html); no second palette. The message of a crashed part is
+   styled by ui/app/src/components/part-guard.css, linked after this file. */
 
 * {
   box-sizing: border-box;
@@ -493,42 +494,6 @@ a {
   cursor: progress;
   opacity: 1;
   border-style: dashed;
-}
-
-/* The message shown in place of a part that crashed (components/PartGuard.jsx). A copy of the
-   .part-guard block of ui/agent-ui.css, which the hub does not load. */
-.part-guard {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px;
-  border: 1px solid color-mix(in oklab, var(--red) 40%, transparent);
-  border-radius: var(--radius);
-  background: var(--panel-2);
-  color: var(--text);
-  font-family: var(--font-ui);
-  font-size: 13px;
-}
-.part-guard-page {
-  max-width: 480px;
-  margin: 15vh auto;
-}
-.part-guard-title,
-.part-guard-error {
-  margin: 0;
-}
-.part-guard-title {
-  font-weight: 600;
-}
-.part-guard-error {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text-3);
-  overflow-wrap: anywhere;
-}
-.part-guard-actions {
-  display: flex;
-  gap: 8px;
 }
 
 /* ---------------- Phone ---------------- */

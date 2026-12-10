@@ -65,7 +65,7 @@ gate — faster, less safe; still runs validate). Let `REF = <remote>/<branch>`.
      improvements. These are the point of the sync.
    - **Godot/engine payload we'll drop** — engine files, `godot-*` skills/agents, `godot-docs`,
      the game library. Cross-check against `SEAMS.md` "Intentional upstream divergences."
-   - **Identity/branding hunks we resolve as OURS** — anything touching `ui/agent-ui.css`,
+   - **Identity/branding hunks we resolve as OURS** — anything touching `ui/app/src/core/tokens.css` or a stylesheet under `ui/app/src/`,
      `ui/app/project.html`, `ui/app/index.html`, `ui/app/src/core/fonts.js`, emblem/favicon assets, or the settings glyph.
      If a large release is landing (dozens of commits, thousands of lines), say so explicitly —
      the merge below will be a real analysis session, not a rubber stamp. Name anything that looks
@@ -86,15 +86,18 @@ gate — faster, less safe; still runs validate). Let `REF = <remote>/<branch>`.
      hunk touching either: resolve as deleted (`rtk git rm -r --cached` / `git checkout --ours`),
      and port its behavior by hand into `ui/app/src/` only when wanted. `ui/structure.check.js`
      fails if either comes back.
-   - **Identity / color / branding** (`ui/agent-ui.css`, `ui/app/project.html`, `ui/app/index.html`,
+   - **Identity / color / branding** (`ui/app/src/core/tokens.css`, the stylesheets under `ui/app/src/`, `ui/app/project.html`, `ui/app/index.html`,
      `ui/app/src/core/fonts.js`, emblem/favicon assets, settings glyph) → **OURS**: `rtk git checkout --ours -- <file>` then `rtk git add <file>`.
+     Upstream still has one `ui/agent-ui.css`; here it is deleted and split. An upstream change to it arrives as a
+     modify/delete conflict: keep it deleted and apply the change by hand to the matching file under `ui/app/src/`
+     (behavior/structure only; colors and identity stay ours).
      Take upstream's structural/behavioral change by hand only if it's real and non-cosmetic, but
      every color/emblem/brand hunk stays bronze. Keep our settings glyph `⚙` (drop upstream's `🎛️`).
-   - **Styles for something our React page does not have** (a hunk in `ui/agent-ui.css` whose class or
+   - **Styles for something our React page does not have** (a hunk for a stylesheet under `ui/app/src/` whose class or
      id no page source under `ui/app` names): `npm run check:styles` refuses it. Drop the hunk, or first
      port the page part into `ui/app/src/` and then keep the styles. A class name built at run time goes
      on the RUNTIME list in `ui/styles.check.js` (#144). The identity rule above decides colors and
-     brand only: when a structural change is taken by hand into `ui/agent-ui.css`, the file must still
+     brand only: when a structural change is taken by hand into a stylesheet under `ui/app/src/`, the file must still
      pass `npm run check:styles`.
    - **Behavioral seam files** (the SHORT list in `SEAMS.md` "Upstream files we are allowed to
      edit": `package.json`, `ui/server/core/config.js`, `ui/server/core/http/project-state.js`,

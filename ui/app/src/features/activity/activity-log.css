@@ -1,0 +1,312 @@
+/* Agent picklist — drops to its own full-width line under the kind chips.
+   Same stamped-select treatment as the top-bar mode selector. */
+.agent-filter {
+  flex-basis: 100%;
+  appearance: none;
+  background: var(--panel-2)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0l4 5 4-5z' fill='%23a89e92'/%3E%3C/svg%3E")
+    no-repeat right 9px center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  padding: 4.5px 26px 4.5px 10px;
+  cursor: pointer;
+}
+
+.agent-filter:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.activity-head .side-label {
+  margin-right: auto;
+}
+
+.filter-chips {
+  display: flex;
+  gap: 4px;
+}
+
+.filter-chip {
+  font-size: 11px;
+  color: var(--text-3);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: 2.5px 10px;
+  cursor: pointer;
+  font-family: var(--font-ui);
+}
+
+.filter-chip:hover {
+  color: var(--text-2);
+}
+
+.filter-chip.on {
+  color: var(--text);
+  background: var(--panel-3);
+  border-color: var(--border-strong);
+}
+
+.log-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 0;
+}
+
+/* Two-row layout: meta (time · agent · verb) on top, detail full-width
+   below — paths and prompts get the whole panel width. */
+.log-row {
+  display: grid;
+  grid-template-columns: auto auto auto minmax(0, 1fr);
+  column-gap: 8px;
+  row-gap: 2px;
+  align-items: baseline;
+  padding: 5px 14px;
+  font-size: 11.5px;
+}
+
+/* Per-agent attribution — the name hash picks only the hue (set as
+   --agent-color by JS); saturation/lightness come from the --agent-s /
+   --agent-l tokens in :root, so any future agent stays on-palette. */
+.log-agent {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.log-agent [data-agent],
+.log-agent[data-agent] {
+  color: var(--agent-color, var(--text-2));
+}
+
+.log-agent .arrow {
+  color: var(--text-4);
+  font-size: 9px;
+}
+
+/* Identity tag — the activity-panel echo of the task board's owner stamp: a
+   struck sigil + the agent's role (the shared "Xenomoon" prefix dropped, since
+   it's every agent's), painted in that agent's color so the stream reads by hue
+   at a glance. Inline (not flex) so the role's baseline lines up with the time. */
+.agent-tag {
+  white-space: nowrap;
+}
+
+.agent-tag-sigil {
+  display: inline-grid;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+  margin-right: 4px;
+  vertical-align: -2px;
+  border-radius: 1px;
+  font-family: var(--font-display);
+  font-size: 8px;
+  font-weight: 700;
+  color: color-mix(in oklab, var(--bg) 86%, var(--agent-color, var(--accent)));
+  background: var(--agent-color, var(--accent));
+}
+
+.agent-tag-role {
+  font-weight: 600;
+  color: var(--agent-color, var(--text-2));
+}
+
+/* Spawn rows: agent cell holds "main ▸ child", spans to the row end */
+.log-row.spawn .log-agent {
+  grid-column: 2 / -1;
+}
+
+/* Narration rows: agent prose goes to the log, not the chat */
+.log-row.say .log-text {
+  grid-column: 1 / -1;
+  font-size: 11px;
+  color: var(--text-3);
+  white-space: normal;
+  text-wrap: pretty;
+}
+
+/* Copy button on assistant messages — appears on hover */
+.msg-agent {
+  position: relative;
+}
+
+.msg-agent .copy-btn {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  background: var(--panel-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1;
+  padding: 4px 6px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.msg-agent:hover .copy-btn {
+  opacity: 1;
+}
+
+.msg-agent .copy-btn:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+/* Inline colored agent names (chat, approval card, status strip) */
+.agent-name {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  font-weight: 600;
+  color: var(--agent-color, var(--text));
+}
+
+.log-row:hover {
+  background: var(--panel-2);
+}
+
+.log-time {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-3);
+}
+
+/* Verb stamps — square, uppercase, inked like tool markings */
+.verb-pill {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 1px 6px;
+  border-radius: 1px;
+  border: 1px solid transparent;
+  text-align: center;
+}
+
+.verb-read {
+  background: color-mix(in oklab, var(--blue) 12%, transparent);
+  color: var(--blue);
+  border-color: color-mix(in oklab, var(--blue) 28%, transparent);
+}
+
+.verb-task {
+  background: color-mix(in oklab, var(--purple) 12%, transparent);
+  color: var(--purple);
+  border-color: color-mix(in oklab, var(--purple) 28%, transparent);
+}
+
+.verb-edit {
+  background: color-mix(in oklab, var(--amber) 12%, transparent);
+  color: var(--amber);
+  border-color: color-mix(in oklab, var(--amber) 28%, transparent);
+}
+
+.verb-bash {
+  background: color-mix(in oklab, var(--green) 12%, transparent);
+  color: var(--green);
+  border-color: color-mix(in oklab, var(--green) 28%, transparent);
+}
+
+.verb-write {
+  background: color-mix(in oklab, var(--amber) 12%, transparent);
+  color: var(--amber);
+  border-color: color-mix(in oklab, var(--amber) 28%, transparent);
+}
+
+.verb-session {
+  background: var(--panel-3);
+  color: var(--text-2);
+  border-color: var(--border);
+}
+
+/* External Hermes coworker personas — one base pill whose hue comes from the persona's `color`,
+   set inline as `--hermes-pill` by the activity log (see ui/lib/personas/). Distinct from
+   the bronze cast/task-purple so relayed progress reads as "not one of our Xenomoons". Falls back to
+   teal when a relay carries no color. Adding a persona needs no CSS. */
+.verb-hermes {
+  --hermes-pill: oklch(0.78 0.1 195);
+  background: color-mix(in oklab, var(--hermes-pill) 12%, transparent);
+  color: var(--hermes-pill);
+  border-color: color-mix(in oklab, var(--hermes-pill) 28%, transparent);
+}
+
+.log-detail {
+  grid-column: 1 / -1;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+/* A long path is cut at its START (the file name stays visible): rtl box, ltr text inside. The
+   activity row and the thinking line share this one rule. */
+.log-detail,
+.thinking-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+
+.log-detail bdo,
+.thinking-detail bdo {
+  unicode-bidi: bidi-override;
+  direction: ltr;
+}
+
+/* Bash rows truncate at the END — the beginning of a command carries the
+   meaning; file paths elsewhere keep start-truncation (filename matters). */
+.log-row[data-kind="bash"] .log-detail,
+.thinking-detail[data-cut="end"] {
+  direction: ltr;
+}
+
+.log-row.is-new {
+  animation: log-in 0.35s var(--ease-out);
+}
+
+@keyframes log-in {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.activity-foot {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 14px;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  transform: rotate(45deg);
+  background: var(--green);
+  animation: pulse-sm 1.4s ease-in-out infinite;
+}
+
+.activity-foot .icon-btn {
+  margin-left: auto;
+}

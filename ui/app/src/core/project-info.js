@@ -8,6 +8,7 @@
 // as served.
 import { createStore } from "zustand/vanilla";
 import { useStore as useZustandStore } from "zustand";
+import { pageFetch, request as send } from "./request.js";
 
 /** @typedef {import("../../../lib/types.js").ProjectState} ProjectState */
 /** @typedef {import("./paths.js").PathFolders} PathFolders */
@@ -40,7 +41,7 @@ const NO_FOLDERS = {};
  * @param {{ fetch?: FetchFn }} [opts]
  * @returns {ProjectInfoStore}
  */
-export function makeProjectInfo({ fetch = (url) => globalThis.fetch(url) } = {}) {
+export function makeProjectInfo({ fetch = pageFetch } = {}) {
   const api = createStore(
     /** @returns {ProjectInfo} */ () => ({ dir: "", folders: NO_FOLDERS, project: null }),
   );
@@ -57,9 +58,10 @@ export function makeProjectInfo({ fetch = (url) => globalThis.fetch(url) } = {})
   const request = async () => {
     const id = ++sentCount;
     try {
-      const res = await fetch("/api/state");
-      if (!res.ok) return;
-      const body = await res.json();
+      const answer = await send(fetch, "/api/state");
+      if (!answer?.ok) return;
+      const read = await answer.read();
+      const body = read.ok ? read.data : null;
       if (!body || typeof body !== "object") return;
       const dir = /** @type {{ dir?: unknown }} */ (body).dir;
       if (typeof dir !== "string" || !dir) return;

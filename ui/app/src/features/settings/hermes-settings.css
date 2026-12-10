@@ -1,0 +1,45 @@
+/* Hermes Settings — collapsible install runbook + connection-test verdict. */
+.settings-install {
+  margin: 4px 0 10px;
+}
+.settings-install summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--accent-text);
+}
+.settings-code {
+  background: var(--bg-1, #000);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  margin: 8px 0;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-x: auto;
+  color: var(--text-2);
+}
+.settings-status {
+  min-height: 15px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.settings-status.pending {
+  color: var(--text-3);
+}
+.settings-status.ok {
+  color: var(--green);
+}
+.settings-status.bad {
+  color: var(--red);
+}
+.settings-divider {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 16px 0 8px;
+}
+
+.muted {
+  color: var(--text-3);
+  font-weight: 400;
+}

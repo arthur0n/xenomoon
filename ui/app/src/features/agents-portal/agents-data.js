@@ -3,6 +3,7 @@
 // stored. The poller loads at start, again after 15 s, then every 2 min.
 import { createStore } from "zustand/vanilla";
 import { useStore as useZustandStore } from "zustand";
+import { pageFetch, request } from "../../core/request.js";
 
 /** @typedef {import("../../../../lib/types.js").AgentPublicDescriptor} AgentDescriptor */
 /** @typedef {{ catalog: AgentDescriptor[] | null }} AgentsState */
@@ -18,22 +19,19 @@ export const REFRESH_INTERVAL_MS = 2 * 60_000; // the slow poll
  */
 
 /** @param {{ fetch?: FetchFn }} [opts] @returns {AgentsStore} */
-export function makeAgents({ fetch = (url) => globalThis.fetch(url) } = {}) {
+export function makeAgents({ fetch = pageFetch } = {}) {
   const api = createStore(/** @returns {AgentsState} */ () => ({ catalog: null }));
   let generation = 0; // only the newest load's answer is stored
 
   const load = async () => {
     const mine = ++generation;
-    try {
-      // As fetchJSON (ui/lib/json.js): the body is parsed whatever the status.
-      const body = await (await fetch("/api/agents")).json();
-      if (!Array.isArray(body) || body.length === 0) return null;
-      const catalog = /** @type {AgentDescriptor[]} */ (body);
-      if (mine === generation) api.setState({ catalog }, true);
-      return catalog;
-    } catch {
-      return null; // endpoint missing or unreachable: keep what is shown
-    }
+    // The body is parsed whatever the status; endpoint missing or unreachable: keep what is shown.
+    const answer = await request(fetch, "/api/agents");
+    const body = answer ? await answer.read() : null;
+    if (!body?.ok || !Array.isArray(body.data) || body.data.length === 0) return null;
+    const catalog = /** @type {AgentDescriptor[]} */ (body.data);
+    if (mine === generation) api.setState({ catalog }, true);
+    return catalog;
   };
 
   return { api, load };

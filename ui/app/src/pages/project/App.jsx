@@ -34,7 +34,7 @@ export default function App({ send, composer = null, initialPanels }) {
         <PartGuard part="side panel" as="aside" className="sidebar">
           <Sidebar send={send} />
         </PartGuard>
-        {/* Both seams sit here in ui/index.html's order; agent-ui.css places them absolutely. */}
+        {/* Both seams sit here in ui/index.html's order; pages/project/frame.css places them absolutely. */}
         <Resizer name="sidebar" />
         <Resizer name="activity" />
         <main className="main">
@@ -52,7 +52,7 @@ export default function App({ send, composer = null, initialPanels }) {
           <ActivityPanel send={send} />
         </PartGuard>
       </div>
-      {/* Shown by agent-ui.css on small screens while a drawer is open (= scrimShown). */}
+      {/* Shown by small-screens.css on small screens while a drawer is open (= scrimShown). */}
       <div className="scrim" id="scrim" aria-hidden="true" onClick={tapScrim} />
     </div>
   );

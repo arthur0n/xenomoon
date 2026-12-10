@@ -1,8 +1,9 @@
-// The Skills window's requests (fetchJSON / postJSON of ui/lib/json.js):
+// The Skills window's requests (request / postJSON of core/request.js):
 // GET /api/skills and /api/agent-skills; POST /api/skills, /api/agent-skills, /api/setup/skills with a
 // JSON body. Each resolves to { ok: true, data } or { ok: false } (rejected fetch, unparsable body, a
 // POST answer that is not JSON) and never throws; a non-2xx JSON answer passes its body through.
 // No store: the windows hold what they load.
+import { pageFetch, postJSON, request } from "../../core/request.js";
 
 /** @typedef {import("./skills-view.js").Result} Result */
 /** @typedef {import("./skills-view.js").AgentSkillChange} AgentSkillChange */
@@ -19,32 +20,15 @@
  */
 
 /** @param {{ fetch?: FetchFn }} [opts] @returns {SkillsData} */
-export function makeSkillsData({ fetch = (url, init) => globalThis.fetch(url, init) } = {}) {
-  /** @param {string} url @returns {Promise<Result>} */
+export function makeSkillsData({ fetch = pageFetch } = {}) {
+  /** A GET's body is parsed whatever its status and content type. @param {string} url */
   const get = async (url) => {
-    try {
-      const res = await fetch(url);
-      return { ok: true, data: await res.json() };
-    } catch {
-      return { ok: false };
-    }
+    const answer = await request(fetch, url);
+    return /** @type {Result} */ (answer ? await answer.read() : { ok: false });
   };
 
-  /** @param {string} url @param {unknown} body @returns {Promise<Result>} */
-  const post = async (url, body) => {
-    try {
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (!(res.headers.get("content-type") ?? "").includes("application/json"))
-        return { ok: false };
-      return { ok: true, data: await res.json() };
-    } catch {
-      return { ok: false };
-    }
-  };
+  /** @param {string} url @param {unknown} body */
+  const post = async (url, body) => /** @type {Result} */ (await postJSON(fetch, url, body));
 
   return {
     loadSkills: () => get("/api/skills"),

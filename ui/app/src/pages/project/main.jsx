@@ -1,11 +1,12 @@
-// Project page entry: the whole ui/agent-ui.css, the shell mounted into #root of ui/app/project.html,
+// Project page entry: the tokens (core/tokens.css) then the page's styles (./project.css), the shell mounted into #root of ui/app/project.html,
 // and the page's one websocket. The socket starts here at module level, never in an effect, so
 // StrictMode's second effect run cannot open another; this module exports nothing, so an edit to it
 // is no Fast Refresh boundary and reloads the whole page, socket included.
 /// <reference types="vite/client" />
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import "../../../../agent-ui.css";
+import "../../core/tokens.css";
+import "./project.css";
 import { appStore } from "../../core/store.js";
 import { makeConnection } from "../../core/connection.js";
 import { projectInfo } from "../../core/project-info.js";

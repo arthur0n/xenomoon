@@ -1,7 +1,8 @@
-// The "harvest a transcript" window's one request (postJSON of
-// ui/lib/json.js): POST /api/transcript with a JSON { name, text } body. Resolves to
+// The "harvest a transcript" window's one request (postJSON of core/request.js): POST
+// /api/transcript with a JSON { name, text } body. Resolves to
 // { ok: true, data } or { ok: false } (rejected fetch, unparsable body, an answer that is not JSON)
 // and never throws; a non-2xx JSON answer (the server's 400 { error }) passes its body through.
+import { pageFetch, postJSON } from "../../core/request.js";
 
 /** @typedef {import("./transcript-view.js").Result} Result */
 /** @typedef {{ method: string, headers: Record<string, string>, body: string }} PostInit */
@@ -10,22 +11,9 @@
 /** @typedef {{ save: (body: { name: string, text: string }) => Promise<Result> }} TranscriptData */
 
 /** @param {{ fetch?: FetchFn }} [opts] @returns {TranscriptData} */
-export function makeTranscriptData({ fetch = (url, init) => globalThis.fetch(url, init) } = {}) {
+export function makeTranscriptData({ fetch = pageFetch } = {}) {
   return {
-    save: async (body) => {
-      try {
-        const res = await fetch("/api/transcript", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(body),
-        });
-        if (!(res.headers.get("content-type") ?? "").includes("application/json"))
-          return { ok: false };
-        return { ok: true, data: await res.json() };
-      } catch {
-        return { ok: false };
-      }
-    },
+    save: async (body) => /** @type {Result} */ (await postJSON(fetch, "/api/transcript", body)),
   };
 }
 

@@ -1,7 +1,8 @@
 // The requests the Settings agent cards send (portal.js testAgent/runAgentAuth/runAgentSetup,
-// settings.js save and "Apply & restart"), each exactly as ui/lib/json.js postJSON sends it.
+// settings.js save and "Apply & restart"), each sent by postJSON of core/request.js.
 // Like postJSON, any JSON answer is passed through whatever its status (a 400 `{ error }` reaches
 // the card); a rejected fetch or a non-JSON answer resolves to `{ ok: false }`. Never throws.
+import { pageFetch, postJSON } from "../../core/request.js";
 
 /** @typedef {{ method: string, headers: Record<string, string>, body: string }} PostInit */
 /** @typedef {(url: string, init: PostInit) => Promise<{ status: number, headers: { get(name: string): string | null }, json: () => Promise<unknown> }>} FetchFn */
@@ -17,23 +18,9 @@
  */
 
 /** @param {{ fetch?: FetchFn }} [opts] @returns {AgentRequests} */
-export function makeAgentRequests({ fetch = (url, init) => globalThis.fetch(url, init) } = {}) {
+export function makeAgentRequests({ fetch = pageFetch } = {}) {
   /** @param {string} url @param {unknown} body @returns {Promise<RequestResult>} */
-  const post = async (url, body) => {
-    try {
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (!(res.headers.get("content-type") ?? "").includes("application/json")) {
-        return { ok: false };
-      }
-      return { ok: true, data: await res.json() };
-    } catch {
-      return { ok: false };
-    }
-  };
+  const post = (url, body) => postJSON(fetch, url, body);
   /** @param {string} id @param {string} verb */
   const agentPath = (id, verb) => `/api/agents/${encodeURIComponent(id)}/${verb}`;
 

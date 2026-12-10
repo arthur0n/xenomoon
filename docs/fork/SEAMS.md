@@ -83,10 +83,13 @@ re-drop them (the merge brings them back because lineage is preserved — that's
 - **FEATURES.md — NOT carried.** Upstream's godot-feature catalog (un-curated for xenomoon); re-curate
   on its own terms if ever wanted.
 - **Identity (bronze "lunar") — never revert to upstream's look.** Keep the ringed-planet emblem
-  (mark/logo/favicon) + Lunar-Bronze / Moon-Gold palette in `ui/agent-ui.css` (the `--green` token is
-  Moon Gold, NOT green) + brand word "XenomoonForge". On any sync touching `ui/agent-ui.css`,
+  (mark/logo/favicon) + Lunar-Bronze / Moon-Gold palette in `ui/app/src/core/tokens.css` (the `--green` token is
+  Moon Gold, NOT green) + brand word "XenomoonForge". On any sync touching `ui/app/src/core/tokens.css`, a stylesheet under `ui/app/src/`,
   `ui/app/project.html`, `ui/app/index.html`, `ui/app/src/core/fonts.js`, or emblem/favicon assets, take upstream's behavior/structure only and resolve
   every color/identity hunk as OURS. Keep our settings glyph `⚙` (drop upstream's `🎛️`).
+  Upstream still has one `ui/agent-ui.css`; here it is deleted and split. An upstream change to it arrives as a
+  modify/delete conflict: keep it deleted and apply the change by hand to the matching file under `ui/app/src/`
+  (behavior/structure only; colors and identity stay ours).
 - **`ui/client/**` and `ui/index.html` — NOT carried.** Upstream still has the hand-written page
   (`ui/index.html` + the `ui/client/` modules); this fork has one page, the React page in `ui/app/`.
   On a sync, a hunk touching either path is not merged: resolve it as deleted (ours). When its
@@ -94,8 +97,8 @@ re-drop them (the merge brings them back because lineage is preserved — that's
   either path comes back.
 - **Styles for something our React page does not have — NOT carried (#144).** `npm run check:styles`
   (`ui/styles.check.js`, part of `npm run validate`) refuses any class or id selector in a page
-  stylesheet (`ui/agent-ui.css`, `ui/app/src/pages/hub/hub.css`, any `.css` under `ui/`) that no page
-  source under `ui/app` names. On a sync, drop such a hunk in `ui/agent-ui.css`, or first port the page
+  stylesheet (any `.css` under `ui/app/src/`, such as `ui/app/src/pages/hub/hub.css`) that no page
+  source under `ui/app` names. On a sync, drop such a hunk in its stylesheet under `ui/app/src/`, or first port the page
   part into `ui/app/src/` and then keep the styles. A class name built at run time goes on the RUNTIME
   list in `ui/styles.check.js`, with the file that builds it.
 - **Godot skills / agents / library (e.g. `dba53ce`) — NOT carried.** Re-drop on every merge:

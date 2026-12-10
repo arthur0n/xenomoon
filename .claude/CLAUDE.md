@@ -19,9 +19,9 @@ framework loads into every project session.
 - Plain JS + JSDoc only — no `.ts` files; `.jsx` only under `ui/app/`. Types are checked via tsconfig `checkJs`.
 - Node/CLI scripts live in `ui/server/` so eslint's node group + tsconfig type-check them.
 - Identity: keep the bronze "lunar" identity, never upstream's look: the ringed-planet
-  emblem (mark/logo/favicon), the Lunar-Bronze / Moon-Gold palette in `ui/agent-ui.css` (the `--green`
+  emblem (mark/logo/favicon), the Lunar-Bronze / Moon-Gold palette in `ui/app/src/core/tokens.css` (the `--green`
   token is Moon Gold, not green), and the brand word "XenomoonForge". Upstream's green alien-head
-  emblem and alien-green palette do not come back. When a sync touches `ui/agent-ui.css`,
+  emblem and alien-green palette do not come back. When a sync touches `ui/app/src/core/tokens.css` or a stylesheet under `ui/app/src/`,
   `ui/app/project.html`, `ui/app/index.html`, `ui/app/src/core/fonts.js`, or emblem/favicon assets, take upstream's behavior/structure only and resolve
   every color/identity/branding hunk as OURS. Sync runbook: `docs/fork/SEAMS.md`.
 - Sync is one-way: fetch from upstream, publish only to our repo. This is a domain-focused fork of
@@ -76,8 +76,11 @@ framework loads into every project session.
   `ui/jsx-test-loader.js`; `src/core/test-dom.js` gives them a browser-like environment and must be their
   first import). Every page part, window and hub row sits in a `PartGuard` (`src/components/PartGuard.jsx`;
   a window in `WindowGuard`), so a crash shows a message in that part only; a new part or window gets its own guard and a crash test.
+  Styles sit beside the code they style; `src/core/tokens.css` holds the tokens for both pages, `src/pages/project/project.css` lists the project page's stylesheets in cascade order, and a new stylesheet is added there at the place its rules must have.
   A path is shortened for display only by `shortenPath` (`src/core/paths.js`), when it is drawn: the stored state keeps the full text. A new place
   that shows a path calls it with the folders from `usePathFolders()` (human judgment, because no check can know that a text is a path).
+  A page request goes through `src/core/request.js` (`request`, `postJSON`); eslint refuses `fetch` anywhere else under `src/`, except the
+  hub's row request (`src/pages/hub/hub-api.js`), which keeps its own timeout code.
   One Vite build makes both into the git-ignored `ui/app/dist/`: `npm run hub` runs it before it listens, each project
   server runs it in the background once it listens (`ui/server/core/app-build.js`).
 - `ui/server/core/project-domain.js` gives a project its domain and its two plugin folders;

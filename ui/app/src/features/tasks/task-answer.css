@@ -1,0 +1,23 @@
+/* Async question (mcp__ui__ask) — inline answer affordance on a task-board row. */
+.task-answer {
+  margin: 6px 0 2px;
+}
+.task-answer-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.task-answer-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.task-answer-input {
+  flex: 1;
+  min-width: 0;
+}
+.task-answer-done {
+  font-style: italic;
+  opacity: 0.85;
+}

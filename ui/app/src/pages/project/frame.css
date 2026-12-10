@@ -1,0 +1,83 @@
+/* ---------------- App frame ---------------- */
+
+.app {
+  display: grid;
+  grid-template-rows: 50px 1fr;
+  height: 100vh;
+}
+
+.app-body {
+  display: grid;
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--activity-w);
+  min-height: 0;
+  position: relative;
+}
+
+body.hide-activity .app-body {
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+}
+
+body.hide-activity .activity,
+body.hide-activity #resize-activity {
+  display: none;
+}
+
+/* Collapse the left side panel to nothing — the chat (and activity) reclaim the
+   width. Built for tall/narrow monitors; toggled from the topbar (rail-toggle).
+   The sidebar is dropped from flow, so its grid track is removed too (mirrors
+   hide-activity); leaving a 0-width track would misplace the surviving panels. */
+body.sidebar-collapsed .sidebar,
+body.sidebar-collapsed #resize-sidebar {
+  display: none;
+}
+
+body.sidebar-collapsed .app-body {
+  grid-template-columns: minmax(0, 1fr) var(--activity-w);
+}
+
+body.sidebar-collapsed.hide-activity .app-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* ---------------- Panel resize handles ---------------- */
+
+.panel-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 9px;
+  cursor: col-resize;
+  z-index: 40;
+}
+
+.panel-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 1px;
+  background: transparent;
+  transition: background 0.12s ease;
+}
+
+.panel-resizer:hover::after {
+  background: var(--accent);
+}
+
+#resize-sidebar {
+  left: calc(var(--sidebar-w) - 4px);
+}
+
+#resize-activity {
+  right: calc(var(--activity-w) - 4px);
+}
+
+body.resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+
+body.resizing iframe {
+  pointer-events: none;
+}

@@ -1,0 +1,34 @@
+/* The message shown in place of a part that crashed (components/PartGuard.jsx). */
+.part-guard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in oklab, var(--red) 40%, transparent);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 13px;
+}
+.part-guard-page {
+  max-width: 480px;
+  margin: 15vh auto;
+}
+.part-guard-title,
+.part-guard-error {
+  margin: 0;
+}
+.part-guard-title {
+  font-weight: 600;
+}
+.part-guard-error {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+.part-guard-actions {
+  display: flex;
+  gap: 8px;
+}

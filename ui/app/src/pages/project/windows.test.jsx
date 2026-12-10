@@ -1,13 +1,17 @@
 // The project page's windows: each opens once and shows its head; a window whose own code throws
 // (on malformed data) shows its guard's message in its frame, while the part it is mounted in
 // (top bar, chat, Skills window) keeps working. Fetches are stubbed per test.
-import { domWindow } from "../../core/test-dom.js";
+import { domWindow, mount } from "../../core/test-dom.js";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { act } from "react";
+import { StrictMode, act } from "react";
 import { MODAL_NAMES, modals } from "../../core/modals.js";
 import { appStore } from "../../core/store.js";
+import SettingsModal from "../../features/agents-portal/SettingsModal.jsx";
 import { agents } from "../../features/agents-portal/agents-data.js";
+import { SkillsModal } from "../../features/settings/SkillsModal.jsx";
+import { skillsData } from "../../features/settings/skills-data.js";
+import { SKILLS_LOAD_FAILED } from "../../features/settings/skills-view.js";
 import Composer from "../../features/chat/Composer.jsx";
 import { transcriptDraft } from "../../features/sessions/transcript-draft.js";
 import { EXAMPLE, page, quietConsole, resetPage, send } from "./test-page.jsx";
@@ -243,6 +247,47 @@ void test("a Transcript crash (a draft that is no object) leaves the chat input"
   });
 });
 
+/** Press Escape where focus is (bubbles to document, where the windows listen). */
+function escape() {
+  const event = /** @type {Event} */ (
+    /** @type {unknown} */ (
+      new domWindow.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
+    )
+  );
+  act(() => {
+    (document.activeElement ?? document).dispatchEvent(event);
+  });
+}
+
+void test("Escape in Skill setup closes only it: the Skills window and its draft stay, focus returns there", async (t) => {
+  stubFetch(t, (url) => (url === "/api/skills" ? SKILLS : AGENT_SKILLS));
+  page(EXAMPLE);
+  open("skills");
+  await settle();
+  click("#skills-builtins-list input"); // a draft change in the Skills window
+  assert.equal(document.activeElement?.id, "skill-setup-open", "focus moved into Skills on open");
+  click("#skill-setup-open");
+  await settle();
+  escape();
+  assert.deepEqual(seen([]).heads, ["Skills"]);
+  assert.equal(document.activeElement?.id, "skill-setup-open", "focus is back in Skills");
+  const box = document.body.querySelector("#skills-builtins-list input");
+  assert.equal(box instanceof HTMLInputElement && box.checked, true, "the draft stays");
+});
+
+void test("Escape closes a crashed window, and focus returns to its opener", (t) => {
+  quietConsole(t);
+  const payload = { active: false, goal: { toString: "no text" }, checks: 0, status: "idle" };
+  page([...EXAMPLE, { type: "autonomousMode", payload }]);
+  document.getElementById("autonomous-btn")?.focus();
+  click("#autonomous-btn");
+  assert.deepEqual(seen([]).titles, ["The Autonomous window stopped working."]);
+  escape();
+  assert.equal(modals.isOpen("autonomous"), false);
+  assert.deepEqual(seen([]), { heads: [], titles: [], present: [] });
+  assert.equal(document.activeElement?.id, "autonomous-btn");
+});
+
 void test("a Skill setup crash (a built-in that is no text) leaves the Skills window", async (t) => {
   quietConsole(t);
   // The window's own load fails the check, so the wizard loads /api/skills again: that answer is bad.
@@ -263,4 +308,120 @@ void test("a Skill setup crash (a built-in that is no text) leaves the Skills wi
     titles: ["The Skill setup window stopped working."],
     present: skills,
   });
+});
+
+/** @typedef {import("../../features/settings/skills-view.js").Result} Result */
+/** @param {unknown} data @returns {Promise<Result>} */
+const answered = (data) => Promise.resolve({ ok: true, data });
+/** @type {() => Promise<Result>} */
+const failed = () => Promise.resolve({ ok: false });
+
+/**
+ * Stub the Skills window's two GETs: each call takes the next answer of its list, and stays
+ * pending once the list is empty (restored by node:test after the test).
+ * @param {import("node:test").TestContext} t
+ * @param {Promise<Result>[]} skills @param {Promise<Result>[]} agentSkills
+ */
+function stubSkillsLoads(t, skills, agentSkills) {
+  /** @param {Promise<Result>[]} list @returns {() => Promise<Result>} */
+  const next = (list) => () => list.shift() ?? new Promise(() => {});
+  return {
+    skills: t.mock.method(skillsData, "loadSkills", next(skills)),
+    agentSkills: t.mock.method(skillsData, "loadAgentSkills", next(agentSkills)),
+  };
+}
+
+/** Open the Skills window alone. @param {boolean} [strict] */
+async function mountSkills(strict = false) {
+  open("skills");
+  mount(
+    strict ? (
+      <StrictMode>
+        <SkillsModal />
+      </StrictMode>
+    ) : (
+      <SkillsModal />
+    ),
+  );
+  await settle();
+}
+
+/** Click "Try again" `times` times in one act, before React renders the disabled button. */
+function clickRetry(times = 1) {
+  const el = document.body.querySelector(".load-error button");
+  assert.equal(el !== null, true, "Try again is shown");
+  act(() => {
+    for (let i = 0; i < times; i++)
+      el?.dispatchEvent(
+        /** @type {Event} */ (
+          /** @type {unknown} */ (new domWindow.MouseEvent("click", { bubbles: true }))
+        ),
+      );
+  });
+}
+
+const loadErrorText = () => document.body.querySelector(".load-error-text")?.textContent;
+
+void test("Skills: one failed GET fails the load: the error and Try again, no Loading…", async (t) => {
+  stubSkillsLoads(t, [answered(SKILLS)], [failed()]);
+  await mountSkills();
+  assert.equal(loadErrorText(), SKILLS_LOAD_FAILED);
+  assert.equal(document.body.textContent?.includes("Loading…"), false, "no Loading… beside it");
+});
+
+void test("Skills: Try again loads both lists again and shows them", async (t) => {
+  const calls = stubSkillsLoads(t, [failed(), answered(SKILLS)], [answered(AGENT_SKILLS)]);
+  calls.agentSkills.mock.mockImplementation(() => answered(AGENT_SKILLS));
+  await mountSkills();
+  clickRetry();
+  await settle();
+  assert.equal(calls.skills.mock.callCount(), 2);
+  assert.equal(calls.agentSkills.mock.callCount(), 2);
+  assert.equal(document.body.querySelector(".load-error") === null, true, "the error is gone");
+  assert.equal(document.body.querySelector("#skills-builtins-list")?.textContent, "lint");
+});
+
+void test("Skills: Try again while a load runs sends nothing", async (t) => {
+  const calls = stubSkillsLoads(t, [failed()], [answered(AGENT_SKILLS)]);
+  await mountSkills();
+  clickRetry(2); // the second click lands before the disabled button renders
+  assert.equal(calls.skills.mock.callCount(), 2, "one more load, not two");
+  assert.equal(document.body.querySelector(".load-error button")?.hasAttribute("disabled"), true);
+});
+
+void test("Skills: an older load's answer that lands after a newer one is ignored", async (t) => {
+  /** @type {(r: Result) => void} */
+  let answerOld = () => {};
+  const old = new Promise((resolve) => (answerOld = resolve));
+  const calls = stubSkillsLoads(
+    t,
+    [/** @type {Promise<Result>} */ (old), answered(SKILLS)],
+    [answered(AGENT_SKILLS), answered(AGENT_SKILLS)],
+  );
+  await mountSkills(true); // StrictMode runs the mount load twice; the first one is stale
+  assert.equal(calls.skills.mock.callCount(), 2);
+  answerOld({ ok: true, data: { ...SKILLS, builtins: ["old"] } });
+  await settle();
+  assert.equal(document.body.querySelector("#skills-builtins-list")?.textContent, "lint");
+});
+
+void test("Settings: a failed load shows the error, and Try again loads again", async (t) => {
+  /** @type {(import("../../../../lib/types.js").AgentPublicDescriptor[] | null)[]} */
+  const answers = [null, []];
+  const load = t.mock.method(agents, "load", () => Promise.resolve(answers.shift() ?? null));
+  open("settings");
+  mount(<SettingsModal />);
+  await settle();
+  assert.equal(loadErrorText(), "Couldn't load settings — is the server up to date?");
+  clickRetry();
+  await settle();
+  assert.equal(load.mock.callCount(), 2);
+  assert.equal(document.body.querySelector(".load-error") === null, true, "the error is gone");
+});
+
+void test("Settings: a loading line shows while the first load runs", (t) => {
+  t.mock.method(agents, "load", () => new Promise(() => {}));
+  open("settings");
+  mount(<SettingsModal />);
+  assert.equal(document.body.querySelector("#agents-portal-list")?.textContent, "Loading…");
 });

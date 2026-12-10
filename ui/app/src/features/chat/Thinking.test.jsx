@@ -43,10 +43,11 @@ void test("a label without detail shows alone; an empty label shows thinking…"
 
 void test("the thinking detail shares the start cut and the end cut of .log-detail (stylesheet)", () => {
   // happy-dom computes no layout, so the rule is proven from the file itself.
-  const css = readFileSync(new URL("../../../../agent-ui.css", import.meta.url), "utf8").replace(
-    /\/\*[\s\S]*?\*\//g,
-    "",
-  );
+  // The thinking rules sit in chat.css, the shared cut rules beside .log-detail in activity-log.css.
+  const css = ["./chat.css", "../activity/activity-log.css"]
+    .map((rel) => readFileSync(new URL(rel, import.meta.url), "utf8"))
+    .join("\n")
+    .replace(/\/\*[\s\S]*?\*\//g, "");
   /** @param {string} selectors @returns {string[]} the declarations of the rule with these selectors */
   const decls = (selectors) => {
     const at = css.indexOf(`\n${selectors} {`);

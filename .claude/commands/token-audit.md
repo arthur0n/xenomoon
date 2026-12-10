@@ -14,7 +14,7 @@ and critiques itself. You won't get it right the first time — that's expected.
 ## Why this exists
 
 - Cache reads dominate a session's token cost. The live meter counts all four token
-  classes (`ui/app/src/core/reducer.js#foldResult`) and `/api/usage` reports per-session
+  classes (`ui/app/src/core/reducer.events.js#foldResult`) and `/api/usage` reports per-session
   cost (`ui/server/core/http/usage.js`) — so the data is trustworthy.
 - **Goal:** spot turns where the hive spent an agent/LLM call on something a script, a
   tool, or a hook could do deterministically — then propose replacing it. Every such

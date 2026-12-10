@@ -1,0 +1,272 @@
+/* ============================================================
+   Left rail — three stacked sections: Session · Tasks · More.
+   Each owns a stamped head + a scrolling body; flex shares the
+   height, with Tasks taking the lion's share.
+   ============================================================ */
+
+.rail-section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.rail-section:last-child {
+  border-bottom: none;
+}
+
+.rail-section > .side-head {
+  flex: none;
+  padding: 11px 14px 7px;
+}
+
+/* Shared scrolling body for the Tasks / More panes. */
+.rail-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 12px 14px;
+}
+
+/* ---- 1 · Session — current + recent, capped to ~two rows then scroll ---- */
+.rail-session {
+  flex: none;
+}
+
+.session-scroll {
+  max-height: 118px;
+  overflow-y: auto;
+  padding: 0 10px 9px;
+}
+
+/* The live session sits hot on the bench — a quenched-edge bar down its flank. */
+.session-strip {
+  position: relative;
+  padding: 7px 9px 8px;
+  margin-bottom: 4px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent-border);
+  background: var(--accent-dim);
+}
+
+.session-strip::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 3px;
+  bottom: 3px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  box-shadow: 0 0 7px color-mix(in oklab, var(--accent) 70%, transparent);
+}
+
+.session-strip-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.session-strip-model {
+  font-size: 11.5px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.session-strip-meta {
+  flex: 1;
+  min-width: 0;
+  font-size: 10px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.session-strip .ctx-meter {
+  margin: 6px 0 0;
+}
+
+.session-strip-foot {
+  display: flex;
+  gap: 9px;
+  margin-top: 4px;
+}
+
+.session-strip-foot .ctx-label,
+.session-strip-foot .plan-label {
+  padding-left: 0;
+}
+
+/* Nothing worth a line — drop the gap entirely. */
+.session-strip-foot:not(:has(.ctx-label:not(:empty))):not(:has(.plan-label:not(:empty))) {
+  display: none;
+}
+
+/* Recent (resumable) sessions trail under the live one as tight rows. */
+.session-scroll .session-card {
+  padding: 5px 8px;
+  margin-bottom: 2px;
+}
+
+.session-scroll .session-card .name {
+  font-size: 11px;
+}
+
+.session-scroll .session-card .meta {
+  font-size: 10px;
+}
+
+/* ---- 2 · Tasks — the primary working surface, given the most height ---- */
+.rail-tasks {
+  flex: 1.6;
+}
+
+#tasks-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* ---- 3 · More — Promote · Design (primary) + Agents · Skills · Tokens ---- */
+.rail-more {
+  flex: 1;
+}
+
+.wb-tabs {
+  flex: none;
+  padding: 9px 12px 0;
+}
+
+.rail-more .rail-body {
+  padding-top: 10px;
+}
+
+/* Primary surfaces — Promote · Design. Stamped display labels under a
+   warm-silver accent line when active. */
+.wb-tabs-primary {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--border);
+}
+
+.wb-tab {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  padding: 6px 4px 8px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--text-3);
+  cursor: pointer;
+  transition: color 0.12s ease;
+}
+
+.wb-tab:hover {
+  color: var(--text-2);
+}
+
+.wb-tab.on {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+
+/* A live count rides each primary tab — a struck pellet. Neutral by default,
+   ember-hot on Promote when a request is waiting. */
+.wb-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--panel-3);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+}
+
+.wb-count:empty {
+  display: none;
+}
+
+.wb-tab:not(.on)[data-tab="promote"] .wb-count {
+  background: var(--amber);
+  color: oklch(0.2 0.03 85);
+}
+
+.wb-tab.on .wb-count {
+  background: var(--accent);
+  color: color-mix(in oklab, var(--bg) 78%, var(--accent));
+}
+
+/* Secondary surfaces — project meta, deliberately quieter: smaller etched
+   chips on their own line under a hairline, with the rescan control trailing. */
+.wb-tabs-secondary {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  margin-top: 7px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.wb-subtab {
+  background: none;
+  border: none;
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--text-4);
+  cursor: pointer;
+  transition: color 0.12s ease;
+}
+
+.wb-subtab:hover {
+  color: var(--text-2);
+}
+
+.wb-subtab.on {
+  color: var(--accent-text);
+}
+
+.wb-subtab .count {
+  margin-left: 3px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--text-4);
+}
+
+.wb-subtab.on .count {
+  color: var(--accent-text);
+}
+
+.wb-refresh {
+  margin-left: auto;
+  flex: none;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--text-4);
+}
+
+.wb-refresh:hover {
+  color: var(--accent-text);
+}
+
+.wb-pane[hidden] {
+  display: none;
+}

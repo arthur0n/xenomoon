@@ -8,6 +8,7 @@
 
 import { openProject } from "./open-project.js";
 import { blockedOf } from "./row-ops.js";
+import { nameText, portText, waitingText } from "../../../../lib/hub-rows.js";
 import { tabNameOf } from "./rows.js";
 
 /** @typedef {ReturnType<typeof import("./hub-api.js").makeHubApi>} HubApi */
@@ -66,20 +67,18 @@ export default function ProjectRow({ item, api, op, stale, run }) {
     >
       <span className="marker" aria-hidden="true" />
       <div className="row-main">
-        <h3 className="row-name">{row.name}</h3>
+        <h3 className="row-name">{nameText(row)}</h3>
         <p className="row-meta">
           <span className="row-state">{screen.label}</span>
           {screen.domain && <span className="row-domain">{screen.domain}</span>}
           {address ? (
             <span className="mono row-address">{address}</span>
           ) : (
-            row.port !== null && <span className="mono row-port">:{row.port}</span>
+            portText(row) !== null && <span className="mono row-port">{portText(row)}</span>
           )}
         </p>
         {screen.activity && <p className="row-activity">{screen.activity}</p>}
-        {screen.waiting !== undefined && (
-          <p className="row-waiting">{screen.waiting || "It is waiting for you."}</p>
-        )}
+        {screen.waiting !== undefined && <p className="row-waiting">{waitingText(screen)}</p>}
         {problem && (
           <p className="row-problem" role="alert">
             {problem.reason}

@@ -14,6 +14,7 @@ import { pathToFileURL } from "node:url";
 import { PROJECT_DIR, FRAMEWORK_DIR, FRAMEWORK_PLUGIN_DIR } from "./config.js";
 import { holdLine, readSyncHold } from "../../lib/repo-sync.js";
 import { readProjectSettings, writeProjectSettings } from "../../lib/project-settings.js";
+import { isPaused } from "../features/tasks/pause.js";
 
 /** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKUserMessage} SDKUserMessage */
 
@@ -102,11 +103,15 @@ export function startSetup(push, deps = {}) {
   return true;
 }
 
-/** Push the session's kickoff turn when the sync hold file is there; nothing otherwise. A project
- * that needs setup is not started here: the page offers it (needsSetup, startSetup).
+/** Push the session's kickoff turn when the sync hold file is there; nothing otherwise, and nothing
+ * while the project is paused (#159; the flow tool still refuses past Screening while the hold is
+ * there). A project that needs setup is not started here: the page offers it (needsSetup, startSetup).
  * @param {(msg: SDKUserMessage) => void} push
- * @param {{ projectDir?: string }} [deps] tests */
+ * @param {{ projectDir?: string, paused?: () => boolean }} [deps] tests */
 export function maybeKickoffSyncHold(push, deps = {}) {
-  const hold = syncHoldKickoff(deps.projectDir ?? PROJECT_DIR);
+  const projectDir = deps.projectDir ?? PROJECT_DIR;
+  const { paused = () => isPaused(projectDir) } = deps;
+  if (paused()) return;
+  const hold = syncHoldKickoff(projectDir);
   if (hold) push(userTurn(hold));
 }

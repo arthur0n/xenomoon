@@ -1,5 +1,5 @@
 // The in-process "ui" MCP server: the UI-facing SDK tools (forms, tasks, asks,
-// promotions, Hermes, Kimi, Codex, autonomous, set-skill) the orchestrator and agents call. Built fresh per
+// promotions, Hermes, Kimi, Codex, autonomous, set-skill, publish) the orchestrator and agents call. Built fresh per
 // session because each tool closes over session-scoped senders/queues. Lives here, not inline in
 // session.js, so that file stays under its line cap and the tool list has one obvious home.
 import path from "node:path";
@@ -17,6 +17,7 @@ import { makeSetSkillTool } from "./set-skill-tool.js";
 import { makeEpicTool } from "./epic-tool.js";
 import { makePulseTool } from "./pulse-tool.js";
 import { makeResearchCheckTool } from "./research-check-tool.js";
+import { makePublishTool } from "./publish-tool.js";
 import { makeLibraryTool } from "./library-tool.js";
 import { changeDirFor } from "../features/library/change-folder.js";
 import { readTasks, writeFlowRecord } from "../features/tasks/tasks-store.js";
@@ -60,6 +61,7 @@ export function buildUiServer({ waitFor, callers, send, hermesPush, disarm, log 
       makeEpicTool(),
       makePulseTool(send),
       makeResearchCheckTool(),
+      makePublishTool(send),
       makeLibraryTool({
         projectDir: PROJECT_DIR,
         changeDirFor: (issue) => changeDirFor(PROJECT_DIR, issue),

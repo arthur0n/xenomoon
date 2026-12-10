@@ -10,6 +10,8 @@ import {
   readAutonomous,
   recordCheck,
 } from "./autonomous-store.js";
+import { isPaused } from "../tasks/pause.js";
+import { PROJECT_DIR } from "../../core/config.js";
 
 /** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKUserMessage} SDKUserMessage */
 
@@ -53,10 +55,12 @@ function userTurn(text) {
 
 /** Build the check-loop controller. Holds the interval handle; arm() starts it from the
  * persisted cadence, disarm() clears it. Each tick fires ONLY when the session is idle
- * (isBusy() false) so check turns never stack on a turn already in flight.
- * @param {{ push: (m: SDKUserMessage) => void, send: (obj: import("../../../lib/types.js").OutMsg) => void, isBusy: () => boolean }} deps
+ * (isBusy() false) so check turns never stack on a turn already in flight, and not while the
+ * project is paused (`paused`, asked at each tick, #159): the timer keeps ticking and the run
+ * stays active, so the first tick after "continue" checks as usual.
+ * @param {{ push: (m: SDKUserMessage) => void, send: (obj: import("../../../lib/types.js").OutMsg) => void, isBusy: () => boolean, paused?: () => boolean }} deps
  * @returns {{ arm: (fireNow?: boolean) => void, disarm: () => void }} */
-export function makeCheckLoop({ push, send, isBusy }) {
+export function makeCheckLoop({ push, send, isBusy, paused = () => isPaused(PROJECT_DIR) }) {
   /** @type {ReturnType<typeof setInterval> | null} */
   let timer = null;
   const disarm = () => {
@@ -70,6 +74,7 @@ export function makeCheckLoop({ push, send, isBusy }) {
       return;
     }
     if (isBusy()) return; // a turn is in flight — skip this tick, don't stack
+    if (paused()) return; // the owner's pause: no check turn, the run stays on (#159)
     const next = recordCheck(new Date().toISOString());
     send({ type: "autonomousMode", payload: next });
     push(checkTurn(next.checks, next.goal));

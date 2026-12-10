@@ -17,7 +17,7 @@ export const WIZARD_CONTEXTS = [
 export const PICK_ONE = "Please select an option.";
 export const WIZARD_SAVE_FAILED = "Save failed — is the server running?";
 /** Shown in the Skills window behind after a wizard save (the built-in list is emptied). */
-export const AFTER_SETUP_WORKSPACE = "Restart the framework (npm start) to apply.";
+export const AFTER_SETUP_WORKSPACE = "Stop and start this project in the hub to apply.";
 
 /** The step-1 "Next" check: no context picked → the error text; otherwise null.
  * @param {string} context @returns {string | null} */

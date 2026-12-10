@@ -1,0 +1,144 @@
+// The owner's pause (#159 row 10) through the tasks tool: ops "pause" / "continue" write and
+// remove `<project>/.xenomoon/pause.json`, and while it is there op "flow" starts and moves
+// nothing (a slice tick still goes). GAME_DIR is a temp dir, so no real project is touched.
+import { test, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { parseJSON } from "../../lib/json.js";
+
+const scratch = mkdtempSync(path.join(tmpdir(), "xeno-taskpause-"));
+process.env.GAME_DIR = scratch;
+const { makeTool, textOf, args, inBuild } = await import("./task-tool-test-support.js");
+const store = await import("../features/tasks/tasks-store.js");
+const { REFUSAL } = await import("../features/tasks/flow-task.js");
+
+const { t } = makeTool();
+/** One tool call. @param {Parameters<typeof args>[0]} input */
+const call = async (input) => textOf(await t.handler(args(input), {}));
+const dir = path.join(scratch, ".xenomoon");
+const pauseFile = path.join(dir, "pause.json");
+const tasksFile = () => readFileSync(path.join(dir, "tasks.json"), "utf8");
+const PAUSED_FLOW =
+  /^op "flow" refused: the project is paused since \S+, and only the owner's "continue" ends it\. Do not park the issue, open a card or retry/;
+
+beforeEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("pause writes pause.json with since and by owner, and answers one plain line", async () => {
+  const out = await call({ op: "pause" });
+  const file = /** @type {{ since: string, by: string }} */ (
+    parseJSON(readFileSync(pauseFile, "utf8"))
+  );
+  assert.equal(file.by, "owner");
+  assert.ok(!Number.isNaN(Date.parse(file.since)), file.since);
+  assert.equal(
+    out.split("\n")[0],
+    `Paused since ${file.since}. Running agents finish their piece; start nothing new; write nothing on the board. Only the owner's "continue" ends it.`,
+  );
+  assert.equal((out.match(/Paused since/g) ?? []).length, 1, out);
+});
+
+test("pause twice keeps the first since", async () => {
+  await call({ op: "pause" });
+  const first = readFileSync(pauseFile, "utf8");
+  await new Promise((r) => setTimeout(r, 5));
+  await call({ op: "pause" });
+  assert.equal(readFileSync(pauseFile, "utf8"), first);
+});
+
+test("continue removes the file and says the pause ended", async () => {
+  await call({ op: "pause" });
+  const out = await call({ op: "continue" });
+  assert.equal(existsSync(pauseFile), false);
+  assert.match(out, /^Pause ended\./);
+  assert.doesNotMatch(out, /paused since/i);
+});
+
+test("pause and continue create no card or task and leave the board file byte-identical", async () => {
+  await call({ op: "add", title: "own work" });
+  await call({ op: "flow", issue: 84 });
+  const before = tasksFile();
+  await call({ op: "pause" });
+  assert.equal(tasksFile(), before);
+  await call({ op: "continue" });
+  assert.equal(tasksFile(), before);
+  assert.equal(store.readTasks().length, 2);
+});
+
+test("under the pause a move is refused with the one line and the board file is byte-identical", async () => {
+  await call({ op: "flow", issue: 84 });
+  await call({ op: "pause" });
+  const before = tasksFile();
+  const out = await call({ op: "flow", issue: 84, to: "direction" });
+  assert.match(out, REFUSAL);
+  assert.match(out, PAUSED_FLOW);
+  assert.equal((out.match(/paused since/gi) ?? []).length, 1, out);
+  assert.equal(tasksFile(), before);
+});
+
+test("under the pause a Screening start is refused and no flow task is made", async () => {
+  await call({ op: "pause" });
+  const out = await call({ op: "flow", issue: 85 });
+  assert.match(out, PAUSED_FLOW);
+  assert.equal(store.readTasks().length, 0);
+  assert.equal(existsSync(path.join(dir, "tasks.json")), false);
+});
+
+test("under the pause a slice tick of a running build is allowed and marks the slice", async () => {
+  await inBuild(call, 84);
+  await call({ op: "pause" });
+  const out = await call({ op: "flow", issue: 84, slice: 1 });
+  assert.doesNotMatch(out, REFUSAL, out);
+  assert.match(out, /slice 1 finished/);
+  const slices = store.readTasks().find((x) => x.kind === "flow")?.flow?.design?.slices ?? [];
+  assert.deepEqual(
+    slices.map((s) => s.done),
+    [true, false],
+  );
+  // A move of the same issue is still refused.
+  assert.match(await call({ op: "flow", issue: 84, to: "review" }), PAUSED_FLOW);
+});
+
+test("next keeps working and says paused since once", async () => {
+  await call({ op: "flow", issue: 84 });
+  await call({ op: "pause" });
+  const out = await call({ op: "next", issue: 84 });
+  assert.doesNotMatch(out, REFUSAL, out);
+  assert.match(out, /^#84 is at Screening/);
+  assert.equal((out.match(/paused since/gi) ?? []).length, 1, out);
+});
+
+test("after continue the same move goes", async () => {
+  await call({ op: "flow", issue: 84 });
+  await call({ op: "pause" });
+  assert.match(await call({ op: "flow", issue: 84, to: "direction" }), PAUSED_FLOW);
+  await call({ op: "continue" });
+  const out = await call({ op: "flow", issue: 84, to: "direction" });
+  assert.doesNotMatch(out, REFUSAL, out);
+  assert.equal(store.readTasks()[0]?.flow?.at, "direction");
+});
+
+test("sync hold and pause together: the pause line wins (it also refuses Screening)", async () => {
+  await call({ op: "flow", issue: 84 });
+  writeFileSync(path.join(dir, "sync-hold.json"), JSON.stringify({ entries: [] }));
+  await call({ op: "pause" });
+  const moved = await call({ op: "flow", issue: 84, to: "direction" });
+  assert.match(moved, PAUSED_FLOW);
+  assert.doesNotMatch(moved, /sync hold/);
+  assert.match(await call({ op: "flow", issue: 85 }), PAUSED_FLOW);
+  // Pair: the pause ended, the sync hold speaks again.
+  await call({ op: "continue" });
+  assert.match(await call({ op: "flow", issue: 84, to: "direction" }), /sync hold/);
+});
+
+test("an unreadable pause file still pauses (fails closed)", async () => {
+  await call({ op: "flow", issue: 84 });
+  writeFileSync(pauseFile, "{ not json");
+  assert.match(
+    await call({ op: "flow", issue: 84, to: "direction" }),
+    /paused since an unknown time/,
+  );
+});

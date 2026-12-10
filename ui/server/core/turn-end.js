@@ -61,9 +61,18 @@ function changeKey(list, flow, n) {
   return `${n}|${f?.at}|${f?.triage}|${f?.fix}|${answered}|${done}|${reds}`;
 }
 
+/** The issue of an open flow task that is mid-work: its state known, not an owner stop, and not
+ * blocked (reported once, flow-blocked.js, #159); undefined otherwise. @param {Task} t */
+function midWorkIssue(t) {
+  const n = isOpenFlow(t) ? flowIssueOf(t) : undefined;
+  const at = t.flow?.at;
+  if (!at || OWNER_STOPS.includes(at) || t.flow?.blocked) return undefined;
+  return n;
+}
+
 /**
  * The turn-end decision: the nudge for the first open flow issue that is mid-work (its flow state
- * known and not an owner stop), has no open question that may be about it, and was not already
+ * known and not an owner stop, no blocked record), has no open question that may be about it, and was not already
  * nudged in this same state (`nudged`, per issue: an issue is re-armed only when its own key
  * changes); null when the turn did not end cleanly, the owner typed during the turn, a page card
  * is open, a sub-agent runs, or no issue qualifies.
@@ -74,9 +83,8 @@ function changeKey(list, flow, n) {
 export function turnEndNudge({ tasks, pendingCards, runningAgents, ended, ownerTyped, nudged }) {
   if (ended !== "done" || ownerTyped || pendingCards > 0 || runningAgents > 0) return null;
   for (const t of tasks) {
-    const n = isOpenFlow(t) ? flowIssueOf(t) : undefined;
-    const at = t.flow?.at;
-    if (n === undefined || !at || OWNER_STOPS.includes(at)) continue;
+    const n = midWorkIssue(t);
+    if (n === undefined) continue;
     if (tasks.some((q) => openQuestionOn(q, n))) continue;
     const key = changeKey(tasks, t, n);
     if (nudged?.get(n) === key) continue;
@@ -118,10 +126,12 @@ export function countPushes(inbox) {
 /**
  * The hook stream.js calls on each main-turn `result`: decide (turnEndNudge), then after
  * `graceMs` push the nudge as the session's next input, unless any input arrived meanwhile, a
- * turn is running again, or the session was aborted.
+ * turn is running again, the session was aborted, or the project is paused (`paused`, asked at the
+ * turn end and again at delivery; a reader that throws counts as paused). `later` is the timer.
  * @param {{ readTasks: () => Task[], pending: { size: number }, runningAgents: () => number,
  *   inbox: { push: (m: SDKUserMessage) => void, readonly pushes: number },
  *   busy: { value: boolean }, abort: AbortController, graceMs?: number,
+ *   paused?: () => boolean, later?: (fn: () => void, ms: number) => void,
  *   send?: (obj: { type: "status", text: string }) => void }} deps
  * @returns {(result: SDKMessage) => void}
  */
@@ -133,8 +143,18 @@ export function makeTurnEnd({
   busy,
   abort,
   graceMs,
+  paused = () => false,
+  later = setTimeout,
   send,
 }) {
+  /** Fails closed: a pause reader that throws counts as paused. */
+  const quiet = () => {
+    try {
+      return paused();
+    } catch {
+      return true;
+    }
+  };
   let seenAtLastEnd = inbox.pushes;
   /** @type {Nudged} */
   const nudged = new Map();
@@ -154,6 +174,7 @@ export function makeTurnEnd({
     // (or another source) typed during the turn, so a next turn is already coming.
     const ownerTyped = now - seenAtLastEnd > 1;
     seenAtLastEnd = now;
+    if (quiet()) return; // paused: nothing starts a turn (#159)
     /** @type {Task[]} */
     let tasks;
     try {
@@ -173,8 +194,9 @@ export function makeTurnEnd({
       nudged,
     });
     if (!res) return;
-    setTimeout(() => {
+    later(() => {
       if (inbox.pushes !== now || busy.value || abort.signal.aborted) return; // the owner wins
+      if (quiet()) return; // paused during the grace
       nudged.set(res.issue, res.key);
       inbox.push(userTurn(res.nudge));
       send?.({ type: "status", text: "turn ended mid-work: asked the session to continue" });

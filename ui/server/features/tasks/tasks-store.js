@@ -9,7 +9,7 @@ import { parseJSON } from "../../../lib/json.js";
 import { projectTasksFile } from "../../../lib/project-paths.js";
 import { ownerBoardDir } from "../../../lib/workspace.js";
 import { PROJECT_DIR } from "../../core/config.js";
-import { DONE, canonicalIssue, fromLegacyTitle } from "./flow-machine.js";
+import { DONE, canonicalIssue, fromLegacyTitle, title as flowTitle } from "./flow-machine.js";
 import {
   OWNERS,
   STATUSES,
@@ -48,6 +48,8 @@ import {
 export { openWaitCard } from "./tasks-store.wait.js";
 import { readGithubSettings } from "../../../lib/project-settings.js";
 import { readSyncHold } from "../../../lib/repo-sync.js";
+import { readPause } from "./pause.js";
+import { pauseHoldRefusal } from "./flow-task.holds.js";
 import { assertIdentityCurrent } from "../../core/gh-token.js";
 
 // A land records what it wrote on the flow through this file's one flow writer (#76).
@@ -304,10 +306,14 @@ function flowOp(list, op, now, publishDeps) {
     ...read.rules,
     stop: issueStop(list, canonicalIssue(op.issue)),
     syncHold: readSyncHold(PROJECT_DIR)?.file ?? null,
+    paused: readPause(PROJECT_DIR)?.since ?? null,
   };
   // Read-only: op "next" answers from the list and never writes it.
   if (op.op === "next") return { list, ...nextOp(list, op.issue, rules) };
   if (op.slice != null) return sliceOp(list, op, rules, now);
+  // The owner's pause refuses a start or move before anything (a lost wait card) is written.
+  const paused = pauseHoldRefusal(rules);
+  if (paused) return { list, error: paused };
   const held = waitHold(list, op, now);
   if (held?.write) writeTasks(held.list);
   if (held) return { list: held.list, error: held.error };
@@ -357,7 +363,7 @@ function removeTask(list, id) {
 /**
  * The one writer of `flow.design` and `flow.attack`: reads the list, hands the FlowState of
  * the issue's OPEN flow task to `fn` (a design-record.js function), and on `{ state }` writes
- * that task back with `flow: state`, every other field untouched. On `{ error }`, or when the
+ * that task back with `flow: state` and the title of that state, every other field untouched. On `{ error }`, or when the
  * issue has no open flow task, nothing is written.
  * @param {string | number} issue @param {(flow: FlowState) => { state?: FlowState, error?: string }} fn
  * @returns {{ state: FlowState, list: Task[] } | { error: string }} */
@@ -373,7 +379,10 @@ export function writeFlowRecord(issue, fn) {
   const res = fn(current);
   if (!res.state) return { error: res.error ?? `#${key} was not changed: no state came back.` };
   const state = res.state;
-  const next = list.map((t) => (t.id === open.id ? { ...t, flow: state } : t));
+  // The title follows the state (it shows "blocked: …"); a design write leaves it as it was.
+  const next = list.map((t) =>
+    t.id === open.id ? { ...t, flow: state, title: flowTitle(state) } : t,
+  );
   writeTasks(next);
   return { state, list: next };
 }

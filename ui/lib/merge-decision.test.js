@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   RECEIPT_MARKER,
   decideMerge,
+  REVIEW_WAY_OUT,
   formatReviewReceipt,
   parseReviewReceipt,
 } from "./merge-decision.js";
@@ -71,7 +72,8 @@ test("deny no-review: no receipt, or only human comments without the marker line
   for (const comments of [[], ["LGTM", human]]) {
     const r = decide({ comments });
     assert.equal(r.code, "no-review");
-    assert.match(r.reason, /No Codex PR review receipt.*Run the Codex pr-review/);
+    assert.equal(r.reason, `No Codex PR review receipt is on this pull request. ${REVIEW_WAY_OUT}`);
+    assert.match(REVIEW_WAY_OUT, /^In a project session, call the publish tool \(mcp__ui__publish\) with the issue\. Otherwise, run the codex tool with kind "pr-review", the issue and cwd, then merge\.$/); // prettier-ignore
   }
 });
 
@@ -80,6 +82,7 @@ test("deny stale-review: the only receipt is for an older SHA", () => {
   assert.equal(r.allow, false);
   assert.equal(r.code, "stale-review");
   assert.match(r.reason, /another commit, not the PR's head aaaaaaaaaaaa.*again on the head/);
+  assert.ok(r.reason.endsWith(REVIEW_WAY_OUT), r.reason);
 });
 
 test("deny serious-findings: the head's receipt has P0/P1 → back to Fix", () => {

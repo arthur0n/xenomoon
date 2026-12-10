@@ -1,0 +1,318 @@
+// #159: the publish tool runs the Publish chain over fake parts and moves the real tasks store on
+// a temp board (GAME_DIR set before the dynamic import): refusals write nothing; the route done →
+// its exit; repair → Fix; blocked → a record, and the same refusal is not run again unchanged.
+import { test, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+const scratch = mkdtempSync(path.join(tmpdir(), "xeno-publish-tool-"));
+process.env.GAME_DIR = scratch;
+const store = await import("../features/tasks/tasks-store.js");
+const { clearPause, setPause } = await import("../features/tasks/pause.js");
+const { blockedKey } = await import("../features/tasks/flow-blocked.js");
+const { PART_ORDER } = await import("../features/tasks/publish-chain.js");
+const { makePublishTool, exitOf } = await import("./publish-tool.js");
+
+/** @typedef {import("../features/tasks/publish-chain.js").PartResult} PartResult */
+const NOW = "2026-12-10T10:00:00.000Z";
+const HEAD = "a".repeat(40);
+const dir = path.join(scratch, ".xenomoon");
+const board = path.join(dir, "tasks.json");
+const WAYS = /** @type {const} */ ({ way: "pr-into-main", main: "main", goLive: "none" });
+
+/** The board with one flow task of #159. @param {Record<string, unknown>} [flow] */
+function seed(flow = {}) {
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  const f = { issue: "159", at: "publish", triage: 0, fix: 0, ...flow };
+  const task = { id: "t1", title: "#159 · Publish", owner: "agent", status: "in_progress", kind: "flow", created: NOW, flow: f }; // prettier-ignore
+  writeFileSync(board, JSON.stringify([task]));
+}
+beforeEach(() => {
+  seed();
+});
+
+/** The flow of the one task, read again from the board file. */
+const fileFlow = () => /** @type {import("../../lib/types.js").FlowState} */ (store.readTasks()[0]?.flow); // prettier-ignore
+
+/** Publish check readers (as tasks-store.publish.test.js): How far merged, the PR in `state`.
+ * @param {"OPEN" | "MERGED"} state */
+const readers = (state) => ({
+  /** @param {string[]} args */
+  gh: (args) => {
+    if (args[0] === "issue") return JSON.stringify({ body: "How far: merged" });
+    const mergeCommit = state === "MERGED" ? { oid: "m".repeat(40) } : null;
+    return JSON.stringify([{ number: 7, title: "fix (#159)", body: "", state, baseRefName: "main", headRefName: "fix/159", headRefOid: HEAD, mergeCommit }]); // prettier-ignore
+  },
+  git: () => "",
+  ways: () => WAYS,
+  repo: () => "o/r",
+  config: () => null,
+});
+
+/**
+ * A tool over fake parts: every part goes through unless `fail` names it.
+ * @param {{ fail?: Record<string, PartResult>, howFar?: string, head?: string, pr?: "OPEN" | "MERGED",
+ *   locate?: typeof import("./publish-tool.ctx.js").locateIssueTree, onRun?: (name: string) => void,
+ *   ways?: import("../../lib/ways-of-working.js").WaysOfWorking }} [o] */
+function rig(o = {}) {
+  /** @type {string[]} */ const ran = [];
+  /** @type {unknown[]} */ const sent = [];
+  /** @type {Record<string, unknown>[]} */ const ctxs = [];
+  const parts = Object.fromEntries(
+    PART_ORDER.map((name) => [
+      name,
+      { name, run: (/** @type {Record<string, unknown>} */ ctx) => (ran.push(name), ctxs.push(ctx), o.onRun?.(name), o.fail?.[name] ?? { ok: true }) }, // prettier-ignore
+    ]),
+  );
+  const deps = {
+    projectDir: scratch,
+    locate: o.locate ?? (() => ({ worktree: "/w/159", branch: "fix/159", head: o.head ?? HEAD, main: "/w/main" })), // prettier-ignore
+    readWays: () => o.ways ?? WAYS,
+    readHowFar: () => /** @type {import("../cli/how-far.js").HowFar} */ (o.howFar ?? "merged"),
+    parts,
+    publishDeps: readers(o.pr ?? "MERGED"),
+    now: () => NOW,
+  };
+  const t = makePublishTool((m) => void sent.push(m), deps);
+  /** @param {{ issue: number | string, retry?: boolean }} input */
+  const call = async (input) => {
+    const r = await t.handler({ retry: undefined, ...input }, {});
+    return /** @type {{ content: { text: string }[] }} */ (r).content[0]?.text ?? "";
+  };
+  return { ran, sent, ctxs, call };
+}
+
+const BLOCK = { blocked: "merge-refused", text: "merge refused: base branch policy" };
+
+test("refused before anything runs: no flow task, not at Publish, no worktree; nothing written", async () => {
+  const before = readFileSync(board, "utf8");
+  const a = rig();
+  assert.match(await a.call({ issue: 160 }), /^publish refused: #160 has no open flow task\. Nothing was run\./); // prettier-ignore
+  const b = rig({ locate: () => ({ error: "there is no worktree at /w/159" }), pr: "OPEN" });
+  assert.match(await b.call({ issue: 159 }), /^publish refused: the work of #159 cannot be found: there is no worktree at \/w\/159\. Nothing was run\.$/); // prettier-ignore
+  seed({ at: "build" });
+  const atBuild = readFileSync(board, "utf8");
+  const c = rig();
+  assert.match(
+    await c.call({ issue: 159 }),
+    /^publish refused: #159 is at Build, not at Publish\./,
+  );
+  assert.equal(readFileSync(board, "utf8"), atBuild);
+  assert.deepEqual([...a.ran, ...b.ran, ...c.ran], []);
+  assert.deepEqual([...a.sent, ...b.sent, ...c.sent], []);
+  assert.notEqual(before, atBuild);
+});
+
+test("paused: refused with the pause line, nothing runs, nothing written", async () => {
+  setPause(scratch, NOW);
+  const before = readFileSync(board, "utf8");
+  const r = rig();
+  assert.match(await r.call({ issue: 159 }), /^the publish tool refused: the project is paused since 2026-12-10T10:00:00\.000Z/); // prettier-ignore
+  assert.deepEqual(r.ran, []);
+  assert.deepEqual(r.sent, []);
+  assert.equal(readFileSync(board, "utf8"), before);
+});
+
+test("route done to its last point → Waiting for the proof, broadcast, steps listed", async () => {
+  const r = rig();
+  const out = await r.call({ issue: 159 });
+  assert.match(out, /^PUBLISHED: #159 is now at Waiting for the proof\.\n- push: done\n- pull-request: done/); // prettier-ignore
+  assert.equal(fileFlow().at, "waiting-proof");
+  assert.deepEqual(r.ran, ["push", "pull-request", "review", "ci-wait", "merge", "cleanup"]);
+  const last = /** @type {{ type: string, tasks: { flow?: { at: string } }[] }} */ (r.sent.at(-1));
+  assert.equal(last.type, "tasks");
+  assert.equal(last.tasks[0]?.flow?.at, "waiting-proof");
+});
+
+test("How far stops before the route's end (pull request) → Ready, not published", async () => {
+  const r = rig({ howFar: "pr" });
+  const out = await r.call({ issue: 159 });
+  assert.match(out, /^PUBLISHED: #159 is now at Ready, not published\./);
+  assert.deepEqual(r.ran, ["push", "pull-request"]);
+  assert.equal(fileFlow().at, "ready-not-published");
+  assert.equal(exitOf(WAYS, "merged"), "waiting-proof");
+  assert.equal(exitOf(null, "merged"), "ready-not-published");
+});
+
+test("the store refuses the exit → blocked exit-refused, still at Publish", async () => {
+  const r = rig({ pr: "OPEN" });
+  const out = await r.call({ issue: 159 });
+  assert.match(out, /^BLOCKED at move to Waiting for the proof: op "flow" refused: .*not merged.*Do not retry/s); // prettier-ignore
+  assert.equal(fileFlow().at, "publish");
+  assert.equal(fileFlow().blocked?.code, "exit-refused");
+  assert.equal(fileFlow().blocked?.key, blockedKey({ head: HEAD, code: "exit-refused" }));
+});
+
+test("a recorded exit-refused is tried again on the same head without retry", async () => {
+  await rig({ pr: "OPEN" }).call({ issue: 159 });
+  assert.equal(fileFlow().blocked?.code, "exit-refused");
+  const r = rig();
+  assert.match(await r.call({ issue: 159 }), /^PUBLISHED: #159 is now at Waiting for the proof\./);
+  assert.deepEqual(r.ran, ["push", "pull-request", "review", "ci-wait", "merge", "cleanup"]);
+  assert.equal(fileFlow().blocked, undefined);
+});
+
+test("develop way: the second merge refused → an ordinary BLOCKED with the verb's text", async () => {
+  const ways = /** @type {const} */ ({ way: "pr-into-develop", main: "main", develop: "develop", goLive: "none" }); // prettier-ignore
+  const text = "merge refused: no Codex review receipt on pull request #8 (develop → main)";
+  const r = rig({ ways, howFar: "merged-main", fail: { "merge-main": { blocked: "merge-main-refused", text } } }); // prettier-ignore
+  const out = await r.call({ issue: 159 });
+  assert.match(out, /^BLOCKED at merge-main: merge refused: no Codex review receipt on pull request #8 \(develop → main\)\. Tell the owner this once/); // prettier-ignore
+  assert.match(out, /\n- merge: done\n- pull-request-main: done\n- merge-main: failed$/);
+  assert.equal(fileFlow().at, "publish");
+  assert.equal(fileFlow().blocked?.code, "merge-main-refused");
+  assert.equal(fileFlow().blocked?.part, "merge-main");
+});
+
+test("repair → one move to Fix, fix count +1, no blocked record", async () => {
+  seed({ blocked: { key: `${"b".repeat(40)}:merge-refused`, code: "merge-refused", text: "old", part: "merge", at: NOW } }); // prettier-ignore
+  const r = rig({ fail: { review: { repair: true, text: "P1: data leak" } } });
+  const out = await r.call({ issue: 159 });
+  assert.match(out, /^BACK TO FIX: review — P1: data leak\. Dispatch the fix, then call publish again\.\n- push: done\n- pull-request: done\n- review: failed$/); // prettier-ignore
+  assert.equal(fileFlow().at, "fix");
+  assert.equal(fileFlow().fix, 1);
+  assert.equal(fileFlow().blocked, undefined);
+});
+
+test("repair with the fix budget used → the store's own text, forced to Waiting for the owner", async () => {
+  seed({ fix: 3 });
+  const r = rig({ fail: { "ci-wait": { repair: true, text: "checks failed: test" } } });
+  const out = await r.call({ issue: 159 });
+  assert.match(out, /^move refused: the fix budget is used \(3\/3\)\./);
+  assert.equal(fileFlow().at, "waiting-owner");
+});
+
+test("blocked → record saved, still at Publish; same head again → no part runs", async () => {
+  const r = rig({ fail: { merge: BLOCK } });
+  const out = await r.call({ issue: 159 });
+  assert.match(out, /^BLOCKED at merge: merge refused: base branch policy\. Tell the owner this once, in these words\. Do not retry/); // prettier-ignore
+  assert.match(out, /\n- merge: failed$/);
+  assert.equal(fileFlow().at, "publish");
+  assert.deepEqual(fileFlow().blocked, { key: blockedKey({ head: HEAD, code: "merge-refused" }), code: "merge-refused", text: BLOCK.text, part: "merge", at: NOW }); // prettier-ignore
+  const again = rig({ fail: { merge: BLOCK } });
+  assert.match(await again.call({ issue: 159 }), /^Nothing changed since the last refusal \(merge\): merge refused: base branch policy\n/); // prettier-ignore
+  assert.deepEqual(again.ran, []);
+  assert.deepEqual(again.sent, []);
+});
+
+test("blocked, then retry: true → the parts run again", async () => {
+  await rig({ fail: { merge: BLOCK } }).call({ issue: 159 });
+  const r = rig({ fail: { merge: BLOCK } });
+  await r.call({ issue: 159, retry: true });
+  assert.ok(r.ran.includes("merge"), r.ran.join(","));
+});
+
+test("blocked, then a new head → the parts run; the record is replaced, then dropped by the exit", async () => {
+  await rig({ fail: { merge: BLOCK } }).call({ issue: 159 });
+  const head2 = "c".repeat(40);
+  const r = rig({ fail: { merge: BLOCK }, head: head2 });
+  await r.call({ issue: 159 });
+  assert.ok(r.ran.includes("merge"));
+  assert.equal(fileFlow().blocked?.key, blockedKey({ head: head2, code: "merge-refused" }));
+  const passes = rig({ head: "d".repeat(40) });
+  assert.match(await passes.call({ issue: 159 }), /^PUBLISHED/);
+  assert.equal(fileFlow().blocked, undefined);
+});
+
+test("a recorded ci- wait that ran out is tried again without retry", async () => {
+  const ci = { blocked: "ci-time-limit", text: "checks still running after 1200 s" };
+  await rig({ fail: { "ci-wait": ci } }).call({ issue: 159 });
+  assert.equal(fileFlow().blocked?.code, "ci-time-limit");
+  const r = rig({ fail: { "ci-wait": ci } });
+  await r.call({ issue: 159 });
+  assert.ok(r.ran.includes("ci-wait"), r.ran.join(","));
+});
+
+test("a How far that allows no step is refused, nothing written", async () => {
+  const before = readFileSync(board, "utf8");
+  const r = rig({ howFar: "none" });
+  assert.match(await r.call({ issue: 159 }), /^publish refused: How far of #159 is "none", which allows no publish step/); // prettier-ignore
+  assert.deepEqual(r.ran, []);
+  assert.equal(readFileSync(board, "utf8"), before);
+});
+
+const GONE = { error: "there is no worktree at /w/159", main: "/w/main" };
+const LIVE = /** @type {const} */ ({ ...WAYS, goLive: "ci" });
+
+test("tree gone, branch still on origin: deploy check and cleanup run in the main checkout; cleanup blocks, not moved", async () => {
+  await rig({ pr: "OPEN" }).call({ issue: 159 });
+  assert.equal(fileFlow().blocked?.code, "exit-refused");
+  const left = { blocked: "cleanup-left", text: "Left after issuekit cleanup --apply:\n  • branch fix/159 is still on origin" }; // prettier-ignore
+  const gone = rig({ locate: () => GONE, ways: LIVE, fail: { cleanup: left } });
+  assert.match(await gone.call({ issue: 159 }), /^BLOCKED at cleanup: Left after issuekit cleanup --apply:\n {2}• branch fix\/159 is still on origin\./); // prettier-ignore
+  assert.deepEqual(gone.ran, ["deploy-check", "cleanup"]);
+  assert.deepEqual(gone.ctxs.map((c) => [c.mainDir, c.worktree, c.branch, c.pr]), [["/w/main", "/w/main", "fix/159", 7], ["/w/main", "/w/main", "fix/159", 7]]); // prettier-ignore
+  assert.equal(fileFlow().at, "publish");
+  assert.deepEqual(fileFlow().blocked, { key: blockedKey({ head: HEAD, code: "cleanup-left" }), code: "cleanup-left", text: left.text, part: "cleanup", at: NOW }); // prettier-ignore
+});
+
+test("tree gone, the deploy failed: BACK TO FIX; deploy green and cleanup clean: moved to its exit", async () => {
+  const red = rig({ locate: () => GONE, ways: LIVE, fail: { "deploy-check": { repair: true, text: "the deploy failed" } } }); // prettier-ignore
+  assert.match(await red.call({ issue: 159 }), /^BACK TO FIX: deploy-check — the deploy failed\./);
+  assert.deepEqual(red.ran, ["deploy-check"]);
+  assert.equal(fileFlow().at, "fix");
+  seed();
+  const ok = rig({ locate: () => GONE, ways: LIVE });
+  assert.match(await ok.call({ issue: 159 }), /^PUBLISHED: #159 is now at Waiting for the proof\.\n- deploy-check: done\n- cleanup: done$/); // prettier-ignore
+  assert.equal(fileFlow().at, "waiting-proof");
+});
+
+test("tree gone and the pull request still open: refused, nothing runs or is written", async () => {
+  const before = readFileSync(board, "utf8");
+  const r = rig({ locate: () => GONE, ways: LIVE, pr: "OPEN" });
+  assert.match(await r.call({ issue: 159 }), /^publish refused: the work of #159 cannot be found: there is no worktree at \/w\/159; its pull request #7 is not merged\. Nothing was run\./); // prettier-ignore
+  assert.deepEqual(r.ran, []);
+  assert.equal(readFileSync(board, "utf8"), before);
+});
+
+test("tree gone and the main checkout unknown: the plain refusal, nothing runs or is written", async () => {
+  const before = readFileSync(board, "utf8");
+  const r = rig({ locate: () => ({ error: "there is no worktree at /w/159" }), ways: LIVE });
+  assert.equal(await r.call({ issue: 159 }), "publish refused: the work of #159 cannot be found: there is no worktree at /w/159. Nothing was run."); // prettier-ignore
+  assert.deepEqual(r.ran, []);
+  assert.equal(readFileSync(board, "utf8"), before);
+});
+
+test("retry: true clears the old refusal before the chain; paused between parts, continue goes on", async () => {
+  await rig({ fail: { merge: BLOCK } }).call({ issue: 159 });
+  assert.equal(fileFlow().blocked?.code, "merge-refused");
+  const r = rig({ onRun: (name) => void (name === "ci-wait" && setPause(scratch, NOW)) });
+  assert.match(await r.call({ issue: 159, retry: true }), /^the publish tool refused: the project is paused/); // prettier-ignore
+  assert.equal(fileFlow().blocked, undefined);
+  clearPause(scratch);
+  const again = rig();
+  assert.match(await again.call({ issue: 159 }), /^PUBLISHED/);
+  assert.ok(again.ran.includes("merge"));
+});
+
+test("a pause set while the chain runs stops it before the next part; nothing written; continue goes on", async () => {
+  const before = readFileSync(board, "utf8");
+  const r = rig({ onRun: (name) => void (name === "ci-wait" && setPause(scratch, NOW)) });
+  const out = await r.call({ issue: 159 });
+  assert.match(out, /^the publish tool refused: the project is paused since 2026-12-10T10:00:00\.000Z.*\nThe parts done stay done; after the owner's "continue", call publish again\.\n/s); // prettier-ignore
+  assert.match(out, /- ci-wait: done\n- merge: failed$/);
+  assert.deepEqual(r.ran, ["push", "pull-request", "review", "ci-wait"]);
+  assert.equal(readFileSync(board, "utf8"), before);
+  clearPause(scratch);
+  const again = rig();
+  assert.match(await again.call({ issue: 159 }), /^PUBLISHED/);
+  assert.ok(again.ran.includes("merge"));
+});
+
+test("a permanent deploy refusal is not run again unchanged; only a listed wait or read is", async () => {
+  const refusedCheck = { blocked: "deploy-check-refused", text: "deploy-check needs --workflow <file.yml>" }; // prettier-ignore
+  const ways = /** @type {const} */ ({ ...WAYS, goLive: "ci" });
+  await rig({ ways, fail: { "deploy-check": refusedCheck } }).call({ issue: 159 });
+  assert.equal(fileFlow().blocked?.code, "deploy-check-refused");
+  const again = rig({ ways, fail: { "deploy-check": refusedCheck } });
+  assert.match(await again.call({ issue: 159 }), /^Nothing changed since the last refusal \(deploy-check\): deploy-check needs --workflow/); // prettier-ignore
+  assert.deepEqual(again.ran, []);
+  const other = { blocked: "deploy-other-commit", text: "another commit's deploy failed" };
+  await rig({ ways, fail: { "deploy-check": other } }).call({ issue: 159, retry: true });
+  const wait = rig({ ways, fail: { "deploy-check": other } });
+  await wait.call({ issue: 159 });
+  assert.ok(wait.ran.includes("deploy-check"), wait.ran.join(","));
+});

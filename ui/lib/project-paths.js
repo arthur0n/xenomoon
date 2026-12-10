@@ -67,23 +67,25 @@ export function realAsFarAsExists(p) {
   }
 }
 
-/** The state files' names, lowercase: the only two a protected `.xenomoon` folder holds. */
-const STATE_NAMES = /** @type {const} */ (["tasks.json", "settings.json"]);
+/** The state files' names, lowercase: the ones a protected `.xenomoon` folder holds (pause.json:
+ * the owner's pause, #159, written only by the tasks tool's ops "pause" / "continue"). */
+const STATE_NAMES = /** @type {const} */ (["tasks.json", "settings.json", "pause.json"]);
+/** @typedef {typeof STATE_NAMES[number]} StateName */
 
 /** The state file under one of `roots` whose `.xenomoon` folder lies at or below it.
  * @param {string} target resolved @param {string[]} roots resolved
- * @returns {"tasks.json" | "settings.json" | null} */
+ * @returns {StateName | null} */
 function stateFileUnder(target, roots) {
   if (!roots.some((r) => target.startsWith(r + path.sep))) return null;
   if (path.basename(path.dirname(target)).toLowerCase() !== ".xenomoon") return null;
   const name = path.basename(target).toLowerCase();
-  return name === "tasks.json" || name === "settings.json" ? name : null;
+  return STATE_NAMES.find((n) => n === name) ?? null;
 }
 
 /** The state file of a root whose existing file resolves (through a symlink) to `target`: a
  * `.xenomoon/tasks.json` linked to `../board-data.json` makes that file the board.
  * @param {string} target resolved @param {string[]} roots
- * @returns {"tasks.json" | "settings.json" | null} */
+ * @returns {StateName | null} */
 function stateFileLinkedTo(target, roots) {
   for (const root of roots)
     for (const name of STATE_NAMES) {
@@ -94,17 +96,17 @@ function stateFileLinkedTo(target, roots) {
 }
 
 /**
- * Which framework-owned state file `filePath` names, or null: `tasks.json` or `settings.json` of
+ * Which framework-owned state file `filePath` names, or null: `tasks.json`, `settings.json` or `pause.json` of
  * a `.xenomoon` folder anywhere in the project tree (`<projectDir>` or any descendant, e.g. a
  * workspace child's `app/.xenomoon/tasks.json`) or in `boardDir`'s tree (the owner board's folder,
  * `ownerBoardDir(projectDir)` in ui/lib/workspace.js: the workspace root for a child-bound
  * session), created or not; or the file one of those roots' existing state files resolves to
  * (a symlinked tasks.json). Only framework tools (server code) write those, so a direct edit by
  * any agent is refused. Relative paths resolve against `base`; `..` and symlinks are resolved.
- * The three names match in any case on every platform: a case-insensitive disk (macOS) maps
+ * The names and `.xenomoon` match in any case on every platform: a case-insensitive disk (macOS) maps
  * `.XENOMOON/Tasks.json` onto the real file.
  * @param {unknown} filePath @param {string} projectDir @param {string} [base]
- * @param {string} [boardDir] @returns {"tasks.json" | "settings.json" | null}
+ * @param {string} [boardDir] @returns {StateName | null}
  */
 export function protectedStateFile(filePath, projectDir, base = projectDir, boardDir = projectDir) {
   if (typeof filePath !== "string" || !filePath || filePath.includes("\0") || !projectDir)
@@ -117,13 +119,15 @@ export function protectedStateFile(filePath, projectDir, base = projectDir, boar
 }
 
 /** The refusal for a direct edit of a protected state file, naming what to use instead.
- * @param {"tasks.json" | "settings.json"} name @returns {string} */
+ * @param {StateName} name @returns {string} */
 export function protectedStateDeny(name) {
   const instead =
     name === "tasks.json"
       ? "Change tasks through the board tools (mcp__ui__tasks), and ask the owner through mcp__ui__ask."
-      : "The way of working (`waysOfWorking`) is recorded by the owner's answers to the setup " +
-        "questions; every other setting changes through the onboarding / approval-policy flow.";
+      : name === "pause.json"
+        ? 'The pause is set and ended only by the owner\'s word, through the tasks tool\'s ops "pause" and "continue".'
+        : "The way of working (`waysOfWorking`) is recorded by the owner's answers to the setup " +
+          "questions; every other setting changes through the onboarding / approval-policy flow.";
   return (
     `Direct edits of .xenomoon/${name} are refused for every agent: only the framework's own ` +
     `tools write it. ${instead}`

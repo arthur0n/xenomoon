@@ -3,10 +3,18 @@
 // per-connection mutable state (session, sessionAllowed, pending) stays in session.js.
 import { uiControlAllow, preToolGate } from "./ui-control.js";
 import { findOpenQuestion } from "../features/tasks/tasks-store.js";
-import { CODEX_TOOL, DESIGN_TOOL, EDIT_TOOLS, FORM_TOOL, PROJECT_DIR } from "./config.js";
+import {
+  CODEX_TOOL,
+  DESIGN_TOOL,
+  EDIT_TOOLS,
+  FORM_TOOL,
+  PROJECT_DIR,
+  TASK_TOOL,
+} from "./config.js";
 import { ancestryOf } from "./session-stream-tracker.js";
 import { bareAgent } from "../../lib/consequential.js";
 import { mainCheckoutEditDeny } from "../../lib/main-checkout-edit.js";
+import { pauseRefusal, readPause } from "../features/tasks/pause.js";
 import { libraryRecordDeny } from "../../lib/library-paths.js";
 
 /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
@@ -248,6 +256,27 @@ function researchCheckDecision(caller, input) {
   );
 }
 
+/** The publish tool (#159). Not in config.js (at its line cap). */
+export const PUBLISH_TOOL = "mcp__ui__publish";
+
+/** What a sub-agent is told when it calls the publish tool. */
+export const PUBLISH_SUB_REFUSED =
+  "Only the orchestrator publishes. Report back; the orchestrator calls the publish tool.";
+
+/** The publish tool's decision: the main session with no approval card (the tool itself checks
+ * How far and the review receipt through the verbs it runs; a card would be the owner approving
+ * again what How far already approved, #158); every sub-agent, foreground or background, refused.
+ * @param {Caller} caller @param {Record<string, unknown>} input */
+function publishDecision(caller, input) {
+  if (caller.sub) return deny(PUBLISH_SUB_REFUSED);
+  return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
+}
+
+/** What a sub-agent is told when it calls the tasks tool's op `pause` or `continue` (#159); the
+ * sub-agent hook (allow-subagent-ui-control.sh) refuses with the same text. */
+export const PAUSE_SUB_REFUSED =
+  "Only the orchestrator pauses or continues, on the owner's word. Report back.";
+
 /** A sub-agent's design attack must name its issue: without it the run saves nothing. Null when
  * the call may go on. @param {Record<string, unknown>} input */
 function codexIssueGuard(input) {
@@ -261,12 +290,15 @@ function codexIssueGuard(input) {
   );
 }
 
-/** The caller rules by tool: the design and fact-check tools' decisions, and the sub-agent
- * design-attack guard on the Codex tool. Null when the call goes on through the permission path.
+/** The caller rules by tool: the design, fact-check and publish tools' decisions, a sub-agent's
+ * pause or continue refused, and the sub-agent design-attack guard on the Codex tool. Null when the call goes on through the permission path.
  * @param {string} toolName @param {Caller} caller @param {Record<string, unknown>} input */
 function callerGate(toolName, caller, input) {
   if (toolName === DESIGN_TOOL) return designDecision(caller, input);
   if (toolName === RESEARCH_CHECK_TOOL) return researchCheckDecision(caller, input);
+  if (toolName === PUBLISH_TOOL) return publishDecision(caller, input);
+  if (toolName === TASK_TOOL && caller.sub && (input.op === "pause" || input.op === "continue"))
+    return deny(PAUSE_SUB_REFUSED);
   if (toolName === CODEX_TOOL && caller.sub) return codexIssueGuard(input);
   return null;
 }
@@ -286,6 +318,19 @@ function mainCheckoutGate(toolName, input, caller) {
   return msg ? deny(msg) : null;
 }
 
+/** The SDK's sub-agent spawn tool ("Task" is its former name, still seen by the stream tracker).
+ * A message to a running agent (SendMessage) is not a spawn: running agents finish their piece. */
+const SPAWN_TOOLS = new Set(["Agent", "Task"]);
+
+/** A new agent under the owner's pause (#159 row 10): refused for the main session and for a
+ * sub-agent alike, before any allow (policy `all`, autonomous) and with no card. Else null.
+ * @param {string} toolName @param {() => { since: string } | null} pausedNow */
+function pauseGate(toolName, pausedNow) {
+  if (!SPAWN_TOOLS.has(toolName)) return null;
+  const pause = pausedNow();
+  return pause ? deny(pauseRefusal("A new agent", pause.since)) : null;
+}
+
 /** Any agent's edit of a library record (#76): the deny result, else null (ui/lib/library-paths.js).
  * @param {string} toolName @param {unknown} input */
 function libraryRecordGate(toolName, input) {
@@ -295,16 +340,28 @@ function libraryRecordGate(toolName, input) {
   return msg ? deny(msg) : null;
 }
 
-/** The edit refusals that come before every allow: the main checkout's, then a library record's.
- * @param {string} toolName @param {unknown} input @param {Caller} caller */
-const editGate = (toolName, input, caller) =>
-  mainCheckoutGate(toolName, input, caller) ?? libraryRecordGate(toolName, input);
+/** The refusals that come before every allow: a sub-agent's edit of the main checkout, any agent's
+ * edit of a library record, then a new agent under the pause.
+ * @param {string} toolName @param {unknown} input @param {Caller} caller
+ * @param {() => { since: string } | null} pausedNow */
+const earlyGate = (toolName, input, caller, pausedNow) =>
+  mainCheckoutGate(toolName, input, caller) ??
+  libraryRecordGate(toolName, input) ??
+  pauseGate(toolName, pausedNow);
 
 /**
- * @param {{ session: SessionState, sessionAllowed: Set<string>, waitFor: WaitFor, log: (dir: string, obj: OutMsg) => void, agentByTool: Map<string, string>, callers: CallerQueue }} deps
+ * @param {{ session: SessionState, sessionAllowed: Set<string>, waitFor: WaitFor, log: (dir: string, obj: OutMsg) => void, agentByTool: Map<string, string>, callers: CallerQueue, pausedNow?: () => { since: string } | null }} deps
  * @returns {import("@anthropic-ai/claude-agent-sdk").CanUseTool}
  */
-export function makeCanUseTool({ session, sessionAllowed, waitFor, log, agentByTool, callers }) {
+export function makeCanUseTool({
+  session,
+  sessionAllowed,
+  waitFor,
+  log,
+  agentByTool,
+  callers,
+  pausedNow = () => readPause(PROJECT_DIR),
+}) {
   /** Hands an allowed labelled call's agent to its handler (under the call's tool_use id), then
    * returns the decision.
    * @template {{ behavior: string }} D @param {string} toolName
@@ -321,9 +378,9 @@ export function makeCanUseTool({ session, sessionAllowed, waitFor, log, agentByT
     const { agent } = caller;
     // A sub-agent's edit of the main checkout of a project built in worktrees (#125): denied before
     // every allow below (pre-gates, autonomous, policy `all`). The session's cwd is the main checkout.
-    // Then any agent's edit of a library record (#76): records are written by the library tool only.
-    const editDeny = editGate(toolName, input, caller);
-    if (editDeny) return editDeny;
+    // Then any agent's edit of a library record (#76), and a new agent under the owner's pause.
+    const early = earlyGate(toolName, input, caller, pausedNow);
+    if (early) return early;
     // Deterministic pre-gates that short-circuit BEFORE the permission policy: immutable-docs dedup
     // + the screenshot/render-frame read gate (both token-heavy; godot-verify "never read a frame").
     const pre = await preToolGate({ session, waitFor, log, toolName, input, agent });

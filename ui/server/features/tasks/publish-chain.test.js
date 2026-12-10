@@ -1,0 +1,206 @@
+// #159: the Publish chain runs its parts in order, stops at the first failure, skips a part
+// already done, and takes its part names from the route of `ui/lib/stop-points.js`.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { ALREADY_DONE, chainFor, runChain } from "./publish-chain.js";
+
+/** @typedef {import("./publish-chain.js").ChainPart} ChainPart */
+/** @typedef {import("./publish-chain.js").PartResult} PartResult */
+/** @typedef {import("../../../lib/ways-of-working.js").WaysOfWorking} WaysOfWorking */
+
+/**
+ * A fake part that logs its run and answers `result`.
+ * @param {string[]} log @param {string} name @param {PartResult | (() => PartResult)} result
+ * @param {boolean} [done] @returns {ChainPart} */
+function part(log, name, result, done) {
+  return {
+    name,
+    ...(done === undefined ? {} : { done: async () => done }),
+    run: async () => {
+      log.push(name);
+      return typeof result === "function" ? result() : result;
+    },
+  };
+}
+
+const OK = /** @type {PartResult} */ ({ ok: true });
+
+/** @param {WaysOfWorking["way"]} way @param {"ci" | "none"} [goLive] @returns {WaysOfWorking} */
+const ways = (way, goLive = "ci") => ({
+  way,
+  main: "main",
+  goLive,
+  ...(way === "pr-into-develop" ? { develop: "develop" } : {}),
+});
+
+test("runChain runs every part in order and reports each as done", async () => {
+  const log = /** @type {string[]} */ ([]);
+  const r = await runChain([part(log, "a", OK), part(log, "b", OK), part(log, "c", OK)]);
+  assert.deepEqual(log, ["a", "b", "c"]);
+  assert.equal(r.ok, true);
+  assert.equal(r.failed, null);
+  assert.deepEqual(
+    r.steps.map((s) => `${s.name}:${s.outcome}`),
+    ["a:done", "b:done", "c:done"],
+  );
+});
+
+test("runChain stops at a repair and names the part, kind and text", async () => {
+  const log = /** @type {string[]} */ ([]);
+  const r = await runChain([
+    part(log, "a", OK),
+    part(log, "review", { repair: true, text: "P1 finding in x.js" }),
+    part(log, "merge", OK),
+  ]);
+  assert.deepEqual(log, ["a", "review"]);
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.failed, {
+    part: "review",
+    kind: "repair",
+    code: null,
+    text: "P1 finding in x.js",
+  });
+  assert.deepEqual(r.steps.at(-1), { name: "review", outcome: "failed" });
+});
+
+test("runChain stops at a block and keeps its code and exact text", async () => {
+  const log = /** @type {string[]} */ ([]);
+  const r = await runChain([
+    part(log, "merge", { blocked: "merge-refused", text: "STOP: no review receipt" }),
+    part(log, "cleanup", OK),
+  ]);
+  assert.deepEqual(log, ["merge"]);
+  assert.deepEqual(r.failed, {
+    part: "merge",
+    kind: "blocked",
+    code: "merge-refused",
+    text: "STOP: no review receipt",
+  });
+});
+
+test("runChain turns a throwing part into a crashed block with the error text", async () => {
+  const log = /** @type {string[]} */ ([]);
+  const boom = () => {
+    throw new Error("gh exploded");
+  };
+  const r = await runChain([part(log, "push", boom), part(log, "pr", OK)]);
+  assert.deepEqual(log, ["push"]);
+  assert.deepEqual(r.failed, {
+    part: "push",
+    kind: "blocked",
+    code: "crashed",
+    text: "gh exploded",
+  });
+});
+
+test("runChain turns a throwing done check into a crashed block", async () => {
+  const r = await runChain([
+    {
+      name: "push",
+      done: () => {
+        throw new Error("git refused");
+      },
+      run: () => OK,
+    },
+  ]);
+  assert.equal(r.failed?.code, "crashed");
+  assert.equal(r.failed?.text, "git refused");
+});
+
+test("runChain skips a part already done and still runs the later parts", async () => {
+  const log = /** @type {string[]} */ ([]);
+  const r = await runChain([
+    part(log, "push", OK, true),
+    part(log, "pull-request", OK, false),
+    part(log, "merge", OK),
+  ]);
+  assert.deepEqual(log, ["pull-request", "merge"]);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.steps[0], { name: "push", outcome: "skipped", note: ALREADY_DONE });
+  assert.equal(r.steps[1]?.outcome, "done");
+});
+
+test("runChain merges a part's facts into the ctx of later parts and the result", async () => {
+  /** @type {unknown[]} */
+  const seen = [];
+  const r = await runChain(
+    [
+      { name: "pull-request", run: () => ({ ok: true, facts: { pr: 42 } }) },
+      {
+        name: "merge",
+        run: (ctx) => {
+          seen.push(ctx.pr, ctx.issue);
+          return { ok: true, facts: { head: "abc123" } };
+        },
+      },
+    ],
+    { issue: 7 },
+  );
+  assert.deepEqual(seen, [42, 7]);
+  assert.deepEqual(r.ctx, { issue: 7, pr: 42, head: "abc123" });
+});
+
+test("chainFor push-to-main: push, deploy check and cleanup; no pull request, review or merge", () => {
+  assert.deepEqual(chainFor(ways("push-to-main"), "push"), ["push", "deploy-check", "cleanup"]);
+  assert.deepEqual(chainFor(ways("push-to-main", "none"), "push"), ["push", "cleanup"]);
+});
+
+test("chainFor pr-into-main merged: every part once", () => {
+  assert.deepEqual(chainFor(ways("pr-into-main"), "merged"), [
+    "push",
+    "pull-request",
+    "review",
+    "ci-wait",
+    "merge",
+    "deploy-check",
+    "cleanup",
+  ]);
+  assert.deepEqual(
+    chainFor(ways("pr-into-main"), "live"),
+    chainFor(ways("pr-into-main"), "merged"),
+  );
+});
+
+test("chainFor pr-into-develop merged-main: two pull requests and two merges", () => {
+  assert.deepEqual(chainFor(ways("pr-into-develop"), "merged-main"), [
+    "push",
+    "pull-request",
+    "review",
+    "ci-wait",
+    "merge",
+    "pull-request-main",
+    "merge-main",
+    "deploy-check",
+    "cleanup",
+  ]);
+});
+
+test("chainFor stops the list at How far", () => {
+  assert.deepEqual(chainFor(ways("pr-into-main"), "push"), ["push"]);
+  assert.deepEqual(chainFor(ways("pr-into-main"), "pr"), ["push", "pull-request"]);
+  // develop way, merged: not on main yet, so no deploy check; cleanup still runs after the merge.
+  assert.deepEqual(chainFor(ways("pr-into-develop"), "merged"), [
+    "push",
+    "pull-request",
+    "review",
+    "ci-wait",
+    "merge",
+    "cleanup",
+  ]);
+  assert.deepEqual(chainFor(ways("pr-into-develop"), "pr-main"), [
+    "push",
+    "pull-request",
+    "review",
+    "ci-wait",
+    "merge",
+    "pull-request-main",
+    "cleanup",
+  ]);
+});
+
+test("chainFor yields nothing below push, for an unknown How far, or a stop off the route", () => {
+  assert.deepEqual(chainFor(ways("pr-into-main"), "commit"), []);
+  assert.deepEqual(chainFor(ways("pr-into-main"), "no-commit"), []);
+  assert.deepEqual(chainFor(ways("pr-into-main"), "unclear"), []);
+  assert.deepEqual(chainFor(ways("push-to-main"), "merged"), []);
+});

@@ -46,13 +46,30 @@ Every issue follows the flow in `plugin/docs/flow/`. Read `plugin/docs/flow/READ
 ## When a step fails
 
 - A step fails and the flow names no way on: retry once, only when the retry can change the outcome.
-- Else, or when the retry fails too: stop, move the issue to Waiting for the owner naming what
-  failed (the move opens his card). Never finish by another route.
+- Else, or when the retry fails too, and the owner must choose: stop, move the issue to Waiting
+  for the owner naming what failed (the move opens his card). Never finish by another route.
+- Waiting for the owner is only for a decision that is the owner's. A tool's refusal is never one.
+- At Publish you call the `publish` tool (`mcp__ui__publish`). You never type the push, the pull
+  request, the review or the merge. A merge typed by hand in a project session is refused.
+- A BLOCKED answer from `publish`: tell the owner once, in the tool's words. No retry, no move,
+  no card. A retry only on the owner's word (`retry: true`).
+- A refusal's own text is followed: it names the call that fixes it.
+- After a framework update, the tool descriptions a session saw earlier may be old. The text of a
+  refusal or of a tool's answer is the truth.
 - In Build the code counts it: the tester marks a red slice with
   `{op:"flow", issue:<N>, slice:<n>, red:true}`, and the second red of a slice moves the issue to
   Waiting for the owner with its card.
 - A stalled background agent (no progress, no receipt, no handoff file) is a failed step.
   Never take over its job yourself.
+
+## Pause
+
+- The owner says pause, in any words: call the tasks tool op `pause`.
+- Running agents finish their piece. Start nothing new.
+- Move no issue, open no card, park nothing.
+- Answer with one report of where each issue stands.
+- Only the owner's "continue" ends it: call op `continue`.
+- A refusal that says the project is paused is not a failure to fix.
 
 ## Routing (the domain block owns the routing table)
 

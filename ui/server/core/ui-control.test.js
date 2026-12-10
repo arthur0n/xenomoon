@@ -16,10 +16,13 @@ after(() => {
   rmSync(wsRoot, { recursive: true, force: true });
 });
 
-const { classifyConsequential, preToolGate, uiControlAllow } = await import("./ui-control.js");
+const { classifyConsequential, preToolGate, uiControlAllow, HAND_MERGE_DENY } =
+  await import("./ui-control.js");
 const { FRAMEWORK_DIR, ISSUEKIT, LIBRARY_TOOL, getActionPolicy } = await import("./config.js");
 const { FRAMEWORK_MERGE_DENY, WORKTREE_ADD_DENY, mergeDecision, rawIssueWriteDeny } =
   await import("../../lib/consequential.js");
+const { SUBAGENT_MERGE_DENY } = await import("../../lib/consequential.js");
+const { frameworkRepo } = await import("../../lib/framework-remote.js");
 
 /** The server gate for one Bash command from `agent`; no human is ever asked here.
  * @param {string} command @param {string} agent */
@@ -75,7 +78,17 @@ test("a framework PR merge by another door is denied with the message that names
   }
 });
 
-test("a framework PR merge through issuekit pr merge is judged as a project merge (#105)", () => {
+/** What policy.merge alone answers for `agent` (no rule of #159 involved).
+ * @param {"allow" | "ask"} merge @param {string} agent */
+const byPolicy = (merge, agent) => {
+  const d = mergeDecision(agent, agent !== "main", merge);
+  if (d.verdict === "deny") return { denials: [d.message], questions: [], kinds: [] };
+  return d.verdict === "ask"
+    ? { denials: [], questions: [d.message], kinds: ["merge"] }
+    : { denials: [], questions: [], kinds: [] };
+};
+
+test("a framework PR merge through issuekit pr merge keeps its door under policy.merge (#105, #159)", () => {
   for (const merge of /** @type {const} */ (["allow", "ask"])) {
     const policy = { ...getActionPolicy(), merge };
     for (const agent of ["main", "developer"]) {
@@ -84,9 +97,7 @@ test("a framework PR merge through issuekit pr merge is judged as a project merg
         policy,
         agent,
       );
-      const proj = classifyConsequential("issuekit pr merge 12", policy, agent);
-      assert.deepEqual(fw, proj, `${merge} ${agent}`);
-      assert.ok(!fw.denials.includes(FRAMEWORK_MERGE_DENY), `${merge} ${agent}`);
+      assert.deepEqual(fw, byPolicy(merge, agent), `${merge} ${agent}`);
     }
   }
   const pass = classifyConsequential(
@@ -97,14 +108,58 @@ test("a framework PR merge through issuekit pr merge is judged as a project merg
   assert.deepEqual(pass, { denials: [], questions: [], kinds: [] });
 });
 
-test("a PR merge in the project is classified by mergeDecision as before", () => {
+// #159: in a project session the project's PR merges only through the publish tool.
+const HAND_MERGES = [
+  "gh pr merge 12",
+  "rtk gh pr merge 12 --squash",
+  "issuekit pr merge 12 --when-green",
+  `node ${ISSUEKIT} pr merge 12`,
+  "gh api -X PUT repos/o/r/pulls/12/merge",
+  'echo "$(gh pr merge 12)"',
+];
+
+test("a project PR merge typed by the main agent is refused with the publish tool's name, whatever policy.merge says", () => {
   for (const merge of /** @type {const} */ (["allow", "ask"])) {
     const policy = { ...getActionPolicy(), merge };
-    const r = classifyConsequential("gh pr merge 12", policy, "main");
-    const d = mergeDecision("main", false, merge);
-    assert.deepEqual(r.denials, []);
-    assert.deepEqual(r.questions, d.verdict === "ask" ? [d.message] : []);
+    for (const cmd of HAND_MERGES)
+      assert.deepEqual(
+        classifyConsequential(cmd, policy, "main"),
+        { denials: [HAND_MERGE_DENY], questions: [], kinds: [] },
+        `${merge}: ${cmd}`,
+      );
   }
+  assert.match(HAND_MERGE_DENY, /Call the publish tool \(mcp__ui__publish\).*Nothing was run\.$/);
+});
+
+test("a project PR merge typed by a sub-agent keeps the sub-agent's refusal", () => {
+  for (const cmd of HAND_MERGES)
+    assert.deepEqual(classifyConsequential(cmd, allowMerges, "developer").denials, [SUBAGENT_MERGE_DENY], cmd); // prettier-ignore
+});
+
+test("the server refuses a hand merge before any approval card is built", async () => {
+  let cards = 0;
+  const r = await preToolGate({
+    session: { autonomousActive: false },
+    waitFor: async () => ({ allow: !!++cards }),
+    log: () => {},
+    toolName: "Bash",
+    input: { command: "issuekit pr merge 12 --when-green" },
+    agent: "main",
+  });
+  assert.deepEqual(r, { behavior: "deny", message: HAND_MERGE_DENY });
+  assert.equal(cards, 0);
+});
+
+test("issuekit promote and a framework merge named by --repo are not refused by the #159 rule", () => {
+  const ask = { ...getActionPolicy(), merge: /** @type {const} */ ("ask") };
+  for (const cmd of ["issuekit promote", "issuekit promote --from merge-train --to main"])
+    assert.deepEqual(classifyConsequential(cmd, ask, "main"), byPolicy("ask", "main"), cmd);
+  const fw = frameworkRepo(FRAMEWORK_DIR);
+  assert.ok(fw, "the framework checkout has a publishing remote");
+  assert.deepEqual(
+    classifyConsequential(`issuekit pr merge 12 --repo ${fw}`, ask, "main"),
+    byPolicy("ask", "main"),
+  );
 });
 
 // Branch creation (#124): the question rides the waysOfWorking block, worded in Git terms.

@@ -10,6 +10,14 @@ description: The method of the Publish step — read how far the contract allows
 The route and the stops come from `plugin/docs/flow/publish.md`. This skill is the method. When the
 two disagree on route or stops, the checklist decides.
 
+In a project session the orchestrator calls the `publish` tool (`mcp__ui__publish`). The tool runs
+the push, the pull request, the Codex review of the pull request, the CI wait, the merge, the
+deploy check and the cleanup in order, by code (`plugin/docs/flow/publish.md`). Nobody types them.
+A merge typed by hand in a project session is refused. The sections below are the rules those
+parts apply, and the typed method for a terminal session with no project server: there the verbs
+are typed, in this order: `issuekit push-check`, the push it prints, `issuekit pr <N>`, the codex
+tool with `kind:"pr-review"`, `issuekit pr merge <PR#> --when-green`.
+
 You are the pusher precisely because you are NOT the author. This lane exists for adversarial
 separation: the developer wrote and committed; you judge whether it is safe to publish, and you
 publish only what passes.
@@ -27,10 +35,11 @@ Code compares the move with that line (`howFarStop`, `ui/server/cli/how-far.js:1
 pipeline state (a QA or review label or verdict), a FLAG otherwise. A push to a work branch is checked against the `push` point: `no commit` and `commit` → STOP. `issuekit pr merge <PR#>` checks the issues the pull request cites: a merge into `main`
 needs the last point of the route; into any other branch, `merged` or later.
 The last point on `pr-into-develop` is `merged to main`: a pull request `develop` → `main`, opened with `issuekit pr <N> --head develop --base main` (checked
-against `pull request to main opened`) and merged by the orchestrator with `issuekit pr merge --when-green`. A `git push` typed by hand is checked against the same
+against `pull request to main opened`) and merged with `issuekit pr merge <PR#> --when-green`. In a project session the publish tool runs both: the route's parts for a stop come from `chainFor` (`ui/server/features/tasks/publish-chain.js`), the stops of each way from `ui/lib/stop-points.js`.
+This pull request has no Codex review. A `git push` typed by hand is checked against the same
 stop when its target branch and the issues its commits cite can be read (`pushContractStops`,
 `ui/server/cli/issuekit-push.js`); a merge typed by hand is held by `policy.merge` only, so use
-these commands.
+these commands. In a project session a merge typed by hand is refused.
 
 ## 1. The gate — ONE call, then obey it
 
@@ -85,14 +94,13 @@ refuses it; framework fixes are published by `issuekit framework-fix submit`.
 
 ## 3. The pull request
 
-The orchestrator opens it (`issuekit pr <N>`); your report carries the lines its body needs: the
-before and after evidence, and what the Design said about undoing the change. It says `Refs #N` (`Refs (issue N)` when the project's issues live in another repo),
+The pull request is opened with `issuekit pr <N>`: the publish tool runs it in a project session, and a terminal session types it. The body carries the before and after evidence, and what the Design said about undoing the change. It says `Refs #N` (`Refs (issue N)` when the project's issues live in another repo),
 never `Closes`. A merge is not yours:
 the code refuses merge and promote for every worker (`ui/lib/consequential.js` `mergeDecision`);
-report merge-ready. Before the merge, Codex reviews the pull request (`plugin/docs/flow/publish.md`, the `pr-review` line).
-On the develop way, landing on `main` is a second pull request, `develop` into `main`: the
-orchestrator opens it with `issuekit pr <N> --head develop --base main` when the stop is
-`pull request to main opened` or later; report it merge-ready, the same way.
+report merge-ready. Before the merge, Codex reviews the pull request (`plugin/docs/flow/publish.md`, the review part): in a project session the tool runs the review, in a terminal session the codex tool with `kind:"pr-review"`.
+On the develop way, landing on `main` is a second pull request, `develop` into `main`: opened with
+`issuekit pr <N> --head develop --base main` when the stop is `pull request to main opened` or
+later; report it merge-ready, the same way.
 
 ## 4. The report — the receipt
 

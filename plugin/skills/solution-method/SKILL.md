@@ -2,7 +2,7 @@
 name: solution-method
 agents: [senior-analyst]
 domain: universal
-description: The method of the Design and Plan steps of the flow — verify the facts against real code (what Triage left is a starting guess), design the minimal change, name the technical part of the proof, the path to production and the rollback, and return the nine lines of the Design with its slices. Load for Design or Plan.
+description: The method of the Design and Plan steps of the flow — verify the facts against real code (what Triage left is a starting guess), design the minimal change, name the technical part of the proof, the path to production and the rollback, and return the nine lines of the Design: eight text lines, then the slices. Load for Design or Plan.
 ---
 
 # Design and Plan — the method
@@ -40,7 +40,7 @@ what, swallowed errors, login, enum/label drift).
   this field is where quality is lost.
 - **What is needed to run what the `Proof:` line asks**: the exact address or page for a look
   through the browser, or the exact command for the project's script. A `Proof:` line that cannot
-  be done → ask the owner again, on that line only.
+  be done → write it on the "Not delivered" line; the owner accepts or refuses it at Stop 1.
 
 ### 4. The path to production and the rollback
 
@@ -53,7 +53,7 @@ what, swallowed errors, login, enum/label drift).
   say whether testing needs a native rebuild.
 - **Rollback:** how the change is undone, and whether that is safe without the owner (a change
   that cannot be undone is not).
-- **Contract:** a technical fact that breaks a line of the contract → quote the line and the fact.
+- **Contract:** a technical fact that breaks a line of the contract → quote the line and the fact on the "Not delivered" line.
 
 ### 5. The nine lines
 

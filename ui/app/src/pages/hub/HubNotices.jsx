@@ -2,22 +2,16 @@
 // possibly old), no projects yet (how one is added, README.md "Quick start"), and the hub's own
 // read errors from the snapshot, each in words.
 
-/** @typedef {import("./hub-api.js").HubSnapshot} HubSnapshot */
+import { errorText, errorsTitle } from "../../../../lib/hub-notice-text.js";
 
-/** One hub error in words; the hub sends { file, reason } (server rows.js:34), anything else as JSON.
- * @param {unknown} err @returns {string} */
-function errorText(err) {
-  const e = /** @type {{ file?: unknown, reason?: unknown }} */ (err ?? {});
-  if (typeof e.file === "string" && typeof e.reason === "string") return `${e.file}: ${e.reason}`;
-  return typeof err === "string" ? err : JSON.stringify(err);
-}
+/** @typedef {import("./hub-api.js").HubSnapshot} HubSnapshot */
 
 /** @param {{ errors: unknown[] }} props */
 function HubErrors({ errors }) {
   return (
     <section className="notice notice-error" aria-labelledby="hub-errors">
       <h2 id="hub-errors" className="notice-title">
-        The hub could not read {errors.length === 1 ? "one file" : `${errors.length} files`}
+        {errorsTitle(errors.length)}
       </h2>
       <p className="notice-text">
         Projects from the last good copy are shown; fix the file to update them.

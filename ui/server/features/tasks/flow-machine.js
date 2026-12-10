@@ -5,6 +5,8 @@
  * a refused move returns `{ error }` that names where the issue is and what is allowed.
  */
 
+import { blockedLine } from "./flow-blocked.js";
+
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
 /** @typedef {"triage" | "fix"} Counter */
 /** @typedef {string | { to: string, count?: Counter, redesign?: boolean }} Edge */
@@ -215,6 +217,7 @@ function enter(state, m) {
   const next = { ...state, at: m.to };
   delete next.from;
   delete next.wait;
+  delete next.blocked;
   if (state.at === W && state.from === "build" && m.to === "design") next.reworked = true;
   if (m.count) next[m.count] = state[m.count] + 1;
   if (m.redesign) next.redesigned = true;
@@ -285,11 +288,28 @@ export function start(issue, to = "screening") {
   return { state };
 }
 
-/** `#84 · Design · triage 1/2 · fix 0/3[ · placed at Review]`. @param {FlowState} state */
+/** How many characters of a blocked record's text the title shows. */
+export const BLOCKED_TITLE_MAX = 80;
+
+/** "blocked: <text>" cut to BLOCKED_TITLE_MAX characters of text, on one line and with no "·"
+ * (the title's separator, which fromLegacyTitle splits on); "" when not blocked.
+ * @param {FlowState} state @returns {string} */
+function blockedPart(state) {
+  const line = blockedLine(state);
+  if (!line) return "";
+  const text = line.slice("blocked: ".length).replace(/·/g, "-").replace(/\s+/g, " ").trim();
+  const cut =
+    text.length > BLOCKED_TITLE_MAX ? `${text.slice(0, BLOCKED_TITLE_MAX - 1).trimEnd()}…` : text;
+  return `blocked: ${cut}`;
+}
+
+/** `#84 · Design[ · blocked: <text>] · triage 1/2 · fix 0/3[ · placed at Review]`. @param {FlowState} state */
 export function title(state) {
+  const blocked = blockedPart(state);
   const parts = [
     `#${state.issue}`,
     where(state),
+    ...(blocked ? [blocked] : []),
     `triage ${state.triage}/${TRIAGE_LIMIT}`,
     `fix ${state.fix}/${FIX_LIMIT}`,
   ];

@@ -486,23 +486,27 @@ function failedRun(err) {
   };
 }
 
+/** A finished run: the receipt's lines, and what a pr-review's receipt needs (pin, exit, prose).
+ * @typedef {{ lines: string[], pr: PR.PrPin | null, code: number, prose: string }} RunDone */
+
 /**
- * One run, after the refusals: the receipt (a string), or an EarlyStop. Every early return here
- * is an EarlyStop, so the handler appends the design attack's "NOT saved" line to each.
+ * One run, after the refusals: the receipt lines, or an EarlyStop. Every early return here is an
+ * EarlyStop, so the handler appends the design attack's "NOT saved" line to each. Posts and moves
+ * nothing: the pr-review's receipt is its callers' step.
  * @param {string} kind
  * @param {{ base?: string, scope?: string, focus?: string, effort?: string, design?: string, only?: string, cwd?: string, issue?: string | number }} input
  * @param {import("./design-attack.js").AttackPin | null} pin @param {Send} send
- * @param {PR.PrDeps} deps the pr-review's gh and tasks-op runners
- * @returns {Promise<string | EarlyStop>}
+ * @param {PR.PrGh} gh the pr-review's gh runner (the head pin)
+ * @returns {Promise<RunDone | EarlyStop>}
  */
-async function runReview(kind, input, pin, send, deps) {
+async function runPinned(kind, input, pin, send, gh) {
   const blocked = unavailable();
   if (blocked) return { text: blocked, reason: "Codex is not available" };
 
   const { mode, capMs, verb } = runPlan(kind, input);
   const tree = resolveTree(input);
   if ("error" in tree) return { text: tree.error, reason: "the folder to review is wrong" };
-  const pr = PR.prReviewStart(kind, input, deps.gh, tree.dir);
+  const pr = PR.prReviewStart(kind, input, gh, tree.dir);
   if (typeof pr === "string") return { text: pr, reason: "the pull request cannot be read" };
   const runId = `codex-${Date.now()}`;
   relay(send, "start", `${mode}${input.base ? ` vs ${input.base}` : ""}`, runId);
@@ -550,16 +554,49 @@ async function runReview(kind, input, pin, send, deps) {
     throw err;
   }
   relay(send, "done", `${mode} finished (exit ${run.code})`, runId);
-  return [
+  const lines = [
     degradedPrefix(run),
     `tree: ${tree.label}`,
     receiptBody(mode, payload, file),
     ...traceLines(payload),
     designAttackNote(mode, pin, run.code, payload.rawOutput ?? "", file),
-    await PR.prReviewNote(pr, run.code, payload.rawOutput ?? "", deps),
-  ]
-    .filter(Boolean)
-    .join("\n");
+  ];
+  return { lines, pr, code: run.code, prose: payload.rawOutput ?? "" };
+}
+
+/** The codex tool's run: the receipt (a string) with, for a pr-review, the receipt posted and on
+ * P0/P1 the issue sent back to Fix; or an EarlyStop.
+ * @param {string} kind @param {Parameters<typeof runPinned>[1]} input
+ * @param {import("./design-attack.js").AttackPin | null} pin @param {Send} send
+ * @param {PR.PrDeps} deps the pr-review's gh and tasks-op runners
+ * @returns {Promise<string | EarlyStop>} */
+async function runReview(kind, input, pin, send, deps) {
+  const r = await runPinned(kind, input, pin, send, deps.gh);
+  if (!("lines" in r)) return r;
+  const note = await PR.prReviewNote(r.pr, r.code, r.prose, deps);
+  return [...r.lines, note].filter(Boolean).join("\n");
+}
+
+/** A pull-request review for a caller that is not the codex tool (the Publish chain): the same run
+ * as kind "pr-review" (availability, tree, head pin, companion, parked review, feed), the receipt
+ * posted on the PR, and the outcome returned. Moves nothing: the board move is the caller's.
+ * @param {{ issue?: string | number, cwd?: string }} input @param {Send} send
+ * @param {{ gh?: PR.PrGh }} [deps] gh runner (default: real)
+ * @returns {Promise<PR.PrOutcome & { receipt: string }>} */
+export async function runPrReview(input, send, deps = {}) {
+  const gh = deps.gh ?? PR.defaultGh;
+  const pick = { issue: input.issue, cwd: input.cwd };
+  const refused = PR.prRefusal("pr-review", pick);
+  const r = refused
+    ? { text: refused }
+    : await runPinned("pr-review", pick, null, send, gh).catch(failedRun);
+  if (!("lines" in r) || !r.pr) {
+    const text = "text" in r ? r.text : "";
+    const at = { head: "", pr: 0, issue: String(input.issue ?? "") };
+    return { posted: false, verdict: null, counts: null, ...at, text, receipt: text };
+  }
+  const out = PR.prReviewReceipt(r.pr, r.code, r.prose, gh);
+  return { ...out, receipt: [...r.lines, out.text].filter(Boolean).join("\n") };
 }
 
 /** Build the Codex review tool. @param {Send} send

@@ -12,7 +12,10 @@ import { join } from "node:path";
 import {
   pushDecision,
   mergeDecision,
+  handMergeIn,
+  SUBAGENT_MERGE_DENY,
   FRAMEWORK_MERGE_DENY,
+  HAND_MERGE_DENY,
   rawIssueWriteDeny,
   WORKTREE_ADD_DENY,
 } from "../../lib/consequential.js";
@@ -26,7 +29,7 @@ import {
 } from "../../lib/branch-doctrine.js";
 import { migrationsPending } from "../../lib/migrations.js";
 import { pushContractStops } from "../cli/issuekit-push.js";
-import { protectedStateFile, protectedStateDeny } from "../../lib/project-paths.js";
+import { protectedStateFile, protectedStateDeny, realPathOr } from "../../lib/project-paths.js";
 import { ownerBoardDir } from "../../lib/workspace.js";
 import {
   TASK_TOOL,
@@ -306,6 +309,19 @@ const cachedFrameworkRepo = (dir) => (fwRepo ??= { repo: frameworkRepo(dir) }).r
 
 /** @typedef {import("../../lib/consequential.read.js").CommandFacts} CommandFacts */
 
+// The text's home is consequential.js (the hook refuses with it too); re-exported for callers here.
+export { HAND_MERGE_DENY };
+
+/** Does `cmd`, run in the project, merge a pull request that is not the framework's
+ * (`handMergeIn` → `projectPrMergeIn`, #159)? In a project session only the publish tool merges one; the
+ * framework's own door (`issuekit pr merge` on the framework repo) and `issuekit promote` stay
+ * under policy.merge. Called on a command `commandFacts` already read, so it cannot throw.
+ * @param {string} cmd @returns {boolean} */
+function handMerge(cmd) {
+  const real = (/** @type {string} */ p) => realPathOr(p, (x) => x);
+  return handMergeIn(cmd, PROJECT_DIR, FRAMEWORK_DIR, cachedFrameworkRepo, real);
+}
+
 /** Every fact of this command, read ONCE: the shared `commandFactsAt` the hook also calls; the
  * session's folder here is the project. @param {string} cmd
  * @param {ReturnType<typeof getActionPolicy>} policy @returns {CommandFacts} */
@@ -365,18 +381,7 @@ function classifyFacts(facts, policy, agent, cmd) {
     }
   }
 
-  if (facts.frameworkMerge) {
-    // A framework PR merge by any door but `issuekit pr merge`, whatever the merge policy says.
-    denials.push(FRAMEWORK_MERGE_DENY);
-  } else if (facts.merge) {
-    // Merge/promote is the orchestrator's plumbing under policy.merge; workers report merge-ready.
-    const d = mergeDecision(agent, isSubagent, policy.merge);
-    if (d.verdict === "deny") denials.push(d.message);
-    else if (d.verdict === "ask") {
-      kinds.push("merge");
-      questions.push(d.message);
-    }
-  }
+  mergeVerdict({ facts, cmd, agent, isSubagent, policy }, denials, questions, kinds);
 
   if (facts.deps) {
     if (isSubagent)
@@ -419,6 +424,28 @@ function classifyFacts(facts, policy, agent, cmd) {
 
   // Denials win: nothing runs, so the questions are moot.
   return { denials, questions, kinds };
+}
+
+/** The merge part of `classifyFacts`, split out for the complexity cap: a framework PR merge by
+ * another door is refused; a project PR merge typed by hand is refused (#159); any other merge or
+ * promote rides policy.merge (workers report merge-ready).
+ * @param {{ facts: CommandFacts, cmd: string, agent: string, isSubagent: boolean, policy: ReturnType<typeof getActionPolicy> }} c
+ * @param {string[]} denials @param {string[]} questions @param {string[]} kinds */
+function mergeVerdict({ facts, cmd, agent, isSubagent, policy }, denials, questions, kinds) {
+  if (facts.frameworkMerge) {
+    // A framework PR merge by any door but `issuekit pr merge`, whatever the merge policy says.
+    denials.push(FRAMEWORK_MERGE_DENY);
+  } else if (handMerge(cmd)) {
+    // The project's PR merges only through the publish tool (#159), whatever policy.merge says.
+    denials.push(isSubagent ? SUBAGENT_MERGE_DENY : HAND_MERGE_DENY);
+  } else if (facts.merge) {
+    const d = mergeDecision(agent, isSubagent, policy.merge);
+    if (d.verdict === "deny") denials.push(d.message);
+    else if (d.verdict === "ask") {
+      kinds.push("merge");
+      questions.push(d.message);
+    }
+  }
 }
 
 /** The denials that hold for EVERY agent (main loop and sub-agents alike), each naming the

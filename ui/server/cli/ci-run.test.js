@@ -70,6 +70,7 @@ test("runOfCommit: a red run names its first failed job and step", () => {
     state: "failed",
     url: "https://x/runs/1",
     failedStep: "deploy / Upload",
+    conclusion: "failure",
   });
 });
 

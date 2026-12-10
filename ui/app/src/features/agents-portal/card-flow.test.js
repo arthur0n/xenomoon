@@ -166,7 +166,7 @@ void test("setup with no auth flow stops after the refresh; a failed reload keep
 void test("Save: an error answer or a failed request keeps the window open with its text", () => {
   assert.equal(saveError({ ok: true, data: {} }), null);
   assert.equal(saveError({ ok: true, data: { error: "bad key" } }), "bad key");
-  const failed = "Save failed — restart the UI server (npm start) and try again.";
+  const failed = "Save failed. Stop and start this project in the hub, then try again.";
   assert.equal(saveError({ ok: false }), failed);
   assert.equal(saveError({ ok: true, data: null }), failed);
 });
@@ -273,7 +273,7 @@ void test("Apply & restart: an error answer or a failed save request shows its t
   });
   assert.deepEqual(restartPlan({ ok: false }), {
     kind: "error",
-    text: "Save failed — restart the UI server (npm start) and try again.",
+    text: "Save failed. Stop and start this project in the hub, then try again.",
   });
 });
 

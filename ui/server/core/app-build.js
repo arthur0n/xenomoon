@@ -12,7 +12,8 @@ import { fileURLToPath } from "node:url";
 const REPO_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 
 /** Shared files the page uses from outside ui/app/, relative to the repo root: the favicon
- * (ui/app/index.html), the mark (ui/app/src/pages/hub/HubHeader.jsx) and the port rule (ui/app/src/pages/hub/rows.js). */
+ * (ui/app/index.html), the mark (ui/app/src/pages/hub/HubHeader.jsx) and the port rule (ui/lib/port.js,
+ * used by ui/lib/hub-rows.js). */
 export const SHARED_INPUTS = ["ui/assets/favicon.png", "ui/assets/mark.webp", "ui/lib/port.js"];
 
 /** Folders outside ui/app/ whose code the pages bundle (the ui/lib/ helpers the reducer and views

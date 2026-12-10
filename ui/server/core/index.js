@@ -426,7 +426,6 @@ function onListening() {
         "   Point it at your project (the framework only reads it — it stays in place):",
         `     • add it:    ${addProjectCommand("/path/to/your/project")}   (in this install)`,
         "                  then start it from the hub (npm run hub)",
-        "     • one-off:   npm start /path/to/your/project",
         `   Target order: the path argument, GAME_DIR, an old root projectDir in ${CONFIG_FILE}, then ../project.`,
         "",
       ].join("\n"),
@@ -440,7 +439,7 @@ function onListening() {
 function onStartError(err) {
   console.error(
     err.code === "EADDRINUSE"
-      ? `\n⚠  Port ${PORT} is in use — could not start. Stop it, or use \`PORT=<n> npm start\`.`
+      ? `\n⚠  Port ${PORT} is in use — could not start. Stop the server that holds the port, then start this project from the hub (\`npm run hub\`).`
       : `\nCould not start the UI server: ${err.message}`,
   );
   process.exit(1);

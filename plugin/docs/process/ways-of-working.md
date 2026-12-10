@@ -66,7 +66,9 @@ A move is allowed when its point is at or before the stop (`stopAllows`, `ui/lib
 - Publish checks what the stop expects (`ui/server/features/tasks/publish-check.js:154-181`).
 
 Anything that lands on `main` is the route's last point.
-On `pr-into-develop`, the pull request `develop` → `main` is opened by the publisher (`gh pr create`) and merged by the orchestrator with `issuekit pr merge --when-green`.
+On `pr-into-develop`, the pull request `develop` → `main` is opened and merged by the publish tool (`mcp__ui__publish`, parts `pull-request-main` and `merge-main`, in the order of `chainFor` in `ui/server/features/tasks/publish-chain.js`) in a project session.
+Only a terminal session with no project server types `issuekit pr <N> --head develop --base main` and `issuekit pr merge <PR#> --when-green`.
+Known limit: the `develop` → `main` pull request has no Codex review, so the merge verb refuses its merge until a review receipt exists (`decideMerge`, `ui/lib/merge-decision.js`).
 With `merged`, the issue leaves Publish with its branch and worktree kept, named "kept until it reaches main". Cleanup removes only work proven inside `main`.
 A push of a work branch is allowed only for the push lane (the senior-analyst); the main loop is denied (`pushDecision` in `ui/lib/consequential.js`).
 Every other push is left to `policy.push`.
@@ -109,9 +111,9 @@ The check reads the recorded question. A shell write to the state files is not r
 
 ## Where an issue waits for the stop
 
-- Stop `no commit`: after Review or Fix the issue waits in Ready, not committed. The owner's word moves it to Commit (`ui/server/features/tasks/flow-task.js:311`, `ui/server/features/tasks/flow-machine.js:113`).
-- Stop `commit`: after Commit the issue waits in Ready, not published (`ui/server/features/tasks/flow-task.js:312`).
-- `github.noAgentPush` holds every entry into Publish in Ready, not published (`ui/server/features/tasks/flow-task.js:321`).
+- Stop `no commit`: after Review or Fix the issue waits in Ready, not committed. The owner's word moves it to Commit (`ui/server/features/tasks/flow-task.js:349`, `ui/server/features/tasks/flow-machine.js:124`).
+- Stop `commit`: after Commit the issue waits in Ready, not published (`ui/server/features/tasks/flow-task.js:350`).
+- `github.noAgentPush` holds every entry into Publish in Ready, not published (`ui/server/features/tasks/flow-task.js:359`).
 
 ## The sync hold
 

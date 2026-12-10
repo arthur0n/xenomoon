@@ -122,9 +122,18 @@
  * @property {number} [v] - FLOW_VERSION (flow-task.js) on a flow started since it existed; absent on an older one
  * @property {{ card: string, answered?: boolean }} [wait] - waiting-owner only: the wait card (board question task id) the store opened on entering, `answered` once the owner's answer on it is recorded (ui/server/features/tasks/tasks-store.wait.js); dropped on leaving
  * @property {boolean} [reworked] - build → waiting-owner → design was used (allowed once per issue)
+ * @property {BlockedRecord} [blocked] - a Publish failure nothing can repair (ui/server/features/tasks/flow-blocked.js); dropped by a move
  * @property {HeldRecord[]} [held] - client records written through the library tool before the issue had a change folder (#76); the library tool's `land` writes them there at Build
  * @property {LandedEntry[]} [landed] - the records the library tool's `land` wrote into the change folder for this issue (#76); land rewrites or removes only these, and only while their bytes are the ones it wrote
  * @property {LandedEntry[]} [landedInternal] - the internal decisions to keep written into the project folder at approval (#76); same rule, its own place
+ */
+/**
+ * @typedef {object} BlockedRecord
+ * @property {string} key - what was tried: head commit + refusal code (blockedKey)
+ * @property {string} code - the refusal code
+ * @property {string} text - the exact refusal text
+ * @property {string} part - the Publish chain part that refused
+ * @property {string} at - ISO time of the refusal
  */
 /**
  * One record a land wrote (#76): its `kind/slug` and the sha256 of the file bytes land wrote. The

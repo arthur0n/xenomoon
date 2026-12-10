@@ -13,6 +13,8 @@
 // turns) and unref the timer (never block process exit).
 import { readAutonomous } from "../autonomous/autonomous-store.js";
 import { runChecks } from "./pulse-checks.js";
+import { isPaused } from "../tasks/pause.js";
+import { PROJECT_DIR } from "../../core/config.js";
 import {
   readPulse,
   recordBeat,
@@ -71,10 +73,24 @@ function beatTurn(n, items) {
   };
 }
 
+/** @typedef {{ paused: () => boolean, checks: typeof runChecks }} BeatDeps */
+/** The real pause reader and sweep; tests replace them through beatNow. @type {BeatDeps} */
+const BEAT_DEPS = { paused: () => isPaused(PROJECT_DIR), checks: runChecks };
+
+/** Inject the beat turn into the session most recently active, unless it is busy or the project
+ * is paused now (asked at delivery, #159: a beat skipped under the pause is not kept).
+ * @param {number} n @param {PulseItem[]} fired @param {() => boolean} paused */
+function deliver(n, fired, paused) {
+  const live = target(); // re-resolve: the async checks may have outlived the old target
+  if (live && !live.isBusy() && !paused()) live.push(beatTurn(n, fired));
+}
+
 /** One beat. Runs the checks, keeps only NEW or CHANGED items, injects a turn if there are any.
- * Never throws — a failed beat records its error and the loop keeps its rhythm. */
-async function beat() {
-  if (beating) return;
+ * Never throws — a failed beat records its error and the loop keeps its rhythm. While the project
+ * is paused (#159, asked before the sweep and again at delivery) no turn is injected.
+ * @param {BeatDeps} deps */
+async function beat({ paused, checks }) {
+  if (beating || paused()) return;
   const state = readPulse();
   if (!state.active || state.sleeping) return;
   // Autonomous owns the session while it runs; a second injector would double-drive the Hive.
@@ -85,7 +101,7 @@ async function beat() {
   beating = true;
   try {
     const now = new Date().toISOString();
-    const { items, error, degraded } = await runChecks(state.scope);
+    const { items, error, degraded } = await checks(state.scope);
     // Delta: fire on a new id, or on an id whose action-deciding fingerprint changed.
     const fired = items.filter((i) => state.seen[i.id] !== i.fp);
     const suppressed = items.length - fired.length;
@@ -97,10 +113,7 @@ async function beat() {
     if (!degraded) pruneSeen(items.map((i) => i.id));
     const next = recordBeat({ fired, suppressed, now, error, flat: !degraded });
 
-    if (fired.length) {
-      const live = target(); // re-resolve: the async checks may have outlived the old target
-      if (live && !live.isBusy()) live.push(beatTurn(next.beats, fired));
-    }
+    if (fired.length) deliver(next.beats, fired, paused);
     broadcast(!degraded && next.flatBeats >= FLAT_BEATS_TO_SLEEP ? sleepPulse(now) : next);
   } catch (err) {
     const state2 = recordBeat({
@@ -125,7 +138,7 @@ export function syncTimer() {
     return;
   }
   if (timer) return; // already ticking at the right cadence
-  timer = setInterval(() => void beat(), state.intervalMs);
+  timer = setInterval(() => void beat(BEAT_DEPS), state.intervalMs);
   timer.unref?.(); // never hold the process open
 }
 
@@ -155,9 +168,9 @@ export function noteHumanActivity(id) {
   syncTimer();
 }
 
-/** Fire a beat now (arming, or mcp__ui__pulse op:"now"). */
-export async function beatNow() {
-  await beat();
+/** Fire a beat now (arming, or mcp__ui__pulse op:"now"). @param {Partial<BeatDeps>} [deps] tests */
+export async function beatNow(deps) {
+  await beat({ ...BEAT_DEPS, ...deps });
 }
 
 /** Re-broadcast current state to every client (after arm/disarm from a control message). */

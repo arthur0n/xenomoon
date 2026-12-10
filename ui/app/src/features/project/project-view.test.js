@@ -200,7 +200,7 @@ void test("bannerLines: null when found, the exact lines when not found", () => 
     hint: "Point the framework at your project (it only reads it — it stays in its own repo):",
     code: [
       "npm run install-project -- /path/to/your/project",
-      "# in the framework install; then start it from the hub (npm run hub), or one-off: npm start /path/to/your/project",
+      "# in the framework install; then start it from the hub (npm run hub)",
     ],
   });
 });

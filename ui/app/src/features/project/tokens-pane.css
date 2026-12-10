@@ -73,7 +73,7 @@
   background: var(--panel-2);
 }
 .tokens-session-current .tokens-session-name {
-  color: var(--accent, var(--text-1));
+  color: var(--accent);
 }
 .tokens-note {
   padding: 8px 14px 4px;

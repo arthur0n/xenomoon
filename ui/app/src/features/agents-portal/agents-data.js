@@ -1,6 +1,6 @@
-// The external ("paid") agents catalog for the project page: GET /api/agents; a usable answer (a
-// non-empty list) replaces the stored one, anything else keeps it; only the newest load's answer is
-// stored. The poller loads at start, again after 15 s, then every 2 min.
+// The external ("paid") agents catalog for the project page: GET /api/agents; a non-empty list
+// replaces the stored one, anything else keeps it (an empty list is returned, never stored); only
+// the newest load's answer is stored. The poller loads at start, again after 15 s, then every 2 min.
 import { createStore } from "zustand/vanilla";
 import { useStore as useZustandStore } from "zustand";
 import { pageFetch, request } from "../../core/request.js";
@@ -15,7 +15,8 @@ export const REFRESH_INTERVAL_MS = 2 * 60_000; // the slow poll
 /**
  * @typedef {object} AgentsStore
  * @property {import("zustand/vanilla").StoreApi<AgentsState>} api - the Zustand store
- * @property {() => Promise<AgentDescriptor[] | null>} load - the usable catalog received, else null; never rejects
+ * @property {() => Promise<AgentDescriptor[] | null>} load - the list received (may be empty), null
+ *   for a failed, unparsable or non-list answer; never rejects
  */
 
 /** @param {{ fetch?: FetchFn }} [opts] @returns {AgentsStore} */
@@ -28,9 +29,9 @@ export function makeAgents({ fetch = pageFetch } = {}) {
     // The body is parsed whatever the status; endpoint missing or unreachable: keep what is shown.
     const answer = await request(fetch, "/api/agents");
     const body = answer ? await answer.read() : null;
-    if (!body?.ok || !Array.isArray(body.data) || body.data.length === 0) return null;
+    if (!body?.ok || !Array.isArray(body.data)) return null;
     const catalog = /** @type {AgentDescriptor[]} */ (body.data);
-    if (mine === generation) api.setState({ catalog }, true);
+    if (catalog.length > 0 && mine === generation) api.setState({ catalog }, true);
     return catalog;
   };
 

@@ -1,5 +1,5 @@
 // The Skills window's data, as a hook (SkillsModal.jsx renders it): the load with its guards and
-// Try again, the save, the agent-skills reload after a save and the skills reload after the setup
+// Try again, the save, the agent-skills reload after a save and the same load again after the setup
 // wizard. The cleanup makes every pending load stale and closes the nested setup window.
 // Rules: skills-view.js; requests: skills-data.js.
 import { useEffect, useRef, useState } from "react";
@@ -14,7 +14,6 @@ import {
   saveOutcome,
   sessionLists,
   sessionOverrides,
-  SKILLS_LOAD_FAILED,
 } from "./skills-view.js";
 import { skillsData } from "./skills-data.js";
 
@@ -51,26 +50,32 @@ export function useSkills() {
   };
 
   // The window's load: both GETs; either failing fails it. One at a time (a "Try again" while a load
-  // runs sends nothing), and only the newest load writes (the cleanup makes every pending one stale).
+  // runs sends nothing) unless `supersede` (the wizard's reload: the running load goes stale), and
+  // only the newest load writes (the cleanup makes every pending one stale). True: lists filled.
   const loadGen = useRef(0);
   const loadingRef = useRef(false);
   const [retrying, setRetrying] = useState(false);
-  const load = async () => {
-    if (loadingRef.current) return;
+  const noteDue = useRef(false); // the wizard saved: the next good load shows the restart note
+  /** @param {boolean} [supersede] @returns {Promise<boolean>} */
+  const load = async (supersede = false) => {
+    if (loadingRef.current && !supersede) return false;
     loadingRef.current = true;
     const mine = ++loadGen.current;
     setRetrying(true);
     const [s, a] = await Promise.all([skillsData.loadSkills(), skillsData.loadAgentSkills()]);
-    if (mine !== loadGen.current) return;
+    if (mine !== loadGen.current) return false;
     loadingRef.current = false;
     setRetrying(false);
     if (!s.ok || !a.ok || !isSkillsAnswer(s.data) || !isAgentSkillsAnswer(a.data)) {
       setSession("failed");
-      return;
+      return false;
     }
     fillSession(s.data);
     setAgents(a.data);
     setAgentDraft(agentFirstDraft(a.data));
+    if (noteDue.current) setRestartNote(true);
+    noteDue.current = false;
+    return true;
   };
 
   useEffect(() => {
@@ -135,22 +140,19 @@ export function useSkills() {
     modals.open("skill-setup");
   };
 
-  // The wizard just wrote the overrides: show the restart text, then load /api/skills again and
-  // rebuild the lists from it (so a Save never erases the opt-ins).
+  // The wizard just wrote the overrides: clear the lists, then run the window's load for both lists
+  // (a running one goes stale, so its pre-wizard drafts never land and a Save never erases the
+  // opt-ins). A failed reload is "failed" (Try again, Save blocked); the note shows after the next
+  // good load, also one started by "Try again".
   const afterSetup = async () => {
     setSession("after-setup");
     setRestartNote(false);
     setBuiltins({});
     setWorkspace({});
+    setAgents(null);
     setWizardSkills(null);
-    const s = await skillsData.loadSkills();
-    if (!alive.current) return;
-    if (!s.ok || !isSkillsAnswer(s.data)) {
-      setError({ text: SKILLS_LOAD_FAILED, color: "" }); // Save stays blocked
-      return;
-    }
-    fillSession(s.data);
-    setRestartNote(true);
+    noteDue.current = true;
+    await load(true);
   };
 
   const lists = typeof session === "object" ? session : null;

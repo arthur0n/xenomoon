@@ -18,6 +18,7 @@ const RESTART_TITLE =
   "Save-independent: restarts the UI server (sessions reconnect). Only needed for a domain/project switch — config and prompt edits apply per-session without it.";
 const RELOAD_AFTER_MS = 3500; // restart takes ~2-4 s
 const LOAD_FAILED = "Couldn't load settings — is the server up to date?";
+const NO_AGENTS = "No external agents on this server.";
 
 const close = () => {
   modals.close("settings");
@@ -119,6 +120,7 @@ function SettingsWindow() {
         {load === "failed" && (
           <LoadError message={LOAD_FAILED} busy={retrying} onRetry={loadCatalog} />
         )}
+        {load === "ready" && descs.length === 0 && <span className="muted">{NO_AGENTS}</span>}
         {descs.map((d) => {
           const draft = drafts[d.id];
           if (!draft) return null;

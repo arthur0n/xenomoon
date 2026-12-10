@@ -1,7 +1,7 @@
 # Roadmap — External-Agent Portal + Kimi K3 Coder (ACP)
 
 > **Status: IMPLEMENTED (2026-07-18).** All three phases landed: (A) agents portal + server
-> registry (`ui/server/agents/`, `ui/client/features/agents-portal/`), (B) Kimi coder over ACP
+> registry (`ui/server/agents/`, `ui/app/src/features/agents-portal/`), (B) Kimi coder over ACP
 > (`ui/server/integrations/acp/acp-client.js`, `integrations/kimi/`, `mcp-tools/kimi-tool.js`),
 > (C) Kimi reviewer role (`role: "reviewer"` on `mcp__ui__kimi`, read-only).
 >
@@ -110,8 +110,8 @@ runtime regression = acceptance bar.
 - `ui/server/core/session.js` — pass `waitFor` at :342; inject `KIMI_BLOCK` at :337 gated on
   enabled; wire `stop_task` control (:576+) → ACP `session/cancel` + kill child.
 - `ui/server/agents/registry.js` — kimi descriptor (`roles:["coder"]`, `runtimeKind:"acp"`).
-- `ui/client/features/agents/agents.js:37,55-65` — kimi ROLE_COLOR + DISPLAY.
-- `ui/lib/types.js` + `ui/client/core/reducer.js:62-89` — generalize `{type:"hermes"}` relay
+- `ui/app/src/core/agents.js:31,60` — kimi ROLE_COLOR + DISPLAY.
+- `ui/lib/types.js` + `ui/app/src/core/reducer.js:69` — generalize `{type:"hermes"}` relay
   msg into `{type:"extAgent", agentId, phase, …}` with hermes alias kept.
 - `package.json` — `kimi:setup`, `kimi:check` scripts.
 

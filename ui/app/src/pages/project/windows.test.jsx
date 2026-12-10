@@ -15,6 +15,7 @@ import { SKILLS_LOAD_FAILED } from "../../features/settings/skills-view.js";
 import Composer from "../../features/chat/Composer.jsx";
 import { transcriptDraft } from "../../features/sessions/transcript-draft.js";
 import { EXAMPLE, page, quietConsole, resetPage, send } from "./test-page.jsx";
+import { click, open, settle, stubFetch } from "./windows-test-support.js";
 
 afterEach(() => {
   resetPage();
@@ -22,48 +23,6 @@ afterEach(() => {
   agents.api.setState({ catalog: null }, true);
   transcriptDraft.clear();
 });
-
-/**
- * Answer every fetch with the JSON `answer(url)` gives (restored by node:test after the test).
- * @param {import("node:test").TestContext} t
- * @param {(url: string) => unknown} answer
- */
-function stubFetch(t, answer) {
-  t.mock.method(globalThis, "fetch", (/** @type {string} */ url) =>
-    Promise.resolve({
-      ok: true,
-      headers: { get: () => "application/json" },
-      json: () => Promise.resolve(answer(url)),
-    }),
-  );
-}
-
-/** Let the stubbed fetches answer and React render what they set. */
-async function settle() {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-}
-
-/** Click the element `selector` finds in the body. @param {string} selector */
-function click(selector) {
-  const el = document.body.querySelector(selector);
-  assert.equal(el !== null, true, `${selector} is shown`);
-  // happy-dom's MouseEvent is typed apart from lib.dom's Event; at run time it is the DOM's own.
-  const event = /** @type {Event} */ (
-    /** @type {unknown} */ (new domWindow.MouseEvent("click", { bubbles: true }))
-  );
-  act(() => {
-    el?.dispatchEvent(event);
-  });
-}
-
-/** @param {import("../../core/modals.js").ModalName} name */
-function open(name) {
-  act(() => {
-    modals.open(name);
-  });
-}
 
 /** What the body shows: window heads, guard titles, and whether `ids` are present. @param {string[]} ids */
 function seen(ids) {

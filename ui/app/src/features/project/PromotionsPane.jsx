@@ -1,5 +1,6 @@
 // The Promote pane's list, `div#promotions-list` + `div#promotions-empty`. Rules: ./project-view.js.
-// Rows are keyed by id AND status; "Promote now" resets on every snapshot.
+// Rows are keyed by id AND status; "Promote now" resets on every snapshot. A lesson (#147) shows its
+// last failure under the row and, once promoted, stays listed with its pull request link.
 import { useMemo, useState } from "react";
 import { useStore } from "../../core/store.js";
 import { decideMessage, livePromotions, promoRow, runMessage, showEmpty } from "./project-view.js";
@@ -39,6 +40,12 @@ function PromoRow({ p, send }) {
       </div>
       {r.reason ? <div className="promo-reason">{r.reason}</div> : null}
       <div className="promo-status">{r.statusText}</div>
+      {p.error ? <div className="promo-error">{p.error}</div> : null}
+      {p.pr ? (
+        <a className="promo-pr" href={p.pr} target="_blank" rel="noreferrer">
+          pull request
+        </a>
+      ) : null}
       {r.action === "decide" ? (
         <div className="promo-actions">
           <button
@@ -72,10 +79,14 @@ function PromoRow({ p, send }) {
 export default function PromotionsPane({ send }) {
   const items = useStore((s) => s.promotions);
   const live = useMemo(() => livePromotions(items), [items]);
+  const shown = useMemo(
+    () => items.filter((p) => live.includes(p) || (p.status === "promoted" && p.pr)),
+    [items, live],
+  );
   return (
     <>
       <div id="promotions-list">
-        {live.map((p) => (
+        {shown.map((p) => (
           <PromoRow key={`${p.id}:${p.status}`} p={p} send={send} />
         ))}
       </div>

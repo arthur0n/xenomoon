@@ -9,7 +9,16 @@ import http from "node:http";
 import { spawn } from "node:child_process";
 import { WebSocketServer } from "ws";
 import { parseJSON } from "../../lib/json.js";
-import { PORT, PROJECT_DIR, PROJECT_FOUND, CONFIG_FILE, DOMAIN, ENGINE_LABEL } from "./config.js";
+import path from "node:path";
+import {
+  PORT,
+  PROJECT_DIR,
+  PROJECT_FOUND,
+  CONFIG_FILE,
+  DOMAIN,
+  DOMAIN_PLUGIN_DIR,
+  ENGINE_LABEL,
+} from "./config.js";
 import { tryEnsureIgnores, ensureLogDir } from "./project-side.js";
 import { applyProjectGithubIdentity } from "./gh-token.js";
 import { AGENT_REGISTRY } from "../agents/registry.js";
@@ -49,6 +58,8 @@ import {
 } from "../features/skills/skills.js";
 import { listAgentSkills, applyAssignment } from "../features/skills/agent-skills.js";
 import { readSkills } from "../features/skills/skill-registry.js";
+import { readPromotions } from "../features/promotions/promotions-store.js";
+import { settleLessonsAtStart } from "../features/promotions/promote-lesson.settle.js";
 
 /** Read a request body and write it as a transcript; respond with the path or an error.
  * @param {import("node:http").IncomingMessage} req @param {import("node:http").ServerResponse} res */
@@ -139,6 +150,12 @@ if (PROJECT_FOUND) {
   const skillSetup = applySkillSetup();
   if (skillSetup.applied)
     console.log("skills: applied skill-setup overrides from .xenomoon/skill-setup.json");
+  // A promoted lesson now in the domain pack leaves the project (#147); logs, never stops the start.
+  settleLessonsAtStart({
+    projectDir: PROJECT_DIR,
+    packLibraryDir: path.join(DOMAIN_PLUGIN_DIR, "library"),
+    readRows: readPromotions,
+  });
 }
 
 /** Save the wizard result to .xenomoon/skill-setup.json (applied to settings on next startup).

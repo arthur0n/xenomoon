@@ -21,7 +21,7 @@
 //                                  # CI: also exits 1 when there are NO project/denylisted terms
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { scanPath, filesUnder } from "../features/promotions/contamination.js";
 import { loadDenylist, findTerms } from "./denylist.js";
 import { installTerms } from "./known-projects.js";
@@ -36,69 +36,87 @@ const PLUGIN_DIR = frameworkPluginDir(FRAMEWORK_DIR);
 // `projectDir`), read straight from .xenomoon.json by installTerms — never `config.js`: its
 // import triggers a load-time domain/engine probe, and this must stay runnable in CI where no
 // project is bound. A missing or unreadable descriptor gives empty lists, never a broken gate.
-const { denylist, businessTerms } = installTerms(FRAMEWORK_DIR);
+/** @typedef {{ denylist: string[], businessTerms: string[], localTerms: string[] }} GateTerms */
 
-/** @type {string[]} */
-let localTerms;
-try {
-  localTerms = loadDenylist().terms;
-} catch (e) {
-  console.error(`✗ contamination: ${e instanceof Error ? e.message : String(e)}`);
-  process.exit(1);
+/** The gate's terms for the install at `installDir`: its projects' terms plus the local
+ * denylist. Throws when the denylist cannot be read. @param {string} installDir @returns {GateTerms} */
+export function gateTerms(installDir) {
+  return { ...installTerms(installDir), localTerms: loadDenylist().terms };
 }
 
-if (process.argv.includes("--require-terms") && denylist.length + localTerms.length === 0) {
-  // A gate with no names to look for passes by seeing nothing — in CI that is a failure.
-  console.error(
-    "✗ contamination: --require-terms: the term list is EMPTY, so names cannot be checked.\n" +
-      "  In CI set the XENOMOON_DENYLIST_TERMS secret (docs/process/denylist.md).",
-  );
-  process.exit(1);
-}
-
-/** Every capability tree this gate scans: [dir, isRecordsTree]. @type {Array<[string, boolean]>} */
-const targets = [];
-if (existsSync(DOMAINS_DIR))
-  for (const d of readdirSync(DOMAINS_DIR, { withFileTypes: true })) {
-    if (!d.isDirectory()) continue;
-    for (const sub of ["skills", "library"])
-      targets.push([path.join(domainPluginDirOf(FRAMEWORK_DIR, d.name), sub), sub === "library"]);
-  }
-for (const sub of ["skills", "library"])
-  targets.push([path.join(PLUGIN_DIR, sub), sub === "library"]);
-
-/** @type {Array<{ file: string, signal: string, match: string, hint: string }>} */
-const hits = [];
-for (const [p, isRecords] of targets) {
-  if (!existsSync(p)) continue;
-  // Library records get the records-only mapping check; skills the universal signals.
-  hits.push(...scanPath(p, { checkMapping: isRecords, all: true, denylist, businessTerms }));
-  if (localTerms.length)
-    for (const f of filesUnder(p)) {
-      let text;
-      try {
-        text = readFileSync(f, "utf8");
-      } catch {
-        continue; // binary / unreadable — no typed name to find
+/** Every hit in the capability trees `targets` ([dir, isRecordsTree]); a missing dir has none.
+ * @param {Array<[string, boolean]>} targets @param {GateTerms} terms
+ * @returns {Array<{ file: string, signal: string, match: string, hint: string }>} */
+export function contaminationHits(targets, { denylist, businessTerms, localTerms }) {
+  /** @type {Array<{ file: string, signal: string, match: string, hint: string }>} */
+  const hits = [];
+  for (const [p, isRecords] of targets) {
+    if (!existsSync(p)) continue;
+    // Library records get the records-only mapping check; skills the universal signals.
+    hits.push(...scanPath(p, { checkMapping: isRecords, all: true, denylist, businessTerms }));
+    if (localTerms.length)
+      for (const f of filesUnder(p)) {
+        let text;
+        try {
+          text = readFileSync(f, "utf8");
+        } catch {
+          continue; // binary / unreadable — no typed name to find
+        }
+        for (const h of findTerms(text, f, localTerms))
+          hits.push({
+            file: f,
+            signal: "denylisted-name",
+            match: h.term,
+            hint: `line ${h.line}: a name from the local denylist — never ship it; use a neutral name.`,
+          });
       }
-      for (const h of findTerms(text, f, localTerms))
-        hits.push({
-          file: f,
-          signal: "denylisted-name",
-          match: h.term,
-          hint: `line ${h.line}: a name from the local denylist — never ship it; use a neutral name.`,
-        });
-    }
+  }
+  return hits;
 }
 
-if (hits.length) {
-  console.error(`✗ contamination: ${hits.length} hit(s) in the capability trees:`);
-  for (const h of hits)
+function main() {
+  /** @type {GateTerms} */
+  let terms;
+  try {
+    terms = gateTerms(FRAMEWORK_DIR);
+  } catch (e) {
+    console.error(`✗ contamination: ${e instanceof Error ? e.message : String(e)}`);
+    process.exit(1);
+  }
+  const { denylist, localTerms } = terms;
+
+  if (process.argv.includes("--require-terms") && denylist.length + localTerms.length === 0) {
+    // A gate with no names to look for passes by seeing nothing — in CI that is a failure.
     console.error(
-      `    ${path.relative(FRAMEWORK_DIR, h.file)} — ${h.signal} ("${h.match}")\n      ${h.hint}`,
+      "✗ contamination: --require-terms: the term list is EMPTY, so names cannot be checked.\n" +
+        "  In CI set the XENOMOON_DENYLIST_TERMS secret (docs/process/denylist.md).",
     );
-  process.exit(1);
+    process.exit(1);
+  }
+
+  /** Every capability tree this gate scans: [dir, isRecordsTree]. @type {Array<[string, boolean]>} */
+  const targets = [];
+  if (existsSync(DOMAINS_DIR))
+    for (const d of readdirSync(DOMAINS_DIR, { withFileTypes: true })) {
+      if (!d.isDirectory()) continue;
+      for (const sub of ["skills", "library"])
+        targets.push([path.join(domainPluginDirOf(FRAMEWORK_DIR, d.name), sub), sub === "library"]);
+    }
+  for (const sub of ["skills", "library"])
+    targets.push([path.join(PLUGIN_DIR, sub), sub === "library"]);
+
+  const hits = contaminationHits(targets, terms);
+  if (hits.length) {
+    console.error(`✗ contamination: ${hits.length} hit(s) in the capability trees:`);
+    for (const h of hits)
+      console.error(
+        `    ${path.relative(FRAMEWORK_DIR, h.file)} — ${h.signal} ("${h.match}")\n      ${h.hint}`,
+      );
+    process.exit(1);
+  }
+  console.log(
+    `ok  contamination: pack + CORE skills/library are agnostic${denylist.length ? ` (project terms: ${denylist.join(", ")})` : ""}${localTerms.length ? ` (+${localTerms.length} denylisted name(s))` : ""}.`,
+  );
 }
-console.log(
-  `ok  contamination: pack + CORE skills/library are agnostic${denylist.length ? ` (project terms: ${denylist.join(", ")})` : ""}${localTerms.length ? ` (+${localTerms.length} denylisted name(s))` : ""}.`,
-);
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();

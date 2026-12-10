@@ -54,8 +54,8 @@ test("promoteOne: moves into the pluginDir it is given (end to end on disk)", ()
   assert.ok(!existsSync(path.join(FRAMEWORK_PLUGIN_DIR, "skills", "neat-thing")));
 });
 
-test("library kind: refused with the #147 sentence, flat or <kind>/<slug>; the record stays and no plugin is touched", async () => {
-  const { LIBRARY_NOT_PROMOTED, PROMOTE_KINDS } = await import("./promote-run.js");
+test("library kind: the plugin move never takes a lesson; the record stays and no plugin is touched", async () => {
+  const { PROMOTE_KINDS } = await import("./promote-run.js");
   assert.ok(!PROMOTE_KINDS.has("library"));
   const root = path.join(scratch, "library-promotion");
   const project = path.join(root, "project");
@@ -63,14 +63,8 @@ test("library kind: refused with the #147 sentence, flat or <kind>/<slug>; the r
   const record = path.join(project, ".claude", "library", "findings", "lockfile-drift.md");
   mkdirSync(path.dirname(record), { recursive: true });
   writeFileSync(record, "---\nname: lockfile-drift\ndescription: x\n---\nAgnostic finding body.\n");
-  for (const name of ["findings/lockfile-drift.md", "business-rules.md"]) {
-    const r = promoteOne("library", name, project, { pluginDir: fixturePlugin });
-    assert.deepEqual(r, { ok: false, msg: `skip library/${name}: ${LIBRARY_NOT_PROMOTED}` });
-  }
-  assert.equal(
-    LIBRARY_NOT_PROMOTED,
-    "A library record is not promoted through this flow: promotion into the domain library is issue #147 and is not built yet. The record stays in the project library.",
-  );
+  const r = promoteOne("library", "findings/lockfile-drift", project, { pluginDir: fixturePlugin });
+  assert.deepEqual(r, { ok: false, msg: "skip library/findings/lockfile-drift: unknown kind" });
   assert.ok(existsSync(record));
   assert.ok(!existsSync(fixturePlugin));
 });

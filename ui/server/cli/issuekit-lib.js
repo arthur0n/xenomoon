@@ -64,20 +64,22 @@ export const parseObject = (raw) => {
 
 // ── tiny shell helpers ───────────────────────────────────────────────────────
 /** `timeout` (ms): the process is stopped after it, and the call fails saying it timed out.
- * No timeout unless a caller asks for one.
- * @typedef {{ input?: string, allowFail?: boolean, cwd?: string, timeout?: number }} RunOpts */
+ * No timeout unless a caller asks for one. `env`: the child's whole env (default: inherited).
+ * @typedef {{ input?: string, allowFail?: boolean, cwd?: string, timeout?: number,
+ *   env?: Record<string, string | undefined> }} RunOpts */
 /** @typedef {{ status: number, out: string, err: string }} RunResult */
 
 /** A process that cannot start reports its spawn error in `err`; one stopped by `timeout`
  * reports "<cmd> timed out after <n> ms and was stopped".
  * @param {string} cmd @param {string[]} args @param {RunOpts} [opts] @returns {RunResult} */
-export function run(cmd, args, { input, allowFail, cwd, timeout } = {}) {
+export function run(cmd, args, { input, allowFail, cwd, timeout, env } = {}) {
   const r = spawnSync(cmd, args, {
     encoding: "utf8",
     input,
     cwd,
     maxBuffer: 64 * 1024 * 1024,
     ...(timeout ? { timeout } : {}),
+    ...(env ? { env } : {}),
   });
   // spawnSync on a timeout: status null, signal SIGTERM, error.code "ETIMEDOUT".
   const timedOut = /** @type {NodeJS.ErrnoException | undefined} */ (r.error)?.code === "ETIMEDOUT";

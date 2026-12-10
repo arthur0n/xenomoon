@@ -14,6 +14,8 @@ const OUR_PAIRS = [
   [HELPER_KEY, ""],
   [HELPER_KEY, "!gh auth git-credential"],
 ];
+// Inherited overrides that would hand a publish to another identity or prompt for one (git(1)).
+const OWNER_ENV_DROP = ["GIT_SSH_COMMAND", "GIT_SSH", "GIT_ASKPASS", "SSH_ASKPASS"];
 
 /** @typedef {{ status: number | null, stdout: string, error?: Error }} GhResult */
 /** @typedef {(args: string[]) => GhResult} GhRun */
@@ -105,8 +107,14 @@ function clearOurIdentity(env) {
 }
 
 /** `gh auth token --user` for the user, or a throw naming the user (never the token or output).
- * @param {GhRun} run @param {string} user @returns {string} */
-function lookupToken(run, user) {
+ * `who` names the user in the messages; `fix` is the alternative offered after `gh auth login`.
+ * @param {GhRun} run @param {string} user @param {{ who?: string, fix?: string }} [words]
+ * @returns {string} */
+function lookupToken(run, user, words = {}) {
+  const {
+    who = `the project's github user "${user}"`,
+    fix = ", or fix github.user in the project's settings file",
+  } = words;
   const result = run(["auth", "token", "--user", user]);
   const code = /** @type {NodeJS.ErrnoException | undefined} */ (result.error)?.code;
   if (code === "ENOENT")
@@ -115,12 +123,12 @@ function lookupToken(run, user) {
     );
   if (code === "ETIMEDOUT")
     throw new Error(
-      `GitHub identity: looking up the token of the project's github user "${user}" timed out after ${GH_TIMEOUT_MS / 1000} s (gh auth token --user ${user}). Check that \`gh auth status\` answers, then start again.`,
+      `GitHub identity: looking up the token of ${who} timed out after ${GH_TIMEOUT_MS / 1000} s (gh auth token --user ${user}). Check that \`gh auth status\` answers, then start again.`,
     );
   const token = result.stdout.trim();
   if (result.error || result.status !== 0 || !token)
     throw new Error(
-      `GitHub identity: the project's github user "${user}" is not logged in on this machine (gh auth token --user ${user} failed${code ? `: ${code}` : ""}). Run \`gh auth login\` and sign in as ${user}, or fix github.user in the project's settings file.`,
+      `GitHub identity: ${who} is not logged in on this machine (gh auth token --user ${user} failed${code ? `: ${code}` : ""}). Run \`gh auth login\` and sign in as ${user}${fix}.`,
     );
   return token;
 }
@@ -159,6 +167,98 @@ export function applyProjectGithubIdentity({
   env.GH_TOKEN = token;
   env[MARK] = user;
   return { user };
+}
+
+/**
+ * The env a child that publishes to the framework repo `owner/name` runs with (#147): a copy of
+ * `base` without the project's identity (GH_TOKEN, GITHUB_TOKEN, our GIT_CONFIG_* pairs, the
+ * marker) and with the repo owner's token as GH_TOKEN plus the entries routing github.com HTTPS
+ * through `gh auth git-credential`. `{ refusal }` names `gh auth login` and the owner, never the
+ * token. `base` is never changed.
+ * @param {string} repo @param {{ run?: GhRun, base?: Env }} [deps]
+ * @returns {{ env: Env } | { refusal: string }}
+ */
+export function frameworkOwnerEnv(repo, { run = runGh, base = process.env } = {}) {
+  const [owner = "", name, extra] = repo.split("/");
+  if (!owner || !name || extra !== undefined)
+    return { refusal: `GitHub identity: "${repo}" is not an owner/name repo` };
+  const env = { ...base };
+  clearOurIdentity(env);
+  delete env.GH_TOKEN;
+  delete env.GITHUB_TOKEN;
+  let token;
+  try {
+    token = lookupToken(run, owner, {
+      who: `the framework repo's owner "${owner}"`,
+      fix: `, the GitHub user that owns ${repo}`,
+    });
+  } catch (e) {
+    return { refusal: messageOf(e) };
+  }
+  const { span, pairs } = readPairs(env);
+  writePairs(env, span, [...pairs, ...OUR_PAIRS]);
+  for (const key of OWNER_ENV_DROP) delete env[key];
+  env.GIT_TERMINAL_PROMPT = "0";
+  env.GH_TOKEN = token;
+  return { env };
+}
+
+/** @typedef {(cmd: string, args: string[], opts?: { cwd?: string, allowFail?: boolean, env?: Env }) => { status: number, out: string, err: string }} GitExec */
+
+/** `url` after the longest matching rewrite in `rules`, git-config(1) "url.<base>.insteadOf": "Any
+ * URL that starts with this value will be rewritten to start, instead, with <base> [...] the longest
+ * match is used"; the rule used, or undefined when none matches.
+ * @param {string} url @param {Rewrite[]} rules @returns {{ to: string, rule?: Rewrite }} */
+function rewriteOf(url, rules) {
+  let rule;
+  for (const r of rules)
+    if (url.startsWith(r.from) && (!rule || r.from.length > rule.from.length)) rule = r;
+  return { to: rule ? rule.base + url.slice(rule.from.length) : url, rule };
+}
+
+/** @typedef {{ origin: string, key: string, base: string, from: string, push: boolean }} Rewrite */
+
+/**
+ * The refusal when git, run in `dir` with `env`, would fetch from or push to another address than
+ * `url`: the effective fetch address is `url` after the longest matching `url.<base>.insteadOf`;
+ * the effective push address is `url` after the longest matching `url.<base>.pushInsteadOf`, else
+ * the fetch address (git-config(1), "Variables": url.<base>.insteadOf and url.<base>.pushInsteadOf).
+ * Keys come from every config file git reads in `dir`, conditional includes and GIT_CONFIG_* pairs
+ * included. A rewrite that leaves the address unchanged passes. Else null.
+ * @param {{ url: string, dir: string, env: Env, exec: GitExec }} at @returns {string | null}
+ */
+export function urlRewriteRefusal({ url, dir, env, exec }) {
+  const args = [
+    "config",
+    "--show-origin",
+    "--get-regexp",
+    "^url\\..*\\.(insteadof|pushinsteadof)$",
+  ];
+  const r = exec("git", args, { cwd: dir, env, allowFail: true });
+  if (r.status === 1 && !r.out.trim()) return null; // no such key anywhere
+  if (r.status !== 0)
+    return `the git url rewrites could not be read (git config failed); nothing was published:\n${(r.err || r.out).trim()}`;
+  /** @type {Rewrite[]} */
+  const rules = [];
+  for (const line of r.out.split("\n")) {
+    const m = /^([^\t]*)\t(url\.(.*)\.(insteadof|pushinsteadof))(?: (.*))?$/.exec(line);
+    if (!m) continue;
+    const [, origin = "", key = "", base = "", kind, from = ""] = m;
+    rules.push({ origin, key, base, from, push: kind === "pushinsteadof" });
+  }
+  const fetch = rewriteOf(
+    url,
+    rules.filter((x) => !x.push),
+  );
+  const pushed = rewriteOf(
+    url,
+    rules.filter((x) => x.push),
+  );
+  const push = pushed.rule ? pushed : fetch;
+  const bad = [fetch, push].find((x) => x.to !== url)?.rule;
+  return bad
+    ? `git would not publish to ${url} over HTTPS: the git setting ${bad.key} (${bad.origin}) rewrites that address. Remove that key from that config (git config unset), then try again; nothing was published.`
+    : null;
 }
 
 /** The user whose token this module installed in `env`, or undefined. @param {Env} env */

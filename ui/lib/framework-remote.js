@@ -71,6 +71,15 @@ export function frameworkRemote(dir, { run = runGit } = {}) {
   return { remote, repo };
 }
 
+/** The HTTPS address `https://github.com/<owner>/<name>.git` of the framework repo, whatever form
+ * its remote URL has (SSH or HTTPS); `{ error }` as `frameworkRemote` gives it (a xenodot-forge
+ * repo stays refused). @param {string} dir @param {{ run?: GitRunner }} [deps]
+ * @returns {{ url: string, repo: string } | { error: string }} */
+export function frameworkHttpsUrl(dir, deps = {}) {
+  const got = frameworkRemote(dir, deps);
+  return "error" in got ? got : { url: `https://github.com/${got.repo}.git`, repo: got.repo };
+}
+
 /** The framework's `owner/name`, or null when `frameworkRemote` gives `{ error }` or throws.
  * @param {string} dir @returns {string | null} */
 export function frameworkRepo(dir) {

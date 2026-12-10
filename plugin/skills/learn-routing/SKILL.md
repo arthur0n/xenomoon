@@ -2,7 +2,7 @@
 name: learn-routing
 agents: [orchestrator]
 domain: universal
-description: Turn finished work into durable learnings — a cost gate that refuses to run without new signal, classification into FRAMEWORK / DOMAIN / PROJECT, one landing path per scope, and the contribution flow that PRs a domain's learnings upstream. Load after work lands, when asked to distil learnings, or when contributing them.
+description: Turn finished work into durable learnings — a cost gate that refuses to run without new signal, classification into FRAMEWORK / DOMAIN / PROJECT, one landing path per scope, and the lesson flow that carries a domain lesson to the framework repo. Load after work lands or when asked to distil learnings.
 ---
 
 # Learning, routed by scope
@@ -52,10 +52,16 @@ candidates per run. **Zero is a fine answer** and the most common correct one.
 following the `write-a-skill` method (trigger-rich description, steps, verification), then file it:
 `mcp__ui__promote` `{ kind: "skills", name: "<name>", reason: "<one line>" }`.
 
-**DOMAIN library record** (a verdict, finding or footgun) → state it in your report to the owner,
-agnostic, as a proposal. The promote tool refuses kind `library`
-(promotion into the domain library is issue #147, not built yet; the record stays in the project
-library). No project agent writes into a domain library.
+**DOMAIN library record** (a lesson: a finding or decision that would be true for another client
+of the same stack) → write it as a project library record (`mcp__ui__library`, kind `findings` or
+`decisions`), agnostic, then file it: `mcp__ui__promote` `{ kind: "library", name: "<kind>/<slug>",
+reason: "<one line>" }`. The owner approves on the promotions board and clicks "Promote now"; the
+server then opens a pull request on the framework repo with the framework owner's GitHub account,
+without an agent. No project agent writes into a domain library. A business rule is never a lesson.
+Refused, no force: a name already in the pack, a record that links to other project records, a
+text with a project name, a copied business-rule line or "our project" wording. The project keeps
+its copy until the merged lesson arrives with an update; at the next project start the copy is
+removed by itself. A promoted lesson is public: the framework repo is public.
 
 **PROJECT convention** → a record in the project's library, written with `mcp__ui__library`
 (`project-library` says which kind, which audience and when). A business rule waits for the
@@ -72,32 +78,6 @@ failure recorded only as a passing remark is a failure that repeats.
 the promote step runs deterministically (per-project denylist plus business-rule lines). So write
 drafts agnostically from the start — no project names, no verbatim business rules, no absolute
 paths. **State the technique, not the incident.**
-
-## 5. Contributing a domain's learnings upstream
-
-Promoted learnings live in the install. Sending them to the framework is a separate, deliberate act.
-
-**Scope, and refuse rather than improvise:**
-
-- stage ONLY paths under `domains/<name>/plugin/{skills,library}/` and their index files
-- NEVER stage `.xenomoon.json`, anything under `.claude/`, `ui/`, `plugin/` (CORE), another domain,
-  or any file naming the bound project. **A diff that wants those is not a contribution** — stop and
-  say why.
-- unrelated uncommitted changes in the checkout → stop, and have them committed or stashed first.
-  The branch must contain learnings only.
-
-**Then:** collect candidates (`git status --porcelain` over those two paths, plus committed-but-
-unpushed learning commits — nothing found means "nothing to contribute"); gate LOCALLY before any
-push (`node ui/server/cli/gen-contamination.js`, `npm run check:agnostic`, `npm run validate`);
-branch `contrib/<name>-<short-desc>` and commit only the scoped paths as
-`feat(<name>): <what the domain learned>`, **one learning theme per PR**; open the PR against the
-upstream trunk with each skill or record's one-line description and why it generalises, taken from
-the promotion's `reason`; then return to your own branch — the install keeps running on its trunk
-and the PR lives independently.
-
-**Collisions** (convention, no tooling): if upstream later lands a same-named capability, YOUR
-version wins locally on the next pull — move upstream's copy aside as `<name>.upstream/` and merge
-by hand. Descriptive slugs keep this rare.
 
 ## Report
 

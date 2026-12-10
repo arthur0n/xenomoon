@@ -5,11 +5,11 @@ a line under **Target** is not built until it moves to **Today**.
 
 ## The three levels
 
-| Level     | What it is                                                                                                                                                            | Where its lessons stay                |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| Framework | The flow, the agents, the server and the hub. It is fixed all the time, in one place.                                                                                 | The framework repo.                   |
-| Domain    | A kind of product (a web app, a mobile app, a pipeline stack). It changes how the framework works for that product and holds the lessons true for anyone building it. | The domain's pack, `domains/<name>/`. |
-| Project   | One client's work.                                                                                                                                                    | The project. They never leave it.     |
+| Level     | What it is                                                                                                                                                            | Where its lessons stay                        |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| Framework | The flow, the agents, the server and the hub. It is fixed all the time, in one place.                                                                                 | The framework repo.                           |
+| Domain    | A kind of product (a web app, a mobile app, a pipeline stack). It changes how the framework works for that product and holds the lessons true for anyone building it. | The domain's pack, `domains/<name>/`.         |
+| Project   | One client's work.                                                                                                                                                    | The project, while they are about the client. |
 
 A lesson moves up one level only when it has stopped being about the client, and only after the
 owner approves it. Example: a project finds that a lost cookie sends the page into an endless
@@ -34,15 +34,20 @@ redirect. That can happen in any web app, so it is a lesson of the web app domai
   `domains/<name>/plugin/library/`.
 - One hub per machine. It lists the projects of every install and starts each project through
   its own install.
-- An approved promotion moves the file into the install's `plugin/`. It does not reach the
-  domain's pack in `domains/<name>/` and it does not reach the framework repo.
-- The research agent writes records into the install's library without an approval.
+- An approved skill, agent or tool promotion moves the file into the install's `plugin/`. It does
+  not reach the domain's pack in `domains/<name>/` and it does not reach the framework repo.
+- A lesson (a project library record of kind `findings` or `decisions`, true for another client of
+  the same stack) reaches the pack as a pull request on the framework repo, opened by the server
+  with the framework owner's account when the owner approves it on the promotions board and clicks
+  "Promote now". The project keeps its copy until the merged lesson arrives with an update. A
+  promoted lesson is public. Not built: changing a lesson already in the pack, a private home.
+  See `plugin/docs/process/promotion.md`.
+- The research agent writes project records only. A record enters the domain library only through
+  that approval.
 
 ## Target
 
 - One framework copy per machine, in the folder layout below (#146). The copy choice and the name `framework` are done; the `projects/<name>/` folders are still open.
-- A promoted lesson lands in the domain's pack and reaches the framework repo as a pull request (#147).
-- A record enters a shared library only after the owner approves it (#147).
 - The hub page groups the projects by domain (#149).
 
 How a finding is routed between the three levels today: `plugin/docs/process/updates-routing.md`.

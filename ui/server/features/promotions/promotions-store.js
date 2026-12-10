@@ -11,6 +11,7 @@ import { parseJSON } from "../../../lib/json.js";
 import { PROJECT_DIR } from "../../core/config.js";
 
 /** @typedef {import("../../../lib/types.js").Promotion} Promotion */
+/** The same row type; the name promote-lesson.settle.js reads it by. @typedef {Promotion} LessonPromotion */
 
 const KINDS = new Set(["tools", "skills", "agents", "library"]);
 /** requested → approved → promoted, or requested → rejected. */
@@ -94,13 +95,25 @@ export function approvedPending() {
   return readPromotions().filter((p) => p.status === "approved");
 }
 
-/** Mark an entry promoted once its files have moved into the plugin.
- * @param {string} id @param {string} now @returns {Promotion[]} */
-export function markPromoted(id, now) {
+/** Mark an entry promoted once its files have moved into the plugin; a lesson also gets its `pr`
+ * and `lesson`, and a stored `error` is cleared.
+ * @param {string} id @param {string} now @param {Pick<Promotion, "pr" | "lesson">} [extra]
+ * @returns {Promotion[]} */
+export function markPromoted(id, now, extra = {}) {
+  const list = readPromotions().map((p) => {
+    if (p.id !== id || p.status !== "approved") return p;
+    const { error: _cleared, ...row } = p;
+    return { ...row, ...extra, status: /** @type {const} */ ("promoted"), at: now };
+  });
+  write(list);
+  return list;
+}
+
+/** Keep an approved entry approved with the sentence of its failed run.
+ * @param {string} id @param {string} error @returns {Promotion[]} */
+export function markFailed(id, error) {
   const list = readPromotions().map((p) =>
-    p.id === id && p.status === "approved"
-      ? { ...p, status: /** @type {const} */ ("promoted"), at: now }
-      : p,
+    p.id === id && p.status === "approved" ? { ...p, error } : p,
   );
   write(list);
   return list;

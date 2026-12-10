@@ -24,8 +24,10 @@ library. No → the PROJECT library.
 
 - **Domain library** — `domains/<name>/plugin/library/`. What is true of the product or platform
   the domain works with: its traps, how to work with it. Client-agnostic. No project agent
-  writes there. A lesson reaches it by promotion (#147, not built yet): proposed from a project,
-  approved by the owner.
+  writes there. A lesson (a `findings` or `decisions` record, never a business rule) reaches it by
+  `mcp__ui__promote` kind `library`, name `<kind>/<slug>`: the owner approves on the promotions board
+  and the server opens a pull request on the framework repo. The project keeps its copy until the
+  merged lesson arrives with an update. A promoted lesson is public.
 - **Project library** — what is true of this one project. Two places, one format:
   - `docs/library/` in the project's repo, tracked by git: records the client may see (audience `client`).
   - `.claude/library/` in the project folder: internal-only records (audience `internal`). It is

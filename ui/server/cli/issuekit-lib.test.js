@@ -73,6 +73,12 @@ function gitInit(dir) {
   assert.equal(r.status, 0, `git init failed: ${r.err}`);
 }
 
+test("run with an env gives the child exactly that env", () => {
+  const code = "process.stdout.write(`${process.env.RUN_ENV_PROBE}|${process.env.HOME ?? ''}`)";
+  const r = run(process.execPath, ["-e", code], { env: { RUN_ENV_PROBE: "given" } });
+  assert.equal(r.out, "given|");
+});
+
 test("projectConfig: the project's own config counts, a parent folder's outside its git repo does not", () => {
   withIsolatedGit(() => {
     const root = mkdtempSync(path.join(tmpdir(), "xeno-projcfg-"));

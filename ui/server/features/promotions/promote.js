@@ -10,11 +10,13 @@
 //                        e.g. npm run promote -- tools profile-handler.js
 //   • Manifest-driven: npm run promote -- --pending [/path/to/project]
 //                        promotes every APPROVED entry in .xenomoon/promotions.json (filed
-//                        via mcp__ui__promote, approved in the UI) and marks it `promoted`.
+//                        via mcp__ui__promote, approved in the UI) and marks it `promoted`;
+//                        an approved lesson (kind `library`) opens a pull request instead.
 import path from "node:path";
 import { PROJECT_DIR } from "../../core/config.js";
-import { approvedPending, markPromoted, readPromotions, summarize } from "./promotions-store.js";
+import { approvedPending, readPromotions, summarize } from "./promotions-store.js";
 import { PROMOTE_KINDS as KINDS, promoteOne } from "./promote-run.js";
+import { runApproved } from "./promote-run.lesson.js";
 
 const argv = process.argv.slice(2);
 const pending = argv.includes("--pending");
@@ -29,12 +31,9 @@ if (pending) {
   }
   let done = 0;
   for (const p of queue) {
-    const r = promoteOne(p.kind, p.name, project);
+    const r = runApproved(p, project, { force: argv.includes("--force") });
     console.log(`  ${r.ok ? "✓" : "–"} ${r.msg}`);
-    if (r.ok) {
-      markPromoted(p.id, new Date().toISOString());
-      done++;
-    }
+    if (r.ok) done++;
   }
   console.log(
     `promote --pending: ${done}/${queue.length} promoted. Restart the session to load them` +

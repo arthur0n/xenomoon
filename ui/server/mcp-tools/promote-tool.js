@@ -10,7 +10,8 @@ import { existsSync } from "node:fs";
 import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { addPromotion, summarize } from "../features/promotions/promotions-store.js";
-import { LIBRARY_NOT_PROMOTED, locate } from "../features/promotions/promote-run.js";
+import { locate } from "../features/promotions/promote-run.js";
+import { prepareProjectLesson } from "../features/promotions/promote-run.lesson.js";
 import { PROJECT_DIR } from "../core/config.js";
 
 /** File-time applicability check — a promotion that can never apply must be REJECTED at
@@ -18,7 +19,10 @@ import { PROJECT_DIR } from "../core/config.js";
  * entries once rotted for a fortnight). Returns a rejection message, or null when fine.
  * @param {string} kind @param {string} name @returns {string | null} */
 function unappliable(kind, name) {
-  if (kind === "library") return `promote REJECTED: ${LIBRARY_NOT_PROMOTED}`;
+  if (kind === "library") {
+    const prepared = prepareProjectLesson(PROJECT_DIR, name);
+    return prepared.ok ? null : `promote REJECTED: ${prepared.refusal}`;
+  }
   const { src, dst } = locate(kind, name, PROJECT_DIR);
   if (existsSync(dst))
     return (
@@ -50,14 +54,16 @@ export function makePromoteTool(send) {
       kind: z
         .enum(["tools", "skills", "agents", "library"])
         .describe(
-          "What kind of capability to promote. `library` is refused: a library record is not " +
-            "promoted through this flow (issue #147).",
+          "What kind of capability to promote. `library` is a lesson: one `findings` or " +
+            "`decisions` record of the project library, opened as a pull request into the " +
+            "domain pack on approval.",
         ),
       name: z
         .string()
         .describe(
           "Its name as it lives project-local: a tools/ filename (e.g. profile_frame.gd), a " +
-            ".claude/skills/<name> dir, or a .claude/agents/<name>(.md).",
+            ".claude/skills/<name> dir, a .claude/agents/<name>(.md), or for `library` the " +
+            "record as <kind>/<slug> (e.g. findings/retry-limit).",
         ),
       reason: z
         .string()

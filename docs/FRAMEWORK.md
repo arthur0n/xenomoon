@@ -116,8 +116,9 @@ transcripts,skills,autonomous,pulse}/`, `mcp-tools/` (in-process `makeXTool` SDK
 - **Two libraries.** Test: true for another client using the same product → the domain library
   (`domains/<name>/plugin/library/`, client-agnostic, no project agent writes there); else the
   project library. Records are written only through the `mcp__ui__library` tool and found with
-  its `search` action. A lesson reaches the domain library by promotion from a project, approved
-  by the owner (issue #147, not built). `plugin/library/` is the framework's own documentation.
+  its `search` action. A lesson (a `findings` or `decisions` record) reaches the domain library when
+  the owner approves it on the promotions board: the server opens a pull request on the framework
+  repo, and the project keeps its copy until the merged lesson arrives with an update. `plugin/library/` is the framework's own documentation.
 - Routing doctrine (webapp pack): vague brief → the design path first; bug → issue-tracker
   search first (issuekit; never re-try `DO-NOT-RETRY` attempts); research → Hermes
   worker first when enabled; every defect enters the flow at Screening.
@@ -144,7 +145,7 @@ The framework is designed to learn — per project and about itself.
 
 Shipped (in `plugin/`, run in installs):
 
-- **learn / debrief / contribute commands + researcher agent** — turn session outcomes
+- **learn / debrief commands + researcher agent** — turn session outcomes
   into project-local capabilities (`p-*` agents, skills, project library records) and queue
   material for promotion.
 - **promotions** (`ui/server/features/promotions/`, `<project>/.xenomoon/promotions.json`)

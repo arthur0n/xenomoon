@@ -21,9 +21,9 @@ Promotion is the DOMAIN path of the three-way routing convention — a promoted 
 a domain learning, never a spine fix and never a project fact. See
 `plugin/docs/process/updates-routing.md` for how FRAMEWORK / DOMAIN / PROJECT updates route.
 
-`mcp__ui__promote` and the promote run refuse kind `library`: "A library record is not promoted through
-this flow: promotion into the domain library is issue #147 and is not built yet. The record stays in the
-project library." See `project-library`.
+A **lesson** is the other thing that is promoted: a project library record of kind `findings` or
+`decisions` that would be true for another client of the same stack. It does not follow the flow
+below; it has its own, in "Lessons" at the end. A business rule is never a lesson.
 
 ## Flow
 
@@ -88,3 +88,23 @@ manifest so it has no hardcoded path), then re-promote.
 `promote` only ADDS new capabilities — it never UPDATES a file already in the plugin. To improve a
 materialized core tool/skill/agent, edit it in the plugin directly (it re-materializes to every
 install); keep project-specific bits in a project-local extension that sources the core.
+
+## Lessons — project library → domain library
+
+An agent files `mcp__ui__promote { kind: "library", name: "<kind>/<slug>", reason }`. The owner
+approves on the promotions board and clicks "Promote now". The server then opens a pull request on
+the framework repo with the framework owner's GitHub account, never the project's GitHub user, and
+without an agent. The pull request holds the record under `domains/<domain>/plugin/library/`
+(`decisions` becomes `verdicts`) and its index; its title and text come from the record's title and
+description. Code: `promote-lesson.js`, `promote-lesson.publish.js` in
+`ui/server/features/promotions/`.
+
+- **Refused, no force:** a business rule; a name already in the pack; a record that links to other
+  project records; a text with a project name, a copied business-rule line or "our project" wording.
+- **The project keeps its copy** until the pack on that machine holds the promoted text, which
+  happens when the pull request is merged and the install is updated. At the next project start the
+  copy is removed by itself. It is kept when it was changed after the promotion, and when the text
+  in the pack differs from what was promoted.
+- **A promoted lesson is public**, because the framework repo is public.
+- **Not built:** changing a lesson already in the pack (a normal pull request does that) and a
+  private home for lessons.

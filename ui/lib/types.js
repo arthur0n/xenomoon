@@ -226,12 +226,19 @@
  * deterministic record of a capability asked to be promoted into the plugin.
  * @typedef {object} Promotion
  * @property {string} id - short slug, e.g. "p3"
- * @property {"tools" | "skills" | "agents"} kind
- * @property {string} name - the capability's project-local name (tools/ file, skill dir, or agent .md)
+ * @property {"tools" | "skills" | "agents" | "library"} kind
+ * @property {string} name - the capability's project-local name (tools/ file, skill dir, or agent .md);
+ *   for kind `library`, the record as `<kind>/<slug>`
  * @property {string} [reason] - one line: why it's broadly useful beyond this project
  * @property {"requested" | "approved" | "rejected" | "promoted"} status
  * @property {string} [by] - requesting agent label
  * @property {string} at - ISO timestamp of the last state change
+ * @property {{ relPath: string, source: { file: string, audience: string, sha256: string }, packSha256?: string }} [lesson] -
+ *   kind `library`, once promoted: where it lands in the pack, the project file it came from and
+ *   that file's sha256 at promotion, and the sha256 of the pack text it published (never a text);
+ *   a row without `packSha256` is never settled
+ * @property {string} [pr] - kind `library`, once promoted: the pull request URL
+ * @property {string} [error] - kind `library`: the last failed run's sentence (cleared by a success)
  */
 
 // ---------- Autonomous Mode ----------

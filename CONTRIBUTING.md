@@ -7,8 +7,10 @@ is `plugin/docs/process/updates-routing.md` — read it first.
 ## What is PR-able
 
 - **Domain learnings only**: files under `domains/<name>/plugin/skills/` and
-  `domains/<name>/plugin/library/` (+ their kind indexes) that passed your local promote
-  gate. Use the shipped `/contribute` command — it stages exactly this and runs the gates.
+  `domains/<name>/plugin/library/` (+ their kind indexes). A lesson from a project library goes
+  by `mcp__ui__promote` kind `library`: the owner approves it on the promotions board, clicks
+  "Promote now", and the server opens the pull request with the framework owner's GitHub account.
+  A change to a lesson already in the pack is a normal pull request.
 - Framework (spine) fixes are welcome too, but as ordinary code PRs with `npm run validate`
   green — they are NOT "learnings" and never route through promotions. From an install
   that runs projects, open that PR with `issuekit framework-fix`. It adds the `spine`

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { commandFactsAt } from "./framework-remote.js";
+import { commandFactsAt, frameworkHttpsUrl } from "./framework-remote.js";
 
 const FW = realpathSync(mkdtempSync(path.join(tmpdir(), "fw-remote-")));
 const OTHER = realpathSync(tmpdir());
@@ -36,4 +36,17 @@ test("merge words are read from the reader's words, not the raw text (#138 item 
 
 test.after(() => {
   rmSync(FW, { recursive: true, force: true });
+});
+
+test("frameworkHttpsUrl: SSH and HTTPS remotes give one HTTPS address; xenodot-forge is refused", () => {
+  /** @param {string} url @returns {import("./framework-remote.js").GitRunner} */
+  const remoteAt = (url) => (_dir, args) => ({
+    status: 0,
+    stdout: args.length === 1 ? "origin\n" : `${url}\n`,
+  });
+  const want = { url: "https://github.com/owner/fw.git", repo: "owner/fw" };
+  for (const url of ["git@github.com:owner/fw.git", "https://github.com/owner/fw"])
+    assert.deepEqual(frameworkHttpsUrl("/x", { run: remoteAt(url) }), want, url);
+  const fork = frameworkHttpsUrl("/x", { run: remoteAt("git@github.com:o/xenodot-forge.git") });
+  assert.match("error" in fork ? fork.error : "", /xenodot-forge/);
 });

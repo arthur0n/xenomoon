@@ -10,6 +10,7 @@ import { slugify } from "./issuekit-lib.js";
 // project's `github.noAgentPush` (the process cwd), never the framework checkout's settings.
 import { run, ownerPushRefusal } from "./issuekit-remote.js";
 import { boundInstall, currentBranch, frameworkRemote, runGit } from "./install-main-guard.js";
+import { findOpenPr, outputOf, pushAndOpenPr } from "../core/framework-publish.js";
 
 /** @typedef {import("./install-main-guard.js").GitRunner} GitRunner */
 /** @typedef {typeof run} ExecRunner */
@@ -39,9 +40,6 @@ export const HOOK_STAGED = [
   ".claude/framework-audits/LEDGER.md",
 ];
 
-/** @param {{ out: string, err: string }} r @returns {string} */
-const outputOf = (r) => (r.err || r.out).trim();
-
 /**
  * The open PR whose head is `branch` on the framework repo. The branch name is name-checked
  * first; on a hit `{ named }` carries the check's message and gh is not called.
@@ -54,21 +52,7 @@ export function openFixPr(dir, branch, deps = {}) {
   if (named) return { named };
   const target = frameworkRemote(dir, { run: git });
   if ("error" in target) return { error: target.error };
-  const args = ["pr", "list", "-R", target.repo, "--head", branch, "--state", "open"];
-  const r = exec("gh", [...args, "--json", "number,url", "--limit", "1"], {
-    cwd: dir,
-    allowFail: true,
-  });
-  if (r.status !== 0) return { error: outputOf(r) || "gh failed" };
-  try {
-    const list = /** @type {unknown} */ (JSON.parse(r.out || "[]"));
-    const first = Array.isArray(list) ? /** @type {Record<string, unknown>} */ (list[0]) : null;
-    if (!first) return { pr: null };
-    const url = typeof first.url === "string" ? first.url : "";
-    return { pr: { number: Number(first.number), url } };
-  } catch {
-    return { error: "gh printed no JSON" };
-  }
+  return findOpenPr({ dir, repo: target.repo, branch }, exec);
 }
 
 /** The refusal for a checkout on `branch` instead of main.
@@ -389,11 +373,12 @@ export function publishPlan(dir, { title, body }, deps = {}) {
 /** The `--title`/`--body` of a new fix PR, citing `issue` the way `pr merge` reads it
  * (prCitedIssues in issuekit-plumb.js, the form `issuekit pr` writes): `(#N)` after the title and
  * a `Refs #N` line in the body. Never a Closes/Fixes keyword.
- * @param {string} title @param {string} body @param {number} [issue] @returns {string[]} */
+ * @param {string} title @param {string} body @param {number} [issue]
+ * @returns {{ title: string, body: string }} */
 function citeIssue(title, body, issue) {
-  if (issue === undefined) return ["--title", title, "--body", body];
+  if (issue === undefined) return { title, body };
   const t = title.includes(`(#${issue})`) ? title : `${title} (#${issue})`;
-  return ["--title", t, "--body", `${body}\n\nRefs #${issue}`];
+  return { title: t, body: `${body}\n\nRefs #${issue}` };
 }
 
 /**
@@ -427,34 +412,17 @@ export function frameworkFixPublish(dir, plan, args, deps = {}) {
   const messages = commits.map((c) => c.slice(c.indexOf("\n") + 1));
   const named = nameRefusal(dir, `${[branch, ...messages, title, body].join("\n")}\n`, deps);
   if (named) return { ok: false, refusal: `${named}\nnothing was pushed` };
-  const pushed = exec("git", ["push", "-u", remote, branch], { cwd: dir, allowFail: true });
-  if (pushed.status !== 0) {
-    return {
-      ok: false,
-      refusal: `git push ${remote} ${branch} was refused; nothing was published:\n${outputOf(pushed)}`,
-    };
-  }
-  const done = `pushed ${branch} to ${remote}`;
+  const cited = citeIssue(title, body, plan.issue);
+  const request = { dir, destination: remote, repo, branch, open: pr, label: "spine" };
+  const published = pushAndOpenPr({ ...request, ...cited, retry: retryHint(args) }, { exec });
+  if (!published.ok) return published;
+  const done = published.pushed;
   if (pr)
     return {
       ok: true,
       lines: [`${done}; PR #${pr.number} ${pr.url} was updated by the push`, waitsLine(branch)],
     };
-  const ghArgs = ["pr", "create", "-R", repo, "--base", "main", "--head", branch];
-  const cited = citeIssue(title, body, plan.issue);
-  const made = exec("gh", [...ghArgs, ...cited, "--label", "spine"], {
-    cwd: dir,
-    allowFail: true,
-  });
-  if (made.status !== 0) {
-    const why = outputOf(made) || `exit ${String(made.status)}`;
-    return {
-      ok: false,
-      refusal: `${done}, but gh pr create failed:\n${why}\nretry: ${retryHint(args)}`,
-    };
-  }
-  const url = made.out.split("\n").pop() ?? "";
-  return { ok: true, lines: [`${done}; opened PR ${url}`, waitsLine(branch)] };
+  return { ok: true, lines: [`${done}; opened PR ${published.url}`, waitsLine(branch)] };
 }
 
 /**

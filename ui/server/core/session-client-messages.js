@@ -5,8 +5,8 @@
 import { parseJSON } from "../../lib/json.js";
 import { cancelKimiBoardTask } from "../mcp-tools/kimi-tool.js";
 import { userInputTurn } from "./user-input.js";
-import { readPromotions, decide, markPromoted } from "../features/promotions/promotions-store.js";
-import { promoteOne } from "../features/promotions/promote-run.js";
+import { readPromotions, decide } from "../features/promotions/promotions-store.js";
+import { runApproved } from "../features/promotions/promote-run.lesson.js";
 import { handleAutonomousControl } from "../features/autonomous/autonomous-control.js";
 import { armPulse, disarmPulse } from "../features/pulse/pulse-store.js";
 import { beatNow, publish, noteHumanActivity } from "../features/pulse/pulse-control.js";
@@ -39,14 +39,14 @@ function runPromotion(id, send) {
     send({ type: "promotions", items: readPromotions() });
     return;
   }
-  const result = promoteOne(entry.kind, entry.name, PROJECT_DIR);
-  const items = result.ok ? markPromoted(id, new Date().toISOString()) : readPromotions();
-  send({ type: "promotions", items });
+  const result = runApproved(entry, PROJECT_DIR);
+  send({ type: "promotions", items: result.items });
+  const done = result.pr
+    ? `Opened the pull request for lesson "${entry.name}": ${result.pr}`
+    : `Promoted ${entry.kind.replace(/s$/, "")} "${entry.name}" → the active domain pack. Start a new session to load it.`;
   send({
     type: "status",
-    text: result.ok
-      ? `Promoted ${entry.kind.replace(/s$/, "")} "${entry.name}" → the active domain pack. Start a new session to load it.`
-      : `Couldn't promote "${entry.name}": ${result.msg}`,
+    text: result.ok ? done : `Couldn't promote "${entry.name}": ${result.msg}`,
   });
 }
 

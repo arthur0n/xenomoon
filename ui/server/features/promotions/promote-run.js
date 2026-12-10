@@ -10,11 +10,6 @@ import { ensureDomainLibrary } from "./ensure-library.js";
 
 export const PROMOTE_KINDS = new Set(["skills", "agents", "tools"]);
 
-/** The refusal of kind \`library\` (#76): no project agent writes into a plugin's library. */
-export const LIBRARY_NOT_PROMOTED =
-  "A library record is not promoted through this flow: promotion into the domain library is " +
-  "issue #147 and is not built yet. The record stays in the project library.";
-
 // smoke_*.gd / play_*.gd auto-join the gate by filename glob (tools/lib/checks.sh
 // run_gd_bots) — no explicit reference needed.
 const AUTO_GLOB_RE = /^(smoke|play)_.*\.gd$/;
@@ -82,8 +77,6 @@ function movePath(src, dst) {
  * defaults to the base plugin.
  * @returns {{ ok: boolean, msg: string }} */
 export function promoteOne(kind, name, projectDir, opts = {}) {
-  if (kind === "library")
-    return { ok: false, msg: `skip ${kind}/${name}: ${LIBRARY_NOT_PROMOTED}` };
   if (!PROMOTE_KINDS.has(kind)) return { ok: false, msg: `skip ${kind}/${name}: unknown kind` };
   const pluginDir = opts.pluginDir ?? FRAMEWORK_PLUGIN_DIR;
   ensureDomainLibrary(pluginDir); // lazily heal the pack's learning scaffolds (idempotent)

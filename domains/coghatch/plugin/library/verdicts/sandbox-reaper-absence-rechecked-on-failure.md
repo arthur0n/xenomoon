@@ -3,7 +3,7 @@ type: verdicts
 title: Re-check a sandbox's absence on failure
 description: A sandbox is declared gone only when a failed operation is followed by an exact-name container listing that confirms it is absent; creation holds a lease so a sweep cannot remove a container being built.
 status: stable
-amends: [sandbox-reaper-by-last-use]
+x-xenomoon-amends: [sandbox-reaper-by-last-use]
 tags: [agent-forge, sandbox]
 source: forge A12
 generated: { by: human:migrate, at: 2026-09-24T00:00:00Z }

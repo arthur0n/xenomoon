@@ -6,7 +6,7 @@
 // pulls; the only switch is that new issue branch, made from a clean, current main checkout.
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { ghNode, verbRepos, maybeSwitchUser, plumbMark, str, codeFolder } from "./issuekit-lib.js";
+import { ghNode, verbRepos, maybeSwitchUser, plumbMark, str, codeFolder, findConfig } from "./issuekit-lib.js"; // prettier-ignore
 import { prTarget, noWay, issueBranchName } from "./issuekit-plumb.js";
 import { branchDoctrine } from "./issuekit-push.js";
 import { checkoutState, gitRunIn } from "./issuekit-checkout.js";
@@ -43,6 +43,22 @@ export function mainCheckout(cwd) {
 export function worktreePath(main, num) {
   return path.join(path.dirname(main), `${path.basename(main)}-${num}`);
 }
+
+/** Where the work on an issue is built under the way `ways` (`branchDoctrine`): "worktree" — a
+ * sibling worktree per issue; "branch" — the main checkout on the issue's branch (a pull-request
+ * way with `worktree: false`); "main" — the main checkout on the base (push-to-main). The one
+ * decision `issuekit worktree` and the library's change folder (change-folder.js) both read.
+ * @param {NonNullable<ReturnType<typeof branchDoctrine>>} ways @returns {"worktree" | "branch" | "main"} */
+export function buildPlace(ways) {
+  if (ways.worktrees) return "worktree";
+  return waysUseBranches({ way: ways.model, main: ways.prod, goLive: "none" }) ? "branch" : "main";
+}
+
+/** How every work branch of issue `num` starts (`issueBranchName` without a title, so
+ * `<prefix>/<num>-`), the prefix from the `.issuekit.json` found from `dir`.
+ * @param {string | number} num @param {string} dir @returns {string} */
+export const issueBranchStart = (num, dir) =>
+  issueBranchName(num, "", { prefix: findConfig(dir)?.cfg.branchPrefix });
 
 /** Run git in the main checkout; a failure throws with git's own words.
  * @param {GitRun} git_ @param {string[]} args @returns {string} */
@@ -204,9 +220,7 @@ export function cmdWorktree(pos, flags) {
   const ways = branchDoctrine(dir);
   if (!ways) throw new Error(`worktree: ${noWay()}.`);
   const base = prTarget(flags, ways);
-  if (ways.worktrees) newWorktree(num, flags, main, base);
-  else {
-    const branches = waysUseBranches({ way: ways.model, main: ways.prod, goLive: "none" });
-    mainCheckoutReady(num, flags, main, base, branches);
-  }
+  const place = buildPlace(ways);
+  if (place === "worktree") newWorktree(num, flags, main, base);
+  else mainCheckoutReady(num, flags, main, base, place === "branch");
 }

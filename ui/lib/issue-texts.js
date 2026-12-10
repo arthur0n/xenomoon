@@ -163,11 +163,32 @@ export function togetherWords(list) {
 /** The mark of slice `n` of `slices`, or "". @param {Array<SliceText | undefined>} slices @param {number} n */
 const markAt = (slices, n) => togetherWords(togetherAt(slices, n));
 
+/** @typedef {import("./types.js").DesignKeep} DesignKeep */
+
+/**
+ * The "Decisions to keep" block (#76) in its published form: a blank line, the heading, a blank
+ * line, one item per `client` entry `<sentence> — <why> (client)`; the text of an `internal` entry
+ * never reaches the issue, only their count in one last item. No lines at all for none, so a
+ * Design without it renders as before. @param {DesignKeep[] | undefined} keep @returns {string[]}
+ */
+function keepText(keep) {
+  if (!Array.isArray(keep) || keep.length === 0) return [];
+  const shown = keep.filter((k) => k?.audience === "client");
+  const hidden = keep.length - shown.length;
+  return [
+    "",
+    "**Decisions to keep**",
+    "",
+    ...shown.map((k) => item("- ", `${clean(k?.sentence)} — ${clean(k?.why)} (${k?.audience})`)),
+    ...(hidden ? [`- and ${hidden} internal, kept in the project's internal library`] : []),
+  ];
+}
+
 /**
  * @param {Partial<DesignLines>} lines @param {Array<SliceText>} slices
- * @param {number | string} issue
+ * @param {number | string} issue @param {DesignKeep[]} [keep]
  */
-function designText(lines, slices, issue) {
+function designText(lines, slices, issue, keep) {
   return [
     markOf("design"),
     `## 🔬 DESIGN — #${issue}`,
@@ -181,6 +202,7 @@ function designText(lines, slices, issue) {
       const text = `**${clean(s?.title)}**: ${clean(s?.text)}`;
       return item(`${i + 1}. `, mark ? `${text}\n${mark}` : text);
     }),
+    ...keepText(keep),
   ].join("\n");
 }
 
@@ -199,12 +221,12 @@ function planText(slices, issue) {
 
 /**
  * The text of the Design comment: mark, heading, the eight lines, the slices; a slice built
- * together with others carries one more line in its item (`togetherWords`). No done state, no
- * ticks, no dates.
+ * together with others carries one more line in its item (`togetherWords`); then, only when the
+ * record has some, the decisions to keep (`keepText`). No done state, no ticks, no dates.
  * @param {DesignRecord} record @param {{ issue: number | string }} opts @returns {string}
  */
 export function renderDesign(record, { issue }) {
-  return designText(record.lines, record.slices, issueOf("renderDesign", issue));
+  return designText(record.lines, record.slices, issueOf("renderDesign", issue), record.keep);
 }
 
 /**
@@ -304,21 +326,30 @@ function sliceError(slices) {
  * Refuses a Design whose text does not fit: a line, a slice title or a slice text over its
  * limit, a text holding `<!--` or `-->`, or the rendered Design or Plan over its whole
  * limit. The `together` marks are part of the rendered texts, so their words count toward the
- * whole Design and whole Plan limits (not toward a slice text's limit). Never truncates or
- * escapes. `issue` only sizes the heading (default 1, as small
+ * whole Design and whole Plan limits (not toward a slice text's limit). The decisions to keep
+ * (`opts.keep`, each entry already checked by design-record.keep.js) count the same way: their
+ * block is part of the rendered Design, so it counts toward the whole Design limit only. Never
+ * truncates or escapes. `issue` only sizes the heading (default 1, as small
  * as an issue number gets); a given `issue` that is not a positive integer throws.
  * @param {Partial<DesignLines>} lines @param {Array<SliceText>} slices
- * @param {{ issue?: number | string }} [opts] @returns {{ error?: string }}
+ * @param {{ issue?: number | string, keep?: DesignKeep[] }} [opts] @returns {{ error?: string }}
  */
 export function checkDesignText(lines, slices, opts = {}) {
   const list = Array.isArray(slices) ? slices : [];
   const issue = issueOf("checkDesignText", opts.issue ?? 1);
-  const fix = "shorten the lines or the slices";
+  const fix = opts.keep?.length
+    ? "shorten the lines, the slices or the decisions to keep"
+    : "shorten the lines or the slices";
   const plan = { lines: LIMITS.plan.whole.headLines + list.length, chars: LIMITS.plan.whole.chars };
   const error =
     lineError(lines) ??
     sliceError(list) ??
-    over("the rendered Design", designText(lines, list, issue), LIMITS.design.whole, fix) ??
+    over(
+      "the rendered Design",
+      designText(lines, list, issue, opts.keep),
+      LIMITS.design.whole,
+      fix,
+    ) ??
     over("the rendered Plan", planText(list, issue), plan, "shorten the slice titles");
   return error ? { error } : {};
 }

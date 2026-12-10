@@ -200,6 +200,18 @@
   border-color: color-mix(in oklab, var(--amber) 55%, transparent);
 }
 
+.design-keep-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.design-keep-sentence {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
 .design-groups {
   flex-wrap: wrap;
 }

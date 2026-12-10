@@ -31,6 +31,14 @@ The Design owns: the facts read, the files of the change, the path to production
 - `[judgment]` Test and proof: the test that fails without the change, and what is needed to run what the `Proof:` line asks.
 - `[judgment]` Not delivered: what the contract asked that this design does not do. "none", or the line of the contract.
 
+## Decisions to keep
+
+A decision to keep is a tech decision that stays true after the change. It becomes a `decisions` record of the project library (`project-library`).
+
+- `[judgment]` The Design carries up to 5 entries, usually 0 to 3. Each is one sentence, its why, its audience (`client` or `internal`) and an optional title.
+- `[judgment]` The owner approves them with the Design, on the design card. The eight lines and the slices stay temporary.
+- `[code]` Internal ones are written at approval. Client ones are written at Build by the library tool, action `land`.
+
 ## The slices
 
 The slices are decided here and nowhere else.
@@ -50,7 +58,7 @@ The slices are decided here and nowhere else.
 
 The analyst shows it and ends after the approval. The orchestrator only starts the step and moves the issue on. The project's settings cannot approve this stop.
 
-- `[code]` Tool `mcp__ui__design`, `op: "design"`, with `issue`, `title`, the eight text lines and the slices. It refuses a Design with a line empty or with no slice, and an issue that is not at Design.
+- `[code]` Tool `mcp__ui__design`, `op: "design"`, with `issue`, `title`, the eight text lines, the slices and the decisions to keep (`keep`, optional). It refuses a Design with a line empty or with no slice, and an issue that is not at Design.
 - `[code]` The design tool allows the main session and the foreground `senior-analyst` only, except op `drop`, which the `product-owner` and the `senior-analyst` also call, foreground or background, and the `product-owner` calls nothing else (`session-permissions.js:166-190`). Another agent is refused.
 - `[code]` `op: "publish"` stays with the main session.
 - `[code]` One design screen per issue at a time, inside one running server. An answer to a screen older than the record is refused.

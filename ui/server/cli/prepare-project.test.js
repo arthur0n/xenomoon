@@ -19,6 +19,7 @@ import {
   githubBlockFromFlags,
   prepareProject,
   recordWaysOfWorking,
+  seedProjectLibrary,
   seedProjectSettings,
 } from "./prepare-project.js";
 
@@ -409,4 +410,29 @@ test("the workspace template carries no command placeholder and only the name to
   const tpl = readFileSync(COGHATCH_TEMPLATE, "utf8");
   assert.deepEqual([...new Set(tpl.match(/\{\{[^}]*\}\}/g))], ["{{WORKSPACE_NAME}}"]);
   assert.doesNotMatch(tpl, /^- (Gate|Dev \/ run|Local proof):/m);
+});
+
+test("a new project gets project.md in the internal library, no flat business-rules.md and no client library", () => {
+  withTmp((dir) => {
+    seedProjectLibrary(dir);
+    assert.deepEqual(readdirSync(path.join(dir, ".claude", "library")), ["project.md"]);
+    assert.match(
+      readFileSync(path.join(dir, ".claude", "library", "project.md"), "utf8"),
+      /^# Project details\n/,
+    );
+    assert.equal(existsSync(path.join(dir, "docs", "library")), false);
+  });
+});
+
+test("an existing project library is kept byte for byte, a flat business-rules.md included", () => {
+  withTmp((dir) => {
+    const lib = path.join(dir, ".claude", "library");
+    mkdirSync(lib, { recursive: true });
+    writeFileSync(path.join(lib, "project.md"), "own project text\n");
+    writeFileSync(path.join(lib, "business-rules.md"), "own rules\n");
+    seedProjectLibrary(dir);
+    assert.deepEqual(readdirSync(lib).sort(), ["business-rules.md", "project.md"]);
+    assert.equal(readFileSync(path.join(lib, "project.md"), "utf8"), "own project text\n");
+    assert.equal(readFileSync(path.join(lib, "business-rules.md"), "utf8"), "own rules\n");
+  });
 });

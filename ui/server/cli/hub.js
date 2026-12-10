@@ -1,8 +1,8 @@
 // One hub per machine: `npm run hub` serves the hub's JSON surface on 127.0.0.1 (XENOMOON_HUB_PORT,
 // default 3110). Before listening it asks the port: a running hub means print its address and exit 0,
 // any other holder means exit 1; then it builds the page when stale (a failed build exits 1).
-// Its watcher follows each "on" project's status stream; Ctrl+C or
-// SIGTERM stops it and ends open streams before the close. Closing it never touches a client's server.
+// Its watcher follows each "on" project's status stream (the CLI adds a Mac notification per new
+// question, off with XENOMOON_HUB_NOTIFY=0); Ctrl+C or SIGTERM stops both and ends open streams.
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,6 +17,7 @@ import {
   makeHubStream,
   startHubServer,
 } from "../features/hub/server.js";
+import { makeNotifier } from "../features/hub/notifier.js";
 import { hooksOffWarning } from "./install-main-guard.js";
 
 /** The framework checkout this file lives in. */
@@ -111,9 +112,9 @@ async function listenOrRefuse({ handler, host, port, log, exit }) {
   }
 }
 
-/** SIGINT/SIGTERM stop the watcher, end the open streams, close the hub and exit 0. However the
- * server closes, the watcher stops with it and the signal listeners go away.
- * @param {{ server: import("node:http").Server, feed: HubFeed, stream: HubStream }} parts
+/** SIGINT/SIGTERM stop the watcher and the notifier, end the open streams, close the hub and exit 0.
+ * However the server closes, the watcher and the notifier stop with it and the signal listeners go away.
+ * @param {{ server: import("node:http").Server, feed: HubFeed, stream: HubStream, notifier?: { stop: () => void } }} parts
  * @param {(code: number) => void} exit */
 function closeOnSignals(parts, exit) {
   const stop = () => {
@@ -125,9 +126,27 @@ function closeOnSignals(parts, exit) {
   process.once("SIGTERM", stop);
   parts.server.once("close", () => {
     parts.feed.stop();
+    parts.notifier?.stop();
     process.off("SIGINT", stop);
     process.off("SIGTERM", stop);
   });
+}
+
+/** The feed, with the notifier's listener when a factory is given (on unless the environment's
+ * XENOMOON_HUB_NOTIFY is "0"); the returned stop ends the notifier once (a no-op without one).
+ * @param {Parameters<typeof makeHubFeed>[0]["load"]} load
+ * @param {typeof makeNotifier | undefined} make */
+function feedWithNotifier(load, make) {
+  if (!make) return { feed: makeHubFeed({ load, aggregate }), notifier: { stop: () => {} } };
+  const notifier = make({ enabled: process.env.XENOMOON_HUB_NOTIFY !== "0" });
+  let stopped = false;
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    notifier.stop();
+  };
+  const feed = makeHubFeed({ load, aggregate, onRowChange: notifier.onRowChange });
+  return { feed, notifier: { stop } };
 }
 
 /** One warning line when the install is bound and its git hooks are off.
@@ -151,11 +170,13 @@ function warnWhenHooksOff(installDir, errLog) {
  *   installDir?: string,
  *   fetchImpl?: typeof fetch,
  *   load?: () => { rows: import("../features/hub/rows.js").HubRow[], errors: import("../features/hub/rows.js").HubError[] },
+ *   makeNotifier?: typeof makeNotifier,
  * }} HubOptions
  */
 
 /** Start the hub, or report the one already running. The page build runs after the port probe (a
- * second hub exits before it) and before listen; without `ensureBuilt` no build runs (the CLI passes it).
+ * second hub exits before it) and before listen; without `ensureBuilt` no build runs, without
+ * `makeNotifier` no notification is shown (the CLI passes both, so a test never shows one).
  * @param {HubOptions} [options]
  * @returns {Promise<{ server: import("node:http").Server, address: string } | null>} null when it exited */
 export async function runHub({
@@ -171,12 +192,13 @@ export async function runHub({
   installDir = INSTALL_DIR,
   fetchImpl = fetch,
   load = makeRowLoader({ sidecarDir, ...(registryFile ? { registryFile } : {}) }),
+  makeNotifier: make,
 } = {}) {
   if (await refusedBeforeStart({ port, host, fetchImpl, log, errLog, exit, ensureBuilt }))
     return null;
   // ownHost is known only after listen (port 0); the handler reads it per request via this getter.
   let ownHost = `${host}:${port}`;
-  const feed = makeHubFeed({ load, aggregate });
+  const { feed, notifier } = feedWithNotifier(load, make);
   const stream = makeHubStream(feed);
   const deps = {
     load,
@@ -189,10 +211,10 @@ export async function runHub({
     },
   };
   const started = await listenOrRefuse({ handler: makeHubHandler(deps), host, port, log, exit });
-  if (!started) return null;
+  if (!started) return null; // the feed never started, so the notifier holds nothing yet
   const { server, address } = started;
   ownHost = address.replace(/^http:\/\//, "");
-  closeOnSignals({ server, feed, stream }, exit);
+  closeOnSignals({ server, feed, stream, notifier }, exit);
   void feed.start(); // never rejects; status and stream wait for its first read
   log(`hub listening at ${address}`);
   warnWhenHooksOff(installDir, errLog);
@@ -200,4 +222,4 @@ export async function runHub({
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url))
-  await runHub({ ensureBuilt: ensureAppBuilt });
+  await runHub({ ensureBuilt: ensureAppBuilt, makeNotifier });

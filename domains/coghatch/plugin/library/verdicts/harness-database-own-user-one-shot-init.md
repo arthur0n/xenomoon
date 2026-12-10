@@ -3,7 +3,7 @@ type: verdicts
 title: Separate database user, one-shot init, migrate on boot
 description: The harness database gets a second Postgres user created by a compose one-shot, the server migrates itself on boot, and every long-running service is capped and bound to localhost.
 status: stable
-amends: [harness-own-database-on-shared-postgres]
+x-xenomoon-amends: [harness-own-database-on-shared-postgres]
 tags: [agent-forge, infra]
 source: forge A4
 generated: { by: human:migrate, at: 2026-09-21T00:00:00Z }

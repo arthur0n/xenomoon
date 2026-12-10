@@ -3,7 +3,7 @@ type: verdicts
 title: Shared helpers may import contract types
 description: The shared helpers folder may import contracts as types only, giving the layering contracts then shared then adapters, pipelines and app, because helpers shared by two pipelines are often typed by a contract.
 status: stable
-amends: [contracts-and-adapters-per-capability]
+x-xenomoon-amends: [contracts-and-adapters-per-capability]
 tags: [deps]
 source: platform D16
 generated: { by: human:migrate, at: 2026-09-10T00:00:00Z }

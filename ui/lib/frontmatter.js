@@ -1,6 +1,6 @@
 // Minimal YAML-frontmatter reader for markdown records — the OKF subset the library
 // emits (see plugin/library/README.md): flat `key: value` scalars, inline `[a, b]`
-// arrays (also wrapped over several lines up to the line holding `]`, trailing comma ok), and single-level inline `{k: v}` mappings (OKF v0.2 `generated`). Deeper nesting
+// arrays (also wrapped over several lines up to the line holding `]`, trailing comma ok, a quoted comma kept), and single-level inline `{k: v}` mappings (OKF v0.2 `generated`). Deeper nesting
 // is out of scope on purpose; records that need structure put it in the body. A CRLF
 // block reads the same as LF. Shared by the live inventory (project-state.js) and the
 // library gate (gen-library-index.js) so both read the exact same fields.
@@ -38,14 +38,31 @@ function parseMapping(inner) {
  * @param {string} s
  */
 export function listEnd(s) {
+  return outsideQuotes(s, "]")[0] ?? -1;
+}
+
+/**
+ * Indexes of each `ch` outside a `"…"` or `'…'` quote (an unclosed quote hides the rest).
+ * @param {string} s @param {string} ch
+ * @returns {number[]}
+ */
+function outsideQuotes(s, ch) {
+  /** @type {number[]} */
+  const at = [];
   let quote = "";
   for (let i = 0; i < s.length; i += 1) {
     const c = s[i];
     if (quote) quote = c === quote ? "" : quote;
     else if (c === '"' || c === "'") quote = c;
-    else if (c === "]") return i;
+    else if (c === ch) at.push(i);
   }
-  return -1;
+  return at;
+}
+
+/** Split on each `,` outside quotes, so `["a, b", c]` holds two items. @param {string} s */
+function splitItems(s) {
+  const cuts = [-1, ...outsideQuotes(s, ","), s.length];
+  return cuts.slice(1).map((end, i) => s.slice((cuts[i] ?? -1) + 1, end));
 }
 
 /**
@@ -57,9 +74,7 @@ export function listEnd(s) {
  */
 function parseValue(value) {
   if (value.startsWith("[") && listEnd(value) === value.length - 1) {
-    return value
-      .slice(1, -1)
-      .split(",")
+    return splitItems(value.slice(1, -1))
       .map((v) => unquote(v))
       .filter(Boolean);
   }

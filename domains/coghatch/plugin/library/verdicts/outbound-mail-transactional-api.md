@@ -3,7 +3,6 @@ type: verdicts
 title: Outbound mail through a transactional API
 description: All outbound mail goes through one transactional mail HTTPS API (Postmark) with domain-level authorisation, one token and zero dependencies; the SMTP route was deleted, not kept as a fallback.
 status: stable
-supersedes: [outbound-mail-smtp-submission, agent-own-mailbox-credentials]
 tags: [email, secrets, deps]
 source: platform D1
 generated: { by: human:migrate, at: 2026-09-11T00:00:00Z }

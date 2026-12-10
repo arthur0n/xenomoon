@@ -3,10 +3,11 @@ type: verdicts
 title: Switches are forward-only
 description: For a while the rollback gate was dropped — a failure after a switch was to be fixed forward, never by pointing the agent back to the old runtime.
 status: deprecated
-amends: [cutover-with-caps-and-recorder-not-metrics-wait]
+x-xenomoon-amends: [cutover-with-caps-and-recorder-not-metrics-wait]
 tags: [agent-forge, migration]
 source: forge A30
 generated: { by: human:migrate, at: 2026-09-28T00:00:00Z }
+superseded_by: /verdicts/switch-back-is-a-written-runbook.md
 ---
 
 For a while the rollback gate was dropped — a failure after a switch was to be fixed forward, never by pointing the agent back to the old runtime.

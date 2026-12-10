@@ -89,5 +89,6 @@ framework loads into every project session.
   (`npm run check:plugin-paths` refuses any other). Godot is NOT a
   domain here; it stays the exclusive upstream product, and we pull only curated, domain-agnostic
   updates so the engine payload never lands.
+- Layer borders: `ui/app` imports only `ui/app` + `ui/lib`, `ui/server` only `ui/server` + `ui/lib`, `ui/lib` only itself, and no source imports a test file; the one table (`LAYERS`, with the shrink-only `BORDER_DEBT`) is in `ui/server/cli/lint-layer-borders.js`, and eslint holds it (`xenomoon/layer-borders`).
 - Never put project-specific files in the framework; it points at an external project, reads it in
   place, and the project stays pure.

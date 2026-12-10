@@ -115,3 +115,8 @@ test("an unclosed quote in a list: the value stays a string and the next key sur
   assert.equal(typeof data?.tags, "string");
   assert.equal(data?.next, "v");
 });
+
+test("#73 gap b: a quoted comma inside a list item stays in the item", () => {
+  const { data } = parseFrontmatter(`---\ntags: ["a, b", 'c,d', e]\n---\n`);
+  assert.deepEqual(data?.tags, ["a, b", "c,d", "e"]);
+});

@@ -3,7 +3,7 @@ type: verdicts
 title: Routing by address in the pipeline
 description: One inbound event and one contract for every mail; each pipeline subscribes with a trigger filter on its own address, which is one config value also used as its Reply-To, so the receiver knows no pipeline.
 status: stable
-amends:
+x-xenomoon-amends:
   [
     contracts-and-adapters-per-capability,
     one-message-one-run-agent-owns-thread,

@@ -3,7 +3,7 @@ type: verdicts
 title: Package messages are consumer-neutral
 description: A message the shared connections package emits names no consumer, no consumer's deployment resource and no command; each consumer keeps its own remedy line where its operators read.
 status: stable
-amends: [connections-package-separate-repo]
+x-xenomoon-amends: [connections-package-separate-repo]
 tags: [connections, observability]
 source: platform D9
 generated: { by: human:migrate, at: 2026-10-17T00:00:00Z }

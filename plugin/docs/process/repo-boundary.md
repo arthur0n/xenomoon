@@ -22,11 +22,11 @@ In the **project** (the complete list):
 
 - `.xenomoon-project.json` — the domain lock (committed, tiny; only for domains that
   materialize)
-- Its own `CLAUDE.md` (an index into `.claude/library/`, incl. `business-rules.md`), `docs/conventions.md`,
+- Its own `CLAUDE.md` (an index into the project library), `docs/conventions.md`,
   `design/` PRDs
-- `.claude/` — project-local skills/agents, the project's durable docs
-  (`.claude/library/business-rules.md`, `project.md` — never promotable), and learning
-  DRAFTS awaiting promotion (`.claude/library/<kind>/<slug>.md`)
+- `docs/library/` — the client part of the project library (tracked by git)
+- `.claude/` — project-local skills/agents and the internal part of the project library
+  (`.claude/library/`; its records and `project.md` are never promotable)
 - `.xenomoon/` — runtime state (tasks, promotions queue, handoffs) — **gitignored**
 
 In the **install** (framework checkout): everything else — spine (`ui/`), CORE plugin

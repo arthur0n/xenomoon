@@ -15,6 +15,7 @@ import { ancestryOf } from "./session-stream-tracker.js";
 import { bareAgent } from "../../lib/consequential.js";
 import { mainCheckoutEditDeny } from "../../lib/main-checkout-edit.js";
 import { pauseRefusal, readPause } from "../features/tasks/pause.js";
+import { libraryRecordDeny } from "../../lib/library-paths.js";
 
 /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
 /** @typedef {import("../../lib/types.js").WaitFor} WaitFor */
@@ -330,11 +331,23 @@ function pauseGate(toolName, pausedNow) {
   return pause ? deny(pauseRefusal("A new agent", pause.since)) : null;
 }
 
-/** The refusals that come before every allow: a sub-agent's edit of the main checkout, then a new
- * agent under the pause. @param {string} toolName @param {unknown} input @param {Caller} caller
+/** Any agent's edit of a library record (#76): the deny result, else null (ui/lib/library-paths.js).
+ * @param {string} toolName @param {unknown} input */
+function libraryRecordGate(toolName, input) {
+  if (!input || typeof input !== "object") return null;
+  const { file_path, notebook_path } = /** @type {{ file_path?: unknown, notebook_path?: unknown }} */ (input); // prettier-ignore
+  const msg = libraryRecordDeny({ toolName, filePath: file_path ?? notebook_path, root: PROJECT_DIR }); // prettier-ignore
+  return msg ? deny(msg) : null;
+}
+
+/** The refusals that come before every allow: a sub-agent's edit of the main checkout, any agent's
+ * edit of a library record, then a new agent under the pause.
+ * @param {string} toolName @param {unknown} input @param {Caller} caller
  * @param {() => { since: string } | null} pausedNow */
 const earlyGate = (toolName, input, caller, pausedNow) =>
-  mainCheckoutGate(toolName, input, caller) ?? pauseGate(toolName, pausedNow);
+  mainCheckoutGate(toolName, input, caller) ??
+  libraryRecordGate(toolName, input) ??
+  pauseGate(toolName, pausedNow);
 
 /**
  * @param {{ session: SessionState, sessionAllowed: Set<string>, waitFor: WaitFor, log: (dir: string, obj: OutMsg) => void, agentByTool: Map<string, string>, callers: CallerQueue, pausedNow?: () => { since: string } | null }} deps
@@ -365,7 +378,7 @@ export function makeCanUseTool({
     const { agent } = caller;
     // A sub-agent's edit of the main checkout of a project built in worktrees (#125): denied before
     // every allow below (pre-gates, autonomous, policy `all`). The session's cwd is the main checkout.
-    // A new agent under the owner's pause is refused at the same place, for the same reason.
+    // Then any agent's edit of a library record (#76), and a new agent under the owner's pause.
     const early = earlyGate(toolName, input, caller, pausedNow);
     if (early) return early;
     // Deterministic pre-gates that short-circuit BEFORE the permission policy: immutable-docs dedup

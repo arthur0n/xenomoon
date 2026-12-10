@@ -6,6 +6,7 @@ status: deprecated
 tags: [agent-forge, quality, upstream-fork]
 source: forge A11
 generated: { by: human:migrate, at: 2026-09-24T00:00:00Z }
+superseded_by: /verdicts/size-limits-errors-on-own-files-only.md
 ---
 
 Size and complexity limits were errors on files wholly ours and warnings on upstream files, so upstream code never had to be rewritten.

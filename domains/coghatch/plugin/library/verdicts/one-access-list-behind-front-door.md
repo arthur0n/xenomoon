@@ -3,7 +3,6 @@ type: verdicts
 title: One access list; the upstream app logs in behind the front door
 description: The proxied agent app runs its own Entra login behind the access hub with no "assignment required", and one list, the access hub's ACL, decides who may enter; the identity provider only proves who the person is.
 status: stable
-supersedes: [two-gates-idp-assignment-plus-acl]
 tags: [auth, security]
 source: hub M21
 generated: { by: human:migrate, at: 2026-10-02T00:00:00Z }

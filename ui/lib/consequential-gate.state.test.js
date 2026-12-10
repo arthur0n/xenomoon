@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { parseJSON } from "./json.js";
 import { EDIT_TOOLS, protectedStateDeny } from "./project-paths.js";
 import { MAIN_CHECKOUT_EDIT_DENY } from "./main-checkout-edit.js";
+import { LIBRARY_RECORD_DENY } from "./library-paths.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const GATE = path.join(here, "..", "..", "plugin", "hooks", "consequential-gate.mjs");
@@ -55,6 +56,15 @@ test("a child-bound session's Write to the workspace root's tasks.json is denied
   } finally {
     rmSync(path.join(project, ".xenomoon", "workspace.json"));
   }
+});
+
+test("the hook denies the main thread's Write of a library record with the shared message", () => {
+  const payload = { tool_name: "Write", tool_input: { file_path: "docs/library/decisions/x.md" }, cwd: project }; // prettier-ignore
+  const r = spawnSync("node", [GATE], { input: JSON.stringify(payload), encoding: "utf8" });
+  const out = /** @type {{ hookSpecificOutput: { permissionDecision: string, permissionDecisionReason: string } }} */ (parseJSON(r.stdout)).hookSpecificOutput; // prettier-ignore
+  assert.equal(out.permissionDecision, "deny");
+  assert.equal(out.permissionDecisionReason, LIBRARY_RECORD_DENY);
+  assert.equal(hook("Write", "docs/library/project.md"), "");
 });
 
 test("the hook stays silent on an edit of another .xenomoon file", () => {

@@ -4,7 +4,6 @@ process.env.XENOMOON_DOMAIN ??= "webapp";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 const { blockedIssues, statusPayload } = await import("./status.js");
-const { screenOf } = await import("../../../app/src/pages/hub/rows.js");
 
 const ENV = { name: "demo", path: "/p/demo", domain: "webapp", port: 3117, pid: 42 };
 const NOW = Date.UTC(2026, 11, 10, 12, 0, 0);
@@ -54,23 +53,4 @@ void test("a live card's text beats the blocked line", () => {
   const p = statusPayload([fake({ pending: [[1, card]] })], NOW, ENV, ["12"]);
   assert.equal(p.state, "waiting");
   assert.equal(p.lastLine, "Approve?");
-});
-
-void test("the hub row shows a blocked project as needing the owner, with the reason", () => {
-  const status = statusPayload([], NOW, ENV, ["12"]);
-  const row = /** @type {import("../../../app/src/pages/hub/rows.js").HubViewRow} */ (
-    /** @type {unknown} */ ({
-      id: "a",
-      install: "/i",
-      name: "demo",
-      project: "/p/demo",
-      port: 3117,
-      domain: null,
-      state: "on",
-      status,
-    })
-  );
-  const s = screenOf(row);
-  assert.equal(s.state, "needs-you");
-  assert.equal(s.waiting, "blocked: #12");
 });

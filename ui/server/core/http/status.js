@@ -19,8 +19,9 @@ export { statusName } from "./project-state.js";
 /** @typedef {"idle" | "working" | "stuck" | "waiting"} StatusState */
 /** `since` (ISO time of the stuck session's last message) is present only when state is "stuck".
  * `activity` (the most recently active session's tool in use or last text line, stream.js
- * activityLine) is absent when that session has none.
- * @typedef {StatusEnv & { state: StatusState, sessions: number, lastLine: string, activity?: string, at: string, since?: string }} StatusPayload */
+ * activityLine) is absent when that session has none. `waitingKey` (present only when state is
+ * "waiting") names the card `lastLine` shows, so a reader can tell a new card from the same one again.
+ * @typedef {StatusEnv & { state: StatusState, sessions: number, lastLine: string, activity?: string, at: string, since?: string, waitingKey?: string }} StatusPayload */
 
 /** A busy session silent this long is stuck (#130; owner decision: 15 minutes). */
 export const STUCK_AFTER_MS = 15 * 60 * 1000;
@@ -48,6 +49,28 @@ export function pendingText(msg) {
   return question || str(input.title) || str(m.reason) || str(m.toolName) || str(m.type);
 }
 
+/** A number per session object, given the first time the status sees it and kept for its life:
+ * card ids restart at 1 in every session (connection.js makeWaitFor), so the session is part of a
+ * card's identity. Keyed by identity, so it exists from session start (the SDK id comes later).
+ * @type {WeakMap<StatusSession, number>} */
+const sessionNo = new WeakMap();
+let lastSessionNo = 0;
+
+/** @param {StatusSession} s @returns {number} */
+function sessionNumber(s) {
+  const known = sessionNo.get(s);
+  if (known !== undefined) return known;
+  sessionNo.set(s, ++lastSessionNo);
+  return lastSessionNo;
+}
+
+/** `<boot>:<session number>:<card id>` (boot and id from the card's wire message, makeWaitFor).
+ * @param {StatusSession} s @param {PendingEntry} card @returns {string} */
+function waitingKeyOf(s, card) {
+  const m = /** @type {Record<string, unknown>} */ (card.msg);
+  return `${String(m.boot)}:${sessionNumber(s)}:${String(m.id)}`;
+}
+
 /** Highest activitySeq wins. @param {StatusSession[]} list @returns {StatusSession | undefined} */
 function mostRecent(list) {
   return list.reduce(
@@ -69,6 +92,14 @@ export function blockedIssues(list) {
 const blockedLineOf = (issues) =>
   issues.length ? `blocked: ${issues.map((n) => `#${n}`).join(", ")}` : "";
 
+/** waiting beats stuck beats working beats idle.
+ * @param {boolean} waiting @param {boolean} stuck @param {boolean} working @returns {StatusState} */
+function stateOf(waiting, stuck, working) {
+  if (waiting) return "waiting";
+  if (stuck) return "stuck";
+  return working ? "working" : "idle";
+}
+
 /** Pure status snapshot. `waiting` (any pending card of any type, or an open flow task blocked at
  * Publish: `blocked`, its issues, read off the board by the caller) beats `stuck` (a busy session
  * silent for STUCK_AFTER_MS; `since` = the oldest such last message) beats `working` (busy turn or
@@ -80,17 +111,10 @@ export function statusPayload(sessions, now, env, blocked = []) {
   const blockedText = blockedLineOf(blocked);
   const working = sessions.some((s) => s.busy.value || s.runningAgents > 0);
   const stuckAt = sessions.flatMap((s) => (isStuck(s, now) ? [s.lastMessageAt ?? now] : []));
-  /** @type {StatusState} */
-  const state =
-    waiting.length || blockedText
-      ? "waiting"
-      : stuckAt.length
-        ? "stuck"
-        : working
-          ? "working"
-          : "idle";
+  const state = stateOf(waiting.length > 0 || !!blockedText, stuckAt.length > 0, working);
   // The newest card (Map keeps insertion order) of the most recently active waiting session.
-  const card = [...(mostRecent(waiting)?.pending.values() ?? [])].at(-1);
+  const asker = mostRecent(waiting);
+  const card = [...(asker?.pending.values() ?? [])].at(-1);
   const recent = mostRecent(sessions);
   const lastLine = card ? pendingText(card.msg) : blockedText || (recent?.lastLine ?? "");
   const activity = recent?.activity;
@@ -107,6 +131,7 @@ export function statusPayload(sessions, now, env, blocked = []) {
     ...(activity ? { activity } : {}),
     at: new Date(now).toISOString(),
     ...(state === "stuck" ? { since: new Date(Math.min(...stuckAt)).toISOString() } : {}),
+    ...(asker && card ? { waitingKey: waitingKeyOf(asker, card) } : {}),
   };
 }
 

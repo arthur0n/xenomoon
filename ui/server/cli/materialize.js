@@ -31,6 +31,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { FRAMEWORK_PLUGIN_DIR, ASSET_LIBRARY, RES_ASSET_MOUNT, DOMAIN } from "../core/config.js";
 import { generateManifest } from "./gen-manifest.js";
+import { internalLibraryRoot, INTERNAL_LIBRARY_DIR } from "../features/library/project-library.js";
 
 const TOOLS_SRC = path.join(FRAMEWORK_PLUGIN_DIR, "tools");
 const LIB_SRC = path.join(FRAMEWORK_PLUGIN_DIR, "library");
@@ -91,7 +92,7 @@ const WRITE_GRANTS_TEMPLATE = `# Xenomoon background write-grants — one path p
 # Write/Edit under it without an interactive prompt (plugin/hooks/allow-project-edits.sh).
 # Keep grants narrow: list the folder an agent OWNS as its output, never a tree it merely
 # explores. Delete a line to revoke.
-.claude/library
+${INTERNAL_LIBRARY_DIR}
 `;
 
 /** Seed `<projectDir>/.xenomoon/write-grants` (create-only — an existing file is the
@@ -104,7 +105,7 @@ export function ensureWriteGrants(projectDir) {
   if (!existsSync(projectDir)) return { seeded: false };
   const stateDir = path.join(projectDir, ".xenomoon");
   const grants = path.join(stateDir, "write-grants");
-  mkdirSync(path.join(projectDir, ".claude", "library"), { recursive: true });
+  mkdirSync(internalLibraryRoot(projectDir), { recursive: true });
   if (existsSync(grants)) return { seeded: false };
   mkdirSync(stateDir, { recursive: true });
   writeFileSync(grants, WRITE_GRANTS_TEMPLATE);

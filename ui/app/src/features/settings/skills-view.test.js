@@ -140,7 +140,7 @@ void test("save outcome: failed request, first error text, saved agents, close",
   });
   assert.deepEqual(saveOutcome([ok({ ok: true }), ok({ ok: true })], 2), {
     kind: "saved-agents",
-    text: "✓ Saved 2 agent-skill change(s) — restart the framework (npm start) to load them.",
+    text: "✓ Saved 2 agent-skill change(s) — stop and start this project in the hub to load them.",
     color: "#6c6",
   });
   assert.deepEqual(saveOutcome([ok({ ok: true })], 0), { kind: "close" });

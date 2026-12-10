@@ -3,7 +3,7 @@ type: verdicts
 title: Transport failures do not end the wait
 description: A transport failure while reading an agent turn's status does not end the wait; it is logged as a category only and the turn is read again until the deadline, while a malformed status is a named terminal failure.
 status: stable
-amends: [agent-turn-budget-and-cancel]
+x-xenomoon-amends: [agent-turn-budget-and-cancel]
 tags: [agent-forge, observability]
 source: platform D33
 generated: { by: human:migrate, at: 2026-10-16T00:00:00Z }

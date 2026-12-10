@@ -3,7 +3,6 @@ type: verdicts
 title: The agent harness serves every agent
 description: One agent harness serves every agent; a single Agent adapter is composed over the harness caller contract, and which saved agent serves which address is a code table, never env.
 status: stable
-supersedes: [agent-layer-existing-service-not-agentkit]
 tags: [agent-forge, workflow-engine]
 source: platform D33
 generated: { by: human:migrate, at: 2026-09-29T00:00:00Z }

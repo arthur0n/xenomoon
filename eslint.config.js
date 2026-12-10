@@ -10,6 +10,7 @@
 import js from "@eslint/js";
 import tsPlugin from "typescript-eslint";
 import globals from "globals";
+import { layerBorders } from "./ui/server/cli/lint-layer-borders.js";
 
 const sharedRules = {
   // Code style — hard errors
@@ -172,5 +173,12 @@ export default [
   {
     files: ["ui/app/src/**/*.test.jsx"],
     rules: { "@typescript-eslint/no-floating-promises": "off" },
+  },
+
+  // Layer borders: who may import whom is the LAYERS table in ui/server/cli/lint-layer-borders.js.
+  {
+    files: ["ui/{app,server,lib}/**/*.{js,jsx,mjs,cjs}"],
+    plugins: { xenomoon: { rules: { "layer-borders": layerBorders } } },
+    rules: { "xenomoon/layer-borders": "error" },
   },
 ];

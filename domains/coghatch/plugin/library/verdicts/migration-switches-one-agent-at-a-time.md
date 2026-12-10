@@ -3,7 +3,7 @@ type: verdicts
 title: Switch one agent at a time
 description: Callers move to the new harness one agent at a time, each switch proven and soaked for a day, with exactly one runtime serving a given agent and no dual path.
 status: stable
-amends: [agent-harness-adoption-in-two-halves]
+x-xenomoon-amends: [agent-harness-adoption-in-two-halves]
 tags: [agent-forge, migration]
 source: forge A28
 generated: { by: human:migrate, at: 2026-09-28T00:00:00Z }

@@ -16,6 +16,17 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { parseJSON } from "../../../lib/json.js";
+import { readLibrary } from "../library/library-io.js";
+import {
+  clientLibraryRoot,
+  internalLibraryRoot,
+  PROJECT_FILE,
+} from "../library/project-library.js";
+
+/** The flat business-rules file of a project not migrated to records yet (#76). */
+const FLAT_BUSINESS_RULES = "business-rules.md";
+/** The record kind whose text is project fact. */
+const BUSINESS_RULES_KIND = "business-rules";
 
 // res:// refs every install shares — legitimate in a universal tool. Anything else is project-specific.
 export const UNIVERSAL_RES = [
@@ -59,11 +70,12 @@ export function denylistFor(projectDir) {
 }
 
 /** Verbatim project-fact lines — the opt-in leakage signal (a promoted artifact reproducing
- * one of these lines verbatim is carrying THIS project's facts). Sources, both read when
- * present: the durable library docs (`.claude/library/business-rules.md` + `project.md`,
- * the current model — CLAUDE.md is an index) and any legacy `## Business rules` /
- * `## Data model` blocks still inside CLAUDE.md. Degrades to [] when neither exists — the
- * denylist floor still applies.
+ * one of these lines verbatim is carrying THIS project's facts). Sources, each read when
+ * present (#76: the union, so a project not migrated yet keeps its terms): the flat library docs
+ * (`.claude/library/business-rules.md` + `project.md`), every `business-rules` record not
+ * deprecated in the internal and the client library (title, description, body), and any legacy
+ * `## Business rules` / `## Data model` blocks still inside CLAUDE.md. Degrades to [] when none
+ * exists — the denylist floor still applies.
  * @param {string} projectDir @returns {string[]} */
 export function businessTermsFor(projectDir) {
   /** @type {string[]} */
@@ -74,13 +86,20 @@ export function businessTermsFor(projectDir) {
       if (t.length >= 25 && !t.startsWith("#")) terms.push(t); // short fragments would false-positive
     }
   };
-  for (const doc of ["business-rules.md", "project.md"]) {
+  for (const doc of [FLAT_BUSINESS_RULES, PROJECT_FILE]) {
     try {
-      collect(readFileSync(path.join(projectDir, ".claude", "library", doc), "utf8"));
+      collect(readFileSync(path.join(internalLibraryRoot(projectDir), doc), "utf8"));
     } catch {
       /* doc absent — fine */
     }
   }
+  for (const root of [internalLibraryRoot(projectDir), clientLibraryRoot(projectDir)])
+    for (const kd of readLibrary(root, { strict: false })) {
+      if (kd.kind !== BUSINESS_RULES_KIND) continue;
+      for (const r of kd.records)
+        if (r.status !== "deprecated")
+          collect([r.title, r.description, kd.bodies.get(r.slug) ?? ""].join("\n"));
+    }
   try {
     const text = readFileSync(path.join(projectDir, "CLAUDE.md"), "utf8");
     const re = /^##\s+(?:Business rules|Data model)[^\n]*\n([\s\S]*?)(?=^## |\n*$)/gim;

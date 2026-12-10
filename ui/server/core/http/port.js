@@ -55,10 +55,10 @@ export async function reclaimPortIfBusy(port) {
   const who = pids
     .map((p) => (commandOf(p) ? `PID ${p} (${commandOf(p)})` : `PID ${p}`))
     .join(", ");
-  const elsewhere = `   Or start elsewhere:  PORT=<n> npm start`;
+  const elsewhere = `   Stop the server that holds the port, then start this project from the hub (\`npm run hub\`).`;
   console.error(`\n⚠  Port ${port} is already in use by ${who}.`);
   if (!stdin.isTTY) {
-    console.error(`   Stop it first (it's likely a previous \`npm start\`).\n${elsewhere}`);
+    console.error(elsewhere);
     process.exit(1);
   }
   if (!(await askYesNo(`   Stop it and start here? [y/N] `))) {

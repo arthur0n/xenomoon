@@ -1,9 +1,23 @@
-// Legacy library record → the #73 standard (OKF v0.2 frontmatter + the short body shape), as a
-// pure text transform: no fs. The records CLI (`library-records.js migrate`) reads, calls
-// migrateRecord, writes. Idempotent by construction: a record that already passes the strict field
-// check and the body check comes back unchanged, and every transformed output passes both.
+// Legacy library record → the #73 standard (migrateRecord: a pure text transform; the records CLI
+// `migrate` reads, calls it, writes), and a whole library root OKF v0.2 → v0.3 (migrateLibraryV03,
+// #76: reads and writes the files, all or nothing). Both idempotent: a record already in the target
+// form comes back unchanged.
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { formatValue, parseFrontmatter } from "../../../lib/frontmatter.js";
-import { OKF_STATUS, bodyProblems, fenceScanner, fieldProblems } from "../../../lib/records.js";
+import {
+  AMENDS_KEY,
+  AUDIENCE_KEY,
+  OKF_STATUS,
+  SUPERSEDED_BY_KEY,
+  bodyProblems,
+  fenceScanner,
+  fieldProblems,
+  pathKey,
+  refKey,
+} from "../../../lib/records.js";
+import { readLibrary } from "./library-io.js";
+import { writeAllOrNone } from "./library-migrate.write.js";
 
 /** Section caps on non-blank lines; overflow moves to the end of `## Context`. */
 const CAPS = { "## Why": 3, "## Rejected": 5, "## Consequences": 3 };
@@ -256,6 +270,12 @@ const statusLine = (raw, status) =>
     ? set("status", OKF_STATUS[/** @type {keyof typeof OKF_STATUS} */ (status)])
     : raw;
 
+/** v0.2 key → its v0.3 own key (§4.1 Extensions); `supersedes` is handled on its own. */
+const RENAMES = new Map([
+  ["amends", AMENDS_KEY],
+  ["audience", AUDIENCE_KEY],
+]);
+
 /**
  * The migrated frontmatter lines.
  * @param {Map<string, string>} raw  raw lines of the input block
@@ -273,10 +293,13 @@ function buildFields(raw, data, o) {
   if (status !== undefined) out.push(statusLine(status, scalar(data.status)));
   // A parsed list is written single-line; anything else (a list that failed to parse included)
   // keeps its raw lines, continuation lines too, for the strict check to report. Empty: dropped.
+  // A v0.2 key is written under its own key (#76) unless that key is there too (strict reports it).
   for (const [k, l] of raw) {
     if (LEAD.includes(k) || DROPPED.has(k) || k === "generated" || empty(data[k])) continue;
     const v = data[k];
-    out.push(Array.isArray(v) ? set(k, v) : l);
+    const own = RENAMES.get(k);
+    const key = own && !raw.has(own) ? own : k;
+    out.push(Array.isArray(v) ? set(key, v) : `${key}${l.slice(k.length)}`);
   }
   out.push(
     raw.get("generated") ?? set("generated", { by: "human:migrate", at: `${date}T00:00:00Z` }),
@@ -311,7 +334,9 @@ function head(parsed, fm, slug) {
 }
 
 /**
- * Migrate one record's text to the #73 standard.
+ * Migrate one record's text to the #73 standard, `amends`/`audience` under their own keys.
+ * `supersedes` stays: only a pass over the whole library (migrateLibraryV03, which the CLI
+ * `migrate` runs first) can turn it into `superseded_by` on the replaced record.
  * @param {{ text: string, folder: string, slug: string, mtime: Date }} input
  *   folder = the kind folder name (always the output `type`), mtime = the file's mtime (default `generated.at`)
  * @returns {{ text: string, changed: boolean }}
@@ -327,4 +352,177 @@ export function migrateRecord({ text: input, folder, slug, mtime }) {
   const sections = buildSections(parsed, decision, description);
   const fields = buildFields(rawFields(text), fm, { folder, title, description, mtime });
   return { text: `---\n${fields.join("\n")}\n---\n\n${fitBody(sections)}`, changed: true };
+}
+
+/** @typedef {{ key: string, lines: string[] }} Group  one frontmatter key with its continuation lines */
+/**
+ * @typedef {object} RootFile
+ * @property {string} key   `kind/slug`
+ * @property {string} kind
+ * @property {string} rel   `kind/slug.md`
+ * @property {string} file  absolute path
+ * @property {string} text
+ * @property {import("../../../lib/frontmatter.js").FrontmatterData} data
+ */
+
+/**
+ * Split a frontmatter block into key groups (a key line plus the non-blank, non-key lines after
+ * it; a blank or leading line is its own group with key ""), keeping the line ending (LF or CRLF).
+ * Joining the groups back gives the text byte for byte. Null when there is no block.
+ * @param {string} text
+ */
+function splitBlock(text) {
+  const eol = text.startsWith("---\r\n") ? "\r\n" : "\n";
+  if (!text.startsWith(`---${eol}`)) return null;
+  const close = text.indexOf(`${eol}---`, 3);
+  if (close === -1) return null;
+  /** @type {Group[]} */
+  const groups = [];
+  for (const l of text.slice(3 + eol.length, close).split(eol)) {
+    const key = l.match(/^([A-Za-z][\w-]*):/)?.[1];
+    const prev = groups[groups.length - 1];
+    if (!key && prev?.key && l.trim()) prev.lines.push(l);
+    else groups.push({ key: key ?? "", lines: [l] });
+  }
+  /** @param {Group[]} gs */
+  const join = (gs) => `---${eol}${gs.flatMap((g) => g.lines).join(eol)}${text.slice(close)}`;
+  return { groups, join };
+}
+
+/**
+ * Every record file of one root (the library gate's walk, readLibrary: `<root>/<kind>/*.md`,
+ * reserved names skipped); a file with no frontmatter is not a record and is left alone.
+ * @param {string} root
+ * @returns {RootFile[]}
+ */
+function readRoot(root) {
+  /** @type {RootFile[]} */
+  const out = [];
+  for (const kd of readLibrary(root, { strict: false }))
+    for (const slug of kd.bodies.keys()) {
+      const file = path.join(kd.dir, `${slug}.md`);
+      const text = readFileSync(file, "utf8");
+      const { data } = parseFrontmatter(text);
+      const kind = kd.kind;
+      if (data)
+        out.push({ key: `${kind}/${slug}`, kind, rel: `${kind}/${slug}.md`, file, text, data });
+    }
+  return out;
+}
+
+/**
+ * The v0.2 `supersedes` links turned around: old record key → the key of the record replacing it.
+ * A link to a missing record, to itself, or a record replaced by two records is a problem.
+ * @param {RootFile[]} files @param {string[]} problems  filled
+ */
+function replacements(files, problems) {
+  const keys = new Set(files.map((f) => f.key));
+  /** @type {Map<string, string>} */
+  const by = new Map();
+  for (const f of files)
+    for (const ref of [f.data.supersedes ?? []].flat()) {
+      if (typeof ref !== "string" || !ref) continue;
+      const old = refKey(ref, f.kind);
+      if (old === f.key) problems.push(`${f.rel}: supersedes itself`);
+      else if (!keys.has(old))
+        problems.push(`${f.rel}: supersedes \`${ref}\`, which is not in the library`);
+      else if (by.has(old) && by.get(old) !== f.key)
+        problems.push(`${old}.md: superseded by both ${by.get(old)}.md and ${f.rel}`);
+      else by.set(old, f.key);
+    }
+  return by;
+}
+
+/**
+ * One group under v0.3: dropped (`supersedes`; a v0.2 key whose own key is already there with the
+ * same value), renamed (v0.2 → own key), or kept. A v0.2 key and its own key with different values
+ * is a problem.
+ * @param {Group} g @param {RootFile} f @param {string[]} changes @param {string[]} problems
+ * @returns {Group[]}
+ */
+function rewriteGroup(g, f, changes, problems) {
+  if (g.key === "supersedes") {
+    changes.push("supersedes removed (now superseded_by on the old record)");
+    return [];
+  }
+  const to = RENAMES.get(g.key);
+  if (!to) return [g];
+  if (!(to in f.data)) {
+    changes.push(`${g.key} → ${to}`);
+    const [first = "", ...rest] = g.lines;
+    return [{ key: to, lines: [`${to}${first.slice(g.key.length)}`, ...rest] }];
+  }
+  if (JSON.stringify(f.data[to]) !== JSON.stringify(f.data[g.key]))
+    problems.push(`${f.rel}: \`${g.key}\` and \`${to}\` differ; keep one by hand`);
+  else changes.push(`${g.key} dropped (same as ${to})`);
+  return [];
+}
+
+/**
+ * One record's v0.3 text and what changed. `next` = the key of the record replacing it, if any.
+ * @param {RootFile} f @param {string | undefined} next @param {string[]} problems
+ */
+function rewriteRecord(f, next, problems) {
+  /** @type {string[]} */
+  const changes = [];
+  const block = splitBlock(f.text);
+  if (!block) return { text: f.text, changes };
+  const groups = block.groups.flatMap((g) => rewriteGroup(g, f, changes, problems));
+  const have = f.data[SUPERSEDED_BY_KEY];
+  if (next && typeof have === "string" && have && pathKey(have, f.kind) !== next)
+    problems.push(`${f.rel}: ${SUPERSEDED_BY_KEY} \`${have}\`, but ${next}.md supersedes it`);
+  else if (next && !have) {
+    groups.push({ key: SUPERSEDED_BY_KEY, lines: [set(SUPERSEDED_BY_KEY, `/${next}.md`)] });
+    changes.push(`${SUPERSEDED_BY_KEY}: /${next}.md added`);
+  }
+  return { text: block.join(groups), changes };
+}
+
+/**
+ * How many replacements follow `key` in `by` (old key → the key replacing it). Written in falling
+ * depth, an old record gains `superseded_by` before the record replacing it loses `supersedes`, so
+ * a write cut between two renames leaves each link in one of its two forms and a rerun ends it.
+ * @param {Map<string, string>} by @param {string} key @returns {number}
+ */
+function chainDepth(by, key) {
+  let n = 0;
+  for (let k = by.get(key); k !== undefined && n <= by.size; k = by.get(k)) n++;
+  return n;
+}
+
+/**
+ * Rewrite one library root from OKF v0.2 to v0.3 (#76): `supersedes: [X]` on a new record becomes
+ * `superseded_by: /<kind>/<slug>.md` (the new record, root form, §6) on X and leaves the new record;
+ * `amends` → `x-xenomoon-amends`, `audience` → `x-xenomoon-audience`. Every other line and the body
+ * stay byte for byte. Repeatable: a v0.3 or mixed root gets only what is left to do. Any problem (a
+ * link to a missing record, conflicting keys) writes nothing for the whole root; so does `dryRun`;
+ * a write error puts back the files already written and is returned as the root's problem.
+ * @param {string} root
+ * @param {{ dryRun?: boolean, io?: import("./library-migrate.write.js").WriteIo }} [opts]  io: tests
+ * @returns {{ changes: { file: string, changes: string[] }[], problems: string[], wrote: boolean }}
+ *   file = `kind/slug.md`; wrote = files were written
+ */
+export function migrateLibraryV03(root, { dryRun = false, io } = {}) {
+  const files = readRoot(root);
+  /** @type {string[]} */
+  const problems = [];
+  const by = replacements(files, problems);
+  /** @type {{ file: string, changes: string[] }[]} */
+  const changes = [];
+  /** @type {{ w: [string, string, string], depth: number }[]} */
+  const writes = [];
+  for (const f of files) {
+    const out = rewriteRecord(f, by.get(f.key), problems);
+    if (!out.changes.length) continue;
+    changes.push({ file: f.rel, changes: out.changes });
+    writes.push({ w: [f.file, out.text, f.text], depth: chainDepth(by, f.key) });
+  }
+  if (dryRun || problems.length || writes.length === 0) return { changes, problems, wrote: false };
+  writes.sort((a, b) => b.depth - a.depth);
+  const failed = writeAllOrNone(
+    writes.map((x) => x.w),
+    io,
+  );
+  if (failed) return { changes, problems: [failed], wrote: false };
+  return { changes, problems, wrote: true };
 }

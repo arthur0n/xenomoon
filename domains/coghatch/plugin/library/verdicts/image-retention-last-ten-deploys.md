@@ -3,7 +3,7 @@ type: verdicts
 title: Keep the last ten deployed images
 description: The image registry keeps the images of the last 10 deploys via keep-tags derived from git history on main, and deletes every other version older than 7 days.
 status: stable
-amends: [images-built-in-ci-pinned-by-digest]
+x-xenomoon-amends: [images-built-in-ci-pinned-by-digest]
 tags: [ci, infra]
 source: platform D13
 generated: { by: human:migrate, at: 2026-09-24T00:00:00Z }

@@ -3,8 +3,7 @@ type: verdicts
 title: Public host behind a global external load balancer
 description: The public host moves to a global external Application Load Balancer with a TLS 1.2-only policy and load-balancer-only ingress, because the domain mapping is Pre-GA, keeps TLS 1.0/1.1 and leaves the run.app host open; Cloud Armor is deferred on cost.
 status: stable
-supersedes: [public-host-cloud-run-domain-mapping]
-amends: [single-canonical-host-redirect, front-door-public-service-auth-in-code]
+x-xenomoon-amends: [single-canonical-host-redirect, front-door-public-service-auth-in-code]
 tags: [infra, network, security]
 source: hub M25
 generated: { by: human:migrate, at: 2026-10-21T00:00:00Z }

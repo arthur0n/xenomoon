@@ -3,7 +3,7 @@ type: verdicts
 title: Stubs first, then stubs only in tests
 description: Stubs came first for the proof of concept; from the MVP on, the composition root binds every live adapter and stub adapters are test doubles bound only in tests, never by an env switch.
 status: stable
-amends: [one-message-one-run-agent-owns-thread]
+x-xenomoon-amends: [one-message-one-run-agent-owns-thread]
 tags: [testing]
 source: platform D17
 generated: { by: human:migrate, at: 2026-09-11T00:00:00Z }

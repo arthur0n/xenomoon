@@ -3,7 +3,6 @@ type: verdicts
 title: Size limits: errors on our files, none on upstream
 description: Size and complexity limits are errors on every code file added since the base tag, in every lint config, with no comment able to lift them; upstream files get no size rule, and any lint warning fails the gate.
 status: stable
-supersedes: [size-limits-own-files-warnings-upstream]
 tags: [agent-forge, quality, upstream-fork]
 source: forge A44
 generated: { by: human:migrate, at: 2026-10-06T00:00:00Z }

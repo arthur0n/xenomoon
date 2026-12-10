@@ -5,7 +5,6 @@ description: Clicking a project on the hub page opens that project's own page in
 status: stable
 tags: [hub, architecture, ui]
 generated: { by: human:arthur0n, at: 2026-11-17T14:56:09.885Z }
-supersedes: [project-tab-is-an-iframe-with-status]
 ---
 
 Clicking a project on the hub page opens that project's own page in a new browser tab; the hub never shows it in a frame.

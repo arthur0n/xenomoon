@@ -6,6 +6,7 @@ status: deprecated
 tags: [email, secrets]
 source: platform D21
 generated: { by: human:migrate, at: 2026-09-10T00:00:00Z }
+superseded_by: /verdicts/outbound-mail-transactional-api.md
 ---
 
 Each agent address was briefly its own mailbox with its own SMTP user and password, so an agent's mail went out as that agent.

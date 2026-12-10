@@ -3,7 +3,7 @@ type: verdicts
 title: Generated SDK passes the gate as generated
 description: A generated SDK passes the gate as generated — the generator is configured to the repo's manifest rules, its output is never hand-edited, and the size check skips generator-owned files.
 status: stable
-amends: [size-limits-errors-on-own-files-only]
+x-xenomoon-amends: [size-limits-errors-on-own-files-only]
 tags: [ci, quality, deps]
 source: forge A46
 generated: { by: human:migrate, at: 2026-10-08T00:00:00Z }

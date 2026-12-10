@@ -44,6 +44,12 @@ An index. Each area has its own doc; one line per doc.
 
 ## Library index
 
-- `.claude/library/business-rules.md` — standing product facts in the owner's words; the agents treat it as the intent.
+Knowledge of this project is kept as records, one per file, in two places: `docs/library/`
+(the client may see it) and `.claude/library/` (internal). Three kinds: `business-rules`
+(the owner's words), `decisions` (tech decisions that stay true), `findings` (traps met here).
+Knowledge that holds for another client of the same product belongs to the domain library.
+Records are written with the `mcp__ui__library` tool and not edited by hand; find them with its
+`search` action.
+
 - `.claude/library/project.md` — longer project details: entities, environments.
-- {{one line per further library doc}}
+- {{one line per further plain doc, e.g. a runbook}}

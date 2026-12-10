@@ -7,8 +7,10 @@ description: Change a decision record that already exists — amend it (same rec
 
 # Amend or supersede a record
 
-`REC` is `node "$XENOMOON_LIBRARY/../../ui/server/cli/library-records.js"`; add
-`--root <project>/.claude/library` for a project library. Records are named `kind/slug`.
+`REC` is `node "$XENOMOON_LIBRARY/../../ui/server/cli/library-records.js"`. `--root` defaults to the framework library. A project record is written with the tool
+`mcp__ui__library` (`project-library`), never by Edit or Write; from a terminal, `--project <dir>
+--audience client|internal` replaces `--root`. A project
+record is changed with the tool's `amend` and `replace`. Records are named `kind/slug`.
 A record that `search` shows from the domain library (`domains/<name>/plugin/library`) is
 read-only here: `amend` and `supersede` refuse it (exit 1). It is changed in the framework repo.
 
@@ -26,8 +28,13 @@ to the kind's `log.md`, never the body. Rules: `plugin/docs/library-record-stand
 
 ## Amend
 
-1. Edit the body so it states the current rule.
-2. `$REC amend <kind/slug> --note "<what changed and why>" (--rejected "…" | --consequences "…" | --keep-sections)`.
+A project record is changed only with the tool's `amend` or `replace` (or the CLI with `--project <dir>
+--audience client|internal`); an Edit on it is refused. A framework record (`plugin/library`) is changed
+with the records CLI. `amend` writes the note to the log and appends the `--rejected` / `--consequences` line to
+its section; it does not change the rest of the body. When a framework record's rule text changes, edit that
+text by hand first, then run `amend`.
+
+1. `$REC amend <kind/slug> --note "<what changed and why>" (--rejected "…" | --consequences "…" | --keep-sections)`.
    When another record carries the reason, add `--via <kind/slug>`; that record gets `amends`.
 
 ## Supersede

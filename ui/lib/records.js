@@ -3,16 +3,19 @@
 // and the OKF mapping live in THIS file only, so a change is a one-place edit here plus the doc in
 // plugin/skills/library-record-writing/SKILL.md.
 //
-// Written form, OKF v0.2 (issue #73; flat keys, inline arrays, one-level inline mappings —
+// Written form, OKF v0.3 (#76; flat keys, inline arrays, one-level inline mappings —
 // the ui/lib/frontmatter.js subset):
 //   type (= folder kind), title, description
 //   status: draft|stable|deprecated   (absent = stable)
 //   tags: [a, b]   generated: { by: <who>, at: <ISO 8601 with Z or ±hh:mm offset> }
-//   extensions: supersedes: [slug, ...]  amends: [slug, ...]  (bare slug = same kind, or `kind/slug`)
-//               audience: internal|client   (absent = internal; `client` = a client may read it, #47)
-// Legacy form, still read until the records are migrated (#73 row 5): name, kind, date YYYY-MM-DD,
-// status proposed|accepted|amended|superseded. toRecord normalises it; fieldProblems flags it
-// only when `strict`.
+//   superseded_by: <path>  on the deprecated record, to its replacement (spec §5.4, §6: `/kind/slug.md`
+//               from the library root, else from the record's folder)
+//   own keys (§4.1): x-xenomoon-amends: [slug, ...]  (bare slug = same kind, or `kind/slug`)
+//               x-xenomoon-audience: internal|client   (absent: AUDIENCE_DEFAULT; client = a client may read it, #47)
+// v0.2 keys, still read; the strict check reports each one (V02_KEYS, FLAG_V02_KEYS):
+// supersedes on the new record, amends, audience. Unknown keys are never a problem (§4.1).
+// Legacy form, still read (#73 row 5): name, kind, date YYYY-MM-DD, status
+// proposed|accepted|amended|superseded. toRecord normalises it; fieldProblems flags it only when `strict`.
 
 /** Record lifecycle values (OKF v0.2), in order. */
 export const RECORD_STATUSES = /** @type {const} */ (["draft", "stable", "deprecated"]);
@@ -33,8 +36,23 @@ export const OKF_STATUS = {
   superseded: "deprecated",
 };
 
-/** Who may read a record (#47). Absent = internal: sharing is opt-in, never the default. */
+/** Who may read a record (#47). */
 export const AUDIENCES = /** @type {const} */ (["internal", "client"]);
+
+/** The audience of a record with no audience key: sharing is opt-in, never the default (#47). */
+export const AUDIENCE_DEFAULT = "internal";
+
+/** The project's own keys (OKF v0.3 §4.1 Extensions: `x-<producer>-<name>`). */
+export const AMENDS_KEY = "x-xenomoon-amends";
+export const AUDIENCE_KEY = "x-xenomoon-audience";
+/** The OKF v0.3 replacement path, on the deprecated record (§5.4). */
+export const SUPERSEDED_BY_KEY = "superseded_by";
+
+/** OKF v0.2 keys replaced in v0.3: still read; strict reports each one while FLAG_V02_KEYS is on. */
+export const V02_KEYS = /** @type {const} */ (["supersedes", "amends", "audience"]);
+
+/** Strict flags each V02_KEYS key present (#76: the repo's records are v0.3). */
+export const FLAG_V02_KEYS = true;
 
 /** Statuses a client-facing publish keeps: current records only (no drafts, nothing replaced). */
 export const CLIENT_STATUSES = ["stable"];
@@ -50,11 +68,12 @@ export const RESERVED = new Set(["index.md", "log.md", "README.md"]);
  * @property {string} description
  * @property {string} status      OKF word: a legacy word mapped through OKF_STATUS, "stable" when
  *                                absent; an unknown word stays as written (fieldProblems flags it)
- * @property {string[]} supersedes
- * @property {string[]} amends
+ * @property {string[]} supersedes  v0.2 `supersedes` (on the new record)
+ * @property {string} supersededBy   v0.3 `superseded_by` path as written; "" when absent
+ * @property {string[]} amends       `x-xenomoon-amends` then v0.2 `amends`
  * @property {string[]} tags
  * @property {string} date        "" when absent
- * @property {string} audience    as written; "internal" when absent
+ * @property {string} audience    `x-xenomoon-audience`, else v0.2 `audience`, as written; else AUDIENCE_DEFAULT
  * @property {{ by: string, at: string }} generated  both "" when absent or not a mapping
  * @property {boolean} legacy     true when any legacy field (name, kind, date, legacy status) is present
  */
@@ -75,7 +94,17 @@ const list = (v) =>
 const asWritten = (v) => (v === undefined ? "" : typeof v === "string" ? v : formatValue(v));
 
 /** Keys that must hold one scalar (a list or mapping there is a problem, never read as ""). */
-const SCALAR_KEYS = ["type", "title", "description", "status", "audience"];
+const SCALAR_KEYS = [
+  "type",
+  "title",
+  "description",
+  "status",
+  "audience",
+  AUDIENCE_KEY,
+  SUPERSEDED_BY_KEY,
+];
+/** Keys that must hold an inline list. */
+const LIST_KEYS = ["supersedes", "amends", AMENDS_KEY, "tags"];
 
 /** @param {string} s @returns {s is (typeof LEGACY_STATUSES)[number]} */
 const isLegacyStatus = (s) => LEGACY_STATUSES.includes(/** @type {any} */ (s));
@@ -114,10 +143,11 @@ export function toRecord(slug, folderKind, data) {
     // A list or mapping keeps its written form: an unknown word, never "stable" (#73 F6).
     status: okfStatus(asWritten(data.status)),
     supersedes: list(data.supersedes),
-    amends: list(data.amends),
+    supersededBy: str(data[SUPERSEDED_BY_KEY]),
+    amends: [...list(data[AMENDS_KEY]), ...list(data.amends)],
     tags: list(data.tags),
     date: str(data.date),
-    audience: asWritten(data.audience) || "internal",
+    audience: asWritten(data[AUDIENCE_KEY]) || asWritten(data.audience) || AUDIENCE_DEFAULT,
     generated: isMapping(gen) ? { by: gen.by ?? "", at: gen.at ?? "" } : { by: "", at: "" },
     legacy: legacyFields(data).length > 0,
   };
@@ -149,9 +179,10 @@ function generatedProblems(gen) {
  * a `type` that is not the folder name (when the folder is known), an empty link list.
  * @param {import("./frontmatter.js").FrontmatterData} data
  * @param {string} [folder]
+ * @param {boolean} [flagV02]  also report each v0.2 key (default FLAG_V02_KEYS)
  * @returns {string[]}
  */
-function strictProblems(data, folder) {
+function strictProblems(data, folder, flagV02) {
   const out = legacyFields(data).map(
     (f) => `legacy field ${f.startsWith("status") ? f : `\`${f}\``}`,
   );
@@ -159,21 +190,48 @@ function strictProblems(data, folder) {
   const type = str(data.type);
   if (folder && type && type !== folder)
     out.push(`\`type\` \`${type}\` is not the folder name \`${folder}\``);
-  for (const key of ["supersedes", "amends"])
+  for (const key of ["supersedes", "amends", AMENDS_KEY, SUPERSEDED_BY_KEY])
     if (key in data && !str(data[key])) out.push(`\`${key}\` is empty: drop the key`);
   if (data.generated === undefined) out.push("missing `generated`");
+  if (flagV02)
+    out.push(...v02Keys(data).map((k) => `OKF v0.2 key \`${k}\`: rewrite the record to v0.3`));
+  return out;
+}
+
+/** The OKF v0.2 keys present in one record's frontmatter. @param {import("./frontmatter.js").FrontmatterData} data */
+export function v02Keys(data) {
+  return V02_KEYS.filter((k) => k in data);
+}
+
+/**
+ * An audience key (v0.2 or own) outside AUDIENCES, a link or tag key written as a scalar.
+ * @param {import("./frontmatter.js").FrontmatterData} data
+ * @returns {string[]}
+ */
+function valueProblems(data) {
+  /** @type {string[]} */
+  const out = [];
+  for (const key of ["audience", AUDIENCE_KEY]) {
+    const audience = str(data[key]);
+    if (audience && !AUDIENCES.includes(/** @type {any} */ (audience)))
+      out.push(`${key} \`${audience}\` is not one of ${AUDIENCES.join("|")}`);
+  }
+  for (const key of LIST_KEYS)
+    if (typeof data[key] === "string" && data[key] !== "")
+      out.push(`\`${key}\` must be an inline list: ${key}: [a, b]`);
   return out;
 }
 
 /**
  * Field-shape problems in one record's frontmatter (no cross-record checks). Non-strict (the
  * default) accepts the legacy form; `strict` also reports each legacy field and a missing
- * `type`, `title` or `generated`, a `type` other than `folder` (when given), an empty link list.
+ * `type`, `title` or `generated`, a `type` other than `folder` (when given), an empty link list,
+ * and when `flagV02` (default FLAG_V02_KEYS, on) each OKF v0.2 key. Unknown keys are never reported.
  * @param {import("./frontmatter.js").FrontmatterData} data
- * @param {{ strict?: boolean, folder?: string }} [opts]
+ * @param {{ strict?: boolean, folder?: string, flagV02?: boolean }} [opts]
  * @returns {string[]}
  */
-export function fieldProblems(data, { strict = false, folder } = {}) {
+export function fieldProblems(data, { strict = false, folder, flagV02 = FLAG_V02_KEYS } = {}) {
   /** @type {string[]} */
   const out = SCALAR_KEYS.filter((k) => k in data && typeof data[k] !== "string").map(
     (k) => `\`${k}\` must be a scalar`,
@@ -185,13 +243,8 @@ export function fieldProblems(data, { strict = false, folder } = {}) {
   out.push(...generatedProblems(data.generated));
   const date = str(data.date);
   if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) out.push(`date \`${date}\` is not YYYY-MM-DD`);
-  const audience = str(data.audience);
-  if (audience && !AUDIENCES.includes(/** @type {any} */ (audience)))
-    out.push(`audience \`${audience}\` is not one of ${AUDIENCES.join("|")}`);
-  for (const key of ["supersedes", "amends", "tags"])
-    if (typeof data[key] === "string" && data[key] !== "")
-      out.push(`\`${key}\` must be an inline list: ${key}: [a, b]`);
-  if (strict) out.push(...strictProblems(data, folder));
+  out.push(...valueProblems(data));
+  if (strict) out.push(...strictProblems(data, folder, flagV02));
   return out;
 }
 
@@ -340,6 +393,23 @@ export function refKey(ref, fromKind) {
   return ref.includes("/") ? ref.replace(/\.md$/, "") : `${fromKind}/${ref.replace(/\.md$/, "")}`;
 }
 
+/**
+ * Resolve an OKF v0.3 path field (§6) to a `kind/slug` key: `/kind/slug.md` from the library
+ * root, any other value from the record's folder (`slug.md`, `../kind/slug.md`); `.md` and a
+ * `#fragment` dropped. A value with a URI scheme stays as written (never a record).
+ * @param {string} p @param {string} fromKind
+ */
+export function pathKey(p, fromKind) {
+  if (/^[a-z][a-z\d+.-]*:/i.test(p)) return p;
+  const rel = p.replace(/#.*$/, "").replace(/\.md$/, "");
+  /** @type {string[]} */
+  const parts = [];
+  for (const seg of [...(rel.startsWith("/") ? [] : [fromKind]), ...rel.split("/")])
+    if (seg === "..") parts.pop();
+    else if (seg && seg !== ".") parts.push(seg);
+  return parts.join("/");
+}
+
 /** @type {["supersedes" | "amends", string[] | null][]} each link field → statuses its target may have (null = any) */
 const LINKS = [
   ["supersedes", ["deprecated"]],
@@ -347,8 +417,9 @@ const LINKS = [
 ];
 
 /**
- * Each `deprecated` record must be the supersedes target of exactly one record.
- * @param {LibRecord[]} records @param {Map<string, number>} supersededBy  target key → count
+ * Each `deprecated` record must be replaced by exactly one record (its own `superseded_by` and
+ * v0.2 `supersedes` naming it count once per replacing record).
+ * @param {LibRecord[]} records @param {Map<string, Set<string>>} supersededBy  target key → replacing keys
  * @returns {string[]}
  */
 function superseders(records, supersededBy) {
@@ -356,7 +427,7 @@ function superseders(records, supersededBy) {
   const out = [];
   for (const r of records) {
     const me = `${r.kind}/${r.slug}`;
-    const n = supersededBy.get(me) ?? 0;
+    const n = supersededBy.get(me)?.size ?? 0;
     if (r.status !== "deprecated") continue;
     if (n === 0) out.push(`${me}: status is \`deprecated\` but no record supersedes it`);
     else if (n > 1)
@@ -368,17 +439,41 @@ function superseders(records, supersededBy) {
 }
 
 /**
- * Cross-record problems (#28, #73), on the normalised status: a supersedes/amends target that
- * does not exist, a self link, a supersedes target that is not `deprecated`, and a `deprecated`
- * record that is not the supersedes target of exactly one record. An amends target may have any
- * status.
+ * v0.3 `superseded_by` problems of one record (#76): a target that does not exist, a self link,
+ * and the record itself not `deprecated` (the mirror of the v0.2 supersedes-target rule).
+ * @param {LibRecord} r @param {Map<string, LibRecord>} byKey
+ * @param {Map<string, Set<string>>} supersededBy  filled: this record → its replacement
+ * @returns {string[]}
+ */
+function supersededByProblems(r, byKey, supersededBy) {
+  if (!r.supersededBy) return [];
+  const me = `${r.kind}/${r.slug}`;
+  const key = pathKey(r.supersededBy, r.kind);
+  if (key === me) return [`${me}: ${SUPERSEDED_BY_KEY} itself`];
+  supersededBy.set(me, (supersededBy.get(me) ?? new Set()).add(key));
+  /** @type {string[]} */
+  const out = [];
+  if (!byKey.has(key))
+    out.push(`${me}: ${SUPERSEDED_BY_KEY} \`${r.supersededBy}\`, which does not exist`);
+  if (r.status !== "deprecated")
+    out.push(
+      `${me}: ${SUPERSEDED_BY_KEY} \`${key}\`, but its own status is \`${r.status}\` (expected deprecated)`,
+    );
+  return out;
+}
+
+/**
+ * Cross-record problems (#28, #73, #76), on the normalised status: a supersedes/amends/
+ * superseded_by target that does not exist, a self link, a v0.2 supersedes target that is not
+ * `deprecated`, a record with `superseded_by` that is not `deprecated`, and a `deprecated`
+ * record not replaced by exactly one record. An amends target may have any status.
  * @param {LibRecord[]} records  every record of one library root
  * @returns {string[]}
  */
 export function linkProblems(records) {
   /** @type {Map<string, LibRecord>} */
   const byKey = new Map(records.map((r) => [`${r.kind}/${r.slug}`, r]));
-  /** @type {Map<string, number>} target key → how many records supersede it */
+  /** @type {Map<string, Set<string>>} target key → the records that replace it */
   const supersededBy = new Map();
   /** @type {string[]} */
   const out = [];
@@ -395,9 +490,10 @@ export function linkProblems(records) {
             `${me}: ${field} \`${key}\`, whose status is \`${target.status}\` (expected ${want.join(" or ")})`,
           );
         if (field === "supersedes" && key !== me)
-          supersededBy.set(key, (supersededBy.get(key) ?? 0) + 1);
+          supersededBy.set(key, (supersededBy.get(key) ?? new Set()).add(me));
       }
     }
+    out.push(...supersededByProblems(r, byKey, supersededBy));
   }
   out.push(...superseders(records, supersededBy));
   return out;

@@ -1,6 +1,7 @@
 // What a Settings agent card shows for Test, Sign in and Set up (test, sign in,
 // set up) and the Save outcome, with their texts. Requests and
 // the catalog load are injected; the card owns its state through onStatus/onOutput. No React here.
+import { SAVE_FAILED } from "../../core/format.js";
 import { checkBody, verdictText } from "./agents-view.js";
 
 /** @typedef {import("../../../../lib/types.js").AgentPublicDescriptor} AgentDescriptor */
@@ -118,7 +119,7 @@ export function makeOpGate() {
  * @param {import("./agents-requests.js").RequestResult} r @returns {string | null} */
 export function saveError(r) {
   const a = answer(r);
-  if (!a) return "Save failed — restart the UI server (npm start) and try again.";
+  if (!a) return SAVE_FAILED;
   const e = a.error;
   if (!e) return null;
   return typeof e === "string" ? e : JSON.stringify(e);

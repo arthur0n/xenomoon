@@ -3,7 +3,7 @@ type: verdicts
 title: Model vendors are connections
 description: Each model vendor is its own folder in the connections package with its own auth and endpoints, no vendor SDK and no shared abstraction across vendors; pipelines call it directly.
 status: stable
-amends: [one-model-provider]
+x-xenomoon-amends: [one-model-provider]
 tags: [llm, connections, deps]
 source: platform D22
 generated: { by: human:migrate, at: 2026-09-11T00:00:00Z }

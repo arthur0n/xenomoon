@@ -3,7 +3,7 @@ type: verdicts
 title: Entra app-only tokens via workload identity federation
 description: Machine callers present a Microsoft Entra app-only token to the agent harness, obtained by workload identity federation from the VM's Google identity, so no client secret, certificate or key file is stored.
 status: stable
-amends: [agent-sdk-adapter-only]
+x-xenomoon-amends: [agent-sdk-adapter-only]
 tags: [auth, oauth, security, secrets, agent-forge]
 source: platform D35
 generated: { by: human:migrate, at: 2026-10-04T00:00:00Z }

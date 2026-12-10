@@ -3,7 +3,7 @@ type: verdicts
 title: Inbound mail through a Cloudflare Email Worker
 description: Inbound mail arrives by Cloudflare Email Routing catch-all to an Email Worker that POSTs the raw message to a public Cloud Run receiver, which stores attachments and emits one event through the ID-token proxy; the domain is configuration, never code.
 status: stable
-amends: [inbound-email-technical-address]
+x-xenomoon-amends: [inbound-email-technical-address]
 tags: [email, network, infra]
 source: platform D19
 generated: { by: human:migrate, at: 2026-09-06T00:00:00Z }

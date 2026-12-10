@@ -3,7 +3,7 @@ type: verdicts
 title: A supplied user must equal the verified subject
 description: Under login a supplied session user must equal the verified subject (else 400); only upstream's local no-auth mode keeps a supplied value, and the deployed system runs with login only.
 status: stable
-amends: [harness-login-verified-idp-subject]
+x-xenomoon-amends: [harness-login-verified-idp-subject]
 tags: [agent-forge, auth]
 source: forge A42
 generated: { by: human:migrate, at: 2026-10-04T00:00:00Z }

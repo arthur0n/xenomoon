@@ -3,7 +3,7 @@ type: verdicts
 title: One upstream, the agent harness; MCP unmounted until ported
 description: The access hub has one upstream, the agent harness, and its portal opens that app's own UI; the OAuth and MCP surfaces stay built but unmounted until the agent tools are ported, so nothing serves tokens for a resource that serves nothing.
 status: stable
-amends: [mcp-one-server-per-resource]
+x-xenomoon-amends: [mcp-one-server-per-resource]
 tags: [auth, mcp, agent-forge, infra]
 source: hub M19
 generated: { by: human:migrate, at: 2026-09-30T00:00:00Z }

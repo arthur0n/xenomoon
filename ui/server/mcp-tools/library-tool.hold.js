@@ -1,0 +1,80 @@
+// The library tool's hold (#76 tech design 6-7): a client `new` for an issue whose flow is open but
+// has no change folder yet is checked as a direct write is, then stored on that flow (`held`) through
+// the store's flow writer and broadcast; `land` writes it into the change folder at Build.
+import { canonicalIssue } from "../features/tasks/flow-machine.js";
+import { findOpenFlow } from "../features/tasks/flow-task.js";
+import { holdRecord } from "../features/tasks/flow-task.library.js";
+import { heldLandRecord, rendered } from "../features/library/land.js";
+
+/** @typedef {import("../../lib/types.js").HeldRecord} HeldRecord */
+/** @typedef {import("../../lib/types.js").FlowState} FlowState */
+/** @typedef {import("../../lib/types.js").Task} Task */
+/**
+ * @typedef {object} HoldDeps
+ * @property {() => Task[]} [readTasks]  the task board
+ * @property {(issue: string, fn: (flow: FlowState) => { state?: FlowState, error?: string }) =>
+ *   { state: FlowState, list: Task[] } | { error: string }} [writeFlow]  the store's flow writer (writeFlowRecord)
+ * @property {(list: Task[]) => void} [broadcast]  the board to the browser after a hold
+ */
+
+/** The refusal of a client record with no issue whose flow is open. @param {string} why */
+const noIssue = (why) =>
+  `${why}, and a client record is written only into its issue's change folder: give \`issue\`, the issue the record belongs to (its flow open), or give audience \`internal\``;
+
+/**
+ * The complete record of a `new` input. @param {import("./library-tool.js").LibraryInput} i
+ * @param {string | undefined} by @returns {HeldRecord}
+ */
+function heldOf(i, by) {
+  /** @type {HeldRecord["sections"]} */
+  const sections = {};
+  for (const k of /** @type {const} */ (["why", "context", "rejected", "consequences"]))
+    if (i[k] !== undefined) sections[k] = i[k];
+  /** @type {HeldRecord} */
+  const rec = {
+    kind: /** @type {HeldRecord["kind"]} */ (i.kind),
+    slug: String(i.slug),
+    description: String(i.description),
+    sections,
+  };
+  if (i.title !== undefined) rec.title = i.title;
+  if (i.status !== undefined) rec.status = i.status;
+  if (i.tags !== undefined) rec.tags = i.tags;
+  if (by !== undefined) rec.by = by;
+  return rec;
+}
+
+/**
+ * Hold a checked client `new` on its issue's open flow, or the refusal. The input's kind and
+ * content are already checked by the caller; the record text is checked here by rendering it
+ * as `land` will write it.
+ * @param {import("./library-tool.js").LibraryInput} input @param {HoldDeps} deps
+ * @param {string | undefined} by  the caller, as a direct write stamps it
+ * @returns {{ text: string } | { refused: string }}
+ */
+export function holdAction(input, deps, by) {
+  const issue = canonicalIssue(input.issue);
+  if (!issue) return { refused: noIssue("no `issue` is given") };
+  if (!deps.readTasks || !deps.writeFlow)
+    return { refused: "a client record needs its issue's change folder, and this session has no task board to hold it on" }; // prettier-ignore
+  if (!findOpenFlow(deps.readTasks(), issue))
+    return { refused: noIssue(`issue ${issue} has no open flow and no change folder`) };
+  const rec = heldOf(input, by);
+  try {
+    rendered(heldLandRecord(rec), issue);
+  } catch (e) {
+    return { refused: e instanceof Error ? e.message : String(e) };
+  }
+  let replaced = false;
+  const res = deps.writeFlow(issue, (flow) => {
+    const held = holdRecord(flow, rec);
+    replaced = held.replaced;
+    return held;
+  });
+  if ("error" in res) return { refused: res.error };
+  deps.broadcast?.(res.list);
+  const again = replaced ? `, replacing the record held as ${rec.kind}/${rec.slug}` : "";
+  return {
+    text: `Held on issue ${issue}${again}: it is written into the change folder when Build runs land.`,
+  };
+}

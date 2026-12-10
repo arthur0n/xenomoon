@@ -3,7 +3,7 @@ type: verdicts
 title: Prune images to current and previous release
 description: After every successful start the VM keeps only images named in the current and previous compose files and removes all others, off the restart's critical path.
 status: stable
-amends: [nightly-backups-postgres-redis]
+x-xenomoon-amends: [nightly-backups-postgres-redis]
 tags: [infra]
 source: platform D28
 generated: { by: human:migrate, at: 2026-09-24T00:00:00Z }

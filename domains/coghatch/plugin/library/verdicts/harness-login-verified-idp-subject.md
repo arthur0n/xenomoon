@@ -3,8 +3,7 @@ type: verdicts
 title: Login with a verified identity-provider subject
 description: The harness runs OIDC login against Entra — identity is a verified subject (the object id), admin is a database row, machine callers present app-only client-credentials tokens, and the tool identity is derived from the verified subject.
 status: stable
-supersedes: [agent-harness-no-login-behind-proxy]
-amends: [tool-identity-is-attribution-until-login, pipeline-identity-is-service-name]
+x-xenomoon-amends: [tool-identity-is-attribution-until-login, pipeline-identity-is-service-name]
 tags: [agent-forge, auth, security]
 source: forge A37
 generated: { by: human:migrate, at: 2026-10-01T00:00:00Z }

@@ -625,7 +625,9 @@ function resetSetup() {
 
 function printNext() {
   console.log("\nAlmost done — bring Hermes up:");
-  console.log("  1. `npm start` — serves the UI; it also auto-starts `hermes gateway` when Hermes");
+  console.log(
+    "  1. Start the project from the hub (`npm run hub`); its server also starts `hermes gateway` when Hermes",
+  );
   console.log(
     `     is enabled (skipped if one is already up). Or run \`${ENV_PREFIX}hermes gateway\` yourself.`,
   );

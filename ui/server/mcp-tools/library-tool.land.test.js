@@ -1,7 +1,8 @@
 // The library tool's `land` (#76): the action end to end over stubbed deps, and its refusals.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { makeLibraryTool } from "./library-tool.js";
@@ -52,4 +53,15 @@ test("land without an issue, or with no change folder, is refused", async () => 
   const noDir = await call({ action: "land", issue: 7 });
   assert.equal(noDir.isError, true);
   assert.match(String(noDir.content[0]?.text), /`issuekit worktree 7`/);
+});
+
+test("land in a project without worktrees whose repo folder is off the issue's work says to switch it", async () => {
+  const projectDir = mkdtempSync(path.join(tmpdir(), "library-land-ways-"));
+  mkdirSync(path.join(projectDir, ".xenomoon"));
+  execFileSync("git", ["-C", projectDir, "init", "-q", "-b", "other"]);
+  writeFileSync(path.join(projectDir, ".xenomoon", "settings.json"), JSON.stringify({ waysOfWorking: { way: "push-to-main", main: "main", goLive: "none" } })); // prettier-ignore
+  const { call } = rig({ projectDir, changeDirFor: () => null });
+  const r = await call({ action: "land", issue: 7 });
+  assert.equal(r.isError, true);
+  assert.match(String(r.content[0]?.text), /builds without worktrees.*is on other, not main: switch the repo's folder to main, then land again; nothing written$/); // prettier-ignore
 });

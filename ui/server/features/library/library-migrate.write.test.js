@@ -88,7 +88,7 @@ test("v0.3: a folder that refuses the staging write changes no record and is the
     chmodSync(dir, 0o555);
     const out = migrateLibraryV03(root);
     assert.equal(out.wrote, false);
-    assert.match(String(out.problems[0]), /a-new\.md: not written \(.*\); no file was changed$/);
+    assert.match(String(out.problems[0]), /b-old\.md: not written \(.*\); no file was changed$/);
     assert.deepEqual(texts(dir), [`a-new.md=${NEW}`, `b-old.md=${OLD}`]);
   } finally {
     chmodSync(dir, 0o755);

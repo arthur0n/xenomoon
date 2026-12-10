@@ -479,6 +479,18 @@ function rewriteRecord(f, next, problems) {
 }
 
 /**
+ * How many replacements follow `key` in `by` (old key → the key replacing it). Written in falling
+ * depth, an old record gains `superseded_by` before the record replacing it loses `supersedes`, so
+ * a write cut between two renames leaves each link in one of its two forms and a rerun ends it.
+ * @param {Map<string, string>} by @param {string} key @returns {number}
+ */
+function chainDepth(by, key) {
+  let n = 0;
+  for (let k = by.get(key); k !== undefined && n <= by.size; k = by.get(k)) n++;
+  return n;
+}
+
+/**
  * Rewrite one library root from OKF v0.2 to v0.3 (#76): `supersedes: [X]` on a new record becomes
  * `superseded_by: /<kind>/<slug>.md` (the new record, root form, §6) on X and leaves the new record;
  * `amends` → `x-xenomoon-amends`, `audience` → `x-xenomoon-audience`. Every other line and the body
@@ -486,27 +498,31 @@ function rewriteRecord(f, next, problems) {
  * link to a missing record, conflicting keys) writes nothing for the whole root; so does `dryRun`;
  * a write error puts back the files already written and is returned as the root's problem.
  * @param {string} root
- * @param {{ dryRun?: boolean }} [opts]
+ * @param {{ dryRun?: boolean, io?: import("./library-migrate.write.js").WriteIo }} [opts]  io: tests
  * @returns {{ changes: { file: string, changes: string[] }[], problems: string[], wrote: boolean }}
  *   file = `kind/slug.md`; wrote = files were written
  */
-export function migrateLibraryV03(root, { dryRun = false } = {}) {
+export function migrateLibraryV03(root, { dryRun = false, io } = {}) {
   const files = readRoot(root);
   /** @type {string[]} */
   const problems = [];
   const by = replacements(files, problems);
   /** @type {{ file: string, changes: string[] }[]} */
   const changes = [];
-  /** @type {[string, string, string][]} */
+  /** @type {{ w: [string, string, string], depth: number }[]} */
   const writes = [];
   for (const f of files) {
     const out = rewriteRecord(f, by.get(f.key), problems);
     if (!out.changes.length) continue;
     changes.push({ file: f.rel, changes: out.changes });
-    writes.push([f.file, out.text, f.text]);
+    writes.push({ w: [f.file, out.text, f.text], depth: chainDepth(by, f.key) });
   }
   if (dryRun || problems.length || writes.length === 0) return { changes, problems, wrote: false };
-  const failed = writeAllOrNone(writes);
+  writes.sort((a, b) => b.depth - a.depth);
+  const failed = writeAllOrNone(
+    writes.map((x) => x.w),
+    io,
+  );
   if (failed) return { changes, problems: [failed], wrote: false };
   return { changes, problems, wrote: true };
 }

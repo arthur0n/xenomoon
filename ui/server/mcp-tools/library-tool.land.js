@@ -2,6 +2,17 @@
 // folder, through features/library/land.js; a land that changed a file refreshes that folder's graph.
 import { canonicalIssue } from "../features/tasks/flow-machine.js";
 import { landClient } from "../features/library/land.js";
+import { changeFolder } from "../features/library/change-folder.js";
+
+/** Why issue `n` has no change folder (changeFolder), "" when that cannot be read.
+ * @param {string} projectDir @param {number} n */
+function whyNoChangeDir(projectDir, n) {
+  try {
+    return changeFolder(projectDir, n).why;
+  } catch {
+    return "";
+  }
+}
 
 /**
  * @param {{ issue?: number }} input
@@ -16,6 +27,7 @@ export function landAction(input, deps, graphLine) {
   const res = landClient(issue, {
     readTasks: deps.readTasks,
     changeDirFor: deps.changeDirFor,
+    whyNoChangeDir: (n) => whyNoChangeDir(deps.projectDir, n),
     check: deps.checkRoot,
     writeFlow: deps.writeFlow,
   });

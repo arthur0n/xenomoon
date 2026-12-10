@@ -14,7 +14,8 @@ const FS = { writeFileSync, renameSync, rmSync, lstatSync };
 const why = (e) => (e instanceof Error ? e.message : String(e));
 
 /**
- * Write every `[file, text, original]`, or none. Returns null when all were written, else the
+ * Write every `[file, text, original]`, or none; the files are renamed in the order given (the
+ * caller orders them so that a stop between two renames leaves a state a rerun completes). Returns null when all were written, else the
  * problem text: the failed file and its error, plus any file that could not be put back. A target
  * that is a symlink refuses the whole root before anything is staged (a rename would replace the link).
  * @param {[string, string, string][]} writes

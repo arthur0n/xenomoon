@@ -108,6 +108,10 @@ export const amendedText = (file) =>
  * @param {OwnFile} f */
 const amended = (f) => f.landedSha !== null && f.sha !== f.landedSha;
 
+/** An own file whose record left the sources is removed by land when its bytes are the ones its
+ * land wrote (else kept). @param {OwnFile} f */
+const removable = (f) => f.landedSha === f.sha;
+
 /**
  * The files the land of `issue` wrote under `root`: `kind/slug` → text, current sha, landed sha. Own = a record file in a
  * project kind folder whose `generated.by` is exactly landBy(issue) AND whose `kind/slug` is in
@@ -188,7 +192,7 @@ function landPlan(root, issue, records, listed) {
 function planRemovals(own, stored, plan, next) {
   for (const [id, old] of own) {
     if (stored.has(id)) continue;
-    if (old.landedSha === old.sha) plan.removed.push(id);
+    if (removable(old)) plan.removed.push(id);
     else {
       plan.kept.push(id);
       next.push(old.landedSha === null ? id : { id, sha256: old.landedSha });
@@ -250,12 +254,21 @@ export function storedRecords(tasks, issue, audience) {
   return landSources(open.flow, issue).filter((r) => r.audience === audience);
 }
 
-/** @typedef {{ readTasks: () => Task[], changeDirFor: (issue: number) => string | null,
+/** `whyNoChangeDir`: when `changeDirFor` gives null, what is missing and what to do (change-folder.js).
+ * @typedef {{ readTasks: () => Task[], changeDirFor: (issue: number) => string | null,
+ *   whyNoChangeDir?: (issue: number) => string,
  *   check?: (root: string) => string[], writeFlow?: FlowWriter }} LandDeps */
 
 /** The refusal when issue `issue` has no change folder. @param {string} issue */
 export const noChangeDirText = (issue) =>
   `issue ${issue} has no worktree, and the flow records no branch for work in the project folder: make it with \`issuekit worktree ${issue}\`, then land again; nothing written`;
+
+/** The refusal when issue `issue` has no change folder: `whyNoChangeDir`'s reason, else the
+ * generic text. @param {string} issue @param {LandDeps} deps */
+function noChangeDirRefusal(issue, deps) {
+  const why = deps.whyNoChangeDir?.(Number(issue));
+  return why ? `${why}; nothing written` : noChangeDirText(issue);
+}
 
 /** A flow-writer callback's outcome that changes nothing on the board. */
 const UNCHANGED = "\u0000unchanged";
@@ -329,7 +342,7 @@ export function landClient(issue, deps) {
   const root = changeDir && clientLibraryRoot(changeDir);
   if (!records.length && !(root && hasOwn(root, issue, open.flow?.landed)))
     return { text: `issue ${issue} has no stored client record (decision to keep or held record): nothing written.` }; // prettier-ignore
-  if (!changeDir || !root) return { refused: noChangeDirText(issue) };
+  if (!changeDir || !root) return { refused: noChangeDirRefusal(issue, deps) };
   const writeFlow = deps.writeFlow ?? storeWriter;
   if (!writeFlow) return { refused: "`land` has no task board to record what it wrote: nothing written" }; // prettier-ignore
   const pick = (/** @type {FlowState} */ f) => landSources(f, issue).filter((r) => r.audience === "client"); // prettier-ignore
@@ -346,22 +359,29 @@ export function landClient(issue, deps) {
  * change folder as stored (missing or different); all of them when it has no change folder. 0
  * without an open flow. Rule: a listed file whose bytes differ from the hash its land wrote was
  * amended after land and counts as LANDED; a different file with no known hash counts as not landed.
+ * Pending removals count too: each landed file whose record left the client sources (removed from
+ * the design, re-marked internal) and that land would remove (`removable`) is one not landed.
  * @param {string} issue @param {LandDeps} deps @returns {number}
  */
 export function unlandedCount(issue, deps) {
   const tasks = deps.readTasks();
   const records = storedRecords(tasks, issue, "client") ?? [];
-  if (!records.length) return 0;
+  const listed = findOpenFlow(tasks, issue)?.flow?.landed ?? [];
+  if (!records.length && !listed.length) return 0;
   const changeDir = deps.changeDirFor(Number(issue));
   if (!changeDir) return records.length;
-  const listed = findOpenFlow(tasks, issue)?.flow?.landed ?? [];
   const { own } = ownFiles(clientLibraryRoot(changeDir), issue, listed);
-  return records.filter((r) => {
-    const old = own.get(r.id);
-    if (old === undefined) return true;
-    if (amended(old)) return false;
-    return comparable(old.text) !== comparable(rendered(r, issue));
-  }).length;
+  const stored = new Set(records.map((r) => r.id));
+  const withdrawn = [...own].filter(([id, f]) => !stored.has(id) && removable(f)).length;
+  return (
+    withdrawn +
+    records.filter((r) => {
+      const old = own.get(r.id);
+      if (old === undefined) return true;
+      if (amended(old)) return false;
+      return comparable(old.text) !== comparable(rendered(r, issue));
+    }).length
+  );
 }
 
 /**

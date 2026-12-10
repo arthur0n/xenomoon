@@ -271,7 +271,7 @@ test("a board save that fails undoes the land: nothing written stays, a removed 
   s.keep = [A];
   assert.ok("refused" in landClient("7", { ...deps, writeFlow: failingSave(s) }));
   assert.deepEqual(files(), landed);
-  assert.equal(unlandedCount("7", deps), 0);
+  assert.equal(unlandedCount("7", deps), 1); // B left the design and is back: one removal pending
 });
 
 test("a landed file changed after its land is never overwritten: the land is refused, naming it", () => {
@@ -306,6 +306,23 @@ test("unlandedCount: an amended landed file counts as landed; with no known hash
   assert.equal(unlandedCount("7", deps), 0);
   s.landed = ["decisions/7-records-are-one-file-each"];
   assert.equal(unlandedCount("7", deps), 1);
+});
+
+test("unlandedCount counts a landed record withdrawn from the client sources until land removes it", () => {
+  const { s, deps, dir, files } = rig([A, B]);
+  landClient("7", deps);
+  s.keep = [A, { ...B, audience: "internal" }];
+  assert.equal(unlandedCount("7", deps), 1);
+  const fileB = path.join(dir, "7-search-reads-both-parts.md");
+  const landedB = readFileSync(fileB, "utf8");
+  writeFileSync(fileB, `${landedB}\nAmended.\n`);
+  assert.equal(unlandedCount("7", deps), 0); // amended after land: kept, never blocking
+  writeFileSync(fileB, landedB);
+  s.keep = [];
+  assert.equal(unlandedCount("7", deps), 2);
+  landClient("7", deps);
+  assert.equal(unlandedCount("7", deps), 0);
+  assert.deepEqual(files(), {});
 });
 
 test("an old string-only land list is read as hash unknown: an unchanged file gets its hash, a rewrite is refused", () => {

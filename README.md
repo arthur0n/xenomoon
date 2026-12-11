@@ -21,7 +21,7 @@ It is built on the Claude Code SDK and it is **domain-neutral**: you install it 
 ## How it's put together
 
 - **This repo is the trunk.** It is never bound to a project directly.
-- **To work on the framework through the hub,** clone this repo into the workspace's `projects/` folder and add the clone with `npm run install-project -- <clone> --domain=framework`. The project is decision-only for now: issues are opened and the decision steps run in the hub, the build is done in a terminal.
+- **To work on the framework through the hub,** clone this repo into the workspace's `projects/` folder and add the clone with `npm run install-project -- <clone> --domain=framework`. An issue runs the whole flow there, like in any other project.
 - **One framework copy holds many projects, of several domains.** The `projects` map in its gitignored `.xenomoon.json` lists each one (name → folder, port, domain). The quick-start command names a new copy `framework`. The folder layout still to come is in `plugin/docs/process/direction.md`.
 - **A project's domain is the `domain` of its entry.** Nothing is copied from a pack into `plugin/`.
 - **A session loads two plugins, both read in place:** the framework's `plugin/` and the project's `domains/<name>/plugin/`. The routing is `ui/orchestrator-spine.md` plus `domains/<name>/orchestrator.md`.

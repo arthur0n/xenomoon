@@ -37,8 +37,8 @@ never work around it.
 - **This repo is the trunk.** It is never bound to a project directly.
 - **A project that is the framework itself** is a clone of this repo placed in the workspace's
   `projects/` folder and added with `npm run install-project -- <clone> --domain=framework`
-  (`domains/framework/`). It is decision-only for now: issues are opened and the decision steps run
-  in the hub, the build is done in a terminal. The name guards add no blocked name for it
+  (`domains/framework/`). An issue runs the whole flow there, like in any other
+  project. The name guards add no blocked name for it
   (`isFrameworkProject`, `ui/server/features/promotions/contamination.js`), and the installer
   accepts `.claude/CLAUDE.md` as its rules file (`seedClaudeMd`, `ui/server/cli/prepare-project.js`).
   The pack has no plugin folder: its sessions load the framework's `plugin/` alone.

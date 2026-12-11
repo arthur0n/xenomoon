@@ -71,8 +71,7 @@ them. See
 - **`framework`** — a pack for a project that is a clone of this repo (a Node tool whose checks are
   its own gate). Clone the repo into the workspace's `projects/` folder and add the clone with
   `npm run install-project -- <clone> --domain=framework`; the dev checkout itself stays unbound.
-  Decision-only for now: issues are opened and the decision steps run in the hub, the build is
-  done in a terminal.
+  An issue runs the whole flow there, like in any other project.
 
 Future native-toolchain domains (Swift, Kotlin) would be new packs (`iosapp`, `androidapp`) — created
 when a real project needs them, never as empty placeholders. An empty starter pack existed once

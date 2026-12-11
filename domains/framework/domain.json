@@ -2,7 +2,7 @@
   "name": "framework",
   "formerNames": [],
   "label": "The framework itself",
-  "description": "Pack for a project that is a clone of this framework: a Node tool whose checks are its own gate. Decision-only for now: issues are opened and the decision steps run in the hub, and the owner builds in a terminal.",
+  "description": "Pack for a project that is a clone of this framework: a Node tool whose checks are its own gate.",
   "populated": false,
   "engine": {
     "name": "node",

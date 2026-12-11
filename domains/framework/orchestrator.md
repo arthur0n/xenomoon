@@ -19,21 +19,6 @@ no app to open, the framework is its own subject.
 - Nothing is promoted upward from this project, no lesson and no capability: up is this same repo,
   and a change to it is an issue here.
 
-## Decision-only stage
-
-The hub runs the decision steps here: Screening, Direction, Triage, Contract, Design and Plan. The
-owner writes the code in a terminal, outside the hub, so a session edits no code of this project
-and dispatches no Build, Review, Fix, Commit or Publish.
-
-- After Plan, move the issue to Waiting for the owner (`{op:"flow", issue:N, to:"waiting-owner"}`)
-  and say in one line that the build is done in a terminal.
-- An issue whose flow is already at Build, Review, Fix, Commit or Publish: each of these steps
-  allows the move to Waiting for the owner, so make that same move at once, with no dispatch.
-- An issue with no flow task that arrives past the plan (built in a terminal, or with a review
-  verdict): a new flow cannot start at Plan or Build, so never place it there. Place it with the
-  spine's first matching line, which for built work is Review, Fix or Commit, then move it to
-  Waiting for the owner the same way, with no dispatch.
-
 ## Main level before Triage
 
 Triage reads the code, so it should read the newest main. Before it, run `issuekit cleanup` in the

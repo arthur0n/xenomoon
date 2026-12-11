@@ -54,7 +54,7 @@ framework loads into every project session.
   (`ui/server/core/session-plugins.js`). A pack's plugin name equals its folder name. `webapp` is a
   populated head-start (issue-driven triage → solution → implement pipeline); `expoapp` is a populated
   React Native/Expo pack (one pack, both platforms); `framework` is for a project that is a clone of this repo
-  (decision-only for now: issues and decision steps run in the hub, the build is done in a terminal).
+  (an issue runs the whole flow there, like in any other project).
 - **Doc/command placement:** `plugin/docs/` + `plugin/commands/` SHIP with the plugin and may be
   referenced by capabilities/runtime code; `docs/` and `.claude/` are forge-local only — never
   reference them from `plugin/` or `ui/server`.

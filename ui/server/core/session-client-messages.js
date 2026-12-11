@@ -4,6 +4,7 @@
 // passed as explicit dependencies.
 import { parseJSON } from "../../lib/json.js";
 import { cancelKimiBoardTask } from "../mcp-tools/kimi-tool.js";
+import { acceptReview } from "../mcp-tools/publish-accept.js";
 import { userInputTurn } from "./user-input.js";
 import { readPromotions, decide } from "../features/promotions/promotions-store.js";
 import { runApproved } from "../features/promotions/promote-run.lesson.js";
@@ -127,10 +128,18 @@ function handleBoardMessage(msg, send, inbox) {
     }
     // The owner's own click: the one origin allowed to remove an open flow task. `typed: true`
     // marks words the owner typed: a preset question keeps them and records nothing (#151 C5).
-    const { list, error, info } = applyTaskOp(msg, new Date().toISOString(), { by: "owner" });
+    const { list, error, info, accept } = applyTaskOp(msg, new Date().toISOString(), { by: "owner" }); // prettier-ignore
     send({ type: "tasks", tasks: list });
     if (error) {
+      // The card is still open: the page gives its buttons back (#164).
+      send({ type: "task_refused", id: String(msg.id ?? "") });
       send({ type: "status", text: error });
+      return true;
+    }
+    // "Merge as it is" (#164): the card stays open until the acceptance is posted; the module
+    // answers it and tells the orchestrator. No answer turn from here.
+    if (accept) {
+      acceptReview(accept, { send, push: inbox.push });
       return true;
     }
     // Removing a flow task names the issues that waited for it and go on (#153).

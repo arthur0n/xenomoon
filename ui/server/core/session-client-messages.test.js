@@ -245,6 +245,21 @@ test("task_update update from the browser leaves an open flow task unchanged (st
   });
 });
 
+test("task_update refused for the owner: the page is told which card (task_refused) before the status line (#164)", () => {
+  withFlowTask(() => {
+    const { deps } = makeDeps();
+    handleClientMessage(raw({ type: "task_update", op: "update", id: "t1", answer: "x" }), deps);
+    const sent = /** @type {{ type: string, id?: string }[]} */ (
+      deps.send.mock.calls.map((c) => /** @type {unknown} */ (c.arguments[0]))
+    );
+    assert.deepEqual(
+      sent.map((m) => m.type),
+      ["tasks", "task_refused", "status"],
+    );
+    assert.equal(sent[1]?.id, "t1");
+  });
+});
+
 test("task_update with an op the browser never sends (flow, add, objective, complete_open) is ignored", () => {
   withFlowTask(() => {
     const { deps } = makeDeps();
@@ -366,4 +381,21 @@ test("start_setup injects the onboarding turn into the sending session once, and
     for (const ls of tracked) untrackSession(ls);
     rmSync(NO_PROJECT, { recursive: true, force: true });
   }
+});
+
+test('task_update: the owner\'s "Merge as it is" sends no answer turn while the card stays open (#164)', () => {
+  withFlowTask(() => {
+    const { deps } = makeDeps();
+    const tasks = store.readTasks();
+    const flow = { ...tasks[0]?.flow, at: "publish", fix: 3, review: { head: "ab".repeat(20), counts: { p0: 0, p1: 1, p2: 0, p3: 0 }, text: "## [P1] x" } }; // prettier-ignore
+    writeFileSync(path.join(NO_PROJECT, ".xenomoon", "tasks.json"), JSON.stringify([{ ...tasks[0], flow }])); // prettier-ignore
+    store.applyTaskOp({ op: "flow", issue: 84, to: "fix", _by: "main" }, "now");
+    const card = store.openWaitCard(store.readTasks(), 84);
+    assert.ok(card?.findings);
+    handleClientMessage(raw({ type: "task_update", op: "update", id: card.id, answer: "Merge as it is" }), deps); // prettier-ignore
+    assert.equal(deps.inbox.push.mock.callCount(), 0);
+    assert.equal(store.openWaitCard(store.readTasks(), 84)?.id, card.id);
+    const sent = /** @type {{ type: string, text?: string }[]} */ (deps.send.mock.calls.map((c) => /** @type {unknown} */ (c.arguments[0]))); // prettier-ignore
+    assert.ok(sent.some((m) => m.type === "status" && /^Merge as it is: nothing was accepted/.test(m.text ?? ""))); // prettier-ignore
+  });
 });

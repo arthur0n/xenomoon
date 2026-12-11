@@ -1,7 +1,8 @@
 // The pull-request parts of the Publish chain (#159): push, pull request, review, CI wait, merge,
 // and on the develop way the develop → main pair. Each calls the existing issuekit verb as a child
 // process and reads the real state for its "already done" check.
-import { decideMerge } from "../../lib/merge-decision.js";
+import { decideMerge, newestReceiptOf } from "../../lib/merge-decision.js";
+import { reviewFindings } from "../features/tasks/tasks-store.wait.js";
 import { DEFAULT_DEVELOP } from "../../lib/ways-of-working.js";
 import { clip, issueNum, parseJson, part, refused } from "./publish-parts.io.js";
 
@@ -74,31 +75,45 @@ export function pullRequestPart(x) {
   );
 }
 
-/** review: done when the pull request carries a passing receipt for its head commit (the one
- * merge rule, decideMerge); else the Codex pull-request review in the issue worktree.
+/** review: done when the newest receipt of the pull request's head commit lets the merge go (the
+ * one merge rule, decideMerge: "pass", or "accepted" by the owner, #164); the verdict is kept in
+ * the ctx (`reviewed`). A "fix" receipt of that head whose review the flow task keeps (`ctx.review`,
+ * publish-tool.js) answers repair with the kept findings and runs no review; else the Codex
+ * pull-request review runs in the issue worktree, and a posted "fix" hands its findings back as
+ * the fact `review` for the flow task.
  * @param {Io} x @param {{ review: RunPrReview, send: Send }} d @returns {ChainPart} */
 export function reviewPart(x, d) {
   return part(
     "review",
     async (ctx) => {
+      const kept = ctx.review;
+      if (ctx.receipt?.verdict === "fix" && kept?.head === ctx.receipt.sha)
+        return { repair: true, text: reviewFindings(kept), facts: { review: kept } };
       const out = await d.review({ issue: ctx.issue, cwd: ctx.worktree }, d.send);
       if (out.posted && out.verdict === "pass")
         return { ok: true, facts: { reviewed: { head: out.head.toLowerCase(), verdict: "pass" } } }; // prettier-ignore
-      if (out.posted && out.verdict === "fix") return { repair: true, text: out.receipt || out.text }; // prettier-ignore
+      if (out.posted && out.verdict === "fix") {
+        const text = out.receipt || out.text;
+        if (!out.counts) return { repair: true, text };
+        const review = { head: out.head.toLowerCase(), counts: out.counts, text: out.findings };
+        return { repair: true, text, facts: { review } };
+      }
       return { blocked: "review-not-posted", text: clip(out.text || out.receipt) || "The review posted no receipt." }; // prettier-ignore
     },
     async (ctx) => {
       if (!ctx.pr) return false;
       const v = /** @type {GhPr | null} */ (await x.ghJson(["pr", "view", String(ctx.pr), "--json", "headRefOid,comments"], ctx.worktree)); // prettier-ignore
       const comments = Array.isArray(v?.comments) ? v.comments.map((c) => c?.body) : null;
+      const mine = newestReceiptOf(comments, v?.headRefOid);
+      if (mine) ctx.receipt = mine;
       const m = decideMerge({
         howFar: ctx.howFar,
         headSha: v?.headRefOid,
         comments,
         ways: ctx.ways,
       });
-      if (!m.allow) return false;
-      Object.assign(ctx, { head: m.sha, reviewed: { head: m.sha, verdict: "pass" } });
+      if (!m.allow || !mine) return false;
+      Object.assign(ctx, { head: m.sha, reviewed: { head: m.sha, verdict: mine.verdict } });
       return true;
     },
   );
@@ -144,9 +159,13 @@ export function ciWaitPart(x, timeoutMs) {
   });
 }
 
-/** Has the chain seen the review pass on the pull request's head commit? @param {PublishCtx} ctx */
+/** Has the chain seen the review pass on the pull request's head commit, or the owner accept its
+ * findings there (#164)? @param {PublishCtx} ctx */
 export const reviewPassedAtHead = (ctx) =>
-  !!ctx.pr && !!ctx.head && ctx.reviewed?.verdict === "pass" && ctx.reviewed.head === ctx.head;
+  !!ctx.pr &&
+  !!ctx.head &&
+  (ctx.reviewed?.verdict === "pass" || ctx.reviewed?.verdict === "accepted") &&
+  ctx.reviewed.head === ctx.head;
 
 /** merge: done when the pull request is merged; else `issuekit pr merge <PR#> --when-green`, and
  * only after the review passed on the head commit (else blocked, nothing spawned).

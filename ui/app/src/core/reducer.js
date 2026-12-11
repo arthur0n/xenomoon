@@ -34,6 +34,8 @@ export function reduce(s, msg) {
   switch (msg.type) {
     case "tasks":
       return { ...s, tasks: msg.tasks }; // SNAPSHOT — replace
+    case "task_refused": // the server refused an answer on an open question card (#164)
+      return { ...s, taskRefusals: { ...s.taskRefusals, [msg.id]: (s.taskRefusals[msg.id] ?? 0) + 1 } }; // prettier-ignore
     case "running":
       return foldRunningSnapshot(s, msg.agents); // SNAPSHOT — reconcile by id
     case "promotions":

@@ -1,0 +1,234 @@
+// #164: a Publish review that hits the used Fix budget. The review record is written through the
+// store (writeReview); the wait card it forces carries the findings in their own field and offers
+// "Merge as it is" and "One more fix round"; the owner's picks do what they say, nothing else does.
+import { test, beforeEach, after } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { asProjectServer, startedOn } from "../../core/gh-identity-test-support.js";
+
+after(asProjectServer(undefined));
+
+const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "xeno-review-")));
+process.env.GAME_DIR = scratch;
+const store = await import("./tasks-store.js");
+const { acceptRefusal, writeAcceptance, writeReview } = await import("./tasks-store.review.js");
+const { setPause } = await import("./pause.js");
+
+/** @typedef {import("../../../lib/types.js").Task} Task */
+/** @typedef {import("./flow-machine.js").WaitFlow} WaitFlow */
+const dir = path.join(scratch, ".xenomoon");
+const tasksFile = path.join(dir, "tasks.json");
+const NOW = "2026-12-11T00:00:00.000Z";
+const OWNER = /** @type {const} */ ({ by: "owner" });
+const HEAD = "ab12".repeat(10);
+const TEXT = `## [P1] A hole\n${"- what: it breaks.\n".repeat(60)}`;
+const review = { head: HEAD, counts: { p0: 0, p1: 1, p2: 2, p3: 0 }, text: TEXT };
+const MERGE = "Merge as it is";
+const ROUND = "One more fix round";
+
+beforeEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+  startedOn(path.join(dir, "settings.json"));
+});
+
+/** A board with #164 at Publish with its 3 fix rounds used. @param {Partial<WaitFlow>} [over] */
+function seed(over = {}) {
+  mkdirSync(dir, { recursive: true });
+  const flow = { issue: "164", at: "publish", triage: 0, fix: 3, ...over };
+  const task = { id: "t1", title: "#164", owner: "agent", status: "in_progress", kind: "flow", created: NOW, flow }; // prettier-ignore
+  writeFileSync(tasksFile, JSON.stringify([task], null, 2) + "\n");
+}
+/** @returns {Task[]} */
+const board = () => {
+  const parsed = /** @type {unknown} */ (JSON.parse(readFileSync(tasksFile, "utf8")));
+  return /** @type {Task[]} */ (parsed);
+};
+/** @returns {WaitFlow} */
+const state = () => /** @type {WaitFlow} */ (board().find((t) => t.kind === "flow")?.flow);
+const card = () => store.openWaitCard(board(), 164);
+/** The publish tool's counted move after a fix review: refused for the budget, forced to the wait. */
+const forced = () => store.applyTaskOp({ op: "flow", issue: 164, to: "fix" }, NOW);
+/** @param {string} id @param {string} text @param {boolean} [typed] */
+const ownerSays = (id, text, typed) =>
+  store.applyTaskOp({ op: "update", id, answer: text, ...(typed ? { typed } : {}) }, NOW, OWNER);
+/** @param {Task | undefined} c */
+const labels = (c) => (c?.options ?? []).map((o) => (typeof o === "string" ? o : o.label));
+
+test("writeReview: saved on the open flow task, null clears it, no open flow refused", () => {
+  seed();
+  const r = writeReview(164, review);
+  assert.ok(!("error" in r), JSON.stringify(r));
+  assert.deepEqual(state().review, review);
+  writeReview(164, null);
+  assert.equal(state().review, undefined);
+  assert.equal(state().at, "publish");
+  const none = writeReview(999, review);
+  assert.match("error" in none ? none.error : "", /^#999 has no open flow task/);
+});
+
+test("review card: findings in their own field, uncut; Merge as it is and One more fix round, no Go on at Publish", () => {
+  seed();
+  writeReview(164, review);
+  assert.match(forced().error ?? "", /fix budget is used \(3\/3\)/);
+  const c = card();
+  assert.ok(c);
+  assert.equal(c.findings, `P0 0 · P1 1 · P2 2 · P3 0 on commit ${HEAD.slice(0, 12)}\n\n${TEXT}`);
+  assert.ok(TEXT.length > 500, "longer than a note may be");
+  assert.deepEqual(labels(c), [MERGE, ROUND]);
+  const merge = c.options?.[0];
+  assert.equal(typeof merge === "object" && merge.meaning, `accepts these findings on commit ${HEAD.slice(0, 12)} and merges`); // prettier-ignore
+});
+
+test("review card: every other wait keeps today's card (no review, or a wait from another step)", () => {
+  seed();
+  forced();
+  assert.deepEqual(labels(card()), ["Go on at Publish"]);
+  assert.equal(card()?.findings, undefined);
+  seed({ at: "build", review });
+  store.applyTaskOp({ op: "flow", issue: 164, to: "waiting-owner" }, NOW);
+  assert.deepEqual(labels(card()), ["Go on at Build", "Back to Design"]);
+  assert.equal(card()?.findings, undefined);
+});
+
+test("review card: the owner's typed words keep the findings and move nothing", () => {
+  seed();
+  writeReview(164, review);
+  forced();
+  const id = card()?.id ?? "";
+  assert.equal(ownerSays(id, "why is P1 there?", true).error, undefined);
+  assert.equal(card()?.findings?.endsWith(TEXT), true);
+  assert.equal(state().at, "waiting-owner");
+  assert.equal(state().fixGranted, undefined);
+});
+
+test("One more fix round: the owner's pick grants one round and moves to Fix in one write; the review goes", () => {
+  seed();
+  writeReview(164, review);
+  forced();
+  const id = card()?.id ?? "";
+  const r = ownerSays(id, ROUND);
+  assert.equal(r.error, undefined);
+  const s = state();
+  assert.deepEqual({ at: s.at, fix: s.fix, fixGranted: s.fixGranted }, { at: "fix", fix: 4, fixGranted: 1 }); // prettier-ignore
+  assert.equal(s.review, undefined);
+  assert.match(board().find((t) => t.kind === "flow")?.title ?? "", /fix 4\/4/);
+  assert.match(board().find((t) => t.id === id)?.note ?? "", /^The pick moved #164/);
+});
+
+test("One more fix round: an agent's answer is refused and grants nothing", () => {
+  seed();
+  writeReview(164, review);
+  forced();
+  const id = card()?.id ?? "";
+  const r = store.applyTaskOp({ op: "update", id, answer: ROUND }, NOW);
+  assert.match(r.error ?? "", /only the owner's answer/);
+  assert.deepEqual({ at: state().at, fixGranted: state().fixGranted }, { at: "waiting-owner", fixGranted: undefined }); // prettier-ignore
+});
+
+test("Merge as it is: the pick comes back as accept; the card stays open and nothing moves", () => {
+  seed();
+  writeReview(164, review);
+  forced();
+  const id = card()?.id ?? "";
+  const before = readFileSync(tasksFile, "utf8");
+  const r = ownerSays(id, MERGE);
+  assert.equal(r.error, undefined);
+  assert.deepEqual(r.accept, { issue: "164", card: id, head: HEAD, counts: review.counts });
+  assert.equal(readFileSync(tasksFile, "utf8"), before, "nothing written");
+  assert.equal(card()?.id, id);
+});
+
+test("writeAcceptance: the card answered, the wait over and #164 back at Publish in one write; the review kept", () => {
+  seed();
+  writeReview(164, review);
+  forced();
+  const id = card()?.id ?? "";
+  const accept = { issue: "164", card: id, head: HEAD, counts: review.counts };
+  const r = writeAcceptance(accept);
+  assert.equal(r.error, undefined);
+  const s = state();
+  assert.deepEqual({ at: s.at, wait: s.wait, from: s.from }, { at: "publish", wait: undefined, from: undefined }); // prettier-ignore
+  assert.deepEqual(s.review, review);
+  const done = board().find((t) => t.id === id);
+  assert.deepEqual(
+    { status: done?.status, answer: done?.answer },
+    { status: "done", answer: MERGE },
+  );
+  const before = readFileSync(tasksFile, "utf8");
+  assert.match(writeAcceptance(accept).error ?? "", /no longer the open card/);
+  assert.equal(readFileSync(tasksFile, "utf8"), before, "a second acceptance writes nothing");
+});
+
+test("writeAcceptance: refused for another head, nothing written", () => {
+  seed();
+  writeReview(164, review);
+  forced();
+  const before = readFileSync(tasksFile, "utf8");
+  const r = writeAcceptance({ issue: "164", card: card()?.id ?? "", head: "ef".repeat(20), counts: review.counts }); // prettier-ignore
+  assert.match(r.error ?? "", /^Merge as it is was not recorded/);
+  assert.equal(readFileSync(tasksFile, "utf8"), before);
+});
+
+test("writeAcceptance with why: the card closed with the note, the review cleared, #164 back at Publish, in one write", () => {
+  seed();
+  writeReview(164, review);
+  forced();
+  const id = card()?.id ?? "";
+  const why = "the pull request has a new commit";
+  const r = writeAcceptance({ issue: "164", card: id, head: HEAD, counts: review.counts }, why);
+  assert.equal(r.error, undefined);
+  const s = state();
+  assert.deepEqual({ at: s.at, wait: s.wait, review: s.review }, { at: "publish", wait: undefined, review: undefined }); // prettier-ignore
+  const closed = board().find((t) => t.id === id);
+  assert.deepEqual({ status: closed?.status, note: closed?.note }, { status: "done", note: `Nothing was accepted: ${why}.` }); // prettier-ignore
+  assert.equal(card(), undefined);
+});
+
+test("the card is bound to the review it shows: a later review on the flow makes Merge as it is accept nothing", () => {
+  seed();
+  writeReview(164, review);
+  forced();
+  const c = card();
+  assert.deepEqual(c?.reviewed, { head: HEAD, counts: review.counts });
+  // A later publish run overwrites the kept review while this card is still open.
+  writeReview(164, { ...review, counts: { ...review.counts, p0: 1 } });
+  const r = ownerSays(c?.id ?? "", MERGE);
+  assert.deepEqual(r.accept, { issue: "164", card: c?.id, head: HEAD, counts: review.counts, why: "the review changed since this card was made" }); // prettier-ignore
+  const before = readFileSync(tasksFile, "utf8");
+  assert.match(writeAcceptance({ issue: "164", card: c?.id ?? "", head: HEAD, counts: review.counts }).error ?? "", /^Merge as it is was not recorded/); // prettier-ignore
+  assert.equal(
+    readFileSync(tasksFile, "utf8"),
+    before,
+    "the card's review is not the kept one: nothing accepted",
+  );
+});
+
+test("the acceptance asks the board's refusal of the return to Publish: the owner's pause refuses it, nothing written", () => {
+  seed();
+  writeReview(164, review);
+  forced();
+  const accept = { issue: "164", card: card()?.id ?? "", head: HEAD, counts: review.counts };
+  assert.equal(acceptRefusal(accept), undefined);
+  setPause(scratch, NOW);
+  const before = readFileSync(tasksFile, "utf8");
+  assert.match(acceptRefusal(accept) ?? "", /paus/i);
+  assert.match(writeAcceptance(accept).error ?? "", /paus/i);
+  assert.equal(readFileSync(tasksFile, "utf8"), before);
+  assert.equal(card()?.id, accept.card, "the card stays open");
+});
+
+test("One more fix round refused by the owner's pause: the card stays open, no grant, the flow unchanged, the refusal returned", () => {
+  seed();
+  writeReview(164, review);
+  forced();
+  const id = card()?.id ?? "";
+  setPause(scratch, NOW);
+  const before = readFileSync(tasksFile, "utf8");
+  const r = ownerSays(id, ROUND);
+  assert.match(r.error ?? "", /^The pick did not move #164; the card stays open: .*paus/i);
+  assert.equal(readFileSync(tasksFile, "utf8"), before, "nothing written");
+  assert.equal(card()?.id, id);
+  assert.deepEqual({ at: state().at, fixGranted: state().fixGranted }, { at: "waiting-owner", fixGranted: undefined }); // prettier-ignore
+});

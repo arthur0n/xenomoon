@@ -15,12 +15,16 @@ import { ISSUEKIT } from "../core/config.js";
  * run; `treeHead` is the issue tree's head at the call (on push-to-main, what lands). `repo`
  * (owner/name) is for the deploy wait; it is read with gh when absent. Added by the parts: `pr`,
  * `head` (the pull request's head commit, lowercase) and `prState` by pull-request; `reviewed` by
- * review (only a pass is ever stored); `mainPr` by pull-request-main (the develop → main one).
+ * review (a "pass", or an "accepted" the owner gave, #164), with `receipt` (the newest receipt of
+ * the head); `mainPr` by pull-request-main (the develop → main one). `review` is the Publish
+ * review the flow task keeps (passed in by the tool), or the one a "fix" run hands back (#164).
  * @typedef {{ issue: string | number, projectDir: string, mainDir: string, treeHead?: string,
  *   worktree: string, branch: string,
  *   ways: import("../../lib/ways-of-working.js").WaysOfWorking | null, howFar: unknown,
  *   repo?: string, pr?: number, head?: string, prState?: string,
- *   reviewed?: { head: string, verdict: "pass" }, mainPr?: number }} PublishCtx */
+ *   reviewed?: { head: string, verdict: "pass" | "accepted" },
+ *   receipt?: import("../../lib/merge-decision.js").ReviewReceipt,
+ *   review?: import("../../lib/types.js").ReviewRecord, mainPr?: number }} PublishCtx */
 
 /** Milliseconds one child process may take before it is stopped. */
 export const RUN_TIMEOUT_MS = 180_000;

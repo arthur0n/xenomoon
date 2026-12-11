@@ -19,8 +19,9 @@ import { STOP_LABELS, stopAllows } from "./stop-points.js";
 /** @typedef {StopId | "live" | "none" | "unclear"} MergeHowFar */
 /** "merge" merges a work PR; "merge-main" merges the develop → main PR (pr-into-develop). */
 /** @typedef {"merge" | "merge-main"} MergeMove */
-/** "pass": no P0/P1 finding; "fix": at least one, the issue goes back to Fix. */
-/** @typedef {"pass" | "fix"} ReviewVerdict */
+/** "pass": no P0/P1 finding; "fix": at least one, the issue goes back to Fix; "accepted": the owner
+ * accepted the findings of the review of that head (#164), whose counts it keeps (P0 + P1 > 0). */
+/** @typedef {"pass" | "fix" | "accepted"} ReviewVerdict */
 /** @typedef {{ p0: number, p1: number, p2: number, p3: number }} ReviewCounts */
 /** One Codex PR review receipt: the head SHA it reviewed, its verdict, its finding counts.
  * @typedef {{ sha: string, verdict: ReviewVerdict, counts: ReviewCounts }} ReviewReceipt */
@@ -34,13 +35,13 @@ export const RECEIPT_MARKER = "<!-- xenomoon:codex-pr-review v1 -->";
 
 const SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const HEAD_LINE = /^- head: ([0-9a-f]+)$/;
-const VERDICT_LINE = /^- verdict: (pass|fix)$/;
+const VERDICT_LINE = /^- verdict: (pass|fix|accepted)$/;
 const COUNTS_LINE = /^- findings: P0 (\d+) · P1 (\d+) · P2 (\d+) · P3 (\d+)$/;
 
 /** @param {unknown} n */
 const isCount = (n) => Number.isSafeInteger(n) && /** @type {number} */ (n) >= 0;
 
-/** Is this a well-formed receipt whose verdict agrees with its counts?
+/** Is this a well-formed receipt whose verdict agrees with its counts ("accepted": those of a "fix")?
  * @param {unknown} x @returns {x is ReviewReceipt} */
 function validReceipt(x) {
   if (!x || typeof x !== "object") return false;
@@ -49,13 +50,14 @@ function validReceipt(x) {
   if (!r.counts || typeof r.counts !== "object") return false;
   const c = /** @type {Record<string, unknown>} */ (r.counts);
   if (![c.p0, c.p1, c.p2, c.p3].every(isCount)) return false;
-  return r.verdict === (Number(c.p0) + Number(c.p1) === 0 ? "pass" : "fix");
+  const serious = Number(c.p0) + Number(c.p1) > 0;
+  return serious ? r.verdict === "fix" || r.verdict === "accepted" : r.verdict === "pass";
 }
 
 /**
  * The receipt comment body for a PR review. Throws on a receipt that is not well formed
  * (SHA not 40/64 lowercase hex, a count not a non-negative integer, or a verdict that
- * disagrees with the counts: "pass" exactly when P0 + P1 is 0).
+ * disagrees with the counts: "pass" exactly when P0 + P1 is 0, "fix" or "accepted" otherwise).
  * @param {ReviewReceipt} receipt @returns {string}
  */
 export function formatReviewReceipt(receipt) {
@@ -63,7 +65,9 @@ export function formatReviewReceipt(receipt) {
   const { sha, verdict, counts: c } = receipt;
   return [
     RECEIPT_MARKER,
-    "Codex PR review receipt. The merge is pinned to this head commit.",
+    verdict === "accepted"
+      ? "The owner accepted these findings of the Codex PR review. The merge is pinned to this head commit."
+      : "Codex PR review receipt. The merge is pinned to this head commit.",
     `- head: ${sha}`,
     `- verdict: ${verdict}`,
     `- findings: P0 ${c.p0} · P1 ${c.p1} · P2 ${c.p2} · P3 ${c.p3}`,
@@ -96,6 +100,21 @@ export function parseReviewReceipt(body) {
   return validReceipt(r) ? r : null;
 }
 
+/** The newest receipt for head commit `head` among `comments` (oldest first), or null (#164: the
+ * one reading of "the receipt of this head", for the merge, the acceptance and the review part).
+ * @param {unknown} comments @param {unknown} head @returns {ReviewReceipt | null} */
+export function newestReceiptOf(comments, head) {
+  const sha = typeof head === "string" ? head.trim().toLowerCase() : "";
+  if (!sha || !Array.isArray(comments)) return null;
+  const mine = comments.map(parseReviewReceipt).filter((r) => r !== null && r.sha === sha);
+  return mine.at(-1) ?? null;
+}
+
+/** The same finding counts (#164: the card's counts, the kept review's and the receipt's).
+ * @param {ReviewCounts} a @param {ReviewCounts} b @returns {boolean} */
+export const sameCounts = (a, b) =>
+  a.p0 === b.p0 && a.p1 === b.p1 && a.p2 === b.p2 && a.p3 === b.p3;
+
 /** @param {MergeDenyCode} code @param {string} reason @returns {MergeDeny} */
 const deny = (code, reason) => ({ allow: false, sha: null, code, reason });
 
@@ -117,7 +136,8 @@ export const REVIEW_WAY_OUT =
 /**
  * May this pull request be merged? Allowed only when How far reaches the merge (stopAllows on the
  * project's route) AND the newest receipt among `comments` for the PR's current head SHA has
- * verdict "pass". The allow carries the reviewed SHA: the caller merges with
+ * verdict "pass" or "accepted" (the owner accepted its findings, #164); a "fix" newer than an
+ * "accepted" for that head denies. The allow carries the reviewed SHA: the caller merges with
  * `--match-head-commit <sha>`, so a push after the review makes the merge fail. Anything
  * unreadable denies (fail closed).
  * @param {{ howFar: unknown, headSha: unknown, comments: unknown, ways?: WaysOfWorking | null,
@@ -149,7 +169,7 @@ export function decideMerge({ howFar, headSha, comments, ways = null, move = "me
       `No Codex PR review receipt is on this pull request. ${REVIEW_WAY_OUT}`,
     );
   }
-  const mine = receipts.filter((r) => r.sha === head).at(-1);
+  const mine = newestReceiptOf(comments, head);
   if (!mine) {
     return deny(
       "stale-review",
@@ -157,7 +177,7 @@ export function decideMerge({ howFar, headSha, comments, ways = null, move = "me
         `runs again on the head commit. ${REVIEW_WAY_OUT}`,
     );
   }
-  if (mine.verdict !== "pass") {
+  if (mine.verdict === "fix") {
     const { p0, p1 } = mine.counts;
     return deny(
       "serious-findings",

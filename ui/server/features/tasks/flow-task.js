@@ -5,7 +5,6 @@
 import {
   DISPLAY_NAMES,
   DONE,
-  FIX_LIMIT,
   OWNER_STOPS,
   STEP_IDS,
   TRIAGE_LIMIT,
@@ -13,6 +12,7 @@ import {
   allowedMoves,
   canonicalIssue,
   fromLegacyTitle,
+  limitOf,
   move,
   start,
   title as flowTitle,
@@ -186,7 +186,7 @@ export function flowLine(s, placed, done, rules = {}) {
   const doc = next.doc ? ` Doc: ${next.doc}.` : "";
   const owner = holdNote(s.at, rules);
   return (
-    `#${s.issue} ${where} (triage ${s.triage}/${TRIAGE_LIMIT}, fix ${s.fix}/${FIX_LIMIT}). ` +
+    `#${s.issue} ${where} (triage ${s.triage}/${TRIAGE_LIMIT}, fix ${s.fix}/${limitOf(s, "fix")}). ` +
     `May stop: ${next.mayStop ? "yes" : "no"}. Next: ${list(next.forward)}. ` +
     `Way out: ${list(next.wayOut)}.${owner}${publishNote(s)}${doc}`
   );

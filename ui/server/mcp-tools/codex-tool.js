@@ -591,9 +591,11 @@ async function runReview(kind, input, pin, send, deps) {
 /** A pull-request review for a caller that is not the codex tool (the Publish chain): the same run
  * as kind "pr-review" (availability, tree, head pin, companion, parked review, feed), the receipt
  * posted on the PR, and the outcome returned. Moves nothing: the board move is the caller's.
+ * `findings` is the run's complete review text (Codex's prose, never cut to a skeleton like the
+ * receipt), for the owner's wait card (#164); "" when the run was not judged.
  * @param {{ issue?: string | number, cwd?: string }} input @param {Send} send
  * @param {{ gh?: PR.PrGh }} [deps] gh runner (default: real)
- * @returns {Promise<PR.PrOutcome & { receipt: string }>} */
+ * @returns {Promise<PR.PrOutcome & { receipt: string, findings: string }>} */
 export async function runPrReview(input, send, deps = {}) {
   const gh = deps.gh ?? PR.defaultGh;
   const pick = { issue: input.issue, cwd: input.cwd };
@@ -604,10 +606,11 @@ export async function runPrReview(input, send, deps = {}) {
   if (!("lines" in r) || !r.pr) {
     const text = "text" in r ? r.text : "";
     const at = { head: "", pr: 0, issue: String(input.issue ?? "") };
-    return { posted: false, verdict: null, counts: null, ...at, text, receipt: text };
+    return { posted: false, verdict: null, counts: null, ...at, text, receipt: text, findings: "" };
   }
   const out = PR.prReviewReceipt(r.pr, r.code, r.prose, gh);
-  return { ...out, receipt: [...r.lines, out.text].filter(Boolean).join("\n") };
+  const receipt = [...r.lines, out.text].filter(Boolean).join("\n");
+  return { ...out, receipt, findings: out.verdict === null ? "" : r.prose };
 }
 
 /** Build the Codex review tool. @param {Send} send

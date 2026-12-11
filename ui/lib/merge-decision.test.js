@@ -146,3 +146,26 @@ test("receipt parse/format refuse what is not a receipt (fail closed)", () => {
     formatReviewReceipt(/** @type {any} */ ({ sha: "short", verdict: "pass", counts: zero })),
   );
 });
+
+test("accepted receipt (#164): round trip with the counts of the accepted review; its own first text line; never on zero P0/P1", () => {
+  const r = /** @type {const} */ ({ sha: HEAD, verdict: "accepted", counts: { ...zero, p1: 2, p3: 1 } }); // prettier-ignore
+  const body = formatReviewReceipt(r);
+  const lines = body.split("\n");
+  assert.equal(lines[0], RECEIPT_MARKER);
+  assert.match(lines[1] ?? "", /^The owner accepted these findings/);
+  assert.deepEqual(parseReviewReceipt(body), r);
+  assert.equal(parseReviewReceipt(receipt(HEAD).replace("verdict: pass", "verdict: accepted")), null); // prettier-ignore
+  assert.throws(() => formatReviewReceipt({ sha: HEAD, verdict: "accepted", counts: zero }));
+});
+
+test("accepted receipt (#164): the newest receipt of the head decides; accepted allows, a newer fix denies", () => {
+  const fix = receipt(HEAD, { p0: 1 });
+  const accepted = formatReviewReceipt({ sha: HEAD, verdict: "accepted", counts: { ...zero, p0: 1 } }); // prettier-ignore
+  assert.deepEqual(decide({ comments: [fix, accepted] }), { allow: true, sha: HEAD, reason: "" });
+  const again = decide({ comments: [fix, accepted, fix] });
+  assert.equal(again.allow, false);
+  assert.equal(again.code, "serious-findings");
+  // an acceptance of another commit does not reach this head
+  const old = formatReviewReceipt({ sha: OLD, verdict: "accepted", counts: { ...zero, p0: 1 } });
+  assert.equal(decide({ comments: [old] }).code, "stale-review");
+});

@@ -56,6 +56,7 @@
 /**
  * @typedef {object} State
  * @property {Task[]} tasks               - replaced wholesale by every `tasks` snapshot
+ * @property {Record<string, number>} taskRefusals - per question task id, how many answers the server refused (`task_refused`); a change gives the card its buttons back (#164)
  * @property {Promotion[]} promotions      - replaced wholesale by every `promotions` snapshot
  * @property {string} policy              - replaced by every `policy` snapshot
  * @property {RunningAgent[]} running      - folded from spawn / tool_result / task events
@@ -78,6 +79,7 @@
 export function initialState() {
   return {
     tasks: [],
+    taskRefusals: {},
     promotions: [],
     policy: "ask",
     running: [],

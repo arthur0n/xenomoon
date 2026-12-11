@@ -10,18 +10,30 @@ Runner: in a project session the orchestrator calls the `publish` tool and the c
 - `[code]` The tool runs these parts in this order, as the way of working and the "How far" line allow, and stops at the first that fails. A part that finds its work already done is skipped.
   1. Push: `issuekit push-check`, then the one `git push` it prints.
   2. Pull request: `issuekit pr <N>`.
-  3. Review: Codex reviews the pull request (codex tool kind `pr-review`) in the worktree of the pull request's branch. Its prompt carries the epic's other slices and the project size like an audit (`review.md`). It posts a receipt: the head commit and the verdict. The merge is pinned to the reviewed commit: a push after the review needs a new review. A result that opens with `DEGRADED —` posts no receipt, so the merge stays refused.
+  3. Review: Codex reviews the pull request (codex tool kind `pr-review`) in the worktree of the pull request's branch. Its prompt carries the epic's other slices and the project size like an audit (`review.md`). It posts a receipt on the pull request: the head commit, the verdict and the counts of findings. The review result is read from the newest receipt of the head commit. A commit with a receipt is not reviewed again. The merge is pinned to the reviewed commit: a push after the review needs a new review. A result that opens with `DEGRADED —` posts no receipt, so the merge stays refused.
   4. CI wait: the checks of the pull request, with a time limit.
-  5. Merge: `issuekit pr merge <PR#> --when-green`, only after the review passed on the head commit.
+  5. Merge: `issuekit pr merge <PR#> --when-green`, only when the newest receipt of the head commit is a pass, or is "accepted".
   6. On the develop way, with How far `pull request to main opened` or later: the pull request `develop` → `main` (`issuekit pr <N> --head develop --base main`). With How far `merged to main`: its checks are watched and it is merged the same way. This pull request has no Codex review.
   7. Deploy check: `issuekit deploy-check`, only at the route's last point and with a deploy (`goLive: ci`).
   8. Cleanup: `issuekit cleanup --apply` in the main checkout, judged by what is left, not by the exit code.
-- `[code]` The tool answers with one of three words, and moves the issue on the board itself:
+- `[code]` The tool answers with one of four words, and moves the issue on the board itself:
   - `PUBLISHED`: every part ran. The issue moves to the exit in "Next".
   - `BACK TO FIX`: a P0 or P1 finding of the review, or a failed CI check. The issue moves to Fix (one fix round of the fix budget). After the fix, call the tool again.
+  - `STOPPED`: a P0 or P1 finding of the review when the fix budget is used. The issue goes to Waiting for the owner, and his card opens (below). Stop there.
   - `BLOCKED`: a part no step can repair (a refused push or merge, a CI run cancelled or past its time limit, a deploy run undecided). The issue keeps a record of the refusal text and the head commit (`ui/server/features/tasks/flow-blocked.js`). The same refusal on the same head commit is not run again, and the tool answers "Nothing changed". A new commit clears it. A wait that ran out (CI, deploy run) may be called again. For any other refusal the owner says retry: `retry: true`.
 - `[judgment]` A BLOCKED answer is told to the owner once, in the tool's words. No retry, no move, no card. Waiting for the owner is for a decision that is the owner's, never for a tool refusal.
 - `[code]` A merge typed by hand in a project session is refused, with a text that names the publish tool.
+
+## The fix budget used at Publish
+
+- `[code]` The tool keeps the review's findings on the issue's flow task before it moves the issue to Fix. When the fix budget is used, the move is refused and the issue goes to Waiting for the owner.
+- `[code]` The owner's card shows the counts of findings, the commit and the complete text of the review. It has two answers:
+  - "Merge as it is": the server checks that the pull request still has that commit and that review. It posts an "accepted" receipt for that commit on the pull request, closes the card and returns the issue to Publish. The next publish call does not review that commit again and goes on to the merge.
+  - "One more fix round": the issue goes to Fix with one more round in its budget. The kept review is cleared.
+- `[code]` The server posts the "accepted" receipt, on the owner's pick. No agent posts it.
+- `[code]` When the pull request has a new commit, or the review changed since the card was made, nothing is accepted. The card is closed with that reason, the kept review is cleared and the issue returns to Publish. The next publish call reviews the current commit, and opens a new card if it still finds serious problems.
+- `[code]` Words the owner types on the card move nothing. The card stays open with its findings.
+- `[judgment]` The findings reach the owner on the card. Do not retype them in chat, and do not ask the owner in chat what to do. Wait for his answer on the card.
 - `[code]` The tool compares the move with the "How far" line (`issuekit push-check` and `issuekit pr merge` do the same). A STOP → the part does not run. Only the owner changes the line. With `github.noAgentPush` the flow never enters Publish: the issue waits in Ready, not published for the owner's push.
 - `[code]` A `git push` or a merge is held by the project's approvals (`policy.push`, `policy.merge`), not by the contract. The tool does not skip them.
 - `[code]` The push has one of two routine shapes: `git push <remote> <branch>`, or `cd <absolute path of a checkout of the project> && git push <remote> <branch>`. No force, no tags, no other chained command. A routine push of the push lane that does not reach the deploy branch, inside the How far line, runs with no card.

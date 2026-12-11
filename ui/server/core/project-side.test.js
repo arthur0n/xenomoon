@@ -14,7 +14,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { ensureIgnores, ensureLogDir, requiredIgnores, tryEnsureIgnores } from "./project-side.js";
+import {
+  ensureIgnores,
+  ensureLogDir,
+  ensurePrettierIgnore,
+  requiredIgnores,
+  tryEnsureIgnores,
+} from "./project-side.js";
 
 /** Run `fn` with a fresh temp dir, removed afterwards. @param {(dir: string) => void} fn */
 function withTmp(fn) {
@@ -158,5 +164,52 @@ test("ensureLogDir follows a symlinked project dir and creates the log dir", () 
     symlinkSync(real, link);
     assert.equal(ensureLogDir(link).created, true);
     assert.ok(statSync(path.join(real, ".xenomoon", "logs")).isDirectory());
+  });
+});
+
+/** @param {string} dir */
+const prettierIgnore = (dir) => path.join(dir, ".prettierignore");
+
+test("ensurePrettierIgnore appends docs/library/ to an existing .prettierignore, other lines unchanged", () => {
+  withTmp((dir) => {
+    writeFileSync(prettierIgnore(dir), "dist\nbuild/\n");
+    assert.equal(ensurePrettierIgnore(dir), true);
+    assert.equal(
+      readFileSync(prettierIgnore(dir), "utf8"),
+      "dist\nbuild/\n# Library records are written by a tool, not formatted\ndocs/library/\n",
+    );
+  });
+});
+
+test("ensurePrettierIgnore creates .prettierignore when prettier is only a devDependency", () => {
+  withTmp((dir) => {
+    writeFileSync(
+      path.join(dir, "package.json"),
+      JSON.stringify({ devDependencies: { prettier: "3.0.0" } }),
+    );
+    ensurePrettierIgnore(dir);
+    assert.equal(readFileSync(prettierIgnore(dir), "utf8"), "docs/library/\n");
+  });
+});
+
+test("ensurePrettierIgnore writes no file in a project without Prettier", () => {
+  withTmp((dir) => {
+    writeFileSync(
+      path.join(dir, "package.json"),
+      JSON.stringify({ devDependencies: { eslint: "9.0.0" } }),
+    );
+    assert.equal(ensurePrettierIgnore(dir), false);
+    assert.equal(existsSync(prettierIgnore(dir)), false);
+  });
+});
+
+test("ensurePrettierIgnore is idempotent: a second run changes nothing", () => {
+  withTmp((dir) => {
+    writeFileSync(path.join(dir, ".prettierrc"), "{}\n");
+    writeFileSync(prettierIgnore(dir), "dist\n");
+    ensurePrettierIgnore(dir);
+    const before = readFileSync(prettierIgnore(dir), "utf8");
+    assert.equal(ensurePrettierIgnore(dir), false);
+    assert.equal(readFileSync(prettierIgnore(dir), "utf8"), before);
   });
 });

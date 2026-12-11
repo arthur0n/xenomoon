@@ -8,8 +8,10 @@ import {
   appendFileSync,
   writeFileSync,
   statSync,
+  readdirSync,
 } from "node:fs";
 import path from "node:path";
+import { CLIENT_LIBRARY_DIR } from "../../lib/library-paths.js";
 import { projectLogDir } from "../../lib/project-paths.js";
 
 /** The one home of the ignore rules, in the order ensureIgnores writes them.
@@ -65,6 +67,46 @@ function tryEnsureIgnores(dir, materializes) {
   }
 }
 
+/** Whether the project uses Prettier: a root `.prettierignore`, `.prettierrc*` or
+ * `prettier.config.*`, or `prettier` in the root package.json (dev)dependencies.
+ * @param {string} dir @returns {boolean} */
+function usesPrettier(dir) {
+  const names = readdirSync(dir);
+  if (names.some((n) => n === ".prettierignore" || /^(\.prettierrc|prettier\.config\.)/.test(n)))
+    return true;
+  try {
+    /** @type {unknown} */
+    const raw = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8"));
+    const pkg =
+      /** @type {{ dependencies?: Record<string, string>, devDependencies?: Record<string, string> }} */ (
+        raw
+      );
+    return Boolean(pkg.dependencies?.prettier ?? pkg.devDependencies?.prettier);
+  } catch {
+    return false;
+  }
+}
+
+/** Make sure a project that uses Prettier ignores the client library: its records are written
+ * by the library tool, not by the project's formatter, so `prettier --check` must skip them.
+ * Creates or appends to the root `.prettierignore`; existing lines are never changed.
+ * @param {string} dir @returns {boolean} true when the file was written */
+function ensurePrettierIgnore(dir) {
+  if (!usesPrettier(dir)) return false;
+  const file = path.join(dir, ".prettierignore");
+  const line = `${CLIENT_LIBRARY_DIR}/`;
+  const cur = existsSync(file) ? readFileSync(file, "utf8") : "";
+  if (cur.split(/\r?\n/).includes(line)) return false;
+  if (!existsSync(file)) writeFileSync(file, `${line}\n`);
+  else
+    appendFileSync(
+      file,
+      `${cur && !cur.endsWith("\n") ? "\n" : ""}# Library records are written by a tool, not formatted\n${line}\n`,
+    );
+  console.log(`prettierignore: added ${line} to ${file}`);
+  return true;
+}
+
 /**
  * Create `<project>/.xenomoon/logs` only when the project dir exists and is a directory
  * (a symlink to one counts), so a default or mistyped project path never gets a log tree
@@ -82,4 +124,4 @@ function ensureLogDir(projectDir) {
   return { created: true, dir };
 }
 
-export { requiredIgnores, ensureIgnores, tryEnsureIgnores, ensureLogDir };
+export { requiredIgnores, ensureIgnores, tryEnsureIgnores, ensurePrettierIgnore, ensureLogDir };

@@ -25,7 +25,7 @@ import {
   resolveProjectTemplate,
   PROJECT_LOCK_FILE,
 } from "../core/domain-resolver.js";
-import { ensureIgnores } from "../core/project-side.js";
+import { ensureIgnores, ensurePrettierIgnore } from "../core/project-side.js";
 import { internalLibraryRoot, PROJECT_FILE } from "../features/library/project-library.js";
 import {
   hasProjectSetting,
@@ -163,6 +163,8 @@ export function prepareProject({ target, domainName, DOMAIN, waysOfWorking, fram
   // Always — every domain writes <project>/.xenomoon/ state, so it must be gitignored even for a
   // non-materialize (install-in-place) domain like webapp.
   ensureIgnores(target, DOMAIN.materializeIntoProject);
+  // A project formatted by Prettier skips the tool-written library records.
+  ensurePrettierIgnore(target);
 
   // 1b. Seed CLAUDE.md, create-only (seedClaudeMd).
   seedClaudeMd(target, domainName, frameworkDir);

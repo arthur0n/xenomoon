@@ -231,9 +231,9 @@ export const LIBRARY_TOOL = "mcp__ui__library";
 
 // In-process MCP tool the HIVE (orchestrator main loop) calls to delegate the heavy
 // investigation half of research to an external Hermes Agent. Unlike the UI-control
-// tools above it is a REAL side effect (a billable network call), so it deliberately
-// has NO auto-allow branch in canUseTool — every dispatch hits the per-call
-// permission gate (allow/deny in the web UI). Granted to the Hive only: no sub-agent
+// tools above it is a REAL side effect (a billable network call); it is one of the flow's own
+// actions, allowed by canUseTool with no card once every refusal has passed (owner decision,
+// #158: session-permissions.js `flowAction`). Granted to the Hive only: no sub-agent
 // frontmatter lists it, so only the foreground Hive can call it.
 export const HERMES_TOOL = "mcp__ui__hermes";
 
@@ -245,9 +245,9 @@ export const HERMES_TOOL = "mcp__ui__hermes";
 export const KIMI_TOOL = "mcp__ui__kimi";
 
 // In-process MCP tool the HIVE calls to run ONE Codex code review (see codex-tool.js). Codex is
-// OpenAI's model on OpenAI's billing, so — like HERMES_TOOL and KIMI_TOOL — it has NO auto-allow
-// branch in canUseTool: every review hits the per-call permission gate, and THAT prompt is the
-// human's consent. It replaces the old `codex-review` sub-agent, which spent a Claude turn doing
+// OpenAI's model on OpenAI's billing; like HERMES_TOOL it is one of the flow's own actions, allowed
+// with no card once every refusal has passed (owner decision, #158: session-permissions.js
+// `flowAction`). It replaces the old `codex-review` sub-agent, which spent a Claude turn doing
 // string work the companion's `--json` payload already makes deterministic (and put a Claude model
 // badge on a worker with no Claude in it).
 export const CODEX_TOOL = "mcp__ui__codex";

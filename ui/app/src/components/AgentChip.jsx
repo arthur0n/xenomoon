@@ -1,6 +1,5 @@
 // The chip naming the agent that raised a card: `span.card-agent` with the agent's label, painted by
-// `paint` (core/agents.js); nothing for no agent or
-// "main". The ref callback changes only with `agent`; painting is idempotent under StrictMode.
+// `paint` (core/agents.js), "main" included (its label is the Hive's); nothing for no agent. The ref callback changes only with `agent`; painting is idempotent under StrictMode.
 import { useCallback } from "react";
 import { agentLabel, paint } from "../core/agents.js";
 
@@ -12,7 +11,7 @@ export default function AgentChip({ agent }) {
     },
     [agent],
   );
-  if (!agent || agent === "main") return null;
+  if (!agent) return null;
   return (
     <span className="card-agent" ref={ref}>
       {agentLabel(agent)}

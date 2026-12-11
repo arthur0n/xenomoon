@@ -34,6 +34,8 @@
  * @property {string} [toolName]        - kind "permission"
  * @property {ToolInput} [toolInput]    - kind "permission"
  * @property {string} [reason]          - kind "permission", when the server gave one
+ * @property {readonly import("../../../lib/types.js").PermissionButton[]} [buttons]
+ *   - kind "permission": the buttons the server offers; absent (an older server): all three
  * @property {{ note: string, denied?: boolean }} [settled]
  * @property {{ payload: import("../../../lib/types.js").Reply, note: string, denied?: boolean }} [sending]
  *   - clicked, its `reply_result` not yet here; `payload` is the answer sent (#132)

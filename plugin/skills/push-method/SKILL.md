@@ -2,7 +2,7 @@
 name: push-method
 agents: [senior-analyst]
 domain: universal
-description: The method of the Publish step — read how far the contract allows, verify, then publish. Confirms the working tree is clean, the branch is fast-forward on the intended remote, the target fits the project's way of working, and the recorded verdicts and checks are still green; then runs exactly one `git push <remote> <branch>` and reports what went out. Any problem is FLAGGED and the step stops — it never fixes, never force-pushes, never merges, never closes the issue. Load when dispatched to publish, or when a push was refused.
+description: The method of the Publish step — read how far the contract allows, verify, then publish. Confirms the working tree is clean, the branch is fast-forward on the intended remote, the target fits the project's way of working, and the recorded verdicts and checks are still green; then runs exactly one push in a routine shape (`git push <remote> <branch>`, alone or after `cd <checkout of the project> &&`) and reports what went out. Any problem is FLAGGED and the step stops — it never fixes, never force-pushes, never merges, never closes the issue. Load when dispatched to publish, or when a push was refused.
 ---
 
 # push-method — verify, then publish
@@ -76,13 +76,16 @@ you did not author the commits and you obey a gate you did not write.
 
 ## 2. The push
 
-Exactly one command, in the one routine shape the gates recognise (in a project with `github.noAgentPush` no agent pushes; the hook denies it):
+Exactly one command, in one of the two routine shapes the gates recognise (in a project with `github.noAgentPush` no agent pushes; the hook denies it):
 
 ```
 git push <remote> <branch>
+cd <absolute path of a checkout of the project> && git push <remote> <branch>
 ```
 
-No flags beyond an explicitly-briefed `-u`, no tags, no refspecs, no `--force*`, no second
+The second runs the push in a worktree of the project. Either may carry the `rtk` prefix. A
+routine push that does not reach the deploy branch, inside the How far line, runs with no card.
+No flags beyond an explicitly-briefed `-u`, no tags, no refspecs, no `--force*`, no other
 command chained on — **including the `2>&1; echo "===EXIT:$?==="` exit-capture idiom**: the
 gate reads any chain or redirect as an unnameable push and prompts a human for what should
 have been routine (live bite 2026-08-21). The tool result already carries the exit status;

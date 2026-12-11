@@ -1,13 +1,16 @@
 // The session's permission layer, extracted from session.js (line cap): the canUseTool
 // approver plus the inline-ask gates. Pure functions over explicit dependencies — the
 // per-connection mutable state (session, sessionAllowed, pending) stays in session.js.
-import { uiControlAllow, preToolGate } from "./ui-control.js";
+import { uiControlAllow, preToolGate, rosterAgent } from "./ui-control.js";
 import { findOpenQuestion } from "../features/tasks/tasks-store.js";
+import { SPAWN_TOOLS } from "../../lib/spawn-tools.js";
+import { ALWAYS_BUTTONS } from "../../lib/permission-buttons.js";
 import {
   CODEX_TOOL,
   DESIGN_TOOL,
   EDIT_TOOLS,
   FORM_TOOL,
+  HERMES_TOOL,
   PROJECT_DIR,
   TASK_TOOL,
 } from "./config.js";
@@ -318,10 +321,6 @@ function mainCheckoutGate(toolName, input, caller) {
   return msg ? deny(msg) : null;
 }
 
-/** The SDK's sub-agent spawn tool ("Task" is its former name, still seen by the stream tracker).
- * A message to a running agent (SendMessage) is not a spawn: running agents finish their piece. */
-const SPAWN_TOOLS = new Set(["Agent", "Task"]);
-
 /** A new agent under the owner's pause (#159 row 10): refused for the main session and for a
  * sub-agent alike, before any allow (policy `all`, autonomous) and with no card. Else null.
  * @param {string} toolName @param {() => { since: string } | null} pausedNow */
@@ -329,6 +328,26 @@ function pauseGate(toolName, pausedNow) {
   if (!SPAWN_TOOLS.has(toolName)) return null;
   const pause = pausedNow();
   return pause ? deny(pauseRefusal("A new agent", pause.since)) : null;
+}
+
+/** The flow's own actions (#158, owner decision: they ask nothing): the main session's dispatch of
+ * an agent of the installed roster, and the Codex and Hermes tools. Asked only after every refusal
+ * has had its say. A sub-agent's nested dispatch is not one.
+ * @param {string} toolName @param {Caller} caller @param {Record<string, unknown>} input */
+function flowAction(toolName, caller, input) {
+  if (toolName === CODEX_TOOL || toolName === HERMES_TOOL) return true;
+  return SPAWN_TOOLS.has(toolName) && !caller.sub && rosterAgent(input?.subagent_type);
+}
+
+/** The allows with no card that come after every refusal: the form tool, and a flow action
+ * (logged as policy "flow"). Null for every other call.
+ * @param {string} toolName @param {Caller} caller @param {Record<string, unknown>} input
+ * @param {(dir: string, obj: OutMsg) => void} log */
+function plainAllow(toolName, caller, input, log) {
+  const flow = flowAction(toolName, caller, input);
+  if (toolName !== FORM_TOOL && !flow) return null;
+  if (flow) log("auto", { type: "permission", toolName, policy: "flow" });
+  return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
 }
 
 /** Any agent's edit of a library record (#76): the deny result, else null (ui/lib/library-paths.js).
@@ -389,13 +408,10 @@ export function makeCanUseTool({
     const gated = callerGate(toolName, caller, input);
     const call = { agent: caller.label, toolUseID: opts.toolUseID };
     if (gated) return handOff(toolName, call, gated);
-    if (toolName === FORM_TOOL) {
-      // The tool handler does the waiting; hand it this call's agent, keyed by its tool_use id.
-      return handOff(toolName, call, {
-        behavior: /** @type {const} */ ("allow"),
-        updatedInput: input,
-      });
-    }
+    // The form tool (its handler does the waiting; it gets this call's agent, keyed by its
+    // tool_use id), and the flow's own actions.
+    const allowed = plainAllow(toolName, caller, input, log);
+    if (allowed) return handOff(toolName, call, allowed);
     // UI-control tools (tasks/ask/promote/asset/autonomous): auto-allow, never pause.
     const uiAllow = uiControlAllow(toolName, input, agent);
     if (uiAllow) return uiAllow;
@@ -412,7 +428,8 @@ export function makeCanUseTool({
       log("auto", { type: "permission", toolName, policy: session.policy });
       return { behavior: "allow", updatedInput: input };
     }
-    const { allow, always } = await waitFor("permission", { toolName, input, agent });
+    const card = { toolName, input, agent, buttons: ALWAYS_BUTTONS };
+    const { allow, always } = await waitFor("permission", card);
     if (allow && always) sessionAllowed.add(toolName);
     return allow
       ? { behavior: "allow", updatedInput: input }

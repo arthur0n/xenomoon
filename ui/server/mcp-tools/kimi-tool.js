@@ -18,6 +18,7 @@ import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { getKimiConfig, PROJECT_DIR } from "../core/config.js";
 import { applyOp } from "../features/tasks/tasks-store.js";
+import { ALWAYS_BUTTONS } from "../../lib/permission-buttons.js";
 import { startAcpClient, ACP_PROTOCOL_VERSION } from "../integrations/acp/acp-client.js";
 import {
   createKimiWorktree,
@@ -147,7 +148,8 @@ async function answerPermission(params, waitFor, readOnly) {
   const input = /** @type {import("../../lib/types.js").ToolInput} */ (
     typeof raw === "object" && raw !== null ? raw : { description: toolName }
   );
-  const { allow, always } = await waitFor("permission", { toolName, input, agent: "kimi" });
+  const card = { toolName, input, agent: "kimi", buttons: ALWAYS_BUTTONS };
+  const { allow, always } = await waitFor("permission", card);
   return pickOutcome(options, preferenceOrder(Boolean(allow), Boolean(always)));
 }
 

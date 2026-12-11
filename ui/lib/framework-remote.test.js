@@ -3,9 +3,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { commandFactsAt, frameworkHttpsUrl } from "./framework-remote.js";
+import { checkoutOf, commandFactsAt, frameworkHttpsUrl } from "./framework-remote.js";
 
 const FW = realpathSync(mkdtempSync(path.join(tmpdir(), "fw-remote-")));
 const OTHER = realpathSync(tmpdir());
@@ -49,4 +50,28 @@ test("frameworkHttpsUrl: SSH and HTTPS remotes give one HTTPS address; xenodot-f
     assert.deepEqual(frameworkHttpsUrl("/x", { run: remoteAt(url) }), want, url);
   const fork = frameworkHttpsUrl("/x", { run: remoteAt("git@github.com:o/xenodot-forge.git") });
   assert.match("error" in fork ? fork.error : "", /xenodot-forge/);
+});
+
+// #158: a folder is a checkout of the project when it shares the project's git common dir.
+test("checkoutOf: the project and its worktree are its checkouts; another repo and a plain folder are not", () => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "checkout-of-")));
+  try {
+    const git = (/** @type {string[]} */ args) => {
+      assert.equal(spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args]).status, 0); // prettier-ignore
+    };
+    const [app, wt, other, plain] = ["app", "wt", "other", "plain"].map((n) => path.join(root, n));
+    git(["init", "-b", "main", app ?? ""]);
+    git(["-C", app ?? "", "commit", "--allow-empty", "-m", "base"]);
+    git(["-C", app ?? "", "worktree", "add", wt ?? "", "-b", "fix/1"]);
+    git(["init", "-b", "main", other ?? ""]);
+    const inApp = checkoutOf(app ?? "");
+    assert.equal(inApp(app ?? ""), true);
+    assert.equal(inApp(wt ?? ""), true);
+    assert.equal(inApp(other ?? ""), false);
+    assert.equal(inApp(plain ?? ""), false);
+    assert.equal(commandFactsAt(`cd ${wt} && git push origin fix/1`, app, FW).pushTarget, "fix/1");
+    assert.equal(commandFactsAt(`cd ${other} && git push origin fix/1`, app, FW).pushTarget, null);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

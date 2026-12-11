@@ -24,7 +24,8 @@ Runner: in a project session the orchestrator calls the `publish` tool and the c
 - `[code]` A merge typed by hand in a project session is refused, with a text that names the publish tool.
 - `[code]` The tool compares the move with the "How far" line (`issuekit push-check` and `issuekit pr merge` do the same). A STOP → the part does not run. Only the owner changes the line. With `github.noAgentPush` the flow never enters Publish: the issue waits in Ready, not published for the owner's push.
 - `[code]` A `git push` or a merge is held by the project's approvals (`policy.push`, `policy.merge`), not by the contract. The tool does not skip them.
-- `[code]` The push is a bare `git push <remote> <branch>`. No force, no tags, no chained commands.
+- `[code]` The push has one of two routine shapes: `git push <remote> <branch>`, or `cd <absolute path of a checkout of the project> && git push <remote> <branch>`. No force, no tags, no other chained command. A routine push of the push lane that does not reach the deploy branch, inside the How far line, runs with no card.
+- `[code]` Two layers check a push: the project server's permission gate and the hook. The hook cannot name the agent that runs the command. So both agree on the push's target and on the How far line; only the server checks that the agent is the push lane.
 - `[code]` A push that lands on `main` follows the project's push setting (ask, or allow). A push prompt says a board approval does not reach the check (`ui/lib/consequential.js:66-67`). Approve in the prompt, or stop. This is a trial: we try it first, and we evaluate later whether a board approval should count.
 - `[code]` While the project is paused, the tool refuses and runs nothing.
 - `[judgment]` A problem is flagged, never fixed here. A dirty tree is flagged and not touched.

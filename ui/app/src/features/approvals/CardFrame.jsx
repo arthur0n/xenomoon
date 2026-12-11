@@ -12,7 +12,6 @@ import { cardView } from "./card-view.js";
 export default function CardFrame({ approval, title, children = null }) {
   const { agent } = approval;
   const view = cardView(approval);
-  const chip = agent && agent !== "main";
   return (
     <div
       className={
@@ -21,7 +20,7 @@ export default function CardFrame({ approval, title, children = null }) {
       data-approval-key={approval.key}
     >
       <div className="card-head">
-        {chip ? (
+        {agent ? (
           <>
             <AgentChip agent={agent} />{" "}
           </>

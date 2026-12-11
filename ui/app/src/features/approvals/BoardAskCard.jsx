@@ -30,7 +30,7 @@ export default function BoardAskCard({ task, send }) {
   return (
     <div className={settled ? "card approval resolved" : "card approval"} data-task-id={task.id}>
       <div className="card-head">
-        {task.agent && task.agent !== "main" ? (
+        {task.agent ? (
           <>
             <AgentChip agent={task.agent} />{" "}
           </>

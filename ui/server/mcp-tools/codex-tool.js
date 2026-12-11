@@ -12,8 +12,8 @@
 // verdict in the same turn it asked for it — so this awaits the run instead of delivering findings
 // later as a synthetic turn. The wall-clock cap keeps "blocking" from meaning "forever".
 //
-// Consent: no auto-allow branch in canUseTool (same as HERMES_TOOL / KIMI_TOOL), so every call
-// raises the per-call permission prompt. The `require-codex-consent` Bash hook covers every
+// Consent: a flow action (#158): canUseTool allows it with no card once every refusal has passed
+// (session-permissions.js `flowAction`, as for HERMES_TOOL). The `require-codex-consent` Bash hook covers every
 // OTHER path to the same spend: user-typed `/codex:*` slash commands, the companion's `task`
 // verb (the rescue path), and the raw `codex` binary.
 import { spawn } from "node:child_process";

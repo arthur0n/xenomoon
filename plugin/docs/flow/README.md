@@ -80,3 +80,6 @@ Only Proof moves an issue to DONE. Done is live and confirmed working, or live w
 ## The owner stops, and nothing else
 
 Direction (he confirms the goal and the decisions), Design (twice: the design, then the kept findings of the attack), the fix budget used up, a publishing move past what he allowed, and a failed proof. The project's settings may approve only the publishing moves. Everywhere else the work goes on without asking.
+
+- `[code]` The flow's own actions ask nothing: the main session's dispatch of an agent of the installed roster, a Codex run and a Hermes run (`flowAction` in `ui/server/core/session-permissions.js`).
+- `[code]` Every approval card names the agent that asked, the main session included. A card of a consequential action (push, merge or promote, packages, spend, migration, branch creation) and the card of an image read offer "Allow once" and "Deny". Only a card the server remembers also offers "Always": the card for any other tool, and Kimi's card. The server lists the buttons in the card (`ui/lib/permission-buttons.js`).

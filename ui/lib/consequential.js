@@ -72,8 +72,9 @@ export const PUSH_LANE_ASK =
   "pipeline's last gate, and this is the push lane (`push-method`) asking for it. Approve once " +
   "the branch is fast-forward on the intended remote, the commit gate's verdicts are green and " +
   "unblocked, and the checks are not red. A routine work-branch push under this project's branch " +
-  "model does not ask — but ONLY in the bare shape `git push <remote> <branch>`: any chained " +
-  "command (`; echo …` exit-capture included), redirect or extra flag gates as unnameable. " +
+  "model does not ask — but ONLY in the bare shape `git push <remote> <branch>`, alone or as " +
+  "`cd <absolute path of a checkout of this project> && git push <remote> <branch>`: any other " +
+  "chain (`; echo …` exit-capture included), redirect or extra flag gates as unnameable. " +
   BOARD_APPROVAL_NOTE;
 
 export const UNKNOWN_AGENT_PUSH_ASK =
@@ -81,8 +82,9 @@ export const UNKNOWN_AGENT_PUSH_ASK =
   "agent is asking, so the question comes to you: the push lane is `senior-analyst` running " +
   "`push-method` — adversarial to the author — and every other lane reports ready-to-push " +
   "instead of pushing. Approve only if that lane is what is running. (A routine work-branch " +
-  "push does not ask — but only in the bare shape `git push <remote> <branch>`; chains, " +
-  "redirects and extra flags gate as unnameable.) " +
+  "push does not ask — but only in the bare shape `git push <remote> <branch>`, alone or after " +
+  "`cd <absolute path of a checkout of this project> &&`; other chains, redirects and extra " +
+  "flags gate as unnameable.) " +
   BOARD_APPROVAL_NOTE;
 
 export const TOP_LEVEL_PUSH_ASK =
@@ -167,23 +169,54 @@ export function pushDecision(
  * do with flag arity; the narrow shape is the one whose meaning is beyond argument, and the push
  * lane's skill is told to use exactly it. Read on segments: the command must be ONE segment, and
  * `bare` (`readShell`) says its text holds no quote, escape, expansion, operator or comment.
+ * (`pushRefIn` also reads `cd <dir> && <that push>`, given the facts only a caller with the
+ * command text and git has: `consequential.read.js` → `pushRefOf`, #158.)
  * @param {Seg[]} segs @param {boolean} bare @returns {string | null} the branch, or null */
 export function pushTargetIn(segs, bare) {
   return pushRefIn(segs, bare)?.branch ?? null;
 }
 
-/** The routine shape's parts (`pushTargetIn`'s one parse): the `-C` folder (null when none), the
- * remote and the branch; null for every other form. Read by the How-far check at the push (#151).
- * @param {Seg[]} segs @param {boolean} bare
+/** The second routine shape (#158), the push lane's own: `cd <dir> && <the push above, no -C>`,
+ * exactly two segments joined by `&&` (`chain`: the text is bare but for that one `&&`,
+ * `consequential.read.js` → `pushRefOf`), the first exactly `cd <one absolute path>`, and that
+ * folder a checkout of the session's project (`inProject`, framework-remote.js → `checkoutOf`).
+ * @typedef {{ chain: boolean, inProject: (dir: string) => boolean }} CdPush */
+
+/** The routine shape's parts (`pushTargetIn`'s one parse): the `-C` or `cd` folder (null when
+ * none), the remote and the branch; null for every other form. Read by the How-far check at the
+ * push (#151). @param {Seg[]} segs @param {boolean} bare @param {CdPush} [cd] the cd shape's
+ * facts; without them that shape is null
  * @returns {{ dir: string | null, remote: string, branch: string } | null} */
-export function pushRefIn(segs, bare) {
-  const w = segs[0];
-  if (!bare || segs.length !== 1 || !w) return null;
+export function pushRefIn(segs, bare, cd) {
+  const [w, push] = segs;
+  if (bare && segs.length === 1 && w) return pushParts(w);
+  if (!cd?.chain || segs.length !== 2 || !push || push.includes("-C")) return null;
+  const dir = absCd(w);
+  const ref = dir ? pushParts(push) : null;
+  return ref && dir && cd.inProject(dir) ? { ...ref, dir } : null;
+}
+
+/** The folder of a segment that is exactly `cd <plain normalised absolute path>`, else null: no
+ * `.` or `..` segment and no empty one (trailing or doubled slash), because `git -C` resolves a
+ * symlink before `..` and the shell's `cd` does not, so the two could name different folders.
+ * @param {Seg | undefined} w @returns {string | null} */
+function absCd(w) {
+  const dir = w?.[0] === "cd" && w.length === 2 ? (w[1] ?? "") : "";
+  const parts = dir.split("/").slice(1);
+  const plain = dir.startsWith("/") && parts.every((s) => s !== "" && s !== "." && s !== "..");
+  return plain ? dir : null;
+}
+
+/** One push segment's parts, or null when it is not the routine shape.
+ * @param {Seg} w @returns {{ dir: string | null, remote: string, branch: string } | null} */
+function pushParts(w) {
   const args = routinePushArgs(w);
   if (!args) return null;
   const [remote = "", branch = "", ...extra] = args;
   if (extra.length || !/^[A-Za-z0-9._][A-Za-z0-9._-]*$/.test(remote)) return null;
   if (!/^[A-Za-z0-9._/][A-Za-z0-9._/-]*$/.test(branch) || branch === "HEAD") return null;
+  // A qualified ref (`refs/heads/main`) would be compared literally with the deploy branch's name.
+  if (branch.startsWith("refs/")) return null;
   const git = w.indexOf("git");
   return { dir: w[git + 1] === "-C" ? (w[git + 2] ?? null) : null, remote, branch };
 }

@@ -24,40 +24,42 @@ export const DESTRUCTIVE_HOOKS = [
 export const PASS_LIMIT_MS = 5 * 60_000;
 export const PASS_KEEP = 4000;
 
-/** What guard hook `hook` says of `command` run as a Bash call: its deny reason, a refusal when it
- * cannot run or answers what is not JSON (the guard is not skipped), or null when it lets it by.
- * @param {string} hook @param {string} command @returns {string | null} */
-function hookDeny(hook, command) {
+/** What guard hook `hook` says of `command` run as a Bash call: "deny" with its reason, "error"
+ * with a refusal when it cannot run or answers what is not JSON (the guard is not skipped), or
+ * "allow". @param {string} hook @param {string} command
+ * @returns {{ kind: "deny" | "error", text: string } | { kind: "allow" }} */
+function hookAnswer(hook, command) {
   const payload = JSON.stringify({ tool_name: "Bash", tool_input: { command } });
   const r = spawnSync("bash", [hook], { input: payload, encoding: "utf8", timeout: 10_000 });
-  if (r.status !== 0) return `the guard ${path.basename(hook)} could not run`;
+  if (r.status !== 0) return { kind: "error", text: `the guard ${path.basename(hook)} could not run` }; // prettier-ignore
   const out = (r.stdout ?? "").trim();
-  if (!out) return null;
+  if (!out) return { kind: "allow" };
   /** @type {{ permissionDecision?: string, permissionDecisionReason?: string } | undefined} */
   let decision;
   try {
     const parsed = /** @type {unknown} */ (JSON.parse(out));
     decision = /** @type {{ hookSpecificOutput?: typeof decision }} */ (parsed).hookSpecificOutput;
   } catch {
-    return `the guard ${path.basename(hook)} answered what is not JSON`;
+    return { kind: "error", text: `the guard ${path.basename(hook)} answered what is not JSON` };
   }
   return decision?.permissionDecision === "deny"
-    ? (decision.permissionDecisionReason ?? path.basename(hook))
-    : null;
+    ? { kind: "deny", text: decision.permissionDecisionReason ?? path.basename(hook) }
+    : { kind: "allow" };
 }
 
 /** The deny reason of the first guard hook that refuses `command` run as a Bash call, else null.
  * @param {string} command @param {readonly Guard[]} [hooks] @returns {string | null} */
 export function destructiveDeny(command, hooks = DESTRUCTIVE_HOOKS) {
   for (const hook of hooks) {
-    const deny = hookDeny(hook.path, command);
-    if (deny) return deny;
+    const answer = hookAnswer(hook.path, command);
+    if (answer.kind !== "allow") return answer.text;
   }
   return null;
 }
 
-/** Whether each hook denied its probe, once per server process. @type {Map<string, boolean>} */
-const judges = new Map();
+/** The hooks that denied their probe, once per server process. Only an explicit deny is kept: a
+ * probe that errored or was let by is asked again on the next pass. @type {Set<string>} */
+const judges = new Set();
 
 /** The refusal when a guard hook cannot judge on this machine (it lets its own probe by, e.g. a
  * missing jq makes it answer nothing), else null. @param {readonly Guard[]} [hooks]
@@ -65,8 +67,8 @@ const judges = new Map();
 export function guardsBroken(hooks = DESTRUCTIVE_HOOKS) {
   for (const hook of hooks) {
     const key = `${hook.path}\0${hook.probe}`;
-    if (!judges.has(key)) judges.set(key, hookDeny(hook.path, hook.probe) !== null);
-    if (!judges.get(key))
+    if (!judges.has(key) && hookAnswer(hook.path, hook.probe).kind === "deny") judges.add(key);
+    if (!judges.has(key))
       return `the destructive-command check cannot run on this machine: ${path.basename(hook.path)}. Nothing was run.`; // prettier-ignore
   }
   return null;
@@ -178,14 +180,15 @@ export function runOnce(
       timedOut = true;
       killGroup(child.pid);
     }, limitMs);
-    // The shell's exit kills its group at once: a background child holding the output open would
-    // otherwise keep "close" from coming until the time limit.
+    // The shell's exit kills its group at once, and once only: a background child holding the
+    // output open would otherwise keep "close" from coming until the time limit. After the exit
+    // the group id is never signalled again (the timer is cleared): the system may reuse it.
     child.on("exit", () => {
+      clearTimeout(timer);
       killGroup(child.pid);
     });
     const done = (/** @type {number | null} */ code) => {
       clearTimeout(timer);
-      killGroup(child.pid);
       resolve({ code: timedOut ? null : code, output: output.text(), ms: now() - start, timedOut });
     };
     child.on("error", (e) => {

@@ -92,6 +92,23 @@ test("a guard hook that lets its own probe by cannot judge: the pass is refused,
   }
 });
 
+test("a guard hook whose probe errors is not counted as a judge, and is asked again once it works", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "xm-pass-hook-"));
+  try {
+    const hook = path.join(dir, "flaky-hook.sh");
+    const guard = [{ path: hook, probe: "rm -rf /" }];
+    writeFileSync(hook, "#!/usr/bin/env bash\ncat >/dev/null\necho not-json\n");
+    chmodSync(hook, 0o755);
+    assert.match(guardsBroken(guard) ?? "", /cannot run on this machine: flaky-hook\.sh/);
+    const deny =
+      '{"hookSpecificOutput":{"permissionDecision":"deny","permissionDecisionReason":"no"}}';
+    writeFileSync(hook, `#!/usr/bin/env bash\ncat >/dev/null\necho '${deny}'\n`);
+    assert.equal(guardsBroken(guard), null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("the run's env is the session's (its GitHub identity kept), with prompts and pager off", () => {
   const env = passEnv({ GH_TOKEN: "t", GIT_CONFIG_COUNT: "1", PAGER: "less" });
   assert.equal(env.GH_TOKEN, "t");

@@ -315,7 +315,7 @@ function afterAnswer(before, res, card, now, publishDeps) {
  * The owner's pick on a wait card is the move (#153): op "flow" through the same path as the tool
  * (flowOp), confirmed by the pick, by the owner. The card's answer, the wait's end, the grant of
  * "One more fix round" (#164, pickBase) and the move are written together or not at all: a move
- * refused with nothing written (the owner's pause, a hold, a rule) leaves the board as `before`,
+ * refused with nothing written (a hold, a rule) leaves the board as `before`,
  * the card open, and comes back as `error` (the owner's status line). The outcome is kept as the
  * card's note, which the orchestrator's answer turn reads (session-client-messages.js answerTurn).
  * A budget refusal that forced a new wait was written by flowOp and stays.
@@ -326,7 +326,7 @@ function afterAnswer(before, res, card, now, publishDeps) {
 function pickMove(before, list, card, pick, now, publishDeps) {
   const { list: base, to } = pickBase(list, pick);
   const op = { op: "flow", issue: pick.issue, to, confirmed: true, _by: "owner" };
-  const res = flowOp(base, op, now, publishDeps);
+  const res = flowOp(base, op, now, publishDeps, true);
   if (res.error && res.list === base)
     return { list: before, error: `The pick did not move #${pick.issue}; the card stays open: ${res.error}` }; // prettier-ignore
   const note = res.error
@@ -350,9 +350,10 @@ function readRepaired(now) {
  * (projectRules); a settings file that cannot be read refuses them.
  * @param {Task[]} list @param {Parameters<typeof applyTaskOp>[0]} op @param {string} now
  * @param {import("./publish-check.js").PublishDeps} [publishDeps] see applyTaskOp
+ * @param {boolean} [ownerPick] the owner's pick on a card (pickMove): the pause does not refuse it
  * @returns {{ list: Task[], error?: string, info?: string }} */
-function flowOp(list, op, now, publishDeps) {
-  const read = flowRules(list, op);
+function flowOp(list, op, now, publishDeps, ownerPick) {
+  const read = flowRules(list, op, ownerPick);
   if ("error" in read) return { list, error: read.error };
   const rules = read.rules;
   // Read-only: op "next" answers from the list and never writes it.
@@ -364,13 +365,18 @@ function flowOp(list, op, now, publishDeps) {
 }
 
 /** The rules of op `op` on `issue` (issueRules) with the install's sync hold and the owner's pause.
+ * The pause holds the agents, never the owner: the owner's own pick on a card (`ownerPick`, set
+ * only by the server's pick path, never by a tool input) moves the issue under it; what the
+ * agents do next still waits for the owner's "continue".
  * @param {Task[]} list @param {{ op: string, issue?: string | number }} op
+ * @param {boolean} [ownerPick]
  * @returns {{ rules: import("./flow-task.js").ProjectRules } | { error: string }} */
-function flowRules(list, op) {
+function flowRules(list, op, ownerPick) {
   const read = issueRules(list, op.issue, op.op);
   if ("error" in read) return read;
   const syncHold = readSyncHold(PROJECT_DIR)?.file ?? null;
-  return { rules: { ...read.rules, syncHold, paused: readPause(PROJECT_DIR)?.since ?? null } };
+  const paused = ownerPick ? null : (readPause(PROJECT_DIR)?.since ?? null);
+  return { rules: { ...read.rules, syncHold, paused } };
 }
 
 /** The owner's move of `issue` to `to` on `list` as op "flow" makes it (flowOp), nothing written:
@@ -379,7 +385,7 @@ function flowRules(list, op) {
  * @returns {{ list: Task[], error?: string, info?: string }} */
 export function ownerMove(list, issue, to, now) {
   const op = { op: "flow", issue, to, confirmed: true, _by: "owner" };
-  const read = flowRules(list, op);
+  const read = flowRules(list, op, true);
   return "error" in read ? { list, error: read.error } : flowMove(list, op, now, read.rules);
 }
 

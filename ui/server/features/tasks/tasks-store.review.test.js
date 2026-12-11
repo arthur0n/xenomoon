@@ -14,7 +14,7 @@ const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "xeno-review-")));
 process.env.GAME_DIR = scratch;
 const store = await import("./tasks-store.js");
 const { acceptRefusal, writeAcceptance, writeReview } = await import("./tasks-store.review.js");
-const { setPause } = await import("./pause.js");
+const { clearPause, setPause } = await import("./pause.js");
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("./flow-machine.js").WaitFlow} WaitFlow */
@@ -205,30 +205,56 @@ test("the card is bound to the review it shows: a later review on the flow makes
   );
 });
 
-test("the acceptance asks the board's refusal of the return to Publish: the owner's pause refuses it, nothing written", () => {
+/** The install's sync hold on the project: it refuses every move of an open flow. */
+const hold = () => {
+  writeFileSync(path.join(dir, "sync-hold.json"), '{"version":1,"entries":[]}');
+};
+
+test("the acceptance asks the board's refusal of the return to Publish: a sync hold refuses it, nothing written", () => {
   seed();
   writeReview(164, review);
   forced();
   const accept = { issue: "164", card: card()?.id ?? "", head: HEAD, counts: review.counts };
   assert.equal(acceptRefusal(accept), undefined);
-  setPause(scratch, NOW);
+  hold();
   const before = readFileSync(tasksFile, "utf8");
-  assert.match(acceptRefusal(accept) ?? "", /paus/i);
-  assert.match(writeAcceptance(accept).error ?? "", /paus/i);
+  assert.match(acceptRefusal(accept) ?? "", /sync hold/i);
+  assert.match(writeAcceptance(accept).error ?? "", /sync hold/i);
   assert.equal(readFileSync(tasksFile, "utf8"), before);
   assert.equal(card()?.id, accept.card, "the card stays open");
 });
 
-test("One more fix round refused by the owner's pause: the card stays open, no grant, the flow unchanged, the refusal returned", () => {
+test("One more fix round refused by a sync hold: the card stays open, no grant, the flow unchanged, the refusal returned", () => {
   seed();
   writeReview(164, review);
   forced();
   const id = card()?.id ?? "";
-  setPause(scratch, NOW);
+  hold();
   const before = readFileSync(tasksFile, "utf8");
   const r = ownerSays(id, ROUND);
-  assert.match(r.error ?? "", /^The pick did not move #164; the card stays open: .*paus/i);
+  assert.match(r.error ?? "", /^The pick did not move #164; the card stays open: .*sync hold/i);
   assert.equal(readFileSync(tasksFile, "utf8"), before, "nothing written");
   assert.equal(card()?.id, id);
   assert.deepEqual({ at: state().at, fixGranted: state().fixGranted }, { at: "waiting-owner", fixGranted: undefined }); // prettier-ignore
+});
+
+test("the owner's pause holds the agents, not the owner: both picks go through under it, and the agent's move stays refused", () => {
+  seed();
+  writeReview(164, review);
+  forced();
+  setPause(scratch, NOW);
+  const accept = { issue: "164", card: card()?.id ?? "", head: HEAD, counts: review.counts };
+  assert.equal(acceptRefusal(accept), undefined, "Merge as it is is not refused by the pause");
+  const r = ownerSays(accept.card, ROUND);
+  assert.equal(r.error, undefined);
+  assert.deepEqual(
+    { at: state().at, fixGranted: state().fixGranted },
+    { at: "fix", fixGranted: 1 },
+  );
+  const agent = store.applyTaskOp(
+    { op: "flow", issue: 164, to: "review", _by: "orchestrator" },
+    NOW,
+  );
+  assert.match(agent.error ?? "", /paused since/);
+  clearPause(scratch);
 });

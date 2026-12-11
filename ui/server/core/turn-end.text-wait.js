@@ -3,7 +3,7 @@
 // issue. The first such turn end sends the session back once with TEXT_WAIT_SENTENCE; a later one,
 // before the owner's next message, makes the project status "waiting" with that line. Pure: the
 // wiring is makeTurnEnd (turn-end.js), the reset on the owner's message session-client-messages.js.
-import { blockedIssues } from "../features/tasks/flow-task.blocked.js";
+import { features } from "./feature-port.js";
 
 /** @typedef {import("../../lib/types.js").Task} Task */
 /** The text wait of one session: `sent` (the send-back went out since the owner's last message)
@@ -52,6 +52,6 @@ const openBoardCard = (t) => t.kind === "question" && t.status !== "done";
 export function textWaitDecision({ text, tasks, pendingCards, runningAgents, sent }) {
   const line = textWaitLine(text);
   if (!line || pendingCards > 0 || runningAgents > 0) return null;
-  if (tasks.some(openBoardCard) || blockedIssues(tasks).length > 0) return null;
+  if (tasks.some(openBoardCard) || features().tasks.blockedIssues(tasks).length > 0) return null;
   return sent ? { line } : { send: TEXT_WAIT_SENTENCE };
 }

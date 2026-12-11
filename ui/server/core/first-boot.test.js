@@ -8,6 +8,9 @@ import { fileURLToPath } from "node:url";
 import { maybeKickoffSyncHold, needsSetup, startSetup, syncHoldKickoff } from "./first-boot.js";
 import { readProjectSettings, writeProjectSettings } from "../../lib/project-settings.js";
 import { SYNC_HOLD_FILE, readSyncHold } from "../../lib/repo-sync.js";
+import { installFeatures } from "../start/install-features.js";
+
+installFeatures();
 
 const ENTRIES = [
   { repo: "alpha", branch: "main", state: "ahead", detail: "2 ahead, 0 behind origin/main" },

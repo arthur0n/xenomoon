@@ -8,6 +8,9 @@ const { turnEndNudge, turnEndOf, nudgeText, makeTurnEnd, countPushes } =
   await import("./turn-end.js");
 const { runWithRetry } = await import("./stream.js");
 const { createChatWindow } = await import("./chat-window.js");
+const { installFeatures } = await import("../start/install-features.js");
+
+installFeatures();
 
 /** @typedef {import("../../lib/types.js").Task} Task */
 /** @typedef {import("./stream.js").SDKMessage} SDKMessage */

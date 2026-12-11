@@ -45,6 +45,22 @@ tester.run("layer-borders", layerBorders, {
       code: `import { FONTS_HREF } from "./src/core/fonts.js";`,
     },
     { filename: at("ui/lib/a.test.js"), code: `import { h } from "./b.test.js";` },
+    {
+      filename: at("ui/server/features/tasks/x.js"),
+      code: `import { a } from "../../core/a.js"; export * from "../../core/http/b.js";`,
+    },
+    {
+      filename: at("ui/server/start/x.js"),
+      code: `import "../features/tasks/a.js"; import "../core/a.js";`,
+    },
+    {
+      filename: at("ui/server/core/x.js"),
+      code: `import "../start/install-features.js"; import "./a.js"; import "../../lib/a.js";`,
+    },
+    {
+      filename: at("ui/server/core/first-boot.pause.test.js"),
+      code: `import { setPause } from "../features/tasks/pause.js";`,
+    },
   ],
   invalid: [
     {
@@ -111,6 +127,35 @@ tester.run("layer-borders", layerBorders, {
       filename: at("ui/server/x.cjs"),
       code: `const a = require("../app/src/a.js");`,
       errors: [{ messageId: "server" }],
+    },
+    {
+      filename: at("ui/server/core/x.js"),
+      code: `import { isPaused } from "../features/tasks/pause.js";`,
+      errors: [
+        {
+          message:
+            "ui/server/core imports nothing from ui/server/features. Add the function to that feature's feature.js, its type to ui/server/core/feature-port.js, and call it through features().",
+        },
+      ],
+    },
+    {
+      filename: at("ui/server/core/http/x.js"),
+      code: 'export { a } from "../../features/hub/a.js";\nawait import(`../../features/tasks/b.js`);\nrequire("../../features/c.js");',
+      errors: [
+        { messageId: "coreToFeature" },
+        { messageId: "coreToFeature" },
+        { messageId: "coreToFeature" },
+      ],
+    },
+    {
+      filename: at("ui/server/core/first-boot.pause.test.js"),
+      code: `import "../features/tasks/pause.js";\nimport "../features/tasks/tasks-store.js";`,
+      errors: [{ messageId: "coreToFeature", line: 2 }],
+    },
+    {
+      filename: at("ui/server/core/first-boot.js"),
+      code: `import "../features/tasks/pause.js";`,
+      errors: [{ messageId: "coreToFeature" }],
     },
   ],
 });

@@ -1,6 +1,6 @@
 // HTTP surface for the external-agent registry — the generic routes the Agents portal
 // drives: POST /api/agents/:id/check|setup|settings (dispatched from the server's one
-// prefix branch, see core/index.js). Legacy per-agent routes (/api/hermes/check, …)
+// prefix branch, see core/http/request-handler.js). Legacy per-agent routes (/api/hermes/check, …)
 // alias into the same handlers, so old callers keep working while the portal speaks
 // only the generic form.
 import { spawn } from "node:child_process";

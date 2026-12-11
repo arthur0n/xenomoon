@@ -5,12 +5,7 @@
 // state lives here.
 import { runningChip, emitRunning, toolTarget } from "./stream.js";
 import { SPAWN_TOOLS } from "../../lib/spawn-tools.js";
-import {
-  applyOp,
-  addBackgroundTask,
-  closeOpenByAgent,
-  closeStragglerTasks,
-} from "../features/tasks/tasks-store.js";
+import { features } from "./feature-port.js";
 
 /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
 /** @typedef {import("../../lib/types.js").RunningAgentWire} RunningChip */
@@ -26,7 +21,11 @@ import {
 function bridgeStart(t, { bgSpawns, bgBoard, send }) {
   if (!t.taskId || !t.toolUseId || !bgSpawns.has(t.toolUseId) || bgBoard.has(t.taskId)) return;
   const title = (t.desc ?? "background task").slice(0, 200);
-  const { list, id } = addBackgroundTask(title, "background worker", new Date().toISOString());
+  const { list, id } = features().tasks.addBackgroundTask(
+    title,
+    "background worker",
+    new Date().toISOString(),
+  );
   bgBoard.set(t.taskId, id);
   send({ type: "tasks", tasks: list });
 }
@@ -44,8 +43,8 @@ function bridgeSettle(t, { bgBoard, send }) {
   const now = new Date().toISOString();
   const list =
     t.status === "completed"
-      ? applyOp({ op: "update", id: boardId, status: "done" }, now)
-      : applyOp({ op: "remove", id: boardId }, now);
+      ? features().tasks.applyOp({ op: "update", id: boardId, status: "done" }, now)
+      : features().tasks.applyOp({ op: "remove", id: boardId }, now);
   send({ type: "tasks", tasks: list });
 }
 
@@ -63,7 +62,7 @@ function settleAgentTasks(taskId, { runningByTask, send }, status = "") {
   // Background hand-back: instant banner — the Hive's next streamed token can lag by seconds.
   const note = `⇠ ${chip.label} finished (${status}) — result handed to the Hive…`;
   if (chip.background && status) send({ type: "status", text: note });
-  send({ type: "tasks", tasks: closeOpenByAgent(chip.label) });
+  send({ type: "tasks", tasks: features().tasks.closeOpenByAgent(chip.label) });
 }
 
 /** Turn-end backstop: close any open sub-agent task whose owner is no longer
@@ -73,7 +72,7 @@ function settleAgentTasks(taskId, { runningByTask, send }, status = "") {
  * @param {{ runningByTask: Map<string, RunningChip>, send: Send }} deps */
 function sweepStragglers({ runningByTask, send }) {
   const chips = [...runningByTask.values()];
-  const list = closeStragglerTasks(
+  const list = features().tasks.closeStragglerTasks(
     new Set(chips.map((v) => v.label)),
     chips.some((v) => v.background),
   );

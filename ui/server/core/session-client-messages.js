@@ -6,12 +6,7 @@ import { parseJSON } from "../../lib/json.js";
 import { cancelKimiBoardTask } from "../mcp-tools/kimi-tool.js";
 import { acceptReview } from "../mcp-tools/publish-accept.js";
 import { userInputTurn } from "./user-input.js";
-import { readPromotions, decide } from "../features/promotions/promotions-store.js";
-import { runApproved } from "../features/promotions/promote-run.lesson.js";
-import { handleAutonomousControl } from "../features/autonomous/autonomous-control.js";
-import { armPulse, disarmPulse } from "../features/pulse/pulse-store.js";
-import { beatNow, publish, noteHumanActivity } from "../features/pulse/pulse-control.js";
-import { applyTaskOp, pruneDoneTasks } from "../features/tasks/tasks-store.js";
+import { features } from "./feature-port.js";
 import { POLICIES, PROJECT_DIR } from "./config.js";
 import { applyAnswer } from "./connection.js";
 import { setupStarted, startSetup } from "./first-boot.js";
@@ -36,6 +31,7 @@ import { liveSessions } from "./registry.js";
  * (already in the plugin, source missing) leaves the entry approved and reports
  * why. @param {string} id @param {Send} send */
 function runPromotion(id, send) {
+  const { readPromotions, runApproved } = features().promotions;
   const entry = readPromotions().find((p) => p.id === id && p.status === "approved");
   if (!entry) {
     send({ type: "promotions", items: readPromotions() });
@@ -128,7 +124,11 @@ function handleBoardMessage(msg, send, inbox) {
     }
     // The owner's own click: the one origin allowed to remove an open flow task. `typed: true`
     // marks words the owner typed: a preset question keeps them and records nothing (#151 C5).
-    const { list, error, info, accept } = applyTaskOp(msg, new Date().toISOString(), { by: "owner" }); // prettier-ignore
+    const { list, error, info, accept } = features().tasks.applyTaskOp(
+      msg,
+      new Date().toISOString(),
+      { by: "owner" },
+    );
     send({ type: "tasks", tasks: list });
     if (error) {
       // The card is still open: the page gives its buttons back (#164).
@@ -157,7 +157,10 @@ function handleBoardMessage(msg, send, inbox) {
     return true;
   }
   if (msg.type === "promotion_decide") {
-    send({ type: "promotions", items: decide(msg.id, msg.decision, new Date().toISOString()) });
+    send({
+      type: "promotions",
+      items: features().promotions.decide(msg.id, msg.decision, new Date().toISOString()),
+    });
     return true;
   }
   if (msg.type === "promotion_run") {
@@ -202,6 +205,7 @@ function handleControlMessage(msg, { send, inbox, session }) {
     // just on/off/beat-now. It must NEVER touch session.autonomousActive: that flag auto-allows
     // every tool, and Pulse is a nudge, not a permission escalation.
     const now = new Date().toISOString();
+    const { armPulse, disarmPulse, beatNow, publish } = features().pulse;
     if (msg.action === "start") {
       armPulse(now);
       send({ type: "status", text: "Pulse armed — watching for work that hasn't landed." });
@@ -217,7 +221,13 @@ function handleControlMessage(msg, { send, inbox, session }) {
   } else if (session.autonomousLoop) {
     // Toggle the standing Main Goal (start/stop) — persists, broadcasts the flag, pushes
     // the kickoff turn, and arms/disarms the 5-minute check loop. No-op for any other msg.
-    if (handleAutonomousControl(msg, { send, push: inbox.push, loop: session.autonomousLoop }))
+    if (
+      features().autonomous.handleAutonomousControl(msg, {
+        send,
+        push: inbox.push,
+        loop: session.autonomousLoop,
+      })
+    )
       session.autonomousActive = /** @type {{ action: string }} */ (msg).action === "start";
   }
 }
@@ -239,7 +249,7 @@ export function validCid(cid) {
 function handleUserInput(msg, { send, inbox, holder, session }) {
   // A new user turn — prune completed agent tasks so the board reflects live
   // work instead of accumulating a graveyard of done items across the session.
-  const pruned = pruneDoneTasks();
+  const pruned = features().tasks.pruneDoneTasks();
   if (pruned) send({ type: "tasks", tasks: pruned });
   // The owner spoke: a text wait no longer stands, and the next one may be sent back again (#153).
   if (holder.textWait) Object.assign(holder.textWait, { sent: false, line: "" });
@@ -254,7 +264,7 @@ function handleUserInput(msg, { send, inbox, holder, session }) {
   if (cid) send(/** @type {import("../../lib/types.js").UserAckMsg} */ ({ type: "user_ack", cid }));
   // Any human turn makes THIS session the Pulse delivery target and silently wakes a sleeping
   // Pulse — sleep is not off, so nobody has to remember to switch it back on.
-  if (session.pulseId != null) noteHumanActivity(session.pulseId);
+  if (session.pulseId != null) features().pulse.noteHumanActivity(session.pulseId);
 }
 
 /**

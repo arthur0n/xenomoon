@@ -9,6 +9,8 @@ import path from "node:path";
 
 const scratch = mkdtempSync(path.join(tmpdir(), "xeno-asksetup-"));
 process.env.GAME_DIR = scratch;
+const { installFeatures } = await import("../start/install-features.js");
+installFeatures();
 const { makeAskTool } = await import("./ask-tool.js");
 const store = await import("../features/tasks/tasks-store.js");
 const ways = await import("../../lib/ways-of-working.js");

@@ -13,6 +13,8 @@ after(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
+const { installFeatures } = await import("../start/install-features.js");
+installFeatures();
 const { ASK_BUILTIN_REFUSED, makeCallerQueue, makeCanUseTool } =
   await import("./session-permissions.js");
 

@@ -14,7 +14,7 @@ import { pathToFileURL } from "node:url";
 import { PROJECT_DIR, FRAMEWORK_DIR, FRAMEWORK_PLUGIN_DIR } from "./config.js";
 import { holdLine, readSyncHold } from "../../lib/repo-sync.js";
 import { readProjectSettings, writeProjectSettings } from "../../lib/project-settings.js";
-import { isPaused } from "../features/tasks/pause.js";
+import { features } from "./feature-port.js";
 
 /** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKUserMessage} SDKUserMessage */
 
@@ -110,7 +110,7 @@ export function startSetup(push, deps = {}) {
  * @param {{ projectDir?: string, paused?: () => boolean }} [deps] tests */
 export function maybeKickoffSyncHold(push, deps = {}) {
   const projectDir = deps.projectDir ?? PROJECT_DIR;
-  const { paused = () => isPaused(projectDir) } = deps;
+  const { paused = () => features().tasks.isPaused(projectDir) } = deps;
   if (paused()) return;
   const hold = syncHoldKickoff(projectDir);
   if (hold) push(userTurn(hold));

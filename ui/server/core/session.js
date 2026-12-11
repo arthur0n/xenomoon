@@ -8,7 +8,7 @@
 // plugin resolution (session-plugins.js).
 import { existsSync } from "node:fs";
 import { query } from "@anthropic-ai/claude-agent-sdk";
-import { sessionHistory } from "../features/transcripts/transcripts.js";
+import { features } from "./feature-port.js";
 import { buildUiServer } from "../mcp-tools/ui-server.js";
 import { maybeKickoffSyncHold } from "./first-boot.js";
 import { createChatWindow } from "./chat-window.js";
@@ -26,10 +26,6 @@ import {
   onSocketDetach,
   helloMessage,
 } from "./connection.js";
-import { readAutonomous } from "../features/autonomous/autonomous-store.js";
-import { makeCheckLoop } from "../features/autonomous/autonomous-control.js";
-import { registerSession } from "../features/pulse/pulse-control.js";
-import { resolveSessionSkills } from "../features/skills/skills.js";
 import { trackMessage, settleAllBackground } from "./session-stream-tracker.js";
 import { makeCallerQueue, makeCanUseTool } from "./session-permissions.js";
 import { handleClientMessage } from "./session-client-messages.js";
@@ -37,8 +33,6 @@ import { resolveSessionPlugins, resolveSessionRoots } from "./session-plugins.js
 import { browserExtraArgs } from "./session-browser.js";
 import { buildSessionEnv } from "./session-env.js";
 import { countPushes, makeTurnEnd } from "./turn-end.js";
-import { readTasks } from "../features/tasks/tasks-store.js";
-import { isPaused } from "../features/tasks/pause.js";
 
 import {
   DEFAULT_POLICY,
@@ -109,13 +103,13 @@ function orchestratorAppend(codexOn) {
  * @param {import("./turn-end.js").CountedInbox} inbox @param {Map<string, RunningChip>} running */
 const turnEndHook = (ls, inbox, running) =>
   makeTurnEnd({
-    readTasks,
+    readTasks: () => features().tasks.readTasks(),
     pending: ls.pending,
     runningAgents: () => running.size,
     inbox,
     busy: ls.busy,
     abort: ls.abort,
-    paused: () => isPaused(PROJECT_DIR), // quiet under the pause (#159)
+    paused: () => features().tasks.isPaused(PROJECT_DIR), // quiet under the pause (#159)
     send: ls.send,
     textWait: ls.textWait,
   });
@@ -146,12 +140,13 @@ function runSession({
   // (connection.js evaluateGrace). It lives on the LiveSession so the grace policy can read it;
   // stash loop on session so the control handler + autonomous tool can arm/disarm it.
   const busy = ls.busy;
-  const checkLoop = makeCheckLoop({ push: inbox.push, send, isBusy: () => busy.value });
+  const { autonomous, pulse } = features(); // read at session start, never at load (#154)
+  const checkLoop = autonomous.makeCheckLoop({ push: inbox.push, send, isBusy: () => busy.value });
   const { onSessionId, onBusyChange } = buildSessionHooks({ ls, send, session, runningByTask });
   session.autonomousLoop = checkLoop;
   // Pulse is a PROCESS singleton (one timer for all connections), so a session only registers
   // itself as a possible delivery target — see features/pulse/pulse-control.js for why.
-  session.pulseId = registerSession({ push: inbox.push, send, isBusy: () => busy.value });
+  session.pulseId = pulse.registerSession({ push: inbox.push, send, isBusy: () => busy.value });
   void (async () => {
     try {
       ls.resync(); // the same authoritative snapshots a re-attaching client gets
@@ -160,9 +155,9 @@ function runSession({
       maybeKickoffSyncHold(inbox.push);
       // Re-arm the check loop if a goal survived the reconnect (resync already sent the flag).
       // fireNow=true on resume: first interval tick is 5 min away
-      checkLoop.arm((session.autonomousActive = readAutonomous().active));
+      checkLoop.arm((session.autonomousActive = features().autonomous.readAutonomous().active));
       if (resumeId) {
-        const history = sessionHistory(resumeId);
+        const history = features().transcripts.sessionHistory(resumeId);
         for (const item of history) ls.chat.add(item); // the window starts from the stored chat
         send({ type: "history", items: history });
         send({ type: "status", text: `resumed session ${resumeId.slice(0, 8)}…` });
@@ -224,7 +219,7 @@ function runSession({
             // and the project's own `.claude/skills` — because the orchestrator only routes; those
             // belong to the implementer agents. A context filter, not a sandbox: unlisted skills
             // stay on disk and remain loadable by the agents that list them.
-            skills: resolveSessionSkills(),
+            skills: features().skills.resolveSessionSkills(),
             // Keep Claude Code's tooling behavior, append the orchestrator role.
             // Hermes and Codex blocks are injected only when those integrations are active,
             // so the orchestrator's routing instructions match the actual team each session.

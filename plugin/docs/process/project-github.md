@@ -23,7 +23,7 @@ A settings file that cannot be parsed stops the work only when its text contains
 
 ## What changes when the block is set
 
-Identity (`ui/server/core/gh-token.js`, called at `ui/server/core/index.js:118`):
+Identity (`ui/server/core/gh-token.js`, called at `ui/server/start/project-server.js:133`):
 
 - The server and its agent sessions run `gh` and git as `user`, with that user's token. The machine's active `gh` account is not switched.
 - `issuekit` run from a plain shell installs the project's user itself and refuses a different `--user` (`enterProjectIdentity`, `ui/server/cli/issuekit-lib.js:429`).

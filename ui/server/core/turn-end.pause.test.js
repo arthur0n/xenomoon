@@ -3,6 +3,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { turnEndNudge, makeTurnEnd, countPushes, nudgeText } from "./turn-end.js";
+import { installFeatures } from "../start/install-features.js";
+
+installFeatures();
 
 /** @typedef {import("../../lib/types.js").Task} Task */
 /** @typedef {import("./stream.js").SDKMessage} SDKMessage */

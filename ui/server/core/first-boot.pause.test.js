@@ -8,6 +8,9 @@ import path from "node:path";
 import { maybeKickoffSyncHold } from "./first-boot.js";
 import { SYNC_HOLD_FILE } from "../../lib/repo-sync.js";
 import { clearPause, setPause } from "../features/tasks/pause.js";
+import { installFeatures } from "../start/install-features.js";
+
+installFeatures();
 
 /** A project folder with a sync hold file. */
 function heldProject() {

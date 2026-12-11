@@ -2,7 +2,7 @@
 // approver plus the inline-ask gates. Pure functions over explicit dependencies — the
 // per-connection mutable state (session, sessionAllowed, pending) stays in session.js.
 import { uiControlAllow, preToolGate, rosterAgent } from "./ui-control.js";
-import { findOpenQuestion } from "../features/tasks/tasks-store.js";
+import { features } from "./feature-port.js";
 import { SPAWN_TOOLS } from "../../lib/spawn-tools.js";
 import { ALWAYS_BUTTONS } from "../../lib/permission-buttons.js";
 import {
@@ -17,7 +17,6 @@ import {
 import { ancestryOf } from "./session-stream-tracker.js";
 import { bareAgent } from "../../lib/consequential.js";
 import { mainCheckoutEditDeny } from "../../lib/main-checkout-edit.js";
-import { pauseRefusal, readPause } from "../features/tasks/pause.js";
 import { libraryRecordDeny } from "../../lib/library-paths.js";
 
 /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
@@ -37,7 +36,7 @@ function denyIfQuestionOpen(input) {
   const questions = /** @type {Array<{ question?: unknown }>} */ (Array.isArray(raw) ? raw : []);
   for (const q of questions) {
     const text = q && typeof q.question === "string" ? q.question : "";
-    const open = text ? findOpenQuestion(text) : undefined;
+    const open = text ? features().tasks.findOpenQuestion(text) : undefined;
     if (open) {
       return {
         behavior: /** @type {const} */ ("deny"),
@@ -327,7 +326,7 @@ function mainCheckoutGate(toolName, input, caller) {
 function pauseGate(toolName, pausedNow) {
   if (!SPAWN_TOOLS.has(toolName)) return null;
   const pause = pausedNow();
-  return pause ? deny(pauseRefusal("A new agent", pause.since)) : null;
+  return pause ? deny(features().tasks.pauseRefusal("A new agent", pause.since)) : null;
 }
 
 /** The flow's own actions (#158, owner decision: they ask nothing): the main session's dispatch of
@@ -379,7 +378,7 @@ export function makeCanUseTool({
   log,
   agentByTool,
   callers,
-  pausedNow = () => readPause(PROJECT_DIR),
+  pausedNow = () => features().tasks.readPause(PROJECT_DIR),
 }) {
   /** Hands an allowed labelled call's agent to its handler (under the call's tool_use id), then
    * returns the decision.

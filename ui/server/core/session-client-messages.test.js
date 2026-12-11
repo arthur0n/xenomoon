@@ -12,6 +12,8 @@ import path from "node:path";
 // (only the board task_update tests below seed it, and they remove it again).
 const NO_PROJECT = path.join(os.tmpdir(), `xenomoon-no-project-${process.pid}-${Date.now()}`);
 process.env.GAME_DIR = NO_PROJECT;
+const { installFeatures } = await import("../start/install-features.js");
+installFeatures();
 const { handleClientMessage } = await import("./session-client-messages.js");
 const { needsSetup } = await import("./first-boot.js");
 const { createChatWindow } = await import("./chat-window.js");

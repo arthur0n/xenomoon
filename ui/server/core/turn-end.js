@@ -3,8 +3,7 @@
 // a turn never ends on a plain-text "say go". `turnEndNudge` is the pure decision; `makeTurnEnd`
 // wires it to the session (stream.js calls the hook on each main-turn `result`).
 
-import { OWNER_STOPS, WAITING_ISSUE } from "../features/tasks/flow-machine.js";
-import { isOpenFlow, flowIssueOf } from "../features/tasks/flow-task.js";
+import { features } from "./feature-port.js";
 import { resultText, textWaitDecision } from "./turn-end.text-wait.js";
 
 /** @typedef {import("../../lib/types.js").Task} Task */
@@ -66,6 +65,7 @@ function changeKey(list, flow, n) {
 /** The issue of an open flow task that is mid-work: its state known, not an owner stop, not
  * waiting for another issue (#153: that issue's landing moves it on), and not blocked (reported once, flow-blocked.js, #159); undefined otherwise. @param {Task} t */
 function midWorkIssue(t) {
+  const { isOpenFlow, flowIssueOf, OWNER_STOPS, WAITING_ISSUE } = features().tasks;
   const n = isOpenFlow(t) ? flowIssueOf(t) : undefined;
   const at = t.flow?.at;
   if (!at || OWNER_STOPS.includes(at) || at === WAITING_ISSUE || t.flow?.blocked) return undefined;
@@ -189,6 +189,7 @@ export function makeTurnEnd({
       return; // no readable board, no decision
     }
     // Bounded: an issue whose flow is no longer open leaves the record.
+    const { isOpenFlow, flowIssueOf } = features().tasks;
     const open = new Set(tasks.filter(isOpenFlow).map(flowIssueOf));
     for (const n of nudged.keys()) if (!open.has(n)) nudged.delete(n);
     const ended = turnEndOf(result);

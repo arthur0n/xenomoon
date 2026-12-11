@@ -14,6 +14,8 @@ after(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
+const { installFeatures } = await import("../start/install-features.js");
+installFeatures();
 const { makeCallerQueue, makeCanUseTool } = await import("./session-permissions.js");
 const { clearPause, pausePath, setPause } = await import("../features/tasks/pause.js");
 

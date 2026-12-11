@@ -9,6 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applyProjectGithubIdentity } from "./gh-token.js";
 const { currentStatus } = await import("./http/status.js");
+const { installFeatures } = await import("../start/install-features.js");
+installFeatures();
 
 /** A runner that records its calls and answers with a fixed result.
  * @param {import("./gh-token.js").GhResult} result */

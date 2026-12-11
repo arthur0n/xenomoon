@@ -5,11 +5,9 @@
 import { PROJECT_DIR, DOMAIN, PORT } from "../config.js";
 import { liveSessions } from "../registry.js";
 import { hubName } from "./project-state.js";
-import { readTasks } from "../../features/tasks/tasks-store.js";
-import { blockedIssues } from "../../features/tasks/flow-task.blocked.js";
+import { features } from "../feature-port.js";
 // The name rule lives in project-state.js (one copy for /api/state and /api/status).
 export { statusName } from "./project-state.js";
-export { blockedIssues };
 
 /** @typedef {import("../connection.js").LiveSession} LiveSession */
 /** @typedef {import("../connection.js").PendingEntry} PendingEntry */
@@ -155,5 +153,10 @@ export function statusEnv() {
 /** The live snapshot for the route; the board is read through the task store.
  * @param {number} [now] @returns {StatusPayload} */
 export function currentStatus(now = Date.now()) {
-  return statusPayload(liveSessions(), now, statusEnv(), blockedIssues(readTasks()));
+  return statusPayload(
+    liveSessions(),
+    now,
+    statusEnv(),
+    features().tasks.blockedIssues(features().tasks.readTasks()),
+  );
 }

@@ -7,6 +7,9 @@ import assert from "node:assert/strict";
 const { textWaitLine, textWaitDecision, resultText, TEXT_WAIT_SENTENCE } =
   await import("./turn-end.text-wait.js");
 const { makeTurnEnd, countPushes, nudgeText } = await import("./turn-end.js");
+const { installFeatures } = await import("../start/install-features.js");
+
+installFeatures();
 
 /** @typedef {import("../../lib/types.js").Task} Task */
 /** @typedef {import("./turn-end.text-wait.js").TextWait} TextWait */

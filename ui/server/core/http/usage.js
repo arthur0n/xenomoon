@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseJSON } from "../../../lib/json.js";
-import { readPromotions } from "../../features/promotions/promotions-store.js";
+import { features } from "../feature-port.js";
 import { LOG_DIR } from "../config.js";
 
 /**
@@ -59,7 +59,9 @@ function parseSession(file) {
 
 /** How many changes the human has accepted, across all sessions. @returns {number} */
 function acceptedChanges() {
-  return readPromotions().filter((p) => ACCEPTED_STATUSES.has(p.status)).length;
+  return features()
+    .promotions.readPromotions()
+    .filter((p) => ACCEPTED_STATUSES.has(p.status)).length;
 }
 
 /**

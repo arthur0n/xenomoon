@@ -3,7 +3,12 @@
 process.env.XENOMOON_DOMAIN ??= "webapp";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-const { blockedIssues, statusPayload } = await import("./status.js");
+const { statusPayload } = await import("./status.js");
+const { installFeatures } = await import("../../start/install-features.js");
+const { features } = await import("../feature-port.js");
+installFeatures();
+/** @param {Parameters<import("../feature-port.js").Features["tasks"]["blockedIssues"]>[0]} list */
+const blockedIssues = (list) => features().tasks.blockedIssues(list);
 
 const ENV = { name: "demo", path: "/p/demo", domain: "webapp", port: 3117, pid: 42 };
 const NOW = Date.UTC(2026, 11, 10, 12, 0, 0);

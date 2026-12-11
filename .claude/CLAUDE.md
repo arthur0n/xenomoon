@@ -58,7 +58,8 @@ framework loads into every project session.
 - **Doc/command placement:** `plugin/docs/` + `plugin/commands/` SHIP with the plugin and may be
   referenced by capabilities/runtime code; `docs/` and `.claude/` are forge-local only — never
   reference them from `plugin/` or `ui/server`.
-- `ui/server/` — Node server + CLI scripts, grouped by area: `core/` (+ `core/http/`),
+- `ui/server/` — Node server + CLI scripts, grouped by area: `core/` (+ `core/http/`; `core/index.js` is the entry path only),
+  `start/` (the server body `project-server.js` and `install-features.js`),
   `integrations/{hermes,codex}/`, `features/{tasks,promotions,transcripts,skills,autonomous,hub}/`,
   `mcp-tools/` (the in-process `makeXTool` SDK tools), and `cli/` (`setup`, `new`, `doctor`,
   `materialize`, `update-badges`, `release-*`; `promote` lives in `features/promotions/`). New files
@@ -82,6 +83,6 @@ framework loads into every project session.
   `domain-resolver.js` (`loadDomain`/`availableDomains`/`resolveProjectTemplate`) reads
   `domains/<name>/`. Plugin folder paths are built only in `ui/server/core/plugin-dirs.js`
   (`npm run check:plugin-paths` refuses any other).
-- Layer borders: `ui/app` imports only `ui/app` + `ui/lib`, `ui/server` only `ui/server` + `ui/lib`, `ui/lib` only itself, and no source imports a test file; the one table (`LAYERS`, with the shrink-only `BORDER_DEBT`) is in `ui/server/cli/lint-layer-borders.js`, and eslint holds it (`xenomoon/layer-borders`).
+- Layer borders: `ui/app` imports only `ui/app` + `ui/lib`, `ui/server` only `ui/server` + `ui/lib`, `ui/lib` only itself, and no source imports a test file; the one table (`LAYERS`, with the shrink-only `BORDER_DEBT`) is in `ui/server/cli/lint-layer-borders.js`, and eslint holds it (`xenomoon/layer-borders`). Inside `ui/server`, no source file of `core` imports from `features` (`INNER_BORDERS` in the same file; the `core` test files that still do are on `BORDER_DEBT`): a feature offers its functions in its `feature.js`, typed in `ui/server/core/feature-port.js`, and `ui/server/start/install-features.js` hands them over.
 - Never put project-specific files in the framework; it points at an external project, reads it in
   place, and the project stays pure.

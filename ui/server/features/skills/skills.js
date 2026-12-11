@@ -13,7 +13,7 @@ import {
   getWorkspaceSkills,
 } from "./skill-catalog.js";
 
-// Re-export the catalog so existing importers (core/index.js, the /api/skills route) keep
+// Re-export the catalog so existing importers (start/project-server.js, the /api/skills route) keep
 // pulling the built-in list + orchestrator floor + workspace reader from this module.
 export {
   BUILTIN_SKILLS,

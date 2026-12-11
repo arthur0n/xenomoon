@@ -1,6 +1,6 @@
 // lint-layer-borders: the ESLint rule (xenomoon/layer-borders in eslint.config.js) that keeps imports inside
 // the layers under ui/: page (ui/app), server (ui/server), shared (ui/lib). LAYERS is the one table of who may
-// import whom. It reads relative paths only (`import`, `export … from`, `import()`, `require()`, a plain string or
+// import whom; INNER_BORDERS refuses one folder of a layer reaching another. It reads relative paths only (`import`, `export … from`, `import()`, `require()`, a plain string or
 // a template without `${}`); a path built at run time and type references in comments are not read.
 // Accepted limits: an absolute path and a `file:` URL are not read either.
 import path from "node:path";
@@ -17,12 +17,20 @@ export const LAYERS = {
   "ui/lib": { may: ["ui/lib"], messageId: "lib" },
 };
 
+/** Inside a layer: a file under `from` never imports a path under `to`. */
+/** @type {{ from: string, to: string, messageId: "coreToFeature" }[]} */
+export const INNER_BORDERS = [
+  { from: "ui/server/core/", to: "ui/server/features/", messageId: "coreToFeature" },
+];
+
 const DEADLINE = "../../../../server/core/http/test-deadline.js";
 const SHOW = "../server/cli/issuekit-show.js";
 const PUSH = "../server/cli/issuekit-push.js";
 const HOW_FAR = "../server/cli/how-far.js";
 const ISSUEKIT_LIB = "../server/cli/issuekit-lib.js";
 const FLOW_TASK = "../server/features/tasks/flow-task.js";
+const PAUSE = "../features/tasks/pause.js";
+const TASKS_STORE = "../features/tasks/tasks-store.js";
 
 // These cross a border today; the list only shrinks. Test file → the import paths (as written) it may cross with.
 /** @type {Record<string, string[]>} */
@@ -42,6 +50,11 @@ export const BORDER_DEBT = {
   "ui/lib/issue-kinds.test.js": [SHOW, PUSH, HOW_FAR],
   "ui/lib/issue-texts.test.js": ["../server/features/tasks/design-record.js"],
   "ui/lib/workspace.only-child.cells.test.js": [ISSUEKIT_LIB],
+  "ui/server/core/first-boot.pause.test.js": [PAUSE],
+  "ui/server/core/gh-token.stale.test.js": [TASKS_STORE, "../features/tasks/design-publish.js"],
+  "ui/server/core/http/page-file.test.js": ["../../features/hub/server.js"],
+  "ui/server/core/session-client-messages.test.js": [TASKS_STORE],
+  "ui/server/core/session-permissions.pause.test.js": [PAUSE],
 };
 
 const TEST_FILE = /\.test\.jsx?$/;
@@ -71,10 +84,15 @@ export function verdict(file, specifier, debt) {
   const target = path.resolve(path.dirname(file), specifier);
   if (TEST_FILE.test(target) && !TEST_FILE.test(file)) return "testImport";
   const to = layerOf(target);
-  if (!to || LAYERS[from].may.includes(to)) return undefined;
+  if (!to) return undefined;
   const rel = repoPath(file);
+  const messageId = LAYERS[from].may.includes(to)
+    ? INNER_BORDERS.find((b) => rel.startsWith(b.from) && repoPath(target).startsWith(b.to))
+        ?.messageId
+    : LAYERS[from].messageId;
+  if (!messageId) return undefined;
   if (Object.hasOwn(debt, rel) && debt[rel]?.includes(specifier)) return undefined;
-  return LAYERS[from].messageId;
+  return messageId;
 }
 
 /**
@@ -108,6 +126,8 @@ export function borderRule(debt = BORDER_DEBT) {
         server:
           "The server serves the built page and never imports page code. Code both sides need lives in ui/lib.",
         lib: "ui/lib is the shared layer and imports neither side. Move the code here, or let the caller pass it in.",
+        coreToFeature:
+          "ui/server/core imports nothing from ui/server/features. Add the function to that feature's feature.js, its type to ui/server/core/feature-port.js, and call it through features().",
         testImport:
           "A source file never imports a test file. Move the shared piece to a file that is not a test.",
       },

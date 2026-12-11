@@ -1,0 +1,102 @@
+// What core needs from each feature, as types, and the one object it was handed (#154).
+// Core never imports a feature: `installFeatures()` (ui/server/start/install-features.js) hands
+// the six `feature.js` objects over through `useFeatures`, and core reads them with `features()`.
+// Each member is typed from the feature function core calls; optional test-only dependency
+// parameters core never passes are left out.
+
+/** @typedef {import("../../lib/types.js").Task} Task */
+/** @typedef {import("../../lib/types.js").Promotion} Promotion */
+/** @typedef {import("../../lib/types.js").Pulse} Pulse */
+/** @typedef {import("../../lib/types.js").Autonomous} Autonomous */
+/** @typedef {import("../../lib/types.js").HistoryItem} HistoryItem */
+/** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
+/** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKUserMessage} SDKUserMessage */
+
+/** A board mutation as the board ops take it (features/tasks/tasks-store.js applyTaskOp).
+ * @typedef {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, answer?: string, typed?: boolean, issue?: string | number, to?: string, waitsFor?: string | number, confirmed?: boolean, slice?: number, red?: boolean, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string }> }} TaskOp */
+/** Who asked for a board mutation: `by: "owner"` only from the browser board handler.
+ * @typedef {{ by?: "owner" }} OpOrigin */
+
+/**
+ * @typedef {object} TasksFeature
+ * @property {() => Task[]} readTasks
+ * @property {(op: TaskOp, now: string, origin?: OpOrigin) => Task[]} applyOp
+ * @property {(op: TaskOp, now: string, origin?: OpOrigin) => { list: Task[], error?: string, info?: string, accept?: { issue: string, card: string, head: string, counts: import("../../lib/merge-decision.js").ReviewCounts, why?: string } }} applyTaskOp
+ * @property {() => Task[] | null} pruneDoneTasks
+ * @property {(title: string, note: string | undefined, now: string) => { list: Task[], id: string }} addBackgroundTask
+ * @property {(title: string) => Task | undefined} findOpenQuestion
+ * @property {(agent: string) => Task[]} closeOpenByAgent
+ * @property {(running: Set<string>, anyBackgroundLive?: boolean) => Task[] | null} closeStragglerTasks
+ * @property {(projectDir: string) => { since: string, by: string } | null} readPause
+ * @property {(projectDir: string) => boolean} isPaused
+ * @property {(what: string, since: string) => string} pauseRefusal
+ * @property {readonly string[]} OWNER_STOPS the flow states where a question to the owner is allowed
+ * @property {"waiting-issue"} WAITING_ISSUE the flow state of an issue that waits for another issue
+ * @property {(t: Task | undefined) => boolean} isOpenFlow
+ * @property {(t: Task) => string | undefined} flowIssueOf
+ * @property {(list: Task[]) => string[]} blockedIssues
+ */
+
+/**
+ * @typedef {object} PromotionsFeature
+ * @property {() => Promotion[]} readPromotions
+ * @property {(id: string, decision: "approved" | "rejected", now: string) => Promotion[]} decide
+ * @property {(entry: Promotion, projectDir: string, opts?: { force?: boolean }) => { ok: boolean, msg: string, items: Promotion[], pr?: string }} runApproved
+ */
+
+/** A live session as Pulse delivers to it (features/pulse/pulse-control.js registerSession).
+ * @typedef {{ push: (m: SDKUserMessage) => void, send: (o: OutMsg) => void, isBusy: () => boolean }} PulseTarget */
+
+/**
+ * @typedef {object} PulseFeature
+ * @property {(now: string, intervalMs?: number) => Pulse} armPulse
+ * @property {(now: string) => Pulse} disarmPulse
+ * @property {() => Promise<void>} beatNow
+ * @property {() => void} publish
+ * @property {(id: number) => void} noteHumanActivity
+ * @property {(s: PulseTarget) => number} registerSession
+ * @property {(id: number) => void} unregisterSession
+ */
+
+/** The check loop of one session (features/autonomous/autonomous-control.js makeCheckLoop).
+ * @typedef {{ arm: (fireNow?: boolean) => void, disarm: () => void }} CheckLoop */
+
+/**
+ * @typedef {object} AutonomousFeature
+ * @property {() => Autonomous} readAutonomous
+ * @property {(deps: { push: (m: SDKUserMessage) => void, send: (obj: OutMsg) => void, isBusy: () => boolean, paused?: () => boolean }) => CheckLoop} makeCheckLoop
+ * @property {(msg: { type: string, action?: string, goal?: string }, deps: { send: (obj: OutMsg) => void, push: (m: SDKUserMessage) => void, loop: { arm: () => void, disarm: () => void } }) => boolean} handleAutonomousControl
+ */
+
+/**
+ * @typedef {object} SkillsFeature
+ * @property {() => string[]} resolveSessionSkills
+ */
+
+/**
+ * @typedef {object} TranscriptsFeature
+ * @property {(id: string) => HistoryItem[]} sessionHistory
+ */
+
+/**
+ * @typedef {{ tasks: TasksFeature, promotions: PromotionsFeature, pulse: PulseFeature, autonomous: AutonomousFeature, skills: SkillsFeature, transcripts: TranscriptsFeature }} Features
+ */
+
+/** @type {Features | null} */
+let handed = null;
+
+/** Hand the features to core; a later call replaces the earlier one. @param {Features} x */
+export function useFeatures(x) {
+  handed = x;
+}
+
+/** The features handed to core. Throws when nothing was handed over yet. @returns {Features} */
+export function features() {
+  if (!handed) {
+    throw new Error(
+      "No features were handed to core: call installFeatures() from " +
+        "ui/server/start/install-features.js before core code uses a feature.",
+    );
+  }
+  return handed;
+}

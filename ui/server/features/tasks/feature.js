@@ -1,0 +1,35 @@
+// What the tasks feature offers core (#154): references only, every function stays in its module.
+import {
+  readTasks,
+  applyOp,
+  applyTaskOp,
+  pruneDoneTasks,
+  addBackgroundTask,
+  findOpenQuestion,
+  closeOpenByAgent,
+  closeStragglerTasks,
+} from "./tasks-store.js";
+import { readPause, isPaused, pauseRefusal } from "./pause.js";
+import { OWNER_STOPS, WAITING_ISSUE } from "./flow-machine.js";
+import { isOpenFlow, flowIssueOf } from "./flow-task.js";
+import { blockedIssues } from "./flow-task.blocked.js";
+
+/** @type {import("../../core/feature-port.js").TasksFeature} */
+export const tasksFeature = {
+  readTasks,
+  applyOp,
+  applyTaskOp,
+  pruneDoneTasks,
+  addBackgroundTask,
+  findOpenQuestion,
+  closeOpenByAgent,
+  closeStragglerTasks,
+  readPause,
+  isPaused,
+  pauseRefusal,
+  OWNER_STOPS,
+  WAITING_ISSUE,
+  isOpenFlow,
+  flowIssueOf,
+  blockedIssues,
+};

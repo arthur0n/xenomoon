@@ -13,10 +13,7 @@ import { redactImages } from "./user-input.js";
 import { registerLive, dropLive, untrackSession, nextActivity } from "./registry.js";
 import { emitRunning } from "./stream.js";
 import { chatItem } from "../../lib/chat-items.js";
-import { unregisterSession } from "../features/pulse/pulse-control.js";
-import { readTasks } from "../features/tasks/tasks-store.js";
-import { readPromotions } from "../features/promotions/promotions-store.js";
-import { readAutonomous } from "../features/autonomous/autonomous-store.js";
+import { features } from "./feature-port.js";
 import { readBuildId } from "./app-build.js";
 
 /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
@@ -322,7 +319,7 @@ export function teardown(ls) {
   ls.session.autonomousLoop?.disarm();
   // Pulse is a process singleton; only a DEAD session stops being a delivery target — a merely
   // detached one keeps receiving beats (its inbox is alive and the turn output buffers for replay).
-  if (ls.session.pulseId != null) unregisterSession(ls.session.pulseId);
+  if (ls.session.pulseId != null) features().pulse.unregisterSession(ls.session.pulseId);
   ls.inbox.close();
   for (const [id, { type }] of ls.pending) {
     endCard(ls, id, type === "permission" ? { allow: false } : { cancelled: true });
@@ -394,10 +391,10 @@ export function buildSessionHooks({ ls, send, session, runningByTask }) {
   // at startup AND when a reconnecting client re-attaches (reattach calls ls.resync).
   const resync = () => {
     send({ type: "policy", value: session.policy });
-    send({ type: "tasks", tasks: readTasks() });
+    send({ type: "tasks", tasks: features().tasks.readTasks() });
     emitRunning(runningByTask, send);
-    send({ type: "promotions", items: readPromotions() });
-    send({ type: "autonomousMode", payload: readAutonomous() });
+    send({ type: "promotions", items: features().promotions.readPromotions() });
+    send({ type: "autonomousMode", payload: features().autonomous.readAutonomous() });
   };
   ls.resync = resync;
   // Register in the live-session registry the moment the SDK reveals the session id (mid-stream),

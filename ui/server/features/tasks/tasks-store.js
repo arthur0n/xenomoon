@@ -24,7 +24,7 @@ import {
   setFlow,
 } from "./flow-task.js";
 import { issueStop, objectiveLines } from "./flow-objective.js";
-import { gatherPublishFacts, publishReady } from "./publish-check.js";
+import { gatherPublishFacts, publishVerdict } from "./publish-check.js";
 import { unlandedCount, useFlowWriter } from "../library/land.js";
 import { changeDirFor } from "../library/change-folder.js";
 import {
@@ -341,7 +341,7 @@ function flowOp(list, op, now, publishDeps) {
  * @returns {import("./flow-task.js").PublishCheck} */
 const publishCheckOf = (deps) => (issue) => {
   try {
-    return publishReady(gatherPublishFacts(issue, PROJECT_DIR, deps));
+    return publishVerdict(gatherPublishFacts(issue, PROJECT_DIR, deps));
   } catch (e) {
     return {
       ready: false,

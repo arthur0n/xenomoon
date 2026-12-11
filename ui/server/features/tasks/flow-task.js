@@ -21,6 +21,7 @@ import { clampOptions, isSetupPreset } from "../../../lib/question-preset.js";
 import { flowHoldRefusal } from "./flow-task.holds.js";
 import { landRefusal } from "./flow-task.library.js";
 import { publishNote } from "./flow-task.publish.js";
+import { withLanding } from "./flow-task.landing.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
@@ -267,7 +268,8 @@ export function questionGate(list, issue, opts = {}) {
 
 /** May issue `issue` leave Publish for Waiting for the proof? Answers like designReady. The
  * tasks store builds it from publish-check.js (gh and git reads); this file never reads them.
- * @typedef {(issue: string) => { ready: true } | { ready: false, missing: string }} PublishCheck */
+ * `landing` on a pass: what it saw land (#155), kept on the state by withLanding.
+ * @typedef {(issue: string) => { ready: true, landing?: "merged" } | { ready: false, missing: string }} PublishCheck */
 
 /** The move whose check reads GitHub and git, run for every flow, old ones included (#131). */
 const PUBLISH_MOVE = "publish>waiting-proof";
@@ -311,9 +313,10 @@ const MOVE_CHECKS = Object.freeze({
 const redesigns = (s) =>
   s.at === "fix" || (s.at === "waiting-owner" && (s.from === "build" || s.from === "plan"));
 
-/** Why the move `key` of `current` is refused by its check or the library rule, or null.
+/** Why the move `key` of `current` is refused by its check or the library rule (`missing`, null
+ * when it is not), and what the Publish check saw land (#155).
  * @param {FlowState} current @param {string} key `from>to` @param {string} issue @param {FlowOpts} opts
- * @returns {string | null} */
+ * @returns {{ missing: string | null, landing?: "merged" }} */
 function moveMissing(current, key, issue, opts) {
   const check =
     key === PUBLISH_MOVE
@@ -321,8 +324,9 @@ function moveMissing(current, key, issue, opts) {
       : current.v === FLOW_VERSION
         ? MOVE_CHECKS[key]?.(current)
         : undefined;
-  if (check && !check.ready) return check.missing;
-  return landRefusal(key, issue, opts.unlandedCount);
+  if (check && !check.ready) return { missing: check.missing };
+  const landing = /** @type {{ landing?: "merged" } | undefined} */ (check)?.landing;
+  return { missing: landRefusal(key, issue, opts.unlandedCount), landing };
 }
 
 /**
@@ -342,16 +346,17 @@ export function flowRules(current, res, issue, opts = {}) {
   const held = hold(current, res, opts);
   if (held !== res) return held;
   const to = res.state.at;
-  const missing = moveMissing(current, `${current.at}>${to}`, issue, opts);
+  const { missing, landing } = moveMissing(current, `${current.at}>${to}`, issue, opts);
   if (missing)
     return {
       error: `op "flow" refused: the move ${DISPLAY_NAMES[current.at] ?? current.at} → ${DISPLAY_NAMES[to] ?? to} is refused for #${issue}: ${missing}`,
     };
-  if (to !== "design" || !redesigns(current)) return res;
-  const state = { ...res.state };
+  const landed = withLanding(res, landing);
+  if (to !== "design" || !redesigns(current)) return landed;
+  const state = { .../** @type {FlowState} */ (landed.state) };
   delete state.design;
   delete state.attack;
-  return { ...res, state };
+  return { ...landed, state };
 }
 
 /** The waiting state the issue's stop puts in place of the step entered, `stop>step`. */

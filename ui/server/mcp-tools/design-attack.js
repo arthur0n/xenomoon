@@ -31,7 +31,8 @@ const findingsWord = (n) => `${n} finding${n === 1 ? "" : "s"}`;
  * design attack and has no `issue`. A design attack without `issue` is refused (#123, Tech design
  * line 8): its findings would have nowhere to be saved. Checked before Codex runs, so a paid run
  * never starts when its result could not be saved. A pin marks the issue as running: the caller
- * must hand it to attackEnd when the run ends. The codex tool's fieldRefusal has already refused
+ * must hand it to attackEnd when the run ends. The codex tool does not call it for "pr-review"
+ * or "audit", which read `issue` themselves (#155). The codex tool's fieldRefusal has already refused
  * `design` on any kind but "adversarial-review", so `design` here means a design attack.
  * @param {{ issue?: string | number, design?: string }} input @returns {string | AttackPin | null}
  */
@@ -44,8 +45,9 @@ export function attackStart(input) {
       : null;
   if (!hasText(input.design))
     return (
-      'issue is read only by a design attack (kind:"adversarial-review" with design). ' +
-      `${NOTHING_RUN} Call again with design, or without issue.`
+      'issue is read only by a design attack (kind:"adversarial-review" with design), by ' +
+      'kind:"pr-review" and by kind:"audit". ' +
+      `${NOTHING_RUN} Call again with design, with one of those kinds, or without issue.`
     );
   const key = canonicalIssue(issue);
   if (!key) return `issue "${issue}" is not an issue number. ${NOTHING_RUN} Pass e.g. issue:84.`;

@@ -15,7 +15,9 @@ process.env.GAME_DIR = TMP;
 process.env.CODEX_ENABLED = "true";
 process.env.CODEX_COMPANION = STUB;
 const { makeCodexTool } = await import("./codex-tool.js");
-const { PR_ATTACKS } = await import("./codex-tool.pr-review.js");
+const { PR_ATTACKS, prReviewPrompt } = await import("./codex-tool.pr-review.js");
+const { NEIGHBOURS_HEADING, NEIGHBOURS_NOTE } = await import("./codex-prompts.js");
+const { createHash } = await import("node:crypto");
 const { decideMerge, formatReviewReceipt, parseReviewReceipt } =
   await import("../../lib/merge-decision.js");
 
@@ -209,4 +211,39 @@ test("pr-review refusals: no issue, or no pull request on the tree's branch, run
   );
   assert.equal(existsSync(ARGV_FILE), false, "nothing spawned");
   assert.deepEqual(f.flow, []);
+});
+
+// ── #155: the epic's other slices and the project size ──────────────────────────────────────
+const PIN = { pr: 42, issue: "105", head: HEAD, base: BASE, cwd: WORKTREE };
+
+test("#155 no epic, no projectSize: the pr-review prompt is byte-identical to before", () => {
+  const sha = (/** @type {string} */ s) => createHash("sha256").update(s).digest("hex");
+  const before = "4a77f86413c3fd5df271c6b39b92a864aed0b61e47aab9f245664e445fc00273";
+  assert.equal(sha(prReviewPrompt(PIN)), before);
+  assert.equal(sha(prReviewPrompt(PIN, { neighbours: "", projectSize: "" })), before);
+});
+
+test("#155 pr-review: the prompt carries the epic's other slices and the project size", async () => {
+  const epics = path.join(TMP, "design", "epics");
+  const settings = path.join(TMP, ".xenomoon", "settings.json");
+  mkdirSync(epics, { recursive: true });
+  mkdirSync(path.dirname(settings), { recursive: true });
+  writeFileSync(
+    path.join(epics, "e.md"),
+    "# Epic: E\n\n## Slices\n\n- [ ] #105 This\n- [ ] #7 Login\n",
+  );
+  writeFileSync(settings, JSON.stringify({ projectSize: "small" }));
+  try {
+    installStub({ status: "completed", rawOutput: P2_PROSE });
+    await call({ issue: 105 }, fakes());
+    const prompt = recordedArgv()[6] ?? "";
+    const block = ["Project size: small", NEIGHBOURS_HEADING, "- #7 · Login · unknown"].join("\n");
+    assert.match(prompt, /\n--- CONTEXT ([0-9a-f]{12}) ---\n/);
+    assert.ok(prompt.includes(`${NEIGHBOURS_NOTE}\n--- CONTEXT `), prompt.slice(-900));
+    assert.ok(prompt.includes(`\n${block}\n--- END CONTEXT `), "inside the data markers");
+    assert.ok(prompt.indexOf(block) < prompt.indexOf("Attack list."), "before the attack list");
+  } finally {
+    rmSync(path.join(TMP, "design"), { recursive: true, force: true });
+    rmSync(settings, { force: true });
+  }
 });

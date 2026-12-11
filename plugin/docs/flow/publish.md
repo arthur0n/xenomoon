@@ -10,7 +10,7 @@ Runner: in a project session the orchestrator calls the `publish` tool and the c
 - `[code]` The tool runs these parts in this order, as the way of working and the "How far" line allow, and stops at the first that fails. A part that finds its work already done is skipped.
   1. Push: `issuekit push-check`, then the one `git push` it prints.
   2. Pull request: `issuekit pr <N>`.
-  3. Review: Codex reviews the pull request (codex tool kind `pr-review`) in the worktree of the pull request's branch. It posts a receipt: the head commit and the verdict. The merge is pinned to the reviewed commit: a push after the review needs a new review. A result that opens with `DEGRADED —` posts no receipt, so the merge stays refused.
+  3. Review: Codex reviews the pull request (codex tool kind `pr-review`) in the worktree of the pull request's branch. Its prompt carries the epic's other slices and the project size like an audit (`review.md`). It posts a receipt: the head commit and the verdict. The merge is pinned to the reviewed commit: a push after the review needs a new review. A result that opens with `DEGRADED —` posts no receipt, so the merge stays refused.
   4. CI wait: the checks of the pull request, with a time limit.
   5. Merge: `issuekit pr merge <PR#> --when-green`, only after the review passed on the head commit.
   6. On the develop way, with How far `pull request to main opened` or later: the pull request `develop` → `main` (`issuekit pr <N> --head develop --base main`). With How far `merged to main`: its checks are watched and it is merged the same way. This pull request has no Codex review.

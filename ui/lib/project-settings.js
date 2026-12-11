@@ -200,6 +200,17 @@ export function readBrowserSettings(projectDir) {
   return { deviceId: typeof id === "string" && id.length > 0 ? id : "" };
 }
 
+/**
+ * The project's size as the owner wrote it (#155): `projectSize`, a short free text the Codex
+ * prompts carry as one line. Its whitespace (line breaks included) is folded to single spaces so
+ * it stays one line. "" when the file or the key is missing, or the value is not a string with text.
+ * @param {string} projectDir @returns {string}
+ */
+export function readProjectSize(projectDir) {
+  const v = readRaw(projectDir).projectSize;
+  return typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "";
+}
+
 /** @typedef {{ user: string, commitEmail: string, issuesRepo: string | null, noAgentPush: boolean }} GithubSettings */
 
 // A GitHub login as the signup form states it: letters, digits and single hyphens, no leading

@@ -175,6 +175,15 @@ function stopMissing(f, w, stop) {
 }
 
 /**
+ * What the facts show landed (#155): "merged" when GitHub answered the issue's pull request as
+ * merged (under pr-into-develop: merged into develop, not yet on main) or, under push-to-main, a
+ * commit on main cites the issue; undefined otherwise (a stop before the push or the merge reads
+ * neither). @param {PublishFacts} f @returns {"merged" | undefined}
+ */
+export const landingOf = (f) =>
+  (f.ways?.way === "push-to-main" ? f.mainCommit : f.pr?.merged) ? "merged" : undefined;
+
+/**
  * May the issue leave Publish for Waiting for the proof? Pure.
  * @param {PublishFacts} f @returns {Readiness}
  */
@@ -185,6 +194,17 @@ export function publishReady(f) {
   if (missing.length) return { ready: false, missing: missing.join("; ") };
   const note = w?.goLive === "ci" && wantsRun(f) ? foundNote(f) : "";
   return note ? { ready: true, note } : { ready: true };
+}
+
+/**
+ * The board move's answer (#155): publishReady, and on a pass what the facts show landed
+ * (landingOf), which the move records on the flow state (flow-task.landing.js).
+ * @param {PublishFacts} f @returns {Readiness | { ready: true, note?: string, landing: "merged" }}
+ */
+export function publishVerdict(f) {
+  const r = publishReady(f);
+  const landing = r.ready ? landingOf(f) : undefined;
+  return r.ready && landing ? { ...r, landing } : r;
 }
 
 // ── reading the facts ────────────────────────────────────────────────────────

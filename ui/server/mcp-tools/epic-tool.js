@@ -44,12 +44,14 @@ let run = /** @type {Exec} */ (/** @type {unknown} */ (execFileSync));
 /** @param {Repo} repo @returns {string[]} */
 const repoArgs = (repo) => (repo ? ["-R", repo] : []);
 
-/** @param {string[]} args @param {Repo} repo @returns {string} */
-function gh(args, repo) {
+/** @param {string[]} args @param {Repo} repo @param {object} [more] extra run options
+ * @returns {string} */
+function gh(args, repo, more = {}) {
   return run("gh", [...args, ...repoArgs(repo)], {
     cwd: PROJECT_DIR,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
+    ...more,
   });
 }
 
@@ -425,6 +427,68 @@ const MUTATIONS = {
     return null;
   },
 };
+
+/** The epic maps read from GitHub, per repo key, with the time of the read (#155). One project
+ * server serves one project, so the key "" (the project's own origin) is one repository and the
+ * map holds one entry per repository of that project.
+ * @type {Map<string, { at: number, maps: EpicMap[] }>} */
+const ghMaps = new Map();
+/** How long a GitHub read of the maps stands, and how long it may take. */
+export const EPIC_MAPS_TTL_MS = 5 * 60_000;
+export const EPIC_MAPS_TIMEOUT_MS = 10_000;
+
+/** The maps of the epics on GitHub (one `gh issue list`, open and closed, at most 200), cached
+ * for EPIC_MAPS_TTL_MS per repo. A read that fails or passes EPIC_MAPS_TIMEOUT_MS counts as no
+ * epic and is cached too, so the next Codex calls do not wait on it again.
+ * @param {Repo} repo @param {(body: string) => string[]} slicesOf @param {number} now
+ * @returns {EpicMap[]} */
+function githubEpicMaps(repo, slicesOf, now) {
+  const key = repo ?? "";
+  const hit = ghMaps.get(key);
+  if (hit && now - hit.at < EPIC_MAPS_TTL_MS) return hit.maps;
+  /** @type {EpicMap[]} */
+  let maps;
+  try {
+    const args = ["issue", "list", "--label", "epic", "--state", "all", "--limit", "200"];
+    const raw = /** @type {unknown} */ (
+      JSON.parse(
+        gh([...args, "--json", "number,title,body"], repo, { timeout: EPIC_MAPS_TIMEOUT_MS }),
+      )
+    );
+    const list = /** @type {Array<{ number: number, title: string, body?: string }>} */ (raw);
+    maps = list.map((j) => ({
+      ref: String(j.number),
+      title: j.title,
+      slices: slicesOf(j.body ?? ""),
+    }));
+  } catch {
+    maps = [];
+  }
+  ghMaps.set(key, { at: now, maps });
+  return maps;
+}
+
+/** An epic map as a reader sees it: its ref (issue number or local slug), title and the
+ * content lines of its "Slices" section (`items`, the tool's own parsing).
+ * @typedef {{ ref: string, title: string, slices: string[] }} EpicMap */
+
+/** Every epic map on the store the tool uses (#155): the GitHub store's (githubEpicMaps: cached,
+ * time-limited, never throws), else the files in design/epics/, read each time. THROWS when the
+ * local store cannot be read. `now` is the clock (tests). @param {{ now?: () => number }} [deps]
+ * @returns {EpicMap[]} */
+export function readEpicMaps(deps = {}) {
+  const repo = issuesRepo();
+  /** @param {string} body */
+  const slicesOf = (body) => items(parse(body), "Slices");
+  if (githubStore(repo)) return githubEpicMaps(repo, slicesOf, (deps.now ?? Date.now)());
+  if (!existsSync(localDir())) return [];
+  return readdirSync(localDir())
+    .filter((f) => f.endsWith(".md"))
+    .map((f) => {
+      const { title, body } = load({ kind: "local", file: path.join(localDir(), f) }, null);
+      return { ref: f.replace(/\.md$/, ""), title, slices: slicesOf(body) };
+    });
+}
 
 /** The text params an op writes into the epic. */
 const TEXT_FIELDS = /** @type {const} */ ([

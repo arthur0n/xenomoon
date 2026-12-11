@@ -28,14 +28,33 @@ export function mainCheckout(cwd) {
   if (bare.status !== 0) throw new Error(`worktree: not in a git repository (${bare.err || bare.out})`); // prettier-ignore
   const refuse = "worktree: a bare repository has no main checkout to build from; nothing made";
   if (bare.out.trim() === "true") throw new Error(refuse);
-  const list = git_(["worktree", "list", "--porcelain", "-z"]);
-  if (list.status !== 0) throw new Error(`worktree: git worktree list: ${list.err || `exit ${list.status}`}`); // prettier-ignore
-  const fields = list.out.split("\0");
-  const first = fields.slice(0, Math.max(0, fields.indexOf("")));
+  const first = worktreeRecords(git_)[0] ?? [];
   if (first.includes("bare")) throw new Error(refuse);
   const head = first[0] ?? "";
   if (!head.startsWith("worktree ")) throw new Error(`worktree: git worktree list gave no main worktree`); // prettier-ignore
   return head.slice("worktree ".length);
+}
+
+/** The records of `git worktree list --porcelain -z`, each a list of its fields (`worktree <path>`,
+ * `HEAD <sha>`, `branch refs/heads/<name>`, `bare`, …); a record ends at an empty field
+ * (git-worktree(1) "Porcelain Format"). Throws when git fails. @param {GitRun} git_
+ * @returns {string[][]} */
+function worktreeRecords(git_) {
+  const list = git_(["worktree", "list", "--porcelain", "-z"]);
+  if (list.status !== 0) throw new Error(`worktree: git worktree list: ${list.err || `exit ${list.status}`}`); // prettier-ignore
+  /** @type {string[][]} */ const records = [[]];
+  for (const f of list.out.split("\0")) {
+    if (f) records[records.length - 1]?.push(f);
+    else if (records.at(-1)?.length) records.push([]);
+  }
+  return records.filter((r) => r.length);
+}
+
+/** The worktree of the repo `cwd` is in whose checked-out branch is `branch`, or null when no
+ * worktree has it checked out. @param {string} cwd @param {string} branch @returns {string | null} */
+export function worktreeOfBranch(cwd, branch) {
+  const rec = worktreeRecords(gitRunIn(cwd)).find((r) => r.includes(`branch refs/heads/${branch}`));
+  return rec?.[0]?.startsWith("worktree ") ? rec[0].slice("worktree ".length) : null;
 }
 
 /** The sibling worktree path of issue `num`: `<parent of main>/<basename of main>-<num>`.

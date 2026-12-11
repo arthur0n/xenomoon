@@ -245,6 +245,10 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
   issuekit pr <issue#>                   open PR branch→base; "Refs #N" body, never Closes
   issuekit pr update <PR#> [--rebase]    merge base into the PR branch SERVER-SIDE — re-fires
                                          checks, touches nothing local (stale-PR command)
+  issuekit pr update <PR#> --resolve     the PR conflicts: merge base into the PR branch LOCALLY,
+                                         in the worktree of its head branch; library indexes are
+                                         generated again, other conflicts are listed (resolve,
+                                         git add, run it again); commits the merge, pushes nothing
   issuekit pr merge <PR#> [--method m] [--when-green]
                                          merge (default squash) + delete head AT merge;
                                          --when-green gates first: OPEN + no conflicts +

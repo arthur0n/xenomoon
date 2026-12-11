@@ -75,20 +75,21 @@ The analyst shows it and ends after the approval. The orchestrator only starts t
 
 Run by the orchestrator (the main session), not by the analyst. The analyst has ended after the approval.
 
-- `[code]` One attack by Codex on the approved design, before any code, through the Codex tool: `kind: "adversarial-review"`, the design text in `design`, the number of the issue in `issue` (`design-attack.js:38-57`). Without `issue` the call is refused for every caller (`design-attack.js:40-44`), and for a sub-agent also before the tool starts (`session-permissions.js:242-250`).
+- `[code]` One attack by Codex on the approved design, before any code, through the Codex tool: `kind: "adversarial-review"`, the design text in `design`, the number of the issue in `issue` (`design-attack.js:39-59`). Without `issue` the call is refused for every caller (`design-attack.js:41-45`), and for a sub-agent also before the tool starts (`session-permissions.js:242-250`).
 - `[judgment]` The orchestrator fills `businessRules` with the `Business rules:` line of the issue's contract, or with the rules in the project's documentation. No rules found → it leaves the field out.
 - `[code]` No `businessRules` → the prompt says none were given and Codex still marks every finding (`codex-prompts.js:109-114`). The field counts in the 64 KB limit with `design` and `focus` and is refused without `design` (`codex-tool.refusals.js:15-24,62-68`).
 - `[code]` With rules, the prompt tells Codex: do not reopen them, do not add new ones in the tech design, say it as a question when one seems missing, and attack the tech design first (`codex-prompts.js:88-90`).
 - `[code]` Codex marks each finding heading `[business]` or `[tech]` (`codex-prompts.js:69-70`). The tool saves the mark as the finding's kind; a heading with no mark is `tech` (`design-findings.js:109-111`).
-- `[code]` For a Design with exactly one slice, the Codex tool adds one fixed sentence to the attack's instructions: this is a small change, attack it as fully as any other, judge each finding by what the change needs, do not propose a bigger scope (`codex-prompts.js:157-161`).
+- `[code]` For a Design with exactly one slice, the Codex tool adds one fixed sentence to the attack's instructions: this is a small change, attack it as fully as any other, judge each finding by what the change needs, do not propose a bigger scope (`codex-prompts.js:175-179`).
+- `[code]` When the issue is a slice of an epic, the attack's instructions list the epic's other slices and their state, and carry the `projectSize` line when it is set (`review.md`, #155).
 - `[code]` The rubric, the effort and the one attack are the same for every size. The orchestrator does not write that sentence; the tool does.
-- `[code]` The tool refuses before it runs when the issue is not at Design, has no approved Design or was already attacked; that refusal names its reason and starts nothing (`design-attack.js:81-95`). Every run that started and saved nothing says "design attack NOT saved for #N", why, and how to run it again (`design-attack.js:154-173,203-206`). This covers Codex off, the wrong folder, a crash, no result, a degraded run, a text the tool cannot read and a Design changed while Codex ran.
+- `[code]` The tool refuses before it runs when the issue is not at Design, has no approved Design or was already attacked; that refusal names its reason and starts nothing (`design-attack.js:83-97`). Every run that started and saved nothing says "design attack NOT saved for #N", why, and how to run it again (`design-attack.js:156-175,205-208`). This covers Codex off, the wrong folder, a crash, no result, a degraded run, a text the tool cannot read and a Design changed while Codex ran.
 - `[judgment]` A degraded result is not evidence: report it, do not use it.
 - `[judgment]` One Codex run per Design. Codex does not answer a drop.
 
 ## Keep or drop
 
-- `[code]` The reply after the saved attack lists the finding ids per side (`tech: F1, F3 · business: F2`) and one dispatch line per side that has findings (`design-attack.js:127-143`): tech → `senior-analyst`, business → `product-owner`.
+- `[code]` The reply after the saved attack lists the finding ids per side (`tech: F1, F3 · business: F2`) and one dispatch line per side that has findings (`design-attack.js:129-145`): tech → `senior-analyst`, business → `product-owner`.
 - `[judgment]` The orchestrator starts both dispatches at the same time and only forwards. The tool names the dispatches; it cannot start them. Each dispatch carries the issue number, the ids of that side and the full Codex text (the reply names the parked file).
 - `[code]` Each agent keeps or drops each of its findings with `mcp__ui__design`, `op: "drop"`, `issue`, `id`, `why` (`design-tool.js:523-531`). Keeping is not a call: a finding not dropped is kept.
 - `[code]` Who drops comes from the calling agent, never from an input. The product-owner drops only business findings, the senior-analyst only tech ones; a finding with no kind is tech (`design-drop.js:26,66-79`; `design-record.js:327-352`).

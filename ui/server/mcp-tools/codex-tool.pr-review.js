@@ -109,13 +109,14 @@ export function prReviewStart(kind, input, gh, cwd) {
 }
 
 /** The pr-review prompt: the audit rubric (ladder, output blocks, TOTAL line) restricted to the
- * PR's diff, then the fixed attack list. @param {PrPin} pin @returns {string} */
-export function prReviewPrompt(pin) {
+ * PR's diff, with the context (codex-prompts.js contextLines), then the fixed attack list.
+ * @param {PrPin} pin @param {Parameters<typeof auditPrompt>[1]} [ctx] @returns {string} */
+export function prReviewPrompt(pin, ctx) {
   const scope =
     `the pull request's diff, \`git diff ${pin.base}...${pin.head}\`, judged at the head ` +
     `commit ${pin.head}`;
   return [
-    auditPrompt({ only: scope }),
+    auditPrompt({ only: scope }, ctx),
     "",
     'Attack list. Answer every attack: a finding, or "tried, nothing".',
     ...PR_ATTACKS.map((a, i) => `${i + 1}. ${a}`),

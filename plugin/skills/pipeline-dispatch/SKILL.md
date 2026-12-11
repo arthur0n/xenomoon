@@ -67,7 +67,8 @@ which was reviewed).
 **Which kind** (verified in `ui/server/mcp-tools/codex-tool.js`):
 
 - **Review** → `kind:"audit"`, with the fixed numbered list of attacks from `review.md` (plus the
-  domain's usual suspects) as `focus`. It is the only kind that enumerates every finding.
+  domain's usual suspects) as `focus`, and `issue`: the issue number (the prompt then lists the
+  other slices of its epic, `review.md`). It is the only kind that enumerates every finding.
 - **The re-check after a fix** → `kind:"audit"` with `only`: the open findings, the fix and the
   callers of what it changed. `only` is a restrictive scope: nothing outside it is read or reported.
 - **The attack on the design** → you run it after the owner approved the design, with

@@ -26,6 +26,8 @@ import { checkCodex } from "../integrations/codex/codex-check.js";
 import { readFindingsTotal } from "../integrations/codex/design-findings.js";
 import { parseJSON } from "../../lib/json.js";
 import { attackEnd, attackStart, designAttackNote, notSavedLine } from "./design-attack.js";
+import { promptContext } from "./epic-neighbours.js";
+import { canonicalIssue } from "../features/tasks/flow-machine.js";
 import { auditPrompt, designPrompt, present } from "./codex-prompts.js";
 import { fieldRefusal } from "./codex-tool.refusals.js";
 import * as PR from "./codex-tool.pr-review.js";
@@ -331,8 +333,10 @@ function unavailable() {
  * @param {string} tree
  * @param {number} [slices] the approved Design's slice count (design mode only; 1 adds the
  *   one-slice note) @param {PR.PrPin | null} [pr] a pr-review's pin (its prompt)
+ * @param {import("./epic-neighbours.js").PromptContext} [ctx] the neighbours block and the
+ *   project size, carried by the task-verb prompts (#155)
  * @returns {string[]} */
-function companionArgs(mode, input, tree, slices, pr) {
+function companionArgs(mode, input, tree, slices, pr, ctx) {
   if (mode === "audit" || mode === "design" || mode === "pr-review")
     return [
       "task",
@@ -342,10 +346,10 @@ function companionArgs(mode, input, tree, slices, pr) {
       input.effort ?? DEFAULT_EFFORT,
       "--json",
       pr
-        ? PR.prReviewPrompt(pr)
+        ? PR.prReviewPrompt(pr, ctx)
         : mode === "design"
-          ? designPrompt(input, { slices })
-          : auditPrompt(input),
+          ? designPrompt(input, { slices, context: ctx })
+          : auditPrompt(input, ctx),
     ];
   const kind = mode;
   /** @type {string[]} */
@@ -407,6 +411,15 @@ function runPlan(kind, input) {
   return { mode, capMs: RUN_WALLCLOCK_MS, verb: "reviewing" };
 }
 
+/** What a task-verb prompt carries beside its issue (#155): the issue is the design attack's, the
+ * pr-review's, or an audit's optional `issue`. The native and adversarial reviews have no prompt.
+ * @param {string} mode @param {{ issue?: string | number }} input
+ * @param {import("./design-attack.js").AttackPin | null} pin @param {PR.PrPin | null} pr */
+function contextOf(mode, input, pin, pr) {
+  if (mode === "review" || mode === "adversarial-review") return undefined;
+  return promptContext(pin?.key ?? pr?.issue ?? canonicalIssue(input.issue));
+}
+
 /** The tool input schema — module level so the factory stays under the function cap. */
 const CODEX_SCHEMA = {
   kind: z
@@ -465,7 +478,7 @@ const CODEX_SCHEMA = {
     .union([z.number(), z.string()])
     .optional()
     .describe(
-      "design attack: the issue whose approved Design is attacked; the findings are saved on it for the owner's findings screen. pr-review: the issue the pull request carries; a P0/P1 sends it back to Fix",
+      "design attack: the issue whose approved Design is attacked; the findings are saved on it for the owner's findings screen. pr-review: the issue the pull request carries; a P0/P1 sends it back to Fix. audit (optional): the issue the audited code is for. In all three, when the issue is a slice of an epic, the prompt lists the epic's other slices and their state",
     ),
 };
 
@@ -509,16 +522,14 @@ async function runPinned(kind, input, pin, send, gh) {
   const pr = PR.prReviewStart(kind, input, gh, tree.dir);
   if (typeof pr === "string") return { text: pr, reason: "the pull request cannot be read" };
   const runId = `codex-${Date.now()}`;
+  const ctx = contextOf(mode, input, pin, pr);
   relay(send, "start", `${mode}${input.base ? ` vs ${input.base}` : ""}`, runId);
 
   /** @type {{ code: number, stdout: string, stderr: string }} */
   let run;
   try {
-    run = await runCompanion(companionArgs(mode, input, tree.dir, pin?.slices, pr), send, runId, {
-      cwd: tree.dir,
-      capMs,
-      verb,
-    });
+    const args = companionArgs(mode, input, tree.dir, pin?.slices, pr, ctx);
+    run = await runCompanion(args, send, runId, { cwd: tree.dir, capMs, verb });
   } catch (err) {
     readiness = null;
     const msg = err instanceof Error ? err.message : String(err);
@@ -625,7 +636,7 @@ export function makeCodexTool(send, deps = {}) {
       const pin =
         fieldRefusal(kind, input) ??
         PR.prRefusal(kind, input) ??
-        (kind === "pr-review" ? null : attackStart(input));
+        (kind === "pr-review" || kind === "audit" ? null : attackStart(input));
       if (typeof pin === "string") return ok(pin);
       try {
         const out = await runReview(kind, input, pin, send, prDeps).catch(failedRun);

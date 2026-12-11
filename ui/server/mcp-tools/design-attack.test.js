@@ -185,7 +185,11 @@ test("before the run: an issue already attacked is refused with the count", asyn
 test("before the run: issue without design is refused", async () => {
   await assertRefused(
     { kind: "adversarial-review", issue: 84 },
-    /issue is read only by a design attack/,
+    new RegExp(
+      'issue is read only by a design attack \\(kind:"adversarial-review" with design\\), by ' +
+        'kind:"pr-review" and by kind:"audit"\\. Nothing was run\\. Call again with design, ' +
+        "with one of those kinds, or without issue\\.",
+    ),
   );
 });
 

@@ -8,7 +8,7 @@
 // the tool spawns one process and reads its stdout — so stubbing it covers the real path.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -449,4 +449,23 @@ test("calls without the new fields build exactly the argv they built before", as
   installRecorder({ status: "completed", rawOutput: "ok" });
   await run({ kind: "audit", focus: "the auth boundary", base: "main" }, makeSend().send);
   assert.equal(sha(String(recorded()[6])), AUDIT_FOCUS_BASE_SHA, "focus + base byte-identical");
+});
+
+// ── #155: an audit's optional issue ─────────────────────────────────────────────────────────
+test("#155 audit with issue runs, and its prompt lists the other slices of the issue's epic", async () => {
+  const epics = path.join(TMP, "design", "epics");
+  mkdirSync(epics, { recursive: true });
+  writeFileSync(
+    path.join(epics, "e.md"),
+    "# Epic: E\n\n## Slices\n\n- [ ] #5 This\n- [ ] #6 That\n",
+  );
+  try {
+    installRecorder({ status: "completed", rawOutput: "ok" });
+    await run({ kind: "audit", issue: 5 }, makeSend().send);
+    const prompt = recorded().at(-1) ?? "";
+    assert.ok(prompt.includes("## Other slices of the same epic\n"), prompt.slice(-500));
+    assert.match(prompt, /\n- #6 · That · unknown\n--- END CONTEXT [0-9a-f]{12} ---$/);
+  } finally {
+    rmSync(path.join(TMP, "design"), { recursive: true, force: true });
+  }
 });

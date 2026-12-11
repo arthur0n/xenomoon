@@ -1,15 +1,12 @@
 # Self-improvement — the forge-local command loop
 
-> **Divergence — this loop is NOT present in this fork.** The `/framework-audit`,
-> `/framework-feedback`, and `/framework-audit-fix` commands, the `.claude/framework-audits/` ledger,
-> `gen-ledger.js`, the `framework-nobrainer-fixer` agent, and `/apply-nobrainers` were dropped as
-> payload in the v0.2.1 sync (`f602297`); the forge-local `/harvest-sessions` add-on was retired with
-> them (it wrote to the absent ledger). The apparatus lives upstream in `xenomoon-forge` and reaches
-> this fork only via `/sync-upstream`. This doc describes that upstream loop; re-homing it is the
-> deferred divergence tracked in [`docs/fork/SEAMS.md`](../fork/SEAMS.md). Only
-> `/token-audit` (which writes its own live `.claude/token-audits/LEDGER.md`) runs locally today.
+> **Two parts of this loop are not in this repo:** the `framework-nobrainer-fixer` agent and the
+> `/apply-nobrainers` skill. The other commands (`/framework-audit`, `/framework-feedback`,
+> `/framework-audit-fix`, `/harvest-sessions`, `/token-audit`), `gen-ledger.js` and the
+> `.claude/framework-audits/` ledger run here. Where this doc names the two, read it as the intended
+> design, not a present capability.
 
-The **agent** self-improvement loop (`bug-triage`, the `researcher`, `godot-refactor` closing the
+The **agent** self-improvement loop (`debrief`, the `researcher` closing the
 friction→root-cause→skill-update loop) is the one `README.md` sells to users. This doc maps the other
 half: the **command** loop the framework maintainer runs _on the framework itself_ — a set of
 forge-local slash-commands + one agent, all coordinating through a **single shared ledger**.
@@ -17,7 +14,7 @@ forge-local slash-commands + one agent, all coordinating through a **single shar
 Everything here is **forge-local (not shipped)**: the commands live in `.claude/commands/`, the
 `framework-nobrainer-fixer` agent in `.claude/agents/`, the ledger in `.claude/framework-audits/`
 (`/apply-nobrainers` is a maintainer skill that drives that agent). None of it materializes into a
-game — it audits the plugin spine, not the game.
+project — it audits the plugin spine, not the project.
 
 ## The loop
 

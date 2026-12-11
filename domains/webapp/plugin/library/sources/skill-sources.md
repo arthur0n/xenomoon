@@ -16,7 +16,7 @@ Registry of VENDOR-OFFICIAL skill repos the researcher (research-skill-gap mode)
 Registry the **researcher** (`research-skill-gap` mode) reads first. **The model: when an
 agent struggles with a stack tool, that tool VENDOR's own skills repo is the authoritative
 direction** (e.g. trouble with Clerk → `clerk/skills`) — the same pattern as the prompter
-source on xenodot. Generic "skill collections" are NOT wanted here: methodology skills
+source this repo started with. Generic "skill collections" are NOT wanted here: methodology skills
 overlap what the framework already teaches, and bulk collections invite bloat.
 
 Nothing here is bundled — each source is downloaded at runtime to a per-user cache on first

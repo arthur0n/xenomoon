@@ -22,6 +22,7 @@ import {
   seedProjectLibrary,
   seedProjectSettings,
 } from "./prepare-project.js";
+import { ensureIgnores } from "../core/project-side.js";
 
 const PIM = /** @type {const} */ ({ way: "pr-into-main", main: "main", goLive: "ci" });
 
@@ -72,10 +73,12 @@ test("no block to write leaves the project unrecorded and prints nothing", () =>
 });
 
 /**
- * Seed CLAUDE.md through prepareProject from a synthetic pack template (step 1b).
- * @param {string} dir @param {string} template @returns {string} the written CLAUDE.md
+ * Run prepareProject on a project dir from a synthetic pack template (step 1b).
+ * @param {string} dir @param {string} template
+ * @param {Record<string, string>} [files] project files laid down first, by relative path
+ * @returns {string} the project dir
  */
-function seedFrom(dir, template) {
+function prepareAcme(dir, template, files = {}) {
   const frameworkDir = path.join(dir, "fw");
   const target = path.join(dir, "acme-api");
   mkdirSync(path.join(frameworkDir, "domains", "acme", "templates"), { recursive: true });
@@ -87,8 +90,17 @@ function seedFrom(dir, template) {
       engine: { projectFile: "package.json" },
     })
   );
+  for (const [rel, text] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(target, rel)), { recursive: true });
+    writeFileSync(path.join(target, rel), text);
+  }
   prepareProject({ target, domainName: "acme", DOMAIN, waysOfWorking: null, frameworkDir });
-  return readFileSync(path.join(target, "CLAUDE.md"), "utf8");
+  return target;
+}
+
+/** @param {string} dir @param {string} template @returns {string} the written CLAUDE.md */
+function seedFrom(dir, template) {
+  return readFileSync(path.join(prepareAcme(dir, template), "CLAUDE.md"), "utf8");
 }
 
 test("a {{WORKSPACE_NAME}} template is seeded with the project name", () => {
@@ -103,6 +115,53 @@ test("a {{PROJECT_NAME}} template keeps today's fill and leaves no name placehol
     const out = seedFrom(dir, "# {{PROJECT_NAME}}\n{{PROJECT_NAME}} / {{WORKSPACE_NAME}}\n");
     assert.equal(out, "# acme-api\nacme-api / acme-api\n");
     assert.doesNotMatch(out, /\{\{(PROJECT|WORKSPACE)_NAME\}\}/);
+  });
+});
+
+// #166: a project whose rules file is .claude/CLAUDE.md gets no root CLAUDE.md.
+test("a project with only .claude/CLAUDE.md gets no root file and keeps its own, and says so", () => {
+  withTmp((dir, logs) => {
+    const own = "# own rules\n{{keep}}\n";
+    const target = prepareAcme(dir, "# {{WORKSPACE_NAME}}\n", { ".claude/CLAUDE.md": own });
+    assert.equal(existsSync(path.join(target, "CLAUDE.md")), false);
+    assert.equal(readFileSync(path.join(target, ".claude", "CLAUDE.md"), "utf8"), own);
+    assert.ok(
+      logs.includes(
+        `new: ${target} already has its rules file at .claude/CLAUDE.md — kept it; no root CLAUDE.md written.`,
+      ),
+    );
+  });
+});
+
+test("a folder at .claude/CLAUDE.md is not a rules file: the root CLAUDE.md is seeded", () => {
+  withTmp((dir) => {
+    const target = prepareAcme(dir, "# {{WORKSPACE_NAME}}\n", { ".claude/CLAUDE.md/x": "" });
+    assert.equal(readFileSync(path.join(target, "CLAUDE.md"), "utf8"), "# acme-api\n");
+  });
+});
+
+test("a project with a root CLAUDE.md, or with both files, keeps each byte for byte", () => {
+  withTmp((dir, logs) => {
+    const target = prepareAcme(dir, "# {{WORKSPACE_NAME}}\n", {
+      "CLAUDE.md": "# root\n",
+      ".claude/CLAUDE.md": "# dot\n",
+    });
+    assert.equal(readFileSync(path.join(target, "CLAUDE.md"), "utf8"), "# root\n");
+    assert.equal(readFileSync(path.join(target, ".claude", "CLAUDE.md"), "utf8"), "# dot\n");
+    assert.ok(logs.some((l) => l.includes("already has a CLAUDE.md — leaving it untouched.")));
+    assert.equal(logs.filter((l) => l.includes("no root CLAUDE.md written")).length, 0);
+  });
+});
+
+test("this repo's own .gitignore already holds every rule the installer needs, plus the library", () => {
+  const own = path.resolve(import.meta.dirname, "..", "..", "..", ".gitignore");
+  withTmp((dir) => {
+    const copy = path.join(dir, ".gitignore");
+    writeFileSync(copy, readFileSync(own));
+    const before = readFileSync(copy, "utf8");
+    assert.equal(ensureIgnores(dir, false), 0);
+    assert.equal(readFileSync(copy, "utf8"), before);
+    assert.ok(before.split(/\r?\n/).includes(".claude/library/"));
   });
 });
 

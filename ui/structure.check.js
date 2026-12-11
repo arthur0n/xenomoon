@@ -1,7 +1,7 @@
 // Structure guard (bare node; in `npm run validate`, pre-commit and CI): ui/server/ holds only domain
 // folders; ui/app/ holds only APP_TOP and its code lives in ui/app/src/ (pages, features, components,
 // core; .jsx/.js only); no .jsx elsewhere under ui/, no symlink; the old hand-written page (ui/client/,
-// ui/index.html) never comes back, e.g. through an upstream sync. Each message says where a file goes.
+// ui/index.html) never comes back. Each message says where a file goes.
 //   node ui/structure.check.js        # exits 1 (and lists offenders) on any violation
 import { readdirSync } from "node:fs";
 import path from "node:path";

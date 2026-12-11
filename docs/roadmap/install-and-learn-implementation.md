@@ -54,8 +54,7 @@ library}` → optional PR) · PROJECT (project fact → project CLAUDE.md/.claud
   business-rules signal degrades to a no-op when a project lacks the heading — so it's the
   bonus layer, not the guarantee; `/onboard` adds the headings to projects missing them). NEW
   deterministic business-rules signal: verbatim lines from the project CLAUDE.md
-  `## Business rules`/`## Data model` blocks, opt-in via `opts.businessTerms`. Keep godot signals
-  (sync-upstream still needs them). Optional cheap classifier guard: promoteOne warns when a
+  `## Business rules`/`## Data model` blocks, opt-in via `opts.businessTerms`. Optional cheap classifier guard: promoteOne warns when a
   source smells spine-shaped — the three-path convention is otherwise prose + the human board
   gate (acknowledged honor-system).
 

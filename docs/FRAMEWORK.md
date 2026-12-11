@@ -15,11 +15,8 @@ of twelve steps (Screening, Direction, Triage, Contract, Design, Plan, Build, Re
 human living in the terminal**. The flow, its states and its checklists are in
 `plugin/docs/flow/README.md`.
 
-It is a domain-focused fork of `arthur0n/xenodot-forge` ("xenodot"). Godot is the
-upstream's product, NOT ours: we fetch only curated, domain-agnostic improvements
-(one-way; we never push to any `xenodot-forge` repo — a pre-push hook blocks it).
 Our brand is **XenomoonForge**: bronze/lunar identity, ringed-planet emblem, Moon-Gold
-palette. Never reintroduce upstream's green alien identity.
+palette. History: `docs/HISTORY.md`.
 
 ## Direction — read this before changing the install model
 
@@ -38,6 +35,13 @@ never work around it.
 ## Core model — trunk, clones, domains, two plugins
 
 - **This repo is the trunk.** It is never bound to a project directly.
+- **A project that is the framework itself** is a clone of this repo placed in the workspace's
+  `projects/` folder and added with `npm run install-project -- <clone> --domain=framework`
+  (`domains/framework/`). It is decision-only for now: issues are opened and the decision steps run
+  in the hub, the build is done in a terminal. The name guards add no blocked name for it
+  (`isFrameworkProject`, `ui/server/features/promotions/contamination.js`), and the installer
+  accepts `.claude/CLAUDE.md` as its rules file (`seedClaudeMd`, `ui/server/cli/prepare-project.js`).
+  The pack has no plugin folder: its sessions load the framework's `plugin/` alone.
 - **One framework copy holds many projects, of several domains** (the quick-start command names a
   new copy `framework`). A copy is a full framework checkout: its gitignored
   `.xenomoon.json` carries the `projects` map (name → dir, port, domain) and the worker config. Each
@@ -62,9 +66,6 @@ never work around it.
   plus its `orchestrator.md` routing and any domain-only command. One role, one definition,
   every domain. Promoting an agent into CORE is a defined process:
   `plugin/docs/process/promote-agent-to-core.md`.
-  _(History: the pack used to ship its own analyst/developer/reviewer/tester, which put the
-  framework's own purpose behind a pack choice and drifted into one role per tree. That is
-  what the promotion process is unwinding, one stage at a time.)_
 - **A bound install takes no commits on `main`.** Its git hooks refuse them. A session fixes a
   framework defect on a branch with `issuekit framework-fix`, which opens a pull request
   that cites a framework issue. The PR merges only through `issuekit pr merge`, which follows
@@ -85,8 +86,7 @@ never work around it.
   it wrote in a generated `plugin/.gitignore` (`ui/server/core/install-output.js`). So
   `git status` stays clean and no `git add` can publish one machine's install as framework
   content. Do not hand-edit that manifest; re-running the install regenerates it.
-- `domains/<name>/` — the domain packs, read in place by the sessions of their projects. Off the
-  upstream-sync surface.
+- `domains/<name>/` — the domain packs, read in place by the sessions of their projects.
 - `ui/server/` — Node server + CLI, by area: `core/` (+`core/http/`; `session.js` loads
   the framework plugin and the project's domain plugin, `config.js` reads the project's domain
   from its entry in `.xenomoon.json` through `project-domain.js`),
@@ -99,7 +99,7 @@ transcripts,skills,autonomous,pulse}/`, `mcp-tools/` (in-process `makeXTool` SDK
   `pages/`, `features/`, `components/` and `core/` (store, connection, reducer, state).
   `ui/lib/` — shared JSDoc typedefs.
 - `docs/` and `.claude/` — **forge-local only** (never referenced from `plugin/` or
-  `ui/server`). `docs/fork/` holds VISION, SEAMS, SYNC, ORCHESTRATOR, DOWNSTREAM;
+  `ui/server`). `docs/` holds VISION, ORCHESTRATOR, DOWNSTREAM, HISTORY;
   `docs/ROSTER.md` the agent roster doctrine.
 - These top-level directions are stable; don't expect them to move.
 
@@ -161,8 +161,6 @@ Forge-local (in `.claude/commands/`, run on the trunk by the human, never shippe
   recurring friction; append findings to the ledger.
 - **/token-audit → /token-audit-fix** — find agent/LLM turns that could be
   deterministic; apply and record the token delta.
-- **/sync-upstream** — human-gated one-way pull from xenodot (identity stays OURS,
-  engine payload dropped, rebrand codemod re-run).
   All loops are **human-gated**: they record findings; the human applies.
 
 ## Invariants (do not violate)
@@ -170,8 +168,8 @@ Forge-local (in `.claude/commands/`, run on the trunk by the human, never shippe
 1. Plain JS + JSDoc only — no `.ts`. `npm run validate` (tsc checkJs + eslint
    zero-warnings + prettier format check + structure + styles + skill-scope, then the tests and the onboarding check) must pass before commit.
 2. Prefix shell commands with `rtk` (hook-enforced).
-3. Never push to any `xenodot-forge` remote; publish only `git push xenomoon main`.
-4. Bronze identity everywhere; never upstream's green.
+3. Publish only `git push xenomoon main`.
+4. Bronze identity everywhere; no alien-green palette or emblem.
 5. No project-specific files in the framework; no framework files scattered in the
    project beyond `.xenomoon/` + project-owned `.claude/`.
 6. Roster discipline: an agent is specialized, or generic + skills — not both.
@@ -183,7 +181,7 @@ Forge-local (in `.claude/commands/`, run on the trunk by the human, never shippe
 
 1. Read this file. 2. `git log --oneline -15` for recent direction. 3. If the question
    is architectural: `graphify query "<question>"` when `graphify-out/` exists, else
-   `docs/fork/VISION.md` + `docs/fork/SEAMS.md`. 4. For roster/capability questions:
+   `docs/VISION.md`. 4. For roster/capability questions:
    `docs/ROSTER.md`, `plugin/docs/process/`. 5. In an install: the project's `CLAUDE.md`
    index + the project library (`docs/library/`, `.claude/library/`). Only after these, fall back to reading source.
 

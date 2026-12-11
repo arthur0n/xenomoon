@@ -13,8 +13,9 @@
 // proper-noun judgment past the denylist stays the audit's job. The res:// signals are upstream
 // (engine) heritage: inert for node projects, kept for the sync seam; res:// is checked for TOOLS
 // only, where a hardcoded resource genuinely breaks other installs' gates.
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseJSON } from "../../../lib/json.js";
 import { readLibrary } from "../library/library-io.js";
 import {
@@ -40,13 +41,6 @@ export const UNIVERSAL_RES = [
 // extension here, so a tool that takes its scene as a parameter is correctly seen as universal).
 const RES_REF = /res:\/\/[A-Za-z0-9_./-]+\.(?:tscn|tres|escn|glb|gltf)\b/g;
 
-// Historical fixed denylist — EMPTY now: the bound project's proper nouns are derived per
-// project by `denylistFor()` and passed in via `opts.denylist` (the always-on privacy FLOOR),
-// so the gate follows whatever project is bound instead of a stale hardcoded project. Kept as an
-// export for compatibility with upstream-synced callers.
-/** @type {string[]} */
-export const GAME_CODENAMES = [];
-
 /** Words too generic to be evidence of anything: a project named `api` would otherwise make
  * every guard reject the framework's own vocabulary. The ONE list every name guard uses (#86). */
 export const GENERIC_TERMS = new Set(["app", "web", "api", "site", "src", "main", "project"]);
@@ -62,24 +56,60 @@ export function isUsableTerm(term) {
  * `name` without its `@scope/`. Unfiltered (see isUsableTerm).
  * @param {string} projectDir @returns {string[]} */
 export function namesFor(projectDir) {
-  /** @type {string[]} */
-  const names = [path.basename(projectDir).toLowerCase()];
+  const pkgName = packageNameOf(projectDir);
+  return [path.basename(projectDir).toLowerCase(), ...(pkgName ? [pkgName] : [])];
+}
+
+/** A directory's package.json `name`, `@scope/` stripped and lowercased; null when the file is
+ * missing, unreadable or has no name.
+ * @param {string} dir @returns {string | null} */
+function packageNameOf(dir) {
+  return fullPackageNameOf(dir)?.replace(/^@[^/]+\//, "") ?? null;
+}
+
+/** A directory's full package.json `name` (scope kept), lowercased; null when the file is
+ * missing, unreadable or has no name.
+ * @param {string} dir @returns {string | null} */
+function fullPackageNameOf(dir) {
   try {
     const pkg = /** @type {{ name?: string }} */ (
-      parseJSON(readFileSync(path.join(projectDir, "package.json"), "utf8"))
+      parseJSON(readFileSync(path.join(dir, "package.json"), "utf8"))
     );
-    if (pkg.name) names.push(pkg.name.replace(/^@[^/]+\//, "").toLowerCase());
+    return typeof pkg.name === "string" && pkg.name ? pkg.name.toLowerCase() : null;
   } catch {
-    /* no package.json — the folder name still stands */
+    return null;
   }
-  return names;
+}
+
+/** The root of the framework checkout this code runs from (four levels above this folder). */
+const FRAMEWORK_ROOT = path.resolve(fileURLToPath(new URL(".", import.meta.url)), "../../../..");
+
+/** Files only a checkout of the framework holds, relative to its root: this module and the spine. */
+export const FRAMEWORK_MARKERS = [
+  path.relative(FRAMEWORK_ROOT, fileURLToPath(import.meta.url)),
+  path.join("ui", "orchestrator-spine.md"),
+];
+
+/** Whether a project directory is a clone of the framework itself (#166): its FULL package name
+ * equals the framework's own AND it holds FRAMEWORK_MARKERS at the same paths. A name alone is
+ * not enough: a client project can carry it by accident. Any doubt → false, so the names block.
+ * @param {string} projectDir @returns {boolean} */
+export function isFrameworkProject(projectDir) {
+  const own = fullPackageNameOf(FRAMEWORK_ROOT);
+  return (
+    own !== null &&
+    fullPackageNameOf(projectDir) === own &&
+    FRAMEWORK_MARKERS.every((m) => existsSync(path.join(projectDir, m)))
+  );
 }
 
 /** The bound project's own proper nouns — the deterministic privacy floor every scan gets:
- * namesFor(projectDir), deduplicated, kept by isUsableTerm. Callers may concat extra terms (e.g.
- * a `contamination.denylist` array from .xenomoon.json). Pure read, no config.js dependency.
+ * namesFor(projectDir), deduplicated, kept by isUsableTerm; none for a clone of the framework
+ * (isFrameworkProject). Callers may concat extra terms (e.g. a `contamination.denylist` array
+ * from .xenomoon.json). Pure read, no config.js dependency.
  * @param {string} projectDir @returns {string[]} lowercase terms, junk filtered */
 export function denylistFor(projectDir) {
+  if (isFrameworkProject(projectDir)) return [];
   return [...new Set(namesFor(projectDir))].filter(isUsableTerm);
 }
 
@@ -146,7 +176,7 @@ const OUR_MAPPING = /\bour\s+(?:game|stack|project|repo|codebase)\b/i;
  * @param {Contamination[]} hits */
 function scanProjectTerms(text, opts, hits) {
   const lower = text.toLowerCase();
-  for (const term of [...GAME_CODENAMES, ...(opts.denylist ?? [])])
+  for (const term of opts.denylist ?? [])
     if (lower.includes(term))
       hits.push({
         signal: "codename",

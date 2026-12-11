@@ -61,7 +61,7 @@ const rl = interactive
 const cwd = process.cwd();
 const OWN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
-console.log(`Xenomoon — domain-focused agent framework (fork of Xenodot Forge)
+console.log(`Xenomoon — domain-focused agent framework
 
 One framework copy serves every domain; a new one goes INSIDE the current directory
 (${cwd}).

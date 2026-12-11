@@ -9,9 +9,6 @@
 // lock as AUTHORITATIVE — an explicit override (env / framework config) that disagrees is
 // refused, never silently applied. Resolution when no lock exists: env XENOMOON_DOMAIN ->
 // framework .xenomoon.json "domain". If NEITHER is set, resolution THROWS (no fallback).
-//
-// This module is ADDITIVE (no upstream file owns it), so it never conflicts on an upstream
-// pull. The few spine files that consult it are listed in docs/fork/SEAMS.md.
 import { readFileSync, writeFileSync, existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

@@ -1,0 +1,25 @@
+{
+  "name": "framework",
+  "formerNames": [],
+  "label": "The framework itself",
+  "description": "Pack for a project that is a clone of this framework: a Node tool whose checks are its own gate. Decision-only for now: issues are opened and the decision steps run in the hub, and the owner builds in a terminal.",
+  "populated": false,
+  "engine": {
+    "name": "node",
+    "projectFile": "package.json"
+  },
+  "inventory": {
+    "scenes": [],
+    "scripts": [".js", ".jsx", ".md"],
+    "ignore": ["node_modules", ".git", "dist", "coverage"]
+  },
+  "materializeIntoProject": false,
+  "builders": ["developer"],
+  "plugin": "domains/framework/plugin",
+  "orchestrator": "domains/framework/orchestrator.md",
+  "commands": {
+    "validate": "npm run validate",
+    "lint": "npm run lint",
+    "test": "npm test"
+  }
+}

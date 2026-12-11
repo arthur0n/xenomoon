@@ -8,9 +8,9 @@
 ![Status: experimental](https://img.shields.io/badge/Status-experimental-orange.svg)
 ![Skills: 33](https://img.shields.io/badge/Skills-33-b08d57)
 ![Agents: 10](https://img.shields.io/badge/Agents-10-b08d57)
-![Domains: coghatch · expoapp · webapp](https://img.shields.io/badge/Domains-coghatch_·_expoapp_·_webapp-b08d57)
+![Domains: coghatch · expoapp · framework · webapp](https://img.shields.io/badge/Domains-coghatch_·_expoapp_·_framework_·_webapp-b08d57)
 
-> **Early, but real.** A domain-focused fork of [Xenodot Forge](https://github.com/arthur0n/xenodot-forge). Names and APIs still move; everything described below runs today.
+> **Early, but real.** Names and APIs still move; everything described below runs today.
 
 ## What this is
 
@@ -18,22 +18,21 @@ Xenomoon gives **one developer a full AI team**. An orchestrator and specialized
 
 It is built on the Claude Code SDK and it is **domain-neutral**: you install it beside a project, pick a domain pack, and it runs that flow for whatever you're building — and it **learns that project** as it goes.
 
-Godot stays the exclusive product of the upstream we forked from — it is **not** a domain here. We pull only curated, domain-agnostic improvements, so the engine payload never lands.
-
 ## How it's put together
 
 - **This repo is the trunk.** It is never bound to a project directly.
+- **To work on the framework through the hub,** clone this repo into the workspace's `projects/` folder and add the clone with `npm run install-project -- <clone> --domain=framework`. The project is decision-only for now: issues are opened and the decision steps run in the hub, the build is done in a terminal.
 - **One framework copy holds many projects, of several domains.** The `projects` map in its gitignored `.xenomoon.json` lists each one (name → folder, port, domain). The quick-start command names a new copy `framework`. The folder layout still to come is in `plugin/docs/process/direction.md`.
 - **A project's domain is the `domain` of its entry.** Nothing is copied from a pack into `plugin/`.
 - **A session loads two plugins, both read in place:** the framework's `plugin/` and the project's `domains/<name>/plugin/`. The routing is `ui/orchestrator-spine.md` plus `domains/<name>/orchestrator.md`.
 - **Your project stays pure.** The framework reads it in place; project-side state is confined to `<project>/.xenomoon/` plus project-owned capabilities in `<project>/.claude/`.
 
 ```
-xenomoon/                      ← the framework copy (fork/clone; your projects are added to it)
+xenomoon/                      ← the framework copy (clone; your projects are added to it)
 ├── plugin/                    ← the framework's plugin: loaded into EVERY session
 │   ├── skills/  agents/  hooks/                 (capabilities, safety gates)
 │   └── docs/process/          (direction.md · updates-routing.md · repo-boundary.md · promotion.md · project-github.md)
-├── domains/<name>/            ← domain packs (webapp, expoapp)
+├── domains/<name>/            ← domain packs (webapp, expoapp, framework)
 │   ├── domain.json  orchestrator.md
 │   └── plugin/                ← the pack's capabilities: loaded, in place, into the sessions of its projects
 ├── ui/                        ← the server + web app that runs sessions
@@ -141,12 +140,8 @@ identically without it; `doctor` reports it as a soft check.
 
 ## What's not here yet
 
-More domain packs beyond `webapp` / `expoapp`, OpenClaw/Hermes adapters, a package marketplace, and per-project knowledge isolation. We're targeting the open [agentskills.io](https://agentskills.io) `SKILL.md` / `SOUL.md` standard so a package authored once can run on Claude Code today and other runtimes later. The direction and the open seams are written down in [docs/fork/VISION.md](docs/fork/VISION.md) and [docs/fork/SEAMS.md](docs/fork/SEAMS.md).
-
-## Tracking upstream
-
-We follow [arthur0n/xenodot-forge](https://github.com/arthur0n/xenodot-forge) closely, but the flow is **one-way**: we **fetch** its improvements and **never push back** to any `xenodot-forge` repo (a `pre-push` hook hard-blocks that). Our xenomoon trunk is `main`, published **only** to the `xenomoon` remote (`arthur0n/xenomoon`); on each pull we take upstream's curated, domain-agnostic changes (never the engine payload) and re-apply the committed xenomoon rebrand (`scripts/rebrand.mjs`). The workflow is in [docs/fork/SYNC.md](docs/fork/SYNC.md).
+More domain packs beyond `webapp` / `expoapp`, OpenClaw/Hermes adapters, a package marketplace, and per-project knowledge isolation. We're targeting the open [agentskills.io](https://agentskills.io) `SKILL.md` / `SOUL.md` standard so a package authored once can run on Claude Code today and other runtimes later. The direction is written down in [docs/VISION.md](docs/VISION.md).
 
 ## License
 
-[MIT](LICENSE), inherited from upstream.
+[MIT](LICENSE).

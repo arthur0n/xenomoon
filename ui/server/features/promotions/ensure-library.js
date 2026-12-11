@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { addInstallOutput } from "../../core/install-output.js";
 
-/** The domain-agnostic record kinds (godot-era `addons`/`transcripts` are upstream-only). */
+/** The domain-agnostic record kinds. */
 export const LIBRARY_KINDS = ["findings", "verdicts", "tools"];
 
 /** Seed header for a kind index — the append step keeps it sorted under this line.

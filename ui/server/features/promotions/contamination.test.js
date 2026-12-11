@@ -2,10 +2,21 @@
 // not deprecated, in the internal and the client library, through one line derivation.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { businessTermsFor } from "./contamination.js";
+import { parseJSON } from "../../../lib/json.js";
+import {
+  businessTermsFor,
+  denylistFor,
+  FRAMEWORK_MARKERS,
+  isFrameworkProject,
+} from "./contamination.js";
+
+/** The framework checkout's own package name, read from its package.json, never hard-coded. */
+const FRAMEWORK_NAME = /** @type {{ name: string }} */ (
+  parseJSON(readFileSync(new URL("../../../../package.json", import.meta.url), "utf8"))
+).name;
 
 const FLAT = "every refund above the limit needs a second approver";
 const INTERNAL = "orders placed after the cutoff ship on the next working day";
@@ -76,5 +87,69 @@ test("a record's title and description go through the same derivation as its bod
       `---\ntitle: ${title}\ndescription: ${description}\n---\n# Refunds\n`,
     );
     assert.deepEqual(businessTermsFor(dir), [title, description]);
+  });
+});
+
+/** @param {string} dir @param {string} body the raw package.json text */
+function writePackage(dir, body) {
+  writeFileSync(path.join(dir, "package.json"), body);
+}
+
+/** Write the framework's marker files into `dir`, at their paths. @param {string} dir */
+function writeMarkers(dir) {
+  for (const m of FRAMEWORK_MARKERS) {
+    mkdirSync(path.dirname(path.join(dir, m)), { recursive: true });
+    writeFileSync(path.join(dir, m), "");
+  }
+}
+
+test("166: the framework's exact name plus its marker files is the framework, in any case", () => {
+  for (const name of [FRAMEWORK_NAME, FRAMEWORK_NAME.toUpperCase()])
+    withProject((dir) => {
+      writePackage(dir, JSON.stringify({ name }));
+      writeMarkers(dir);
+      assert.equal(isFrameworkProject(dir), true, name);
+    });
+});
+
+test("166: the framework's exact name without the marker files is not the framework", () => {
+  withProject((dir) => {
+    const shop = path.join(dir, "orchid-shop");
+    mkdirSync(shop);
+    writePackage(shop, JSON.stringify({ name: FRAMEWORK_NAME }));
+    assert.equal(isFrameworkProject(shop), false);
+    assert.deepEqual(denylistFor(shop), ["orchid-shop", FRAMEWORK_NAME.toLowerCase()]);
+  });
+});
+
+test("166: a scoped variant of the framework's name with the marker files is not the framework", () => {
+  withProject((dir) => {
+    writePackage(dir, JSON.stringify({ name: `@acme/${FRAMEWORK_NAME}` }));
+    writeMarkers(dir);
+    assert.equal(isFrameworkProject(dir), false);
+  });
+});
+
+test("166: another name, no package.json or an unparsable one is not the framework", () => {
+  withProject((dir) => {
+    assert.equal(isFrameworkProject(dir), false, "no package.json");
+    writePackage(dir, JSON.stringify({ name: "lumen-pkg" }));
+    assert.equal(isFrameworkProject(dir), false, "another name");
+    writePackage(dir, `{"name": "${FRAMEWORK_NAME}",`);
+    assert.equal(isFrameworkProject(dir), false, "unparsable");
+  });
+});
+
+test("166: denylistFor gives nothing for the framework clone and the names of an ordinary project", () => {
+  withProject((dir) => {
+    const clone = path.join(dir, "fw-copy");
+    const shop = path.join(dir, "orchid-shop");
+    mkdirSync(clone);
+    mkdirSync(shop);
+    writePackage(clone, JSON.stringify({ name: FRAMEWORK_NAME }));
+    writeMarkers(clone);
+    writePackage(shop, JSON.stringify({ name: "@acme/lumen-pkg" }));
+    assert.deepEqual(denylistFor(clone), []);
+    assert.deepEqual([...denylistFor(shop)].sort(), ["lumen-pkg", "orchid-shop"]);
   });
 });

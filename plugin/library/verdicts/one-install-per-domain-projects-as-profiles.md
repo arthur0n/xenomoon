@@ -17,7 +17,7 @@ Profiles already exist (ui/server/cli/start-profile.js, the `projects` map).
 
 ## Context
 
-Amends VISION.md:15, FRAMEWORK.md:26 and README.md:26 ("one install per project"); #65 carries the docs and the other-domain guard.
+Amends the "one install per project" statements in docs/VISION.md (item 1, "Per-project, deterministic install"), docs/FRAMEWORK.md and README.md; #65 carries the docs and the other-domain guard.
 Later, not now: one install for every domain with the pack loaded per process (#59 "Later").
 
 ## Rejected

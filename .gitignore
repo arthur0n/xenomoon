@@ -44,6 +44,13 @@ plugin/.xenomoon/
 # the same shape as <project>/.xenomoon/, machine-local, never framework content.
 /.xenomoon/
 
+# This repo added as a project of its own hub (`npm run install-project`): the installer requires
+# these exact lines (session state, Claude session records, the internal project library), so it
+# adds nothing to this file and the project's working files stay out of git.
+.xenomoon/
+.claude/projects/
+.claude/library/
+
 # Personal untracked hook extensions (sourced by .husky/post-commit when present).
 .husky/post-commit.local
 

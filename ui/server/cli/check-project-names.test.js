@@ -197,8 +197,21 @@ test("the hooks and the workflow actually call these modes", () => {
   const push = readFileSync(path.join(ROOT, ".husky", "pre-push"), "utf8");
   const ci = readFileSync(path.join(ROOT, ".github", "workflows", "pr-domain.yml"), "utf8");
   assert.match(pre, /check-project-names\.js --staged/);
-  assert.match(push, /check-project-names\.js --push/);
-  assert.ok(push.indexOf("xenodot-forge") < push.indexOf("--push"), "xenodot block stays first");
+  const copy = push.indexOf('pushed_refs="$(cat)"');
+  const order = [
+    copy,
+    push.indexOf("install-main-guard.js --push || exit 1"),
+    push.indexOf('check-commit-identity.sh --push "$remote_name" || exit 1'),
+    push.indexOf("check-project-names.js --push || exit 1"),
+  ];
+  assert.ok(
+    copy >= 0 && order.every((at, i) => i === 0 || at > (order[i - 1] ?? -1)),
+    "3 gates, in order, after the stdin copy",
+  );
+  assert.ok(
+    !push.slice(0, copy).includes("exit"),
+    "nothing refuses a remote before the stdin copy",
+  );
   assert.match(ci, /check:contamination -- --require-terms/);
   assert.match(ci, /check:project-names -- --require-terms/);
   assert.match(ci, /XENOMOON_DENYLIST_TERMS: \$\{\{ secrets\.XENOMOON_DENYLIST_TERMS \}\}/);

@@ -14,6 +14,7 @@ import {
   cpSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -83,7 +84,8 @@ function projectNameOf(target) {
  * Step 1b: seed a CLAUDE.md "project facts" template the orchestrator + agents treat as
  * authoritative — the active domain's own template if the pack ships one, else the CORE neutral
  * baseline. Written ONLY when the project has none: an existing CLAUDE.md (yours, or one a starter
- * shipped) is never overwritten. For a workspace parent (`.xenomoon/workspace.json`) the template's
+ * shipped) is never overwritten, and a project whose rules file is `.claude/CLAUDE.md` (Claude Code
+ * loads it as project memory too) gets no root one. For a workspace parent (`.xenomoon/workspace.json`) the template's
  * fixed lines get one line per repo linking that repo's own CLAUDE.md (#151). This is the
  * project's OWN committed doc, not framework working-state — so it is intentionally NOT gitignored.
  * @param {string} target @param {string} domainName @param {string} frameworkDir
@@ -97,6 +99,13 @@ function seedClaudeMd(target, domainName, frameworkDir) {
       ws
         ? `new: ${target} already has a CLAUDE.md — kept it; the onboarding will propose the workspace change.`
         : `new: ${target} already has a CLAUDE.md — leaving it untouched.`,
+    );
+    return;
+  }
+  // Only a regular file is a rules file: a folder at that path is not, and the root one is seeded.
+  if (statSync(path.join(target, ".claude", "CLAUDE.md"), { throwIfNoEntry: false })?.isFile()) {
+    console.log(
+      `new: ${target} already has its rules file at .claude/CLAUDE.md — kept it; no root CLAUDE.md written.`,
     );
     return;
   }

@@ -16,6 +16,7 @@ import { salvageProfiles } from "./profiles.js";
 import {
   denylistFor,
   businessTermsFor,
+  isFrameworkProject,
   isUsableTerm,
   namesFor,
 } from "../features/promotions/contamination.js";
@@ -54,6 +55,16 @@ export function installTerms(installDir, deps = {}) {
   };
 }
 
+/** The lowercased profile names (`projects` map keys) of ONE install, except the alias of an entry
+ * whose dir is a clone of the framework itself (isFrameworkProject, #166).
+ * @param {string} installDir @param {{ readFile?: (file: string) => string }} deps
+ * @returns {string[]} */
+function aliasesOf(installDir, deps) {
+  return (salvageProfiles(installDir, deps)?.entries ?? [])
+    .filter((e) => e.dir === null || !isFrameworkProject(e.dir))
+    .map((e) => e.name.toLowerCase());
+}
+
 /** Project terms from every project of every install this machine has registered, plus an
  * explicitly bound one. Each registry KEY is an install; its `.xenomoon.json` lists the projects
  * (installProjectDirs). A registry VALUE that is a string (an install registered before the map
@@ -73,12 +84,12 @@ export function knownProjectTerms({ installs = {}, boundProjectDir = "", readFil
   const aliases = [];
   for (const [install, value] of Object.entries(installs)) {
     for (const d of installProjectDirs(install, deps)) dirs.add(d);
-    for (const e of salvageProfiles(install, deps)?.entries ?? [])
-      aliases.push(e.name.toLowerCase());
+    aliases.push(...aliasesOf(install, deps));
     if (typeof value === "string" && value) dirs.add(value);
   }
   if (boundProjectDir) dirs.add(boundProjectDir);
-  return [...new Set([...[...dirs].flatMap(namesFor), ...aliases])].filter(isUsableTerm).sort();
+  const projectDirs = [...dirs].filter((d) => !isFrameworkProject(d));
+  return [...new Set([...projectDirs.flatMap(namesFor), ...aliases])].filter(isUsableTerm).sort();
 }
 
 /** The registry's install→project map, read straight from disk. Empty when absent, so CI —

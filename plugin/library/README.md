@@ -8,8 +8,7 @@ past decisions. Hot knowledge (always- or trigger-loaded) lives in the orchestra
 This is the framework's library. CORE ships only what is domain-agnostic — today that is this
 `README.md` and `sources/framework-sources.md`; the authoritative list is
 `git ls-files plugin/library`, never a remembered set. Everything else here arrived from a domain
-pack's install or a promotion. The upstream's domain-specific research records are stripped (we pull
-only curated, domain-agnostic updates). This directory is where
+pack's install or a promotion. Domain-specific research records do not belong in CORE. This directory is where
 `$XENOMOON_LIBRARY` points (`<framework>/plugin/library/` — the one capability tree); real,
 per-project research is drafted project-local under `<project>/.claude/library/` as the orchestrator
 learns the project, and broadly-useful findings promote up here alongside the capability.

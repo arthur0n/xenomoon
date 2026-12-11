@@ -144,7 +144,7 @@ UI use the same local Codex.)
 - `npm run codex:check` is the fast verdict: CLI on PATH? `codex login status` OK? plugin
   vendored? default model routable? It prints exactly what's missing.
 - **`⚠ vendored companion no longer advertises: …`** from `npm run codex:check` — the vendored
-  plugin drifted: an upstream sync changed the companion verbs the `mcp__ui__codex` tool maps its
+  plugin drifted: the companion changed the verbs the `mcp__ui__codex` tool maps its
   kinds onto (`review`, `adversarial-review`, `task`). Warn-only (parsed from help text), but
   paid calls may start failing — re-run `npm run codex:setup` or pin a known tag with
   `--ref=<tag>`.

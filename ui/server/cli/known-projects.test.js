@@ -2,9 +2,10 @@
 // catch a real leak and narrow enough that the framework's own vocabulary survives.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { parseJSON } from "../../lib/json.js";
 import {
   knownProjectTerms,
   namesFor,
@@ -12,7 +13,11 @@ import {
   installProjectDirs,
   installTerms,
 } from "./known-projects.js";
-import { GENERIC_TERMS, denylistFor } from "../features/promotions/contamination.js";
+import {
+  FRAMEWORK_MARKERS,
+  GENERIC_TERMS,
+  denylistFor,
+} from "../features/promotions/contamination.js";
 
 const SEVEN = ["api", "app", "main", "project", "site", "src", "web"];
 
@@ -297,4 +302,64 @@ test("86: a profile alias follows the same rule as a folder name", () => {
     "abc",
     "staging",
   ]);
+});
+
+/** An install of two projects, written to disk: a clone of the framework (folder `fw-copy`, alias
+ * `framework`, package name read from the framework's own package.json, its marker files) and an
+ * ordinary project (folder `orchid-shop`, alias `zebrafish`, package `lumen-pkg`).
+ * @param {string} ws @param {{ markers?: boolean }} [opts] markers: false leaves them out */
+function frameworkInstall(ws, { markers = true } = {}) {
+  const own = /** @type {{ name: string }} */ (
+    parseJSON(readFileSync(new URL("../../../package.json", import.meta.url), "utf8"))
+  );
+  const clone = path.join(ws, "fw-copy");
+  const shop = path.join(ws, "orchid-shop");
+  mkdirSync(clone);
+  mkdirSync(shop);
+  writeFileSync(path.join(clone, "package.json"), JSON.stringify({ name: own.name }));
+  for (const m of markers ? FRAMEWORK_MARKERS : []) {
+    mkdirSync(path.dirname(path.join(clone, m)), { recursive: true });
+    writeFileSync(path.join(clone, m), "");
+  }
+  writeFileSync(path.join(shop, "package.json"), JSON.stringify({ name: "@acme/lumen-pkg" }));
+  const projects = { framework: { dir: clone }, zebrafish: { dir: shop } };
+  return { own: own.name, clone, shop, readFile: fakeInstalls({ [ws]: { projects } }) };
+}
+
+test("166: a framework clone adds none of its folder, package or alias; an ordinary project adds all three", () => {
+  inWorkspace((ws) => {
+    const { own, readFile } = frameworkInstall(ws);
+    const terms = knownProjectTerms({ installs: { [ws]: null }, readFile });
+    assert.deepEqual(terms, ["lumen-pkg", "orchid-shop", "zebrafish"]);
+    for (const name of ["fw-copy", "framework", own]) assert.ok(!terms.includes(name), name);
+  });
+});
+
+test("166: installTerms denylist holds the ordinary project's names only", () => {
+  inWorkspace((ws) => {
+    const { readFile } = frameworkInstall(ws);
+    assert.deepEqual([...installTerms(ws, { readFile }).denylist].sort(), [
+      "lumen-pkg",
+      "orchid-shop",
+    ]);
+  });
+});
+
+test("166: the framework's name without its marker files keeps the folder, package and alias", () => {
+  inWorkspace((ws) => {
+    const { own, readFile } = frameworkInstall(ws, { markers: false });
+    const terms = knownProjectTerms({ installs: { [ws]: null }, readFile });
+    for (const name of ["fw-copy", "framework", own.toLowerCase()])
+      assert.ok(terms.includes(name), name);
+  });
+});
+
+test("166: a framework clone as a registry string value or as the bound dir adds no term", () => {
+  inWorkspace((ws) => {
+    const { clone, shop } = frameworkInstall(ws);
+    const readFile = fakeInstalls({});
+    const installs = { "/gone/a": clone, "/gone/b": shop };
+    assert.deepEqual(knownProjectTerms({ installs, readFile }), ["lumen-pkg", "orchid-shop"]);
+    assert.deepEqual(knownProjectTerms({ boundProjectDir: clone, readFile }), []);
+  });
 });

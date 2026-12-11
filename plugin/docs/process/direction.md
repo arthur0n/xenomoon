@@ -42,6 +42,10 @@ redirect. That can happen in any web app, so it is a lesson of the web app domai
   "Promote now". The project keeps its copy until the merged lesson arrives with an update. A
   promoted lesson is public. Not built: changing a lesson already in the pack, a private home.
   See `plugin/docs/process/promotion.md`.
+- A project that is a clone of the framework repo uses the `framework` domain: the clone sits in the
+  workspace's `projects/` folder and is added with `npm run install-project -- <clone> --domain=framework`.
+  It is decision-only for now: issues are opened and the decision steps run in the hub, the build
+  is done in a terminal.
 - The research agent writes project records only. A record enters the domain library only through
   that approval.
 

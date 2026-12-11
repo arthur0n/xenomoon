@@ -32,8 +32,8 @@ out="$gamedir/graphify-out"
 # Edited path — skip generated/config/runtime noise + our own outputs (self-trigger guard).
 fp="$(printf '%s' "$payload" | jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' 2>/dev/null)"
 case "$fp" in
-  */graphify-out/* | */.xenomoon/* | */.claude/* | */.godot/* | */logs/*) exit 0 ;;
-  graphify-out/* | .xenomoon/* | .claude/* | .godot/* | logs/*) exit 0 ;;
+  */graphify-out/* | */.xenomoon/* | */.claude/* | */logs/*) exit 0 ;;
+  graphify-out/* | .xenomoon/* | .claude/* | logs/*) exit 0 ;;
 esac
 
 # Debounce: coalesce a burst of edits. Skip if a refresh started in the last 20s (stale lock

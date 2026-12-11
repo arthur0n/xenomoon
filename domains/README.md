@@ -6,11 +6,7 @@ today; Salesforce, etc. next) without forking the spine. A domain is **chosen pe
 `.xenomoon.json`. Nothing is copied into `plugin/` and no descriptor is baked: a session loads the
 framework's `plugin/` and `domains/<name>/plugin/` in place, and reads `domains/<name>/domain.json`
 and `orchestrator.md` through `ui/server/core/project-domain.js` and `config.js`. A pack's plugin
-name equals its folder name. This whole directory is **additive** —
-upstream owns nothing here, so it never causes a merge conflict on a sync.
-
-Godot is NOT a domain here. It stays the exclusive upstream product (`arthur0n/xenodot-forge`); this
-fork pulls only domain-agnostic improvements (curated), so the engine payload never lands.
+name equals its folder name.
 
 ## Picking the domain (per project)
 
@@ -71,6 +67,12 @@ them. See
   in the child repos through the core flow. The project is a workspace folder holding the repos and
   `.xenomoon/workspace.json` (its `engine.projectFile`); its `CLAUDE.md` carries the gate and proof
   commands. It ships a `stack-conventions` skill and uses the CORE `library-record-*` skills.
+
+- **`framework`** — a pack for a project that is a clone of this repo (a Node tool whose checks are
+  its own gate). Clone the repo into the workspace's `projects/` folder and add the clone with
+  `npm run install-project -- <clone> --domain=framework`; the dev checkout itself stays unbound.
+  Decision-only for now: issues are opened and the decision steps run in the hub, the build is
+  done in a terminal.
 
 Future native-toolchain domains (Swift, Kotlin) would be new packs (`iosapp`, `androidapp`) — created
 when a real project needs them, never as empty placeholders. An empty starter pack existed once

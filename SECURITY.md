@@ -5,7 +5,7 @@
 Please report vulnerabilities **privately** — do not open a public issue or PR
 that demonstrates an exploit.
 
-- Preferred: [GitHub private vulnerability reporting](https://github.com/arthur0n/xenodot-forge/security/advisories/new)
+- Preferred: [GitHub private vulnerability reporting](https://github.com/arthur0n/xenomoon/security/advisories/new)
 
 Include what you found, where (file/path), and how to reproduce it. This is a
 small, single-maintainer open-source project (a proof of concept) — there is no
@@ -16,8 +16,8 @@ Please allow a reasonable window for a fix before any public disclosure.
 
 - This repository — the framework spine (`ui/`, `.claude/`) and the shipped
   **xenomoon** plugin (`plugin/`).
-- **Out of scope:** your own Godot game. The framework only _reads_ an external
-  game project in place and never tracks it, so a game's secrets are the game
+- **Out of scope:** a project you bind. The framework only _reads_ an external
+  project in place and never tracks it, so a project's secrets are the project
   repo's responsibility, not this one's.
 
 ## Supported versions

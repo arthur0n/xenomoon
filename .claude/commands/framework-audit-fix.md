@@ -62,8 +62,7 @@ never deletes/overwrites beyond the recorded fix. Run it caveman.
      editing each skill's `agents:` tag, and set each new/renamed agent's frontmatter `skills:` to its
      core + domain set. ALSO (don't forget — this is where the blast radius bites): add the new
      name(s) to the `BUILDERS` alias in `ui/server/features/skills/skill-registry.js`; and rewrite the
-     genre/routing PROSE that named the old agent — sibling `description`s (godot-dev routing hints,
-     player/visuals cross-refs), lineage notes ("split off from …"), and `set-skill-tool` / hook
+     routing PROSE that named the old agent — sibling `description`s (routing hints, cross-refs), lineage notes ("split off from …"), and `set-skill-tool` / hook
      examples. `rtk npm run validate` (gen-skill-scope) catches the wiring; sweep the prose with the
      Grep tool.
    - **D2 (decontaminate skill):** rewrite the skill passage generically — strip it to the METHOD
@@ -121,8 +120,7 @@ never deletes/overwrites beyond the recorded fix. Run it caveman.
    - **D9 (harness simplification):** **strip** — apply the agreed removal/down-tier (edit the
      agent's `model:` / skill list, trim the scaffold, drop the dead gate step), then confirm the
      sample task + full verify still pass (a strip must not regress the gate). Deleting a WHOLE agent
-     bites two spots no gate guards: hand-fix FEATURES.md `## Agents (N)` count (validate skips
-     badges — a stale count ships silent) and correct any SIBLING ledger row that counts/names it
+     bites one spot no gate guards: correct any SIBLING ledger row that counts/names it
      (e.g. `13 sonnet + 2 haiku`). Or **harden** — draft the named check as a `check:*` script in
      `ui/server/cli/` wired into `npm run validate` (the fork's gate machinery). The canonical
      harden is NOT a bespoke checker that re-implements an existing analyzer — prefer escalating a
@@ -134,13 +132,10 @@ never deletes/overwrites beyond the recorded fix. Run it caveman.
      depend on another's skill. Fix the dependency direction: the generic core is the base both import;
      the payload shrinks to a thin filter/material/tuning delta. Confirm the second-domain read still
      holds (the generic half applies with the payload stripped) and full verify stays green. BLAST
-     RADIUS the split bites beyond the skill prose: (a) a runtime skill-scope carve-out may exist
-     PRECISELY for the inversion you're fixing (`STYLE_PIXEL_KEEP_ALWAYS` in
-     `ui/server/features/skills/skill-scope.js` + its `skill-scope.check.js` tests) — re-derive which
-     entries the always-kept neutral base now covers and prune/rewrite the comment; (b) new base skills
-     are new frontmatter entries — check `BUILDER_INDEX_CAP` before adding both to an at-cap builder,
-     else tag the base to a lighter agent and let the builder load it on-demand via the deltas'
-     `## Requirements` (the `godot-3d-pixelation` precedent). Unlike D3 this is NOT a rename: sweep only
+     RADIUS the split bites beyond the skill prose: new base skills are new frontmatter entries —
+     check `INDEX_SOFT_CAP` in `ui/server/cli/gen-skill-scope.js` before adding both to an at-cap agent,
+     else tag the base to a lighter agent and let the agent load it on-demand via the deltas'
+     `## Requirements`. Unlike D3 this is NOT a rename: sweep only
      refs to NEUTRAL content that MOVED to the base; leave valid domain-named refs intact.
    - **D12 (supply chain — bump a pinned dependency):** re-run `rtk npm run check:deps` FIRST; the
      ledger row records an age judged on the day it was written, and a version that was held then may

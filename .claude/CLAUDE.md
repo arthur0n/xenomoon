@@ -18,19 +18,14 @@ framework loads into every project session.
 - Prefix shell commands with `rtk` (a PreToolUse hook enforces it; see `.claude/settings.json`).
 - Plain JS + JSDoc only — no `.ts` files; `.jsx` only under `ui/app/`. Types are checked via tsconfig `checkJs`.
 - Node/CLI scripts live in `ui/server/` so eslint's node group + tsconfig type-check them.
-- Identity: keep the bronze "lunar" identity, never upstream's look: the ringed-planet
+- Identity: keep the bronze "lunar" identity: the ringed-planet
   emblem (mark/logo/favicon), the Lunar-Bronze / Moon-Gold palette in `ui/app/src/core/tokens.css` (the `--green`
-  token is Moon Gold, not green), and the brand word "XenomoonForge". Upstream's green alien-head
-  emblem and alien-green palette do not come back. When a sync touches `ui/app/src/core/tokens.css` or a stylesheet under `ui/app/src/`,
-  `ui/app/project.html`, `ui/app/index.html`, `ui/app/src/core/fonts.js`, or emblem/favicon assets, take upstream's behavior/structure only and resolve
-  every color/identity/branding hunk as OURS. Sync runbook: `docs/fork/SEAMS.md`.
-- Sync is one-way: fetch from upstream, publish only to our repo. This is a domain-focused fork of
-  the godot source `arthur0n/xenodot-forge` (the `upstream` and `origin` remotes). We only ever
-  fetch curated, domain-agnostic updates from it (via `/sync-upstream`) and never push to any
-  `xenodot-forge` repo; the committed `.husky/pre-push` hook blocks it, and nothing routes around it.
-  Our **sole publish target is the `xenomoon` remote** (`arthur0n/xenomoon`): publish with
+  token is Moon Gold, not green), and the brand word "XenomoonForge". A green alien-head
+  emblem or an alien-green palette is not used in `ui/app/src/`, `ui/app/project.html`, `ui/app/index.html`,
+  `ui/app/src/core/fonts.js` or the emblem/favicon assets.
+- Publish: our **sole publish target is the `xenomoon` remote** (`arthur0n/xenomoon`): publish with
   `git push xenomoon main`, which goes out as **arthur0n** (the repo owner; the repo-local
-  `.git/config` credential pin). See `docs/fork/SYNC.md`.
+  `.git/config` credential pin).
 
 ## Deploy to an install
 
@@ -50,7 +45,7 @@ framework loads into every project session.
   `tasks-mcp`, `autonomous-main-goal`), safety hooks, `handoff-summarizer`, and the researcher learning
   loop. Nothing is copied into it from a pack. A session loads it together with the project's domain
   plugin, `domains/<name>/plugin/`. Capabilities namespace as `xenomoon:<name>`.
-- `domains/<name>/` — the domain packs (`webapp`, `expoapp`). A **domain is chosen per project**: its
+- `domains/<name>/` — the domain packs (`webapp`, `expoapp`, `framework`). A **domain is chosen per project**: its
   name is the `domain` of the project's entry in `.xenomoon.json`, written by
   `npm run install-project -- <dir> --domain=<name>`.
   Each pack ships a `plugin/` (agents, skills), a `domain.json` descriptor and an `orchestrator.md`.
@@ -58,8 +53,8 @@ framework loads into every project session.
   framework's `plugin/` and `domains/<name>/plugin/`, read in place
   (`ui/server/core/session-plugins.js`). A pack's plugin name equals its folder name. `webapp` is a
   populated head-start (issue-driven triage → solution → implement pipeline); `expoapp` is a populated
-  React Native/Expo pack (one pack, both platforms). `domains/` stays off the upstream-sync
-  surface (see `docs/fork/SEAMS.md`).
+  React Native/Expo pack (one pack, both platforms); `framework` is for a project that is a clone of this repo
+  (decision-only for now: issues and decision steps run in the hub, the build is done in a terminal).
 - **Doc/command placement:** `plugin/docs/` + `plugin/commands/` SHIP with the plugin and may be
   referenced by capabilities/runtime code; `docs/` and `.claude/` are forge-local only — never
   reference them from `plugin/` or `ui/server`.
@@ -86,9 +81,7 @@ framework loads into every project session.
 - `ui/server/core/project-domain.js` gives a project its domain and its two plugin folders;
   `domain-resolver.js` (`loadDomain`/`availableDomains`/`resolveProjectTemplate`) reads
   `domains/<name>/`. Plugin folder paths are built only in `ui/server/core/plugin-dirs.js`
-  (`npm run check:plugin-paths` refuses any other). Godot is NOT a
-  domain here; it stays the exclusive upstream product, and we pull only curated, domain-agnostic
-  updates so the engine payload never lands.
+  (`npm run check:plugin-paths` refuses any other).
 - Layer borders: `ui/app` imports only `ui/app` + `ui/lib`, `ui/server` only `ui/server` + `ui/lib`, `ui/lib` only itself, and no source imports a test file; the one table (`LAYERS`, with the shrink-only `BORDER_DEBT`) is in `ui/server/cli/lint-layer-borders.js`, and eslint holds it (`xenomoon/layer-borders`).
 - Never put project-specific files in the framework; it points at an external project, reads it in
   place, and the project stays pure.

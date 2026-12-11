@@ -21,7 +21,6 @@
     "ledger": "node ui/server/cli/gen-ledger.js",
     "release": "node ui/server/cli/release-stage.js",
     "token-history": "node ui/server/cli/token-history.js",
-    "rebrand": "node scripts/rebrand.mjs",
     "check": "tsc --noEmit",
     "check:structure": "node ui/structure.check.js",
     "check:styles": "node ui/styles.check.js && node ui/style-tokens.check.js",

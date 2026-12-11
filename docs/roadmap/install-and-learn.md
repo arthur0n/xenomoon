@@ -16,8 +16,8 @@ webapp project) + **xm-probius** (the retired fork experiment that exposed the p
   `domains/webapp/` (skills, library records, conventions) in the LOCAL install. A second
   bound project benefits immediately — same checkout, same domain.
 - **Install = fork of `arthur0n/xenomoon`.** The fork gives the user: easy update
-  (`git pull upstream main`) and a PR path for their domain learnings. No fork, no
-  rebrand — a plain fork.
+  (`git pull upstream main`) and a PR path for their domain learnings. A plain fork,
+  with no rewrite step.
 - **The learning is a PROCESS the framework ships,** not a habit the user must have.
 
 ## 1 · Fork / PR contribution flow

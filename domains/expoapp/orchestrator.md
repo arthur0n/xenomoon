@@ -56,6 +56,13 @@ authoritative, never guess them.
   **Never merge or edit the tree while a UAT run is live on it** (hot-reload flakes the
   flows). Dispatch it per platform (default iOS; `android` for the emulator lane).
 
+## Owner waits
+
+- A wait on the owner is never written only in chat. It is a card (the ask tool) or a blocked report (the tasks tool). If a turn ends with a first line that starts with `QUESTION` or `BLOCKED`, or says "waits on you", while no card is open, no agent runs and no issue is reported blocked, the server sends you back once with: "The owner sees no card for this. Ask it with the ask tool, report the issue blocked with the tasks tool, or go on." If the same wait is still there at a later turn end, the hub shows "needs you" until the owner's next message or until a card opens.
+- An issue that only waits for another issue to land goes to Waiting issue #X, not to Waiting for the owner: `{op:"flow", issue:85, to:"waiting-issue", waitsFor:84}`. Nobody is asked and no card opens. It goes on by itself when #84 reaches Waiting for the proof or Done.
+- A move back to Design from any step after it drops the approved Design, its Codex attack and its slices. The tasks tool refuses it once without `confirmed: true`: tell the owner what it cancels, then call again with `confirmed: true`.
+- The rest is in `plugin/docs/flow/README.md`.
+
 ## The platform lanes (skills load into BUILDERS, not you)
 
 Skill names carry their platform prefix; platform-agnostic skills carry none. iOS:

@@ -158,7 +158,7 @@ function dropsRecord(before, after) {
 
 test("fix → design (redesign, round 3) drops the approval and the attack, keeps the counters", () => {
   const before = withRecord({ at: "fix", fix: FIX_LIMIT, triage: 1 });
-  const r = setFlow(listOf(before), { issue: 84, to: "design" }, T(9));
+  const r = setFlow(listOf(before), { issue: 84, to: "design", confirmed: true }, T(9));
   assert.equal(r.error, undefined);
   dropsRecord(before, r.list[0]?.flow);
   assert.equal(r.list[0]?.flow?.redesigned, true);
@@ -166,7 +166,7 @@ test("fix → design (redesign, round 3) drops the approval and the attack, keep
 
 test("waiting-owner entered from build → design drops the approval and the attack the same way", () => {
   const before = withRecord({ at: "waiting-owner", from: "build", fix: 2, triage: 1 });
-  const r = setFlow(listOf(before), { issue: 84, to: "design" }, T(9));
+  const r = setFlow(listOf(before), { issue: 84, to: "design", confirmed: true }, T(9));
   assert.equal(r.error, undefined);
   dropsRecord(before, r.list[0]?.flow);
 });
@@ -177,17 +177,30 @@ test("plan → waiting-owner → design (the owner's word) drops the approval an
   assert.equal(wait.error, undefined);
   assert.equal(wait.list[0]?.flow?.from, "plan");
   assert.deepEqual(wait.list[0]?.flow?.attack, before.attack, "waiting alone keeps the record");
-  const r = setFlow(wait.list, { issue: 84, to: "design" }, T(9));
+  const r = setFlow(wait.list, { issue: 84, to: "design", confirmed: true }, T(9));
   assert.equal(r.error, undefined);
   dropsRecord(before, r.list[0]?.flow);
 });
 
-test("plan → design directly stays refused, naming the allowed moves", () => {
-  const list = listOf(withRecord({ at: "plan" }));
+test("plan → design (#153): refused once with what it cancels, nothing written; with confirmed: true it drops the record", () => {
+  const before = withRecord({ at: "plan" });
+  const list = listOf(before);
   const r = setFlow(list, { issue: 84, to: "design" }, T(9));
-  assert.match(r.error ?? "", /refused/);
-  assert.match(r.error ?? "", /Allowed: build, waiting-owner/);
+  assert.equal(
+    r.error,
+    'op "flow" refused: the move Plan → Design for #84 cancels the approved Design, its Codex attack and its slices. Tell the owner what this cancels, then call again with `confirmed: true`.',
+  );
   assert.equal(r.list, list);
+  const ok = setFlow(list, { issue: 84, to: "design", confirmed: true }, T(9));
+  assert.equal(ok.error, undefined);
+  dropsRecord(before, ok.list[0]?.flow);
+});
+
+test("a move that drops nothing never needs confirmed (#153): build → waiting-owner and review → commit go through without it", () => {
+  for (const at of ["build", "review"]) {
+    const r = setFlow(listOf(withRecord({ at })), { issue: 84, to: at === "build" ? "waiting-owner" : "commit" }, T(9)); // prettier-ignore
+    assert.equal(r.error, undefined, at);
+  }
 });
 
 test("waiting-owner entered from design → design leaves the record untouched", () => {
@@ -226,7 +239,7 @@ test("a task without v: design → plan needs no record, and a return to design 
   ]) {
     const { v: _w, ...rec } = withRecord(over);
     assert.ok(rec.design && rec.attack, over.at);
-    const back = setFlow(listOf(rec), { issue: 84, to: "design" }, T(9));
+    const back = setFlow(listOf(rec), { issue: 84, to: "design", confirmed: true }, T(9));
     assert.equal(back.error, undefined, over.at);
     const flow = back.list[0]?.flow;
     assert.equal(flow?.at, "design");
@@ -318,7 +331,7 @@ test("the way back works: build → waiting-owner → design is accepted with no
   const wait = setFlow(placed.list, { issue: 84, to: "waiting-owner" }, T(1));
   assert.equal(wait.error, undefined);
   assert.equal(wait.list[0]?.flow?.at, "waiting-owner");
-  const back = setFlow(wait.list, { issue: 84, to: "design" }, T(2));
+  const back = setFlow(wait.list, { issue: 84, to: "design", confirmed: true }, T(2));
   assert.equal(back.error, undefined);
   assert.equal(back.list[0]?.flow?.at, "design");
 });

@@ -59,8 +59,7 @@ test("an agent question with the open wait card's title and issue is added as it
 
 test("a closed wait card takes no update that reopens it, agent and owner alike; board byte-identical", () => {
   const c = held();
-  assert.equal(store.applyTaskOp({ op: "update", id: c.id, answer: "build" }, NOW, OWNER).error, undefined); // prettier-ignore
-  assert.equal(store.applyTaskOp({ op: "flow", issue: 84, to: "build" }, NOW).error, undefined);
+  assert.equal(store.applyTaskOp({ op: "update", id: c.id, answer: "Go on at Build" }, NOW, OWNER).error, undefined); // prettier-ignore
   const before = raw();
   for (const origin of [{}, OWNER])
     for (const status of ["pending", "in_progress"]) {

@@ -57,11 +57,14 @@ const card = () => store.openWaitCard(board(), 84);
  * @param {string} id @param {string} text @param {boolean} [typed] */
 const ownerSays = (id, text, typed) =>
   store.applyTaskOp({ op: "update", id, answer: text, ...(typed ? { typed } : {}) }, NOW, OWNER);
-/** The owner's click on option "build" of the open card. */
-function answer() {
+/** The labels of the card of a wait from Build (#153: the pick is the move). */
+const GO_ON = "Go on at Build";
+const BACK = "Back to Design";
+/** The owner's click on option `label` of the open card (default: go on at Build). */
+function answer(label = GO_ON) {
   const c = card();
   assert.ok(c);
-  assert.equal(ownerSays(c.id, "build").error, undefined);
+  assert.equal(ownerSays(c.id, label).error, undefined);
 }
 
 test("store: entering Waiting for the owner opens a question card for the issue in the same write", () => {
@@ -76,7 +79,10 @@ test("store: entering Waiting for the owner opens a question card for the issue 
   assert.equal(c.issue, 84);
   assert.equal(c.wait, true);
   assert.match(c.title, /^#84 is waiting for the owner \(from Build\)/);
-  assert.deepEqual(c.options, ["build", "design"]);
+  assert.deepEqual(c.options, [
+    { label: GO_ON, meaning: "keeps every approval" },
+    { label: BACK, meaning: "cancels the approved Design, its Codex attack and its slices" },
+  ]);
   assert.deepEqual(state().wait, { card: c.id });
   assert.match(r.info ?? "", new RegExp(`Card ${c.id} is open for the owner`));
   assert.deepEqual(board(), JSON.parse(JSON.stringify(r.list)));
@@ -104,21 +110,37 @@ test("store: a move out of the wait without the owner's answer is refused, namin
   assert.equal(state().at, W);
 });
 
-test("store: the owner's click on an option closes the card and answers the wait in one write; the issue moves", () => {
+test("store: the owner's click on an option closes the card and makes that move in one write (#153: the pick is the move)", () => {
   seed({});
   flow(W);
   const c = /** @type {Task} */ (card());
-  const r = ownerSays(c.id, "build");
+  const r = ownerSays(c.id, GO_ON);
   assert.equal(r.error, undefined);
   assert.deepEqual(board(), JSON.parse(JSON.stringify(r.list)));
   const closed = board().find((t) => t.id === c.id);
   assert.equal(closed?.status, "done");
-  assert.equal(closed?.answer, "build");
-  assert.deepEqual(state().wait, { card: c.id, answered: true });
+  assert.equal(closed?.answer, GO_ON);
+  assert.match(closed?.note ?? "", /^The pick moved #84\. #84 is at Build/);
   assert.equal(store.openWaitCard(board(), 84), undefined);
-  assert.equal(flow("build").error, undefined);
   assert.equal(state().at, "build");
   assert.equal(state().wait, undefined);
+});
+
+test("store: the pick of a dropping option is the owner's confirmed move: Back to Design drops the approval and the attack", () => {
+  seed({
+    design: /** @type {any} */ ({ lines: {}, slices: [] }),
+    attack: /** @type {any} */ ({ findings: [] }),
+  });
+  flow(W);
+  const c = /** @type {Task} */ (card());
+  assert.equal(ownerSays(c.id, BACK).error, undefined);
+  assert.equal(state().at, "design");
+  assert.equal(state().design, undefined);
+  assert.equal(state().attack, undefined);
+  assert.match(
+    board().find((t) => t.id === c.id)?.note ?? "",
+    /^The pick moved #84\. #84 is at Design/,
+  );
 });
 
 test("store: the same answer cannot move the issue twice", () => {
@@ -127,36 +149,31 @@ test("store: the same answer cannot move the issue twice", () => {
   const first = /** @type {Task} */ (card());
   answer();
   const once = raw();
-  assert.match(ownerSays(first.id, "design").error ?? "", /is no longer open; nothing changed/);
+  assert.match(ownerSays(first.id, BACK).error ?? "", /is no longer open; nothing changed/);
   assert.equal(raw(), once);
-  flow("build");
+  assert.equal(state().at, "build");
   flow(W);
   const second = /** @type {Task} */ (card());
   assert.notEqual(second.id, first.id);
   const before = raw();
   assert.match(
-    ownerSays(first.id, "build").error ?? "",
+    ownerSays(first.id, GO_ON).error ?? "",
     new RegExp(`^answer refused: ${first.id} is the wait card of #84 and is no longer open`),
   );
   assert.match(flow("build").error ?? "", new RegExp(`on card ${second.id}\\.`));
   assert.equal(raw(), before);
 });
 
-test("store: build → waiting for the owner → design works once; the second loop is refused", () => {
+test("store: build → waiting for the owner → design works once; the second card has no Back to Design", () => {
   seed({});
   flow(W);
-  answer();
-  assert.equal(flow("design").error, undefined);
+  answer(BACK);
+  assert.equal(state().at, "design");
   assert.equal(state().reworked, true);
   flow("plan");
   flow("build");
   flow(W);
-  answer();
-  const before = raw();
-  const r = flow("design");
-  assert.match(r.error ?? "", /allowed once per issue, and #84 used it/);
-  assert.equal(raw(), before);
-  assert.equal(state().at, W);
+  assert.deepEqual(card()?.options, [{ label: GO_ON, meaning: "keeps every approval" }]);
 });
 
 test("store: a wait with no card (an older board) opens one on the refused move and names it", () => {
@@ -228,8 +245,7 @@ test("store: the owner's typed words on the wait card are kept, the card stays o
   assert.equal(card()?.id, c.id);
   assert.equal(state().wait?.answered, undefined);
   assert.match(flow("build").error ?? "", new RegExp(`on card ${c.id}\\.`));
-  assert.equal(ownerSays(c.id, "design").error, undefined);
-  assert.equal(flow("design").error, undefined);
+  assert.equal(ownerSays(c.id, BACK).error, undefined);
   assert.equal(state().at, "design");
 });
 
@@ -238,9 +254,8 @@ test("store: an agent answer on a closed wait card is refused too; the card keep
   flow(W);
   const c = /** @type {Task} */ (card());
   answer();
-  flow("build");
   const before = raw();
-  const r = store.applyTaskOp({ op: "update", id: c.id, answer: "design", _by: "main" }, NOW);
+  const r = store.applyTaskOp({ op: "update", id: c.id, answer: BACK, _by: "main" }, NOW);
   assert.match(r.error ?? "", new RegExp(`^op "update" refused: ${c.id} is the wait card of #84`));
   assert.equal(raw(), before);
   assert.equal(state().at, "build");
@@ -284,7 +299,7 @@ test("store: a closed wait card (the issue left the wait) is removed like any cl
   flow(W);
   const c = /** @type {Task} */ (card());
   answer();
-  assert.equal(flow("build").error, undefined);
+  assert.equal(state().at, "build");
   const r = store.applyTaskOp({ op: "remove", id: c.id }, NOW, OWNER);
   assert.equal(r.error, undefined);
   assert.equal(

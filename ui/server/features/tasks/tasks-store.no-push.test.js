@@ -165,7 +165,7 @@ test("a broken github block refuses op flow and op next with the reason; nothing
 
 // ---- Behaviour 1: no operation leaves an issue IN Publish while the flag is on ----
 
-const HOLDS = ["needs-information", "waiting-owner"];
+const HOLDS = ["needs-information", "waiting-owner", "waiting-issue"];
 /** How each source state is reached: real moves with the flag off, or a hand-written title
  * (the state a legacy board holds). Keys are `at`, or `at|from` for a state that holds one. */
 /** @type {Record<string, { moves?: string[], legacy?: string }>} */
@@ -176,9 +176,11 @@ const SOURCES = {
   "waiting-owner|": { legacy: "Waiting for the owner" },
   "needs-information|publish": { legacy: "Needs information (from Publish)" },
   "needs-information|": { legacy: "Needs information" },
+  "waiting-issue|publish": { legacy: "Waiting issue #2 (from Publish)" },
+  "waiting-issue|": { legacy: "Waiting issue #2" },
 };
 
-test("noAgentPush on: the states with a move into Publish are the six this suite drives", () => {
+test("noAgentPush on: the states with a move into Publish are the eight this suite drives", () => {
   const into = [];
   for (const at of FLOW_IDS)
     for (const from of HOLDS.includes(at) ? [undefined, "publish"] : [undefined]) {
@@ -203,21 +205,26 @@ function reach(issue, how) {
     });
     writeFileSync(tasksFile, JSON.stringify(list, null, 2) + "\n");
   }
-  if (how.legacy?.startsWith("Waiting") || how.moves?.at(-1) === "waiting-owner") answerWait(issue);
+  if (how.legacy?.startsWith("Waiting for") || how.moves?.at(-1) === "waiting-owner")
+    answerWait(issue);
   const found = board().find((x) => x.kind === "flow");
   assert.ok(found);
   return found;
 }
 
-/** The owner's answer on the issue's wait card (#112 R11c: the page's task_update, origin owner),
- * a click on its first option, so the issue may leave the wait.
+/** The issue's wait card answered, so the issue may leave the wait by op "flow". Since #153 the
+ * owner's pick makes the move itself; this suite drives the move into Publish, so the answered wait
+ * is written as a pick whose own move was refused leaves it (card done, `wait.answered`).
  * A legacy wait has no card yet: the first refused move opens it. @param {string} issue */
 function answerWait(issue) {
   if (!store.openWaitCard(board(), issue)) flow({ issue, to: "publish" });
   const card = store.openWaitCard(board(), issue);
   assert.ok(card, `#${issue} has a wait card`);
-  const pick = { op: "update", id: card.id, answer: /** @type {string} */ (card.options?.[0]) };
-  assert.equal(store.applyTaskOp(pick, "now", { by: "owner" }).error, undefined);
+  const list = board().map((x) => {
+    if (x.id === card.id) return { ...x, status: "done", answer: "picked" };
+    return x.kind === "flow" && x.flow ? { ...x, flow: { ...x.flow, wait: { card: card.id, answered: true } } } : x; // prettier-ignore
+  });
+  writeFileSync(tasksFile, JSON.stringify(list, null, 2) + "\n");
 }
 
 test("noAgentPush on: from each of those states, publish lands in Ready, not published with that state's record", () => {
@@ -471,4 +478,19 @@ test("noAgentPush off is exact: the reject path to Fix gives the same states, re
     }
     assert.deepEqual(got, first, name);
   }
+});
+
+test("noAgentPush on: a wait entered from Publish offers the hold's name, and the owner's pick lands there (#153)", () => {
+  OFF();
+  for (const to of ["review", "commit", "publish"]) flow({ issue: 180, to });
+  ON();
+  assert.equal(flow({ issue: 180, to: "waiting-owner" }).error, undefined);
+  const card = store.openWaitCard(board(), 180);
+  const labels = (card?.options ?? []).map((o) => (typeof o === "string" ? o : o.label));
+  assert.ok(labels.includes("Go on at Ready, not published"), labels.join(" | "));
+  assert.ok(!labels.includes("Go on at Publish"), labels.join(" | "));
+  const pick = { op: "update", id: card?.id, answer: "Go on at Ready, not published" };
+  const r = store.applyTaskOp(pick, t(9), { by: "owner" }, PUBLISHED);
+  assert.equal(r.error, undefined);
+  assert.equal(board().find((x) => x.kind === "flow")?.flow?.at, "ready-not-published");
 });

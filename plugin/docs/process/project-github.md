@@ -39,7 +39,7 @@ Pushes (`ui/lib/git-identity.js:489`):
 - With `noAgentPush`, every agent push is denied: `git push`, `git send-pack`, `git subtree push` and `git lfs push` (`ui/lib/remote-write.js:54`).
 - With `noAgentPush`, a `gh` call that writes to a pull request or a ref is denied too: `gh pr`, `gh release create`, `gh workflow run`, `gh repo sync`, `gh api` writes outside issue and label paths. A `gh` call the hook cannot read is denied. `gh issue` and `gh label` writes, such as comments and labels, stay allowed (`ui/lib/remote-write.js:139`, `ui/lib/git-identity.js:495`).
 - With `noAgentPush`, `issuekit` verbs that push, or open, merge or edit a pull request, refuse (`ui/server/cli/issuekit-remote.js:36`). `issuekit framework-fix submit` refuses before it commits (`ui/server/cli/issuekit-framework.js:438`). `issuekit push-check` still reads and prints the push for the owner to run (`ui/server/cli/issuekit-push.js:565`).
-- With `noAgentPush`, the flow does not enter Publish: the issue stays in "Ready, not published" (`ui/server/features/tasks/flow-task.js:321`). See `plugin/docs/flow/publish.md`.
+- With `noAgentPush`, the flow does not enter Publish: the issue stays in "Ready, not published" (`ui/server/features/tasks/flow-task.js:367`). See `plugin/docs/flow/publish.md`.
 
 Issues repo (`ui/lib/github-context.js`):
 

@@ -41,7 +41,7 @@ test("next: at Plan says may stop no and names Build, no stop", async () => {
   const { t } = makeTool();
   assert.match(
     head(await next(t, 84)),
-    /^#84 is at Plan .*May stop: no\. Next: build → Build, no stop\. .*Doc: plugin\/docs\/flow\/plan\.md\.$/,
+    /^#84 is at Plan .*May stop: no\. Next: build → Build, no stop; design → Design, stop, drops: the approved Design, its Codex attack and its slices\. .*Doc: plugin\/docs\/flow\/plan\.md\.$/,
   );
 });
 

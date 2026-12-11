@@ -32,7 +32,8 @@ export function textOf(r) {
  * @param {{ op: "add" | "update" | "remove" | "complete_open" | "objective" | "flow" | "next" | "pause" | "continue", title?: string,
  *   owner?: "agent" | "user", note?: string, id?: string,
  *   status?: "pending" | "in_progress" | "done", _by?: string, issue?: string | number,
- *   to?: (typeof import("../features/tasks/flow-machine.js").FLOW_IDS)[number], slice?: number }} input */
+ *   to?: (typeof import("../features/tasks/flow-machine.js").FLOW_IDS)[number], slice?: number,
+ *   waitsFor?: string | number, confirmed?: boolean }} input */
 export function args(input) {
   return {
     title: undefined,
@@ -47,6 +48,8 @@ export function args(input) {
     slice: undefined,
     red: undefined,
     tag: undefined,
+    waitsFor: undefined,
+    confirmed: undefined,
     ...input,
   };
 }

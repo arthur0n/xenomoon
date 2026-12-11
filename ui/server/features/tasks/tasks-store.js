@@ -21,6 +21,7 @@ import {
   markObjective,
   openFlowLine,
   openObjective,
+  releaseWaitersOf,
   setFlow,
 } from "./flow-task.js";
 import { issueStop, objectiveLines } from "./flow-objective.js";
@@ -131,6 +132,23 @@ function projectRules(op) {
   }
 }
 
+/** The rules of the moves of `issue`: the project's (projectRules) and the issue's How far stop
+ * (#151; none → null, the rules of today). @param {Task[]} list @param {string | number | undefined} issue
+ * @param {string} op @returns {{ rules: import("./flow-task.js").ProjectRules } | { error: string }} */
+function issueRules(list, issue, op) {
+  const read = projectRules(op);
+  if ("error" in read) return read;
+  return { rules: { ...read.rules, stop: issueStop(list, canonicalIssue(issue)) } };
+}
+
+/** issueRules for the wait card's labels (tasks-store.wait.js waitOptions): a settings file that
+ * cannot be read gives the rules of today; the move itself is then refused with the reason.
+ * @param {Task[]} list @returns {import("./tasks-store.wait.js").RulesOf} */
+const rulesOf = (list) => (issue) => {
+  const read = issueRules(list, issue, "flow");
+  return "rules" in read ? read.rules : {};
+};
+
 /** Who asked for a board mutation. `by: "owner"` is passed ONLY by the browser board handler
  * (session-client-messages.js): the owner's click is the one path allowed to remove an open
  * flow task. Every other caller passes nothing and is treated as not the owner.
@@ -225,7 +243,7 @@ function nextOp(list, issue, rules) {
  * waiting state IS written). `info` is op "flow"'s and op "next"'s status line. Every board mutation
  * path (tasks tool, browser task_update) goes through here, so the flow-task guard
  * lives here and nowhere else.
- * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, answer?: string, typed?: boolean, issue?: string | number, to?: string, slice?: number, red?: boolean, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string }> }} op
+ * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, answer?: string, typed?: boolean, issue?: string | number, to?: string, waitsFor?: string | number, confirmed?: boolean, slice?: number, red?: boolean, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string }> }} op
  * @param {string} now
  * @param {OpOrigin} [origin] default: not the owner
  * @param {import("./publish-check.js").PublishDeps} [publishDeps] the gh/git readers of the
@@ -251,11 +269,8 @@ export function applyTaskOp(op, now, origin = {}, publishDeps) {
   } else if (op.op === "update") {
     // The owner's answer on a wait card: recorded with the wait's end in one write (#112 R11c).
     // An answer on a preset question records only from a click on an option (#151 C5).
-    const preset = ownerWaitAnswer(list, op, origin) ?? presetAnswer(list, op);
-    if (preset) {
-      if (!preset.error) writeTasks(preset.list);
-      return preset;
-    }
+    const preset = ownerWaitAnswer(list, op, origin, rulesOf(list)) ?? presetAnswer(list, op);
+    if (preset) return afterAnswer(preset, op.id, now, publishDeps);
     list = list.map((t) => {
       if (t.id !== op.id) return t;
       return {
@@ -279,16 +294,51 @@ export function applyTaskOp(op, now, origin = {}, publishDeps) {
       };
     });
   } else if (op.op === "remove") {
-    list = removeTask(list, op.id);
+    const removed = removeTask(list, op.id);
+    writeTasks(removed.list);
+    return removed.lines.length
+      ? { list: removed.list, info: removed.lines.join("\n") }
+      : { list: removed.list };
   }
   writeTasks(list);
   return { list };
 }
 
+/** A recorded answer (ownerWaitAnswer, presetAnswer) written; a pick on a wait card then makes
+ * its move (pickMove). A refused answer writes nothing.
+ * @param {{ list: Task[], error?: string, info?: string, move?: { issue: string, to: string } }} res
+ * @param {string | undefined} card @param {string} now
+ * @param {import("./publish-check.js").PublishDeps} [publishDeps] @returns {{ list: Task[], error?: string, info?: string }} */
+function afterAnswer(res, card, now, publishDeps) {
+  if (res.error) return res;
+  writeTasks(res.list);
+  return res.move ? pickMove(res.list, card, res.move, now, publishDeps) : res;
+}
+
+/**
+ * The owner's pick on a wait card is the move (#153): op "flow" through the same path as the tool
+ * (flowOp), confirmed by the pick, by the owner. The answer is already written; the outcome, the
+ * status line or the refusal, is kept as the card's note, which the orchestrator's answer turn
+ * reads (session-client-messages.js answerTurn). A refused move is no error of the answer.
+ * @param {Task[]} list @param {string | undefined} card @param {{ issue: string, to: string }} pick
+ * @param {string} now @param {import("./publish-check.js").PublishDeps} [publishDeps]
+ * @returns {{ list: Task[], info?: string }} */
+function pickMove(list, card, pick, now, publishDeps) {
+  const op = { op: "flow", issue: pick.issue, to: pick.to, confirmed: true, _by: "owner" };
+  const res = flowOp(list, op, now, publishDeps);
+  const note = res.error
+    ? `The pick did not move #${pick.issue}: ${res.error}`
+    : `The pick moved #${pick.issue}. ${res.info ?? ""}`.trim();
+  const next = res.list.map((t) => (t.id === card ? { ...t, note: note.slice(0, 500) } : t));
+  writeTasks(next);
+  return { list: next, info: note };
+}
+
 /** The board, with a fresh card written for a wait whose card was lost (#112 R11e).
  * @param {string} now @returns {Task[]} */
 function readRepaired(now) {
-  const repaired = repairWaits(readTasks(), now);
+  const list = readTasks();
+  const repaired = repairWaits(list, now, rulesOf(list));
   if (repaired.cards.length) writeTasks(repaired.list);
   return repaired.list;
 }
@@ -299,12 +349,10 @@ function readRepaired(now) {
  * @param {import("./publish-check.js").PublishDeps} [publishDeps] see applyTaskOp
  * @returns {{ list: Task[], error?: string, info?: string }} */
 function flowOp(list, op, now, publishDeps) {
-  const read = projectRules(op.op);
+  const read = issueRules(list, op.issue, op.op);
   if ("error" in read) return { list, error: read.error };
-  // The issue's How far stop (#151); none → null, the rules of today.
   const rules = {
     ...read.rules,
-    stop: issueStop(list, canonicalIssue(op.issue)),
     syncHold: readSyncHold(PROJECT_DIR)?.file ?? null,
     paused: readPause(PROJECT_DIR)?.since ?? null,
   };
@@ -314,7 +362,7 @@ function flowOp(list, op, now, publishDeps) {
   // The owner's pause refuses a start or move before anything (a lost wait card) is written.
   const paused = pauseHoldRefusal(rules);
   if (paused) return { list, error: paused };
-  const held = waitHold(list, op, now);
+  const held = waitHold(list, op, now, rules);
   if (held?.write) writeTasks(held.list);
   if (held) return { list: held.list, error: held.error };
   const res = setFlow(list, op, now, {
@@ -328,7 +376,7 @@ function flowOp(list, op, now, publishDeps) {
       }),
   });
   // Entering Waiting for the owner (a move or a forced budget stop) opens its card in the same write.
-  const carded = withWaitCard(res.list, op.issue, now, op._by);
+  const carded = withWaitCard(res.list, op.issue, now, op._by, undefined, rules);
   if (carded.list !== list) writeTasks(carded.list);
   if (!carded.card) return res;
   const said = `Card ${carded.card} is open for the owner; the issue leaves the wait on the owner's answer there.`;
@@ -351,13 +399,17 @@ const publishCheckOf = (deps) => (issue) => {
 };
 
 /** The list without task `id`. Removing an OPEN flow task (only the owner can, flowGuard)
- * marks its issue "dropped" on the objective's tag, in the same write.
- * @param {Task[]} list @param {string | undefined} id @returns {Task[]} */
+ * marks its issue "dropped" on the objective's tag and releases the issues waiting for it
+ * (releaseWaitersOf, #153), in the same write; `lines` names each one released. A Done flow task
+ * released its waiters when it landed, so removing or pruning it releases nothing.
+ * @param {Task[]} list @param {string | undefined} id @returns {{ list: Task[], lines: string[] }} */
 function removeTask(list, id) {
   const target = list.find((t) => t.id === id);
   const rest = list.filter((t) => t.id !== id);
   const issue = target && isOpenFlow(target) ? flowIssueOf(target) : undefined;
-  return issue ? markObjective(rest, issue, "dropped") : rest;
+  return issue
+    ? releaseWaitersOf(markObjective(rest, issue, "dropped"), issue)
+    : { list: rest, lines: [] };
 }
 
 /**
@@ -445,7 +497,7 @@ function redSliceOp(op, n, rules, now, refuse) {
   const why = `${name[0]?.toUpperCase()}${name.slice(1)} failed its checks ${reds === 2 ? "twice" : `${reds} times`} in Build.`;
   const moved = setFlow(res.list, { issue: op.issue, to: "waiting-owner" }, now, rules);
   if (moved.error) return { list: res.list, error: `${head} ${moved.error}` };
-  const carded = withWaitCard(moved.list, op.issue, now, op._by, why);
+  const carded = withWaitCard(moved.list, op.issue, now, op._by, why, rules);
   writeTasks(carded.list);
   const said = carded.card ? `\nCard ${carded.card} is open for the owner: ${why}` : "";
   return { list: carded.list, info: `${head} ${why}\n${moved.info ?? ""}${said}` };

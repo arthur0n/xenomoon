@@ -222,27 +222,38 @@ test("flowNext: Design may stop; its doc is design.md", () => {
   assert.equal(n.done, false);
   assert.equal(n.doc, "plugin/docs/flow/design.md");
   assert.deepEqual(ids(n.forward), ["plan"]);
-  assert.deepEqual(ids(n.wayOut), ["waiting-owner"]);
+  assert.deepEqual(ids(n.wayOut), ["waiting-owner", "waiting-issue"]);
 });
 
-test("flowNext: Plan may not stop; one forward move, Build, which is no stop", () => {
+test("flowNext: Plan may not stop; forward to Build (no stop), and back to Design, which says what it drops (#153)", () => {
   const n = flowNext(st({ at: "plan", v: FLOW_VERSION }));
   assert.equal(n.mayStop, false);
-  assert.deepEqual(n.forward, [{ to: "build", name: "Build", lands: "build", stop: false }]);
+  assert.deepEqual(n.forward, [
+    { to: "build", name: "Build", lands: "build", stop: false },
+    {
+      to: "design",
+      name: "Design",
+      lands: "design",
+      stop: true,
+      drops: "the approved Design, its Codex attack and its slices",
+    },
+  ]);
   assert.deepEqual(n.wayOut, [
     { to: "waiting-owner", name: "Waiting for the owner", lands: "waiting-owner", stop: true },
+    { to: "waiting-issue", name: "Waiting issue", lands: "waiting-issue", stop: true },
   ]);
 });
 
 test("flowNext: Review goes forward to Fix, Commit and Ready, not committed", () => {
   const n = flowNext(st({ at: "review" }));
-  assert.deepEqual(ids(n.forward), ["fix", "commit", "ready-not-committed"]);
+  assert.deepEqual(ids(n.forward), ["fix", "commit", "ready-not-committed", "design"]);
   assert.deepEqual(
     n.forward.map((m) => [m.lands, m.stop, m.forced]),
     [
       ["fix", false, undefined],
       ["commit", false, undefined],
       ["ready-not-committed", true, undefined],
+      ["design", true, undefined],
     ],
   );
   assert.equal(n.doc, "plugin/docs/flow/review.md");
@@ -319,13 +330,14 @@ test("flowNext: Done is done, with no moves, no doc and no stop", () => {
   });
 });
 
-test("flowNext: mayStop matches the owner stops plus waiting-proof on every id; the input is not changed", () => {
+test("flowNext: mayStop matches the owner stops plus waiting-proof and waiting-issue on every id; the input is not changed", () => {
   for (const at of FLOW_IDS) {
     const s = st({ at, from: "build", fix: 3, v: FLOW_VERSION });
     const before = structuredClone(s);
     const n = flowNext(s);
     assert.deepEqual(s, before, at);
-    assert.equal(n.mayStop, OWNER_STOPS.includes(at) || at === "waiting-proof", at);
+    const stops = OWNER_STOPS.includes(at) || at === "waiting-proof" || at === "waiting-issue";
+    assert.equal(n.mayStop, stops, at);
     assert.deepEqual([...ids(n.forward), ...ids(n.wayOut)].sort(), allowedMoves(s).sort(), at);
   }
 });

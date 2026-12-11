@@ -59,6 +59,7 @@ import { readBuildId } from "./app-build.js";
  *   runningAgents: number,
  *   activitySeq: number,
  *   chat: import("./chat-window.js").ChatWindow,
+ *   textWait?: import("./turn-end.text-wait.js").TextWait,
  * }} LiveSession */
 /** What the pending writers need: the Map plus the activity stamp they bump (a LiveSession fits).
  * @typedef {{ pending: Pending, activitySeq: number }} PendingHolder */

@@ -9,14 +9,17 @@ import {
   OWNER_STOPS,
   STEP_IDS,
   TRIAGE_LIMIT,
+  WAITING_ISSUE,
   allowedMoves,
   canonicalIssue,
   fromLegacyTitle,
   move,
   start,
   title as flowTitle,
+  where as placeOf,
 } from "./flow-machine.js";
 import { designReady, slicesFinished } from "./design-record.js";
+import { dropsOf } from "./flow-machine.drops.js";
 import { clampOptions, isSetupPreset } from "../../../lib/question-preset.js";
 import { flowHoldRefusal } from "./flow-task.holds.js";
 import { landRefusal } from "./flow-task.library.js";
@@ -139,7 +142,8 @@ function moveText(m) {
   const stop = m.stop ? "stop" : "no stop";
   if (m.forced != null)
     return `${m.to} forced to ${DISPLAY_NAMES[lands] ?? lands}, ${stop} (${reason(m.forced)})`;
-  return `${m.to} → ${DISPLAY_NAMES[lands] ?? lands}, ${stop}`;
+  const drops = m.drops ? `, drops: ${m.drops}` : "";
+  return `${m.to} → ${DISPLAY_NAMES[lands] ?? lands}, ${stop}${drops}`;
 }
 
 /** What an issue at Commit or Ready, not published waits for when no agent may push. */
@@ -177,9 +181,7 @@ function holdNote(at, rules) {
 export function flowLine(s, placed, done, rules = {}) {
   const next = flowNext(s, s.issue, rules);
   if (done || next.done) return `#${s.issue} is Done; its flow task is closed.`;
-  const name = DISPLAY_NAMES[s.at] ?? s.at;
-  const from = s.from ? ` (from ${DISPLAY_NAMES[s.from] ?? s.from})` : "";
-  const where = placed ? `placed at ${name}` : `is at ${name}${from}`;
+  const where = placed ? `placed at ${DISPLAY_NAMES[s.at] ?? s.at}` : `is at ${placeOf(s)}`;
   const list = (/** @type {FlowNextMove[]} */ ms) => ms.map(moveText).join("; ") || "none";
   const doc = next.doc ? ` Doc: ${next.doc}.` : "";
   const owner = holdNote(s.at, rules);
@@ -308,11 +310,6 @@ const MOVE_CHECKS = Object.freeze({
   "build>review": slicesFinished,
 });
 
-/** Entering Design from a later step (Fix at round 3, Waiting for the owner entered from
- * Plan or Build): a new approval and a new attack must replace the old record. @param {FlowState} s */
-const redesigns = (s) =>
-  s.at === "fix" || (s.at === "waiting-owner" && (s.from === "build" || s.from === "plan"));
-
 /** Why the move `key` of `current` is refused by its check or the library rule (`missing`, null
  * when it is not), and what the Publish check saw land (#155).
  * @param {FlowState} current @param {string} key `from>to` @param {string} issue @param {FlowOpts} opts
@@ -330,9 +327,9 @@ function moveMissing(current, key, issue, opts) {
 }
 
 /**
- * The rules a flow adds to a move the machine accepted. Any flow: entering Design from a
- * later step drops the approval (`design`) and the attack (`attack`), so a new attack can
- * run (#123 Tech design 1, 7). A move that enters Commit or Publish lands as hold says,
+ * The rules a flow adds to a move the machine accepted. Any flow: a move that drops something
+ * (flow-machine.drops.js dropsOf: entering Design from a later step) deletes those fields, so a
+ * new approval and a new attack can run (#123 Tech design 1, 7). A move that enters Commit or Publish lands as hold says,
  * before any other check. Any flow: Publish → Waiting for the proof is refused until `opts.publishCheck`
  * is ready; with no `publishCheck` (flowNext, pure) that move is not checked here.
  * A v2 flow (`v === FLOW_VERSION`) only: a move in MOVE_CHECKS is refused until its check is
@@ -352,10 +349,10 @@ export function flowRules(current, res, issue, opts = {}) {
       error: `op "flow" refused: the move ${DISPLAY_NAMES[current.at] ?? current.at} → ${DISPLAY_NAMES[to] ?? to} is refused for #${issue}: ${missing}`,
     };
   const landed = withLanding(res, landing);
-  if (to !== "design" || !redesigns(current)) return landed;
+  const drop = dropsOf(current, to);
+  if (!drop) return landed;
   const state = { .../** @type {FlowState} */ (landed.state) };
-  delete state.design;
-  delete state.attack;
+  for (const field of drop.fields) delete state[field];
   return { ...landed, state };
 }
 
@@ -393,12 +390,19 @@ function hold(current, res, rules) {
   return held.state ? held : res;
 }
 
-/** The moves that leave the work for a waiting state instead of going forward. */
-const WAY_OUT = new Set(["waiting-owner", "needs-information"]);
+/** Where the move of `current` to `to` lands under `rules` (hold, the decision the move itself
+ * makes), or `to` when the machine refuses it; the wait card's options name it (#153).
+ * @param {FlowState} current @param {string} to @param {ProjectRules} rules @returns {string} */
+export const landingOf = (current, to, rules) =>
+  hold(current, move(current, to), rules).state?.at ?? to;
 
-/** Where the orchestrator may stop: an owner stop, or Waiting for the proof (a proof that
- * cannot run stays there, plugin/docs/flow/proof.md:23). @param {string} at */
-const isStop = (at) => OWNER_STOPS.includes(at) || at === "waiting-proof";
+/** The moves that leave the work for a waiting state instead of going forward. */
+const WAY_OUT = new Set(["waiting-owner", "needs-information", WAITING_ISSUE]);
+
+/** Where the orchestrator may stop: an owner stop, Waiting for the proof (a proof that
+ * cannot run stays there, plugin/docs/flow/proof.md:23), or Waiting issue (#153: the other
+ * issue's landing moves it on, nobody is asked). @param {string} at */
+const isStop = (at) => OWNER_STOPS.includes(at) || at === "waiting-proof" || at === WAITING_ISSUE;
 
 /** The step whose doc a waiting state reads, whatever its `from`: the proof and publish waits.
  * waiting-owner and needs-information read the doc of their `from`, itself resolved through
@@ -411,7 +415,8 @@ const WAIT_DOC = Object.freeze({
   "ready-not-published": "publish",
 });
 
-/** @typedef {{ to: string, name: string, lands?: string, stop?: boolean, forced?: string, refused?: string }} FlowNextMove */
+/** `drops`: what the move cancels (flow-machine.drops.js), when it drops something.
+ * @typedef {{ to: string, name: string, lands?: string, stop?: boolean, forced?: string, refused?: string, drops?: string }} FlowNextMove */
 
 /**
  * What the orchestrator reads about `state` before its next move, without making one: may
@@ -431,12 +436,14 @@ export function flowNext(state, issue = state.issue, rules = {}) {
         const name = DISPLAY_NAMES[to] ?? to;
         if (!res.state) return { to, name, refused: res.error };
         const lands = res.state.at;
+        const drop = dropsOf(state, to);
         return {
           to,
           name,
           lands,
           stop: isStop(lands),
           ...(res.error ? { forced: res.error } : {}),
+          ...(drop ? { drops: drop.text } : {}),
         };
       });
   // A wait entered from a waiting state (waiting-owner from proof-failed) reads that state's doc.
@@ -450,6 +457,76 @@ export function flowNext(state, issue = state.issue, rules = {}) {
     forward: moves.filter((m) => !WAY_OUT.has(m.to)),
     wayOut: moves.filter((m) => WAY_OUT.has(m.to)),
   };
+}
+
+/** `{op:"flow", issue:N, to:"waiting-issue", waitsFor:<issue>}` for issue `issue`. @param {string} issue */
+const waitCall = (issue) => `{op:"flow", issue:${issue}, to:"${WAITING_ISSUE}", waitsFor:<issue>}`;
+
+/** The readable flow state of task `t`, if any. @param {Task | undefined} t */
+const stateOf = (t) => (t ? (t.flow ?? fromLegacyTitle(t.title) ?? undefined) : undefined);
+
+/** Why the wait of an issue on issue `on` is refused, judged on the other issue's board state.
+ * @param {Task[]} list @param {string} issue @param {string} on @returns {string | undefined} */
+function waitTargetRefusal(list, issue, on) {
+  const head = `op "flow" refused: #${issue} cannot wait for #${on}:`;
+  const goOn = `Go on with #${issue} at its step.`;
+  const state = stateOf(findOpenFlow(list, on));
+  if (!state) {
+    const done = list.some((t) => t.kind === "flow" && flowIssueOf(t) === on && stateOf(t)?.at === DONE); // prettier-ignore
+    if (done) return `${head} #${on} is Done, so there is nothing to wait for. ${goOn}`;
+    return `${head} #${on} is not an open flow issue on this board, so nothing would end the wait. Start the flow of #${on} first ({op:"flow", issue:${on}}), or go on with #${issue}.`;
+  }
+  if (state.at === "waiting-proof")
+    return `${head} #${on} is at Waiting for the proof, its change is already out, so there is nothing to wait for. ${goOn}`;
+  if (state.at === WAITING_ISSUE)
+    return `${head} #${on} itself waits for ${state.waitsFor ? `#${state.waitsFor}` : "an issue"}, and a wait on a waiting issue is not allowed (no chain, no circle). Go on with #${issue} until #${on} goes on, then send the wait again.`;
+  return undefined;
+}
+
+/** Why op "flow"'s `waitsFor` is refused (#153), or undefined: it goes only with
+ * to:"waiting-issue", where it is required, names another issue, and that issue is an open flow
+ * issue that is not at Waiting for the proof and does not wait itself.
+ * @param {Task[]} list @param {string} issue @param {{ to?: string, waitsFor?: string | number }} op
+ * @returns {string | undefined} */
+export function waitIssueRefusal(list, issue, op) {
+  if (op.to !== WAITING_ISSUE)
+    return op.waitsFor == null
+      ? undefined
+      : `op "flow" refused: "waitsFor" goes only with to:"${WAITING_ISSUE}". Send the move without it, or ${waitCall(issue)}.`;
+  const on = canonicalIssue(op.waitsFor);
+  if (!on)
+    return `op "flow" refused: to:"${WAITING_ISSUE}" needs "waitsFor", the number of the issue #${issue} waits for. Send ${waitCall(issue)}.`;
+  if (on === issue)
+    return `op "flow" refused: #${issue} cannot wait for itself. Name in "waitsFor" the other issue it waits for.`;
+  return waitTargetRefusal(list, issue, on);
+}
+
+/**
+ * The release of #153: when `landed` is at Waiting for the proof or Done, every open flow task
+ * waiting for its issue (`waitsFor`) goes back to its `from` by the machine's own return move, so
+ * its counters, Design and attack stay as they are. A wait with no readable `from` stays.
+ * @param {Task[]} list @param {FlowState} landed
+ * @returns {{ list: Task[], lines: string[] }} `lines`: "#B goes on at <step>." per released issue */
+export function releaseWaiting(list, landed) {
+  if (landed.at !== "waiting-proof" && landed.at !== DONE) return { list, lines: [] };
+  return releaseWaitersOf(list, landed.issue);
+}
+
+/** Every open flow task waiting for issue `on` goes back to its `from` (releaseWaiting's move);
+ * also called when the flow task of `on` is removed from the board, so no wait outlives it.
+ * @param {Task[]} list @param {string} on @returns {{ list: Task[], lines: string[] }} */
+export function releaseWaitersOf(list, on) {
+  /** @type {string[]} */
+  const lines = [];
+  const next = list.map((t) => {
+    const f = isOpenFlow(t) ? t.flow : undefined;
+    if (f?.at !== WAITING_ISSUE || f.waitsFor !== on || !f.from) return t;
+    const back = move(f, f.from).state;
+    if (!back) return t;
+    lines.push(`#${f.issue} goes on at ${DISPLAY_NAMES[back.at] ?? back.at}.`);
+    return { ...t, flow: back, title: flowTitle(back) };
+  });
+  return lines.length ? { list: next, lines } : { list, lines };
 }
 
 /** The steps a new flow may not be placed at: they need an approved, attacked Design first. */
@@ -468,6 +545,40 @@ export function startRules(issue, to, rules = {}) {
   };
 }
 
+/** Why op "flow" may not start or move the issue at all: a hold (flowHoldRefusal) or a bad wait
+ * on another issue (waitIssueRefusal). @param {Task[]} list @param {string} issue
+ * @param {Task | undefined} open @param {{ to?: string, waitsFor?: string | number }} op
+ * @param {ProjectRules} rules @returns {string | undefined} */
+const moveRefusal = (list, issue, open, op, rules) =>
+  flowHoldRefusal(issue, !!open, op.to, rules) ?? waitIssueRefusal(list, issue, op);
+
+/** Why a move that drops something (flow-machine.drops.js) is refused without `confirmed: true`
+ * (#153), or undefined: the owner hears what it cancels first. A move that drops nothing never
+ * needs `confirmed`. @param {Task} open @param {string} issue @param {string | undefined} to
+ * @param {boolean | undefined} confirmed @returns {string | undefined} */
+function unconfirmedDrop(open, issue, to, confirmed) {
+  const current = stateOf(open);
+  const drop = current && confirmed !== true ? dropsOf(current, to) : undefined;
+  if (!drop || !current || !to) return undefined;
+  return `op "flow" refused: the move ${placeOf(current)} → ${DISPLAY_NAMES[to] ?? to} for #${issue} cancels ${drop.text}. Tell the owner what this cancels, then call again with \`confirmed: true\`.`;
+}
+
+/** moveOpen, then the owner's confirmation of a move that drops something (unconfirmedDrop).
+ * @param {Task} open @param {string} issue @param {{ to?: string, confirmed?: boolean }} op
+ * @param {FlowOpts} opts @returns {{ state?: FlowState, error?: string, done?: boolean }} */
+function confirmedMove(open, issue, op, opts) {
+  const res = moveOpen(open, issue, op.to, opts);
+  const unconfirmed = res.state && !res.error && unconfirmedDrop(open, issue, op.to, op.confirmed);
+  return unconfirmed ? { error: unconfirmed } : res;
+}
+
+/** The state of a move into Waiting issue carries the issue it waits for (waitIssueRefusal checked it).
+ * @param {FlowState} state @param {string | number | undefined} waitsFor @returns {FlowState} */
+function withWaitsFor(state, waitsFor) {
+  const on = canonicalIssue(waitsFor);
+  return state.at === WAITING_ISSUE && on ? { ...state, waitsFor: on } : state;
+}
+
 /**
  * The FLOW task of one issue, driven by the flow machine (flow-machine.js): the caller
  * names the issue and the move (`to`); the machine decides, and the task stores the
@@ -478,7 +589,8 @@ export function startRules(issue, to, rules = {}) {
  * update/remove skips or refuses it (isOpenFlow guards). A refusal returns the same
  * `list` (not written), except a budget refusal, whose forced waiting state is saved.
  * Publish → Waiting for the proof asks `opts.publishCheck`; without one that move is refused.
- * @param {Task[]} list @param {{ title?: string, note?: string, status?: string, _by?: string, issue?: string | number, to?: string }} op @param {string} now
+ * A move that drops something is refused until `confirmed: true` (unconfirmedDrop).
+ * @param {Task[]} list @param {{ title?: string, note?: string, status?: string, _by?: string, issue?: string | number, to?: string, waitsFor?: string | number, confirmed?: boolean }} op @param {string} now
  * @param {FlowOpts} [opts] the project's rules, read by the caller, and the publish check (flowRules)
  * @returns {{ list: Task[], error?: string, info?: string }} */
 export function setFlow(list, op, now, opts = {}) {
@@ -499,10 +611,10 @@ export function setFlow(list, op, now, opts = {}) {
       error: `op "flow" refused: issue "${op.issue}" is not a number. Send ${FLOW_CALL}.`,
     };
   const open = findOpenFlow(list, issue);
-  const held = flowHoldRefusal(issue, !!open, op.to, rules);
+  const held = moveRefusal(list, issue, open, op, rules);
   if (held) return refuse(held);
   const res = open
-    ? moveOpen(open, issue, op.to, {
+    ? confirmedMove(open, issue, op, {
         ...rules,
         publishCheck: opts.publishCheck ?? NO_PUBLISH_CHECK,
         unlandedCount: opts.unlandedCount,
@@ -510,7 +622,7 @@ export function setFlow(list, op, now, opts = {}) {
     : startRules(issue, op.to, rules);
   if (!res.state) return refuse(res.error);
   // Only a flow started here is marked; a move keeps the state's fields (v, design, attack) as they are.
-  const state = open ? res.state : { ...res.state, v: FLOW_VERSION };
+  const state = open ? withWaitsFor(res.state, op.waitsFor) : { ...res.state, v: FLOW_VERSION };
   const fields = {
     flow: state,
     title: flowTitle(state),
@@ -520,12 +632,9 @@ export function setFlow(list, op, now, opts = {}) {
   const info = flowLine(state, !open && !!state.placed, !!res.done, rules);
   if (open) {
     const moved = list.map((t) => (t.id === open.id ? { ...t, ...fields } : t));
-    return {
-      // Done on an issue of the objective's tag marks it there, in the same write.
-      list: res.done ? markObjective(moved, issue, "done") : moved,
-      error: res.error,
-      info,
-    };
+    // Done on an issue of the objective's tag marks it there, and the issues waiting for it go on (#153), in the same write.
+    const freed = releaseWaiting(res.done ? markObjective(moved, issue, "done") : moved, state);
+    return { list: freed.list, error: res.error, info: [info, ...freed.lines].join("\n") };
   }
   const task = makeTask(list, { owner: "agent", status: "in_progress", agent: op._by }, now);
   return { list: [...list, { ...task, ...fields, kind: "flow" }], info };

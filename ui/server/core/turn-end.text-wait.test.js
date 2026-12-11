@@ -1,0 +1,141 @@
+// The text wait (#153): the detection table, the pure decision, and the real hook (makeTurnEnd)
+// over a fake inbox with a synchronous timer: one send-back, then the status line, never a loop,
+// and the flow nudge keeps priority.
+process.env.XENOMOON_DOMAIN ??= "webapp";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+const { textWaitLine, textWaitDecision, resultText, TEXT_WAIT_SENTENCE } =
+  await import("./turn-end.text-wait.js");
+const { makeTurnEnd, countPushes, nudgeText } = await import("./turn-end.js");
+
+/** @typedef {import("../../lib/types.js").Task} Task */
+/** @typedef {import("./turn-end.text-wait.js").TextWait} TextWait */
+
+const WAIT = "REPORT — one thing waits on you: restart this session";
+
+test("textWaitLine: the lines that are a wait and the lines that are not", () => {
+  /** @type {[unknown, string][]} */
+  const table = [
+    ["QUESTION — I need your answer:\nWhich way?", "QUESTION — I need your answer:"],
+    ["BLOCKED — the build needs a token", "BLOCKED — the build needs a token"],
+    [WAIT + "\nmore", WAIT],
+    ["Report — Waits On You: a restart", "Report — Waits On You: a restart"],
+    ["**QUESTION — pick one**", "QUESTION — pick one**"],
+    ["\n\n  BLOCKED: no access", "BLOCKED: no access"],
+    ["REPORT — nothing needed from you.\nThe question is closed.", ""],
+    ["REPORT — I answered the question you asked.", ""],
+    ["The QUESTION is open", ""],
+    ["Questions answered: 3", ""],
+    ["QUESTIONS were asked", ""],
+    ["REPORT — done.\nwaits on you: nothing", ""],
+    ["", ""],
+    ["   \n  ", ""],
+    [undefined, ""],
+  ];
+  for (const [text, want] of table) assert.equal(textWaitLine(text), want, String(text));
+});
+
+test("resultText: the success result's text, else empty", () => {
+  assert.equal(resultText({ subtype: "success", result: WAIT }), WAIT);
+  assert.equal(resultText({ subtype: "error_during_execution", result: WAIT }), "");
+  assert.equal(resultText({ subtype: "success" }), "");
+});
+
+/** An open flow task of issue `n`. @param {string} n @param {object} [over] @returns {Task} */
+const flowOf = (n, over = {}) => ({
+  id: `f${n}`,
+  title: `#${n} · plan`,
+  owner: "agent",
+  status: "in_progress",
+  kind: "flow",
+  flow: { issue: n, at: "plan", triage: 0, fix: 0, ...over },
+  created: "",
+});
+/** An open board card. @type {Task} */
+const card = { id: "q1", title: "which?", owner: "user", status: "pending", kind: "question", created: "" }; // prettier-ignore
+const blockedRec = { key: "k", code: "c", text: "t", part: "merge", at: "x" };
+
+/** @param {Partial<Parameters<typeof textWaitDecision>[0]>} over */
+const decide = (over) =>
+  textWaitDecision({ text: WAIT, tasks: [], pendingCards: 0, runningAgents: 0, sent: false, ...over }); // prettier-ignore
+
+test("textWaitDecision: first a send-back, then the line; nothing when the owner has something to see", () => {
+  assert.deepEqual(decide({}), { send: TEXT_WAIT_SENTENCE });
+  assert.deepEqual(decide({ sent: true }), { line: WAIT });
+  assert.equal(decide({ text: "REPORT — nothing needed from you." }), null);
+  assert.equal(decide({ pendingCards: 1 }), null, "a page card is open");
+  assert.equal(decide({ tasks: [card] }), null, "a board card is open");
+  assert.deepEqual(decide({ tasks: [{ ...card, status: "done" }] }), { send: TEXT_WAIT_SENTENCE }); // prettier-ignore
+  assert.equal(decide({ runningAgents: 1 }), null, "an agent runs");
+  assert.equal(decide({ tasks: [flowOf("84", { blocked: blockedRec })] }), null, "an issue is blocked"); // prettier-ignore
+});
+
+/** The real hook with a synchronous timer; `end(text)` runs one clean main turn end.
+ * @param {{ board?: Task[], textWait?: TextWait }} [o] */
+function hook(o = {}) {
+  /** @type {string[]} */
+  const sent = [];
+  const inbox = countPushes({
+    push: (/** @type {import("./stream.js").SDKUserMessage} */ m) => {
+      const content = /** @type {{ text: string }[]} */ (m.message.content);
+      sent.push(content[0]?.text ?? "");
+    },
+  });
+  const textWait = o.textWait ?? { sent: false, line: "" };
+  let scheduled = 0; // sends scheduled for after the grace, delivered or not
+  const onTurnEnd = makeTurnEnd({
+    readTasks: () => o.board ?? [],
+    pending: { size: 0 },
+    runningAgents: () => 0,
+    inbox,
+    busy: { value: false },
+    abort: new AbortController(),
+    later: (fn) => {
+      scheduled += 1;
+      fn();
+    },
+    textWait,
+  });
+  /** @param {string} text */
+  const end = (text) => {
+    onTurnEnd(/** @type {any} */ ({ type: "result", subtype: "success", is_error: false, result: text })); // prettier-ignore
+  };
+  /** The owner types: one input, and the reset session-client-messages.js does. */
+  const ownerTypes = () => {
+    inbox.push(/** @type {any} */ ({ message: { content: [{ text: "owner" }] } }));
+    Object.assign(textWait, { sent: false, line: "" });
+  };
+  return { sent, end, textWait, ownerTypes, scheduled: () => scheduled };
+}
+
+test("real hook: a text wait is sent back once, then stands as the line; never a second send-back", () => {
+  const { sent, end, textWait } = hook();
+  end(WAIT);
+  assert.deepEqual(sent, [TEXT_WAIT_SENTENCE]);
+  assert.equal(textWait.line, "", "the first turn end only sends back");
+  end(WAIT);
+  end(WAIT);
+  assert.deepEqual(sent, [TEXT_WAIT_SENTENCE], "once only");
+  assert.equal(textWait.line, WAIT);
+  end("REPORT — nothing needed from you.");
+  assert.equal(textWait.line, "", "the wait is gone from the text");
+});
+
+test("real hook: the owner's message re-arms the send-back and clears the line", () => {
+  const { sent, end, textWait, ownerTypes } = hook();
+  end(WAIT);
+  end(WAIT);
+  ownerTypes();
+  assert.equal(textWait.line, "");
+  end(WAIT);
+  assert.deepEqual(sent.filter((t) => t === TEXT_WAIT_SENTENCE).length, 2);
+});
+
+test("real hook: the flow nudge keeps priority; the text wait is not sent on the same turn end", () => {
+  const { sent, end, scheduled } = hook({ board: [flowOf("84")] });
+  end(WAIT);
+  assert.deepEqual(sent, [nudgeText("84")]);
+  assert.equal(scheduled(), 1, "only the flow nudge is scheduled");
+  end(WAIT); // the same issue state: no second flow nudge, so the text wait goes now
+  assert.deepEqual(sent, [nudgeText("84"), TEXT_WAIT_SENTENCE]);
+});

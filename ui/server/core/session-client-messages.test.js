@@ -92,6 +92,13 @@ test("a user_input adds its trimmed text to the chat window as a user item", () 
   assert.deepEqual(holder.chat.items(), [{ role: "user", text: "hi" }]);
 });
 
+test("a user_input resets the session's text wait: no line, the send-back armed again (#153)", () => {
+  const { deps, holder } = makeDeps();
+  holder.textWait = { sent: true, line: "BLOCKED — a token" };
+  handleClientMessage(raw({ type: "user_input", text: "here it is" }), deps);
+  assert.deepEqual(holder.textWait, { sent: false, line: "" });
+});
+
 test("a user_input with empty or whitespace text adds no chat item", () => {
   const { deps, holder } = makeDeps();
   handleClientMessage(raw({ type: "user_input", text: "" }), deps);
@@ -256,22 +263,19 @@ test("task_update answer from the browser on the wait card records the owner's a
     store.applyTaskOp({ op: "flow", issue: 84, to: "waiting-owner", _by: "main" }, "now");
     const card = store.openWaitCard(store.readTasks(), 84);
     assert.ok(card);
-    const msg = {
-      type: "task_update",
-      op: "update",
-      id: card.id,
-      answer: /** @type {string} */ (card.options?.[0]),
-    };
+    const label = "Go on at Screening";
+    assert.deepEqual(card.options?.[0], { label, meaning: "keeps every approval" });
+    const msg = { type: "task_update", op: "update", id: card.id, answer: label };
     handleClientMessage(raw(msg), deps);
     assert.equal(store.openWaitCard(store.readTasks(), 84), undefined);
     assert.equal(store.readTasks().find((t) => t.id === card.id)?.status, "done");
-    const turn = JSON.stringify(deps.inbox.push.mock.calls[0]?.arguments[0]);
-    assert.match(turn, /The wait is answered: move #84 with/);
-    const moved = store.applyTaskOp({ op: "flow", issue: 84, to: "screening", _by: "main" }, "now");
-    assert.equal(moved.error, undefined);
+    // #153: the pick is the move; the orchestrator's turn says what it did, not what to move.
     assert.equal(store.readTasks()[0]?.flow?.at, "screening");
+    const turn = JSON.stringify(deps.inbox.push.mock.calls[0]?.arguments[0]);
+    assert.match(turn, /The wait is answered\. The pick moved #84\. #84 is at Screening/);
+    assert.doesNotMatch(turn, /move #84 with/);
     const before = JSON.stringify(store.readTasks());
-    handleClientMessage(raw({ ...msg, answer: "screening" }), deps);
+    handleClientMessage(raw(msg), deps);
     assert.equal(JSON.stringify(store.readTasks()), before, "a second answer changes nothing");
     assert.equal(deps.inbox.push.mock.callCount(), 1);
   });

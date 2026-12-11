@@ -14,6 +14,7 @@ import { pauseRefusal, readPause } from "../features/tasks/pause.js";
 import { gatherPublishFacts, publishStop } from "../features/tasks/publish-check.js";
 import { ALREADY_DONE, chainFor, runChain } from "../features/tasks/publish-chain.js";
 import { writeBlocked } from "../features/tasks/tasks-store.blocked.js";
+import { writeReview } from "../features/tasks/tasks-store.review.js";
 import { applyTaskOp, readTasks } from "../features/tasks/tasks-store.js";
 import { makeParts } from "./publish-parts.js";
 import { locateIssueTree, readIssueHowFar } from "./publish-tool.ctx.js";
@@ -25,6 +26,7 @@ import { locateIssueTree, readIssueHowFar } from "./publish-tool.ctx.js";
 /** @typedef {import("../features/tasks/publish-chain.js").ChainPart} ChainPart */
 /** @typedef {import("../../lib/ways-of-working.js").WaysOfWorking} WaysOfWorking */
 /** @typedef {import("../cli/how-far.js").HowFar} HowFar */
+/** @typedef {import("../../lib/types.js").ReviewRecord} ReviewRecord */
 /** @typedef {{ list: Task[], error?: string, info?: string }} OpResult */
 /**
  * Everything the tool reads or writes; each has a real default. `flow` makes one board move
@@ -34,7 +36,7 @@ import { locateIssueTree, readIssueHowFar } from "./publish-tool.ctx.js";
  *   readHowFar?: typeof readIssueHowFar, parts?: Partial<Record<string, ChainPart>>,
  *   flow?: (op: { op: "flow", issue: string, to: string }) => OpResult,
  *   publishDeps?: import("../features/tasks/publish-check.js").PublishDeps,
- *   writeBlocked?: typeof writeBlocked, now?: () => string,
+ *   writeBlocked?: typeof writeBlocked, writeReview?: typeof writeReview, now?: () => string,
  *   readFacts?: (issue: string, projectDir: string) => import("../features/tasks/publish-check.js").PublishFacts }} PublishDeps */
 
 export const PUBLISH_DESCRIPTION =
@@ -88,6 +90,7 @@ function withDefaults(send, deps) {
       ((/** @type {{ op: "flow", issue: string, to: string }} */ op) =>
         applyTaskOp({ ...op, _by: "publish" }, now(), {}, deps.publishDeps)),
     writeBlocked: deps.writeBlocked ?? writeBlocked,
+    writeReview: deps.writeReview ?? writeReview,
     readFacts:
       deps.readFacts ??
       ((/** @type {string} */ issue, /** @type {string} */ dir) => gatherPublishFacts(issue, dir, deps.publishDeps)), // prettier-ignore
@@ -132,6 +135,25 @@ function block(d, issue, r) {
   return "";
 }
 
+/** Keep (or with null, drop) the Publish review on the flow task and broadcast the board (#164).
+ * @param {Deps} d @param {string} issue @param {ReviewRecord | null} review @returns {string} */
+function keepReview(d, issue, review) {
+  const w = d.writeReview(issue, review);
+  if ("error" in w) return ` (the review's findings could not be kept: ${w.error})`;
+  d.send({ type: "tasks", tasks: w.list });
+  return "";
+}
+
+/** The answer when the review's move to Fix was refused for the fix budget and the issue now waits
+ * for the owner (#164): what the review found, and that the owner's card holds the findings.
+ * @param {string} issue @param {ReviewRecord} review @param {OpResult & { error: string }} r
+ * @param {string} steps @returns {string} */
+function budgetStop(issue, review, r, steps) {
+  const { p0, p1 } = review.counts;
+  const said = `STOPPED: the review found P0 ${p0} · P1 ${p1} on commit ${review.head.slice(0, 12)}. The fix budget of #${issue} is used, so it did not go back to Fix; it waits for the owner. The owner's card is open with the findings and two answers: "Merge as it is" or "One more fix round". Stop here: do not retry, do not move the issue; the owner's answer comes back to you.`; // prettier-ignore
+  return [said, `(${r.error})`, r.info, steps].filter(Boolean).join("\n");
+}
+
 /** One board move, broadcast. @param {Deps} d @param {string} issue @param {string} to */
 function moveTo(d, issue, to) {
   const r = d.flow({ op: "flow", issue, to });
@@ -139,16 +161,26 @@ function moveTo(d, issue, to) {
   return r;
 }
 
+/** A repairable part: the issue goes to Fix. The review's findings are kept BEFORE the move, so a
+ * wait the fix budget forces shows them on the owner's card (#164).
+ * @param {Deps} d @param {string} issue @param {ChainResult} res
+ * @param {import("../features/tasks/publish-chain.js").ChainFailure} f @param {string} steps @returns {string} */
+function backToFix(d, issue, res, f, steps) {
+  const review = f.part === "review" ? /** @type {ReviewRecord | undefined} */ (res.ctx.review) : undefined; // prettier-ignore
+  const lost = review ? keepReview(d, issue, review) : "";
+  const r = moveTo(d, issue, "fix");
+  if (r.error && review && findOpenFlow(r.list, issue)?.flow?.at === "waiting-owner")
+    return budgetStop(issue, review, { ...r, error: r.error }, `${steps}${lost}`);
+  if (r.error) return [r.error, r.info, steps].filter(Boolean).join("\n");
+  return `BACK TO FIX: ${f.part} — ${f.text}. Dispatch the fix, then call publish again.\n${steps}`; // prettier-ignore
+}
+
 /** The chain's result on the board, and the answer. @param {Deps} d @param {string} issue
  * @param {string} head @param {ChainResult} res @param {string} exit @returns {string} */
 function settle(d, issue, head, res, exit) {
   const steps = stepLines(res.steps).join("\n");
   const f = res.failed;
-  if (f?.kind === "repair") {
-    const r = moveTo(d, issue, "fix");
-    if (r.error) return [r.error, r.info, steps].filter(Boolean).join("\n");
-    return `BACK TO FIX: ${f.part} — ${f.text}. Dispatch the fix, then call publish again.\n${steps}`; // prettier-ignore
-  }
+  if (f?.kind === "repair") return backToFix(d, issue, res, f, steps);
   if (f?.code === "paused") return `${f.text}\nThe parts done stay done; after the owner's "continue", call publish again.\n${steps}`; // prettier-ignore
   if (f) {
     const code = f.code ?? "blocked";
@@ -252,11 +284,13 @@ export async function publish(input, d) {
   if (!parts.length)
     return `publish refused: How far of #${issue} is "${String(howFar)}", which allows no publish step on this way of working. ${NOTHING_RUN}`; // prettier-ignore
   retry();
-  const ctx = { issue, projectDir: d.projectDir, mainDir: tree.main, treeHead: tree.head, worktree: tree.worktree, branch: tree.branch, ways, howFar }; // prettier-ignore
+  const ctx = { issue, projectDir: d.projectDir, mainDir: tree.main, treeHead: tree.head, worktree: tree.worktree, branch: tree.branch, ways, howFar, review: state.review }; // prettier-ignore
   const res = await runChain(
     parts.map((p) => pauseFirst(d, p)),
     ctx,
   );
+  // A pass (or the owner's acceptance) on the head ends the kept review (#164).
+  if (state.review && res.ctx.reviewed) keepReview(d, issue, null);
   return settle(d, issue, tree.head, res, exitOf(ways, howFar));
 }
 

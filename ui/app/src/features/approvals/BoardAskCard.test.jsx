@@ -2,6 +2,7 @@
 // the pick is the flow move; a preset question keeps its meaning as the tooltip only.
 import { cleanup, mount } from "../../core/test-dom.js";
 import assert from "node:assert/strict";
+import { act } from "react";
 import { afterEach, test } from "node:test";
 import BoardAskCard from "./BoardAskCard.jsx";
 
@@ -51,4 +52,60 @@ test("a wait card writes each option's meaning beside its label; a preset card d
     OPTIONS.map((o) => [o.label, o.meaning]),
   );
   assert.equal(container.querySelector("#preset .wait-option-meaning"), null);
+});
+
+test("a wait card with the review's findings shows them, line breaks kept, above its two options; one without shows none (#164)", () => {
+  const findings = "P0 0 · P1 1 · P2 0 · P3 0 on commit abcdef012345\n\n## [P1] login bypass";
+  const options = [
+    {
+      label: "Merge as it is",
+      meaning: "accepts these findings on commit abcdef012345 and merges",
+    },
+    { label: "One more fix round", meaning: "back to Fix for one round" },
+  ];
+  const { container } = mount(
+    <>
+      <div id="review">
+        <BoardAskCard task={{ ...task(true), options, findings }} send={() => undefined} />
+      </div>
+      <div id="plain">
+        <BoardAskCard task={task(true)} send={() => undefined} />
+      </div>
+    </>,
+  );
+  const pre = container.querySelector("#review pre.board-ask-findings");
+  assert.equal(pre?.textContent, findings);
+  const labels = [...container.querySelectorAll("#review .wait-option button")].map((b) => b.textContent); // prettier-ignore
+  assert.deepEqual(labels, ["Merge as it is", "One more fix round"]);
+  assert.ok(pre && pre.compareDocumentPosition(container.querySelector("#review .wait-option") ?? pre) & 4, "findings above the options"); // prettier-ignore
+  assert.equal(container.querySelector("#plain .board-ask-findings"), null);
+});
+
+test("a refused pick gives the two answers back: after the server's task_refused they can be clicked again (#164)", () => {
+  const options = [
+    { label: "Merge as it is", meaning: "accepts these findings and merges" },
+    { label: "One more fix round", meaning: "back to Fix for one round" },
+  ];
+  const t = { ...task(true), options };
+  /** @type {object[]} */ const sent = [];
+  const send = (/** @type {object} */ m) => void sent.push(m);
+  const { container, rerender } = mount(<BoardAskCard task={t} send={send} />);
+  const buttons = () => [...container.querySelectorAll(".wait-option button")].map((b) => /** @type {HTMLButtonElement} */ (b)); // prettier-ignore
+  act(() => {
+    buttons()[0]?.click();
+  });
+  assert.deepEqual(
+    buttons().map((b) => b.disabled),
+    [true, true],
+    "waiting for the server",
+  );
+  rerender(<BoardAskCard task={{ ...t }} send={send} refusals={1} />);
+  assert.deepEqual(
+    buttons().map((b) => b.disabled),
+    [false, false],
+  );
+  act(() => {
+    buttons()[1]?.click();
+  });
+  assert.equal(sent.length, 2);
 });

@@ -90,6 +90,11 @@ export const TRIAGE_LIMIT = 2;
 export const FIX_LIMIT = 3;
 /** @type {Readonly<Record<Counter, number>>} */
 export const LIMITS = Object.freeze({ triage: TRIAGE_LIMIT, fix: FIX_LIMIT });
+/** The limit of `counter` for this issue: LIMITS, plus for Fix the rounds the owner granted on
+ * the wait card of a Publish review (#164, `fixGranted`, raised only by tasks-store.js pickMove).
+ * @param {FlowState} state @param {Counter} counter @returns {number} */
+export const limitOf = (state, counter) =>
+  LIMITS[counter] + (counter === "fix" ? (state.fixGranted ?? 0) : 0);
 /** Where a counted move over its limit leaves the issue. @type {Readonly<Record<Counter, string>>} */
 const FORCED = Object.freeze({ triage: "needs-information", fix: "waiting-owner" });
 
@@ -100,7 +105,7 @@ const I = WAITING_ISSUE;
 
 /**
  * Every allowed move. A string is a plain move; `count` raises that counter (refused
- * over its limit); `redesign` is fix → design, allowed only at round FIX_LIMIT and once.
+ * over its limit, limitOf); `redesign` is fix → design, allowed only at the last fix round and once.
  * RETURN goes back to `from`; from waiting-owner, RETURN_EXTRA[from] is also open.
  * @type {Readonly<Record<string, ReadonlyArray<Edge>>>}
  */
@@ -166,7 +171,7 @@ export function canonicalIssue(issue) {
 }
 
 /** @param {FlowState} state */
-const canRedesign = (state) => state.fix === FIX_LIMIT && !state.redesigned;
+const canRedesign = (state) => state.fix === limitOf(state, "fix") && !state.redesigned;
 
 /** Build → waiting for the owner → design was used once already (#112 decision 2).
  * @param {WaitFlow} state */
@@ -222,7 +227,7 @@ function overBudget(state, counter) {
   const forced = { ...state, at: FORCED[counter], from: state.at };
   return {
     state: forced,
-    error: `move refused: the ${counter} budget is used (${state[counter]}/${LIMITS[counter]}). #${state.issue} now waits in ${where(forced)}.`,
+    error: `move refused: the ${counter} budget is used (${state[counter]}/${limitOf(state, counter)}). #${state.issue} now waits in ${where(forced)}.`,
   };
 }
 
@@ -236,6 +241,8 @@ function enter(state, m) {
   delete next.waitsFor;
   if (state.at === W && state.from === "build" && m.to === "design") next.reworked = true;
   if (m.count) next[m.count] = state[m.count] + 1;
+  // A new fix round answers the Publish review the owner saw (#164): its findings go.
+  if (m.count === "fix") delete next.review;
   if (m.redesign) next.redesigned = true;
   if (HOLDS_FROM.has(m.to)) next.from = state.at;
   return next;
@@ -252,7 +259,7 @@ export function move(state, to) {
   const m = movesOf(state).find((x) => x.to === to && (!x.redesign || canRedesign(state)));
   // Only Proof closes an issue, however the target was reached (README.md: "Only Proof").
   if (!m || (to === DONE && state.at !== "proof")) return refuse(state, to);
-  if (m.count && state[m.count] >= LIMITS[m.count]) return overBudget(state, m.count);
+  if (m.count && state[m.count] >= limitOf(state, m.count)) return overBudget(state, m.count);
   const next = enter(state, m);
   return to === DONE ? { state: next, done: true } : { state: next };
 }
@@ -327,7 +334,7 @@ export function title(state) {
     where(state),
     ...(blocked ? [blocked] : []),
     `triage ${state.triage}/${TRIAGE_LIMIT}`,
-    `fix ${state.fix}/${FIX_LIMIT}`,
+    `fix ${state.fix}/${limitOf(state, "fix")}`,
   ];
   if (state.placed) parts.push(`placed at ${nameOf(state.placed)}`);
   return parts.join(" · ");

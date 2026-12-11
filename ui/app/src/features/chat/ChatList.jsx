@@ -107,5 +107,8 @@ export default function ChatList({ send }) {
 /** A board card row: the live question task, or nothing once the task left the board.
  * @param {{ task: import("../../../../lib/types.js").Task | undefined, send: (msg: object) => void }} props */
 function BoardTaskCard({ task, send }) {
-  return task?.kind === "question" ? <BoardAskCard task={task} send={send} /> : null;
+  const refusals = useStore((s) => (task ? (s.taskRefusals[task.id] ?? 0) : 0));
+  return task?.kind === "question" ? (
+    <BoardAskCard task={task} send={send} refusals={refusals} />
+  ) : null;
 }

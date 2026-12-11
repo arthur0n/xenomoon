@@ -4,7 +4,8 @@
 // `task_update` (card-rules.js boardAnswerMsg) and settles from the `tasks` snapshot
 // (boardAskSettled). After a send it waits disabled until the server's task changes
 // (boardAskStamp): typed words come back as `ownWords` on a still-open task, maybe with new
-// options, and the card is enabled again. Same frame classes as CardFrame.jsx, which is bound to
+// options, and the card is enabled again; so it is when the server refused the answer
+// (`refusals`, from the page's `task_refused`, #164). Same frame classes as CardFrame.jsx, which is bound to
 // an Approval, not a board task.
 import { useState } from "react";
 import AgentChip from "../../components/AgentChip.jsx";
@@ -18,13 +19,13 @@ import {
 
 /** @typedef {import("../../../../lib/types.js").Task} Task */
 
-/** @param {{ task: Task, send: (msg: object) => void }} props */
-export default function BoardAskCard({ task, send }) {
+/** @param {{ task: Task, send: (msg: object) => void, refusals?: number }} props */
+export default function BoardAskCard({ task, send, refusals = 0 }) {
   const [own, setOwn] = useState("");
   // The task's stamp when the last answer went out; null before any send.
   const [sentAt, setSentAt] = useState(/** @type {string | null} */ (null));
   const settled = boardAskSettled(task);
-  const stamp = boardAskStamp(task);
+  const stamp = `${boardAskStamp(task)}#${refusals}`;
   const off = settled || sentAt === stamp;
   const besides = isWaitCard(task);
   /** @param {{ label?: string, own?: string }} pick */
@@ -47,6 +48,10 @@ export default function BoardAskCard({ task, send }) {
       </div>
       <div className="approval-body">
         <div className="approval-mini-row">{task.title}</div>
+        {task.findings ? (
+          // The Publish review's findings (#164): the whole text, line breaks kept, scrolled when long.
+          <pre className="board-ask-findings">{task.findings}</pre>
+        ) : null}
         {task.ownWords && !settled ? (
           <div className="approval-mini-row">Your words, not recorded: {task.ownWords}</div>
         ) : null}

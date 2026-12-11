@@ -167,3 +167,17 @@ test("runPrReview: Codex off runs nothing, reads no PR and returns the setup ans
   assert.equal(existsSync(RAN), false, "nothing spawned");
   assert.deepEqual(f.flow, []);
 });
+
+test("runPrReview: findings is the complete review text, uncut; empty when the run was not judged (#164)", async () => {
+  const long = `${block("P1")}\n${"detail line of the finding.\n".repeat(200)}\nTOTAL: 1 findings (0 P0, 1 P1, 0 P2, 0 P3)\n`; // prettier-ignore
+  installStub({ status: "completed", rawOutput: long });
+  const out = await runPrReview({ issue: 159, cwd: WORKTREE }, () => undefined, fakes().deps);
+  assert.equal(out.verdict, "fix");
+  assert.equal(out.findings, long);
+  assert.match(out.receipt, /PARTIAL/, "the receipt stays distilled");
+  installStub({ status: "completed", rawOutput: P1_PROSE }, 1);
+  const degraded = await runPrReview({ issue: 159, cwd: WORKTREE }, () => undefined, fakes().deps); // prettier-ignore
+  assert.equal(degraded.findings, "");
+  const refused = await runPrReview({ cwd: WORKTREE }, () => undefined, fakes().deps);
+  assert.equal(refused.findings, "");
+});

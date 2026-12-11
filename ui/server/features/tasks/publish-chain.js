@@ -11,8 +11,9 @@ import { routeStop, stopAllows, stopRoute } from "../../../lib/stop-points.js";
 /** @typedef {Record<string, unknown>} ChainCtx */
 /** A part that went through; `facts` are merged into the ctx the later parts get. */
 /** @typedef {{ ok: true, facts?: ChainCtx }} PartOk */
-/** A step can repair it: the caller sends the issue to Fix. */
-/** @typedef {{ repair: true, text: string }} PartRepair */
+/** A step can repair it: the caller sends the issue to Fix; `facts` are merged into the ctx the
+ * caller gets back (the review's findings, #164). */
+/** @typedef {{ repair: true, text: string, facts?: ChainCtx }} PartRepair */
 /** Nothing can repair it; `blocked` is a short code (e.g. "crashed"). */
 /** @typedef {{ blocked: string, text: string }} PartBlocked */
 /** @typedef {PartOk | PartRepair | PartBlocked} PartResult */
@@ -92,13 +93,13 @@ export async function runChain(parts, start = {}) {
       steps.push({ name: part.name, outcome: "skipped", note: ALREADY_DONE });
       continue;
     }
+    const facts = "blocked" in out.result ? undefined : out.result.facts;
+    if (facts) ctx = { ...ctx, ...facts };
     const failed = failureOf(part.name, out.result);
     if (failed) {
       steps.push({ name: part.name, outcome: "failed" });
       return { ok: false, steps, failed, ctx };
     }
-    const facts = "ok" in out.result ? out.result.facts : undefined;
-    if (facts) ctx = { ...ctx, ...facts };
     steps.push({ name: part.name, outcome: "done" });
   }
   return { ok: true, steps, failed: null, ctx };

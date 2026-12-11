@@ -113,8 +113,10 @@
  * @property {string} [from] - waiting-owner / needs-information / waiting-issue only: where it was entered from
  * @property {string} [waitsFor] - waiting-issue only: the canonical issue it waits for; it goes back to `from` in the write in which that issue reaches waiting-proof or done (ui/server/features/tasks/flow-task.js releaseWaiting); dropped by a move
  * @property {number} triage - visits to Triage (limit 2)
- * @property {number} fix - fix rounds (limit 3)
- * @property {boolean} [redesigned] - fix → design was used (allowed once, at round 3)
+ * @property {number} fix - fix rounds (limit 3 plus `fixGranted`)
+ * @property {number} [fixGranted] - fix rounds the owner granted over the limit, one per "One more fix round" pick on the wait card of a Publish review (#164; ui/server/features/tasks/tasks-store.js pickMove)
+ * @property {ReviewRecord} [review] - the Codex pull-request review that sent the issue from Publish to Waiting for the owner (#164): its head commit, counts and complete text, shown on the wait card (ui/server/features/tasks/tasks-store.review.js writeReview); dropped by a move into Fix that starts a round
+ * @property {boolean} [redesigned] - fix → design was used (allowed once, at the last fix round)
  * @property {string} [placed] - the step the issue entered the flow at, when not Screening
  * @property {string} [rejected] - the content fingerprint the commit hook last refused (one fix round per refused content)
  * @property {DesignRecord} [design] - the Design the owner approved (ui/server/features/tasks/design-record.js)
@@ -128,6 +130,12 @@
  * @property {HeldRecord[]} [held] - client records written through the library tool before the issue had a change folder (#76); the library tool's `land` writes them there at Build
  * @property {LandedEntry[]} [landed] - the records the library tool's `land` wrote into the change folder for this issue (#76); land rewrites or removes only these, and only while their bytes are the ones it wrote
  * @property {LandedEntry[]} [landedInternal] - the internal decisions to keep written into the project folder at approval (#76); same rule, its own place
+ */
+/**
+ * @typedef {object} ReviewRecord
+ * @property {string} head - the head commit the review judged
+ * @property {{ p0: number, p1: number, p2: number, p3: number }} counts - its finding counts
+ * @property {string} text - the review's complete findings text (codex-tool.js runPrReview `findings`)
  */
 /**
  * @typedef {object} BlockedRecord
@@ -227,6 +235,8 @@
  * @property {QuestionPreset} [preset] - question only: a fixed owner question built from ui/lib/ways-of-working.js; separate from `kind`, which stays "question"
  * @property {string} [repo] - preset question only: the repo it is about, `owner/name`
  * @property {number} [issue] - preset question or wait card only: the issue it is about
+ * @property {string} [findings] - wait card of a Publish review only (#164): the counts line, then the review's complete text; never cut, never replaced by the owner's words (ui/server/features/tasks/tasks-store.wait.js withWaitCard)
+ * @property {{ head: string, counts: ReviewRecord["counts"] }} [reviewed] - beside `findings`: the head and counts the card shows; "Merge as it is" accepts these and nothing else (tasks-store.wait.js acceptOf)
  * @property {true} [wait] - question only: the wait card of the issue's stay in Waiting for the owner; only the owner's answer from the page records it (ui/server/features/tasks/tasks-store.wait.js isWaitCard; the page's twin is card-rules.js isWaitCard)
  * @property {string} created - ISO timestamp
  */
@@ -348,6 +358,7 @@
  *   | { type: "policy", value: string }
  *   | { type: "history", items?: HistoryItem[] }
  *   | { type: "tasks", tasks: Task[] }
+ *   | { type: "task_refused", id: string }
  *   | { type: "running", agents: RunningAgentWire[] }
  *   | { type: "promotions", items: Promotion[] }
  *   | { type: "permission_denied", toolName: string, agent?: string, target?: string, reason?: string, background?: boolean }

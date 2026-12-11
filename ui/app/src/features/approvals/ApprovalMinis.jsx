@@ -7,6 +7,7 @@ import { usePathFolders } from "../../core/project-info.js";
 import { pendingApprovals } from "./approval-actions.js";
 import { miniText, permissionView } from "./card-rules.js";
 import { PermissionParts } from "./PermissionCard.jsx";
+import { PASS_TOOL } from "../../../../lib/permission-buttons.js";
 
 /** @typedef {import("../../core/state.js").Approval} Approval */
 /** @typedef {(msg: object) => void} Send */
@@ -63,7 +64,8 @@ export default function ApprovalMinis({ send }) {
   // The stored array itself: a new array from the selector would loop (see ApprovalsPill.jsx).
   const approvals = useStore((s) => s.approvals);
   return pendingApprovals(approvals).map((a) =>
-    a.kind === "permission" ? (
+    // The owner pass is answered on its chat card only: its command is never shortened here.
+    a.kind === "permission" && a.toolName !== PASS_TOOL ? (
       <PermissionMini key={a.key} approval={a} send={send} />
     ) : (
       <PointerMini key={a.key} approval={a} />

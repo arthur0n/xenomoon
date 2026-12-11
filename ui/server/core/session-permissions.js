@@ -4,7 +4,7 @@
 import { uiControlAllow, preToolGate, rosterAgent } from "./ui-control.js";
 import { features } from "./feature-port.js";
 import { SPAWN_TOOLS } from "../../lib/spawn-tools.js";
-import { ALWAYS_BUTTONS } from "../../lib/permission-buttons.js";
+import { ALWAYS_BUTTONS, PASS_TOOL } from "../../lib/permission-buttons.js";
 import {
   CODEX_TOOL,
   DESIGN_TOOL,
@@ -70,8 +70,12 @@ function handleAskQuestion(input) {
 
 /** @typedef {{ push: (toolName: string, agent: string, toolUseId: string) => void, take: (toolName: string, extra?: unknown) => string, pending: (toolName: string) => string[] }} CallerQueue */
 
-/** The tools whose handler needs the label of the agent that called it (the screen shows it). */
-const LABELLED_TOOLS = new Set([FORM_TOOL, DESIGN_TOOL]);
+/** The owner pass tool (#173); its name lives beside the card buttons, which the page reads too. */
+export { PASS_TOOL };
+
+/** The tools whose handler needs the label of the agent that called it (the screen shows it; the
+ * pass tool runs only for "main"). */
+const LABELLED_TOOLS = new Set([FORM_TOOL, DESIGN_TOOL, PASS_TOOL]);
 
 /** Most labels kept per tool. A label whose call never reaches its handler (the MCP layer rejects
  * the input by schema first) stays behind until it is pushed out from the old end. */
@@ -274,6 +278,10 @@ function publishDecision(caller, input) {
   return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
 }
 
+/** What a sub-agent is told when it calls the owner pass tool (#173). */
+export const PASS_SUB_REFUSED =
+  "Only the orchestrator asks for an owner pass. Report back what was refused; the orchestrator calls the pass.";
+
 /** What a sub-agent is told when it calls the tasks tool's op `pause` or `continue` (#159); the
  * sub-agent hook (allow-subagent-ui-control.sh) refuses with the same text. */
 export const PAUSE_SUB_REFUSED =
@@ -299,6 +307,11 @@ function callerGate(toolName, caller, input) {
   if (toolName === DESIGN_TOOL) return designDecision(caller, input);
   if (toolName === RESEARCH_CHECK_TOOL) return researchCheckDecision(caller, input);
   if (toolName === PUBLISH_TOOL) return publishDecision(caller, input);
+  // The pass asks its own card in its handler: the main session goes on with no card here.
+  if (toolName === PASS_TOOL)
+    return caller.sub
+      ? deny(PASS_SUB_REFUSED)
+      : { behavior: /** @type {const} */ ("allow"), updatedInput: input };
   if (toolName === TASK_TOOL && caller.sub && (input.op === "pause" || input.op === "continue"))
     return deny(PAUSE_SUB_REFUSED);
   if (toolName === CODEX_TOOL && caller.sub) return codexIssueGuard(input);

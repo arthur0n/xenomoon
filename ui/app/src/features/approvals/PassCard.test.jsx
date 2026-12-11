@@ -1,0 +1,86 @@
+// The owner pass card (#173): folded from the server's permission message by the reducer and picked
+// by its tool name, it shows the command word for word (two spaces, a tab, a newline, a look-alike
+// and 3,000 characters, all there and visible), the full folder and both issues, two buttons only,
+// and words typed in its box go back as a no.
+import { cleanup, domWindow, mount } from "../../core/test-dom.js";
+import assert from "node:assert/strict";
+import { afterEach, test } from "node:test";
+import { reduce } from "../../core/reducer.js";
+import { initialState } from "../../core/state.js";
+import { appStore } from "../../core/store.js";
+import ApprovalCard from "./ApprovalCard.jsx";
+import { commandPieces } from "./pass-view.js";
+
+afterEach(cleanup);
+
+const COMMAND = `printf  'a\tb'\necho "\u0430dmin" ${"x".repeat(3000)}`;
+const INPUT = { title: "Run once, outside the flow's tools", frameworkIssue: 9, issue: 42, command: COMMAND, cwd: "/very/long/path/of/the/project/code", refusal: "refused by the gate" }; // prettier-ignore
+
+/** Mount the card the reducer makes of the server's message; the store holds the same approval.
+ * @param {Record<string, unknown>} [input] */
+function draw(input = INPUT) {
+  const msg = { type: "permission", id: 7, boot: "b", toolName: "mcp__ui__pass", input, agent: "main", buttons: ["once", "deny"] }; // prettier-ignore
+  const s = reduce(initialState(), /** @type {any} */ (msg));
+  appStore.update(() => s);
+  const a = s.approvals[0];
+  assert.ok(a);
+  /** @type {Record<string, any>[]} */ const sent = [];
+  const { container } = mount(<ApprovalCard approval={a} send={(m) => void sent.push(/** @type {any} */ (m))} />); // prettier-ignore
+  return { container, sent };
+}
+
+test("the command is whole and visible: spaces and line break kept, tab and look-alike escaped", () => {
+  const { container } = draw();
+  const pre = container.querySelector("pre.pass-command");
+  assert.ok(pre);
+  const shown = pre.textContent ?? "";
+  assert.equal(shown, COMMAND.replace("\t", "\\u{9}").replace("\u0430", "\\u{430}"));
+  assert.ok(shown.includes("printf  'a"), "two spaces kept");
+  assert.ok(shown.includes("'\necho"), "the newline kept");
+  assert.ok(shown.endsWith("x".repeat(3000)), "never shortened");
+  const marked = [...container.querySelectorAll(".pass-escape")].map((e) => e.textContent);
+  assert.deepEqual(marked, ["\\u{9}", "\\u{430}"]);
+  const facts = container.querySelector(".pass-facts")?.textContent ?? "";
+  assert.equal(facts, "Folder/very/long/path/of/the/project/codeProject issue#42Framework issue#9");
+  assert.equal(container.querySelector(".approval-reason")?.textContent, "refused by the gate");
+  assert.match(container.querySelector(".card-head")?.textContent ?? "", /Run once, outside the flow's tools/); // prettier-ignore
+  const labels = [...container.querySelectorAll(".approval-actions button")].map((b) => b.textContent); // prettier-ignore
+  assert.deepEqual(labels, ["Run it once", "No"]);
+});
+
+test("the folder is drawn like the command: repeated spaces kept, an invisible character escaped", () => {
+  const { container } = draw({ ...INPUT, cwd: "/p/my  code\u200b" });
+  const folder = container.querySelector("dd.pass-folder");
+  assert.equal(folder?.textContent, "/p/my  code\\u{200b}");
+  assert.deepEqual([...(folder?.querySelectorAll(".pass-escape") ?? [])].map((e) => e.textContent), ["\\u{200b}"]); // prettier-ignore
+});
+
+test("the pieces join back to the command (nothing rewritten)", () => {
+  const back = commandPieces(COMMAND)
+    .map((p) => (p.escaped ? String.fromCodePoint(parseInt(p.text.slice(3, -1), 16)) : p.text))
+    .join("");
+  assert.equal(back, COMMAND);
+});
+
+test('"Run it once" answers allow; typed words answer no with the words', () => {
+  const yes = draw();
+  /** @type {HTMLButtonElement | null} */ (yes.container.querySelector(".btn.primary"))?.click();
+  assert.deepEqual(yes.sent[0]?.payload, { allow: true });
+  cleanup();
+  const no = draw();
+  const box = /** @type {HTMLTextAreaElement} */ (
+    no.container.querySelector("textarea.pass-words")
+  );
+  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), "value")?.set;
+  setter?.call(box, "use the publish tool");
+  box.dispatchEvent(
+    /** @type {Event} */ (/** @type {unknown} */ (new domWindow.Event("input", { bubbles: true }))),
+  );
+  const [run, deny] = /** @type {HTMLButtonElement[]} */ ([...no.container.querySelectorAll(".approval-actions button")]); // prettier-ignore
+  assert.equal(run?.disabled, true, "words typed: no run button");
+  deny?.click();
+  assert.deepEqual(no.sent[0]?.payload, {
+    allow: false,
+    values: { words: "use the publish tool" },
+  });
+});

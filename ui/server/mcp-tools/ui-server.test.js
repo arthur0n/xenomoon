@@ -42,7 +42,8 @@ void test("buildUiServer registers a tool named design, served as mcp__ui__desig
   assert.equal(`mcp__${server.name}__design`, DESIGN_TOOL);
 });
 
-// #120: the owner-facing question tools carry the SDK's always-load mark, which tool() in
+// #120: the owner-facing question tools carry the SDK's always-load mark (#173: and the owner pass,
+// which a blocked orchestrator must find without a tool search), which tool() in
 // @anthropic-ai/claude-agent-sdk 0.3.332 stores as _meta["anthropic/alwaysLoad"] = true and
 // registerTool copies onto the registered tool.
 /** @returns {Record<string, { _meta?: Record<string, unknown> }>} the server's registered tools */
@@ -67,19 +68,19 @@ function registeredTools() {
   )._registeredTools;
 }
 
-void test("form, ask, tasks and publish are always loaded (never deferred by tool search)", () => {
+void test("form, ask, tasks, publish and pass are always loaded (never deferred by tool search)", () => {
   const tools = registeredTools();
-  for (const name of ["form", "ask", "tasks", "publish"]) {
+  for (const name of ["form", "ask", "tasks", "publish", "pass"]) {
     assert.equal(tools[name]?._meta?.["anthropic/alwaysLoad"], true, `${name} is not always-load`);
   }
 });
 
-void test("exactly form, ask, tasks and publish carry the always-load mark among all registered tools", () => {
+void test("exactly form, ask, tasks, publish and pass carry the always-load mark among all registered tools", () => {
   const tools = registeredTools();
   const names = Object.keys(tools);
   assert.ok(names.length > 3, `tools: ${names.join(", ")}`);
   const marked = names.filter((name) => tools[name]?._meta?.["anthropic/alwaysLoad"] === true);
-  assert.deepEqual(marked.sort(), ["ask", "form", "publish", "tasks"]);
+  assert.deepEqual(marked.sort(), ["ask", "form", "pass", "publish", "tasks"]);
 });
 
 void test("DESIGN_TOOL is mcp__ui__design", () => {

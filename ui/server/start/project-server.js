@@ -3,7 +3,7 @@
 // Requires Claude Code installed and authenticated on this machine — the SDK
 // drives the same local Claude Code the terminal uses.
 import http from "node:http";
-import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { WebSocketServer } from "ws";
 import { parseJSON } from "../../lib/json.js";
 import path from "node:path";
@@ -15,6 +15,7 @@ import {
   DOMAIN,
   DOMAIN_PLUGIN_DIR,
   ENGINE_LABEL,
+  FRAMEWORK_DIR,
 } from "../core/config.js";
 import { tryEnsureIgnores, ensureLogDir } from "../core/project-side.js";
 import { applyProjectGithubIdentity } from "../core/gh-token.js";
@@ -26,6 +27,7 @@ import { maybeStartHermesGateway } from "../integrations/hermes/hermes-gateway.j
 import { wireBrokerSweep } from "../integrations/codex/broker-sweep.wire.js";
 import { runShutdown } from "../core/shutdown.js";
 import { makeRestartExit } from "../core/restart-exit.js";
+import { respawn, respawnPlan } from "../core/restart-respawn.js";
 import { projectState } from "../core/http/project-state.js";
 import { recentSessions, deleteSession } from "../features/transcripts/transcripts.js";
 import { writeTranscript } from "../features/transcripts/transcript-write.js";
@@ -315,7 +317,11 @@ function handleRestartPost(_req, res) {
     runShutdown,
     supervised: Boolean(process.env.XENOMOON_SUPERVISED),
     respawn: () => {
-      spawn(process.argv0, process.argv.slice(1), { detached: true, stdio: "inherit" }).unref();
+      // The port as the shell spells it: PORT="${PORT:-...}" (an empty PORT counts as unset).
+      const envPort = process.env.PORT ?? "";
+      const portText = envPort === "" ? String(PORT) : envPort;
+      const input = { argv: process.argv, cwd: process.cwd(), frameworkDir: FRAMEWORK_DIR };
+      respawn(respawnPlan({ ...input, portText, exists: existsSync }));
     },
     exit: (code) => {
       process.exit(code);

@@ -3,7 +3,7 @@
 // the permission gate. Split out of session.js to keep makeCanUseTool's complexity (and
 // that file's length) in check.
 import { readdirSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 // The matchers live in ui/lib because the PreToolUse hook enforces the SAME rules on the surface
 // this layer cannot see — sub-agents, and terminal sessions with no server. Two copies would mean
 // two answers to "is this a push", and the permissive one would be the one that ships.
@@ -28,6 +28,8 @@ import {
   branchCreationRoutine,
 } from "../../lib/branch-doctrine.js";
 import { migrationsPending } from "../../lib/migrations.js";
+import { SPAWN_TOOLS } from "../../lib/spawn-tools.js";
+import { ONCE_BUTTONS } from "../../lib/permission-buttons.js";
 import { pushContractStops } from "../cli/issuekit-push.js";
 import { protectedStateFile, protectedStateDeny, realPathOr } from "../../lib/project-paths.js";
 import { ownerBoardDir } from "../../lib/workspace.js";
@@ -92,7 +94,7 @@ async function gateImageRead({ session, waitFor, log, toolName, input, agent }) 
     log("auto", { type: "permission", toolName, policy: "image-read-denied" });
     return { behavior: /** @type {const} */ ("deny"), message: SCREENSHOT_STUB };
   }
-  const { allow } = await waitFor("permission", { toolName, input, agent });
+  const { allow } = await waitFor("permission", { toolName, input, agent, buttons: ONCE_BUTTONS });
   return allow
     ? { behavior: /** @type {const} */ ("allow"), updatedInput: input }
     : { behavior: /** @type {const} */ ("deny"), message: SCREENSHOT_STUB };
@@ -121,6 +123,19 @@ function pipelineRoster() {
   }
   _roster = [...names];
   return _roster;
+}
+
+/** Is `type` (a dispatch's `subagent_type`) an agent of the installed roster, the whole name:
+ * bare `<name>`, or exactly `<plugin>:<name>` with `<plugin>` one of the two loaded plugins'
+ * names (`xenomoon` for the framework's, the pack's folder name for the domain's)?
+ * The main session's dispatch of one is a flow action that asks nothing (#158).
+ * @param {unknown} type @returns {boolean} */
+export function rosterAgent(type) {
+  if (typeof type !== "string") return false;
+  const parts = type.split(":");
+  const plugins = ["xenomoon", basename(dirname(DOMAIN_PLUGIN_DIR))];
+  const named = parts.length === 1 || (parts.length === 2 && plugins.includes(parts[0] ?? ""));
+  return named && pipelineRoster().includes(parts.at(-1) ?? "");
 }
 
 // Raw issue WRITES (`gh issue` writes, `gh api` issue writes) are refused for EVERY agent by
@@ -249,7 +264,7 @@ export function orchestratorGate({ log, toolName, input, agent }) {
         "and let it make the change in its own context.",
     );
   }
-  if (toolName === "Task") {
+  if (SPAWN_TOOLS.has(toolName)) {
     const type = /** @type {{ subagent_type?: unknown }} */ (input)?.subagent_type;
     if (typeof type === "string" && GENERIC_SUBAGENT_TYPES.has(type) && pipelineRoster().length) {
       return deny(
@@ -519,7 +534,8 @@ async function consequentialActionGate({ session, waitFor, log, toolName, input,
     // classification this gate just did — "this one command does 4 consequential things" — is
     // computed and thrown away, leaving the human to approve a metered API call with no idea it
     // costs anything.
-    const { allow } = await waitFor("permission", { toolName, input, agent, reason: message });
+    const card = { toolName, input, agent, reason: message, buttons: ONCE_BUTTONS };
+    const { allow } = await waitFor("permission", card);
     return allow
       ? { behavior: /** @type {const} */ ("allow"), updatedInput: input }
       : deny(message);
@@ -535,6 +551,9 @@ async function consequentialActionGate({ session, waitFor, log, toolName, input,
         : `This ONE command does ${questions.length} consequential things — approving it approves all of them:\n\n` +
             questions.map((q) => `• ${q}`).join("\n\n"),
     );
+  // A push that passed every refusal and question above (only the push lane's can, #158) is
+  // allowed here: falling through would show the owner the generic card for a routine push.
+  if (facts.push) return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
 
   return null;
 }

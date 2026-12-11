@@ -4,6 +4,7 @@
 // turn end. The mutable maps are explicit dependencies (owned by runSession) — no closure
 // state lives here.
 import { runningChip, emitRunning, toolTarget } from "./stream.js";
+import { SPAWN_TOOLS } from "../../lib/spawn-tools.js";
 import {
   applyOp,
   addBackgroundTask,
@@ -105,7 +106,6 @@ const ancestryByTool = new Map();
 /** @type {Map<string, Ancestry>} */
 const spawnAncestry = new Map();
 const SPAWN_CAP = 10000;
-const SPAWN_TOOLS = new Set(["Agent", "Task"]);
 
 /** Drop the oldest entry of an insertion-ordered Map/Set once it passes its cap.
  * @param {Map<string, unknown> | Set<string>} store */

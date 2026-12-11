@@ -9,7 +9,7 @@ import {
   frameworkMergeIn,
   mergeIn,
   pushIn,
-  pushTargetIn,
+  pushRefIn,
   spendIn,
 } from "./consequential.js";
 import { issueWriteIn } from "./consequential.issue.js";
@@ -81,14 +81,27 @@ export function readHookFacts(cmd) {
 }
 
 /** What the matchers need beyond the command: the session's folder and the framework checkout
- * (absolute; "" when unknown), the framework's `owner/name` (null when unknown), and the
- * project's declared spend patterns.
- * @typedef {{ cwd?: string, frameworkDir?: string, frameworkRepo?: string | null, spendPatterns?: string[] }} ReadContext */
+ * (absolute; "" when unknown), the framework's `owner/name` (null when unknown), the
+ * project's declared spend patterns, and whether a folder is a checkout of the session's project
+ * (the cd push shape, #158; without it that shape names no target).
+ * @typedef {{ cwd?: string, frameworkDir?: string, frameworkRepo?: string | null, spendPatterns?: string[], inProject?: (dir: string) => boolean }} ReadContext */
+
+/** The text of the cd push shape (#158): bare characters around exactly one `&&`. */
+const AND_CHAIN_RE = /^[\sA-Za-z0-9._/~-]*&&[\sA-Za-z0-9._/~-]*$/;
+
+/** The routine push's parts (`pushRefIn`) of `cmd`, read as `r`: the one-segment shape, or
+ * `cd <dir> && <push>` when `inProject(dir)`. The one parse behind `pushTarget` and the How-far
+ * check at the push (issuekit-push.js `pushContractStops`), so both name the same push.
+ * @param {string} cmd @param {import("./shell-read.js").ShellRead} r
+ * @param {(dir: string) => boolean} [inProject] */
+export function pushRefOf(cmd, r, inProject = () => false) {
+  return pushRefIn(r.segs, r.bare, { chain: AND_CHAIN_RE.test(cmd), inProject });
+}
 
 /** Every fact a gate decides from.
  * @typedef {object} CommandFacts
  * @property {boolean} push a segment runs `git push`
- * @property {string | null} pushTarget the branch of the routine push shape, or null (gates)
+ * @property {string | null} pushTarget the branch of the routine push shape (`pushRefOf`), or null (gates)
  * @property {boolean} merge a segment merges a PR or promotes
  * @property {boolean} frameworkMerge a merge of a framework PR by any door other than `issuekit pr merge`
  * @property {boolean} deps a segment changes dependencies
@@ -100,14 +113,14 @@ export function readHookFacts(cmd) {
 /** Read `cmd` once and answer every consequential check from its segments and the substitutions
  * that run (`$(…)` and backticks in double quotes or heredocs, at any nesting): a command the
  * shell executes is a command wherever it is written. `pushTarget` reads the segments alone (its
- * shape is one bare segment). Throws `ShellTooDeep` past the depth budget (`readOrRefuse`).
+ * shape is one bare segment, or `cd <project checkout> && <it>`: `pushRefOf`). Throws `ShellTooDeep` past the depth budget (`readOrRefuse`).
  * @param {string} cmd the Bash command text @param {ReadContext} [ctx] @returns {CommandFacts} */
 export function readCommand(cmd, ctx = {}) {
   const r = readOrRefuse(cmd);
   const running = [...r.segs, ...r.subst];
   return {
     push: pushIn(running),
-    pushTarget: pushTargetIn(r.segs, r.bare),
+    pushTarget: pushRefOf(cmd, r, ctx.inProject)?.branch ?? null,
     merge: mergeIn(running),
     frameworkMerge: frameworkMergeIn(
       r.segs,

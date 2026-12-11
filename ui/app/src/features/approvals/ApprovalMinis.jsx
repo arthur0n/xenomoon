@@ -11,10 +11,10 @@ import { PermissionParts } from "./PermissionCard.jsx";
 /** @typedef {import("../../core/state.js").Approval} Approval */
 /** @typedef {(msg: object) => void} Send */
 
-/** The mini row's head: the agent chip and a space, when an agent other than main raised it.
+/** The mini row's head: the chip of the agent that raised it ("main" included) and a space.
  * @param {{ agent?: string }} props */
 function Chip({ agent }) {
-  if (!agent || agent === "main") return null;
+  if (!agent) return null;
   return (
     <>
       <AgentChip agent={agent} />{" "}

@@ -199,7 +199,7 @@ void test("codex: a sub-agent's design attack without issue is refused before it
   }
 });
 
-void test("codex: main without issue, sub-agent with issue or without design go to the prompt", async () => {
+void test("codex: main without issue, sub-agent with issue or without design pass the guard, allowed with no card (#158)", async () => {
   const cases = /** @type {const} */ ([
     [new Map(), { kind: "adversarial-review", design: "x" }],
     [ANALYST, { kind: "adversarial-review", design: "x", issue: 111 }],
@@ -209,9 +209,8 @@ void test("codex: main without issue, sub-agent with issue or without design go 
   for (const [labels, input] of cases) {
     const { canUse, waited } = setup(labels);
     const r = await canUse(CODEX_TOOL, { ...input });
-    assert.equal(r.behavior, "deny", "the fake prompt answers no");
-    assert.equal(message(r), "Denied from the web UI");
-    assert.deepEqual(waited, ["permission"], JSON.stringify(input));
+    assert.equal(r.behavior, "allow", JSON.stringify(input));
+    assert.deepEqual(waited, [], JSON.stringify(input));
   }
 });
 
@@ -286,19 +285,19 @@ void test("design tool: the analyst's rank follows how its agent was started, al
 
 void test("codex: a sub-agent's issue 0 counts as given; empty, blank and null do not", async () => {
   // Pinned as the code behaves: only a string that trims to nothing, or null/undefined, is "no issue".
+  // Given: allowed with no card (#158); not given: refused by the guard, no card either.
   const cases = /** @type {const} */ ([
-    [0, "deny", ["permission"]],
-    ["", "deny", []],
-    ["  ", "deny", []],
-    [null, "deny", []],
+    [0, "allow"],
+    ["", "deny"],
+    ["  ", "deny"],
+    [null, "deny"],
   ]);
-  for (const [issue, , waitedExpected] of cases) {
+  for (const [issue, behavior] of cases) {
     const { canUse, waited } = setup(ANALYST);
     const r = await canUse(CODEX_TOOL, { kind: "adversarial-review", design: "x", issue });
-    assert.equal(r.behavior, "deny", "the fake prompt answers no");
-    const refused = /pass the issue number/.test(message(r));
-    assert.equal(refused, waitedExpected.length === 0, `issue ${JSON.stringify(issue)}`);
-    assert.deepEqual(waited, waitedExpected, `issue ${JSON.stringify(issue)}`);
+    assert.equal(r.behavior, behavior, `issue ${JSON.stringify(issue)}`);
+    if (behavior === "deny") assert.match(message(r), /pass the issue number/);
+    assert.deepEqual(waited, [], `issue ${JSON.stringify(issue)}`);
   }
 });
 

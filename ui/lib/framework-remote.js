@@ -99,24 +99,44 @@ const real = (p) => realPathOr(p, (x) => x);
  * boundary there). Only decides whether the framework repo is worth reading. */
 const MERGE_WORDS_RE = /\b(merge|merges|promote)\b|mergePullRequest|enablePullRequestAutoMerge/i;
 
+/** The git common dir of the checkout at `dir` (real path), or null when it is none.
+ * @param {string} dir @param {GitRunner} run @returns {string | null} */
+function commonDir(dir, run) {
+  const [out] = linesOf(run(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"]));
+  return out ? real(out) : null;
+}
+
+/** Is a folder a checkout of the project at `projectDir` (its own or a worktree: the same git
+ * common dir)? The cd push shape's test (#158, `pushRefOf`). Reads git only when asked.
+ * @param {string} projectDir @param {GitRunner} [run] @returns {(dir: string) => boolean} */
+export function checkoutOf(projectDir, run = runGit) {
+  return (dir) => {
+    const mine = projectDir ? commonDir(projectDir, run) : null;
+    return mine !== null && commonDir(dir, run) === mine;
+  };
+}
+
 /**
  * Every fact a gate decides from (`readCommand`), for `cmd` run in the folder `cwd`. Gathers the
  * framework-merge context first (real folders, the framework's `owner/name`); the repo is read
  * only for a merge-shaped command, through `readRepo` (a caller may cache it). Without merge
  * words there is no framework context, so the framework-merge fact is false, as before.
+ * `projectDir` (default `cwd`) is the project a `cd <dir> && git push …` must be a checkout of
+ * (`checkoutOf`, #158); the How-far check at the push uses the same folder.
  * @param {string} cmd @param {unknown} cwd @param {string} frameworkDir
- * @param {{ readRepo?: (dir: string) => string | null, spendPatterns?: string[] }} [deps]
+ * @param {{ readRepo?: (dir: string) => string | null, spendPatterns?: string[], projectDir?: string }} [deps]
  * @returns {import("./consequential.read.js").CommandFacts}
  */
 export function commandFactsAt(
   cmd,
   cwd,
   frameworkDir,
-  { readRepo = frameworkRepo, spendPatterns = [] } = {},
+  { readRepo = frameworkRepo, spendPatterns = [], projectDir } = {},
 ) {
   const r = readShell(cmd);
+  const inProject = checkoutOf(projectDir ?? (typeof cwd === "string" ? cwd : ""));
   const words = [...r.segs, ...r.subst].flat().concat(r.comments).join(" ");
-  if (!MERGE_WORDS_RE.test(words)) return readCommand(cmd, { spendPatterns });
+  if (!MERGE_WORDS_RE.test(words)) return readCommand(cmd, { spendPatterns, inProject });
   const dir = real(frameworkDir);
   const here = typeof cwd === "string" && cwd ? real(cwd) : "";
   return readCommand(cmd, {
@@ -124,6 +144,7 @@ export function commandFactsAt(
     frameworkDir: dir,
     frameworkRepo: readRepo(dir),
     spendPatterns,
+    inProject,
   });
 }
 

@@ -52,6 +52,52 @@ test("pushTargetIn: ONLY the strict shape names a branch — everything else nul
     assert.equal(pushTarget(cmd), null, cmd);
 });
 
+// #158: `cd <dir> && [rtk] git push [-u] <remote> <branch>` names the branch only when `dir` is a
+// checkout of the session's project (`inProject`); every near-shape stays null, as today.
+test("pushTarget: the cd shape names the branch only for a project checkout, in its exact form", () => {
+  const inWt = { inProject: (/** @type {string} */ d) => d === "/p/wt" };
+  const target = (/** @type {string} */ cmd) => readCommand(cmd, inWt).pushTarget;
+  assert.equal(target("cd /p/wt && rtk git push -u origin fix/1"), "fix/1");
+  assert.equal(target("cd /p/wt && git push origin fix/1"), "fix/1");
+  assert.equal(pushTarget("cd /p/wt && git push origin fix/1"), null, "no project test: null");
+  for (const cmd of [
+    "cd /p/other && git push origin fix/1", // not a checkout of the project
+    "cd wt && git push origin fix/1", // relative cd
+    "cd /p/wt; git push origin fix/1",
+    "cd /p/wt || git push origin fix/1",
+    "cd /p/wt && git push origin fix/1 && echo done", // a third segment
+    'cd "/p/wt" && git push origin fix/1', // quotes
+    "cd $WT && git push origin fix/1", // expansion
+    "cd /p/wt && git -C /p/wt push origin fix/1", // -C inside the cd shape
+    "cd /p/wt && git push --force origin fix/1",
+  ])
+    assert.equal(target(cmd), null, cmd);
+});
+
+// #158 review: a qualified ref is compared literally with the deploy branch, so it gates (null) in
+// every form; a cd folder that is not a plain normalised absolute path gates even when the
+// checkout test would say yes (`git -C` resolves a symlink before `..`, the shell's `cd` does not).
+test("pushTarget: a refs/ branch and a cd folder with ., .. or an empty segment name no target", () => {
+  const any = { inProject: () => true };
+  const target = (/** @type {string} */ cmd) => readCommand(cmd, any).pushTarget;
+  assert.equal(
+    target("cd /p/wt && git push origin fix/1"),
+    "fix/1",
+    "the plain shape still names it",
+  );
+  for (const cmd of [
+    "git push origin refs/heads/main",
+    "git -C /p/wt push origin refs/heads/main",
+    "cd /p/wt && git push origin refs/heads/main",
+    "cd /p/x/../wt && git push origin fix/1",
+    "cd /p/./wt && git push origin fix/1",
+    "cd /p/wt/ && git push origin fix/1",
+    "cd /p//wt && git push origin fix/1",
+    "cd / && git push origin fix/1",
+  ])
+    assert.equal(target(cmd), null, cmd);
+});
+
 test("pushDecision: the orchestrator is denied under EVERY policy — routing, not policy", () => {
   for (const policy of POLICIES)
     for (const reaches of [true, false, null]) {

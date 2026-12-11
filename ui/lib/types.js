@@ -332,6 +332,9 @@
  * @typedef {{ type: "ask_card", taskId: string, question: string,
  *   options: { label: string, meaning: string }[], preset: QuestionPreset, repo?: string,
  *   issue?: number, agent: string }} AskCardMsg */
+/** A permission card's button: "once" (allow this call), "always" (allow and remember), "deny".
+ * The server lists them in the card's message (ui/lib/permission-buttons.js).
+ * @typedef {"once" | "always" | "deny"} PermissionButton */
 /**
  * Server -> browser. Discriminated on `type`.
  * @typedef {(
@@ -339,7 +342,7 @@
  *   | { type: "event", message: SdkEvent }
  *   | { type: "ask", id: number, boot: string, input: { questions?: Question[] }, agent?: string }
  *   | { type: "form", id: number, boot: string, input: FormSpec, agent?: string }
- *   | { type: "permission", id: number, boot: string, toolName: string, input: ToolInput, agent?: string, reason?: string }
+ *   | { type: "permission", id: number, boot: string, toolName: string, input: ToolInput, agent?: string, reason?: string, buttons?: readonly PermissionButton[] }
  *   | { type: "policy", value: string }
  *   | { type: "history", items?: HistoryItem[] }
  *   | { type: "tasks", tasks: Task[] }

@@ -25,9 +25,10 @@ import { prGateFacts } from "./issuekit-plumb.js";
 import { findWorkspace, repoFor } from "../../lib/workspace.js";
 import { resolveProjectDir } from "../../lib/project-settings.js";
 import { readHowFar, howFarStop, HOW_FAR_LABELS } from "./how-far.js";
-import { checkoutState, publishRange } from "./issuekit-checkout.js";
+import { checkoutState } from "./issuekit-checkout.js";
 import { readShell } from "../../lib/shell-read.js";
-import { pushRefIn } from "../../lib/consequential.js";
+import { pushRefOf } from "../../lib/consequential.read.js";
+import { checkoutOf } from "../../lib/framework-remote.js";
 import path from "node:path";
 
 export { GIT_RUN, publishRange, fetchedRange } from "./issuekit-checkout.js";
@@ -264,7 +265,9 @@ export const PUSH_CONTRACT_IO = {
     return out.out.trim() === "" ? null : out.out.trim();
   },
   /** The commits the push of `branch` publishes: `<remote>/<branch>..<branch>`; with no such
-   * remote ref, the branch's commits on no branch of that remote; failing both, `publishRange`'s.
+   * remote ref, the branch's commits on no branch of that remote; failing both: no commits when
+   * `at` is no git repository (nothing is published from there; the hook tests' plain folders),
+   * else a throw — read as unreadable, which asks — never HEAD's range (#158).
    * @param {string} remote @param {string} branch @param {string} at */
   commits: (remote, branch, at) => {
     /** @param {string[]} args */
@@ -274,7 +277,11 @@ export const PUSH_CONTRACT_IO = {
     if (log.status === 0) return commitLines(log.out);
     // A first push (no remote ref): the branch's commits on no branch of that remote.
     const first = git_(["log", `refs/heads/${branch}`, "--not", `--remotes=${remote}`, "--format=%h\t%s"]); // prettier-ignore
-    return first.status === 0 ? commitLines(first.out) : publishRange(remote, branch, git_).commits;
+    if (first.status === 0) return commitLines(first.out);
+    if (git_(["rev-parse", "--git-dir"]).status !== 0) return [];
+    throw new Error(
+      `the branch ${branch} could not be read: ${first.err || `exit ${first.status}`}`,
+    );
   },
   /** @param {string} at */
   repos: (at) => verbRepos({}, at),
@@ -284,17 +291,27 @@ export const PUSH_CONTRACT_IO = {
 
 /** The How-far STOPs for the ACTUAL push command `cmd` run in `cwd` (#151 C1), judged by
  * `howFarPushStops` on the issues cited by the commits it publishes, and what could not be read
- * (#151 T1). Only the routine shape (`pushRefIn`, the parse behind `pushTarget`) is read: its remote
- * (else the branch's configured remote, else origin), its branch, its `-C` folder. Any other shape,
+ * (#151 T1). Only the routine shape (`pushRefOf`, the parse behind `pushTarget`) is read: its remote
+ * (else the branch's configured remote, else origin), its branch, its `-C` folder or the `cd`
+ * folder of `cd <dir> && git push …` when that is a checkout of `projectDir` (#158; default `cwd`). Any other shape,
  * an unreadable issue, an unreadable line or a read that throws (no repo, no gh) is named in
  * `unreadable`, which `pushDecision` turns into an ask where today allows. An issue with no line,
  * or no cited issue (checked before the issues repo is read), adds nothing: today's decision.
  * @param {string} cmd @param {string} cwd @param {Doctrine} doctrine @param {boolean | null} reaches
- * @param {typeof PUSH_CONTRACT_IO} [io] @returns {{ stops: string[], unreadable: string[] }} */
-export function pushContractStops(cmd, cwd, doctrine, reaches, io = PUSH_CONTRACT_IO) {
+ * @param {typeof PUSH_CONTRACT_IO} [io] @param {string} [projectDir] the session's project folder
+ * @returns {{ stops: string[], unreadable: string[] }} */
+export function pushContractStops(
+  cmd,
+  cwd,
+  doctrine,
+  reaches,
+  io = PUSH_CONTRACT_IO,
+  projectDir = cwd,
+) {
+  // prettier-ignore
   try {
     const r = readShell(cmd);
-    const ref = pushRefIn(r.segs, r.bare);
+    const ref = pushRefOf(cmd, r, checkoutOf(projectDir));
     if (!ref)
       return { stops: [], unreadable: ["the push is not the routine `git push <remote> <branch>` shape, so the commits it publishes cannot be read"] }; // prettier-ignore
     const at = ref.dir ? path.resolve(cwd, ref.dir) : cwd;

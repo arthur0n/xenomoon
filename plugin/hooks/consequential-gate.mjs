@@ -511,7 +511,9 @@ process.stdin.on("end", () => {
       : {};
     let facts;
     try {
-      facts = m.commandFactsAt(cmd, cwd, FRAMEWORK_DIR, { spendPatterns: p.spendPatterns, ...readRepo }); // prettier-ignore
+      // The project a `cd <dir> && git push …` must be a checkout of (#158): the resolved project
+      // folder, as on the server and in the How-far check at the push below, so all name one push.
+      facts = m.commandFactsAt(cmd, cwd, FRAMEWORK_DIR, { spendPatterns: p.spendPatterns, projectDir: projectDir || cwd, ...readRepo }); // prettier-ignore
     } catch (e) {
       const deep = tooDeepDeny(e);
       if (deep) deny(deep);
@@ -582,7 +584,7 @@ process.stdin.on("end", () => {
         );
         const got =
           typeof ip.pushContractStops === "function"
-            ? ip.pushContractStops(cmd, cwd || projectDir, doctrineOf(), reaches)
+            ? ip.pushContractStops(cmd, cwd || projectDir, doctrineOf(), reaches, undefined, projectDir || cwd) // prettier-ignore
             : null;
         /** @param {unknown} a @returns {string[]} */
         const strings = (a) => (Array.isArray(a) ? a.filter((x) => typeof x === "string") : []);

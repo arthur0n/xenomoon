@@ -214,5 +214,6 @@ function toApproval(s, msg, replay) {
     toolName: msg.toolName,
     toolInput: msg.input,
     ...(msg.reason !== undefined ? { reason: msg.reason } : {}),
+    ...(msg.buttons !== undefined ? { buttons: msg.buttons } : {}),
   };
 }

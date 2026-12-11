@@ -47,26 +47,40 @@ const RES_REF = /res:\/\/[A-Za-z0-9_./-]+\.(?:tscn|tres|escn|glb|gltf)\b/g;
 /** @type {string[]} */
 export const GAME_CODENAMES = [];
 
-/** The bound project's own proper nouns — the deterministic privacy floor every scan gets:
- * the project dir's basename + its package.json `name`. Callers may concat extra terms (e.g. a
- * `contamination.denylist` array from .xenomoon.json). Pure read, no config.js dependency.
- * @param {string} projectDir @returns {string[]} lowercase terms, junk filtered */
-export function denylistFor(projectDir) {
+/** Words too generic to be evidence of anything: a project named `api` would otherwise make
+ * every guard reject the framework's own vocabulary. The ONE list every name guard uses (#86). */
+export const GENERIC_TERMS = new Set(["app", "web", "api", "site", "src", "main", "project"]);
+
+/** Whether a term is distinctive enough to accuse a file of contamination: 3+ characters and
+ * not a GENERIC_TERMS word. The ONE rule every name guard uses (#86).
+ * @param {string} term @returns {boolean} */
+export function isUsableTerm(term) {
+  return term.length >= 3 && !GENERIC_TERMS.has(term);
+}
+
+/** The names one project directory answers to, lowercased: its folder, and its package.json
+ * `name` without its `@scope/`. Unfiltered (see isUsableTerm).
+ * @param {string} projectDir @returns {string[]} */
+export function namesFor(projectDir) {
   /** @type {string[]} */
-  const terms = [path.basename(projectDir)];
+  const names = [path.basename(projectDir).toLowerCase()];
   try {
     const pkg = /** @type {{ name?: string }} */ (
       parseJSON(readFileSync(path.join(projectDir, "package.json"), "utf8"))
     );
-    if (pkg.name) terms.push(pkg.name.replace(/^@[^/]+\//, ""));
+    if (pkg.name) names.push(pkg.name.replace(/^@[^/]+\//, "").toLowerCase());
   } catch {
-    /* no package.json — the basename still stands */
+    /* no package.json — the folder name still stands */
   }
-  // 3+ chars and not a generic word — a one-letter or "app"-ish name would flood the gate.
-  const generic = new Set(["app", "web", "api", "site", "game", "project", "src", "main"]);
-  return [...new Set(terms.map((t) => t.toLowerCase()))].filter(
-    (t) => t.length >= 3 && !generic.has(t),
-  );
+  return names;
+}
+
+/** The bound project's own proper nouns — the deterministic privacy floor every scan gets:
+ * namesFor(projectDir), deduplicated, kept by isUsableTerm. Callers may concat extra terms (e.g.
+ * a `contamination.denylist` array from .xenomoon.json). Pure read, no config.js dependency.
+ * @param {string} projectDir @returns {string[]} lowercase terms, junk filtered */
+export function denylistFor(projectDir) {
+  return [...new Set(namesFor(projectDir))].filter(isUsableTerm);
 }
 
 /** Verbatim project-fact lines — the opt-in leakage signal (a promoted artifact reproducing

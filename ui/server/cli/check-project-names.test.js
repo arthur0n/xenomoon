@@ -288,11 +288,11 @@ test("99: a distinctive projects-map key is a term in tree mode; generic keys ar
   const file = path.join(repo, "ui", "a.js");
   const env = registryWith({
     zebrafish: { dir: "/ws/folder-one" },
-    staging: { dir: "/ws/folder-two" },
-    build: { dir: "/ws/folder-three" },
-    production: { dir: "/ws/folder-four" },
+    app: { dir: "/ws/folder-two" },
+    web: { dir: "/ws/folder-three" },
+    api: { dir: "/ws/folder-four" },
   });
-  writeFileSync(file, "// deploy to staging, build production\n");
+  writeFileSync(file, "// the web app calls the api\n");
   git(repo, ["add", "-A"]);
   const clean = check(["--repo", repo], env);
   assert.equal(clean.status, 0, `generic keys never accuse: ${clean.out}`);
@@ -313,8 +313,8 @@ test("99: --text refuses a name with its line number and the advice", () => {
 
 test("99: --text passes clean text, and text holding only a generic alias", () => {
   assert.equal(check(["--text"], envWith(TERM), "a neutral branch name\n").status, 0);
-  const env = registryWith({ staging: { dir: "/ws/zebrafish-shop" } });
-  const r = check(["--text"], env, "deploy to staging and build\n");
+  const env = registryWith({ app: { dir: "/ws/zebrafish-shop" } });
+  const r = check(["--text"], env, "deploy the app and build\n");
   assert.equal(r.status, 0, r.out);
   assert.match(r.out, /none of 1 known/, "the alias is dropped, the folder name is the one term");
   assert.equal(check(["--text"], env, "for zebrafish-shop\n").status, 1, "the folder still bites");

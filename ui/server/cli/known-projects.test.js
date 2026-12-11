@@ -12,6 +12,26 @@ import {
   installProjectDirs,
   installTerms,
 } from "./known-projects.js";
+import { GENERIC_TERMS, denylistFor } from "../features/promotions/contamination.js";
+
+const SEVEN = ["api", "app", "main", "project", "site", "src", "web"];
+
+/** Run `fn` with a fresh temp workspace, removed afterwards.
+ * @param {(ws: string) => void} fn */
+function inWorkspace(fn) {
+  const ws = mkdtempSync(path.join(os.tmpdir(), "known-projects-"));
+  try {
+    fn(ws);
+  } finally {
+    rmSync(ws, { recursive: true, force: true });
+  }
+}
+
+/** Both entry points on one folder: the denylist and the registry reader.
+ * @param {string} dir @returns {{ deny: string[], known: string[] }} */
+function bothFor(dir) {
+  return { deny: [...denylistFor(dir)].sort(), known: knownProjectTerms({ boundProjectDir: dir }) };
+}
 
 /** A readFile that serves `<install>/.xenomoon.json` from a map; anything else is ENOENT.
  * @param {Record<string, unknown>} files install dir → parsed descriptor */
@@ -48,9 +68,10 @@ test("nothing known yields no terms — and the caller must say so, not pass sil
 
 test("generic words are never terms", () => {
   // A project named `api` would otherwise make the gate reject the framework's own vocabulary.
-  for (const generic of ["ui", "app", "api", "core", "test", "docs", "project"])
+  for (const generic of ["app", "web", "api", "site", "src", "main", "project"])
     assert.equal(isUsableTerm(generic), false, generic);
-  assert.equal(isUsableTerm("abc"), false, "too short to be evidence");
+  assert.equal(isUsableTerm("ab"), false, "too short to be evidence");
+  assert.equal(isUsableTerm("abc"), true, "3 characters is enough");
   assert.equal(isUsableTerm("alpha"), true);
 });
 
@@ -215,9 +236,9 @@ test("99: generic profile keys are dropped, the folders of those profiles stay",
   const readFile = fakeInstalls({
     "/ws/one-xm": {
       projects: {
-        staging: { dir: "/ws/alpha-shop" },
-        build: { dir: "/ws/beta-app" },
-        production: { dir: "/ws/gamma-site" },
+        app: { dir: "/ws/alpha-shop" },
+        web: { dir: "/ws/beta-app" },
+        api: { dir: "/ws/gamma-site" },
       },
     },
   });
@@ -225,5 +246,55 @@ test("99: generic profile keys are dropped, the folders of those profiles stay",
     "alpha-shop",
     "beta-app",
     "gamma-site",
+  ]);
+});
+
+test("86: denylistFor and knownProjectTerms give the same terms for the same folder", () => {
+  inWorkspace((ws) => {
+    const scoped = path.join(ws, "zebrafish");
+    mkdirSync(scoped);
+    writeFileSync(path.join(scoped, "package.json"), JSON.stringify({ name: "@scope/alpha-pkg" }));
+    const cases = [
+      [path.join(ws, "abc"), ["abc"]],
+      [path.join(ws, "ab"), []],
+      [scoped, ["alpha-pkg", "zebrafish"]],
+      ...["core", "docs", "test", "game"].map((n) => [path.join(ws, n), [n]]),
+    ];
+    for (const [dir, expected] of cases) {
+      const { deny, known } = bothFor(String(dir));
+      assert.deepEqual(deny, expected, `denylistFor ${path.basename(String(dir))}`);
+      assert.deepEqual(known, deny, `knownProjectTerms ${path.basename(String(dir))}`);
+    }
+  });
+});
+
+test("86: each generic word as a folder name yields no term from either entry point", () => {
+  inWorkspace((ws) => {
+    for (const word of SEVEN) {
+      const { deny, known } = bothFor(path.join(ws, word));
+      assert.deepEqual(deny, [], `denylistFor ${word}`);
+      assert.deepEqual(known, [], `knownProjectTerms ${word}`);
+    }
+  });
+});
+
+test("86: GENERIC_TERMS is exactly the seven agreed words", () => {
+  assert.deepEqual([...GENERIC_TERMS].sort(), SEVEN, "to add a word, change this list on purpose");
+});
+
+test("86: a profile alias follows the same rule as a folder name", () => {
+  const readFile = fakeInstalls({
+    "/ws/one-xm": {
+      projects: {
+        abc: { dir: "/ws/ab" },
+        ab: { dir: "/ws/ab" },
+        app: { dir: "/ws/ab" },
+        staging: { dir: "/ws/ab" },
+      },
+    },
+  });
+  assert.deepEqual(knownProjectTerms({ installs: { "/ws/one-xm": null }, readFile }), [
+    "abc",
+    "staging",
   ]);
 });

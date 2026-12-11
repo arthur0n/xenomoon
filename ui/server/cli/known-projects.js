@@ -13,59 +13,15 @@ import path from "node:path";
 import { readFileSync, existsSync } from "node:fs";
 import { parseJSON } from "../../lib/json.js";
 import { salvageProfiles } from "./profiles.js";
-import { denylistFor, businessTermsFor } from "../features/promotions/contamination.js";
+import {
+  denylistFor,
+  businessTermsFor,
+  isUsableTerm,
+  namesFor,
+} from "../features/promotions/contamination.js";
 
-/** Words too generic to be evidence of anything. A project named `api` would otherwise make
- * the gate reject the framework's own vocabulary on every line. */
-const TOO_GENERIC = new Set([
-  "ui",
-  "app",
-  "api",
-  "web",
-  "src",
-  "lib",
-  "core",
-  "main",
-  "test",
-  "tests",
-  "docs",
-  "node",
-  "code",
-  "data",
-  "site",
-  "www",
-  "dev",
-  "new",
-  "temp",
-  "tmp",
-  "project",
-  "default",
-  "build",
-  "staging",
-  "production",
-]);
-
-/** Whether a term is distinctive enough to accuse a file of contamination.
- * @param {string} term @returns {boolean} */
-export function isUsableTerm(term) {
-  return term.length >= 4 && !TOO_GENERIC.has(term);
-}
-
-/** The names one project directory answers to: its folder, and its package name.
- * @param {string} projectDir @returns {string[]} */
-export function namesFor(projectDir) {
-  /** @type {string[]} */
-  const names = [path.basename(projectDir).toLowerCase()];
-  try {
-    const pkg = /** @type {{ name?: string }} */ (
-      parseJSON(readFileSync(path.join(projectDir, "package.json"), "utf8"))
-    );
-    if (pkg.name) names.push(pkg.name.replace(/^@[^/]+\//, "").toLowerCase());
-  } catch {
-    /* no package.json — the folder name still stands */
-  }
-  return names;
-}
+// The one term rule and the one name reader live in contamination.js (#86); re-exported here.
+export { isUsableTerm, namesFor };
 
 /** Every project directory ONE install serves: each entry of its `projects` map, plus the root
  * `projectDir` of a single-project install when the file still carries one. The one reader of

@@ -1,13 +1,40 @@
 // Client docs generator (#48): only `audience: client` records whose status is stable (absent
 // counts as stable) reach the output; the output never lands inside the repo. Fake records only.
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { outProblem, scanClientDocs, selectClientDocs, writeClientDocs } from "./client-docs.js";
+import {
+  clientDocTerms,
+  outProblem,
+  scanClientDocs,
+  selectClientDocs,
+  writeClientDocs,
+} from "./client-docs.js";
+
+/** Every temp folder of this file; removed once when the file's tests end. @type {string[]} */
+const scratch = [];
+after(() => {
+  for (const dir of scratch) rmSync(dir, { recursive: true, force: true });
+});
+
+/** A new temp folder under the OS temp dir, removed after the last test. @param {string} prefix */
+function scratchDir(prefix) {
+  const dir = mkdtempSync(path.join(tmpdir(), prefix));
+  scratch.push(dir);
+  return dir;
+}
 
 /** Run the CLI with an empty install registry and no local denylist file, so only --deny and
  * the given env terms count. @param {string[]} args @param {NodeJS.ProcessEnv} [env] */
@@ -17,7 +44,7 @@ const run = (args, env = {}) => {
     stdio: "pipe",
     env: {
       ...base,
-      HOME: mkdtempSync(path.join(tmpdir(), "client-docs-home-")),
+      HOME: scratchDir("client-docs-home-"),
       XENOMOON_REGISTRY: path.join(tmpdir(), "client-docs-no-registry.json"),
       ...env,
     },
@@ -32,7 +59,7 @@ const record = (slug, extra, body = `Decision of ${slug}.\n\n## Why\n\nWhy of ${
 
 /** A fake library: one record per case. @returns {string} the library root */
 function fakeLibrary() {
-  const root = mkdtempSync(path.join(tmpdir(), "client-docs-lib-"));
+  const root = scratchDir("client-docs-lib-");
   const dir = path.join(root, "verdicts");
   mkdirSync(dir);
   /** @param {string} slug @param {string} extra */
@@ -54,7 +81,7 @@ test("selectClientDocs keeps client + stable (absent or explicit); drops depreca
 });
 
 test("writeClientDocs writes bodies without frontmatter plus an index", () => {
-  const out = path.join(mkdtempSync(path.join(tmpdir(), "client-docs-out-")), "site");
+  const out = path.join(scratchDir("client-docs-out-"), "site");
   writeClientDocs(fakeLibrary(), out);
   const page = readFileSync(path.join(out, "verdicts", "shared-ok.md"), "utf8");
   assert.equal(page, "Decision of shared-ok.\n\n## Why\n\nWhy of shared-ok.\n");
@@ -67,10 +94,10 @@ test("writeClientDocs writes bodies without frontmatter plus an index", () => {
 });
 
 test("outProblem refuses the repo and a non-empty folder", () => {
-  const repo = mkdtempSync(path.join(tmpdir(), "client-docs-repo-"));
+  const repo = scratchDir("client-docs-repo-");
   assert.match(outProblem(repo, repo), /inside the framework repo/);
   assert.match(outProblem(path.join(repo, "out"), repo), /inside the framework repo/);
-  const full = mkdtempSync(path.join(tmpdir(), "client-docs-full-"));
+  const full = scratchDir("client-docs-full-");
   writeFileSync(path.join(full, "x.md"), "x");
   assert.match(outProblem(full, repo), /not empty/);
   assert.equal(outProblem(path.join(full, "..", "client-docs-new"), repo), "");
@@ -89,7 +116,7 @@ test("scanClientDocs finds a planted term in the output; clean output passes (#4
     path.join(root, "verdicts", "shared-ok.md"),
     record("shared-ok", "audience: client\n", "Built for Acme-Fake last spring.\n\n## Why\n\nW.\n"),
   );
-  const out = path.join(mkdtempSync(path.join(tmpdir(), "client-docs-scan-")), "site");
+  const out = path.join(scratchDir("client-docs-scan-"), "site");
   writeClientDocs(root, out);
   const hits = scanClientDocs(out, ["acme-fake"]);
   assert.deepEqual(
@@ -109,7 +136,7 @@ test("CLI exits non-zero on a planted term, zero when clean (#49)", () => {
       "acme-fake inside.\n\n## Why\n\nW.\n",
     ),
   );
-  const base = mkdtempSync(path.join(tmpdir(), "client-docs-cli-"));
+  const base = scratchDir("client-docs-cli-");
   assert.throws(
     () => run(["--root", root, "--out", path.join(base, "a"), "--deny", "acme-fake"]),
     (/** @type {{ status?: number, stderr?: Buffer }} */ e) =>
@@ -127,7 +154,7 @@ test("CLI reads the local denylist: an XENOMOON_DENYLIST_TERMS term fails the ru
     path.join(root, "verdicts", "shared-ok.md"),
     record("shared-ok", "audience: client\n", "Made for acme-fake.\n\n## Why\n\nW.\n"),
   );
-  const base = mkdtempSync(path.join(tmpdir(), "client-docs-deny-"));
+  const base = scratchDir("client-docs-deny-");
   assert.throws(
     () =>
       run(["--root", root, "--out", path.join(base, "a")], {
@@ -140,4 +167,80 @@ test("CLI reads the local denylist: an XENOMOON_DENYLIST_TERMS term fails the ru
     String(run(["--root", root, "--out", path.join(base, "b")])),
     /ok {2}client-docs: 2/,
   );
+});
+
+/** A temp output folder holding one file with `text`. @param {string} text */
+function outWith(text) {
+  const out = scratchDir("client-docs-words-");
+  writeFileSync(path.join(out, "doc.md"), text);
+  return out;
+}
+
+/** Hits of one text for the given term sources. @param {string} text
+ * @param {string[]} project @param {string[]} explicit */
+const hitsOf = (text, project, explicit = []) => {
+  const { terms, wordTerms } = clientDocTerms({ project, explicit });
+  return scanClientDocs(outWith(text), terms, wordTerms);
+};
+
+test("a short project term matches as a whole word only (hyphen, underscore, digit boundaries)", () => {
+  assert.equal(hitsOf("a fabcde b", ["abc"]).length, 0, "inside a longer word: no hit");
+  assert.equal(hitsOf("see abc here", ["abc"]).length, 1, "own word: one hit");
+  assert.equal(hitsOf("abc-def", ["abc"]).length, 1, "next to a hyphen: hit");
+  assert.equal(hitsOf("abc_def", ["abc"]).length, 1, "next to an underscore: hit");
+  assert.equal(hitsOf("abc2", ["abc"]).length, 0, "next to a digit: no hit");
+  assert.deepEqual(hitsOf("see ABC here", ["abc"])[0], {
+    file: "doc.md",
+    signal: "codename",
+    match: "abc",
+  });
+});
+
+test("a short explicit term keeps substring matching", () => {
+  const hits = hitsOf("a fabcde b", [], ["abc"]);
+  assert.deepEqual(
+    hits.map((h) => h.match),
+    ["abc"],
+  );
+});
+
+test("a project term of 4+ letters matches inside a word", () => {
+  assert.equal(hitsOf("xalphax", ["alpha"]).length, 1);
+});
+
+test("a term in both sources gives exactly one hit per file", () => {
+  assert.equal(hitsOf("see abc here", ["abc"], ["ABC "]).length, 1);
+  // inside a word only: the explicit substring path still wins, exactly one hit
+  assert.equal(hitsOf("a fabcde b", ["abc"], ["ABC "]).length, 1);
+});
+
+test("the whole-word pass skips a file it cannot read", (t) => {
+  if (process.platform === "win32" || process.getuid?.() === 0) {
+    t.skip("chmod 000 does not block reading on Windows or for root");
+    return;
+  }
+  const out = scratchDir("client-docs-unreadable-");
+  writeFileSync(path.join(out, "ok.md"), "see abc here");
+  const locked = path.join(out, "locked.md");
+  writeFileSync(locked, "see abc here");
+  chmodSync(locked, 0o000);
+  try {
+    assert.deepEqual(scanClientDocs(out, [], ["abc"]), [
+      { file: "ok.md", signal: "codename", match: "abc" },
+    ]);
+  } finally {
+    chmodSync(locked, 0o644);
+    rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test("clientDocTerms splits project terms at 3 characters; explicit terms always stay substrings", () => {
+  assert.deepEqual(clientDocTerms({ project: ["ab", "abc", "alph"], explicit: [] }), {
+    terms: ["alph"],
+    wordTerms: ["ab", "abc"],
+  });
+  assert.deepEqual(clientDocTerms({ project: [], explicit: ["ab", "abc", "alph"] }), {
+    terms: ["ab", "abc", "alph"],
+    wordTerms: [],
+  });
 });

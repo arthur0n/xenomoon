@@ -18,8 +18,8 @@ import { parseArgs } from "node:util";
 import { parseFrontmatter } from "../../lib/frontmatter.js";
 import { isClientShareable } from "../../lib/records.js";
 import { REPO, readLibrary } from "../features/library/library-io.js";
-import { scanPath } from "../features/promotions/contamination.js";
-import { loadDenylist } from "./denylist.js";
+import { filesUnder, scanPath } from "../features/promotions/contamination.js";
+import { loadDenylist, termRegExp } from "./denylist.js";
 import { frameworkPluginDir } from "../core/project-domain.js";
 import { knownProjectTerms, readInstallsMap } from "./known-projects.js";
 
@@ -83,19 +83,53 @@ export function writeClientDocs(root, out) {
   return docs;
 }
 
+/** @param {string[]} terms trimmed, lowercased, deduped, empties dropped */
+const normTerms = (terms) => [...new Set(terms.map((t) => t.trim().toLowerCase()).filter(Boolean))];
+
+/**
+ * Split the term sources: a project term of 3 characters or fewer is matched as a whole word
+ * only (as a substring it would hit almost every text); longer project terms and every explicit
+ * term (denylist file, --deny) are matched as substrings.
+ * @param {{ project: string[], explicit: string[] }} sources
+ * @returns {{ terms: string[], wordTerms: string[] }}
+ */
+export function clientDocTerms({ project, explicit }) {
+  const isShort = (/** @type {string} */ t) => t.trim().length <= 3;
+  return {
+    terms: [...project.filter((t) => !isShort(t)), ...explicit],
+    wordTerms: project.filter(isShort),
+  };
+}
+
 /**
  * Scan a generated output folder for forbidden terms (whole output, every hit). The seam for
- * any term source: pass the list in, the scanner stays pure.
- * @param {string} out @param {string[]} terms
+ * any term source: pass the lists in, the scanner stays pure. `terms` match as substrings;
+ * `wordTerms` match as whole words only (termRegExp), and a word term also in `terms` is
+ * matched once, as a substring.
+ * @param {string} out @param {string[]} terms @param {string[]} [wordTerms]
  * @returns {Array<{ file: string, signal: string, match: string }>}
  */
-export function scanClientDocs(out, terms) {
-  const denylist = [...new Set(terms.map((t) => t.trim().toLowerCase()).filter(Boolean))];
-  return scanPath(out, { denylist, all: true }).map((h) => ({
+export function scanClientDocs(out, terms, wordTerms = []) {
+  const denylist = normTerms(terms);
+  const hits = scanPath(out, { denylist, all: true }).map((h) => ({
     file: path.relative(out, h.file),
     signal: h.signal,
     match: h.match,
   }));
+  const words = normTerms(wordTerms).filter((t) => !denylist.includes(t));
+  if (words.length === 0) return hits;
+  for (const f of filesUnder(out)) {
+    let text;
+    try {
+      text = readFileSync(f, "utf8");
+    } catch {
+      continue; // unreadable — skipped, as scanPath does
+    }
+    for (const t of words)
+      if (termRegExp(t).test(text))
+        hits.push({ file: path.relative(out, f), signal: "codename", match: t });
+  }
+  return hits;
 }
 
 function main() {
@@ -114,12 +148,11 @@ function main() {
     process.exit(1);
   }
   const docs = writeClientDocs(root, out);
-  const terms = [
-    ...knownProjectTerms({ installs: readInstallsMap() }),
-    ...loadDenylist().terms,
-    ...(opt.deny ?? "").split(","),
-  ];
-  const hits = scanClientDocs(out, terms);
+  const { terms, wordTerms } = clientDocTerms({
+    project: knownProjectTerms({ installs: readInstallsMap() }),
+    explicit: [...loadDenylist().terms, ...(opt.deny ?? "").split(",")],
+  });
+  const hits = scanClientDocs(out, terms, wordTerms);
   if (hits.length > 0) {
     console.error(`✗ client-docs: ${hits.length} hit(s) in the generated output ${out}:`);
     for (const h of hits) console.error(`    ${h.file} — ${h.signal} "${h.match}"`);

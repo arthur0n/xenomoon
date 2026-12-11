@@ -21,11 +21,11 @@ import { readBranchModel, deployReaching } from "../../lib/branch-doctrine.js";
 import { verbRepos, maybeSwitchUser, mark, str, codeFolder } from "./issuekit-lib.js";
 import { ISSUE_REF_PATTERN } from "../../lib/github-context.js";
 import { run, gh, git, ownerPushRefusal } from "./issuekit-remote.js";
-import { prGateFacts } from "./issuekit-plumb.js";
+import { prGateFacts, conflictBlocker } from "./issuekit-plumb.js";
 import { findWorkspace, repoFor } from "../../lib/workspace.js";
 import { resolveProjectDir } from "../../lib/project-settings.js";
 import { readHowFar, howFarStop, HOW_FAR_LABELS } from "./how-far.js";
-import { checkoutState } from "./issuekit-checkout.js";
+import { checkoutState, GIT_RUN } from "./issuekit-checkout.js";
 import { readShell } from "../../lib/shell-read.js";
 import { pushRefOf } from "../../lib/consequential.read.js";
 import { checkoutOf } from "../../lib/framework-remote.js";
@@ -57,9 +57,12 @@ export { GIT_RUN, publishRange, fetchedRange } from "./issuekit-checkout.js";
 /**
  * The CI evidence for the branch. `failed`/`pending` are the rollup's own contexts; `hard` is a
  * blocker that is NOT a check (a CONFLICTING merge) and so can never be explained away by where
- * the rollup sits. `headSha` is the commit the rollup belongs to, `headRel` its position.
+ * the rollup sits. `headSha` is the commit the rollup belongs to, `headRel` its position. `base` is
+ * the pull request's base branch; `resolved` names `<remote>/<base>` when the tip being pushed
+ * already contains it (the conflict is resolved by this push: `pr update --resolve`, #172).
  * @typedef {{ kind: "pr" | "run" | "none", pr: number | null, failed: string[], pending: string[],
- *   hard: string[], headSha: string, headRel: HeadRelation, detail: string }} Checks
+ *   hard: string[], headSha: string, headRel: HeadRelation, detail: string, base?: string,
+ *   resolved?: string }} Checks
  */
 /**
  * Everything the verdict needs, gathered once (collectFacts) — a plain object so the decision is
@@ -352,7 +355,9 @@ function judgeChecks(f, stops, flags) {
   const c = f.checks;
   const where = c.pr ? ` on PR #${c.pr}` : "";
   for (const h of c.hard)
-    stops.push(`${h}${where} — the developer resolves it in a worktree; not the push lane`);
+    if (c.resolved)
+      flags.push(`${h}${where} — the tip being pushed (${short(f.tip)}) already contains ${c.resolved}, so this push resolves it`); // prettier-ignore
+    else stops.push(`${h}${where} — the developer resolves it in a worktree; not the push lane`);
   if (c.failed.length && c.headRel === "ancestor")
     flags.push(
       `checks RED${where}: ${c.failed.join(", ")} — but that rollup is for ${short(c.headSha)}, ` +
@@ -429,7 +434,7 @@ function collectChecks(repo, remote, branch) {
     const g = prGateFacts(repo, pr);
     const pending = g.checks.filter((b) => PENDING_RE.test(b));
     const failed = g.checks.filter((b) => !PENDING_RE.test(b));
-    const hard = g.conflicting ? ["mergeable=CONFLICTING (needs conflict resolution)"] : [];
+    const hard = g.conflicting ? [conflictBlocker(pr)] : [];
     return {
       kind: "pr",
       pr,
@@ -438,6 +443,7 @@ function collectChecks(repo, remote, branch) {
       hard,
       headSha: g.headSha,
       headRel: "unknown",
+      base: g.base,
       detail: `PR #${pr}`,
     };
   }
@@ -551,6 +557,12 @@ export function branchDoctrine(cwd) {
   return ws && repoFor(ws, dir) ? readBranchModel(ws.root) : null;
 }
 
+/** Fetch the pull request's base into `refs/remotes/<remote>/<base>` (explicit refspec, so a
+ * narrowed `remote.<name>.fetch` cannot skip it); true when the fetch succeeded.
+ * @param {string} remote @param {string} base */
+const fetchBase = (remote, base) =>
+  run("git", ["fetch", remote, `+refs/heads/${base}:refs/remotes/${remote}/${base}`], { allowFail: true }).status === 0; // prettier-ignore
+
 /** Gather every fact the verdict reads, in the order push-method lists them.
  * @param {string} askedBranch @param {Flags} flags @returns {{ repos: VerbRepos, facts: PushFacts }} */
 function collectFacts(askedBranch, flags) {
@@ -562,7 +574,11 @@ function collectFacts(askedBranch, flags) {
   const upstream = git(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]) || null;
   const remote = str(flags.remote) ?? upstream?.split("/")[0] ?? "origin";
   const setUpstream = flags["set-upstream"] === true;
-  const state = checkoutState(remote, branch);
+  // The pull request (and so its base) is read first: the base is fetched fresh, then the range
+  // leaves out the commits already on it, and the ancestry below reads the fresh base (#172).
+  const checks = collectChecks(repos.code, remote, branch);
+  const baseFetched = checks.base ? fetchBase(remote, checks.base) : false;
+  const state = checkoutState(remote, branch, GIT_RUN, { base: checks.base });
   const { dirty, commits } = state;
   // No upstream keeps ahead/behind null, as before: the `upstream NONE` / `--set-upstream` judgement
   // is unchanged. With one, they are counted against the destination, so they agree with the range.
@@ -572,11 +588,13 @@ function collectFacts(askedBranch, flags) {
   const doctrine = branchDoctrine(process.cwd());
   const reaches = deployReaching(branch, doctrine);
   const issues = citedIssues(commits, repos.form).map((n) => collectIssue(repos.issues, n));
-  const checks = collectChecks(repos.code, remote, branch);
   // The ancestry is read AFTER the fetch above, so the PR head is in this clone when the remote
   // has it. Anything still unresolvable stays "unknown" and keeps its STOP.
   const tip = git(["rev-parse", "HEAD"]);
   checks.headRel = relateHead(checks.headSha, tip);
+  // Only a base fetched just now can resolve the conflict: a failed fetch keeps the hard STOP.
+  const baseRef = `${remote}/${checks.base}`;
+  if (checks.hard.length && baseFetched && GIT_ANCESTRY.isAncestor(baseRef, tip)) checks.resolved = baseRef; // prettier-ignore
   return {
     repos,
     facts: {

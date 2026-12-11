@@ -16,6 +16,15 @@ function probeDest(ref, git_, absent) {
   return { ...git_(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]), exclude: [] };
 }
 
+/** `^refs/remotes/<remote>/<base>` when `base` is given and this clone has that ref, else nothing.
+ * @param {string} remote @param {string | undefined} base @param {typeof GIT_RUN} git_
+ * @returns {string[]} */
+function excludeBase(remote, base, git_) {
+  if (!base) return [];
+  const ref = `refs/remotes/${remote}/${base}`;
+  return git_(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).status === 0 ? [`^${ref}`] : []; // prettier-ignore
+}
+
 /**
  * The commits this push would publish: exactly the ones not yet on the destination
  * `<remote>/<branch>` (the ref the printed `git push` updates). Destination present → its
@@ -24,8 +33,11 @@ function probeDest(ref, git_, absent) {
  * "the ref does not exist" is returned as `error` — the verdict STOPs on it, never guesses.
  * `absent` (the remote said it has no such branch) skips the local ref, which is then stale, and
  * keeps it out of the `--remotes` exclusion so its commits are listed.
+ * `base` (the pull request's base branch, #172): the commits already on `<remote>/<base>` are not
+ * this push's, so they leave the list (after a merge of the base they would name other issues).
+ * Without it, or when this clone has no such ref, the list is as above.
  * @param {string} remote @param {string} branch @param {typeof GIT_RUN} [git_]
- * @param {{ absent?: boolean }} [opts]
+ * @param {{ absent?: boolean, base?: string }} [opts]
  * @returns {{ dest: string | null, commits: { sha: string, subject: string }[],
  *   ahead: number | null, behind: number | null, error: string | null }} */
 export function publishRange(remote, branch, git_ = GIT_RUN, opts = {}) {
@@ -35,8 +47,9 @@ export function publishRange(remote, branch, git_ = GIT_RUN, opts = {}) {
   if (probe.status !== 0 && probe.status !== 1)
     return { ...none, error: `git rev-parse ${ref}: ${probe.err || `exit ${probe.status}`}` };
   const dest = probe.status === 0 ? `${remote}/${branch}` : null;
+  const notBase = excludeBase(remote, opts.base, git_);
   const args = dest
-    ? ["log", `${ref}..HEAD`, "--format=%h\t%s"]
+    ? ["log", `${ref}..HEAD`, ...notBase, "--format=%h\t%s"]
     : ["log", "HEAD", "--not", ...probe.exclude, `--remotes=${remote}`, "--format=%h\t%s"];
   const log = git_(args);
   if (log.status !== 0)
@@ -66,14 +79,15 @@ export function publishRange(remote, branch, git_ = GIT_RUN, opts = {}) {
  * (git-fetch(1), "CONFIGURED REMOTE-TRACKING BRANCHES": a refspec on the command line is used
  * as given), and the range is then read against that fresh ref.
  * @param {string} remote @param {string} branch @param {typeof GIT_RUN} [git_]
- * @param {{ pin?: boolean }} [opts]
+ * `opts.base`: see publishRange.
+ * @param {{ pin?: boolean, base?: string }} [opts]
  * @returns {ReturnType<typeof publishRange>} */
 export function fetchedRange(remote, branch, git_ = GIT_RUN, opts = {}) {
   const spec = opts.pin ? `+refs/heads/${branch}:refs/remotes/${remote}/${branch}` : branch;
   const fetch = git_(["fetch", remote, spec]);
-  if (fetch.status === 0) return publishRange(remote, branch, git_);
+  if (fetch.status === 0) return publishRange(remote, branch, git_, { base: opts.base });
   const ls = git_(["ls-remote", "--exit-code", "--heads", remote, branch]);
-  if (ls.status === 2) return publishRange(remote, branch, git_, { absent: true });
+  if (ls.status === 2) return publishRange(remote, branch, git_, { absent: true, base: opts.base }); // prettier-ignore
   const reason = fetch.err.split("\n").find((l) => l.trim()) ?? `exit ${fetch.status}`;
   return {
     dest: null,
@@ -96,8 +110,9 @@ export const gitRunIn = (dir) => (args) => run("git", args, { allowFail: true, c
  * while listing) — never set together with `absent`. Run in another dir with `gitRunIn(dir)`.
  * `opts.pin` (see fetchedRange) also returns `sha`: the full sha the same fetch wrote to
  * `refs/remotes/<remote>/<branch>`, null when absent, on an error, or without `pin`.
+ * `opts.base`: see publishRange.
  * @param {string} remote @param {string} branch @param {typeof GIT_RUN} [git_]
- * @param {{ pin?: boolean }} [opts]
+ * @param {{ pin?: boolean, base?: string }} [opts]
  * @returns {{ dirty: string[], ahead: number | null, behind: number | null,
  *   commits: { sha: string, subject: string }[], absent: boolean, fetchError: string | null,
  *   sha: string | null }} */

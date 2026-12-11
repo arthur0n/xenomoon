@@ -111,7 +111,7 @@ test("pr merge: PR read and merged in the code repo, the cited (issue 5) contrac
 test("pr merge --when-green: the merge gate reads the PR in the code repo", () => {
   const r = issuekit(TWO, ["pr", "merge", "7", "--when-green"]);
   assert.equal(r.status, 0, r.err);
-  assert.ok(r.gh.includes(`pr view 7 -R ${CODE} --json state,mergeable,mergeStateStatus,statusCheckRollup,headRefOid`), r.gh.join("\n")); // prettier-ignore
+  assert.ok(r.gh.includes(`pr view 7 -R ${CODE} --json state,mergeable,mergeStateStatus,statusCheckRollup,headRefOid,baseRefName`), r.gh.join("\n")); // prettier-ignore
 });
 
 test("pr merge, a PR citing plain #5 in a two-repo project: #5 is the code repo's, no issue is read, so no How far allows the merge", () => {

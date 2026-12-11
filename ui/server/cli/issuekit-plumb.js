@@ -11,6 +11,7 @@ import { runOfCommit, branchTip, READ_TIMEOUT_MS } from "./ci-run.js";
 import { decideMerge } from "../../lib/merge-decision.js";
 import { frameworkRepo } from "../../lib/framework-remote.js";
 import { FRAMEWORK_DIR } from "./issuekit-framework.js";
+import { cmdPrResolve, resolveCommand } from "./issuekit-plumb.resolve.js";
 
 /** deploy-check's CI reads (ci-run.js) through the wrapped gh of issuekit-remote.js, never the
  * bare issuekit-lib one. @type {import("./ci-run.js").CiDeps} */
@@ -219,7 +220,8 @@ export function cmdPrUpdate(num, flags) {
  * 2026-11-24). A caller that must know whether a red is bound to already-published code
  * (push-check) cannot answer it from the blocker strings alone.
  * @param {string} repo @param {string | number} num
- * @returns {{ blockers: string[], checks: string[], conflicting: boolean, headSha: string }} */
+ * `base` is the pull request's base branch (`baseRefName`).
+ * @returns {{ blockers: string[], checks: string[], conflicting: boolean, headSha: string, base: string }} */
 export function prGateFacts(repo, num) {
   const pr = ghNode([
     "pr",
@@ -228,7 +230,7 @@ export function prGateFacts(repo, num) {
     "-R",
     repo,
     "--json",
-    "state,mergeable,mergeStateStatus,statusCheckRollup,headRefOid",
+    "state,mergeable,mergeStateStatus,statusCheckRollup,headRefOid,baseRefName",
   ]);
   /** @type {string[]} */ const checks = [];
   for (const c of pr.statusCheckRollup ?? []) {
@@ -240,10 +242,21 @@ export function prGateFacts(repo, num) {
   const blockers = [];
   if (pr.state !== "OPEN") blockers.push(`state=${pr.state} (not OPEN)`);
   const conflicting = pr.mergeable === "CONFLICTING";
-  if (conflicting) blockers.push("mergeable=CONFLICTING (needs conflict resolution)");
+  if (conflicting) blockers.push(conflictBlocker(num));
   blockers.push(...checks);
-  return { blockers, checks, conflicting, headSha: pr.headRefOid ?? "" };
+  return {
+    blockers,
+    checks,
+    conflicting,
+    headSha: pr.headRefOid ?? "",
+    base: pr.baseRefName ?? "",
+  };
 }
+
+/** The blocker of a conflicting pull request, naming the way out (#172): the local merge of the
+ * base by `pr update --resolve`. @param {string | number} num */
+export const conflictBlocker = (num) =>
+  `mergeable=CONFLICTING (needs conflict resolution: \`${resolveCommand(String(num))}\`)`;
 
 /** Every reason PR `num` is not mergeable, in one list. @param {string} repo @param {string | number} num */
 export function prGreenGate(repo, num) {
@@ -434,7 +447,7 @@ export function cmdPrMerge(num, flags) {
       console.error(`not green ✗ PR #${num} — NOT merged:`);
       for (const b of blockers) console.error(`  ${b}`);
       console.error(
-        `re-run \`issuekit pr merge ${num} --when-green\` once clear (stale base? \`issuekit pr update ${num}\`).`,
+        `re-run \`issuekit pr merge ${num} --when-green\` once clear (stale base? \`issuekit pr update ${num}\`; a conflict? \`${resolveCommand(String(num))}\`).`,
       );
       process.exit(1);
     }
@@ -566,7 +579,12 @@ export function cmdBranch(pos, flags) {
 export function cmdPr(pos, flags) {
   enterCodeFolder();
   const [a, b] = pos;
-  // Every pr verb writes (create, update-branch, merge, edit): refused before any call.
+  // `pr update --resolve` merges locally and pushes nothing, so the remote-write refusal is not its.
+  if (a === "update" && flags.resolve) {
+    cmdPrResolve(b ?? "", flags);
+    return;
+  }
+  // Every other pr verb writes (create, update-branch, merge, edit): refused before any call.
   assertMayWriteRemote(`issuekit pr ${pos.join(" ")}`.trim());
   maybeSwitchUser(flags);
   if (a === "update") {
@@ -586,6 +604,6 @@ export function cmdPr(pos, flags) {
     return;
   }
   throw new Error(
-    "pr usage: pr <issue#> | pr update <PR#> | pr merge <PR#> [--method m] [--when-green] | pr retarget <PR#> --base <branch>",
+    "pr usage: pr <issue#> | pr update <PR#> [--rebase] | pr update <PR#> --resolve | pr merge <PR#> [--method m] [--when-green] | pr retarget <PR#> --base <branch>",
   );
 }

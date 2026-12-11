@@ -74,6 +74,7 @@ const PUSH = [
   { at: "446", sig: "git(rev-parse HEAD)", argv: ["git", ["rev-parse", "HEAD"]], writes: false, why: "local" }, // prettier-ignore
   { at: "263", sig: "run(git config branch.$.remote)", argv: ["git", ["config", "branch.x.remote"]], writes: false, why: "local: the branch's configured remote (#151)" }, // prettier-ignore
   { at: "271", sig: "run(git)", argv: ["git", ["log", "origin/x..x", "--format=%h"]], writes: false, why: "local: the commits a push publishes (#151)" }, // prettier-ignore
+  { at: "564", sig: "run(git fetch +refs/heads/$:refs/remotes/$/$)", argv: ["git", ["fetch", "origin", "+refs/heads/main:refs/remotes/origin/main"]], writes: false, why: "reads the pull request's base (#172)" }, // prettier-ignore
 ];
 
 /** @param {string[]} from @param {string[]} minus the entries of `from` left after removing `minus` once each */
@@ -264,7 +265,7 @@ test("git: every global option with a value skips it, subtree/lfs push write, an
   ]);
 });
 
-test("only issuekit-framework, issuekit-plumb and issuekit-push use the gate: the other verbs keep comments and labels", () => {
+test("only issuekit-framework, issuekit-plumb (with its resolve part) and issuekit-push use the gate: the other verbs keep comments and labels", () => {
   const users = readdirSync(DIR).filter((f) => f.endsWith(".js") && !f.endsWith(".test.js") && /issuekit-remote\.js"/.test(source(f))); // prettier-ignore
-  assert.deepEqual(users.sort(), ["issuekit-framework.js", "issuekit-plumb.js", "issuekit-push.js"], "a verb that posts a comment or edits labels must not take its runners from issuekit-remote.js: with the flag on it would be refused"); // prettier-ignore
+  assert.deepEqual(users.sort(), ["issuekit-framework.js", "issuekit-plumb.js", "issuekit-plumb.resolve.js", "issuekit-push.js"], "a verb that posts a comment or edits labels must not take its runners from issuekit-remote.js: with the flag on it would be refused"); // prettier-ignore
 });

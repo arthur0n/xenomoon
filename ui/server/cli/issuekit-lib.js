@@ -121,6 +121,7 @@ export const BOOL = new Set([
   "help",
   "apply",
   "when-green",
+  "resolve",
   "set-upstream",
   "digest",
 ]);

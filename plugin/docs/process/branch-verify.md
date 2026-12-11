@@ -58,9 +58,14 @@ convention lives in `issuekit` — pass a number, don't reason about git:
 2. **Stale LOCAL branch** (remote rewritten/advanced): `issuekit branch sync <name>` —
    safe pointer move; refuses when the branch is checked out; the old sha stays in the
    reflog.
-3. **Real conflicts / edits needed** — only then: `issuekit worktree <N> --branch <branch>`, resolve there, push, remove the worktree. The user's checkout is
+3. **The pull request conflicts** (`pr update` refuses, a merge says `mergeable=CONFLICTING`):
+   `issuekit pr update <PR#> --resolve`. It merges the base into the branch in the worktree
+   that has the branch checked out. A conflicted library kind index is generated again from
+   the records. Any other conflicted file is listed: resolve it there, `git add` it, and run
+   the same command again. It commits the merge and pushes nothing; publish pushes it.
+4. **Other edits needed** — only then: `issuekit worktree <N> --branch <branch>`, resolve there, push, remove the worktree. The user's checkout is
    never touched.
-4. **The human's own terminal** — only when THEY want their checked-out branch moved;
+5. **The human's own terminal** — only when THEY want their checked-out branch moved;
    FYI in a report, never NEEDS YOU.
 
 Same rule for the rest of the gh surface: `issuekit branch <#>` (create), `issuekit pr

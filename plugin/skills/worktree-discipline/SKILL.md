@@ -46,6 +46,9 @@ Where the project's tracker CLI has a verb for it, use the verb — it does the 
 and touches nothing local:
 
 - stale PR branch → `issuekit pr update <PR#>` (merges base in server-side, re-fires checks)
+- conflicting PR → `issuekit pr update <PR#> --resolve` (merges base in locally, in the worktree of
+  the PR branch; regenerates conflicted library indexes, lists other conflicts to resolve, `git add`
+  and run again; commits the merge, pushes nothing)
 - stale local branch → `issuekit branch sync <name>` (safe pointer move; refuses when checked out)
 
 Reach for a worktree only for what those verbs cannot do: a real conflict resolution that needs a

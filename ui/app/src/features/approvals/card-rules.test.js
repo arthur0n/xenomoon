@@ -101,6 +101,7 @@ void test("mini: ask shows the first question cut to 60, or 'question'", () => {
   assert.equal(t({ kind: "form", form: { fields: [] } }), "📋 form");
   assert.equal(t({ kind: "design", design: { issue: 7, title: "Plan" } }), "📋 #7 · Plan");
   assert.equal(t({ kind: "permission", toolName: "Bash" }), "");
+  assert.equal(t({ kind: "permission", toolName: "mcp__ui__pass", toolInput: { issue: 42 } }), "▶ Run once? #42"); // prettier-ignore
 });
 
 /** @type {FormField[]} */

@@ -1,0 +1,45 @@
+/* The owner pass card (#173): the command word for word in a well (spaces and line breaks kept,
+   long lines wrapped, never cut), its escapes marked, then the folder and the two issues. */
+.pass-command {
+  margin: 0;
+  max-height: 320px;
+  overflow: auto;
+  padding: 9px 12px;
+  background: var(--well);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pass-escape {
+  color: var(--red);
+  border-bottom: 1px dotted var(--red);
+}
+
+.pass-facts {
+  margin: 0;
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  font-size: 12px;
+}
+
+.pass-facts dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.pass-folder {
+  white-space: pre-wrap;
+}
+
+.pass-words {
+  min-height: 48px;
+  font: inherit;
+}

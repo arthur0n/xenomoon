@@ -11,3 +11,7 @@ export const ONCE_BUTTONS = Object.freeze(["once", "deny"]);
 
 /** @type {readonly PermissionButton[]} */
 export const ALWAYS_BUTTONS = Object.freeze(["once", "always", "deny"]);
+
+/** The owner pass tool (#173): its permission card is drawn by its own view (PassCard.jsx), never
+ * the shortened command view, and answers with these two buttons only. */
+export const PASS_TOOL = "mcp__ui__pass";

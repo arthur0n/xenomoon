@@ -9,6 +9,7 @@
 @import "../../features/chat/chat.css";
 @import "../../features/approvals/approval-card.css";
 @import "../../features/approvals/BoardAskCard.css";
+@import "../../features/approvals/PassCard.css";
 @import "../../components/buttons.css";
 @import "../../components/part-guard.css";
 @import "../../components/load-error.css";

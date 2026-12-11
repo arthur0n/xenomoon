@@ -1,5 +1,5 @@
 /**
- * The flow of one issue as a pure state machine: twelve steps, six waiting states and
+ * The flow of one issue as a pure state machine: twelve steps, seven waiting states and
  * DONE (plugin/docs/flow/README.md). No file access and no store: the caller keeps the
  * FlowState and asks this module where it may go next. Every move comes from FLOW_TABLE;
  * a refused move returns `{ error }` that names where the issue is and what is allowed.
@@ -37,11 +37,16 @@ export const STEP_IDS = Object.freeze([
 export const WAITING_IDS = Object.freeze([
   "needs-information",
   "waiting-owner",
+  "waiting-issue",
   "ready-not-committed",
   "ready-not-published",
   "waiting-proof",
   "proof-failed",
 ]);
+/** Waiting for another issue (#153): `waitsFor` names it, `from` the step left. Not an owner stop,
+ * no card; the issue goes back to `from` in the write in which `waitsFor` reaches Waiting for the
+ * proof or Done (flow-task.js releaseWaiting). */
+export const WAITING_ISSUE = "waiting-issue";
 export const DONE = "done";
 export const FLOW_IDS = Object.freeze([...STEP_IDS, ...WAITING_IDS, DONE]);
 /** The only states where a question to the owner is allowed (README.md, "The owner stops, and nothing else"). */
@@ -71,6 +76,7 @@ export const DISPLAY_NAMES = Object.freeze({
   proof: "Proof",
   "needs-information": "Needs information",
   "waiting-owner": "Waiting for the owner",
+  "waiting-issue": "Waiting issue",
   "ready-not-committed": "Ready, not committed",
   "ready-not-published": "Ready, not published",
   "waiting-proof": "Waiting for the proof",
@@ -90,6 +96,7 @@ const FORCED = Object.freeze({ triage: "needs-information", fix: "waiting-owner"
 /** The row entry "go back to the step or state recorded in `from`". */
 const RETURN = "<from>";
 const W = "waiting-owner";
+const I = WAITING_ISSUE;
 
 /**
  * Every allowed move. A string is a plain move; `count` raises that counter (refused
@@ -98,28 +105,36 @@ const W = "waiting-owner";
  * @type {Readonly<Record<string, ReadonlyArray<Edge>>>}
  */
 export const FLOW_TABLE = Object.freeze({
-  screening: ["direction", "needs-information", W],
-  direction: [{ to: "triage", count: "triage" }, "contract", "needs-information", W],
-  triage: ["direction", W],
-  contract: ["design", W],
-  design: ["plan", W],
-  plan: ["build", W],
-  build: ["review", W],
-  review: [{ to: "fix", count: "fix" }, "commit", "ready-not-committed", W],
+  screening: ["direction", "needs-information", W, I],
+  direction: [{ to: "triage", count: "triage" }, "contract", "needs-information", W, I],
+  triage: ["direction", W, I],
+  contract: ["design", W, I],
+  design: ["plan", W, I],
+  // Every step after Design may go back to Design on the owner's word (#153): the move drops what
+  // flow-machine.drops.js says, and the tasks tool makes it only with `confirmed: true`.
+  // Accepted limit: a board made before flow version 2 asks no fresh Design approval after the return; it is finished or re-created, not migrated.
+  plan: ["build", W, I, "design"],
+  build: ["review", W, I, "design"],
+  review: [{ to: "fix", count: "fix" }, "commit", "ready-not-committed", W, I, "design"],
   fix: [
     { to: "fix", count: "fix" },
     "commit",
     "ready-not-committed",
+    // Before the plain move below, so the round-3 redesign still marks `redesigned`.
     { to: "design", redesign: true },
     W,
+    I,
+    "design",
   ],
-  commit: ["publish", { to: "fix", count: "fix" }, W],
+  commit: ["publish", { to: "fix", count: "fix" }, W, I, "design"],
   // A serious finding of the pull-request review sends the issue back to Fix: one fix round
   // of the same budget (#105 R15a).
-  publish: ["waiting-proof", "ready-not-published", { to: "fix", count: "fix" }, W],
-  proof: [DONE, "proof-failed", "waiting-proof", W],
+  publish: ["waiting-proof", "ready-not-published", { to: "fix", count: "fix" }, W, I, "design"],
+  proof: [DONE, "proof-failed", "waiting-proof", W, I, "design"],
   "needs-information": [RETURN],
   "waiting-owner": [RETURN],
+  // By hand only back to `from`; the release (flow-task.js releaseWaiting) makes the same move.
+  [I]: [RETURN],
   // The issue's stop is "no commit": the change waits uncommitted until the owner's word.
   "ready-not-committed": ["commit"],
   "ready-not-published": ["publish"],
@@ -139,7 +154,7 @@ const RETURN_EXTRA = Object.freeze(
 );
 
 /** Entering one of these records `from`; leaving any state clears it. */
-const HOLDS_FROM = new Set(["needs-information", "waiting-owner"]);
+const HOLDS_FROM = new Set(["needs-information", "waiting-owner", I]);
 
 /** @param {string} id */
 const nameOf = (id) => DISPLAY_NAMES[id] ?? id;
@@ -182,21 +197,21 @@ export function allowedMoves(state) {
   return [...new Set(ids)];
 }
 
-/** @param {FlowState} state */
-function where(state) {
+/** `Design`, `Waiting for the owner (from Build)`, `Waiting issue #12 (from Build)`.
+ * @param {FlowState} state @returns {string} */
+export function where(state) {
   const from = state.from ? ` (from ${nameOf(state.from)})` : "";
-  return `${nameOf(state.at)}${from}`;
+  const on = state.at === I && state.waitsFor ? ` #${state.waitsFor}` : "";
+  return `${nameOf(state.at)}${on}${from}`;
 }
 
 /** @param {FlowState} state @param {string} to @returns {MoveResult} */
 function refuse(state, to) {
   const allowed = allowedMoves(state);
   const why =
-    to === "design" && state.at === "fix"
-      ? ` Fix → design is allowed only in round ${FIX_LIMIT}/${FIX_LIMIT} and only once.`
-      : to === "design" && state.at === W && reworkUsed(state)
-        ? ` Build → waiting for the owner → design is allowed once per issue, and #${state.issue} used it.`
-        : "";
+    to === "design" && state.at === W && reworkUsed(state)
+      ? ` Build → waiting for the owner → design is allowed once per issue, and #${state.issue} used it.`
+      : "";
   return {
     error: `move to "${to}" refused: #${state.issue} is at ${where(state)}.${why} Allowed: ${allowed.join(", ") || "none"}.`,
   };
@@ -218,6 +233,7 @@ function enter(state, m) {
   delete next.from;
   delete next.wait;
   delete next.blocked;
+  delete next.waitsFor;
   if (state.at === W && state.from === "build" && m.to === "design") next.reworked = true;
   if (m.count) next[m.count] = state[m.count] + 1;
   if (m.redesign) next.redesigned = true;
@@ -354,13 +370,15 @@ export function fromLegacyTitle(text) {
     .trim()
     .split(/\s*·\s*/);
   const issue = canonicalIssue(/^#(\d+)$/.exec(head)?.[1]);
-  const m = /^(.*?)(?:\s*\(from\s+(.+)\))?$/i.exec(place);
+  const m = /^(.*?)(?:\s+#(\d+))?(?:\s*\(from\s+(.+)\))?$/i.exec(place);
   const at = idByName(m?.[1]);
   if (!issue || !at) return null;
   /** @type {FlowState} */
   const state = { issue, at, triage: readCount(rest, "triage"), fix: readCount(rest, "fix") };
-  const from = legacyFrom(at, m?.[2]);
+  const from = legacyFrom(at, m?.[3]);
   if (from) state.from = from;
+  const waitsFor = at === I ? canonicalIssue(m?.[2]) : undefined;
+  if (waitsFor) state.waitsFor = waitsFor;
   const placed = idByName(readPart(rest, /^placed at\s+(.+)$/i));
   if (placed) state.placed = placed;
   return state;

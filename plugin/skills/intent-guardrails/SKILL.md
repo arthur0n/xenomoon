@@ -36,7 +36,7 @@ invented intent does the most damage, because there is nothing to contradict it.
 
 The tool refuses the ask while the issue is not at an owner stop (Triage is not one). Unknown intent
 is a missing thing only the owner can give: move the issue to waiting-owner with the tasks tool
-(`{op:"flow", issue:<N>, to:"waiting-owner"}`), name the intent that is missing, then ask. Write in
+(`{op:"flow", issue:<N>, to:"waiting-owner"}`), name the intent that is missing, then ask with the ask tool: a wait on the owner is never only text in chat. Write in
 your report what you did.
 
 **One decision, one channel.** Having filed the ask, do not also raise it in chat.

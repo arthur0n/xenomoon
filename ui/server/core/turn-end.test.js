@@ -59,6 +59,11 @@ test("not sent at an owner stop (design, waiting-owner) or with no open flow iss
   assert.equal(decide({ tasks: [{ ...flow("build"), status: "done" }] }), null);
 });
 
+test("not sent while the issue waits for another issue (#153): that issue's landing moves it on", () => {
+  const waiting = { ...flow("waiting-issue"), flow: { issue: "84", at: "waiting-issue", from: "build", waitsFor: "85", triage: 0, fix: 0 } }; // prettier-ignore
+  assert.equal(decide({ tasks: [waiting] }), null);
+});
+
 test("not sent with a page card open or an open board question that may be about the issue", () => {
   assert.equal(decide({ pendingCards: 1 }), null);
   assert.equal(decide({ tasks: [flow("build"), question("pending")] }), null);

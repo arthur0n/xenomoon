@@ -20,7 +20,8 @@ Agents: `developer`, then the same reviewer as in Review. Job: close the finding
 
 - `[judgment]` Which of three is it: the code is still wrong and the design holds, a gap in the design (it missed a case), or a bad design?
   - The code is still wrong, the design holds → state Waiting for the owner, with the open findings. The design is not opened again.
-  - A gap → back to Design, for that line only. The budget does not start again: after the new build, a finding that is still open waits for the owner.
+  - A gap → back to Design, for that line only. This move drops the approved Design, its Codex attack and its slices, so the tool makes it only with `confirmed: true`: tell the owner what it cancels first. It is allowed once, at round three. The budget does not start again: after the new build, a finding that is still open waits for the owner.
+  - Outside round three, a return to Design from Fix is also open on the owner's word, with the same `confirmed: true`.
   - A bad design → state Waiting for the owner, with the open findings.
 - `[judgment]` Write one lesson line: what would have caught this earlier. Name where it goes: a mechanical mistake → a check; a judgment call → one line in the standards the reviewer reads. It goes to the project's lessons queue. It becomes an issue only on the owner's word.
 

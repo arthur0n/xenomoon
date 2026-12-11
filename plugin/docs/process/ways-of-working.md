@@ -111,9 +111,9 @@ The check reads the recorded question. A shell write to the state files is not r
 
 ## Where an issue waits for the stop
 
-- Stop `no commit`: after Review or Fix the issue waits in Ready, not committed. The owner's word moves it to Commit (`ui/server/features/tasks/flow-task.js:349`, `ui/server/features/tasks/flow-machine.js:124`).
-- Stop `commit`: after Commit the issue waits in Ready, not published (`ui/server/features/tasks/flow-task.js:350`).
-- `github.noAgentPush` holds every entry into Publish in Ready, not published (`ui/server/features/tasks/flow-task.js:359`).
+- Stop `no commit`: after Review or Fix the issue waits in Ready, not committed. The owner's word moves it to Commit (`ui/server/features/tasks/flow-task.js:357`, `ui/server/features/tasks/flow-machine.js:138`).
+- Stop `commit`: after Commit the issue waits in Ready, not published (`ui/server/features/tasks/flow-task.js:358`).
+- `github.noAgentPush` holds every entry into Publish in Ready, not published (`ui/server/features/tasks/flow-task.js:367`).
 
 ## The sync hold
 

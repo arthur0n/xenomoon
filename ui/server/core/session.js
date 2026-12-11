@@ -117,6 +117,7 @@ const turnEndHook = (ls, inbox, running) =>
     abort: ls.abort,
     paused: () => isPaused(PROJECT_DIR), // quiet under the pause (#159)
     send: ls.send,
+    textWait: ls.textWait,
   });
 
 /**
@@ -375,6 +376,7 @@ export function handleConnection(ws, req, run = runSession) {
     runningAgents: 0,
     activitySeq: 0,
     chat: createChatWindow(), // empty; runSession seeds it on a disk resume
+    textWait: { sent: false, line: "" }, // a wait written only in chat (turn-end.text-wait.js, #153)
   };
   trackSession(ls); // the status endpoint sees it from start (before the SDK id exists) to teardown
   const waitFor = makeWaitFor(send, ls);

@@ -49,6 +49,7 @@ function assertRefused(r, allowed) {
 }
 
 const WAIT = "waiting-owner";
+const ISSUE = "waiting-issue";
 /** The table of the dispatch, written out independently of FLOW_TABLE.
  * @type {Array<[string, string, { triage?: number, fix?: number }?]>} */
 const EDGES = [
@@ -80,6 +81,7 @@ const EDGES = [
   ["proof-failed", "fix", { fix: 1 }],
   ["proof-failed", WAIT],
   ...STEP_IDS.map((s) => /** @type {[string, string]} */ ([s, WAIT])),
+  ...STEP_IDS.map((s) => /** @type {[string, string]} */ ([s, ISSUE])),
 ];
 
 test("every table edge is accepted, counted edges raise their counter", () => {
@@ -94,10 +96,10 @@ test("every table edge is accepted, counted edges raise their counter", () => {
 test("refusals return no state and list the allowed moves", () => {
   /** @type {Array<[string, string, string[]]>} */
   const cases = [
-    ["screening", "build", ["direction", "needs-information", WAIT]],
-    ["triage", "contract", ["direction", WAIT]],
-    ["review", "publish", ["fix", "commit", "ready-not-committed", WAIT]],
-    ["fix", "design", ["fix", "commit", "ready-not-committed", WAIT]],
+    ["screening", "build", ["direction", "needs-information", WAIT, ISSUE]],
+    ["triage", "contract", ["direction", WAIT, ISSUE]],
+    ["review", "publish", ["fix", "commit", "ready-not-committed", WAIT, ISSUE, "design"]],
+    ["fix", "publish", ["fix", "commit", "ready-not-committed", WAIT, ISSUE, "design"]],
     ["ready-not-committed", "publish", ["commit"]],
     ["ready-not-published", "proof", ["publish"]],
     ["waiting-proof", "done", ["proof"]],
@@ -154,13 +156,10 @@ test("return from Waiting for the owner to fix at round 3 is not counted; the ne
   assert.equal(ok(again).at, WAIT);
 });
 
-test("fix → design only at round 3, only once, and sets redesigned", () => {
-  assertRefused(move(at({ at: "fix", fix: 2 }), "design"), [
-    "fix",
-    "commit",
-    "ready-not-committed",
-    WAIT,
-  ]);
+test("fix → design at round 3 sets redesigned once; before it, it is the owner's plain return (#153)", () => {
+  const early = ok(move(at({ at: "fix", fix: 2 }), "design"));
+  assert.equal(early.at, "design");
+  assert.equal(early.redesigned, undefined, "a plain return, not the round-3 redesign");
   const s = ok(move(at({ at: "fix", fix: 3 }), "design"));
   assert.equal(s.at, "design");
   assert.equal(s.redesigned, true);
@@ -170,9 +169,12 @@ test("fix → design only at round 3, only once, and sets redesigned", () => {
   const forced = ok(move(again, "fix"));
   assert.equal(forced.at, WAIT, "after the redesign, a still-open finding waits for the owner");
   assert.equal(forced.from, "review");
-  const refused = move({ ...again, at: "fix" }, "design");
-  assertRefused(refused, ["fix", "commit", "ready-not-committed", WAIT]);
-  assert.match(refused.error ?? "", /only in round 3\/3 and only once/);
+  const back = ok(move({ ...again, at: "fix" }, "design"));
+  assert.equal(
+    back.redesigned,
+    true,
+    "the round-3 redesign is used once; a later return keeps the mark",
+  );
 });
 
 test("waiting states keep the counters and return only to `from`", () => {
@@ -351,8 +353,11 @@ test("the move to design is not opened from other origins or from Needs informat
   assert.deepEqual(allowedMoves(at({ at: "needs-information", from: "plan" })), ["plan"]);
 });
 
-test("build → design directly is still refused, naming the allowed moves", () => {
-  assertRefused(move(at({ at: "build" }), "design"), ["review", WAIT]);
+test("every step after Design may go back to Design directly (#153); Design and earlier may not", () => {
+  for (const from of ["plan", "build", "review", "fix", "commit", "publish", "proof"])
+    assert.equal(ok(move(at({ at: from }), "design")).at, "design", from);
+  for (const from of ["screening", "direction", "triage"])
+    assert.equal(move(at({ at: from }), "design").state, undefined, from);
 });
 
 test("a waiting state with no recorded origin still lists every step", () => {

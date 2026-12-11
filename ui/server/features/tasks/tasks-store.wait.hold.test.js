@@ -51,12 +51,11 @@ function held() {
   return /** @type {Task} */ (card());
 }
 
-/** The owner's click on option "build" of the open card, then the move out of the wait. */
+/** The owner's click on option "Go on at Build" of the open card: that pick is the move out of the wait (#153). */
 function ownerPicksAndMoves() {
   const c = /** @type {Task} */ (card());
-  assert.equal(store.applyTaskOp({ op: "update", id: c.id, answer: "build" }, NOW, OWNER).error, undefined); // prettier-ignore
+  assert.equal(store.applyTaskOp({ op: "update", id: c.id, answer: "Go on at Build" }, NOW, OWNER).error, undefined); // prettier-ignore
   assert.equal(board().find((t) => t.id === c.id)?.status, "done");
-  assert.equal(store.applyTaskOp({ op: "flow", issue: 84, to: "build" }, NOW).error, undefined);
   assert.equal(state().at, "build");
   assert.equal(state().wait, undefined);
 }
@@ -170,7 +169,7 @@ test("repair on a merged board: #85 gets its own open card, and the owner's pick
   assert.equal(store.openWaitCard(board(), 84)?.id, "t4");
   const pick = optionLabel(fresh.options?.[0] ?? "");
   assert.equal(store.applyTaskOp({ op: "update", id: fresh.id, answer: pick }, NOW, OWNER).error, undefined); // prettier-ignore
-  assert.equal(flowOf("85")?.wait?.answered, true);
+  assert.equal(flowOf("85")?.at, "build", "the pick moved #85");
   assert.equal(flowOf("84")?.wait?.answered, undefined);
   assert.equal(board().find((t) => t.id === "t4")?.status, "pending");
   assert.equal(store.openWaitCard(board(), 84)?.id, "t4");

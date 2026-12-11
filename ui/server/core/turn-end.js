@@ -3,12 +3,14 @@
 // a turn never ends on a plain-text "say go". `turnEndNudge` is the pure decision; `makeTurnEnd`
 // wires it to the session (stream.js calls the hook on each main-turn `result`).
 
-import { OWNER_STOPS } from "../features/tasks/flow-machine.js";
+import { OWNER_STOPS, WAITING_ISSUE } from "../features/tasks/flow-machine.js";
 import { isOpenFlow, flowIssueOf } from "../features/tasks/flow-task.js";
+import { resultText, textWaitDecision } from "./turn-end.text-wait.js";
 
 /** @typedef {import("../../lib/types.js").Task} Task */
 /** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKMessage} SDKMessage */
 /** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKUserMessage} SDKUserMessage */
+/** @typedef {import("./turn-end.text-wait.js").TextWait} TextWait */
 /** How the main turn ended: "done" (a clean success), "error" or "interrupted".
  * @typedef {"done" | "error" | "interrupted"} TurnEnd */
 /** The nudge and the change key of the issue it names. @typedef {{ nudge: string, key: string, issue: string }} Nudge */
@@ -61,12 +63,12 @@ function changeKey(list, flow, n) {
   return `${n}|${f?.at}|${f?.triage}|${f?.fix}|${answered}|${done}|${reds}`;
 }
 
-/** The issue of an open flow task that is mid-work: its state known, not an owner stop, and not
- * blocked (reported once, flow-blocked.js, #159); undefined otherwise. @param {Task} t */
+/** The issue of an open flow task that is mid-work: its state known, not an owner stop, not
+ * waiting for another issue (#153: that issue's landing moves it on), and not blocked (reported once, flow-blocked.js, #159); undefined otherwise. @param {Task} t */
 function midWorkIssue(t) {
   const n = isOpenFlow(t) ? flowIssueOf(t) : undefined;
   const at = t.flow?.at;
-  if (!at || OWNER_STOPS.includes(at) || t.flow?.blocked) return undefined;
+  if (!at || OWNER_STOPS.includes(at) || at === WAITING_ISSUE || t.flow?.blocked) return undefined;
   return n;
 }
 
@@ -124,15 +126,18 @@ export function countPushes(inbox) {
 }
 
 /**
- * The hook stream.js calls on each main-turn `result`: decide (turnEndNudge), then after
- * `graceMs` push the nudge as the session's next input, unless any input arrived meanwhile, a
- * turn is running again, the session was aborted, or the project is paused (`paused`, asked at the
- * turn end and again at delivery; a reader that throws counts as paused). `later` is the timer.
+ * The hook stream.js calls on each main-turn `result`: decide (turnEndNudge; when it sends
+ * nothing, the text wait, textWaitDecision, #153), then after `graceMs` push the message as the
+ * session's next input, unless any input arrived meanwhile, a turn is running again, the session
+ * was aborted, or the project is paused (`paused`, asked at the turn end and again at delivery; a
+ * reader that throws counts as paused). `later` is the timer. `textWait` is the session's text-wait
+ * record: the turn end sets its `line`, a delivered send-back its `sent`; the owner's message
+ * resets both (session-client-messages.js).
  * @param {{ readTasks: () => Task[], pending: { size: number }, runningAgents: () => number,
  *   inbox: { push: (m: SDKUserMessage) => void, readonly pushes: number },
  *   busy: { value: boolean }, abort: AbortController, graceMs?: number,
  *   paused?: () => boolean, later?: (fn: () => void, ms: number) => void,
- *   send?: (obj: { type: "status", text: string }) => void }} deps
+ *   send?: (obj: { type: "status", text: string }) => void, textWait?: TextWait }} deps
  * @returns {(result: SDKMessage) => void}
  */
 export function makeTurnEnd({
@@ -146,6 +151,7 @@ export function makeTurnEnd({
   paused = () => false,
   later = setTimeout,
   send,
+  textWait = { sent: false, line: "" },
 }) {
   /** Fails closed: a pause reader that throws counts as paused. */
   const quiet = () => {
@@ -185,21 +191,44 @@ export function makeTurnEnd({
     // Bounded: an issue whose flow is no longer open leaves the record.
     const open = new Set(tasks.filter(isOpenFlow).map(flowIssueOf));
     for (const n of nudged.keys()) if (!open.has(n)) nudged.delete(n);
-    const res = turnEndNudge({
-      tasks,
-      pendingCards: pending.size,
-      runningAgents: runningAgents(),
-      ended: turnEndOf(result),
-      ownerTyped,
-      nudged,
-    });
-    if (!res) return;
+    const ended = turnEndOf(result);
+    const seen = { pendingCards: pending.size, runningAgents: runningAgents() };
+    const res = turnEndNudge({ tasks, ...seen, ended, ownerTyped, nudged });
+    textWait.line = "";
+    if (res) {
+      // The flow nudge first: the text wait is not looked at on the same turn end.
+      deliver(
+        now,
+        res.nudge,
+        () => nudged.set(res.issue, res.key),
+        "mid-work: asked the session to continue",
+      );
+      return;
+    }
+    if (ended !== "done" || ownerTyped) return;
+    const text = resultText(result);
+    const wait = textWaitDecision({ text, tasks, ...seen, sent: textWait.sent });
+    if (wait && "line" in wait) textWait.line = wait.line;
+    if (wait && "send" in wait) {
+      const onSent = () => void (textWait.sent = true);
+      deliver(
+        now,
+        wait.send,
+        onSent,
+        "a wait was written only in chat: asked the session for a card",
+      );
+    }
+  }
+  /** After the grace, push `text` as the next input unless any input came first; `onSent` records it.
+   * @param {number} now @param {string} text @param {() => void} onSent @param {string} note */
+  function deliver(now, text, onSent, note) {
+    // Accepted limit: the send-back is decided at the turn end; a card opened by another session during the grace does not cancel it.
     later(() => {
       if (inbox.pushes !== now || busy.value || abort.signal.aborted) return; // the owner wins
       if (quiet()) return; // paused during the grace
-      nudged.set(res.issue, res.key);
-      inbox.push(userTurn(res.nudge));
-      send?.({ type: "status", text: "turn ended mid-work: asked the session to continue" });
+      onSent();
+      inbox.push(userTurn(text));
+      send?.({ type: "status", text: `turn ended ${note}` });
     }, graceMs ?? NUDGE_GRACE_MS);
   }
 }

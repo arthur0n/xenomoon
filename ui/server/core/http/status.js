@@ -6,15 +6,18 @@ import { PROJECT_DIR, DOMAIN, PORT } from "../config.js";
 import { liveSessions } from "../registry.js";
 import { hubName } from "./project-state.js";
 import { readTasks } from "../../features/tasks/tasks-store.js";
-import { flowIssueOf, isOpenFlow } from "../../features/tasks/flow-task.js";
+import { blockedIssues } from "../../features/tasks/flow-task.blocked.js";
 // The name rule lives in project-state.js (one copy for /api/state and /api/status).
 export { statusName } from "./project-state.js";
+export { blockedIssues };
 
 /** @typedef {import("../connection.js").LiveSession} LiveSession */
 /** @typedef {import("../connection.js").PendingEntry} PendingEntry */
 /** The fields of a LiveSession the status reads (a real LiveSession fits). `lastMessageAt` is the
  * wall-clock ms of the session's last message, kept by stream.js (#130).
- * @typedef {Pick<LiveSession, "pending" | "busy" | "lastLine" | "activity" | "runningAgents" | "activitySeq"> & { lastMessageAt?: number }} StatusSession */
+ * `textWait.line` is a wait the session wrote only in chat and kept after it was sent back once
+ * (turn-end.text-wait.js, #153).
+ * @typedef {Pick<LiveSession, "pending" | "busy" | "lastLine" | "activity" | "runningAgents" | "activitySeq" | "textWait"> & { lastMessageAt?: number }} StatusSession */
 /** @typedef {{ name: string, path: string, domain: string, port: number, pid: number }} StatusEnv */
 /** @typedef {"idle" | "working" | "stuck" | "waiting"} StatusState */
 /** `since` (ISO time of the stuck session's last message) is present only when state is "stuck".
@@ -79,15 +82,6 @@ function mostRecent(list) {
   );
 }
 
-/** The issues of the board's open flow tasks that hold a blocked record (#159, flow-blocked.js),
- * in board order. @param {import("../../../lib/types.js").Task[]} list @returns {string[]} */
-export function blockedIssues(list) {
-  return list.flatMap((t) => {
-    const issue = isOpenFlow(t) && t.flow?.blocked ? flowIssueOf(t) : undefined;
-    return issue ? [issue] : [];
-  });
-}
-
 /** "blocked: #12, #15", or "" for no issue. @param {string[]} issues @returns {string} */
 const blockedLineOf = (issues) =>
   issues.length ? `blocked: ${issues.map((n) => `#${n}`).join(", ")}` : "";
@@ -100,23 +94,32 @@ function stateOf(waiting, stuck, working) {
   return working ? "working" : "idle";
 }
 
-/** Pure status snapshot. `waiting` (any pending card of any type, or an open flow task blocked at
- * Publish: `blocked`, its issues, read off the board by the caller) beats `stuck` (a busy session
+/** The text wait of the first idle session without a card that holds one (#153), or "".
+ * @param {StatusSession[]} sessions @returns {string} */
+const textWaitOf = (sessions) =>
+  sessions.find((s) => !s.busy.value && s.pending.size === 0 && s.textWait?.line)?.textWait?.line ??
+  "";
+
+/** Pure status snapshot. `waiting` (any pending card of any type, an open flow task blocked at
+ * Publish: `blocked`, its issues, read off the board by the caller, or an idle session's text
+ * wait) beats `stuck` (a busy session
  * silent for STUCK_AFTER_MS; `since` = the oldest such last message) beats `working` (busy turn or
- * a running sub-agent) beats `idle`. A card's text beats "blocked: #N" as the lastLine.
+ * a running sub-agent) beats `idle`. A card's text beats "blocked: #N", which beats the text
+ * wait's line, as the lastLine.
  * @param {StatusSession[]} sessions @param {number} now @param {StatusEnv} env
  * @param {string[]} [blocked] @returns {StatusPayload} */
 export function statusPayload(sessions, now, env, blocked = []) {
   const waiting = sessions.filter((s) => s.pending.size > 0);
-  const blockedText = blockedLineOf(blocked);
+  // What waits on the owner without a card: blocked issues first, else a text wait.
+  const ownerLine = blockedLineOf(blocked) || textWaitOf(sessions);
   const working = sessions.some((s) => s.busy.value || s.runningAgents > 0);
   const stuckAt = sessions.flatMap((s) => (isStuck(s, now) ? [s.lastMessageAt ?? now] : []));
-  const state = stateOf(waiting.length > 0 || !!blockedText, stuckAt.length > 0, working);
+  const state = stateOf(waiting.length > 0 || !!ownerLine, stuckAt.length > 0, working);
   // The newest card (Map keeps insertion order) of the most recently active waiting session.
   const asker = mostRecent(waiting);
   const card = [...(asker?.pending.values() ?? [])].at(-1);
   const recent = mostRecent(sessions);
-  const lastLine = card ? pendingText(card.msg) : blockedText || (recent?.lastLine ?? "");
+  const lastLine = card ? pendingText(card.msg) : ownerLine || (recent?.lastLine ?? "");
   const activity = recent?.activity;
   const { name, path, domain, port, pid } = env;
   return {

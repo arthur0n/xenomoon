@@ -113,6 +113,8 @@ async function flow(issue, to) {
         slice: undefined,
         red: undefined,
         tag: undefined,
+        waitsFor: undefined,
+        confirmed: undefined,
       },
       {},
     ),

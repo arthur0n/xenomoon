@@ -110,7 +110,8 @@
  * @typedef {object} FlowState
  * @property {string} issue - canonical issue number, no leading zeros ("8", never "08")
  * @property {string} at - the step or waiting state the issue is in, or "done"
- * @property {string} [from] - waiting-owner / needs-information only: where it was entered from
+ * @property {string} [from] - waiting-owner / needs-information / waiting-issue only: where it was entered from
+ * @property {string} [waitsFor] - waiting-issue only: the canonical issue it waits for; it goes back to `from` in the write in which that issue reaches waiting-proof or done (ui/server/features/tasks/flow-task.js releaseWaiting); dropped by a move
  * @property {number} triage - visits to Triage (limit 2)
  * @property {number} fix - fix rounds (limit 3)
  * @property {boolean} [redesigned] - fix → design was used (allowed once, at round 3)

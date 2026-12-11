@@ -319,9 +319,9 @@ void test("publish: after the issue went back to Design (Build, Waiting for the 
   // The owner's answer on the wait card (the page's task_update) opens the way out (#112 R11c).
   const waitCard = store.openWaitCard(store.readTasks(), 84);
   assert.ok(waitCard);
-  const pick = { op: "update", id: waitCard.id, answer: "design" };
+  // The owner's pick of "Back to Design" is the move (#153).
+  const pick = { op: "update", id: waitCard.id, answer: "Back to Design" };
   assert.equal(store.applyTaskOp(pick, "now", { by: "owner" }).error, undefined);
-  await moveTo(84, "design");
   assert.equal(flowRecord()?.at, "design");
   /** @type {(string | undefined)[][]} */
   const seen = [];

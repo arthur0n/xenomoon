@@ -42,6 +42,8 @@ function args(input) {
     slice: undefined,
     red: undefined,
     tag: undefined,
+    waitsFor: undefined,
+    confirmed: undefined,
     ...input,
   };
 }

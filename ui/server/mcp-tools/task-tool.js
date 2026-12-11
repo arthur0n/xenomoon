@@ -11,7 +11,13 @@ import {
   summarize,
 } from "../features/tasks/tasks-store.js";
 import { RED_LIMIT } from "../features/tasks/design-record.js";
-import { DONE, FIX_LIMIT, FLOW_IDS, TRIAGE_LIMIT } from "../features/tasks/flow-machine.js";
+import {
+  DONE,
+  FIX_LIMIT,
+  FLOW_IDS,
+  TRIAGE_LIMIT,
+  WAITING_ISSUE,
+} from "../features/tasks/flow-machine.js";
 import { pauseNoticeFor, pauseOp } from "../features/tasks/pause.js";
 import { PROJECT_DIR } from "../core/config.js";
 
@@ -41,31 +47,39 @@ function runOp(input, now) {
   return applyTaskOp(input, now);
 }
 
+/** What the tool is for, as the model reads it. */
+const DESCRIPTION =
+  "Manage your persistent task list — the to-do board shown in the UI's right rail and " +
+  "stored at .xenomoon/tasks.json. Use it to track your own multi-step work " +
+  '(owner "agent") and to hand explicit to-dos to the user (owner "user"). It does ' +
+  "NOT pause the session. Keep tasks small and discrete. Every result lists the tasks " +
+  "still OPEN, so you can always see what's unfinished. Before you hand off or end " +
+  'your run, call op "complete_open" once to close all your own open tasks. ' +
+  'op "objective" pins the human\'s standing ask for the session (title = their words, ' +
+  "verbatim); every result echoes it first — read it before each dispatch, and close it " +
+  'with status "done" only when it is met. With several issues it also takes `tag` ' +
+  '({shape, limit, issues}), which op "next" with no issue reads. ' +
+  'op "flow" moves ONE issue through the flow: {op:"flow", issue:84, to:"design"} — one call ' +
+  "per step change (the first call may omit `to`: Screening, or name a later step to place it " +
+  "there). No title or status: the tool keeps the step and counts the two budgets itself " +
+  `(triage ${TRIAGE_LIMIT}, fix ${FIX_LIMIT}; over one, the issue is parked in a waiting state). ` +
+  "It refuses a move the flow does not have and names the allowed ones; every result starts " +
+  "with where the issue is and its allowed next moves. One task per issue; it survives " +
+  `complete_open and every other close, and only to "${DONE}" (from proof) closes it. ` +
+  `An issue that cannot go on until another issue is merged goes to "${WAITING_ISSUE}" with ` +
+  `\`waitsFor\` ({op:"flow", issue:85, to:"${WAITING_ISSUE}", waitsFor:84}): no card, nobody is asked; ` +
+  "it goes back to its step by itself when that issue reaches waiting-proof or done. " +
+  "A move that drops something (a return to Design drops the approval, the attack and the slices) is refused once with what it cancels; tell the owner, then call again with `confirmed: true`. " +
+  'op "next" reads ONE issue and writes nothing: {op:"next", issue:84} — where the issue is, ' +
+  "whether you may stop there, each move with where it lands, and the way out. With no issue, and " +
+  "an objective that has a `tag`, it gives one guidance line per tagged issue. " +
+  'When the owner says pause, call op "pause"; when the owner says continue, call op "continue".';
+
 /** @param {(obj: import("../../lib/types.js").OutMsg) => void} send */
 export function makeTaskTool(send) {
   return tool(
     "tasks",
-    "Manage your persistent task list — the to-do board shown in the UI's right rail and " +
-      "stored at .xenomoon/tasks.json. Use it to track your own multi-step work " +
-      '(owner "agent") and to hand explicit to-dos to the user (owner "user"). It does ' +
-      "NOT pause the session. Keep tasks small and discrete. Every result lists the tasks " +
-      "still OPEN, so you can always see what's unfinished. Before you hand off or end " +
-      'your run, call op "complete_open" once to close all your own open tasks. ' +
-      'op "objective" pins the human\'s standing ask for the session (title = their words, ' +
-      "verbatim); every result echoes it first — read it before each dispatch, and close it " +
-      'with status "done" only when it is met. With several issues it also takes `tag` ' +
-      '({shape, limit, issues}), which op "next" with no issue reads. ' +
-      'op "flow" moves ONE issue through the flow: {op:"flow", issue:84, to:"design"} — one call ' +
-      "per step change (the first call may omit `to`: Screening, or name a later step to place it " +
-      "there). No title or status: the tool keeps the step and counts the two budgets itself " +
-      `(triage ${TRIAGE_LIMIT}, fix ${FIX_LIMIT}; over one, the issue is parked in a waiting state). ` +
-      "It refuses a move the flow does not have and names the allowed ones; every result starts " +
-      "with where the issue is and its allowed next moves. One task per issue; it survives " +
-      `complete_open and every other close, and only to "${DONE}" (from proof) closes it. ` +
-      'op "next" reads ONE issue and writes nothing: {op:"next", issue:84} — where the issue is, ' +
-      "whether you may stop there, each move with where it lands, and the way out. With no issue, and " +
-      "an objective that has a `tag`, it gives one guidance line per tagged issue. " +
-      'When the owner says pause, call op "pause"; when the owner says continue, call op "continue".',
+    DESCRIPTION,
     {
       op: z
         .enum(OPS)
@@ -109,6 +123,18 @@ export function makeTaskTool(send) {
         .optional()
         .describe(
           "flow: the step or waiting state to move to (optional on the first call = screening)",
+        ),
+      waitsFor: z
+        .union([z.number(), z.string()])
+        .optional()
+        .describe(
+          `flow, only with to:"${WAITING_ISSUE}": the issue this one waits for (an open flow issue, not at waiting-proof, not waiting itself)`,
+        ),
+      confirmed: z
+        .boolean()
+        .optional()
+        .describe(
+          'flow: true only after the owner was told what the move cancels; a move that drops something (its next-moves entry says "drops: …") is refused without it',
         ),
       slice: z
         .number()

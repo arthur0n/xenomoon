@@ -1,7 +1,13 @@
 // The lines of a tagged objective (issue #129): which issue of the request moves now, which
 // waits and behind whom. Pure list code, guidance only: nothing here refuses or writes. Op
 // "next" with no issue and `summarize` both print these lines (tasks-store.js).
-import { DISPLAY_NAMES, OWNER_STOPS, allowedMoves, fromLegacyTitle } from "./flow-machine.js";
+import {
+  DISPLAY_NAMES,
+  OWNER_STOPS,
+  WAITING_ISSUE,
+  allowedMoves,
+  fromLegacyTitle,
+} from "./flow-machine.js";
 import { findOpenFlow, flowLine, openObjective } from "./flow-task.js";
 import { PROJECT_DIR } from "../../core/config.js";
 import { readGithubSettings } from "../../../lib/project-settings.js";
@@ -57,13 +63,25 @@ const inTurn = (r) => !!r.state && TURN.has(r.state.at);
 const nearTurn = (r) =>
   inTurn(r) || (!!r.state && allowedMoves(r.state).some((to) => TURN.has(to)));
 
+/** Waiting for another issue (#153): not available to move, and it holds no place. @param {Row} r */
+const waitsOnIssue = (r) => r.state?.at === WAITING_ISSUE;
+
+/** The line of an issue waiting for another issue. @param {Row} r */
+function waitingLine(r) {
+  const on = r.state?.waitsFor ? `#${r.state.waitsFor}` : "another issue";
+  const back = r.state?.from ? ` at ${DISPLAY_NAMES[r.state.from] ?? r.state.from}` : "";
+  return `#${r.n} waits for ${on}: it goes on${back} by itself when ${on} reaches Waiting for the proof or Done; nothing to do now`;
+}
+
 /** The rows that may move now: serial → the first open issue; parallel → every started issue,
- * then issues not started in tag order while fewer than `limit` move.
+ * then issues not started in tag order while fewer than `limit` move. An issue waiting for
+ * another issue is not available (waitsOnIssue).
  * @param {Row[]} live @param {import("../../../lib/types.js").ObjectiveTag} tag @returns {Set<Row>} */
 function movingRows(live, tag) {
-  if (tag.shape === "serial") return new Set(live.slice(0, 1));
-  const moving = new Set(live.filter((r) => r.open));
-  for (const r of live) if (!r.open && moving.size < tag.limit) moving.add(r);
+  const free = live.filter((r) => !waitsOnIssue(r));
+  if (tag.shape === "serial") return new Set(free.slice(0, 1));
+  const moving = new Set(free.filter((r) => r.open));
+  for (const r of free) if (!r.open && moving.size < tag.limit) moving.add(r);
   return moving;
 }
 
@@ -107,9 +125,10 @@ export function objectiveLines(list, rules = guidanceRules()) {
   const order = live.filter((r) => moving.has(r));
   const asker = order.find(atOwnerStop);
   const holder = order.find(inTurn);
-  const first = live[0];
+  const first = order[0] ?? live[0];
   return rows.map((r) => {
     if (r.mark) return `#${r.n} ${r.mark}`;
+    if (waitsOnIssue(r)) return waitingLine(r);
     if (moving.has(r)) {
       const own = "stop" in rules ? rules : { ...rules, stop: issueStop(list, r.n) };
       return movingLine(r, asker, holder, own);

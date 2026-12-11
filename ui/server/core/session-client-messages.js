@@ -24,8 +24,9 @@ import { liveSessions } from "./registry.js";
 /** The inbox surface this dispatcher needs (the full inbox lives in session.js).
  * `closed` is true once the session ended (connection.js createInbox): a push is never read then.
  * @typedef {{ push: (msg: SDKUserMessage) => void, readonly closed?: boolean }} InboxLike */
-/** The live session as this dispatcher sees it: its pending interactions and its chat window.
- * @typedef {import("./connection.js").PendingHolder & { chat: import("./chat-window.js").ChatWindow }} PendingHolder */
+/** The live session as this dispatcher sees it: its pending interactions, its chat window and its
+ * text wait (turn-end.text-wait.js), which the owner's message resets.
+ * @typedef {import("./connection.js").PendingHolder & { chat: import("./chat-window.js").ChatWindow, textWait?: import("./turn-end.text-wait.js").TextWait }} PendingHolder */
 /** @typedef {(obj: OutMsg) => void} Send */
 
 /** Execute an approved promotion: move the capability project→plugin and mark it
@@ -61,11 +62,14 @@ export function answerTurn(task) {
     (task.preset === "way" || task.preset === "go-live") && task.note
       ? `\n\nSetup: ${task.note}`
       : "";
-  // The owner's answer on a wait card ended the wait (#112 R11c): it names the move to make.
+  // The owner's answer on a wait card ended the wait (#112 R11c). The pick is the move (#153):
+  // the note says what it did (tasks-store.js pickMove); a card from before #153 names the move to make.
   const wait =
-    task.wait === true && task.issue != null
-      ? `\n\nThe wait is answered: move #${task.issue} with {op:"flow", issue:${task.issue}, to:${JSON.stringify(task.answer)}}.`
-      : "";
+    task.wait !== true || task.issue == null
+      ? ""
+      : task.note?.startsWith("The pick ")
+        ? `\n\nThe wait is answered. ${task.note}`
+        : `\n\nThe wait is answered: move #${task.issue} with {op:"flow", issue:${task.issue}, to:${JSON.stringify(task.answer)}}.`;
   return {
     type: "user",
     parent_tool_use_id: null,
@@ -123,12 +127,14 @@ function handleBoardMessage(msg, send, inbox) {
     }
     // The owner's own click: the one origin allowed to remove an open flow task. `typed: true`
     // marks words the owner typed: a preset question keeps them and records nothing (#151 C5).
-    const { list, error } = applyTaskOp(msg, new Date().toISOString(), { by: "owner" });
+    const { list, error, info } = applyTaskOp(msg, new Date().toISOString(), { by: "owner" });
     send({ type: "tasks", tasks: list });
     if (error) {
       send({ type: "status", text: error });
       return true;
     }
+    // Removing a flow task names the issues that waited for it and go on (#153).
+    if (msg.op === "remove" && info) send({ type: "status", text: info });
     // Push the answer to the orchestrator instead of relying on it to scan the
     // board. Only on an actual answer submission, and only for async questions,
     // so status toggles / removals / re-clicks don't spawn spurious turns.
@@ -226,6 +232,8 @@ function handleUserInput(msg, { send, inbox, holder, session }) {
   // work instead of accumulating a graveyard of done items across the session.
   const pruned = pruneDoneTasks();
   if (pruned) send({ type: "tasks", tasks: pruned });
+  // The owner spoke: a text wait no longer stands, and the next one may be sent back again (#153).
+  if (holder.textWait) Object.assign(holder.textWait, { sent: false, line: "" });
   // Pasted images ride along as base64 image blocks ahead of the text.
   inbox.push(userInputTurn(msg));
   // The page shows this turn as the user's chat entry (chat.js addUser); an image-only turn has

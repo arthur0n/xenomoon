@@ -30,7 +30,7 @@ test("publish → fix with the fix budget used forces Waiting for the owner, fro
 });
 
 test("other moves out of Publish stay refused, with the state unchanged", () => {
-  for (const to of ["review", "commit", "build", "design", "proof", "done"]) {
+  for (const to of ["review", "commit", "build", "proof", "done"]) {
     const s = at({ fix: 1 });
     const copy = structuredClone(s);
     const r = move(s, to);
@@ -38,7 +38,7 @@ test("other moves out of Publish stay refused, with the state unchanged", () => 
     assert.match(r.error ?? "", /refused/, to);
     assert.match(
       r.error ?? "",
-      /Allowed: waiting-proof, ready-not-published, fix, waiting-owner\./,
+      /Allowed: waiting-proof, ready-not-published, fix, waiting-owner, waiting-issue, design\./,
       to,
     );
     assert.deepEqual(s, copy, to);

@@ -59,7 +59,8 @@ test("flow: the first call starts at Screening; a move updates the same task; tw
   assert.equal(
     head(out),
     "#84 is at Screening (triage 0/2, fix 0/3). May stop: no. Next: direction → Direction, stop. " +
-      "Way out: needs-information → Needs information, stop; waiting-owner → Waiting for the owner, stop. " +
+      "Way out: needs-information → Needs information, stop; waiting-owner → Waiting for the owner, stop; " +
+      "waiting-issue → Waiting issue, stop. " +
       "Doc: plugin/docs/flow/screening.md.",
   );
   const first = openFlows(lastTasks())[0];
@@ -96,7 +97,7 @@ test("flow: a first call at a later step says placed at <Step> and records it", 
   const out = await t.handler(args({ op: "flow", issue: 84, to: "review", _by: "main" }), {});
   assert.match(
     head(out),
-    /^#84 placed at Review .*Next: fix → Fix, no stop; commit → Commit, no stop; ready-not-committed → Ready, not committed, stop\. Way out: waiting-owner → Waiting for the owner, stop\. Doc: plugin\/docs\/flow\/review\.md\.$/,
+    /^#84 placed at Review .*Next: fix → Fix, no stop; commit → Commit, no stop; ready-not-committed → Ready, not committed, stop; design → Design, stop, drops: the approved Design, its Codex attack and its slices\. Way out: waiting-owner → Waiting for the owner, stop; waiting-issue → Waiting issue, stop\. Doc: plugin\/docs\/flow\/review\.md\.$/,
   );
   assert.equal(lastTasks()[0]?.flow?.placed, "review");
   assert.equal(lastTasks()[0]?.title, "#84 · Review · triage 0/2 · fix 0/3 · placed at Review");
@@ -134,7 +135,7 @@ test("flow: a move the flow does not have is refused with the machine's error, t
   const out = await t.handler(args({ op: "flow", issue: 84, to: "build", _by: "main" }), {});
   assert.equal(
     head(out),
-    'move to "build" refused: #84 is at Screening. Allowed: direction, needs-information, waiting-owner.',
+    'move to "build" refused: #84 is at Screening. Allowed: direction, needs-information, waiting-owner, waiting-issue.',
   );
   assert.equal(JSON.stringify(store.readTasks()), before);
   const noTo = await t.handler(args({ op: "flow", issue: 84, _by: "main" }), {});
@@ -402,9 +403,10 @@ test("no other door: a move with op flow keeps design, attack and v; extra keys 
   // The owner's answer on the wait card (the page's task_update) opens the way out (#112 R11c).
   const waitCard = store.openWaitCard(store.readTasks(), 84);
   assert.ok(waitCard);
-  const pick = { op: "update", id: waitCard.id, answer: "design" };
-  assert.equal(store.applyTaskOp(pick, "now", { by: "owner" }).error, undefined);
   const kept = store.readTasks()[0]?.flow;
+  // The owner picks "Go on at Design" (#153: the pick is the move; from Design it drops nothing).
+  const pick = { op: "update", id: waitCard.id, answer: "Go on at Design" };
+  assert.equal(store.applyTaskOp(pick, "now", { by: "owner" }).error, undefined);
   assert.equal(kept?.v, FLOW_VERSION);
   assert.equal(kept?.design?.approvedAt, "now");
   const forged = {
@@ -414,14 +416,15 @@ test("no other door: a move with op flow keeps design, attack and v; extra keys 
     flow: { issue: "1", at: "done" },
   };
   const res = store.applyTaskOp(
-    /** @type {any} */ ({ op: "flow", issue: 84, to: "design", ...forged }),
+    /** @type {any} */ ({ op: "flow", issue: 84, to: "waiting-owner", ...forged }),
     "now",
   );
   assert.equal(res.error, undefined);
   const after = store.readTasks()[0]?.flow;
-  assert.equal(after?.at, "design");
+  assert.equal(after?.at, "waiting-owner");
   const { from: _from, wait: _wait, ...keptRest } = /** @type {any} */ (kept ?? { issue: "" });
-  assert.deepEqual({ ...after, at: "x" }, { ...keptRest, at: "x" });
+  const { from: _f2, wait: _w2, ...afterRest } = /** @type {any} */ (after ?? { issue: "" });
+  assert.deepEqual({ ...afterRest, at: "x" }, { ...keptRest, at: "x" });
   assert.equal(after?.attack, undefined);
 });
 

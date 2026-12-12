@@ -116,6 +116,7 @@
  * @property {number} fix - fix rounds (limit 3 plus `fixGranted`)
  * @property {number} [fixGranted] - fix rounds the owner granted over the limit, one per "One more fix round" pick on the wait card of a Publish review (#164; ui/server/features/tasks/tasks-store.js pickMove)
  * @property {ReviewRecord} [review] - the Codex pull-request review that sent the issue from Publish to Waiting for the owner (#164): its head commit, counts and complete text, shown on the wait card (ui/server/features/tasks/tasks-store.review.js writeReview); dropped by a move into Fix that starts a round
+ * @property {SentToFix} [sentToFix] - the Publish review that sent the issue to Fix (#162), saved by that move (ui/server/features/tasks/flow-machine.js enter, owner-granted rounds too); kept through the rounds of that fix (Fix, Commit), dropped by any other move out of Publish, a counted entry into Fix from Review or Proof failed, and a return to Design (flow-machine.drops.js)
  * @property {boolean} [redesigned] - fix → design was used (allowed once, at the last fix round)
  * @property {string} [placed] - the step the issue entered the flow at, when not Screening
  * @property {string} [rejected] - the content fingerprint the commit hook last refused (one fix round per refused content)
@@ -136,6 +137,11 @@
  * @property {string} head - the head commit the review judged
  * @property {{ p0: number, p1: number, p2: number, p3: number }} counts - its finding counts
  * @property {string} text - the review's complete findings text (codex-tool.js runPrReview `findings`)
+ */
+/**
+ * @typedef {object} SentToFix
+ * @property {string} head - the head commit of the Publish review that sent the issue to Fix (ReviewRecord.head)
+ * @property {string} findings - that review's complete findings text (ReviewRecord.text)
  */
 /**
  * @typedef {object} BlockedRecord

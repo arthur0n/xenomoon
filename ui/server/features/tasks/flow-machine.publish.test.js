@@ -44,3 +44,41 @@ test("other moves out of Publish stay refused, with the state unchanged", () => 
     assert.deepEqual(s, copy, to);
   }
 });
+
+// #162: the move into Fix keeps the Publish review it answers as `sentToFix` before `review` goes.
+const REVIEW = { head: "ab12".repeat(10), counts: { p0: 0, p1: 1, p2: 0, p3: 0 }, text: "## [P1] A hole" }; // prettier-ignore
+const SENT = { head: REVIEW.head, findings: REVIEW.text };
+
+test("publish → fix with a review saves sentToFix (reviewed head and findings) and drops the review", () => {
+  const r = move(at({ fix: 1, review: REVIEW }), "fix");
+  assert.deepEqual(r.state, { issue: "105", at: "fix", triage: 1, fix: 2, sentToFix: SENT });
+});
+
+test("a later publish → fix replaces sentToFix; publish → fix without a review drops the old one", () => {
+  const old = { head: "cd34".repeat(10), findings: "old" };
+  assert.deepEqual(move(at({ sentToFix: old, review: REVIEW }), "fix").state?.sentToFix, SENT);
+  assert.equal(move(at({ sentToFix: old }), "fix").state?.sentToFix, undefined);
+});
+
+test("sentToFix stays through the rounds of that fix (Fix, Commit) and goes with any other move out of Publish", () => {
+  for (const pair of ["fix>fix", "fix>commit", "commit>fix", "commit>publish"]) {
+    const [from = "", to = ""] = pair.split(">");
+    assert.deepEqual(move(at({ at: from, sentToFix: SENT }), to).state?.sentToFix, SENT, pair);
+  }
+  for (const to of ["waiting-proof", "ready-not-published", "waiting-owner", "design"])
+    assert.equal(move(at({ sentToFix: SENT }), to).state?.sentToFix, undefined, to);
+});
+
+test("a fix round entered from Review or Proof failed leaves no sentToFix of an earlier Publish round", () => {
+  for (const from of ["review", "proof-failed"])
+    assert.equal(move(at({ at: from, sentToFix: SENT }), "fix").state?.sentToFix, undefined, from);
+});
+
+test("an old task with no sentToFix and no review moves as before", () => {
+  for (const pair of ["publish>fix", "review>fix", "fix>commit"]) {
+    const [from = "", to = ""] = pair.split(">");
+    const r = move(at({ at: from }), to);
+    assert.equal(r.error, undefined);
+    assert.equal(r.state && "sentToFix" in r.state, false, pair);
+  }
+});

@@ -17,7 +17,7 @@ test("dropsOf: Design from every step after it, and from a wait entered from one
   assert.equal(dropsOf(st({ at: "waiting-owner", from: "design" }), "design"), undefined);
   assert.equal(dropsOf(st({ at: "plan" }), "build"), undefined);
   assert.equal(dropsOf(st({ at: "commit" }), "fix"), undefined);
-  assert.deepEqual(MOVE_DROPS.design?.fields, ["design", "attack"]);
+  assert.deepEqual(MOVE_DROPS.design?.fields, ["design", "attack", "sentToFix"]);
 });
 
 test("waitOptions: label and meaning per move, the cancel text read from the drops table", () => {

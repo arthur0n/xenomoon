@@ -231,6 +231,20 @@ function overBudget(state, counter) {
   };
 }
 
+/** The counted entries into Fix that keep `sentToFix`: a further round of the same Publish fix. */
+const KEEPS_SENT = new Set(["fix", "commit"]);
+
+/** `sentToFix` of the move `m` out of `state` (#162): Publish → Fix with a review saves its head and
+ * findings; any other move out of Publish, and a counted entry into Fix from elsewhere (Review,
+ * Proof failed), drops it (`null`); every other move keeps what is there (`undefined`).
+ * @param {FlowState} state @param {Move} m @returns {import("../../../lib/types.js").SentToFix | null | undefined} */
+function sentToFixOf(state, m) {
+  if (state.at === "publish" && m.to === "fix" && state.review)
+    return { head: state.review.head, findings: state.review.text };
+  if (state.at === "publish" || (m.count === "fix" && !KEEPS_SENT.has(state.at))) return null;
+  return undefined;
+}
+
 /** @param {FlowState} state @param {Move} m @returns {FlowState} */
 function enter(state, m) {
   /** @type {WaitFlow} */
@@ -241,6 +255,10 @@ function enter(state, m) {
   delete next.waitsFor;
   if (state.at === W && state.from === "build" && m.to === "design") next.reworked = true;
   if (m.count) next[m.count] = state[m.count] + 1;
+  // The reviewed head and findings are kept BEFORE the review goes (#162, sentToFixOf).
+  const sent = sentToFixOf(state, m);
+  if (sent) next.sentToFix = sent;
+  else if (sent === null) delete next.sentToFix;
   // A new fix round answers the Publish review the owner saw (#164): its findings go.
   if (m.count === "fix") delete next.review;
   if (m.redesign) next.redesigned = true;

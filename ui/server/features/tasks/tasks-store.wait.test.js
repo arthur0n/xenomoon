@@ -307,3 +307,24 @@ test("store: a closed wait card (the issue left the wait) is removed like any cl
     false,
   );
 });
+
+// #162 (F9): the owner-granted round enters Fix through the wait card, not the publish tool.
+const REVIEW = { head: "ab12".repeat(10), counts: { p0: 0, p1: 1, p2: 0, p3: 0 }, text: "## [P1] A hole" }; // prettier-ignore
+const SENT = { head: REVIEW.head, findings: REVIEW.text };
+
+test("store: One more fix round on a Publish review saves sentToFix (head and findings) as it drops the review", () => {
+  seed({ at: "publish", fix: 3, review: REVIEW });
+  assert.match(flow("fix").error ?? "", /fix budget is used/);
+  answer("One more fix round");
+  const s = state();
+  assert.deepEqual({ at: s.at, fix: s.fix, review: s.review }, { at: "fix", fix: 4, review: undefined }); // prettier-ignore
+  assert.deepEqual(s.sentToFix, SENT);
+});
+
+test("store: a return to Design drops sentToFix", () => {
+  seed({ at: "fix", fix: 1, sentToFix: SENT });
+  const r = store.applyTaskOp({ op: "flow", issue: 84, to: "design", confirmed: true }, NOW);
+  assert.equal(r.error, undefined);
+  assert.equal(state().at, "design");
+  assert.equal(state().sentToFix, undefined);
+});

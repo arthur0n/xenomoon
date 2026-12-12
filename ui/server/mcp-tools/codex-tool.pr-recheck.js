@@ -5,6 +5,7 @@
 // new id. A missing or unknown id is an error, never a pass. This file must not import codex-tool.js.
 import { findOpenFlow } from "../features/tasks/flow-task.js";
 import { readTasks } from "../features/tasks/tasks-store.js";
+import { rejectionStands } from "../features/tasks/tasks-store.review.js";
 import { parseDesignFindings } from "../integrations/codex/design-findings.js";
 
 /** @typedef {import("../../lib/types.js").DesignFinding} DesignFinding */
@@ -29,11 +30,6 @@ export const readSentToFix = (issue) => findOpenFlow(readTasks(), String(issue))
  * whole-diff review: writeReview reads them from the text). @param {{ kept?: RecheckSet }} out
  * @returns {{ findings?: ReviewFinding[] }} */
 export const keptFindings = (out) => (out.kept ? { findings: out.kept.findings } : {});
-
-/** A rejected finding that stands (#162): rejected, and for a P0 the owner answered "stands".
- * A rejected P0 the owner sent to "fix", or has not answered, is asked again like any other.
- * @param {ReviewFinding} f */
-export const rejectionStands = (f) => !!f.rejection && (f.severity !== "P0" || f.owner === "stands"); // prettier-ignore
 
 const FINDING_ID = /^F\d+$/;
 /** `sent.list` when every entry (board JSON) is a finding with an id, severity and text; else null.
@@ -123,6 +119,8 @@ export function mergeRecheck(prose, rc) {
   const counts = { p0: n("P0"), p1: n("P1"), p2: n("P2"), p3: n("P3") };
   const total = `TOTAL: ${findings.length} findings (${counts.p0} P0, ${counts.p1} P1, ${counts.p2} P2, ${counts.p3} P3)`; // prettier-ignore
   const text = [...findings.map((f) => f.text), total].join("\n\n");
-  // The rejected ones that stand ride along with their rejection (same id), counted nowhere.
-  return { findings: [...findings, ...structuredClone(rc.rejected)], counts, text };
+  // The rejected ones that stand ride along with their rejection (same id), counted nowhere and
+  // marked `carried`, so rejectionsClear and the FINDINGS answer tell them from this review's own.
+  const carried = structuredClone(rc.rejected).map((f) => ({ ...f, carried: /** @type {const} */ (true) })); // prettier-ignore
+  return { findings: [...findings, ...carried], counts, text };
 }

@@ -65,6 +65,11 @@ export function writeRejection(issue, id, rejection) {
   });
 }
 
+/** A rejection that stands (#162), the one definition: rejected, and for a P0 the owner answered
+ * "Rejection stands". A rejected P0 the owner sent to Fix, or has not answered, does not stand.
+ * @param {ReviewFinding} f */
+export const rejectionStands = (f) => !!f.rejection && (f.severity !== "P0" || f.owner === "stands"); // prettier-ignore
+
 /** Where a kept review's findings stand (#162), for the rows that route Publish: `open`, the P0 and
  * P1 findings to fix (no rejection, or a rejected P0 the owner sent to Fix with "Fix it");
  * `rejectedP0`, the rejected P0s the owner has not answered; `rejected`, every rejected finding the
@@ -73,11 +78,12 @@ export function writeRejection(issue, id, rejection) {
  * @returns {{ open: ReviewFinding[], rejectedP0: ReviewFinding[], rejected: ReviewFinding[] }} */
 export function findingsStanding(review) {
   const all = review?.findings ?? [];
-  const sentToFix = (/** @type {ReviewFinding} */ f) => !f.rejection || f.owner === "fix";
+  const waits = (/** @type {ReviewFinding} */ f) => f.severity === "P0" && !!f.rejection && !f.owner; // prettier-ignore
+  const rejected = all.filter((f) => rejectionStands(f) || waits(f));
   return {
-    open: all.filter((f) => blocking(f) && sentToFix(f)),
-    rejectedP0: all.filter((f) => f.severity === "P0" && f.rejection && !f.owner),
-    rejected: all.filter((f) => !sentToFix(f)),
+    open: all.filter((f) => blocking(f) && !rejected.includes(f)),
+    rejectedP0: all.filter(waits),
+    rejected,
   };
 }
 
@@ -110,13 +116,15 @@ export function fixText(standing) {
 }
 
 /** Is every P0/P1 of the kept review rejected and none waiting for or refused by the owner (#162)?
- * Then a "rejected" receipt lets its head merge. Fails closed: findings that cannot be read, or
- * fewer P0/P1 blocks than the review counted, are never clear.
- * @param {ReviewRecord | undefined} review @returns {boolean} */
+ * Then a "rejected" receipt lets its head merge. The review's own P0/P1 findings must match its
+ * counts and each stand (rejectionStands); the ones a re-check carried (`carried`, not counted)
+ * must each still stand too. Fails closed: findings that cannot be read, or fewer P0/P1 blocks than
+ * the review counted, are never clear. @param {ReviewRecord | undefined} review @returns {boolean} */
 export function rejectionsClear(review) {
-  const blocking = (review?.findings ?? []).filter((f) => f.severity === "P0" || f.severity === "P1"); // prettier-ignore
-  if (!review || !blocking.length || blocking.length !== review.counts.p0 + review.counts.p1) return false; // prettier-ignore
-  return blocking.every((f) => f.rejection && f.owner !== "fix" && (f.severity === "P1" || f.owner === "stands")); // prettier-ignore
+  const all = (review?.findings ?? []).filter(blocking);
+  const current = all.filter((f) => !f.carried);
+  if (!review || !current.length || current.length !== review.counts.p0 + review.counts.p1) return false; // prettier-ignore
+  return all.every(rejectionStands);
 }
 
 /** The board with the owner's acceptance (#164), nothing written: the card answered and the wait

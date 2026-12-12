@@ -12,6 +12,8 @@ export { fixText };
 
 /** @param {ReviewFinding} f */
 const blocking = (f) => f.severity === "P0" || f.severity === "P1";
+/** A P0/P1 of this review itself, not one a re-check carried as rejected earlier. @param {ReviewFinding} f */
+const toJudge = (f) => blocking(f) && !f.carried;
 /** How a review that sent Publish to repair is routed: null → today's way (no readable P0/P1
  * finding, nothing to judge); `ask` → the FINDINGS answer, with the review to keep (findings read,
  * marked asked); else the judged findings' standing. Once per kept review: the mark is the loop stop.
@@ -19,18 +21,23 @@ const blocking = (f) => f.severity === "P0" || f.severity === "P1";
  * @returns {null | { ask: true, review: ReviewRecord } | { ask: false, standing: Standing }} */
 export function findingsRoute(review) {
   const findings = review.findings ?? findingsOf(review.text);
-  if (!findings?.some(blocking)) return null;
+  if (!findings?.some(toJudge)) return null;
   if (!review.asked) return { ask: true, review: { ...review, findings, asked: true } };
   return { ask: false, standing: findingsStanding({ ...review, findings }) };
 }
 
-/** The FINDINGS answer: each P0/P1 with its id, the review head, who judges and how.
+/** The FINDINGS answer: each P0/P1 of this review with its id, the review head, who judges and how;
+ * the ones a re-check carried are named as rejected earlier, not to judge.
  * @param {string} issue @param {ReviewRecord} review @param {string} steps @param {string} lost */
 export function findingsAnswer(issue, review, steps, lost) {
   const { p0, p1 } = review.counts;
+  const carried = (review.findings ?? []).filter((f) => blocking(f) && f.carried);
   return [
     `FINDINGS: the review of commit ${review.head.slice(0, 12)} found P0 ${p0} · P1 ${p1}. Nothing moved and no fix round was spent.${lost}`, // prettier-ignore
-    ...(review.findings ?? []).filter(blocking).map(line),
+    ...(review.findings ?? []).filter(toJudge).map(line),
+    ...(carried.length
+      ? ["Rejected earlier, not to judge again:", ...carried.map(rejectedLine)]
+      : []),
     `Dispatch the senior-analyst (never the author of the code) to judge each one against commit ${review.head}. It rejects a finding only with mcp__ui__reject_finding (issue ${issue}, head ${review.head}, the id, kind "not-caused" or "cannot-happen", a reason, and evidence as a path:line of that commit); a finding it does not reject stays open. Then call publish again: open findings go to Fix in one round, a rejected P0 waits for the owner, and when every one is rejected the merge goes on.`, // prettier-ignore
     steps,
   ].join("\n");

@@ -22,7 +22,7 @@ const scratch = () => /** @type {string} */ (process.env.GAME_DIR);
 
 /** @typedef {typeof COUNTS} Counts */
 
-/** @param {string} sha @param {"pass" | "fix" | "accepted"} verdict @param {Counts} [counts] */
+/** @param {string} sha @param {"pass" | "fix" | "accepted" | "rejected"} verdict @param {Counts} [counts] */
 export const receipt = (sha, verdict, counts = COUNTS) =>
   formatReviewReceipt({ sha, verdict, counts: verdict === "pass" ? PASS : counts });
 
@@ -56,8 +56,9 @@ const readersOf = (head) => ({
  * The tool with the real pull-request, review and merge parts over a fake gh whose pull request
  * has head `head` and the comments `comments` (the reviewer stub appends its receipt there, the
  * owner's acceptance through `acceptGh` too).
- * `findings`: the review's text (default FINDINGS); a `gh pr comment 7 --body` appends its body.
- * @param {{ head?: string, comments: string[], verdict?: "pass" | "fix", counts?: Counts, findings?: string }} o */
+ * `findings`: the review's text (default FINDINGS); `kept`: a re-check's findings with their ids
+ * (codex-tool.pr-recheck.js mergeRecheck); a `gh pr comment 7 --body` appends its body.
+ * @param {{ head?: string, comments: string[], verdict?: "pass" | "fix", counts?: Counts, findings?: string, kept?: { findings: import("../../lib/types.js").ReviewFinding[] } }} o */
 export function rig(o) {
   const head = o.head ?? HEAD;
   const counts = o.counts ?? COUNTS;
@@ -67,7 +68,7 @@ export function rig(o) {
     reviews.count++;
     const verdict = o.verdict ?? "fix";
     o.comments.push(receipt(head, verdict, counts));
-    return { posted: true, verdict, counts: verdict === "pass" ? PASS : counts, head, pr: 7, issue: "159", text: "posted", receipt: "receipt posted", findings: o.findings ?? FINDINGS }; // prettier-ignore
+    return { posted: true, verdict, counts: verdict === "pass" ? PASS : counts, head, pr: 7, issue: "159", text: "posted", receipt: "receipt posted", findings: o.findings ?? FINDINGS, ...(o.kept ? { kept: o.kept } : {}) }; // prettier-ignore
   };
   const bodies = () => o.comments.map((body) => ({ body }));
   const view = () => ok(JSON.stringify({ headRefOid: head, comments: bodies() }));

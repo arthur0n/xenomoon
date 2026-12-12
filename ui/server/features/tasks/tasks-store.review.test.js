@@ -343,3 +343,12 @@ test("rejectionsClear: every P0/P1 rejected (a P0 only with the owner's stands);
   assert.equal(rejectionsClear(review), false, "findings not readable");
   assert.equal(rejectionsClear(undefined), false);
 });
+
+test("rejectionsClear after a re-check: the counts match this review's own P0/P1 only; a carried one must still stand", () => {
+  const carried = { id: "F9", severity: /** @type {const} */ ("P0"), title: "z", text: "z", rejection: REJ, owner: /** @type {const} */ ("stands"), carried: /** @type {const} */ (true) }; // prettier-ignore
+  const own = { id: "F10", severity: /** @type {const} */ ("P1"), title: "y", text: "y", rejection: REJ }; // prettier-ignore
+  const rc = { ...parsed, counts: { p0: 0, p1: 1, p2: 0, p3: 0 }, findings: [own, carried] };
+  assert.equal(rejectionsClear(rc), true, "one own P1 counted, the carried P0 not");
+  assert.equal(rejectionsClear({ ...rc, findings: [own, { ...carried, owner: undefined }] }), false, "a carried rejection that no longer stands"); // prettier-ignore
+  assert.equal(rejectionsClear({ ...rc, findings: [{ ...own, rejection: undefined }, carried] }), false, "an own P1 open"); // prettier-ignore
+});

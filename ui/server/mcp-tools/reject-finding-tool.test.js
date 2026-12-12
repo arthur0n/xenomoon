@@ -11,6 +11,7 @@ process.env.XENOMOON_DOMAIN ??= "webapp";
 process.env.GAME_DIR = mkdtempSync(path.join(tmpdir(), "xeno-reject-"));
 const { rejectFinding } = await import("./reject-finding-tool.js");
 const { makeCanUseTool, makeCallerQueue, REJECT_FINDING_TOOL } = await import("../core/session-permissions.js"); // prettier-ignore
+const { trackMessage } = await import("../core/session-stream-tracker.js");
 
 const HEAD = "a".repeat(40);
 const NEWER = "b".repeat(40);
@@ -116,6 +117,11 @@ test("a caller that is not the senior-analyst is refused in the handler and by c
     assert.match(rejectFinding(input, caller, w.deps), /^REFUSED: Only the senior-analyst/);
     assert.deepEqual([w.posted, w.saved], [[], []]);
   }
+  // The senior-analyst's call under a foreground spawn: the stream tracker places it (#162 fix 1).
+  const spawn = (/** @type {string} */ id, /** @type {string | null} */ parent) => /** @type {import("@anthropic-ai/claude-agent-sdk").SDKMessage} */ (/** @type {unknown} */ ({ type: "assistant", parent_tool_use_id: parent, message: { content: [{ type: "tool_use", id, name: "Agent", input: {} }] } })); // prettier-ignore
+  const d = { agentByTool: new Map(), bgSpawns: new Set(), bgBoard: new Map(), runningByTask: new Map(), send: () => undefined }; // prettier-ignore
+  trackMessage(spawn("sa-spawn", null), d);
+  trackMessage(spawn("t-sa", "sa-spawn"), d);
   const callers = makeCallerQueue();
   const canUse = makeCanUseTool({
     session: /** @type {any} */ ({ policy: "all" }),

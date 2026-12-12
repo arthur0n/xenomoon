@@ -1,11 +1,14 @@
 // The owner's cards on the rejected P0 findings of a Publish review (#162): one wait card per P0 in
 // finding order, answered "Rejection stands" or "Fix it". Each answer is saved on its finding and
 // the next card opens; after the last answer exactly one move (Fix, counted, or back to Publish).
-// Pure: tasks-store.wait.js opens the cards and records the picks.
+// Each card names its finding; a stale card records nothing. Pure: tasks-store.wait.js records.
 import { findingsStanding, fixText, ownerAnswered } from "./tasks-store.review.js";
+import { optionLabel } from "../../../lib/question-preset.js";
 
 /** @typedef {import("../../../lib/types.js").ReviewRecord} ReviewRecord */
 /** @typedef {import("../../../lib/types.js").ReviewFinding} ReviewFinding */
+/** @typedef {import("../../../lib/types.js").P0Shown} P0Shown */
+/** @typedef {import("../../../lib/types.js").Task} Task */
 
 /** The `to` of "Rejection stands" on the card of a rejected P0: no move of its own. */
 export const P0_STANDS = "p0-stands";
@@ -38,6 +41,19 @@ export function p0Card(issue, review, p0) {
   };
 }
 
+/** The labels of the two options, to their `to`: the owner's click on a P0 card is read by its
+ * label, never by the options of the issue's current state, which may show another P0 by now. */
+const P0_LABELS = new Map([
+  ["Rejection stands", P0_STANDS],
+  ["Fix it", P0_FIX],
+]);
+
+/** Is `card` the card of a rejected P0? Read from the CARD alone (its `rejectedP0`, or its two P0
+ * option labels), never from the issue's current review, which may have changed since.
+ * @param {Task} card */
+export const isP0Card = (card) =>
+  !!card.rejectedP0 || [...P0_LABELS.keys()].every((l) => (card.options ?? []).some((o) => optionLabel(o) === l)); // prettier-ignore
+
 /** The two options of the card of rejected P0 `p0`.
  * @param {ReviewFinding} p0 @returns {{ to: string, label: string, meaning: string }[]} */
 export const p0Options = (p0) => [
@@ -45,18 +61,64 @@ export const p0Options = (p0) => [
   { to: P0_FIX, label: "Fix it", meaning: `${p0.id} goes to Fix after the last card, in one round with every open finding` }, // prettier-ignore
 ];
 
-/** The owner's pick `to` on the card of the next rejected P0 of `review`, saved (ownerAnswered), and
- * what follows: `card` (another rejected P0 waits: its card opens, nothing moves), `fix` (the last
- * answer, something to fix: one counted move to Fix, `text` its Fix text) or `publish` (the last
- * answer, every P0 stands and nothing is open). Undefined for any other pick.
- * @param {ReviewRecord} review @param {string} to
- * @returns {{ review: ReviewRecord, id: string, step: "card" | "fix" | "publish", text: string } | undefined} */
-export function p0Answer(review, to) {
-  const p0 = nextP0(review);
-  if (!p0 || (to !== P0_STANDS && to !== P0_FIX)) return undefined;
-  const next = ownerAnswered(review, p0.id, to === P0_FIX ? "fix" : "stands");
-  const s = findingsStanding(next);
-  if (s.rejectedP0.length) return { review: next, id: p0.id, step: "card", text: "" };
-  if (s.open.length) return { review: next, id: p0.id, step: "fix", text: fixText(s) };
-  return { review: next, id: p0.id, step: "publish", text: "" };
+/** What the card of rejected P0 `p0` of `review` stores beside its text: the head of the review
+ * and the id of the finding it shows. Its answer lands on that finding only (p0Answer).
+ * @param {ReviewRecord} review @param {ReviewFinding} p0 @returns {P0Shown} */
+export const p0Shown = (review, p0) => ({ head: review.head, id: p0.id });
+
+/** Why the answer on a P0 card that shows `shown` cannot land on `review` (the issue's kept review
+ * now), or "": its head is not the kept review's head, its finding is gone, or that finding is no
+ * longer a rejected P0 without the owner's answer. @param {ReviewRecord | undefined} review
+ * @param {P0Shown | undefined} shown @returns {string} */
+function p0Stale(review, shown) {
+  if (!shown) return "the card does not name the finding it shows";
+  if (!review) return `the issue keeps no Publish review now, so ${shown.id} cannot be answered`;
+  if (review.head.toLowerCase() !== shown.head.toLowerCase())
+    return `the card shows ${shown.id} of the review of commit ${shown.head.slice(0, 12)}, but the kept review is of commit ${review.head.slice(0, 12)}`; // prettier-ignore
+  const f = review.findings?.find((x) => x.id === shown.id);
+  if (!f) return `${shown.id} is no longer a finding of the kept review`;
+  if (f.severity !== "P0" || !f.rejection || f.owner) return `${shown.id} is no longer a rejected P0 that waits for an answer`; // prettier-ignore
+  return "";
+}
+
+/** What follows on `review` once a P0 card is closed: `card` (a rejected P0 still waits), `fix`
+ * (something to fix: `text` the Fix text) or `publish` (every P0 stands and nothing is open).
+ * @param {ReviewRecord} review @returns {{ step: "card" | "fix" | "publish", text: string }} */
+function stepAfter(review) {
+  const s = findingsStanding(review);
+  if (s.rejectedP0.length) return { step: "card", text: "" };
+  if (s.open.length) return { step: "fix", text: fixText(s) };
+  return { step: "publish", text: "" };
+}
+
+/** The owner's click `label` on the P0 card that shows `shown` (p0Shown), on `review`: saved on
+ * THAT finding only (ownerAnswered), and what follows (stepAfter). A stale card (p0Stale, for any
+ * reason) records nothing and never moves to Fix: `stale` says why; the next card when a rejected
+ * P0 still waits, else back to Publish, no round counted. Undefined for any other label.
+ * @param {ReviewRecord | undefined} review @param {P0Shown | undefined} shown @param {string} label
+ * @returns {{ review?: ReviewRecord, id: string, step: "card" | "fix" | "publish", text: string, stale?: string } | undefined} */
+export function p0Answer(review, shown, label) {
+  const to = P0_LABELS.get(label);
+  if (!to) return undefined;
+  const id = shown?.id ?? "the P0";
+  const stale = p0Stale(review, shown);
+  if (stale) return { review, id, step: nextP0(review) ? "card" : "publish", text: "", stale };
+  const next = ownerAnswered(/** @type {ReviewRecord} */ (review), id, to === P0_FIX ? "fix" : "stands"); // prettier-ignore
+  return { review: next, id, ...stepAfter(next) };
+}
+
+/** What the orchestrator is told after a pick on a P0 card of #`issue` (p0Answer's `res`): `said`
+ * (saved, or stale: nothing saved; also the stale card's note) and the line of the step that
+ * follows. `card`: the id of the card that opened, `forP0` when it shows a rejected P0.
+ * @param {NonNullable<ReturnType<typeof p0Answer>>} res @param {string} text @param {string} issue
+ * @param {{ card?: string, forP0?: boolean }} [opened] @returns {{ said: string, info: string }} */
+export function p0Told(res, text, issue, opened = {}) {
+  const said = res.stale ? `Not recorded: this card is stale (${res.stale}); nothing was saved.` : `${res.id}: "${text}" is saved.`; // prettier-ignore
+  if (res.step === "card")
+    return { said, info: `${said} Card ${opened.card} is open${opened.forP0 ? " for the next rejected P0" : ""}; #${issue} stays in Waiting for the owner and nothing moved.` }; // prettier-ignore
+  if (res.step === "fix")
+    return { said, info: `${said} Every rejected P0 is answered: one fix round. BACK TO FIX: ${res.text}\nDispatch the fix, then call publish again.` }; // prettier-ignore
+  if (res.stale)
+    return { said, info: `${said} No rejected P0 waits for an answer: #${issue} is back at Publish and no fix round was counted. Call publish again: it routes from the review as it is now.` }; // prettier-ignore
+  return { said, info: `${said} Every rejected P0 stands and nothing is open: #${issue} is back at Publish. Call publish again: it posts the "rejected" receipt and goes on to CI and merge.` }; // prettier-ignore
 }

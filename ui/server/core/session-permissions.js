@@ -284,11 +284,12 @@ function publishDecision(caller, input) {
 /** What every caller but the senior-analyst is told by the reject tool (#162). */
 export const REJECT_REFUSED = `Only the ${DESIGN_AGENT}, started in the foreground by the orchestrator to judge the Publish review's findings, may reject a finding. Do not call it: report back.`; // prettier-ignore
 
-/** The reject tool's decision: a sub-agent named the senior-analyst; the main session and every
- * other agent refused (the handler checks its label again). @param {Caller} caller
+/** The reject tool's decision: the senior-analyst started in the foreground (foregroundRank, as
+ * the design tool); the main session, every other agent, a background one or one whose start is
+ * unknown refused (the handler checks its label again). @param {Caller} caller
  * @param {Record<string, unknown>} input */
 function rejectDecision(caller, input) {
-  if (caller.sub && bareAgent(caller.agent) === DESIGN_AGENT)
+  if (foregroundRank(caller, [DESIGN_AGENT]) === "ok")
     return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
   return deny(`${REJECT_REFUSED} (this call: ${caller.sub ? who(caller.agent) : "the orchestrator"})`); // prettier-ignore
 }

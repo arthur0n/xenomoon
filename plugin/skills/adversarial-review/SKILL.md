@@ -25,7 +25,8 @@ and to say honestly whether you found one.
   with `--evidence-file`. Add no finding and drop none.
 - **Judging Publish findings** (the brief comes from a `FINDINGS` answer of the publish tool, #162)
   → judge each P0/P1 against the named head commit. You may reject one only if you did not write
-  the code, with `mcp__ui__reject_finding`: kind `not-caused` (this change did not cause it) or
+  the code (your rule to keep: the tool checks that the caller is the senior-analyst, not who wrote
+  the change), with `mcp__ui__reject_finding`: kind `not-caused` (this change did not cause it) or
   `cannot-happen` (it cannot happen), a reason, and evidence as a `path:line` that exists in that
   commit. No such evidence → leave it open; it goes to Fix. A rejected P0 still waits for the owner.
 

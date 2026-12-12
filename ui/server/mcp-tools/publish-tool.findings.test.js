@@ -13,6 +13,7 @@ process.env.GAME_DIR = mkdtempSync(path.join(tmpdir(), "xeno-publish-findings-")
 const store = await import("../features/tasks/tasks-store.js");
 const { writeRejection } = await import("../features/tasks/tasks-store.review.js");
 const { parseReviewReceipt } = await import("../../lib/merge-decision.js");
+const { mergeRecheck } = await import("./codex-tool.pr-recheck.js");
 const { HEAD, NOW, OLD, flow, receipt, rig, seed } = await import("./publish-review-test-support.js"); // prettier-ignore
 
 const ONE = { p0: 0, p1: 1, p2: 0, p3: 0 };
@@ -116,4 +117,24 @@ test("the used budget: FINDINGS first, then nothing rejected → the #164 card a
   assert.match(await r.call(), /^STOPPED: the review found P0 0 · P1 1 on commit aaaaaaaaaaaa\. The fix budget of #159 is used/); // prettier-ignore
   assert.equal(flow().at, "waiting-owner");
   assert.ok(store.openWaitCard(store.readTasks(), 159));
+});
+
+test("after a re-check that carried a rejected F1: FINDINGS asks only about F2; F2 rejected → the rejected receipt, no extra round", async () => {
+  const f1 = { id: "F1", severity: /** @type {const} */ ("P1"), title: "login bypass", text: "## [P1] login bypass\n- what: it breaks.\n" }; // prettier-ignore
+  const f2 = { id: "F2", severity: /** @type {const} */ ("P1"), title: "cache key", text: "## [P1] cache key\n- what: it breaks.\n" }; // prettier-ignore
+  const rejection = { kind: /** @type {const} */ ("not-caused"), reason: "Older code.", evidence: "src/a.js:3", head: OLD, by: "senior-analyst", at: NOW }; // prettier-ignore
+  // Head A: F1 rejected, F2 open → Fix. Head B: the re-check keeps F2 open and carries F1.
+  const kept = mergeRecheck("EARLIER F2: open\nTOTAL: 0 findings (0 P0, 0 P1, 0 P2, 0 P3)", { from: OLD, earlier: [f2], rejected: [{ ...f1, rejection }] }); // prettier-ignore
+  assert.ok(!("error" in kept));
+  assert.deepEqual(kept.counts, ONE);
+  const comments = /** @type {string[]} */ ([]);
+  const r = rig({ comments, counts: ONE, findings: kept.text, kept });
+  const first = await r.call();
+  assert.match(first, /^FINDINGS: the review of commit aaaaaaaaaaaa found P0 0 · P1 1\. Nothing moved and no fix round was spent\.\n- F2 \[P1\] cache key\nRejected earlier, not to judge again:\n- F1 \[P1\] login bypass \(rejected: not-caused, src\/a\.js:3\)\nDispatch/); // prettier-ignore
+  assert.ok(!("error" in reject("F2")));
+  await r.call();
+  assert.equal(r.reviews.count, 1, "the second call reviews nothing");
+  assert.equal(flow().fix, 0, "no extra round");
+  assert.deepEqual(parseReviewReceipt(comments.at(-1)), { sha: HEAD, verdict: "rejected", counts: ONE }); // prettier-ignore
+  assert.ok(r.calls.some((c) => c.startsWith(`issuekit pr merge 7 --when-green --expect-head ${HEAD}`))); // prettier-ignore
 });

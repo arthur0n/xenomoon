@@ -154,3 +154,76 @@ test("findingsStanding: a rejected P0 the owner sent to Fix is open, not rejecte
   const s = findingsStanding(review);
   assert.deepEqual([s.open.map((x) => x.id), s.rejected.map((x) => x.id)], [["F1"], ["F2"]]);
 });
+
+test("each P0 card names its finding: an answer lands on the P0 the card shows, never on one rejected while it waited", () => {
+  waitOn(TWO_P0, ["F2"]);
+  const first = card();
+  assert.deepEqual(first?.rejectedP0, { head: HEAD, id: "F2" });
+  // While the issue waits, the analyst rejects F1, which now comes first in finding order.
+  const w = writeRejection(162, "F1", rej("F1"));
+  assert.ok(!("error" in w), JSON.stringify("error" in w && w.error));
+  const r = click(STANDS);
+  assert.equal(r.error, undefined, r.error);
+  assert.deepEqual(owners(), [undefined, "stands"], "the answer lands on F2, the card's P0");
+  assert.match(r.info ?? "", /^F2: "Rejection stands" is saved\. Card \S+ is open for the next rejected P0/); // prettier-ignore
+  assert.equal(state().at, "waiting-owner");
+  assert.deepEqual(card()?.rejectedP0, { head: HEAD, id: "F1" }, "F1 gets its own card");
+  assert.match(card()?.findings ?? "", /^F1 \[P0\] data loss/);
+});
+
+test("a P0 card whose head is not the kept review's is closed as stale: nothing saved, the next card opens", () => {
+  waitOn(TWO_P0, ["F1", "F2"]);
+  const stale = card()?.id;
+  const OTHER = "ef56".repeat(10);
+  writeFileSync(tasksFile, JSON.stringify(board().map((t) => (t.id === stale ? { ...t, rejectedP0: { head: OTHER, id: "F1" } } : t)), null, 2)); // prettier-ignore
+  const r = click(STANDS);
+  assert.equal(r.error, undefined, r.error);
+  assert.deepEqual(owners(), [undefined, undefined], "nothing recorded");
+  const closed = board().find((t) => t.id === stale);
+  assert.equal(closed?.status, "done");
+  assert.match(closed?.note ?? "", /^Not recorded: this card is stale \(the card shows F1 of the review of commit ef56ef56ef56, but the kept review is of commit cd34cd34cd34\); nothing was saved\./); // prettier-ignore
+  assert.deepEqual({ at: state().at, fix: state().fix }, { at: "waiting-owner", fix: 0 });
+  assert.equal(openCards().length, 1);
+  assert.deepEqual(card()?.rejectedP0, { head: HEAD, id: "F1" });
+});
+
+/** The kept review replaced, at the SAME head, by one where no finding is rejected.
+ * @param {[string, string][]} blocks */
+const reReview = (blocks) => {
+  const p0 = blocks.filter(([s]) => s === "P0").length;
+  writeReview(162, { head: HEAD, counts: { p0, p1: blocks.length - p0, p2: 0, p3: 0 }, text: textOf(blocks), asked: true }); // prettier-ignore
+};
+/** The stale route with no rejected P0 waiting: nothing saved, no Fix move, no round, back at
+ * Publish, the card closed with the stale note. @param {string | undefined} id @param {{ info?: string, error?: string }} r */
+function backAtPublishStale(id, r) {
+  assert.equal(r.error, undefined, r.error);
+  assert.deepEqual({ at: state().at, fix: state().fix }, { at: "publish", fix: 0 });
+  assert.ok(!owners()?.some(Boolean), "nothing recorded");
+  assert.equal(openCards().length, 0);
+  const closed = board().find((t) => t.id === id);
+  assert.equal(closed?.status, "done");
+  assert.match(closed?.note ?? "", /Not recorded: this card is stale/);
+  assert.match(r.info ?? "", /back at Publish and no fix round was counted\. Call publish again/);
+}
+
+test("a P0 card stale on a review replaced at the same head (its P0 no longer rejected, a P1 open): no Fix move, no round, back at Publish", () => {
+  const blocks = /** @type {[string, string][]} */ ([
+    ["P0", "data loss"],
+    ["P1", "cache key"],
+  ]);
+  waitOn(blocks, ["F1"]);
+  const id = card()?.id;
+  reReview(blocks);
+  backAtPublishStale(id, click(STANDS));
+  assert.match(board().find((t) => t.id === id)?.note ?? "", /F1 is no longer a rejected P0 that waits for an answer/); // prettier-ignore
+});
+
+test("a P0 card without rejectedP0 (from before the field) whose P0 no longer waits: stale, not stuck, back at Publish", () => {
+  const blocks = /** @type {[string, string][]} */ ([["P0", "data loss"]]);
+  waitOn(blocks, ["F1"]);
+  const id = card()?.id;
+  writeFileSync(tasksFile, JSON.stringify(board().map((t) => (t.id === id ? { ...t, rejectedP0: undefined } : t)), null, 2)); // prettier-ignore
+  reReview(blocks);
+  backAtPublishStale(id, click(STANDS));
+  assert.match(board().find((t) => t.id === id)?.note ?? "", /the card does not name the finding it shows/); // prettier-ignore
+});

@@ -106,7 +106,11 @@ test("re-check after a mixed batch: only the open finding is asked; the rejected
   const out = prReviewReceipt(pin, 0, `EARLIER F2: closed\nEARLIER F3: closed\n\n${total(0, 0, 0)}`, gh); // prettier-ignore
   assert.equal(out.verdict, "pass");
   assert.equal(parseReviewReceipt(calls[0]?.input ?? "")?.verdict, "pass");
-  assert.deepEqual(out.kept?.findings, [list[0]], "the rejected F1, same id, with its rejection");
+  assert.deepEqual(
+    out.kept?.findings,
+    [{ ...list[0], carried: true }],
+    "the rejected F1, same id, with its rejection, marked carried",
+  );
   assert.deepEqual(out.kept?.counts, { p0: 0, p1: 0, p2: 0, p3: 0 });
   assert.ok("error" in mergeRecheck(`EARLIER F1: open\nEARLIER F2: closed\nEARLIER F3: closed\n\n${total(0, 0, 0)}`, /** @type {any} */ (pin.recheck)), "F1 is not an id to answer"); // prettier-ignore
 });

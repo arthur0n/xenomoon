@@ -148,6 +148,12 @@
  * @property {string} text - the whole block
  * @property {FindingRejection} [rejection] - set by mcp__ui__reject_finding (senior-analyst only), posted on the pull request before it is saved
  * @property {"stands" | "fix"} [owner] - the owner's answer to a rejected P0: "Rejection stands" or "Fix it"
+ * @property {true} [carried] - a rejection that stands carried by a re-check from the review before it (codex-tool.pr-recheck.js mergeRecheck): not in this review's `counts` nor `text`, never judged again
+ */
+/**
+ * @typedef {object} P0Shown
+ * @property {string} head - the head commit of the review whose finding the card shows (ReviewRecord.head)
+ * @property {string} id - the id of the rejected P0 the card shows (ReviewFinding.id)
  */
 /**
  * @typedef {object} FindingRejection
@@ -265,6 +271,7 @@
  * @property {number} [issue] - preset question or wait card only: the issue it is about
  * @property {string} [findings] - wait card of a Publish review only (#164): the counts line, then the review's complete text; never cut, never replaced by the owner's words (ui/server/features/tasks/tasks-store.wait.js withWaitCard)
  * @property {{ head: string, counts: ReviewRecord["counts"] }} [reviewed] - beside `findings`: the head and counts the card shows; "Merge as it is" accepts these and nothing else (tasks-store.wait.js acceptOf)
+ * @property {P0Shown} [rejectedP0] - wait card of a rejected P0 only (#162): the review head and the finding id it shows; the owner's answer lands on that finding only, and a card whose head or finding no longer matches is closed as stale with nothing saved (tasks-store.wait.p0.js p0Answer)
  * @property {true} [wait] - question only: the wait card of the issue's stay in Waiting for the owner; only the owner's answer from the page records it (ui/server/features/tasks/tasks-store.wait.js isWaitCard; the page's twin is card-rules.js isWaitCard)
  * @property {string} created - ISO timestamp
  */

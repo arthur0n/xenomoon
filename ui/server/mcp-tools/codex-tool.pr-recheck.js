@@ -1,0 +1,100 @@
+// The Publish re-check (#162): after a Publish fix round the pull-request review reads only the fix
+// (the reviewed head to the new head) and the callers of what it changed, with the earlier findings.
+// Codex answers one line per earlier id (closed or open) and any new finding; mergeRecheck turns
+// that into what is open now: an earlier open finding keeps its id and severity, a new one gets a
+// new id. A missing or unknown id is an error, never a pass. This file must not import codex-tool.js.
+import { findOpenFlow } from "../features/tasks/flow-task.js";
+import { readTasks } from "../features/tasks/tasks-store.js";
+import { parseDesignFindings } from "../integrations/codex/design-findings.js";
+
+/** @typedef {import("../../lib/types.js").DesignFinding} DesignFinding */
+/** @typedef {import("../../lib/types.js").ReviewFinding} ReviewFinding */
+/** @typedef {import("../../lib/types.js").SentToFix} SentToFix */
+/** A re-check: the head the earlier review judged and its findings, with their ids.
+ * @typedef {{ from: string, earlier: DesignFinding[] }} Recheck */
+/** What a readable re-check leaves open: earlier open + new, their text and counts.
+ * @typedef {{ findings: ReviewFinding[], text: string, counts: { p0: number, p1: number, p2: number, p3: number } }} RecheckSet */
+
+const SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+const DISPOSITION = /^(?:[-*]\s+)?EARLIER\s+(F\d+)\s*:\s*(closed|open)\s*\.?$/i;
+const ANY_DISPOSITION = /^(?:[-*]\s+)?EARLIER\b/i;
+
+/** The issue's `sentToFix`, read from the board as publish-tool.js reads the flow.
+ * @param {string | number} issue @returns {SentToFix | undefined} */
+export const readSentToFix = (issue) => findOpenFlow(readTasks(), String(issue))?.flow?.sentToFix;
+
+/** A re-check's findings with their ids, for the review the flow task keeps ({} after a
+ * whole-diff review: writeReview reads them from the text). @param {{ kept?: RecheckSet }} out
+ * @returns {{ findings?: ReviewFinding[] }} */
+export const keptFindings = (out) => (out.kept ? { findings: out.kept.findings } : {});
+
+/** The re-check of the review at `head`, or {} (a whole-diff review): only when `sent` names
+ * another commit and its findings text can be read (the same parser as writeReview, so the ids
+ * are the same). @param {SentToFix | undefined} sent @param {string} head
+ * @returns {{ recheck?: Recheck }} */
+export function recheckPin(sent, head) {
+  const from = typeof sent?.head === "string" ? sent.head.toLowerCase() : "";
+  if (!SHA_RE.test(from) || from === head || typeof sent?.findings !== "string") return {};
+  const r = parseDesignFindings(sent.findings);
+  return "error" in r ? {} : { recheck: { from, earlier: r.findings } };
+}
+
+/** The re-check's scope, for the audit rubric's `only`. @param {string} head @param {Recheck} rc */
+export const recheckScope = (head, rc) =>
+  `the fix since the last review, \`git diff ${rc.from}..${head}\`, and the callers of what it ` +
+  `changed, judged at the head commit ${head}`;
+
+/** The prompt lines that carry the earlier findings and ask for their dispositions.
+ * @param {Recheck} rc @returns {string[]} */
+export function recheckLines(rc) {
+  return [
+    `Earlier findings. A review of commit ${rc.from} found these; the scope above is the fix made since.`,
+    "Before any `## ` finding block, write exactly one line per earlier finding:",
+    "`EARLIER <id>: closed` when the head commit closes it, `EARLIER <id>: open` when it does not.",
+    "Then report only NEW findings the fix caused, as finding blocks; do not repeat an earlier " +
+      "finding as a block. The TOTAL line counts only the new findings.",
+    ...rc.earlier.flatMap((f) => ["", `Earlier finding ${f.id}:`, f.text]),
+  ];
+}
+
+/** Each disposition line before the first finding block, by id; an error for an unknown id, a
+ * line that names no id or two answers for one id. @param {string[]} pre @param {Set<string>} ids
+ * @returns {{ said: Map<string, string> } | { error: string }} */
+function dispositions(pre, ids) {
+  /** @type {Map<string, string>} */
+  const said = new Map();
+  for (const raw of pre) {
+    const l = raw.trim();
+    if (!ANY_DISPOSITION.test(l)) continue;
+    const m = DISPOSITION.exec(l);
+    const id = m?.[1]?.toUpperCase() ?? "";
+    if (!m || !ids.has(id)) return { error: `"${l}" names no earlier finding (${[...ids].join(", ") || "none"})` }; // prettier-ignore
+    const v = (m[2] ?? "").toLowerCase();
+    if (said.has(id) && said.get(id) !== v) return { error: `${id} is answered both closed and open` }; // prettier-ignore
+    said.set(id, v);
+  }
+  return { said };
+}
+
+/** The re-check answer as what is open now: the new findings read by the one findings parser,
+ * one disposition per earlier id, then earlier open ones (their id and severity) and new ones
+ * under ids after the highest earlier id. @param {string} prose @param {Recheck} rc
+ * @returns {RecheckSet | { error: string }} */
+export function mergeRecheck(prose, rc) {
+  const parsed = parseDesignFindings(prose);
+  if ("error" in parsed) return parsed;
+  const lines = prose.replace(/\r\n?/g, "\n").split("\n");
+  const first = lines.findIndex((l) => /^##\s/.test(l) || /^TOTAL:/.test(l.trim()));
+  const d = dispositions(lines.slice(0, first), new Set(rc.earlier.map((f) => f.id)));
+  if ("error" in d) return d;
+  const missing = rc.earlier.filter((f) => !d.said.has(f.id)).map((f) => f.id);
+  if (missing.length) return { error: `no line EARLIER <id>: closed|open for ${missing.join(", ")}` }; // prettier-ignore
+  const top = Math.max(0, ...rc.earlier.map((f) => Number(f.id.slice(1)) || 0));
+  const added = parsed.findings.map((f, i) => ({ ...f, id: `F${top + i + 1}` }));
+  const open = rc.earlier.filter((f) => d.said.get(f.id) === "open");
+  const findings = [...open, ...added].map(({ id, severity, title, text }) => ({ id, severity, title, text })); // prettier-ignore
+  const n = (/** @type {string} */ s) => findings.filter((f) => f.severity === s).length;
+  const counts = { p0: n("P0"), p1: n("P1"), p2: n("P2"), p3: n("P3") };
+  const total = `TOTAL: ${findings.length} findings (${counts.p0} P0, ${counts.p1} P1, ${counts.p2} P2, ${counts.p3} P3)`; // prettier-ignore
+  return { findings, counts, text: [...findings.map((f) => f.text), total].join("\n\n") };
+}

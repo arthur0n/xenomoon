@@ -56,7 +56,8 @@ const readersOf = (head) => ({
  * The tool with the real pull-request, review and merge parts over a fake gh whose pull request
  * has head `head` and the comments `comments` (the reviewer stub appends its receipt there, the
  * owner's acceptance through `acceptGh` too).
- * @param {{ head?: string, comments: string[], verdict?: "pass" | "fix", counts?: Counts }} o */
+ * `findings`: the review's text (default FINDINGS); a `gh pr comment 7 --body` appends its body.
+ * @param {{ head?: string, comments: string[], verdict?: "pass" | "fix", counts?: Counts, findings?: string }} o */
 export function rig(o) {
   const head = o.head ?? HEAD;
   const counts = o.counts ?? COUNTS;
@@ -66,7 +67,7 @@ export function rig(o) {
     reviews.count++;
     const verdict = o.verdict ?? "fix";
     o.comments.push(receipt(head, verdict, counts));
-    return { posted: true, verdict, counts: verdict === "pass" ? PASS : counts, head, pr: 7, issue: "159", text: "posted", receipt: "receipt posted", findings: FINDINGS }; // prettier-ignore
+    return { posted: true, verdict, counts: verdict === "pass" ? PASS : counts, head, pr: 7, issue: "159", text: "posted", receipt: "receipt posted", findings: o.findings ?? FINDINGS }; // prettier-ignore
   };
   const bodies = () => o.comments.map((body) => ({ body }));
   const view = () => ok(JSON.stringify({ headRefOid: head, comments: bodies() }));
@@ -76,7 +77,8 @@ export function rig(o) {
   ]);
   // the view answers the comments as they are at the call
   const run = /** @type {typeof f.run} */ (async (cmd, args, opts) => (args.join(" ").startsWith("pr view 7 --json headRefOid,comments") ? (f.calls.push(`gh ${args.join(" ")} @${opts.cwd}`), view()) : f.run(cmd, args, opts))); // prettier-ignore
-  const real = makeParts({ run, review: /** @type {any} */ (review) });
+  const runWithPost = /** @type {typeof f.run} */ (async (cmd, args, opts) => (args.join(" ").startsWith("pr comment 7 --body") ? (f.calls.push(`gh pr comment 7 @${opts.cwd}`), o.comments.push(String(args.at(-1))), ok()) : run(cmd, args, opts))); // prettier-ignore
+  const real = makeParts({ run: runWithPost, review: /** @type {any} */ (review) });
   const pass = (/** @type {string} */ name) => ({ name, run: () => ({ ok: /** @type {const} */ (true) }) }); // prettier-ignore
   const parts = { ...real, push: pass("push"), "ci-wait": pass("ci-wait"), cleanup: pass("cleanup") }; // prettier-ignore
   const locate = () => ({ worktree: "/w/159", branch: "fix/159", head, main: "/w/main" });

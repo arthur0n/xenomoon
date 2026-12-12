@@ -18,6 +18,7 @@ import { writeReview } from "../features/tasks/tasks-store.review.js";
 import { applyTaskOp, readTasks } from "../features/tasks/tasks-store.js";
 import { makeParts } from "./publish-parts.js";
 import { locateIssueTree, readIssueHowFar } from "./publish-tool.ctx.js";
+import { findingsAnswer, findingsRoute, fixText, rejectedNote, waitForRejectedP0 } from "./publish-tool.findings.js"; // prettier-ignore
 
 /** @typedef {(obj: import("../../lib/types.js").OutMsg) => void} Send */
 /** @typedef {import("../../lib/types.js").Task} Task */
@@ -165,18 +166,38 @@ function moveTo(d, issue, to) {
   return r;
 }
 
+/** The routes of a review with readable P0/P1 findings that come before any move (#162): the
+ * FINDINGS answer (the review kept, marked asked), or the rejected P0s' wait; else the judged
+ * findings' standing for the move to Fix (null: today's way).
+ * @param {Deps} d @param {string} issue @param {ReviewRecord} review @param {string} steps
+ * @returns {{ answer: string } | { standing: import("./publish-tool.findings.js").Standing | null }} */
+function judged(d, issue, review, steps) {
+  const route = findingsRoute(review);
+  if (!route) return { standing: null };
+  if (route.ask) return { answer: findingsAnswer(issue, route.review, steps, keepReview(d, issue, route.review)) }; // prettier-ignore
+  const p0 = route.standing.rejectedP0;
+  if (p0.length) return { answer: waitForRejectedP0(issue, review, p0, steps) };
+  return { standing: route.standing };
+}
+
 /** A repairable part: the issue goes to Fix. The review's findings are kept BEFORE the move, so a
- * wait the fix budget forces shows them on the owner's card (#164).
+ * wait the fix budget forces shows them on the owner's card (#164). A review with readable P0/P1
+ * findings (#162, findingsRoute): first the FINDINGS answer, nothing moved; on the next call
+ * rejected P0s wait for the owner, else only the open findings go to Fix.
  * @param {Deps} d @param {string} issue @param {ChainResult} res
  * @param {import("../features/tasks/publish-chain.js").ChainFailure} f @param {string} steps @returns {string} */
 function backToFix(d, issue, res, f, steps) {
   const review = f.part === "review" ? /** @type {ReviewRecord | undefined} */ (res.ctx.review) : undefined; // prettier-ignore
+  const first = review ? judged(d, issue, review, steps) : { standing: null };
+  if ("answer" in first) return first.answer;
+  const standing = first.standing;
   const lost = review ? keepReview(d, issue, review) : "";
   const r = moveTo(d, issue, "fix");
   if (r.error && review && findOpenFlow(r.list, issue)?.flow?.at === "waiting-owner")
     return budgetStop(issue, review, { ...r, error: r.error }, `${steps}${lost}`);
   if (r.error) return [r.error, r.info, steps].filter(Boolean).join("\n");
-  return `BACK TO FIX: ${f.part} — ${f.text}. Dispatch the fix, then call publish again.\n${steps}`; // prettier-ignore
+  const text = standing?.open.length ? fixText(standing) : `${f.text}.`;
+  return `BACK TO FIX: ${f.part} — ${text} Dispatch the fix, then call publish again.\n${steps}`; // prettier-ignore
 }
 
 /** The chain's result on the board, and the answer. @param {Deps} d @param {string} issue
@@ -293,9 +314,11 @@ export async function publish(input, d) {
     parts.map((p) => pauseFirst(d, p)),
     ctx,
   );
-  // A pass (or the owner's acceptance) on the head ends the kept review (#164).
+  // A pass (or the owner's acceptance, or every finding rejected) on the head ends the kept review (#164).
   if (state.review && res.ctx.reviewed) keepReview(d, issue, null);
-  return settle(d, issue, tree.head, res, exitOf(ways, howFar));
+  const out = settle(d, issue, tree.head, res, exitOf(ways, howFar));
+  const rejected = /** @type {{ verdict?: string } | undefined} */ (res.ctx.reviewed)?.verdict === "rejected" ? rejectedNote(state.review) : ""; // prettier-ignore
+  return rejected ? `${out}\n${rejected}` : out;
 }
 
 /** Build the publish tool (registered by ui-server.js). @param {Send} send @param {PublishDeps} [deps]

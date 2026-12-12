@@ -13,7 +13,7 @@ after(asProjectServer(undefined));
 const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "xeno-review-")));
 process.env.GAME_DIR = scratch;
 const store = await import("./tasks-store.js");
-const { acceptRefusal, findingsStanding, writeAcceptance, writeRejection, writeReview } = await import("./tasks-store.review.js"); // prettier-ignore
+const { acceptRefusal, findingsStanding, rejectionsClear, writeAcceptance, writeRejection, writeReview } = await import("./tasks-store.review.js"); // prettier-ignore
 const { clearPause, setPause } = await import("./pause.js");
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
@@ -307,4 +307,39 @@ test("findingsStanding: open P0/P1, rejected P0s with no owner answer, every rej
   assert.deepEqual([ids(s.open), ids(s.rejectedP0), ids(s.rejected)], [["F3", "F5"], ["F1"], ["F1", "F2", "F4", "F7"]]); // prettier-ignore
   assert.deepEqual(findingsStanding(review), { open: [], rejectedP0: [], rejected: [] });
   assert.deepEqual(findingsStanding(undefined), { open: [], rejectedP0: [], rejected: [] });
+});
+
+test("writeReview: a kept review's own findings (with their rejections) and its FINDINGS mark are kept, not read again", () => {
+  seed();
+  writeReview(164, parsed);
+  writeRejection(164, "F2", REJ);
+  const kept = state().review;
+  assert.ok(kept);
+  writeReview(164, { ...kept, asked: true });
+  assert.equal(state().review?.asked, true);
+  assert.deepEqual(
+    state().review?.findings?.map((f) => f.rejection),
+    [undefined, REJ, undefined],
+  );
+  writeReview(164, parsed);
+  assert.equal(state().review?.asked, undefined, "a new review starts unasked");
+});
+
+test("rejectionsClear: every P0/P1 rejected (a P0 only with the owner's stands); open, owner fix, unread or miscounted findings never clear", () => {
+  /** @param {Partial<import("../../../lib/types.js").ReviewFinding>[]} over */
+  const with2 = (...over) => ({
+    ...parsed,
+    findings: [
+      { id: "F1", severity: /** @type {const} */ ("P0"), title: "a", text: "a", rejection: REJ, owner: /** @type {const} */ ("stands"), ...over[0] }, // prettier-ignore
+      { id: "F2", severity: /** @type {const} */ ("P1"), title: "b", text: "b", rejection: REJ, ...over[1] }, // prettier-ignore
+      { id: "F3", severity: /** @type {const} */ ("P2"), title: "c", text: "c" },
+    ],
+  });
+  assert.equal(rejectionsClear(with2()), true);
+  assert.equal(rejectionsClear(with2({}, { rejection: undefined })), false, "an open P1");
+  assert.equal(rejectionsClear(with2({ owner: undefined })), false, "a P0 waiting for the owner");
+  assert.equal(rejectionsClear(with2({ owner: "fix" })), false, "the owner said Fix it");
+  assert.equal(rejectionsClear({ ...with2(), counts: { p0: 1, p1: 2, p2: 1, p3: 0 } }), false, "fewer blocks than counted"); // prettier-ignore
+  assert.equal(rejectionsClear(review), false, "findings not readable");
+  assert.equal(rejectionsClear(undefined), false);
 });

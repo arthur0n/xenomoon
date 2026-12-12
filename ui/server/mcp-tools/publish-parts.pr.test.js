@@ -82,3 +82,14 @@ test("merge-main: no develop → main pull request is blocked; done only when me
   assert.equal(await parts([["gh pr view 9", ok('{"state":"MERGED"}')]]).p["merge-main"].done(ctxOf({ ways: DEVELOP, mainPr: 9 })), true); // prettier-ignore
   assert.equal(await parts([["gh pr view 9", ok('{"state":"OPEN"}')], ["gh api", ok("1")]]).p["merge-main"].done(ctxOf({ ways: DEVELOP, mainPr: 9 })), false); // prettier-ignore
 });
+
+test("merge (#162): a rejected verdict on the head passes the guard and merges with --expect-head; one of an old head does not", async () => {
+  const OLDER = "b".repeat(40);
+  const { p, f } = parts([["issuekit pr merge 7", ok("merged")]]);
+  const stale = await p.merge.run(ctxOf({ pr: 7, head: HEAD, reviewed: /** @type {any} */ ({ head: OLDER, verdict: "rejected" }) })); // prettier-ignore
+  assert.equal(stale.blocked, "merge-no-receipt");
+  assert.deepEqual(f.calls, []);
+  const now = await p.merge.run(ctxOf({ pr: 7, head: HEAD, reviewed: /** @type {any} */ ({ head: HEAD, verdict: "rejected" }) })); // prettier-ignore
+  assert.deepEqual(now, { ok: true });
+  assert.deepEqual(f.calls, [`issuekit pr merge 7 --when-green --expect-head ${HEAD} @/p-159`]);
+});

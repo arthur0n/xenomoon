@@ -20,8 +20,9 @@ import { STOP_LABELS, stopAllows } from "./stop-points.js";
 /** "merge" merges a work PR; "merge-main" merges the develop → main PR (pr-into-develop). */
 /** @typedef {"merge" | "merge-main"} MergeMove */
 /** "pass": no P0/P1 finding; "fix": at least one, the issue goes back to Fix; "accepted": the owner
- * accepted the findings of the review of that head (#164), whose counts it keeps (P0 + P1 > 0). */
-/** @typedef {"pass" | "fix" | "accepted"} ReviewVerdict */
+ * accepted the findings of the review of that head (#164), whose counts it keeps (P0 + P1 > 0);
+ * "rejected": every P0/P1 of that review was rejected with a reason and evidence (#162), counts kept. */
+/** @typedef {"pass" | "fix" | "accepted" | "rejected"} ReviewVerdict */
 /** @typedef {{ p0: number, p1: number, p2: number, p3: number }} ReviewCounts */
 /** One Codex PR review receipt: the head SHA it reviewed, its verdict, its finding counts.
  * @typedef {{ sha: string, verdict: ReviewVerdict, counts: ReviewCounts }} ReviewReceipt */
@@ -35,13 +36,21 @@ export const RECEIPT_MARKER = "<!-- xenomoon:codex-pr-review v1 -->";
 
 const SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const HEAD_LINE = /^- head: ([0-9a-f]+)$/;
-const VERDICT_LINE = /^- verdict: (pass|fix|accepted)$/;
+const VERDICT_LINE = /^- verdict: (pass|fix|accepted|rejected)$/;
 const COUNTS_LINE = /^- findings: P0 (\d+) · P1 (\d+) · P2 (\d+) · P3 (\d+)$/;
+
+/** The second line of a receipt, per verdict. @type {Record<ReviewVerdict, string>} */
+const RECEIPT_TITLE = {
+  pass: "Codex PR review receipt. The merge is pinned to this head commit.",
+  fix: "Codex PR review receipt. The merge is pinned to this head commit.",
+  accepted: "The owner accepted these findings of the Codex PR review. The merge is pinned to this head commit.", // prettier-ignore
+  rejected: "Every P0/P1 finding of the Codex PR review of this head was rejected with a reason and evidence (each rejection is its own comment). The merge is pinned to this head commit.", // prettier-ignore
+};
 
 /** @param {unknown} n */
 const isCount = (n) => Number.isSafeInteger(n) && /** @type {number} */ (n) >= 0;
 
-/** Is this a well-formed receipt whose verdict agrees with its counts ("accepted": those of a "fix")?
+/** Is this a well-formed receipt whose verdict agrees with its counts ("accepted", "rejected": those of a "fix")?
  * @param {unknown} x @returns {x is ReviewReceipt} */
 function validReceipt(x) {
   if (!x || typeof x !== "object") return false;
@@ -51,26 +60,29 @@ function validReceipt(x) {
   const c = /** @type {Record<string, unknown>} */ (r.counts);
   if (![c.p0, c.p1, c.p2, c.p3].every(isCount)) return false;
   const serious = Number(c.p0) + Number(c.p1) > 0;
-  return serious ? r.verdict === "fix" || r.verdict === "accepted" : r.verdict === "pass";
+  return serious
+    ? ["fix", "accepted", "rejected"].includes(String(r.verdict))
+    : r.verdict === "pass";
 }
 
 /**
  * The receipt comment body for a PR review. Throws on a receipt that is not well formed
  * (SHA not 40/64 lowercase hex, a count not a non-negative integer, or a verdict that
- * disagrees with the counts: "pass" exactly when P0 + P1 is 0, "fix" or "accepted" otherwise).
- * @param {ReviewReceipt} receipt @returns {string}
+ * disagrees with the counts: "pass" exactly when P0 + P1 is 0, "fix", "accepted" or "rejected"
+ * otherwise). `rejected`: the ids a "rejected" receipt names (#162), one line no reader needs.
+ * @param {ReviewReceipt} receipt @param {{ rejected?: string[] }} [more] @returns {string}
  */
-export function formatReviewReceipt(receipt) {
+export function formatReviewReceipt(receipt, more = {}) {
   if (!validReceipt(receipt)) throw new Error("formatReviewReceipt: not a well-formed receipt");
   const { sha, verdict, counts: c } = receipt;
+  const ids = verdict === "rejected" && more.rejected?.length ? [`- rejected: ${more.rejected.join(", ")}`] : []; // prettier-ignore
   return [
     RECEIPT_MARKER,
-    verdict === "accepted"
-      ? "The owner accepted these findings of the Codex PR review. The merge is pinned to this head commit."
-      : "Codex PR review receipt. The merge is pinned to this head commit.",
+    RECEIPT_TITLE[verdict],
     `- head: ${sha}`,
     `- verdict: ${verdict}`,
     `- findings: P0 ${c.p0} · P1 ${c.p1} · P2 ${c.p2} · P3 ${c.p3}`,
+    ...ids,
   ].join("\n");
 }
 
@@ -136,8 +148,8 @@ export const REVIEW_WAY_OUT =
 /**
  * May this pull request be merged? Allowed only when How far reaches the merge (stopAllows on the
  * project's route) AND the newest receipt among `comments` for the PR's current head SHA has
- * verdict "pass" or "accepted" (the owner accepted its findings, #164); a "fix" newer than an
- * "accepted" for that head denies. The allow carries the reviewed SHA: the caller merges with
+ * verdict "pass", "accepted" (the owner accepted its findings, #164) or "rejected" (every P0/P1
+ * rejected with a reason and evidence, #162); a "fix" newer than either for that head denies. The allow carries the reviewed SHA: the caller merges with
  * `--match-head-commit <sha>`, so a push after the review makes the merge fail. Anything
  * unreadable denies (fail closed).
  * @param {{ howFar: unknown, headSha: unknown, comments: unknown, ways?: WaysOfWorking | null,

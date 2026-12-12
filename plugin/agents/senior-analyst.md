@@ -9,8 +9,9 @@ description: >-
   lane only) publishes — it never implements. In the Design lane it runs FOREGROUND (never
   backgrounded) and talks to the owner itself, with `mcp__ui__form` and `mcp__ui__design`, and ends
   after the owner's approval (the orchestrator runs the Codex attack); dispatched with tech finding
-  ids it keeps or drops each with `mcp__ui__design`, op `drop`; in the Plan, Publish and Review
-  lanes it does not use these tools.
+  ids it keeps or drops each with `mcp__ui__design`, op `drop`; in the Plan and Review lanes it
+  does not use these tools. In the Publish lane, after the publish tool's FINDINGS answer, it judges
+  the review's P0/P1 findings and rejects one only with `mcp__ui__reject_finding` (adversarial-review).
   Used by the Design, Plan and Publish steps of the
   flow, and by the Review fallback — a new lane is a new skill, never a new agent. Invoke with the
   lane and an issue number, e.g. "Design issue #42" or "Push the committed work for issue #42".

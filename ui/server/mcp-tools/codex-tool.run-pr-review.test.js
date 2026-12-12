@@ -218,3 +218,19 @@ test('runPrReview: the wait out of time when the head read comes reads nothing, 
   assert.match(out.text, /ran out before the pull request's head was read/);
   assert.equal(existsSync(RAN), false, "nothing spawned");
 });
+
+test("runPrReview: with sentToFix it is a re-check; findings is what is open now, kept with its ids (#162)", async () => {
+  const earlier = `${block("P1")}\nTOTAL: 1 findings (0 P0, 1 P1, 0 P2, 0 P3)\n`;
+  installStub({ status: "completed", rawOutput: "EARLIER F1: open\n\nTOTAL: 0 findings (0 P0, 0 P1, 0 P2, 0 P3)\n" }); // prettier-ignore
+  const out = await runPrReview({ issue: 159, cwd: WORKTREE, sentToFix: { head: "e".repeat(40), findings: earlier } }, () => undefined, fakes().deps); // prettier-ignore
+  assert.equal(out.verdict, "fix");
+  assert.deepEqual(
+    out.kept?.findings.map((f) => f.id),
+    ["F1"],
+  );
+  assert.equal(out.findings, out.kept?.text);
+  assert.match(
+    out.findings,
+    /^## \[P1\] A hole[\s\S]*TOTAL: 1 findings \(0 P0, 1 P1, 0 P2, 0 P3\)$/,
+  );
+});

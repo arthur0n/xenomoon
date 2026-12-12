@@ -169,3 +169,24 @@ test("accepted receipt (#164): the newest receipt of the head decides; accepted 
   const old = formatReviewReceipt({ sha: OLD, verdict: "accepted", counts: { ...zero, p0: 1 } });
   assert.equal(decide({ comments: [old] }).code, "stale-review");
 });
+
+test("rejected receipt (#162): round trip with the counts and the rejected ids; never on zero P0/P1", () => {
+  const r = /** @type {const} */ ({ sha: HEAD, verdict: "rejected", counts: { ...zero, p0: 1, p1: 1 } }); // prettier-ignore
+  const body = formatReviewReceipt(r, { rejected: ["F1", "F2"] });
+  const lines = body.split("\n");
+  assert.equal(lines[0], RECEIPT_MARKER);
+  assert.match(lines[1] ?? "", /^Every P0\/P1 finding .* was rejected/);
+  assert.equal(lines.at(-1), "- rejected: F1, F2");
+  assert.deepEqual(parseReviewReceipt(body), r);
+  assert.equal(parseReviewReceipt(receipt(HEAD).replace("verdict: pass", "verdict: rejected")), null); // prettier-ignore
+  assert.throws(() => formatReviewReceipt({ sha: HEAD, verdict: "rejected", counts: zero }));
+});
+
+test("rejected receipt (#162): allows the merge of its own head only; a newer fix denies", () => {
+  const fix = receipt(HEAD, { p1: 1 });
+  const rejected = formatReviewReceipt({ sha: HEAD, verdict: "rejected", counts: { ...zero, p1: 1 } }); // prettier-ignore
+  assert.deepEqual(decide({ comments: [fix, rejected] }), { allow: true, sha: HEAD, reason: "" });
+  assert.equal(decide({ comments: [fix, rejected, fix] }).code, "serious-findings");
+  const old = formatReviewReceipt({ sha: OLD, verdict: "rejected", counts: { ...zero, p1: 1 } });
+  assert.equal(decide({ comments: [old] }).code, "stale-review");
+});

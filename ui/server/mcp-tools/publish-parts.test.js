@@ -304,3 +304,19 @@ test("io: the default clock is monotonic, not the wall clock (#163)", (t) => {
   assert.ok(a > 0, "a wall clock set to 0 does not move the wait's clock");
   assert.ok(x.now() >= a);
 });
+
+test("review: the flow task's sentToFix goes into the review input, and a re-check's ids are kept (#162)", async () => {
+  const { reviewPart } = await import("./publish-parts.pr.js");
+  const sent = { head: OLD, findings: "x" };
+  const kept = { findings: [{ id: "F3", severity: "P1", title: "t", text: "## [P1] t" }], text: "## [P1] t", counts: { p0: 0, p1: 1, p2: 0, p3: 0 } }; // prettier-ignore
+  /** @type {unknown[]} */ const seen = [];
+  /** @param {unknown} input */
+  const review = async (input) => (seen.push(input), { posted: true, verdict: "fix", counts: kept.counts, head: HEAD, pr: 7, issue: "159", text: "posted", receipt: "r", findings: kept.text, kept }); // prettier-ignore
+  const x = /** @type {import("./publish-parts.io.js").Io} */ (/** @type {unknown} */ ({}));
+  const res = await reviewPart(x, /** @type {any} */ ({ review, send: () => undefined, sentToFix: () => sent })).run(ctxOf()); // prettier-ignore
+  assert.deepEqual(seen, [{ issue: "159", cwd: "/p-159", sentToFix: sent }]);
+  assert.deepEqual(res, { repair: true, text: "r", facts: { review: { head: HEAD, counts: kept.counts, text: kept.text, findings: kept.findings } } }); // prettier-ignore
+  seen.length = 0;
+  await reviewPart(x, /** @type {any} */ ({ review, send: () => undefined, sentToFix: () => undefined })).run(ctxOf()); // prettier-ignore
+  assert.deepEqual(seen, [{ issue: "159", cwd: "/p-159" }], "no sentToFix: today's input");
+});

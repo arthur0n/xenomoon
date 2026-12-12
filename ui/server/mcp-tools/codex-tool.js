@@ -508,7 +508,7 @@ function failedRun(err) {
  * EarlyStop, so the handler appends the design attack's "NOT saved" line to each. Posts and moves
  * nothing: the pr-review's receipt is its callers' step.
  * @param {string} kind
- * @param {{ base?: string, scope?: string, focus?: string, effort?: string, design?: string, only?: string, cwd?: string, issue?: string | number, head?: string, headReadMs?: () => number }} input
+ * @param {{ base?: string, scope?: string, focus?: string, effort?: string, design?: string, only?: string, cwd?: string, issue?: string | number, head?: string, headReadMs?: () => number, sentToFix?: import("../../lib/types.js").SentToFix }} input
  * @param {import("./design-attack.js").AttackPin | null} pin @param {Send} send
  * @param {PR.PrGh} gh the pr-review's gh runner (the head pin)
  * @returns {Promise<RunDone | EarlyStop>}
@@ -597,13 +597,14 @@ async function runReview(kind, input, pin, send, deps) {
  * receipt), for the owner's wait card (#164); "" when the run was not judged.
  * `head` pins the review (#163): another head at its start runs nothing and returns `moved`;
  * `headReadMs` gives the time left of the Publish call's wait, asked right before that head read;
- * out of time it reads nothing and runs nothing (`moved` "").
- * @param {{ issue?: string | number, cwd?: string, head?: string, headReadMs?: () => number }} input @param {Send} send
+ * out of time it reads nothing and runs nothing (`moved` ""). `sentToFix` (#162) makes it a
+ * re-check of the fix: then `findings` is what is open now (earlier open + new) and `kept` its ids.
+ * @param {{ issue?: string | number, cwd?: string, head?: string, headReadMs?: () => number, sentToFix?: import("../../lib/types.js").SentToFix }} input @param {Send} send
  * @param {{ gh?: PR.PrGh }} [deps] gh runner (default: real)
  * @returns {Promise<PR.PrOutcome & { receipt: string, findings: string }>} */
 export async function runPrReview(input, send, deps = {}) {
   const gh = deps.gh ?? PR.defaultGh;
-  const pick = { issue: input.issue, cwd: input.cwd, head: input.head, headReadMs: input.headReadMs }; // prettier-ignore
+  const pick = { issue: input.issue, cwd: input.cwd, head: input.head, headReadMs: input.headReadMs, sentToFix: input.sentToFix }; // prettier-ignore
   const refused = PR.prRefusal("pr-review", pick);
   const r = refused
     ? { text: refused }
@@ -616,7 +617,7 @@ export async function runPrReview(input, send, deps = {}) {
   }
   const out = PR.prReviewReceipt(r.pr, r.code, r.prose, gh);
   const receipt = [...r.lines, out.text].filter(Boolean).join("\n");
-  return { ...out, receipt, findings: out.verdict === null ? "" : r.prose };
+  return { ...out, receipt, findings: out.verdict === null ? "" : (out.kept?.text ?? r.prose) };
 }
 
 /** Build the Codex review tool. @param {Send} send

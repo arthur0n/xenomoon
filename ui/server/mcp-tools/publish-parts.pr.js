@@ -1,10 +1,12 @@
 // The pull-request parts of the Publish chain (#159): push, pull request, review, CI wait, merge,
 // and on the develop way the develop → main pair. Each calls the existing issuekit verb as a child
 // process and reads the real state for its "already done" check.
-import { decideMerge, newestReceiptOf } from "../../lib/merge-decision.js";
+import { decideMerge, formatReviewReceipt, newestReceiptOf } from "../../lib/merge-decision.js";
+import { findingsStanding, rejectionsClear } from "../features/tasks/tasks-store.review.js";
 import { reviewFindings } from "../features/tasks/tasks-store.wait.js";
 import { DEFAULT_DEVELOP } from "../../lib/ways-of-working.js";
-import { clip, issueNum, parseJson, part, refused } from "./publish-parts.io.js";
+import { keptFindings, readSentToFix } from "./codex-tool.pr-recheck.js";
+import { clip, issueNum, parseJson, part, refusalText, refused } from "./publish-parts.io.js";
 
 /** @typedef {import("./publish-parts.io.js").Io} Io */
 /** @typedef {import("./publish-parts.io.js").PublishCtx} PublishCtx */
@@ -14,6 +16,8 @@ import { clip, issueNum, parseJson, part, refused } from "./publish-parts.io.js"
 /** @typedef {import("../features/tasks/publish-chain.js").PartResult} PartResult */
 /** @typedef {typeof import("./codex-tool.js").runPrReview} RunPrReview */
 /** @typedef {import("./codex-tool.pr-review.js").Send} Send */
+/** The review runner, its feed, and the reader of the flow task's `sentToFix` (#162).
+ * @typedef {{ review: RunPrReview, send: Send, sentToFix?: (issue: string | number) => import("../../lib/types.js").SentToFix | undefined }} ReviewDeps */
 
 /** Milliseconds the CI wait watches a pull request's checks before it stops (the run's limit). */
 export const CI_WAIT_MS = 20 * 60_000;
@@ -133,8 +137,9 @@ export function pullRequestPart(x) {
  * review finds another head at its start, the call's wait for that head (waitForHead), then the
  * review again; the wait run out → its blocked answer. The review gets the time left as a
  * function (`headReadMs`), asked right before its head read, after Codex's readiness checks; out
- * of time there it reads nothing and answers `moved: ""`. @param {Io} x
- * @param {{ review: RunPrReview, send: Send }} d @param {PublishCtx} ctx
+ * of time there it reads nothing and answers `moved: ""`. The flow task's `sentToFix` (#162, read by
+ * `d.sentToFix`, default the board) makes the review a re-check of the fix. @param {Io} x
+ * @param {ReviewDeps} d @param {PublishCtx} ctx
  * @returns {Promise<{ out: Awaited<ReturnType<RunPrReview>> } | { stop: { blocked: string, text: string } }>} */
 async function pinnedReview(x, d, ctx) {
   const head = ctx.head;
@@ -143,7 +148,8 @@ async function pinnedReview(x, d, ctx) {
     const left = head ? headReadMs(x, ctx) : undefined;
     if (left === 0) return timeUp();
     const at = { ...(head ? { head } : {}), ...(left !== undefined ? { headReadMs: () => headLeft(x, ctx) } : {}) }; // prettier-ignore
-    const out = await d.review({ issue: ctx.issue, cwd: ctx.worktree, ...at }, d.send);
+    const sentToFix = (d.sentToFix ?? readSentToFix)(ctx.issue);
+    const out = await d.review({ issue: ctx.issue, cwd: ctx.worktree, ...at, ...(sentToFix ? { sentToFix } : {}) }, d.send); // prettier-ignore
     if (out.moved === undefined || !head) return { out };
     if (out.moved === "") return timeUp();
     const w = await waitForHead(x, ctx, head, out.moved);
@@ -151,21 +157,36 @@ async function pinnedReview(x, d, ctx) {
   }
 }
 
+/** Every P0/P1 of the kept review of the head was rejected (rejectionsClear, #162): the "rejected"
+ * receipt naming them is posted for that head, and the verdict goes into the ctx (`reviewed`), so
+ * the chain goes on to CI and the merge. A failed post blocks; nothing is merged.
+ * @param {Io} x @param {PublishCtx} ctx @param {import("../../lib/types.js").ReviewRecord} kept
+ * @returns {Promise<import("../features/tasks/publish-chain.js").PartResult>} */
+async function postRejected(x, ctx, kept) {
+  const ids = findingsStanding(kept).rejected.map((f) => f.id);
+  const body = formatReviewReceipt({ sha: kept.head, verdict: "rejected", counts: kept.counts }, { rejected: ids }); // prettier-ignore
+  const r = await x.run("gh", ["pr", "comment", String(ctx.pr), "--body", body], { cwd: ctx.worktree }); // prettier-ignore
+  if (r.code !== 0) return { blocked: "review-not-posted", text: `The "rejected" receipt of ${kept.head.slice(0, 12)} could not be posted: ${refusalText(r)}` }; // prettier-ignore
+  return { ok: true, facts: { reviewed: { head: kept.head, verdict: "rejected" } } };
+}
+
 /** review: done when the newest receipt of the pull request's head commit lets the merge go (the
- * one merge rule, decideMerge: "pass", or "accepted" by the owner, #164) and that head is the one
+ * one merge rule, decideMerge: "pass", "accepted" by the owner, #164, or "rejected", #162) and that head is the one
  * the chain holds (#163); the verdict is kept in the ctx (`reviewed`). A "fix" receipt of that
  * head whose review the flow task keeps (`ctx.review`, publish-tool.js) answers repair with the
- * kept findings and runs no review; else the Codex pull-request review runs in the issue worktree,
+ * kept findings and runs no review (every P0/P1 of it rejected: postRejected); else the Codex pull-request review runs in the issue worktree,
  * pinned to that head (pinnedReview), and a posted "fix" hands its findings back as the fact
  * `review` for the flow task.
- * @param {Io} x @param {{ review: RunPrReview, send: Send }} d @returns {ChainPart} */
+ * @param {Io} x @param {ReviewDeps} d @returns {ChainPart} */
 export function reviewPart(x, d) {
   return part(
     "review",
     async (ctx) => {
       const kept = ctx.review;
-      if (ctx.receipt?.verdict === "fix" && kept?.head === ctx.receipt.sha)
+      if (ctx.receipt?.verdict === "fix" && kept?.head === ctx.receipt.sha) {
+        if (rejectionsClear(kept)) return postRejected(x, ctx, kept);
         return { repair: true, text: reviewFindings(kept), facts: { review: kept } };
+      }
       const got = await pinnedReview(x, d, ctx);
       if ("stop" in got) return got.stop;
       const out = got.out;
@@ -174,7 +195,7 @@ export function reviewPart(x, d) {
       if (out.posted && out.verdict === "fix") {
         const text = out.receipt || out.text;
         if (!out.counts) return { repair: true, text };
-        const review = { head: out.head.toLowerCase(), counts: out.counts, text: out.findings };
+        const review = { head: out.head.toLowerCase(), counts: out.counts, text: out.findings, ...keptFindings(out) }; // prettier-ignore
         return { repair: true, text, facts: { review } };
       }
       return { blocked: "review-not-posted", text: clip(out.text || out.receipt) || "The review posted no receipt." }; // prettier-ignore
@@ -242,12 +263,13 @@ export function ciWaitPart(x, timeoutMs) {
   });
 }
 
-/** Has the chain seen the review pass on the pull request's head commit, or the owner accept its
- * findings there (#164)? @param {PublishCtx} ctx */
+/** Has the chain seen the review pass on the pull request's head commit, the owner accept its
+ * findings there (#164), or every P0/P1 of it rejected (#162)? @param {PublishCtx} ctx */
 export const reviewPassedAtHead = (ctx) =>
   !!ctx.pr &&
   !!ctx.head &&
-  (ctx.reviewed?.verdict === "pass" || ctx.reviewed?.verdict === "accepted") &&
+  ["pass", "accepted", "rejected"].includes(String(ctx.reviewed?.verdict)) &&
+  !!ctx.reviewed &&
   ctx.reviewed.head === ctx.head;
 
 /** merge: done when the pull request is merged; else `issuekit pr merge <PR#> --when-green

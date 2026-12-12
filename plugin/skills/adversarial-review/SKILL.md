@@ -23,6 +23,11 @@ and to say honestly whether you found one.
   write the record from the receipt as given: its findings as short `path:line — hole` lines, its
   verdict mapped to `pass` or `changes`, the fingerprint and the sha. The full Codex result goes
   with `--evidence-file`. Add no finding and drop none.
+- **Judging Publish findings** (the brief comes from a `FINDINGS` answer of the publish tool, #162)
+  → judge each P0/P1 against the named head commit. You may reject one only if you did not write
+  the code, with `mcp__ui__reject_finding`: kind `not-caused` (this change did not cause it) or
+  `cannot-happen` (it cannot happen), a reason, and evidence as a `path:line` that exists in that
+  commit. No such evidence → leave it open; it goes to Fix. A rejected P0 still waits for the owner.
 
 Context: `issuekit show <N> --digest --lane review` prints the newest `## 🔎 REVIEW —` comment.
 

@@ -138,6 +138,7 @@
  * @property {{ p0: number, p1: number, p2: number, p3: number }} counts - its finding counts
  * @property {string} text - the review's complete findings text (codex-tool.js runPrReview `findings`)
  * @property {ReviewFinding[]} [findings] - its `## [P0..P3]` blocks with ids (#162), read from `text` when the review is kept (tasks-store.review.js writeReview); absent when the text cannot be read and on a review kept before #162
+ * @property {boolean} [asked] - the publish tool gave its FINDINGS answer for this review (#162): the next publish call on the same head routes by the judged findings
  */
 /**
  * @typedef {object} ReviewFinding

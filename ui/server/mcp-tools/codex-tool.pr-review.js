@@ -11,6 +11,7 @@ import { canonicalIssue } from "../features/tasks/flow-machine.js";
 import { applyTaskOp } from "../features/tasks/tasks-store.js";
 import { readFindingsTotal } from "../integrations/codex/design-findings.js";
 import { auditPrompt } from "./codex-prompts.js";
+import * as RC from "./codex-tool.pr-recheck.js";
 
 /** @typedef {(obj: import("../../lib/types.js").OutMsg) => void} Send */
 /** @typedef {{ code: number, stdout: string, stderr: string }} GhOut */
@@ -19,7 +20,8 @@ import { auditPrompt } from "./codex-prompts.js";
  * @typedef {(op: { op: "flow", issue: string, to: "fix" }) => Promise<string>} PrFlow */
 /** @typedef {{ gh: PrGh, flow: PrFlow }} PrDeps */
 /** What one run reviews: the PR, its issue, the head and base commits read before the run, and
- * the tree gh runs in. @typedef {{ pr: number, issue: string, head: string, base: string, cwd: string }} PrPin */
+ * the tree gh runs in; `recheck` after a Publish fix round (#162).
+ * @typedef {{ pr: number, issue: string, head: string, base: string, cwd: string, recheck?: RC.Recheck }} PrPin */
 
 /** The fixed attack list: the code attacks of the Review's list (plugin/docs/flow/review.md,
  * attacks 5-9). The contract attacks stay with the Review, which reads the contract. */
@@ -107,9 +109,10 @@ function headReadLimit(input) {
  * With `input.head` (the caller's pin, #163) another head is PrMoved; `input.headReadMs` gives the
  * whole milliseconds left of the caller's wait (#163), asked right before the read (after Codex's
  * readiness checks): that read's time limit, and under 1 PrMoved with `moved` "" (out of time,
- * nothing read). Any other kind has no pin.
+ * nothing read). With `input.sentToFix` (#162) the pin is a re-check (RC.recheckPin). Any other kind
+ * has no pin.
  * @param {string} kind
- * @param {{ issue?: string | number, head?: string, headReadMs?: () => number }} input
+ * @param {{ issue?: string | number, head?: string, headReadMs?: () => number, sentToFix?: RC.SentToFix }} input
  * @param {PrGh} gh @param {string} cwd
  * @returns {PrPin | PrMoved | string | null} the pin, a head not the pinned one, why the run
  *   cannot start, or null (not a pr-review) */
@@ -136,12 +139,12 @@ export function prReviewStart(kind, input, gh, cwd) {
       moved: head,
       text: `The head of pull request #${pr} is ${head}, not the pinned commit ${pinned}. ${NOTHING_RUN}`, // prettier-ignore
     };
-  return { pr, issue, head, base, cwd };
+  return { pr, issue, head, base, cwd, ...RC.recheckPin(input.sentToFix, head) };
 }
 
 /** prReviewStart as the run reads it: the pin (null: not a pr-review), or the early stop with
  * its reason (`moved` kept, #163).
- * @param {string} kind @param {{ issue?: string | number, head?: string, headReadMs?: () => number }} input
+ * @param {string} kind @param {Parameters<typeof prReviewStart>[1]} input
  * @param {PrGh} gh @param {string} cwd
  * @returns {{ pin: PrPin | null } | { stop: { text: string, reason: string, moved?: string } }} */
 export function prReviewBegin(kind, input, gh, cwd) {
@@ -152,17 +155,20 @@ export function prReviewBegin(kind, input, gh, cwd) {
 }
 
 /** The pr-review prompt: the audit rubric (ladder, output blocks, TOTAL line) restricted to the
- * PR's diff, with the context (codex-prompts.js contextLines), then the fixed attack list.
+ * PR's diff, with the context (codex-prompts.js contextLines), then the fixed attack list. A
+ * re-check (#162) is restricted to the fix and its callers and ends with the earlier findings.
  * @param {PrPin} pin @param {Parameters<typeof auditPrompt>[1]} [ctx] @returns {string} */
 export function prReviewPrompt(pin, ctx) {
-  const scope =
-    `the pull request's diff, \`git diff ${pin.base}...${pin.head}\`, judged at the head ` +
-    `commit ${pin.head}`;
+  const scope = pin.recheck
+    ? RC.recheckScope(pin.head, pin.recheck)
+    : `the pull request's diff, \`git diff ${pin.base}...${pin.head}\`, judged at the head ` +
+      `commit ${pin.head}`;
   return [
     auditPrompt({ only: scope }, ctx),
     "",
     'Attack list. Answer every attack: a finding, or "tried, nothing".',
     ...PR_ATTACKS.map((a, i) => `${i + 1}. ${a}`),
+    ...(pin.recheck ? ["", ...RC.recheckLines(pin.recheck)] : []),
   ].join("\n");
 }
 
@@ -170,12 +176,14 @@ export function prReviewPrompt(pin, ctx) {
  * be judged (DEGRADED run, unreadable TOTAL); a judged review whose comment failed keeps them with
  * `posted` false, and a caller moves the board only on `posted`. `text` is the sentence about the
  * receipt, or why none was posted. `moved`: the head read at the start of a pinned review that
- * was not the pinned one (#163); nothing ran.
- * @typedef {{ posted: boolean, verdict: "pass" | "fix" | null, counts: { p0: number, p1: number, p2: number, p3: number } | null, head: string, pr: number, issue: string, text: string, moved?: string }} PrOutcome */
+ * was not the pinned one (#163); nothing ran. `kept`, on a judged re-check (#162): what is open now
+ * with its ids, and its text (RC.mergeRecheck), the review the flow task keeps.
+ * @typedef {{ posted: boolean, verdict: "pass" | "fix" | null, counts: { p0: number, p1: number, p2: number, p3: number } | null, head: string, pr: number, issue: string, text: string, moved?: string, kept?: RC.RecheckSet }} PrOutcome */
 
 /** After the run: judge the review and post the receipt. Moves nothing: the move to Fix is
  * prReviewMove's, owned by the caller. A DEGRADED run or a review whose TOTAL line cannot be read
- * posts nothing. @param {PrPin} pin @param {number} code the companion's exit
+ * posts nothing, nor does a re-check answer that cannot be read (#162); a readable re-check is
+ * judged on what is open now (earlier open + new). @param {PrPin} pin @param {number} code the companion's exit
  * @param {string} prose @param {PrGh} gh @returns {PrOutcome} */
 export function prReviewReceipt(pin, code, prose, gh) {
   const at = { head: pin.head, pr: pin.pr, issue: pin.issue };
@@ -184,7 +192,10 @@ export function prReviewReceipt(pin, code, prose, gh) {
   const none = `No receipt was posted on PR #${pin.pr} and #${pin.issue} did not move`;
   if (code !== 0)
     return unjudged(`${none}: the run is DEGRADED (exit ${code}). The merge stays denied.`);
-  const total = readFindingsTotal(prose.trim());
+  const kept = pin.recheck ? RC.mergeRecheck(prose.trim(), pin.recheck) : undefined;
+  if (kept && "error" in kept)
+    return unjudged(`${none}: the re-check answer cannot be read (${kept.error}). Re-run the pr-review.`); // prettier-ignore
+  const total = readFindingsTotal(kept ? kept.text : prose.trim());
   if ("error" in total)
     return unjudged(
       `${none}: the TOTAL line is missing or wrong (${total.error}). Re-run the pr-review.`,
@@ -197,7 +208,7 @@ export function prReviewReceipt(pin, code, prose, gh) {
     cwd: pin.cwd,
     input: body,
   });
-  const judged = { verdict, counts, ...at };
+  const judged = { verdict, counts, ...at, ...(kept ? { kept } : {}) };
   if (r.code !== 0)
     return {
       posted: false,

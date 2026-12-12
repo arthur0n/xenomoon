@@ -5,6 +5,7 @@ Agents: `developer`, then the same reviewer as in Review. Job: close the finding
 ## The budget
 
 - `[code]` Three rounds per issue, plus each round the owner grants with "One more fix round" on the card of a Publish review (`publish.md`). The flow task counts them: the move into Fix starts round one, and a move from Fix to Fix starts the next. A round past the limit is refused and the issue goes to Waiting for the owner. Name the round in the brief.
+- `[code]` A round started by a Publish review: the next Publish review re-checks only the fix and its callers, with the earlier findings (`publish.md`, Review). A finding the fix caused counts like an earlier one still open.
 - Rounds one and two are fixes.
 - Round three is not a fix. It is a diagnosis.
 

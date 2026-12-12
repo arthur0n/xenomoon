@@ -12,22 +12,25 @@ import { acceptedPick } from "./tasks-store.wait.js";
 
 /** The review's `## [P0..P3]` blocks with their ids (#162), read by the one findings parser;
  * undefined when the text cannot be read. @param {string} text @returns {ReviewFinding[] | undefined} */
-function findingsOf(text) {
+export function findingsOf(text) {
   const r = parseDesignFindings(text);
   if ("error" in r) return undefined;
   return r.findings.map(({ id, severity, title, text: block }) => ({ id, severity, title, text: block })); // prettier-ignore
 }
 
-/** Save `review` on the issue's open flow task (any earlier one replaced); `null` clears it.
+/** Save `review` on the issue's open flow task (any earlier one replaced); `null` clears it. A
+ * review that carries its findings (the kept one, with its rejections) and its FINDINGS mark
+ * (`asked`, #162) keeps both; a new review's findings are read from its text.
  * @param {string | number} issue @param {ReviewRecord | null} review
  * @returns {{ state: FlowState, list: import("../../../lib/types.js").Task[] } | { error: string }} */
 export function writeReview(issue, review) {
   return writeFlowRecord(issue, (flow) => {
     const state = { ...flow };
     if (review) {
-      const findings = findingsOf(review.text);
+      const findings = review.findings ?? findingsOf(review.text);
       state.review = { head: review.head, counts: { ...review.counts }, text: review.text };
-      if (findings) state.review.findings = findings;
+      if (findings) state.review.findings = findings.map((f) => ({ ...f }));
+      if (review.asked) state.review.asked = true;
     } else delete state.review;
     return { state };
   });
@@ -75,6 +78,16 @@ export function findingsStanding(review) {
     rejectedP0: all.filter((f) => f.severity === "P0" && f.rejection && !f.owner),
     rejected: all.filter((f) => !!f.rejection),
   };
+}
+
+/** Is every P0/P1 of the kept review rejected and none waiting for or refused by the owner (#162)?
+ * Then a "rejected" receipt lets its head merge. Fails closed: findings that cannot be read, or
+ * fewer P0/P1 blocks than the review counted, are never clear.
+ * @param {ReviewRecord | undefined} review @returns {boolean} */
+export function rejectionsClear(review) {
+  const blocking = (review?.findings ?? []).filter((f) => f.severity === "P0" || f.severity === "P1"); // prettier-ignore
+  if (!review || !blocking.length || blocking.length !== review.counts.p0 + review.counts.p1) return false; // prettier-ignore
+  return blocking.every((f) => f.rejection && f.owner !== "fix" && (f.severity === "P1" || f.owner === "stands")); // prettier-ignore
 }
 
 /** The board with the owner's acceptance (#164), nothing written: the card answered and the wait

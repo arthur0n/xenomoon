@@ -368,6 +368,20 @@ test("commit split: code + tests + docs staged → three commits in order, one g
   done(dir);
 });
 
+test("commit rule (#161): a 3-line body is refused before the gate is asked; 2 lines commit with (#5)", () => {
+  const { dir } = tempRepo({}, (d) => {
+    writeFileSync(path.join(d, "a.js"), "a\n");
+  });
+  const bad = commitIn(dir, "fix: x\n\none\ntwo\nthree");
+  assert.match(String(bad.error?.message), /at most 2/);
+  assert.equal(bad.gateCalls, 0);
+  assert.equal(g(["rev-list", "--count", "HEAD"], dir), "1");
+  const ok = commitIn(dir, "fix: x\n\none\ntwo");
+  assert.equal(ok.error, null);
+  assert.equal(g(["log", "-1", "--format=%B"], dir).trim(), "fix: x (#5)\n\none\ntwo");
+  done(dir);
+});
+
 test("commit split: only code staged → one commit with the subject verbatim", () => {
   const { dir } = tempRepo({}, (d) => {
     writeFileSync(path.join(d, "a.js"), "a\n");

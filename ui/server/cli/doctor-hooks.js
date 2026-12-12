@@ -10,6 +10,7 @@ import { pathToFileURL } from "node:url";
 import { parseJSON } from "../../lib/json.js";
 import { shq } from "../../lib/shell.js";
 import { frameworkPluginDir } from "../core/plugin-dirs.js";
+import { SESSION_SETTINGS_JSON } from "../core/session-settings.js";
 
 /** @typedef {{ ok: boolean, hard: boolean, label: string }} Row */
 /** @typedef {{ hook: string, rel: string[] }} HookModule rel: path under the framework root */
@@ -166,7 +167,8 @@ export async function hookRows(frameworkDir, home) {
 const shellPath = (p) => (/\s/.test(p) ? shq(p) : p);
 
 /** The terminal route doctor prints on success (#146): Claude Code started with the framework
- * plugin and the project's domain plugin. `domain` null: the project has no domain, so the
+ * plugin and the project's domain plugin, with the session's settings (no Co-Authored-By line,
+ * #161; session-settings.js). `domain` null: the project has no domain, so the
  * framework plugin alone, and the text says so.
  * @param {string} frameworkPluginDir
  * @param {{ name: string, domainPluginDir: string } | null} domain @returns {string[]} */
@@ -176,7 +178,7 @@ export function terminalRoute(frameworkPluginDir, domain) {
     domain
       ? `  Terminal use: start Claude Code with the framework plugin and the ${domain.name} domain plugin —`
       : "  Terminal use: the domain is not set for this project, so only the framework plugin loads —",
-    `    claude ${dirs.map((d) => `--plugin-dir ${shellPath(d)}`).join(" ")}`,
+    `    claude --settings ${shq(SESSION_SETTINGS_JSON)} ${dirs.map((d) => `--plugin-dir ${shellPath(d)}`).join(" ")}`,
     "  (The web UI loads the plugins automatically — no install needed.)",
   ];
 }

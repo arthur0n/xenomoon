@@ -392,12 +392,13 @@ function refuseOtherHead(headRefOid, num, expect) {
  * With `expect` (--expect-head, #163) GitHub's head must be that commit, compared as
  * decideMerge reads a head (trimmed, lower case, whole sha), so the receipt is for it too.
  * @param {VerbRepos} repos @param {string | number} num @param {string} [expect]
- * @returns {{ sha: string, cited: string[] }} */
+ * @returns {{ sha: string, cited: string[], title: string, form: VerbRepos["form"] }} */
 function checkPrMerge(repos, num, expect) {
   const pr = ghNode(["pr", "view", String(num), "-R", repos.code, "--json", "title,body,baseRefName,headRefOid,comments"]); // prettier-ignore
   if (expect !== undefined) refuseOtherHead(pr.headRefOid, num, expect);
   const framework = isFrameworkRepo(repos.code);
-  const nums = prCitedIssues(pr.title ?? "", pr.body ?? "", framework ? "hash" : repos.form);
+  const form = framework ? "hash" : repos.form;
+  const nums = prCitedIssues(pr.title ?? "", pr.body ?? "", form);
   const ways = framework ? null : stopWays(waysHere());
   const into = pr.baseRefName ?? "";
   const move = ways?.way === "pr-into-develop" && into === ways.main ? "merge-main" : "merge";
@@ -405,7 +406,23 @@ function checkPrMerge(repos, num, expect) {
   const comments = Array.isArray(pr.comments) ? pr.comments.map((c) => c?.body) : null;
   const v = prMergeDecision({ issues, headSha: pr.headRefOid, comments, ways, move });
   if (!v.allow) refuseOnStops({ stops: [v.reason], flags: [] });
-  return { sha: String(v.sha), cited: nums };
+  return { sha: String(v.sha), cited: nums, title: String(pr.title ?? ""), form };
+}
+
+/** The commit message argv `gh pr merge` gets (#161): squash and merge write subject
+ * `<title> (PR #<n>)` (never `(#<n>)`, so `citedIssues` reads only issues) and one `Refs` body
+ * line; with no cited issue an EMPTY `--body`, since gh sends a body only when the flag is set
+ * (gh v2.82.1 pkg/cmd/pr/merge/merge.go:126-147, http.go:72-74) and GitHub's default squash body
+ * is the commits' text. Only the first line of the title is used, so the subject is one line.
+ * Rebase writes no message: nothing. Pure.
+ * @param {{ method: string, title: string, num: string | number, issues: string[], form: VerbRepos["form"] }} pr
+ * @returns {string[]} */
+export function mergeMessageArgs({ method, title, num, issues, form }) {
+  if (method === "rebase") return [];
+  const refs = issues.map((n) => (form === "words" ? renderIssueRef(Number(n), form) : `#${n}`));
+  const body = refs.length ? `Refs ${refs.join(", ")}` : "";
+  const first = (title.trim().split(/[\r\n\u0085\u2028\u2029]/)[0] ?? "").trim();
+  return ["--subject", `${first} (PR #${num})`, "--body", body];
 }
 
 /** The contract check of `promote` (always a deploy move: "merged to main" under pr-into-develop,
@@ -458,7 +475,8 @@ export function cmdPrMerge(num, flags) {
     throw new Error("--method must be squash|merge|rebase");
   const expect = flags["expect-head"];
   if (expect === true) throw new Error("--expect-head needs a commit sha");
-  const { sha, cited } = checkPrMerge(repos, num, str(expect));
+  const { sha, cited, title, form } = checkPrMerge(repos, num, str(expect));
+  const message = mergeMessageArgs({ method, title, num, issues: cited, form });
   if (flags["when-green"]) {
     const blockers = prGreenGate(repo, num);
     if (blockers.length) {
@@ -472,7 +490,7 @@ export function cmdPrMerge(num, flags) {
   }
   // gh pr merge --help: "--match-head-commit SHA  Commit SHA that the pull request head must
   // match to allow merge" — a push after the review makes this merge fail.
-  gh(["pr", "merge", String(num), "-R", repo, `--${method}`, "--delete-branch", "--match-head-commit", sha]); // prettier-ignore
+  gh(["pr", "merge", String(num), "-R", repo, `--${method}`, "--delete-branch", "--match-head-commit", sha, ...message]); // prettier-ignore
   plumbMark("pr-merge");
   console.log(
     `merged ✓ PR #${num} (${method}, head branch deleted). Merged ≠ done: run \`issuekit deploy-check\` before reporting this shipped.`,

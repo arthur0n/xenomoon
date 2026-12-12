@@ -23,6 +23,8 @@ mkdirSync(BIN);
 const HEAD = "a".repeat(40);
 const RECEIPT = formatReviewReceipt({ sha: HEAD, verdict: "pass", counts: { p0: 0, p1: 0, p2: 0, p3: 0 } }); // prettier-ignore
 const PR_VIEW = JSON.stringify({ title: "Add thing (#5)", body: "", baseRefName: "main", headRefOid: HEAD, comments: [{ body: RECEIPT }] }); // prettier-ignore
+/** The squash message argv (#161), as the fake gh logs it: subject `<title> (PR #7)`, `Refs` body. */
+const MESSAGE = String.raw`--subject Add thing \(#5\) \(PR #7\) --body Refs #5`;
 writeFileSync(
   path.join(BIN, "gh"),
   `#!/bin/sh\necho "$*" >> "${LOG}"\ncase "$1 $2" in\n` +
@@ -81,7 +83,7 @@ test("flag off, no block, no settings file: pr merge runs its merge exactly as b
   for (const [name, github] of cases) {
     const r = issuekit(project(name, github), ["pr", "merge", "7"], "How far: merged");
     assert.equal(r.status, 0, `${name}: ${r.err}`);
-    assert.match(r.gh, new RegExp(`^pr merge 7 -R acme-co/acme-api --squash --delete-branch --match-head-commit ${HEAD}$`, "m"), name); // prettier-ignore
+    assert.match(r.gh, new RegExp(`^pr merge 7 -R acme-co/acme-api --squash --delete-branch --match-head-commit ${HEAD} ${MESSAGE}$`, "m"), name); // prettier-ignore
     assert.match(r.out, /merged ✓ PR #7/, name);
   }
 });
@@ -174,7 +176,7 @@ test("pr merge into main under pr-into-develop: merged refuses; merged to main m
   assert.doesNotMatch(refused.gh, /^pr merge/m);
   const merged = issuekit(dir, ["pr", "merge", "7"], "How far: merged to main");
   assert.equal(merged.status, 0, merged.err);
-  assert.match(merged.gh, new RegExp(`^pr merge 7 -R acme-co/acme-api --squash --delete-branch --match-head-commit ${HEAD}$`, "m")); // prettier-ignore
+  assert.match(merged.gh, new RegExp(`^pr merge 7 -R acme-co/acme-api --squash --delete-branch --match-head-commit ${HEAD} ${MESSAGE}$`, "m")); // prettier-ignore
 });
 
 test("pr <#> under push-to-main: a pull request is not on the route, so even pull request opened refuses it and no pr create runs", () => {

@@ -226,6 +226,15 @@ test("commit: bad arguments are each refused and nothing is added or committed",
   }
 });
 
+test("commit: a message breaking the commit rule is refused with its reason before any git call", (t) => {
+  const dir = checkout(t, ["a.txt"]);
+  const f = fakes({ ...FIX, tree: "a.txt\0" });
+  const message = "fix: x\n\none\ntwo\nthree";
+  const msg = refusalOf(frameworkFixCommit(dir, { files: ["a.txt"], message }, f.deps));
+  assert.match(msg, /at most 2/);
+  assert.equal(f.gitCalls.length + f.execCalls.length, 0);
+});
+
 test("publish: a name in the title is refused with no push and no pr create", () => {
   const f = fakes({ nameHit: "zebrafish-title" });
   const plan = { remote: "origin", repo: "alpha/zebrafish", branch: "fix/12-x", pr: null };

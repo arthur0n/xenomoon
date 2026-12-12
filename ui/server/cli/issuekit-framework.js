@@ -6,6 +6,7 @@ import { statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { slugify } from "./issuekit-lib.js";
+import { commitRuleWhy } from "./commit-rule.js";
 // The remote-write gate's runner (#140): a push or PR create is refused under the INVOKING
 // project's `github.noAgentPush` (the process cwd), never the framework checkout's settings.
 import { run, ownerPushRefusal } from "./issuekit-remote.js";
@@ -217,6 +218,10 @@ function pathRefusal(dir, p) {
   return null;
 }
 
+/** The commit rule (#161) on a given message, judged before any git call so a refused message
+ * stages nothing; "" for no message or one that follows it. @param {string} [m] */
+const ruleRefusal = (m) => (m?.trim() ? commitRuleWhy(m) : "");
+
 /**
  * Refusal for `submit` at `dir`, or null when a fix branch is checked out, nothing is staged,
  * a message is given and every named path is a file inside the checkout.
@@ -224,6 +229,8 @@ function pathRefusal(dir, p) {
  */
 export function submitRefusal(dir, { files, message }, deps = {}) {
   const { git = runGit, bound = boundInstall } = deps;
+  const ruled = ruleRefusal(message);
+  if (ruled) return ruled;
   if (!bound(dir)) return NOT_BOUND;
   const branchRefused = publishBranchRefusal(currentBranch(dir, { run: git }));
   if (branchRefused) return branchRefused;

@@ -17,6 +17,7 @@ import { foreignIssueRefWhy } from "../../lib/shell-read.cmd.js";
 import { checkCommitIdentity } from "../../lib/git-identity.js";
 import { readGitFacts } from "../../lib/git-identity.facts.js";
 import { commitPlan } from "./issuekit-commit.split.js";
+import { commitRuleWhy } from "./commit-rule.js";
 import { howFarCommitRefusal } from "./issuekit-commit.howfar.js";
 import { listLabels } from "./issuekit-labels.js";
 import { frameworkPluginDir } from "../core/project-domain.js";
@@ -60,7 +61,8 @@ const issueName = (num, form) => (form === "words" ? `issue ${num}` : `#${num}`)
 /**
  * The message `cmdCommit` commits, or a refusal. The subject is the first non-blank line: leading
  * blank lines go, because git's cleanup would strip them and make a later line the subject
- * (git-commit(1) `--cleanup`: "strip"/"whitespace" strip leading empty lines). A subject starting
+ * (git-commit(1) `--cleanup`: "strip"/"whitespace" strip leading empty lines). A message that
+ * breaks the commit rule (`commitRuleWhy`, commit-rule.js) is refused with its reason. A subject starting
  * with `#` is refused: under `commit.cleanup=strip` (git-config(1) `commit.cleanup`) git drops it
  * as commentary, and the `(#N)` with it. Only the subject counts: a different `(#M)` there is
  * refused; one in the body is kept. In the `words` form the WHOLE message as committed is judged
@@ -74,6 +76,8 @@ export function commitMessage(message, num, form = "hash", issuesRepo = "") {
   const trimmed = message.replace(/^(?:[ \t]*\r?\n)+/, "");
   const subject = trimmed.split("\n")[0] ?? "";
   if (!subject.trim()) throw new Error("commit needs a message with a subject line");
+  const ruled = commitRuleWhy(trimmed);
+  if (ruled) throw new Error(ruled);
   if (subject.startsWith("#"))
     throw new Error(
       `the subject starts with "#" ("${subject}"); git can drop such a line as a comment, and ` +

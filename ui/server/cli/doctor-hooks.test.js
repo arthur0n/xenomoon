@@ -114,12 +114,15 @@ test("marketplaceRows warns on a xenomoon marketplace install with its uninstall
   });
 });
 
-test("terminalRoute prints claude with the framework and the domain plugin dirs", () => {
+test("terminalRoute prints claude with attribution off and the framework and the domain plugin dirs", () => {
   const lines = terminalRoute("/x/plugin", {
     name: "webapp",
     domainPluginDir: "/x/domains/webapp/plugin",
   });
-  assert.equal(lines[1], "    claude --plugin-dir /x/plugin --plugin-dir /x/domains/webapp/plugin");
+  assert.equal(
+    lines[1],
+    `    claude --settings '{"attribution":{"commit":""}}' --plugin-dir /x/plugin --plugin-dir /x/domains/webapp/plugin`,
+  );
   assert.match(lines[0] ?? "", /the webapp domain plugin/);
   assert.ok(!lines.join("\n").includes("marketplace"));
 });
@@ -131,13 +134,16 @@ test("terminalRoute quotes a path with spaces", () => {
   });
   assert.equal(
     lines[1],
-    "    claude --plugin-dir '/my dir/plugin' --plugin-dir '/my dir/domains/webapp/plugin'",
+    `    claude --settings '{"attribution":{"commit":""}}' --plugin-dir '/my dir/plugin' --plugin-dir '/my dir/domains/webapp/plugin'`,
   );
 });
 
 test("terminalRoute without a domain prints the framework plugin only and says so", () => {
   const lines = terminalRoute("/x/plugin", null);
-  assert.equal(lines[1], "    claude --plugin-dir /x/plugin");
+  assert.equal(
+    lines[1],
+    `    claude --settings '{"attribution":{"commit":""}}' --plugin-dir /x/plugin`,
+  );
   assert.match(lines[0] ?? "", /domain is not set/);
 });
 

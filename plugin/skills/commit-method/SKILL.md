@@ -47,14 +47,16 @@ work cannot be reverted as a unit, and the next reader will not know which chang
 
 <root cause in one line — what was actually wrong>
 <what the fix does about it>
-Verified: <the project's gates> · regression test <name> · QA pass · review pass.
 ```
+
+**The commit rule, in every project:** one subject line, a blank line, at most two body lines, and
+no co-author trailer. `issuekit commit` refuses any other message and says why.
 
 **`(#N)` in the subject, never `Closes #N`.** The reference is what the gate reads and what the label stamp keys
 on. `Closes` hands closing to GitHub's merge; only the Proof step closes an issue.
 
-Follow the project's own message convention where it has one (`CLAUDE.md`); the issue-reference rule is the
-part that is not negotiable, because machinery depends on it.
+Follow the project's own message convention where it has one (`CLAUDE.md`), inside the commit rule;
+the issue-reference rule and the commit rule are not negotiable, because machinery depends on them.
 
 ## 3. When the gate refuses
 

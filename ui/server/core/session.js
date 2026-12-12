@@ -34,6 +34,7 @@ import { handleClientMessage } from "./session-client-messages.js";
 import { resolveSessionPlugins, resolveSessionRoots } from "./session-plugins.js";
 import { browserExtraArgs } from "./session-browser.js";
 import { buildSessionEnv } from "./session-env.js";
+import { SESSION_SETTINGS } from "./session-settings.js";
 import { countPushes, makeTurnEnd } from "./turn-end.js";
 import { armUnlessHeld, dropLoops } from "./autonomous-holder.js";
 
@@ -221,6 +222,8 @@ function runSession({
             // Pick up the project's CLAUDE.md + any project-local .claude/ (project-specific
             // agents/skills the user hasn't promoted to the framework yet). Never "user".
             settingSources: [...SETTING_SOURCES],
+            // No Co-Authored-By trailer on the session's commits (#161; session-settings.js).
+            settings: SESSION_SETTINGS,
             // Bare-name pre-approval for the read/research/exec toolset, so a
             // BACKGROUNDED (headless) sub-agent — which has no approver and so auto-denies
             // anything not pre-approved — can actually research. Argument-scoped settings

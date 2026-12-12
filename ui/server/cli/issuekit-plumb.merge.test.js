@@ -12,7 +12,8 @@ import { fileURLToPath } from "node:url";
 import { formatReviewReceipt } from "../../lib/merge-decision.js";
 import { frameworkRepo } from "../../lib/framework-remote.js";
 import { FRAMEWORK_DIR } from "./issuekit-framework.js";
-import { prMergeDecision } from "./issuekit-plumb.js";
+import { mergeMessageArgs, prMergeDecision } from "./issuekit-plumb.js";
+import { citedIssues } from "./issuekit-push.js";
 
 const CLI = fileURLToPath(new URL("./issuekit.js", import.meta.url));
 const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-merge-")));
@@ -21,6 +22,8 @@ const LOG = path.join(ROOT, "gh.log");
 const REPO = "acme-co/acme-api";
 const HEAD = "a".repeat(40);
 const OLD = "b".repeat(40);
+/** The squash message argv (#161), as the fake gh logs it: subject `<title> (PR #7)`, `Refs` body. */
+const MESSAGE = String.raw`--subject Add thing \(#5\) \(PR #7\) --body Refs #5`;
 after(() => {
   rmSync(ROOT, { recursive: true, force: true });
 });
@@ -72,7 +75,7 @@ test("pr merge: How far allows and a passing receipt is on the head commit → m
   const r = merge(MAIN, { pr: pr([receipt(HEAD)]), body: "How far: merged" });
   assert.equal(r.status, 0, r.err);
   assert.match(r.gh, /^pr view 7 -R acme-co\/acme-api --json title,body,baseRefName,headRefOid,comments$/m); // prettier-ignore
-  assert.match(r.gh, new RegExp(`^pr merge 7 -R acme-co/acme-api --squash --delete-branch --match-head-commit ${HEAD}$`, "m")); // prettier-ignore
+  assert.match(r.gh, new RegExp(`^pr merge 7 -R acme-co/acme-api --squash --delete-branch --match-head-commit ${HEAD} ${MESSAGE}$`, "m")); // prettier-ignore
   assert.match(r.out, /merged ✓ PR #7/);
 });
 
@@ -92,7 +95,7 @@ test("pr merge, the develop → main pull request under pr-into-develop is move 
   refused(no, /#5: The issue has "How far: merged", which stops before this merge/);
   const yes = merge(DEV, { pr: pr([receipt(HEAD)]), body: "How far: merged to main" });
   assert.equal(yes.status, 0, yes.err);
-  assert.match(yes.gh, new RegExp(`^pr merge 7 -R acme-co/acme-api --squash --delete-branch --match-head-commit ${HEAD}$`, "m")); // prettier-ignore
+  assert.match(yes.gh, new RegExp(`^pr merge 7 -R acme-co/acme-api --squash --delete-branch --match-head-commit ${HEAD} ${MESSAGE}$`, "m")); // prettier-ignore
   // A feature pull request into develop is a plain merge: merged is enough.
   const feature = merge(DEV, { pr: pr([receipt(HEAD)], "develop"), body: "How far: merged" });
   assert.equal(feature.status, 0, feature.err);
@@ -106,7 +109,7 @@ test("pr merge --expect-head: the head moved after the review (GitHub shows anot
 test("pr merge --expect-head: the expected commit is the head with its passing receipt → merged pinned to that commit", () => {
   const r = merge(MAIN, { pr: pr([receipt(HEAD)]), body: "How far: merged" }, ["--expect-head", HEAD.toUpperCase()]); // prettier-ignore
   assert.equal(r.status, 0, r.err);
-  assert.match(r.gh, new RegExp(`^pr merge 7 -R acme-co/acme-api --squash --delete-branch --match-head-commit ${HEAD}$`, "m")); // prettier-ignore
+  assert.match(r.gh, new RegExp(`^pr merge 7 -R acme-co/acme-api --squash --delete-branch --match-head-commit ${HEAD} ${MESSAGE}$`, "m")); // prettier-ignore
 });
 
 test("pr merge --expect-head: the passing receipt is for another commit than the expected head → refused; a short sha is not the head", () => {
@@ -145,4 +148,36 @@ test("prMergeDecision: no cited issue and an unreadable issue deny; every issue 
   const second = prMergeDecision({ ...base, issues: [issue("1", "merged"), issue("2", "push")] });
   assert.match(second.reason, /^#2: The issue has "How far: push"/);
   assert.deepEqual(prMergeDecision({ ...base, issues: [issue("1", "merged"), issue("2", "live")] }), { allow: true, sha: HEAD, reason: "" }); // prettier-ignore
+});
+
+test("pr merge --method rebase: no message argv, the rebase call is unchanged", () => {
+  const r = merge(MAIN, { pr: pr([receipt(HEAD)]), body: "How far: merged" }, ["--method", "rebase"]); // prettier-ignore
+  assert.equal(r.status, 0, r.err);
+  assert.match(r.gh, new RegExp(`^pr merge 7 -R acme-co/acme-api --rebase --delete-branch --match-head-commit ${HEAD}$`, "m")); // prettier-ignore
+});
+
+test("mergeMessageArgs: squash and merge get subject `<title> (PR #n)` and one Refs line, an empty body with no issue; rebase gets nothing", () => {
+  const pr7 = { title: "Add thing (#5)", num: 7, issues: ["5", "9"], form: /** @type {const} */ ("hash") }; // prettier-ignore
+  const args = ["--subject", "Add thing (#5) (PR #7)", "--body", "Refs #5, #9"];
+  assert.deepEqual(mergeMessageArgs({ ...pr7, method: "squash" }), args);
+  assert.deepEqual(mergeMessageArgs({ ...pr7, method: "merge" }), args);
+  assert.deepEqual(mergeMessageArgs({ ...pr7, method: "rebase" }), []);
+  const multi = mergeMessageArgs({
+    ...pr7,
+    method: "squash",
+    title: "Add thing\n\none\ntwo\nthree",
+  });
+  assert.equal(multi[1], "Add thing (PR #7)");
+  assert.deepEqual(mergeMessageArgs({ ...pr7, method: "rebase", issues: [] }), []);
+  assert.deepEqual(mergeMessageArgs({ ...pr7, method: "squash", title: "Add thing", issues: [] }), ["--subject", "Add thing (PR #7)", "--body", ""]); // prettier-ignore
+  assert.deepEqual(mergeMessageArgs({ ...pr7, method: "merge", title: "Add (issue 5)", issues: ["5"], form: "words" }), ["--subject", "Add (issue 5) (PR #7)", "--body", "Refs (issue 5)"]); // prettier-ignore
+});
+
+test("mergeMessageArgs: citedIssues of the built subject returns the issue numbers only, never the PR number", () => {
+  const [, subject = ""] = mergeMessageArgs({ method: "squash", title: "Add thing (#5)", num: 7, issues: ["5"], form: "hash" }); // prettier-ignore
+  assert.deepEqual(citedIssues([{ subject }]), ["5"]);
+  const [, bare = ""] = mergeMessageArgs({ method: "squash", title: "Add thing", num: 7, issues: [], form: "hash" }); // prettier-ignore
+  assert.deepEqual(citedIssues([{ subject: bare }]), []);
+  const [, words = ""] = mergeMessageArgs({ method: "squash", title: "Add (issue 5)", num: 7, issues: ["5"], form: "words" }); // prettier-ignore
+  assert.deepEqual(citedIssues([{ subject: words }], "words"), ["5"]);
 });

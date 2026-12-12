@@ -269,3 +269,45 @@ void test("run: a call that throws synchronously ends the request with its messa
     "the row accepts a later request",
   );
 });
+
+for (const kind of /** @type {const} */ (["session-open", "session-new", "session-stop"])) {
+  void test(`run (${kind}): the row is free as soon as the answer is in, with no settle wait`, async () => {
+    const clock = handClock();
+    const ops = makeRowOps({ timers: clock.timers });
+    ops.keep(["a"], states("a", "on"));
+    const one = held();
+    ops.run("a", kind, () => one.promise);
+    assert.deepEqual(ops.snapshot().get("a"), { busy: kind, problem: null });
+    one.resolve({ ok: true });
+    await flush();
+    assert.deepEqual(ops.snapshot().get("a"), { busy: null, problem: null });
+    assert.deepEqual(clock.delays, [], "no settle timer was set");
+  });
+}
+
+void test("run: a refusal sets the problem; a session stop clears it, a session open or new keeps it", async () => {
+  const ops = makeRowOps();
+  /** @param {"session-open" | "session-new" | "session-stop"} kind @param {OpResult} res */
+  const answer = async (kind, res) => {
+    ops.run("a", kind, () => Promise.resolve(res));
+    await flush();
+    return ops.snapshot().get("a")?.problem;
+  };
+  const refusal = { reason: "That session has already ended." };
+  assert.deepEqual(await answer("session-stop", { ok: false, ...refusal }), refusal);
+  assert.deepEqual(await answer("session-open", { ok: true }), refusal, "open keeps it");
+  assert.deepEqual(await answer("session-new", { ok: true }), refusal, "new keeps it");
+  assert.equal(await answer("session-stop", { ok: true }), null, "a stop clears it");
+  assert.deepEqual(await answer("session-open", { ok: false, reason: "blocked" }), {
+    reason: "blocked",
+  });
+});
+
+void test("blockedOf: stale blocks a session stop, not a session open or new; any busy blocks all", () => {
+  assert.equal(blockedOf(null, "session-stop", true), true);
+  assert.equal(blockedOf(null, "session-open", true), false);
+  assert.equal(blockedOf(null, "session-new", true), false);
+  assert.equal(blockedOf(null, "session-stop", false), false);
+  for (const kind of /** @type {const} */ (["session-open", "session-new", "session-stop"]))
+    assert.equal(blockedOf("stop", kind, false), true, `${kind} while another request runs`);
+});

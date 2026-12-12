@@ -1,4 +1,4 @@
-// The running request (start, stop or open) and the last refusal of each row, keyed by row id and
+// The running request (start, stop, open, or a session's open, new or stop) and the last refusal of each row, keyed by row id and
 // kept outside the row component: a row that moves to the other group (and is remounted) stays busy and keeps its message,
 // a second request for a row never starts while one runs, and the result for a row that has left the
 // list is dropped. An accepted start or stop keeps the row busy until the feed shows the row in
@@ -9,7 +9,7 @@
 
 import { defaultTimers } from "./hub-api.js";
 
-/** @typedef {"start" | "stop" | "open"} Busy */
+/** @typedef {"start" | "stop" | "open" | "session-open" | "session-new" | "session-stop"} Busy */
 /** @typedef {{ reason: string }} Problem */
 /** @typedef {{ busy: Busy | null, problem: Problem | null }} RowOp */
 /** @typedef {{ ok: true } | { ok: false, reason: string }} OpResult */
@@ -22,12 +22,22 @@ export const SETTLE_MS = 6000;
 /** @type {RowOp} */
 export const IDLE = Object.freeze({ busy: null, problem: null });
 
-/** Whether a row's `kind` button is blocked: while any request of the row runs, and for start and
- * stop while the page is reconnecting. Open is not: it only opens the project's own address in a tab
- * (open-project.js) and never talks to the hub.
+/** The kinds that, once accepted, keep the row busy until the feed shows its new state (or SETTLE_MS).
+ * @type {ReadonlySet<Busy>} */
+const WAITS_FOR_FEED = new Set(/** @type {Busy[]} */ (["start", "stop"]));
+/** The kinds that talk to the hub, so they are blocked while the page is reconnecting. The open
+ * kinds are not: they only open a tab on the project's own address (open-project.js).
+ * @type {ReadonlySet<Busy>} */
+const NEEDS_HUB = new Set(/** @type {Busy[]} */ (["start", "stop", "session-stop"]));
+/** The kinds whose success clears the row's problem; the others leave it as it was.
+ * @type {ReadonlySet<Busy>} */
+const CLEARS_PROBLEM = NEEDS_HUB;
+
+/** Whether a row's `kind` button is blocked: while any request of the row runs, and for a kind that
+ * talks to the hub while the page is reconnecting.
  * @param {Busy | null} busy @param {Busy} kind @param {boolean} stale */
 export function blockedOf(busy, kind, stale) {
-  return busy !== null || (stale && kind !== "open");
+  return busy !== null || (stale && NEEDS_HUB.has(kind));
 }
 
 /** @param {RowOpsDeps} [deps] */
@@ -100,14 +110,15 @@ export function makeRowOps(deps = {}) {
   };
 
   /** Starts `call` at once unless this row has one running. A refusal sets its reason as the row's
-   * problem; a successful start or stop clears it, a successful open leaves it as it was.
+   * problem; a successful start, stop or session stop clears it, a successful open leaves it as it was.
    * @param {string} id @param {Busy} kind @param {() => Promise<OpResult>} call
    * @returns {boolean} false when a request for this row already runs */
   const run = (id, kind, call) => {
     const was = ops.get(id) ?? IDLE;
     if (was.busy !== null) return false;
     update((m) => m.set(id, { busy: kind, problem: was.problem }));
-    if (kind !== "open") waits.set(id, { from: states.get(id), moved: false, timer: null });
+    if (WAITS_FOR_FEED.has(kind))
+      waits.set(id, { from: states.get(id), moved: false, timer: null });
     /** @param {OpResult} res */
     const done = (res) => {
       const wait = waits.get(id);
@@ -126,7 +137,11 @@ export function makeRowOps(deps = {}) {
         return;
       }
       endWait(id);
-      const problem = !res.ok ? { reason: res.reason } : kind === "open" ? was.problem : null;
+      const problem = !res.ok
+        ? { reason: res.reason }
+        : CLEARS_PROBLEM.has(kind)
+          ? null
+          : was.problem;
       update((m) => m.set(id, { busy: null, problem }));
     };
     /** `call` runs here, synchronously (a new tab needs the click's user activation); a throw

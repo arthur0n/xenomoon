@@ -1,6 +1,7 @@
 // The hub page's one link to the hub (same origin, never a project server): the row stream with its
-// own bounded reconnect, and start/stop as results in words. EventSource, fetch and timers are
+// own bounded reconnect, and start/stop (of a row, or of one session) as results in words. EventSource, fetch and timers are
 // injected, so the tests run in Node with fakes.
+import { isSessionKey } from "../../../../lib/hub-sessions.js";
 
 /** A hub row as the stream sends it; this module reads only id and state.
  * @typedef {{ id: string, state: string } & Record<string, unknown>} HubPageRow */
@@ -104,11 +105,12 @@ async function readAnswer(fetchImpl, url, signal) {
   return { ok: false, reason: reasonOf(body, res.status) };
 }
 
-/** One start/stop POST under one deadline that covers the request and the reading of its body: on
- * expiry the request is aborted and the result is a reason; the timer is cleared on every path.
- * @param {FetchLike} fetchImpl @param {Timers} timers @param {string} id
- * @param {"start" | "stop"} action @returns {Promise<RowResult>} */
-async function postRow(fetchImpl, timers, id, action) {
+/** One row POST (a start, a stop, a session stop) under one deadline that covers the request and the
+ * reading of its body: on expiry the request is aborted and the result is a reason; the timer is
+ * cleared on every path. `path` is the encoded part of the URL after `/api/hub/rows/`.
+ * @param {FetchLike} fetchImpl @param {Timers} timers @param {string} path
+ * @param {"start" | "stop"} action the word the timeout reason uses @returns {Promise<RowResult>} */
+async function postRow(fetchImpl, timers, path, action) {
   const controller = new AbortController();
   /** @type {unknown} */
   let handle = null;
@@ -119,7 +121,7 @@ async function postRow(fetchImpl, timers, id, action) {
       resolve(null);
     }, POST_TIMEOUT_MS);
   });
-  const url = `/api/hub/rows/${encodeURIComponent(id)}/${action}`;
+  const url = `/api/hub/rows/${path}`;
   try {
     const got = await Promise.race([readAnswer(fetchImpl, url, controller.signal), expired]);
     if (got) return got;
@@ -187,10 +189,18 @@ export function makeHubApi(deps = {}) {
     };
   };
 
+  /** @param {string} path @param {"start" | "stop"} action */
+  const post = (path, action) => postRow(deps.fetchImpl ?? fetch, timers, path, action);
   /** @param {string} id @returns {Promise<RowResult>} */
-  const startRow = (id) => postRow(deps.fetchImpl ?? fetch, timers, id, "start");
+  const startRow = (id) => post(`${encodeURIComponent(id)}/start`, "start");
   /** @param {string} id @returns {Promise<RowResult>} */
-  const stopRow = (id) => postRow(deps.fetchImpl ?? fetch, timers, id, "stop");
+  const stopRow = (id) => post(`${encodeURIComponent(id)}/stop`, "stop");
+  /** Stops one session of a row's project server. @param {string} rowId @param {string} key
+   * @returns {Promise<RowResult>} */
+  const stopSession = (rowId, key) =>
+    !isSessionKey(key)
+      ? Promise.resolve({ ok: false, reason: "That session has already ended." })
+      : post(`${encodeURIComponent(rowId)}/sessions/${encodeURIComponent(key)}/stop`, "stop");
 
-  return { subscribe, startRow, stopRow };
+  return { subscribe, startRow, stopRow, stopSession };
 }

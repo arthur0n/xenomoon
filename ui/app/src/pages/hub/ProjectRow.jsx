@@ -1,28 +1,21 @@
-// One project row: name, state label (for "needs you" the domain label and the waiting text; for a
-// working row its latest activity in one line), the project's address while it is on, and the buttons its `actions` (rows.js) allow: Open (the project's own tab), Start,
-// Stop. A running request (and an accepted start or stop until the feed shows the row's new state)
-// marks its button busy and blocks the row's buttons; while the page is reconnecting (`stale`)
-// Start and Stop are blocked too (blockedOf, row-ops.js); a refusal (a blocked
-// tab included) stays on the row in words until the next success. Both live in row-ops.js (keyed by
-// row id), so they survive the row moving to another group.
+// One project row: name, state label, domain, waiting text or activity, address while on, its
+// sessions (SessionList, in its own PartGuard) and the buttons its `actions` (rows.js) allow: Open,
+// Start, Stop (RowButton). A running request marks its button busy and blocks the row's buttons, a
+// refusal stays on the row in words until the next success; both live in row-ops.js (keyed by row
+// id), so they survive the row moving to another group.
 
 import { openProject } from "./open-project.js";
-import { blockedOf } from "./row-ops.js";
 import { nameText, portText, waitingText } from "../../../../lib/hub-rows.js";
-import { tabNameOf } from "./rows.js";
+import { nameOf, tabNameOf } from "./rows.js";
+import RowButton from "./RowButton.jsx";
+import SessionList from "./SessionList.jsx";
+import { PartGuard } from "../../components/PartGuard.jsx";
 
 /** @typedef {ReturnType<typeof import("./hub-api.js").makeHubApi>} HubApi */
 /** @typedef {import("./hub-api.js").RowResult} RowResult */
 /** @typedef {import("./rows.js").RowItem} RowItem */
 /** @typedef {import("./row-ops.js").Busy} Busy */
 /** @typedef {import("./row-ops.js").RowOp} RowOp */
-
-/** @type {Record<Busy, [string, string]>} [idle text, busy text] */
-const BUTTON_TEXT = {
-  start: ["Start", "Starting…"],
-  stop: ["Stop", "Stopping…"],
-  open: ["Open", "Opening…"],
-};
 
 /**
  * @param {{
@@ -37,26 +30,18 @@ export default function ProjectRow({ item, api, op, stale, run }) {
   const { busy, problem } = op;
 
   /** @param {Busy} kind @param {() => Promise<RowResult>} call @param {string} variant */
-  const button = (kind, call, variant) => {
-    const [idle, working] = BUTTON_TEXT[kind];
-    const text = busy === kind ? working : idle;
-    const blocked = blockedOf(busy, kind, stale);
-    return (
-      <button
-        type="button"
-        className={`btn ${variant}`}
-        data-control={kind}
-        aria-label={`${text} ${row.name}`}
-        aria-busy={busy === kind || undefined}
-        aria-disabled={blocked || undefined}
-        onClick={() => {
-          if (!blocked) run(row.id, kind, call);
-        }}
-      >
-        {text}
-      </button>
-    );
-  };
+  const button = (kind, call, variant) => (
+    <RowButton
+      kind={kind}
+      call={call}
+      variant={variant}
+      rowId={row.id}
+      busy={busy}
+      stale={stale}
+      run={run}
+      label={(text) => `${text} ${row.name}`}
+    />
+  );
 
   return (
     <li
@@ -79,6 +64,9 @@ export default function ProjectRow({ item, api, op, stale, run }) {
         </p>
         {screen.activity && <p className="row-activity">{screen.activity}</p>}
         {screen.waiting !== undefined && <p className="row-waiting">{waitingText(screen)}</p>}
+        <PartGuard part={`${nameOf(row) || "project"} session list`}>
+          <SessionList row={row} api={api} busy={busy} stale={stale} run={run} />
+        </PartGuard>
         {problem && (
           <p className="row-problem" role="alert">
             {problem.reason}

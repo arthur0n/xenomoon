@@ -231,3 +231,52 @@ for (const stall of /** @type {const} */ (["request", "body"])) {
     assert.deepEqual([signals[0]?.aborted, t.pending.size], [true, 0]);
   });
 }
+
+void test("stopSession: POSTs to the encoded row id and session key, ok body gives ok", async () => {
+  const { fetchImpl, calls } = fakeFetch([{ status: 200, body: JSON.stringify({ ok: true }) }]);
+  const t = fakeTimers();
+  const api = makeHubApi({ fetchImpl, timers: t.timers });
+  assert.deepEqual(await api.stopSession("alpha/a b", "k-1"), { ok: true });
+  assert.deepEqual(calls, [
+    { url: "/api/hub/rows/alpha%2Fa%20b/sessions/k-1/stop", method: "POST" },
+  ]);
+  assert.equal(t.pending.size, 0, "the deadline timer is cleared once the answer is read");
+});
+
+void test("stopSession: a refusal body comes back as its reason", async () => {
+  const { fetchImpl } = fakeFetch([
+    {
+      status: 404,
+      body: JSON.stringify({ ok: false, reason: "That session has already ended." }),
+    },
+  ]);
+  assert.deepEqual(await makeHubApi({ fetchImpl }).stopSession("a", "k"), {
+    ok: false,
+    reason: "That session has already ended.",
+  });
+});
+
+void test("stopSession: a request that never settles is aborted at the deadline and gives a reason", async () => {
+  const t = fakeTimers();
+  const { fetchImpl, signals } = stalledFetch("request");
+  const result = makeHubApi({ fetchImpl, timers: t.timers }).stopSession("a", "k");
+  await flush();
+  assert.equal(t.runOne(), POST_TIMEOUT_MS);
+  assert.deepEqual(await settled(result, "the session stop result"), {
+    ok: false,
+    reason: "the hub did not answer the stop within 45 s",
+  });
+  assert.equal(signals[0]?.aborted, true);
+});
+
+void test("stopSession: a key that is no session key (.., with a slash) sends nothing and gives a reason", async () => {
+  const { fetchImpl, calls } = fakeFetch([]);
+  const api = makeHubApi({ fetchImpl });
+  for (const key of ["..", "a/b"]) {
+    assert.deepEqual(await api.stopSession("alpha", key), {
+      ok: false,
+      reason: "That session has already ended.",
+    });
+  }
+  assert.deepEqual(calls, []);
+});

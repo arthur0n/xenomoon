@@ -29,6 +29,7 @@ function fakeApi(rows) {
     },
     startRow: ok,
     stopRow: ok,
+    stopSession: ok,
   };
 }
 
@@ -210,6 +211,7 @@ function liveApi(rows) {
       return Promise.resolve({ ok: true });
     },
     stopRow: () => Promise.resolve({ ok: true }),
+    stopSession: () => Promise.resolve({ ok: true }),
   });
   /** @param {"live" | "reconnecting"} connection @param {Record<string, unknown>[]} [now] */
   const push = (connection, now = rows) => {

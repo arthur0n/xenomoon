@@ -10,6 +10,7 @@ export {
   actionsOf,
   rowSections,
 } from "../../../../lib/hub-rows.js";
+export { sessionsOf, newSessionTarget } from "../../../../lib/hub-sessions.js";
 
 /** @typedef {import("../../../../lib/hub-rows.js").HubViewRow} HubViewRow */
 /** @typedef {import("../../../../lib/hub-rows.js").HubView} HubView */
@@ -18,3 +19,6 @@ export {
 /** @typedef {import("../../../../lib/hub-rows.js").RowActions} RowActions */
 /** @typedef {import("../../../../lib/hub-rows.js").RowItem} RowItem */
 /** @typedef {import("../../../../lib/hub-rows.js").RowSection} RowSection */
+/** @typedef {import("../../../../lib/hub-sessions.js").SessionState} SessionState */
+/** @typedef {import("../../../../lib/hub-sessions.js").SessionItem} SessionItem */
+/** @typedef {import("../../../../lib/hub-sessions.js").NewSessionTarget} NewSessionTarget */

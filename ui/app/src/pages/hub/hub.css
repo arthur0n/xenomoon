@@ -365,6 +365,67 @@ a {
   overflow-wrap: anywhere;
 }
 
+/* The row's sessions (SessionList.jsx): quiet lines under the row, secondary to it. */
+.row-sessions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+  margin: 0.5rem 0 0;
+}
+
+.sessions {
+  align-self: stretch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-left: 1px solid var(--border);
+}
+
+.session {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 0.6rem;
+  padding: 0.15rem 0 0.15rem 0.6rem;
+  font-size: 0.8rem;
+  color: var(--text-3);
+}
+
+.session-state {
+  color: var(--text-2);
+}
+
+.session[data-state="needs-you"] .session-state {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.session[data-state="working"] .session-state {
+  color: var(--green);
+}
+
+.session[data-state="stuck"] .session-state {
+  color: var(--amber);
+}
+
+.session-text {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.session-actions {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.btn-small {
+  min-height: 1.75rem;
+  padding: 0 0.6rem;
+  font-size: 0.8rem;
+}
+
 .row-problem {
   margin: 0.5rem 0 0;
   font-size: 0.875rem;

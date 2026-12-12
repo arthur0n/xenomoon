@@ -1,19 +1,21 @@
-// The hub's own HTTP surface: GET /api/hub/status, /stream (the same rows as events), /ping (the
-// second hub's probe), POST /api/hub/rows/<id>/start|stop; any other GET outside /api/ is a file of the
-// built page (page.js, from `distDir`). Every GET and every start/stop is refused unless Host is the
-// hub's own and Origin is absent or the hub's own (guardError), so a page on another local port cannot
-// read or drive the hub. Ids resolve only through load().rows. Status and stream read one feed.
+// The hub's own HTTP surface: GET /api/hub/status, /stream (the same rows as events), /ping (the second
+// hub's probe), POST /api/hub/rows/<id>/start|stop and /rows/<id>/sessions/<key>/stop (session-stop.js);
+// any other GET outside /api/ is a file of the built page (page.js, from `distDir`). Every GET and POST
+// is refused unless Host is the hub's own and Origin is absent or the hub's own (guardError), so another
+// local page cannot read or drive the hub. Ids resolve only through load().rows; one feed.
 import http from "node:http";
 import { makeStatusStream } from "../../core/http/status-stream.js";
 import { appPaths } from "../../core/app-build.js";
 import { sendPageFile } from "../../core/http/page-file.js";
 import { makeWatcher } from "./watcher.js";
+import { stopRowSession } from "./session-stop.js";
 
 /** @typedef {import("./rows.js").HubRow} HubRow */
 /** @typedef {import("./rows.js").HubError} HubError */
 /** @typedef {import("./lifecycle.js").OpResult} OpResult */
 /** @typedef {import("./status.js").HubRowStatus} HubRowStatus */
 /** @typedef {import("./watcher.js").WatchEntry} WatchEntry */
+/** @typedef {import("./status.js").ProbeResult} ProbeResult */
 /** @typedef {import("node:http").IncomingMessage} Req */
 /** @typedef {import("node:http").ServerResponse} Res */
 /** A row as status and stream show it; `watch` is set on an "on" row whose project has no stream.
@@ -41,6 +43,8 @@ import { makeWatcher } from "./watcher.js";
  *   },
  *   ownHost: string,
  *   distDir?: string,
+ *   probe?: (row: HubRow) => Promise<ProbeResult>,
+ *   fetchImpl?: typeof fetch,
  * }} HubDeps
  */
 
@@ -48,6 +52,7 @@ const STATUS_PATH = "/api/hub/status";
 const STREAM_PATH = "/api/hub/stream";
 const PING_PATH = "/api/hub/ping";
 const ROW_ACTION = /^\/api\/hub\/rows\/([^/]+)\/(start|stop)$/;
+const SESSION_STOP = /^\/api\/hub\/rows\/([^/]+)\/sessions\/([^/]+)\/stop$/;
 
 /** An "on" row shows the watcher's live status in place of the probe's.
  * @param {HubRowStatus} row @param {WatchEntry | null} entry @returns {HubViewRow} */
@@ -220,6 +225,40 @@ async function sendAction(deps, req, res, pathname) {
   sendJson(res, result.code, result);
 }
 
+/** A path part decoded, or null for a malformed percent-escape.
+ * @param {string} part @returns {string | null} */
+function decodePart(part) {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return null;
+  }
+}
+
+/** Stop one session of a row's project: guard first, then the row, then session-stop.js; an accepted
+ * stop refreshes the feed (a refresh failure does not change the answer).
+ * @param {HubDeps} deps @param {Req} req @param {Res} res @param {RegExpExecArray} match */
+async function sendSessionStop(deps, req, res, match) {
+  const refusal = guardError(req, deps.ownHost);
+  if (refusal) {
+    sendJson(res, 403, { error: refusal });
+    return;
+  }
+  const id = decodePart(match[1] ?? "");
+  const key = decodePart(match[2] ?? "");
+  const row = id === null ? undefined : deps.load().rows.find((r) => r.id === id);
+  if (!row || key === null) {
+    sendJson(res, 404, { error: row ? "not found" : "unknown row" });
+    return;
+  }
+  const result = await stopRowSession(row, key, {
+    ...(deps.probe ? { probe: deps.probe } : {}),
+    ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+  });
+  if (result.ok) await deps.feed.refresh().catch(() => {});
+  sendJson(res, result.code, result);
+}
+
 /** Every GET passes the guard first. @param {HubDeps} deps @param {Req} req @param {Res} res @param {string} pathname */
 async function sendGet(deps, req, res, pathname) {
   const refusal = guardError(req, deps.ownHost);
@@ -254,6 +293,11 @@ async function route(deps, req, res) {
   const pathname = (req.url ?? "").split("?")[0] ?? "";
   if (req.method === "GET") {
     await sendGet(deps, req, res, pathname);
+    return;
+  }
+  const sessionStop = req.method === "POST" ? SESSION_STOP.exec(pathname) : null;
+  if (sessionStop) {
+    await sendSessionStop(deps, req, res, sessionStop);
     return;
   }
   if (req.method === "POST") {

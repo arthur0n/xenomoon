@@ -375,11 +375,27 @@ function isFrameworkRepo(repo) {
   return fw !== null && fw.toLowerCase() === repo.toLowerCase();
 }
 
+/** Exits 1 when GitHub's head `headRefOid` is not the commit `expect` (--expect-head, #163).
+ * @param {unknown} headRefOid @param {string | number} num @param {string} expect */
+function refuseOtherHead(headRefOid, num, expect) {
+  const shown = typeof headRefOid === "string" ? headRefOid.trim().toLowerCase() : "";
+  const want = expect.trim().toLowerCase();
+  if (want === shown) return;
+  refuseOnStops({
+    stops: [`The merge expects head commit ${want || "(none given)"}, but GitHub shows ${shown || "no readable head"} for PR #${num}, so nothing is merged.`], // prettier-ignore
+    flags: [],
+  });
+}
+
 /** The merge check of `pr merge` (prMergeDecision); exits 1 on a deny, before any write call.
  * The develop → main pull request under pr-into-develop is move "merge-main", any other "merge".
- * @param {VerbRepos} repos @param {string | number} num @returns {{ sha: string, cited: string[] }} */
-function checkPrMerge(repos, num) {
+ * With `expect` (--expect-head, #163) GitHub's head must be that commit, compared as
+ * decideMerge reads a head (trimmed, lower case, whole sha), so the receipt is for it too.
+ * @param {VerbRepos} repos @param {string | number} num @param {string} [expect]
+ * @returns {{ sha: string, cited: string[] }} */
+function checkPrMerge(repos, num, expect) {
   const pr = ghNode(["pr", "view", String(num), "-R", repos.code, "--json", "title,body,baseRefName,headRefOid,comments"]); // prettier-ignore
+  if (expect !== undefined) refuseOtherHead(pr.headRefOid, num, expect);
   const framework = isFrameworkRepo(repos.code);
   const nums = prCitedIssues(pr.title ?? "", pr.body ?? "", framework ? "hash" : repos.form);
   const ways = framework ? null : stopWays(waysHere());
@@ -440,7 +456,9 @@ export function cmdPrMerge(num, flags) {
   const method = str(flags.method) ?? cfgOf().mergeMethod ?? "squash";
   if (!["squash", "merge", "rebase"].includes(method))
     throw new Error("--method must be squash|merge|rebase");
-  const { sha, cited } = checkPrMerge(repos, num);
+  const expect = flags["expect-head"];
+  if (expect === true) throw new Error("--expect-head needs a commit sha");
+  const { sha, cited } = checkPrMerge(repos, num, str(expect));
   if (flags["when-green"]) {
     const blockers = prGreenGate(repo, num);
     if (blockers.length) {

@@ -44,12 +44,12 @@ function installStub(payload, code = 0) {
 /** Fake gh (the comment exits `commentCode`) and a tasks op that must never be called.
  * @param {number} [commentCode] */
 function fakes(commentCode = 0) {
-  /** @type {{ args: string[], cwd: string, input?: string }[]} */
+  /** @type {{ args: string[], cwd: string, input?: string, timeoutMs?: number }[]} */
   const gh = [];
   /** @type {unknown[]} */
   const flow = [];
   const deps = {
-    /** @param {string[]} args @param {{ cwd: string, input?: string }} opts */
+    /** @param {string[]} args @param {{ cwd: string, input?: string, timeoutMs?: number }} opts */
     gh: (args, opts) => {
       gh.push({ args, ...opts });
       if (args[1] === "view")
@@ -180,4 +180,41 @@ test("runPrReview: findings is the complete review text, uncut; empty when the r
   assert.equal(degraded.findings, "");
   const refused = await runPrReview({ cwd: WORKTREE }, () => undefined, fakes().deps);
   assert.equal(refused.findings, "");
+});
+
+test("runPrReview: pinned to another head than the pull request's, nothing runs and the head read comes back as moved (#163)", async () => {
+  installStub({ status: "completed", rawOutput: P2_PROSE });
+  const f = fakes();
+  const pinned = "e".repeat(40);
+  const out = await runPrReview({ issue: 159, cwd: WORKTREE, head: pinned }, () => undefined, f.deps); // prettier-ignore
+  assert.equal(out.moved, HEAD);
+  assert.equal(out.posted, false);
+  assert.match(out.text, new RegExp(`not the pinned commit ${pinned}`));
+  assert.deepEqual(
+    f.gh.map((c) => c.args[1]),
+    ["view"],
+    "no comment posted",
+  );
+  assert.equal(existsSync(RAN), false, "nothing spawned");
+  const same = await runPrReview({ issue: 159, cwd: WORKTREE, head: HEAD.toUpperCase() }, () => undefined, fakes().deps); // prettier-ignore
+  assert.deepEqual([same.posted, same.verdict, same.moved], [true, "pass", undefined]);
+});
+
+test("runPrReview: headReadMs is the time limit of the head read; without it the read has none of its own (#163)", async () => {
+  installStub({ status: "completed", rawOutput: P2_PROSE });
+  const f = fakes();
+  await runPrReview({ issue: 159, cwd: WORKTREE, head: "e".repeat(40), headReadMs: () => 42_000 }, () => undefined, f.deps); // prettier-ignore
+  assert.equal(f.gh[0]?.timeoutMs, 42_000);
+  const g = fakes();
+  await runPrReview({ issue: 159, cwd: WORKTREE, head: "e".repeat(40) }, () => undefined, g.deps); // prettier-ignore
+  assert.equal(g.gh[0]?.timeoutMs, undefined);
+});
+
+test('runPrReview: the wait out of time when the head read comes reads nothing, runs nothing and answers moved "" (#163)', async () => {
+  installStub({ status: "completed", rawOutput: P2_PROSE });
+  const f = fakes();
+  const out = await runPrReview({ issue: 159, cwd: WORKTREE, head: HEAD, headReadMs: () => 0 }, () => undefined, f.deps); // prettier-ignore
+  assert.deepEqual([out.moved, out.posted, f.gh], ["", false, []]);
+  assert.match(out.text, /ran out before the pull request's head was read/);
+  assert.equal(existsSync(RAN), false, "nothing spawned");
 });

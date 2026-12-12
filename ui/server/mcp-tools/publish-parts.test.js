@@ -2,8 +2,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { formatReviewReceipt } from "../../lib/merge-decision.js";
-import { pushArgs, TEXT_CAP } from "./publish-parts.js";
-import { BRANCH, HEAD, OLD, ctxOf, fail, ok, parts, prRow } from "./publish-parts.fixture.js";
+import { runChain } from "../features/tasks/publish-chain.js";
+import { io } from "./publish-parts.io.js";
+import { headLeft } from "./publish-parts.pr.js";
+import { prReviewStart } from "./codex-tool.pr-review.js";
+import { HEAD_POLL_MS, HEAD_WAIT_MS, RUN_TIMEOUT_MS, defaultRun, makeParts, pushArgs, TEXT_CAP } from "./publish-parts.js"; // prettier-ignore
+import { BRANCH, HEAD, OLD, ctxOf, fail, fakeClock, fakeRun, never, ok, parts, prRow } from "./publish-parts.fixture.js"; // prettier-ignore
 
 /** @typedef {import("./publish-parts.js").PublishCtx} PublishCtx */
 
@@ -80,6 +84,8 @@ test("review: done only with a passing receipt for the current head", async () =
   assert.deepEqual(ctx.reviewed, { head: HEAD, verdict: "pass" });
   assert.equal(await parts([["gh pr view 7", view([receipt(OLD)])]]).p.review.done(ctxOf({ pr: 7 })), false); // prettier-ignore
   assert.equal(await parts([["gh pr view 7", view([receipt(HEAD, 1)])]]).p.review.done(ctxOf({ pr: 7 })), false); // prettier-ignore
+  const stale = ok(JSON.stringify({ headRefOid: OLD, comments: [{ body: receipt(OLD) }] }));
+  assert.equal(await parts([["gh pr view 7", stale]]).p.review.done(ctxOf({ pr: 7, head: HEAD })), false, "a pass on a head the chain does not hold is not done (#163)"); // prettier-ignore
 });
 
 test("review: verdict fix is repair with the review's text; pass is ok with the reviewed head", async () => {
@@ -89,6 +95,9 @@ test("review: verdict fix is repair with the review's text; pass is ok with the 
   const review = async (input, send) => (seen.push(input, typeof send), { ...base, verdict: "fix", receipt: "P1: login bypass" }); // prettier-ignore
   assert.deepEqual(await parts([], { review }).p.review.run(ctxOf()), { repair: true, text: "P1: login bypass" }); // prettier-ignore
   assert.deepEqual(seen, [{ issue: "159", cwd: "/p-159" }, "function"]);
+  seen.length = 0;
+  await parts([], { review }).p.review.run(ctxOf({ head: HEAD }));
+  assert.deepEqual(seen[0], { issue: "159", cwd: "/p-159", head: HEAD }, "pinned to the chain's head (#163)"); // prettier-ignore
   const pass = async () => ({ ...base, verdict: "pass", receipt: "" });
   assert.deepEqual(await parts([], { review: pass }).p.review.run(ctxOf()), { ok: true, facts: { reviewed: { head: HEAD, verdict: "pass" } } }); // prettier-ignore
 });
@@ -116,7 +125,7 @@ test("merge: after a pass at the head it runs issuekit pr merge --when-green; a 
   const ctx = ctxOf({ pr: 7, head: HEAD, reviewed: { head: HEAD, verdict: "pass" } });
   const good = parts([["issuekit pr merge", ok("merged ✓ PR #7")]]);
   assert.deepEqual(await good.p.merge.run(ctx), { ok: true });
-  assert.deepEqual(good.f.calls, ["issuekit pr merge 7 --when-green @/p-159"]);
+  assert.deepEqual(good.f.calls, [`issuekit pr merge 7 --when-green --expect-head ${HEAD} @/p-159`]); // prettier-ignore
   const red = await parts([["issuekit pr merge", fail("not green ✗ PR #7 — NOT merged:\n  ci: FAILURE")]]).p.merge.run(ctx); // prettier-ignore
   assert.deepEqual(red, { blocked: "merge-refused", text: "not green ✗ PR #7 — NOT merged:\n  ci: FAILURE" }); // prettier-ignore
 });
@@ -124,4 +133,174 @@ test("merge: after a pass at the head it runs issuekit pr merge --when-green; a 
 test("merge: done only when the pull request is merged", async () => {
   assert.equal(await parts([["gh pr view 7", ok('{"state":"MERGED"}')]]).p.merge.done(ctxOf({ pr: 7 })), true); // prettier-ignore
   assert.equal(await parts([["gh pr view 7", ok('{"state":"OPEN"}')]]).p.merge.done(ctxOf({ pr: 7 })), false); // prettier-ignore
+});
+
+// #163: publish waits for its pushed commit (the tree's head) and reviews and merges only that one.
+const VIEW = "gh pr view 7 --json headRefOid,comments";
+/** The pull-request, review and merge parts as one chain over `rules`, with a fake clock and a
+ * review stub that passes the commit it is pinned to (else the head GitHub shows now: HEAD). Each
+ * gh read takes `cost` ms of the clock, cut by its time limit (then it fails, stopped).
+ * @param {[string, import("./publish-parts.js").RunOut | import("./publish-parts.js").RunOut[]][]} rules
+ * @param {unknown} [review] @param {number} [cost] */
+function headChain(rules, review, cost = 0) {
+  const t = fakeClock();
+  const f = fakeRun(rules);
+  /** @type {import("./publish-parts.js").Run} */
+  const run = async (cmd, args, opts) => {
+    const out = await f.run(cmd, args, opts);
+    if (cmd !== "gh") return out;
+    const spent = Math.min(cost, opts.timeoutMs ?? RUN_TIMEOUT_MS);
+    t.c.t += spent;
+    return spent < cost ? { ...fail("stopped by SIGTERM"), timedOut: true } : out;
+  };
+  /** @type {unknown[]} */ const reviewed = [];
+  /** @param {{ head?: string, headReadMs?: () => number }} input */
+  const pass = async (input) => (reviewed.push({ ...input, ...(input.headReadMs ? { headReadMs: input.headReadMs() } : {}) }), { posted: true, verdict: "pass", counts: null, head: input.head ?? HEAD, pr: 7, issue: "159", text: "posted", receipt: "" }); // prettier-ignore
+  const made = makeParts(/** @type {import("./publish-parts.js").PartDeps} */ (/** @type {unknown} */ ({ run, review: review ?? pass, waitForRun: never, now: t.now, sleep: t.sleep }))); // prettier-ignore
+  const chain = /** @type {import("../features/tasks/publish-chain.js").ChainPart[]} */ ([made["pull-request"], made.review, made.merge]); // prettier-ignore
+  const ctx = /** @type {Record<string, unknown>} */ (
+    /** @type {unknown} */ (ctxOf({ treeHead: HEAD }))
+  );
+  return { t, f, reviewed, run: () => runChain(chain, ctx) };
+}
+
+test("pull-request: the old head shown after the push is waited on; one review of the pushed commit, merged in the same call (#163)", async () => {
+  const h = headChain([
+    ["gh pr list --head", [prRow("OPEN", OLD), prRow("OPEN", OLD), prRow("OPEN", HEAD)]],
+    [VIEW, ok(JSON.stringify({ headRefOid: HEAD, comments: [] }))],
+    ["gh pr view 7 --json state", ok('{"state":"OPEN"}')],
+    ["issuekit pr merge 7", ok("merged ✓ PR #7")],
+  ]);
+  const res = await h.run();
+  assert.equal(res.failed, null, JSON.stringify(res.failed));
+  assert.deepEqual(h.reviewed, [{ issue: "159", cwd: "/p-159", head: HEAD, headReadMs: HEAD_WAIT_MS - HEAD_POLL_MS }]); // prettier-ignore
+  assert.ok(h.f.calls.includes(`issuekit pr merge 7 --when-green --expect-head ${HEAD} @/p-159`));
+  assert.deepEqual(h.t.c.sleeps, [HEAD_POLL_MS]);
+  assert.equal(h.f.calls.filter((c) => c.startsWith("issuekit pr 159")).length, 0, "an open pull request is not opened again"); // prettier-ignore
+});
+
+test("pull-request: the old head past the wait is pr-head-time-limit naming both commits; nothing reviewed or merged (#163)", async () => {
+  const h = headChain([["gh pr list --head", prRow("OPEN", OLD)]], never);
+  const start = h.t.now();
+  const res = await h.run();
+  assert.equal(res.failed?.code, "pr-head-time-limit");
+  assert.match(res.failed?.text ?? "", new RegExp(`still shows commit ${OLD.slice(0, 12)} .*pushed commit ${HEAD.slice(0, 12)}`)); // prettier-ignore
+  assert.match(res.failed?.text ?? "", /may call publish again/);
+  assert.equal(h.t.now() - start, HEAD_WAIT_MS);
+  assert.equal(h.f.calls.filter((c) => c.startsWith("issuekit")).length, 0);
+});
+
+test("pull-request: a slow read gets only the time left, and the wait ends at the deadline (#163)", async () => {
+  const t = fakeClock();
+  const start = t.now();
+  /** @type {number[]} */ const lefts = [];
+  const f = fakeRun([["gh pr list --head", prRow("OPEN", OLD)]]);
+  /** @type {import("./publish-parts.js").Run} */
+  const run = async (cmd, args, opts) => {
+    lefts.push(start + HEAD_WAIT_MS - t.now());
+    const first = lefts.length === 1;
+    t.c.t += first ? 50_000 : (opts.timeoutMs ?? 1e9); // the second read hangs until its limit stops it
+    return first ? f.run(cmd, args, opts) : { ...fail("stopped by SIGTERM"), timedOut: true };
+  };
+  const made = makeParts(/** @type {import("./publish-parts.js").PartDeps} */ ({ run, now: t.now, sleep: t.sleep })); // prettier-ignore
+  const r = await made["pull-request"]?.run(
+    /** @type {any} */ (ctxOf({ treeHead: HEAD, prState: "OPEN" })),
+  );
+  assert.equal(r && "blocked" in r ? r.blocked : r, "pr-head-time-limit");
+  assert.deepEqual(f.limits, [HEAD_WAIT_MS]);
+  assert.deepEqual(lefts, [HEAD_WAIT_MS, HEAD_WAIT_MS - 50_000 - HEAD_POLL_MS]);
+  assert.equal(t.now() - start, HEAD_WAIT_MS, "ended at the deadline");
+});
+
+test("review: a head moved at the review's start is waited on, then reviewed again; past the deadline pr-head-time-limit (#163)", async () => {
+  /** @type {unknown[]} */ const seen = [];
+  /** @param {{ head?: string }} input */
+  const review = async (input) => (seen.push(input), seen.length === 1 ? { posted: false, verdict: null, counts: null, head: "", pr: 0, issue: "159", text: "moved", receipt: "", moved: OLD } : { posted: true, verdict: "pass", counts: null, head: HEAD, pr: 7, issue: "159", text: "posted", receipt: "" }); // prettier-ignore
+  const t = fakeClock();
+  const ok1 = parts([["gh pr list --head", prRow("OPEN", HEAD)]], { review, now: t.now, sleep: t.sleep }); // prettier-ignore
+  assert.deepEqual(await ok1.p.review.run(ctxOf({ pr: 7, head: HEAD })), { ok: true, facts: { reviewed: { head: HEAD, verdict: "pass" } } }); // prettier-ignore
+  assert.equal(seen.length, 2);
+  assert.deepEqual(t.c.sleeps, [HEAD_POLL_MS]);
+  const stale = async () => ({ posted: false, verdict: null, counts: null, head: "", pr: 0, issue: "159", text: "moved", receipt: "", moved: OLD }); // prettier-ignore
+  const t2 = fakeClock();
+  const late = parts([["gh pr list --head", prRow("OPEN", OLD)]], { review: stale, now: t2.now, sleep: t2.sleep }); // prettier-ignore
+  const r = await late.p.review.run(ctxOf({ pr: 7, head: HEAD, headDeadline: t2.now() + 12_000 }));
+  assert.equal(r.blocked, "pr-head-time-limit", "the call's one deadline, not a new 2 minutes");
+  assert.equal(t2.now(), 1_000_000 + 12_000);
+});
+
+test("pull-request → review: one deadline from the first head read after the push, each read given only the time left (#163)", async () => {
+  const h = headChain([
+    ["gh pr list --head", [prRow("OPEN", OLD), prRow("OPEN", HEAD)]],
+    [VIEW, ok(JSON.stringify({ headRefOid: HEAD, comments: [] }))],
+    ["gh pr view 7 --json state", ok('{"state":"OPEN"}')],
+    ["issuekit pr merge 7", ok("merged ✓ PR #7")],
+  ], undefined, 20_000); // prettier-ignore
+  const res = await h.run();
+  assert.equal(res.failed, null, JSON.stringify(res.failed));
+  const reads = h.f.calls.map((c, i) => [c, h.f.limits[i]]).filter(([c]) => /^gh pr (list|view 7 --json headRefOid)/.test(String(c))); // prettier-ignore
+  assert.deepEqual(reads.map(([, l]) => l), [HEAD_WAIT_MS, HEAD_WAIT_MS - 20_000, HEAD_WAIT_MS - 40_000], "done check, wait read, review's done check"); // prettier-ignore
+  assert.deepEqual(h.reviewed, [{ issue: "159", cwd: "/p-159", head: HEAD, headReadMs: HEAD_WAIT_MS - 60_000 }]); // prettier-ignore
+  const slow = headChain([["gh pr list --head", prRow("OPEN", OLD)], ["issuekit pr 159", ok()]], never, 150_000); // prettier-ignore
+  const start = slow.t.now();
+  assert.equal((await slow.run()).failed?.code, "pr-head-time-limit");
+  assert.equal(
+    slow.t.now() - start,
+    HEAD_WAIT_MS,
+    "a slow done check is inside the one wait, not before it",
+  );
+});
+
+test("head wait: a fractional clock gives every read and sleep a positive whole limit; under 1 ms left is pr-head-time-limit with no read (#163)", async () => {
+  const t = fakeClock();
+  t.c.t += 0.37;
+  const f = fakeRun([["gh pr list --head", [prRow("OPEN", OLD), prRow("OPEN", OLD), prRow("OPEN", HEAD)]]]); // prettier-ignore
+  /** @type {import("./publish-parts.js").Run} */
+  const run = async (cmd, args, opts) => ((t.c.t += 1234.56), f.run(cmd, args, opts));
+  const made = makeParts(/** @type {import("./publish-parts.js").PartDeps} */ ({ run, now: t.now, sleep: t.sleep })); // prettier-ignore
+  const r = await made["pull-request"]?.run(/** @type {any} */ (ctxOf({ treeHead: HEAD, prState: "OPEN" }))); // prettier-ignore
+  assert.ok(r && "ok" in r, JSON.stringify(r));
+  const given = [...f.limits, ...t.c.sleeps];
+  assert.equal(given.length, 5);
+  assert.ok(given.every((ms) => Number.isInteger(ms) && Number(ms) > 0), `limits ${given.join(", ")}`); // prettier-ignore
+  const late = parts([["gh pr list --head", prRow("OPEN", HEAD)]], { now: t.now, sleep: t.sleep });
+  const r2 = await late.p["pull-request"].run(ctxOf({ treeHead: HEAD, prState: "OPEN", headDeadline: t.now() + 0.6 })); // prettier-ignore
+  assert.equal(r2.blocked, "pr-head-time-limit");
+  assert.deepEqual(late.f.calls, [], "no read under 1 ms");
+});
+
+test("defaultRun: the real runner takes the head-read limit the default clock gives (#163)", async () => {
+  const x = io(defaultRun);
+  const ctx = ctxOf({ treeHead: HEAD });
+  headLeft(x, ctx);
+  const out = await defaultRun("true", [], { cwd: process.cwd(), timeoutMs: headLeft(x, ctx) });
+  assert.equal(out.code, 0, out.stderr);
+});
+
+test("review: the readiness checks before the head read run past the deadline → no head read, no review, pr-head-time-limit (#163)", async () => {
+  const t = fakeClock();
+  /** @type {string[][]} */ const ghCalls = [];
+  let ran = 0;
+  /** @type {import("./codex-tool.pr-review.js").PrGh} */
+  const gh = (args) => (ghCalls.push(args), ok(JSON.stringify({ number: 7, headRefOid: HEAD, baseRefOid: OLD }))); // prettier-ignore
+  /** @param {{ issue?: string | number, head?: string, headReadMs?: () => number }} input */
+  const review = async (input) => {
+    t.c.t += 30_000; // Codex's readiness probe, before the head read
+    const s = prReviewStart("pr-review", input, gh, "/p-159");
+    if (s && typeof s === "object" && "moved" in s) return { posted: false, verdict: null, counts: null, head: "", pr: 0, issue: "159", text: s.text, receipt: "", moved: s.moved }; // prettier-ignore
+    ran += 1;
+    return { posted: true, verdict: "pass", counts: null, head: HEAD, pr: 7, issue: "159", text: "posted", receipt: "" }; // prettier-ignore
+  };
+  const x = parts([], { review, now: t.now, sleep: t.sleep });
+  const r = await x.p.review.run(ctxOf({ treeHead: HEAD, pr: 7, head: HEAD, headDeadline: t.now() + 10_000 })); // prettier-ignore
+  assert.equal(r.blocked, "pr-head-time-limit");
+  assert.deepEqual([ghCalls, ran, x.f.calls], [[], 0, []]);
+});
+
+test("io: the default clock is monotonic, not the wall clock (#163)", (t) => {
+  t.mock.method(Date, "now", () => 0);
+  const x = io(async () => ok());
+  const a = x.now();
+  assert.ok(a > 0, "a wall clock set to 0 does not move the wait's clock");
+  assert.ok(x.now() >= a);
 });

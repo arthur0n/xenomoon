@@ -53,6 +53,20 @@ export const ctxOf = (extra = {}) => ({
 export const prRow = (state, head = HEAD, number = 7) => ok(JSON.stringify([{ number, headRefOid: head, state }])); // prettier-ignore
 export const never = async () => assert.fail("must not be called");
 
+/** A clock that moves only when told: `sleep` moves it by its time and records it (#163). */
+export function fakeClock() {
+  const c = { t: 1_000_000, sleeps: /** @type {number[]} */ ([]) };
+  return {
+    c,
+    now: () => c.t,
+    /** @param {number} ms */
+    sleep: async (ms) => {
+      c.sleeps.push(ms);
+      c.t += ms;
+    },
+  };
+}
+
 /** The parts over a fake runner; a part's result is read loosely.
  * @param {[string, RunOut | RunOut[]][]} rules @param {Record<string, unknown>} [deps] */
 export const parts = (rules, deps = {}) => {

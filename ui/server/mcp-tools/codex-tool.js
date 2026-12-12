@@ -482,8 +482,9 @@ const CODEX_SCHEMA = {
     ),
 };
 
-/** An early stop: the text for the caller and, for a design attack, why nothing was saved.
- * @typedef {{ text: string, reason: string }} EarlyStop */
+/** An early stop: the text for the caller and, for a design attack, why nothing was saved;
+ * `moved`: a pinned pr-review found another head (#163).
+ * @typedef {{ text: string, reason: string, moved?: string }} EarlyStop */
 
 /** @param {unknown} err @returns {string} */
 const errText = (err) => (err instanceof Error ? err.message : String(err));
@@ -507,7 +508,7 @@ function failedRun(err) {
  * EarlyStop, so the handler appends the design attack's "NOT saved" line to each. Posts and moves
  * nothing: the pr-review's receipt is its callers' step.
  * @param {string} kind
- * @param {{ base?: string, scope?: string, focus?: string, effort?: string, design?: string, only?: string, cwd?: string, issue?: string | number }} input
+ * @param {{ base?: string, scope?: string, focus?: string, effort?: string, design?: string, only?: string, cwd?: string, issue?: string | number, head?: string, headReadMs?: () => number }} input
  * @param {import("./design-attack.js").AttackPin | null} pin @param {Send} send
  * @param {PR.PrGh} gh the pr-review's gh runner (the head pin)
  * @returns {Promise<RunDone | EarlyStop>}
@@ -519,8 +520,9 @@ async function runPinned(kind, input, pin, send, gh) {
   const { mode, capMs, verb } = runPlan(kind, input);
   const tree = resolveTree(input);
   if ("error" in tree) return { text: tree.error, reason: "the folder to review is wrong" };
-  const pr = PR.prReviewStart(kind, input, gh, tree.dir);
-  if (typeof pr === "string") return { text: pr, reason: "the pull request cannot be read" };
+  const start = PR.prReviewBegin(kind, input, gh, tree.dir);
+  if ("stop" in start) return start.stop;
+  const pr = start.pin;
   const runId = `codex-${Date.now()}`;
   const ctx = contextOf(mode, input, pin, pr);
   relay(send, "start", `${mode}${input.base ? ` vs ${input.base}` : ""}`, runId);
@@ -593,12 +595,15 @@ async function runReview(kind, input, pin, send, deps) {
  * posted on the PR, and the outcome returned. Moves nothing: the board move is the caller's.
  * `findings` is the run's complete review text (Codex's prose, never cut to a skeleton like the
  * receipt), for the owner's wait card (#164); "" when the run was not judged.
- * @param {{ issue?: string | number, cwd?: string }} input @param {Send} send
+ * `head` pins the review (#163): another head at its start runs nothing and returns `moved`;
+ * `headReadMs` gives the time left of the Publish call's wait, asked right before that head read;
+ * out of time it reads nothing and runs nothing (`moved` "").
+ * @param {{ issue?: string | number, cwd?: string, head?: string, headReadMs?: () => number }} input @param {Send} send
  * @param {{ gh?: PR.PrGh }} [deps] gh runner (default: real)
  * @returns {Promise<PR.PrOutcome & { receipt: string, findings: string }>} */
 export async function runPrReview(input, send, deps = {}) {
   const gh = deps.gh ?? PR.defaultGh;
-  const pick = { issue: input.issue, cwd: input.cwd };
+  const pick = { issue: input.issue, cwd: input.cwd, head: input.head, headReadMs: input.headReadMs }; // prettier-ignore
   const refused = PR.prRefusal("pr-review", pick);
   const r = refused
     ? { text: refused }
@@ -606,7 +611,8 @@ export async function runPrReview(input, send, deps = {}) {
   if (!("lines" in r) || !r.pr) {
     const text = "text" in r ? r.text : "";
     const at = { head: "", pr: 0, issue: String(input.issue ?? "") };
-    return { posted: false, verdict: null, counts: null, ...at, text, receipt: text, findings: "" };
+    const moved = "moved" in r ? { moved: r.moved } : {};
+    return { posted: false, verdict: null, counts: null, ...at, text, receipt: text, findings: "", ...moved }; // prettier-ignore
   }
   const out = PR.prReviewReceipt(r.pr, r.code, r.prose, gh);
   const receipt = [...r.lines, out.text].filter(Boolean).join("\n");

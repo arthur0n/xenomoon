@@ -37,9 +37,9 @@ chmodSync(path.join(BIN, "gh"), 0o755);
 const receipt = (sha, p1 = 0) => ({
   body: formatReviewReceipt({ sha, verdict: p1 ? "fix" : "pass", counts: { p0: 0, p1, p2: 1, p3: 0 } }), // prettier-ignore
 });
-/** The PR the fake gh answers. @param {{ body: string }[]} comments @param {string} [base] */
-const pr = (comments, base = "main") =>
-  JSON.stringify({ title: "Add thing (#5)", body: "Refs #5", baseRefName: base, headRefOid: HEAD, comments }); // prettier-ignore
+/** The PR the fake gh answers. @param {{ body: string }[]} comments @param {string} [base] @param {string} [head] */
+const pr = (comments, base = "main", head = HEAD) =>
+  JSON.stringify({ title: "Add thing (#5)", body: "Refs #5", baseRefName: base, headRefOid: head, comments }); // prettier-ignore
 
 /** A project with this way of working. @param {string} name @param {object} waysOfWorking */
 function project(name, waysOfWorking) {
@@ -53,11 +53,11 @@ const MAIN = project("main", { way: "pr-into-main", main: "main", goLive: "none"
 const DEV = project("dev", { way: "pr-into-develop", main: "main", develop: "develop", goLive: "none" }); // prettier-ignore
 
 /** Run `issuekit pr merge 7` in `cwd`; its exit code, output and the gh argv it logged.
- * @param {string} cwd @param {{ pr: string, body: string, repo?: string }} fake */
-function merge(cwd, fake) {
+ * @param {string} cwd @param {{ pr: string, body: string, repo?: string }} fake @param {string[]} [extra] */
+function merge(cwd, fake, extra = []) {
   rmSync(LOG, { force: true });
   const env = { ...process.env, PATH: `${BIN}${path.delimiter}${process.env.PATH}`, XENOMOON_GH_IDENTITY: "acme-bot", IK_PR: fake.pr, IK_BODY: fake.body }; // prettier-ignore
-  const r = spawnSync(process.execPath, [CLI, "pr", "merge", "7", "--repo", fake.repo ?? REPO], { cwd, env, encoding: "utf8" }); // prettier-ignore
+  const r = spawnSync(process.execPath, [CLI, "pr", "merge", "7", "--repo", fake.repo ?? REPO, ...extra], { cwd, env, encoding: "utf8" }); // prettier-ignore
   return { status: r.status, out: r.stdout, err: r.stderr, gh: existsSync(LOG) ? readFileSync(LOG, "utf8") : "" }; // prettier-ignore
 }
 /** A refusal: exit 1, the STOP naming `reason`, and no merge sent. @param {ReturnType<typeof merge>} r @param {RegExp} reason */
@@ -96,6 +96,22 @@ test("pr merge, the develop → main pull request under pr-into-develop is move 
   // A feature pull request into develop is a plain merge: merged is enough.
   const feature = merge(DEV, { pr: pr([receipt(HEAD)], "develop"), body: "How far: merged" });
   assert.equal(feature.status, 0, feature.err);
+});
+
+test("pr merge --expect-head: the head moved after the review (GitHub shows another commit with its own pass) → refused, nothing merged", () => {
+  const r = merge(MAIN, { pr: pr([receipt(OLD), receipt(HEAD)]), body: "How far: merged" }, ["--expect-head", OLD]); // prettier-ignore
+  refused(r, new RegExp(`expects head commit ${OLD}, but GitHub shows ${HEAD} for PR #7`));
+});
+
+test("pr merge --expect-head: the expected commit is the head with its passing receipt → merged pinned to that commit", () => {
+  const r = merge(MAIN, { pr: pr([receipt(HEAD)]), body: "How far: merged" }, ["--expect-head", HEAD.toUpperCase()]); // prettier-ignore
+  assert.equal(r.status, 0, r.err);
+  assert.match(r.gh, new RegExp(`^pr merge 7 -R acme-co/acme-api --squash --delete-branch --match-head-commit ${HEAD}$`, "m")); // prettier-ignore
+});
+
+test("pr merge --expect-head: the passing receipt is for another commit than the expected head → refused; a short sha is not the head", () => {
+  refused(merge(MAIN, { pr: pr([receipt(OLD)]), body: "How far: merged" }, ["--expect-head", HEAD]), /for another commit, not the PR's head aaaaaaaaaaaa/); // prettier-ignore
+  refused(merge(MAIN, { pr: pr([receipt(HEAD)]), body: "How far: merged" }, ["--expect-head", HEAD.slice(0, 12)]), /expects head commit aaaaaaaaaaaa, but GitHub shows/); // prettier-ignore
 });
 
 const FW = frameworkRepo(FRAMEWORK_DIR);

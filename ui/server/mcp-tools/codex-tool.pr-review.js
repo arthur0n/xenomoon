@@ -14,7 +14,7 @@ import { auditPrompt } from "./codex-prompts.js";
 
 /** @typedef {(obj: import("../../lib/types.js").OutMsg) => void} Send */
 /** @typedef {{ code: number, stdout: string, stderr: string }} GhOut */
-/** One `gh` call, without a shell. @typedef {(args: string[], opts: { cwd: string, input?: string }) => GhOut} PrGh */
+/** One `gh` call, without a shell. @typedef {(args: string[], opts: { cwd: string, input?: string, timeoutMs?: number }) => GhOut} PrGh */
 /** The tasks op that sends the issue back to Fix; returns the tool's text.
  * @typedef {(op: { op: "flow", issue: string, to: "fix" }) => Promise<string>} PrFlow */
 /** @typedef {{ gh: PrGh, flow: PrFlow }} PrDeps */
@@ -36,14 +36,15 @@ const NOTHING_RUN = "Nothing was run.";
 const SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const GH_TIMEOUT_MS = 60_000;
 
-/** The real `gh`: no shell, a time limit, the process env (the project's GitHub identity).
+/** The real `gh`: no shell, a time limit (GH_TIMEOUT_MS, or the caller's shorter `timeoutMs`),
+ * the process env (the project's GitHub identity).
  * @type {PrGh} */
 export function defaultGh(args, opts) {
   const r = spawnSync("gh", args, {
     cwd: opts.cwd,
     input: opts.input,
     encoding: "utf8",
-    timeout: GH_TIMEOUT_MS,
+    timeout: Math.min(opts.timeoutMs ?? GH_TIMEOUT_MS, GH_TIMEOUT_MS),
     env: process.env,
   });
   return {
@@ -88,15 +89,37 @@ function ghJson(r) {
   }
 }
 
+/** The pull request's head read at a pinned review's start is not the pinned one (#163): nothing
+ * runs. `moved` is the head read; "" when the caller's wait ran out before the read (nothing read).
+ * @typedef {{ moved: string, text: string }} PrMoved */
+
+/** The head read's time limit from the caller's wait, asked now: none of its own ({}), the time
+ * left, or null (under 1 ms left: out of time). @param {{ headReadMs?: () => number }} input
+ * @returns {{ timeoutMs?: number } | null} */
+function headReadLimit(input) {
+  const left = input.headReadMs?.();
+  if (left === undefined) return {};
+  return left < 1 ? null : { timeoutMs: left };
+}
+
 /** A pr-review reads the pull request of the tree's branch (`gh pr view` with no number, in
  * the tree) and its head and base commits now, before the run: the receipt holds this head.
- * Any other kind has no pin. @param {string} kind
- * @param {{ issue?: string | number }} input @param {PrGh} gh @param {string} cwd
- * @returns {PrPin | string | null} the pin, why the run cannot start, or null (not a pr-review) */
+ * With `input.head` (the caller's pin, #163) another head is PrMoved; `input.headReadMs` gives the
+ * whole milliseconds left of the caller's wait (#163), asked right before the read (after Codex's
+ * readiness checks): that read's time limit, and under 1 PrMoved with `moved` "" (out of time,
+ * nothing read). Any other kind has no pin.
+ * @param {string} kind
+ * @param {{ issue?: string | number, head?: string, headReadMs?: () => number }} input
+ * @param {PrGh} gh @param {string} cwd
+ * @returns {PrPin | PrMoved | string | null} the pin, a head not the pinned one, why the run
+ *   cannot start, or null (not a pr-review) */
 export function prReviewStart(kind, input, gh, cwd) {
   if (kind !== "pr-review") return null;
   const issue = /** @type {string} */ (canonicalIssue(input.issue));
-  const r = gh(["pr", "view", "--json", "number,headRefOid,baseRefOid"], { cwd });
+  const limit = headReadLimit(input);
+  if (!limit)
+    return { moved: "", text: `The wait for the pinned commit ran out before the pull request's head was read. ${NOTHING_RUN}` }; // prettier-ignore
+  const r = gh(["pr", "view", "--json", "number,headRefOid,baseRefOid"], { cwd, ...limit });
   const v = ghJson(r);
   const pr = Number.isSafeInteger(v.number) ? /** @type {number} */ (v.number) : 0;
   const head = typeof v.headRefOid === "string" ? v.headRefOid.toLowerCase() : "";
@@ -107,7 +130,25 @@ export function prReviewStart(kind, input, gh, cwd) {
       `commits (gh exit ${r.code}` +
       `${r.stderr.trim() ? `: ${r.stderr.trim().slice(0, 300)}` : ""}). ${NOTHING_RUN}`
     );
+  const pinned = input.head?.toLowerCase();
+  if (pinned && head !== pinned)
+    return {
+      moved: head,
+      text: `The head of pull request #${pr} is ${head}, not the pinned commit ${pinned}. ${NOTHING_RUN}`, // prettier-ignore
+    };
   return { pr, issue, head, base, cwd };
+}
+
+/** prReviewStart as the run reads it: the pin (null: not a pr-review), or the early stop with
+ * its reason (`moved` kept, #163).
+ * @param {string} kind @param {{ issue?: string | number, head?: string, headReadMs?: () => number }} input
+ * @param {PrGh} gh @param {string} cwd
+ * @returns {{ pin: PrPin | null } | { stop: { text: string, reason: string, moved?: string } }} */
+export function prReviewBegin(kind, input, gh, cwd) {
+  const pr = prReviewStart(kind, input, gh, cwd);
+  if (typeof pr === "string") return { stop: { text: pr, reason: "the pull request cannot be read" } }; // prettier-ignore
+  if (pr && "moved" in pr) return { stop: { ...pr, reason: "the pull request's head is not the pinned one" } }; // prettier-ignore
+  return { pin: pr };
 }
 
 /** The pr-review prompt: the audit rubric (ladder, output blocks, TOTAL line) restricted to the
@@ -128,8 +169,9 @@ export function prReviewPrompt(pin, ctx) {
 /** What one pr-review judged and posted. `verdict` and `counts` are null when the review could not
  * be judged (DEGRADED run, unreadable TOTAL); a judged review whose comment failed keeps them with
  * `posted` false, and a caller moves the board only on `posted`. `text` is the sentence about the
- * receipt, or why none was posted.
- * @typedef {{ posted: boolean, verdict: "pass" | "fix" | null, counts: { p0: number, p1: number, p2: number, p3: number } | null, head: string, pr: number, issue: string, text: string }} PrOutcome */
+ * receipt, or why none was posted. `moved`: the head read at the start of a pinned review that
+ * was not the pinned one (#163); nothing ran.
+ * @typedef {{ posted: boolean, verdict: "pass" | "fix" | null, counts: { p0: number, p1: number, p2: number, p3: number } | null, head: string, pr: number, issue: string, text: string, moved?: string }} PrOutcome */
 
 /** After the run: judge the review and post the receipt. Moves nothing: the move to Fix is
  * prReviewMove's, owned by the caller. A DEGRADED run or a review whose TOTAL line cannot be read

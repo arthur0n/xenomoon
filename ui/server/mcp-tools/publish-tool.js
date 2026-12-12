@@ -48,10 +48,13 @@ export const PUBLISH_DESCRIPTION =
 
 /** Refusals that can change by themselves (a wait or a read: time limits, no run yet, cancelled,
  * gh reads, another commit's deploy, the board's exit check, the pause), so they are re-run. */
-const RETRYABLE = new Set(["ci-time-limit", "ci-cancelled", "ci-wait-refused", "deploy-time-limit", "deploy-no-run", "deploy-cancelled", "deploy-gh-error", "deploy-unsettled", "deploy-other-commit", "exit-refused", "paused"]); // prettier-ignore
+const RETRYABLE = new Set(["pr-head-time-limit", "ci-time-limit", "ci-cancelled", "ci-wait-refused", "deploy-time-limit", "deploy-no-run", "deploy-cancelled", "deploy-gh-error", "deploy-unsettled", "deploy-other-commit", "exit-refused", "paused"]); // prettier-ignore
 const NOTHING_RUN = "Nothing was run.";
 const STOP_HERE =
   "Tell the owner this once, in these words. Do not retry, do not move the issue, do not open a card."; // prettier-ignore
+/** The waits the session itself may run again, without the owner's retry (#163), and its words. */
+const CALL_AGAIN = new Set(["pr-head-time-limit"]);
+const CALL_AGAIN_TEXT = "Call publish again when you are ready; the owner's retry is not needed.";
 
 /** @param {string} text */
 const ok = (text) => ({ content: [{ type: /** @type {const} */ ("text"), text }] });
@@ -186,7 +189,7 @@ function settle(d, issue, head, res, exit) {
   if (f) {
     const code = f.code ?? "blocked";
     const lost = block(d, issue, { head, code, text: f.text, part: f.part });
-    return `BLOCKED at ${f.part}: ${f.text}.${lost} ${STOP_HERE}\n${steps}`;
+    return `BLOCKED at ${f.part}: ${f.text}.${lost} ${CALL_AGAIN.has(code) ? CALL_AGAIN_TEXT : STOP_HERE}\n${steps}`; // prettier-ignore
   }
   const r = moveTo(d, issue, exit);
   if (r.error) {

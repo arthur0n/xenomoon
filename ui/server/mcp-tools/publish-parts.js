@@ -19,7 +19,7 @@ import {
 } from "./publish-parts.pr.js";
 
 export { RUN_TIMEOUT_MS, TEXT_CAP, defaultRun } from "./publish-parts.io.js";
-export { CI_WAIT_MS, pushArgs, reviewPassedAtHead } from "./publish-parts.pr.js";
+export { CI_WAIT_MS, HEAD_POLL_MS, HEAD_WAIT_MS, pushArgs, reviewPassedAtHead } from "./publish-parts.pr.js"; // prettier-ignore
 export { cleanupLeft } from "./publish-parts.after.js";
 
 /** @typedef {import("../features/tasks/publish-chain.js").ChainPart} ChainPart */
@@ -29,14 +29,16 @@ export { cleanupLeft } from "./publish-parts.after.js";
 /** @typedef {import("./publish-parts.io.js").PublishCtx} PublishCtx */
 /**
  * `ciWaitMs`: the CI wait's time limit (default CI_WAIT_MS); `waitForRun` and `ciLimits` are the
- * deploy check's wait on a run still going.
+ * deploy check's wait on a run still going; `now` and `sleep` the clock of the wait for the
+ * pushed commit (#163).
  * @typedef {{ run?: Run, review?: typeof runPrReview, ciWaitMs?: number,
+ *   now?: () => number, sleep?: (ms: number) => Promise<void>,
  *   waitForRun?: typeof realWaitForRun, ciLimits?: import("../cli/ci-run.js").WaitLimits,
  *   send?: import("./codex-tool.pr-review.js").Send }} PartDeps */
 
 /** The real parts by name. @param {PartDeps} [deps] @returns {Partial<Record<PartName, ChainPart>>} */
 export function makeParts(deps = {}) {
-  const x = io(deps.run ?? defaultRun);
+  const x = io(deps.run ?? defaultRun, { now: deps.now, sleep: deps.sleep });
   const review = deps.review ?? runPrReview;
   const send = deps.send ?? (() => {});
   const ciWaitMs = deps.ciWaitMs ?? CI_WAIT_MS;

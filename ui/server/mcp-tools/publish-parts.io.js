@@ -1,6 +1,7 @@
 // The shared pieces of the Publish parts (#159): the child-process runner, the readers over it,
 // the refusal texts and the typed part wrapper. Every part module builds on these.
 import { spawn } from "node:child_process";
+import { performance } from "node:perf_hooks";
 import { ISSUEKIT } from "../core/config.js";
 
 /** @typedef {import("../features/tasks/publish-chain.js").ChainPart} ChainPart */
@@ -14,14 +15,15 @@ import { ISSUEKIT } from "../core/config.js";
  * `mainDir` is the main code checkout, where every git / gh read and the main-checkout verbs
  * run; `treeHead` is the issue tree's head at the call (on push-to-main, what lands). `repo`
  * (owner/name) is for the deploy wait; it is read with gh when absent. Added by the parts: `pr`,
- * `head` (the pull request's head commit, lowercase) and `prState` by pull-request; `reviewed` by
+ * `head` (the pull request's head commit, lowercase; the pushed `treeHead`, #163) and `prState` by
+ * pull-request, with `headDeadline` (when the call's one wait for that head ends); `reviewed` by
  * review (a "pass", or an "accepted" the owner gave, #164), with `receipt` (the newest receipt of
  * the head); `mainPr` by pull-request-main (the develop → main one). `review` is the Publish
  * review the flow task keeps (passed in by the tool), or the one a "fix" run hands back (#164).
  * @typedef {{ issue: string | number, projectDir: string, mainDir: string, treeHead?: string,
  *   worktree: string, branch: string,
  *   ways: import("../../lib/ways-of-working.js").WaysOfWorking | null, howFar: unknown,
- *   repo?: string, pr?: number, head?: string, prState?: string,
+ *   repo?: string, pr?: number, head?: string, prState?: string, headDeadline?: number,
  *   reviewed?: { head: string, verdict: "pass" | "accepted" },
  *   receipt?: import("../../lib/merge-decision.js").ReviewReceipt,
  *   review?: import("../../lib/types.js").ReviewRecord, mainPr?: number }} PublishCtx */
@@ -84,22 +86,30 @@ export function parseJson(s) {
   }
 }
 
-/** The parts' readers and writers over one runner. @param {Run} run */
-export function io(run) {
+/** The clock and the sleep of the waits (#163); tests pass fakes. The real clock is monotonic
+ * (performance.now): a wall clock set back gives no time back to a deadline.
+ * @typedef {{ now?: () => number, sleep?: (ms: number) => Promise<void> }} Clock */
+/** @param {number} ms */
+const realSleep = (ms) => new Promise((r) => void setTimeout(r, ms));
+
+/** The parts' readers and writers over one runner. @param {Run} run @param {Clock} [clock] */
+export function io(run, clock = {}) {
   /** @param {string[]} args @param {string} cwd */
   const issuekit = (args, cwd) => run(process.execPath, [ISSUEKIT, ...args], { cwd });
-  /** gh's JSON answer, or null when gh failed or printed something else.
-   * @param {string[]} args @param {string} cwd @returns {Promise<unknown>} */
-  const ghJson = async (args, cwd) => {
-    const r = await run("gh", args, { cwd });
+  /** gh's JSON answer, or null when gh failed or printed something else. `timeoutMs`: the
+   * read's own limit (default RUN_TIMEOUT_MS).
+   * @param {string[]} args @param {string} cwd @param {number} [timeoutMs] @returns {Promise<unknown>} */
+  const ghJson = async (args, cwd, timeoutMs) => {
+    const r = await run("gh", args, timeoutMs === undefined ? { cwd } : { cwd, timeoutMs });
     return r.code === 0 ? parseJson(r.stdout) : null;
   };
   /** The open pull request from `head` (into `base` when given), else its merged one (gh lists the
    * newest first), or null.
-   * @param {string} head @param {string} cwd @param {string} [base] @returns {Promise<PrRow | null>} */
-  const prOf = async (head, cwd, base) => {
+   * @param {string} head @param {string} cwd @param {string} [base] @param {number} [timeoutMs]
+   * @returns {Promise<PrRow | null>} */
+  const prOf = async (head, cwd, base, timeoutMs) => {
     const args = ["pr", "list", "--head", head, ...(base ? ["--base", base] : []), "--state", "all", "--json", "number,headRefOid,state", "--limit", "20"]; // prettier-ignore
-    const rows = /** @type {GhPr[] | null} */ (await ghJson(args, cwd));
+    const rows = /** @type {GhPr[] | null} */ (await ghJson(args, cwd, timeoutMs));
     if (!Array.isArray(rows)) return null;
     const row = rows.find((p) => p?.state === "OPEN") ?? rows.find((p) => p?.state === "MERGED");
     if (!row || typeof row.number !== "number" || !Number.isSafeInteger(row.number)) return null;
@@ -109,8 +119,8 @@ export function io(run) {
       prState: String(row.state),
     };
   };
-  /** The issue branch's pull request. @param {PublishCtx} ctx */
-  const prOfBranch = (ctx) => prOf(ctx.branch, ctx.worktree);
+  /** The issue branch's pull request. @param {PublishCtx} ctx @param {number} [timeoutMs] */
+  const prOfBranch = (ctx, timeoutMs) => prOf(ctx.branch, ctx.worktree, undefined, timeoutMs);
   /** @param {string[]} args @param {string} cwd */
   const gitOut = async (args, cwd) => {
     const r = await run("git", args, { cwd });
@@ -129,7 +139,9 @@ export function io(run) {
     const r = await run("gh", ["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"], { cwd }); // prettier-ignore
     return r.code === 0 && r.stdout.trim() ? { repo: r.stdout.trim() } : { out: r };
   };
-  return { run, issuekit, ghJson, prOf, prOfBranch, gitOut, prMerged, repoOf };
+  const now = clock.now ?? (() => performance.now());
+  const sleep = clock.sleep ?? realSleep;
+  return { run, issuekit, ghJson, prOf, prOfBranch, gitOut, prMerged, repoOf, now, sleep };
 }
 
 /** @typedef {ReturnType<typeof io>} Io */

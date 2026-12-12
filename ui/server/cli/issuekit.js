@@ -249,7 +249,8 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
                                          in the worktree of its head branch; library indexes are
                                          generated again, other conflicts are listed (resolve,
                                          git add, run it again); commits the merge, pushes nothing
-  issuekit pr merge <PR#> [--method m] [--when-green]
+  issuekit pr merge <PR#> [--method m] [--when-green] [--expect-head sha]
+                                         --expect-head: GitHub's head and the passing review must be that commit
                                          merge (default squash) + delete head AT merge;
                                          --when-green gates first: OPEN + no conflicts +
                                          every check SUCCESS/NEUTRAL/SKIPPED, else exit 1

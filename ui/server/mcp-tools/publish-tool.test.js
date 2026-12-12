@@ -226,6 +226,17 @@ test("a recorded ci- wait that ran out is tried again without retry", async () =
   assert.ok(r.ran.includes("ci-wait"), r.ran.join(","));
 });
 
+test("the wait for the pushed commit ran out: the answer says call publish again, no owner retry; the next call runs (#163)", async () => {
+  const late = { blocked: "pr-head-time-limit", text: "GitHub still shows commit bbbbbbbbbbbb as the head of the pull request of fix/159, not the pushed commit aaaaaaaaaaaa, after the 120 s wait. Nothing was reviewed or merged; the session may call publish again" }; // prettier-ignore
+  const said = await rig({ fail: { "pull-request": late } }).call({ issue: 159 });
+  assert.match(said, /^BLOCKED at pull-request: GitHub still shows commit bbbbbbbbbbbb/);
+  assert.match(said, /Call publish again/);
+  assert.doesNotMatch(said, /Do not retry|Tell the owner/);
+  const r = rig();
+  assert.match(await r.call({ issue: 159 }), /^PUBLISHED/);
+  assert.ok(r.ran.includes("pull-request"), r.ran.join(","));
+});
+
 test("a How far that allows no step is refused, nothing written", async () => {
   const before = readFileSync(board, "utf8");
   const r = rig({ howFar: "none" });

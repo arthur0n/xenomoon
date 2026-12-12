@@ -9,6 +9,7 @@ import { clip, issueNum, parseJson, part, refused } from "./publish-parts.io.js"
 /** @typedef {import("./publish-parts.io.js").Io} Io */
 /** @typedef {import("./publish-parts.io.js").PublishCtx} PublishCtx */
 /** @typedef {import("./publish-parts.io.js").GhPr} GhPr */
+/** @typedef {import("./publish-parts.io.js").PrRow} PrRow */
 /** @typedef {import("../features/tasks/publish-chain.js").ChainPart} ChainPart */
 /** @typedef {import("../features/tasks/publish-chain.js").PartResult} PartResult */
 /** @typedef {typeof import("./codex-tool.js").runPrReview} RunPrReview */
@@ -16,6 +17,10 @@ import { clip, issueNum, parseJson, part, refused } from "./publish-parts.io.js"
 
 /** Milliseconds the CI wait watches a pull request's checks before it stops (the run's limit). */
 export const CI_WAIT_MS = 20 * 60_000;
+/** Milliseconds one publish call waits, in all, for GitHub to show its pushed commit (#163). */
+export const HEAD_WAIT_MS = 2 * 60_000;
+/** Milliseconds between two reads of the pull request's head during that wait. */
+export const HEAD_POLL_MS = 5_000;
 /** What gh prints when a pull request has no checks (gh 2.82.1, read from the binary's strings). */
 const NO_CHECKS = /no (?:required )?checks reported on the '/;
 
@@ -54,33 +59,105 @@ export function pushPart(x) {
   );
 }
 
-/** pull-request: done when the branch has an open (or merged) pull request; else
- * `issuekit pr <issue> --head <branch>`. Either way its number and head go into the ctx.
+/** The answer when the wait for the pushed commit ran out: a wait, so the session may call
+ * publish again (#163). @param {PublishCtx} ctx @param {string} target @param {string} last */
+const headTimeLimit = (ctx, target, last) =>
+  `${last ? `GitHub still shows commit ${last.slice(0, 12)} as the head of the pull request of ${ctx.branch}` : `No read of the pull request of ${ctx.branch} answered`}, not the pushed commit ${target.slice(0, 12)}, after the ${HEAD_WAIT_MS / 1000} s wait. Nothing was reviewed or merged; the session may call publish again`; // prettier-ignore
+
+/** The whole milliseconds left of the call's one wait for its pushed commit (#163):
+ * `ctx.headDeadline`, on the io's clock, set by the first head read after the push (the
+ * pull-request part's done check). Floored here, the one place, because the clock is fractional
+ * (performance.now) and Node's spawn refuses a fractional `timeout`; 0: the wait ran out.
+ * @param {Io} x @param {PublishCtx} ctx @returns {number} */
+export const headLeft = (x, ctx) =>
+  Math.max(0, Math.floor((ctx.headDeadline ??= x.now() + HEAD_WAIT_MS) - x.now()));
+/** A head read's time limit: none of its own without a pushed commit to wait for (undefined, the
+ * behaviour before #163), else the time left of that wait (0: it ran out).
+ * @param {Io} x @param {PublishCtx} ctx @returns {number | undefined} */
+const headReadMs = (x, ctx) => (ctx.treeHead ? headLeft(x, ctx) : undefined);
+
+/** Waits until the branch's pull request shows `target` as its head (#163): a read, then a sleep
+ * of HEAD_POLL_MS, in turn, all before the call's one deadline (headLeft), each read and sleep
+ * given only the time left. `seen`: a head the caller has just read, so the wait sleeps first. @param {Io} x @param {PublishCtx} ctx
+ * @param {string} target @param {string} [seen]
+ * @returns {Promise<{ pr: PrRow } | { blocked: string, text: string }>} */
+export async function waitForHead(x, ctx, target, seen = "") {
+  let last = seen;
+  let read = !seen;
+  for (let left = headLeft(x, ctx); left > 0; left = headLeft(x, ctx), read = !read) {
+    if (!read) {
+      await x.sleep(Math.min(HEAD_POLL_MS, left));
+      continue;
+    }
+    const pr = await x.prOfBranch(ctx, left);
+    if (pr?.head) last = pr.head;
+    if (pr?.head === target) return { pr };
+  }
+  return { blocked: "pr-head-time-limit", text: headTimeLimit(ctx, target, last) };
+}
+
+/** pull-request: its target is the pushed commit, the issue tree's head (`treeHead`, #163). Done
+ * when the branch's open (or merged) pull request has that head; else `issuekit pr <issue> --head
+ * <branch>` when no pull request is open, then the wait until GitHub shows the target
+ * (waitForHead). Its number and head go into the ctx. Without a target: as before #163, any.
  * @param {Io} x @returns {ChainPart} */
 export function pullRequestPart(x) {
   return part(
     "pull-request",
     async (ctx) => {
-      const r = await x.issuekit(["pr", issueNum(ctx), "--head", ctx.branch], ctx.worktree);
-      if (r.code !== 0) return refused("pull-request", r);
+      let said = "";
+      if (ctx.prState !== "OPEN") {
+        const r = await x.issuekit(["pr", issueNum(ctx), "--head", ctx.branch], ctx.worktree);
+        if (r.code !== 0) return refused("pull-request", r);
+        said = r.stdout;
+      }
+      if (ctx.treeHead) {
+        const w = await waitForHead(x, ctx, ctx.treeHead);
+        return "pr" in w ? { ok: true, facts: w.pr } : w;
+      }
       const pr = await x.prOfBranch(ctx);
-      if (!pr) return { blocked: "pull-request-unread", text: clip(`issuekit pr exited 0, but no pull request of ${ctx.branch} could be read:\n${r.stdout}`) }; // prettier-ignore
+      if (!pr) return { blocked: "pull-request-unread", text: clip(`issuekit pr exited 0, but no pull request of ${ctx.branch} could be read:\n${said}`) }; // prettier-ignore
       return { ok: true, facts: pr };
     },
     async (ctx) => {
-      const pr = await x.prOfBranch(ctx);
+      const left = headReadMs(x, ctx);
+      if (left === 0) return false;
+      const pr = await x.prOfBranch(ctx, left);
       if (pr) Object.assign(ctx, pr);
-      return pr !== null;
+      return pr !== null && (!ctx.treeHead || pr.head === ctx.treeHead);
     },
   );
 }
 
+/** The Codex review pinned to the pull request's head the chain holds (`ctx.head`, #163): when the
+ * review finds another head at its start, the call's wait for that head (waitForHead), then the
+ * review again; the wait run out → its blocked answer. The review gets the time left as a
+ * function (`headReadMs`), asked right before its head read, after Codex's readiness checks; out
+ * of time there it reads nothing and answers `moved: ""`. @param {Io} x
+ * @param {{ review: RunPrReview, send: Send }} d @param {PublishCtx} ctx
+ * @returns {Promise<{ out: Awaited<ReturnType<RunPrReview>> } | { stop: { blocked: string, text: string } }>} */
+async function pinnedReview(x, d, ctx) {
+  const head = ctx.head;
+  const timeUp = () => ({ stop: { blocked: "pr-head-time-limit", text: headTimeLimit(ctx, String(head), "") } }); // prettier-ignore
+  for (;;) {
+    const left = head ? headReadMs(x, ctx) : undefined;
+    if (left === 0) return timeUp();
+    const at = { ...(head ? { head } : {}), ...(left !== undefined ? { headReadMs: () => headLeft(x, ctx) } : {}) }; // prettier-ignore
+    const out = await d.review({ issue: ctx.issue, cwd: ctx.worktree, ...at }, d.send);
+    if (out.moved === undefined || !head) return { out };
+    if (out.moved === "") return timeUp();
+    const w = await waitForHead(x, ctx, head, out.moved);
+    if ("blocked" in w) return { stop: w };
+  }
+}
+
 /** review: done when the newest receipt of the pull request's head commit lets the merge go (the
- * one merge rule, decideMerge: "pass", or "accepted" by the owner, #164); the verdict is kept in
- * the ctx (`reviewed`). A "fix" receipt of that head whose review the flow task keeps (`ctx.review`,
- * publish-tool.js) answers repair with the kept findings and runs no review; else the Codex
- * pull-request review runs in the issue worktree, and a posted "fix" hands its findings back as
- * the fact `review` for the flow task.
+ * one merge rule, decideMerge: "pass", or "accepted" by the owner, #164) and that head is the one
+ * the chain holds (#163); the verdict is kept in the ctx (`reviewed`). A "fix" receipt of that
+ * head whose review the flow task keeps (`ctx.review`, publish-tool.js) answers repair with the
+ * kept findings and runs no review; else the Codex pull-request review runs in the issue worktree,
+ * pinned to that head (pinnedReview), and a posted "fix" hands its findings back as the fact
+ * `review` for the flow task.
  * @param {Io} x @param {{ review: RunPrReview, send: Send }} d @returns {ChainPart} */
 export function reviewPart(x, d) {
   return part(
@@ -89,7 +166,9 @@ export function reviewPart(x, d) {
       const kept = ctx.review;
       if (ctx.receipt?.verdict === "fix" && kept?.head === ctx.receipt.sha)
         return { repair: true, text: reviewFindings(kept), facts: { review: kept } };
-      const out = await d.review({ issue: ctx.issue, cwd: ctx.worktree }, d.send);
+      const got = await pinnedReview(x, d, ctx);
+      if ("stop" in got) return got.stop;
+      const out = got.out;
       if (out.posted && out.verdict === "pass")
         return { ok: true, facts: { reviewed: { head: out.head.toLowerCase(), verdict: "pass" } } }; // prettier-ignore
       if (out.posted && out.verdict === "fix") {
@@ -102,7 +181,11 @@ export function reviewPart(x, d) {
     },
     async (ctx) => {
       if (!ctx.pr) return false;
-      const v = /** @type {GhPr | null} */ (await x.ghJson(["pr", "view", String(ctx.pr), "--json", "headRefOid,comments"], ctx.worktree)); // prettier-ignore
+      const left = headReadMs(x, ctx);
+      if (left === 0) return false;
+      const v = /** @type {GhPr | null} */ (await x.ghJson(["pr", "view", String(ctx.pr), "--json", "headRefOid,comments"], ctx.worktree, left)); // prettier-ignore
+      const shown = typeof v?.headRefOid === "string" ? v.headRefOid.toLowerCase() : "";
+      if (ctx.head && shown !== ctx.head) return false;
       const comments = Array.isArray(v?.comments) ? v.comments.map((c) => c?.body) : null;
       const mine = newestReceiptOf(comments, v?.headRefOid);
       if (mine) ctx.receipt = mine;
@@ -167,8 +250,9 @@ export const reviewPassedAtHead = (ctx) =>
   (ctx.reviewed?.verdict === "pass" || ctx.reviewed?.verdict === "accepted") &&
   ctx.reviewed.head === ctx.head;
 
-/** merge: done when the pull request is merged; else `issuekit pr merge <PR#> --when-green`, and
- * only after the review passed on the head commit (else blocked, nothing spawned).
+/** merge: done when the pull request is merged; else `issuekit pr merge <PR#> --when-green
+ * --expect-head <head>` (the merge takes only the reviewed head, #163), and only after the review
+ * passed on the head commit (else blocked, nothing spawned).
  * @param {Io} x @returns {ChainPart} */
 export function mergePart(x) {
   return part(
@@ -176,7 +260,7 @@ export function mergePart(x) {
     async (ctx) => {
       if (!reviewPassedAtHead(ctx))
         return { blocked: "merge-no-receipt", text: `No review has passed on the pull request's head commit ${String(ctx.head ?? "(unknown)").slice(0, 12)} in this run, so nothing was merged.` }; // prettier-ignore
-      const r = await x.issuekit(["pr", "merge", String(ctx.pr), "--when-green"], ctx.worktree);
+      const r = await x.issuekit(["pr", "merge", String(ctx.pr), "--when-green", "--expect-head", String(ctx.head)], ctx.worktree); // prettier-ignore
       return r.code === 0 ? { ok: true } : refused("merge", r);
     },
     (ctx) => x.prMerged(ctx.pr, ctx.worktree),

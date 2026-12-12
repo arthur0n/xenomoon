@@ -86,3 +86,68 @@ test("re-check: a missing disposition or an unknown id is not a pass: nothing po
   }
   assert.ok("error" in mergeRecheck(`EARLIER F1: closed\nEARLIER F1: open\nEARLIER F2: open\n\n${total(0, 0, 0)}`, /** @type {any} */ (PIN.recheck))); // prettier-ignore
 });
+
+// Gaps 1 and 2 of #162: the saved list carries ids and rejections; a rejection that stands is not asked again.
+const REJ = { kind: /** @type {const} */ ("cannot-happen"), reason: "guarded upstream", evidence: "app.js:1", head: OLD, by: "senior-analyst", at: "2026-12-11T00:00:00Z" }; // prettier-ignore
+/** @param {string} id @param {"P0" | "P1" | "P2" | "P3"} severity @param {string} title @param {object} [more] */
+const fnd = (id, severity, title, more = {}) => ({ id, severity, title, text: block(severity, title), ...more }); // prettier-ignore
+
+test("re-check after a mixed batch: only the open finding is asked; the rejected one is listed once and carried with its rejection", () => {
+  const list = [fnd("F1", "P1", "Login bypass", { rejection: REJ }), fnd("F2", "P1", "Race on save"), fnd("F3", "P0", "Data loss", { rejection: REJ, owner: "fix" })]; // prettier-ignore
+  const pin = { pr: 7, issue: "162", head: HEAD, base: BASE, cwd: "/w", ...recheckPin({ head: OLD, findings: "unreadable", list }, HEAD) }; // prettier-ignore
+  const prompt = prReviewPrompt(pin);
+  assert.ok(prompt.includes("Earlier finding F2:") && prompt.includes("Earlier finding F3:"), "open and owner-sent-to-fix are asked"); // prettier-ignore
+  assert.ok(!prompt.includes("Earlier finding F1:"), "the rejected P1 is not asked");
+  assert.match(
+    prompt,
+    /Rejected earlier, with evidence: F1 \(Login bypass\)\. Write no EARLIER line/,
+  );
+  const { gh, calls } = fakeGh();
+  const out = prReviewReceipt(pin, 0, `EARLIER F2: closed\nEARLIER F3: closed\n\n${total(0, 0, 0)}`, gh); // prettier-ignore
+  assert.equal(out.verdict, "pass");
+  assert.equal(parseReviewReceipt(calls[0]?.input ?? "")?.verdict, "pass");
+  assert.deepEqual(out.kept?.findings, [list[0]], "the rejected F1, same id, with its rejection");
+  assert.deepEqual(out.kept?.counts, { p0: 0, p1: 0, p2: 0, p3: 0 });
+  assert.ok("error" in mergeRecheck(`EARLIER F1: open\nEARLIER F2: closed\nEARLIER F3: closed\n\n${total(0, 0, 0)}`, /** @type {any} */ (pin.recheck)), "F1 is not an id to answer"); // prettier-ignore
+});
+
+test("an earlier open finding keeps its id across two re-check rounds (the saved list, not the text again)", () => {
+  const one = /** @type {import("./codex-tool.pr-recheck.js").RecheckSet} */ (mergeRecheck(["EARLIER F1: closed", "EARLIER F2: open", "", block("P1", "New leak"), "", total(0, 1, 0)].join("\n"), /** @type {any} */ (PIN.recheck))); // prettier-ignore
+  assert.deepEqual(
+    one.findings.map((f) => f.id),
+    ["F2", "F3"],
+  );
+  const NEXT = "d".repeat(40);
+  const rc = recheckPin({ head: HEAD, findings: one.text, list: one.findings }, NEXT).recheck;
+  assert.deepEqual(
+    rc?.earlier.map((f) => f.id),
+    ["F2", "F3"],
+  );
+  const two = /** @type {import("./codex-tool.pr-recheck.js").RecheckSet} */ (mergeRecheck(`EARLIER F2: closed\nEARLIER F3: open\n\n${total(0, 0, 0)}`, /** @type {any} */ (rc))); // prettier-ignore
+  assert.deepEqual(
+    two.findings.map((f) => [f.id, f.title]),
+    [["F3", "New leak"]],
+  );
+});
+
+test("no saved list, or a list that cannot be read: the re-check reads the ids from the text as before", () => {
+  for (const list of [undefined, [], [{ id: "x" }]]) {
+    const rc = recheckPin(
+      /** @type {any} */ ({ head: OLD, findings: EARLIER, list }),
+      HEAD,
+    ).recheck;
+    assert.deepEqual(rc?.earlier.map((f) => [f.id, f.title]), [["F1", "Login bypass"], ["F2", "Slow loop"]], JSON.stringify(list)); // prettier-ignore
+    assert.deepEqual(rc?.rejected, []);
+  }
+});
+
+test("a new finding's id comes after the rejected ones too, so a carried id is never reused", () => {
+  const list = [fnd("F1", "P1", "Race on save"), fnd("F2", "P1", "Login bypass", { rejection: REJ })]; // prettier-ignore
+  const rc = recheckPin({ head: OLD, findings: "", list }, HEAD).recheck;
+  const out = /** @type {import("./codex-tool.pr-recheck.js").RecheckSet} */ (mergeRecheck(["EARLIER F1: closed", "", block("P1", "New leak"), "", total(0, 1, 0)].join("\n"), /** @type {any} */ (rc))); // prettier-ignore
+  assert.deepEqual(
+    out.findings.map((f) => f.id),
+    ["F3", "F2"],
+  );
+  assert.deepEqual(out.counts, { p0: 0, p1: 1, p2: 0, p3: 0 });
+});

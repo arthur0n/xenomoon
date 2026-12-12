@@ -17,6 +17,7 @@ import { findOpenFlow, flowIssueOf, isOpenFlow, landingOf, makeTask } from "./fl
 import { MAX_OWN_WORDS } from "./tasks-store.setup.js";
 import { optionLabel } from "../../../lib/question-preset.js";
 import { sameCounts } from "../../../lib/merge-decision.js";
+import { nextP0, p0Answer, p0Card, p0Options } from "./tasks-store.wait.p0.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("./flow-machine.js").WaitFlow} WaitFlow */
@@ -56,10 +57,13 @@ export function reviewFindings({ head, counts: c, text }) {
  * move lands under `rules` (landingOf: a hold such as Ready, not published), so a label is the
  * truth. A pick of an option is that move (ownerWaitAnswer). A wait from Publish with a review
  * (reviewOf, #164) offers "Merge as it is" and "One more fix round" instead of the return to
- * Publish, which would only run the same review on the same commit again.
+ * Publish, which would only run the same review on the same commit again; while a rejected P0 of
+ * that review waits for the owner's answer (#162), only "Rejection stands" and "Fix it" (p0Options).
  * @param {WaitFlow} state @param {ProjectRules} [rules] @returns {WaitOption[]} */
 export function waitOptions(state, rules = {}) {
   const review = reviewOf(state);
+  const p0 = nextP0(review);
+  if (p0) return p0Options(p0);
   const moves = allowedMoves(state)
     .filter((to) => !review || to !== state.from)
     .map((to) => moveOption(state, to, rules));
@@ -191,9 +195,9 @@ export function withWaitCard(list, issue, now, agent, why, rules = {}, askedBy) 
       ))
   )
     return { list };
-  const from = state.from ? ` (from ${DISPLAY_NAMES[state.from] ?? state.from})` : "";
+  const shown = cardShown(key, state);
   const spec = {
-    title: `#${key} is waiting for the owner${from}. Where does it go next?`,
+    title: shown.title,
     options: waitOptions(state, rules).map(({ label, meaning }) => ({ label, meaning })),
     owner: "user",
     status: "pending",
@@ -204,11 +208,7 @@ export function withWaitCard(list, issue, now, agent, why, rules = {}, askedBy) 
   const card = makeTask(list, spec, now);
   const flow = { ...state, wait: { card: card.id } };
   const next = list.map((t) => (t.id === open.id ? { ...t, flow } : t));
-  // The review's findings ride in their own field, never cut like the note (#164).
-  const review = reviewOf(state);
-  const findings = review
-    ? { findings: reviewFindings(review), reviewed: { head: review.head, counts: { ...review.counts } } } // prettier-ignore
-    : {};
+  const findings = shown.fields;
   return {
     list: [
       ...next,
@@ -222,6 +222,25 @@ export function withWaitCard(list, issue, now, agent, why, rules = {}, askedBy) 
     ],
     card: card.id,
   };
+}
+
+/** The title of the wait card of `state` and the fields it shows (withWaitCard). The review's
+ * findings ride in their own field, never cut like the note (#164); the card of a rejected P0
+ * (#162) shows that P0 and its rejection instead (p0Card).
+ * @param {string} key @param {WaitFlow} state
+ * @returns {{ title: string, fields: { findings?: string, reviewed?: Task["reviewed"] } }} */
+function cardShown(key, state) {
+  const review = reviewOf(state);
+  const p0 = nextP0(review);
+  if (review && p0) {
+    const c = p0Card(key, review, p0);
+    return { title: c.title, fields: { findings: c.findings } };
+  }
+  const from = state.from ? ` (from ${DISPLAY_NAMES[state.from] ?? state.from})` : "";
+  const title = `#${key} is waiting for the owner${from}. Where does it go next?`;
+  if (!review) return { title, fields: {} };
+  const reviewed = { head: review.head, counts: { ...review.counts } };
+  return { title, fields: { findings: reviewFindings(review), reviewed } };
 }
 
 /** Op "flow" out of Waiting for the owner before the owner's answer on the wait card: refused
@@ -299,9 +318,11 @@ function agentAnswerGuard(list, op, origin) {
  * stays open until that caller answers it.
  * Undefined when the op is no owner answer on a wait card.
  * @param {Task[]} list @param {{ op: string, id?: string, answer?: string, typed?: boolean }} op
+ * A pick on the card of a rejected P0 (#162) goes through p0Pick.
  * @param {OpOrigin} origin @param {RulesOf} rulesOf the rules the card's labels were made with
+ * @param {string} [now] the time of a next card that opens
  * @returns {{ list: Task[], error?: string, info?: string, move?: { issue: string, to: string }, accept?: AcceptPick } | undefined} */
-export function ownerWaitAnswer(list, op, origin, rulesOf) {
+export function ownerWaitAnswer(list, op, origin, rulesOf, now = new Date().toISOString()) {
   if (origin.by !== "owner" || op.op !== "update" || op.answer == null) return undefined;
   const card = list.find((t) => t.id === op.id);
   if (!card || !isWaitCard(card)) return undefined;
@@ -314,8 +335,57 @@ export function ownerWaitAnswer(list, op, origin, rulesOf) {
   const text = String(op.answer);
   const isOption = (card.options ?? []).some((o) => optionLabel(o) === text);
   if (op.typed === true || !isOption) return keepWords(list, card, text);
-  const picked = pickedMove(state, text, rulesOf(state.issue));
-  return acceptOf(list, state, card, picked) ?? recordPick(list, open, card, state, text, picked); // prettier-ignore
+  return optionPick({ list, open, card, state, text }, rulesOf(state.issue), now);
+}
+
+/** The owner's click on option `text` of the open wait `card`: a rejected P0's card (p0Pick), else
+ * "Merge as it is" (acceptOf), else the move it names (recordPick).
+ * @param {{ list: Task[], open: Task, card: Task, state: WaitFlow, text: string }} at
+ * @param {ProjectRules} rules @param {string} now */
+function optionPick(at, rules, now) {
+  const { list, open, card, state, text } = at;
+  const picked = pickedMove(state, text, rules);
+  return (
+    p0Pick({ ...at, picked }, rules, now) ??
+    acceptOf(list, state, card, picked) ??
+    recordPick(list, open, card, state, text, picked)
+  );
+}
+
+/** The owner's pick on the card of a rejected P0 (#162), saved on its finding (p0Answer) with the
+ * card done. Another rejected P0 with no answer: its card opens, the issue stays waiting, no move.
+ * The last answer: the wait answered and exactly one move, to Fix (back at Publish first, so the
+ * Publish → Fix move counts one round of the same budget) when anything is open or sent to Fix,
+ * else back to Publish, where the next publish call posts the "rejected" receipt. `info` is what
+ * the orchestrator is told. Undefined for any other pick.
+ * @param {{ list: Task[], open: Task, card: Task, state: WaitFlow, text: string, picked: { issue: string, to: string } | undefined }} pick
+ * @param {ProjectRules} rules @param {string} now
+ * @returns {{ list: Task[], error?: string, info?: string, move?: { issue: string, to: string } } | undefined} */
+function p0Pick({ list, open, card, state, text, picked }, rules, now) {
+  const review = reviewOf(state);
+  const res = review && picked ? p0Answer(review, picked.to) : undefined;
+  if (!res) return undefined;
+  /** @type {Task["status"]} */
+  const done = "done";
+  const said = `${res.id}: "${text}" is saved.`;
+  const answered = res.step === "card" ? { ...state, review: res.review, wait: undefined } : answerWait({ ...state, review: res.review }, card.id).state; // prettier-ignore
+  if (!answered) return { list, error: `answer refused: ${card.id} is no longer the open wait card of #${state.issue}; nothing changed.` }; // prettier-ignore
+  const flow = res.step === "fix" ? (move(answered, "publish").state ?? answered) : answered;
+  if (res.step === "card") delete flow.wait;
+  const next = list.map((t) => {
+    if (t.id === open.id) return { ...t, flow };
+    return t.id === card.id ? { ...t, answer: text.slice(0, 1000), status: done } : t;
+  });
+  if (res.step === "card") {
+    const carded = withWaitCard(next, state.issue, now, card.agent, undefined, rules, card.askedBy); // prettier-ignore
+    const info = `${said} Card ${carded.card} is open for the next rejected P0; #${state.issue} stays in Waiting for the owner and nothing moved.`; // prettier-ignore
+    return { list: carded.list, info };
+  }
+  const info =
+    res.step === "fix"
+      ? `${said} Every rejected P0 is answered: one fix round. BACK TO FIX: ${res.text}\nDispatch the fix, then call publish again.` // prettier-ignore
+      : `${said} Every rejected P0 stands and nothing is open: #${state.issue} is back at Publish. Call publish again: it posts the "rejected" receipt and goes on to CI and merge.`; // prettier-ignore
+  return { list: next, move: { issue: state.issue, to: res.step }, info };
 }
 
 /** The owner's pick recorded in one write: the card done with `answer`, the flow's `wait` answered

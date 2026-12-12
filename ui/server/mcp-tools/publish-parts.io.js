@@ -17,14 +17,14 @@ import { ISSUEKIT } from "../core/config.js";
  * (owner/name) is for the deploy wait; it is read with gh when absent. Added by the parts: `pr`,
  * `head` (the pull request's head commit, lowercase; the pushed `treeHead`, #163) and `prState` by
  * pull-request, with `headDeadline` (when the call's one wait for that head ends); `reviewed` by
- * review (a "pass", or an "accepted" the owner gave, #164), with `receipt` (the newest receipt of
+ * review (a "pass", an "accepted" the owner gave, #164, or a "rejected", #162), with `receipt` (the newest receipt of
  * the head); `mainPr` by pull-request-main (the develop → main one). `review` is the Publish
  * review the flow task keeps (passed in by the tool), or the one a "fix" run hands back (#164).
  * @typedef {{ issue: string | number, projectDir: string, mainDir: string, treeHead?: string,
  *   worktree: string, branch: string,
  *   ways: import("../../lib/ways-of-working.js").WaysOfWorking | null, howFar: unknown,
  *   repo?: string, pr?: number, head?: string, prState?: string, headDeadline?: number,
- *   reviewed?: { head: string, verdict: "pass" | "accepted" },
+ *   reviewed?: { head: string, verdict: "pass" | "accepted" | "rejected" },
  *   receipt?: import("../../lib/merge-decision.js").ReviewReceipt,
  *   review?: import("../../lib/types.js").ReviewRecord, mainPr?: number }} PublishCtx */
 

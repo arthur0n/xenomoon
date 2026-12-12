@@ -162,6 +162,7 @@
  * @typedef {object} SentToFix
  * @property {string} head - the head commit of the Publish review that sent the issue to Fix (ReviewRecord.head)
  * @property {string} findings - that review's complete findings text (ReviewRecord.text)
+ * @property {ReviewFinding[]} [list] - that review's findings with their ids, rejections and owner answers (ReviewRecord.findings), when it had them; the re-check reads its ids from here, from `findings` only without it (codex-tool.pr-recheck.js recheckPin)
  */
 /**
  * @typedef {object} BlockedRecord

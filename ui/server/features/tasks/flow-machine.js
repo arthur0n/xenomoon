@@ -235,12 +235,15 @@ function overBudget(state, counter) {
 const KEEPS_SENT = new Set(["fix", "commit"]);
 
 /** `sentToFix` of the move `m` out of `state` (#162): Publish → Fix with a review saves its head and
- * findings; any other move out of Publish, and a counted entry into Fix from elsewhere (Review,
- * Proof failed), drops it (`null`); every other move keeps what is there (`undefined`).
+ * findings (the text, and its findings with ids and rejections as `list` when it has them); any
+ * other move out of Publish, and a counted entry into Fix from elsewhere (Review, Proof failed),
+ * drops it (`null`); every other move keeps what is there (`undefined`).
  * @param {FlowState} state @param {Move} m @returns {import("../../../lib/types.js").SentToFix | null | undefined} */
 function sentToFixOf(state, m) {
-  if (state.at === "publish" && m.to === "fix" && state.review)
-    return { head: state.review.head, findings: state.review.text };
+  if (state.at === "publish" && m.to === "fix" && state.review) {
+    const { head, text, findings } = state.review;
+    return { head, findings: text, ...(findings ? { list: structuredClone(findings) } : {}) };
+  }
   if (state.at === "publish" || (m.count === "fix" && !KEEPS_SENT.has(state.at))) return null;
   return undefined;
 }

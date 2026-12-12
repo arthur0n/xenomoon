@@ -10,9 +10,11 @@ import { parseDesignFindings } from "../integrations/codex/design-findings.js";
 /** @typedef {import("../../lib/types.js").DesignFinding} DesignFinding */
 /** @typedef {import("../../lib/types.js").ReviewFinding} ReviewFinding */
 /** @typedef {import("../../lib/types.js").SentToFix} SentToFix */
-/** A re-check: the head the earlier review judged and its findings, with their ids.
- * @typedef {{ from: string, earlier: DesignFinding[] }} Recheck */
-/** What a readable re-check leaves open: earlier open + new, their text and counts.
+/** A re-check: the head the earlier review judged, the findings it asks about again (`earlier`)
+ * and the rejected ones that stand (`rejected`, not asked, carried forward with their rejection).
+ * @typedef {{ from: string, earlier: ReviewFinding[], rejected: ReviewFinding[] }} Recheck */
+/** What a readable re-check leaves open: earlier open + new, their text and counts; `findings`
+ * also carries the rejected findings that stand, with their rejection (not counted).
  * @typedef {{ findings: ReviewFinding[], text: string, counts: { p0: number, p1: number, p2: number, p3: number } }} RecheckSet */
 
 const SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
@@ -28,15 +30,34 @@ export const readSentToFix = (issue) => findOpenFlow(readTasks(), String(issue))
  * @returns {{ findings?: ReviewFinding[] }} */
 export const keptFindings = (out) => (out.kept ? { findings: out.kept.findings } : {});
 
+/** A rejected finding that stands (#162): rejected, and for a P0 the owner answered "stands".
+ * A rejected P0 the owner sent to "fix", or has not answered, is asked again like any other.
+ * @param {ReviewFinding} f */
+export const rejectionStands = (f) => !!f.rejection && (f.severity !== "P0" || f.owner === "stands"); // prettier-ignore
+
+const FINDING_ID = /^F\d+$/;
+/** `sent.list` when every entry (board JSON) is a finding with an id, severity and text; else null.
+ * @param {ReviewFinding[] | undefined} list @returns {ReviewFinding[] | null} */
+function listOf(list) {
+  if (!Array.isArray(list) || !list.length) return null;
+  /** @param {Partial<ReviewFinding> | null} f */
+  const good = (f) => FINDING_ID.test(String(f?.id)) && /^P[0-3]$/.test(String(f?.severity)) && typeof f?.text === "string"; // prettier-ignore
+  return list.every(good) ? list : null;
+}
+
 /** The re-check of the review at `head`, or {} (a whole-diff review): only when `sent` names
- * another commit and its findings text can be read (the same parser as writeReview, so the ids
- * are the same). @param {SentToFix | undefined} sent @param {string} head
+ * another commit and its findings can be read: `sent.list` (their saved ids and rejections), else
+ * its text (the same parser as writeReview, so the ids are the same). The rejected findings that
+ * stand are not asked again. @param {SentToFix | undefined} sent @param {string} head
  * @returns {{ recheck?: Recheck }} */
 export function recheckPin(sent, head) {
   const from = typeof sent?.head === "string" ? sent.head.toLowerCase() : "";
   if (!SHA_RE.test(from) || from === head || typeof sent?.findings !== "string") return {};
-  const r = parseDesignFindings(sent.findings);
-  return "error" in r ? {} : { recheck: { from, earlier: r.findings } };
+  const list = listOf(sent.list);
+  const r = list ? { findings: list } : parseDesignFindings(sent.findings);
+  if ("error" in r) return {};
+  const earlier = r.findings.filter((f) => !rejectionStands(f)).map(({ id, severity, title, text }) => ({ id, severity, title, text })); // prettier-ignore
+  return { recheck: { from, earlier, rejected: r.findings.filter(rejectionStands) } };
 }
 
 /** The re-check's scope, for the audit rubric's `only`. @param {string} head @param {Recheck} rc */
@@ -54,6 +75,10 @@ export function recheckLines(rc) {
     "Then report only NEW findings the fix caused, as finding blocks; do not repeat an earlier " +
       "finding as a block. The TOTAL line counts only the new findings.",
     ...rc.earlier.flatMap((f) => ["", `Earlier finding ${f.id}:`, f.text]),
+    ...(rc.rejected.length
+      ? ["", `Rejected earlier, with evidence: ${rc.rejected.map((f) => `${f.id} (${f.title})`).join(", ")}. ` + // prettier-ignore
+          "Write no EARLIER line for them and do not report them again, unless the fix changed the code they point at."] // prettier-ignore
+      : []),
   ];
 }
 
@@ -78,7 +103,8 @@ function dispositions(pre, ids) {
 
 /** The re-check answer as what is open now: the new findings read by the one findings parser,
  * one disposition per earlier id, then earlier open ones (their id and severity) and new ones
- * under ids after the highest earlier id. @param {string} prose @param {Recheck} rc
+ * under ids after the highest earlier id; the rejected findings that stand are kept as they were
+ * and not counted (not in `counts` nor `text`). @param {string} prose @param {Recheck} rc
  * @returns {RecheckSet | { error: string }} */
 export function mergeRecheck(prose, rc) {
   const parsed = parseDesignFindings(prose);
@@ -89,12 +115,14 @@ export function mergeRecheck(prose, rc) {
   if ("error" in d) return d;
   const missing = rc.earlier.filter((f) => !d.said.has(f.id)).map((f) => f.id);
   if (missing.length) return { error: `no line EARLIER <id>: closed|open for ${missing.join(", ")}` }; // prettier-ignore
-  const top = Math.max(0, ...rc.earlier.map((f) => Number(f.id.slice(1)) || 0));
+  const top = Math.max(0, ...[...rc.earlier, ...rc.rejected].map((f) => Number(f.id.slice(1)) || 0)); // prettier-ignore
   const added = parsed.findings.map((f, i) => ({ ...f, id: `F${top + i + 1}` }));
   const open = rc.earlier.filter((f) => d.said.get(f.id) === "open");
   const findings = [...open, ...added].map(({ id, severity, title, text }) => ({ id, severity, title, text })); // prettier-ignore
   const n = (/** @type {string} */ s) => findings.filter((f) => f.severity === s).length;
   const counts = { p0: n("P0"), p1: n("P1"), p2: n("P2"), p3: n("P3") };
   const total = `TOTAL: ${findings.length} findings (${counts.p0} P0, ${counts.p1} P1, ${counts.p2} P2, ${counts.p3} P3)`; // prettier-ignore
-  return { findings, counts, text: [...findings.map((f) => f.text), total].join("\n\n") };
+  const text = [...findings.map((f) => f.text), total].join("\n\n");
+  // The rejected ones that stand ride along with their rejection (same id), counted nowhere.
+  return { findings: [...findings, ...structuredClone(rc.rejected)], counts, text };
 }

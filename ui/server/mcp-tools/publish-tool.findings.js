@@ -2,7 +2,9 @@
 // FINDINGS (no move, no round), so the senior-analyst judges them; the next call on the same kept
 // review routes by the judged findings: rejected P0s wait for the owner, open ones go to Fix in one
 // round. Every one rejected: the review part posts the "rejected" receipt (publish-parts.pr.js).
-import { findingsOf, findingsStanding } from "../features/tasks/tasks-store.review.js";
+import { findingLine as line, findingsOf, findingsStanding, fixText, rejectedLine } from "../features/tasks/tasks-store.review.js"; // prettier-ignore
+
+export { fixText };
 
 /** @typedef {import("../../lib/types.js").ReviewRecord} ReviewRecord */
 /** @typedef {import("../../lib/types.js").ReviewFinding} ReviewFinding */
@@ -10,11 +12,6 @@ import { findingsOf, findingsStanding } from "../features/tasks/tasks-store.revi
 
 /** @param {ReviewFinding} f */
 const blocking = (f) => f.severity === "P0" || f.severity === "P1";
-/** @param {ReviewFinding} f */
-const line = (f) => `- ${f.id} [${f.severity}] ${f.title}`;
-/** @param {ReviewFinding} f */
-const rejectedLine = (f) => `- ${f.id} [${f.severity}] ${f.title} (rejected: ${f.rejection?.kind}, ${f.rejection?.evidence})`; // prettier-ignore
-
 /** How a review that sent Publish to repair is routed: null → today's way (no readable P0/P1
  * finding, nothing to judge); `ask` → the FINDINGS answer, with the review to keep (findings read,
  * marked asked); else the judged findings' standing. Once per kept review: the mark is the loop stop.
@@ -39,27 +36,21 @@ export function findingsAnswer(issue, review, steps, lost) {
   ].join("\n");
 }
 
-/** The rejected P0s the owner has not answered (#162 row 3 opens one card per P0 here): today
- * nothing moves and the answer names them. @param {string} issue @param {ReviewRecord} review
+/** The answer once the rejected P0s the owner has not answered sent the issue to Waiting for the
+ * owner (#162): one card per P0 in finding order, the first open now (tasks-store.wait.p0.js); no
+ * fix round spent. `moved` is that move's result; refused, its error is the answer.
+ * @param {string} issue @param {ReviewRecord} review
  * @param {ReviewFinding[]} p0 the rejected P0s with no owner answer, in finding order
- * @param {string} steps @returns {string} */
-export function waitForRejectedP0(issue, review, p0, steps) {
-  return [
-    `WAITING: the rejected P0 ${p0.map((f) => f.id).join(", ")} of the review of commit ${review.head.slice(0, 12)} wait for the owner's answer ("Rejection stands" or "Fix it"). Nothing moved and no fix round was spent for #${issue}. Stop here: do not retry, do not move the issue.`, // prettier-ignore
-    ...p0.map(rejectedLine),
-    steps,
-  ].join("\n");
-}
-
-/** The BACK TO FIX text of a judged review: only the findings to fix; the rejected ones named as
- * rejected. @param {Standing} standing @returns {string} */
-export function fixText(standing) {
-  const rejected = standing.rejected.filter(blocking);
-  return [
-    "the open findings to fix:",
-    ...standing.open.map(line),
-    ...(rejected.length ? ["Rejected, not to fix:", ...rejected.map(rejectedLine)] : []),
-  ].join("\n");
+ * @param {{ error?: string, info?: string }} moved @param {string} steps @returns {string} */
+export function waitForRejectedP0(issue, review, p0, moved, steps) {
+  const ids = p0.map((f) => f.id).join(", ");
+  const head = `the rejected P0 ${ids} of the review of commit ${review.head.slice(0, 12)}`;
+  const said = moved.error
+    ? `${head} wait for the owner's answer, but the move to Waiting for the owner was refused: ${moved.error}`
+    : `WAITING: #${issue} waits for the owner's card(s) on ${head}: one card per P0, in this order, each answered "Rejection stands" or "Fix it". No fix round was spent. Stop here: do not retry, do not move the issue; after the owner's last answer the issue moves once and that answer comes back to you.`; // prettier-ignore
+  // Of the move's info only the card line: its "Next:" would point back at Publish.
+  const card = (moved.info ?? "").split("\n").filter((l) => l.startsWith("Card "));
+  return [said, ...p0.map(rejectedLine), ...card, steps].filter(Boolean).join("\n");
 }
 
 /** The line of a PUBLISHED answer whose merge a "rejected" receipt enabled: the rejected findings.

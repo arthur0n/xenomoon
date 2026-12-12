@@ -82,3 +82,15 @@ test("an old task with no sentToFix and no review moves as before", () => {
     assert.equal(r.state && "sentToFix" in r.state, false, pair);
   }
 });
+
+test("publish → fix saves the review's findings with their ids and rejections as sentToFix.list, a copy", () => {
+  const rejection = { kind: /** @type {const} */ ("cannot-happen"), reason: "guarded", evidence: "a.js:1", head: REVIEW.head, by: "senior-analyst", at: "2026-12-11T00:00:00Z" }; // prettier-ignore
+  const findings = [
+    { id: "F1", severity: /** @type {const} */ ("P1"), title: "A hole", text: "## [P1] A hole", rejection }, // prettier-ignore
+    { id: "F2", severity: /** @type {const} */ ("P0"), title: "B", text: "## [P0] B", rejection, owner: /** @type {const} */ ("stands") }, // prettier-ignore
+  ];
+  const review = { ...REVIEW, findings };
+  const sent = move(at({ review }), "fix").state?.sentToFix;
+  assert.deepEqual(sent, { ...SENT, list: findings });
+  assert.notEqual(sent?.list, findings, "a copy, not the review's own array");
+});

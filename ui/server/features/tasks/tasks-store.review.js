@@ -66,18 +66,47 @@ export function writeRejection(issue, id, rejection) {
 }
 
 /** Where a kept review's findings stand (#162), for the rows that route Publish: `open`, the P0 and
- * P1 findings with no rejection; `rejectedP0`, the rejected P0s the owner has not answered;
- * `rejected`, every rejected finding. P2 and P3 never block. A review with no findings: all empty.
+ * P1 findings to fix (no rejection, or a rejected P0 the owner sent to Fix with "Fix it");
+ * `rejectedP0`, the rejected P0s the owner has not answered; `rejected`, every rejected finding the
+ * owner did not send to Fix. P2 and P3 never block. A review with no findings: all empty.
  * @param {ReviewRecord | undefined} review
  * @returns {{ open: ReviewFinding[], rejectedP0: ReviewFinding[], rejected: ReviewFinding[] }} */
 export function findingsStanding(review) {
   const all = review?.findings ?? [];
-  const blocking = (/** @type {ReviewFinding} */ f) => f.severity === "P0" || f.severity === "P1";
+  const sentToFix = (/** @type {ReviewFinding} */ f) => !f.rejection || f.owner === "fix";
   return {
-    open: all.filter((f) => blocking(f) && !f.rejection),
+    open: all.filter((f) => blocking(f) && sentToFix(f)),
     rejectedP0: all.filter((f) => f.severity === "P0" && f.rejection && !f.owner),
-    rejected: all.filter((f) => !!f.rejection),
+    rejected: all.filter((f) => !sentToFix(f)),
   };
+}
+
+/** `review` with the owner's answer on its rejected P0 `id` (#162): "stands" (Rejection stands) or
+ * "fix" (Fix it); the one place that answer is saved (the wait card's pick, tasks-store.wait.js).
+ * @param {ReviewRecord} review @param {string} id @param {"stands" | "fix"} answer
+ * @returns {ReviewRecord} */
+export function ownerAnswered(review, id, answer) {
+  const findings = (review.findings ?? []).map((f) => (f.id === id ? { ...f, owner: answer } : f));
+  return { ...review, findings };
+}
+
+/** @param {ReviewFinding} f */
+const blocking = (f) => f.severity === "P0" || f.severity === "P1";
+/** One finding's line in an answer or a card note. @param {ReviewFinding} f */
+export const findingLine = (f) => `- ${f.id} [${f.severity}] ${f.title}`;
+/** One rejected finding's line. @param {ReviewFinding} f */
+export const rejectedLine = (f) => `- ${f.id} [${f.severity}] ${f.title} (rejected: ${f.rejection?.kind}, ${f.rejection?.evidence})`; // prettier-ignore
+
+/** The Fix text of a judged review: only the findings to fix (findingsStanding `open`, with the
+ * P0s the owner sent to Fix); the rejected ones named as rejected.
+ * @param {ReturnType<typeof findingsStanding>} standing @returns {string} */
+export function fixText(standing) {
+  const rejected = standing.rejected.filter(blocking);
+  return [
+    "the open findings to fix:",
+    ...standing.open.map(findingLine),
+    ...(rejected.length ? ["Rejected, not to fix:", ...rejected.map(rejectedLine)] : []),
+  ].join("\n");
 }
 
 /** Is every P0/P1 of the kept review rejected and none waiting for or refused by the owner (#162)?

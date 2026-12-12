@@ -268,7 +268,7 @@ export function applyTaskOp(op, now, origin = {}, publishDeps) {
   } else if (op.op === "update") {
     // The owner's answer on a wait card: recorded with the wait's end in one write (#112 R11c).
     // An answer on a preset question records only from a click on an option (#151 C5).
-    const preset = ownerWaitAnswer(list, op, origin, rulesOf(list)) ?? presetAnswer(list, op);
+    const preset = ownerWaitAnswer(list, op, origin, rulesOf(list), now) ?? presetAnswer(list, op);
     if (preset) return afterAnswer(list, preset, op.id, now, publishDeps, origin.session);
     list = list.map((t) => {
       if (t.id !== op.id) return t;
@@ -313,7 +313,7 @@ export function applyTaskOp(op, now, origin = {}, publishDeps) {
  * @returns {{ list: Task[], error?: string, info?: string, accept?: import("./tasks-store.wait.js").AcceptPick }} */
 function afterAnswer(before, res, card, now, publishDeps, session) {
   if (res.error || res.accept) return res;
-  if (res.move) return pickMove(before, res.list, card, res.move, now, publishDeps, session);
+  if (res.move) return pickMove(before, res.list, card, res.move, now, publishDeps, session, res.info); // prettier-ignore
   writeTasks(res.list);
   return res;
 }
@@ -330,8 +330,10 @@ function afterAnswer(before, res, card, now, publishDeps, session) {
  * @param {string | undefined} card @param {{ issue: string, to: string }} pick
  * @param {string} now @param {import("./publish-check.js").PublishDeps} [publishDeps]
  * @param {string} [session] the key of the page's session (#156): a wait the move opens asks it
+ * @param {string} [said] what the pick tells once its move is made (a rejected P0's last card, #162:
+ *   the Fix text or the return to Publish), in the card's note
  * @returns {{ list: Task[], error?: string, info?: string }} */
-function pickMove(before, list, card, pick, now, publishDeps, session) {
+function pickMove(before, list, card, pick, now, publishDeps, session, said) {
   const { list: base, to } = pickBase(list, pick);
   const op = { op: "flow", issue: pick.issue, to, confirmed: true, _by: "owner", _session: session }; // prettier-ignore
   const res = flowOp(base, op, now, publishDeps, true);
@@ -339,7 +341,7 @@ function pickMove(before, list, card, pick, now, publishDeps, session) {
     return { list: before, error: `The pick did not move #${pick.issue}; the card stays open: ${res.error}` }; // prettier-ignore
   const note = res.error
     ? `The pick did not move #${pick.issue}: ${res.error}`
-    : `The pick moved #${pick.issue}. ${res.info ?? ""}`.trim();
+    : `The pick moved #${pick.issue}. ${said ? `${said}\n` : ""}${res.info ?? ""}`.trim();
   const next = res.list.map((t) => (t.id === card ? { ...t, note: note.slice(0, 500) } : t));
   writeTasks(next);
   return { list: next, info: note };

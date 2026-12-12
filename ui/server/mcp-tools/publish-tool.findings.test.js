@@ -80,13 +80,15 @@ test("nothing rejected after FINDINGS: the second call moves to Fix once", async
   assert.deepEqual({ at: flow().at, fix: flow().fix }, { at: "fix", fix: 1 });
 });
 
-test("a rejected P0: the waiting answer names it; nothing moved, no round, no receipt, no merge", async () => {
+test("a rejected P0: Waiting for the owner with its card open, the answer names it; no round, no receipt, no merge, the review kept", async () => {
   const r = rig({ comments: [], counts: P0, findings: P0_TEXT });
   await r.call();
   reject("F1");
   const out = await r.call();
-  assert.match(out, /^WAITING: the rejected P0 F1 of the review of commit aaaaaaaaaaaa wait for the owner's answer/); // prettier-ignore
-  assert.deepEqual({ at: flow().at, fix: flow().fix }, { at: "publish", fix: 0 });
+  assert.match(out, /^WAITING: #159 waits for the owner's card\(s\) on the rejected P0 F1 of the review of commit aaaaaaaaaaaa: one card per P0/); // prettier-ignore
+  assert.match(out, /\n- F1 \[P0\] data loss \(rejected: not-caused, src\/a\.js:3\)\nCard \S+ is open for the owner/); // prettier-ignore
+  assert.deepEqual({ at: flow().at, fix: flow().fix, head: flow().review?.head }, { at: "waiting-owner", fix: 0, head: HEAD }); // prettier-ignore
+  assert.deepEqual(store.openWaitCard(store.readTasks(), 159)?.options?.map((o) => (typeof o === "string" ? o : o.label)), ["Rejection stands", "Fix it"]); // prettier-ignore
   assert.ok(
     !r.calls.some((c) => c.startsWith("gh pr comment") || c.startsWith("issuekit pr merge")),
   );

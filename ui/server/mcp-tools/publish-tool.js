@@ -167,7 +167,8 @@ function moveTo(d, issue, to) {
 }
 
 /** The routes of a review with readable P0/P1 findings that come before any move (#162): the
- * FINDINGS answer (the review kept, marked asked), or the rejected P0s' wait; else the judged
+ * FINDINGS answer (the review kept, marked asked), or the rejected P0s' wait (the move to Waiting for
+ * the owner, the first P0's card open, no round); else the judged
  * findings' standing for the move to Fix (null: today's way).
  * @param {Deps} d @param {string} issue @param {ReviewRecord} review @param {string} steps
  * @returns {{ answer: string } | { standing: import("./publish-tool.findings.js").Standing | null }} */
@@ -176,7 +177,7 @@ function judged(d, issue, review, steps) {
   if (!route) return { standing: null };
   if (route.ask) return { answer: findingsAnswer(issue, route.review, steps, keepReview(d, issue, route.review)) }; // prettier-ignore
   const p0 = route.standing.rejectedP0;
-  if (p0.length) return { answer: waitForRejectedP0(issue, review, p0, steps) };
+  if (p0.length) return { answer: waitForRejectedP0(issue, review, p0, moveTo(d, issue, "waiting-owner"), steps) }; // prettier-ignore
   return { standing: route.standing };
 }
 

@@ -10,7 +10,7 @@ import { features } from "./feature-port.js";
 import { POLICIES, PROJECT_DIR } from "./config.js";
 import { applyAnswer } from "./connection.js";
 import { setupStarted, startSetup } from "./first-boot.js";
-import { liveSessions } from "./registry.js";
+import { findByKey, liveSessions } from "./registry.js";
 
 /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
 /** @typedef {import("../../lib/types.js").ClientMsg} ClientMsg */
@@ -104,6 +104,32 @@ function ownWordsTurn(task) {
   };
 }
 
+/** Where the owner's answer on a card goes (#156): the live session whose key is the card's
+ * `askedBy`, else the answering page's session. @param {Task | undefined} task
+ * @param {InboxLike} inbox the answering page's session inbox
+ * @returns {{ asker: import("./connection.js").LiveSession | undefined, to: InboxLike }} */
+function answerTarget(task, inbox) {
+  const asker = findByKey(task?.askedBy ?? null);
+  return { asker, to: asker?.inbox ?? inbox };
+}
+
+/** An answered board question goes to the session that asked (#156): the live session whose key
+ * is the task's `askedBy` gets the answer turn and the banner; the page that answered gets the
+ * banner too. No live asker (it ended, or an older task with no `askedBy`): the session of the
+ * page that answered gets the turn, as before.
+ * @param {Task} task @param {Send} send the answering page's session send @param {InboxLike} inbox its inbox */
+function deliverAnswer(task, send, inbox) {
+  const { asker, to } = answerTarget(task, inbox);
+  /** @type {OutMsg} */
+  const banner = {
+    type: "status",
+    text: `⇠ answer to ${task.id} received — the Hive is resuming…`,
+  };
+  to.push(answerTurn(task));
+  send(banner); // instant banner
+  if (asker && asker.inbox !== inbox) asker.send(banner);
+}
+
 /** The task_update ops the browser board really sends (tasks.js: a status toggle or an
  * answer is "update", the × button is "remove"). Any other op is ignored on this path. */
 const BROWSER_TASK_OPS = new Set(["update", "remove"]);
@@ -112,8 +138,9 @@ const BROWSER_TASK_OPS = new Set(["update", "remove"]);
  * (task_update), a promotion approve/reject (promotion_decide), or running an
  * approved promotion (promotion_run). Split out of handleClientMessage to keep its
  * branch complexity in check. Returns true if handled.
- * @param {ClientMsg} msg @param {Send} send @param {InboxLike} inbox @returns {boolean} */
-function handleBoardMessage(msg, send, inbox) {
+ * @param {ClientMsg} msg @param {Send} send @param {InboxLike} inbox
+ * @param {string} [key] the page's session's key (#156) @returns {boolean} */
+function handleBoardMessage(msg, send, inbox, key) {
   if (msg.type === "task_update") {
     // A hand-made op (flow, add, objective, complete_open…) never reaches the store from here.
     if (!BROWSER_TASK_OPS.has(msg.op)) return true;
@@ -127,7 +154,7 @@ function handleBoardMessage(msg, send, inbox) {
     const { list, error, info, accept } = features().tasks.applyTaskOp(
       msg,
       new Date().toISOString(),
-      { by: "owner" },
+      { by: "owner", session: key },
     );
     send({ type: "tasks", tasks: list });
     if (error) {
@@ -139,7 +166,17 @@ function handleBoardMessage(msg, send, inbox) {
     // "Merge as it is" (#164): the card stays open until the acceptance is posted; the module
     // answers it and tells the orchestrator. No answer turn from here.
     if (accept) {
-      acceptReview(accept, { send, push: inbox.push });
+      // The continuation goes to the session that asked; the feedback stays with this page.
+      const { to } = answerTarget(
+        list.find((t) => t.id === accept.card),
+        inbox,
+      );
+      acceptReview(accept, {
+        send,
+        push: (m) => {
+          to.push(m);
+        },
+      });
       return true;
     }
     // Removing a flow task names the issues that waited for it and go on (#153).
@@ -149,10 +186,7 @@ function handleBoardMessage(msg, send, inbox) {
     // so status toggles / removals / re-clicks don't spawn spurious turns.
     if (msg.answer != null) {
       const task = list.find((t) => t.id === msg.id);
-      if (task?.kind === "question") {
-        inbox.push(answerTurn(task));
-        send({ type: "status", text: `⇠ answer to ${task.id} received — the Hive is resuming…` }); // instant banner
-      }
+      if (task?.kind === "question") deliverAnswer(task, send, inbox);
     }
     return true;
   }
@@ -269,9 +303,10 @@ function handleUserInput(msg, { send, inbox, holder, session }) {
 
 /**
  * @param {import("ws").RawData} raw
- * @param {{ log: (dir: string, obj: OutMsg) => void, send: Send, inbox: InboxLike, holder: PendingHolder, session: SessionState }} deps
+ * @param {{ log: (dir: string, obj: OutMsg) => void, send: Send, inbox: InboxLike, holder: PendingHolder, session: SessionState, key?: string }} deps
+ *   `key`: the page's session's LiveSession.key (#156), the origin of its board ops
  */
-export function handleClientMessage(raw, { log, send, inbox, holder, session }) {
+export function handleClientMessage(raw, { log, send, inbox, holder, session, key }) {
   /** @type {ClientMsg} */
   let msg;
   try {
@@ -308,7 +343,7 @@ export function handleClientMessage(raw, { log, send, inbox, holder, session }) 
     } else if (setupStarted()) {
       send(started);
     }
-  } else if (handleBoardMessage(msg, send, inbox)) {
+  } else if (handleBoardMessage(msg, send, inbox, key)) {
     // A board mutation (task status/removal, or a promotion approve/reject) —
     // handled and rebroadcast inside the helper.
   } else {

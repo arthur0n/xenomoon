@@ -13,6 +13,7 @@ const {
   liveSessions,
   nextActivity,
   onStatusChange,
+  findByKey,
 } = await import("./registry.js");
 
 /** @typedef {import("./connection.js").LiveSession} LiveSession */
@@ -137,4 +138,25 @@ test("a throwing listener is logged and does not stop the others", async (t) => 
   assert.equal(logged.mock.callCount(), 1);
   offBad();
   offGood();
+});
+
+test("findByKey finds a tracked session by key, also one with no SDK id yet; an untracked one is not found", () => {
+  const pre = /** @type {LiveSession} */ (/** @type {unknown} */ ({ key: "k-pre", id: null }));
+  const other = /** @type {LiveSession} */ (/** @type {unknown} */ ({ key: "k-other", id: "o" }));
+  trackSession(pre);
+  assert.equal(findByKey("k-pre"), pre);
+  assert.equal(findByKey("k-other"), undefined); // never tracked
+  trackSession(other);
+  assert.equal(findByKey("k-other"), other);
+  untrackSession(pre);
+  assert.equal(findByKey("k-pre"), undefined);
+  untrackSession(other);
+});
+
+test("findByKey with no key finds nothing, even a tracked session with no key", () => {
+  const a = fakeLs("nokey");
+  trackSession(a);
+  assert.equal(findByKey(null), undefined);
+  assert.equal(findByKey(""), undefined);
+  untrackSession(a);
 });

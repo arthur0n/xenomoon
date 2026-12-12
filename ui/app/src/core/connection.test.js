@@ -6,8 +6,8 @@ import { MAX_RECONNECT_ATTEMPTS, makeConnection } from "./connection.js";
 
 /** @typedef {import("./connection.js").SocketLike} SocketLike */
 
-/** @param {{ search?: string, onMessage?: (m: import("../../../lib/types.js").ServerMsg) => void }} [opts] */
-function harness({ search = "", onMessage } = {}) {
+/** @param {{ search?: string, onMessage?: (m: import("../../../lib/types.js").ServerMsg) => void, buildId?: string }} [opts] */
+function harness({ search = "", onMessage, buildId } = {}) {
   /** @type {FakeSocket[]} */
   const sockets = [];
   /** @type {{ fn: () => void, ms: number }[]} */
@@ -40,6 +40,9 @@ function harness({ search = "", onMessage } = {}) {
     }
   }
   const store = makeStore();
+  /** @type {Map<string, string>} */
+  const kv = new Map();
+  let reloads = 0;
   const conn = makeConnection({
     store,
     host: "h:1",
@@ -47,9 +50,12 @@ function harness({ search = "", onMessage } = {}) {
     WebSocket: FakeSocket,
     setTimeout: (fn, ms) => timers.push({ fn, ms }),
     onMessage,
+    buildId,
+    reload: () => void (reloads += 1),
+    storage: { getItem: (k) => kv.get(k) ?? null, setItem: (k, v) => void kv.set(k, v) },
   });
   const last = () => /** @type {FakeSocket} */ (sockets.at(-1));
-  return { store, conn, sockets, timers, last };
+  return { store, conn, sockets, timers, last, reloads: () => reloads };
 }
 
 void test("importing and making a connection constructs no socket until start()", async () => {
@@ -161,4 +167,118 @@ void test("a malformed frame is dropped: no dispatch, no onMessage, no throw", (
   h.last().onmessage?.({ data: "{not json" });
   assert.equal(h.store.getState(), before);
   assert.equal(calls, 0);
+});
+
+void test("#156 url sends ?session and ?resume from the page query; the store's key and id win after a server announce", () => {
+  const h = harness({ search: "?session=k1&resume=r1" });
+  assert.equal(h.conn.url(), "ws://h:1/?session=k1&resume=r1");
+  h.conn.start();
+  assert.equal(h.last().url, "ws://h:1/?session=k1&resume=r1");
+  h.last().open();
+  h.last().onmessage?.({ data: '{"type":"session","id":"r2","key":"k 2"}' });
+  assert.equal(h.conn.url(), "ws://h:1/?session=k%202&resume=r2");
+  h.last().close();
+  h.timers[0]?.fn();
+  assert.equal(h.last().url, "ws://h:1/?session=k%202&resume=r2");
+});
+
+void test("#156 a key announced before any SDK id reconnects with ?session only", () => {
+  const h = harness();
+  h.conn.start();
+  h.last().onmessage?.({ data: '{"type":"session","id":null,"key":"k3"}' });
+  h.last().close();
+  h.timers[0]?.fn();
+  assert.equal(h.last().url, "ws://h:1/?session=k3");
+});
+
+/** A started connection whose server said hello, then `session_closed` with `reason`.
+ * @param {string} reason */
+function closedHarness(reason) {
+  const h = harness();
+  h.conn.start();
+  h.last().open();
+  h.last().onmessage?.({ data: '{"type":"hello","buildId":null,"boot":"b"}' });
+  h.last().onmessage?.({ data: JSON.stringify({ type: "session_closed", reason }) });
+  return h;
+}
+
+void test("#156 after session_closed the close event schedules no reconnect and no socket is built", () => {
+  const h = closedHarness("stopped");
+  h.last().close();
+  assert.equal(h.timers.length, 0);
+  assert.equal(h.sockets.length, 1);
+  assert.notEqual(h.store.getState().session.status, "reconnecting…");
+  assert.equal(h.store.getState().connection.open, false);
+});
+
+void test("#156 after session_closed send puts nothing on the socket, and nothing queued flushes later", () => {
+  const h = closedHarness("replaced");
+  const sock = h.last();
+  h.conn.send({ n: 1 });
+  h.conn.send({ type: "reply", id: 1 });
+  sock.onmessage?.({ data: '{"type":"hello","buildId":null,"boot":"b"}' });
+  sock.onopen?.();
+  assert.deepEqual(sock.sent, []);
+});
+
+void test("#156 a message queued before session_closed is not flushed after it", () => {
+  const h = harness();
+  h.conn.start();
+  h.conn.send({ n: 1 }); // held: no hello yet
+  h.last().open();
+  h.last().onmessage?.({ data: '{"type":"session_closed","reason":"gone"}' });
+  h.last().onmessage?.({ data: '{"type":"hello","buildId":null,"boot":"b"}' });
+  assert.deepEqual(h.last().sent, []);
+});
+
+void test("#156 session_closed puts the reason in the store's session.closed, for each reason", () => {
+  for (const reason of ["stopped", "replaced", "gone"]) {
+    assert.equal(closedHarness(reason).store.getState().session.closed, reason);
+  }
+});
+
+/** A page on build page-1 that holds a card reply while a rebuilt server (page-2) greets it: the
+ * reload waits for the reply_result or the wait timer. */
+function reloadScheduled() {
+  const h = harness({ buildId: "page-1" });
+  h.conn.start();
+  h.last().open();
+  h.last().onmessage?.({ data: '{"type":"hello","buildId":"page-1","boot":"a"}' });
+  h.last().close();
+  h.conn.send({ type: "reply", id: 7 }); // held: the socket is down
+  h.timers[0]?.fn();
+  h.last().open();
+  h.last().onmessage?.({ data: '{"type":"hello","buildId":"page-2","boot":"b"}' });
+  assert.equal(h.reloads(), 0, "the reload is scheduled, not run");
+  return h;
+}
+
+void test("#156 a reload scheduled for a held reply does not run after session_closed: not on the frame, the result or the timer", () => {
+  const h = reloadScheduled();
+  const wait = h.timers.at(-1);
+  assert.ok(wait);
+  h.last().onmessage?.({ data: '{"type":"session_closed","reason":"stopped"}' });
+  assert.equal(h.reloads(), 0, "not when session_closed arrives");
+  h.last().onmessage?.({ data: '{"type":"reply_result","id":7,"applied":true}' });
+  assert.equal(h.reloads(), 0, "not when the held reply is acknowledged");
+  wait.fn();
+  assert.equal(h.reloads(), 0, "not when the wait timer runs");
+});
+
+void test("#156 without session_closed the same scheduled reload does run on the wait timer (the guard is the difference)", () => {
+  const h = reloadScheduled();
+  h.timers.at(-1)?.fn();
+  assert.equal(h.reloads(), 1);
+});
+
+void test("#156 a reconnect scheduled by a close does not build a socket once session_closed arrived", () => {
+  const h = harness();
+  h.conn.start();
+  h.last().open();
+  const old = h.last();
+  old.close(); // schedules the reconnect
+  assert.equal(h.timers.length, 1);
+  old.onmessage?.({ data: '{"type":"session_closed","reason":"replaced"}' });
+  h.timers[0]?.fn();
+  assert.equal(h.sockets.length, 1, "no new socket was created");
 });

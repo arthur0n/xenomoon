@@ -78,6 +78,14 @@ export function liveSessions() {
   return [...tracked];
 }
 
+/** The tracked session with this `key` (#156), also one with no SDK id yet; undefined if none.
+ * @param {string | null} key @returns {LiveSession | undefined} */
+export function findByKey(key) {
+  if (!key) return undefined;
+  for (const ls of tracked) if (ls.key === key) return ls;
+  return undefined;
+}
+
 let activity = 0;
 
 /** A process-wide strictly increasing activity stamp (first call returns 1). @returns {number} */

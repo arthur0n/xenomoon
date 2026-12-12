@@ -15,14 +15,19 @@ export { statusName } from "./project-state.js";
  * wall-clock ms of the session's last message, kept by stream.js (#130).
  * `textWait.line` is a wait the session wrote only in chat and kept after it was sent back once
  * (turn-end.text-wait.js, #153).
- * @typedef {Pick<LiveSession, "pending" | "busy" | "lastLine" | "activity" | "runningAgents" | "activitySeq" | "textWait"> & { lastMessageAt?: number }} StatusSession */
+ * @typedef {Pick<LiveSession, "key" | "id" | "pending" | "busy" | "lastLine" | "activity" | "runningAgents" | "activitySeq" | "textWait"> & { lastMessageAt?: number }} StatusSession */
 /** @typedef {{ name: string, path: string, domain: string, port: number, pid: number }} StatusEnv */
 /** @typedef {"idle" | "working" | "stuck" | "waiting"} StatusState */
+/** One session's own entry: `id` is its SDK session id (null until known), `state` decided for it
+ * alone by the merged rules, `activity` absent when it has none, `waiting` the text of its newest
+ * card (absent without one).
+ * @typedef {{ key: string, id: string | null, state: StatusState, lastLine: string, activity?: string, waiting?: string }} SessionEntry */
 /** `since` (ISO time of the stuck session's last message) is present only when state is "stuck".
  * `activity` (the most recently active session's tool in use or last text line, stream.js
  * activityLine) is absent when that session has none. `waitingKey` (present only when state is
  * "waiting") names the card `lastLine` shows, so a reader can tell a new card from the same one again.
- * @typedef {StatusEnv & { state: StatusState, sessions: number, lastLine: string, activity?: string, at: string, since?: string, waitingKey?: string }} StatusPayload */
+ * `sessionList` is always set by statusPayload; optional for a reader of an older server (the hub).
+ * @typedef {StatusEnv & { state: StatusState, sessions: number, lastLine: string, activity?: string, at: string, since?: string, waitingKey?: string, sessionList?: SessionEntry[] }} StatusPayload */
 
 /** A busy session silent this long is stuck (#130; owner decision: 15 minutes). */
 export const STUCK_AFTER_MS = 15 * 60 * 1000;
@@ -92,30 +97,55 @@ function stateOf(waiting, stuck, working) {
   return working ? "working" : "idle";
 }
 
-/** The text wait of the first idle session without a card that holds one (#153), or "".
+/** An idle session's text wait when it has no card (#153), or "".
+ * @param {StatusSession} s @returns {string} */
+const textWaitLine = (s) => (!s.busy.value && s.pending.size === 0 ? (s.textWait?.line ?? "") : "");
+
+/** The text wait of the first session that holds one, or "".
  * @param {StatusSession[]} sessions @returns {string} */
-const textWaitOf = (sessions) =>
-  sessions.find((s) => !s.busy.value && s.pending.size === 0 && s.textWait?.line)?.textWait?.line ??
-  "";
+const textWaitOf = (sessions) => sessions.map(textWaitLine).find(Boolean) ?? "";
+
+/** Busy turn or a running sub-agent. @param {StatusSession} s @returns {boolean} */
+const isWorking = (s) => s.busy.value || s.runningAgents > 0;
+
+/** The newest card (Map keeps insertion order). @param {StatusSession | undefined} s */
+const newestCard = (s) => [...(s?.pending.values() ?? [])].at(-1);
+
+/** One session's entry, its state by the same rules as the merged one (blocked issues belong to
+ * the project, not to a session). @param {StatusSession} s @param {number} now @returns {SessionEntry} */
+function sessionEntry(s, now) {
+  const card = newestCard(s);
+  const waiting = card ? pendingText(card.msg) : "";
+  const state = stateOf(!!card || !!textWaitLine(s), isStuck(s, now), isWorking(s));
+  return {
+    key: s.key,
+    id: s.id ?? null,
+    state,
+    lastLine: s.lastLine,
+    ...(s.activity ? { activity: s.activity } : {}),
+    ...(waiting ? { waiting } : {}),
+  };
+}
 
 /** Pure status snapshot. `waiting` (any pending card of any type, an open flow task blocked at
  * Publish: `blocked`, its issues, read off the board by the caller, or an idle session's text
  * wait) beats `stuck` (a busy session
  * silent for STUCK_AFTER_MS; `since` = the oldest such last message) beats `working` (busy turn or
  * a running sub-agent) beats `idle`. A card's text beats "blocked: #N", which beats the text
- * wait's line, as the lastLine.
+ * wait's line, as the lastLine. `sessionList` has one entry per session in the order given (the
+ * registry's creation order, oldest first).
  * @param {StatusSession[]} sessions @param {number} now @param {StatusEnv} env
  * @param {string[]} [blocked] @returns {StatusPayload} */
 export function statusPayload(sessions, now, env, blocked = []) {
   const waiting = sessions.filter((s) => s.pending.size > 0);
   // What waits on the owner without a card: blocked issues first, else a text wait.
   const ownerLine = blockedLineOf(blocked) || textWaitOf(sessions);
-  const working = sessions.some((s) => s.busy.value || s.runningAgents > 0);
+  const working = sessions.some(isWorking);
   const stuckAt = sessions.flatMap((s) => (isStuck(s, now) ? [s.lastMessageAt ?? now] : []));
   const state = stateOf(waiting.length > 0 || !!ownerLine, stuckAt.length > 0, working);
-  // The newest card (Map keeps insertion order) of the most recently active waiting session.
+  // The newest card of the most recently active waiting session.
   const asker = mostRecent(waiting);
-  const card = [...(asker?.pending.values() ?? [])].at(-1);
+  const card = newestCard(asker);
   const recent = mostRecent(sessions);
   const lastLine = card ? pendingText(card.msg) : ownerLine || (recent?.lastLine ?? "");
   const activity = recent?.activity;
@@ -133,6 +163,7 @@ export function statusPayload(sessions, now, env, blocked = []) {
     at: new Date(now).toISOString(),
     ...(state === "stuck" ? { since: new Date(Math.min(...stuckAt)).toISOString() } : {}),
     ...(asker && card ? { waitingKey: waitingKeyOf(asker, card) } : {}),
+    sessionList: sessions.map((s) => sessionEntry(s, now)),
   };
 }
 

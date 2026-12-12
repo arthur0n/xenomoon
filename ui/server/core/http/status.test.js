@@ -44,6 +44,7 @@ test("payload has exactly the documented keys", () => {
     "path",
     "pid",
     "port",
+    "sessionList",
     "sessions",
     "state",
   ]);

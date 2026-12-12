@@ -10,11 +10,19 @@ import { createWriteStream } from "node:fs";
 import path from "node:path";
 import { LOG_DIR } from "./config.js";
 import { redactImages } from "./user-input.js";
-import { registerLive, dropLive, untrackSession, nextActivity } from "./registry.js";
+import {
+  registerLive,
+  dropLive,
+  untrackSession,
+  nextActivity,
+  findByKey,
+  liveSessions,
+} from "./registry.js";
 import { emitRunning } from "./stream.js";
 import { chatItem } from "../../lib/chat-items.js";
 import { features } from "./feature-port.js";
 import { readBuildId } from "./app-build.js";
+import { handOffLoop } from "./autonomous-holder.js";
 
 /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
 /** @typedef {import("../../lib/types.js").Reply} Reply */
@@ -36,7 +44,9 @@ import { readBuildId } from "./app-build.js";
 /** A live session, re-bindable across browser connections. Held in the registry (registry.js)
  * keyed by its SDK session id while running; a reconnecting client re-attaches to it instead of
  * cold-resuming from disk, so its in-flight sub-agents survive a disconnect.
+ * `key` is a random id set once at creation, never changed (the status `sessionList` entry, #156).
  * @typedef {{
+ *   key: string,
  *   id: string | null,
  *   conn: Conn,
  *   inbox: Inbox,
@@ -73,6 +83,10 @@ const MAX_DETACHED_BUFFER = 2000;
 // start — so a quick refresh / phone-wake re-attaches, but a truly-abandoned idle session is reaped.
 const IDLE_DETACH_GRACE_MS = 75_000;
 
+/** Each connection's "this page only" delivery (createLogger's `deliver`): a board fan-out and a
+ * resync snapshot go through it, so neither fans out again (#156). @type {WeakMap<Conn, (obj: OutMsg) => void>} */
+const pageDelivery = new WeakMap();
+
 /** Per-connection NDJSON logger + the `send` that mirrors every outgoing message into it. `send`
  * targets `conn.socket` (swappable) and BUFFERS into `conn.buffer` while detached (socket null),
  * so a reconnecting client re-binds to this same session. @param {Conn} conn */
@@ -101,8 +115,8 @@ export function createLogger(conn) {
         : (obj.type ?? "");
     console.log(`[${sessionTag}] ${dir} ${brief}`);
   };
-  /** @param {OutMsg} obj */
-  const send = (obj) => {
+  /** This page only: log it, send it on the socket or buffer it while detached. @param {OutMsg} obj */
+  const deliver = (obj) => {
     log("out", obj);
     const s = conn.socket;
     if (s && s.readyState === s.OPEN) s.send(JSON.stringify(obj));
@@ -111,8 +125,24 @@ export function createLogger(conn) {
       if (conn.buffer.length > MAX_DETACHED_BUFFER) conn.buffer.shift();
     }
   };
+  pageDelivery.set(conn, deliver);
+  /** @param {OutMsg} obj */
+  const send = (obj) => {
+    deliver(obj);
+    if (obj.type === "tasks" || obj.type === "autonomousMode") fanOutBoard(conn, obj);
+  };
   console.log(`session log: ${logFile}`);
   return { log, send, end: () => logStream.end() };
+}
+
+/** A board change and the Autonomous Mode state reach every open page of the project (#156): the
+ * same `tasks` / `autonomousMode` message goes to every OTHER tracked live session through its own
+ * page-only delivery (a detached one buffers it).
+ * @param {Conn} from the sending session's connection @param {OutMsg} obj */
+function fanOutBoard(from, obj) {
+  for (const other of liveSessions()) {
+    if (other.conn !== from) pageDelivery.get(other.conn)?.(obj);
+  }
 }
 
 /** The user side of the session: an async iterable the SDK consumes, fed by
@@ -316,7 +346,12 @@ export function teardown(ls) {
     clearTimeout(ls.graceTimer);
     ls.graceTimer = null;
   }
-  ls.session.autonomousLoop?.disarm();
+  // The stream ended with a page still attached: it is told and closed. stopSession and the idle
+  // grace come here with no socket, so a page is told once.
+  const ws = ls.conn.socket;
+  ls.conn.socket = null;
+  if (ws) closeForGood(ws, "gone");
+  handOffLoop(ls); // a holder's end passes the project's one check loop on (autonomous-holder.js)
   // Pulse is a process singleton; only a DEAD session stops being a delivery target — a merely
   // detached one keeps receiving beats (its inbox is alive and the turn output buffers for replay).
   if (ls.session.pulseId != null) features().pulse.unregisterSession(ls.session.pulseId);
@@ -329,6 +364,36 @@ export function teardown(ls) {
   ls.endLog();
   console.log(`[${ls.id ?? "pre-id"}] teardown — session ended`);
   if (ls.id) dropLive(ls.id);
+}
+
+/** Why a page's session is over for it (#156): stopped (the stop route), replaced (another socket
+ * took the session over), gone (the session ended, or no live session has the page's key).
+ * @typedef {"stopped" | "replaced" | "gone"} ClosedReason */
+
+/** Tell a page its session is over for it, then close its socket. The page does not reconnect.
+ * @param {import("ws").WebSocket} ws @param {ClosedReason} reason
+ * @param {number} [code] @param {string} [text] */
+export function closeForGood(ws, reason, code = 1000, text = `session ${reason}`) {
+  if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: "session_closed", reason }));
+  ws.close(code, text);
+}
+
+/** End one live session for good (#156): its page gets `session_closed` "stopped" and its socket
+ * closes (detached first, so the close is not a detach), then teardown runs. @param {LiveSession} ls */
+export function stopSession(ls) {
+  const ws = ls.conn.socket;
+  ls.conn.socket = null;
+  if (ws) closeForGood(ws, "stopped");
+  teardown(ls);
+}
+
+/** The stop route's call: stop the live session with this key. False when no session has it.
+ * @param {string} key @returns {boolean} */
+export function stopSessionByKey(key) {
+  const ls = findByKey(key);
+  if (!ls) return false;
+  stopSession(ls);
+  return true;
 }
 
 /** A browser socket closed. DON'T abort — DETACH: null the socket (so `send` buffers) and let the
@@ -388,13 +453,15 @@ export function flushBuffer(ls) {
  * @returns {{ resync: () => void, onSessionId: (id: string) => void, onBusyChange: () => void }} */
 export function buildSessionHooks({ ls, send, session, runningByTask }) {
   // Re-emit every authoritative snapshot the client needs to rebuild its view from scratch — used
-  // at startup AND when a reconnecting client re-attaches (reattach calls ls.resync).
+  // at startup AND when a reconnecting client re-attaches (reattach calls ls.resync). The snapshots
+  // are for this page only (its page-only delivery), so the board snapshot does not fan out (#156).
   const resync = () => {
-    send({ type: "policy", value: session.policy });
-    send({ type: "tasks", tasks: features().tasks.readTasks() });
-    emitRunning(runningByTask, send);
-    send({ type: "promotions", items: features().promotions.readPromotions() });
-    send({ type: "autonomousMode", payload: features().autonomous.readAutonomous() });
+    const page = pageDelivery.get(ls.conn) ?? send;
+    page({ type: "policy", value: session.policy });
+    page({ type: "tasks", tasks: features().tasks.readTasks() });
+    emitRunning(runningByTask, page);
+    page({ type: "promotions", items: features().promotions.readPromotions() });
+    page({ type: "autonomousMode", payload: features().autonomous.readAutonomous() });
   };
   ls.resync = resync;
   // Register in the live-session registry the moment the SDK reveals the session id (mid-stream),
@@ -407,7 +474,7 @@ export function buildSessionHooks({ ls, send, session, runningByTask }) {
     registerLive(id, ls);
     if (!ls.announced) {
       ls.announced = true;
-      send({ type: "session", id });
+      send({ type: "session", id, key: ls.key });
     }
   };
   // Re-evaluate the detach grace at each turn boundary (busy flips): keep a detached session alive

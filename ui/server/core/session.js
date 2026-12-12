@@ -6,6 +6,7 @@
 // lifecycle (connection.js), stream bookkeeping (session-stream-tracker.js), the permission layer
 // (session-permissions.js), browser-message dispatch (session-client-messages.js), and
 // plugin resolution (session-plugins.js).
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { features } from "./feature-port.js";
@@ -13,8 +14,9 @@ import { buildUiServer } from "../mcp-tools/ui-server.js";
 import { maybeKickoffSyncHold } from "./first-boot.js";
 import { createChatWindow } from "./chat-window.js";
 import { runWithRetry } from "./stream.js";
-import { getLive, trackSession } from "./registry.js";
+import { getLive, trackSession, findByKey } from "./registry.js";
 import {
+  closeForGood,
   createLogger,
   createInbox,
   makeWaitFor,
@@ -33,6 +35,7 @@ import { resolveSessionPlugins, resolveSessionRoots } from "./session-plugins.js
 import { browserExtraArgs } from "./session-browser.js";
 import { buildSessionEnv } from "./session-env.js";
 import { countPushes, makeTurnEnd } from "./turn-end.js";
+import { armUnlessHeld, dropLoops } from "./autonomous-holder.js";
 
 import {
   DEFAULT_POLICY,
@@ -74,7 +77,7 @@ export const SETTING_SOURCES = Object.freeze(["project", "local"]);
 /** @typedef {import("./connection.js").LiveSession} LiveSession */
 /** Per-connection mutable session state, shared between runSession and the client-message
  * handlers. `autonomousLoop` is set by runSession once the check loop is built.
- * @typedef {{ policy: string, query?: { interrupt?: () => Promise<void>, stopTask?: (taskId: string) => Promise<void> }, autonomousLoop?: { arm: (fireNow?: boolean) => void, disarm: () => void }, autonomousActive?: boolean, pulseId?: number, fetchedDocs?: Set<string> }} SessionState */
+ * @typedef {{ policy: string, query?: { interrupt?: () => Promise<void>, stopTask?: (taskId: string) => Promise<void> }, autonomousLoop?: import("./feature-port.js").CheckLoop, autonomousActive?: boolean, pulseId?: number, fetchedDocs?: Set<string> }} SessionState */
 
 /** Everything appended to Claude Code's own preset: the orchestrator role, then the blocks that
  * describe THIS session's actual team and tools. Hermes/Kimi/Codex appear only when those
@@ -112,6 +115,21 @@ const turnEndHook = (ls, inbox, running) =>
     paused: () => features().tasks.isPaused(PROJECT_DIR), // quiet under the pause (#159)
     send: ls.send,
     textWait: ls.textWait,
+  });
+
+/** The session's own MCP tools (ui-server.js), moved out of runSession (its line cap): its inbox
+ * push, its log and its key, so a board question remembers which session asked (#156); the
+ * autonomous tool's "complete"/"pause" disarm every session's check loop (autonomous-holder.js).
+ * @param {LiveSession} ls @param {Omit<Parameters<typeof buildUiServer>[0], "hermesPush" | "log" | "key" | "disarm">} deps */
+const uiTools = (ls, deps) =>
+  buildUiServer({
+    ...deps,
+    hermesPush: ls.inbox.push,
+    log: ls.log,
+    key: ls.key,
+    disarm: () => {
+      dropLoops(ls.session.autonomousLoop);
+    },
   });
 
 /**
@@ -155,7 +173,7 @@ function runSession({
       maybeKickoffSyncHold(inbox.push);
       // Re-arm the check loop if a goal survived the reconnect (resync already sent the flag).
       // fireNow=true on resume: first interval tick is 5 min away
-      checkLoop.arm((session.autonomousActive = features().autonomous.readAutonomous().active));
+      armUnlessHeld(checkLoop, (session.autonomousActive = autonomous.readAutonomous().active));
       if (resumeId) {
         const history = features().transcripts.sessionHistory(resumeId);
         for (const item of history) ls.chat.add(item); // the window starts from the stored chat
@@ -230,16 +248,7 @@ function runSession({
             },
             canUseTool,
             abortController: abort,
-            mcpServers: {
-              ui: buildUiServer({
-                waitFor,
-                callers,
-                send,
-                hermesPush: inbox.push,
-                disarm: checkLoop.disarm,
-                log: ls.log,
-              }),
-            },
+            mcpServers: { ui: uiTools(ls, { waitFor, callers, send }) },
             // `--chrome` when the baked descriptor says browser: "chrome"; {} otherwise, which is the
             // SDK's own default for extraArgs (see session-browser.js).
             extraArgs: browserExtraArgs(DOMAIN.browser),
@@ -287,12 +296,14 @@ function runSession({
  * session's captured deps. @param {import("ws").WebSocket} ws @param {LiveSession} ls */
 function bindSocket(ws, ls) {
   ws.on("message", (raw) => {
+    if (ls.done) return; // an ended session takes no message, whatever its type (#156)
     handleClientMessage(raw, {
       log: ls.log,
       send: ls.send,
       inbox: ls.inbox,
       holder: ls,
       session: ls.session,
+      key: ls.key,
     });
   });
   ws.on("close", () => {
@@ -307,12 +318,14 @@ function bindSocket(ws, ls) {
  * approval cards. No second query is started. @param {LiveSession} ls @param {import("ws").WebSocket} ws */
 function reattach(ls, ws) {
   const old = ls.conn.socket;
-  if (old && old !== ws && old.readyState === old.OPEN) old.close(4000, "session re-attached");
+  if (old && old !== ws && old.readyState === old.OPEN) {
+    closeForGood(old, "replaced", 4000, "session re-attached"); // the old page stops reconnecting
+  }
   ls.conn.socket = ws;
   bindSocket(ws, ls);
   evaluateGrace(ls); // attached now → cancels any pending teardown
   ls.send(helloMessage()); // first, before the session id, the buffer, resync and the replay (#132)
-  ls.send({ type: "session", id: ls.id }); // (re)assert the client's reconnect key
+  ls.send({ type: "session", id: ls.id, key: ls.key }); // (re)assert the client's reconnect keys
   ls.send({ type: "history", items: ls.chat.items() });
   flushBuffer(ls);
   ls.resync();
@@ -320,19 +333,27 @@ function reattach(ls, ws) {
   console.log(`[${ls.id ?? "pre-id"}] reattach — re-bound to live session`);
 }
 
-/** Wire up one browser connection. If it presents a `?resume=<id>` for a session still LIVE in the
- * registry (brief disconnect / laptop wake / refresh within the grace window), re-attach to it — the
- * sub-agents never died. Otherwise build a fresh session (disk-resume when `?resume` is set but the
- * session is gone: grace expired or server restarted). Either way the first message is `hello`.
+/** Wire up one browser connection. If it presents a `?session=<key>` (#156) or a `?resume=<id>` of a
+ * session still LIVE in the registry (brief disconnect / laptop wake / refresh within the grace
+ * window), re-attach to it — the sub-agents never died; the key wins over the id. A key that is not
+ * live with no `resume` gets `session_closed` "gone" and no session. Otherwise build a fresh session
+ * (disk-resume when `?resume` is set but the session is gone: grace expired or server restarted).
+ * Either way the first message is `hello`.
  * `run` starts the session (runSession); a test passes a double so no SDK query starts.
  * @param {import("ws").WebSocket} ws @param {import("node:http").IncomingMessage} req
  * @param {typeof runSession} [run] */
 export function handleConnection(ws, req, run = runSession) {
-  const resumeId = new URL(req.url ?? "/", "http://localhost").searchParams.get("resume");
+  const params = new URL(req.url ?? "/", "http://localhost").searchParams;
+  const resumeId = params.get("resume");
+  const key = params.get("session");
 
-  const existing = getLive(resumeId);
+  const existing = findByKey(key) ?? getLive(resumeId);
   if (existing) {
     reattach(existing, ws);
+    return;
+  }
+  if (key && !resumeId) {
+    closeForGood(ws, "gone");
     return;
   }
 
@@ -352,6 +373,7 @@ export function handleConnection(ws, req, run = runSession) {
   const callers = makeCallerQueue(); // agent label per allowed form/design call, per tool
   /** @type {LiveSession} */
   const ls = {
+    key: randomUUID(),
     id: resumeId,
     conn,
     inbox,
@@ -385,6 +407,7 @@ export function handleConnection(ws, req, run = runSession) {
   });
 
   send(helloMessage()); // first, before resync and any session output (#132)
+  send({ type: "session", id: resumeId, key: ls.key }); // the page's reconnect key, before an SDK id
   bindSocket(ws, ls);
   run({
     resumeId,

@@ -11,6 +11,7 @@ import { redactFor } from "./status-redact.js";
  *   getRoutes: Record<string, () => unknown>,
  *   postRoutes: Record<string, (req: Req, res: Res) => void>,
  *   deleteSession: (id: string) => boolean,
+ *   stopSession?: (key: string) => boolean,
  *   handleAgentApi: (req: Req, res: Res, url: string) => void,
  *   appPage: (req: Req, res: Res, pathname: string) => boolean,
  *   status: {
@@ -71,6 +72,25 @@ function refuseForeign(req, res) {
   return true;
 }
 
+/** `POST /api/sessions/<key>/stop` (#156): stop that live session; 200 `{ ok: true }`, or 404 when
+ * no live session has the key. Any other method is not this route. True when handled.
+ * @param {Req} req @param {Res} res @param {RequestDeps} deps @param {string} pathname
+ * @returns {boolean} */
+function routeStop(req, res, deps, pathname) {
+  const match = req.method === "POST" && /^\/api\/sessions\/([^/]+)\/stop$/.exec(pathname);
+  if (!match) return false;
+  let key = "";
+  try {
+    key = decodeURIComponent(match[1] ?? "");
+  } catch {
+    // a malformed escape names no session: 404 below
+  }
+  const ok = key !== "" && (deps.stopSession?.(key) ?? false);
+  res.writeHead(ok ? 200 : 404, { "content-type": "application/json" });
+  res.end(JSON.stringify(ok ? { ok: true } : { error: "no live session has this key" }));
+  return true;
+}
+
 /** @param {RequestDeps} deps @returns {(req: Req, res: Res) => void} */
 export function makeRequestHandler(deps) {
   return (req, res) => {
@@ -85,6 +105,7 @@ export function makeRequestHandler(deps) {
       res.end(JSON.stringify(getRoute()));
       return;
     }
+    if (routeStop(req, res, deps, pathname)) return;
     if (req.method === "DELETE" && url.startsWith("/api/sessions/")) {
       const id = decodeURIComponent(url.slice("/api/sessions/".length));
       const ok = deps.deleteSession(id);

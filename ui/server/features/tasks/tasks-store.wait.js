@@ -20,7 +20,7 @@ import { sameCounts } from "../../../lib/merge-decision.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("./flow-machine.js").WaitFlow} WaitFlow */
-/** @typedef {{ by?: "owner" }} OpOrigin */
+/** @typedef {{ by?: "owner", session?: string }} OpOrigin */
 /** @typedef {import("./flow-task.js").ProjectRules} ProjectRules */
 /** The rules of issue `issue`'s moves (the store reads them). @typedef {(issue: string) => ProjectRules} RulesOf */
 /** The owner's pick of "Merge as it is" (#164): the issue, its wait card (still open), the head
@@ -174,8 +174,10 @@ export function repairWaits(list, now, rulesOf) {
  * @param {Task[]} list @param {string | number | undefined} issue @param {string} now
  * @param {string | undefined} agent @param {string} [why] a line for the owner, kept as the card's note
  * @param {ProjectRules} [rules] the issue's rules, for where each option lands (waitOptions)
+ * @param {string} [askedBy] the key of the session whose op opened the wait (#156), kept as the
+ *   card's `askedBy` so the answer goes there; absent when no session caused it (a repair)
  * @returns {{ list: Task[], card?: string }} */
-export function withWaitCard(list, issue, now, agent, why, rules = {}) {
+export function withWaitCard(list, issue, now, agent, why, rules = {}, askedBy) {
   const { key, open, state } = openFlowOf(list, issue);
   if (!key || !open || state?.at !== "waiting-owner") return { list };
   // A wait keeps its card unless the card was lost (missing, closed, taken from the owner or
@@ -210,7 +212,13 @@ export function withWaitCard(list, issue, now, agent, why, rules = {}) {
   return {
     list: [
       ...next,
-      { ...card, issue: Number(key), wait: /** @type {const} */ (true), ...findings },
+      {
+        ...card,
+        issue: Number(key),
+        wait: /** @type {const} */ (true),
+        ...findings,
+        ...(askedBy ? { askedBy } : {}),
+      },
     ],
     card: card.id,
   };
@@ -219,14 +227,14 @@ export function withWaitCard(list, issue, now, agent, why, rules = {}) {
 /** Op "flow" out of Waiting for the owner before the owner's answer on the wait card: refused
  * (waitRefusal), with a missing card opened now (`write`: the list to store). Undefined when the
  * move may go on.
- * @param {Task[]} list @param {{ issue?: string | number, to?: string, _by?: string }} op
+ * @param {Task[]} list @param {{ issue?: string | number, to?: string, _by?: string, _session?: string }} op
  * @param {string} now @param {ProjectRules} rules the issue's rules (withWaitCard)
  * @returns {{ list: Task[], error: string, write?: true } | undefined} */
 export function waitHold(list, op, now, rules) {
   const { key, state } = openFlowOf(list, op.issue);
   const error = state && op.to != null ? waitRefusal(state, String(op.to)) : undefined;
   if (!error) return undefined;
-  const carded = withWaitCard(list, key, now, op._by, undefined, rules);
+  const carded = withWaitCard(list, key, now, op._by, undefined, rules, op._session);
   if (!carded.card) return { list, error };
   return { list: carded.list, error: `${error} Card ${carded.card} is open now.`, write: true };
 }

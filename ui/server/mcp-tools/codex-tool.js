@@ -614,9 +614,10 @@ export async function runPrReview(input, send, deps = {}) {
 }
 
 /** Build the Codex review tool. @param {Send} send
- * @param {Partial<PR.PrDeps>} [deps] the pr-review's gh and tasks-op runners (default: real) */
-export function makeCodexTool(send, deps = {}) {
-  const prDeps = { gh: deps.gh ?? PR.defaultGh, flow: deps.flow ?? PR.defaultFlow(send) };
+ * @param {Partial<PR.PrDeps>} [deps] the pr-review's gh and tasks-op runners (default: real)
+ * @param {string} [key] the session's LiveSession.key (#156), the origin of the real tasks op */
+export function makeCodexTool(send, deps = {}, key) {
+  const prDeps = { gh: deps.gh ?? PR.defaultGh, flow: deps.flow ?? PR.defaultFlow(send, key) };
   return tool(
     "codex",
     "Run ONE code review through your external Codex coworker (OpenAI's model, OpenAI's billing — " +

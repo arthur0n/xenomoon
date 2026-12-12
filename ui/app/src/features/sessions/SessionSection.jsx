@@ -6,6 +6,13 @@ import { useStore } from "../../core/store.js";
 import { contextMeter, nextMeta, planUsage, sessionModelText } from "./status-view.js";
 import RecentSessions from "./RecentSessions.jsx";
 
+/** The status line once the session is over for this page (`session_closed`, #156), per reason. */
+const CLOSED_LINES = {
+  stopped: "This session was stopped.",
+  replaced: "This session is open in another tab.",
+  gone: "This session has ended.",
+};
+
 /** @param {{ send: (msg: object) => void }} props */
 export default function SessionSection({ send }) {
   const session = useStore((s) => s.session);
@@ -17,6 +24,7 @@ export default function SessionSection({ send }) {
   const next = nextMeta(meta, session.status);
   if (next !== meta) setMeta(next);
 
+  const line = session.closed ? CLOSED_LINES[session.closed] : next;
   const ctx = contextMeter(session);
   const plan = planUsage(rateLimit);
 
@@ -54,7 +62,7 @@ export default function SessionSection({ send }) {
               {sessionModelText(session)}
             </span>
             <span className="session-strip-meta" id="session-meta">
-              {next}
+              {line}
             </span>
           </div>
           <div className="ctx-meter" id="ctx-meter" title="Context window used this session">

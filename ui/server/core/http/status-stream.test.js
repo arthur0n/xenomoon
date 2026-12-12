@@ -461,3 +461,36 @@ test("stream: without changeKey the project key stays, so a nested hub change se
   f.notify();
   assert.equal(res.writes.length, 1);
 });
+
+/** @param {Record<string, unknown>} [patch] */
+const entryOf = (patch = {}) => ({ key: "k1", id: null, state: "idle", lastLine: "a", ...patch });
+
+/** Opens a stream whose list holds one entry, drained so the next change is the one written; the
+ * stream is closed when `t` ends. @param {import("node:test").TestContext} t */
+function openWithList(t) {
+  const f = fakes();
+  f.set(/** @type {never} */ ({ sessionList: [entryOf()] }));
+  const opened = openBlocked(f);
+  t.after(() => {
+    opened.stream.closeAll();
+  });
+  opened.res.accept = true;
+  opened.res.emit("drain");
+  return { f, ...opened };
+}
+
+for (const patch of [{ lastLine: "b" }, { state: "working" }, { waiting: "Which db?" }]) {
+  test(`stream: a change of one session entry's ${Object.keys(patch)[0]} alone sends an event`, (t) => {
+    const { f, res } = openWithList(t);
+    f.set(/** @type {never} */ ({ sessionList: [entryOf(patch)] }));
+    f.notify();
+    assert.equal(res.writes.length, 2);
+  });
+}
+
+test("stream: an unchanged session list sends no event", (t) => {
+  const { f, res } = openWithList(t);
+  f.set(/** @type {never} */ ({ sessionList: [entryOf()], at: "t1" }));
+  f.notify();
+  assert.equal(res.writes.length, 1);
+});

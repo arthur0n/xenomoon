@@ -14,8 +14,9 @@
 
 /** A board mutation as the board ops take it (features/tasks/tasks-store.js applyTaskOp).
  * @typedef {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, answer?: string, typed?: boolean, issue?: string | number, to?: string, waitsFor?: string | number, confirmed?: boolean, slice?: number, red?: boolean, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string }> }} TaskOp */
-/** Who asked for a board mutation: `by: "owner"` only from the browser board handler.
- * @typedef {{ by?: "owner" }} OpOrigin */
+/** Who asked for a board mutation: `by: "owner"` only from the browser board handler; `session`:
+ * the key of the live session that caused it (#156).
+ * @typedef {{ by?: "owner", session?: string }} OpOrigin */
 
 /**
  * @typedef {object} TasksFeature
@@ -59,13 +60,13 @@
  */
 
 /** The check loop of one session (features/autonomous/autonomous-control.js makeCheckLoop).
- * @typedef {{ arm: (fireNow?: boolean) => void, disarm: () => void }} CheckLoop */
+ * @typedef {{ arm: (fireNow?: boolean) => void, disarm: () => void, isArmed: () => boolean }} CheckLoop */
 
 /**
  * @typedef {object} AutonomousFeature
  * @property {() => Autonomous} readAutonomous
  * @property {(deps: { push: (m: SDKUserMessage) => void, send: (obj: OutMsg) => void, isBusy: () => boolean, paused?: () => boolean }) => CheckLoop} makeCheckLoop
- * @property {(msg: { type: string, action?: string, goal?: string }, deps: { send: (obj: OutMsg) => void, push: (m: SDKUserMessage) => void, loop: { arm: () => void, disarm: () => void } }) => boolean} handleAutonomousControl
+ * @property {(msg: { type: string, action?: string, goal?: string }, deps: { send: (obj: OutMsg) => void, push: (m: SDKUserMessage) => void, loop: CheckLoop }) => boolean} handleAutonomousControl
  */
 
 /**

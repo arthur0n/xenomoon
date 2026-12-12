@@ -74,8 +74,9 @@ export function exitOf(ways, howFar) {
   return stop !== null && stop === stopRoute(ways).at(-1) ? "waiting-proof" : "ready-not-published"; // prettier-ignore
 }
 
-/** The real dependencies, with `deps` over them. @param {Send} send @param {PublishDeps} deps */
-function withDefaults(send, deps) {
+/** The real dependencies, with `deps` over them. @param {Send} send @param {PublishDeps} deps
+ * @param {string} [key] the session's key (#156): the origin of the flow moves */
+function withDefaults(send, deps, key) {
   const now = deps.now ?? (() => new Date().toISOString());
   return {
     projectDir: deps.projectDir ?? PROJECT_DIR,
@@ -88,7 +89,7 @@ function withDefaults(send, deps) {
     flow:
       deps.flow ??
       ((/** @type {{ op: "flow", issue: string, to: string }} */ op) =>
-        applyTaskOp({ ...op, _by: "publish" }, now(), {}, deps.publishDeps)),
+        applyTaskOp({ ...op, _by: "publish" }, now(), { session: key }, deps.publishDeps)),
     writeBlocked: deps.writeBlocked ?? writeBlocked,
     writeReview: deps.writeReview ?? writeReview,
     readFacts:
@@ -294,9 +295,10 @@ export async function publish(input, d) {
   return settle(d, issue, tree.head, res, exitOf(ways, howFar));
 }
 
-/** Build the publish tool (registered by ui-server.js). @param {Send} send @param {PublishDeps} [deps] */
-export function makePublishTool(send, deps = {}) {
-  const d = withDefaults(send, deps);
+/** Build the publish tool (registered by ui-server.js). @param {Send} send @param {PublishDeps} [deps]
+ * @param {string} [key] the session's LiveSession.key (#156) */
+export function makePublishTool(send, deps = {}, key) {
+  const d = withDefaults(send, deps, key);
   return tool(
     "publish",
     PUBLISH_DESCRIPTION,

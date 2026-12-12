@@ -40,6 +40,7 @@ import { currentStatus } from "../core/http/status.js";
 import { makeStatusStream } from "../core/http/status-stream.js";
 import { attachSessionUpgrade } from "../core/http/upgrade.js";
 import { onStatusChange } from "../core/registry.js";
+import { stopSessionByKey } from "../core/connection.js";
 import { reclaimPortIfBusy } from "../core/http/port.js";
 import { handleConnection } from "../core/session.js";
 import { prepareGame } from "../cli/materialize.js";
@@ -354,6 +355,7 @@ const server = http.createServer(
     getRoutes: GET_ROUTES,
     postRoutes: POST_ROUTES,
     deleteSession,
+    stopSession: stopSessionByKey,
     handleAgentApi,
     appPage: makeAppPage({ state: appBuild.state }),
     status: {

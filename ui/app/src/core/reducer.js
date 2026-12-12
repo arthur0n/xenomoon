@@ -27,10 +27,31 @@ const CARD_TYPES = new Set(["ask", "form", "design", "permission"]);
 /** @param {ServerMsg} msg @returns {msg is CardMsg} */
 const isCard = (msg) => CARD_TYPES.has(msg.type);
 
+/** @typedef {Extract<ServerMsg, { type: "session" | "session_closed" }>} SessionMsg */
+/** @param {ServerMsg} msg @returns {msg is SessionMsg} */
+const isSessionMsg = (msg) => msg.type === "session" || msg.type === "session_closed";
+
+/** `session`: the reconnect keys (connection.js); a message with no key keeps the held one.
+ * `session_closed` (#156): over for this page, nothing runs; connection.js stops reconnecting.
+ * Every card still open or sending settles ("The session ended"): no reply can reach the server.
+ * @param {State} s @param {SessionMsg} msg @returns {State} */
+function foldSession(s, msg) {
+  if (msg.type === "session_closed") {
+    const approvals = s.approvals.some((a) => !a.settled)
+      ? s.approvals.map((a) => (a.settled ? a : settleCard(a, "The session ended")))
+      : s.approvals;
+    const session = { ...s.session, closed: msg.reason };
+    return { ...s, approvals, running: [], busy: false, session };
+  }
+  const key = msg.key ? { key: msg.key } : {};
+  return { ...s, session: { ...s.session, id: msg.id, ...key } };
+}
+
 /** @param {State} s @param {ServerMsg} msg @returns {State} */
 export function reduce(s, msg) {
   // The cards go first, so the switch stays inside the complexity limit (one label per message).
   if (isCard(msg)) return foldCard(s, msg);
+  if (isSessionMsg(msg)) return foldSession(s, msg);
   switch (msg.type) {
     case "tasks":
       return { ...s, tasks: msg.tasks }; // SNAPSHOT — replace
@@ -48,8 +69,6 @@ export function reduce(s, msg) {
       return foldUserAck(s, msg.cid);
     case "status":
       return { ...s, chat: [...s.chat, { kind: "banner", text: msg.text }] };
-    case "session":
-      return { ...s, session: { ...s.session, id: msg.id } }; // reconnect key (see websocket.js)
     case "permission_denied":
       return foldDenied(s, msg);
     case "reply_result":
@@ -191,11 +210,15 @@ function foldCard(s, msg) {
   const old = s.approvals.find((a) => a.id === msg.id && !a.settled);
   if (old?.replay === replay) return s;
   const kept = old
-    ? s.approvals.map((a) =>
-        a === old ? { ...a, settled: { note: "Replaced by a newer screen" } } : a,
-      )
+    ? s.approvals.map((a) => (a === old ? settleCard(a, "Replaced by a newer screen") : a))
     : s.approvals;
   return { ...s, approvals: [...kept, toApproval(s, msg, replay)] };
+}
+
+/** A card the page can no longer answer: settled with `note` (settled wins over `sending`,
+ * card-view.js). @param {Approval} a @param {string} note @returns {Approval} */
+function settleCard(a, note) {
+  return { ...a, settled: { note } };
 }
 
 /** `key` is `${boot}#${id}#${n}`, n = how many approvals with this boot and id the state already

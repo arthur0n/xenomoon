@@ -265,8 +265,10 @@ const ASK_DESCRIPTION =
 /**
  * @param {(obj: import("../../lib/types.js").OutMsg) => void} send
  * @param {import("../core/connection.js").LiveSession["log"]} log
+ * @param {string} [key] the session's key (LiveSession.key): a question filed here remembers it as
+ *   `askedBy`, so its answer goes back to this session (#156)
  */
-export function makeAskTool(send, log) {
+export function makeAskTool(send, log, key) {
   return tool(
     "ask",
     ASK_DESCRIPTION,
@@ -335,7 +337,7 @@ export function makeAskTool(send, log) {
       _by: z.string().optional().describe("internal — server-set; ignore"),
     },
     async (input) => {
-      if (input.kind) return askPreset(send, log, { ...input, kind: input.kind });
+      if (input.kind) return askPreset(send, log, { ...input, kind: input.kind }, key);
       if (!input.question || !input.recommendation) {
         return fail(
           "ask refused: a free question needs question and recommendation (your recommended answer + why).",
@@ -361,6 +363,8 @@ export function makeAskTool(send, log) {
         input.options,
         input._by ?? "background",
         new Date().toISOString(),
+        undefined,
+        key,
       );
       send({ type: "tasks", tasks: list });
       return FILED;
@@ -384,8 +388,9 @@ const FILED = {
 /** A preset ask: built, gated like a free question that names its issue, then filed.
  * @param {(obj: import("../../lib/types.js").OutMsg) => void} send
  * @param {import("../core/connection.js").LiveSession["log"]} log
- * @param {AskInput & { kind: QuestionPreset, _by?: string }} input */
-function askPreset(send, log, input) {
+ * @param {AskInput & { kind: QuestionPreset, _by?: string }} input
+ * @param {string} [key] the asking session's key, stored as the question's `askedBy` (#156) */
+function askPreset(send, log, input, key) {
   const built = buildPreset(input);
   if ("isError" in built) return built;
   const busy = chatBusy(input.kind, readTasks());
@@ -401,7 +406,8 @@ function askPreset(send, log, input) {
   });
   if (refused) return refused;
   const options = built.options.map(({ label, meaning }) => ({ label, meaning }));
-  const list = addQuestion(built.text, options, agent, new Date().toISOString(), built.preset);
+  const now = new Date().toISOString();
+  const list = addQuestion(built.text, options, agent, now, built.preset, key);
   send({ type: "tasks", tasks: list });
   const task = list.find(
     (t) =>

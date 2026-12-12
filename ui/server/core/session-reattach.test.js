@@ -17,7 +17,7 @@ const { createChatWindow } = await import("./chat-window.js");
 
 /** @typedef {import("./connection.js").LiveSession} LiveSession */
 /** @typedef {import("ws").WebSocket} WebSocket */
-/** @typedef {{ type: string, id?: string | number, items: unknown[], message: { message: { content: unknown[] } }, buildId?: string | null, boot?: string }} Wire */
+/** @typedef {{ type: string, reason?: string, key?: string, id?: string | number, items: unknown[], message: { message: { content: unknown[] } }, buildId?: string | null, boot?: string }} Wire */
 
 const ID = "sess-reattach";
 /** @type {LiveSession[]} */
@@ -76,6 +76,7 @@ function liveSession() {
   /** @type {LiveSession} */
   const ls = /** @type {LiveSession} */ (
     /** @type {unknown} */ ({
+      key: "key-reattach",
       id: ID,
       conn: {
         socket: null,
@@ -191,4 +192,34 @@ test("re-attach with an open card: hello comes before session, buffer, resync an
     "ask",
   ]);
   assert.equal(at(sent, 7).id, 7);
+});
+
+test("re-attach tells the page its key with the session id", () => {
+  liveSession();
+  const { ws, sent } = makeSocket();
+  attach(ws);
+  assert.deepEqual(at(sent, 1), { type: "session", id: ID, key: "key-reattach" });
+});
+
+test("a re-attach over an attached socket: the old page gets session_closed replaced, then close 4000", () => {
+  liveSession();
+  /** @type {string[]} */
+  const order = [];
+  const first = makeSocket();
+  const send = first.ws.send.bind(first.ws);
+  const close = first.ws.close.bind(first.ws);
+  first.ws.send = (/** @type {string} */ s) => {
+    order.push(`send:${/** @type {{ type: string }} */ (parseJSON(s)).type}`);
+    send(s);
+  };
+  first.ws.close = (/** @type {number} */ code, /** @type {string} */ why) => {
+    order.push(`close:${code}`);
+    close(code, why);
+  };
+  attach(first.ws);
+  order.length = 0;
+  attach(makeSocket().ws);
+  assert.deepEqual(order, ["send:session_closed", "close:4000"]);
+  assert.deepEqual(first.sent.at(-1), { type: "session_closed", reason: "replaced" });
+  assert.deepEqual(first.closed, [[4000, "session re-attached"]]);
 });

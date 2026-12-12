@@ -1,7 +1,8 @@
 // The project page's websocket: one session socket with no DOM calls.
 // Every parsed server message goes to store.dispatch, then to an optional onMessage hook. Host, page
 // query, WebSocket constructor and timer are injected; nothing connects until start(). On close it
-// retries with backoff to `?resume=<id>`, then gives up with the "ended — refresh" status.
+// retries with backoff to `?session=<key>&resume=<id>`, then gives up with the "ended — refresh"
+// status; after a `session_closed` it neither reconnects nor sends anything (#156).
 // Each connection's first server message is `hello {buildId, boot}` (#132): until it is checked the
 // outbox stays held, so nothing queued reaches a server that runs other code than this page. A
 // differing build id (both strings) reloads the page once per server id (sessionStorage guard).
@@ -103,9 +104,12 @@ export function makeConnection(deps) {
       globalThis.location.reload();
     });
   const storage = deps.storage === undefined ? browserSession() : deps.storage;
-  const resumeId = new URLSearchParams(deps.search ?? "").get("resume");
+  const pageQuery = new URLSearchParams(deps.search ?? "");
+  const resumeId = pageQuery.get("resume");
+  const pageKey = pageQuery.get("session");
   /** @type {SocketLike | null} */
   let ws = null;
+  let closedForGood = false; // a `session_closed` came: no reconnect, nothing more is sent (#156)
   let attempts = 0;
   let helloChecked = false; // of the current socket; the outbox is held until it is true
   /** @type {string | null} */
@@ -117,13 +121,17 @@ export function makeConnection(deps) {
   let reloaded = false;
 
   const url = () => {
-    const id = store.getState().session.id ?? resumeId;
-    return `ws://${host}/${id ? `?resume=${encodeURIComponent(id)}` : ""}`;
+    const { id, key } = store.getState().session;
+    const params = [
+      ["session", key ?? pageKey],
+      ["resume", id ?? resumeId],
+    ].flatMap(([name, value]) => (value ? [`${name}=${encodeURIComponent(value)}`] : []));
+    return `ws://${host}/${params.length ? `?${params.join("&")}` : ""}`;
   };
 
   const flush = () => {
     const sock = ws;
-    if (!helloChecked || sock?.readyState !== OPEN) return;
+    if (closedForGood || !helloChecked || sock?.readyState !== OPEN) return;
     for (const entry of outbox.filter((e) => e.sentOn !== sock)) {
       sock.send(JSON.stringify(entry.msg));
       if (isReply(entry.msg)) entry.sentOn = sock;
@@ -137,7 +145,7 @@ export function makeConnection(deps) {
   };
 
   const reloadOnce = () => {
-    if (reloaded) return;
+    if (reloaded || closedForGood) return; // a reload after session_closed could bring the session back
     reloaded = true;
     reload();
   };
@@ -186,6 +194,7 @@ export function makeConnection(deps) {
       boot = msg.boot;
       helloChecked = true;
     }
+    if (msg.type === "session_closed") closedForGood = true;
     if (msg.type === "reply_result") acknowledge(msg.id);
     if (reloadPending && !outbox.some((e) => isReply(e.msg))) reloadOnce();
     store.dispatch(msg);
@@ -195,6 +204,7 @@ export function makeConnection(deps) {
 
   const onClose = () => {
     store.markClosed();
+    if (closedForGood) return; // the session is over for this page: the store holds the reason
     if (attempts < MAX_RECONNECT_ATTEMPTS) {
       attempts += 1;
       store.markReconnecting();
@@ -205,6 +215,7 @@ export function makeConnection(deps) {
   };
 
   function connect() {
+    if (closedForGood) return; // a reconnect scheduled before session_closed does not fire
     const sock = new deps.WebSocket(url());
     ws = sock;
     helloChecked = false;
@@ -223,6 +234,7 @@ export function makeConnection(deps) {
       if (!ws) connect();
     },
     send: (msg) => {
+      if (closedForGood) return;
       outbox.push({ msg });
       if (reloadPending && isReply(msg)) sendHeldReplies();
       flush();

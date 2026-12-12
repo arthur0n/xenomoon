@@ -12,6 +12,7 @@ import {
 } from "./autonomous-store.js";
 import { isPaused } from "../tasks/pause.js";
 import { PROJECT_DIR } from "../../core/config.js";
+import { takeLoop, dropLoops } from "../../core/autonomous-holder.js";
 
 /** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKUserMessage} SDKUserMessage */
 
@@ -59,7 +60,7 @@ function userTurn(text) {
  * project is paused (`paused`, asked at each tick, #159): the timer keeps ticking and the run
  * stays active, so the first tick after "continue" checks as usual.
  * @param {{ push: (m: SDKUserMessage) => void, send: (obj: import("../../../lib/types.js").OutMsg) => void, isBusy: () => boolean, paused?: () => boolean }} deps
- * @returns {{ arm: (fireNow?: boolean) => void, disarm: () => void }} */
+ * @returns {import("../../core/feature-port.js").CheckLoop} */
 export function makeCheckLoop({ push, send, isBusy, paused = () => isPaused(PROJECT_DIR) }) {
   /** @type {ReturnType<typeof setInterval> | null} */
   let timer = null;
@@ -88,14 +89,15 @@ export function makeCheckLoop({ push, send, isBusy, paused = () => isPaused(PROJ
     timer.unref?.();
     if (fireNow) tick();
   };
-  return { arm, disarm };
+  // Armed = a timer is set; the one loop of the project is the armed one (core/autonomous-holder.js).
+  return { arm, disarm, isArmed: () => timer !== null };
 }
 
 /** Handle an `autonomous_mode` control message. Start: persist ON, broadcast the flag,
  * push the kickoff turn, arm the check loop. Stop: persist OFF, broadcast, disarm the
  * loop. Returns true if it handled the message (so the caller can stop dispatching).
  * @param {{ type: string, action?: string, goal?: string }} msg
- * @param {{ send: (obj: import("../../../lib/types.js").OutMsg) => void, push: (m: SDKUserMessage) => void, loop: { arm: () => void, disarm: () => void } }} deps
+ * @param {{ send: (obj: import("../../../lib/types.js").OutMsg) => void, push: (m: SDKUserMessage) => void, loop: import("../../core/feature-port.js").CheckLoop }} deps
  * @returns {boolean} */
 export function handleAutonomousControl(msg, { send, push, loop }) {
   if (msg.type !== "autonomous_mode") return false;
@@ -105,13 +107,13 @@ export function handleAutonomousControl(msg, { send, push, loop }) {
     send({ type: "autonomousMode", payload: state });
     send({ type: "status", text: `Autonomous Mode on — goal: ${state.goal}` });
     push(kickoffTurn(state.goal));
-    loop.arm();
+    takeLoop(loop); // this session holds the project's one loop; the others disarm
     return true;
   }
   if (msg.action === "stop") {
     send({ type: "autonomousMode", payload: stopAutonomous(now) });
     send({ type: "status", text: "Autonomous Mode off." });
-    loop.disarm();
+    dropLoops(loop); // every session's loop
     return true;
   }
   // Malformed payload (start with no goal, unknown action): a NO-OP, not "handled" — the

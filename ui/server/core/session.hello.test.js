@@ -59,15 +59,21 @@ test("fresh start: hello is the first message, before anything the session sends
   });
   assert.deepEqual(
     sent.map((m) => m.type),
-    ["hello", "policy", "status"],
+    ["hello", "session", "policy", "status"],
   );
 });
 
 test("fresh start: hello is already sent when the session starts, with the build id and boot", () => {
   /** @type {Wire[]} */
   let atStart = [];
-  connect((_deps, sent) => {
+  /** @type {string} */
+  let key = "";
+  connect((deps, sent) => {
     atStart = [...sent];
+    key = deps.ls.key;
   });
-  assert.deepEqual(atStart, [{ type: "hello", buildId: readBuildId(), boot: BOOT }]);
+  assert.deepEqual(atStart, [
+    { type: "hello", buildId: readBuildId(), boot: BOOT },
+    { type: "session", id: null, key },
+  ]);
 });

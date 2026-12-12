@@ -28,7 +28,8 @@ import { gatherPublishFacts, publishVerdict } from "./publish-check.js";
 import { unlandedCount, useFlowWriter } from "../library/land.js";
 import { changeDirFor } from "../library/change-folder.js";
 import { sliceOp } from "./tasks-store.slice.js";
-import { clampOptions, presetFields, samePreset } from "../../../lib/question-preset.js";
+import { fileQuestion, openQuestionIn } from "./tasks-store.question.js";
+export { normalizeQ } from "./tasks-store.question.js";
 import { presetAnswer } from "./tasks-store.setup.js";
 import {
   heldWaitCards,
@@ -144,8 +145,10 @@ const rulesOf = (list) => (issue) => {
 
 /** Who asked for a board mutation. `by: "owner"` is passed ONLY by the browser board handler
  * (session-client-messages.js): the owner's click is the one path allowed to remove an open
- * flow task. Every other caller passes nothing and is treated as not the owner.
- * @typedef {{ by?: "owner" }} OpOrigin */
+ * flow task. Every other caller passes nothing and is treated as not the owner. `session`: the key
+ * of the live session whose tool call or page message caused the op (#156), kept as `askedBy` on
+ * a wait card the op opens; absent when no session caused it.
+ * @typedef {{ by?: "owner", session?: string }} OpOrigin */
 
 /**
  * Apply one mutation and persist. Returns the new list (caller broadcasts it).
@@ -236,16 +239,19 @@ function nextOp(list, issue, rules) {
  * waiting state IS written). `info` is op "flow"'s and op "next"'s status line. Every board mutation
  * path (tasks tool, browser task_update) goes through here, so the flow-task guard
  * lives here and nowhere else.
- * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, answer?: string, typed?: boolean, issue?: string | number, to?: string, waitsFor?: string | number, confirmed?: boolean, slice?: number, red?: boolean, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string }> }} op
+ * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, _session?: string, answer?: string, typed?: boolean, issue?: string | number, to?: string, waitsFor?: string | number, confirmed?: boolean, slice?: number, red?: boolean, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string }> }} op
+ *   `_session` is the store's own (from `origin.session`): a value the caller put there is replaced
  * @param {string} now
- * @param {OpOrigin} [origin] default: not the owner
+ * @param {OpOrigin} [origin] default: not the owner, no session
  * @param {import("./publish-check.js").PublishDeps} [publishDeps] the gh/git readers of the
  *   Publish → Waiting for the proof check (default: the real ones, in PROJECT_DIR)
  * @returns {{ list: Task[], error?: string, info?: string, accept?: import("./tasks-store.wait.js").AcceptPick }}
  */
 export function applyTaskOp(op, now, origin = {}, publishDeps) {
-  // Op "flow" repairs a lost wait card itself (waitHold names the new card in its refusal).
-  if (op.op === "next" || op.op === "flow") return flowOp(readTasks(), op, now, publishDeps);
+  // Op "flow" repairs a lost wait card itself (waitHold names the new card in its refusal); the
+  // session that caused the move rides on the op to the wait card it opens (#156).
+  if (op.op === "next" || op.op === "flow")
+    return flowOp(readTasks(), { ...op, _session: origin.session }, now, publishDeps);
   let list = readRepaired(now);
   if (op.slice != null) return sliceOp(list, op, {}, now);
   const refused = boardGuard(list, op, origin);
@@ -263,7 +269,7 @@ export function applyTaskOp(op, now, origin = {}, publishDeps) {
     // The owner's answer on a wait card: recorded with the wait's end in one write (#112 R11c).
     // An answer on a preset question records only from a click on an option (#151 C5).
     const preset = ownerWaitAnswer(list, op, origin, rulesOf(list)) ?? presetAnswer(list, op);
-    if (preset) return afterAnswer(list, preset, op.id, now, publishDeps);
+    if (preset) return afterAnswer(list, preset, op.id, now, publishDeps, origin.session);
     list = list.map((t) => {
       if (t.id !== op.id) return t;
       return {
@@ -303,10 +309,11 @@ export function applyTaskOp(op, now, origin = {}, publishDeps) {
  * @param {Task[]} before the board before the answer
  * @param {{ list: Task[], error?: string, info?: string, move?: { issue: string, to: string }, accept?: import("./tasks-store.wait.js").AcceptPick }} res
  * @param {string | undefined} card @param {string} now
- * @param {import("./publish-check.js").PublishDeps} [publishDeps] @returns {{ list: Task[], error?: string, info?: string, accept?: import("./tasks-store.wait.js").AcceptPick }} */
-function afterAnswer(before, res, card, now, publishDeps) {
+ * @param {import("./publish-check.js").PublishDeps} [publishDeps] @param {string} [session] see pickMove
+ * @returns {{ list: Task[], error?: string, info?: string, accept?: import("./tasks-store.wait.js").AcceptPick }} */
+function afterAnswer(before, res, card, now, publishDeps, session) {
   if (res.error || res.accept) return res;
-  if (res.move) return pickMove(before, res.list, card, res.move, now, publishDeps);
+  if (res.move) return pickMove(before, res.list, card, res.move, now, publishDeps, session);
   writeTasks(res.list);
   return res;
 }
@@ -322,10 +329,11 @@ function afterAnswer(before, res, card, now, publishDeps) {
  * @param {Task[]} before @param {Task[]} list the board with the answer recorded
  * @param {string | undefined} card @param {{ issue: string, to: string }} pick
  * @param {string} now @param {import("./publish-check.js").PublishDeps} [publishDeps]
+ * @param {string} [session] the key of the page's session (#156): a wait the move opens asks it
  * @returns {{ list: Task[], error?: string, info?: string }} */
-function pickMove(before, list, card, pick, now, publishDeps) {
+function pickMove(before, list, card, pick, now, publishDeps, session) {
   const { list: base, to } = pickBase(list, pick);
-  const op = { op: "flow", issue: pick.issue, to, confirmed: true, _by: "owner" };
+  const op = { op: "flow", issue: pick.issue, to, confirmed: true, _by: "owner", _session: session }; // prettier-ignore
   const res = flowOp(base, op, now, publishDeps, true);
   if (res.error && res.list === base)
     return { list: before, error: `The pick did not move #${pick.issue}; the card stays open: ${res.error}` }; // prettier-ignore
@@ -412,7 +420,7 @@ function flowMove(list, op, now, rules, publishDeps) {
       }),
   });
   // Entering Waiting for the owner (a move or a forced budget stop) opens its card in the same write.
-  const carded = withWaitCard(res.list, op.issue, now, op._by, undefined, rules);
+  const carded = withWaitCard(res.list, op.issue, now, op._by, undefined, rules, op._session);
   if (!carded.card) return res;
   const said = `Card ${carded.card} is open for the owner; the issue leaves the wait on the owner's answer there.`;
   return { ...res, list: carded.list, info: res.info ? `${res.info}\n${said}` : said };
@@ -592,26 +600,12 @@ export function addBackgroundTask(title, note, now) {
   return { list, id: task.id };
 }
 
-/** Normalize a question title for idempotent matching: trim, lowercase, collapse
- * internal whitespace. The single source of truth for "same question" used by both
- * the addQuestion dedup and the inline-ask block (session.js canUseTool).
- * @param {string} s @returns {string} */
-export function normalizeQ(s) {
-  return String(s ?? "")
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, " ");
-}
-
 /** Find an already-open (`status !== "done"`) async question whose title matches
  * `title` (normalized). Returns the existing task, or undefined. Lets a second
  * channel coalesce onto the first instead of opening a divergent record.
  * @param {string} title @returns {Task | undefined} */
 export function findOpenQuestion(title) {
-  const want = normalizeQ(title);
-  return readTasks().find(
-    (t) => t.kind === "question" && t.status !== "done" && normalizeQ(t.title) === want,
-  );
+  return openQuestionIn(readTasks(), title);
 }
 
 /** File an async question onto the board (see mcp__ui__ask / ask-tool.js) as an
@@ -625,33 +619,11 @@ export function findOpenQuestion(title) {
  * @param {string} question @param {TaskOption[] | undefined} options
  * @param {string | undefined} agent @param {string} now
  * @param {{ preset?: QuestionPreset, repo?: string, issue?: number }} [preset]
+ * @param {string} [askedBy] the key of the session whose tool asked (#156): its answer goes there
  * @returns {Task[]} */
-export function addQuestion(question, options, agent, now, preset) {
+export function addQuestion(question, options, agent, now, preset, askedBy) {
   const list = readTasks();
-  const fields = presetFields(preset);
-  const open = list.find(
-    (t) =>
-      t.kind === "question" &&
-      t.status !== "done" &&
-      t.wait !== true && // never a wait card: only the owner's answer changes it (#112 R11)
-      normalizeQ(t.title) === normalizeQ(question) &&
-      samePreset(t, fields),
-  );
-  if (open) {
-    // Duplicate of a still-open question: refresh options, don't stack a second record.
-    const clamped = clampOptions(options);
-    if (clamped) open.options = clamped;
-    writeTasks(list);
-    return list;
-  }
-  list.push({
-    ...makeTask(
-      list,
-      { title: question, options, owner: "user", status: "pending", agent, kind: "question" },
-      now,
-    ),
-    ...fields,
-  });
+  fileQuestion(list, { question, options, agent, now, preset, askedBy });
   writeTasks(list);
   return list;
 }

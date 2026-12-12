@@ -6,6 +6,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { reduce } from "./reducer.js";
 import { initialState } from "./state.js";
+import { markSending } from "./card-reply.js";
+import { cardView } from "../features/approvals/card-view.js";
 
 /** @typedef {import("../../../lib/types.js").ServerMsg} ServerMsg */
 
@@ -194,4 +196,93 @@ void test("a background denial's banner keeps the full target and is marked as h
   const banner = s.chat.at(-1);
   assert.equal(banner?.text.includes(`on \`${LONG}\``), true, banner?.text);
   assert.equal(banner?.paths, true);
+});
+
+void test("#156 a session message keeps id and key; one with no key keeps the held key", () => {
+  const a = reduce(initialState(), { type: "session", id: "i1", key: "k1" });
+  assert.deepEqual([a.session.id, a.session.key], ["i1", "k1"]);
+  const b = reduce(a, { type: "session", id: "i2" });
+  assert.deepEqual([b.session.id, b.session.key], ["i2", "k1"]);
+  const c = reduce(initialState(), { type: "session", id: null, key: "k0" });
+  assert.deepEqual([c.session.id, c.session.key], [null, "k0"]);
+});
+
+void test("#156 session_closed holds the reason, clears running and busy, keeps id and key", () => {
+  const live = {
+    ...reduce(initialState(), { type: "session", id: "i1", key: "k1" }),
+    busy: true,
+    running: [{ id: "a", label: "a", desc: "", started: 0, background: false }],
+  };
+  const s = reduce(live, { type: "session_closed", reason: "stopped" });
+  assert.equal(s.session.closed, "stopped");
+  assert.equal(s.busy, false);
+  assert.deepEqual(s.running, []);
+  assert.deepEqual([s.session.id, s.session.key], ["i1", "k1"]);
+  for (const reason of /** @type {const} */ (["replaced", "gone"])) {
+    assert.equal(reduce(live, { type: "session_closed", reason }).session.closed, reason);
+  }
+});
+
+const ended = msg({ type: "session_closed", reason: "stopped" });
+const SETTLED_NOTE = "The session ended";
+
+void test("#156 session_closed settles an open permission card with the note", () => {
+  const open = reduce(initialState(), perm());
+  assert.equal(open.approvals[0]?.settled, undefined);
+  for (const reason of /** @type {const} */ (["stopped", "replaced", "gone"])) {
+    const s = reduce(open, { type: "session_closed", reason });
+    assert.equal(s.approvals[0]?.settled?.note, SETTLED_NOTE, reason);
+  }
+});
+
+void test("#156 session_closed settles a card that was sending: settled and locked", () => {
+  const open = reduce(initialState(), perm());
+  const key = open.approvals[0]?.key ?? "";
+  const reply = /** @type {import("../../../lib/types.js").Reply} */ (
+    /** @type {unknown} */ ({ behavior: "allow" })
+  );
+  const sending = markSending(open, key, reply, "Allowed");
+  assert.equal(
+    cardView(/** @type {import("./state.js").Approval} */ (sending.approvals[0])).state,
+    "sending",
+  );
+  const s = reduce(sending, ended);
+  assert.equal(s.approvals[0]?.settled?.note, SETTLED_NOTE);
+  const view = cardView(/** @type {import("./state.js").Approval} */ (s.approvals[0]));
+  assert.deepEqual([view.state, view.note, view.locked], ["settled", SETTLED_NOTE, true]);
+});
+
+void test("#156 session_closed settles an ask, a form and a design card", () => {
+  const ask = msg({ type: "ask", id: 1, boot: "b1", input: { questions: [{ q: 1 }] } });
+  const form = msg({ type: "form", id: 2, boot: "b1", input: { title: "t" } });
+  const design = msg({ type: "design", id: 3, boot: "b1", input: { pass: "plan" } });
+  const open = [ask, form, design].reduce(reduce, initialState());
+  const s = reduce(open, ended);
+  assert.deepEqual(
+    s.approvals.map((a) => [a.kind, a.settled?.note]),
+    [
+      ["ask", SETTLED_NOTE],
+      ["form", SETTLED_NOTE],
+      ["design", SETTLED_NOTE],
+    ],
+  );
+});
+
+void test("#156 session_closed keeps the note of a card that was already settled", () => {
+  const replaced = [perm(1, "b1"), perm(1, "b1", { input: { file_path: "/b" } })].reduce(
+    reduce,
+    initialState(),
+  );
+  assert.equal(replaced.approvals[0]?.settled?.note, "Replaced by a newer screen");
+  const s = reduce(replaced, ended);
+  assert.equal(s.approvals[0]?.settled?.note, "Replaced by a newer screen");
+  assert.equal(s.approvals[0], replaced.approvals[0]);
+  assert.equal(s.approvals[1]?.settled?.note, SETTLED_NOTE);
+});
+
+void test("#156 session_closed with no open card keeps the same approvals array", () => {
+  const empty = initialState();
+  assert.equal(reduce(empty, ended).approvals, empty.approvals);
+  const settled = reduce([perm(1), perm(1, "b1", { input: {} })].reduce(reduce, empty), ended);
+  assert.equal(reduce(settled, ended).approvals, settled.approvals);
 });

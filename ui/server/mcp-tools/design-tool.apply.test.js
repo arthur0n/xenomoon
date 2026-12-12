@@ -150,6 +150,7 @@ test("teardown ends a Design card a refused reply left open: the tool returns 'c
     /** @type {unknown} */ ({
       id: null,
       inbox: { close: () => {} },
+      conn: { socket: null, buffer: [] },
       pending: o.holder.pending,
       abort: new AbortController(),
       session: {},

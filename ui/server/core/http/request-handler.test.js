@@ -31,6 +31,7 @@ const server = http.createServer(
       },
     },
     deleteSession: (id) => (calls.push(`delete:${id}`), true),
+    stopSession: (key) => (calls.push(`stop:${key}`), key === "live-key"),
     handleAgentApi: (_req, res, url) => {
       calls.push(`agent:${url}`);
       res.end("agent");
@@ -325,4 +326,76 @@ test("#89 a path in both tables: GET still reaches the read producer", async () 
   const r = await rawRequest("/api/both", `127.0.0.1:${port}`);
   assert.equal(r.body, '{"ok":"both:get"}');
   assert.deepEqual(calls.slice(before), ["both:get"]);
+});
+
+test("#156 POST /api/sessions/<known key>/stop: 200 {ok:true}, stopSession called with the key", async () => {
+  const before = calls.length;
+  const r = await rawRequest("/api/sessions/live-key/stop", `127.0.0.1:${port}`, "POST");
+  assert.equal(r.status, 200);
+  assert.deepEqual(JSON.parse(r.body), { ok: true });
+  assert.equal(r.headers["content-type"], "application/json");
+  assert.deepEqual(calls.slice(before), ["stop:live-key"]);
+});
+
+test("#156 POST /api/sessions/<unknown key>/stop: 404 with a reason", async () => {
+  const r = await rawRequest("/api/sessions/nope/stop", `127.0.0.1:${port}`, "POST");
+  assert.equal(r.status, 404);
+  assert.deepEqual(JSON.parse(r.body), { error: "no live session has this key" });
+});
+
+test("#156 GET on the stop path is not the stop route: stopSession never called", async () => {
+  const before = calls.length;
+  const r = await rawRequest("/api/sessions/live-key/stop", `127.0.0.1:${port}`);
+  assert.equal(r.body, "page"); // falls to the page rule
+  assert.deepEqual(calls.slice(before), ["page:GET /api/sessions/live-key/stop"]);
+});
+
+test("#156 POST stop from a foreign Host: 403, stopSession never called", async () => {
+  const before = calls.length;
+  const r = await rawRequest("/api/sessions/live-key/stop", `evil.example:${port}`, "POST");
+  assert.equal(r.status, 403);
+  assert.deepEqual(JSON.parse(r.body), { error: "forbidden host" });
+  assert.equal(calls.length, before);
+});
+
+test("#156 a malformed escape in the key (%E0): 404, stopSession never called", async () => {
+  const before = calls.length;
+  const r = await rawRequest("/api/sessions/%E0/stop", `127.0.0.1:${port}`, "POST");
+  assert.equal(r.status, 404);
+  assert.equal(calls.length, before);
+});
+
+test("#156 with no stopSession dependency the stop route answers 404", async () => {
+  const bare = http.createServer(
+    makeRequestHandler({
+      getRoutes: {},
+      postRoutes: {},
+      deleteSession: () => true,
+      handleAgentApi: (_req, res) => res.end("agent"),
+      appPage: (_req, res) => (res.end("page"), true),
+      status: {
+        path: "/api/status",
+        payload: () => ({}),
+        streamPath: "/api/status/stream",
+        stream: (_req, res) => res.end("stream"),
+      },
+    }),
+  );
+  await new Promise((resolve) =>
+    bare.listen(0, "127.0.0.1", () => {
+      resolve(undefined);
+    }),
+  );
+  try {
+    const p = /** @type {import("node:net").AddressInfo} */ (bare.address()).port;
+    const r = await fetch(`http://127.0.0.1:${p}/api/sessions/live-key/stop`, { method: "POST" });
+    assert.equal(r.status, 404);
+    assert.deepEqual(await r.json(), { error: "no live session has this key" });
+  } finally {
+    await new Promise((resolve) =>
+      bare.close(() => {
+        resolve(undefined);
+      }),
+    );
+  }
 });

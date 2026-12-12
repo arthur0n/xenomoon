@@ -41,28 +41,29 @@ export const LIBRARY_BY = "agent:session";
  *   hermesPush: Parameters<typeof makeHermesTool>[1],
  *   disarm: Parameters<typeof makeAutonomousTool>[1],
  *   log: import("../core/connection.js").LiveSession["log"],
- * }} deps
+ *   key?: string,
+ * }} deps `key`: the session's LiveSession.key, so a board question remembers who asked (#156)
  */
-export function buildUiServer({ waitFor, callers, send, hermesPush, disarm, log }) {
+export function buildUiServer({ waitFor, callers, send, hermesPush, disarm, log, key }) {
   return createSdkMcpServer({
     name: "ui",
     version: "0.1.0",
     tools: [
       makeFormTool(waitFor, callers, log),
       makeDesignTool(waitFor, log, callers),
-      makeTaskTool(send),
-      makeAskTool(send, log),
+      makeTaskTool(send, key),
+      makeAskTool(send, log, key),
       makePromoteTool(send),
       makeHermesTool(send, hermesPush),
       makeHermesFeedbackTool(send),
       makeKimiTool({ send, push: hermesPush, waitFor }),
-      makeCodexTool(send),
+      makeCodexTool(send, {}, key),
       makeAutonomousTool(send, disarm),
       makeSetSkillTool(),
       makeEpicTool(),
       makePulseTool(send),
       makeResearchCheckTool(),
-      makePublishTool(send),
+      makePublishTool(send, {}, key),
       makePassTool({ waitFor, callers, send, log }),
       makeLibraryTool({
         projectDir: PROJECT_DIR,

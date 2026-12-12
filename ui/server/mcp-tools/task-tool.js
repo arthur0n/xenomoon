@@ -39,12 +39,13 @@ const TASK_SPEC = z.object({
 /** One op of the tool: "complete_open" closes the caller's tasks; "pause" / "continue" write or
  * remove the pause file (pause.js) and only read the board; every other op is applyTaskOp's.
  * @param {Parameters<typeof applyTaskOp>[0] & { _by: string }} input @param {string} now
+ * @param {string} [key] the calling session's key (#156): a wait card the op opens asks it
  * @returns {{ list: import("../../lib/types.js").Task[], error?: string, info?: string }} */
-function runOp(input, now) {
+function runOp(input, now, key) {
   if (input.op === "complete_open") return { list: closeOpenAgentTasks(input._by) };
   if (input.op === "pause" || input.op === "continue")
     return { list: readTasks(), info: pauseOp(input.op, PROJECT_DIR, now) };
-  return applyTaskOp(input, now);
+  return applyTaskOp(input, now, { session: key });
 }
 
 /** What the tool is for, as the model reads it. */
@@ -75,8 +76,9 @@ const DESCRIPTION =
   "an objective that has a `tag`, it gives one guidance line per tagged issue. " +
   'When the owner says pause, call op "pause"; when the owner says continue, call op "continue".';
 
-/** @param {(obj: import("../../lib/types.js").OutMsg) => void} send */
-export function makeTaskTool(send) {
+/** @param {(obj: import("../../lib/types.js").OutMsg) => void} send
+ * @param {string} [key] the session's LiveSession.key (#156), the origin of every op it sends */
+export function makeTaskTool(send, key) {
   return tool(
     "tasks",
     DESCRIPTION,
@@ -158,7 +160,7 @@ export function makeTaskTool(send) {
       // granted by the allow-subagent-ui-control hook (which bypasses canUseTool), so
       // `_by` is absent here — attribute it to "background" (the bridge's own label).
       const by = input._by ?? "background";
-      const { list, error, info } = runOp({ ...input, _by: by }, new Date().toISOString());
+      const { list, error, info } = runOp({ ...input, _by: by }, new Date().toISOString(), key);
       send({ type: "tasks", tasks: list });
       // A refusal is reported first, then op "flow"'s or op "next"'s status line, then the board.
       const notice = pauseNoticeFor(PROJECT_DIR, input.op, [error, info]);

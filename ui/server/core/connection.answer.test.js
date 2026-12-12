@@ -85,6 +85,7 @@ test("teardown ends every open card through the receipt: a later reply is not ap
     /** @type {unknown} */ ({
       id: null,
       inbox: { close: () => {} },
+      conn: { socket: null, buffer: [] },
       pending: holder.pending,
       abort: new AbortController(),
       session: {},

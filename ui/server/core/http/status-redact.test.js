@@ -12,3 +12,39 @@ test("a request with an Origin gets no lastLine and no activity; one without kee
   }
   assert.deepEqual(redactFor({}, PAYLOAD), PAYLOAD);
 });
+
+const WITH_LIST = {
+  ...PAYLOAD,
+  sessionList: [
+    { key: "a", id: "sdk-a", state: "waiting", lastLine: "TEXT-ONE", waiting: "TEXT-CARD" },
+    { key: "b", id: null, state: "working", lastLine: "TEXT-TWO", activity: "TEXT-ACT" },
+  ],
+};
+
+test("sessionList entries lose lastLine, activity and waiting for any Origin; key, id, state stay", () => {
+  for (const origin of ["http://evil.example", ""]) {
+    const out = redactFor({ origin }, WITH_LIST);
+    assert.deepEqual(out, {
+      state: "working",
+      sessionList: [
+        { key: "a", id: "sdk-a", state: "waiting" },
+        { key: "b", id: null, state: "working" },
+      ],
+    });
+    const wire = JSON.stringify(out);
+    for (const text of [
+      "TEXT-ONE",
+      "TEXT-CARD",
+      "TEXT-TWO",
+      "TEXT-ACT",
+      "All green.",
+      "npm test",
+    ]) {
+      assert.equal(wire.includes(text), false, `${text} must not leave for origin ${origin}`);
+    }
+  }
+});
+
+test("without an Origin the sessionList is returned whole", () => {
+  assert.deepEqual(redactFor({}, WITH_LIST), WITH_LIST);
+});

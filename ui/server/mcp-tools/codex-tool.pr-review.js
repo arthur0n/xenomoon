@@ -54,10 +54,12 @@ export function defaultGh(args, opts) {
 }
 
 /** The real tasks op, broadcasting the board like the tasks tool does. @param {Send} send
- * @returns {PrFlow} */
-export function defaultFlow(send) {
+ * @param {string} [key] the session's key (#156): the op's origin @returns {PrFlow} */
+export function defaultFlow(send, key) {
   return async (op) => {
-    const { list, error, info } = applyTaskOp({ ...op, _by: "codex" }, new Date().toISOString());
+    const { list, error, info } = applyTaskOp({ ...op, _by: "codex" }, new Date().toISOString(), {
+      session: key,
+    });
     send({ type: "tasks", tasks: list });
     return [error, info].filter(Boolean).join("\n");
   };

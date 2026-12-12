@@ -231,6 +231,7 @@
  * @property {FlowState} [flow] - flow only: the issue's step, waiting state and counters (ui/server/features/tasks/flow-machine.js)
  * @property {TaskOption[]} [options] - question only: suggested answers the user can one-click (clamped by ui/lib/question-preset.js clampOptions)
  * @property {string} [answer] - question only: the user's answer (set via task_update; the orchestrator relays it)
+ * @property {string} [askedBy] - question only: the key (LiveSession.key) of the session whose ask tool filed it, or whose op (a tool call or a page message) opened the wait card; the answer turn goes to that session while it is live, else to the session of the page that answered (#156). Absent on older tasks.
  * @property {string} [ownWords] - preset question or wait card only: words the owner typed (task_update with `typed: true`, or text that is no option label), kept and never recorded as the answer; at most 1000 characters (ui/server/features/tasks/tasks-store.setup.js MAX_OWN_WORDS)
  * @property {QuestionPreset} [preset] - question only: a fixed owner question built from ui/lib/ways-of-working.js; separate from `kind`, which stays "question"
  * @property {string} [repo] - preset question only: the repo it is about, `owner/name`
@@ -365,7 +366,8 @@
  *   | { type: "context", percentage: number, totalTokens: number, maxTokens: number }
  *   | { type: "hermes", phase: "start" | "progress" | "done", runId?: string, text: string, persona?: string }
  *   | { type: "extAgent", agentId: string, label: string, color?: string, phase: "start" | "progress" | "done", runId?: string, text: string }
- *   | { type: "session", id: string | null }
+ *   | { type: "session", id: string | null, key?: string }
+ *   | { type: "session_closed", reason: "stopped" | "replaced" | "gone" }
  *   | { type: "hello", buildId: string | null, boot: string }
  *   | ({ type: "reply_result" } & ReplyResult)
  *   | { type: "autonomousMode", payload: Autonomous }

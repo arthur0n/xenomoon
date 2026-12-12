@@ -405,6 +405,42 @@ try {
     assert.equal(s.onboarded, false, "the second project must be seeded not onboarded");
   });
 
+  // #169: doctor checks the named project, and with none named it checks nothing.
+  const doctorJs = path.join(fw, "ui", "server", "cli", "doctor.js");
+  /** @param {string[]} args @param {Record<string, string>} extra */
+  const doctorRun = (args, extra) => {
+    const env = { ...process.env, ...extra };
+    if (!("GAME_DIR" in extra)) delete env.GAME_DIR;
+    return spawnSync("node", [doctorJs, ...args], { cwd: fw, env, encoding: "utf8" });
+  };
+  const firstDir = realpathSync(project);
+  const secondDir = realpathSync(second);
+
+  check("doctor with no project named lists the install's projects and checks nothing", () => {
+    const r = doctorRun([], {});
+    assert.equal(r.status, 1, "no project named must exit 1");
+    const names = [path.basename(project), path.basename(second)].sort().join(", ");
+    assert.ok(r.stderr.includes(`  projects: ${names}`), `the refusal must list ${names}`);
+    assert.match(r.stderr, /npm run doctor -- --project=<name>/, "and say how to pick one");
+    assert.doesNotMatch(r.stdout, /doctor: checking/, "nothing is checked");
+  });
+
+  // The GAME_DIR folder is no project: had the checks read it, doctor would fail.
+  check("doctor --project=<name> checks that project, over a different GAME_DIR", () => {
+    const notProject = path.join(work, "not-a-project");
+    mkdirSync(notProject, { recursive: true });
+    const r = doctorRun([`--project=${path.basename(project)}`], { GAME_DIR: notProject });
+    assert.equal(r.status, 0, `doctor must pass: ${r.stdout}${r.stderr}`);
+    assert.ok(r.stdout.includes(`doctor: checking ${firstDir}\n`), "it checks the named folder");
+    assert.ok(!r.stdout.includes(notProject), "never the GAME_DIR folder");
+  });
+
+  check("doctor with GAME_DIR alone checks that folder", () => {
+    const r = doctorRun([], { GAME_DIR: secondDir });
+    assert.equal(r.status, 0, `doctor must pass: ${r.stdout}${r.stderr}`);
+    assert.ok(r.stdout.includes(`doctor: checking ${secondDir}\n`), "it checks GAME_DIR");
+  });
+
   // #146: one framework copy serves projects of several domains.
   check("a project of another domain is accepted, with its own domain, others unchanged", () => {
     /** Sorted relative path + size of every file under plugin/{agents,skills}. @returns {string} */

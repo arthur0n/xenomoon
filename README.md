@@ -113,7 +113,9 @@ xenomoon list            # every project of every install on this machine, with 
 **`doctor` acts on ONE project:** the one whose folder you are in, or the one you name with
 `--project=<name>`. When the command cannot tell, it stops and lists the project names instead of
 guessing — silently driving the wrong project is the one outcome worth failing over. Projects are
-started and stopped from the hub, not one by one.
+started and stopped from the hub, not one by one. Inside the install folder, name the project the
+same way: `npm run doctor -- --project=<name>` or `npm run doctor -- <project folder>`; plain
+`npm run doctor` with no project checks nothing and lists the project names.
 
 Already have the framework checked out? Same flow, minus step zero:
 

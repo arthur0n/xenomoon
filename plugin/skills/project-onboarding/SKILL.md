@@ -133,7 +133,13 @@ The checklist of found and missing blocks · skills kept local versus flagged, w
 hook conflicts found · the commands mapping · and what the product-owner proposed against what the
 human actually approved.
 
-End with `npm run doctor`'s summary line, and then this, verbatim:
+Then run doctor on the project you just set up, with its absolute folder as one quoted argument:
+
+```sh
+node "$XENOMOON_LIBRARY/../../ui/server/cli/doctor.js" "<project folder>"
+```
+
+End with doctor's summary line (`doctor: OK` or `doctor: N hard check(s) failed.`), and then this, verbatim:
 
 > **Start a NEW session now — this one predates what we just learned; the next one loads it all.**
 

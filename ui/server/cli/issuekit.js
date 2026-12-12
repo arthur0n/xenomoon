@@ -309,7 +309,7 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
 /** Verbs that act on a specific gh account before they touch anything. */
 const SWITCHES_USER = new Set(["patch", "close", "promote", "deploy-check", "cleanup"]);
 
-/** @type {Record<string, (pos: string[], flags: Flags) => void>} */
+/** @type {Record<string, (pos: string[], flags: Flags) => void | Promise<void>>} */
 const COMMANDS = {
   init: (_pos, flags) => {
     cmdInit(flags);
@@ -355,8 +355,8 @@ const COMMANDS = {
     }
     cmdBranch(pos, flags);
   },
-  cleanup: (_pos, flags) => {
-    cmdCleanup(flags);
+  cleanup: async (_pos, flags) => {
+    await cmdCleanup(flags);
   },
   worktree: (pos, flags) => {
     cmdWorktree(pos, flags);
@@ -381,7 +381,7 @@ const COMMANDS = {
   },
 };
 
-function main() {
+async function main() {
   const [, , sub, ...rest] = process.argv;
   const { pos, flags } = parseArgs(rest);
   if (!sub || sub === "--help" || sub === "help" || flags.help) {
@@ -397,11 +397,11 @@ function main() {
   try {
     enterProjectIdentity(sub, flags); // the binding first: before any flag or verb (#140)
     if (SWITCHES_USER.has(sub)) maybeSwitchUser(flags);
-    command(pos, flags);
+    await command(pos, flags);
   } catch (e) {
     console.error(`issuekit: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);
   }
 }
 
-main();
+await main();

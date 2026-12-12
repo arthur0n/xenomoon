@@ -53,12 +53,13 @@ export function realPathOr(p, orElse, resolve = realpathSync) {
  * ancestor, plus the part that does not exist yet. Absolute `p` only. The native realpath(3) also
  * returns the on-disk case on a case-insensitive disk (macOS); the JS one does not (Node docs,
  * doc/api/fs.md:4600 "No case conversion is performed on case-insensitive file systems").
- * @param {string} p @returns {string} */
-export function realAsFarAsExists(p) {
+ * `realpath` defaults to the native one; a test passes its own.
+ * @param {string} p @param {(p: string) => string} [realpath] @returns {string} */
+export function realAsFarAsExists(p, realpath = realpathSync.native) {
   let head = p;
   let tail = "";
   for (;;) {
-    const got = realPathOr(head, () => "", realpathSync.native);
+    const got = realPathOr(head, () => "", realpath);
     if (got) return path.join(got, tail);
     const up = path.dirname(head);
     if (up === head) return p;

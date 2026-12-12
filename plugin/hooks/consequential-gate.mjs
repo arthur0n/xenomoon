@@ -141,7 +141,7 @@ const frameworkRoot = (helper) =>
     : path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 /** The raw-issue-write classifier for the BLIND path, loaded ON ITS OWN (ui/lib/consequential.issue.js
- * and the reader shell-read.js, its one sibling, import nothing else), so a failure of the other
+ * and the reader shell-read.js, its one sibling, which loads only its own sibling shell-read.scan.js), so a failure of the other
  * matchers does not lose it. Null when either cannot be loaded or lacks an export.
  * @param {string} root
  * @returns {Promise<{ issueWriteIn: (segs: string[][]) => string | null, lexSegments: (cmd: string) => string[][], rawIssueWriteDeny: (form: string, ik: string) => string } | null>} */

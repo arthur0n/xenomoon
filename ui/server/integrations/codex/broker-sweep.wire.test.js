@@ -29,16 +29,16 @@ function harness(sweep) {
   return { calls, steps, lines, deps };
 }
 
-test("wireBrokerSweep sweeps the project folder at start and registers the stop sweep", async () => {
+test("wireBrokerSweep sweeps the project folder at start and registers the stop sweep, both with alsoGone", async () => {
   const h = harness(async () => ({ outcome: "stopped", reason: "stopped 2 broker(s)" }));
   await wireBrokerSweep("/proj", h.deps);
-  assert.deepEqual(h.calls, [{ dir: "/proj", deps: undefined }]);
+  assert.deepEqual(h.calls, [{ dir: "/proj", deps: { alsoGone: true } }]);
   assert.deepEqual([...h.steps.keys()], ["codex-broker-sweep"]);
   assert.deepEqual(h.lines, ["codex: start broker sweep stopped: stopped 2 broker(s)"]);
   await h.steps.get("codex-broker-sweep")?.();
   assert.deepEqual(h.calls[1], {
     dir: "/proj",
-    deps: { graceMs: STOP_GRACE_MS, deadlineMs: STOP_DEADLINE_MS },
+    deps: { graceMs: STOP_GRACE_MS, deadlineMs: STOP_DEADLINE_MS, alsoGone: true },
   });
   assert.equal(h.lines[1], "codex: stop broker sweep stopped: stopped 2 broker(s)");
 });

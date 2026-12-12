@@ -3,7 +3,7 @@ import { test, after, before, describe } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { pruneKeep, parseWorktrees } from "./issuekit-cleanup.js";
+import { pruneKeep, parseWorktrees, sweepRemovedTrees } from "./issuekit-cleanup.js";
 import {
   git,
   cleanRoots,
@@ -194,4 +194,32 @@ describe("cleanup --apply", () => {
     assert.equal(snapshot(repo, root).remote, before.remote);
     assert.match(before.remote, /refs\/heads\/rm-merged/);
   });
+});
+
+// #170: the Codex brokers started in a worktree the cleanup removed are swept, one sweep per tree.
+test("sweepRemovedTrees sweeps each removed worktree only, reports what it found, never rejects", async () => {
+  /** @type {string[]} */
+  const swept = [];
+  /** @param {string} name @param {string} mark @param {"worktree" | "local"} [kind] */
+  const item = (name, mark, kind = "worktree") => ({
+    kind,
+    name,
+    sha: "s",
+    mark,
+    detail: "",
+    removable: true,
+  });
+  const lines = await sweepRemovedTrees(
+    [item("/r/wt-a", "removed"), item("/r/wt-b", "kept: dirty"), item("b", "removed", "local"), item("/r/wt-c", "removed"), item("/r/wt-d", "removed")],
+    async (dir) => {
+      swept.push(dir);
+      if (dir === "/r/wt-d") throw new Error("ps gone");
+      return dir === "/r/wt-a" ? { outcome: "stopped", reason: "stopped 1 broker(s)" } : { outcome: "none", reason: "no broker" };
+    },
+  ); // prettier-ignore
+  assert.deepEqual(swept, ["/r/wt-a", "/r/wt-c", "/r/wt-d"]);
+  assert.deepEqual(lines, [
+    "codex: broker sweep stopped in /r/wt-a: stopped 1 broker(s)",
+    "codex: broker sweep failed in /r/wt-d: ps gone",
+  ]);
 });

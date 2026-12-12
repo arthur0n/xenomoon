@@ -1,6 +1,7 @@
 // When the project server sweeps the Codex brokers of its folder: once after it starts
 // listening, and as a shutdown step (SIGINT/SIGTERM, and the restart path through
-// runShutdown). Never per session close. What the sweep stops, and when it keeps the brokers
+// runShutdown). Never per session close. Both also stop the brokers of removed folders (alsoGone,
+// #170). What the sweep stops, and when it keeps the brokers
 // because a live Claude process works in the folder, is decided in broker-sweep.js.
 import { sweepProjectBrokers } from "./broker-sweep.js";
 import { registerShutdownStep } from "../../core/shutdown.js";
@@ -51,7 +52,8 @@ export function wireBrokerSweep(projectDir, deps = {}) {
     sweepOnce(projectDir, "stop", d, {
       graceMs: STOP_GRACE_MS,
       deadlineMs: STOP_DEADLINE_MS,
+      alsoGone: true,
     }),
   );
-  return sweepOnce(projectDir, "start", d);
+  return sweepOnce(projectDir, "start", d, { alsoGone: true });
 }

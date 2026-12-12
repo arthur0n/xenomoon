@@ -7,6 +7,7 @@ import { run, plumbMark, resolveCodeRepo } from "./issuekit-lib.js";
 import { waysHere, prTarget, noWay } from "./issuekit-plumb.js";
 import { enterCodeFolder } from "./issuekit-push.js";
 import { mainCheckoutSection } from "./issuekit-cleanup.main.js";
+import { sweepProjectBrokers } from "../integrations/codex/broker-sweep.js";
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
 /** @typedef {import("./issuekit-push.js").Doctrine} Ways */
@@ -390,6 +391,28 @@ function applyAll(found) {
   return [...found.treeItems, ...found.locals].filter((i) => i.mark === "removed").length;
 }
 
+/** Stop the Codex brokers started in each worktree this cleanup removed (#170): one line per
+ * sweep that found a broker. Never rejects; the sweep keeps a broker a live Claude still uses.
+ * @param {Item[]} items @param {(dir: string) => Promise<{ outcome: string, reason: string }>} [sweep]
+ * @returns {Promise<string[]>} */
+export async function sweepRemovedTrees(items, sweep = sweepProjectBrokers) {
+  /** @type {string[]} */
+  const lines = [];
+  for (const i of items) {
+    if (i.kind !== "worktree" || i.mark !== "removed") continue;
+    try {
+      const r = await sweep(i.name);
+      if (r.outcome !== "none")
+        lines.push(`codex: broker sweep ${r.outcome} in ${i.name}: ${r.reason}`);
+    } catch (e) {
+      lines.push(
+        `codex: broker sweep failed in ${i.name}: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+  }
+  return lines;
+}
+
 /** @param {string} title @param {Item[]} items @param {boolean} apply */
 function printSection(title, items, apply) {
   console.log(title);
@@ -427,17 +450,20 @@ export function deleteOnMergeLine(flags) {
 // by content against the exact commit, always vs main: `proofBase`), not merged, or kept with its reason. --apply removes,
 // with no prompt, only proven local branches and clean worktrees; never a remote branch. The
 // main checkout section (issuekit-cleanup.main.js) fast-forwards main only when proven lossless.
+// Each removed worktree's Codex brokers are swept (sweepRemovedTrees).
 /** @param {Flags} flags */
-export function cmdCleanup(flags) {
+export async function cmdCleanup(flags) {
   enterCodeFolder();
   const found = collectLeftovers(flags);
   const removed = flags.apply ? applyAll(found) : 0;
+  const swept = await sweepRemovedTrees(found.treeItems);
   console.log(
     `# cleanup vs ${found.base} (read from ${found.baseRef}; content proof per exact commit, squash-safe)`,
   );
   if (found.fetchNote)
     console.log(`note: ${found.fetchNote} — origin branches are as last fetched`);
   printSection("worktrees:", found.treeItems, Boolean(flags.apply));
+  for (const line of swept) console.log(`  ${line}`);
   printSection("local branches:", found.locals, Boolean(flags.apply));
   printSection(
     "remote branches on origin (listed only, never removed here):",

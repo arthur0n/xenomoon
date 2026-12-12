@@ -5,6 +5,7 @@ import {
   projectLogDir,
   protectedStateDeny,
   protectedStateFile,
+  realAsFarAsExists,
   realPathOr,
 } from "./project-paths.js";
 
@@ -151,4 +152,15 @@ test("protectedStateDeny for pause.json names the ops that set and end the pause
   const msg = protectedStateDeny("pause.json");
   assert.match(msg, /Direct edits of \.xenomoon\/pause\.json are refused/);
   assert.match(msg, /ops "pause" and "continue"/);
+});
+
+// #170: an injected realpath resolves the nearest existing ancestor and keeps the missing tail.
+test("realAsFarAsExists with an injected realpath: nearest existing parent's real path plus the gone part", () => {
+  // /virt exists only in the fake: the disk's realpath would leave these paths as they are.
+  const realpath = (/** @type {string} */ p) => {
+    if (p.startsWith("/virt/wt")) throw Object.assign(new Error("gone"), { code: "ENOENT" });
+    return p.replace(/^\/virt/, "/real/virt");
+  };
+  assert.equal(realAsFarAsExists("/virt/wt/sub", realpath), "/real/virt/wt/sub");
+  assert.equal(realAsFarAsExists("/virt/x", realpath), "/real/virt/x");
 });

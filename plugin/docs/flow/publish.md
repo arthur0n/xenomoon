@@ -46,6 +46,7 @@ Runner: in a project session the orchestrator calls the `publish` tool and the c
 - `[code]` Two layers check a push: the project server's permission gate and the hook. The hook cannot name the agent that runs the command. So both agree on the push's target and on the How far line; only the server checks that the agent is the push lane.
 - `[code]` A push that lands on `main` follows the project's push setting (ask, or allow). A push prompt says a board approval does not reach the check (`ui/lib/consequential.js:66-67`). Approve in the prompt, or stop. This is a trial: we try it first, and we evaluate later whether a board approval should count.
 - `[code]` While the project is paused, the tool refuses and runs nothing.
+- `[code]` Under the install's sync hold (at the workspace root or in the project) the tool refuses and runs nothing; a hold that appears while it runs stops it before the next part and before its last board move, with no blocked record. The answer names the hold file; call publish again once the owner has cleared it.
 - `[judgment]` A problem is flagged, never fixed here. A dirty tree is flagged and not touched.
 - `[judgment]` The pull request carries the before and after evidence, and what the Design said about undoing the change. It says `Refs #N`, never Closes.
 - `[judgment]` Never deploy by hand. Deploy is the project's CI after the push.

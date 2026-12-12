@@ -65,7 +65,7 @@ test("two children: cleanup and branch contained at the parent stop as before", 
 
 test("one child: two verbs one after the other in one process at the parent give what each gives alone", async () => {
   // The script imports the verbs, runs them from the parent and prints the process folder after each.
-  const verbs = { contained: 'cmdBranchContained("feature", {})', cleanup: "cmdCleanup({})" };
+  const verbs = { contained: 'cmdBranchContained("feature", {})', cleanup: "await cmdCleanup({})" };
   const url = pathToFileURL(path.join(path.dirname(CLI), "issuekit-cleanup.js")).href;
   const script = (/** @type {Array<keyof typeof verbs>} */ names) =>
     `import { cmdBranchContained, cmdCleanup } from ${JSON.stringify(url)};\n` +

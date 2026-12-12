@@ -56,6 +56,11 @@ test("a runner fed a quoted heredoc script that calls a metered host is spend", 
   assert.deepEqual(readCommand(PY_CALL), facts({ spend: true }));
 });
 
+test("#170 F1: a runner heredoc inside a single-quoted multi-line eval payload is spend", () => {
+  const cmd = `eval 'python3 <<\\EOF\nimport requests\nrequests.post("https://api.openai.com/v1/x")\nEOF'`;
+  assert.deepEqual(readCommand(cmd), facts({ spend: true }));
+});
+
 test("a metered host written as DATA is not spend: a non-runner heredoc, an unmetered import", () => {
   for (const cmd of [
     "cat <<'EOF'\nhttps://api.openai.com/v1/x\nEOF",

@@ -56,7 +56,8 @@ const readers = (state) => ({
  * A tool over fake parts: every part goes through unless `fail` names it.
  * @param {{ fail?: Record<string, PartResult>, howFar?: string, head?: string, pr?: "OPEN" | "MERGED",
  *   locate?: typeof import("./publish-tool.ctx.js").locateIssueTree, onRun?: (name: string) => void,
- *   ways?: import("../../lib/ways-of-working.js").WaysOfWorking }} [o] */
+ *   ways?: import("../../lib/ways-of-working.js").WaysOfWorking, projectDir?: string,
+ *   flow?: import("./publish-tool.js").PublishDeps["flow"] }} [o] */
 function rig(o = {}) {
   /** @type {string[]} */ const ran = [];
   /** @type {unknown[]} */ const sent = [];
@@ -68,7 +69,8 @@ function rig(o = {}) {
     ]),
   );
   const deps = {
-    projectDir: scratch,
+    projectDir: o.projectDir ?? scratch,
+    ...(o.flow ? { flow: o.flow } : {}),
     locate: o.locate ?? (() => ({ worktree: "/w/159", branch: "fix/159", head: o.head ?? HEAD, main: "/w/main" })), // prettier-ignore
     readWays: () => o.ways ?? WAYS,
     readHowFar: () => /** @type {import("../cli/how-far.js").HowFar} */ (o.howFar ?? "merged"),
@@ -326,4 +328,95 @@ test("a permanent deploy refusal is not run again unchanged; only a listed wait 
   const wait = rig({ ways, fail: { "deploy-check": other } });
   await wait.call({ issue: 159 });
   assert.ok(wait.ran.includes("deploy-check"), wait.ran.join(","));
+});
+
+/** The install's sync hold in `root` (repo-sync.js recordSyncHold's file). @param {string} root */
+function setHold(root) {
+  mkdirSync(path.join(root, ".xenomoon"), { recursive: true });
+  const file = path.join(root, ".xenomoon", "sync-hold.json");
+  writeFileSync(file, JSON.stringify({ version: 1, entries: [] }));
+  return file;
+}
+const HELD = /^the publish tool refused: the install's sync hold is set \(([^)]+)\)/;
+const NOT_SAVED =
+  /The parts done stay done; when the owner has cleared the hold, call publish again\./;
+
+test("sync hold: refused naming the hold file, nothing runs, no move, nothing written", async () => {
+  const file = setHold(scratch);
+  const before = readFileSync(board, "utf8");
+  const r = rig();
+  const out = await r.call({ issue: 159 });
+  assert.equal(HELD.exec(out)?.[1], file);
+  assert.match(out, /Nothing was run\.$/);
+  assert.deepEqual(r.ran, []);
+  assert.deepEqual(r.sent, []);
+  assert.equal(readFileSync(board, "utf8"), before);
+});
+
+test("sync hold only at the workspace root, server bound to a child repo: refused", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "xeno-publish-ws-"));
+  const child = path.join(root, "app");
+  mkdirSync(child, { recursive: true });
+  setHold(root);
+  writeFileSync(path.join(root, ".xenomoon", "workspace.json"), JSON.stringify({ version: 1, repos: [{ name: "app", path: "app", remote: "git@example.com:o/app.git" }] })); // prettier-ignore
+  const r = rig({ projectDir: child });
+  const out = await r.call({ issue: 159 });
+  rmSync(root, { recursive: true, force: true });
+  assert.equal(HELD.exec(out)?.[1], path.join(root, ".xenomoon", "sync-hold.json"));
+  assert.deepEqual(r.ran, []);
+});
+
+test("a sync hold set between parts stops before the next part; no blocked record, no move", async () => {
+  const before = readFileSync(board, "utf8");
+  const r = rig({ onRun: (name) => void (name === "review" && setHold(scratch)) });
+  const out = await r.call({ issue: 159 });
+  assert.match(out, HELD);
+  assert.match(out, NOT_SAVED);
+  assert.match(out, /- review: done\n- ci-wait: failed$/);
+  assert.deepEqual(r.ran, ["push", "pull-request", "review"]);
+  assert.equal(readFileSync(board, "utf8"), before);
+});
+
+test("a sync hold set during the last part: sync-hold before the exit move, no blocked record", async () => {
+  const before = readFileSync(board, "utf8");
+  const r = rig({ onRun: (name) => void (name === "cleanup" && setHold(scratch)) });
+  const out = await r.call({ issue: 159 });
+  assert.match(out, HELD);
+  assert.match(out, NOT_SAVED);
+  assert.match(out, /- cleanup: done$/);
+  assert.equal(readFileSync(board, "utf8"), before);
+  assert.equal(fileFlow().at, "publish");
+});
+
+test("the exit move refused because the hold appeared during it: sync-hold, no blocked record", async () => {
+  const before = readFileSync(board, "utf8");
+  const flow = () => (setHold(scratch), { list: store.readTasks(), error: "move refused: the install's sync hold is set" }); // prettier-ignore
+  const r = rig({ flow });
+  const out = await r.call({ issue: 159 });
+  assert.match(out, HELD);
+  assert.match(out, NOT_SAVED);
+  assert.equal(readFileSync(board, "utf8"), before);
+  assert.equal(fileFlow().blocked, undefined);
+});
+
+test("a sync hold set during the last part: the exit move is not even asked", async () => {
+  let asked = 0;
+  const flow = () => (asked++, { list: store.readTasks() });
+  const r = rig({ flow, onRun: (name) => void (name === "cleanup" && setHold(scratch)) });
+  const out = await r.call({ issue: 159 });
+  assert.match(out, HELD);
+  assert.equal(asked, 0);
+});
+
+test("a part that fails while the sync hold appears: sync-hold, no move to Fix, no blocked record", async () => {
+  const before = readFileSync(board, "utf8");
+  const onRun = (/** @type {string} */ name) => void (name === "ci-wait" && setHold(scratch));
+  const red = rig({ onRun, fail: { "ci-wait": { repair: true, text: "checks failed: test" } } });
+  const out = await red.call({ issue: 159 });
+  assert.match(out, HELD);
+  assert.match(out, NOT_SAVED);
+  assert.equal(readFileSync(board, "utf8"), before);
+  const stuck = rig({ fail: { merge: BLOCK } });
+  assert.match(await stuck.call({ issue: 159 }), HELD);
+  assert.equal(fileFlow().blocked, undefined);
 });

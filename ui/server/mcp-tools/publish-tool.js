@@ -4,8 +4,10 @@
 // on the flow task, and the same refusal is not run again on the same head commit.
 import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
+import { syncHoldFile } from "../../lib/repo-sync.js";
 import { stopRoute } from "../../lib/stop-points.js";
 import { readWaysOfWorking } from "../../lib/ways-of-working.js";
+import { ownerBoardDir } from "../../lib/workspace.js";
 import { PROJECT_DIR } from "../core/config.js";
 import { blockedKey, sameRefusal } from "../features/tasks/flow-blocked.js";
 import { DISPLAY_NAMES, canonicalIssue, fromLegacyTitle } from "../features/tasks/flow-machine.js";
@@ -32,7 +34,9 @@ import { findingsAnswer, findingsRoute, fixText, rejectedNote, waitForRejectedP0
 /**
  * Everything the tool reads or writes; each has a real default. `flow` makes one board move
  * (default: the tasks store's op "flow", with `publishDeps` for the Publish exit check).
+ * `readHold` gives the install's sync hold file that holds the project, or null.
  * @typedef {{ projectDir?: string, readPause?: typeof readPause, readBoard?: () => Task[],
+ *   readHold?: (projectDir: string) => string | null,
  *   locate?: typeof locateIssueTree, readWays?: typeof readWaysOfWorking,
  *   readHowFar?: typeof readIssueHowFar, parts?: Partial<Record<string, ChainPart>>,
  *   flow?: (op: { op: "flow", issue: string, to: string }) => OpResult,
@@ -48,14 +52,20 @@ export const PUBLISH_DESCRIPTION =
   "`retry: true` only when the owner said to try a blocked issue again.";
 
 /** Refusals that can change by themselves (a wait or a read: time limits, no run yet, cancelled,
- * gh reads, another commit's deploy, the board's exit check, the pause), so they are re-run. */
-const RETRYABLE = new Set(["pr-head-time-limit", "ci-time-limit", "ci-cancelled", "ci-wait-refused", "deploy-time-limit", "deploy-no-run", "deploy-cancelled", "deploy-gh-error", "deploy-unsettled", "deploy-other-commit", "exit-refused", "paused"]); // prettier-ignore
+ * gh reads, another commit's deploy, the board's exit check, the pause, the sync hold), so they are re-run. */
+const RETRYABLE = new Set(["pr-head-time-limit", "ci-time-limit", "ci-cancelled", "ci-wait-refused", "deploy-time-limit", "deploy-no-run", "deploy-cancelled", "deploy-gh-error", "deploy-unsettled", "deploy-other-commit", "exit-refused", "paused", "sync-hold"]); // prettier-ignore
 const NOTHING_RUN = "Nothing was run.";
 const STOP_HERE =
   "Tell the owner this once, in these words. Do not retry, do not move the issue, do not open a card."; // prettier-ignore
 /** The waits the session itself may run again, without the owner's retry (#163), and its words. */
 const CALL_AGAIN = new Set(["pr-head-time-limit"]);
 const CALL_AGAIN_TEXT = "Call publish again when you are ready; the owner's retry is not needed.";
+
+/** The sync hold's refusal: the hold file named. @param {string} file */
+const holdRefusal = (file) =>
+  `the publish tool refused: the install's sync hold is set (${file}); the owner brings the branches level and clears it first.`; // prettier-ignore
+/** The owner project's hold (the workspace root for a child repo), else the project's own. @param {string} dir */
+const readHold = (dir) => syncHoldFile(dir, ownerBoardDir(dir, { lenient: true }));
 
 /** @param {string} text */
 const ok = (text) => ({ content: [{ type: /** @type {const} */ ("text"), text }] });
@@ -85,6 +95,7 @@ function withDefaults(send, deps, key) {
   return {
     projectDir: deps.projectDir ?? PROJECT_DIR,
     readPause: deps.readPause ?? readPause,
+    readHold: deps.readHold ?? readHold,
     readBoard: deps.readBoard ?? readTasks,
     locate: deps.locate ?? locateIssueTree,
     readWays: deps.readWays ?? readWaysOfWorking,
@@ -113,6 +124,8 @@ function preflight(raw, d) {
   if (!issue) return `publish refused: issue must be an issue number, e.g. issue:84. ${NOTHING_RUN}`; // prettier-ignore
   const pause = d.readPause(d.projectDir);
   if (pause) return pauseRefusal("the publish tool", pause.since);
+  const hold = d.readHold(d.projectDir);
+  if (hold) return `${holdRefusal(hold)} ${NOTHING_RUN}`;
   const open = findOpenFlow(d.readBoard(), issue);
   const state = open && (open.flow ?? fromLegacyTitle(open.title));
   if (!state) return `publish refused: #${issue} has no open flow task. ${NOTHING_RUN}`;
@@ -201,19 +214,35 @@ function backToFix(d, issue, res, f, steps) {
   return `BACK TO FIX: ${f.part} — ${text} Dispatch the fix, then call publish again.\n${steps}`; // prettier-ignore
 }
 
+/** The sync hold's answer after the chain started: nothing saved, the parts done stay done.
+ * @param {string} text @param {string} steps */
+const held = (text, steps) =>
+  `${text}\nThe parts done stay done; when the owner has cleared the hold, call publish again.\n${steps}`; // prettier-ignore
+
+/** The answer for a chain that stopped at a part: back to Fix, the pause, the sync hold, or a
+ * saved blocked record. @param {Deps} d @param {string} issue @param {string} head
+ * @param {ChainResult} res @param {NonNullable<ChainResult["failed"]>} f @param {string} steps */
+function stopped(d, issue, head, res, f, steps) {
+  if (f.kind === "repair") return backToFix(d, issue, res, f, steps);
+  if (f.code === "paused") return `${f.text}\nThe parts done stay done; after the owner's "continue", call publish again.\n${steps}`; // prettier-ignore
+  if (f.code === "sync-hold") return held(f.text, steps);
+  const code = f.code ?? "blocked";
+  const lost = block(d, issue, { head, code, text: f.text, part: f.part });
+  return `BLOCKED at ${f.part}: ${f.text}.${lost} ${CALL_AGAIN.has(code) ? CALL_AGAIN_TEXT : STOP_HERE}\n${steps}`; // prettier-ignore
+}
+
 /** The chain's result on the board, and the answer. @param {Deps} d @param {string} issue
  * @param {string} head @param {ChainResult} res @param {string} exit @returns {string} */
 function settle(d, issue, head, res, exit) {
   const steps = stepLines(res.steps).join("\n");
-  const f = res.failed;
-  if (f?.kind === "repair") return backToFix(d, issue, res, f, steps);
-  if (f?.code === "paused") return `${f.text}\nThe parts done stay done; after the owner's "continue", call publish again.\n${steps}`; // prettier-ignore
-  if (f) {
-    const code = f.code ?? "blocked";
-    const lost = block(d, issue, { head, code, text: f.text, part: f.part });
-    return `BLOCKED at ${f.part}: ${f.text}.${lost} ${CALL_AGAIN.has(code) ? CALL_AGAIN_TEXT : STOP_HERE}\n${steps}`; // prettier-ignore
-  }
+  // The hold first: under it nothing moves on the board and no blocked record is saved, also
+  // when a part failed while the hold appeared.
+  const before = res.failed?.code === "paused" ? null : d.readHold(d.projectDir);
+  if (before) return held(holdRefusal(before), steps);
+  if (res.failed) return stopped(d, issue, head, res, res.failed, steps);
   const r = moveTo(d, issue, exit);
+  const after = r.error ? d.readHold(d.projectDir) : null;
+  if (after) return held(holdRefusal(after), steps);
   if (r.error) {
     const part = `move to ${DISPLAY_NAMES[exit] ?? exit}`;
     const lost = block(d, issue, { head, code: "exit-refused", text: r.error, part });
@@ -223,14 +252,16 @@ function settle(d, issue, head, res, exit) {
   return `PUBLISHED: #${issue} is now at ${where}.\n${steps}`;
 }
 
-/** The part, run only when the project is not paused at its start; a part already running
- * finishes. @param {Deps} d @param {ChainPart} p @returns {ChainPart} */
-function pauseFirst(d, p) {
+/** The part, run only when the project is neither paused nor under the sync hold at its start;
+ * a part already running finishes. @param {Deps} d @param {ChainPart} p @returns {ChainPart} */
+function holdFirst(d, p) {
   return {
     ...p,
     run: (ctx) => {
       const pause = d.readPause(d.projectDir);
-      return pause ? { blocked: "paused", text: pauseRefusal("the publish tool", pause.since) } : p.run(ctx); // prettier-ignore
+      if (pause) return { blocked: "paused", text: pauseRefusal("the publish tool", pause.since) };
+      const hold = d.readHold(d.projectDir);
+      return hold ? { blocked: "sync-hold", text: holdRefusal(hold) } : p.run(ctx);
     },
   };
 }
@@ -270,7 +301,7 @@ async function withoutTree(d, issue, tree, { ways, howFar, retry }) {
   if ("no" in got) return refuse(got.no);
   const { f, branch } = got;
   const names = chainFor(ways, howFar).filter((n) => NO_TREE_PARTS.has(n));
-  const parts = names.flatMap((n) => (d.parts[n] ? [pauseFirst(d, d.parts[n])] : []));
+  const parts = names.flatMap((n) => (d.parts[n] ? [holdFirst(d, d.parts[n])] : []));
   const ctx = { issue, projectDir: d.projectDir, mainDir: tree.main, worktree: tree.main, branch, pr: f.pr?.number, mainPr: f.promotion?.number, treeHead: f.mainCommit ?? undefined, ways, howFar }; // prettier-ignore
   const head = [f.pr?.headRefOid, f.mainCommit].find(Boolean) ?? "unknown";
   retry();
@@ -312,7 +343,7 @@ export async function publish(input, d) {
   retry();
   const ctx = { issue, projectDir: d.projectDir, mainDir: tree.main, treeHead: tree.head, worktree: tree.worktree, branch: tree.branch, ways, howFar, review: state.review }; // prettier-ignore
   const res = await runChain(
-    parts.map((p) => pauseFirst(d, p)),
+    parts.map((p) => holdFirst(d, p)),
     ctx,
   );
   // A pass (or the owner's acceptance, or every finding rejected) on the head ends the kept review (#164).

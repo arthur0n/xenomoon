@@ -93,7 +93,7 @@ test("#128 consequential hook, blind: the issue classifier's read past the budge
   mkdirSync(path.join(root, "plugin", "hooks"), { recursive: true });
   mkdirSync(path.join(root, "ui", "lib"), { recursive: true });
   copyFileSync(GATE, path.join(root, "plugin", "hooks", "consequential-gate.mjs"));
-  for (const f of ["consequential.issue.js", "shell-read.js"])
+  for (const f of ["consequential.issue.js", "shell-read.js", "shell-read.scan.js"])
     copyFileSync(path.join(HERE, f), path.join(root, "ui", "lib", f));
   const gate = ["node", path.join(root, "plugin", "hooks", "consequential-gate.mjs")];
   const d = decision(gate, { tool_input: { command: nest(DEEP, "ls") }, cwd: root });

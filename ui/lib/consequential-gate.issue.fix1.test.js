@@ -219,7 +219,7 @@ function blindInstall(withClassifier) {
   copyFileSync(GATE, path.join(root, "plugin", "hooks", "consequential-gate.mjs"));
   if (withClassifier) {
     mkdirSync(path.join(root, "ui", "lib"), { recursive: true });
-    for (const f of ["consequential.issue.js", "shell-read.js"])
+    for (const f of ["consequential.issue.js", "shell-read.js", "shell-read.scan.js"])
       copyFileSync(path.join(HERE, f), path.join(root, "ui", "lib", f));
   }
   return root;

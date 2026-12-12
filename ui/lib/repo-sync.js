@@ -183,6 +183,14 @@ export function readSyncHold(projectDir) {
   }
 }
 
+/** The sync hold file that holds the agents of `projectDir`: the owner project's (`owner`, the
+ * workspace root for a child repo, `ownerBoardDir`), else the project's own (a child repo's, if one
+ * was left there); null when neither has one. The commit hook and the publish tool read it here.
+ * @param {string} projectDir @param {string} owner @returns {string | null} */
+export function syncHoldFile(projectDir, owner) {
+  return readSyncHold(owner)?.file ?? readSyncHold(projectDir)?.file ?? null;
+}
+
 /** The owner's go: remove the hold file. @param {string} projectDir @returns {boolean} whether
  * there was one */
 export function clearSyncHold(projectDir) {

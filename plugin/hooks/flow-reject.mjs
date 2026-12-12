@@ -37,16 +37,8 @@ async function framework() {
     ...settings,
     ...json,
     ownerBoardDir: ws.ownerBoardDir,
-    readSyncHold: sync.readSyncHold,
+    syncHoldFile: sync.syncHoldFile,
   };
-}
-
-/** The sync hold file of the owner project, else of the commit's own project (a child repo's
- * hold, if one was left there), or null when neither has one.
- * @param {{ readSyncHold: (dir: string) => { file: string } | null }} fw
- * @param {string} owner @param {string} projectDir @returns {string | null} */
-function holdFile(fw, owner, projectDir) {
-  return fw.readSyncHold(owner)?.file ?? fw.readSyncHold(projectDir)?.file ?? null;
 }
 
 /** Whole content to a sibling temp file, then one rename. @param {string} file @param {Task[]} list */
@@ -88,7 +80,7 @@ export async function flowReject(projectDir, issue, fingerprint, now) {
         noAgentPush: fw.readGithubSettings(projectDir)?.noAgentPush === true,
         // The install's sync hold (#151 row 13), read from the owner project as the task store
         // does: while it is there the refused commit moves nothing (setFlow refuses the move).
-        syncHold: holdFile(fw, owner, projectDir),
+        syncHold: fw.syncHoldFile(projectDir, owner),
       };
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);

@@ -20,6 +20,7 @@ import { execFile } from "node:child_process";
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import { parseCwdLines } from "../../cli/orphan-servers.js";
+import { realAsFarAsExists } from "../../../lib/project-paths.js";
 
 /** @typedef {{ pid: number, ppid: number, args: string, start?: string }} Proc */
 /** @typedef {{ pid: number, cwd: string }} ProcCwd */
@@ -37,6 +38,8 @@ import { parseCwdLines } from "../../cli/orphan-servers.js";
  *   timeouts, the wait and SIGKILL all fit inside it (default: none)
  * @property {number} [killReserveMs] time kept before the deadline for the re-read that verifies
  *   the SIGKILL targets (default 200)
+ * @property {boolean} [alsoGone] also consider the brokers whose `--cwd` no longer exists, wherever
+ *   it was; each is kept while a live Claude process works in ITS folder (default false)
  */
 /**
  * @typedef {object} SweepResult
@@ -87,15 +90,6 @@ export function isClaudeProcess(args) {
   const exe = flag === -1 ? args : args.slice(0, flag);
   const argv0 = args.split(/\s+/)[0] ?? "";
   return path.basename(exe) === "claude" || path.basename(argv0) === "claude";
-}
-
-/** @param {(p: string) => string} realpath @param {string} p */
-function real(realpath, p) {
-  try {
-    return realpath(p);
-  } catch {
-    return path.resolve(p);
-  }
 }
 
 /** @param {string} dir @param {string} candidate */
@@ -285,15 +279,16 @@ const DEFAULTS = {
   pollMs: 250,
   deadlineMs: Infinity,
   killReserveMs: 200,
+  alsoGone: false,
 };
 
-/** The live Claude processes working in `dir`, or why that cannot be told. A Claude process
+/** The live Claude processes and their working folders, or why that cannot be told. A Claude process
  * whose working folder lsof did not return counts as unknown unless a re-read of the table
  * shows it gone: a live session must never lose its broker, so unknown keeps.
- * @param {Required<SweepDeps>} d @param {string} dir @param {Proc[]} claudes
+ * @param {Required<SweepDeps>} d @param {Proc[]} claudes
  * @param {ProcCwd[]} cwds @param {number} end
  * @returns {Promise<{ live: ProcCwd[], unknown?: string }>} */
-async function claudeSessions(d, dir, claudes, cwds, end) {
+async function claudeSessions(d, claudes, cwds, end) {
   const known = new Set(cwds.map((c) => c.pid));
   const missing = new Map(
     claudes.filter((p) => !known.has(p.pid)).map((p) => [p.pid, identity(p)]),
@@ -307,22 +302,60 @@ async function claudeSessions(d, dir, claudes, cwds, end) {
       return { live: [], unknown: `working folder unknown for Claude pid ${still.join(", ")}` };
   }
   const pids = new Set(claudes.map((p) => p.pid));
-  return { live: cwds.filter((c) => pids.has(c.pid) && inside(dir, real(d.realpath, c.cwd))) };
+  return { live: cwds.filter((c) => pids.has(c.pid)) };
 }
 
-/** A folder as compared: its real path, no trailing slash.
+/** A folder as compared: its real path as far as it exists (a removed folder through its nearest
+ * existing parent's real path, as lsof reports it), no trailing slash.
  * @param {(p: string) => string} realpath @param {string} p */
 function canon(realpath, p) {
-  const r = real(realpath, p);
+  const r = realAsFarAsExists(path.resolve(p), realpath);
   const trimmed = r.replace(/[\\/]+$/, "");
   return trimmed === "" ? r.slice(0, 1) : trimmed;
 }
 
+/** Whether realpath fails on `p` with the given codes; any other failure is "cannot be read".
+ * @param {(p: string) => string} realpath @param {string} p @param {string[]} codes */
+function failsWith(realpath, p, codes) {
+  try {
+    realpath(p);
+    return false;
+  } catch (e) {
+    return codes.includes(/** @type {NodeJS.ErrnoException} */ (e).code ?? "");
+  }
+}
+
+const GONE = ["ENOENT", "ENOTDIR"];
+
+/** A folder that no longer exists (never one that only cannot be read).
+ * @param {(p: string) => string} realpath @param {string} p */
+function isGone(realpath, p) {
+  return failsWith(realpath, path.resolve(p), GONE);
+}
+
+/** A folder realpath reads, or one that is gone: anything else cannot be compared.
+ * @param {(p: string) => string} realpath @param {string} p */
+function readable(realpath, p) {
+  try {
+    realpath(path.resolve(p));
+    return true;
+  } catch {
+    return isGone(realpath, p);
+  }
+}
+
+/** The live Claude processes working in `folder`.
+ * @param {Required<SweepDeps>} d @param {string} folder @param {ProcCwd[]} claudes */
+function liveIn(d, folder, claudes) {
+  return claudes.filter((c) => inside(folder, canon(d.realpath, c.cwd)));
+}
+
 /** Split the `--cwd` candidates into brokers whose `--cwd` and own working folder are the SAME
  * folder, in `dir`, and the rest (the two differ, or one is unknown), which are never stopped.
+ * A broker whose `--cwd` is gone (alsoGone) needs no `dir`; a path that cannot be read keeps it.
  * @param {Required<SweepDeps>} d @param {string} dir @param {Proc[]} candidates
- * @param {ProcCwd[]} cwds */
-function confirmBrokers(d, dir, candidates, cwds) {
+ * @param {Set<Proc>} gone @param {ProcCwd[]} cwds */
+function confirmBrokers(d, dir, candidates, gone, cwds) {
   const cwdOf = new Map(cwds.map((c) => [c.pid, c.cwd]));
   /** @type {Proc[]} */
   const confirmed = [];
@@ -332,8 +365,12 @@ function confirmBrokers(d, dir, candidates, cwds) {
     const cwd = cwdOf.get(p.pid);
     const flag = brokerCwd(p.args);
     const same =
-      cwd !== undefined && flag !== null && canon(d.realpath, cwd) === canon(d.realpath, flag);
-    if (same && inside(dir, canon(d.realpath, cwd))) confirmed.push(p);
+      cwd !== undefined &&
+      flag !== null &&
+      readable(d.realpath, cwd) &&
+      readable(d.realpath, flag) &&
+      canon(d.realpath, cwd) === canon(d.realpath, flag);
+    if (same && (gone.has(p) || inside(dir, canon(d.realpath, cwd)))) confirmed.push(p);
     else unconfirmed.push(p.pid);
   }
   return { confirmed, unconfirmed };
@@ -344,12 +381,47 @@ function result(r) {
   return { brokers: [], unconfirmed: [], live: [], terminated: [], killed: [], ...r };
 }
 
-/** Stop the Codex brokers of a project folder unless a live Claude process works in it.
+/** The brokers of `dir`, and (alsoGone) those whose `--cwd` is gone, outside `dir`.
+ * @param {Required<SweepDeps>} d @param {string} dir @param {Proc[]} table */
+function brokersOf(d, dir, table) {
+  /** @type {Proc[]} */
+  const own = [];
+  /** @type {Proc[]} */
+  const gone = [];
+  for (const p of table) {
+    const flag = brokerCwd(p.args);
+    if (flag === null) continue;
+    if (inside(dir, canon(d.realpath, flag))) own.push(p);
+    else if (d.alsoGone && isGone(d.realpath, flag)) gone.push(p);
+  }
+  return { own, gone };
+}
+
+/** Which candidates may be stopped: none of `dir`'s while a live Claude works in `dir`, and a
+ * gone-folder broker only while none works in its own folder (checked per folder).
+ * @param {Required<SweepDeps>} d @param {string} dir @param {Proc[]} own @param {Proc[]} gone
+ * @param {ProcCwd[]} claudes */
+function splitLive(d, dir, own, gone, claudes) {
+  const ownLive = liveIn(d, dir, claudes);
+  /** @type {ProcCwd[]} */
+  const live = [...ownLive];
+  /** @type {Proc[]} */
+  const stoppable = ownLive.length > 0 ? [] : [...own];
+  for (const p of gone) {
+    const here = liveIn(d, canon(d.realpath, brokerCwd(p.args) ?? ""), claudes);
+    if (here.length === 0) stoppable.push(p);
+    for (const c of here) if (!live.includes(c)) live.push(c);
+  }
+  return { stoppable, live };
+}
+
+/** Stop the Codex brokers of a project folder unless a live Claude process works in it; with
+ * `alsoGone`, also those whose `--cwd` no longer exists, each unless a live Claude works there.
  * @param {string} projectDir @param {SweepDeps} [deps] @returns {Promise<SweepResult>} */
 export async function sweepProjectBrokers(projectDir, deps = {}) {
   const d = { ...DEFAULTS, ...deps };
   const end = d.now() + d.deadlineMs;
-  const dir = real(d.realpath, projectDir);
+  const dir = canon(d.realpath, projectDir);
   /** @type {Proc[]} */
   let table;
   if (timeLeft(d, end) <= 0) return result({ outcome: "none", reason: EXPIRED });
@@ -358,10 +430,8 @@ export async function sweepProjectBrokers(projectDir, deps = {}) {
   } catch (err) {
     return result({ outcome: "none", reason: `process list unavailable: ${String(err)}` });
   }
-  const candidates = table.filter((p) => {
-    const cwd = brokerCwd(p.args);
-    return cwd !== null && inside(dir, real(d.realpath, cwd));
-  });
+  const { own, gone } = brokersOf(d, dir, table);
+  const candidates = [...own, ...gone];
   if (candidates.length === 0)
     return result({ outcome: "none", reason: "no Codex broker for this folder" });
   const all = candidates.map((p) => p.pid);
@@ -379,10 +449,10 @@ export async function sweepProjectBrokers(projectDir, deps = {}) {
     });
   }
   if (expired(d, end)) return result({ outcome: "kept", reason: EXPIRED, brokers: all });
-  const sessions = await claudeSessions(d, dir, claudes, cwds, end);
+  const sessions = await claudeSessions(d, claudes, cwds, end);
   if (sessions.unknown) return result({ outcome: "kept", reason: sessions.unknown, brokers: all });
-  const { live } = sessions;
-  if (live.length > 0) {
+  const { stoppable, live } = splitLive(d, dir, own, gone, sessions.live);
+  if (stoppable.length === 0) {
     const pids = live.map((c) => c.pid).join(", ");
     return result({
       outcome: "kept",
@@ -391,14 +461,15 @@ export async function sweepProjectBrokers(projectDir, deps = {}) {
       live,
     });
   }
-  return stopConfirmed(d, dir, candidates, cwds, end);
+  return stopConfirmed(d, dir, stoppable, new Set(gone), cwds, end);
 }
 
 /** Stop the confirmed brokers; report the unconfirmed ones as kept.
  * @param {Required<SweepDeps>} d @param {string} dir @param {Proc[]} candidates
- * @param {ProcCwd[]} cwds @param {number} end @returns {Promise<SweepResult>} */
-async function stopConfirmed(d, dir, candidates, cwds, end) {
-  const { confirmed, unconfirmed } = confirmBrokers(d, dir, candidates, cwds);
+ * @param {Set<Proc>} gone @param {ProcCwd[]} cwds @param {number} end
+ * @returns {Promise<SweepResult>} */
+async function stopConfirmed(d, dir, candidates, gone, cwds, end) {
+  const { confirmed, unconfirmed } = confirmBrokers(d, dir, candidates, gone, cwds);
   const note =
     unconfirmed.length > 0
       ? `; kept broker pid ${unconfirmed.join(", ")}: working folder outside the folder or unknown`

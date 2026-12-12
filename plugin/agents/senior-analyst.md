@@ -18,7 +18,7 @@ model: opus
 effort: high
 color: magenta
 skills: caveman-forge, tasks-mcp, intent-guardrails, library-first, library-record-search, project-library, graphify, code-investigation, solution-method, adversarial-review, push-method
-tools: Bash, Read, Grep, Glob, mcp__ui__tasks, mcp__ui__ask, mcp__ui__form, mcp__ui__design, mcp__ui__library
+tools: Bash, Read, Grep, Glob, mcp__ui__tasks, mcp__ui__ask, mcp__ui__form, mcp__ui__design, mcp__ui__library, mcp__ui__reject_finding
 ---
 
 <!-- roster-justification: the pipeline's one opus JUDGEMENT role, and the only agent that both

@@ -73,9 +73,12 @@ function handleAskQuestion(input) {
 /** The owner pass tool (#173); its name lives beside the card buttons, which the page reads too. */
 export { PASS_TOOL };
 
+/** The tool that rejects a Publish review finding (#162). Not in config.js (at its line cap). */
+export const REJECT_FINDING_TOOL = "mcp__ui__reject_finding";
+
 /** The tools whose handler needs the label of the agent that called it (the screen shows it; the
  * pass tool runs only for "main"). */
-const LABELLED_TOOLS = new Set([FORM_TOOL, DESIGN_TOOL, PASS_TOOL]);
+const LABELLED_TOOLS = new Set([FORM_TOOL, DESIGN_TOOL, PASS_TOOL, REJECT_FINDING_TOOL]);
 
 /** Most labels kept per tool. A label whose call never reaches its handler (the MCP layer rejects
  * the input by schema first) stays behind until it is pushed out from the old end. */
@@ -278,6 +281,18 @@ function publishDecision(caller, input) {
   return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
 }
 
+/** What every caller but the senior-analyst is told by the reject tool (#162). */
+export const REJECT_REFUSED = `Only the ${DESIGN_AGENT}, started in the foreground by the orchestrator to judge the Publish review's findings, may reject a finding. Do not call it: report back.`; // prettier-ignore
+
+/** The reject tool's decision: a sub-agent named the senior-analyst; the main session and every
+ * other agent refused (the handler checks its label again). @param {Caller} caller
+ * @param {Record<string, unknown>} input */
+function rejectDecision(caller, input) {
+  if (caller.sub && bareAgent(caller.agent) === DESIGN_AGENT)
+    return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
+  return deny(`${REJECT_REFUSED} (this call: ${caller.sub ? who(caller.agent) : "the orchestrator"})`); // prettier-ignore
+}
+
 /** What a sub-agent is told when it calls the owner pass tool (#173). */
 export const PASS_SUB_REFUSED =
   "Only the orchestrator asks for an owner pass. Report back what was refused; the orchestrator calls the pass.";
@@ -307,6 +322,7 @@ function callerGate(toolName, caller, input) {
   if (toolName === DESIGN_TOOL) return designDecision(caller, input);
   if (toolName === RESEARCH_CHECK_TOOL) return researchCheckDecision(caller, input);
   if (toolName === PUBLISH_TOOL) return publishDecision(caller, input);
+  if (toolName === REJECT_FINDING_TOOL) return rejectDecision(caller, input);
   // The pass asks its own card in its handler: the main session goes on with no card here.
   if (toolName === PASS_TOOL)
     return caller.sub

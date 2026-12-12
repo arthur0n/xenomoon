@@ -13,7 +13,7 @@ after(asProjectServer(undefined));
 const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "xeno-review-")));
 process.env.GAME_DIR = scratch;
 const store = await import("./tasks-store.js");
-const { acceptRefusal, writeAcceptance, writeReview } = await import("./tasks-store.review.js");
+const { acceptRefusal, findingsStanding, writeAcceptance, writeRejection, writeReview } = await import("./tasks-store.review.js"); // prettier-ignore
 const { clearPause, setPause } = await import("./pause.js");
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
@@ -257,4 +257,54 @@ test("the owner's pause holds the agents, not the owner: both picks go through u
   );
   assert.match(agent.error ?? "", /paused since/);
   clearPause(scratch);
+});
+
+// #162: the kept review's findings with ids, a rejection saved on one, and where they stand.
+const PROSE = ["## [P0] Data loss", "- what: a.", "", "## [P1] [tech] A hole", "- what: b.", "", "## [P2] Naming", "- what: c.", "", "TOTAL: 3 findings (1 P0, 1 P1, 1 P2, 0 P3)"].join("\n"); // prettier-ignore
+const parsed = { head: HEAD, counts: { p0: 1, p1: 1, p2: 1, p3: 0 }, text: PROSE };
+const REJ = { kind: /** @type {const} */ ("not-caused"), reason: "Older code.", evidence: "a.js:1", head: HEAD, by: "senior-analyst", at: NOW }; // prettier-ignore
+
+test("writeReview: the findings of a readable review are kept with ids; unreadable text keeps none", () => {
+  seed();
+  writeReview(164, parsed);
+  assert.deepEqual(state().review?.findings, [
+    { id: "F1", severity: "P0", title: "Data loss", text: "## [P0] Data loss\n- what: a." },
+    { id: "F2", severity: "P1", title: "A hole", text: "## [P1] [tech] A hole\n- what: b." },
+    { id: "F3", severity: "P2", title: "Naming", text: "## [P2] Naming\n- what: c." },
+  ]);
+  writeReview(164, review);
+  assert.equal(state().review?.findings, undefined);
+  assert.deepEqual(state().review, review);
+});
+
+test("writeRejection: saved on its finding only; a stale head, unknown id or second rejection refused", () => {
+  seed();
+  writeReview(164, parsed);
+  assert.match(String(/** @type {any} */ (writeRejection(164, "F2", { ...REJ, head: "cd".repeat(20) })).error), /is not the head of its kept review/); // prettier-ignore
+  assert.match(String(/** @type {any} */ (writeRejection(164, "F7", REJ)).error), /F7 is not a finding/); // prettier-ignore
+  const w = writeRejection(164, "F2", REJ);
+  assert.ok(!("error" in w), JSON.stringify(w));
+  assert.deepEqual(
+    state().review?.findings?.map((f) => f.rejection),
+    [undefined, REJ, undefined],
+  );
+  assert.match(String(/** @type {any} */ (writeRejection(164, "F2", REJ)).error), /F2 is already rejected/); // prettier-ignore
+});
+
+test("findingsStanding: open P0/P1, rejected P0s with no owner answer, every rejection; old review all empty", () => {
+  /** @type {import("../../../lib/types.js").ReviewFinding[]} */
+  const findings = [
+    { id: "F1", severity: "P0", title: "a", text: "a", rejection: REJ },
+    { id: "F2", severity: "P0", title: "b", text: "b", rejection: REJ, owner: "stands" },
+    { id: "F3", severity: "P1", title: "c", text: "c" },
+    { id: "F4", severity: "P1", title: "d", text: "d", rejection: REJ },
+    { id: "F5", severity: "P0", title: "e", text: "e" },
+    { id: "F6", severity: "P2", title: "f", text: "f" },
+    { id: "F7", severity: "P3", title: "g", text: "g", rejection: REJ },
+  ];
+  const s = findingsStanding({ ...parsed, findings });
+  const ids = (/** @type {{ id: string }[]} */ l) => l.map((f) => f.id);
+  assert.deepEqual([ids(s.open), ids(s.rejectedP0), ids(s.rejected)], [["F3", "F5"], ["F1"], ["F1", "F2", "F4", "F7"]]); // prettier-ignore
+  assert.deepEqual(findingsStanding(review), { open: [], rejectedP0: [], rejected: [] });
+  assert.deepEqual(findingsStanding(undefined), { open: [], rejectedP0: [], rejected: [] });
 });

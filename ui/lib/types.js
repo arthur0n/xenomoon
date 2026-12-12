@@ -137,6 +137,25 @@
  * @property {string} head - the head commit the review judged
  * @property {{ p0: number, p1: number, p2: number, p3: number }} counts - its finding counts
  * @property {string} text - the review's complete findings text (codex-tool.js runPrReview `findings`)
+ * @property {ReviewFinding[]} [findings] - its `## [P0..P3]` blocks with ids (#162), read from `text` when the review is kept (tasks-store.review.js writeReview); absent when the text cannot be read and on a review kept before #162
+ */
+/**
+ * @typedef {object} ReviewFinding
+ * @property {string} id - "F1"… in block order (design-findings.js parseDesignFindings)
+ * @property {"P0" | "P1" | "P2" | "P3"} severity
+ * @property {string} title
+ * @property {string} text - the whole block
+ * @property {FindingRejection} [rejection] - set by mcp__ui__reject_finding (senior-analyst only), posted on the pull request before it is saved
+ * @property {"stands" | "fix"} [owner] - the owner's answer to a rejected P0: "Rejection stands" or "Fix it"
+ */
+/**
+ * @typedef {object} FindingRejection
+ * @property {"not-caused" | "cannot-happen"} kind
+ * @property {string} reason
+ * @property {string} evidence - `path:line` that exists in the commit `head`
+ * @property {string} head - the head of the review it judged (ReviewRecord.head)
+ * @property {string} by - the agent that rejected it
+ * @property {string} at - ISO time
  */
 /**
  * @typedef {object} SentToFix

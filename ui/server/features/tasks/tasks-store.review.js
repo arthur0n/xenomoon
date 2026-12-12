@@ -1,11 +1,22 @@
 // The store write of an issue's Publish review record (#164), for server code only: no tasks-tool
 // op reaches it. Like writeBlocked it goes through writeFlowRecord, so only an OPEN flow task is
 // written. A move into Fix that starts a round drops the record (flow-machine.js enter()).
+import { parseDesignFindings } from "../../integrations/codex/design-findings.js";
 import { ownerMove, readTasks, writeFlowRecord, writeTasks } from "./tasks-store.js";
 import { acceptedPick } from "./tasks-store.wait.js";
 
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
 /** @typedef {import("../../../lib/types.js").ReviewRecord} ReviewRecord */
+/** @typedef {import("../../../lib/types.js").ReviewFinding} ReviewFinding */
+/** @typedef {import("../../../lib/types.js").FindingRejection} FindingRejection */
+
+/** The review's `## [P0..P3]` blocks with their ids (#162), read by the one findings parser;
+ * undefined when the text cannot be read. @param {string} text @returns {ReviewFinding[] | undefined} */
+function findingsOf(text) {
+  const r = parseDesignFindings(text);
+  if ("error" in r) return undefined;
+  return r.findings.map(({ id, severity, title, text: block }) => ({ id, severity, title, text: block })); // prettier-ignore
+}
 
 /** Save `review` on the issue's open flow task (any earlier one replaced); `null` clears it.
  * @param {string | number} issue @param {ReviewRecord | null} review
@@ -13,11 +24,57 @@ import { acceptedPick } from "./tasks-store.wait.js";
 export function writeReview(issue, review) {
   return writeFlowRecord(issue, (flow) => {
     const state = { ...flow };
-    if (review)
+    if (review) {
+      const findings = findingsOf(review.text);
       state.review = { head: review.head, counts: { ...review.counts }, text: review.text };
-    else delete state.review;
+      if (findings) state.review.findings = findings;
+    } else delete state.review;
     return { state };
   });
+}
+
+/** Why a rejection of finding `id`, judged on the review of `head`, cannot land on `review` (the
+ * issue's kept review), or null (#162). A judgement of an older review never lands on a newer one.
+ * @param {ReviewRecord | undefined} review @param {string} head @param {string} id
+ * @returns {string | null} */
+export function rejectionRefusal(review, head, id) {
+  if (!review) return "it has no kept Publish review, so there is no finding to reject";
+  const short = review.head.slice(0, 12);
+  if (head.toLowerCase() !== review.head.toLowerCase())
+    return `${head} is not the head of its kept review (${short}): a judgement of another review never lands on this one; judge the kept review's findings again`; // prettier-ignore
+  if (!review.findings) return `the findings of the review of ${short} could not be read, so none can be rejected`; // prettier-ignore
+  const f = review.findings.find((x) => x.id === id);
+  if (!f) return `${id} is not a finding of the review of ${short} (its findings: ${review.findings.map((x) => x.id).join(", ") || "none"})`; // prettier-ignore
+  if (f.rejection) return `${id} is already rejected (${f.rejection.kind}, by ${f.rejection.by})`;
+  return null;
+}
+
+/** Save `rejection` on finding `id` of the issue's kept review, only while rejectionRefusal has
+ * nothing against it (#162). @param {string | number} issue @param {string} id
+ * @param {FindingRejection} rejection
+ * @returns {{ state: FlowState, list: import("../../../lib/types.js").Task[] } | { error: string }} */
+export function writeRejection(issue, id, rejection) {
+  return writeFlowRecord(issue, (flow) => {
+    const refused = rejectionRefusal(flow.review, rejection.head, id);
+    if (refused || !flow.review?.findings) return { error: `#${issue}: ${refused}` };
+    const findings = flow.review.findings.map((f) => (f.id === id ? { ...f, rejection: { ...rejection } } : f)); // prettier-ignore
+    return { state: { ...flow, review: { ...flow.review, findings } } };
+  });
+}
+
+/** Where a kept review's findings stand (#162), for the rows that route Publish: `open`, the P0 and
+ * P1 findings with no rejection; `rejectedP0`, the rejected P0s the owner has not answered;
+ * `rejected`, every rejected finding. P2 and P3 never block. A review with no findings: all empty.
+ * @param {ReviewRecord | undefined} review
+ * @returns {{ open: ReviewFinding[], rejectedP0: ReviewFinding[], rejected: ReviewFinding[] }} */
+export function findingsStanding(review) {
+  const all = review?.findings ?? [];
+  const blocking = (/** @type {ReviewFinding} */ f) => f.severity === "P0" || f.severity === "P1";
+  return {
+    open: all.filter((f) => blocking(f) && !f.rejection),
+    rejectedP0: all.filter((f) => f.severity === "P0" && f.rejection && !f.owner),
+    rejected: all.filter((f) => !!f.rejection),
+  };
 }
 
 /** The board with the owner's acceptance (#164), nothing written: the card answered and the wait

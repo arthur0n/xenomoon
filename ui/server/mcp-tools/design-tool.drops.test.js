@@ -103,7 +103,7 @@ void test("drops: a dropped id in the findings input is refused, naming who drop
   drop(["F2"]);
   const o = makeOwner();
   const p = o.call(FIND(["F1", "F2", "F3", "F4"]));
-  await Promise.resolve();
+  await new Promise((r) => setImmediate(r));
   assert.equal(o.shown.length, 0, "no screen"); // checked first: a shown screen would never return
   const r = await p;
   assert.ok(isError(r), textOf(r));
@@ -116,7 +116,7 @@ void test("drops: the screen shows only the kept findings and lists the dropped 
   drop(["F2"]);
   const o = makeOwner();
   const p = o.call(FIND(["F1", "F3", "F4"]));
-  await Promise.resolve();
+  await new Promise((r) => setImmediate(r));
   const input = o.screen(0);
   assert.deepEqual(
     input.findings.map((f) => f.id),
@@ -134,7 +134,7 @@ void test("drops: a saved attack with no drops shows every finding and no droppe
   await attacked(84, FINDINGS);
   const o = makeOwner();
   const p = o.call(FIND(["F1", "F2", "F3", "F4"]));
-  await Promise.resolve();
+  await new Promise((r) => setImmediate(r));
   assert.equal(o.screen(0).findings.length, 4);
   assert.equal("dropped" in o.screen(0), false);
   o.answer(0, { cancelled: true });
@@ -146,7 +146,7 @@ void test("drops: every finding dropped, findings [] shows the 0-kept screen; th
   drop(["F1", "F2", "F3", "F4"]);
   const o = makeOwner();
   const p = o.call(FIND([]));
-  await Promise.resolve();
+  await new Promise((r) => setImmediate(r));
   const input = o.screen(0);
   assert.deepEqual(input.findings, []);
   assert.equal(input.dropped?.length, 4);
@@ -167,7 +167,7 @@ void test("drops: on the 0-kept screen, a closed card or a reply without the OK 
     [1, { values: { findings: {} } }],
   ])) {
     const p = o.call(FIND([]));
-    await Promise.resolve();
+    await new Promise((r) => setImmediate(r));
     o.answer(i, reply);
     const r = await p;
     if (i === 0) assert.match(textOf(r), /closed the screen[\s\S]*NOT OK'd/);
@@ -184,7 +184,7 @@ void test("drops: the OK is stamp-checked: a record changed while the 0-kept scr
   drop(["F1", "F2", "F3", "F4"]);
   const o = makeOwner();
   const p = o.call(FIND([]));
-  await Promise.resolve();
+  await new Promise((r) => setImmediate(r));
   const w = store.writeFlowRecord(84, (f) => ackNoneKept(f, "2026-12-06T11:00:00Z"));
   assert.ok("state" in w);
   const between = tasksFile();

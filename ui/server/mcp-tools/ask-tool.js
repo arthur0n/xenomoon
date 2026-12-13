@@ -346,7 +346,7 @@ export function makeAskTool(send, log, key) {
       // canUseTool stamps `_by` for foreground callers; a backgrounded sub-agent is
       // granted by the allow-subagent-ui-control hook (which bypasses canUseTool), so
       // `_by` is absent here — attribute it to "background" (the bridge's own label).
-      const refused = refuseQuestion({
+      const refused = await refuseQuestion({
         issue: input.issue,
         toolName: "mcp__ui__ask",
         agent: input._by ?? "background",
@@ -390,13 +390,13 @@ const FILED = {
  * @param {import("../core/connection.js").LiveSession["log"]} log
  * @param {AskInput & { kind: QuestionPreset, _by?: string }} input
  * @param {string} [key] the asking session's key, stored as the question's `askedBy` (#156) */
-function askPreset(send, log, input, key) {
+async function askPreset(send, log, input, key) {
   const built = buildPreset(input);
   if ("isError" in built) return built;
   const busy = chatBusy(input.kind, readTasks());
   if (busy) return busy;
   const agent = input._by ?? "background";
-  const refused = refuseQuestion({
+  const refused = await refuseQuestion({
     issue: input.issue,
     toolName: "mcp__ui__ask",
     agent,

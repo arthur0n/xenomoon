@@ -342,16 +342,16 @@ test("setup preset (#112): asked with no issue while one issue is mid-work, it p
   assert.deepEqual(cards(sent).map((c) => c.taskId), [question("develop").id]); // prettier-ignore
 });
 
-test("refuseQuestion (#112): passes the preset to the gate; the same question without it counts as the mid-work issue", () => {
+test("refuseQuestion (#112): passes the preset to the gate; the same question without it counts as the mid-work issue", async () => {
   midWork();
   /** @type {unknown[]} */
   const logged = [];
   const q = { issue: undefined, toolName: /** @type {const} */ ("mcp__ui__ask"), agent: "a", question: "Develop?" }; // prettier-ignore
   /** @type {import("../core/connection.js").LiveSession["log"]} */
   const log = (...a) => void logged.push(a);
-  assert.equal(refuseQuestion({ ...q, log, preset: "develop" }), undefined);
+  assert.equal(await refuseQuestion({ ...q, log, preset: "develop" }), undefined);
   assert.deepEqual(logged, []);
-  const r = refuseQuestion({ ...q, log });
+  const r = await refuseQuestion({ ...q, log });
   assert.equal(r?.isError, true);
   assert.match(textOf(r), /counts as #84/);
   assert.equal(logged.length, 1);

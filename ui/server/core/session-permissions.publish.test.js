@@ -14,7 +14,7 @@ after(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-const { makeCallerQueue, makeCanUseTool, PUBLISH_TOOL } = await import("./session-permissions.js");
+const { makeCallerQueue, makeCanUseTool, PUBLISH_TOOL, PR_COMMENTS_TOOL } = await import("./session-permissions.js"); // prettier-ignore
 const { trackMessage } = await import("./session-stream-tracker.js");
 
 /** @param {string} id @param {string | null} parent @param {Record<string, unknown>} [input] */
@@ -37,7 +37,7 @@ const msg = (id, parent, input = {}) =>
 const REFUSED = "Only the orchestrator publishes. Report back; the orchestrator calls the publish tool."; // prettier-ignore
 
 /** The approver's decision for one publish call, and the cards it opened.
- * @param {{ agent?: string, toolUseID?: string, agentID?: string, policy?: string, autonomous?: boolean }} c */
+ * @param {{ agent?: string, toolUseID?: string, agentID?: string, policy?: string, autonomous?: boolean, tool?: string }} c */
 async function decide(c) {
   /** @type {string[]} */ const waited = [];
   const toolUseID = c.toolUseID ?? "pub-main";
@@ -56,7 +56,7 @@ async function decide(c) {
   });
   const input = { issue: 159 };
   const r = /** @type {{ behavior: string, message?: string, updatedInput?: unknown }} */ (
-    await canUse(PUBLISH_TOOL, input, {
+    await canUse(c.tool ?? PUBLISH_TOOL, input, {
       toolUseID,
       requestId: "r1",
       signal: new AbortController().signal,
@@ -87,6 +87,28 @@ void test("a sub-agent, foreground, background or untracked, is refused with one
   for (const c of callers) {
     const { r, waited } = await decide(c);
     assert.deepEqual(r, { behavior: "deny", message: REFUSED }, JSON.stringify(c));
+    assert.deepEqual(waited, [], `no card: ${JSON.stringify(c)}`);
+  }
+});
+
+// The review-comments tool (#165) has the publish tool's shape.
+const PR_REFUSED = "Only the orchestrator runs the review-comments tool. Report back; the orchestrator calls it."; // prettier-ignore
+
+void test("the review-comments tool: the main session runs it with no approval card", async () => {
+  assert.equal(PR_COMMENTS_TOOL, "mcp__ui__pr_comments");
+  const { r, waited } = await decide({ tool: PR_COMMENTS_TOOL });
+  assert.deepEqual(r, { behavior: "allow", updatedInput: { issue: 159 } });
+  assert.deepEqual(waited, [], "no card is shown");
+});
+
+void test("the review-comments tool: a sub-agent is refused with one plain line and no card", async () => {
+  for (const c of [
+    { agent: "xenomoon:qa", toolUseID: "pub-fg-call" },
+    { agent: "xenomoon:qa", toolUseID: "pub-bg-call", policy: "all" },
+  ]) {
+    // prettier-ignore
+    const { r, waited } = await decide({ ...c, tool: PR_COMMENTS_TOOL });
+    assert.deepEqual(r, { behavior: "deny", message: PR_REFUSED }, JSON.stringify(c));
     assert.deepEqual(waited, [], `no card: ${JSON.stringify(c)}`);
   }
 });

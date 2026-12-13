@@ -66,7 +66,7 @@ export function makeFormTool(waitFor, callers, log) {
       // canUseTool stored this call's agent under its tool_use id (extra._meta). Taken before
       // the gate so a refused form still consumes its entry.
       const agent = callers.take(FORM_TOOL, extra);
-      const refused = refuseQuestion({
+      const refused = await refuseQuestion({
         issue,
         toolName: FORM_TOOL,
         agent,

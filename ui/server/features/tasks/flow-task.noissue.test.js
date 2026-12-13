@@ -3,7 +3,7 @@
 // passes as before. "Open flow issue" is isOpenFlow + flowIssueOf (flow-task.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FLOW_VERSION, openFlowIssues, questionGate } from "./flow-task.js";
+import { FLOW_VERSION, openFlowIssues, questionGate, questionIssue } from "./flow-task.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 
@@ -56,4 +56,15 @@ test("openFlowIssues counts each open issue once, a title-only flow task include
   delete legacy.flow;
   const list = [flow("t1", "84", "build"), flow("t2", "84", "build"), legacy];
   assert.deepEqual(openFlowIssues(list), ["84", "86"]);
+});
+
+test("questionIssue (#165): the named issue, else the sole open one; none for a setup preset, two open or no number", () => {
+  const one = [flow("t1", "84", "build")];
+  assert.equal(questionIssue(one, "085"), "85");
+  assert.equal(questionIssue(one, undefined), "84");
+  assert.equal(questionIssue(one, " "), "84");
+  assert.equal(questionIssue(one, undefined, { preset: "develop" }), undefined);
+  assert.equal(questionIssue([...one, flow("t2", "85", "design")], undefined), undefined);
+  assert.equal(questionIssue([], undefined), undefined);
+  assert.equal(questionIssue(one, "abc"), undefined);
 });

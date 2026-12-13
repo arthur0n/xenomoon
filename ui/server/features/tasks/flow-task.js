@@ -203,6 +203,18 @@ export const openFlowIssues = (list) => [
   ),
 ];
 
+/** The one issue a question is about (#165 F11): the named one (canonical; undefined when it is no
+ * number), else, unless it is a setup preset, the sole open flow issue; else undefined. Both
+ * question gates (questionGate, the review-comments gate) judge this issue.
+ * @param {Task[]} list @param {string | number | null | undefined} issue
+ * @param {{ preset?: string }} [opts] @returns {string | undefined} */
+export function questionIssue(list, issue, opts = {}) {
+  if (issue != null && String(issue).trim() !== "") return canonicalIssue(issue);
+  if (isSetupPreset(opts.preset)) return undefined;
+  const open = openFlowIssues(list);
+  return open.length === 1 ? open[0] : undefined;
+}
+
 /** questionGate for a question that names no issue (#112 decision 1): a setup preset passes; with
  * exactly one open flow issue it is judged as that issue; with two or more it must name its issue;
  * with none it passes.
@@ -211,7 +223,6 @@ export const openFlowIssues = (list) => [
 function noIssueGate(list, preset) {
   if (isSetupPreset(preset)) return { ok: true };
   const open = openFlowIssues(list);
-  if (open.length === 0) return { ok: true };
   if (open.length > 1)
     return {
       ok: false,
@@ -220,7 +231,8 @@ function noIssueGate(list, preset) {
         `flow (${open.map((k) => `#${k}`).join(", ")}). Ask again with the issue it is about ` +
         `(issue: <N>).`,
     };
-  const [only] = open;
+  const only = questionIssue(list, undefined, { preset });
+  if (!only) return { ok: true };
   const r = questionGate(list, only);
   if (r.ok) return r;
   const note = `the question names no issue and #${only} is the one issue open in the flow, so it counts as #${only}. `;

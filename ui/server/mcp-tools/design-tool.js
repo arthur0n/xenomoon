@@ -570,7 +570,7 @@ export function makeDesignTool(
       const agent = callers.take(TOOL_NAME, extra);
       if (args.op === "publish") return publishSaved(args.issue, publish);
       if (args.op === "drop") return dropOp(args, agent, postDrop, openFlowOf);
-      const refused = refuseQuestion({
+      const refused = await refuseQuestion({
         issue: args.issue,
         toolName: TOOL_NAME,
         agent,

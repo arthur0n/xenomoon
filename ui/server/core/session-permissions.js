@@ -281,6 +281,13 @@ function publishDecision(caller, input) {
   return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
 }
 
+/** The review-comments tool (#165). Not in config.js (at its line cap). */
+export const PR_COMMENTS_TOOL = "mcp__ui__pr_comments";
+
+/** What a sub-agent is told when it calls the review-comments tool. */
+export const PR_COMMENTS_SUB_REFUSED =
+  "Only the orchestrator runs the review-comments tool. Report back; the orchestrator calls it.";
+
 /** What every caller but the senior-analyst is told by the reject tool (#162). */
 export const REJECT_REFUSED = `Only the ${DESIGN_AGENT}, started in the foreground by the orchestrator to judge the Publish review's findings, may reject a finding. Do not call it: report back.`; // prettier-ignore
 
@@ -316,13 +323,18 @@ function codexIssueGuard(input) {
   );
 }
 
-/** The caller rules by tool: the design, fact-check and publish tools' decisions, a sub-agent's
+/** The caller rules by tool: the design, fact-check, publish and review-comments tools' decisions, a sub-agent's
  * pause or continue refused, and the sub-agent design-attack guard on the Codex tool. Null when the call goes on through the permission path.
  * @param {string} toolName @param {Caller} caller @param {Record<string, unknown>} input */
 function callerGate(toolName, caller, input) {
   if (toolName === DESIGN_TOOL) return designDecision(caller, input);
   if (toolName === RESEARCH_CHECK_TOOL) return researchCheckDecision(caller, input);
   if (toolName === PUBLISH_TOOL) return publishDecision(caller, input);
+  // The review-comments tool (#165): the publish tool's shape, main session with no card.
+  if (toolName === PR_COMMENTS_TOOL)
+    return caller.sub
+      ? deny(PR_COMMENTS_SUB_REFUSED)
+      : { behavior: /** @type {const} */ ("allow"), updatedInput: input };
   if (toolName === REJECT_FINDING_TOOL) return rejectDecision(caller, input);
   // The pass asks its own card in its handler: the main session goes on with no card here.
   if (toolName === PASS_TOOL)

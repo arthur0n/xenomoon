@@ -127,10 +127,36 @@
  * @property {{ card: string, answered?: boolean }} [wait] - waiting-owner only: the wait card (board question task id) the store opened on entering, `answered` once the owner's answer on it is recorded (ui/server/features/tasks/tasks-store.wait.js); dropped on leaving
  * @property {boolean} [reworked] - build → waiting-owner → design was used (allowed once per issue)
  * @property {BlockedRecord} [blocked] - a Publish failure nothing can repair (ui/server/features/tasks/flow-blocked.js); dropped by a move
+ * @property {CommentsRecord} [comments] - the last mcp__ui__pr_comments result (#165): one row per unresolved review comment of the issue's open pull requests; replaced by each run (ui/server/features/tasks/tasks-store.comments.js writeComments), kept through moves; absent on an older task (no table)
  * @property {"merged"} [landing] - what the Publish → Waiting for the proof check saw land (#155, publish-check.js landingOf); kept through Proof and Done, cleared by a move back to a step before Proof
  * @property {HeldRecord[]} [held] - client records written through the library tool before the issue had a change folder (#76); the library tool's `land` writes them there at Build
  * @property {LandedEntry[]} [landed] - the records the library tool's `land` wrote into the change folder for this issue (#76); land rewrites or removes only these, and only while their bytes are the ones it wrote
  * @property {LandedEntry[]} [landedInternal] - the internal decisions to keep written into the project folder at approval (#76); same rule, its own place
+ */
+/**
+ * The saved review-comments table of an issue (#165, FlowState.comments).
+ * @typedef {object} CommentsRecord
+ * @property {string} at - ISO time of the run
+ * @property {{ pr: number, head: string }[]} prs - each pull request read, with the head commit the verdicts judged
+ * @property {CommentRow[]} rows - one per unresolved review comment
+ */
+/**
+ * One review comment and its two verdicts (#165).
+ * @typedef {object} CommentRow
+ * @property {number} pr - the pull request number
+ * @property {string} commentId - the comment's GitHub node id
+ * @property {string} threadId - its review thread's node id
+ * @property {string} bodySha - sha256 hex of the comment body (pr-comments.read.js bodySha); an edited comment has another
+ * @property {string} author - the login, bots too ("ghost" when GitHub has none)
+ * @property {string} path - the file the thread is on
+ * @property {number | null} line - its line, null when GitHub gives none
+ * @property {string} excerpt - the first characters of the comment body, one line, for the list (ui/lib/pr-comments-text.js)
+ * @property {string} onPr - "unresolved" or "unresolved, outdated"
+ * @property {string} inCode - present | already fixed | not applicable
+ * @property {string} fresh - the fresh agent's verdict and its one-sentence why
+ * @property {string} codex - the Codex verdict and its one-sentence why
+ * @property {string} fix - the proposed fix in one sentence, or "none"
+ * @property {string} [incomplete] - why a verdict is missing (failed, late or too large run); the row does not count
  */
 /**
  * @typedef {object} ReviewRecord

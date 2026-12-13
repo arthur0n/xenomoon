@@ -16,7 +16,6 @@
 // (session-permissions.js `flowAction`, as for HERMES_TOOL). The `require-codex-consent` Bash hook covers every
 // OTHER path to the same spend: user-typed `/codex:*` slash commands, the companion's `task`
 // verb (the rescue path), and the raw `codex` binary.
-import { spawn } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { tool } from "@anthropic-ai/claude-agent-sdk";
@@ -32,6 +31,7 @@ import { auditPrompt, designPrompt, present } from "./codex-prompts.js";
 import { fieldRefusal } from "./codex-tool.refusals.js";
 import * as PR from "./codex-tool.pr-review.js";
 import { writeRunFile } from "./run-file.js";
+import { relay, runCompanion, taskArgs } from "./codex-tool.run.js";
 
 /** @typedef {(obj: import("../../lib/types.js").OutMsg) => void} Send */
 
@@ -49,15 +49,12 @@ import { writeRunFile } from "./run-file.js";
 /** A tool text result, in the shape the agent SDK expects. @param {string} text */
 const ok = (text) => ({ content: [{ type: /** @type {const} */ ("text"), text }] });
 
-// Silver steel — the same pill color the roster used for Codex, kept so the feed reads the same.
-const CODEX_COLOR = "#b9c2cc";
 // A review is minutes, not seconds; the companion has no timeout of its own, so this is the only
 // thing standing between a wedged `codex` CLI and a session that never returns.
 const RUN_WALLCLOCK_MS = 20 * 60_000;
 // An exhaustive audit at effort:high over a branch is the slowest thing this tool can do —
 // killing it at the review cap converts a paid run into a BROKEN TOOL receipt.
 const AUDIT_WALLCLOCK_MS = 40 * 60_000;
-const HEARTBEAT_MS = 20_000;
 // A native review under this length comes back whole — most are, and a receipt that IS the review
 // costs the caller nothing extra. Past it, the receipt becomes a skeleton (see receiptFromProse).
 const INLINE_CHARS = 3000;
@@ -73,24 +70,6 @@ const READINESS_TTL_MS = 10 * 60_000;
 // Audit reasoning effort when the caller does not choose: exhaustiveness is the point.
 const DEFAULT_EFFORT = "high";
 const STDERR_TAIL = 400;
-
-/** Push a Codex activity line to the feed. `extAgent` is the generic external-worker row, so this
- * needs no client-side registry. @param {Send} send
- * @param {"start" | "progress" | "done"} phase @param {string} text @param {string} [runId] */
-function relay(send, phase, text, runId) {
-  send({
-    type: "extAgent",
-    agentId: "codex",
-    // The activity row prints the agent's display name ("Codex: Reviewer", client DISPLAY map)
-    // and then THIS as the verb pill — the role, mirroring Hermes' persona pills ("Researcher"),
-    // not the vendor name again ("Codex CODEX" was the live rendering of that mistake).
-    label: "Reviewer",
-    color: CODEX_COLOR,
-    phase,
-    runId,
-    text,
-  });
-}
 
 /** Which tree this call reviews. A pipeline lane runs in a git worktree; without `cwd` the
  * review silently judges the main bound checkout — the receipt names the tree either way.
@@ -109,53 +88,6 @@ function resolveTree(input) {
       `cwd "${input.cwd}" is not a directory — pass the worktree root, or omit cwd to review ` +
       `the bound project (${PROJECT_DIR}).`,
   };
-}
-
-/** Run the companion to completion, capturing stdout/stderr. Rejects only on spawn failure or the
- * wall-clock cap — a non-zero exit is a RESULT (the review ran and disliked something, or the CLI
- * reported an auth problem), so it comes back as data.
- * @param {string[]} args @param {Send} send @param {string} runId
- * @param {{ cwd: string, capMs: number, verb: string }} opts
- * @returns {Promise<{ code: number, stdout: string, stderr: string }>} */
-function runCompanion(args, send, runId, opts) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [CODEX_COMPANION, ...args], {
-      cwd: opts.cwd,
-      env: process.env,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    let stdout = "";
-    let stderr = "";
-    child.stdout.on("data", (b) => {
-      stdout += b;
-    });
-    child.stderr.on("data", (b) => {
-      stderr += b;
-    });
-    // `--json` silences the companion's own progress stream, so the feed gets a heartbeat instead
-    // of parsed phases. Coarse on purpose: the alternative is reading the companion's job files,
-    // which couples us to a vendored layout we do not control.
-    const started = Date.now();
-    const beat = setInterval(() => {
-      relay(send, "progress", `${opts.verb}… ${Math.round((Date.now() - started) / 1000)}s`, runId);
-    }, HEARTBEAT_MS);
-    const cap = setTimeout(() => {
-      child.kill("SIGKILL");
-      reject(new Error(`Codex run exceeded ${opts.capMs / 60_000} minutes and was killed.`));
-    }, opts.capMs);
-    const stop = () => {
-      clearInterval(beat);
-      clearTimeout(cap);
-    };
-    child.on("error", (err) => {
-      stop();
-      reject(err);
-    });
-    child.on("close", (code) => {
-      stop();
-      resolve({ code: code ?? 1, stdout, stderr });
-    });
-  });
 }
 
 /** Count findings by severity, worst first. @param {CodexFinding[]} findings @returns {string} */
@@ -245,11 +177,15 @@ function traceLines(p) {
   return lines;
 }
 
-/** A nonzero companion exit with valid JSON is a PARTIALLY FAILED run — without this prefix it
- * reads as a clean review and becomes lane evidence silently.
- * @param {{ code: number, stderr: string }} run @returns {string} */
+/** A DEGRADED run: the companion exited nonzero, even with valid JSON — a PARTIALLY FAILED run
+ * whose output is never evidence. The one test, shared with the review-comments verdicts.
+ * @param {{ code: number }} run @returns {boolean} */
+export const isDegraded = (run) => run.code !== 0;
+
+/** A DEGRADED run's prefix — without it the run reads as a clean review and becomes lane evidence
+ * silently. @param {{ code: number, stderr: string }} run @returns {string} */
 function degradedPrefix(run) {
-  if (run.code === 0) return "";
+  if (!isDegraded(run)) return "";
   return (
     `DEGRADED — the Codex companion exited ${run.code}. This receipt is NOT lane evidence: do ` +
     "not map a verdict from it and do not post it as review evidence. Surface the exit to the " +
@@ -299,7 +235,7 @@ let readiness = null;
  * CODEX_COMPANION is env-overridden: that override IS the operator saying which companion to run
  * (and it is the seam the test suite uses — probing the real CLI there would be flaky).
  * @returns {string | null} */
-function unavailable() {
+export function unavailable() {
   if (!getCodexConfig().enabled)
     return "Codex is off (turn it on in Settings → Agents, or `npm run codex:setup`).";
   if (!existsSync(CODEX_COMPANION))
@@ -338,19 +274,15 @@ function unavailable() {
  * @returns {string[]} */
 function companionArgs(mode, input, tree, slices, pr, ctx) {
   if (mode === "audit" || mode === "design" || mode === "pr-review")
-    return [
-      "task",
-      "--cwd",
+    return taskArgs(
       tree,
-      "--effort",
       input.effort ?? DEFAULT_EFFORT,
-      "--json",
       pr
         ? PR.prReviewPrompt(pr, ctx)
         : mode === "design"
           ? designPrompt(input, { slices, context: ctx })
           : auditPrompt(input, ctx),
-    ];
+    );
   const kind = mode;
   /** @type {string[]} */
   const args = [kind, "--cwd", tree];

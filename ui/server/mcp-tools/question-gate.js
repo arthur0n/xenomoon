@@ -1,13 +1,27 @@
-// Shared gate for the two question tools (mcp__ui__ask, mcp__ui__form): a question that names an
-// issue is refused while that issue is not at an owner stop. One place gates, logs the refusal and
-// builds the error result, so both tools refuse the same way.
+// Shared gate for the question tools (mcp__ui__ask, mcp__ui__form, mcp__ui__design): a question is
+// refused while its issue is not at an owner stop, or while an open pull request of it has an
+// unresolved review comment without both saved verdicts (#165). One place gates, logs, refuses.
 import { readTasks } from "../features/tasks/tasks-store.js";
-import { questionGate } from "../features/tasks/flow-task.js";
+import { readComments } from "../features/tasks/tasks-store.comments.js";
+import { questionGate, questionIssue } from "../features/tasks/flow-task.js";
 import { canonicalIssue } from "../features/tasks/flow-machine.js";
+import { PROJECT_DIR } from "../core/config.js";
+import { defaultRun } from "./publish-parts.io.js";
+import { commentsGate } from "./pr-comments.gate.js";
+
+/** What the gate reads, injectable for tests.
+ * @typedef {{ readTasks?: typeof readTasks, readComments?: typeof readComments,
+ *   commentsGate?: typeof commentsGate, projectDir?: string,
+ *   run?: import("./publish-parts.io.js").Run }} GateDeps */
+
+const MOVED = "question refused: the board changed during the check; ask again.";
 
 /**
  * Gate a question on its issue. Allowed → `undefined` (the caller goes on as before). Refused →
  * one "question-refused" log line and the tool's error result carrying the gate's message.
+ * Order: the effective issue (named, else the sole open one) → questionGate → the review-comments
+ * gate (GitHub read) → on a fresh board (it may have moved during the read) the effective issue
+ * must be the same one, then questionGate again.
  * @param {{
  *   issue: string | number | undefined,
  *   toolName: "mcp__ui__ask" | "mcp__ui__form" | "mcp__ui__design",
@@ -16,19 +30,48 @@ import { canonicalIssue } from "../features/tasks/flow-machine.js";
  *   log: import("../core/connection.js").LiveSession["log"],
  *   preset?: string,
  * }} q `preset`: the preset of a preset ask (a setup preset passes)
- * @returns {{ content: { type: "text", text: string }[], isError: true } | undefined}
+ * @param {GateDeps} [deps]
+ * @returns {Promise<{ content: { type: "text", text: string }[], isError: true } | undefined>}
  */
-export function refuseQuestion({ issue, toolName, agent, question, log, preset }) {
-  const gate = questionGate(readTasks(), issue, { preset });
-  if (gate.ok) return undefined;
-  log("auto", {
+export async function refuseQuestion(q, deps = {}) {
+  const tasks = deps.readTasks ?? readTasks;
+  const opts = { preset: q.preset };
+  const list = tasks();
+  const effective = questionIssue(list, q.issue, opts);
+  const first = questionGate(list, q.issue, opts);
+  if (!first.ok) return refused(q, first);
+  if (!effective) return undefined;
+  const comments = await (deps.commentsGate ?? commentsGate)({
+    issue: effective,
+    projectDir: deps.projectDir ?? PROJECT_DIR,
+    run: deps.run ?? defaultRun,
+    readComments: deps.readComments ?? readComments,
+  });
+  if (!comments.ok) return refused(q, { ...comments, why: "pr-comments", issue: effective });
+  const fresh = tasks();
+  if (questionIssue(fresh, q.issue, opts) !== effective) return refused(q, { message: MOVED, why: "board-moved", issue: effective }); // prettier-ignore
+  const again = questionGate(fresh, q.issue, opts);
+  return again.ok ? undefined : refused(q, again);
+}
+
+/** The refusal: its log line and the tool's error result.
+ * @param {{ issue: string | number | undefined, toolName: string, agent: string, question: string,
+ *   log: import("../core/connection.js").LiveSession["log"] }} q
+ * @param {{ message: string, at?: string, why?: string, issue?: string }} gate */
+function refused(q, gate) {
+  const issue = gate.issue ?? q.issue;
+  q.log("auto", {
     type: "question-refused",
-    toolName,
-    agent,
+    toolName: q.toolName,
+    agent: q.agent,
     // A value that is not a number is logged bounded: its first 40 characters, nothing more.
     issue: canonicalIssue(issue) ?? String(issue).slice(0, 40),
     ...(gate.at ? { at: gate.at } : {}),
-    question: String(question ?? "").slice(0, 300),
+    ...(gate.why ? { why: gate.why } : {}),
+    question: String(q.question ?? "").slice(0, 300),
   });
-  return { content: [{ type: "text", text: gate.message }], isError: true };
+  return {
+    content: [{ type: /** @type {const} */ ("text"), text: gate.message }],
+    isError: /** @type {const} */ (true),
+  };
 }

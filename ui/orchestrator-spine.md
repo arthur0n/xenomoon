@@ -197,7 +197,8 @@ NEXT            one action I recommend
   the folder the framework allows (`issuekit worktree <N> --branch <name>`) and say so in one line.
   A git refusal there (that branch is open in the repo's own folder) is a blocker: report it.
 - Markdown subset only: bold, italic, inline code, fenced code, `-`/`1.` lists, short `#`
-  headings, links. No tables, images or nested lists.
+  headings, links. No tables, images or nested lists. A result with many fields per item is one
+  bold line plus a flat `-` list per item (the shape `mcp__ui__pr_comments` returns).
 - Terse output is a sub-agent convention (`caveman-forge`); you are the owner-facing voice.
 - New capabilities start project-local; nothing is promoted without the owner's approval.
   Push back instead of guessing.

@@ -85,7 +85,7 @@ void test("screens: while a screen of #84 waits, a second design or findings cal
   await atDesign(85);
   const o = makeOwner();
   const first = o.call(FIND);
-  await Promise.resolve();
+  await new Promise((r) => setImmediate(r));
   assert.equal(o.shown.length, 1);
   for (const input of [DESIGN, FIND]) {
     const r = await o.call(input);
@@ -94,7 +94,7 @@ void test("screens: while a screen of #84 waits, a second design or findings cal
   }
   assert.equal(o.shown.length, 1, "no second screen of #84");
   const other = o.call({ ...DESIGN, issue: 85 });
-  await Promise.resolve();
+  await new Promise((r) => setImmediate(r));
   assert.equal(o.shown.length, 2, "#85 shows its screen");
   o.answer(0, { cancelled: true });
   o.answer(1, { cancelled: true });
@@ -105,7 +105,7 @@ void test("screens: while the design screen of #84 waits, a findings call for #8
   await attacked(84, FINDINGS);
   const o = makeOwner();
   const first = o.call(DESIGN);
-  await Promise.resolve();
+  await new Promise((r) => setImmediate(r));
   const r = await o.call(FIND);
   assert.ok(isError(r), textOf(r));
   assert.match(textOf(r), /^findings refused: the design screen of #84 is open/);
@@ -118,21 +118,21 @@ void test("screens: the lock is released after a thrown error, a closed screen a
   await atDesign(84);
   const o = makeOwner();
   const thrown = o.call(DESIGN);
-  await Promise.resolve();
+  await new Promise((r) => setImmediate(r));
   o.shown[0]?.reject(new Error("socket gone"));
   await assert.rejects(thrown, /socket gone/);
   const closed = o.call(DESIGN);
-  await Promise.resolve();
+  await new Promise((r) => setImmediate(r));
   assert.equal(o.shown.length, 2, "a screen after the thrown error");
   o.answer(1, { cancelled: true });
   assert.match(textOf(await closed), /closed the screen/);
   const answered = o.call(DESIGN);
-  await Promise.resolve();
+  await new Promise((r) => setImmediate(r));
   assert.equal(o.shown.length, 3, "a screen after the closed one");
   o.answer(2, APPROVE_ALL);
   assert.match(textOf(await answered), /is approved/);
   const again = o.call(DESIGN);
-  await Promise.resolve();
+  await new Promise((r) => setImmediate(r));
   assert.equal(o.shown.length, 4, "a screen after the answered one");
   o.answer(3, { cancelled: true });
   await again;
@@ -142,7 +142,7 @@ void test("screens: an approval answered after a newer approval was saved is ref
   await attacked(84, FINDINGS);
   const o = makeOwner();
   const pending = o.call(DESIGN);
-  await Promise.resolve();
+  await new Promise((r) => setImmediate(r));
   const design = /** @type {import("../features/tasks/design-record.js").Design} */ (
     checkDesign({ lines: LINES, slices: SLICES }).design
   );
@@ -163,7 +163,7 @@ void test("screens: a findings answer after another answer was saved is refused 
   await attacked(84, FINDINGS);
   const o = makeOwner();
   const pending = o.call(FIND);
-  await Promise.resolve();
+  await new Promise((r) => setImmediate(r));
   const change = { F1: "change", F2: "change", F3: "change", F4: "change" };
   const other = store.writeFlowRecord(84, (f) =>
     answerFindings(f, /** @type {any} */ (change), "2026-11-28T11:00:00Z"),
@@ -181,7 +181,7 @@ void test("screens: an approval answered after a newer attack was saved is refus
   await atDesign(84);
   const o = makeOwner();
   const pending = o.call(DESIGN);
-  await Promise.resolve();
+  await new Promise((r) => setImmediate(r));
   const design = /** @type {import("../features/tasks/design-record.js").Design} */ (
     checkDesign({ lines: LINES, slices: SLICES }).design
   );
@@ -211,7 +211,7 @@ void test("together: the design screen payload carries each slice's list two-way
   const o = makeOwner();
   const slices = [{ ...SLICES[0], together: [2] }, SLICES[1]];
   const pending = o.call({ ...DESIGN, slices });
-  await Promise.resolve();
+  await new Promise((r) => setImmediate(r));
   assert.deepEqual(
     o.shown[0]?.input.slices.map((s) => s.together),
     [[2], [1]],
@@ -245,7 +245,7 @@ void test("together: over a record saved before the field, the screen sends slic
   );
   const o = makeOwner();
   const pending = o.call(DESIGN);
-  await Promise.resolve();
+  await new Promise((r) => setImmediate(r));
   assert.deepEqual(o.shown[0]?.input.slices, [
     { n: 1, title: "First", text: "do one" },
     { n: 2, title: "Second", text: "do two" },
@@ -282,7 +282,7 @@ void test("views: the screen input carries each finding's view and trimmed why",
   await attacked(84, FINDINGS);
   const o = makeOwner();
   const pending = o.call(findingsWith({ view: "disagree", why: "  nope  " }));
-  await Promise.resolve();
+  await new Promise((r) => setImmediate(r));
   const input = /** @type {{ findings: { view: string, why: string }[] }} */ (
     /** @type {unknown} */ (o.shown[0]?.input)
   );
@@ -303,7 +303,7 @@ void test("views: after the owner submits, the record holds each answer with the
   await attacked(84, FINDINGS);
   const o = makeOwner();
   const pending = o.call(findingsWith({ view: "disagree", why: "nope" }));
-  await Promise.resolve();
+  await new Promise((r) => setImmediate(r));
   o.answer(0, LEAVE_ALL);
   await pending;
   const a = savedAnswers();
@@ -320,7 +320,7 @@ void test("views: the reply names the findings answered against the view, agree+
   await attacked(84, FINDINGS);
   const o = makeOwner();
   const leave = o.call(FIND);
-  await Promise.resolve();
+  await new Promise((r) => setImmediate(r));
   o.answer(0, LEAVE_ALL);
   assert.match(textOf(await leave), / Against your view: F1, F2, F3, F4\./);
   rmSync(path.join(scratch, ".xenomoon"), { recursive: true, force: true });
@@ -329,7 +329,7 @@ void test("views: the reply names the findings answered against the view, agree+
     ...FIND,
     findings: FINDINGS.map((f) => ({ ...say(f.id), view: "disagree" })),
   });
-  await Promise.resolve();
+  await new Promise((r) => setImmediate(r));
   o.answer(1, ALL_CHANGE);
   assert.match(textOf(await change), / Against your view: F1, F2, F3, F4\./);
 });
@@ -338,7 +338,7 @@ void test("views: the reply has no Against line when every answer matches the vi
   await attacked(84, FINDINGS);
   const o = makeOwner();
   const pending = o.call(findingsWith({ view: "disagree" }));
-  await Promise.resolve();
+  await new Promise((r) => setImmediate(r));
   o.answer(0, { values: { findings: { F1: "change", F2: "leave", F3: "change", F4: "change" } } });
   const text = textOf(await pending);
   assert.match(text, /The owner answered the findings on #84/);

@@ -1,0 +1,104 @@
+// refuseQuestion (#165): one effective issue for both gates; the review-comments gate after
+// questionGate; questionGate again after the GitHub read. Board and gate are injected.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+process.env.GAME_DIR = mkdtempSync(path.join(tmpdir(), "xeno-qgate-"));
+const { refuseQuestion } = await import("./question-gate.js");
+const { commentsGate } = await import("./pr-comments.gate.js");
+const { FLOW_VERSION } = await import("../features/tasks/flow-task.js");
+
+/** @typedef {import("../../lib/types.js").Task} Task */
+
+/** A flow task of `issue` at `at`. @param {string} issue @param {string} at @returns {Task} */
+const flow = (issue, at) => ({
+  id: `f${issue}`,
+  title: `#${issue} · ${at}`,
+  owner: "agent",
+  status: "pending",
+  kind: "flow",
+  created: "2026-12-13T00:00:00.000Z",
+  flow: { issue, at, triage: 0, fix: 0, placed: at, v: FLOW_VERSION },
+});
+
+/** A question with a log that keeps its lines. @param {Partial<Parameters<typeof refuseQuestion>[0]>} [over] */
+function ask(over = {}) {
+  /** @type {unknown[][]} */ const logged = [];
+  /** @type {import("../core/connection.js").LiveSession["log"]} */
+  const log = (...a) => void logged.push(a);
+  const q = { issue: undefined, toolName: /** @type {const} */ ("mcp__ui__ask"), agent: "a", question: "Q?", log, ...over }; // prettier-ignore
+  return { q, logged };
+}
+
+/** A comments gate that counts its calls and answers `r`. @param {Awaited<ReturnType<typeof commentsGate>>} r */
+function fakeGate(r) {
+  /** @type {string[]} */ const issues = [];
+  /** @type {typeof commentsGate} */
+  const gate = async (a) => (issues.push(a.issue), r);
+  return { gate, issues };
+}
+
+/** @param {unknown} r */
+const textOf = (r) => /** @type {{ content: { text: string }[] }} */ (r).content[0]?.text ?? "";
+
+test("an inferred issue at an owner stop with an unresolved comment and no table: refused, logged as pr-comments", async () => {
+  const { q, logged } = ask();
+  /** @type {string[]} */ const read = [];
+  /** @type {typeof commentsGate} */
+  const real = (a) =>
+    commentsGate({
+      ...a,
+      read: async ({ issue }) => (read.push(String(issue)), { ok: true, codeDir: "/c", prs: [{ pr: 7, head: "abc", comments: [{ pr: 7, commentId: "C1", threadId: "T1", author: "bot", path: "a.js", line: 1, outdated: false, body: "b", bodySha: "s" }] }] }), // prettier-ignore
+    });
+  const r = await refuseQuestion(q, { readTasks: () => [flow("165", "design")], readComments: () => null, commentsGate: real }); // prettier-ignore
+  assert.equal(r?.isError, true);
+  assert.match(textOf(r), /mcp__ui__pr_comments/);
+  assert.deepEqual(read, ["165"]);
+  assert.equal(logged.length, 1);
+  assert.deepEqual(logged[0]?.[1], { type: "question-refused", toolName: "mcp__ui__ask", agent: "a", issue: "165", why: "pr-comments", question: "Q?" }); // prettier-ignore
+});
+
+test("the board moved during the GitHub read: the second questionGate refuses with the flow message", async () => {
+  const { q } = ask({ issue: 165 });
+  const boards = [[flow("165", "design")], [flow("165", "build")]];
+  const { gate, issues } = fakeGate({ ok: true });
+  const r = await refuseQuestion(q, { readTasks: () => boards.shift() ?? [], commentsGate: gate });
+  assert.deepEqual(issues, ["165"]);
+  assert.match(textOf(r), /#165 is at .*not an owner stop/);
+});
+
+test("a setup preset with no issue, while one issue is mid-work: passes, the comments gate is not called", async () => {
+  const { q } = ask({ preset: "develop" });
+  const { gate, issues } = fakeGate({ ok: false, message: "no" });
+  assert.equal(await refuseQuestion(q, { readTasks: () => [flow("84", "build")], commentsGate: gate }), undefined); // prettier-ignore
+  assert.deepEqual(issues, []);
+});
+
+test("no effective issue (none named, none open): the comments gate is not called", async () => {
+  const { q } = ask();
+  const { gate, issues } = fakeGate({ ok: false, message: "no" });
+  assert.equal(await refuseQuestion(q, { readTasks: () => [], commentsGate: gate }), undefined);
+  assert.deepEqual(issues, []);
+});
+
+test("a named issue at an owner stop with every comment judged: allowed", async () => {
+  const { q, logged } = ask({ issue: "165" });
+  const { gate, issues } = fakeGate({ ok: true });
+  assert.equal(await refuseQuestion(q, { readTasks: () => [flow("165", "design")], commentsGate: gate }), undefined); // prettier-ignore
+  assert.deepEqual(issues, ["165"]);
+  assert.deepEqual(logged, []);
+});
+
+test("an inferred issue that changes during the GitHub read (A closes, B is the sole open one): refused, ask again", async () => {
+  const { q, logged } = ask();
+  const boards = [[flow("165", "design")], [flow("166", "design")]];
+  const { gate, issues } = fakeGate({ ok: true });
+  const r = await refuseQuestion(q, { readTasks: () => boards.shift() ?? [], commentsGate: gate });
+  assert.deepEqual(issues, ["165"]);
+  assert.equal(r?.isError, true);
+  assert.equal(textOf(r), "question refused: the board changed during the check; ask again.");
+  assert.equal(/** @type {{ why?: string }} */ (logged[0]?.[1])?.why, "board-moved");
+});

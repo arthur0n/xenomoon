@@ -1,5 +1,6 @@
 // The hub's own HTTP surface: GET /api/hub/status, /stream (the same rows as events), /ping (the second
-// hub's probe), POST /api/hub/rows/<id>/start|stop and /rows/<id>/sessions/<key>/stop (session-stop.js);
+// hub's probe), POST /api/hub/rows/<id>/start|stop|idle|continue, /api/hub/idle|continue (every on
+// row, lifecycle.relay.js) and /rows/<id>/sessions/<key>/stop (session-stop.js);
 // any other GET outside /api/ is a file of the built page (page.js, from `distDir`). Every GET and POST
 // is refused unless Host is the hub's own and Origin is absent or the hub's own (guardError), so another
 // local page cannot read or drive the hub. Ids resolve only through load().rows; one feed.
@@ -9,17 +10,22 @@ import { appPaths } from "../../core/app-build.js";
 import { sendPageFile } from "../../core/http/page-file.js";
 import { makeWatcher } from "./watcher.js";
 import { stopRowSession } from "./session-stop.js";
+import { idleOf } from "../../../lib/hub-rows.js";
 
 /** @typedef {import("./rows.js").HubRow} HubRow */
 /** @typedef {import("./rows.js").HubError} HubError */
 /** @typedef {import("./lifecycle.js").OpResult} OpResult */
+/** @typedef {import("./lifecycle.js").RelayKind} RelayKind */
+/** @typedef {import("./lifecycle.js").RelayResult} RelayResult */
+/** @typedef {import("./lifecycle.js").RelayRowResult} RelayRowResult */
 /** @typedef {import("./status.js").HubRowStatus} HubRowStatus */
 /** @typedef {import("./watcher.js").WatchEntry} WatchEntry */
 /** @typedef {import("./status.js").ProbeResult} ProbeResult */
 /** @typedef {import("node:http").IncomingMessage} Req */
 /** @typedef {import("node:http").ServerResponse} Res */
 /** A row as status and stream show it; `watch` is set on an "on" row whose project has no stream.
- * @typedef {HubRowStatus & { watch?: "no-stream" }} HubViewRow */
+ * `paused`, `running` and `idleSupported` are the go idle facts (#168, idleOf in ui/lib/hub-rows.js).
+ * @typedef {HubRowStatus & { watch?: "no-stream", paused?: boolean | null, running?: number | null, idleSupported?: boolean | null }} HubViewRow */
 /** @typedef {{ rows: HubViewRow[], errors: HubError[], at: string }} HubView */
 /**
  * @typedef {{
@@ -40,6 +46,8 @@ import { stopRowSession } from "./session-stop.js";
  *   lifecycle: {
  *     start: (row: HubRow, rows: HubRow[]) => Promise<OpResult>,
  *     stop: (row: HubRow, rows: HubRow[]) => Promise<OpResult>,
+ *     relay?: (kind: RelayKind, row: HubRow, rows: HubRow[]) => Promise<RelayResult>,
+ *     relayAll?: (kind: RelayKind) => Promise<{ results: RelayRowResult[] }>,
  *   },
  *   ownHost: string,
  *   distDir?: string,
@@ -51,7 +59,8 @@ import { stopRowSession } from "./session-stop.js";
 const STATUS_PATH = "/api/hub/status";
 const STREAM_PATH = "/api/hub/stream";
 const PING_PATH = "/api/hub/ping";
-const ROW_ACTION = /^\/api\/hub\/rows\/([^/]+)\/(start|stop)$/;
+const ROW_ACTION = /^\/api\/hub\/rows\/([^/]+)\/(start|stop|idle|continue)$/;
+const ALL_ACTION = /^\/api\/hub\/(idle|continue)$/;
 const SESSION_STOP = /^\/api\/hub\/rows\/([^/]+)\/sessions\/([^/]+)\/stop$/;
 
 /** An "on" row shows the watcher's live status in place of the probe's.
@@ -62,6 +71,9 @@ function withEntry(row, entry) {
     ? { ...row, status: entry.status }
     : { ...row, watch: "no-stream" };
 }
+
+/** The row as shown, with its go idle facts beside it. @param {HubViewRow} row @returns {HubViewRow} */
+const withIdle = (row) => ({ ...row, ...idleOf(row) });
 
 /**
  * The hub's one source of rows: the watcher's row source is load + aggregate, kept as the latest
@@ -133,7 +145,7 @@ export function makeHubFeed({ load, aggregate, intervalMs, noStreamRetryTicks, o
       if (!latest) {
         throw failure instanceof Error ? failure : new Error("hub rows not read yet");
       }
-      return { ...latest, rows: latest.rows.map((r) => withEntry(r, watcher.get(r))) };
+      return { ...latest, rows: latest.rows.map((r) => withIdle(withEntry(r, watcher.get(r)))) };
     },
     subscribe: (listener) => {
       listeners.add(listener);
@@ -218,11 +230,39 @@ async function sendAction(deps, req, res, pathname) {
     sendJson(res, 404, { error: "unknown row" });
     return;
   }
+  const kind = match[2];
+  if (kind === "idle" || kind === "continue") {
+    await sendRelay(deps, res, () => deps.lifecycle.relay?.(kind, row, rows));
+    return;
+  }
   const result =
-    match[2] === "start"
-      ? await deps.lifecycle.start(row, rows)
-      : await deps.lifecycle.stop(row, rows);
+    kind === "start" ? await deps.lifecycle.start(row, rows) : await deps.lifecycle.stop(row, rows);
   sendJson(res, result.code, result);
+}
+
+/** Go idle or continue (#168): the relay's answer with 200 (its `ok` says how it went), the feed
+ * refreshed after it; a hub without the relay answers 404, a failed read of the rows 500 (F15).
+ * @param {HubDeps} deps @param {Res} res @param {() => Promise<unknown> | undefined} relay */
+async function sendRelay(deps, res, relay) {
+  const answer = relay();
+  if (!answer) {
+    sendJson(res, 404, { error: "not found" });
+    return;
+  }
+  const body = await answer;
+  await deps.feed.refresh().catch(() => {});
+  sendJson(res, 200, body);
+}
+
+/** POST /api/hub/idle|continue: every row that is on. @param {HubDeps} deps @param {Req} req
+ * @param {Res} res @param {RelayKind} kind */
+async function sendAll(deps, req, res, kind) {
+  const refusal = guardError(req, deps.ownHost);
+  if (refusal) {
+    sendJson(res, 403, { error: refusal });
+    return;
+  }
+  await sendRelay(deps, res, () => deps.lifecycle.relayAll?.(kind));
 }
 
 /** A path part decoded, or null for a malformed percent-escape.
@@ -298,6 +338,11 @@ async function route(deps, req, res) {
   const sessionStop = req.method === "POST" ? SESSION_STOP.exec(pathname) : null;
   if (sessionStop) {
     await sendSessionStop(deps, req, res, sessionStop);
+    return;
+  }
+  const all = req.method === "POST" ? ALL_ACTION.exec(pathname) : null;
+  if (all) {
+    await sendAll(deps, req, res, all[1] === "idle" ? "idle" : "continue");
     return;
   }
   if (req.method === "POST") {

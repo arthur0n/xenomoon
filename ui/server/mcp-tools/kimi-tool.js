@@ -17,6 +17,7 @@
 import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { getKimiConfig, PROJECT_DIR } from "../core/config.js";
+import { startExternalRun } from "../core/external-runs.js";
 import { applyOp } from "../features/tasks/tasks-store.js";
 import { ALWAYS_BUTTONS } from "../../lib/permission-buttons.js";
 import { startAcpClient, ACP_PROTOCOL_VERSION } from "../integrations/acp/acp-client.js";
@@ -276,7 +277,14 @@ function makeSettle(ctx) {
  * @param {{ client: import("../integrations/acp/acp-client.js").AcpClient, sessionId: string,
  *   prompt: string, ctx: RunCtx }} run */
 function watchRun({ client, sessionId, prompt, ctx }) {
-  const settle = makeSettle(ctx);
+  // Counted in /api/status `running` until it settles, after its delivery turn is pushed (#168).
+  const endRun = startExternalRun("kimi");
+  const settleOnce = makeSettle(ctx);
+  /** @type {typeof settleOnce} */
+  const settle = (kind, detail) => {
+    settleOnce(kind, detail);
+    endRun();
+  };
   const cancel = (/** @type {string} */ reason) => {
     try {
       client.notify("session/cancel", { sessionId });

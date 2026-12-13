@@ -11,6 +11,7 @@ import {
   EDIT_TOOLS,
   FORM_TOOL,
   HERMES_TOOL,
+  KIMI_TOOL,
   PROJECT_DIR,
   TASK_TOOL,
 } from "./config.js";
@@ -362,11 +363,21 @@ function mainCheckoutGate(toolName, input, caller) {
   return msg ? deny(msg) : null;
 }
 
+/** The external dispatches a pause refuses like a new agent (#168 F9): each starts a Kimi, Hermes
+ * or Codex run. A run already started goes on to its end; the tasks tool (the owner's continue),
+ * ask and form stay allowed. */
+export const PAUSED_EXTERNAL_TOOLS = new Set([
+  KIMI_TOOL,
+  HERMES_TOOL,
+  `${HERMES_TOOL}_feedback`,
+  CODEX_TOOL,
+]);
+
 /** A new agent under the owner's pause (#159 row 10): refused for the main session and for a
  * sub-agent alike, before any allow (policy `all`, autonomous) and with no card. Else null.
  * @param {string} toolName @param {() => { since: string } | null} pausedNow */
 function pauseGate(toolName, pausedNow) {
-  if (!SPAWN_TOOLS.has(toolName)) return null;
+  if (!SPAWN_TOOLS.has(toolName) && !PAUSED_EXTERNAL_TOOLS.has(toolName)) return null;
   const pause = pausedNow();
   return pause ? deny(features().tasks.pauseRefusal("A new agent", pause.since)) : null;
 }
@@ -472,8 +483,19 @@ export function makeCanUseTool({
     const card = { toolName, input, agent, buttons: ALWAYS_BUTTONS };
     const { allow, always } = await waitFor("permission", card);
     if (allow && always) sessionAllowed.add(toolName);
-    return allow
-      ? { behavior: "allow", updatedInput: input }
-      : { behavior: "deny", message: "Denied from the web UI" };
+    return cardDecision(allow, toolName, input, pausedNow);
   };
+}
+
+/** The decision after a permission card: a pause that came while the card waited refuses the new
+ * agent all the same (#168). @param {boolean | undefined} allow @param {string} toolName
+ * @param {Record<string, unknown>} input @param {() => { since: string } | null} pausedNow */
+function cardDecision(allow, toolName, input, pausedNow) {
+  if (!allow) return { behavior: /** @type {const} */ ("deny"), message: "Denied from the web UI" };
+  return (
+    pauseGate(toolName, pausedNow) ?? {
+      behavior: /** @type {const} */ ("allow"),
+      updatedInput: input,
+    }
+  );
 }

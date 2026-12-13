@@ -12,6 +12,8 @@ import { blockedOf } from "./row-ops.js";
 const BUTTON_TEXT = {
   start: ["Start", "Starting…"],
   stop: ["Stop", "Stopping…"],
+  idle: ["Go idle", "Going idle…"],
+  continue: ["Continue", "Continuing…"],
   open: ["Open", "Opening…"],
   "session-open": ["Open", "Opening…"],
   "session-new": ["New session", "Opening…"],

@@ -36,10 +36,12 @@ import { makeRequestHandler } from "../core/http/request-handler.js";
 import { makeAppPage } from "../core/http/app-page.js";
 import { ensureAppBuilt } from "../core/app-build.js";
 import { makeAppBuildState } from "../core/app-build-state.js";
-import { currentStatus } from "../core/http/status.js";
+import { currentStatus, runningNow } from "../core/http/status.js";
 import { makeStatusStream } from "../core/http/status-stream.js";
 import { attachSessionUpgrade } from "../core/http/upgrade.js";
-import { onStatusChange } from "../core/registry.js";
+import { liveSessions, nextActivity, onStatusChange } from "../core/registry.js";
+import { releaseHeldRetries } from "../core/stream.js";
+import { makeContinuePost, makePausePost } from "../features/tasks/pause.js";
 import { stopSessionByKey } from "../core/connection.js";
 import { reclaimPortIfBusy } from "../core/http/port.js";
 import { handleConnection } from "../core/session.js";
@@ -283,6 +285,20 @@ const POST_ROUTES = {
   "/api/skills": handleSkillsPost,
   "/api/setup/skills": handleSkillSetupPost,
   "/api/agent-skills": handleAgentSkillsPost,
+  // The hub's go idle (#168): the owner's pause, for this project only (409 for another).
+  "/api/pause": makePausePost({
+    projectDir: PROJECT_DIR,
+    running: runningNow,
+    changed: nextActivity,
+  }),
+  // The hub's continue (#168): ends the pause, releases held retries, a continue turn per session.
+  "/api/continue": makeContinuePost({
+    projectDir: PROJECT_DIR,
+    running: runningNow,
+    changed: nextActivity,
+    sessions: liveSessions,
+    release: releaseHeldRetries,
+  }),
   // Legacy per-agent aliases — kept one release so old callers keep working; the
   // portal speaks only the generic /api/agents/:id/* form (see agents-http.js).
   "/api/hermes/check": (req, res) => {

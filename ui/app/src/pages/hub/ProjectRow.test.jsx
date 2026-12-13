@@ -80,3 +80,23 @@ void test("a healthy row shows the list inside its row and no guard message", ()
   assert.equal(container.querySelectorAll("li.session").length, 1);
   assert.equal(container.querySelector(".part-guard") === null, true);
 });
+
+/** The row's pause button text, or null. @param {Record<string, unknown>} status */
+const pauseButton = (status) => {
+  const c = mountRow(rowOf({ state: "idle", ...status }), { ok: true });
+  const b = btn(c, "idle") ?? btn(c, "continue");
+  const note = c.querySelector(".row-idle-note")?.textContent ?? null;
+  cleanup();
+  return [b?.textContent ?? null, note];
+};
+
+void test("an on row offers Go idle when not paused, Continue when paused, none for an older server", () => {
+  assert.deepEqual(pauseButton({ paused: false, running: 0 }), ["Go idle", null]);
+  assert.deepEqual(pauseButton({ paused: true, running: 0 }), ["Continue", null]);
+  assert.deepEqual(pauseButton({}), [null, "go idle not supported (older version)"]);
+});
+
+void test("a paused row shows its pausing or idle label", () => {
+  const c = mountRow(rowOf({ state: "working", paused: true, running: 3 }), { ok: true });
+  assert.equal(c.querySelector(".row-state")?.textContent, "pausing: 3 agents still running");
+});

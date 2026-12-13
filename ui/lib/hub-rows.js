@@ -21,8 +21,9 @@ import { stuckLabel } from "./stuck-label.js";
  */
 /** `waiting` (the project's lastLine) and `domain` (the row's domain, "" when it has none) are
  * present only on "needs-you"; `activity` (the tool in use or last text line, project folder cut
- * out) only on "working", and only when the server sent one.
- * @typedef {{ state: ScreenState, label: string, waiting?: string, domain?: string, activity?: string }} RowScreen */
+ * out) only on "working", and only when the server sent one. `idleNote` only on an older server's on row.
+ * @typedef {{ state: ScreenState, label: string, waiting?: string, domain?: string, activity?: string, idleNote?: string }} RowScreen */
+/** @typedef {{ paused: boolean | null, running: number | null, idleSupported: boolean | null }} IdleFacts */
 /** `open`: the project's own page can be opened (exactly when addressOf gives an address).
  * @typedef {{ start: boolean, stop: boolean, open: boolean }} RowActions */
 /** `address`: the project's own page, shown and offered to open, only while its server is on.
@@ -58,13 +59,48 @@ function stateOf(row) {
   return "on-no-status";
 }
 
+/** The row's go idle facts (#168), one rule for the hub's status answer and the page: for an "on" row
+ * with a project status, `idleSupported` says whether the status carries `paused` (false: an older
+ * server), `paused` and `running` as sent; null for every other row and for an older server's.
+ * @param {HubViewRow} row @returns {IdleFacts} */
+export function idleOf(row) {
+  const status = row.state === "on" ? row.status : undefined;
+  if (!status || typeof status !== "object")
+    return { paused: null, running: null, idleSupported: null };
+  const paused = /** @type {unknown} */ (status.paused);
+  const running = /** @type {unknown} */ (status.running);
+  if (typeof paused !== "boolean") return { paused: null, running: null, idleSupported: false };
+  return { paused, running: typeof running === "number" ? running : null, idleSupported: true };
+}
+
+export const OLDER_VERSION = "go idle not supported (older version)";
+
+/** The label of a paused row: work still running, or idle and safe to install.
+ * @param {number | null} running @returns {string} */
+export const pausedLabel = (running) =>
+  running ? `pausing: ${running} agents still running` : "idle, safe to install";
+
+/** The pause button an "on" row offers (#168): "idle" when not paused, "continue" when paused, null
+ * for a row that is not on and for an older server's row (no `paused` in its status).
+ * @param {HubViewRow} row @returns {"idle" | "continue" | null} */
+export function pauseActionOf(row) {
+  const { paused, idleSupported } = idleOf(row);
+  if (!idleSupported) return null;
+  return paused ? "continue" : "idle";
+}
+
 /** The row's screen state and label; the waiting text and domain only for "needs-you"; the
  * activity, project folder cut out (short-path.js shortenPath), only for "working" when it was sent.
+ * A paused row's label is pausedLabel; an older server's on row carries `idleNote` (OLDER_VERSION).
  * @param {HubViewRow} row @returns {RowScreen} */
 export function screenOf(row) {
   const state = stateOf(row);
-  const label = state === "stuck" ? stuckLabel(row.status?.since) : LABELS[state];
-  const screen = { state, label };
+  const idle = idleOf(row);
+  const base = state === "stuck" ? stuckLabel(row.status?.since) : LABELS[state];
+  const label = idle.paused ? pausedLabel(idle.running) : base;
+  /** @type {RowScreen} */
+  const screen =
+    idle.idleSupported === false ? { state, label, idleNote: OLDER_VERSION } : { state, label };
   if (state === "needs-you")
     return { ...screen, waiting: row.status?.lastLine ?? "", domain: domainOf(row) };
   const activity = /** @type {unknown} */ (row.status?.activity);

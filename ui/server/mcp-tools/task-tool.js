@@ -18,8 +18,11 @@ import {
   TRIAGE_LIMIT,
   WAITING_ISSUE,
 } from "../features/tasks/flow-machine.js";
-import { pauseNoticeFor, pauseOp } from "../features/tasks/pause.js";
+import { continueOp, pauseNoticeFor, pauseOp } from "../features/tasks/pause.js";
 import { PROJECT_DIR } from "../core/config.js";
+import { runningNow } from "../core/http/status.js";
+import { liveSessions } from "../core/registry.js";
+import { releaseHeldRetries } from "../core/stream.js";
 
 /** The ids op "flow" accepts in `to`, from the flow machine (never retyped). */
 const FLOW_TO = /** @type {[string, ...string[]]} */ ([...FLOW_IDS]);
@@ -43,8 +46,16 @@ const TASK_SPEC = z.object({
  * @returns {{ list: import("../../lib/types.js").Task[], error?: string, info?: string }} */
 function runOp(input, now, key) {
   if (input.op === "complete_open") return { list: closeOpenAgentTasks(input._by) };
-  if (input.op === "pause" || input.op === "continue")
-    return { list: readTasks(), info: pauseOp(input.op, PROJECT_DIR, now) };
+  // The work still running besides the orchestrator's own turn, which made this call (#168).
+  if (input.op === "pause") {
+    const others = Math.max(0, runningNow() - 1);
+    return { list: readTasks(), info: pauseOp(input.op, PROJECT_DIR, now, others) };
+  }
+  // The calling session (`key`) acts on the owner's word itself: no pushed turn for it (#168).
+  if (input.op === "continue") {
+    const deps = { projectDir: PROJECT_DIR, now, sessions: liveSessions(), caller: key };
+    return { list: readTasks(), info: continueOp({ ...deps, release: releaseHeldRetries }) };
+  }
   return applyTaskOp(input, now, { session: key });
 }
 

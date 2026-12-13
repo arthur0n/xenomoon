@@ -10,6 +10,7 @@ import {
   closeStragglerTasks,
 } from "./tasks-store.js";
 import { readPause, isPaused, pauseRefusal } from "./pause.js";
+import { readNote, continueTurn, readContinueTurns } from "./continue-note.js";
 import { OWNER_STOPS, WAITING_ISSUE } from "./flow-machine.js";
 import { isOpenFlow, flowIssueOf } from "./flow-task.js";
 import { blockedIssues } from "./flow-task.blocked.js";
@@ -27,6 +28,9 @@ export const tasksFeature = {
   readPause,
   isPaused,
   pauseRefusal,
+  readContinueNote: readNote,
+  continueTurn,
+  readContinueTurns,
   OWNER_STOPS,
   WAITING_ISSUE,
   isOpenFlow,

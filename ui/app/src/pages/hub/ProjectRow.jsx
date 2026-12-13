@@ -1,11 +1,11 @@
 // One project row: name, state label, domain, waiting text or activity, address while on, its
 // sessions (SessionList, in its own PartGuard) and the buttons its `actions` (rows.js) allow: Open,
-// Start, Stop (RowButton). A running request marks its button busy and blocks the row's buttons, a
+// Start, Stop, and Go idle or Continue (pauseActionOf, #168) (RowButton). A running request marks its button busy and blocks the row's buttons, a
 // refusal stays on the row in words until the next success; both live in row-ops.js (keyed by row
 // id), so they survive the row moving to another group.
 
 import { openProject } from "./open-project.js";
-import { nameText, portText, waitingText } from "../../../../lib/hub-rows.js";
+import { nameText, pauseActionOf, portText, waitingText } from "../../../../lib/hub-rows.js";
 import { nameOf, tabNameOf } from "./rows.js";
 import RowButton from "./RowButton.jsx";
 import SessionList from "./SessionList.jsx";
@@ -28,6 +28,7 @@ import { PartGuard } from "../../components/PartGuard.jsx";
 export default function ProjectRow({ item, api, op, stale, run }) {
   const { row, screen, actions, address } = item;
   const { busy, problem } = op;
+  const pause = pauseActionOf(row);
 
   /** @param {Busy} kind @param {() => Promise<RowResult>} call @param {string} variant */
   const button = (kind, call, variant) => (
@@ -55,6 +56,7 @@ export default function ProjectRow({ item, api, op, stale, run }) {
         <h3 className="row-name">{nameText(row)}</h3>
         <p className="row-meta">
           <span className="row-state">{screen.label}</span>
+          {screen.idleNote && <span className="row-idle-note">{screen.idleNote}</span>}
           {screen.domain && <span className="row-domain">{screen.domain}</span>}
           {address ? (
             <span className="mono row-address">{address}</span>
@@ -82,6 +84,7 @@ export default function ProjectRow({ item, api, op, stale, run }) {
             "btn-quiet",
           )}
         {actions.start && button("start", () => api.startRow(row.id), "")}
+        {pause && button(pause, () => api.pauseRow(row.id, pause), "btn-quiet")}
         {actions.stop && button("stop", () => api.stopRow(row.id), "btn-quiet")}
       </div>
     </li>

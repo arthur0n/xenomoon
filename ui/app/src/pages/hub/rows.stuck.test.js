@@ -19,6 +19,8 @@ function on(over) {
     sessions: 1,
     lastLine: "last",
     at: "t",
+    paused: false,
+    running: 0,
     ...over,
   });
   return {

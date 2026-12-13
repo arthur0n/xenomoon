@@ -18,6 +18,7 @@ process.env.HERMES_ENABLED = "false";
 const { makeHermesTool, makeHermesFeedbackTool } = await import("./hermes-tool.js");
 const { getPersona } = await import("../../lib/hermes-personas.js");
 const delivery = await import("./hermes-delivery.js");
+const { externalRunCount } = await import("../core/external-runs.js");
 
 /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
 /** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKUserMessage} SDKUserMessage */
@@ -427,3 +428,18 @@ test("delivery: an unwritable research folder throws, so the watcher fails the r
   const { file } = delivery.deliverAnswer("r2", P, "q", "a", ok);
   assert.ok(file.startsWith(path.join(ok, ".xenomoon", "research")));
 });
+
+// #168 F6: a Hermes run counts in the status `running` from the tool's return to its delivery.
+for (const [name, output] of /** @type {const} */ ([
+  ["delivered", "an answer"],
+  ["failed", "  "],
+])) {
+  test(`hermes: a run counts as an external run until it is ${name}`, async () => {
+    const base = externalRunCount();
+    const run = await startCompletedRun(`r-count-${name}`, "q", output);
+    assert.equal(externalRunCount(), base + 1);
+    await run.turn;
+    await new Promise((r) => setTimeout(r, 4 * FAST_POLL_MS)); // the watcher's end runs after the push
+    assert.equal(externalRunCount(), base);
+  });
+}

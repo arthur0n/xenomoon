@@ -1,5 +1,5 @@
 // The hub page's one link to the hub (same origin, never a project server): the row stream with its
-// own bounded reconnect, and start/stop (of a row, or of one session) as results in words. EventSource, fetch and timers are
+// own bounded reconnect, and start/stop/go idle/continue (of a row, of all rows, or a session's stop) as results in words. EventSource, fetch and timers are
 // injected, so the tests run in Node with fakes.
 import { isSessionKey } from "../../../../lib/hub-sessions.js";
 
@@ -77,10 +77,35 @@ function reasonOf(body, status) {
   return `the hub answered ${status}`;
 }
 
+/** A row POST's body: ok when the status is 2xx and the body says `ok: true`.
+ * @param {unknown} body @param {number} status @returns {RowResult} */
+function judgeRow(body, status) {
+  const { ok: bodyOk } = /** @type {{ ok?: unknown }} */ (body ?? {});
+  if (status >= 200 && status < 300 && bodyOk === true) return { ok: true };
+  return { ok: false, reason: reasonOf(body, status) };
+}
+
+/** An all-rows POST's body (`{ results }`, #168): ok when every row's result is; else the rows that
+ * are not, each with its reason. @param {unknown} body @param {number} status @returns {RowResult} */
+function judgeAll(body, status) {
+  const { results } = /** @type {{ results?: unknown }} */ (body ?? {});
+  if (status < 200 || status >= 300 || !Array.isArray(results))
+    return { ok: false, reason: reasonOf(body, status) };
+  /** @type {{ name?: unknown, row?: unknown, ok?: unknown, reason?: unknown }[]} */
+  const list = results;
+  const failed = list.filter((r) => r.ok !== true);
+  if (!failed.length) return { ok: true };
+  /** @param {unknown} v @returns {string} */
+  const text = (v) => (typeof v === "string" ? v : "");
+  const words = failed.map((r) => `${text(r.name) || text(r.row)}: ${text(r.reason) || "refused"}`);
+  return { ok: false, reason: words.join("; ") };
+}
+
 /** The answer to one POST, read in full; a network error or an abort is a reason in words.
  * @param {FetchLike} fetchImpl @param {string} url @param {AbortSignal} signal
+ * @param {(body: unknown, status: number) => RowResult} [judge]
  * @returns {Promise<RowResult>} */
-async function readAnswer(fetchImpl, url, signal) {
+async function readAnswer(fetchImpl, url, signal, judge = judgeRow) {
   /** @type {{ status: number, text: () => Promise<string> }} */
   let res;
   /** @type {string} */
@@ -99,18 +124,16 @@ async function readAnswer(fetchImpl, url, signal) {
   } catch {
     return { ok: false, reason: `the hub answered ${res.status} with something that is not JSON` };
   }
-  const { ok: bodyOk } = /** @type {{ ok?: unknown }} */ (body ?? {});
-  const okBody = bodyOk === true;
-  if (res.status >= 200 && res.status < 300 && okBody) return { ok: true };
-  return { ok: false, reason: reasonOf(body, res.status) };
+  return judge(body, res.status);
 }
 
-/** One row POST (a start, a stop, a session stop) under one deadline that covers the request and the
- * reading of its body: on expiry the request is aborted and the result is a reason; the timer is
- * cleared on every path. `path` is the encoded part of the URL after `/api/hub/rows/`.
- * @param {FetchLike} fetchImpl @param {Timers} timers @param {string} path
- * @param {"start" | "stop"} action the word the timeout reason uses @returns {Promise<RowResult>} */
-async function postRow(fetchImpl, timers, path, action) {
+/** One hub POST (a start, a stop, a go idle, a continue, a session stop) under one deadline that
+ * covers the request and the reading of its body: on expiry the request is aborted and the result is
+ * a reason; the timer is cleared on every path. `url` is the hub path.
+ * @param {FetchLike} fetchImpl @param {Timers} timers @param {string} url
+ * @param {string} action the word the timeout reason uses
+ * @param {(body: unknown, status: number) => RowResult} [judge] @returns {Promise<RowResult>} */
+async function postHub(fetchImpl, timers, url, action, judge) {
   const controller = new AbortController();
   /** @type {unknown} */
   let handle = null;
@@ -121,9 +144,8 @@ async function postRow(fetchImpl, timers, path, action) {
       resolve(null);
     }, POST_TIMEOUT_MS);
   });
-  const url = `/api/hub/rows/${path}`;
   try {
-    const got = await Promise.race([readAnswer(fetchImpl, url, controller.signal), expired]);
+    const got = await Promise.race([readAnswer(fetchImpl, url, controller.signal, judge), expired]);
     if (got) return got;
     return {
       ok: false,
@@ -189,8 +211,23 @@ export function makeHubApi(deps = {}) {
     };
   };
 
-  /** @param {string} path @param {"start" | "stop"} action */
-  const post = (path, action) => postRow(deps.fetchImpl ?? fetch, timers, path, action);
+  /** @param {string} path the part after `/api/hub/rows/` @param {string} action */
+  const post = (path, action) =>
+    postHub(deps.fetchImpl ?? fetch, timers, `/api/hub/rows/${path}`, action);
+  /** Go idle or continue for one row (#168). @param {string} id @param {"idle" | "continue"} kind
+   * @returns {Promise<RowResult>} */
+  const pauseRow = (id, kind) =>
+    post(`${encodeURIComponent(id)}/${kind}`, kind === "idle" ? "go idle" : "continue");
+  /** Go idle or continue for every row that is on (#168). @param {"idle" | "continue"} kind
+   * @returns {Promise<RowResult>} */
+  const pauseAll = (kind) =>
+    postHub(
+      deps.fetchImpl ?? fetch,
+      timers,
+      `/api/hub/${kind}`,
+      kind === "idle" ? "go idle" : "continue",
+      judgeAll,
+    );
   /** @param {string} id @returns {Promise<RowResult>} */
   const startRow = (id) => post(`${encodeURIComponent(id)}/start`, "start");
   /** @param {string} id @returns {Promise<RowResult>} */
@@ -202,5 +239,5 @@ export function makeHubApi(deps = {}) {
       ? Promise.resolve({ ok: false, reason: "That session has already ended." })
       : post(`${encodeURIComponent(rowId)}/sessions/${encodeURIComponent(key)}/stop`, "stop");
 
-  return { subscribe, startRow, stopRow, stopSession };
+  return { subscribe, startRow, stopRow, stopSession, pauseRow, pauseAll };
 }

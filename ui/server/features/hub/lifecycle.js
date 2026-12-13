@@ -3,13 +3,17 @@
 // with a running row, or in an unclear state. One operation at a time per port, whatever the install.
 import { execFile } from "node:child_process";
 import { aggregate } from "./status.js";
+import { byPort, discoveryError, relayPort } from "./lifecycle.relay.js";
 
 /** @typedef {import("./rows.js").HubRow} HubRow */
 /** @typedef {import("./status.js").HubRowStatus} HubRowStatus */
+/** @typedef {import("./lifecycle.relay.js").RelayKind} RelayKind */
+/** @typedef {import("./lifecycle.relay.js").RelayResult} RelayResult */
+/** @typedef {import("./lifecycle.relay.js").RelayRowResult} RelayRowResult */
 /** @typedef {{ status: number | null, stdout: string, stderr: string }} RunResult */
 /** @typedef {(file: string, args: string[], opts: { cwd: string, env: NodeJS.ProcessEnv }) => Promise<RunResult>} Run */
 /** @typedef {(rows: HubRow[]) => Promise<{ rows: HubRowStatus[] }>} Snapshot */
-/** @typedef {() => { rows: HubRow[] }} Load */
+/** @typedef {() => { rows: HubRow[], errors?: { file: string, reason: string }[] }} Load */
 
 /**
  * @typedef {{
@@ -169,21 +173,35 @@ async function startNow(run, snapshot, load, row, rows) {
   return doStart(run, snapshot, now.row, now.rows);
 }
 
+/** Go idle or continue for one row (#168), on the row as it is when its queued op begins.
+ * @param {typeof fetch} fetchImpl @param {Snapshot} snapshot @param {Load | undefined} load
+ * @param {RelayKind} kind @param {HubRow} row @param {HubRow[]} rows @returns {Promise<RelayResult>} */
+async function relayNow(fetchImpl, snapshot, load, kind, row, rows) {
+  const now = current(load, row, rows);
+  if (!now) return { ok: false, row: row.id, reason: "unknown row" };
+  const { results, others } = await relayPort(fetchImpl, snapshot, kind, [now.row]);
+  return (
+    results[0] ?? { ok: false, row: row.id, reason: `not on (${others[0]?.state ?? "unknown"})` }
+  );
+}
+
 /** start / stop for hub rows, serialized per port alone: one machine has one listener per port, and
  * two registry entries can alias one physical install (a symlink), so an install-based key would
  * let two starts on one port both read "off". The snapshot runs inside the serialized op. Stop does
  * not re-resolve: the row it was given carries the port the hub last saw the server on (the cached
  * one when stale), which is what finds a running server even after its project left the map.
- * @param {{ run?: Run, snapshot?: Snapshot, load?: Load }} [deps] */
+ * Go idle and continue (lifecycle.relay.js) run in the same queue.
+ * @param {{ run?: Run, snapshot?: Snapshot, load?: Load, fetchImpl?: typeof fetch }} [deps] */
 export function makeLifecycle({
   run = defaultRun,
   snapshot = (rows) => aggregate(rows),
   load,
+  fetchImpl = fetch,
 } = {}) {
   /** @type {Map<string, Promise<unknown>>} */
   const tails = new Map();
 
-  /** @param {HubRow} row @param {() => Promise<OpResult>} op @returns {Promise<OpResult>} */
+  /** @template T @param {HubRow} row @param {() => Promise<T>} op @returns {Promise<T>} */
   function serialize(row, op) {
     const key = String(row.port);
     const prev = tails.get(key) ?? Promise.resolve();
@@ -201,6 +219,28 @@ export function makeLifecycle({
     start: (row, rows) => serialize(row, () => startNow(run, snapshot, load, row, rows)),
     /** @param {HubRow} row @param {HubRow[]} rows @returns {Promise<OpResult>} */
     stop: (row, rows) => serialize(row, () => doStop(run, snapshot, row, rows)),
+    /** @param {RelayKind} kind @param {HubRow} row @param {HubRow[]} rows @returns {Promise<RelayResult>} */
+    relay: (kind, row, rows) =>
+      serialize(row, () => relayNow(fetchImpl, snapshot, load, kind, row, rows)),
+    /** Go idle or continue for every row that is on, read fresh now: one queued op per port; a row
+     * read error or a failed snapshot is an error, never an empty success (F15).
+     * @param {RelayKind} kind @returns {Promise<{ results: RelayRowResult[] }>} */
+    relayAll: async (kind) => {
+      if (!load) throw new Error("the hub has no row source");
+      const { rows, errors } = load();
+      const failed = discoveryError(errors);
+      if (failed) throw failed;
+      const parts = await Promise.all(
+        byPort(rows).map((group) =>
+          serialize(/** @type {HubRow} */ (group[0]), () =>
+            relayPort(fetchImpl, snapshot, kind, group),
+          ),
+        ),
+      );
+      const names = new Map(rows.map((r) => [r.id, r.name]));
+      const results = parts.flatMap((p) => p.results);
+      return { results: results.map((r) => ({ ...r, name: names.get(r.row) ?? "" })) };
+    },
     /** Keys with an operation in flight or queued (for tests). @returns {number} */
     busy: () => tails.size,
   };

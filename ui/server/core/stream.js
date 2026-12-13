@@ -2,6 +2,8 @@
 // session.js to keep that file under its length cap.
 
 import { nextActivity } from "./registry.js";
+import { features } from "./feature-port.js";
+import { PROJECT_DIR } from "./config.js";
 
 /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
 /** @typedef {import("../../lib/types.js").RunningAgentWire} RunningChip */
@@ -64,12 +66,19 @@ export async function emitContextUsage(q, send) {
 /** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKMessage} SDKMessage */
 /** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKUserMessage} SDKUserMessage */
 /** @typedef {{ agentByTool: Map<string, string>, bgSpawns: Set<string>, bgBoard: Map<string, string>, runningByTask: Map<string, RunningChip>, send: (obj: OutMsg) => void }} TrackDeps */
-/** @typedef {{ send: (obj: OutMsg) => void, trackMessage: (m: SDKMessage, deps: TrackDeps) => void, trackDeps: TrackDeps, busy: { value: boolean }, sid: { value: string | null }, overload: { value: boolean }, onSessionId?: (id: string) => void, onBusyChange?: () => void, onTurnEnd?: (result: SDKMessage) => void, activity: Activity }} StreamDeps */
+/** The inbox as the stream reads it: the push count of turn-end.js countPushes (absent on a bare
+ * inbox, read as 0). @typedef {{ push: (m: SDKUserMessage) => void, readonly pushes?: number }} StreamInbox */
+/** @typedef {{ send: (obj: OutMsg) => void, trackMessage: (m: SDKMessage, deps: TrackDeps) => void, trackDeps: TrackDeps, busy: { value: boolean }, sid: { value: string | null }, overload: { value: boolean }, onSessionId?: (id: string) => void, onBusyChange?: () => void, onTurnEnd?: (result: SDKMessage) => void, activity: Activity, inbox: StreamInbox }} StreamDeps */
 /** The status-endpoint activity fields and the chat window streamQuery keeps current (a
  * LiveSession satisfies it). `lastMessageAt`: wall-clock ms of the session's last message of any
  * kind, main turn or sub-agent (#130); in memory only, unset until the first message. `activity`:
  * what the session does now, the later of the tool in use and the last text line (activityLine).
- * @typedef {{ lastLine: string, activity?: string, runningAgents: number, activitySeq: number, lastMessageAt?: number, chat: import("./chat-window.js").ChatWindow }} Activity */
+ * #168: `answeredPushes`, the inbox push count at the last result (pushes past it are open turns);
+ * `retry`, a 529 retry "waiting" for its delay or "held" under the owner's pause.
+ * @typedef {{ lastLine: string, activity?: string, runningAgents: number, activitySeq: number, lastMessageAt?: number, chat: import("./chat-window.js").ChatWindow, answeredPushes?: number, retry?: "waiting" | "held" }} Activity */
+
+/** @param {StreamInbox} inbox @returns {number} */
+const pushesOf = (inbox) => inbox.pushes ?? 0;
 
 const RETRY_DELAY_MS = 5 * 60 * 1000; // 5 min between API-529 retries
 const MAX_529_RETRIES = 3; // cap so a sustained outage can't loop forever
@@ -111,6 +120,55 @@ function delay(ms, signal) {
     }, ms);
     signal.addEventListener("abort", onAbort, { once: true });
   });
+}
+
+/** The releases of the 529 retries held under the owner's pause (#168). @type {Set<() => void>} */
+const heldRetries = new Set();
+
+/** Release every 529 retry held under the owner's pause: the owner's continue calls it once the
+ * pause is gone. A released retry checks the pause again, so one released too early holds again.
+ * @returns {number} how many were released */
+export function releaseHeldRetries() {
+  const all = [...heldRetries];
+  heldRetries.clear();
+  for (const release of all) release();
+  return all.length;
+}
+
+/** Resolve on releaseHeldRetries or when `signal` aborts. @param {AbortSignal} signal
+ * @returns {Promise<void>} */
+function holdUntilReleased(signal) {
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve(undefined);
+      return;
+    }
+    const done = () => {
+      heldRetries.delete(done);
+      signal.removeEventListener("abort", done);
+      resolve(undefined);
+    };
+    heldRetries.add(done);
+    signal.addEventListener("abort", done, { once: true });
+  });
+}
+
+/** Wait out a 529 retry's delay ("waiting", one running piece of work), then, while the owner's
+ * pause is on, hold it ("held", not running work) until a release (F10, #168).
+ * @param {{ wait: typeof delay, signal: AbortSignal, activity: Activity, paused: () => boolean, send: (obj: OutMsg) => void }} deps */
+async function retryWhenDue({ wait, signal, activity, paused, send }) {
+  activity.retry = "waiting";
+  nextActivity();
+  await wait(RETRY_DELAY_MS, signal);
+  while (!signal.aborted && paused()) {
+    if (activity.retry !== "held")
+      send({ type: "status", text: "API overloaded (529) — retry held: the project is paused" });
+    activity.retry = "held";
+    nextActivity();
+    await holdUntilReleased(signal);
+  }
+  delete activity.retry;
+  nextActivity();
 }
 
 /** A synthetic user turn nudging the resumed model after a 529 — a bare resume with an
@@ -214,6 +272,7 @@ async function streamQuery(
     onBusyChange,
     onTurnEnd,
     activity,
+    inbox,
   },
 ) {
   for await (const message of q) {
@@ -246,6 +305,7 @@ async function streamQuery(
       onBusyChange?.();
     }
     if (message.type === "result") {
+      activity.answeredPushes = pushesOf(inbox); // every turn pushed so far is answered (#168)
       activity.activitySeq = nextActivity();
       busy.value = false;
       onBusyChange?.();
@@ -269,13 +329,17 @@ async function streamQuery(
  *   abort: AbortController,
  *   busy: { value: boolean },
  *   session: { query?: unknown },
- *   inbox: { push: (m: SDKUserMessage) => void },
+ *   inbox: StreamInbox,
  *   resumeId: string | null,
  *   onSessionId?: (id: string) => void,
  *   onBusyChange?: () => void,
  *   onTurnEnd?: (result: SDKMessage) => void,
  *   activity: Activity,
- * }} deps */
+ *   paused?: () => boolean,
+ *   wait?: typeof delay,
+ * }} deps
+ * `paused` (default: the project's pause file) holds a due retry (#168); `wait` is the retry
+ * delay (a test passes one that does not sleep). */
 export async function runWithRetry({
   makeQuery,
   trackMessage,
@@ -290,6 +354,8 @@ export async function runWithRetry({
   onBusyChange,
   onTurnEnd,
   activity,
+  paused = () => features().tasks.isPaused(PROJECT_DIR),
+  wait = delay,
 }) {
   const sid = { value: resumeId };
   let retries = 0;
@@ -309,6 +375,7 @@ export async function runWithRetry({
         onBusyChange,
         onTurnEnd,
         activity,
+        inbox,
       });
     } catch (err) {
       if (isOverloadError(err)) overload.value = true;
@@ -319,6 +386,7 @@ export async function runWithRetry({
       return;
     }
     retries += 1;
+    activity.answeredPushes = pushesOf(inbox); // the failed turn is over, also on a throw (#168)
     if (retries > MAX_529_RETRIES || abort.signal.aborted) {
       send({
         type: "status",
@@ -330,7 +398,7 @@ export async function runWithRetry({
       type: "status",
       text: `API overloaded (529) — retry ${retries}/${MAX_529_RETRIES} in 5m…`,
     });
-    await delay(RETRY_DELAY_MS, abort.signal);
+    await retryWhenDue({ wait, signal: abort.signal, activity, paused, send });
     if (abort.signal.aborted) return; // user disconnected/stopped during the wait
     if (!sid.value) {
       send({ type: "status", text: "overload before session id — cannot resume; stopping" });

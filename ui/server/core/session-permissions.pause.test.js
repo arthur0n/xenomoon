@@ -26,7 +26,7 @@ beforeEach(() => {
 
 /** The approver's decision for one call, and the cards it opened.
  * @param {string} toolName @param {Record<string, unknown>} input
- * @param {{ agent?: string, agentID?: string, policy?: string }} [c] */
+ * @param {{ agent?: string, agentID?: string, policy?: string, onCard?: () => void }} [c] */
 async function decide(toolName, input, c = {}) {
   /** @type {string[]} */ const waited = [];
   const canUse = makeCanUseTool({
@@ -35,6 +35,7 @@ async function decide(toolName, input, c = {}) {
     waitFor: /** @type {any} */ (
       async (/** @type {string} */ kind) => {
         waited.push(kind);
+        c.onCard?.();
         return { allow: true };
       }
     ),
@@ -97,9 +98,57 @@ void test("after continue: a new agent is allowed again", async () => {
   assert.equal((await decide("Agent", SPAWN)).r.behavior, "allow");
 });
 
+// #168 F9: an external dispatch (Kimi, Hermes, Codex) is refused like a new agent.
+const EXTERNAL = ["mcp__ui__kimi", "mcp__ui__hermes", "mcp__ui__hermes_feedback", "mcp__ui__codex"];
+
+void test("paused: a Kimi, Hermes or Codex dispatch is refused with the pause line, no card", async () => {
+  setPause(project, SINCE);
+  for (const tool of EXTERNAL) {
+    const { r, waited } = await decide(tool, { task: "look" });
+    assertPauseRefusal(r, SINCE);
+    assert.deepEqual(waited, [], tool);
+  }
+});
+
+void test("not paused: a Kimi, Hermes or Codex dispatch is allowed", async () => {
+  for (const tool of EXTERNAL) {
+    const { r } = await decide(tool, { task: "look" });
+    assert.equal(r.behavior, "allow", tool);
+  }
+});
+
+void test("paused: the tasks tool (the owner's continue), ask and form stay allowed", async () => {
+  setPause(project, SINCE);
+  for (const [tool, input] of /** @type {const} */ ([
+    ["mcp__ui__tasks", { op: "continue" }],
+    ["mcp__ui__ask", { question: "Which?" }],
+    ["mcp__ui__form", { title: "t" }],
+  ])) {
+    const { r } = await decide(tool, input);
+    assert.equal(r.behavior, "allow", tool);
+  }
+});
+
 void test("an unreadable pause file still refuses, since an unknown time", async () => {
   mkdirSync(path.dirname(pausePath(project)), { recursive: true });
   writeFileSync(pausePath(project), "{not json");
   const { r } = await decide("Agent", SPAWN);
   assertPauseRefusal(r, "an unknown time");
+});
+
+// Codex and Hermes are flow actions with no card; Kimi and Hermes feedback ask one.
+void test("a call approved on its card after the pause came is refused with the pause line", async () => {
+  for (const tool of ["mcp__ui__kimi", "mcp__ui__hermes_feedback"]) {
+    clearPause(project);
+    const { r, waited } = await decide(
+      tool,
+      { task: "look" },
+      {
+        policy: "ask",
+        onCard: () => setPause(project, SINCE),
+      },
+    );
+    assert.deepEqual(waited, ["permission"], tool);
+    assertPauseRefusal(r, SINCE);
+  }
 });

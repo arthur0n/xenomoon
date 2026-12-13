@@ -103,26 +103,45 @@ const userTurn = (text) => ({
   message: { role: "user", content: [{ type: "text", text }] },
 });
 
+/** Each counted message: its inbox's `settled` list and its place in the push order (settlePush).
+ * @type {WeakMap<object, { settled: number[], index: number }>} */
+const pushedAt = new WeakMap();
+
 /** The inbox with a count of every message pushed into it (`pushes`), so the turn-end hook sees
- * whether input arrived during a turn or while the nudge waited.
+ * whether input arrived during a turn or while the nudge waited. `settled` holds the push numbers
+ * of messages that will never be answered (settlePush; the running count skips them, #168).
  * @template {{ push: (m: SDKUserMessage) => void }} I @param {I} inbox
- * @returns {I & { readonly pushes: number }} */
+ * @returns {I & { readonly pushes: number, readonly settled: readonly number[] }} */
 export function countPushes(inbox) {
   let pushes = 0;
+  /** @type {number[]} */
+  const settled = [];
   const push = inbox.push.bind(inbox);
   // defineProperties, not Object.assign: assign would copy the getter's value once, not the getter.
-  return /** @type {I & { readonly pushes: number }} */ (
+  return /** @type {I & { readonly pushes: number, readonly settled: readonly number[] }} */ (
     Object.defineProperties(inbox, {
       push: {
         /** @param {SDKUserMessage} m */
         value: (m) => {
           pushes += 1;
+          pushedAt.set(m, { settled, index: pushes });
           push(m);
         },
       },
       pushes: { get: () => pushes },
+      settled: { value: settled },
     })
   );
+}
+
+/** A pushed message that will never be answered (a continue turn dropped by a newer pause, #168):
+ * its push number goes on its inbox's `settled` list, once. A message never counted is ignored.
+ * @param {object} m */
+export function settlePush(m) {
+  const at = pushedAt.get(m);
+  if (!at) return;
+  pushedAt.delete(m);
+  at.settled.push(at.index);
 }
 
 /**

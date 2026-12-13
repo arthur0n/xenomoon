@@ -52,6 +52,19 @@ const deps = {
       calls.push({ op: "stop", row, rows });
       return { ok: true, code: 200, state: /** @type {const} */ ("off") };
     },
+    relay: async (
+      /** @type {"idle" | "continue"} */ kind,
+      /** @type {import("./rows.js").HubRow} */ row,
+      /** @type {unknown} */ rows,
+    ) => {
+      calls.push({ op: kind, row, rows });
+      return { ok: true, row: row.id, paused: kind === "idle", running: 1 };
+    },
+    relayAll: async (/** @type {"idle" | "continue"} */ kind) => {
+      calls.push({ op: `all-${kind}`, row: null, rows: null });
+      if (nextCode !== 200) throw new Error("the hub could not read every project: bad");
+      return { results: [{ row: ROW_A.id, name: ROW_A.name, ok: true, paused: kind === "idle" }] };
+    },
   },
   ownHost: "",
 };
@@ -87,7 +100,11 @@ const startUrl = () => `${base}/api/hub/rows/${ROW_A.id}/start`;
 test("GET status returns the rows with their states and the load errors, ignoring the query", async () => {
   const r = await fetch(`${base}/api/hub/status?t=123`);
   assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { rows: [{ ...ROW_A, state: "off" }], errors: ERRORS, at: AT });
+  assert.deepEqual(await r.json(), {
+    rows: [{ ...ROW_A, state: "off", paused: null, running: null, idleSupported: null }],
+    errors: ERRORS,
+    at: AT,
+  });
 });
 
 test("GET ping answers hub true and the pid without calling load or aggregate", async () => {
@@ -229,6 +246,8 @@ async function fakeProject({ path = "/tmp/project-a" } = {}) {
     sessions: 1,
     lastLine: "",
     at: AT,
+    paused: false,
+    running: 0,
   };
   /** @type {Set<() => void>} */
   const listeners = new Set();
@@ -293,7 +312,7 @@ async function streamHub(project, o = {}) {
 
 /** A reader of the hub stream: `next` is the next event's JSON, `ended` the response's end.
  */
-/** @typedef {{ id: string, state: string, port?: number, status?: { state: string, path: string, lastLine: string } }} HubEventRow */
+/** @typedef {{ id: string, state: string, port?: number, status?: { state: string, path: string, lastLine: string }, paused?: boolean | null, running?: number | null, idleSupported?: boolean | null }} HubEventRow */
 /** @typedef {{ rows: HubEventRow[] }} HubEvent */
 
 /** @param {number} port */
@@ -453,4 +472,66 @@ test("a load that throws before any read is answered with 500 on status and stre
     assert.deepEqual([res.status, JSON.parse(res.text)], [500, { error: "registry unreadable" }]);
   }
   await hub.close();
+});
+
+test("POST rows/<id>/idle and /continue relay through the lifecycle with the resolved row", async () => {
+  const idle = await fetch(`${base}/api/hub/rows/${ROW_A.id}/idle`, { method: "POST" });
+  assert.equal(idle.status, 200);
+  assert.deepEqual(await idle.json(), { ok: true, row: ROW_A.id, paused: true, running: 1 });
+  const cont = await fetch(`${base}/api/hub/rows/${ROW_A.id}/continue`, { method: "POST" });
+  assert.deepEqual(await cont.json(), { ok: true, row: ROW_A.id, paused: false, running: 1 });
+  assert.deepEqual(
+    calls.map((c) => [c.op, c.row]),
+    [
+      ["idle", ROW_A],
+      ["continue", ROW_A],
+    ],
+  );
+});
+
+test("POST /api/hub/idle and /continue answer a result per row; a row read error is a 500", async () => {
+  const idle = await fetch(`${base}/api/hub/idle`, { method: "POST" });
+  assert.deepEqual(await idle.json(), {
+    results: [{ row: ROW_A.id, name: ROW_A.name, ok: true, paused: true }],
+  });
+  nextCode = 500;
+  const broken = await fetch(`${base}/api/hub/continue`, { method: "POST" });
+  assert.equal(broken.status, 500);
+  assert.match(await broken.text(), /"error":"the hub could not read every project/);
+  assert.deepEqual(
+    calls.map((c) => c.op),
+    ["all-idle", "all-continue"],
+  );
+});
+
+test("POST /api/hub/idle from another origin is refused and relays nothing", async () => {
+  const r = await fetch(`${base}/api/hub/idle`, {
+    method: "POST",
+    headers: { origin: "http://127.0.0.1:9" },
+  });
+  assert.equal(r.status, 403);
+  assert.equal(calls.length, 0);
+});
+
+test("a pause-only and a running-only change of a project reach the hub reader with paused and running", async (t) => {
+  const project = await fakeProject();
+  const hub = await streamHub(project);
+  const r = reader(hub.port);
+  t.after(async () => {
+    r.destroy();
+    await hub.close();
+    await project.close();
+  });
+  const first = await r.next("the connect event");
+  assert.deepEqual(
+    [first.rows[0]?.paused, first.rows[0]?.running, first.rows[0]?.idleSupported],
+    [false, 0, true],
+  );
+  await hub.feed.refresh();
+  project.set({ paused: true });
+  const paused = await r.next("the pause event");
+  assert.equal(paused.rows[0]?.paused, true);
+  project.set({ running: 2 });
+  const running = await r.next("the running event");
+  assert.equal(running.rows[0]?.running, 2);
 });

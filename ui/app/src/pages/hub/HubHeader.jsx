@@ -1,5 +1,6 @@
 // The hub page's top bar: the XenomoonForge mark and word, and the state of the link to the hub
-// in words (live, connecting, reconnecting), never by colour alone.
+// in words (live, connecting, reconnecting), never by colour alone; `children` (the page's Go idle
+// all and Continue all) stand between them.
 
 const MARK = new URL("../../../../assets/mark.webp", import.meta.url).href;
 
@@ -10,8 +11,8 @@ const CONNECTION_TEXT = {
   reconnecting: "reconnecting",
 };
 
-/** @param {{ connection: "connecting" | "live" | "reconnecting" }} props */
-export default function HubHeader({ connection }) {
+/** @param {{ connection: "connecting" | "live" | "reconnecting", children?: import("react").ReactNode }} props */
+export default function HubHeader({ connection, children }) {
   return (
     <header className="hub-header">
       <div className="brand">
@@ -20,6 +21,7 @@ export default function HubHeader({ connection }) {
           XenomoonForge <span className="brand-sub">Hub</span>
         </h1>
       </div>
+      {children}
       <p className="link-state" data-connection={connection}>
         <span className="link-dot" aria-hidden="true" />
         <span className="visually-hidden">Link to the hub: </span>

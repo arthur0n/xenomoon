@@ -280,3 +280,49 @@ void test("stopSession: a key that is no session key (.., with a slash) sends no
   }
   assert.deepEqual(calls, []);
 });
+
+void test("pauseRow / pauseAll: POST to the row's and the all-rows go idle and continue routes", async () => {
+  const row = {
+    status: 200,
+    body: JSON.stringify({ ok: true, row: "a", paused: true, running: 0 }),
+  };
+  const all = {
+    status: 200,
+    body: JSON.stringify({ results: [{ row: "a", name: "alpha", ok: true }] }),
+  };
+  const { fetchImpl, calls } = fakeFetch([row, row, all, all]);
+  const api = makeHubApi({ fetchImpl, timers: fakeTimers().timers });
+  assert.deepEqual(await api.pauseRow("alpha/a b", "idle"), { ok: true });
+  assert.deepEqual(await api.pauseRow("alpha/a b", "continue"), { ok: true });
+  assert.deepEqual(await api.pauseAll("idle"), { ok: true });
+  assert.deepEqual(await api.pauseAll("continue"), { ok: true });
+  assert.deepEqual(
+    calls.map((c) => c.url),
+    [
+      "/api/hub/rows/alpha%2Fa%20b/idle",
+      "/api/hub/rows/alpha%2Fa%20b/continue",
+      "/api/hub/idle",
+      "/api/hub/continue",
+    ],
+  );
+});
+
+void test("pauseAll: the rows that did not go idle come back with their reasons; a 500 is a refusal", async () => {
+  const results = [
+    { row: "a", name: "alpha", ok: true },
+    { row: "b", name: "beta", ok: false, reason: "go idle not supported (older version)" },
+  ];
+  const { fetchImpl } = fakeFetch([
+    { status: 200, body: JSON.stringify({ results }) },
+    { status: 500, body: JSON.stringify({ error: "the hub could not read every project" }) },
+  ]);
+  const api = makeHubApi({ fetchImpl, timers: fakeTimers().timers });
+  assert.deepEqual(await api.pauseAll("idle"), {
+    ok: false,
+    reason: "beta: go idle not supported (older version)",
+  });
+  assert.deepEqual(await api.pauseAll("idle"), {
+    ok: false,
+    reason: "the hub refused (500): the hub could not read every project",
+  });
+});

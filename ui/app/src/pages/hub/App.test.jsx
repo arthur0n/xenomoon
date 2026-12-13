@@ -30,6 +30,8 @@ function fakeApi(rows) {
     startRow: ok,
     stopRow: ok,
     stopSession: ok,
+    pauseRow: ok,
+    pauseAll: ok,
   };
 }
 
@@ -211,6 +213,8 @@ function liveApi(rows) {
       return Promise.resolve({ ok: true });
     },
     stopRow: () => Promise.resolve({ ok: true }),
+    pauseRow: () => Promise.resolve({ ok: true }),
+    pauseAll: () => Promise.resolve({ ok: true }),
     stopSession: () => Promise.resolve({ ok: true }),
   });
   /** @param {"live" | "reconnecting"} connection @param {Record<string, unknown>[]} [now] */
@@ -292,4 +296,35 @@ void test("unmounting the page clears a waiting start's settle timer", async () 
   assert.deepEqual(cleared, [], "still waiting");
   unmount();
   assert.deepEqual(cleared, [7]);
+});
+
+void test("the header's Go idle all and Continue all call the all-rows routes; a refusal shows its reason", async () => {
+  /** @type {string[]} */
+  const asked = [];
+  const api = {
+    ...fakeApi([onRow("a", "alpha", { state: "idle", paused: false, running: 0 })]),
+    pauseAll: (/** @type {"idle" | "continue"} */ kind) => {
+      asked.push(kind);
+      return Promise.resolve(
+        kind === "idle"
+          ? /** @type {const} */ ({ ok: true })
+          : /** @type {const} */ ({ ok: false, reason: "alpha: refused" }),
+      );
+    },
+  };
+  const { container } = mount(<App api={api} />);
+  const all = (/** @type {string} */ kind) =>
+    /** @type {HTMLButtonElement} */ (container.querySelector(`[data-control="all-${kind}"]`));
+  assert.equal(all("idle").textContent, "Go idle all");
+  assert.equal(all("continue").textContent, "Continue all");
+  await act(async () => {
+    all("idle").click();
+    await new Promise((r) => setTimeout(r, 0));
+  });
+  await act(async () => {
+    all("continue").click();
+    await new Promise((r) => setTimeout(r, 0));
+  });
+  assert.deepEqual(asked, ["idle", "continue"]);
+  assert.equal(container.querySelector(".hub-bulk .row-problem")?.textContent, "alpha: refused");
 });

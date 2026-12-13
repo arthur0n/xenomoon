@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, execSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,6 +9,7 @@ import { maybeKickoffSyncHold, needsSetup, startSetup, syncHoldKickoff } from ".
 import { readProjectSettings, writeProjectSettings } from "../../lib/project-settings.js";
 import { SYNC_HOLD_FILE, readSyncHold } from "../../lib/repo-sync.js";
 import { installFeatures } from "../start/install-features.js";
+import { features } from "./feature-port.js";
 
 installFeatures();
 
@@ -149,4 +150,55 @@ test("the clear command runs as printed when the project and framework paths hol
   assert.notEqual(readSyncHold(dir), null);
   execFileSync("sh", ["-c", cmd], { stdio: "pipe" });
   assert.equal(readSyncHold(dir), null);
+});
+
+/** A project with a continue note no live session read (#168), and the sync hold when `hold`.
+ * @param {string | null} hold */
+function noted(hold) {
+  const dir = project(hold);
+  mkdirSync(path.join(dir, ".xenomoon"), { recursive: true });
+  const note = path.join(dir, ".xenomoon", "continue-note.json");
+  writeFileSync(note, JSON.stringify({ id: "n1", at: "2026-12-13T10:00:00Z" }));
+  return { dir, note };
+}
+
+/** The first turns of a start, as the session's query reads them. @param {string} dir */
+async function start(dir) {
+  /** @type {import("@anthropic-ai/claude-agent-sdk").SDKUserMessage[]} */
+  const pushed = [];
+  maybeKickoffSyncHold((m) => void pushed.push(m), { projectDir: dir });
+  async function* inbox() {
+    yield* pushed;
+  }
+  /** @type {string[]} */
+  const texts = [];
+  for await (const m of features().tasks.readContinueTurns(inbox())) texts.push(textOf(m));
+  return texts;
+}
+
+test("no live session read the continue: the next start sends ONE turn with the continue text and removes the note", async () => {
+  const { dir, note } = noted(null);
+  try {
+    const texts = await start(dir);
+    assert.equal(texts.length, 1);
+    assert.match(
+      texts[0] ?? "",
+      /^\[Continue\] The owner's pause is over\. If you were waiting, go ahead\./,
+    );
+    assert.equal(existsSync(note), false);
+    assert.deepEqual(await start(dir), []); // sent once
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a start with a sync hold and a continue note sends one turn carrying both texts", async () => {
+  const { dir } = noted(JSON.stringify({ version: 1, entries: ENTRIES }));
+  try {
+    const texts = await start(dir);
+    assert.equal(texts.length, 1);
+    assert.match(texts[0] ?? "", /^\[Continue\][\s\S]*\n\n\[Sync hold\][\s\S]*ask them to say go/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

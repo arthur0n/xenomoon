@@ -27,6 +27,7 @@ import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { parseJSON } from "../../lib/json.js";
 import { getHermesConfig } from "../core/config.js";
+import { trackExternalRun } from "../core/external-runs.js";
 import { applyOp } from "../features/tasks/tasks-store.js";
 import { getPersona, PERSONA_IDS } from "../../lib/hermes-personas.js";
 import {
@@ -487,7 +488,7 @@ export function makeHermesFeedbackTool(send) {
         runId,
       );
       // Watch with a short cap — memory writes are fast; no findings delivery on completion.
-      void watchFeedbackRun(base, apiKey, runId, input.runId, send);
+      void trackExternalRun("hermes", watchFeedbackRun(base, apiKey, runId, input.runId, send));
       return ok(
         `Feedback dispatched to Hermes (run ${runId}). It will update its own memory. Fire-and-forget — move on.`,
       );
@@ -557,7 +558,9 @@ export function makeHermesTool(send, push, { pollMs = POLL_INTERVAL_MS } = {}) {
           ...(cfg.model ? { model: cfg.model } : {}),
         });
         // Read the run to completion in the background; the tool returns now (fire-and-forget).
-        void watchRun(base, cfg.apiKey, runId, persona, send, push, input.task, pollMs);
+        // Counted in /api/status `running` until the watcher has delivered (#168).
+        const watch = watchRun(base, cfg.apiKey, runId, persona, send, push, input.task, pollMs);
+        void trackExternalRun("hermes", watch);
         relay(send, persona.id, "start", input.task.slice(0, 240), runId);
         return ok(
           `Hermes ${persona.name} run started (id ${runId}) — working in the background. It will ` +

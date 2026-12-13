@@ -17,6 +17,8 @@
 //   xenomoon promote          apply approved promotions from the board
 //   xenomoon list             every install on this machine, and which owns the global bin
 //   xenomoon hub              print the running hub as the hub page shows it (XENOMOON_HUB_PORT)
+//   xenomoon idle             before an install: every project that is on goes idle (exit 0 = safe)
+//   xenomoon continue         after an install: continue the projects idle paused, once they are on
 //
 // Any verb takes --install=<path> (or XENOMOON_INSTALL) to name its target explicitly.
 // doctor | start | up | stop | restart act on ONE project of that install, chosen by
@@ -265,10 +267,19 @@ switch (verb) {
     });
     break;
   }
+  case "idle":
+  case "continue": {
+    // The install's first and last step (hub-idle.js); like hub, no install and no project.
+    const { hubPort } = await import("./hub.js");
+    const { cliDeps, runContinue, runIdle } = await import("./hub-idle.js");
+    const deps = cliDeps(hubPort(process.env.XENOMOON_HUB_PORT));
+    process.exitCode = verb === "idle" ? await runIdle(deps) : await runContinue(deps);
+    break;
+  }
   default:
     console.error(
       `xenomoon: unknown verb "${verb}"\n` +
-        `  install | doctor | start [profile] | up | stop | restart | update | promote | list | hub\n` +
+        `  install | doctor | start [profile] | up | stop | restart | update | promote | list | hub | idle | continue\n` +
         `  any verb: --install=<path> to name the target install explicitly\n` +
         `  doctor | start | up | stop | restart: --project=<name> to name the project`,
     );

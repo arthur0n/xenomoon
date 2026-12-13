@@ -31,6 +31,8 @@ function on(state, lastLine = "last") {
     sessions: 1,
     lastLine,
     at: "t",
+    paused: false,
+    running: 0,
   };
   return row({ state: "on", status });
 }

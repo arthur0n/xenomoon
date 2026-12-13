@@ -6,10 +6,12 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PartGuard } from "../../components/PartGuard.jsx";
 import HubHeader from "./HubHeader.jsx";
+import HubPauseAll from "./HubPauseAll.jsx";
 import HubNotices from "./HubNotices.jsx";
 import ProjectRow from "./ProjectRow.jsx";
 import { IDLE, makeRowOps } from "./row-ops.js";
 import { nameOf, rowSections } from "./rows.js";
+import { idleOf } from "../../../../lib/hub-rows.js";
 
 /** @typedef {ReturnType<typeof import("./hub-api.js").makeHubApi>} HubApi */
 /** @typedef {import("./hub-api.js").HubSnapshot} HubSnapshot */
@@ -63,15 +65,17 @@ export default function App({ api, rowOps }) {
   const [ops] = useState(() => rowOps ?? makeRowOps());
   const opMap = useSyncExternalStore(ops.subscribe, ops.snapshot);
   useEffect(() => ops.dispose, [ops]);
-  // Each row as "id\tstate": the effect runs again when a row comes, goes or changes state.
-  const seen = rows.map((r) => `${r.id}\t${r.state}`).join("\n");
+  // Each row as "id\tstate\tpaused": the effect runs again when a row comes, goes, or changes
+  // state or paused value (a go idle settles on it, row-ops.js).
+  const seen = rows.map((r) => `${r.id}\t${r.state}\t${String(idleOf(r).paused)}`).join("\n");
   useEffect(() => {
-    const pairs = seen
-      ? seen.split("\n").map((l) => /** @type {[string, string]} */ (l.split("\t")))
+    const triples = seen
+      ? seen.split("\n").map((l) => /** @type {[string, string, string]} */ (l.split("\t")))
       : [];
     ops.keep(
-      pairs.map(([id]) => id),
-      new Map(pairs),
+      triples.map(([id]) => id),
+      new Map(triples.map(([id, state]) => [id, state])),
+      new Map(triples.map(([id, , paused]) => [id, paused === "null" ? null : paused === "true"])),
     );
   }, [ops, seen]);
   const refocus = useRefocus();
@@ -82,7 +86,11 @@ export default function App({ api, rowOps }) {
 
   return (
     <div className="hub">
-      <HubHeader connection={snapshot?.connection ?? "connecting"} />
+      <HubHeader connection={snapshot?.connection ?? "connecting"}>
+        <PartGuard part="go idle all">
+          <HubPauseAll api={api} stale={stale} />
+        </PartGuard>
+      </HubHeader>
       <main
         className="hub-main"
         data-stale={stale || undefined}

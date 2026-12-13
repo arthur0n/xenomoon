@@ -13,6 +13,9 @@ process.env.GAME_DIR = scratch;
 const { makeTool, textOf, args, inBuild } = await import("./task-tool-test-support.js");
 const store = await import("../features/tasks/tasks-store.js");
 const { REFUSAL } = await import("../features/tasks/flow-task.js");
+const { startExternalRun } = await import("../core/external-runs.js");
+const { makeTaskTool } = await import("./task-tool.js");
+const { trackSession, untrackSession } = await import("../core/registry.js");
 
 const { t } = makeTool();
 /** One tool call. @param {Parameters<typeof args>[0]} input */
@@ -36,9 +39,20 @@ test("pause writes pause.json with since and by owner, and answers one plain lin
   assert.ok(!Number.isNaN(Date.parse(file.since)), file.since);
   assert.equal(
     out.split("\n")[0],
-    `Paused since ${file.since}. Running agents finish their piece; start nothing new; write nothing on the board. Only the owner's "continue" ends it.`,
+    `Idle, safe to install (paused since ${file.since}). Running agents finish their piece; start nothing new; write nothing on the board. Only the owner's "continue" ends it.`,
   );
-  assert.equal((out.match(/Paused since/g) ?? []).length, 1, out);
+  assert.equal((out.match(/paused since/gi) ?? []).length, 1, out);
+});
+
+test("pause while 2 agents run besides the caller's turn answers 'Pausing: 2 agents still running'", async () => {
+  // The caller's own turn is one of the running pieces: 3 live runs leave 2 others (#168).
+  const ends = [startExternalRun("kimi"), startExternalRun("hermes"), startExternalRun("kimi")];
+  try {
+    const out = await call({ op: "pause" });
+    assert.match(out, /^Pausing: 2 agents still running \(paused since \S+\)\./);
+  } finally {
+    for (const end of ends) end();
+  }
 });
 
 test("pause twice keeps the first since", async () => {
@@ -141,4 +155,33 @@ test("an unreadable pause file still pauses (fails closed)", async () => {
     await call({ op: "flow", issue: 84, to: "direction" }),
     /paused since an unknown time/,
   );
+});
+
+test("op continue from inside a session pushes no continue turn to that session; another live one gets it", async () => {
+  /** @param {string} key */
+  const live = (key) => {
+    /** @type {unknown[]} */
+    const pushed = [];
+    const idle = { busy: { value: false }, runningAgents: 0 };
+    const ls = {
+      ...idle,
+      key,
+      done: false,
+      inbox: { push: (/** @type {unknown} */ m) => pushed.push(m) },
+    };
+    trackSession(/** @type {any} */ (ls));
+    return { ls, pushed };
+  };
+  const own = live("own");
+  const other = live("other");
+  try {
+    const tool = makeTaskTool(() => {}, "own");
+    await tool.handler(args({ op: "pause" }), {});
+    assert.match(textOf(await tool.handler(args({ op: "continue" }), {})), /^Pause ended\./);
+    assert.deepEqual([own.pushed.length, other.pushed.length], [0, 1]);
+    assert.equal(existsSync(path.join(dir, "continue-note.json")), false);
+  } finally {
+    untrackSession(/** @type {any} */ (own.ls));
+    untrackSession(/** @type {any} */ (other.ls));
+  }
 });

@@ -112,7 +112,7 @@ test("sessionList: the merged fields are what they were without the list", () =>
     NOW,
     ENV,
   );
-  const { sessionList: _list, ...merged } = p;
+  const { sessionList: _list, paused: _paused, running: _running, ...merged } = p; // #168 fields
   assert.equal(merged.state, "waiting");
   assert.equal(merged.sessions, 2);
   assert.equal(merged.lastLine, "Which db?");

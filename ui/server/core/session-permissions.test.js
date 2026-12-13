@@ -42,6 +42,7 @@ function setup(agentByTool = new Map()) {
     log: () => undefined,
     agentByTool,
     callers,
+    pausedNow: () => null, // no pause: the Codex calls below now meet the pause gate (#168)
   });
   /** @param {string} tool @param {Record<string, unknown>} input @param {{ agentID?: string, toolUseID?: string }} [extra] */
   const call = async (tool, input, extra = {}) => {

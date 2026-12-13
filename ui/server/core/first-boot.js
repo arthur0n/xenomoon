@@ -103,15 +103,19 @@ export function startSetup(push, deps = {}) {
   return true;
 }
 
-/** Push the session's kickoff turn when the sync hold file is there; nothing otherwise, and nothing
- * while the project is paused (#159; the flow tool still refuses past Screening while the hold is
- * there). A project that needs setup is not started here: the page offers it (needsSetup, startSetup).
- * @param {(msg: SDKUserMessage) => void} push
+/** Push the session's ONE kickoff turn: the owner's continue (a continue note no live session read,
+ * #168) and the sync hold kickoff, both texts in one turn when both are there; nothing when neither
+ * is, and nothing while the project is paused (#159; the flow tool still refuses past Screening
+ * while the hold is there). A project that needs setup is not started here: the page offers it
+ * (needsSetup, startSetup). @param {(msg: SDKUserMessage) => void} push
  * @param {{ projectDir?: string, paused?: () => boolean }} [deps] tests */
 export function maybeKickoffSyncHold(push, deps = {}) {
   const projectDir = deps.projectDir ?? PROJECT_DIR;
-  const { paused = () => features().tasks.isPaused(projectDir) } = deps;
+  const { tasks } = features();
+  const { paused = () => tasks.isPaused(projectDir) } = deps;
   if (paused()) return;
   const hold = syncHoldKickoff(projectDir);
-  if (hold) push(userTurn(hold));
+  const note = tasks.readContinueNote(projectDir);
+  if (note) push(tasks.continueTurn(projectDir, note.id, hold));
+  else if (hold) push(userTurn(hold));
 }

@@ -31,6 +31,9 @@
  * @property {(projectDir: string) => { since: string, by: string } | null} readPause
  * @property {(projectDir: string) => boolean} isPaused
  * @property {(what: string, since: string) => string} pauseRefusal
+ * @property {(projectDir: string) => { id: string, at: string } | null} readContinueNote the owner's continue note (#168)
+ * @property {(projectDir: string, id: string, extra?: string | null) => SDKUserMessage} continueTurn the continue turn of note `id`, `extra` after its text
+ * @property {<T>(inbox: AsyncIterable<T>) => AsyncGenerator<T>} readContinueTurns a session inbox's read side: drops dropped continue turns, a read one removes its note
  * @property {readonly string[]} OWNER_STOPS the flow states where a question to the owner is allowed
  * @property {"waiting-issue"} WAITING_ISSUE the flow state of an issue that waits for another issue
  * @property {(t: Task | undefined) => boolean} isOpenFlow

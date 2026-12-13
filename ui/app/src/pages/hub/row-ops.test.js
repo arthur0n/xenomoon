@@ -311,3 +311,31 @@ void test("blockedOf: stale blocks a session stop, not a session open or new; an
   for (const kind of /** @type {const} */ (["session-open", "session-new", "session-stop"]))
     assert.equal(blockedOf("stop", kind, false), true, `${kind} while another request runs`);
 });
+
+void test("a go idle settles when the row's paused value flips, while its state stays on (F20)", async () => {
+  const clock = handClock();
+  const ops = makeRowOps({ timers: clock.timers });
+  ops.keep(["a"], states("a", "on"), new Map([["a", false]]));
+  const p = held();
+  ops.run("a", "idle", () => p.promise);
+  p.resolve({ ok: true });
+  await flush();
+  assert.equal(ops.snapshot().get("a")?.busy, "idle", "busy after the answer");
+  ops.keep(["a"], states("a", "on"), new Map([["a", false]]));
+  assert.equal(ops.snapshot().get("a")?.busy, "idle", "same state, not paused yet");
+  ops.keep(["a"], states("a", "on"), new Map([["a", true]]));
+  assert.equal(ops.snapshot().get("a")?.busy, null, "settled on paused");
+});
+
+void test("a continue whose row is already unpaused at the answer settles at once", async () => {
+  const clock = handClock();
+  const ops = makeRowOps({ timers: clock.timers });
+  ops.keep(["a"], states("a", "on"), new Map([["a", true]]));
+  const p = held();
+  ops.run("a", "continue", () => p.promise);
+  ops.keep(["a"], states("a", "on"), new Map([["a", false]]));
+  p.resolve({ ok: true });
+  await flush();
+  assert.equal(ops.snapshot().get("a")?.busy, null);
+  assert.equal(clock.pending.size, 0, "no settle timer");
+});

@@ -169,7 +169,7 @@ function runSession({
   void (async () => {
     try {
       ls.resync(); // the same authoritative snapshots a re-attaching client gets
-      // Only the sync hold speaks by itself; a project that needs setup waits for the page's
+      // Only an unread continue and the sync hold speak by themselves, in one turn; a project that needs setup waits for the page's
       // `start_setup` (session-client-messages.js, first-boot.js startSetup).
       maybeKickoffSyncHold(inbox.push);
       // Re-arm the check loop if a goal survived the reconnect (resync already sent the flag).
@@ -196,7 +196,8 @@ function runSession({
       /** @param {string | null} resume */
       const makeQuery = (resume) =>
         query({
-          prompt: inbox.iterable,
+          // A continue turn dropped by a newer pause is skipped; one read removes its note (#168).
+          prompt: features().tasks.readContinueTurns(inbox.iterable),
           options: {
             ...(resume ? { resume } : {}),
             // The session runs in the project folder. Under a way that works on branches, each issue

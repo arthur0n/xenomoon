@@ -6,6 +6,7 @@ import { PROJECT_DIR, DOMAIN, PORT } from "../config.js";
 import { liveSessions } from "../registry.js";
 import { hubName } from "./project-state.js";
 import { features } from "../feature-port.js";
+import { externalRunCount } from "../external-runs.js";
 // The name rule lives in project-state.js (one copy for /api/state and /api/status).
 export { statusName } from "./project-state.js";
 
@@ -15,7 +16,8 @@ export { statusName } from "./project-state.js";
  * wall-clock ms of the session's last message, kept by stream.js (#130).
  * `textWait.line` is a wait the session wrote only in chat and kept after it was sent back once
  * (turn-end.text-wait.js, #153).
- * @typedef {Pick<LiveSession, "key" | "id" | "pending" | "busy" | "lastLine" | "activity" | "runningAgents" | "activitySeq" | "textWait"> & { lastMessageAt?: number }} StatusSession */
+ * `inbox.pushes`, `inbox.settled`, `answeredPushes` and `retry` feed the running count (#168, stream.js Activity).
+ * @typedef {Pick<LiveSession, "key" | "id" | "pending" | "busy" | "lastLine" | "activity" | "runningAgents" | "activitySeq" | "textWait"> & { lastMessageAt?: number, inbox?: Pick<LiveSession["inbox"], "push"> & { readonly pushes?: number, readonly settled?: readonly number[] }, answeredPushes?: number, retry?: "waiting" | "held" }} StatusSession */
 /** @typedef {{ name: string, path: string, domain: string, port: number, pid: number }} StatusEnv */
 /** @typedef {"idle" | "working" | "stuck" | "waiting"} StatusState */
 /** One session's own entry: `id` is its SDK session id (null until known), `state` decided for it
@@ -27,7 +29,11 @@ export { statusName } from "./project-state.js";
  * activityLine) is absent when that session has none. `waitingKey` (present only when state is
  * "waiting") names the card `lastLine` shows, so a reader can tell a new card from the same one again.
  * `sessionList` is always set by statusPayload; optional for a reader of an older server (the hub).
- * @typedef {StatusEnv & { state: StatusState, sessions: number, lastLine: string, activity?: string, at: string, since?: string, waitingKey?: string, sessionList?: SessionEntry[] }} StatusPayload */
+ * `paused` (the owner's pause is on) and `running` (runningCount) are always set (#168); optional
+ * for a reader of an older server, which has neither.
+ * @typedef {StatusEnv & { state: StatusState, sessions: number, lastLine: string, activity?: string, at: string, since?: string, waitingKey?: string, sessionList?: SessionEntry[], paused?: boolean, running?: number }} StatusPayload */
+/** What the status reads beside the sessions: the pause and the live external runs.
+ * @typedef {{ paused: boolean, externalRuns: number }} StatusLive */
 
 /** A busy session silent this long is stuck (#130; owner decision: 15 minutes). */
 export const STUCK_AFTER_MS = 15 * 60 * 1000;
@@ -108,6 +114,29 @@ const textWaitOf = (sessions) => sessions.map(textWaitLine).find(Boolean) ?? "";
 /** Busy turn or a running sub-agent. @param {StatusSession} s @returns {boolean} */
 const isWorking = (s) => s.busy.value || s.runningAgents > 0;
 
+/** One session's running work (#168): its turn, open from the inbox push to the result (a pushed
+ * turn counts before any reply, F3; a busy turn counts once; a push settled unanswered, such as a
+ * dropped continue turn, does not), plus its running sub-agents. A 529 retry waiting for its delay
+ * stands for the failed turn; one held under the pause is not running, but pushes since still are.
+ * @param {StatusSession} s @returns {number} */
+function sessionRunning(s) {
+  const answered = s.answeredPushes ?? 0;
+  const settled = (s.inbox?.settled ?? []).filter((n) => n > answered).length;
+  const open = Math.max(0, (s.inbox?.pushes ?? 0) - answered - settled);
+  if (s.retry === "held") return open + s.runningAgents;
+  if (s.retry === "waiting") return 1 + s.runningAgents;
+  return Math.max(s.busy.value ? 1 : 0, open) + s.runningAgents;
+}
+
+/** The project's running work: every session's (sessionRunning) plus the live Kimi and Hermes
+ * runs. 0 means nothing runs. @param {StatusSession[]} sessions @param {number} externalRuns
+ * @returns {number} */
+export const runningCount = (sessions, externalRuns) =>
+  sessions.reduce((sum, s) => sum + sessionRunning(s), externalRuns);
+
+/** The running count now, from the live registry and the external-run register. @returns {number} */
+export const runningNow = () => runningCount(liveSessions(), externalRunCount());
+
 /** The newest card (Map keeps insertion order). @param {StatusSession | undefined} s */
 const newestCard = (s) => [...(s?.pending.values() ?? [])].at(-1);
 
@@ -135,8 +164,14 @@ function sessionEntry(s, now) {
  * wait's line, as the lastLine. `sessionList` has one entry per session in the order given (the
  * registry's creation order, oldest first).
  * @param {StatusSession[]} sessions @param {number} now @param {StatusEnv} env
- * @param {string[]} [blocked] @returns {StatusPayload} */
-export function statusPayload(sessions, now, env, blocked = []) {
+ * @param {string[]} [blocked] @param {StatusLive} [live] @returns {StatusPayload} */
+export function statusPayload(
+  sessions,
+  now,
+  env,
+  blocked = [],
+  live = { paused: false, externalRuns: 0 },
+) {
   const waiting = sessions.filter((s) => s.pending.size > 0);
   // What waits on the owner without a card: blocked issues first, else a text wait.
   const ownerLine = blockedLineOf(blocked) || textWaitOf(sessions);
@@ -164,6 +199,8 @@ export function statusPayload(sessions, now, env, blocked = []) {
     ...(state === "stuck" ? { since: new Date(Math.min(...stuckAt)).toISOString() } : {}),
     ...(asker && card ? { waitingKey: waitingKeyOf(asker, card) } : {}),
     sessionList: sessions.map((s) => sessionEntry(s, now)),
+    paused: live.paused,
+    running: runningCount(sessions, live.externalRuns),
   };
 }
 
@@ -189,5 +226,6 @@ export function currentStatus(now = Date.now()) {
     now,
     statusEnv(),
     features().tasks.blockedIssues(features().tasks.readTasks()),
+    { paused: features().tasks.isPaused(PROJECT_DIR), externalRuns: externalRunCount() },
   );
 }

@@ -108,6 +108,8 @@ xenomoon doctor          # health check of one project
 xenomoon update          # pull the latest framework; migrates a copy installed the old way once
 xenomoon promote         # apply approved promotions
 xenomoon list            # every project of every install on this machine, with its folder and port
+xenomoon idle            # before an install: every project that is on goes idle; exit 0 = safe to install
+xenomoon continue        # after an install: continue those projects once they are on again
 ```
 
 **`doctor` acts on ONE project:** the one whose folder you are in, or the one you name with

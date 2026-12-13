@@ -71,6 +71,14 @@ a {
   border-bottom: 1px solid var(--border);
 }
 
+.hub-bulk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
 .brand {
   display: flex;
   align-items: center;
@@ -336,6 +344,10 @@ a {
 }
 
 /* The domain of a "Needs you" row (that group mixes domains). */
+.row-idle-note {
+  color: var(--text-3);
+}
+
 .row-domain {
   padding: 0 0.4rem;
   border: 1px solid var(--border);

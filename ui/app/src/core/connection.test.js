@@ -6,8 +6,8 @@ import { MAX_RECONNECT_ATTEMPTS, makeConnection } from "./connection.js";
 
 /** @typedef {import("./connection.js").SocketLike} SocketLike */
 
-/** @param {{ search?: string, onMessage?: (m: import("../../../lib/types.js").ServerMsg) => void, buildId?: string }} [opts] */
-function harness({ search = "", onMessage, buildId } = {}) {
+/** @param {{ search?: string, onMessage?: (m: import("../../../lib/types.js").ServerMsg) => void, buildId?: string, address?: () => string }} [opts] */
+function harness({ search = "", onMessage, buildId, address = () => "?session=k" } = {}) {
   /** @type {FakeSocket[]} */
   const sockets = [];
   /** @type {{ fn: () => void, ms: number }[]} */
@@ -53,6 +53,8 @@ function harness({ search = "", onMessage, buildId } = {}) {
     buildId,
     reload: () => void (reloads += 1),
     storage: { getItem: (k) => kv.get(k) ?? null, setItem: (k, v) => void kv.set(k, v) },
+    tabId: "t1",
+    address,
   });
   const last = () => /** @type {FakeSocket} */ (sockets.at(-1));
   return { store, conn, sockets, timers, last, reloads: () => reloads };
@@ -81,12 +83,47 @@ void test("importing and making a connection constructs no socket until start()"
 });
 
 void test("url carries ?resume from the page query, then from the store's session id", () => {
-  assert.equal(harness().conn.url(), "ws://h:1/");
+  assert.equal(harness().conn.url(), "ws://h:1/?tab=t1&takeover=1");
   const h = harness({ search: "?resume=a b/c" });
-  assert.equal(h.conn.url(), "ws://h:1/?resume=a%20b%2Fc");
+  assert.equal(h.conn.url(), "ws://h:1/?resume=a%20b%2Fc&tab=t1&takeover=1");
   h.store.update((s) => ({ ...s, session: { ...s.session, id: "s&2" } }));
   h.conn.start();
-  assert.equal(h.last().url, "ws://h:1/?resume=s%262");
+  assert.equal(h.last().url, "ws://h:1/?resume=s%262&tab=t1&takeover=1");
+});
+
+void test("#192 every connect carries the tab id; takeover=1 only until the session message came", () => {
+  const h = harness();
+  h.conn.start();
+  assert.equal(h.last().url, "ws://h:1/?tab=t1&takeover=1");
+  h.last().close();
+  h.timers[0]?.fn();
+  assert.equal(h.last().url, "ws://h:1/?tab=t1&takeover=1", "no session yet: still a takeover");
+  h.last().onmessage?.({ data: '{"type":"session","id":null,"key":"k4"}' });
+  h.last().close();
+  h.timers[1]?.fn();
+  assert.equal(h.last().url, "ws://h:1/?session=k4&tab=t1", "after the session: tab, no takeover");
+});
+
+void test("#192 without an injected tab id each connection makes its own page id, kept across reconnects", () => {
+  /** @type {string[]} */
+  const urls = [];
+  /** @param {string} u */
+  const make = (u) => void urls.push(u);
+  const one = makeConnection({
+    store: makeStore(),
+    host: "h",
+    WebSocket: /** @type {any} */ (make),
+  });
+  const two = makeConnection({
+    store: makeStore(),
+    host: "h",
+    WebSocket: /** @type {any} */ (make),
+  });
+  const tab = (/** @type {string} */ u) =>
+    new URL(u.replace("ws:", "http:")).searchParams.get("tab");
+  assert.ok(tab(one.url()));
+  assert.equal(tab(one.url()), tab(one.url()));
+  assert.notEqual(tab(one.url()), tab(two.url()));
 });
 
 void test("send queues while the socket is down and flushes in order once open and greeted", () => {
@@ -171,15 +208,15 @@ void test("a malformed frame is dropped: no dispatch, no onMessage, no throw", (
 
 void test("#156 url sends ?session and ?resume from the page query; the store's key and id win after a server announce", () => {
   const h = harness({ search: "?session=k1&resume=r1" });
-  assert.equal(h.conn.url(), "ws://h:1/?session=k1&resume=r1");
+  assert.equal(h.conn.url(), "ws://h:1/?session=k1&resume=r1&tab=t1&takeover=1");
   h.conn.start();
-  assert.equal(h.last().url, "ws://h:1/?session=k1&resume=r1");
+  assert.equal(h.last().url, "ws://h:1/?session=k1&resume=r1&tab=t1&takeover=1");
   h.last().open();
   h.last().onmessage?.({ data: '{"type":"session","id":"r2","key":"k 2"}' });
-  assert.equal(h.conn.url(), "ws://h:1/?session=k%202&resume=r2");
+  assert.equal(h.conn.url(), "ws://h:1/?session=k%202&resume=r2&tab=t1");
   h.last().close();
   h.timers[0]?.fn();
-  assert.equal(h.last().url, "ws://h:1/?session=k%202&resume=r2");
+  assert.equal(h.last().url, "ws://h:1/?session=k%202&resume=r2&tab=t1");
 });
 
 void test("#156 a key announced before any SDK id reconnects with ?session only", () => {
@@ -188,7 +225,7 @@ void test("#156 a key announced before any SDK id reconnects with ?session only"
   h.last().onmessage?.({ data: '{"type":"session","id":null,"key":"k3"}' });
   h.last().close();
   h.timers[0]?.fn();
-  assert.equal(h.last().url, "ws://h:1/?session=k3");
+  assert.equal(h.last().url, "ws://h:1/?session=k3&tab=t1");
 });
 
 /** A started connection whose server said hello, then `session_closed` with `reason`.

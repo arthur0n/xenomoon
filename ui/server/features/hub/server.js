@@ -6,7 +6,7 @@
 // local page cannot read or drive the hub. Ids resolve only through load().rows; one feed.
 import http from "node:http";
 import { makeStatusStream } from "../../core/http/status-stream.js";
-import { appPaths } from "../../core/app-build.js";
+import { appPaths, readBuildId } from "../../core/app-build.js";
 import { sendPageFile } from "../../core/http/page-file.js";
 import { makeWatcher } from "./watcher.js";
 import { stopRowSession } from "./session-stop.js";
@@ -26,7 +26,9 @@ import { idleOf } from "../../../lib/hub-rows.js";
 /** A row as status and stream show it; `watch` is set on an "on" row whose project has no stream.
  * `paused`, `running` and `idleSupported` are the go idle facts (#168, idleOf in ui/lib/hub-rows.js).
  * @typedef {HubRowStatus & { watch?: "no-stream", paused?: boolean | null, running?: number | null, idleSupported?: boolean | null }} HubViewRow */
-/** @typedef {{ rows: HubViewRow[], errors: HubError[], at: string }} HubView */
+/** `buildId` is the app build the hub serves (readBuildId; null with no built dist): the hub tab
+ * reloads itself once when it changes (#192).
+ * @typedef {{ rows: HubViewRow[], errors: HubError[], at: string, buildId: string | null }} HubView */
 /**
  * @typedef {{
  *   start: () => Promise<void>,
@@ -80,15 +82,24 @@ const withIdle = (row) => ({ ...row, ...idleOf(row) });
  * view; an "on" row carries the watcher's live status. Listeners hear every refresh and every
  * watcher change (the stream drops the ones that change nothing). `onRowChange` hears each entry
  * the watcher stores or drops, after the page listeners; its throw or rejection is swallowed.
+ * `buildId` reads the served build id per view (default readBuildId).
  * @param {{
  *   load: () => { rows: HubRow[], errors: HubError[] },
  *   aggregate: (rows: HubRow[]) => Promise<{ rows: HubRowStatus[], at: string }>,
  *   intervalMs?: number,
  *   noStreamRetryTicks?: number,
  *   onRowChange?: (id: string, entry: WatchEntry | null) => unknown,
+ *   buildId?: () => string | null,
  * }} options
  * @returns {HubFeed} */
-export function makeHubFeed({ load, aggregate, intervalMs, noStreamRetryTicks, onRowChange }) {
+export function makeHubFeed({
+  load,
+  aggregate,
+  intervalMs,
+  noStreamRetryTicks,
+  onRowChange,
+  buildId = () => readBuildId(),
+}) {
   /** @type {{ rows: HubRowStatus[], errors: HubError[], at: string } | null} */
   let latest = null;
   /** @type {unknown} */
@@ -145,7 +156,11 @@ export function makeHubFeed({ load, aggregate, intervalMs, noStreamRetryTicks, o
       if (!latest) {
         throw failure instanceof Error ? failure : new Error("hub rows not read yet");
       }
-      return { ...latest, rows: latest.rows.map((r) => withIdle(withEntry(r, watcher.get(r)))) };
+      return {
+        ...latest,
+        rows: latest.rows.map((r) => withIdle(withEntry(r, watcher.get(r)))),
+        buildId: buildId(),
+      };
     },
     subscribe: (listener) => {
       listeners.add(listener);

@@ -13,6 +13,10 @@ const CLOSED_LINES = {
   gone: "This session has ended.",
 };
 
+/** Shown when the browser blocks the tab "+ new" opens (#192). */
+const BLOCKED_LINE =
+  "The browser blocked the new tab. Allow pop-ups for this page, then press + new again.";
+
 /** @param {{ send: (msg: object) => void }} props */
 export default function SessionSection({ send }) {
   const session = useStore((s) => s.session);
@@ -21,6 +25,7 @@ export default function SessionSection({ send }) {
 
   // An empty status keeps the previous line: adjust the held text during render, guarded.
   const [meta, setMeta] = useState("");
+  const [blocked, setBlocked] = useState(false);
   const next = nextMeta(meta, session.status);
   if (next !== meta) setMeta(next);
 
@@ -46,14 +51,21 @@ export default function SessionSection({ send }) {
           <button
             className="icon-btn"
             id="new-session"
+            title="Start a new session in a new tab; this tab keeps its session"
             onClick={() => {
-              location.href = location.pathname;
+              // A new tab on the bare path starts a fresh session (#192); this tab keeps its own.
+              setBlocked(window.open(location.pathname, "_blank") === null);
             }}
           >
             + new
           </button>
         </span>
       </div>
+      {blocked && (
+        <div className="session-strip-meta" id="new-tab-blocked" role="status">
+          {BLOCKED_LINE}
+        </div>
+      )}
       <div className="session-scroll">
         <div className="session-strip" id="session-card">
           <div className="session-strip-row">

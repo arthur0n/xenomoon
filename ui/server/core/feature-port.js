@@ -14,6 +14,8 @@
 
 /** A board mutation as the board ops take it (features/tasks/tasks-store.js applyTaskOp).
  * @typedef {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, answer?: string, typed?: boolean, issue?: string | number, to?: string, waitsFor?: string | number, confirmed?: boolean, slice?: number, red?: boolean, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string }> }} TaskOp */
+/** A board read that tells unreadable apart from empty (features/tasks/tasks-store.js readTasksChecked).
+ * @typedef {{ ok: true, tasks: Task[] } | { ok: false }} BoardRead */
 /** Who asked for a board mutation: `by: "owner"` only from the browser board handler; `session`:
  * the key of the live session that caused it (#156).
  * @typedef {{ by?: "owner", session?: string }} OpOrigin */
@@ -21,6 +23,7 @@
 /**
  * @typedef {object} TasksFeature
  * @property {() => Task[]} readTasks
+ * @property {() => BoardRead} readTasksChecked the board, or `{ ok: false }` when it is there but unreadable (#192)
  * @property {(op: TaskOp, now: string, origin?: OpOrigin) => Task[]} applyOp
  * @property {(op: TaskOp, now: string, origin?: OpOrigin) => { list: Task[], error?: string, info?: string, accept?: { issue: string, card: string, head: string, counts: import("../../lib/merge-decision.js").ReviewCounts, why?: string } }} applyTaskOp
  * @property {() => Task[] | null} pruneDoneTasks

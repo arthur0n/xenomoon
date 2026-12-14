@@ -495,8 +495,8 @@ test("stream: an unchanged session list sends no event", (t) => {
   assert.equal(res.writes.length, 1);
 });
 
-// #168 F8: the pause and the running count are part of the project change key.
-for (const patch of [{ paused: true }, { running: 2 }]) {
+// #168 F8: the pause and the running count are part of the project change key; #192: so is openKey.
+for (const patch of [{ paused: true }, { running: 2 }, { openKey: "k2" }]) {
   test(`stream: a ${Object.keys(patch)[0]}-only change sends an event`, (t) => {
     const { f, res } = openWithList(t);
     f.set(/** @type {never} */ ({ paused: false, running: 0 }));

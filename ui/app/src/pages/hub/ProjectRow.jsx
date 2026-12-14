@@ -6,7 +6,8 @@
 
 import { openProject } from "./open-project.js";
 import { nameText, pauseActionOf, portText, waitingText } from "../../../../lib/hub-rows.js";
-import { nameOf, tabNameOf } from "./rows.js";
+import { rowOpenTarget } from "../../../../lib/hub-sessions.js";
+import { nameOf } from "./rows.js";
 import RowButton from "./RowButton.jsx";
 import SessionList from "./SessionList.jsx";
 import { PartGuard } from "../../components/PartGuard.jsx";
@@ -80,7 +81,13 @@ export default function ProjectRow({ item, api, op, stale, run }) {
           address &&
           button(
             "open",
-            () => Promise.resolve(openProject({ name: tabNameOf(row), address })),
+            () => {
+              // The row's session in its own tab, the one session Open uses (#192).
+              const target = rowOpenTarget(row);
+              return Promise.resolve(
+                target ? openProject(target) : { ok: false, reason: "The project is not on." },
+              );
+            },
             "btn-quiet",
           )}
         {actions.start && button("start", () => api.startRow(row.id), "")}

@@ -6,7 +6,9 @@ import { isSessionKey } from "../../../../lib/hub-sessions.js";
 /** A hub row as the stream sends it; this module reads only id and state.
  * @typedef {{ id: string, state: string } & Record<string, unknown>} HubPageRow */
 /** @typedef {"live" | "reconnecting"} HubConnection */
-/** @typedef {{ rows: HubPageRow[], errors: unknown[], connection: HubConnection }} HubSnapshot */
+/** A hub view as parseView keeps it; `buildId` is the app build the hub serves (#192), absent when
+ * the view has none. @typedef {{ rows: HubPageRow[], errors: unknown[], buildId?: string }} HubView */
+/** @typedef {HubView & { connection: HubConnection }} HubSnapshot */
 /** @typedef {{ ok: true } | { ok: false, reason: string }} RowResult */
 /**
  * The part of EventSource this module uses.
@@ -40,8 +42,8 @@ export const defaultTimers = {
   },
 };
 
-/** The rows of one stream event, or null when the event is not a hub view.
- * @param {unknown} data @returns {{ rows: HubPageRow[], errors: unknown[] } | null} */
+/** The rows of one stream event (and its build id when it is a text), or null when the event is not
+ * a hub view. @param {unknown} data @returns {HubView | null} */
 export function parseView(data) {
   if (typeof data !== "string") return null;
   /** @type {unknown} */
@@ -52,14 +54,17 @@ export function parseView(data) {
     return null;
   }
   if (!view || typeof view !== "object") return null;
-  const { rows, errors } = /** @type {{ rows?: unknown, errors?: unknown }} */ (view);
+  const { rows, errors, buildId } =
+    /** @type {{ rows?: unknown, errors?: unknown, buildId?: unknown }} */ (view);
   if (!Array.isArray(rows)) return null;
   /** @type {unknown[]} */
   const list = rows;
   if (!list.every(isRow)) return null;
   /** @type {unknown[]} */
   const errorList = Array.isArray(errors) ? errors : [];
-  return { rows: list, errors: errorList };
+  return typeof buildId === "string" && buildId
+    ? { rows: list, errors: errorList, buildId }
+    : { rows: list, errors: errorList };
 }
 
 /** @param {unknown} r @returns {r is HubPageRow} */
@@ -178,7 +183,7 @@ export function makeHubApi(deps = {}) {
     let timer = null;
     let delay = RETRY_MIN_MS;
     let closed = false;
-    /** @type {{ rows: HubPageRow[], errors: unknown[] }} */
+    /** @type {HubView} */
     let last = { rows: [], errors: [] };
 
     const connect = () => {

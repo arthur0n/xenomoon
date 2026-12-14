@@ -1,5 +1,5 @@
 // The sessions of one hub row, pure: one item per session the project sent (label, one-line text,
-// the address that attaches to it, its own tab name) and the target of a new session. No React, no
+// the address that attaches to it, its own tab name), the target of row Open and of a new session. No React, no
 // DOM, no fetch. Used by the hub page through ui/app/src/pages/hub/rows.js. The entries come from
 // the project status `sessionList` (ui/server/core/http/status.js SessionEntry), unchecked.
 
@@ -32,6 +32,11 @@ const SESSION_KEY = /^[A-Za-z0-9_-]{1,128}$/;
  * key, so a key never changes the path of an address it is put in, nor collides as a tab name.
  * @param {unknown} value @returns {value is string} */
 export const isSessionKey = (value) => typeof value === "string" && SESSION_KEY.test(value);
+
+/** The one tab name of a session (#192): the hub's Open and the project page that shows the session
+ * both use it, so the browser finds the tab the session is in. Never equals a "xenomoon-new-" name.
+ * @param {string} key @returns {string} */
+export const sessionTabName = (key) => `xenomoon-session-${key}`;
 
 /** @param {unknown} state @returns {SessionState} */
 function stateOf(state) {
@@ -76,10 +81,27 @@ export function sessionsOf(row) {
       label: LABELS[state],
       text: oneLine(textFor(entry, state, row)),
       address: `${base}?session=${encodeURIComponent(key)}`,
-      tabName: `${tabNameOf(row)}-${key}`,
+      tabName: sessionTabName(key),
     });
   }
   return items;
+}
+
+/** What row Open does (#192): with the status's `openKey`, that session's page in its own tab
+ * (sessionTabName, the tab session Open uses); without one (an older server), the newest session of
+ * the row's list; with no live session, the bare page (it starts one) in the row's tab (tabNameOf).
+ * Null while the row has no address.
+ * @param {HubViewRow} row @returns {{ address: string, name: string } | null} */
+export function rowOpenTarget(row) {
+  const base = addressOf(row);
+  if (base === null) return null;
+  const key = /** @type {unknown} */ (row.status?.openKey);
+  if (isSessionKey(key))
+    return { address: `${base}?session=${encodeURIComponent(key)}`, name: sessionTabName(key) };
+  const newest = sessionsOf(row).at(-1);
+  return newest
+    ? { address: newest.address, name: newest.tabName }
+    : { address: base, name: tabNameOf(row) };
 }
 
 /** The project page with no session key (it starts a fresh session) and a tab name new for every

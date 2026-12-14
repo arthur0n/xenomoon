@@ -108,7 +108,7 @@ function writeTarget(file) {
  * (0o666 less the umask), as the writers it replaces do. The temp is removed on any failure.
  * @param {string} file @param {string} text @returns {{ ok: true } | { error: string }}
  */
-function writeAtomic(file, text) {
+export function writeAtomic(file, text) {
   let tmp = "";
   try {
     const { dest, mode } = writeTarget(file);

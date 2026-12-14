@@ -150,6 +150,48 @@ test("onSessionId announces the SDK id together with the session's key, once", (
   assert.deepEqual(sent, [{ type: "session", id: "sess-hook", key: "key-hook" }]);
 });
 
+test("another tab reconnecting without takeover gets replaced; the owner tab keeps the session (#192)", () => {
+  const owner = connect("/?tab=tab-a&takeover=1");
+  const ls = liveSessions().at(-1);
+  assert.ok(ls);
+  const other = connect(`/?session=${ls.key}&tab=tab-b`);
+  assert.deepEqual(other.sent, [{ type: "session_closed", reason: "replaced" }]);
+  assert.equal(other.closed.length, 1);
+  assert.equal(ls.conn.socket, owner.ws, "the owner's socket stays bound");
+  assert.deepEqual(owner.closed, []);
+});
+
+test("takeover=1 from another tab takes the session; the earlier page gets replaced (#192)", () => {
+  const owner = connect("/?tab=tab-a&takeover=1");
+  const ls = liveSessions().at(-1);
+  assert.ok(ls);
+  const other = connect(`/?session=${ls.key}&tab=tab-b&takeover=1`);
+  assert.equal(ls.conn.socket, other.ws);
+  assert.deepEqual(owner.sent.at(-1), { type: "session_closed", reason: "replaced" });
+  // tab-b is the owner now: tab-a's background reconnect is refused.
+  const back = connect(`/?session=${ls.key}&tab=tab-a`);
+  assert.deepEqual(back.sent, [{ type: "session_closed", reason: "replaced" }]);
+  assert.equal(ls.conn.socket, other.ws);
+});
+
+test("the owner tab re-attaches without takeover (#192)", () => {
+  connect("/?tab=tab-a&takeover=1");
+  const ls = liveSessions().at(-1);
+  assert.ok(ls);
+  const again = connect(`/?session=${ls.key}&tab=tab-a`);
+  assert.equal(ls.conn.socket, again.ws);
+  assert.deepEqual(again.sent[1], { type: "session", id: null, key: ls.key });
+});
+
+test("a page that sends no tab takes over as before (#192)", () => {
+  const owner = connect("/?tab=tab-a&takeover=1");
+  const ls = liveSessions().at(-1);
+  assert.ok(ls);
+  const old = connect(`/?session=${ls.key}`);
+  assert.equal(ls.conn.socket, old.ws);
+  assert.deepEqual(owner.sent.at(-1), { type: "session_closed", reason: "replaced" });
+});
+
 test("a session marked done with its page still bound takes no message: nothing handled, sent or armed", () => {
   const c = connect("/");
   const ls = liveSessions().at(-1);

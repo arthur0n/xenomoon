@@ -9,6 +9,7 @@ import "../../core/tokens.css";
 import "./project.css";
 import { appStore } from "../../core/store.js";
 import { makeConnection } from "../../core/connection.js";
+import { makeTabBinding } from "../../core/tab-binding.js";
 import { projectInfo } from "../../core/project-info.js";
 import { browserStorage, restoreWidths } from "../../core/panel-widths.js";
 import { sessions } from "../../features/sessions/sessions-data.js";
@@ -33,6 +34,8 @@ restoreWidths(browserStorage, (cssVar, px) => {
 // Each hello after the first is a reconnect: setup may have started meanwhile, so the project state
 // is fetched again (the first one is covered by load() below).
 let hellos = 0;
+// The tab takes its session's name and address, and lets go of them when the session closes (#192).
+const bindTab = makeTabBinding(window);
 const connection = makeConnection({
   store: appStore,
   host: location.host,
@@ -44,6 +47,7 @@ const connection = makeConnection({
     if (msg.type === "event" && msg.message.type === "result") void projectInfo.reload();
     if (msg.type === "setup_started") projectInfo.setupStarted();
     if (msg.type === "hello" && hellos++ > 0) void projectInfo.reload();
+    bindTab(msg);
   },
 });
 connection.start();

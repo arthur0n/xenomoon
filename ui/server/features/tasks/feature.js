@@ -1,6 +1,7 @@
 // What the tasks feature offers core (#154): references only, every function stays in its module.
 import {
   readTasks,
+  readTasksChecked,
   applyOp,
   applyTaskOp,
   pruneDoneTasks,
@@ -18,6 +19,7 @@ import { blockedIssues } from "./flow-task.blocked.js";
 /** @type {import("../../core/feature-port.js").TasksFeature} */
 export const tasksFeature = {
   readTasks,
+  readTasksChecked,
   applyOp,
   applyTaskOp,
   pruneDoneTasks,

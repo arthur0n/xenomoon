@@ -4,9 +4,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { makeStore } from "./store.js";
 import { RELOAD_GUARD_KEY, makeConnection } from "./connection.js";
+import { makeTabBinding } from "./tab-binding.js";
 
-/** @param {{ buildId?: string | null }} [opts] */
-function harness({ buildId = "page-1" } = {}) {
+/** @typedef {import("../../../lib/types.js").ServerMsg} ServerMsg */
+/** @param {{ buildId?: string | null, address?: () => string, search?: string,
+ *   onMessage?: (msg: ServerMsg) => void }} [opts] */
+function harness({ buildId = "page-1", address = () => "?session=k", search, onMessage } = {}) {
   /** @type {FakeSocket[]} */
   const sockets = [];
   /** @type {(() => void)[]} */
@@ -19,7 +22,9 @@ function harness({ buildId = "page-1" } = {}) {
     /** @type {(() => void) | null} */ onclose = null;
     /** @type {((ev: { data: unknown }) => void) | null} */ onmessage = null;
     /** @type {(() => void) | null} */ onerror = null;
-    constructor() {
+    /** @param {string} url */
+    constructor(url) {
+      this.url = url;
       sockets.push(this);
     }
     /** @param {string} data */
@@ -54,6 +59,9 @@ function harness({ buildId = "page-1" } = {}) {
     buildId,
     reload: () => (reloads.count += 1),
     storage,
+    address,
+    search,
+    onMessage,
   });
   const last = () => /** @type {FakeSocket} */ (sockets.at(-1));
   return { conn, last, timers, kept, reloads };
@@ -100,6 +108,69 @@ void test("a differing build id reloads once and keeps the outbox held; the same
   again.last().receive(hello("server-2"));
   assert.equal(again.reloads.count, 0, "no loop");
   assert.deepEqual(again.last().sent, ['{"n":1}']);
+});
+
+void test("#192 a new build reloads only once ?session=<key> is in the address, never before", () => {
+  let search = "";
+  const h = harness({ address: () => search });
+  h.conn.start();
+  h.conn.send({ n: 1 });
+  h.last().open();
+  h.last().receive(hello("server-2"));
+  assert.equal(h.reloads.count, 0, "no key in the address: the reload would start a new session");
+  assert.deepEqual(h.last().sent, [], "the outbox stays held meanwhile");
+  search = "?session=k5"; // the tab binding writes it on the session message
+  h.last().receive({ type: "session", id: null, key: "k5" });
+  assert.equal(h.reloads.count, 1);
+  h.last().receive({ type: "policy", value: "auto" });
+  assert.equal(h.reloads.count, 1, "once");
+});
+
+/** A fake window whose replaceState moves the address, as the browser's does. */
+function fakeWindow() {
+  const win = {
+    name: "",
+    location: { href: "http://h:1/" },
+    history: {
+      state: null,
+      /** @param {unknown} _s @param {string} _u @param {string} url */
+      replaceState: (_s, _u, url) => {
+        win.location.href = url;
+      },
+    },
+    close: () => {},
+  };
+  return { win, search: () => new URL(win.location.href).search };
+}
+
+void test("#192 the real tab binding on onMessage writes the key, and that is what lets the new build reload", () => {
+  const { win, search } = fakeWindow();
+  const bindTab = makeTabBinding(win);
+  const h = harness({ address: search, onMessage: bindTab });
+  h.conn.start();
+  h.last().open();
+  h.last().receive(hello("server-2"));
+  assert.equal(h.reloads.count, 0, "no key in the address yet");
+  h.last().receive({ type: "session", id: null, key: "k5" });
+  assert.equal(h.reloads.count, 1, "the binding wrote the key the connection reads: reload");
+  assert.equal(search(), "?session=k5");
+});
+
+void test("#192 after the SDK id came, a page built from the rewritten address sends session and resume", () => {
+  const { win, search } = fakeWindow();
+  const bindTab = makeTabBinding(win);
+  const h = harness({ address: search, onMessage: bindTab });
+  h.conn.start();
+  h.last().open();
+  h.last().receive(hello("page-1"));
+  h.last().receive({ type: "session", id: null, key: "k5" });
+  h.last().receive({ type: "session", id: "sdk-1", key: "k5" });
+  // A reload after a server restart: a fresh page and store read the address.
+  const fresh = harness({ address: search, search: search() });
+  fresh.conn.start();
+  const sent = new URL(/** @type {string} */ (fresh.last().url)).searchParams;
+  assert.equal(sent.get("session"), "k5");
+  assert.equal(sent.get("resume"), "sdk-1");
 });
 
 void test("a null build id on either side never reloads and releases the outbox", () => {

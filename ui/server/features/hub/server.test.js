@@ -8,6 +8,7 @@ import { parseEvents } from "./watcher.js";
 import { makeStatusStream } from "../../core/http/status-stream.js";
 import { withDeadline } from "../../core/http/test-deadline.js";
 import { ask } from "./hub-test-http.js";
+import { readBuildId } from "../../core/app-build.js";
 
 /** @type {import("./rows.js").HubRow} */
 const ROW_A = {
@@ -20,6 +21,7 @@ const ROW_A = {
 };
 const ERRORS = [{ file: "/tmp/install-a/bad.json", reason: "bad json", at: "x", sidecar: null }];
 const AT = "2026-11-10T00:00:00.000Z";
+const BUILD_ID = "build-1";
 
 /** @type {{ op: string, row: unknown, rows: unknown }[]} */
 const calls = [];
@@ -36,6 +38,7 @@ const feed = makeHubFeed({
     reads.push("aggregate");
     return { rows: rows.map((r) => ({ ...r, state: /** @type {const} */ ("off") })), at: AT };
   },
+  buildId: () => BUILD_ID,
 });
 const deps = {
   load,
@@ -97,13 +100,14 @@ beforeEach(() => {
 
 const startUrl = () => `${base}/api/hub/rows/${ROW_A.id}/start`;
 
-test("GET status returns the rows with their states and the load errors, ignoring the query", async () => {
+test("GET status returns the rows with their states, the load errors and the served build id, ignoring the query", async () => {
   const r = await fetch(`${base}/api/hub/status?t=123`);
   assert.equal(r.status, 200);
   assert.deepEqual(await r.json(), {
     rows: [{ ...ROW_A, state: "off", paused: null, running: null, idleSupported: null }],
     errors: ERRORS,
     at: AT,
+    buildId: BUILD_ID,
   });
 });
 
@@ -534,4 +538,11 @@ test("a pause-only and a running-only change of a project reach the hub reader w
   project.set({ running: 2 });
   const running = await r.next("the running event");
   assert.equal(running.rows[0]?.running, 2);
+});
+
+test("a feed without its own build reader puts the id readBuildId reads into the view", async () => {
+  const f = makeHubFeed({ load, aggregate: async () => ({ rows: [], at: AT }) });
+  await f.refresh();
+  f.stop();
+  assert.equal(f.view().buildId, readBuildId());
 });

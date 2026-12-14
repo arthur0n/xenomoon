@@ -337,11 +337,33 @@ function reattach(ls, ws) {
   console.log(`[${ls.id ?? "pre-id"}] reattach — re-bound to live session`);
 }
 
+/** A session key as randomUUID makes it (lowercase v4). */
+const KEY_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+/** The key of a new session: the page's `?session` key when it is a valid key (a cold resume keeps
+ * it, so the page's address and tab name stay right, #192), else a new random one. The caller has
+ * checked that no live session has it. @param {string | null} key @returns {string} */
+const keptKey = (key) => (key && KEY_SHAPE.test(key) ? key : randomUUID());
+
+/** The page id (`?tab`) of the tab that holds each live session (#192); null when an older page
+ * that sends no `tab` holds it. @type {WeakMap<LiveSession, string | null>} */
+const ownerTabs = new WeakMap();
+
+/** True when this connect must be refused with "replaced": it names a tab, asks no takeover, and
+ * that tab does not hold the session (a background reconnect of a tab the session has left).
+ * A connect without `tab` (an older page) takes over as before.
+ * @param {LiveSession} ls @param {string | null} tab @param {boolean} takeover */
+const refusedReconnect = (ls, tab, takeover) =>
+  tab !== null && !takeover && ownerTabs.get(ls) !== tab;
+
 /** Wire up one browser connection. If it presents a `?session=<key>` (#156) or a `?resume=<id>` of a
  * session still LIVE in the registry (brief disconnect / laptop wake / refresh within the grace
  * window), re-attach to it — the sub-agents never died; the key wins over the id. A key that is not
  * live with no `resume` gets `session_closed` "gone" and no session. Otherwise build a fresh session
- * (disk-resume when `?resume` is set but the session is gone: grace expired or server restarted).
+ * (disk-resume when `?resume` is set but the session is gone: grace expired or server restarted;
+ * the disk-resume keeps a valid `?session` key, keptKey).
+ * `?tab=<page id>` names the connecting tab (#192): a re-attach from a tab that does not hold the
+ * session and sends no `takeover=1` gets `session_closed` "replaced" and the holder keeps it.
  * Either way the first message is `hello`.
  * `run` starts the session (runSession); a test passes a double so no SDK query starts.
  * @param {import("ws").WebSocket} ws @param {import("node:http").IncomingMessage} req
@@ -350,9 +372,15 @@ export function handleConnection(ws, req, run = runSession) {
   const params = new URL(req.url ?? "/", "http://localhost").searchParams;
   const resumeId = params.get("resume");
   const key = params.get("session");
+  const tab = params.get("tab");
 
   const existing = findByKey(key) ?? getLive(resumeId);
   if (existing) {
+    if (refusedReconnect(existing, tab, params.get("takeover") === "1")) {
+      closeForGood(ws, "replaced", 4000, "session held by another tab");
+      return;
+    }
+    ownerTabs.set(existing, tab);
     reattach(existing, ws);
     return;
   }
@@ -377,7 +405,7 @@ export function handleConnection(ws, req, run = runSession) {
   const callers = makeCallerQueue(); // agent label per allowed form/design call, per tool
   /** @type {LiveSession} */
   const ls = {
-    key: randomUUID(),
+    key: keptKey(key),
     id: resumeId,
     conn,
     inbox,
@@ -399,6 +427,7 @@ export function handleConnection(ws, req, run = runSession) {
     chat: createChatWindow(), // empty; runSession seeds it on a disk resume
     textWait: { sent: false, line: "" }, // a wait written only in chat (turn-end.text-wait.js, #153)
   };
+  ownerTabs.set(ls, tab);
   trackSession(ls); // the status endpoint sees it from start (before the SDK id exists) to teardown
   const waitFor = makeWaitFor(send, ls);
   const canUseTool = makeCanUseTool({

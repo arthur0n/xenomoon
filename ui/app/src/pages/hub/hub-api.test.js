@@ -2,7 +2,14 @@
 // socket or waits on a clock.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { POST_TIMEOUT_MS, RETRY_MAX_MS, RETRY_MIN_MS, STREAM_URL, makeHubApi } from "./hub-api.js";
+import {
+  POST_TIMEOUT_MS,
+  RETRY_MAX_MS,
+  RETRY_MIN_MS,
+  STREAM_URL,
+  makeHubApi,
+  parseView,
+} from "./hub-api.js";
 import { withDeadline } from "../../../../server/core/http/test-deadline.js";
 
 /** @typedef {import("./hub-api.js").HubSnapshot} HubSnapshot */
@@ -325,4 +332,18 @@ void test("pauseAll: the rows that did not go idle come back with their reasons;
     ok: false,
     reason: "the hub refused (500): the hub could not read every project",
   });
+});
+
+void test("parseView keeps the view's build id", () => {
+  const view = parseView(
+    JSON.stringify({ rows: [{ id: "a", state: "off" }], errors: [], buildId: "b1" }),
+  );
+  assert.deepEqual(view, { rows: [{ id: "a", state: "off" }], errors: [], buildId: "b1" });
+});
+
+void test("parseView of a view without a build id (or a null one) still parses, with no build id", () => {
+  for (const extra of [{}, { buildId: null }]) {
+    const view = parseView(JSON.stringify({ rows: [{ id: "a", state: "off" }], ...extra }));
+    assert.deepEqual(view, { rows: [{ id: "a", state: "off" }], errors: [] });
+  }
 });

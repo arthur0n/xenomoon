@@ -23,6 +23,7 @@ import { chatItem } from "../../lib/chat-items.js";
 import { features } from "./feature-port.js";
 import { readBuildId } from "./app-build.js";
 import { handOffLoop } from "./autonomous-holder.js";
+import { holdsOpen } from "./session-hold.js";
 
 /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
 /** @typedef {import("../../lib/types.js").Reply} Reply */
@@ -316,10 +317,27 @@ export function endCard(holder, id, value) {
   keepReceipt(holder, id, { boot: entry.msg.boot ?? BOOT, payload: "", ended: true, result });
 }
 
+/** The session holds open now (session-hold.js), the board read through the tasks feature.
+ * @param {LiveSession} ls @returns {boolean} */
+const heldNow = (ls) => holdsOpen(ls, features().tasks.readTasksChecked());
+
+/** `held(ls)` inside the grace timer, which catches nothing: a check that throws counts as held
+ * (unreadable = held, #192), so it can never end the server. @param {(ls: LiveSession) => boolean} held
+ * @param {LiveSession} ls */
+function heldSafely(held, ls) {
+  try {
+    return held(ls);
+  } catch {
+    return true;
+  }
+}
+
 /** Decide a detached session's fate. Attached OR actively working → keep alive (cancel any pending
- * teardown). Detached AND idle → arm the short idle-grace, after which teardown fires. Idempotent;
- * called on detach, on every turn boundary (busy flips), and on re-attach. @param {LiveSession} ls */
-export function evaluateGrace(ls) {
+ * teardown). Detached AND idle → arm the short idle-grace; when it ends, a session that still holds
+ * open (`held`: agents, input, a card, a text wait, its board question, an unreadable board; #192)
+ * waits another grace, else teardown fires. Idempotent; called on detach, on every turn boundary
+ * (busy flips), and on re-attach. @param {LiveSession} ls @param {(ls: LiveSession) => boolean} [held] */
+export function evaluateGrace(ls, held = heldNow) {
   if (ls.conn.socket || ls.busy.value) {
     if (ls.graceTimer) {
       clearTimeout(ls.graceTimer);
@@ -328,7 +346,9 @@ export function evaluateGrace(ls) {
     return;
   }
   ls.graceTimer ??= setTimeout(() => {
-    teardown(ls);
+    ls.graceTimer = null;
+    if (!ls.done && heldSafely(held, ls)) evaluateGrace(ls, held);
+    else teardown(ls);
   }, IDLE_DETACH_GRACE_MS);
 }
 

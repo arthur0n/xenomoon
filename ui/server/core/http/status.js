@@ -7,6 +7,7 @@ import { liveSessions } from "../registry.js";
 import { hubName } from "./project-state.js";
 import { features } from "../feature-port.js";
 import { externalRunCount } from "../external-runs.js";
+import { askedCard, openPushes } from "../session-hold.js";
 // The name rule lives in project-state.js (one copy for /api/state and /api/status).
 export { statusName } from "./project-state.js";
 
@@ -30,10 +31,13 @@ export { statusName } from "./project-state.js";
  * "waiting") names the card `lastLine` shows, so a reader can tell a new card from the same one again.
  * `sessionList` is always set by statusPayload; optional for a reader of an older server (the hub).
  * `paused` (the owner's pause is on) and `running` (runningCount) are always set (#168); optional
- * for a reader of an older server, which has neither.
- * @typedef {StatusEnv & { state: StatusState, sessions: number, lastLine: string, activity?: string, at: string, since?: string, waitingKey?: string, sessionList?: SessionEntry[], paused?: boolean, running?: number }} StatusPayload */
-/** What the status reads beside the sessions: the pause and the live external runs.
- * @typedef {{ paused: boolean, externalRuns: number }} StatusLive */
+ * for a reader of an older server, which has neither. `openKey` (#192, rowPick) is the key of the
+ * session `lastLine` comes from, where row Open goes; null with no live session, absent from an older server.
+ * @typedef {StatusEnv & { state: StatusState, sessions: number, lastLine: string, openKey?: string | null, activity?: string, at: string, since?: string, waitingKey?: string, sessionList?: SessionEntry[], paused?: boolean, running?: number }} StatusPayload */
+/** What the status reads beside the sessions: the pause, the live external runs and the board's
+ * tasks (a session's own board question, #192; none when absent).
+ * @typedef {{ paused: boolean, externalRuns: number, tasks?: Task[] }} StatusLive */
+/** @typedef {import("../../../lib/types.js").Task} Task */
 
 /** A busy session silent this long is stuck (#130; owner decision: 15 minutes). */
 export const STUCK_AFTER_MS = 15 * 60 * 1000;
@@ -120,9 +124,7 @@ const isWorking = (s) => s.busy.value || s.runningAgents > 0;
  * stands for the failed turn; one held under the pause is not running, but pushes since still are.
  * @param {StatusSession} s @returns {number} */
 function sessionRunning(s) {
-  const answered = s.answeredPushes ?? 0;
-  const settled = (s.inbox?.settled ?? []).filter((n) => n > answered).length;
-  const open = Math.max(0, (s.inbox?.pushes ?? 0) - answered - settled);
+  const open = openPushes(s);
   if (s.retry === "held") return open + s.runningAgents;
   if (s.retry === "waiting") return 1 + s.runningAgents;
   return Math.max(s.busy.value ? 1 : 0, open) + s.runningAgents;
@@ -140,12 +142,41 @@ export const runningNow = () => runningCount(liveSessions(), externalRunCount())
 /** The newest card (Map keeps insertion order). @param {StatusSession | undefined} s */
 const newestCard = (s) => [...(s?.pending.values() ?? [])].at(-1);
 
+/** The newest card of the most recently active session with a card, and that session.
+ * @param {StatusSession[]} sessions */
+function cardAsker(sessions) {
+  const asker = mostRecent(sessions.filter((s) => s.pending.size > 0));
+  return { asker, card: newestCard(asker) };
+}
+
+/** The row's text and the session it comes from, picked together (#192), so row Open goes to the
+ * session the row shows: a card asker (the card's text); a blocked line (the newest live session);
+ * a text wait (its session); a board asker (its question); else the newest live session's last
+ * line. `openKey` is null only with no live session.
+ * @param {StatusSession[]} sessions @param {string} blockedLine @param {Task[]} tasks
+ * @returns {{ lastLine: string, openKey: string | null }} */
+export function rowPick(sessions, blockedLine, tasks) {
+  const recent = mostRecent(sessions);
+  const { asker, card } = cardAsker(sessions);
+  if (asker && card) return { lastLine: pendingText(card.msg), openKey: asker.key };
+  if (blockedLine) return { lastLine: blockedLine, openKey: recent?.key ?? null };
+  const waiter = sessions.find((s) => textWaitLine(s));
+  if (waiter) return { lastLine: textWaitLine(waiter), openKey: waiter.key };
+  const boardAsker = mostRecent(sessions.filter((s) => askedCard(s.key, tasks)));
+  const asked = boardAsker && askedCard(boardAsker.key, tasks);
+  if (boardAsker && asked) return { lastLine: asked.title, openKey: boardAsker.key };
+  return { lastLine: recent?.lastLine ?? "", openKey: recent?.key ?? null };
+}
+
 /** One session's entry, its state by the same rules as the merged one (blocked issues belong to
- * the project, not to a session). @param {StatusSession} s @param {number} now @returns {SessionEntry} */
-function sessionEntry(s, now) {
+ * the project, not to a session). An open board question the session asked (askedCard) makes it
+ * waiting too, with the question as `waiting` when it has no card (#192).
+ * @param {StatusSession} s @param {number} now @param {Task[]} tasks @returns {SessionEntry} */
+function sessionEntry(s, now, tasks) {
   const card = newestCard(s);
-  const waiting = card ? pendingText(card.msg) : "";
-  const state = stateOf(!!card || !!textWaitLine(s), isStuck(s, now), isWorking(s));
+  const asked = askedCard(s.key, tasks);
+  const waiting = card ? pendingText(card.msg) : (asked?.title ?? "");
+  const state = stateOf(!!card || !!asked || !!textWaitLine(s), isStuck(s, now), isWorking(s));
   return {
     key: s.key,
     id: s.id ?? null,
@@ -172,18 +203,16 @@ export function statusPayload(
   blocked = [],
   live = { paused: false, externalRuns: 0 },
 ) {
-  const waiting = sessions.filter((s) => s.pending.size > 0);
   // What waits on the owner without a card: blocked issues first, else a text wait.
-  const ownerLine = blockedLineOf(blocked) || textWaitOf(sessions);
+  const blockedLine = blockedLineOf(blocked);
+  const ownerLine = blockedLine || textWaitOf(sessions);
   const working = sessions.some(isWorking);
   const stuckAt = sessions.flatMap((s) => (isStuck(s, now) ? [s.lastMessageAt ?? now] : []));
-  const state = stateOf(waiting.length > 0 || !!ownerLine, stuckAt.length > 0, working);
-  // The newest card of the most recently active waiting session.
-  const asker = mostRecent(waiting);
-  const card = newestCard(asker);
-  const recent = mostRecent(sessions);
-  const lastLine = card ? pendingText(card.msg) : ownerLine || (recent?.lastLine ?? "");
-  const activity = recent?.activity;
+  const { asker, card } = cardAsker(sessions);
+  const state = stateOf(!!card || !!ownerLine, stuckAt.length > 0, working);
+  const tasks = live.tasks ?? [];
+  const { lastLine, openKey } = rowPick(sessions, blockedLine, tasks);
+  const activity = mostRecent(sessions)?.activity;
   const { name, path, domain, port, pid } = env;
   return {
     name,
@@ -194,11 +223,12 @@ export function statusPayload(
     state,
     sessions: sessions.length,
     lastLine,
+    openKey,
     ...(activity ? { activity } : {}),
     at: new Date(now).toISOString(),
     ...(state === "stuck" ? { since: new Date(Math.min(...stuckAt)).toISOString() } : {}),
     ...(asker && card ? { waitingKey: waitingKeyOf(asker, card) } : {}),
-    sessionList: sessions.map((s) => sessionEntry(s, now)),
+    sessionList: sessions.map((s) => sessionEntry(s, now, tasks)),
     paused: live.paused,
     running: runningCount(sessions, live.externalRuns),
   };
@@ -221,11 +251,10 @@ export function statusEnv() {
 /** The live snapshot for the route; the board is read through the task store.
  * @param {number} [now] @returns {StatusPayload} */
 export function currentStatus(now = Date.now()) {
-  return statusPayload(
-    liveSessions(),
-    now,
-    statusEnv(),
-    features().tasks.blockedIssues(features().tasks.readTasks()),
-    { paused: features().tasks.isPaused(PROJECT_DIR), externalRuns: externalRunCount() },
-  );
+  const tasks = features().tasks.readTasks();
+  return statusPayload(liveSessions(), now, statusEnv(), features().tasks.blockedIssues(tasks), {
+    paused: features().tasks.isPaused(PROJECT_DIR),
+    externalRuns: externalRunCount(),
+    tasks,
+  });
 }

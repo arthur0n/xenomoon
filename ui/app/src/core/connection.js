@@ -2,10 +2,12 @@
 // Every parsed server message goes to store.dispatch, then to an optional onMessage hook. Host, page
 // query, WebSocket constructor and timer are injected; nothing connects until start(). On close it
 // retries with backoff to `?session=<key>&resume=<id>`, then gives up with the "ended — refresh"
-// status; after a `session_closed` it neither reconnects nor sends anything (#156).
+// status; after a `session_closed` it neither reconnects nor sends anything (#156). Every connect
+// sends `tab=<page id>`, and `takeover=1` until the session message came (#192).
 // Each connection's first server message is `hello {buildId, boot}` (#132): until it is checked the
 // outbox stays held, so nothing queued reaches a server that runs other code than this page. A
-// differing build id (both strings) reloads the page once per server id (sessionStorage guard).
+// differing build id (both strings) reloads the page once per server id (sessionStorage guard),
+// and only once ?session=<key> is in the address, so the reload comes back to its session (#192).
 // A card `reply` stays in the outbox until its `reply_result` arrives: each new connection sends it
 // again after its hello is checked (the server's receipt answers a repeat with the first result and
 // applies nothing twice), and it is never restamped, so a reply from an older boot gets "restarted".
@@ -62,7 +64,14 @@ function browserSession() {
  * @property {string | null} [buildId] - this page's build id; default `__XENOMOON_BUILD_ID__`
  * @property {() => void} [reload] - default `location.reload()`
  * @property {Pick<Storage, "getItem" | "setItem"> | null} [storage] - default sessionStorage
+ * @property {string} [tabId] - this page load's id, sent as `tab`; default a new random id
+ * @property {() => string} [address] - the page's current query; default `location.search`
  */
+
+/** A new page id, once per page load (#192). @returns {string} */
+const newTabId = () =>
+  globalThis.crypto?.randomUUID?.() ??
+  `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
 /** A card reply, held until its reply_result. @param {object} msg
  * @returns {msg is { type: "reply", id: unknown }} */
@@ -107,6 +116,10 @@ export function makeConnection(deps) {
   const pageQuery = new URLSearchParams(deps.search ?? "");
   const resumeId = pageQuery.get("resume");
   const pageKey = pageQuery.get("session");
+  const tabId = deps.tabId ?? newTabId();
+  const address = deps.address ?? (() => globalThis.location?.search ?? "");
+  let gotSession = false; // the session message came: later reconnects ask no takeover (#192)
+  let reloadWanted = false; // a reload waits until ?session=<key> is in the address (#192)
   /** @type {SocketLike | null} */
   let ws = null;
   let closedForGood = false; // a `session_closed` came: no reconnect, nothing more is sent (#156)
@@ -125,9 +138,14 @@ export function makeConnection(deps) {
     const params = [
       ["session", key ?? pageKey],
       ["resume", id ?? resumeId],
+      ["tab", tabId],
+      ["takeover", gotSession ? null : "1"],
     ].flatMap(([name, value]) => (value ? [`${name}=${encodeURIComponent(value)}`] : []));
-    return `ws://${host}/${params.length ? `?${params.join("&")}` : ""}`;
+    return `ws://${host}/?${params.join("&")}`;
   };
+
+  /** True when the address holds a session key, so a reload comes back to the same session. */
+  const keyed = () => Boolean(new URLSearchParams(address()).get("session"));
 
   const flush = () => {
     const sock = ws;
@@ -146,6 +164,10 @@ export function makeConnection(deps) {
 
   const reloadOnce = () => {
     if (reloaded || closedForGood) return; // a reload after session_closed could bring the session back
+    if (!keyed()) {
+      reloadWanted = true; // receive reloads once the session message wrote the key
+      return;
+    }
     reloaded = true;
     reload();
   };
@@ -194,11 +216,13 @@ export function makeConnection(deps) {
       boot = msg.boot;
       helloChecked = true;
     }
+    if (msg.type === "session") gotSession = true;
     if (msg.type === "session_closed") closedForGood = true;
     if (msg.type === "reply_result") acknowledge(msg.id);
     if (reloadPending && !outbox.some((e) => isReply(e.msg))) reloadOnce();
     store.dispatch(msg);
-    onMessage?.(msg);
+    onMessage?.(msg); // the tab binding writes ?session=<key> into the address here
+    if (reloadWanted) reloadOnce();
     flush();
   };
 

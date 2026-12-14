@@ -2,7 +2,14 @@
 // sessionList, and the target of a new session. Plain data in, plain data out.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isSessionKey, newSessionTarget, sessionsOf } from "./hub-sessions.js";
+import {
+  isSessionKey,
+  newSessionTarget,
+  rowOpenTarget,
+  sessionTabName,
+  sessionsOf,
+} from "./hub-sessions.js";
+import { tabNameOf } from "./hub-rows.js";
 
 /** @typedef {import("./hub-rows.js").HubViewRow} HubViewRow */
 
@@ -29,7 +36,7 @@ void test("sessionsOf: one item per valid entry, in order, with address and tab 
       label: "idle",
       text: "done",
       address: "http://127.0.0.1:4100/?session=k-1",
-      tabName: "xenomoon-a1-4100-k-1",
+      tabName: "xenomoon-session-k-1",
     },
     {
       key: "k2",
@@ -37,7 +44,7 @@ void test("sessionsOf: one item per valid entry, in order, with address and tab 
       label: "stuck",
       text: "hung",
       address: "http://127.0.0.1:4100/?session=k2",
-      tabName: "xenomoon-a1-4100-k2",
+      tabName: "xenomoon-session-k2",
     },
   ]);
 });
@@ -147,7 +154,7 @@ void test("sessionsOf: a key that fails isSessionKey is dropped; a valid key is 
   );
   assert.deepEqual(
     items.map((s) => [s.key, s.tabName]),
-    [["ok_-9Z", "xenomoon-a1-4100-ok_-9Z"]],
+    [["ok_-9Z", "xenomoon-session-ok_-9Z"]],
   );
 });
 
@@ -186,11 +193,43 @@ void test("sessionsOf: a working entry on a row whose status.path is a number do
   assert.equal(items[0]?.text, "Edit file.js");
 });
 
+void test("sessionTabName: one name per session key, the same name sessionsOf gives the item", () => {
+  assert.equal(sessionTabName("k-1"), "xenomoon-session-k-1");
+  assert.notEqual(sessionTabName("k1"), sessionTabName("k2"));
+  const row = onRow([{ key: "k1", state: "idle" }]);
+  assert.equal(sessionsOf(row)[0]?.tabName, sessionTabName("k1"));
+});
+
 void test("a session tab name never equals a new-session name, also for the key new-<token>", () => {
   const row = onRow([{ key: "new-t1", state: "idle" }]);
   const tab = sessionsOf(row)[0]?.tabName;
   const fresh = newSessionTarget(row, "t1")?.name;
-  assert.equal(tab, "xenomoon-a1-4100-new-t1");
+  assert.equal(tab, "xenomoon-session-new-t1");
   assert.equal(fresh, "xenomoon-new-a1-4100-t1");
   assert.notEqual(tab, fresh);
+});
+
+void test("rowOpenTarget: with openKey, that session's page in the tab session Open uses (#192)", () => {
+  const row = onRow([{ key: "k1" }, { key: "k2" }]);
+  /** @type {Record<string, unknown>} */ (row.status)["openKey"] = "k1";
+  const item = sessionsOf(row)[0];
+  assert.deepEqual(rowOpenTarget(row), { address: item?.address, name: item?.tabName });
+  assert.deepEqual(rowOpenTarget(row), {
+    address: "http://127.0.0.1:4100/?session=k1",
+    name: sessionTabName("k1"),
+  });
+});
+
+void test("rowOpenTarget: without openKey (older server) the newest live session of the list (#192)", () => {
+  assert.deepEqual(rowOpenTarget(onRow([{ key: "k1" }, { key: "k2" }])), {
+    address: "http://127.0.0.1:4100/?session=k2",
+    name: sessionTabName("k2"),
+  });
+});
+
+void test("rowOpenTarget: no live session starts one on the bare page in the row's tab; no address is null (#192)", () => {
+  const row = onRow([]);
+  /** @type {Record<string, unknown>} */ (row.status)["openKey"] = null;
+  assert.deepEqual(rowOpenTarget(row), { address: "http://127.0.0.1:4100/", name: tabNameOf(row) });
+  assert.equal(rowOpenTarget(onRow([{ key: "k1" }], { state: "off" })), null);
 });

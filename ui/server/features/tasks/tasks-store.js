@@ -3,9 +3,10 @@
 // (resume). Pure disk module: no per-connection state, re-read/written on each
 // mutation. The MCP `tasks` tool (task-tool.js) and the user's `task_update`
 // messages (session.js) both funnel through applyOp.
-import { existsSync, readFileSync, renameSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { parseJSON } from "../../../lib/json.js";
+import { writeAtomic } from "../../../lib/install-config.js";
 import { projectTasksFile } from "../../../lib/project-paths.js";
 import { ownerBoardDir } from "../../../lib/workspace.js";
 import { PROJECT_DIR } from "../../core/config.js";
@@ -71,15 +72,33 @@ const legacyPath = () => {
   return own === tasksPath() ? null : own;
 };
 
+/** The task list of one board file: an absent file is an empty list, a file that is there but
+ * cannot be read or is not a JSON array is null (unreadable, #192).
+ * @param {string} file @returns {Task[] | null} */
+function readBoardChecked(file) {
+  let text;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (err) {
+    return /** @type {NodeJS.ErrnoException} */ (err).code === "ENOENT" ? [] : null;
+  }
+  try {
+    const parsed = parseJSON(text);
+    return Array.isArray(parsed) ? /** @type {Task[]} */ (parsed) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The task list of one board file; an absent or corrupt file is an empty list.
  * @param {string} file @returns {Task[]} */
-function readBoard(file) {
-  try {
-    const parsed = parseJSON(readFileSync(file, "utf8"));
-    return Array.isArray(parsed) ? /** @type {Task[]} */ (parsed) : [];
-  } catch {
-    return [];
-  }
+const readBoard = (file) => readBoardChecked(file) ?? [];
+
+/** The owner board plus the tasks of the legacy board whose ids it lacks.
+ * @param {Task[]} list @param {Task[]} legacy @returns {Task[]} */
+function mergeBoards(list, legacy) {
+  const ids = new Set(list.map((t) => t.id));
+  return [...list, ...legacy.filter((t) => !ids.has(t.id))];
 }
 
 /** Wipe `.xenomoon/handoffs/` — the transient builder→orchestrator report files. Called
@@ -97,16 +116,33 @@ export function reapHandoffs() {
 export function readTasks() {
   const list = readBoard(tasksPath());
   const legacy = legacyPath();
-  if (!legacy) return list;
-  const ids = new Set(list.map((t) => t.id));
-  return [...list, ...readBoard(legacy).filter((t) => !ids.has(t.id))];
+  return legacy ? mergeBoards(list, readBoard(legacy)) : list;
 }
 
-/** Write the owner board; a legacy child board, now merged into it, is renamed aside
- * (`tasks.json.merged`, kept on disk, never read again). @param {Task[]} list */
+/** True when every entry of a board is a plain object (a null or a number entry would throw on `t.id`).
+ * @param {unknown[]} list */
+const allObjects = (list) =>
+  list.every((t) => typeof t === "object" && t !== null && !Array.isArray(t));
+
+/** readTasks that tells an unreadable board apart from an empty one (#192): `{ ok: false }` when
+ * the owner board or the legacy board is there but cannot be read, or holds an entry that is not an
+ * object; an absent file is empty.
+ * @returns {{ ok: true, tasks: Task[] } | { ok: false }} */
+export function readTasksChecked() {
+  const list = readBoardChecked(tasksPath());
+  const legacy = legacyPath();
+  const old = legacy ? readBoardChecked(legacy) : [];
+  if (!list || !old || !allObjects(list) || !allObjects(old)) return { ok: false };
+  return { ok: true, tasks: mergeBoards(list, old) };
+}
+
+/** Write the owner board in one rename (writeAtomic: a reader sees the old or the new board, never
+ * a torn one, #192); a legacy child board, now merged into it, is renamed aside
+ * (`tasks.json.merged`, kept on disk, never read again). Throws when the write fails. @param {Task[]} list */
 export function writeTasks(list) {
   mkdirSync(path.dirname(tasksPath()), { recursive: true });
-  writeFileSync(tasksPath(), JSON.stringify(list, null, 2) + "\n");
+  const written = writeAtomic(tasksPath(), JSON.stringify(list, null, 2) + "\n");
+  if ("error" in written) throw new Error(written.error);
   const legacy = legacyPath();
   if (legacy && existsSync(legacy)) renameSync(legacy, `${legacy}.merged`);
 }

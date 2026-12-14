@@ -88,10 +88,59 @@ test("evaluateGrace: detached+idle arms the reaper; attached or busy cancels it"
   evaluateGrace(ls); // attached → no timer either
   assert.equal(ls.graceTimer, null);
   ls.conn.socket = null;
-  evaluateGrace(ls);
+  evaluateGrace(ls, () => false); // nothing holds it open (#192)
   t.mock.timers.tick(75_000); // idle grace expires → teardown fires
   assert.equal(ls.done, true);
   assert.equal(ls.abort.signal.aborted, true);
+});
+
+test("evaluateGrace: a held session is not ended at the grace end, it waits again (#192)", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { ls } = makeLs();
+  let held = true;
+  evaluateGrace(ls, () => held);
+  t.mock.timers.tick(75_000);
+  assert.equal(ls.done, false, "held: not ended");
+  assert.notEqual(ls.graceTimer, null, "held: the timer waits again");
+  t.mock.timers.tick(75_000 * 3);
+  assert.equal(ls.done, false, "still held after several graces");
+  held = false;
+  t.mock.timers.tick(75_000);
+  assert.equal(ls.done, true, "no longer held: ended at the next grace end");
+  assert.equal(ls.graceTimer, null);
+});
+
+test("evaluateGrace: a hold check that throws counts as held and does not throw out of the timer (#192)", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { ls } = makeLs();
+  evaluateGrace(ls, () => {
+    throw new TypeError("board entry is null");
+  });
+  assert.doesNotThrow(() => {
+    t.mock.timers.tick(75_000);
+  });
+  assert.equal(ls.done, false, "unreadable = held");
+  assert.notEqual(ls.graceTimer, null, "the timer waits again");
+});
+
+test("evaluateGrace: by default the hold reads the session and the board through the tasks feature", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { useFeatures } = await import("./feature-port.js");
+  /** @type {import("./feature-port.js").BoardRead} */
+  let board = { ok: true, tasks: [] };
+  useFeatures(/** @type {never} */ ({ tasks: { readTasksChecked: () => board } }));
+  const asked = makeLs();
+  asked.ls.key = "k-asker";
+  board = { ok: false };
+  evaluateGrace(asked.ls);
+  t.mock.timers.tick(75_000);
+  assert.equal(asked.ls.done, false, "an unreadable board holds");
+  board = { ok: true, tasks: [/** @type {never} */ ({ id: "q", kind: "question", status: "pending", askedBy: "k-asker" })] }; // prettier-ignore
+  t.mock.timers.tick(75_000);
+  assert.equal(asked.ls.done, false, "its open board question holds");
+  board = { ok: true, tasks: [] };
+  t.mock.timers.tick(75_000);
+  assert.equal(asked.ls.done, true, "nothing holds: ended");
 });
 
 test("teardown: settles pending, aborts, idempotent", () => {

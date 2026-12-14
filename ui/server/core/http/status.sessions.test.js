@@ -9,7 +9,7 @@ const { statusPayload, STUCK_AFTER_MS } = await import("./status.js");
 const ENV = { name: "demo", path: "/p/demo", domain: "webapp", port: 3117, pid: 42 };
 const NOW = Date.UTC(2026, 10, 9, 12, 0, 0);
 
-/** @param {Partial<{ key: string, id: string | null, pending: [number, unknown][], busy: boolean, lastLine: string, activity: string, runningAgents: number, textWait: string, lastMessageAt: number }>} [o]
+/** @param {Partial<{ key: string, id: string | null, pending: [number, unknown][], busy: boolean, lastLine: string, activity: string, runningAgents: number, textWait: string, lastMessageAt: number, seq: number }>} [o]
  * @returns {StatusSession} */
 function fake(o = {}) {
   return /** @type {StatusSession} */ (
@@ -21,7 +21,7 @@ function fake(o = {}) {
       lastLine: o.lastLine ?? "",
       activity: o.activity ?? "",
       runningAgents: o.runningAgents ?? 0,
-      activitySeq: 0,
+      activitySeq: o.seq ?? 0,
       textWait: { sent: true, line: o.textWait ?? "" },
       ...(o.lastMessageAt === undefined ? {} : { lastMessageAt: o.lastMessageAt }),
     })
@@ -105,6 +105,43 @@ test("sessionList: the board's blocked issues change no entry, only the merged s
   assert.equal(blocked.state, "waiting");
 });
 
+test("sessionList: every live session is listed, also an idle one with no id, no page and no card (#192)", () => {
+  const out = list([fake({ key: "idle" }), fake({ key: "held", textWait: "Go on?" }), fake({ key: "busy", busy: true })]); // prettier-ignore
+  assert.deepEqual(
+    out.map((e) => e.key),
+    ["idle", "held", "busy"],
+  );
+});
+
+test("sessionList: a session that asked an open board question is waiting with its text; others are not (#192)", () => {
+  const q = { id: "q1", title: "Which colour?", owner: "user", status: "pending", kind: "question", askedBy: "asker" }; // prettier-ignore
+  const done = { ...q, id: "q2", title: "Old", status: "done", askedBy: "other" };
+  const tasks = /** @type {import("../../../lib/types.js").Task[]} */ ([q, done]);
+  const p = statusPayload([fake({ key: "asker" }), fake({ key: "other" })], NOW, ENV, [], {
+    paused: false,
+    externalRuns: 0,
+    tasks,
+  });
+  assert.deepEqual(p.sessionList?.[0], {
+    key: "asker",
+    id: null,
+    state: "waiting",
+    lastLine: "",
+    waiting: "Which colour?",
+  });
+  assert.equal(p.sessionList?.[1]?.state, "idle");
+});
+
+test("sessionList: a card's text beats the board question's as `waiting` (#192)", () => {
+  const q = { id: "q1", title: "Board one", owner: "user", status: "pending", kind: "question", askedBy: "a" }; // prettier-ignore
+  const p = statusPayload([fake({ key: "a", pending: [[1, card("Card one")]] })], NOW, ENV, [], {
+    paused: false,
+    externalRuns: 0,
+    tasks: /** @type {import("../../../lib/types.js").Task[]} */ ([q]),
+  });
+  assert.equal(p.sessionList?.[0]?.waiting, "Card one");
+});
+
 test("sessionList: the merged fields are what they were without the list", () => {
   const ask = card("Which db?");
   const p = statusPayload(
@@ -112,7 +149,8 @@ test("sessionList: the merged fields are what they were without the list", () =>
     NOW,
     ENV,
   );
-  const { sessionList: _list, paused: _paused, running: _running, ...merged } = p; // #168 fields
+  // #168 fields, and #192's openKey
+  const { sessionList: _list, paused: _paused, running: _running, openKey: _key, ...merged } = p;
   assert.equal(merged.state, "waiting");
   assert.equal(merged.sessions, 2);
   assert.equal(merged.lastLine, "Which db?");
@@ -128,4 +166,68 @@ test("sessionList: the merged fields are what they were without the list", () =>
     "state",
     "waitingKey",
   ]);
+});
+
+/** A board question asked by the session `by`. @param {string} by */
+const boardQ = (by) =>
+  /** @type {import("../../../lib/types.js").Task[]} */ ([
+    {
+      id: "q1",
+      title: "Board one",
+      owner: "user",
+      status: "pending",
+      kind: "question",
+      askedBy: by,
+    },
+  ]);
+
+/** lastLine and openKey of the payload. @param {StatusSession[]} sessions @param {string[]} [blocked]
+ * @param {import("../../../lib/types.js").Task[]} [tasks] */
+const pick = (sessions, blocked = [], tasks = []) => {
+  const p = statusPayload(sessions, NOW, ENV, blocked, { paused: false, externalRuns: 0, tasks });
+  return [p.lastLine, p.openKey];
+};
+
+test("openKey: a card asker gives the row text and openKey, before blocked, text wait and board (#192)", () => {
+  const sessions = [
+    fake({ key: "wait", textWait: "Go on?", seq: 1 }),
+    fake({ key: "card", pending: [[1, card("Which db?")]], busy: true, seq: 2 }),
+    fake({ key: "new", lastLine: "newest", seq: 9 }),
+  ];
+  assert.deepEqual(pick(sessions, ["7"], boardQ("wait")), ["Which db?", "card"]);
+});
+
+test("openKey: a blocked line goes to the newest live session, before a text wait (#192)", () => {
+  const sessions = [
+    fake({ key: "wait", textWait: "Go on?", seq: 1 }),
+    fake({ key: "new", seq: 9 }),
+  ];
+  assert.deepEqual(pick(sessions, ["7"]), ["blocked: #7", "new"]);
+});
+
+test("openKey: a text wait goes to its own session, before a board asker (#192)", () => {
+  const sessions = [
+    fake({ key: "asker", seq: 1 }),
+    fake({ key: "wait", textWait: "Go on?", seq: 2 }),
+    fake({ key: "new", lastLine: "newest", seq: 9 }),
+  ];
+  assert.deepEqual(pick(sessions, [], boardQ("asker")), ["Go on?", "wait"]);
+});
+
+test("openKey: a board asker gives its question and its key (#192)", () => {
+  const sessions = [
+    fake({ key: "asker", seq: 1 }),
+    fake({ key: "new", lastLine: "newest", seq: 9 }),
+  ];
+  assert.deepEqual(pick(sessions, [], boardQ("asker")), ["Board one", "asker"]);
+});
+
+test("openKey: else the newest live session's last line and key; null with no live session (#192)", () => {
+  const sessions = [
+    fake({ key: "old", lastLine: "old", seq: 1 }),
+    fake({ key: "new", lastLine: "newest", seq: 9 }),
+  ];
+  assert.deepEqual(pick(sessions), ["newest", "new"]);
+  assert.deepEqual(pick([]), ["", null]);
+  assert.deepEqual(pick([], ["7"]), ["blocked: #7", null]);
 });

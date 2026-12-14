@@ -41,6 +41,7 @@ test("payload has exactly the documented keys", () => {
     "domain",
     "lastLine",
     "name",
+    "openKey",
     "path",
     "paused",
     "pid",

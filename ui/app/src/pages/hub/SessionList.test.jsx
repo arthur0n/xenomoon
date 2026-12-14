@@ -125,7 +125,7 @@ void test("pressing a session's Open opens that session's tab name and address",
   const { container } = mount(view(rowOf()));
   act(() => btn(container, "session-open:s1")?.click());
   assert.deepEqual(runs, [["a1", "session-open"]]);
-  assert.deepEqual(names, ["xenomoon-a1-4100-s1"]);
+  assert.deepEqual(names, ["xenomoon-session-s1"]);
   assert.deepEqual(replaced, ["http://127.0.0.1:4100/?session=s1"]);
 });
 

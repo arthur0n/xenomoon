@@ -41,6 +41,7 @@ function harness() {
     buildId: "page-1",
     reload: () => reloads.push([...(sockets.at(-1)?.sent ?? [])]),
     storage: { getItem: (k) => kv.get(k) ?? null, setItem: (k, v) => void kv.set(k, v) },
+    address: () => "?session=k", // the page's address already holds its key (#192)
   });
   const last = () => /** @type {FakeSocket} */ (sockets.at(-1));
   /** @param {object} msg */

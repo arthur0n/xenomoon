@@ -100,3 +100,25 @@ void test("a paused row shows its pausing or idle label", () => {
   const c = mountRow(rowOf({ state: "working", paused: true, running: 3 }), { ok: true });
   assert.equal(c.querySelector(".row-state")?.textContent, "pausing: 3 agents still running");
 });
+
+void test("row Open and session Open of the row's session open one tab name (#192)", async (t) => {
+  /** @type {string[]} */
+  const names = [];
+  const tab = { location: { href: "about:blank", replace: () => {} }, focus: () => {} };
+  t.mock.method(window, "open", (/** @type {string} */ _url, /** @type {string} */ name) => {
+    names.push(name);
+    return tab;
+  });
+  const sessionList = [
+    { key: "s1", state: "waiting", lastLine: "x" },
+    { key: "s2", state: "idle", lastLine: "y" },
+  ];
+  const c = mountRow(rowOf({ state: "waiting", openKey: "s1", sessionList }), { ok: true });
+  for (const control of ["open", "session-open:s1"]) {
+    await act(async () => {
+      btn(c, control)?.click();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+  }
+  assert.deepEqual(names, ["xenomoon-session-s1", "xenomoon-session-s1"]);
+});

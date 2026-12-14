@@ -16,7 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseJSON } from "../../lib/json.js";
+import { knownProjectTerms } from "./known-projects.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(here, "..", "..", "..");
@@ -77,17 +77,12 @@ function hook(repo, name, flag) {
   git(repo, ["config", "core.hooksPath", ".hooks"]);
 }
 
-/** Whether this checkout is bound to a project (its name would make the term list non-empty). */
-const bound = (() => {
-  try {
-    const f = path.join(ROOT, ".xenomoon.json");
-    if (!existsSync(f)) return false;
-    const cfg = /** @type {{ projectDir?: unknown }} */ (parseJSON(readFileSync(f, "utf8")));
-    return Boolean(cfg.projectDir);
-  } catch {
-    return false;
-  }
-})();
+/** This checkout's own project terms, read the way the script reads them (an install folder has some). */
+const own = knownProjectTerms({ installs: { [ROOT]: null } });
+/** Whether this checkout knows projects (they make the term list non-empty). */
+const bound = own.length > 0;
+/** How many terms the script counts: this checkout's own plus a fixture's. @param {string[]} fixture */
+const termCount = (fixture) => new Set([...own, ...fixture]).size;
 
 test("1c: a staged file holding a denylisted term blocks the commit", () => {
   const repo = freshRepo();
@@ -309,7 +304,12 @@ test("99: a distinctive projects-map key is a term in tree mode; generic keys ar
   git(repo, ["add", "-A"]);
   const clean = check(["--repo", repo], env);
   assert.equal(clean.status, 0, `generic keys never accuse: ${clean.out}`);
-  assert.match(clean.out, /none of 5 known/, "zebrafish and the 4 folders, no generic key");
+  const five = ["zebrafish", "folder-one", "folder-two", "folder-three", "folder-four"];
+  assert.match(
+    clean.out,
+    new RegExp(`none of ${termCount(five)} known`),
+    "zebrafish and the 4 folders (plus this checkout's own), no generic key",
+  );
   writeFileSync(file, "// the zebrafish roadmap\n");
   git(repo, ["add", "-A"]);
   const leak = check(["--repo", repo], env);
@@ -329,7 +329,11 @@ test("99: --text passes clean text, and text holding only a generic alias", () =
   const env = registryWith({ app: { dir: "/ws/zebrafish-shop" } });
   const r = check(["--text"], env, "deploy the app and build\n");
   assert.equal(r.status, 0, r.out);
-  assert.match(r.out, /none of 1 known/, "the alias is dropped, the folder name is the one term");
+  assert.match(
+    r.out,
+    new RegExp(`none of ${termCount(["zebrafish-shop"])} known`),
+    "the alias is dropped, the folder name is the one fixture term",
+  );
   assert.equal(check(["--text"], env, "for zebrafish-shop\n").status, 1, "the folder still bites");
 });
 

@@ -184,6 +184,20 @@ test("creating a branch asks under push-to-main and passes under a pull-request 
   assert.deepEqual(classifyConsequential("git switch -c x", askBranches, "main").kinds, []);
 });
 
+// #194: a listing chain and the issuekit worktree verb ask nothing under push-to-main.
+test("a git branch listing chain and issuekit worktree ask nothing under push-to-main", () => {
+  assert.ok(writeWaysOfWorking(project, { way: "push-to-main", main: "main", goLive: "none" }));
+  for (const cmd of [
+    "rtk git diff ui/lib/x.js | head -30; rtk git branch -vv | head -3",
+    "issuekit worktree 194",
+  ]) {
+    const r = classifyConsequential(cmd, askBranches, "main");
+    assert.deepEqual(r.kinds, [], cmd);
+    assert.deepEqual(r.questions, [], cmd);
+    assert.deepEqual(r.denials, [], cmd);
+  }
+});
+
 // A hand-typed `git worktree add` is refused for every agent and never reaches the branch ask.
 test("a typed git worktree add is denied for main and a sub-agent with no branch-create ask; list and issuekit pass", () => {
   for (const agent of ["main", "developer"]) {

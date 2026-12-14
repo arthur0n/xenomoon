@@ -24,6 +24,7 @@
  */
 import { readShell, scopeOf, stripRunWords } from "./shell-read.js";
 import { gitReadings } from "./consequential.worktree.js";
+import { branchWordsCreate } from "./consequential.branch.js";
 
 /** @typedef {import("./shell-read.js").Seg} Seg */
 
@@ -899,12 +900,7 @@ function createsBranch(a) {
   if (sub === "switch" && /^(?:-[cC]|--create)/.test(first)) return true;
   if ((sub === "checkout" || sub === "switch") && rest.some((x) => x === "-t" || x === "--track"))
     return true;
-  if (sub === "branch")
-    return (
-      a.length > 1 &&
-      first !== "" &&
-      !/^(?:-[dDmMar]|--(?:list|delete|move|show-current|all|remotes))/.test(first)
-    );
+  if (sub === "branch") return branchWordsCreate(a.slice(1));
   return sub === "worktree" && first === "add" && worktreeAddCreates(more);
 }
 

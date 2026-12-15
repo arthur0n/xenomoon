@@ -2,7 +2,22 @@
 // installs exist — that is cli/hermes-identity.test.js.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { profileFor, freeGatewayPort, portFromUrl, hermesHome } from "./hermes-profile.js";
+import {
+  profileFor,
+  freeGatewayPort,
+  portFromUrl,
+  hermesHome,
+  hermesLoginCommand,
+} from "./hermes-profile.js";
+
+test("the login command is `hermes portal login` under the profile's HERMES_HOME", () => {
+  assert.equal(
+    hermesLoginCommand("webapp-alpha"),
+    `HERMES_HOME="${hermesHome("webapp-alpha")}" hermes portal login`,
+  );
+  // The legacy shared home needs no prefix.
+  assert.equal(hermesLoginCommand("default"), "hermes portal login");
+});
 
 test("the profile carries the project, not just the domain", () => {
   // Two projects of one domain used to share a profile — one SOUL, one memory, one skills

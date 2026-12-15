@@ -25,7 +25,8 @@ npm run hermes:setup
 ```
 
 Or click **⚙ Settings → Hermes → Set up Hermes**, which runs this same command for you (then
-restart the session to activate; you still finish the one-time Nous Portal auth with `hermes portal`).
+restart the session to activate; you still finish the one-time Nous Portal login in a terminal with
+`hermes portal login` under the profile's `HERMES_HOME` — the card's **Show login command** gives the exact line).
 
 This installs Hermes if it's missing, turns the local API server on in `~/.hermes/.env`
 (generating the `API_SERVER_KEY` for you), **sets the provider and restricts the toolset
@@ -58,8 +59,8 @@ Defaults: **Nous via Portal**, toolset `web, memory, skills` — research plus H
 brain** (`memory` + `skills` self-improvement), and **no machine access** (no
 `terminal`/`file`/`code_execution`/`browser`; see "Restrict the toolset" and "Self-improvement"
 below for why that one line is the whole guardrail). Two things it leaves to you: the Nous Portal
-sign-in (a browser OAuth — run `hermes portal open` with the profile prefix below, _not_ the
-wizard) and leaving `hermes gateway` running.
+login (run `hermes portal login` with the profile prefix below, _not_ the wizard) and leaving
+`hermes gateway` running.
 
 ## Per-domain profiles (each domain gets its own brain)
 
@@ -75,16 +76,18 @@ the memory budget, so setup uses a **native Hermes profile per DOMAIN**
 - **Default gateway ports are per-domain** so two profiles never share one gateway (the
   starter reuses any answering gateway): `webapp 8643 · expo 8644 · app 8645` (default
   profile keeps 8642). `--port` overrides.
-- **One-time Portal sign-in PER profile.** Manual terminal commands need the profile's env
-  prefix, e.g. `HERMES_HOME="$HOME/.hermes/profiles/webapp" hermes portal open` — setup
-  prints the exact commands. The UI's "Sign in (browser)" button targets the profile
-  automatically.
+- **One-time Portal login PER profile.** Manual terminal commands need the profile's env
+  prefix, e.g. `HERMES_HOME="$HOME/.hermes/profiles/webapp" hermes portal login` — setup
+  prints the exact command. The card's **Show login command** button shows that profile's
+  login state (logged in, logged out or unknown) and the exact command; it runs nothing and
+  opens no browser. `hermes auth status nous` (with the same prefix) shows the state in a terminal.
 - Skills/memory compound **within the domain** (every webapp project shares the webapp
   brain), never across domains.
 
 > **Got stuck in `hermes setup` (or `--portal`) before?** Hit **Ctrl+C**. You never need that
-> wizard — the script sets every value non-interactively. For Portal auth use `hermes portal`,
-> and to pick an exact model use `hermes model`. See "Choosing model & tools" below.
+> wizard — the script sets every value non-interactively. For the Portal login use
+> `hermes portal login` (with the profile prefix), and to pick an exact model use `hermes model`.
+> See "Choosing model & tools" below.
 
 Prefer to do it by hand, or it didn't work? The manual steps are below.
 
@@ -96,7 +99,7 @@ curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash
 # reload your shell
 
 # Pick a model + provider (see "Choosing model & tools" below). For Nous models:
-hermes portal open           # one-time Portal sign-in (NOT `hermes setup` — that's the wizard)
+hermes portal login          # one-time Portal login (NOT `hermes setup` — that's the wizard)
 
 # Turn the local API server on — add to ~/.hermes/.env :
 #   API_SERVER_ENABLED=true
@@ -125,10 +128,10 @@ hermes config set model.provider nous     # or: anthropic | openrouter | openai 
 hermes config set model.default <model-id>
 ```
 
-Nous (Portal) models need a one-time browser sign-in — use the dedicated auth command, **not**
-the wizard: `hermes portal open` (then `hermes portal status` to confirm). Pick the exact model
-with `hermes model` (it only lists models for a provider you're already authed to — that's why
-nothing showed before sign-in). Other providers just need their key (`hermes auth add`).
+Nous (Portal) models need a one-time login — use the dedicated command, **not** the wizard:
+`hermes portal login` (then `hermes auth status nous` to confirm: `nous: logged in`). Pick the
+exact model with `hermes model` (it only lists models for a provider you're already logged in
+to — that's why nothing showed before the login). Other providers just need their key (`hermes auth add`).
 
 **Restrict the toolset.** ⚠️ Critical: the API server runs as its **own platform, `api_server`**,
 and per the gateway's `/v1/capabilities`, **its tools execute on _your machine_** (`tool_execution:
@@ -301,7 +304,7 @@ tokens make every copy a delayed `invalid_grant`; the shared store is the sancti
 - **UI dispatches fail with "No access token found" but the terminal works** → the profile auth
   brick — see "Vendored hermes-agent fix" above. If the ⚠ says the patch is missing, re-apply it;
   if the profile is already bricked, the patched code self-heals it on the next dispatch (after a
-  fresh `hermes portal` login has populated the shared store).
+  fresh `hermes portal login` has populated the shared store).
 - **"server key was rejected"** → the Xenomoon "Server key" ≠ the `API_SERVER_KEY` in `~/.hermes/.env`.
 - **Hive says "Hermes is off or not configured"** → enable it in ⚙ Settings (or `npm run bind-project-path -- --hermes`).
 - **Research has no citations / URLs look invented** → the `web` toolset has **no backend behind

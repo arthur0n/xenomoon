@@ -26,7 +26,7 @@
 // This script NEVER launches an interactive Hermes command (`hermes setup`, `hermes
 // model`, `hermes tools`) — those are the wizards that trap you and won't let you
 // uncheck tools. Nous Portal auth (a browser OAuth) is the one thing you run yourself;
-// the script just tells you the non-wizard command for it (`hermes portal`).
+// the script just tells you the command for it (`hermes portal login`, hermesLoginCommand).
 //
 // Usage: npm run hermes:setup                          guided (only prompt: install y/N)
 //        npm run hermes:setup -- --yes                 assume yes (auto-install)
@@ -55,7 +55,14 @@ import {
   DOMAIN,
   FRAMEWORK_DIR,
 } from "../../core/config.js";
-import { hermesHome, hermesEnv, hermesEnvPrefix, ensureProfile } from "./hermes-profile.js";
+import {
+  hermesHome,
+  hermesEnv,
+  hermesEnvPrefix,
+  hermesLoginCommand,
+  ensureProfile,
+} from "./hermes-profile.js";
+import { scalarUnder } from "./hermes-login.js";
 import { resolveInstallIdentity } from "../../cli/hermes-identity.js";
 import { ensureWebBackend } from "./hermes-web-backend.js";
 
@@ -188,23 +195,6 @@ function removeNested(lines, parent, child) {
   while (end < lines.length && /^ {2}- /.test(lines[end] ?? "")) end++;
   lines.splice(c, end - c);
   return true;
-}
-
-/** Scalar value of `  child:` under top-level `parent:`, or "(unset)".
- * @param {string[]} lines @param {string} parent @param {string} child @returns {string} */
-function scalarUnder(lines, parent, child) {
-  const p = lines.findIndex((l) => l === `${parent}:`);
-  if (p === -1) return "(unset)";
-  const prefix = `  ${child}:`;
-  for (let i = p + 1; i < lines.length; i++) {
-    const line = lines[i] ?? "";
-    if (/^[a-zA-Z]/.test(line)) break; // left the parent block
-    if (line.startsWith(prefix)) {
-      const v = line.slice(prefix.length).trim();
-      return v.length ? v : "(empty)";
-    }
-  }
-  return "(unset)";
 }
 
 /** First value of KEY=... in a .env text, or null. @param {string} text @param {string} key @returns {string | null} */
@@ -491,14 +481,9 @@ function ensureSoul() {
  * interactive Hermes command — `hermes setup`/`model`/`tools` are exactly what trap you. */
 function printAuthGuidance() {
   if (USE_PORTAL) {
-    console.log(
-      "\nNous models need a one-time Portal sign-in (browser OAuth) — do it WITHOUT the wizard:",
-    );
-    console.log(`  ${ENV_PREFIX}hermes portal status     # are you already authed?`);
-    console.log(
-      `  ${ENV_PREFIX}hermes portal open       # opens the Portal page to sign in / subscribe`,
-    );
-    console.log(`  ${ENV_PREFIX}hermes model             # (optional) pick the exact Nous model`);
+    console.log("\nNous models need a one-time Nous Portal login — run it in a terminal:");
+    console.log(`  ${ENV_PREFIX}hermes auth status nous  # logged in or logged out?`);
+    console.log(`  ${hermesLoginCommand(PROFILE)}  # log in (again when it says logged out)`);
     if (ENV_PREFIX) {
       console.log(`  (the HERMES_HOME prefix targets THIS domain's profile — "${PROFILE}")`);
     }

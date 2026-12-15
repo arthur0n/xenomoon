@@ -10,7 +10,13 @@ import { spawn } from "node:child_process";
 import { openSync, closeSync } from "node:fs";
 import path from "node:path";
 import { getHermesConfig, LOG_DIR } from "../../core/config.js";
-import { checkHermes, checkNousRescuePatch, NOUS_RESCUE_CAVEAT } from "./hermes-check.js";
+import {
+  checkHermes,
+  checkNousRescuePatch,
+  loginProblem,
+  NOUS_RESCUE_CAVEAT,
+} from "./hermes-check.js";
+import { hermesLoginState } from "./hermes-login.js";
 import { hermesEnv } from "./hermes-profile.js";
 import { registerShutdownStep } from "../../core/shutdown.js";
 
@@ -48,23 +54,40 @@ export function killOnExit(child, deps = {}) {
   register("hermes-gateway", () => stopGatewayAndWait(child));
 }
 
+/** Print the Nous login problem of a profile (state + login command), nothing when logged in
+ * or another provider is used. The same text the Hermes check gives.
+ * @param {string} profile
+ * @param {{ loginState?: (profile: string) => Promise<import("./hermes-login.js").LoginState>,
+ *   warn?: (line: string) => void }} [deps] @returns {Promise<void>} */
+export async function warnLoginState(profile, deps = {}) {
+  const problem = loginProblem(await (deps.loginState ?? hermesLoginState)(profile));
+  if (problem) (deps.warn ?? console.warn)(`Hermes: ✗ ${problem}`);
+}
+
 /** Start `hermes gateway` if Hermes is enabled and not already up. Returns the child
  * process (so callers could manage it) or null if nothing was started. Resolves after the
  * launch DECISION — it does not block waiting for the gateway to finish booting; the UI's
  * Test-connection / `npm run hermes:check` confirm readiness.
+ * @param {{ cfg?: ReturnType<typeof getHermesConfig>, check?: typeof checkHermes,
+ *   warnLogin?: (profile: string) => Promise<void>,
+ *   warn?: (line: string) => void }} [deps] - injected for tests
  * @returns {Promise<import("node:child_process").ChildProcess | null>} */
-export async function maybeStartHermesGateway() {
-  const cfg = getHermesConfig();
+export async function maybeStartHermesGateway(deps = {}) {
+  const cfg = deps.cfg ?? getHermesConfig();
+  const warn = deps.warn ?? console.warn;
   if (!cfg.enabled) return null;
   // A hermes-agent update silently reverts our vendored auth fix — server start is the
   // first moment after an update, so alert HERE, loudly, before any dispatch can brick.
-  if (checkNousRescuePatch().applied === false) console.warn(`Hermes: ⚠ ${NOUS_RESCUE_CAVEAT}`);
+  if (checkNousRescuePatch().applied === false) warn(`Hermes: ⚠ ${NOUS_RESCUE_CAVEAT}`);
   // Already running (hand-run terminal, or a previous start)? Leave it alone.
-  const probe = await checkHermes(cfg, 2500);
+  const probe = await (deps.check ?? checkHermes)(cfg, 2500);
   if (probe.reachable) {
     console.log(`Hermes: gateway already running at ${cfg.apiUrl} — not starting another.`);
+    if (probe.loginState) warn(`Hermes: ✗ ${probe.error}`);
     return null;
   }
+  // The gateway is not up, so the check could not read the login: read it on its own.
+  void (deps.warnLogin ?? warnLoginState)(cfg.profile);
   const logFile = path.join(LOG_DIR, "hermes-gateway.log");
   /** @type {import("node:child_process").ChildProcess} */
   let child;

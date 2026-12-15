@@ -40,6 +40,9 @@ import {
   failedRunGuidance,
   fallbackTurn,
   isInfraFault,
+  LOGIN_GONE,
+  lostLoginCommand,
+  lostLoginGuidance,
   queueHermesFailure,
   SAVE_FAILED,
 } from "./hermes-delivery.js";
@@ -48,6 +51,15 @@ import {
 /** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKUserMessage} SDKUserMessage */
 /** @typedef {(msg: SDKUserMessage) => void} Push */
 /** @typedef {import("../../lib/hermes-personas.js").HermesPersona} HermesPersona */
+/** @typedef {import("./hermes-delivery.js").LoginProbe} LoginProbe */
+/** @typedef {{ profile: string, probe?: LoginProbe }} LoginCheck how a failure is checked for a lost login */
+
+/** The full text of a caught error: its message plus the uncut gateway body, when there is one.
+ * @param {unknown} err @returns {string} */
+const fullErrorText = (err) =>
+  err instanceof Error
+    ? `${err.message}\n${String(/** @type {{ detail?: string }} */ (err).detail ?? "")}`
+    : String(err);
 
 /** A tool text result, in the shape the agent SDK expects. @param {string} text */
 const ok = (text) => ({ content: [{ type: /** @type {const} */ ("text"), text }] });
@@ -131,8 +143,12 @@ async function createRun(base, key, task, instructions, signal, extra) {
   });
   if (!res.ok) {
     const detail = await res.text().catch(() => "");
-    throw new Error(
-      `Hermes ${res.status} ${res.statusText}${detail ? ` — ${detail.slice(0, 300)}` : ""}`,
+    // the message is cut for display; `detail` keeps the whole body for the lost-login check
+    throw Object.assign(
+      new Error(
+        `Hermes ${res.status} ${res.statusText}${detail ? ` — ${detail.slice(0, 300)}` : ""}`,
+      ),
+      { detail },
     );
   }
   const body = /** @type {{ run_id?: string } | null} */ (
@@ -281,13 +297,16 @@ function settleRun(runId) {
  * returned). Reports each run at most once (see settleRun).
  * @param {string} base @param {string} key @param {string} runId @param {HermesPersona} persona
  * @param {Send} send @param {Push} push @param {string} task the question, written into the file
- * @param {number} pollMs the wait before each status read */
-async function watchRun(base, key, runId, persona, send, push, task, pollMs) {
+ * @param {{ pollMs: number, login: LoginCheck }} opts the wait before each status read; the
+ *   lost-login check of a failed run */
+async function watchRun(base, key, runId, persona, send, push, task, { pollMs, login }) {
   const ctrl = new AbortController();
   const deadline = Date.now() + RUN_WALLCLOCK_MS;
   // A run that didn't deliver: a `done` pill AND a fallback turn, so the Hive is re-engaged and
-  // it acts on failedRunGuidance instead of the pipeline stalling silently.
-  const fail = (/** @type {string} */ reason) => {
+  // it acts on failedRunGuidance instead of the pipeline stalling silently. A lost login
+  // (`loginCommand`) is a broken tool: the turn names the command, no retry, no researcher.
+  const fail = (/** @type {string} */ why, /** @type {string | null} */ loginCommand = null) => {
+    const reason = loginCommand ? `${LOGIN_GONE} — ${why}` : why;
     if (!settleRun(runId)) return; // already reported by another watcher — don't double-deliver
     relay(send, persona.id, "done", `Hermes run ${runId} ${reason}.`, runId);
     queueHermesFailure(runId, reason); // the record outlives the offer
@@ -296,7 +315,7 @@ async function watchRun(base, key, runId, persona, send, push, task, pollMs) {
       text: `⇠ Hermes run ${runId} failed — the Hive is handling it…`,
     });
     try {
-      push(fallbackTurn(runId, persona, reason));
+      push(fallbackTurn(runId, persona, reason, loginCommand));
     } catch {
       /* session gone — nothing to deliver to */
     }
@@ -333,7 +352,11 @@ async function watchRun(base, key, runId, persona, send, push, task, pollMs) {
         return;
       }
       if (verdict.kind === "ended") {
-        fail(verdict.reason);
+        const command =
+          verdict.error === undefined
+            ? null
+            : await lostLoginCommand(verdict.error, base, login.profile, login.probe);
+        fail(verdict.reason, command);
         return;
       }
       // completed: park the answer in a file; the Hive gets only the path, never the answer itself
@@ -387,8 +410,10 @@ const FEEDBACK_WALLCLOCK_MS = 3 * 60_000;
 /** Watch a fired feedback run to completion on a short cap — memory writes are fast and there is no
  * findings delivery, so this only relays a terminal pill (done/timeout/approval) to the feed.
  * @param {string} base @param {string} apiKey @param {string} runId the feedback run
- * @param {string} origRunId the original delivery being graded @param {Send} send */
-async function watchFeedbackRun(base, apiKey, runId, origRunId, send) {
+ * @param {string} origRunId the original delivery being graded @param {Send} send
+ * @param {{ pollMs: number, login: LoginCheck }} opts the wait before each status read; the
+ *   lost-login check of a failed feedback run */
+async function watchFeedbackRun(base, apiKey, runId, origRunId, send, { pollMs, login }) {
   const deadline = Date.now() + FEEDBACK_WALLCLOCK_MS;
   const pollCtrl = new AbortController();
   try {
@@ -398,7 +423,7 @@ async function watchFeedbackRun(base, apiKey, runId, origRunId, send) {
         relay(send, "researcher", "done", `Feedback run ${runId} timed out.`, runId);
         return;
       }
-      await sleep(POLL_INTERVAL_MS, pollCtrl.signal);
+      await sleep(pollMs, pollCtrl.signal);
       if (pollCtrl.signal.aborted) return;
       let state;
       try {
@@ -413,6 +438,15 @@ async function watchFeedbackRun(base, apiKey, runId, origRunId, send) {
         relay(send, "researcher", "done", `Feedback run ${runId} stopped (approval gate).`, runId);
         return;
       }
+      const command =
+        verdict.kind === "ended" && verdict.error !== undefined
+          ? await lostLoginCommand(verdict.error, base, login.profile, login.probe)
+          : null;
+      if (command) {
+        const text = `Feedback run ${runId} failed: ${lostLoginGuidance(command)}`;
+        relay(send, "researcher", "done", text, runId);
+        return;
+      }
       relay(send, "researcher", "done", `Hermes recorded feedback for run ${origRunId}.`, runId);
       return;
     }
@@ -423,8 +457,9 @@ async function watchFeedbackRun(base, apiKey, runId, origRunId, send) {
 
 /** Build the Hermes feedback tool. Fires a short self-update run so Hermes can record the team's
  * verdict in its own memory/skills — non-blocking, no findings delivery.
- * @param {Send} send */
-export function makeHermesFeedbackTool(send) {
+ * @param {Send} send @param {{ pollMs?: number, loginProbe?: LoginProbe }} [opts] the watcher's
+ *   wait between status reads and the login probe (tests shorten and inject them) */
+export function makeHermesFeedbackTool(send, { pollMs = POLL_INTERVAL_MS, loginProbe } = {}) {
   return tool(
     "hermes_feedback",
     "Send the team's verdict on a Hermes findings delivery back to Hermes so it can update its " +
@@ -476,10 +511,14 @@ export function makeHermesFeedbackTool(send) {
         const msg = ctrl.signal.aborted
           ? "Hermes did not accept the feedback run within 30s."
           : `Hermes feedback call failed: ${err instanceof Error ? err.message : String(err)}`;
+        const full = ctrl.signal.aborted ? msg : fullErrorText(err);
+        const command = await lostLoginCommand(full, base, cfg.profile, loginProbe);
+        if (command) return ok(`${msg} Feedback not recorded. ${lostLoginGuidance(command)}`);
         return ok(`${msg} Feedback not recorded.`);
       } finally {
         clearTimeout(timer);
       }
+      const login = { profile: cfg.profile, probe: loginProbe };
       relay(
         send,
         "researcher",
@@ -488,7 +527,10 @@ export function makeHermesFeedbackTool(send) {
         runId,
       );
       // Watch with a short cap — memory writes are fast; no findings delivery on completion.
-      void trackExternalRun("hermes", watchFeedbackRun(base, apiKey, runId, input.runId, send));
+      void trackExternalRun(
+        "hermes",
+        watchFeedbackRun(base, apiKey, runId, input.runId, send, { pollMs, login }),
+      );
       return ok(
         `Feedback dispatched to Hermes (run ${runId}). It will update its own memory. Fire-and-forget — move on.`,
       );
@@ -499,8 +541,9 @@ export function makeHermesFeedbackTool(send) {
 /** Build the Hermes start tool. Fire-and-forget: POST the run, kick off a background watcher that
  * reads it to completion (mcp-callback-free), return at once.
  * @param {Send} send @param {Push} push the session inbox.push — how findings re-enter the Hive
- * @param {{ pollMs?: number }} [opts] the watcher's wait between status reads (tests shorten it) */
-export function makeHermesTool(send, push, { pollMs = POLL_INTERVAL_MS } = {}) {
+ * @param {{ pollMs?: number, loginProbe?: LoginProbe }} [opts] the watcher's wait between status
+ *   reads and the login probe (tests shorten and inject them) */
+export function makeHermesTool(send, push, { pollMs = POLL_INTERVAL_MS, loginProbe } = {}) {
   return tool(
     "hermes",
     // Whether a task holds project text is human judgment: code cannot tell, so no check runs.
@@ -559,7 +602,11 @@ export function makeHermesTool(send, push, { pollMs = POLL_INTERVAL_MS } = {}) {
         });
         // Read the run to completion in the background; the tool returns now (fire-and-forget).
         // Counted in /api/status `running` until the watcher has delivered (#168).
-        const watch = watchRun(base, cfg.apiKey, runId, persona, send, push, input.task, pollMs);
+        const login = { profile: cfg.profile, probe: loginProbe };
+        const watch = watchRun(base, cfg.apiKey, runId, persona, send, push, input.task, {
+          pollMs,
+          login,
+        });
         void trackExternalRun("hermes", watch);
         relay(send, persona.id, "start", input.task.slice(0, 240), runId);
         return ok(
@@ -571,8 +618,11 @@ export function makeHermesTool(send, push, { pollMs = POLL_INTERVAL_MS } = {}) {
         const msg = ctrl.signal.aborted
           ? "Hermes did not accept the run within 30s."
           : `Hermes call failed: ${err instanceof Error ? err.message : String(err)}`;
+        const full = ctrl.signal.aborted ? msg : fullErrorText(err);
+        const command = await lostLoginCommand(full, base, cfg.profile, loginProbe);
         relay(send, persona.id, "done", msg);
-        queueHermesFailure("(not created)", msg);
+        queueHermesFailure("(not created)", command ? `${LOGIN_GONE} — ${msg}` : msg);
+        if (command) return ok(`${msg} ${lostLoginGuidance(command)}`);
         return ok(
           isInfraFault(msg)
             ? `${msg} This is a BROKEN TOOL (gateway down / bad request / missing config) — READ ` +

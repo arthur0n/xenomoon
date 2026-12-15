@@ -1,6 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { makeOpGate, restartPlan, runAuth, runSetup, runTest, saveError } from "./card-flow.js";
+import {
+  AUTH_BUTTON_LABEL,
+  makeOpGate,
+  restartPlan,
+  runAuth,
+  runSetup,
+  runTest,
+  saveError,
+} from "./card-flow.js";
 import { initialDraft } from "./agents-view.js";
 
 /** @typedef {import("../../../../lib/types.js").AgentPublicDescriptor} AgentDescriptor */
@@ -69,47 +77,66 @@ void test("Test sends the typed values and shows the verdict; a failed request s
   ]);
 });
 
-void test("Sign in shows its trimmed output and each of the three outcomes", async () => {
-  const d = agent();
-  /** @param {unknown} data */
-  const last = async (data) => {
-    const r = rig({ auth: { ok: true, data } });
-    await runAuth(r.deps, d, true);
-    return r.log;
-  };
-  const opened = await last({ opened: true, output: "  go to x \n" });
-  assert.deepEqual(opened.slice(0, 2), [
-    ["status", "pending", "Checking Hermes sign-in…"],
-    ["auth", "hermes", true],
+const CMD = 'HERMES_HOME="/h/webapp-a" hermes portal login';
+
+/** The log of one Sign in answered with `data`. @param {unknown} data */
+async function signIn(data) {
+  const r = rig({ auth: { ok: true, data } });
+  await runAuth(r.deps, agent());
+  return r.log;
+}
+
+void test("Sign in asks for the login state and shows '✓ logged in' in green", async () => {
+  const log = await signIn({ state: "logged in", authed: true, command: CMD, opened: false });
+  assert.deepEqual(log, [
+    ["status", "pending", "Checking Hermes login…"],
+    ["auth", "hermes", false],
+    ["status", "ok", "✓ logged in"],
   ]);
-  assert.deepEqual(opened.slice(2), [
-    ["output", "go to x"],
-    ["status", "ok", "→ Sign-in opened in your browser. Finish there, then Test."],
-  ]);
-  assert.deepEqual((await last({ authed: true })).at(-1), [
-    "status",
-    "ok",
-    "✓ Already signed in. RESTART the session to activate.",
-  ]);
-  assert.deepEqual((await last({ error: "no cli" })).at(-1), [
+});
+
+void test("Sign in, logged out: red, with the login command", async () => {
+  const log = await signIn({
+    state: "logged out",
+    message: "no Nous login is stored",
+    command: CMD,
+  });
+  assert.deepEqual(log.at(-1), ["status", "bad", `✗ logged out — run ${CMD}`]);
+});
+
+void test("Sign in, login unknown: red, Hermes's real message plus the command", async () => {
+  const log = await signIn({ state: "unknown", message: "Portal returned HTTP 503", command: CMD });
+  assert.deepEqual(log.at(-1), [
     "status",
     "bad",
-    "✗ Sign-in check failed — no cli",
+    `✗ login unknown — Portal returned HTTP 503 — run ${CMD}`,
   ]);
-  assert.deepEqual((await last({})).at(-1), [
+});
+
+void test("Sign in, another provider: no Nous login needed, never green", async () => {
+  const log = await signIn({ state: "not nous", message: "x", command: CMD });
+  assert.deepEqual(log.at(-1), ["status", "", "Another provider is set: no Nous login needed."]);
+});
+
+void test("Sign in, an answer with no state shows the error, never green", async () => {
+  assert.deepEqual((await signIn({ ok: false, error: "boom" })).at(-1), [
     "status",
     "bad",
-    "✗ Sign-in check failed — see the output below",
+    "✗ Login check failed — boom",
   ]);
+});
+
+void test("the Sign in button is named 'Show login command'", () => {
+  assert.equal(AUTH_BUTTON_LABEL, "Show login command");
 });
 
 void test("a rejected sign-in or setup request shows its failure text and nothing else", async () => {
   const a = rig({});
-  await runAuth(a.deps, agent(), false);
+  await runAuth(a.deps, agent());
   assert.deepEqual(a.log.at(-1), [
     "status",
     "bad",
-    "✗ Sign-in request failed — is the UI server up to date?",
+    "✗ Login request failed — is the UI server up to date?",
   ]);
   const s = rig({});
   await runSetup(s.deps, agent({ hasAuth: true }));
@@ -135,7 +162,7 @@ void test("setup: output, status, reload, refresh, then the non-forced sign-in o
   const r = rig(
     {
       setup: { ok: true, data: { ok: true, manual: "Open the portal.", output: "done" } },
-      auth: { ok: true, data: { authed: true } },
+      auth: { ok: true, data: { state: "logged in", authed: true } },
     },
     [agent({ id: "codex" }), fresh],
   );
@@ -147,10 +174,9 @@ void test("setup: output, status, reload, refresh, then the non-forced sign-in o
     ["status", "ok", "✓ Set up. Open the portal. RESTART the session to activate."],
     ["load"],
     ["refreshed", "hermes", true],
-    ["status", "pending", "Checking Hermes sign-in…"],
+    ["status", "pending", "Checking Hermes login…"],
     ["auth", "hermes", false],
-    ["output", ""],
-    ["status", "ok", "✓ Already signed in. RESTART the session to activate."],
+    ["status", "ok", "✓ logged in"],
   ]);
 });
 
@@ -232,7 +258,7 @@ void test("op gate: the current operation's calls pass through; the superseded o
   void runTest(gate.begin(h.deps), d, initialDraft(d)); // operation 1, left pending
   void runSetup(gate.begin(h.deps), agent({ hasAuth: true })); // operation 2
   await h.answer(1, { ok: true, data: { ok: true, output: "setup log" } });
-  await h.answer(2, { ok: true, data: { opened: true, output: " sign " } }); // its chained sign-in
+  await h.answer(2, { ok: true, data: { state: "logged out", command: "c" } }); // its chained sign-in
   await h.answer(0, { ok: true, data: { ok: true, version: "9" } }); // operation 1 answers last
   assert.deepEqual(h.log, [
     ["output", ""],
@@ -243,9 +269,8 @@ void test("op gate: the current operation's calls pass through; the superseded o
     ["status", "✓ Set up. RESTART the session to activate."],
     ["load"],
     ["refreshed", "hermes"],
-    ["status", "Checking Hermes sign-in…"],
-    ["output", "sign"],
-    ["status", "→ Sign-in opened in your browser. Finish there, then Test."],
+    ["status", "Checking Hermes login…"],
+    ["status", "✗ logged out — run c"],
   ]);
 });
 

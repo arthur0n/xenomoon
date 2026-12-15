@@ -4,16 +4,54 @@
 import { appendFileSync, mkdirSync, existsSync } from "node:fs";
 import path from "node:path";
 import { PROJECT_DIR } from "../core/config.js";
+import {
+  hermesLoginState,
+  isLocalGateway,
+  isLostLogin,
+} from "../integrations/hermes/hermes-login.js";
+import { hermesLoginCommand } from "../integrations/hermes/hermes-profile.js";
 import { writeRunFile } from "./run-file.js";
 
 /** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKUserMessage} SDKUserMessage */
 /** @typedef {import("../../lib/hermes-personas.js").HermesPersona} HermesPersona */
+/** @typedef {(profile: string) => Promise<{ state: string, command: string }>} LoginProbe */
 
-/** Infra/config fault — a BROKEN TOOL (gateway down, bad request, missing model), as opposed
- * to a run that genuinely produced no result (timeout, approval stall). The two classes get
- * opposite guidance: fix-and-surface vs fall-back-to-a-native-researcher. @param {string} reason */
+/** Start of the reason a run gets when its failure is a lost Hermes login. */
+export const LOGIN_GONE = "the Hermes login is gone";
+
+/** Infra/config fault — a BROKEN TOOL (gateway down, bad request, missing model, lost login),
+ * as opposed to a run that genuinely produced no result (timeout, approval stall). The two
+ * classes get opposite guidance: fix-and-surface vs fall-back-to-a-native-researcher.
+ * @param {string} reason */
 export const isInfraFault = (reason) =>
+  reason.startsWith(LOGIN_GONE) ||
   /HTTP \d|Hermes \d{3}\b|fetch failed|did not accept|ECONNREFUSED/i.test(reason);
+
+/** The login command when a failure is a lost login, else null. The FULL error text is read
+ * (never the cut display text); when it names no lost login, a LOCAL gateway gets one probe and
+ * "logged out" counts as lost. A remote gateway is never probed. A failing probe is no answer.
+ * @param {string} errorText @param {string} apiUrl @param {string} profile
+ * @param {LoginProbe} [probe] @returns {Promise<string | null>} */
+export async function lostLoginCommand(errorText, apiUrl, profile, probe = hermesLoginState) {
+  if (isLostLogin(errorText)) return hermesLoginCommand(profile);
+  if (!isLocalGateway(apiUrl)) return null;
+  try {
+    const login = await probe(profile);
+    return login.state === "logged out" ? login.command : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What the Hive is told when the Hermes login is gone: a broken tool, the exact command.
+ * @param {string} command @returns {string} */
+export function lostLoginGuidance(command) {
+  return (
+    `The Hermes login is gone. Tell the human to run this command, then try again:\n${command}\n` +
+    "This is a BROKEN TOOL: do NOT call mcp__ui__hermes again and do NOT dispatch the " +
+    "xenomoon:researcher agent instead."
+  );
+}
 
 /** Deterministically log a Hermes failure to the project's debrief queue — the signal must
  * outlive the offer (a forgotten follow-up loses nothing; a debrief run drains the queue).
@@ -42,9 +80,11 @@ export const NARROWER_THEN_RESEARCHER =
 /** Start of the reason the watcher gives when the answer file cannot be written. */
 export const SAVE_FAILED = "answer could not be saved";
 
-/** What the Hive is told after a run that did not deliver, by the cause of the failure.
- * @param {string} reason @returns {string} */
-export function failedRunGuidance(reason) {
+/** What the Hive is told after a run that did not deliver, by the cause of the failure; a lost
+ * login (`loginCommand` set) names the command. @param {string} reason
+ * @param {string | null} [loginCommand] @returns {string} */
+export function failedRunGuidance(reason, loginCommand = null) {
+  if (loginCommand) return lostLoginGuidance(loginCommand);
   if (isInfraFault(reason)) {
     return (
       "This is a BROKEN TOOL, not a missing result: the error is diagnosable (gateway down, " +
@@ -67,9 +107,10 @@ export function failedRunGuidance(reason) {
 /** The synthetic user turn that tells the Hive a fired run did NOT deliver (failed, timed out, or
  * stalled on an approval gate). Re-enters the session like a user message so the Hive acts on
  * `failedRunGuidance` instead of waiting forever.
- * @param {string} runId @param {HermesPersona} persona @param {string} reason @returns {SDKUserMessage} */
-export function fallbackTurn(runId, persona, reason) {
-  const guidance = failedRunGuidance(reason);
+ * @param {string} runId @param {HermesPersona} persona @param {string} reason
+ * @param {string | null} [loginCommand] @returns {SDKUserMessage} */
+export function fallbackTurn(runId, persona, reason, loginCommand = null) {
+  const guidance = failedRunGuidance(reason, loginCommand);
   return {
     type: "user",
     parent_tool_use_id: null,
@@ -86,9 +127,11 @@ export function fallbackTurn(runId, persona, reason) {
 }
 
 /** Decide what a polled run state means. A completed run with an empty or whitespace-only answer
- * delivered nothing, so it ends as a failure. @param {Record<string, unknown> | null} state
+ * delivered nothing, so it ends as a failure. A failed or cancelled run also carries its FULL
+ * `error` text (the `reason` is cut for display), so a lost login is found anywhere in it.
+ * @param {Record<string, unknown> | null} state
  * @returns {{ kind: "pending" } | { kind: "approval" } |
- *   { kind: "completed", output: string } | { kind: "ended", reason: string }} */
+ *   { kind: "completed", output: string } | { kind: "ended", reason: string, error?: string }} */
 export function classifyRun(state) {
   const status = typeof state?.status === "string" ? state.status.toLowerCase() : "";
   if (status.includes("approval")) return { kind: "approval" };
@@ -99,8 +142,9 @@ export function classifyRun(state) {
     return { kind: "completed", output };
   }
   if (status === "failed" || status === "cancelled" || status === "canceled") {
-    const why = typeof state?.error === "string" ? ` — ${state.error.slice(0, 200)}` : "";
-    return { kind: "ended", reason: `${status}${why}` };
+    const error = typeof state?.error === "string" ? state.error : "";
+    const why = error ? ` — ${error.slice(0, 200)}` : "";
+    return { kind: "ended", reason: `${status}${why}`, error };
   }
   return { kind: "pending" };
 }

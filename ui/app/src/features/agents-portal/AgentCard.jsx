@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { agents } from "./agents-data.js";
 import { agentRequests } from "./agents-requests.js";
 import { cardHead, fieldView, installView, showRoles } from "./agents-view.js";
-import { makeOpGate, runAuth, runSetup, runTest } from "./card-flow.js";
+import { AUTH_BUTTON_LABEL, makeOpGate, runAuth, runSetup, runTest } from "./card-flow.js";
 
 /** @typedef {import("../../../../lib/types.js").AgentPublicDescriptor} AgentDescriptor */
 /** @typedef {import("./agents-view.js").AgentDraft} AgentDraft */
@@ -193,10 +193,10 @@ export default function AgentCard({ d, draft, onDraft, onRefreshed, clearError, 
             type="button"
             onClick={() => {
               clearError();
-              void runAuth(gate.current.begin(base), d, true);
+              void runAuth(gate.current.begin(base), d);
             }}
           >
-            Sign in (browser)
+            {AUTH_BUTTON_LABEL}
           </button>
         ) : null}
       </div>

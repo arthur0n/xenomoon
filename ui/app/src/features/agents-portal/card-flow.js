@@ -38,27 +38,38 @@ export async function runTest(deps, d, draft) {
   );
 }
 
-/** The vendor sign-in; `force` opens the browser even when signed in.
- * @param {FlowDeps} deps @param {AgentDescriptor} d @param {boolean} force */
-export async function runAuth(deps, d, force) {
-  deps.onStatus({ tone: "pending", text: `Checking ${d.label} sign-in…` });
-  const r = answer(await deps.requests.auth(d.id, force));
+/** The name of the button that asks for the login state and the login command. */
+export const AUTH_BUTTON_LABEL = "Show login command";
+
+/** The card line for one login-state answer; green only when logged in.
+ * @param {Record<string, unknown>} r @returns {CardStatus} */
+export function loginStatus(r) {
+  const command = text(r.command) ?? "";
+  const message = text(r.message) ?? "";
+  switch (r.state) {
+    case "logged in":
+      return { tone: "ok", text: "✓ logged in" };
+    case "logged out":
+      return { tone: "bad", text: `✗ logged out — run ${command}` };
+    case "unknown":
+      return { tone: "bad", text: `✗ login unknown — ${message} — run ${command}` };
+    case "not nous":
+      return { tone: "", text: "Another provider is set: no Nous login needed." };
+    default:
+      return { tone: "bad", text: `✗ Login check failed — ${text(r.error) ?? "no answer"}` };
+  }
+}
+
+/** Show the login state and the login command; nothing is opened or run.
+ * @param {FlowDeps} deps @param {AgentDescriptor} d */
+export async function runAuth(deps, d) {
+  deps.onStatus({ tone: "pending", text: `Checking ${d.label} login…` });
+  const r = answer(await deps.requests.auth(d.id, false));
   if (!r) {
-    deps.onStatus({ tone: "bad", text: "✗ Sign-in request failed — is the UI server up to date?" });
+    deps.onStatus({ tone: "bad", text: "✗ Login request failed — is the UI server up to date?" });
     return;
   }
-  deps.onOutput?.((text(r.output) ?? "").trim());
-  if (r.opened) {
-    deps.onStatus({
-      tone: "ok",
-      text: "→ Sign-in opened in your browser. Finish there, then Test.",
-    });
-  } else if (r.authed) {
-    deps.onStatus({ tone: "ok", text: "✓ Already signed in. RESTART the session to activate." });
-  } else {
-    const why = text(r.error) ?? "see the output below";
-    deps.onStatus({ tone: "bad", text: `✗ Sign-in check failed — ${why}` });
-  }
+  deps.onStatus(loginStatus(r));
 }
 
 /** Setup → output → (ok) status, catalog reload, the fresh descriptor handed back, then the
@@ -82,7 +93,7 @@ export async function runSetup(deps, d) {
   const fresh = catalog?.find((x) => x.id === d.id);
   if (fresh) deps.onRefreshed?.(fresh);
   const now = fresh ?? d;
-  if (now.hasAuth) await runAuth(deps, now, false);
+  if (now.hasAuth) await runAuth(deps, now);
 }
 
 /** One card's operation gate: `begin(deps)` starts an operation (Test, Set up, Sign in) and returns

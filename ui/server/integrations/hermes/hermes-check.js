@@ -20,6 +20,7 @@ import path from "node:path";
 import { parseJSON } from "../../../lib/json.js";
 import { getHermesConfig } from "../../core/config.js";
 import { hermesHome } from "./hermes-profile.js";
+import { hermesLoginState, isLocalGateway } from "./hermes-login.js";
 // The version reader lives in a config-free module: check:deps must run without a bound domain.
 import { HERMES_CLONE, installedHermesVersion } from "../tool-version.js";
 export { HERMES_CLONE, parseHermesBanner, installedHermesVersion } from "../tool-version.js";
@@ -40,6 +41,8 @@ export { HERMES_CLONE, parseHermesBanner, installedHermesVersion } from "../tool
  *   webBackend?: string | null,
  *   caveat?: string,
  *   error?: string,
+ *   authMode?: string,
+ *   loginState?: import("./hermes-login.js").LoginStateName,
  * }} HermesCheck */
 
 const baseOf = (/** @type {string} */ url) => url.replace(/\/+$/, "");
@@ -232,8 +235,8 @@ export const NO_WEB_BACKEND_DISPATCH_MSG =
 
 /** Best-effort: enabled toolset names on the API path (`GET /v1/toolsets`). undefined if the
  * endpoint is missing/old. @param {string} base @param {string | null} key @param {AbortSignal} signal
- * @returns {Promise<string[] | undefined>} */
-async function fetchEnabledTools(base, key, signal) {
+ * @param {typeof fetch} fetch @returns {Promise<string[] | undefined>} */
+async function fetchEnabledTools(base, key, signal, fetch) {
   try {
     const res = await fetch(`${base}/v1/toolsets`, {
       headers: key ? { authorization: `Bearer ${key}` } : {},
@@ -254,8 +257,8 @@ async function fetchEnabledTools(base, key, signal) {
 /** Best-effort: the runs-API feature flags from `GET /v1/capabilities` — the surface the Hermes
  * tool relies on (poll run status + stream events). undefined if the endpoint is missing/old.
  * @param {string} base @param {string | null} key @param {AbortSignal} signal
- * @returns {Promise<{ runStatus: boolean, runEventsSse: boolean } | undefined>} */
-async function fetchCapabilities(base, key, signal) {
+ * @param {typeof fetch} fetch @returns {Promise<{ runStatus: boolean, runEventsSse: boolean } | undefined>} */
+async function fetchCapabilities(base, key, signal, fetch) {
   try {
     const res = await fetch(`${base}/v1/capabilities`, {
       headers: key ? { authorization: `Bearer ${key}` } : {},
@@ -272,10 +275,40 @@ async function fetchCapabilities(base, key, signal) {
   }
 }
 
-/** Probe a Hermes gateway with `GET /v1/models`.
+/** The text for a Nous login that is not "logged in" (state, Hermes's message, the login
+ * command), or null when the login is fine or not used.
+ * @param {import("./hermes-login.js").LoginState} login @returns {string | null} */
+export function loginProblem(login) {
+  if (login.state === "logged in" || login.state === "not nous") return null;
+  const what = login.state === "logged out" ? "logged out" : "login unknown";
+  return `Hermes ${what} — ${login.message}. Log in in a terminal: ${login.command}`;
+}
+
+/**
+ * @typedef {object} CheckDeps
+ * @property {typeof fetch} [fetch] - the HTTP client for the gateway probe
+ * @property {(profile: string) => Promise<import("./hermes-login.js").LoginState>} [loginState] - the Nous login probe
+ */
+
+/** Probe a Hermes gateway with `GET /v1/models`; for a gateway on this machine whose profile
+ * uses Nous, ok also needs the Nous login ("logged in"). A remote gateway is not probed: its
+ * login cannot be read from here.
  * @param {{ apiUrl?: string | null, apiKey?: string | null, profile?: string }} cfg
- * @param {number} [timeoutMs] @returns {Promise<HermesCheck>} */
-export async function checkHermes(cfg, timeoutMs = 8000) {
+ * @param {number} [timeoutMs] @param {CheckDeps} [deps] @returns {Promise<HermesCheck>} */
+export async function checkHermes(cfg, timeoutMs = 8000, deps = {}) {
+  const verdict = await probeGateway(cfg, timeoutMs, deps.fetch ?? fetch);
+  if (!verdict.ok || !isLocalGateway(cfg.apiUrl)) return verdict;
+  const profile = cfg.profile ?? getHermesConfig().profile;
+  const login = await (deps.loginState ?? hermesLoginState)(profile);
+  if (login.state === "logged in") return { ...verdict, authMode: "logged in" };
+  const problem = loginProblem(login);
+  return problem ? { ...verdict, ok: false, loginState: login.state, error: problem } : verdict;
+}
+
+/** The gateway half of the check: `/v1/models`, then toolsets, capabilities and local caveats.
+ * @param {{ apiUrl?: string | null, apiKey?: string | null, profile?: string }} cfg
+ * @param {number} timeoutMs @param {typeof fetch} fetch @returns {Promise<HermesCheck>} */
+async function probeGateway(cfg, timeoutMs, fetch) {
   const apiUrl = cfg.apiUrl ?? null;
   const apiKey = cfg.apiKey ?? null;
   if (!apiUrl) {
@@ -316,8 +349,8 @@ export async function checkHermes(cfg, timeoutMs = 8000) {
       safeParse(await res.text().catch(() => "{}"))
     );
     const models = (body?.data ?? []).map((m) => m.id).filter((id) => typeof id === "string");
-    const tools = await fetchEnabledTools(base, apiKey, ctrl.signal);
-    const caps = await fetchCapabilities(base, apiKey, ctrl.signal);
+    const tools = await fetchEnabledTools(base, apiKey, ctrl.signal, fetch);
+    const caps = await fetchCapabilities(base, apiKey, ctrl.signal, fetch);
     /** @type {HermesCheck} */
     const verdict = {
       ok: true,
@@ -355,6 +388,14 @@ function safeParse(s) {
   }
 }
 
+/** The CLI line for the runs-API feature flags.
+ * @param {{ runStatus: boolean, runEventsSse: boolean }} caps @returns {string} */
+function capsLine(caps) {
+  return caps.runStatus
+    ? `  ✓ runs API ready (run_status${caps.runEventsSse ? " + events SSE" : ""}) — findings delivery supported.`
+    : "  ⚠ gateway lacks run_status — the Hermes bridge can't read findings; update Hermes.";
+}
+
 // --- CLI: `npm run hermes:check` -------------------------------------------------
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const cfg = getHermesConfig();
@@ -374,6 +415,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       }
       const list = r.models?.length ? ` — models: ${r.models.slice(0, 5).join(", ")}` : "";
       console.log(`✓ Hermes reachable at ${cfg.apiUrl}${list}`);
+      if (r.authMode) console.log(`  ✓ Nous login: ${r.authMode}`);
       const v = installedHermesVersion();
       if (v.semver) console.log(`  installed: Hermes ${v.semver}${v.date ? ` (${v.date})` : ""}`);
       if (r.caveat) {
@@ -390,13 +432,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
             : "  ✓ no machine-access tools (terminal/file/code) on the API path.",
         );
       }
-      if (r.caps) {
-        console.log(
-          r.caps.runStatus
-            ? `  ✓ runs API ready (run_status${r.caps.runEventsSse ? " + events SSE" : ""}) — findings delivery supported.`
-            : "  ⚠ gateway lacks run_status — the Hermes bridge can't read findings; update Hermes.",
-        );
-      }
+      if (r.caps) console.log(capsLine(r.caps));
     })
     .catch((e) => {
       console.error(`✗ ${e instanceof Error ? e.message : String(e)}`);

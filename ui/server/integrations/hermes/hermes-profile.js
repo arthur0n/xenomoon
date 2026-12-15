@@ -100,6 +100,12 @@ export function hermesEnvPrefix(profile) {
   return home ? `HERMES_HOME="${home}" ` : "";
 }
 
+/** The one terminal command that logs this profile into Nous Portal — every login hint and
+ * the Sign in answer show it; the hub never runs it. @param {string} profile @returns {string} */
+export function hermesLoginCommand(profile) {
+  return `${hermesEnvPrefix(profile)}hermes portal login`;
+}
+
 /** Make sure the profile exists (scaffolded by the hermes CLI itself). No-op for the
  * default profile or when the dir is already there. Never `profile use` — selection is
  * per-spawn env only. @param {string} profile @returns {{ ok: boolean, error?: string }} */

@@ -5,7 +5,7 @@ Every finding, fix, or learning answers ONE question before it lands anywhere:
 > **Is this a spine defect, a missing domain capability, or a project fact?**
 
 Each scope has exactly ONE landing path. Routing a finding down the wrong path is how
-learnings die in ledgers and spine hacks leak into domains — when unsure, ask the human.
+learnings die in side files and spine hacks leak into domains — when unsure, ask the human.
 
 What each level is, and where the three are going: `plugin/docs/process/direction.md`.
 
@@ -13,8 +13,8 @@ What each level is, and where the three are going: `plugin/docs/process/directio
 
 **FRAMEWORK** — a defect or gap in the spine itself: a hook, the orchestrator machinery,
 the server, a CORE skill/agent, a gate.
-→ A finding that is not fixed on the spot lands in the **framework-audit ledger**
-(`.claude/framework-audits/`). A defect a session fixes lands as a pull request on the
+→ A finding that is not fixed on the spot lands as a line of the framework repo's index issue
+of open findings. A defect a session fixes lands as a pull request on the
 framework repo: `issuekit framework-fix start <issue> [<slug>]` takes the number of the
 framework issue and opens the branch `fix/<issue>[-<slug>]` in the install, and
 `issuekit framework-fix submit --files <paths> -m "<message>" --title "<title>" --body "<body>"`
@@ -51,14 +51,14 @@ the backstop, the human gate the guarantee.
 
 ## Decision table
 
-| Symptom                                                      | Scope            | Landing path                                          | Who gates       |
-| ------------------------------------------------------------ | ---------------- | ----------------------------------------------------- | --------------- |
-| A hook/gate misfired, orchestrator routed wrong, server bug  | FRAMEWORK        | `issuekit framework-fix` → PR on the framework repo   | framework owner |
-| "Agents keep re-solving X in every webapp project"           | DOMAIN           | draft → promotions board → domain pack                | board approval  |
-| A hard-won verdict/footgun worth remembering across projects | DOMAIN (library) | `mcp__ui__promote` library → pull request on the pack | owner approval  |
-| "In this project, column X is unused / flow Y is intended"   | PROJECT          | a `business-rules` record, `mcp__ui__library`         | owner's yes     |
-| An efficiency find that's really a missing domain tool       | DOMAIN           | draft → promotions board → domain pack                | board approval  |
-| An efficiency find in the spine's own machinery              | FRAMEWORK        | audit ledger, or `issuekit framework-fix` when fixed  | framework owner |
+| Symptom                                                      | Scope            | Landing path                                                | Who gates       |
+| ------------------------------------------------------------ | ---------------- | ----------------------------------------------------------- | --------------- |
+| A hook/gate misfired, orchestrator routed wrong, server bug  | FRAMEWORK        | `issuekit framework-fix` → PR on the framework repo         | framework owner |
+| "Agents keep re-solving X in every webapp project"           | DOMAIN           | draft → promotions board → domain pack                      | board approval  |
+| A hard-won verdict/footgun worth remembering across projects | DOMAIN (library) | `mcp__ui__promote` library → pull request on the pack       | owner approval  |
+| "In this project, column X is unused / flow Y is intended"   | PROJECT          | a `business-rules` record, `mcp__ui__library`               | owner's yes     |
+| An efficiency find that's really a missing domain tool       | DOMAIN           | draft → promotions board → domain pack                      | board approval  |
+| An efficiency find in the spine's own machinery              | FRAMEWORK        | an index-issue line, or `issuekit framework-fix` when fixed | framework owner |
 
 ## Fork users
 

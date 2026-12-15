@@ -490,7 +490,7 @@ export const slugify = (t) =>
     .replace(/-+$/, "");
 
 // Countable token-audit markers: one line per deterministic op that replaces what used to be a
-// whole agent dispatch (see xenomoon .claude/token-audits — ids pr-plumb-cli, commit-push-cli).
+// whole agent dispatch (ids pr-plumb-cli, commit-push-cli in `.claude/token-audits/history.json`).
 // The `op=` suffix is what separates a real fire from a prose mention of the marker in a doc.
 /** @param {string} policy @param {string} op */
 export const mark = (policy, op) => {

@@ -32,6 +32,7 @@ import { cmdFrameworkFix } from "./issuekit-framework.js";
 import { cmdShow, printAttempts } from "./issuekit-show.js";
 import { cmdAttempt, cmdResolve } from "./issuekit-attempt.js";
 import { cmdRecord } from "./issuekit-record.js";
+import { cmdFinding, FINDING_SENTENCE_MAX } from "./issuekit-finding.js";
 import {
   PIPELINE_LABELS,
   ISSUEKIT_LABELS,
@@ -215,6 +216,14 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
   issuekit close <#> [--reason completed|"not planned"]
       No comment: a result is record --kind proof, a root cause is resolve.
   issuekit labels-init [--repo R]
+  issuekit finding add <index#> --id <id> --verdict fix-now|later --line "<one sentence>"
+  issuekit finding list <index#>
+  issuekit finding done <index#> --id <id> --record findings/<slug>
+      The open findings: one line each between two markers of the index issue's body (add
+      makes the markers at the end when missing). add refuses a known id (any case), a line
+      break, a sentence over ${FINDING_SENTENCE_MAX} characters; done refuses unless
+      docs/library/findings/<slug>.md exists and carries x-xenomoon-held-by (library-records.js
+      new … --held-by …). A body changed while the command ran is not written.
 
   BRANCH & PR — the convention lives in the tool; agents pass a number, never raw gh:
   issuekit branch <#> [--prefix fix]     create the issue's work branch server-side from the
@@ -286,7 +295,7 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
                                          commit them through the checkout's own hooks; refuses on
                                          main, with something already staged, or on a missing or
                                          outside path, or when a file the commit hook stages
-                                         (README.md, LEDGER.md, …) has unnamed local changes; a
+                                         (README.md, …) has unnamed local changes; a
                                          commit holding an unnamed file is taken back, every
                                          working-tree change kept
       … --title "<t>" --body "<b>"       then publish: name-check the branch, its commit
@@ -378,6 +387,9 @@ const COMMANDS = {
   },
   "labels-init": (_pos, flags) => {
     cmdLabelsInit(flags);
+  },
+  finding: (pos, flags) => {
+    cmdFinding(pos, flags);
   },
 };
 

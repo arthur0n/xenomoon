@@ -34,12 +34,7 @@ export const NAME_CHECK = path.join(HERE, "check-project-names.js");
 export const NOT_BOUND = "this checkout runs no projects; commit here as usual";
 
 /** Files the pre-commit hook stages by itself (update-badges.js, `.husky/pre-commit`). */
-export const HOOK_STAGED = [
-  "README.md",
-  ".claude-plugin/marketplace.json",
-  "FEATURES.md",
-  ".claude/framework-audits/LEDGER.md",
-];
+export const HOOK_STAGED = ["README.md", ".claude-plugin/marketplace.json", "FEATURES.md"];
 
 /**
  * The open PR whose head is `branch` on the framework repo. The branch name is name-checked

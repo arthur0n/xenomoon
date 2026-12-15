@@ -17,6 +17,9 @@ A record follows OKF v0.3. The spec requires one key, `type`. This library also 
   the same kind.
 - `x-xenomoon-audience` — `internal` or `client`. Absent means `internal`. A client reads a record only
   when `client` and `stable`.
+- `x-xenomoon-held-by` — what holds the record's rule, in one of three forms: `structure` (the layout
+  makes the wrong way impossible), `check: <name>` (a check, hook or tool refuses it) or
+  `text: <reason>` (only words hold it, and why). Optional: a record without it stays valid.
 - Other keys are allowed. The strict check reports `supersedes`, `amends` and `audience`: run
   `migrate --v03` (below).
 
@@ -43,8 +46,9 @@ A record follows OKF v0.3. The spec requires one key, `type`. This library also 
 
 - `new <kind> <slug> --description "<decision>" [--title] [--tags a,b] [--status draft|stable|deprecated] [--by <who>]`
 - `new` also takes `--audience internal|client`, `--why`, `--context`, `--rejected`, `--consequences` (each also as `--why-file <path>` and so on, for a multi-line text).
+- `new` also takes `--held-by "structure" | "check: <name>" | "text: <reason>"`; any other value is refused and nothing is written.
 - `--project <dir> --audience client|internal` replaces `--root` on `new`, `amend`, `supersede` (never both): the project's library as the session tool writes it. `new` then needs `--why`; `--change <worktree>` sends a client record there.
-- `search [--tag t] [--status s] [--kind k] [--text word]`
+- `search [--tag t] [--status s] [--kind k] [--text word] [--held-by structure|check|text]` — `--held-by` keeps the records of that class; a record without the key is in none.
 - `amend <kind/slug> --note "<what changed>" [--via <kind/slug>] (--rejected|--consequences|--keep-sections)`
 - `supersede <kind/old> <kind/new> [--note] (--rejected|--consequences|--keep-sections)`
 - `check` — fields, body caps, links and index drift.

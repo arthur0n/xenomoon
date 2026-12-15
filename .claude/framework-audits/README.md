@@ -1,59 +1,45 @@
-# Framework audit ledger — how it works
+# Framework audit — how it works
 
-The self-audit ledger is **JSON-sourced**. Edit **`LEDGER.json`**; the readable `LEDGER.md` and the
-visual `ledger.html` are **generated** — never hand-edit them.
+Open findings are **lines of one index issue** on the framework repo ("audits: open findings (index)").
+A fixed finding is a **record** in `docs/library/findings/`. No file in this folder holds a finding.
 
 ## Files
 
-- **`LEDGER.json`** — the SOURCE OF TRUTH. The only file you edit. A `findings[]` array + meta.
-- **`LEDGER.md`** — generated readable view (committed; good for git diffs). Rebuilt from the JSON.
-- **`ledger.html`** — generated visual dashboard (gitignored; open in a browser). Rebuilt from the JSON.
-- **`harvested-sessions.txt`** — `/harvest-sessions` coverage sidecar (unchanged).
+- **`harvested-sessions.txt`** — `/harvest-sessions` coverage list (the sessions already mined).
 
-## Regenerate the views
+## Open findings — `issuekit finding`
+
+The lines sit between two markers of the issue body and are written only by the tool:
 
 ```bash
-npm run ledger        # LEDGER.json → LEDGER.md + ledger.html
+node ui/server/cli/issuekit.js finding list 202
+node ui/server/cli/issuekit.js finding add  202 --id <Dn-slug> --verdict fix-now|later --line "<one sentence: the problem + the proposed fix>"
+node ui/server/cli/issuekit.js finding done 202 --id <id> --record findings/<slug>
 ```
 
-The pre-commit hook also runs this and stages `LEDGER.md`, so the committed view always tracks the JSON.
+- A line is `- <id> · <verdict> · <sentence>`: one sentence of at most 200 characters, no line break,
+  no project or client name. `add` refuses a known id (any letter case).
+- `<id>` is a stable `<Dn>-<slug>` (`D1`..`D10`, the dimensions of `/framework-audit`); the fix
+  commands target findings by it.
+- `verdict` is `fix-now` (bucket 3/4) or `later` (bucket 5); a skipped finding (bucket 6) gets no line.
+- `done` removes the line only when the fix record exists and names what holds it.
 
-## Editing `LEDGER.json`
+## Fixed findings — `docs/library/findings/`
 
-- **Add a finding** → push an object to `findings[]`:
-  ```json
-  {
-    "id": "D8-slug",
-    "dim": "D8",
-    "bucket": 4,
-    "verdict": "fix-now",
-    "status": "open",
-    "finding": "one line: the problem + the proposed fix",
-    "pattern": "one line: the good pattern to follow (positive exemplar) — optional"
-  }
-  ```
-- **Apply / resolve a finding** → **DELETE its object** (git + the commit message are the fix record;
-  never stamp `done`). Dedup by `id`. Keep only `open`/`later` rows + `skip` tombstones.
+```bash
+node ui/server/cli/library-records.js new findings <slug> --project . --audience client --description "…" --why "…" --held-by "<structure | check: <name> | text: <reason>>"
+```
 
-## Schema
+- `--held-by` is required by `finding done`: `structure` (the fix is a structure), `check: <name>` (a
+  check, hook or tool holds it) or `text: <reason>` (text only, with the reason).
+- `docs/library/findings/index.md` is the generated list of what was fixed, one bullet per record;
+  nothing in it is written by hand. `npm run check:library` checks the records.
 
-| field     | meaning                                                                                                                                                                                           |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`      | stable `<Dn>-<slug>` — the fix commands target findings by this id                                                                                                                                |
-| `dim`     | `D1`..`D10` (see `dimensions` in the JSON)                                                                                                                                                        |
-| `bucket`  | `3` no-brainer · `4` improvement · `5` later · `6` skip                                                                                                                                           |
-| `verdict` | `fix-now` (3/4) · `later` (5) · `skip` (6)                                                                                                                                                        |
-| `status`  | `open` · `skip`                                                                                                                                                                                   |
-| `finding` | one line — problem + proposed fix (plain text; pipes/newlines are safe now, unlike the old table)                                                                                                 |
-| `pattern` | _optional_ one line — the good pattern to follow (positive exemplar), not just what to avoid. Loop's own anti-negative-instruction principle: state the target behavior, not only the prohibition |
+## Who writes what
 
-Meta keys: `lastAudit`, `parking[]`, `dimensions`, `buckets`, `verdicts`.
+`/framework-audit`, `/framework-feedback`, `/harvest-sessions` **add** finding lines;
+`/framework-audit-fix` and the `framework-nobrainer-fixer` agent write the record and mark the line
+**done**. All are human-gated.
 
-## Who edits it
-
-`/framework-audit`, `/framework-feedback`, `/harvest-sessions` **append** findings;
-`/framework-audit-fix` and the `framework-nobrainer-fixer` agent **remove** them.
-All operate on `LEDGER.json`, then regenerate the views.
-
-The full command loop these fit into (append → this ledger → apply, all human-gated) is mapped in
+The full command loop these fit into is mapped in
 [`docs/process/self-improvement.md`](../../docs/process/self-improvement.md).

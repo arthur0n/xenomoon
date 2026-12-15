@@ -99,21 +99,51 @@ function writeAll(root, writes) {
   for (const w of writes) safeWrite(root, w.file, w.text);
 }
 
+/** The header key naming what holds a record's rule (#199): a structure, a check, or text only. */
+export const HELD_BY_KEY = "x-xenomoon-held-by";
+/** The classes of `x-xenomoon-held-by`, each the word its value starts with. */
+export const HELD_BY_CLASSES = ["structure", "check", "text"];
+const HELD_BY_FORM = /^(?:structure|check: \S.*|text: \S.*)$/;
+
+/** The class (`structure`, `check`, `text`) of a held-by value, or null when it has none of the
+ * three forms `structure`, `check: <name>`, `text: <reason>`. @param {unknown} v */
+export function heldByClass(v) {
+  if (typeof v !== "string" || !HELD_BY_FORM.test(v)) return null;
+  return v === "structure" ? "structure" : v.slice(0, v.indexOf(":"));
+}
+
+/** The record text with `x-xenomoon-held-by` set, refused when the value has none of the three
+ * forms or does not read back. @param {string} text @param {string} value @param {string} label */
+function withHeldBy(text, value, label) {
+  if (!heldByClass(value))
+    fail(
+      `new ${label}: --held-by \`${value}\` must be \`structure\`, \`check: <name>\` or ` +
+        "`text: <reason>` — nothing written",
+    );
+  const patch = { [HELD_BY_KEY]: value };
+  const next = setFrontmatterFields(text, patch);
+  refuseOn(`new ${label}`, roundTripProblems(next, patch));
+  return next;
+}
+
 /**
  * Write one record in the OKF v0.3 shape and regenerate its kind index. Without `sections` the
  * body is the skeleton (empty Why, Rejected, Consequences); with them the record is complete.
+ * `heldBy` writes `x-xenomoon-held-by`; a value outside its three forms is refused.
  * @param {Lib} lib
  * @param {{ kind: string, slug: string, description: string, title?: string, tags?: string[],
- *   status?: string, by?: string, audience?: string, sections?: Body }} rec
+ *   status?: string, by?: string, audience?: string, heldBy?: string, sections?: Body }} rec
  * @returns {{ file: string, warnings: string[] }}
  */
 export function createRecord({ root, domainRoot }, rec) {
   const out = renderRecord(rec, author(rec.by));
   if ("refused" in out) fail(out.refused);
+  const label = `${rec.kind}/${rec.slug}`;
+  const text = rec.heldBy === undefined ? out.text : withHeldBy(out.text, rec.heldBy, label);
   guardWriteRoot(root, domainRoot);
   const file = path.join(root, rec.kind, `${rec.slug}.md`);
   if (existsSync(file)) fail(`${shown(file)} exists — amend or supersede it instead`);
-  safeWrite(root, file, out.text);
+  safeWrite(root, file, text);
   return { file, warnings: reindex(root, rec.kind) };
 }
 
@@ -318,15 +348,23 @@ export function amendRecord(lib, op) {
   return { target: `${t.kind}/${t.slug}`, warnings };
 }
 
+/** The held-by class of the record `<dir>/<slug>.md`, or null (no key, or none of the three
+ * forms). @param {string} dir @param {string} slug */
+function recordHeldBy(dir, slug) {
+  const data = parseFrontmatter(readFileSync(path.join(dir, `${slug}.md`), "utf8")).data ?? {};
+  return heldByClass(data[HELD_BY_KEY]);
+}
+
 /**
  * The records of one library root that pass every filter given (the records CLI's `search` and
  * the `library` tool's). `text` matches slug, title, description, tags and links, any case; a
- * missing root has none.
+ * missing root has none. `heldBy` (a class of HELD_BY_CLASSES) keeps the records whose
+ * `x-xenomoon-held-by` has that class; a record without the key is in none.
  * @param {string} base
- * @param {{ kind?: string, tag?: string, status?: string, text?: string }} [filter]
+ * @param {{ kind?: string, tag?: string, status?: string, text?: string, heldBy?: string }} [filter]
  * @returns {{ kind: string, record: import("../../../lib/records.js").LibRecord }[]}
  */
-export function searchRecords(base, { kind, tag, status, text } = {}) {
+export function searchRecords(base, { kind, tag, status, text, heldBy } = {}) {
   const needle = text?.toLowerCase();
   const hits = [];
   for (const kd of readLibrary(base)) {
@@ -335,6 +373,7 @@ export function searchRecords(base, { kind, tag, status, text } = {}) {
       if (tag && !r.tags.includes(tag)) continue;
       // r.status is the normalised OKF word (draft|stable|deprecated).
       if (status && r.status !== status) continue;
+      if (heldBy && recordHeldBy(kd.dir, r.slug) !== heldBy) continue;
       const hay = [r.slug, r.title, r.description, ...r.tags, ...r.supersedes, ...r.amends]
         .join(" ")
         .toLowerCase();

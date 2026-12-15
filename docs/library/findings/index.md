@@ -1,0 +1,10 @@
+# findings — index
+
+One line per record, sorted by filename: `- [<title>](<slug>.md) — <description>`
+
+- [commit-push-cli](commit-push-cli.md) — Did not move the metric: issuekit push-check gates a push in one call (landed 2026-09-02), but dispatches did not shrink. _(draft)_
+- [godot-docs-memoize](godot-docs-memoize.md) — Retired: the godot docs memoize fix (filed 2026-07-08) was never kept; its marker never fires in this fork. _(draft)_
+- [graphify-first](graphify-first.md) — Did not move the metric: a hint to use graphify before the first Grep (landed 2026-08-13); retire or re-scope. _(draft)_
+- [issue-digest](issue-digest.md) — issuekit show --digest gives a stage one capped view of an issue thread (landed 2026-09-02). _(draft)_
+- [pr-plumb-cli](pr-plumb-cli.md) — Merge, retarget, promote and prune run as one issuekit command in the main loop, not as agent dispatches (landed 2026-08-13). _(draft)_
+- [read-dedup](read-dedup.md) — A PreToolUse hook denies a repeated Read of the same file inside a 20-call window (landed 2026-07-24). _(draft)_

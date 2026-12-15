@@ -1,5 +1,5 @@
 ---
-description: Apply agreed framework-audit fixes by finding-id. Reads the audit ledger, applies ONLY the ids you pass, verifies, removes their ledger rows (git + the commit message hold the fix record). Manual, human-run. Forge-local (not shipped).
+description: Apply agreed framework-audit fixes by finding-id. Reads the open findings of the index issue, applies ONLY the ids you pass, verifies, writes a findings record with what holds the fix, then closes the line. Manual, human-run. Forge-local (not shipped).
 argument-hint: "<id[,id...]> | all-agreed"
 allowed-tools: Read, Glob, Grep, Bash, Write, Edit, Agent, Skill, mcp__ui__ask
 model: opus
@@ -15,14 +15,18 @@ never deletes/overwrites beyond the recorded fix. Run it caveman.
 ## Inputs
 
 - `$ARGUMENTS` = finding ids to apply: `D2-greybox,D1-combat` (comma or space separated).
-- `all-agreed` = every ledger finding whose verdict is `fix-now` and status `open`. Still
+- `all-agreed` = every open line of the index issue whose verdict is `fix-now`. Still
   itemize what it will touch before applying.
 
 ## Where the data lives (repo-relative; cwd = forge root)
 
-- **Ledger:** `.claude/framework-audits/LEDGER.json` — the SOURCE OF TRUTH (a `findings[]` array) for
-  ids, fixes, status. `LEDGER.md` is a GENERATED VIEW — after any write run `npm run ledger`
-  (never hand-edit it; the pre-commit hook regenerates too). Schema: `.claude/framework-audits/README.md`.
+- **Open findings:** one line each (id, verdict, one sentence) on the index issue #202, read with
+  `node ui/server/cli/issuekit.js finding list 202` and closed only with `finding done` (step 5).
+  The line is a short, OLD claim; the reasoning behind it was in the run chat that filed it, so
+  read the files it names.
+- **Fixed findings:** records in `docs/library/findings/`, written with
+  `node ui/server/cli/library-records.js new findings <slug> --project . --audience client --description "<verdict>" --why "…" --held-by "<structure | check: <name> | text: <reason>>"`;
+  `docs/library/findings/index.md` is the generated list. See `plugin/docs/library-record-standard.md`.
 - **Targets:** `plugin/skills/*/SKILL.md`, `plugin/agents/*.md`, `domains/*/orchestrator.md` (the
   pack source; `plugin/orchestrator.md` once installed), the forge-local `.claude/commands/*.md`
   (the self-improvement commands — this fork ships NO `plugin/commands/` surface; a D7 finding
@@ -41,14 +45,14 @@ never deletes/overwrites beyond the recorded fix. Run it caveman.
 
 ## Steps
 
-1. **Resolve ids.** Parse `LEDGER.json` (a real JSON parse of `findings[]`). For each requested id
-   find its object. If an id is missing (already resolved — applied findings are REMOVED, not kept),
-   **skip it and say so** — do not apply. If its verdict is `later`/`skip` (not `fix-now`): under
+1. **Resolve ids.** Run `finding list 202`. For each requested id find its line. If an id is
+   missing (already resolved — a closed finding leaves the issue and has a record), **skip it and
+   say so** — do not apply. If its verdict is `later`/`skip` (not `fix-now`): under
    `all-agreed` this still means skip (that mode only ever means `fix-now`+`open`); but when the
    human explicitly named the id in `$ARGUMENTS`, that IS the override — proceed, and note the
    override in the report. Never apply an id the human didn't name.
 2. **Itemize before acting — and CHECK THE FINDING'S PREMISES against the repo.** List each id → the
-   exact files it will change and the operation. A ledger row is an OLD claim about the repo, not a
+   exact files it will change and the operation. A finding line is an OLD claim about the repo, not a
    verified fact: before you edit, read the code it names and confirm each premise still holds (the
    surface exists, the data source it counts actually accumulates, the named consumer really carries
    that data). If a premise is FALSE, stop and re-decide with the human (`mcp__ui__ask`) — apply the
@@ -89,7 +93,7 @@ never deletes/overwrites beyond the recorded fix. Run it caveman.
      A THIRD shape: a duplicated COMMAND FILE across the shipped/forge-local boundary (a shipped
      copy under `plugin/` shadowing a `.claude/commands/*.md`) — delete the shipped copy (the
      practice is forge-local only) and sweep refs with `rg`; also check each copy's data source
-     (e.g. a ledger path) BEFORE deleting — if the copies point at DIFFERENT files, deleting one
+     (e.g. a data path) BEFORE deleting — if the copies point at DIFFERENT files, deleting one
      copy can orphan the other's CORE-tracked resource, so redirect or fold it in first.
      A FOURTH shape: a deliberately-INLINE fleet-standard block (not a skill candidate — a terse
      rule meant to live inline in every agent) that has DRIFTED into variants across agents —
@@ -120,7 +124,7 @@ never deletes/overwrites beyond the recorded fix. Run it caveman.
    - **D9 (harness simplification):** **strip** — apply the agreed removal/down-tier (edit the
      agent's `model:` / skill list, trim the scaffold, drop the dead gate step), then confirm the
      sample task + full verify still pass (a strip must not regress the gate). Deleting a WHOLE agent
-     bites one spot no gate guards: correct any SIBLING ledger row that counts/names it
+     bites one spot no gate guards: correct any SIBLING open line that counts/names it
      (e.g. `13 sonnet + 2 haiku`). Or **harden** — draft the named check as a `check:*` script in
      `ui/server/cli/` wired into `npm run validate` (the fork's gate machinery). The canonical
      harden is NOT a bespoke checker that re-implements an existing analyzer — prefer escalating a
@@ -138,14 +142,14 @@ never deletes/overwrites beyond the recorded fix. Run it caveman.
      `## Requirements`. Unlike D3 this is NOT a rename: sweep only
      refs to NEUTRAL content that MOVED to the base; leave valid domain-named refs intact.
    - **D12 (supply chain — bump a pinned dependency):** re-run `rtk npm run check:deps` FIRST; the
-     ledger row records an age judged on the day it was written, and a version that was held then may
+     finding line records an age judged on the day it was written, and a version that was held then may
      be eligible now (or a newer one may have superseded it, restarting its own quarantine). Apply
      ONLY what the check reports as `ready`, one package at a time —
      `rtk npm update <name> --package-lock-only` — **never `npm audit fix`**, which applies the
      quarantined candidates too. Then re-run the check and read what actually landed: a bump can pull
      in a package fresher than the quarantine even when the bump itself is aged, and npm does not say
      which bump brought which. If a held version appears in the tree afterwards, `git checkout
-package-lock.json` and leave the row for the next pass. Verify with `rtk npm ci` +
+package-lock.json` and leave the line open for the next pass. Verify with `rtk npm ci` +
      `XENOMOON_DOMAIN=webapp rtk npm test` (a transitive bump is a runtime change, not a doc edit),
      and commit the lockfile ALONE — a dependency move belongs in its own revertable commit.
 4. **Verify.** If any framework file changed: `rtk npm run validate` (tsc + eslint, zero
@@ -160,30 +164,36 @@ package-lock.json` and leave the row for the next pass. Verify with `rtk npm ci`
    the finding touched). A pre-existing red from unrelated uncommitted WIP (a doc-only fix can't
    trip tsc/eslint) is NOT yours to fix or revert — say so and leave it. If the red IS yours, fix
    or revert that id and say so — never leave a gate red that your change caused.
-5. **Record — REMOVE, don't stamp.** DELETE each applied id's object from `LEDGER.json`'s `findings[]`
-   (match by `id`) — do NOT mark it `done <YYYY-MM-DD>` (git + this run's commit message are the "what
-   was fixed" record, so the ledger stays lean — no `done` findings accumulate as distraction). If it
-   clears the LAST `open`/`fix-now` finding anywhere in the ledger (the whole backlog is resolved),
-   set `lastAudit` to a fresh one-line summary. Leave `later`/`skip` and un-applied findings untouched.
-   Then run `npm run ledger` to regenerate the `LEDGER.md` + `ledger.html` views.
+5. **Record — a record first, then close the line.** For each applied id, after the gate is green:
+   (a) name what holds the fix, by the layer it landed on: `structure` (the shape of the code or
+   files makes the wrong way impossible), `check: <name>` (a gate script, hook, lint rule or tool
+   that fails on the wrong way — name it exactly), or `text: <reason>` (only words hold it, and the
+   reason it cannot be a check or a structure). A fix that is only text where a check could hold it
+   is finished as the check first, or carries its reason.
+   (b) write the record:
+   `node ui/server/cli/library-records.js new findings <slug> --project . --audience client --description "<what was decided, one line>" --why "<the problem it fixed>" --held-by "<structure | check: <name> | text: <reason>>"`
+   (`<slug>` = the id, kebab-case; no project name in any field).
+   (c) close the line:
+   `node ui/server/cli/issuekit.js finding done 202 --id <id> --record findings/<slug>`. It
+   refuses when the record is missing or has no `held-by`, and prints the command that fixes it.
+   Leave `later` and un-applied lines untouched.
 6. **Self-critique (in a subagent).** This is self-improvement — improve the loop, not just the fix.
    Dispatch this critique to a throwaway subagent so its reasoning never becomes main-window context
    debt: hand it the run's notes and have it flag anything that tripped the apply (a dimension
-   playbook that misfit the finding, a blast-radius ref the playbook forgot, an ambiguous ledger
+   playbook that misfit the finding, a blast-radius ref the playbook forgot, an ambiguous finding
    field, a step that didn't pay off), and if a fix to THIS command or a dimension playbook is
-   obvious and safe apply it there. It RETURNS ONLY the one-line verdict. Since this command REMOVES
-   rows (no entry to hold a `Process note`), carry that one line into the run's report + commit
-   message instead. Keep the verdict, not the critique transcript.
-7. **Report — terse.** Per id: applied / skipped (+why), files changed, validate result, plus any
-   self-critique note from step 6. This per-id summary IS the fix record now that rows are removed —
-   carry it into the commit message (git, not the ledger, is the changelog; no separate changelog
-   needed). End with anything still `open` the human may want next.
+   obvious and safe apply it there. It RETURNS ONLY the one-line verdict; carry that one line into
+   the run's report + commit message. Keep the verdict, not the critique transcript.
+7. **Report — terse.** Per id: applied / skipped (+why), files changed, validate result, the
+   record written and what holds it (`held-by`), plus any self-critique note from step 6. Carry
+   the per-id summary into the commit message. End with anything still open on the index issue the
+   human may want next.
 
 ## Do this
 
-- **Apply only the ids the human passed** — resolve each against `findings[]`; if an id is
-  `later`/`skip` or already removed (resolved), skip it and say so. Never invent findings.
-- **Verify the finding's premises in the repo before you edit** — read the code the row names; a
+- **Apply only the ids the human passed** — resolve each against `finding list 202`; if an id is
+  `later` (and not named) or already closed (resolved), skip it and say so. Never invent findings.
+- **Verify the finding's premises in the repo before you edit** — read the code the line names; a
   premise that no longer holds means stop, re-decide with the human, and report the deviation.
 - **Keep the gate green — that YOUR change didn't break** — `rtk npm run validate` must pass for
   what your edits touched; fix or revert the offending id rather than leaving it red. But first

@@ -1,5 +1,5 @@
 ---
-description: Framework self-audit — score agents/skills/orchestrator/commands across 12 quality dimensions, record findings in the ledger, propose fixes, critique itself. Manual, human-run. Forge-local (not shipped).
+description: Framework self-audit — score agents/skills/orchestrator/commands across 12 quality dimensions, file findings on the index issue, propose fixes, critique itself. Manual, human-run. Forge-local (not shipped).
 argument-hint: "[D1..D12 | all]"
 allowed-tools: Read, Glob, Grep, Bash, Write, Edit, Agent, Skill, mcp__ui__form, mcp__ui__tasks, mcp__ui__ask
 model: opus
@@ -47,10 +47,14 @@ properties the promotion rubric (`plugin/docs/process/promotion.md`) demands.
 - **Library (AGNOSTIC records only — ships to every project):** `plugin/library/**/*.md`. A domain
   pack installs its records here (findings/verdicts/etc.); CORE ships only `README.md` + `token-audits/`.
   A project's specific FACTS live PROJECT-LOCAL (the bound project repo), never here.
-- **Ledger:** `.claude/framework-audits/LEDGER.json` — the SOURCE OF TRUTH (a `findings[]` array);
-  read FIRST, append findings AFTER (push objects to `findings[]`, dedup by `id`). `LEDGER.md` is a
-  committed readable view — regenerate it with `npm run ledger` after any write, never by hand. Full
-  schema: `.claude/framework-audits/README.md`.
+- **Open findings:** one line each on the index issue #202, written only by
+  `node ui/server/cli/issuekit.js finding add | list | done`. Read FIRST with `finding list 202`;
+  add AFTER with `finding add 202 --id <id> --verdict fix-now|later --line "<one sentence, max 200 chars>"`
+  (it refuses a known id).
+- **Fixed findings:** records in `docs/library/findings/` (`docs/library/findings/index.md` is the
+  generated list). Search them BEFORE filing:
+  `node ui/server/cli/library-records.js search --project . --kind findings --text <word>`
+  (`--held-by text` lists the records held by text only, the ones that can drift back).
 
 **Search with the Grep TOOL or `/opt/homebrew/bin/rg` (full path) — NOT bash `grep`.** A hook routes
 bash `grep`/`rg` through `rtk`, which silently DROPS and MANGLES matches (it rewrote the literal word
@@ -108,13 +112,13 @@ status.
 0. **Load caveman first.** Before anything else, invoke the `caveman` skill — this command
    reports in caveman mode (terse; all technical substance kept, only fluff dropped).
 
-1. **Read the ledger.** Parse `LEDGER.json` (a real JSON parse of `findings[]`, not a table scan) —
-   pruned after each pass, so it holds the last-audit date (`lastAudit`) plus any findings still
-   `open`/`later`. Don't re-surface a finding already in `findings[]` open/later (or one `lastAudit`
-   says was resolved); otherwise audit fresh against the current files.
+1. **Read the open findings and the records.** Run `finding list 202`: the lines still open
+   (`fix-now` or `later`). Search `docs/library/findings/` for the topic of each candidate (see
+   "Open findings" above). Don't re-surface a finding that is an open line or that a record already
+   shows as fixed; otherwise audit fresh against the current files.
 
 2. **Pick scope.** Default `all`. `$ARGUMENTS` overrides: a **dimension id** (`D3`) audits just
-   that one; a **finding id** (`D7-scope-stale-four`) re-verifies that single open ledger finding
+   that one; a **finding id** (`D7-scope-stale-four`) re-verifies that single open finding
    against current files — refine/confirm it for the human to apply, not a fresh scan. Skip any
    dimension audited recently unless its area changed since (check git).
 
@@ -307,10 +311,11 @@ and skills, then a person in review. Hold this pass against it:
   sentence, where a check or a structure change could do the job, is rewritten before it is
   recorded, or carries the reason it must stay text ("judgment, because …").
 - Count, in `plugin/docs/flow/*.md`, the lines marked `[judgment]` and `[code, not built]`, and
-  compare with the last pass (write the two numbers in `lastAudit`). The numbers should fall. A rise
-  is a finding.
-- A rule that was corrected twice since the last pass (the debrief queue, the ledger, git log of the
-  rule files) is a candidate for a check: name it.
+  compare with the last pass (write the two numbers in a comment on the index issue,
+  `gh issue comment 202`, and read the last pass's numbers from the newest such comment). The numbers
+  should fall. A rise is a finding.
+- A rule that was corrected twice since the last pass (the debrief queue, git log of the rule files)
+  is a candidate for a check: name it.
 - A rule stated in more than one file is a finding: one home, the other places point to it.
 - Re-read the two pages only when the pass has a question they could answer; the four layers above
   are enough for the routine check.
@@ -326,21 +331,21 @@ and skills, then a person in review. Hold this pass against it:
    (e.g. `D1-roster-overlap`, `D2-stale-citation`, `D5-research-presenting`) — the fix command targets findings by
    this id, so reuse the same id across runs for the same issue.
    **Then classify each survivor's SCOPE** (`plugin/docs/process/updates-routing.md`): a
-   FRAMEWORK/spine defect → the ledger (below, the normal path). A missing DOMAIN capability
-   (the fix is really a skill/record the domain pack should carry) → do NOT ledger it — emit the
+   FRAMEWORK/spine defect → a line on the index issue (below, the normal path). A missing DOMAIN capability
+   (the fix is really a skill/record the domain pack should carry) → do NOT file it — emit the
    draft content in the run report for the human to materialize via foreground `/learn`
    (promotions board → `domains/<name>/plugin/`). A PROJECT-only fact → the project's CLAUDE.md,
    noted in the report.
 
-5. **Record — brief, and KEEP THE LEDGER LEAN.** For each surviving finding, push ONE object to
-   `LEDGER.json`'s `findings[]` (dedup by `id`): `{ id, dim, bucket, verdict, status, finding }`
-   plus an optional `pattern` (one line — the good pattern to follow, a positive exemplar, not just
-   the problem). `finding` is one line (problem + proposed fix), `dim` is the id's `D`-prefix. Update `lastAudit`,
-   then run `npm run ledger` to regenerate the readable `LEDGER.md` + `ledger.html` views. The
-   ledger is EPHEMERAL working state, not a history log: carry only findings still `open`/`later`.
-   **Once a pass fully resolves (nothing left `open`), PRUNE `findings[]` empty and set `lastAudit`
-   to a one-line summary of what the pass did** — the fixes live in the files + git, not here. Don't
-   let it accumulate done/skip history.
+5. **Record — one sentence, layer first.** For each surviving finding, first name what would hold
+   its fix (Dune layer, see below): a **structure**, a **check / hook / tool**, or **text only
+   with the reason** ("judgment, because …"). A fix that is one more sentence where a check or a
+   structure could do the job is rewritten before it is filed. Then run
+   `finding add 202 --id <Dn>-<slug> --verdict fix-now|later --line "<one sentence>"`: the sentence
+   is the problem, the layer and the proposed fix, at most 200 characters, no line break, no
+   project name. The evidence (`file:line`, counts) and any long reasoning stay in this run's chat
+   output (step 6), never on the issue. `skip` findings are not filed. The issue holds only what is
+   still open: a fixed finding leaves it through `/framework-audit-fix`, which writes its record.
 
 6. **Present — the 6 buckets (research-presenting convention).** Report like the
    `research-presenting` skill teaches (`plugin/skills/research-presenting/SKILL.md`): never gate a
@@ -353,7 +358,7 @@ and skills, then a person in review. Hold this pass against it:
    3. **No-brainers** — mechanical, safe fixes to apply as-is. List each by `id`.
    4. **Improvements** — worth fixing but needs rework/judgment, and HOW. List each by `id`.
    5. **System / Later** — framework-level ideas to park (reuse the framework's existing
-      "Later" parking; record in the ledger, don't fix now).
+      "Later" parking; file it with `finding add`, don't fix now).
    6. **Skip** — looked like issues but aren't worth the churn; say why.
       Verdict sits on top: each finding is `fix-now` (bucket 3/4) / `later` (5) / `skip` (6).
       If `mcp__ui__form` is available, lead with a read-only `note` carrying the buckets +
@@ -364,24 +369,24 @@ and skills, then a person in review. Hold this pass against it:
 7. **Self-critique (in a subagent).** This is self-improvement — improve the loop, not just the
    findings. Dispatch this critique to a throwaway subagent so its reasoning never becomes
    main-window context debt: hand it the run's notes and have it propose one
-   fix to THIS command or the ledger format (a better signal to grep, a missing dimension, a step
+   fix to THIS command or the finding format (a better signal to grep, a missing dimension, a step
    that didn't pay off), and if a fix is obvious and safe apply it there. It RETURNS ONLY the
-   one-line verdict — record that as the entry's `Process note` (or `none`). Keep the verdict, not
-   the critique transcript.
+   one-line verdict — put it at the end of the run report as `Process note` (or `none`). Keep the
+   verdict, not the critique transcript.
 
 ## Do this
 
-- **Audit fresh ground** — check the ledger first and spend the pass on dimensions not covered
+- **Audit fresh ground** — read the open findings and the records first and spend the pass on dimensions not covered
   recently (re-audit one only when its area changed).
 - **Filter before reading** — pull just the slice you need with the Grep tool / full-path `rg` /
   `wc` / sub-agents (the `rtk` hook drops match content from bash `grep`/`rtk grep`, so those never
   see the real matches — see the search warning above).
 - **Report; let the human apply.** This command surfaces buckets; `/framework-audit-fix` applies
   the agreed ids and the human decides. Writing under `plugin/` or auto-applying is never this
-  command's job (step 7's tweaks to this command / ledger are the one exception).
+  command's job (step 7's tweaks to this command are the one exception).
 - **Keep the framework agnostic** — a project's specific FACTS live PROJECT-LOCAL (the bound project
   repo). `plugin/library/` ships to every project, so it too holds AGNOSTIC records only — never a
   project fact.
 - **Treat `docs/roadmap/*.md` as out of scope** — it's forge-local project history. Only flag a
   SHIPPED file that cites it as reference/authority (D2); the roadmap doc itself stays untouched.
-- **Write one-line ledger entries** — brevity is the point; the next run reads them first.
+- **Write one-sentence findings** — brevity is the point; the next run reads them first.

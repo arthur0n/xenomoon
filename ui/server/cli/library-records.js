@@ -4,7 +4,9 @@
 //        [--title "<title>"] [--tags a,b] [--status draft|stable|deprecated] [--by <who>] [--audience internal|client]
 //        [--why "<text>"] [--context "<text>"] [--rejected "<text>"] [--consequences "<text>"]
 //        (each also --why-file <path> etc., for a multi-line text)
+//        [--held-by "structure" | "check: <name>" | "text: <reason>"]   (#199)
 //   node ui/server/cli/library-records.js search [--tag t] [--status s] [--kind k] [--text word]
+//        [--held-by structure|check|text]
 //   node ui/server/cli/library-records.js amend <kind/slug> --note "<change>" [--via <kind/slug>]
 //        (--rejected "<text>" | --consequences "<text>" | --keep-sections)
 //   node ui/server/cli/library-records.js supersede <kind/old> <kind/new> [--note "<change>"]
@@ -32,6 +34,7 @@ import { REPO, checkRoots, defaultRoots } from "../features/library/library-io.j
 import { frameworkPluginDir } from "../core/project-domain.js";
 import { migrateRecord } from "../features/library/library-migrate.js";
 import {
+  HELD_BY_CLASSES,
   RecordRefusal,
   amendRecord,
   createRecord,
@@ -80,6 +83,7 @@ const { values: opt, positionals } = parseArgs({
     "rejected-file": { type: "string" },
     "consequences-file": { type: "string" },
     "dry-run": { type: "boolean" },
+    "held-by": { type: "string" },
   },
 });
 const root = path.resolve(opt.root ?? path.join(frameworkPluginDir(REPO), "library"));
@@ -185,6 +189,7 @@ function cmdNew() {
     status: opt.status,
     by: opt.by,
     audience: opt.audience,
+    heldBy: opt["held-by"],
     sections: body,
   };
   write(
@@ -203,6 +208,9 @@ function cmdNew() {
 function cmdSearch() {
   if (opt.status !== undefined && !RECORD_STATUSES.includes(/** @type {any} */ (opt.status)))
     fail(`unknown status \`${opt.status}\` (allowed: ${RECORD_STATUSES.join("|")})`);
+  const heldBy = opt["held-by"];
+  if (heldBy !== undefined && !HELD_BY_CLASSES.includes(heldBy))
+    fail(`unknown --held-by \`${heldBy}\` (allowed: ${HELD_BY_CLASSES.join("|")})`);
   let hits = 0;
   // --project reads what the session tool's search reads: the client part, the internal part.
   const own =
@@ -216,7 +224,7 @@ function cmdSearch() {
 
 /** Print the hits of one library root; returns their count. @param {string} base */
 function searchRoot(base) {
-  const hits = searchRecords(base, opt);
+  const hits = searchRecords(base, { ...opt, heldBy: opt["held-by"] });
   for (const { kind, record: r } of hits) {
     const tags = r.tags.length ? ` [${r.tags.join(", ")}]` : "";
     console.log(`[${shown(base)}] ${kind}/${r.slug} (${r.status})${tags} — ${r.description}`);

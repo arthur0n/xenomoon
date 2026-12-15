@@ -1,5 +1,5 @@
 ---
-description: Harvest past session logs for recurring framework friction — mine the bound project's .xenomoon/logs/session-*.ndjson (human corrections, agent errors, ask-storms) plus the human's recorded NOs (.xenomoon/promotions.json rejects, qa-divergence.md overrides), distil into framework findings, append to the audit ledger as open findings. The automated sibling of /framework-feedback. Never auto-applies; the human applies via /framework-audit-fix. Manual, human-run. Forge-local (not shipped).
+description: Harvest past session logs for recurring framework friction — mine the bound project's .xenomoon/logs/session-*.ndjson (human corrections, agent errors, ask-storms) plus the human's recorded NOs (.xenomoon/promotions.json rejects, qa-divergence.md overrides), distil into framework findings, file them on the index issue as open findings. The automated sibling of /framework-feedback. Never auto-applies; the human applies via /framework-audit-fix. Manual, human-run. Forge-local (not shipped).
 argument-hint: "[N | session-tag]"
 allowed-tools: Read, Glob, Grep, Bash, Write, Edit, mcp__ui__ask
 model: opus
@@ -23,7 +23,7 @@ runs **`/framework-audit-fix <ids>`** to apply exactly the ones they agree to. R
 you just had. Neither sees friction that only shows up as a **pattern across many past sessions**.
 `/token-audit` already reads these same logs — but only for token _cost_. Nothing reads them for
 framework _quality_. This command is that reader: logs → recurring friction → the same human-gated
-bucket flow. No new infrastructure — it writes to the SAME `.claude/framework-audits/LEDGER.json` and
+bucket flow. No new infrastructure — it files to the SAME index issue (#202) and
 is applied by the SAME `/framework-audit-fix`.
 
 ## Where the data lives (repo-relative; cwd = forge root)
@@ -42,16 +42,19 @@ is applied by the SAME `/framework-audit-fix`.
     a `tool_result` with `is_error`; hook failures. (Same `.message.*` shape `/token-audit` uses.)
   - **`type=="ask"`** — an agent stopped to ask the human. A storm of asks in one domain = ambiguity
     in a skill/rule worth tightening.
-- **Ledger (write findings here):** `.claude/framework-audits/LEDGER.json` — the SOURCE OF TRUTH
-  (a `findings[]` array); read FIRST (dedup), append AFTER (push objects, then run `npm run ledger` to regenerate the views).
-  `LEDGER.md` / `ledger.html` are GENERATED VIEWS — never hand-edit. Its meta defines the
-  **dimensions D1–D10**, **buckets** (3/4/5/6), **verdict** and **status**. Reuse them exactly —
-  `/framework-audit-fix` resolves by id. Schema: `.claude/framework-audits/README.md`.
+- **Open findings (write here):** one line each on the index issue #202, written only by
+  `node ui/server/cli/issuekit.js finding add | list | done`. Read FIRST with `finding list 202`
+  (dedup); add AFTER with `finding add 202 --id <id> --verdict fix-now|later --line "<one sentence, max 200 chars>"`
+  (it refuses a known id). The **dimensions D1–D10**, **buckets** (3/4/5/6) and **verdict** are those
+  of `/framework-audit`; reuse them exactly — `/framework-audit-fix` resolves by id.
+- **Fixed findings:** records in `docs/library/findings/` (`index.md` is the generated list).
+  Search them before filing:
+  `node ui/server/cli/library-records.js search --project . --kind findings --text <word>`.
 - **Decision feedback (the second inflow):** the bound project's `.xenomoon/` (`<project>/.xenomoon/`) —
   `promotions.json` (each `{id, kind, name, reason, status}`; `status: "rejected"` = the human REFUSED
   a capability the framework offered) and `qa-divergence.md` (one line per verdict the human OVERRODE
   — a FAIL that was fine, a PASS that shipped a bug). These are the loop's only records of a human
-  saying **no**, and nothing reads them: they never reach `LEDGER.json`, so a rejection that keeps
+  saying **no**, and nothing else reads them: they never reach the index issue, so a rejection that keeps
   recurring teaches the framework nothing. Small files — read them whole.
 - **Coverage sidecar:** `.claude/framework-audits/harvested-sessions.txt` — one session-tag per line,
   the sessions already harvested. Read first so you never re-scan; append after. Create it if absent.
@@ -62,10 +65,10 @@ lines, which `rtk grep`/`jq` handle.)
 
 ## Steps
 
-1. **Read coverage + ledger.** Open `harvested-sessions.txt` if it exists (absent = nothing covered
-   yet; step 8 creates it) and parse `LEDGER.json`
-   (its `findings[]` still `open`/`later` + the `lastAudit` line). So you neither re-scan a covered
-   session nor re-file a finding already recorded.
+1. **Read coverage + open findings.** Open `harvested-sessions.txt` if it exists (absent = nothing
+   covered yet; step 8 creates it), run `finding list 202`, and search `docs/library/findings/` for
+   each candidate's topic. So you neither re-scan a covered session nor re-file a finding already
+   open or already fixed.
 
 2. **Pick scope.** List `<project>/.xenomoon/logs/session-*.ndjson`, drop tags already in the coverage file, take the
    newest **2** of what remains. `$ARGUMENTS` overrides: a bare number sets the count (e.g. `4`); a
@@ -105,8 +108,8 @@ lines, which `rtk grep`/`jq` handle.)
    real file. Weight **recurrence** — a one-off is noise; a pattern across turns/sessions is signal.
    Aim for the handful that matter (usually 1–3), not a transcript paraphrase.
    **Classify each survivor's SCOPE** (`plugin/docs/process/updates-routing.md`): FRAMEWORK
-   (spine defect) → the ledger below, as before. A recurring pattern that's really a missing
-   DOMAIN capability (a technique/record the active pack should carry) → do NOT ledger it —
+   (spine defect) → a line on the index issue, below. A recurring pattern that's really a missing
+   DOMAIN capability (a technique/record the active pack should carry) → do NOT file it —
    emit the draft content in the run report for the human to materialize via foreground
    `/learn` (promotions board). PROJECT-only friction routes per step 6.
 
@@ -115,18 +118,21 @@ lines, which `rtk grep`/`jq` handle.)
    one-off facts is NOT a framework finding: say so and point it project-local (the project repo's
    `.claude/` / `design/` / its own `library/`). Never route a project fact into a `plugin/` skill or
    `plugin/library/` — it ships to every install (promotion rubric; audit **D2**). Drop these from the
-   ledger write.
+   filing.
 
-7. **Map + write an explicit fix; dedup; append.** For each surviving finding: tag the **nearest
+7. **Name the layer, map + write an explicit fix; dedup; file.** For each surviving finding: first
+   name what would hold the fix — a **structure**, a **check / hook / tool**, or **text only with
+   the reason** ("judgment, because …"; the Dune layers of `/framework-audit`); a fix that is one
+   more sentence where a check or a structure could do the job is rewritten first. Tag the **nearest
    dimension** `<Dn>` (D1 over-cap agent · D2 contamination · D3 name↔scope · D4 data-driven · D5
    bloat/dup · D6 orchestrator · D7 commands · D8 verify-flow · D9 harness · D10
    abstraction-level/domain-layering) so `/framework-audit-fix`'s
-   playbook applies; write the **fix concretely** (target `file` + before→after / block to add);
-   assign **bucket**/`verdict`/**id** `<Dn>-<slug>` (reuse an existing id for the same issue). Push
-   ONE `open` object per finding to `LEDGER.json`'s `findings[]` — `{ id, dim, bucket, verdict,
-status: "open", finding }` (`dim` = the id's `D`-prefix), plus an optional `pattern` (one line — the
-   good pattern to follow, a positive exemplar, not just the problem) — then run `npm run ledger`. Don’t
-   duplicate an id already in `findings[]`. Keep each `finding` one line.
+   playbook applies; write the **fix concretely** (target `file` + before→after / block to add) in
+   this run's chat output; assign **bucket**/`verdict`/**id** `<Dn>-<slug>` (reuse an existing id
+   for the same issue). Then file ONE line per finding:
+   `finding add 202 --id <Dn>-<slug> --verdict fix-now|later --line "<one sentence>"` (problem,
+   layer and fix in at most 200 characters, no line break, no project name). `add` refuses an id
+   already open.
 
 8. **Record coverage.** Append every scanned tag to `harvested-sessions.txt` (even ones that yielded
    no finding — they're covered). The next run skips them.
@@ -139,10 +145,10 @@ status: "open", finding }` (`dim` = the id's `D`-prefix), plus an optional `patt
 
 10. **Self-critique (in a subagent).** This is self-improvement — improve the loop, not just the
     findings. Dispatch this critique to a throwaway subagent so its reasoning never becomes main-window
-    context debt: hand it the run's notes and have it propose one tweak to THIS command or the ledger
+    context debt: hand it the run's notes and have it propose one tweak to THIS command or the finding
     format (a better signal to grep, a missing case), and if a fix is obvious and safe apply it there.
-    It RETURNS ONLY the one-line verdict — record that as the entry's `Process note` (or `none`). Keep
-    the verdict, not the critique transcript.
+    It RETURNS ONLY the one-line verdict — put it at the end of the report as `Process note` (or
+    `none`). Keep the verdict, not the critique transcript.
 
 ## Do this
 
@@ -152,12 +158,12 @@ status: "open", finding }` (`dim` = the id's `D`-prefix), plus an optional `patt
 - **Read the human's NOs too** — `promotions.json` rejects + `qa-divergence.md` overrides, weighted by
   recurrence; they are decision feedback nothing else in the loop reads.
 - **Record; let the human apply.** This command files findings; `/framework-audit-fix` applies the
-  agreed ids and the human decides (step 10's tweak to this command / ledger is the one exception —
+  agreed ids and the human decides (step 10's tweak to this command is the one exception —
   no other `plugin/` writes).
 - **Keep findings framework-general** — a project-specific learning lives project-local
   (`plugin/library/` = AGNOSTIC records only).
-- **File only fresh, real friction** — dedup against ids already `open`/`later`, and file only what
+- **File only fresh, real friction** — dedup against the open lines and the `findings` records, and file only what
   the logs actually show.
 - **Search with the Grep tool / full-path `rg` (or `jq`), and prefix shell with `rtk`** — bash
   `grep` is `rtk`-filtered and drops matches.
-- **Write one-line ledger entries** — brevity is the point; the next run reads this first.
+- **Write one-sentence findings** — brevity is the point; the next run reads this first.

@@ -1,15 +1,15 @@
 ---
-description: Daily token-usage audit — scan the 2 newest unanalyzed session logs for agent/LLM turns that could be deterministic, record offenders in the ledger, and file a task per opportunity. Self-improving. Manual, human-run. Forge-local (not shipped).
+description: Daily token-usage audit — scan the 2 newest uncovered session logs for agent/LLM turns that could be deterministic, record the run in the token history, and add a finding line per opportunity. Self-improving. Manual, human-run. Forge-local (not shipped).
 argument-hint: "[N | session-tag]"
-allowed-tools: Read, Glob, Grep, Bash, Write, Edit, mcp__ui__tasks
+allowed-tools: Read, Glob, Grep, Bash, Write, Edit
 model: opus
 ---
 
 # Token audit — find agent turns we could make deterministic
 
 A daily habit, not a one-shot. Each run mines a couple of session logs for spend we
-could remove, records what it found so the next run skips it, files tasks for the human,
-and critiques itself. You won't get it right the first time — that's expected.
+could remove, marks them covered so the next run skips them, adds a finding line per
+opportunity for the human, and critiques itself. You won't get it right the first time — that's expected.
 
 ## Why this exists
 
@@ -28,29 +28,31 @@ and critiques itself. You won't get it right the first time — that's expected.
   Filenames are ISO timestamps, so a lexical sort is chronological. The tag is the part
   between `session-` and `.ndjson`.
 - Each line is `{ts, dir, type, message, ...}`. The signals you want:
-  - `result` events → `message.usage.{input_tokens,output_tokens,cache_creation_input_tokens,cache_read_input_tokens}` and `message.total_cost_usd` (per turn).
+  - `result` events → `message.usage.{input_tokens,output_tokens,cache_creation_input_tokens,cache_read_input_tokens}` and `message.total_cost_usd` (cumulative per session: a session's cost is its last value, a turn's cost is the rise since the previous result).
   - `assistant` events → `message.message.content[].{type:"tool_use", name, input}` (the actual `Read`/`Grep`/`Glob`/`Bash`/`Task`/`Agent` calls) and `parent_tool_use_id` (subagent nesting).
-- Ledger: `.claude/token-audits/LEDGER.md` — read first, append after.
+- Open opportunities: lines of the framework repo's index issue of open findings
+  (`node ui/server/cli/issuekit.js finding list 202`; the id of an opportunity is its line id).
+- The sessions already covered and every run's numbers: `.claude/token-audits/history.json` (`covered[]` + `records[]`),
+  written only by `node ui/server/cli/token-history.js`.
 
 ## Steps
 
-1. **Read the ledger.** Open `LEDGER.md`. Note its `Covered sessions` list and prior
-   `Process note`s so you neither re-analyze a covered session nor repeat a known finding.
+1. **Read what is known.** `node ui/server/cli/issuekit.js finding list 202` lists the open
+   opportunities, and `node ui/server/cli/token-history.js pending` the fixes awaiting confirmation, so you
+   do not repeat a known finding. Search the fixed ones in `docs/library/findings/` (`index.md` is the list).
 
-2. **Pick scope.** List the log files. Drop any whose tag is already in `Covered sessions`,
-   then classify what's left with a deterministic jq gate — **not file size**: snapshot
-   stubs run 10–60KB, so a size cutoff misclassifies them (confirmed 2026-08-13: two ~35–48KB
-   snapshots slipped past a ~10KB rule and ate triage time).
-   - **Stub** (zero `assistant` tool_use events AND zero `result` events — no LLM turn ever
-     ran): add its tag straight to `Covered sessions`, no slot spent.
-     `jq -sc '[.[] | select(.type=="event" and ((.message.type=="result") or (.message.type=="assistant" and (.message.message.content[]?.type=="tool_use"))))] | length==0' "$LOGS/<file>"`
-   - **In-progress** (has `assistant` tool_use events but zero `result` events — a turn
-     started, no cost data landed yet): leave it **uncovered** (don't add to `Covered
-sessions`) and say so in the entry, so a later run re-checks it once it has a result.
-   - Anything else is a real, analyzable session.
-     Take the newest **2** of what remains eligible. `$ARGUMENTS` overrides: a bare number sets
-     the count (e.g. `4`); a session-tag analyzes exactly that session. If nothing is uncovered,
-     say so and stop — don't invent work.
+2. **Pick scope.** `node ui/server/cli/token-history.js uncovered [--project <name|dir>] [--json]` prints, per
+   project of the install, the logs not yet covered, each with a class read from the file at that moment
+   (the class comes from the log's events, **not its file size**: snapshot stubs run 10–60KB):
+   - **real** — a result event or tool use with a result: analyzable.
+   - **stub** — no result event and no tool use, no LLM turn ever ran. Nothing is stored for it, so
+     no slot is spent; it is printed as a stub again next run, and as real if a turn landed meanwhile.
+   - **in progress** — tool use, no result yet: leave it, a later run re-checks it.
+     Take the newest **2** real sessions across all projects (`append` takes one `--project`, so run it once
+     per project). `$ARGUMENTS` overrides: a bare number sets the count (e.g. `4`); a session-tag analyzes
+     exactly that session. A session skipped on purpose is marked with
+     `token-history.js cover --project <name|dir> (--sessions a,b | --before YYYY-MM-DD) --note "…"`.
+     If no real session is uncovered, say so and stop — don't invent work.
 
 3. **Analyze each log — don't slurp it into context.** These files reach several MB. Filter
    with `jq select(...)` directly — do NOT pipe `rtk grep` into `jq` (rtk's grep filter mangles
@@ -61,8 +63,8 @@ sessions`) and say so in the entry, so a later run re-checks it once it has a re
      structural transform, a rename, a lookup, or a check that has one deterministic answer.
    - **Cache churn** — large `cache_creation_input_tokens` repeated, i.e. the same prompt
      prefix rebuilt instead of reused.
-   - **Costliest turns** — sort `result` lines by `total_cost_usd` (or token total) and ask
-     what that money bought.
+   - **Costliest turns** — sort `result` lines by the rise of `total_cost_usd` since the previous
+     result (it is cumulative), or by token total, and ask what that money bought.
    - **Read churn (no-mutation re-reads)** — full re-reads of a path with NO intervening
      `Edit`/`Write` since the last read of it: identical file content re-entering context for
      free. Distinct from result-bytes (which aggregates a tool's payload but can't tell a
@@ -80,7 +82,7 @@ sessions`) and say so in the entry, so a later run re-checks it once it has a re
    Example sweep (adapt; `$LOGS` = `<project>/.xenomoon/logs`). Filter the ndjson with `jq
 select(...)` directly — do NOT pipe `rtk grep` into `jq`: rtk's grep filter mangles JSON and breaks
    the `jq` parse. Each log line is `{type:"event", message:{…}}`, so select on `.message.type`:
-   - costliest turns: `jq -c 'select(.type=="event" and .message.type=="result") | .message | {cost:.total_cost_usd, u:.usage}' "$LOGS/<file>"`
+   - costliest turns (`cost` is cumulative; subtract the previous line): `jq -c 'select(.type=="event" and .message.type=="result") | .message | {cost:.total_cost_usd, u:.usage}' "$LOGS/<file>"`
    - tool-call frequency: `jq -r 'select(.type=="event" and .message.type=="assistant") | .message.message.content[]? | select(.type=="tool_use") | .name' "$LOGS/<file>" | sort | uniq -c | sort -rn`
    - **result-bytes by tool (the primary sweep — surfaces the real offender that raw freq counts hide):** map `tool_use_id`→name from assistant events, then sum tool*result char-length per tool. A tool with few calls but huge avg payload (e.g. an MCP docs lookup dumping 20k chars of \_immutable* reference per call) is the prize. Also: freq counts of Bash `.input.command` are unreliable — multi-line heredocs make `uniq -c` count physical lines, not commands; trust the byte-by-tool aggregate instead.
      `jq -rc 'select(.type=="event" and .message.type=="assistant")|.message.message.content[]?|select(.type=="tool_use")|[.id,.name]|@tsv' "$LOGS/<file>" > /tmp/ids.tsv`
@@ -122,23 +124,18 @@ select(...)` directly — do NOT pipe `rtk grep` into `jq`: rtk's grep filter ma
      file it (steps 5–6), NAME the signal it should emit — the log marker + the per-event token
      unit — so `/token-audit-fix` instruments it and a later run tallies it (`pending` → hard actual).
 
-5. **Record — super brief (prose) + deterministic numbers.**
-   - Prose: append ONE entry to `LEDGER.md` (template at the top of that file) and add each
-     analyzed tag to `Covered sessions`. Most-important offenders only; scannable; no essays.
-   - Numbers: capture the run in the PERMANENT time-series — the numbers come from the SCRIPT,
-     not a prose guess:
-     `node ui/server/cli/token-history.js append [--project <dir>] --sessions <tag,tag,…> --offender "<top offender>" --opp <opp-id>:<estTok> --note "<one line>"`
-     (repeat `--opp` per opportunity; `--date` defaults to today). This writes `history.json` and
-     regenerates `history.md`. See `.claude/token-audits/README.md` for the loop + file roles.
+5. **Record the numbers.** The run goes into the PERMANENT time-series — the numbers come from the
+   SCRIPT, not a prose guess:
+   `node ui/server/cli/token-history.js append [--project <dir>] --sessions <tag,tag,…> --offender "<top offender>" --opp <opp-id>:<estTok> --note "<one line>"`
+   (repeat `--opp` per opportunity; `--date` defaults to today). This writes `history.json`, marks
+   its sessions audited in `covered[]` and regenerates `history.md`. Most-important offenders
+   only; one line each. See `.claude/token-audits/README.md` for the loop + file roles.
 
-6. **File a task per real opportunity.** `mcp__ui__tasks` with
-   `{ "op": "add", "tasks": [ { "title": "<deterministic fix in one line>", "owner": "user", "note": "<the agent call it replaces + rough saving>" } ] }`.
-   `owner: "user"` so it persists for the human (don't `complete_open` these). Put the
-   returned task id in the ledger entry's `Opportunity` line — and use that SAME id as the
-   `--opp <id>` in step 5 so the task, the ledger, and `history.json` all key off one id (the
-   human later applies it with `/token-audit-fix <id>`). **Fallback:** `mcp__ui__tasks` only
-   exists inside a forge web session — from a plain terminal run it's unavailable. Then record
-   the task inline in the ledger entry (a `**TASK (owner:user)**:` line) and say so.
+6. **Add a finding line per real opportunity.** One line of the index issue, with the SAME id as
+   the `--opp <id>` in step 5, so the line and `history.json` key off one id (the human later
+   applies it with `/token-audit-fix <id>`):
+   `node ui/server/cli/issuekit.js finding add 202 --id <opp-id> --verdict fix-now|later --line "<deterministic fix in one sentence + the agent call it replaces>"`
+   `add` refuses a known id. A line holds one sentence, no project or client name.
 
 7. **Adapt on the trend, then critique the process.** This is self-improvement — improve the
    loop, not just the framework.
@@ -160,43 +157,46 @@ select(...)` directly — do NOT pipe `rtk grep` into `jq`: rtk's grep filter ma
        counts matching LINES, which collapses that same-line duplication back to one — and in the raw
        file the quotes are JSON-escaped, so match `policy:\"<marker>\"`, and require the `op=`/hook
        suffix so a prose mention of the marker (e.g. a Read of `orchestrator.md`) is not counted:
-       `/opt/homebrew/bin/rg -c 'policy:\\"<marker>\\"' <raw ndjson file(s)>` (sum the per-file counts) —
+       `/opt/homebrew/bin/rg -c 'policy:\\"<marker>\\"' <raw ndjson file(s)>` (sum the per-file counts; name
+       the files, or add `-uu` when you pass a parent folder — `rg` skips the hidden `.xenomoon/` folder
+       and then counts nothing; count over EVERY project's logs and re-land the cumulative total each
+       run, because 2 covered sessions a run never reach a fix that fires elsewhere) —
        and if it fired, multiply by the per-event token unit and flip to a hard actual with
        `token-history.js land --opp <id> --moved true --delta-tok <count×unit>`. A direct count is
        deterministic confirmation; it retires a `pending` without waiting on noisy global drift.
      - **No countable signal** (e.g. a cross-session cache fix): compare
        the relevant `history.json` metric (global `$/turn`, `hitRate`, or the offender's per-call
        tokens) BEFORE vs the sessions since it landed. Moved clearly → `land --opp <id> --moved true|false`
-       with the Δ; still ambiguous → leave it `pending` but SAY SO in the return + `Process note` so
+       with the Δ; still ambiguous → leave it `pending` but SAY SO in the return + the run's `--note` so
        the next run re-checks it (the `pending` verb resurfaces it every run — that's the anti-rot guarantee).
    - Critique (in a subagent): dispatch this critique to a throwaway subagent so its reasoning never
      becomes main-window context debt — hand it the run's notes and have it propose one fix to THIS
-     command, the CLI, or the ledger/history format (confusing wording, a missing reference, a better
+     command, the CLI, or the history format (confusing wording, a missing reference, a better
      signal, a step that didn't pay off), and if a fix is obvious and safe apply it there. It RETURNS
-     ONLY the one-line verdict — record that as the entry's `Process note` (or `none`). Keep the
+     ONLY the one-line verdict — keep it in the run's `--note` (or `none`). Keep the
      verdict, not the critique transcript. (The Adapt bullets above stay in the main window — they
      feed the decision; only the critique reasoning moves out.)
 
-8. **Return.** Super-brief to the user: sessions covered, the single top offender, tasks filed,
+8. **Return.** Super-brief to the user: sessions covered, the single top offender, finding lines added,
    and one line on the trend. To APPLY an opportunity, point them at `/token-audit-fix <id>`.
 
 ## Domain separation (positive rule)
 
-- Token findings live ONLY in the token loop: `LEDGER.md` + `history.json` + `mcp__ui__tasks`.
+- Token findings live ONLY in the token loop: `history.json` + the finding lines of the index issue.
   Self-improvement loops link by REFERENCE, never auto-route.
 - **Classify the scope of any NON-token find** (`plugin/docs/process/updates-routing.md`):
-  a FRAMEWORK defect (convention/agent/skill/spine) → the framework-audit ledger
-  (`.claude/framework-audits/`), manual only. A missing DOMAIN capability (a tool/skill/record
+  a FRAMEWORK defect (convention/agent/skill/spine) → a finding line of the index issue
+  (`issuekit finding add`), manual only. A missing DOMAIN capability (a tool/skill/record
   the domain should carry) → emit the draft CONTENT in the run report for the human to
   materialize via foreground `/learn` (never write `.claude/` drafts from this sub-agent — the
   write-gate denies it). A PROJECT-only fact → note it for the project's CLAUDE.md, nothing else.
 
 ## Do this
 
-- **Scan only fresh sessions** — skip any already in `Covered sessions`.
+- **Scan only fresh sessions** — the ones `token-history uncovered` prints as real.
 - **Filter logs with `jq select(...)` first** — never pipe `rtk grep` into `jq` (it mangles JSON),
   and never read whole multi-MB logs into context.
-- **Recommend and file tasks; let the human decide.** This command surfaces opportunities and files
-  tasks; the deterministic fix lands via `/token-audit-fix` (step 7's process tweaks to the
-  command/ledger are the one exception).
-- **Write one-line ledger entries** — brevity is the point; the next run reads this first.
+- **Recommend and add finding lines; let the human decide.** This command surfaces opportunities;
+  the deterministic fix lands via `/token-audit-fix` (step 7's process tweaks to the
+  command/CLI are the one exception).
+- **One sentence per finding line** — brevity is the point; the next run reads it first.

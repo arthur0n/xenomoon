@@ -18,7 +18,6 @@
     "build:hub": "vite build --config ui/app/vite.config.js",
     "hub": "node ui/server/cli/hub.js",
     "badges": "node ui/server/cli/update-badges.js",
-    "ledger": "node ui/server/cli/gen-ledger.js",
     "release": "node ui/server/cli/release-stage.js",
     "token-history": "node ui/server/cli/token-history.js",
     "check": "tsc --noEmit",

@@ -255,22 +255,832 @@
           "id": "commit-push-cli",
           "estSavingTok": 7500000,
           "landed": true,
-          "moved": "pending",
-          "deltaTok": null,
+          "moved": false,
+          "deltaTok": 0,
           "deltaCost": null,
-          "result": "APPLIED 2026-09-02: issuekit push-check (ui/server/cli/issuekit-push.js) = push-method §1 as one deterministic call (tree/model/upstream/ff/newest lane verdicts per (#N)/PR checks or last run), receipt + the exact bare git push to run; exit 1 STOP naming the owning stage. Emits policy:\"commit-push-cli\" op=push-check per run. Lane KEPT (orchestrator still dispatches senior-analyst — MAIN_PUSH_DENY is a deliberate design rule; a tool pushing from inside node would bypass both gates), so the fix shrinks the dispatch, not the count. Commit half = routing fix only: installed plugin/orchestrator.md + expoapp pack now say commit direct (no agent) — issuekit commit already existed. BEFORE: push dispatch subtree avg ~1.5M cache-read tok (1.15/1.14/1.28/1.54/1.72/2.12M), 13–37 tool calls; commit dispatch avg ~1.08M. AFTER = next audit: count op=push-check lines and re-measure push-dispatch subtree size (expect ~3 tool calls); credit min(count, push dispatches) × 470k conservative unit; commit-dispatch count should drop to 0."
+          "result": "NO MOVE 2026-12-14. push-check is adopted (about 129 real fires; 72 of 75 push/publish dispatches call it; 80 PASS, 46 STOP) but the dispatch did not shrink: push/publish subtrees average 16 tool calls (before 13-37, expected about 3) and Publish subtrees are 1.1-2.3M cache-read tok counted the 09-01 way (before 1.15-2.12M); 0.2-0.9M when deduped by API message id. Commit half failed: 41 commit/stage dispatches across the Nov-Dec logs of four projects (20, 16, 3 and 2), avg 9 tool calls / 350k deduped cache-read; the commit-direct routing line exists only in domains/expoapp/orchestrator.md, not in webapp or coghatch. Applied 2026-09-02: issuekit push-check (ui/server/cli/issuekit-push.js)."
         },
         {
           "id": "issue-digest",
           "estSavingTok": 40000,
           "landed": true,
-          "moved": "pending",
-          "deltaTok": 0,
+          "moved": true,
+          "deltaTok": 905000,
           "deltaCost": null,
-          "result": "APPLIED 2026-09-02: (1) issuekit show <#> --digest [--lane triage|analysis|review|qa|prepr|attempts] [--cap N] [--full] (ui/server/cli/issuekit-show.js) — ONE deterministic thread view: labels, body, NEWEST comment per lane (review prints lane + external CODEX/INTERNAL), attempts flagged, head+tail caps (overview 1500/lane, analysis lane 8000, others 4000), elision named. Emits policy:\"issue-digest\" op=digest lane=<x>. (2) PreToolUse(Bash) hook plugin/hooks/issue-dedup.sh — denies an IDENTICAL repeat gh issue view N…comments / issuekit show N in the same session+agent context within 15 Bash events when updatedAt is unchanged; emits policy:\"issue-digest\" op=dedup. (3) implement-method/adversarial-review/qa-method recipes + orchestrator (plugin, expoapp) now point at the digest. BEFORE (live #295, chars): raw dump 37,479; implement-method jq recipe 28,158. AFTER: overview 10,751 (-71%); --lane analysis 8,907 (-68% vs recipe); qa/review lanes ~4.6k (≈ what the old last-comment jq returned — no gain there, the win is dumps + spec + repeats). Next audit: count op=digest and op=dedup lines × 2.5k tok conservative; expect gh issue view…comments Bash calls per session to fall (11-53 baseline: 62 on #295/#289, 136k chars)."
+          "result": "CONFIRMED 2026-12-14: 362 raw ndjson lines with policy:\"issue-digest\" op=digest lane=<real lane> across 55 session logs of 5 projects since the fix (qa 132, review 86, analysis 62, all 67, prepr 2, attempts 2) x 2.5k tok = 905k. GLOBAL count over every project log (rg -uu), cumulative: a later run re-lands the new global count, never adds to this one. Adoption is half: Bash issue fetches in Dec = 879 issuekit show vs 938 raw gh issue view. The op=dedup hook is dead: 2 fires in total. Applied 2026-09-02: issuekit show --digest (ui/server/cli/issuekit-show.js) + plugin/hooks/issue-dedup.sh."
         }
       ],
       "processNote": "pr-plumb-cli landed true (7 ops x 470k); graphify-first landed false (3 fires, all literal greps re-run); marker counts were 2x-inflated by ..|strings — count raw lines"
+    },
+    {
+      "date": "2026-12-15",
+      "sessions": [
+        "2026-12-14T20-48-19-344Z"
+      ],
+      "covered": {
+        "input": 216,
+        "output": 41101,
+        "cacheCreate": 158523,
+        "cacheRead": 11879626,
+        "cost": 20.5622,
+        "total": 12079466,
+        "turns": 14,
+        "hitRate": 99,
+        "costPerSession": 20.5622,
+        "costPerTurn": 1.4687,
+        "incompleteSessions": []
+      },
+      "global": {
+        "cost": 5565.0622,
+        "total": 118521022,
+        "hitRate": 97,
+        "sessionCount": 14,
+        "incompleteSessions": 0
+      },
+      "topOffender": "mcp__ui__tasks returns the whole board (objective + every issue flow line, ~1.5k chars) on every op; 124 calls / 198k chars, 94 of them sub-agent mutations",
+      "opportunities": [
+        {
+          "id": "tasks-ack",
+          "estSavingTok": 67000,
+          "landed": false,
+          "moved": null,
+          "deltaTok": null,
+          "deltaCost": null,
+          "result": null
+        }
+      ],
+      "processNote": "A project's pipeline session for one issue. Cost recomputed as the session's last cumulative total_cost_usd.",
+      "costMethod": "last"
+    },
+    {
+      "date": "2026-12-15",
+      "sessions": [
+        "2026-12-14T13-47-25-480Z"
+      ],
+      "covered": {
+        "input": 338,
+        "output": 55971,
+        "cacheCreate": 225671,
+        "cacheRead": 18822090,
+        "cost": 22.6094,
+        "total": 19104070,
+        "turns": 38,
+        "hitRate": 99,
+        "costPerSession": 22.6094,
+        "costPerTurn": 0.595,
+        "incompleteSessions": []
+      },
+      "global": {
+        "cost": 4014.15,
+        "total": 65606253,
+        "hitRate": 97,
+        "sessionCount": 7,
+        "incompleteSessions": 0
+      },
+      "topOffender": "mcp__ui__tasks full-board reply: 143 calls / 241k chars, 98 sub-agent mutations (same offender as the other record of this date, opp tasks-ack)",
+      "opportunities": [],
+      "processNote": "A framework design session for three issues. Cost recomputed as the session's last cumulative total_cost_usd.",
+      "costMethod": "last"
+    }
+  ],
+  "covered": [
+    {
+      "project": "5be3b530",
+      "tag": "2026-12-14T20-48-19-344Z",
+      "how": "audited",
+      "note": "A project's pipeline session for one issue. Cost recomputed as the session's last cumulative total_cost_usd."
+    },
+    {
+      "project": "950927db",
+      "tag": "2026-12-14T13-47-25-480Z",
+      "how": "audited",
+      "note": "A framework design session for three issues. Cost recomputed as the session's last cumulative total_cost_usd."
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-11-18T18-40-05-898Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-11-18T19-54-53-658Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-11-19T21-29-22-537Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-11-22T01-51-34-697Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-11-25T13-02-34-292Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-11-26T01-27-32-250Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-11-26T23-44-53-101Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-11-27T01-28-40-340Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-11-28T01-15-14-648Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-11-28T14-50-19-264Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-11-28T15-32-52-577Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-11-30T14-58-09-249Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-12-01T14-05-54-597Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-12-02T02-34-31-146Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-12-05T14-59-51-612Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-12-05T16-01-59-555Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-12-06T14-29-45-769Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-12-06T16-54-18-572Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-12-06T17-36-35-434Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-12-06T18-59-18-615Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-12-07T00-12-59-664Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-12-07T12-25-54-688Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-12-07T17-34-12-803Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-12-07T18-17-23-816Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-12-07T18-42-21-824Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-12-10T18-29-09-280Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-12-11T11-23-07-565Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-12-11T12-41-45-979Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-12-11T12-41-46-213Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-12-11T14-17-53-384Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-12-11T14-38-24-747Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-12-11T15-38-37-110Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-12-11T18-30-26-488Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-12-11T20-15-05-128Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-12-12T03-20-07-267Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-12-12T04-06-49-519Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "f1beddce",
+      "tag": "2026-12-12T22-57-18-613Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "5be3b530",
+      "tag": "2026-11-18T19-00-21-501Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "5be3b530",
+      "tag": "2026-11-19T14-04-51-258Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "5be3b530",
+      "tag": "2026-11-24T14-10-46-983Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "5be3b530",
+      "tag": "2026-12-01T19-09-40-078Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "5be3b530",
+      "tag": "2026-12-10T18-29-36-283Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "5be3b530",
+      "tag": "2026-12-11T11-22-42-153Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "5be3b530",
+      "tag": "2026-12-11T12-41-47-137Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "5be3b530",
+      "tag": "2026-12-11T14-18-06-292Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "5be3b530",
+      "tag": "2026-12-11T14-38-24-136Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "5be3b530",
+      "tag": "2026-12-11T15-38-37-146Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "5be3b530",
+      "tag": "2026-12-11T20-15-04-125Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "5be3b530",
+      "tag": "2026-12-12T03-20-07-069Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "5be3b530",
+      "tag": "2026-12-12T04-06-49-076Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-11-18T19-00-31-532Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-11-19T14-04-20-635Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-11-19T23-10-37-441Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-11-25T19-31-39-608Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-11-26T01-27-32-243Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-11-28T14-56-13-742Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-11-28T22-51-49-325Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-11-29T11-45-36-390Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-11-29T11-46-35-988Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-11-29T20-48-08-180Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-11-29T22-10-45-348Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-11-30T10-58-37-818Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-11-30T14-38-42-361Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-01T14-05-47-664Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-06T16-13-17-216Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-06T16-54-13-495Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-06T18-59-14-143Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-07T00-12-54-741Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-07T12-26-01-915Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-07T17-34-11-844Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-07T18-17-19-619Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-07T18-40-42-869Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-07T18-42-16-628Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-08T19-19-53-894Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-08T19-55-31-709Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-08T21-11-57-046Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-08T21-51-37-700Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-09T01-56-42-614Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-09T11-13-11-111Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-09T19-06-29-333Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-09T21-02-15-357Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-10T01-07-28-439Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-10T01-33-05-146Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-10T11-33-33-081Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-10T13-12-45-414Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-10T15-23-52-510Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-11T11-21-40-733Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-11T12-41-47-850Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-11T14-38-22-930Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-11T15-38-37-411Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-11T18-54-18-798Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-11T20-15-00-553Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-12T03-20-07-948Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-12T04-06-48-677Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "4e535003",
+      "tag": "2026-12-13T11-56-44-873Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "c7207443",
+      "tag": "2026-12-09T02-02-31-770Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "c7207443",
+      "tag": "2026-12-09T11-33-43-451Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "c7207443",
+      "tag": "2026-12-09T16-29-02-316Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "c7207443",
+      "tag": "2026-12-09T17-25-34-627Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "c7207443",
+      "tag": "2026-12-09T18-00-27-104Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "c7207443",
+      "tag": "2026-12-09T19-06-25-614Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "c7207443",
+      "tag": "2026-12-09T21-02-20-359Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "c7207443",
+      "tag": "2026-12-10T01-07-23-954Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "c7207443",
+      "tag": "2026-12-10T01-33-10-447Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "c7207443",
+      "tag": "2026-12-10T11-33-37-574Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "c7207443",
+      "tag": "2026-12-10T13-12-50-602Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "c7207443",
+      "tag": "2026-12-10T14-44-55-924Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "c7207443",
+      "tag": "2026-12-10T15-27-51-380Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "c7207443",
+      "tag": "2026-12-11T11-21-38-928Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "c7207443",
+      "tag": "2026-12-11T12-41-47-164Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "c7207443",
+      "tag": "2026-12-11T14-18-05-342Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "c7207443",
+      "tag": "2026-12-11T14-38-22-329Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "c7207443",
+      "tag": "2026-12-11T15-38-35-552Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "c7207443",
+      "tag": "2026-12-11T18-54-18-514Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "c7207443",
+      "tag": "2026-12-12T04-06-48-496Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "950927db",
+      "tag": "2026-12-11T15-42-40-713Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "950927db",
+      "tag": "2026-12-11T18-30-25-533Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "950927db",
+      "tag": "2026-12-11T20-15-08-124Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "950927db",
+      "tag": "2026-12-11T20-17-35-471Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "950927db",
+      "tag": "2026-12-12T03-20-06-703Z",
+      "how": "skipped",
+      "note": "not audited"
+    },
+    {
+      "project": "950927db",
+      "tag": "2026-12-12T04-06-47-698Z",
+      "how": "skipped",
+      "note": "not audited"
     }
   ]
 }

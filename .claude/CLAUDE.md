@@ -64,6 +64,7 @@ framework loads into every project session.
   `mcp-tools/` (the in-process `makeXTool` SDK tools), and `cli/` (`setup`, `new`, `doctor`,
   `materialize`, `update-badges`, `release-*`; `promote` lives in `features/promotions/`). New files
   go in the matching area.
+- `docs/library/` — the framework repo's own project library: a fixed audit finding is a `findings` record there (`library-records.js new findings … --held-by …`); open findings are lines of the index issue (`issuekit finding`).
 - `ui/lib/` — shared JSDoc typedefs + helpers.
 - `ui/app/` — the React pages (hub, `index.html`; project, `project.html`): React with Vite, `.jsx` with JSDoc types. `src/` holds `pages/` (one folder per
   page), `features/` (one per area), `components/` (shared pieces), `core/` (store, connection, tokens, and the reducer, state, format, markdown, dom and agents helpers shared by the views).

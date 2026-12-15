@@ -16,3 +16,4 @@ package-lock.json
 # keep prettier off them so the generator's output stays canonical.
 plugin/library/*/index.md
 domains/*/plugin/library/*/index.md
+docs/library/*/index.md

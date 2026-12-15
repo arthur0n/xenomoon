@@ -13,35 +13,54 @@ import { cancelContinue, continueTurn, removeNote, writeNote } from "./continue-
 export const pausePath = (projectDir) =>
   path.join(path.dirname(projectTasksFile(projectDir)), "pause.json");
 
+/** The pause as read: `sessions` holds the SDK ids of the sessions live at the last go idle (#168),
+ * empty when the file has none. @typedef {{ since: string, by: string, sessions: string[] }} Pause */
+
+/** The string entries of a `sessions` field; [] when it is not an array. @param {unknown} list
+ * @returns {string[]} */
+const idList = (list) =>
+  Array.isArray(list)
+    ? /** @type {unknown[]} */ (list).filter(
+        /** @returns {id is string} */ (id) => typeof id === "string" && id !== "",
+      )
+    : [];
+
 /** The pause, or null when there is none. A file that cannot be read still pauses (fails closed),
- * with `since` "an unknown time". @param {string} projectDir
- * @returns {{ since: string, by: string } | null} */
+ * with `since` "an unknown time". @param {string} projectDir @returns {Pause | null} */
 export function readPause(projectDir) {
   const file = pausePath(projectDir);
   if (!existsSync(file)) return null;
   try {
     const raw = /** @type {unknown} */ (JSON.parse(readFileSync(file, "utf8")));
-    const data = /** @type {{ since?: unknown, by?: unknown }} */ (
+    const data = /** @type {{ since?: unknown, by?: unknown, sessions?: unknown }} */ (
       raw && typeof raw === "object" ? raw : {}
     );
     const since = typeof data.since === "string" && data.since ? data.since : "an unknown time";
-    return { since, by: typeof data.by === "string" ? data.by : "owner" };
+    const by = typeof data.by === "string" ? data.by : "owner";
+    return { since, by, sessions: idList(data.sessions) };
   } catch {
-    return { since: "an unknown time", by: "owner" };
+    return { since: "an unknown time", by: "owner", sessions: [] };
   }
 }
 
 /** @param {string} projectDir @returns {boolean} */
 export const isPaused = (projectDir) => readPause(projectDir) !== null;
 
-/** Pause the project. Idempotent: a readable pause keeps its first `since`. It always deletes a
- * continue note and drops the continue turns not yet read (#168 F16: the newest pause wins).
- * @param {string} projectDir @param {string} now ISO @returns {{ since: string, by: string }} */
-export function setPause(projectDir, now) {
+/** Pause the project. Idempotent: a readable pause keeps its first `since`. With `sessions` (the
+ * hub's go idle, #168) the list is written on every call; without (a typed "pause") an existing
+ * list is left as it is. It always deletes a continue note and drops the continue turns not yet
+ * read (#168 F16: the newest pause wins).
+ * @param {string} projectDir @param {string} now ISO @param {string[]} [sessions] @returns {Pause} */
+export function setPause(projectDir, now, sessions) {
   cancelContinue(projectDir);
   const had = readPause(projectDir);
-  if (had && had.since !== "an unknown time") return had;
-  const pause = { since: now, by: "owner" };
+  const kept = had && had.since !== "an unknown time";
+  if (kept && !sessions) return had;
+  const pause = {
+    since: kept ? had.since : now,
+    by: kept ? had.by : "owner",
+    sessions: sessions ?? [],
+  };
   const file = pausePath(projectDir);
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, `${JSON.stringify(pause, null, 2)}\n`);
@@ -102,9 +121,10 @@ export function pauseOp(_op, projectDir, now, running = 0) {
  * pause it releases the held retries and sends nothing. Else, in this order: write the continue
  * note (F19), end the pause (`clear`), release the 529 retries held under it, push the continue
  * turn to each live session but `caller` (op "continue" from inside a session: that session already
- * acts on it, so it counts as the reader and the note goes).
- * @param {{ projectDir: string, now: string, sessions: ContinueTarget[], release: () => unknown, caller?: string, clear?: (dir: string) => unknown }} deps
- * @returns {{ ended: boolean, note: string | null }} */
+ * acts on it, so it counts as the reader and the note goes). With no live session, `resume` starts
+ * each session the pause listed (the server restarted under it); each reads the note at its start.
+ * @param {{ projectDir: string, now: string, sessions: ContinueTarget[], release: () => unknown, caller?: string, clear?: (dir: string) => unknown, resume?: (id: string) => unknown }} deps
+ * @returns {{ ended: boolean, note: string | null, resumed: number }} */
 export function continueProject({
   projectDir,
   now,
@@ -112,10 +132,12 @@ export function continueProject({
   release,
   caller,
   clear = clearPause,
+  resume,
 }) {
-  if (!isPaused(projectDir)) {
+  const pause = readPause(projectDir);
+  if (!pause) {
     release();
-    return { ended: false, note: null };
+    return { ended: false, note: null, resumed: 0 };
   }
   const { id } = writeNote(projectDir, now);
   clear(projectDir);
@@ -123,7 +145,23 @@ export function continueProject({
   const live = sessions.filter((s) => !s.done && !s.inbox.closed);
   for (const s of live) if (s.key !== caller) s.inbox.push(continueTurn(projectDir, id));
   if (caller && live.some((s) => s.key === caller)) removeNote(projectDir, id);
-  return { ended: true, note: id };
+  const listed = new Set(live.length === 0 && resume ? pause.sessions : []);
+  let resumed = 0;
+  for (const sid of listed) if (resumedOne(resume, sid)) resumed++;
+  return { ended: true, note: id, resumed };
+}
+
+/** One listed session started; a start that throws is skipped (the note waits for the next
+ * session) and does not stop the others. @param {((id: string) => unknown) | undefined} resume
+ * @param {string} id @returns {boolean} whether it started */
+function resumedOne(resume, id) {
+  try {
+    resume?.(id);
+    return true;
+  } catch (err) {
+    console.warn(`continue: session ${id} not resumed (${err instanceof Error ? err.message : String(err)})`); // prettier-ignore
+    return false;
+  }
 }
 
 /** Op "continue"'s answer line. @param {Parameters<typeof continueProject>[0]} deps */
@@ -174,19 +212,23 @@ function projectPost(projectDir, act) {
 /** @typedef {{ projectDir: string, running: () => number, changed: () => void, now?: () => string }} PostDeps */
 const isoNow = () => new Date().toISOString();
 
-/** `POST /api/pause` (#168): the hub's go idle, the same pause as the owner's typed "pause";
- * answers `{ paused: true, running }`. `changed` tells the status stream.
- * @param {PostDeps} deps @returns {(req: Req, res: Res) => void} */
-export const makePausePost = ({ projectDir, running, changed, now = isoNow }) =>
+/** `POST /api/pause` (#168): the hub's go idle, the same pause as the owner's typed "pause", plus
+ * the SDK ids of the live `sessions` (those with no id yet left out), rewritten on every call so the
+ * last go idle before a stop holds the final list; answers `{ paused: true, running }`. `changed`
+ * tells the status stream.
+ * @param {PostDeps & { sessions: () => Array<{ id: string | null }> }} deps
+ * @returns {(req: Req, res: Res) => void} */
+export const makePausePost = ({ projectDir, running, changed, sessions, now = isoNow }) =>
   projectPost(projectDir, () => {
-    setPause(projectDir, now());
+    setPause(projectDir, now(), idList(sessions().map((s) => s.id)));
     changed();
     return { paused: true, running: running() };
   });
 
-/** `POST /api/continue` (#168): the hub's continue, continueProject for every live session;
- * answers `{ paused: false, running, note }` (`note`: the continue note's id, null with no pause).
- * @param {PostDeps & { sessions: () => ContinueTarget[], release: () => unknown }} deps
+/** `POST /api/continue` (#168): the hub's continue, continueProject for every live session, or a
+ * `resume` of each listed session when none is live; answers `{ paused: false, running, note,
+ * resumed }` (`note`: the continue note's id, null with no pause; `resumed`: sessions started).
+ * @param {PostDeps & { sessions: () => ContinueTarget[], release: () => unknown, resume: (id: string) => unknown }} deps
  * @returns {(req: Req, res: Res) => void} */
 export const makeContinuePost = ({
   projectDir,
@@ -194,10 +236,17 @@ export const makeContinuePost = ({
   changed,
   sessions,
   release,
+  resume,
   now = isoNow,
 }) =>
   projectPost(projectDir, () => {
-    const { note } = continueProject({ projectDir, now: now(), sessions: sessions(), release });
+    const { note, resumed } = continueProject({
+      projectDir,
+      now: now(),
+      sessions: sessions(),
+      release,
+      resume,
+    });
     changed();
-    return { paused: false, running: running(), note };
+    return { paused: false, running: running(), note, resumed };
   });

@@ -44,7 +44,7 @@ import { releaseHeldRetries } from "../core/stream.js";
 import { makeContinuePost, makePausePost } from "../features/tasks/pause.js";
 import { stopSessionByKey } from "../core/connection.js";
 import { reclaimPortIfBusy } from "../core/http/port.js";
-import { handleConnection } from "../core/session.js";
+import { handleConnection, startSession } from "../core/session.js";
 import { prepareGame } from "../cli/materialize.js";
 import { addProjectCommand } from "../cli/project-entry.js";
 import { computeUsage } from "../core/http/usage.js";
@@ -290,14 +290,17 @@ const POST_ROUTES = {
     projectDir: PROJECT_DIR,
     running: runningNow,
     changed: nextActivity,
+    sessions: liveSessions, // their SDK ids go into pause.json, for a continue after a restart
   }),
-  // The hub's continue (#168): ends the pause, releases held retries, a continue turn per session.
+  // The hub's continue (#168): ends the pause, releases held retries, a continue turn per session;
+  // with none live (a restart), each session the pause listed starts again with no browser.
   "/api/continue": makeContinuePost({
     projectDir: PROJECT_DIR,
     running: runningNow,
     changed: nextActivity,
     sessions: liveSessions,
     release: releaseHeldRetries,
+    resume: (id) => startSession({ resumeId: id }),
   }),
   // Legacy per-agent aliases — kept one release so old callers keep working; the
   // portal speaks only the generic /api/agents/:id/* form (see agents-http.js).

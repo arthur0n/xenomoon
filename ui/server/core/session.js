@@ -14,7 +14,7 @@ import { buildUiServer } from "../mcp-tools/ui-server.js";
 import { maybeKickoffSyncHold } from "./first-boot.js";
 import { createChatWindow } from "./chat-window.js";
 import { runWithRetry } from "./stream.js";
-import { getLive, trackSession, findByKey } from "./registry.js";
+import { getLive, trackSession, findByKey, registerLive } from "./registry.js";
 import {
   closeForGood,
   createLogger,
@@ -388,7 +388,20 @@ export function handleConnection(ws, req, run = runSession) {
     closeForGood(ws, "gone");
     return;
   }
+  startSession({ resumeId, key, ws, tab }, run);
+}
 
+/** Build and run one session (#168): the one place a session is built. With a socket (a browser
+ * connect) the page gets `hello` and its key, the socket is bound and its tab holds the session.
+ * With none (continue after a restart resumes a listed session) it starts detached: `send` buffers,
+ * no tab holds it (a fresh page connects with takeover), and the idle grace is armed now, so one
+ * that never gets work ends like any detached idle session.
+ * @param {{ resumeId?: string | null, key?: string | null, ws?: import("ws").WebSocket | null, tab?: string | null }} opts
+ * @param {typeof runSession} [run] @returns {LiveSession} */
+export function startSession(
+  { resumeId = null, key = null, ws = null, tab = null },
+  run = runSession,
+) {
   /** @type {Conn} */
   const conn = { socket: ws, buffer: [] };
   const { log, send, end } = createLogger(conn);
@@ -427,7 +440,7 @@ export function handleConnection(ws, req, run = runSession) {
     chat: createChatWindow(), // empty; runSession seeds it on a disk resume
     textWait: { sent: false, line: "" }, // a wait written only in chat (turn-end.text-wait.js, #153)
   };
-  ownerTabs.set(ls, tab);
+  if (ws) ownerTabs.set(ls, tab);
   trackSession(ls); // the status endpoint sees it from start (before the SDK id exists) to teardown
   const waitFor = makeWaitFor(send, ls);
   const canUseTool = makeCanUseTool({
@@ -439,9 +452,16 @@ export function handleConnection(ws, req, run = runSession) {
     callers,
   });
 
-  send(helloMessage()); // first, before resync and any session output (#132)
-  send({ type: "session", id: resumeId, key: ls.key }); // the page's reconnect key, before an SDK id
-  bindSocket(ws, ls);
+  if (ws) {
+    send(helloMessage()); // first, before resync and any session output (#132)
+    send({ type: "session", id: resumeId, key: ls.key }); // the page's reconnect key, before an SDK id
+    bindSocket(ws, ls);
+  } else {
+    // Detached from birth (#168): the idle grace starts now, and a `?resume=<id>` connect finds it
+    // before the SDK names it (onSessionId re-registers the same id, or drops it for a new one).
+    if (resumeId) registerLive(resumeId, ls);
+    evaluateGrace(ls);
+  }
   run({
     resumeId,
     inbox,
@@ -454,4 +474,5 @@ export function handleConnection(ws, req, run = runSession) {
     session,
     ls,
   });
+  return ls;
 }

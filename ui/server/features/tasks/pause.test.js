@@ -1,13 +1,13 @@
 // The hub's go idle on the project server (#168): POST /api/pause refuses another project with
-// 409 and leaves no pause, and for this project sets the owner's pause (pause.json, format
-// unchanged) and answers { paused, running }. The op "pause" names the state, never "Paused" alone.
+// 409 and leaves no pause, and for this project sets the owner's pause (pause.json, plus the live
+// sessions' SDK ids) and answers { paused, running }. The op "pause" names the state, never "Paused" alone.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { makePausePost, pauseOp, readPause, pauseState } from "./pause.js";
+import { makePausePost, pauseOp, pausePath, readPause, pauseState } from "./pause.js";
 
 const project = mkdtempSync(path.join(tmpdir(), "xm-pause-post-"));
 after(() => {
@@ -16,14 +16,16 @@ after(() => {
 const NOW = "2026-12-13T10:00:00.000Z";
 
 /** POST `body` through the route; resolves with the status code and the parsed answer.
- * @param {unknown} body @param {{ changed?: () => void }} [o]
+ * @param {unknown} body
+ * @param {{ changed?: () => void, sessions?: Array<{ id: string | null }>, now?: string }} [o]
  * @returns {Promise<{ code: number, body: unknown }>} */
 function post(body, o = {}) {
   const route = makePausePost({
     projectDir: project,
     running: () => 2,
     changed: o.changed ?? (() => {}),
-    now: () => NOW,
+    sessions: () => o.sessions ?? [],
+    now: () => o.now ?? NOW,
   });
   return new Promise((resolve) => {
     const req = new EventEmitter();
@@ -58,8 +60,29 @@ test("POST /api/pause for this project sets the pause and answers paused and run
   let changed = 0;
   const r = await post({ project: `${project}/` }, { changed: () => void changed++ });
   assert.deepEqual(r, { code: 200, body: { paused: true, running: 2 } });
-  assert.deepEqual(readPause(project), { since: NOW, by: "owner" });
+  assert.deepEqual(readPause(project), { since: NOW, by: "owner", sessions: [] });
   assert.equal(changed, 1);
+});
+
+test("go idle writes the live sessions' SDK ids, keeps the first since, and a second call replaces the list", async () => {
+  rmSync(path.join(project, ".xenomoon"), { recursive: true, force: true });
+  await post({ project }, { sessions: [{ id: "s1" }, { id: null }, { id: "s2" }] });
+  assert.deepEqual(readPause(project), { since: NOW, by: "owner", sessions: ["s1", "s2"] });
+  await post({ project }, { sessions: [{ id: "s3" }], now: "2026-12-13T11:00:00.000Z" });
+  assert.deepEqual(readPause(project), { since: NOW, by: "owner", sessions: ["s3"] });
+});
+
+test("a typed pause leaves the go-idle list alone; a pause file without the field reads an empty list", async () => {
+  rmSync(path.join(project, ".xenomoon"), { recursive: true, force: true });
+  pauseOp("pause", project, NOW, 0);
+  assert.deepEqual(readPause(project)?.sessions, []);
+  await post({ project }, { sessions: [{ id: "s1" }] });
+  pauseOp("pause", project, "2026-12-13T11:00:00.000Z", 0);
+  assert.deepEqual(readPause(project), { since: NOW, by: "owner", sessions: ["s1"] });
+  writeFileSync(pausePath(project), JSON.stringify({ since: NOW, by: "owner" }));
+  assert.deepEqual(readPause(project), { since: NOW, by: "owner", sessions: [] });
+  writeFileSync(pausePath(project), JSON.stringify({ since: NOW, sessions: "s1" }));
+  assert.deepEqual(readPause(project)?.sessions, []);
 });
 
 test("op pause answers 'Pausing: N agents still running' while work runs, never 'Paused' alone", () => {

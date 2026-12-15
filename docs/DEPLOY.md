@@ -28,6 +28,8 @@ Run the install from a terminal outside the hub, never from a project session: `
 8. Continue: `cd <install> && node ui/server/cli/xenomoon.js continue`. It waits until the
    projects of step 0 are on again, then continues each one; it must end with `continued:`, or with
    `no project to continue.` when no project was on at step 0 (exit 0).
+   Each project resumes, with no browser attached, the sessions that were live at step 0, and each
+   one gets the continue turn; open one from the hub to watch it.
    Exit 1 names the projects that did not answer ok: report them. When step 0 was drained by hand,
    it answers that there is no target list: the owner continues each project from the hub.
 9. Read the status again and report in three lines: the commit, the hub, the projects.

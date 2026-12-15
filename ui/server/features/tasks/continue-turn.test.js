@@ -1,7 +1,7 @@
 // The owner's continue (#168): the note is written before the pause ends, each live session gets one
 // continue turn, the first read removes the note, a newer pause drops the note and the unread turn,
 // and POST /api/continue answers for this project only.
-import { test, after, beforeEach } from "node:test";
+import { test, after, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -160,14 +160,16 @@ test("op continue from inside a session: no turn for that session, the others ge
 
 /** POST `body` to /api/continue; resolves with the status code and the parsed answer.
  * @param {unknown} body @param {ReturnType<typeof session>[]} sessions
+ * @param {(id: string) => unknown} [resume]
  * @returns {Promise<{ code: number, body: unknown }>} */
-function post(body, sessions) {
+function post(body, sessions, resume = () => {}) {
   const route = makeContinuePost({
     projectDir: project,
     running: () => 0,
     changed: () => {},
     sessions: () => sessions,
     release: () => {},
+    resume,
     now: () => NOW,
   });
   return new Promise((resolve) => {
@@ -196,6 +198,53 @@ test("POST /api/continue for another project answers 409 and leaves the pause; f
   assert.equal(a.pushed.length, 0);
   const ok = await post({ project }, [a]);
   const note = /** @type {string} */ (readNote(project)?.id);
-  assert.deepEqual(ok, { code: 200, body: { paused: false, running: 0, note } });
+  assert.deepEqual(ok, { code: 200, body: { paused: false, running: 0, note, resumed: 0 } });
   assert.equal(a.pushed.length, 1);
+});
+
+/** A resume double that records each id with what the disk held at call time. */
+function resumer() {
+  /** @type {Array<{ id: string, note: boolean, paused: boolean }>} */
+  const calls = [];
+  const resume = (/** @type {string} */ id) =>
+    void calls.push({ id, note: readNote(project) !== null, paused: isPaused(project) });
+  return { calls, resume };
+}
+
+test("continue after a restart (pause with a list, no live session) resumes each listed id once, after the note and the clear", async () => {
+  setPause(project, NOW, ["s1", "s2"]);
+  const r = resumer();
+  const ok = await post({ project }, [], r.resume);
+  assert.deepEqual(r.calls, [
+    { id: "s1", note: true, paused: false },
+    { id: "s2", note: true, paused: false },
+  ]);
+  assert.equal(/** @type {{ resumed: number }} */ (ok.body).resumed, 2);
+});
+
+test("a resume that throws is skipped: the others still start, the answer counts only those", async () => {
+  setPause(project, NOW, ["s1", "bad", "s2"]);
+  /** @type {string[]} */
+  const started = [];
+  const warn = mock.method(console, "warn", () => {});
+  const ok = await post({ project }, [], (id) => {
+    if (id === "bad") throw new Error("no such session");
+    started.push(id);
+  });
+  warn.mock.restore();
+  assert.equal(ok.code, 200);
+  assert.deepEqual(started, ["s1", "s2"]);
+  assert.equal(/** @type {{ resumed: number }} */ (ok.body).resumed, 2);
+});
+
+test("continue resumes nothing with a live session, with no pause, or with no list", () => {
+  const r = resumer();
+  setPause(project, NOW, ["s1"]);
+  const a = session("a");
+  cont([a], { resume: r.resume });
+  assert.equal(a.pushed.length, 1, "the live session gets the turn instead");
+  cont([], { resume: r.resume }); // no pause any more
+  setPause(project, NOW); // a typed pause: no list
+  cont([], { resume: r.resume });
+  assert.deepEqual(r.calls, []);
 });

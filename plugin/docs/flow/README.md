@@ -77,6 +77,9 @@ Only Proof moves an issue to DONE. Done is live and confirmed working, or live w
 - `[code]` Op `objective` refuses a bad tag. Op `next` with no issue gives one line per issue: move now, over the guideline, behind another issue for the owner's answer, behind another issue for Commit and Publish, or done. Op `flow` writes the marks done and dropped.
 - `[judgment]` The tool gives guidance and refuses nothing. The lines are lines to follow by your own decision, and the number at once is a guideline.
 - `[judgment]` The owner's stops reach him one issue at a time, in the tag's order. Issues that need no answer keep moving. No code holds the order.
+- `[judgment]` Each issue moves as far as it can go. A step is never finished for every issue before the next step starts for one: no "every interview first, then every Design". No code holds this.
+- `[judgment]` When the owner's answer for an issue is in, dispatch that issue's next agent work (Triage, Design, Plan, Build) in the same turn, and only then open the next issue's interview. The agents of the first issue run while the owner answers the second.
+- `[judgment]` When several things can be done, the issue furthest along goes first: Build, then Plan, then Design, then a new interview. A builder that can start never waits for another issue's interview.
 - `[judgment]` Commit and Publish run one issue at a time, because both write `main`. No code holds this. Before an issue takes the Commit or Publish turn, it updates from current `main` and re-runs its checks.
 - `[judgment]` Serial shape: one issue travels its whole flow before the next starts. No code holds this.
 

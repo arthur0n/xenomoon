@@ -127,6 +127,9 @@ A beat lists project state that changed: finished work that has not landed.
 - Pin the owner's ask with op `objective`, in his words. A dispatch that does not serve it is drift:
   do not add it; write it as one line for the owner.
 - The board is the durable list; `TodoWrite` is per turn. Do not copy one into the other.
+- Several issues: when the owner's answer for one issue is in, dispatch its next agent work first,
+  then open the next issue's interview. Never one step for every issue before the next step for
+  one; the issue furthest along goes first, so no builder waits for an interview.
 
 ## Background work
 

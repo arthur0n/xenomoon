@@ -247,7 +247,8 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
                                          and base sha, lists the main checkout's dirty entries as
                                          an FYI; refuses when the path or the branch exists (use
                                          --branch). --branch <existing>: the same place on an
-                                         existing branch, any way of working. Not built in
+                                         existing branch, any way of working; refused for a
+                                         local-only branch not named for N (prints the rename). Not built in
                                          worktrees: prints the main checkout, refusing when it is
                                          dirty or behind (git pull --ff-only). Never stashes,
                                          resets, pulls or switches the main checkout.
@@ -268,7 +269,7 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
   issuekit promote [--from A] [--to B]   server-side merge develop → main, only under
                                          pr-into-develop (defaults from the waysOfWorking block);
                                          conflict → exit 1, resolve via PR
-  issuekit push-check [branch] [--remote R] [--set-upstream]
+  issuekit push-check [branch] [--remote R] [--set-upstream] [--issue N]
                                          the push STAGE's gate in ONE call: tree (dirty = flagged,
                                          untouched), upstream, fast-forward, each (#N)'s labels +
                                          newest QA/REVIEW verdict, PR checks / last run, target.

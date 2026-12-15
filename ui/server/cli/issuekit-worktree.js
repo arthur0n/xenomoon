@@ -7,10 +7,11 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { ghNode, verbRepos, maybeSwitchUser, plumbMark, str, codeFolder, findConfig } from "./issuekit-lib.js"; // prettier-ignore
-import { prTarget, noWay, issueBranchName } from "./issuekit-plumb.js";
+import { prTarget, noWay, issueBranchName, branchIsForIssue } from "./issuekit-plumb.js";
 import { branchDoctrine } from "./issuekit-push.js";
 import { checkoutState, gitRunIn } from "./issuekit-checkout.js";
 import { waysUseBranches } from "../../lib/ways-of-working.js";
+import { shq } from "../../lib/shell.js";
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
 /** @typedef {ReturnType<typeof gitRunIn>} GitRun */
@@ -147,9 +148,30 @@ function newWorktree(num, flags, main, base) {
     console.log(`FYI — the main checkout ${main} has uncommitted entries (not touched):\n${entries(state.dirty)}`); // prettier-ignore
 }
 
+/** A branch only this clone has (origin has none), with no upstream, must be named for the issue
+ * (`branchIsForIssue`), so Publish may later set its upstream (#177); else throw with the rename.
+ * @param {GitRun} git_ @param {string | number} num @param {string} branch @param {Flags} flags */
+function refuseUnnamed(git_, num, branch, flags) {
+  if (branchIsForIssue(branch, num)) return;
+  const up = git_(["for-each-ref", "--format=%(upstream)", `refs/heads/${branch}`]);
+  if (up.status === 0 && up.out.trim()) return;
+  const name = issueBranchName(num, (branch.split("/").at(-1) ?? "").replace(/^\d+-/, ""), flags);
+  throw new Error(`worktree: ${branch} exists only here, has no upstream and is not named for issue ${num} (<prefix>/${num}-…), so Publish could not push it; nothing made. Rename it first: git branch -m ${shq(branch)} ${shq(name)}`); // prettier-ignore
+}
+
+/** Is origin known NOT to have `name` (ls-remote exit 2)? An unanswered ask (hasRemote throws)
+ * is not known, so the branch goes on as before #177. @param {GitRun} git_ @param {string} name */
+function originLacks(git_, name) {
+  try {
+    return !hasRemote(git_, name);
+  } catch {
+    return false;
+  }
+}
+
 /** Behaviour 2: an existing branch in the sibling worktree, for git surgery.
- * @param {string | number} num @param {string} branch @param {string} main */
-function existingWorktree(num, branch, main) {
+ * @param {string | number} num @param {string} branch @param {string} main @param {Flags} flags */
+function existingWorktree(num, branch, main, flags) {
   const git_ = gitRunIn(main);
   const target = worktreePath(main, num);
   if (existsSync(target)) throw new Error(`worktree: ${target} already exists; nothing made`);
@@ -157,6 +179,7 @@ function existingWorktree(num, branch, main) {
   const fetch = git_(["fetch", "origin", branch]);
   if (fetch.status !== 0 && !local)
     throw new Error(`worktree: nothing made — could not fetch origin/${branch} (${fetch.err.trim() || `exit ${fetch.status}`})`); // prettier-ignore
+  if (local && originLacks(git_, branch)) refuseUnnamed(git_, num, branch, flags);
   const args = local
     ? ["worktree", "add", target, branch]
     : ["worktree", "add", "-b", branch, target, `origin/${branch}`];
@@ -233,7 +256,7 @@ export function cmdWorktree(pos, flags) {
   const main = mainCheckout(dir);
   const branch = str(flags.branch);
   if (branch) {
-    existingWorktree(num, branch, main);
+    existingWorktree(num, branch, main, flags);
     return;
   }
   const ways = branchDoctrine(dir);

@@ -15,6 +15,8 @@ import {
   deployBranch,
   deployVerdict,
   noWay,
+  branchIsForIssue,
+  mayLinkUpstream,
 } from "./issuekit-plumb.js";
 import { stopWays } from "./issuekit-push.js";
 
@@ -31,6 +33,29 @@ const NO_FALLBACK = () => {
 
 /** @param {string} num @param {import("./how-far.js").HowFar} howFar @param {boolean} [readable] */
 const issue = (num, howFar, readable = true) => ({ num, readable, howFar });
+
+test("branchIsForIssue: a prefix, then a last segment starting <N>-", () => {
+  assert.equal(branchIsForIssue("fix/12-x", "12"), true);
+  assert.equal(branchIsForIssue("feat/12-x", 12), true);
+  assert.equal(branchIsForIssue("team/fix/12-x", "12"), true);
+});
+
+test("branchIsForIssue: another number, no prefix, no number, or no issue is not", () => {
+  assert.equal(branchIsForIssue("fix/123-x", "12"), false);
+  assert.equal(branchIsForIssue("fix/1-x", "12"), false);
+  assert.equal(branchIsForIssue("12-x", "12"), false);
+  assert.equal(branchIsForIssue("fix/12-x/other", "12"), false);
+  assert.equal(branchIsForIssue("main", "12"), false);
+  assert.equal(branchIsForIssue("fix/12-x", undefined), false);
+  assert.equal(branchIsForIssue("fix/12-x", true), false);
+});
+
+test("mayLinkUpstream: --issue only for its own branch; --set-upstream as before; no flag never", () => {
+  assert.equal(mayLinkUpstream("fix/12-x", { issue: "12" }), true);
+  assert.equal(mayLinkUpstream("fix/13-x", { issue: "12" }), false);
+  assert.equal(mayLinkUpstream("fix/12-x", {}), false);
+  assert.equal(mayLinkUpstream("main", { "set-upstream": true }), true);
+});
 
 test("contractStops: every How far value against both moves", () => {
   /** @type {[import("./how-far.js").HowFar, "merge" | "deploy", boolean][]} */

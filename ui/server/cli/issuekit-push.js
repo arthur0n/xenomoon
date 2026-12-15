@@ -21,7 +21,7 @@ import { readBranchModel, deployReaching } from "../../lib/branch-doctrine.js";
 import { verbRepos, maybeSwitchUser, mark, str, codeFolder } from "./issuekit-lib.js";
 import { ISSUE_REF_PATTERN } from "../../lib/github-context.js";
 import { run, gh, git, ownerPushRefusal } from "./issuekit-remote.js";
-import { prGateFacts, conflictBlocker } from "./issuekit-plumb.js";
+import { prGateFacts, conflictBlocker, mayLinkUpstream } from "./issuekit-plumb.js";
 import { findWorkspace, repoFor } from "../../lib/workspace.js";
 import { resolveProjectDir } from "../../lib/project-settings.js";
 import { readHowFar, howFarStop, HOW_FAR_LABELS } from "./how-far.js";
@@ -159,7 +159,7 @@ function judgeTree(f, stops, flags) {
     );
   if (!f.upstream && !f.setUpstream)
     stops.push(
-      `no upstream for ${f.branch} — would run \`git push -u ${f.remote} ${f.branch}\`; only a brief that NAMES remote+branch may set one (re-run with --set-upstream)`,
+      `no upstream for ${f.branch} — would run \`git push -u ${f.remote} ${f.branch}\`; set one only for the issue's own branch, \`<prefix>/<N>-…\` (Publish passes --issue <N>), or when a brief NAMES remote+branch (re-run with --set-upstream)`,
     );
   if (f.rangeError) stops.push(`cannot list the commits this push would publish (${f.rangeError})`);
   if (f.behind !== null && f.behind > 0)
@@ -573,7 +573,7 @@ function collectFacts(askedBranch, flags) {
   const branch = askedBranch || current;
   const upstream = git(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]) || null;
   const remote = str(flags.remote) ?? upstream?.split("/")[0] ?? "origin";
-  const setUpstream = flags["set-upstream"] === true;
+  const setUpstream = mayLinkUpstream(branch, flags);
   // The pull request (and so its base) is read first: the base is fetched fresh, then the range
   // leaves out the commits already on it, and the ancestry below reads the fresh base (#172).
   const checks = collectChecks(repos.code, remote, branch);
@@ -680,7 +680,7 @@ function receipt(f, repos) {
 }
 
 /**
- * `issuekit push-check [branch] [--remote R] [--set-upstream]` — verify, and print the one push.
+ * `issuekit push-check [branch] [--remote R] [--set-upstream] [--issue N]` — verify, and print the one push.
  * @param {string[]} pos @param {Flags} flags */
 export function cmdPushCheck(pos, flags) {
   enterCodeFolder();

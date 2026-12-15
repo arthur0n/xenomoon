@@ -37,13 +37,14 @@ export function pushArgs(out, branch) {
 }
 
 /** push: done when origin's branch holds the local head (or the branch's pull request is merged
- * at that head, its branch deleted); else `issuekit push-check <branch>`, then the one push it
- * prints. @param {Io} x @returns {ChainPart} */
+ * at that head, its branch deleted); else `issuekit push-check <branch> --issue <N>` (a branch
+ * named for the issue may get its upstream, #177), then the one push it prints.
+ * @param {Io} x @returns {ChainPart} */
 export function pushPart(x) {
   return part(
     "push",
     async (ctx) => {
-      const r = await x.issuekit(["push-check", ctx.branch], ctx.worktree);
+      const r = await x.issuekit(["push-check", ctx.branch, "--issue", issueNum(ctx)], ctx.worktree); // prettier-ignore
       if (r.code !== 0) return refused("push", r);
       if (r.stdout.includes("ready for the owner")) return { blocked: "push-owner", text: clip(r.stdout.slice(r.stdout.indexOf("PASS"))) }; // prettier-ignore
       if (r.stdout.includes("nothing to publish")) return { ok: true };

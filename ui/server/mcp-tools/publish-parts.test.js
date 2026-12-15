@@ -36,7 +36,13 @@ test("push: runs the one push push-check printed, in the worktree", async () => 
     ["git push", ok()],
   ]);
   assert.deepEqual(await p.push.run(ctxOf()), { ok: true });
-  assert.deepEqual(f.calls, [`issuekit push-check ${BRANCH} @/p-159`, `git push -u origin ${BRANCH} @/p-159`]); // prettier-ignore
+  assert.deepEqual(f.calls, [`issuekit push-check ${BRANCH} --issue 159 @/p-159`, `git push -u origin ${BRANCH} @/p-159`]); // prettier-ignore
+});
+
+test("push: push-check gets the issue number without its #", async () => {
+  const { p, f } = parts([["issuekit push-check", fail("STOP ✗ — no upstream")]]);
+  await p.push.run(ctxOf({ issue: "#42" }));
+  assert.equal(f.calls[0], `issuekit push-check ${BRANCH} --issue 42 @/p-159`);
 });
 
 test("push: a push-check refusal is blocked push-refused with the verb's stderr, nothing pushed", async () => {

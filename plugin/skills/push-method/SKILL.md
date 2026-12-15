@@ -50,7 +50,7 @@ issuekit push-check            # HEAD's branch; add <branch> only when the brief
 That verb IS steps 1–6 of this stage, derived deterministically and printed as a receipt:
 where you are (a dirty tree is **FLAGGED and never touched** — you publish commits, you never
 stage, stash or clean), the project's way of working and whether this push lands on
-`main`, the upstream (none → STOP; `--set-upstream` ONLY when the brief named remote+branch),
+`main`, the upstream (none → STOP; `--set-upstream` ONLY when the brief named remote+branch; Publish passes `--issue <N>`, and for a branch named for its issue `push-check` prints `git push -u <remote> <branch>` instead of stopping; a hand-typed `push-check` stops),
 fast-forward-only against the fetched remote, every issue reference (`(#N)`, or `(issue N)` in a project whose issues live in another repo) in the commits being published
 (lane labels + the NEWEST QA/REVIEW verdict, read exactly as the commit gate reads them), and
 the checks (the open PR's rollup, else the branch's last run — **with the SHA that rollup

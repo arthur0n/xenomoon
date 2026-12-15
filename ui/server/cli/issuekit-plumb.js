@@ -83,6 +83,19 @@ export function issueBranchName(num, title, flags) {
   return `${prefix}/${num}-${slugify(title)}`;
 }
 
+/** Is `branch` named for issue `issue` by that one convention: a prefix, then a last segment that
+ * starts with `<N>-`? A bare `12-x` has no prefix, so it is not (issueBranchName never makes one).
+ * @param {string} branch @param {string | number | boolean | undefined} issue @returns {boolean} */
+export function branchIsForIssue(branch, issue) {
+  const m = /^[^/].*\/(\d+)-[^/]*$/.exec(branch);
+  return m !== null && m[1] === String(issue);
+}
+
+/** push-check may set the upstream: `--set-upstream` (a brief named remote+branch), or `--issue <N>`
+ * and the branch is named for issue N. @param {string} branch @param {Flags} flags */
+export const mayLinkUpstream = (branch, flags) =>
+  flags["set-upstream"] === true || branchIsForIssue(branch, flags.issue);
+
 // branch <#>: create the issue's work branch SERVER-SIDE from base (no local checkout
 // touched); agents fetch it when they start work.
 /** @param {string | number} num @param {Flags} flags */

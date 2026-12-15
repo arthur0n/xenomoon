@@ -190,6 +190,88 @@ describe("worktree: built in worktrees (pr-into-main)", () => {
   });
 });
 
+describe("worktree --branch: a branch only this clone has must be named for the issue (#177)", () => {
+  /** @type {ReturnType<typeof makeRepo>} */
+  let r;
+  before(() => {
+    r = makeRepo("ik-wt-name-");
+    r.setWays({ way: "pr-into-main", main: "main", goLive: "none" });
+  });
+  after(() => {
+    rmSync(r.root, { recursive: true, force: true });
+  });
+
+  test("local only, no upstream, not named for the issue: refused, nothing made, the rename printed", () => {
+    git(r.clone, ["branch", "wip/my-work"]);
+    const listed = r.worktrees();
+    const out = r.verb(r.clone, ["10", "--branch", "wip/my-work"]);
+    assert.equal(out.status, 1, out.out);
+    assert.match(out.err, /wip\/my-work exists only here, has no upstream and is not named for issue 10.*nothing made/); // prettier-ignore
+    assert.match(out.err, /git branch -m 'wip\/my-work' 'fix\/10-my-work'/);
+    assert.equal(existsSync(path.join(r.root, "proj-10")), false);
+    assert.deepEqual(r.worktrees(), listed);
+  });
+
+  test("a branch named for another issue is refused too", () => {
+    git(r.clone, ["branch", "fix/110-other"]);
+    const out = r.verb(r.clone, ["11", "--branch", "fix/110-other"]);
+    assert.equal(out.status, 1, out.out);
+    assert.match(out.err, /git branch -m 'fix\/110-other' 'fix\/11-other'/);
+    assert.equal(existsSync(path.join(r.root, "proj-11")), false);
+  });
+
+  test("a name with shell syntax is single-quoted in the printed rename", () => {
+    git(r.clone, ["branch", "wip/it's$(id)"]);
+    const out = r.verb(r.clone, ["16", "--branch", "wip/it's$(id)"]);
+    assert.equal(out.status, 1, out.out);
+    assert.match(out.err, /git branch -m 'wip\/it'\\''s\$\(id\)' 'fix\/16-[a-z0-9-]*'\n/);
+  });
+
+  test("a name origin has only as a tag (the fetch succeeds) is still refused with the rename", () => {
+    git(r.other, ["push", "-q", "origin", "main:refs/tags/wip/tagged"]);
+    git(r.clone, ["branch", "--no-track", "wip/tagged", "main"]);
+    const out = r.verb(r.clone, ["17", "--branch", "wip/tagged"]);
+    assert.equal(out.status, 1, out.out);
+    assert.match(out.err, /git branch -m 'wip\/tagged' 'fix\/17-tagged'/);
+    assert.equal(existsSync(path.join(r.root, "proj-17")), false);
+  });
+
+  test("origin cannot be asked: not the rename refusal, the local branch is used as before", () => {
+    git(r.clone, ["branch", "wip/offline"]);
+    const url = git(r.clone, ["remote", "get-url", "origin"]);
+    git(r.clone, ["remote", "set-url", "origin", path.join(r.root, "gone.git")]);
+    try {
+      const out = r.verb(r.clone, ["15", "--branch", "wip/offline"]);
+      assert.doesNotMatch(out.err, /Rename it first/);
+      assert.equal(out.status, 0, out.err);
+    } finally {
+      git(r.clone, ["remote", "set-url", "origin", url]);
+    }
+  });
+
+  test("local only, no upstream, named for the issue: the worktree is made on it", () => {
+    git(r.clone, ["branch", "fix/12-own-work"]);
+    const out = r.verb(r.clone, ["12", "--branch", "fix/12-own-work"]);
+    assert.equal(out.status, 0, out.err);
+    assert.equal(git(path.join(r.root, "proj-12"), ["rev-parse", "--abbrev-ref", "HEAD"]), "fix/12-own-work"); // prettier-ignore
+  });
+
+  test("local only, not named for the issue, but with an upstream: the worktree is made on it", () => {
+    git(r.clone, ["branch", "--track", "topic", "origin/main"]);
+    const out = r.verb(r.clone, ["13", "--branch", "topic"]);
+    assert.equal(out.status, 0, out.err);
+    assert.equal(git(path.join(r.root, "proj-13"), ["rev-parse", "--abbrev-ref", "HEAD"]), "topic");
+  });
+
+  test("local, not named for the issue, no upstream, but also on origin: the worktree is made on it", () => {
+    git(r.other, ["push", "-q", "origin", "main:refs/heads/shared/x"]);
+    git(r.clone, ["branch", "--no-track", "shared/x", "main"]);
+    const out = r.verb(r.clone, ["14", "--branch", "shared/x"]);
+    assert.equal(out.status, 0, out.err);
+    assert.equal(git(path.join(r.root, "proj-14"), ["rev-parse", "--abbrev-ref", "HEAD"]), "shared/x"); // prettier-ignore
+  });
+});
+
 describe("worktree: not built in worktrees", () => {
   /** @type {ReturnType<typeof makeRepo>} */
   let r;

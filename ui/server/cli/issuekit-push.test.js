@@ -85,7 +85,7 @@ test("no waysOfWorking block is a FLAG in Git terms, naming the settings file", 
 });
 
 test("no upstream STOPs unless the brief set it", () => {
-  assert.match(pushGateVerdict(facts({ upstream: null })).stops[0] ?? "", /no upstream/);
+  assert.match(pushGateVerdict(facts({ upstream: null })).stops[0] ?? "", /^no upstream .*Publish passes --issue <N>.*re-run with --set-upstream/); // prettier-ignore
   assert.deepEqual(pushGateVerdict(facts({ upstream: null, setUpstream: true })).stops, []);
 });
 

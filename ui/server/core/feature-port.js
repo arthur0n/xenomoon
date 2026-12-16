@@ -42,6 +42,7 @@
  * @property {(t: Task | undefined) => boolean} isOpenFlow
  * @property {(t: Task) => string | undefined} flowIssueOf
  * @property {(list: Task[]) => string[]} blockedIssues
+ * @property {(record: import("../../lib/types.js").BlockedRecord | null | undefined) => boolean} selfRetryPending a self-retry push refusal under its try limit: the agent's work (#177)
  */
 
 /**

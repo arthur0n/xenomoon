@@ -15,6 +15,7 @@ import { readNote, continueTurn, readContinueTurns } from "./continue-note.js";
 import { OWNER_STOPS, WAITING_ISSUE } from "./flow-machine.js";
 import { isOpenFlow, flowIssueOf } from "./flow-task.js";
 import { blockedIssues } from "./flow-task.blocked.js";
+import { selfRetryPending } from "./flow-blocked.js";
 
 /** @type {import("../../core/feature-port.js").TasksFeature} */
 export const tasksFeature = {
@@ -38,4 +39,5 @@ export const tasksFeature = {
   isOpenFlow,
   flowIssueOf,
   blockedIssues,
+  selfRetryPending,
 };

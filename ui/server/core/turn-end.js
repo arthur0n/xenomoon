@@ -59,16 +59,23 @@ function changeKey(list, flow, n) {
   );
   const done = slices.filter((s) => s.done === true).length;
   const reds = slices.map((s) => (typeof s.reds === "number" ? s.reds : 0)).join(",");
-  return `${n}|${f?.at}|${f?.triage}|${f?.fix}|${answered}|${done}|${reds}`;
+  // A blocked record's tries, key and time (#177): a new first refusal after a passed push re-arms.
+  const b = f?.blocked;
+  const blocked = b ? `${b.tries ?? 1}|${b.key}|${b.at}` : "";
+  return `${n}|${f?.at}|${f?.triage}|${f?.fix}|${answered}|${done}|${reds}|${blocked}`;
 }
 
 /** The issue of an open flow task that is mid-work: its state known, not an owner stop, not
- * waiting for another issue (#153: that issue's landing moves it on), and not blocked (reported once, flow-blocked.js, #159); undefined otherwise. @param {Task} t */
+ * waiting for another issue (#153: that issue's landing moves it on), and not blocked (reported once, flow-blocked.js, #159),
+ * unless the record is a self-retry push refusal still under its try limit (the agent's work, #177); undefined otherwise. @param {Task} t */
 function midWorkIssue(t) {
-  const { isOpenFlow, flowIssueOf, OWNER_STOPS, WAITING_ISSUE } = features().tasks;
+  const { isOpenFlow, flowIssueOf, OWNER_STOPS, WAITING_ISSUE, selfRetryPending } =
+    features().tasks;
   const n = isOpenFlow(t) ? flowIssueOf(t) : undefined;
   const at = t.flow?.at;
-  if (!at || OWNER_STOPS.includes(at) || at === WAITING_ISSUE || t.flow?.blocked) return undefined;
+  const b = t.flow?.blocked;
+  if (!at || OWNER_STOPS.includes(at) || at === WAITING_ISSUE) return undefined;
+  if (b && !selfRetryPending(b)) return undefined;
   return n;
 }
 

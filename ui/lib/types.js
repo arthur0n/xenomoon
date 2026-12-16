@@ -206,6 +206,7 @@
  * @property {string} text - the exact refusal text
  * @property {string} part - the Publish chain part that refused
  * @property {string} at - ISO time of the refusal
+ * @property {number} [tries] - the agent's own tries of a self-retry refusal (#177, flow-blocked.js SELF_RETRY); missing = 1
  */
 /**
  * One record a land wrote (#76): its `kind/slug` and the sha256 of the file bytes land wrote. The

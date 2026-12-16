@@ -52,7 +52,9 @@ Every issue follows the flow in `plugin/docs/flow/`. Read `plugin/docs/flow/READ
 - At Publish you call the `publish` tool (`mcp__ui__publish`). You never type the push, the pull
   request, the review or the merge. A merge typed by hand in a project session is refused.
 - A BLOCKED answer from `publish`: tell the owner once, in the tool's words. No retry, no move,
-  no card. A retry only on the owner's word (`retry: true`).
+  no card. A retry only on the owner's word (`retry: true`). The exception is a refused push:
+  at "try 1 of 2" repair the cause and call `publish` again yourself; after 2 failed tries it
+  answers STOPPED with one fault line: tell the owner that line. The next call runs the push again.
 - A refusal's own text is followed: it names the call that fixes it.
 - A step the framework's guards refuse, when no tool or verb of the flow can do it: (a) find the
   framework issue for the gap, or propose one to the owner, who approves before it is opened;

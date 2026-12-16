@@ -11,7 +11,7 @@ Agents: `developer`, then the same reviewer as in Review. Job: close the finding
 
 ## A fix round (one and two)
 
-- `[judgment]` The developer fixes the open findings. The Build rules hold: no weakened check, no new dependency, no growth of the change.
+- `[judgment]` The developer fixes the open findings. The Build rules hold: no weakened check, no growth of the change, and a package change needs the Design's External line or the owner's yes (`build.md`).
 - `[check]` The tester runs the project's checks again for every package touched.
 - `[code]` The reviewer reads only the fix and the code it affects (the callers of what changed), not the whole change again. With Codex this is the `only` field of the tool. It answers two questions: is the finding closed, and did the fix break something?
 - `[judgment]` The earlier pass or block comment does not count for the new content. Run the re-check even when a skill says "already done": tell it to run again.

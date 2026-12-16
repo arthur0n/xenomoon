@@ -126,6 +126,9 @@
  * @property {number} [v] - FLOW_VERSION (flow-task.js) on a flow started since it existed; absent on an older one
  * @property {{ card: string, answered?: boolean }} [wait] - waiting-owner only: the wait card (board question task id) the store opened on entering, `answered` once the owner's answer on it is recorded (ui/server/features/tasks/tasks-store.wait.js); dropped on leaving
  * @property {boolean} [reworked] - build → waiting-owner → design was used (allowed once per issue)
+ * @property {{ command: string, cwd: string }} [packageYes] - the package change the owner answered Yes to on the wait card (#179): that exact command in that folder may run while the issue stays at the step; absent on an older task
+ * @property {{ command: string, cwd: string }} [packageNo] - the package change the owner answered No to on the wait card (#179); absent on an older task
+ * @property {{ command: string, cwd: string, why: string, external: string, said?: "yes" | "no" }} [packageAsk] - waiting-owner only: the package change a worker asked the owner about (#179, the tasks tool's `package`), with why it does not match and the Design's External line as the card shows them; `said` is the owner's pick, set with the move back (tasks-store.wait.package.js); every move drops it (flow-machine.js enter)
  * @property {BlockedRecord} [blocked] - a Publish failure nothing can repair (ui/server/features/tasks/flow-blocked.js); dropped by a move
  * @property {CommentsRecord} [comments] - the last mcp__ui__pr_comments result (#165): one row per unresolved review comment of the issue's open pull requests; replaced by each run (ui/server/features/tasks/tasks-store.comments.js writeComments), kept through moves; absent on an older task (no table)
  * @property {"merged"} [landing] - what the Publish → Waiting for the proof check saw land (#155, publish-check.js landingOf); kept through Proof and Done, cleared by a move back to a step before Proof

@@ -183,7 +183,10 @@ test("gate: a helper answering an empty policy for an allowing project asks", ()
     "empty-policy-helper",
     answeringHelper(`{ policy: {}, projectDir: ${JSON.stringify(projA)}, why: "" }`),
   );
-  assertAsk(g(DEPS), /mutates package\.json[\s\S]*returned an invalid result/);
+  assertAsk(
+    g(DEPS),
+    /A package change the approved Design does not name[\s\S]*returned an invalid result/,
+  );
   assertAsk(g(SPEND), /SPENDS real credits[\s\S]*returned an invalid result/);
 });
 

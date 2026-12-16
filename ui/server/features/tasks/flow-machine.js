@@ -6,6 +6,7 @@
  */
 
 import { blockedLine } from "./flow-blocked.js";
+import { canonicalIssue } from "../../../lib/flow-key.js";
 
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
 /** @typedef {"triage" | "fix"} Counter */
@@ -164,11 +165,7 @@ const HOLDS_FROM = new Set(["needs-information", "waiting-owner", I]);
 /** @param {string} id */
 const nameOf = (id) => DISPLAY_NAMES[id] ?? id;
 
-/** "08" → "8"; anything but digits → undefined. @param {string | number | undefined} issue */
-export function canonicalIssue(issue) {
-  const s = String(issue ?? "").trim();
-  return /^\d+$/.test(s) ? s.replace(/^0+(?=\d)/, "") : undefined;
-}
+export { canonicalIssue }; // the issue key rule lives in ui/lib/flow-key.js (#179)
 
 /** @param {FlowState} state */
 const canRedesign = (state) => state.fix === limitOf(state, "fix") && !state.redesigned;
@@ -266,7 +263,21 @@ function enter(state, m) {
   if (m.count === "fix") delete next.review;
   if (m.redesign) next.redesigned = true;
   if (HOLDS_FROM.has(m.to)) next.from = state.at;
+  packageCarry(state, m, next);
   return next;
+}
+
+/** The owner's answer on a package wait card (#179) across move `m`: every move clears the asked
+ * change and both answers; only the return of that wait to the step it was asked from, with the
+ * owner's pick on it (`packageAsk.said`), sets `packageYes` or `packageNo`.
+ * @param {WaitFlow} state @param {Move} m @param {WaitFlow} next */
+function packageCarry(state, m, next) {
+  delete next.packageAsk;
+  delete next.packageYes;
+  delete next.packageNo;
+  const ask = state.at === W && m.to === state.from ? state.packageAsk : undefined;
+  if (!ask?.said) return;
+  next[ask.said === "yes" ? "packageYes" : "packageNo"] = { command: ask.command, cwd: ask.cwd };
 }
 
 /**

@@ -53,7 +53,8 @@ Find records with `mcp__ui__library` action `search` (the project graph covers `
   stage publishes — the pusher is never the author, and you are the author.
 - Touch the user's working tree beyond your own change — no stashing, resetting or checking out.
 - Weaken a test or a lint rule to reach green, or widen a type to silence one.
-- Add or remove a dependency the design did not name.
+- Add, remove or re-pin a package that neither the Design's External line names nor the owner
+  approved on his card.
 - Change the solution or the slices after the approval. That stops the work: state Waiting for the owner.
 - Expand scope. Work bigger than the contract → stop and say so; a new issue needs the owner's word.
 - Report an issue as "fixed" or "done" — done is the Proof step.

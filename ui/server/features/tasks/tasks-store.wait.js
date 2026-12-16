@@ -17,6 +17,7 @@ import { findOpenFlow, flowIssueOf, isOpenFlow, landingOf, makeTask } from "./fl
 import { MAX_OWN_WORDS } from "./tasks-store.setup.js";
 import { optionLabel } from "../../../lib/question-preset.js";
 import { sameCounts } from "../../../lib/merge-decision.js";
+import { packageCard, packageOptions, packagePick } from "./tasks-store.wait.package.js";
 import { isP0Card, nextP0, p0Answer, p0Card, p0Options, p0Shown, p0Told } from "./tasks-store.wait.p0.js"; // prettier-ignore
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
@@ -61,6 +62,8 @@ export function reviewFindings({ head, counts: c, text }) {
  * that review waits for the owner's answer (#162), only "Rejection stands" and "Fix it" (p0Options).
  * @param {WaitFlow} state @param {ProjectRules} [rules] @returns {WaitOption[]} */
 export function waitOptions(state, rules = {}) {
+  const pkg = packageOptions(state);
+  if (pkg) return pkg;
   const review = reviewOf(state);
   const p0 = nextP0(review);
   if (p0) return p0Options(p0);
@@ -94,7 +97,9 @@ function moveOption(state, to, rules) {
  * "fix"; any other pick → the list and its move.
  * @param {Task[]} list @param {{ issue: string, to: string }} pick @returns {{ list: Task[], to: string }} */
 export const pickBase = (list, pick) =>
-  pick.to === FIX_ROUND ? { list: grantFixRound(list, pick.issue), to: "fix" } : { list, to: pick.to }; // prettier-ignore
+  pick.to === FIX_ROUND
+    ? { list: grantFixRound(list, pick.issue), to: "fix" }
+    : (packagePick(list, pick) ?? { list, to: pick.to });
 
 /** The list with the open flow of `issue`, waiting from Publish with a review, granted one more fix
  * round (`fixGranted` + 1) and back at Publish by the machine's return, so the counted Publish →
@@ -230,6 +235,8 @@ export function withWaitCard(list, issue, now, agent, why, rules = {}, askedBy) 
  * @param {string} key @param {WaitFlow} state
  * @returns {{ title: string, fields: { findings?: string, reviewed?: Task["reviewed"], rejectedP0?: Task["rejectedP0"] } }} */
 function cardShown(key, state) {
+  const pkg = packageCard(key, state);
+  if (pkg) return pkg;
   const review = reviewOf(state);
   const p0 = nextP0(review);
   if (review && p0) {

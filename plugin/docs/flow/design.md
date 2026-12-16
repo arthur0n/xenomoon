@@ -27,6 +27,9 @@ The Design owns: the facts read, the files of the change, the path to production
 - `[code]` The Design has nine lines, in this order: UI, API, Server, DB, External, Deploy, Test and proof, Not delivered, Slices (`DESIGN_LINES` and `designText` in `ui/lib/issue-texts.js`: eight text lines, then the slices).
 - `[judgment]` Every line is answered: what changes there, or "no change". No line is left out.
 - `[judgment]` External: the other services and packages the change uses or adds.
+- `[code]` A package change is written on the External line as `package: add|remove|version dev|normal <name>@<exact version>`, one per package (`ui/lib/design-packages.js`).
+- `[code]` The design tool refuses a malformed `package:` word. The refusal names the word and the right form.
+- `[code]` A package named in free text is not matched: at Build its install asks the owner.
 - `[judgment]` Deploy: the settings, the CI, the way to production and how it is undone.
 - `[judgment]` Test and proof: the test that fails without the change, and what is needed to run what the `Proof:` line asks.
 - `[judgment]` Not delivered: what the contract asked that this design does not do. "none", or the line of the contract.

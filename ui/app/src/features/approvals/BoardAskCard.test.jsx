@@ -81,6 +81,19 @@ test("a wait card with the review's findings shows them, line breaks kept, above
   assert.equal(container.querySelector("#plain .board-ask-findings"), null);
 });
 
+test("a package wait card shows the command, why and the Design's External line, with Yes, run it and No (#179)", () => {
+  const findings =
+    "Command: npm i -D -E right-pad@1.0.0\nWhy it does not match: The Design does not name right-pad.\nThe Design's External line: no approved Design\nFolder: /p"; // prettier-ignore
+  const options = [
+    { label: "Yes, run it", meaning: "this exact command may run in /p while the issue stays at Build" }, // prettier-ignore
+    { label: "No", meaning: "this command is refused; the issue goes back to Build" },
+  ];
+  const { container } = mount(<BoardAskCard task={{ ...task(true), options, findings }} send={() => undefined} />); // prettier-ignore
+  assert.equal(container.querySelector("pre.board-ask-findings")?.textContent, findings);
+  const labels = [...container.querySelectorAll(".wait-option button")].map((b) => b.textContent);
+  assert.deepEqual(labels, ["Yes, run it", "No"]);
+});
+
 test("a refused pick gives the two answers back: after the server's task_refused they can be clicked again (#164)", () => {
   const options = [
     { label: "Merge as it is", meaning: "accepts these findings and merges" },

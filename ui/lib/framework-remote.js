@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { readCommand } from "./consequential.read.js";
 import { readShell } from "./shell-read.js";
 import { realPathOr } from "./project-paths.js";
+import { childFolderProblem, findWorkspace } from "./workspace.js";
 
 /** @typedef {(dir: string, args: string[]) => { status: number | null, stdout: string }} GitRunner */
 
@@ -106,6 +107,18 @@ function commonDir(dir, run) {
   return out ? real(out) : null;
 }
 
+/** The child repo folders of the workspace `projectDir` is in (its root or one of its children);
+ * none outside a workspace or on an invalid manifest. A child with a `childFolderProblem` (missing,
+ * a link out of the workspace, no `.git` of its own) is skipped. @param {string} projectDir @returns {string[]} */
+function workspaceChildren(projectDir) {
+  try {
+    const ws = findWorkspace(projectDir);
+    return ws ? ws.repos.filter((r) => !childFolderProblem(ws, r)).map((r) => r.dir) : [];
+  } catch {
+    return [];
+  }
+}
+
 /** Is a folder a checkout of the project at `projectDir` (its own or a worktree: the same git
  * common dir)? The cd push shape's test (#158, `pushRefOf`). Reads git only when asked.
  * @param {string} projectDir @param {GitRunner} [run] @returns {(dir: string) => boolean} */
@@ -116,6 +129,16 @@ export function checkoutOf(projectDir, run = runGit) {
   };
 }
 
+/** `checkoutOf`, and in a workspace every child repo of it (and their worktrees) too, so a
+ * workspace root with no git of its own is resolved through its children (#179, the package gate).
+ * @param {string} projectDir @param {GitRunner} [run] @returns {(dir: string) => boolean} */
+export function projectCheckoutOf(projectDir, run = runGit) {
+  const tests = [projectDir, ...(projectDir ? workspaceChildren(projectDir) : [])].map((d) =>
+    checkoutOf(d, run),
+  );
+  return (dir) => tests.some((t) => t(dir));
+}
+
 /**
  * Every fact a gate decides from (`readCommand`), for `cmd` run in the folder `cwd`. Gathers the
  * framework-merge context first (real folders, the framework's `owner/name`); the repo is read
@@ -124,22 +147,23 @@ export function checkoutOf(projectDir, run = runGit) {
  * `projectDir` (default `cwd`) is the project a `cd <dir> && git push …` must be a checkout of
  * (`checkoutOf`, #158); the How-far check at the push uses the same folder.
  * @param {string} cmd @param {unknown} cwd @param {string} frameworkDir
- * @param {{ readRepo?: (dir: string) => string | null, spendPatterns?: string[], projectDir?: string }} [deps]
+ * The folder `cwd` reaches `readCommand` on every path (#179). `read` is the reader (a test spies on it).
+ * @param {{ readRepo?: (dir: string) => string | null, spendPatterns?: string[], projectDir?: string, read?: typeof readCommand }} [deps]
  * @returns {import("./consequential.read.js").CommandFacts}
  */
 export function commandFactsAt(
   cmd,
   cwd,
   frameworkDir,
-  { readRepo = frameworkRepo, spendPatterns = [], projectDir } = {},
+  { readRepo = frameworkRepo, spendPatterns = [], projectDir, read = readCommand } = {},
 ) {
   const r = readShell(cmd);
   const inProject = checkoutOf(projectDir ?? (typeof cwd === "string" ? cwd : ""));
   const words = [...r.segs, ...r.subst].flat().concat(r.comments).join(" ");
-  if (!MERGE_WORDS_RE.test(words)) return readCommand(cmd, { spendPatterns, inProject });
-  const dir = real(frameworkDir);
   const here = typeof cwd === "string" && cwd ? real(cwd) : "";
-  return readCommand(cmd, {
+  if (!MERGE_WORDS_RE.test(words)) return read(cmd, { cwd: here, spendPatterns, inProject });
+  const dir = real(frameworkDir);
+  return read(cmd, {
     cwd: here,
     frameworkDir: dir,
     frameworkRepo: readRepo(dir),

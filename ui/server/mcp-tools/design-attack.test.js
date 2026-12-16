@@ -115,6 +115,7 @@ async function flow(issue, to) {
         tag: undefined,
         waitsFor: undefined,
         confirmed: undefined,
+        package: undefined,
       },
       {},
     ),

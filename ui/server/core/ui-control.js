@@ -33,6 +33,7 @@ import { ONCE_BUTTONS } from "../../lib/permission-buttons.js";
 import { pushContractStops } from "../cli/issuekit-push.js";
 import { protectedStateFile, protectedStateDeny, realPathOr } from "../../lib/project-paths.js";
 import { ownerBoardDir } from "../../lib/workspace.js";
+import { packageDecision } from "../../lib/package-gate.js";
 import {
   TASK_TOOL,
   ASK_TOOL,
@@ -362,6 +363,23 @@ export function classifyConsequential(cmd, policy, agent) {
   return classifyFacts(facts, policy, agent, cmd);
 }
 
+/** A dependency command (#179): `packageDecision`, the one rule the hook shares. One the approved
+ * Design names, or the owner's Yes on its wait card, runs; the owner's No refuses; anything else
+ * refuses a worker (naming the tasks call that opens the card) and asks the main session. This
+ * surface has no Bash cwd, so a bare install is read in the project and `cd <checkout> && <install>`
+ * names the folder.
+ * @param {string} cmd @param {boolean} isSubagent
+ * @param {{ denials: string[], questions: string[], kinds: string[] }} out */
+function depsVerdict(cmd, isSubagent, { denials, questions, kinds }) {
+  const where = { installDir: PROJECT_DIR, projectDir: PROJECT_DIR, isSubagent };
+  const d = packageDecision(cmd, where);
+  if (d.verdict === "deny") denials.push(d.message);
+  else if (d.verdict === "ask") {
+    kinds.push("dependencies");
+    questions.push(d.message);
+  }
+}
+
 /** `classifyConsequential` on a command already read into its facts.
  * @param {CommandFacts} facts @param {ReturnType<typeof getActionPolicy>} policy
  * @param {string} agent @param {string} cmd the command the facts were read from
@@ -398,23 +416,7 @@ function classifyFacts(facts, policy, agent, cmd) {
 
   mergeVerdict({ facts, cmd, agent, isSubagent, policy }, denials, questions, kinds);
 
-  if (facts.deps) {
-    if (isSubagent)
-      denials.push(
-        "A new dependency is a DESIGN decision, not an implementation detail — agents never add, " +
-          "remove or re-pin packages. It mutates the lockfile, which agents cannot clean (an " +
-          "uninvited install once wrote a ~350-line subtree nobody could unpick). Name the exact " +
-          "package in your report and surface the decision. To sync to the COMMITTED lockfile use " +
-          "`--frozen-lockfile` or `npm ci` — those pass untouched.",
-      );
-    else if (policy.dependencies === "ask") {
-      kinds.push("dependencies");
-      questions.push(
-        "This mutates package.json and/or the lockfile. A dependency change is a design decision. " +
-          "A lockfile-faithful sync (`--frozen-lockfile`, `npm ci`) does not ask.",
-      );
-    }
-  }
+  if (facts.deps) depsVerdict(cmd, isSubagent, { denials, questions, kinds });
 
   // Money. Unlike the others this is not about history or the lockfile — it is a balance that does
   // not come back. A live project watched an agent drain a prepay balance in one session because

@@ -163,6 +163,12 @@ export function makeTaskTool(send, key) {
           'flow, with `slice`: marks slice n red instead, its checks failed in Build ({op:"flow", issue:84, slice:2, red:true}). ' +
             `Reds count per slice, apart from the fix rounds; red ${RED_LIMIT} of a slice moves the issue to waiting-owner with a card for the owner`,
         ),
+      package: z
+        .object({ command: z.string(), cwd: z.string() })
+        .optional()
+        .describe(
+          'flow, only with to:"waiting-owner" from Build or Fix: the package change the gate refused, the exact `command` and its folder `cwd` as the refusal names them; opens the owner\'s yes/no card ({op:"flow", issue:84, to:"waiting-owner", package:{command:"npm i -D -E x@1.2.3", cwd:"/path"}})',
+        ),
       // Internal: the creating agent, set by the server (canUseTool) — do not set it yourself.
       _by: z.string().optional().describe("internal — server-set; ignore"),
     },

@@ -23,6 +23,7 @@
 
 /** The eight text lines of the template, in order: their one home is ui/lib/issue-texts.js. */
 import { DESIGN_LINES, checkDesignText, togetherOf } from "../../../lib/issue-texts.js";
+import { parseDesignPackages } from "../../../lib/design-packages.js";
 import { findingKind } from "../../integrations/codex/design-findings.js";
 import { checkKeep } from "./design-record.keep.js";
 export { DESIGN_LINES };
@@ -56,13 +57,19 @@ function checkLines(raw) {
  * Checks a Design against the template: every line filled, at least one slice, every
  * slice with a title and a text, and every size limit of ui/lib/issue-texts.js met (its
  * `checkDesignText` refusal is returned as is). Content is not judged ("no change",
- * "none" are fine). Only this check runs the limits: a saved record is never re-measured. The
+ * "none" are fine), except a malformed `package:` word on External (ui/lib/design-packages.js),
+ * refused with the word and the right form. Only this check runs the limits: a saved record is never re-measured. The
  * optional decisions to keep are checked by design-record.keep.js; `keep` is absent when none.
  * @param {DesignInput} input @returns {{ design?: Design, error?: string }}
  */
 export function checkDesign(input) {
   const checked = checkLines(input?.lines);
   if (!checked.lines) return { error: checked.error };
+  const { malformed } = parseDesignPackages(checked.lines.external);
+  if (malformed.length)
+    return {
+      error: `the line "External" has a package change in a wrong form: ${malformed.join(" ")}`,
+    };
   const raw = Array.isArray(input?.slices) ? input.slices : [];
   if (raw.length === 0)
     return { error: "the slices are missing: write at least one slice, with a title and a text." };

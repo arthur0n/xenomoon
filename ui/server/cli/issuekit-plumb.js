@@ -9,6 +9,7 @@ import { ISSUE_REF_PATTERN, renderIssueRef } from "../../lib/github-context.js";
 import { readHowFar, howFarStop } from "./how-far.js";
 import { runOfCommit, branchTip, READ_TIMEOUT_MS } from "./ci-run.js";
 import { decideMerge } from "../../lib/merge-decision.js";
+import { branchIsForIssue } from "../../lib/branch-issue.js";
 import { frameworkRepo } from "../../lib/framework-remote.js";
 import { FRAMEWORK_DIR } from "./issuekit-framework.js";
 import { cmdPrResolve, resolveCommand } from "./issuekit-plumb.resolve.js";
@@ -83,13 +84,9 @@ export function issueBranchName(num, title, flags) {
   return `${prefix}/${num}-${slugify(title)}`;
 }
 
-/** Is `branch` named for issue `issue` by that one convention: a prefix, then a last segment that
- * starts with `<N>-`? A bare `12-x` has no prefix, so it is not (issueBranchName never makes one).
- * @param {string} branch @param {string | number | boolean | undefined} issue @returns {boolean} */
-export function branchIsForIssue(branch, issue) {
-  const m = /^[^/].*\/(\d+)-[^/]*$/.exec(branch);
-  return m !== null && m[1] === String(issue);
-}
+// Is `branch` named for issue `issue` by that one convention? The rule lives in ui/lib (the package
+// gate of #179 reads it too); re-exported here for issuekit's callers.
+export { branchIsForIssue };
 
 /** push-check may set the upstream: `--set-upstream` (a brief named remote+branch), or `--issue <N>`
  * and the branch is named for issue N. @param {string} branch @param {Flags} flags */

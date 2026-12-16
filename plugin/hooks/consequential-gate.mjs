@@ -442,6 +442,25 @@ async function stateFileGate(toolName, filePath, cwd, isSubagent) {
   }
 }
 
+/** The package gate's decision (ui/lib/package-gate.js packageDecision, #179), loaded by the
+ * recorded framework root: the same rule and texts as the web gate. Only a literal "allow" passes;
+ * a module that cannot load, throws or answers nonsense refuses a worker and asks the main session.
+ * @param {string} root @param {string} cmd
+ * @param {{ installDir: string, projectDir: string, isSubagent: boolean }} where
+ * @returns {Promise<{ verdict: "allow" } | { verdict: "deny" | "ask", message: string }>} */
+async function packageVerdict(root, cmd, where) {
+  const broken = "The package gate could not be loaded, so this dependency change is not checked against the Design."; // prettier-ignore
+  try {
+    const pg = await import(path.join(root, "ui", "lib", "package-gate.js"));
+    const d = pg.packageDecision(cmd, where);
+    if (d?.verdict === "allow") return { verdict: "allow" };
+    if ((d?.verdict === "deny" || d?.verdict === "ask") && typeof d.message === "string") return d;
+  } catch {
+    /* refused or asked below */
+  }
+  return { verdict: where.isSubagent ? "deny" : "ask", message: broken };
+}
+
 let input = "";
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (c) => (input += c));
@@ -676,20 +695,14 @@ process.stdin.on("end", () => {
       else if (d.verdict === "ask") questions.push(d.message);
     }
 
+    // A dependency command (#179): the same ui/lib decision as the web gate. The approved Design
+    // or the owner's Yes on the wait card runs it, the owner's No refuses it; anything else
+    // refuses a worker (naming the tasks call that opens the card) and asks the main session.
     if (facts.deps) {
-      if (isSubagent)
-        denials.push(
-          "A new dependency is a DESIGN decision, not an implementation detail — agents never add, " +
-            "remove or re-pin packages. It mutates the lockfile, which agents cannot clean. Name " +
-            "the exact package in your report and surface the decision. To sync to the COMMITTED " +
-            "lockfile use `--frozen-lockfile` or `npm ci` — those pass untouched.",
-        );
-      else if (p.dependencies === "ask")
-        questions.push(
-          "This mutates package.json and/or the lockfile. A dependency change is a design decision, " +
-            "not an implementation detail. A lockfile-faithful sync (`--frozen-lockfile`, `npm ci`) " +
-            "does not ask.",
-        );
+      const where = { installDir: String(cwd || projectDir), projectDir, isSubagent };
+      const pkg = await packageVerdict(FRAMEWORK_DIR, cmd, where);
+      if (pkg.verdict === "deny") denials.push(pkg.message);
+      else if (pkg.verdict === "ask") questions.push(pkg.message);
     }
 
     // Asked of every caller, sub-agents included: a worker spending is not wrong because of who it

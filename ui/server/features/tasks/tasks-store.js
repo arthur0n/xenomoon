@@ -3,12 +3,11 @@
 // (resume). Pure disk module: no per-connection state, re-read/written on each
 // mutation. The MCP `tasks` tool (task-tool.js) and the user's `task_update`
 // messages (session.js) both funnel through applyOp.
-import { existsSync, readFileSync, renameSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, renameSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
-import { parseJSON } from "../../../lib/json.js";
 import { writeAtomic } from "../../../lib/install-config.js";
 import { projectTasksFile } from "../../../lib/project-paths.js";
-import { ownerBoardDir } from "../../../lib/workspace.js";
+import { boardFiles, readProjectBoard, readProjectBoardChecked } from "../../../lib/board-read.js";
 import { PROJECT_DIR } from "../../core/config.js";
 import { DONE, canonicalIssue, fromLegacyTitle, title as flowTitle } from "./flow-machine.js";
 import {
@@ -42,6 +41,7 @@ import {
   withWaitCard,
 } from "./tasks-store.wait.js";
 export { openWaitCard } from "./tasks-store.wait.js";
+import { packageAskOf, withPackageAsk } from "./tasks-store.wait.package.js";
 import { readGithubSettings } from "../../../lib/project-settings.js";
 import { readSyncHold } from "../../../lib/repo-sync.js";
 import { readPause } from "./pause.js";
@@ -60,46 +60,14 @@ useFlowWriter(writeFlowRecord);
 /** The board the owner answers on: the workspace root's when PROJECT_DIR is a workspace child
  * (`ownerBoardDir`, the resolver the contract read and the edit gates share), else the project's.
  * @returns {string} */
-const tasksPath = () => projectTasksFile(ownerBoardDir(PROJECT_DIR));
+const tasksPath = () => boardFiles(PROJECT_DIR).owner;
 /** The project's own `.xenomoon` (handoffs live there, whatever board the owner answers on).
  * @returns {string} */
 const tasksDir = () => path.dirname(projectTasksFile(PROJECT_DIR));
 /** A child-bound session's board from before the owner board moved to the workspace root, or
  * null when it is the owner board itself. Read with the owner board until the first write
  * moves it aside, so none of its tasks is orphaned. @returns {string | null} */
-const legacyPath = () => {
-  const own = projectTasksFile(PROJECT_DIR);
-  return own === tasksPath() ? null : own;
-};
-
-/** The task list of one board file: an absent file is an empty list, a file that is there but
- * cannot be read or is not a JSON array is null (unreadable, #192).
- * @param {string} file @returns {Task[] | null} */
-function readBoardChecked(file) {
-  let text;
-  try {
-    text = readFileSync(file, "utf8");
-  } catch (err) {
-    return /** @type {NodeJS.ErrnoException} */ (err).code === "ENOENT" ? [] : null;
-  }
-  try {
-    const parsed = parseJSON(text);
-    return Array.isArray(parsed) ? /** @type {Task[]} */ (parsed) : null;
-  } catch {
-    return null;
-  }
-}
-
-/** The task list of one board file; an absent or corrupt file is an empty list.
- * @param {string} file @returns {Task[]} */
-const readBoard = (file) => readBoardChecked(file) ?? [];
-
-/** The owner board plus the tasks of the legacy board whose ids it lacks.
- * @param {Task[]} list @param {Task[]} legacy @returns {Task[]} */
-function mergeBoards(list, legacy) {
-  const ids = new Set(list.map((t) => t.id));
-  return [...list, ...legacy.filter((t) => !ids.has(t.id))];
-}
+const legacyPath = () => boardFiles(PROJECT_DIR).legacy;
 
 /** Wipe `.xenomoon/handoffs/` — the transient builder→orchestrator report files. Called
  * once at server boot: by the time we restart, every prior-session handoff has been
@@ -114,26 +82,15 @@ export function reapHandoffs() {
  * it lacks (see `legacyPath`).
  * @returns {Task[]} */
 export function readTasks() {
-  const list = readBoard(tasksPath());
-  const legacy = legacyPath();
-  return legacy ? mergeBoards(list, readBoard(legacy)) : list;
+  return readProjectBoard(PROJECT_DIR);
 }
-
-/** True when every entry of a board is a plain object (a null or a number entry would throw on `t.id`).
- * @param {unknown[]} list */
-const allObjects = (list) =>
-  list.every((t) => typeof t === "object" && t !== null && !Array.isArray(t));
 
 /** readTasks that tells an unreadable board apart from an empty one (#192): `{ ok: false }` when
  * the owner board or the legacy board is there but cannot be read, or holds an entry that is not an
  * object; an absent file is empty.
  * @returns {{ ok: true, tasks: Task[] } | { ok: false }} */
 export function readTasksChecked() {
-  const list = readBoardChecked(tasksPath());
-  const legacy = legacyPath();
-  const old = legacy ? readBoardChecked(legacy) : [];
-  if (!list || !old || !allObjects(list) || !allObjects(old)) return { ok: false };
-  return { ok: true, tasks: mergeBoards(list, old) };
+  return readProjectBoardChecked(PROJECT_DIR);
 }
 
 /** Write the owner board in one rename (writeAtomic: a reader sees the old or the new board, never
@@ -275,7 +232,7 @@ function nextOp(list, issue, rules) {
  * waiting state IS written). `info` is op "flow"'s and op "next"'s status line. Every board mutation
  * path (tasks tool, browser task_update) goes through here, so the flow-task guard
  * lives here and nowhere else.
- * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, _session?: string, answer?: string, typed?: boolean, issue?: string | number, to?: string, waitsFor?: string | number, confirmed?: boolean, slice?: number, red?: boolean, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string }> }} op
+ * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, _session?: string, answer?: string, typed?: boolean, issue?: string | number, to?: string, waitsFor?: string | number, confirmed?: boolean, slice?: number, red?: boolean, package?: unknown, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string }> }} op
  *   `_session` is the store's own (from `origin.session`): a value the caller put there is replaced
  * @param {string} now
  * @param {OpOrigin} [origin] default: not the owner, no session
@@ -447,7 +404,10 @@ function flowMove(list, op, now, rules, publishDeps) {
   if (paused) return { list, error: paused };
   const held = waitHold(list, op, now, rules);
   if (held) return { list: held.list, error: held.error };
-  const res = setFlow(list, op, now, {
+  // A worker's package change for the owner's yes or no (#179), read before the step is left.
+  const asked = packageAskOf(list, op, PROJECT_DIR);
+  if (asked && "error" in asked) return { list, error: asked.error };
+  const moved = setFlow(list, op, now, {
     ...rules,
     publishCheck: publishCheckOf(publishDeps),
     // Build → Review waits for the stored client decisions to keep (#76); counted only for that move.
@@ -457,6 +417,7 @@ function flowMove(list, op, now, rules, publishDeps) {
         changeDirFor: (n) => changeDirFor(PROJECT_DIR, n),
       }),
   });
+  const res = asked && !moved.error ? { ...moved, list: withPackageAsk(moved.list, op.issue, asked.ask) } : moved; // prettier-ignore
   // Entering Waiting for the owner (a move or a forced budget stop) opens its card in the same write.
   const carded = withWaitCard(res.list, op.issue, now, op._by, undefined, rules, op._session);
   if (!carded.card) return res;

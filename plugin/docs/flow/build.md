@@ -16,7 +16,9 @@ Agents: `developer` writes the code and its test. `tester` runs the checks and j
 - `[code]` From that stop the owner has two answers: on with Build, or back to Design. The wait card lists both with what each does: "Go on at Build" keeps every approval, "Back to Design" cancels the approved Design, its Codex attack and its slices. The move to Design is also open from Build directly on the owner's word. Either way the tool makes it only with `confirmed: true`, after the owner was told what it cancels. The fix rounds and the visits to Triage keep their count.
 - `[check]` The test for the slice goes red without the code and green with it. A test that passes on the old code guards nothing.
 - `[judgment]` Never weaken a check to go green: no skipped test, no disabled lint rule, no wider type.
-- `[code]` No new or removed dependency unless the Design names it. The policy refuses it for workers.
+- `[code]` A package change the approved Design names on its External line (name, exact version, kind) runs with no question. Use the exact flag (`-E`) and, for a dev one, the dev flag; no other flag.
+- `[code]` Any other package change is refused for a worker. Open the owner's yes/no card with the tasks tool: `{ op: "flow", issue: <N>, to: "waiting-owner", package: { command: "<exact command>", cwd: "<folder>" } }`, the call the refusal names. His yes lets that command run in that folder while the issue stays at the step; his no refuses it.
+- `[code]` In the main session, any other package change asks the owner at the install.
 - `[judgment]` A schema change: generate the migration with the project's tool, read the SQL, ship it with the code. Never apply it by hand.
 - `[judgment]` No secrets, no `.env` values, no hand-edited generated files.
 - `[judgment]` One builder at a time per worktree. Different issues build in parallel, each in its own worktree. The main checkout is one worktree.

@@ -25,6 +25,7 @@ import { flowHoldRefusal } from "./flow-task.holds.js";
 import { landRefusal } from "./flow-task.library.js";
 import { publishNote } from "./flow-task.publish.js";
 import { withLanding } from "./flow-task.landing.js";
+import { FLOW_TITLE, findOpenFlow, flowIssueOf, isOpenFlow } from "../../../lib/flow-key.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
@@ -71,23 +72,11 @@ export function makeTask(list, spec, now) {
   };
 }
 
-/** An open flow task — the durable state of one issue in the flow (see setFlow).
- * @param {Task | undefined} t @returns {boolean} */
-export const isOpenFlow = (t) => t?.kind === "flow" && t.status !== "done";
-
-/** `#84 · Design · …` → "84": how a title-only flow task (written before FlowState) is found. */
-export const FLOW_TITLE = /^#(\d+)\s*·/;
-/** The canonical issue of a flow task: its FlowState, else its `#N ·` title prefix.
- * @param {Task} t @returns {string | undefined} */
-export const flowIssueOf = (t) => t.flow?.issue ?? canonicalIssue(FLOW_TITLE.exec(t.title)?.[1]);
+// The open-flow predicate and the issue lookup live in ui/lib/flow-key.js (#179).
+export { FLOW_TITLE, findOpenFlow, flowIssueOf, isOpenFlow };
 export const FLOW_CALL = '{op:"flow", issue:84, to:"design"}';
 /** The mark a flow task started from now on carries (`flow.v`); an older one has none. */
 export const FLOW_VERSION = 2;
-
-/** The open flow task of canonical issue `key`, if any.
- * @param {Task[]} list @param {string} key @returns {Task | undefined} */
-export const findOpenFlow = (list, key) =>
-  list.find((t) => isOpenFlow(t) && flowIssueOf(t) === key);
 
 /** The one open objective, if the session has one. @param {Task[]} list @returns {Task | undefined} */
 export const openObjective = (list) =>

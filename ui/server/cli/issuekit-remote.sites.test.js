@@ -267,5 +267,5 @@ test("git: every global option with a value skips it, subtree/lfs push write, an
 
 test("only issuekit-framework, issuekit-plumb (with its resolve part) and issuekit-push use the gate: the other verbs keep comments and labels", () => {
   const users = readdirSync(DIR).filter((f) => f.endsWith(".js") && !f.endsWith(".test.js") && /issuekit-remote\.js"/.test(source(f))); // prettier-ignore
-  assert.deepEqual(users.sort(), ["issuekit-framework.js", "issuekit-plumb.js", "issuekit-plumb.resolve.js", "issuekit-push.js"], "a verb that posts a comment or edits labels must not take its runners from issuekit-remote.js: with the flag on it would be refused"); // prettier-ignore
+  assert.deepEqual(users.sort(), ["issuekit-framework.js", "issuekit-plumb.branch-update.js", "issuekit-plumb.js", "issuekit-plumb.resolve.js", "issuekit-push.js"], "a verb that posts a comment or edits labels must not take its runners from issuekit-remote.js: with the flag on it would be refused"); // prettier-ignore
 });

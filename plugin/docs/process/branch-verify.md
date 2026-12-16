@@ -63,6 +63,9 @@ convention lives in `issuekit` — pass a number, don't reason about git:
    that has the branch checked out. A conflicted library kind index is generated again from
    the records. Any other conflicted file is listed: resolve it there, `git add` it, and run
    the same command again. It commits the merge and pushes nothing; publish pushes it.
+   **No pull request yet** (the branch needs the base before Publish): `issuekit branch update <N>`.
+   The same merge and checks, in issue N's tree; the session runs it with no card for the owner.
+   A typed `git commit` stays refused.
 4. **Other edits needed** — only then: `issuekit worktree <N> --branch <branch>`, resolve there, push, remove the worktree. The user's checkout is
    never touched.
 5. **The human's own terminal** — only when THEY want their checked-out branch moved;

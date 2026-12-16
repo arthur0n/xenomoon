@@ -19,7 +19,8 @@ import { writeBlocked } from "../features/tasks/tasks-store.blocked.js";
 import { writeReview } from "../features/tasks/tasks-store.review.js";
 import { applyTaskOp, readTasks } from "../features/tasks/tasks-store.js";
 import { makeParts } from "./publish-parts.js";
-import { locateIssueTree, readIssueHowFar } from "./publish-tool.ctx.js";
+import { locateIssueTree } from "../cli/issue-tree.js";
+import { readIssueHowFar } from "./publish-tool.ctx.js";
 import { findingsAnswer, findingsRoute, fixText, rejectedNote, waitForRejectedP0 } from "./publish-tool.findings.js"; // prettier-ignore
 
 /** @typedef {(obj: import("../../lib/types.js").OutMsg) => void} Send */
@@ -131,7 +132,7 @@ function preflight(raw, d) {
   if (!state) return `publish refused: #${issue} has no open flow task. ${NOTHING_RUN}`;
   if (state.at !== "publish")
     return `publish refused: #${issue} is at ${DISPLAY_NAMES[state.at] ?? state.at}, not at Publish. ${NOTHING_RUN}`; // prettier-ignore
-  return { issue, state, tree: d.locate(issue, d.projectDir, { readWays: d.readWays }) };
+  return { issue, state, tree: d.locate(issue, d.projectDir) };
 }
 
 /** "Nothing changed": the recorded refusal stands on this head and the owner did not say retry.

@@ -228,6 +228,10 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
   BRANCH & PR — the convention lives in the tool; agents pass a number, never raw gh:
   issuekit branch <#> [--prefix fix]     create the issue's work branch server-side from the
                                          pull-request target of the way (develop or main)
+  issuekit branch update <#>             the branch needs the base and has no PR yet: merge the
+                                         base into issue N's branch LOCALLY, in its tree; same
+                                         checks as pr update --resolve (an open PR: use that);
+                                         refused under How far "no commit"; commits, pushes nothing
   issuekit branch sync <name>            move a stale LOCAL branch to origin (safe; no reset,
                                          refuses when checked out; reflog keeps the old sha)
   issuekit branch contained <name>       content-evidence containment verdict (squash-safe;

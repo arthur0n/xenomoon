@@ -13,22 +13,33 @@ import { howFarStop, readHowFar } from "./how-far.js";
  * @param {string} repo the issues repo @param {string} num @param {Gh} ghFn @returns {string}
  */
 export function howFarCommitRefusal(repo, num, ghFn) {
+  const r = readCommitHowFar(repo, num, ghFn);
+  return "refusal" in r ? r.refusal : "";
+}
+
+/**
+ * The same read, telling an unreadable issue apart: `{ refusal }` ("" allows a commit) when the
+ * body was read, `{ unreadable }` (why) when gh failed or its output is not an issue's JSON.
+ * @param {string} repo the issues repo @param {string} num @param {Gh} ghFn
+ * @returns {{ refusal: string } | { unreadable: string }} */
+export function readCommitHowFar(repo, num, ghFn) {
   const r = ghFn(["issue", "view", String(num), "-R", repo, "--json", "body"], { allowFail: true });
-  if (r.status !== 0) return "";
+  if (r.status !== 0) return { unreadable: `gh exited ${r.status}` };
   /** @type {unknown} */
-  let body;
+  let raw;
   try {
-    /** @type {unknown} */
-    const raw = JSON.parse(r.out);
-    body =
-      raw && typeof raw === "object" ? /** @type {{ body?: unknown }} */ (raw).body : undefined;
+    raw = JSON.parse(r.out);
   } catch {
-    return "";
+    return { unreadable: "gh's output is not JSON" };
   }
+  const body =
+    raw && typeof raw === "object" ? /** @type {{ body?: unknown }} */ (raw).body : undefined;
+  if (typeof body !== "string") return { unreadable: "gh's output is not an issue" };
   const howFar = readHowFar(body);
-  if (howFar !== "no-commit") return "";
-  return (
-    `${howFarStop(howFar, "commit", num)} The change stays staged and uncommitted for the owner. ` +
-    "Nothing was posted or committed."
-  );
+  if (howFar !== "no-commit") return { refusal: "" };
+  return {
+    refusal:
+      `${howFarStop(howFar, "commit", num)} The change stays staged and uncommitted for the owner. ` +
+      "Nothing was posted or committed.",
+  };
 }

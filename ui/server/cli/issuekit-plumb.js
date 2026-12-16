@@ -13,6 +13,7 @@ import { branchIsForIssue } from "../../lib/branch-issue.js";
 import { frameworkRepo } from "../../lib/framework-remote.js";
 import { FRAMEWORK_DIR } from "./issuekit-framework.js";
 import { cmdPrResolve, resolveCommand } from "./issuekit-plumb.resolve.js";
+import { cmdBranchUpdate } from "./issuekit-plumb.branch-update.js";
 
 /** deploy-check's CI reads (ci-run.js) through the wrapped gh of issuekit-remote.js, never the
  * bare issuekit-lib one. @type {import("./ci-run.js").CiDeps} */
@@ -614,11 +615,16 @@ export function cmdBranch(pos, flags) {
     cmdBranchSync(b ?? "", flags);
     return;
   }
+  if (a === "update") {
+    const ways = waysHere();
+    cmdBranchUpdate(b ?? "", prTarget(flags, ways), flags, ways ? [ways.dev, ways.prod] : []);
+    return;
+  }
   if (/^\d+$/.test(a ?? "")) {
     cmdBranchNew(a ?? "", flags);
     return;
   }
-  throw new Error("branch usage: branch <#> | branch sync <name> | branch contained <name>");
+  throw new Error("branch usage: branch <#> | branch update <#> | branch sync <name> | branch contained <name>"); // prettier-ignore
 }
 
 /** @param {string[]} pos @param {Flags} flags */

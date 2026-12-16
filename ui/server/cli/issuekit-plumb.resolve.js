@@ -24,8 +24,12 @@ import { clientLibraryRoot } from "../features/library/project-library.js";
  * the `owner/name` the pull request is read from (default the project's code repo).
  * @typedef {{ readPr?: (num: string) => PrFacts, cwd?: string, repo?: string,
  *   env?: Record<string, string | undefined> }} ResolveDeps */
-/** @typedef {{ num: string, tree: string, head: string, base: string, remote: string,
- *   target: string, g: GitRun, env: Record<string, string | undefined> }} Ctx */
+/** One merge of `target` (`<remote>/<base>`) into `head` in `tree`. `again` is the command that
+ * finishes it, `tag` names what it is for in its lines (" (PR #7)"), `subject` is the commit's
+ * subject, `mark` the plumb mark. Built by `resolvePr` and by `issuekit branch update` (#180).
+ * @typedef {{ tree: string, head: string, base: string, remote: string, target: string,
+ *   again: string, tag: string, subject: string, mark: string, g: GitRun,
+ *   env: Record<string, string | undefined> }} Ctx */
 /** @typedef {{ code: 0 | 1, lines: string[] }} Outcome */
 
 /** @param {string} sha */
@@ -47,15 +51,22 @@ function must(c, args, what) {
 const ghPr = (num, repo) =>
   ghNode(["pr", "view", num, "-R", repo, "--json", "headRefName,baseRefName,state"]);
 
+/** The repository remote `remote` pushes to, from its configured URL (`remote.<name>.url`, before
+ * any `insteadOf` rewrite); `same` when it is `repo`.
+ * @param {GitRun} g @param {string} remote @param {string} repo */
+export function remoteRepo(g, remote, repo) {
+  const url = g(["config", "--get", `remote.${remote}.url`]).out.trim();
+  const own = repoFromUrl(url);
+  return { url, own, same: own?.toLowerCase() === repo.toLowerCase() };
+}
+
 /** Refuse when the worktree's remote is not the repository the pull request was read from: a
- * worktree found by branch name may belong to another repository of a two-repo project. The URL
- * is the configured one (`remote.<name>.url`), before any `insteadOf` rewrite.
+ * worktree found by branch name may belong to another repository of a two-repo project.
  * @param {GitRun} g @param {string} remote @param {string} repo @param {string} tree
  * @param {string} num */
 function assertSameRepo(g, remote, repo, tree, num) {
-  const url = g(["config", "--get", `remote.${remote}.url`]).out.trim();
-  const own = repoFromUrl(url);
-  if (own?.toLowerCase() !== repo.toLowerCase())
+  const { url, own, same } = remoteRepo(g, remote, repo);
+  if (!same)
     throw new Error(`PR #${num} was read from ${repo}, but the worktree ${tree} pushes to ${own ?? `"${url}"`} (remote ${remote}); nothing done. Run it with --repo ${own ?? "<owner/name>"} or from that repository's own folder.`); // prettier-ignore
 }
 
@@ -111,17 +122,16 @@ function foreignChanges(c) {
 function commitMerge(c, pre) {
   const github = projectGithub(c.tree, findConfig(c.tree));
   assertCommitIdentity(c.tree, github, c.env, readGitFacts, "The merge stays in progress; nothing committed."); // prettier-ignore
-  const message = `merge: ${c.base} into ${c.head} (PR #${c.num})`;
-  const r = run("git", commitArgs(message), { allowFail: true, cwd: c.tree, env: c.env });
+  const r = run("git", commitArgs(c.subject), { allowFail: true, cwd: c.tree, env: c.env });
   if (r.status !== 0)
     throw new Error(`git commit of the merge failed in ${c.tree}; the merge stays in progress:\n${r.err || r.out}`); // prettier-ignore
   const sha = must(c, ["rev-parse", "HEAD"], "git rev-parse HEAD");
-  plumbMark("pr-resolve");
+  plumbMark(c.mark);
   return {
     code: 0,
     lines: [
       ...pre,
-      `merged ✓ ${c.target} into ${c.head} (PR #${c.num}): new head ${short(sha)} in ${c.tree}. Nothing pushed.`, // prettier-ignore
+      `merged ✓ ${c.target} into ${c.head}${c.tag}: new head ${short(sha)} in ${c.tree}. Nothing pushed.`, // prettier-ignore
       "next: call publish for the issue (it pushes and reviews the new head).",
     ],
   };
@@ -130,7 +140,7 @@ function commitMerge(c, pre) {
 /** The merge is in progress: regenerate its library indexes, then list what is left, or commit.
  * @param {Ctx} c @returns {Outcome} */
 function settle(c) {
-  const again = `resolve them in ${c.tree}, \`git add\` each, then run \`${resolveCommand(c.num)}\` again`; // prettier-ignore
+  const again = `resolve them in ${c.tree}, \`git add\` each, then run \`${c.again}\` again`;
   const unmergedNow = () => paths(c.g(["diff", "--name-only", "--diff-filter=U", "-z"]));
   const pre = regenerateIndexes(c, unmergedNow()).map((f) => `regenerated ${f} from its records`);
   const unmerged = unmergedNow();
@@ -145,7 +155,7 @@ function settle(c) {
     return { code: 1, lines: [...pre, `conflict markers are left; nothing committed:`, ...markers.map((m) => `  ${m}`), again] }; // prettier-ignore
   const foreign = foreignChanges(c);
   if (foreign.length)
-    return { code: 1, lines: [...pre, `changes that are not this merge's; nothing committed:`, ...foreign, `then run \`${resolveCommand(c.num)}\` again`] }; // prettier-ignore
+    return { code: 1, lines: [...pre, `changes that are not this merge's; nothing committed:`, ...foreign, `then run \`${c.again}\` again`] }; // prettier-ignore
   return commitMerge(c, pre);
 }
 
@@ -187,18 +197,32 @@ export function resolvePr(num, flags, deps = {}) {
   if (!tree)
     throw new Error(`no local worktree has ${head} (the head branch of PR #${num}) checked out; nothing done. Check it out in a worktree of this repo, then run \`${resolveCommand(num)}\` again.`); // prettier-ignore
   const g = gitRunIn(tree);
-  const tracked = g(["config", `branch.${head}.remote`]);
-  const remote = (tracked.status === 0 && tracked.out.trim()) || "origin";
+  const remote = remoteOf(g, head);
   assertSameRepo(g, remote, repo, tree, num);
+  const tag = ` (PR #${num})`;
+  const subject = `merge: ${base} into ${head}${tag}`;
+  const env = deps.env ?? process.env;
   /** @type {Ctx} */
-  const c = { num, tree, head, base, remote, target: `${remote}/${base}`, g, env: deps.env ?? process.env }; // prettier-ignore
-  const merging = g(["rev-parse", "-q", "--verify", "MERGE_HEAD"]);
+  const c = { tree, head, base, remote, target: `${remote}/${base}`, again: resolveCommand(num), tag, subject, mark: "pr-resolve", g, env }; // prettier-ignore
+  return mergeBase(c);
+}
+
+/** The remote a branch tracks, else origin. @param {GitRun} g @param {string} branch */
+export function remoteOf(g, branch) {
+  const tracked = g(["config", `branch.${branch}.remote`]);
+  return (tracked.status === 0 && tracked.out.trim()) || "origin";
+}
+
+/** Start the merge of the base, or finish the one in progress. Shared by `pr update --resolve`
+ * and `branch update` (#180). @param {Ctx} c @returns {Outcome} */
+export function mergeBase(c) {
+  const merging = c.g(["rev-parse", "-q", "--verify", "MERGE_HEAD"]);
   if (merging.status !== 0) return startMerge(c);
   // A merge in progress is finished only when it is the merge this verb makes: the base's remote
   // head as this clone last fetched it (no fetch here, so a newer base cannot make it "foreign").
   const want = must(c, ["rev-parse", c.target], `git rev-parse ${c.target}`);
   if (merging.out.trim() !== want)
-    throw new Error(`a merge is in progress in ${tree}, but it merges ${short(merging.out.trim())}, not ${c.target} (${short(want)}): it is not this verb's merge; nothing committed. Finish it or abort it (git merge --abort) first.`); // prettier-ignore
+    throw new Error(`a merge is in progress in ${c.tree}, but it merges ${short(merging.out.trim())}, not ${c.target} (${short(want)}): it is not this verb's merge; nothing committed. Finish it or abort it (git merge --abort) first.`); // prettier-ignore
   return settle(c);
 }
 

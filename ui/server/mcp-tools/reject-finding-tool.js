@@ -14,7 +14,7 @@ import { findOpenFlow } from "../features/tasks/flow-task.js";
 import { rejectionRefusal, writeRejection } from "../features/tasks/tasks-store.review.js";
 import { readTasks } from "../features/tasks/tasks-store.js";
 import { defaultGh } from "./codex-tool.pr-review.js";
-import { locateIssueTree } from "./publish-tool.ctx.js";
+import { locateIssueTree } from "../cli/issue-tree.js";
 
 /** @typedef {import("../../lib/types.js").ReviewRecord} ReviewRecord */
 /** @typedef {import("../../lib/types.js").FindingRejection} FindingRejection */

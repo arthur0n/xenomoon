@@ -49,6 +49,8 @@ and touches nothing local:
 - conflicting PR → `issuekit pr update <PR#> --resolve` (merges base in locally, in the worktree of
   the PR branch; regenerates conflicted library indexes, lists other conflicts to resolve, `git add`
   and run again; commits the merge, pushes nothing)
+- branch with no PR yet needs the base → `issuekit branch update <N>` (the same merge and checks,
+  in issue N's tree; commits the merge, pushes nothing; a typed `git commit` stays refused)
 - stale local branch → `issuekit branch sync <name>` (safe pointer move; refuses when checked out)
 
 Reach for a worktree only for what those verbs cannot do: a real conflict resolution that needs a

@@ -11,7 +11,7 @@ import { PROJECT_DIR } from "../core/config.js";
 import { acceptRefusal, writeAcceptance } from "../features/tasks/tasks-store.review.js";
 import { defaultGh } from "./codex-tool.pr-review.js";
 import { parseJson } from "./publish-parts.io.js";
-import { locateIssueTree } from "./publish-tool.ctx.js";
+import { locateIssueTree } from "../cli/issue-tree.js";
 
 /** @typedef {import("../features/tasks/tasks-store.wait.js").AcceptPick} AcceptPick */
 /** @typedef {import("../../lib/merge-decision.js").ReviewCounts} ReviewCounts */

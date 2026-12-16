@@ -29,9 +29,12 @@ import { checkoutState, GIT_RUN } from "./issuekit-checkout.js";
 import { readShell } from "../../lib/shell-read.js";
 import { pushRefOf } from "../../lib/consequential.read.js";
 import { checkoutOf } from "../../lib/framework-remote.js";
+import { parseOpenPr, rangeBase, rangeOf } from "./issuekit-push.open-pr.js";
 import path from "node:path";
 
 export { GIT_RUN, publishRange, fetchedRange } from "./issuekit-checkout.js";
+export { issueBranchBase } from "./issuekit-push.open-pr.js";
+/** @typedef {import("./issuekit-push.open-pr.js").OpenPr} OpenPr */
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
 /** @typedef {import("./issuekit-lib.js").GhNode} GhNode */
@@ -419,14 +422,23 @@ export function relateHead(headSha, tip, git_ = GIT_ANCESTRY) {
 
 const PENDING_RE = /:\s*(PENDING|QUEUED|IN_PROGRESS|EXPECTED|WAITING)$/;
 
-/** @param {string} repo @param {string} remote @param {string} branch @returns {Checks} */
-function collectChecks(repo, remote, branch) {
-  const prs = nodesOf(
-    gh(["pr", "list", "-R", repo, "--head", branch, "--state", "open", "--json", "number"], {
-      allowFail: true,
-    }).out,
-  );
-  const pr = prs[0]?.number ?? null;
+/** The gh call of `readOpenPr`, injectable so the read is testable without gh.
+ * @param {string} repo @param {string} branch @returns {{ status: number, out: string, err: string }} */
+export const GH_PR_LIST = (repo, branch) =>
+  gh(["pr", "list", "-R", repo, "--head", branch, "--state", "open", "--json", "number"], { allowFail: true }); // prettier-ignore
+
+/** THE one read of a branch's open pull request (#180; push-check, `issuekit branch update`):
+ * open (with its number) / none / unreadable — see `OpenPr` in issuekit-push.open-pr.js.
+ * @param {string} repo `owner/name` @param {string} branch @param {typeof GH_PR_LIST} [list]
+ * @returns {OpenPr} */
+export const readOpenPr = (repo, branch, list = GH_PR_LIST) => parseOpenPr(list(repo, branch));
+
+/** @param {string} repo @param {string} remote @param {string} branch @param {OpenPr} open
+ * @returns {Checks} */
+function collectChecks(repo, remote, branch, open) {
+  if (open.state === "unreadable")
+    return { kind: "none", pr: null, failed: [], pending: [], hard: [], headSha: "", headRel: "unknown", detail: `the open pull request could not be read (${open.reason})` }; // prettier-ignore
+  const pr = open.state === "open" ? open.pr : null;
   if (pr !== null) {
     // `state=` is the PR's own state, moot here (we filtered to OPEN); a CONFLICTING mergeable stays
     // a blocker — a push onto a conflicting PR is work for the developer, not the lane. It is `hard`
@@ -574,18 +586,21 @@ function collectFacts(askedBranch, flags) {
   const upstream = git(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]) || null;
   const remote = str(flags.remote) ?? upstream?.split("/")[0] ?? "origin";
   const setUpstream = mayLinkUpstream(branch, flags);
+  const doctrine = branchDoctrine(process.cwd());
   // The pull request (and so its base) is read first: the base is fetched fresh, then the range
   // leaves out the commits already on it, and the ancestry below reads the fresh base (#172).
-  const checks = collectChecks(repos.code, remote, branch);
-  const baseFetched = checks.base ? fetchBase(remote, checks.base) : false;
-  const state = checkoutState(remote, branch, GIT_RUN, { base: checks.base });
-  const { dirty, commits } = state;
+  // No open PR on an issue branch: the dev branch is that base (#180). Unreadable: STOP, no range.
+  const open = readOpenPr(repos.code, branch);
+  const checks = collectChecks(repos.code, remote, branch, open);
+  const { base, own } = rangeBase(checks.base, open, branch, doctrine);
+  const baseFetched = base ? fetchBase(remote, base) : false;
+  const state = rangeOf(open, branch, checkoutState(remote, branch, GIT_RUN, { base }), { own, fetched: baseFetched, remote }); // prettier-ignore
+  const { dirty, commits, rangeError } = state;
   // No upstream keeps ahead/behind null, as before: the `upstream NONE` / `--set-upstream` judgement
   // is unchanged. With one, they are counted against the destination, so they agree with the range.
   const ahead = upstream ? state.ahead : null;
   const behind = upstream ? state.behind : null;
 
-  const doctrine = branchDoctrine(process.cwd());
   const reaches = deployReaching(branch, doctrine);
   const issues = citedIssues(commits, repos.form).map((n) => collectIssue(repos.issues, n));
   // The ancestry is read AFTER the fetch above, so the PR head is in this clone when the remote
@@ -608,7 +623,7 @@ function collectFacts(askedBranch, flags) {
       behind,
       tip,
       commits,
-      rangeError: state.fetchError,
+      rangeError,
       issues,
       checks,
       doctrine,

@@ -55,7 +55,7 @@ const readers = (state) => ({
 /**
  * A tool over fake parts: every part goes through unless `fail` names it.
  * @param {{ fail?: Record<string, PartResult>, howFar?: string, head?: string, pr?: "OPEN" | "MERGED",
- *   locate?: typeof import("./publish-tool.ctx.js").locateIssueTree, onRun?: (name: string) => void,
+ *   locate?: typeof import("../cli/issue-tree.js").locateIssueTree, onRun?: (name: string) => void,
  *   ways?: import("../../lib/ways-of-working.js").WaysOfWorking, projectDir?: string,
  *   flow?: import("./publish-tool.js").PublishDeps["flow"] }} [o] */
 function rig(o = {}) {

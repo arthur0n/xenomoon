@@ -43,7 +43,9 @@ function check(dir) {
     else if (a.startsWith("repo view")) out = "acme-co/acme-api";
     else if (a.startsWith("issue view")) out = JSON.stringify({ body: "How far: go live" });
     else if (a.startsWith("pr list")) out = JSON.stringify([{ number: 7, title: "fix (#5)", body: "", state: "MERGED", baseRefName: "main", headRefName: "fix/5", mergeCommit: { oid: MERGE } }]); // prettier-ignore
-    else if (a.startsWith("run list")) out = JSON.stringify([{ databaseId: 1, headSha: MERGE, status: "completed", conclusion: "success", createdAt: "2026-12-07T10:00:00Z", url: "u" }]); // prettier-ignore
+    else if (a.startsWith("run view")) out = JSON.stringify({ jobs: [{ name: "deploy", conclusion: "success" }] }); // prettier-ignore
+    else if (a.startsWith(`api repos/acme-co/acme-api/commits/${MERGE}`)) out = "2026-12-01T10:00:00Z";
+    else if (a.startsWith("api repos/acme-co/acme-api/actions/workflows/")) out = JSON.stringify([{ databaseId: 1, headSha: MERGE, status: "completed", conclusion: "success", createdAt: "2026-12-07T10:00:00Z", url: "u" }]); // prettier-ignore
     return { status: 0, out, err: "" };
   };
   const f = gatherPublishFacts(5, dir, { run, ways: () => MAIN });

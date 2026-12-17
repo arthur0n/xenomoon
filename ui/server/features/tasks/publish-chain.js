@@ -106,16 +106,16 @@ export async function runChain(parts, start = {}) {
 }
 
 /**
- * Is this non-git part on the chain? Deploy check: the stop is the route's last point (what lands
- * on `main`) and the project deploys (`goLive` not "none"). Cleanup: after the push on a way with
- * no pull request, else after the first merge (publish.md "After a merge ... after the push").
+ * Is this non-git part on the chain? Deploy check: the route has `live` (the project's CI deploys
+ * what lands on `main`, #201) and How far is `live`; a How far at the landing point lands on main
+ * and leaves the deploy to the next scheduled one. With no recorded way the route is the full
+ * list without `live`: the deploy check is at its last point. Cleanup: after the push on a way
+ * with no pull request, else after the first merge (publish.md "After a merge ... after the push").
  * @param {PartName} name @param {unknown} howFar @param {WaysOfWorking | null} ways */
 function tailAllowed(name, howFar, ways) {
   const route = stopRoute(ways);
-  if (name === "deploy-check") {
-    const last = route[route.length - 1];
-    return routeStop(howFar, ways) === last && ways?.goLive !== "none";
-  }
+  if (name === "deploy-check" && !ways) return routeStop(howFar, ways) === route.at(-1);
+  if (name === "deploy-check") return route.includes("live") && routeStop(howFar, ways) === "live";
   return stopAllows(howFar, route.includes("merged") ? "merge" : "push", ways);
 }
 

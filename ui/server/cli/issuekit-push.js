@@ -21,7 +21,7 @@ import { readBranchModel, deployReaching } from "../../lib/branch-doctrine.js";
 import { verbRepos, maybeSwitchUser, mark, str, codeFolder } from "./issuekit-lib.js";
 import { ISSUE_REF_PATTERN } from "../../lib/github-context.js";
 import { run, gh, git, ownerPushRefusal } from "./issuekit-remote.js";
-import { prGateFacts, conflictBlocker, mayLinkUpstream } from "./issuekit-plumb.js";
+import { prGateFacts, conflictBlocker, mayLinkUpstream, CONFLICT_STOP_TAIL } from "./issuekit-plumb.js"; // prettier-ignore
 import { findWorkspace, repoFor } from "../../lib/workspace.js";
 import { resolveProjectDir } from "../../lib/project-settings.js";
 import { readHowFar, howFarStop, HOW_FAR_LABELS } from "./how-far.js";
@@ -360,7 +360,7 @@ function judgeChecks(f, stops, flags) {
   for (const h of c.hard)
     if (c.resolved)
       flags.push(`${h}${where} — the tip being pushed (${short(f.tip)}) already contains ${c.resolved}, so this push resolves it`); // prettier-ignore
-    else stops.push(`${h}${where} — the developer resolves it in a worktree; not the push lane`);
+    else stops.push(`${h}${where}${CONFLICT_STOP_TAIL}`);
   if (c.failed.length && c.headRel === "ancestor")
     flags.push(
       `checks RED${where}: ${c.failed.join(", ")} — but that rollup is for ${short(c.headSha)}, ` +

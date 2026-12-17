@@ -1,5 +1,6 @@
 // isRemoteWrite against the real call sites (#140): every gh/run/ghNode(s)/git call in issuekit-plumb
-// and issuekit-push is listed with what it does by hand, found again in the source, and checked.
+// (and its deploy part) and issuekit-push is listed with what it does by hand, found again in the
+// source, and checked.
 // Then the tricky argv shapes.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -36,9 +37,6 @@ const R = "acme-co/acme-api";
 /** Decided by hand, from what the command does, not from the read list. `at` is the line when written.
  * @type {Site[]} */
 const PLUMB = [
-  { at: "15", sig: "gh()", argv: ["gh", ["api", `repos/${R}/commits/main`, "--jq", ".sha"]], writes: false, why: "deploy-check (ci-run branchTip): GET of the tip commit" }, // prettier-ignore
-  { at: "15", sig: "gh()", argv: ["gh", ["run", "list", "-R", R, "--workflow=d.yml", "--branch=main", "--commit=abc", "--limit", "20", "--json", "databaseId,headSha,status,conclusion,createdAt,url"]], writes: false, why: "deploy-check (ci-run runOfCommit): lists the runs of one commit" }, // prettier-ignore
-  { at: "15", sig: "gh()", argv: ["gh", ["run", "view", "42", "-R", R, "--json", "jobs"]], writes: false, why: "deploy-check (ci-run runOfCommit): reads the jobs of a failed run" }, // prettier-ignore
   { at: "89", sig: "ghNode(issue view -R)", argv: ["gh", ["issue", "view", "5", "-R", R, "--json", "title"]], writes: false, why: "reads an issue" }, // prettier-ignore
   { at: "92", sig: "gh(api repos/$/git/ref/heads/$ -q)", argv: ["gh", ["api", `repos/${R}/git/ref/heads/main`, "-q", ".object.sha"]], writes: false, why: "GET of a ref" }, // prettier-ignore
   { at: "93", sig: "gh(api repos/$/git/refs -f)", argv: ["gh", ["api", `repos/${R}/git/refs`, "-f", "ref=refs/heads/x", "-f", "sha=abc"]], writes: true, why: "creates a branch on the remote" }, // prettier-ignore
@@ -60,7 +58,19 @@ const PLUMB = [
   { at: "396", sig: "gh(pr merge -R)", argv: ["gh", ["pr", "merge", "7", "-R", R, "--squash", "--delete-branch"]], writes: true, why: "merges and deletes the remote branch" }, // prettier-ignore
   { at: "418", sig: "gh(api repos/$/merges -f)", argv: ["gh", ["api", `repos/${R}/merges`, "-f", "base=main", "-f", "head=develop"]], writes: true, why: "merges on the remote" }, // prettier-ignore
   { at: "449", sig: "gh(pr edit -R)", argv: ["gh", ["pr", "edit", "7", "-R", R, "--base", "main"]], writes: true, why: "changes the PR base" }, // prettier-ignore
-  { at: "473", sig: "gh(repo view --json)", argv: ["gh", ["repo", "view", R, "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"]], writes: false, why: "reads the repo" }, // prettier-ignore
+];
+/** @type {Site[]} */
+const DEPLOY = [
+  { at: "19", sig: "gh()", argv: ["gh", ["api", `repos/${R}/commits/main`, "--jq", ".sha"]], writes: false, why: "deploy-check (ci-run branchTip): GET of the tip commit" }, // prettier-ignore
+  { at: "19", sig: "gh()", argv: ["gh", ["run", "list", "-R", R, "--workflow=d.yml", "--branch=main", "--commit=abc", "--limit", "20", "--json", "databaseId,headSha,status,conclusion,createdAt,url"]], writes: false, why: "deploy-check (ci-run runOfCommit): lists the runs of one commit" }, // prettier-ignore
+  { at: "19", sig: "gh()", argv: ["gh", ["run", "view", "42", "-R", R, "--json", "jobs"]], writes: false, why: "deploy-check (ci-run runOfCommit): reads the jobs of a failed run" }, // prettier-ignore
+  { at: "19", sig: "gh()", argv: ["gh", ["pr", "list", "-R", R, "--state", "all", "--base", "main", "--search", "7 in:title,body sort:created-desc", "--limit", "50", "--json", "number,title,body,state,baseRefName,headRefName,headRefOid,mergeCommit,mergedAt"]], writes: false, why: "deploy-check <issue#> (issue-landing citingPr): lists the PRs citing the issue" }, // prettier-ignore
+  { at: "19", sig: "gh()", argv: ["gh", ["pr", "list", "-R", R, "--state", "merged", "--base", "main", "--head", "develop", "--limit", "20", "--json", "number,headRefOid,mergeCommit,mergedAt"]], writes: false, why: "deploy-check <issue#> (issue-landing promotionOf): lists the merged develop → main PRs" }, // prettier-ignore
+  { at: "19", sig: "gh()", argv: ["gh", ["api", `repos/${R}/commits?sha=main&per_page=100&page=1`]], writes: false, why: "deploy-check <issue#> (issue-landing mainCommitOf): GET of main's commits" }, // prettier-ignore
+  { at: "19", sig: "gh()", argv: ["gh", ["api", `repos/${R}/commits/abc`, "--jq", ".commit.committer.date"]], writes: false, why: "deploy-check <issue#> (ci-run commitDate): GET of the landing commit's date" }, // prettier-ignore
+  { at: "19", sig: "gh()", argv: ["gh", ["api", `repos/${R}/actions/workflows/d.yml/runs?branch=main&created=%3E%3D2026-12-01T00%3A00%3A00.000Z&per_page=100&page=1`, "--jq", "[.workflow_runs[]]"]], writes: false, why: "deploy-check <issue#> (ci-run workflowRunsPage): GET of the deploy workflow's runs since the landing" }, // prettier-ignore
+  { at: "19", sig: "gh()", argv: ["gh", ["api", `repos/${R}/compare/abc...def`, "--jq", ".status"]], writes: false, why: "deploy-check <issue#> (ci-run commitContains): GET compare" }, // prettier-ignore
+  { at: "48", sig: "gh(repo view --json)", argv: ["gh", ["repo", "view", R, "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"]], writes: false, why: "reads the repo" }, // prettier-ignore
 ];
 /** @type {Site[]} */
 const PUSH = [
@@ -103,6 +113,7 @@ export function tableDiff(file, table) {
 
 test("the table of call sites is the source: a new or removed call fails here with its file:line", () => {
   assert.equal(tableDiff("issuekit-plumb.js", PLUMB), "");
+  assert.equal(tableDiff("issuekit-plumb.deploy.js", DEPLOY), "");
   assert.equal(tableDiff("issuekit-push.js", PUSH), "");
 });
 
@@ -115,7 +126,7 @@ test("the table detects a call it does not list, and passes when it lists it", (
 });
 
 test("isRemoteWrite agrees with what each real call site does (decided by hand, line by line)", () => {
-  for (const s of [...PLUMB, ...PUSH])
+  for (const s of [...PLUMB, ...DEPLOY, ...PUSH])
     assert.equal(isRemoteWrite(...s.argv), s.writes, `${s.at} ${s.sig}: ${s.argv[0]} ${s.argv[1].join(" ")} (${s.why})`); // prettier-ignore
   // The writes are exactly the verbs the flag refuses: create ref, pr create, update-branch, merge x2, edit.
   assert.deepEqual([...PLUMB, ...PUSH].filter((s) => s.writes).map((s) => s.at), ["93", "163", "189", "189", "396", "418", "449"]); // prettier-ignore
@@ -265,7 +276,7 @@ test("git: every global option with a value skips it, subtree/lfs push write, an
   ]);
 });
 
-test("only issuekit-framework, issuekit-plumb (with its resolve part) and issuekit-push use the gate: the other verbs keep comments and labels", () => {
+test("only issuekit-framework, issuekit-plumb (with its resolve and deploy parts) and issuekit-push use the gate: the other verbs keep comments and labels", () => {
   const users = readdirSync(DIR).filter((f) => f.endsWith(".js") && !f.endsWith(".test.js") && /issuekit-remote\.js"/.test(source(f))); // prettier-ignore
-  assert.deepEqual(users.sort(), ["issuekit-framework.js", "issuekit-plumb.branch-update.js", "issuekit-plumb.js", "issuekit-plumb.resolve.js", "issuekit-push.js"], "a verb that posts a comment or edits labels must not take its runners from issuekit-remote.js: with the flag on it would be refused"); // prettier-ignore
+  assert.deepEqual(users.sort(), ["issuekit-framework.js", "issuekit-plumb.branch-update.js", "issuekit-plumb.deploy.js", "issuekit-plumb.js", "issuekit-plumb.resolve.js", "issuekit-push.js"], "a verb that posts a comment or edits labels must not take its runners from issuekit-remote.js: with the flag on it would be refused"); // prettier-ignore
 });

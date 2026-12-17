@@ -21,6 +21,7 @@ import { PROJECT_DIR } from "../../core/config.js";
 import { loadWorkspace } from "../../../lib/workspace.js";
 import { resolveGithubContext } from "../../../lib/github-context.js";
 import { assertIdentityCurrent } from "../../core/gh-token.js";
+import { deployedNotInProof } from "./pulse-checks.deployed.js";
 
 /** @typedef {import("../../../lib/types.js").PulseItem} PulseItem */
 
@@ -38,6 +39,9 @@ const FRAMEWORK_DIR = path.resolve(
 );
 
 const TIMEOUT_MS = 10_000; // a check that can't answer in 10s is not worth a beat
+/** `issuekit deploy-check <n>`: several gh reads one after another (landing, commit date, run pages,
+ * compares, jobs), so it has its own limit. */
+const DEPLOY_CHECK_TIMEOUT_MS = 30_000;
 const MAX_BUFFER = 1 << 20; // 1 MB — a repo with thousands of refs must not blow the heap
 const MAX_ITEMS_PER_CHECK = 20; // cap the noise a pathological repo can produce
 
@@ -71,27 +75,28 @@ let inFlight = /** @type {Promise<void>} */ (Promise.resolve());
  * That shipped, and it silently blinded Pulse for five beats — `gh` lives in /opt/homebrew/bin and
  * a server started outside the user's shell has no such PATH. A safety net that cannot tell
  * "clean" from "broken" is worse than no net, because it reports success either way.
- * @param {string} bin @param {string[]} args @param {string} cwd
- * @returns {Promise<{ ok: true, out: string } | { ok: false, why: string }>} */
-async function sh(bin, args, cwd) {
+ * @param {string} bin @param {string[]} args @param {string} cwd @param {number} [timeout] the limit, TIMEOUT_MS unless given
+ * `text`: what a failed command printed (stdout then stderr), for a verb whose refusal is its answer.
+ * @returns {Promise<{ ok: true, out: string } | { ok: false, why: string, text: string }>} */
+async function sh(bin, args, cwd, timeout = TIMEOUT_MS) {
   try {
     const { stdout } = await run(bin, args, {
       cwd,
       encoding: "utf8",
-      timeout: TIMEOUT_MS,
+      timeout,
       maxBuffer: MAX_BUFFER,
     });
     return { ok: true, out: stdout };
   } catch (err) {
-    const e = /** @type {{ code?: string, killed?: boolean }} */ (err);
+    const e = /** @type {{ code?: string, killed?: boolean, stdout?: string, stderr?: string }} */ (err); // prettier-ignore
     // ENOENT = the binary isn't on this process's PATH (the live failure). killed = our timeout.
     const why =
       e.code === "ENOENT"
         ? `${bin} not found on PATH`
         : e.killed
-          ? `${bin} ${args[0] ?? ""} timed out after ${TIMEOUT_MS / 1000}s`
+          ? `${bin} ${args[0] ?? ""} timed out after ${timeout / 1000}s`
           : `${bin} ${args[0] ?? ""} failed (${e.code ?? "non-zero exit"})`;
-    return { ok: false, why };
+    return { ok: false, why, text: `${e.stdout ?? ""}\n${e.stderr ?? ""}` };
   }
 }
 
@@ -384,7 +389,16 @@ function issuesTarget(cwd) {
   return { repo: ctx.github?.issuesRepo ?? null };
 }
 
-/** The gh checks: open PRs on the checkout's repo, stalled issues on the issues repo.
+/** The deployed check's runner (pulse-checks.deployed.js): sh with DEPLOY_CHECK_TIMEOUT_MS, failures, the cap. */
+const DEPLOYED_IO = {
+  exec: (/** @type {string} */ bin, /** @type {string[]} */ args, /** @type {string} */ cwd) =>
+    sh(bin, args, cwd, DEPLOY_CHECK_TIMEOUT_MS),
+  fail: (/** @type {string} */ why) => void failures.push(why),
+  cap: MAX_ITEMS_PER_CHECK,
+};
+
+/** The gh checks: open PRs on the checkout's repo, stalled issues on the issues repo, issues
+ * deployed but not yet in Proof (#201).
  * @param {string} cwd @returns {Promise<PulseItem[]>} */
 async function githubChecks(cwd) {
   /** @type {PulseItem[]} */
@@ -400,6 +414,7 @@ async function githubChecks(cwd) {
     if (gh === "ready") {
       if (origin) items.push(...(await openPRs(cwd)));
       if (issues) items.push(...(await stalledIssues(cwd, issues.repo)));
+      items.push(...(await deployedNotInProof(cwd, DEPLOYED_IO)));
     } else if (gh === "unauthenticated")
       // An ANSWER, not a fault: gh works, you are logged out. A note, suppressed after the
       // first beat — and NOT degraded, so Pulse may still sleep on a clean local repo.

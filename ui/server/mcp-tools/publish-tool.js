@@ -5,7 +5,7 @@
 import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { syncHoldFile } from "../../lib/repo-sync.js";
-import { stopRoute } from "../../lib/stop-points.js";
+import { landingPoint, stopRoute } from "../../lib/stop-points.js";
 import { readWaysOfWorking } from "../../lib/ways-of-working.js";
 import { ownerBoardDir } from "../../lib/workspace.js";
 import { PROJECT_DIR } from "../core/config.js";
@@ -58,7 +58,7 @@ export const PUBLISH_DESCRIPTION =
 
 /** Refusals that can change by themselves (a wait or a read: time limits, no run yet, cancelled,
  * gh reads, another commit's deploy, the board's exit check, the pause, the sync hold), so they are re-run. */
-const RETRYABLE = new Set(["pr-head-time-limit", "ci-time-limit", "ci-cancelled", "ci-wait-refused", "deploy-time-limit", "deploy-no-run", "deploy-cancelled", "deploy-gh-error", "deploy-unsettled", "deploy-other-commit", "exit-refused", "paused", "sync-hold"]); // prettier-ignore
+export const RETRYABLE = new Set(["pr-head-time-limit", "ci-time-limit", "ci-cancelled", "ci-wait-refused", "deploy-time-limit", "deploy-no-run", "deploy-cancelled", "deploy-gh-error", "deploy-history-incomplete", "deploy-unsettled", "deploy-other-commit", "exit-refused", "paused", "sync-hold"]); // prettier-ignore
 const NOTHING_RUN = "Nothing was run.";
 const STOP_HERE =
   "Tell the owner this once, in these words. Do not retry, do not move the issue, do not open a card."; // prettier-ignore
@@ -84,13 +84,26 @@ const stepLines = (steps) =>
     : ["- no step ran"];
 
 /** Where Publish exits when the whole route ran: Waiting for the proof when How far is the
- * route's last point (what lands on main: "Went live", publish.md "Next"); an earlier stop is
+ * route's last point (`live` when the route has it, #201; else the landing point: "Went live",
+ * publish.md "Next"); an earlier stop, the landing point of a route with `live` included, is
  * "Not allowed further" → Ready, not published.
  * @param {import("../../lib/ways-of-working.js").WaysOfWorking | null} ways
  * @param {import("../cli/how-far.js").HowFar} howFar */
 export function exitOf(ways, howFar) {
   const stop = ways ? publishStop(howFar, ways) : null;
   return stop !== null && stop === stopRoute(ways).at(-1) ? "waiting-proof" : "ready-not-published"; // prettier-ignore
+}
+
+/** The exit text's sentence when How far is the landing point of a route with `live` (#201). */
+export const NEXT_DEPLOY_TEXT =
+  "The change is on main and goes out with the next scheduled deploy.";
+
+/** NEXT_DEPLOY_TEXT with its leading space for that case, else "".
+ * @param {import("../../lib/ways-of-working.js").WaysOfWorking | null} ways
+ * @param {import("../cli/how-far.js").HowFar} howFar */
+function exitNote(ways, howFar) {
+  if (!ways || !stopRoute(ways).includes("live")) return "";
+  return publishStop(howFar, ways) === landingPoint(ways) ? ` ${NEXT_DEPLOY_TEXT}` : "";
 }
 
 /** The real dependencies, with `deps` over them. @param {Send} send @param {PublishDeps} deps
@@ -265,8 +278,9 @@ function stopped(d, issue, head, res, f, steps, prior) {
 
 /** The chain's result on the board, and the answer. @param {Deps} d @param {string} issue
  * @param {string} head @param {ChainResult} res @param {string} exit
- * @param {BlockedRecord | undefined} prior the record still standing after the run @returns {string} */
-function settle(d, issue, head, res, exit, prior) {
+ * @param {BlockedRecord | undefined} prior the record still standing after the run
+ * @param {string} [note] said after the exit (exitNote) @returns {string} */
+function settle(d, issue, head, res, exit, prior, note = "") {
   const steps = stepLines(res.steps).join("\n");
   // The hold first: under it nothing moves on the board and no blocked record is saved, also
   // when a part failed while the hold appeared.
@@ -282,7 +296,7 @@ function settle(d, issue, head, res, exit, prior) {
     return `BLOCKED at ${part}: ${r.error}.${lost} ${STOP_HERE}\n${steps}`;
   }
   const where = DISPLAY_NAMES[exit] ?? exit;
-  return `PUBLISHED: #${issue} is now at ${where}.\n${steps}`;
+  return `PUBLISHED: #${issue} is now at ${where}.${note}\n${steps}`;
 }
 
 /** The part, run only when the project is neither paused nor under the sync hold at its start;
@@ -341,7 +355,29 @@ async function withoutTree(d, issue, tree, { ways, howFar, retry, state, again }
   const same = unchanged(state, head, again);
   if (same) return same;
   retry();
-  return settle(d, issue, head, await runChain(parts, ctx), exitOf(ways, howFar), again ? undefined : state.blocked); // prettier-ignore
+  const [res, exit, note] = await landed(d, await runChain(parts, ctx), ways, howFar);
+  return settle(d, issue, head, res, exit, again ? undefined : state.blocked, note);
+}
+
+/** The run's exit, with the issue's deploy verdict when How far is the landing point of a route
+ * with `live` (exitNote set) and the run went through (#201): asked through the `deploy-landed`
+ * part (publish-parts.js; no deploy started, nothing waited on). Deployed → Waiting for the
+ * proof; a failed deploy of the issue's landing commit → back to Fix (a repair); a failed deploy
+ * of another commit → Ready, not published, saying it; not deployed yet or a gh error → Ready,
+ * not published with NEXT_DEPLOY_TEXT, as without the verdict. No `deploy-landed` part: no verdict.
+ * @param {Deps} d @param {ChainResult} res @param {WaysOfWorking | null} ways @param {HowFar} howFar
+ * @returns {Promise<[ChainResult, string, string]>} */
+async function landed(d, res, ways, howFar) {
+  const exit = exitOf(ways, howFar);
+  const note = exitNote(ways, howFar);
+  const p = d.parts["deploy-landed"];
+  if (!note || res.failed || !p) return [res, exit, note];
+  const r = await p.run(res.ctx);
+  const step = (/** @type {ChainResult["steps"][number]} */ s) => ({ ...res, steps: [...res.steps, s] }); // prettier-ignore
+  if ("ok" in r) return [step({ name: p.name, outcome: "done" }), "waiting-proof", ""];
+  if ("repair" in r) return [{ ...step({ name: p.name, outcome: "failed" }), ok: false, failed: { part: p.name, kind: "repair", code: null, text: r.text } }, exit, note]; // prettier-ignore
+  const said = r.blocked === "deploy-other-commit" ? ` ${r.text}.` : "";
+  return [step({ name: p.name, outcome: "skipped", note: r.text }), exit, `${said}${note}`];
 }
 
 /** retry: true clears the old refusal before the chain starts, so only the new run's outcome is
@@ -384,7 +420,8 @@ export async function publish(input, d) {
   // A pass (or the owner's acceptance, or every finding rejected) on the head ends the kept review (#164).
   if (state.review && res.ctx.reviewed) keepReview(d, issue, null);
   const prior = pushSettled(d, issue, again ? undefined : state.blocked, res);
-  const out = settle(d, issue, tree.head, res, exitOf(ways, howFar), prior);
+  const [end, exit, note] = await landed(d, res, ways, howFar);
+  const out = settle(d, issue, tree.head, end, exit, prior, note);
   const rejected = /** @type {{ verdict?: string } | undefined} */ (res.ctx.reviewed)?.verdict === "rejected" ? rejectedNote(state.review) : ""; // prettier-ignore
   return rejected ? `${out}\n${rejected}` : out;
 }

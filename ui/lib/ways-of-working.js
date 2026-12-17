@@ -239,7 +239,8 @@ export function nextSetupKind(answers) {
 function routeOf(a, main) {
   const way = wayOf(a);
   if (!way) return null;
-  return { way, main, goLive: "none", ...(a.develop ? { develop: a.develop } : {}) };
+  const goLive = a.goLive ?? "none";
+  return { way, main, goLive, ...(a.develop ? { develop: a.develop } : {}) };
 }
 
 /** The label of the develop confirmation option (#151 fix): it names the branch the owner typed.
@@ -297,7 +298,8 @@ function answerValue(kind, answer, a, develop) {
   if (kind === "go-live") return id;
   const stop = stopOfLabel(answer);
   const route = routeOf(a, "main");
-  return stop && stop !== "live" && (!route || stopRoute(route).includes(stop)) ? stop : undefined;
+  // `live` only where the route has it (goLive ci, #201); with the way unknown, any other point.
+  return stop && (route ? stopRoute(route).includes(stop) : stop !== "live") ? stop : undefined;
 }
 
 /** The SetupAnswers key each setup kind answers. @type {Record<SetupKind, keyof SetupAnswers>} */

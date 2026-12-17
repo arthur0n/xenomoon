@@ -43,9 +43,13 @@ const OPEN = { number: 7, merged: false, mergeCommit: "", headRefName: "fix/131"
 const MERGED = { ...OPEN, merged: true, mergeCommit: DEV_MERGE };
 
 test("publishStop: stop ids on the route, legacy values read as the route's matching point", () => {
-  assert.equal(publishStop("live", WAYS.main), "merged");
-  assert.equal(publishStop("live", WAYS.dev), "merged-main");
-  assert.equal(publishStop("live", WAYS.push), "push");
+  // #201: goLive ci routes end on live; legacy "live" elsewhere reads as the route's last point.
+  assert.equal(publishStop("live", WAYS.main), "live");
+  assert.equal(publishStop("live", WAYS.dev), "live");
+  assert.equal(publishStop("live", WAYS.push), "live");
+  assert.equal(publishStop("live", { ...WAYS.main, goLive: "none" }), "merged");
+  assert.equal(publishStop("live", { ...WAYS.dev, goLive: "none" }), "merged-main");
+  assert.equal(publishStop("live", { ...WAYS.push, goLive: "none" }), "push");
   assert.equal(publishStop("pr", WAYS.push), "push");
   assert.equal(publishStop("merged", WAYS.push), "push");
   assert.equal(publishStop("merged-main", WAYS.main), "merged");

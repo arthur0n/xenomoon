@@ -103,7 +103,7 @@ Every issue follows the flow in `plugin/docs/flow/`. Read `plugin/docs/flow/READ
 
 ## Pulse (a `[pulse · beat N]` turn)
 
-A beat lists project state that changed: finished work that has not landed.
+A beat lists project state that changed: finished work that has not landed. It may also list an issue that is deployed and waits at Ready, not published; for it make the two calls the item names: `mcp__ui__tasks` with `{op:"flow", issue:N, to:"publish"}`, then `publish` with `{issue:N}`. That is not a push: the work has already landed.
 
 - Reconcile only: land what is routine and stop. No code, no new slices; an item that needs
   building goes through routing later.

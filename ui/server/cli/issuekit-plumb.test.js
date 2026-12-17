@@ -12,12 +12,11 @@ import {
   prMove,
   prTarget,
   promoteLane,
-  deployBranch,
-  deployVerdict,
   noWay,
   branchIsForIssue,
   mayLinkUpstream,
 } from "./issuekit-plumb.js";
+import { deployBranch, deployVerdict } from "./issuekit-plumb.deploy.js";
 import { stopWays } from "./issuekit-push.js";
 
 /** @typedef {import("./issuekit-push.js").Doctrine} Ways */

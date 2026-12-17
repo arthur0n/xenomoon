@@ -5,49 +5,45 @@
 // "cannot read …" line, never a pass (fail closed). Nothing is stored: each move reads again.
 // It must not import ui/server/core/config.js (flow-task.js loads in a hook process).
 import { readHowFar } from "../../cli/how-far.js";
-import { prCitedIssues } from "../../cli/issuekit-plumb.js";
-import { citedIssues } from "../../cli/issuekit-push.js";
+import { citingPr, issueName, json, landedAt, landingCommit, mainCommitOf, prTargetOf, promotionOf } from "../../cli/issue-landing.js"; // prettier-ignore
 import { run, codeFolder, configuredRepo, projectConfig, projectGithub } from "../../cli/issuekit-lib.js"; // prettier-ignore
-import { runOfCommit, READ_TIMEOUT_MS } from "../../cli/ci-run.js";
+import { READ_TIMEOUT_MS } from "../../cli/ci-run.js";
+import { issueDeployed } from "../../cli/deployed.js";
 import { readWaysOfWorking } from "../../../lib/ways-of-working.js";
-import { STOP_IDS, routeStop, stopAllows, stopRoute } from "../../../lib/stop-points.js";
+import { STOP_IDS, landingPoint, routeStop, stopAllows, stopLandsOnMain } from "../../../lib/stop-points.js"; // prettier-ignore
 import { issueRefForm, renderIssueRef } from "../../../lib/github-context.js";
 import { deploysOnPush, projectWorkflows } from "../../../lib/deploy-workflows.js";
 
 /** @typedef {import("../../../lib/ways-of-working.js").WaysOfWorking} WaysOfWorking */
 /** @typedef {import("../../cli/issuekit-lib.js").VerbRepos} VerbRepos */
 /** @typedef {import("../../cli/how-far.js").HowFar} HowFar */
-/** @typedef {import("../../cli/ci-run.js").CommitRun} CommitRun */
+/** @typedef {import("../../cli/deployed.js").IssueDeployVerdict} IssueDeployVerdict */
 /** @typedef {import("../../../lib/stop-points.js").StopId} StopId */
+/** @typedef {import("../../cli/issue-landing.js").CitingPr} CitingPr */
+
+export { landingCommit, prTargetOf };
 
 /** Milliseconds ALL reads of one check may take together (one read alone: READ_TIMEOUT_MS of
  * ci-run.js). Each read gets min(READ_TIMEOUT_MS, time left); past it no read starts and the
  * check refuses with "GitHub did not answer within <n> s", so a move never holds the server long. */
 export const CHECK_DEADLINE_MS = 30_000;
 
-/** A pull request citing the issue, into the way's target branch.
- * @typedef {{ number: number, merged: boolean, mergeCommit: string, headRefName: string,
- *   headRefOid: string }} CitingPr */
-
 /**
  * Everything the check reads. `errors`: "cannot read …" lines (any one refuses the move).
  * `pr`: the newest PR citing #N into the target (closed unmerged ones ignored), null when none.
  * `promotion`: under pr-into-develop, the develop → main PR whose head contains the develop merge
  * commit: an open one at pr-main, a merged one at the route's last point (#151). `mainCommit`: under push-to-main, the newest commit on main whose
- * subject cites (#N). `run`: the deploy run of the landing commit (null when not read).
+ * subject cites (#N). `run`: whether the landing commit is deployed, the shared verdict of
+ * deployed.js (#201: a deploy of a later commit counts; a green run with its deploy jobs skipped
+ * does not); null when not read.
  * `deployWorkflow`: the workflow whose run is read; `deployFound`: set only when `.issuekit.json`
  * names none, the workflows of the code folder that deploy on push to main (one is then used, #138).
  * `branchLeft` / `worktrees`: local leftovers of the PR's head branch in the project folder.
  * @typedef {{ issue: string, errors: string[], howFar: HowFar, ways: WaysOfWorking | null,
  *   pr: CitingPr | null, promotion: { number: number, mergeCommit: string } | null,
- *   mainCommit: string | null, deployWorkflow: string, deployFound?: string[], run: CommitRun | null,
+ *   mainCommit: string | null, deployWorkflow: string, deployFound?: string[], run: IssueDeployVerdict | null,
  *   branchLeft: boolean, worktrees: string[], note?: string, form?: VerbRepos["form"] }} PublishFacts */
 // `form`: how the project cites an issue (#140); omitted = "hash" (`#N` / `(#N)`).
-
-/** The issue as the check's lines name it: `#N` in the `hash` form, `(issue N)` in `words`.
- * @param {string} n @param {VerbRepos["form"]} [form] */
-const issueName = (n, form = "hash") =>
-  form === "words" ? renderIssueRef(Number(n), form) : `#${n}`;
 
 /** `note`: on a pass, the deploy workflow the check found itself (#138).
  * @typedef {{ ready: true, note?: string } | { ready: false, missing: string }} Readiness */
@@ -56,23 +52,6 @@ const KEPT = "kept until it reaches main";
 
 /** @param {string} sha */
 const sha7 = (sha) => sha.slice(0, 7);
-
-/** The branch the way's pull requests go into; null under push-to-main.
- * @param {WaysOfWorking} w @returns {string | null} */
-export const prTargetOf = (w) =>
-  w.way === "pr-into-main" ? w.main : w.way === "pr-into-develop" ? (w.develop ?? null) : null;
-
-/** The commit that lands on main for this issue, or null when it is not known (yet).
- * pr-into-main: the PR's merge commit; pr-into-develop: the merge commit of the develop → main
- * PR that contains the develop merge; push-to-main: the newest commit on main citing (#N).
- * @param {Pick<PublishFacts, "ways" | "pr" | "promotion" | "mainCommit">} f @returns {string | null} */
-export function landingCommit(f) {
-  if (!f.ways) return null;
-  if (f.ways.way === "push-to-main") return f.mainCommit;
-  if (!f.pr?.merged) return null;
-  if (f.ways.way === "pr-into-main") return f.pr.mergeCommit || null;
-  return f.promotion?.mergeCommit ?? null;
-}
 
 /** The found deploy workflow as the check names it, "" when `.issuekit.json` set it (#138): the
  * detection matches triggers only, so the owner sees which workflow was trusted.
@@ -91,18 +70,20 @@ function noWorkflow(f, w) {
   return `no workflow deploys on push to ${w.main} — ${set}`;
 }
 
-/** The missing line of a deploy run, "" when it is green. @param {CommitRun | null} r @param {string} sha */
+/** The missing line of the landing commit's deploy, "" when it is deployed.
+ * @param {IssueDeployVerdict | null} r @param {string} sha */
 function runMissing(r, sha) {
-  if (r?.state === "success") return "";
-  if (r?.state === "running")
+  if (r?.state === "deployed") return "";
+  if (r?.state === "waiting" && r.url)
     return `the deploy run of ${sha7(sha)} is still running: ${r.url} — watch it until it ends, then ask for the move again`;
   if (r?.state === "failed")
-    return `the deploy run of ${sha7(sha)} failed at ${r.failedStep}: ${r.url}`;
+    return `the deploy run of ${sha7(r.sha)} failed at ${r.failedJob}: ${r.url}`;
+  if (r?.state === "undecided") return `cannot read the deploy of ${sha7(sha)}: ${r.detail}`;
   return `no deploy run for ${sha7(sha)} yet`;
 }
 
-/** The legacy "go live" line is the one value that asks for the deploy run (with goLive ci): a
- * stop id that lands on main checks the landing only, so "merged" keeps today's result (#151).
+/** "go live" (`live`, the last point of a goLive-ci route, #201) is the one value that asks for
+ * the deploy run: a stop id that lands on main checks the landing only (#151).
  * @param {Pick<PublishFacts, "howFar">} f */
 const wantsRun = (f) => f.howFar === "live";
 
@@ -126,19 +107,14 @@ function liveMissing(f, w) {
 
 /**
  * The stop Publish holds the issue to (#151): `routeStop` on the project's route, and a stop id
- * past the route's end reads as its last point (the legacy "pull request opened" / "merged"
+ * past the route's end reads as its landing point (the legacy "pull request opened" / "merged"
  * under push-to-main read as the push to main). Null: no line, or one that cannot be read.
  * @param {HowFar} howFar @param {WaysOfWorking} ways @returns {StopId | null} */
 export function publishStop(howFar, ways) {
   const at = routeStop(howFar, ways);
   if (at || !STOP_IDS.includes(/** @type {StopId} */ (howFar))) return at;
-  return stopRoute(ways).at(-1) ?? null;
+  return landingPoint(ways);
 }
-
-/** Does the stop land on main: the route's last point (#151)? Then Publish also needs the
- * landing commit, and the head branch and worktree gone.
- * @param {StopId | null} stop @param {WaysOfWorking | null} ways */
-const landsOnMain = (stop, ways) => !!ways && stop !== null && stop === stopRoute(ways).at(-1);
 
 /** The leftovers of the head branch. @param {PublishFacts} f @returns {string[]} */
 function leftoverMissing(f) {
@@ -157,7 +133,8 @@ function prWayMissing(f, w, stop) {
   if (!f.pr) return [`no pull request cites ${issueName(f.issue, f.form)}`];
   if (!stopAllows(stop, "merge", w)) return [];
   if (!f.pr.merged) return [`the pull request #${f.pr.number} is not merged`];
-  if (landsOnMain(stop, w)) return [...leftoverMissing(f), ...liveMissing(f, w)];
+  // Lands on main (#151): Publish also needs the landing commit, the head branch and worktree gone.
+  if (stopLandsOnMain(stop, w)) return [...leftoverMissing(f), ...liveMissing(f, w)];
   if (!stopAllows(stop, "pr-main", w) || f.promotion) return [];
   return [`no open ${w.develop} → ${w.main} pull request contains ${sha7(f.pr.mergeCommit)}`];
 }
@@ -223,7 +200,7 @@ export function publishVerdict(f) {
  * @typedef {{ gh?: (args: string[], slice: Slice) => string,
  *   git?: (args: string[], slice: Slice) => string,
  *   ways?: (dir: string, slice: Slice) => WaysOfWorking | null,
- *   config?: (dir: string, slice: Slice) => { deployWorkflow?: string } | null,
+ *   config?: (dir: string, slice: Slice) => { deployWorkflow?: string, deployJobs?: string[] } | null,
  *   workflows?: (dir: string, slice: Slice) => import("../../../lib/deploy-workflows.js").WorkflowFile[],
  *   repo?: (dir: string, slice: Slice) => string | VerbRepos, now?: () => number,
  *   run?: typeof run }} PublishDeps */
@@ -323,117 +300,6 @@ function attempt(errors, what, read, fallback) {
   }
 }
 
-/** @param {string} out @returns {unknown} */
-const json = (out) => JSON.parse(out || "null");
-
-/** The rows of gh's pull request and commit lists, as far as this file reads them.
- * @typedef {{ number?: number, title?: string, body?: string, state?: string,
- *   baseRefName?: string, headRefName?: string, headRefOid?: string,
- *   mergeCommit?: { oid?: string } | null, sha?: string, commit?: { message?: string } }} GhRow */
-
-/** gh's answer as a list; throws when it is not one. @param {string} out @returns {GhRow[]} */
-const rows = (out) => {
-  /** @type {unknown} */
-  const v = json(out);
-  if (!Array.isArray(v)) throw new Error("gh did not answer a list");
-  /** @type {GhRow[]} */
-  const list = v;
-  return list;
-};
-
-/** The listing sizes of the citing search, one gh call each. gh pr list has no page flag, only
- * `--limit` (gh 2.82.1 `gh pr list --help`), so a "next page" is the same search with a larger
- * limit. GitHub search returns at most 1000 results (checked live: --limit 1200 on cli/cli answers
- * 1000), so 1000 is the last size: a full 1000 with
- * no citing PR is an incomplete listing and refuses. */
-const CITING_LIMITS = [50, 200, 1000];
-
-/** The PR citing #N into `base` that decides: the NEWEST one (highest number), merged or open;
- * a PR closed without a merge is ignored. So a fix PR opened after a merged one (a failed proof)
- * decides, and it must merge too. The search asks for the PRs into `base` (`--base`), newest
- * first (`sort:created-desc`, GitHub's issue/PR search sort qualifier, honoured by gh pr list
- * --search — checked live on gh 2.82.1), so every PR newer than the last row is in the list and
- * the highest citing number in it is the newest overall. With no citing PR in a full listing the
- * search grows (CITING_LIMITS) until one cites or the results end (fewer rows than asked); the
- * check's deadline still bounds it (io.gh throws). `prCitedIssues` (the `Refs #N` / `(#N)` reader
- * of `issuekit pr merge`) decides what cites.
- * In the `words` form (#140) only `Refs (issue N)` / `(issue N)` cite: a `#N` names the code
- * repo's own issue N.
- * @param {(a: string[]) => string} gh @param {string} repo the CODE repo @param {string} n
- * @param {string} base @param {VerbRepos["form"]} form
- * @returns {CitingPr | null} */
-function citingPr(gh, repo, n, base, form) {
-  const fields = "number,title,body,state,baseRefName,headRefName,headRefOid,mergeCommit";
-  const query = `${n} in:title,body sort:created-desc`;
-  for (const limit of CITING_LIMITS) {
-    const args = ["--base", base, "--search", query, "--limit", String(limit), "--json", fields];
-    const all = rows(gh(["pr", "list", "-R", repo, "--state", "all", ...args]));
-    const pick = newestCiting(all, n, base, form);
-    if (pick) return pick;
-    if (all.length < limit) return null;
-  }
-  const name = issueName(n, form);
-  throw new Error(
-    `more than ${CITING_LIMITS.at(-1)} pull requests match ${name} and none cites it`,
-  );
-}
-
-/** The newest row into `base` that cites #N, merged or open, as a CitingPr.
- * @param {GhRow[]} all @param {string} n @param {string} base @param {VerbRepos["form"]} form
- * @returns {CitingPr | null} */
-function newestCiting(all, n, base, form) {
-  const list = all.filter(
-    (p) =>
-      p.baseRefName === base &&
-      (p.state === "MERGED" || p.state === "OPEN") &&
-      prCitedIssues(p.title ?? "", p.body ?? "", form).includes(n),
-  );
-  const pick = list.sort((a, b) => Number(b.number) - Number(a.number))[0];
-  if (!pick) return null;
-  return {
-    number: Number(pick.number),
-    merged: pick.state === "MERGED",
-    mergeCommit: pick.mergeCommit?.oid ?? "",
-    headRefName: pick.headRefName ?? "",
-    headRefOid: pick.headRefOid ?? "",
-  };
-}
-
-/** The newest develop → main PR in `state` (open at pr-main, merged at merged-main) whose head
- * commit (`headRefOid`) contains `sha`, whatever its merge method. Containment by the GitHub compare API `compare/<sha>...<head>`: status "ahead"
- * or "identical" means `sha` is an ancestor of the head; no local fetch needed.
- * @param {(a: string[]) => string} gh @param {string} repo @param {WaysOfWorking} w @param {string} sha
- * @param {"open" | "merged"} state */
-function promotionOf(gh, repo, w, sha, state) {
-  const list = ["--limit", "20", "--json", "number,headRefOid,mergeCommit"];
-  const head = ["--base", w.main, "--head", w.develop ?? ""];
-  const found = rows(gh(["pr", "list", "-R", repo, "--state", state, ...head, ...list]));
-  for (const p of found.sort((a, b) => Number(b.number) - Number(a.number))) {
-    const cmp = `repos/${repo}/compare/${sha}...${p.headRefOid ?? ""}`;
-    const status = gh(["api", cmp, "--jq", ".status"]).trim();
-    if (status === "ahead" || status === "identical")
-      return { number: Number(p.number), mergeCommit: p.mergeCommit?.oid ?? "" };
-  }
-  return null;
-}
-
-/** The newest commit on main whose subject cites (#N): main's commits page by page, newest
- * first, until one cites or history ends (bounded by the check's deadline, which throws).
- * @param {(a: string[]) => string} gh @param {string} repo the CODE repo @param {string} main
- * @param {string} n @param {VerbRepos["form"]} form */
-function mainCommitOf(gh, repo, main, n, form) {
-  const PER_PAGE = 100;
-  for (let page = 1; ; page++) {
-    const q = `sha=${encodeURIComponent(main)}&per_page=${PER_PAGE}&page=${page}`;
-    const list = rows(gh(["api", `repos/${repo}/commits?${q}`]));
-    const hit = list.find((c) =>
-      citedIssues([{ subject: (c.commit?.message ?? "").split("\n")[0] ?? "" }], form).includes(n),
-    );
-    if (hit) return hit.sha ?? null;
-    if (list.length < PER_PAGE) return null;
-  }
-}
-
 /** Local branch and worktrees of `head` in the project folder.
  * @param {(a: string[]) => string} git @param {string} head */
 function leftovers(git, head) {
@@ -475,7 +341,7 @@ function gatherPr(f, io, repo, ways, target, stop) {
     ),
   );
   if (ways.way !== "pr-into-develop") return;
-  const onMain = landsOnMain(stop, ways);
+  const onMain = stopLandsOnMain(stop, ways);
   if (!onMain) f.note = KEPT;
   if (!stopAllows(stop, "pr-main", ways)) return;
   const state = onMain ? "merged" : "open";
@@ -564,20 +430,15 @@ export function gatherPublishFacts(issue, projectDir, deps = {}) {
   readIssue(f, io.gh, repos);
   gatherToStop(f, io, repos, ways);
   if (!wantsRun(f) || ways.goLive !== "ci") return f;
-  f.deployWorkflow = attempt(
-    e,
-    "the deploy workflow",
-    () => wrap(deps.config ?? defaultConfig(exec))(codeDir)?.deployWorkflow ?? "",
-    "",
-  );
+  const cfg = attempt(e, "the deploy workflow", () => wrap(deps.config ?? defaultConfig(exec))(codeDir), null); // prettier-ignore
+  f.deployWorkflow = cfg?.deployWorkflow ?? "";
   findDeployWorkflow(f, wrap(deps.workflows ?? projectWorkflows), codeDir);
   const sha = landingCommit(f);
   if (sha && f.deployWorkflow)
     f.run = attempt(
       e,
-      `the deploy run of ${sha7(sha)}`,
-      () =>
-        runOfCommit({ repo, workflow: f.deployWorkflow, branch: ways.main, sha }, { gh: io.gh }),
+      `the deploy of ${sha7(sha)}`,
+      () => issueDeployed({ repo, workflow: f.deployWorkflow, branch: ways.main, landing: sha, landedAt: landedAt(f), deployJobs: cfg?.deployJobs }, { gh: io.gh }), // prettier-ignore
       null,
     );
   return f;

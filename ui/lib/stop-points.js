@@ -5,7 +5,8 @@
 
 /** @typedef {import("./ways-of-working.js").WaysOfWorking} WaysOfWorking */
 /** @typedef {import("./ways-of-working.js").Way} Way */
-/** @typedef {"no-commit" | "commit" | "push" | "pr" | "merged" | "pr-main" | "merged-main"} StopId */
+/** @typedef {"no-commit" | "commit" | "push" | "pr" | "merged" | "pr-main" | "merged-main" | "live"} StopId */
+/** "live" ("go live", #201): only on a route whose project deploys through CI (goLive "ci"). */
 /** "pr-main" opens the develop → main pull request; only pr-into-develop has its point. */
 /** @typedef {"commit" | "push" | "pr" | "merge" | "merge-main" | "pr-main"} StopMove */
 /** @typedef {{ id: StopId, label: string, meaning: string }} StopPoint */
@@ -38,6 +39,7 @@ export const STOP_LABELS = Object.freeze(
     merged: "merged",
     "pr-main": "pull request to main opened",
     "merged-main": "merged to main",
+    live: "go live",
   }),
 );
 
@@ -46,6 +48,14 @@ const ROUTES = {
   "push-to-main": ["no-commit", "commit", "push"],
   "pr-into-main": ["no-commit", "commit", "push", "pr", "merged"],
   "pr-into-develop": STOP_IDS,
+};
+
+/** Each way's route plus `live`, for a project whose CI deploys what lands on main (#201). */
+/** @type {Record<Way, readonly StopId[]>} */
+const LIVE_ROUTES = {
+  "push-to-main": Object.freeze([...ROUTES["push-to-main"], "live"]),
+  "pr-into-main": Object.freeze([...ROUTES["pr-into-main"], "live"]),
+  "pr-into-develop": Object.freeze([...ROUTES["pr-into-develop"], "live"]),
 };
 
 /** The point each move reaches; a move whose point is not on the route is never allowed. */
@@ -59,13 +69,41 @@ const MOVE_REACHES = {
   "pr-main": "pr-main",
 };
 
+/** The point where each way lands the work on main; a later point (`live`) is past it. */
+/** @type {Record<Way, StopId>} */
+const LANDING = {
+  "push-to-main": "push",
+  "pr-into-main": "merged",
+  "pr-into-develop": "merged-main",
+};
+
 const NOT_RECORDED = "This project has not recorded its way of working yet.";
 
 /**
- * The ordered stop ids of the project's route; the full list when the way is not recorded.
+ * The ordered stop ids of the project's route, ending on `live` when CI deploys what lands on
+ * main (goLive "ci"); the full list (no `live`) when the way is not recorded.
  * @param {WaysOfWorking | null} ways @returns {readonly StopId[]} */
 export function stopRoute(ways) {
-  return ways ? ROUTES[ways.way] : STOP_IDS;
+  if (!ways) return STOP_IDS;
+  return ways.goLive === "ci" ? LIVE_ROUTES[ways.way] : ROUTES[ways.way];
+}
+
+/** The deploy note of the landing point on a route that has `live`. */
+const NEXT_DEPLOY = " It goes out with the next scheduled deploy.";
+
+/**
+ * The meanings of the way's route, then, when it has `live`: `live` itself, and the landing
+ * point saying the change waits for the next scheduled deploy.
+ * @param {WaysOfWorking} w @returns {Partial<Record<StopId, string>>} */
+function meaningsOf(w) {
+  const m = meanings(w);
+  if (!stopRoute(w).includes("live")) return m;
+  const land = landingPoint(w);
+  return {
+    ...m,
+    [land]: `${m[land] ?? ""}${NEXT_DEPLOY}`,
+    live: `Landed on \`${w.main}\`; publish starts the deploy now and waits for it.`,
+  };
 }
 
 /**
@@ -107,7 +145,7 @@ function meanings(w) {
  * The project's stop points, in route order, each with its fixed label and its meaning here.
  * @param {WaysOfWorking | null} ways @returns {StopPoint[]} */
 export function stopPoints(ways) {
-  const m = ways ? meanings(ways) : {};
+  const m = ways ? meaningsOf(ways) : {};
   return stopRoute(ways).map((id) => ({
     id,
     label: STOP_LABELS[id],
@@ -116,8 +154,8 @@ export function stopPoints(ways) {
 }
 
 /**
- * An owner's How far answer → its stored stop value: the id whose fixed label it is, "live" for
- * the legacy "go live" label, else null (no answer, or text that is no label).
+ * An owner's How far answer → its stored stop value: the id whose fixed label it is ("live" for
+ * "go live"), else null (no answer, or text that is no label).
  * @param {unknown} label @returns {StopId | "live" | null} */
 export function stopOfLabel(label) {
   const text = typeof label === "string" ? label.trim() : "";
@@ -126,13 +164,13 @@ export function stopOfLabel(label) {
 }
 
 /**
- * A stored stop value → a stop id on the project's route, or null. Legacy values: "pr" and
- * "merged" keep their id; "live" is the route's last point. Unknown, "none", "unclear", or an
- * id not on the route → null.
+ * A stored stop value → a stop id on the project's route, or null. "live" is `live` when the
+ * route has it, else (legacy) the route's last point; "pr" and "merged" keep their id. Unknown,
+ * "none", "unclear", or an id not on the route → null.
  * @param {unknown} stop @param {WaysOfWorking | null} ways @returns {StopId | null} */
 export function routeStop(stop, ways) {
   const route = stopRoute(ways);
-  if (stop === "live") return route[route.length - 1] ?? null;
+  if (stop === "live" && !route.includes("live")) return route[route.length - 1] ?? null;
   return route.find((id) => id === stop) ?? null;
 }
 
@@ -147,4 +185,26 @@ export function stopAllows(stop, move, ways) {
   const at = routeStop(stop, ways);
   const need = route.indexOf(MOVE_REACHES[move]);
   return at !== null && need >= 0 && route.indexOf(at) >= need;
+}
+
+/**
+ * The point of the project's route where the work lands on main: `push` on push-to-main,
+ * `merged` on pr-into-main, `merged-main` on pr-into-develop; `merged-main` for the full list
+ * when the way is not recorded (as stopRoute).
+ * @param {WaysOfWorking | null} ways @returns {StopId} */
+export function landingPoint(ways) {
+  return ways ? LANDING[ways.way] : "merged-main";
+}
+
+/**
+ * Does the stop land the work on main? True when it is at or past the route's landing point
+ * (`live` too, on a route that has it or as the legacy value). False when the way is not recorded, and for an unknown stop, "none",
+ * "unclear", or an id not on the route.
+ * @param {unknown} stop @param {WaysOfWorking | null} ways @returns {boolean} */
+export function stopLandsOnMain(stop, ways) {
+  if (!ways) return false;
+  const land = landingPoint(ways);
+  const route = stopRoute(ways);
+  const at = routeStop(stop, ways);
+  return at !== null && route.indexOf(at) >= route.indexOf(land);
 }

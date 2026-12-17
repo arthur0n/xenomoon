@@ -6,7 +6,7 @@ import { findingsStanding, rejectionsClear } from "../features/tasks/tasks-store
 import { reviewFindings } from "../features/tasks/tasks-store.wait.js";
 import { DEFAULT_DEVELOP } from "../../lib/ways-of-working.js";
 import { keptFindings, readSentToFix } from "./codex-tool.pr-recheck.js";
-import { clip, issueNum, parseJson, part, refusalText, refused } from "./publish-parts.io.js";
+import { clip, issueNum, parseJson, part, refusalText, refused, refusedOrConflict } from "./publish-parts.io.js"; // prettier-ignore
 
 /** @typedef {import("./publish-parts.io.js").Io} Io */
 /** @typedef {import("./publish-parts.io.js").PublishCtx} PublishCtx */
@@ -45,7 +45,7 @@ export function pushPart(x) {
     "push",
     async (ctx) => {
       const r = await x.issuekit(["push-check", ctx.branch, "--issue", issueNum(ctx)], ctx.worktree); // prettier-ignore
-      if (r.code !== 0) return refused("push", r);
+      if (r.code !== 0) return refusedOrConflict("push", r);
       if (r.stdout.includes("ready for the owner")) return { blocked: "push-owner", text: clip(r.stdout.slice(r.stdout.indexOf("PASS"))) }; // prettier-ignore
       if (r.stdout.includes("nothing to publish")) return { ok: true };
       const args = pushArgs(r.stdout, ctx.branch);
@@ -284,7 +284,7 @@ export function mergePart(x) {
       if (!reviewPassedAtHead(ctx))
         return { blocked: "merge-no-receipt", text: `No review has passed on the pull request's head commit ${String(ctx.head ?? "(unknown)").slice(0, 12)} in this run, so nothing was merged.` }; // prettier-ignore
       const r = await x.issuekit(["pr", "merge", String(ctx.pr), "--when-green", "--expect-head", String(ctx.head)], ctx.worktree); // prettier-ignore
-      return r.code === 0 ? { ok: true } : refused("merge", r);
+      return r.code === 0 ? { ok: true } : refusedOrConflict("merge", r);
     },
     (ctx) => x.prMerged(ctx.pr, ctx.worktree),
   );
@@ -344,7 +344,7 @@ export function mergeMainPart(x, timeoutMs) {
       const checks = await watchChecks(x, ctx.mainPr, ctx.mainDir, timeoutMs);
       if (!("ok" in checks)) return checks;
       const r = await x.issuekit(["pr", "merge", String(ctx.mainPr), "--when-green"], ctx.mainDir); // prettier-ignore
-      return r.code === 0 ? { ok: true } : refused("merge-main", r);
+      return r.code === 0 ? { ok: true } : refusedOrConflict("merge-main", r);
     },
     async (ctx) => (await x.prMerged(ctx.mainPr, ctx.mainDir)) || developLanded(x, ctx),
   );

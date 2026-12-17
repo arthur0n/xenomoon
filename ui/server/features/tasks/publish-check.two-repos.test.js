@@ -47,7 +47,9 @@ const fakeGh = (title, calls) => (/** @type {string[]} */ args) => {
   }
   if (a.includes("/commits?"))
     return JSON.stringify([{ sha: "x".repeat(40), commit: { message: title } }]);
-  if (a.startsWith("run list")) {
+  if (a.startsWith("run view")) return JSON.stringify({ jobs: [{ name: "deploy", conclusion: "success" }] }); // prettier-ignore
+  if (a.startsWith("api repos/") && a.includes(`/commits/${MERGE}`)) return "2026-12-01T00:00:00Z";
+  if (a.startsWith("api repos/") && a.includes("/actions/workflows/")) {
     const run = { databaseId: 1, headSha: MERGE, status: "completed", conclusion: "success" };
     return JSON.stringify([{ ...run, createdAt: "2026-12-07T10:00:00Z", url: "u" }]);
   }
@@ -66,7 +68,12 @@ const deps = (title, calls, repo) => ({
 });
 
 /** `<verb> <repo>` per call: the repo after `-R`. @param {string[][]} calls */
-const repoOfEach = (calls) => calls.map((c) => `${c[0]} ${c[1]} ${c[c.indexOf("-R") + 1]}`);
+const repoOfEach = (calls) =>
+  calls.map((c) =>
+    c[0] === "api"
+      ? `api ${String(c[1]).split("/").slice(1, 3).join("/")}`
+      : `${c[0]} ${c[1]} ${c[c.indexOf("-R") + 1]}`,
+  );
 
 test("two repos: a PR citing (issue 5) in the code repo satisfies the check; issue read on the issues repo", () => {
   /** @type {string[][]} */ const calls = [];
@@ -75,7 +82,9 @@ test("two repos: a PR citing (issue 5) in the code repo satisfies the check; iss
   assert.deepEqual(repoOfEach(calls), [
     `issue view ${ISSUES}`,
     `pr list ${CODE}`,
-    `run list ${CODE}`,
+    `api ${CODE}`,
+    `api ${CODE}`,
+    `run view ${CODE}`,
   ]);
 });
 
@@ -97,7 +106,9 @@ test("two repos injected: the repo seam takes { code, issues, form } and routes 
   assert.deepEqual(repoOfEach(calls), [
     `issue view ${ISSUES}`,
     `pr list ${CODE}`,
-    `run list ${CODE}`,
+    `api ${CODE}`,
+    `api ${CODE}`,
+    `run view ${CODE}`,
   ]);
 });
 
@@ -138,7 +149,9 @@ test("one repo (no issuesRepo): every read on the code repo, (#5) cites, (issue 
   assert.deepEqual(repoOfEach(calls), [
     `issue view ${CODE}`,
     `pr list ${CODE}`,
-    `run list ${CODE}`,
+    `api ${CODE}`,
+    `api ${CODE}`,
+    `run view ${CODE}`,
   ]);
   const words = gatherPublishFacts(5, dir, deps("fix: a thing (issue 5)", []));
   assert.deepEqual(publishReady(words), { ready: false, missing: "no pull request cites #5" });

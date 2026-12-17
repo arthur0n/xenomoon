@@ -44,9 +44,13 @@ test("parse (#151): defaultStop on the route is kept; off the route, unknown or 
     parseWaysOfWorking({ ...PIM, defaultStop: "no-commit" })?.defaultStop,
     "no-commit",
   );
-  for (const bad of ["pr", "merged-main", "live", "go live", 3, null]) {
+  for (const bad of ["pr", "merged-main", "go live", 3, null]) {
     assert.equal(parseWaysOfWorking({ ...PTM, defaultStop: bad }), null, String(bad));
   }
+  // #201: live is a legal default only on a goLive-ci route.
+  assert.equal(parseWaysOfWorking({ ...PTM, defaultStop: "live" })?.defaultStop, "live");
+  assert.equal(parseWaysOfWorking({ ...PTM, goLive: "none", defaultStop: "live" }), null);
+  assert.equal(parseWaysOfWorking({ ...PIM, defaultStop: "live" }), null);
   assert.equal(parseWaysOfWorking({ ...PIM, defaultStop: "pr-main" }), null);
   for (const old of [PTM, PIM, PID]) {
     const p = parseWaysOfWorking(old);
@@ -218,10 +222,18 @@ test("old block (#151): no defaultStop and no worktree parses unchanged; howFarO
   assert.equal("defaultStop" in (p ?? {}), false);
   assert.equal("worktree" in (p ?? {}), false);
   const opts = howFarOptions(p);
-  assert.equal(opts.length, 7);
+  assert.equal(opts.length, 8);
   assert.equal(opts.filter((o) => /default stop/.test(o.meaning)).length, 0);
   assert.deepEqual(
     opts.map((o) => o.id),
-    [...STOP_IDS],
+    [...STOP_IDS, "live"],
   );
+});
+
+test("parse (#201): defaultStop live is kept on every way under goLive ci and refused under none", () => {
+  for (const base of [PTM, PIM, PID]) {
+    const ci = { ...base, goLive: /** @type {const} */ ("ci"), defaultStop: "live" };
+    assert.equal(parseWaysOfWorking(ci)?.defaultStop, "live", base.way);
+    assert.equal(parseWaysOfWorking({ ...ci, goLive: "none" }), null, base.way);
+  }
 });

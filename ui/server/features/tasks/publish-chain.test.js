@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ALREADY_DONE, chainFor, runChain } from "./publish-chain.js";
+import { stopRoute } from "../../../lib/stop-points.js";
 
 /** @typedef {import("./publish-chain.js").ChainPart} ChainPart */
 /** @typedef {import("./publish-chain.js").PartResult} PartResult */
@@ -141,12 +142,12 @@ test("runChain merges a part's facts into the ctx of later parts and the result"
 });
 
 test("chainFor push-to-main: push, deploy check and cleanup; no pull request, review or merge", () => {
-  assert.deepEqual(chainFor(ways("push-to-main"), "push"), ["push", "deploy-check", "cleanup"]);
+  assert.deepEqual(chainFor(ways("push-to-main"), "live"), ["push", "deploy-check", "cleanup"]);
   assert.deepEqual(chainFor(ways("push-to-main", "none"), "push"), ["push", "cleanup"]);
 });
 
-test("chainFor pr-into-main merged: every part once", () => {
-  assert.deepEqual(chainFor(ways("pr-into-main"), "merged"), [
+test("chainFor pr-into-main go live: every part once", () => {
+  assert.deepEqual(chainFor(ways("pr-into-main"), "live"), [
     "push",
     "pull-request",
     "review",
@@ -155,14 +156,27 @@ test("chainFor pr-into-main merged: every part once", () => {
     "deploy-check",
     "cleanup",
   ]);
+  // Legacy "live" on a route without it reads as the route's last point: no deploy check.
   assert.deepEqual(
-    chainFor(ways("pr-into-main"), "live"),
-    chainFor(ways("pr-into-main"), "merged"),
+    chainFor(ways("pr-into-main", "none"), "live"),
+    chainFor(ways("pr-into-main", "none"), "merged"),
   );
 });
 
-test("chainFor pr-into-develop merged-main: two pull requests and two merges", () => {
+test("chainFor goLive ci (#201): How far at the landing point lands on main with no deploy check", () => {
+  const base = ["push", "pull-request", "review", "ci-wait", "merge"];
+  assert.deepEqual(chainFor(ways("pr-into-main"), "merged"), [...base, "cleanup"]);
+  assert.deepEqual(chainFor(ways("push-to-main"), "push"), ["push", "cleanup"]);
   assert.deepEqual(chainFor(ways("pr-into-develop"), "merged-main"), [
+    ...base,
+    "pull-request-main",
+    "merge-main",
+    "cleanup",
+  ]);
+});
+
+test("chainFor pr-into-develop go live: two pull requests and two merges", () => {
+  assert.deepEqual(chainFor(ways("pr-into-develop"), "live"), [
     "push",
     "pull-request",
     "review",
@@ -203,4 +217,29 @@ test("chainFor yields nothing below push, for an unknown How far, or a stop off 
   assert.deepEqual(chainFor(ways("pr-into-main"), "no-commit"), []);
   assert.deepEqual(chainFor(ways("pr-into-main"), "unclear"), []);
   assert.deepEqual(chainFor(ways("push-to-main"), "merged"), []);
+});
+
+test("chainFor goLive ci (#201): the deploy check is on the chain at live and at no other stop, on every way", () => {
+  for (const way of /** @type {const} */ (["push-to-main", "pr-into-main", "pr-into-develop"])) {
+    const w = ways(way);
+    for (const id of stopRoute(w)) {
+      assert.equal(chainFor(w, id).includes("deploy-check"), id === "live", `${way} ${id}`);
+    }
+  }
+});
+
+test("chainFor goLive none (#201): a legacy live has no deploy check, on every way", () => {
+  for (const way of /** @type {const} */ (["push-to-main", "pr-into-main", "pr-into-develop"])) {
+    const w = ways(way, "none");
+    assert.equal(chainFor(w, "live").includes("deploy-check"), false, way);
+    assert.deepEqual(chainFor(w, "live"), chainFor(w, stopRoute(w).at(-1)), way);
+  }
+});
+
+test("chainFor with no recorded way (#201): as before go live existed — the deploy check at the full route's last point, not before", () => {
+  const all = ["push", "pull-request", "review", "ci-wait", "merge", "pull-request-main", "merge-main", "deploy-check", "cleanup"]; // prettier-ignore
+  assert.deepEqual(chainFor(null, "live"), all);
+  assert.deepEqual(chainFor(null, "merged-main"), all);
+  assert.equal(chainFor(null, "pr-main").includes("deploy-check"), false);
+  assert.equal(chainFor(null, "merged").includes("deploy-check"), false);
 });

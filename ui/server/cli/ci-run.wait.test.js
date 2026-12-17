@@ -2,7 +2,7 @@
 // No network, no real time.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { waitForRun } from "./ci-run.js";
+import { waitForRun, waitForRunId } from "./ci-run.js";
 
 const SHA = "a".repeat(40);
 const Q = { repo: "o/r", workflow: "ci.yml", branch: "main", sha: SHA };
@@ -111,4 +111,58 @@ test("waitForRun: a gh failure never throws — undecided gh-error with gh's tex
     reason: "gh-error",
     detail: "cannot read the ci.yml runs on main of o/r: HTTP 502 Bad Gateway",
   });
+});
+
+/** A fake world for one run by id: each `run view <id> --json databaseId,...` answers the next
+ * entry of `runs` (the last repeats); the jobs read answers `jobs`. @param {(object | Error)[]} runs */
+function byId(
+  runs,
+  jobs = {
+    jobs: [
+      { name: "deploy", conclusion: "failure", steps: [{ name: "push", conclusion: "failure" }] },
+    ],
+  },
+) {
+  // prettier-ignore
+  let t = 0;
+  /** @type {string[]} */
+  const calls = [];
+  let reads = 0;
+  const deps = {
+    now: () => t,
+    sleep: async (/** @type {number} */ ms) => {
+      t += ms;
+    },
+    gh: (/** @type {string[]} */ args) => {
+      calls.push(args.join(" "));
+      if (args.includes("jobs")) return JSON.stringify(jobs);
+      const next = runs[Math.min(reads++, runs.length - 1)];
+      if (next instanceof Error) throw next;
+      return JSON.stringify(next);
+    },
+  };
+  return { deps, calls };
+}
+
+test("waitForRunId (#201): reads that run by id until it ends, with waitForRun's verdicts", async () => {
+  const going = { databaseId: 9, status: "in_progress", conclusion: "", url: "https://x/runs/9" };
+  const w = byId([going, { ...going, status: "completed", conclusion: "success" }]);
+  assert.deepEqual(await waitForRunId({ repo: "o/r", id: 9 }, {}, w.deps), { state: "success", url: "https://x/runs/9" }); // prettier-ignore
+  assert.equal(w.calls[0], "run view 9 -R o/r --json databaseId,status,conclusion,url");
+  const red = byId([{ ...going, status: "completed", conclusion: "failure" }]);
+  assert.deepEqual(await waitForRunId({ repo: "o/r", id: 9 }, {}, red.deps), { state: "failed", url: "https://x/runs/9", failedStep: "deploy / push" }); // prettier-ignore
+  const stop = byId([{ ...going, status: "completed", conclusion: "cancelled" }], { jobs: [] });
+  assert.equal((await waitForRunId({ repo: "o/r", id: 9 }, {}, stop.deps)).state, "undecided");
+});
+
+test("waitForRunId: the same time limit as waitForRun, and a gh failure is undecided gh-error", async () => {
+  const going = { databaseId: 9, status: "in_progress", conclusion: "", url: "u" };
+  const v = await waitForRunId({ repo: "o/r", id: 9 }, { pollMs: 10, limitMs: 30 }, byId([going]).deps); // prettier-ignore
+  assert.deepEqual(v, { state: "undecided", reason: "time-limit", detail: "still running after 0 s", url: "u" }); // prettier-ignore
+  const broken = await waitForRunId({ repo: "o/r", id: 9 }, {}, byId([new Error("HTTP 502")]).deps);
+  assert.equal(broken.state, "undecided");
+  assert.match(
+    broken.state === "undecided" ? broken.detail : "",
+    /cannot read run 9 of o\/r: HTTP 502/,
+  );
 });

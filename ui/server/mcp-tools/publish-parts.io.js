@@ -3,6 +3,8 @@
 import { spawn } from "node:child_process";
 import { performance } from "node:perf_hooks";
 import { ISSUEKIT } from "../core/config.js";
+import { conflictBlockerPr } from "../cli/issuekit-plumb.js";
+import { resolveCommand } from "../cli/issuekit-plumb.resolve.js";
 
 /** @typedef {import("../features/tasks/publish-chain.js").ChainPart} ChainPart */
 /** @typedef {import("../features/tasks/publish-chain.js").ChainCtx} ChainCtx */
@@ -70,6 +72,20 @@ export const refusalText = (r) => clip(r.stderr.trim() ? r.stderr : r.stdout) ||
 
 /** @param {string} part @param {RunOut} r @returns {PartResult} */
 export const refused = (part, r) => ({ blocked: `${part}-refused`, text: refusalText(r) });
+
+/** A verb's refusal, except a conflicting pull request: that one is repair, naming
+ * `issuekit pr update <PR#> --resolve`, so the issue goes back to Fix (#201). Only a conflict
+ * BLOCKER counts (`conflictBlockerPr`, issuekit-plumb.js: a stderr blocker line); the same mark in
+ * a FLAG line ("this push resolves it") is not one. The whole stderr is searched; only the text
+ * shown is clipped. The PR number is the blocker line's.
+ * @param {string} part @param {RunOut} r @returns {PartResult} */
+export function refusedOrConflict(part, r) {
+  const num = conflictBlockerPr(r.stderr);
+  if (num === null) return refused(part, r);
+  const text = clip(r.stderr);
+  const how = `Pull request #${num} conflicts with its base branch, so nothing was ${part === "push" ? "pushed" : "merged"}. Run \`${resolveCommand(num)}\` in the issue's worktree, resolve the files it lists, then call publish again.`; // prettier-ignore
+  return { repair: true, text: clip(`${how}\n\n${text}`) };
+}
 
 /** @param {PublishCtx} ctx */
 export const issueNum = (ctx) => String(ctx.issue).replace(/^#/, "");

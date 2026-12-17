@@ -7,17 +7,12 @@ import { run, gh, ghNode, assertMayWriteRemote } from "./issuekit-remote.js";
 import { branchDoctrine, waysFolder, citedIssues, enterCodeFolder, stopWays } from "./issuekit-push.js"; // prettier-ignore
 import { ISSUE_REF_PATTERN, renderIssueRef } from "../../lib/github-context.js";
 import { readHowFar, howFarStop } from "./how-far.js";
-import { runOfCommit, branchTip, READ_TIMEOUT_MS } from "./ci-run.js";
 import { decideMerge } from "../../lib/merge-decision.js";
 import { branchIsForIssue } from "../../lib/branch-issue.js";
 import { frameworkRepo } from "../../lib/framework-remote.js";
 import { FRAMEWORK_DIR } from "./issuekit-framework.js";
 import { cmdPrResolve, resolveCommand } from "./issuekit-plumb.resolve.js";
 import { cmdBranchUpdate } from "./issuekit-plumb.branch-update.js";
-
-/** deploy-check's CI reads (ci-run.js) through the wrapped gh of issuekit-remote.js, never the
- * bare issuekit-lib one. @type {import("./ci-run.js").CiDeps} */
-const CI_READS = { gh: (args) => gh(args, { timeout: READ_TIMEOUT_MS }).out };
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
 /** @typedef {import("./issuekit-lib.js").GhNode} GhNode */
@@ -68,13 +63,6 @@ export function promoteLane(flags, ways) {
   const to = str(flags.to) ?? ways.prod;
   if (from === to) throw new Error(`promote: from and to are both \`${from}\``);
   return { from, to };
-}
-
-/** The branch `deploy-check` reads: `--branch`, else `main` from the block, else the repo's
- * default branch (`fallback`, called only then).
- * @param {Flags} flags @param {Ways} ways @param {() => string} fallback @returns {string} */
-export function deployBranch(flags, ways, fallback) {
-  return str(flags.branch) ?? ways?.prod ?? fallback();
 }
 
 /** The issue's work branch name, the one convention: `<prefix>/<N>-<slug of the title>`, prefix
@@ -264,10 +252,38 @@ export function prGateFacts(repo, num) {
   };
 }
 
+/** How a conflicting pull request starts its blocker; the publish tool reads it (#201). */
+export const CONFLICT_MARK = "mergeable=CONFLICTING";
+
 /** The blocker of a conflicting pull request, naming the way out (#172): the local merge of the
  * base by `pr update --resolve`. @param {string | number} num */
 export const conflictBlocker = (num) =>
-  `mergeable=CONFLICTING (needs conflict resolution: \`${resolveCommand(String(num))}\`)`;
+  `${CONFLICT_MARK} (needs conflict resolution: \`${resolveCommand(String(num))}\`)`;
+
+/** What push-check writes after a conflict blocker it stops on (issuekit-push.js `judgeChecks`). */
+export const CONFLICT_STOP_TAIL = " — the developer resolves it in a worktree; not the push lane";
+
+/** @param {string} s */
+const reEscape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** A whole conflict blocker line of a verb's stderr, the PR number captured (built on use:
+ * resolveCommand comes through an import cycle): `pr merge
+ * --when-green` prints "  <blocker>", push-check "  • <blocker> on PR #<n><CONFLICT_STOP_TAIL>". */
+const conflictLine = () => {
+  const [head = "", tail = ""] = conflictBlocker("\0").split("\0").map(reEscape);
+  const merge = `${head}(\\d+)${tail}`;
+  const push = `• ${head}(\\d+)${tail} on PR #\\2${reEscape(CONFLICT_STOP_TAIL)}`;
+  return new RegExp(`^[ \\t]*(?:${merge}|${push})$`, "m");
+};
+
+/** The pull request number of a conflict BLOCKER in a verb's stderr, else null. A blocker is a
+ * whole stderr line as conflictLine reads it, start to end: a line with anything else before or
+ * after (a failing check of the same name with ": FAILURE" appended) is none, nor is the same mark
+ * in a FLAG or receipt line (stdout). @param {string} stderr @returns {string | null} */
+export function conflictBlockerPr(stderr) {
+  const m = conflictLine().exec(stderr);
+  return m ? (m[1] ?? m[2] ?? null) : null;
+}
 
 /** Every reason PR `num` is not mergeable, in one list. @param {string} repo @param {string | number} num */
 export function prGreenGate(repo, num) {
@@ -561,49 +577,6 @@ export function cmdPrRetarget(num, flags) {
   console.log(
     `NOTE: a base change fires NO checks and the head sha did not move — existing green is STALE signal. Run: issuekit pr update ${num}`,
   );
-}
-
-// deploy-check: the ONLY sanctioned deploy verification. Reads the run of the deploy
-// workflow for the exact commit at the tip of the deploy branch on GitHub — a green PR gate
-// says NOTHING about deploy health, and a run in flight is never polled or waited on.
-/** @param {Flags} flags */
-export function cmdDeployCheck(flags) {
-  enterCodeFolder();
-  const repo = resolveCodeRepo(flags);
-  const workflow = str(flags.workflow) ?? cfgOf().deployWorkflow;
-  if (!workflow)
-    throw new Error(
-      "deploy-check needs --workflow <file.yml> (or deployWorkflow in .issuekit.json)",
-    );
-  const branch = deployBranch(
-    flags,
-    waysHere(),
-    () =>
-      gh(["repo", "view", repo, "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"]).out,
-  );
-  const sha = branchTip(repo, branch, CI_READS);
-  const tipRun = runOfCommit({ repo, workflow, branch, sha }, CI_READS);
-  const v = deployVerdict(workflow, branch, sha, tipRun);
-  if (!v.ok) {
-    console.error(v.line);
-    process.exit(1);
-  }
-  console.log(v.line);
-}
-
-/** The deploy-check line for the run of the branch tip `tip`, and whether it passes.
- * @param {string} workflow @param {string} branch @param {string} tip
- * @param {import("./ci-run.js").CommitRun} run @returns {{ ok: boolean, line: string }} */
-export function deployVerdict(workflow, branch, tip, run) {
-  const at = `${workflow} on ${branch}`;
-  const sha = ` (${tip.slice(0, 7)})`;
-  if (run.state === "success")
-    return { ok: true, line: `deploy-check ✓ ${at}${sha}: success — ${run.url}` };
-  if (run.state === "failed")
-    return { ok: false, line: `deploy-check ✗ ${at}${sha}: failed at "${run.failedStep}" — ${run.url}` }; // prettier-ignore
-  if (run.state === "running")
-    return { ok: false, line: `deploy-check ✗ ${at}${sha}: still running, not waited on — ${run.url}` }; // prettier-ignore
-  return { ok: false, line: `deploy-check ✗ ${at}: no run for the tip commit ${tip}` };
 }
 
 /** @param {string[]} pos @param {Flags} flags */

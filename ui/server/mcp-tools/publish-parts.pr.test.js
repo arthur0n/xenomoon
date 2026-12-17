@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CI_WAIT_MS } from "./publish-parts.js";
+import { conflictBlocker } from "../cli/issuekit-plumb.js";
 import { BRANCH, HEAD, ctxOf, fail, ok, parts, prRow } from "./publish-parts.fixture.js";
 
 /** @typedef {import("./publish-parts.js").RunOut} RunOut */
@@ -72,6 +73,25 @@ test("merge-main: watches the checks, then issuekit pr merge --when-green in the
   const red = parts([["gh pr checks 9 --watch", fail("")], ["gh pr checks 9 --json", checks([{ name: "unit", bucket: "fail" }])]]); // prettier-ignore
   assert.equal((await red.p["merge-main"].run(ctx)).repair, true);
   assert.equal(red.f.calls.filter((c) => c.startsWith("issuekit")).length, 0);
+});
+
+test("merge-main (#201): a conflicting develop → main pull request is repair naming its resolve command; another refusal stays merge-main-refused", async () => {
+  const ctx = ctxOf({ ways: DEVELOP, mainPr: 9 });
+  const merge = (/** @type {string} */ stderr) => parts([["gh pr checks 9 --watch", ok()], ["issuekit pr merge", fail(stderr)]]).p["merge-main"].run(ctx); // prettier-ignore
+  const r = await merge(`not green ✗ PR #9 — NOT merged:\n  ${conflictBlocker(9)}`);
+  assert.equal("blocked" in r, false);
+  assert.ok("repair" in r && r.repair === true);
+  assert.match(String(r.text), /^Pull request #9 conflicts[^\n]*Run `issuekit pr update 9 --resolve`[^\n]*then call publish again\./); // prettier-ignore
+  assert.deepEqual(await merge("not green ✗ PR #9 — NOT merged:\n  ci: FAILURE"), { blocked: "merge-main-refused", text: "not green ✗ PR #9 — NOT merged:\n  ci: FAILURE" }); // prettier-ignore
+});
+
+test("merge-main (#201): the blocker line names the pull request; a blocker on stdout only is no conflict", async () => {
+  const ctx = ctxOf({ ways: DEVELOP, mainPr: 9 });
+  const run = (/** @type {import("./publish-parts.js").RunOut} */ out) => parts([["gh pr checks 9 --watch", ok()], ["issuekit pr merge", out]]).p["merge-main"].run(ctx); // prettier-ignore
+  const r = await run(fail(`not green ✗ PR #9 — NOT merged:\n  ${conflictBlocker(9)}`));
+  assert.match(String("repair" in r && r.text), /^Pull request #9 conflicts[^\n]*so nothing was merged\. Run `issuekit pr update 9 --resolve`/); // prettier-ignore
+  const plain = "not green ✗ PR #9 — NOT merged:\n  ci: FAILURE";
+  assert.deepEqual(await run(fail(plain, `  ${conflictBlocker(9)}`)), { blocked: "merge-main-refused", text: plain }); // prettier-ignore
 });
 
 test("merge-main: no develop → main pull request is blocked; done only when merged or landed", async () => {

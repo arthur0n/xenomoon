@@ -83,20 +83,28 @@ test("publishReady: pr-into-develop + merged is ready with its branch and worktr
 test("publishReady: go live on main names a running, a red and a missing deploy run", () => {
   const live = { howFar: /** @type {const} */ ("live") };
   assert.equal(
-    missing(facts({ ...live, run: { state: "running", url: URL } })),
+    missing(facts({ ...live, run: { state: "waiting", url: URL } })),
     `the deploy run of mmmmmmm is still running: ${URL} — watch it until it ends, then ask for the move again`,
   );
   assert.equal(
-    missing(facts({ ...live, run: { state: "failed", url: URL, failedStep: "deploy / Push" } })),
+    missing(
+      facts({
+        ...live,
+        run: { state: "failed", url: URL, sha: MAIN_MERGE, failedJob: "deploy / Push" },
+      }),
+    ),
     `the deploy run of mmmmmmm failed at deploy / Push: ${URL}`,
   );
   assert.equal(
-    missing(facts({ ...live, run: { state: "none" } })),
+    missing(facts({ ...live, run: { state: "waiting" } })),
     "no deploy run for mmmmmmm yet",
   );
-  assert.deepEqual(publishReady(facts({ ...live, run: { state: "success", url: URL } })), {
-    ready: true,
-  });
+  assert.deepEqual(
+    publishReady(facts({ ...live, run: { state: "deployed", url: URL, sha: MAIN_MERGE } })),
+    {
+      ready: true,
+    },
+  );
 });
 
 test("publishReady: go live with goLive none needs no run; with ci and no workflow it says so", () => {
@@ -127,11 +135,17 @@ test("publishReady: go live on develop needs the develop → main PR, its green 
   );
   const promoted = { ...dev, pr, promotion: { number: 9, mergeCommit: MAIN_MERGE } };
   assert.equal(
-    missing(facts({ ...promoted, run: { state: "none" } })),
+    missing(facts({ ...promoted, run: { state: "waiting" } })),
     "no deploy run for mmmmmmm yet",
   );
   assert.equal(
-    missing(facts({ ...promoted, branchLeft: true, run: { state: "success", url: URL } })),
+    missing(
+      facts({
+        ...promoted,
+        branchLeft: true,
+        run: { state: "deployed", url: URL, sha: MAIN_MERGE },
+      }),
+    ),
     "branch fix/131 is still there — run issuekit cleanup --apply",
   );
 });
@@ -141,12 +155,15 @@ test("publishReady: push-to-main needs a commit on main citing (#N); go live als
   assert.equal(missing(facts({ ...push, howFar: "live" })), "no commit on main cites (#131)");
   const landed = { ...push, howFar: /** @type {const} */ ("live"), mainCommit: MAIN_MERGE };
   assert.equal(
-    missing(facts({ ...landed, run: { state: "none" } })),
+    missing(facts({ ...landed, run: { state: "waiting" } })),
     "no deploy run for mmmmmmm yet",
   );
-  assert.deepEqual(publishReady(facts({ ...landed, run: { state: "success", url: URL } })), {
-    ready: true,
-  });
+  assert.deepEqual(
+    publishReady(facts({ ...landed, run: { state: "deployed", url: URL, sha: MAIN_MERGE } })),
+    {
+      ready: true,
+    },
+  );
 });
 
 test("publishReady: How far missing or unreadable, a missing way, or a read error refuse", () => {
@@ -162,7 +179,7 @@ test("publishReady: How far missing or unreadable, a missing way, or a read erro
 // ── gatherPublishFacts ───────────────────────────────────────────────────────
 
 /** @param {{ body?: string, prs?: object[], promos?: object[], compare?: Record<string, string>,
- *   commits?: object[], runs?: object[], fail?: RegExp }} o @param {string[][]} [calls] */
+ *   commits?: object[], runs?: object[], jobs?: object[], fail?: RegExp }} o @param {string[][]} [calls] */
 const fakeGh =
   (o, calls = []) =>
   (/** @type {string[]} */ args) => {
@@ -175,9 +192,11 @@ const fakeGh =
       [/^pr list .*--state all/, () => o.prs ?? []],
       [/^pr list/, () => o.promos ?? []],
       [/\/commits\?/, () => o.commits ?? []],
-      [/^run list/, () => o.runs ?? []],
+      [/^api \S+\/actions\/workflows\//, () => o.runs ?? []],
+      [/^run view/, () => ({ jobs: o.jobs ?? [{ name: "deploy", conclusion: "success" }] })],
     ];
     if (a.includes("/compare/")) return o.compare?.[args[1] ?? ""] ?? "diverged";
+    if (/^api repos\/\S+\/commits\/[^?\s]+ --jq/.test(a)) return "2026-12-01T00:00:00Z"; // the landing's date
     const hit = routes.find(([re]) => re.test(a));
     if (!hit) throw new Error(`unexpected gh ${a}`);
     return JSON.stringify(hit[1]());
@@ -224,14 +243,27 @@ const deps = (ways, gh, git = {}, calls = []) => ({
   config: () => ({ deployWorkflow: "deploy.yml" }),
 });
 
-test("gather: pr-into-main go live reads the run of the PR's merge commit on main → ready", () => {
+test("gather: pr-into-main go live judges the PR's merge commit by the shared deploy verdict → ready", () => {
   /** @type {string[][]} */ const calls = [];
   const d = deps(WAYS.main, { prs: [pr({})], runs: [greenRun(MAIN_MERGE)] }, {}, calls);
   const f = gatherPublishFacts(131, "/p", d);
   assert.deepEqual(publishReady(f), { ready: true });
-  const runList = calls.find((c) => c[0] === "run") ?? [];
-  for (const a of ["--workflow=deploy.yml", "--branch=main", `--commit=${MAIN_MERGE}`])
-    assert.ok(runList.includes(a), a);
+  const runList = String(calls.find((c) => String(c[1]).includes("/actions/workflows/"))?.[1]);
+  assert.ok(runList.startsWith("repos/o/r/actions/workflows/deploy.yml/runs?"), runList);
+  assert.equal(new URLSearchParams(runList.split("?")[1]).get("branch"), "main");
+  assert.ok(
+    calls.some((c) => c.join(" ") === "run view 1 -R o/r --json jobs"),
+    "the run's jobs are read",
+  );
+});
+
+test("gather (#201): a deploy of a later commit that contains the landing counts; a green run with its deploy job skipped does not", () => {
+  const LATER = "e".repeat(40);
+  const compare = { [`repos/o/r/compare/${MAIN_MERGE}...${LATER}`]: "ahead" };
+  const later = deps(WAYS.main, { prs: [pr({})], compare, runs: [greenRun(LATER)] });
+  assert.deepEqual(publishReady(gatherPublishFacts(131, "/p", later)), { ready: true });
+  const skipped = deps(WAYS.main, { prs: [pr({})], runs: [greenRun(MAIN_MERGE)], jobs: [{ name: "deploy", conclusion: "skipped" }] }); // prettier-ignore
+  assert.equal(missing(gatherPublishFacts(131, "/p", skipped)), "no deploy run for mmmmmmm yet");
 });
 
 test("gather: only a PR into the target that cites #N counts (Refs #N or (#N)), merged first", () => {
@@ -319,8 +351,12 @@ test("gather: fails closed — a gh, git, way or config read that throws refuses
     missing(git),
     "cannot read the local branch and worktrees of fix/131: git timed out after 20000 ms and was stopped",
   );
-  const run = gatherPublishFacts(131, "/p", deps(WAYS.main, { prs, fail: /^run list/ }));
-  assert.match(missing(run), /^cannot read the deploy run of mmmmmmm: .*HTTP 502/);
+  const run = gatherPublishFacts(
+    131,
+    "/p",
+    deps(WAYS.main, { prs, fail: /\/actions\/workflows\// }),
+  );
+  assert.match(missing(run), /^cannot read the deploy of mmmmmmm: .*HTTP 502/);
   const way = gatherPublishFacts(131, "/p", {
     ...deps(WAYS.main, { prs }),
     ways: () => {
@@ -353,7 +389,7 @@ test("gather: a newer PR closed without a merge is ignored; the merged one decid
   assert.deepEqual(publishReady(f), { ready: true });
 });
 
-test("gather: the promotion search goes newest first and stops at the first contained PR", () => {
+test("gather: the merged promotion is the oldest that contains the develop merge, read newest first", () => {
   /** @type {string[][]} */ const calls = [];
   const prs = [pr({ baseRefName: "develop", mergeCommit: { oid: DEV_MERGE } })];
   const promos = [
@@ -364,10 +400,15 @@ test("gather: the promotion search goes newest first and stops at the first cont
     [`repos/o/r/compare/${DEV_MERGE}...${HEAD}`]: "ahead",
     [`repos/o/r/compare/${DEV_MERGE}...${"o".repeat(40)}`]: "ahead",
   };
-  const g = { prs, promos, compare, runs: [greenRun(MAIN_MERGE)] };
+  const g = { prs, promos, compare, runs: [greenRun("s".repeat(40))] };
   const f = gatherPublishFacts(131, "/p", deps(WAYS.dev, g, {}, calls));
-  assert.deepEqual(f.promotion, { number: 9, mergeCommit: MAIN_MERGE });
-  assert.equal(calls.filter((c) => (c[1] ?? "").includes("/compare/")).length, 1);
+  assert.deepEqual(f.promotion, { number: 8, mergeCommit: "s".repeat(40) });
+  const promotionReads = calls.filter((c) => (c[1] ?? "").includes(`/compare/${DEV_MERGE}...`));
+  assert.equal(
+    promotionReads.length,
+    2,
+    "both promotions contain it: the walk reads on to the oldest",
+  );
 });
 
 /** @param {number} n @param {string} msg */

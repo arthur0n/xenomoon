@@ -137,3 +137,36 @@ test("heldMissingAtRef asks <sha>:docs/library/<kind>/<slug>.md in the landed re
   assert.deepEqual(missing, ["decisions/b"]);
   assert.deepEqual(asked, [`${root} ${SHA}:docs/library/decisions/a.md`, `${root} ${SHA}:docs/library/decisions/b.md`]); // prettier-ignore
 });
+
+test("heldMissingAtRef with two repos (#198): a record held for alpha-site is looked for in alpha-site's commit only", () => {
+  const app = path.join(root, "alpha-app");
+  const site = path.join(root, "alpha-site");
+  const SITE_SHA = "d".repeat(40);
+  const outside = [
+    { repo: app, ref: "main", sha: SHA },
+    { repo: site, ref: "main", sha: SITE_SHA },
+  ];
+  const rec = { kind: /** @type {const} */ ("decisions"), slug: "s", description: "", sections: {}, repo: "alpha-site" }; // prettier-ignore
+  const plain = { ...rec, slug: "p", repo: undefined };
+  const state = { issue: "7", at: "proof", triage: 0, fix: 0, held: [rec, plain], outside };
+  const dirOf = (/** @type {string} */ n) => path.join(root, n);
+  /** @param {string} where the commit that holds every file */
+  const inOnly = (where) => heldMissingAtRef(state, { dirOf, repoCount: () => 2, hasObject: (_r, spec) => spec.startsWith(`${where}:`) }); // prettier-ignore
+  assert.deepEqual(inOnly(SITE_SHA), []);
+  assert.deepEqual(inOnly(SHA), ["decisions/s"]);
+});
+
+test("heldMissingAtRef in a one-repo project (#198): a record's repo is ignored, the landed commit is asked", () => {
+  const rec = { kind: /** @type {const} */ ("decisions"), slug: "r", description: "", sections: {}, repo: "app" }; // prettier-ignore
+  const state = { issue: "7", at: "proof", triage: 0, fix: 0, held: [rec], outside: COMMIT };
+  const missing = heldMissingAtRef(state, { hasObject: (repo, spec) => repo === root && spec === `${SHA}:docs/library/decisions/r.md` }); // prettier-ignore
+  assert.deepEqual(missing, []);
+});
+
+test("an old single outside record reads as a list of one; one commit is stored as a single record", async () => {
+  const { outsideList, outsideRecord } = await import("./flow-task.outside.js");
+  assert.deepEqual(outsideList({ outside: COMMIT }), [COMMIT]);
+  assert.deepEqual(outsideList({}), []);
+  assert.deepEqual(outsideRecord([COMMIT]), COMMIT);
+  assert.deepEqual(outsideRecord([COMMIT, COMMIT]), [COMMIT, COMMIT]);
+});

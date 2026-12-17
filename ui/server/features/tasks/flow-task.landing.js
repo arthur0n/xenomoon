@@ -18,7 +18,7 @@ const BEFORE_LANDING = new Set([
  * The result of a move with its `landing` (and `outside`, the commit of an outside landing): set to
  * what the check saw, else both dropped when the move goes back before Proof, else unchanged.
  * @template {{ state?: FlowState }} R @param {R} res @param {"merged" | undefined} landing
- * @param {import("../../../lib/types.js").OutsideLanding} [outside] @returns {R}
+ * @param {import("./flow-task.outside.js").OutsideRecord} [outside] one commit, or one per repo (#198) @returns {R}
  */
 export function withLanding(res, landing, outside) {
   const s = res.state;

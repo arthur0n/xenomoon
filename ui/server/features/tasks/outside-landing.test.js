@@ -25,9 +25,21 @@ const B = "b".repeat(40);
 
 /** `upstream`: main's upstream on origin (true: origin's main; a string: that remote ref);
  * `remoteMain`: refs/remotes/origin/main exists; `other`: the commits of any other ref.
- * @typedef {{ upstream?: boolean | string, remoteMain?: boolean, fetchFails?: boolean, origin?: string, local?: string[][], remote?: string[][], other?: string[][] }} FakeRepo */
+ * `branches`: the branches checked out in it (main checkout and worktrees, #198); `ahead`: the
+ * commit subjects of a branch that main does not have (`log main..<branch>`).
+ * @typedef {{ upstream?: boolean | string, remoteMain?: boolean, fetchFails?: boolean, origin?: string, local?: string[][], remote?: string[][], other?: string[][], branches?: string[], ahead?: Record<string, string[]> }} FakeRepo */
 /** The one fetch that brings origin's main here. */
 const FETCH_MAIN = "fetch --quiet -- origin +refs/heads/main:refs/remotes/origin/main";
+
+/** `git remote get-url origin`, `git worktree list --porcelain` (one block per checked-out
+ * branch), or `git log --format=%s main..<branch>` of a fake repo; any other call fails.
+ * @param {string} dir @param {FakeRepo} r @param {string[]} args */
+const listing = (dir, r, args) => {
+  if (args[0] === "remote") return r.origin ? { status: 0, out: `${r.origin}\n` } : { status: 2, out: "" }; // prettier-ignore
+  if (args[0] === "worktree") return { status: 0, out: (r.branches ?? []).map((b) => `worktree ${dir}\nHEAD ${A}\nbranch refs/heads/${b}\n`).join("\n") }; // prettier-ignore
+  if (args[1] === "--format=%s") return { status: 0, out: (r.ahead?.[String(args[2]).slice("main..".length)] ?? []).join("\n") }; // prettier-ignore
+  return { status: 1, out: "" };
+};
 
 /** A fake git over `repos` (dir → FakeRepo); `calls` records every call (`log` with its ref,
  * `fetch` with all its arguments). origin's main has its commits only after FETCH_MAIN.
@@ -55,8 +67,7 @@ function fakeGit(repos) {
       if (args.join(" ") === FETCH_MAIN) fetched.add(dir);
       return { status: 0, out: "" };
     }
-    if (args[0] === "remote") return r.origin ? { status: 0, out: `${r.origin}\n` } : { status: 2, out: "" }; // prettier-ignore
-    if (args[0] !== "log") return { status: 1, out: "" };
+    if (args[0] !== "log" || args[1] === "--format=%s") return listing(dir, r, args);
     const grep = String(args[2]).slice("--grep=".length);
     const rows = rowsOf(dir, r, String(args[4]));
     const out = rows.filter((row) => String(row[2]).includes(grep)).map((row) => row.join("\t"));
@@ -132,10 +143,77 @@ test("the words form: (issue 7) lands in a project whose issues live in another 
   writeFileSync(path.join(root, ".xenomoon", "settings.json"), "{}");
 });
 
-test("two repositories: the commit is found in the second one", () => {
-  const other = path.join(root, "other");
-  const c = checkOver({ [root]: { local: [] }, [other]: { local: [[B, LATER, "feat: z (#7)"]] } })("7", state()); // prettier-ignore
-  assert.deepEqual(c, { ready: true, outside: { repo: other, ref: "main", sha: B } });
+const APP = path.join(root, "alpha-app");
+const SITE = path.join(root, "alpha-site");
+const M = "m".repeat(40);
+
+/** A citing PR row of `gh pr list --json` into main. @param {number} number @param {"OPEN" | "MERGED"} st */
+const prRow = (number, st) => ({ number, title: "fix: site (#7)", body: "", state: st, baseRefName: "main", headRefName: "feat/7-site", headRefOid: B, ...(st === "MERGED" ? { mergeCommit: { oid: M }, mergedAt: LATER } : {}) }); // prettier-ignore
+
+/** A fake gh: `gh pr list -R <slug>` answers `prs[slug]`; a slug in `fails` fails.
+ * @param {Record<string, unknown[]>} prs @param {string[]} [fails] */
+const fakeGh =
+  (prs, fails = []) =>
+  (/** @type {string} */ _dir, /** @type {string[]} */ args) => {
+    const slug = String(args[args.indexOf("-R") + 1]);
+    return fails.includes(slug) ? { status: 1, out: "" } : { status: 0, out: JSON.stringify(prs[slug] ?? []) }; // prettier-ignore
+  };
+
+/** The check over 2+ repos with a fake gh; each repo's code repo is o/<folder name>.
+ * @param {Record<string, FakeRepo>} repos @param {Record<string, unknown[]>} [prs] @param {string[]} [fails] */
+const checkAll = (repos, prs = {}, fails = []) =>
+  makeLandingCheck({ projectDir: root, git: fakeGit(repos).git, gh: fakeGh(prs, fails), formOf: () => "hash", codeOf: (d) => `o/${path.basename(d)}`, repos: () => Object.keys(repos) }); // prettier-ignore
+
+test("two repositories: the commit is found in the second one; the first takes no part (one entry)", () => {
+  const c = checkAll({ [APP]: { local: [] }, [SITE]: { local: [[B, LATER, "feat: z (#7)"]] } })("7", state()); // prettier-ignore
+  assert.deepEqual(c, { ready: true, outside: { repo: SITE, ref: "main", sha: B } });
+});
+
+test("two repositories (#198): A landed, B's citing PR open on GitHub only → not ready; B merged by squash with a leftover branch → ready, two entries", () => {
+  const repos = { [APP]: { local: [[A, LATER, "feat: app (#7)"]] }, [SITE]: { local: [] } };
+  const open = checkAll(repos, { "o/alpha-site": [prRow(12, "OPEN")] })("7", state());
+  assert.equal(open.ready, false);
+  assert.match(Reflect.get(open, "missing"), /PR #12 of o\/alpha-site is not merged/);
+  const left = { ...repos, [SITE]: { local: [], branches: ["main", "feat/7-site"] } };
+  const merged = checkAll(left, { "o/alpha-site": [prRow(12, "MERGED")] })("7", state());
+  assert.deepEqual(merged, { ready: true, outside: [{ repo: APP, ref: "main", sha: A }, { repo: SITE, ref: "main", sha: M }] }); // prettier-ignore
+});
+
+test("two repositories (#198): a branch named for the issue with no merged PR → not ready", () => {
+  const repos = { [APP]: { local: [[A, LATER, "feat: app (#7)"]] }, [SITE]: { branches: ["feat/7-site"] } }; // prettier-ignore
+  const c = checkAll(repos)("7", state());
+  assert.match(String(Reflect.get(c, "missing")), /branch feat\/7-site .* is not merged/);
+});
+
+test("two repositories (#198): A landed and B's fetch fails, or B's gh read fails → not ready", () => {
+  const fetch = checkAll({ [APP]: { local: [[A, LATER, "feat: app (#7)"]] }, [SITE]: { upstream: true, fetchFails: true } })("7", state()); // prettier-ignore
+  assert.equal(fetch.ready, false);
+  assert.match(Reflect.get(fetch, "missing"), /could not be read in .*alpha-site/);
+  const gh = checkAll({ [APP]: { local: [[A, LATER, "feat: app (#7)"]] }, [SITE]: {} }, {}, ["o/alpha-site"])("7", state()); // prettier-ignore
+  assert.equal(gh.ready, false);
+});
+
+test("two repositories (#198): both landed on main, alpha-site also has an open citing PR → not ready naming alpha-site", () => {
+  const repos = { [APP]: { local: [[A, LATER, "feat: app (#7)"]] }, [SITE]: { local: [[B, LATER, "feat: site (#7)"]] } }; // prettier-ignore
+  const c = checkAll(repos, { "o/alpha-site": [prRow(12, "OPEN")] })("7", state());
+  assert.equal(c.ready, false);
+  assert.match(String(Reflect.get(c, "missing")), /PR #12 of o\/alpha-site is not merged/);
+});
+
+test("two repositories (#198): both landed on main, alpha-site's gh read fails → not ready", () => {
+  const repos = { [APP]: { local: [[A, LATER, "feat: app (#7)"]] }, [SITE]: { local: [[B, LATER, "feat: site (#7)"]] } }; // prettier-ignore
+  const c = checkAll(repos, {}, ["o/alpha-site"])("7", state());
+  assert.equal(c.ready, false);
+  assert.match(String(Reflect.get(c, "missing")), /could not be read in .*alpha-site/);
+});
+
+test("two repositories (#198): alpha-app landed, alpha-site's checked-out branch wip holds a commit citing the issue → not ready naming both", () => {
+  const repos = { [APP]: { local: [[A, LATER, "feat: app (#7)"]] }, [SITE]: { branches: ["main", "wip"], ahead: { wip: ["feat: site (#7)"] } } }; // prettier-ignore
+  const c = checkAll(repos)("7", state());
+  assert.equal(c.ready, false);
+  assert.match(String(Reflect.get(c, "missing")), /branch wip in .*alpha-site is not merged/);
+  const other = { ...repos, [SITE]: { branches: ["main", "wip"], ahead: { wip: ["feat: other (#70)"] } } }; // prettier-ignore
+  assert.equal(checkAll(other)("7", state()).ready, true);
 });
 
 test("a commit older than landAfter does not land; another issue's commit does not either", () => {
@@ -185,7 +263,7 @@ test("the sweep moves the landed task to Proof and sends the board to every page
   board([task("t1", { landAfter: T0 })]);
   const { sent } = await sweep({ [root]: { local: [[A, LATER, "feat: x (#7)"]] } });
   const t = store.readTasks()[0];
-  assert.deepEqual([t?.flow?.at, t?.flow?.outside?.sha], ["proof", A]);
+  assert.deepEqual([t?.flow?.at, t?.flow?.outside], ["proof", { repo: root, ref: "main", sha: A }]); // prettier-ignore
   assert.equal(sent.length, 1);
 });
 

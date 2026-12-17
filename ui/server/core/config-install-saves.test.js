@@ -27,6 +27,8 @@ const COPIED = [
   "lib/json.js",
   "lib/shell.js",
   "lib/project-paths.js",
+  "lib/workspace.js",
+  "lib/linked-worktrees.js",
   "lib/project-settings.js",
   "lib/ways-of-working.js",
   "lib/stop-points.js",

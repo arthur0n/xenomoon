@@ -15,7 +15,8 @@ import { readTasks, writeTasks } from "./tasks-store.js";
 
 /** What the landing code read: the task it judged (`taskId`, the state it was at, `from`, the
  * `landAfter` the evidence was checked against, undefined when it had none) and the commit that
- * landed it. @typedef {{ issue: string | number, taskId: string, from: string, landAfter: string | undefined } & import("../../../lib/types.js").OutsideLanding} OutsideLand */
+ * landed it; `outside`: every repo's commit when 2+ repos landed (#198), else absent.
+ * @typedef {{ issue: string | number, taskId: string, from: string, landAfter: string | undefined, outside?: import("./flow-task.outside.js").OutsideRecord } & import("../../../lib/types.js").OutsideLanding} OutsideLand */
 
 /** Why the open task `open` is not the attempt the landing code judged (another task, another
  * state, another landAfter), or undefined. @param {Task} open @param {OutsideLand} land
@@ -61,7 +62,7 @@ export function landOutside(land) {
   if (skipped) return { skipped };
   const open = /** @type {Task} */ (list.find((t) => t.id === land.taskId));
   const { repo, ref, sha } = land;
-  const res = withLanding(move(/** @type {any} */ (open.flow), "proof"), "merged", { repo, ref, sha }); // prettier-ignore
+  const res = withLanding(move(/** @type {any} */ (open.flow), "proof"), "merged", land.outside ?? { repo, ref, sha }); // prettier-ignore
   if (!res.state) return { skipped: res.error ?? "the flow refused the move to Proof" };
   const state = res.state;
   const moved = list.map((t) => (t.id === open.id ? { ...t, flow: state, title: flowTitle(state) } : t)); // prettier-ignore

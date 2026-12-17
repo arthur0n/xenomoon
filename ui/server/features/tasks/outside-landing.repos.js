@@ -1,0 +1,135 @@
+// An outside landing in a project of 2+ repos (#198): ready only when every repo taking part has
+// landed. A repo takes part with an open citing PR (it wins over main), a landing on main, a merged
+// citing PR (not ancestry), or a checked-out branch named for the issue or citing it ahead of main.
+// Any failed read is not ready.
+import { citingPr } from "../../cli/issue-landing.js";
+import { branchIsForIssue } from "../../../lib/branch-issue.js";
+import { commitLands } from "./flow-task.outside.js";
+import { cites, emptyFacts } from "./publish-check.repos.js";
+
+/** @typedef {import("../../../lib/types.js").OutsideLanding} OutsideLanding */
+/** @typedef {import("./outside-landing.js").GitCall} GitCall */
+/** @typedef {import("./outside-landing.js").GitResult} GitResult */
+/** @typedef {import("./outside-landing.js").RefForm} RefForm */
+/** @template T @typedef {Generator<GitCall, T, GitResult>} GitSteps */
+/** @typedef {OutsideLanding & { time: string }} TimedLanding */
+/** The reads of one repo, handed in by outside-landing.js: its landings on main (null: failed) and
+ * its GitHub code repo and issue form (code null: unknown).
+ * @typedef {{ landings: (repo: string) => GitSteps<TimedLanding[] | null>, codeOf: (repo: string) => GitSteps<{ code: string | null, form: RefForm }> }} RepoReads */
+/** One repo's answer: landed (its commit), pending (why not yet), or nothing to do with the issue.
+ * @typedef {{ landed: OutsideLanding } | { pending: string } | { none: true }} RepoAnswer */
+
+/** Thrown inside citingPr's gh to ask for an answer not read yet. */
+const NEED = Symbol("need");
+
+/** The newest citing PR into main of `code`, as steps: citingPr is replayed with the gh answers
+ * read so far until it needs none more. THROWS on a failed gh read.
+ * @param {string} repo @param {string} code @param {string} issue @param {RefForm} form
+ * @returns {GitSteps<import("../../cli/issue-landing.js").CitingPr | null>} */
+function* prSteps(repo, code, issue, form) {
+  /** @type {Map<string, GitResult>} */
+  const answers = new Map();
+  /** The gh call citingPr asked for last, not answered yet. @type {string[]} */
+  let need = [];
+  /** @param {string[]} args */
+  const gh = (args) => {
+    const a = answers.get(args.join("\0"));
+    if (!a) {
+      need = args;
+      throw NEED;
+    }
+    if (a.status !== 0) throw new Error(`gh ${args.slice(0, 2).join(" ")} failed in ${repo}`);
+    return a.out;
+  };
+  for (;;) {
+    try {
+      return citingPr(gh, code, issue, "main", form);
+    } catch (e) {
+      if (e !== NEED) throw e;
+    }
+    const args = need;
+    answers.set(args.join("\0"), yield { repo, args, gh: true });
+  }
+}
+
+/** The base branches never read as unfinished work (as the Publish check's bases). */
+const BASES = ["main", "develop"];
+
+/** The checked-out branch of `repo` (its main checkout or a registered worktree) that is named for
+ * `issue` or holds a commit citing it that main does not (`cites`, the Publish check's rule);
+ * "" when none, null when git failed.
+ * @param {string} repo @param {string} issue @param {RefForm} form @returns {GitSteps<string | null>} */
+function* branchSteps(repo, issue, form) {
+  const r = yield { repo, args: ["worktree", "list", "--porcelain"] };
+  if (r.status !== 0) return null;
+  const names = r.out
+    .split("\n")
+    .filter((l) => l.startsWith("branch refs/heads/"))
+    .map((l) => l.slice("branch refs/heads/".length));
+  const named = names.find((b) => branchIsForIssue(b, issue));
+  if (named) return named;
+  const facts = { ...emptyFacts(issue), form };
+  for (const b of names.filter((n) => !BASES.includes(n))) {
+    // The same log `cites` asks for, read as a step and handed back to it.
+    const log = yield { repo, args: ["log", "--format=%s", `main..${b}`] };
+    if (log.status !== 0) return null;
+    if (cites(() => log.out, "main", b, facts)) return b;
+  }
+  return "";
+}
+
+/** What one repo shows for `issue`, or null when a read failed. The citing PR is read first: an
+ * open one is unfinished work whatever main holds.
+ * @param {RepoReads} reads @param {string} repo @param {string} issue
+ * @param {string | undefined} landAfter @returns {GitSteps<RepoAnswer | null>} */
+function* repoAnswer(reads, repo, issue, landAfter) {
+  const { code, form } = yield* reads.codeOf(repo);
+  if (!code) return null;
+  const pr = yield* prSteps(repo, code, issue, form);
+  if (pr && !pr.merged) return { pending: `PR #${pr.number} of ${code} is not merged` };
+  const found = yield* reads.landings(repo);
+  if (!found) return null;
+  const best = found.sort((a, b) => Date.parse(b.time) - Date.parse(a.time))[0];
+  if (best) return { landed: { repo, ref: best.ref, sha: best.sha } };
+  if (pr && commitLands({ cited: [issue], time: pr.mergedAt ?? "" }, issue, landAfter))
+    return { landed: { repo, ref: "main", sha: pr.mergeCommit } };
+  const branch = yield* branchSteps(repo, issue, form);
+  if (branch === null) return null;
+  return branch ? { pending: `branch ${branch} in ${repo} is not merged` } : { none: true };
+}
+
+/**
+ * The check over every repo of a 2+-repo project: ready with one commit per landed repo when no
+ * repo is pending and none failed; else not ready, saying why.
+ * @param {RepoReads} reads @param {string[]} repos @param {string} issue
+ * @param {string | undefined} landAfter
+ * @returns {GitSteps<{ ready: true, outside: OutsideLanding[] } | { ready: false, missing: string }>}
+ */
+export function* allReposSteps(reads, repos, issue, landAfter) {
+  /** @type {OutsideLanding[]} */
+  const landed = [];
+  /** @type {string[]} */
+  const pending = [];
+  /** @type {string[]} */
+  const failed = [];
+  for (const repo of repos) {
+    let a;
+    try {
+      a = yield* repoAnswer(reads, repo, issue, landAfter);
+    } catch {
+      a = null;
+    }
+    if (!a) failed.push(repo);
+    else if ("landed" in a) landed.push(a.landed);
+    else if ("pending" in a) pending.push(a.pending);
+  }
+  if (failed.length)
+    return { ready: false, missing: `git or GitHub could not be read in ${failed.join(", ")}; tried again at the next sweep` }; // prettier-ignore
+  if (pending.length)
+    return { ready: false, missing: `#${issue} is not landed in every repo: ${pending.join("; ")}` }; // prettier-ignore
+  if (!landed.length) {
+    const since = landAfter ? ` after ${landAfter}` : "";
+    return { ready: false, missing: `no commit of #${issue} on main${since}` };
+  }
+  return { ready: true, outside: landed };
+}

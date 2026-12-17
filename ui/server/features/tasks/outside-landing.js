@@ -8,7 +8,8 @@ import { githubSlug, loadWorkspace } from "../../../lib/workspace.js";
 import { isOpenFlow } from "../../../lib/flow-key.js";
 import { findConfig } from "../../cli/issuekit-lib.js";
 import { citedIssues } from "../../cli/issuekit-push.js";
-import { OUTSIDE_SOURCES, commitLands, needsBuildOutside } from "./flow-task.outside.js";
+import { OUTSIDE_SOURCES, commitLands, needsBuildOutside, outsideList, outsideRecord } from "./flow-task.outside.js"; // prettier-ignore
+import { allReposSteps } from "./outside-landing.repos.js";
 
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
 /** @typedef {import("../../../lib/types.js").Task} Task */
@@ -17,10 +18,10 @@ import { OUTSIDE_SOURCES, commitLands, needsBuildOutside } from "./flow-task.out
 /** @typedef {{ status: number | null, out: string }} GitResult */
 /** One git call in `repo`: exit status and stdout. @typedef {(repo: string, args: string[]) => GitResult} Git */
 /** @typedef {(repo: string, args: string[]) => Promise<GitResult>} AsyncGit */
-/** @typedef {{ repo: string, args: string[] }} GitCall */
+/** One call in `repo`: git, or gh when `gh` is set (#198). @typedef {{ repo: string, args: string[], gh?: boolean }} GitCall */
 /** @template T @typedef {Generator<GitCall, T, GitResult>} GitSteps */
 /** @typedef {(issue: string, state: FlowState) => Promise<ReturnType<OutsideCheck>>} AsyncOutsideCheck */
-/** @typedef {{ repos: () => string[], formOf?: (repo: string) => RefForm, fetched?: Map<string, boolean> }} EvidenceDeps */
+/** @typedef {{ repos: () => string[], formOf?: (repo: string) => RefForm, codeOf?: (repo: string) => string | null, fetched?: Map<string, boolean> }} EvidenceDeps */
 /** @typedef {"hash" | "words"} RefForm */
 
 /** The most one git call may take (a fetch over the network included). */
@@ -49,6 +50,21 @@ export const realGitAsync = (repo, args) =>
     });
   });
 
+/** One gh call in `repo` (#198), as realGit. @type {Git} */
+export const realGh = (repo, args) => {
+  const r = spawnSync("gh", args, { ...gitOptions(), cwd: repo });
+  return { status: r.error ? null : r.status, out: r.stdout ?? "" };
+};
+
+/** The same gh call, not blocking. @type {AsyncGit} */
+export const realGhAsync = (repo, args) =>
+  new Promise((resolve) => {
+    execFile("gh", args, { ...gitOptions(), cwd: repo }, (err, stdout) => {
+      const code = err ? Reflect.get(err, "code") : 0;
+      resolve({ status: typeof code === "number" ? code : null, out: stdout ?? "" });
+    });
+  });
+
 /** The project's code repositories: the workspace's repos, else the project folder itself (never a
  * workspace root with several repos). THROWS on a broken workspace manifest.
  * @param {string} projectDir @returns {string[]} */
@@ -59,22 +75,26 @@ export function landingRepos(projectDir) {
 
 /** The evidence reads are written once, as steps that yield each git call; `runSync` (an explicit
  * move, one issue) and `runAsync` (the sweep) answer them. A git call that throws reads as failed.
- * @template T @param {GitSteps<T>} steps @param {Git} git @returns {T} */
-export function runSync(steps, git) {
+ * A step with `gh` set goes to `gh`.
+ * @template T @param {GitSteps<T>} steps @param {Git} git @param {Git} [gh] @returns {T} */
+export function runSync(steps, git, gh = realGh) {
   let r = steps.next();
   while (!r.done) {
     const { repo, args } = r.value;
-    r = steps.next(callSafe(() => git(repo, args)));
+    const tool = r.value.gh ? gh : git;
+    r = steps.next(callSafe(() => tool(repo, args)));
   }
   return r.value;
 }
 
-/** @template T @param {GitSteps<T>} steps @param {AsyncGit} git @returns {Promise<T>} */
-export async function runAsync(steps, git) {
+/** @template T @param {GitSteps<T>} steps @param {AsyncGit} git @param {AsyncGit} [gh]
+ * @returns {Promise<T>} */
+export async function runAsync(steps, git, gh = realGhAsync) {
   let r = steps.next();
   while (!r.done) {
     const { repo, args } = r.value;
-    r = steps.next(await git(repo, args).catch(() => ({ status: null, out: "" })));
+    const tool = r.value.gh ? gh : git;
+    r = steps.next(await tool(repo, args).catch(() => ({ status: null, out: "" })));
   }
   return r.value;
 }
@@ -92,6 +112,12 @@ function callSafe(fn) {
  * `.issuekit.json`, the workspace manifest or the origin remote, read as a step). THROWS on broken
  * settings. @param {string} repo @returns {GitSteps<RefForm>} */
 function* formSteps(repo) {
+  return (yield* contextSteps(repo)).form;
+}
+
+/** The issue form and the GitHub code repo of `repo` (null when unknown), as steps. THROWS on
+ * broken settings. @param {string} repo @returns {GitSteps<{ form: RefForm, code: string | null }>} */
+function* contextSteps(repo) {
   /** The origin slug of each folder the context asked for (null until read). @type {Map<string, string | null>} */
   const slugs = new Map();
   const context = () =>
@@ -104,7 +130,8 @@ function* formSteps(repo) {
     const r = yield { repo: d, args: ["remote", "get-url", "origin"] };
     slugs.set(d, r.status === 0 ? githubSlug(r.out) : null);
   }
-  return issueRefForm(context());
+  const ctx = context();
+  return { form: issueRefForm(ctx), code: ctx.codeRepo };
 }
 
 /** The form reader of `git` (synchronous). @param {Git} git @returns {(repo: string) => RefForm} */
@@ -173,6 +200,18 @@ function* repoLandings(deps, repo, issue, landAfter) {
   return all;
 }
 
+/** The per-repo reads of the 2+-repo check (outside-landing.repos.js).
+ * @param {EvidenceDeps} deps @param {string} issue @param {string | undefined} landAfter
+ * @returns {import("./outside-landing.repos.js").RepoReads} */
+const repoReads = (deps, issue, landAfter) => ({
+  landings: (repo) => repoLandings(deps, repo, issue, landAfter),
+  codeOf: function* (repo) {
+    if (!deps.codeOf) return yield* contextSteps(repo);
+    const form = deps.formOf ? deps.formOf(repo) : yield* formSteps(repo);
+    return { form, code: deps.codeOf(repo) };
+  },
+});
+
 /** The evidence of one issue over the project's repositories, as steps: the newest landing
  * passes; none, or a failed read, is not ready.
  * @param {EvidenceDeps} deps @param {string} issue @param {FlowState} state
@@ -187,6 +226,10 @@ function* checkSteps(deps, issue, state) {
     repos = deps.repos();
   } catch (e) {
     return { ready: false, missing: `the project's repositories could not be read: ${String(e)}` }; // prettier-ignore
+  }
+  if (repos.length > 1) {
+    const c = yield* allReposSteps(repoReads(deps, issue, state.landAfter), repos, issue, state.landAfter); // prettier-ignore
+    return c.ready ? { ready: true, outside: outsideRecord(c.outside) } : c;
   }
   for (const repo of repos) {
     let found;
@@ -205,12 +248,13 @@ function* checkSteps(deps, issue, state) {
   return { ready: false, missing: `no commit of #${issue} on main${since}${why}` };
 }
 
-/** @typedef {{ projectDir: string, formOf?: (repo: string) => RefForm, repos?: () => string[], fetched?: Map<string, boolean> }} CheckOpts */
+/** @typedef {{ projectDir: string, formOf?: (repo: string) => RefForm, codeOf?: (repo: string) => string | null, repos?: () => string[], fetched?: Map<string, boolean> }} CheckOpts */
 
 /** @param {CheckOpts} opts @returns {EvidenceDeps} */
 const evidenceDeps = (opts) => ({
   repos: opts.repos ?? (() => landingRepos(opts.projectDir)),
   formOf: opts.formOf,
+  codeOf: opts.codeOf,
   fetched: opts.fetched,
 });
 
@@ -219,21 +263,22 @@ const evidenceDeps = (opts) => ({
  * project's repositories that cites `issue` in that repo's form, after the flow's `landAfter`.
  * The newest such commit passes; none, or a failed git read, is not ready (nothing moves; the next
  * sweep asks again). Synchronous: the explicit move of one issue. The sweep uses makeLandingCheckAsync.
- * @param {CheckOpts & { git?: Git }} opts @returns {OutsideCheck}
+ * With 2+ repos every repo taking part must have landed (outside-landing.repos.js; gh is read).
+ * @param {CheckOpts & { git?: Git, gh?: Git }} opts @returns {OutsideCheck}
  */
 export function makeLandingCheck(opts) {
   const git = opts.git ?? realGit;
   const deps = evidenceDeps(opts);
-  return (issue, state) => runSync(checkSteps(deps, String(issue), state), git);
+  return (issue, state) => runSync(checkSteps(deps, String(issue), state), git, opts.gh);
 }
 
 /** The same check, not blocking the server (the sweep). `fetched`: each repo's fetch result this
  * round, a failure included (one fetch per repo a round).
- * @param {CheckOpts & { git?: AsyncGit }} opts @returns {AsyncOutsideCheck} */
+ * @param {CheckOpts & { git?: AsyncGit, gh?: AsyncGit }} opts @returns {AsyncOutsideCheck} */
 export function makeLandingCheckAsync(opts) {
   const git = opts.git ?? realGitAsync;
   const deps = evidenceDeps(opts);
-  return (issue, state) => runAsync(checkSteps(deps, String(issue), state), git);
+  return (issue, state) => runAsync(checkSteps(deps, String(issue), state), git, opts.gh);
 }
 
 /** @typedef {import("./tasks-store.outside-land.js").OutsideLand} OutsideLand */
@@ -266,7 +311,9 @@ export async function sweepLandings(deps) {
     if (needsBuildOutside(flow.at) && !deps.buildOutside()) continue;
     const c = await deps.check(flow.issue, flow);
     if (!c.ready) continue;
-    const res = deps.landOutside({ issue: flow.issue, taskId: t.id, from: flow.at, landAfter: flow.landAfter, ...c.outside }); // prettier-ignore
+    // The first repo's commit names the move; `outside` carries every repo's (#198).
+    const first = /** @type {OutsideLanding} */ (outsideList({ outside: c.outside })[0]);
+    const res = deps.landOutside({ issue: flow.issue, taskId: t.id, from: flow.at, landAfter: flow.landAfter, ...first, outside: c.outside }); // prettier-ignore
     if ("skipped" in res) {
       log(`#${flow.issue} not moved: ${res.skipped}`);
       continue;

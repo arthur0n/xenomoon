@@ -7,7 +7,7 @@ import { z } from "zod";
 import { syncHoldFile } from "../../lib/repo-sync.js";
 import { landingPoint, stopRoute } from "../../lib/stop-points.js";
 import { readWaysOfWorking } from "../../lib/ways-of-working.js";
-import { ownerBoardDir } from "../../lib/workspace.js";
+import { loadWorkspace, ownerBoardDir } from "../../lib/workspace.js";
 import { PROJECT_DIR } from "../core/config.js";
 import { SELF_RETRY, SELF_TRIES, blockedKey, faultLine, nextTries, sameRefusal } from "../features/tasks/flow-blocked.js"; // prettier-ignore
 import { DISPLAY_NAMES, canonicalIssue, fromLegacyTitle } from "../features/tasks/flow-machine.js";
@@ -50,7 +50,9 @@ import { keepReview, moveTo, ownerStop, reviewOfRun } from "./publish-tool.stopp
  *   publishDeps?: import("../features/tasks/publish-check.js").PublishDeps,
  *   writeBlocked?: typeof writeBlocked, writeReview?: typeof writeReview, now?: () => string,
  *   progress?: (send: Send) => import("./publish-progress.js").Progress,
- *   readFacts?: (issue: string, projectDir: string) => import("../features/tasks/publish-check.js").PublishFacts }} PublishDeps */
+ *   readFacts?: (issue: string, projectDir: string) => import("../features/tasks/publish-check.js").PublishFacts,
+ *   workspace?: (dir: string) => { repos: unknown[] } | null }} PublishDeps */
+// `workspace` (#198): the project's workspace manifest (default `loadWorkspace`): 2+ repos, no tree → per repo.
 
 export const PUBLISH_DESCRIPTION =
   "Publish an issue: runs every publish step in order by code (push, pull request, Codex review " +
@@ -137,6 +139,7 @@ function withDefaults(send, deps, key) {
       deps.readFacts ??
       ((/** @type {string} */ issue, /** @type {string} */ dir) => gatherPublishFacts(issue, dir, deps.publishDeps)), // prettier-ignore
     progress: deps.progress ?? ((/** @type {Send} */ s) => makeProgress({ send: s })),
+    workspace: deps.workspace,
     now,
     send,
   };
@@ -319,6 +322,23 @@ function holdFirst(d, p) {
 /** The parts that run without the issue's tree: they read the main checkout only. */
 const NO_TREE_PARTS = new Set(["deploy-check", "cleanup"]);
 
+/** The no-tree parts the way and How far allow, each run only outside the pause and the hold.
+ * @param {Deps} d @param {WaysOfWorking | null} ways @param {HowFar} howFar @returns {ChainPart[]} */
+function bareParts(d, ways, howFar) {
+  const names = chainFor(ways, howFar).filter((n) => NO_TREE_PARTS.has(n));
+  return names.flatMap((n) => (d.parts[n] ? [holdFirst(d, staged(d.parts[n]))] : []));
+}
+
+/** True at a workspace of 2+ repos (#198); a manifest that cannot be read is not one here (the
+ * locator already said why). @param {Deps} d */
+function manyRepos(d) {
+  try {
+    return ((d.workspace ?? loadWorkspace)(d.projectDir)?.repos.length ?? 0) > 1;
+  } catch {
+    return false;
+  }
+}
+
 /** What a run without the tree needs: the facts, the branch, and a merged pull request (an open
  * one means the tree-needing parts, review and merge, did not all run: nothing to finish here).
  * @param {Deps} d @param {string} issue @param {WaysOfWorking | null} ways
@@ -347,12 +367,13 @@ function noTreeFacts(d, issue, ways) {
  * @returns {Promise<string>} */
 async function withoutTree(d, issue, tree, { ways, howFar, retry, state, again, progress }) {
   const refuse = (/** @type {string} */ more) => `publish refused: the work of #${issue} cannot be found: ${tree.error}${more}. ${NOTHING_RUN}`; // prettier-ignore
+  // #198: at 2+ repos the repos with no tree any more run their no-tree parts (publish-tool.repos.js).
+  if (!tree.main && manyRepos(d)) return publishRepos([], { issue, state, again, howFar, progress }, d, kitOf(retry), tree.error); // prettier-ignore
   if (!tree.main) return refuse("");
   const got = noTreeFacts(d, issue, ways);
   if ("no" in got) return refuse(got.no);
   const { f, branch } = got;
-  const names = chainFor(ways, howFar).filter((n) => NO_TREE_PARTS.has(n));
-  const parts = names.flatMap((n) => (d.parts[n] ? [holdFirst(d, staged(d.parts[n]))] : []));
+  const parts = bareParts(d, ways, howFar);
   const ctx = { issue, projectDir: d.projectDir, mainDir: tree.main, worktree: tree.main, branch, pr: f.pr?.number, mainPr: f.promotion?.number, treeHead: f.mainCommit ?? undefined, ways, howFar, progress }; // prettier-ignore
   const head = [f.pr?.headRefOid, f.mainCommit].find(Boolean) ?? "unknown";
   const same = unchanged(state, head, again);
@@ -414,7 +435,7 @@ export async function publish(input, d, progress) {
   };
   if ("error" in trees) return withoutTree(d, issue, trees, { ways, howFar, retry, state, again, progress }); // prettier-ignore
   const o = { issue, state, again, howFar, progress };
-  if (!one) return publishRepos(trees, o, d, { unchanged, partsOf, retry, runTree, settle });
+  if (!one) return publishRepos(trees, o, d, kitOf(retry));
   const t = /** @type {import("../cli/issue-tree.js").RepoTree} */ (tree);
   const parts = partsOf(d, issue, ways, howFar);
   if (typeof parts === "string") return parts;
@@ -423,6 +444,9 @@ export async function publish(input, d, progress) {
   const out = settle(d, issue, t.head, r.end, r.exit, r.prior, r.note);
   return r.rejected ? `${out}\n${r.rejected}` : out;
 }
+
+/** What publish-tool.repos.js runs with (#198). @param {() => void} retry */
+const kitOf = (retry) => ({ unchanged, partsOf, retry, runTree, settle, bareParts, landed });
 
 /** The parts of the chain the way and How far allow, or the refusal when they allow none.
  * @param {Deps} d @param {string} issue @param {WaysOfWorking | null} ways @param {HowFar} howFar

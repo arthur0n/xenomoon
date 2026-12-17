@@ -7,9 +7,23 @@ import { dropsOf } from "./flow-machine.drops.js";
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
 /** @typedef {import("../../../lib/types.js").OutsideLanding} OutsideLanding */
 
+/** The stored commit(s) of an outside landing: one record, or one per repo when 2+ landed (#198).
+ * @typedef {OutsideLanding | OutsideLanding[]} OutsideRecord */
 /** Whether a landing found for `issue` lets the flow go to Proof now; `state` is the flow before the
- * move (its `landAfter`). A pass names the commit that landed.
- * @typedef {(issue: string, state: FlowState) => { ready: true, outside: OutsideLanding } | { ready: false, missing: string }} OutsideCheck */
+ * move (its `landAfter`). A pass names the commit(s) that landed.
+ * @typedef {(issue: string, state: FlowState) => { ready: true, outside: OutsideRecord } | { ready: false, missing: string }} OutsideCheck */
+
+/** The one reader of a stored `outside` (#198): every repo's commit; an old single record is a
+ * list of one, none an empty list. @param {{ outside?: OutsideRecord }} holder @returns {OutsideLanding[]} */
+export function outsideList(holder) {
+  const o = holder.outside;
+  if (!o) return [];
+  return Array.isArray(o) ? o : [o];
+}
+
+/** The stored shape of `list`: one commit as the single record (a one-repo project's shape stays as
+ * it was), 2+ as the list. @param {OutsideLanding[]} list @returns {OutsideRecord} */
+export const outsideRecord = (list) => (list.length === 1 ? /** @type {OutsideLanding} */ (list[0]) : list); // prettier-ignore
 /** The held client records of an outside flow (`kind/slug`) that are not at its landed ref.
  * @typedef {(state: FlowState) => string[]} MissingAtRef */
 
@@ -52,13 +66,14 @@ export const waitsForCommit = (issue) =>
  * pure) those two checks are not run.
  * @param {FlowState} current @param {string} to @param {string} issue
  * @param {{ buildOutside?: boolean, outsideCheck?: OutsideCheck, missingAtRef?: MissingAtRef }} opts
- * @returns {{ missing: string | null, landing?: "merged", outside?: OutsideLanding } | undefined} */
+ * @returns {{ missing: string | null, landing?: "merged", outside?: OutsideRecord } | undefined} */
 export function outsideGate(current, to, issue, opts) {
   if (opts.buildOutside && current.at === "build" && to === "waiting-owner")
     return { missing: waitsForCommit(issue) };
-  if (current.at === "proof" && to === DONE && current.outside && opts.missingAtRef) {
+  const landed = outsideList(current);
+  if (current.at === "proof" && to === DONE && landed.length && opts.missingAtRef) {
     const gone = opts.missingAtRef(current);
-    const at = `${current.outside.ref} (${current.outside.sha.slice(0, 12)})`;
+    const at = landed.map((o) => `${o.ref} (${o.sha.slice(0, 12)})${landed.length > 1 ? ` in ${o.repo}` : ""}`).join(", "); // prettier-ignore
     return {
       missing: gone.length
         ? `stored client record(s) held on the flow are not at the landed ref ${at}: ${gone.join(", ")}. Land them on main with the outside work, then close.`

@@ -62,9 +62,12 @@ test("one child: the parent run makes the child run's calls, git and gh repo vie
   assert.ok(parent.calls.includes(`${child}|gh repo view --json nameWithOwner -q .nameWithOwner`));
 });
 
-test("two children: the parent run stays at the parent, as before", () => {
+test("two children: the parent run reads each child in its own folder (#198)", () => {
   const root = workspace(["acme-api", "acme-web"]);
   const { calls } = check(root);
-  assert.ok(calls.includes(`${root}|gh repo view --json nameWithOwner -q .nameWithOwner`), calls.join("\n")); // prettier-ignore
-  assert.ok(calls.includes(`${root}|git branch --list fix/5`), calls.join("\n"));
+  for (const name of ["acme-api", "acme-web"]) {
+    const child = path.join(root, name);
+    assert.ok(calls.includes(`${child}|gh repo view --json nameWithOwner -q .nameWithOwner`), calls.join("\n")); // prettier-ignore
+    assert.ok(calls.includes(`${child}|git branch --list fix/5`), calls.join("\n"));
+  }
 });

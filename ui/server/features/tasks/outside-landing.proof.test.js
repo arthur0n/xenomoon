@@ -160,3 +160,23 @@ test("a round still waiting on git when the timer fires is not overlapped: that 
   assert.equal(reads, 2);
   loop.stop();
 });
+
+const SITE_SHA = "d".repeat(40);
+const TWO = [{ repo: "/r/alpha-app", ref: "main", sha: SHA }, { repo: "/r/alpha-site", ref: "main", sha: SITE_SHA }]; // prettier-ignore
+
+test("two repos (#198): the Proof turn names every repo's commit; the delivery key changes when either sha changes", () => {
+  const text = proofText(due({ outside: TWO }).flow);
+  for (const o of TWO) {
+    assert.ok(text.includes(`commit ${o.sha} on main in ${o.repo}`), o.repo);
+    assert.ok(text.includes(`git -C ${o.repo} worktree add --detach <folder> ${o.sha}`), o.repo);
+  }
+  const s = session();
+  const d = delivery([s]);
+  d.deliver([due({ outside: TWO })]);
+  const site = { ...TWO[1], sha: "e".repeat(40) };
+  d.deliver([due({ outside: [TWO[0], site] })]);
+  assert.equal(s.got.length, 2);
+  // Only the first repo's sha changes here: a key of the last sha alone would not deliver.
+  d.deliver([due({ outside: [{ ...TWO[0], sha: "f".repeat(40) }, site] })]);
+  assert.equal(s.got.length, 3);
+});

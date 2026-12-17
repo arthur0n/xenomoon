@@ -13,6 +13,8 @@ import { readWaysOfWorking } from "../../../lib/ways-of-working.js";
 import { STOP_IDS, landingPoint, routeStop, stopAllows, stopLandsOnMain } from "../../../lib/stop-points.js"; // prettier-ignore
 import { issueRefForm, renderIssueRef } from "../../../lib/github-context.js";
 import { deploysOnPush, projectWorkflows } from "../../../lib/deploy-workflows.js";
+import { loadWorkspace } from "../../../lib/workspace.js";
+import { emptyFacts, gatherRepos, reposLanding, reposReady } from "./publish-check.repos.js";
 
 /** @typedef {import("../../../lib/ways-of-working.js").WaysOfWorking} WaysOfWorking */
 /** @typedef {import("../../cli/issuekit-lib.js").VerbRepos} VerbRepos */
@@ -42,8 +44,10 @@ export const CHECK_DEADLINE_MS = 30_000;
  * @typedef {{ issue: string, errors: string[], howFar: HowFar, ways: WaysOfWorking | null,
  *   pr: CitingPr | null, promotion: { number: number, mergeCommit: string } | null,
  *   mainCommit: string | null, deployWorkflow: string, deployFound?: string[], run: IssueDeployVerdict | null,
- *   branchLeft: boolean, worktrees: string[], note?: string, form?: VerbRepos["form"] }} PublishFacts */
+ *   branchLeft: boolean, worktrees: string[], note?: string, form?: VerbRepos["form"],
+ *   repos?: import("./publish-check.repos.js").RepoFacts[] }} PublishFacts */
 // `form`: how the project cites an issue (#140); omitted = "hash" (`#N` / `(#N)`).
+// `repos` (#198): at a workspace of 2+ repos, one entry per child (publish-check.repos.js).
 
 /** `note`: on a pass, the deploy workflow the check found itself (#138).
  * @typedef {{ ready: true, note?: string } | { ready: false, missing: string }} Readiness */
@@ -157,14 +161,17 @@ function stopMissing(f, w, stop) {
  * commit on main cites the issue; undefined otherwise (a stop before the push or the merge reads
  * neither). @param {PublishFacts} f @returns {"merged" | undefined}
  */
-export const landingOf = (f) =>
-  (f.ways?.way === "push-to-main" ? f.mainCommit : f.pr?.merged) ? "merged" : undefined;
+export const landingOf = (f) => {
+  if (f.repos) return reposLanding(f.repos); // #198: every repo that takes part landed
+  return (f.ways?.way === "push-to-main" ? f.mainCommit : f.pr?.merged) ? "merged" : undefined;
+};
 
 /**
  * May the issue leave Publish for Waiting for the proof? Pure.
  * @param {PublishFacts} f @returns {Readiness}
  */
 export function publishReady(f) {
+  if (f.repos) return reposReady(f, publishReady); // #198: every repo that takes part
   const w = f.ways;
   const stop = w ? publishStop(f.howFar, w) : null;
   const missing = f.errors.length ? f.errors : stopMissing(f, w, stop);
@@ -197,8 +204,11 @@ export function publishVerdict(f) {
  * pull requests, commits and runs on `code`, the issue on `issues`, citations in `form`. Each gets
  * a Slice as its second argument (the default readers time every process they start with it).
  * `now`: the clock in ms. `run`: the process runner of the default readers (issuekit-lib `run`).
+ * `workspace`: the workspace manifest of the project folder (#198; default `loadWorkspace`); git
+ * gets the folder it runs in as its third argument.
  * @typedef {{ gh?: (args: string[], slice: Slice) => string,
- *   git?: (args: string[], slice: Slice) => string,
+ *   git?: (args: string[], slice: Slice, dir: string) => string,
+ *   workspace?: (dir: string) => { repos: { name: string, dir: string }[] } | null,
  *   ways?: (dir: string, slice: Slice) => WaysOfWorking | null,
  *   config?: (dir: string, slice: Slice) => { deployWorkflow?: string, deployJobs?: string[] } | null,
  *   workflows?: (dir: string, slice: Slice) => import("../../../lib/deploy-workflows.js").WorkflowFile[],
@@ -380,39 +390,51 @@ function gatherToStop(f, io, repos, ways) {
   } else if (stopAllows(stop, "pr", ways)) gatherPr(f, io, repos.code, ways, target, stop);
 }
 
+/** git in `dir` (read when it runs): the injected one with the folder, else the timed runner.
+ * @param {PublishDeps} deps @param {typeof run} exec @param {() => string} dir */
+const gitIn = (deps, exec, dir) => (/** @type {string[]} */ a, /** @type {Slice} */ s) =>
+  deps.git ? deps.git(a, s, dir()) : timed(exec, "git", dir())(a, s);
+
 /**
  * Read the facts publishReady needs for issue `issue` of the project at `projectDir`. The way of
  * working is read at `projectDir`; the repo, the deploy workflow and the local git leftovers in
  * its code folder (`codeFolder`: the only child of a one-child workspace parent, else the folder).
+ * At a workspace of 2+ repos (#198) each child is read so, in its own folder, with the parent's
+ * way of working when it has none (publish-check.repos.js); one deadline for all reads.
  * @param {string | number} issue @param {string} projectDir @param {PublishDeps} [deps]
  * @returns {PublishFacts}
  */
 export function gatherPublishFacts(issue, projectDir, deps = {}) {
   const n = String(issue).replace(/^#/, "");
   const { wrap } = budgetOf(deps.now ?? Date.now);
+  const f = emptyFacts(n);
+  const read = () => (deps.workspace ?? loadWorkspace)(projectDir);
+  const ws = attempt(f.errors, `the workspace of ${projectDir}`, read, null);
+  if (f.errors.length) return f;
+  if (!ws || ws.repos.length < 2) return gatherIn(n, projectDir, null, deps, wrap);
+  const exec = deps.run ?? run;
+  const one = (/** @type {string} */ dir) => gatherIn(n, dir, projectDir, deps, wrap);
+  const git = (/** @type {string} */ dir) => wrap(gitIn(deps, exec, () => dir));
+  return gatherRepos(n, ws.repos, { one, git, landed: landingOf });
+}
+
+/** One repo's facts read in `projectDir`; its way of working, when it has none, at `parentDir`.
+ * @param {string} n @param {string} projectDir @param {string | null} parentDir
+ * @param {PublishDeps} deps @param {ReturnType<typeof budgetOf>["wrap"]} wrap @returns {PublishFacts} */
+function gatherIn(n, projectDir, parentDir, deps, wrap) {
   const exec = deps.run ?? run;
   let codeDir = projectDir; // set by the repo read below, before any git runs
-  const localGit = (/** @type {string[]} */ a, /** @type {Slice} */ s) => timed(exec, "git", codeDir)(a, s); // prettier-ignore
-  const io = { gh: wrap(deps.gh ?? timed(exec, "gh")), git: wrap(deps.git ?? localGit) };
-  /** @type {PublishFacts} */
-  const f = {
-    issue: n,
-    errors: [],
-    howFar: "none",
-    ways: null,
-    pr: null,
-    promotion: null,
-    mainCommit: null,
-    deployWorkflow: "",
-    run: null,
-    branchLeft: false,
-    worktrees: [],
+  const io = {
+    gh: wrap(deps.gh ?? timed(exec, "gh")),
+    git: wrap(gitIn(deps, exec, () => codeDir)),
   };
+  const f = emptyFacts(n);
   const e = f.errors;
+  const readWays = wrap(deps.ways ?? readWaysOfWorking);
   const ways = attempt(
     e,
     "the way of working",
-    () => wrap(deps.ways ?? readWaysOfWorking)(projectDir),
+    () => readWays(projectDir) ?? (parentDir ? readWays(parentDir) : null),
     null,
   );
   const repos = attempt(

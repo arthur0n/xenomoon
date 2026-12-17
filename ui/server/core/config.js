@@ -15,6 +15,7 @@ import {
   writeProjectSettings,
 } from "../../lib/project-settings.js";
 import { readWaysOfWorking, sessionText } from "../../lib/ways-of-working.js";
+import { loadWorkspace } from "../../lib/workspace.js";
 import { resolveProjectDomain } from "./project-domain.js";
 import { projectDirFrom } from "./project-dir.js";
 
@@ -158,9 +159,21 @@ process.env.XENOMOON_ASSET_LIBRARY = ASSET_LIBRARY;
 export const MANIFEST_FILE = path.join(PROJECT_DIR, ".xenomoon", "manifest.json");
 process.env.XENOMOON_MANIFEST = MANIFEST_FILE;
 
-/** Whether PROJECT_DIR actually holds a project for the active domain —
- * drives the startup warning and the UI's empty-state banner. */
-export const PROJECT_FOUND = existsSync(path.join(PROJECT_DIR, ENGINE.projectFile));
+/** Whether `dir` is a workspace parent (#198): a valid `.xenomoon/workspace.json`.
+ * @param {string} dir */
+const isWorkspaceParent = (dir) => {
+  try {
+    return loadWorkspace(dir) !== null;
+  } catch {
+    return false;
+  }
+};
+
+/** Whether PROJECT_DIR actually holds a project for the active domain (its project file) or is a
+ * workspace parent whatever the domain (#198) — drives the startup warning, the UI's empty-state
+ * banner and the outside-landing sweep. */
+export const PROJECT_FOUND =
+  existsSync(path.join(PROJECT_DIR, ENGINE.projectFile)) || isWorkspaceParent(PROJECT_DIR);
 // env PORT → the install's saved port (.xenomoon.json, asked once at install) → 3117.
 export const PORT = Number(process.env.PORT ?? SAVED.port ?? 3117);
 

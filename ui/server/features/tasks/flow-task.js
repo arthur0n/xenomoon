@@ -29,6 +29,7 @@ import {
   listsMove,
   outsideDefaults,
   outsideGate,
+  outsideList,
   outsideStop,
   stampLandAfter,
   waitsForCommit,
@@ -499,7 +500,7 @@ function waitTargetRefusal(list, issue, on) {
     if (done) return `${head} #${on} is Done, so there is nothing to wait for. ${goOn}`;
     return `${head} #${on} is not an open flow issue on this board, so nothing would end the wait. Start the flow of #${on} first ({op:"flow", issue:${on}}), or go on with #${issue}.`;
   }
-  if (state.at === "waiting-proof" || (state.at === "proof" && state.outside))
+  if (state.at === "waiting-proof" || (state.at === "proof" && outsideList(state).length))
     return `${head} #${on} is at ${placeOf(state)}, its change is already out, so there is nothing to wait for. ${goOn}`;
   if (state.at === WAITING_ISSUE)
     return `${head} #${on} itself waits for ${state.waitsFor ? `#${state.waitsFor}` : "an issue"}, and a wait on a waiting issue is not allowed (no chain, no circle). Go on with #${issue} until #${on} goes on, then send the wait again.`;
@@ -532,7 +533,7 @@ export function waitIssueRefusal(list, issue, op) {
  * @param {Task[]} list @param {FlowState} landed
  * @returns {{ list: Task[], lines: string[] }} `lines`: "#B goes on at <step>." per released issue */
 export function releaseWaiting(list, landed) {
-  const outside = landed.at === "proof" && !!landed.outside;
+  const outside = landed.at === "proof" && outsideList(landed).length > 0;
   if (landed.at !== "waiting-proof" && landed.at !== DONE && !outside) return { list, lines: [] };
   return releaseWaitersOf(list, landed.issue);
 }

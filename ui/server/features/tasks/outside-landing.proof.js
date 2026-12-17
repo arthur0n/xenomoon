@@ -2,6 +2,7 @@
 // Proof with `outside` set) gets one turn naming the repo, ref and sha, sent to an idle session (with
 // no session at all, one is started); never while busy; sent again 30 minutes later at the earliest.
 import { isOpenFlow } from "../../../lib/flow-key.js";
+import { outsideList } from "./flow-task.outside.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
@@ -12,12 +13,22 @@ import { isOpenFlow } from "../../../lib/flow-key.js";
 /** How long a sent Proof turn waits before it is sent again (the flow still at Proof). */
 export const PROOF_RETRY_MS = 30 * 60_000;
 
-/** The Proof turn's text for a flow at Proof with `outside` set. @param {FlowState} flow */
+/** The delivery key of a due Proof: the task and every landed sha (#198). @param {Task} t */
+const proofKey = (t) =>
+  `${t.id}:${outsideList(t.flow ?? {})
+    .map((o) => o.sha)
+    .join(",")}`;
+
+/** The Proof turn's text for a flow at Proof with `outside` set: every repo's commit (#198).
+ * @param {FlowState} flow */
 export function proofText(flow) {
-  const o = /** @type {import("../../../lib/types.js").OutsideLanding} */ (flow.outside);
+  const all = outsideList(flow);
+  const one = all.length === 1;
+  const commits = all.map((o) => `commit ${o.sha} on ${o.ref} in ${o.repo}`).join("; ");
+  const trees = all.map((o) => `\`git -C ${o.repo} worktree add --detach <folder> ${o.sha}\``).join(", "); // prettier-ignore
   return [
-    `[Proof] #${flow.issue} was built outside the hub and landed: commit ${o.sha} on ${o.ref} in ${o.repo}. It is at Proof on the board.`,
-    `Run Proof for #${flow.issue} now, on exactly that commit: make a detached worktree at it (\`git -C ${o.repo} worktree add --detach <folder> ${o.sha}\`), check the work there against the issue's contract, then remove the worktree.`,
+    `[Proof] #${flow.issue} was built outside the hub and landed: ${commits}. It is at Proof on the board.`,
+    `Run Proof for #${flow.issue} now, on exactly ${one ? "that commit" : "those commits"}: make a detached worktree at ${one ? "it" : "each"} (${trees}), check the work there against the issue's contract, then remove the ${one ? "worktree" : "worktrees"}.`,
     `Works: write the result, close the GitHub issue and move #${flow.issue} to Done, with no question to the owner; say it in the report. Does not work, or only part of it: move it to Proof failed with what is missing.`,
   ].join("\n");
 }
@@ -47,15 +58,15 @@ export function makeProofDelivery(deps) {
   const sent = new Map();
   /** @param {Task[]} list */
   return function deliver(list) {
-    const due = list.filter((t) => isOpenFlow(t) && t.flow?.at === "proof" && t.flow.outside);
-    const keys = new Set(due.map((t) => `${t.id}:${t.flow?.outside?.sha}`));
+    const due = list.filter((t) => isOpenFlow(t) && t.flow?.at === "proof" && outsideList(t.flow).length); // prettier-ignore
+    const keys = new Set(due.map(proofKey));
     for (const k of sent.keys()) if (!keys.has(k)) sent.delete(k);
     if (!due.length || deps.paused()) return;
     /** @type {Set<ProofTarget>} */
     const used = new Set();
     for (const t of due) {
       const flow = /** @type {FlowState} */ (t.flow);
-      const key = `${t.id}:${flow.outside?.sha}`;
+      const key = proofKey(t);
       const last = sent.get(key);
       if (last !== undefined && deps.now() - last < PROOF_RETRY_MS) continue;
       const live = deps.sessions().filter((s) => !s.done && !s.inbox.closed);
@@ -65,7 +76,7 @@ export function makeProofDelivery(deps) {
       target.inbox.push(userTurn(proofText(flow)));
       used.add(target);
       sent.set(key, deps.now());
-      log(`#${flow.issue}: Proof turn sent (${flow.outside?.sha.slice(0, 12)})`);
+      log(`#${flow.issue}: Proof turn sent (${outsideList(flow).map((o) => o.sha.slice(0, 12)).join(", ")})`); // prettier-ignore
     }
   };
 }

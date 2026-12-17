@@ -78,7 +78,7 @@ export function buildPlace(ways) {
  * `<prefix>/<num>-`), the prefix from the `.issuekit.json` found from `dir`.
  * @param {string | number} num @param {string} dir @returns {string} */
 export const issueBranchStart = (num, dir) =>
-  issueBranchName(num, "", { prefix: findConfig(dir)?.cfg.branchPrefix });
+  issueBranchName(num, "", findConfig(dir)?.cfg.branchPrefix ?? "fix");
 
 /** Run git in the main checkout; a failure throws with git's own words.
  * @param {GitRun} git_ @param {string[]} args @returns {string} */
@@ -127,7 +127,7 @@ function refuseExisting(git_, name, num) {
 function issueName(num, flags) {
   const issues = verbRepos(flags, process.cwd(), "worktree").issues;
   const issue = ghNode(["issue", "view", String(num), "-R", issues, "--json", "title"]);
-  return issueBranchName(num, issue.title ?? "", flags);
+  return issueBranchName(num, issue.title ?? "");
 }
 
 /** Behaviour 1: a new issue branch at the pinned origin/<base> sha in the sibling worktree.
@@ -150,12 +150,11 @@ function newWorktree(num, flags, main, base) {
 
 /** A branch only this clone has (origin has none), with no upstream, must be named for the issue
  * (`branchIsForIssue`), so Publish may later set its upstream (#177); else throw with the rename.
- * @param {GitRun} git_ @param {string | number} num @param {string} branch @param {Flags} flags */
-function refuseUnnamed(git_, num, branch, flags) {
+ * @param {GitRun} git_ @param {string | number} num @param {string} branch */
+function refuseUnnamed(git_, num, branch) {
   if (branchIsForIssue(branch, num)) return;
-  const up = git_(["for-each-ref", "--format=%(upstream)", `refs/heads/${branch}`]);
-  if (up.status === 0 && up.out.trim()) return;
-  const name = issueBranchName(num, (branch.split("/").at(-1) ?? "").replace(/^\d+-/, ""), flags);
+  if (upstreamOf(git_, branch).short) return;
+  const name = issueBranchName(num, (branch.split("/").at(-1) ?? "").replace(/^\d+-/, ""));
   throw new Error(`worktree: ${branch} exists only here, has no upstream and is not named for issue ${num} (<prefix>/${num}-…), so Publish could not push it; nothing made. Rename it first: git branch -m ${shq(branch)} ${shq(name)}`); // prettier-ignore
 }
 
@@ -169,9 +168,41 @@ function originLacks(git_, name) {
   }
 }
 
+/** The upstream of local branch `branch`: its short name (`origin/develop`) and the branch it
+ * names on that remote (`develop`, from `%(upstream:remoteref)`, git-for-each-ref(1)); both ""
+ * when it has none. @param {GitRun} git_ @param {string} branch */
+function upstreamOf(git_, branch) {
+  const r = git_(["for-each-ref", "--format=%(upstream:short)%00%(upstream:remoteref)", `refs/heads/${branch}`]); // prettier-ignore
+  const [short = "", ref = ""] = r.status === 0 ? r.out.trim().split("\0") : [];
+  return { short, ref: ref.replace(/^refs\/heads\//, "") };
+}
+
+/** The base branches: the way's main and develop, plus main, master and develop.
+ * @param {string} dir @returns {Set<string>} */
+function baseNames(dir) {
+  const ways = branchDoctrine(dir);
+  const bases = new Set(["main", "master", "develop"]);
+  for (const b of [ways?.dev, ways?.prod]) if (b) bases.add(b);
+  return bases;
+}
+
+/** An issue branch never follows a base (#197): when local `branch` is not itself a base and its
+ * upstream is a base on any remote, unset that upstream and check it is gone. A branch checked out
+ * in a worktree (the main checkout's own) is never touched. Returns the removed upstream, or "".
+ * @param {GitRun} git_ @param {string} branch @param {string} main @param {Set<string>} bases */
+function unlinkBase(git_, branch, main, bases) {
+  if (bases.has(branch)) return "";
+  const up = upstreamOf(git_, branch);
+  if (!up.ref || !bases.has(up.ref) || worktreeOfBranch(main, branch)) return "";
+  gitOrThrow(git_, ["branch", "--unset-upstream", branch]);
+  if (upstreamOf(git_, branch).short)
+    throw new Error(`worktree: ${branch} still follows the base branch ${up.short} after git branch --unset-upstream; nothing made`); // prettier-ignore
+  return up.short;
+}
+
 /** Behaviour 2: an existing branch in the sibling worktree, for git surgery.
- * @param {string | number} num @param {string} branch @param {string} main @param {Flags} flags */
-function existingWorktree(num, branch, main, flags) {
+ * @param {string | number} num @param {string} branch @param {string} main @param {string} dir */
+function existingWorktree(num, branch, main, dir) {
   const git_ = gitRunIn(main);
   const target = worktreePath(main, num);
   if (existsSync(target)) throw new Error(`worktree: ${target} already exists; nothing made`);
@@ -179,12 +210,15 @@ function existingWorktree(num, branch, main, flags) {
   const fetch = git_(["fetch", "origin", branch]);
   if (fetch.status !== 0 && !local)
     throw new Error(`worktree: nothing made — could not fetch origin/${branch} (${fetch.err.trim() || `exit ${fetch.status}`})`); // prettier-ignore
-  if (local && originLacks(git_, branch)) refuseUnnamed(git_, num, branch, flags);
+  const unlinked = local ? unlinkBase(git_, branch, main, baseNames(dir)) : "";
+  if (local && !unlinked && originLacks(git_, branch)) refuseUnnamed(git_, num, branch);
   const args = local
     ? ["worktree", "add", target, branch]
     : ["worktree", "add", "-b", branch, target, `origin/${branch}`];
   gitOrThrow(git_, args);
   plumbMark("worktree");
+  if (unlinked)
+    console.log(`upstream ✗ removed: ${branch} no longer follows the base branch ${unlinked} (an issue branch never follows a base)`); // prettier-ignore
   console.log(`worktree: ${target}`);
   console.log(`branch ✓ ${branch}  (${local ? "the local branch" : `from origin/${branch}`} @ ${gitOrThrow(git_, ["rev-parse", "--short", branch])})`); // prettier-ignore
 }
@@ -252,11 +286,11 @@ export function cmdWorktree(pos, flags) {
   maybeSwitchUser(flags, { cwd: dir });
   const num = pos[0] ?? "";
   if (!/^\d+$/.test(num))
-    throw new Error("worktree usage: worktree <issue#> [--branch <existing>] [--base B] [--prefix p]"); // prettier-ignore
+    throw new Error("worktree usage: worktree <issue#> [--branch <existing>] [--base B]"); // prettier-ignore
   const main = mainCheckout(dir);
   const branch = str(flags.branch);
   if (branch) {
-    existingWorktree(num, branch, main, flags);
+    existingWorktree(num, branch, main, dir);
     return;
   }
   const ways = branchDoctrine(dir);

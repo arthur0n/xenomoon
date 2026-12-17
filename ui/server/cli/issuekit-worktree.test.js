@@ -4,83 +4,12 @@
 // own issue number) and worktrees off (each test leaves the clone clean and on main).
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  realpathSync,
-  rmSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { issueBranchName } from "./issuekit-plumb.js";
 import { mainCheckout, worktreePath } from "./issuekit-worktree.js";
-
-const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "issuekit.js");
-
-/** @param {string} cwd @param {string[]} args @returns {string} */
-const git = (cwd, args) =>
-  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], {
-    cwd,
-    encoding: "utf8",
-  }).trim();
-
-/** @param {string} dir @param {string} file @param {string} msg */
-const commitFile = (dir, file, msg) => {
-  writeFileSync(path.join(dir, file), `${msg}\n`);
-  git(dir, ["add", file]);
-  git(dir, ["commit", "-q", "-m", msg]);
-};
-
-/** One bare origin + a pusher ("other") + the clone ("proj", the main checkout under test) with
- * a gh stub and a `.xenomoon/settings.json` (git-excluded, so it never reads as dirty).
- * @param {string} prefix */
-function makeRepo(prefix) {
-  const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), prefix)));
-  const origin = path.join(root, "origin.git");
-  const other = path.join(root, "other");
-  const clone = path.join(root, "proj");
-  const bin = path.join(root, "bin");
-  git(root, ["init", "-q", "--bare", "-b", "main", origin]);
-  git(root, ["clone", "-q", origin, other]);
-  git(other, ["checkout", "-q", "-b", "main"]);
-  commitFile(other, "a.txt", "one");
-  git(other, ["push", "-q", "origin", "main"]);
-  git(root, ["clone", "-q", origin, clone]);
-  mkdirSync(bin);
-  writeFileSync(path.join(bin, "gh"), `#!/bin/sh\necho '{"title":"Some title!"}'\n`);
-  chmodSync(path.join(bin, "gh"), 0o755);
-  mkdirSync(path.join(clone, ".xenomoon"));
-  writeFileSync(path.join(clone, ".git", "info", "exclude"), ".xenomoon\n", { flag: "a" });
-  /** @param {object | null} block */
-  const setWays = (block) => {
-    const file = path.join(clone, ".xenomoon", "settings.json");
-    if (block === null) {
-      if (existsSync(file)) unlinkSync(file);
-    } else writeFileSync(file, JSON.stringify({ waysOfWorking: block }));
-  };
-  /** @param {string} cwd @param {string[]} args */
-  const verb = (cwd, args) => {
-    const r = spawnSync("node", [CLI, "worktree", ...args, "--repo", "o/r"], {
-      cwd,
-      encoding: "utf8",
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
-    });
-    return { status: r.status, out: r.stdout, err: r.stderr };
-  };
-  const worktrees = () => git(clone, ["worktree", "list", "--porcelain"]).split("\n").filter((l) => l.startsWith("worktree ")); // prettier-ignore
-  /** Origin commits the clone does not have yet (its local main stays behind). @param {string} file @param {string} msg */
-  const originAdvances = (file, msg) => {
-    commitFile(other, file, msg);
-    git(other, ["push", "-q", "origin", "main"]);
-  };
-  return { root, origin, other, clone, setWays, verb, worktrees, originAdvances };
-}
+import { commitFile, git, makeRepo } from "./issuekit-worktree-test-support.js";
 
 describe("worktree: built in worktrees (pr-into-main)", () => {
   /** @type {ReturnType<typeof makeRepo>} */
@@ -482,13 +411,13 @@ describe("worktree: refusals and the pinned base", () => {
 });
 
 describe("worktree: the pure helpers", () => {
-  test("issueBranchName: <prefix>/<N>-<slug>, the --prefix flag honoured", () => {
+  test("issueBranchName: <prefix>/<N>-<slug>, the prefix from the project's setting", () => {
     const was = process.cwd();
     const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-wt-name-")));
     try {
       process.chdir(dir); // no .issuekit.json above: the default prefix is `fix`
-      assert.equal(issueBranchName(12, "Some title!", {}), "fix/12-some-title");
-      assert.equal(issueBranchName("7", "Some title!", { prefix: "feat" }), "feat/7-some-title");
+      assert.equal(issueBranchName(12, "Some title!"), "fix/12-some-title");
+      assert.equal(issueBranchName("7", "Some title!", "feat"), "feat/7-some-title");
     } finally {
       process.chdir(was);
       rmSync(dir, { recursive: true, force: true });

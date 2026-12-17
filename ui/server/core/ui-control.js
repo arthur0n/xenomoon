@@ -22,6 +22,7 @@ import {
 import { frameworkRepo, commandFactsAt } from "../../lib/framework-remote.js";
 import { ShellTooDeep, lexSegments } from "../../lib/shell-read.js";
 import { gitMutates } from "../../lib/consequential.read.js";
+import { trackBaseDeny } from "../../lib/consequential.track.js";
 import {
   readBranchModel,
   deployReaching,
@@ -389,10 +390,11 @@ function classifyFacts(facts, policy, agent, cmd) {
   /** @type {string[]} */ const questions = [];
   /** @type {string[]} */ const kinds = [];
   const isSubagent = agent !== "main";
-  const worktreeAdd = everyAgentDenials(facts, denials);
   // The way of working (`.xenomoon/settings.json` `waysOfWorking`), read once per classification:
-  // it draws the routine line for both push (lands on main?) and branch creation (sanctioned?).
+  // it draws the routine line for both push (lands on main?) and branch creation (sanctioned?),
+  // and names the bases no branch may track (#197).
   const doctrine = readBranchModel(PROJECT_DIR);
+  const worktreeAdd = everyAgentDenials(facts, denials, cmd, doctrine);
   let pushDenied = false;
 
   if (facts.push) {
@@ -466,13 +468,16 @@ function mergeVerdict({ facts, cmd, agent, isSubagent, policy }, denials, questi
 }
 
 /** The denials that hold for EVERY agent (main loop and sub-agents alike), each naming the
- * issuekit verb that does the job: a raw issue write, and a hand-typed `git worktree add`
- * (`issuekit worktree <N>` is the only way to make one). Split out to keep the classifier under
- * the complexity cap.
- * @param {CommandFacts} facts @param {string[]} denials @returns {boolean} true when it is a worktree add */
-function everyAgentDenials(facts, denials) {
+ * issuekit verb that does the job: a raw issue write, a hand-typed `git worktree add`
+ * (`issuekit worktree <N>` is the only way to make one) and a branch that would track a base
+ * (#197, `issuekit worktree <N>` again). Split out to keep the classifier under the complexity cap.
+ * @param {CommandFacts} facts @param {string[]} denials @param {string} cmd
+ * @param {ReturnType<typeof readBranchModel>} doctrine @returns {boolean} true when it is a worktree add */
+function everyAgentDenials(facts, denials, cmd, doctrine) {
   if (facts.rawIssueWrite) denials.push(rawIssueWriteDeny(facts.rawIssueWrite, ISSUEKIT));
   if (facts.worktreeAdd) denials.push(WORKTREE_ADD_DENY);
+  const track = trackBaseDeny(cmd, PROJECT_DIR, [doctrine?.prod ?? "", doctrine?.dev ?? ""]);
+  if (track) denials.push(track);
   return facts.worktreeAdd;
 }
 

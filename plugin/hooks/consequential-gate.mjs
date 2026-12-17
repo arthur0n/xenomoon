@@ -461,6 +461,24 @@ async function packageVerdict(root, cmd, where) {
   return { verdict: where.isSubagent ? "deny" : "ask", message: broken };
 }
 
+/** The refusal of a branch that would track a base (ui/lib/consequential.track.js `trackBaseDeny`,
+ * #197), or null. Loaded on its own by the recorded framework root, so a skewed copy loses only
+ * this rule (fail-OPEN, like mainCheckoutGate).
+ * @param {string} root @param {string} cmd @param {string} dir the session's folder
+ * @param {unknown} doctrine `readBranchModel`'s answer (its prod and dev are bases)
+ * @returns {Promise<string | null>} */
+async function trackDeny(root, cmd, dir, doctrine) {
+  try {
+    const t = await import(path.join(root, "ui", "lib", "consequential.track.js"));
+    const d = /** @type {{ prod?: unknown, dev?: unknown } | null} */ (doctrine);
+    const bases = [d?.prod, d?.dev].filter((b) => typeof b === "string");
+    const msg = typeof t.trackBaseDeny === "function" ? t.trackBaseDeny(cmd, dir, bases) : null;
+    return typeof msg === "string" && msg ? msg : null;
+  } catch {
+    return null; // check unreachable or threw: never block (header: fail-OPEN on its own errors)
+  }
+}
+
 let input = "";
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (c) => (input += c));
@@ -578,6 +596,15 @@ process.stdin.on("end", () => {
     } catch {
       /* no doctrine → everything gates; fail-closed */
     }
+    // A branch that would track a base (#197): DENY for every agent, the same check and message as
+    // the session gate (issuekit worktree <N> makes the issue branch with no such link).
+    const trackDenied = await trackDeny(
+      FRAMEWORK_DIR,
+      cmd,
+      String(cwd || projectDir),
+      doctrineOf(),
+    );
+    if (trackDenied) denials.push(trackDenied);
 
     if (facts.push) {
       // STATED BOUNDARY (Codex plan review, 2026-08-21): this surface cannot name the caller —

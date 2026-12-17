@@ -23,7 +23,7 @@ import {
   enterProjectIdentity,
 } from "./issuekit-lib.js";
 import { cmdNew, cmdPatch, cmdClose } from "./issuekit-issue.js";
-import { cmdBranch, cmdPr, cmdPromote } from "./issuekit-plumb.js";
+import { cmdBranch, cmdPr, cmdPromote, refusePrefix } from "./issuekit-plumb.js";
 import { cmdDeployCheck } from "./issuekit-plumb.deploy.js";
 import { cmdBranchContained, cmdCleanup } from "./issuekit-cleanup.js";
 import { cmdWorktree } from "./issuekit-worktree.js";
@@ -227,7 +227,7 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
       new … --held-by …). A body changed while the command ran is not written.
 
   BRANCH & PR — the convention lives in the tool; agents pass a number, never raw gh:
-  issuekit branch <#> [--prefix fix]     create the issue's work branch server-side from the
+  issuekit branch <#>                    create the issue's work branch server-side from the
                                          pull-request target of the way (develop or main)
   issuekit branch update <#>             the branch needs the base and has no PR yet: merge the
                                          base into issue N's branch LOCALLY, in its tree; same
@@ -253,7 +253,9 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
                                          an FYI; refuses when the path or the branch exists (use
                                          --branch). --branch <existing>: the same place on an
                                          existing branch, any way of working; refused for a
-                                         local-only branch not named for N (prints the rename). Not built in
+                                         local-only branch not named for N (prints the rename); a
+                                         branch that follows a base (main, master, develop) loses
+                                         that link first and says so. Not built in
                                          worktrees: prints the main checkout, refusing when it is
                                          dirty or behind (git pull --ff-only). Never stashes,
                                          resets, pulls or switches the main checkout.
@@ -418,6 +420,7 @@ async function main() {
     process.exit(2);
   }
   try {
+    refusePrefix(flags); // gone from every verb (#197)
     enterProjectIdentity(sub, flags); // the binding first: before any flag or verb (#140)
     if (SWITCHES_USER.has(sub)) maybeSwitchUser(flags);
     await command(pos, flags);

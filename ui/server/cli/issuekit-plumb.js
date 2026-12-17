@@ -65,12 +65,18 @@ export function promoteLane(flags, ways) {
   return { from, to };
 }
 
-/** The issue's work branch name, the one convention: `<prefix>/<N>-<slug of the title>`, prefix
- * `--prefix`, else `.issuekit.json` `branchPrefix`, else `fix`.
- * @param {string | number} num @param {string} title @param {Flags} flags @returns {string} */
-export function issueBranchName(num, title, flags) {
-  const prefix = str(flags.prefix) ?? cfgOf().branchPrefix ?? "fix";
-  return `${prefix}/${num}-${slugify(title)}`;
+/** The issue's work branch name, the one convention: `<prefix>/<N>-<slug of the title>`; the
+ * prefix only from the project's setting (`.issuekit.json` `branchPrefix`, given or read from
+ * the cwd), else `fix`. No flag sets it (#197).
+ * @param {string | number} num @param {string} title @param {string} [prefix] @returns {string} */
+export function issueBranchName(num, title, prefix) {
+  return `${prefix ?? cfgOf().branchPrefix ?? "fix"}/${num}-${slugify(title)}`;
+}
+
+/** `--prefix` is gone from every verb (#197): refuse it before anything runs. @param {Flags} flags */
+export function refusePrefix(flags) {
+  if (flags.prefix !== undefined)
+    throw new Error("--prefix is gone: an issue branch is <prefix>/<N>-<title words>, the prefix only from .issuekit.json branchPrefix; nothing done"); // prettier-ignore
 }
 
 // Is `branch` named for issue `issue` by that one convention? The rule lives in ui/lib (the package
@@ -89,7 +95,7 @@ export function cmdBranchNew(num, flags) {
   assertMayWriteRemote(`issuekit branch ${num}`);
   const { code: repo, issues } = verbRepos(flags);
   const issue = ghNode(["issue", "view", String(num), "-R", issues, "--json", "title"]);
-  const name = issueBranchName(num, issue.title ?? "", flags);
+  const name = issueBranchName(num, issue.title ?? "");
   const base = prTarget(flags, waysHere());
   const sha = gh(["api", `repos/${repo}/git/ref/heads/${base}`, "-q", ".object.sha"]).out;
   const r = gh(
@@ -143,7 +149,7 @@ export function cmdPrNew(num, flags) {
   const issue = ghNode(["issue", "view", String(num), "-R", issues, "--json", "title"]);
   const ways = waysHere();
   const base = prTarget(flags, ways);
-  const head = str(flags.head) ?? issueBranchName(num, issue.title ?? "", flags);
+  const head = str(flags.head) ?? issueBranchName(num, issue.title ?? "");
   // The contract (#151): opening the pull request is move "pr" ("pr-main" for the develop → main
   // pull request, prMove), refused below its point before the compare and the create. The body is
   // read the way a merge reads it (readContracts); no "How far" line is a FLAG, an unreadable body a STOP.

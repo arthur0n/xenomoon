@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync, existsSync, realpathSync } from "node:fs";
 import { join, dirname, sep } from "node:path";
 import { tmpdir } from "node:os";
-import { findWorkspace, repoFor, githubSlug, onlyChild, childFolderProblem } from "../../lib/workspace.js"; // prettier-ignore
+import { findWorkspace, repoFor, githubSlug, onlyChild, childFolderProblem, workspaceChild } from "../../lib/workspace.js"; // prettier-ignore
 import { worktreeChild } from "../../lib/linked-worktrees.js";
 import { resolveGithubContext, issueRefForm, issuesRepoDiffers } from "../../lib/github-context.js"; // prettier-ignore
 import { applyProjectGithubIdentity, assertIdentityCurrent, installedUser } from "../core/gh-token.js"; // prettier-ignore
@@ -185,13 +185,14 @@ export function findConfig(start = process.cwd()) {
  *   - cwd in a child, config at the parent / none → the child's repo from the manifest `remote`
  *     (GitHub), else `ignoreConfig` so gh resolves from the child's own origin;
  *   - cwd at the parent with a config there → THROW: nothing names a child, and guessing is the bug.
+ * "In a child" (cwd or the config's folder) includes a linked worktree of it (`workspaceChild`).
  * @param {string} cwd @param {{ dir: string } | null} c
  * @returns {{ repo: string | null, ignoreConfig: boolean }} */
 export function workspaceRepo(cwd, c) {
   const none = { repo: null, ignoreConfig: false };
   const ws = findWorkspace(cwd);
   if (!ws) return none;
-  const child = repoFor(ws, cwd);
+  const child = workspaceChild(ws, cwd); // a child folder or its linked worktree beside it (#198)
   if (!child) {
     if (!c) return none; // no pin to misapply — gh in cwd answers, or fails loudly
     throw new Error(
@@ -199,7 +200,7 @@ export function workspaceRepo(cwd, c) {
         `cd into one of [${ws.repos.map((r) => r.name).join(", ")}] or pass --repo owner/name.`,
     );
   }
-  if (c && repoFor(ws, c.dir) === child) return none;
+  if (c && workspaceChild(ws, c.dir) === child) return none;
   return { repo: githubSlug(child.remote), ignoreConfig: true };
 }
 

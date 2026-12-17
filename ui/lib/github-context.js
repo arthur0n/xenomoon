@@ -2,7 +2,7 @@
  * checkout and repo the code action targets, and which repo holds the issues. Node builtins and
  * ui/lib only (hooks import it); it runs no process itself: the `.issuekit.json` lookup and the
  * gh/git fallback are injected by the caller, so each keeps its own runner and timeout. */
-import { codeChild, findWorkspace, githubSlug, repoFor } from "./workspace.js";
+import { codeChild, findWorkspace, githubSlug, workspaceChild } from "./workspace.js";
 import { readGithubSettings, resolveProjectDir } from "./project-settings.js";
 import { realPathOr } from "./project-paths.js";
 import path from "node:path";
@@ -26,7 +26,7 @@ import path from "node:path";
  * @param {GithubContextDeps} deps @returns {string | null} */
 function childRepo(ws, childDir, remote, deps) {
   const c = deps.config(childDir);
-  const own = c && repoFor(ws, c.dir)?.dir === childDir;
+  const own = c && workspaceChild(ws, c.dir)?.dir === childDir;
   const named = own ? c.cfg?.repo : githubSlug(remote);
   return named ?? deps.remoteRepo?.(childDir) ?? null;
 }

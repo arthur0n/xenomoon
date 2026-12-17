@@ -12,6 +12,7 @@ import { branchDoctrine } from "./issuekit-push.js";
 import { checkoutState, gitRunIn } from "./issuekit-checkout.js";
 import { waysUseBranches } from "../../lib/ways-of-working.js";
 import { shq } from "../../lib/shell.js";
+import { findWorkspace, workspaceChild } from "../../lib/workspace.js";
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
 /** @typedef {ReturnType<typeof gitRunIn>} GitRun */
@@ -278,10 +279,22 @@ function mainCheckoutReady(num, flags, main, base, branches) {
   console.log(`build in the main checkout: ${main}`);
 }
 
+/** At the parent of a workspace of 2+ repos (in no child, nor a linked worktree of one): which
+ * repo is meant is not known, so refuse, naming the repos to run it in (#198).
+ * @param {string} dir the code folder */
+function refuseParent(dir) {
+  const ws = findWorkspace(dir);
+  // Only the parent itself: another repo that sits inside the workspace folder is run as before.
+  if (!ws || path.resolve(dir) !== path.resolve(ws.root) || workspaceChild(ws, dir)) return;
+  const repos = ws.repos.map((r) => `${r.name} (${r.dir})`).join(", ");
+  throw new Error(`worktree: ${dir} is the parent of a workspace of ${ws.repos.length} repos (${ws.file}), so which repo the issue is built in is not known; nothing made. Run it inside one of: ${repos}`); // prettier-ignore
+}
+
 /** At the parent of a one-child workspace: as run inside that child (`codeFolder`).
  * @param {string[]} pos @param {Flags} flags */
 export function cmdWorktree(pos, flags) {
   const dir = codeFolder(process.cwd());
+  refuseParent(dir);
   if (str(flags.repo)) verbRepos(flags, process.cwd(), "worktree"); // the --repo rule, before any git
   maybeSwitchUser(flags, { cwd: dir });
   const num = pos[0] ?? "";

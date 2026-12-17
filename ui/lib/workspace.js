@@ -15,6 +15,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { realPathOr } from "./project-paths.js";
+import { worktreeChild } from "./linked-worktrees.js";
 
 export const WORKSPACE_FILE = path.join(".xenomoon", "workspace.json");
 
@@ -186,11 +187,19 @@ export function childFolderProblem(ws, child) {
   return "";
 }
 
-/** The child repo whose code `p` works on: the child `p` is in, else (`p` at the parent) the
- * only child, else null. @param {Workspace} ws @param {string} p
+/** The child repo `p` belongs to: the child folder it is in (`repoFor`), else the child whose
+ * registered linked worktree holds it (`worktreeChild`: `issuekit worktree` makes one beside the
+ * child, #198), else null. Runs git only when `p` is in no child folder.
+ * @param {Workspace} ws @param {string} p @returns {(WorkspaceRepo & { dir: string }) | null} */
+export function workspaceChild(ws, p) {
+  return repoFor(ws, p) ?? worktreeChild(ws, p);
+}
+
+/** The child repo whose code `p` works on: the child `p` belongs to (`workspaceChild`), else
+ * (`p` at the parent) the only child, else null. @param {Workspace} ws @param {string} p
  * @returns {(WorkspaceRepo & { dir: string }) | null} */
 export function codeChild(ws, p) {
-  return repoFor(ws, p) ?? onlyChild(ws);
+  return workspaceChild(ws, p) ?? onlyChild(ws);
 }
 
 /** `owner/name` from a GitHub remote URL (ssh or https), or null for any other host.

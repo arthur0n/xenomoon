@@ -450,7 +450,10 @@ test("one-child workspace parent: the verb builds from the child, as run inside 
     asWorkspace(r, ["proj", "other"]);
     const two = r.verb(r.root, ["9"]);
     assert.notEqual(two.status, 0);
-    assert.match(two.err, /worktree: not in a git repository/);
+    assert.match(
+      two.err,
+      /worktree: .* is the parent of a workspace of 2 repos .*Run it inside one of: proj \(.*\), other \(.*\)/,
+    ); // two repos: the parent names them (#198)
   } finally {
     rmSync(r.root, { recursive: true, force: true });
   }

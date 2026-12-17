@@ -34,10 +34,18 @@ export function writeReview(issue, review) {
       if (review.asked) state.review.asked = true;
       // A develop → main review (#189) keeps its pull request's number; any other value is dropped.
       if (Number.isSafeInteger(review.mainPr) && Number(review.mainPr) > 0) state.review.mainPr = review.mainPr; // prettier-ignore
+      // The workspace child whose pull request it reviewed (#198); absent: the project's one repo.
+      if (typeof review.repo === "string" && review.repo) state.review.repo = review.repo;
     } else delete state.review;
     return { state };
   });
 }
+
+/** Is `review` (the kept one) the review of `head` in `repo` (#198)? Same head AND same repo; a
+ * review and a call without a repo are the same (the project's one repo).
+ * @param {ReviewRecord | undefined} review @param {string | undefined} repo @param {string | undefined} head
+ * @returns {boolean} */
+export const reviewIsOf = (review, repo, head) => !!review && review.head === head && review.repo === repo; // prettier-ignore
 
 /** Why a rejection of finding `id`, judged on the review of `head`, cannot land on `review` (the
  * issue's kept review), or null (#162). A judgement of an older review never lands on a newer one.

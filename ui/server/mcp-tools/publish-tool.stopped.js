@@ -16,6 +16,15 @@ export function keepReview(d, issue, review) {
   return "";
 }
 
+/** The review the run made (`ctx.review`), stamped with the workspace child it ran in (`ctx.child`,
+ * #198) so the kept review, its card and `sentToFix` name that repo; undefined when none.
+ * @param {ChainResult} res @returns {ReviewRecord | undefined} */
+export function reviewOfRun(res) {
+  const review = /** @type {ReviewRecord | undefined} */ (res.ctx.review);
+  const child = /** @type {string | undefined} */ (res.ctx.child);
+  return review && child ? { ...review, repo: child } : review;
+}
+
 /** One board move, broadcast. @param {Deps} d @param {string} issue @param {string} to */
 export function moveTo(d, issue, to) {
   const r = d.flow({ op: "flow", issue, to });
@@ -29,7 +38,7 @@ export function moveTo(d, issue, to) {
  * @param {Deps} d @param {string} issue @param {ChainResult} res @param {string} steps
  * @returns {string | null} */
 export function ownerStop(d, issue, res, steps) {
-  const review = /** @type {ReviewRecord | undefined} */ (res.ctx.review);
+  const review = reviewOfRun(res);
   if (!review?.mainPr || review.mainPr !== res.ctx.mainPr) return null;
   const lost = keepReview(d, issue, review);
   const r = moveTo(d, issue, "waiting-owner");

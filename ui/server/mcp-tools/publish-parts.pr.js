@@ -2,7 +2,11 @@
 // (the develop → main parts are in `.main.js`). Each calls the existing issuekit verb as a child
 // process and reads the real state for its "already done" check.
 import { decideMerge, formatReviewReceipt, newestReceiptOf } from "../../lib/merge-decision.js";
-import { findingsStanding, rejectionsClear } from "../features/tasks/tasks-store.review.js";
+import {
+  findingsStanding,
+  rejectionsClear,
+  reviewIsOf,
+} from "../features/tasks/tasks-store.review.js";
 import { reviewFindings } from "../features/tasks/tasks-store.wait.js";
 import { DEFAULT_DEVELOP } from "../../lib/ways-of-working.js";
 import { keptFindings, readSentToFix } from "./codex-tool.pr-recheck.js";
@@ -18,7 +22,7 @@ import { clip, issueNum, parseJson, part, refusalText, refused, refusedOrConflic
 /** @typedef {typeof import("./codex-tool.js").runPrReview} RunPrReview */
 /** @typedef {import("./codex-tool.pr-review.js").Send} Send */
 /** The review runner, its feed, and the reader of the flow task's `sentToFix` (#162).
- * @typedef {{ review: RunPrReview, send: Send, sentToFix?: (issue: string | number) => import("../../lib/types.js").SentToFix | undefined }} ReviewDeps */
+ * @typedef {{ review: RunPrReview, send: Send, sentToFix?: (issue: string | number, repo?: string) => import("../../lib/types.js").SentToFix | undefined }} ReviewDeps */
 
 /** Milliseconds the CI wait watches a pull request's checks before it stops (the run's limit). */
 export const CI_WAIT_MS = 20 * 60_000;
@@ -151,7 +155,7 @@ async function pinnedReview(x, d, ctx) {
     const left = head ? headReadMs(x, ctx) : undefined;
     if (left === 0) return timeUp();
     const at = { ...(head ? { head } : {}), ...(left !== undefined ? { headReadMs: () => headLeft(x, ctx) } : {}) }; // prettier-ignore
-    const sentToFix = (d.sentToFix ?? readSentToFix)(ctx.issue);
+    const sentToFix = (d.sentToFix ?? readSentToFix)(ctx.issue, ctx.child);
     const out = await d.review({ issue: ctx.issue, cwd: ctx.worktree, ...(ctx.pr ? { pr: ctx.pr } : {}), ...at, ...(sentToFix ? { sentToFix } : {}) }, d.send); // prettier-ignore
     if (out.moved === undefined || !head) return { out };
     if (out.moved === "") return timeUp();
@@ -197,7 +201,7 @@ export function reviewPart(x, d) {
     "review",
     async (ctx) => {
       const kept = ctx.review;
-      if (ctx.receipt?.verdict === "fix" && kept?.head === ctx.receipt.sha) {
+      if (ctx.receipt?.verdict === "fix" && kept && reviewIsOf(kept, ctx.child, ctx.receipt.sha)) {
         if (rejectionsClear(kept)) return postRejected(x, ctx, kept);
         return { repair: true, text: reviewFindings(kept), facts: { review: kept } };
       }

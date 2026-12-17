@@ -176,6 +176,7 @@
  * @property {ReviewFinding[]} [findings] - its `## [P0..P3]` blocks with ids (#162), read from `text` when the review is kept (tasks-store.review.js writeReview); absent when the text cannot be read and on a review kept before #162
  * @property {boolean} [asked] - the publish tool gave its FINDINGS answer for this review (#162): the next publish call on the same head routes by the judged findings
  * @property {number} [mainPr] - set on a review of the develop → main pull request (#189): its number; absent on a review of the issue's own pull request
+ * @property {string} [repo] - the workspace child whose pull request it reviewed (#198); absent: the project's one repo. It applies only to the same repo and head (tasks-store.review.js reviewIsOf)
  */
 /**
  * @typedef {object} ReviewFinding
@@ -206,6 +207,7 @@
  * @property {string} head - the head commit of the Publish review that sent the issue to Fix (ReviewRecord.head)
  * @property {string} findings - that review's complete findings text (ReviewRecord.text)
  * @property {ReviewFinding[]} [list] - that review's findings with their ids, rejections and owner answers (ReviewRecord.findings), when it had them; the re-check reads its ids from here, from `findings` only without it (codex-tool.pr-recheck.js recheckPin)
+ * @property {string} [repo] - that review's repo (ReviewRecord.repo, #198): only a review in the same repo is a re-check of it (codex-tool.pr-recheck.js sentToFixFor)
  */
 /**
  * @typedef {object} BlockedRecord
@@ -215,6 +217,7 @@
  * @property {string} part - the Publish chain part that refused
  * @property {string} at - ISO time of the refusal
  * @property {number} [tries] - the agent's own tries of a self-retry refusal (#177, flow-blocked.js SELF_RETRY); missing = 1
+ * @property {string} [repo] - the workspace child whose publish refused (#198, also in `key`); absent: the project's one repo
  */
 /**
  * One record a land wrote (#76): its `kind/slug` and the sha256 of the file bytes land wrote. The
@@ -311,7 +314,7 @@
  * @property {string} [repo] - preset question only: the repo it is about, `owner/name`
  * @property {number} [issue] - preset question or wait card only: the issue it is about
  * @property {string} [findings] - wait card of a Publish review only (#164): the counts line, then the review's complete text; never cut, never replaced by the owner's words (ui/server/features/tasks/tasks-store.wait.js withWaitCard)
- * @property {{ head: string, counts: ReviewRecord["counts"], mainPr?: number }} [reviewed] - beside `findings`: the head and counts the card shows, and for a develop → main review its pull request (#189); "Merge as it is" (or "Do not merge") answers these and nothing else (tasks-store.wait.js acceptOf)
+ * @property {{ head: string, counts: ReviewRecord["counts"], mainPr?: number, repo?: string }} [reviewed] - beside `findings`: the head and counts the card shows, for a develop → main review its pull request (#189), and the review's repo (#198); "Merge as it is" (or "Do not merge") answers these and nothing else (tasks-store.wait.js acceptOf)
  * @property {P0Shown} [rejectedP0] - wait card of a rejected P0 only (#162): the review head and the finding id it shows; the owner's answer lands on that finding only, and a card whose head or finding no longer matches is closed as stale with nothing saved (tasks-store.wait.p0.js p0Answer)
  * @property {true} [wait] - question only: the wait card of the issue's stay in Waiting for the owner; only the owner's answer from the page records it (ui/server/features/tasks/tasks-store.wait.js isWaitCard; the page's twin is card-rules.js isWaitCard)
  * @property {string} created - ISO timestamp

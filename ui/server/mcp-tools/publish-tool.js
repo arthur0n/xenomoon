@@ -20,10 +20,11 @@ import { writeReview } from "../features/tasks/tasks-store.review.js";
 import { applyTaskOp, readTasks } from "../features/tasks/tasks-store.js";
 import { makeParts } from "./publish-parts.js";
 import { makeProgress, staged } from "./publish-progress.js";
-import { locateIssueTree } from "../cli/issue-tree.js";
+import { locateIssueTrees, treesOf } from "../cli/issue-tree.js";
 import { readIssueHowFar } from "./publish-tool.ctx.js";
 import { findingsAnswer, findingsRoute, fixText, rejectedNote, waitForRejectedP0 } from "./publish-tool.findings.js"; // prettier-ignore
-import { keepReview, moveTo, ownerStop } from "./publish-tool.stopped.js";
+import { publishRepos } from "./publish-tool.repos.js";
+import { keepReview, moveTo, ownerStop, reviewOfRun } from "./publish-tool.stopped.js";
 
 /** @typedef {(obj: import("../../lib/types.js").OutMsg) => void} Send */
 /** @typedef {import("../../lib/types.js").Task} Task */
@@ -42,7 +43,8 @@ import { keepReview, moveTo, ownerStop } from "./publish-tool.stopped.js";
  * `readHold` gives the install's sync hold file that holds the project, or null.
  * @typedef {{ projectDir?: string, readPause?: typeof readPause, readBoard?: () => Task[],
  *   readHold?: (projectDir: string) => string | null,
- *   locate?: typeof locateIssueTree, readWays?: typeof readWaysOfWorking,
+ *   locate?: (issue: string, projectDir: string) => ReturnType<typeof locateIssueTrees> | import("../cli/issue-tree.js").RepoTree | import("../cli/issue-tree.js").NoTree,
+ *   readWays?: typeof readWaysOfWorking,
  *   readHowFar?: typeof readIssueHowFar, parts?: Partial<Record<string, ChainPart>>,
  *   flow?: (op: { op: "flow", issue: string, to: string }) => OpResult,
  *   publishDeps?: import("../features/tasks/publish-check.js").PublishDeps,
@@ -121,7 +123,7 @@ function withDefaults(send, deps, key) {
     readPause: deps.readPause ?? readPause,
     readHold: deps.readHold ?? readHold,
     readBoard: deps.readBoard ?? readTasks,
-    locate: deps.locate ?? locateIssueTree,
+    locate: deps.locate ?? locateIssueTrees,
     readWays: deps.readWays ?? readWaysOfWorking,
     readHowFar: deps.readHowFar ?? readIssueHowFar,
     parts: deps.parts ?? makeParts({ send }),
@@ -143,7 +145,7 @@ function withDefaults(send, deps, key) {
 
 /** Why nothing may run, or the issue's flow state and tree. Pure reads, nothing written.
  * @param {string | number | undefined} raw @param {Deps} d
- * @returns {string | { issue: string, state: FlowState, tree: ReturnType<typeof locateIssueTree> }} */
+ * @returns {string | { issue: string, state: FlowState, trees: ReturnType<typeof locateIssueTrees> }} */
 function preflight(raw, d) {
   const issue = canonicalIssue(raw);
   if (!issue) return `publish refused: issue must be an issue number, e.g. issue:84. ${NOTHING_RUN}`; // prettier-ignore
@@ -156,26 +158,29 @@ function preflight(raw, d) {
   if (!state) return `publish refused: #${issue} has no open flow task. ${NOTHING_RUN}`;
   if (state.at !== "publish")
     return `publish refused: #${issue} is at ${DISPLAY_NAMES[state.at] ?? state.at}, not at Publish. ${NOTHING_RUN}`; // prettier-ignore
-  return { issue, state, tree: d.locate(issue, d.projectDir) };
+  return { issue, state, trees: treesOf(d.locate(issue, d.projectDir)) };
 }
 
-/** "Nothing changed": the recorded refusal stands on this head and the owner did not say retry.
- * A self-retry refusal (SELF_RETRY, #177) never stands: the agent's next call runs it again.
- * @param {FlowState} state @param {string} head @param {boolean} retry @returns {string | null} */
-function unchanged(state, head, retry) {
+/** "Nothing changed": the recorded refusal stands on this head of `repo` (#198; absent: the
+ * project's one repo) and the owner did not say retry. A self-retry refusal (SELF_RETRY, #177)
+ * never stands: the agent's next call runs it again.
+ * @param {FlowState} state @param {string} head @param {boolean} retry @param {string} [repo]
+ * @returns {string | null} */
+export function unchanged(state, head, retry, repo) {
   const b = state.blocked;
-  if (!b || retry || RETRYABLE.has(b.code) || SELF_RETRY.has(b.code)) return null;
-  if (!sameRefusal(state, blockedKey({ head, code: b.code }))) return null;
+  if (!b || retry || b.repo !== repo || RETRYABLE.has(b.code) || SELF_RETRY.has(b.code)) return null; // prettier-ignore
+  if (!sameRefusal(state, blockedKey({ head, code: b.code, repo }))) return null;
   return `Nothing changed since the last refusal (${b.part}): ${b.text}\n${NOTHING_RUN} ${STOP_HERE}`; // prettier-ignore
 }
 
 /** Save the refusal on the flow task and broadcast the board; a self-retry refusal carries its
- * try number after `prior`, the record still standing (#177). @param {Deps} d @param {string} issue
- * @param {{ head: string, code: string, text: string, part: string }} r
+ * try number after `prior`, the record still standing (#177), when it is of the same repo (#198).
+ * @param {Deps} d @param {string} issue
+ * @param {{ head: string, code: string, text: string, part: string, repo?: string }} r
  * @param {BlockedRecord | undefined} prior @returns {{ lost: string, tries: number }} */
 function block(d, issue, r, prior) {
-  const tries = nextTries(prior, r.code);
-  const record = { key: blockedKey(r), code: r.code, text: r.text, part: r.part, at: d.now(), ...(SELF_RETRY.has(r.code) ? { tries } : {}) }; // prettier-ignore
+  const tries = nextTries(prior, r.code, r.repo);
+  const record = { key: blockedKey(r), code: r.code, text: r.text, part: r.part, at: d.now(), ...(SELF_RETRY.has(r.code) ? { tries } : {}), ...(r.repo ? { repo: r.repo } : {}) }; // prettier-ignore
   const w = d.writeBlocked(issue, record);
   if ("error" in w) return { lost: ` (the refusal could not be saved: ${w.error})`, tries };
   d.send({ type: "tasks", tasks: w.list });
@@ -188,11 +193,13 @@ function clearBlocked(d, issue) {
   if (!("error" in w)) d.send({ type: "tasks", tasks: w.list });
 }
 
-/** A push part that ran fine, or found the push already done, clears an old push record (#177), so a
- * later part's stop neither keeps it nor counts on from it. Gives the record still standing.
- * @param {Deps} d @param {string} issue @param {BlockedRecord | undefined} prior @param {ChainResult} res */
-function pushSettled(d, issue, prior, res) {
-  if (prior?.part !== "push") return prior;
+/** A push part that ran fine, or found the push already done, clears an old push record (#177) of
+ * its own repo (#198: another repo's refusal and tries stand), so a later part's stop neither keeps
+ * it nor counts on from it. Gives the record still standing.
+ * @param {Deps} d @param {string} issue @param {BlockedRecord | undefined} prior @param {ChainResult} res
+ * @param {string} [repo] */
+function pushSettled(d, issue, prior, res, repo) {
+  if (prior?.part !== "push" || prior.repo !== repo) return prior;
   if (!res.steps.some((s) => s.name === "push" && s.outcome !== "failed")) return prior;
   // Only the record this call saw: another call may have saved its own refusal meanwhile.
   const now = findOpenFlow(d.readBoard(), issue)?.flow?.blocked;
@@ -232,7 +239,7 @@ function judged(d, issue, review, steps) {
  * @param {Deps} d @param {string} issue @param {ChainResult} res
  * @param {import("../features/tasks/publish-chain.js").ChainFailure} f @param {string} steps @returns {string} */
 function backToFix(d, issue, res, f, steps) {
-  const review = f.part === "review" ? /** @type {ReviewRecord | undefined} */ (res.ctx.review) : undefined; // prettier-ignore
+  const review = f.part === "review" ? reviewOfRun(res) : undefined;
   const first = review ? judged(d, issue, review, steps) : { standing: null };
   if ("answer" in first) return first.answer;
   const standing = first.standing;
@@ -262,7 +269,8 @@ function stopped(d, issue, head, res, f, steps, prior) {
   if (f.code === "paused") return `${f.text}\nThe parts done stay done; after the owner's "continue", call publish again.\n${steps}`; // prettier-ignore
   if (f.code === "sync-hold") return held(f.text, steps);
   const code = f.code ?? "blocked";
-  const { lost, tries } = block(d, issue, { head, code, text: f.text, part: f.part }, prior);
+  const repo = /** @type {string | undefined} */ (res.ctx.child);
+  const { lost, tries } = block(d, issue, { head, code, text: f.text, part: f.part, ...(repo ? { repo } : {}) }, prior); // prettier-ignore
   if (SELF_RETRY.has(code) && tries < SELF_TRIES)
     return `BLOCKED at ${f.part} (try ${tries} of ${SELF_TRIES}): ${f.text}.${lost} Repair the cause it names, then call publish again; the owner's retry is not needed.\n${steps}`; // prettier-ignore
   if (SELF_RETRY.has(code))
@@ -273,8 +281,9 @@ function stopped(d, issue, head, res, f, steps, prior) {
 /** The chain's result on the board, and the answer. @param {Deps} d @param {string} issue
  * @param {string} head @param {ChainResult} res @param {string} exit
  * @param {BlockedRecord | undefined} prior the record still standing after the run
- * @param {string} [note] said after the exit (exitNote) @returns {string} */
-function settle(d, issue, head, res, exit, prior, note = "") {
+ * @param {string} [note] said after the exit (exitNote) @param {string} [repo] whose head (#198)
+ * @returns {string} */
+export function settle(d, issue, head, res, exit, prior, note = "", repo) {
   const steps = stepLines(res.steps).join("\n");
   // The hold first: under it nothing moves on the board and no blocked record is saved, also
   // when a part failed while the hold appeared.
@@ -286,7 +295,7 @@ function settle(d, issue, head, res, exit, prior, note = "") {
   if (after) return held(holdRefusal(after), steps);
   if (r.error) {
     const part = `move to ${DISPLAY_NAMES[exit] ?? exit}`;
-    const { lost } = block(d, issue, { head, code: "exit-refused", text: r.error, part }, prior);
+    const { lost } = block(d, issue, { head, code: "exit-refused", text: r.error, part, ...(repo ? { repo } : {}) }, prior); // prettier-ignore
     return `BLOCKED at ${part}: ${r.error}.${lost} ${STOP_HERE}\n${steps}`;
   }
   const where = DISPLAY_NAMES[exit] ?? exit;
@@ -361,7 +370,7 @@ async function withoutTree(d, issue, tree, { ways, howFar, retry, state, again, 
  * not published with NEXT_DEPLOY_TEXT, as without the verdict. No `deploy-landed` part: no verdict.
  * @param {Deps} d @param {ChainResult} res @param {WaysOfWorking | null} ways @param {HowFar} howFar
  * @returns {Promise<[ChainResult, string, string]>} */
-async function landed(d, res, ways, howFar) {
+export async function landed(d, res, ways, howFar) {
   const exit = exitOf(ways, howFar);
   const note = exitNote(ways, howFar);
   const p = d.parts["deploy-landed"];
@@ -387,9 +396,11 @@ function retire(d, issue, state, retry) {
 export async function publish(input, d, progress) {
   const pre = preflight(input.issue, d);
   if (typeof pre === "string") return pre;
-  const { issue, state, tree } = pre;
+  const { issue, state, trees } = pre;
   const again = input.retry === true;
-  const same = "error" in tree ? null : unchanged(state, tree.head, again);
+  const tree = "error" in trees ? trees : trees[0];
+  const one = "error" in trees || !trees.some((t) => t.repo);
+  const same = one && tree && !("error" in tree) ? unchanged(state, tree.head, again) : null;
   if (same) return same;
   let ways, howFar;
   try {
@@ -401,24 +412,48 @@ export async function publish(input, d, progress) {
   const retry = () => {
     retire(d, issue, state, again);
   };
-  if ("error" in tree) return withoutTree(d, issue, tree, { ways, howFar, retry, state, again, progress }); // prettier-ignore
-  const names = chainFor(ways, howFar);
-  const parts = names.flatMap((n) => (d.parts[n] ? [d.parts[n]] : []));
-  if (!parts.length)
-    return `publish refused: How far of #${issue} is "${String(howFar)}", which allows no publish step on this way of working. ${NOTHING_RUN}`; // prettier-ignore
+  if ("error" in trees) return withoutTree(d, issue, trees, { ways, howFar, retry, state, again, progress }); // prettier-ignore
+  const o = { issue, state, again, howFar, progress };
+  if (!one) return publishRepos(trees, o, d, { unchanged, partsOf, retry, runTree, settle });
+  const t = /** @type {import("../cli/issue-tree.js").RepoTree} */ (tree);
+  const parts = partsOf(d, issue, ways, howFar);
+  if (typeof parts === "string") return parts;
   retry();
-  const ctx = { issue, projectDir: d.projectDir, mainDir: tree.main, treeHead: tree.head, worktree: tree.worktree, branch: tree.branch, ways, howFar, review: state.review, progress }; // prettier-ignore
+  const r = await runTree(d, o, t, parts, ways, again ? undefined : state.blocked);
+  const out = settle(d, issue, t.head, r.end, r.exit, r.prior, r.note);
+  return r.rejected ? `${out}\n${r.rejected}` : out;
+}
+
+/** The parts of the chain the way and How far allow, or the refusal when they allow none.
+ * @param {Deps} d @param {string} issue @param {WaysOfWorking | null} ways @param {HowFar} howFar
+ * @returns {ChainPart[] | string} */
+function partsOf(d, issue, ways, howFar) {
+  const parts = chainFor(ways, howFar).flatMap((n) => (d.parts[n] ? [d.parts[n]] : []));
+  if (parts.length) return parts;
+  return `publish refused: How far of #${issue} is "${String(howFar)}", which allows no publish step on this way of working. ${NOTHING_RUN}`; // prettier-ignore
+}
+
+/** One tree's chain (#198: `tree.repo` names the workspace child, carried as `ctx.child`): the run,
+ * the kept review of its own repo ended on a pass, its own push record settled, its exit.
+ * @param {Deps} d @param {{ issue: string, state: FlowState, howFar: HowFar, progress?: Progress }} o
+ * @param {import("../cli/issue-tree.js").RepoTree} tree @param {ChainPart[]} parts
+ * @param {WaysOfWorking | null} ways @param {BlockedRecord | undefined} prior the record standing
+ * @returns {Promise<{ end: ChainResult, exit: string, note: string, prior: BlockedRecord | undefined, rejected: string }>} */
+async function runTree(d, o, tree, parts, ways, prior) {
+  const { issue, state, howFar, progress } = o;
+  const child = tree.repo ? { child: tree.repo } : {};
+  const ctx = { issue, projectDir: d.projectDir, mainDir: tree.main, treeHead: tree.head, worktree: tree.worktree, branch: tree.branch, ...child, ways, howFar, review: state.review, progress }; // prettier-ignore
   const res = await runChain(
     parts.map((p) => holdFirst(d, staged(p))),
     ctx,
   );
   // A pass (or the owner's acceptance, or every finding rejected) on the head ends the kept review (#164).
-  if (state.review && res.ctx.reviewed) keepReview(d, issue, null);
-  const prior = pushSettled(d, issue, again ? undefined : state.blocked, res);
+  const own = state.review?.repo === tree.repo;
+  if (state.review && own && res.ctx.reviewed) keepReview(d, issue, null);
+  const after = pushSettled(d, issue, prior, res, tree.repo);
   const [end, exit, note] = await landed(d, res, ways, howFar);
-  const out = settle(d, issue, tree.head, end, exit, prior, note);
-  const rejected = /** @type {{ verdict?: string } | undefined} */ (res.ctx.reviewed)?.verdict === "rejected" ? rejectedNote(state.review) : ""; // prettier-ignore
-  return rejected ? `${out}\n${rejected}` : out;
+  const rejected = own && /** @type {{ verdict?: string } | undefined} */ (res.ctx.reviewed)?.verdict === "rejected" ? rejectedNote(state.review) : ""; // prettier-ignore
+  return { end, exit, note, prior: after, rejected };
 }
 
 /** Build the publish tool (registered by ui-server.js). @param {Send} send @param {PublishDeps} [deps]

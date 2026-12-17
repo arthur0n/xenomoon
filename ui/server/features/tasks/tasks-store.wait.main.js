@@ -33,13 +33,30 @@ export const pickLabel = (pick) => (pick.decline ? "Do not merge" : "Merge as it
 export const mainTitle = (key, review) =>
   `#${key} is waiting for the owner: the review of the develop → main pull request #${review.mainPr} found serious problems. Merge it into main?`; // prettier-ignore
 
-/** Is `review` (the kept review, or a pick) what the card shows (its `reviewed`: head, counts and
- * the develop → main pull request)? A card without `reviewed` shows no review that may be accepted.
+/** Is `review` (the kept review, or a pick) what the card shows (its `reviewed`: head, counts, the
+ * develop → main pull request and the repo, #198)? A card without `reviewed` shows no review that
+ * may be accepted.
  * @param {Task} card
- * @param {{ head: string, counts: ReviewRecord["counts"], mainPr?: number } | undefined} review */
+ * @param {{ head: string, counts: ReviewRecord["counts"], mainPr?: number, repo?: string } | undefined} review */
 export const cardShows = (card, review) =>
   !!card.reviewed &&
   !!review &&
   card.reviewed.head === review.head &&
   sameCounts(card.reviewed.counts, review.counts) &&
-  card.reviewed.mainPr === review.mainPr;
+  card.reviewed.mainPr === review.mainPr &&
+  card.reviewed.repo === review.repo;
+
+/** What a card shows of `review` (its `reviewed`) and what a pick carries: the head, a copy of the
+ * counts, the develop → main pull request and the repo (#198), each only when set.
+ * @param {{ head: string, counts: ReviewRecord["counts"], mainPr?: number, repo?: string }} review
+ * @returns {NonNullable<Task["reviewed"]>} */
+export const reviewedOf = ({ head, counts, mainPr, repo }) => ({
+  head,
+  counts: { ...counts },
+  ...(mainPr ? { mainPr } : {}),
+  ...(repo ? { repo } : {}),
+});
+
+/** " in <repo>" for a review of a named repo (#198), "" for the project's one repo.
+ * @param {{ repo?: string }} review */
+export const inRepo = (review) => (review.repo ? ` in ${review.repo}` : "");

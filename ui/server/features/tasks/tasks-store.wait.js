@@ -16,7 +16,7 @@ import { dropsOf } from "./flow-machine.drops.js";
 import { findOpenFlow, flowIssueOf, isOpenFlow, landingOf, makeTask } from "./flow-task.js";
 import { MAX_OWN_WORDS } from "./tasks-store.setup.js";
 import { optionLabel } from "../../../lib/question-preset.js";
-import { ACCEPT_REVIEW, DECLINE_REVIEW, cardShows, mainOptions, mainTitle, pickLabel } from "./tasks-store.wait.main.js"; // prettier-ignore
+import { ACCEPT_REVIEW, DECLINE_REVIEW, cardShows, inRepo, mainOptions, mainTitle, pickLabel, reviewedOf } from "./tasks-store.wait.main.js"; // prettier-ignore
 import { packageCard, packageOptions, packagePick } from "./tasks-store.wait.package.js";
 import { isP0Card, nextP0, p0Answer, p0Card, p0Options, p0Shown, p0Told } from "./tasks-store.wait.p0.js"; // prettier-ignore
 
@@ -30,7 +30,7 @@ import { isP0Card, nextP0, p0Answer, p0Card, p0Options, p0Shown, p0Told } from "
  * the "accepted" receipt (merge-decision.js), merges, then answers the card. `why` when the flow's
  * kept review is no longer the card's: nothing may be accepted (the mismatch path). On the card
  * of a develop → main review (#189): `mainPr`, that pull request, and `decline` for "Do not merge".
- * @typedef {{ issue: string, card: string, head: string, counts: import("../../../lib/merge-decision.js").ReviewCounts, why?: string, mainPr?: number, decline?: true }} AcceptPick */
+ * @typedef {{ issue: string, card: string, head: string, counts: import("../../../lib/merge-decision.js").ReviewCounts, why?: string, mainPr?: number, repo?: string, decline?: true }} AcceptPick */
 /** One option of a wait card: the move `to`, its label and what it does (#153).
  * @typedef {{ to: string, label: string, meaning: string }} WaitOption */
 
@@ -46,8 +46,9 @@ export const reviewOf = (state) =>
 
 /** The card's text of a review: the counts line, then the complete review text.
  * @param {import("../../../lib/types.js").ReviewRecord} review @returns {string} */
-export function reviewFindings({ head, counts: c, text }) {
-  const line = `P0 ${c.p0} · P1 ${c.p1} · P2 ${c.p2} · P3 ${c.p3} on commit ${head.slice(0, 12)}`;
+export function reviewFindings(review) {
+  const { head, counts: c, text } = review;
+  const line = `P0 ${c.p0} · P1 ${c.p1} · P2 ${c.p2} · P3 ${c.p3} on commit ${head.slice(0, 12)}${inRepo(review)}`; // prettier-ignore
   return `${line}\n\n${text}`;
 }
 
@@ -248,9 +249,7 @@ function cardShown(key, state) {
   const from = state.from ? ` (from ${DISPLAY_NAMES[state.from] ?? state.from})` : "";
   const title = review?.mainPr ? mainTitle(key, review) : `#${key} is waiting for the owner${from}. Where does it go next?`; // prettier-ignore
   if (!review) return { title, fields: {} };
-  const main = review.mainPr ? { mainPr: review.mainPr } : {};
-  const reviewed = { head: review.head, counts: { ...review.counts }, ...main };
-  return { title, fields: { findings: reviewFindings(review), reviewed } };
+  return { title, fields: { findings: reviewFindings(review), reviewed: reviewedOf(review) } };
 }
 
 /** Op "flow" out of Waiting for the owner before the owner's answer on the wait card: refused
@@ -427,8 +426,8 @@ function acceptOf(list, state, card, picked) {
   if (!review) return undefined;
   const shown = card.reviewed ?? review;
   const why = cardShows(card, review) ? {} : { why: "the review changed since this card was made" }; // prettier-ignore
-  const more = { ...(shown.mainPr ? { mainPr: shown.mainPr } : {}), ...(decline ? { decline: /** @type {const} */ (true) } : {}) }; // prettier-ignore
-  const accept = { issue: state.issue, card: card.id, head: shown.head, counts: { ...shown.counts }, ...more, ...why }; // prettier-ignore
+  const more = decline ? { decline: /** @type {const} */ (true) } : {};
+  const accept = { issue: state.issue, card: card.id, ...reviewedOf(shown), ...more, ...why };
   const short = shown.head.slice(0, 12);
   const info = decline ? `Do not merge: #${state.issue} declines commit ${short}.` : `Merge as it is: #${state.issue} accepts the findings on commit ${short}.`; // prettier-ignore
   return { list, accept, info };

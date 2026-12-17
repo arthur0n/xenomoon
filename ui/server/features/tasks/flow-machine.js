@@ -242,8 +242,8 @@ const KEEPS_SENT = new Set(["fix", "commit"]);
  * @param {FlowState} state @param {Move} m @returns {import("../../../lib/types.js").SentToFix | null | undefined} */
 function sentToFixOf(state, m) {
   if (state.at === "publish" && m.to === "fix" && state.review) {
-    const { head, text, findings } = state.review;
-    return { head, findings: text, ...(findings ? { list: structuredClone(findings) } : {}) };
+    const { head, text, findings, repo } = state.review;
+    return { head, findings: text, ...(findings ? { list: structuredClone(findings) } : {}), ...(repo ? { repo } : {}) }; // prettier-ignore
   }
   if (state.at === "publish" || (m.count === "fix" && !KEEPS_SENT.has(state.at))) return null;
   return undefined;

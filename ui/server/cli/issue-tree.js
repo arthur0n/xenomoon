@@ -2,7 +2,12 @@
 // the issuekit verbs read the same tree. The way comes from `branchDoctrine` (a child repo with no
 // settings reads its workspace parent's), the place from `buildPlace`. Imports no core/config.js,
 // so it loads with no bound domain.
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
+import path from "node:path";
+import { branchIsForIssue } from "../../lib/branch-issue.js";
+import { linkedWorktreeRoots } from "../../lib/linked-worktrees.js";
+import { realPathOr } from "../../lib/project-paths.js";
+import { loadWorkspace } from "../../lib/workspace.js";
 import { codeFolder, run } from "./issuekit-lib.js";
 import { buildPlace, mainCheckout, worktreePath } from "./issuekit-worktree.js";
 import { branchDoctrine } from "./issuekit-push.js";
@@ -11,6 +16,7 @@ import { branchDoctrine } from "./issuekit-push.js";
  * the project's main code checkout (`main`; not the project folder when the code is a child repo).
  * @typedef {{ worktree: string, branch: string, head: string, main: string }} IssueTree */
 /** @typedef {ReturnType<typeof branchDoctrine>} Doctrine */
+/** @typedef {import("../../lib/workspace.js").Workspace} Workspace */
 
 /** Milliseconds one git read may take. */
 const READ_TIMEOUT_MS = 30_000;
@@ -67,7 +73,96 @@ export function locateIssueTree(issue, projectDir, io = {}) {
   const onBase = branch === ways?.prod || branch === ways?.dev;
   if (inMain && onBase && ways && buildPlace(ways) === "branch")
     return { error: `the main checkout ${worktree} is on ${branch}, not on the branch of #${issue}`, main }; // prettier-ignore
+  return headed(worktree, branch, main, git);
+}
+
+/** The tree at `worktree` on `branch`, with its head commit, or why the head cannot be read.
+ * @param {string} worktree @param {string} branch @param {string} main @param {typeof gitOut} git
+ * @returns {IssueTree | { error: string }} */
+function headed(worktree, branch, main, git) {
   const head = git(["rev-parse", "HEAD"], worktree).toLowerCase();
   if (!head) return { error: `the head commit of ${worktree} cannot be read` };
   return { worktree, branch, head, main };
+}
+
+/** One repo's tree of the issue (#198): `repo` names the workspace child, absent in a one-repo project.
+ * @typedef {IssueTree & { repo?: string }} RepoTree */
+/** @typedef {{ error: string, main?: string }} NoTree */
+/** @typedef {LocateIo & { workspace?: (dir: string) => Workspace | null,
+ *   linked?: (main: string) => string[] }} TreesIo */
+
+/** The real path of `p` where it exists, else `p` made absolute. @param {string} p */
+const real = (p) => realPathOr(p, (x) => path.resolve(x), realpathSync.native);
+
+/** The issue's tree in the workspace child `child` (#198), null when the child has none, or why a
+ * registered tree cannot be used: its REGISTERED linked worktree for the issue (a folder of that name
+ * alone is not one), which must be on the issue's branch (`branchIsForIssue`: another branch there is
+ * an error naming the repo, never a silent skip); else the main checkout when it is on the issue's
+ * branch, whatever the way's build place. A child whose checkout cannot be read has none.
+ * @param {string} issue @param {Workspace["repos"][number]} child @param {TreesIo} io
+ * @returns {IssueTree | NoTree | null} */
+function childTree(issue, child, io) {
+  const git = io.git ?? gitOut;
+  let main;
+  try {
+    main = (io.mainOf ?? mainCheckout)(child.dir);
+  } catch {
+    return null;
+  }
+  // The child must be its own checkout: git climbing to a repo above it (the parent) is not its tree.
+  if (real(main) !== real(child.dir)) return null;
+  const sibling = worktreePath(main, issue);
+  if ((io.linked ?? linkedWorktreeRoots)(main).includes(real(sibling))) {
+    const branch = git(["rev-parse", "--abbrev-ref", "HEAD"], sibling);
+    if (!branch || branch === "HEAD") return { error: `${child.name}: the worktree ${sibling} is on no branch` }; // prettier-ignore
+    if (!branchIsForIssue(branch, issue))
+      return { error: `${child.name}: the worktree ${sibling} is on ${branch}, not on the branch of #${issue}` }; // prettier-ignore
+    return headed(sibling, branch, main, git);
+  }
+  const branch = git(["rev-parse", "--abbrev-ref", "HEAD"], main);
+  return branchIsForIssue(branch, issue) ? headed(main, branch, main, git) : null;
+}
+
+/** The issue's trees, one per repo (#198). A project that is not a workspace of 2+ repos: today's
+ * one tree (`locateIssueTree`) as a list of one, or its error. A 2+-repo workspace: in manifest
+ * order, each child that has the issue's tree (`childTree`) with `repo` its name; none → an error
+ * naming the repos looked at (no `main`: nothing runs without a tree there).
+ * @param {string} issue @param {string} projectDir @param {TreesIo} [io]
+ * @returns {RepoTree[] | NoTree} */
+export function locateIssueTrees(issue, projectDir, io = {}) {
+  let ws;
+  try {
+    ws = (io.workspace ?? loadWorkspace)(projectDir);
+  } catch (e) {
+    return { error: why(e) };
+  }
+  if (!ws || ws.repos.length < 2) {
+    const one = locateIssueTree(issue, projectDir, io);
+    return "error" in one ? one : [one];
+  }
+  /** @type {RepoTree[]} */ const trees = [];
+  for (const child of ws.repos) {
+    const t = childTree(issue, child, io);
+    if (t && "error" in t) return t;
+    if (t) trees.push({ repo: child.name, ...t });
+  }
+  if (trees.length) return trees;
+  return { error: `no repo of the workspace has the work of #${issue} (looked at ${ws.repos.map((r) => r.name).join(", ")})` }; // prettier-ignore
+}
+
+/** A locate result as a list of trees: a list stays, an error stays, one tree becomes a list of one.
+ * @param {RepoTree[] | RepoTree | NoTree} located @returns {RepoTree[] | NoTree} */
+export const treesOf = (located) =>
+  Array.isArray(located) ? located : "error" in located ? located : [located];
+
+/** The tree of `repo` (#198; absent: the project's one repo) among the located ones, or why there is
+ * none, naming the repo. @param {RepoTree[] | RepoTree | NoTree} located
+ * @param {string | undefined} repo @param {string} issue @returns {RepoTree | NoTree} */
+export function treeFor(located, repo, issue) {
+  const trees = treesOf(located);
+  if ("error" in trees) return trees;
+  const hit = trees.find((t) => t.repo === repo);
+  if (hit) return hit;
+  const have = trees.map((t) => t.repo ?? "the project").join(", ");
+  return { error: repo ? `${repo} has no tree of #${issue} (trees in: ${have})` : `the review names no repo, and #${issue} has trees in ${have}` }; // prettier-ignore
 }

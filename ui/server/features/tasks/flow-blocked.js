@@ -6,10 +6,11 @@
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
 /** @typedef {import("../../../lib/types.js").BlockedRecord} BlockedRecord */
 
-/** What was tried: the head commit and the refusal code, one string.
- * @param {{ head: string, code: string }} tried @returns {string} */
-export function blockedKey({ head, code }) {
-  return `${head}:${code}`;
+/** What was tried: the head commit and the refusal code, one string; with `repo` (the workspace
+ * child, #198) it is named first, so the same refusal of the same head in another repo differs.
+ * @param {{ head: string, code: string, repo?: string }} tried @returns {string} */
+export function blockedKey({ head, code, repo }) {
+  return repo ? `${repo}:${head}:${code}` : `${head}:${code}`;
 }
 
 /** The state with `record` as its blocked record (any earlier one replaced).
@@ -38,11 +39,13 @@ export const SELF_RETRY = new Set(["push-refused", "push-unread"]);
 /** The tries the agent makes itself before it stops and tells the owner (#177). */
 export const SELF_TRIES = 2;
 
-/** The try number of a new refusal `code` after the record `old`: a self-retry refusal after a
- * self-retry record counts on (a missing `tries` is 1); anything else is try 1.
- * @param {BlockedRecord | null | undefined} old @param {string} code @returns {number} */
-export function nextTries(old, code) {
-  if (!old || !SELF_RETRY.has(code) || !SELF_RETRY.has(old.code)) return 1;
+/** The try number of a new refusal `code` in `repo` after the record `old`: a self-retry refusal
+ * after a self-retry record of the same repo (#198; both without one is the same) counts on (a
+ * missing `tries` is 1); anything else is try 1.
+ * @param {BlockedRecord | null | undefined} old @param {string} code @param {string} [repo]
+ * @returns {number} */
+export function nextTries(old, code, repo) {
+  if (!old || old.repo !== repo || !SELF_RETRY.has(code) || !SELF_RETRY.has(old.code)) return 1;
   return (old.tries ?? 1) + 1;
 }
 

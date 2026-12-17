@@ -22,9 +22,15 @@ const SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const DISPOSITION = /^(?:[-*]\s+)?EARLIER\s+(F\d+)\s*:\s*(closed|open)\s*\.?$/i;
 const ANY_DISPOSITION = /^(?:[-*]\s+)?EARLIER\b/i;
 
-/** The issue's `sentToFix`, read from the board as publish-tool.js reads the flow.
- * @param {string | number} issue @returns {SentToFix | undefined} */
-export const readSentToFix = (issue) => findOpenFlow(readTasks(), String(issue))?.flow?.sentToFix;
+/** `sent` when it was made from a review of `repo` (#198; both without a repo is the same), else
+ * undefined: a review in another repo is a full review, never a re-check of it.
+ * @param {SentToFix | undefined} sent @param {string} [repo] @returns {SentToFix | undefined} */
+export const sentToFixFor = (sent, repo) => (sent && sent.repo === repo ? sent : undefined);
+
+/** The issue's `sentToFix` for a review in `repo` (sentToFixFor), read from the board as
+ * publish-tool.js reads the flow. @param {string | number} issue @param {string} [repo]
+ * @returns {SentToFix | undefined} */
+export const readSentToFix = (issue, repo) => sentToFixFor(findOpenFlow(readTasks(), String(issue))?.flow?.sentToFix, repo); // prettier-ignore
 
 /** A re-check's findings with their ids, for the review the flow task keeps ({} after a
  * whole-diff review: writeReview reads them from the text). @param {{ kept?: RecheckSet }} out

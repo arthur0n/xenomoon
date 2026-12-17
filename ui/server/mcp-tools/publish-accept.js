@@ -12,14 +12,14 @@ import { acceptRefusal, writeAcceptance } from "../features/tasks/tasks-store.re
 import { pickLabel } from "../features/tasks/tasks-store.wait.main.js";
 import { defaultGh } from "./codex-tool.pr-review.js";
 import { parseJson } from "./publish-parts.io.js";
-import { locateIssueTree } from "../cli/issue-tree.js";
+import { locateIssueTrees, treeFor } from "../cli/issue-tree.js";
 
 /** @typedef {import("../features/tasks/tasks-store.wait.js").AcceptPick} AcceptPick */
 /** @typedef {import("../../lib/merge-decision.js").ReviewCounts} ReviewCounts */
 /** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKUserMessage} SDKUserMessage */
 /** @typedef {{ send: (obj: import("../../lib/types.js").OutMsg) => void, push: (msg: SDKUserMessage) => void }} AcceptIo */
 /** Everything read or written; each has a real default.
- * @typedef {{ gh?: import("./codex-tool.pr-review.js").PrGh, locate?: (issue: string, projectDir: string) => ReturnType<typeof locateIssueTree>,
+ * @typedef {{ gh?: import("./codex-tool.pr-review.js").PrGh, locate?: (issue: string, projectDir: string) => Parameters<typeof treeFor>[0],
  *   projectDir?: string, write?: typeof writeAcceptance, refusal?: typeof acceptRefusal }} AcceptDeps */
 
 /** A refused acceptance: the card stays open; the page gets its buttons back (`task_refused`) and
@@ -57,10 +57,11 @@ function readPr(accept, d) {
 }
 
 /** Where readPr reads: the folder, the pull request named to gh (none: the tree's branch), and
- * its name in an error. @param {AcceptPick} accept @param {Required<AcceptDeps>} d
+ * its name in an error. The tree is that of the pick's repo (#198; none: the project's one repo).
+ * @param {AcceptPick} accept @param {Required<AcceptDeps>} d
  * @returns {{ cwd: string, which: string[], name: string } | { error: string }} */
 function whereOf(accept, d) {
-  const tree = d.locate(accept.issue, d.projectDir);
+  const tree = treeFor(d.locate(accept.issue, d.projectDir), accept.repo, accept.issue);
   const lost = { error: `the work of #${accept.issue} cannot be found: ${"error" in tree ? tree.error : "no main checkout"}` }; // prettier-ignore
   if (!accept.mainPr) return "error" in tree ? lost : { cwd: tree.worktree, which: [], name: `the pull request of #${accept.issue}` }; // prettier-ignore
   return tree.main ? { cwd: tree.main, which: [String(accept.mainPr)], name: `the develop → main pull request #${accept.mainPr}` } : lost; // prettier-ignore
@@ -118,7 +119,7 @@ export function acceptReview(accept, io, deps = {}) {
   /** @type {Required<AcceptDeps>} */
   const d = {
     gh: deps.gh ?? defaultGh,
-    locate: deps.locate ?? ((issue, dir) => locateIssueTree(issue, dir)),
+    locate: deps.locate ?? ((issue, dir) => locateIssueTrees(issue, dir)),
     projectDir: deps.projectDir ?? PROJECT_DIR,
     write: deps.write ?? writeAcceptance,
     refusal: deps.refusal ?? acceptRefusal,

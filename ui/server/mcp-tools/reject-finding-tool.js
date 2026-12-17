@@ -14,7 +14,7 @@ import { findOpenFlow } from "../features/tasks/flow-task.js";
 import { rejectionRefusal, writeRejection } from "../features/tasks/tasks-store.review.js";
 import { readTasks } from "../features/tasks/tasks-store.js";
 import { defaultGh } from "./codex-tool.pr-review.js";
-import { locateIssueTree } from "../cli/issue-tree.js";
+import { locateIssueTrees, treeFor } from "../cli/issue-tree.js";
 
 /** @typedef {import("../../lib/types.js").ReviewRecord} ReviewRecord */
 /** @typedef {import("../../lib/types.js").FindingRejection} FindingRejection */
@@ -27,7 +27,7 @@ import { locateIssueTree } from "../cli/issue-tree.js";
  *   send: (obj: import("../../lib/types.js").OutMsg) => void,
  *   projectDir?: string,
  *   readReview?: (issue: string) => ReviewRecord | undefined,
- *   locate?: (issue: string, projectDir: string) => ReturnType<typeof locateIssueTree>,
+ *   locate?: (issue: string, projectDir: string) => Parameters<typeof treeFor>[0],
  *   git?: GitRead,
  *   gh?: import("./codex-tool.pr-review.js").PrGh,
  *   write?: typeof writeRejection,
@@ -97,7 +97,7 @@ export function rejectionComment(issue, f, rej) {
 /** One reject call, after its caller is known. Exported for the tests.
  * @param {RejectInput} input @param {string} caller @param {RejectDeps} deps @returns {string} */
 export function rejectFinding(input, caller, deps) {
-  const d = { projectDir: PROJECT_DIR, readReview: keptReview, locate: locateIssueTree, git: defaultGit, gh: defaultGh, write: writeRejection, now: () => new Date().toISOString(), ...deps }; // prettier-ignore
+  const d = { projectDir: PROJECT_DIR, readReview: keptReview, locate: locateIssueTrees, git: defaultGit, gh: defaultGh, write: writeRejection, now: () => new Date().toISOString(), ...deps }; // prettier-ignore
   if (bareAgent(caller) !== DESIGN_AGENT) return `REFUSED: ${REJECT_REFUSED} (this call: ${caller})`; // prettier-ignore
   const issue = canonicalIssue(input.issue) ?? String(input.issue);
   const bad = inputRefusal(input);
@@ -105,7 +105,8 @@ export function rejectFinding(input, caller, deps) {
   const review = d.readReview(issue);
   const refused = rejectionRefusal(review, input.head, input.id);
   if (refused || !review) return `REFUSED: #${issue}: ${refused}. ${NOTHING}`;
-  const tree = d.locate(issue, d.projectDir);
+  // The tree of the kept review's repo (#198; none: the project's one repo).
+  const tree = treeFor(d.locate(issue, d.projectDir), review.repo, issue);
   if ("error" in tree) return `REFUSED: the work of #${issue} cannot be found: ${tree.error}. ${NOTHING}`; // prettier-ignore
   const evidence = input.evidence.trim();
   const missing = evidenceRefusal(evidence, review.head, tree.worktree, d.git);

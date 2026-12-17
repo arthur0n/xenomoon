@@ -24,7 +24,9 @@ import { resolveCommand } from "../cli/issuekit-plumb.resolve.js";
  * by review-main (the reviewed head of that pull request and its verdict, #189), with
  * `mainDeclined` (its current head, when the owner declined its merge). `review` is the
  * Publish review the flow task keeps (passed in by the tool), or the one a "fix" run hands back (#164).
- * @typedef {{ issue: string | number, projectDir: string, mainDir: string, treeHead?: string,
+ * `child`: the workspace child the chain runs in (#198; `repo` is its GitHub `owner/name`), absent
+ * in a one-repo project; the kept review and `sentToFix` apply only to the same child.
+ * @typedef {{ issue: string | number, projectDir: string, mainDir: string, treeHead?: string, child?: string,
  *   worktree: string, branch: string,
  *   ways: import("../../lib/ways-of-working.js").WaysOfWorking | null, howFar: unknown,
  *   repo?: string, pr?: number, head?: string, prState?: string, headDeadline?: number,

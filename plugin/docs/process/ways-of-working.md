@@ -72,7 +72,7 @@ On `pr-into-develop`, the pull request `develop` → `main` is opened and merged
 Only a terminal session with no project server types `issuekit pr <N> --head develop --base main` and `issuekit pr merge <PR#> --when-green`.
 Known limit: the `develop` → `main` pull request has no Codex review, so the merge verb refuses its merge until a review receipt exists (`decideMerge`, `ui/lib/merge-decision.js`).
 With `merged`, the issue leaves Publish with its branch and worktree kept, named "kept until it reaches main". Cleanup removes only work proven inside `main`.
-A push of a work branch is allowed only for the push lane (the senior-analyst); the main loop is denied (`pushDecision` in `ui/lib/consequential.js`).
+In a project session a push of a work branch goes through the publish tool, which the main session calls; in a terminal session only the push lane (the senior-analyst) pushes (`pushDecision` in `ui/lib/consequential.js`).
 Every other push is left to `policy.push`.
 The words are in `ui/lib/stop-points.js` (`stopPoints`); `howFarOptions` puts the project's default stop first (`ui/lib/ways-of-working.js:452`).
 

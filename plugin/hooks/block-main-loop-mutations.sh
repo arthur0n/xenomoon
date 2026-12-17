@@ -11,7 +11,8 @@
 # affordance at the tool boundary, so there is nothing left to remember.
 #
 #   main loop + mutating git      → DENY   (dispatch the owning agent; conflicts go to a worktree;
-#                                           push included — the push STAGE publishes, never you)
+#                                           push included — project session: mcp__ui__publish;
+#                                           terminal: senior-analyst + push-method, never you)
 #   main loop + merge/promote     → policy (moved to consequential-gate.mjs beside this file: it
 #                                           reads the project's policy.merge, which a role hook
 #                                           deliberately cannot — ask by default, allow by opt-in)
@@ -67,6 +68,6 @@ if [ "$rc" -eq 2 ] && printf '%s' "$cmd" | grep -Eq '(^|[^[:alnum:]_.-])git([^[:
 fi
 
 if [ "$rc" -eq 0 ]; then
-  decision deny "Orchestrator never touches the working tree — mutating git is denied for the MAIN LOOP (sub-agents keep it; read-only git stays open, since investigation is your job). The sanctioned paths: PR/branch plumbing → issuekit (\`issuekit branch <#>\`, \`issuekit pr <#>\`, \`issuekit pr update <PR#>\`, \`issuekit branch sync <name>\`) — ONE Bash call by you, never an agent dispatch; anything that changes code → dispatch the owning agent; a real conflict → have it work in an ISOLATED worktree from origin/<branch> (\`issuekit worktree <N> --branch <name>\`), so the user's uncommitted changes are never staged, stashed or parked. Commits go through \`issuekit commit <N>\`, and publishing via the push stage (\`senior-analyst\` + \`push-method\` — dispatch it, never push yourself).$(issuekit_note)"
+  decision deny "Orchestrator never touches the working tree — mutating git is denied for the MAIN LOOP (sub-agents keep it; read-only git stays open, since investigation is your job). The sanctioned paths: PR/branch plumbing → issuekit (\`issuekit branch <#>\`, \`issuekit pr <#>\`, \`issuekit pr update <PR#>\`, \`issuekit branch sync <name>\`) — ONE Bash call by you, never an agent dispatch; anything that changes code → dispatch the owning agent; a real conflict → have it work in an ISOLATED worktree from origin/<branch> (\`issuekit worktree <N> --branch <name>\`), so the user's uncommitted changes are never staged, stashed or parked. Commits go through \`issuekit commit <N>\`. Never push yourself: in a project session publish with the publish tool (\`mcp__ui__publish\`); in a plain terminal session dispatch \`senior-analyst\` with \`push-method\`.$(issuekit_note)"
 fi
 exit 0

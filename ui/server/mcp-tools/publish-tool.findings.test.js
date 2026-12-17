@@ -43,7 +43,7 @@ test("first call with a P1: FINDINGS lists it with id, names the head and the se
   const r = rig({ comments: [], counts: ONE, findings: ONE_TEXT });
   const out = await r.call();
   assert.equal(r.reviews.count, 1);
-  assert.match(out, /^FINDINGS: the review of commit aaaaaaaaaaaa found P0 0 · P1 1\. Nothing moved and no fix round was spent\.\n- F1 \[P1\] login bypass\nDispatch the senior-analyst/); // prettier-ignore
+  assert.match(out, /^FINDINGS: the review of commit aaaaaaaaaaaa found P0 0 · P1 1\. Nothing moved and no fix round was spent\.\n- F1 \[P1\] login bypass\nDispatch the senior-analyst in the foreground \(never the author of the code\)/); // prettier-ignore
   assert.match(out, new RegExp(`mcp__ui__reject_finding \\(issue 159, head ${HEAD}`));
   assert.deepEqual({ at: flow().at, fix: flow().fix, asked: flow().review?.asked }, { at: "publish", fix: 0, asked: true }); // prettier-ignore
   assert.ok(!r.calls.some((c) => c.startsWith("issuekit pr merge")));

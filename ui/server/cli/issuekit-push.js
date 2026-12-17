@@ -1,4 +1,5 @@
-// issuekit push-check — the push STAGE's gate, as a TOOL.
+// issuekit push-check — the push gate, as a TOOL (the publish tool, mcp__ui__publish, runs it in a
+// project session; push-method runs it in a plain terminal session).
 //
 // push-method §1 is six machine-checkable steps: clean tree, way of working, upstream, fast-forward,
 // verdicts still green, checks. Left to an agent, the same six steps cost 13–37 tool calls and

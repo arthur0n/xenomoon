@@ -148,9 +148,10 @@ export function rosterAgent(type) {
 // are policy now (see getActionPolicy), because "should we add this dependency" and "is this the
 // moment to publish" are questions for a human, not conditions a script can decide.
 //
-// Unlike orchestratorGate below, these apply to EVERY agent — and for push the rule names ONE
-// lane: the push stage (PUSH_AGENT + push-method) publishes, the orchestrator is routed to
-// dispatching it, and every other lane is routed to a ready-to-push report.
+// Unlike orchestratorGate below, these apply to EVERY agent — and for push the rule is one: in
+// this project session the orchestrator publishes with the publish tool (mcp__ui__publish), never
+// a typed push; PUSH_AGENT + push-method is the plain terminal session's pusher; every other lane
+// is routed to a ready-to-push report.
 // State-mutating git: `gitMutates` (ui/lib/consequential.read.js), shared with the terminal hook
 // block-main-loop-mutations.sh. Read verbs (status/log/diff/show/fetch/branch-list/worktree-list/
 // rev-parse/ls-files) stay allowed — the orchestrator routes on them. `push` is deliberately NOT
@@ -227,7 +228,7 @@ function mainBashDenyFor(cmd) {
       "loop (read verbs like status/log/diff stay open). Dispatch the developer agent; for " +
       "rebases/conflicts have it work in an ISOLATED git worktree so the user's uncommitted " +
       "changes are never staged, stashed, or parked. Commits go through `issuekit commit <N>`, " +
-      "and publishing via the push stage."
+      "and publishing through the publish tool (mcp__ui__publish)."
     );
   if (anySegment(cmd, BUILD_GATE_RE))
     return (
@@ -400,7 +401,7 @@ function classifyFacts(facts, policy, agent, cmd) {
   if (facts.push) {
     // Exactly one lane publishes. This surface knows the caller by name, so the decision is
     // three-way: the push lane rides the way of working + policy.push, the main loop gets the
-    // routing deny (dispatch the stage), every other lane gets the report-ready deny. The way of
+    // routing deny (call the publish tool), every other lane gets the report-ready deny. The way of
     // working (the owner's setup answer) draws routine vs lands-on-main — fail-closed: only the
     // strict routine shape targeting a branch other than main is routine.
     const reaches = deployReaching(facts.pushTarget, doctrine);
@@ -503,8 +504,9 @@ function branchCreateQuestion(facts, policy, doctrine, kinds, questions) {
 
 /**
  * Push, merge, dependency changes and branch creation — the consequential actions. Every agent
- * passes through here, because "exactly one lane publishes" is the whole point: the push stage
- * rides policy, the orchestrator is routed to dispatching it, every other lane to a report.
+ * passes through here, because "exactly one lane publishes" is the whole point: the push lane
+ * rides policy, the orchestrator is routed to the publish tool (mcp__ui__publish), every other
+ * lane to a report.
  *
  * There is no "ask" verdict at this layer: the SDK's PermissionResult is allow or deny. An ASK is
  * therefore a real round-trip to the human (`waitFor("permission", …)`), which is also what makes

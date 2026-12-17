@@ -160,7 +160,7 @@ void test("design tool: publish from the senior-analyst is refused, the main ses
   const { canUse, waited } = setup(ANALYST);
   const r = await canUse(DESIGN_TOOL, { op: "publish", issue: 111 });
   assert.equal(r.behavior, "deny");
-  assert.match(message(r), /the main session publishes/);
+  assert.match(message(r), /the main session runs the Design attack, .* and publishes/);
   assert.deepEqual(waited, []);
 });
 
@@ -195,7 +195,8 @@ void test("codex: a sub-agent's design attack without issue is refused before it
     const { canUse, waited } = setup(labels);
     const r = await canUse(CODEX_TOOL, { kind: "adversarial-review", design: "x" }, extra);
     assert.equal(r.behavior, "deny");
-    assert.match(message(r), /pass the issue number/);
+    assert.match(message(r), /return the Design and its issue number to the main session/);
+    assert.match(message(r), /The main session runs the Design attack/);
     assert.deepEqual(waited, [], "no prompt: the refusal comes before the permission path");
   }
 });
@@ -260,7 +261,10 @@ void test("design tool: an analyst call with no op, an unknown op or a non-strin
     const { canUse, waited, callers } = setup(ANALYST);
     const r = await canUse(DESIGN_TOOL, input);
     assert.equal(r.behavior, "deny", JSON.stringify(input));
-    assert.match(message(r), /design and findings screens only/);
+    assert.match(
+      message(r),
+      /shows Stop 1 \(op "design"\) only; the main session runs the Design attack, shows Stop 2 \(op "findings"\) and publishes/,
+    );
     assert.deepEqual(waited, []);
     assert.deepEqual(callers.pending(DESIGN_TOOL), [], "a refused call hands no label");
   }
@@ -297,7 +301,7 @@ void test("codex: a sub-agent's issue 0 counts as given; empty, blank and null d
     const { canUse, waited } = setup(ANALYST);
     const r = await canUse(CODEX_TOOL, { kind: "adversarial-review", design: "x", issue });
     assert.equal(r.behavior, behavior, `issue ${JSON.stringify(issue)}`);
-    if (behavior === "deny") assert.match(message(r), /pass the issue number/);
+    if (behavior === "deny") assert.match(message(r), /return the Design and its issue number/);
     assert.deepEqual(waited, [], `issue ${JSON.stringify(issue)}`);
   }
 });

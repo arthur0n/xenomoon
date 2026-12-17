@@ -81,7 +81,7 @@ someone signed, findable later. Reach for it when the human has told you to; not
 
 ## 4. The Commit step does not publish
 
-Publishing is the Publish step's: `senior-analyst` running `push-method`, never the author.
+Publishing is the Publish step's, never the author's: in a project session the main session calls `mcp__ui__publish`; in a terminal session the `senior-analyst` runs `push-method`.
 
 ## 5. The design doc is not part of the path of an issue
 

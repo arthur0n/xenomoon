@@ -37,7 +37,7 @@ Run the project's own commands, and know which is which:
   work, and a manual `sam deploy` / `wrangler deploy` is forbidden (shared cloud account, OIDC
   role). Watch the run with `gh run list -R <repo> --branch <main> --limit 5` then
   `gh run watch -R <repo> <id>`; a run that died before the credentials step made no cloud
-  change. Ask How far with the ask tool, `kind: "how-far"` and the issue number. `issuekit push-check`, `issuekit pr merge` and `issuekit promote` stop a move past the contract's "How far" line (`plugin/docs/process/ways-of-working.md`). Go live on the develop way is a pull request `develop` → `main` (`gh pr create`) that you merge with `issuekit pr merge <PR#> --when-green`; `issuekit promote` is not that step. A project can gate the deploy on the flow's verdicts: `plugin/docs/process/ci-qa-gate.md`.
+  change. Ask How far with the ask tool, `kind: "how-far"` and the issue number. `issuekit push-check`, `issuekit pr merge` and `issuekit promote` stop a move past the contract's "How far" line (`plugin/docs/process/ways-of-working.md`). Go live on the develop way is a pull request `develop` → `main` that the publish tool opens and merges in a project session (a terminal session types `issuekit pr <N> --head develop --base main` and `issuekit pr merge <PR#> --when-green`); `issuekit promote` is not that step. A project can gate the deploy on the flow's verdicts: `plugin/docs/process/ci-qa-gate.md`.
 
 ## Review and Codex — the webapp deltas
 
@@ -50,8 +50,8 @@ Run the project's own commands, and know which is which:
 ## Design stops
 
 You dispatch the Design step in the foreground. You start it, wait for it and move the issue on.
-The `senior-analyst` asks the owner, shows both Design screens with `mcp__ui__design` and runs the
-Codex attack itself. You do not show a Design screen and you do not run that attack.
+The `senior-analyst` asks the owner and shows Stop 1 with `mcp__ui__design`, then ends. You run the
+Codex attack and show Stop 2 (the findings screen) yourself.
 `plugin/docs/flow/design.md` owns the rest.
 
 ## Owner waits

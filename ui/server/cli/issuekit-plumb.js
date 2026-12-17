@@ -112,7 +112,8 @@ export function cmdBranchNew(num, flags) {
   console.log(`work on it: git fetch origin && git switch ${name}`);
   console.log(
     `note: this branch is EMPTY (base's tip) — for STARTING work. Commits that already exist ` +
-      `locally are published by the push stage (senior-analyst + push-method), not by this verb.`,
+      `locally are published by the publish tool (mcp__ui__publish) in a project session, or by ` +
+      `senior-analyst + push-method in a plain terminal session, not by this verb.`,
   );
 }
 
@@ -157,21 +158,22 @@ export function cmdPrNew(num, flags) {
   refuseOnStops(contractStops({ ...contract, main: ways?.prod, ways: stopWays(ways) }), "no pull request opened"); // prettier-ignore
   // The PR needs a PUBLISHED branch with commits. Opening one against a missing or empty head
   // fails late or PRs nothing (live bite 2026-08-21: a stray empty remote branch and no PR) —
-  // and the fix is never this command creating branches, it is the push stage publishing the
-  // local work first. Refuse EARLY with the route.
+  // and the fix is never this command creating branches, it is publishing the local work first
+  // (the publish tool in a project session, push-method in a terminal). Refuse EARLY with the route.
   const cmp = gh(["api", `repos/${repo}/compare/${base}...${head}`, "-q", ".ahead_by"], {
     allowFail: true,
   });
   if (cmp.status !== 0)
     throw new Error(
-      `branch "${head}" is not on origin — publish the local work first (the push stage: ` +
-        `senior-analyst running push-method pushes it), then re-run \`issuekit pr ${num}\`.`,
+      `branch "${head}" is not on origin — publish the local work first (in a project session ` +
+        `the publish tool, mcp__ui__publish; in a plain terminal session senior-analyst running ` +
+        `push-method), then re-run \`issuekit pr ${num}\`.`,
     );
   if (cmp.out.trim() === "0")
     throw new Error(
       `branch "${head}" is on origin but has NO commits ahead of ${base} — the local work was ` +
-        `never published. Route it through the push stage (senior-analyst + push-method), then ` +
-        `re-run \`issuekit pr ${num}\`.`,
+        `never published. Publish it (in a project session the publish tool, mcp__ui__publish; in ` +
+        `a plain terminal session senior-analyst + push-method), then re-run \`issuekit pr ${num}\`.`,
     );
   const cite = form === "words" ? renderIssueRef(Number(num), form) : null;
   const r = gh([

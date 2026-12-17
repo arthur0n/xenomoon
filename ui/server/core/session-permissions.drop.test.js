@@ -111,7 +111,10 @@ void test("product-owner: every op other than drop is refused and names who call
       const r = await decide(agent, op);
       assert.equal(r.behavior, "deny", `${agent} ${op}`);
       assert.match(String(r.message), /may only drop business findings with op "drop"/);
-      assert.match(String(r.message), /senior-analyst \(design, findings\).*main session/s);
+      assert.match(
+        String(r.message),
+        /senior-analyst \(Stop 1, op "design"\) or the main session \(the Design attack, Stop 2 with op "findings", and op "publish"\)/,
+      );
     }
 });
 

@@ -32,11 +32,13 @@ Checklists are under `plugin/docs/flow/`.
 | Review    | Codex via `mcp__ui__codex`; else a fresh `senior-analyst` | `review.md`    | — / `adversarial-review`             |
 | Fix       | `developer`, then the same reviewer                       | `fix.md`       | `implement-method`                   |
 | Commit    | you                                                       | `commit.md`    | `commit-method`                      |
-| Publish   | `senior-analyst`                                          | `publish.md`   | `push-method`                        |
+| Publish   | you (`mcp__ui__publish`); terminal: `senior-analyst`      | `publish.md`   | terminal only: `push-method`         |
 | Proof     | `uat-runner`                                              | `proof.md`     | the pack's UAT lane                  |
 
 You dispatch the Design step's `senior-analyst` in the foreground: it writes the design, gets the
-owner's approval and ends. Then you run the attack on the design (below) and move the issue on.
+owner's approval (Stop 1) and ends. Then you run the attack on the design (below), show Stop 2 and move the issue on.
+In Publish you call `mcp__ui__publish`; only when it answers with review findings (P0/P1) do you dispatch a
+foreground `senior-analyst` to judge them. In a terminal session (no hub) the `senior-analyst` with `push-method` pushes.
 
 One builder at a time per worktree. Different issues build in parallel, each in its own worktree.
 Several issues in one request: see "Several issues at once" in `plugin/docs/flow/README.md`; the

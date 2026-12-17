@@ -148,6 +148,22 @@ test("push prompt #103: the sub-agent (unknown) and push-lane asks say it too", 
   assert.match(pushDecision(PUSH_AGENT, true, "ask", true).message, BOARD_NOTE);
 });
 
+// #182: every push refusal and ask names the one rule — a project session publishes through the
+// publish tool, a plain terminal through the senior-analyst with push-method.
+test("push texts #182: all five name the publish tool (project session) and push-method (terminal)", () => {
+  const texts = {
+    MAIN_PUSH_DENY: pushDecision("main", false, "ask", true).message,
+    OTHER_AGENT_PUSH_DENY: pushDecision("developer", true, "ask", false).message,
+    PUSH_LANE_ASK: pushDecision(PUSH_AGENT, true, "ask", true).message,
+    UNKNOWN_AGENT_PUSH_ASK: pushDecision(null, true, "ask", true).message,
+    TOP_LEVEL_PUSH_ASK: pushDecision(null, false, "ask", true).message,
+  };
+  for (const [name, text] of Object.entries(texts)) {
+    assert.match(text, /mcp__ui__publish/, name);
+    assert.match(text, /push-method/, name);
+  }
+});
+
 test("pushDecision: the unnamed surface (hooks) never hard-denies — ask or allow only", () => {
   for (const isSub of [true, false])
     for (const policy of POLICIES)

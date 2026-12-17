@@ -211,8 +211,9 @@ function designDecision(caller, input) {
   if (bare === PRODUCT_AGENT)
     return deny(
       `The ${PRODUCT_AGENT} may only drop business findings with op "drop" of the design tool. ` +
-        `Op "${String(input.op)}" belongs to the ${DESIGN_AGENT} (design, findings) or the main ` +
-        "session (publish): return your work to the agent that called you.",
+        `Op "${String(input.op)}" belongs to the ${DESIGN_AGENT} (Stop 1, op "design") or the main ` +
+        'session (the Design attack, Stop 2 with op "findings", and op "publish"): return your ' +
+        "work to the agent that called you.",
     );
   if (rank === "other")
     return deny(
@@ -234,8 +235,9 @@ function designDecision(caller, input) {
     );
   if (input.op === "design" || input.op === "findings") return allow;
   return deny(
-    `${DESIGN_AGENT} shows the design and findings screens only; the main session publishes. ` +
-      "Return the approved Design to the main session for op publish.",
+    `The ${DESIGN_AGENT} shows Stop 1 (op "design") only; the main session runs the Design ` +
+      'attack, shows Stop 2 (op "findings") and publishes. Return the approved Design to the ' +
+      "main session.",
   );
 }
 
@@ -311,16 +313,17 @@ export const PASS_SUB_REFUSED =
 export const PAUSE_SUB_REFUSED =
   "Only the orchestrator pauses or continues, on the owner's word. Report back.";
 
-/** A sub-agent's design attack must name its issue: without it the run saves nothing. Null when
- * the call may go on. @param {Record<string, unknown>} input */
+/** A sub-agent's design attack must name its issue: without it the run saves nothing, and the
+ * refusal sends the Design back to the main session, which runs the attack. Null when the call may
+ * go on. @param {Record<string, unknown>} input */
 function codexIssueGuard(input) {
   const { design, issue } = input;
   const has = (/** @type {unknown} */ v) => v != null && (typeof v !== "string" || v.trim() !== "");
   if (!has(design) || has(issue)) return null;
   return deny(
-    "A design attack from a sub-agent must pass the issue number: call mcp__ui__codex again " +
-      "with issue set to the issue whose Design this is, so the findings are saved on it. " +
-      "Nothing was run.",
+    "The main session runs the Design attack: return the Design and its issue number to the " +
+      "main session, which calls mcp__ui__codex with that issue so the findings are saved on " +
+      "it. Nothing was run.",
   );
 }
 

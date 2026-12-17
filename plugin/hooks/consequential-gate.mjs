@@ -15,8 +15,9 @@
 // real and that a hook is the layer that closes it.
 //
 // IDENTITY BOUNDARY: the payload names no agent — only whether an `agent_id` is present. So this
-// surface enforces role COARSELY (sub-agent vs main) plus per-project policy; the framework's
-// named push lane (senior-analyst + push-method) is enforced by the SERVER's permission layer,
+// surface enforces role COARSELY (sub-agent vs main) plus per-project policy; who may type a push
+// (in a project session the main session publishes with mcp__ui__publish instead; in a plain
+// terminal senior-analyst + push-method pushes) is enforced by the SERVER's permission layer,
 // the surface where the pipeline and autonomous runs actually execute. A sub-agent push here is a
 // policy-governed question (or allow), never a silent pass and never an unappealable deny.
 //
@@ -284,9 +285,9 @@ async function handMergeInSession(m, cmd, dir, root, readRepo) {
 // deliberately not classifiers: their only job is to notice that something consequential-SHAPED
 // went past while this gate was blind. They are kept SEPARATE by shape so the degraded path can
 // still tell a push from a branch. Push blind-asks rather than blind-denies now: the role rule is
-// WHICH lane publishes (the push stage), and this surface cannot see a lane at all — a blind deny
-// would block the sanctioned stage on exactly the degraded installs where a human is watching
-// anyway. The deps deny stays a deny: it names no lane, it is the same for every worker.
+// WHICH lane pushes (in a plain terminal senior-analyst + push-method), and this surface cannot
+// see a lane at all — a blind deny would block that push on exactly the degraded installs where a
+// human is watching anyway. The deps deny stays a deny: it names no lane, it is the same for every worker.
 const BLIND_PUSH_RE = /\bgit\s+([^&|;]*\s)?push\b/;
 const BLIND_MERGE_RE = /\bgh\s+pr\s+merge\b|\bissuekit(\.js)?\s+(pr\s+merge\b|promote\b)/;
 const BLIND_DEPS_RE =
@@ -371,7 +372,7 @@ function blindDecide(cmd, isSubagent, why, issueDenied) {
     );
   if (pushShaped)
     blindQuestions.push(
-      `This looks like a push. The push lane is \`senior-analyst\` running \`push-method\`; every other lane reports ready-to-push instead of pushing. ${blind} Approve only if that lane is what is running.`,
+      `This looks like a push. In a project session the main session publishes with the publish tool (mcp__ui__publish), not a typed push; in a plain terminal session the push is \`senior-analyst\` running \`push-method\`, and every other lane reports ready-to-push instead of pushing. ${blind} Approve only if that terminal push is what is running.`,
     );
   if (!isSubagent && mergeShaped) blindQuestions.push(`This looks like a merge/promote. ${blind}`);
   if (!isSubagent && depsShaped)
@@ -609,7 +610,8 @@ process.stdin.on("end", () => {
     if (facts.push) {
       // STATED BOUNDARY (Codex plan review, 2026-08-21): this surface cannot name the caller —
       // the payload carries only agent_id presence — so it enforces role COARSELY (sub vs main)
-      // plus policy. The named push lane (senior-analyst + push-method) is enforced on the server
+      // plus policy. Who may type a push (project session: the main session publishes with
+      // mcp__ui__publish; plain terminal: senior-analyst + push-method) is enforced on the server
       // surface, where the pipeline and autonomous runs actually execute. Here, the branch model
       // still draws routine vs deploy-reaching, and policy governs the consequential half.
       let reaches = null;

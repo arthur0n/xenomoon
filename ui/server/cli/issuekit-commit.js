@@ -382,8 +382,9 @@ export function stampLabels(repo, num, name, ghFn) {
 /**
  * `issuekit commit <#N> -m "<message>"` — commit the staged fix for an issue, split into up to
  * three commits (code, tests, docs/chore; #138), then reconcile its deploy-gate labels once. Never
- * pushes: publishing is the push stage's (`senior-analyst` + `push-method`, gated by the branch
- * model and policy.push).
+ * pushes: in a project session the main session publishes with the publish tool (mcp__ui__publish);
+ * in a plain terminal session `senior-analyst` + `push-method` pushes (gated by the branch model and
+ * policy.push).
  * Seams of the tests: `deps.folderRepo` (the commit folder's repo; default gh in cwd),
  * `deps.askGate` (default the commit-gate script), `deps.gh` (labels and override record),
  * `deps.env` (the environment git commits with; default the process's).
@@ -443,5 +444,7 @@ export function cmdCommit(num, flags, deps = {}) {
   const labelled = stampLabels(repo, num, issueName(num, form), ghFn);
   noteFolder(cwd);
   console.log(labelled);
-  console.log("  not pushed — publishing is the push stage's.");
+  console.log(
+    "  not pushed — in a project session the publish tool (mcp__ui__publish) publishes; in a plain terminal, senior-analyst + push-method.",
+  );
 }

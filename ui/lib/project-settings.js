@@ -136,8 +136,10 @@ export function readProjectSetting(projectDir, key) {
 /**
  * Consequential-action policy: the `policy` block of the project's settings file.
  *
- * `push` does not answer "may an agent publish" — a LANE answers that (see PUSH_AGENT in
- * ui/lib/consequential.js). It answers "does the sanctioned push stage ask a human first".
+ * `push` does not answer "may an agent publish" — a LANE answers that (`pushDecision` in
+ * ui/lib/consequential.js: in a project session the main session publishes with the publish tool,
+ * mcp__ui__publish; in a plain terminal session PUSH_AGENT with push-method pushes). It answers
+ * "does a typed push that reaches the deploy branch ask a human first".
  * `merge` is the same gate on `gh pr merge` / `issuekit pr merge|promote`. `ask` is the default;
  * `allow` is the per-project opt-in an unattended pipeline needs, since it cannot answer a prompt.
  *

@@ -18,8 +18,8 @@ commits — do all of it somewhere else:
 issuekit worktree <N> --branch <name>    # a separate checkout of the same repo, at ../<repo>-<N>
 cd ../<repo>-<N>                         # do EVERY step here
 # … rebase / resolve / commit …
-# publishing is NOT yours: report ready-to-push; the push stage (senior-analyst +
-# push-method) publishes.
+# publishing is NOT yours: report ready-to-push; the main session calls
+# mcp__ui__publish (a terminal session: senior-analyst + push-method).
 cd -                                     # back to the user's checkout, untouched
 git worktree remove ../<repo>-<N>
 ```

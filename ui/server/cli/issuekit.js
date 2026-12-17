@@ -192,8 +192,9 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
   issuekit commit <#> -m "<message>"
       Commit the STAGED fix for an issue: asks the same commit gate the hook uses, commits
       with the (#N) reference, then stamps committed + fixed-pending-deploy (dropping
-      needs-deploy). Never pushes — the push stage does. --force overrides a gate ASK only,
-      never a DENY.
+      needs-deploy). Never pushes — in a project session the publish tool (mcp__ui__publish)
+      does, in a plain terminal senior-analyst + push-method. --force overrides a gate ASK
+      only, never a DENY.
   issuekit fingerprint                   the content fingerprint the QA and review pass comments carry (\`qa-content:\` / \`review-content:\`)
 
   issuekit resolve <#> --cause "…" [--fix "…"] [--close] [--label fixed-pending-deploy] [--repo R]
@@ -279,7 +280,8 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
                                          pr-into-develop (defaults from the waysOfWorking block);
                                          conflict → exit 1, resolve via PR
   issuekit push-check [branch] [--remote R] [--set-upstream] [--issue N]
-                                         the push STAGE's gate in ONE call: tree (dirty = flagged,
+                                         the push gate in ONE call (the publish tool runs it in a
+                                         project session, push-method in a plain terminal): tree (dirty = flagged,
                                          untouched), upstream, fast-forward, each (#N)'s labels +
                                          newest QA/REVIEW verdict, PR checks / last run, target.
                                          STOP → exit 1 naming the owning stage; PASS → prints the

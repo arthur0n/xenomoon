@@ -1,5 +1,5 @@
 // The publish tool's routes for a review with P0/P1 findings (#162): the first call answers
-// FINDINGS (no move, no round), so the senior-analyst judges them; the next call on the same kept
+// FINDINGS (no move, no round), so a foreground senior-analyst judges them; the next call on the same kept
 // review routes by the judged findings: rejected P0s wait for the owner, open ones go to Fix in one
 // round. Every one rejected: the review part posts the "rejected" receipt (publish-parts.pr.js).
 import { findingLine as line, findingsOf, findingsStanding, fixText, rejectedLine } from "../features/tasks/tasks-store.review.js"; // prettier-ignore
@@ -38,7 +38,7 @@ export function findingsAnswer(issue, review, steps, lost) {
     ...(carried.length
       ? ["Rejected earlier, not to judge again:", ...carried.map(rejectedLine)]
       : []),
-    `Dispatch the senior-analyst (never the author of the code) to judge each one against commit ${review.head}. It rejects a finding only with mcp__ui__reject_finding (issue ${issue}, head ${review.head}, the id, kind "not-caused" or "cannot-happen", a reason, and evidence as a path:line of that commit); a finding it does not reject stays open. Then call publish again: open findings go to Fix in one round, a rejected P0 waits for the owner, and when every one is rejected the merge goes on.`, // prettier-ignore
+    `Dispatch the senior-analyst in the foreground (never the author of the code) to judge each one against commit ${review.head}. It rejects a finding only with mcp__ui__reject_finding (issue ${issue}, head ${review.head}, the id, kind "not-caused" or "cannot-happen", a reason, and evidence as a path:line of that commit); a finding it does not reject stays open. Then call publish again: open findings go to Fix in one round, a rejected P0 waits for the owner, and when every one is rejected the merge goes on.`, // prettier-ignore
     steps,
   ].join("\n");
 }

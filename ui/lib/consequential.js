@@ -36,10 +36,11 @@ export function pushIn(segs) {
 }
 
 // ── the push lane ────────────────────────────────────────────────────────────
-/** The ONE agent that may publish — the pipeline's push STAGE. Named here, once, so the permission
- * layer and the hook cannot disagree about who the sanctioned pusher is. */
+/** The one sub-agent the push checks let type a push (`pushDecision`): by the rule it pushes only
+ * in a plain terminal session; in a project session the main session publishes with the publish
+ * tool (mcp__ui__publish). Named here, once, so the permission layer and the hook cannot disagree. */
 export const PUSH_AGENT = "senior-analyst";
-/** The skill that stage runs: verify the gates, then push. */
+/** The skill that terminal push runs: verify the gates, then push. */
 export const PUSH_SKILL = "push-method";
 
 /** A dispatch may name an agent in this plugin's namespace (`xenomoon:senior-analyst`) or bare.
@@ -50,18 +51,17 @@ export const bareAgent = (agent) =>
   agent.startsWith("xenomoon:") ? agent.slice("xenomoon:".length) : agent;
 
 export const MAIN_PUSH_DENY =
-  "Orchestrator never publishes — push is a pipeline STAGE, not a main-loop command. Dispatch " +
-  '`senior-analyst` with the `push-method` skill (e.g. "Push the committed work for issue #42 ' +
-  'in owner/repo — run the `push-method` skill."). That lane is ADVERSARIAL to the author: it ' +
-  "verifies the branch, the verdicts and the checks, pushes only when clean, and FLAGS any " +
-  "problem instead of fixing it. This is routing, not a dead end: the push happens, in the lane " +
-  "that owns it.";
+  "The main session never types a push. In a project session call the publish tool " +
+  "(mcp__ui__publish) with the issue: it runs the push, the pull request, the review and the " +
+  "merge in order. In a plain terminal session the push is the `senior-analyst`'s, run with the " +
+  "`push-method` skill: it verifies the branch, the verdicts and the checks, pushes only when " +
+  "clean, and FLAGS any problem instead of fixing it. Nothing was run.";
 
 export const OTHER_AGENT_PUSH_DENY =
-  "Publishing belongs to the push STAGE — `senior-analyst` running `push-method` — never to the " +
-  "lane that authored the work: the pusher is adversarial to the author by design. Report " +
-  "ready-to-push instead: the branch, the commits, and what a push would publish. The " +
-  "orchestrator dispatches the push stage from that report.";
+  "A push is never made by the lane that authored the work. Report ready-to-push instead: the " +
+  "branch, the commits, and what a push would publish. In a project session the main session " +
+  "publishes from that report with the publish tool (mcp__ui__publish); in a plain terminal " +
+  "session the `senior-analyst` with `push-method` pushes.";
 
 /** Every push prompt ends with this: an approval on the task board never reaches the tool-call
  * check, so the prompt says where approval has to happen (owner decision, #103). */
@@ -70,7 +70,9 @@ export const BOARD_APPROVAL_NOTE =
 
 export const PUSH_LANE_ASK =
   "This push REACHES THE DEPLOY BRANCH (or its target cannot be named), so it ships — the " +
-  "pipeline's last gate, and this is the push lane (`push-method`) asking for it. Approve once " +
+  "pipeline's last gate, and this is the `senior-analyst` (`push-method`) asking for it. In a " +
+  "project session publishing is the main session's publish tool (mcp__ui__publish), not a " +
+  "typed push; the senior-analyst pushes only in a plain terminal session. Approve once " +
   "the branch is fast-forward on the intended remote, the commit gate's verdicts are green and " +
   "unblocked, and the checks are not red. A routine work-branch push under this project's branch " +
   "model does not ask — but ONLY in the bare shape `git push <remote> <branch>`, alone or as " +
@@ -80,18 +82,21 @@ export const PUSH_LANE_ASK =
 
 export const UNKNOWN_AGENT_PUSH_ASK =
   "`git push` toward the deploy branch (or an unnamed target). This surface cannot tell WHICH " +
-  "agent is asking, so the question comes to you: the push lane is `senior-analyst` running " +
-  "`push-method` — adversarial to the author — and every other lane reports ready-to-push " +
-  "instead of pushing. Approve only if that lane is what is running. (A routine work-branch " +
+  "agent is asking, so the question comes to you. In a project session the main session " +
+  "publishes with the publish tool (mcp__ui__publish) and a sub-agent reports ready-to-push " +
+  "instead of pushing; in a plain terminal session the push is the `senior-analyst`'s, running " +
+  "`push-method` — adversarial to the author — and every other lane reports ready-to-push. " +
+  "Approve only if that terminal push is what is running. (A routine work-branch " +
   "push does not ask — but only in the bare shape `git push <remote> <branch>`, alone or after " +
   "`cd <absolute path of a checkout of this project> &&`; other chains, redirects and extra " +
   "flags gate as unnameable.) " +
   BOARD_APPROVAL_NOTE;
 
 export const TOP_LEVEL_PUSH_ASK =
-  "`git push` toward the deploy branch (or an unnamed target) — the pipeline's last gate. Inside " +
-  "the framework the push stage is `senior-analyst` + `push-method`; from a plain terminal " +
-  "session this prompt IS that gate. Approve only if publishing this is the agreed next step. " +
+  "`git push` toward the deploy branch (or an unnamed target) — the pipeline's last gate. In a " +
+  "project session the main session publishes with the publish tool (mcp__ui__publish), not a " +
+  "typed push; in a plain terminal session the push is `senior-analyst` + `push-method`, and " +
+  "this prompt IS its gate. Approve only if publishing this is the agreed next step. " +
   BOARD_APPROVAL_NOTE;
 
 export const HOW_FAR_PUSH_DENY =
@@ -109,11 +114,13 @@ export const HOW_FAR_UNREADABLE_ASK =
 /**
  * Who may push, and how. Role first, then the branch model's line between routine and consequential:
  *
- *   - the orchestrator NEVER pushes, whatever the policy says — a routing rule, which is what lets
+ *   - the orchestrator NEVER types a push, whatever the policy says (in a project session it
+ *     publishes with the publish tool, mcp__ui__publish) — a routing rule, which is what lets
  *     `push` live here instead of in the mutating-git role regexes (push publishes; it does not
  *     mutate the tree);
- *   - only the push lane (PUSH_AGENT) publishes, and it is a DIFFERENT agent from the one that
- *     authored the work — adversarial by design: verify, push when clean, FLAG problems, never fix;
+ *   - only the push lane (PUSH_AGENT with PUSH_SKILL, the plain terminal session's pusher) types a
+ *     push, and it is a DIFFERENT agent from the one that authored the work — adversarial by
+ *     design: verify, push when clean, FLAG problems, never fix;
  *   - a push that does NOT reach the deploy branch is the pipeline's routine work (a work branch
  *     pushed for a pull request into `main`, or into `develop` under the develop way) and is allowed for the lane;
  *   - a push that reaches the deploy branch — or whose target cannot be named — is the

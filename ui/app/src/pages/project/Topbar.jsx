@@ -1,6 +1,6 @@
 // The project page's top bar with: side panel toggle,
-// brand, project chip, then approvals, autonomous and pulse pills, usage, mode select, session status, the 🧩
-// skills and ⚙ settings buttons (both windows mount here, each in its own guard) and activity toggle;
+// brand, project chip, then approvals, autonomous and pulse pills, usage, mode select, session status, the
+// settings button (the Settings window mounts here, in its own guard) and activity toggle;
 // `send` reaches the two pills. The tab title follows the project.
 import { useEffect, useState } from "react";
 import { WindowGuard } from "../../components/WindowGuard.jsx";
@@ -9,12 +9,11 @@ import { PANELS, panelButton } from "../../core/panel-prefs.js";
 import { useProject } from "../../core/project-info.js";
 import { useStore } from "../../core/store.js";
 import { modals } from "../../core/modals.js";
-import SettingsModal, { settingsFrame } from "../../features/agents-portal/SettingsModal.jsx";
 import ApprovalsPill from "../../features/approvals/ApprovalsPill.jsx";
 import AutonomousPill from "../../features/autonomous/AutonomousPill.jsx";
 import PulsePill from "../../features/autonomous/PulsePill.jsx";
 import ModeSelect from "../../features/sessions/ModeSelect.jsx";
-import { SkillsButton, SkillsModal, skillsFrame } from "../../features/settings/SkillsModal.jsx";
+import SettingsModal, { settingsFrame } from "../../features/settings/SettingsModal.jsx";
 import { topbarModelText, usageText } from "../../features/sessions/status-view.js";
 import { stuckLabel } from "../../core/format.js";
 
@@ -99,20 +98,40 @@ function StuckNote() {
   ) : null;
 }
 
-/** The ⚙ button that opens the Settings window. */
+/** A gear, drawn in the button's text colour (1.5px stroke). */
+const GEAR = (
+  <svg
+    className="topbar-icon"
+    width="16"
+    height="16"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.5"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+    focusable="false"
+  >
+    <circle cx="12" cy="12" r="3" />
+    <path d="M18.74 9.46L21.27 9.93V14.07L18.74 14.54L18.56 14.97L20.02 17.09L17.09 20.02L14.97 18.56L14.54 18.74L14.07 21.27H9.93L9.46 18.74L9.03 18.56L6.91 20.02L3.98 17.09L5.44 14.97L5.26 14.54L2.73 14.07V9.93L5.26 9.46L5.44 9.03L3.98 6.91L6.91 3.98L9.03 5.44L9.46 5.26L9.93 2.73H14.07L14.54 5.26L14.97 5.44L17.09 3.98L20.02 6.91L18.56 9.03Z" />
+  </svg>
+);
+
+/** The gear button that opens the Settings window (external agents, skills, tokens). */
 function SettingsButton() {
   return (
     <button
       className="icon-btn"
       id="settings-btn"
       type="button"
-      title="Settings — Hermes researcher, Codex reviewer"
+      title="Settings — external agents, skills, tokens"
       aria-label="Open settings"
       onClick={() => {
         modals.open("settings");
       }}
     >
-      ⚙
+      {GEAR}
     </button>
   );
 }
@@ -155,13 +174,9 @@ export default function Topbar({ send, panels, onToggleSidebar, onToggleActivity
         <ModeSelect send={send} />
         <SessionStatus />
         <StuckNote />
-        <SkillsButton />
         <SettingsButton />
         <WindowGuard name="settings" part="Settings window" frame={settingsFrame}>
           <SettingsModal />
-        </WindowGuard>
-        <WindowGuard name="skills" part="Skills window" frame={skillsFrame}>
-          <SkillsModal />
         </WindowGuard>
         <PanelToggle name="activity" collapsed={panels.activity} onToggle={onToggleActivity} />
       </div>

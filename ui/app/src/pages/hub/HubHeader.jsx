@@ -1,6 +1,6 @@
 // The hub page's top bar: the XenomoonForge mark and word, and the state of the link to the hub
-// in words (live, connecting, reconnecting), never by colour alone; `children` (the page's Go idle
-// all and Continue all) stand between them.
+// in words (live, connecting, reconnecting), never by colour alone; `children` (the page's project
+// search, then Go idle all and Continue all) stand between them.
 
 const MARK = new URL("../../../../assets/mark.webp", import.meta.url).href;
 

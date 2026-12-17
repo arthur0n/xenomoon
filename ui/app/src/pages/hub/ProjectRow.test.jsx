@@ -1,5 +1,5 @@
-// One project row with its session list: a refusal of a session stop shows as the row's problem, and
-// a session entry that cannot render shows the guard's message for the list only.
+// One project row: its icon buttons, its one line of text, the single-session rule, New session, and
+// its session list (two or more), where a refusal of a session stop shows as the row's problem.
 import { cleanup, mount } from "../../core/test-dom.js";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
@@ -44,9 +44,14 @@ function mountRow(row, answer) {
 const btn = (c, control) =>
   /** @type {HTMLButtonElement | null} */ (c.querySelector(`[data-control="${control}"]`));
 
+const TWO = [
+  { key: "s1", state: "idle", lastLine: "x" },
+  { key: "s2", state: "idle", lastLine: "y" },
+];
+
 void test("a refused session stop shows its reason as the row's problem", async () => {
   const reason = "That session has already ended.";
-  const row = rowOf({ state: "idle", sessionList: [{ key: "s1", state: "idle", lastLine: "x" }] });
+  const row = rowOf({ state: "idle", sessionList: TWO });
   const container = mountRow(row, { ok: false, reason });
   assert.equal(container.querySelector(".row-problem") === null, true, "no problem before");
   await act(async () => {
@@ -56,29 +61,94 @@ void test("a refused session stop shows its reason as the row's problem", async 
   assert.equal(container.querySelector(".row-problem")?.textContent, reason);
 });
 
-void test("a session entry that cannot render shows the guard's message for the list; the row's buttons stay", (t) => {
-  t.mock.method(console, "error", () => {});
-  // A session entry whose key cannot be read throws inside the list, while the row itself never reads it.
-  const bad = Object.defineProperty({}, "key", {
-    get() {
-      throw new Error("unreadable key");
-    },
-  });
-  const row = rowOf({ state: "idle", sessionList: [bad] });
+void test("two sessions draw their lines inside the row with no guard message", () => {
+  const row = rowOf({ state: "idle", sessionList: TWO });
   const container = mountRow(row, { ok: true });
-  const titles = [...container.querySelectorAll(".part-guard-title")].map((n) => n.textContent);
-  assert.deepEqual(titles, ["The alpha session list stopped working."]);
-  assert.equal(container.querySelector("ul.sessions") === null, true, "no list");
-  assert.equal(btn(container, "open")?.textContent, "Open");
-  assert.equal(btn(container, "stop")?.textContent, "Stop");
-  assert.equal(container.querySelector(".row-name")?.textContent, "alpha");
+  assert.equal(container.querySelectorAll("li.session").length, 2);
+  assert.equal(container.querySelector(".row-count")?.textContent, "2 sessions");
+  assert.equal(container.querySelector(".part-guard") === null, true);
 });
 
-void test("a healthy row shows the list inside its row and no guard message", () => {
-  const row = rowOf({ state: "idle", sessionList: [{ key: "s1", state: "idle", lastLine: "x" }] });
+void test("one session draws no session line: the row shows its text once and its Open opens it", () => {
+  const row = rowOf({ state: "idle", lastLine: "Pushed t1", sessionList: [TWO[0]] });
   const container = mountRow(row, { ok: true });
-  assert.equal(container.querySelectorAll("li.session").length, 1);
-  assert.equal(container.querySelector(".part-guard") === null, true);
+  assert.equal(container.querySelector("ul.sessions") === null, true, "no session list");
+  assert.equal(container.querySelector(".row-count")?.textContent, "1 session");
+  const line = container.querySelector(".row-text");
+  assert.deepEqual([line?.textContent, line?.getAttribute("title")], ["Pushed t1", "Pushed t1"]);
+  assert.equal(container.textContent?.split("Pushed t1").length, 2, "the text shows once");
+  assert.equal(btn(container, "open")?.textContent, "Open");
+});
+
+void test("the row line shows agent markdown as plain words; the original stays in title", () => {
+  const raw = "- **#311:** no hourly `deploy` run";
+  const c = mountRow(rowOf({ state: "idle", lastLine: raw }), { ok: true });
+  const line = c.querySelector(".row-text");
+  assert.deepEqual(
+    [line?.textContent, line?.getAttribute("title")],
+    ["#311: no hourly deploy run", raw],
+  );
+});
+
+void test("an on row shows New session, Stop and Go idle as labelled icon buttons, then Open", () => {
+  const row = rowOf({ state: "idle", paused: false, running: 0, sessionList: [] });
+  const c = mountRow(row, { ok: true });
+  const controls = [...c.querySelectorAll(".row-actions [data-control]")].map((b) => [
+    b.getAttribute("data-control"),
+    b.getAttribute("aria-label"),
+    b.getAttribute("title"),
+    b.querySelector("svg") !== null,
+  ]);
+  assert.deepEqual(controls, [
+    ["session-new", "New session alpha", "New session", true],
+    ["idle", "Go idle alpha", "Go idle", true],
+    ["stop", "Stop alpha", "Stop", true],
+    ["open", "Open alpha", null, false],
+  ]);
+});
+
+void test("New session opens the project address in a tab new for every click", async (t) => {
+  /** @type {string[]} */
+  const names = [];
+  /** @type {string[]} */
+  const replaced = [];
+  const tab = {
+    location: { href: "about:blank", replace: (/** @type {string} */ u) => replaced.push(u) },
+    focus: () => {},
+  };
+  t.mock.method(window, "open", (/** @type {string} */ _url, /** @type {string} */ name) => {
+    names.push(name);
+    return tab;
+  });
+  const c = mountRow(rowOf({ state: "idle", sessionList: [] }), { ok: true });
+  for (let i = 0; i < 2; i += 1) {
+    await act(async () => {
+      btn(c, "session-new")?.click();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+  }
+  assert.deepEqual(replaced, ["http://127.0.0.1:4100/", "http://127.0.0.1:4100/"]);
+  assert.match(names[0] ?? "", /^xenomoon-new-a1-4100-[A-Za-z0-9_-]+$/);
+  assert.notEqual(names[0], names[1]);
+});
+
+void test("an off row shows Start as text and no New session, Stop or session count", () => {
+  const row = /** @type {import("./rows.js").HubViewRow} */ (
+    /** @type {unknown} */ ({ id: "a1", name: "alpha", port: 4100, state: "off" })
+  );
+  const c = mountRow(row, { ok: true });
+  const controls = [...c.querySelectorAll("[data-control]")].map((b) => b.textContent);
+  assert.deepEqual(controls, ["Start"]);
+  assert.equal(c.querySelector(".row-count") === null, true);
+  assert.equal(c.querySelector(".row-port")?.textContent, ":4100");
+});
+
+void test("a working row's activity shows its tool as the chip and the rest as the line", () => {
+  const c = mountRow(rowOf({ state: "working", activity: "Read src/a.js" }), { ok: true });
+  assert.deepEqual(
+    [c.querySelector(".row-chip")?.textContent, c.querySelector(".row-text")?.textContent],
+    ["Read", "src/a.js"],
+  );
 });
 
 /** The row's pause button text, or null. @param {Record<string, unknown>} status */

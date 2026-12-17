@@ -1,4 +1,4 @@
-// The Tokens tab's loader: one GET /api/usage per load(). Never throws: a non-ok answer, a rejected
+// The Tokens section's loader: one GET /api/usage per load(). Never throws: a non-ok answer, a rejected
 // fetch or a non-object body is { ok: false }.
 import { pageFetch, request } from "../../core/request.js";
 

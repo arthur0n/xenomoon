@@ -1,5 +1,5 @@
-// Pure rules of the external ("paid") agents on the React page: the side-panel strip and
-// the Settings cards. A card's values live in a plain
+// Pure rules of the external ("paid") agents on the React page: the cards of the Settings window's
+// External agents section. A card's values live in a plain
 // draft object; these functions build, read and refresh it. No request is made here.
 
 /** @typedef {import("../../../../lib/types.js").AgentPublicDescriptor} AgentDescriptor */
@@ -13,41 +13,11 @@ const VERDICT_MODELS_SHOWN = 4;
 /** One card's editable values.
  * @typedef {{ enabled: boolean, fields: Record<string, string>,
  *   model: { choice: string, custom: string }, roles: Record<string, boolean> }} AgentDraft */
-/** @typedef {{ id: string, className: string, title: string | undefined, dotClass: string,
- *   label: string, state: string }} PaidRow */
 
 /** A catalog worth showing: an array with at least one entry (anything else keeps what is shown).
  * @param {unknown} catalog @returns {catalog is AgentDescriptor[]} */
 export function catalogUsable(catalog) {
   return Array.isArray(catalog) && catalog.length > 0;
-}
-
-/** The strip rows + badge text for a usable catalog. @param {AgentDescriptor[]} agents
- * @returns {{ rows: PaidRow[], badge: string }} */
-export function paidStrip(agents) {
-  let warns = 0;
-  const rows = agents.map((a) => {
-    const on = a.status?.enabled === true;
-    const problem = on && a.health ? (a.health.caveat ?? a.health.error) : undefined;
-    if (problem) warns++;
-    const roles = a.status?.roles;
-    return {
-      id: a.id,
-      className: `paid-agent-row${on ? " on" : ""}${problem ? " warn" : ""}`,
-      title: problem === "" ? undefined : problem,
-      dotClass: `dot${on ? (problem ? " warn" : "") : " idle"}`,
-      label: a.label,
-      state: on
-        ? problem
-          ? "⚠ needs attention"
-          : roles?.length
-            ? roles.join(" · ")
-            : "active"
-        : "off",
-    };
-  });
-  const onCount = agents.filter((a) => a.status?.enabled === true).length;
-  return { rows, badge: `${onCount}/${agents.length}${warns ? " ⚠" : ""}` };
 }
 
 /** One-line verdict for a check result.

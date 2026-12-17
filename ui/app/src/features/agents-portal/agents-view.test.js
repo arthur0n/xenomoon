@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import {
   CUSTOM,
   catalogUsable,
-  paidStrip,
   verdictText,
   initialDraft,
   fieldView,
@@ -46,45 +45,7 @@ const fields = /** @type {AgentDescriptor["fields"]} */ ([
   { key: "model", label: "Model", type: "select" },
 ]);
 
-void test("strip: off, active and roles rows", () => {
-  const { rows } = paidStrip([
-    agent({ id: "a" }),
-    agent({ id: "b" }, { enabled: true }),
-    agent({ id: "c" }, { enabled: true, roles: ["researcher", "reviewer"] }),
-  ]);
-  assert.deepEqual(nth(rows, 0), {
-    id: "a",
-    className: "paid-agent-row",
-    title: undefined,
-    dotClass: "dot idle",
-    label: "Hermes",
-    state: "off",
-  });
-  assert.equal(nth(rows, 1).className, "paid-agent-row on");
-  assert.equal(nth(rows, 1).dotClass, "dot");
-  assert.equal(nth(rows, 1).state, "active");
-  assert.equal(nth(rows, 2).state, "researcher · reviewer");
-});
-
-void test("strip: warn by caveat; error warns only when enabled", () => {
-  const health = { ok: true, caveat: "no web backend", error: "down", checkedAt: 1 };
-  const { rows, badge } = paidStrip([
-    agent({ id: "a", health }, { enabled: true }),
-    agent({ id: "b", health: { ok: false, error: "down", checkedAt: 1 } }, { enabled: true }),
-    agent({ id: "c", health: { ok: false, error: "down", checkedAt: 1 } }),
-  ]);
-  assert.equal(nth(rows, 0).className, "paid-agent-row on warn");
-  assert.equal(nth(rows, 0).title, "no web backend");
-  assert.equal(nth(rows, 0).dotClass, "dot warn");
-  assert.equal(nth(rows, 0).state, "⚠ needs attention");
-  assert.equal(nth(rows, 1).title, "down");
-  assert.equal(nth(rows, 2).className, "paid-agent-row");
-  assert.equal(nth(rows, 2).title, undefined);
-  assert.equal(badge, "2/3 ⚠");
-});
-
-void test("strip: badge without ⚠ and unusable catalogs", () => {
-  assert.equal(paidStrip([agent({}, { enabled: true }), agent()]).badge, "1/2");
+void test("unusable catalogs", () => {
   for (const bad of [[], null, undefined, { a: 1 }, "x"]) assert.equal(catalogUsable(bad), false);
   assert.equal(catalogUsable([agent()]), true);
 });

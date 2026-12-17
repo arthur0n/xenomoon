@@ -1,4 +1,4 @@
-// The per-agent rows of the Skills window (SkillsModal.jsx): one block per agent, its current
+// The per-agent rows of the Settings window's Skills section (SkillsSection.jsx): one block per agent, its current
 // skills, and the rest under a "+ add" fold. Rules: skills-view.js (agentBlocks).
 import { agentBlocks } from "./skills-view.js";
 

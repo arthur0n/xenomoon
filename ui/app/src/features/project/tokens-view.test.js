@@ -1,4 +1,4 @@
-// Pure tests for the Tokens tab figures (tokens-view.js).
+// Pure tests for the Tokens section figures (tokens-view.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { TOKENS_NOTE, fmtTokens, sessionRows, tokensRows } from "./tokens-view.js";

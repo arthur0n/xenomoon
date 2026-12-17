@@ -1,9 +1,8 @@
-// The Settings (⚙) window (#settings-modal) with Save and "Apply &
-// restart": opens at once and loads the catalog fresh;
+// The "External agents" section of the Settings window (features/settings/SettingsModal.jsx), with
+// Save, "Apply & restart" and Cancel: loads the catalog fresh each time the window opens;
 // one AgentCard per agent, every card's draft kept here by agent id so Save can read them.
 import { useEffect, useRef, useState } from "react";
 import { LoadError } from "../../components/LoadError.jsx";
-import { Modal } from "../../components/Modal.jsx";
 import { modals } from "../../core/modals.js";
 import AgentCard from "./AgentCard.jsx";
 import { agents } from "./agents-data.js";
@@ -24,8 +23,8 @@ const close = () => {
   modals.close("settings");
 };
 
-/** The window's content; mounts on each open. */
-function SettingsWindow() {
+/** The section's content; mounts on each open of the window. */
+export default function AgentsSection() {
   const [descs, setDescs] = useState(/** @type {AgentDescriptor[]} */ ([]));
   const [drafts, setDrafts] = useState(/** @type {Record<string, AgentDraft>} */ ({}));
   const [error, setError] = useState("");
@@ -79,9 +78,6 @@ function SettingsWindow() {
   const save = async () => {
     setError("");
     const err = saveError(await agentRequests.save(agentSettings(descs, drafts)));
-    // A saved change reloads the shared catalog even when the window closed meanwhile (enable/
-    // disable just changed: repaint the strip); `alive` guards only this window's state.
-    if (err === null) void agents.load();
     if (!alive.current) return;
     if (err !== null) {
       setError(err);
@@ -101,7 +97,6 @@ function SettingsWindow() {
       setRestarting(false);
       return;
     }
-    void agents.load();
     await agentRequests.restart();
     setTimeout(() => {
       window.location.reload();
@@ -169,17 +164,4 @@ function SettingsWindow() {
       </div>
     </>
   );
-}
-
-/** The window's frame: around its content, and around its guard's message after a crash.
- * @param {import("react").ReactNode} m */
-export const settingsFrame = (m) => (
-  <Modal name="settings" id="settings-modal" head="Settings">
-    {m}
-  </Modal>
-);
-
-/** The window frame; the ⚙ button opens it. */
-export default function SettingsModal() {
-  return settingsFrame(<SettingsWindow />);
 }

@@ -1,0 +1,140 @@
+/* The Settings window (SettingsModal.jsx): wider than the other windows, a vertical section list on
+   the left and the chosen section on the right. The section scrolls; its action row stays in view. */
+.settings-window {
+  width: min(58rem, 100%);
+  height: min(44rem, 90vh);
+  overflow: hidden;
+}
+
+.settings-layout {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  gap: 16px;
+}
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-right: 12px;
+  border-right: 1px solid var(--border);
+}
+
+.settings-tab {
+  padding: 7px 10px;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  color: var(--text-2);
+  cursor: pointer;
+  transition:
+    color 0.12s ease,
+    background 0.12s ease;
+}
+
+.settings-tab:hover {
+  color: var(--text);
+  background: var(--panel-2);
+}
+
+.settings-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* The chosen section: filled, outlined and bold, so it reads without colour. */
+.settings-tab.on {
+  color: var(--text);
+  font-weight: 700;
+  background: var(--accent-dim);
+  border-color: var(--accent-border);
+}
+
+.settings-panel {
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.settings-panel[hidden] {
+  display: none;
+}
+
+.settings-panel .modal-actions {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  padding: 8px 0 2px;
+  background: var(--panel);
+}
+
+/* External agents: the card parts are flat siblings in the list; each takes its own row, the
+   fields at a readable width, the checkboxes spaced apart. */
+#agents-portal-list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+#agents-portal-list > .modal-sub,
+#agents-portal-list > .settings-install,
+#agents-portal-list > .settings-status,
+#agents-portal-list > .modal-actions,
+#agents-portal-list > .settings-divider {
+  align-self: stretch;
+}
+
+#agents-portal-list .form-label {
+  margin-top: 8px;
+}
+
+#agents-portal-list .form-input {
+  width: min(26rem, 100%);
+}
+
+#agents-portal-list .settings-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 16px;
+}
+
+/* Skills: the project's own skills in columns (about three at this width), "+ new skill" under them. */
+#project-skills-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  column-gap: 12px;
+}
+
+#project-skills-list > .tree-empty,
+#project-skills-list > .new-item-btn {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 640px) {
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .settings-nav {
+    flex-direction: row;
+    overflow-x: auto;
+    padding: 0 0 8px;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .settings-tab {
+    flex: none;
+  }
+}

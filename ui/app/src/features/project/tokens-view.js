@@ -1,4 +1,4 @@
-// Pure figures of the Tokens tab for the React page: the /api/usage answer as rows of data.
+// Pure figures of the Settings window's Tokens section for the React page: the /api/usage answer as rows of data.
 
 /** @typedef {{ name: string, input: number, output: number, cacheCreate: number, cacheRead: number, cost: number, total: number }} UsageSession */
 /** @typedef {{ sessionCount: number, totalCount: number, totals: { input: number, output: number, cacheCreate: number, cacheRead: number, cost: number }, hitRate: number, accepted: number, costPerAcceptedChange: number | null, tokensPerAcceptedChange: number | null, topSessions: UsageSession[] }} Usage */

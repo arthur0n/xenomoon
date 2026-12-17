@@ -1,4 +1,4 @@
-// The Tokens view of the project pane. Loads /api/usage on mount, on "↺ refresh" and after each
+// The Tokens section of the Settings window (features/settings/SettingsModal.jsx). Loads /api/usage on mount, on "↺ refresh" and after each
 // project reload (useProject's object changes); only the newest load of a mounted pane writes state.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { LoadError } from "../../components/LoadError.jsx";

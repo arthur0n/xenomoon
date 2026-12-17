@@ -1,9 +1,11 @@
-// One button of a hub row (the row's Open, Start, Stop and each session's Open, Stop, New session):
+// One button of a hub row (the row's Open, Start, Stop, Go idle/Continue, New session and each session's Open, Stop):
 // its idle or busy text, blocked through blockedOf (row-ops.js), and a click that starts the
 // request through the row's `run`. `control` is the button's unique data-control inside the row
 // (App.jsx useRefocus finds it again by it); `pressed` false keeps the idle text on a kind that runs.
+// With `icon` the button draws the icon; its text stays in the aria-label, the title and a hidden span.
 
 import { blockedOf } from "./row-ops.js";
+import Icon from "./icons.jsx";
 
 /** @typedef {import("./hub-api.js").RowResult} RowResult */
 /** @typedef {import("./row-ops.js").Busy} Busy */
@@ -33,10 +35,11 @@ const BUTTON_TEXT = {
  *   control?: string,
  *   pressed?: boolean,
  *   onPress?: () => void,
+ *   icon?: import("./icons.jsx").IconName,
  * }} props */
 export default function RowButton(props) {
   const { kind, call, variant, rowId, busy, stale, run, label } = props;
-  const { control = kind, pressed = true, onPress } = props;
+  const { control = kind, pressed = true, onPress, icon } = props;
   const [idle, working] = BUTTON_TEXT[kind];
   const active = busy === kind && pressed;
   const text = active ? working : idle;
@@ -47,6 +50,7 @@ export default function RowButton(props) {
       className={`btn ${variant}`}
       data-control={control}
       aria-label={label(text)}
+      title={icon ? text : undefined}
       aria-busy={active || undefined}
       aria-disabled={blocked || undefined}
       onClick={() => {
@@ -55,7 +59,14 @@ export default function RowButton(props) {
         run(rowId, kind, call);
       }}
     >
-      {text}
+      {icon ? (
+        <>
+          <Icon name={icon} />
+          <span className="visually-hidden">{text}</span>
+        </>
+      ) : (
+        text
+      )}
     </button>
   );
 }

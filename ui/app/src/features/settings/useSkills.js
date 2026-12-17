@@ -1,4 +1,4 @@
-// The Skills window's data, as a hook (SkillsModal.jsx renders it): the load with its guards and
+// The Skills section's data, as a hook (SkillsSection.jsx renders it): the load with its guards and
 // Try again, the save, the agent-skills reload after a save and the same load again after the setup
 // wizard. The cleanup makes every pending load stale and closes the nested setup window.
 // Rules: skills-view.js; requests: skills-data.js.
@@ -22,7 +22,8 @@ import { skillsData } from "./skills-data.js";
 /** @typedef {import("./skills-view.js").Draft} Draft */
 /** @typedef {import("./skills-view.js").SessionState} Session */
 
-/** The Skills window's state and actions; call it once per open (the window mounts fresh). */
+/** The Skills section's state and actions; call it once per open (the section mounts fresh the first
+ * time it shows after the Settings window opens). */
 export function useSkills() {
   const [session, setSession] = useState(/** @type {Session} */ ("loading"));
   const [builtins, setBuiltins] = useState(/** @type {Draft} */ ({}));
@@ -49,7 +50,7 @@ export function useSkills() {
     setSession(lists);
   };
 
-  // The window's load: both GETs; either failing fails it. One at a time (a "Try again" while a load
+  // The section's load: both GETs; either failing fails it. One at a time (a "Try again" while a load
   // runs sends nothing) unless `supersede` (the wizard's reload: the running load goes stale), and
   // only the newest load writes (the cleanup makes every pending one stale). True: lists filled.
   const loadGen = useRef(0);
@@ -85,7 +86,7 @@ export function useSkills() {
       loadGen.current++;
       loadingRef.current = false;
       alive.current = false;
-      modals.close("skill-setup"); // the wizard lives inside this window
+      modals.close("skill-setup"); // the wizard lives inside this section
     };
   }, []);
 
@@ -112,7 +113,7 @@ export function useSkills() {
     if (!alive.current) return;
     const outcome = saveOutcome(results, changes.length);
     if (outcome.kind === "close") {
-      modals.close("skills");
+      modals.close("settings");
       return;
     }
     if (outcome.kind === "saved-agents") {
@@ -140,7 +141,7 @@ export function useSkills() {
     modals.open("skill-setup");
   };
 
-  // The wizard just wrote the overrides: clear the lists, then run the window's load for both lists
+  // The wizard just wrote the overrides: clear the lists, then run the section's load for both lists
   // (a running one goes stale, so its pre-wizard drafts never land and a Save never erases the
   // opt-ins). A failed reload is "failed" (Try again, Save blocked); the note shows after the next
   // good load, also one started by "Try again".

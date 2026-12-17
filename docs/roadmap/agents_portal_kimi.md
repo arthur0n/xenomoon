@@ -59,8 +59,8 @@ the one prefix branch of `ui/server/core/http/request-handler.js`, handled in
 of the generic form.
 
 **Portal UI (built)** — `ui/app/src/features/agents-portal/`, data-driven from
-`GET /api/agents`: one `AgentCard.jsx` per agent (listed by `PaidAgents.jsx`, opened from
-`SettingsModal.jsx`). Per card: **test** (`runTest`), **sign in** (`runAuth`) and **set up**
+`GET /api/agents`: one `AgentCard.jsx` per agent, listed by `AgentsSection.jsx`, the
+"External agents" section of the Settings window (`features/settings/SettingsModal.jsx`). Per card: **test** (`runTest`), **sign in** (`runAuth`) and **set up**
 (`runSetup`) in `card-flow.js`, then save; the requests go through `agents-requests.js`
 (`POST /api/agents/:id/{check,auth,setup}`), the catalog and the drafts through `agents-data.js`
 and `agents-view.js`. Typedefs in `ui/lib/types.js`. The Kimi side is

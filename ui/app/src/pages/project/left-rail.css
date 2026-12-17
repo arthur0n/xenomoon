@@ -130,25 +130,22 @@
   gap: 6px;
 }
 
-/* ---- 3 · More — Promote · Design (primary) + Agents · Skills · Tokens ---- */
+/* ---- 3 · More — one tab row: Promote · Agents, with the rescan control trailing ---- */
 .rail-more {
   flex: 1;
-}
-
-.wb-tabs {
-  flex: none;
-  padding: 9px 12px 0;
 }
 
 .rail-more .rail-body {
   padding-top: 10px;
 }
 
-/* Primary surfaces — Promote · Design. Stamped display labels under a
-   warm-silver accent line when active. */
-.wb-tabs-primary {
+/* Stamped display labels under a warm-silver accent line when active. */
+.wb-tabs {
+  flex: none;
   display: flex;
+  align-items: center;
   gap: 2px;
+  margin: 9px 12px 0;
   border-bottom: 1px solid var(--border);
 }
 
@@ -176,12 +173,18 @@
   color: var(--text-2);
 }
 
+.wb-tab:focus-visible,
+.wb-refresh:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .wb-tab.on {
   color: var(--text);
   border-bottom-color: var(--accent);
 }
 
-/* A live count rides each primary tab — a struck pellet. Neutral by default,
+/* A live count rides each tab — a struck pellet. Neutral by default,
    ember-hot on Promote when a request is waiting. */
 .wb-count {
   display: inline-grid;
@@ -211,56 +214,12 @@
   color: color-mix(in oklab, var(--bg) 78%, var(--accent));
 }
 
-/* Secondary surfaces — project meta, deliberately quieter: smaller etched
-   chips on their own line under a hairline, with the rescan control trailing. */
-.wb-tabs-secondary {
-  display: flex;
-  align-items: center;
-  gap: 1px;
-  margin-top: 7px;
-  padding-top: 6px;
-  border-top: 1px solid var(--border);
-}
-
-.wb-subtab {
-  background: none;
-  border: none;
-  padding: 2px 7px;
-  border-radius: var(--radius-sm);
-  font-family: var(--font-ui);
-  font-size: 10.5px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  color: var(--text-4);
-  cursor: pointer;
-  transition: color 0.12s ease;
-}
-
-.wb-subtab:hover {
-  color: var(--text-2);
-}
-
-.wb-subtab.on {
-  color: var(--accent-text);
-}
-
-.wb-subtab .count {
-  margin-left: 3px;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  color: var(--text-4);
-}
-
-.wb-subtab.on .count {
-  color: var(--accent-text);
-}
-
 .wb-refresh {
-  margin-left: auto;
   flex: none;
+  margin-bottom: 2px;
   font-size: 13px;
   line-height: 1;
-  color: var(--text-4);
+  color: var(--text-3);
 }
 
 .wb-refresh:hover {

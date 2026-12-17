@@ -8,7 +8,6 @@ import {
   agentRow,
   bannerLines,
   decideMessage,
-  designRow,
   livePromotions,
   paneFor,
   pendingText,
@@ -50,9 +49,9 @@ void test("startTab: a stored valid tab is used, under the xenomoon-side-tab key
   /** @type {string[]} */
   const asked = [];
   const storage = {
-    /** @param {string} k */ getItem: (k) => (asked.push(k), "tokens"),
+    /** @param {string} k */ getItem: (k) => (asked.push(k), "agents"),
   };
-  assert.equal(startTab(storage), "tokens");
+  assert.equal(startTab(storage), "agents");
   assert.deepEqual(asked, ["xenomoon-side-tab"]);
   assert.equal(startTab({ getItem: () => null }), "promote");
   assert.equal(startTab(null), "promote");
@@ -60,6 +59,11 @@ void test("startTab: a stored valid tab is used, under the xenomoon-side-tab key
 
 void test("startTab: a stored unknown tab gives promote", () => {
   assert.equal(startTab({ getItem: () => "tasks" }), "promote");
+});
+
+void test("startTab: a stored tab that was removed (Design, Skills, Tokens) gives promote", () => {
+  for (const gone of ["assets", "skills", "tokens"])
+    assert.equal(startTab({ getItem: () => gone }), "promote", gone);
 });
 
 void test("startTab: a throwing storage gives promote", () => {
@@ -86,19 +90,15 @@ void test("saveTab: writes the key and swallows a throwing storage", () => {
   });
 });
 
-void test("paneFor: promote → promotions, the four project tabs → project", () => {
+void test("paneFor: promote → promotions, agents → project", () => {
   assert.equal(paneFor("promote"), "promotions");
-  for (const t of ["assets", "agents", "skills", "tokens"]) assert.equal(paneFor(t), "project");
+  assert.equal(paneFor("agents"), "project");
 });
 
 void test("tabCounts: counts as text, '' for 0 and for an unknown project", () => {
-  const s = project({
-    designDocs: [{ path: "a.md", title: "A" }],
-    agents: [],
-    skills: ["x", "y"],
-  });
-  assert.deepEqual(tabCounts(s), { design: "1", agents: "", skills: "2" });
-  assert.deepEqual(tabCounts(null), { design: "", agents: "", skills: "" });
+  assert.deepEqual(tabCounts(project({ agents: [{ name: "qa", model: null }] })), { agents: "1" });
+  assert.deepEqual(tabCounts(project({ agents: [] })), { agents: "" });
+  assert.deepEqual(tabCounts(null), { agents: "" });
 });
 
 void test("promotions: live keeps requested + approved in order; pending text; empty line", () => {
@@ -177,12 +177,7 @@ void test("NEW_PROMPTS keep the exact starter texts", () => {
   );
 });
 
-void test("designRow and agentRow", () => {
-  assert.deepEqual(designRow({ path: "design/x.md", title: "X" }), {
-    path: "design/x.md",
-    desc: "— X",
-    ref: "@design/x.md",
-  });
+void test("agentRow", () => {
   assert.deepEqual(agentRow({ name: "qa", model: "opus" }), {
     name: "qa",
     label: agentLabel("qa"),

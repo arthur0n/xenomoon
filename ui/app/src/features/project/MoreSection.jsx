@@ -1,6 +1,6 @@
-// The side panel's last section, `section.rail-section.rail-more`:
-// the tab bar (Promote, Design, Agents, Skills, Tokens, rescan) and the two panes. Rules:
-// ./project-view.js. ProjectPane renders the banner and the tree only while a project tab is on.
+// The side panel's last section, `section.rail-section.rail-more`: one tab row (Promote, Agents,
+// rescan) and the two panes. Rules: ./project-view.js. ProjectPane renders the banner and the
+// agents list only while the Agents tab is on. Skills and Tokens live in the Settings window.
 import { useMemo, useState } from "react";
 import { useStore } from "../../core/store.js";
 import { projectInfo, useProject } from "../../core/project-info.js";
@@ -43,71 +43,47 @@ export default function MoreSection({ send }) {
 
   return (
     <section className="rail-section rail-more">
-      <div className="wb-tabs">
-        <div className="wb-tabs-primary" role="tablist">
-          <button
-            className={`wb-tab${on("promote")}`}
-            data-tab="promote"
-            onClick={() => {
-              pick("promote");
-            }}
-          >
-            Promote
-            <span className="wb-count" id="promote-tabcount">
-              {pending}
-            </span>
-          </button>
-          <button
-            className={`wb-tab${on("assets")}`}
-            data-tab="assets"
-            onClick={() => {
-              pick("assets");
-            }}
-          >
-            Design
-            <span className="wb-count" id="design-tabcount">
-              {counts.design}
-            </span>
-          </button>
-        </div>
-        <div className="wb-tabs-secondary" role="tablist">
-          <button
-            className={`wb-subtab${on("agents")}`}
-            data-tab="agents"
-            onClick={() => {
-              pick("agents");
-            }}
-          >
-            Agents<span className="count">{counts.agents}</span>
-          </button>
-          <button
-            className={`wb-subtab${on("skills")}`}
-            data-tab="skills"
-            onClick={() => {
-              pick("skills");
-            }}
-          >
-            Skills<span className="count">{counts.skills}</span>
-          </button>
-          <button
-            className={`wb-subtab${on("tokens")}`}
-            data-tab="tokens"
-            onClick={() => {
-              pick("tokens");
-            }}
-          >
-            Tokens
-          </button>
-          <button
-            className="icon-btn wb-refresh"
-            id="refresh"
-            title="Rescan the project"
-            aria-label="Rescan the project"
-            onClick={() => void projectInfo.reload()}
-          >
-            ↺
-          </button>
-        </div>
+      <div className="wb-tabs" role="tablist" aria-label="Project">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "promote"}
+          className={`wb-tab${on("promote")}`}
+          data-tab="promote"
+          onClick={() => {
+            pick("promote");
+          }}
+        >
+          Promote
+          <span className="wb-count" id="promote-tabcount">
+            {pending}
+          </span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "agents"}
+          className={`wb-tab${on("agents")}`}
+          data-tab="agents"
+          onClick={() => {
+            pick("agents");
+          }}
+        >
+          Agents
+          <span className="wb-count" id="agents-tabcount">
+            {counts.agents}
+          </span>
+        </button>
+        <button
+          type="button"
+          className="icon-btn wb-refresh"
+          id="refresh"
+          title="Rescan the project"
+          aria-label="Rescan the project"
+          onClick={() => void projectInfo.reload()}
+        >
+          ↺
+        </button>
       </div>
 
       <div className="rail-body">
@@ -115,9 +91,7 @@ export default function MoreSection({ send }) {
           <PromotionsPane send={send} />
         </div>
         <div className="wb-pane" id="project-pane" hidden={pane !== "project"}>
-          {pane === "project" ? (
-            <ProjectPane tab={/** @type {"assets" | "agents" | "skills" | "tokens"} */ (tab)} />
-          ) : null}
+          {pane === "project" ? <ProjectPane /> : null}
         </div>
       </div>
     </section>

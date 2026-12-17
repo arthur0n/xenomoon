@@ -27,7 +27,7 @@
 @import "../../features/project/promotions.css";
 @import "../../components/modal-form.css";
 @import "../../features/settings/hermes-settings.css";
+@import "../../features/settings/settings-window.css";
 @import "../../features/tasks/task-answer.css";
 @import "../../features/project/tokens-pane.css";
 @import "./small-screens.css";
-@import "../../features/agents-portal/paid-agents.css";

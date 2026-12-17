@@ -58,12 +58,22 @@
   background: var(--panel-3);
 }
 
-/* Header icons (settings 🎛️, skills 🧩) — a comfortably bigger tap target than the tiny
+/* Header icons (the settings gear) — a comfortably bigger tap target than the tiny
    default .icon-btn, which is shared with text buttons like "+ new" / "clear". */
 .topbar-right .icon-btn {
   font-size: 15px;
   padding: 4px 7px;
   line-height: 1;
+}
+
+.topbar-right .icon-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* An inline SVG icon inside a header button: no baseline gap under it. */
+.topbar-icon {
+  display: block;
 }
 
 .badge {
@@ -267,36 +277,6 @@
 .tree-item:hover {
   background: var(--panel-2);
   color: var(--text);
-}
-
-.tree-item-path {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.tree-add-btn {
-  display: none;
-  margin-left: auto;
-  flex-shrink: 0;
-  background: none;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text-2);
-  font-size: 11px;
-  line-height: 1;
-  padding: 1px 5px;
-  cursor: pointer;
-}
-
-.tree-add-btn:hover {
-  background: var(--accent);
-  color: var(--bg);
-  border-color: var(--accent);
-}
-
-.tree-item:hover .tree-add-btn {
-  display: inline-flex;
-  align-items: center;
 }
 
 .tree-item .desc {

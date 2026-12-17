@@ -1,17 +1,64 @@
 // The hub page: every project as one row, fed only by the hub client's stream (hub-api.js) and the
 // list logic of rows.js (groups, order, state, label, buttons). One group per rowSections section, in
-// its order: "Needs you" (any domain) on top, then one per domain, then "No domain". The page adds the
-// connection notices, the tab title, and each row's running request (row-ops.js), with focus put back
-// on the same control when a row moves group.
+// its order: "Needs you" (any domain) on top, then the filter chips, then one group per domain, then
+// "No domain". The header's search and the chips filter the shown rows on the page only. Beside the
+// list stands the Conductor panel (HubConductor.jsx). The page adds the connection notices, the tab
+// title, and each row's running request (row-ops.js), with focus put back on the same control when a
+// row moves group.
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PartGuard } from "../../components/PartGuard.jsx";
 import HubHeader from "./HubHeader.jsx";
 import HubPauseAll from "./HubPauseAll.jsx";
 import HubNotices from "./HubNotices.jsx";
+import HubSearch from "./HubSearch.jsx";
+import { ConductorPart } from "./HubConductor.jsx";
 import ProjectRow from "./ProjectRow.jsx";
 import { IDLE, makeRowOps } from "./row-ops.js";
 import { nameOf, rowSections } from "./rows.js";
 import { idleOf } from "../../../../lib/hub-rows.js";
+
+/** @typedef {"all" | "needs" | "working" | "idle" | "other"} FilterKey */
+
+/** The filter chips in order, with their words. @type {Array<[FilterKey, string]>} */
+const FILTERS = [
+  ["all", "All"],
+  ["needs", "Needs you"],
+  ["working", "Working"],
+  ["idle", "Idle"],
+  ["other", "Other"],
+];
+
+/** The chip a row's screen state falls under (never "all").
+ * @param {import("./rows.js").ScreenState} state @returns {FilterKey} */
+function filterOf(state) {
+  if (state === "needs-you") return "needs";
+  if (state === "working" || state === "idle") return state;
+  return "other";
+}
+
+/** The filter chips: real buttons with aria-pressed and real counts; "Other" only when some row
+ * is in another state.
+ * @param {{ counts: Record<FilterKey, number>, value: FilterKey, onChange: (k: FilterKey) => void }} props */
+function HubFilters({ counts, value, onChange }) {
+  return (
+    <div className="hub-filters" role="group" aria-label="Show projects">
+      {FILTERS.filter(([key]) => key !== "other" || counts.other > 0).map(([key, text]) => (
+        <button
+          key={key}
+          type="button"
+          className="filter"
+          data-filter={key}
+          aria-pressed={value === key}
+          onClick={() => {
+            onChange(key);
+          }}
+        >
+          {text} <span className="filter-count">{counts[key]}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
 
 /** @typedef {ReturnType<typeof import("./hub-api.js").makeHubApi>} HubApi */
 /** @typedef {import("./hub-api.js").HubSnapshot} HubSnapshot */
@@ -59,8 +106,27 @@ export default function App({ api, rowOps }) {
 
   // hub-api.js checks only id and state; the rows are the hub's HubViewRow (server.js:19-21).
   const rows = /** @type {HubViewRow[]} */ (/** @type {unknown} */ (snapshot?.rows ?? []));
-  const sections = rowSections(rows);
-  const needs = sections.find((s) => s.key === "needs-you")?.items ?? [];
+  const all = rowSections(rows);
+  const needs = all.find((s) => s.key === "needs-you")?.items ?? [];
+  const [query, setQuery] = useState("");
+  const [chosen, setFilter] = useState(/** @type {FilterKey} */ ("all"));
+  const items = all.flatMap((s) => s.items);
+  /** @type {Record<FilterKey, number>} */
+  const counts = { all: items.length, needs: 0, working: 0, idle: 0, other: 0 };
+  for (const item of items) counts[filterOf(item.screen.state)] += 1;
+  // A chosen "Other" whose chip went away (no row left in another state) shows all again.
+  const filter = chosen === "other" && counts.other === 0 ? "all" : chosen;
+  const q = query.trim().toLowerCase();
+  /** @param {RowItem} item */
+  const shown = (item) =>
+    (filter === "all" || filterOf(item.screen.state) === filter) &&
+    (q === "" || (nameOf(item.row) || item.row.id).toLowerCase().includes(q));
+  const sections = all
+    .map((s) => ({ ...s, items: s.items.filter(shown) }))
+    .filter((s) => s.items.length > 0);
+  const top = sections.filter((s) => s.key === "needs-you");
+  const rest = sections.filter((s) => s.key !== "needs-you");
+  const reach = rows.filter((r) => r.state === "on").length;
   const stale = snapshot?.connection === "reconnecting";
   const [ops] = useState(() => rowOps ?? makeRowOps());
   const opMap = useSyncExternalStore(ops.subscribe, ops.snapshot);
@@ -84,31 +150,38 @@ export default function App({ api, rowOps }) {
     document.title = needs.length ? `(${needs.length}) XenomoonForge Hub` : "XenomoonForge Hub";
   }, [needs.length]);
 
+  /** @param {import("./rows.js").RowSection} section */
+  const group = (section) => (
+    <RowGroup key={section.key} section={section} api={api} ops={ops} opMap={opMap} stale={stale} />
+  );
+
   return (
     <div className="hub">
       <HubHeader connection={snapshot?.connection ?? "connecting"}>
+        <PartGuard part="project search">
+          <HubSearch value={query} onChange={setQuery} />
+        </PartGuard>
         <PartGuard part="go idle all">
           <HubPauseAll api={api} stale={stale} />
         </PartGuard>
       </HubHeader>
-      <main
-        className="hub-main"
-        data-stale={stale || undefined}
-        onFocus={refocus.onFocus}
-        onBlur={refocus.onBlur}
-      >
-        <HubNotices snapshot={snapshot} />
-        {sections.map((section) => (
-          <RowGroup
-            key={section.key}
-            section={section}
-            api={api}
-            ops={ops}
-            opMap={opMap}
-            stale={stale}
-          />
-        ))}
-      </main>
+      <div className="hub-body">
+        <main
+          className="hub-main"
+          data-stale={stale || undefined}
+          onFocus={refocus.onFocus}
+          onBlur={refocus.onBlur}
+        >
+          <HubNotices snapshot={snapshot} />
+          {top.map(group)}
+          {items.length > 0 && <HubFilters counts={counts} value={filter} onChange={setFilter} />}
+          {rest.map(group)}
+          {items.length > 0 && sections.length === 0 && (
+            <p className="hub-none">No project matches.</p>
+          )}
+        </main>
+        <ConductorPart reach={reach} />
+      </div>
     </div>
   );
 }

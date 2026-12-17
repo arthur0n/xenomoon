@@ -41,7 +41,7 @@ export default function HubPauseAll({ api, stale }) {
     return (
       <button
         type="button"
-        className="btn btn-quiet"
+        className={kind === "idle" ? "btn btn-quiet" : "btn"}
         data-control={`all-${kind}`}
         aria-busy={active || undefined}
         aria-disabled={blocked || undefined}

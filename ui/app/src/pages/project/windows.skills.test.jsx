@@ -1,20 +1,18 @@
-// The Skills window's save and its reload after the setup wizard, and the Settings window's empty
-// and failed lists. Each window is mounted alone; every request is answered by a routed fetch stub
+// The Settings window's Skills section: its save and its reload after the setup wizard; and the
+// External agents section's empty and failed lists. The window is mounted alone; every request is answered by a routed fetch stub
 // that records the calls and can hold one answer open (windows.test.jsx covers the opening).
 import { cleanup, mount } from "../../core/test-dom.js";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { modals } from "../../core/modals.js";
-import SettingsModal from "../../features/agents-portal/SettingsModal.jsx";
 import { agents } from "../../features/agents-portal/agents-data.js";
-import { SkillsModal } from "../../features/settings/SkillsModal.jsx";
+import SettingsModal from "../../features/settings/SettingsModal.jsx";
 import { SKILLS_LOAD_FAILED } from "../../features/settings/skills-view.js";
 import { AFTER_SETUP_WORKSPACE } from "../../features/settings/wizard-view.js";
-import { click, open, settle } from "./windows-test-support.js";
+import { click, open, settle, showSection } from "./windows-test-support.js";
 
 afterEach(() => {
   cleanup();
-  modals.close("skills");
   modals.close("skill-setup");
   modals.close("settings");
   agents.api.setState({ catalog: null }, true);
@@ -85,14 +83,18 @@ const text = (selector) => document.body.querySelector(selector)?.textContent ??
 const saveDisabled = () =>
   /** @type {HTMLButtonElement | null} */ (document.body.querySelector("#skills-save"))?.disabled;
 
-/** Open the Skills window and let its first load answer. */
-async function openSkills() {
-  mount(<SkillsModal />);
-  open("skills");
+/** Open the Settings window on its Skills section and let the first load answer; the External
+ * agents section's own load is held, so only the Skills requests reach the fetch stub.
+ * @param {import("node:test").TestContext} t */
+async function openSkills(t) {
+  t.mock.method(agents, "load", () => new Promise(() => {}));
+  mount(<SettingsModal />);
+  open("settings");
+  showSection("skills");
   await settle();
 }
 
-/** In the open Skills window: the wizard, first context, Next, Save; then let the answers land. */
+/** In the open Skills section: the wizard, first context, Next, Save; then let the answers land. */
 async function runWizard() {
   click("#skill-setup-open");
   await settle();
@@ -102,7 +104,7 @@ async function runWizard() {
   await settle();
 }
 
-void test("Skills Save sends the overrides and closes the window on a good answer", async (t) => {
+void test("Skills Save sends the overrides and closes the Settings window on a good answer", async (t) => {
   const posts = /** @type {unknown[]} */ ([]);
   routeFetch(t, (route, _n, body) => {
     if (route === "GET /api/skills")
@@ -115,14 +117,14 @@ void test("Skills Save sends the overrides and closes the window on a good answe
     posts.push([route, body]);
     return SAVED;
   });
-  await openSkills();
+  await openSkills(t);
   click("#skills-save");
   await settle();
   assert.deepEqual(posts, [
     ["POST /api/skills", { overrides: { "*": "off", lint: "off", ws: "on" } }],
   ]);
-  assert.equal(modals.isOpen("skills"), false);
-  assert.equal(document.body.querySelector("#skills-modal"), null);
+  assert.equal(modals.isOpen("settings"), false);
+  assert.equal(document.body.querySelector("#settings-modal"), null);
 });
 
 void test("a failed Skills Save shows its text in #skills-error and the window stays", async (t) => {
@@ -131,11 +133,11 @@ void test("a failed Skills Save shows its text in #skills-error and the window s
     if (route === "GET /api/agent-skills") return OLD.agents;
     return { error: "disk full" };
   });
-  await openSkills();
+  await openSkills(t);
   click("#skills-save");
   await settle();
   assert.equal(text("#skills-error"), "disk full");
-  assert.equal(modals.isOpen("skills"), true);
+  assert.equal(modals.isOpen("settings"), true);
   assert.equal(saveDisabled(), false, "Save works again");
 });
 
@@ -146,7 +148,7 @@ void test("the wizard's save loads both lists again, with Loading… meanwhile, 
     if (route === "GET /api/skills") return n === 1 ? OLD.skills : NEW.skills;
     return n === 1 ? OLD.agents : agentsLater.promise;
   });
-  await openSkills();
+  await openSkills(t);
   await runWizard();
   assert.equal(seen.count("GET /api/skills"), 2);
   assert.equal(seen.count("GET /api/agent-skills"), 2);
@@ -173,7 +175,7 @@ void test("a failed reload after the wizard shows the load error; Try again brin
     if (route === "GET /api/skills") return n === 1 ? OLD.skills : n === 2 ? FAIL : NEW.skills;
     return n === 2 ? NEW.agents : n === 1 ? OLD.agents : NEW.agents;
   });
-  await openSkills();
+  await openSkills(t);
   await runWizard();
   assert.equal(text(".load-error-text"), SKILLS_LOAD_FAILED);
   assert.equal(text(".load-error button"), "Try again");
@@ -197,13 +199,13 @@ void test("a first load still running when the wizard saves never shows its old 
     if (route === "GET /api/skills") return n === 1 ? OLD.skills : NEW.skills;
     return n === 1 ? firstAgents.promise : NEW.agents;
   });
-  await openSkills(); // the first agent-skills answer is held: the window is still loading
+  await openSkills(t); // the first agent-skills answer is held: the section is still loading
   await runWizard(); // the wizard loads /api/skills itself (second GET); the reload is the third
   assert.equal(seen.count("GET /api/agent-skills"), 2);
   assert.equal(seen.count("GET /api/skills"), 3);
   firstAgents.release(OLD.agents);
   await settle();
-  const shown = document.body.querySelector("#skills-modal")?.textContent ?? "";
+  const shown = document.body.querySelector("#settings-panel-skills")?.textContent ?? "";
   assert.equal(shown.includes("old-"), false, "nothing of the first load shows");
   assert.equal(shown.includes("new-agent"), true);
   assert.equal(text("#skills-builtins-list"), "new-lint");

@@ -1,12 +1,13 @@
 // The hub page on screen: one group per section of rows.js in its order; a "Needs you" row shows its
 // domain, a working row its activity line; a row that crashes shows the guard's message
 // while the other rows stay; a crash outside the rows shows the whole-page message (HubPage, as main.jsx mounts it).
-import { cleanup, mount } from "../../core/test-dom.js";
+import { cleanup, domWindow, mount } from "../../core/test-dom.js";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { StrictMode, act } from "react";
 import App, { HubPage } from "./App.jsx";
 import ProjectRow from "./ProjectRow.jsx";
+import { ConductorPart } from "./HubConductor.jsx";
 import { IDLE, makeRowOps } from "./row-ops.js";
 
 afterEach(cleanup);
@@ -114,21 +115,129 @@ void test("one domain and nothing waiting: one group titled with the domain", ()
   assert.deepEqual(groupsOf(container), ["domain:webapp: webapp"]);
 });
 
-void test("a needs-you row shows its domain label, and none when it has no domain", () => {
-  const screen = { state: /** @type {const} */ ("needs-you"), label: "Needs you", waiting: "" };
+void test("a needs-you row is a card with its domain label (none without a domain) and its question once", () => {
+  const screen = {
+    state: /** @type {const} */ ("needs-you"),
+    label: "Needs you",
+    waiting: "When is it done?",
+  };
   const withDomain = mountRow({ ...screen, domain: "webapp" });
-  assert.equal(withDomain.querySelector(".row-meta .row-domain")?.textContent, "webapp");
+  assert.equal(withDomain.querySelector(".row-card .row-domain")?.textContent, "webapp");
+  assert.equal(withDomain.querySelector(".row-waiting")?.textContent, "When is it done?");
+  assert.equal(withDomain.textContent?.split("When is it done?").length, 2, "shown once");
+  assert.equal(withDomain.querySelector("input, textarea") === null, true, "no answer field");
   cleanup();
   const without = mountRow({ ...screen, domain: "" });
   assert.equal(without.querySelector(".row-domain") === null, true, "no empty label");
 });
 
-void test("a working row shows its activity in one line; an idle row none", () => {
+void test("a working row shows its activity in one line; an idle row with no text none", () => {
   const working = mountRow({ state: "working", label: "Working", activity: "Read src/a.js" });
-  assert.equal(working.querySelector(".row-meta + .row-activity")?.textContent, "Read src/a.js");
+  const text = working.querySelector(".row-line .row-text");
+  assert.deepEqual([text?.textContent, text?.getAttribute("title")], ["src/a.js", "src/a.js"]);
   cleanup();
   const idle = mountRow({ state: "idle", label: "Idle" });
-  assert.equal(idle.querySelector(".row-activity") === null, true, "no activity line");
+  assert.equal(idle.querySelector(".row-text")?.textContent, "", "no text");
+});
+
+const MIXED = [
+  onRow("a", "alpha", { state: "working" }, "webapp"),
+  onRow("b", "beta", { state: "waiting", lastLine: "Pick one" }, "webapp"),
+  onRow("c", "gamma", { state: "idle" }, "webapp"),
+  onRow("d", "delta", { state: "idle" }, "expoapp"),
+];
+const OFF_E = { ...onRow("e", "eps", {}), state: "off", port: 4200 };
+
+/** The chips as "text count, pressed". @param {HTMLElement} c */
+const chipsOf = (c) =>
+  [...c.querySelectorAll(".hub-filters .filter")].map(
+    (b) => `${b.textContent ?? ""}${b.getAttribute("aria-pressed") === "true" ? " *" : ""}`,
+  );
+
+/** @param {HTMLElement} c */
+const shownNames = (c) => [...c.querySelectorAll(".row-name")].map((n) => n.textContent ?? "");
+
+void test("the filter chips show real counts and filter the rows; Other only when a row is in another state", () => {
+  const { container } = mount(<App api={fakeApi(MIXED)} />);
+  assert.deepEqual(chipsOf(container), ["All 4 *", "Needs you 1", "Working 1", "Idle 2"]);
+  const chip = (/** @type {string} */ key) =>
+    /** @type {HTMLButtonElement} */ (container.querySelector(`[data-filter="${key}"]`));
+  const press = (/** @type {string} */ key) => {
+    act(() => {
+      chip(key).click();
+    });
+  };
+  press("idle");
+  assert.deepEqual(shownNames(container), ["delta", "gamma"]);
+  assert.equal(chip("idle").getAttribute("aria-pressed"), "true");
+  press("needs");
+  assert.deepEqual(shownNames(container), ["beta"]);
+  press("all");
+  assert.equal(shownNames(container).length, 4);
+  cleanup();
+  const withOff = mount(<App api={fakeApi([...MIXED, OFF_E])} />);
+  assert.deepEqual(chipsOf(withOff.container).at(-1), "Other 1");
+});
+
+void test("the search filters the rows by name; Escape clears it; Ctrl+K focuses it", () => {
+  const { container } = mount(<App api={fakeApi(MIXED)} />);
+  const input = /** @type {HTMLInputElement} */ (container.querySelector(".hub-search-input"));
+  assert.equal(input.getAttribute("placeholder"), "Jump to a project");
+  const type = (/** @type {string} */ value) => {
+    act(() => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      set?.call(input, value);
+      input.dispatchEvent(event(new domWindow.Event("input", { bubbles: true })));
+    });
+  };
+  /** @param {unknown} e @returns {Event} */
+  function event(e) {
+    return /** @type {Event} */ (e);
+  }
+  type("ALP");
+  assert.deepEqual(shownNames(container), ["alpha"]);
+  type("zzz");
+  assert.deepEqual(shownNames(container), []);
+  assert.equal(container.querySelector(".hub-none")?.textContent, "No project matches.");
+  act(() => {
+    input.dispatchEvent(
+      event(new domWindow.KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+    );
+  });
+  assert.equal(input.value, "");
+  assert.equal(shownNames(container).length, 4);
+  act(() => {
+    document.dispatchEvent(
+      event(new domWindow.KeyboardEvent("keydown", { key: "k", ctrlKey: true, cancelable: true })),
+    );
+  });
+  assert.equal(document.activeElement, input);
+});
+
+void test("the Conductor panel counts the projects that are on and offers nothing that does not work", () => {
+  const { container } = mount(<App api={fakeApi([...MIXED, OFF_E])} />);
+  const panel = /** @type {HTMLElement} */ (container.querySelector("aside.conductor"));
+  assert.equal(panel.querySelector(".conductor-title")?.textContent, "Conductor");
+  assert.equal(panel.querySelector(".conductor-reach")?.textContent, "4 projects in reach");
+  assert.match(panel.querySelector(".conductor-empty")?.textContent ?? "", /^Not connected yet/);
+  assert.equal(panel.querySelector("input")?.disabled, true);
+  assert.equal(panel.querySelector("button") === null, true, "no buttons");
+});
+
+void test("a Conductor panel that cannot render shows its own message; the rows stay", (t) => {
+  quietConsole(t);
+  // A count that is no number: writing it as text throws inside the panel.
+  const bad = /** @type {number} */ (/** @type {unknown} */ ({ toString: "bad" }));
+  const { container } = mount(
+    <>
+      <ConductorPart reach={bad} />
+      <App api={fakeApi(MIXED)} />
+    </>,
+  );
+  const titles = [...container.querySelectorAll(".part-guard-title")].map((n) => n.textContent);
+  assert.deepEqual(titles, ["The conductor panel stopped working."]);
+  assert.equal(container.querySelector(".part-guard")?.tagName, "ASIDE");
+  assert.equal(shownNames(container).length, 4);
 });
 
 void test("a row that throws while rendering shows its message; the other row stays", (t) => {

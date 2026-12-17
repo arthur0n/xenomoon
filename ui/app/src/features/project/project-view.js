@@ -1,18 +1,16 @@
-// Pure rules of the side panel's last section (Promote / Design / Agents / Skills / Tokens) for
-// the React page. Small pure parts, as data.
+// Pure rules of the side panel's last section (Promote / Agents) for the React page, and the
+// starter prompts of its "+ new …" buttons. Small pure parts, as data.
 import { agentLabel, agentInitial } from "../../core/agents.js";
 import { homePath } from "./header-text.js";
 
 /** @typedef {import("../../../../lib/types.js").ProjectState} ProjectState */
 /** @typedef {import("../../../../lib/types.js").Promotion} Promotion */
-/** @typedef {import("../../../../lib/types.js").DesignDoc} DesignDoc */
 /** @typedef {import("../../../../lib/types.js").AgentEntry} AgentEntry */
 
 export const TAB_KEY = "xenomoon-side-tab";
-/** Every selectable tab of the section; a stale value falls back to "promote". */
-export const TABS = new Set(["promote", "assets", "agents", "skills", "tokens"]);
-/** Tabs that render into the project pane (the rest: the promotions pane). */
-export const PROJECT_TABS = new Set(["assets", "agents", "skills", "tokens"]);
+/** Every selectable tab of the section; a stale value (also a removed tab such as "assets",
+ * "skills" or "tokens") falls back to "promote". */
+export const TABS = new Set(["promote", "agents"]);
 
 /** Starter prompts for the "+ new …" buttons. */
 export const NEW_PROMPTS = {
@@ -53,21 +51,16 @@ export function saveTab(storage, tab) {
 
 /** Which pane shows for a tab. @param {string} tab @returns {"promotions" | "project"} */
 export function paneFor(tab) {
-  return PROJECT_TABS.has(tab) ? "project" : "promotions";
+  return tab === "agents" ? "project" : "promotions";
 }
 
 /** @param {number} n @returns {string} */
 const countText = (n) => (n ? String(n) : "");
 
 /** Tab count captions ("" for 0 or an unknown project).
- * @param {ProjectState | null} s @returns {{ design: string, agents: string, skills: string }} */
+ * @param {ProjectState | null} s @returns {{ agents: string }} */
 export function tabCounts(s) {
-  if (!s) return { design: "", agents: "", skills: "" };
-  return {
-    design: countText(s.designDocs.length),
-    agents: countText(s.agents.length),
-    skills: countText(s.skills.length),
-  };
+  return { agents: s ? countText(s.agents.length) : "" };
 }
 
 /** The live promotions (requested or approved), order kept.
@@ -126,11 +119,6 @@ export function rowKeys(names) {
     taken.add(key);
     return key;
   });
-}
-
-/** @param {DesignDoc} d @returns {{ path: string, desc: string, ref: string }} */
-export function designRow(d) {
-  return { path: d.path, desc: `— ${d.title}`, ref: `@${d.path}` };
 }
 
 /** @param {AgentEntry} a @returns {{ name: string, label: string, sigil: string, desc: string }} */

@@ -1,11 +1,13 @@
-// The 🧩 topbar button and the Skills window (#skills-btn, #skills-modal). The window renders the
-// setup wizard after its own content, so the wizard stacks above it and reads its /api/skills answer.
-// Rules: skills-view.js; requests: skills-data.js; data and state: useSkills.js; agent rows: SkillsRows.jsx.
+// The "Skills" section of the Settings window (SettingsModal.jsx): the session and agent skill
+// toggles with their Save, then the project's own skills with "+ new skill", and the setup wizard, which
+// it renders after its own content so the wizard stacks above the window and reads its /api/skills
+// answer. Rules: skills-view.js; requests: skills-data.js; data and state: useSkills.js; agent rows:
+// SkillsRows.jsx.
 import { Fragment } from "react";
 import { LoadError } from "../../components/LoadError.jsx";
-import { Modal } from "../../components/Modal.jsx";
 import { WindowGuard } from "../../components/WindowGuard.jsx";
 import { modals } from "../../core/modals.js";
+import ProjectSkills from "../project/ProjectSkills.jsx";
 import { canSaveSkills, SKILLS_LOAD_FAILED, toggle, toggleAgentSkill } from "./skills-view.js";
 import { AFTER_SETUP_WORKSPACE } from "./wizard-view.js";
 import { SkillSetupModal, SkillToggleRows, setupFrame } from "./SkillSetupModal.jsx";
@@ -19,26 +21,12 @@ const LOADING = (
 );
 const LABEL_STYLE = { marginBottom: "0.25rem" };
 
-/** The 🧩 button: opens the Skills window. */
-export function SkillsButton() {
-  return (
-    <button
-      className="icon-btn"
-      id="skills-btn"
-      type="button"
-      title="Skills — which skills the session and agents load"
-      aria-label="Open skills"
-      onClick={() => {
-        modals.open("skills");
-      }}
-    >
-      🧩
-    </button>
-  );
-}
+const closeWindow = () => {
+  modals.close("settings");
+};
 
-/** The window's content; mounted fresh on each open. */
-function SkillsBody() {
+/** The section's content; mounted the first time the section shows after the window opens. */
+export default function SkillsSection() {
   const {
     session,
     lists,
@@ -63,8 +51,8 @@ function SkillsBody() {
   return (
     <>
       <p className="modal-sub">
-        <strong>Skills</strong> — game sessions default to framework-only skills. Opt in workspace
-        and built-in skills below; changes take effect on the next session start.
+        <strong>Session skills</strong> — game sessions default to framework-only skills. Opt in
+        workspace and built-in skills below; changes take effect on the next session start.
       </p>
       <p className="modal-sub muted">Framework skills (xenomoon) are always on.</p>
       <div
@@ -152,6 +140,12 @@ function SkillsBody() {
         />
       )}
 
+      <hr className="settings-divider" />
+      <p className="modal-sub">
+        <strong>Project skills</strong> — the skills in this project&apos;s own folder.
+      </p>
+      <ProjectSkills onNew={closeWindow} />
+
       <div
         className="modal-error"
         id="skills-error"
@@ -160,13 +154,7 @@ function SkillsBody() {
         {error.text}
       </div>
       <div className="modal-actions">
-        <button
-          className="btn ghost"
-          id="skills-cancel"
-          onClick={() => {
-            modals.close("skills");
-          }}
-        >
+        <button className="btn ghost" id="skills-cancel" onClick={closeWindow}>
           Cancel
         </button>
         <button
@@ -190,17 +178,4 @@ function SkillsBody() {
       </WindowGuard>
     </>
   );
-}
-
-/** The window's frame: around its content, and around its guard's message after a crash.
- * @param {import("react").ReactNode} m */
-export const skillsFrame = (m) => (
-  <Modal name="skills" id="skills-modal" head="Skills">
-    {m}
-  </Modal>
-);
-
-/** The Skills window "skills"; it also renders the setup wizard window "skill-setup" above it. */
-export function SkillsModal() {
-  return skillsFrame(<SkillsBody />);
 }

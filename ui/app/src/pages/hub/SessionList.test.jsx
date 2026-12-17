@@ -1,10 +1,11 @@
-// The sessions list of one hub row, alone: a line per session with its Open and Stop, and the one
-// New session button; every request goes through the row's `run`.
+// The sessions list of one hub row, alone: a line per session with its Stop and Open, drawn only for
+// two or more sessions; every request goes through the row's `run`.
 import { cleanup, mount } from "../../core/test-dom.js";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { act } from "react";
 import SessionList from "./SessionList.jsx";
+import { sessionsOf } from "./rows.js";
 
 afterEach(cleanup);
 
@@ -50,7 +51,16 @@ function setup(opts = {}) {
   const view = (
     /** @type {import("./rows.js").HubViewRow} */ row,
     /** @type {Busy | null} */ busy = opts.busy ?? null,
-  ) => <SessionList row={row} api={api} busy={busy} stale={opts.stale ?? false} run={run} />;
+  ) => (
+    <SessionList
+      row={row}
+      sessions={sessionsOf(row)}
+      api={api}
+      busy={busy}
+      stale={opts.stale ?? false}
+      run={run}
+    />
+  );
   return { stops, runs, view };
 }
 
@@ -97,12 +107,17 @@ void test("two sessions show both lines, each with its Open and Stop under disti
     b.getAttribute("data-control"),
   );
   assert.deepEqual(controls, [
-    "session-open:s1",
     "session-stop:s1",
-    "session-open:s2",
+    "session-open:s1",
     "session-stop:s2",
-    "session-new",
+    "session-open:s2",
   ]);
+  assert.equal(
+    btn(container, "session-stop:s1")?.getAttribute("title"),
+    "Stop",
+    "icon has a title",
+  );
+  assert.equal(btn(container, "session-stop:s1")?.querySelector("svg") !== null, true);
   const labels = ["session-open:s1", "session-stop:s1", "session-open:s2", "session-stop:s2"].map(
     (c) => btn(container, c)?.getAttribute("aria-label"),
   );
@@ -129,32 +144,26 @@ void test("pressing a session's Open opens that session's tab name and address",
   assert.deepEqual(replaced, ["http://127.0.0.1:4100/?session=s1"]);
 });
 
-void test("New session shows for an on row with no sessions, opens the project address, a new tab per click", (t) => {
-  const { names, replaced } = fakeOpen(t);
-  const { runs, view } = setup();
-  const { container } = mount(view(rowOf([])));
-  assert.equal(container.querySelector("ul.sessions") === null, true, "no list");
-  assert.equal(btn(container, "session-new")?.textContent, "New session");
-  act(() => btn(container, "session-new")?.click());
-  act(() => btn(container, "session-new")?.click());
-  assert.equal(runs.length, 2);
-  assert.deepEqual(replaced, ["http://127.0.0.1:4100/", "http://127.0.0.1:4100/"]);
-  assert.match(names[0] ?? "", /^xenomoon-new-a1-4100-[A-Za-z0-9_-]+$/);
-  assert.notEqual(names[0], names[1]);
+void test("no session or one session draws nothing (the row's Open opens the one)", () => {
+  const { view } = setup();
+  const none = mount(view(rowOf([])));
+  assert.equal(none.container.innerHTML, "");
+  cleanup();
+  const one = mount(view(rowOf([LIST[0]])));
+  assert.equal(one.container.innerHTML, "");
 });
 
-void test("an off row shows no list and no New session", () => {
+void test("an off row shows no list", () => {
   const { container } = mount(setup().view(rowOf(LIST, { state: "off" })));
   assert.equal(container.innerHTML, "");
 });
 
-void test("while stale the session Stop is blocked and sends nothing; Open and New session are not", (t) => {
+void test("while stale the session Stop is blocked and sends nothing; Open is not", (t) => {
   fakeOpen(t);
   const { stops, runs, view } = setup({ stale: true });
   const { container } = mount(view(rowOf()));
   assert.equal(btn(container, "session-stop:s1")?.getAttribute("aria-disabled"), "true");
   assert.equal(btn(container, "session-open:s1")?.getAttribute("aria-disabled"), null);
-  assert.equal(btn(container, "session-new")?.getAttribute("aria-disabled"), null);
   act(() => btn(container, "session-stop:s1")?.click());
   assert.deepEqual([runs.length, stops.length], [0, 0]);
   act(() => btn(container, "session-open:s1")?.click());
@@ -167,13 +176,13 @@ void test("only the pressed session button shows the busy text; every button is 
   const { container, rerender } = mount(view(row));
   act(() => btn(container, "session-stop:s1")?.click());
   rerender(view(row, "session-stop"));
-  const texts = ["session-stop:s1", "session-stop:s2", "session-open:s1", "session-new"].map(
-    (c) => [btn(container, c)?.textContent, btn(container, c)?.getAttribute("aria-disabled")],
-  );
+  const texts = ["session-stop:s1", "session-stop:s2", "session-open:s1"].map((c) => [
+    btn(container, c)?.textContent,
+    btn(container, c)?.getAttribute("aria-disabled"),
+  ]);
   assert.deepEqual(texts, [
     ["Stopping…", "true"],
     ["Stop", "true"],
     ["Open", "true"],
-    ["New session", "true"],
   ]);
 });

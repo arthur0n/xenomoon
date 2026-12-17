@@ -47,6 +47,8 @@ rtk proxy gh run list --workflow=<deploy>.yml --branch=<prod> --status=completed
 
 Fail on any non-success conclusion. "Merged" is not a receipt; the deploy conclusion is.
 
+For one issue the check is `issuekit deploy-check <issue#>`: the run that counts contains the issue's landing commit and has every deploy job finished, one of them succeeded. A green run whose deploy jobs were skipped is not a deploy.
+
 ## A stale branch is NEVER a pipeline blocker — the tool has the command
 
 Never escalate a stale branch to the human, never ask them to `reset --hard`. The
@@ -76,7 +78,7 @@ Same rule for the rest of the gh surface: `issuekit branch <#>` (create), `issue
 merge), `issuekit pr retarget <PR#> --base <b>` (warns that no checks fire),
 `issuekit branch contained` (the containment evidence below, as a command),
 `issuekit cleanup` (lists every leftover branch and worktree; `cleanup --apply` removes the proven ones),
-`issuekit deploy-check` (the deploy conclusion below, as a command).
+`issuekit deploy-check <issue#>` (the deploy conclusion below for one issue, as a command; without a number it answers for the tip of `main`).
 
 ## Exact output matters here
 

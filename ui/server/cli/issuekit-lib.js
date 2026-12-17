@@ -34,9 +34,12 @@ import { applyProjectGithubIdentity, assertIdentityCurrent, installedUser } from
 
 /**
  * `.issuekit.json` — written by `init`, read by everything. Every key is optional: a config
- * written by an older version must still load rather than crash the CLI.
+ * written by an older version must still load rather than crash the CLI. `deployJobs`: the exact
+ * names of the deploy workflow's deploy jobs (`deploy-check <issue#>`; unset: names starting "deploy"). `deployInputs`: the
+ * inputs the Publish deploy part passes when it starts the deploy workflow (#201; unset: none).
  * @typedef {{ repo?: string, ghUser?: string, base?: string, branchPrefix?: string,
- *   mergeMethod?: string, deployWorkflow?: string, prodBranch?: string }} IssuekitConfig
+ *   mergeMethod?: string, deployWorkflow?: string, prodBranch?: string,
+ *   deployJobs?: string[], deployInputs?: Record<string, string> }} IssuekitConfig
  */
 
 /** Read a flag as a string, or undefined. @param {string | boolean | undefined} v */

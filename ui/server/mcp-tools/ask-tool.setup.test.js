@@ -119,7 +119,8 @@ test("setup kinds (#151): refused once the block is recorded, naming it", async 
 });
 
 test("how-far (#151): the recorded default stop is offered first and marked; without one, route order", async () => {
-  const block = { way: "pr-into-main", main: "main", goLive: "ci", defaultStop: "merged" };
+  // goLive none: no go live point (#201 adds it only under ci).
+  const block = { way: "pr-into-main", main: "main", goLive: "none", defaultStop: "merged" };
   assert.ok(ways.writeWaysOfWorking(scratch, block));
   await ask({ kind: "how-far", issue: 7 });
   const opts = /** @type {{ label: string, meaning: string }[]} */ (question("how-far").options);

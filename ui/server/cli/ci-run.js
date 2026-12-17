@@ -15,7 +15,7 @@ export const READ_TIMEOUT_MS = 20_000;
  *   | { state: "none" }} CommitRun */
 
 /** @typedef {{ name?: string, conclusion?: string }} RunStep */
-/** @typedef {{ name?: string, conclusion?: string, steps?: RunStep[] }} RunJob */
+/** @typedef {{ name?: string, status?: string, conclusion?: string, steps?: RunStep[] }} RunJob */
 /** @typedef {{ databaseId?: number, headSha?: string, status?: string, conclusion?: string,
  *   createdAt?: string, url?: string }} RunRow */
 
@@ -75,18 +75,32 @@ export function runOfCommit({ repo, workflow, branch, sha }, deps = {}) {
     return v;
   });
   const run = rows.filter((r) => r.headSha === sha).sort(newestFirst)[0];
-  if (!run) return { state: "none" };
+  return run ? stateOf(repo, run, deps) : { state: "none" };
+}
+
+/** What one run says: running, success, or failed with its first failed step (jobs read).
+ * @param {string} repo @param {RunRow} run @param {CiDeps} deps @returns {CommitRun} */
+function stateOf(repo, run, deps) {
   const url = run.url ?? "";
   if (run.status !== "completed") return { state: "running", url };
   if (run.conclusion === "success") return { state: "success", url };
-  const jobs = reading(`the jobs of run ${run.databaseId} of ${repo}`, () => {
-    const v = /** @type {{ jobs?: RunJob[] } | null} */ (
-      parse(read(["run", "view", String(run.databaseId), "-R", repo, "--json", "jobs"]))
-    );
-    return v?.jobs ?? [];
-  });
+  const jobs = runJobs(repo, run.databaseId ?? 0, deps);
   const failedStep = firstFailedStep(jobs) || `run ${run.conclusion}`;
   return { state: "failed", url, failedStep, conclusion: String(run.conclusion ?? "") };
+}
+
+/** One run by its id (`gh run view <id> --json`), judged as runOfCommit judges its run.
+ * @param {{ repo: string, id: number }} q @param {CiDeps} [deps] @returns {CommitRun} */
+export function runById({ repo, id }, deps = {}) {
+  const read = deps.gh ?? ghRead;
+  const run = reading(`run ${id} of ${repo}`, () => {
+    const v = /** @type {RunRow | null} */ (
+      parse(read(["run", "view", String(id), "-R", repo, "--json", "databaseId,status,conclusion,url"])) // prettier-ignore
+    );
+    if (!v || typeof v !== "object") throw new Error("gh did not answer a run");
+    return v;
+  });
+  return stateOf(repo, { ...run, databaseId: run.databaseId ?? id }, deps);
 }
 
 /** @typedef {{ state: "success", url: string }
@@ -115,11 +129,11 @@ function judge(run, waited, graceMs, limitMs) {
   return null;
 }
 
-/** Waits for the run of one commit (the newest run decides, as in runOfCommit) until it is
- * decided or a limit passes. Never throws: a gh failure is "undecided" with gh's text.
- * @param {{ repo: string, workflow: string, branch: string, sha: string }} q
- * @param {WaitLimits} [limits] @param {WaitDeps} [deps] @returns {Promise<WaitVerdict>} */
-export async function waitForRun(q, limits = {}, deps = {}) {
+/** Reads `read` every `pollMs` until judge decides or a limit passes: the one wait loop of
+ * waitForRun and waitForRunId. Never throws: a gh failure is "undecided" with gh's text.
+ * @param {() => CommitRun} read @param {WaitLimits} limits @param {WaitDeps} deps
+ * @returns {Promise<WaitVerdict>} */
+async function waitOn(read, limits, deps) {
   const { pollMs = 15_000, graceMs = 90_000, limitMs = 20 * 60_000 } = limits;
   const now = deps.now ?? Date.now;
   const sleep = deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
@@ -128,7 +142,7 @@ export async function waitForRun(q, limits = {}, deps = {}) {
     /** @type {CommitRun} */
     let run;
     try {
-      run = runOfCommit(q, deps);
+      run = read();
     } catch (e) {
       return { state: "undecided", reason: "gh-error", detail: e instanceof Error ? e.message : String(e) }; // prettier-ignore
     }
@@ -136,6 +150,22 @@ export async function waitForRun(q, limits = {}, deps = {}) {
     if (verdict) return verdict;
     await sleep(pollMs);
   }
+}
+
+/** Waits for the run of one commit (the newest run decides, as in runOfCommit) until it is
+ * decided or a limit passes. Never throws: a gh failure is "undecided" with gh's text.
+ * @param {{ repo: string, workflow: string, branch: string, sha: string }} q
+ * @param {WaitLimits} [limits] @param {WaitDeps} [deps] @returns {Promise<WaitVerdict>} */
+export function waitForRun(q, limits = {}, deps = {}) {
+  return waitOn(() => runOfCommit(q, deps), limits, deps);
+}
+
+/** Waits for one run by its id (a dispatched run, or the run in progress that carries the
+ * commit), with waitForRun's limits, polling and verdicts (#201).
+ * @param {{ repo: string, id: number }} q @param {WaitLimits} [limits] @param {WaitDeps} [deps]
+ * @returns {Promise<WaitVerdict>} */
+export function waitForRunId(q, limits = {}, deps = {}) {
+  return waitOn(() => runById(q, deps), limits, deps);
 }
 
 /** The commit at the tip of `branch` on GitHub. @param {string} repo @param {string} branch
@@ -148,4 +178,70 @@ export function branchTip(repo, branch, deps = {}) {
   if (!/^[0-9a-f]{40}$/.test(sha))
     throw new Error(`cannot read the tip of ${branch} on ${repo}: gh answered "${sha}"`);
   return sha;
+}
+
+/** The jobs of one run (`gh run view --json jobs`: name, status, conclusion, steps).
+ * @param {string} repo @param {number} id @param {CiDeps} [deps] @returns {RunJob[]} */
+export function runJobs(repo, id, deps = {}) {
+  const read = deps.gh ?? ghRead;
+  return reading(`the jobs of run ${id} of ${repo}`, () => {
+    const v = /** @type {{ jobs?: RunJob[] } | null} */ (
+      parse(read(["run", "view", String(id), "-R", repo, "--json", "jobs"]))
+    );
+    return v?.jobs ?? [];
+  });
+}
+
+/** Runs per page of GitHub's REST run list (its `per_page` maximum). */
+export const PER_PAGE = 100;
+
+/** The jq that turns the REST run list into RunRow fields (gh run list's names). */
+const RUN_ROWS =
+  "[.workflow_runs[] | {databaseId: .id, headSha: .head_sha, status, conclusion, createdAt: .created_at, url: .html_url}]"; // prettier-ignore
+
+/** Page `page` (from 1, PER_PAGE runs) of the runs of `workflow` on `branch` created at or after
+ * `since` (ISO 8601), newest first, whatever their commit. GitHub REST "List workflow runs for a
+ * workflow" (https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-workflow):
+ * `created` takes the search date syntax, `>=YYYY-MM-DDTHH:MM:SSZ` for "on or after"
+ * (https://docs.github.com/en/search-github/getting-started-with-searching-on-github/understanding-the-search-syntax#query-for-dates);
+ * `per_page` max 100; with `branch` or `created` it answers at most 1,000 runs per search.
+ * @param {{ repo: string, workflow: string, branch: string, since: string, page: number }} q
+ * @param {CiDeps} [deps] @returns {RunRow[]} */
+export function workflowRunsPage({ repo, workflow, branch, since, page }, deps = {}) {
+  const read = deps.gh ?? ghRead;
+  const query = new URLSearchParams({ branch, created: `>=${since}`, per_page: String(PER_PAGE), page: String(page) }); // prettier-ignore
+  const api = `repos/${repo}/actions/workflows/${encodeURIComponent(workflow)}/runs?${query}`;
+  const rows = reading(`the ${workflow} runs on ${branch} of ${repo}`, () => {
+    const v = /** @type {RunRow[] | null} */ (parse(read(["api", api, "--jq", RUN_ROWS])));
+    if (!Array.isArray(v)) throw new Error("gh did not answer a list");
+    return v;
+  });
+  return [...rows].sort(newestFirst);
+}
+
+/** The committer date of commit `sha` (ISO 8601). @param {string} repo @param {string} sha
+ * @param {CiDeps} [deps] @returns {string} */
+export function commitDate(repo, sha, deps = {}) {
+  const read = deps.gh ?? ghRead;
+  const date = reading(`the date of ${sha} on ${repo}`, () =>
+    read(["api", `repos/${repo}/commits/${sha}`, "--jq", ".commit.committer.date"]).trim(),
+  );
+  if (Number.isNaN(Date.parse(date)))
+    throw new Error(`cannot read the date of ${sha} on ${repo}: gh answered "${date}"`);
+  return date;
+}
+
+/** Whether commit `head` contains commit `base` (GitHub compare base...head: "ahead" or
+ * "identical"; "behind" and "diverged" do not). @param {string} repo @param {string} base
+ * @param {string} head @param {CiDeps} [deps] @returns {boolean} */
+export function commitContains(repo, base, head, deps = {}) {
+  const read = deps.gh ?? ghRead;
+  const status = reading(`the compare ${base}...${head} of ${repo}`, () =>
+    read(["api", `repos/${repo}/compare/${base}...${head}`, "--jq", ".status"]).trim(),
+  );
+  if (!["ahead", "identical", "behind", "diverged"].includes(status))
+    throw new Error(
+      `cannot read the compare ${base}...${head} of ${repo}: gh answered "${status}"`,
+    );
+  return status === "ahead" || status === "identical";
 }

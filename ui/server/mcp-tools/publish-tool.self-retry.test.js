@@ -100,7 +100,8 @@ test("(b) a second failure: STOPPED with the fault line; the third call, no retr
   const third = rig();
   assert.match(await third.call({ issue: 159 }), /^PUBLISHED: #159 is now at /);
   assert.equal(third.ran[0], "push");
-  assert.equal(fileFlow().at, "waiting-proof");
+  // "merged" is the landing point of a route that ends on `go live` (#201): the issue waits for the deploy.
+  assert.equal(fileFlow().at, "ready-not-published");
   assert.equal(fileFlow().blocked, undefined);
 });
 

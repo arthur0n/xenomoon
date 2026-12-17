@@ -11,14 +11,14 @@ What: <at most 3 lines>
 Why: <1 line>
 Done when: <checks a person or a command can run: a state change, a response, a number>
 Not in scope: <at most 2 lines, each with its reason>
-How far: <a stop point of the project's route: no commit | commit | push | pull request opened | merged | pull request to main opened | merged to main>, as the owner confirmed
+How far: <a stop point of the project's route: no commit | commit | push | pull request opened | merged | pull request to main opened | merged to main | go live>, as the owner confirmed
 Proof: <what must be seen and how | none, the owner decided no proof is needed>, as the owner confirmed
 Business rules: <the owner's words, quoted>
 ```
 
 ## Do
 
-- `[code]` The "How far" value is written exactly as one label of the project's route (`STOP_LABELS`, `ui/lib/stop-points.js:31`; the route per way: `plugin/docs/process/ways-of-working.md`). The old values `pull request opened`, `merged` and `go live` still read. The owner's answer to the ask tool, `kind: "how-far"`, is the only source (`plugin/docs/process/ways-of-working.md`). Code reads it. A line that differs, an unknown value, or an unfilled template cannot be read, and that stops the push.
+- `[code]` The "How far" value is written exactly as one label of the project's route (`STOP_LABELS`, `ui/lib/stop-points.js:33`; the route per way: `plugin/docs/process/ways-of-working.md`). `go live` is a real point of the route on a project that deploys through CI (`goLive: ci`), after the point that lands on `main`. On any other project the stored value `go live` still reads and means the route's last point. The old values `pull request opened` and `merged` still read. The owner's answer to the ask tool, `kind: "how-far"`, is the only source (`plugin/docs/process/ways-of-working.md`). Code reads it. A line that differs, an unknown value, or an unfilled template cannot be read, and that stops the push.
 - `[judgment]` Write only what the owner confirmed. No line of yours becomes his decision here.
 - `[judgment]` No file list and no technical path. Those belong to Design.
 - `[judgment]` "Done when" is written so it can be checked. Mark `[human check]` where only a person can judge.

@@ -161,17 +161,19 @@ test("landsOnMain: main true, other branch false, null without ways or target", 
 });
 
 // #151: howFarOptions now returns the route's stop points (stop-points.js), not the three old options.
-test("howFarOptions (#151): the route's stop ids and STOP_LABELS per way, all seven without a way, never go live", () => {
+test("howFarOptions (#151, #201): the route's stop ids and STOP_LABELS per way, all seven without a way, go live only on goLive ci", () => {
   const ids = (/** @type {import("./ways-of-working.js").WaysOfWorking | null} */ w) =>
     howFarOptions(w).map((o) => o.id);
-  assert.deepEqual(ids(PTM), ["no-commit", "commit", "push"]);
+  assert.deepEqual(ids({ ...PTM, goLive: "none" }), ["no-commit", "commit", "push"]);
+  assert.deepEqual(ids(PTM), ["no-commit", "commit", "push", "live"]);
   assert.deepEqual(ids(PIM), ["no-commit", "commit", "push", "pr", "merged"]);
-  assert.deepEqual(ids(PID), [...STOP_IDS]);
+  assert.deepEqual(ids(PID), [...STOP_IDS, "live"]);
+  assert.deepEqual(ids({ ...PID, goLive: "none" }), [...STOP_IDS]);
   assert.deepEqual(ids(null), [...STOP_IDS]);
   for (const w of [PTM, PIM, PID, null]) {
     for (const o of howFarOptions(w)) {
       assert.equal(o.label, STOP_LABELS[o.id]);
-      assert.notEqual(o.label, "go live");
+      assert.equal(o.label === "go live", w?.goLive === "ci" && o.id === "live");
     }
   }
 });
@@ -180,8 +182,11 @@ test("howFarOptions (#151): meanings name the project's branches; no way gives t
   const w = { ...PID, main: "prod", develop: "dev" };
   const m = Object.fromEntries(howFarOptions(w).map((o) => [o.id, o.meaning]));
   assert.equal(m.merged, "Merged into `dev`; nothing reaches `prod`.");
-  assert.equal(m["merged-main"], "`dev` merged into `prod`.");
-  assert.equal(howFarOptions(PTM)[2]?.meaning, "Pushed to `main`.");
+  assert.equal(
+    m["merged-main"],
+    "`dev` merged into `prod`. It goes out with the next scheduled deploy.",
+  );
+  assert.equal(howFarOptions({ ...PTM, goLive: "none" })[2]?.meaning, "Pushed to `main`.");
   const msg = "This project has not recorded its way of working yet.";
   assert.deepEqual(
     howFarOptions(null).map((o) => o.meaning),
@@ -305,8 +310,9 @@ test("howFarOptions and sessionText never use the retired words, for every way x
     }
   }
   all.push(sessionText(null), ...howFarOptions(null).map((o) => o.meaning));
-  // #151: the route's stop points (3 + 5 + 7 per goLive), label and meaning each, + 6 texts; null: 1 + 7.
-  assert.equal(all.length, 2 * 15 * 2 + 6 + 8);
+  // #151: the route's stop points (3 + 5 + 7 per goLive, + 3 live points under ci, #201), label
+  // and meaning each, + 6 texts; null: 1 + 7.
+  assert.equal(all.length, 2 * 15 * 2 + 3 * 2 + 6 + 8);
   for (const t of all) assert.doesNotMatch(t, retired);
 });
 

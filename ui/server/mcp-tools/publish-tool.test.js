@@ -13,7 +13,8 @@ const store = await import("../features/tasks/tasks-store.js");
 const { clearPause, setPause } = await import("../features/tasks/pause.js");
 const { blockedKey } = await import("../features/tasks/flow-blocked.js");
 const { PART_ORDER } = await import("../features/tasks/publish-chain.js");
-const { makePublishTool, exitOf } = await import("./publish-tool.js");
+const { makePublishTool, exitOf, NEXT_DEPLOY_TEXT } = await import("./publish-tool.js");
+const { landingPoint } = await import("../../lib/stop-points.js");
 
 /** @typedef {import("../features/tasks/publish-chain.js").PartResult} PartResult */
 const NOW = "2026-12-10T10:00:00.000Z";
@@ -57,7 +58,7 @@ const readers = (state) => ({
  * @param {{ fail?: Record<string, PartResult>, howFar?: string, head?: string, pr?: "OPEN" | "MERGED",
  *   locate?: typeof import("../cli/issue-tree.js").locateIssueTree, onRun?: (name: string) => void,
  *   ways?: import("../../lib/ways-of-working.js").WaysOfWorking, projectDir?: string,
- *   flow?: import("./publish-tool.js").PublishDeps["flow"] }} [o] */
+ *   flow?: import("./publish-tool.js").PublishDeps["flow"], landed?: PartResult }} [o] */
 function rig(o = {}) {
   /** @type {string[]} */ const ran = [];
   /** @type {unknown[]} */ const sent = [];
@@ -68,6 +69,8 @@ function rig(o = {}) {
       { name, run: (/** @type {Record<string, unknown>} */ ctx) => (ran.push(name), ctxs.push(ctx), o.onRun?.(name), o.fail?.[name] ?? { ok: true }) }, // prettier-ignore
     ]),
   );
+  // The deploy verdict after a run to the landing point (#201), when the test names one.
+  if (o.landed) parts["deploy-landed"] = { name: "deploy-check", run: () => (ran.push("deploy-landed"), /** @type {PartResult} */ (o.landed)) }; // prettier-ignore
   const deps = {
     projectDir: o.projectDir ?? scratch,
     ...(o.flow ? { flow: o.flow } : {}),
@@ -137,6 +140,50 @@ test("How far stops before the route's end (pull request) → Ready, not publish
   assert.equal(fileFlow().at, "ready-not-published");
   assert.equal(exitOf(WAYS, "merged"), "waiting-proof");
   assert.equal(exitOf(null, "merged"), "ready-not-published");
+  const ci = /** @type {const} */ ({ ...WAYS, goLive: "ci" });
+  assert.equal(exitOf(ci, "live"), "waiting-proof");
+  assert.equal(exitOf(ci, "merged"), "ready-not-published");
+});
+
+test("goLive ci (#201): How far at the landing point → Ready, not published, no deploy check, next-deploy sentence", async () => {
+  const r = rig({ ways: { ...WAYS, goLive: "ci" }, howFar: "merged" });
+  const out = await r.call({ issue: 159 });
+  assert.ok(out.startsWith(`PUBLISHED: #159 is now at Ready, not published. ${NEXT_DEPLOY_TEXT}\n`), out); // prettier-ignore
+  assert.deepEqual(r.ran, ["push", "pull-request", "review", "ci-wait", "merge", "cleanup"]);
+  assert.equal(fileFlow().at, "ready-not-published");
+  const none = await rig({ howFar: "pr" }).call({ issue: 159 });
+  assert.doesNotMatch(none, /next scheduled deploy/);
+});
+
+test("goLive ci (#201): at the landing point the deploy verdict decides the exit", async () => {
+  const ci = { ways: { ...WAYS, goLive: /** @type {const} */ ("ci") }, howFar: "merged" };
+  const done = rig({ ...ci, landed: { ok: true } });
+  assert.match(await done.call({ issue: 159 }), /^PUBLISHED: #159 is now at Waiting for the proof\.\n/); // prettier-ignore
+  assert.equal(done.ran.at(-1), "deploy-landed");
+  assert.equal(fileFlow().at, "waiting-proof");
+  seed();
+  const waiting = rig({ ...ci, landed: { blocked: "deploy-waiting", text: "#159 is not deployed yet" } }); // prettier-ignore
+  assert.ok((await waiting.call({ issue: 159 })).startsWith(`PUBLISHED: #159 is now at Ready, not published. ${NEXT_DEPLOY_TEXT}\n`)); // prettier-ignore
+  assert.equal(fileFlow().at, "ready-not-published");
+  seed();
+  const other = "The deploy run of bbbbbbb failed at \"deploy\": https://x/runs/9. It is not the commit #159 landed with (aaaaaaa)"; // prettier-ignore
+  const elsewhere = await rig({ ...ci, landed: { blocked: "deploy-other-commit", text: other } }).call({ issue: 159 }); // prettier-ignore
+  assert.ok(elsewhere.startsWith(`PUBLISHED: #159 is now at Ready, not published. ${other}. ${NEXT_DEPLOY_TEXT}\n`), elsewhere); // prettier-ignore
+  assert.equal(fileFlow().blocked, undefined);
+  seed();
+  const red = await rig({ ...ci, landed: { repair: true, text: "The deploy run of aaaaaaa failed" } }).call({ issue: 159 }); // prettier-ignore
+  assert.match(red, /^BACK TO FIX: deploy-check — The deploy run of aaaaaaa failed\./);
+  assert.equal(fileFlow().at, "fix");
+});
+
+test("goLive ci (#201): back from Ready, not published with its tree gone, a deployed issue goes to Waiting for the proof", async () => {
+  seed({ at: "ready-not-published" });
+  const moved = store.applyTaskOp({ op: "flow", issue: "159", to: "publish" }, NOW);
+  assert.equal(moved.error, undefined);
+  const r = rig({ ways: { ...WAYS, goLive: "ci" }, howFar: "merged", landed: { ok: true }, locate: () => ({ error: "there is no worktree at /w/159", main: "/w/main" }) }); // prettier-ignore
+  assert.match(await r.call({ issue: 159 }), /^PUBLISHED: #159 is now at Waiting for the proof\./);
+  assert.deepEqual(r.ran, ["cleanup", "deploy-landed"]);
+  assert.equal(fileFlow().at, "waiting-proof");
 });
 
 test("the store refuses the exit → blocked exit-refused, still at Publish", async () => {
@@ -254,7 +301,7 @@ test("tree gone, branch still on origin: deploy check and cleanup run in the mai
   await rig({ pr: "OPEN" }).call({ issue: 159 });
   assert.equal(fileFlow().blocked?.code, "exit-refused");
   const left = { blocked: "cleanup-left", text: "Left after issuekit cleanup --apply:\n  • branch fix/159 is still on origin" }; // prettier-ignore
-  const gone = rig({ locate: () => GONE, ways: LIVE, fail: { cleanup: left } });
+  const gone = rig({ locate: () => GONE, ways: LIVE, howFar: "live", fail: { cleanup: left } });
   assert.match(await gone.call({ issue: 159 }), /^BLOCKED at cleanup: Left after issuekit cleanup --apply:\n {2}• branch fix\/159 is still on origin\./); // prettier-ignore
   assert.deepEqual(gone.ran, ["deploy-check", "cleanup"]);
   assert.deepEqual(gone.ctxs.map((c) => [c.mainDir, c.worktree, c.branch, c.pr]), [["/w/main", "/w/main", "fix/159", 7], ["/w/main", "/w/main", "fix/159", 7]]); // prettier-ignore
@@ -263,12 +310,12 @@ test("tree gone, branch still on origin: deploy check and cleanup run in the mai
 });
 
 test("tree gone, the deploy failed: BACK TO FIX; deploy green and cleanup clean: moved to its exit", async () => {
-  const red = rig({ locate: () => GONE, ways: LIVE, fail: { "deploy-check": { repair: true, text: "the deploy failed" } } }); // prettier-ignore
+  const red = rig({ locate: () => GONE, ways: LIVE, howFar: "live", fail: { "deploy-check": { repair: true, text: "the deploy failed" } } }); // prettier-ignore
   assert.match(await red.call({ issue: 159 }), /^BACK TO FIX: deploy-check — the deploy failed\./);
   assert.deepEqual(red.ran, ["deploy-check"]);
   assert.equal(fileFlow().at, "fix");
   seed();
-  const ok = rig({ locate: () => GONE, ways: LIVE });
+  const ok = rig({ locate: () => GONE, ways: LIVE, howFar: "live" });
   assert.match(await ok.call({ issue: 159 }), /^PUBLISHED: #159 is now at Waiting for the proof\.\n- deploy-check: done\n- cleanup: done$/); // prettier-ignore
   assert.equal(fileFlow().at, "waiting-proof");
 });
@@ -318,14 +365,15 @@ test("a pause set while the chain runs stops it before the next part; nothing wr
 test("a permanent deploy refusal is not run again unchanged; only a listed wait or read is", async () => {
   const refusedCheck = { blocked: "deploy-check-refused", text: "deploy-check needs --workflow <file.yml>" }; // prettier-ignore
   const ways = /** @type {const} */ ({ ...WAYS, goLive: "ci" });
-  await rig({ ways, fail: { "deploy-check": refusedCheck } }).call({ issue: 159 });
+  const howFar = "live";
+  await rig({ ways, howFar, fail: { "deploy-check": refusedCheck } }).call({ issue: 159 });
   assert.equal(fileFlow().blocked?.code, "deploy-check-refused");
-  const again = rig({ ways, fail: { "deploy-check": refusedCheck } });
+  const again = rig({ ways, howFar, fail: { "deploy-check": refusedCheck } });
   assert.match(await again.call({ issue: 159 }), /^Nothing changed since the last refusal \(deploy-check\): deploy-check needs --workflow/); // prettier-ignore
   assert.deepEqual(again.ran, []);
   const other = { blocked: "deploy-other-commit", text: "another commit's deploy failed" };
-  await rig({ ways, fail: { "deploy-check": other } }).call({ issue: 159, retry: true });
-  const wait = rig({ ways, fail: { "deploy-check": other } });
+  await rig({ ways, howFar, fail: { "deploy-check": other } }).call({ issue: 159, retry: true });
+  const wait = rig({ ways, howFar, fail: { "deploy-check": other } });
   await wait.call({ issue: 159 });
   assert.ok(wait.ran.includes("deploy-check"), wait.ran.join(","));
 });
@@ -419,4 +467,22 @@ test("a part that fails while the sync hold appears: sync-hold, no move to Fix, 
   const stuck = rig({ fail: { merge: BLOCK } });
   assert.match(await stuck.call({ issue: 159 }), HELD);
   assert.equal(fileFlow().blocked, undefined);
+});
+
+test("exitOf (#201): under goLive ci only live is Waiting for the proof; under none the landing point still is, on every way", () => {
+  for (const way of /** @type {const} */ (["push-to-main", "pr-into-main", "pr-into-develop"])) {
+    const base = {
+      way,
+      main: "main",
+      ...(way === "pr-into-develop" ? { develop: "develop" } : {}),
+    };
+    const ci = /** @type {import("../../lib/ways-of-working.js").WaysOfWorking} */ ({ ...base, goLive: "ci" }); // prettier-ignore
+    const none = /** @type {import("../../lib/ways-of-working.js").WaysOfWorking} */ ({ ...base, goLive: "none" }); // prettier-ignore
+    const land = landingPoint(ci);
+    assert.equal(exitOf(ci, "live"), "waiting-proof", way);
+    assert.equal(exitOf(ci, land), "ready-not-published", way);
+    assert.equal(exitOf(none, land), "waiting-proof", way);
+    assert.equal(exitOf(none, "live"), "waiting-proof", `${way} legacy live`);
+    assert.equal(exitOf(none, "commit"), "ready-not-published", way);
+  }
 });

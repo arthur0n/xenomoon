@@ -3,21 +3,22 @@
 // fetches the body and decides whether an issue with no line is checked at all.
 // Contract shape: plugin/docs/flow/contract.md. Publish step: plugin/docs/flow/publish.md.
 
-import { STOP_LABELS, STOP_MOVES, stopAllows, stopRoute } from "../../lib/stop-points.js";
+import { STOP_LABELS, STOP_MOVES, landingPoint, stopAllows } from "../../lib/stop-points.js";
 
 /** @typedef {import("../../lib/stop-points.js").StopId} StopId */
 /** @typedef {import("../../lib/stop-points.js").StopMove} StopMove */
 /** @typedef {import("../../lib/ways-of-working.js").WaysOfWorking} WaysOfWorking */
-/** A stop id (#151), or the legacy "live" ("go live"), which routeStop maps to the route's last point. */
+/** A stop id (#151); "live" ("go live") is a point of a goLive-ci route (#201), elsewhere routeStop maps it to the route's last point. */
 /** @typedef {StopId | "live"} HowFarValue */
 /** @typedef {HowFarValue | "none" | "unclear"} HowFar */
 /** The stop-point moves, plus the legacy "deploy": the move that lands on `main` (go live),
- * i.e. the move that reaches the route's last point; the id stays for its callers. */
+ * i.e. the move that reaches the route's landing point (stop-points.js landingPoint); the id
+ * stays for its callers. */
 /** @typedef {StopMove | "deploy"} HowFarMove */
 
 /** Value → the contract's own words, for receipts, so no caller retypes them. */
 export const HOW_FAR_LABELS = Object.freeze(
-  /** @type {Record<HowFarValue, string>} */ ({ ...STOP_LABELS, live: "go live" }),
+  /** @type {Record<HowFarValue, string>} */ ({ ...STOP_LABELS }),
 );
 
 /** Every label (and the legacy synonyms) → its value. @type {Record<string, HowFarValue>} */
@@ -28,7 +29,7 @@ const VALUE_WORDS = {
   pr: "pr",
 };
 
-/** The point a route ends on → the move that reaches it, for the legacy "deploy".
+/** The point a route lands on main → the move that reaches it, for the legacy "deploy".
  * @type {Partial<Record<StopId, StopMove>>} */
 const MOVE_TO = {
   commit: "commit",
@@ -43,9 +44,7 @@ const MOVE_TO = {
  * @param {HowFarMove} move @param {WaysOfWorking | null} ways @returns {StopMove | undefined} */
 function stopMove(move, ways) {
   if (move !== "deploy") return STOP_MOVES.includes(move) ? move : undefined;
-  const route = stopRoute(ways);
-  const last = route[route.length - 1];
-  return last ? MOVE_TO[last] : undefined;
+  return MOVE_TO[landingPoint(ways)];
 }
 
 /** @param {string} [main] */

@@ -147,9 +147,8 @@ function attemptRender(k, spec, f, issue) {
 const asFile = (flag) =>
   `pass the long output as a file with ${flag} (the issue carries the path and a short conclusion)`;
 
-/** The contract's How far values: the stop labels (#151), plus the legacy "go live" so an old
- * contract still validates ("pull request opened" and "merged" are stop labels already). */
-const HOW_FAR_VALUES = [...Object.values(STOP_LABELS), "go live"];
+/** The contract's How far values: the stop labels (#151; "go live" is one of them, #201). */
+const HOW_FAR_VALUES = Object.values(STOP_LABELS);
 const HOW_FAR_MAX = Math.max(...HOW_FAR_VALUES.map((v) => v.length));
 
 /** The body, attempt and prd kinds, in table order. */

@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { resolveRepo } from "./issuekit-lib.js";
 import { branchDoctrine } from "./issuekit-push.js";
-import { prTarget, promoteLane, deployBranch } from "./issuekit-plumb.js";
+import { prTarget, promoteLane } from "./issuekit-plumb.js";
+import { deployBranch } from "./issuekit-plumb.deploy.js";
 import { writeWaysOfWorking } from "../../lib/ways-of-working.js";
 
 function workspace() {

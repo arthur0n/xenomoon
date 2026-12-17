@@ -38,7 +38,7 @@ The branch names are recorded too: `main`, and `develop` for `pr-into-develop`.
 
 | Go live | Meaning                                                 |
 | ------- | ------------------------------------------------------- |
-| `ci`    | A CI workflow that runs on push to `main` deploys it.   |
+| `ci`    | A CI workflow deploys what lands on `main`.             |
 | `none`  | Landing on `main` is the last step. Nothing deploys it. |
 
 The install scan proposes `ci` when a workflow runs on push to the default branch.
@@ -47,32 +47,34 @@ The install scan proposes `ci` when a workflow runs on push to the default branc
 
 The contract's "How far" line takes one stop point of the project's route. The labels are the same in every project; the meaning names the project's branches.
 
-| Stop point                    | `push-to-main` | `pr-into-main` | `pr-into-develop`  |
-| ----------------------------- | -------------- | -------------- | ------------------ |
-| `no commit`                   | yes            | yes            | yes                |
-| `commit`                      | yes            | yes            | yes                |
-| `push`                        | yes            | yes            | yes                |
-| `pull request opened`         | no such step   | into `main`    | into `develop`     |
-| `merged`                      | no such step   | into `main`    | into `develop`     |
-| `pull request to main opened` | no such step   | no such step   | `develop` → `main` |
-| `merged to main`              | no such step   | no such step   | `develop` → `main` |
+| Stop point                    | `push-to-main`    | `pr-into-main`    | `pr-into-develop`  |
+| ----------------------------- | ----------------- | ----------------- | ------------------ |
+| `no commit`                   | yes               | yes               | yes                |
+| `commit`                      | yes               | yes               | yes                |
+| `push`                        | yes               | yes               | yes                |
+| `pull request opened`         | no such step      | into `main`       | into `develop`     |
+| `merged`                      | no such step      | into `main`       | into `develop`     |
+| `pull request to main opened` | no such step      | no such step      | `develop` → `main` |
+| `merged to main`              | no such step      | no such step      | `develop` → `main` |
+| `go live`                     | `goLive: ci` only | `goLive: ci` only | `goLive: ci` only  |
 
-The route is in `ROUTES` (`ui/lib/stop-points.js:44`), the labels in `STOP_LABELS` (`ui/lib/stop-points.js:31`).
-The old lines `pull request opened`, `merged` and `go live` still read. `go live` is the last point of the route (`routeStop`, `ui/lib/stop-points.js:131`).
-A move is allowed when its point is at or before the stop (`stopAllows`, `ui/lib/stop-points.js:143`).
+The route is in `ROUTES` (`ui/lib/stop-points.js:47`), the labels in `STOP_LABELS` (`ui/lib/stop-points.js:33`).
+With `goLive: ci` the route ends with `go live`, after the point that lands on `main` (`stopRoute`, `ui/lib/stop-points.js:86`). Publish at `go live` starts the deploy and waits for it. Publish at the landing point ends at the merge, and the change goes out with the next scheduled deploy.
+The old lines `pull request opened` and `merged` still read. With `goLive: none` a stored `go live` still reads and means the route's last point (`routeStop`, `ui/lib/stop-points.js:171`).
+A move is allowed when its point is at or before the stop (`stopAllows`, `ui/lib/stop-points.js:183`).
 
 - `no commit`: `issuekit commit` and the commit hook refuse (`ui/server/cli/issuekit-commit.howfar.js:29`, `plugin/hooks/commit-gate.sh:175`).
-- Below `push`, `pull request opened` or `merged`: a push, a pull request or a merge is refused (`ui/server/cli/issuekit-push.js:218`, `ui/server/cli/issuekit-plumb.js:265`).
-- Publish checks what the stop expects (`ui/server/features/tasks/publish-check.js:154-181`).
+- Below `push`, `pull request opened` or `merged`: a push, a pull request or a merge is refused (`ui/server/cli/issuekit-push.js:218`, `ui/server/cli/issuekit-plumb.js:292`).
+- Publish checks what the stop expects (`ui/server/features/tasks/publish-check.js:128-152`).
 
-Anything that lands on `main` is the route's last point.
+Anything that lands on `main` is the route's landing point (`landingPoint`, `ui/lib/stop-points.js:195`): `push` on `push-to-main`, `merged` on `pr-into-main`, `merged to main` on `pr-into-develop`. It is the last point only when `goLive` is `none`.
 On `pr-into-develop`, the pull request `develop` → `main` is opened and merged by the publish tool (`mcp__ui__publish`, parts `pull-request-main` and `merge-main`, in the order of `chainFor` in `ui/server/features/tasks/publish-chain.js`) in a project session.
 Only a terminal session with no project server types `issuekit pr <N> --head develop --base main` and `issuekit pr merge <PR#> --when-green`.
 Known limit: the `develop` → `main` pull request has no Codex review, so the merge verb refuses its merge until a review receipt exists (`decideMerge`, `ui/lib/merge-decision.js`).
 With `merged`, the issue leaves Publish with its branch and worktree kept, named "kept until it reaches main". Cleanup removes only work proven inside `main`.
 A push of a work branch is allowed only for the push lane (the senior-analyst); the main loop is denied (`pushDecision` in `ui/lib/consequential.js`).
 Every other push is left to `policy.push`.
-The words are in `ui/lib/stop-points.js` (`stopPoints`); `howFarOptions` puts the project's default stop first (`ui/lib/ways-of-working.js:424`).
+The words are in `ui/lib/stop-points.js` (`stopPoints`); `howFarOptions` puts the project's default stop first (`ui/lib/ways-of-working.js:452`).
 
 ## Where it is saved
 
@@ -96,7 +98,7 @@ The ask tool writes the answer.
 ## When it is asked
 
 - At install: the setup questions, one at a time (`ui/server/cli/new.js:317`).
-- Block missing: the agent asks with the ask tool, one kind at a time, in this order: `develop`, `branches`, `worktree`, `default-stop`, `go-live` (`SETUP_ORDER`, `ui/lib/ways-of-working.js:77`). The tool refuses a kind that is not next or that an earlier answer decided (`ui/server/mcp-tools/ask-tool.js:99`). A setup question shows as a chat card (`ui/server/mcp-tools/ask-tool.js:409`).
+- Block missing: the agent asks with the ask tool, one kind at a time, in this order: `develop`, `branches`, `worktree`, `default-stop`, `go-live` (`SETUP_ORDER`, `ui/lib/ways-of-working.js:78`). The tool refuses a kind that is not next or that an earlier answer decided (`ui/server/mcp-tools/ask-tool.js:99`). A setup question shows as a chat card (`ui/server/mcp-tools/ask-tool.js:409`).
 - Words typed on a setup question are kept, never recorded. The agent asks again with `suggest` set to the matching option id. Only a click on an option records it (`ui/server/features/tasks/tasks-store.setup.js:4-6`).
 - The owner says an answer is wrong: the agent asks that kind again with `redo: true`, also after the block is recorded; the owner's next click replaces the answer and rewrites that one field, and a `develop` or `branches` correction reopens `default-stop` (`redoQuestion`, `ui/server/mcp-tools/ask-tool.js`; `settleCorrection`, `ui/server/features/tasks/tasks-store.setup.js`).
 - Until it is recorded, every push and branch creation asks for approval, and the session text tells the orchestrator to ask.

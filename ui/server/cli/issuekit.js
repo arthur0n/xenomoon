@@ -23,7 +23,8 @@ import {
   enterProjectIdentity,
 } from "./issuekit-lib.js";
 import { cmdNew, cmdPatch, cmdClose } from "./issuekit-issue.js";
-import { cmdBranch, cmdPr, cmdPromote, cmdDeployCheck } from "./issuekit-plumb.js";
+import { cmdBranch, cmdPr, cmdPromote } from "./issuekit-plumb.js";
+import { cmdDeployCheck } from "./issuekit-plumb.deploy.js";
 import { cmdBranchContained, cmdCleanup } from "./issuekit-cleanup.js";
 import { cmdWorktree } from "./issuekit-worktree.js";
 import { cmdCommit, cmdFingerprint } from "./issuekit-commit.js";
@@ -286,6 +287,11 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
   issuekit deploy-check [--workflow W] [--branch B]
                                          last COMPLETED deploy run's conclusion; fails on
                                          non-success; never polls in-flight. Merged ≠ done.
+  issuekit deploy-check <issue#> [--workflow W] [--branch B]
+                                         was the issue's landing commit deployed: ✓ with the
+                                         run that deployed it (exit 0); waiting, failed, not
+                                         landed yet or GitHub unreadable → exit 1. Deploy jobs:
+                                         deployJobs in .issuekit.json, else names "deploy…".
 
   FRAMEWORK FIX — a bound install (a framework checkout that runs projects) refuses commits
   and pushes on main; a session fixes the framework through this, one fix at a time:
@@ -381,8 +387,8 @@ const COMMANDS = {
   promote: (_pos, flags) => {
     cmdPromote(flags);
   },
-  "deploy-check": (_pos, flags) => {
-    cmdDeployCheck(flags);
+  "deploy-check": async (pos, flags) => {
+    await cmdDeployCheck(flags, pos[0]);
   },
   "push-check": (pos, flags) => {
     cmdPushCheck(pos, flags);

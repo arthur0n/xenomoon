@@ -1,91 +1,159 @@
 // The deploy check and the cleanup over fake runners: no gh, git or timers.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { waitForRun as realWaitForRun } from "../cli/ci-run.js";
-import { BRANCH, HEAD, OLD, ctxOf, fail, never, ok, parts } from "./publish-parts.fixture.js";
+import { readFileSync } from "node:fs";
+import { issueDeployLine } from "../cli/issuekit-plumb.deploy.js";
+import { io } from "./publish-parts.io.js";
+import { DISPATCH_API_VERSION, deployCheckPart } from "./publish-parts.after.js";
+import {
+  BRANCH,
+  HEAD,
+  OLD,
+  ctxOf,
+  fail,
+  fakeRun,
+  never,
+  ok,
+  parts,
+} from "./publish-parts.fixture.js";
 
-const CHECK = "issuekit deploy-check";
-const RUNNING = `deploy-check ✗ deploy.yml on main (${HEAD.slice(0, 7)}): still running, not waited on — https://x/run/1`; // prettier-ignore
-/** @param {unknown} v @param {unknown[]} seen */
-const waitWith = (v, seen) => async (/** @type {unknown} */ q) => (seen.push(q), v);
+const CHECK = "issuekit deploy-check 159";
+const RUN = "https://github.com/o/r/actions/runs/5";
+const LIVE = ctxOf({ repo: "o/r", howFar: "live", ways: { way: "pr-into-main", main: "main", goLive: "ci" } }); // prettier-ignore
+/** deploy-check <issue#>'s own lines (issuekit-plumb.deploy.js), as the verb prints them.
+ * @param {import("../cli/deployed.js").IssueDeployVerdict | null} v @param {string} [landing] */
+const line = (v, landing = HEAD) => {
+  const l = issueDeployLine("159", "deploy.yml", "main", v, landing);
+  return l.ok ? ok(l.line) : fail(l.line);
+};
+const DEPLOYED = line({ state: "deployed", sha: HEAD, url: RUN });
+const RUNNING = line({ state: "waiting", url: RUN });
+const IDLE = line({ state: "waiting" });
+const DISPATCH = `gh api -X POST repos/o/r/actions/workflows/deploy.yml/dispatches -H X-GitHub-Api-Version: ${DISPATCH_API_VERSION} -f ref=main`; // prettier-ignore
+const STARTED = ok(JSON.stringify({ workflow_run_id: 77, run_url: "https://api.github.com/repos/o/r/actions/runs/77", html_url: "https://github.com/o/r/actions/runs/77" })); // prettier-ignore
 
-test("deploy-check: a green run is ok, the verb runs once in the main checkout", async () => {
-  const { p, f } = parts([[CHECK, ok("deploy-check ✓ deploy.yml on main (aaaaaaa): success — u")]]);
-  assert.deepEqual(await p["deploy-check"].run(ctxOf()), { ok: true });
-  assert.deepEqual(f.calls, ["issuekit deploy-check @/p"]);
-});
-
-const FAILED = `deploy-check ✗ deploy.yml on main (aaaaaaa): failed at "deploy / migrate" — https://x/run/1`; // prettier-ignore
-/** The merge commit gh reads for pull request #7. @param {string} sha @returns {[string, import("./publish-parts.js").RunOut]} */
-const LANDED = (sha) => ["gh pr view 7 --json mergeCommit", ok(JSON.stringify({ mergeCommit: { oid: sha } }))]; // prettier-ignore
-const RED = { state: "failed", failedStep: "deploy / migrate", url: "https://x/run/1" };
-
-test("deploy-check: a failed run of this issue's landing commit is repair naming the failed step", async () => {
+/** The deploy part over a fake runner; `waitForRunId` records what it waited on.
+ * @param {[string, import("./publish-parts.io.js").RunOut | import("./publish-parts.io.js").RunOut[]][]} rules
+ * @param {Partial<import("./publish-parts.after.js").DeployDeps>} [d] @param {unknown} [waited] */
+function deploy(rules, d = {}, waited = { state: "success", url: RUN }) {
+  const f = fakeRun(rules);
   /** @type {unknown[]} */ const seen = [];
-  const { p, f } = parts([[CHECK, fail(FAILED)], ["gh api repos/o/r/commits/aaaaaaa", ok(HEAD)], LANDED(HEAD)], { waitForRun: waitWith(RED, seen) }); // prettier-ignore
-  const r = await p["deploy-check"].run(ctxOf({ repo: "o/r", pr: 7 }));
-  assert.deepEqual(r, { repair: true, text: `The deploy run of ${HEAD.slice(0, 12)} failed at "deploy / migrate": https://x/run/1` }); // prettier-ignore
-  assert.deepEqual(seen, [{ repo: "o/r", workflow: "deploy.yml", branch: "main", sha: HEAD }]);
-  assert.ok(
-    f.calls.every((c) => c.endsWith(" @/p")),
-    f.calls.join("\n"),
-  );
+  /** @type {NonNullable<import("./publish-parts.after.js").DeployDeps["waitForRunId"]>} */
+  const waitForRunId = async (q) => (seen.push(q), /** @type {import("../cli/ci-run.js").WaitVerdict} */ (waited)); // prettier-ignore
+  const p = deployCheckPart(io(f.run), { ciLimits: {}, waitForRunId, config: () => null, ownerRefusal: () => null, ...d }); // prettier-ignore
+  const ctx = /** @type {import("../features/tasks/publish-chain.js").ChainCtx} */ (/** @type {unknown} */ (LIVE)); // prettier-ignore
+  /** @type {() => Promise<import("./publish-parts.fixture.js").AnyResult>} */
+  const run = async () => await p.run(ctx);
+  return { f, seen, run, done: () => p.done?.(ctx) };
+}
+
+test("deploy-check (1a): deployed by the issue's verdict is ok, one deploy-check <issue#> call; it is also the done check", async () => {
+  const d = deploy([[CHECK, DEPLOYED]]);
+  assert.deepEqual(await d.run(), { ok: true });
+  assert.deepEqual(d.f.calls, ["issuekit deploy-check 159 @/p"]);
+  assert.equal(await d.done(), true);
+  assert.equal(await deploy([[CHECK, RUNNING]]).done(), false);
 });
 
-test("deploy-check: a failed run of another commit at the tip is blocked deploy-other-commit, not repair", async () => {
-  const { p } = parts([[CHECK, fail(FAILED)], ["gh api", ok(HEAD)], LANDED(OLD)], { waitForRun: waitWith(RED, []) }); // prettier-ignore
-  const r = await p["deploy-check"].run(ctxOf({ repo: "o/r", pr: 7 }));
+test("deploy-check (1b): waiting with a run in progress that carries the landing: that run is waited on, nothing is dispatched, then judged again", async () => {
+  const w = deploy([[CHECK, [RUNNING, DEPLOYED]]]);
+  assert.deepEqual(await w.run(), { ok: true });
+  assert.deepEqual(w.seen, [{ repo: "o/r", id: 5 }]);
+  assert.deepEqual(w.f.calls, ["issuekit deploy-check 159 @/p", "issuekit deploy-check 159 @/p"]);
+});
+
+test("deploy-check (1c): waiting with no run: the deploy workflow is dispatched on main (API 2026-03-10, deployInputs as inputs) and the run it names is waited on", async () => {
+  const config = () => ({ deployInputs: { env: "prod", why: "issue 159" } });
+  const d = deploy(
+    [
+      [CHECK, [IDLE, DEPLOYED]],
+      [DISPATCH, STARTED],
+    ],
+    { config },
+  );
+  assert.deepEqual(await d.run(), { ok: true });
+  assert.equal(d.f.calls[1], `${DISPATCH} -f inputs[env]=prod -f inputs[why]=issue 159 @/p`);
+  assert.deepEqual(d.seen, [{ repo: "o/r", id: 77 }]);
+  const bare = deploy([
+    [CHECK, [IDLE, DEPLOYED]],
+    [DISPATCH, STARTED],
+  ]);
+  assert.deepEqual(await bare.run(), { ok: true });
+  assert.equal(bare.f.calls[1], `${DISPATCH} @/p`);
+});
+
+test("deploy-check (1c): a dispatch answer without a run id is blocked deploy-dispatch-no-run and nothing is waited on (no run guessed)", async () => {
+  const d = deploy(
+    [
+      [CHECK, IDLE],
+      [DISPATCH, ok("")],
+    ],
+    { waitForRunId: never },
+  );
+  const r = await d.run();
+  assert.equal(r.blocked, "deploy-dispatch-no-run");
+  assert.match(r.text ?? "", /named no run/);
+});
+
+test("deploy-check (1e): a refused dispatch (403/404/422) is blocked deploy-dispatch-refused with gh's text; another gh failure deploy-gh-error", async () => {
+  for (const code of ["403", "404", "422"]) {
+    const text = `gh: Workflow does not have 'workflow_dispatch' trigger (HTTP ${code})`;
+    const d = deploy(
+      [
+        [CHECK, IDLE],
+        [DISPATCH, fail(text)],
+      ],
+      { waitForRunId: never },
+    );
+    assert.deepEqual(await d.run(), { blocked: "deploy-dispatch-refused", text }, code);
+  }
+  const down = deploy([[CHECK, IDLE], [DISPATCH, fail("gh: Bad Gateway (HTTP 502)")]], { waitForRunId: never }); // prettier-ignore
+  assert.deepEqual(await down.run(), { blocked: "deploy-gh-error", text: "gh: Bad Gateway (HTTP 502)" }); // prettier-ignore
+});
+
+test("deploy-check (1d): after the waited run, still waiting (deploy jobs skipped) is blocked deploy-unsettled; a wait that ends undecided is deploy-<reason>", async () => {
+  const skipped = deploy([[CHECK, [RUNNING, RUNNING]]]);
+  const r = await skipped.run();
+  assert.equal(r.blocked, "deploy-unsettled");
+  assert.match(r.text ?? "", /waiting for the next deploy/);
+  const late = deploy([[CHECK, RUNNING]], {}, { state: "undecided", reason: "time-limit", detail: "still running after 1200 s", url: RUN }); // prettier-ignore
+  assert.deepEqual(await late.run(), { blocked: "deploy-time-limit", text: `still running after 1200 s: ${RUN}` }); // prettier-ignore
+  const red = deploy([[CHECK, [RUNNING, line({ state: "failed", sha: HEAD, url: RUN, failedJob: "deploy" })]]], {}, { state: "failed", url: RUN, failedStep: "deploy" }); // prettier-ignore
+  assert.equal((await red.run()).repair, true);
+});
+
+test("deploy-check (1e): a failed deploy of this issue's landing commit is repair; of a later commit blocked deploy-other-commit; a gh error deploy-gh-error", async () => {
+  const mine = deploy([[CHECK, line({ state: "failed", sha: HEAD, url: RUN, failedJob: "deploy / migrate" })]]); // prettier-ignore
+  assert.deepEqual(await mine.run(), { repair: true, text: `The deploy run of aaaaaaa failed at "deploy / migrate": ${RUN}` }); // prettier-ignore
+  const other = deploy([[CHECK, line({ state: "failed", sha: OLD, url: RUN, failedJob: "deploy" })]]); // prettier-ignore
+  const r = await other.run();
   assert.equal(r.blocked, "deploy-other-commit");
-  assert.match(r.text ?? "", /failed at "deploy \/ migrate".*not the commit #159 landed with \(bbbbbbbbbbbb\)/); // prettier-ignore
-  const pushed = parts([[CHECK, fail(FAILED)], ["gh api", ok(HEAD)]], { waitForRun: waitWith(RED, []) }); // prettier-ignore
-  const way = /** @type {const} */ ({ way: "push-to-main", main: "main", goLive: "ci" });
-  assert.equal((await pushed.p["deploy-check"].run(ctxOf({ repo: "o/r", ways: way, treeHead: OLD }))).blocked, "deploy-other-commit"); // prettier-ignore
-  assert.equal((await pushed.p["deploy-check"].run(ctxOf({ repo: "o/r", ways: way, treeHead: HEAD }))).repair, true); // prettier-ignore
+  assert.match(r.text ?? "", /run of bbbbbbb failed at "deploy".*not the commit #159 landed with \(aaaaaaa\)/); // prettier-ignore
+  const gh = deploy([
+    [CHECK, line({ state: "undecided", reason: "gh-error", detail: "HTTP 502" })],
+  ]);
+  assert.deepEqual(await gh.run(), { blocked: "deploy-gh-error", text: "HTTP 502" });
 });
 
-test("deploy-check: a run already cancelled at the first check is blocked deploy-cancelled (the CI wait's rule)", async () => {
-  const runs = JSON.stringify([{ databaseId: 1, headSha: HEAD, status: "completed", conclusion: "cancelled", url: "https://x/run/1" }]); // prettier-ignore
-  const gh = (/** @type {string[]} */ args) => (args[1] === "list" ? runs : JSON.stringify({ jobs: [{ name: "deploy", conclusion: "cancelled" }] })); // prettier-ignore
-  /** @type {typeof realWaitForRun} */
-  const waitForRun = (q, l) => realWaitForRun(q, l, { gh, sleep: never });
-  const { p } = parts([[CHECK, fail(`deploy-check ✗ deploy.yml on main (aaaaaaa): failed at "deploy" — https://x/run/1`)], ["gh api", ok(HEAD)], LANDED(HEAD)], { waitForRun }); // prettier-ignore
-  assert.deepEqual(await p["deploy-check"].run(ctxOf({ repo: "o/r", pr: 7 })), { blocked: "deploy-cancelled", text: "the run was cancelled: https://x/run/1" }); // prettier-ignore
+test("deploy-check (2): the landing comes from the shared verdict's line; the part reads no pull request or commit itself", async () => {
+  const d = deploy([[CHECK, line({ state: "failed", sha: OLD, url: RUN, failedJob: "deploy" })]]);
+  assert.equal((await d.run()).blocked, "deploy-other-commit");
+  assert.deepEqual(d.f.calls, ["issuekit deploy-check 159 @/p"]);
+  const src = readFileSync(new URL("./publish-parts.after.js", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /landingOf|mergeCommit/);
 });
 
-test("deploy-check: a run still going is waited on at that commit, then the verb runs again", async () => {
-  /** @type {unknown[]} */ const seen = [];
-  const { p, f } = parts(
-    [[CHECK, [fail(RUNNING), ok("deploy-check ✓ deploy.yml on main: success")]], ["gh api repos/o/r/commits/aaaaaaa", ok(`${HEAD}\n`)]], // prettier-ignore
-    { waitForRun: waitWith({ state: "success", url: "u" }, seen) },
-  );
-  assert.deepEqual(await p["deploy-check"].run(ctxOf({ repo: "o/r" })), { ok: true });
-  assert.deepEqual(seen, [{ repo: "o/r", workflow: "deploy.yml", branch: "main", sha: HEAD }]);
-  assert.deepEqual(f.calls, ["issuekit deploy-check @/p", "gh api repos/o/r/commits/aaaaaaa --jq .sha @/p", "issuekit deploy-check @/p"]); // prettier-ignore
-});
-
-test("deploy-check: after the wait, a failed run is repair and an undecided one is blocked deploy-<reason>", async () => {
-  const noRun = `deploy-check ✗ deploy.yml on main: no run for the tip commit ${OLD}`;
-  /** @type {unknown[]} */ const seen = [];
-  const late = parts([[CHECK, fail(noRun)]], { waitForRun: waitWith({ state: "undecided", reason: "no-run", detail: "no run started within 90 s" }, seen) }); // prettier-ignore
-  assert.deepEqual(await late.p["deploy-check"].run(ctxOf({ repo: "o/r" })), { blocked: "deploy-no-run", text: "no run started within 90 s" }); // prettier-ignore
-  assert.deepEqual(seen, [{ repo: "o/r", workflow: "deploy.yml", branch: "main", sha: OLD }]);
-  const red = parts([[CHECK, fail(RUNNING)], ["gh api", ok(HEAD)], LANDED(HEAD)], { waitForRun: waitWith({ state: "failed", failedStep: "build", url: "u" }, []) }); // prettier-ignore
-  assert.deepEqual(await red.p["deploy-check"].run(ctxOf({ repo: "o/r", pr: 7 })), { repair: true, text: `The deploy run of ${HEAD.slice(0, 12)} failed at "build": u` }); // prettier-ignore
-});
-
-test("deploy-check: a refusal of the verb is blocked deploy-check-refused with its text", async () => {
-  const r = await parts([[CHECK, fail("deploy-check needs --workflow <file.yml>")]]).p["deploy-check"].run(ctxOf()); // prettier-ignore
+test("deploy-check: a refusal of the verb is blocked deploy-check-refused with its text; no landing yet is deploy-unsettled", async () => {
+  const r = await deploy([[CHECK, fail("deploy-check needs --workflow <file.yml>")]]).run();
   assert.deepEqual(r, { blocked: "deploy-check-refused", text: "deploy-check needs --workflow <file.yml>" }); // prettier-ignore
-});
-
-test("deploy-check: a failed gh read while judging the run is blocked deploy-gh-error (retried), not the verb's refusal", async () => {
-  const noRepo = parts([
-    [CHECK, fail(RUNNING)],
+  assert.equal((await deploy([[CHECK, line(null)]]).run()).blocked, "deploy-unsettled");
+  const noRepo = deploy([
+    [CHECK, RUNNING],
     ["gh repo view", fail("HTTP 502: Bad Gateway")],
   ]);
-  assert.deepEqual(await noRepo.p["deploy-check"].run(ctxOf()), { blocked: "deploy-gh-error", text: "HTTP 502: Bad Gateway" }); // prettier-ignore
-  const noSha = parts([[CHECK, fail(RUNNING)], ["gh api repos/o/r/commits/aaaaaaa", fail("HTTP 502: Bad Gateway")]]); // prettier-ignore
-  assert.deepEqual(await noSha.p["deploy-check"].run(ctxOf({ repo: "o/r" })), { blocked: "deploy-gh-error", text: "HTTP 502: Bad Gateway" }); // prettier-ignore
+  const ctx = /** @type {import("../features/tasks/publish-chain.js").ChainCtx} */ (/** @type {unknown} */ ({ ...LIVE, repo: undefined })); // prettier-ignore
+  const part = deployCheckPart(io(noRepo.f.run), { ciLimits: {}, waitForRunId: never, config: () => null }); // prettier-ignore
+  assert.deepEqual(/** @type {unknown} */ (await part.run(ctx)), { blocked: "deploy-gh-error", text: "HTTP 502: Bad Gateway" }); // prettier-ignore
 });
 
 /** git answers of a clean main checkout after the cleanup. @returns {[string, import("./publish-parts.js").RunOut][]} */
@@ -143,4 +211,25 @@ test("cleanup: done is the same result check; on the develop way at merged the b
   ]);
   assert.equal(await kept.p.cleanup.done(ctxOf({ ways: develop, howFar: "merged" })), true);
   assert.equal(await parts([["git rev-parse", ok(HEAD)], ["git", ok("left")]]).p.cleanup.done(ctxOf({ ways: develop, howFar: "merged-main" })), false); // prettier-ignore
+});
+
+test("deploy-check (1f): with the owner-only check refusing, nothing is dispatched or waited on: blocked deploy-owner with the shared refusal", async () => {
+  /** @type {string[]} */ const asked = [];
+  const ownerRefusal = (/** @type {string | undefined} */ dir, /** @type {string | undefined} */ what) => (asked.push(`${dir}|${what}`), `${what} writes to the remote and is refused.`); // prettier-ignore
+  const d = deploy([[CHECK, IDLE], [DISPATCH, STARTED]], { ownerRefusal, waitForRunId: never }); // prettier-ignore
+  const r = await d.run();
+  assert.equal(r.blocked, "deploy-owner");
+  assert.match(r.text ?? "", /^Starting the deploy \(the workflow dispatch of deploy\.yml\) writes to the remote and is refused\. The deploy start is the owner's/); // prettier-ignore
+  assert.deepEqual(asked, ["/p|Starting the deploy (the workflow dispatch of deploy.yml)"]);
+  assert.deepEqual(d.f.calls, ["issuekit deploy-check 159 @/p"], "no gh api dispatches call");
+  assert.deepEqual(d.seen, []);
+  const allowed = deploy([[CHECK, [IDLE, DEPLOYED]], [DISPATCH, STARTED]], { ownerRefusal: () => null }); // prettier-ignore
+  assert.deepEqual(await allowed.run(), { ok: true });
+  assert.equal(allowed.f.calls[1], `${DISPATCH} @/p`);
+  const running = deploy([[CHECK, [RUNNING, DEPLOYED]]], { ownerRefusal: () => { throw new Error("not asked"); } }); // prettier-ignore
+  assert.deepEqual(
+    await running.run(),
+    { ok: true },
+    "a run already going is waited on with no owner check",
+  );
 });

@@ -3,10 +3,10 @@
 // real state for its "already done" check. Everything that touches the outside world comes in
 // through `deps`. The parts live in the dotted siblings: `.pr.js` (up to the merges), `.after.js`
 // (deploy check, cleanup); `.io.js` holds the runner and the shared readers.
-import { waitForRun as realWaitForRun } from "../cli/ci-run.js";
+import { readIssueDeployLine } from "../cli/issuekit-plumb.deploy.js";
 import { runPrReview } from "./codex-tool.js";
 import { cleanupPart, deployCheckPart } from "./publish-parts.after.js";
-import { defaultRun, io } from "./publish-parts.io.js";
+import { defaultRun, io, issueNum, part } from "./publish-parts.io.js";
 import {
   CI_WAIT_MS,
   ciWaitPart,
@@ -27,22 +27,45 @@ export { cleanupLeft } from "./publish-parts.after.js";
 /** @typedef {import("./publish-parts.io.js").RunOut} RunOut */
 /** @typedef {import("./publish-parts.io.js").Run} Run */
 /** @typedef {import("./publish-parts.io.js").PublishCtx} PublishCtx */
+/** @typedef {import("./publish-parts.io.js").Io} Io */
+/** @typedef {import("./publish-parts.after.js").DeployDeps} DeployDeps */
 /**
- * `ciWaitMs`: the CI wait's time limit (default CI_WAIT_MS); `waitForRun` and `ciLimits` are the
- * deploy check's wait on a run still going; `now` and `sleep` the clock of the wait for the
+ * `ciWaitMs`: the CI wait's time limit (default CI_WAIT_MS); `waitForRunId`, `waitForRun`, `ciLimits` and
+ * `config` are the deploy check's (DeployDeps: the wait on a run still going, the project's
+ * `.issuekit.json`; real ones when absent); `now` and `sleep` the clock of the wait for the
  * pushed commit (#163).
  * @typedef {{ run?: Run, review?: typeof runPrReview, ciWaitMs?: number,
  *   now?: () => number, sleep?: (ms: number) => Promise<void>,
- *   waitForRun?: typeof realWaitForRun, ciLimits?: import("../cli/ci-run.js").WaitLimits,
- *   send?: import("./codex-tool.pr-review.js").Send }} PartDeps */
+ *   waitForRunId?: DeployDeps["waitForRunId"], waitForRun?: DeployDeps["waitForRun"], ciLimits?: DeployDeps["ciLimits"],
+ *   config?: DeployDeps["config"], send?: import("./codex-tool.pr-review.js").Send }} PartDeps */
 
-/** The real parts by name. @param {PartDeps} [deps] @returns {Partial<Record<PartName, ChainPart>>} */
+/** The deploy verdict after a run that ends at the landing point of a route with `live` (#201):
+ * no deploy is started and nothing is waited on. Not deployed yet (waiting, or no landing
+ * commit) is blocked `deploy-waiting`; every other verdict is the deploy part's own
+ * (deployCheckPart over the one read already made: deployed ok, a failed deploy repair or
+ * `deploy-other-commit`, a gh error `deploy-gh-error`, a history too long to read
+ * `deploy-history-incomplete`).
+ * @param {Io} x @param {DeployDeps} d @returns {ChainPart} */
+function landedDeployPart(x, d) {
+  return part("deploy-check", async (ctx) => {
+    const r = await x.issuekit(["deploy-check", issueNum(ctx)], ctx.mainDir);
+    const v = readIssueDeployLine(`${r.stdout}\n${r.stderr}`);
+    if (v?.state === "waiting" || v?.state === "not-landed")
+      return { blocked: "deploy-waiting", text: `#${issueNum(ctx)} is not deployed yet` };
+    return deployCheckPart({ ...x, issuekit: async () => r }, d).run(ctx);
+  });
+}
+
+/** The real parts by name, and `deploy-landed` (landedDeployPart: publish-tool.js asks it after
+ * a run to the landing point of a route with `live`).
+ * @param {PartDeps} [deps] @returns {Partial<Record<PartName | "deploy-landed", ChainPart>>} */
 export function makeParts(deps = {}) {
   const x = io(deps.run ?? defaultRun, { now: deps.now, sleep: deps.sleep });
   const review = deps.review ?? runPrReview;
   const send = deps.send ?? (() => {});
   const ciWaitMs = deps.ciWaitMs ?? CI_WAIT_MS;
-  const deploy = { waitForRun: deps.waitForRun ?? realWaitForRun, ciLimits: deps.ciLimits ?? {} };
+  /** @type {DeployDeps} */
+  const deploy = { waitForRunId: deps.waitForRunId, waitForRun: deps.waitForRun, ciLimits: deps.ciLimits ?? {}, config: deps.config }; // prettier-ignore
   return {
     push: pushPart(x),
     "pull-request": pullRequestPart(x),
@@ -53,5 +76,6 @@ export function makeParts(deps = {}) {
     "merge-main": mergeMainPart(x, ciWaitMs),
     "deploy-check": deployCheckPart(x, deploy),
     cleanup: cleanupPart(x),
+    "deploy-landed": landedDeployPart(x, deploy),
   };
 }

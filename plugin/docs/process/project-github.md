@@ -26,7 +26,7 @@ A settings file that cannot be parsed stops the work only when its text contains
 Identity (`ui/server/core/gh-token.js`, called at `ui/server/start/project-server.js:133`):
 
 - The server and its agent sessions run `gh` and git as `user`, with that user's token. The machine's active `gh` account is not switched.
-- `issuekit` run from a plain shell installs the project's user itself and refuses a different `--user` (`enterProjectIdentity`, `ui/server/cli/issuekit-lib.js:429`).
+- `issuekit` run from a plain shell installs the project's user itself and refuses a different `--user` (`enterProjectIdentity`, `ui/server/cli/issuekit-lib.js:438`).
 - The hook `plugin/hooks/git-identity-gate.mjs` (`ui/lib/git-identity.js:431`) denies a git command that creates a commit when its author or committer email is not `commitEmail`. The refusal names the git setting to change.
 - The commit verbs are `commit`, `merge`, `pull`, `revert`, `stash`, `commit-tree`, `notes`, `cherry-pick`, `am`, `rebase` and `replay`. `fast-import` and `filter-branch` are denied because their identities cannot be read (`COMMIT_VERBS`, `ui/lib/git-identity.verbs.js:17`).
 - A git alias is resolved to its command before the check (`expandAlias`, `ui/lib/git-identity.verbs.js:89`). An alias that cannot be read is denied.
@@ -45,7 +45,7 @@ Issues repo (`ui/lib/github-context.js`):
 
 - With `issuesRepo`, issue reads and writes go to that repo: the epic and design tools, questions to the owner and the pulse checks.
 - The commit subject names the issue in the form `(issue 56)`, not `(#56)`, when `issuesRepo` differs from the code repo or the code repo is unknown (`issueRefForm`, `:78`). `issuekit commit` writes that form, also in the split `test:` and `docs:` subjects, and the commit gate reads the issue in the issues repo (`plugin/hooks/commit-gate.sh`, `gateIssueRef`).
-- `--repo X` in a two-repo project: a verb outside `commit`, `pr`, `branch`, `push-check`, `promote`, `deploy-check`, `cleanup` and `worktree` takes X as the issues repo only. One of those code verbs accepts only X equal to the code repo, and any other X is refused before it runs (`flagRepos`, `ui/server/cli/issuekit-lib.js:351`, `CODE_VERBS` at `:335`).
+- `--repo X` in a two-repo project: a verb outside `commit`, `pr`, `branch`, `push-check`, `promote`, `deploy-check`, `cleanup` and `worktree` takes X as the issues repo only. One of those code verbs accepts only X equal to the code repo, and any other X is refused before it runs (`flagRepos`, `ui/server/cli/issuekit-lib.js:360`, `CODE_VERBS` at `:344`).
 
 ## Issue references
 

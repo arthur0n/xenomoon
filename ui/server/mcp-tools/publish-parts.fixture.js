@@ -71,7 +71,7 @@ export function fakeClock() {
  * @param {[string, RunOut | RunOut[]][]} rules @param {Record<string, unknown>} [deps] */
 export const parts = (rules, deps = {}) => {
   const f = fakeRun(rules);
-  const made = makeParts(/** @type {PartDeps} */ ({ run: f.run, review: never, waitForRun: never, ...deps })); // prettier-ignore
+  const made = makeParts(/** @type {PartDeps} */ ({ run: f.run, review: never, waitForRunId: never, ...deps })); // prettier-ignore
   /** @type {Record<string, LoosePart>} */ const p = {};
   for (const [name, part] of Object.entries(made)) {
     /** @param {PublishCtx} ctx */

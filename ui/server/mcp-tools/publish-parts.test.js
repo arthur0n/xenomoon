@@ -5,6 +5,7 @@ import { formatReviewReceipt } from "../../lib/merge-decision.js";
 import { runChain } from "../features/tasks/publish-chain.js";
 import { io } from "./publish-parts.io.js";
 import { headLeft } from "./publish-parts.pr.js";
+import { conflictBlocker } from "../cli/issuekit-plumb.js";
 import { prReviewStart } from "./codex-tool.pr-review.js";
 import { HEAD_POLL_MS, HEAD_WAIT_MS, RUN_TIMEOUT_MS, defaultRun, makeParts, pushArgs, TEXT_CAP } from "./publish-parts.js"; // prettier-ignore
 import { BRANCH, HEAD, OLD, ctxOf, fail, fakeClock, fakeRun, never, ok, parts, prRow } from "./publish-parts.fixture.js"; // prettier-ignore
@@ -49,6 +50,57 @@ test("push: a push-check refusal is blocked push-refused with the verb's stderr,
   const { p, f } = parts([["issuekit push-check", fail("STOP ✗ — 1 blocker(s)\n  • tree is dirty", "# receipt")]]); // prettier-ignore
   assert.deepEqual(await p.push.run(ctxOf()), { blocked: "push-refused", text: "STOP ✗ — 1 blocker(s)\n  • tree is dirty" }); // prettier-ignore
   assert.equal(f.calls.length, 1);
+});
+
+test("push (#201): a push-check STOP on a conflicting pull request is repair naming the resolve command, nothing pushed", async () => {
+  const stop = `STOP ✗ — 1 blocker(s); nothing to push until the owning stage clears them:\n  • ${conflictBlocker(7)} on PR #7 — the developer resolves it in a worktree; not the push lane`; // prettier-ignore
+  const { p, f } = parts([["issuekit push-check", fail(stop, "# receipt")]]);
+  const r = await p.push.run(ctxOf());
+  assert.equal("blocked" in r, false);
+  assert.ok("repair" in r && r.repair === true);
+  assert.match(String(r.text), /^Pull request #7 conflicts[^\n]*Run `issuekit pr update 7 --resolve`[^\n]*then call publish again\./); // prettier-ignore
+  assert.ok(String(r.text).endsWith(stop));
+  assert.equal(f.calls.length, 1);
+});
+
+test("push/merge (#201): the PR number is the blocker line's; push says pushed, merge says merged", async () => {
+  const stderr = `not green ✗ PR #5 — NOT merged:\n  ${conflictBlocker(5)}`;
+  const push = await parts([["issuekit push-check", fail(stderr)]]).p.push.run(ctxOf({ pr: 5 }));
+  assert.ok("repair" in push && push.repair === true);
+  assert.match(String(push.text), /^Pull request #5 conflicts with its base branch, so nothing was pushed\. Run `issuekit pr update 5 --resolve` in the issue's worktree[^\n]*then call publish again\./); // prettier-ignore
+  const ctx = ctxOf({ pr: 5, head: HEAD, reviewed: { head: HEAD, verdict: "pass" } });
+  const merge = await parts([["issuekit pr merge", fail(stderr)]]).p.merge.run(ctx);
+  assert.ok("repair" in merge && merge.repair === true);
+  assert.match(String(merge.text), /^Pull request #5 conflicts with its base branch, so nothing was merged\. Run `issuekit pr update 5 --resolve`/); // prettier-ignore
+});
+
+test("push (#201): the bare mark with no blocker shape is no conflict: push-refused", async () => {
+  const stop = "STOP ✗ — mergeable=CONFLICTING (needs conflict resolution)";
+  assert.deepEqual(await parts([["issuekit push-check", fail(stop)]]).p.push.run(ctxOf()), { blocked: "push-refused", text: stop }); // prettier-ignore
+});
+
+test("merge (#201): only stderr carries a blocker: the blocker on stdout alone is merge-refused", async () => {
+  const ctx = ctxOf({ pr: 7, head: HEAD, reviewed: { head: HEAD, verdict: "pass" } });
+  const marked = `PR #7 — NOT merged:\n  ${conflictBlocker(7)}`;
+  const plain = "not green ✗ PR #7 — NOT merged:\n  ci: FAILURE";
+  assert.deepEqual(await parts([["issuekit pr merge", fail(plain, marked)]]).p.merge.run(ctx), { blocked: "merge-refused", text: plain }); // prettier-ignore
+  const r = await parts([["issuekit pr merge", fail(marked)]]).p.merge.run(ctx);
+  assert.ok("repair" in r && r.repair === true);
+  assert.ok(String(r.text).endsWith(marked));
+});
+
+test("push/merge (#201): a refusal without the marker stays blocked <part>-refused with its text unchanged, also with no output", async () => {
+  const ctx = ctxOf({ pr: 7, head: HEAD, reviewed: { head: HEAD, verdict: "pass" } });
+  const stop = "STOP ✗ — 1 blocker(s):\n  • ci: FAILURE on PR #7";
+  const push = await parts([["issuekit push-check", fail(stop)]]).p.push.run(ctx);
+  assert.equal("repair" in push, false);
+  assert.deepEqual(push, { blocked: "push-refused", text: stop });
+  const merge = await parts([["issuekit pr merge", fail(stop)]]).p.merge.run(ctx);
+  assert.equal("repair" in merge, false);
+  assert.deepEqual(merge, { blocked: "merge-refused", text: stop });
+  const silent = await parts([["issuekit pr merge", fail("", "", 3)]]).p.merge.run(ctx);
+  assert.equal("repair" in silent, false);
+  assert.deepEqual(silent, { blocked: "merge-refused", text: "exit 3, no output" });
 });
 
 test("push: an owner-only push is blocked push-owner, ending with the owner's command", async () => {
@@ -134,6 +186,30 @@ test("merge: after a pass at the head it runs issuekit pr merge --when-green; a 
   assert.deepEqual(good.f.calls, [`issuekit pr merge 7 --when-green --expect-head ${HEAD} @/p-159`]); // prettier-ignore
   const red = await parts([["issuekit pr merge", fail("not green ✗ PR #7 — NOT merged:\n  ci: FAILURE")]]).p.merge.run(ctx); // prettier-ignore
   assert.deepEqual(red, { blocked: "merge-refused", text: "not green ✗ PR #7 — NOT merged:\n  ci: FAILURE" }); // prettier-ignore
+});
+
+test("merge (#201): a conflicting pull request is repair naming issuekit pr update <PR#> --resolve", async () => {
+  const ctx = ctxOf({ pr: 7, head: HEAD, reviewed: { head: HEAD, verdict: "pass" } });
+  const stderr = `not green ✗ PR #7 — NOT merged:\n  ${conflictBlocker(7)}`;
+  const r = await parts([["issuekit pr merge", fail(stderr)]]).p.merge.run(ctx);
+  assert.equal("blocked" in r, false);
+  assert.ok("repair" in r && r.repair === true);
+  assert.match(String(r.text), /^Pull request #7 conflicts[^\n]*Run `issuekit pr update 7 --resolve`[^\n]*then call publish again\./); // prettier-ignore
+});
+
+test("merge (#201): through runChain a conflict is a failure of kind repair (no code); another refusal is blocked merge-refused", async () => {
+  const ctx = /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (ctxOf({ pr: 7, head: HEAD, reviewed: { head: HEAD, verdict: "pass" } }))); // prettier-ignore
+  const chainOf = (/** @type {string} */ stderr) => /** @type {import("../features/tasks/publish-chain.js").ChainPart[]} */ ([makeParts(/** @type {import("./publish-parts.js").PartDeps} */ (/** @type {unknown} */ ({ run: fakeRun([["issuekit pr merge", fail(stderr)]]).run, review: never, waitForRun: never }))).merge]); // prettier-ignore
+  const conflict = await runChain(chainOf(`NOT merged:\n  ${conflictBlocker(7)}`), ctx);
+  assert.equal(conflict.ok, false);
+  assert.equal(conflict.failed?.kind, "repair");
+  assert.equal(conflict.failed?.code, null);
+  assert.equal(conflict.failed?.part, "merge");
+  assert.match(String(conflict.failed?.text), /issuekit pr update 7 --resolve/);
+  assert.deepEqual(conflict.steps, [{ name: "merge", outcome: "failed" }]);
+  const other = await runChain(chainOf("NOT merged:\n  ci: FAILURE"), ctx);
+  assert.equal(other.failed?.kind, "blocked");
+  assert.equal(other.failed?.code, "merge-refused");
 });
 
 test("merge: done only when the pull request is merged", async () => {

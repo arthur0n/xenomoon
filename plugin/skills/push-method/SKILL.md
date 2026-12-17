@@ -25,16 +25,16 @@ publish only what passes.
 ## 0. How far
 
 Anything that lands
-on `main` is the last point of the route (the old `go live`). The next move outside what the
+on `main` is the route's landing point; on a project that deploys through CI `go live` follows it. The next move outside what the
 contract allows → stop, report the state **Ready, not published**, and write the comparison on the
 issue.
 
-Code compares the move with that line (`howFarStop`, `ui/server/cli/how-far.js:157`). `issuekit push-check`: a push that lands on `main`
-(or where that cannot be told) reaches the last point of the route, so every issue the commits cite must say that point
-(or `go live`). A stop before it → STOP. An issue with no "How far" line → STOP when it shows
+Code compares the move with that line (`howFarStop`, `ui/server/cli/how-far.js:158`). `issuekit push-check`: a push that lands on `main`
+(or where that cannot be told) reaches the landing point of the route, so every issue the commits cite must say that point
+(or `go live`, where the route has it). A stop before it → STOP. An issue with no "How far" line → STOP when it shows
 pipeline state (a QA or review label or verdict), a FLAG otherwise. A push to a work branch is checked against the `push` point: `no commit` and `commit` → STOP. `issuekit pr merge <PR#>` checks the issues the pull request cites: a merge into `main`
-needs the last point of the route; into any other branch, `merged` or later.
-The last point on `pr-into-develop` is `merged to main`: a pull request `develop` → `main`, opened with `issuekit pr <N> --head develop --base main` (checked
+needs the landing point of the route; into any other branch, `merged` or later.
+The landing point on `pr-into-develop` is `merged to main`: a pull request `develop` → `main`, opened with `issuekit pr <N> --head develop --base main` (checked
 against `pull request to main opened`) and merged with `issuekit pr merge <PR#> --when-green`. In a project session the publish tool runs both: the route's parts for a stop come from `chainFor` (`ui/server/features/tasks/publish-chain.js`), the stops of each way from `ui/lib/stop-points.js`.
 This pull request has no Codex review. A `git push` typed by hand is checked against the same
 stop when its target branch and the issues its commits cite can be read (`pushContractStops`,

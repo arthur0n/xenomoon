@@ -5,8 +5,10 @@ import {
   STOP_IDS,
   STOP_LABELS,
   STOP_MOVES,
+  landingPoint,
   routeStop,
   stopAllows,
+  stopLandsOnMain,
   stopOfLabel,
   stopPoints,
   stopRoute,
@@ -22,8 +24,18 @@ const DEV = { way: "pr-into-develop", main: "trunk", develop: "dev", goLive: "ci
 
 test("each route lists its stop ids in order; no recorded way lists them all", () => {
   assert.deepEqual(stopRoute(PUSH), ["no-commit", "commit", "push"]);
-  assert.deepEqual(stopRoute(MAIN), ["no-commit", "commit", "push", "pr", "merged"]);
-  assert.deepEqual(stopRoute(DEV), [...STOP_IDS]);
+  assert.deepEqual(stopRoute(MAIN), ["no-commit", "commit", "push", "pr", "merged", "live"]);
+  assert.deepEqual(stopRoute(DEV), [...STOP_IDS, "live"]);
+  // #201: `live` ends the route only when CI deploys (goLive "ci").
+  assert.deepEqual(stopRoute({ ...PUSH, goLive: "ci" }), ["no-commit", "commit", "push", "live"]);
+  assert.deepEqual(stopRoute({ ...MAIN, goLive: "none" }), [
+    "no-commit",
+    "commit",
+    "push",
+    "pr",
+    "merged",
+  ]);
+  assert.deepEqual(stopRoute({ ...DEV, goLive: "none" }), [...STOP_IDS]);
   assert.deepEqual(STOP_IDS, [
     "no-commit",
     "commit",
@@ -40,14 +52,31 @@ test("each route lists its stop ids in order; no recorded way lists them all", (
   );
 });
 
-test("labels are the same fixed strings in every project; nothing says go live", () => {
+test("labels are the same fixed strings in every project; only the live point says go live", () => {
   const other = { ...DEV, main: "main", develop: "develop" };
   for (const ways of [PUSH, MAIN, DEV, other, null]) {
     for (const p of stopPoints(ways)) {
       assert.equal(p.label, STOP_LABELS[p.id]);
-      assert.doesNotMatch(`${p.label} ${p.meaning}`, /go live/i);
+      if (p.id === "live") assert.equal(p.label, "go live");
+      else assert.doesNotMatch(`${p.label} ${p.meaning}`, /go live/i);
     }
   }
+});
+
+test("goLive ci (#201): live means deploy now; the landing point waits for the next deploy", () => {
+  const m = Object.fromEntries(stopPoints(MAIN).map((p) => [p.id, p.meaning]));
+  assert.match(m.live ?? "", /`trunk`.*starts the deploy now and waits for it/);
+  assert.match(m.merged ?? "", /Merged into `trunk`\..*next scheduled deploy/);
+  const none = stopPoints({ ...MAIN, goLive: "none" })
+    .map((p) => p.meaning)
+    .join(" ");
+  assert.doesNotMatch(none, /deploy/);
+  assert.equal(stopOfLabel("go live"), "live");
+  assert.equal(routeStop("live", MAIN), "live");
+  assert.equal(routeStop("live", { ...MAIN, goLive: "none" }), "merged");
+  assert.equal(landingPoint(MAIN), "merged");
+  assert.equal(stopLandsOnMain("live", MAIN), true);
+  assert.equal(stopAllows("live", "merge", MAIN), true);
 });
 
 test("meanings name the project's branches", () => {
@@ -138,7 +167,14 @@ test("unknown, none, unclear and off-route stops refuse every move", () => {
 test("stopPoints lists exactly the route's ids in order, each with its fixed label", () => {
   const ids = (/** @type {WaysOfWorking | null} */ w) => stopPoints(w).map((p) => p.id);
   assert.deepEqual(ids(PUSH), ["no-commit", "commit", "push"]);
-  assert.deepEqual(ids(MAIN), ["no-commit", "commit", "push", "pr", "merged"]);
+  assert.deepEqual(ids(MAIN), ["no-commit", "commit", "push", "pr", "merged", "live"]);
+  assert.deepEqual(ids({ ...MAIN, goLive: "none" }), [
+    "no-commit",
+    "commit",
+    "push",
+    "pr",
+    "merged",
+  ]);
   assert.deepEqual(ids(DEV), [
     "no-commit",
     "commit",
@@ -147,6 +183,7 @@ test("stopPoints lists exactly the route's ids in order, each with its fixed lab
     "merged",
     "pr-main",
     "merged-main",
+    "live",
   ]);
   assert.deepEqual(ids(null), [...STOP_IDS]);
   assert.deepEqual(
@@ -238,4 +275,66 @@ test("stopOfLabel: each fixed label gives its id, legacy go live gives live, any
   assert.equal(stopOfLabel("go live"), "live");
   for (const v of [null, undefined, "", "No commit", "no-commit", 3])
     assert.equal(stopOfLabel(v), null);
+});
+
+test("landingPoint: push on push-to-main, merged on pr-into-main, merged-main on pr-into-develop and with no way", () => {
+  assert.equal(landingPoint(PUSH), "push");
+  assert.equal(landingPoint(MAIN), "merged");
+  assert.equal(landingPoint(DEV), "merged-main");
+  assert.equal(landingPoint(null), "merged-main", "the full list, as stopRoute(null)");
+});
+
+test("stopLandsOnMain: the landing point of each way lands on main", () => {
+  assert.equal(stopLandsOnMain("push", PUSH), true);
+  assert.equal(stopLandsOnMain("merged", MAIN), true);
+  assert.equal(stopLandsOnMain("merged-main", DEV), true);
+});
+
+test("stopLandsOnMain: a point before the landing point does not", () => {
+  assert.equal(stopLandsOnMain("commit", PUSH), false);
+  assert.equal(stopLandsOnMain("pr", MAIN), false);
+  assert.equal(stopLandsOnMain("merged", DEV), false);
+  assert.equal(stopLandsOnMain("pr-main", DEV), false);
+});
+
+test("stopLandsOnMain: the legacy live lands on main on every way", () => {
+  for (const w of [PUSH, MAIN, DEV]) assert.equal(stopLandsOnMain("live", w), true, w.way);
+});
+
+test("stopLandsOnMain: no recorded way never lands, whatever the stop", () => {
+  for (const s of ["push", "merged", "merged-main", "live"]) {
+    assert.equal(stopLandsOnMain(s, null), false, s);
+  }
+});
+
+test("stopLandsOnMain: none, unclear, unknown, null and ids off the route do not land", () => {
+  for (const s of ["none", "unclear", "deploy", null, undefined]) {
+    assert.equal(stopLandsOnMain(s, MAIN), false, String(s));
+  }
+  assert.equal(stopLandsOnMain("merged-main", MAIN), false);
+  assert.equal(stopLandsOnMain("merged", PUSH), false);
+});
+
+test("live (#201): last on every way's route under goLive ci, absent under none; every move on the route is allowed at live", () => {
+  for (const base of [PUSH, MAIN, DEV]) {
+    const ci = { ...base, goLive: /** @type {const} */ ("ci") };
+    const none = { ...base, goLive: /** @type {const} */ ("none") };
+    assert.equal(stopRoute(ci).at(-1), "live", base.way);
+    assert.equal(stopRoute(none).includes("live"), false, base.way);
+    assert.equal(stopLandsOnMain("live", ci), true, base.way);
+    for (const move of STOP_MOVES) {
+      /** @type {Record<string, import("./stop-points.js").StopId>} */
+      const reaches = { commit: "commit", push: "push", pr: "pr", merge: "merged", "merge-main": "merged-main", "pr-main": "pr-main" }; // prettier-ignore
+      const onRoute = stopRoute(ci).includes(/** @type {import("./stop-points.js").StopId} */ (reaches[move])); // prettier-ignore
+      assert.equal(stopAllows("live", move, ci), onRoute, `${base.way} ${move}`);
+    }
+  }
+});
+
+test("live (#201): without a live point the stored live collapses to the route's last point, also with no way", () => {
+  assert.equal(routeStop("live", PUSH), "push");
+  assert.equal(routeStop("live", { ...DEV, goLive: "none" }), "merged-main");
+  assert.equal(routeStop("live", null), "merged-main");
+  assert.equal(stopAllows("live", "push", PUSH), true);
+  assert.equal(stopAllows("live", "pr", PUSH), false, "pr is not on the push-to-main route");
 });

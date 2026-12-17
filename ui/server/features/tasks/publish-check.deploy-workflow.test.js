@@ -36,7 +36,9 @@ function check(over, dir = "/p", runs = "[]") {
   const gh = (a) => {
     if (a[0] === "issue") return JSON.stringify({ body: "How far: go live" });
     if (a[0] === "pr") return JSON.stringify([pr]);
-    if (a[0] === "run") {
+    if (a[0] === "run" && a[1] === "view") return JSON.stringify({ jobs: [{ name: "deploy", conclusion: "success" }] }); // prettier-ignore
+    if (a[0] === "api" && String(a[1]).startsWith(`repos/o/r/commits/${MERGE}`)) return "2026-12-01T10:00:00Z"; // prettier-ignore
+    if (a[0] === "api" && String(a[1]).includes("/actions/workflows/")) {
       runCalls.push(a);
       return runs;
     }
@@ -75,14 +77,14 @@ test("a set deployWorkflow is used and the workflows are not read", () => {
   assert.equal(read, 0);
   assert.equal(f.deployWorkflow, "set.yml");
   assert.equal(f.deployFound, undefined);
-  assert.ok(runCalls[0]?.includes("--workflow=set.yml"));
+  assert.ok(String(runCalls[0]?.[1]).startsWith("repos/o/r/actions/workflows/set.yml/runs?"));
   assert.match(missing(r), /^no deploy run for mmmmmmm yet$/);
 });
 
 test("none set, one found: it is used and named in the reason and on a pass", () => {
   const { f, r, runCalls } = check({ workflows: files(["ci.yml"]) });
   assert.equal(f.deployWorkflow, "ci.yml");
-  assert.ok(runCalls[0]?.includes("--workflow=ci.yml"));
+  assert.ok(String(runCalls[0]?.[1]).startsWith("repos/o/r/actions/workflows/ci.yml/runs?"));
   assert.equal(
     missing(r),
     "no deploy run for mmmmmmm yet (deploy workflow ci.yml (found, not set in .issuekit.json))",
@@ -123,6 +125,6 @@ test("one-child workspace: the child's workflows are read and the run lookup use
   const { f, runCalls } = check({ config: (d) => (dirs.push(d), null) }, root);
   assert.deepEqual(dirs, [path.join(root, "app")]);
   assert.equal(f.deployWorkflow, "ci.yml");
-  assert.ok(runCalls[0]?.includes("--workflow=ci.yml"), runCalls[0]?.join(" "));
+  assert.ok(String(runCalls[0]?.[1]).startsWith("repos/o/r/actions/workflows/ci.yml/runs?"), runCalls[0]?.join(" ")); // prettier-ignore
   assert.ok(!runCalls[0]?.some((a) => a.includes("app/")));
 });

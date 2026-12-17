@@ -6,6 +6,7 @@ import { findingsStanding, rejectionsClear } from "../features/tasks/tasks-store
 import { reviewFindings } from "../features/tasks/tasks-store.wait.js";
 import { DEFAULT_DEVELOP } from "../../lib/ways-of-working.js";
 import { keptFindings, readSentToFix } from "./codex-tool.pr-recheck.js";
+import { progressOf } from "./publish-progress.js";
 import { clip, issueNum, parseJson, part, refusalText, refused, refusedOrConflict } from "./publish-parts.io.js"; // prettier-ignore
 
 /** @typedef {import("./publish-parts.io.js").Io} Io */
@@ -244,13 +245,85 @@ const named = (rows, bucket) =>
     .map((c) => `${String(c.name)}${typeof c.link === "string" && c.link ? ` (${c.link})` : ""}`)
     .join(", ");
 
-/** Watches a pull request's own checks with gh's watcher, one process with the CI time limit.
+/** Milliseconds between the end of one count read of the checks and the start of the next (#200). */
+export const COUNT_EVERY_MS = 30_000;
+/** The time limit of one count read. */
+export const COUNT_READ_MS = 10_000;
+/**
+ * Where the green count goes while gh watches (#200): the call's progress and the stage that runs
+ * (ci-wait or merge-main). `after`/`clear`: the timer, injected so tests never sleep.
+ * @typedef {{ progress?: import("./publish-progress.js").Progress, stage: string,
+ *   after?: (fn: () => void, ms: number) => unknown, clear?: (t: unknown) => void }} Live */
+
+/** "N/M checks green", or null when the answer is no list of checks. A "skipping" check counts as
+ * green, as watchChecks' own end read lets it pass. @param {unknown} rows @returns {string | null} */
+export function greenCount(rows) {
+  if (!Array.isArray(rows) || rows.length === 0) return null;
+  const checks = /** @type {GhCheck[]} */ (rows);
+  const n = checks.filter((c) => c?.bucket === "pass" || c?.bucket === "skipping").length;
+  return `${n}/${checks.length} checks green`;
+}
+
+/** @param {() => void} fn @param {number} ms */
+function realAfter(fn, ms) {
+  const t = setTimeout(fn, ms);
+  t.unref();
+  return t;
+}
+/** @param {unknown} t */
+function realClear(t) {
+  clearTimeout(/** @type {NodeJS.Timeout} */ (t));
+}
+
+/** Reads the checks one at a time (COUNT_READ_MS limit each, the next COUNT_EVERY_MS after the
+ * previous ended) and gives each green count to the progress. A failed or unreadable answer gives
+ * none. Returns the stop: it sets the closed flag (a later answer is dropped, no read starts) and
+ * clears the timer. No progress → no reads.
+ * @param {Io} x @param {number} pr @param {string} cwd @param {Live} [live] @returns {() => void} */
+function countChecks(x, pr, cwd, live) {
+  const progress = live?.progress;
+  if (!live || !progress) return () => {};
+  const { stage, after = realAfter, clear = realClear } = live;
+  let closed = false;
+  /** @type {unknown} */ let timer = null;
+  const read = async () => {
+    timer = null;
+    /** @type {string | null} */ let said;
+    try {
+      const r = await x.run("gh", ["pr", "checks", String(pr), "--json", "name,bucket"], { cwd, timeoutMs: COUNT_READ_MS }); // prettier-ignore
+      said = r.timedOut ? null : greenCount(parseJson(r.stdout));
+    } catch {
+      said = null;
+    }
+    if (closed) return;
+    try {
+      if (said) progress.count(stage, said);
+    } catch {
+      /* a count that cannot be shown changes nothing */
+    }
+    timer = after(() => void read(), COUNT_EVERY_MS);
+  };
+  void read();
+  return () => {
+    closed = true;
+    if (timer !== null) clear(timer);
+  };
+}
+
+/** Watches a pull request's own checks with gh's watcher, one process with the CI time limit,
+ * while countChecks shows the green count (`live`, #200; it never changes the result).
  * Passed, or no checks at all (the merge's `--when-green` reads them again) → ok; a failed
  * check → repair naming it; cancelled or the time limit → blocked.
- * @param {Io} x @param {number} pr @param {string} cwd @param {number} timeoutMs
+ * @param {Io} x @param {number} pr @param {string} cwd @param {number} timeoutMs @param {Live} [live]
  * @returns {Promise<PartResult>} */
-export async function watchChecks(x, pr, cwd, timeoutMs) {
-  const w = await x.run("gh", ["pr", "checks", String(pr), "--watch", "--fail-fast", "--interval", "15"], { cwd, timeoutMs }); // prettier-ignore
+export async function watchChecks(x, pr, cwd, timeoutMs, live) {
+  const stop = countChecks(x, pr, cwd, live);
+  /** @type {import("./publish-parts.io.js").RunOut} */ let w;
+  try {
+    w = await x.run("gh", ["pr", "checks", String(pr), "--watch", "--fail-fast", "--interval", "15"], { cwd, timeoutMs }); // prettier-ignore
+  } finally {
+    stop();
+  }
   if (w.timedOut)
     return { blocked: "ci-time-limit", text: `The checks of pull request #${pr} were still running after ${timeoutMs / 1000} s.` }; // prettier-ignore
   if (w.code === 0 || NO_CHECKS.test(`${w.stderr}\n${w.stdout}`)) return { ok: true };
@@ -271,7 +344,7 @@ export async function watchChecks(x, pr, cwd, timeoutMs) {
 export function ciWaitPart(x, timeoutMs) {
   return part("ci-wait", async (ctx) => {
     if (!ctx.pr) return { blocked: "ci-no-pull-request", text: "The CI wait has no pull request number; nothing was waited for." }; // prettier-ignore
-    return watchChecks(x, ctx.pr, ctx.worktree, timeoutMs);
+    return watchChecks(x, ctx.pr, ctx.worktree, timeoutMs, { progress: progressOf(ctx), stage: "ci-wait" }); // prettier-ignore
   });
 }
 

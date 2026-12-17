@@ -32,7 +32,7 @@ import { resolveCommand } from "../cli/issuekit-plumb.resolve.js";
  *   receipt?: import("../../lib/merge-decision.js").ReviewReceipt,
  *   review?: import("../../lib/types.js").ReviewRecord, mainPr?: number, mainHead?: string,
  *   mainReviewed?: { head: string, verdict: "pass" | "accepted" | "rejected" },
- *   mainDeclined?: string }} PublishCtx */
+ *   mainDeclined?: string, progress?: import("./publish-progress.js").Progress }} PublishCtx */
 
 /** Milliseconds one child process may take before it is stopped. */
 export const RUN_TIMEOUT_MS = 180_000;

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { decideMerge, newestReceiptOf } from "../../lib/merge-decision.js";
 import { clip, issueNum, part, refusalText, refused, refusedOrConflict } from "./publish-parts.io.js"; // prettier-ignore
 import { lanes, reviewRecordOf, watchChecks } from "./publish-parts.pr.js";
+import { progressOf } from "./publish-progress.js";
 
 /** @typedef {import("./publish-parts.io.js").Io} Io */
 /** @typedef {import("./publish-parts.io.js").PublishCtx} PublishCtx */
@@ -187,7 +188,7 @@ export function mergeMainPart(x, timeoutMs) {
     async (ctx) => {
       if (!ctx.mainPr) return { blocked: "merge-main-no-pull-request", text: "No develop → main pull request was opened or read in this run, so nothing was merged." }; // prettier-ignore
       if (!mainReviewPassedAtHead(ctx)) return { blocked: "merge-main-no-receipt", text: `No review has passed on the head of pull request #${ctx.mainPr} in this run, so nothing was merged.` }; // prettier-ignore
-      const checks = await watchChecks(x, ctx.mainPr, ctx.mainDir, timeoutMs);
+      const checks = await watchChecks(x, ctx.mainPr, ctx.mainDir, timeoutMs, { progress: progressOf(ctx), stage: "merge-main" }); // prettier-ignore
       if (!("ok" in checks)) return checks;
       const r = await x.issuekit(["pr", "merge", String(ctx.mainPr), "--when-green", "--expect-head", String(ctx.mainHead)], ctx.mainDir); // prettier-ignore
       return r.code === 0 ? { ok: true } : refusedOrConflict("merge-main", r);

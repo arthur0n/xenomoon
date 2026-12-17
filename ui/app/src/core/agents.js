@@ -38,6 +38,7 @@ const ROLE_COLOR = {
   hermes: "#3b2aff", // electric indigo — the external Hermes researcher (not a Xenomoon)
   kimi: "#10b981", // Moonshot teal — the external Kimi coder (not a Xenomoon)
   "codex-rescue": "#b9c2cc", // silver steel — the external Codex fix-it agent (not a Xenomoon)
+  publish: "oklch(0.72 0.12 45)", // copper — the publish tool's live stage line (#200)
 };
 
 /** Strip "namespace:" prefix from a plugin-namespaced agent id.
@@ -73,6 +74,7 @@ const DISPLAY = {
   codex: "Codex: Reviewer",
   "codex-rescue": "Codex: Rescue",
   kimi: "Kimi: Coder",
+  publish: "Publish",
 };
 
 /** @param {string} name @returns {string} */

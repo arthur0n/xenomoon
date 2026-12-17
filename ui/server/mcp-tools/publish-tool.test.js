@@ -127,7 +127,10 @@ test("route done to its last point → Waiting for the proof, broadcast, steps l
   assert.match(out, /^PUBLISHED: #159 is now at Waiting for the proof\.\n- push: done\n- pull-request: done/); // prettier-ignore
   assert.equal(fileFlow().at, "waiting-proof");
   assert.deepEqual(r.ran, ["push", "pull-request", "review", "ci-wait", "merge", "cleanup"]);
-  const last = /** @type {{ type: string, tasks: { flow?: { at: string } }[] }} */ (r.sent.at(-1));
+  // The publish "done" line comes after the broadcast (#200).
+  const sent = /** @type {{ type: string, tasks: { flow?: { at: string } }[] }[]} */ (r.sent);
+  const last = sent.filter((m) => m.type === "tasks").at(-1);
+  assert.ok(last);
   assert.equal(last.type, "tasks");
   assert.equal(last.tasks[0]?.flow?.at, "waiting-proof");
 });

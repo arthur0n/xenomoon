@@ -32,16 +32,15 @@ properties the promotion rubric (`plugin/docs/process/promotion.md`) demands.
 - **Orchestrator — TWO layers, audit both:** `ui/orchestrator-spine.md` is the CORE doctrine
   prepended to EVERY session (routing doctrine, ask/tasks/background rules, reporting template) —
   the largest orchestrator surface and the one a domain never overrides. `domains/*/orchestrator.md`
-  is each pack's block appended after it (`forge new` copies the picked one to
-  `plugin/orchestrator.md` at install — so CORE has no domain block until a domain is installed).
+  is each pack's block appended after it, read in place (nothing is copied or installed).
 - **Integration blocks — also loaded into EVERY session:** `ui/hermes-block.md`,
   `ui/codex-block.md`, `ui/kimi-block.md` (`config.js` `readFileSync`s each — see
   `getHermesBlock`/`getCodexBlock`/`getKimiBlock`, appended when that integration is enabled).
   They carry real routing + consent rules, so they are orchestrator surface and D6/D11 own them.
   Derive this list from `config.js`, not from memory: `getEconomicsBlock`/`getBranchModelBlock`
   are inline strings today, but a future block becomes a file and silently escapes the map.
-- **Commands:** this fork ships NO `plugin/commands/` surface (see `docs/FRAMEWORK.md:60` and
-  `plugin/docs/process/promote-agent-to-core.md:60`) — the only commands are forge-local:
+- **Commands:** this fork ships NO command surface in the plugin (see `docs/FRAMEWORK.md` and
+  `plugin/docs/process/promote-agent-to-core.md`) — the only commands are forge-local:
   glob `.claude/commands/*.md`, never a hardcoded list (it goes stale; token-audit.md was
   silently missed by one).
 - **Library (AGNOSTIC records only — ships to every project):** `plugin/library/**/*.md`. A domain
@@ -175,20 +174,18 @@ status.
      only needed at a known step (e.g. the researchers' 6-bucket → `research-presenting`).
 
    - **D6 — Orchestrator (ALL layers).** Read the CORE spine `ui/orchestrator-spine.md`, the
-     domain orchestrators `domains/*/orchestrator.md` (each pack's source; `plugin/orchestrator.md`
-     once a domain is installed), AND the integration blocks appended to the same prompt
+     domain orchestrators `domains/*/orchestrator.md` (each pack's block, read in place), AND the integration blocks appended to the same prompt
      (`ui/{hermes,codex,kimi}-block.md` — enumerate them from `config.js`, not from this list).
      A block is orchestrator surface: it routes work and gates consent, so the same lenses apply —
      a rule the spine already states, prose that drifted from the tool it describes, an agent name
      it references that no longer exists. Flag: directives duplicated across agents that should be
      centralized; dense step-by-step prose that belongs in a reusable skill; philosophy/tone that
      dilutes routing; a spine rule a domain block restates or contradicts. Propose the move/trim.
-     **Also diff installed-vs-source** (`diff domains/<installed>/orchestrator.md
-plugin/orchestrator.md`, and the pack's agents/skills too): an edit made to the INSTALLED copy
-     is a build-artifact edit — the next install clobbers it and no other project ever gets it.
-     Read one file and this is invisible; the diff is the only way it surfaces.
+     **Also check for stray copies**: an orchestrator, agent or skill copied into a project is an
+     edit that no other project ever gets. Read one file and this is invisible; a search for the
+     copy is the only way it surfaces.
 
-   - **D7 — The framework's own commands.** This fork ships NO `plugin/commands/` surface — audit
+   - **D7 — The framework's own commands.** This fork ships NO command surface in the plugin — audit
      all forge-local self-improvement commands (glob `.claude/commands/*.md` — never assume a fixed
      list) for stale references
      (paths/files that moved), scope creep, dead steps, and whether each command still

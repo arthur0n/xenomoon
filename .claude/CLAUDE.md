@@ -40,12 +40,13 @@ framework loads into every project session.
 
 ## Layout
 
-- `plugin/` — the framework's capability tree (loaded in every session): agents,
-  skills, commands, hooks, `orchestrator.md`, plus the meta skills (`caveman`, `agent-report`,
-  `tasks-mcp`, `autonomous-main-goal`), safety hooks, `handoff-summarizer`, and the researcher learning
-  loop. Nothing is copied into it from a pack. A session loads it together with the project's domain
+- `plugin/` — the framework's capability tree (loaded in every session): `agents/`,
+  `skills/` (the stage methods, the library-record skills, and the meta skills `caveman-forge`, `agent-report`,
+  `tasks-mcp`, `autonomous-main-goal`), `hooks/` (the safety and gate hooks), `docs/` (`flow/`, `process/`
+  and the library standard), `library/` and `templates/`. The orchestrator text is not in it: it is
+  `ui/orchestrator-spine.md` plus the pack's `orchestrator.md`, read in place. Nothing is copied into it from a pack. A session loads it together with the project's domain
   plugin, `domains/<name>/plugin/`. Capabilities namespace as `xenomoon:<name>`.
-- `domains/<name>/` — the domain packs (`webapp`, `expoapp`, `framework`). A **domain is chosen per project**: its
+- `domains/<name>/` — the domain packs (`webapp`, `expoapp`, `framework`, `coghatch`). A **domain is chosen per project**: its
   name is the `domain` of the project's entry in `.xenomoon.json`, written by
   `npm run install-project -- <dir> --domain=<name>`.
   Each pack ships a `plugin/` (agents, skills), a `domain.json` descriptor and an `orchestrator.md`.
@@ -55,12 +56,12 @@ framework loads into every project session.
   populated head-start (issue-driven triage → solution → implement pipeline); `expoapp` is a populated
   React Native/Expo pack (one pack, both platforms); `framework` is for a project that is a clone of this repo
   (an issue runs the whole flow there, like in any other project).
-- **Doc/command placement:** `plugin/docs/` + `plugin/commands/` SHIP with the plugin and may be
-  referenced by capabilities/runtime code; `docs/` and `.claude/` are forge-local only — never
+- **Doc placement:** `plugin/docs/` SHIPS with the plugin and may be
+  referenced by capabilities/runtime code (the plugin has no command surface); `docs/` and `.claude/` are forge-local only — never
   reference them from `plugin/` or `ui/server`.
 - `ui/server/` — Node server + CLI scripts, grouped by area: `core/` (+ `core/http/`; `core/index.js` is the entry path only),
   `start/` (the server body `project-server.js` and `install-features.js`),
-  `integrations/{hermes,codex}/`, `features/{tasks,promotions,transcripts,skills,autonomous,hub}/`,
+  `agents/` (the agents catalog and its routes), `integrations/{hermes,codex,kimi,acp,fresh-agent}/`, `features/{tasks,promotions,transcripts,skills,autonomous,hub,library,pulse}/`,
   `mcp-tools/` (the in-process `makeXTool` SDK tools), and `cli/` (`setup`, `new`, `doctor`,
   `materialize`, `update-badges`, `release-*`; `promote` lives in `features/promotions/`). New files
   go in the matching area.
@@ -68,7 +69,7 @@ framework loads into every project session.
 - `ui/lib/` — shared JSDoc typedefs + helpers.
 - `ui/app/` — the React pages (hub, `index.html`; project, `project.html`): React with Vite, `.jsx` with JSDoc types. `src/` holds `pages/` (one folder per
   page), `features/` (one per area), `components/` (shared pieces), `core/` (store, connection, tokens, and the reducer, state, format, markdown, dom and agents helpers shared by the views).
-  The project server serves the built project page at `/`; there is no other page and no `ui/client/`.
+  The project server serves the built project page at `/`; there is no other page.
   Screen tests are `*.test.jsx` files beside the screen (`npm test` loads them through
   `ui/jsx-test-loader.js`; `src/core/test-dom.js` gives them a browser-like environment and must be their
   first import). Every page part, window and hub row sits in a `PartGuard` (`src/components/PartGuard.jsx`;

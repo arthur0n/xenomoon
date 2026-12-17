@@ -52,19 +52,19 @@ setupScript, installDocPath}`. Descriptors import the **existing** functions
 Roles stored in each config block (`hermes.roles` default `["researcher","critic"]`,
 `codex.roles` default `["reviewer"]`). Docs block stays a plain toggle, out of portal (scope).
 
-**API** (`ui/server/core/index.js`) — `GET /api/agents` (descriptor list + secret-stripped
-status); `POST /api/agents/:id/{check,setup,settings}` via a prefix branch mirroring the
-`DELETE /api/sessions/` pattern (:464). `handleSettingsPost` (:145-181) iterates the registry
-instead of hard-coded ids. Old per-agent routes stay as thin aliases for one release.
+**API (built)** — `GET /api/agents` (descriptor list + secret-stripped status,
+`ui/server/start/project-server.js`); `POST /api/agents/:id/{check,setup,auth,settings}` through
+the one prefix branch of `ui/server/core/http/request-handler.js`, handled in
+`ui/server/agents/agents-http.js`. The per-agent routes (`/api/hermes/check`, …) are thin aliases
+of the generic form.
 
-**Portal UI** — new `ui/client/features/agents-portal/portal.js`, data-driven from
-`GET /api/agents`. Replaces the three hand-written cards at `ui/index.html:408-546` with one
-`<div id="agents-portal-list">`. Wizard per card: **detect** (auto-check on open) → **guide
-install** (installDocPath + Setup button) → **paste key** (only providers with secret fields,
-i.e. hermes) → **test** → **enable** → **assign roles**. Generalize
-`testConnection/testCodex/runIntegrationSetup` in
-`ui/client/features/settings/settings-connection.js` into `testAgent(id)/runSetup(id)`; reuse
-existing modal DOM/CSS classes verbatim. Typedefs in `ui/lib/types.js`.
+**Portal UI (built)** — `ui/app/src/features/agents-portal/`, data-driven from
+`GET /api/agents`: one `AgentCard.jsx` per agent (listed by `PaidAgents.jsx`, opened from
+`SettingsModal.jsx`). Per card: **test** (`runTest`), **sign in** (`runAuth`) and **set up**
+(`runSetup`) in `card-flow.js`, then save; the requests go through `agents-requests.js`
+(`POST /api/agents/:id/{check,auth,setup}`), the catalog and the drafts through `agents-data.js`
+and `agents-view.js`. Typedefs in `ui/lib/types.js`. The Kimi side is
+`ui/server/integrations/kimi/` (`kimi-check.js`, `kimi-setup.js`, `kimi-worktree.js`).
 
 **Verify A**: `npm run validate` clean; manual walkthrough with live codex+hermes accounts
 (detect → toggle → test → save → `.xenomoon.json` updates); start a session and confirm

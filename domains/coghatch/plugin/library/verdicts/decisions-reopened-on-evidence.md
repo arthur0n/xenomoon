@@ -17,7 +17,7 @@ A decision that changes silently leaves its old rationale standing as a lie.
 
 - A decision is written once, with its date, its rationale and what it blocks.
 - When evidence contradicts it, say so and re-open it: the outcome is an amend or a supersede of the record, made
-  with the `library-record-revise` skill.
+  with the `amend` or `replace` action of `mcp__ui__library` for the project's own record (a record of this pack changes by a framework change).
 - Building something different without re-opening the decision is a violation of `no-workaround-without-approval`.
 - An alert that guards a decision, when it fires, re-opens that decision; its threshold is not raised to silence it.
 

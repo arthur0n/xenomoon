@@ -57,7 +57,7 @@ skill.
    pack-install artifacts (`plugin/skills/{ios,android}-*`, pack-copied agents), or it reviews the
    installed tree and reports findings that are not yours.
 8. **Make it reachable.** A capability nothing routes to is dead weight — but **do NOT create
-   `plugin/commands/<stage>.md`. There is no command surface**: the installer does not install one
+   a command file for the stage. There is no command surface**: the installer does not install one
    and `check:install-paths` refuses a pack that ships one. Reachability is three edits instead: the
    routing line in the spine, the stage's row in the `pipeline-dispatch` skill (agent, lane, queue,
    report shape), and the method in the agent's own skill. Frontmatter grants a tool; only the

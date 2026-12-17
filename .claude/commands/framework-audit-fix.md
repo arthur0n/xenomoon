@@ -28,8 +28,8 @@ never deletes/overwrites beyond the recorded fix. Run it caveman.
   `node ui/server/cli/library-records.js new findings <slug> --project . --audience client --description "<verdict>" --why "…" --held-by "<structure | check: <name> | text: <reason>>"`;
   `docs/library/findings/index.md` is the generated list. See `plugin/docs/library-record-standard.md`.
 - **Targets:** `plugin/skills/*/SKILL.md`, `plugin/agents/*.md`, `domains/*/orchestrator.md` (the
-  pack source; `plugin/orchestrator.md` once installed), the forge-local `.claude/commands/*.md`
-  (the self-improvement commands — this fork ships NO `plugin/commands/` surface; a D7 finding
+  pack's block, read in place), the forge-local `.claude/commands/*.md`
+  (the self-improvement commands — this fork ships NO command surface in the plugin; a D7 finding
   targets an audit command itself), `plugin/library/**/*.md` (records a domain pack installs; CORE ships only `README.md` +
   `token-audits/`).
 - Editing a plugin file directly **is** the sanctioned path for a general improvement
@@ -102,10 +102,10 @@ never deletes/overwrites beyond the recorded fix. Run it caveman.
      extract-to-skill (the block stays inline by design) or the within-one-agent trim (the
      duplication is cross-agent, not repeated echoes in one file).
    - **D6 (orchestrator):** apply the recorded edit to the domain orchestrator
-     `domains/*/orchestrator.md` (`plugin/orchestrator.md` once installed) — centralize a duplicated
+     `domains/*/orchestrator.md` — centralize a duplicated
      directive, move dense prose into a skill, or trim.
    - **D7 (command):** edit the target command per the finding — a forge-local `.claude/commands/*.md`
-     (the self-improvement commands audited under D7; this fork ships no `plugin/commands/`).
+     (the self-improvement commands audited under D7; this fork ships no command surface in the plugin).
    - **D8 (verification-flow gap):** apply the recorded edit at the named layer — add the missing
      `## Verification` block to a domain builder, wire the claimed check into the framework gate (the
      relevant `check:*` script — `ui/structure.check.js`, `gen-skill-scope.js`, `agents-lint.js`,

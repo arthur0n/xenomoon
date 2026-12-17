@@ -1,6 +1,6 @@
 # Self-improvement cross-check — the 5 pillars vs Xenomoon Forge
 
-Maps the **5-pillar self-improving-system framework** (`../5-pillars-self-improvement.md`, distilled
+Maps the **5-pillar self-improving-system framework** (distilled
 from Karpathy / Anthropic / a community walkthrough) against what this forge already does. The forge
 is, by its own description, **already a self-improvement framework** (`.claude/commands/framework-audit.md:10`:
 "Xenomoon is a self-improvement framework") — so the question is never "adopt all" or "adopt none."
@@ -69,5 +69,5 @@ both wrong-shape for a framework that **ships to every game**.
 
 ---
 
-_Source pillars: `../5-pillars-self-improvement.md`. This doc is forge-local analysis (not shipped
+_This doc is forge-local analysis (not shipped
 in `plugin/`)._

@@ -7,8 +7,9 @@ Xenomoon splits a project's AI guidance into two layers with a strict rule:
 
 ## Why
 
-The framework loads, into every project session, the active domain pack's `orchestrator.md`
-(`ui/server/core/config.js` → `ORCHESTRATOR_PROMPT` ← `DOMAIN.orchestrator`) as the orchestrator's
+The framework loads, into every project session, the domain-agnostic spine `ui/orchestrator-spine.md`
+followed by the active domain pack's `orchestrator.md`
+(`ui/server/core/config.js` → `getOrchestratorPrompt()`: the spine, then `DOMAIN.orchestrator`) as the orchestrator's
 system-prompt append, **plus** the project's own `CLAUDE.md` (via the session's `settingSources`).
 Keeping generic agent policy in the inherited orchestrator means every project of a domain gets the
 same battle-tested routing and guardrails for free, while the project's `CLAUDE.md` stays a short,

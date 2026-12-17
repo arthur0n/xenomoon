@@ -63,7 +63,7 @@ never work around it.
   meta skills (`caveman-forge`, `tasks-mcp`, `agent-report`,
   `autonomous-main-goal`) and the safety hooks. **A domain pack adds only what is genuinely
   domain-specific — skills** (expoapp: simulator/emulator lanes; webapp: browser lanes) —
-  plus its `orchestrator.md` routing and any domain-only command. One role, one definition,
+  plus its `orchestrator.md` routing. One role, one definition,
   every domain. Promoting an agent into CORE is a defined process:
   `plugin/docs/process/promote-agent-to-core.md`.
 - **A bound install takes no commits on `main`.** Its git hooks refuse them. A session fixes a
@@ -78,9 +78,9 @@ never work around it.
 ## Stable layout — directions, not inventory
 
 - `plugin/` — the framework's capability tree (see above). `plugin/docs/` ships with the
-  plugin and may be referenced by capabilities/runtime. There is **no `plugin/commands/`**:
-  the framework ships no command files, the installer does not install any, and
-  `check:install-paths` refuses a pack that ships one.
+  plugin and may be referenced by capabilities/runtime. The framework ships no command
+  files, the installer does not install any, and `check:install-paths` refuses a pack that
+  ships one.
   **In an installed copy this tree also holds what the install writes:** the per-machine
   `hooks/*.generated` paths and the learning scaffolds. The install declares exactly which paths
   it wrote in a generated `plugin/.gitignore` (`ui/server/core/install-output.js`). So
@@ -90,9 +90,10 @@ never work around it.
 - `ui/server/` — Node server + CLI, by area: `core/` (+`core/http/`; `session.js` loads
   the framework plugin and the project's domain plugin, `config.js` reads the project's domain
   from its entry in `.xenomoon.json` through `project-domain.js`),
-  `integrations/{hermes,codex}/` (external LLM workers), `features/{tasks,promotions,
-transcripts,skills,autonomous,pulse}/`, `mcp-tools/` (in-process `makeXTool` SDK tools),
-  `cli/` (`setup`, `new`, `doctor`, `materialize`, `install-capabilities`, release
+  `integrations/{hermes,codex,kimi,acp,fresh-agent}/` (external LLM workers and agent
+  transports), `features/{tasks,promotions,transcripts,skills,autonomous,hub,library,pulse}/`,
+  `mcp-tools/` (in-process `makeXTool` SDK tools),
+  `cli/` (`setup`, `new`, `doctor`, `materialize`, `install-capabilities`, `issuekit`, release
   scripts). Plugin folder paths are built only in `core/plugin-dirs.js`.
 - `ui/app/` — the React pages built by Vite into `ui/app/dist/`: the hub page (`index.html`) and
   the project page (`project.html`, served by each project server at `/`). `src/` holds
@@ -166,7 +167,8 @@ Forge-local (in `.claude/commands/`, run on the trunk by the human, never shippe
 ## Invariants (do not violate)
 
 1. Plain JS + JSDoc only — no `.ts`. `npm run validate` (tsc checkJs + eslint
-   zero-warnings + prettier format check + structure + styles + skill-scope, then the tests and the onboarding check) must pass before commit.
+   zero-warnings + prettier format check + every `check:*` script that `validate:run` in
+   `package.json` lists, then the tests and the onboarding check) must pass before commit.
 2. Prefix shell commands with `rtk` (hook-enforced).
 3. Publish only `git push xenomoon main`.
 4. Bronze identity everywhere; no alien-green palette or emblem.

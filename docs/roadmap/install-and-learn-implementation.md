@@ -69,7 +69,7 @@ library}` → optional PR) · PROJECT (project fact → project CLAUDE.md/.claud
 - **Deterministic cost gate (adversarial catch):** before any LLM pass, check
   `.xenomoon/learn-state.json` — run only when there's a NEW closed-issue delta / debrief-queue
   entry / rejected promotion since last run (token-audit's discipline, applied here).
-- CREATE `plugin/commands/learn.md` (CORE, domain-agnostic): triggers (issue closed / PRD
+- Replaced by the `learn-routing` skill (`plugin/skills/learn-routing/SKILL.md`; the plugin has no command files). The plan was a CORE, domain-agnostic learn step: triggers (issue closed / PRD
   delivered / UAT / manual); inputs (ANALYSIS verdicts, debrief-queue.md, PRDs, session logs,
   promotions rejects); Step 1 gate → Step 2 distill → Step 3 classify (updates-routing.md) →
   Step 4 land: DOMAIN skill → `<project>/.claude/skills/` + promote kind skills; DOMAIN record →
@@ -90,7 +90,7 @@ library}` → optional PR) · PROJECT (project fact → project CLAUDE.md/.claud
   `--allow-nonlocal`), no framework/project nesting. Wire into setup.js (which stays
   config.js-free) + new.js + UI first-run.
 - W4b (adversarial cut: NO new onboarder agent — roster rule, and the product-owner already owns the
-  interview): CREATE `plugin/commands/onboard.md` — a thin `/onboard` command. Deterministic
+  interview): replaced by the `project-onboarding` skill (`plugin/skills/project-onboarding/SKILL.md`, started with Start setup; no command file). The plan was a thin onboarding step. Deterministic
   parts SCRIPTED (skill inventory, hooks/settings diff report, package.json command detection);
   the judgment parts (annotated CLAUDE.md merge proposal — their content authoritative — and
   the business-rules interview) hand to the EXISTING `product-owner`. Day-zero harvest = flagged
@@ -123,7 +123,7 @@ library}` → optional PR) · PROJECT (project fact → project CLAUDE.md/.claud
 
 ## W6 — Fork/PR flow + CI (M, trimmed per adversarial cut) — needs W2c
 
-- CREATE `plugin/commands/contribute.md` (CORE): stage ONLY `domains/<name>/` learnings on a
+- Not built (the plugin has no command files). The plan was a CORE contribute step: stage ONLY `domains/<name>/` learnings on a
   branch (never .xenomoon.json/project facts/.claude local), run `check:agnostic --project
 <bound-name>` locally, open PR via gh against arthur0n/xenomoon. CREATE `CONTRIBUTING.md`
   (includes the fork-collision merge convention — see below).

@@ -39,8 +39,8 @@ applied by the SAME `/framework-audit-fix`.
   Search them before filing:
   `node ui/server/cli/library-records.js search --project . --kind findings --text <word>`.
 - **Likely targets a finding points at:** `plugin/skills/*/SKILL.md`, `plugin/agents/*.md`,
-  `plugin/orchestrator.md` (source: `domains/*/orchestrator.md`), and the forge-local
-  `.claude/commands/*.md` themselves (this fork ships no `plugin/commands/`).
+  `ui/orchestrator-spine.md`, `domains/*/orchestrator.md`, and the forge-local
+  `.claude/commands/*.md` themselves (this fork ships no command surface in the plugin).
 - **Search with the Grep TOOL or `/opt/homebrew/bin/rg` (full path), NEVER bash `grep`** — the `rtk`
   hook silently drops/mangles matches, so a confirm-the-target sweep done with bash grep can miss the
   ref you're citing. Use the Grep tool / full-path `rg` / Read; don't slurp whole files.

@@ -9,10 +9,11 @@ description: The floor for knowledge work across a multi-repo stack — a standi
 
 **The workspace `CLAUDE.md` is authoritative** — where it disagrees, it wins.
 
-- **Search first.** Run the `library-record-search` skill before proposing anything. If a record
-  stands, apply it and cite its slug; do not re-decide it.
-- **One rule, one record.** Write it with the `library-record-create` skill; change it with the
-  `library-record-revise` skill. A doc that needs the rule links the slug and does not copy it.
+- **Search first.** Use the `search` action of the library tool `mcp__ui__library` before proposing
+  anything. If a record stands, apply it and cite its slug; do not re-decide it.
+- **One rule, one record.** Write the project's own record with the `new` action of `mcp__ui__library`;
+  change it with `amend` or `replace`. A record of this pack (a verdict) changes by a framework
+  change, not by the tool. A doc that needs the rule links the slug and does not copy it.
 - **Tech is a tag.** `tags: [node, postgres]` — not a folder, not a filename prefix.
 - **Shareable means scrubbed.** No client, company or private project names; use `acme-*`
   placeholders. No credentials, hostnames or internal URLs.

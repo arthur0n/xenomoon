@@ -79,6 +79,6 @@ The checks read the command line. They guard against mistakes; they are not a sa
 - The user is logged in to `gh` on the machine (`gh auth login`). Otherwise the server does not start and says so.
 - The code repo's remote is an HTTPS address on github.com. An SSH remote makes every push be denied.
 
-## Open point
+## After the owner's push
 
-With `noAgentPush`, the owner pushes by hand and the issue stays in "Ready, not published". How it moves on from there to Proof and Done is not decided yet.
+With `noAgentPush`, the owner pushes by hand and the issue stays in "Ready, not published". It moves to Proof by itself when a commit that cites the issue is on main (checked at start and every 5 minutes), then Proof runs at that commit and Done closes the issue. It can also go back to Fix, one fix round (`plugin/docs/flow/README.md`, "Work built outside the hub").

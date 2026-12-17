@@ -15,6 +15,14 @@ Agent: `uat-runner`. Job: confirm it works in production, as the `Proof:` line o
 - `[judgment]` A hang: let the timeout end it. Never retry in a loop.
 - `[check]` Check that what runs in production is this change, not an earlier run.
 
+## An issue built outside the hub
+
+- `[code]` The hub moved the issue to Proof when its commit landed on main. The turn that starts Proof gives the repository, the ref and the sha of that commit. If no session is open, the hub starts one; it sends the turn again 30 minutes later while the issue is still at Proof, and never to a session that is busy.
+- `[check]` Prove it in a detached worktree at that sha: `git -C <repo> worktree add --detach <folder> <sha>`. Run the checks there, never in the main checkout, which may hold other code. Remove the worktree when done.
+- `[judgment]` Check the work against the contract. Partial work is not "works".
+- Works → the orchestrator writes the result, closes the GitHub issue and moves the issue to Done, with no question to the owner; the report says it. `[code]` Done is refused while a stored client record held on the flow is missing at the landed ref; land it on main, then close.
+- `[code]` Does not work, or only part of it → Proof failed, as below.
+
 ## The answer
 
 - `[code]` The orchestrator writes each proof result with `issuekit record <N> --kind proof --from-file <json|->`. `result` is `works`, `failed`, `setup not ready` or `none`. The first three take `step`, `expected` and `shown`; `setup not ready` also takes `missing`, the missing thing and its one-line fix. `works` and `none` remove the evidence folder of the issue. On `failed` and `setup not ready`, long output goes with `--evidence-file`.

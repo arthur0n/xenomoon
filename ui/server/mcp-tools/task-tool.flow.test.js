@@ -320,7 +320,9 @@ test("flow: a readable title-only task is upgraded on first touch, no duplicate"
   assert.match(head(out), /^#84 is at Plan \(triage 1\/2, fix 0\/3\)/);
   assert.equal(lastTasks().length, 1);
   assert.equal(lastTasks()[0]?.id, "t1");
-  assert.deepEqual(lastTasks()[0]?.flow, { issue: "84", at: "plan", triage: 1, fix: 0 });
+  const { landAfter, ...flow } = lastTasks()[0]?.flow ?? {};
+  assert.deepEqual(flow, { issue: "84", at: "plan", triage: 1, fix: 0 });
+  assert.ok(landAfter && !Number.isNaN(Date.parse(landAfter)), "Design -> Plan sets landAfter, a time"); // prettier-ignore
   assert.equal(lastTasks()[0]?.title, "#84 · Plan · triage 1/2 · fix 0/3");
 });
 

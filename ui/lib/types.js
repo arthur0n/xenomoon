@@ -132,9 +132,16 @@
  * @property {BlockedRecord} [blocked] - a Publish failure nothing can repair (ui/server/features/tasks/flow-blocked.js); dropped by a move
  * @property {CommentsRecord} [comments] - the last mcp__ui__pr_comments result (#165): one row per unresolved review comment of the issue's open pull requests; replaced by each run (ui/server/features/tasks/tasks-store.comments.js writeComments), kept through moves; absent on an older task (no table)
  * @property {"merged"} [landing] - what the Publish → Waiting for the proof check saw land (#155, publish-check.js landingOf); kept through Proof and Done, cleared by a move back to a step before Proof
+ * @property {string} [landAfter] - ISO time an outside landing's commit must follow (#191): set at Design → Plan, at each counted Fix round and at a return to Design (flow-task.outside.js stampLandAfter); absent on a flow placed at a later step, where the citing commit itself qualifies
+ * @property {OutsideLanding} [outside] - the commit an outside landing moved the issue to Proof with (#191, flow-task.outside.js outsideGate, tasks-store.outside-land.js landOutside), set with `landing: "merged"`; cleared with `landing` by a move back to a step before Proof (flow-task.landing.js)
  * @property {HeldRecord[]} [held] - client records written through the library tool before the issue had a change folder (#76); the library tool's `land` writes them there at Build
  * @property {LandedEntry[]} [landed] - the records the library tool's `land` wrote into the change folder for this issue (#76); land rewrites or removes only these, and only while their bytes are the ones it wrote
  * @property {LandedEntry[]} [landedInternal] - the internal decisions to keep written into the project folder at approval (#76); same rule, its own place
+ */
+/**
+ * The commit of an outside landing (#191): the local repository folder it was found in (absolute
+ * path), the ref (e.g. "main" or "origin/main") and the full commit sha.
+ * @typedef {{ repo: string, ref: string, sha: string }} OutsideLanding
  */
 /**
  * The saved review-comments table of an issue (#165, FlowState.comments).

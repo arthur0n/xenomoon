@@ -75,6 +75,11 @@ const EDGES = [
   ["publish", "waiting-proof"],
   ["publish", "ready-not-published"],
   ["ready-not-published", "publish"],
+  // #191: an outside landing (gated in flowRules) and Ready, not published back to Fix.
+  ["plan", "proof"],
+  ["build", "proof"],
+  ["ready-not-published", "proof"],
+  ["ready-not-published", "fix", { fix: 1 }],
   ["waiting-proof", "proof"],
   ["proof", "proof-failed"],
   ["proof", "waiting-proof"],
@@ -101,7 +106,7 @@ test("refusals return no state and list the allowed moves", () => {
     ["review", "publish", ["fix", "commit", "ready-not-committed", WAIT, ISSUE, "design"]],
     ["fix", "publish", ["fix", "commit", "ready-not-committed", WAIT, ISSUE, "design"]],
     ["ready-not-committed", "publish", ["commit"]],
-    ["ready-not-published", "proof", ["publish"]],
+    ["ready-not-published", "commit", ["publish", "proof", "fix"]],
     ["waiting-proof", "done", ["proof"]],
   ];
   for (const [from, to, allowed] of cases) {

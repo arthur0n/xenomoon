@@ -6,6 +6,7 @@ import { readComments } from "../features/tasks/tasks-store.comments.js";
 import { questionGate, questionIssue } from "../features/tasks/flow-task.js";
 import { canonicalIssue } from "../features/tasks/flow-machine.js";
 import { PROJECT_DIR } from "../core/config.js";
+import { readBuildOutside } from "../../lib/project-settings.js";
 import { defaultRun } from "./publish-parts.io.js";
 import { commentsGate } from "./pr-comments.gate.js";
 
@@ -35,7 +36,8 @@ const MOVED = "question refused: the board changed during the check; ask again."
  */
 export async function refuseQuestion(q, deps = {}) {
   const tasks = deps.readTasks ?? readTasks;
-  const opts = { preset: q.preset };
+  const projectDir = deps.projectDir ?? PROJECT_DIR;
+  const opts = { preset: q.preset, buildOutside: readBuildOutside(projectDir) };
   const list = tasks();
   const effective = questionIssue(list, q.issue, opts);
   const first = questionGate(list, q.issue, opts);
@@ -43,7 +45,7 @@ export async function refuseQuestion(q, deps = {}) {
   if (!effective) return undefined;
   const comments = await (deps.commentsGate ?? commentsGate)({
     issue: effective,
-    projectDir: deps.projectDir ?? PROJECT_DIR,
+    projectDir,
     run: deps.run ?? defaultRun,
     readComments: deps.readComments ?? readComments,
   });

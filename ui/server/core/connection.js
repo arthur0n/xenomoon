@@ -146,6 +146,13 @@ function fanOutBoard(from, obj) {
   }
 }
 
+/** A board change made with no session behind it (the outside landing sweep, #191): the `tasks`
+ * message goes to EVERY tracked live session through its own page-only delivery (a detached one
+ * buffers it). @param {OutMsg} obj */
+export function broadcastBoard(obj) {
+  for (const ls of liveSessions()) pageDelivery.get(ls.conn)?.(obj);
+}
+
 /** The user side of the session: an async iterable the SDK consumes, fed by
  * the browser's user_input messages. */
 export function createInbox() {

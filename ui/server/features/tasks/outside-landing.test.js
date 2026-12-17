@@ -1,0 +1,256 @@
+// #191: the git evidence of an outside landing (fake git: local and remote main, the words form,
+// two repositories, landAfter, a failed read) and the sweep that moves the waiting task to Proof
+// through the real store (a stale read is skipped). GAME_DIR is a temp project, set before import.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+const root = realpathSync(mkdtempSync(path.join(tmpdir(), "xeno-outside-landing-")));
+mkdirSync(path.join(root, ".xenomoon"), { recursive: true });
+process.env.GAME_DIR = root;
+const store = await import("./tasks-store.js");
+const { landOutside } = await import("./tasks-store.outside-land.js");
+const { makeLandingCheck, makeLandingCheckAsync, defaultFormOf, sweepLandings, realGit, realGitAsync } = await import("./outside-landing.js"); // prettier-ignore
+test.after(() => {
+  rmSync(root, { recursive: true, force: true });
+});
+
+const T0 = "2026-12-17T10:00:00Z";
+const LATER = "2026-12-17T11:00:00Z";
+const EARLIER = "2026-12-17T09:00:00Z";
+const A = "a".repeat(40);
+const B = "b".repeat(40);
+
+/** `upstream`: main's upstream on origin (true: origin's main; a string: that remote ref);
+ * `remoteMain`: refs/remotes/origin/main exists; `other`: the commits of any other ref.
+ * @typedef {{ upstream?: boolean | string, remoteMain?: boolean, fetchFails?: boolean, origin?: string, local?: string[][], remote?: string[][], other?: string[][] }} FakeRepo */
+/** The one fetch that brings origin's main here. */
+const FETCH_MAIN = "fetch --quiet -- origin +refs/heads/main:refs/remotes/origin/main";
+
+/** A fake git over `repos` (dir → FakeRepo); `calls` records every call (`log` with its ref,
+ * `fetch` with all its arguments). origin's main has its commits only after FETCH_MAIN.
+ * @param {Record<string, FakeRepo>} repos */
+function fakeGit(repos) {
+  /** @type {string[]} */
+  const calls = [];
+  /** The repos whose origin main was fetched by FETCH_MAIN. @type {Set<string>} */
+  const fetched = new Set();
+  /** The commits of `ref` in the fake repo `r`. @param {string} dir @param {FakeRepo} r @param {string} ref */
+  const rowsOf = (dir, r, ref) =>
+    (ref === "refs/heads/main" ? r.local : ref === "refs/remotes/origin/main" ? (fetched.has(dir) ? r.remote : []) : r.other) ?? []; // prettier-ignore
+  /** @param {string} dir @param {string[]} args */
+  const git = (dir, args) => {
+    const r = repos[dir] ?? {};
+    const shown = args[0] === "log" ? ` ${args[4]}` : args[0] === "fetch" ? ` ${args.slice(1).join(" ")}` : ""; // prettier-ignore
+    calls.push(`${path.basename(dir)} ${args[0]}${shown}`);
+    if (args[0] === "for-each-ref") {
+      const merge = r.upstream === true ? "refs/heads/main" : r.upstream;
+      return { status: 0, out: merge ? `origin\t${merge}\n` : "\n" };
+    }
+    if (args[0] === "rev-parse") return { status: r.remoteMain ? 0 : 1, out: "" };
+    if (args[0] === "fetch") {
+      if (r.fetchFails) return { status: 1, out: "" };
+      if (args.join(" ") === FETCH_MAIN) fetched.add(dir);
+      return { status: 0, out: "" };
+    }
+    if (args[0] === "remote") return r.origin ? { status: 0, out: `${r.origin}\n` } : { status: 2, out: "" }; // prettier-ignore
+    if (args[0] !== "log") return { status: 1, out: "" };
+    const grep = String(args[2]).slice("--grep=".length);
+    const rows = rowsOf(dir, r, String(args[4]));
+    const out = rows.filter((row) => String(row[2]).includes(grep)).map((row) => row.join("\t"));
+    return { status: 0, out: out.join("\n") };
+  };
+  /** The same git, answering later (a promise). @param {string} dir @param {string[]} args */
+  const gitAsync = async (dir, args) => {
+    await Promise.resolve();
+    return git(dir, args);
+  };
+  return { git, gitAsync, calls };
+}
+
+/** @param {Record<string, FakeRepo>} repos @param {"hash" | "words"} [form] */
+const checkOver = (repos, form = "hash") =>
+  makeLandingCheck({ projectDir: root, git: fakeGit(repos).git, formOf: () => form, repos: () => Object.keys(repos) }); // prettier-ignore
+
+/** @param {Record<string, unknown>} flow */
+const state = (flow = {}) => /** @type {import("../../../lib/types.js").FlowState} */ (/** @type {unknown} */ ({ issue: "7", at: "plan", triage: 0, fix: 0, ...flow })); // prettier-ignore
+
+test("a commit on local main only lands the issue (no upstream, no fetch)", () => {
+  const c = checkOver({ [root]: { local: [[A, LATER, "feat: x (#7)"]] } })("7", state({ landAfter: T0 })); // prettier-ignore
+  assert.deepEqual(c, { ready: true, outside: { repo: root, ref: "main", sha: A } });
+});
+
+test("a commit on remote main only lands the issue, after the fetch", () => {
+  const { git, calls } = fakeGit({ [root]: { upstream: true, remote: [[B, LATER, "fix: y (#7)"]] } }); // prettier-ignore
+  const c = makeLandingCheck({ projectDir: root, git, formOf: () => "hash", repos: () => [root] })("7", state()); // prettier-ignore
+  assert.deepEqual(c, { ready: true, outside: { repo: root, ref: "origin/main", sha: B } });
+  const base = path.basename(root);
+  assert.deepEqual(calls.filter((c) => / (fetch|log) /.test(c)), [`${base} ${FETCH_MAIN}`, `${base} log refs/heads/main`, `${base} log refs/remotes/origin/main`]); // prettier-ignore
+});
+
+test("main with no upstream: origin's main is fetched and searched when origin exists; else local main only", () => {
+  const repos = { [root]: { origin: "git@github.com:o/code.git", remote: [[B, LATER, "fix: y (#7)"]] } }; // prettier-ignore
+  const { git, calls } = fakeGit(repos);
+  const c = makeLandingCheck({ projectDir: root, git, formOf: () => "hash", repos: () => [root] })("7", state()); // prettier-ignore
+  assert.deepEqual(c, { ready: true, outside: { repo: root, ref: "origin/main", sha: B } });
+  const base = path.basename(root);
+  assert.deepEqual(calls.filter((c) => / (fetch|log) /.test(c)), [`${base} ${FETCH_MAIN}`, `${base} log refs/heads/main`, `${base} log refs/remotes/origin/main`]); // prettier-ignore
+  const none = fakeGit({ [root]: { remote: [[B, LATER, "fix: y (#7)"]] } });
+  const d = makeLandingCheck({ projectDir: root, git: none.git, formOf: () => "hash", repos: () => [root] })("7", state()); // prettier-ignore
+  assert.equal(d.ready, false);
+  assert.deepEqual(none.calls.filter((c) => / (fetch|log) /.test(c)), [`${base} log refs/heads/main`]); // prettier-ignore
+});
+
+test("main tracking another branch: that branch is never searched nor fetched; local main only", () => {
+  const { git, calls } = fakeGit({ [root]: { upstream: "refs/heads/feature-191", other: [[B, LATER, "fix: y (#7)"]] } }); // prettier-ignore
+  const c = makeLandingCheck({ projectDir: root, git, formOf: () => "hash", repos: () => [root] })("7", state()); // prettier-ignore
+  assert.equal(c.ready, false);
+  const base = path.basename(root);
+  assert.deepEqual(
+    calls.filter((c) => /fetch|log/.test(c)),
+    [`${base} log refs/heads/main`],
+  );
+});
+
+test("main tracking another branch: the remote's main is still searched when it is known here", () => {
+  const { git, calls } = fakeGit({ [root]: { upstream: "refs/heads/feature-191", remoteMain: true, remote: [[A, LATER, "fix: y (#7)"]], other: [[B, LATER, "fix: z (#7)"]] } }); // prettier-ignore
+  const c = makeLandingCheck({ projectDir: root, git, formOf: () => "hash", repos: () => [root] })("7", state()); // prettier-ignore
+  assert.deepEqual(c, { ready: true, outside: { repo: root, ref: "origin/main", sha: A } });
+  assert.ok(calls.every((c) => !c.includes("feature")));
+  assert.ok(calls.includes(`${path.basename(root)} ${FETCH_MAIN}`));
+});
+
+test("the words form: (issue 7) lands in a project whose issues live in another repo; (#7) does not", () => {
+  writeFileSync(path.join(root, ".xenomoon", "settings.json"), JSON.stringify({ github: { user: "octo-cat", commitEmail: "o@example.com", issuesRepo: "o/issues" } })); // prettier-ignore
+  const repos = { [root]: { origin: "git@github.com:o/code.git", local: [[A, LATER, "feat: x (#7)"], [B, LATER, "feat: y (issue 7)"]] } }; // prettier-ignore
+  const { git } = fakeGit(repos);
+  assert.equal(defaultFormOf(git)(root), "words");
+  const c = makeLandingCheck({ projectDir: root, git, repos: () => [root] })("7", state());
+  assert.deepEqual(c, { ready: true, outside: { repo: root, ref: "main", sha: B } });
+  writeFileSync(path.join(root, ".xenomoon", "settings.json"), "{}");
+});
+
+test("two repositories: the commit is found in the second one", () => {
+  const other = path.join(root, "other");
+  const c = checkOver({ [root]: { local: [] }, [other]: { local: [[B, LATER, "feat: z (#7)"]] } })("7", state()); // prettier-ignore
+  assert.deepEqual(c, { ready: true, outside: { repo: other, ref: "main", sha: B } });
+});
+
+test("a commit older than landAfter does not land; another issue's commit does not either", () => {
+  const c = checkOver({ [root]: { local: [[A, EARLIER, "feat: x (#7)"], [B, LATER, "feat: y (#17) (#70)"]] } })("7", state({ landAfter: T0 })); // prettier-ignore
+  assert.equal(c.ready, false);
+});
+
+test("a failed read is not ready and names the repo", () => {
+  const c = checkOver({ [root]: { upstream: true, fetchFails: true, local: [[A, LATER, "x (#7)"]] } })("7", state()); // prettier-ignore
+  assert.equal(c.ready, false);
+  assert.match(Reflect.get(c, "missing"), /could not be read/);
+});
+
+/** @param {string} id @param {Record<string, unknown>} flow */
+const task = (id, flow) => ({ id, title: "#7", owner: "agent", status: "in_progress", kind: "flow", created: T0, flow: { issue: "7", at: "plan", triage: 0, fix: 0, ...flow } }); // prettier-ignore
+/** @param {unknown[]} list */
+const board = (list) => {
+  writeFileSync(path.join(root, ".xenomoon", "tasks.json"), JSON.stringify(list));
+};
+
+/** One sweep over the board with `repos`, through the asynchronous check with one fetch cache for
+ * the round; `stale` replaces the read the sweep judges; `outside`: the project is built outside.
+ * @param {Record<string, FakeRepo>} repos @param {{ stale?: unknown[], outside?: boolean }} [o] */
+async function sweep(repos, o = {}) {
+  /** @type {unknown[]} */
+  const sent = [];
+  const fake = fakeGit(repos);
+  const check = makeLandingCheckAsync({ projectDir: root, git: fake.gitAsync, formOf: () => "hash", repos: () => Object.keys(repos), fetched: new Map() }); // prettier-ignore
+  let asked = 0;
+  const list = await sweepLandings({
+    readTasks: () =>
+      /** @type {import("../../../lib/types.js").Task[]} */ (o.stale ?? store.readTasks()),
+    check: (issue, s) => {
+      asked++;
+      return check(issue, s);
+    },
+    landOutside,
+    broadcast: (obj) => sent.push(obj),
+    buildOutside: () => o.outside ?? true,
+    log: () => {},
+  });
+  return { list, sent, asked, calls: fake.calls };
+}
+
+test("the sweep moves the landed task to Proof and sends the board to every page once", async () => {
+  writeFileSync(path.join(root, ".xenomoon", "settings.json"), JSON.stringify({ build: "outside" })); // prettier-ignore
+  board([task("t1", { landAfter: T0 })]);
+  const { sent } = await sweep({ [root]: { local: [[A, LATER, "feat: x (#7)"]] } });
+  const t = store.readTasks()[0];
+  assert.deepEqual([t?.flow?.at, t?.flow?.outside?.sha], ["proof", A]);
+  assert.equal(sent.length, 1);
+});
+
+test("the sweep skips Plan and Build in a project not built outside, and a stale task (gone or moved on)", async () => {
+  const repos = { [root]: { local: [[A, LATER, "feat: x (#7)"]] } };
+  for (const at of ["plan", "build"]) {
+    board([task("t1", { at })]);
+    const built = await sweep(repos, { outside: false });
+    assert.deepEqual([built.sent, built.asked], [[], 0], at); // no git read for it at all
+    assert.equal(store.readTasks()[0]?.flow?.at, at);
+  }
+  board([task("t1", { at: "review" })]);
+  assert.deepEqual((await sweep(repos, { stale: [task("t1", {})] })).sent, []);
+  assert.equal(store.readTasks()[0]?.flow?.at, "review");
+  board([]);
+  assert.deepEqual((await sweep(repos, { stale: [task("t1", {})] })).sent, []);
+  assert.deepEqual(store.readTasks(), []);
+});
+
+test("a failed read moves nothing; the next sweep retries and moves it", async () => {
+  board([task("t1", {})]);
+  const repo = { upstream: true, fetchFails: true, remote: [[A, LATER, "feat: x (#7)"]] };
+  assert.deepEqual((await sweep({ [root]: repo })).sent, []);
+  assert.equal(store.readTasks()[0]?.flow?.at, "plan");
+  repo.fetchFails = false;
+  assert.equal((await sweep({ [root]: repo })).sent.length, 1);
+  assert.equal(store.readTasks()[0]?.flow?.at, "proof");
+});
+
+test("a failed fetch is tried once per repository a round, not once per task", async () => {
+  board([task("t1", {}), task("t2", { issue: "8" })]);
+  const r = await sweep({ [root]: { upstream: true, fetchFails: true } });
+  assert.equal(r.asked, 2);
+  assert.deepEqual(r.calls.filter((c) => c.includes(" fetch ")), [`${path.basename(root)} ${FETCH_MAIN}`]); // prettier-ignore
+});
+
+test("the sweep does not land a task whose landAfter changed while git was read (a newer attempt)", async () => {
+  writeFileSync(path.join(root, ".xenomoon", "settings.json"), JSON.stringify({ build: "outside" })); // prettier-ignore
+  board([task("t1", { landAfter: T0 })]);
+  const NEWER = "2026-12-17T12:00:00Z";
+  const fake = fakeGit({ [root]: { local: [[A, LATER, "feat: x (#7)"]] } });
+  const check = makeLandingCheckAsync({ projectDir: root, git: fake.gitAsync, formOf: () => "hash", repos: () => [root] }); // prettier-ignore
+  const list = await sweepLandings({
+    readTasks: store.readTasks,
+    check: async (issue, s) => {
+      const c = await check(issue, s);
+      board([task("t1", { landAfter: NEWER })]); // Plan -> Design -> Plan during the read
+      return c;
+    },
+    landOutside,
+    broadcast: () => {},
+    buildOutside: () => true,
+    log: () => {},
+  });
+  assert.equal(list[0]?.flow?.at, "plan");
+  assert.deepEqual([store.readTasks()[0]?.flow?.at, store.readTasks()[0]?.flow?.landAfter], ["plan", NEWER]); // prettier-ignore
+});
+
+test("both git runners read a large answer (over 1 MiB) the same way", async () => {
+  const big = path.join(root, "big.txt");
+  writeFileSync(big, "x\n".repeat(1024 * 1024));
+  const args = ["diff", "--no-index", "--", "/dev/null", big];
+  const sync = realGit(root, args);
+  const async_ = await realGitAsync(root, args);
+  assert.equal(sync.status, 1);
+  assert.ok(sync.out.length > 2 * 1024 * 1024);
+  assert.deepEqual(async_, sync);
+});

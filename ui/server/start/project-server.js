@@ -25,7 +25,7 @@ import { handleAgentApi } from "../agents/agents-http.js";
 import { sweepKimiWorktrees } from "../integrations/kimi/kimi-worktree.js";
 import { maybeStartHermesGateway } from "../integrations/hermes/hermes-gateway.js";
 import { wireBrokerSweep } from "../integrations/codex/broker-sweep.wire.js";
-import { runShutdown } from "../core/shutdown.js";
+import { registerShutdownStep, runShutdown } from "../core/shutdown.js";
 import { makeRestartExit } from "../core/restart-exit.js";
 import { respawn, respawnPlan } from "../core/restart-respawn.js";
 import { projectState } from "../core/http/project-state.js";
@@ -41,8 +41,8 @@ import { makeStatusStream } from "../core/http/status-stream.js";
 import { attachSessionUpgrade } from "../core/http/upgrade.js";
 import { liveSessions, nextActivity, onStatusChange } from "../core/registry.js";
 import { releaseHeldRetries } from "../core/stream.js";
-import { makeContinuePost, makePausePost } from "../features/tasks/pause.js";
-import { stopSessionByKey } from "../core/connection.js";
+import { makeContinuePost, makePausePost, readPause } from "../features/tasks/pause.js";
+import { broadcastBoard, stopSessionByKey } from "../core/connection.js";
 import { reclaimPortIfBusy } from "../core/http/port.js";
 import { handleConnection, startSession } from "../core/session.js";
 import { prepareGame } from "../cli/materialize.js";
@@ -63,9 +63,15 @@ import { readSkills } from "../features/skills/skill-registry.js";
 import { readPromotions } from "../features/promotions/promotions-store.js";
 import { settleLessonsAtStart } from "../features/promotions/promote-lesson.settle.js";
 import { installFeatures } from "./install-features.js";
+import { useOutsideCheck } from "../features/tasks/tasks-store.outside.js";
+import { landOutside } from "../features/tasks/tasks-store.outside-land.js";
+import { makeLandingCheck } from "../features/tasks/outside-landing.js";
+import { startOutsideLanding } from "../features/tasks/outside-landing.start.js";
 
 // Core reaches the features only through its port (#154): hand them over before anything runs.
 installFeatures();
+// A move into Proof asked through the tasks tool reads the same landing evidence as the sweep (#191).
+useOutsideCheck(makeLandingCheck({ projectDir: PROJECT_DIR }));
 
 /** Read a request body and write it as a transcript; respond with the path or an error.
  * @param {import("node:http").IncomingMessage} req @param {import("node:http").ServerResponse} res */
@@ -445,6 +451,19 @@ function onListening() {
   // Background health sweeps for enabled paid agents — feeds the rail strip's live ⚠
   // (e.g. Hermes up but web search backend missing) without the user clicking Test.
   startHealthSweeps();
+  // Work built outside the hub (#191): landed issues move to Proof, due Proofs get their turn.
+  if (PROJECT_FOUND) {
+    const landing = startOutsideLanding({
+      projectDir: PROJECT_DIR,
+      readTasks,
+      landOutside,
+      broadcast: broadcastBoard,
+      sessions: liveSessions,
+      startSession: () => startSession({}),
+      paused: () => !!readPause(PROJECT_DIR),
+    });
+    registerShutdownStep("outside-landing", landing.stop);
+  }
   if (!PROJECT_FOUND) {
     console.warn(
       [

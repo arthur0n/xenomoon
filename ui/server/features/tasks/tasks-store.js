@@ -42,7 +42,8 @@ import {
 } from "./tasks-store.wait.js";
 export { openWaitCard } from "./tasks-store.wait.js";
 import { packageAskOf, withPackageAsk } from "./tasks-store.wait.package.js";
-import { readGithubSettings } from "../../../lib/project-settings.js";
+import { readBuildOutside, readGithubSettings } from "../../../lib/project-settings.js";
+import { currentOutsideCheck, heldMissingAtRef } from "./tasks-store.outside.js";
 import { readSyncHold } from "../../../lib/repo-sync.js";
 import { readPause } from "./pause.js";
 import { pauseHoldRefusal } from "./flow-task.holds.js";
@@ -112,7 +113,9 @@ function projectRules(op) {
   try {
     const github = readGithubSettings(PROJECT_DIR);
     assertIdentityCurrent(github); // a token of a user the settings no longer name (#140)
-    return { rules: { noAgentPush: github?.noAgentPush === true } };
+    return {
+      rules: { noAgentPush: github?.noAgentPush === true, buildOutside: readBuildOutside(PROJECT_DIR) }, // prettier-ignore
+    };
   } catch (e) {
     const why = e instanceof Error ? e.message : String(e);
     return { error: `op "${op}" refused: the project settings cannot be read: ${why}` };
@@ -416,6 +419,9 @@ function flowMove(list, op, now, rules, publishDeps) {
         readTasks: () => list,
         changeDirFor: (n) => changeDirFor(PROJECT_DIR, n),
       }),
+    // A move into Proof by an outside landing and an outside Proof → Done (#191).
+    outsideCheck: currentOutsideCheck(),
+    missingAtRef: (s) => heldMissingAtRef(s),
   });
   const res = asked && !moved.error ? { ...moved, list: withPackageAsk(moved.list, op.issue, asked.ask) } : moved; // prettier-ignore
   // Entering Waiting for the owner (a move or a forced budget stop) opens its card in the same write.

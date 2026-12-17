@@ -2,6 +2,12 @@
 
 Agents: `developer` writes the code and its test. `tester` runs the checks and judges the test. Job: the code and its tests, one slice of the Design at a time. The change stays uncommitted.
 
+## Built outside the hub
+
+- `[code]` In a project whose `.xenomoon/settings.json` has `"build": "outside"`, an issue at Build waits quietly. There is no turn-end nudge, no card and no question about it, and a move to Waiting for the owner is refused. Stop; do not build, and do not move the issue.
+- `[code]` The hub moves the issue to Proof by itself when its commit is on main. It looks at start and every 5 minutes; the commit cites the issue in the project's reference form. Nobody asks for it and nobody moves the issue by hand (`README.md`, "Work built outside the hub").
+- `[code]` In every other project the hub builds, and everything below holds as written.
+
 ## Before the first slice
 
 - `[code]` The first act of Build is `issuekit worktree <N>`. It prints the worktree path, the branch and the pinned `origin` sha it started from. Work in that path. When it says `build in the main checkout`, work there: on the issue branch it switched to, or on `main` under `push-to-main`. A refusal is a blocker: report it, never work around it. Never type `git worktree add`; the gate refuses it.

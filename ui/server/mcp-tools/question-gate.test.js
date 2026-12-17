@@ -2,7 +2,7 @@
 // questionGate; questionGate again after the GitHub read. Board and gate are injected.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -90,6 +90,21 @@ test("a named issue at an owner stop with every comment judged: allowed", async 
   assert.equal(await refuseQuestion(q, { readTasks: () => [flow("165", "design")], commentsGate: gate }), undefined); // prettier-ignore
   assert.deepEqual(issues, ["165"]);
   assert.deepEqual(logged, []);
+});
+
+test("#191: the project's build setting reaches questionGate: outside Build says it waits for its commit; the hub's says waiting-owner", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "xeno-qgate-out-"));
+  try {
+    mkdirSync(path.join(dir, ".xenomoon"));
+    writeFileSync(path.join(dir, ".xenomoon", "settings.json"), JSON.stringify({ build: "outside" })); // prettier-ignore
+    const deps = { readTasks: () => [flow("191", "build")], commentsGate: fakeGate({ ok: true }).gate }; // prettier-ignore
+    const out = await refuseQuestion(ask({ issue: 191 }).q, { ...deps, projectDir: dir });
+    assert.match(textOf(out), /waits for its commit on main/);
+    const hub = await refuseQuestion(ask({ issue: 191 }).q, deps);
+    assert.match(textOf(hub), /waiting-owner/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("an inferred issue that changes during the GitHub read (A closes, B is the sole open one): refused, ask again", async () => {

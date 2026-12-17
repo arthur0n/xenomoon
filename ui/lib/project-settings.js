@@ -211,6 +211,16 @@ export function readProjectSize(projectDir) {
   return typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "";
 }
 
+/**
+ * Whether the project's building is done outside the hub (#191): true only for the exact
+ * `"build": "outside"` in the settings file; anything else (missing, other value, bad file)
+ * means the hub builds.
+ * @param {string} projectDir @returns {boolean}
+ */
+export function readBuildOutside(projectDir) {
+  return readRaw(projectDir).build === "outside";
+}
+
 /** @typedef {{ user: string, commitEmail: string, issuesRepo: string | null, noAgentPush: boolean }} GithubSettings */
 
 // A GitHub login as the signup form states it: letters, digits and single hyphens, no leading

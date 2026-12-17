@@ -46,6 +46,16 @@ An issue is in one step or in one of these states, never in two. A state is save
 
 Only Proof moves an issue to DONE. Done is live and confirmed working, or live when the owner decided no proof is needed.
 
+## Work built outside the hub
+
+`"build": "outside"` in the project's `.xenomoon/settings.json` says the building is done outside the hub. Any other value, or none, means the hub builds, and every step works as its checklist says.
+
+- `[code]` Three moves go to Proof on the evidence of a commit: Plan → Proof, Build → Proof and Ready, not published → Proof. Plan → Proof and Build → Proof exist only in a project built outside; Ready, not published → Proof in every project. Each is refused unless a commit of the issue is on main: a commit on the local main branch or on the remote's main branch of one of the project's repositories (never on another branch main tracks), whose subject cites the issue in that repository's reference form (`(#N)` or `(issue N)`), made after the flow's last start of work. That time is set at Design → Plan, at each counted Fix round and at a return to Design. A flow placed at a later step has no such time: the citation alone is enough (`outsideGate`, `commitLands` in `ui/server/features/tasks/flow-task.outside.js`).
+- `[code]` The hub makes these moves by itself, with no question, at start and every 5 minutes (`ui/server/features/tasks/outside-landing.js`). Nothing moves while the owner's pause or a sync hold is on. git runs without blocking the hub, each repository is fetched at most once a round, and a round still running when the next is due is skipped. A failed git read moves nothing; the next round reads again. The move records the commit on the flow (repo, ref, sha), marks the landing as merged and releases the issues that wait for this one.
+- `[code]` Ready, not published → Fix is open in every project. It is one fix round of the same budget as a review finding after Publish. When the budget is used, the wait card offers a return to Ready, not published.
+- `[code]` In a project built outside, an issue at Build waits quietly (`build.md`). A move from Build to Waiting for the owner is refused.
+- `[code]` The Proof of such an issue runs at the landed commit, and Done is refused while a stored client record is missing there (`proof.md`).
+
 ## Writing on an issue
 
 - `[code]` Every text an agent leaves on an issue has its own template: `issuekit record <N> --kind screening|triage|waiting|qa|review|proof|contract --from-file <json|-> [--evidence-file <path>]`. The agent gives fields as a JSON object. The tool builds and writes the text. Free text is not written.

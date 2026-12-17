@@ -4,6 +4,8 @@
 // wires it to the session (stream.js calls the hook on each main-turn `result`).
 
 import { features } from "./feature-port.js";
+import { PROJECT_DIR } from "./config.js";
+import { readBuildOutside } from "../../lib/project-settings.js";
 import { resultText, textWaitDecision } from "./turn-end.text-wait.js";
 
 /** @typedef {import("../../lib/types.js").Task} Task */
@@ -67,14 +69,17 @@ function changeKey(list, flow, n) {
 
 /** The issue of an open flow task that is mid-work: its state known, not an owner stop, not
  * waiting for another issue (#153: that issue's landing moves it on), and not blocked (reported once, flow-blocked.js, #159),
- * unless the record is a self-retry push refusal still under its try limit (the agent's work, #177); undefined otherwise. @param {Task} t */
-function midWorkIssue(t) {
+ * unless the record is a self-retry push refusal still under its try limit (the agent's work, #177), and not at Build
+ * in a project built outside the hub (`buildOutside`: it waits quietly for its commit, #191); undefined otherwise.
+ * @param {Task} t @param {boolean | undefined} buildOutside */
+function midWorkIssue(t, buildOutside) {
   const { isOpenFlow, flowIssueOf, OWNER_STOPS, WAITING_ISSUE, selfRetryPending } =
     features().tasks;
   const n = isOpenFlow(t) ? flowIssueOf(t) : undefined;
   const at = t.flow?.at;
   const b = t.flow?.blocked;
   if (!at || OWNER_STOPS.includes(at) || at === WAITING_ISSUE) return undefined;
+  if (buildOutside && at === "build") return undefined;
   if (b && !selfRetryPending(b)) return undefined;
   return n;
 }
@@ -84,15 +89,24 @@ function midWorkIssue(t) {
  * known and not an owner stop, no blocked record), has no open question that may be about it, and was not already
  * nudged in this same state (`nudged`, per issue: an issue is re-armed only when its own key
  * changes); null when the turn did not end cleanly, the owner typed during the turn, a page card
- * is open, a sub-agent runs, or no issue qualifies.
+ * is open, a sub-agent runs, or no issue qualifies. `buildOutside`: the project is built outside
+ * the hub, so an issue at Build is not mid-work here (#191).
  * @param {{ tasks: Task[], pendingCards: number, runningAgents: number, ended: TurnEnd,
- *   ownerTyped?: boolean, nudged?: Nudged }} input
+ *   ownerTyped?: boolean, nudged?: Nudged, buildOutside?: boolean }} input
  * @returns {Nudge | null}
  */
-export function turnEndNudge({ tasks, pendingCards, runningAgents, ended, ownerTyped, nudged }) {
+export function turnEndNudge({
+  tasks,
+  pendingCards,
+  runningAgents,
+  ended,
+  ownerTyped,
+  nudged,
+  buildOutside,
+}) {
   if (ended !== "done" || ownerTyped || pendingCards > 0 || runningAgents > 0) return null;
   for (const t of tasks) {
-    const n = midWorkIssue(t);
+    const n = midWorkIssue(t, buildOutside);
     if (n === undefined) continue;
     if (tasks.some((q) => openQuestionOn(q, n))) continue;
     const key = changeKey(tasks, t, n);
@@ -158,12 +172,14 @@ export function settlePush(m) {
  * was aborted, or the project is paused (`paused`, asked at the turn end and again at delivery; a
  * reader that throws counts as paused). `later` is the timer. `textWait` is the session's text-wait
  * record: the turn end sets its `line`, a delivered send-back its `sent`; the owner's message
- * resets both (session-client-messages.js).
+ * resets both (session-client-messages.js). `buildOutside` reads the project's build setting at
+ * each turn end (#191; a reader that throws counts as the hub builds).
  * @param {{ readTasks: () => Task[], pending: { size: number }, runningAgents: () => number,
  *   inbox: { push: (m: SDKUserMessage) => void, readonly pushes: number },
  *   busy: { value: boolean }, abort: AbortController, graceMs?: number,
  *   paused?: () => boolean, later?: (fn: () => void, ms: number) => void,
- *   send?: (obj: { type: "status", text: string }) => void, textWait?: TextWait }} deps
+ *   send?: (obj: { type: "status", text: string }) => void, textWait?: TextWait,
+ *   buildOutside?: () => boolean }} deps
  * @returns {(result: SDKMessage) => void}
  */
 export function makeTurnEnd({
@@ -178,7 +194,16 @@ export function makeTurnEnd({
   later = setTimeout,
   send,
   textWait = { sent: false, line: "" },
+  buildOutside = () => readBuildOutside(PROJECT_DIR),
 }) {
+  /** Fails open to today's behaviour: a setting reader that throws counts as the hub builds. */
+  const outside = () => {
+    try {
+      return buildOutside();
+    } catch {
+      return false;
+    }
+  };
   /** Fails closed: a pause reader that throws counts as paused. */
   const quiet = () => {
     try {
@@ -219,7 +244,11 @@ export function makeTurnEnd({
     const open = new Set(tasks.filter(isOpenFlow).map(flowIssueOf));
     for (const n of nudged.keys()) if (!open.has(n)) nudged.delete(n);
     const ended = turnEndOf(result);
-    const seen = { pendingCards: pending.size, runningAgents: runningAgents() };
+    const seen = {
+      pendingCards: pending.size,
+      runningAgents: runningAgents(),
+      buildOutside: outside(),
+    };
     const res = turnEndNudge({ tasks, ...seen, ended, ownerTyped, nudged });
     textWait.line = "";
     if (res) {

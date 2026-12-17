@@ -12,6 +12,7 @@ import {
 } from "./flow-machine.js";
 import { FLOW_VERSION, REFUSAL, flowLine, flowNext, questionGate, setFlow } from "./flow-task.js";
 import { approve, checkDesign, saveAttack } from "./design-record.js";
+import { isOutsideMove } from "./flow-task.outside.js";
 
 const READY_LINES = {
   ...Object.fromEntries(
@@ -338,7 +339,9 @@ test("flowNext: mayStop matches the owner stops plus waiting-proof and waiting-i
     assert.deepEqual(s, before, at);
     const stops = OWNER_STOPS.includes(at) || at === "waiting-proof" || at === "waiting-issue";
     assert.equal(n.mayStop, stops, at);
-    assert.deepEqual([...ids(n.forward), ...ids(n.wayOut)].sort(), allowedMoves(s).sort(), at);
+    // In a project the hub builds, the moves into Proof by an outside landing are not listed (#191).
+    const listed = allowedMoves(s).filter((to) => !isOutsideMove(at, to));
+    assert.deepEqual([...ids(n.forward), ...ids(n.wayOut)].sort(), listed.sort(), at);
   }
 });
 

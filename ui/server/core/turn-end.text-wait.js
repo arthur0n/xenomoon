@@ -40,18 +40,40 @@ export function resultText(m) {
 /** An open board card (ask, form preset or wait card: a board question not done). @param {Task} t */
 const openBoardCard = (t) => t.kind === "question" && t.status !== "done";
 
+/** The ways a line names an issue: #N, "issue N" / "issue #N" (any case), a GitHub issue URL. */
+const ISSUE_REFS = [/#(\d+)\b/g, /\bissues?\s+#?(\d+)\b/gi, /\/issues\/(\d+)\b/g];
+
+/**
+ * Is the wait `line` only about an issue at Build (#191)? It names that one issue and no other (in
+ * any form of ISSUE_REFS), or it names none and that issue is the only open flow issue. A line that
+ * names another issue too is not (the other may need the owner).
+ * @param {string} line @param {Task[]} tasks @returns {boolean} */
+function aboutBuild(line, tasks) {
+  const { isOpenFlow, flowIssueOf } = features().tasks;
+  const flows = tasks.filter(isOpenFlow);
+  const named = new Set(
+    ISSUE_REFS.flatMap((re) => [...line.matchAll(re)].map((m) => String(Number(m[1])))),
+  );
+  if (named.size > 1) return false;
+  const [one] = named;
+  const flow = one ? flows.find((t) => flowIssueOf(t) === one) : flows.length === 1 ? flows[0] : undefined; // prettier-ignore
+  return flow?.flow?.at === "build";
+}
+
 /**
  * The text-wait decision at a clean main turn end that the flow nudge left alone: `{ send }` (the
  * first time since the owner's last message), `{ line }` (the send-back already went out: the wait
  * stands), or null (no text wait, or the owner has something to see or answer: a page card, a
- * board card, a running agent, a blocked issue).
+ * board card, a running agent, a blocked issue; or the wait is about an issue at Build in a project
+ * built outside the hub, `buildOutside`, which waits quietly for its commit, #191).
  * @param {{ text: string, tasks: Task[], pendingCards: number, runningAgents: number,
- *   sent: boolean }} input
+ *   sent: boolean, buildOutside?: boolean }} input
  * @returns {{ send: string } | { line: string } | null}
  */
-export function textWaitDecision({ text, tasks, pendingCards, runningAgents, sent }) {
+export function textWaitDecision({ text, tasks, pendingCards, runningAgents, sent, buildOutside }) {
   const line = textWaitLine(text);
   if (!line || pendingCards > 0 || runningAgents > 0) return null;
   if (tasks.some(openBoardCard) || features().tasks.blockedIssues(tasks).length > 0) return null;
+  if (buildOutside && aboutBuild(line, tasks)) return null;
   return sent ? { line } : { send: TEXT_WAIT_SENTENCE };
 }

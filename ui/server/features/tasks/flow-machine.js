@@ -119,8 +119,10 @@ export const FLOW_TABLE = Object.freeze({
   // Every step after Design may go back to Design on the owner's word (#153): the move drops what
   // flow-machine.drops.js says, and the tasks tool makes it only with `confirmed: true`.
   // Accepted limit: a board made before flow version 2 asks no fresh Design approval after the return; it is finished or re-created, not migrated.
-  plan: ["build", W, I, "design"],
-  build: ["review", W, I, "design"],
+  // → Proof from Plan, Build and Ready, not published: an outside landing (#191), refused unless
+  // flowRules' outsideCheck passes (Plan and Build → Proof only in a project built outside the hub).
+  plan: ["build", W, I, "design", "proof"],
+  build: ["review", W, I, "design", "proof"],
   review: [{ to: "fix", count: "fix" }, "commit", "ready-not-committed", W, I, "design"],
   fix: [
     { to: "fix", count: "fix" },
@@ -143,7 +145,8 @@ export const FLOW_TABLE = Object.freeze({
   [I]: [RETURN],
   // The issue's stop is "no commit": the change waits uncommitted until the owner's word.
   "ready-not-committed": ["commit"],
-  "ready-not-published": ["publish"],
+  // Back to Fix is one fix round, like a review finding after Publish (#191).
+  "ready-not-published": ["publish", "proof", { to: "fix", count: "fix" }],
   "waiting-proof": ["proof"],
   "proof-failed": [{ to: "fix", count: "fix" }, W],
   done: [],
@@ -174,8 +177,9 @@ const canRedesign = (state) => state.fix === limitOf(state, "fix") && !state.red
  * @param {WaitFlow} state */
 const reworkUsed = (state) => state.from === "build" && state.reworked === true;
 
-/** What can enter waiting-owner / needs-information per FLOW_TABLE: the only valid `from`. */
-const ORIGINS = new Set([...STEP_IDS, "proof-failed"]);
+/** What can enter waiting-owner / needs-information per FLOW_TABLE: the only valid `from`
+ * (Ready, not published by its counted move to Fix over the budget, #191). */
+const ORIGINS = new Set([...STEP_IDS, "proof-failed", "ready-not-published"]);
 
 /** The moves open from `state` right now. @param {FlowState} state @returns {Move[]} */
 function movesOf(state) {

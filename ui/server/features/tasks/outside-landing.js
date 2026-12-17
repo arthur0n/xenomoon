@@ -1,0 +1,283 @@
+// Work built outside the hub lands on main (#191): the git evidence of an issue's landing, per
+// repository of the project (one set of steps: the store's move into Proof runs it synchronously,
+// the sweep without blocking), and the sweep that moves each landed flow task to Proof. git is injected.
+import { execFile, spawnSync } from "node:child_process";
+import { readBuildOutside } from "../../../lib/project-settings.js";
+import { issueRefForm, renderIssueRef, resolveGithubContext } from "../../../lib/github-context.js";
+import { githubSlug, loadWorkspace } from "../../../lib/workspace.js";
+import { isOpenFlow } from "../../../lib/flow-key.js";
+import { findConfig } from "../../cli/issuekit-lib.js";
+import { citedIssues } from "../../cli/issuekit-push.js";
+import { OUTSIDE_SOURCES, commitLands, needsBuildOutside } from "./flow-task.outside.js";
+
+/** @typedef {import("../../../lib/types.js").FlowState} FlowState */
+/** @typedef {import("../../../lib/types.js").Task} Task */
+/** @typedef {import("../../../lib/types.js").OutsideLanding} OutsideLanding */
+/** @typedef {import("./flow-task.outside.js").OutsideCheck} OutsideCheck */
+/** @typedef {{ status: number | null, out: string }} GitResult */
+/** One git call in `repo`: exit status and stdout. @typedef {(repo: string, args: string[]) => GitResult} Git */
+/** @typedef {(repo: string, args: string[]) => Promise<GitResult>} AsyncGit */
+/** @typedef {{ repo: string, args: string[] }} GitCall */
+/** @template T @typedef {Generator<GitCall, T, GitResult>} GitSteps */
+/** @typedef {(issue: string, state: FlowState) => Promise<ReturnType<OutsideCheck>>} AsyncOutsideCheck */
+/** @typedef {{ repos: () => string[], formOf?: (repo: string) => RefForm, fetched?: Map<string, boolean> }} EvidenceDeps */
+/** @typedef {"hash" | "words"} RefForm */
+
+/** The most one git call may take (a fetch over the network included). */
+export const GIT_TIMEOUT_MS = 20_000;
+
+/** The options of both git runners, so the explicit move and the sweep read the same answer. */
+const gitOptions = () => ({
+  encoding: /** @type {const} */ ("utf8"),
+  timeout: GIT_TIMEOUT_MS,
+  maxBuffer: 16 * 1024 * 1024,
+  env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+});
+
+/** @type {Git} */
+export const realGit = (repo, args) => {
+  const r = spawnSync("git", ["-C", repo, ...args], gitOptions());
+  return { status: r.error ? null : r.status, out: r.stdout ?? "" };
+};
+
+/** The same git call, not blocking: execFile (no shell) with the same options. @type {AsyncGit} */
+export const realGitAsync = (repo, args) =>
+  new Promise((resolve) => {
+    execFile("git", ["-C", repo, ...args], gitOptions(), (err, stdout) => {
+      const code = err ? Reflect.get(err, "code") : 0;
+      resolve({ status: typeof code === "number" ? code : null, out: stdout ?? "" });
+    });
+  });
+
+/** The project's code repositories: the workspace's repos, else the project folder itself (never a
+ * workspace root with several repos). THROWS on a broken workspace manifest.
+ * @param {string} projectDir @returns {string[]} */
+export function landingRepos(projectDir) {
+  const ws = loadWorkspace(projectDir);
+  return ws ? ws.repos.map((r) => r.dir) : [projectDir];
+}
+
+/** The evidence reads are written once, as steps that yield each git call; `runSync` (an explicit
+ * move, one issue) and `runAsync` (the sweep) answer them. A git call that throws reads as failed.
+ * @template T @param {GitSteps<T>} steps @param {Git} git @returns {T} */
+export function runSync(steps, git) {
+  let r = steps.next();
+  while (!r.done) {
+    const { repo, args } = r.value;
+    r = steps.next(callSafe(() => git(repo, args)));
+  }
+  return r.value;
+}
+
+/** @template T @param {GitSteps<T>} steps @param {AsyncGit} git @returns {Promise<T>} */
+export async function runAsync(steps, git) {
+  let r = steps.next();
+  while (!r.done) {
+    const { repo, args } = r.value;
+    r = steps.next(await git(repo, args).catch(() => ({ status: null, out: "" })));
+  }
+  return r.value;
+}
+
+/** @param {() => GitResult} fn @returns {GitResult} */
+function callSafe(fn) {
+  try {
+    return fn();
+  } catch {
+    return { status: null, out: "" };
+  }
+}
+
+/** How the commits of `repo` cite an issue (issueRefForm of its GitHub context; the code repo from
+ * `.issuekit.json`, the workspace manifest or the origin remote, read as a step). THROWS on broken
+ * settings. @param {string} repo @returns {GitSteps<RefForm>} */
+function* formSteps(repo) {
+  /** The origin slug of each folder the context asked for (null until read). @type {Map<string, string | null>} */
+  const slugs = new Map();
+  const context = () =>
+    resolveGithubContext(repo, {
+      config: findConfig,
+      remoteRepo: (d) => (slugs.has(d) ? (slugs.get(d) ?? null) : (slugs.set(d, null), null)),
+    });
+  context();
+  for (const d of [...slugs.keys()]) {
+    const r = yield { repo: d, args: ["remote", "get-url", "origin"] };
+    slugs.set(d, r.status === 0 ? githubSlug(r.out) : null);
+  }
+  return issueRefForm(context());
+}
+
+/** The form reader of `git` (synchronous). @param {Git} git @returns {(repo: string) => RefForm} */
+export const defaultFormOf = (git) => (repo) => runSync(formSteps(repo), git);
+
+/** The commits of `ref` (`name`, as the Proof turn says it) that land `issue` after `landAfter`,
+ * or null when git failed. @param {string} repo @param {{ full: string, name: string }} ref
+ * @param {string} issue @param {RefForm} form @param {string | undefined} landAfter
+ * @returns {GitSteps<Array<OutsideLanding & { time: string }> | null>} */
+function* landingsOn(repo, ref, issue, form, landAfter) {
+  const grep = `--grep=${renderIssueRef(Number(issue), form)}`;
+  const log = yield { repo, args: ["log", "-F", grep, "--format=%H%x09%cI%x09%s", ref.full, "--"] }; // prettier-ignore
+  if (log.status !== 0) return null;
+  return log.out
+    .split("\n")
+    .map((line) => line.split("\t"))
+    .filter(([sha, time, ...rest]) => {
+      const cited = citedIssues([{ subject: rest.join("\t") }], form);
+      return !!sha && commitLands({ cited, time: time ?? "" }, issue, landAfter);
+    })
+    .map(([sha, time]) => ({ repo, ref: ref.name, sha: sha ?? "", time: time ?? "" }));
+}
+
+/** The remote whose main branch is searched, or "": main's upstream remote when the upstream is
+ * that remote's main; with an upstream on another branch, that remote only when its main is known
+ * here (refs/remotes/<remote>/main). The other branch itself is never searched. With no upstream,
+ * the remote named origin when there is one; else "" (local main only).
+ * @param {string} repo @returns {GitSteps<string>} */
+function* remoteMainOf(repo) {
+  const up = yield { repo, args: ["for-each-ref", "--format=%(upstream:remotename)%09%(upstream:remoteref)", "refs/heads/main"] }; // prettier-ignore
+  const [remote = "", merge = ""] = up.status === 0 ? up.out.trim().split("\t") : [];
+  if (!remote) {
+    const origin = yield { repo, args: ["remote", "get-url", "origin"] };
+    return origin.status === 0 ? "origin" : "";
+  }
+  if (merge === "refs/heads/main") return remote;
+  const known = yield { repo, args: ["rev-parse", "--verify", "--quiet", `refs/remotes/${remote}/main`] }; // prettier-ignore
+  return known.status === 0 ? remote : "";
+}
+
+/** Fetch the remote's main (once per repo a round when `fetched` is given, a failure included),
+ * then the landings of `issue` on refs/heads/main and refs/remotes/<remote>/main; null when a git
+ * read failed. @param {EvidenceDeps} deps @param {string} repo @param {string} issue
+ * @param {string | undefined} landAfter @returns {GitSteps<Array<OutsideLanding & { time: string }> | null>} */
+function* repoLandings(deps, repo, issue, landAfter) {
+  const remote = yield* remoteMainOf(repo);
+  if (remote) {
+    let ok = deps.fetched?.get(repo);
+    if (ok === undefined) {
+      const spec = `+refs/heads/main:refs/remotes/${remote}/main`;
+      ok = (yield { repo, args: ["fetch", "--quiet", "--", remote, spec] }).status === 0;
+      deps.fetched?.set(repo, ok);
+    }
+    if (!ok) return null;
+  }
+  const form = deps.formOf ? deps.formOf(repo) : yield* formSteps(repo);
+  const refs = [{ full: "refs/heads/main", name: "main" }];
+  if (remote) refs.push({ full: `refs/remotes/${remote}/main`, name: `${remote}/main` });
+  /** @type {Array<OutsideLanding & { time: string }>} */
+  const all = [];
+  for (const ref of refs) {
+    const found = yield* landingsOn(repo, ref, issue, form, landAfter);
+    if (!found) return null;
+    all.push(...found);
+  }
+  return all;
+}
+
+/** The evidence of one issue over the project's repositories, as steps: the newest landing
+ * passes; none, or a failed read, is not ready.
+ * @param {EvidenceDeps} deps @param {string} issue @param {FlowState} state
+ * @returns {GitSteps<ReturnType<OutsideCheck>>} */
+function* checkSteps(deps, issue, state) {
+  /** @type {Array<OutsideLanding & { time: string }>} */
+  const all = [];
+  /** @type {string[]} */
+  const failed = [];
+  let repos;
+  try {
+    repos = deps.repos();
+  } catch (e) {
+    return { ready: false, missing: `the project's repositories could not be read: ${String(e)}` }; // prettier-ignore
+  }
+  for (const repo of repos) {
+    let found;
+    try {
+      found = yield* repoLandings(deps, repo, issue, state.landAfter);
+    } catch {
+      found = null;
+    }
+    if (found) all.push(...found);
+    else failed.push(repo);
+  }
+  const best = all.sort((a, b) => Date.parse(b.time) - Date.parse(a.time))[0];
+  if (best) return { ready: true, outside: { repo: best.repo, ref: best.ref, sha: best.sha } };
+  const since = state.landAfter ? ` after ${state.landAfter}` : "";
+  const why = failed.length ? ` (git could not be read in ${failed.join(", ")}; tried again at the next sweep)` : ""; // prettier-ignore
+  return { ready: false, missing: `no commit of #${issue} on main${since}${why}` };
+}
+
+/** @typedef {{ projectDir: string, formOf?: (repo: string) => RefForm, repos?: () => string[], fetched?: Map<string, boolean> }} CheckOpts */
+
+/** @param {CheckOpts} opts @returns {EvidenceDeps} */
+const evidenceDeps = (opts) => ({
+  repos: opts.repos ?? (() => landingRepos(opts.projectDir)),
+  formOf: opts.formOf,
+  fetched: opts.fetched,
+});
+
+/**
+ * The OutsideCheck (#191): a commit on local main or on the remote's main branch of one of the
+ * project's repositories that cites `issue` in that repo's form, after the flow's `landAfter`.
+ * The newest such commit passes; none, or a failed git read, is not ready (nothing moves; the next
+ * sweep asks again). Synchronous: the explicit move of one issue. The sweep uses makeLandingCheckAsync.
+ * @param {CheckOpts & { git?: Git }} opts @returns {OutsideCheck}
+ */
+export function makeLandingCheck(opts) {
+  const git = opts.git ?? realGit;
+  const deps = evidenceDeps(opts);
+  return (issue, state) => runSync(checkSteps(deps, String(issue), state), git);
+}
+
+/** The same check, not blocking the server (the sweep). `fetched`: each repo's fetch result this
+ * round, a failure included (one fetch per repo a round).
+ * @param {CheckOpts & { git?: AsyncGit }} opts @returns {AsyncOutsideCheck} */
+export function makeLandingCheckAsync(opts) {
+  const git = opts.git ?? realGitAsync;
+  const deps = evidenceDeps(opts);
+  return (issue, state) => runAsync(checkSteps(deps, String(issue), state), git);
+}
+
+/** @typedef {import("./tasks-store.outside-land.js").OutsideLand} OutsideLand */
+
+/**
+ * One sweep (#191): every open flow task at Plan or Build (both only in a project built outside the
+ * hub) or Ready, not published whose landing check passes is moved to Proof by `landOutside`; after
+ * a move the board goes to every page (`broadcast`). Resolves to the board as it is after the sweep.
+ * @param {{
+ *   readTasks: () => Task[],
+ *   check: OutsideCheck | AsyncOutsideCheck,
+ *   landOutside: (land: OutsideLand) => { list: Task[], info: string } | { skipped: string },
+ *   broadcast: (obj: { type: "tasks", tasks: Task[] }) => void,
+ *   buildOutside: () => boolean,
+ *   log?: (line: string) => void,
+ * }} deps
+ * @returns {Promise<Task[]>}
+ */
+export async function sweepLandings(deps) {
+  const log =
+    deps.log ??
+    ((line) => {
+      console.log(`[outside-landing] ${line}`);
+    });
+  let list = deps.readTasks();
+  let moved = false;
+  for (const t of list) {
+    const flow = t.flow;
+    if (!isOpenFlow(t) || !flow || !OUTSIDE_SOURCES.includes(flow.at)) continue;
+    if (needsBuildOutside(flow.at) && !deps.buildOutside()) continue;
+    const c = await deps.check(flow.issue, flow);
+    if (!c.ready) continue;
+    const res = deps.landOutside({ issue: flow.issue, taskId: t.id, from: flow.at, landAfter: flow.landAfter, ...c.outside }); // prettier-ignore
+    if ("skipped" in res) {
+      log(`#${flow.issue} not moved: ${res.skipped}`);
+      continue;
+    }
+    log(res.info);
+    list = res.list;
+    moved = true;
+  }
+  if (moved) deps.broadcast({ type: "tasks", tasks: list });
+  return list;
+}
+
+/** Whether the project is built outside the hub. @param {string} projectDir */
+export const buildOutsideOf = (projectDir) => () => readBuildOutside(projectDir);

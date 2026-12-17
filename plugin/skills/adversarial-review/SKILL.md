@@ -52,7 +52,8 @@ attacks").
 ## 4. Write-back
 
 `issuekit record <N> --kind review --from-file <json|->`. You give fields; the tool builds the
-comment and the marker lines the commit gate reads.
+comment and the marker lines the commit gate reads. Run it in the repo the work is in: the comment
+names that code repo (`code-repo:`). At a workspace parent of 2+ repos pass `--child <name>`.
 
 ```json
 {

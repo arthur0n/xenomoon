@@ -27,6 +27,7 @@ export function landAction(input, deps, graphLine) {
   const res = landClient(issue, {
     readTasks: deps.readTasks,
     changeDirFor: deps.changeDirFor,
+    repoFolders: deps.repoFolders, // each record into its repo (#198)
     whyNoChangeDir: (n) => whyNoChangeDir(deps.projectDir, n),
     check: deps.checkRoot,
     writeFlow: deps.writeFlow,

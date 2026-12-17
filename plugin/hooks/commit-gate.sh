@@ -129,6 +129,15 @@ if ! printf '%s' "$ctx" | jq -e '(.issuesRepo | type == "string") and (.ref | ty
 fi
 issues_repo="$(printf '%s' "$ctx" | jq -j '.issuesRepo')"
 ref="$(printf '%s' "$ctx" | jq -j '.ref')"
+# A project with 2+ code repos (a workspace with 2+ children, #198): each repo has its own gate. Only
+# the records of THIS folder's code repo (`code_repo`, issuekit's resolution) decide, and the
+# issue-wide lane labels decide nothing. One repo: `multi` is empty and nothing below changes.
+code_repo="$(printf '%s' "$ctx" | jq -j '.codeRepo // "" | ascii_downcase')"
+multi="$(printf '%s' "$ctx" | jq -j 'if (.repos // 1) > 1 then "yes" else "" end')"
+if [ -n "$multi" ] && [ -z "$code_repo" ]; then
+  decision ask "This project has several code repos, and the gate could not tell which one $repo_dir is (no workspace child, or no repo named for it), so it cannot pick that repo's QA and review records for issue $n. Run \`issuekit commit\` inside the repo the work is in; approve only if you know this commit is green."
+  exit 0
+fi
 
 # How every message below names the issue. One-repo project: `#N`. With an issues repo `#N` would
 # name the CODE repo's issue N, so it reads `issue N (<issues repo>)`. `issue_tag` follows the word
@@ -184,6 +193,22 @@ if [ -n "$how_far_stop" ]; then
   exit 0
 fi
 labels="$(printf '%s' "$issue" | jq -r '.labels[]?.name' 2>/dev/null)"
+
+# The code repo a comment names, lower-cased: CRLF and a bare CR are a newline, lines inside a ```
+# fence are skipped, and `code-repo:` lines naming two different repos give null, as none do. The
+# shell's ONE copy of ui/lib/issue-kinds.gate.js `codeRepoOf`; one shared table tests both
+# (ui/lib/commit-gate.per-repo.test.js).
+CODE_REPO_JQ='def code_repo: [ gsub("\r\n?"; "\n") | split("\n") | foreach .[] as $l (false; if ($l | test("^[ \t]*```")) then (. | not) else . end; if . then empty else ($l | capture("^code-repo: (?<r>[A-Za-z0-9._-]+/[A-Za-z0-9._-]+)[ \t]*$") | .r | ascii_downcase) end) ] | unique | if length == 1 then .[0] else null end;'
+if [ -n "$multi" ]; then
+  # With 2+ repos another repo's records are dropped here, so every read below (verdicts, content
+  # marks, the evidence order) sees this repo's records and the old unmarked ones only.
+  issue="$(printf '%s' "$issue" | jq -c --arg repo "$code_repo" "$CODE_REPO_JQ"'
+    .comments |= map(select((.body // "" | code_repo) as $r | $r == null or $r == $repo))' 2>/dev/null)"
+  if [ -z "$issue" ]; then
+    decision ask "Commit cites $ref, but the gate could not pick $code_repo's records out of the issue (jq failed). Approve only if you know this commit is green."
+    exit 0
+  fi
+fi
 
 # The code this commit will actually record: its parent is HEAD — of that same repo.
 head_sha="$(git -C "$repo_dir" rev-parse HEAD 2>/dev/null)"
@@ -266,6 +291,21 @@ review_verdict="$(latest_verdict "$REVIEW_LANE" "$REVIEW_PASS" 'review-verified'
 content_mark() { printf '%s' "$1" | grep -E ': [0-9a-f]{40}$' | awk '{print $2}'; }
 qa_content="$(content_mark "$(latest_verdict "$QA_LANE" "$QA_PASS" 'qa-content' "$QA_BLOCK")")"
 review_content="$(content_mark "$(latest_verdict "$REVIEW_LANE" "$REVIEW_PASS" 'review-content' "$REVIEW_BLOCK")")"
+# With 2+ repos (#198): the lanes whose newest verdict is $1 — "none" (no verdict of this repo) or
+# "unmarked" (an old record naming no repo, which cannot be told apart from another repo's).
+lanes_where() {
+  printf '%s' "$issue" | jq -r --arg want "$1" --arg qa "$QA_LANE" --arg rv "$REVIEW_LANE" "$CODE_REPO_JQ"'
+    [ (["QA", $qa], ["review", $rv]) as [$name, $lane]
+      | ([ .comments[]?.body // "" | select(test($lane)) ] | last) as $c
+      | select(if $want == "none" then $c == null else ($c != null and ($c | code_repo) == null) end)
+      | $name ] | join(" and ")' 2>/dev/null
+}
+unmarked_lanes=""
+missing_lanes=""
+if [ -n "$multi" ]; then
+  unmarked_lanes="$(lanes_where unmarked)"
+  missing_lanes="$(lanes_where none)"
+fi
 
 # When TWO reviewers ran, NEITHER writes the lane verdict: each posts EVIDENCE under its own header
 # (`## 🔎 CODEX REVIEW`, `## 🔎 INTERNAL REVIEW`) with no marker and no label, and the Review step folds
@@ -344,15 +384,20 @@ content_check() {
 has() { printf '%s\n' "$labels" | grep -qxF "$1"; }
 if [ -z "$pipeline_state" ]; then
   decision ask "Commit cites $ref, but that issue carries no pipeline state at all — no qa:/review: label, no QA or review verdict comment. This gate judges ONE pipeline (labelled stages + SHA-bound verdicts); a project that does not run it should not be denied by it. Approve if this project commits without that pipeline; otherwise place the issue in the flow (a new issue starts at Screening) and commit it at the flow's Commit step."
+# Above the blocks on purpose: with 2+ repos an unmarked newest verdict may be another repo's, so it
+# neither blocks nor passes this one — the human is asked.
+elif [ -n "$unmarked_lanes" ]; then
+  decision ask "The newest $unmarked_lanes verdict on $issue_at names no repo (no \`code-repo:\` line), and this project has several code repos, so the gate cannot tell whether it judged $code_repo. Record it again from $code_repo's folder (\`issuekit record\` writes the line); approve only if you have read it yourself and it is a genuine pass for $code_repo."
 elif [ "$qa_verdict" = "BLOCKED" ]; then
   # The newest QA verdict blocks, whatever the labels say. A stale `qa:pass` next to a newer block
   # is precisely the partial-failure this ordering exists to catch — the comment is the verdict.
   decision deny "Gate: the NEWEST QA verdict on $issue_at is BLOCKED (the labels may still say qa:pass — a label edit that failed does not unblock a fix). Go back to the flow's Fix step; its new pass at HEAD is what lets this commit through."
 elif [ "$review_verdict" = "BLOCKED" ]; then
   decision deny "Gate: the NEWEST review verdict on $issue_at demanded changes (whatever the labels say). Go back to the flow's Fix step; its new pass at HEAD is what lets this commit through."
-elif has "qa:blocked"; then
+# With 2+ repos the labels are the issue's, not this repo's: they only display (#198).
+elif [ -z "$multi" ] && has "qa:blocked"; then
   decision deny "Gate: issue $issue_tag carries qa:blocked — QA blocked this fix, and a stale block outranks a pass. Go back to the flow's Fix step."
-elif has "review:changes"; then
+elif [ -z "$multi" ] && has "review:changes"; then
   decision deny "Gate: issue $issue_tag carries review:changes — review demanded changes. Go back to the flow's Fix step."
 # The label denies sit ABOVE the unreadable-verdict asks on purpose. An unrecognised heading beside a
 # blocking LABEL is not an open question — it is a block whose wording drifted, and asking about it
@@ -363,9 +408,11 @@ elif [ "${review_verdict%% *}" = "UNKNOWN" ]; then
   decision ask "The newest review verdict on $issue_at uses a word this gate does not know, so it cannot tell a pass from a block: \"${review_verdict#UNKNOWN }\". The canonical review verdict is pass or changes — an external reviewer's own vocabulary (approve / needs-attention) must be MAPPED when it is folded into the lane, never pasted raw. Go back to the flow's Fix step so the pass is written in words the gate can read; approve only if you have read that comment yourself and it is a genuine pass."
 elif [ -n "$evidence_unreconciled" ]; then
   decision ask "A reviewer's findings on $issue_at (a '## 🔎 CODEX REVIEW' / '## 🔎 INTERNAL REVIEW' comment) landed AFTER the lane's own verdict, and no reconciled '## 🔎 REVIEW' followed — so the standing verdict predates a reviewer nobody folded in. Go back to the flow's Fix step; its reviewer writes ONE verdict that folds in every finding, where any block wins. Approve only if you have read those findings yourself and they raise nothing."
-elif ! has "qa:pass"; then
+elif [ -n "$missing_lanes" ]; then
+  decision deny "Gate: issue $issue_tag has no $missing_lanes verdict for $code_repo. Go back to the flow's $back_step step; it writes the pass this commit needs."
+elif [ -z "$multi" ] && ! has "qa:pass"; then
   decision deny "Gate: issue $issue_tag lacks qa:pass. Go back to the flow's $back_step step; it writes the pass this commit needs."
-elif ! has "review:pass"; then
+elif [ -z "$multi" ] && ! has "review:pass"; then
   decision deny "Gate: issue $issue_tag lacks review:pass. Go back to the flow's $back_step step; it writes the pass this commit needs."
 elif [ -z "$qa_sha" ] || [ -z "$review_sha" ]; then
   decision ask "Issue $issue_tag is label-green but carries no PASS-verdict SHA marker — either its verdicts predate SHA binding, or the newest verdict was a BLOCK/changes whose marker carries no authority (no $([ -z "$qa_sha" ] && printf 'qa-verified')$([ -z "$qa_sha" ] && [ -z "$review_sha" ] && printf ' / ')$([ -z "$review_sha" ] && printf 'review-verified') marker), so the pass cannot be tied to the code being committed. Approve only if you know this green covers HEAD $(short "$head_sha"); otherwise go back to the flow's Fix step for a new pass at HEAD."

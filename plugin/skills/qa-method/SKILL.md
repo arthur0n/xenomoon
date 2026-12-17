@@ -73,7 +73,9 @@ built against the same text.
 ## 5. The comment
 
 `issuekit record <N> --kind qa --from-file <json|->`. You give fields; the tool builds the comment
-and the marker lines the commit gate reads. Terse, one line per field.
+and the marker lines the commit gate reads. Terse, one line per field. Run it in the repo the work
+is in: the comment names that code repo (`code-repo:`). At a workspace parent of 2+ repos pass
+`--child <name>`.
 
 ```json
 {

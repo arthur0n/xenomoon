@@ -7,7 +7,7 @@
 
 /** @typedef {import("../../../lib/types.js").DesignKeep} DesignKeep */
 /** @typedef {{ id: string, kind: "decisions", slug: string, title: string, description: string,
- *   why: string, audience: "client" | "internal" }} KeepRecord */
+ *   why: string, audience: "client" | "internal", repo?: string }} KeepRecord */
 
 import { clean, fieldError, issueOf } from "../../../lib/issue-texts.js";
 import { renderRecord } from "../library/record-ops.text.js";
@@ -85,6 +85,8 @@ function checkEntry(raw, n) {
   /** @type {DesignKeep} */
   const entry = { sentence, why, audience: /** @type {DesignKeep["audience"]} */ (e.audience) };
   if (title) entry.title = title;
+  const repo = clean(/** @type {{ repo?: unknown }} */ (e).repo);
+  if (repo) entry.repo = repo;
   const unwritable = recordError(entry, what);
   return unwritable ? { error: unwritable } : { entry };
 }
@@ -148,6 +150,7 @@ export function keepRecords(keep, issue) {
       description: k.sentence,
       why: k.why,
       audience: k.audience,
+      ...(k.repo ? { repo: k.repo } : {}),
     };
   });
 }

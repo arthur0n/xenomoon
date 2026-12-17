@@ -5,6 +5,7 @@
 import { codeChild, findWorkspace, githubSlug, workspaceChild } from "./workspace.js";
 import { readGithubSettings, resolveProjectDir } from "./project-settings.js";
 import { realPathOr } from "./project-paths.js";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 /** @typedef {import("./project-settings.js").GithubSettings} GithubSettings */
@@ -97,15 +98,40 @@ export const renderIssueRef = (n, form) => (form === "words" ? `(issue ${n})` : 
  * (checked first, without git): `(#N)`, no -R. With one, the form is `issueRefForm` with the code
  * repo from `remoteRepo` (the checkout's origin); a `hash` form needs no -R either. THROWS, naming
  * the file, when the settings or their `github` block are broken: the gate asks then.
+ * `repos`: the project's count of code repos (a workspace's children, else 1). `codeRepo` (#198):
+ * with 2+, the code repo of `cwd` in issuekit's order (`childRepo`: the child's own `.issuekit.json`,
+ * the manifest remote, the checkout's origin), "" when `cwd` is in no child; with 1, "" (unused).
  * @param {string} cwd an absolute path @param {number} n
- * @param {(dir: string) => string | null} remoteRepo @returns {{ issuesRepo: string, ref: string }} */
+ * @param {(dir: string) => string | null} remoteRepo
+ * @returns {{ issuesRepo: string, ref: string, codeRepo: string, repos: number }} */
 export function gateIssueRef(cwd, n, remoteRepo) {
   // The settings lookup runs once (it may ask git for a linked worktree's main checkout).
   const found = resolveProjectDir(cwd);
   /** @type {GithubContextDeps} */
   const deps = { config: () => null, projectDir: () => found };
+  const repos = findWorkspace(realPathOr(cwd, (p) => path.resolve(p)))?.repos.length ?? 1;
+  const code = repos > 1 ? resolveGithubContext(cwd, { ...deps, config: ownConfig, remoteRepo }) : null; // prettier-ignore
+  const scope = { codeRepo: code?.codeRepo ?? "", repos };
   const issuesRepo = resolveGithubContext(cwd, deps).github?.issuesRepo;
-  if (!issuesRepo) return { issuesRepo: "", ref: renderIssueRef(n, "hash") };
+  if (!issuesRepo) return { issuesRepo: "", ref: renderIssueRef(n, "hash"), ...scope };
   const form = issueRefForm(resolveGithubContext(cwd, { ...deps, remoteRepo }));
-  return { issuesRepo: form === "hash" ? "" : issuesRepo, ref: renderIssueRef(n, form) };
+  return { issuesRepo: form === "hash" ? "" : issuesRepo, ref: renderIssueRef(n, form), ...scope };
+}
+
+/** The `.issuekit.json` of the folder `dir` itself (a workspace child's own file; `childRepo` takes
+ * no other), or null. THROWS, naming the file, when it is not a JSON object.
+ * @param {string} dir @returns {FoundConfig | null} */
+function ownConfig(dir) {
+  const file = path.join(dir, ".issuekit.json");
+  if (!existsSync(file)) return null;
+  /** @type {unknown} */
+  let cfg;
+  try {
+    cfg = JSON.parse(readFileSync(file, "utf8"));
+  } catch (e) {
+    throw new Error(`${file} is not valid JSON`, { cause: e });
+  }
+  if (!cfg || typeof cfg !== "object" || Array.isArray(cfg))
+    throw new Error(`${file} must contain a JSON object`);
+  return { dir, cfg: /** @type {{ repo?: string }} */ (cfg) };
 }

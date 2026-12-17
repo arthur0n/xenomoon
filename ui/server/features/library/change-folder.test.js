@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { changeDirFor } from "./change-folder.js";
+import { changeDirFor, repoChangeFolders } from "./change-folder.js";
 
 const parent = () => realpathSync(mkdtempSync(path.join(tmpdir(), "change-folder-")));
 
@@ -50,4 +50,15 @@ void test("changeDirFor: in a workspace, the worktree of the child repo the chan
   assert.equal(changeDirFor(root, 8), null);
   api(["worktree", "add", "-q", "-b", "a-9", path.join(root, "api-9")]); // which repo: not known
   assert.equal(changeDirFor(root, 9), null);
+  // #198: per repo, each child's own change folder under its name
+  const each = repoChangeFolders(root, 9).map((f) => [f.name, f.dir]);
+  assert.deepEqual(each, [["api", path.join(root, "api-9")], ["web", path.join(root, "web-9")]]); // prettier-ignore
+  assert.deepEqual(repoChangeFolders(root, 8).map((f) => f.dir), [null, null]); // prettier-ignore
+});
+
+void test("repoChangeFolders: a project without a workspace is one repo with no name", () => {
+  const root = parent();
+  const project = path.join(root, "proj");
+  repo(project)(["worktree", "add", "-q", "-b", "change/x-7", path.join(root, "proj-7")]);
+  assert.deepEqual(repoChangeFolders(project, 7).map((f) => [f.name, f.dir]), [[null, path.join(root, "proj-7")]]); // prettier-ignore
 });

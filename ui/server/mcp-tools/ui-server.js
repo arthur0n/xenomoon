@@ -22,7 +22,7 @@ import { makePrCommentsTool } from "./pr-comments-tool.js";
 import { makeLibraryTool } from "./library-tool.js";
 import { makePassTool } from "./pass-tool.js";
 import { makeRejectFindingTool } from "./reject-finding-tool.js";
-import { changeDirFor } from "../features/library/change-folder.js";
+import { changeDirFor, repoChangeFolders } from "../features/library/change-folder.js";
 import { readTasks, writeFlowRecord } from "../features/tasks/tasks-store.js";
 import { DOMAIN_PLUGIN_DIR, PROJECT_DIR } from "../core/config.js";
 
@@ -72,6 +72,7 @@ export function buildUiServer({ waitFor, callers, send, hermesPush, disarm, log,
       makeLibraryTool({
         projectDir: PROJECT_DIR,
         changeDirFor: (issue) => changeDirFor(PROJECT_DIR, issue),
+        repoFolders: (issue) => repoChangeFolders(PROJECT_DIR, issue),
         readTasks,
         writeFlow: writeFlowRecord,
         broadcast: (tasks) => {

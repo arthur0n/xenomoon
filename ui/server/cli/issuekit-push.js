@@ -24,7 +24,8 @@ import { run, gh, git, ownerPushRefusal } from "./issuekit-remote.js";
 import { prGateFacts, conflictBlocker, mayLinkUpstream, CONFLICT_STOP_TAIL } from "./issuekit-plumb.js"; // prettier-ignore
 import { findWorkspace, repoFor } from "../../lib/workspace.js";
 import { resolveProjectDir } from "../../lib/project-settings.js";
-import { readHowFar, howFarStop, HOW_FAR_LABELS } from "./how-far.js";
+import { howFarStop, HOW_FAR_LABELS } from "./how-far.js";
+import { issueStateOf, judgeIssue, unreadableIssue } from "./issuekit-push.verdict.js";
 import { checkoutState, GIT_RUN } from "./issuekit-checkout.js";
 import { readShell } from "../../lib/shell-read.js";
 import { pushRefOf } from "../../lib/consequential.read.js";
@@ -34,22 +35,16 @@ import path from "node:path";
 
 export { GIT_RUN, publishRange, fetchedRange } from "./issuekit-checkout.js";
 export { issueBranchBase } from "./issuekit-push.open-pr.js";
+export { laneVerdict } from "./issuekit-push.verdict.js";
 /** @typedef {import("./issuekit-push.open-pr.js").OpenPr} OpenPr */
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
 /** @typedef {import("./issuekit-lib.js").GhNode} GhNode */
 /** @typedef {ReturnType<typeof readBranchModel>} Doctrine */
 
-/**
- * The newest verdict in one lane, read the way the commit gate reads it.
- * @typedef {{ state: "pass" | "blocked" | "unknown" | "none", sha: string, heading: string }} LaneVerdict
- */
-/**
- * One published issue's pipeline state. `howFar` is the body's "How far" line (readHowFar);
- * `pipeline` = a `qa:`/`review:` lane label, or a lane verdict other than "none".
- * @typedef {{ num: string, readable: boolean, labels: string[], qa: LaneVerdict, review: LaneVerdict,
- *   howFar: import("./how-far.js").HowFar, pipeline: boolean }} IssueState
- */
+/** @typedef {import("./issuekit-push.verdict.js").LaneVerdict} LaneVerdict */
+/** @typedef {import("./issuekit-push.verdict.js").IssueState} IssueState */
+/** @typedef {import("./issuekit-push.verdict.js").RepoScope} RepoScope */
 /**
  * Where the commit a check rollup belongs to sits relative to the tip being published.
  * `tip` = the rollup IS this push's tip. `ancestor` = the rollup is for code already published,
@@ -79,22 +74,6 @@ export { issueBranchBase } from "./issuekit-push.open-pr.js";
  * }} PushFacts
  */
 
-const PASS_NOTE = "( \\((re-?QA|re-?review|re-?run|round [0-9]+)\\))?[ \\t]*(\\n|$)";
-const LANES = {
-  qa: {
-    lane: /(^|\n)## (🧪 )?QA( \([^)\n]*\))? —/,
-    pass: new RegExp(`(^|\\n)## (🧪 )?QA( \\([^)\\n]*\\))? — PASS${PASS_NOTE}`, "i"),
-    key: "qa-verified",
-    block: /(^|\n)## (🧪 )?QA( \([^)\n]*\))? — (blocked|fail)/i,
-  },
-  review: {
-    lane: /(^|\n)## (🔎 )?REVIEW( \([^)\n]*\))? —/,
-    pass: new RegExp(`(^|\\n)## (🔎 )?REVIEW( \\([^)\\n]*\\))? — pass${PASS_NOTE}`, "i"),
-    key: "review-verified",
-    block: /(^|\n)## (🔎 )?REVIEW( \([^)\n]*\))? — (changes|needs-attention|blocked|reject)/i,
-  },
-};
-
 /** A `gh --json` payload as a list of nodes, or nothing — never `any`.
  * @param {string} raw @returns {GhNode[]} */
 const nodesOf = (raw) => {
@@ -107,24 +86,6 @@ const nodesOf = (raw) => {
   }
   return Array.isArray(parsed) ? /** @type {GhNode[]} */ (parsed) : [];
 };
-
-/**
- * The LATEST verdict in a lane — not the latest pass. An older pass must not outlive a newer block.
- * @param {"qa" | "review"} lane @param {string[]} comments bodies, oldest first
- * @returns {LaneVerdict} */
-export function laneVerdict(lane, comments) {
-  const L = LANES[lane];
-  const last = comments.filter((b) => L.lane.test(b)).at(-1);
-  if (last === undefined) return { state: "none", sha: "", heading: "" };
-  const heading = (L.lane.exec(last)?.[0] ?? "").replace(/^\n/, "");
-  const line = last.slice(last.indexOf(heading)).split("\n")[0] ?? heading;
-  if (L.pass.test(last)) {
-    const sha = [...last.matchAll(new RegExp(`${L.key}: ([0-9a-f]{7,40})`, "g"))].at(-1)?.[1] ?? "";
-    return { state: "pass", sha, heading: line };
-  }
-  if (L.block.test(last)) return { state: "blocked", sha: "", heading: line };
-  return { state: "unknown", sha: "", heading: line.slice(0, 120) };
-}
 
 /** @typedef {import("./issuekit-lib.js").VerbRepos} VerbRepos */
 
@@ -171,38 +132,6 @@ function judgeTree(f, stops, flags) {
     );
   if (f.ahead === 0) flags.push(`nothing to publish — ${f.remote}/${f.branch} already has HEAD`);
 }
-
-/** Step 5: is the judgement that let each commit land still standing?
- * @param {IssueState} i @param {string[]} stops @param {string[]} flags */
-function judgeIssue(i, stops, flags) {
-  if (!i.readable) {
-    stops.push(`#${i.num} could not be read (gh failed or no such issue) — fail-closed`);
-    return;
-  }
-  const bad = i.labels.filter((l) => l === "qa:blocked" || l === "review:changes");
-  if (bad.length)
-    stops.push(`#${i.num} carries ${bad.join(" + ")} — back to implement (owning stage)`);
-  for (const lane of /** @type {const} */ (["qa", "review"])) {
-    const v = i[lane];
-    if (v.state === "blocked")
-      stops.push(
-        `#${i.num} newest ${lane.toUpperCase()} verdict blocks: "${v.heading}" — back to implement`,
-      );
-    else if (v.state === "unknown")
-      flags.push(
-        `#${i.num} ${lane.toUpperCase()} verdict word not recognised: "${v.heading}" — a human reads it`,
-      );
-  }
-  if (!i.pipeline)
-    flags.push(
-      `#${i.num} shows NO pipeline state (no lane label, no verdict) — not this pipeline's issue?`,
-    );
-}
-
-/** Does the issue show pipeline state: a lane label, or a lane verdict other than "none"?
- * @param {string[]} labels @param {LaneVerdict} qa @param {LaneVerdict} review */
-const showsPipeline = (labels, qa, review) =>
-  labels.some((l) => /^(qa|review):/.test(l)) || qa.state !== "none" || review.state !== "none";
 
 /** The project's way of working in the shape the stop points read (ui/lib/stop-points.js), from
  * the gate's doctrine; null when none is recorded (howFarStop then reads the full stop list).
@@ -500,44 +429,21 @@ function collectChecks(repo, remote, branch, open) {
   return { ...run_, detail: `${name}: ${raw.conclusion}` };
 }
 
-/** @param {string} repo @param {string} num @returns {IssueState} */
-function collectIssue(repo, num) {
-  const unreadable = () => ({
-    num,
-    readable: false,
-    labels: [],
-    qa: laneVerdict("qa", []),
-    review: laneVerdict("review", []),
-    howFar: /** @type {const} */ ("none"),
-    pipeline: false,
-  });
+/** Issue `num` of `repo` read with gh; `scope` (`issueStateOf`): whose verdicts count.
+ * @param {string} repo @param {string} num @param {RepoScope} [scope] @returns {IssueState} */
+function collectIssue(repo, num, scope) {
   const r = gh(["issue", "view", num, "-R", repo, "--json", "labels,comments,body"], {
     allowFail: true,
   });
-  if (r.status !== 0 || !r.out) return unreadable();
+  if (r.status !== 0 || !r.out) return unreadableIssue(num);
   /** @type {unknown} */
   let parsed;
   try {
     parsed = JSON.parse(r.out);
   } catch {
-    return unreadable();
+    return unreadableIssue(num);
   }
-  const node = /** @type {GhNode} */ (parsed && typeof parsed === "object" ? parsed : {});
-  const labels = (node.labels ?? [])
-    .map((l) => (typeof l === "string" ? l : (l.name ?? "")))
-    .filter(Boolean);
-  const comments = (node.comments ?? []).map((c) => c.body ?? "");
-  const qa = laneVerdict("qa", comments);
-  const review = laneVerdict("review", comments);
-  return {
-    num,
-    readable: true,
-    labels,
-    qa,
-    review,
-    howFar: readHowFar(node.body),
-    pipeline: showsPipeline(labels, qa, review),
-  };
+  return issueStateOf(num, /** @type {GhNode} */ (parsed && typeof parsed === "object" ? parsed : {}), scope); // prettier-ignore
 }
 
 /** THE entry step of every verb that acts on code (#140): at the parent of a one-child workspace
@@ -602,7 +508,9 @@ function collectFacts(askedBranch, flags) {
   const behind = upstream ? state.behind : null;
 
   const reaches = deployReaching(branch, doctrine);
-  const issues = citedIssues(commits, repos.form).map((n) => collectIssue(repos.issues, n));
+  // 2+ code repos: only this repo's own records decide (#198); one repo: every record, as before.
+  const scope = { codeRepo: repos.code, multi: (findWorkspace(process.cwd())?.repos.length ?? 0) > 1 }; // prettier-ignore
+  const issues = citedIssues(commits, repos.form).map((n) => collectIssue(repos.issues, n, scope));
   // The ancestry is read AFTER the fetch above, so the PR head is in this clone when the remote
   // has it. Anything still unresolvable stays "unknown" and keeps its STOP.
   const tip = git(["rev-parse", "HEAD"]);

@@ -41,6 +41,7 @@ function heldOf(i, by) {
   if (i.status !== undefined) rec.status = i.status;
   if (i.tags !== undefined) rec.tags = i.tags;
   if (by !== undefined) rec.by = by;
+  if (i.repo) rec.repo = i.repo;
   return rec;
 }
 

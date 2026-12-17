@@ -180,11 +180,13 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
       pasted: the comment carries the path. Inline --commands / --evidence: short only.
 
   issuekit record <#> --kind screening|triage|waiting|qa|review|proof|contract|prd
-      --from-file json|- [--evidence-file f] [--repo R]
+      --from-file json|- [--evidence-file f] [--repo R] [--child <name>]
       The ONE writer of a text on an issue: fields as JSON, the template builds the text, one
       over its limit is refused (never cut). screening/triage/prd replace their comment; waiting/
       qa/review/proof add one; contract is the body (a non-contract body is kept in the thread
       first). prd = the PRD link and the acceptance list.
+      qa/review name the code repo they judged (code-repo: owner/name): run it in the repo the
+      work is in; at a workspace parent of 2+ repos pass --child <name>.
       --evidence-file goes to .xenomoon/evidence/<owner>__<repo>/<#>/; proof works|none removes it.
 
   issuekit commit <#> -m "<message>"

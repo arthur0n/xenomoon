@@ -26,6 +26,8 @@ import { holdAction } from "./library-tool.hold.js";
  * @typedef {object} LibraryDeps
  * @property {string} projectDir  the project folder (the internal part's home)
  * @property {(issue: number) => string | null} changeDirFor  the folder a change for that issue is written in, or null
+ * @property {(issue: number) => import("../features/library/change-folder.js").RepoFolder[]} [repoFolders]  the
+ *   issue's change folder per repo, for `land` (#198); absent: the one of `changeDirFor`
  * @property {string} [by]  `generated.by` of a new record (else record-ops' git-user fallback)
  * @property {(root: string) => string[]} [checkRoot]  the strict root check (default: the gate's checkRoots)
  * @property {string} [domainLibraryDir]  the session's domain library, read by `search` only
@@ -45,6 +47,7 @@ import { holdAction } from "./library-tool.hold.js";
  * @property {string} [why] @property {string} [context] @property {string} [rejected]
  * @property {string} [consequences] @property {string} [ref] @property {string} [newRef]
  * @property {string} [note] @property {string} [via] @property {boolean} [keepSections]
+ * @property {string} [repo]  a held client record: the workspace child it lands in (#198)
  */
 
 export const ACTIONS = /** @type {const} */ (["new", "amend", "replace", "search", "land"]);
@@ -208,7 +211,8 @@ export function makeLibraryTool(deps) {
       "write needs audience: `client` (written in the issue's change folder; give issue) or " +
       "`internal` (written in the project folder, never delivered). Returns the record's path. " +
       "A client `new` for an issue whose flow is open but has no change folder yet is held on " +
-      "that issue (the same kind/slug again replaces it) and written at Build by `land`. " +
+      "that issue (the same kind/slug again replaces it) and written at Build by `land`; when " +
+      "the project has several repos, give repo (the repo's name) so land knows its folder. " +
       "`land`: issue; writes the issue's approved client decisions to keep and held records into " +
       "its change folder (again after a change: changed ones rewritten, dropped ones removed).",
     {
@@ -235,6 +239,7 @@ export function makeLibraryTool(deps) {
       note: text.optional().describe("What changed (amend; replace's log line)"),
       via: text.optional().describe("kind/slug of a record that carries the amendment"),
       keepSections: z.boolean().optional(),
+      repo: text.optional().describe("A held client `new`: the repo (workspace child) it lands in"),
       _by: text.optional().describe("internal — server-set; ignore"),
     },
     async (input) => runLibrary(input, deps),

@@ -17,14 +17,15 @@ import {
   findConfig,
   resolveRepo,
   maybeSwitchUser,
+  verbRepos,
 } from "./issuekit-lib.js";
 import { saveEvidence, removeEvidence } from "./issuekit-evidence.js";
 import { markOf, kindOf, clean, given } from "../../lib/issue-texts.js";
 import { KINDS, checkRecord, renderRecord, fieldList } from "../../lib/issue-kinds.js";
-import { EVIDENCE, repoFolder, repoFolderError } from "../../lib/issue-kinds.gate.js";
+import { EVIDENCE, repoFolder, repoFolderError, stampCodeRepo } from "../../lib/issue-kinds.gate.js"; // prettier-ignore
 import { projectTasksFile } from "../../lib/project-paths.js";
 import { answeredPreset } from "../../lib/question-preset.js";
-import { ownerBoardDir } from "../../lib/workspace.js";
+import { ownerBoardDir, findWorkspace, workspaceChild } from "../../lib/workspace.js";
 import { resolveProjectDir } from "../../lib/project-settings.js";
 
 /** @typedef {import("./issuekit-lib.js").RunResult} RunResult */
@@ -212,7 +213,9 @@ export function appendComment(input, gh = realGh) {
  *   readInput?: (source: string) => string }} RecordDeps */
 
 const USAGE =
-  "issuekit record <N> --kind <kind> --from-file <json|-> [--evidence-file <path>] [--repo R]";
+  "issuekit record <N> --kind <kind> --from-file <json|-> [--evidence-file <path>] [--repo R] [--child <name>]";
+/** The kinds whose record names the code repo it judged (`code-repo:`, #198). */
+const STAMPED = ["qa", "review"];
 /** The kinds written by another tool, and where. */
 const ELSEWHERE = Object.freeze({
   design:
@@ -329,6 +332,48 @@ export function resolvedRepo(flags, cwd) {
   const repo = resolveRepo(flags, cwd);
   if (!repoFolder(repo)) throw new Error(`${repoFolderError(repo)} Nothing was written.`);
   return repo;
+}
+
+/**
+ * The code repo a qa or review record names (#198), null for every other kind: the code repo of
+ * `verbRepos` (the resolution `issuekit commit` uses) run in `cwd`, or in the folder of the child
+ * `--child <name>` names. At the parent of a workspace of 2+ repos (in no child nor a child's
+ * linked worktree) `--child` is required; a name that is not a child of the manifest is refused.
+ * `--repo` (the issue's destination) plays no part: the stamp is the folder's code repo.
+ * Refusals throw before any write. @param {string} kind @param {Flags} flags @param {string} cwd
+ * @returns {string | null}
+ */
+export function recordCodeRepo(kind, flags, cwd) {
+  if (!STAMPED.includes(kind)) return null;
+  const refuse = (/** @type {string} */ m) =>
+    new Error(`record ${kind}: ${m}. Nothing was written.`);
+  if (flags.child === true) throw refuse("--child needs a name: pass --child <name>");
+  const ws = findWorkspace(cwd);
+  const names = ws?.repos.map((r) => r.name).join(", ") ?? "";
+  const name = str(flags.child);
+  let dir = cwd;
+  if (name !== undefined) {
+    const child = ws?.repos.find((r) => r.name === name);
+    if (!child)
+      throw refuse(
+        ws
+          ? `--child "${name}" is not a child of the workspace ${ws.file}: pass one of ${names}`
+          : `--child "${name}": ${cwd} is in no workspace of several repos: leave --child out`,
+      );
+    dir = child.dir;
+  } else if (ws && ws.repos.length > 1 && !workspaceChild(ws, cwd)) {
+    throw refuse(
+      `${cwd} is the parent of a workspace of ${ws.repos.length} repos, so the code repo this ${kind} judged is not known: pass --child <name>, one of ${names} (or run it in the repo the work is in)`,
+    );
+  }
+  try {
+    return verbRepos({}, dir, "record").code; // the folder's repo: `--repo` moves the issue only
+  } catch (e) {
+    // One code repo that cannot be named (no config repo, no remote): no stamp, as before #198;
+    // an unmarked record counts there. With 2+ repos the stamp is needed, so the refusal stands.
+    if (ws && ws.repos.length > 1) throw e;
+    return null;
+  }
 }
 
 /** The project folder: the git toplevel of `cwd`, else `cwd`. @param {string} cwd */
@@ -587,7 +632,8 @@ function afterProof({ issue, kind }, fields, projectDir, repo) {
  * fields, refuses what `checkRecord` refuses, renders the text and writes it by the kind's mode
  * (replace: the marked comment; append: a new comment; body: the issue body). `--evidence-file`
  * is saved in the project's evidence folder before the text is written, and the text carries
- * its path. A proof "works" or "none" then removes that folder. Every refusal throws before
+ * its path. A qa or review text names its code repo (`recordCodeRepo`; `--child` at a workspace
+ * parent). A proof "works" or "none" then removes that folder. Every refusal throws before
  * any write and saves nothing. `deps`: the seams of the tests.
  * @param {string[]} pos @param {Flags} flags @param {RecordDeps} [deps]
  */
@@ -597,6 +643,7 @@ export function cmdRecord(pos, flags, deps = {}) {
   const { issue, kind } = req;
   maybeSwitchUser(flags, { mutating: true, config: findConfig(cwd), gh, cwd });
   const repo = resolvedRepo(flags, cwd);
+  const codeRepo = recordCodeRepo(kind, flags, cwd);
   const projectDir = stateDirOf(cwd);
   if (kind === "contract") checkHowFar(req.fields, repo, issue, projectDir);
   const r = saveCheckWrite({
@@ -607,7 +654,7 @@ export function cmdRecord(pos, flags, deps = {}) {
     fields: req.fields,
     files: req.evidenceFile ? { evidence: req.evidenceFile } : {},
     now,
-    writeText: (body) => write(req, repo, body, gh),
+    writeText: (body) => write(req, repo, codeRepo ? stampCodeRepo(body, codeRepo) : body, gh),
   });
   if ("error" in r) {
     if ("wrote" in r && r.wrote) throw new Error(`record ${kind} #${issue}: ${r.error}`);

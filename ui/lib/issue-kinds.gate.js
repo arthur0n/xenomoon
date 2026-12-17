@@ -25,6 +25,7 @@ const GATE_MARKS = [
   "review-verified:",
   "review-content:",
   "review-changes-at:",
+  "code-repo:",
 ];
 const NO_PROOF = "no proof, the owner's decision";
 
@@ -87,6 +88,44 @@ export function forgedLine(text, head) {
     if (m) return { start: m, marker: true };
   }
   return null;
+}
+
+/** The line that names the code repo a verdict or reviewer evidence is about (#198). */
+const CODE_REPO_RE = /^code-repo: ([A-Za-z0-9._-]+\/[A-Za-z0-9._-]+)[ \t]*$/;
+/** A line that opens or closes a ``` fence: no `code-repo:` line inside one is read. */
+const FENCE_RE = /^[ \t]*```/;
+
+/** A qa or review text with `code-repo: <repo>` put just before its gate marker lines (written by
+ * `issuekit record`; a field can hold no such line, `forgedLine`). @param {string} body
+ * @param {string} repo owner/name @returns {string} */
+export function stampCodeRepo(body, repo) {
+  const lines = body.split("\n");
+  const at = lines.findIndex((l) => GATE_MARKS.some((g) => l.startsWith(g)));
+  lines.splice(at < 0 ? lines.length : at, 0, `code-repo: ${repo}`);
+  return lines.join("\n");
+}
+
+/** THE reader of the code repo of a comment (#198): the owner/name of its `code-repo:` lines
+ * (a QA or review record, or a `## 🔎 CODEX REVIEW` / `## 🔎 INTERNAL REVIEW` evidence comment),
+ * null when it has none (an older record) or when they name two different repos (ambiguous).
+ * CRLF and a bare CR count as a newline; lines inside a ``` fence are not read. The hook's jq copy
+ * (plugin/hooks/commit-gate.sh CODE_REPO_JQ) gives the same answer, lower-cased.
+ * @param {unknown} body @returns {string | null} */
+export function codeRepoOf(body) {
+  if (typeof body !== "string") return null;
+  let fenced = false;
+  /** @type {string | null} */
+  let last = null;
+  const seen = new Set();
+  for (const line of body.replace(/\r\n?/g, "\n").split("\n")) {
+    if (FENCE_RE.test(line)) fenced = !fenced;
+    const m = fenced ? null : CODE_REPO_RE.exec(line);
+    if (m?.[1]) {
+      last = m[1];
+      seen.add(last.toLowerCase());
+    }
+  }
+  return seen.size === 1 ? last : null;
 }
 
 /** The evidence line, or nothing when no evidence was given. @param {Fields} f */

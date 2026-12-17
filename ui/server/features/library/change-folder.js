@@ -44,6 +44,23 @@ function repoChangeFolder(main, issue) {
   };
 }
 
+/** One repo's change folder: `name` is the workspace child's name, null in a project without a
+ * workspace (one repo, the project folder). @typedef {ChangeFolder & { name: string | null }} RepoFolder */
+
+/**
+ * Issue `issue`'s change folder in each repo of the project (a workspace's children, else the
+ * project folder); a repo whose folder does not exist is left out. THROWS on a broken manifest.
+ * @param {string} projectDir @param {number} issue @returns {RepoFolder[]}
+ */
+export function repoChangeFolders(projectDir, issue) {
+  const ws = loadWorkspace(projectDir);
+  const repos = ws ? ws.repos : [{ name: null, dir: projectDir }];
+  return repos.flatMap((r) => {
+    const main = realOrEmpty(r.dir);
+    return main ? [{ name: r.name, ...repoChangeFolder(main, issue) }] : [];
+  });
+}
+
 /**
  * Issue `issue`'s change folder and, without one, why. Null when there is none, and when two repos
  * of a workspace each have one (which repo the change is in is not known; nothing guesses).
@@ -51,12 +68,7 @@ function repoChangeFolder(main, issue) {
  * @param {string} projectDir @param {number} issue @returns {ChangeFolder}
  */
 export function changeFolder(projectDir, issue) {
-  const ws = loadWorkspace(projectDir);
-  const repos = ws ? ws.repos.map((r) => r.dir) : [projectDir];
-  const each = repos
-    .map(realOrEmpty)
-    .filter(Boolean)
-    .map((main) => repoChangeFolder(main, issue));
+  const each = repoChangeFolders(projectDir, issue).map(({ dir, why }) => ({ dir, why }));
   const found = each.filter((f) => f.dir);
   if (found.length === 1) return found[0] ?? { dir: null, why: "" };
   if (found.length > 1)

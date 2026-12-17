@@ -13,7 +13,8 @@
 //
 // `shell-read.mjs --issue-ref <folder> <N>`: the commit gate's issue context (#140), from ONE
 // type-checked function (`gateIssueRef` in ui/lib/github-context.js), the checkout's origin read
-// with git here: {"issuesRepo":"owner/name"|"","ref":"(#N)"|"(issue N)"}. Settings that cannot be
+// with git here: {"issuesRepo":"owner/name"|"","ref":"(#N)"|"(issue N)","codeRepo":"owner/name"|"",
+// "repos":<count of code repos>} (#198: codeRepo is set only with 2+ repos). Settings that cannot be
 // read → the reason on stdout and stderr, exit 1 (the gate asks).
 import { Buffer } from "node:buffer";
 import { execFileSync } from "node:child_process";
@@ -62,7 +63,8 @@ async function issueRef(root, dir, n) {
   const { gateIssueRef } = await lib("github-context.js");
   const { githubSlug } = await lib("workspace.js");
   const r = gateIssueRef(path.resolve(dir), n, (/** @type {string} */ d) => originRepo(githubSlug, d)); // prettier-ignore
-  process.stdout.write(`${JSON.stringify({ issuesRepo: r.issuesRepo, ref: r.ref })}\n`);
+  const out = { issuesRepo: r.issuesRepo, ref: r.ref, codeRepo: r.codeRepo, repos: r.repos };
+  process.stdout.write(`${JSON.stringify(out)}\n`);
 }
 
 if (process.argv[2] === "--issue-ref") {

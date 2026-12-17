@@ -218,8 +218,9 @@
  */
 /**
  * One record a land wrote (#76): its `kind/slug` and the sha256 of the file bytes land wrote. The
- * older string-only form (`kind/slug`) is still read, as "hash unknown".
- * @typedef {string | { id: string, sha256: string }} LandedEntry
+ * older string-only form (`kind/slug`) is still read, as "hash unknown". `repo`: the workspace child
+ * whose change folder holds the file (#198); an entry without it (written before) is read in every repo.
+ * @typedef {string | { id: string, sha256: string, repo?: string }} LandedEntry
  */
 /**
  * A client record held on a flow until its change folder exists (#76): the complete `new` input,
@@ -233,6 +234,7 @@
  * @property {string[]} [tags]
  * @property {{ why?: string, context?: string, rejected?: string, consequences?: string }} sections
  * @property {string} [by]
+ * @property {string} [repo] - the workspace child whose change folder it lands in (#198); absent: the only one with a change folder
  */
 /**
  * The eight text lines of a Design; "no change" / "none" are valid answers.
@@ -262,7 +264,8 @@
 /** One decision to keep of a Design (#76): a tech decision that outlives the change and becomes a
  * `decisions` record (ui/server/features/tasks/design-record.keep.js). `sentence`: the decision;
  * `audience`: where its record goes (client: with the change; internal: the project's own folder).
- * @typedef {{ sentence: string, why: string, audience: "client" | "internal", title?: string }} DesignKeep */
+ * `repo`: the workspace child a client record lands in (#198, as HeldRecord's).
+ * @typedef {{ sentence: string, why: string, audience: "client" | "internal", title?: string, repo?: string }} DesignKeep */
 /** One finding of a Codex design attack (ui/server/integrations/codex/design-findings.js); `text` is
  * the whole block as Codex wrote it. `kind` is the heading's
  * `[business]`/`[tech]` mark; absent on an attack saved before kinds, read as tech (`findingKind`).

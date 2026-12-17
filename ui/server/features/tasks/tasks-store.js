@@ -26,7 +26,7 @@ import {
 import { issueStop, objectiveLines } from "./flow-objective.js";
 import { gatherPublishFacts, publishVerdict } from "./publish-check.js";
 import { unlandedCount, useFlowWriter } from "../library/land.js";
-import { changeDirFor } from "../library/change-folder.js";
+import { changeDirFor, repoChangeFolders } from "../library/change-folder.js";
 import { sliceOp } from "./tasks-store.slice.js";
 import { fileQuestion, openQuestionIn } from "./tasks-store.question.js";
 export { normalizeQ } from "./tasks-store.question.js";
@@ -418,6 +418,7 @@ function flowMove(list, op, now, rules, publishDeps) {
       unlandedCount(issue, {
         readTasks: () => list,
         changeDirFor: (n) => changeDirFor(PROJECT_DIR, n),
+        repoFolders: (n) => repoChangeFolders(PROJECT_DIR, n), // each record against its repo (#198)
       }),
     // A move into Proof by an outside landing and an outside Proof → Done (#191).
     outsideCheck: currentOutsideCheck(),

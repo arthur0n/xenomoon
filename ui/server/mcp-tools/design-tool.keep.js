@@ -23,6 +23,10 @@ export const KEEP_SCHEMA = z
         .enum(["client", "internal"])
         .describe('"client": the client may see it; "internal": project-internal only'),
       title: z.string().optional().describe("A short name for its record; default the sentence"),
+      repo: z
+        .string()
+        .optional()
+        .describe("client, in a project with several repos: the repo whose change it goes with"),
     }),
   )
   .optional()

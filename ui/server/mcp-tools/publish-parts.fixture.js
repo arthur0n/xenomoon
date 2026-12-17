@@ -11,7 +11,7 @@ export const BRANCH = "fix/159-publish";
 /** @typedef {import("./publish-parts.js").PartDeps} PartDeps */
 /** @typedef {{ ok?: true, facts?: Record<string, unknown>, repair?: true, blocked?: string, text?: string }} AnyResult */
 /** @typedef {{ run: (ctx: PublishCtx) => Promise<AnyResult>, done: (ctx: PublishCtx) => Promise<boolean> }} LoosePart */
-/** @typedef {"push" | "pull-request" | "review" | "ci-wait" | "merge" | "pull-request-main" | "merge-main" | "deploy-check" | "cleanup"} Name */
+/** @typedef {"push" | "pull-request" | "review" | "ci-wait" | "merge" | "pull-request-main" | "review-main" | "merge-main" | "deploy-check" | "cleanup"} Name */
 
 /** @param {string} [stdout] @returns {RunOut} */
 export const ok = (stdout = "") => ({ code: 0, stdout, stderr: "" });

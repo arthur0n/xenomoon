@@ -1,9 +1,21 @@
 // refusedOrConflict (#201): only a conflict BLOCKER on stderr is repair; it is looked for in the
-// whole stderr, clipped only for what is shown, so a long refusal never hides a conflict.
+// whole stderr, clipped only for what is shown, so a long refusal never hides a conflict. prOf
+// (#189): a merged pull request counts only at the wanted commit.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CONFLICT_STOP_TAIL, conflictBlocker, conflictBlockerPr } from "../cli/issuekit-plumb.js";
-import { TEXT_CAP, refusedOrConflict } from "./publish-parts.io.js";
+import { TEXT_CAP, io, refusedOrConflict } from "./publish-parts.io.js";
+import { HEAD, OLD, prRow } from "./publish-parts.fixture.js";
+
+/** prOf over a gh that lists `rows`. @param {import("./publish-parts.io.js").RunOut} rows */
+const prOfOver = (rows) => io(async () => rows).prOf;
+
+test("prOf (#189): a merged pull request of another head is never returned; one at the wanted head is; an open one always", async () => {
+  assert.equal(await prOfOver(prRow("MERGED", OLD))("b", "/w", undefined, undefined, HEAD), null);
+  assert.equal(await prOfOver(prRow("MERGED", OLD))("b", "/w"), null, "no wanted commit: no merged one"); // prettier-ignore
+  assert.deepEqual(await prOfOver(prRow("MERGED", HEAD))("b", "/w", undefined, undefined, HEAD.toUpperCase()), { pr: 7, head: HEAD, prState: "MERGED" }); // prettier-ignore
+  assert.deepEqual(await prOfOver(prRow("OPEN", OLD, 8))("b", "/w", undefined, undefined, HEAD), { pr: 8, head: OLD, prState: "OPEN" }); // prettier-ignore
+});
 
 test("a conflict blocker past TEXT_CAP characters of the refusal is still a repair, its text clipped", () => {
   const long = `STOP ✗ — 61 blocker(s):\n${"  • ci: FAILURE on a check with a long name\n".repeat(60)}  • ${conflictBlocker(7)} on PR #7 — the developer resolves it in a worktree; not the push lane`; // prettier-ignore

@@ -1,5 +1,5 @@
-// The pull-request parts of the Publish chain (#159): push, pull request, review, CI wait, merge,
-// and on the develop way the develop → main pair. Each calls the existing issuekit verb as a child
+// The pull-request parts of the Publish chain (#159): push, pull request, review, CI wait, merge
+// (the develop → main parts are in `.main.js`). Each calls the existing issuekit verb as a child
 // process and reads the real state for its "already done" check.
 import { decideMerge, formatReviewReceipt, newestReceiptOf } from "../../lib/merge-decision.js";
 import { findingsStanding, rejectionsClear } from "../features/tasks/tasks-store.review.js";
@@ -58,7 +58,7 @@ export function pushPart(x) {
       if (!local) return false;
       const remote = await x.gitOut(["ls-remote", "--heads", "origin", `refs/heads/${ctx.branch}`], ctx.worktree); // prettier-ignore
       if (remote) return remote.split(/\s/)[0] === local;
-      const pr = await x.prOfBranch(ctx);
+      const pr = await x.prOfBranch(ctx, undefined, local);
       return pr?.prState === "MERGED" && pr.head === local.toLowerCase();
     },
   );
@@ -94,7 +94,7 @@ export async function waitForHead(x, ctx, target, seen = "") {
       await x.sleep(Math.min(HEAD_POLL_MS, left));
       continue;
     }
-    const pr = await x.prOfBranch(ctx, left);
+    const pr = await x.prOfBranch(ctx, left, target);
     if (pr?.head) last = pr.head;
     if (pr?.head === target) return { pr };
   }
@@ -127,7 +127,7 @@ export function pullRequestPart(x) {
     async (ctx) => {
       const left = headReadMs(x, ctx);
       if (left === 0) return false;
-      const pr = await x.prOfBranch(ctx, left);
+      const pr = await x.prOfBranch(ctx, left, ctx.treeHead);
       if (pr) Object.assign(ctx, pr);
       return pr !== null && (!ctx.treeHead || pr.head === ctx.treeHead);
     },
@@ -139,7 +139,8 @@ export function pullRequestPart(x) {
  * review again; the wait run out → its blocked answer. The review gets the time left as a
  * function (`headReadMs`), asked right before its head read, after Codex's readiness checks; out
  * of time there it reads nothing and answers `moved: ""`. The flow task's `sentToFix` (#162, read by
- * `d.sentToFix`, default the board) makes the review a re-check of the fix. @param {Io} x
+ * `d.sentToFix`, default the board) makes the review a re-check of the fix. The review is told the
+ * chain's pull request (`ctx.pr`, #189), so gh never guesses it by branch. @param {Io} x
  * @param {ReviewDeps} d @param {PublishCtx} ctx
  * @returns {Promise<{ out: Awaited<ReturnType<RunPrReview>> } | { stop: { blocked: string, text: string } }>} */
 async function pinnedReview(x, d, ctx) {
@@ -150,13 +151,24 @@ async function pinnedReview(x, d, ctx) {
     if (left === 0) return timeUp();
     const at = { ...(head ? { head } : {}), ...(left !== undefined ? { headReadMs: () => headLeft(x, ctx) } : {}) }; // prettier-ignore
     const sentToFix = (d.sentToFix ?? readSentToFix)(ctx.issue);
-    const out = await d.review({ issue: ctx.issue, cwd: ctx.worktree, ...at, ...(sentToFix ? { sentToFix } : {}) }, d.send); // prettier-ignore
+    const out = await d.review({ issue: ctx.issue, cwd: ctx.worktree, ...(ctx.pr ? { pr: ctx.pr } : {}), ...at, ...(sentToFix ? { sentToFix } : {}) }, d.send); // prettier-ignore
     if (out.moved === undefined || !head) return { out };
     if (out.moved === "") return timeUp();
     const w = await waitForHead(x, ctx, head, out.moved);
     if ("blocked" in w) return { stop: w };
   }
 }
+
+/** The review a posted "fix" hands back for the flow task to keep: head, counts, the complete
+ * findings text and the ids a re-check gave (keptFindings). The review and review-main parts both
+ * build it here (#189). @param {Awaited<ReturnType<RunPrReview>> & { counts: { p0: number, p1: number, p2: number, p3: number } }} out
+ * @returns {import("../../lib/types.js").ReviewRecord} */
+export const reviewRecordOf = (out) => ({
+  head: out.head.toLowerCase(),
+  counts: out.counts,
+  text: out.findings,
+  ...keptFindings(out),
+});
 
 /** Every P0/P1 of the kept review of the head was rejected (rejectionsClear, #162): the "rejected"
  * receipt naming them is posted for that head, and the verdict goes into the ctx (`reviewed`), so
@@ -196,8 +208,7 @@ export function reviewPart(x, d) {
       if (out.posted && out.verdict === "fix") {
         const text = out.receipt || out.text;
         if (!out.counts) return { repair: true, text };
-        const review = { head: out.head.toLowerCase(), counts: out.counts, text: out.findings, ...keptFindings(out) }; // prettier-ignore
-        return { repair: true, text, facts: { review } };
+        return { repair: true, text, facts: { review: reviewRecordOf({ ...out, counts: out.counts }) } }; // prettier-ignore
       }
       return { blocked: "review-not-posted", text: clip(out.text || out.receipt) || "The review posted no receipt." }; // prettier-ignore
     },
@@ -295,57 +306,3 @@ export const lanes = (ctx) => ({
   develop: ctx.ways?.develop ?? DEFAULT_DEVELOP,
   main: ctx.ways?.main ?? "main",
 });
-
-/** Has everything on develop reached main (nothing ahead)? Then the develop → main pair is done.
- * @param {Io} x @param {PublishCtx} ctx */
-async function developLanded(x, ctx) {
-  const { develop, main } = lanes(ctx);
-  const r = await x.run("gh", ["api", `repos/{owner}/{repo}/compare/${main}...${develop}`, "-q", ".ahead_by"], { cwd: ctx.mainDir }); // prettier-ignore
-  return r.code === 0 && r.stdout.trim() === "0";
-}
-
-/** pull-request-main (develop way): done when an open develop → main pull request exists (its
- * number goes into the ctx) or develop has nothing ahead of main; else
- * `issuekit pr <issue> --base <main> --head <develop>` in the main checkout (move "pr-main").
- * No review: today's flow reviews only the issue's own pull request (publish.md:11-12).
- * @param {Io} x @returns {ChainPart} */
-export function pullRequestMainPart(x) {
-  return part(
-    "pull-request-main",
-    async (ctx) => {
-      const { develop, main } = lanes(ctx);
-      const r = await x.issuekit(["pr", issueNum(ctx), "--base", main, "--head", develop], ctx.mainDir); // prettier-ignore
-      if (r.code !== 0) return refused("pull-request-main", r);
-      const pr = await x.prOf(develop, ctx.mainDir, main);
-      if (pr?.prState !== "OPEN") return { blocked: "pull-request-main-unread", text: clip(`issuekit pr exited 0, but no open ${develop} → ${main} pull request could be read:\n${r.stdout}`) }; // prettier-ignore
-      return { ok: true, facts: { mainPr: pr.pr } };
-    },
-    async (ctx) => {
-      const { develop, main } = lanes(ctx);
-      const pr = await x.prOf(develop, ctx.mainDir, main);
-      if (pr?.prState === "OPEN") {
-        ctx.mainPr = pr.pr;
-        return true;
-      }
-      return developLanded(x, ctx);
-    },
-  );
-}
-
-/** merge-main (develop way): done when the develop → main pull request is merged or develop has
- * nothing ahead of main; else its checks are watched (as ci-wait) and
- * `issuekit pr merge <PR#> --when-green` runs in the main checkout (move "merge-main").
- * @param {Io} x @param {number} timeoutMs @returns {ChainPart} */
-export function mergeMainPart(x, timeoutMs) {
-  return part(
-    "merge-main",
-    async (ctx) => {
-      if (!ctx.mainPr) return { blocked: "merge-main-no-pull-request", text: "No develop → main pull request was opened or read in this run, so nothing was merged." }; // prettier-ignore
-      const checks = await watchChecks(x, ctx.mainPr, ctx.mainDir, timeoutMs);
-      if (!("ok" in checks)) return checks;
-      const r = await x.issuekit(["pr", "merge", String(ctx.mainPr), "--when-green"], ctx.mainDir); // prettier-ignore
-      return r.code === 0 ? { ok: true } : refusedOrConflict("merge-main", r);
-    },
-    async (ctx) => (await x.prMerged(ctx.mainPr, ctx.mainDir)) || developLanded(x, ctx),
-  );
-}

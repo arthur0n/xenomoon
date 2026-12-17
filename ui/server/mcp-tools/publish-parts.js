@@ -1,18 +1,17 @@
 // The real parts of the Publish chain (#159), by name. Each part calls the existing issuekit verb
 // as a child process (the verb keeps its own contract, How far and receipt checks) and reads the
 // real state for its "already done" check. Everything that touches the outside world comes in
-// through `deps`. The parts live in the dotted siblings: `.pr.js` (up to the merges), `.after.js`
-// (deploy check, cleanup); `.io.js` holds the runner and the shared readers.
+// through `deps`. The parts live in the dotted siblings: `.pr.js` (up to the merge), `.main.js`
+// (develop → main), `.after.js` (deploy check, cleanup); `.io.js` the runner and shared readers.
 import { readIssueDeployLine } from "../cli/issuekit-plumb.deploy.js";
 import { runPrReview } from "./codex-tool.js";
 import { cleanupPart, deployCheckPart } from "./publish-parts.after.js";
 import { defaultRun, io, issueNum, part } from "./publish-parts.io.js";
+import { mergeMainPart, pullRequestMainPart, reviewMainPart } from "./publish-parts.main.js";
 import {
   CI_WAIT_MS,
   ciWaitPart,
-  mergeMainPart,
   mergePart,
-  pullRequestMainPart,
   pullRequestPart,
   pushPart,
   reviewPart,
@@ -73,6 +72,7 @@ export function makeParts(deps = {}) {
     "ci-wait": ciWaitPart(x, ciWaitMs),
     merge: mergePart(x),
     "pull-request-main": pullRequestMainPart(x),
+    "review-main": reviewMainPart(x, { review, send }),
     "merge-main": mergeMainPart(x, ciWaitMs),
     "deploy-check": deployCheckPart(x, deploy),
     cleanup: cleanupPart(x),

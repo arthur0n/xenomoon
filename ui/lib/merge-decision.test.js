@@ -5,6 +5,7 @@ import {
   decideMerge,
   REVIEW_WAY_OUT,
   formatReviewReceipt,
+  newestReceiptOf,
   parseReviewReceipt,
 } from "./merge-decision.js";
 
@@ -189,4 +190,43 @@ test("rejected receipt (#162): allows the merge of its own head only; a newer fi
   assert.equal(decide({ comments: [fix, rejected, fix] }).code, "serious-findings");
   const old = formatReviewReceipt({ sha: OLD, verdict: "rejected", counts: { ...zero, p1: 1 } });
   assert.equal(decide({ comments: [old] }).code, "stale-review");
+});
+
+test("declined receipt (#189): round trip with the counts of the declined review; newestReceiptOf reads it; never on zero P0/P1", () => {
+  const r = /** @type {const} */ ({ sha: HEAD, verdict: "declined", counts: { ...zero, p1: 2 } }); // prettier-ignore
+  const body = formatReviewReceipt(r);
+  assert.equal(body.split("\n")[0], RECEIPT_MARKER);
+  assert.match(body.split("\n")[1] ?? "", /^The owner declined the merge/);
+  assert.deepEqual(parseReviewReceipt(body), r);
+  assert.deepEqual(newestReceiptOf([receipt(HEAD, { p1: 2 }), body], HEAD), r);
+  assert.throws(() => formatReviewReceipt({ sha: HEAD, verdict: "declined", counts: zero }));
+});
+
+test("declined receipt (#189): decideMerge refuses its head; a newer accepted of that head allows again", () => {
+  const fix = receipt(HEAD, { p1: 1 });
+  const declined = formatReviewReceipt({ sha: HEAD, verdict: "declined", counts: { ...zero, p1: 1 } }); // prettier-ignore
+  const accepted = formatReviewReceipt({ sha: HEAD, verdict: "accepted", counts: { ...zero, p1: 1 } }); // prettier-ignore
+  const no = decide({ comments: [fix, declined], ways: PID, howFar: "merged-main", move: "merge-main" }); // prettier-ignore
+  assert.equal(no.allow, false);
+  assert.equal(no.code, "declined");
+  assert.deepEqual(decide({ comments: [fix, declined, accepted] }), { allow: true, sha: HEAD, reason: "" }); // prettier-ignore
+  assert.equal(decide({ comments: [fix, accepted, declined] }).code, "declined");
+});
+
+test("declined receipt (#189): a later pass, fix or rejected of the same head does not clear it; only a later accepted does; another head's decline touches nothing", () => {
+  const P1 = { ...zero, p1: 1 };
+  const declined = formatReviewReceipt({ sha: HEAD, verdict: "declined", counts: P1 });
+  const rejected = formatReviewReceipt({ sha: HEAD, verdict: "rejected", counts: P1 });
+  const accepted = formatReviewReceipt({ sha: HEAD, verdict: "accepted", counts: P1 });
+  const main = { ways: PID, howFar: "merged-main", move: "merge-main" };
+  for (const later of [receipt(HEAD), receipt(HEAD, { p1: 1 }), rejected]) {
+    assert.equal(newestReceiptOf([declined, later], HEAD)?.verdict, "declined");
+    const no = decide({ ...main, comments: [declined, later] });
+    assert.deepEqual({ allow: no.allow, code: no.code }, { allow: false, code: "declined" });
+  }
+  assert.equal(decide({ ...main, comments: [declined, receipt(HEAD), accepted] }).allow, true);
+  assert.equal(decide({ ...main, comments: [declined, accepted, receipt(HEAD, { p1: 1 })] }).code, "serious-findings"); // prettier-ignore
+  const other = formatReviewReceipt({ sha: OLD, verdict: "declined", counts: P1 });
+  assert.equal(decide({ ...main, comments: [other, receipt(HEAD)] }).allow, true);
+  assert.equal(newestReceiptOf([other, receipt(HEAD)], HEAD)?.verdict, "pass");
 });

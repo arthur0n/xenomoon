@@ -16,7 +16,7 @@ import { dropsOf } from "./flow-machine.drops.js";
 import { findOpenFlow, flowIssueOf, isOpenFlow, landingOf, makeTask } from "./flow-task.js";
 import { MAX_OWN_WORDS } from "./tasks-store.setup.js";
 import { optionLabel } from "../../../lib/question-preset.js";
-import { sameCounts } from "../../../lib/merge-decision.js";
+import { ACCEPT_REVIEW, DECLINE_REVIEW, cardShows, mainOptions, mainTitle, pickLabel } from "./tasks-store.wait.main.js"; // prettier-ignore
 import { packageCard, packageOptions, packagePick } from "./tasks-store.wait.package.js";
 import { isP0Card, nextP0, p0Answer, p0Card, p0Options, p0Shown, p0Told } from "./tasks-store.wait.p0.js"; // prettier-ignore
 
@@ -28,14 +28,13 @@ import { isP0Card, nextP0, p0Answer, p0Card, p0Options, p0Shown, p0Told } from "
 /** The owner's pick of "Merge as it is" (#164): the issue, its wait card (still open), the head
  * commit and the counts the CARD shows (its `reviewed`). The seam of the merge: the caller posts
  * the "accepted" receipt (merge-decision.js), merges, then answers the card. `why` when the flow's
- * kept review is no longer the card's: nothing may be accepted (the mismatch path).
- * @typedef {{ issue: string, card: string, head: string, counts: import("../../../lib/merge-decision.js").ReviewCounts, why?: string }} AcceptPick */
+ * kept review is no longer the card's: nothing may be accepted (the mismatch path). On the card
+ * of a develop → main review (#189): `mainPr`, that pull request, and `decline` for "Do not merge".
+ * @typedef {{ issue: string, card: string, head: string, counts: import("../../../lib/merge-decision.js").ReviewCounts, why?: string, mainPr?: number, decline?: true }} AcceptPick */
 /** One option of a wait card: the move `to`, its label and what it does (#153).
  * @typedef {{ to: string, label: string, meaning: string }} WaitOption */
 
-/** The `to` of "Merge as it is" on the wait card of a Publish review (#164): no move. The pick
- * comes back from ownerWaitAnswer as `accept`, the card unanswered, for the caller to merge. */
-export const ACCEPT_REVIEW = "accept-review";
+export { ACCEPT_REVIEW, DECLINE_REVIEW };
 /** The `to` of "One more fix round" on the wait card of a Publish review (#164): the store grants
  * the round and moves to Fix (grantFixRound, then tasks-store.js pickMove). */
 export const FIX_ROUND = "fix-round";
@@ -60,11 +59,14 @@ export function reviewFindings({ head, counts: c, text }) {
  * (reviewOf, #164) offers "Merge as it is" and "One more fix round" instead of the return to
  * Publish, which would only run the same review on the same commit again; while a rejected P0 of
  * that review waits for the owner's answer (#162), only "Rejection stands" and "Fix it" (p0Options).
+ * A review of the develop → main pull request (#189): only "Merge as it is" and "Do not merge".
  * @param {WaitFlow} state @param {ProjectRules} [rules] @returns {WaitOption[]} */
 export function waitOptions(state, rules = {}) {
   const pkg = packageOptions(state);
   if (pkg) return pkg;
   const review = reviewOf(state);
+  const main = mainOptions(review);
+  if (main) return main;
   const p0 = nextP0(review);
   if (p0) return p0Options(p0);
   const moves = allowedMoves(state)
@@ -244,9 +246,10 @@ function cardShown(key, state) {
     return { title: c.title, fields: { findings: c.findings, rejectedP0: p0Shown(review, p0) } };
   }
   const from = state.from ? ` (from ${DISPLAY_NAMES[state.from] ?? state.from})` : "";
-  const title = `#${key} is waiting for the owner${from}. Where does it go next?`;
+  const title = review?.mainPr ? mainTitle(key, review) : `#${key} is waiting for the owner${from}. Where does it go next?`; // prettier-ignore
   if (!review) return { title, fields: {} };
-  const reviewed = { head: review.head, counts: { ...review.counts } };
+  const main = review.mainPr ? { mainPr: review.mainPr } : {};
+  const reviewed = { head: review.head, counts: { ...review.counts }, ...main };
   return { title, fields: { findings: reviewFindings(review), reviewed } };
 }
 
@@ -411,28 +414,23 @@ function recordPick(list, open, card, state, text, picked) {
   return { list: next, move: picked };
 }
 
-/** Is `review` (the kept review, or an acceptance) what the card shows (its `reviewed`: head and
- * counts)? A card without `reviewed` shows no review that may be accepted.
- * @param {Task} card @param {{ head: string, counts: AcceptPick["counts"] } | undefined} review */
-const cardShows = (card, review) =>
-  !!card.reviewed &&
-  !!review &&
-  card.reviewed.head === review.head &&
-  sameCounts(card.reviewed.counts, review.counts);
-
-/** The pick of "Merge as it is" (#164): `accept` for the caller, the list unchanged (the card stays
- * open, nothing moves), with the head and counts the CARD shows; with `why` when the flow's kept
- * review is no longer the card's (cardShows), so nothing is accepted. Undefined for any other pick
- * or when the wait holds no review.
+/** The pick of "Merge as it is" (#164), or "Do not merge" (#189, `decline`): `accept` for the
+ * caller, the list unchanged (the card stays open, nothing moves), with the head, counts and
+ * develop → main pull request the CARD shows; with `why` when the flow's kept review is no longer
+ * the card's (cardShows), so nothing is accepted. Undefined for any other pick or when the wait
+ * holds no review.
  * @param {Task[]} list @param {WaitFlow} state @param {Task} card
  * @param {{ to: string } | undefined} picked */
 function acceptOf(list, state, card, picked) {
-  const review = picked?.to === ACCEPT_REVIEW ? reviewOf(state) : undefined;
+  const decline = picked?.to === DECLINE_REVIEW;
+  const review = picked?.to === ACCEPT_REVIEW || decline ? reviewOf(state) : undefined;
   if (!review) return undefined;
   const shown = card.reviewed ?? review;
   const why = cardShows(card, review) ? {} : { why: "the review changed since this card was made" }; // prettier-ignore
-  const accept = { issue: state.issue, card: card.id, head: shown.head, counts: { ...shown.counts }, ...why }; // prettier-ignore
-  const info = `Merge as it is: #${state.issue} accepts the findings on commit ${shown.head.slice(0, 12)}.`; // prettier-ignore
+  const more = { ...(shown.mainPr ? { mainPr: shown.mainPr } : {}), ...(decline ? { decline: /** @type {const} */ (true) } : {}) }; // prettier-ignore
+  const accept = { issue: state.issue, card: card.id, head: shown.head, counts: { ...shown.counts }, ...more, ...why }; // prettier-ignore
+  const short = shown.head.slice(0, 12);
+  const info = decline ? `Do not merge: #${state.issue} declines commit ${short}.` : `Merge as it is: #${state.issue} accepts the findings on commit ${short}.`; // prettier-ignore
   return { list, accept, info };
 }
 
@@ -442,25 +440,27 @@ function acceptOf(list, state, card, picked) {
  * open card of the wait, or (without `why`) when the kept review is no longer the card's.
  * With `why` (the card no longer matches the review or the pull request) nothing is accepted: the
  * card is closed with `why` as its note and the kept review is cleared, so the publish tool
- * reviews the current commit again.
+ * reviews the current commit again. A develop → main review (#189, `mainPr`) is cleared on every
+ * answer: its receipt on that pull request is the record, not the issue's kept review.
  * @param {Task[]} list @param {AcceptPick} accept @param {string} [why]
  * @returns {{ list: Task[], error?: string }} */
 export function acceptedPick(list, accept, why) {
   const { open, state } = openFlowOf(list, accept.issue);
-  const refused = { list, error: `Merge as it is was not recorded: card ${accept.card} is no longer the open card of the review of #${accept.issue} on commit ${accept.head.slice(0, 12)}; nothing changed.` }; // prettier-ignore
+  const label = pickLabel(accept);
+  const refused = { list, error: `${label} was not recorded: card ${accept.card} is no longer the open card of the review of #${accept.issue} on commit ${accept.head.slice(0, 12)}; nothing changed.` }; // prettier-ignore
   const card = openWaitCard(list, accept.issue);
   if (!open || !state || card?.id !== accept.card) return refused;
   if (!why && !(cardShows(card, reviewOf(state)) && cardShows(card, accept))) return refused;
   const answered = answerWait(state, accept.card).state;
   if (!answered) return refused;
   const flow = { ...answered };
-  if (why) delete flow.review;
+  if (why || accept.mainPr) delete flow.review;
   /** @type {Task["status"]} */
   const done = "done";
-  const note = why ? { note: `Nothing was accepted: ${why}.` } : {};
+  const note = why ? { note: `Nothing was ${accept.decline ? "declined" : "accepted"}: ${why}.` } : {}; // prettier-ignore
   const next = list.map((t) => {
     if (t.id === open.id) return { ...t, flow };
-    return t.id === accept.card ? { ...t, answer: "Merge as it is", status: done, ...note } : t;
+    return t.id === accept.card ? { ...t, answer: label, status: done, ...note } : t;
   });
   return { list: next };
 }

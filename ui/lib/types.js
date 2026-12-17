@@ -175,6 +175,7 @@
  * @property {string} text - the review's complete findings text (codex-tool.js runPrReview `findings`)
  * @property {ReviewFinding[]} [findings] - its `## [P0..P3]` blocks with ids (#162), read from `text` when the review is kept (tasks-store.review.js writeReview); absent when the text cannot be read and on a review kept before #162
  * @property {boolean} [asked] - the publish tool gave its FINDINGS answer for this review (#162): the next publish call on the same head routes by the judged findings
+ * @property {number} [mainPr] - set on a review of the develop → main pull request (#189): its number; absent on a review of the issue's own pull request
  */
 /**
  * @typedef {object} ReviewFinding
@@ -307,7 +308,7 @@
  * @property {string} [repo] - preset question only: the repo it is about, `owner/name`
  * @property {number} [issue] - preset question or wait card only: the issue it is about
  * @property {string} [findings] - wait card of a Publish review only (#164): the counts line, then the review's complete text; never cut, never replaced by the owner's words (ui/server/features/tasks/tasks-store.wait.js withWaitCard)
- * @property {{ head: string, counts: ReviewRecord["counts"] }} [reviewed] - beside `findings`: the head and counts the card shows; "Merge as it is" accepts these and nothing else (tasks-store.wait.js acceptOf)
+ * @property {{ head: string, counts: ReviewRecord["counts"], mainPr?: number }} [reviewed] - beside `findings`: the head and counts the card shows, and for a develop → main review its pull request (#189); "Merge as it is" (or "Do not merge") answers these and nothing else (tasks-store.wait.js acceptOf)
  * @property {P0Shown} [rejectedP0] - wait card of a rejected P0 only (#162): the review head and the finding id it shows; the owner's answer lands on that finding only, and a card whose head or finding no longer matches is closed as stale with nothing saved (tasks-store.wait.p0.js p0Answer)
  * @property {true} [wait] - question only: the wait card of the issue's stay in Waiting for the owner; only the owner's answer from the page records it (ui/server/features/tasks/tasks-store.wait.js isWaitCard; the page's twin is card-rules.js isWaitCard)
  * @property {string} created - ISO timestamp

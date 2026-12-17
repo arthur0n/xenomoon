@@ -20,15 +20,19 @@ import { resolveCommand } from "../cli/issuekit-plumb.resolve.js";
  * `head` (the pull request's head commit, lowercase; the pushed `treeHead`, #163) and `prState` by
  * pull-request, with `headDeadline` (when the call's one wait for that head ends); `reviewed` by
  * review (a "pass", an "accepted" the owner gave, #164, or a "rejected", #162), with `receipt` (the newest receipt of
- * the head); `mainPr` by pull-request-main (the develop → main one). `review` is the Publish
- * review the flow task keeps (passed in by the tool), or the one a "fix" run hands back (#164).
+ * the head); `mainPr` by pull-request-main (the develop → main one); `mainHead` and `mainReviewed`
+ * by review-main (the reviewed head of that pull request and its verdict, #189), with
+ * `mainDeclined` (its current head, when the owner declined its merge). `review` is the
+ * Publish review the flow task keeps (passed in by the tool), or the one a "fix" run hands back (#164).
  * @typedef {{ issue: string | number, projectDir: string, mainDir: string, treeHead?: string,
  *   worktree: string, branch: string,
  *   ways: import("../../lib/ways-of-working.js").WaysOfWorking | null, howFar: unknown,
  *   repo?: string, pr?: number, head?: string, prState?: string, headDeadline?: number,
  *   reviewed?: { head: string, verdict: "pass" | "accepted" | "rejected" },
  *   receipt?: import("../../lib/merge-decision.js").ReviewReceipt,
- *   review?: import("../../lib/types.js").ReviewRecord, mainPr?: number }} PublishCtx */
+ *   review?: import("../../lib/types.js").ReviewRecord, mainPr?: number, mainHead?: string,
+ *   mainReviewed?: { head: string, verdict: "pass" | "accepted" | "rejected" },
+ *   mainDeclined?: string }} PublishCtx */
 
 /** Milliseconds one child process may take before it is stopped. */
 export const RUN_TIMEOUT_MS = 180_000;
@@ -119,15 +123,17 @@ export function io(run, clock = {}) {
     const r = await run("gh", args, timeoutMs === undefined ? { cwd } : { cwd, timeoutMs });
     return r.code === 0 ? parseJson(r.stdout) : null;
   };
-  /** The open pull request from `head` (into `base` when given), else its merged one (gh lists the
-   * newest first), or null.
+  /** The open pull request from `head` (into `base` when given), else its merged one whose head is
+   * the commit `want` (a merged pull request is never reused for new commits, #189), or null.
    * @param {string} head @param {string} cwd @param {string} [base] @param {number} [timeoutMs]
-   * @returns {Promise<PrRow | null>} */
-  const prOf = async (head, cwd, base, timeoutMs) => {
+   * @param {string} [want] @returns {Promise<PrRow | null>} */
+  const prOf = async (head, cwd, base, timeoutMs, want) => {
     const args = ["pr", "list", "--head", head, ...(base ? ["--base", base] : []), "--state", "all", "--json", "number,headRefOid,state", "--limit", "20"]; // prettier-ignore
     const rows = /** @type {GhPr[] | null} */ (await ghJson(args, cwd, timeoutMs));
     if (!Array.isArray(rows)) return null;
-    const row = rows.find((p) => p?.state === "OPEN") ?? rows.find((p) => p?.state === "MERGED");
+    const wanted = want?.toLowerCase();
+    const atWant = (/** @type {GhPr} */ p) => !!wanted && typeof p.headRefOid === "string" && p.headRefOid.toLowerCase() === wanted; // prettier-ignore
+    const row = rows.find((p) => p?.state === "OPEN") ?? rows.find((p) => p?.state === "MERGED" && atWant(p)); // prettier-ignore
     if (!row || typeof row.number !== "number" || !Number.isSafeInteger(row.number)) return null;
     return {
       pr: row.number,
@@ -135,8 +141,9 @@ export function io(run, clock = {}) {
       prState: String(row.state),
     };
   };
-  /** The issue branch's pull request. @param {PublishCtx} ctx @param {number} [timeoutMs] */
-  const prOfBranch = (ctx, timeoutMs) => prOf(ctx.branch, ctx.worktree, undefined, timeoutMs);
+  /** The issue branch's pull request; a merged one only at `want`.
+   * @param {PublishCtx} ctx @param {number} [timeoutMs] @param {string} [want] */
+  const prOfBranch = (ctx, timeoutMs, want) => prOf(ctx.branch, ctx.worktree, undefined, timeoutMs, want); // prettier-ignore
   /** @param {string[]} args @param {string} cwd */
   const gitOut = async (args, cwd) => {
     const r = await run("git", args, { cwd });

@@ -105,14 +105,15 @@ function headReadLimit(input) {
 }
 
 /** A pr-review reads the pull request of the tree's branch (`gh pr view` with no number, in
- * the tree) and its head and base commits now, before the run: the receipt holds this head.
+ * the tree; with `input.pr`, that pull request, so gh never guesses by branch, #189) and its head
+ * and base commits now, before the run: the receipt holds this head.
  * With `input.head` (the caller's pin, #163) another head is PrMoved; `input.headReadMs` gives the
  * whole milliseconds left of the caller's wait (#163), asked right before the read (after Codex's
  * readiness checks): that read's time limit, and under 1 PrMoved with `moved` "" (out of time,
  * nothing read). With `input.sentToFix` (#162) the pin is a re-check (RC.recheckPin). Any other kind
  * has no pin.
  * @param {string} kind
- * @param {{ issue?: string | number, head?: string, headReadMs?: () => number, sentToFix?: RC.SentToFix }} input
+ * @param {{ issue?: string | number, pr?: number, head?: string, headReadMs?: () => number, sentToFix?: RC.SentToFix }} input
  * @param {PrGh} gh @param {string} cwd
  * @returns {PrPin | PrMoved | string | null} the pin, a head not the pinned one, why the run
  *   cannot start, or null (not a pr-review) */
@@ -122,7 +123,8 @@ export function prReviewStart(kind, input, gh, cwd) {
   const limit = headReadLimit(input);
   if (!limit)
     return { moved: "", text: `The wait for the pinned commit ran out before the pull request's head was read. ${NOTHING_RUN}` }; // prettier-ignore
-  const r = gh(["pr", "view", "--json", "number,headRefOid,baseRefOid"], { cwd, ...limit });
+  const which = input.pr ? [String(input.pr)] : [];
+  const r = gh(["pr", "view", ...which, "--json", "number,headRefOid,baseRefOid"], { cwd, ...limit }); // prettier-ignore
   const v = ghJson(r);
   const pr = Number.isSafeInteger(v.number) ? /** @type {number} */ (v.number) : 0;
   const head = typeof v.headRefOid === "string" ? v.headRefOid.toLowerCase() : "";

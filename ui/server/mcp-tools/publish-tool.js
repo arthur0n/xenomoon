@@ -22,6 +22,7 @@ import { makeParts } from "./publish-parts.js";
 import { locateIssueTree } from "../cli/issue-tree.js";
 import { readIssueHowFar } from "./publish-tool.ctx.js";
 import { findingsAnswer, findingsRoute, fixText, rejectedNote, waitForRejectedP0 } from "./publish-tool.findings.js"; // prettier-ignore
+import { keepReview, moveTo, ownerStop } from "./publish-tool.stopped.js";
 
 /** @typedef {(obj: import("../../lib/types.js").OutMsg) => void} Send */
 /** @typedef {import("../../lib/types.js").Task} Task */
@@ -57,13 +58,15 @@ export const PUBLISH_DESCRIPTION =
   "line; the next call runs the push again.";
 
 /** Refusals that can change by themselves (a wait or a read: time limits, no run yet, cancelled,
- * gh reads, another commit's deploy, the board's exit check, the pause, the sync hold), so they are re-run. */
-export const RETRYABLE = new Set(["pr-head-time-limit", "ci-time-limit", "ci-cancelled", "ci-wait-refused", "deploy-time-limit", "deploy-no-run", "deploy-cancelled", "deploy-gh-error", "deploy-history-incomplete", "deploy-unsettled", "deploy-other-commit", "exit-refused", "paused", "sync-hold"]); // prettier-ignore
+ * gh reads, another commit's deploy, the board's exit check, the pause, the sync hold), so they are re-run.
+ * The `review-main-*` ones (#189) hang on the develop → main pull request, not on the issue tree's head
+ * the refusal is saved against: a new call reads that pull request again. */
+export const RETRYABLE = new Set(["pr-head-time-limit", "ci-time-limit", "ci-cancelled", "ci-wait-refused", "deploy-time-limit", "deploy-no-run", "deploy-cancelled", "deploy-gh-error", "deploy-history-incomplete", "deploy-unsettled", "deploy-other-commit", "exit-refused", "paused", "sync-hold", "review-main-head-moving", "review-main-unread", "review-main-fetch-refused", "review-main-declined"]); // prettier-ignore
 const NOTHING_RUN = "Nothing was run.";
 const STOP_HERE =
   "Tell the owner this once, in these words. Do not retry, do not move the issue, do not open a card."; // prettier-ignore
-/** The waits the session itself may run again, without the owner's retry (#163), and its words. */
-const CALL_AGAIN = new Set(["pr-head-time-limit"]);
+/** The waits the session itself may run again, without the owner's retry (#163, #189), and its words. */
+const CALL_AGAIN = new Set(["pr-head-time-limit", "review-main-head-moving"]);
 const CALL_AGAIN_TEXT = "Call publish again when you are ready; the owner's retry is not needed.";
 
 /** The sync hold's refusal: the hold file named. @param {string} file */
@@ -193,15 +196,6 @@ function pushSettled(d, issue, prior, res) {
   return undefined;
 }
 
-/** Keep (or with null, drop) the Publish review on the flow task and broadcast the board (#164).
- * @param {Deps} d @param {string} issue @param {ReviewRecord | null} review @returns {string} */
-function keepReview(d, issue, review) {
-  const w = d.writeReview(issue, review);
-  if ("error" in w) return ` (the review's findings could not be kept: ${w.error})`;
-  d.send({ type: "tasks", tasks: w.list });
-  return "";
-}
-
 /** The answer when the review's move to Fix was refused for the fix budget and the issue now waits
  * for the owner (#164): what the review found, and that the owner's card holds the findings.
  * @param {string} issue @param {ReviewRecord} review @param {OpResult & { error: string }} r
@@ -210,13 +204,6 @@ function budgetStop(issue, review, r, steps) {
   const { p0, p1 } = review.counts;
   const said = `STOPPED: the review found P0 ${p0} · P1 ${p1} on commit ${review.head.slice(0, 12)}. The fix budget of #${issue} is used, so it did not go back to Fix; it waits for the owner. The owner's card is open with the findings and two answers: "Merge as it is" or "One more fix round". Stop here: do not retry, do not move the issue; the owner's answer comes back to you.`; // prettier-ignore
   return [said, `(${r.error})`, r.info, steps].filter(Boolean).join("\n");
-}
-
-/** One board move, broadcast. @param {Deps} d @param {string} issue @param {string} to */
-function moveTo(d, issue, to) {
-  const r = d.flow({ op: "flow", issue, to });
-  d.send({ type: "tasks", tasks: r.list });
-  return r;
 }
 
 /** The routes of a review with readable P0/P1 findings that come before any move (#162): the
@@ -259,11 +246,14 @@ function backToFix(d, issue, res, f, steps) {
 const held = (text, steps) =>
   `${text}\nThe parts done stay done; when the owner has cleared the hold, call publish again.\n${steps}`; // prettier-ignore
 
-/** The answer for a chain that stopped at a part: back to Fix, the pause, the sync hold, or a
- * saved blocked record. @param {Deps} d @param {string} issue @param {string} head
+/** The answer for a chain that stopped at a part: the owner's card of a develop → main review
+ * (#189, ownerStop), back to Fix, the pause, the sync hold, or a saved blocked record.
+ * @param {Deps} d @param {string} issue @param {string} head
  * @param {ChainResult} res @param {NonNullable<ChainResult["failed"]>} f @param {string} steps
  * @param {BlockedRecord | undefined} prior the record still standing before this stop */
 function stopped(d, issue, head, res, f, steps, prior) {
+  const owner = f.kind === "stopped" ? ownerStop(d, issue, res, steps) : null;
+  if (owner) return owner;
   if (f.kind === "repair") return backToFix(d, issue, res, f, steps);
   if (f.code === "paused") return `${f.text}\nThe parts done stay done; after the owner's "continue", call publish again.\n${steps}`; // prettier-ignore
   if (f.code === "sync-hold") return held(f.text, steps);
@@ -376,7 +366,7 @@ async function landed(d, res, ways, howFar) {
   const step = (/** @type {ChainResult["steps"][number]} */ s) => ({ ...res, steps: [...res.steps, s] }); // prettier-ignore
   if ("ok" in r) return [step({ name: p.name, outcome: "done" }), "waiting-proof", ""];
   if ("repair" in r) return [{ ...step({ name: p.name, outcome: "failed" }), ok: false, failed: { part: p.name, kind: "repair", code: null, text: r.text } }, exit, note]; // prettier-ignore
-  const said = r.blocked === "deploy-other-commit" ? ` ${r.text}.` : "";
+  const said = "blocked" in r && r.blocked === "deploy-other-commit" ? ` ${r.text}.` : "";
   return [step({ name: p.name, outcome: "skipped", note: r.text }), exit, `${said}${note}`];
 }
 

@@ -21,12 +21,13 @@ import { STOP_LABELS, stopAllows } from "./stop-points.js";
 /** @typedef {"merge" | "merge-main"} MergeMove */
 /** "pass": no P0/P1 finding; "fix": at least one, the issue goes back to Fix; "accepted": the owner
  * accepted the findings of the review of that head (#164), whose counts it keeps (P0 + P1 > 0);
- * "rejected": every P0/P1 of that review was rejected with a reason and evidence (#162), counts kept. */
-/** @typedef {"pass" | "fix" | "accepted" | "rejected"} ReviewVerdict */
+ * "rejected": every P0/P1 of that review was rejected with a reason and evidence (#162), counts kept;
+ * "declined": the owner declined the merge of that head after its review (#189), counts kept. */
+/** @typedef {"pass" | "fix" | "accepted" | "rejected" | "declined"} ReviewVerdict */
 /** @typedef {{ p0: number, p1: number, p2: number, p3: number }} ReviewCounts */
 /** One Codex PR review receipt: the head SHA it reviewed, its verdict, its finding counts.
  * @typedef {{ sha: string, verdict: ReviewVerdict, counts: ReviewCounts }} ReviewReceipt */
-/** Why a merge is denied. @typedef {"input" | "how-far" | "no-review" | "stale-review" | "serious-findings"} MergeDenyCode */
+/** Why a merge is denied. @typedef {"input" | "how-far" | "no-review" | "stale-review" | "serious-findings" | "declined"} MergeDenyCode */
 /** @typedef {{ allow: true, sha: string, reason: "" }} MergeAllow */
 /** @typedef {{ allow: false, sha: null, code: MergeDenyCode, reason: string }} MergeDeny */
 /** @typedef {MergeAllow | MergeDeny} MergeResult */
@@ -36,7 +37,7 @@ export const RECEIPT_MARKER = "<!-- xenomoon:codex-pr-review v1 -->";
 
 const SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const HEAD_LINE = /^- head: ([0-9a-f]+)$/;
-const VERDICT_LINE = /^- verdict: (pass|fix|accepted|rejected)$/;
+const VERDICT_LINE = /^- verdict: (pass|fix|accepted|rejected|declined)$/;
 const COUNTS_LINE = /^- findings: P0 (\d+) · P1 (\d+) · P2 (\d+) · P3 (\d+)$/;
 
 /** The second line of a receipt, per verdict. @type {Record<ReviewVerdict, string>} */
@@ -45,6 +46,7 @@ const RECEIPT_TITLE = {
   fix: "Codex PR review receipt. The merge is pinned to this head commit.",
   accepted: "The owner accepted these findings of the Codex PR review. The merge is pinned to this head commit.", // prettier-ignore
   rejected: "Every P0/P1 finding of the Codex PR review of this head was rejected with a reason and evidence (each rejection is its own comment). The merge is pinned to this head commit.", // prettier-ignore
+  declined: "The owner declined the merge of this head commit after the Codex PR review. Nothing merges it until a new commit, or his \"merge as it is\".", // prettier-ignore
 };
 
 /** @param {unknown} n */
@@ -61,7 +63,7 @@ function validReceipt(x) {
   if (![c.p0, c.p1, c.p2, c.p3].every(isCount)) return false;
   const serious = Number(c.p0) + Number(c.p1) > 0;
   return serious
-    ? ["fix", "accepted", "rejected"].includes(String(r.verdict))
+    ? ["fix", "accepted", "rejected", "declined"].includes(String(r.verdict))
     : r.verdict === "pass";
 }
 
@@ -114,11 +116,17 @@ export function parseReviewReceipt(body) {
 
 /** The newest receipt for head commit `head` among `comments` (oldest first), or null (#164: the
  * one reading of "the receipt of this head", for the merge, the acceptance and the review part).
+ * A "declined" of that head holds until a newer "accepted" of it (#189): a later "pass", "fix" or
+ * "rejected" (another review of the same head) does not clear it, so the decline is returned.
  * @param {unknown} comments @param {unknown} head @returns {ReviewReceipt | null} */
 export function newestReceiptOf(comments, head) {
   const sha = typeof head === "string" ? head.trim().toLowerCase() : "";
   if (!sha || !Array.isArray(comments)) return null;
-  const mine = comments.map(parseReviewReceipt).filter((r) => r !== null && r.sha === sha);
+  const mine = /** @type {ReviewReceipt[]} */ (
+    comments.map(parseReviewReceipt).filter((r) => r !== null && r.sha === sha)
+  );
+  const d = mine.map((r) => r.verdict).lastIndexOf("declined");
+  if (d >= 0 && !mine.slice(d + 1).some((r) => r.verdict === "accepted")) return mine[d] ?? null;
   return mine.at(-1) ?? null;
 }
 
@@ -149,7 +157,7 @@ export const REVIEW_WAY_OUT =
  * May this pull request be merged? Allowed only when How far reaches the merge (stopAllows on the
  * project's route) AND the newest receipt among `comments` for the PR's current head SHA has
  * verdict "pass", "accepted" (the owner accepted its findings, #164) or "rejected" (every P0/P1
- * rejected with a reason and evidence, #162); a "fix" newer than either for that head denies. The allow carries the reviewed SHA: the caller merges with
+ * rejected with a reason and evidence, #162); a "fix" newer than these for that head denies, and a "declined" (#189) denies until a newer "accepted" (newestReceiptOf). The allow carries the reviewed SHA: the caller merges with
  * `--match-head-commit <sha>`, so a push after the review makes the merge fail. Anything
  * unreadable denies (fail closed).
  * @param {{ howFar: unknown, headSha: unknown, comments: unknown, ways?: WaysOfWorking | null,
@@ -195,6 +203,13 @@ export function decideMerge({ howFar, headSha, comments, ways = null, move = "me
       "serious-findings",
       `The Codex PR review of ${head.slice(0, 12)} found P0 ${p0} · P1 ${p1}. The issue goes ` +
         "back to Fix; merge only after a new review of the fixed head passes.",
+    );
+  }
+  if (mine.verdict === "declined") {
+    return deny(
+      "declined",
+      `The owner declined the merge of ${head.slice(0, 12)} after its review, so nothing is ` +
+        'merged. A new commit, or his "merge as it is", lets it go on.',
     );
   }
   return { allow: true, sha: head, reason: "" };

@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { formatReviewReceipt } from "../../lib/merge-decision.js";
 import { frameworkRepo } from "../../lib/framework-remote.js";
 import { FRAMEWORK_DIR } from "./issuekit-framework.js";
-import { mergeMessageArgs, prMergeDecision } from "./issuekit-plumb.js";
+import { keepHeadBranch, mergeMessageArgs, prMergeDecision } from "./issuekit-plumb.js";
 import { citedIssues } from "./issuekit-push.js";
 
 const CLI = fileURLToPath(new URL("./issuekit.js", import.meta.url));
@@ -40,9 +40,9 @@ chmodSync(path.join(BIN, "gh"), 0o755);
 const receipt = (sha, p1 = 0) => ({
   body: formatReviewReceipt({ sha, verdict: p1 ? "fix" : "pass", counts: { p0: 0, p1, p2: 1, p3: 0 } }), // prettier-ignore
 });
-/** The PR the fake gh answers. @param {{ body: string }[]} comments @param {string} [base] @param {string} [head] */
-const pr = (comments, base = "main", head = HEAD) =>
-  JSON.stringify({ title: "Add thing (#5)", body: "Refs #5", baseRefName: base, headRefOid: head, comments }); // prettier-ignore
+/** The PR the fake gh answers. @param {{ body: string }[]} comments @param {string} [base] @param {string} [head] @param {string} [branch] */
+const pr = (comments, base = "main", head = HEAD, branch = "issue-7-fix") =>
+  JSON.stringify({ title: "Add thing (#5)", body: "Refs #5", baseRefName: base, headRefName: branch, headRefOid: head, comments }); // prettier-ignore
 
 /** A project with this way of working. @param {string} name @param {object} waysOfWorking */
 function project(name, waysOfWorking) {
@@ -74,9 +74,42 @@ function refused(r, reason) {
 test("pr merge: How far allows and a passing receipt is on the head commit → merges pinned to that commit", () => {
   const r = merge(MAIN, { pr: pr([receipt(HEAD)]), body: "How far: merged" });
   assert.equal(r.status, 0, r.err);
-  assert.match(r.gh, /^pr view 7 -R acme-co\/acme-api --json title,body,baseRefName,headRefOid,comments$/m); // prettier-ignore
+  assert.match(r.gh, /^pr view 7 -R acme-co\/acme-api --json title,body,baseRefName,headRefName,headRefOid,comments$/m); // prettier-ignore
   assert.match(r.gh, new RegExp(`^pr merge 7 -R acme-co/acme-api --squash --delete-branch --match-head-commit ${HEAD} ${MESSAGE}$`, "m")); // prettier-ignore
-  assert.match(r.out, /merged ✓ PR #7/);
+  assert.match(r.out, /merged ✓ PR #7 \(squash, head branch issue-7-fix deleted\)/);
+});
+
+test("pr merge: a head branch named main, develop or the project's develop name is kept: no --delete-branch, the message says kept", () => {
+  const DEVX = project("devx", { way: "pr-into-develop", main: "main", develop: "dev", goLive: "none" }); // prettier-ignore
+  const cases = [
+    { cwd: DEV, branch: "develop", how: "How far: merged to main" },
+    { cwd: MAIN, branch: "main", how: "How far: merged" },
+    { cwd: DEVX, branch: "dev", how: "How far: merged to main" },
+  ];
+  for (const { cwd, branch, how } of cases) {
+    const r = merge(cwd, { pr: pr([receipt(HEAD)], "main", HEAD, branch), body: how });
+    assert.equal(r.status, 0, r.err);
+    assert.match(r.gh, new RegExp(`^pr merge 7 -R acme-co/acme-api --squash --match-head-commit ${HEAD} ${MESSAGE}$`, "m")); // prettier-ignore
+    assert.match(r.out, new RegExp(`merged ✓ PR #7 \\(squash, head branch ${branch} kept\\)`));
+  }
+});
+
+test("keepHeadBranch: main, develop and the project's own names are kept; every other branch is deleted", () => {
+  const ways = { way: "pr-into-develop", main: "trunk", develop: "dev", goLive: "none" };
+  /** @type {[string, import("../../lib/ways-of-working.js").WaysOfWorking | null, boolean][]} */
+  const table = [
+    ["main", null, true],
+    ["develop", null, true],
+    ["issue-7-fix", null, false],
+    ["dev", null, false],
+    ["dev", /** @type {any} */ (ways), true],
+    ["trunk", /** @type {any} */ (ways), true],
+    ["main", /** @type {any} */ (ways), true],
+    ["develop", /** @type {any} */ (ways), true],
+    ["fix/7-thing", /** @type {any} */ (ways), false],
+    ["", null, false],
+  ];
+  for (const [name, w, keep] of table) assert.equal(keepHeadBranch(name, w), keep, `${name}`);
 });
 
 test("pr merge: no receipt, a receipt of an older commit, or a P1 finding → refused, nothing merged", () => {

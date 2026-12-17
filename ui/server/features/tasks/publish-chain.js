@@ -7,7 +7,7 @@ import { routeStop, stopAllows, stopRoute } from "../../../lib/stop-points.js";
 /** @typedef {import("../../../lib/stop-points.js").StopMove} StopMove */
 /**
  * @typedef {"push" | "pull-request" | "review" | "ci-wait" | "merge" | "pull-request-main"
- *   | "merge-main" | "deploy-check" | "cleanup"} PartName */
+ *   | "review-main" | "merge-main" | "deploy-check" | "cleanup"} PartName */
 /** @typedef {Record<string, unknown>} ChainCtx */
 /** A part that went through; `facts` are merged into the ctx the later parts get. */
 /** @typedef {{ ok: true, facts?: ChainCtx }} PartOk */
@@ -16,13 +16,16 @@ import { routeStop, stopAllows, stopRoute } from "../../../lib/stop-points.js";
 /** @typedef {{ repair: true, text: string, facts?: ChainCtx }} PartRepair */
 /** Nothing can repair it; `blocked` is a short code (e.g. "crashed"). */
 /** @typedef {{ blocked: string, text: string }} PartBlocked */
-/** @typedef {PartOk | PartRepair | PartBlocked} PartResult */
+/** The chain stops for the owner (#189): neither Fix nor a block; `facts` are merged into the ctx
+ * the caller gets back (the develop → main review the owner judges). */
+/** @typedef {{ stopped: true, text: string, facts?: ChainCtx }} PartStopped */
+/** @typedef {PartOk | PartRepair | PartBlocked | PartStopped} PartResult */
 /**
  * @typedef {{ name: string, done?: (ctx: ChainCtx) => Promise<boolean> | boolean,
  *   run: (ctx: ChainCtx) => Promise<PartResult> | PartResult }} ChainPart */
 /** @typedef {"done" | "skipped" | "failed"} StepOutcome */
 /** @typedef {{ name: string, outcome: StepOutcome, note?: string }} ChainStep */
-/** @typedef {{ part: string, kind: "repair" | "blocked", code: string | null, text: string }} ChainFailure */
+/** @typedef {{ part: string, kind: "repair" | "blocked" | "stopped", code: string | null, text: string }} ChainFailure */
 /** @typedef {{ ok: boolean, steps: ChainStep[], failed: ChainFailure | null, ctx: ChainCtx }} ChainResult */
 
 /** The note of a part whose `done` check said it was already done. */
@@ -37,6 +40,7 @@ export const PART_ORDER = Object.freeze(
     "ci-wait",
     "merge",
     "pull-request-main",
+    "review-main",
     "merge-main",
     "deploy-check",
     "cleanup",
@@ -45,7 +49,8 @@ export const PART_ORDER = Object.freeze(
 
 /**
  * The move of the route each git part needs. Review and CI wait gate the merge (publish.md: the
- * review comes "before the merge", the merge is `--when-green`), so they need the merge's move.
+ * review comes "before the merge", the merge is `--when-green`), so they need the merge's move;
+ * the develop → main review gates the merge into main (#189).
  * @type {Partial<Record<PartName, StopMove>>} */
 const PART_MOVE = {
   push: "push",
@@ -54,6 +59,7 @@ const PART_MOVE = {
   "ci-wait": "merge",
   merge: "merge",
   "pull-request-main": "pr-main",
+  "review-main": "merge-main",
   "merge-main": "merge-main",
 };
 
@@ -62,6 +68,7 @@ const PART_MOVE = {
  * @param {string} name @param {PartResult} r @returns {ChainFailure | null} */
 function failureOf(name, r) {
   if ("repair" in r && r.repair) return { part: name, kind: "repair", code: null, text: r.text };
+  if ("stopped" in r && r.stopped) return { part: name, kind: "stopped", code: null, text: r.text };
   if ("blocked" in r) return { part: name, kind: "blocked", code: r.blocked, text: r.text };
   return null;
 }

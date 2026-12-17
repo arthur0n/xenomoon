@@ -3,7 +3,8 @@
 // written. A move into Fix that starts a round drops the record (flow-machine.js enter()).
 import { parseDesignFindings } from "../../integrations/codex/design-findings.js";
 import { ownerMove, readTasks, writeFlowRecord, writeTasks } from "./tasks-store.js";
-import { acceptedPick } from "./tasks-store.wait.js";
+import { acceptedPick, openFlowOf } from "./tasks-store.wait.js";
+import { pickLabel } from "./tasks-store.wait.main.js";
 
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
 /** @typedef {import("../../../lib/types.js").ReviewRecord} ReviewRecord */
@@ -31,6 +32,8 @@ export function writeReview(issue, review) {
       state.review = { head: review.head, counts: { ...review.counts }, text: review.text };
       if (findings) state.review.findings = findings.map((f) => ({ ...f }));
       if (review.asked) state.review.asked = true;
+      // A develop → main review (#189) keeps its pull request's number; any other value is dropped.
+      if (Number.isSafeInteger(review.mainPr) && Number(review.mainPr) > 0) state.review.mainPr = review.mainPr; // prettier-ignore
     } else delete state.review;
     return { state };
   });
@@ -127,6 +130,9 @@ export function rejectionsClear(review) {
   return all.every(rejectionStands);
 }
 
+/** Where "Do not merge" leaves the issue (#189): Ready, not published. */
+const READY = "ready-not-published";
+
 /** The board with the owner's acceptance (#164), nothing written: the card answered and the wait
  * over (acceptedPick), then the owner's move back to Publish as op "flow" makes it (ownerMove: the
  * owner's pause, the sync hold, the project's rules). Either refusal: the board unchanged, `error`.
@@ -136,8 +142,14 @@ function acceptance(accept, why) {
   const list = readTasks();
   const picked = acceptedPick(list, accept, why);
   if (picked.error) return picked;
-  const moved = ownerMove(picked.list, accept.issue, "publish", new Date().toISOString());
-  return moved.error ? { list, error: `Merge as it is was not recorded: ${moved.error}` } : moved;
+  const now = new Date().toISOString();
+  const label = pickLabel(accept);
+  const moved = ownerMove(picked.list, accept.issue, "publish", now);
+  if (moved.error) return { list, error: `${label} was not recorded: ${moved.error}` };
+  // "Do not merge" (#189): on from Publish to Ready, not published, in the same write.
+  if (!accept.decline || why || openFlowOf(moved.list, accept.issue).state?.at === READY) return moved; // prettier-ignore
+  const ready = ownerMove(moved.list, accept.issue, READY, now);
+  return ready.error ? { list, error: `${label} was not recorded: ${ready.error}` } : ready;
 }
 
 /** Why the acceptance would be refused now, or undefined: publish-accept.js asks it BEFORE it posts

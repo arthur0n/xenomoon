@@ -15,7 +15,7 @@ process.env.GAME_DIR = TMP;
 process.env.CODEX_ENABLED = "true";
 process.env.CODEX_COMPANION = STUB;
 const { makeCodexTool } = await import("./codex-tool.js");
-const { PR_ATTACKS, prReviewPrompt } = await import("./codex-tool.pr-review.js");
+const { PR_ATTACKS, prReviewPrompt, prReviewStart } = await import("./codex-tool.pr-review.js");
 const { NEIGHBOURS_HEADING, NEIGHBOURS_NOTE } = await import("./codex-prompts.js");
 const { createHash } = await import("node:crypto");
 const { decideMerge, formatReviewReceipt, parseReviewReceipt } =
@@ -215,6 +215,22 @@ test("pr-review refusals: no issue, or no pull request on the tree's branch, run
 
 // ── #155: the epic's other slices and the project size ──────────────────────────────────────
 const PIN = { pr: 42, issue: "105", head: HEAD, base: BASE, cwd: WORKTREE };
+
+test("pr-review (#189): a given pr number is the one gh reads; without it gh reads the branch's", () => {
+  /** @type {string[][]} */ const asked = [];
+  /** @param {string[]} args */
+  const gh = (args) => {
+    asked.push(args);
+    return { code: 0, stdout: JSON.stringify({ number: 12, headRefOid: HEAD, baseRefOid: BASE }), stderr: "" }; // prettier-ignore
+  };
+  const pin = prReviewStart("pr-review", { issue: 189, pr: 12, head: HEAD }, gh, WORKTREE);
+  assert.equal(pin && typeof pin === "object" && "pr" in pin ? pin.pr : 0, 12);
+  prReviewStart("pr-review", { issue: 189 }, gh, WORKTREE);
+  assert.deepEqual(asked, [
+    ["pr", "view", "12", "--json", "number,headRefOid,baseRefOid"],
+    ["pr", "view", "--json", "number,headRefOid,baseRefOid"],
+  ]);
+});
 
 test("#155 no epic, no projectSize: the pr-review prompt is byte-identical to before", () => {
   const sha = (/** @type {string} */ s) => createHash("sha256").update(s).digest("hex");

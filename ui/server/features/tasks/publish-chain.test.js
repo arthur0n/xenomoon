@@ -64,6 +64,20 @@ test("runChain stops at a repair and names the part, kind and text", async () =>
   assert.deepEqual(r.steps.at(-1), { name: "review", outcome: "failed" });
 });
 
+test("runChain (#189): a stopped part ends the chain as kind stopped and keeps its facts in the ctx", async () => {
+  const log = /** @type {string[]} */ ([]);
+  const review = { head: "a".repeat(40), mainPr: 9 };
+  const r = await runChain([
+    part(log, "review-main", { stopped: true, text: "P1 2", facts: { review } }),
+    part(log, "merge-main", OK),
+  ]);
+  assert.deepEqual(log, ["review-main"]);
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.failed, { part: "review-main", kind: "stopped", code: null, text: "P1 2" });
+  assert.deepEqual(r.ctx.review, review);
+  assert.deepEqual(r.steps, [{ name: "review-main", outcome: "failed" }]);
+});
+
 test("runChain stops at a block and keeps its code and exact text", async () => {
   const log = /** @type {string[]} */ ([]);
   const r = await runChain([
@@ -170,6 +184,7 @@ test("chainFor goLive ci (#201): How far at the landing point lands on main with
   assert.deepEqual(chainFor(ways("pr-into-develop"), "merged-main"), [
     ...base,
     "pull-request-main",
+    "review-main",
     "merge-main",
     "cleanup",
   ]);
@@ -183,10 +198,22 @@ test("chainFor pr-into-develop go live: two pull requests and two merges", () =>
     "ci-wait",
     "merge",
     "pull-request-main",
+    "review-main",
     "merge-main",
     "deploy-check",
     "cleanup",
   ]);
+});
+
+test("chainFor (#189): review-main is on the chain exactly when merge-main is, right before it", () => {
+  for (const w of [ways("pr-into-develop"), ways("pr-into-main"), ways("push-to-main"), null]) {
+    for (const id of [...stopRoute(w), "live", "unclear"]) {
+      const names = chainFor(w, id);
+      assert.equal(names.includes("review-main"), names.includes("merge-main"), `${w?.way} ${id}`);
+      if (names.includes("merge-main"))
+        assert.equal(names.indexOf("review-main") + 1, names.indexOf("merge-main"));
+    }
+  }
 });
 
 test("chainFor stops the list at How far", () => {
@@ -237,7 +264,7 @@ test("chainFor goLive none (#201): a legacy live has no deploy check, on every w
 });
 
 test("chainFor with no recorded way (#201): as before go live existed — the deploy check at the full route's last point, not before", () => {
-  const all = ["push", "pull-request", "review", "ci-wait", "merge", "pull-request-main", "merge-main", "deploy-check", "cleanup"]; // prettier-ignore
+  const all = ["push", "pull-request", "review", "ci-wait", "merge", "pull-request-main", "review-main", "merge-main", "deploy-check", "cleanup"]; // prettier-ignore
   assert.deepEqual(chainFor(null, "live"), all);
   assert.deepEqual(chainFor(null, "merged-main"), all);
   assert.equal(chainFor(null, "pr-main").includes("deploy-check"), false);

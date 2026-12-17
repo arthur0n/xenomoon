@@ -210,7 +210,10 @@ test("develop way: the second merge refused → an ordinary BLOCKED with the ver
   const r = rig({ ways, howFar: "merged-main", fail: { "merge-main": { blocked: "merge-main-refused", text } } }); // prettier-ignore
   const out = await r.call({ issue: 159 });
   assert.match(out, /^BLOCKED at merge-main: merge refused: no Codex review receipt on pull request #8 \(develop → main\)\. Tell the owner this once/); // prettier-ignore
-  assert.match(out, /\n- merge: done\n- pull-request-main: done\n- merge-main: failed$/);
+  assert.match(
+    out,
+    /\n- merge: done\n- pull-request-main: done\n- review-main: done\n- merge-main: failed$/,
+  );
   assert.equal(fileFlow().at, "publish");
   assert.equal(fileFlow().blocked?.code, "merge-main-refused");
   assert.equal(fileFlow().blocked?.part, "merge-main");

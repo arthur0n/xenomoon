@@ -102,7 +102,7 @@ test("pr <#>, no issuesRepo: one repo for everything and the (#N) / Refs #N text
 test("pr merge: PR read and merged in the code repo, the cited (issue 5) contract read from the issues repo", () => {
   const r = issuekit(TWO, ["pr", "merge", "7"]);
   assert.equal(r.status, 0, r.err);
-  assert.ok(r.gh.includes(`pr view 7 -R ${CODE} --json title,body,baseRefName,headRefOid,comments`), r.gh.join("\n")); // prettier-ignore
+  assert.ok(r.gh.includes(`pr view 7 -R ${CODE} --json title,body,baseRefName,headRefName,headRefOid,comments`), r.gh.join("\n")); // prettier-ignore
   assert.ok(r.gh.includes(`issue view 5 -R ${ISSUES} --json body`), r.gh.join("\n"));
   assert.ok(r.gh.includes(`pr merge 7 -R ${CODE} --squash --delete-branch --match-head-commit ${HEAD} --subject Add thing (issue 5) (PR #7) --body Refs (issue 5)`), r.gh.join("\n")); // prettier-ignore
   assert.match(r.out, /^next: move issue #5 on the board/m);

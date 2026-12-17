@@ -9,6 +9,7 @@
 import { formatReviewReceipt, newestReceiptOf, sameCounts } from "../../lib/merge-decision.js";
 import { PROJECT_DIR } from "../core/config.js";
 import { acceptRefusal, writeAcceptance } from "../features/tasks/tasks-store.review.js";
+import { pickLabel } from "../features/tasks/tasks-store.wait.main.js";
 import { defaultGh } from "./codex-tool.pr-review.js";
 import { parseJson } from "./publish-parts.io.js";
 import { locateIssueTree } from "../cli/issue-tree.js";
@@ -37,28 +38,44 @@ const turn = (text) => ({
   message: { role: "user", content: [{ type: "text", text }] },
 });
 
-/** The issue's pull request as gh reads it in the issue's tree: number, head, comment bodies.
+/** The pull request the card is about as gh reads it: number, head, comment bodies. The issue's
+ * own pull request by branch in the issue's tree (#164); a develop → main pull request (#189,
+ * `mainPr`) by its number in the main checkout.
  * @param {AcceptPick} accept @param {Required<AcceptDeps>} d
  * @returns {{ pr: number, head: string, comments: unknown[], cwd: string } | { error: string }} */
 function readPr(accept, d) {
-  const tree = d.locate(accept.issue, d.projectDir);
-  if ("error" in tree) return { error: `the work of #${accept.issue} cannot be found: ${tree.error}` }; // prettier-ignore
-  const r = d.gh(["pr", "view", "--json", "number,headRefOid,comments"], { cwd: tree.worktree });
+  const at = whereOf(accept, d);
+  if ("error" in at) return at;
+  const r = d.gh(["pr", "view", ...at.which, "--json", "number,headRefOid,comments"], { cwd: at.cwd }); // prettier-ignore
   const v = /** @type {import("./publish-parts.io.js").GhPr | null} */ (r.code === 0 ? parseJson(r.stdout) : null); // prettier-ignore
   const pr = Number(v?.number);
   if (!v || !Number.isSafeInteger(pr) || pr <= 0 || typeof v.headRefOid !== "string" || !Array.isArray(v.comments)) // prettier-ignore
-    return { error: `the pull request of #${accept.issue} cannot be read (gh exit ${r.code}${r.stderr.trim() ? `: ${r.stderr.trim().slice(0, 300)}` : ""})` }; // prettier-ignore
+    return { error: `${at.name} cannot be read (gh exit ${r.code}${r.stderr.trim() ? `: ${r.stderr.trim().slice(0, 300)}` : ""})` }; // prettier-ignore
+  if (accept.mainPr && pr !== accept.mainPr) return { error: `${at.name} cannot be read (gh answered #${pr})` }; // prettier-ignore
   const comments = v.comments.map((c) => c?.body);
-  return { pr, head: v.headRefOid.toLowerCase(), comments, cwd: tree.worktree };
+  return { pr, head: v.headRefOid.toLowerCase(), comments, cwd: at.cwd };
+}
+
+/** Where readPr reads: the folder, the pull request named to gh (none: the tree's branch), and
+ * its name in an error. @param {AcceptPick} accept @param {Required<AcceptDeps>} d
+ * @returns {{ cwd: string, which: string[], name: string } | { error: string }} */
+function whereOf(accept, d) {
+  const tree = d.locate(accept.issue, d.projectDir);
+  const lost = { error: `the work of #${accept.issue} cannot be found: ${"error" in tree ? tree.error : "no main checkout"}` }; // prettier-ignore
+  if (!accept.mainPr) return "error" in tree ? lost : { cwd: tree.worktree, which: [], name: `the pull request of #${accept.issue}` }; // prettier-ignore
+  return tree.main ? { cwd: tree.main, which: [String(accept.mainPr)], name: `the develop → main pull request #${accept.mainPr}` } : lost; // prettier-ignore
 }
 
 /** Why the card no longer matches the pull request (the note the card is closed with), or null
- * when the acceptance may go on.
+ * when the acceptance may go on. "Merge as it is" on a develop → main card also goes on over a
+ * "declined" of the same review (another issue's card declined that head): it is the newer
+ * acceptance that clears the decline (#189).
  * @param {AcceptPick} accept @param {{ head: string, comments: unknown[] }} pr */
 function mismatch(accept, pr) {
   if (pr.head !== accept.head) return "the pull request has a new commit";
   const mine = newestReceiptOf(pr.comments, accept.head);
-  if (mine?.verdict !== "fix" || !sameCounts(mine.counts, accept.counts))
+  const shown = mine?.verdict === "fix" || (mine?.verdict === "declined" && !!accept.mainPr && !accept.decline); // prettier-ignore
+  if (!mine || !shown || !sameCounts(mine.counts, accept.counts))
     return "the review changed since this card was made";
   return null;
 }
@@ -68,14 +85,21 @@ function mismatch(accept, pr) {
  * publish call reviews the current commit. @param {AcceptPick} accept @param {string} why
  * @param {AcceptIo} io @param {Required<AcceptDeps>} d @returns {{ accepted: false, text: string }} */
 function returnUnaccepted(accept, why, io, d) {
+  const { label, nothing } = wordsOf(accept);
   const w = d.write(accept, why);
   io.send({ type: "tasks", tasks: w.list });
-  if (w.error) return refuse(accept, io, `Merge as it is: nothing was accepted, ${why}. ${w.error}`); // prettier-ignore
-  const text = `Merge as it is: nothing was accepted, ${why}. #${accept.issue} is back at Publish for a new review.`; // prettier-ignore
+  if (w.error) return refuse(accept, io, `${label}: ${nothing}, ${why}. ${w.error}`); // prettier-ignore
+  const text = `${label}: ${nothing}, ${why}. #${accept.issue} is back at Publish for a new review.`; // prettier-ignore
   io.send({ type: "status", text });
-  io.push(turn(`[Owner picked "Merge as it is" on card ${accept.card} of #${accept.issue}]\n\nNothing was accepted because ${why}. Call the publish tool for #${accept.issue} (it reviews the current commit and opens a new card if it still finds serious problems).`)); // prettier-ignore
+  io.push(turn(`[Owner picked "${label}" on card ${accept.card} of #${accept.issue}]\n\n${nothing[0]?.toUpperCase()}${nothing.slice(1)} because ${why}. Call the publish tool for #${accept.issue} (it reviews the current commit and opens a new card if it still finds serious problems).`)); // prettier-ignore
   return { accepted: false, text };
 }
+
+/** The pick's words: its label and what a refusal says was not done. @param {AcceptPick} accept */
+const wordsOf = (accept) => ({
+  label: pickLabel(accept),
+  nothing: `nothing was ${accept.decline ? "declined" : "accepted"}`,
+});
 
 /**
  * The owner picked "Merge as it is" (`accept` from applyTaskOp). On a match the "accepted"
@@ -84,6 +108,9 @@ function returnUnaccepted(accept, why, io, d) {
  * the card is closed with why, the kept review cleared and the issue back at Publish
  * (returnUnaccepted). A pull request that cannot be read or a failed post keeps the card open with
  * the error as a status line. Synchronous (gh through spawnSync, as the review's receipt).
+ * The card of a develop → main review (#189, `mainPr`): the same checks and receipt on that pull
+ * request, read by number in the main checkout; "Do not merge" (`decline`) posts "declined" and
+ * the issue goes to Ready, not published. `accepted`: the pick was posted and recorded.
  * @param {AcceptPick} accept @param {AcceptIo} io @param {AcceptDeps} [deps]
  * @returns {{ accepted: boolean, text: string }}
  */
@@ -96,26 +123,51 @@ export function acceptReview(accept, io, deps = {}) {
     write: deps.write ?? writeAcceptance,
     refusal: deps.refusal ?? acceptRefusal,
   };
-  const short = accept.head.slice(0, 12);
+  const { label, nothing } = wordsOf(accept);
   // The kept review is no longer the one the card shows: nothing to read, nothing accepted.
   if (accept.why) return returnUnaccepted(accept, accept.why, io, d);
   const pr = readPr(accept, d);
-  if ("error" in pr) return refuse(accept, io, `Merge as it is: nothing was accepted, ${pr.error}. The card stays open.`); // prettier-ignore
+  if ("error" in pr) return refuse(accept, io, `${label}: ${nothing}, ${pr.error}. The card stays open.`); // prettier-ignore
   const why = mismatch(accept, pr);
   if (why) return returnUnaccepted(accept, why, io, d);
   // The board's own refusal of the return to Publish (the owner's pause, the sync hold, a rule)
   // comes before the post: nothing is posted that the board would not record.
   const held = d.refusal(accept);
-  if (held) return refuse(accept, io, `Merge as it is: nothing was accepted. ${held} The card stays open.`); // prettier-ignore
-  const body = formatReviewReceipt({ sha: accept.head, verdict: "accepted", counts: accept.counts }); // prettier-ignore
+  if (held) return refuse(accept, io, `${label}: ${nothing}. ${held} The card stays open.`); // prettier-ignore
+  return postAndRecord(accept, pr, io, d);
+}
+
+/** The receipt posted on the pull request, then the pick recorded on the board and told.
+ * @param {AcceptPick} accept @param {{ pr: number, cwd: string }} pr @param {AcceptIo} io
+ * @param {Required<AcceptDeps>} d @returns {{ accepted: boolean, text: string }} */
+function postAndRecord(accept, pr, io, d) {
+  const { label } = wordsOf(accept);
+  const what = accept.decline ? "decline" : "acceptance";
+  const body = formatReviewReceipt({ sha: accept.head, verdict: accept.decline ? "declined" : "accepted", counts: accept.counts }); // prettier-ignore
   const r = d.gh(["pr", "comment", String(pr.pr), "--body-file", "-"], { cwd: pr.cwd, input: body }); // prettier-ignore
   if (r.code !== 0)
-    return refuse(accept, io, `Merge as it is: the acceptance could not be posted on pull request #${pr.pr} (gh exit ${r.code}${r.stderr.trim() ? `: ${r.stderr.trim().slice(0, 300)}` : ""}). The card stays open.`); // prettier-ignore
+    return refuse(accept, io, `${label}: the ${what} could not be posted on pull request #${pr.pr} (gh exit ${r.code}${r.stderr.trim() ? `: ${r.stderr.trim().slice(0, 300)}` : ""}). The card stays open.`); // prettier-ignore
   const w = d.write(accept);
   io.send({ type: "tasks", tasks: w.list });
-  if (w.error) return refuse(accept, io, `Merge as it is: the acceptance is posted on pull request #${pr.pr}, but ${w.error}`); // prettier-ignore
-  const text = `Merge as it is: the owner accepted the review's findings on commit ${short}; #${accept.issue} is back at Publish.`; // prettier-ignore
-  io.send({ type: "status", text });
-  io.push(turn(`[Owner picked "Merge as it is" on card ${accept.card} of #${accept.issue}]\n\nThe owner accepted the review's findings on commit ${short}; call the publish tool for #${accept.issue}.`)); // prettier-ignore
-  return { accepted: true, text };
+  if (w.error) return refuse(accept, io, `${label}: the ${what} is posted on pull request #${pr.pr}, but ${w.error}`); // prettier-ignore
+  const said = toldOf(accept, pr.pr);
+  io.send({ type: "status", text: said.text });
+  io.push(turn(`[Owner picked "${label}" on card ${accept.card} of #${accept.issue}]\n\n${said.turn}`)); // prettier-ignore
+  return { accepted: true, text: said.text };
+}
+
+/** What the owner's status line and the orchestrator's turn say after the pick is recorded.
+ * @param {AcceptPick} accept @param {number} pr @returns {{ text: string, turn: string }} */
+function toldOf(accept, pr) {
+  const short = accept.head.slice(0, 12);
+  if (accept.decline)
+    return {
+      text: `Do not merge: the owner declined commit ${short} of the develop → main pull request #${pr}; #${accept.issue} is at Ready, not published.`, // prettier-ignore
+      turn: `The owner declined commit ${short} of the develop → main pull request #${pr}; #${accept.issue} is at Ready, not published. Do not call publish and do not dispatch a fix; nothing merges that commit until the owner accepts it or develop gets a new commit.`, // prettier-ignore
+    };
+  const of = accept.mainPr ? ` of the develop → main pull request #${pr}` : "";
+  return {
+    text: `Merge as it is: the owner accepted the review's findings${of} on commit ${short}; #${accept.issue} is back at Publish.`, // prettier-ignore
+    turn: `The owner accepted the review's findings${of} on commit ${short}; call the publish tool for #${accept.issue}.`, // prettier-ignore
+  };
 }

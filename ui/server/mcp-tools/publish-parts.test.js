@@ -255,7 +255,7 @@ test("pull-request: the old head shown after the push is waited on; one review o
   ]);
   const res = await h.run();
   assert.equal(res.failed, null, JSON.stringify(res.failed));
-  assert.deepEqual(h.reviewed, [{ issue: "159", cwd: "/p-159", head: HEAD, headReadMs: HEAD_WAIT_MS - HEAD_POLL_MS }]); // prettier-ignore
+  assert.deepEqual(h.reviewed, [{ issue: "159", cwd: "/p-159", pr: 7, head: HEAD, headReadMs: HEAD_WAIT_MS - HEAD_POLL_MS }]); // prettier-ignore
   assert.ok(h.f.calls.includes(`issuekit pr merge 7 --when-green --expect-head ${HEAD} @/p-159`));
   assert.deepEqual(h.t.c.sleeps, [HEAD_POLL_MS]);
   assert.equal(h.f.calls.filter((c) => c.startsWith("issuekit pr 159")).length, 0, "an open pull request is not opened again"); // prettier-ignore
@@ -322,7 +322,7 @@ test("pull-request → review: one deadline from the first head read after the p
   assert.equal(res.failed, null, JSON.stringify(res.failed));
   const reads = h.f.calls.map((c, i) => [c, h.f.limits[i]]).filter(([c]) => /^gh pr (list|view 7 --json headRefOid)/.test(String(c))); // prettier-ignore
   assert.deepEqual(reads.map(([, l]) => l), [HEAD_WAIT_MS, HEAD_WAIT_MS - 20_000, HEAD_WAIT_MS - 40_000], "done check, wait read, review's done check"); // prettier-ignore
-  assert.deepEqual(h.reviewed, [{ issue: "159", cwd: "/p-159", head: HEAD, headReadMs: HEAD_WAIT_MS - 60_000 }]); // prettier-ignore
+  assert.deepEqual(h.reviewed, [{ issue: "159", cwd: "/p-159", pr: 7, head: HEAD, headReadMs: HEAD_WAIT_MS - 60_000 }]); // prettier-ignore
   const slow = headChain([["gh pr list --head", prRow("OPEN", OLD)], ["issuekit pr 159", ok()]], never, 150_000); // prettier-ignore
   const start = slow.t.now();
   assert.equal((await slow.run()).failed?.code, "pr-head-time-limit");

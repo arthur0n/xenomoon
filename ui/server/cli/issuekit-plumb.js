@@ -419,9 +419,9 @@ function refuseOtherHead(headRefOid, num, expect) {
  * With `expect` (--expect-head, #163) GitHub's head must be that commit, compared as
  * decideMerge reads a head (trimmed, lower case, whole sha), so the receipt is for it too.
  * @param {VerbRepos} repos @param {string | number} num @param {string} [expect]
- * @returns {{ sha: string, cited: string[], title: string, form: VerbRepos["form"] }} */
+ * @returns {{ sha: string, cited: string[], title: string, form: VerbRepos["form"], branch: string, keep: boolean }} */
 function checkPrMerge(repos, num, expect) {
-  const pr = ghNode(["pr", "view", String(num), "-R", repos.code, "--json", "title,body,baseRefName,headRefOid,comments"]); // prettier-ignore
+  const pr = ghNode(["pr", "view", String(num), "-R", repos.code, "--json", "title,body,baseRefName,headRefName,headRefOid,comments"]); // prettier-ignore
   if (expect !== undefined) refuseOtherHead(pr.headRefOid, num, expect);
   const framework = isFrameworkRepo(repos.code);
   const form = framework ? "hash" : repos.form;
@@ -433,7 +433,16 @@ function checkPrMerge(repos, num, expect) {
   const comments = Array.isArray(pr.comments) ? pr.comments.map((c) => c?.body) : null;
   const v = prMergeDecision({ issues, headSha: pr.headRefOid, comments, ways, move });
   if (!v.allow) refuseOnStops({ stops: [v.reason], flags: [] });
-  return { sha: String(v.sha), cited: nums, title: String(pr.title ?? ""), form };
+  const branch = typeof pr.headRefName === "string" ? pr.headRefName : "";
+  const keep = keepHeadBranch(branch, ways);
+  return { sha: String(v.sha), cited: nums, title: String(pr.title ?? ""), form, branch, keep };
+}
+
+/** Is `branch` a long-lived branch a merge must not delete (#189)? Yes for `main`, `develop` and
+ * the project's own main and develop names; no for every other branch. Pure.
+ * @param {string} branch @param {import("../../lib/ways-of-working.js").WaysOfWorking | null} ways */
+export function keepHeadBranch(branch, ways) {
+  return ["main", "develop", ways?.main, ways?.develop].includes(branch);
 }
 
 /** The commit message argv `gh pr merge` gets (#161): squash and merge write subject
@@ -502,7 +511,7 @@ export function cmdPrMerge(num, flags) {
     throw new Error("--method must be squash|merge|rebase");
   const expect = flags["expect-head"];
   if (expect === true) throw new Error("--expect-head needs a commit sha");
-  const { sha, cited, title, form } = checkPrMerge(repos, num, str(expect));
+  const { sha, cited, title, form, branch, keep } = checkPrMerge(repos, num, str(expect));
   const message = mergeMessageArgs({ method, title, num, issues: cited, form });
   if (flags["when-green"]) {
     const blockers = prGreenGate(repo, num);
@@ -517,10 +526,12 @@ export function cmdPrMerge(num, flags) {
   }
   // gh pr merge --help: "--match-head-commit SHA  Commit SHA that the pull request head must
   // match to allow merge" — a push after the review makes this merge fail.
-  gh(["pr", "merge", String(num), "-R", repo, `--${method}`, "--delete-branch", "--match-head-commit", sha, ...message]); // prettier-ignore
+  // A main or develop head (the develop → main pull request) is never deleted (#189).
+  const del = keep ? [] : ["--delete-branch"];
+  gh(["pr", "merge", String(num), "-R", repo, `--${method}`, ...del, "--match-head-commit", sha, ...message]); // prettier-ignore
   plumbMark("pr-merge");
   console.log(
-    `merged ✓ PR #${num} (${method}, head branch deleted). Merged ≠ done: run \`issuekit deploy-check\` before reporting this shipped.`,
+    `merged ✓ PR #${num} (${method}, head branch ${branch} ${keep ? "kept" : "deleted"}). Merged ≠ done: run \`issuekit deploy-check\` before reporting this shipped.`,
   );
   console.log(
     "next: issuekit cleanup  (lists leftovers; --apply removes the merged local branch and worktree)",

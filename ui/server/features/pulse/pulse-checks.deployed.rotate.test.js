@@ -133,3 +133,17 @@ test("the issues checked are those longest since their last check, never checked
   await deployedNotInProof("/p", r3.io);
   assert.deepEqual(r3.ran, ["8", "7", "10"]);
 });
+
+test("eligibility alternating between [A1…A20, X] and [B1…B20, X] at cap 20: X, always waiting, is checked within 2 sweeps", async () => {
+  const ids = (/** @type {number} */ base) =>
+    Array.from({ length: 20 }, (_, i) => String(base + i + 1));
+  const [A, B] = [ids(100), ids(300)];
+  /** @type {number[]} */ const xChecked = [];
+  for (let sweep = 1; sweep <= 6; sweep++) {
+    BOARD = [...(sweep % 2 ? A : B), "999"].map(flow);
+    const r = rig(20, deployed);
+    await deployedNotInProof("/p", r.io);
+    if (r.ran.includes("999")) xChecked.push(sweep);
+  }
+  assert.equal(xChecked[0], 2, "first check of X by sweep ceil(21 / 20) = 2");
+});

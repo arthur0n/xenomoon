@@ -40,7 +40,7 @@ function deploy(rules, d = {}, waited = { state: "success", url: RUN }) {
   /** @type {unknown[]} */ const seen = [];
   /** @type {NonNullable<import("./publish-parts.after.js").DeployDeps["waitForRunId"]>} */
   const waitForRunId = async (q) => (seen.push(q), /** @type {import("../cli/ci-run.js").WaitVerdict} */ (waited)); // prettier-ignore
-  const p = deployCheckPart(io(f.run), { ciLimits: {}, waitForRunId, config: () => null, ...d });
+  const p = deployCheckPart(io(f.run), { ciLimits: {}, waitForRunId, config: () => null, ownerRefusal: () => null, ...d }); // prettier-ignore
   const ctx = /** @type {import("../features/tasks/publish-chain.js").ChainCtx} */ (/** @type {unknown} */ (LIVE)); // prettier-ignore
   /** @type {() => Promise<import("./publish-parts.fixture.js").AnyResult>} */
   const run = async () => await p.run(ctx);
@@ -211,4 +211,25 @@ test("cleanup: done is the same result check; on the develop way at merged the b
   ]);
   assert.equal(await kept.p.cleanup.done(ctxOf({ ways: develop, howFar: "merged" })), true);
   assert.equal(await parts([["git rev-parse", ok(HEAD)], ["git", ok("left")]]).p.cleanup.done(ctxOf({ ways: develop, howFar: "merged-main" })), false); // prettier-ignore
+});
+
+test("deploy-check (1f): with the owner-only check refusing, nothing is dispatched or waited on: blocked deploy-owner with the shared refusal", async () => {
+  /** @type {string[]} */ const asked = [];
+  const ownerRefusal = (/** @type {string | undefined} */ dir, /** @type {string | undefined} */ what) => (asked.push(`${dir}|${what}`), `${what} writes to the remote and is refused.`); // prettier-ignore
+  const d = deploy([[CHECK, IDLE], [DISPATCH, STARTED]], { ownerRefusal, waitForRunId: never }); // prettier-ignore
+  const r = await d.run();
+  assert.equal(r.blocked, "deploy-owner");
+  assert.match(r.text ?? "", /^Starting the deploy \(the workflow dispatch of deploy\.yml\) writes to the remote and is refused\. The deploy start is the owner's/); // prettier-ignore
+  assert.deepEqual(asked, ["/p|Starting the deploy (the workflow dispatch of deploy.yml)"]);
+  assert.deepEqual(d.f.calls, ["issuekit deploy-check 159 @/p"], "no gh api dispatches call");
+  assert.deepEqual(d.seen, []);
+  const allowed = deploy([[CHECK, [IDLE, DEPLOYED]], [DISPATCH, STARTED]], { ownerRefusal: () => null }); // prettier-ignore
+  assert.deepEqual(await allowed.run(), { ok: true });
+  assert.equal(allowed.f.calls[1], `${DISPATCH} @/p`);
+  const running = deploy([[CHECK, [RUNNING, DEPLOYED]]], { ownerRefusal: () => { throw new Error("not asked"); } }); // prettier-ignore
+  assert.deepEqual(
+    await running.run(),
+    { ok: true },
+    "a run already going is waited on with no owner check",
+  );
 });

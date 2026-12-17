@@ -8,6 +8,7 @@ import { waitForRunId as realWaitForRunId } from "../cli/ci-run.js";
 import { ghError, tipDeployCheck } from "./publish-parts.after.tip.js";
 import { projectConfig } from "../cli/issuekit-lib.js";
 import { readIssueDeployLine } from "../cli/issuekit-plumb.deploy.js";
+import { ownerPushRefusal } from "../cli/issuekit-remote.js";
 import { clip, issueNum, parseJson, part, refusalText, refused } from "./publish-parts.io.js";
 import { lanes } from "./publish-parts.pr.js";
 
@@ -17,11 +18,13 @@ import { lanes } from "./publish-parts.pr.js";
 /** @typedef {import("../features/tasks/publish-chain.js").ChainPart} ChainPart */
 /** @typedef {import("../features/tasks/publish-chain.js").PartResult} PartResult */
 /** @typedef {import("../cli/issuekit-plumb.deploy.js").IssueDeployRead} IssueDeployRead */
-/** `waitForRunId`, `waitForRun` (the tip check with no recorded way, publish-parts.after.tip.js) and `config` (the project's `.issuekit.json` in the main checkout, for
- * `deployInputs`) default to the real ones; tests pass fakes.
+/** `waitForRunId`, `waitForRun` (the tip check with no recorded way, publish-parts.after.tip.js), `config` (the project's `.issuekit.json` in the main checkout, for
+ * `deployInputs`) and `ownerRefusal` (the one owner-only remote-write check, issuekit-remote.js
+ * ownerPushRefusal) default to the real ones; tests pass fakes.
  * @typedef {{ ciLimits: import("../cli/ci-run.js").WaitLimits,
  *   waitForRunId?: typeof realWaitForRunId, waitForRun?: typeof import("../cli/ci-run.js").waitForRun,
- *   config?: (dir: string) => import("../cli/issuekit-lib.js").IssuekitConfig | null }} DeployDeps */
+ *   config?: (dir: string) => import("../cli/issuekit-lib.js").IssuekitConfig | null,
+ *   ownerRefusal?: typeof ownerPushRefusal }} DeployDeps */
 
 /** The REST API version whose workflow dispatch answers 200 with the run it started
  * (`workflow_run_id`, `run_url`, `html_url`); older versions answer 204 with no body.
@@ -52,8 +55,23 @@ function verdictResult(ctx, r, v) {
   return { blocked: "deploy-other-commit", text: `${text}. It is not the commit #${issueNum(ctx)} landed with (${v.landing7}).` }; // prettier-ignore
 }
 
+/** The owner-only gate on the dispatch (a remote write, remote-write.js): with `github.noAgentPush`
+ * the deploy start is the owner's, blocked `deploy-owner` with the shared refusal; a settings file
+ * that cannot be read is blocked `deploy-check-refused`. Null: the dispatch may start.
+ * @param {DeployDeps} d @param {PublishCtx} ctx @param {string} workflow @returns {PartResult | null} */
+function ownerGate(d, ctx, workflow) {
+  const what = `Starting the deploy (the workflow dispatch of ${workflow})`;
+  try {
+    const refusal = (d.ownerRefusal ?? ownerPushRefusal)(ctx.mainDir, what);
+    return refusal ? { blocked: "deploy-owner", text: `${refusal} The deploy start is the owner's: the owner starts ${workflow} on ${lanes(ctx).main}.` } : null; // prettier-ignore
+  } catch (e) {
+    return { blocked: "deploy-check-refused", text: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 /** Starts the deploy workflow on the main branch (`deployInputs` of `.issuekit.json` as its
- * inputs) and returns the id of the run GitHub started. A refusal (403/404/422) is blocked
+ * inputs) and returns the id of the run GitHub started; first the owner-only gate (ownerGate),
+ * which starts nothing when it refuses. A refusal (403/404/422) is blocked
  * `deploy-dispatch-refused`; an answer without a run id `deploy-dispatch-no-run` (a run is never
  * guessed by its time).
  * @param {Io} x @param {DeployDeps} d @param {PublishCtx} ctx @param {string} repo
@@ -66,6 +84,8 @@ async function dispatch(x, d, ctx, repo, workflow) {
   } catch (e) {
     return { blocked: "deploy-check-refused", text: `the .issuekit.json of ${ctx.mainDir} cannot be read: ${e instanceof Error ? e.message : String(e)}` }; // prettier-ignore
   }
+  const owner = ownerGate(d, ctx, workflow);
+  if (owner) return owner;
   const fields = Object.entries(inputs).flatMap(([k, v]) => ["-f", `inputs[${k}]=${v}`]);
   const api = `repos/${repo}/actions/workflows/${workflow}/dispatches`;
   const r = await x.run("gh", ["api", "-X", "POST", api, "-H", `X-GitHub-Api-Version: ${DISPATCH_API_VERSION}`, "-f", `ref=${lanes(ctx).main}`, ...fields], { cwd: ctx.mainDir }); // prettier-ignore

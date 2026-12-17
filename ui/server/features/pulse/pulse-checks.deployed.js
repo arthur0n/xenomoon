@@ -67,9 +67,11 @@ async function issueItem(io, n, cwd) {
 }
 
 /** Per project (PROJECT_DIR and the code folder): the sweep count, the sweep each waiting issue
- * was last checked in (by issue number), and each waiting issue's last known item (null:
- * waiting). An issue that is no longer waiting leaves both maps at the next sweep.
- * @typedef {{ sweep: number, checked: Map<string, number>, known: Map<string, PulseItem | null> }} DeployedMemory */
+ * was first seen waiting in and last checked in (by issue number), and each waiting issue's last
+ * known item (null: waiting). An issue that is no longer waiting leaves every map at the next
+ * sweep (the memory holds the waiting issues only); when it comes back it is new again.
+ * @typedef {{ sweep: number, seen: Map<string, number>, checked: Map<string, number>,
+ *   known: Map<string, PulseItem | null> }} DeployedMemory */
 /** @type {Map<string, DeployedMemory>} */
 const memory = new Map();
 
@@ -78,10 +80,27 @@ export function resetDeployedRotation() {
   memory.clear();
 }
 
+/** The order of the sweep's checks: never checked first, by the sweep first seen waiting; then
+ * by the sweep last checked (a stable sort keeps board order on ties). @param {DeployedMemory} mem */
+function byOwed(mem) {
+  /** @param {string} n @returns {[number, number]} */
+  const owed = (n) => {
+    const c = mem.checked.get(n);
+    return c === undefined ? [0, mem.seen.get(n) ?? mem.sweep] : [1, c];
+  };
+  return (/** @type {string} */ a, /** @type {string} */ b) => {
+    const [x, y] = [owed(a), owed(b)];
+    return x[0] - y[0] || x[1] - y[1];
+  };
+}
+
 /** The check. Nothing (and no process) when the project does not deploy through CI or its way
- * of working is not recorded. At most `io.cap` deploy-checks run per sweep, on the waiting issues
- * longest since their last check (never checked first, then board order), so every waiting issue
- * is checked within a bounded number of sweeps however the list changes; an issue not checked
+ * of working is not recorded. At most `io.cap` deploy-checks run per sweep: the never checked
+ * first, longest waiting first (the sweep first seen waiting), then the rest longest since their
+ * last check; ties in board order. A new or returning issue is first seen now, so it never
+ * overtakes one still awaiting its first check: an issue first seen waiting in sweep s gets its
+ * first check by sweep s - 1 + ceil(E / cap), E the waiting issues in sweep s, however the list
+ * changes around it (#201, the alternating-list starvation); an issue not checked
  * this sweep gives its last known item, so the list stays complete and nothing is pruned for the
  * cap alone.
  * @param {string} cwd @param {DeployedIo} io @returns {Promise<PulseItem[]>} */
@@ -96,14 +115,14 @@ export async function deployedNotInProof(cwd, io) {
   if (ways?.goLive !== "ci") return [];
   const issues = waitingIssues(io, ways) ?? [];
   const key = `${PROJECT_DIR}\0${cwd}`;
-  /** @type {DeployedMemory} */ const fresh = { sweep: 0, checked: new Map(), known: new Map() };
+  /** @type {DeployedMemory} */ const fresh = { sweep: 0, seen: new Map(), checked: new Map(), known: new Map() }; // prettier-ignore
   const mem = memory.get(key) ?? fresh;
   memory.set(key, mem);
   mem.sweep += 1;
-  for (const m of [mem.known, mem.checked])
+  for (const m of [mem.known, mem.checked, mem.seen])
     for (const n of [...m.keys()]) if (!issues.includes(n)) m.delete(n);
-  const last = (/** @type {string} */ n) => mem.checked.get(n) ?? 0;
-  const asked = [...new Set(issues)].sort((a, b) => last(a) - last(b)).slice(0, io.cap);
+  for (const n of issues) if (!mem.seen.has(n)) mem.seen.set(n, mem.sweep);
+  const asked = [...new Set(issues)].sort(byOwed(mem)).slice(0, io.cap);
   for (const n of asked) {
     mem.checked.set(n, mem.sweep);
     const item = await issueItem(io, n, cwd);

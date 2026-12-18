@@ -33,12 +33,22 @@ TOTAL: 0 findings (0 P0, 0 P1, 0 P2, 0 P3)
 
 /** @param {unknown} r @param {RegExp} expected */
 function assertRefusal(r, expected) {
+  assert.equal("warning" in /** @type {object} */ (r), false);
   assert.ok(r && typeof r === "object");
   assert.equal(typeof (/** @type {{error?: unknown}} */ (r).error), "string");
   assert.equal("findings" in r, false);
   assert.match(String(/** @type {{error: string}} */ (r).error), /expected/);
   assert.match(String(/** @type {{error: string}} */ (r).error), /found/);
   assert.match(String(/** @type {{error: string}} */ (r).error), expected);
+}
+
+/** Read with a warning (#214: the blocks are the count): `n` findings and the warning matching.
+ * @param {unknown} r @param {number} n @param {RegExp} expected */
+function assertWarned(r, n, expected) {
+  const o = /** @type {{ findings?: unknown[], warning?: string, error?: string }} */ (r);
+  assert.ok(o.findings, o.error);
+  assert.equal(o.findings.length, n);
+  assert.match(o.warning ?? "", expected);
 }
 
 test("a valid text returns F1, F2 in order with severity, title and the whole block as text", () => {
@@ -105,10 +115,9 @@ test("zero findings is told apart from every refusal: only refusals lack a findi
     "Looks fine.",
     `${ZERO}\n${ZERO}`,
     "TOTAL: lots",
-    `${BLOCK_P0}\n\nTOTAL: 2 findings (1 P0, 0 P1, 1 P2, 0 P3)`,
-    `${BLOCK_P0}\n\nTOTAL: 1 finding (0 P0, 1 P1, 0 P2, 0 P3)`,
+    "Looks fine.\n\nTOTAL: 1 finding (1 P0, 0 P1, 0 P2, 0 P3)",
     "## Not a severity\n- what: x\n\nTOTAL: 1 finding (1 P0, 0 P1, 0 P2, 0 P3)",
-    `${BLOCK_P0}\n\nTOTAL: 0 findings (0 P0, 0 P1, 0 P2, 0 P3)`,
+    "### [P0] Not a block\n- what: x\n\nTOTAL: 1 finding (1 P0, 0 P1, 0 P2, 0 P3)",
   ];
   for (const text of refusals) {
     const r = parseDesignFindings(text);
@@ -134,24 +143,31 @@ test("two TOTAL lines are refused", () => {
   assertRefusal(parseDesignFindings(`${ZERO}\n${ZERO}`), /exactly one.*found 2/);
 });
 
-test("a malformed TOTAL line is refused and quoted back", () => {
-  assertRefusal(
+test("a malformed TOTAL line is quoted back: a warning after blocks, a refusal with none", () => {
+  assertWarned(
     parseDesignFindings(`${BLOCK_P0}\n\nTOTAL: 1 findings (1 P0, 0 P1, 0 P2)`),
-    /found "TOTAL: 1 findings \(1 P0, 0 P1, 0 P2\)"/,
+    1,
+    /"TOTAL: 1 findings \(1 P0, 0 P1, 0 P2\)"/,
+  );
+  assertRefusal(
+    parseDesignFindings("Fine.\n\nTOTAL: 0 findings (0 P0, 0 P1, 0 P2)"),
+    /found "TOTAL: 0 findings \(0 P0, 0 P1, 0 P2\)"/,
   );
 });
 
-test("a block count that differs from the TOTAL is refused with both numbers", () => {
-  assertRefusal(
+test("a block count that differs from the TOTAL warns with both numbers; the blocks count", () => {
+  assertWarned(
     parseDesignFindings(`${BLOCK_P0}\n\nTOTAL: 2 findings (1 P0, 0 P1, 1 P2, 0 P3)`),
-    /expected 2 finding blocks.*found 1/,
+    1,
+    /TOTAL: 2 findings.*the 1 finding blocks/,
   );
 });
 
-test("per-severity counts that differ from the TOTAL are refused with both lists", () => {
-  assertRefusal(
+test("per-severity counts that differ from the TOTAL warn with both lists", () => {
+  assertWarned(
     parseDesignFindings(`${BLOCK_P0}\n\nTOTAL: 1 finding (0 P0, 1 P1, 0 P2, 0 P3)`),
-    /expected 0 P0, 1 P1, 0 P2, 0 P3.*found 1 P0, 0 P1, 0 P2, 0 P3/,
+    1,
+    /0 P0, 1 P1, 0 P2, 0 P3.*1 P0, 0 P1, 0 P2, 0 P3/,
   );
 });
 
@@ -229,7 +245,7 @@ function assertOneP1(block, total = TOTAL_P1) {
 test("a shorter fence inside a longer one does not close it: a real block is still counted", () => {
   const nested = "````text\n```\n````";
   const text = `${nested}\n## [P0] Approval bypass\n- where: design:1\n- what: Approval is omitted.\n- why: Build begins without consent.\n- fix: Require approval.\n${nested}\nTOTAL: 0 findings (0 P0, 0 P1, 0 P2, 0 P3)`;
-  assertRefusal(parseDesignFindings(text), /expected 0 finding blocks.*found 1/);
+  assertWarned(parseDesignFindings(text), 1, /TOTAL: 0 findings.*the 1 finding blocks/);
 });
 
 test("a closing fence followed by a tab closes it: a real block after it is still counted", () => {
@@ -238,9 +254,10 @@ test("a closing fence followed by a tab closes it: a real block after it is stil
   const total = "TOTAL: 0 findings (0 P0, 0 P1, 0 P2, 0 P3)";
   // The second fence is one line: read wrongly, it closes the first and hides the block.
   assertRefusal(parseDesignFindings(`\`\`\`\ncode\n\`\`\`\t\n${p0}\n\`\`\`\n${total}`), /unclosed/);
-  assertRefusal(
+  assertWarned(
     parseDesignFindings(`\`\`\`\ncode\n\`\`\`\t \n${p0}\n\`\`\`\ncode\n\`\`\`\n${total}`),
-    /expected 0 finding blocks.*found 1/,
+    1,
+    /the 1 finding blocks/,
   );
 });
 
@@ -273,23 +290,26 @@ test("a closing fence with an info string after it does not close", () => {
 
 test("a fence indented by three spaces is a fence; by four it is not", () => {
   assertOneP1(`${BLOCK_P1}\n   \`\`\`\n## [P0] not a block\n   \`\`\``);
-  assertRefusal(
+  assertWarned(
     parseDesignFindings(`${BLOCK_P1}\n    \`\`\`\n## [P0] a block\n    \`\`\`\n\n${TOTAL_P1}\n`),
-    /expected 1 finding blocks.*found 2/,
+    2,
+    /the 2 finding blocks/,
   );
 });
 
 test("a backtick fence whose info string holds a backtick is plain text, not a fence", () => {
-  assertRefusal(
+  assertWarned(
     parseDesignFindings(`${BLOCK_P1}\n\`\`\`a\`b\n## [P0] a block\n\n${TOTAL_P1}\n`),
-    /expected 1 finding blocks.*found 2/,
+    2,
+    /the 2 finding blocks/,
   );
 });
 
-test("a TOTAL of 0 while blocks exist is refused", () => {
-  assertRefusal(
+test("a TOTAL of 0 while blocks exist warns; the block is kept", () => {
+  assertWarned(
     parseDesignFindings(`${BLOCK_P0}\n\nTOTAL: 0 findings (0 P0, 0 P1, 0 P2, 0 P3)`),
-    /expected 0 finding blocks.*found 1/,
+    1,
+    /TOTAL: 0 findings.*the 1 finding blocks/,
   );
 });
 
@@ -301,14 +321,20 @@ test("readFindingsTotal: a right text gives the line, the total and the per-seve
   });
 });
 
-test("readFindingsTotal: a count that contradicts the blocks is an error", () => {
+test("readFindingsTotal: a count that contradicts the blocks warns; the blocks give the counts", () => {
   const text = `## [P1] A finding\n- what: x\n\nTOTAL: 0 findings (0 P0, 0 P1, 0 P2, 0 P3)\n`;
-  assertRefusal(readFindingsTotal(text), /finding blocks/);
+  const r = readFindingsTotal(text);
+  assert.ok("total" in r);
+  assert.deepEqual([r.line, r.total, r.counts], ["TOTAL: 1 findings (0 P0, 1 P1, 0 P2, 0 P3)", 1, { P0: 0, P1: 1, P2: 0, P3: 0 }]); // prettier-ignore
+  assert.match(r.warning ?? "", /finding blocks/);
 });
 
-test("readFindingsTotal: a total that matches but a severity that does not is an error", () => {
+test("readFindingsTotal: a total that matches but a severity that does not warns", () => {
   const text = `## [P1] A finding\n- what: x\n\nTOTAL: 1 findings (1 P0, 0 P1, 0 P2, 0 P3)\n`;
-  assertRefusal(readFindingsTotal(text), /P1/);
+  const r = readFindingsTotal(text);
+  assert.ok("total" in r);
+  assert.deepEqual(r.counts, { P0: 0, P1: 1, P2: 0, P3: 0 });
+  assert.match(r.warning ?? "", /1 P0, 0 P1/);
 });
 
 test("readFindingsTotal: a missing TOTAL line is an error", () => {

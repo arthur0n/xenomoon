@@ -375,36 +375,81 @@ const keptIds = (attack) =>
 /** Who may drop which kind of finding. */
 const DROP_SIDE = /** @type {const} */ ({ "product-owner": "business", "senior-analyst": "tech" });
 
+/** A title as the drop compares it (#214): no case, no spaces. @param {unknown} t */
+const titleKey = (t) => (typeof t === "string" ? t.toLowerCase().replace(/\s+/g, "") : "");
+
+/**
+ * Why the title a drop repeats is not the finding's, or null (#214): compared without case and
+ * spaces; the refusal names the finding's real title and the finding that owns the given one.
+ * @param {DesignAttack} attack @param {DesignFinding} f @param {unknown} given @returns {string | null}
+ */
+function titleError(attack, f, given) {
+  const key = titleKey(given);
+  if (!key)
+    return `drop refused: no title given for ${f.id}. Repeat the finding's title (findingTitle), so the drop is the one you mean.`;
+  if (key === titleKey(f.title)) return null;
+  const owner = attack.findings.find((x) => titleKey(x.title) === key);
+  const whose = owner
+    ? `"${String(given).trim()}" is the title of ${owner.id}`
+    : `no finding has the title "${String(given).trim()}"`;
+  return `drop refused: the title given for ${f.id} is not its title. The title of ${f.id} is "${f.title ?? ""}"; ${whose}. Check the id, then drop again.`;
+}
+
+/**
+ * Why `by` may not drop or undrop `f`, or null: the product-owner takes business findings, the
+ * senior-analyst tech ones. @param {DesignFinding} f @param {string} by @param {"drop" | "undrop"} op
+ * @returns {string | null}
+ */
+function sideError(f, by, op) {
+  const kind = findingKind(f);
+  const side = DROP_SIDE[/** @type {keyof typeof DROP_SIDE} */ (by)];
+  if (side === kind) return null;
+  return `${op} refused: ${f.id} is a ${kind} finding and the ${by} ${op}s only ${side} ones. Leave it to the ${kind === "business" ? "product-owner" : "senior-analyst"}.`;
+}
+
+/**
+ * The finding a drop or undrop names, after its caller is checked, else why not.
+ * @param {DesignAttack} attack @param {{ id?: unknown, by?: unknown }} d @param {"drop" | "undrop"} op
+ * @returns {{ f: DesignFinding, by: string } | { error: string }}
+ */
+function dropTarget(attack, { id, by }, op) {
+  if (typeof by !== "string" || !Object.hasOwn(DROP_SIDE, by))
+    return {
+      error: `${op} refused: "${String(by)}" may not ${op} a finding. Only the product-owner (business findings) or the senior-analyst (tech findings) ${op}s one.`,
+    };
+  const f = attack.findings.find((x) => x.id === id);
+  if (!f)
+    return {
+      error: `${op} refused: ${String(id)} is not a finding of the attack. Use one of the finding ids: ${idList(attack.findings.map((x) => x.id)) || "none"}.`,
+    };
+  return { f, by };
+}
+
 /**
  * Why a drop does not fit the attack, or null. `by` is checked first, the rest in the order
  * of the refusals the dispatch lists.
- * @param {DesignAttack} attack @param {{ id?: unknown, why?: unknown, by?: unknown }} drop
+ * @param {DesignAttack} attack @param {{ id?: unknown, why?: unknown, by?: unknown, findingTitle?: unknown }} drop
  * @returns {string | null}
  */
 function dropError(attack, drop) {
-  const { id, why, by } = drop;
-  if (typeof by !== "string" || !Object.hasOwn(DROP_SIDE, by))
-    return `drop refused: "${String(by)}" may not drop a finding. Only the product-owner (business findings) or the senior-analyst (tech findings) drops one.`;
-  const f = attack.findings.find((x) => x.id === id);
-  if (!f)
-    return `drop refused: ${String(id)} is not a finding of the attack. Use one of the finding ids: ${idList(attack.findings.map((x) => x.id)) || "none"}.`;
-  if (!clean(why))
+  const target = dropTarget(attack, drop, "drop");
+  if ("error" in target) return target.error;
+  const { f, by } = target;
+  if (!clean(drop.why))
     return `drop refused: no reason given for ${f.id}. Write in one sentence why the finding is dropped.`;
   if (Object.hasOwn(attack.drops ?? {}, f.id))
     return `drop refused: ${f.id} is already dropped. A finding is dropped once.`;
   if (Object.hasOwn(attack.answers ?? {}, f.id))
     return `drop refused: the owner already answered ${f.id}. An answered finding stays; only an unanswered one is dropped.`;
-  const kind = findingKind(f);
-  if (DROP_SIDE[/** @type {keyof typeof DROP_SIDE} */ (by)] !== kind)
-    return `drop refused: ${f.id} is a ${kind} finding and the ${by} drops only ${DROP_SIDE[/** @type {keyof typeof DROP_SIDE} */ (by)]} ones. Leave it to the ${kind === "business" ? "product-owner" : "senior-analyst"}.`;
-  return null;
+  return sideError(f, by, "drop") ?? titleError(attack, f, drop.findingTitle);
 }
 
 /**
  * Drops one finding of the saved attack before the owner answers, at Design only: the
  * product-owner drops a business finding, the senior-analyst a tech one (a finding with no kind
- * is tech), with one sentence why. A dropped finding is not shown to the owner for an answer.
- * @param {FlowState} flow @param {{ id: string, why: string, by: "product-owner" | "senior-analyst" }} drop
+ * is tech), with one sentence why, repeating the finding's title (#214). A dropped finding is not
+ * shown to the owner for an answer.
+ * @param {FlowState} flow @param {{ id: string, why: string, by: "product-owner" | "senior-analyst", findingTitle: string }} drop
  * @param {string} now @returns {DesignResult}
  */
 export function dropFinding(flow, drop, now) {
@@ -421,6 +466,53 @@ export function dropFinding(flow, drop, now) {
   const entry = { by: drop.by, why: clean(drop.why), at: now };
   const drops = { ...flow.attack.drops, [drop.id]: entry };
   return { state: { ...flow, attack: { ...flow.attack, drops } } };
+}
+
+/**
+ * Why the owner's answer closes undrop, or null (#214): an answer on any finding (a NON-EMPTY
+ * answers map: saveAttack starts it as {}) or his OK of the "0 kept" screen.
+ * @param {DesignAttack} a @param {string} issue @returns {string | null}
+ */
+function answeredError(a, issue) {
+  if (Object.keys(a.answers ?? {}).length > 0)
+    return `undrop refused: the owner already answered the findings of #${issue}. A drop is undone only before his answer.`;
+  if (a.noneKeptOkAt)
+    return `undrop refused: the owner already OK'd the "0 kept" screen of #${issue}. A drop is undone only before his answer.`;
+  return null;
+}
+
+/**
+ * Brings a dropped finding back as kept (#214), at Design only and only until the owner answers:
+ * refused once any finding has his answer or he OK'd the "0 kept" screen. Who may undrop is who may
+ * drop it; one sentence why. The last undrop removes `drops`, the shape of an attack with none.
+ * @param {FlowState} flow @param {{ id: string, why: string, by: "product-owner" | "senior-analyst" }} undrop
+ * @returns {DesignResult}
+ */
+export function undropFinding(flow, undrop) {
+  const a = flow.attack;
+  if (flow.at !== "design" || !a)
+    return {
+      error: a
+        ? `undrop refused: #${flow.issue} is at "${flow.at}", not "design". Findings are undropped only at the Design step.`
+        : `undrop refused: #${flow.issue} has no saved attack. Run the Codex design attack first.`,
+    };
+  const target = dropTarget(a, undrop ?? {}, "undrop");
+  if ("error" in target) return target;
+  const { f, by } = target;
+  if (!Object.hasOwn(a.drops ?? {}, f.id))
+    return {
+      error: `undrop refused: ${f.id} is not dropped. Only a dropped finding is undropped.`,
+    };
+  if (!clean(undrop.why))
+    return {
+      error: `undrop refused: no reason given for ${f.id}. Write in one sentence why the finding is kept again.`,
+    };
+  const error = answeredError(a, flow.issue) ?? sideError(f, by, "undrop");
+  if (error) return { error };
+  const { [f.id]: _gone, ...drops } = a.drops ?? {};
+  const { drops: _old, ...rest } = a;
+  const attack = Object.keys(drops).length ? { ...rest, drops } : rest;
+  return { state: { ...flow, attack } };
 }
 
 /**

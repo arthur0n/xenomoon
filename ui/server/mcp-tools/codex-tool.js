@@ -154,12 +154,14 @@ function skeleton(prose, maxLines) {
 }
 
 /** The rubric mandates a `TOTAL: n findings (…)` trailer, so a skeletonized audit can still
- * state its own count as the receipt's headline. Read by the one strict TOTAL reader: a missing
- * or wrong line (bad shape, or counts that disagree with the finding blocks) says so instead.
+ * state its own count as the receipt's headline. Read by the one TOTAL reader: the finding blocks
+ * are the count, and a TOTAL line that disagrees with them is named as a warning (#214); a missing
+ * line, or a wrong one with no block, says so instead.
  * @param {string} prose @returns {string} */
 function auditHeadline(prose) {
   const total = readFindingsTotal(prose);
-  return "error" in total ? `TOTAL line missing or wrong: ${total.error}` : total.line;
+  if ("error" in total) return `TOTAL line missing or wrong: ${total.error}`;
+  return total.warning ? `${total.line} (warning: ${total.warning})` : total.line;
 }
 
 /** Thread/turn/job ids plus the resume hint — emitted only for ids the payload actually carried;

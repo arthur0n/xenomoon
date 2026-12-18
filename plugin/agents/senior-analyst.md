@@ -80,7 +80,9 @@ detail — this rule stands whether or not you load it.
    rewrite and show Stop 1 again.
    **Dispatched with finding ids** (the tech findings of the attack, with the full Codex text):
    read each one against the Design and the code, then keep or drop it. A kept finding needs no
-   call. Drop with `mcp__ui__design`, `op: "drop"`, `issue: <N>`, `id`, `why` (one sentence). You drop
+   call. Drop with `mcp__ui__design`, `op: "drop"`, `issue: <N>`, `id`, `findingTitle` (the
+   finding's title, repeated), `why` (one sentence); a title that is not that finding's is refused.
+   A wrong drop is undone with `op: "undrop"`, `issue`, `id`, `why`, until the owner answers. You drop
    tech findings only; the tool takes who you are from the call. Return the ids kept and the ids
    dropped. In the Plan, Publish and Review lanes you do not use `mcp__ui__form` or `mcp__ui__design`.
 5. **The skill is the method.** `solution-method` holds the verdict shapes, the proof, the path to

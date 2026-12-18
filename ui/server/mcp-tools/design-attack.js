@@ -138,7 +138,7 @@ function dispatchLines(findings) {
     ...sides.map(
       (s) =>
         `- ${s.kind} findings ${s.ids.join(", ")} → the ${s.agent}: keep or drop each of them ` +
-        'with mcp__ui__design, op "drop" (a reason for each drop).',
+        'with mcp__ui__design, op "drop" (a reason and the finding\'s title, findingTitle, for each drop; op "undrop" brings one back).',
     ),
     'Then show the owner the findings not dropped with mcp__ui__design, op "findings".',
   ];
@@ -173,7 +173,8 @@ export function saveDesignAttack(issue, prose, file, now, pin) {
       `design attack NOT saved for #${issue}: ${res.error} Full text: ${file}. ` +
       "Nothing was saved on the issue."
     );
-  const saved = `saved for #${issue}: ${findings.length} findings (${tally(findings)}).`;
+  const warned = parsed.warning ? ` Warning: ${parsed.warning}.` : "";
+  const saved = `saved for #${issue}: ${findings.length} findings (${tally(findings)}).${warned}`;
   if (findings.length === 0)
     return `${saved} Show them to the owner with mcp__ui__design, op "findings".`;
   return [saved, ...dispatchLines(findings)].join("\n");

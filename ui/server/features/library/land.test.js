@@ -243,15 +243,17 @@ test("a land that would fail on one record changes nothing: a landed record stay
   assert.deepEqual(files(), before);
 });
 
-test("a file carrying the issue's mark that its land did not write is refused, never removed", () => {
-  const { deps, dir, files } = rig([A, B]);
+test("a file carrying the issue's mark that is not on its land list is an earlier flow's: listed so, never removed", () => {
+  const { s, deps, dir, files } = rig([A, B]);
   landClient("7", deps);
   const copy = path.join(dir, "7-copied.md");
-  writeFileSync(copy, readFileSync(path.join(dir, "7-records-are-one-file-each.md")));
-  const r = landClient("7", deps);
-  assert.ok("refused" in r, JSON.stringify(r));
-  assert.match(r.refused, /7-copied\.md carries the mark of issue 7 but was not written by its land/); // prettier-ignore
-  assert.ok(files()["7-copied.md"]);
+  const bytes = readFileSync(path.join(dir, "7-records-are-one-file-each.md"), "utf8");
+  writeFileSync(copy, bytes);
+  assert.ok("text" in landClient("7", deps));
+  assert.deepEqual(s.landed?.at(-1), { id: "decisions/7-copied", sha256: null, earlier: true });
+  s.keep = [];
+  assert.ok("text" in landClient("7", deps));
+  assert.deepEqual(files(), { "7-copied.md": bytes });
 });
 
 /** A flow writer that runs the land, then fails to save the board, as a full disk would.

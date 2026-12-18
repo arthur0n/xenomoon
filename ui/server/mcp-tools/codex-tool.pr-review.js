@@ -202,6 +202,9 @@ export function prReviewReceipt(pin, code, prose, gh) {
     return unjudged(
       `${none}: the TOTAL line is missing or wrong (${total.error}). Re-run the pr-review.`,
     );
+  // #214: the blocks are the count; a TOTAL line that disagrees is named, never a refusal.
+  const warning = kept ? kept.warning : total.warning;
+  const warned = warning ? ` Warning: ${warning}.` : "";
   const { P0: p0, P1: p1, P2: p2, P3: p3 } = total.counts;
   const counts = { p0, p1, p2, p3 };
   const verdict = /** @type {"pass" | "fix"} */ (p0 + p1 > 0 ? "fix" : "pass");
@@ -215,11 +218,11 @@ export function prReviewReceipt(pin, code, prose, gh) {
     return {
       posted: false,
       ...judged,
-      text: `${none}: gh pr comment exited ${r.code} (${r.stderr.trim().slice(0, 300)}).`,
+      text: `${none}: gh pr comment exited ${r.code} (${r.stderr.trim().slice(0, 300)}).${warned}`,
     };
   const said = `Receipt posted on PR #${pin.pr} for head ${pin.head}: verdict ${verdict}`;
   const text = verdict === "pass" ? `${said}.` : `${said} (P0 ${p0} · P1 ${p1}).`;
-  return { posted: true, ...judged, text };
+  return { posted: true, ...judged, text: `${text}${warned}` };
 }
 
 /** The codex tool's own step after the receipt: a posted fix verdict sends the issue back to Fix;

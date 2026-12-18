@@ -69,8 +69,15 @@ export function realAsFarAsExists(p, realpath = realpathSync.native) {
 }
 
 /** The state files' names, lowercase: the ones a protected `.xenomoon` folder holds (pause.json:
- * the owner's pause, #159, written only by the tasks tool's ops "pause" / "continue"). */
-const STATE_NAMES = /** @type {const} */ (["tasks.json", "settings.json", "pause.json"]);
+ * the owner's pause, #159, written only by the tasks tool's ops "pause" / "continue";
+ * spawn-marks.json: each spawn's foreground/background mark, #214, written only by
+ * ui/server/core/session-stream-tracker.js). */
+export const STATE_NAMES = /** @type {const} */ ([
+  "tasks.json",
+  "settings.json",
+  "pause.json",
+  "spawn-marks.json",
+]);
 /** @typedef {typeof STATE_NAMES[number]} StateName */
 
 /** The state file under one of `roots` whose `.xenomoon` folder lies at or below it.
@@ -97,7 +104,7 @@ function stateFileLinkedTo(target, roots) {
 }
 
 /**
- * Which framework-owned state file `filePath` names, or null: `tasks.json`, `settings.json` or `pause.json` of
+ * Which framework-owned state file `filePath` names, or null: a STATE_NAMES file (`tasks.json`, `settings.json`, `pause.json`, `spawn-marks.json`) of
  * a `.xenomoon` folder anywhere in the project tree (`<projectDir>` or any descendant, e.g. a
  * workspace child's `app/.xenomoon/tasks.json`) or in `boardDir`'s tree (the owner board's folder,
  * `ownerBoardDir(projectDir)` in ui/lib/workspace.js: the workspace root for a child-bound
@@ -127,8 +134,10 @@ export function protectedStateDeny(name) {
       ? "Change tasks through the board tools (mcp__ui__tasks), and ask the owner through mcp__ui__ask."
       : name === "pause.json"
         ? 'The pause is set and ended only by the owner\'s word, through the tasks tool\'s ops "pause" and "continue".'
-        : "The way of working (`waysOfWorking`) is recorded by the owner's answers to the setup " +
-          "questions; every other setting changes through the onboarding / approval-policy flow.";
+        : name === "spawn-marks.json"
+          ? "The server records each agent spawn's foreground or background mark there itself; no tool changes it."
+          : "The way of working (`waysOfWorking`) is recorded by the owner's answers to the setup " +
+            "questions; every other setting changes through the onboarding / approval-policy flow.";
   return (
     `Direct edits of .xenomoon/${name} are refused for every agent: only the framework's own ` +
     `tools write it. ${instead}`

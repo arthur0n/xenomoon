@@ -13,8 +13,13 @@ const TOTAL_LINE = /^TOTAL:/;
 const TOTAL_SHAPE =
   /^TOTAL:\s*(\d+)\s+findings?\s*\(\s*(\d+)\s*P0\s*,\s*(\d+)\s*P1\s*,\s*(\d+)\s*P2\s*,\s*(\d+)\s*P3\s*\)\s*$/;
 const TOTAL_FORMAT = "`TOTAL: <n> findings (<a> P0, <b> P1, <c> P2, <d> P3)`";
-const HEADING = /^##\s/;
+// A block heading: `##` after at most three spaces (#214: Codex sometimes indents it by one).
+const HEADING = /^ {0,3}##\s/;
 const SEVERITY_HEADING = /^##\s*\[(P[0-3])\]\s*(.*)$/;
+// Any heading-like line that names a severity: when it is no block heading, a finding would be
+// skipped, so it is an error, never a silent miss (#214).
+// Emphasis marks before the severity (`### **[P1]`) count too.
+const FINDING_LIKE = /^\s*#+[\s*_`]*\[P\d\]/i;
 // The kind mark R1 asks for right after the severity (codex-prompts.js): `[business]` or `[tech]`,
 // any case, whitespace allowed before it. Any other bracket text stays in the title.
 const KIND_MARK = /^\[(business|tech)\]\s*/i;
@@ -72,9 +77,10 @@ function fencedLines(lines) {
   return { fenced };
 }
 
-/** The one TOTAL trailer, outside any fence and the last non-blank line: where it sits and what
- * it declares. @param {string[]} lines @param {boolean[]} fenced
- * @returns {{ at: number, total: number, counts: Record<Severity, number> } | { error: string }} */
+/** The one TOTAL trailer, outside any fence and the last non-blank line: where it sits, its text,
+ * and what it declares (null when its shape is wrong). @param {string[]} lines
+ * @param {boolean[]} fenced
+ * @returns {{ at: number, line: string, declared: { total: number, counts: Record<Severity, number> } | null } | { error: string }} */
 function readTotal(lines, fenced) {
   const at = lines.flatMap((l, i) => (!fenced[i] && TOTAL_LINE.test(l.trim()) ? [i] : []));
   if (at.length !== 1) {
@@ -85,15 +91,23 @@ function readTotal(lines, fenced) {
     return { error: "expected the TOTAL line to be the last line; found text after it" };
   const line = (lines[index] ?? "").trim();
   const m = TOTAL_SHAPE.exec(line);
-  if (!m) return { error: `expected the TOTAL line as ${TOTAL_FORMAT}; found "${line}"` };
+  if (!m) return { at: index, line, declared: null };
   const counts = { P0: Number(m[2]), P1: Number(m[3]), P2: Number(m[4]), P3: Number(m[5]) };
-  return { at: index, total: Number(m[1]), counts };
+  return { at: index, line, declared: { total: Number(m[1]), counts } };
 }
 
 /** Each `## ` heading up to the next heading (or the end of `body`) is one block; text before the
- * first heading is preamble. A heading inside a fence is text. @param {string[]} body
+ * first heading is preamble. A heading inside a fence is text. A finding-like heading outside a
+ * fence that is no block heading is an error. @param {string[]} body
  * @param {boolean[]} fenced @returns {{ findings: DesignFinding[] } | { error: string }} */
 function readBlocks(body, fenced) {
+  const odd = body.findIndex((l, i) => !fenced[i] && FINDING_LIKE.test(l) && !HEADING.test(l));
+  if (odd >= 0)
+    return {
+      error:
+        "expected every finding to start with `## [P0..P3] <title>` (at most three spaces " +
+        `before it); found "${body[odd]}" at line ${odd + 1}`,
+    };
   const starts = body.flatMap((l, i) => (!fenced[i] && HEADING.test(l) ? [i] : []));
   /** @type {DesignFinding[]} */
   const findings = [];
@@ -122,59 +136,76 @@ function readBlocks(body, fenced) {
   return { findings };
 }
 
-/** Fences, the TOTAL trailer, the finding blocks, and the trailer's counts checked against the
- * blocks. Shared by both readers below, so the TOTAL line is read in one place only.
+/** The TOTAL line the blocks give. @param {Record<Severity, number>} c @returns {string} */
+const totalLine = (c) =>
+  `TOTAL: ${SEVERITIES.reduce((n, s) => n + c[s], 0)} findings (${countsText(c)})`;
+
+/** Fences, the TOTAL trailer and the finding blocks. The blocks are the count (#214): with blocks,
+ * a TOTAL line of a bad shape or with other counts is only a warning; with none, it must be a
+ * valid zero. Shared by both readers below, so the TOTAL line is read in one place only.
  * @param {string} prose a non-empty string
- * @returns {{ findings: DesignFinding[], line: string, total: number, counts: Record<Severity, number> } | { error: string }} */
+ * @returns {{ findings: DesignFinding[], line: string, total: number, counts: Record<Severity, number>, warning?: string } | { error: string }} */
 function readFindings(prose) {
   const lines = prose.replace(/\r\n?/g, "\n").split("\n");
   const fence = fencedLines(lines);
   if ("error" in fence) return fence;
-  const total = readTotal(lines, fence.fenced);
-  if ("error" in total) return total;
-  const blocks = readBlocks(lines.slice(0, total.at), fence.fenced);
+  const trailer = readTotal(lines, fence.fenced);
+  if ("error" in trailer) return trailer;
+  const blocks = readBlocks(lines.slice(0, trailer.at), fence.fenced);
   if ("error" in blocks) return blocks;
   const { findings } = blocks;
-  if (findings.length !== total.total) {
-    return {
-      error: `expected ${total.total} finding blocks (TOTAL line); found ${findings.length}`,
-    };
-  }
   /** @type {Record<Severity, number>} */
-  const found = { P0: 0, P1: 0, P2: 0, P3: 0 };
-  for (const f of findings) found[f.severity]++;
-  if (SEVERITIES.some((s) => found[s] !== total.counts[s])) {
-    return {
-      error: `expected ${countsText(total.counts)} (TOTAL line); found ${countsText(found)}`,
-    };
+  const counts = { P0: 0, P1: 0, P2: 0, P3: 0 };
+  for (const f of findings) counts[f.severity]++;
+  const { line, declared } = trailer;
+  const result = { findings, line, total: findings.length, counts };
+  if (findings.length === 0) {
+    if (!declared) return { error: `expected the TOTAL line as ${TOTAL_FORMAT}; found "${line}"` };
+    if (declared.total !== 0)
+      return { error: `expected ${declared.total} finding blocks (TOTAL line); found 0` };
+    if (SEVERITIES.some((s) => declared.counts[s] !== 0))
+      return { error: `expected ${countsText(declared.counts)} (TOTAL line); found no block` };
+    return result;
   }
-  const line = (lines[total.at] ?? "").trim();
-  return { findings, line, total: total.total, counts: total.counts };
+  const agrees =
+    declared?.total === findings.length &&
+    SEVERITIES.every((s) => declared.counts[s] === counts[s]);
+  if (agrees) return result;
+  const n = findings.length;
+  const warning = declared
+    ? `the TOTAL line "${line}" does not match the ${n} finding blocks (${countsText(counts)}); the blocks are the count`
+    : `the TOTAL line "${line}" is not ${TOTAL_FORMAT}; the ${n} finding blocks (${countsText(counts)}) are the count`;
+  return { ...result, line: totalLine(counts), warning };
 }
 
 /**
- * The one strict reader of Codex's TOTAL line, for the design attack and the audit alike: the
- * line's shape, and its total and per-severity counts against the `## [P0..P3]` finding blocks.
+ * The one reader of Codex's TOTAL line, for the design attack, the audit and the pull-request
+ * review alike: the total and per-severity counts of the `## [P0..P3]` finding blocks, with
+ * `warning` when the TOTAL line disagrees with them (then `line` is the one the blocks give).
  * @param {string} prose
- * @returns {{ line: string, total: number, counts: Record<Severity, number> } | { error: string }}
+ * @returns {{ line: string, total: number, counts: Record<Severity, number>, warning?: string } | { error: string }}
  */
 export function readFindingsTotal(prose) {
   if (typeof prose !== "string" || prose.trim() === "") {
     return { error: "expected Codex's review text; found an empty result" };
   }
   const r = readFindings(prose);
-  return "error" in r ? r : { line: r.line, total: r.total, counts: r.counts };
+  if ("error" in r) return r;
+  const out = { line: r.line, total: r.total, counts: r.counts };
+  return r.warning ? { ...out, warning: r.warning } : out;
 }
 
 /**
- * Read the prose Codex returned for a design attack into its findings.
+ * Read the prose Codex returned for a design attack into its findings, with `warning` when the
+ * TOTAL line disagrees with the finding blocks (the blocks are the count).
  * @param {string} prose
- * @returns {{ findings: DesignFinding[] } | { error: string }}
+ * @returns {{ findings: DesignFinding[], warning?: string } | { error: string }}
  */
 export function parseDesignFindings(prose) {
   if (typeof prose !== "string" || prose.trim() === "") {
     return { error: "expected the Codex design-attack text; found an empty result" };
   }
   const r = readFindings(prose);
-  return "error" in r ? r : { findings: r.findings };
+  if ("error" in r) return r;
+  return r.warning ? { findings: r.findings, warning: r.warning } : { findings: r.findings };
 }

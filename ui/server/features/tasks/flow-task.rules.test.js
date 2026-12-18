@@ -118,7 +118,11 @@ test("design → plan is allowed: attack with no findings, all findings left, or
 test("design → plan with every finding dropped needs the owner's OK of the 0-kept screen; with one kept it needs that answer, not the OK", () => {
   const base = attacked(approved(atDesign(), T(1)), [F1, { ...F1, id: "F2", kind: "tech" }], T(2));
   const drop = (/** @type {FlowState} */ s, /** @type {string} */ id) => {
-    const r = dropFinding(s, { id, why: "settled", by: "senior-analyst" }, T(3));
+    const r = dropFinding(
+      s,
+      { id, why: "settled", by: "senior-analyst", findingTitle: F1.title },
+      T(3),
+    );
     assert.ok(r.state, r.error);
     return r.state;
   };

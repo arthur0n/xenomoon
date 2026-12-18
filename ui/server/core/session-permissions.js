@@ -143,7 +143,7 @@ export function makeCallerQueue() {
  * orchestrator dispatches). */
 export const DESIGN_AGENT = "senior-analyst";
 
-/** The agent that drops business findings (#123): it may call the design tool's op "drop" only. */
+/** The agent that drops business findings (#123): it may call the design tool's ops "drop" and "undrop" only. */
 export const PRODUCT_AGENT = "product-owner";
 
 /** @typedef {{ agent: string, label: string, sub: boolean, background: boolean, unknown: boolean }} Caller */
@@ -187,7 +187,7 @@ function foregroundRank({ agent, sub, background, unknown }, types) {
 /** @param {string} agent */
 const who = (agent) => (agent === "main" ? "an untracked background worker" : agent);
 
-/** The Design tool's decision: the main session, every op; op `drop`, the product-owner or the
+/** The Design tool's decision: the main session, every op; ops `drop` and `undrop`, the product-owner or the
  * Design agent, foreground or background (the tool refuses a main-session drop); the product-owner,
  * no other op; the foreground Design agent, ops `design` and `findings` only (the main session
  * publishes); every other caller refused. A Design agent whose start the tracker cannot place is
@@ -200,17 +200,19 @@ function designDecision(caller, input) {
   const bare = bareAgent(caller.agent);
   // #123: the product-owner and the senior-analyst both drop findings, and the orchestrator starts
   // them together, so either may run in the background: op "drop" does not ask for the foreground.
-  if (input.op === "drop") {
+  // Op "undrop" (#214) has the same callers.
+  if (input.op === "drop" || input.op === "undrop") {
     if (bare === PRODUCT_AGENT || bare === DESIGN_AGENT) return allow;
     return deny(
-      `Op "drop" is called by the ${PRODUCT_AGENT} (business findings) or the ${DESIGN_AGENT} ` +
+      `Op "${String(input.op)}" is called by the ${PRODUCT_AGENT} (business findings) or the ${DESIGN_AGENT} ` +
         `(tech findings) only (this call: ${who(caller.agent)}). Do not call it: return your ` +
         "work to the agent that called you.",
     );
   }
   if (bare === PRODUCT_AGENT)
     return deny(
-      `The ${PRODUCT_AGENT} may only drop business findings with op "drop" of the design tool. ` +
+      `The ${PRODUCT_AGENT} may only drop business findings with op "drop" (or undo it with op ` +
+        `"undrop") of the design tool. ` +
         `Op "${String(input.op)}" belongs to the ${DESIGN_AGENT} (Stop 1, op "design") or the main ` +
         'session (the Design attack, Stop 2 with op "findings", and op "publish"): return your ' +
         "work to the agent that called you.",

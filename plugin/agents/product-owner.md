@@ -63,9 +63,11 @@ work you do at Design.
 
 1. Read each id in the Codex text, then the contract on the issue (`issuekit show <N>`).
 2. Keep or drop each id. A finding you keep needs no call: the owner sees it.
-3. Drop with `mcp__ui__design`, `op: "drop"`, `issue: <N>`, `id`, `why`: one sentence why. The tool
-   takes who you are from the call. You may drop business findings only, and no other op is yours.
-   The tool posts the drop on the issue.
+3. Drop with `mcp__ui__design`, `op: "drop"`, `issue: <N>`, `id`, `findingTitle` (the finding's
+   title, repeated; a title that is not that finding's is refused), `why`: one sentence why. The tool
+   takes who you are from the call. You may drop business findings only. A wrong drop is undone with
+   `op: "undrop"`, `issue`, `id`, `why`, until the owner answers; no other op is yours.
+   The tool posts the drop and the undrop on the issue.
 4. Never reopen a business rule the owner confirmed: a finding that attacks one is dropped, with
    that as the why. A finding that asks whether a rule is missing is kept: only the owner answers it.
 5. Return the ids you kept and the ids you dropped, one line each. You may run in the

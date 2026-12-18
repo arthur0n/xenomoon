@@ -15,8 +15,10 @@ import { parseDesignFindings } from "../integrations/codex/design-findings.js";
  * and the rejected ones that stand (`rejected`, not asked, carried forward with their rejection).
  * @typedef {{ from: string, earlier: ReviewFinding[], rejected: ReviewFinding[] }} Recheck */
 /** What a readable re-check leaves open: earlier open + new, their text and counts; `findings`
- * also carries the rejected findings that stand, with their rejection (not counted).
- * @typedef {{ findings: ReviewFinding[], text: string, counts: { p0: number, p1: number, p2: number, p3: number } }} RecheckSet */
+ * also carries the rejected findings that stand, with their rejection (not counted). `warning`:
+ * Codex's TOTAL line disagreed with its new finding blocks (#214: the blocks are the count); kept
+ * here because `text` carries a TOTAL line made from the blocks.
+ * @typedef {{ findings: ReviewFinding[], text: string, counts: { p0: number, p1: number, p2: number, p3: number }, warning?: string }} RecheckSet */
 
 const SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const DISPOSITION = /^(?:[-*]\s+)?EARLIER\s+(F\d+)\s*:\s*(closed|open)\s*\.?$/i;
@@ -112,7 +114,7 @@ export function mergeRecheck(prose, rc) {
   const parsed = parseDesignFindings(prose);
   if ("error" in parsed) return parsed;
   const lines = prose.replace(/\r\n?/g, "\n").split("\n");
-  const first = lines.findIndex((l) => /^##\s/.test(l) || /^TOTAL:/.test(l.trim()));
+  const first = lines.findIndex((l) => /^ {0,3}##\s/.test(l) || /^TOTAL:/.test(l.trim()));
   const d = dispositions(lines.slice(0, first), new Set(rc.earlier.map((f) => f.id)));
   if ("error" in d) return d;
   const missing = rc.earlier.filter((f) => !d.said.has(f.id)).map((f) => f.id);
@@ -128,5 +130,6 @@ export function mergeRecheck(prose, rc) {
   // The rejected ones that stand ride along with their rejection (same id), counted nowhere and
   // marked `carried`, so rejectionsClear and the FINDINGS answer tell them from this review's own.
   const carried = structuredClone(rc.rejected).map((f) => ({ ...f, carried: /** @type {const} */ (true) })); // prettier-ignore
-  return { findings: [...findings, ...carried], counts, text };
+  const warning = parsed.warning ? { warning: parsed.warning } : {};
+  return { findings: [...findings, ...carried], counts, text, ...warning };
 }

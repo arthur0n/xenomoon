@@ -20,7 +20,7 @@ import {
   setPublished,
 } from "../features/tasks/design-record.js";
 import { publishDesign } from "../features/tasks/design-publish.js";
-import { defaultPostDrop, dropOp } from "./design-drop.js";
+import { defaultPostDrop, dropOp, undropOp } from "./design-drop.js";
 import { DESIGN_TOOL, PROJECT_DIR } from "../core/config.js";
 import { KEEP_DESCRIPTION, KEEP_SCHEMA, defaultLandKeep } from "./design-tool.keep.js";
 
@@ -498,8 +498,12 @@ const DESCRIPTION =
   'op "publish": writes the Design and Plan comments on the issue again from the saved approved ' +
   "Design (they are written on every approval; use it when that write failed). No screen. " +
   'op "drop": called by the product-owner (drops a business finding) or the senior-analyst ' +
-  "(drops a tech finding) only, before the owner answers: send the finding id and why (one " +
-  "sentence). The drop is saved and posted as one comment on the issue. No screen.";
+  "(drops a tech finding) only, before the owner answers: send the finding id, its title " +
+  "(findingTitle, repeated from the finding; a title that is not that finding's is refused) and " +
+  "why (one sentence). The drop is saved and posted as one comment on the issue. No screen. " +
+  'op "undrop": the same callers bring a finding they dropped back as kept, until the owner ' +
+  'answers the findings or OKs the "0 kept" screen: send the id and why (one sentence). Saved ' +
+  "and posted the same way. No screen.";
 
 /**
  * @param {WaitFor} waitFor
@@ -525,8 +529,8 @@ export function makeDesignTool(
     DESCRIPTION,
     {
       op: z
-        .enum(["design", "findings", "publish", "drop"])
-        .describe('Which screen to show; "publish" and "drop" show none'),
+        .enum(["design", "findings", "publish", "drop", "undrop"])
+        .describe('Which screen to show; "publish", "drop" and "undrop" show none'),
       issue: z.union([z.number(), z.string()]).describe("The issue number, e.g. 84"),
       title: z.string().optional().describe("Screen header, a few words"),
       lines: LINES.optional().describe('op "design" only'),
@@ -561,8 +565,18 @@ export function makeDesignTool(
         )
         .optional()
         .describe('op "findings" only: every kept (not dropped) finding of the saved attack, once'),
-      id: z.string().optional().describe('op "drop" only: the id of the finding to drop, e.g. F2'),
-      why: z.string().optional().describe('op "drop" only: why it is dropped, one sentence'),
+      id: z
+        .string()
+        .optional()
+        .describe('op "drop" and "undrop" only: the id of the finding, e.g. F2'),
+      findingTitle: z
+        .string()
+        .optional()
+        .describe('op "drop" only: the title of that finding, repeated'),
+      why: z
+        .string()
+        .optional()
+        .describe('op "drop" and "undrop" only: why it is dropped or kept again, one sentence'),
     },
     async (args, extra) => {
       // Taken first, before any branch: a publish or a refused call consumes its own label (the
@@ -570,6 +584,7 @@ export function makeDesignTool(
       const agent = callers.take(TOOL_NAME, extra);
       if (args.op === "publish") return publishSaved(args.issue, publish);
       if (args.op === "drop") return dropOp(args, agent, postDrop, openFlowOf);
+      if (args.op === "undrop") return undropOp(args, agent, postDrop, openFlowOf);
       const refused = await refuseQuestion({
         issue: args.issue,
         toolName: TOOL_NAME,

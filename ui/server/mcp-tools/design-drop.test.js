@@ -26,9 +26,27 @@ const attack = () => store.readTasks().find((x) => x.kind === "flow")?.flow?.att
 
 /** F1, F2 business; F3 tech. */
 const KINDED = [
-  { id: "F1", severity: /** @type {const} */ ("P1"), kind: "business", text: "biz one" },
-  { id: "F2", severity: /** @type {const} */ ("P2"), kind: "business", text: "biz two" },
-  { id: "F3", severity: /** @type {const} */ ("P1"), kind: "tech", text: "tech three" },
+  {
+    id: "F1",
+    severity: /** @type {const} */ ("P1"),
+    kind: "business",
+    title: "Biz one",
+    text: "biz one",
+  },
+  {
+    id: "F2",
+    severity: /** @type {const} */ ("P2"),
+    kind: "business",
+    title: "Biz two",
+    text: "biz two",
+  },
+  {
+    id: "F3",
+    severity: /** @type {const} */ ("P1"),
+    kind: "tech",
+    title: "Tech three",
+    text: "tech three",
+  },
 ];
 
 /** Design tool with a fake poster and a fake owner that may act while his screen is open.
@@ -74,7 +92,13 @@ function rig(poster = () => ({ ok: true }), owner = async () => ({ cancelled: tr
   return { call, posts, logs, screens: () => screens };
 }
 
-const DROP_F1 = { op: "drop", issue: 84, id: "F1", why: "Out of the contract's scope." };
+const DROP_F1 = {
+  op: "drop",
+  issue: 84,
+  id: "F1",
+  findingTitle: "Biz one",
+  why: "Out of the contract's scope.",
+};
 
 void test("drop: the product-owner drops a business finding; saved, posted once, count left", async () => {
   await attacked(84, KINDED);
@@ -101,6 +125,7 @@ void test("drop: a namespaced senior-analyst drops a tech finding as the senior-
     op: "drop",
     issue: 84,
     id: "F3",
+    findingTitle: "tech THREE",
     why: "Already handled.",
   });
   assert.ok(!isError(r), textOf(r));
@@ -126,7 +151,13 @@ void test("drop: the wrong side is refused by dropFinding; nothing saved, nothin
   await attacked(84, KINDED);
   const before = tasksFile();
   const d = rig();
-  const r = await d.call("product-owner", { op: "drop", issue: 84, id: "F3", why: "No." });
+  const r = await d.call("product-owner", {
+    op: "drop",
+    issue: 84,
+    id: "F3",
+    findingTitle: "Tech three",
+    why: "No.",
+  });
   assert.ok(isError(r), textOf(r));
   assert.match(textOf(r), /F3 is a tech finding/);
   assert.equal(tasksFile(), before);

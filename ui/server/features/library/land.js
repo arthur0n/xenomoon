@@ -98,10 +98,21 @@ export function rendered(r, issue) {
 /** sha256 of `bytes`, hex. @param {string | Buffer} bytes */
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
-/** A land list as `kind/slug` → the sha256 land wrote (null: the old string-only form, hash unknown).
- * @param {LandedEntry[]} listed */
+/** A land list as `kind/slug` → the sha256 land wrote (null: the old string-only form or an
+ * earlier flow's file, hash unknown) and whether it is an earlier flow's (#214).
+ * @param {LandedEntry[]} listed @returns {Map<string, { sha: string | null, earlier: boolean }>} */
 const hashesOf = (listed) =>
-  new Map(listed.map((e) => (typeof e === "string" ? [e, null] : [e.id, e.sha256])));
+  new Map(
+    listed.map((e) =>
+      typeof e === "string"
+        ? [e, { sha: null, earlier: false }]
+        : [e.id, { sha: e.sha256, earlier: e.earlier === true }],
+    ),
+  );
+
+/** The land-list entry of an earlier flow's file (#214): its hash unknown, so never removed or
+ * rewritten (also by land code that predates `earlier`). @param {string} id @returns {LandedEntry} */
+const earlierEntry = (id) => ({ id, sha256: null, earlier: true });
 
 /** The refusal when the own file `file` was changed after it was landed. @param {string} file */
 export const amendedText = (file) =>
@@ -112,7 +123,13 @@ export const amendedText = (file) =>
 export const nowInternalText = (file) =>
   `This decision is now internal and its client copy was changed after it was landed: move what you want to keep into the internal record with the library tool (amend), then delete the file ${file} and run land again.`;
 
-/** @typedef {{ text: string, sha: string, landedSha: string | null }} OwnFile */
+/** The refusal when an earlier flow's file (#214) differs from the record the current flow stores
+ * under its id. @param {string} file */
+export const earlierText = (file) =>
+  `${file} was landed by an earlier flow of this issue and differs from the record this flow stores: land never rewrites it. To keep the file, remove this record from this flow (approve the design again); to replace it, change it with the library tool (amend) or delete the file, then run land again.`;
+
+/** `earlier`: written by an earlier flow of the issue (#214): never removed, never rewritten.
+ * @typedef {{ text: string, sha: string, landedSha: string | null, earlier: boolean }} OwnFile */
 
 /** An own file changed after its land: its bytes differ from the hash land wrote (a known hash only).
  * @param {OwnFile} f */
@@ -124,17 +141,16 @@ const removable = (f) => f.landedSha === f.sha;
 
 /**
  * The files the land of `issue` wrote under `root`: `kind/slug` → text, current sha, landed sha. Own = a record file in a
- * project kind folder whose `generated.by` is exactly landBy(issue) AND whose `kind/slug` is in
- * `listed` (what the land recorded on the flow); a marked file not listed is `foreign`. Its name
- * plays no part (a held record keeps its slug, without the `<issue>-` prefix of a decision to keep).
+ * project kind folder whose `generated.by` is exactly landBy(issue). One whose `kind/slug` is not in
+ * `listed` (what the land recorded on the flow) was written by an earlier flow of the issue (#214):
+ * adopted as `earlier`, hash unknown. Its name plays no part (a held record keeps its slug, without
+ * the `<issue>-` prefix of a decision to keep).
  * @param {string} root @param {string | number} issue @param {LandedEntry[]} listed
  */
 function ownFiles(root, issue, listed) {
   const hashes = hashesOf(listed);
   /** @type {Map<string, OwnFile>} */
   const own = new Map();
-  /** @type {string[]} */
-  const foreign = [];
   for (const kind of PROJECT_LIBRARY_KINDS) {
     const dir = path.join(root, kind);
     if (!existsSync(dir)) continue;
@@ -147,28 +163,26 @@ function ownFiles(root, issue, listed) {
       );
       const id = `${kind}/${f.slice(0, -3)}`;
       if (gen?.by !== landBy(issue)) continue;
-      const landedSha = hashes.get(id);
-      if (landedSha !== undefined) own.set(id, { text, sha: sha256(bytes), landedSha });
-      else foreign.push(path.join(dir, f));
+      const h = hashes.get(id) ?? { sha: null, earlier: true };
+      own.set(id, { text, sha: sha256(bytes), landedSha: h.sha, earlier: h.earlier });
     }
   }
-  return { own, foreign };
+  return own;
 }
 
 /** What landing `records` under `root` would change with every text rendered and checked, and
  * the new land list (each record's `kind/slug` with the sha256 of its file), or the refusal (a
- * file of a record's name, or one carrying the issue's mark, that this issue's land did not write;
- * two stored records of one id; a record that cannot be written; an own file to rewrite whose
- * bytes are not the ones its land wrote). An own file to remove whose bytes are not the ones its
- * land wrote is kept: left in place and still listed, so it is never foreign.
+ * file of a record's name that this issue's land did not write; two stored records of one id; a
+ * record that cannot be written; an own file to rewrite whose bytes are not the ones its land
+ * wrote, or that an earlier flow wrote: `earlierText`). An own file to remove whose bytes are not
+ * the ones its land wrote is kept: left in place and still listed. An earlier flow's file is
+ * never removed (#214).
  * A landed file whose record is now in `nowInternal` (the issue's internal sources) and that is not
  * removable refuses: its changed client copy is neither delivered silently nor deleted.
  * @param {string} root @param {string | number} issue @param {LandRecord[]} records
  * @param {LandedEntry[]} listed @param {Set<string>} nowInternal */
 function landPlan(root, issue, records, listed, nowInternal) {
-  const { own, foreign } = ownFiles(root, issue, listed);
-  if (foreign.length)
-    return { refused: `${foreign[0]} carries the mark of issue ${issue} but was not written by its land: rename or remove it; nothing written` }; // prettier-ignore
+  const own = ownFiles(root, issue, listed);
   /** @type {Landed} */
   const plan = { written: [], unchanged: [], removed: [], kept: [], indexed: [] };
   /** @type {Map<string, string>} */
@@ -185,29 +199,31 @@ function landPlan(root, issue, records, listed, nowInternal) {
     const old = own.get(r.id);
     if (old && comparable(old.text) === comparable(text)) {
       plan.unchanged.push(r.id);
-      next.push({ id: r.id, sha256: old.landedSha ?? old.sha });
+      next.push(old.earlier ? earlierEntry(r.id) : { id: r.id, sha256: old.landedSha ?? old.sha });
       continue;
     }
+    if (old?.earlier) return { refused: earlierText(file) };
     if (old && (old.landedSha === null || amended(old))) return { refused: amendedText(file) };
     texts.set(r.id, text);
     plan.written.push(r.id);
     next.push({ id: r.id, sha256: sha256(text) });
   }
   const stored = new Set(records.map((r) => r.id));
-  const stuck = [...own].find(([id, f]) => !stored.has(id) && nowInternal.has(id) && !removable(f)); // prettier-ignore
+  const stuck = [...own].find(([id, f]) => !f.earlier && !stored.has(id) && nowInternal.has(id) && !removable(f)); // prettier-ignore
   if (stuck) return { refused: nowInternalText(path.join(root, `${stuck[0]}.md`)) };
   planRemovals(own, stored, plan, next);
   return { plan, texts, next };
 }
 
 /** Each own file whose record left the sources: removed when its bytes are the ones its land
- * wrote, else kept (left in place and still listed).
+ * wrote, else kept (left in place and still listed). An earlier flow's file stays listed as it is.
  * @param {Map<string, OwnFile>} own @param {Set<string>} stored @param {Landed} plan
  * @param {LandedEntry[]} next */
 function planRemovals(own, stored, plan, next) {
   for (const [id, old] of own) {
     if (stored.has(id)) continue;
-    if (removable(old)) plan.removed.push(id);
+    if (old.earlier) next.push(earlierEntry(id));
+    else if (removable(old)) plan.removed.push(id);
     else {
       plan.kept.push(id);
       next.push(old.landedSha === null ? id : { id, sha256: old.landedSha });
@@ -463,10 +479,10 @@ export function landClient(issue, deps) {
  * @param {string} root @param {string} issue @param {LandRecord[]} records @param {LandedEntry[]} listed
  * @param {Set<string>} internal */
 function unlandedIn(root, issue, records, listed, internal) {
-  const { own } = ownFiles(root, issue, listed);
+  const own = ownFiles(root, issue, listed);
   const here = new Set(records.map((r) => r.id));
   const withdrawn = [...own].filter(
-    ([id, f]) => !here.has(id) && (removable(f) || internal.has(id)),
+    ([id, f]) => !f.earlier && !here.has(id) && (removable(f) || internal.has(id)),
   ).length;
   return (
     withdrawn +

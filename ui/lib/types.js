@@ -223,7 +223,9 @@
  * One record a land wrote (#76): its `kind/slug` and the sha256 of the file bytes land wrote. The
  * older string-only form (`kind/slug`) is still read, as "hash unknown". `repo`: the workspace child
  * whose change folder holds the file (#198); an entry without it (written before) is read in every repo.
- * @typedef {string | { id: string, sha256: string, repo?: string }} LandedEntry
+ * `earlier`: a file an earlier flow of the issue landed (#214), `sha256` null (hash unknown): never
+ * removed or rewritten by land.
+ * @typedef {string | { id: string, sha256: string | null, repo?: string, earlier?: true }} LandedEntry
  */
 /**
  * A client record held on a flow until its change folder exists (#76): the complete `new` input,

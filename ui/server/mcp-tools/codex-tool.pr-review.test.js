@@ -180,10 +180,12 @@ test("pr-review: Codex unavailable runs nothing, reads no PR, posts nothing, mov
   assert.deepEqual(f.flow, []);
 });
 
-test("pr-review: a wrong TOTAL line posts no receipt and moves nothing", async () => {
+// #214: with a block, a wrong TOTAL only warns (codex-tool.pr-recheck.test.js); with none, it must
+// be a valid zero, so an incomplete answer is never a pass.
+test("pr-review: a wrong TOTAL line and no finding block posts no receipt and moves nothing", async () => {
   installStub({
     status: "completed",
-    rawOutput: `${block("P1")}\nTOTAL: 0 findings (0 P0, 0 P1, 0 P2, 0 P3)\n`,
+    rawOutput: "Review stopped early.\nTOTAL: review incomplete\n",
   });
   const f = fakes();
   const text = await call({ issue: 105 }, f);

@@ -54,9 +54,12 @@ const NOW = "2026-12-01T10:10:00Z";
 const BIZ_TECH = () => attacked([finding("F1", "business"), finding("F2", "tech")]);
 
 /** @typedef {Parameters<typeof dropFinding>[1]} Drop */
-/** @param {FlowState} flow @param {Drop} drop @returns {FlowState} */
+/** dropFinding with the finding's title repeated (#214): here every finding's title is its id.
+ * @param {FlowState} flow @param {Omit<Drop, "findingTitle">} drop @param {string} now */
+const dropT = (flow, drop, now) => dropFinding(flow, { ...drop, findingTitle: drop.id }, now);
+/** @param {FlowState} flow @param {Omit<Drop, "findingTitle">} drop @returns {FlowState} */
 function dropped(flow, drop) {
-  const r = dropFinding(flow, drop, NOW);
+  const r = dropT(flow, drop, NOW);
   assert.ok(r.state, r.error);
   return r.state;
 }
@@ -76,43 +79,43 @@ test("dropFinding saves { by, why, at } under the id and leaves the rest of the 
 test("dropFinding refuses with no saved attack, an unknown id and a blank why", () => {
   const flow = BIZ_TECH();
   const noAttack = { ...flow, attack: undefined };
-  const r1 = dropFinding(noAttack, { id: "F1", why: "x", by: "product-owner" }, NOW);
+  const r1 = dropT(noAttack, { id: "F1", why: "x", by: "product-owner" }, NOW);
   assert.match(r1.error ?? "", /no saved attack\. Run the Codex design attack first/);
-  const r2 = dropFinding(flow, { id: "F9", why: "x", by: "product-owner" }, NOW);
+  const r2 = dropT(flow, { id: "F9", why: "x", by: "product-owner" }, NOW);
   assert.match(
     r2.error ?? "",
     /F9 is not a finding of the attack\. Use one of the finding ids: F1, F2/,
   );
-  const r3 = dropFinding(flow, { id: "F1", why: "   ", by: "product-owner" }, NOW);
+  const r3 = dropT(flow, { id: "F1", why: "   ", by: "product-owner" }, NOW);
   assert.match(r3.error ?? "", /no reason given for F1/);
   for (const r of [r1, r2, r3]) assert.equal(r.state, undefined);
 });
 
 test("dropFinding refuses a finding already dropped and one the owner already answered", () => {
   const once = dropped(BIZ_TECH(), { id: "F1", why: "x", by: "product-owner" });
-  const again = dropFinding(once, { id: "F1", why: "y", by: "product-owner" }, NOW);
+  const again = dropT(once, { id: "F1", why: "y", by: "product-owner" }, NOW);
   assert.match(again.error ?? "", /F1 is already dropped/);
   assert.equal(again.state, undefined);
   const a = answerFindings(BIZ_TECH(), { F1: "leave", F2: "leave" }, NOW);
   assert.ok(a.state, a.error);
-  const r = dropFinding(a.state, { id: "F2", why: "x", by: "senior-analyst" }, NOW);
+  const r = dropT(a.state, { id: "F2", why: "x", by: "senior-analyst" }, NOW);
   assert.match(r.error ?? "", /owner already answered F2/);
   assert.equal(r.state, undefined);
 });
 
 test("dropFinding: the product-owner drops only business, the senior-analyst only tech, nobody else", () => {
   const flow = BIZ_TECH();
-  const po = dropFinding(flow, { id: "F2", why: "x", by: "product-owner" }, NOW);
+  const po = dropT(flow, { id: "F2", why: "x", by: "product-owner" }, NOW);
   assert.match(
     po.error ?? "",
     /F2 is a tech finding and the product-owner drops only business ones\. Leave it to the senior-analyst/,
   );
-  const sa = dropFinding(flow, { id: "F1", why: "x", by: "senior-analyst" }, NOW);
+  const sa = dropT(flow, { id: "F1", why: "x", by: "senior-analyst" }, NOW);
   assert.match(
     sa.error ?? "",
     /F1 is a business finding and the senior-analyst drops only tech ones\. Leave it to the product-owner/,
   );
-  const other = dropFinding(
+  const other = dropT(
     flow,
     { id: "F1", why: "x", by: /** @type {Drop["by"]} */ (/** @type {unknown} */ ("owner")) },
     NOW,
@@ -123,7 +126,7 @@ test("dropFinding: the product-owner drops only business, the senior-analyst onl
 
 test("dropFinding: a finding with no kind (saved before kinds) is tech", () => {
   const flow = attacked([finding("F1")]);
-  const po = dropFinding(flow, { id: "F1", why: "x", by: "product-owner" }, NOW);
+  const po = dropT(flow, { id: "F1", why: "x", by: "product-owner" }, NOW);
   assert.match(po.error ?? "", /F1 is a tech finding/);
   dropped(flow, { id: "F1", why: "x", by: "senior-analyst" });
 });
@@ -216,7 +219,7 @@ test("dropFinding and ackNoneKept refuse away from the Design step and change no
   });
   for (const at of ["plan", "build", "waiting-owner"]) {
     const away = { ...BIZ_TECH(), at };
-    const d = dropFinding(away, { id: "F1", why: "x", by: "product-owner" }, NOW);
+    const d = dropT(away, { id: "F1", why: "x", by: "product-owner" }, NOW);
     assert.match(d.error ?? "", new RegExp(`drop refused: #123 is at "${at}", not "design"`));
     const k = ackNoneKept({ ...all, at }, NOW);
     assert.match(k.error ?? "", new RegExp(`OK refused: #123 is at "${at}", not "design"`));

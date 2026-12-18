@@ -155,3 +155,29 @@ test("a new finding's id comes after the rejected ones too, so a carried id is n
   );
   assert.deepEqual(out.counts, { p0: 0, p1: 1, p2: 0, p3: 0 });
 });
+
+// #214: the finding blocks are the count; a wrong TOTAL only warns, and the warning is kept.
+test("re-check: a wrong TOTAL with new blocks counts the blocks; the warning rides the RecheckSet and the receipt", () => {
+  const prose = ["EARLIER F1: closed", "EARLIER F2: closed", "", block("P1", "New leak"), "", block("P0", "New loss"), "", total(0, 1, 0)].join("\n"); // prettier-ignore
+  const set = /** @type {import("./codex-tool.pr-recheck.js").RecheckSet} */ (mergeRecheck(prose, /** @type {any} */ (PIN.recheck))); // prettier-ignore
+  assert.deepEqual(set.counts, { p0: 1, p1: 1, p2: 0, p3: 0 });
+  assert.match(set.warning ?? "", /TOTAL: 1 findings \(0 P0, 1 P1, 0 P2, 0 P3\)/);
+  const { gh } = fakeGh();
+  const out = prReviewReceipt(PIN, 0, prose, gh);
+  assert.equal(out.posted, true);
+  assert.deepEqual(out.counts, { p0: 1, p1: 1, p2: 0, p3: 0 });
+  assert.equal(out.kept?.warning, set.warning);
+  assert.ok(out.text.includes(set.warning ?? "?"), out.text);
+});
+
+test("whole-diff review: TOTAL 3 with 4 blocks is judged on 4 and the receipt names the warning", () => {
+  const { gh, calls } = fakeGh();
+  const plain = { pr: 7, issue: "162", head: HEAD, base: BASE, cwd: "/w" };
+  const prose = [block("P2", "A"), block("P2", "B"), block("P2", "C"), block("P1", "D"), total(0, 0, 3)].join("\n\n"); // prettier-ignore
+  const out = prReviewReceipt(plain, 0, prose, gh);
+  assert.equal(out.posted, true);
+  assert.equal(out.verdict, "fix");
+  assert.deepEqual(out.counts, { p0: 0, p1: 1, p2: 3, p3: 0 });
+  assert.equal(parseReviewReceipt(calls[0]?.input ?? "")?.verdict, "fix");
+  assert.match(out.text, /TOTAL: 3 findings \(0 P0, 0 P1, 3 P2, 0 P3\)/);
+});

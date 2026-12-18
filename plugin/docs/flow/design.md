@@ -94,11 +94,13 @@ Run by the orchestrator (the main session), not by the analyst. The analyst has 
 
 - `[code]` The reply after the saved attack lists the finding ids per side (`tech: F1, F3 · business: F2`) and one dispatch line per side that has findings (`design-attack.js:129-145`): tech → `senior-analyst`, business → `product-owner`.
 - `[judgment]` The orchestrator starts both dispatches at the same time and only forwards. The tool names the dispatches; it cannot start them. Each dispatch carries the issue number, the ids of that side and the full Codex text (the reply names the parked file).
-- `[code]` Each agent keeps or drops each of its findings with `mcp__ui__design`, `op: "drop"`, `issue`, `id`, `why` (`design-tool.js:523-531`). Keeping is not a call: a finding not dropped is kept.
-- `[code]` Who drops comes from the calling agent, never from an input. The product-owner drops only business findings, the senior-analyst only tech ones; a finding with no kind is tech (`design-drop.js:26,66-79`; `design-record.js:327-352`).
-- `[code]` The tool refuses a drop with no reason, a finding dropped twice, a finding the owner already answered, an unknown id, and a drop at any step but Design (`design-record.js:337-351,361-366`). The refusal names why.
-- `[code]` Both agents may drop in the foreground or in the background. The product-owner may call no other op (`session-permissions.js:172-190`).
-- `[code]` A drop is saved on the attack with who, why and when (`design-record.js:371-374`) and posted as one comment on the issue (`design-drop.js:86`). A failed post is named in the reply and does not undo the drop (`design-drop.js:90-93`).
+- `[code]` Each agent keeps or drops each of its findings with `mcp__ui__design`, `op: "drop"`, `issue`, `id`, `findingTitle` (the finding's title, repeated), `why` (`design-tool.js:532,586`). Keeping is not a call: a finding not dropped is kept.
+- `[code]` A title that is not the finding's is refused, compared without case and spaces; the refusal names the finding's real title and the id that owns the title given (`design-record.js:379-397`).
+- `[code]` A wrong drop is undone with `op: "undrop"`, `issue`, `id`, `why`: the finding is kept again and needs the owner's answer. Same callers as a drop; refused once the owner answered any finding or OK'd the "0 kept" screen (`design-record.js:476-516`; `design-drop.js:120`). It is posted on the issue like a drop.
+- `[code]` Who drops comes from the calling agent, never from an input. The product-owner drops only business findings, the senior-analyst only tech ones; a finding with no kind is tech (`design-drop.js:27,71-81`; `design-record.js:398-424`).
+- `[code]` The tool refuses a drop with no reason, a finding dropped twice, a finding the owner already answered, an unknown id, and a drop at any step but Design (`design-record.js:415-447,455-463`). The refusal names why.
+- `[code]` Both agents may drop in the foreground or in the background. The product-owner may call no other op (`session-permissions.js:196-219`).
+- `[code]` A drop is saved on the attack with who, why and when (`design-record.js:466-468`) and posted as one comment on the issue (`design-drop.js:92`). A failed post is named in the reply and does not undo the drop (`design-drop.js:96-99`).
 - `[judgment]` One sentence why for every drop. A drop is for a finding that is wrong, already settled by the contract or the design, or not worth the owner's time.
 - `[judgment]` The product-owner never reopens a confirmed business rule. A business finding that asks for a missing rule is kept.
 - `[judgment]` When both agents have answered, the orchestrator goes on to Stop 2.

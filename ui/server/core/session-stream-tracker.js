@@ -6,6 +6,9 @@
 import { runningChip, emitRunning, toolTarget } from "./stream.js";
 import { SPAWN_TOOLS } from "../../lib/spawn-tools.js";
 import { features } from "./feature-port.js";
+import { PROJECT_DIR } from "./config.js";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import path from "node:path";
 
 /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
 /** @typedef {import("../../lib/types.js").RunningAgentWire} RunningChip */
@@ -106,6 +109,64 @@ const ancestryByTool = new Map();
 const spawnAncestry = new Map();
 const SPAWN_CAP = 10000;
 
+// The spawn marks outlive a server restart (#214): an agent resumed with SendMessage after one
+// still reads its parent's mark. Saved to <project>/.xenomoon/spawn-marks.json (newest MARKS_CAP,
+// written only here: an agent's edit of it is refused, ui/lib/project-paths.js) and read once,
+// before the first read or write of the map: saved marks first, new ones over them. A bad file is
+// ignored, so a parent it held reads "unknown" (fails closed).
+const MARKS_FILE = path.join(PROJECT_DIR, ".xenomoon", "spawn-marks.json");
+const MARKS_CAP = 2000;
+/** @type {ReadonlySet<string>} */
+const ANCESTRIES = new Set(["fg", "bg", "unknown"]);
+let marksLoaded = false;
+
+/** The saved marks, or none when the file is missing or bad. @returns {[string, Ancestry][]} */
+function readSavedMarks() {
+  try {
+    const raw = /** @type {unknown} */ (JSON.parse(readFileSync(MARKS_FILE, "utf8")));
+    if (!Array.isArray(raw)) return [];
+    /** @type {[string, Ancestry][]} */
+    const marks = [];
+    for (const e of /** @type {unknown[]} */ (raw)) {
+      if (!Array.isArray(e) || e.length !== 2) continue;
+      /** @type {unknown[]} */
+      const pair = e;
+      const [id, a] = pair;
+      if (typeof id === "string" && typeof a === "string" && ANCESTRIES.has(a))
+        marks.push([id, /** @type {Ancestry} */ (a)]);
+    }
+    return marks;
+  } catch {
+    return [];
+  }
+}
+
+/** Read the saved marks into the map once: saved first, any mark already in memory over them. */
+function loadMarks() {
+  if (marksLoaded) return;
+  marksLoaded = true;
+  const current = [...spawnAncestry];
+  spawnAncestry.clear();
+  for (const [id, a] of [...readSavedMarks(), ...current]) {
+    spawnAncestry.delete(id);
+    spawnAncestry.set(id, a);
+  }
+  while (spawnAncestry.size > SPAWN_CAP) evictOldest(spawnAncestry, SPAWN_CAP);
+}
+
+/** Save the newest MARKS_CAP marks (temp file + rename). A failed write is ignored: the marks
+ * then only live in memory, as before #214. */
+function saveMarks() {
+  const tmp = `${MARKS_FILE}.${process.pid}.tmp`;
+  try {
+    mkdirSync(path.dirname(MARKS_FILE), { recursive: true });
+    writeFileSync(tmp, JSON.stringify([...spawnAncestry].slice(-MARKS_CAP)));
+    renameSync(tmp, MARKS_FILE);
+  } catch {
+    // best effort
+  }
+}
+
 /** Drop the oldest entry of an insertion-ordered Map/Set once it passes its cap.
  * @param {Map<string, unknown> | Set<string>} store */
 function evictOldest(store, cap = TARGET_CAP) {
@@ -151,6 +212,7 @@ function rememberTarget(id, inp) {
  * @param {import("@anthropic-ai/claude-agent-sdk").SDKAssistantMessage} message
  * @param {{ agentByTool: Map<string, string>, bgSpawns: Set<string> }} deps */
 function trackToolUses(message, { agentByTool, bgSpawns }) {
+  loadMarks();
   const label = message.subagent_type ?? "main";
   const parent = message.parent_tool_use_id;
   const ancestry = parentAncestry(parent, message.subagent_type);
@@ -166,6 +228,7 @@ function trackToolUses(message, { agentByTool, bgSpawns }) {
       if (inp?.run_in_background || SPAWN_TOOLS.has(b.name)) {
         spawnAncestry.set(b.id, inp?.run_in_background ? "bg" : ancestry);
         evictOldest(spawnAncestry, SPAWN_CAP);
+        saveMarks();
       }
       if (inp?.run_in_background) bgSpawns.add(b.id);
       rememberTarget(b.id, inp);

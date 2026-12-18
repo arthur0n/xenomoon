@@ -7,6 +7,7 @@ import {
   protectedStateFile,
   realAsFarAsExists,
   realPathOr,
+  STATE_NAMES,
 } from "./project-paths.js";
 
 test("projectLogDir puts logs under <project>/.xenomoon/logs", () => {
@@ -152,6 +153,26 @@ test("protectedStateDeny for pause.json names the ops that set and end the pause
   const msg = protectedStateDeny("pause.json");
   assert.match(msg, /Direct edits of \.xenomoon\/pause\.json are refused/);
   assert.match(msg, /ops "pause" and "continue"/);
+});
+
+// #214: the spawn marks are state too — only the stream tracker writes them.
+test("STATE_NAMES lists the four state files", () => {
+  assert.deepEqual(
+    [...STATE_NAMES],
+    ["tasks.json", "settings.json", "pause.json", "spawn-marks.json"],
+  );
+});
+
+test("protectedStateFile names spawn-marks.json; its refusal says the server writes it", () => {
+  assert.equal(
+    protectedStateFile(path.join(proj, ".xenomoon/spawn-marks.json"), proj),
+    "spawn-marks.json",
+  );
+  assert.equal(protectedStateFile(".XENOMOON/Spawn-Marks.JSON", proj), "spawn-marks.json");
+  assert.equal(protectedStateFile("spawn-marks.json", proj), null);
+  const msg = protectedStateDeny("spawn-marks.json");
+  assert.match(msg, /Direct edits of \.xenomoon\/spawn-marks\.json are refused/);
+  assert.match(msg, /server records each agent spawn/);
 });
 
 // #170: an injected realpath resolves the nearest existing ancestor and keeps the missing tail.

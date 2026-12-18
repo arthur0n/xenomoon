@@ -55,13 +55,16 @@ test("audit receipt: a missing TOTAL line warns in the headline and keeps the re
   assert.ok(text.includes("Cache never expires"), "the review is still shown");
 });
 
-test("audit receipt: a count that disagrees with the blocks warns in the headline", async () => {
+// #214: the blocks are the count; a TOTAL line that disagrees is named as a warning.
+test("audit receipt: a count that disagrees with the blocks gives the blocks' line and names the warning", async () => {
   const text = await auditReceipt(`${BLOCK}\n\nTOTAL: 0 findings (0 P0, 0 P1, 0 P2, 0 P3)\n`);
-  assert.match(headline(text), /^TOTAL line missing or wrong: /);
+  assert.match(headline(text), /^TOTAL: 1 findings \(0 P0, 1 P1, 0 P2, 0 P3\) \(warning: the TOTAL line "TOTAL: 0 findings/); // prettier-ignore
   assert.ok(text.includes("Cache never expires"), "the review is still shown");
 });
 
-test("audit receipt: a loose TOTAL line the old pattern accepted now warns", async () => {
+test("audit receipt: a loose TOTAL line after a block warns; with no block it is still wrong", async () => {
   const text = await auditReceipt(`${BLOCK}\n\nTOTAL: roughly one finding\n`);
-  assert.match(headline(text), /^TOTAL line missing or wrong: /);
+  assert.match(headline(text), /^TOTAL: 1 findings .*\(warning: the TOTAL line "TOTAL: roughly one finding" is not/); // prettier-ignore
+  const none = await auditReceipt(`${FILLER}\n\nTOTAL: roughly one finding\n`);
+  assert.match(headline(none), /^TOTAL line missing or wrong: /);
 });

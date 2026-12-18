@@ -2,9 +2,10 @@
 // saved Codex attack, the senior-analyst a tech one, with one sentence why, before the owner
 // answers. Who drops is the calling agent's label, never an input. The drop is saved through the
 // one writer of the flow record (writeFlowRecord + dropFinding), then posted as one comment on
-// the issue; a failed post never undoes the saved drop.
+// the issue; a failed post never undoes the saved drop. A drop repeats the finding's title, and op
+// "undrop" brings a dropped finding back until the owner answers (#214), saved and posted the same way.
 import { writeFlowRecord } from "../features/tasks/tasks-store.js";
-import { dropFinding } from "../features/tasks/design-record.js";
+import { dropFinding, undropFinding } from "../features/tasks/design-record.js";
 import { findingKind } from "../integrations/codex/design-findings.js";
 import { PUBLISH_TIMEOUT_MS, projectTarget } from "../features/tasks/design-publish.js";
 import { run as realRun } from "../cli/issuekit-lib.js";
@@ -57,39 +58,65 @@ function undecided(flow, side) {
   ).length;
 }
 
+/** @typedef {{ issue: string | number, id?: string, why?: string, findingTitle?: string }} DropArgs */
+/** @typedef {"product-owner" | "senior-analyst"} Dropper */
+
 /**
- * Op "drop": refused unless the caller is the product-owner or the senior-analyst; else the
- * drop is written by dropFinding (its refusals pass through), then posted on the issue.
- * @param {{ issue: string | number, id?: string, why?: string }} args @param {string} agent the
- *   caller's label @param {DropPoster} post @param {OpenFlowOf} openFlowOf
+ * The one path of ops "drop" and "undrop": refused unless the caller is the product-owner or the
+ * senior-analyst; else `write` saves it (its refusals pass through), then it is posted on the issue.
+ * @param {"drop" | "undrop"} op @param {DropArgs} args @param {string} agent the caller's label
+ * @param {DropPoster} post @param {OpenFlowOf} openFlowOf
+ * @param {(flow: FlowState, change: { id: string, why: string, by: Dropper }) => { state?: FlowState, error?: string }} write
  * @returns {Result} */
-export function dropOp(args, agent, post, openFlowOf) {
+function dropChange(op, args, agent, post, openFlowOf, write) {
   const by = bareAgent(agent);
   if (!Object.hasOwn(SIDE, by))
     return refuse(
-      `drop refused: the caller "${agent}" may not drop a finding. Only the product-owner (business findings) or the senior-analyst (tech findings) drops one; dispatch that agent.`,
+      `${op} refused: the caller "${agent}" may not ${op} a finding. Only the product-owner (business findings) or the senior-analyst (tech findings) ${op}s one; dispatch that agent.`,
     );
-  const who = /** @type {keyof typeof SIDE} */ (by);
-  const at = openFlowOf(args.issue, "drop");
+  const who = /** @type {Dropper} */ (by);
+  const at = openFlowOf(args.issue, op);
   if ("error" in at) return refuse(at.error);
   const id = String(args.id ?? "").trim();
   const why = String(args.why ?? "").trim();
-  const now = new Date().toISOString();
-  const res = writeFlowRecord(at.key, (flow) => dropFinding(flow, { id, why, by: who }, now));
+  const res = writeFlowRecord(at.key, (flow) => write(flow, { id, why, by: who }));
   if ("error" in res) return refuse(res.error);
   const side = SIDE[who];
   const left = undecided(res.state, side);
-  const saved = `Saved: ${id} (${side}) of #${at.key} is dropped by the ${who}. ${left} ${side} finding${left === 1 ? " is" : "s are"} still undecided.`;
+  const done = op === "drop" ? "dropped" : "kept again";
+  const saved = `Saved: ${id} (${side}) of #${at.key} is ${done} by the ${who}. ${left} ${side} finding${left === 1 ? " is" : "s are"} still undecided.`;
+  const verb = op === "drop" ? "Dropped" : "Undropped";
   /** @type {PostResult} */
   let posted;
   try {
-    posted = post({ issue: at.key, body: `Dropped ${id} (${side}) by the ${who}: ${why}` });
+    posted = post({ issue: at.key, body: `${verb} ${id} (${side}) by the ${who}: ${why}` });
   } catch (e) {
     posted = { error: /** @type {Error} */ (e).message };
   }
   if ("error" in posted)
     return ok(
-      `${saved} The comment on the issue failed (${posted.error}); the drop is saved and stays.`,
+      `${saved} The comment on the issue failed (${posted.error}); the ${op} is saved and stays.`,
     );
-  return ok(`${saved} The drop is posted on the issue.`);
+  return ok(`${saved} The ${op} is posted on the issue.`);
+}
+
+/**
+ * Op "drop": the drop, repeating the finding's title (#214), is written by dropFinding.
+ * @param {DropArgs} args @param {string} agent the caller's label @param {DropPoster} post
+ * @param {OpenFlowOf} openFlowOf @returns {Result} */
+export function dropOp(args, agent, post, openFlowOf) {
+  const findingTitle = String(args.findingTitle ?? "");
+  const now = new Date().toISOString();
+  return dropChange("drop", args, agent, post, openFlowOf, (flow, d) =>
+    dropFinding(flow, { ...d, findingTitle }, now),
+  );
+}
+
+/**
+ * Op "undrop" (#214): brings a dropped finding back as kept, until the owner answers; written by
+ * undropFinding (its refusals pass through), then posted on the issue.
+ * @param {DropArgs} args @param {string} agent the caller's label @param {DropPoster} post
+ * @param {OpenFlowOf} openFlowOf @returns {Result} */
+export function undropOp(args, agent, post, openFlowOf) {
+  return dropChange("undrop", args, agent, post, openFlowOf, undropFinding);
 }

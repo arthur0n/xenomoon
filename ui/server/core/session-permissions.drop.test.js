@@ -105,6 +105,16 @@ void test("drop: another agent, another namespace or an untracked worker is refu
   assert.match(String(w.message), /untracked background worker/);
 });
 
+void test("undrop (#214): allowed like drop for the two droppers, foreground or background; others refused", async () => {
+  for (const agent of ["product-owner", "xenomoon:senior-analyst"]) {
+    assert.equal((await decide(agent, "undrop")).behavior, "allow", agent);
+    assert.equal((await decide(agent, "undrop", "bg-call")).behavior, "allow", agent);
+  }
+  const r = await decide("developer", "undrop");
+  assert.equal(r.behavior, "deny");
+  assert.match(String(r.message), /product-owner \(business findings\) or the senior-analyst/);
+});
+
 void test("product-owner: every op other than drop is refused and names who calls it", async () => {
   for (const op of ["design", "findings", "publish"])
     for (const agent of ["product-owner", "xenomoon:product-owner"]) {

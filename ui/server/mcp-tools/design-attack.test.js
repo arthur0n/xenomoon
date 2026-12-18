@@ -33,7 +33,9 @@ const MIXED =
   '## [P1][tech] Cache has no bound\n- where: design: "cache"\n\n## [P2][business] Refund rule missing?\n- where: design: "refund"\n\n## [P3][tech] Log line unclear\n- where: a.js:2\n\nTOTAL: 3 findings (0 P0, 1 P1, 1 P2, 1 P3)\n';
 const ONLY_BUSINESS =
   '## [P2][business] Who approves a refund?\n- where: design: "refund"\n\nTOTAL: 1 findings (0 P0, 0 P1, 1 P2, 0 P3)\n';
-const BAD = TWO.split("\n\n## [P2]")[0] + "\n\nTOTAL: 3 findings (1 P0, 1 P1, 1 P2, 0 P3)\n";
+// #214: a finding-like heading that is no block is refused; a wrong TOTAL alone only warns.
+const BAD = TWO.split("\n\n## [P2]")[0] + "\n\n### [P1] Deep\n\nTOTAL: 1 finding (1 P0, 0 P1, 0 P2, 0 P3)\n"; // prettier-ignore
+const MISCOUNTED = TWO.replace("TOTAL: 2 findings (1 P0, 0 P1, 1 P2, 0 P3)", "TOTAL: 1 finding (1 P0, 0 P1, 0 P2, 0 P3)"); // prettier-ignore
 
 /** Install the stub: it counts its spawns in SPAWNS and prints the payload. One spawn per run.
  * @param {string} rawOutput @param {number} [exitCode] @param {number} [delayMs] waits before printing */
@@ -235,6 +237,15 @@ test("after the run: a text the parser refuses saves nothing and names the parke
   const file = String(/full review: (.+)$/m.exec(out)?.[1]);
   assert.ok(out.includes(`Full text: ${file}`), "the note names the parked file");
   assert.equal(flowOf()?.attack, undefined);
+});
+
+test("after the run: a TOTAL line that disagrees with the blocks saves the blocks and names the warning", async () => {
+  installStub(MISCOUNTED);
+  await flow(84, "design");
+  approveDesign(84);
+  const out = await codex(ATTACK);
+  assert.match(out, /^saved for #84: 2 findings \(1 P0, 0 P1, 1 P2, 0 P3\)\. Warning: the TOTAL line "TOTAL: 1 finding/m); // prettier-ignore
+  assert.equal(flowOf()?.attack?.findings.length, 2);
 });
 
 test("after the run: a degraded run (non-zero exit) saves nothing and says NOT saved", async () => {

@@ -18,6 +18,8 @@ const { findOpenFlow } = await import("../features/tasks/flow-task.js");
 const { ackNoneKept, dropFinding } = await import("../features/tasks/design-record.js");
 const { textOf, isError, attacked, moveTo, FINDINGS, say, dispatched } =
   await import("./design-tool-test-support.js");
+/** The fixed findings with a title each: a drop repeats it (#214). */
+const TITLED = FINDINGS.map((f) => ({ ...f, title: `title ${f.id}` }));
 
 beforeEach(() => {
   rmSync(path.join(scratch, ".xenomoon"), { recursive: true, force: true });
@@ -51,7 +53,11 @@ function attackOf(issue) {
 function drop(ids) {
   for (const id of ids) {
     const r = store.writeFlowRecord(84, (f) =>
-      dropFinding(f, { id, by: "senior-analyst", why: `why ${id}` }, "2026-12-06T10:00:00Z"),
+      dropFinding(
+        f,
+        { id, by: "senior-analyst", why: `why ${id}`, findingTitle: `title ${id}` },
+        "2026-12-06T10:00:00Z",
+      ),
     );
     assert.ok("state" in r, "error" in r ? r.error : "");
   }
@@ -99,7 +105,7 @@ function makeOwner() {
 const FIND = (ids) => ({ op: "findings", issue: 84, findings: ids.map(say) });
 
 void test("drops: a dropped id in the findings input is refused, naming who dropped it and why; no screen", async () => {
-  await attacked(84, FINDINGS);
+  await attacked(84, TITLED);
   drop(["F2"]);
   const o = makeOwner();
   const p = o.call(FIND(["F1", "F2", "F3", "F4"]));
@@ -112,7 +118,7 @@ void test("drops: a dropped id in the findings input is refused, naming who drop
 });
 
 void test("drops: the screen shows only the kept findings and lists the dropped one with who and why; the answer saves the kept ones", async () => {
-  await attacked(84, FINDINGS);
+  await attacked(84, TITLED);
   drop(["F2"]);
   const o = makeOwner();
   const p = o.call(FIND(["F1", "F3", "F4"]));
@@ -131,7 +137,7 @@ void test("drops: the screen shows only the kept findings and lists the dropped 
 });
 
 void test("drops: a saved attack with no drops shows every finding and no dropped list, as before", async () => {
-  await attacked(84, FINDINGS);
+  await attacked(84, TITLED);
   const o = makeOwner();
   const p = o.call(FIND(["F1", "F2", "F3", "F4"]));
   await new Promise((r) => setImmediate(r));
@@ -142,7 +148,7 @@ void test("drops: a saved attack with no drops shows every finding and no droppe
 });
 
 void test("drops: every finding dropped, findings [] shows the 0-kept screen; the owner's OK saves noneKeptOkAt and the issue is ready", async () => {
-  await attacked(84, FINDINGS);
+  await attacked(84, TITLED);
   drop(["F1", "F2", "F3", "F4"]);
   const o = makeOwner();
   const p = o.call(FIND([]));
@@ -158,7 +164,7 @@ void test("drops: every finding dropped, findings [] shows the 0-kept screen; th
 });
 
 void test("drops: on the 0-kept screen, a closed card or a reply without the OK saves nothing", async () => {
-  await attacked(84, FINDINGS);
+  await attacked(84, TITLED);
   drop(["F1", "F2", "F3", "F4"]);
   const before = tasksFile();
   const o = makeOwner();
@@ -180,7 +186,7 @@ void test("drops: on the 0-kept screen, a closed card or a reply without the OK 
 });
 
 void test("drops: the OK is stamp-checked: a record changed while the 0-kept screen was open refuses it and writes nothing", async () => {
-  await attacked(84, FINDINGS);
+  await attacked(84, TITLED);
   drop(["F1", "F2", "F3", "F4"]);
   const o = makeOwner();
   const p = o.call(FIND([]));

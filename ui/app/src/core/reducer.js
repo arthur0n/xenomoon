@@ -47,11 +47,26 @@ function foldSession(s, msg) {
   return { ...s, session: { ...s.session, id: msg.id, ...key } };
 }
 
+/** @typedef {Extract<ServerMsg, { type: "autonomousMode" | "pulse" | "ownerRules" }>} HeaderSnapshot */
+const HEADER_SNAPSHOTS = new Set(["autonomousMode", "pulse", "ownerRules"]);
+/** @param {ServerMsg} msg @returns {msg is HeaderSnapshot} */
+const isHeaderSnapshot = (msg) => HEADER_SNAPSHOTS.has(msg.type);
+
+/** The top bar's snapshots, each replacing its slice: Autonomous Mode, Pulse and the owner's
+ * switches of this session (#222). @param {State} s @param {HeaderSnapshot} msg @returns {State} */
+function foldHeaderSnapshot(s, msg) {
+  if (msg.type === "autonomousMode") return { ...s, autonomousMode: msg.payload };
+  if (msg.type === "pulse") return { ...s, pulse: msg.payload };
+  return { ...s, ownerRules: { findings: msg.findings, design: msg.design, lines: msg.lines } };
+}
+
 /** @param {State} s @param {ServerMsg} msg @returns {State} */
 export function reduce(s, msg) {
-  // The cards go first, so the switch stays inside the complexity limit (one label per message).
+  // The cards, the session messages and the top bar's snapshots go first, so the switch stays
+  // inside the complexity limit (one label per message).
   if (isCard(msg)) return foldCard(s, msg);
   if (isSessionMsg(msg)) return foldSession(s, msg);
+  if (isHeaderSnapshot(msg)) return foldHeaderSnapshot(s, msg);
   switch (msg.type) {
     case "tasks":
       return { ...s, tasks: msg.tasks }; // SNAPSHOT — replace
@@ -91,10 +106,6 @@ export function reduce(s, msg) {
       return foldHermes(s, msg);
     case "extAgent":
       return foldExtAgent(s, msg);
-    case "autonomousMode":
-      return { ...s, autonomousMode: msg.payload }; // SNAPSHOT — replace
-    case "pulse":
-      return { ...s, pulse: msg.payload }; // SNAPSHOT — replace
     case "event":
       return reduceEvent(s, msg.message);
     case "hello": // checked by connection.js; no state of its own

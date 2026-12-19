@@ -35,6 +35,15 @@ export function projectTasksFile(projectDir) {
   return path.join(projectDir, ".xenomoon", "tasks.json");
 }
 
+/**
+ * The project's owner-rules file: `<project>/.xenomoon/owner-rules.json`. Joined, never resolved.
+ * @param {string} projectDir
+ * @returns {string}
+ */
+export function projectOwnerRulesFile(projectDir) {
+  return path.join(projectDir, ".xenomoon", "owner-rules.json");
+}
+
 /** The one symlink resolver of ui/lib: the real path of `p` (a relative `p` resolves against
  * process.cwd()), or `orElse(p)` when it cannot be resolved (missing, unreadable). Callers pick the
  * fallback: `(x) => x` keeps `p`, `path.resolve` makes it absolute, `path.normalize` only tidies it.
@@ -71,12 +80,14 @@ export function realAsFarAsExists(p, realpath = realpathSync.native) {
 /** The state files' names, lowercase: the ones a protected `.xenomoon` folder holds (pause.json:
  * the owner's pause, #159, written only by the tasks tool's ops "pause" / "continue";
  * spawn-marks.json: each spawn's foreground/background mark, #214, written only by
- * ui/server/core/session-stream-tracker.js). */
+ * ui/server/core/session-stream-tracker.js; owner-rules.json: the owner's switches per session,
+ * #222, written only by ui/server/core/owner-rules.js). */
 export const STATE_NAMES = /** @type {const} */ ([
   "tasks.json",
   "settings.json",
   "pause.json",
   "spawn-marks.json",
+  "owner-rules.json",
 ]);
 /** @typedef {typeof STATE_NAMES[number]} StateName */
 
@@ -104,7 +115,8 @@ function stateFileLinkedTo(target, roots) {
 }
 
 /**
- * Which framework-owned state file `filePath` names, or null: a STATE_NAMES file (`tasks.json`, `settings.json`, `pause.json`, `spawn-marks.json`) of
+ * Which framework-owned state file `filePath` names, or null: a STATE_NAMES file (`tasks.json`, `settings.json`, `pause.json`, `spawn-marks.json`,
+ * `owner-rules.json`) of
  * a `.xenomoon` folder anywhere in the project tree (`<projectDir>` or any descendant, e.g. a
  * workspace child's `app/.xenomoon/tasks.json`) or in `boardDir`'s tree (the owner board's folder,
  * `ownerBoardDir(projectDir)` in ui/lib/workspace.js: the workspace root for a child-bound
@@ -126,6 +138,55 @@ export function protectedStateFile(filePath, projectDir, base = projectDir, boar
   return stateFileUnder(target, roots) ?? stateFileLinkedTo(target, roots);
 }
 
+/** The file tools that read: the state files in READ_PROTECTED_NAMES are refused to them (#222). */
+export const READ_TOOLS = new Set(["Read", "Grep", "Glob", "NotebookRead"]);
+
+/** The state files no agent may read (#222), a subset of STATE_NAMES. */
+export const READ_PROTECTED_NAMES = /** @type {readonly StateName[]} */ (["owner-rules.json"]);
+
+/** The refusal of a read of a READ_PROTECTED_NAMES file; neutral, it says nothing of its content. */
+export const PROTECTED_READ_DENY =
+  "This path is a framework state file under .xenomoon (or a .xenomoon folder that holds one): " +
+  "it is not readable by agents. Read or search the project's own files instead.";
+
+/** The path a READ_TOOLS call reads: a search's `path`, else the file; null when there is none.
+ * @param {boolean} search Grep or Glob @param {unknown} input @returns {string | null} */
+function readPath(search, input) {
+  const i = /** @type {{ file_path?: unknown, notebook_path?: unknown, path?: unknown } | null} */ (
+    input
+  );
+  const p = search ? i?.path : (i?.file_path ?? i?.notebook_path);
+  return typeof p === "string" && p && !p.includes("\0") ? p : null;
+}
+
+/**
+ * Whether `toolName` (a READ_TOOLS tool) with `input` can read a READ_PROTECTED_NAMES file of the
+ * project tree or the owner board's tree: Read / NotebookRead of the file (any spelling, `..` and
+ * symlinks resolved, as protectedStateFile), or a Grep / Glob whose `path` is the file or a
+ * `.xenomoon` folder of those trees. A search of a folder above a `.xenomoon` folder (the project
+ * root) is not refused, so normal searches of the project keep working.
+ * @param {string} toolName @param {unknown} input @param {string} projectDir
+ * @param {string} [base] @param {string} [boardDir] @returns {boolean}
+ */
+export function protectedReadRefused(
+  toolName,
+  input,
+  projectDir,
+  base = projectDir,
+  boardDir = projectDir,
+) {
+  if (!READ_TOOLS.has(toolName) || !projectDir) return false;
+  const search = toolName === "Grep" || toolName === "Glob";
+  const p = readPath(search, input);
+  if (!p) return false;
+  const name = protectedStateFile(p, projectDir, base, boardDir);
+  if (name) return READ_PROTECTED_NAMES.includes(name);
+  if (!search) return false;
+  return READ_PROTECTED_NAMES.some(
+    (n) => protectedStateFile(path.join(p, n), projectDir, base, boardDir) === n,
+  );
+}
+
 /** The refusal for a direct edit of a protected state file, naming what to use instead.
  * @param {StateName} name @returns {string} */
 export function protectedStateDeny(name) {
@@ -136,8 +197,10 @@ export function protectedStateDeny(name) {
         ? 'The pause is set and ended only by the owner\'s word, through the tasks tool\'s ops "pause" and "continue".'
         : name === "spawn-marks.json"
           ? "The server records each agent spawn's foreground or background mark there itself; no tool changes it."
-          : "The way of working (`waysOfWorking`) is recorded by the owner's answers to the setup " +
-            "questions; every other setting changes through the onboarding / approval-policy flow.";
+          : name === "owner-rules.json"
+            ? "Only the owner changes it, on his own page."
+            : "The way of working (`waysOfWorking`) is recorded by the owner's answers to the setup " +
+              "questions; every other setting changes through the onboarding / approval-policy flow.";
   return (
     `Direct edits of .xenomoon/${name} are refused for every agent: only the framework's own ` +
     `tools write it. ${instead}`

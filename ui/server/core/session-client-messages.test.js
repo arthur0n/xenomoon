@@ -139,6 +139,21 @@ test("a refused policy leaves the session unchanged and sends the current value 
   );
 });
 
+// #222: the owner's switch click sets only booleans on this session and sends the snapshot back.
+test("owner_rules sets the session's switches and sends the snapshot; a non-boolean is ignored", () => {
+  const { deps, holder } = makeDeps();
+  handleClientMessage(raw({ type: "owner_rules", findings: true }), deps);
+  handleClientMessage(raw({ type: "owner_rules", design: "yes", findings: 1 }), deps);
+  assert.deepEqual(holder.ownerRules, { findings: true, design: false, lines: [] });
+  assert.deepEqual(
+    deps.send.mock.calls.map((c) => /** @type {unknown} */ (c.arguments[0])),
+    [
+      { type: "ownerRules", findings: true, design: false, lines: [] },
+      { type: "ownerRules", findings: true, design: false, lines: [] },
+    ],
+  );
+});
+
 const { validCid } = await import("./session-client-messages.js");
 const CID = "a1b2-C3_d4";
 

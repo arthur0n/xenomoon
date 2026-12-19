@@ -1,7 +1,7 @@
 // The project page's top bar with: side panel toggle,
-// brand, project chip, then approvals, autonomous and pulse pills, usage, mode select, session status, the
-// settings button (the Settings window mounts here, in its own guard) and activity toggle;
-// `send` reaches the two pills. The tab title follows the project.
+// brand, project chip, then approvals, autonomous and pulse pills, the owner's switches (own guard),
+// usage, mode select, session status, the settings button (the Settings window mounts here, in its
+// own guard) and activity toggle; `send` reaches the two pills and the switches. The tab title follows the project.
 import { useEffect, useState } from "react";
 import { WindowGuard } from "../../components/WindowGuard.jsx";
 import { chipPath, homePath, pageTitle } from "../../features/project/header-text.js";
@@ -13,6 +13,7 @@ import ApprovalsPill from "../../features/approvals/ApprovalsPill.jsx";
 import AutonomousPill from "../../features/autonomous/AutonomousPill.jsx";
 import PulsePill from "../../features/autonomous/PulsePill.jsx";
 import ModeSelect from "../../features/sessions/ModeSelect.jsx";
+import OwnerRules from "../../features/sessions/OwnerRules.jsx";
 import SettingsModal, { settingsFrame } from "../../features/settings/SettingsModal.jsx";
 import { topbarModelText, usageText } from "../../features/sessions/status-view.js";
 import { stuckLabel } from "../../core/format.js";
@@ -170,6 +171,7 @@ export default function Topbar({ send, panels, onToggleSidebar, onToggleActivity
         <ApprovalsPill />
         <AutonomousPill send={send} />
         <PulsePill send={send} />
+        <OwnerRules send={send} />
         <Usage />
         <ModeSelect send={send} />
         <SessionStatus />

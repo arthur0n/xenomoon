@@ -247,6 +247,27 @@ test("an edit of tasks.json or settings.json is denied for every agent; debrief-
   assert.equal(await gate("Read", { file_path: ".xenomoon/tasks.json" }, "developer"), null);
 });
 
+// #222: owner-rules.json is not readable by any agent; tasks.json and a normal search still are.
+test("a Read or .xenomoon Grep of owner-rules.json is denied for every agent; tasks.json and a project Grep pass", async () => {
+  const { PROTECTED_READ_DENY } = await import("../../lib/project-paths.js");
+  /** @param {string} toolName @param {Record<string, unknown>} input @param {string} agent */
+  const gate = (toolName, input, agent) =>
+    preToolGate({ session: {}, waitFor: async () => ({ allow: false }), log: () => {}, toolName, input, agent }); // prettier-ignore
+  const denied = { behavior: "deny", message: PROTECTED_READ_DENY };
+  for (const agent of ["main", "developer"]) {
+    assert.deepEqual(
+      await gate("Read", { file_path: ".xenomoon/owner-rules.json" }, agent),
+      denied,
+    );
+    const up = path.join(project, "src", "..", ".XENOMOON", "Owner-Rules.json");
+    assert.deepEqual(await gate("Read", { file_path: up }, agent), denied, agent);
+    assert.deepEqual(await gate("Grep", { pattern: "x", path: ".xenomoon" }, agent), denied);
+  }
+  assert.equal(await gate("Read", { file_path: ".xenomoon/tasks.json" }, "developer"), null);
+  assert.equal(await gate("Grep", { pattern: "x", path: project }, "developer"), null);
+  assert.equal(await gate("Grep", { pattern: "x" }, "developer"), null);
+});
+
 test("a child-bound session's edit of the workspace root's tasks.json is denied", async () => {
   const { protectedStateDeny } = await import("../../lib/project-paths.js");
   mkdirSync(path.join(wsRoot, ".xenomoon"), { recursive: true });

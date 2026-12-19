@@ -66,6 +66,15 @@
         ]
       },
       {
+        "matcher": "Read|Grep|Glob|NotebookRead",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/consequential-gate.mjs\""
+          }
+        ]
+      },
+      {
         "matcher": "Read",
         "hooks": [
           {

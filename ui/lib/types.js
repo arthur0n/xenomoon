@@ -390,6 +390,15 @@
  * @property {Record<string, string>} seen - id -> fingerprint; the delta memory
  */
 
+// ---------- Owner rules ----------
+/** One line written when an owner switch answered for him (#222).
+ * @typedef {{ at: string, text: string }} OwnerRuleLine */
+/** The owner's two switches of one session, both off by default, and its lines (the newest 20).
+ * Held on the live session; saved per SDK session id in .xenomoon/owner-rules.json.
+ * @typedef {{ findings: boolean, design: boolean, lines: OwnerRuleLine[] }} OwnerRules */
+/** Server -> browser: the session's owner rules, a snapshot (on change and on resync).
+ * @typedef {{ type: "ownerRules" } & OwnerRules} OwnerRulesMsg */
+
 // ---------- WebSocket messages ----------
 /** The fixed-shape screen the owner approves a technical Design on (issue #113): the Design itself
  * (its eight lines and its slices) or Codex's findings on it. The browser draws it; the agent only
@@ -435,7 +444,7 @@
 /**
  * Server -> browser. Discriminated on `type`.
  * @typedef {(
- *   | { type: "status", text: string }
+ *   | { type: "status", text: string, ownerRule?: true }
  *   | { type: "event", message: SdkEvent }
  *   | { type: "ask", id: number, boot: string, input: { questions?: Question[] }, agent?: string }
  *   | { type: "form", id: number, boot: string, input: FormSpec, agent?: string }
@@ -461,6 +470,7 @@
  *   | DesignMsg
  *   | AskCardMsg
  *   | SetupStartedMsg
+ *   | OwnerRulesMsg
  * )} ServerMsg */
 
 /** A row in the activity log. `color` (optional) is an inline pill color — used by Hermes
@@ -486,6 +496,7 @@
  *   | { type: "start_setup" }
  *   | { type: "autonomous_mode", action: "start" | "stop", goal?: string }
  *   | { type: "pulse_mode", action: "start" | "stop" | "now" }
+ *   | { type: "owner_rules", findings?: boolean, design?: boolean }
  * )} ClientMsg */
 /** A card's tool's own verdict on an owner reply (PendingEntry.apply, #132).
  * @typedef {{ applied: boolean, reason?: string }} ApplyOutcome */

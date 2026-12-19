@@ -423,16 +423,24 @@ async function libraryRecordGate(root, call) {
  * outside EDIT_TOOLS returns before any project lookup. Relative paths resolve against the
  * session's cwd. Fail-open when the predicate cannot be loaded, like every other error. Then a
  * sub-agent's edit of the main checkout (mainCheckoutGate).
- * @param {string} toolName @param {unknown} filePath @param {string} cwd @param {boolean} isSubagent */
-async function stateFileGate(toolName, filePath, cwd, isSubagent) {
+ * A read tool (READ_TOOLS) that can reach a state file no agent reads is refused the same way.
+ * @param {string} toolName @param {unknown} filePath @param {string} cwd @param {boolean} isSubagent
+ * @param {unknown} toolInput the whole tool input (a read tool's `path`) */
+async function stateFileGate(toolName, filePath, cwd, isSubagent, toolInput) {
   const { helper, why } = await loadPolicyHelper();
   try {
     const pp = await import(path.join(frameworkRoot(helper), "ui", "lib", "project-paths.js"));
-    if (!pp.EDIT_TOOLS.has(toolName)) return;
+    const read = pp.READ_TOOLS?.has(toolName) === true;
+    if (!read && !pp.EDIT_TOOLS.has(toolName)) return;
     const { projectDir } = await sessionPolicy(helper, cwd, why);
     const ws = await import(path.join(frameworkRoot(helper), "ui", "lib", "workspace.js"));
     const dir = projectDir || cwd;
     const board = ws.ownerBoardDir(dir, { lenient: true });
+    if (read) {
+      if (pp.protectedReadRefused(toolName, toolInput, dir, cwd || projectDir, board))
+        deny(pp.PROTECTED_READ_DENY);
+      return;
+    }
     const name = pp.protectedStateFile(filePath, dir, cwd || projectDir, board);
     if (name) deny(pp.protectedStateDeny(name));
     await libraryRecordGate(frameworkRoot(helper), { toolName, filePath, root: dir, base: cwd || dir }); // prettier-ignore
@@ -490,6 +498,8 @@ process.stdin.on("end", () => {
     let toolName = "";
     /** @type {unknown} an edit tool's target path */
     let editPath = "";
+    /** @type {unknown} the whole tool input (a read tool's `path`) */
+    let toolInput;
     /** @type {unknown} the session's folder — it, not the install, names the project */
     let cwd;
     try {
@@ -500,6 +510,7 @@ process.stdin.on("end", () => {
       cmd = payload.tool_input?.command;
       toolName = String(payload.tool_name);
       editPath = payload.tool_input?.file_path ?? payload.tool_input?.notebook_path ?? "";
+      toolInput = payload.tool_input;
       // Only a JSON string names a folder; anything else is "no project" → every action asks.
       // A NUL cannot be part of a real path, and a C-string API would cut the value at it — the
       // cut prefix could name a real project that allows. It is "no project" too.
@@ -512,9 +523,9 @@ process.stdin.on("end", () => {
     } catch {
       process.exit(0); // unparseable payload → never block
     }
-    // No command: not a Bash call. An edit tool meets the state-file refusal; anything else exits.
+    // No command: not a Bash call. An edit or read tool meets the state-file refusal; anything else exits.
     if (typeof cmd !== "string" || !cmd) {
-      await stateFileGate(toolName, editPath, /** @type {string} */ (cwd), isSubagent);
+      await stateFileGate(toolName, editPath, /** @type {string} */ (cwd), isSubagent, toolInput);
       process.exit(0);
     }
 

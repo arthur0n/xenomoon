@@ -4,6 +4,7 @@
 @import "../../core/base.css";
 @import "./frame.css";
 @import "./topbar.css";
+@import "../../features/sessions/OwnerRules.css";
 @import "./sidebar.css";
 @import "./left-rail.css";
 @import "../../features/chat/chat.css";

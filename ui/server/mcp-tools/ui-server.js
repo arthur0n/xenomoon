@@ -25,6 +25,7 @@ import { makeRejectFindingTool } from "./reject-finding-tool.js";
 import { changeDirFor, repoChangeFolders } from "../features/library/change-folder.js";
 import { readTasks, writeFlowRecord } from "../features/tasks/tasks-store.js";
 import { DOMAIN_PLUGIN_DIR, PROJECT_DIR } from "../core/config.js";
+import { findByKey } from "../core/registry.js";
 
 /** `generated.by` of a record the session's library tool writes when the call carries no `_by`
  * (the caller's name, stamped by ui-control.js, gives `agent:<name>`). */
@@ -52,7 +53,10 @@ export function buildUiServer({ waitFor, callers, send, hermesPush, disarm, log,
     version: "0.1.0",
     tools: [
       makeFormTool(waitFor, callers, log),
-      makeDesignTool(waitFor, log, callers),
+      // The design tool reads the owner's switches of THIS session at call time (#222).
+      makeDesignTool(waitFor, log, callers, undefined, undefined, undefined, () =>
+        findByKey(key ?? null),
+      ),
       makeTaskTool(send, key),
       makeAskTool(send, log, key),
       makePromoteTool(send),

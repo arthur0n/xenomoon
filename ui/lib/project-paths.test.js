@@ -3,6 +3,9 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import {
   projectLogDir,
+  projectOwnerRulesFile,
+  PROTECTED_READ_DENY,
+  protectedReadRefused,
   protectedStateDeny,
   protectedStateFile,
   realAsFarAsExists,
@@ -156,11 +159,27 @@ test("protectedStateDeny for pause.json names the ops that set and end the pause
 });
 
 // #214: the spawn marks are state too — only the stream tracker writes them.
-test("STATE_NAMES lists the four state files", () => {
+// #222: the owner's switches are state too — only ui/server/core/owner-rules.js writes them.
+test("STATE_NAMES lists the five state files", () => {
   assert.deepEqual(
     [...STATE_NAMES],
-    ["tasks.json", "settings.json", "pause.json", "spawn-marks.json"],
+    ["tasks.json", "settings.json", "pause.json", "spawn-marks.json", "owner-rules.json"],
   );
+});
+
+test("protectedStateFile names owner-rules.json; its refusal says only the owner changes it on his page", () => {
+  assert.equal(
+    protectedStateFile(path.join(proj, ".xenomoon/owner-rules.json"), proj),
+    "owner-rules.json",
+  );
+  assert.equal(protectedStateFile(".XENOMOON/Owner-Rules.JSON", proj), "owner-rules.json");
+  assert.equal(protectedStateFile("owner-rules.json", proj), null);
+  assert.equal(projectOwnerRulesFile("/a/b"), "/a/b/.xenomoon/owner-rules.json");
+  const msg = protectedStateDeny("owner-rules.json");
+  assert.match(msg, /Direct edits of \.xenomoon\/owner-rules\.json are refused/);
+  assert.match(msg, /Only the owner changes it, on his own page\./);
+  // Beyond its own file name, the refusal says nothing of what the file is for.
+  assert.doesNotMatch(msg.replaceAll("owner-rules.json", ""), /switch|finding|design|approv|rule/i);
 });
 
 test("protectedStateFile names spawn-marks.json; its refusal says the server writes it", () => {
@@ -184,4 +203,32 @@ test("realAsFarAsExists with an injected realpath: nearest existing parent's rea
   };
   assert.equal(realAsFarAsExists("/virt/wt/sub", realpath), "/real/virt/wt/sub");
   assert.equal(realAsFarAsExists("/virt/x", realpath), "/real/virt/x");
+});
+
+// #222: the read refusal — owner-rules.json only, by Read / NotebookRead of the file or a Grep /
+// Glob of a .xenomoon folder; tasks.json, the project root and other tools pass.
+test("protectedReadRefused refuses only what can read owner-rules.json", () => {
+  const rr = (/** @type {string} */ t, /** @type {unknown} */ i) =>
+    protectedReadRefused(t, i, proj);
+  assert.equal(rr("Read", { file_path: ".xenomoon/owner-rules.json" }), true);
+  assert.equal(rr("Read", { file_path: path.join(root, "link/.XENOMOON/Owner-Rules.JSON") }), true);
+  assert.equal(rr("NotebookRead", { notebook_path: "app/.xenomoon/owner-rules.json" }), true);
+  assert.equal(rr("Grep", { pattern: "x", path: ".xenomoon" }), true);
+  assert.equal(rr("Grep", { pattern: "x", path: path.join(proj, ".xenomoon", "owner-rules.json") }), true); // prettier-ignore
+  assert.equal(rr("Glob", { pattern: "*", path: "app/.xenomoon" }), true);
+  assert.equal(rr("Read", { file_path: ".xenomoon/tasks.json" }), false);
+  assert.equal(rr("Grep", { pattern: "x", path: ".xenomoon/tasks.json" }), false);
+  assert.equal(rr("Grep", { pattern: "x", path: proj }), false);
+  assert.equal(rr("Grep", { pattern: "x", path: ".xenomoon/handoffs" }), false);
+  assert.equal(rr("Grep", { pattern: "x" }), false);
+  assert.equal(
+    rr("Edit", { file_path: ".xenomoon/owner-rules.json" }),
+    false,
+    "edits: protectedStateFile",
+  );
+  assert.equal(
+    rr("Read", { file_path: path.join(root, "other/.xenomoon/owner-rules.json") }),
+    false,
+  );
+  assert.doesNotMatch(PROTECTED_READ_DENY, /owner|rule|switch/i);
 });

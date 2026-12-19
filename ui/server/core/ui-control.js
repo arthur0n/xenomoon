@@ -32,7 +32,14 @@ import { migrationsPending } from "../../lib/migrations.js";
 import { SPAWN_TOOLS } from "../../lib/spawn-tools.js";
 import { ONCE_BUTTONS } from "../../lib/permission-buttons.js";
 import { pushContractStops } from "../cli/issuekit-push.js";
-import { protectedStateFile, protectedStateDeny, realPathOr } from "../../lib/project-paths.js";
+import {
+  protectedStateFile,
+  protectedStateDeny,
+  protectedReadRefused,
+  PROTECTED_READ_DENY,
+  READ_TOOLS,
+  realPathOr,
+} from "../../lib/project-paths.js";
 import { ownerBoardDir } from "../../lib/workspace.js";
 import { packageDecision } from "../../lib/package-gate.js";
 import {
@@ -588,6 +595,13 @@ export async function preToolGate({ session, waitFor, log, toolName, input, agen
       log("auto", { type: "permission", toolName, policy: "state-file-deny" });
       return { behavior: /** @type {const} */ ("deny"), message: protectedStateDeny(name) };
     }
+  }
+  if (
+    READ_TOOLS.has(toolName) &&
+    protectedReadRefused(toolName, input, PROJECT_DIR, PROJECT_DIR, ownerBoardDir(PROJECT_DIR, { lenient: true })) // prettier-ignore
+  ) {
+    log("auto", { type: "permission", toolName, policy: "state-file-deny" });
+    return { behavior: /** @type {const} */ ("deny"), message: PROTECTED_READ_DENY };
   }
   const consequential = await consequentialActionGate({
     session,

@@ -24,6 +24,7 @@ import { features } from "./feature-port.js";
 import { readBuildId } from "./app-build.js";
 import { handOffLoop } from "./autonomous-holder.js";
 import { holdsOpen } from "./session-hold.js";
+import { ownerOnly, ownerRulesMsg, saveOnId } from "./owner-rules.js";
 
 /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
 /** @typedef {import("../../lib/types.js").Reply} Reply */
@@ -68,6 +69,7 @@ import { holdsOpen } from "./session-hold.js";
  *   activitySeq: number,
  *   chat: import("./chat-window.js").ChatWindow,
  *   textWait?: import("./turn-end.text-wait.js").TextWait,
+ *   ownerRules?: import("../../lib/types.js").OwnerRules,
  * }} LiveSession */
 /** What the pending writers need: the Map plus the activity stamp they bump (a LiveSession fits).
  * @typedef {{ pending: Pending, activitySeq: number }} PendingHolder */
@@ -106,6 +108,7 @@ export function createLogger(conn) {
   });
   /** @param {string} dir @param {OutMsg} obj */
   const log = (dir, obj) => {
+    if (ownerOnly(obj)) return; // the owner's switches and rule notices stay off agent-readable logs (#222)
     logStream.write(
       JSON.stringify({ ts: new Date().toISOString(), dir, ...redactImages(obj) }) + "\n",
     );
@@ -489,6 +492,7 @@ export function buildSessionHooks({ ls, send, session, runningByTask }) {
     emitRunning(runningByTask, page);
     page({ type: "promotions", items: features().promotions.readPromotions() });
     page({ type: "autonomousMode", payload: features().autonomous.readAutonomous() });
+    page(ownerRulesMsg(ls.ownerRules)); // this session's own switches (#222)
   };
   ls.resync = resync;
   // Register in the live-session registry the moment the SDK reveals the session id (mid-stream),
@@ -499,6 +503,7 @@ export function buildSessionHooks({ ls, send, session, runningByTask }) {
     if (ls.id && ls.id !== id) dropLive(ls.id);
     ls.id = id;
     registerLive(id, ls);
+    saveOnId(ls); // a switch clicked before the id is kept under this session's id (#222)
     if (!ls.announced) {
       ls.announced = true;
       send({ type: "session", id, key: ls.key });

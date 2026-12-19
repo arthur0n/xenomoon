@@ -73,6 +73,7 @@
  * @property {boolean} busy                - hive MAIN turn in flight (drives the composer button)
  * @property {import("../../../lib/types.js").Autonomous} autonomousMode - the standing Main Goal + ON/OFF flag (header badge)
  * @property {Omit<import("../../../lib/types.js").Pulse, "seen">} pulse - ambient landing sweep; the LED reads this (server owns it, `seen` stays server-side)
+ * @property {import("../../../lib/types.js").OwnerRules} ownerRules - this session's owner switches and their lines (#222), replaced by every `ownerRules` snapshot
  */
 
 /** @returns {State} */
@@ -118,5 +119,6 @@ export function initialState() {
       suppressed: 0,
       lastError: null,
     },
+    ownerRules: { findings: false, design: false, lines: [] },
   };
 }

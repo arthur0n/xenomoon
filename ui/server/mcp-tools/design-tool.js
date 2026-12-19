@@ -23,6 +23,8 @@ import { publishDesign } from "../features/tasks/design-publish.js";
 import { defaultPostDrop, dropOp, undropOp } from "./design-drop.js";
 import { DESIGN_TOOL, PROJECT_DIR } from "../core/config.js";
 import { KEEP_DESCRIPTION, KEEP_SCHEMA, defaultLandKeep } from "./design-tool.keep.js";
+import { designRule, findingsRule, noOwner, showOrRule } from "./design-tool.rules.js";
+import { parseDesignPackages } from "../../lib/design-packages.js";
 
 /** @typedef {import("../../lib/types.js").FlowState} FlowState */
 /** @typedef {import("../../lib/types.js").DesignFinding} DesignFinding */
@@ -226,6 +228,8 @@ const changeText = (reply) => clean(reply?.values?.change);
  * @param {WaitFor} waitFor @param {Publisher} publish @param {string} agent the caller's label
  * @param {{ issue: string | number, title?: string, lines?: Record<string, string | undefined>, slices?: Array<{ title: string, text: string, together?: number[] }>, keep?: unknown }} args
  * @param {import("./design-tool.keep.js").LandKeep} landKeep writes the internal records on approval
+ * @param {import("./design-tool.rules.js").OwnerOf} owner the calling session: with his Design
+ *   switch on, his rule approves every slice instead of the screen (design-tool.rules.js)
  * @returns {Promise<Result>} */
 async function showDesign(
   waitFor,
@@ -233,6 +237,7 @@ async function showDesign(
   agent,
   { issue, title, lines, slices, keep },
   landKeep,
+  owner,
 ) {
   const at = flowAtDesign(issue, "design");
   if ("error" in at) return refuse(at.error);
@@ -252,10 +257,19 @@ async function showDesign(
     ...(design.keep ? { keep: design.keep.map((k) => ({ ...k })) } : {}),
   };
   const stamp = designStamp(at.flow);
+  // A loss or a package change is always the owner's to see: his rule never answers it (#222).
+  const ownerSees =
+    isLoss(design.lines.notDelivered) ||
+    parseDesignPackages(design.lines.external).changes.length > 0;
   return oneScreen(
     at.key,
     "design",
-    (apply) => waitFor("design", { input, agent }, apply),
+    showOrRule(
+      ownerSees ? noOwner : owner,
+      "design",
+      () => designRule(input),
+      (apply) => waitFor("design", { input, agent }, apply),
+    ),
     (reply) => designReply(at.key, design, reply, publish, stamp, landKeep),
   );
 }
@@ -354,10 +368,12 @@ function findingsMismatch(saved, dropped, given) {
  * Op "findings": show Codex's KEPT findings in plain words (a dropped one never; under them one
  * "N dropped" line with who and why), write the owner's answer on each. Nothing kept of 1 or more
  * findings: the "0 kept, N dropped" screen, whose OK is saved.
+ * With the owner's findings switch on, his rule answers instead of the screen (design-tool.rules.js).
  * @param {WaitFor} waitFor @param {string} agent the caller's label
  * @param {{ issue: string | number, title?: string, findings?: FindingInput[] }} args
+ * @param {import("./design-tool.rules.js").OwnerOf} owner the calling session
  * @returns {Promise<Result>} */
-async function showFindings(waitFor, agent, { issue, title, findings }) {
+async function showFindings(waitFor, agent, { issue, title, findings }, owner) {
   const at = flowAtDesign(issue, "findings");
   if ("error" in at) return refuse(at.error);
   const attack = at.flow.attack;
@@ -397,7 +413,12 @@ async function showFindings(waitFor, agent, { issue, title, findings }) {
   return oneScreen(
     at.key,
     "findings",
-    (apply) => waitFor("design", { input, agent }, apply),
+    showOrRule(
+      owner,
+      "findings",
+      () => findingsRule(input),
+      (apply) => waitFor("design", { input, agent }, apply),
+    ),
     (reply) =>
       kept.length === 0 && dropped.length > 0
         ? noneKeptReply(at.key, dropped.length, reply, stamp)
@@ -515,6 +536,8 @@ const DESCRIPTION =
  *   project's repo
  * @param {import("./design-tool.keep.js").LandKeep} [landKeep] writes an approved Design's internal
  *   decisions to keep; default: into the project folder's internal library
+ * @param {import("./design-tool.rules.js").OwnerOf} [owner] the calling live session, read at call
+ *   time for the owner's switches (#222); default: none, every screen shows
  */
 export function makeDesignTool(
   waitFor,
@@ -523,6 +546,7 @@ export function makeDesignTool(
   publish = defaultPublish,
   postDrop = defaultPostDrop,
   landKeep = defaultLandKeep,
+  owner = noOwner,
 ) {
   return tool(
     "design",
@@ -594,8 +618,8 @@ export function makeDesignTool(
       });
       if (refused) return refused;
       return args.op === "findings"
-        ? showFindings(waitFor, agent, args)
-        : showDesign(waitFor, publish, agent, args, landKeep);
+        ? showFindings(waitFor, agent, args, owner)
+        : showDesign(waitFor, publish, agent, args, landKeep, owner);
     },
   );
 }

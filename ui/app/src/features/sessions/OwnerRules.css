@@ -1,0 +1,93 @@
+/* The owner's two switches in the top bar (OwnerRules.jsx, #222). They keep the bar's 50px row:
+   one line of small switches, and the "N answered" list opens below the bar, over the page,
+   with its own scroll. Identity tokens only. */
+
+.owner-rules {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-ui);
+  font-size: 11px;
+}
+
+.owner-switch {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-3);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.owner-switch.on {
+  color: var(--accent-text);
+}
+
+.owner-switch input {
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.owner-answered {
+  font-family: var(--font-ui);
+  font-size: 11px;
+  white-space: nowrap;
+  color: var(--text-2);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 3px 8px;
+  cursor: pointer;
+}
+
+.owner-answered:hover,
+.owner-answered[aria-expanded="true"] {
+  color: var(--accent-text);
+  border-color: var(--accent-border);
+}
+
+.owner-lines {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 70;
+  width: min(360px, 92vw);
+  max-height: 240px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+
+.owner-lines li {
+  padding: 5px 10px;
+  font-size: 12px;
+  color: var(--text-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.owner-lines li:last-child {
+  border-bottom: none;
+}
+
+.owner-lines .owner-line-none {
+  color: var(--text-3);
+}
+
+/* Phone width: the switches keep their boxes, their words give way; the list stays in view. */
+@media (max-width: 720px) {
+  .owner-switch span {
+    display: none;
+  }
+
+  .owner-lines {
+    position: fixed;
+    top: 50px;
+    right: 8px;
+  }
+}

@@ -37,6 +37,7 @@ import { buildSessionEnv } from "./session-env.js";
 import { SESSION_SETTINGS } from "./session-settings.js";
 import { countPushes, makeTurnEnd } from "./turn-end.js";
 import { armUnlessHeld, dropLoops } from "./autonomous-holder.js";
+import { readOwnerRules } from "./owner-rules.js";
 
 import {
   DEFAULT_POLICY,
@@ -439,6 +440,7 @@ export function startSession(
     activitySeq: 0,
     chat: createChatWindow(), // empty; runSession seeds it on a disk resume
     textWait: { sent: false, line: "" }, // a wait written only in chat (turn-end.text-wait.js, #153)
+    ownerRules: readOwnerRules(resumeId), // a resumed session's saved switches; a new one: both off (#222)
   };
   if (ws) ownerTabs.set(ls, tab);
   trackSession(ls); // the status endpoint sees it from start (before the SDK id exists) to teardown

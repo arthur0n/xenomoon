@@ -8,7 +8,12 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parseJSON } from "./json.js";
-import { EDIT_TOOLS, protectedStateDeny } from "./project-paths.js";
+import {
+  EDIT_TOOLS,
+  PROTECTED_READ_DENY,
+  READ_TOOLS,
+  protectedStateDeny,
+} from "./project-paths.js";
 import { MAIN_CHECKOUT_EDIT_DENY } from "./main-checkout-edit.js";
 import { LIBRARY_RECORD_DENY } from "./library-paths.js";
 
@@ -67,11 +72,25 @@ test("the hook denies the main thread's Write of a library record with the share
   assert.equal(hook("Write", "docs/library/project.md"), "");
 });
 
+// #222: a Read of owner-rules.json is denied with the neutral message; tasks.json and a project
+// Grep stay silent. One spawn per call.
+test("the hook denies a Read of owner-rules.json; a Read of tasks.json and a project Grep pass", () => {
+  const out = /** @type {{ hookSpecificOutput: { permissionDecision: string, permissionDecisionReason: string } }} */ (
+    parseJSON(hook("Read", "src/../.xenomoon/owner-rules.json"))
+  ).hookSpecificOutput; // prettier-ignore
+  assert.equal(out.permissionDecision, "deny");
+  assert.equal(out.permissionDecisionReason, PROTECTED_READ_DENY);
+  assert.equal(hook("Read", ".xenomoon/tasks.json"), "");
+  const grep = { tool_name: "Grep", tool_input: { pattern: "x", path: project }, agent_id: "a1", cwd: project }; // prettier-ignore
+  const r = spawnSync("node", [GATE], { input: JSON.stringify(grep), encoding: "utf8" });
+  assert.equal(r.stdout, "", r.stderr);
+});
+
 test("the hook stays silent on an edit of another .xenomoon file", () => {
   assert.equal(hook("Edit", ".xenomoon/debrief-queue.md"), "");
 });
 
-test("hooks.json runs the gate on every edit tool in EDIT_TOOLS", () => {
+test("hooks.json runs the gate on every tool in EDIT_TOOLS and READ_TOOLS", () => {
   const pre =
     /** @type {{ hooks: { PreToolUse: { matcher?: string, hooks: { command: string }[] }[] } }} */ (
       parseJSON(readFileSync(path.join(path.dirname(GATE), "hooks.json"), "utf8"))
@@ -79,11 +98,11 @@ test("hooks.json runs the gate on every edit tool in EDIT_TOOLS", () => {
   const wired = pre
     .filter((e) => e.hooks.some((h) => h.command.includes("consequential-gate.mjs")))
     .flatMap((e) => (e.matcher ?? "").split("|"));
-  const missing = [...EDIT_TOOLS].filter((t) => !wired.includes(t));
+  const missing = [...EDIT_TOOLS, ...READ_TOOLS].filter((t) => !wired.includes(t));
   assert.deepEqual(
     missing,
     [],
-    `add ${missing.join("|")} to the PreToolUse "Edit|Write|MultiEdit|NotebookEdit" entry that runs consequential-gate.mjs in plugin/hooks/hooks.json`,
+    `add ${missing.join("|")} to a PreToolUse entry that runs consequential-gate.mjs in plugin/hooks/hooks.json`,
   );
 });
 

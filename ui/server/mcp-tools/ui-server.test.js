@@ -264,3 +264,57 @@ void test("buildUiServer: mcp__ui__library writes an internal record in the sess
   assert.match(readFileSync(file, "utf8"), /generated: \{ by: agent:developer,/);
   assert.notEqual(LIBRARY_BY, "agent:developer");
 });
+
+// #222: the design tool of each built server reads the owner's switches of ITS session (by the
+// session's key), at call time. Two sessions; only the one whose findings switch is on gets no screen.
+void test("buildUiServer: the design tool reads the owner's switches of its own session", async () => {
+  const { makeCallerQueue } = await import("../core/session-permissions.js");
+  const { trackSession, untrackSession } = await import("../core/registry.js");
+  const { defaultRules } = await import("../core/owner-rules.js");
+  const { attacked, dispatched, say, FINDINGS } = await import("./design-tool-test-support.js");
+  await attacked(85, FINDINGS);
+  const noop = () => undefined;
+  /** @type {string[]} */
+  const screens = [];
+  /** @param {string} key */
+  const tool = (key) => {
+    const callers = makeCallerQueue();
+    const waitFor = /** @type {import("../../lib/types.js").WaitFor} */ (
+      /** @type {unknown} */ (
+        async () => {
+          screens.push(key);
+          return { cancelled: true };
+        }
+      )
+    );
+    const server = buildUiServer(
+      /** @type {any} */ ({
+        waitFor,
+        callers,
+        send: noop,
+        hermesPush: noop,
+        disarm: noop,
+        log: noop,
+        key,
+      }),
+    );
+    const tools =
+      /** @type {{ instance: { _registeredTools: Record<string, { handler: (a: unknown, e: unknown) => Promise<unknown> }> } }} */ (
+        /** @type {unknown} */ (server)
+      ).instance._registeredTools;
+    const design = /** @type {NonNullable<(typeof tools)[string]>} */ (tools.design);
+    const input = { op: "findings", issue: 85, findings: FINDINGS.map((f) => say(f.id)) };
+    return () => design.handler(input, dispatched(callers, DESIGN_TOOL, "main", `${key}-1`));
+  };
+  const on = { key: "alpha-on", ownerRules: { ...defaultRules(), findings: true }, send: noop };
+  const off = { key: "alpha-off", ownerRules: defaultRules(), send: noop };
+  for (const ls of [on, off]) trackSession(/** @type {any} */ (ls));
+  try {
+    await tool("alpha-off")();
+    await tool("alpha-on")();
+  } finally {
+    for (const ls of [on, off]) untrackSession(/** @type {any} */ (ls));
+  }
+  assert.deepEqual(screens, ["alpha-off"], "only the session with its switch off saw a screen");
+  assert.equal(on.ownerRules.lines.length, 1, "the rule answered in the switched-on session");
+});

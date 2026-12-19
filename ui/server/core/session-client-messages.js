@@ -11,6 +11,7 @@ import { POLICIES, PROJECT_DIR } from "./config.js";
 import { applyAnswer } from "./connection.js";
 import { setupStarted, startSetup } from "./first-boot.js";
 import { findByKey, liveSessions } from "./registry.js";
+import { setOwnerRules } from "./owner-rules.js";
 
 /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
 /** @typedef {import("../../lib/types.js").ClientMsg} ClientMsg */
@@ -20,9 +21,10 @@ import { findByKey, liveSessions } from "./registry.js";
 /** The inbox surface this dispatcher needs (the full inbox lives in session.js).
  * `closed` is true once the session ended (connection.js createInbox): a push is never read then.
  * @typedef {{ push: (msg: SDKUserMessage) => void, readonly closed?: boolean }} InboxLike */
-/** The live session as this dispatcher sees it: its pending interactions, its chat window and its
- * text wait (turn-end.text-wait.js), which the owner's message resets.
- * @typedef {import("./connection.js").PendingHolder & { chat: import("./chat-window.js").ChatWindow, textWait?: import("./turn-end.text-wait.js").TextWait }} PendingHolder */
+/** The live session as this dispatcher sees it: its pending interactions, its chat window, its
+ * text wait (turn-end.text-wait.js), which the owner's message resets, and its SDK id and owner
+ * switches (owner-rules.js, #222).
+ * @typedef {import("./connection.js").PendingHolder & import("./owner-rules.js").RulesState & { chat: import("./chat-window.js").ChatWindow, textWait?: import("./turn-end.text-wait.js").TextWait }} PendingHolder */
 /** @typedef {(obj: OutMsg) => void} Send */
 
 /** Execute an approved promotion: move the capability project→plugin and mark it
@@ -328,6 +330,9 @@ export function handleClientMessage(raw, { log, send, inbox, holder, session, ke
     // applied after a reconnect's resync included).
     if (POLICIES.includes(msg.value)) session.policy = msg.value;
     send({ type: "policy", value: session.policy });
+  } else if (msg.type === "owner_rules") {
+    // The owner's switch click (#222): only booleans are taken; the snapshot goes back.
+    setOwnerRules(holder, msg, send);
   } else if (msg.type === "start_setup") {
     // The owner's click on the page's setup notice: the onboarding turn goes into THIS session,
     // once per project (startSetup); every page of the project is told, so each hides its notice.

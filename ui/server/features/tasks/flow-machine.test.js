@@ -363,15 +363,25 @@ test("waiting for the owner from plan: the moves are plan and design; → design
   assert.deepEqual(allowedMoves(w), ["plan", "design"]);
 });
 
-test("the move to design is not opened from other origins or from Needs information", () => {
+test("the move to design is not opened from other origins or from Needs information; a Contract wait also allows Proof (#219)", () => {
   const others = [...STEP_IDS.filter((s) => s !== "build" && s !== "plan"), "proof-failed"];
   for (const from of others) {
-    assert.deepEqual(allowedMoves(at({ at: WAIT, from })), [from], from);
+    const extra = from === "contract" ? ["proof"] : [];
+    assert.deepEqual(allowedMoves(at({ at: WAIT, from })), [from, ...extra], from);
     if (from !== "design")
       assert.equal(move(at({ at: WAIT, from }), "design").state, undefined, from);
   }
   assert.deepEqual(allowedMoves(at({ at: "needs-information", from: "build" })), ["build"]);
   assert.deepEqual(allowedMoves(at({ at: "needs-information", from: "plan" })), ["plan"]);
+});
+
+test("Contract → Proof only through Waiting for the owner (#219): the wait from Contract moves to Proof keeping its counters; from Direction, and Contract directly, refused", () => {
+  const s = ok(move(at({ at: WAIT, from: "contract", triage: 1 }), "proof"));
+  assert.equal(s.at, "proof");
+  assert.equal(s.from, undefined);
+  assert.equal(s.triage, 1);
+  assert.match(move(at({ at: WAIT, from: "direction" }), "proof").error ?? "", /refused/);
+  assert.match(move(at({ at: "contract" }), "proof").error ?? "", /refused/);
 });
 
 test("every step after Design may go back to Design directly (#153); Design and earlier may not", () => {

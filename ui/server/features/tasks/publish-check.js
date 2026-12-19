@@ -303,10 +303,11 @@ const defaultIssues = (exec) => (dir, slice) =>
 /** The state of issue `issue` on the ISSUES repo of the project at `projectDir` (#215): `gh issue
  * view N -R <issues repo> --json state` ("OPEN", "CLOSED"), the repo read as the Publish check
  * reads it, except that a configured issues repo needs no code repo (defaultIssues), under one
- * check deadline. Throws when a read fails or no repo is known.
+ * check deadline. Throws when a read fails or no repo is known. `opts.body` (#219): the same call
+ * asks for `state,body` and the result carries `body` too.
  * @param {string | number} issue @param {string} projectDir @param {PublishDeps} [deps]
- * @returns {{ repo: string, state: string }} */
-export function issueStateOf(issue, projectDir, deps = {}) {
+ * @param {{ body?: boolean }} [opts] @returns {{ repo: string, state: string, body?: unknown }} */
+export function issueStateOf(issue, projectDir, deps = {}, opts = {}) {
   const { wrap } = budgetOf(deps.now ?? Date.now);
   const codeDir = codeFolder(projectDir);
   const repo = deps.repo
@@ -315,10 +316,12 @@ export function issueStateOf(issue, projectDir, deps = {}) {
   if (!repo) throw new Error(`no GitHub repo is known for ${projectDir}`);
   const gh = wrap(deps.gh ?? timed(deps.run ?? run, "gh"));
   const n = String(issue).replace(/^#/, "");
-  const read = /** @type {{ state?: unknown } | null} */ (
-    json(gh(["issue", "view", n, "-R", repo, "--json", "state"]))
+  const fields = opts.body ? "state,body" : "state";
+  const read = /** @type {{ state?: unknown, body?: unknown } | null} */ (
+    json(gh(["issue", "view", n, "-R", repo, "--json", fields]))
   );
-  return { repo, state: typeof read?.state === "string" ? read.state : "" };
+  const state = typeof read?.state === "string" ? read.state : "";
+  return opts.body ? { repo, state, body: read?.body } : { repo, state };
 }
 
 /** Reads How far from the issue, on the ISSUES repo; sets `f.form` when it is not `hash` (#140).

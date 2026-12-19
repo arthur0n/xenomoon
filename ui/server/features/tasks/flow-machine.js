@@ -169,9 +169,11 @@ export const FLOW_TABLE = Object.freeze({
 
 /** From waiting-owner, the plain moves open besides the return to `from` (build.md:13:
  * the work no longer fits the Design, so on the owner's word it goes back to Design; the
- * same from Plan, #123 Tech design 7). */
+ * same from Plan, #123 Tech design 7). From Contract, Proof on the owner's pick (#219): an issue
+ * with no code but a production check; the store reads its Proof line first (tasks-store.proof-only.js). */
 const RETURN_EXTRA = Object.freeze(
   /** @type {Record<string, readonly string[]>} */ ({
+    contract: Object.freeze(["proof"]),
     plan: Object.freeze(["design"]),
     build: Object.freeze(["design"]),
   }),

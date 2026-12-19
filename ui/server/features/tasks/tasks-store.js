@@ -48,6 +48,7 @@ import { readSyncHold } from "../../../lib/repo-sync.js";
 import { readPause } from "./pause.js";
 import { pauseHoldRefusal } from "./flow-task.holds.js";
 import { closedEarly, earlyClose } from "./tasks-store.early.js";
+import { proofOnlyRefusal } from "./tasks-store.proof-only.js";
 import { assertIdentityCurrent } from "../../core/gh-token.js";
 import { isAsyncTodo } from "../../../lib/async-todo.js";
 
@@ -430,6 +431,9 @@ function flowMove(list, op, now, rules, publishDeps) {
   if (early) return closedEarly(list, early, setFlow(early.list, op, now, rules));
   const held = waitHold(list, op, now, rules);
   if (held) return { list: held.list, error: held.error };
+  // Contract → Proof on the owner's pick needs a real Proof line in the contract (#219).
+  const noProof = proofOnlyRefusal(list, op, PROJECT_DIR, publishDeps);
+  if (noProof) return { list, error: noProof };
   // A worker's package change for the owner's yes or no (#179), read before the step is left.
   const asked = packageAskOf(list, op, PROJECT_DIR);
   if (asked && "error" in asked) return { list, error: asked.error };

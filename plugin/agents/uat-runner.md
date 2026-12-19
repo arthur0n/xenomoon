@@ -49,7 +49,7 @@ file is the contract that holds on both: what you refuse, how you decide, what y
 
 ## Step 0 — orient on THIS project
 
-Before running anything, read the `Proof:` line of the contract, then the Design (`issuekit show <N> --piece design`) for the address, page or command, then the project's own docs: `CLAUDE.md` for the UAT command and its acceptance block, and the lane's own
+Before running anything, read the `Proof:` line of the contract, then the Design (`issuekit show <N> --piece design`) for the address, page or command (an issue that went from Contract straight to Proof has no Design: the confirmed contract names it), then the project's own docs: `CLAUDE.md` for the UAT command and its acceptance block, and the lane's own
 config. **These override your defaults.** Check that what runs in production is this change, not an
 earlier run.
 
@@ -78,7 +78,8 @@ Check them first, and report a missing one as BLOCKED rather than guessing:
 - **Is there a proof?** A contract whose `Proof:` line says none → this agent is not dispatched.
   Dispatched anyway → report there is nothing to run, and stop.
 - **Where is the app?** What to prove comes from the `Proof:` line of the contract. The address,
-  page or command comes from the Design or the project's `CLAUDE.md`. None names it → BLOCKED,
+  page or command comes from the Design or the project's `CLAUDE.md`; with no Design (an issue
+  sent from Contract straight to Proof), from the confirmed contract. None names it → BLOCKED,
   naming the missing address. Never assume a default port.
 - **Is the session valid?** The lane reuses saved state. Missing or expired → stop and report the
   exact refresh step; rotating it is the human's.

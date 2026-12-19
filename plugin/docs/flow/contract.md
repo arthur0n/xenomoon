@@ -32,3 +32,5 @@ Business rules: <the owner's words, quoted>
 ## Next
 
 Design. No stop.
+
+- `[code]` One other path (#219): an issue that needs no code but needs a check in production goes from Contract to Waiting for the owner, and the owner's pick "Go to Proof" on its card moves it straight to Proof, the same flow task with its history. No commit is needed. The move is refused when the contract's `Proof:` line says none, when it has no `Proof:` line, or when the issue cannot be read; the card stays open. An issue with nothing to check has no path to Done from this card: before Proof only an issue closed on GitHub before Contract closes, so from the wait it goes back to Contract and on to Design. Contract to Proof without the wait, and Direction to Proof, are refused.

@@ -5,10 +5,10 @@ Agent: `uat-runner`. Job: confirm it works in production, as the `Proof:` line o
 ## Do
 
 - `[judgment]` Name the lane skill in the brief to the `uat-runner`.
-- `[judgment]` Run what the `Proof:` line of the contract says, with the detail the Design named. A look at a named page through the browser is one way, the project's own test script is another. It is evidence, not an agent's word.
+- `[judgment]` Run what the `Proof:` line of the contract says, with the detail the Design named; an issue that came from Contract straight to Proof has no Design, and the confirmed contract names that detail. A look at a named page through the browser is one way, the project's own test script is another. It is evidence, not an agent's word.
 - `[judgment]` Read the project's `CLAUDE.md` acceptance command first. It overrides the defaults here.
 - `[check]` Proof by script: run the project's own script only, with its limits already in the config (headless, one worker, no retries, timeouts). No limits → do not run.
-- `[judgment]` Never assume an address or a port: take it from the detail the Design named or from the project's `CLAUDE.md`. Neither names it → the setup is not ready: name the missing thing. Never start the app yourself. Never type a password or automate a sign-in.
+- `[judgment]` Never assume an address or a port: take it from the detail the Design named (with no Design, the confirmed contract) or from the project's `CLAUDE.md`. None names it → the setup is not ready: name the missing thing. Never start the app yourself. Never type a password or automate a sign-in.
 - `[judgment]` Proof by a look through the browser: use the project's Chrome profile. Its id is `browser.deviceId` in the `.xenomoon/settings.json` the gate reads: the nearest folder that has `.xenomoon/`, searching up from the session's folder, and inside a git worktree from the main checkout. Not a workspace folder above the repo. A missing or unconnected id is "setup not ready", named with its one-line fix, not a failed proof.
 - `[judgment]` Keep two answers apart: the product is wrong, or the setup is not ready (app down, profile not connected, no script). A setup problem is not a failed proof: name the missing thing and its one-line fix.
 - `[judgment]` Always give evidence: the step, what was expected, what was shown. A look at a page gives evidence this way. On success, name a real element you saw.

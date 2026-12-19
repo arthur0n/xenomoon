@@ -101,4 +101,6 @@ export function worktreeAddIn(segs) {
 export const WORKTREE_ADD_DENY =
   "Worktrees are never made by hand. Use `issuekit worktree <N>` — it creates the issue's new " +
   "branch from the remote base in `../<repo>-<N>` — or `issuekit worktree <N> --branch <name>` " +
-  "to check out an existing branch. A typed `git worktree add`, in any shape, is refused.";
+  "to check out an existing branch, or `issuekit worktree <N> --at <sha>` for a detached " +
+  "worktree at a commit (Proof). A typed `git worktree add`, in any shape, is refused; " +
+  "remove a worktree with `git worktree remove <folder>`.";

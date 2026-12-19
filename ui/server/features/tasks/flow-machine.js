@@ -323,13 +323,29 @@ export function move(state, to) {
   if (!FLOW_IDS.includes(to))
     return { error: `move to "${to}" refused: unknown id. Valid ids: ${FLOW_IDS.join(", ")}.` };
   const s = splitOld(state);
-  const found = movesOf(s).find((x) => x.to === to && (!x.redesign || canRedesign(s)));
-  // Only Proof closes an issue, however the target was reached (README.md: "Only Proof").
-  if (!found || (to === DONE && s.at !== "proof")) return refuse(s, to);
+  // An issue closed on GitHub before Contract (#215): the store marks `closedFrom` only once it
+  // read the issue CLOSED, and only that mark opens Done before Proof. It is no delivery.
+  const early = to === DONE && !!s.closedFrom && s.closedFrom === closedStep(s);
+  const found = early
+    ? { to }
+    : movesOf(s).find((x) => x.to === to && (!x.redesign || canRedesign(s)));
+  // Otherwise only Proof closes an issue, however the target was reached (README.md: "Only Proof").
+  if (!found || (to === DONE && s.at !== "proof" && !early)) return refuse(s, to);
   const m = countOf(s, found);
   if (m.count && (s[m.count] ?? 0) >= limitOf(s, m.count)) return overBudget(s, m.count);
   const next = enter(s, m);
   return to === DONE ? { state: next, done: true } : { state: next };
+}
+
+/** The steps an issue closed on GitHub may leave for Done before Contract (#215). */
+const CLOSE_EARLY = new Set(["screening", "direction"]);
+
+/** The step before Contract `state` would leave for an early Done (#215): Screening or Direction,
+ * or the one Waiting for the owner was entered from; undefined anywhere else.
+ * @param {FlowState} state @returns {"screening" | "direction" | undefined} */
+export function closedStep(state) {
+  const step = state.at === W ? state.from : state.at;
+  return step && CLOSE_EARLY.has(step) ? /** @type {"screening" | "direction"} */ (step) : undefined; // prettier-ignore
 }
 
 /** A flow from before #217 has no `prFix` and one shared `fix` for every kind of fix: at its next

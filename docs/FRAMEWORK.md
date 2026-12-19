@@ -170,7 +170,7 @@ Forge-local (in `.claude/commands/`, run on the trunk by the human, never shippe
    zero-warnings + prettier format check + every `check:*` script that `validate:run` in
    `package.json` lists, then the tests and the onboarding check) must pass before commit.
 2. Prefix shell commands with `rtk` (hook-enforced).
-3. Publish only `git push xenomoon main`.
+3. Publish only `git push origin main` (`origin` is `arthur0n/xenomoon`).
 4. Bronze identity everywhere; no alien-green palette or emblem.
 5. No project-specific files in the framework; no framework files scattered in the
    project beyond `.xenomoon/` + project-owned `.claude/`.

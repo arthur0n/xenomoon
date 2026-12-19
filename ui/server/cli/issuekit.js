@@ -262,6 +262,10 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
                                          worktrees: prints the main checkout, refusing when it is
                                          dirty or behind (git pull --ff-only). Never stashes,
                                          resets, pulls or switches the main checkout.
+  issuekit worktree <issue#> --at <sha>  Proof: a detached worktree <main>-<N>-proof at that
+                                         commit (fetches origin when the clone lacks it); refused
+                                         with --branch, for a sha that is not a commit, or when
+                                         the folder exists. Remove it with git worktree remove.
   issuekit pr <issue#>                   open PR branch→base; "Refs #N" body, never Closes
   issuekit pr update <PR#> [--rebase]    merge base into the PR branch SERVER-SIDE — re-fires
                                          checks, touches nothing local (stale-PR command)

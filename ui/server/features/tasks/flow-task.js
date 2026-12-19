@@ -623,7 +623,8 @@ function withWaitsFor(state, waitsFor) {
  * names the issue and the move (`to`); the machine decides, and the task stores the
  * FlowState with `title(state)` as its title. One open per canonical issue (found by
  * `flow.issue`, or by the `#N ·` prefix of a title-only task, which is upgraded on this
- * first touch). Only `to:"done"` from proof closes it. owner:"agent" so a closed one is
+ * first touch). Only `to:"done"` closes it: from proof, or
+ * before Contract while the GitHub issue is closed (#215). owner:"agent" so a closed one is
  * pruned like any done agent task; while open, every other closer and generic
  * update/remove skips or refuses it (isOpenFlow guards). A refusal returns the same
  * `list` (not written), except a budget refusal, whose forced waiting state is saved.

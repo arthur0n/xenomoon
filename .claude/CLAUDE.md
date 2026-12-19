@@ -23,8 +23,8 @@ framework loads into every project session.
   token is Moon Gold, not green), and the brand word "XenomoonForge". A green alien-head
   emblem or an alien-green palette is not used in `ui/app/src/`, `ui/app/project.html`, `ui/app/index.html`,
   `ui/app/src/core/fonts.js` or the emblem/favicon assets.
-- Publish: our **sole publish target is the `xenomoon` remote** (`arthur0n/xenomoon`): publish with
-  `git push xenomoon main`, which goes out as **arthur0n** (the repo owner; the repo-local
+- Publish: our **sole publish target is `arthur0n/xenomoon`**, the `origin` remote of a clone: publish with
+  `git push origin main`, which goes out as **arthur0n** (the repo owner; the repo-local
   `.git/config` credential pin).
 
 ## Deploy to an install

@@ -42,6 +42,22 @@ function bodySectionsText(b) {
   return parts.map(([h, t]) => (t?.trim() ? `${h}\n\n${t.trim()}\n\n` : `${h}\n\n`)).join("");
 }
 
+/** The print width of the repo's .prettierrc, which the library records are checked against. */
+const WIDTH = 100;
+
+/**
+ * One frontmatter line as prettier 3.10.2 prints it: a list too long for its line moves to the
+ * next line indented, and when it does not fit there either, one item per line with a trailing
+ * comma (both shapes read back through parseFrontmatter).
+ * @param {string} key @param {import("../../../lib/frontmatter.js").FrontmatterValue} value
+ */
+function fieldText(key, value) {
+  const inline = formatValue(value);
+  if (!Array.isArray(value) || key.length + 2 + inline.length <= WIDTH) return `${key}: ${inline}`;
+  if (2 + inline.length <= WIDTH) return `${key}:\n  ${inline}`;
+  return `${key}:\n  [\n${value.map((v) => `    ${v},\n`).join("")}  ]`;
+}
+
 /**
  * The OKF v0.3 text of a new record stamped `generated: { by, at }`, or the refusal createRecord
  * gives it (slug, kind or status shape; a field that does not read back; a strict problem).
@@ -65,8 +81,9 @@ export function renderRecord(rec, by, at = new Date().toISOString()) {
     ["generated", { by, at }],
   ];
   if (rec.audience !== undefined) fields.push([AUDIENCE_KEY, rec.audience]);
-  const fm = fields.map(([k, v]) => `${k}: ${formatValue(v)}`).join("\n");
-  const text = `---\n${fm}\n---\n\n${description}\n\n${bodySectionsText(rec.sections ?? {})}`;
+  const fm = fields.map(([k, v]) => fieldText(k, v)).join("\n");
+  const body = `${description}\n\n${bodySectionsText(rec.sections ?? {})}`.trimEnd();
+  const text = `---\n${fm}\n---\n\n${body}\n`;
   const refused = problemsText(`new ${kind}/${slug}`, [
     ...roundTripProblems(text, Object.fromEntries(fields), { exact: true }),
     ...strictProblems(`${kind}/${slug}`, text, kind),

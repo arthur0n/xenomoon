@@ -47,6 +47,7 @@ import { currentOutsideCheck, heldMissingAtRef } from "./tasks-store.outside.js"
 import { readSyncHold } from "../../../lib/repo-sync.js";
 import { readPause } from "./pause.js";
 import { pauseHoldRefusal } from "./flow-task.holds.js";
+import { closedEarly, earlyClose } from "./tasks-store.early.js";
 import { assertIdentityCurrent } from "../../core/gh-token.js";
 import { isAsyncTodo } from "../../../lib/async-todo.js";
 
@@ -171,7 +172,7 @@ function flowGuard(list, op, origin) {
     (op.op === "remove" && origin.by !== "owner" && isOpenFlow(target))
   ) {
     const what = isOpenFlow(target) ? "an open flow task" : "a flow task";
-    return `op "${op.op}" refused: ${op.id} is ${what}; only op "flow" changes it (op "flow" with to "done", from proof, closes it), and only the owner can remove an open one from the board.`;
+    return `op "${op.op}" refused: ${op.id} is ${what}; only op "flow" changes it (op "flow" with to "done" closes it: from proof, or before Contract once its GitHub issue is closed, which is no delivery), and only the owner can remove an open one from the board.`;
   }
   return undefined;
 }
@@ -423,6 +424,10 @@ function flowMove(list, op, now, rules, publishDeps) {
   // The owner's pause refuses a start or move before anything (a lost wait card) is written.
   const paused = pauseHoldRefusal(rules);
   if (paused) return { list, error: paused };
+  // An issue closed on GitHub before Contract (#215): checked before the wait, which it ends.
+  const early = earlyClose(list, op, PROJECT_DIR, publishDeps);
+  if (early && "error" in early) return { list, error: early.error };
+  if (early) return closedEarly(list, early, setFlow(early.list, op, now, rules));
   const held = waitHold(list, op, now, rules);
   if (held) return { list: held.list, error: held.error };
   // A worker's package change for the owner's yes or no (#179), read before the step is left.

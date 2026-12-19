@@ -5,7 +5,9 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import * as prettier from "prettier";
 import { RecordRefusal, amendRecord, createRecord, supersedeRecord } from "./record-ops.js";
+import { renderRecord } from "./record-ops.text.js";
 
 /** A fresh library; `domainRoot` null unless given. @param {string | null} [domainRoot] */
 const fresh = (domainRoot = null) => ({
@@ -48,7 +50,7 @@ test("createRecord writes the given sections, so the record is complete in one c
   });
   assert.match(
     read(lib.root, "decisions/use-x.md"),
-    /\n---\n\nUse X\.\n\n## Why\n\nX is faster\.\n\n## Context\n\nSeen in a test\.\n\n## Rejected\n\n- Y: slower\.\n\n## Consequences\n\n$/,
+    /\n---\n\nUse X\.\n\n## Why\n\nX is faster\.\n\n## Context\n\nSeen in a test\.\n\n## Rejected\n\n- Y: slower\.\n\n## Consequences\n$/,
   );
 });
 
@@ -141,4 +143,16 @@ test("a write that fails its strict check leaves the library as it was", () => {
     },
   );
   assert.deepEqual(snapshot(lib.root), before);
+});
+
+test("a rendered record passes prettier --check, with short tags and with tags long enough to wrap", async () => {
+  const filepath = path.resolve(import.meta.dirname, "../../../../docs/library/decisions/use-x.md");
+  const options = { ...(await prettier.resolveConfig(filepath)), filepath };
+  const tag = (/** @type {number} */ n) => Array.from({ length: n }, (_, i) => `tag-number-${i}`);
+  const long = ["short", `a-${"b".repeat(96)}`];
+  for (const tags of [[], ["one", "two"], tag(6), tag(7), tag(9), long]) {
+    const r = renderRecord({ kind: "decisions", slug: "use-x", description: "The verdict.", tags, sections: { why: "Said so." } }, "human:test", "2026-01-01T00:00:00.000Z"); // prettier-ignore
+    assert.ok("text" in r, "refused" in r ? r.refused : "");
+    assert.ok(await prettier.check(r.text, options), r.text);
+  }
 });

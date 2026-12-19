@@ -179,12 +179,13 @@ test("flow: to done closes only from proof; then it is pruned", async () => {
   const first = await t.handler(args({ op: "flow", issue: 84, to: "done", _by: "main" }), {});
   assert.match(head(first), /^start refused: "done" is not a step/);
   assert.equal(lastTasks().length, 0);
-  await walk(t, 84, ["direction"]);
+  // From Contract on, only Proof closes (before it, a closed GitHub issue may: tasks-store.early.test.js, #215).
+  await walk(t, 84, ["direction", "contract"]);
   const early = await t.handler(args({ op: "flow", issue: 84, to: "done", _by: "main" }), {});
-  assert.match(head(early), /^move to "done" refused: #84 is at Direction/);
+  assert.match(head(early), /^move to "done" refused: #84 is at Contract/);
   assert.equal(openFlows(store.readTasks()).length, 1);
   await walk(t, 9, []);
-  await walk(t, 84, TO_PROOF.slice(1, 3));
+  await walk(t, 84, TO_PROOF.slice(2, 3));
   // A v2 flow leaves Design only with an approved, attacked Design.
   const at = "2026-11-28T10:00:00Z";
   store.writeFlowRecord(84, (f) => approve(f, DESIGN, { slices: { 1: "approve" } }, at));

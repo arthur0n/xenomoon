@@ -3,6 +3,7 @@
 // no session at all, one is started); never while busy; sent again 30 minutes later at the earliest.
 import { isOpenFlow } from "../../../lib/flow-key.js";
 import { outsideList } from "./flow-task.outside.js";
+import { shq } from "../../../lib/shell.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
@@ -25,10 +26,10 @@ export function proofText(flow) {
   const all = outsideList(flow);
   const one = all.length === 1;
   const commits = all.map((o) => `commit ${o.sha} on ${o.ref} in ${o.repo}`).join("; ");
-  const trees = all.map((o) => `\`git -C ${o.repo} worktree add --detach <folder> ${o.sha}\``).join(", "); // prettier-ignore
+  const trees = all.map((o) => `\`cd ${shq(o.repo)} && issuekit worktree ${flow.issue} --at ${o.sha}\``).join(", "); // prettier-ignore
   return [
     `[Proof] #${flow.issue} was built outside the hub and landed: ${commits}. It is at Proof on the board.`,
-    `Run Proof for #${flow.issue} now, on exactly ${one ? "that commit" : "those commits"}: make a detached worktree at ${one ? "it" : "each"} (${trees}), check the work there against the issue's contract, then remove the ${one ? "worktree" : "worktrees"}.`,
+    `Run Proof for #${flow.issue} now, on exactly ${one ? "that commit" : "those commits"}: make a detached worktree at ${one ? "it" : "each"} (${trees}; a hand-typed git worktree add is refused), check the work there against the issue's contract, then remove the ${one ? "worktree" : "worktrees"} with the \`git -C <repo> worktree remove <folder>\` issuekit prints.`,
     `Works: write the result, close the GitHub issue and move #${flow.issue} to Done, with no question to the owner; say it in the report. Does not work, or only part of it: move it to Proof failed with what is missing.`,
   ].join("\n");
 }

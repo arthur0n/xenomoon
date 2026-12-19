@@ -5,6 +5,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PROOF_RETRY_MS, makeProofDelivery, proofText } from "./outside-landing.proof.js";
 import { SWEEP_EVERY_MS, startOutsideLanding } from "./outside-landing.start.js";
+import { readCommand } from "../../../lib/consequential.read.js";
+
+/** The commands a Proof turn prints: its backticked spans. @param {string} text */
+const commandsIn = (text) => [...text.matchAll(/`([^`]+)`/g)].map((m) => m[1] ?? "");
 
 const SHA = "c".repeat(40);
 const OUTSIDE = { repo: "/r/code", ref: "origin/main", sha: SHA };
@@ -84,8 +88,12 @@ test("with no session at all one is started and gets the Proof turn", () => {
   assert.equal(live[0]?.got.length, 1);
 });
 
-test("the Proof turn names the detached worktree at the sha", () => {
-  assert.match(proofText(due().flow), new RegExp(`worktree add --detach <folder> ${SHA}`));
+test("the Proof turn names issuekit worktree --at the sha, and every command it prints passes the worktree guard (#215)", () => {
+  const text = proofText(due().flow);
+  assert.ok(text.includes(`issuekit worktree 7 --at ${SHA}`), text);
+  const cmds = commandsIn(text);
+  assert.ok(cmds.length >= 2, text);
+  for (const c of cmds) assert.equal(readCommand(c).worktreeAdd, false, c);
 });
 
 /** The loop over a board read by `readTasks`, with fake timers; `git` answers the sweep's git calls.
@@ -168,8 +176,9 @@ test("two repos (#198): the Proof turn names every repo's commit; the delivery k
   const text = proofText(due({ outside: TWO }).flow);
   for (const o of TWO) {
     assert.ok(text.includes(`commit ${o.sha} on main in ${o.repo}`), o.repo);
-    assert.ok(text.includes(`git -C ${o.repo} worktree add --detach <folder> ${o.sha}`), o.repo);
+    assert.ok(text.includes(`cd '${o.repo}' && issuekit worktree 7 --at ${o.sha}`), o.repo);
   }
+  for (const c of commandsIn(text)) assert.equal(readCommand(c).worktreeAdd, false, c);
   const s = session();
   const d = delivery([s]);
   d.deliver([due({ outside: TWO })]);

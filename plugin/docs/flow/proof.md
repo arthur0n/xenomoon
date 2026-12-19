@@ -1,6 +1,6 @@
 # Proof
 
-Agent: `uat-runner`. Job: confirm it works in production, as the `Proof:` line of the contract says. Only Proof moves an issue to DONE.
+Agent: `uat-runner`. Job: confirm it works in production, as the `Proof:` line of the contract says. Only Proof delivers an issue to DONE (an issue closed on GitHub before Contract also reaches Done, but that early close is no delivery: README.md).
 
 ## Do
 
@@ -18,7 +18,7 @@ Agent: `uat-runner`. Job: confirm it works in production, as the `Proof:` line o
 ## An issue built outside the hub
 
 - `[code]` The hub moved the issue to Proof when its commit landed on main. The turn that starts Proof gives the repository, the ref and the sha of that commit. If no session is open, the hub starts one; it sends the turn again 30 minutes later while the issue is still at Proof, and never to a session that is busy.
-- `[check]` Prove it in a detached worktree at that sha: `git -C <repo> worktree add --detach <folder> <sha>`. Run the checks there, never in the main checkout, which may hold other code. Remove the worktree when done.
+- `[check]` Prove it in a detached worktree at that sha: in `<repo>`, `issuekit worktree <N> --at <sha>` makes `<repo>-<N>-proof` (a typed git worktree add is refused). Run the checks there, never in the main checkout, which may hold other code. Remove the worktree when done with the `git -C <repo> worktree remove <folder>` it prints.
 - `[judgment]` Check the work against the contract. Partial work is not "works".
 - Works → the orchestrator writes the result, closes the GitHub issue and moves the issue to Done, with no question to the owner; the report says it. `[code]` Done is refused while a stored client record held on the flow is missing at the landed ref; land it on main, then close.
 - `[code]` Does not work, or only part of it → Proof failed, as below.

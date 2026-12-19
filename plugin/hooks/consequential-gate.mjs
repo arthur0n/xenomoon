@@ -296,7 +296,7 @@ const BLIND_DEPS_RE =
 // `add`, shape only and conservative (quoted text and other verbs that happen to follow count too).
 const BLIND_WORKTREE_ADD_RE = /\bworktree\b[\s\S]*\badd\b/;
 const BLIND_WORKTREE_ADD_DENY =
-  "Worktrees are never made by hand: use `issuekit worktree <N>` (or `issuekit worktree <N> --branch <name>`). " +
+  "Worktrees are never made by hand: use `issuekit worktree <N>` (or `issuekit worktree <N> --branch <name>`; for Proof, `issuekit worktree <N> --at <sha>`). " +
   "The consequential-action gate is judging on shape alone, so every command naming `worktree` and then `add` is refused. Reinstall the framework.";
 const BLIND_BRANCH_RE = /\bgit\s+(-C\s+\S+\s+)?(branch|worktree)\b|\bgit\s+(checkout|switch)\s+-/;
 // Money has to survive the degraded path too. The project's declared patterns are unreachable here

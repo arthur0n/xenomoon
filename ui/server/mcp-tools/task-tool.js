@@ -83,7 +83,7 @@ const DESCRIPTION =
   "Any other move into Fix (Commit, Ready not published, Proof failed, Publish with no kept review) is free: never counted, never refused; the status line says how Fix was entered. " +
   "It refuses a move the flow does not have and names the allowed ones; every result starts " +
   "with where the issue is and its allowed next moves. One task per issue; it survives " +
-  `complete_open and every other close, and only to "${DONE}" (from proof) closes it. ` +
+  `complete_open and every other close, and only to "${DONE}" closes it: from proof, or from screening, direction or waiting-owner entered from them once the GitHub issue is closed (\`issuekit close <N>\` first; refused while it is open). That early close is no delivery. ` +
   `An issue that cannot go on until another issue is merged goes to "${WAITING_ISSUE}" with ` +
   `\`waitsFor\` ({op:"flow", issue:85, to:"${WAITING_ISSUE}", waitsFor:84}): no card, nobody is asked; ` +
   "it goes back to its step by itself when that issue reaches waiting-proof or done. " +

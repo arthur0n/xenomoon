@@ -290,18 +290,65 @@ function refuseParent(dir) {
   throw new Error(`worktree: ${dir} is the parent of a workspace of ${ws.repos.length} repos (${ws.file}), so which repo the issue is built in is not known; nothing made. Run it inside one of: ${repos}`); // prettier-ignore
 }
 
+/** The commit `rev` names in the main checkout (`rev-parse --verify --quiet <rev>^{commit}`), or ""
+ * when none. @param {GitRun} git_ @param {string} rev @returns {string} */
+function commitOf(git_, rev) {
+  const r = git_(["rev-parse", "--verify", "--quiet", `${rev}^{commit}`]);
+  return r.status === 0 ? r.out.trim() : "";
+}
+
+/** `--at <sha>` (#215): the Proof's detached worktree `<main>-<N>-proof` at that commit, fetched
+ * from origin first when this clone does not have it yet. No branch is made or moved.
+ * @param {string | number} num @param {string} at @param {string} main */
+function proofWorktree(num, at, main) {
+  const git_ = gitRunIn(main);
+  const target = worktreePath(main, `${num}-proof`);
+  if (existsSync(target))
+    throw new Error(`worktree: ${target} already exists; nothing made. When the earlier Proof there is done, remove it (git -C ${shq(main)} worktree remove ${shq(target)}) and run this again`); // prettier-ignore
+  let sha = commitOf(git_, at);
+  if (!sha) {
+    git_(["fetch", "--quiet", "origin"]);
+    sha = commitOf(git_, at);
+  }
+  if (!sha)
+    throw new Error(`worktree: ${at} is not a commit in ${main}, also after git fetch origin; nothing made. Give the full sha of the landed commit`); // prettier-ignore
+  gitOrThrow(git_, ["worktree", "add", "--detach", target, sha]);
+  plumbMark("worktree");
+  console.log(`worktree: ${target}`);
+  console.log(`detached ✓ at ${sha}`);
+  console.log(`remove it when the Proof is done: git -C ${shq(main)} worktree remove ${shq(target)}`); // prettier-ignore
+}
+
+/** The commit `--at` names, undefined when `--at` is not given. A given `--at` with no commit (bare,
+ * empty, or followed by an option) is refused, so it never falls through to the issue worktree.
+ * @param {Flags} flags @returns {string | undefined} */
+function atOf(flags) {
+  if (flags.at === undefined) return undefined;
+  const at = str(flags.at)?.trim();
+  if (!at || at.startsWith("-"))
+    throw new Error("worktree: --at needs the commit to check out; nothing made. Write it as worktree <issue#> --at <full sha of the landed commit>"); // prettier-ignore
+  return at;
+}
+
 /** At the parent of a one-child workspace: as run inside that child (`codeFolder`).
  * @param {string[]} pos @param {Flags} flags */
 export function cmdWorktree(pos, flags) {
+  const at = atOf(flags); // a bad --at is refused before any git
   const dir = codeFolder(process.cwd());
   refuseParent(dir);
   if (str(flags.repo)) verbRepos(flags, process.cwd(), "worktree"); // the --repo rule, before any git
   maybeSwitchUser(flags, { cwd: dir });
   const num = pos[0] ?? "";
   if (!/^\d+$/.test(num))
-    throw new Error("worktree usage: worktree <issue#> [--branch <existing>] [--base B]"); // prettier-ignore
-  const main = mainCheckout(dir);
+    throw new Error("worktree usage: worktree <issue#> [--branch <existing> | --at <sha>] [--base B]"); // prettier-ignore
   const branch = str(flags.branch);
+  if (at && branch)
+    throw new Error(`worktree: --at and --branch go apart (--at <sha> checks out a commit for Proof, --branch <name> a branch to build on); nothing made. Run it with one of them`); // prettier-ignore
+  const main = mainCheckout(dir);
+  if (at) {
+    proofWorktree(num, at, main);
+    return;
+  }
   if (branch) {
     existingWorktree(num, branch, main, dir);
     return;

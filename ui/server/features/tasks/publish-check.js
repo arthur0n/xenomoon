@@ -282,6 +282,45 @@ function reposOf(r) {
   return repos.code && repos.issues ? repos : null;
 }
 
+/** The repos of the project at `projectDir` and its code folder, read as the check reads them
+ * (`codeFolder`, then `deps.repo` or defaultRepo); `repos` null when one is empty. The early close
+ * reads its issues repo through issueStateOf (#215). Throws when a read fails.
+ * @param {string} projectDir @param {PublishDeps} deps @param {ReturnType<typeof budgetOf>["wrap"]} wrap
+ * @returns {{ codeDir: string, repos: VerbRepos | null }} */
+function projectRepos(projectDir, deps, wrap) {
+  const codeDir = codeFolder(projectDir);
+  return { codeDir, repos: reposOf(wrap(deps.repo ?? defaultRepo(deps.run ?? run))(codeDir)) };
+}
+
+/** The ISSUES repo of the folder `dir` (#215): the settings' `github.issuesRepo` when set, read
+ * without a code repo (a workspace parent that is no git repo has none), else defaultRepo's.
+ * @param {typeof run} exec @returns {(dir: string, slice: Slice) => string} */
+const defaultIssues = (exec) => (dir, slice) =>
+  projectGithub(dir, projectConfig(dir, { run: sliced(exec, slice) }))?.issuesRepo ??
+  reposOf(defaultRepo(exec)(dir, slice))?.issues ??
+  "";
+
+/** The state of issue `issue` on the ISSUES repo of the project at `projectDir` (#215): `gh issue
+ * view N -R <issues repo> --json state` ("OPEN", "CLOSED"), the repo read as the Publish check
+ * reads it, except that a configured issues repo needs no code repo (defaultIssues), under one
+ * check deadline. Throws when a read fails or no repo is known.
+ * @param {string | number} issue @param {string} projectDir @param {PublishDeps} [deps]
+ * @returns {{ repo: string, state: string }} */
+export function issueStateOf(issue, projectDir, deps = {}) {
+  const { wrap } = budgetOf(deps.now ?? Date.now);
+  const codeDir = codeFolder(projectDir);
+  const repo = deps.repo
+    ? reposOf(wrap(deps.repo)(codeDir))?.issues
+    : wrap(defaultIssues(deps.run ?? run))(codeDir);
+  if (!repo) throw new Error(`no GitHub repo is known for ${projectDir}`);
+  const gh = wrap(deps.gh ?? timed(deps.run ?? run, "gh"));
+  const n = String(issue).replace(/^#/, "");
+  const read = /** @type {{ state?: unknown } | null} */ (
+    json(gh(["issue", "view", n, "-R", repo, "--json", "state"]))
+  );
+  return { repo, state: typeof read?.state === "string" ? read.state : "" };
+}
+
 /** Reads How far from the issue, on the ISSUES repo; sets `f.form` when it is not `hash` (#140).
  * @param {PublishFacts} f @param {(a: string[]) => string} gh @param {VerbRepos} repos */
 function readIssue(f, gh, repos) {
@@ -441,8 +480,9 @@ function gatherIn(n, projectDir, parentDir, deps, wrap) {
     e,
     `the GitHub repo of ${projectDir}`,
     () => {
-      codeDir = codeFolder(projectDir);
-      return reposOf(wrap(deps.repo ?? defaultRepo(exec))(codeDir));
+      const read = projectRepos(projectDir, deps, wrap);
+      codeDir = read.codeDir;
+      return read.repos;
     },
     null,
   );

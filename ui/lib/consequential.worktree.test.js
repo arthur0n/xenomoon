@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readCommand } from "./consequential.read.js";
+import { WORKTREE_ADD_DENY } from "./consequential.js";
 
 test("worktreeAddIn: a hand-typed `git worktree add` matches in every spelling", () => {
   for (const cmd of [
@@ -103,4 +104,12 @@ const deep = (n) => 'echo "$('.repeat(n) + "git worktree add ../w" + ')"'.repeat
 
 test("#128 below the depth budget a deep substitution is read in full (no silent cut-off at 8)", () => {
   assert.equal(readCommand(deep(150)).worktreeAdd, true);
+});
+
+test("the refusal names the Proof way, issuekit worktree <N> --at <sha>, which the guard lets through (#215)", () => {
+  assert.ok(WORKTREE_ADD_DENY.includes("`issuekit worktree <N> --at <sha>`"));
+  assert.equal(
+    readCommand("cd /r/alpha-app && issuekit worktree 7 --at abc123").worktreeAdd,
+    false,
+  );
 });

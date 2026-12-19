@@ -85,10 +85,13 @@ const CITING_LIMITS = [50, 200, 1000];
  * of `issuekit pr merge`) decides what cites.
  * In the `words` form (#140) only `Refs (issue N)` / `(issue N)` cite: a `#N` names the code
  * repo's own issue N.
+ * `listed` (#221, the adopted Publish): the pull requests to choose from, given, so gh is not
+ * asked; the same rule picks among them.
  * @param {(a: string[]) => string} gh @param {string} repo the CODE repo @param {string} n
- * @param {string} base @param {VerbRepos["form"]} form
+ * @param {string} base @param {VerbRepos["form"]} form @param {GhRow[]} [listed]
  * @returns {CitingPr | null} */
-export function citingPr(gh, repo, n, base, form) {
+export function citingPr(gh, repo, n, base, form, listed) {
+  if (listed) return newestCiting(listed, n, base, form);
   const fields = "number,title,body,state,baseRefName,headRefName,headRefOid,mergeCommit,mergedAt";
   const query = `${n} in:title,body sort:created-desc`;
   for (const limit of CITING_LIMITS) {

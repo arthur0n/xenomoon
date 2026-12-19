@@ -17,12 +17,14 @@ export function keepReview(d, issue, review) {
 }
 
 /** The review the run made (`ctx.review`), stamped with the workspace child it ran in (`ctx.child`,
- * #198) so the kept review, its card and `sentToFix` name that repo; undefined when none.
+ * #198) so the kept review, its card and `sentToFix` name that repo, and on an adopted run (#221)
+ * with its pull request (`pr`); undefined when none.
  * @param {ChainResult} res @returns {ReviewRecord | undefined} */
 export function reviewOfRun(res) {
   const review = /** @type {ReviewRecord | undefined} */ (res.ctx.review);
   const child = /** @type {string | undefined} */ (res.ctx.child);
-  return review && child ? { ...review, repo: child } : review;
+  const pr = res.ctx.adopted === true && typeof res.ctx.pr === "number" ? { pr: res.ctx.pr } : {};
+  return review && (child || pr.pr) ? { ...review, ...(child ? { repo: child } : {}), ...pr } : review; // prettier-ignore
 }
 
 /** One board move, broadcast. @param {Deps} d @param {string} issue @param {string} to */

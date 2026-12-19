@@ -21,6 +21,8 @@ import { applyTaskOp, readTasks } from "../features/tasks/tasks-store.js";
 import { makeParts } from "./publish-parts.js";
 import { makeProgress, staged } from "./publish-progress.js";
 import { locateIssueTrees, treesOf } from "../cli/issue-tree.js";
+import { ADOPT_RETRYABLE } from "./publish-parts.adopt.js";
+import { adoptDefaults, publishAdopted } from "./publish-tool.adopt.js";
 import { readIssueHowFar } from "./publish-tool.ctx.js";
 import { findingsAnswer, findingsRoute, fixText, rejectedNote, waitForRejectedP0 } from "./publish-tool.findings.js"; // prettier-ignore
 import { publishRepos } from "./publish-tool.repos.js";
@@ -51,8 +53,12 @@ import { keepReview, moveTo, ownerStop, reviewOfRun } from "./publish-tool.stopp
  *   writeBlocked?: typeof writeBlocked, writeReview?: typeof writeReview, now?: () => string,
  *   progress?: (send: Send) => import("./publish-progress.js").Progress,
  *   readFacts?: (issue: string, projectDir: string) => import("../features/tasks/publish-check.js").PublishFacts,
- *   workspace?: (dir: string) => { repos: unknown[] } | null }} PublishDeps */
+ *   workspace?: (dir: string) => { repos: unknown[] } | null,
+ *   readAdopted?: (issue: string, projectDir: string, adopted: readonly number[]) =>ReturnType<typeof import("../features/tasks/tasks-store.wait.adopt.js").adoptedPrs>,
+ *   mainOf?: (projectDir: string) => string, adoptRun?: import("./publish-parts.io.js").Run }} PublishDeps */
 // `workspace` (#198): the project's workspace manifest (default `loadWorkspace`): 2+ repos, no tree → per repo.
+// `readAdopted`, `mainOf`, `adoptRun` (#221, publish-tool.adopt.js): the open pull requests of an
+// adopted issue (default adoptedPrs), the main checkout, and the runner of its git / gh calls.
 
 export const PUBLISH_DESCRIPTION =
   "Publish an issue: runs every publish step in order by code (push, pull request, Codex review " +
@@ -68,7 +74,7 @@ export const PUBLISH_DESCRIPTION =
  * gh reads, another commit's deploy, the board's exit check, the pause, the sync hold), so they are re-run.
  * The `review-main-*` ones (#189) hang on the develop → main pull request, not on the issue tree's head
  * the refusal is saved against: a new call reads that pull request again. */
-export const RETRYABLE = new Set(["pr-head-time-limit", "ci-time-limit", "ci-cancelled", "ci-wait-refused", "deploy-time-limit", "deploy-no-run", "deploy-cancelled", "deploy-gh-error", "deploy-history-incomplete", "deploy-unsettled", "deploy-other-commit", "exit-refused", "paused", "sync-hold", "review-main-head-moving", "review-main-unread", "review-main-fetch-refused", "review-main-declined"]); // prettier-ignore
+export const RETRYABLE = new Set(["pr-head-time-limit", "ci-time-limit", "ci-cancelled", "ci-wait-refused", "deploy-time-limit", "deploy-no-run", "deploy-cancelled", "deploy-gh-error", "deploy-history-incomplete", "deploy-unsettled", "deploy-other-commit", "exit-refused", "paused", "sync-hold", "review-main-head-moving", "review-main-unread", "review-main-fetch-refused", "review-main-declined", ...ADOPT_RETRYABLE]); // prettier-ignore
 const NOTHING_RUN = "Nothing was run.";
 const STOP_HERE =
   "Tell the owner this once, in these words. Do not retry, do not move the issue, do not open a card."; // prettier-ignore
@@ -140,15 +146,16 @@ function withDefaults(send, deps, key) {
       ((/** @type {string} */ issue, /** @type {string} */ dir) => gatherPublishFacts(issue, dir, deps.publishDeps)), // prettier-ignore
     progress: deps.progress ?? ((/** @type {Send} */ s) => makeProgress({ send: s })),
     workspace: deps.workspace,
+    ...adoptDefaults(deps),
     now,
     send,
   };
 }
 /** @typedef {ReturnType<typeof withDefaults>} Deps */
 
-/** Why nothing may run, or the issue's flow state and tree. Pure reads, nothing written.
+/** Why nothing may run, or the issue's flow state. Pure reads, nothing written.
  * @param {string | number | undefined} raw @param {Deps} d
- * @returns {string | { issue: string, state: FlowState, trees: ReturnType<typeof locateIssueTrees> }} */
+ * @returns {string | { issue: string, state: FlowState }} */
 function preflight(raw, d) {
   const issue = canonicalIssue(raw);
   if (!issue) return `publish refused: issue must be an issue number, e.g. issue:84. ${NOTHING_RUN}`; // prettier-ignore
@@ -161,7 +168,7 @@ function preflight(raw, d) {
   if (!state) return `publish refused: #${issue} has no open flow task. ${NOTHING_RUN}`;
   if (state.at !== "publish")
     return `publish refused: #${issue} is at ${DISPLAY_NAMES[state.at] ?? state.at}, not at Publish. ${NOTHING_RUN}`; // prettier-ignore
-  return { issue, state, trees: treesOf(d.locate(issue, d.projectDir)) };
+  return { issue, state };
 }
 
 /** "Nothing changed": the recorded refusal stands on this head of `repo` (#198; absent: the
@@ -417,8 +424,19 @@ function retire(d, issue, state, retry) {
 export async function publish(input, d, progress) {
   const pre = preflight(input.issue, d);
   if (typeof pre === "string") return pre;
-  const { issue, state, trees } = pre;
+  const { issue, state } = pre;
   const again = input.retry === true;
+  // An adopted issue (#221): its open pull requests, read before any work-folder lookup.
+  const adopted = state.adopted;
+  if (Array.isArray(adopted)) return publishAdopted(d, { issue, state, adopted, again, progress }, adoptKitOf(again, issue, state, d)); // prettier-ignore
+  return publishWork(issue, state, again, d, progress);
+}
+
+/** The publish of the issue's own work: its tree (or trees, #198) looked up, then the chain.
+ * @param {string} issue @param {FlowState} state @param {boolean} again @param {Deps} d
+ * @param {Progress} [progress] @returns {Promise<string>} */
+async function publishWork(issue, state, again, d, progress) {
+  const trees = treesOf(d.locate(issue, d.projectDir));
   const tree = "error" in trees ? trees : trees[0];
   const one = "error" in trees || !trees.some((t) => t.repo);
   const same = one && tree && !("error" in tree) ? unchanged(state, tree.head, again) : null;
@@ -447,6 +465,18 @@ export async function publish(input, d, progress) {
 
 /** What publish-tool.repos.js runs with (#198). @param {() => void} retry */
 const kitOf = (retry) => ({ unchanged, partsOf, retry, runTree, settle, bareParts, landed });
+
+/** What publish-tool.adopt.js runs with (#221). @param {boolean} again @param {string} issue
+ * @param {FlowState} state @param {Deps} d */
+const adoptKitOf = (again, issue, state, d) => ({
+  unchanged,
+  retry: () => {
+    retire(d, issue, state, again);
+  },
+  guard: (/** @type {Deps} */ dd, /** @type {ChainPart} */ p) => holdFirst(dd, staged(p)),
+  settle,
+  landed,
+});
 
 /** The parts of the chain the way and How far allow, or the refusal when they allow none.
  * @param {Deps} d @param {string} issue @param {WaysOfWorking | null} ways @param {HowFar} howFar

@@ -139,6 +139,13 @@ export function pullRequestPart(x) {
   );
 }
 
+/** `sent` when it is the baseline of a review of the chain's pull request (#221): a fix review of
+ * an adopted pull request (`sent.pr`) only for that pull request, and on an adopted run
+ * (`ctx.adopted`) only such a one; else undefined, so another pull request gets a full review.
+ * @param {import("../../lib/types.js").SentToFix | undefined} sent @param {PublishCtx} ctx */
+export const sentFor = (sent, ctx) =>
+  sent && (ctx.adopted ? sent.pr === ctx.pr : sent.pr === undefined || sent.pr === ctx.pr) ? sent : undefined; // prettier-ignore
+
 /** The Codex review pinned to the pull request's head the chain holds (`ctx.head`, #163): when the
  * review finds another head at its start, the call's wait for that head (waitForHead), then the
  * review again; the wait run out → its blocked answer. The review gets the time left as a
@@ -155,7 +162,7 @@ async function pinnedReview(x, d, ctx) {
     const left = head ? headReadMs(x, ctx) : undefined;
     if (left === 0) return timeUp();
     const at = { ...(head ? { head } : {}), ...(left !== undefined ? { headReadMs: () => headLeft(x, ctx) } : {}) }; // prettier-ignore
-    const sentToFix = (d.sentToFix ?? readSentToFix)(ctx.issue, ctx.child);
+    const sentToFix = sentFor((d.sentToFix ?? readSentToFix)(ctx.issue, ctx.child), ctx);
     const out = await d.review({ issue: ctx.issue, cwd: ctx.worktree, ...(ctx.pr ? { pr: ctx.pr } : {}), ...at, ...(sentToFix ? { sentToFix } : {}) }, d.send); // prettier-ignore
     if (out.moved === undefined || !head) return { out };
     if (out.moved === "") return timeUp();

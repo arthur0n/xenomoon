@@ -17,9 +17,13 @@ import { canonicalIssue } from "../../../lib/flow-key.js";
  * the board question task the store opened on entering; `answered` is set through answerWait when
  * the owner's answer on it is recorded (tasks-store.wait.js ownerWaitAnswer). Leaving the state drops it.
  * @typedef {{ card: string, answered?: boolean }} WaitCard */
+/** The adopt card's ask (#221, tasks-store.wait.adopt.js): the open pull requests into `target`
+ * that cite the issue, the How far stops the card offers and, once the owner picked one, `said`.
+ * @typedef {{ target: string, prs: { number: number, title: string, headRefName: string }[], stops: string[], said?: string }} AdoptAsk */
 /** A FlowState with the fields of #112 R11: `wait` (WaitCard) and `reworked` (build → waiting for
- * the owner → design was used; allowed once per issue).
- * @typedef {FlowState & { wait?: WaitCard, reworked?: boolean }} WaitFlow */
+ * the owner → design was used; allowed once per issue); `adoptAsk` (waiting-owner only, every move
+ * drops it; FlowState `adopted` is set from it by the adopt pick's move to Publish, #221, adoptCarry).
+ * @typedef {FlowState & { wait?: WaitCard, reworked?: boolean, adoptAsk?: AdoptAsk }} WaitFlow */
 
 export const STEP_IDS = Object.freeze([
   "screening",
@@ -212,6 +216,11 @@ const reworkUsed = (state) => state.from === "build" && state.reworked === true;
  * (Ready, not published: an issue that waited from it before #217 made its move to Fix free). */
 const ORIGINS = new Set([...STEP_IDS, "proof-failed", "ready-not-published"]);
 
+/** Waiting for the owner → Publish (#221): open only once the owner picked a How far on the adopt
+ * card (`adoptAsk.said`, set by tasks-store.wait.adopt.js adoptPick); for any other caller it is
+ * no move. @param {WaitFlow} state @returns {string[]} */
+const adoptMove = (state) => (state.at === W && state.adoptAsk?.said ? ["publish"] : []);
+
 /** The moves open from `state` right now. @param {FlowState} state @returns {Move[]} */
 function movesOf(state) {
   return (FLOW_TABLE[state.at] ?? []).flatMap((e) => {
@@ -221,7 +230,7 @@ function movesOf(state) {
     // that could never enter a waiting state (e.g. "done") counts as not recorded.
     if (!state.from || !ORIGINS.has(state.from)) return STEP_IDS.map((to) => ({ to }));
     const extra = state.at === W && !reworkUsed(state) ? (RETURN_EXTRA[state.from] ?? []) : [];
-    return [state.from, ...extra].map((to) => ({ to }));
+    return [state.from, ...extra, ...adoptMove(state)].map((to) => ({ to }));
   });
 }
 
@@ -274,8 +283,8 @@ const KEEPS_SENT = new Set(["fix", "commit"]);
  * @param {FlowState} state @param {Move} m @returns {import("../../../lib/types.js").SentToFix | null | undefined} */
 function sentToFixOf(state, m) {
   if (state.at === "publish" && m.to === "fix" && state.review) {
-    const { head, text, findings, repo } = state.review;
-    return { head, findings: text, ...(findings ? { list: structuredClone(findings) } : {}), ...(repo ? { repo } : {}) }; // prettier-ignore
+    const { head, text, findings, repo, pr } = state.review;
+    return { head, findings: text, ...(findings ? { list: structuredClone(findings) } : {}), ...(repo ? { repo } : {}), ...(pr ? { pr } : {}) }; // prettier-ignore
   }
   if (state.at === "publish" || (entersFix(state.at, m.to) && !KEEPS_SENT.has(state.at))) return null; // prettier-ignore
   return undefined;
@@ -302,8 +311,25 @@ function enter(state, m) {
   if (m.redesign) next.redesigned = true;
   if (HOLDS_FROM.has(m.to)) next.from = state.at;
   packageCarry(state, m, next);
+  adoptCarry(state, m, next);
   return next;
 }
+
+/** The adopt card across move `m` (#221): every move drops the card's ask; the move to Publish made
+ * by the owner's pick (`adoptAsk.said`) sets `adopted` to the pull requests that card listed (the
+ * ones the owner saw), which stays on the flow for Publish to read, across its waits and repairs;
+ * a return to Design drops it (flow-machine.drops.js), and so does the exit of Publish (entering
+ * Waiting for the proof, Proof or Done): the adoption is finished, a later Publish is a normal one.
+ * @param {WaitFlow} state @param {Move} m @param {WaitFlow} next */
+function adoptCarry(state, m, next) {
+  delete next.adoptAsk;
+  if (ADOPT_ENDS.has(m.to)) delete next.adopted;
+  const ask = state.at === W && m.to === "publish" ? state.adoptAsk : undefined;
+  if (ask?.said) next.adopted = ask.prs.map((p) => p.number);
+}
+
+/** The states past Publish whose entry ends an adoption (adoptCarry). */
+const ADOPT_ENDS = new Set(["waiting-proof", "proof", DONE]);
 
 /** The owner's answer on a package wait card (#179) across move `m`: every move clears the asked
  * change and both answers; only the return of that wait to the step it was asked from, with the

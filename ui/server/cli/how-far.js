@@ -83,22 +83,24 @@ function nextFence(line, open) {
 }
 
 /**
- * The raw value text of every readable "How far:" line, outside fenced code blocks.
+ * Every readable "How far:" line, outside fenced code blocks: its index among the body's lines
+ * (split on \r?\n) and its raw value text. Exported for the adopt card's How far writer
+ * (tasks-store.wait.adopt.js withHowFar), so it changes only the lines this reader reads.
  * @param {string} body
- * @returns {string[]}
+ * @returns {{ index: number, value: string }[]}
  */
-function labelValues(body) {
-  /** @type {string[]} */
-  const values = [];
+export function readableLabels(body) {
+  /** @type {{ index: number, value: string }[]} */
+  const found = [];
   let open = "";
-  for (const line of body.split(/\r?\n/)) {
+  for (const [index, line] of body.split(/\r?\n/).entries()) {
     const wasOpen = open;
     open = nextFence(line, open);
     if (wasOpen || open) continue;
     const m = LABEL_LINE.exec(line);
-    if (m) values.push(m[1] ?? "");
+    if (m) found.push({ index, value: m[1] ?? "" });
   }
-  return values;
+  return found;
 }
 
 /**
@@ -125,7 +127,7 @@ function valueOf(raw) {
  */
 export function readHowFar(body) {
   if (typeof body !== "string") return "none";
-  const values = labelValues(body).map(valueOf);
+  const values = readableLabels(body).map((l) => valueOf(l.value));
   const first = values[0];
   if (first === undefined) return "none";
   return values.every((v) => v === first) ? first : "unclear";

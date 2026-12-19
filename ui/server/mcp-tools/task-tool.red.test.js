@@ -45,6 +45,7 @@ function args(input) {
     waitsFor: undefined,
     confirmed: undefined,
     package: undefined,
+    adopt: undefined,
     ...input,
   };
 }

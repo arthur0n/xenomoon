@@ -36,6 +36,8 @@ export function writeReview(issue, review) {
       if (Number.isSafeInteger(review.mainPr) && Number(review.mainPr) > 0) state.review.mainPr = review.mainPr; // prettier-ignore
       // The workspace child whose pull request it reviewed (#198); absent: the project's one repo.
       if (typeof review.repo === "string" && review.repo) state.review.repo = review.repo;
+      // The adopted pull request it reviewed (#221): only that pull request reuses it.
+      if (Number.isSafeInteger(review.pr) && Number(review.pr) > 0) state.review.pr = review.pr;
     } else delete state.review;
     return { state };
   });

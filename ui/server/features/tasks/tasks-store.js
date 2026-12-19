@@ -25,6 +25,7 @@ import {
 } from "./flow-task.js";
 import { issueStop, objectiveLines } from "./flow-objective.js";
 import { gatherPublishFacts, publishVerdict } from "./publish-check.js";
+import { adoptedVerdict } from "./publish-check.adopted.js";
 import { unlandedCount, useFlowWriter } from "../library/land.js";
 import { changeDirFor, repoChangeFolders } from "../library/change-folder.js";
 import { sliceOp } from "./tasks-store.slice.js";
@@ -33,6 +34,7 @@ export { normalizeQ } from "./tasks-store.question.js";
 import { presetAnswer } from "./tasks-store.setup.js";
 import {
   heldWaitCards,
+  openFlowOf,
   ownerWaitAnswer,
   pickBase,
   repairWaits,
@@ -42,6 +44,7 @@ import {
 } from "./tasks-store.wait.js";
 export { openWaitCard } from "./tasks-store.wait.js";
 import { packageAskOf, withPackageAsk } from "./tasks-store.wait.package.js";
+import { adoptAskOf, adoptWrite, withAdoptAsk } from "./tasks-store.wait.adopt.js";
 import { readBuildOutside, readGithubSettings } from "../../../lib/project-settings.js";
 import { currentOutsideCheck, heldMissingAtRef } from "./tasks-store.outside.js";
 import { readSyncHold } from "../../../lib/repo-sync.js";
@@ -255,7 +258,7 @@ function nextOp(list, issue, rules) {
  * waiting state IS written). `info` is op "flow"'s and op "next"'s status line. Every board mutation
  * path (tasks tool, browser task_update) goes through here, so the flow-task guard
  * lives here and nowhere else.
- * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, _session?: string, answer?: string, typed?: boolean, issue?: string | number, to?: string, waitsFor?: string | number, confirmed?: boolean, slice?: number, red?: boolean, package?: unknown, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string }> }} op
+ * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, _session?: string, answer?: string, typed?: boolean, issue?: string | number, to?: string, waitsFor?: string | number, confirmed?: boolean, slice?: number, red?: boolean, package?: unknown, adopt?: unknown, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string }> }} op
  *   `_session` is the store's own (from `origin.session`): a value the caller put there is replaced
  * @param {string} now
  * @param {OpOrigin} [origin] default: not the owner, no session
@@ -350,7 +353,11 @@ function afterAnswer(before, res, card, now, publishDeps, session) {
  *   the Fix text or the return to Publish), in the card's note
  * @returns {{ list: Task[], error?: string, info?: string }} */
 function pickMove(before, list, card, pick, now, publishDeps, session, said) {
-  const { list: base, to } = pickBase(list, pick);
+  const { list: picked, to } = pickBase(list, pick);
+  // The adopt pick writes How far first (#221): a failed write moves nothing, the card stays open.
+  const written = adoptWrite(picked, pick.issue, now, PROJECT_DIR, publishDeps);
+  if ("error" in written) return { list: before, error: `The pick did not move #${pick.issue}; the card stays open: ${written.error}` }; // prettier-ignore
+  const base = written.list;
   const op = { op: "flow", issue: pick.issue, to, confirmed: true, _by: "owner", _session: session }; // prettier-ignore
   const res = flowOp(base, op, now, publishDeps, true);
   if (res.error && res.list === base)
@@ -434,12 +441,11 @@ function flowMove(list, op, now, rules, publishDeps) {
   // Contract → Proof on the owner's pick needs a real Proof line in the contract (#219).
   const noProof = proofOnlyRefusal(list, op, PROJECT_DIR, publishDeps);
   if (noProof) return { list, error: noProof };
-  // A worker's package change for the owner's yes or no (#179), read before the step is left.
-  const asked = packageAskOf(list, op, PROJECT_DIR);
-  if (asked && "error" in asked) return { list, error: asked.error };
+  const asks = cardAsks(list, op, publishDeps);
+  if ("error" in asks) return { list, error: asks.error };
   const moved = setFlow(list, op, now, {
     ...rules,
-    publishCheck: publishCheckOf(publishDeps),
+    publishCheck: publishCheckOf(publishDeps, list),
     // Build → Review waits for the stored client decisions to keep (#76); counted only for that move.
     unlandedCount: (issue) =>
       unlandedCount(issue, {
@@ -451,7 +457,7 @@ function flowMove(list, op, now, rules, publishDeps) {
     outsideCheck: currentOutsideCheck(),
     missingAtRef: (s) => heldMissingAtRef(s),
   });
-  const res = asked && !moved.error ? { ...moved, list: withPackageAsk(moved.list, op.issue, asked.ask) } : moved; // prettier-ignore
+  const res = moved.error ? moved : { ...moved, list: asks.keep(moved.list) };
   // Entering Waiting for the owner (a move or a forced budget stop) opens its card in the same write.
   const carded = withWaitCard(res.list, op.issue, now, op._by, undefined, rules, op._session);
   if (!carded.card) return res;
@@ -459,12 +465,35 @@ function flowMove(list, op, now, rules, publishDeps) {
   return { ...res, list: carded.list, info: res.info ? `${res.info}\n${said}` : said };
 }
 
+/** The asks a wait card shows, read before the step is left: a worker's package change for the
+ * owner's yes or no (#179), the open pull requests citing the issue for the adopt card (#221).
+ * `error` refuses the move; else `keep` puts them on the moved list (each only on its own wait).
+ * @param {Task[]} list @param {Parameters<typeof applyTaskOp>[0]} op
+ * @param {import("./publish-check.js").PublishDeps} [publishDeps]
+ * @returns {{ error: string } | { keep: (moved: Task[]) => Task[] }} */
+function cardAsks(list, op, publishDeps) {
+  const pkg = packageAskOf(list, op, PROJECT_DIR);
+  if (pkg && "error" in pkg) return pkg;
+  const adopt = adoptAskOf(list, op, PROJECT_DIR, publishDeps);
+  if (adopt && "error" in adopt) return adopt;
+  /** @param {Task[]} moved */
+  const keep = (moved) => {
+    const withPkg = pkg ? withPackageAsk(moved, op.issue, pkg.ask) : moved;
+    return adopt ? withAdoptAsk(withPkg, op.issue, adopt.ask) : withPkg;
+  };
+  return { keep };
+}
+
 /** The Publish → Waiting for the proof check of the project at PROJECT_DIR (#131). setFlow calls
  * it only for that move, so gh and git are read then and never for another op. Fails closed.
- * @param {import("./publish-check.js").PublishDeps | undefined} deps
+ * An adopted flow (#221, the `adopted` list on the board `list`) is checked on the pull requests
+ * of that list only, each merged or closed (publish-check.adopted.js adoptedVerdict).
+ * @param {import("./publish-check.js").PublishDeps | undefined} deps @param {Task[]} list
  * @returns {import("./flow-task.js").PublishCheck} */
-const publishCheckOf = (deps) => (issue) => {
+const publishCheckOf = (deps, list) => (issue) => {
   try {
+    const adopted = openFlowOf(list, issue).state?.adopted;
+    if (adopted) return adoptedVerdict(issue, PROJECT_DIR, adopted, deps);
     return publishVerdict(gatherPublishFacts(issue, PROJECT_DIR, deps));
   } catch (e) {
     return {

@@ -118,6 +118,7 @@ async function flow(issue, to) {
         waitsFor: undefined,
         confirmed: undefined,
         package: undefined,
+        adopt: undefined,
       },
       {},
     ),

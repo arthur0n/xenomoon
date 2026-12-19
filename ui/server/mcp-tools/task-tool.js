@@ -178,6 +178,12 @@ export function makeTaskTool(send, key) {
         .describe(
           'flow, only with to:"waiting-owner" from Build or Fix: the package change the gate refused, the exact `command` and its folder `cwd` as the refusal names them; opens the owner\'s yes/no card ({op:"flow", issue:84, to:"waiting-owner", package:{command:"npm i -D -E x@1.2.3", cwd:"/path"}})',
         ),
+      adopt: z
+        .boolean()
+        .optional()
+        .describe(
+          'flow, only with to:"waiting-owner" from a step before Publish (Screening to Commit): opens the owner\'s adopt card for the open pull requests into the way\'s target branch that cite the issue; the owner\'s pick sets How far and moves the issue to Publish ({op:"flow", issue:84, to:"waiting-owner", adopt:true}). Refused with no such pull request, on the push-to-main way and in a workspace of 2+ repos',
+        ),
       // Internal: the creating agent, set by the server (canUseTool) — do not set it yourself.
       _by: z.string().optional().describe("internal — server-set; ignore"),
     },

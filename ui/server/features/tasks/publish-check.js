@@ -205,8 +205,10 @@ export function publishVerdict(f) {
  * a Slice as its second argument (the default readers time every process they start with it).
  * `now`: the clock in ms. `run`: the process runner of the default readers (issuekit-lib `run`).
  * `workspace`: the workspace manifest of the project folder (#198; default `loadWorkspace`); git
- * gets the folder it runs in as its third argument.
+ * gets the folder it runs in as its third argument. `citing` (#221, the adopted Publish): the pull
+ * requests the citing pull request is chosen from, instead of gh's listing of those citing the issue.
  * @typedef {{ gh?: (args: string[], slice: Slice) => string,
+ *   citing?: () => import("../../cli/issue-landing.js").GhRow[],
  *   git?: (args: string[], slice: Slice, dir: string) => string,
  *   workspace?: (dir: string) => { repos: { name: string, dir: string }[] } | null,
  *   ways?: (dir: string, slice: Slice) => WaysOfWorking | null,
@@ -368,16 +370,20 @@ function leftovers(git, head) {
 const defaultConfig = (exec) => (/** @type {string} */ dir, /** @type {Slice} */ slice) =>
   projectConfig(dir, { run: sliced(exec, slice) })?.cfg ?? null;
 
+/** The readers of one repo's gather: gh and git deadline-wrapped, `citing` as PublishDeps has it.
+ * @typedef {{ gh: (a: string[]) => string, git: (a: string[]) => string,
+ *   citing?: PublishDeps["citing"] }} GatherIo */
+
 /** The PR side: the citing PR, its leftovers past a merge stop, the promotion PR (develop: the
  * open one at pr-main, the merged one at a stop that lands on main; no read before pr-main).
- * @param {PublishFacts} f @param {{ gh: (a: string[]) => string, git: (a: string[]) => string }} io (deadline-wrapped)
+ * @param {PublishFacts} f @param {GatherIo} io (deadline-wrapped)
  * @param {string} repo @param {WaysOfWorking} ways @param {string} target @param {StopId} stop */
 function gatherPr(f, io, repo, ways, target, stop) {
   const e = f.errors;
   f.pr = attempt(
     e,
     `the pull requests citing ${issueName(f.issue, f.form)}`,
-    () => citingPr(io.gh, repo, f.issue, target, f.form ?? "hash"),
+    () => citingPr(io.gh, repo, f.issue, target, f.form ?? "hash", io.citing?.()),
     null,
   );
   const pr = f.pr;
@@ -420,7 +426,7 @@ function findDeployWorkflow(f, list, codeDir) {
 
 /** What the stop expects is read, nothing more (#151): no stop, or one before the push, reads
  * nothing; push on a PR way no pull request; push-to-main the newest main commit citing (#N).
- * @param {PublishFacts} f @param {{ gh: (a: string[]) => string, git: (a: string[]) => string }} io (deadline-wrapped)
+ * @param {PublishFacts} f @param {GatherIo} io (deadline-wrapped)
  * @param {VerbRepos} repos @param {WaysOfWorking} ways */
 function gatherToStop(f, io, repos, ways) {
   const stop = publishStop(f.howFar, ways);
@@ -469,6 +475,7 @@ function gatherIn(n, projectDir, parentDir, deps, wrap) {
   const io = {
     gh: wrap(deps.gh ?? timed(exec, "gh")),
     git: wrap(gitIn(deps, exec, () => codeDir)),
+    citing: deps.citing,
   };
   const f = emptyFacts(n);
   const e = f.errors;

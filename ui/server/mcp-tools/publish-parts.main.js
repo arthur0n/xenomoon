@@ -93,23 +93,35 @@ export async function pinMainHead(x, ctx) {
  * @param {Io} x @param {ReviewDeps} d @param {PublishCtx} ctx @param {string} head
  * @returns {Promise<{ out: ReviewOut } | { stop: PartResult }>} */
 async function reviewInTree(x, d, ctx, head) {
-  const dir = await mkdtemp(join(tmpdir(), "xenomoon-review-main-"));
+  const got = await inDetachedTree(x, ctx.mainDir, head, "review-main", async (dir) => ({
+    out: await d.review({ issue: ctx.issue, cwd: dir, pr: ctx.mainPr, head }, d.send),
+  }));
+  return "refused" in got ? { stop: got.refused } : got;
+}
+
+/** `fn` run in a temporary worktree of `mainDir` detached at `head`, removed afterwards (dropTree),
+ * also when `fn` throws; `refused` (code `<name>-worktree`) when git cannot add it. The develop →
+ * main review (#189) and an adopted pull request's chain (#221, publish-tool.adopt.js) run so.
+ * @template T @param {Io} x @param {string} mainDir @param {string} head @param {string} name
+ * @param {(dir: string) => Promise<T>} fn @returns {Promise<T | { refused: PartResult }>} */
+export async function inDetachedTree(x, mainDir, head, name, fn) {
+  const dir = await mkdtemp(join(tmpdir(), `xenomoon-${name}-`));
   try {
-    const add = await x.run("git", ["worktree", "add", "--detach", dir, head], { cwd: ctx.mainDir }); // prettier-ignore
-    if (add.code !== 0) return { stop: refused("review-main-worktree", add) };
-    return { out: await d.review({ issue: ctx.issue, cwd: dir, pr: ctx.mainPr, head }, d.send) };
+    const add = await x.run("git", ["worktree", "add", "--detach", dir, head], { cwd: mainDir });
+    if (add.code !== 0) return { refused: refused(`${name}-worktree`, add) };
+    return await fn(dir);
   } finally {
-    await dropTree(x, ctx, dir);
+    await dropTree(x, mainDir, dir);
   }
 }
 
 /** Removes the temporary worktree `dir`: `git worktree remove --force`; when that did not exit 0
  * (or its runner threw), the folder still goes and `git worktree prune` drops git's stale entry.
- * A failed cleanup never changes the review's result. @param {Io} x @param {PublishCtx} ctx @param {string} dir */
-async function dropTree(x, ctx, dir) {
+ * A failed cleanup never changes the review's result. @param {Io} x @param {string} mainDir @param {string} dir */
+async function dropTree(x, mainDir, dir) {
   const git = async (/** @type {string[]} */ args) => {
     try {
-      return await x.run("git", args, { cwd: ctx.mainDir });
+      return await x.run("git", args, { cwd: mainDir });
     } catch {
       return { code: -1 };
     }

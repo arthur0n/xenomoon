@@ -137,6 +137,7 @@
  * @property {"merged"} [landing] - what the Publish → Waiting for the proof check saw land (#155, publish-check.js landingOf); kept through Proof and Done, cleared by a move back to a step before Proof
  * @property {string} [landAfter] - ISO time an outside landing's commit must follow (#191): set at Design → Plan, at each new entry into Fix (not a return from a wait) and at a return to Design (flow-task.outside.js stampLandAfter); absent on a flow placed at a later step, where the citing commit itself qualifies
  * @property {OutsideLanding | OutsideLanding[]} [outside] - the commit an outside landing moved the issue to Proof with (#191, flow-task.outside.js outsideGate, tasks-store.outside-land.js landOutside), set with `landing: "merged"`; cleared with `landing` by a move back to a step before Proof (flow-task.landing.js). One record, or one per repo when 2+ repos landed (#198); read only through outsideList (flow-task.outside.js)
+ * @property {number[]} [adopted] - the pull requests the owner adopted on the adopt card (#221): set by the pick's move Waiting for the owner → Publish to the numbers that card listed (ui/server/features/tasks/flow-machine.js adoptCarry); Publish merges only these (ui/server/mcp-tools/publish-tool.adopt.js) and its exit check waits only for these (publish-check.adopted.js); kept through Publish's waits, Fix and Commit, dropped by a return to Design (flow-machine.drops.js)
  * @property {"screening" | "direction"} [closedFrom] - an issue closed on GitHub before Contract (#215): the step it left for Done, from that step or from Waiting for the owner entered from it. The store sets it only once `gh issue view` on the issues repo reads CLOSED (tasks-store.early.js); flow-machine.js move() takes that Done only with it. Not a delivery; absent on every other flow
  * @property {HeldRecord[]} [held] - client records written through the library tool before the issue had a change folder (#76); the library tool's `land` writes them there at Build
  * @property {LandedEntry[]} [landed] - the records the library tool's `land` wrote into the change folder for this issue (#76); land rewrites or removes only these, and only while their bytes are the ones it wrote
@@ -181,6 +182,7 @@
  * @property {boolean} [asked] - the publish tool gave its FINDINGS answer for this review (#162): the next publish call on the same head routes by the judged findings
  * @property {number} [mainPr] - set on a review of the develop → main pull request (#189): its number; absent on a review of the issue's own pull request
  * @property {string} [repo] - the workspace child whose pull request it reviewed (#198); absent: the project's one repo. It applies only to the same repo and head (tasks-store.review.js reviewIsOf)
+ * @property {number} [pr] - set on a review of an adopted pull request (#221): its number (publish-tool.stopped.js reviewOfRun); absent on a review of the issue's own pull request
  */
 /**
  * @typedef {object} ReviewFinding
@@ -212,6 +214,7 @@
  * @property {string} findings - that review's complete findings text (ReviewRecord.text)
  * @property {ReviewFinding[]} [list] - that review's findings with their ids, rejections and owner answers (ReviewRecord.findings), when it had them; the re-check reads its ids from here, from `findings` only without it (codex-tool.pr-recheck.js recheckPin)
  * @property {string} [repo] - that review's repo (ReviewRecord.repo, #198): only a review in the same repo is a re-check of it (codex-tool.pr-recheck.js sentToFixFor)
+ * @property {number} [pr] - that review's adopted pull request (ReviewRecord.pr, #221): only a review of the same pull request is a re-check of it (publish-parts.pr.js sentFor)
  */
 /**
  * @typedef {object} BlockedRecord

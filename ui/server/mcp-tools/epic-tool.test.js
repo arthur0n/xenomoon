@@ -274,8 +274,9 @@ test("deciding on an epic whose Open decisions are over the limit is allowed: it
   assert.match(out, /open decisions \(41\):/);
   assert.match(out, /decided: 1/);
   assert.equal(writes().length, 1);
+  // the fake keeps the saved body: 41 open decisions now, one more makes 42
   const grow = await call({ op: "open", ref: "8", question: "one more" });
-  assert.match(grow, /the section "Open decisions" is 43 lines long, over the limit of 40/);
+  assert.match(grow, /the section "Open decisions" is 42 lines long, over the limit of 40/);
   assert.equal(writes().length, 1, "the refused op wrote nothing more");
 });
 

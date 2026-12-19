@@ -18,7 +18,9 @@ issue labelled `epic`, or `design/epics/` fallback — is the tool's concern, no
 epic is not read or edited. **Every text has a limit**: a new entry, the title, the Goal, each section and the whole epic. A
 text over a limit is refused, never cut, and the refusal names the limit. Shorten it, or move settled content out: a decision's detail goes into the
 PRD or report its `link` points to, a durable product rule into the project library. An epic
-already over a limit can still be made shorter.
+already over a limit can still be made shorter: `op:"archive"` (only `ref`) moves every line of
+"Decisions so far" word for word out of the epic (a comment on the epic issue, or
+`design/epics/<slug>.archive.md`) and leaves one pointer line there.
 
 ## The three ways this starts
 

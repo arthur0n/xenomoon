@@ -2,20 +2,22 @@
 // tool's runner seam (`makeEpicTool({ exec })`), with the call log and the helpers that read it.
 // It runs no process and touches no network. State: `calls`, `issues` (by number), `origin`.
 
-/** @typedef {{ cmd: string, args: string[] }} Call */
+/** @typedef {{ cmd: string, args: string[], input?: string }} Call */
 
-/** A fresh stand-in. `calls` is reset by assigning `fake.calls = []`.
+/** A fresh stand-in. `calls` is reset by assigning `fake.calls = []`. A `gh issue edit` keeps
+ * its body (stdin) on the issue, so a later `issue view` reads the saved epic.
  * @returns {{ calls: Call[], issues: Record<string, Record<string, unknown>>, origin: boolean,
- *   exec: (cmd: string, args: string[]) => string }} */
+ *   exec: (cmd: string, args: string[], opts?: { input?: string }) => string }} */
 export function makeFakeRunner() {
   const fake = {
     /** @type {Call[]} */ calls: [],
     /** @type {Record<string, Record<string, unknown>>} */ issues: {},
     /** Whether the fake project has an origin remote (false → no remote, no git repo). */
     origin: true,
-    /** @param {string} cmd @param {string[]} args */
-    exec(cmd, args) {
-      fake.calls.push({ cmd, args });
+    /** @param {string} cmd @param {string[]} args @param {{ input?: string }} [opts] */
+    exec(cmd, args, opts = {}) {
+      fake.calls.push({ cmd, args, input: opts.input });
+      if (cmd === "gh") keepEditBody(fake.issues, args, opts.input);
       if (cmd === "git") {
         if (args.includes("rev-parse"))
           throw Object.assign(new Error("git failed"), {
@@ -37,14 +39,22 @@ export function makeFakeRunner() {
   return fake;
 }
 
+/** A `gh issue edit <n>` saves its stdin as the issue's body.
+ * @param {Record<string, Record<string, unknown>>} issues @param {string[]} args
+ * @param {string | undefined} input */
+function keepEditBody(issues, args, input) {
+  const it = args[0] === "issue" && args[1] === "edit" ? issues[args[2] ?? ""] : undefined;
+  if (it && typeof input === "string") it.body = input;
+}
+
 /** The gh calls only. @param {Call[]} calls */
 export const ghCalls = (calls) => calls.filter((c) => c.cmd === "gh");
 
-/** The write calls: an issue edit or create, or a label create. @param {Call[]} calls */
+/** The write calls: an issue edit, create or comment, or a label create. @param {Call[]} calls */
 export const writesOf = (calls) =>
   ghCalls(calls).filter(
     (c) =>
-      (c.args[0] === "issue" && (c.args[1] === "edit" || c.args[1] === "create")) ||
+      (c.args[0] === "issue" && ["edit", "create", "comment"].includes(c.args[1] ?? "")) ||
       (c.args[0] === "label" && c.args[1] === "create"),
   );
 

@@ -32,7 +32,13 @@ Run the install from a terminal outside the hub, never from a project session: `
    one gets the continue turn; open one from the hub to watch it.
    Exit 1 names the projects that did not answer ok: report them. When step 0 was drained by hand,
    it answers that there is no target list: the owner continues each project from the hub.
-9. Read the status again and report in three lines: the commit, the hub, the projects.
+9. Read the status again and note the commit, the hub and the projects.
+10. Update the issues the install delivered:
+    `gh issue list --repo arthur0n/xenomoon --state all --label "waiting install"`. On each one, add
+    a comment that says it is installed, with the date and the commit of step 5, then remove the
+    label (`gh issue edit <N> --repo arthur0n/xenomoon --remove-label "waiting install"`). The list
+    must be empty at the end.
+11. Report in four lines: the commit, the hub, the projects, the issues updated.
 
 A step that fails: stop there and report the output. Do not try another way.
 

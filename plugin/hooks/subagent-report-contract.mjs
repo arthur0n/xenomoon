@@ -9,41 +9,30 @@
 // blunt global regex would train ignore-the-block. Blocks AT MOST ONCE (stop_hook_active),
 // then lets whatever came back through — this is a guardrail against drift, not a sandbox.
 // FAIL-OPEN on any parse uncertainty: an unreadable transcript must never wedge a worker.
-import { readFileSync } from "node:fs";
+// #223: only the sub-agent's OWN transcript (`agent_transcript_path`) is read, and a handoff
+// write counts only when its tool_result exists and is not an error (a denied write is no write).
+import { readFileSync, realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 /** @param {unknown} v @returns {string} */
 const text = (v) => (typeof v === "string" ? v : "");
 
-let input = "";
-process.stdin.setEncoding("utf8");
-process.stdin.on("data", (c) => (input += c));
-process.stdin.on("end", () => {
-  /** @type {{ transcript_path?: string, stop_hook_active?: boolean }} */
-  let payload;
-  try {
-    payload = JSON.parse(input);
-  } catch {
-    process.exit(0);
-  }
-  // Already blocked once this stop — never loop a worker that cannot comply.
-  if (payload.stop_hook_active) process.exit(0);
-  const path = text(payload.transcript_path);
-  if (!path) process.exit(0);
+const HANDOFF = /\.xenomoon\/handoffs\/[^/]+\.md$/;
+const WRITE_TOOLS = new Set(["Write", "MultiEdit", "Edit"]);
 
-  let lines;
-  try {
-    lines = readFileSync(path, "utf8").split("\n");
-  } catch {
-    process.exit(0);
-  }
-
-  /** The handoff files this agent Wrote, and its final assistant text. Transcript entries are
-   * JSONL; a sub-agent's own transcript holds its turns directly, and when the surface hands us
-   * the parent transcript instead, the sidechain flag scopes us to the sub-agent's entries. */
-  const handoffs = new Set();
+/**
+ * The handoff files the transcript's agent wrote with a successful result, and its final
+ * assistant text.
+ * @param {string} transcript JSONL
+ * @returns {{ handoffs: string[], lastAssistant: string }}
+ */
+export function scanTranscript(transcript) {
+  /** @type {Map<string, string>} tool_use id → handoff path */
+  const attempts = new Map();
+  /** @type {Set<string>} tool_use ids with a non-error result */
+  const succeeded = new Set();
   let lastAssistant = "";
-  let sawSidechain = false;
-  for (const line of lines) {
+  for (const line of transcript.split("\n")) {
     if (!line) continue;
     /** @type {any} */
     let e;
@@ -52,59 +41,92 @@ process.stdin.on("end", () => {
     } catch {
       continue;
     }
-    if (e.isSidechain === true) sawSidechain = true;
-  }
-  for (const line of lines) {
-    if (!line) continue;
-    /** @type {any} */
-    let e;
-    try {
-      e = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (sawSidechain && e.isSidechain !== true) continue; // parent transcript → sub-agent entries only
-    const msg = e.message;
+    const msg = e?.message;
     if (!msg || typeof msg !== "object") continue;
     const content = Array.isArray(msg.content) ? msg.content : [];
-    if (e.type === "assistant" || msg.role === "assistant") {
-      let t = "";
-      for (const block of content) {
-        if (block && block.type === "text") t += text(block.text);
-        if (
-          block &&
-          block.type === "tool_use" &&
-          (block.name === "Write" || block.name === "MultiEdit" || block.name === "Edit")
-        ) {
-          const fp = text(block.input?.file_path);
-          if (/\.xenomoon\/handoffs\/[^/]+\.md$/.test(fp)) handoffs.add(fp);
-        }
+    const isAssistant = e.type === "assistant" || msg.role === "assistant";
+    let t = "";
+    for (const block of content) {
+      if (!block || typeof block !== "object") continue;
+      if (isAssistant && block.type === "text") t += text(block.text);
+      if (isAssistant && block.type === "tool_use" && WRITE_TOOLS.has(block.name)) {
+        const fp = text(block.input?.file_path);
+        const id = text(block.id);
+        if (id && HANDOFF.test(fp)) attempts.set(id, fp);
       }
-      if (t.trim()) lastAssistant = t.trim();
+      if (block.type === "tool_result" && block.is_error !== true) {
+        const id = text(block.tool_use_id);
+        if (id) succeeded.add(id);
+      }
     }
+    if (isAssistant && t.trim()) lastAssistant = t.trim();
   }
+  const handoffs = new Set();
+  for (const [id, fp] of attempts) if (succeeded.has(id)) handoffs.add(fp);
+  return { handoffs: [...handoffs], lastAssistant };
+}
 
-  if (handoffs.size === 0) process.exit(0); // no handoff written → the contract does not apply
+/**
+ * The stop decision. `read` returns a file's text and throws when it cannot.
+ * @param {{ agent_transcript_path?: unknown, stop_hook_active?: unknown }} payload
+ * @param {(path: string) => string} read
+ * @returns {{ decision: "block", reason: string } | null} null = let the stop through
+ */
+export function reportContractDecision(payload, read) {
+  // Already blocked once this stop — never loop a worker that cannot comply.
+  if (payload.stop_hook_active) return null;
+  const path = text(payload.agent_transcript_path);
+  if (!path) return null;
+  let transcript;
+  try {
+    transcript = read(path);
+  } catch {
+    return null;
+  }
+  const { handoffs, lastAssistant } = scanTranscript(transcript);
+  if (handoffs.length === 0) return null; // no own handoff written → the contract does not apply
 
   // Compliant: short, names a written handoff path, carries the gate verdict. Tolerant on
   // punctuation (— or -, case), strict on shape — the WHOLE point is that the path + verdict
   // survive result clipping, so a 1.2k-char essay fails even when it contains both.
-  const namesPath = [...handoffs].some((h) =>
-    lastAssistant.includes(h.slice(h.indexOf(".xenomoon/"))),
-  );
+  const namesPath = handoffs.some((h) => lastAssistant.includes(h.slice(h.indexOf(".xenomoon/"))));
   const hasGate = /gate\s+(PASS|FAIL)/i.test(lastAssistant);
   const short = lastAssistant.length <= 300;
-  if (namesPath && hasGate && short) process.exit(0);
+  if (namesPath && hasGate && short) return null;
 
-  const want = [...handoffs][0];
-  process.stdout.write(
-    JSON.stringify({
-      decision: "block",
-      reason:
-        `agent-report contract: you wrote ${want} — your relayed result must be ONLY ` +
-        "`<path> — gate PASS|FAIL` (one line; the file is the handoff, the orchestrator reads it). " +
-        "Re-emit exactly that line, nothing else.",
-    }),
-  );
-  process.exit(0);
-});
+  return {
+    decision: "block",
+    reason:
+      `agent-report contract: you wrote ${handoffs[0]} — your relayed result must be ONLY ` +
+      "`<path> — gate PASS|FAIL` (one line; the file is the handoff, the orchestrator reads it). " +
+      "Re-emit exactly that line, nothing else.",
+  };
+}
+
+/** @returns {boolean} */
+function runAsCli() {
+  try {
+    return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (runAsCli()) {
+  let input = "";
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", (c) => (input += c));
+  process.stdin.on("end", () => {
+    /** @type {any} */
+    let payload;
+    try {
+      payload = JSON.parse(input);
+    } catch {
+      process.exit(0);
+    }
+    if (!payload || typeof payload !== "object") process.exit(0);
+    const d = reportContractDecision(payload, (p) => readFileSync(p, "utf8"));
+    if (d) process.stdout.write(JSON.stringify(d));
+    process.exit(0);
+  });
+}

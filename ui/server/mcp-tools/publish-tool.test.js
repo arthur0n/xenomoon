@@ -222,22 +222,25 @@ test("develop way: the second merge refused → an ordinary BLOCKED with the ver
   assert.equal(fileFlow().blocked?.part, "merge-main");
 });
 
-test("repair → one move to Fix, fix count +1, no blocked record", async () => {
+test("repair → one free move to Fix, no count spent, no blocked record", async () => {
   seed({ blocked: { key: `${"b".repeat(40)}:merge-refused`, code: "merge-refused", text: "old", part: "merge", at: NOW } }); // prettier-ignore
   const r = rig({ fail: { review: { repair: true, text: "P1: data leak" } } });
   const out = await r.call({ issue: 159 });
   assert.match(out, /^BACK TO FIX: review — P1: data leak\. Dispatch the fix, then call publish again\.\n- push: done\n- pull-request: done\n- review: failed$/); // prettier-ignore
   assert.equal(fileFlow().at, "fix");
-  assert.equal(fileFlow().fix, 1);
+  assert.deepEqual({ fix: fileFlow().fix, prFix: fileFlow().prFix, fixBy: fileFlow().fixBy }, { fix: 0, prFix: 0, fixBy: "free" }); // prettier-ignore
   assert.equal(fileFlow().blocked, undefined);
 });
 
-test("repair with the fix budget used → the store's own text, forced to Waiting for the owner", async () => {
-  seed({ fix: 3 });
+test("repair with both fix counts used → still a free move to Fix: not counted, never refused", async () => {
+  seed({ fix: 3, prFix: 3 });
   const r = rig({ fail: { "ci-wait": { repair: true, text: "checks failed: test" } } });
   const out = await r.call({ issue: 159 });
-  assert.match(out, /^move refused: the fix budget is used \(3\/3\)\./);
-  assert.equal(fileFlow().at, "waiting-owner");
+  assert.match(
+    out,
+    /^BACK TO FIX: ci-wait — checks failed: test\. Dispatch the fix, then call publish again\./,
+  );
+  assert.deepEqual({ at: fileFlow().at, fix: fileFlow().fix, prFix: fileFlow().prFix, fixBy: fileFlow().fixBy }, { at: "fix", fix: 3, prFix: 3, fixBy: "free" }); // prettier-ignore
 });
 
 test("blocked → record saved, still at Publish; same head again → no part runs", async () => {

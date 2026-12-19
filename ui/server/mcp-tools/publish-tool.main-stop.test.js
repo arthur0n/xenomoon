@@ -26,7 +26,7 @@ const DEVELOP = /** @type {const} */ ({ way: "pr-into-develop", main: "main", de
 const OWNER = /** @type {const} */ ({ by: "owner" });
 
 beforeEach(() => {
-  seed();
+  seed({ prFix: 0 });
 });
 
 const card = () => store.openWaitCard(store.readTasks(), 159);
@@ -138,7 +138,7 @@ test("Do not merge: the declined receipt on the develop → main pull request at
 
 test("Merge as it is after another issue's card declined the same review: the accepted receipt is posted, back at Publish; Do not merge there closes the card with why", async () => {
   for (const pickText of [MERGE, DECLINE]) {
-    seed();
+    seed({ prFix: 0 });
     const { r, comments, id } = await stopped();
     comments.push(formatReviewReceipt({ sha: HEAD, verdict: "declined", counts: TWO }));
     const pick = ownerSays(id, pickText);

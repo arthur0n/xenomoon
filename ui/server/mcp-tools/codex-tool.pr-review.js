@@ -8,7 +8,9 @@
 import { spawnSync } from "node:child_process";
 import { formatReviewReceipt } from "../../lib/merge-decision.js";
 import { canonicalIssue } from "../features/tasks/flow-machine.js";
-import { applyTaskOp } from "../features/tasks/tasks-store.js";
+import { applyTaskOp, readTasks } from "../features/tasks/tasks-store.js";
+import { writeReview } from "../features/tasks/tasks-store.review.js";
+import { findOpenFlow } from "../../lib/flow-key.js";
 import { readFindingsTotal } from "../integrations/codex/design-findings.js";
 import { auditPrompt } from "./codex-prompts.js";
 import * as RC from "./codex-tool.pr-recheck.js";
@@ -18,7 +20,10 @@ import * as RC from "./codex-tool.pr-recheck.js";
 /** One `gh` call, without a shell. @typedef {(args: string[], opts: { cwd: string, input?: string, timeoutMs?: number }) => GhOut} PrGh */
 /** The tasks op that sends the issue back to Fix; returns the tool's text.
  * @typedef {(op: { op: "flow", issue: string, to: "fix" }) => Promise<string>} PrFlow */
-/** @typedef {{ gh: PrGh, flow: PrFlow }} PrDeps */
+/** Keeps the review on the issue's flow task when it is at Publish (#217 F5); `{ error }` when it
+ * could not, `{ away }` (the state it is at) when it is not at Publish: then nothing may move.
+ * @typedef {(issue: string, review: import("../../lib/types.js").ReviewRecord) => { error?: string, away?: string }} KeepReview */
+/** @typedef {{ gh: PrGh, flow: PrFlow, keep?: KeepReview }} PrDeps */
 /** What one run reviews: the PR, its issue, the head and base commits read before the run, and
  * the tree gh runs in; `recheck` after a Publish fix round (#162).
  * @typedef {{ pr: number, issue: string, head: string, base: string, cwd: string, recheck?: RC.Recheck }} PrPin */
@@ -225,20 +230,41 @@ export function prReviewReceipt(pin, code, prose, gh) {
   return { posted: true, ...judged, text: `${text}${warned}` };
 }
 
-/** The codex tool's own step after the receipt: a posted fix verdict sends the issue back to Fix;
- * a pass says it stays at Publish. Anything not posted is returned as is.
- * @param {PrOutcome} out @param {PrFlow} flow @returns {Promise<string>} */
-export async function prReviewMove(out, flow) {
+/** The codex tool's own step after the receipt: a posted fix verdict keeps the review on the flow
+ * task BEFORE the move (#217 F5), so the move back to Fix spends the PR review count and, when it is
+ * used, today's wait card shows the findings; a pass says it stays at Publish. Only an issue at
+ * Publish (read at the move) moves: elsewhere the move to Fix would be free and no count would stop
+ * a pr-review ↔ fix loop. Anything not posted is returned as is.
+ * @param {PrOutcome} out @param {PrFlow} flow
+ * @param {string} findings the review's complete text (on a re-check: what is open now)
+ * @param {KeepReview} [keep] @returns {Promise<string>} */
+export async function prReviewMove(out, flow, findings, keep = keepPrReview) {
   if (!out.posted) return out.text;
   if (out.verdict === "pass") return `${out.text} #${out.issue} stays at Publish.`;
+  const w = out.counts ? keep(out.issue, { head: out.head, counts: out.counts, text: findings }) : {}; // prettier-ignore
+  if (w.away)
+    return `${out.text} #${out.issue} is at ${w.away}, not at Publish, so it was not moved.`;
+  const lost = w.error ? ` (the review's findings could not be kept: ${w.error})` : "";
   const moved = await flow({ op: "flow", issue: out.issue, to: "fix" });
-  return `${out.text} #${out.issue} goes back to Fix:\n${moved}`;
+  return `${out.text}${lost} #${out.issue} goes back to Fix:\n${moved}`;
 }
 
-/** After the run: post the receipt and, on P0/P1, send the issue back to Fix (the codex tool's
- * path). Not a pr-review (no pin) → "". @param {PrPin | null} pin @param {number} code the
+/** Keep a direct pr-review's review on the issue's flow task when it is at Publish (#217 F5), like
+ * the publish tool does before its move to Fix; at any other step nothing is kept and `away` names
+ * the step ("no open flow" when there is none).
+ * @type {KeepReview} */
+export function keepPrReview(issue, review) {
+  const at = findOpenFlow(readTasks(), issue)?.flow?.at;
+  if (at !== "publish") return { away: at ?? "no open flow" };
+  const w = writeReview(issue, review);
+  return "error" in w ? { error: w.error } : {};
+}
+
+/** After the run: post the receipt and, on P0/P1, keep the review and send the issue back to Fix
+ * (the codex tool's path). Not a pr-review (no pin) → "". @param {PrPin | null} pin @param {number} code the
  * companion's exit @param {string} prose @param {PrDeps} deps @returns {Promise<string>} */
 export async function prReviewNote(pin, code, prose, deps) {
   if (!pin) return "";
-  return prReviewMove(prReviewReceipt(pin, code, prose, deps.gh), deps.flow);
+  const out = prReviewReceipt(pin, code, prose, deps.gh);
+  return prReviewMove(out, deps.flow, out.kept?.text ?? prose, deps.keep);
 }

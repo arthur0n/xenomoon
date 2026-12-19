@@ -9,7 +9,7 @@ import { blockedLine } from "./flow-blocked.js";
 import { canonicalIssue } from "../../../lib/flow-key.js";
 
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
-/** @typedef {"triage" | "fix"} Counter */
+/** @typedef {"triage" | "fix" | "prFix"} Counter */
 /** @typedef {string | { to: string, count?: Counter, redesign?: boolean }} Edge */
 /** @typedef {{ to: string, count?: Counter, redesign?: boolean }} Move */
 /** @typedef {{ state?: FlowState, error?: string, done?: boolean }} MoveResult */
@@ -87,17 +87,27 @@ export const DISPLAY_NAMES = Object.freeze({
 
 /** Visits to Triage per issue (direction.md:10). */
 export const TRIAGE_LIMIT = 2;
-/** Fix rounds per issue (fix.md:7). */
+/** Fix rounds per Codex review step (#217, fix.md): the code review count `fix` and the PR review
+ * count `prFix` each stop at their own limit. */
 export const FIX_LIMIT = 3;
 /** @type {Readonly<Record<Counter, number>>} */
-export const LIMITS = Object.freeze({ triage: TRIAGE_LIMIT, fix: FIX_LIMIT });
-/** The limit of `counter` for this issue: LIMITS, plus for Fix the rounds the owner granted on
- * the wait card of a Publish review (#164, `fixGranted`, raised only by tasks-store.js pickMove).
+export const LIMITS = Object.freeze({ triage: TRIAGE_LIMIT, fix: FIX_LIMIT, prFix: FIX_LIMIT });
+/** The limit of `counter` for this issue: LIMITS, plus for the PR review count the rounds the owner
+ * granted on the wait card of a Publish review (#164, `fixGranted`, raised only by tasks-store.js pickMove).
  * @param {FlowState} state @param {Counter} counter @returns {number} */
 export const limitOf = (state, counter) =>
-  LIMITS[counter] + (counter === "fix" ? (state.fixGranted ?? 0) : 0);
+  LIMITS[counter] + (counter === "prFix" ? (state.fixGranted ?? 0) : 0);
 /** Where a counted move over its limit leaves the issue. @type {Readonly<Record<Counter, string>>} */
-const FORCED = Object.freeze({ triage: "needs-information", fix: "waiting-owner" });
+const FORCED = Object.freeze({
+  triage: "needs-information",
+  fix: "waiting-owner",
+  prFix: "waiting-owner",
+});
+/** How a refusal names each count. @type {Readonly<Record<Counter, string>>} */
+const COUNT_NAMES = Object.freeze({ triage: "triage", fix: "fix", prFix: "PR fix" });
+/** How Fix was entered (#217, `fixBy`): by the code review count, the PR review count, or free.
+ * @type {Readonly<Record<string, "code" | "pr">>} */
+const FIX_BY = Object.freeze({ fix: "code", prFix: "pr" });
 
 /** The row entry "go back to the step or state recorded in `from`". */
 const RETURN = "<from>";
@@ -134,10 +144,13 @@ export const FLOW_TABLE = Object.freeze({
     I,
     "design",
   ],
-  commit: ["publish", { to: "fix", count: "fix" }, W, I, "design"],
-  // A serious finding of the pull-request review sends the issue back to Fix: one fix round
-  // of the same budget (#105 R15a).
-  publish: ["waiting-proof", "ready-not-published", { to: "fix", count: "fix" }, W, I, "design"],
+  // A fix not caused by a Codex review is not counted and never refused (#217): Commit, Ready, not
+  // published and Proof failed → Fix are plain moves.
+  commit: ["publish", "fix", W, I, "design"],
+  // A serious finding of the pull-request review sends the issue back to Fix (#105 R15a): one
+  // round of the PR review count, only with its review kept (#217, countOf); without one (a CI
+  // failure, a conflict) the move is free.
+  publish: ["waiting-proof", "ready-not-published", { to: "fix", count: "prFix" }, W, I, "design"],
   proof: [DONE, "proof-failed", "waiting-proof", W, I, "design"],
   "needs-information": [RETURN],
   "waiting-owner": [RETURN],
@@ -145,10 +158,10 @@ export const FLOW_TABLE = Object.freeze({
   [I]: [RETURN],
   // The issue's stop is "no commit": the change waits uncommitted until the owner's word.
   "ready-not-committed": ["commit"],
-  // Back to Fix is one fix round, like a review finding after Publish (#191).
-  "ready-not-published": ["publish", "proof", { to: "fix", count: "fix" }],
+  // Back to Fix on the owner's word (#191): free, no Codex review sent it (#217).
+  "ready-not-published": ["publish", "proof", "fix"],
   "waiting-proof": ["proof"],
-  "proof-failed": [{ to: "fix", count: "fix" }, W],
+  "proof-failed": ["fix", W],
   done: [],
 });
 
@@ -165,20 +178,34 @@ const RETURN_EXTRA = Object.freeze(
 /** Entering one of these records `from`; leaving any state clears it. */
 const HOLDS_FROM = new Set(["needs-information", "waiting-owner", I]);
 
+/** Whether the move from `from` to `to` is a new entry into Fix (#217): a move into Fix from any
+ * state but a wait (a return from a wait goes on with the same attempt, F10, F13).
+ * @param {string} from @param {string} to @returns {boolean} */
+export const entersFix = (from, to) => to === "fix" && !HOLDS_FROM.has(from);
+
 /** @param {string} id */
 const nameOf = (id) => DISPLAY_NAMES[id] ?? id;
 
 export { canonicalIssue }; // the issue key rule lives in ui/lib/flow-key.js (#179)
 
-/** @param {FlowState} state */
-const canRedesign = (state) => state.fix === limitOf(state, "fix") && !state.redesigned;
+/** The count Fix was entered by (#217, F11): `fix` for the code review (and a flow with no `fixBy`),
+ * `prFix` for the PR review; none for a free entry. @param {FlowState} state @returns {Counter | undefined} */
+const enteredBy = (state) =>
+  state.fixBy === "free" ? undefined : state.fixBy === "pr" ? "prFix" : "fix";
+
+/** The round-3 redesign: at the last round of the count Fix was entered by, once.
+ * @param {FlowState} state */
+function canRedesign(state) {
+  const c = enteredBy(state);
+  return !!c && (state[c] ?? 0) === limitOf(state, c) && !state.redesigned;
+}
 
 /** Build → waiting for the owner → design was used once already (#112 decision 2).
  * @param {WaitFlow} state */
 const reworkUsed = (state) => state.from === "build" && state.reworked === true;
 
 /** What can enter waiting-owner / needs-information per FLOW_TABLE: the only valid `from`
- * (Ready, not published by its counted move to Fix over the budget, #191). */
+ * (Ready, not published: an issue that waited from it before #217 made its move to Fix free). */
 const ORIGINS = new Set([...STEP_IDS, "proof-failed", "ready-not-published"]);
 
 /** The moves open from `state` right now. @param {FlowState} state @returns {Move[]} */
@@ -228,24 +255,25 @@ function overBudget(state, counter) {
   const forced = { ...state, at: FORCED[counter], from: state.at };
   return {
     state: forced,
-    error: `move refused: the ${counter} budget is used (${state[counter]}/${limitOf(state, counter)}). #${state.issue} now waits in ${where(forced)}.`,
+    error: `move refused: the ${COUNT_NAMES[counter]} budget is used (${state[counter]}/${limitOf(state, counter)}). #${state.issue} now waits in ${where(forced)}.`,
   };
 }
 
-/** The counted entries into Fix that keep `sentToFix`: a further round of the same Publish fix. */
+/** The new entries into Fix that keep `sentToFix`: a further round of the same Publish fix. */
 const KEEPS_SENT = new Set(["fix", "commit"]);
 
 /** `sentToFix` of the move `m` out of `state` (#162): Publish → Fix with a review saves its head and
  * findings (the text, and its findings with ids and rejections as `list` when it has them); any
- * other move out of Publish, and a counted entry into Fix from elsewhere (Review, Proof failed),
- * drops it (`null`); every other move keeps what is there (`undefined`).
+ * other move out of Publish, and a new entry into Fix from elsewhere (Review, Ready, not published,
+ * Proof failed; entersFix) drops it (`null`); every other move, a return from a wait too, keeps
+ * what is there (`undefined`).
  * @param {FlowState} state @param {Move} m @returns {import("../../../lib/types.js").SentToFix | null | undefined} */
 function sentToFixOf(state, m) {
   if (state.at === "publish" && m.to === "fix" && state.review) {
     const { head, text, findings, repo } = state.review;
     return { head, findings: text, ...(findings ? { list: structuredClone(findings) } : {}), ...(repo ? { repo } : {}) }; // prettier-ignore
   }
-  if (state.at === "publish" || (m.count === "fix" && !KEEPS_SENT.has(state.at))) return null;
+  if (state.at === "publish" || (entersFix(state.at, m.to) && !KEEPS_SENT.has(state.at))) return null; // prettier-ignore
   return undefined;
 }
 
@@ -258,13 +286,15 @@ function enter(state, m) {
   delete next.blocked;
   delete next.waitsFor;
   if (state.at === W && state.from === "build" && m.to === "design") next.reworked = true;
-  if (m.count) next[m.count] = state[m.count] + 1;
+  if (m.count) next[m.count] = (state[m.count] ?? 0) + 1;
+  // How Fix was entered (#217): set on a new entry, kept on a wait return.
+  if (entersFix(state.at, m.to)) next.fixBy = (m.count ? FIX_BY[m.count] : undefined) ?? "free";
   // The reviewed head and findings are kept BEFORE the review goes (#162, sentToFixOf).
   const sent = sentToFixOf(state, m);
   if (sent) next.sentToFix = sent;
   else if (sent === null) delete next.sentToFix;
-  // A new fix round answers the Publish review the owner saw (#164): its findings go.
-  if (m.count === "fix") delete next.review;
+  // A new entry into Fix answers the Publish review the owner saw (#164): its findings go.
+  if (entersFix(state.at, m.to)) delete next.review;
   if (m.redesign) next.redesigned = true;
   if (HOLDS_FROM.has(m.to)) next.from = state.at;
   packageCarry(state, m, next);
@@ -292,12 +322,31 @@ function packageCarry(state, m, next) {
 export function move(state, to) {
   if (!FLOW_IDS.includes(to))
     return { error: `move to "${to}" refused: unknown id. Valid ids: ${FLOW_IDS.join(", ")}.` };
-  const m = movesOf(state).find((x) => x.to === to && (!x.redesign || canRedesign(state)));
+  const s = splitOld(state);
+  const found = movesOf(s).find((x) => x.to === to && (!x.redesign || canRedesign(s)));
   // Only Proof closes an issue, however the target was reached (README.md: "Only Proof").
-  if (!m || (to === DONE && state.at !== "proof")) return refuse(state, to);
-  if (m.count && state[m.count] >= limitOf(state, m.count)) return overBudget(state, m.count);
-  const next = enter(state, m);
+  if (!found || (to === DONE && s.at !== "proof")) return refuse(s, to);
+  const m = countOf(s, found);
+  if (m.count && (s[m.count] ?? 0) >= limitOf(s, m.count)) return overBudget(s, m.count);
+  const next = enter(s, m);
   return to === DONE ? { state: next, done: true } : { state: next };
+}
+
+/** A flow from before #217 has no `prFix` and one shared `fix` for every kind of fix: at its next
+ * move that total goes to `fixOld` (history, shown) and both counts start at 0 (F9).
+ * @param {FlowState} state @returns {FlowState} */
+function splitOld(state) {
+  if (state.prFix !== undefined) return state;
+  const old = state.fix > 0 ? { fixOld: state.fix } : {};
+  return { ...state, fix: 0, prFix: 0, ...old };
+}
+
+/** The move as counted: Publish → Fix spends the PR review count only with its review kept (the
+ * findings that sent it); without one it is free (#217). @param {FlowState} state @param {Move} m
+ * @returns {Move} */
+function countOf(state, m) {
+  if (m.count !== "prFix" || state.review) return m;
+  return { to: m.to };
 }
 
 /**
@@ -340,10 +389,11 @@ export function start(issue, to = "screening") {
       error: `start refused: "${to}" is not a step. An issue starts at one of: ${STEP_IDS.join(", ")}.`,
     };
   /** @type {FlowState} */
-  const state = { issue: key, at: to, triage: 0, fix: 0 };
+  const state = { issue: key, at: to, triage: 0, fix: 0, prFix: 0 };
   if (to !== "screening") state.placed = to;
-  // Placed in a counted step: being there is the first visit / the first round.
+  // Placed in a counted step: being there is the first visit / the first round (Fix: of the code review).
   if (to === "triage" || to === "fix") state[to] = 1;
+  if (to === "fix") state.fixBy = "code";
   return { state };
 }
 
@@ -362,7 +412,43 @@ function blockedPart(state) {
   return `blocked: ${cut}`;
 }
 
-/** `#84 · Design[ · blocked: <text>] · triage 1/2 · fix 0/3[ · placed at Review]`. @param {FlowState} state */
+/** The count parts after `fix n/3` (#217): `PR fix n/3` once the PR review count is used or
+ * raised, `free fix` while in a Fix entered free (or waiting from it), `earlier fixes n` on a
+ * flow split from before #217. Shared by the title and the tasks tool's status line.
+ * @param {FlowState} state @returns {string[]} */
+export function fixParts(state) {
+  const pr = state.prFix ?? 0;
+  const parts = pr > 0 || state.fixGranted ? [`PR fix ${pr}/${limitOf(state, "prFix")}`] : [];
+  const inFix = state.at === "fix" || state.from === "fix";
+  if (inFix && state.fixBy === "free") parts.push("free fix");
+  if (state.fixOld) parts.push(`earlier fixes ${state.fixOld}`);
+  return parts;
+}
+
+/** How Fix was entered, in words (#217, `fixBy`). */
+const BY_WORDS = Object.freeze({
+  code: "the code review",
+  pr: "the PR review",
+  free: "a free move (no count)",
+});
+
+/** The fix counts of the tasks tool's status line (#217): both counts always, how Fix was entered
+ * while in Fix (or waiting from it), and the earlier fixes of a split old flow:
+ * `fix 1/3, PR fix 0/3, Fix entered by the code review, earlier fixes 2`.
+ * @param {FlowState} state @returns {string} */
+export function countsText(state) {
+  const parts = [
+    `fix ${state.fix}/${limitOf(state, "fix")}`,
+    `PR fix ${state.prFix ?? 0}/${limitOf(state, "prFix")}`,
+  ];
+  const inFix = state.at === "fix" || state.from === "fix";
+  if (inFix && state.fixBy) parts.push(`Fix entered by ${BY_WORDS[state.fixBy]}`);
+  if (state.fixOld) parts.push(`earlier fixes ${state.fixOld}`);
+  return parts.join(", ");
+}
+
+/** `#84 · Design[ · blocked: <text>] · triage 1/2 · fix 0/3[ · PR fix 1/3][ · free fix][ · earlier fixes n][ · placed at Review]`.
+ * @param {FlowState} state */
 export function title(state) {
   const blocked = blockedPart(state);
   const parts = [
@@ -371,6 +457,7 @@ export function title(state) {
     ...(blocked ? [blocked] : []),
     `triage ${state.triage}/${TRIAGE_LIMIT}`,
     `fix ${state.fix}/${limitOf(state, "fix")}`,
+    ...fixParts(state),
   ];
   if (state.placed) parts.push(`placed at ${nameOf(state.placed)}`);
   return parts.join(" · ");

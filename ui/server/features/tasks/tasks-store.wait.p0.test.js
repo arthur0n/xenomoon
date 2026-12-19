@@ -42,7 +42,7 @@ beforeEach(() => {
  * @param {string[]} rejected @param {number} [fix] */
 function waitOn(blocks, rejected, fix = 0) {
   mkdirSync(dir, { recursive: true });
-  const flow = { issue: "162", at: "publish", triage: 0, fix };
+  const flow = { issue: "162", at: "publish", triage: 0, fix: 0, prFix: fix };
   const task = { id: "t1", title: "#162", owner: "agent", status: "in_progress", kind: "flow", created: NOW, flow }; // prettier-ignore
   writeFileSync(tasksFile, JSON.stringify([task], null, 2) + "\n");
   const p0 = blocks.filter(([s]) => s === "P0").length;
@@ -75,7 +75,7 @@ test("two rejected P0s: one open card, for the first; its text holds the P0, the
   const r = waitOn(TWO_P0, ["F1", "F2"]);
   assert.equal(r.error, undefined, r.error);
   assert.equal(state().at, "waiting-owner");
-  assert.equal(state().fix, 0, "no fix round spent");
+  assert.equal(state().prFix, 0, "no fix round spent");
   assert.equal(openCards().length, 1);
   const c = card();
   assert.match(c?.title ?? "", /the P0 F1 of the pull-request review was rejected\. Does the rejection stand\? 2 rejected P0s/); // prettier-ignore
@@ -96,7 +96,7 @@ test("Rejection stands on the first: saved, the second card opens, still waiting
   const r = click(STANDS);
   assert.equal(r.error, undefined, r.error);
   assert.deepEqual(owners(), ["stands", undefined]);
-  assert.deepEqual({ at: state().at, fix: state().fix }, { at: "waiting-owner", fix: 0 });
+  assert.deepEqual({ at: state().at, prFix: state().prFix }, { at: "waiting-owner", prFix: 0 });
   assert.equal(board().find((t) => t.id === first)?.status, "done");
   assert.equal(openCards().length, 1);
   assert.notEqual(card()?.id, first);
@@ -109,7 +109,7 @@ test("every P0 stands and nothing open: back at Publish with the review kept; re
   click(STANDS);
   const r = click(STANDS);
   assert.equal(r.error, undefined, r.error);
-  assert.deepEqual({ at: state().at, fix: state().fix }, { at: "publish", fix: 0 });
+  assert.deepEqual({ at: state().at, prFix: state().prFix }, { at: "publish", prFix: 0 });
   assert.deepEqual(owners(), ["stands", "stands"]);
   assert.equal(state().review?.head, HEAD, "the kept review survives the wait");
   assert.equal(rejectionsClear(state().review), true);
@@ -123,7 +123,7 @@ test("any Fix it: after the last card exactly one Fix move, one round, the Fix t
   assert.equal(state().at, "waiting-owner", "no move before the last answer");
   const r = click(STANDS);
   assert.equal(r.error, undefined, r.error);
-  assert.deepEqual({ at: state().at, fix: state().fix }, { at: "fix", fix: 1 });
+  assert.deepEqual({ at: state().at, prFix: state().prFix }, { at: "fix", prFix: 1 });
   assert.equal(state().sentToFix?.head, HEAD);
   const note = board().find((t) => t.answer === STANDS && t.wait)?.note ?? "";
   assert.match(note, /BACK TO FIX: the open findings to fix:\n- F1 \[P0\] data loss\nRejected, not to fix:\n- F2 \[P0\] double charge/); // prettier-ignore
@@ -136,14 +136,14 @@ test("mixed batch (an open P1, a rejected P0 that stands): the card first, then 
   assert.match(card()?.findings ?? "", /^F1 \[P0\]/);
   const r = click(STANDS);
   assert.equal(r.error, undefined, r.error);
-  assert.deepEqual({ at: state().at, fix: state().fix }, { at: "fix", fix: 1 });
+  assert.deepEqual({ at: state().at, prFix: state().prFix }, { at: "fix", prFix: 1 });
   assert.match(r.info ?? "", /the open findings to fix:\n- F2 \[P1\] cache key\nRejected, not to fix:\n- F1 \[P0\] data loss/); // prettier-ignore
 });
 
 test("Fix it at a used budget: the #164 card as before", () => {
   waitOn([["P0", "data loss"]], ["F1"], 3);
   click(FIX);
-  assert.deepEqual({ at: state().at, fix: state().fix }, { at: "waiting-owner", fix: 3 });
+  assert.deepEqual({ at: state().at, prFix: state().prFix }, { at: "waiting-owner", prFix: 3 });
   assert.deepEqual(labels(card()), ["Merge as it is", "One more fix round"]);
   assert.equal(state().review?.findings?.[0]?.owner, "fix");
 });
@@ -182,7 +182,7 @@ test("a P0 card whose head is not the kept review's is closed as stale: nothing 
   const closed = board().find((t) => t.id === stale);
   assert.equal(closed?.status, "done");
   assert.match(closed?.note ?? "", /^Not recorded: this card is stale \(the card shows F1 of the review of commit ef56ef56ef56, but the kept review is of commit cd34cd34cd34\); nothing was saved\./); // prettier-ignore
-  assert.deepEqual({ at: state().at, fix: state().fix }, { at: "waiting-owner", fix: 0 });
+  assert.deepEqual({ at: state().at, prFix: state().prFix }, { at: "waiting-owner", prFix: 0 });
   assert.equal(openCards().length, 1);
   assert.deepEqual(card()?.rejectedP0, { head: HEAD, id: "F1" });
 });
@@ -197,7 +197,7 @@ const reReview = (blocks) => {
  * Publish, the card closed with the stale note. @param {string | undefined} id @param {{ info?: string, error?: string }} r */
 function backAtPublishStale(id, r) {
   assert.equal(r.error, undefined, r.error);
-  assert.deepEqual({ at: state().at, fix: state().fix }, { at: "publish", fix: 0 });
+  assert.deepEqual({ at: state().at, prFix: state().prFix }, { at: "publish", prFix: 0 });
   assert.ok(!owners()?.some(Boolean), "nothing recorded");
   assert.equal(openCards().length, 0);
   const closed = board().find((t) => t.id === id);

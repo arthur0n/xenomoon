@@ -1,7 +1,7 @@
 // Work built outside the hub (#191): the moves into Proof by an outside landing and their gate,
 // the quiet outside Build, the time a landing must follow (`landAfter`), the evidence rule and the
 // records guard at Proof → Done. Pure: every git read is injected (OutsideCheck, MissingAtRef).
-import { DONE } from "./flow-machine.js";
+import { DONE, entersFix } from "./flow-machine.js";
 import { dropsOf } from "./flow-machine.drops.js";
 
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
@@ -101,14 +101,15 @@ export const outsideStop = (at, buildOutside) => !!buildOutside && at === "build
 export const listsMove = (from, to, buildOutside) => !!buildOutside || !isOutsideMove(from, to);
 
 /** `next` with `landAfter: now` when the move from `current` starts a new implementation attempt:
- * Design → Plan, a counted Fix round, a return to Design from a later step (the move that drops
- * the Design, dropsOf). Else `next` unchanged.
+ * Design → Plan, a new entry into Fix (entersFix: counted or free, never a return from a wait,
+ * #217), a return to Design from a later step (the move that drops the Design, dropsOf). Else
+ * `next` unchanged.
  * @param {FlowState} current @param {FlowState} next @param {string} now @returns {FlowState} */
 export function stampLandAfter(current, next, now) {
   const planned = current.at === "design" && next.at === "plan";
-  const counted = next.at === "fix" && next.fix > current.fix;
+  const fix = entersFix(current.at, next.at);
   const back = next.at === "design" && !!dropsOf(current, "design");
-  return planned || counted || back ? { ...next, landAfter: now } : next;
+  return planned || fix || back ? { ...next, landAfter: now } : next;
 }
 
 /**

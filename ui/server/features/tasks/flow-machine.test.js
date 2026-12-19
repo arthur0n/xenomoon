@@ -16,7 +16,7 @@ import {
 /** @typedef {{ state?: FlowState, error?: string, done?: boolean }} MoveResult */
 
 /** @param {Partial<FlowState>} over @returns {FlowState} */
-const at = (over) => ({ issue: "84", at: "screening", triage: 0, fix: 0, ...over });
+const at = (over) => ({ issue: "84", at: "screening", triage: 0, fix: 0, prFix: 0, ...over });
 
 /** The accepted (or forced) state of a result. @param {MoveResult} r @returns {FlowState} */
 function ok(r) {
@@ -71,7 +71,7 @@ const EDGES = [
   ["fix", "ready-not-committed"],
   ["ready-not-committed", "commit"],
   ["commit", "publish"],
-  ["commit", "fix", { fix: 1 }],
+  ["commit", "fix"], // #217: a fix not caused by a Codex review is not counted
   ["publish", "waiting-proof"],
   ["publish", "ready-not-published"],
   ["ready-not-published", "publish"],
@@ -79,11 +79,11 @@ const EDGES = [
   ["plan", "proof"],
   ["build", "proof"],
   ["ready-not-published", "proof"],
-  ["ready-not-published", "fix", { fix: 1 }],
+  ["ready-not-published", "fix"],
   ["waiting-proof", "proof"],
   ["proof", "proof-failed"],
   ["proof", "waiting-proof"],
-  ["proof-failed", "fix", { fix: 1 }],
+  ["proof-failed", "fix"],
   ["proof-failed", WAIT],
   ...STEP_IDS.map((s) => /** @type {[string, string]} */ ([s, WAIT])),
   ...STEP_IDS.map((s) => /** @type {[string, string]} */ ([s, ISSUE])),
@@ -132,8 +132,8 @@ test("triage budget: the third visit forces Needs information from Direction", (
   assert.deepEqual(r.state, { ...s, at: "needs-information", from: "direction" });
 });
 
-test("fix budget: a fourth round from review, fix, commit or proof-failed forces Waiting for the owner", () => {
-  for (const from of ["review", "fix", "commit", "proof-failed"]) {
+test("fix budget: a fourth round from review or fix forces Waiting for the owner", () => {
+  for (const from of ["review", "fix"]) {
     const r = move(at({ at: from, fix: FIX_LIMIT, redesigned: true }), "fix");
     assert.match(r.error ?? "", /fix budget is used \(3\/3\)/, from);
     assert.match(r.error ?? "", /now waits in Waiting for the owner \(from /, from);
@@ -207,7 +207,7 @@ test("done only from proof, with done: true", () => {
 });
 
 test("start: screening by default, placed at a later step, refusals", () => {
-  assert.deepEqual(start("84").state, { issue: "84", at: "screening", triage: 0, fix: 0 });
+  assert.deepEqual(start("84").state, { issue: "84", at: "screening", triage: 0, fix: 0, prFix: 0 }); // prettier-ignore
   assert.deepEqual(start("084", "screening").state, at({}));
   assert.deepEqual(start("84", "review").state, at({ at: "review", placed: "review" }));
   for (const bad of ["waiting-owner", "proof-failed", "done", "nowhere"]) {
@@ -234,17 +234,20 @@ test("title renders step, waiting origin, counters and placement", () => {
   );
 });
 
+/** A flow from before #217 (no `prFix`), as a hand-written title reads. @param {Partial<FlowState>} over @returns {FlowState} */
+const legacy = (over) => ({ issue: "84", at: "screening", triage: 0, fix: 0, ...over });
+
 test("fromLegacyTitle reads hand-written titles", () => {
   assert.deepEqual(
     fromLegacyTitle("#84 · Design · triage 1/2 · fix 0/3 · agents 5"),
-    at({ at: "design", triage: 1 }),
+    legacy({ at: "design", triage: 1 }),
   );
   assert.deepEqual(
     fromLegacyTitle("#08 · Waiting for the owner · triage 2/2 · fix 3/3"),
-    at({ issue: "8", at: WAIT, triage: 2, fix: 3 }),
+    legacy({ issue: "8", at: WAIT, triage: 2, fix: 3 }),
   );
-  assert.deepEqual(fromLegacyTitle("#12 · proof failed"), at({ issue: "12", at: "proof-failed" }));
-  const s = at({ at: WAIT, from: "fix", fix: 3, placed: "review" });
+  assert.deepEqual(fromLegacyTitle("#12 · proof failed"), legacy({ issue: "12", at: "proof-failed" })); // prettier-ignore
+  const s = legacy({ at: WAIT, from: "fix", fix: 3, placed: "review" });
   assert.deepEqual(fromLegacyTitle(title(s)), s);
   for (const bad of ["84 · Design", "#84 · Deploy · fix 0/3", "#84", "Design · triage 1/2"]) {
     assert.equal(fromLegacyTitle(bad), null, bad);
@@ -256,7 +259,7 @@ test("a legacy waiting state without `from` accepts any step as the return, once
   assert.deepEqual(allowedMoves(s), [...STEP_IDS]);
   const back = ok(move(s, "commit"));
   assert.equal(back.at, "commit");
-  assert.equal(back.fix, 3);
+  assert.deepEqual([back.fix, back.prFix, back.fixOld], [0, 0, 3], "an old flow is split (#217)");
   const again = ok(move(back, WAIT));
   assertRefused(move(again, "build"), ["commit"]);
   assertRefused(move(s, "waiting-proof"), STEP_IDS);
@@ -312,7 +315,8 @@ test("counters never decrease along a full run", () => {
     assert.ok(s.triage >= last.triage && s.fix >= last.fix, to);
     last = { triage: s.triage, fix: s.fix };
   }
-  assert.deepEqual(last, { triage: 1, fix: 2 });
+  // Review → Fix counts; Proof failed → Fix is free (#217).
+  assert.deepEqual(last, { triage: 1, fix: 1 });
   assert.equal(move(s, "done").done, true);
 });
 

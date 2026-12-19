@@ -36,7 +36,7 @@ beforeEach(() => {
 /** A board with #164 at Publish with its 3 fix rounds used. @param {Partial<WaitFlow>} [over] */
 function seed(over = {}) {
   mkdirSync(dir, { recursive: true });
-  const flow = { issue: "164", at: "publish", triage: 0, fix: 3, ...over };
+  const flow = { issue: "164", at: "publish", triage: 0, fix: 0, prFix: 3, ...over };
   const task = { id: "t1", title: "#164", owner: "agent", status: "in_progress", kind: "flow", created: NOW, flow }; // prettier-ignore
   writeFileSync(tasksFile, JSON.stringify([task], null, 2) + "\n");
 }
@@ -83,7 +83,7 @@ test("review card: findings in their own field, uncut; Merge as it is and One mo
 
 test("review card: every other wait keeps today's card (no review, or a wait from another step)", () => {
   seed();
-  forced();
+  store.applyTaskOp({ op: "flow", issue: 164, to: "waiting-owner" }, NOW); // no review: a Publish to Fix is free now, so the wait is asked for
   assert.deepEqual(labels(card()), ["Go on at Publish"]);
   assert.equal(card()?.findings, undefined);
   seed({ at: "build", review });
@@ -111,7 +111,7 @@ test("One more fix round: the owner's pick grants one round and moves to Fix in 
   const r = ownerSays(id, ROUND);
   assert.equal(r.error, undefined);
   const s = state();
-  assert.deepEqual({ at: s.at, fix: s.fix, fixGranted: s.fixGranted }, { at: "fix", fix: 4, fixGranted: 1 }); // prettier-ignore
+  assert.deepEqual({ at: s.at, prFix: s.prFix, fixGranted: s.fixGranted }, { at: "fix", prFix: 4, fixGranted: 1 }); // prettier-ignore
   assert.equal(s.review, undefined);
   assert.match(board().find((t) => t.kind === "flow")?.title ?? "", /fix 4\/4/);
   assert.match(board().find((t) => t.id === id)?.note ?? "", /^The pick moved #164/);

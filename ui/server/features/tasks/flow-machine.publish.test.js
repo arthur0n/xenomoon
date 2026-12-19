@@ -5,7 +5,7 @@ import { FIX_LIMIT, move, allowedMoves } from "./flow-machine.js";
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
 
 /** @param {Partial<FlowState>} over @returns {FlowState} */
-const at = (over) => ({ issue: "105", at: "publish", triage: 1, fix: 0, ...over });
+const at = (over) => ({ issue: "105", at: "publish", triage: 1, fix: 0, prFix: 0, ...over });
 
 test("publish → fix is allowed (a serious finding of the pull-request review)", () => {
   const s = at({});
@@ -16,17 +16,29 @@ test("publish → fix is allowed (a serious finding of the pull-request review)"
   assert.equal(r.state?.from, undefined);
 });
 
-test("publish → fix spends one round of the fix budget and nothing else", () => {
-  const r = move(at({ fix: 1 }), "fix");
-  assert.deepEqual(r.state, { issue: "105", at: "fix", triage: 1, fix: 2 });
+test("publish → fix with its review kept spends one round of the PR review count and nothing else", () => {
+  const r = move(at({ fix: 1, prFix: 1, review: REVIEW }), "fix");
+  assert.deepEqual(r.state, { issue: "105", at: "fix", triage: 1, fix: 1, prFix: 2, fixBy: "pr", sentToFix: SENT }); // prettier-ignore
 });
 
-test("publish → fix with the fix budget used forces Waiting for the owner, from Publish", () => {
-  const s = at({ fix: FIX_LIMIT });
+test("publish → fix with no kept review (CI, conflict) is free: no count spent, never refused", () => {
+  const r = move(at({ fix: FIX_LIMIT, prFix: FIX_LIMIT }), "fix");
+  assert.deepEqual(r.state, { issue: "105", at: "fix", triage: 1, fix: FIX_LIMIT, prFix: FIX_LIMIT, fixBy: "free" }); // prettier-ignore
+});
+
+test("publish → fix with the PR review count used forces Waiting for the owner, from Publish", () => {
+  const s = at({ prFix: FIX_LIMIT, review: REVIEW });
   const r = move(s, "fix");
-  assert.match(r.error ?? "", /fix budget is used \(3\/3\)/);
+  assert.match(r.error ?? "", /PR fix budget is used \(3\/3\)/);
   assert.match(r.error ?? "", /now waits in Waiting for the owner \(from Publish\)/);
   assert.deepEqual(r.state, { ...s, at: "waiting-owner", from: "publish" });
+});
+
+test("the PR review count is apart from the code review count: each stops only at its own 3", () => {
+  const pr = move(at({ fix: FIX_LIMIT, prFix: 0, review: REVIEW }), "fix").state;
+  assert.deepEqual([pr?.at, pr?.fix, pr?.prFix], ["fix", FIX_LIMIT, 1], "a PR fix does not use the code count"); // prettier-ignore
+  const code = move(at({ at: "review", fix: 0, prFix: FIX_LIMIT }), "fix").state;
+  assert.deepEqual([code?.at, code?.fix, code?.prFix, code?.fixBy], ["fix", 1, FIX_LIMIT, "code"], "a code fix does not use the PR count"); // prettier-ignore
 });
 
 test("other moves out of Publish stay refused, with the state unchanged", () => {
@@ -51,7 +63,7 @@ const SENT = { head: REVIEW.head, findings: REVIEW.text };
 
 test("publish → fix with a review saves sentToFix (reviewed head and findings) and drops the review", () => {
   const r = move(at({ fix: 1, review: REVIEW }), "fix");
-  assert.deepEqual(r.state, { issue: "105", at: "fix", triage: 1, fix: 2, sentToFix: SENT });
+  assert.deepEqual(r.state, { issue: "105", at: "fix", triage: 1, fix: 1, prFix: 1, fixBy: "pr", sentToFix: SENT }); // prettier-ignore
 });
 
 test("a later publish → fix replaces sentToFix; publish → fix without a review drops the old one", () => {

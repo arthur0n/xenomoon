@@ -161,7 +161,7 @@ function dropsRecord(before, after) {
 }
 
 test("fix → design (redesign, round 3) drops the approval and the attack, keeps the counters", () => {
-  const before = withRecord({ at: "fix", fix: FIX_LIMIT, triage: 1 });
+  const before = withRecord({ at: "fix", fix: FIX_LIMIT, prFix: 0, triage: 1 });
   const r = setFlow(listOf(before), { issue: 84, to: "design", confirmed: true }, T(9));
   assert.equal(r.error, undefined);
   dropsRecord(before, r.list[0]?.flow);
@@ -169,7 +169,7 @@ test("fix → design (redesign, round 3) drops the approval and the attack, keep
 });
 
 test("waiting-owner entered from build → design drops the approval and the attack the same way", () => {
-  const before = withRecord({ at: "waiting-owner", from: "build", fix: 2, triage: 1 });
+  const before = withRecord({ at: "waiting-owner", from: "build", fix: 2, prFix: 0, triage: 1 });
   const r = setFlow(listOf(before), { issue: 84, to: "design", confirmed: true }, T(9));
   assert.equal(r.error, undefined);
   dropsRecord(before, r.list[0]?.flow);

@@ -73,8 +73,9 @@ const DESCRIPTION =
   '({shape, limit, issues}), which op "next" with no issue reads. ' +
   'op "flow" moves ONE issue through the flow: {op:"flow", issue:84, to:"design"} — one call ' +
   "per step change (the first call may omit `to`: Screening, or name a later step to place it " +
-  "there). No title or status: the tool keeps the step and counts the two budgets itself " +
-  `(triage ${TRIAGE_LIMIT}, fix ${FIX_LIMIT} plus each round the owner grants on a wait card; over one, the issue is parked in a waiting state). ` +
+  "there). No title or status: the tool keeps the step and counts the budgets itself " +
+  `(triage ${TRIAGE_LIMIT}; fix ${FIX_LIMIT} for the code review: Review → Fix and Fix → Fix; PR fix ${FIX_LIMIT} for the PR review: Publish → Fix with its review kept, plus each round the owner grants on a wait card; over one, the issue is parked in a waiting state). ` +
+  "Any other move into Fix (Commit, Ready not published, Proof failed, Publish with no kept review) is free: never counted, never refused; the status line says how Fix was entered. " +
   "It refuses a move the flow does not have and names the allowed ones; every result starts " +
   "with where the issue is and its allowed next moves. One task per issue; it survives " +
   `complete_open and every other close, and only to "${DONE}" (from proof) closes it. ` +

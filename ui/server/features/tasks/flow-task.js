@@ -11,8 +11,8 @@ import {
   WAITING_ISSUE,
   allowedMoves,
   canonicalIssue,
+  countsText,
   fromLegacyTitle,
-  limitOf,
   move,
   start,
   title as flowTitle,
@@ -185,7 +185,7 @@ export function flowLine(s, placed, done, rules = {}) {
   const doc = next.doc ? ` Doc: ${next.doc}.` : "";
   const owner = holdNote(s.at, rules);
   return (
-    `#${s.issue} ${where} (triage ${s.triage}/${TRIAGE_LIMIT}, fix ${s.fix}/${limitOf(s, "fix")}). ` +
+    `#${s.issue} ${where} (triage ${s.triage}/${TRIAGE_LIMIT}, ${countsText(s)}). ` +
     `May stop: ${next.mayStop ? "yes" : "no"}. Next: ${list(next.forward)}. ` +
     `Way out: ${list(next.wayOut)}.${owner}${publishNote(s)}${doc}`
   );

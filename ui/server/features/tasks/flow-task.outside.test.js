@@ -73,6 +73,15 @@ test("an outside Build may stop, refuses Waiting for the owner and a question; a
   assert.ok(!hubAsk.ok && /waiting-owner/.test(hubAsk.message));
 });
 
+test("landAfter: a free entry into Fix (#217) stamps it, even at the used count; a wait return keeps it", () => {
+  for (const at of ["commit", "ready-not-published", "proof-failed"])
+    assert.equal(flowOf(moveOne({ at, fix: 3, landAfter: "x" }, { to: "fix" })).landAfter, NOW, at);
+  const wait = { at: "waiting-owner", from: "fix", landAfter: "x", wait: { card: "c1", answered: true } }; // prettier-ignore
+  assert.deepEqual([flowOf(moveOne(wait, { to: "fix" })).at, flowOf(moveOne(wait, { to: "fix" })).landAfter], ["fix", "x"]); // prettier-ignore
+  const issueWait = { at: "waiting-issue", from: "fix", waitsFor: "12", landAfter: "x" };
+  assert.equal(flowOf(moveOne(issueWait, { to: "fix" })).landAfter, "x");
+});
+
 test("landAfter: set at Design → Plan, a counted Fix and a return to Design; absent on a placed flow", () => {
   assert.equal(flowOf(moveOne({ at: "design" }, { to: "plan" })).landAfter, NOW);
   assert.equal(flowOf(moveOne({ at: "review" }, { to: "fix" })).landAfter, NOW);

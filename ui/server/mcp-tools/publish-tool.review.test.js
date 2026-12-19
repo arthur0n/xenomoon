@@ -13,8 +13,11 @@ process.env.GAME_DIR = mkdtempSync(path.join(tmpdir(), "xeno-publish-review-"));
 const store = await import("../features/tasks/tasks-store.js");
 const { COUNTS, FINDINGS, HEAD, OLD, flow, receipt, rig, seed } = await import("./publish-review-test-support.js"); // prettier-ignore
 
+/** #159 at Publish with the PR review count used (#217: `prFix` present, 3 of 3). */
+const PR_USED = { fix: 0, prFix: 3 };
+
 beforeEach(() => {
-  seed();
+  seed(PR_USED);
 });
 
 test("a fix review over the used budget: findings kept before the move; the answer says what happened; the card holds them", async () => {
@@ -32,7 +35,7 @@ test("a second publish call on the same head with a kept review calls the review
   const comments = /** @type {string[]} */ ([]);
   await rig({ comments }).call();
   // the issue is at Publish again with the review kept (e.g. its card rebuilt), same head
-  seed({ review: flow().review });
+  seed({ ...PR_USED, review: flow().review });
   const r = rig({ comments });
   const out = await r.call();
   assert.equal(r.reviews.count, 0);

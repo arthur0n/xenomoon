@@ -20,9 +20,11 @@ const NEW = "c".repeat(40);
 const MERGE = "Merge as it is";
 const ROUND = "One more fix round";
 const OWNER = /** @type {const} */ ({ by: "owner" });
+/** #159 at Publish with the PR review count used (#217: `prFix` present, 3 of 3). */
+const PR_USED = { fix: 0, prFix: 3 };
 
 beforeEach(() => {
-  seed();
+  seed(PR_USED);
 });
 
 const card = () => store.openWaitCard(store.readTasks(), 159);
@@ -69,8 +71,8 @@ test("walk A: One more fix round → Fix at 4 of 4, the review gone; a later fix
   const { id } = await stopped();
   assert.equal(ownerSays(id, ROUND).error, undefined);
   const s = flow();
-  assert.deepEqual({ at: s.at, fix: s.fix, fixGranted: s.fixGranted, review: s.review }, { at: "fix", fix: 4, fixGranted: 1, review: undefined }); // prettier-ignore
-  assert.match(store.readTasks().find((t) => t.kind === "flow")?.title ?? "", /fix 4\/4/);
+  assert.deepEqual({ at: s.at, fix: s.fix, prFix: s.prFix, fixGranted: s.fixGranted, review: s.review }, { at: "fix", fix: 0, prFix: 4, fixGranted: 1, review: undefined }); // prettier-ignore
+  assert.match(store.readTasks().find((t) => t.kind === "flow")?.title ?? "", /PR fix 4\/4/);
   for (const to of ["commit", "publish"]) {
     const m = store.applyTaskOp({ op: "flow", issue: 159, to }, NOW);
     assert.equal(m.error, undefined, `${to}: ${m.error}`);
@@ -100,9 +102,15 @@ test("walk B: Merge as it is → the accepted receipt for that head, back at Pub
 });
 
 test("walk C: a board from before: today's card; the pick returns to Publish; a fix receipt with no kept review is reviewed once and the new card opens", async () => {
-  const m = store.applyTaskOp({ op: "flow", issue: 159, to: "fix" }, NOW);
-  assert.match(m.error ?? "", /fix budget is used \(3\/3\)/);
-  assert.equal(flow().review, undefined);
+  // A move to Fix with no kept review is free (#217): never refused at the used PR count.
+  assert.equal(store.applyTaskOp({ op: "flow", issue: 159, to: "fix" }, NOW).error, undefined);
+  assert.deepEqual({ at: flow().at, prFix: flow().prFix, fixBy: flow().fixBy }, { at: "fix", prFix: 3, fixBy: "free" }); // prettier-ignore
+  // A Publish wait with no kept review (a board from before) offers the return only.
+  seed(PR_USED);
+  assert.equal(
+    store.applyTaskOp({ op: "flow", issue: 159, to: "waiting-owner" }, NOW).error,
+    undefined,
+  );
   assert.deepEqual(labels(card()), ["Go on at Publish"]);
   assert.equal(ownerSays(card()?.id ?? "", "Go on at Publish").error, undefined);
   assert.equal(flow().at, "publish");

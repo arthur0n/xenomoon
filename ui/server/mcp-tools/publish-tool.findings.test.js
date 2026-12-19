@@ -70,7 +70,10 @@ test("mixed batch (F1 rejected, F2 open): one Fix move; BACK TO FIX lists only F
   reject("F1");
   const out = await r.call();
   assert.match(out, /^BACK TO FIX: review — the open findings to fix:\n- F2 \[P1\] cache key\nRejected, not to fix:\n- F1 \[P1\] login bypass \(rejected: not-caused, src\/a\.js:3\) Dispatch the fix/); // prettier-ignore
-  assert.deepEqual({ at: flow().at, fix: flow().fix }, { at: "fix", fix: 1 });
+  assert.deepEqual(
+    { at: flow().at, fix: flow().fix, prFix: flow().prFix },
+    { at: "fix", fix: 0, prFix: 1 },
+  );
   assert.ok(!r.calls.some((c) => c.startsWith("gh pr comment")), "no receipt posted");
 });
 
@@ -78,7 +81,10 @@ test("nothing rejected after FINDINGS: the second call moves to Fix once", async
   const r = rig({ comments: [], counts: ONE, findings: ONE_TEXT });
   await r.call();
   assert.match(await r.call(), /^BACK TO FIX: review — the open findings to fix:\n- F1 \[P1\] login bypass Dispatch/); // prettier-ignore
-  assert.deepEqual({ at: flow().at, fix: flow().fix }, { at: "fix", fix: 1 });
+  assert.deepEqual(
+    { at: flow().at, fix: flow().fix, prFix: flow().prFix },
+    { at: "fix", fix: 0, prFix: 1 },
+  );
 });
 
 test("a rejected P0: Waiting for the owner with its card open, the answer names it; no round, no receipt, no merge, the review kept", async () => {
@@ -111,7 +117,7 @@ test("a rejection judged on an old head does not enable the merge of a new head"
 });
 
 test("the used budget: FINDINGS first, then nothing rejected → the #164 card as before", async () => {
-  seed({ fix: 3 });
+  seed({ fix: 0, prFix: 3 });
   const r = rig({ comments: [], counts: ONE, findings: ONE_TEXT });
   assert.match(await r.call(), /^FINDINGS:/);
   assert.match(await r.call(), /^STOPPED: the review found P0 0 · P1 1 on commit aaaaaaaaaaaa\. The fix budget of #159 is used/); // prettier-ignore

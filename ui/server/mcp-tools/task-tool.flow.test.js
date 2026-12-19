@@ -58,7 +58,7 @@ test("flow: the first call starts at Screening; a move updates the same task; tw
   let out = await t.handler(args({ op: "flow", issue: 84, _by: "main" }), {});
   assert.equal(
     head(out),
-    "#84 is at Screening (triage 0/2, fix 0/3). May stop: no. Next: direction → Direction, stop. " +
+    "#84 is at Screening (triage 0/2, fix 0/3, PR fix 0/3). May stop: no. Next: direction → Direction, stop. " +
       "Way out: needs-information → Needs information, stop; waiting-owner → Waiting for the owner, stop; " +
       "waiting-issue → Waiting issue, stop. " +
       "Doc: plugin/docs/flow/screening.md.",
@@ -72,6 +72,7 @@ test("flow: the first call starts at Screening; a move updates the same task; tw
     at: "screening",
     triage: 0,
     fix: 0,
+    prFix: 0,
     v: FLOW_VERSION,
   });
   assert.equal(first?.title, "#84 · Screening · triage 0/2 · fix 0/3");
@@ -166,6 +167,7 @@ test("flow: a budget refusal saves the forced waiting state and reports the erro
     from: "direction",
     triage: 2,
     fix: 0,
+    prFix: 0,
     v: FLOW_VERSION,
   });
   assert.equal(task?.title, "#84 · Needs information (from Direction) · triage 2/2 · fix 0/3");
@@ -317,11 +319,11 @@ test("flow: a readable title-only task is upgraded on first touch, no duplicate"
   ]);
   const { t, lastTasks } = makeTool();
   const out = await t.handler(args({ op: "flow", issue: 84, to: "plan", _by: "main" }), {});
-  assert.match(head(out), /^#84 is at Plan \(triage 1\/2, fix 0\/3\)/);
+  assert.match(head(out), /^#84 is at Plan \(triage 1\/2, fix 0\/3, PR fix 0\/3\)/);
   assert.equal(lastTasks().length, 1);
   assert.equal(lastTasks()[0]?.id, "t1");
   const { landAfter, ...flow } = lastTasks()[0]?.flow ?? {};
-  assert.deepEqual(flow, { issue: "84", at: "plan", triage: 1, fix: 0 });
+  assert.deepEqual(flow, { issue: "84", at: "plan", triage: 1, fix: 0, prFix: 0 });
   assert.ok(landAfter && !Number.isNaN(Date.parse(landAfter)), "Design -> Plan sets landAfter, a time"); // prettier-ignore
   assert.equal(lastTasks()[0]?.title, "#84 · Plan · triage 1/2 · fix 0/3");
 });

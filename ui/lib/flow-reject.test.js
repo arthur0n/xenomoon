@@ -68,16 +68,16 @@ const readTask = (file) => {
   return /** @type {Task} */ (list[0]);
 };
 
-test("a flow task at commit and a new fingerprint moves to fix, counts the round, stores the fingerprint", async () => {
+test("a flow task at commit and a new fingerprint moves to fix, counts nothing (#217), stores the fingerprint", async () => {
   const { dir, file } = project(flowList("commit"));
   const res = await flowReject(dir, 84, FP1, NOW);
   assert.equal(res.written, true);
   const t = readTask(file);
   assert.equal(t.flow?.at, "fix");
-  assert.equal(t.flow?.fix, 1);
+  assert.equal(t.flow?.fix, 0);
   assert.equal(t.flow?.rejected, FP1);
   assert.match(t.title, /Fix/);
-  assert.match(t.title, /fix 1\/3/);
+  assert.match(t.title, /fix 0\/3/);
   assert.match(res.line, /#84/);
 });
 
@@ -96,6 +96,20 @@ test("with the sync hold file in the owner project the refused commit moves noth
   assert.equal(readTask(file).flow?.at, "fix");
 });
 
+test("at Fix with the sync hold the fingerprint is not saved: the move path's refusal, tasks.json unchanged", async () => {
+  const moving = project(flowList("commit"));
+  const atFix = project(flowList("fix"));
+  for (const p of [moving, atFix])
+    writeFileSync(path.join(p.dir, ".xenomoon", "sync-hold.json"), JSON.stringify({ entries: [] }));
+  const before = readFileSync(atFix.file);
+  const res = await flowReject(atFix.dir, 84, FP1, NOW);
+  assert.equal(res.written, false);
+  assert.deepEqual(readFileSync(atFix.file), before);
+  const moveLine = (await flowReject(moving.dir, 84, FP1, NOW)).line;
+  assert.equal(res.line, moveLine.replaceAll(moving.dir, atFix.dir));
+  assert.match(res.line, /sync hold/);
+});
+
 test("the same fingerprint again writes nothing and does not count again", async () => {
   const { dir, file } = project(flowList("commit"));
   await flowReject(dir, 84, FP1, NOW);
@@ -103,10 +117,10 @@ test("the same fingerprint again writes nothing and does not count again", async
   const res = await flowReject(dir, 84, FP1, NOW);
   assert.equal(res.written, false);
   assert.deepEqual(readFileSync(file), before);
-  assert.equal(readTask(file).flow?.fix, 1);
+  assert.equal(readTask(file).flow?.fix, 0);
 });
 
-test("a different fingerprint is another refused commit and counts again", async () => {
+test("a different fingerprint is another refused commit: back to Fix, still not counted", async () => {
   // fix -> commit again, as the flow would after the first fix round.
   const { dir, file } = project(flowList("commit"));
   await flowReject(dir, 84, FP1, NOW);
@@ -117,22 +131,32 @@ test("a different fingerprint is another refused commit and counts again", async
   assert.equal(res.written, true);
   const t = readTask(file);
   assert.equal(t.flow?.at, "fix");
-  assert.equal(t.flow?.fix, 2);
+  assert.equal(t.flow?.fix, 0);
   assert.equal(t.flow?.rejected, FP2);
 });
 
-test("over the fix budget the issue waits for the owner, with from, rejected and the budget line", async () => {
+test("at Fix a new fingerprint is only saved: no move, no count (#217)", async () => {
+  const { dir, file } = project(flowList("fix", ["fix"]));
+  const before = readTask(file);
+  assert.deepEqual([before.flow?.at, before.flow?.fix], ["fix", 2]);
+  const res = await flowReject(dir, 84, FP1, NOW);
+  assert.equal(res.written, true);
+  const t = readTask(file);
+  assert.deepEqual(t, { ...before, flow: { ...before.flow, rejected: FP1 } });
+  assert.equal(res.line, flowLine(/** @type {import("./types.js").FlowState} */ (t.flow), false, false)); // prettier-ignore
+});
+
+test("at the used fix count a refused commit still moves to Fix: no wait, count unchanged (#217)", async () => {
   // placed at fix (round 1), two more rounds, then commit: fix is 3/3.
   const { dir, file } = project(flowList("fix", ["fix", "fix", "commit"]));
   assert.equal(readTask(file).flow?.fix, 3);
   const res = await flowReject(dir, 84, FP1, NOW);
   assert.equal(res.written, true);
   const t = readTask(file);
-  assert.equal(t.flow?.at, "waiting-owner");
-  assert.equal(t.flow?.from, "commit");
+  assert.deepEqual([t.flow?.at, t.flow?.from, t.flow?.wait], ["fix", undefined, undefined]);
   assert.equal(t.flow?.rejected, FP1);
   assert.equal(t.flow?.fix, 3);
-  assert.match(res.line, /budget is used/);
+  assert.match(res.line, /^#84 is at Fix /);
 });
 
 test("a task already waiting for the owner is left as it is", async () => {

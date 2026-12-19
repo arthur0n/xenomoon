@@ -64,7 +64,8 @@ The refusal names the failing condition. Route on it rather than working around 
 
 - **a stale verdict** (`qa-verified` at a different SHA) → the code moved; back to Fix for a re-check
 - **a content mark that differs from the working tree** → the pass is cancelled and the hook has
-  already moved the issue to Fix; the round is counted by the hook (once per refused content)
+  already moved the issue to Fix (from Commit, a free move: no count is spent; already at Fix, it
+  only saves the refused content's fingerprint)
 - **a newer blocking verdict** → back to Fix with its findings
 - **no pipeline state** → the gate is asking whether this project runs this pipeline at all. That
   is a question about the PROJECT, and it is not yours to answer. **Stop and put it to the human**,

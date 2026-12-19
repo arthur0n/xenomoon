@@ -319,9 +319,10 @@ test("commit-gate: an edit after the pass denies and moves the flow task to fix"
   assert.equal(r.decision, "deny");
   assert.match(r.reason, /qa-content/);
   assert.match(r.reason, /review-content/);
+  assert.match(r.reason, /spends no fix round/);
   const t = firstTask(p.file);
   assert.equal(t.flow?.at, "fix");
-  assert.equal(t.flow?.fix, 1);
+  assert.equal(t.flow?.fix, 0, "a refused commit spends no fix round (#217)");
   assert.equal(t.flow?.rejected, now);
 });
 
@@ -336,7 +337,7 @@ test(
     const again = gateRepo(p);
     assert.equal(again.decision, "deny");
     assert.deepEqual(readFileSync(p.file), bytes);
-    assert.equal(firstTask(p.file).flow?.fix, 1);
+    assert.equal(firstTask(p.file).flow?.fix, 0);
   },
 );
 

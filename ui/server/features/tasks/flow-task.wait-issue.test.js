@@ -22,7 +22,7 @@ const READY = { publishCheck: () => /** @type {{ ready: true }} */ ({ ready: tru
 /** An open flow task of a flow from before FLOW_VERSION (no move checks). @param {string} id
  * @param {Partial<FlowState> & { issue: string, at: string }} f @returns {Task} */
 function flowTask(id, f) {
-  const state = { triage: 0, fix: 0, ...f };
+  const state = { triage: 0, fix: 0, prFix: 0, ...f };
   return { id, title: title(state), owner: "agent", status: "in_progress", kind: "flow", flow: state, created: NOW }; // prettier-ignore
 }
 /** @param {Task[]} list @param {string} issue */
@@ -36,17 +36,17 @@ test("wait-issue: one state of the list, a waiting state, not an owner stop", ()
 
 test("wait-issue: every step may enter it; the only move out by hand is the return to `from`", () => {
   for (const at of machine.STEP_IDS) {
-    const s = move({ issue: "84", at, triage: 1, fix: 2 }, I).state;
+    const s = move({ issue: "84", at, triage: 1, fix: 2, prFix: 0 }, I).state;
     assert.equal(s?.at, I, at);
     assert.equal(s?.from, at, at);
     assert.deepEqual(allowedMoves(/** @type {FlowState} */ (s)), [at], at);
   }
-  const w = { issue: "84", at: I, from: "build", waitsFor: "85", triage: 1, fix: 2 };
+  const w = { issue: "84", at: I, from: "build", waitsFor: "85", triage: 1, fix: 2, prFix: 0 };
   assert.match(move(w, "review").error ?? "", /Allowed: build\./);
   const back = move(w, "build").state;
   assert.deepEqual(
     back,
-    { issue: "84", at: "build", triage: 1, fix: 2 },
+    { issue: "84", at: "build", triage: 1, fix: 2, prFix: 0 },
     "from and waitsFor dropped, counters kept",
   );
 });
@@ -72,7 +72,7 @@ test("wait-issue: a move into it records waitsFor and the step left; the status 
   const r = setFlow(list, { issue: 84, to: I, waitsFor: "085" }, NOW);
   assert.equal(r.error, undefined);
   const s = stateOf(r.list, "84");
-  assert.deepEqual(s, { issue: "84", at: I, from: "build", waitsFor: "85", triage: 0, fix: 0 });
+  assert.deepEqual(s, { issue: "84", at: I, from: "build", waitsFor: "85", triage: 0, fix: 0, prFix: 0 }); // prettier-ignore
   assert.match(r.list[1]?.title ?? "", /^#84 · Waiting issue #85 \(from Build\)/);
   assert.match(
     r.info ?? "",
@@ -146,6 +146,7 @@ test("wait-issue: the move that lands an issue at Waiting for the proof releases
     at: "fix",
     triage: 1,
     fix: 2,
+    prFix: 0,
     design,
     attack,
   });

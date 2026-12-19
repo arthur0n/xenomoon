@@ -94,8 +94,15 @@ beforeEach(() => {
 
 test("pr-review: a P1 posts the fix receipt for the head read before the run and sends the issue to Fix", async () => {
   installStub({ status: "completed", threadId: "th_pr", rawOutput: P1_PROSE });
+  // #105 at Publish, the one step a direct pr-review moves from (#217).
+  const tasksFile = path.join(TMP, ".xenomoon", "tasks.json");
+  mkdirSync(path.dirname(tasksFile), { recursive: true });
+  const flowState = { issue: "105", at: "publish", triage: 0, fix: 0, prFix: 0 };
+  const task = { id: "t1", title: "#105", owner: "agent", status: "in_progress", kind: "flow", created: "2026-12-19T00:00:00.000Z", flow: flowState }; // prettier-ignore
+  writeFileSync(tasksFile, JSON.stringify([task], null, 2) + "\n");
   const f = fakes();
   const text = await call({ issue: 105, cwd: WORKTREE }, f);
+  rmSync(tasksFile);
 
   const expected = formatReviewReceipt({
     sha: HEAD,

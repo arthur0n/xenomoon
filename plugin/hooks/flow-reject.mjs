@@ -2,7 +2,8 @@
 /* global process */
 // Called by the commit hook when the content being committed is not the content that passed (#110):
 // `node flow-reject.mjs <repo dir> <issue> <fingerprint>` moves the issue's open flow task to Fix
-// (one counted round per refused fingerprint) and prints ONE line saying where the issue is now.
+// (not counted: no Codex review sent it, #217; already at Fix only the fingerprint is saved) and
+// prints ONE line saying where the issue is now.
 import { spawnSync } from "node:child_process";
 import { readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -17,8 +18,9 @@ async function framework() {
   const { FRAMEWORK_DIR } = await import("./project-policy.mjs");
   /** @param {...string} p */
   const load = (...p) => import(path.join(FRAMEWORK_DIR, "ui", ...p));
-  const [flowTask, machine, paths, settings, json, ws, sync] = await Promise.all([
+  const [flowTask, holds, machine, paths, settings, json, ws, sync] = await Promise.all([
     load("server", "features", "tasks", "flow-task.js"),
+    load("server", "features", "tasks", "flow-task.holds.js"),
     load("server", "features", "tasks", "flow-machine.js"),
     load("lib", "project-paths.js"),
     load("lib", "project-settings.js"),
@@ -29,6 +31,7 @@ async function framework() {
   const { canonicalIssue, fromLegacyTitle, WAITING_IDS, DONE } = machine;
   return {
     ...flowTask,
+    flowHoldRefusal: holds.flowHoldRefusal,
     canonicalIssue,
     fromLegacyTitle,
     WAITING_IDS,
@@ -55,8 +58,8 @@ function writeAtomic(file, list) {
 
 /**
  * Move the open flow task of `issue` in `projectDir` to Fix and store `fingerprint` in its
- * `flow.rejected`. The same fingerprint again, no open flow task, or no move to Fix: nothing
- * is written. Over the fix budget the forced waiting state is written. Never throws.
+ * `flow.rejected`; at Fix already only the fingerprint is stored, with no move and no count (#217).
+ * The same fingerprint again, no open flow task, or no move to Fix: nothing is written. Never throws.
  * @param {string} projectDir @param {string | number} issue @param {string} fingerprint @param {string} now
  * @returns {Promise<{ line: string, written: boolean }>}
  */
@@ -112,6 +115,18 @@ export async function flowReject(projectDir, issue, fingerprint, now) {
     const current = open.flow ?? fw.fromLegacyTitle(open.title);
     if (current && (fw.WAITING_IDS.includes(current.at) || current.at === fw.DONE))
       return out(fw.flowLine(current, false, current.at === fw.DONE, rules));
+    // Already at Fix: the repair goes on; a move Fix → Fix would count a round no review asked for.
+    // The hold that refuses setFlow's move refuses this write too (same check, same line).
+    if (current?.at === "fix") {
+      const held = fw.flowHoldRefusal(key, true, "fix", rules);
+      if (held) return out(held);
+      const flow = { ...current, rejected: fingerprint };
+      writeAtomic(
+        file,
+        list.map((t) => (t.id === open.id ? { ...t, flow } : t)),
+      );
+      return out(fw.flowLine(flow, false, false, rules), true);
+    }
     const res = fw.setFlow(list, { op: "flow", issue: key, to: "fix" }, now, rules);
     if (res.list === list)
       return out(res.error ?? res.info ?? `${NOT_MOVED} #${key} was not moved.`);

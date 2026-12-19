@@ -39,7 +39,7 @@ function seed(flow) {
     kind: "flow",
     created: NOW,
   };
-  const state = { issue: "84", at: "build", triage: 0, fix: 0, ...flow };
+  const state = { issue: "84", at: "build", triage: 0, fix: 0, prFix: 0, ...flow };
   writeFileSync(tasksFile, JSON.stringify([{ ...task, flow: state }], null, 2) + "\n");
 }
 /** @param {string} to */
@@ -313,11 +313,11 @@ const REVIEW = { head: "ab12".repeat(10), counts: { p0: 0, p1: 1, p2: 0, p3: 0 }
 const SENT = { head: REVIEW.head, findings: REVIEW.text };
 
 test("store: One more fix round on a Publish review saves sentToFix (head and findings) as it drops the review", () => {
-  seed({ at: "publish", fix: 3, review: REVIEW });
+  seed({ at: "publish", prFix: 3, review: REVIEW });
   assert.match(flow("fix").error ?? "", /fix budget is used/);
   answer("One more fix round");
   const s = state();
-  assert.deepEqual({ at: s.at, fix: s.fix, review: s.review }, { at: "fix", fix: 4, review: undefined }); // prettier-ignore
+  assert.deepEqual({ at: s.at, prFix: s.prFix, review: s.review }, { at: "fix", prFix: 4, review: undefined }); // prettier-ignore
   assert.deepEqual(s.sentToFix, SENT);
 });
 

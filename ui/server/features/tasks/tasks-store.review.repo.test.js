@@ -29,7 +29,7 @@ beforeEach(() => {
   rmSync(dir, { recursive: true, force: true });
   startedOn(path.join(dir, "settings.json"));
   mkdirSync(dir, { recursive: true });
-  const flow = { issue: "164", at: "publish", triage: 0, fix: 3 };
+  const flow = { issue: "164", at: "publish", triage: 0, fix: 0, prFix: 3 };
   const task = { id: "t1", title: "#164", owner: "agent", status: "in_progress", kind: "flow", created: NOW, flow }; // prettier-ignore
   writeFileSync(tasksFile, JSON.stringify([task], null, 2) + "\n");
 });

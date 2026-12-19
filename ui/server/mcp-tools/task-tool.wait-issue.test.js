@@ -62,7 +62,7 @@ test("wait-issue tool: the answer of the move that lands the other issue names w
 test("wait-issue store: removing the awaited issue's flow task releases its waiter to `from`, counters, Design and attack untouched", () => {
   const design = { approved: true };
   const attack = { done: true };
-  const waiter = { issue: "84", at: "waiting-issue", from: "review", waitsFor: "85", triage: 1, fix: 2, v: 2, design, attack }; // prettier-ignore
+  const waiter = { issue: "84", at: "waiting-issue", from: "review", waitsFor: "85", triage: 1, fix: 2, prFix: 0, v: 2, design, attack }; // prettier-ignore
   seedBoard([flowTask("t1", { issue: "85", at: "build" }), flowTask("t2", waiter)]);
   const r = store.applyTaskOp({ op: "remove", id: "t1" }, "2026-12-11T00:00:00.000Z", { by: "owner" }); // prettier-ignore
   assert.equal(r.error, undefined);

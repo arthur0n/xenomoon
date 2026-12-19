@@ -213,7 +213,7 @@ test("mark: a flow task without v that is moved still has no v", () => {
 // flowNext: what the orchestrator reads before its next move (pure, hand-built states).
 
 /** @param {Partial<import("../../../lib/types.js").FlowState> & { at: string }} over */
-const st = (over) => ({ issue: "84", triage: 0, fix: 0, ...over });
+const st = (over) => ({ issue: "84", triage: 0, fix: 0, prFix: 0, ...over });
 /** @param {{ to: string }[]} ms */
 const ids = (ms) => ms.map((m) => m.to);
 
@@ -395,7 +395,8 @@ test("flowNext: on a v2 flow Design to Plan is refused until the Design record i
 // flowLine: the one-line status of op "flow" and op "next" (pure, hand-built states).
 
 test("flowLine: a budget-forced move reads forced with its reason, on one line, never refused", () => {
-  const line = flowLine(st({ at: "fix", fix: 3 }), false, false);
+  const line = flowLine(st({ at: "fix", fix: 3, fixBy: "code" }), false, false);
+  assert.match(line, /^#84 is at Fix \(triage 0\/2, fix 3\/3, PR fix 0\/3, Fix entered by the code review\)\. /); // prettier-ignore
   assert.match(line, /fix forced to Waiting for the owner, stop \(.*fix budget is used \(3\/3\)/);
   assert.doesNotMatch(line, REFUSAL);
   assert.equal(line.includes("\n"), false);

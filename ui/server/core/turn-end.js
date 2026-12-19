@@ -64,7 +64,7 @@ function changeKey(list, flow, n) {
   // A blocked record's tries, key and time (#177): a new first refusal after a passed push re-arms.
   const b = f?.blocked;
   const blocked = b ? `${b.tries ?? 1}|${b.key}|${b.at}` : "";
-  return `${n}|${f?.at}|${f?.triage}|${f?.fix}|${answered}|${done}|${reds}|${blocked}`;
+  return `${n}|${f?.at}|${f?.triage}|${f?.fix}|${f?.prFix}|${f?.fixBy}|${answered}|${done}|${reds}|${blocked}`; // prettier-ignore
 }
 
 /** The issue of an open flow task that is mid-work: its state known, not an owner stop, not

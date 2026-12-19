@@ -126,7 +126,7 @@ test("next: a title-only legacy flow task answers the line and writes nothing", 
   const { t } = makeTool();
   assert.match(
     head(await next(t, 84)),
-    /^#84 is at Design \(triage 1\/2, fix 0\/3\)\. May stop: yes\./,
+    /^#84 is at Design \(triage 1\/2, fix 0\/3, PR fix 0\/3\)\. May stop: yes\./,
   );
   assert.deepEqual(readFileSync(file), before);
 });
@@ -183,7 +183,7 @@ test("flow: a refused move carries the status line of the current state after th
   assert.match(error ?? "", /^move to "build" refused: #84 is at Screening/);
   assert.match(
     info ?? "",
-    /^#84 is at Screening \(triage 0\/2, fix 0\/3\)\. May stop: no\. Next: /,
+    /^#84 is at Screening \(triage 0\/2, fix 0\/3, PR fix 0\/3\)\. May stop: no\. Next: /,
   );
   assert.deepEqual(readFileSync(file), before);
 });

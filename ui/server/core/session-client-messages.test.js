@@ -389,7 +389,7 @@ test('task_update: the owner\'s "Merge as it is" sends no answer turn while the 
   withFlowTask(() => {
     const { deps } = makeDeps();
     const tasks = store.readTasks();
-    const flow = { ...tasks[0]?.flow, at: "publish", fix: 3, review: { head: "ab".repeat(20), counts: { p0: 0, p1: 1, p2: 0, p3: 0 }, text: "## [P1] x" } }; // prettier-ignore
+    const flow = { ...tasks[0]?.flow, at: "publish", fix: 0, prFix: 3, review: { head: "ab".repeat(20), counts: { p0: 0, p1: 1, p2: 0, p3: 0 }, text: "## [P1] x" } }; // prettier-ignore
     writeFileSync(path.join(NO_PROJECT, ".xenomoon", "tasks.json"), JSON.stringify([{ ...tasks[0], flow }])); // prettier-ignore
     store.applyTaskOp({ op: "flow", issue: 84, to: "fix", _by: "main" }, "now");
     const card = store.openWaitCard(store.readTasks(), 84);

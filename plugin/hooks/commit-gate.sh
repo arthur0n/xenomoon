@@ -28,7 +28,7 @@
 # when it ran: an edit made after the pass would ride on it. So the pass comments also carry
 # `qa-content: <id>` / `review-content: <id>` (written with `issuekit fingerprint`), and after the
 # sha checks the gate runs tree-fingerprint.sh on the commit's repo. A different id → DENY, the pass
-# is cancelled and flow-reject.mjs moves the flow task to Fix (one counted round per content). No
+# is cancelled and flow-reject.mjs moves the flow task to Fix (not counted, #217). No
 # content mark, or content the commit would not record (unstaged / untracked, or a staged file in
 # `.xenomoon/` the id leaves out) → ASK. ONE folder is the commit's repo for all of it.
 #
@@ -363,7 +363,7 @@ content_check() {
   if [ -n "$diff_lanes" ]; then
     line="$(node "$hook_dir/flow-reject.mjs" "$repo_dir" "$n" "$fp" 2>/dev/null)"
     [ -n "$line" ] || line="The flow task could not be moved (node or flow-reject.mjs could not run)."
-    decision deny "Gate: the content of $issue_at changed after the pass — $diff_lanes, the content being committed is $(short "$fp"). The pass is cancelled; a refused content counts as one fix round, once per content. $line Go back to the flow's Fix step for a new pass on this content."
+    decision deny "Gate: the content of $issue_at changed after the pass — $diff_lanes, the content being committed is $(short "$fp"). The pass is cancelled; a refused content spends no fix round. $line Go back to the flow's Fix step: repair, then a new QA and review pass on this content."
     return
   fi
   top="$(git -C "$repo_dir" rev-parse --show-toplevel 2>/dev/null)"

@@ -125,7 +125,7 @@ function seedReviewCard(askedBy) {
   features().tasks.applyTaskOp({ op: "flow", issue: 84, _by: "main" }, "now");
   const file = path.join(scratch, ".xenomoon", "tasks.json");
   const [flowTask] = features().tasks.readTasks();
-  const flow = { ...flowTask?.flow, at: "publish", fix: 3, review: { head: "ab".repeat(20), counts: { p0: 0, p1: 1, p2: 0, p3: 0 }, text: "## [P1] x" } }; // prettier-ignore
+  const flow = { ...flowTask?.flow, at: "publish", fix: 0, prFix: 3, review: { head: "ab".repeat(20), counts: { p0: 0, p1: 1, p2: 0, p3: 0 }, text: "## [P1] x" } }; // prettier-ignore
   writeFileSync(file, JSON.stringify([{ ...flowTask, flow }]));
   features().tasks.applyTaskOp({ op: "flow", issue: 84, to: "fix", _by: "main" }, "now");
   const card = features()

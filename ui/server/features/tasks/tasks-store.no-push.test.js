@@ -243,7 +243,7 @@ test("noAgentPush on: from each of those states, publish lands in Ready, not pub
       wait: _wait,
       ...kept
     } = /** @type {import("./flow-machine.js").WaitFlow} */ (was);
-    assert.deepEqual(after?.flow, { ...kept, at: "ready-not-published" }, key);
+    assert.deepEqual(after?.flow, { ...kept, prFix: 0, at: "ready-not-published" }, key);
     const placed = was.placed ? ` · placed at ${was.placed === "review" ? "Review" : "?"}` : "";
     assert.equal(
       after?.title,
@@ -281,6 +281,7 @@ test("noAgentPush on: a flow placed at Publish is stored in Ready, not published
     at: "ready-not-published",
     triage: 0,
     fix: 0,
+    prFix: 0,
     placed: "publish",
     v: FLOW_VERSION,
   });
@@ -399,8 +400,8 @@ test("an unparseable settings file without the word github is no block: Publish 
 
 // ---- Behaviour 3: the off switch is exact ----
 
-/** Review → Fix → Commit → Fix → Commit → Publish → Ready → Publish → Proof failed → Fix,
- * then a fourth fix round (over budget) and moves the machine refuses. */
+/** Review → Fix → Commit → Fix → Commit → Publish → Ready → Publish → Proof failed → Fix (only
+ * Review → Fix counted, #217), two more Fix rounds, a fourth (over budget) and moves the machine refuses. */
 const REJECT_WALK = [
   "fix",
   "commit",
@@ -413,7 +414,8 @@ const REJECT_WALK = [
   "proof",
   "proof-failed",
   "fix",
-  "commit",
+  "fix",
+  "fix",
   "fix",
   "proof",
   "design",
@@ -465,7 +467,8 @@ test("noAgentPush off is exact: the reject path to Fix gives the same states, re
           "proof",
           "proof-failed",
           "fix",
-          "commit",
+          "fix",
+          "fix",
           "waiting-owner",
           "waiting-owner",
           "waiting-owner",
@@ -473,7 +476,7 @@ test("noAgentPush off is exact: the reject path to Fix gives the same states, re
       );
       assert.deepEqual(
         got.map((r) => r.error !== undefined),
-        got.map((_, i) => i >= 13),
+        got.map((_, i) => i >= 14),
       );
     }
     assert.deepEqual(got, first, name);

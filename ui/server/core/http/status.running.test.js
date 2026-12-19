@@ -106,6 +106,39 @@ test("a Kimi or Hermes run that fails stops counting too", async () => {
   assert.equal(externalRunCount(), base);
 });
 
+for (const kind of /** @type {const} */ (["hermes", "kimi"])) {
+  test(`a live ${kind} run makes the project working without a stale activity, idle when it ends`, () => {
+    const live = () => ({ externalRuns: externalRunCount() });
+    const { s, status } = fake();
+    s.lastLine = "done";
+    Object.assign(s, { activity: "Bash: npm test" }); // an idle session's old tool line
+    assert.equal(payload([], live()).state, "idle");
+    const end = startExternalRun(kind);
+    assert.equal(payload([], live()).state, "working");
+    const p = payload([status], live());
+    assert.equal(p.state, "working");
+    assert.equal(p.activity, undefined);
+    assert.equal(p.sessionList?.[0]?.state, "idle");
+    assert.equal(p.sessionList?.[0]?.activity, "Bash: npm test");
+    end();
+    assert.equal(payload([], live()).state, "idle");
+    assert.equal(payload([status], live()).state, "idle");
+  });
+}
+
+test("a live run does not hide a waiting card or a stuck session", () => {
+  const end = startExternalRun("hermes");
+  const live = { externalRuns: externalRunCount() };
+  const asker = fake();
+  asker.s.pending.set(1, { msg: { type: "ask", id: 1, boot: "b", input: { title: "ok?" } } });
+  assert.equal(payload([asker.status], live).state, "waiting");
+  const stuck = fake();
+  stuck.s.busy.value = true;
+  Object.assign(stuck.s, { lastMessageAt: NOW - 16 * 60 * 1000 });
+  assert.equal(payload([stuck.status], live).state, "stuck");
+  end();
+});
+
 test("paused shows, and runningCount sums the sessions and the external runs", () => {
   assert.equal(payload([]).paused, false);
   assert.equal(payload([], { paused: true }).paused, true);

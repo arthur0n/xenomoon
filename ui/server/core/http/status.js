@@ -190,8 +190,9 @@ function sessionEntry(s, now, tasks) {
 /** Pure status snapshot. `waiting` (any pending card of any type, an open flow task blocked at
  * Publish: `blocked`, its issues, read off the board by the caller, or an idle session's text
  * wait) beats `stuck` (a busy session
- * silent for STUCK_AFTER_MS; `since` = the oldest such last message) beats `working` (busy turn or
- * a running sub-agent) beats `idle`. A card's text beats "blocked: #N", which beats the text
+ * silent for STUCK_AFTER_MS; `since` = the oldest such last message) beats `working` (busy turn,
+ * a running sub-agent or a live Kimi or Hermes run; working by a run alone drops the top
+ * `activity`, #220) beats `idle`. A card's text beats "blocked: #N", which beats the text
  * wait's line, as the lastLine. `sessionList` has one entry per session in the order given (the
  * registry's creation order, oldest first).
  * @param {StatusSession[]} sessions @param {number} now @param {StatusEnv} env
@@ -206,13 +207,16 @@ export function statusPayload(
   // What waits on the owner without a card: blocked issues first, else a text wait.
   const blockedLine = blockedLineOf(blocked);
   const ownerLine = blockedLine || textWaitOf(sessions);
-  const working = sessions.some(isWorking);
+  const sessionWorks = sessions.some(isWorking);
   const stuckAt = sessions.flatMap((s) => (isStuck(s, now) ? [s.lastMessageAt ?? now] : []));
   const { asker, card } = cardAsker(sessions);
-  const state = stateOf(!!card || !!ownerLine, stuckAt.length > 0, working);
+  const runs = live.externalRuns > 0; // a live Kimi or Hermes run works too (#220)
+  const state = stateOf(!!card || !!ownerLine, stuckAt.length > 0, sessionWorks || runs);
   const tasks = live.tasks ?? [];
   const { lastLine, openKey } = rowPick(sessions, blockedLine, tasks);
-  const activity = mostRecent(sessions)?.activity;
+  // Working only by a run: an idle session's old tool line would read as the work (#220).
+  const runOnly = state === "working" && !sessionWorks;
+  const activity = runOnly ? undefined : mostRecent(sessions)?.activity;
   const { name, path, domain, port, pid } = env;
   return {
     name,

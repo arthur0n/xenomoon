@@ -43,6 +43,7 @@ export const SLICES = [
 /** An issue at Design. @param {number} issue */
 export async function atDesign(issue) {
   await moveTo(issue);
+  await moveTo(issue, "triage");
   await moveTo(issue, "direction");
   await moveTo(issue, "contract");
   await moveTo(issue, "design");

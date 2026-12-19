@@ -1,7 +1,7 @@
 {
   "name": "xenomoon",
   "version": "0.3.1",
-  "description": "Xenomoon Forge — web UI + agent workflow (screening -> direction -> triage -> contract -> design -> plan -> build -> review -> fix -> commit -> publish -> proof) you bind per project and lock to a domain pack; the orchestrator self-improves per project, with Claude Code",
+  "description": "Xenomoon Forge — web UI + agent workflow (screening -> triage -> direction -> contract -> design -> plan -> build -> review -> fix -> commit -> publish -> proof) you bind per project and lock to a domain pack; the orchestrator self-improves per project, with Claude Code",
   "type": "module",
   "private": true,
   "scripts": {

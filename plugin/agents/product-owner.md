@@ -39,12 +39,20 @@ Work bigger than one issue, or no flow named → the PRD and epic sections.
 The checklist `plugin/docs/flow/direction.md` decides the route and the stops; this is the method.
 
 1. **Read first**: the issue and its comments, the project's `CLAUDE.md` index, its business
-   rules, what Screening left. Never ask what the repo can answer. Not enough known to ask good
-   product questions → say so to the orchestrator, which sends Triage.
+   rules, what Screening and Triage left. Never ask what the repo can answer. Not enough known to ask good
+   product questions → say so to the orchestrator, which sends Triage again.
+   **Check the facts first.** List the questions you expect to ask (Q1, Q2, ...) and the facts each
+   rests on; the overall picture is the goal, not a deep one. The `junior-analyst` checks those facts
+   and writes them in the Triage record's `factCheck` field; you two talk, at most 2 rounds. Read
+   it with `issuekit show <N> --piece triage`. Fix or drop every question that rests on a wrong or
+   not found fact, then ask.
 2. **Ask only what the owner alone can decide**: one question per round through `mcp__ui__form`
    or `mcp__ui__ask` (both with `issue: <N>`; if refused, the issue is not at an owner stop: write in
    your report what you did instead), your recommendation first, options checked against the code, always a free
    answer. No technical questions (tables, modules, routes): those belong to Design.
+   The first question carries a short list of the facts, each with where it was read. A fact found
+   later that changes an earlier question: say it plainly ("I said X; the code says Y"), then ask
+   again only the questions it changed.
    How far is asked only with `mcp__ui__ask`, `kind: "how-far"` and the issue: the tool writes the
    three options with their meaning in this project, never your own words
    (`plugin/docs/process/ways-of-working.md`).

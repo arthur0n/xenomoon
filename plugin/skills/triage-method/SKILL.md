@@ -2,7 +2,7 @@
 name: triage-method
 agents: [junior-analyst]
 domain: universal
-description: The method of two steps of the flow. Screening (short form) — duplicate and regression search, real and understandable, kind, fits one issue. Triage (deep form, when Direction asks) — what exists, already built or not, the report verdict, the cause disproved, the product questions with options, the sev:* rubric, the fields of the Triage record (`issuekit record --kind triage`) and the labels it records. Load for either step; the investigation discipline itself lives in code-investigation.
+description: The method of two steps of the flow. Screening (short form) — duplicate and regression search, real and understandable, kind, fits one issue. Triage (deep form, on every issue before Direction and again when Direction returns to it) — what exists, already built or not, the report verdict, the cause disproved, the product questions with options, the fact check of Direction's questions, the sev:* rubric, the fields of the Triage record (`issuekit record --kind triage`) and the labels it records. Load for either step; the investigation discipline itself lives in code-investigation.
 ---
 
 # Screening and Triage — the method
@@ -55,7 +55,12 @@ values; the tool builds the comment. **Omit any field you have nothing for.**
   `regression` (`introduced|exposed by <sha> — <one line>`), `deeperProblem` (only if this is a
   symptom), `productQuestions` (a list: `<question> — options: <a> / <b> (checked at <path>:<line>)`),
   `record` (the library hit that answers this, or `none found — propose <kind>/<slug>.md`),
-  `needsFromReporter`.
+  `needsFromReporter`, `factCheck` (a list, at most 8 lines, below).
+- **Fact check.** The `product-owner` sends its numbered questions (Q1, Q2, ...) and the facts each
+  rests on. Check each in the code and write one line per fact:
+  `Q<n>[,Q<n>]: <fact> — holds|wrong|not found — <where read>`. The two of you talk, at most 2
+  rounds. The owner's questions wait for this; the product-owner reads it with
+  `issuekit show <N> --piece triage`.
 - Long output (a trace, a search listing) goes in a file: `--evidence-file <path>` saves it and puts
   its path in the comment. Never type the `evidence` field.
 

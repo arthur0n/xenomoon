@@ -14,7 +14,7 @@
 
 ## What this is
 
-Xenomoon gives **one developer a full AI team**. An orchestrator and specialized subagents drive a deliberate, human-gated flow of twelve steps (Screening, Direction, Triage, Contract, Design, Plan, Build, Review, Fix, Commit, Publish, Proof) through a web UI, so you don't live in the terminal.
+Xenomoon gives **one developer a full AI team**. An orchestrator and specialized subagents drive a deliberate, human-gated flow of twelve steps (Screening, Triage, Direction, Contract, Design, Plan, Build, Review, Fix, Commit, Publish, Proof) through a web UI, so you don't live in the terminal.
 
 It is built on the Claude Code SDK and it is **domain-neutral**: you install it beside a project, pick a domain pack, and it runs that flow for whatever you're building — and it **learns that project** as it goes.
 

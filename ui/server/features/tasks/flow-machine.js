@@ -85,7 +85,8 @@ export const DISPLAY_NAMES = Object.freeze({
   done: "Done",
 });
 
-/** Visits to Triage per issue (direction.md:10). */
+/** Counted returns from Direction to Triage per issue (direction.md); the first visit from
+ * Screening is not counted (#213). */
 export const TRIAGE_LIMIT = 2;
 /** Fix rounds per Codex review step (#217, fix.md): the code review count `fix` and the PR review
  * count `prFix` each stop at their own limit. */
@@ -121,7 +122,8 @@ const I = WAITING_ISSUE;
  * @type {Readonly<Record<string, ReadonlyArray<Edge>>>}
  */
 export const FLOW_TABLE = Object.freeze({
-  screening: ["direction", "needs-information", W, I],
+  // Triage runs on every issue before Direction (#213): the first visit is a plain move, not counted.
+  screening: ["triage", "needs-information", W, I],
   direction: [{ to: "triage", count: "triage" }, "contract", "needs-information", W, I],
   triage: ["direction", W, I],
   contract: ["design", W, I],
@@ -407,8 +409,9 @@ export function start(issue, to = "screening") {
   /** @type {FlowState} */
   const state = { issue: key, at: to, triage: 0, fix: 0, prFix: 0 };
   if (to !== "screening") state.placed = to;
-  // Placed in a counted step: being there is the first visit / the first round (Fix: of the code review).
-  if (to === "triage" || to === "fix") state[to] = 1;
+  // Placed at Triage: the first visit, not counted (only returns from Direction count, #213).
+  // Placed at Fix: being there is the first round (of the code review).
+  if (to === "fix") state.fix = 1;
   if (to === "fix") state.fixBy = "code";
   return { state };
 }

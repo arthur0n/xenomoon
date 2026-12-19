@@ -95,7 +95,7 @@ async function wire(agentByTool, analyst) {
   const { makeCallerQueue, makeCanUseTool } = await import("../core/session-permissions.js");
   const { trackMessage } = await import("../core/session-stream-tracker.js");
   const { makeTaskTool } = await import("./task-tool.js");
-  for (const to of [undefined, "direction", "contract", "design"])
+  for (const to of [undefined, "triage", "direction", "contract", "design"])
     await makeTaskTool(() => undefined).handler(
       /** @type {any} */ ({ op: "flow", issue: 84, to, _by: "main" }),
       {},

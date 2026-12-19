@@ -21,4 +21,4 @@ Runs for every issue, whoever wrote it.
 
 ## Next
 
-Direction. Stop only when a line above said no.
+Triage, then Direction. Stop only when a line above said no.

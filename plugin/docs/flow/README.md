@@ -3,14 +3,14 @@
 One issue moves through twelve steps. Each step has one job, its agent and one checklist file. Open the checklist of the step the issue is in, and only that one.
 
 ```
-Screening → Direction ⇄ Triage → Contract → Design → Plan → Build → Review ⇄ Fix → Commit → Publish → Proof → DONE
+Screening → Triage ⇄ Direction → Contract → Design → Plan → Build → Review ⇄ Fix → Commit → Publish → Proof → DONE
 ```
 
 | Step      | Agent                        | Job                                                          | Checklist      |
 | --------- | ---------------------------- | ------------------------------------------------------------ | -------------- |
 | Screening | `junior-analyst`             | Can this issue enter the flow?                               | `screening.md` |
-| Direction | `product-owner`              | The goal from the business side, confirmed by the owner      | `direction.md` |
 | Triage    | `junior-analyst`             | Read the code and bring the facts                            | `triage.md`    |
+| Direction | `product-owner`              | The goal from the business side, confirmed by the owner      | `direction.md` |
 | Contract  | orchestrator                 | Write the issue once, product side only                      | `contract.md`  |
 | Design    | `senior-analyst`             | The technical shape and the slices, attacked before any code | `design.md`    |
 | Plan      | `senior-analyst`             | The checks green; the approved slices as the tool wrote them | `plan.md`      |
@@ -76,7 +76,7 @@ Only Proof delivers an issue to DONE. Done is live and confirmed working, or liv
 - `[code]` A question about the work of an issue names the issue: `issue: <N>` on `mcp__ui__ask` and `mcp__ui__form`. The tool refuses it unless the issue is at Direction, Design, Needs information, Waiting for the owner, Ready not published or Proof failed; nothing is filed or shown, and the refusal says where the issue is and what to do instead. Each refusal leaves one line in the session log; after it, write in your report or your comment on the issue what you did instead of asking. A question with no issue is judged as the one open flow issue when exactly one is open; with two or more open, the main session's question passes (a debrief, a new request) and a sub-agent's must name its issue; with none it passes. An issue with no flow task passes. The built-in `AskUserQuestion` is refused in a project session; ask with `mcp__ui__ask` and the issue number.
 - `[code]` `mcp__ui__design` always names its issue and works only while that issue is at Design. At any other step it refuses and shows nothing.
 - `[judgment]` A new issue is created only on the owner's word. Something you notice on the way is one line on the owner's list.
-- `[code]` The step, the state, the visits to Triage and the fix rounds are kept by the tasks tool's op `flow`: one task on the board per issue, moved once at every step change. The tool refuses a move this flow does not have and a round over a budget, and names where the issue goes. Only the owner removes that task. The comment each agent leaves on the issue is the record of its step.
+- `[code]` The step, the state, the returns from Direction to Triage and the fix rounds are kept by the tasks tool's op `flow`: one task on the board per issue, moved once at every step change. The tool refuses a move this flow does not have and a round over a budget, and names where the issue goes. Only the owner removes that task. The comment each agent leaves on the issue is the record of its step.
 - `[code]` The tool also refuses Design → Plan unless the Design is approved, attacked and every kept finding answered, and Build → Review while a slice is open. These two checks hold for a flow started after they were introduced. A new flow cannot be started at Plan or Build; it starts at Design or earlier. A return to Design from a later step drops the approval, the attack and the slices, and needs `confirmed: true` (`design.md`, "Next"). That direct return needs `confirmed: true` each time and has no count limit; the count limit of the route through Waiting for the owner is unchanged. A board made before flow version 2 does not ask for a fresh Design approval after the return; such a board is finished or re-created, it is not migrated.
 - `[judgment]` The Design names the files of the change and the review reads the real diff. No code keeps a list of files.
 - `[judgment]` An issue runs under one flow. For an issue on this flow, older routing text does not apply.

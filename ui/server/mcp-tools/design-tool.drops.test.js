@@ -204,6 +204,7 @@ void test("drops: the OK is stamp-checked: a record changed while the 0-kept scr
 
 void test("drops: a findings call away from Design names the way back: Waiting for the owner, then Design, on the owner's word", async () => {
   await moveTo(84);
+  await moveTo(84, "triage");
   await moveTo(84, "direction");
   const o = makeOwner();
   const r = await o.call(FIND([]));

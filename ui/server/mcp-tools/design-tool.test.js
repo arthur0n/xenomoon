@@ -131,6 +131,7 @@ void test("design: a blank line is refused with the line's label, no screen", as
 
 void test("design: an issue at Direction (an owner stop) is refused saying where it is, no screen", async () => {
   await moveTo(84);
+  await moveTo(84, "triage");
   await moveTo(84, "direction");
   await assertRefused(makeDesign(), DESIGN, /"direction"/);
 });
@@ -469,7 +470,6 @@ void test("gate: an issue at Build is refused before any screen with one questio
 
 void test("gate: an issue at Triage is refused before any screen with one question-refused log line", async () => {
   await moveTo(85);
-  await moveTo(85, "direction");
   await moveTo(85, "triage");
   const d = makeDesign({ cancelled: true });
   await assertRefused(d, { ...DESIGN, issue: 85 }, /./);
@@ -525,7 +525,7 @@ void test("caller: both screens and the gate log carry the caller's label; a pub
       ["findings", "senior-analyst"],
     ],
   );
-  for (const to of [undefined, "direction", "triage"]) await moveTo(85, to);
+  for (const to of [undefined, "triage"]) await moveTo(85, to);
   callers.push(DESIGN_TOOL, "senior-analyst", "sa3");
   await d.call({ ...DESIGN, issue: 85 }, "sa3");
   assert.equal(logOf(d).agent, "senior-analyst");

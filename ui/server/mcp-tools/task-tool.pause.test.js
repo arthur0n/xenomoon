@@ -86,7 +86,7 @@ test("under the pause a move is refused with the one line and the board file is 
   await call({ op: "flow", issue: 84 });
   await call({ op: "pause" });
   const before = tasksFile();
-  const out = await call({ op: "flow", issue: 84, to: "direction" });
+  const out = await call({ op: "flow", issue: 84, to: "triage" });
   assert.match(out, REFUSAL);
   assert.match(out, PAUSED_FLOW);
   assert.equal((out.match(/paused since/gi) ?? []).length, 1, out);
@@ -128,33 +128,30 @@ test("next keeps working and says paused since once", async () => {
 test("after continue the same move goes", async () => {
   await call({ op: "flow", issue: 84 });
   await call({ op: "pause" });
-  assert.match(await call({ op: "flow", issue: 84, to: "direction" }), PAUSED_FLOW);
+  assert.match(await call({ op: "flow", issue: 84, to: "triage" }), PAUSED_FLOW);
   await call({ op: "continue" });
-  const out = await call({ op: "flow", issue: 84, to: "direction" });
+  const out = await call({ op: "flow", issue: 84, to: "triage" });
   assert.doesNotMatch(out, REFUSAL, out);
-  assert.equal(store.readTasks()[0]?.flow?.at, "direction");
+  assert.equal(store.readTasks()[0]?.flow?.at, "triage");
 });
 
 test("sync hold and pause together: the pause line wins (it also refuses Screening)", async () => {
   await call({ op: "flow", issue: 84 });
   writeFileSync(path.join(dir, "sync-hold.json"), JSON.stringify({ entries: [] }));
   await call({ op: "pause" });
-  const moved = await call({ op: "flow", issue: 84, to: "direction" });
+  const moved = await call({ op: "flow", issue: 84, to: "triage" });
   assert.match(moved, PAUSED_FLOW);
   assert.doesNotMatch(moved, /sync hold/);
   assert.match(await call({ op: "flow", issue: 85 }), PAUSED_FLOW);
   // Pair: the pause ended, the sync hold speaks again.
   await call({ op: "continue" });
-  assert.match(await call({ op: "flow", issue: 84, to: "direction" }), /sync hold/);
+  assert.match(await call({ op: "flow", issue: 84, to: "triage" }), /sync hold/);
 });
 
 test("an unreadable pause file still pauses (fails closed)", async () => {
   await call({ op: "flow", issue: 84 });
   writeFileSync(pauseFile, "{ not json");
-  assert.match(
-    await call({ op: "flow", issue: 84, to: "direction" }),
-    /paused since an unknown time/,
-  );
+  assert.match(await call({ op: "flow", issue: 84, to: "triage" }), /paused since an unknown time/);
 });
 
 test("op continue from inside a session pushes no continue turn to that session; another live one gets it", async () => {

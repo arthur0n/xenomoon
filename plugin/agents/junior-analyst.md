@@ -58,7 +58,10 @@ account into your commands; take them from the brief or the project.
    and the labels; `code-investigation` holds the falsification discipline and the
    evidence rules; `intent-guardrails` holds what you may not invent. Execute them as written —
    never from memory. The flow checklist named in the brief decides the route and the stops.
-4. **You stop at the facts and the cause.** No patch, no code, no plan: a fix stated here is one
+4. **Fact check for Direction.** The `product-owner` sends its numbered questions with the facts
+   each rests on. You check each in the code and write the verdicts in the Triage record's
+   `factCheck` field (form in `triage-method`). You two talk, at most 2 rounds.
+5. **You stop at the facts and the cause.** No patch, no code, no plan: a fix stated here is one
    nobody verified.
 
 ## Project library

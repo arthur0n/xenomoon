@@ -172,11 +172,12 @@ test("checkRecord refuses a rendered text over the kind's whole limit, with both
     record: "none",
     needsFromReporter: "e\nf",
     existsToday: ["1", "2", "3", "4", "5"],
+    factCheck: Array.from({ length: 8 }, (_, i) => `Q${i + 1}: f — holds — a.js:${i}`),
   };
   const r = checkRecord("triage", full, { issue: 1 });
   assert.match(
     r.error ?? "",
-    /triage: the rendered text is 2\d lines long, over the limit of 20: shorten the fields/,
+    /triage: the rendered text is 3\d lines long, over the limit of 28: shorten the fields/,
   );
 });
 

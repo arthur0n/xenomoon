@@ -11,7 +11,7 @@ re-derive the whole map.
 Xenomoon is a framework built on the Claude Code SDK. Its goal: give **one human
 developer a full AI team** working on a software project — orchestrator + specialized
 subagents (Opus/Sonnet) driving a deliberate, human-gated flow
-of twelve steps (Screening, Direction, Triage, Contract, Design, Plan, Build, Review, Fix, Commit, Publish, Proof) through a web UI, **without the
+of twelve steps (Screening, Triage, Direction, Contract, Design, Plan, Build, Review, Fix, Commit, Publish, Proof) through a web UI, **without the
 human living in the terminal**. The flow, its states and its checklists are in
 `plugin/docs/flow/README.md`.
 

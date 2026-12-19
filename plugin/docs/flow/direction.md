@@ -5,9 +5,15 @@ Facts are your job. Decisions are the owner's.
 
 ## Do
 
-- `[judgment]` Read first: the issue and its comments, the project's `CLAUDE.md` index, its business rules, what Screening left. Never ask what the repo can answer.
-- `[judgment]` Is enough known to ask good product questions? No → Triage, then come back.
-- `[code]` At most two visits to Triage. The flow task counts them; a third is refused and the issue goes to the state Needs information.
+- `[judgment]` Read first: the issue and its comments, the project's `CLAUDE.md` index, its business rules, what Screening and Triage left. Never ask what the repo can answer.
+- `[judgment]` Is enough known to ask good product questions? No → back to Triage, then come back.
+- `[code]` Triage already ran once, before Direction; that first visit is not counted. At most two returns from Direction to Triage. The flow task counts them; a third is refused and the issue goes to the state Needs information.
+- `[judgment]` Before the first question, list the questions you expect to ask (Q1, Q2, ...) and the facts each rests on. The goal is an overall picture, not a deep one.
+- `[code]` The `junior-analyst` checks those facts and writes them in the Triage record's `factCheck` field (the record refuses a line in another form, and a 9th line). Read it with `issuekit show <N> --piece triage`.
+- `[judgment]` The two of you talk, at most 2 rounds; no code counts them.
+- `[judgment]` A question that rests on a wrong or not found fact is fixed or dropped before you ask.
+- `[judgment]` The first question carries a short list of the facts, each with where it was read.
+- `[judgment]` A fact found later that changes an earlier question: say it plainly ("I said X; the code says Y"), then ask again only the questions it changed.
 - `[judgment]` Ask only what the owner alone can decide. One question per round, your recommendation first, options checked against the code, and a free answer.
 - `[judgment]` No technical questions to the owner (tables, modules, routes). Those belong to Design.
 - `[code]` Every question goes through a tool, never plain chat. One decision, one channel.

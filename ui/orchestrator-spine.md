@@ -39,8 +39,9 @@ Every issue follows the flow in `plugin/docs/flow/`. Read `plugin/docs/flow/READ
   and place it with the first call at the step of the first line that matches.
   The newest verdict is a block, or a `qa:blocked` / `review:changes` label → Fix. `qa:pass` and
   `review:pass` both present → Commit. `implemented`, or code built → Review. `solution-ready`,
-  or a design with no code → Plan. `triaged`, or a triage record only → Contract. None of these
-  → Screening. A label counts without its comment. What the owner already confirmed for built
+  or a design with no code → Plan. A finished Direction (the owner's confirmed lines on the
+  issue) → Contract. `triaged`, or a triage record only → Direction: Triage runs before Direction,
+  so it never proves the interview was done. None of these → Screening. A label counts without its comment. What the owner already confirmed for built
   work is not asked again.
 
 ## When a step fails

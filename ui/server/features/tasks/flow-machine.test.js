@@ -53,7 +53,7 @@ const ISSUE = "waiting-issue";
 /** The table of the dispatch, written out independently of FLOW_TABLE.
  * @type {Array<[string, string, { triage?: number, fix?: number }?]>} */
 const EDGES = [
-  ["screening", "direction"],
+  ["screening", "triage"], // #213: the first visit to Triage is not counted
   ["screening", "needs-information"],
   ["direction", "triage", { triage: 1 }],
   ["direction", "contract"],
@@ -101,7 +101,8 @@ test("every table edge is accepted, counted edges raise their counter", () => {
 test("refusals return no state and list the allowed moves", () => {
   /** @type {Array<[string, string, string[]]>} */
   const cases = [
-    ["screening", "build", ["direction", "needs-information", WAIT, ISSUE]],
+    ["screening", "build", ["triage", "needs-information", WAIT, ISSUE]],
+    ["screening", "direction", ["triage", "needs-information", WAIT, ISSUE]], // #213
     ["triage", "contract", ["direction", WAIT, ISSUE]],
     ["review", "publish", ["fix", "commit", "ready-not-committed", WAIT, ISSUE, "design"]],
     ["fix", "publish", ["fix", "commit", "ready-not-committed", WAIT, ISSUE, "design"]],
@@ -123,8 +124,10 @@ test("an unknown id is refused with the list of valid ids", () => {
   assert.match(r.error ?? "", new RegExp(FLOW_IDS.join(", ")));
 });
 
-test("triage budget: the third visit forces Needs information from Direction", () => {
-  const s = walk(at({}), ["direction", "triage", "direction", "triage", "direction"]);
+test("triage budget: the first visit is free, the third return from Direction forces Needs information", () => {
+  const first = walk(at({}), ["triage", "direction"]);
+  assert.equal(first.triage, 0, "Screening → Triage is not counted (#213)");
+  const s = walk(first, ["triage", "direction", "triage", "direction"]);
   assert.equal(s.triage, TRIAGE_LIMIT);
   const r = move(s, "triage");
   assert.match(r.error ?? "", /triage budget is used \(2\/2\)/);
@@ -265,10 +268,10 @@ test("a legacy waiting state without `from` accepts any step as the return, once
   assertRefused(move(s, "waiting-proof"), STEP_IDS);
 });
 
-test("placement at a counted step is its first visit / first round: no free extra one", () => {
+test("placement at Triage is its uncounted first visit (#213); placement at Fix is its first round", () => {
   const t = ok(start("84", "triage"));
-  assert.equal(t.triage, 1);
-  const r = move(walk(t, ["direction", "triage", "direction"]), "triage");
+  assert.equal(t.triage, 0, "a first visit placed at Triage is not counted");
+  const r = move(walk(t, ["direction", "triage", "direction", "triage", "direction"]), "triage");
   assert.match(r.error ?? "", /triage budget is used \(2\/2\)/);
   assert.equal(ok(r).at, "needs-information");
   const f = ok(start("84", "fix"));
@@ -306,8 +309,17 @@ test("legacy counters: over the limit clamps, negative or not a number reads 0",
 });
 
 test("counters never decrease along a full run", () => {
-  const path = ["direction", "triage", "direction", "contract", "design", "plan", "build"];
-  const tail = ["review", "fix", "commit", "publish", "waiting-proof", "proof", "proof-failed"];
+  const path = ["triage", "direction", "triage", "direction", "contract", "design", "plan"];
+  const tail = [
+    "build",
+    "review",
+    "fix",
+    "commit",
+    "publish",
+    "waiting-proof",
+    "proof",
+    "proof-failed",
+  ];
   let s = ok(start("84"));
   let last = { triage: 0, fix: 0 };
   for (const to of [...path, ...tail, "fix", "commit", "publish", "waiting-proof", "proof"]) {

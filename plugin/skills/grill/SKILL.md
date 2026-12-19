@@ -24,6 +24,15 @@ than the extra round-trips — the user asked for rigor, or the slice is high-st
    message outside the UI). When the slice is an issue, the call names it (`issue: <N>`). A refusal means the issue is not at an owner stop: write in your report what you did instead. Batched questions bewilder, and an early answer
    contaminates the later ones you already asked.
 
+## Facts first
+
+On an issue of the flow, the branch map is first a list of the questions you expect (Q1, Q2, ...)
+with the facts each rests on. The `junior-analyst` checks them into the Triage record's `factCheck`
+field (at most 2 rounds); read it with `issuekit show <N> --piece triage`. Fix or drop a question
+that rests on a wrong or not found fact. The first question carries the facts with where each was
+read. A later fact that changes an earlier question: say it plainly ("I said X; the code says Y"),
+ask again only what it changed. The goal is an overall picture, not a deep one.
+
 ## Facts vs decisions
 
 A **fact** the repo, library, or environment can answer — look it up; asking is a

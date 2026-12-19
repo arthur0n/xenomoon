@@ -77,9 +77,9 @@ test("under the sync hold a new flow starts only at Screening; a start past it i
 
 test("under the sync hold an open flow does not move past Screening; without it the same move goes", () => {
   const list = heldAt("screening");
-  const held = setFlow(list, { issue: 84, to: "direction" }, T(1), { syncHold: HOLD });
+  const held = setFlow(list, { issue: 84, to: "triage" }, T(1), { syncHold: HOLD });
   assert.equal(held.list, list);
   assert.match(held.error ?? "", /sync hold/);
   // Pair: no hold (null, as the caller passes when the file is absent).
-  assert.equal(step(list, "direction", { syncHold: null }).at, "direction");
+  assert.equal(step(list, "triage", { syncHold: null }).at, "triage");
 });

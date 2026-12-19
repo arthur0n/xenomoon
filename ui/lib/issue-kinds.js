@@ -52,6 +52,12 @@ import { BODY_KINDS } from "./issue-kinds.body.js";
  */
 
 const YES_NO = ["yes", "no"];
+/** One fact a Direction question rests on (#213): the questions, the fact, its verdict, where read. */
+const FACT_FORM = "`Q<n>[,Q<n>]: <fact> — holds|wrong|not found — <where read>`";
+const FACT = {
+  re: /^Q\d+(,Q\d+)*: \S.* — (holds|wrong|not found) — \S.*$/,
+  text: FACT_FORM,
+};
 const NEEDS_INFO = "needs information";
 const WAITING_OWNER = "waiting for the owner";
 
@@ -91,7 +97,7 @@ export const KINDS = Object.freeze({
   }),
   triage: kind({
     mode: "replace",
-    whole: { lines: 20, chars: 4000 },
+    whole: { lines: 28, chars: 5600 },
     heading: (f) => `## 🔍 Triage — ${clean(f.summary)}`,
     fields: [
       field("summary", "Summary", true, 1, 120, { heading: true }),
@@ -108,6 +114,11 @@ export const KINDS = Object.freeze({
       field("productQuestions", "Product questions", false, 3, 600, { list: true }),
       field("record", "RECORD", false, 1, 200),
       field("needsFromReporter", "Needs from reporter", false, 2, 300),
+      field("factCheck", "Fact check", false, 8, 1600, {
+        list: true,
+        form: FACT,
+        fix: `keep the 8 facts the first questions rest on, each as ${FACT_FORM}`,
+      }),
       EVIDENCE,
     ],
   }),

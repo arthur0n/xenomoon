@@ -23,8 +23,8 @@ Checklists are under `plugin/docs/flow/`.
 | step      | `subagent_type`                                           | checklist      | method skill                         |
 | --------- | --------------------------------------------------------- | -------------- | ------------------------------------ |
 | Screening | `junior-analyst`                                          | `screening.md` | `triage-method`                      |
-| Direction | `product-owner` (foreground)                              | `direction.md` | `grill`                              |
 | Triage    | `junior-analyst`                                          | `triage.md`    | `triage-method`                      |
+| Direction | `product-owner` (foreground)                              | `direction.md` | `grill`                              |
 | Contract  | you                                                       | `contract.md`  | —                                    |
 | Design    | `senior-analyst` (foreground)                             | `design.md`    | `solution-method`                    |
 | Plan      | `senior-analyst`                                          | `plan.md`      | `solution-method`                    |
@@ -37,6 +37,9 @@ Checklists are under `plugin/docs/flow/`.
 
 You dispatch the Design step's `senior-analyst` in the foreground: it writes the design, gets the
 owner's approval (Stop 1) and ends. Then you run the attack on the design (below), show Stop 2 and move the issue on.
+Triage runs on every issue before Direction. Before the first question the `product-owner` lists its
+numbered questions and the facts each rests on; you dispatch the `junior-analyst` to check them
+into the Triage record's `factCheck` field and let the two talk, at most 2 rounds.
 In Publish you call `mcp__ui__publish`; only when it answers with review findings (P0/P1) do you dispatch a
 foreground `senior-analyst` to judge them. In a terminal session (no hub) the `senior-analyst` with `push-method` pushes.
 

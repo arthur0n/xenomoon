@@ -112,7 +112,7 @@
  * @property {string} at - the step or waiting state the issue is in, or "done"
  * @property {string} [from] - waiting-owner / needs-information / waiting-issue only: where it was entered from
  * @property {string} [waitsFor] - waiting-issue only: the canonical issue it waits for; it goes back to `from` in the write in which that issue reaches waiting-proof or done (ui/server/features/tasks/flow-task.js releaseWaiting); dropped by a move
- * @property {number} triage - visits to Triage (limit 2)
+ * @property {number} triage - counted returns Direction → Triage (limit 2); the first visit from Screening is not counted (#213), so 0 does not mean "never triaged"
  * @property {number} fix - code review fix rounds (#217): Review → Fix and Fix → Fix (limit 3)
  * @property {number} [prFix] - PR review fix rounds (#217): Publish → Fix with its review kept (limit 3 plus `fixGranted`); absent on a flow from before #217, which is split at its next move (`fixOld`)
  * @property {"code" | "pr" | "free"} [fixBy] - how Fix was entered (#217): by the code review count, the PR review count, or free (Commit, Ready not published, Proof failed, Publish without a kept review); set on a new entry into Fix, kept on a return from a wait

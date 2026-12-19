@@ -24,8 +24,9 @@ beforeEach(() => {
 const openFlows = (list) => list.filter((x) => x.kind === "flow" && x.status !== "done");
 /** First line of a tool result. @param {unknown} r */
 const head = (r) => textOf(r).split("\n")[0] ?? "";
-/** The path from Screening to Proof (no counted move). */
+/** The path from Screening to Proof (no counted move; Screening → Triage is free, #213). */
 const TO_PROOF = /** @type {const} */ ([
+  "triage",
   "direction",
   "contract",
   "design",
@@ -58,7 +59,7 @@ test("flow: the first call starts at Screening; a move updates the same task; tw
   let out = await t.handler(args({ op: "flow", issue: 84, _by: "main" }), {});
   assert.equal(
     head(out),
-    "#84 is at Screening (triage 0/2, fix 0/3, PR fix 0/3). May stop: no. Next: direction → Direction, stop. " +
+    "#84 is at Screening (triage 0/2, fix 0/3, PR fix 0/3). May stop: no. Next: triage → Triage, no stop. " +
       "Way out: needs-information → Needs information, stop; waiting-owner → Waiting for the owner, stop; " +
       "waiting-issue → Waiting issue, stop. " +
       "Doc: plugin/docs/flow/screening.md.",
@@ -76,6 +77,7 @@ test("flow: the first call starts at Screening; a move updates the same task; tw
     v: FLOW_VERSION,
   });
   assert.equal(first?.title, "#84 · Screening · triage 0/2 · fix 0/3");
+  await t.handler(args({ op: "flow", issue: "84", to: "triage", _by: "main" }), {});
   out = await t.handler(
     args({ op: "flow", issue: "84", to: "direction", note: "n", _by: "main" }),
     {},
@@ -136,7 +138,7 @@ test("flow: a move the flow does not have is refused with the machine's error, t
   const out = await t.handler(args({ op: "flow", issue: 84, to: "build", _by: "main" }), {});
   assert.equal(
     head(out),
-    'move to "build" refused: #84 is at Screening. Allowed: direction, needs-information, waiting-owner, waiting-issue.',
+    'move to "build" refused: #84 is at Screening. Allowed: triage, needs-information, waiting-owner, waiting-issue.',
   );
   assert.equal(JSON.stringify(store.readTasks()), before);
   const noTo = await t.handler(args({ op: "flow", issue: 84, _by: "main" }), {});
@@ -147,6 +149,7 @@ test("flow: a move the flow does not have is refused with the machine's error, t
 test("flow: a budget refusal saves the forced waiting state and reports the error first", async () => {
   const { t, lastTasks } = makeTool();
   const out = await walk(t, 84, [
+    "triage",
     "direction",
     "triage",
     "direction",
@@ -180,20 +183,20 @@ test("flow: to done closes only from proof; then it is pruned", async () => {
   assert.match(head(first), /^start refused: "done" is not a step/);
   assert.equal(lastTasks().length, 0);
   // From Contract on, only Proof closes (before it, a closed GitHub issue may: tasks-store.early.test.js, #215).
-  await walk(t, 84, ["direction", "contract"]);
+  await walk(t, 84, ["triage", "direction", "contract"]);
   const early = await t.handler(args({ op: "flow", issue: 84, to: "done", _by: "main" }), {});
   assert.match(head(early), /^move to "done" refused: #84 is at Contract/);
   assert.equal(openFlows(store.readTasks()).length, 1);
   await walk(t, 9, []);
-  await walk(t, 84, TO_PROOF.slice(2, 3));
+  await walk(t, 84, TO_PROOF.slice(3, 4));
   // A v2 flow leaves Design only with an approved, attacked Design.
   const at = "2026-11-28T10:00:00Z";
   store.writeFlowRecord(84, (f) => approve(f, DESIGN, { slices: { 1: "approve" } }, at));
   store.writeFlowRecord(84, (f) => saveAttack(f, [], at));
-  await walk(t, 84, TO_PROOF.slice(3, 5));
+  await walk(t, 84, TO_PROOF.slice(4, 6));
   // A v2 flow leaves Build only with every slice finished.
   await t.handler(args({ op: "flow", issue: 84, slice: 1, _by: "main" }), {});
-  await walk(t, 84, TO_PROOF.slice(5, 8));
+  await walk(t, 84, TO_PROOF.slice(6, 9));
   // Leaving Publish reads GitHub and git (#131); this folder has no way of working, so it is refused.
   const pub = await t.handler(
     args({ op: "flow", issue: 84, to: "waiting-proof", _by: "main" }),
@@ -298,10 +301,10 @@ test("flow: add cannot forge a flow task (kind is not taken from an add spec)", 
 test('flow: the issue number is canonical — 8 and "08" are one task, 8 and 84 are two', async () => {
   const { t, lastTasks } = makeTool();
   await t.handler(args({ op: "flow", issue: 8, _by: "main" }), {});
-  await t.handler(args({ op: "flow", issue: "08", to: "direction", _by: "main" }), {});
+  await t.handler(args({ op: "flow", issue: "08", to: "triage", _by: "main" }), {});
   assert.deepEqual(
     openFlows(lastTasks()).map((x) => x.title),
-    ["#8 · Direction · triage 0/2 · fix 0/3"],
+    ["#8 · Triage · triage 0/2 · fix 0/3"],
   );
   await t.handler(args({ op: "flow", issue: 84, _by: "main" }), {});
   assert.equal(openFlows(lastTasks()).length, 2);

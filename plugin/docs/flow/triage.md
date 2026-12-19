@@ -1,6 +1,6 @@
 # Triage
 
-Agent: `junior-analyst`, read-only. Job: read the code and bring the facts. Runs only when Direction asks for it.
+Agent: `junior-analyst`, read-only. Job: read the code and bring the facts. Runs on every issue after Screening, before Direction, and again when Direction sends it back.
 It asks the owner nothing. A question for him is an output, not a message.
 
 ## Do
@@ -26,4 +26,4 @@ It asks the owner nothing. A question for him is an output, not a message.
 
 ## Next
 
-Back to Direction. No stop.
+Direction. No stop.

@@ -37,6 +37,7 @@ const entry = (type, payload) => ({ type, resolve: () => {}, msg: { type, id: 1,
 test("payload has exactly the documented keys", () => {
   const keys = Object.keys(statusPayload([], NOW, ENV)).sort();
   assert.deepEqual(keys, [
+    "alerts",
     "at",
     "domain",
     "lastLine",

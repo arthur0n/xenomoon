@@ -4,6 +4,7 @@
 // arguments (they live in task-rules.js).
 import { agentColor, agentInitial, agentLabel, agentRole } from "../../core/agents.js";
 import { isSetupPreset, optionLabel } from "../../../../lib/question-preset.js";
+import { isAsyncTodo } from "../../../../lib/async-todo.js";
 
 /** @typedef {import("../../../../lib/types.js").Task} Task */
 /** @typedef {Readonly<Record<string, string>>} StatusTable */
@@ -109,7 +110,8 @@ export const tickStamps = (prevStatus, status) =>
 /** @typedef {{ className: string, title: string, sigil: string | null, label: string, color: string | null }} OwnerStamp */
 
 /** The owner stamp: flow → plain "Flow"; agent → sigil + role tinted by its color when the creator
- * is known, else a generic "A"/"Agent"; user → "Objective" or "You".
+ * is known, else a generic "A"/"Agent"; user → "Objective", "ASYNC TODO" (an owner to-do, #216)
+ * or "You" (a question).
  * @param {Task} t @returns {OwnerStamp} */
 export function ownerStamp(t) {
   if (t.kind === "flow")
@@ -138,7 +140,7 @@ export function ownerStamp(t) {
       color: agentColor(agent),
     };
   }
-  const label = t.kind === "objective" ? "Objective" : "You";
+  const label = t.kind === "objective" ? "Objective" : isAsyncTodo(t) ? "ASYNC TODO" : "You";
   return { className: "owner-chip owner-user", title: "", sigil: null, label, color: null };
 }
 

@@ -208,7 +208,8 @@ test("store: an agent answer on the open wait card is refused, board unchanged; 
 test("store: an agent answer on another question task is still recorded (the wait card guard is narrow)", () => {
   seed({});
   flow(W);
-  const add = store.applyTaskOp({ op: "add", title: "Which colour?", owner: "user" }, NOW);
+  // #216: an owner to-do ending in "?" is refused; the row is made a question just below.
+  const add = store.applyTaskOp({ op: "add", title: "Pick a colour", owner: "user" }, NOW);
   const q = /** @type {Task} */ (add.list.at(-1));
   writeFileSync(
     tasksFile,

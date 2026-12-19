@@ -1,4 +1,5 @@
-// One laptop notification each time a hub row starts to wait on a new question (macOS only).
+// One laptop notification each time a hub row starts to wait on a new question (macOS only), and
+// one per new board question or ASYNC TODO in the status `alerts` (#216), remembered apart.
 // The listener remembers per row the key it last notified; a status that is not waiting clears it,
 // a null or no-stream entry clears nothing. The texts reach osascript only through the environment.
 // One command runs at a time, is ended at RUN_LIMIT_MS, and stop() leaves no child and no timer.
@@ -6,6 +7,7 @@ import { execFile } from "node:child_process";
 
 /** @typedef {import("./watcher.js").WatchEntry} WatchEntry */
 /** @typedef {import("../../core/http/status.js").StatusPayload} StatusPayload */
+/** @typedef {import("../../core/http/status.js").StatusAlert} StatusAlert */
 /** @typedef {{ status: number | null, stdout: string, stderr: string }} NotifyRunResult */
 /** @typedef {(file: string, args: string[], opts: { env: NodeJS.ProcessEnv, signal: AbortSignal }) => Promise<NotifyRunResult>} NotifyRun */
 /** @typedef {{ title: string, body: string }} NotificationText */
@@ -46,11 +48,36 @@ export const defaultRun = makeDefaultRun(execFile);
  * BODY_LIMIT code points (with "…"), an empty body says the project waits.
  * @param {Pick<StatusPayload, "name" | "lastLine">} status @returns {NotificationText} */
 export function notificationText(status) {
-  const raw = typeof status.lastLine === "string" ? status.lastLine : "";
+  return { title: `${status.name} needs you`, body: bodyOf(status.lastLine) };
+}
+
+/** The body rule of every notification. @param {unknown} text @returns {string} */
+function bodyOf(text) {
+  const raw = typeof text === "string" ? text : "";
   const flat = raw.replace(/\s*[\r\n]+\s*/g, " ").trim();
   const points = Array.from(flat);
   const cut = points.length > BODY_LIMIT ? `${points.slice(0, BODY_LIMIT).join("")}…` : flat;
-  return { title: `${status.name} needs you`, body: cut === "" ? EMPTY_BODY : cut };
+  return cut === "" ? EMPTY_BODY : cut;
+}
+
+/** Title and body for one board alert (#216): a question asks, a to-do is an ASYNC TODO.
+ * @param {string} name @param {StatusAlert} alert @returns {NotificationText} */
+const alertText = (name, alert) => ({
+  title: alert.kind === "todo" ? `${name}: ASYNC TODO` : `${name} asks you`,
+  body: bodyOf(alert.text),
+});
+
+/** The alerts of a status not yet sent for row `id`, and the row's memory set to the keys the
+ * status holds now (a key that left and comes back alerts again). An older project server sends
+ * no `alerts`: read as empty. Kept apart from the waiting-row memory.
+ * @param {Map<string, Set<string>>} sent @param {string} id @param {StatusPayload} status
+ * @returns {StatusAlert[]} */
+function newAlerts(sent, id, status) {
+  const alerts = Array.isArray(status.alerts) ? status.alerts : [];
+  const keyOf = (/** @type {StatusAlert} */ a) => JSON.stringify([status.path, a.key]);
+  const before = sent.get(id) ?? new Set();
+  sent.set(id, new Set(alerts.map(keyOf)));
+  return alerts.filter((a) => !before.has(keyOf(a)));
 }
 
 /** What identifies the question a waiting status shows: its project folder (a row can be pointed
@@ -173,6 +200,8 @@ export function makeNotifier({
 } = {}) {
   /** @type {Map<string, string[]>} row id -> keys notified while the row stays waiting */
   const notified = new Map();
+  /** @type {Map<string, Set<string>>} row id -> board alert keys already sent (#216) */
+  const sentAlerts = new Map();
   let failureLogged = false;
   let stopped = false;
 
@@ -198,6 +227,17 @@ export function makeNotifier({
 
   const queue = makeQueue({ send: show, failed, setTimer, clearTimer });
 
+  /** The waiting-row alert (forms, permission cards, a row's question), unchanged by #216.
+   * @param {string} id @param {StatusPayload} status @returns {Promise<void>} */
+  function waitingRow(id, status) {
+    if (status.state !== "waiting") {
+      notified.delete(id);
+      return Promise.resolve();
+    }
+    if (!rememberKey(notified, id, questionKey(status))) return Promise.resolve();
+    return queue.push(notificationText(status));
+  }
+
   return {
     /** The watcher listener. Resolves when the notification it started (if any) is done, dropped
      * or stopped. @param {string} id @param {WatchEntry | null} entry @returns {Promise<void>} */
@@ -205,18 +245,17 @@ export function makeNotifier({
       if (stopped || !enabled || platform !== "darwin") return Promise.resolve();
       if (entry?.kind !== "stream") return Promise.resolve();
       const { status } = entry;
-      if (status.state !== "waiting") {
-        notified.delete(id);
-        return Promise.resolve();
-      }
-      if (!rememberKey(notified, id, questionKey(status))) return Promise.resolve();
-      return queue.push(notificationText(status));
+      const alerts = newAlerts(sentAlerts, id, status).map((a) =>
+        queue.push(alertText(status.name, a)),
+      );
+      return Promise.all([...alerts, waitingRow(id, status)]).then(() => {});
     },
     /** End the running command, drop the waiting ones, clear the timer and the rows' memory;
      * later calls do nothing. */
     stop() {
       stopped = true;
       notified.clear();
+      sentAlerts.clear();
       queue.stop();
     },
   };

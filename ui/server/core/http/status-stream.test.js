@@ -507,3 +507,14 @@ for (const patch of [{ paused: true }, { running: 2 }, { openKey: "k2" }]) {
     assert.equal(res.writes.length, before + 1);
   });
 }
+
+// #216: a new board question or ASYNC TODO is a new alert key, so it sends an event.
+test("stream: a new alert key alone sends an event", (t) => {
+  const { f, res } = openWithList(t);
+  f.set(/** @type {never} */ ({ alerts: [{ key: "q:t1", kind: "question", text: "Q?" }] }));
+  f.notify();
+  const before = res.writes.length;
+  f.set(/** @type {never} */ ({ alerts: [{ key: "q:t1", kind: "question", text: "Q?" }, { key: "todo:t2", kind: "todo", text: "Do" }] })); // prettier-ignore
+  f.notify();
+  assert.equal(res.writes.length, before + 1);
+});

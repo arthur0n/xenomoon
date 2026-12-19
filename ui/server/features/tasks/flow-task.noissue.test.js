@@ -36,6 +36,13 @@ test("two open flow issues: a question with no issue is refused and must name it
   );
 });
 
+test("#216: two open flow issues, no issue named: the main session passes (a debrief, a new request); a sub-agent is refused", () => {
+  const list = [flow("t1", "84", "design"), flow("t2", "85", "build")];
+  assert.deepEqual(questionGate(list, undefined, { main: true }), { ok: true });
+  assert.equal(questionGate(list, undefined, { main: false }).ok, false);
+  assert.equal(questionGate(list, undefined).ok, false);
+});
+
 test("no open flow issue (none, or only closed ones): a question with no issue passes", () => {
   assert.deepEqual(questionGate([], undefined), { ok: true });
   const closed = [flow("t1", "84", "build", { status: "done" })];

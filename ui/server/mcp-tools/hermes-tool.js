@@ -28,7 +28,6 @@ import { z } from "zod";
 import { parseJSON } from "../../lib/json.js";
 import { getHermesConfig } from "../core/config.js";
 import { trackExternalRun } from "../core/external-runs.js";
-import { applyOp } from "../features/tasks/tasks-store.js";
 import { getPersona, PERSONA_IDS } from "../../lib/hermes-personas.js";
 import {
   detectWebBackend,
@@ -279,7 +278,7 @@ async function streamProgress(base, key, runId, onText, signal) {
 }
 
 /** Run ids already reported to the session (delivered or failed). Guards against a duplicate
- * watcher re-delivering the same run as a second findings turn / board task (idempotent delivery,
+ * watcher re-delivering the same run as a second findings turn (idempotent delivery,
  * one record per run). @type {Set<string>} */
 const settledRuns = new Set();
 
@@ -370,8 +369,9 @@ async function watchRun(base, key, runId, persona, send, push, task, { pollMs, l
       }
       if (!settleRun(runId)) return; // already reported by another watcher — don't double-deliver
       relay(send, persona.id, "done", "Hermes delivered its findings.", runId);
-      // Instant middle-panel banner (same moment as the board task below): the Hive's next
-      // turn can take seconds to start streaming — without this the delivery looks like nothing.
+      // Instant middle-panel banner: the Hive's next turn can take seconds to start streaming —
+      // without this the delivery looks like nothing. No owner task (#216: an owner task is an
+      // ASYNC TODO, a real to-do): the delivery turn carries the saved file and the fact-check rule.
       send({
         type: "status",
         text: `⇠ Hermes findings received (run ${runId}) — the Hive is reading them…`,
@@ -380,23 +380,6 @@ async function watchRun(base, key, runId, persona, send, push, task, { pollMs, l
         push(delivery.turn);
       } catch {
         /* session gone — nothing to deliver to */
-      }
-      // Deterministically surface the delivery as a durable, user-owned lead on the task board the
-      // moment it lands — independent of the Hive's turn scheduling (same pattern as mcp__ui__ask /
-      // asset requests). The note points at the research file the fact-checker checks.
-      try {
-        const tasks = applyOp(
-          {
-            op: "add",
-            owner: "user",
-            title: `Hermes · ${persona.name} findings ready (run ${runId})`,
-            note: `Unverified answer saved to ${delivery.file}. The xenomoon:fact-checker checks it before anything from it is used.`,
-          },
-          new Date().toISOString(),
-        );
-        send({ type: "tasks", tasks });
-      } catch {
-        /* board write failed — non-fatal; the feed + delivery turn still carry it */
       }
       return;
     }

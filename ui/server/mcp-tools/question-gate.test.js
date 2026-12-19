@@ -84,6 +84,21 @@ test("no effective issue (none named, none open): the comments gate is not calle
   assert.deepEqual(issues, []);
 });
 
+test("#216: two open issues, no issue named: the main session's question passes; a sub-agent's is refused and logged", async () => {
+  const board = () => [flow("84", "design"), flow("85", "build")];
+  const { gate, issues } = fakeGate({ ok: false, message: "no" });
+  const main = ask({ agent: "main" });
+  assert.equal(await refuseQuestion(main.q, { readTasks: board, commentsGate: gate }), undefined);
+  assert.deepEqual(main.logged, []);
+  assert.deepEqual(issues, []);
+  for (const agent of ["background", "xenomoon:qa"]) {
+    const sub = ask({ agent });
+    const r = await refuseQuestion(sub.q, { readTasks: board, commentsGate: gate });
+    assert.match(textOf(r), /names no issue and 2 issues are open/, agent);
+    assert.equal(/** @type {{ agent?: string }} */ (sub.logged[0]?.[1])?.agent, agent);
+  }
+});
+
 test("a named issue at an owner stop with every comment judged: allowed", async () => {
   const { q, logged } = ask({ issue: "165" });
   const { gate, issues } = fakeGate({ ok: true });

@@ -48,3 +48,22 @@ test("sessionList entries lose lastLine, activity and waiting for any Origin; ke
 test("without an Origin the sessionList is returned whole", () => {
   assert.deepEqual(redactFor({}, WITH_LIST), WITH_LIST);
 });
+
+// #216: an alert's text is the owner's question or to-do; a cross-origin reader gets its key only.
+const WITH_ALERTS = {
+  state: "idle",
+  alerts: [
+    { key: "q:t1", kind: "question", text: "TEXT-Q" },
+    { key: "todo:t2", kind: "todo", text: "TEXT-TODO" },
+  ],
+};
+
+test("alerts keep only their key for any Origin; without one they are returned whole", () => {
+  for (const origin of ["http://evil.example", ""]) {
+    assert.deepEqual(redactFor({ origin }, WITH_ALERTS), {
+      state: "idle",
+      alerts: [{ key: "q:t1" }, { key: "todo:t2" }],
+    });
+  }
+  assert.deepEqual(redactFor({}, WITH_ALERTS), WITH_ALERTS);
+});

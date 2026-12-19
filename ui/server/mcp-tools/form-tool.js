@@ -59,7 +59,8 @@ export function makeFormTool(waitFor, callers, log) {
         .union([z.number(), z.string()])
         .optional()
         .describe(
-          "The issue this question is about; a question about an issue's work must name it.",
+          "The issue this question is about; a question about an issue's work must name it. " +
+            "With two or more issues open, only the main session asks without one.",
         ),
     },
     async ({ issue, ...input }, extra) => {

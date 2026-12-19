@@ -24,12 +24,23 @@ function entryWithoutConversation(entry) {
 function redacted(payload) {
   const rest = withoutConversation(payload);
   if (!rest || typeof rest !== "object") return rest;
-  const list = /** @type {Record<string, unknown>} */ (rest).sessionList;
-  return Array.isArray(list) ? { ...rest, sessionList: list.map(entryWithoutConversation) } : rest;
+  const { sessionList: list, alerts } = /** @type {Record<string, unknown>} */ (rest);
+  return {
+    ...rest,
+    ...(Array.isArray(list) ? { sessionList: list.map(entryWithoutConversation) } : {}),
+    ...(Array.isArray(alerts) ? { alerts: alerts.map(alertKeyOnly) } : {}),
+  };
+}
+
+/** An alert (#216) keeps its key only: its text is the owner's question or to-do.
+ * @param {unknown} alert @returns {unknown} */
+function alertKeyOnly(alert) {
+  return { key: /** @type {{ key?: unknown } | null} */ (alert)?.key };
 }
 
 /** Any request carrying an Origin (allowed or not) gets the payload, and each `sessionList` entry
- * (#156), minus `lastLine`, `activity` and `waiting` (file names, command text, card text): the
+ * (#156), minus `lastLine`, `activity` and `waiting` (file names, command text, card text), and
+ * each `alerts` entry (#216) with its key only: the
  * trusted hub origin becomes config in #63; until then
  * no cross-origin page reads conversation text.
  * "Carrying" is the header's presence, not its truthiness: node gives `Origin:` with no value as

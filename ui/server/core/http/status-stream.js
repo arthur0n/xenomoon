@@ -1,6 +1,6 @@
 // The live status stream (#92): the `/api/status` snapshot as Server-Sent Events, so the hub hears
 // a change instead of polling. One event at connect, then one per real change (`state`, `sessions`,
-// `lastLine`, `activity`, `since`, `waitingKey`, `paused`, `running`, `openKey` or a `sessionList` entry; the `at` timestamp alone is not a change). The payload source and the change
+// `lastLine`, `activity`, `since`, `waitingKey`, `paused`, `running`, `openKey`, a `sessionList` entry or the `alerts` keys; the `at` timestamp alone is not a change). The payload source and the change
 // subscription come in as deps, so a test drives it with no config or env; `changeKey` overrides it.
 // A change made by time alone (working → stuck, #130) has no event: a timer re-reads the status
 // every RECHECK_MS while a stream is open and sends only what differs from the last event sent.
@@ -34,7 +34,11 @@ function projectChangeKey(view) {
   ).map((e) => [e.key, e.id, e.state, e.lastLine, e.activity, e.waiting]);
   // The pause and the running count (#168) and the row Open target (#192): a change of one alone is an event.
   const own = [v.state, v.sessions, v.lastLine, v.activity, v.since, v.waitingKey, list];
-  return JSON.stringify([...own, v.paused, v.running, v.openKey]);
+  // The alert keys (#216): a new board question or ASYNC TODO alone is an event.
+  const alerts = /** @type {{ key?: unknown }[]} */ (Array.isArray(v.alerts) ? v.alerts : []).map(
+    (a) => a.key,
+  );
+  return JSON.stringify([...own, v.paused, v.running, v.openKey, alerts]);
 }
 
 /** `changeKey` builds the comparable string from a connection's view; it decides "changed".

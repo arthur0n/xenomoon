@@ -16,9 +16,9 @@
 # ONLY sub-agents and leave the orchestrator on its normal canUseTool path (where it
 # still gets stamped `_by: "main"`). Exact sibling of allow-game-edits.sh.
 #
-# When the hook grants (sub-agent path), canUseTool is skipped so the tool handler sees
-# `_by: undefined`; the handlers default it to "background" (the label the bridge +
-# surfaceDenial already use). See ask-tool.js / task-tool.js.
+# When the hook grants (sub-agent path), canUseTool is skipped, so the hook itself stamps
+# `_by: "background"` (the label the bridge + surfaceDenial already use) over any `_by` the
+# sub-agent sent. See ask-tool.js / task-tool.js.
 #
 # Scope (deliberately narrow):
 #   * Sub-agents ONLY — gated on `agent_id` (present only inside an AgentTool worker,
@@ -53,5 +53,7 @@ if [ "$op" = "pause" ] || [ "$op" = "continue" ]; then
   exit 0
 fi
 
-jq -cn '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"allow",permissionDecisionReason:"xenomoon: sub-agent async UI-control tool (background-safe grant)"}}'
+# The grant stamps `_by: "background"` over whatever the sub-agent sent (#216): a sub-agent that
+# sends `_by: "main"` is not the main session (a no-issue question passes only for "main").
+printf '%s' "$payload" | jq -c '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"allow",permissionDecisionReason:"xenomoon: sub-agent async UI-control tool (background-safe grant)",updatedInput:((.tool_input // {}) + {_by:"background"})}}'
 exit 0

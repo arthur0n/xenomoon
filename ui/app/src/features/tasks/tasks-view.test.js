@@ -139,11 +139,12 @@ void test("row: an agent-owned task with no agent gets the generic stamp", () =>
   assert.deepEqual(v.classes, ["status-pending", "owner-agent"]);
 });
 
-void test("row: the user's objective reads 'Objective', a user task 'You'", () => {
+void test("row: the objective reads 'Objective', a question 'You', an owner to-do 'ASYNC TODO'", () => {
   const o = view({ kind: "objective" });
   assert.equal(o.owner.label, "Objective");
   assert.ok(o.classes.includes("kind-objective"));
-  assert.equal(view({}).owner.label, "You");
+  assert.equal(view({ kind: "question" }).owner.label, "You");
+  assert.equal(view({}).owner.label, "ASYNC TODO");
 });
 
 void test("row: a flow row reads 'Flow' with no sigil, colour or identified class", () => {

@@ -35,7 +35,10 @@ const OPS = /** @type {const} */ ([
 
 const TASK_SPEC = z.object({
   title: z.string().describe("Short, discrete task title"),
-  owner: z.enum(["agent", "user"]).optional().describe('Who must do it (default "agent")'),
+  owner: z
+    .enum(["agent", "user"])
+    .optional()
+    .describe('Who must do it (default "agent"); "user" = an ASYNC TODO, a real to-do only'),
   note: z.string().optional().describe("Optional one-line detail"),
 });
 
@@ -63,7 +66,9 @@ function runOp(input, now, key) {
 const DESCRIPTION =
   "Manage your persistent task list — the to-do board shown in the UI's right rail and " +
   "stored at .xenomoon/tasks.json. Use it to track your own multi-step work " +
-  '(owner "agent") and to hand explicit to-dos to the user (owner "user"). It does ' +
+  '(owner "agent") and to hand the owner an ASYNC TODO (owner "user"): a real to-do only, ' +
+  "never a question or a reminder (a title ending in ? is refused; a question goes through the " +
+  "ask tool). Each raises an alert for the owner and never blocks the agents. It does " +
   "NOT pause the session. Keep tasks small and discrete. Every result lists the tasks " +
   "still OPEN, so you can always see what's unfinished. Before you hand off or end " +
   'your run, call op "complete_open" once to close all your own open tasks. ' +
@@ -112,7 +117,10 @@ export function makeTaskTool(send, key) {
           "add: the task title (or use `tasks` for a batch); objective: the ask, verbatim; " +
             "not for flow (refused)",
         ),
-      owner: z.enum(["agent", "user"]).optional().describe('add/update: owner (default "agent")'),
+      owner: z
+        .enum(["agent", "user"])
+        .optional()
+        .describe('add/update: owner (default "agent"); "user" = an ASYNC TODO, a real to-do only'),
       note: z.string().optional().describe("add/update: optional one-line detail"),
       tasks: z.array(TASK_SPEC).optional().describe("add: several tasks at once"),
       // update / remove

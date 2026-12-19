@@ -75,7 +75,16 @@ void test("the main session pauses and continues; a sub-agent's other ops are no
   assert.equal(sub.behavior, "allow");
 });
 
-/** @typedef {{ hookEventName: string, permissionDecision: string, permissionDecisionReason: string }} HookOut */
+void test("#216: _by is the caller's label: an untracked sub-agent is never stamped main", async () => {
+  /** @param {object} d */
+  const by = (d) => /** @type {{ updatedInput?: Record<string, unknown> }} */ (d).updatedInput?._by;
+  assert.equal(by(await decide("add", { toolUseID: "po-lost", agentID: "a-1" })), "unknown");
+  assert.equal(by(await decide("add", {})), "main");
+  assert.equal(by(await decide("add", { agent: "xenomoon:qa", toolUseID: "po-fg-call" })), "xenomoon:qa"); // prettier-ignore
+});
+
+/** @typedef {{ hookEventName: string, permissionDecision: string, permissionDecisionReason: string,
+ *   updatedInput?: Record<string, unknown> }} HookOut */
 /** The grant hook's stdout for one payload, parsed ("" → null). @param {Record<string, unknown>} p
  * @returns {HookOut | null} */
 const hook = (p) => {
@@ -99,4 +108,14 @@ void test("the sub-agent grant hook refuses pause and continue with the same tex
   const ask = hook({ tool_name: "mcp__ui__ask", agent_id: "a1", tool_input: { op: "pause" } });
   assert.equal(ask?.permissionDecision, "allow");
   assert.equal(hook({ tool_name: "mcp__ui__tasks", tool_input: { op: "pause" } }), null);
+});
+
+// The question that agent then asks is refused: question-gate.test.js (#216, agent "background").
+void test("#216: a sub-agent that sends _by main gets _by background from the grant hook", () => {
+  const input = { question: "Debrief?", _by: "main" };
+  const out = hook({ tool_name: "mcp__ui__ask", agent_id: "a1", tool_input: input });
+  assert.equal(out?.permissionDecision, "allow");
+  assert.deepEqual(out?.updatedInput, { question: "Debrief?", _by: "background" });
+  const bare = hook({ tool_name: "mcp__ui__tasks", agent_id: "a1", tool_input: { op: "add" } });
+  assert.deepEqual(bare?.updatedInput, { op: "add", _by: "background" });
 });

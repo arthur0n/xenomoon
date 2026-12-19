@@ -37,7 +37,8 @@ const MOVED = "question refused: the board changed during the check; ask again."
 export async function refuseQuestion(q, deps = {}) {
   const tasks = deps.readTasks ?? readTasks;
   const projectDir = deps.projectDir ?? PROJECT_DIR;
-  const opts = { preset: q.preset, buildOutside: readBuildOutside(projectDir) };
+  // `main`: the caller's label, stamped by canUseTool; the sub-agent grant hook sets "background".
+  const opts = { preset: q.preset, buildOutside: readBuildOutside(projectDir), main: q.agent === "main" }; // prettier-ignore
   const list = tasks();
   const effective = questionIssue(list, q.issue, opts);
   const first = questionGate(list, q.issue, opts);

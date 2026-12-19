@@ -215,13 +215,15 @@ export function questionIssue(list, issue, opts = {}) {
 }
 
 /** questionGate for a question that names no issue (#112 decision 1): a setup preset passes; with
- * exactly one open flow issue it is judged as that issue; with two or more it must name its issue;
- * with none it passes.
- * @param {Task[]} list @param {string | undefined} preset
+ * exactly one open flow issue it is judged as that issue; with two or more the main session's
+ * question passes (a debrief, a new request: #216) and a sub-agent's must name its issue; with none
+ * it passes.
+ * @param {Task[]} list @param {{ preset?: string, main?: boolean }} opts
  * @returns {{ ok: true } | { ok: false, message: string, at?: string }} */
-function noIssueGate(list, preset) {
+function noIssueGate(list, { preset, main }) {
   if (isSetupPreset(preset)) return { ok: true };
   const open = openFlowIssues(list);
+  if (open.length > 1 && main) return { ok: true };
   if (open.length > 1)
     return {
       ok: false,
@@ -242,12 +244,13 @@ function noIssueGate(list, preset) {
  * May a question go to the owner about `issue` now? Only at an OWNER_STOPS state. No open flow
  * task, or a flow task that cannot be read → it passes. No issue → noIssueGate.
  * @param {Task[]} list @param {string | number | null | undefined} issue
- * @param {{ preset?: string, buildOutside?: boolean }} [opts] `preset`, the preset of a preset ask
- *   (a setup preset passes); `buildOutside`, the project is built outside the hub: at Build the
- *   refusal says the issue waits for its commit on main (#191)
+ * @param {{ preset?: string, buildOutside?: boolean, main?: boolean }} [opts] `preset`, the preset
+ *   of a preset ask (a setup preset passes); `buildOutside`, the project is built outside the hub:
+ *   at Build the refusal says the issue waits for its commit on main (#191); `main`, the main
+ *   session asks (a no-issue question passes with two or more issues open, #216)
  * @returns {{ ok: true } | { ok: false, message: string, at?: string }} */
 export function questionGate(list, issue, opts = {}) {
-  if (issue == null || String(issue).trim() === "") return noIssueGate(list, opts.preset);
+  if (issue == null || String(issue).trim() === "") return noIssueGate(list, opts);
   const key = canonicalIssue(issue);
   if (!key)
     return {

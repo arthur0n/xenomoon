@@ -8,6 +8,7 @@ import { hubName } from "./project-state.js";
 import { features } from "../feature-port.js";
 import { externalRunCount } from "../external-runs.js";
 import { askedCard, openPushes } from "../session-hold.js";
+import { isAsyncTodo } from "../../../lib/async-todo.js";
 // The name rule lives in project-state.js (one copy for /api/state and /api/status).
 export { statusName } from "./project-state.js";
 
@@ -33,7 +34,11 @@ export { statusName } from "./project-state.js";
  * `paused` (the owner's pause is on) and `running` (runningCount) are always set (#168); optional
  * for a reader of an older server, which has neither. `openKey` (#192, rowPick) is the key of the
  * session `lastLine` comes from, where row Open goes; null with no live session, absent from an older server.
- * @typedef {StatusEnv & { state: StatusState, sessions: number, lastLine: string, openKey?: string | null, activity?: string, at: string, since?: string, waitingKey?: string, sessionList?: SessionEntry[], paused?: boolean, running?: number }} StatusPayload */
+ * `alerts` (#216, alertsOf) is always set by statusPayload; absent from an older server, read as empty.
+ * @typedef {StatusEnv & { state: StatusState, sessions: number, lastLine: string, openKey?: string | null, activity?: string, at: string, since?: string, waitingKey?: string, sessionList?: SessionEntry[], paused?: boolean, running?: number, alerts?: StatusAlert[] }} StatusPayload */
+/** One thing on the board the owner gets a laptop alert for (#216): `key` is `q:<task id>` for an
+ * open unanswered question, `todo:<task id>` for an open ASYNC TODO; `text` is the task's title.
+ * @typedef {{ key: string, kind: "question" | "todo", text: string }} StatusAlert */
 /** What the status reads beside the sessions: the pause, the live external runs and the board's
  * tasks (a session's own board question, #192; none when absent).
  * @typedef {{ paused: boolean, externalRuns: number, tasks?: Task[] }} StatusLive */
@@ -187,6 +192,20 @@ function sessionEntry(s, now, tasks) {
   };
 }
 
+/** One alert per open unanswered board question and per open ASYNC TODO, in board order (#216).
+ * @param {Task[]} tasks @returns {StatusAlert[]} */
+export function alertsOf(tasks) {
+  return tasks.flatMap((t) => {
+    /** @type {StatusAlert[]} */
+    const none = [];
+    if (t.status === "done") return none;
+    if (t.kind === "question" && !t.answer)
+      return [{ key: `q:${t.id}`, kind: "question", text: t.title }];
+    if (isAsyncTodo(t)) return [{ key: `todo:${t.id}`, kind: "todo", text: t.title }];
+    return none;
+  });
+}
+
 /** Pure status snapshot. `waiting` (any pending card of any type, an open flow task blocked at
  * Publish: `blocked`, its issues, read off the board by the caller, or an idle session's text
  * wait) beats `stuck` (a busy session
@@ -235,6 +254,7 @@ export function statusPayload(
     sessionList: sessions.map((s) => sessionEntry(s, now, tasks)),
     paused: live.paused,
     running: runningCount(sessions, live.externalRuns),
+    alerts: alertsOf(tasks),
   };
 }
 

@@ -48,6 +48,7 @@ import { readSyncHold } from "../../../lib/repo-sync.js";
 import { readPause } from "./pause.js";
 import { pauseHoldRefusal } from "./flow-task.holds.js";
 import { assertIdentityCurrent } from "../../core/gh-token.js";
+import { isAsyncTodo } from "../../../lib/async-todo.js";
 
 // A land records what it wrote on the flow through this file's one flow writer (#76).
 useFlowWriter(writeFlowRecord);
@@ -187,11 +188,28 @@ function presetGuard(list, op, origin) {
   return `op "${op.op}" refused: ${op.id} is a preset question ("${target.preset}"); it and its answer are the owner's, changed only from the board. For a new answer, ask again with the ask tool, kind "${target.preset}".`;
 }
 
-/** Why a board op is refused (flowGuard, presetGuard, waitCardGuard), or undefined.
+/** Why an add is refused for a new ASYNC TODO (#216: a real to-do of the owner, never a question)
+ * whose title ends in "?", or undefined. Each spec is read as makeTask would file it.
+ * @param {Task[]} list @param {Parameters<typeof applyTaskOp>[0]} op @returns {string | undefined} */
+function todoGuard(list, op) {
+  if (op.op !== "add") return undefined;
+  const specs = Array.isArray(op.tasks) ? op.tasks : [op];
+  const asked = specs.find((s) => {
+    const t = makeTask(list, s, "");
+    return isAsyncTodo(t) && t.title.trim().endsWith("?");
+  });
+  if (!asked) return undefined;
+  return `op "add" refused: "${asked.title}" is a question, and an owner task is an ASYNC TODO, a real to-do only. A question goes through the ask tool; a to-do is written as an action ("Upload the logo").`;
+}
+
+/** Why a board op is refused (flowGuard, presetGuard, waitCardGuard, todoGuard), or undefined.
  * @param {Task[]} list @param {Parameters<typeof applyTaskOp>[0]} op @param {OpOrigin} origin
  * @returns {string | undefined} */
 const boardGuard = (list, op, origin) =>
-  flowGuard(list, op, origin) ?? presetGuard(list, op, origin) ?? waitCardGuard(list, op, origin);
+  flowGuard(list, op, origin) ??
+  presetGuard(list, op, origin) ??
+  waitCardGuard(list, op, origin) ??
+  todoGuard(list, op);
 
 /**
  * Op "next": where `issue` is in the flow, whether the orchestrator may stop there and the

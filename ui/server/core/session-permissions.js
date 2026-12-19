@@ -469,8 +469,9 @@ export function makeCanUseTool({
     // tool_use id), and the flow's own actions.
     const allowed = plainAllow(toolName, caller, input, log);
     if (allowed) return handOff(toolName, call, allowed);
-    // UI-control tools (tasks/ask/promote/asset/autonomous): auto-allow, never pause.
-    const uiAllow = uiControlAllow(toolName, input, agent);
+    // UI-control tools (tasks/ask/promote/asset/autonomous): auto-allow, never pause. `_by` is the
+    // caller's label, so a sub-agent the tracker never saw is not stamped "main" (#216).
+    const uiAllow = uiControlAllow(toolName, input, caller.label);
     if (uiAllow) return uiAllow;
     if (session.autonomousActive) {
       // hive self-drives — auto-allow all tools

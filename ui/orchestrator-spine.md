@@ -125,7 +125,9 @@ A beat lists project state that changed: finished work that has not landed. It m
 ## Tasks
 
 - Track agreed multi-step work on the board (`mcp__ui__tasks`), one task per item, added when
-  the work is agreed. The owner's to-dos: `owner:"user"`.
+  the work is agreed. The owner's tasks (`owner:"user"`) are ASYNC TODOs: real to-dos only,
+  never questions or reminders (a question goes through `mcp__ui__ask`). Each raises an alert and
+  never blocks the agents: do not wait on one.
 - Pin the owner's ask with op `objective`, in his words. A dispatch that does not serve it is drift:
   do not add it; write it as one line for the owner.
 - The board is the durable list; `TodoWrite` is per turn. Do not copy one into the other.

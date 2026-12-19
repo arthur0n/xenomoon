@@ -250,7 +250,7 @@ async function startCompletedRun(runId, task, output) {
   return { out, sent, pushed, turn };
 }
 
-test("hermes: fire-and-forget success — start pill now; findings turn + user board task one poll later", async () => {
+test("hermes: fire-and-forget success — start pill now; findings turn one poll later, no owner task", async () => {
   const { out, sent, turn } = await startCompletedRun(
     "r-ok",
     "long dig",
@@ -275,14 +275,10 @@ test("hermes: fire-and-forget success — start pill now; findings turn + user b
   );
   assert.doesNotMatch(text, /FOURTH LINE|xenomoon:researcher/);
   assert.ok(sent.some((m) => m.type === "hermes" && m.phase === "done"));
-  // the delivery also lands as a durable, user-owned lead on the task board
-  const tasksMsg = /** @type {{ tasks?: { title: string, owner: string }[] } | undefined} */ (
-    sent.filter((m) => m.type === "tasks").at(-1)
-  );
-  const lead = tasksMsg?.tasks?.[0];
-  assert.ok(lead, "expected a board task broadcast after delivery");
-  assert.ok(lead.title.includes("findings ready (run r-ok)"));
-  assert.equal(lead.owner, "user");
+  assert.ok(sent.some((m) => m.type === "status" && /findings received/.test(String(m.text))));
+  // #216: an owner task is an ASYNC TODO (a real to-do); a delivery files none. The turn above
+  // carries the saved file and the fact-checker rule.
+  assert.ok(!sent.some((m) => m.type === "tasks"), "a delivery files no board task");
 });
 
 /** Await a watcher's report and check it is a failure: exactly one fallback turn and one failure

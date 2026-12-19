@@ -49,8 +49,10 @@ you need for `update`/`remove`.
   starts with where the issue is and its allowed next moves. Op `next` (read-only, one line, the
   same values) gives that line without a move: call it before you end a turn. A first call may name a later step
   (`to: "review"`) to place an issue already in progress. Only `to: "done"` from proof closes it.
-- `owner`: `"agent"` (default), or `"user"` only for things the human must supply (an asset, a
-  decision) — `user` tasks surface in the task / Get Assets modal. `note` is free-text scratchpad.
+- `owner`: `"agent"` (default), or `"user"` for an ASYNC TODO: a real to-do the owner must do (an
+  asset to supply), never a question or a reminder. A title ending in `?` is refused: a question goes
+  through the ask tool. Each ASYNC TODO raises an alert for the owner and never blocks the agents.
+  `note` is free-text scratchpad.
 
 ## Self-gate (after the VERIFY pass) — mandatory
 

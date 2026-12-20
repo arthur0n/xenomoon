@@ -48,6 +48,7 @@ import { handleConnection, startSession } from "../core/session.js";
 import { prepareGame } from "../cli/materialize.js";
 import { addProjectCommand } from "../cli/project-entry.js";
 import { computeUsage } from "../core/http/usage.js";
+import { makeOrchestratorModelRoutes } from "../core/http/orchestrator-model.js";
 import {
   getWorkspaceSkills,
   BUILTIN_SKILLS,
@@ -268,10 +269,14 @@ function skillsConfig() {
   };
 }
 
+// The Settings window's Orchestrator section (#210): the model used from the next start.
+const orchestratorModel = makeOrchestratorModelRoutes({ projectDir: PROJECT_DIR });
+
 /** Simple GET endpoints: url → data producer. Keeps the main handler under the
  * complexity cap by replacing N if-branches with a single lookup.
  * @type {Record<string, () => unknown>} */
 const GET_ROUTES = {
+  "/api/orchestrator-model": orchestratorModel.get,
   "/api/state": projectState,
   "/api/sessions": recentSessions,
   "/api/tasks": readTasks,
@@ -291,6 +296,7 @@ const POST_ROUTES = {
   "/api/skills": handleSkillsPost,
   "/api/setup/skills": handleSkillSetupPost,
   "/api/agent-skills": handleAgentSkillsPost,
+  "/api/orchestrator-model": orchestratorModel.post,
   // The hub's go idle (#168): the owner's pause, for this project only (409 for another).
   "/api/pause": makePausePost({
     projectDir: PROJECT_DIR,

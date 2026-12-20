@@ -14,12 +14,13 @@ const CONFIG = path.join(path.dirname(fileURLToPath(import.meta.url)), "config.j
 
 /** Import config.js in a child with `projectDir` as argv, run `body`, return its JSON output.
  * @param {string} projectDir @param {string} body an expression using `c` (the module)
+ * @param {string[]} [flags] more server arguments after the project dir
  * @returns {unknown} */
-function inChild(projectDir, body) {
+function inChild(projectDir, body, flags = []) {
   const script = `const c = await import(process.argv[1]); console.log(JSON.stringify(${body}));`;
   const out = execFileSync(
     process.execPath,
-    ["--input-type=module", "-e", script, CONFIG, projectDir],
+    ["--input-type=module", "-e", script, CONFIG, projectDir, ...flags],
     { env: { ...process.env, XENOMOON_DOMAIN: "webapp", GAME_DIR: "" }, encoding: "utf8" },
   );
   return /** @type {unknown} */ (JSON.parse(out));
@@ -57,6 +58,17 @@ test("markOnboarded writes onboarded:true into the project file, keeping other k
       policy: { push: "allow" },
       onboarded: true,
     });
+  });
+});
+
+test("MODEL is the saved orchestratorModel; --model= wins; none or unknown is opus (#210)", () => {
+  withProject((dir) => {
+    assert.equal(inChild(dir, "c.MODEL"), "opus");
+    writeSettings(dir, { orchestratorModel: "sonnet" });
+    assert.equal(inChild(dir, "c.MODEL"), "sonnet");
+    assert.equal(inChild(dir, "c.MODEL", ["--model=haiku"]), "haiku");
+    writeSettings(dir, { orchestratorModel: "gpt" });
+    assert.equal(inChild(dir, "c.MODEL"), "opus");
   });
 });
 

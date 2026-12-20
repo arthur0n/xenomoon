@@ -223,6 +223,20 @@ export function readBuildOutside(projectDir) {
   return readRaw(projectDir).build === "outside";
 }
 
+/** The orchestrator models the owner picks from in Settings (#210), the first the default. Each is
+ * an alias that means the newest model of its kind. @type {readonly string[]} */
+export const ORCHESTRATOR_MODELS = Object.freeze(["opus", "sonnet", "haiku"]);
+
+/**
+ * The project's orchestrator model (#210): `orchestratorModel` when it is one of
+ * ORCHESTRATOR_MODELS; "opus" when the file or the key is missing, or the value is any other.
+ * @param {string} projectDir @returns {string}
+ */
+export function readOrchestratorModel(projectDir) {
+  const v = readRaw(projectDir).orchestratorModel;
+  return typeof v === "string" && ORCHESTRATOR_MODELS.includes(v) ? v : "opus";
+}
+
 /** @typedef {{ user: string, commitEmail: string, issuesRepo: string | null, noAgentPush: boolean }} GithubSettings */
 
 // A GitHub login as the signup form states it: letters, digits and single hyphens, no leading

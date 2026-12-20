@@ -1,13 +1,14 @@
-// Pure rules of the Settings window's section list (SettingsModal.jsx): the three sections in order,
+// Pure rules of the Settings window's section list (SettingsModal.jsx): the four sections in order,
 // and which one a key press on the list moves to.
 
-/** @typedef {"agents" | "skills" | "tokens"} SectionKey */
+/** @typedef {"agents" | "skills" | "tokens" | "orchestrator"} SectionKey */
 
 /** The sections in list order; the window opens on the first. @type {readonly { key: SectionKey, label: string }[]} */
 export const SECTIONS = Object.freeze([
   { key: "agents", label: "External agents" },
   { key: "skills", label: "Skills" },
   { key: "tokens", label: "Tokens" },
+  { key: "orchestrator", label: "Orchestrator" },
 ]);
 
 /** The section the window opens on. @type {SectionKey} */

@@ -39,7 +39,12 @@ function seen(ids) {
 /** The top bar's own controls next to the windows. */
 const TOP_BAR = ["proj-name", "autonomous-btn", "pulse-btn", "settings-btn"];
 /** The Settings window's section list. */
-const NAV = ["settings-tab-agents", "settings-tab-skills", "settings-tab-tokens"];
+const NAV = [
+  "settings-tab-agents",
+  "settings-tab-skills",
+  "settings-tab-tokens",
+  "settings-tab-orchestrator",
+];
 
 const SKILLS = { builtins: ["lint"], workspace: [], overrides: {} };
 const AGENT_SKILLS = { agents: [], allSkills: [] };
@@ -54,7 +59,12 @@ const USAGE = {
   topSessions: [],
 };
 /** @type {Record<string, unknown>} */
-const ROUTES = { "/api/skills": SKILLS, "/api/agent-skills": AGENT_SKILLS, "/api/usage": USAGE };
+const ROUTES = {
+  "/api/skills": SKILLS,
+  "/api/agent-skills": AGENT_SKILLS,
+  "/api/usage": USAGE,
+  "/api/orchestrator-model": { model: "opus", choices: ["opus", "sonnet", "haiku"] },
+};
 /** Good answers for every Settings section (no agents). @param {string} url */
 const route = (url) => ROUTES[url] ?? [];
 
@@ -110,26 +120,29 @@ void test("the section list moves by click and by ArrowDown / ArrowUp / Home / E
   page(EXAMPLE);
   open("settings");
   await settle();
-  showSection("tokens");
-  assert.deepEqual(sections().chosen, ["settings-tab-tokens"]);
-  press("#settings-tab-tokens", "ArrowDown"); // wraps to the first
+  showSection("orchestrator");
+  assert.deepEqual(sections().chosen, ["settings-tab-orchestrator"]);
+  press("#settings-tab-orchestrator", "ArrowDown"); // wraps to the first
   assert.deepEqual(sections().chosen, ["settings-tab-agents"]);
   assert.equal(document.activeElement?.id, "settings-tab-agents", "focus follows");
   press("#settings-tab-agents", "ArrowDown");
   assert.deepEqual(sections().chosen, ["settings-tab-skills"]);
   press("#settings-tab-skills", "ArrowUp");
   assert.deepEqual(sections().chosen, ["settings-tab-agents"]);
+  press("#settings-tab-agents", "ArrowUp"); // wraps to the last
+  assert.deepEqual(sections().chosen, ["settings-tab-orchestrator"]);
+  press("#settings-tab-orchestrator", "Home");
   press("#settings-tab-agents", "End");
-  assert.deepEqual(sections().chosen, ["settings-tab-tokens"]);
-  press("#settings-tab-tokens", "Home");
+  assert.deepEqual(sections().chosen, ["settings-tab-orchestrator"]);
+  press("#settings-tab-orchestrator", "Home");
   await settle();
   assert.deepEqual(sections(), {
     chosen: ["settings-tab-agents"],
-    built: ["settings-panel-agents", "settings-panel-skills", "settings-panel-tokens"],
+    built: ["settings-panel-agents", "settings-panel-skills", "settings-panel-orchestrator"],
     showing: ["settings-panel-agents"],
   });
   const tabIndexes = NAV.map((id) => document.getElementById(id)?.getAttribute("tabindex"));
-  assert.deepEqual(tabIndexes, ["0", "-1", "-1"], "only the chosen tab is in the Tab order");
+  assert.deepEqual(tabIndexes, ["0", "-1", "-1", "-1"], "only the chosen tab is in the Tab order");
 });
 
 void test("Skills and Tokens load nothing until their section is first shown", async (t) => {

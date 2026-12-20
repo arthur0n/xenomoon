@@ -11,6 +11,7 @@ import { shq } from "../../lib/shell.js";
 import { projectLogDir } from "../../lib/project-paths.js";
 import {
   readActionPolicy,
+  readOrchestratorModel,
   readProjectSettings,
   writeProjectSettings,
 } from "../../lib/project-settings.js";
@@ -507,8 +508,11 @@ export const AUTO_ALLOW_TOOLS = ["Read", "Glob", "Grep", "Bash", "WebSearch", "W
 // "opus" alias auto-resolves to the newest Opus at session start (the CLI resolves
 // it; the SDK init message then reports the exact resolved id, which the UI shows
 // as the "Sess" line — that label is the harness's own report, not this constant
-// echoed back). Override per launch with --model=<id|alias>.
-export const MODEL = args.find((a) => a.startsWith("--model="))?.split("=")[1] ?? "opus";
+// echoed back). The owner picks the alias in Settings (`orchestratorModel` in the project's
+// settings file, #210: opus, sonnet or haiku, opus by default); a start by hand with
+// --model=<id|alias> wins over it. Read once here, at start: a running session keeps its model.
+export const MODEL =
+  args.find((a) => a.startsWith("--model="))?.split("=")[1] ?? readOrchestratorModel(PROJECT_DIR);
 // Reasoning effort for the orchestrator turn. The main loop routes and dispatches
 // rather than reasoning hard, so default to a modest level; each sub-agent's own
 // `effort:` frontmatter overrides this while that agent is active. Current Opus

@@ -1,16 +1,18 @@
 // The Settings window (#settings-modal), opened by the top bar's settings button: a vertical section
 // list on the left (a tablist: click, or ArrowUp/ArrowDown/Home/End) and the chosen section on the
 // right. Sections: "External agents" (features/agents-portal/AgentsSection.jsx), "Skills"
-// (./SkillsSection.jsx, which also renders the setup wizard window above this one) and "Tokens"
-// (features/project/TokensPane.jsx). It opens on External agents. A section mounts the first time it
-// shows, so Skills and Tokens load nothing until chosen; it then stays mounted (hidden) while another
-// section shows, so a draft survives a switch. Each section sits in its own guard: a crash shows in
-// that section only. Rules: ./settings-sections.js.
+// (./SkillsSection.jsx, which also renders the setup wizard window above this one), "Tokens"
+// (features/project/TokensPane.jsx) and "Orchestrator" (./OrchestratorSection.jsx, the model used
+// from the next start). It opens on External agents. A section mounts the first time it
+// shows, so Skills, Tokens and Orchestrator load nothing until chosen; it then stays mounted (hidden)
+// while another section shows, so a draft survives a switch. Each section sits in its own guard: a
+// crash shows in that section only. Rules: ./settings-sections.js.
 import { useRef, useState } from "react";
 import { Modal } from "../../components/Modal.jsx";
 import { PartGuard } from "../../components/PartGuard.jsx";
 import AgentsSection from "../agents-portal/AgentsSection.jsx";
 import TokensPane from "../project/TokensPane.jsx";
+import OrchestratorSection from "./OrchestratorSection.jsx";
 import { FIRST_SECTION, SECTIONS, sectionAfterKey } from "./settings-sections.js";
 import SkillsSection from "./SkillsSection.jsx";
 
@@ -20,6 +22,7 @@ import SkillsSection from "./SkillsSection.jsx";
 function sectionBody(key) {
   if (key === "skills") return <SkillsSection />;
   if (key === "tokens") return <TokensPane />;
+  if (key === "orchestrator") return <OrchestratorSection />;
   return <AgentsSection />;
 }
 

@@ -67,6 +67,20 @@ test("one alert per new key, with its text, on a row that is not waiting", async
   assert.equal(calls[1]?.XM_TITLE, "alpha: ASYNC TODO");
 });
 
+test("an alert naming its issue: the title names project and issue, the body keeps the cut (#211)", async () => {
+  const { calls, on } = setup();
+  const long = `#207: ${"x".repeat(300)}`;
+  const issueQ = { ...Q, key: "q:t3", issue: 207, text: long };
+  await on("r1", stream({ alerts: [issueQ, { ...TODO, key: "todo:t4", issue: 208 }] }));
+  assert.deepEqual(
+    calls.map((e) => [e.XM_TITLE, e.XM_BODY]),
+    [
+      ["alpha: #207 waits for you", `${long.slice(0, 200)}…`],
+      ["alpha: #208 ASYNC TODO", "Renew the cert"],
+    ],
+  );
+});
+
 test("a key already sent gives no second alert, also when the row's state moves", async () => {
   const { calls, on } = setup();
   await on("r1", stream({ alerts: [Q] }));

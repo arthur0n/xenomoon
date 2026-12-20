@@ -5,6 +5,9 @@ import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { refuseQuestion } from "./question-gate.js";
 import { FORM_TOOL } from "../core/config.js";
+import { readTasks } from "../features/tasks/tasks-store.js";
+import { questionIssue } from "../features/tasks/flow-task.js";
+import { presetFields } from "../../lib/question-preset.js";
 
 const FIELD = z.object({
   id: z.string().describe("Result key for this field (snake_case)"),
@@ -89,7 +92,10 @@ export function makeFormTool(waitFor, callers, log) {
           required: false,
         });
       }
-      const reply = await waitFor("form", { input: { ...input, fields }, agent });
+      // The card carries the issue the gate judged it as: the named one, else the one open flow
+      // issue (#211), so the hub row and its notification name it.
+      const asked = presetFields({ issue: questionIssue(readTasks(), issue) });
+      const reply = await waitFor("form", { input: { ...input, fields, ...asked }, agent });
       return {
         content: [
           {

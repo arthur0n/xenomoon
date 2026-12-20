@@ -54,6 +54,9 @@ you need for `update`/`remove`.
 - `owner`: `"agent"` (default), or `"user"` for an ASYNC TODO: a real to-do the owner must do (an
   asset to supply), never a question or a reminder. A title ending in `?` is refused: a question goes
   through the ask tool. Each ASYNC TODO raises an alert for the owner and never blocks the agents.
+  An ASYNC TODO about an issue names it: `issue: <N>` on a single add, or on each item of `tasks`
+  (a top-level `issue` does not apply to the items). The card then reads "#N: <title>", so do not
+  write the number in the title.
   `note` is free-text scratchpad.
 
 ## Self-gate (after the VERIFY pass) — mandatory

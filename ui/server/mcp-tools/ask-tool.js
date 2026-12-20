@@ -12,6 +12,7 @@ import { addQuestion, normalizeQ, readTasks } from "../features/tasks/tasks-stor
 import { keptOwnWords } from "../features/tasks/tasks-store.setup.js";
 import { isWaitCard } from "../features/tasks/tasks-store.wait.js";
 import { refuseQuestion } from "./question-gate.js";
+import { questionIssue } from "../features/tasks/flow-task.js";
 import { PROJECT_DIR } from "../core/config.js";
 import { projectConfig } from "../cli/issuekit-lib.js";
 import { resolveGithubContext } from "../../lib/github-context.js";
@@ -30,6 +31,7 @@ import {
 } from "../../lib/ways-of-working.js";
 import { projectBranchFacts } from "../../lib/git-branches.js";
 import { isSetupPreset, presetFields } from "../../lib/question-preset.js";
+import { issueTitle } from "../../lib/issue-title.js";
 import { assertIdentityCurrent } from "../core/gh-token.js";
 
 /** @typedef {import("../../lib/types.js").QuestionPreset} QuestionPreset */
@@ -332,7 +334,8 @@ export function makeAskTool(send, log, key) {
         .optional()
         .describe(
           "The issue this question is about; a question about an issue's work must name it. " +
-            "With two or more issues open, only the main session asks without one.",
+            "With two or more issues open, only the main session asks without one. The card reads " +
+            '"#N: <question>" (the one open flow issue when none is named): do not write the number in the question.',
         ),
       // Internal: the creating agent, set by the server (canUseTool) — do not set it yourself.
       _by: z.string().optional().describe("internal — server-set; ignore"),
@@ -355,17 +358,15 @@ export function makeAskTool(send, log, key) {
         log,
       });
       if (refused) return refused;
-      const text =
-        input.question +
-        `\n→ recommend: ${input.recommendation}` +
-        (input.defaultAction ? ` (proceeding with: ${input.defaultAction})` : "");
+      const card = freeQuestionCard(input, readTasks());
       const list = addQuestion(
-        text,
+        card.title,
         input.options,
         input._by ?? "background",
         new Date().toISOString(),
-        undefined,
+        card.issue ? { issue: card.issue } : undefined,
         key,
+        card.note,
       );
       send({ type: "tasks", tasks: list });
       return FILED;
@@ -373,6 +374,22 @@ export function makeAskTool(send, log, key) {
     // The owner-facing question tools must always be loaded: tool search never defers this schema.
     { alwaysLoad: true },
   );
+}
+
+/** The board card of a free question, read after the gate (#211): its issue is the named one,
+ * else the one open flow issue (questionIssue, the gate's own rule); with it, the title is
+ * "#N: <question>" and the recommendation is the card's note; without, title and recommendation
+ * stay one text as before.
+ * @param {AskInput} input @param {Task[]} list
+ * @returns {{ title: string, note?: string, issue?: number }} */
+export function freeQuestionCard(input, list) {
+  const advice =
+    `→ recommend: ${input.recommendation ?? ""}` +
+    (input.defaultAction ? ` (proceeding with: ${input.defaultAction})` : "");
+  const question = input.question ?? "";
+  const { issue } = presetFields({ issue: questionIssue(list, input.issue) });
+  if (!issue) return { title: `${question}\n${advice}` };
+  return { title: issueTitle(issue, question), note: advice, issue };
 }
 
 const FILED = {

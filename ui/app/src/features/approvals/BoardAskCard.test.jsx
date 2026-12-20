@@ -22,7 +22,7 @@ const OPTIONS = [
 function task(wait) {
   return {
     id: wait ? "t2" : "t3",
-    title: "#84 is waiting for the owner (from Plan). Where does it go next?",
+    title: "#84 stopped at Plan. Choose where it goes next.",
     owner: "user",
     status: "pending",
     kind: "question",

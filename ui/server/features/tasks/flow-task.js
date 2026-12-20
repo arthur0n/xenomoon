@@ -20,7 +20,8 @@ import {
 } from "./flow-machine.js";
 import { designReady, slicesFinished } from "./design-record.js";
 import { dropsOf } from "./flow-machine.drops.js";
-import { clampOptions, isSetupPreset } from "../../../lib/question-preset.js";
+import { clampOptions, isSetupPreset, presetFields } from "../../../lib/question-preset.js";
+import { issueTitle } from "../../../lib/issue-title.js";
 import { flowHoldRefusal } from "./flow-task.holds.js";
 import { landRefusal } from "./flow-task.library.js";
 import { publishNote } from "./flow-task.publish.js";
@@ -59,11 +60,20 @@ function nextId(list) {
   return `t${max + 1}`;
 }
 
-/** @param {Task[]} list @param {{ title?: string, owner?: string, note?: string, status?: string, agent?: string, kind?: Task["kind"], options?: unknown[], answer?: string }} spec @param {string} now @returns {Task} */
+/** The issue of an ASYNC TODO (owner "user", no kind) when its spec names a valid one (#211);
+ * undefined for every other task, which keeps no issue from makeTask.
+ * @param {{ owner?: string, kind?: Task["kind"], issue?: unknown }} spec @returns {number | undefined} */
+const todoIssue = (spec) =>
+  spec.owner === "user" && !spec.kind ? presetFields({ issue: spec.issue }).issue : undefined;
+
+/** A task; an ASYNC TODO that names its issue is titled "#N: <title>" and keeps `issue` (#211).
+ * @param {Task[]} list @param {{ title?: string, owner?: string, note?: string, status?: string, agent?: string, kind?: Task["kind"], options?: unknown[], answer?: string, issue?: string | number }} spec @param {string} now @returns {Task} */
 export function makeTask(list, spec, now) {
+  const issue = todoIssue(spec);
+  const title = String(spec.title ?? "untitled");
   return {
     id: nextId(list),
-    title: String(spec.title ?? "untitled").slice(0, 200),
+    title: issueTitle(issue, title).slice(0, 200),
     owner: OWNERS.has(spec.owner ?? "") ? /** @type {Task["owner"]} */ (spec.owner) : "agent",
     status: STATUSES.has(spec.status ?? "")
       ? /** @type {Task["status"]} */ (spec.status)
@@ -78,6 +88,7 @@ export function makeTask(list, spec, now) {
     ...(spec.kind === "question" || spec.kind === "objective" ? { kind: spec.kind } : {}),
     ...(clampOptions(spec.options) ? { options: clampOptions(spec.options) } : {}),
     ...(spec.answer != null ? { answer: String(spec.answer).slice(0, 1000) } : {}),
+    ...(issue ? { issue } : {}),
     created: now,
   };
 }

@@ -155,7 +155,7 @@ const rulesOf = (list) => (issue) => {
 /**
  * Apply one mutation and persist. Returns the new list (caller broadcasts it).
  * Unknown ids are ignored so a stale UI click can't throw.
- * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, answer?: string, typed?: boolean, tasks?: Array<{ title?: string, owner?: string, note?: string }> }} op
+ * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, answer?: string, typed?: boolean, tasks?: Array<{ title?: string, owner?: string, note?: string, issue?: string | number }> }} op
  * @param {string} now ISO timestamp (the caller stamps it — keeps this testable)
  * @param {OpOrigin} [origin] default: not the owner
  * @returns {Task[]}
@@ -194,15 +194,19 @@ function presetGuard(list, op, origin) {
 }
 
 /** Why an add is refused for a new ASYNC TODO (#216: a real to-do of the owner, never a question)
- * whose title ends in "?", or undefined. Each spec is read as makeTask would file it.
+ * whose title ends in "?", or undefined. Each spec is read as makeTask would file it; the "?" is
+ * read on the title as given, before makeTask's "#N: " prefix and 200-character cut (#211).
  * @param {Task[]} list @param {Parameters<typeof applyTaskOp>[0]} op @returns {string | undefined} */
 function todoGuard(list, op) {
   if (op.op !== "add") return undefined;
   const specs = Array.isArray(op.tasks) ? op.tasks : [op];
-  const asked = specs.find((s) => {
-    const t = makeTask(list, s, "");
-    return isAsyncTodo(t) && t.title.trim().endsWith("?");
-  });
+  const asked = specs.find(
+    (s) =>
+      isAsyncTodo(makeTask(list, s, "")) &&
+      String(s.title ?? "")
+        .trim()
+        .endsWith("?"),
+  );
   if (!asked) return undefined;
   return `op "add" refused: "${asked.title}" is a question, and an owner task is an ASYNC TODO, a real to-do only. A question goes through the ask tool; a to-do is written as an action ("Upload the logo").`;
 }
@@ -258,7 +262,7 @@ function nextOp(list, issue, rules) {
  * waiting state IS written). `info` is op "flow"'s and op "next"'s status line. Every board mutation
  * path (tasks tool, browser task_update) goes through here, so the flow-task guard
  * lives here and nowhere else.
- * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, _session?: string, answer?: string, typed?: boolean, issue?: string | number, to?: string, waitsFor?: string | number, confirmed?: boolean, slice?: number, red?: boolean, package?: unknown, adopt?: unknown, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string }> }} op
+ * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, _session?: string, answer?: string, typed?: boolean, issue?: string | number, to?: string, waitsFor?: string | number, confirmed?: boolean, slice?: number, red?: boolean, package?: unknown, adopt?: unknown, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string, issue?: string | number }> }} op
  *   `_session` is the store's own (from `origin.session`): a value the caller put there is replaced
  * @param {string} now
  * @param {OpOrigin} [origin] default: not the owner, no session
@@ -682,10 +686,11 @@ export function findOpenQuestion(title) {
  * @param {string | undefined} agent @param {string} now
  * @param {{ preset?: QuestionPreset, repo?: string, issue?: number }} [preset]
  * @param {string} [askedBy] the key of the session whose tool asked (#156): its answer goes there
+ * @param {string} [note] the card's detail line (a free question's recommendation, #211)
  * @returns {Task[]} */
-export function addQuestion(question, options, agent, now, preset, askedBy) {
+export function addQuestion(question, options, agent, now, preset, askedBy, note) {
   const list = readTasks();
-  fileQuestion(list, { question, options, agent, now, preset, askedBy });
+  fileQuestion(list, { question, options, agent, now, preset, askedBy, note });
   writeTasks(list);
   return list;
 }

@@ -45,10 +45,13 @@ export function makeDefaultRun(exec) {
 export const defaultRun = makeDefaultRun(execFile);
 
 /** Title and body for a waiting status: line breaks become one space, the body is cut at
- * BODY_LIMIT code points (with "…"), an empty body says the project waits.
- * @param {Pick<StatusPayload, "name" | "lastLine">} status @returns {NotificationText} */
+ * BODY_LIMIT code points (with "…"), an empty body says the project waits. A card that names its
+ * issue (`waitingIssue`, #211) gives the title "<project>: #N waits for you".
+ * @param {Pick<StatusPayload, "name" | "lastLine" | "waitingIssue">} status @returns {NotificationText} */
 export function notificationText(status) {
-  return { title: `${status.name} needs you`, body: bodyOf(status.lastLine) };
+  const issue = status.waitingIssue;
+  const title = typeof issue === "number" && issue > 0 ? issueTitle(status.name, issue) : `${status.name} needs you`; // prettier-ignore
+  return { title, body: bodyOf(status.lastLine) };
 }
 
 /** The body rule of every notification. @param {unknown} text @returns {string} */
@@ -60,12 +63,20 @@ function bodyOf(text) {
   return cut === "" ? EMPTY_BODY : cut;
 }
 
-/** Title and body for one board alert (#216): a question asks, a to-do is an ASYNC TODO.
+/** The title of a notification about issue `issue` (#211): "<project>: #N <what>".
+ * @param {string} name @param {number} issue @param {string} [what] @returns {string} */
+export const issueTitle = (name, issue, what = "waits for you") => `${name}: #${issue} ${what}`;
+
+/** Title and body for one board alert (#216): a question asks, a to-do is an ASYNC TODO; one that
+ * names its issue says it in the title (#211). The body is the card's own sentence.
  * @param {string} name @param {StatusAlert} alert @returns {NotificationText} */
-const alertText = (name, alert) => ({
-  title: alert.kind === "todo" ? `${name}: ASYNC TODO` : `${name} asks you`,
-  body: bodyOf(alert.text),
-});
+function alertText(name, alert) {
+  const todo = alert.kind === "todo";
+  const plain = todo ? `${name}: ASYNC TODO` : `${name} asks you`;
+  const what = todo ? "ASYNC TODO" : undefined;
+  const title = alert.issue ? issueTitle(name, alert.issue, what) : plain;
+  return { title, body: bodyOf(alert.text) };
+}
 
 /** The alerts of a status not yet sent for row `id`, and the row's memory set to the keys the
  * status holds now (a key that left and comes back alerts again). An older project server sends

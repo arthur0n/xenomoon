@@ -40,7 +40,21 @@ const TASK_SPEC = z.object({
     .optional()
     .describe('Who must do it (default "agent"); "user" = an ASYNC TODO, a real to-do only'),
   note: z.string().optional().describe("Optional one-line detail"),
+  issue: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe(
+      'owner "user" only: the issue this ASYNC TODO is about; the card reads "#N: <title>"',
+    ),
 });
+
+/** The top-level `issue` of the tool: op "flow" / "next", and the issue of a single ASYNC TODO (#211). */
+const ISSUE = z
+  .union([z.number(), z.string()])
+  .optional()
+  .describe(
+    'flow/next: the issue number (84 or "84"); add with owner "user": the issue of the ASYNC TODO (not applied to `tasks` items, which name their own)',
+  );
 
 /** One op of the tool: "complete_open" closes the caller's tasks; "pause" / "continue" write or
  * remove the pause file (pause.js) and only read the board; every other op is applyTaskOp's.
@@ -136,10 +150,7 @@ export function makeTaskTool(send, key) {
           'objective: how the request\'s issues run, {shape:"parallel"|"serial", limit:3, issues:[84, 85]}; omitted keeps the stored tag',
         ),
       // flow
-      issue: z
-        .union([z.number(), z.string()])
-        .optional()
-        .describe('flow/next: the issue number (84 or "84")'),
+      issue: ISSUE,
       to: z
         .enum(FLOW_TO)
         .optional()

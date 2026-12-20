@@ -78,7 +78,7 @@ test("store: entering Waiting for the owner opens a question card for the issue 
   assert.equal(c.status, "pending");
   assert.equal(c.issue, 84);
   assert.equal(c.wait, true);
-  assert.match(c.title, /^#84 is waiting for the owner \(from Build\)/);
+  assert.equal(c.title, "#84 stopped at Build. Choose where it goes next.");
   assert.deepEqual(c.options, [
     { label: GO_ON, meaning: "keeps every approval" },
     { label: BACK, meaning: "cancels the approved Design, its Codex attack and its slices" },

@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-/** @typedef {{ input: { fields: { id: string }[] }, agent: string }} WaitPayload */
+/** @typedef {{ input: { fields: { id: string }[], issue?: number }, agent: string }} WaitPayload */
 
 const scratch = mkdtempSync(path.join(tmpdir(), "xeno-asktool-"));
 process.env.GAME_DIR = scratch;
@@ -192,7 +192,7 @@ test("refused form: error result, waitFor never called, queue entry consumed, on
   });
 });
 
-test("allowed form: waitFor called once without issue, feedback field added, reply returned", async () => {
+test("allowed form: waitFor called once with the gate's issue (#211), feedback field added, reply returned", async () => {
   await placeIssue(85, "design");
   for (const issue of [85, undefined]) {
     const queue = makeCallerQueue();
@@ -203,7 +203,7 @@ test("allowed form: waitFor called once without issue, feedback field added, rep
     const w = waits[0];
     assert.ok(w);
     assert.equal(w.kind, "form");
-    assert.equal("issue" in w.payload.input, false);
+    assert.equal(w.payload.input.issue, 85);
     assert.equal(w.payload.agent, "main");
     assert.equal(w.payload.input.fields.at(-1)?.id, "additional_feedback");
     assert.deepEqual(JSON.parse(textOf(r)), { colour: "blue" });

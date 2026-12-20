@@ -25,6 +25,13 @@ test("an owner to-do whose title ends in '?' is refused and points at the ask to
   assert.deepEqual(store.readTasks(), []);
 });
 
+test("a long owner to-do ending in '?' with an issue is refused before the '#N: ' prefix and cut (#211)", () => {
+  const title = `${"a".repeat(194)}?`;
+  const res = store.applyTaskOp({ op: "add", owner: "user", title, issue: 207 }, NOW);
+  assert.match(res.error ?? "", /ask tool/);
+  assert.deepEqual(store.readTasks(), []);
+});
+
 test("a normal owner to-do and an agent task ending in '?' are filed", () => {
   const res = store.applyTaskOp({ op: "add", owner: "user", title: "Upload the logo" }, NOW);
   assert.equal(res.error, undefined);

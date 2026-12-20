@@ -247,8 +247,9 @@ function cardShown(key, state) {
     const c = p0Card(key, review, p0);
     return { title: c.title, fields: { findings: c.findings, rejectedP0: p0Shown(review, p0) } };
   }
-  const from = state.from ? ` (from ${DISPLAY_NAMES[state.from] ?? state.from})` : "";
-  const title = review?.mainPr ? mainTitle(key, review) : `#${key} is waiting for the owner${from}. Where does it go next?`; // prettier-ignore
+  // One plain sentence, the same on the card and in the notification body (#211).
+  const from = state.from ? ` at ${DISPLAY_NAMES[state.from] ?? state.from}` : "";
+  const title = review?.mainPr ? mainTitle(key, review) : `#${key} stopped${from}. Choose where it goes next.`; // prettier-ignore
   if (!review) return { title, fields: {} };
   return { title, fields: { findings: reviewFindings(review), reviewed: reviewedOf(review) } };
 }

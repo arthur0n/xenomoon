@@ -30,11 +30,12 @@ export function openQuestionIn(list, title) {
 
 /** File an async question into `list` (changed in place), with addQuestion's dedup: a duplicate of
  * a still-open question refreshes its options and its asker (`askedBy`, when given: the latest
- * session that asked waits for the answer, #156) instead of stacking a second record.
+ * session that asked waits for the answer, #156) instead of stacking a second record. `note` is
+ * the card's detail line (a free question's recommendation, #211), kept on a new record only.
  * @param {Task[]} list
  * @param {{ question: string, options: TaskOption[] | undefined, agent: string | undefined, now: string,
- *   preset?: { preset?: QuestionPreset, repo?: string, issue?: number }, askedBy?: string }} q */
-export function fileQuestion(list, { question, options, agent, now, preset, askedBy }) {
+ *   preset?: { preset?: QuestionPreset, repo?: string, issue?: number }, askedBy?: string, note?: string }} q */
+export function fileQuestion(list, { question, options, agent, now, preset, askedBy, note }) {
   const fields = presetFields(preset);
   const asker = askedBy ? { askedBy } : {};
   const open = list.find(
@@ -55,7 +56,7 @@ export function fileQuestion(list, { question, options, agent, now, preset, aske
   list.push({
     ...makeTask(
       list,
-      { title: question, options, owner: "user", status: "pending", agent, kind: "question" },
+      { title: question, note, options, owner: "user", status: "pending", agent, kind: "question" },
       now,
     ),
     ...fields,

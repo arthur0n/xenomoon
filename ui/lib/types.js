@@ -321,7 +321,7 @@
  * @property {string} [ownWords] - preset question or wait card only: words the owner typed (task_update with `typed: true`, or text that is no option label), kept and never recorded as the answer; at most 1000 characters (ui/server/features/tasks/tasks-store.setup.js MAX_OWN_WORDS)
  * @property {QuestionPreset} [preset] - question only: a fixed owner question built from ui/lib/ways-of-working.js; separate from `kind`, which stays "question"
  * @property {string} [repo] - preset question only: the repo it is about, `owner/name`
- * @property {number} [issue] - preset question or wait card only: the issue it is about
+ * @property {number} [issue] - preset question, wait card, free question or ASYNC TODO only: the issue it is about (a free question's or ASYNC TODO's title then reads "#N: …", #211)
  * @property {string} [findings] - wait card of a Publish review only (#164): the counts line, then the review's complete text; never cut, never replaced by the owner's words (ui/server/features/tasks/tasks-store.wait.js withWaitCard)
  * @property {{ head: string, counts: ReviewRecord["counts"], mainPr?: number, repo?: string }} [reviewed] - beside `findings`: the head and counts the card shows, for a develop → main review its pull request (#189), and the review's repo (#198); "Merge as it is" (or "Do not merge") answers these and nothing else (tasks-store.wait.js acceptOf)
  * @property {P0Shown} [rejectedP0] - wait card of a rejected P0 only (#162): the review head and the finding id it shows; the owner's answer lands on that finding only, and a card whose head or finding no longer matches is closed as stale with nothing saved (tasks-store.wait.p0.js p0Answer)

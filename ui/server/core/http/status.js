@@ -9,6 +9,9 @@ import { features } from "../feature-port.js";
 import { externalRunCount } from "../external-runs.js";
 import { askedCard, openPushes } from "../session-hold.js";
 import { isAsyncTodo } from "../../../lib/async-todo.js";
+import { PASS_TOOL } from "../../../lib/permission-buttons.js";
+import { presetFields } from "../../../lib/question-preset.js";
+import { issueTitle } from "../../../lib/issue-title.js";
 // The name rule lives in project-state.js (one copy for /api/state and /api/status).
 export { statusName } from "./project-state.js";
 
@@ -35,10 +38,12 @@ export { statusName } from "./project-state.js";
  * for a reader of an older server, which has neither. `openKey` (#192, rowPick) is the key of the
  * session `lastLine` comes from, where row Open goes; null with no live session, absent from an older server.
  * `alerts` (#216, alertsOf) is always set by statusPayload; absent from an older server, read as empty.
- * @typedef {StatusEnv & { state: StatusState, sessions: number, lastLine: string, openKey?: string | null, activity?: string, at: string, since?: string, waitingKey?: string, sessionList?: SessionEntry[], paused?: boolean, running?: number, alerts?: StatusAlert[] }} StatusPayload */
+ * `waitingIssue` (#211, beside `waitingKey`) is the issue that card names (cardIssue), absent when it names none.
+ * @typedef {StatusEnv & { state: StatusState, sessions: number, lastLine: string, openKey?: string | null, activity?: string, at: string, since?: string, waitingKey?: string, waitingIssue?: number, sessionList?: SessionEntry[], paused?: boolean, running?: number, alerts?: StatusAlert[] }} StatusPayload */
 /** One thing on the board the owner gets a laptop alert for (#216): `key` is `q:<task id>` for an
- * open unanswered question, `todo:<task id>` for an open ASYNC TODO; `text` is the task's title.
- * @typedef {{ key: string, kind: "question" | "todo", text: string }} StatusAlert */
+ * open unanswered question, `todo:<task id>` for an open ASYNC TODO; `text` is the task's title;
+ * `issue` the issue the task names (#211), absent when it names none.
+ * @typedef {{ key: string, kind: "question" | "todo", text: string, issue?: number }} StatusAlert */
 /** What the status reads beside the sessions: the pause, the live external runs and the board's
  * tasks (a session's own board question, #192; none when absent).
  * @typedef {{ paused: boolean, externalRuns: number, tasks?: Task[] }} StatusLive */
@@ -54,11 +59,30 @@ const isStuck = (s, now) =>
 /** @param {unknown} v @returns {string} */
 const str = (v) => (typeof v === "string" ? v : "");
 
+/** What a Design screen that names its issue asks the owner to do (#211), by its `screen`. */
+const SCREEN_ASKS = /** @type {Record<string, string>} */ ({
+  design: "Approve or change the Design.",
+  findings: "Answer the findings on the Design.",
+});
+
+/** The issue a chat card names (#211): a form's (form-tool.js), a Design or findings screen's
+ * (design-tool.js) or the pass card's (pass-tool.js), all in `input.issue`; 0 for every other card,
+ * whose tool input may hold an `issue` of its own.
+ * @param {PendingEntry["msg"]} msg @returns {number} */
+export function cardIssue(msg) {
+  const m = /** @type {Record<string, unknown>} */ (msg);
+  const pass = m.type === "permission" && m.toolName === PASS_TOOL;
+  if (m.type !== "form" && m.type !== "design" && !pass) return 0;
+  const input = /** @type {{ issue?: unknown }} */ (m.input ?? {});
+  return presetFields({ issue: /** @type {number | undefined} */ (input.issue) }).issue ?? 0;
+}
+
 /** The human-readable text of a pending card's wire message (`{ type, id, ...payload }`, built in
  * connection.js makeWaitFor). Shapes: ask → `input.questions[].question` (session-permissions.js:42,
  * the SDK AskUserQuestion input); form → `input.title` (form-tool.js:46,69); permission →
  * `reason` when a gate gave one (ui-control.js:446), else `toolName` (session-permissions.js:93,
- * ui-control.js:84). Falls back to the message type.
+ * ui-control.js:84). Falls back to the message type. A card that names its issue (cardIssue)
+ * reads "#N: <what to do>": a Design screen's ask (SCREEN_ASKS), else that text (#211).
  * @param {PendingEntry["msg"]} msg @returns {string} */
 export function pendingText(msg) {
   const m = /** @type {Record<string, unknown>} */ (msg);
@@ -67,7 +91,9 @@ export function pendingText(msg) {
     Array.isArray(input.questions) ? input.questions : []
   );
   const question = str(/** @type {{ question?: unknown } | undefined} */ (questions[0])?.question);
-  return question || str(input.title) || str(m.reason) || str(m.toolName) || str(m.type);
+  const text = question || str(input.title) || str(m.reason) || str(m.toolName) || str(m.type);
+  const issue = cardIssue(msg);
+  return issue ? issueTitle(issue, SCREEN_ASKS[str(input.screen)] ?? text) : text;
 }
 
 /** A number per session object, given the first time the status sees it and kept for its life:
@@ -192,7 +218,20 @@ function sessionEntry(s, now, tasks) {
   };
 }
 
-/** One alert per open unanswered board question and per open ASYNC TODO, in board order (#216).
+/** The `issue` field of a status item: the task's issue when it names one (#211), else nothing.
+ * @param {{ issue?: unknown }} t @returns {{ issue?: number }} */
+export const issueField = (t) =>
+  typeof t.issue === "number" && t.issue > 0 ? { issue: t.issue } : {};
+
+/** The `waitingIssue` of the status: the issue the card `lastLine` shows names (#211), else nothing.
+ * @param {PendingEntry} card @returns {{ waitingIssue?: number }} */
+function waitingIssueOf(card) {
+  const issue = cardIssue(card.msg);
+  return issue ? { waitingIssue: issue } : {};
+}
+
+/** One alert per open unanswered board question and per open ASYNC TODO, in board order (#216),
+ * with the issue the task names (#211).
  * @param {Task[]} tasks @returns {StatusAlert[]} */
 export function alertsOf(tasks) {
   return tasks.flatMap((t) => {
@@ -200,8 +239,9 @@ export function alertsOf(tasks) {
     const none = [];
     if (t.status === "done") return none;
     if (t.kind === "question" && !t.answer)
-      return [{ key: `q:${t.id}`, kind: "question", text: t.title }];
-    if (isAsyncTodo(t)) return [{ key: `todo:${t.id}`, kind: "todo", text: t.title }];
+      return [{ key: `q:${t.id}`, kind: "question", text: t.title, ...issueField(t) }];
+    if (isAsyncTodo(t))
+      return [{ key: `todo:${t.id}`, kind: "todo", text: t.title, ...issueField(t) }];
     return none;
   });
 }
@@ -250,7 +290,7 @@ export function statusPayload(
     ...(activity ? { activity } : {}),
     at: new Date(now).toISOString(),
     ...(state === "stuck" ? { since: new Date(Math.min(...stuckAt)).toISOString() } : {}),
-    ...(asker && card ? { waitingKey: waitingKeyOf(asker, card) } : {}),
+    ...(asker && card ? { waitingKey: waitingKeyOf(asker, card), ...waitingIssueOf(card) } : {}),
     sessionList: sessions.map((s) => sessionEntry(s, now, tasks)),
     paused: live.paused,
     running: runningCount(sessions, live.externalRuns),

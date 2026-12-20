@@ -24,6 +24,7 @@ const COPIED = [
   "server/cli/profiles.js",
   "lib/port.js",
   "lib/install-config.js",
+  "lib/file-lock.js",
   "lib/json.js",
   "lib/shell.js",
   "lib/project-paths.js",

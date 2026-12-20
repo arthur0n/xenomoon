@@ -1,7 +1,7 @@
 // The one safe way to read and change an install's `<installDir>/.xenomoon.json`, which
 // several project server processes share. A strict read never turns a bad file into `{}`,
 // and a write replaces the file in one rename, so a reader sees the old or the new content.
-// Pure: only `node:` imports and parseJSON, no side effect at import.
+// Pure: only `node:` imports, parseJSON and withFileLock, no side effect at import.
 import {
   chmodSync,
   closeSync,
@@ -18,6 +18,7 @@ import {
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { parseJSON } from "./json.js";
+import { withFileLock } from "./file-lock.js";
 
 /** @typedef {{ ok: true, config: Record<string, unknown>, existed: boolean } | { error: string }} StrictReadResult */
 /** @typedef {{ ok: true, config: Record<string, unknown> } | { error: string }} UpdateResult */
@@ -143,13 +144,28 @@ export function writeAtomic(file, text) {
  * nothing written), hands the whole object to `mutate`, and writes exactly the `next` object
  * it returns as `JSON.stringify(next, null, 2) + "\n"`. A `{ refuse }` (or any other return,
  * or a throw) writes nothing and comes back as `{ error }`; a throw gives the fixed text
- * `<file>: update callback threw; nothing was written`, nothing from the thrown value. No lock: two concurrent updates
- * can still lose one of the two changes, but never leave the file empty or half-written.
+ * `<file>: update callback threw; nothing was written`, nothing from the thrown value. The read,
+ * the callback and the write run under `<file>.xm-lock` (#87), so two processes updating at once
+ * both keep their change; a lock not had in 15 s is an `{ error }`. Not re-entrant: `mutate` must
+ * not call updateInstallConfig on the same install.
  * @param {string} installDir
  * @param {(config: Record<string, unknown>) => MutateResult} mutate
  * @returns {UpdateResult}
  */
 export function updateInstallConfig(installDir, mutate) {
+  const file = configFile(installDir);
+  try {
+    return withFileLock(file, () => updateUnlocked(installDir, mutate));
+  } catch (err) {
+    // Only the lock can throw here (updateUnlocked never does): its text names paths, no content.
+    return { error: `${file}: ${errText(err)}; nothing was written` };
+  }
+}
+
+/** updateInstallConfig without the lock. Never throws.
+ * @param {string} installDir @param {(config: Record<string, unknown>) => MutateResult} mutate
+ * @returns {UpdateResult} */
+function updateUnlocked(installDir, mutate) {
   const read = readInstallConfigStrict(installDir);
   if ("error" in read) return read;
   const file = configFile(installDir);

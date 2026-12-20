@@ -25,6 +25,7 @@ const MODULES = [
   "ui/lib/json.js",
   "ui/lib/port.js",
   "ui/lib/install-config.js",
+  "ui/lib/file-lock.js",
 ];
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "check-install-paths-test-"));
 after(() => {

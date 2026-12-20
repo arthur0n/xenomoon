@@ -206,19 +206,45 @@ test("registerInstall: an install with a projects map drops its old string and t
   );
   const registry = path.join(mkdtempSync(path.join(tmpdir(), "xm-reg-")), "installs.json");
   writeFileSync(registry, JSON.stringify({ version: 1, installs: { [install]: "/w/old" } }));
+  assert.deepEqual(registerInChild(registry, install, "/w/new"), { [install]: null });
+});
+
+/** Run registerInstall in a child with XENOMOON_REGISTRY = `registry` (fixed at import time)
+ * and give back the registry's installs. A 5 s cap fails a lock that waits on itself (15 s).
+ * @param {string} registry @param {string} install @param {string} projectDir
+ * @returns {Record<string, string|null>} */
+function registerInChild(registry, install, projectDir) {
   const mod = new URL("./install-registry.js", import.meta.url).href;
   execFileSync(
     process.execPath,
     [
       "--input-type=module",
       "-e",
-      `const m = await import(${JSON.stringify(mod)}); m.registerInstall(process.argv[1], "/w/new");`,
+      `const m = await import(${JSON.stringify(mod)}); m.registerInstall(process.argv[1], process.argv[2]);`,
       install,
+      projectDir,
     ],
-    { env: { ...process.env, XENOMOON_REGISTRY: registry }, stdio: "pipe" },
+    { env: { ...process.env, XENOMOON_REGISTRY: registry }, stdio: "pipe", timeout: 5000 },
   );
-  const reg = /** @type {{ installs: Record<string, string|null> }} */ (
+  return /** @type {{ installs: Record<string, string|null> }} */ (
     parseJSON(readFileSync(registry, "utf8"))
-  );
-  assert.deepEqual(reg.installs, { [install]: null });
+  ).installs;
+}
+
+test("registerInstall: a dead install listed is pruned and the new one is added", () => {
+  const install = dirNamed("xenomoon");
+  const dead = path.join(tmpdir(), "xm-no-such-install-alpha-app");
+  const registry = path.join(mkdtempSync(path.join(tmpdir(), "xm-reg-")), "installs.json");
+  writeFileSync(registry, JSON.stringify({ version: 1, installs: { [dead]: "/w/alpha-app" } }));
+  assert.deepEqual(registerInChild(registry, install, "/w/alpha-site"), {
+    [install]: "/w/alpha-site",
+  });
+});
+
+test("registerInstall: a registry whose folder does not exist yet is created", () => {
+  const install = dirNamed("xenomoon");
+  const registry = path.join(mkdtempSync(path.join(tmpdir(), "xm-reg-")), "home", "installs.json");
+  assert.deepEqual(registerInChild(registry, install, "/w/alpha-app"), {
+    [install]: "/w/alpha-app",
+  });
 });

@@ -49,10 +49,10 @@ if (hasJq) {
   git(["worktree", "add", "-q", "-b", "change/13", wtSpace]);
 }
 
-/** @param {string} filePath @param {boolean} [sub] @returns {string} the hook's stdout */
-const run = (filePath, sub = true) => {
+/** @param {string} filePath @param {boolean} [sub] @param {string} [library] @returns {string} the hook's stdout */
+const run = (filePath, sub = true, library = "") => {
   const payload = { tool_name: "Edit", tool_input: { file_path: filePath }, ...(sub ? { agent_id: "a1" } : {}) }; // prettier-ignore
-  const env = { ...gitEnv, PWD: proj, XENOMOON_LIBRARY: "", XENOMOON_ASSET_LIBRARY: "" };
+  const env = { ...gitEnv, PWD: proj, XENOMOON_LIBRARY: library, XENOMOON_ASSET_LIBRARY: "" };
   const r = spawnSync("bash", [HOOK], { cwd: proj, env, input: JSON.stringify(payload), encoding: "utf8" }); // prettier-ignore
   assert.equal(r.status, 0, r.stderr);
   return r.stdout;
@@ -104,3 +104,25 @@ test("a leaf symlink in a worktree is judged by its destination", { skip }, () =
   assert.equal(run(path.join(wt, "src", "hop.js")), "");
   assert.match(run(path.join(wt, "src", "to-in.js")), ALLOW);
 });
+
+// #87: only a promotion writes the framework library. The library sits beside the project, so a
+// `..` from the project folder reaches it; it is named through a symlink so both sides must be
+// resolved the same way for the deny to land.
+const DENY = /"permissionDecision":"deny","permissionDecisionReason":"only a promotion writes the framework library"/; // prettier-ignore
+test(
+  "a sub-agent's write in the framework library is denied, also via .. and a write-grants line",
+  { skip },
+  () => {
+    const lib = path.join(parent, "fwlib");
+    const libLink = path.join(parent, "fwlib-link");
+    mkdirSync(path.join(lib, "skills"), { recursive: true });
+    symlinkSync(lib, libLink);
+    assert.match(run(path.join(lib, "skills", "x.md"), true, libLink), DENY);
+    assert.match(run(`${proj}/nope/../../fwlib/new/x.md`, true, lib), DENY);
+    assert.match(run("../fwlib/x.md", true, lib), DENY);
+    mkdirSync(path.join(proj, ".xenomoon"), { recursive: true });
+    writeFileSync(path.join(proj, ".xenomoon", "write-grants"), `${lib}\n`);
+    assert.match(run(path.join(lib, "skills", "x.md"), true, lib), DENY);
+    assert.match(run(path.join(proj, "src", "a.js"), true, lib), ALLOW);
+  },
+);

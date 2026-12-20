@@ -17,6 +17,7 @@
 // exactly what they are on the trunk.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { withFileLock } from "../../lib/file-lock.js";
 
 const MANIFEST = ".gitignore";
 const HEADER = [
@@ -54,7 +55,10 @@ function toRelative(pluginDir, absPaths) {
  * @param {string} pluginDir @param {string[]} absPaths */
 export function writeInstallOutput(pluginDir, absPaths) {
   const entries = [...new Set(toRelative(pluginDir, absPaths))].sort((a, b) => a.localeCompare(b));
-  writeFileSync(path.join(pluginDir, MANIFEST), [...HEADER, ...entries, ""].join("\n"));
+  const file = path.join(pluginDir, MANIFEST);
+  withFileLock(file, () => {
+    writeFileSync(file, [...HEADER, ...entries, ""].join("\n"));
+  });
 }
 
 /** Whether the CURRENT manifest declares `absPath` as install output — false when there is no
@@ -74,11 +78,14 @@ export function isInstallOutput(pluginDir, absPath) {
 export function addInstallOutput(pluginDir, absPaths) {
   const file = path.join(pluginDir, MANIFEST);
   if (!existsSync(file) || absPaths.length === 0) return;
-  const lines = readFileSync(file, "utf8").split("\n");
-  const header = lines.filter((l) => l.startsWith("#"));
-  const existing = lines.filter((l) => l && !l.startsWith("#"));
-  const entries = [...new Set([...existing, ...toRelative(pluginDir, absPaths)])].sort((a, b) =>
-    a.localeCompare(b),
-  );
-  writeFileSync(file, [...header, ...entries, ""].join("\n"));
+  const added = toRelative(pluginDir, absPaths);
+  withFileLock(file, () => {
+    // Read again under the lock: the manifest may have been replaced since the check above.
+    if (!existsSync(file)) return;
+    const lines = readFileSync(file, "utf8").split("\n");
+    const header = lines.filter((l) => l.startsWith("#"));
+    const existing = lines.filter((l) => l && !l.startsWith("#"));
+    const entries = [...new Set([...existing, ...added])].sort((a, b) => a.localeCompare(b));
+    writeFileSync(file, [...header, ...entries, ""].join("\n"));
+  });
 }

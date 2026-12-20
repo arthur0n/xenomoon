@@ -5,6 +5,7 @@
 // change applies on the NEXT session (the SDK loads agent frontmatter at session start).
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { isLockTimeout, withFileLock } from "../../../lib/file-lock.js";
 import {
   SKILLS_DIR,
   AGENTS_DIR,
@@ -112,9 +113,23 @@ function writeAgentSkills(agent, skills) {
 
 /** Assign (on) or unassign (off) a framework skill to an agent: edit the skill's `agents:` tag, then
  * re-project the agent's frontmatter `skills:` from the updated tags. Applies next session.
+ * The read and both writes run under one lock (`<plugin>/skills.xm-lock`, #87), so two servers
+ * toggling at once keep both edits; a lock not had in 15 s is an `{ error }`.
  * @param {string} agent @param {string} skill @param {boolean} on
  * @returns {{ ok: true, skills: string[] } | { error: string }} */
 export function applyAssignment(agent, skill, on) {
+  try {
+    return withFileLock(SKILLS_DIR, () => assignUnlocked(agent, skill, on));
+  } catch (err) {
+    if (isLockTimeout(err)) return { error: /** @type {Error} */ (err).message };
+    throw err;
+  }
+}
+
+/** applyAssignment without the lock.
+ * @param {string} agent @param {string} skill @param {boolean} on
+ * @returns {{ ok: true, skills: string[] } | { error: string }} */
+function assignUnlocked(agent, skill, on) {
   const skills = readSkills();
   const agents = readAgents();
   if (!skills.has(skill)) return { error: `unknown framework skill: ${skill}` };

@@ -7,6 +7,7 @@ import path from "node:path";
 import { FRAMEWORK_PLUGIN_DIR } from "../../core/config.js";
 import { scanPath, denylistFor, businessTermsFor } from "./contamination.js";
 import { ensureDomainLibrary } from "./ensure-library.js";
+import { isLockTimeout, withFileLock } from "../../../lib/file-lock.js";
 
 export const PROMOTE_KINDS = new Set(["skills", "agents", "tools"]);
 
@@ -81,6 +82,25 @@ export function promoteOne(kind, name, projectDir, opts = {}) {
   const pluginDir = opts.pluginDir ?? FRAMEWORK_PLUGIN_DIR;
   ensureDomainLibrary(pluginDir); // lazily heal the pack's learning scaffolds (idempotent)
   const { src, dst } = locate(kind, name, projectDir, pluginDir);
+  // The "already there" check and the move run under one lock on the destination (#87), so two
+  // servers promoting the same capability at once cannot both pass the check.
+  try {
+    return withFileLock(dst, () =>
+      checkAndMove({ kind, name, projectDir, opts, src, dst, pluginDir }),
+    );
+  } catch (err) {
+    if (isLockTimeout(err)) {
+      return { ok: false, msg: `skip ${kind}/${name}: ${/** @type {Error} */ (err).message}` };
+    }
+    throw err;
+  }
+}
+
+/** promoteOne's checks and move, without the lock.
+ * @param {{ kind: string, name: string, projectDir: string, opts: { force?: boolean },
+ *   src: string, dst: string, pluginDir: string }} a
+ * @returns {{ ok: boolean, msg: string }} */
+function checkAndMove({ kind, name, projectDir, opts, src, dst, pluginDir }) {
   // Check "already in the plugin" BEFORE "missing project-local source": a capability already shipped
   // in the plugin usually has NO project-local copy, so the src-missing check would otherwise fire a
   // confusing "not found at <project path>" instead of the clear "already in the plugin" skip.

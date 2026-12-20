@@ -20,9 +20,13 @@
 #   * The project-root `design/` dir stays gated — PRDs belong to the product-owner, which is
 #     foreground-only by charter, so its writes take interactive approval. Only the ROOT
 #     design/ dir is carved out: a product folder like src/design/ stays granted.
-#   * Writes only under the game project (cwd), the framework library, or the shared
-#     asset library ($XENOMOON_LIBRARY / $XENOMOON_ASSET_LIBRARY). Anything else falls
-#     through to the normal layer rather than being broadened.
+#   * Writes only under the game project (cwd) or the shared asset library
+#     ($XENOMOON_ASSET_LIBRARY). Anything else falls through to the normal layer rather
+#     than being broadened.
+#   * The framework library ($XENOMOON_LIBRARY) is DENIED to a sub-agent (#87): only a
+#     promotion writes it. The target is resolved first (leaf symlink, nearest existing
+#     parent via `cd -P`, `..` folded), so neither a `..` nor a symlink slips past, and the
+#     deny comes before every grant, the write-grants file included.
 #
 # Reads the PreToolUse payload on stdin; emits an allow decision (exit 0) only on a match,
 # otherwise exits silently so the normal permission layer decides.
@@ -35,6 +39,81 @@ agent_id="$(printf '%s' "$payload" | jq -r '.agent_id // empty' 2>/dev/null)"
 # Target path (file_path for Edit/Write/MultiEdit, notebook_path for NotebookEdit).
 fp="$(printf '%s' "$payload" | jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' 2>/dev/null)"
 [ -z "$fp" ] && exit 0
+
+# Fold a `.`/`..` missing tail ($2) against a physical parent ($1); prints the absolute path.
+fold_tail() {
+  local base="$1" t="$2" out="" comp r
+  while [ -n "$t" ]; do
+    comp="${t%%/*}"
+    case "$t" in */*) t="${t#*/}" ;; *) t="" ;; esac
+    case "$comp" in
+      "" | .) ;;
+      ..) if [ -n "$out" ]; then out="${out%/*}"; else base="$(dirname "$base")"; fi ;;
+      *) out="$out/$comp" ;;
+    esac
+  done
+  r="${base%/}$out"
+  printf '%s\n' "${r:-/}"
+}
+
+# Resolve an absolute path where a write would land. A LEAF symlink (also a dangling one: `-L`
+# is lstat-based, bash manual "Bash Conditional Expressions") is followed hop by hop with plain
+# `readlink` (BSD and GNU both print the link's target; `readlink -f`/`realpath` are missing on
+# older macOS); a relative target resolves against the link's own directory. Then the nearest
+# existing parent is resolved with `cd -P` and the missing tail is kept as written; a `.`/`..` in
+# that tail is folded against the physical parent and the result resolved once more. Sets `real`,
+# and `dotted=1` when the tail held a `.`/`..`. Returns 1 when the path cannot be resolved.
+resolve_path() {
+  local tgt="$1" hops=0 pass link d rest
+  dotted=0
+  for pass in 1 2; do
+    while [ -L "$tgt" ]; do
+      hops=$((hops + 1))
+      [ "$hops" -le 40 ] || return 1
+      link="$(readlink "$tgt")" || return 1
+      [ -n "$link" ] || return 1
+      case "$link" in
+        /*) tgt="$link" ;;
+        *) tgt="$(dirname "$tgt")/$link" ;;
+      esac
+    done
+    d="$(dirname "$tgt")"
+    rest="$(basename "$tgt")"
+    while [ ! -d "$d" ]; do
+      rest="$(basename "$d")/$rest"
+      d="$(dirname "$d")"
+    done
+    d="$(cd -P "$d" 2>/dev/null && pwd)" || return 1
+    real="${d%/}/$rest"
+    case "/$rest/" in */../* | */./*) ;; *) return 0 ;; esac
+    dotted=1
+    [ "$pass" -eq 1 ] || return 1
+    tgt="$(fold_tail "$d" "$rest")"
+  done
+}
+
+case "$fp" in
+  /*) fp_abs="$fp" ;;
+  *) fp_abs="$PWD/$fp" ;;
+esac
+resolved=1
+resolve_path "$fp_abs" || resolved=0
+fp_real="$real"
+fp_dotted="$dotted"
+
+# The framework library is written only by a promotion (#87): a sub-agent's write there is
+# denied, before any grant. A path that cannot be resolved gets no grant at all.
+if [ -n "$XENOMOON_LIBRARY" ]; then
+  [ "$resolved" -eq 1 ] || exit 0
+  lib="$XENOMOON_LIBRARY"
+  resolve_path "$lib" && lib="$real"
+  case "$fp_real" in
+    "$lib" | "$lib"/*)
+      jq -cn '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:"only a promotion writes the framework library"}}'
+      exit 0
+      ;;
+  esac
+fi
 
 # Case-by-case grants — the "allowlist as we go" lever. The human lists path prefixes in
 # <project>/.xenomoon/write-grants (one per line, `#` comments; relative to the project
@@ -70,7 +149,7 @@ case "$fp" in
 esac
 
 # Only grant writes under known-good roots: relative paths resolve under the game cwd;
-# absolute paths must sit under the project, the framework library, or the asset library.
+# absolute paths must sit under the project or the asset library.
 # Empty env roots are skipped so an unset var can't widen the match to all of "/".
 allowed=0
 case "$fp" in
@@ -78,7 +157,7 @@ case "$fp" in
   *) allowed=1 ;; # relative → under the game project cwd
 esac
 if [ "$allowed" -eq 0 ]; then
-  for root in "$PWD" "$XENOMOON_LIBRARY" "$XENOMOON_ASSET_LIBRARY"; do
+  for root in "$PWD" "$XENOMOON_ASSET_LIBRARY"; do
     [ -n "$root" ] || continue
     case "$fp" in "$root"/*) allowed=1; break ;; esac
   done
@@ -87,38 +166,14 @@ fi
 # the project) draws the same grant as the project itself (#125): a project built in worktrees
 # has its sub-agents edit there, not in the main checkout. The set is the repo's own list
 # (`git worktree list --porcelain`), entries after the first (the main worktree), skipping bare
-# and prunable ones. Paths are compared after following a leaf symlink to its destination and
-# resolving symlinks of the nearest existing parent,
-# and the carve-outs apply relative to THAT worktree's root (`.claude/` above, its root design/).
+# and prunable ones. Paths are compared as `resolve_path` gives them (leaf symlink followed,
+# nearest existing parent resolved); a `.`/`..` in the missing tail is never granted here.
+# The carve-outs apply relative to THAT worktree's root (`.claude/` above, its root design/).
 if [ "$allowed" -eq 0 ]; then
   case "$fp" in /*) ;; *) exit 0 ;; esac
-  # A LEAF symlink (also a dangling one: `-L` is lstat-based, bash manual "Bash Conditional
-  # Expressions") is followed to its destination first, hop by hop with plain `readlink` (BSD and
-  # GNU both print the link's target; `readlink -f`/`realpath` are missing on older macOS), so the
-  # write is judged where it lands. A relative target resolves against the link's own directory.
-  tgt="$fp"
-  hops=0
-  while [ -L "$tgt" ]; do
-    hops=$((hops + 1))
-    [ "$hops" -le 40 ] || exit 0
-    link="$(readlink "$tgt")" || exit 0
-    [ -n "$link" ] || exit 0
-    case "$link" in
-      /*) tgt="$link" ;;
-      *) tgt="$(dirname "$tgt")/$link" ;;
-    esac
-  done
-  # Resolve the nearest existing parent (`cd -P`); the missing tail is kept as written, and a
-  # `..` in it could step out of the worktree unseen, so such a path is never granted here.
-  d="$(dirname "$tgt")"
-  rest="$(basename "$tgt")"
-  while [ ! -d "$d" ]; do
-    rest="$(basename "$d")/$rest"
-    d="$(dirname "$d")"
-  done
-  case "/$rest/" in */../* | */./*) exit 0 ;; esac
-  real="$(cd -P "$d" 2>/dev/null && pwd)" || exit 0
-  real="${real%/}/$rest"
+  [ "$resolved" -eq 1 ] || exit 0
+  [ "$fp_dotted" -eq 0 ] || exit 0
+  real="$fp_real"
 
   wt_root=""
   entries=0

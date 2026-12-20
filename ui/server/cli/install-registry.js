@@ -15,6 +15,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { parseJSON } from "../../lib/json.js";
+import { withFileLock } from "../../lib/file-lock.js";
 import { projectAt, projectsOf, projectsOfInstalls } from "./profiles.js";
 
 /** Registry location. XENOMOON_REGISTRY overrides it so tests and CI never touch a real home. */
@@ -88,10 +89,9 @@ export function parseRegistry(text) {
   return { ok: true, installs: /** @type {Record<string, string|null>} */ (installs) };
 }
 
-/** The registry as { installDir: projectDir|null }, with vanished installs pruned. Any read
- * problem yields {} — an unreadable registry must never break a verb.
- * @returns {Record<string, string|null>} */
-export function readRegistry() {
+/** The registry file's installs, the vanished ones left out; null when it cannot be read.
+ * No lock: the entry points below take it. @returns {{ live: Record<string, string|null>, pruned: boolean } | null} */
+function loadLive() {
   /** @type {Record<string, string|null>} */
   let raw;
   try {
@@ -100,20 +100,45 @@ export function readRegistry() {
     );
     raw = data.installs ?? {};
   } catch {
-    return {};
+    return null;
   }
   /** @type {Record<string, string|null>} */
   const live = {};
   for (const [install, project] of Object.entries(raw)) {
     if (isInstallDir(install)) live[install] = project;
   }
-  // Self-heal: rewrite only when entries actually disappeared, so reads stay side-effect-free
-  // in the common case and a read-only home never turns into a visible failure.
-  if (Object.keys(live).length !== Object.keys(raw).length) writeRegistry(live);
-  return live;
+  return { live, pruned: Object.keys(live).length !== Object.keys(raw).length };
 }
 
-/** Persist the map (best-effort — a read-only home is a silent no-op).
+/** Run `fn` under the registry lock (#87). Best-effort: a lock not had (timeout, read-only
+ * home) or a throw gives null, never an error. @template T @param {() => T} fn @returns {T | null} */
+function underRegistryLock(fn) {
+  try {
+    return withFileLock(REGISTRY_FILE, fn);
+  } catch {
+    return null;
+  }
+}
+
+/** The registry as { installDir: projectDir|null }, with vanished installs pruned. Any read
+ * problem yields {} — an unreadable registry must never break a verb.
+ * @returns {Record<string, string|null>} */
+export function readRegistry() {
+  const first = loadLive();
+  if (!first) return {};
+  // Self-heal: rewrite only when entries actually disappeared, so reads stay side-effect-free
+  // and lock-free in the common case. The rewrite reads again under the lock, so a registration
+  // made meanwhile is kept; a read-only home never turns into a visible failure.
+  if (!first.pruned) return first.live;
+  const healed = underRegistryLock(() => {
+    const again = loadLive();
+    if (again?.pruned) writeRegistry(again.live);
+    return again?.live ?? {};
+  });
+  return healed ?? first.live;
+}
+
+/** Persist the map (best-effort — a read-only home is a silent no-op). No lock: callers hold it.
  * @param {Record<string, string|null>} installs */
 function writeRegistry(installs) {
   try {
@@ -139,14 +164,18 @@ export function registryValue(old, hasProjects, projectDir = null) {
 }
 
 /** Record (or refresh) an install. Called by doctor, which `npm run install-project` (new.js)
- * runs as its last step. The value follows `registryValue`.
+ * runs as its last step. The value follows `registryValue`. Reads, prunes and writes under one
+ * lock (#87), so two installs registering at once both stay listed; best-effort, never throws.
  * @param {string} installDir @param {string|null} [projectDir] legacy, see registryValue */
 export function registerInstall(installDir, projectDir = null) {
   const install = path.resolve(installDir);
   if (!isInstallDir(install)) return;
-  const installs = readRegistry();
-  installs[install] = registryValue(installs[install], projectsOf(install).length > 0, projectDir);
-  writeRegistry(installs);
+  const hasProjects = projectsOf(install).length > 0;
+  underRegistryLock(() => {
+    const installs = loadLive()?.live ?? {};
+    installs[install] = registryValue(installs[install], hasProjects, projectDir);
+    writeRegistry(installs);
+  });
 }
 
 /**

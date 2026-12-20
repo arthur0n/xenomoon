@@ -63,3 +63,6 @@ plugin/.xenomoon/
 # construction.
 
 .claude/token-audits/history.html
+
+# The lock beside a shared install file while one process changes it (ui/lib/file-lock.js, #87).
+*.xm-lock

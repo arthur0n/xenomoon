@@ -23,6 +23,7 @@ import { ALWAYS_BUTTONS } from "../../lib/permission-buttons.js";
 import { startAcpClient, ACP_PROTOCOL_VERSION } from "../integrations/acp/acp-client.js";
 import {
   createKimiWorktree,
+  newKimiRunId,
   worktreeDiff,
   reapKimiWorktree,
 } from "../integrations/kimi/kimi-worktree.js";
@@ -432,7 +433,7 @@ export function makeKimiTool({ send, push, waitFor }) {
         );
       }
       const role = input.role ?? "coder";
-      const runId = `k${Date.now().toString(36)}`;
+      const runId = newKimiRunId();
       /** @type {string | null} */
       let dir = null;
       if (role === "coder") {

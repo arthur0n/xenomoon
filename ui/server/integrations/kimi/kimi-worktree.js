@@ -5,12 +5,19 @@
 // coder in the same tree would not be). The deliverable is the worktree's diff — merging
 // it into the real tree is ALWAYS a separate human/Hive-gated step.
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { FRAMEWORK_DIR, PROJECT_DIR } from "../../core/config.js";
 
 /** Where Kimi worktrees live (gitignored, machine-local). */
 export const KIMI_RUN_DIR = path.join(FRAMEWORK_DIR, ".xenomoon-run", "kimi");
+
+/** A Kimi run id, `k<base36 time>-<6 random hex>`: two runs started in the same millisecond
+ * still get their own worktree folder and branch (#87). @param {number} [now] @returns {string} */
+export function newKimiRunId(now = Date.now()) {
+  return `k${now.toString(36)}-${randomBytes(3).toString("hex")}`;
+}
 
 /** Generous cap for local git plumbing (worktree add on a large repo). */
 const GIT_TIMEOUT_MS = 60_000;

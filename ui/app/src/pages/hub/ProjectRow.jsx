@@ -3,7 +3,7 @@
 // and the session count under it; then the buttons its `actions` (rows.js) allow: New session, Go idle
 // or Continue (pauseActionOf, #168), Stop as icon buttons, then Open, or Start while off (RowButton). A
 // "needs-you" row is drawn as a card (`card`): name, domain, the waiting text large, once, and the
-// buttons. Two or more sessions draw their lines under the row (SessionList, in its own PartGuard).
+// buttons. A webapp row with a known repo shows a "Weekly health" link (#203). Two or more sessions draw their lines under the row (SessionList, in its own PartGuard).
 // A running request marks its button busy and blocks the row's buttons, a refusal stays on the row in
 // words until the next success; both live in row-ops.js (keyed by row id), so they survive the row
 // moving to another group.
@@ -47,6 +47,18 @@ function lineOf(row, screen) {
   if (waiting !== undefined) return { chip, text: waiting };
   const last = /** @type {unknown} */ (row.status?.lastLine);
   return { chip, text: row.state === "on" && typeof last === "string" ? last : "" };
+}
+
+/** The link to the project's weekly health issue (#203), or nothing; hub-api.js does not check the
+ * field, so only an https URL is drawn. @param {{ row: RowItem["row"] }} props */
+function WeeklyLink({ row }) {
+  const weekly = /** @type {unknown} */ (row.weekly);
+  if (typeof weekly !== "string" || !weekly.startsWith("https://")) return null;
+  return (
+    <a className="row-weekly" href={weekly} target="_blank" rel="noreferrer">
+      Weekly health
+    </a>
+  );
 }
 
 /** @param {number} n */
@@ -93,6 +105,7 @@ export default function ProjectRow({ item, api, op, stale, run }) {
       )}
       {address && <span className="row-count">{sessionCount(sessions.length)}</span>}
       {screen.idleNote && <span className="row-idle-note">{screen.idleNote}</span>}
+      <WeeklyLink row={row} />
     </p>
   );
 

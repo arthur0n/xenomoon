@@ -21,6 +21,7 @@ import {
   recordWaysOfWorking,
   seedProjectLibrary,
   seedProjectSettings,
+  seedWeeklyHealth,
 } from "./prepare-project.js";
 import { ensureIgnores } from "../core/project-side.js";
 
@@ -480,6 +481,56 @@ test("a new project gets project.md in the internal library, no flat business-ru
       /^# Project details\n/,
     );
     assert.equal(existsSync(path.join(dir, "docs", "library")), false);
+  });
+});
+
+// #203: a domain that ships templates/weekly-health.yml seeds the workflow and the script copy.
+const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
+const WF = path.join(".github", "workflows", "weekly-health.yml");
+const SCRIPT = path.join(".github", "scripts", "weekly-health.mjs");
+
+test("a webapp project gets the weekly workflow and the script copy from the one source", () => {
+  withTmp((dir) => {
+    const DOMAIN = /** @type {import("../core/domain-resolver.js").DomainDescriptor} */ (
+      /** @type {unknown} */ ({
+        label: "Webapp",
+        materializeIntoProject: false,
+        engine: { projectFile: "package.json" },
+      })
+    );
+    prepareProject({
+      target: dir,
+      domainName: "webapp",
+      DOMAIN,
+      waysOfWorking: null,
+      frameworkDir: REPO_ROOT,
+    });
+    const tpl = path.join(REPO_ROOT, "domains", "webapp", "templates", "weekly-health.yml");
+    assert.equal(readFileSync(path.join(dir, WF), "utf8"), readFileSync(tpl, "utf8"));
+    const src = path.join(REPO_ROOT, "ui", "server", "cli", "weekly-health.js");
+    assert.equal(readFileSync(path.join(dir, SCRIPT), "utf8"), readFileSync(src, "utf8"));
+    assert.match(
+      readFileSync(path.join(dir, WF), "utf8"),
+      /node \.github\/scripts\/weekly-health\.mjs/,
+    );
+  });
+});
+
+test("existing weekly files are never overwritten, and a domain without the template seeds none", () => {
+  withTmp((dir, logs) => {
+    mkdirSync(path.join(dir, ".github", "workflows"), { recursive: true });
+    writeFileSync(path.join(dir, WF), "own\n");
+    seedWeeklyHealth(dir, "webapp", REPO_ROOT);
+    assert.equal(readFileSync(path.join(dir, WF), "utf8"), "own\n");
+    assert.ok(existsSync(path.join(dir, SCRIPT)));
+    writeFileSync(path.join(dir, SCRIPT), "own script\n");
+    seedWeeklyHealth(dir, "webapp", REPO_ROOT);
+    assert.equal(readFileSync(path.join(dir, SCRIPT), "utf8"), "own script\n");
+    assert.equal(logs.filter((l) => l.includes("already exists — kept it.")).length, 3);
+  });
+  withTmp((dir) => {
+    seedWeeklyHealth(dir, "coghatch", REPO_ROOT);
+    assert.equal(existsSync(path.join(dir, ".github")), false);
   });
 });
 

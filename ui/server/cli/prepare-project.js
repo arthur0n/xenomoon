@@ -8,6 +8,7 @@
 //   - seedProjectSettings  — step 6 (first-boot flag + policy block), after the integrations.
 // No readline, no questionnaire, no process.exit here: new.js keeps every decision and exit.
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -172,6 +173,9 @@ export function prepareProject({ target, domainName, DOMAIN, waysOfWorking, fram
   // 1c. Seed the project library (seedProjectLibrary).
   seedProjectLibrary(target);
 
+  // 1c'. Seed the weekly health workflow + its script, when the domain ships one (#203).
+  seedWeeklyHealth(target, domainName, frameworkDir);
+
   // 1d. Record the way of working project-side (the waysOfWorking block of
   //     .xenomoon/settings.json), through its one writer. Create-only: an existing valid block
   //     IS the owner's current choice and is kept.
@@ -198,6 +202,36 @@ export function seedProjectLibrary(target) {
       "map, environment quirks. Keep CLAUDE.md as the index; put the content here.\n",
   );
   console.log(`new: seeded project library stub → ${p}`);
+}
+
+/**
+ * Seed the weekly health report (#203) when the domain ships `templates/weekly-health.yml`: the
+ * workflow goes to `.github/workflows/weekly-health.yml` and a copy of the one script source,
+ * `ui/server/cli/weekly-health.js`, to `.github/scripts/weekly-health.mjs`. Create-only, file by
+ * file: an existing file is kept as it is.
+ * @param {string} target @param {string} domainName @param {string} frameworkDir
+ * @returns {void}
+ */
+export function seedWeeklyHealth(target, domainName, frameworkDir) {
+  const workflow = path.join(frameworkDir, "domains", domainName, "templates", "weekly-health.yml");
+  if (!existsSync(workflow)) return;
+  /** @type {[string, string][]} */
+  const pairs = [
+    [workflow, path.join(target, ".github", "workflows", "weekly-health.yml")],
+    [
+      path.join(frameworkDir, "ui", "server", "cli", "weekly-health.js"),
+      path.join(target, ".github", "scripts", "weekly-health.mjs"),
+    ],
+  ];
+  for (const [from, to] of pairs) {
+    if (existsSync(to)) {
+      console.log(`new: ${to} already exists — kept it.`);
+      continue;
+    }
+    mkdirSync(path.dirname(to), { recursive: true });
+    copyFileSync(from, to);
+    console.log(`new: seeded weekly health → ${to}`);
+  }
 }
 
 /**

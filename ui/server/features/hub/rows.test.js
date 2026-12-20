@@ -63,6 +63,7 @@ function loaderOver(files, { failWrite = false } = {}) {
     sidecarDir: SIDECARS,
     isInstall: (dir) => installs.has(dir),
     now: () => new Date(AT),
+    weeklyOf: (dir, domain) => (domain === "webapp" ? `weekly:${dir}` : null),
   });
   return { fs, load };
 }
@@ -89,6 +90,7 @@ test("one row per project, sorted by install then name, with every field set and
       project: "/tmp/project-a",
       port: null,
       domain: null,
+      weekly: null,
     },
     {
       install: "/tmp/install-a",
@@ -96,6 +98,7 @@ test("one row per project, sorted by install then name, with every field set and
       project: "/tmp/project-b",
       port: 4002,
       domain: "beta",
+      weekly: null,
     },
     {
       install: "/tmp/install-b",
@@ -103,6 +106,7 @@ test("one row per project, sorted by install then name, with every field set and
       project: "/tmp/project-c",
       port: 4003,
       domain: null,
+      weekly: null,
     },
   ]);
 });
@@ -151,6 +155,7 @@ test("no row stands for the install: the registry value, root projectDir and roo
         project: "/tmp/project-a",
         port: 4001,
         domain: "webapp",
+        weekly: "weekly:/tmp/project-a",
       },
     ],
   );

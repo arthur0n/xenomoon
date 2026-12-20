@@ -151,6 +151,25 @@ void test("a working row's activity shows its tool as the chip and the rest as t
   );
 });
 
+void test("a row with a weekly link shows Weekly health opening it in a new tab; none without", () => {
+  const url = "https://github.com/acme/alpha-app/issues?q=label%3Aweekly-health";
+  const base = { id: "a1", name: "alpha", port: 4100, state: "off" };
+  const off = (/** @type {Record<string, unknown>} */ extra) =>
+    /** @type {import("./rows.js").HubViewRow} */ (/** @type {unknown} */ ({ ...base, ...extra }));
+  const c = mountRow(off({ weekly: url }), { ok: true });
+  const link = c.querySelector("a.row-weekly");
+  assert.deepEqual(
+    [link?.textContent, link?.getAttribute("href"), link?.getAttribute("target")],
+    ["Weekly health", url, "_blank"],
+  );
+  cleanup();
+  for (const weekly of [null, "http://github.com/acme/alpha-app/issues"]) {
+    const none = mountRow(off({ weekly }), { ok: true });
+    assert.equal(none.querySelector("a.row-weekly") === null, true, String(weekly));
+    cleanup();
+  }
+});
+
 /** The row's pause button text, or null. @param {Record<string, unknown>} status */
 const pauseButton = (status) => {
   const c = mountRow(rowOf({ state: "idle", ...status }), { ok: true });

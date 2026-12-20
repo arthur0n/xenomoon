@@ -9,6 +9,7 @@ import path from "node:path";
 import { REGISTRY_FILE, isInstallDir, parseRegistry } from "../../cli/install-registry.js";
 import { projectsOf, readProfiles } from "../../cli/profiles.js";
 import { parseJSON } from "../../../lib/json.js";
+import { makeWeeklyLink } from "./weekly-link.js";
 
 /** @typedef {import("../../cli/profiles.js").ProjectEntry} ProjectEntry */
 
@@ -18,7 +19,9 @@ import { parseJSON } from "../../../lib/json.js";
 /** A project row. `project` is the project dir; `port` is null when the map gives none (the row
  * cannot be started: it never borrows the install's or another project's port). `stale` is set only
  * on a row served from the last good copy of a file whose current read failed: it shows as before
- * but cannot be started (lifecycle.js), only stopped.
+ * but cannot be started (lifecycle.js), only stopped. `weekly` is the link to the project's weekly
+ * health issue (weekly-link.js), null when there is none; buildRows always sets it (optional in the
+ * type only, for rows written by hand).
  * @typedef {{
  *   id: string,
  *   install: string,
@@ -26,6 +29,7 @@ import { parseJSON } from "../../../lib/json.js";
  *   project: string,
  *   port: number | null,
  *   domain: string | null,
+ *   weekly?: string | null,
  *   stale?: HubStale,
  * }} HubRow
  */
@@ -47,7 +51,7 @@ function compareRows(a, b) {
 }
 
 /** One row per project entry, sorted by install then name. Pure.
- * @param {Array<ProjectEntry & { domain?: string | null, stale?: HubStale }>} projects
+ * @param {Array<ProjectEntry & { domain?: string | null, weekly?: string | null, stale?: HubStale }>} projects
  * @returns {HubRow[]} */
 export function buildRows(projects) {
   return projects
@@ -58,6 +62,7 @@ export function buildRows(projects) {
       project: p.dir,
       port: p.port,
       domain: p.domain ?? null,
+      weekly: p.weekly ?? null,
       ...(p.stale ? { stale: p.stale } : {}),
     }))
     .sort(compareRows);
@@ -72,6 +77,7 @@ export function buildRows(projects) {
  *   sidecarDir: string,
  *   isInstall?: (dir: string) => boolean,
  *   now?: () => Date,
+ *   weeklyOf?: (dir: string, domain: string | null) => string | null,
  * }} RowLoaderOptions
  */
 
@@ -106,6 +112,7 @@ export function makeRowLoader({
   sidecarDir,
   isInstall = isInstallDir,
   now = () => new Date(),
+  weeklyOf = makeWeeklyLink(),
 }) {
   /** Last good parse per file path. @type {Map<string, Record<string, unknown>>} */
   const lastGood = new Map();
@@ -192,6 +199,7 @@ export function makeRowLoader({
     const { value: registered, stale } = settle(errors, registryFile, parseRegistryFile());
     const installs = Object.keys(registered).filter((dir) => isInstall(dir));
     const projects = installs.flatMap((install) => projectsOfInstall(errors, install, stale));
-    return { rows: buildRows(projects), errors };
+    const withWeekly = projects.map((p) => ({ ...p, weekly: weeklyOf(p.dir, p.domain) }));
+    return { rows: buildRows(withWeekly), errors };
   };
 }

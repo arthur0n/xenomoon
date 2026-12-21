@@ -1,7 +1,15 @@
-import { test } from "node:test";
+import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, execSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +18,7 @@ import { readProjectSettings, writeProjectSettings } from "../../lib/project-set
 import { SYNC_HOLD_FILE, readSyncHold } from "../../lib/repo-sync.js";
 import { installFeatures } from "../start/install-features.js";
 import { features } from "./feature-port.js";
+import { tempGitRepo } from "./test-git-repo.js";
 
 installFeatures();
 
@@ -191,6 +200,71 @@ test("no live session read the continue: the next start sends ONE turn with the 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// The framework's release notes at session start (#183): a framework repo with commits f1..f3; a
+// project whose seen commit is f1 has two unseen titles.
+const fw = tempGitRepo("first-boot-fw-");
+after(() => {
+  fw.remove();
+});
+fw.commits(["f1", "f2", "f3"]);
+const [F1 = ""] = fw.git(["rev-list", "--reverse", "HEAD"]).split("\n");
+const F3 = fw.git(["rev-parse", "HEAD"]);
+const NOTES = "[Framework update] The framework changed since this project last saw it. Its new commits, newest first:\n- f3\n- f2"; // prettier-ignore
+
+/** @param {string} dir */
+const seenFile = (dir) => path.join(dir, ".xenomoon", "framework-seen.json");
+/** The saved seen commit, or null with no file. @param {string} dir @returns {unknown} */
+function seenOf(dir) {
+  if (!existsSync(seenFile(dir))) return null;
+  const raw = /** @type {unknown} */ (JSON.parse(readFileSync(seenFile(dir), "utf8")));
+  return /** @type {{ commit: unknown }} */ (raw).commit;
+}
+
+/** A project (the sync hold when `hold`) whose seen framework commit is f1. @param {string | null} hold */
+function behind(hold) {
+  const dir = project(hold);
+  mkdirSync(path.join(dir, ".xenomoon"), { recursive: true });
+  writeFileSync(seenFile(dir), JSON.stringify({ commit: F1 }));
+  return dir;
+}
+
+/** The texts one session start pushes, and the seen commit at each push.
+ * @param {string} projectDir @param {{ paused?: () => boolean }} [deps] */
+function startWithNotes(projectDir, deps = {}) {
+  /** @type {string[]} */
+  const texts = [];
+  /** @type {unknown[]} */
+  const seenAtPush = [];
+  const push = (/** @type {import("@anthropic-ai/claude-agent-sdk").SDKUserMessage} */ m) => {
+    seenAtPush.push(seenOf(projectDir));
+    texts.push(textOf(m));
+  };
+  maybeKickoffSyncHold(push, { projectDir, frameworkDir: fw.dir, ...deps });
+  return { texts, seenAtPush };
+}
+
+test("unseen framework commits: the first turn carries their titles, alone or after the sync hold text", () => {
+  const alone = behind(null);
+  assert.deepEqual(startWithNotes(alone).texts, [NOTES]);
+  const held = behind(JSON.stringify({ version: 1, entries: ENTRIES }));
+  const [t = "", ...rest] = startWithNotes(held).texts;
+  assert.deepEqual(rest, []);
+  assert.match(t, /^\[Sync hold\][\s\S]*ask them to say go[\s\S]*\n\n/);
+  assert.ok(t.endsWith(`\n\n${NOTES}`));
+});
+
+test("the notes are marked seen only after the turn is pushed: a second start has none; a paused project writes no seen file", () => {
+  const dir = behind(null);
+  const first = startWithNotes(dir);
+  assert.deepEqual(first.seenAtPush, [F1], "still unseen while the turn is pushed");
+  assert.equal(seenOf(dir), F3);
+  assert.deepEqual(startWithNotes(dir).texts, []);
+  // Paused: nothing pushed, so nothing marked seen (no seen file at all, and no ORIG_HEAD).
+  const paused = project(null);
+  assert.deepEqual(startWithNotes(paused, { paused: () => true }).texts, []);
+  assert.equal(existsSync(seenFile(paused)), false);
 });
 
 test("a start with a sync hold and a continue note sends one turn carrying both texts", async () => {

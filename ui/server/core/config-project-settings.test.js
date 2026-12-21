@@ -61,13 +61,13 @@ test("markOnboarded writes onboarded:true into the project file, keeping other k
   });
 });
 
-test("MODEL is the saved orchestratorModel; --model= wins; none or unknown is opus (#210)", () => {
+test("MODEL is the saved orchestratorModel; --model= wins; none, old or unknown is opus (#210)", () => {
   withProject((dir) => {
     assert.equal(inChild(dir, "c.MODEL"), "opus");
-    writeSettings(dir, { orchestratorModel: "sonnet" });
-    assert.equal(inChild(dir, "c.MODEL"), "sonnet");
+    writeSettings(dir, { orchestratorModel: "fable" });
+    assert.equal(inChild(dir, "c.MODEL"), "fable");
     assert.equal(inChild(dir, "c.MODEL", ["--model=haiku"]), "haiku");
-    writeSettings(dir, { orchestratorModel: "gpt" });
+    writeSettings(dir, { orchestratorModel: "sonnet" });
     assert.equal(inChild(dir, "c.MODEL"), "opus");
   });
 });

@@ -1,5 +1,5 @@
 // The Orchestrator section of the Settings window (./SettingsModal.jsx, #210): the owner picks the
-// orchestrator model (opus, sonnet or haiku, each the newest of its kind). Loads GET
+// orchestrator model (opus or fable, each the newest of its kind). Loads GET
 // /api/orchestrator-model on mount; a pick is saved at once by POST. An answer { model } shows as
 // saved; an answer { error }, or none, shows the error and the picker goes back to the last saved
 // value. The server reads the setting at start, so a pick is used from the next start.

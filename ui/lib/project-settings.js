@@ -225,11 +225,12 @@ export function readBuildOutside(projectDir) {
 
 /** The orchestrator models the owner picks from in Settings (#210), the first the default. Each is
  * an alias that means the newest model of its kind. @type {readonly string[]} */
-export const ORCHESTRATOR_MODELS = Object.freeze(["opus", "sonnet", "haiku"]);
+export const ORCHESTRATOR_MODELS = Object.freeze(["opus", "fable"]);
 
 /**
  * The project's orchestrator model (#210): `orchestratorModel` when it is one of
- * ORCHESTRATOR_MODELS; "opus" when the file or the key is missing, or the value is any other.
+ * ORCHESTRATOR_MODELS; "opus" when the file or the key is missing, or the value is any other
+ * (a saved "sonnet" or "haiku" from before the list was opus and fable reads as "opus").
  * @param {string} projectDir @returns {string}
  */
 export function readOrchestratorModel(projectDir) {

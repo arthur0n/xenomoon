@@ -510,7 +510,8 @@ export const AUTO_ALLOW_TOOLS = ["Read", "Glob", "Grep", "Bash", "WebSearch", "W
 // it; the SDK init message then reports the exact resolved id, which the UI shows
 // as the "Sess" line — that label is the harness's own report, not this constant
 // echoed back). The owner picks the alias in Settings (`orchestratorModel` in the project's
-// settings file, #210: opus, sonnet or haiku, opus by default); a start by hand with
+// settings file, #210: opus or fable, opus by default; "fable" is an alias the SDK accepts, see
+// @anthropic-ai/claude-agent-sdk sdk.mjs model aliases and sdk.d.ts AgentDefinition.model); a start by hand with
 // --model=<id|alias> wins over it. Read once here, at start: a running session keeps its model.
 export const MODEL =
   args.find((a) => a.startsWith("--model="))?.split("=")[1] ?? readOrchestratorModel(PROJECT_DIR);

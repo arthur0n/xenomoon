@@ -1,5 +1,5 @@
-// The Settings window's Orchestrator section (#210): it loads nothing until shown, offers opus,
-// sonnet and haiku with the saved one picked, saves a pick at once and shows it saved; a save
+// The Settings window's Orchestrator section (#210): it loads nothing until shown, offers opus
+// and fable with the saved one picked, saves a pick at once and shows it saved; a save
 // answered with an error (or not answered) shows the error and the picker goes back to the last
 // saved value; a crash stays in the section.
 import { cleanup, domWindow, mount } from "../../core/test-dom.js";
@@ -16,7 +16,7 @@ afterEach(() => {
   for (const name of MODAL_NAMES) modals.close(name);
 });
 
-const SETTING = { model: "opus", choices: ["opus", "sonnet", "haiku"] };
+const SETTING = { model: "opus", choices: ["opus", "fable"] };
 
 /**
  * Stub fetch: a GET answers `get`, a POST answers the next of `posts` (status and body; null: the
@@ -81,7 +81,7 @@ async function choose(model) {
   await settle();
 }
 
-void test("the section loads only once shown and offers opus, sonnet, haiku, opus picked", async (t) => {
+void test("the section loads only once shown and offers opus and fable, opus picked", async (t) => {
   const { urls } = stub(t, SETTING);
   open("settings");
   mount(<SettingsModal />);
@@ -92,7 +92,7 @@ void test("the section loads only once shown and offers opus, sonnet, haiku, opu
   const options = [...document.body.querySelectorAll("#orchestrator-model option")];
   assert.deepEqual(
     options.map((o) => o.textContent),
-    ["opus", "sonnet", "haiku"],
+    ["opus", "fable"],
   );
   assert.deepEqual(picker(), { value: "opus", status: "" });
   assert.match(
@@ -102,28 +102,28 @@ void test("the section loads only once shown and offers opus, sonnet, haiku, opu
 });
 
 void test("a pick is saved at once and shown as saved", async (t) => {
-  const { sent } = stub(t, SETTING, [{ status: 200, body: { model: "sonnet" } }]);
+  const { sent } = stub(t, SETTING, [{ status: 200, body: { model: "fable" } }]);
   await showOrchestrator();
-  await choose("sonnet");
-  assert.deepEqual(sent, [{ model: "sonnet" }]);
-  assert.deepEqual(picker(), { value: "sonnet", status: "Saved." });
+  await choose("fable");
+  assert.deepEqual(sent, [{ model: "fable" }]);
+  assert.deepEqual(picker(), { value: "fable", status: "Saved." });
 });
 
 void test("a save answered 500 { error } shows the error; the picker keeps the last saved value", async (t) => {
   stub(t, SETTING, [
-    { status: 200, body: { model: "haiku" } },
+    { status: 200, body: { model: "fable" } },
     { status: 500, body: { error: "Could not save the setting" } },
   ]);
   await showOrchestrator();
-  await choose("haiku");
-  await choose("sonnet");
-  assert.deepEqual(picker(), { value: "haiku", status: "Could not save the setting" });
+  await choose("fable");
+  await choose("opus");
+  assert.deepEqual(picker(), { value: "fable", status: "Could not save the setting" });
 });
 
 void test("a save with no answer shows the error; the picker goes back to the saved value", async (t) => {
   stub(t, SETTING, [null]);
   await showOrchestrator();
-  await choose("sonnet");
+  await choose("fable");
   assert.deepEqual(picker(), { value: "opus", status: "Could not save the setting" });
 });
 

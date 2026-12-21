@@ -63,7 +63,7 @@ const ROUTES = {
   "/api/skills": SKILLS,
   "/api/agent-skills": AGENT_SKILLS,
   "/api/usage": USAGE,
-  "/api/orchestrator-model": { model: "opus", choices: ["opus", "sonnet", "haiku"] },
+  "/api/orchestrator-model": { model: "opus", choices: ["opus", "fable"] },
 };
 /** Good answers for every Settings section (no agents). @param {string} url */
 const route = (url) => ROUTES[url] ?? [];

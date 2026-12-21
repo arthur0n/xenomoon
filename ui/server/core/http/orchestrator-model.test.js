@@ -45,31 +45,45 @@ function post(projectDir, body) {
 /** @param {string} dir @returns {unknown} */
 const fileOf = (dir) => JSON.parse(readFileSync(projectSettingsFile(dir), "utf8"));
 
-void test("GET gives opus and the three choices when nothing is saved", async () => {
+void test("GET gives opus and the two choices, opus and fable, when nothing is saved", async () => {
   await withProject((dir) => {
     assert.deepEqual(makeOrchestratorModelRoutes({ projectDir: dir }).get(), {
       model: "opus",
-      choices: ["opus", "sonnet", "haiku"],
+      choices: ["opus", "fable"],
     });
   });
 });
 
-void test("POST sonnet writes the file, keeps other keys, answers { model }; GET then gives it", async () => {
+void test("GET gives opus when an old sonnet or haiku is saved", async () => {
+  await withProject((dir) => {
+    mkdirSync(path.join(dir, ".xenomoon"));
+    for (const old of ["sonnet", "haiku"]) {
+      writeFileSync(projectSettingsFile(dir), JSON.stringify({ orchestratorModel: old }));
+      assert.equal(makeOrchestratorModelRoutes({ projectDir: dir }).get().model, "opus", old);
+    }
+  });
+});
+
+void test("POST fable writes the file, keeps other keys, answers { model }; GET then gives it", async () => {
   await withProject(async (dir) => {
     mkdirSync(path.join(dir, ".xenomoon"));
     writeFileSync(projectSettingsFile(dir), JSON.stringify({ onboarded: true }));
-    assert.deepEqual(await post(dir, { model: "sonnet" }), {
+    assert.deepEqual(await post(dir, { model: "fable" }), {
       code: 200,
-      body: { model: "sonnet" },
+      body: { model: "fable" },
     });
-    assert.deepEqual(fileOf(dir), { onboarded: true, orchestratorModel: "sonnet" });
-    assert.equal(makeOrchestratorModelRoutes({ projectDir: dir }).get().model, "sonnet");
+    assert.deepEqual(fileOf(dir), { onboarded: true, orchestratorModel: "fable" });
+    assert.equal(makeOrchestratorModelRoutes({ projectDir: dir }).get().model, "fable");
   });
 });
 
 void test("POST a value not in the list answers 400 and writes nothing", async () => {
   await withProject(async (dir) => {
-    for (const body of [{ model: "gpt" }, { model: 1 }, {}, "not json"]) {
+    assert.deepEqual(await post(dir, { model: "sonnet" }), {
+      code: 400,
+      body: { error: "model must be one of opus, fable" },
+    });
+    for (const body of [{ model: "haiku" }, { model: "gpt" }, { model: 1 }, {}, "not json"]) {
       const r = await post(dir, body);
       assert.equal(r.code, 400, JSON.stringify(body));
       assert.equal(typeof (/** @type {{ error?: unknown }} */ (r.body).error), "string");
@@ -82,16 +96,16 @@ void test("POST whose write fails answers 500 { error }, the file unchanged", as
   await withProject(async (dir) => {
     const marker = path.join(dir, ".xenomoon");
     mkdirSync(marker);
-    writeFileSync(projectSettingsFile(dir), JSON.stringify({ orchestratorModel: "haiku" }));
+    writeFileSync(projectSettingsFile(dir), JSON.stringify({ orchestratorModel: "opus" }));
     chmodSync(marker, 0o555); // no new file inside: the temp file of the write cannot be made
     try {
-      assert.deepEqual(await post(dir, { model: "sonnet" }), {
+      assert.deepEqual(await post(dir, { model: "fable" }), {
         code: 500,
         body: { error: "Could not save the setting" },
       });
     } finally {
       chmodSync(marker, 0o755);
     }
-    assert.deepEqual(fileOf(dir), { orchestratorModel: "haiku" });
+    assert.deepEqual(fileOf(dir), { orchestratorModel: "opus" });
   });
 });

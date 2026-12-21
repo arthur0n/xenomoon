@@ -388,11 +388,13 @@ function pauseGate(toolName, pausedNow) {
 }
 
 /** The flow's own actions (#158, owner decision: they ask nothing): the main session's dispatch of
- * an agent of the installed roster, and the Codex and Hermes tools. Asked only after every refusal
- * has had its say. A sub-agent's nested dispatch is not one.
+ * an agent of the installed roster, the Codex and Hermes tools, and the main session's Hermes
+ * feedback, which settles the research file (#225). Asked only after every refusal has had its
+ * say (a pause still refuses). A sub-agent's nested dispatch is not one.
  * @param {string} toolName @param {Caller} caller @param {Record<string, unknown>} input */
 function flowAction(toolName, caller, input) {
   if (toolName === CODEX_TOOL || toolName === HERMES_TOOL) return true;
+  if (toolName === `${HERMES_TOOL}_feedback`) return !caller.sub;
   return SPAWN_TOOLS.has(toolName) && !caller.sub && rosterAgent(input?.subagent_type);
 }
 

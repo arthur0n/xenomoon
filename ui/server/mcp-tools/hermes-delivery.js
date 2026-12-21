@@ -184,7 +184,8 @@ export function researchFileName(runId) {
 }
 
 /** The turn that tells the Hive an answer arrived: the file path, at most the first three
- * non-empty lines of the answer (each cut to 200 chars), and the fact-checker order.
+ * non-empty lines of the answer (each cut to 200 chars), the fact-checker order and the order to
+ * send the feedback in the same turn.
  * @param {string} runId @param {HermesPersona} persona @param {string} file @param {string} answer
  * @returns {SDKUserMessage} */
 export function deliveryTurn(runId, persona, file, answer) {
@@ -206,7 +207,8 @@ export function deliveryTurn(runId, persona, file, answer) {
           text:
             `[Hermes · ${persona.name} — run ${runId} delivered an answer, saved UNVERIFIED to ${file}]\n\n` +
             `First lines:\n${preview}\n\n` +
-            `Dispatch the xenomoon:fact-checker agent on ${file}, in the foreground, before using anything from it.`,
+            `Dispatch the xenomoon:fact-checker agent on ${file}, in the foreground, before using anything from it. ` +
+            `When it returns, in the same turn, call mcp__ui__hermes_feedback with run ${runId} and your verdict: it settles this file.`,
         },
       ],
     },

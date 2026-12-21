@@ -335,6 +335,19 @@ test("hermes_feedback: off/unconfigured is skipped without dispatching anything"
   assert.equal(sent.length, 0);
 });
 
+test("hermes_feedback: Hermes off still settles the run's research file first (#225)", async () => {
+  const research = path.join(process.env.GAME_DIR ?? "", ".xenomoon", "research");
+  mkdirSync(research, { recursive: true });
+  const file = path.join(research, "2026-12-21T10-00-00-000Z-hermes-r-settle.md");
+  writeFileSync(file, "x");
+  const t = makeHermesFeedbackTool(() => {});
+  const out = textOf(await t.handler({ runId: "r-settle", verdict: "not-useful", notes: "n" }, {}));
+  assert.match(out, /feedback skipped\.\nResearch file deleted \(verdict not-useful\)/);
+  assert.throws(() => readFileSync(file), /ENOENT/);
+  const none = await t.handler({ runId: "r-none", verdict: "useful", notes: "n" }, {});
+  assert.match(textOf(none), /No research file found for run r-none/);
+});
+
 test("hermes_feedback: a failed POST reports 'Feedback not recorded' and no pill fires", async () => {
   enableHermes();
   installFetch(() => fakeRes({ ok: false, status: 500 }));
@@ -413,6 +426,7 @@ test("delivery: the turn carries the path, at most 3 non-empty lines, and the fa
     text,
     /Dispatch the xenomoon:fact-checker agent on \/p\/f\.md, in the foreground, before using/,
   );
+  assert.match(text, /same turn, call mcp__ui__hermes_feedback with run r1/);
   assert.doesNotMatch(text, /researcher/);
 });
 

@@ -10,11 +10,11 @@ It is **fire-and-forget**: the call returns immediately; Hermes works in the bac
 
 **An ack is not a result.** "Run started" only means the request was accepted — report it as _dispatched, unverified_, never as working. After ANY Hermes failure, read the error (usually diagnosable — a port, a model, a config key) and ask the owner with a card (`mcp__ui__ask` with the issue number), naming the likely fix. Every failure is auto-appended to `.xenomoon/debrief-queue.md`.
 
-When the answer arrives, the server has **already filed a board task** for it: surface it to the user promptly. Then dispatch the `fact-checker` agent on that file, in the foreground. It opens every source and hands its lines to `mcp__ui__research_check`; code writes the Verification section and returns the count line and `USABLE` or `NOT USABLE`.
+When the answer arrives, the delivery turn names the file and files no board task. Dispatch the `fact-checker` agent on that file, in the foreground. It opens every source and hands its lines to `mcp__ui__research_check`; code writes the Verification section and returns the count line and `USABLE` or `NOT USABLE`.
 
 - `USABLE` → use the checked answer. No `researcher` runs.
 - `NOT USABLE` counts as a failed Hermes run: make ONE new call with a narrower question; if that fails too, dispatch the `researcher`. Hermes off or not configured → the `researcher` directly.
-- The files in `.xenomoon/research/` are temporary. To keep a research, bring it into the project's library on the owner's word, through the `researcher`'s record path. An adopt/route decision is a card (`mcp__ui__ask` with the issue number). Each Hermes call is gated (allow/deny).
+- The files in `.xenomoon/research/` are temporary: the feedback verdict settles each one (below). To keep a research in the project's library, bring it in on the owner's word, through the `researcher`'s record path. An adopt/route decision is a card (`mcp__ui__ask` with the issue number). Each Hermes research call is gated (allow/deny); the feedback asks nothing.
 
 ### Make Hermes compound (self-improvement is why it's worth the cost)
 
@@ -29,10 +29,15 @@ Hermes' `memory` + `skills` toolsets are its own brain — but they only compoun
 
 ### Feedback
 
-After the `fact-checker` returns, call `mcp__ui__hermes_feedback` with:
+When the `fact-checker` returns, in the same turn, call `mcp__ui__hermes_feedback` with:
 
 - `runId` — the run id from the findings message header (`run <id>`)
 - `verdict` — one of: `"useful"` (cited, actionable, novel); `"partial"` (some findings helped, others were stale/off-topic); `"not-useful"` (off-topic, uncited, or no value found)
 - `notes` — the fact-check count line, then 1–3 lines on what was good, missing, or wrong
 
-This fires a short self-update run so Hermes can record the lesson in its own memory and skills. It is non-blocking (fire-and-forget, no findings delivered back). Call it once per delivery — even for "not-useful" runs, so Hermes learns what to avoid.
+The verdict settles the run's research file first, also when Hermes is off or the feedback run fails, and the reply says what happened in one line:
+
+- `useful` → the file is moved to `.xenomoon/handoffs/`. Dispatch the `handoff-summarizer` on the new path: it writes a short handoff over that file (the question, the verified claims with their URLs, the count line).
+- `partial` or `not-useful` → the file is deleted. A research can be asked again.
+
+Then it fires a short self-update run so Hermes can record the lesson in its own memory and skills. It is non-blocking (fire-and-forget, no findings delivered back). Call it once per delivery — even for "not-useful" runs, so Hermes learns what to avoid.

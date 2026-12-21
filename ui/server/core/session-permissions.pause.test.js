@@ -136,9 +136,9 @@ void test("an unreadable pause file still refuses, since an unknown time", async
   assertPauseRefusal(r, "an unknown time");
 });
 
-// Codex and Hermes are flow actions with no card; Kimi and Hermes feedback ask one.
+// Codex, Hermes and the main session's Hermes feedback are flow actions with no card; Kimi asks one.
 void test("a call approved on its card after the pause came is refused with the pause line", async () => {
-  for (const tool of ["mcp__ui__kimi", "mcp__ui__hermes_feedback"]) {
+  for (const tool of ["mcp__ui__kimi"]) {
     clearPause(project);
     const { r, waited } = await decide(
       tool,

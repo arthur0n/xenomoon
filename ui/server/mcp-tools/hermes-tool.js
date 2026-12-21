@@ -45,6 +45,7 @@ import {
   queueHermesFailure,
   SAVE_FAILED,
 } from "./hermes-delivery.js";
+import { settleLine } from "./research-settle.js";
 
 /** @typedef {(obj: import("../../lib/types.js").OutMsg) => void} Send */
 /** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKUserMessage} SDKUserMessage */
@@ -446,9 +447,12 @@ export function makeHermesFeedbackTool(send, { pollMs = POLL_INTERVAL_MS, loginP
   return tool(
     "hermes_feedback",
     "Send the team's verdict on a Hermes findings delivery back to Hermes so it can update its " +
-      "own memory/skills. Call this ONCE per delivery — after the xenomoon:researcher " +
-      "has written the verdict to library/verdicts/. Fire-and-forget: returns immediately, no " +
-      "findings come back. Even 'not-useful' runs deserve feedback so Hermes learns what to avoid.",
+      "own memory/skills, and settle the run's research file. Call this ONCE per delivery, in the " +
+      "same turn the xenomoon:fact-checker returns. The verdict decides the file first, also when " +
+      "Hermes is off: 'useful' moves it to .xenomoon/handoffs/ (then dispatch the " +
+      "xenomoon:handoff-summarizer on the new path, as the reply says); 'partial' and " +
+      "'not-useful' delete it. Fire-and-forget: returns immediately, no findings come back. Even " +
+      "'not-useful' runs deserve feedback so Hermes learns what to avoid.",
     {
       runId: z.string().describe("The run id from the findings message header (run <id>)."),
       verdict: z
@@ -461,9 +465,12 @@ export function makeHermesFeedbackTool(send, { pollMs = POLL_INTERVAL_MS, loginP
         .describe("1–3 lines on what was good, missing, or wrong with the findings."),
     },
     async (input) => {
+      // The verdict settles the research file first, whatever happens to the Hermes run (#225).
+      const settled = settleLine(input.runId, input.verdict);
+      const reply = (/** @type {string} */ text) => ok(`${text}\n${settled}`);
       const cfg = getHermesConfig();
       if (!cfg.enabled || !cfg.apiUrl || !cfg.apiKey) {
-        return ok("Hermes is off or not configured — feedback skipped.");
+        return reply("Hermes is off or not configured — feedback skipped.");
       }
       const apiUrl = cfg.apiUrl;
       const apiKey = cfg.apiKey;
@@ -496,8 +503,8 @@ export function makeHermesFeedbackTool(send, { pollMs = POLL_INTERVAL_MS, loginP
           : `Hermes feedback call failed: ${err instanceof Error ? err.message : String(err)}`;
         const full = ctrl.signal.aborted ? msg : fullErrorText(err);
         const command = await lostLoginCommand(full, base, cfg.profile, loginProbe);
-        if (command) return ok(`${msg} Feedback not recorded. ${lostLoginGuidance(command)}`);
-        return ok(`${msg} Feedback not recorded.`);
+        if (command) return reply(`${msg} Feedback not recorded. ${lostLoginGuidance(command)}`);
+        return reply(`${msg} Feedback not recorded.`);
       } finally {
         clearTimeout(timer);
       }
@@ -514,7 +521,7 @@ export function makeHermesFeedbackTool(send, { pollMs = POLL_INTERVAL_MS, loginP
         "hermes",
         watchFeedbackRun(base, apiKey, runId, input.runId, send, { pollMs, login }),
       );
-      return ok(
+      return reply(
         `Feedback dispatched to Hermes (run ${runId}). It will update its own memory. Fire-and-forget — move on.`,
       );
     },

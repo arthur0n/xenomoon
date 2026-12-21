@@ -7,6 +7,7 @@ import path from "node:path";
 import { projectTasksFile } from "../../../lib/project-paths.js";
 import { parseJSON } from "../../../lib/json.js";
 import { cancelContinue, continueTurn, removeNote, writeNote } from "./continue-note.js";
+import { markNotesSeen, releaseNotes } from "./release-notes.js";
 
 /** The pause file, beside the board in the project's `.xenomoon` (the folder projectTasksFile
  * joins). @param {string} projectDir @returns {string} */
@@ -123,7 +124,9 @@ export function pauseOp(_op, projectDir, now, running = 0) {
  * turn to each live session but `caller` (op "continue" from inside a session: that session already
  * acts on it, so it counts as the reader and the note goes). With no live session, `resume` starts
  * each session the pause listed (the server restarted under it); each reads the note at its start.
- * @param {{ projectDir: string, now: string, sessions: ContinueTarget[], release: () => unknown, caller?: string, clear?: (dir: string) => unknown, resume?: (id: string) => unknown }} deps
+ * The pushed continue turns carry the framework's release notes (#183; `frameworkDir` tests),
+ * marked seen once pushed.
+ * @param {{ projectDir: string, now: string, sessions: ContinueTarget[], release: () => unknown, caller?: string, clear?: (dir: string) => unknown, resume?: (id: string) => unknown, frameworkDir?: string }} deps
  * @returns {{ ended: boolean, note: string | null, resumed: number }} */
 export function continueProject({
   projectDir,
@@ -133,6 +136,7 @@ export function continueProject({
   caller,
   clear = clearPause,
   resume,
+  frameworkDir,
 }) {
   const pause = readPause(projectDir);
   if (!pause) {
@@ -143,7 +147,10 @@ export function continueProject({
   clear(projectDir);
   release();
   const live = sessions.filter((s) => !s.done && !s.inbox.closed);
-  for (const s of live) if (s.key !== caller) s.inbox.push(continueTurn(projectDir, id));
+  const readers = live.filter((s) => s.key !== caller);
+  const notes = readers.length ? releaseNotes(projectDir, frameworkDir) : null;
+  for (const s of readers) s.inbox.push(continueTurn(projectDir, id, notes));
+  if (notes) markNotesSeen(projectDir, frameworkDir);
   if (caller && live.some((s) => s.key === caller)) removeNote(projectDir, id);
   const listed = new Set(live.length === 0 && resume ? pause.sessions : []);
   let resumed = 0;

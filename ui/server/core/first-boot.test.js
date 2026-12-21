@@ -32,7 +32,8 @@ function project(hold) {
 function kick(projectDir) {
   /** @type {string[]} */
   const texts = [];
-  maybeKickoffSyncHold((m) => texts.push(textOf(m)), { projectDir });
+  // The project folder is no git repo: no release notes.
+  maybeKickoffSyncHold((m) => texts.push(textOf(m)), { projectDir, frameworkDir: projectDir });
   return { texts };
 }
 
@@ -166,7 +167,7 @@ function noted(hold) {
 async function start(dir) {
   /** @type {import("@anthropic-ai/claude-agent-sdk").SDKUserMessage[]} */
   const pushed = [];
-  maybeKickoffSyncHold((m) => void pushed.push(m), { projectDir: dir });
+  maybeKickoffSyncHold((m) => void pushed.push(m), { projectDir: dir, frameworkDir: dir });
   async function* inbox() {
     yield* pushed;
   }

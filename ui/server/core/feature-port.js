@@ -36,6 +36,8 @@
  * @property {(what: string, since: string) => string} pauseRefusal
  * @property {(projectDir: string) => { id: string, at: string } | null} readContinueNote the owner's continue note (#168)
  * @property {(projectDir: string, id: string, extra?: string | null) => SDKUserMessage} continueTurn the continue turn of note `id`, `extra` after its text
+ * @property {(projectDir: string, frameworkDir?: string) => string | null} releaseNotes the framework's commit titles the project has not seen (#183)
+ * @property {(projectDir: string, frameworkDir?: string) => void} markNotesSeen save the framework's HEAD as seen, once a turn with the notes is sent
  * @property {<T>(inbox: AsyncIterable<T>) => AsyncGenerator<T>} readContinueTurns a session inbox's read side: drops dropped continue turns, a read one removes its note
  * @property {readonly string[]} OWNER_STOPS the flow states where a question to the owner is allowed
  * @property {"waiting-issue"} WAITING_ISSUE the flow state of an issue that waits for another issue

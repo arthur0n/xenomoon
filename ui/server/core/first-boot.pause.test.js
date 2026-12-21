@@ -23,7 +23,7 @@ function heldProject() {
 /** @param {string} projectDir @param {{ paused?: () => boolean }} [over] @returns {number} */
 function pushes(projectDir, over = {}) {
   let n = 0;
-  maybeKickoffSyncHold(() => void (n += 1), { projectDir, ...over });
+  maybeKickoffSyncHold(() => void (n += 1), { projectDir, frameworkDir: projectDir, ...over });
   return n;
 }
 

@@ -4,7 +4,7 @@
 import { test, after, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { clearPause, continueProject, isPaused, makeContinuePost, setPause } from "./pause.js";
@@ -15,6 +15,8 @@ import {
   readNote,
   writeNote,
 } from "./continue-note.js";
+import { seenPath } from "./release-notes.js";
+import { tempGitRepo } from "../../core/test-git-repo.js";
 import { createInbox } from "../../core/connection.js";
 import { countPushes } from "../../core/turn-end.js";
 import { runningCount } from "../../core/http/status.js";
@@ -61,6 +63,7 @@ function cont(sessions, over = {}) {
     now: NOW,
     sessions,
     release: () => void released++,
+    frameworkDir: project, // not a git repo: no release notes
     ...over,
   });
   return { ...r, released: () => released };
@@ -156,6 +159,26 @@ test("op continue from inside a session: no turn for that session, the others ge
   cont([own, other], { caller: "own" });
   assert.deepEqual([own.pushed.length, other.pushed.length], [0, 1]);
   assert.equal(existsSync(notePath(project)), false);
+});
+
+test("the continue turn carries the framework's new commit titles once (#183)", () => {
+  const fw = tempGitRepo("xm-continue-fw-");
+  try {
+    const old = fw.commits(["old"]);
+    mkdirSync(path.dirname(seenPath(project)), { recursive: true });
+    writeFileSync(seenPath(project), JSON.stringify({ commit: old }));
+    fw.commits(["new title"]);
+    setPause(project, NOW);
+    const a = session("a");
+    cont([a], { frameworkDir: fw.dir });
+    assert.match(textOf(a.pushed[0]) ?? "", /^[^]+\n\n\[Framework update\][^]+\n- new title$/);
+    setPause(project, NOW);
+    const b = session("b");
+    cont([b], { frameworkDir: fw.dir });
+    assert.equal(textOf(b.pushed[0]), CONTINUE_TEXT, "shown once");
+  } finally {
+    fw.remove();
+  }
 });
 
 /** POST `body` to /api/continue; resolves with the status code and the parsed answer.

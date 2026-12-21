@@ -104,18 +104,23 @@ export function startSetup(push, deps = {}) {
 }
 
 /** Push the session's ONE kickoff turn: the owner's continue (a continue note no live session read,
- * #168) and the sync hold kickoff, both texts in one turn when both are there; nothing when neither
- * is, and nothing while the project is paused (#159; the flow tool still refuses past Screening
- * while the hold is there). A project that needs setup is not started here: the page offers it
- * (needsSetup, startSetup). @param {(msg: SDKUserMessage) => void} push
- * @param {{ projectDir?: string, paused?: () => boolean }} [deps] tests */
+ * #168), the sync hold kickoff and the framework's release notes (#183), the texts in one turn in
+ * that order; nothing when none is there, and nothing while the project is paused (#159; the flow
+ * tool still refuses past Screening while the hold is there). The notes are marked seen once the
+ * turn is pushed. A project that needs setup is not started here: the page offers it (needsSetup,
+ * startSetup). @param {(msg: SDKUserMessage) => void} push
+ * @param {{ projectDir?: string, paused?: () => boolean, frameworkDir?: string }} [deps] tests */
 export function maybeKickoffSyncHold(push, deps = {}) {
   const projectDir = deps.projectDir ?? PROJECT_DIR;
+  const frameworkDir = deps.frameworkDir ?? FRAMEWORK_DIR;
   const { tasks } = features();
   const { paused = () => tasks.isPaused(projectDir) } = deps;
   if (paused()) return;
   const hold = syncHoldKickoff(projectDir);
+  const notes = tasks.releaseNotes(projectDir, frameworkDir);
+  const extra = [hold, notes].filter(Boolean).join("\n\n") || null;
   const note = tasks.readContinueNote(projectDir);
-  if (note) push(tasks.continueTurn(projectDir, note.id, hold));
-  else if (hold) push(userTurn(hold));
+  if (note) push(tasks.continueTurn(projectDir, note.id, extra));
+  else if (extra) push(userTurn(extra));
+  if (notes) tasks.markNotesSeen(projectDir, frameworkDir);
 }

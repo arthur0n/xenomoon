@@ -130,6 +130,15 @@
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/graphify-update.sh\""
           }
         ]
+      },
+      {
+        "matcher": "Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/subagent-report-tag.mjs\""
+          }
+        ]
       }
     ],
     "SubagentStop": [

@@ -1,6 +1,6 @@
 ---
 type: findings
-title: Inngest chart: env-only upgrade needs a rollout restart
+title: "Inngest chart: env-only upgrade needs a rollout restart"
 description: A Secret or ConfigMap change does not restart pods and the Inngest chart has no checksum annotation, so after a key rotation or a helm upgrade that only changes sdkUrl the server pod keeps its old env.
 status: stable
 tags: [inngest, helm, kubernetes, stack]

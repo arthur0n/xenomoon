@@ -1,7 +1,7 @@
 ---
 type: findings
 title: Inngest restarts keep runs
-description: Runs and events survive a self-hosted Inngest server redeploy and Postgres and Redis pod restarts: runs live in Postgres, queue state in Redis when AOF is on and kept on its PVC, replayed at start.
+description: "Runs and events survive a self-hosted Inngest server redeploy and Postgres and Redis pod restarts: runs live in Postgres, queue state in Redis when AOF is on and kept on its PVC, replayed at start."
 status: stable
 tags: [inngest, postgres, redis, recovery, stack]
 generated: { by: agent:migration, at: 2026-12-11T13:22:44.602Z }

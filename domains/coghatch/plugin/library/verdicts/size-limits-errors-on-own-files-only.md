@@ -1,6 +1,6 @@
 ---
 type: verdicts
-title: Size limits: errors on our files, none on upstream
+title: "Size limits: errors on our files, none on upstream"
 description: Size and complexity limits are errors on every code file added since the base tag, in every lint config, with no comment able to lift them; upstream files get no size rule, and any lint warning fails the gate.
 status: stable
 tags: [agent-forge, quality, upstream-fork]

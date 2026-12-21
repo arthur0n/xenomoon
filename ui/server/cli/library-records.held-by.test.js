@@ -31,15 +31,17 @@ const rec = (slug, extra = []) => [
 
 test("new --held-by writes x-xenomoon-held-by in each of its three forms", () => {
   const root = lib();
-  const forms = {
-    a: "structure",
-    b: "check: lint-layer-borders",
-    c: "text: needs reading the case",
-  };
-  for (const [slug, v] of Object.entries(forms)) {
+  // A value holding `: ` is quoted, so real YAML reads it as the one string (#224).
+  /** @type {[string, string, string][]} */
+  const forms = [
+    ["a", "structure", "structure"],
+    ["b", "check: lint-layer-borders", '"check: lint-layer-borders"'],
+    ["c", "text: needs reading the case", '"text: needs reading the case"'],
+  ];
+  for (const [slug, v, line] of forms) {
     mk(root, rec(slug, ["--held-by", v]));
     const text = readFileSync(path.join(root, "findings", `${slug}.md`), "utf8");
-    assert.match(text, new RegExp(`^x-xenomoon-held-by: ${v}$`, "m"));
+    assert.ok(text.split("\n").includes(`x-xenomoon-held-by: ${line}`), text);
   }
   assert.equal(cli(root, ["check"]).code, 0);
 });

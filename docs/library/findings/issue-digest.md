@@ -6,7 +6,7 @@ status: draft
 tags: []
 generated: { by: human:Arthur Nunes, at: 2026-12-15T01:46:36.699Z }
 x-xenomoon-audience: client
-x-xenomoon-held-by: check: issuekit show --digest (ui/server/cli/issuekit-show.js)
+x-xenomoon-held-by: "check: issuekit show --digest (ui/server/cli/issuekit-show.js)"
 ---
 
 issuekit show --digest gives a stage one capped view of an issue thread (landed 2026-09-02).

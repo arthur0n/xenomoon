@@ -1,7 +1,7 @@
 ---
 type: verdicts
 title: Idempotent ERP writes by external id
-description: An ERP create is idempotent by construction: a key derived from the triggering message is set as the record's external id, read before any POST and re-read after every refusal, so stacked retries never open a second record.
+description: "An ERP create is idempotent by construction: a key derived from the triggering message is set as the record's external id, read before any POST and re-read after every refusal, so stacked retries never open a second record."
 status: stable
 x-xenomoon-amends: [one-function-per-pipeline-step-per-io]
 tags: [workflow-engine, connections]

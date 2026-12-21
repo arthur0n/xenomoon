@@ -1,6 +1,6 @@
 ---
 type: verdicts
-title: Agent-to-agent tools: thread is the session
+title: "Agent-to-agent tools: thread is the session"
 description: Agent-to-agent calls are ask/continue MCP tools over the harness's sessions API — the thread is the session id, the whole call runs under one deadline, a transport error on a status read does not end the wait, and errors name the thread.
 status: stable
 tags: [mcp, agent-forge]

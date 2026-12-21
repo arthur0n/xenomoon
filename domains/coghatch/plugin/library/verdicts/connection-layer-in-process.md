@@ -1,7 +1,7 @@
 ---
 type: verdicts
 title: Connections stay in-process
-description: The connection layer stays in-process: no connection platform (Nango, OpenConnector, superglue) and no OAuth library; the connections package hand-writes each system's auth on one shared transport.
+description: "The connection layer stays in-process: no connection platform (Nango, OpenConnector, superglue) and no OAuth library; the connections package hand-writes each system's auth on one shared transport."
 status: stable
 tags: [connections, oauth, auth, deps]
 source: platform D25

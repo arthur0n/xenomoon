@@ -1,6 +1,6 @@
 ---
 type: verdicts
-title: Agent layer: the existing agent service, not AgentKit (replaced)
+title: "Agent layer: the existing agent service, not AgentKit (replaced)"
 description: Pipelines first called an existing private agent service synchronously, one workflow step per call, rather than adopting AgentKit, because the agents were fixed procedures with a closed JSON contract.
 status: deprecated
 tags: [agent-forge, workflow-engine, llm]

@@ -1,6 +1,6 @@
 ---
 type: verdicts
-title: Change process: design, plan, build, review, prove
+title: "Change process: design, plan, build, review, prove"
 description: A change runs as — issue with design, adversarial design review, small-step plan with review, one build dispatch with code, tests and docs together, one adversarial diff review, then the owner commits and one live run is the proof.
 status: stable
 tags: [process, quality]

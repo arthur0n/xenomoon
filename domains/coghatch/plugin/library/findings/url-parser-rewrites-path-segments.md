@@ -1,7 +1,7 @@
 ---
 type: findings
 title: The URL parser rewrites dot and backslash path codes
-description: The URL parser normalises a value placed in a path, so a code containing backslashes or dot segments becomes another address: ..\products\X became /products/X.
+description: 'The URL parser normalises a value placed in a path, so a code containing backslashes or dot segments becomes another address: ..\products\X became /products/X.'
 status: stable
 tags: [node, url, security, stack]
 generated: { by: agent:migration, at: 2026-12-11T13:22:46.191Z }

@@ -1,7 +1,7 @@
 ---
 type: verdicts
 title: Platform repo plus a shared connections package
-description: Two repos: the platform (workflow app, infra, docs) and a published connections package shared by agents, pipelines and the ETL, because a package is the only shape that does not fork the connections.
+description: "Two repos: the platform (workflow app, infra, docs) and a published connections package shared by agents, pipelines and the ETL, because a package is the only shape that does not fork the connections."
 status: stable
 tags: [connections, deps]
 source: platform D9

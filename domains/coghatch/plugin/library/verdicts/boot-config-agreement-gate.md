@@ -1,7 +1,7 @@
 ---
 type: verdicts
 title: Boot script and config agree, proven by running both
-description: The VM boot script and the app's config loader must agree, and the gate proves it by behaviour: it runs the real boot script on a conf holding every required key and loads the env file it writes with the real config loader.
+description: "The VM boot script and the app's config loader must agree, and the gate proves it by behaviour: it runs the real boot script on a conf holding every required key and loads the env file it writes with the real config loader."
 status: stable
 tags: [testing, ci, infra]
 source: platform D39

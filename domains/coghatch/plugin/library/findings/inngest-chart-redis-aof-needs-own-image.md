@@ -1,7 +1,7 @@
 ---
 type: findings
 title: Inngest chart has no Redis AOF switch
-description: The Inngest chart has no AOF or args key for its bundled Redis, so AOF needs an own image: redis.conf with appendonly yes on the pinned Redis base, selected by redis.image.
+description: "The Inngest chart has no AOF or args key for its bundled Redis, so AOF needs an own image: redis.conf with appendonly yes on the pinned Redis base, selected by redis.image."
 status: stable
 tags: [inngest, helm, redis, stack]
 generated: { by: agent:migration, at: 2026-12-11T13:22:44.113Z }

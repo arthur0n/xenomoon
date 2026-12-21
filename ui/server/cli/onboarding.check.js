@@ -22,6 +22,7 @@ import {
   existsSync,
   realpathSync,
   statSync,
+  symlinkSync,
 } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -80,6 +81,13 @@ try {
   const tarFile = path.join(work, "framework.tar");
   writeFileSync(tarFile, tarBuf);
   execFileSync("tar", ["-xf", tarFile, "-C", fw]);
+  // #224: the README runs `npm ci` before the first project is added, and the library check of a
+  // write needs the `yaml` package. It is the one package the CLI path loads, so only it is linked.
+  mkdirSync(path.join(fw, "node_modules"), { recursive: true });
+  symlinkSync(
+    path.join(FRAMEWORK_DIR, "node_modules", "yaml"),
+    path.join(fw, "node_modules", "yaml"),
+  );
 
   check("framework ships the CORE plugin + the webapp domain pack (committed)", () => {
     assert.ok(

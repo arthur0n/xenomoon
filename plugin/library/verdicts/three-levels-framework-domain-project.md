@@ -1,7 +1,7 @@
 ---
 type: verdicts
 title: three-levels-framework-domain-project
-description: Target, not built yet: the framework is one install per machine (today it is one install per domain); a domain is a kind of product that changes how the framework works and holds the lessons true for anyone building it; a project's lessons stay in the project.
+description: "Target, not built yet: the framework is one install per machine (today it is one install per domain); a domain is a kind of product that changes how the framework works and holds the lessons true for anyone building it; a project's lessons stay in the project."
 status: stable
 tags: [architecture, install, domain, library, target]
 generated: { by: human:arthur0n, at: 2026-12-08T12:51:03.873Z }

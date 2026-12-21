@@ -1,6 +1,6 @@
 ---
 type: verdicts
-title: Image retention: keep-tags derived from git history
+title: "Image retention: keep-tags derived from git history"
 description: The image registry keeps the images of the last N deploys through keep-tags a CI job derives from the deploy files' git history on main, and deletes every other version after a few days.
 status: stable
 tags: [ci, infra]

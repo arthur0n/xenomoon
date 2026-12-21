@@ -104,7 +104,7 @@ const SCALAR_KEYS = [
   SUPERSEDED_BY_KEY,
 ];
 /** Keys that must hold an inline list. */
-const LIST_KEYS = ["supersedes", "amends", AMENDS_KEY, "tags"];
+export const LIST_KEYS = ["supersedes", "amends", AMENDS_KEY, "tags"];
 
 /** @param {string} s @returns {s is (typeof LEGACY_STATUSES)[number]} */
 const isLegacyStatus = (s) => LEGACY_STATUSES.includes(/** @type {any} */ (s));

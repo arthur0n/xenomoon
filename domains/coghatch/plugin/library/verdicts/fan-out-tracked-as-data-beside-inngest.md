@@ -1,7 +1,7 @@
 ---
 type: verdicts
 title: Fan-out is tracked as data beside Inngest
-description: Fan-out is tracked in the app's own batch and item tables: one fire-and-forget event per item, each worker marks its item, and the last mark closes the batch and sends one batch-done event.
+description: "Fan-out is tracked in the app's own batch and item tables: one fire-and-forget event per item, each worker marks its item, and the last mark closes the batch and sends one batch-done event."
 status: stable
 tags: [inngest, fan-out, postgres, stack]
 generated: { by: agent:migration, at: 2026-12-11T13:22:50.596Z }

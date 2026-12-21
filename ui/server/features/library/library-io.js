@@ -4,6 +4,7 @@ import { readFileSync, readdirSync, existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseFrontmatter } from "../../../lib/frontmatter.js";
+import { yamlProblems } from "../../../lib/frontmatter-yaml.js";
 import { writeRecorded } from "./safe-path.js";
 import {
   RESERVED,
@@ -69,14 +70,19 @@ export function readLibrary(root, { strict = true } = {}) {
       if (!f.endsWith(".md") || RESERVED.has(f)) continue;
       const rel = `${e.name}/${f}`;
       const slug = f.slice(0, -3);
-      const { data, body } = parseFrontmatter(readFileSync(path.join(dir, f), "utf8"));
+      const text = readFileSync(path.join(dir, f), "utf8");
+      const { data, body } = parseFrontmatter(text);
       kd.bodies.set(slug, body);
       if (!data) {
         kd.problems.push(`${rel}: no frontmatter`);
         continue;
       }
       const problems = strict
-        ? [...fieldProblems(data, { strict: true, folder: e.name }), ...bodyProblems(body)]
+        ? [
+            ...fieldProblems(data, { strict: true, folder: e.name }),
+            ...bodyProblems(body),
+            ...yamlProblems(text, data),
+          ]
         : fieldProblems(data);
       for (const p of problems) kd.problems.push(`${rel}: ${p}`);
       kd.records.push(toRecord(slug, e.name, data));

@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as prettier from "prettier";
+import YAML from "yaml";
 import { RecordRefusal, amendRecord, createRecord, supersedeRecord } from "./record-ops.js";
 import { renderRecord } from "./record-ops.text.js";
 
@@ -153,6 +154,21 @@ test("a rendered record passes prettier --check, with short tags and with tags l
   for (const tags of [[], ["one", "two"], tag(6), tag(7), tag(9), long]) {
     const r = renderRecord({ kind: "decisions", slug: "use-x", description: "The verdict.", tags, sections: { why: "Said so." } }, "human:test", "2026-01-01T00:00:00.000Z"); // prettier-ignore
     assert.ok("text" in r, "refused" in r ? r.refused : "");
+    assert.ok(await prettier.check(r.text, options), r.text);
+  }
+});
+
+test("a rendered record with values real YAML needs quoted reads back equal in YAML and passes prettier", async () => {
+  const filepath = path.resolve(import.meta.dirname, "../../../../docs/library/decisions/use-x.md");
+  const options = { ...(await prettier.resolveConfig(filepath)), filepath };
+  const odd = ["`code` first", "a: b", "keep text # not a comment", `say "hi"`, "it's", "C:\\dir\\x", "true", "42"]; // prettier-ignore
+  const wrapped = [...odd, ...Array.from({ length: 6 }, (_, i) => `tag-number-${i}`)];
+  for (const [i, title] of odd.entries()) {
+    const tags = i === 0 ? wrapped : [title, "plain"];
+    const rec = { kind: "decisions", slug: "use-x", title, description: "The verdict.", tags };
+    const r = renderRecord(rec, "human:test", "2026-01-01T00:00:00.000Z");
+    assert.ok("text" in r, "refused" in r ? r.refused : "");
+    assert.partialDeepStrictEqual(YAML.parse(r.text.split("---\n")[1] ?? ""), { title, tags });
     assert.ok(await prettier.check(r.text, options), r.text);
   }
 });

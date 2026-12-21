@@ -1,6 +1,6 @@
 ---
 type: verdicts
-title: Warehouse queries: byte cap, dry run, budget alert
+title: "Warehouse queries: byte cap, dry run, budget alert"
 description: Every warehouse query runs with a billed-bytes cap read from config, a non-trivial query is dry-run first, and every project has a low budget alert.
 status: stable
 tags: [data-warehouse, cost]

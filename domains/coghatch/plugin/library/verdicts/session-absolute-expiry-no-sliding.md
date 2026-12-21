@@ -1,6 +1,6 @@
 ---
 type: verdicts
-title: Session: absolute expiry, no sliding renewal
+title: "Session: absolute expiry, no sliding renewal"
 description: A browser session at the access hub ends a fixed time after sign-in with no sliding renewal, because expiry is only a silent redirect through the identity provider.
 status: stable
 tags: [auth, security]

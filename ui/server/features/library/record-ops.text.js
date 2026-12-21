@@ -1,7 +1,8 @@
 // The text of a new record and its checks (#76), moved out of record-ops.js so a pure caller (the
 // Design's decisions to keep) refuses at approval what createRecord would refuse at write time:
 // one renderer, one check. No file access here.
-import { formatValue, parseFrontmatter } from "../../../lib/frontmatter.js";
+import { formatScalar, formatValue, parseFrontmatter } from "../../../lib/frontmatter.js";
+import { yamlProblems } from "../../../lib/frontmatter-yaml.js";
 import { AUDIENCE_KEY, RECORD_STATUSES, bodyProblems, fieldProblems } from "../../../lib/records.js"; // prettier-ignore
 import { roundTripProblems } from "./library-write-check.js";
 
@@ -19,7 +20,11 @@ export const KEBAB = /^[a-z0-9][a-z0-9-]*$/;
 export function strictProblems(label, text, folder) {
   const { data, body } = parseFrontmatter(text);
   const problems = data
-    ? [...fieldProblems(data, { strict: true, folder }), ...bodyProblems(body)]
+    ? [
+        ...fieldProblems(data, { strict: true, folder }),
+        ...bodyProblems(body),
+        ...yamlProblems(text, data),
+      ]
     : ["no frontmatter"];
   return problems.map((p) => `${label}: ${p}`);
 }
@@ -51,11 +56,11 @@ const WIDTH = 100;
  * comma (both shapes read back through parseFrontmatter).
  * @param {string} key @param {import("../../../lib/frontmatter.js").FrontmatterValue} value
  */
-function fieldText(key, value) {
+export function fieldText(key, value) {
   const inline = formatValue(value);
   if (!Array.isArray(value) || key.length + 2 + inline.length <= WIDTH) return `${key}: ${inline}`;
   if (2 + inline.length <= WIDTH) return `${key}:\n  ${inline}`;
-  return `${key}:\n  [\n${value.map((v) => `    ${v},\n`).join("")}  ]`;
+  return `${key}:\n  [\n${value.map((v) => `    ${formatScalar(v, true)},\n`).join("")}  ]`;
 }
 
 /**

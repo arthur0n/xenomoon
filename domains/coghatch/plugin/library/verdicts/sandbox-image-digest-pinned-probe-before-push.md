@@ -1,6 +1,6 @@
 ---
 type: verdicts
-title: Sandbox image: pinned, probed, then pushed
+title: "Sandbox image: pinned, probed, then pushed"
 description: The sandbox image is a small digest-pinned base with a fixed tool list; CI probes the built image and runs the sandbox contract suite before pushing, and the VM pre-pulls the digest before switching to it.
 status: stable
 tags: [agent-forge, sandbox, ci]

@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { parseFrontmatter } from "../../../lib/frontmatter.js";
+import { sameRecord } from "./land.compare.js";
 import { keepRecords, keepSpec, landBy } from "../tasks/design-record.keep.js";
 import { findOpenFlow } from "../tasks/flow-task.js";
 import {
@@ -45,16 +46,6 @@ let storeWriter = null;
  * @param {FlowWriter} w */
 export function useFlowWriter(w) {
   storeWriter = w;
-}
-
-/** A record's content without its `generated` stamp (time and author differ on every write) and
- * without the body's end newlines (a record landed before #215 ends with an extra blank line).
- * @param {string} text */
-function comparable(text) {
-  const { data, body } = parseFrontmatter(text);
-  const rest = { ...data };
-  delete rest.generated;
-  return JSON.stringify([rest, body.replace(/\n+$/, "")]);
 }
 
 /** The renderer's input for a stored record. @param {LandRecord} r */
@@ -198,7 +189,7 @@ function landPlan(root, issue, records, listed, nowInternal) {
       return { refused: `${file} exists and was not written for issue ${issue}: rename or remove it; nothing written` }; // prettier-ignore
     const text = rendered(r, issue);
     const old = own.get(r.id);
-    if (old && comparable(old.text) === comparable(text)) {
+    if (old && sameRecord(old.text, text)) {
       plan.unchanged.push(r.id);
       next.push(old.earlier ? earlierEntry(r.id) : { id: r.id, sha256: old.landedSha ?? old.sha });
       continue;
@@ -491,7 +482,7 @@ function unlandedIn(root, issue, records, listed, internal) {
       const old = own.get(r.id);
       if (old === undefined) return true;
       if (amended(old)) return false;
-      return comparable(old.text) !== comparable(rendered(r, issue));
+      return !sameRecord(old.text, rendered(r, issue));
     }).length
   );
 }

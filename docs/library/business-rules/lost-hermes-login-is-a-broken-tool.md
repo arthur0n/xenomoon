@@ -1,7 +1,7 @@
 ---
 type: business-rules
 title: A lost Hermes login is a broken tool, shown with the exact login command
-description: When the Hermes login is gone, the hub says so and gives the right login command; the check says 'logged out' with it, and the Hive treats a run failed for a lost login as a broken tool: it stops, no Hermes retry, no quiet switch to another researcher.
+description: "When the Hermes login is gone, the hub says so and gives the right login command; the check says 'logged out' with it, and the Hive treats a run failed for a lost login as a broken tool: it stops, no Hermes retry, no quiet switch to another researcher."
 status: stable
 tags: [hermes, login, research]
 generated: { by: agent:xenomoon:product-owner, at: 2026-12-15T15:15:55.510Z }

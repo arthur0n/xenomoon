@@ -1,6 +1,6 @@
 ---
 type: verdicts
-title: Size limits: errors on our files, warnings on upstream
+title: "Size limits: errors on our files, warnings on upstream"
 description: Size and complexity limits were errors on files wholly ours and warnings on upstream files, so upstream code never had to be rewritten.
 status: deprecated
 tags: [agent-forge, quality, upstream-fork]

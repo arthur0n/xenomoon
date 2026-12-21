@@ -1,6 +1,6 @@
 ---
 type: verdicts
-title: Test once, deploy once: a timer deploys main, How far go live dispatches it
+title: "Test once, deploy once: a timer deploys main, How far go live dispatches it"
 description: A push to main never deploys; a timer deploys main in batches, a manual dispatch deploys at once, and a green deploy marks each issue in it as deployed.
 status: stable
 tags: [ci]

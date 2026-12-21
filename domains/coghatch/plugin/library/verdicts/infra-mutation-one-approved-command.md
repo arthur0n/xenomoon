@@ -1,6 +1,6 @@
 ---
 type: verdicts
-title: Infra: an issue first, then one approved command, then its output
+title: "Infra: an issue first, then one approved command, then its output"
 description: Every cloud or server mutation is written into an issue first, approved per command, run once exactly as printed, and its output pasted back; read-only checks may run first.
 status: stable
 tags: [convention, infra]

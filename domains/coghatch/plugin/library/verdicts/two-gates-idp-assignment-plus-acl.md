@@ -1,6 +1,6 @@
 ---
 type: verdicts
-title: Two gates: identity-provider assignment plus the ACL
+title: "Two gates: identity-provider assignment plus the ACL"
 description: Access was gated twice, by "assignment required" on the identity provider app (IT decides who may enter) and by the access hub ACL (which apps), so each owner answered one question.
 status: deprecated
 tags: [auth, security]

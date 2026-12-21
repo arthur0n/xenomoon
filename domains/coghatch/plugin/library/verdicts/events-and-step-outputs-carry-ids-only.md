@@ -1,7 +1,7 @@
 ---
 type: verdicts
 title: Events carry ids, not data rows
-description: Events carry ids and counts, never data rows, and steps return counts only: each worker run gets a batch id and a row number and reads its own row from the app's database.
+description: "Events carry ids and counts, never data rows, and steps return counts only: each worker run gets a batch id and a row number and reads its own row from the app's database."
 status: stable
 tags: [inngest, events, steps, stack]
 generated: { by: agent:migration, at: 2026-12-11T13:22:50.178Z }

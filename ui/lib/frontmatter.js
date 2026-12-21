@@ -8,11 +8,16 @@
 /** @typedef {string | string[] | Record<string, string>} FrontmatterValue */
 /** @typedef {Record<string, FrontmatterValue>} FrontmatterData */
 
-/** Strip one layer of matching quotes off a YAML scalar. @param {string} s */
+/**
+ * Strip one layer of matching quotes off a YAML scalar and decode what the writer escapes:
+ * `\\` and `\"` inside double quotes, `''` inside single quotes.
+ * @param {string} s
+ */
 function unquote(s) {
   const t = s.trim();
-  if (t.length >= 2 && (t[0] === '"' || t[0] === "'") && t.endsWith(t[0])) return t.slice(1, -1);
-  return t;
+  if (t.length < 2 || (t[0] !== '"' && t[0] !== "'") || !t.endsWith(t[0])) return t;
+  const inner = t.slice(1, -1);
+  return t[0] === "'" ? inner.replaceAll("''", "'") : inner.replace(/\\(["\\])/g, "$1");
 }
 
 /**
@@ -42,7 +47,8 @@ export function listEnd(s) {
 }
 
 /**
- * Indexes of each `ch` outside a `"…"` or `'…'` quote (an unclosed quote hides the rest).
+ * Indexes of each `ch` outside a `"…"` or `'…'` quote (an unclosed quote hides the rest). Inside
+ * double quotes a backslash escapes the next character, so `\"` does not close the quote.
  * @param {string} s @param {string} ch
  * @returns {number[]}
  */
@@ -52,7 +58,8 @@ function outsideQuotes(s, ch) {
   let quote = "";
   for (let i = 0; i < s.length; i += 1) {
     const c = s[i];
-    if (quote) quote = c === quote ? "" : quote;
+    if (quote === '"' && c === "\\") i += 1;
+    else if (quote) quote = c === quote ? "" : quote;
     else if (c === '"' || c === "'") quote = c;
     else if (c === ch) at.push(i);
   }
@@ -126,31 +133,87 @@ function readValue(lines, at, first) {
 }
 
 /**
+ * The index of the last line the reader takes as the value of the key on line `at` (the same
+ * rule parseBlock reads by), so a caller can tell which lines the reader reads and which it ignores.
+ * @param {string[]} lines  the frontmatter block's lines, fences excluded @param {number} at
+ */
+export function valueEnd(lines, at) {
+  const clean = lines.map((l) => l.replace(/\r$/, ""));
+  return readValue(clean, at, (clean[at]?.match(KEY)?.[2] ?? "").trim()).last;
+}
+
+/**
+ * The text between a document's `---` fences (fences excluded) and the index of the `\n` before
+ * the closing fence, or null when there is no block.
+ * @param {string} text
+ * @returns {{ block: string, close: number } | null}
+ */
+export function frontmatterBlock(text) {
+  const open = text.startsWith("---\n") ? 4 : text.startsWith("---\r\n") ? 5 : 0;
+  const close = open ? text.indexOf("\n---", open) : -1;
+  return close === -1 ? null : { block: text.slice(open, close), close };
+}
+
+/**
  * Split a `---`-fenced frontmatter block off a markdown document. Returns
  * `data: null` (and the untouched text as `body`) when there is no block.
  * @param {string} text
  * @returns {{ data: FrontmatterData | null, body: string }}
  */
 export function parseFrontmatter(text) {
-  const open = text.startsWith("---\n") ? 4 : text.startsWith("---\r\n") ? 5 : 0;
-  if (!open) return { data: null, body: text };
-  const close = text.indexOf("\n---", open);
-  if (close === -1) return { data: null, body: text };
-  const data = parseBlock(text.slice(open, close));
+  const fm = frontmatterBlock(text);
+  if (!fm) return { data: null, body: text };
+  const { block, close } = fm;
+  const data = parseBlock(block);
   // close + 4 sits on the char right after the closing `---`; skip its newline if present.
   const after = text.slice(close + 4);
   const skip = after.startsWith("\n") ? 1 : after.startsWith("\r\n") ? 2 : 0;
   return { data, body: after.slice(skip) };
 }
 
+/** First characters a plain YAML scalar may not have (a `-`, `?` or `:` only before a space). */
+const BAD_START = /^([[\]{}#&*!|>'"%@`,]|[-?:](\s|$))/;
+/** Texts YAML 1.2 (core schema) reads as null, a boolean or a number, not as the string. */
+const NOT_TEXT = [
+  /^(~|null|Null|NULL|true|True|TRUE|false|False|FALSE)$/,
+  /^[-+]?(\.[0-9]+|[0-9]+(\.[0-9]*)?)([eE][-+]?[0-9]+)?$/,
+  /^(0o[0-7]+|0x[0-9a-fA-F]+|[-+]?\.(inf|Inf|INF)|\.(nan|NaN|NAN))$/,
+];
+
+/**
+ * Whether a string must be quoted to read back the same in real YAML and in this reader: an
+ * empty or space-edged text, a bad first character, `: ` or ` #` inside, a trailing `:`, a
+ * non-text word, a backslash; inside a flow list or mapping also `,`, `[`, `]`, `{`, `}` and any
+ * quote (this reader's item scanner would take it for the start of a quoted part).
+ * @param {string} s @param {boolean} flow
+ */
+function needsQuotes(s, flow) {
+  if (s === "" || s !== s.trim() || BAD_START.test(s) || /:(\s|$)|\s#|\\/.test(s)) return true;
+  return NOT_TEXT.some((re) => re.test(s)) || (flow && /[,[\]{}"']/.test(s));
+}
+
+/**
+ * One scalar as the writer prints it: plain when that reads back the same, else quoted the way
+ * prettier keeps it: single quotes when it holds a backslash (no escapes in them), else double
+ * quotes unless it holds more `"` than `'`.
+ * @param {string} s @param {boolean} [flow]  a list or mapping item
+ */
+export function formatScalar(s, flow = false) {
+  if (!needsQuotes(s, flow)) return s;
+  const doubles = s.split('"').length;
+  const singles = s.split("'").length;
+  if (s.includes("\\") || doubles > singles) return `'${s.replaceAll("'", "''")}'`;
+  return `"${s.replaceAll('"', '\\"')}"`;
+}
+
 /** Render one value in the same subset the parser reads. @param {FrontmatterValue} v */
 export function formatValue(v) {
-  if (Array.isArray(v)) return `[${v.join(", ")}]`;
+  if (Array.isArray(v)) return `[${v.map((x) => formatScalar(x, true)).join(", ")}]`;
   if (typeof v === "object") {
-    const pairs = Object.entries(v).map(([k, x]) => `${k}: ${x}`);
+    const pairs = Object.entries(v).map(([k, x]) => `${k}: ${formatScalar(x, true)}`);
     return pairs.length ? `{ ${pairs.join(", ")} }` : "{}";
   }
-  return v;
+  return formatScalar(v);
 }
 
 /**

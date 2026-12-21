@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseFrontmatter, formatValue, setFrontmatterFields } from "./frontmatter.js";
 import { toRecord } from "./records.js";
+import YAML from "yaml";
 
 const GEN = "generated: { by: human:arthur, at: 2026-11-02T10:00:00Z }";
 
@@ -119,4 +120,35 @@ test("an unclosed quote in a list: the value stays a string and the next key sur
 test("#73 gap b: a quoted comma inside a list item stays in the item", () => {
   const { data } = parseFrontmatter(`---\ntags: ["a, b", 'c,d', e]\n---\n`);
   assert.deepEqual(data?.tags, ["a, b", "c,d", "e"]);
+});
+
+/** Values real YAML refuses or reads differently when written plain. */
+const ODD = ["`code` first", "C:\\dir\\x", "a: b", "keep # this", `say "hi"`, "it's", `"both" it's`, "true", "42", "", " pad", "- item", "x, y", "[z]", "end:"]; // prettier-ignore
+
+test("#224 formatValue quotes what real YAML needs quoted: a backtick start, a backslash", () => {
+  assert.equal(formatValue("`code` first"), '"`code` first"');
+  assert.equal(formatValue("C:\\dir\\x"), "'C:\\dir\\x'");
+  assert.equal(formatValue(`say "hi"`), `say "hi"`);
+  assert.equal(formatValue([`say "hi"`, "it's"]), `['say "hi"', "it's"]`);
+  assert.equal(formatValue("plain words"), "plain words");
+  assert.equal(formatValue({ by: "human:arthur", at: "2026-11-02T10:00:00Z" }), "{ by: human:arthur, at: 2026-11-02T10:00:00Z }"); // prettier-ignore
+});
+
+test("#224 every odd value, as a scalar, a list item and a mapping item, reads back equal in YAML and here", () => {
+  // A comma in a mapping item stays refused (the reader splits a mapping on every comma).
+  const m = Object.fromEntries(ODD.filter((v) => !v.includes(",")).map((v, i) => [`k${i}`, v]));
+  const data = { s: "", l: ODD.filter(Boolean), m };
+  for (const v of ODD) {
+    const text = setFrontmatterFields("---\nx: y\n---\n", { ...data, s: v });
+    const block = text.split("---\n")[1] ?? "";
+    assert.deepEqual(YAML.parse(block), { x: "y", ...data, s: v }, block);
+    assert.deepEqual(parseFrontmatter(text).data, { x: "y", ...data, s: v }, block);
+  }
+});
+
+test("#224 unquote decodes \\\\, \\\" and '' and a list honours an escaped double quote", () => {
+  const { data } = parseFrontmatter(
+    `---\na: "x\\\\y \\"q\\""\nb: 'it''s'\nl: ["p\\", q", r]\n---\n`,
+  );
+  assert.deepEqual(data, { a: 'x\\y "q"', b: "it's", l: ['p", q', "r"] });
 });

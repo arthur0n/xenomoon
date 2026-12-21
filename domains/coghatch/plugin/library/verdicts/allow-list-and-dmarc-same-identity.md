@@ -1,7 +1,7 @@
 ---
 type: verdicts
 title: Allow-list and DMARC name one identity
-description: An inbound mail is accepted only when the sender allow-list and DMARC name the same identity: the DMARC header.from domain must equal the domain of the single parsed From address.
+description: "An inbound mail is accepted only when the sender allow-list and DMARC name the same identity: the DMARC header.from domain must equal the domain of the single parsed From address."
 status: stable
 x-xenomoon-amends: [inbound-mail-cloudflare-email-worker]
 tags: [email, security]

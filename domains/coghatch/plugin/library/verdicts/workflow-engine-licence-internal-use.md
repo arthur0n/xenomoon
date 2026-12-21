@@ -1,6 +1,6 @@
 ---
 type: verdicts
-title: Workflow engine licence: internal use only
+title: "Workflow engine licence: internal use only"
 description: The self-hosted workflow engine's licence is accepted for internal use with no obligation; offering it to clients as a service needs a licence review first.
 status: stable
 tags: [workflow-engine, security]

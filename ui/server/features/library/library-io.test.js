@@ -110,6 +110,33 @@ ${body}`,
   assert.equal(res.records, 1);
 });
 
+test("strict (#224): a record real YAML refuses is named, and the checked write of it is undone", async () => {
+  const { checkedWrite } = await import("./project-write.js");
+  const { safeWrite } = await import("./safe-path.js");
+  const good = `---
+type: verdicts
+title: Pick queue
+description: d
+status: stable
+generated: { by: human:x, at: 2026-11-07T10:00:00+00:00 }
+---
+Decision.
+
+## Why
+
+w
+`;
+  const root = fixture("yaml", { "verdicts/index.md": "# Verdicts\n", "verdicts/pick-queue.md": good }); // prettier-ignore
+  const file = path.join(root, "verdicts/pick-queue.md");
+  const bad = good.replace("description: d", "description: `npm test` reads: it");
+  const r = checkedWrite(root, () => {
+    safeWrite(root, file, bad);
+  });
+  assert.ok("refused" in r);
+  assert.match(r.refused, /verdicts\/pick-queue\.md: real YAML refuses the frontmatter/);
+  assert.equal(fs.readFileSync(file, "utf8"), good);
+});
+
 test("defaultRoots: the framework library plus each domain pack's plugin/library that exists", async () => {
   const { defaultRoots, REPO } = await import("./library-io.js");
   const domains = path.join(REPO, "domains");

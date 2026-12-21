@@ -1,6 +1,6 @@
 ---
 type: verdicts
-title: Raw bucket: incoming, raw, transformed
+title: "Raw bucket: incoming, raw, transformed"
 description: Each client's raw bucket has three prefixes — incoming (the queue), raw (immutable archive and replay source) and transformed (load-ready, deterministic paths), with a 90-day move to cold storage.
 status: stable
 tags: [data-warehouse, storage, etl]

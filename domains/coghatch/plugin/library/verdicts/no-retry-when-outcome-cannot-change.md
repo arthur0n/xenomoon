@@ -1,7 +1,7 @@
 ---
 type: verdicts
 title: Do not retry what cannot change
-description: A retry that cannot change the outcome is not made: terminal agent turn outcomes are returned from the step and turned into a non-retriable error by the wiring, so the failure mail goes out within one budget.
+description: "A retry that cannot change the outcome is not made: terminal agent turn outcomes are returned from the step and turned into a non-retriable error by the wiring, so the failure mail goes out within one budget."
 status: stable
 x-xenomoon-amends: [agent-turn-budget-and-cancel]
 tags: [workflow-engine, agent-forge]

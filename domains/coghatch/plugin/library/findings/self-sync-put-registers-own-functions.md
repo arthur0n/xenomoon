@@ -1,7 +1,7 @@
 ---
 type: findings
 title: A sync PUT registers the receiving process's own functions
-description: A sync PUT without the x-inngest-sync-kind header is out-of-band: the SDK posts the receiving process's own function list to the server's /fn/register, so the server never fetches it through the Service URL.
+description: "A sync PUT without the x-inngest-sync-kind header is out-of-band: the SDK posts the receiving process's own function list to the server's /fn/register, so the server never fetches it through the Service URL."
 status: stable
 tags: [inngest, sync, sdk, stack]
 generated: { by: agent:migration, at: 2026-12-11T13:22:47.284Z }

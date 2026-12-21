@@ -1,7 +1,7 @@
 ---
 type: verdicts
 title: A cron function only sends an event
-description: A scheduled function is a thin starter made by one shared builder: on its cron it sends one run-now event with no data, and all logic sits in the function that event triggers.
+description: "A scheduled function is a thin starter made by one shared builder: on its cron it sends one run-now event with no data, and all logic sits in the function that event triggers."
 status: stable
 tags: [inngest, cron, stack]
 generated: { by: agent:migration, at: 2026-12-11T13:27:15.052Z }

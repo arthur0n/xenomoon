@@ -1,7 +1,7 @@
 ---
 type: sources
 title: Framework sources — external material the FRAMEWORK itself adapted
-description: Registry of sources for framework-level (meta/methodology) capabilities: what we took, what we deliberately dropped, where to fetch the rest.
+description: "Registry of sources for framework-level (meta/methodology) capabilities: what we took, what we deliberately dropped, where to fetch the rest."
 generated: { by: human:migrate, at: 2026-11-08T00:00:00Z }
 ---
 

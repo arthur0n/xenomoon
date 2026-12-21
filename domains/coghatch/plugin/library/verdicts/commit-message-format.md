@@ -1,7 +1,7 @@
 ---
 type: verdicts
 title: Commit message format
-description: Commit subject is `<label>(#<issue>): <what>`, imperative, lower case, no trailing period; the gate is green before the commit.
+description: "Commit subject is `<label>(#<issue>): <what>`, imperative, lower case, no trailing period; the gate is green before the commit."
 status: stable
 tags: [convention, git]
 generated: { by: human:migrate, at: 2026-09-05T00:00:00Z }

@@ -18,6 +18,8 @@ import {
 } from "../../../lib/records.js";
 import { readLibrary } from "./library-io.js";
 import { writeAllOrNone } from "./library-migrate.write.js";
+import { repairFrontmatter, splitBlock } from "./library-migrate.repair.js";
+import { yamlProblems } from "../../../lib/frontmatter-yaml.js";
 
 /** Section caps on non-blank lines; overflow moves to the end of `## Context`. */
 const CAPS = { "## Why": 3, "## Rejected": 5, "## Consequences": 3 };
@@ -344,17 +346,20 @@ function head(parsed, fm, slug) {
 export function migrateRecord({ text: input, folder, slug, mtime }) {
   const text = input.replace(/\r\n/g, "\n");
   const { data, body } = parseFrontmatter(text);
-  if (data && !fieldProblems(data, { strict: true, folder }).length && !bodyProblems(body).length)
-    return { text, changed: text !== input };
+  if (data && !fieldProblems(data, { strict: true, folder }).length && !bodyProblems(body).length) {
+    const out = repairFrontmatter(text).text;
+    return { text: out, changed: out !== input };
+  }
   const fm = data ?? {};
   const parsed = parseBody(body);
   const { decision, title, description } = head(parsed, fm, slug);
   const sections = buildSections(parsed, decision, description);
   const fields = buildFields(rawFields(text), fm, { folder, title, description, mtime });
-  return { text: `---\n${fields.join("\n")}\n---\n\n${fitBody(sections)}`, changed: true };
+  const out = `---\n${fields.join("\n")}\n---\n\n${fitBody(sections)}`;
+  return { text: repairFrontmatter(out).text, changed: true };
 }
 
-/** @typedef {{ key: string, lines: string[] }} Group  one frontmatter key with its continuation lines */
+/** @typedef {import("./library-migrate.repair.js").Group} Group */
 /**
  * @typedef {object} RootFile
  * @property {string} key   `kind/slug`
@@ -364,30 +369,6 @@ export function migrateRecord({ text: input, folder, slug, mtime }) {
  * @property {string} text
  * @property {import("../../../lib/frontmatter.js").FrontmatterData} data
  */
-
-/**
- * Split a frontmatter block into key groups (a key line plus the non-blank, non-key lines after
- * it; a blank or leading line is its own group with key ""), keeping the line ending (LF or CRLF).
- * Joining the groups back gives the text byte for byte. Null when there is no block.
- * @param {string} text
- */
-function splitBlock(text) {
-  const eol = text.startsWith("---\r\n") ? "\r\n" : "\n";
-  if (!text.startsWith(`---${eol}`)) return null;
-  const close = text.indexOf(`${eol}---`, 3);
-  if (close === -1) return null;
-  /** @type {Group[]} */
-  const groups = [];
-  for (const l of text.slice(3 + eol.length, close).split(eol)) {
-    const key = l.match(/^([A-Za-z][\w-]*):/)?.[1];
-    const prev = groups[groups.length - 1];
-    if (!key && prev?.key && l.trim()) prev.lines.push(l);
-    else groups.push({ key: key ?? "", lines: [l] });
-  }
-  /** @param {Group[]} gs */
-  const join = (gs) => `---${eol}${gs.flatMap((g) => g.lines).join(eol)}${text.slice(close)}`;
-  return { groups, join };
-}
 
 /**
  * Every record file of one root (the library gate's walk, readLibrary: `<root>/<kind>/*.md`,
@@ -475,7 +456,9 @@ function rewriteRecord(f, next, problems) {
     groups.push({ key: SUPERSEDED_BY_KEY, lines: [set(SUPERSEDED_BY_KEY, `/${next}.md`)] });
     changes.push(`${SUPERSEDED_BY_KEY}: /${next}.md added`);
   }
-  return { text: block.join(groups), changes };
+  const repaired = repairFrontmatter(block.join(groups));
+  if (repaired.keys.length) changes.push(`quoted for YAML: ${repaired.keys.join(", ")}`);
+  return { text: repaired.text, changes };
 }
 
 /**
@@ -493,8 +476,8 @@ function chainDepth(by, key) {
 /**
  * Rewrite one library root from OKF v0.2 to v0.3 (#76): `supersedes: [X]` on a new record becomes
  * `superseded_by: /<kind>/<slug>.md` (the new record, root form, §6) on X and leaves the new record;
- * `amends` → `x-xenomoon-amends`, `audience` → `x-xenomoon-audience`. Every other line and the body
- * stay byte for byte. Repeatable: a v0.3 or mixed root gets only what is left to do. Any problem (a
+ * `amends` → `x-xenomoon-amends`, `audience` → `x-xenomoon-audience`; a key real YAML refuses or reads
+ * differently is quoted (#224, repairFrontmatter). Every other line and the body stay byte for byte. Repeatable: a v0.3 or mixed root gets only what is left to do. Any problem (a
  * link to a missing record, conflicting keys) writes nothing for the whole root; so does `dryRun`;
  * a write error puts back the files already written and is returned as the root's problem.
  * @param {string} root
@@ -513,6 +496,9 @@ export function migrateLibraryV03(root, { dryRun = false, io } = {}) {
   const writes = [];
   for (const f of files) {
     const out = rewriteRecord(f, by.get(f.key), problems);
+    // Every record, changed or not, is checked by real YAML before any file is written (#224):
+    // all or none.
+    for (const p of yamlProblems(out.text)) problems.push(`${f.rel}: ${p}`);
     if (!out.changes.length) continue;
     changes.push({ file: f.rel, changes: out.changes });
     writes.push({ w: [f.file, out.text, f.text], depth: chainDepth(by, f.key) });

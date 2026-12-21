@@ -1,7 +1,7 @@
 ---
 type: verdicts
 title: one-workspace-with-framework-and-projects-folders
-description: Target, not built yet: a machine has one workspace folder whose name carries no domain, holding framework/ (the one framework copy, where the hub is started) and projects/ (every project); a domain is a folder inside the framework copy.
+description: "Target, not built yet: a machine has one workspace folder whose name carries no domain, holding framework/ (the one framework copy, where the hub is started) and projects/ (every project); a domain is a folder inside the framework copy."
 status: stable
 tags: [architecture, install, layout, target]
 generated: { by: human:arthur0n, at: 2026-12-08T20:59:01.259Z }

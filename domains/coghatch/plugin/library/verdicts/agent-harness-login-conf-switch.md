@@ -1,7 +1,7 @@
 ---
 type: verdicts
 title: Harness login is a conf switch
-description: The agent harness's OIDC login is a conf switch: present client id turns it on with the client secret read from Secret Manager, absent means login off, and the boot script refuses any half-set combination.
+description: "The agent harness's OIDC login is a conf switch: present client id turns it on with the client secret read from Secret Manager, absent means login off, and the boot script refuses any half-set combination."
 status: stable
 tags: [auth, secrets, infra]
 source: platform D36

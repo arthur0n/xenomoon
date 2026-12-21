@@ -1,7 +1,7 @@
 ---
 type: verdicts
 title: Redact by value, before truncating
-description: Error redaction in the connections package is value-aware and runs before truncation: every thrown error scrubs secret patterns and the exact credential values used, on every path that renders a vendor body.
+description: "Error redaction in the connections package is value-aware and runs before truncation: every thrown error scrubs secret patterns and the exact credential values used, on every path that renders a vendor body."
 status: stable
 tags: [security, connections, secrets]
 source: platform D24

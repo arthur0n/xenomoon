@@ -1,6 +1,6 @@
 ---
 type: verdicts
-title: Pilot harness: no login, reached through a proxy
+title: "Pilot harness: no login, reached through a proxy"
 description: For the pilot the agent harness ran with no login, bound to localhost and reached only through an authenticated tunnel, the same trust model as the old runtime.
 status: deprecated
 tags: [agent-forge, auth]

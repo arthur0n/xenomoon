@@ -1,7 +1,7 @@
 ---
 type: findings
 title: A step's outside effect runs at least once
-description: A step with an outside effect runs at least once: if the pod dies after the vendor accepted the call and before the step result is stored, the retry repeats the call.
+description: "A step with an outside effect runs at least once: if the pod dies after the vendor accepted the call and before the step result is stored, the retry repeats the call."
 status: stable
 tags: [inngest, steps, idempotency, stack]
 generated: { by: agent:migration, at: 2026-12-11T13:22:49.057Z }

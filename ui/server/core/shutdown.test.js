@@ -2,7 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { createShutdown } from "./shutdown.js";
-import { killOnExit, stopGatewayAndWait } from "../integrations/hermes/hermes-gateway.js";
 
 /** A process-like signal source, an exit recorder and a shutdown path bound to both.
  * @param {number} [stepTimeoutMs] */
@@ -114,55 +113,4 @@ test("an unregistered step does not run", async () => {
   off();
   await h.sd.runShutdown();
   assert.equal(ran, 0);
-});
-
-/** A child-process stand-in: kill() records the signal and emits exit. */
-function fakeChild() {
-  const child = Object.assign(new EventEmitter(), {
-    killed: false,
-    /** @type {number | null} */ exitCode: null,
-    /** @type {string | null} */ signalCode: null,
-    /** @type {string[]} */ signals: [],
-    /** @param {string} sig */
-    kill(sig) {
-      child.signals.push(sig);
-      child.killed = true;
-      setImmediate(() => {
-        child.signalCode = sig;
-        child.emit("exit", null, sig);
-      });
-      return true;
-    },
-  });
-  return child;
-}
-
-test("hermes: SIGTERM stops the gateway through the shutdown path and exits 0", async () => {
-  const h = harness();
-  const child = fakeChild();
-  const proc = new EventEmitter();
-  killOnExit(/** @type {any} */ (child), { proc, register: h.sd.registerShutdownStep });
-  h.proc.emit("SIGTERM");
-  await h.exitedP;
-  assert.deepEqual(child.signals, ["SIGTERM"]);
-  assert.equal(child.signalCode, "SIGTERM");
-  assert.deepEqual(h.exits, [0]);
-  // The gateway no longer owns any signal or the exit.
-  assert.equal(proc.listenerCount("SIGTERM"), 0);
-  assert.equal(proc.listenerCount("SIGINT"), 0);
-});
-
-test("hermes: a direct process exit still kills the gateway synchronously", () => {
-  const child = fakeChild();
-  const proc = new EventEmitter();
-  killOnExit(/** @type {any} */ (child), { proc, register: () => {} });
-  proc.emit("exit", 1);
-  assert.deepEqual(child.signals, ["SIGTERM"]);
-});
-
-test("hermes: stopping a gateway that already exited sends no signal", async () => {
-  const child = fakeChild();
-  child.exitCode = 0;
-  await stopGatewayAndWait(/** @type {any} */ (child));
-  assert.deepEqual(child.signals, []);
 });

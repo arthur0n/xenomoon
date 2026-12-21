@@ -19,7 +19,12 @@ import {
   KIMI_DEFAULT_ROLES,
 } from "../core/config.js";
 import { checkHermes } from "../integrations/hermes/hermes-check.js";
-import { hermesLoginCommand } from "../integrations/hermes/hermes-profile.js";
+import {
+  hermesEnvPrefix,
+  hermesLoginCommand,
+  HUB_HERMES,
+  HUB_HERMES_URL,
+} from "../integrations/hermes/hermes-profile.js";
 import { hermesLoginState } from "../integrations/hermes/hermes-login.js";
 import { checkCodex } from "../integrations/codex/codex-check.js";
 import { checkKimi } from "../integrations/kimi/kimi-check.js";
@@ -56,6 +61,9 @@ function typedOr(typed, fallback) {
   return t && t.length > 0 ? t : fallback;
 }
 
+/** The `HERMES_HOME=…` prefix that points a manual Hermes command at the hub's one profile. */
+const HUB_PREFIX = hermesEnvPrefix(HUB_HERMES.profile);
+
 /** @type {AgentProvider[]} */
 export const AGENT_REGISTRY = [
   {
@@ -73,7 +81,7 @@ export const AGENT_REGISTRY = [
         key: "apiUrl",
         label: "Hermes server URL",
         type: "text",
-        placeholder: "http://localhost:8642  (your running Hermes gateway)",
+        placeholder: `${HUB_HERMES_URL}  (your running Hermes gateway)`,
       },
       {
         key: "apiKey",
@@ -92,28 +100,29 @@ export const AGENT_REGISTRY = [
     install: {
       summary: "First time? You must install & run Hermes on this machine first",
       intro:
-        "Fastest: the Set up button (or `npm run hermes:setup`) does the install + wiring and hands off to `hermes setup` for the model. Then run `hermes gateway` and Test below. By hand:",
+        "Fastest: the Set up button (or `npm run hermes:setup`) does the install + wiring and hands off to `hermes setup` for the model. Then run the gateway (step 5) and Test below. By hand:",
       code: [
         "# 1. Install (sets up python/node/ripgrep + the global `hermes` command)",
         "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash",
         "",
-        "# 2. Pick a model + paste your PROVIDER key (the billable one — stays inside Hermes)",
-        "hermes setup --portal",
+        `# 2. Pick a model + paste your PROVIDER key (the billable one — stays inside Hermes),`,
+        `#    in the hub's one profile, "${HUB_HERMES.profile}"`,
+        `${HUB_PREFIX}hermes setup --portal`,
         "",
-        "# 3. Turn the local API server on — add to ~/.hermes/.env :",
+        `# 3. Turn the local API server on — add to ~/.hermes/profiles/${HUB_HERMES.profile}/.env :`,
         "#      API_SERVER_ENABLED=true",
         "#      API_SERVER_KEY=pick-any-secret      ← the “Server key” field (you invent it)",
+        `#      API_SERVER_PORT=${HUB_HERMES.port}`,
         "",
         "# 4. Give web search a BACKEND — the Portal sign-in does NOT include one, and without",
         "#    it research returns uncited prose from model memory. Either is fine:",
         "#      FIRECRAWL_API_KEY=fc-…   in the same .env (free tier: 1,000 credits, firecrawl.dev)",
         "#      pip install ddgs         free, no account (search only)",
         "",
-        "# 5. Run the gateway (serves http://localhost:8642)",
-        "hermes gateway",
+        `# 5. Run the gateway (serves ${HUB_HERMES_URL})`,
+        `${HUB_PREFIX}hermes gateway`,
       ].join("\n"),
-      after:
-        "Then: URL http://localhost:8642, Server key = the API_SERVER_KEY you invented, and Test — it flags a missing web search backend with a ⚠.",
+      after: `Then: URL ${HUB_HERMES_URL}, Server key = the API_SERVER_KEY you invented, and Test — it flags a missing web search backend with a ⚠.`,
     },
     publicConfig: hermesPublicConfig,
     saveConfig: (patch) =>

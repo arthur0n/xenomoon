@@ -14,8 +14,8 @@ built-in Xenomoon researchers.
 | Thing                                 | What it is                                                                                   | Where it comes from                                                                                                           |
 | ------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | **Provider key** (billable)           | The LLM key that powers Hermes' brain                                                        | You sign up (Nous Portal / OpenRouter / Anthropic) and paste it **inside Hermes** via `hermes setup`. Xenomoon never sees it. |
-| **`API_SERVER_KEY`** (not billable)   | A password **you invent** to lock your local gateway                                         | You make it up, put it in `~/.hermes/.env`, and paste the same value into Xenomoon's ⚙ Settings → "Server key".               |
-| **Server URL**                        | Your **local** gateway                                                                       | `http://localhost:8642` — exists only while `hermes gateway` is running.                                                      |
+| **`API_SERVER_KEY`** (not billable)   | A password **you invent** to lock your local gateway                                         | You make it up, put it in the hub profile's `.env`, and paste the same value into Xenomoon's ⚙ Settings → "Server key".       |
+| **Server URL**                        | Your **local** gateway                                                                       | `http://localhost:8643` — exists only while `hermes gateway` is running.                                                      |
 | **Web search backend** (free tier OK) | What actually powers `web_search`/`web_extract` — the Portal sign-in does **not** include it | A Firecrawl key (free: 1,000 credits) in the profile's `.env`, or the free `ddgs` package — see "Web research backend" below. |
 
 ## Fastest path — one guided command
@@ -28,9 +28,9 @@ Or click **⚙ Settings → Hermes → Set up Hermes**, which runs this same com
 restart the session to activate; you still finish the one-time Nous Portal login in a terminal with
 `hermes portal login` under the profile's `HERMES_HOME` — the card's **Show login command** gives the exact line).
 
-This installs Hermes if it's missing, turns the local API server on in `~/.hermes/.env`
-(generating the `API_SERVER_KEY` for you), **sets the provider and restricts the toolset
-directly** via `hermes config set`, installs the Xenomoon "partner" persona into `~/.hermes/SOUL.md`
+This installs Hermes if it's missing, turns the local API server on in the hub profile's `.env`
+(`~/.hermes/profiles/webapp/.env`; generating the `API_SERVER_KEY` for you), **sets the provider and restricts the toolset
+directly** via `hermes config set`, installs the Xenomoon "partner" persona into the profile's `SOUL.md`
 (only if it's absent or the stock template — a customized SOUL is never overwritten; source:
 `ui/server/integrations/hermes/hermes-soul.md`), strips any stale `mcp_servers.xenomoon` callback
 left by older Xenomoon versions, echoes what Hermes persisted, and wires Xenomoon's config.
@@ -45,9 +45,9 @@ npm run hermes:setup -- --no-portal                        # don't print the Nou
 npm run hermes:setup -- --reset                            # undo the setup (test the flow from scratch)
 ```
 
-`--reset` removes Xenomoon's `hermes` block, the `API_SERVER_*` lines from `~/.hermes/.env`,
-and the `platform_toolsets.api_server` edit in `config.yaml`. It leaves Hermes itself, your
-model/provider and Portal auth untouched — so you can re-run setup on a clean slate.
+`--reset` removes only this install's `hermes` block from its config. The hub's shared
+profile stays as it is — its `.env`, API enablement, tool limits, `SOUL.md` and mcp entries —
+because every other project uses it. Re-run setup to link the install again.
 
 When no `--model` is given, setup lists the **Nous picker's own recommended models** (read
 from the picker's disk cache — same list `hermes model` shows) and lets you choose; Enter
@@ -62,27 +62,25 @@ below for why that one line is the whole guardrail). Two things it leaves to you
 login (run `hermes portal login` with the profile prefix below, _not_ the wizard) and leaving
 `hermes gateway` running.
 
-## Per-domain profiles (each domain gets its own brain)
+## One hub profile (one brain, one gateway)
 
-Hermes' brain — SOUL persona, ~2,200-char memory, skills — is global per home dir. Sharing
-one `~/.hermes` across the godot upstream and xenomoon domains poisons personas and starves
-the memory budget, so setup uses a **native Hermes profile per DOMAIN**
-(`~/.hermes/profiles/<domain>`), selected per spawn via `HERMES_HOME` — never the sticky
+Hermes' brain — SOUL persona, ~2,200-char memory, skills — is global per home dir. The hub
+owns **one native Hermes profile, `webapp`** (`~/.hermes/profiles/webapp`), for every project
+and every domain, selected per spawn via `HERMES_HOME` — never the sticky
 `hermes profile use` (that would flip the default profile every other tool sees).
 
-- **Profile name** = the baked domain (`webapp`, `expo`, `app`); override with
-  `npm run hermes:setup -- --profile=<name>`. Profile `default` = the legacy shared
-  `~/.hermes` (godot's home — xenomoon never writes there).
-- **Default gateway ports are per-domain** so two profiles never share one gateway (the
-  starter reuses any answering gateway): `webapp 8643 · expo 8644 · app 8645` (default
-  profile keeps 8642). `--port` overrides.
-- **One-time Portal login PER profile.** Manual terminal commands need the profile's env
+- **Profile and port** are the hub's: profile `webapp`, gateway port `8643`. The order of
+  choice is a flag (`--profile=<name>`, `--port=<n>`), then the saved value, then that
+  constant. Profile `default` = the legacy shared `~/.hermes` (godot's home — xenomoon never
+  writes there unless you pass `--profile=default`).
+- **One gateway for the hub.** It starts detached, so stopping the project that started it
+  does not stop it; every project reuses the one answering on `8643`.
+- **One-time Portal login for the profile.** Manual terminal commands need the profile's env
   prefix, e.g. `HERMES_HOME="$HOME/.hermes/profiles/webapp" hermes portal login` — setup
   prints the exact command. The card's **Show login command** button shows that profile's
   login state (logged in, logged out or unknown) and the exact command; it runs nothing and
   opens no browser. `hermes auth status nous` (with the same prefix) shows the state in a terminal.
-- Skills/memory compound **within the domain** (every webapp project shares the webapp
-  brain), never across domains.
+- Skills/memory compound **across the hub**: every project and domain shares the one brain.
 
 > **Got stuck in `hermes setup` (or `--portal`) before?** Hit **Ctrl+C**. You never need that
 > wizard — the script sets every value non-interactively. For the Portal login use
@@ -104,9 +102,9 @@ hermes portal login          # one-time Portal login (NOT `hermes setup` — tha
 # Turn the local API server on — add to ~/.hermes/.env :
 #   API_SERVER_ENABLED=true
 #   API_SERVER_KEY=pick-any-secret      # you invent this; it's the "Server key" in Xenomoon
-#   (API_SERVER_PORT defaults to 8642)
+#   API_SERVER_PORT=8643                # the hub's gateway port
 
-# Run it — serves http://localhost:8642
+# Run it — serves http://localhost:8643
 hermes gateway
 ```
 
@@ -189,8 +187,8 @@ Pick a backend:
 Recommended: **Firecrawl free tier** (real extract, 1k credits goes far for research runs)
 **plus** ddgs as the no-key floor. `npm run hermes:setup` now handles this: it detects a
 usable backend, or asks you to paste a Firecrawl key (`--firecrawl-key=fc-…` non-interactively),
-or installs the free ddgs fallback — and writes the key into **this domain's profile** `.env`
-(`~/.hermes/profiles/<domain>/.env`), **not** your shell env.
+or installs the free ddgs fallback — and writes the key into **the hub profile's** `.env`
+(`~/.hermes/profiles/webapp/.env`), **not** your shell env.
 
 Two rules that come from a real outage:
 
@@ -232,7 +230,7 @@ project except through the researcher → library → promote gate.
 **From the UI (recommended):** start the project from the hub (`npm run hub` in the install) → ⚙ **Settings** →
 
 1. Expand "First time?" for these same steps.
-2. Enable Hermes · URL `http://localhost:8642` · Server key = the `API_SERVER_KEY` you invented.
+2. Enable Hermes · URL `http://localhost:8643` · Server key = the `API_SERVER_KEY` you invented.
 3. Click **Test connection** — it probes `GET /v1/models` (no model run, no charge) and tells you
    if the gateway is reachable and the key is accepted.
 4. **Save.** Takes effect immediately — no server restart.
@@ -240,7 +238,7 @@ project except through the researcher → library → promote gate.
 **From the CLI (equivalent):**
 
 ```bash
-npm run bind-project-path -- --hermes --hermes-url=http://localhost:8642 --hermes-key=pick-any-secret
+npm run bind-project-path -- --hermes --hermes-url=http://localhost:8643 --hermes-key=pick-any-secret
 npm run hermes:check     # probes the saved config, prints a one-line verdict
 npm run bind-project-path -- --hermes-off   # turn it back off
 ```

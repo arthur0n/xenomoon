@@ -19,6 +19,7 @@ import { readWaysOfWorking, sessionText } from "../../lib/ways-of-working.js";
 import { loadWorkspace } from "../../lib/workspace.js";
 import { resolveProjectDomain } from "./project-domain.js";
 import { projectDirFrom } from "./project-dir.js";
+import { HUB_HERMES } from "../integrations/hermes/hermes-profile.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 /** The ui/ directory (this file lives in ui/server/core/). */
@@ -311,9 +312,9 @@ export function markOnboarded() {
  * `hermes` block → disabled), so switching it on from the CLI or the UI takes effect
  * WITHOUT a server restart. The apiKey is read here but must never be sent to the browser
  * (see hermesPublicConfig).
- * `profile` picks the Hermes brain (per-DOMAIN by default — `~/.hermes/profiles/<name>` —
- * so each domain keeps its own SOUL/memory/skills; `"default"` = the legacy shared
- * `~/.hermes`, which stays the exclusive home of the godot/upstream side).
+ * `profile` picks the Hermes brain (by default the hub's one profile, `HUB_HERMES.profile` —
+ * `~/.hermes/profiles/webapp` — shared by every project and domain; `"default"` = the legacy
+ * shared `~/.hermes`, which stays the exclusive home of the godot/upstream side).
  * @returns {{ enabled: boolean, apiUrl: string | null, apiKey: string | null, model: string, roles: string[], profile: string }} */
 export function getHermesConfig() {
   /** @type {HermesConfig} */
@@ -334,7 +335,7 @@ export function getHermesConfig() {
     apiKey: env.HERMES_API_KEY ?? saved.apiKey ?? null,
     model: env.HERMES_MODEL ?? saved.model ?? HERMES_DEFAULT_MODEL,
     roles: saved.roles ?? HERMES_DEFAULT_ROLES,
-    profile: env.HERMES_XM_PROFILE ?? saved.profile ?? DOMAIN.name ?? "default",
+    profile: env.HERMES_XM_PROFILE ?? saved.profile ?? HUB_HERMES.profile,
   };
 }
 

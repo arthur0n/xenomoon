@@ -25,6 +25,7 @@ const COPIED = [
   "lib/port.js",
   "lib/install-config.js",
   "lib/file-lock.js",
+  "server/integrations/hermes/hermes-profile.js",
   "lib/json.js",
   "lib/shell.js",
   "lib/project-paths.js",

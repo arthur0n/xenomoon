@@ -34,6 +34,18 @@ void test("the Hermes sign-in only reads the login state: no command to spawn or
   assert.deepEqual(Object.keys(auth), ["state"]);
 });
 
+void test("the Hermes Settings card names the hub's one profile, webapp, on port 8643", () => {
+  const hermes = getAgent("hermes");
+  const url = hermes?.fields.find((f) => f.key === "apiUrl");
+  const text = [url?.placeholder, hermes?.install?.code, hermes?.install?.after].join("\n");
+  assert.match(String(url?.placeholder), /^http:\/\/localhost:8643\b/);
+  assert.match(text, /\.hermes\/profiles\/webapp\/\.env/);
+  assert.match(text, /HERMES_HOME="[^"]*\/\.hermes\/profiles\/webapp" hermes setup --portal/);
+  assert.match(text, /HERMES_HOME="[^"]*\/\.hermes\/profiles\/webapp" hermes gateway/);
+  assert.match(String(hermes?.install?.after), /URL http:\/\/localhost:8643\b/);
+  assert.doesNotMatch(text, /8642/);
+});
+
 void test("the Hermes setup note gives `hermes portal login`", () => {
   assert.match(String(getAgent("hermes")?.setup?.manual), /hermes portal login/);
 });

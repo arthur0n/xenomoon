@@ -3,8 +3,9 @@
 //   • only when Hermes is ENABLED in config (off → do nothing);
 //   • skipped if a gateway is ALREADY reachable (your own `hermes gateway` terminal, or
 //     a prior start, keeps winning — we never start a second one / fight for the port);
-//   • the gateway is Hermes' OWN external process; we run it as a managed child and kill
-//     it on our exit (a step of core/shutdown.js) so `npm start`/Ctrl+C doesn't leave an orphan;
+//   • the gateway is Hermes' OWN external process and belongs to the HUB, not to the project
+//     that happened to start it: every project shares the one gateway, so it starts DETACHED
+//     (its own process group, unref'd) and no project stop kills it;
 //   • a missing `hermes` binary or a launch error only WARNS — the UI starts regardless.
 import { spawn } from "node:child_process";
 import { openSync, closeSync } from "node:fs";
@@ -17,42 +18,7 @@ import {
   NOUS_RESCUE_CAVEAT,
 } from "./hermes-check.js";
 import { hermesLoginState } from "./hermes-login.js";
-import { hermesEnv } from "./hermes-profile.js";
-import { registerShutdownStep } from "../../core/shutdown.js";
-
-/** Kill a child gateway once, ignoring if it's already gone.
- * @param {import("node:child_process").ChildProcess} child */
-function stopGateway(child) {
-  if (!child.killed) child.kill("SIGTERM");
-}
-
-/** Stop the gateway and resolve once it has exited (at once when it already has).
- * @param {import("node:child_process").ChildProcess} child @returns {Promise<void>} */
-export function stopGatewayAndWait(child) {
-  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
-  const exited = new Promise((resolve) =>
-    child.once("exit", () => {
-      resolve(undefined);
-    }),
-  );
-  stopGateway(child);
-  return /** @type {Promise<void>} */ (exited);
-}
-
-/** Don't orphan the spawned gateway: its stop is a step of the server's shutdown path (which
- * owns SIGINT/SIGTERM and the exit), and a synchronous `exit` listener still kills it when the
- * process exits some other way (a direct `process.exit`).
- * @param {import("node:child_process").ChildProcess} child
- * @param {{ proc?: { once(event: "exit", fn: () => void): unknown },
- *   register?: (name: string, step: () => Promise<void>) => unknown }} [deps] */
-export function killOnExit(child, deps = {}) {
-  const proc = deps.proc ?? process;
-  const register = deps.register ?? registerShutdownStep;
-  proc.once("exit", () => {
-    stopGateway(child);
-  });
-  register("hermes-gateway", () => stopGatewayAndWait(child));
-}
+import { hermesEnv, HUB_HERMES_URL } from "./hermes-profile.js";
 
 /** Print the Nous login problem of a profile (state + login command), nothing when logged in
  * or another provider is used. The same text the Hermes check gives.
@@ -70,7 +36,8 @@ export async function warnLoginState(profile, deps = {}) {
  * Test-connection / `npm run hermes:check` confirm readiness.
  * @param {{ cfg?: ReturnType<typeof getHermesConfig>, check?: typeof checkHermes,
  *   warnLogin?: (profile: string) => Promise<void>,
- *   warn?: (line: string) => void }} [deps] - injected for tests
+ *   warn?: (line: string) => void, spawn?: typeof spawn,
+ *   logFile?: string }} [deps] - injected for tests
  * @returns {Promise<import("node:child_process").ChildProcess | null>} */
 export async function maybeStartHermesGateway(deps = {}) {
   const cfg = deps.cfg ?? getHermesConfig();
@@ -88,19 +55,22 @@ export async function maybeStartHermesGateway(deps = {}) {
   }
   // The gateway is not up, so the check could not read the login: read it on its own.
   void (deps.warnLogin ?? warnLoginState)(cfg.profile);
-  const logFile = path.join(LOG_DIR, "hermes-gateway.log");
+  const logFile = deps.logFile ?? path.join(LOG_DIR, "hermes-gateway.log");
   /** @type {import("node:child_process").ChildProcess} */
   let child;
   try {
     // Pass a real fd — a WriteStream's fd is null until its async 'open', which spawn rejects.
     const fd = openSync(logFile, "a");
     try {
-      // hermesEnv selects the per-DOMAIN profile brain (HERMES_HOME); the probe above hit the
-      // profile's own port, so an "already running" reuse can only match the SAME profile.
-      child = spawn("hermes", ["gateway"], {
+      // hermesEnv selects the hub's one profile brain (HERMES_HOME). Detached + unref: the
+      // gateway outlives this project server, so stopping one project leaves Hermes up for
+      // every other project of the hub.
+      child = (deps.spawn ?? spawn)("hermes", ["gateway"], {
         stdio: ["ignore", fd, fd],
         env: hermesEnv(cfg.profile),
+        detached: true,
       });
+      child.unref();
     } finally {
       closeSync(fd); // the child kept a dup of the fd; close our copy
     }
@@ -120,9 +90,6 @@ export async function maybeStartHermesGateway(deps = {}) {
   child.on("exit", (code) => {
     if (code) console.warn(`Hermes: gateway exited (code ${code}). See ${logFile}.`);
   });
-  console.log(
-    `Hermes: starting gateway → ${cfg.apiUrl ?? "http://localhost:8642"} (logs: ${logFile})`,
-  );
-  killOnExit(child);
+  console.log(`Hermes: starting gateway → ${cfg.apiUrl ?? HUB_HERMES_URL} (logs: ${logFile})`);
   return child;
 }

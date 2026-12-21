@@ -578,7 +578,7 @@ export function makeHermesTool(send, push, { pollMs = POLL_INTERVAL_MS, loginPro
         ctrl.abort();
       }, CREATE_TIMEOUT_MS);
       try {
-        // Send the configured model with the run: a fresh per-domain profile has no
+        // Send the configured model with the run: a fresh profile has no
         // model.default yet and the runs API 400s ("Model parameter is required") without one.
         const runId = await createRun(base, cfg.apiKey, input.task, instructions, ctrl.signal, {
           ...(cfg.model ? { model: cfg.model } : {}),

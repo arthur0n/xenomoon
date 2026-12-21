@@ -46,10 +46,10 @@
   "skills": ["...", "..."],
   // external Hermes researcher config — key-free (hasKey only); never returns the API key.
   // `model`/`models` are cosmetic labels (the effective model is chosen server-side in Hermes);
-  // `apiUrl` defaults to the gateway's API server on :8642.
+  // `apiUrl` defaults to the gateway's API server on :8643.
   "hermes": {
     "enabled": false,
-    "apiUrl": "http://localhost:8642",
+    "apiUrl": "http://localhost:8643",
     "model": "nousresearch/hermes-4-70b",
     "hasKey": false,
     "models": [

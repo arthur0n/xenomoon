@@ -34,10 +34,15 @@
 //        npm run hermes:setup -- --toolsets=web,memory   override the allowlist
 //        npm run hermes:setup -- --firecrawl-key=fc-…   seed the web search backend key
 //        npm run hermes:setup -- --no-portal           don't print the Nous Portal note
-//        npm run hermes:setup -- --port=8642 --key=secret
-//        npm run hermes:setup -- --reset               UNDO the setup (test the flow from scratch)
+//        npm run hermes:setup -- --port=8643 --key=secret
+//        npm run hermes:setup -- --reset               unlink THIS install (its hermes block only;
+//                                                      the hub's shared profile stays)
+//
+// The profile is the hub's one profile, "webapp" on port 8643 (HUB_HERMES in hermes-profile.js),
+// shared by every project and domain; the ~/.hermes paths above are that profile's home,
+// ~/.hermes/profiles/webapp.
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync, mkdirSync, existsSync, copyFileSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, copyFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,14 +50,12 @@ import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
 import { parseJSON } from "../../../lib/json.js";
-import { readInstallConfigStrict, updateInstallConfig } from "../../../lib/install-config.js";
+import { readInstallConfigStrict } from "../../../lib/install-config.js";
 import {
   saveHermesConfig,
   getHermesConfig,
   CONFIG_FILE,
   HERMES_DEFAULT_MODEL,
-  PROJECT_DIR,
-  DOMAIN,
   FRAMEWORK_DIR,
 } from "../../core/config.js";
 import {
@@ -65,6 +68,7 @@ import {
 import { scalarUnder } from "./hermes-login.js";
 import { resolveInstallIdentity } from "../../cli/hermes-identity.js";
 import { ensureWebBackend } from "./hermes-web-backend.js";
+import { resetInstallHermes } from "./hermes-setup.reset.js";
 
 const argv = process.argv.slice(2);
 /** @param {string} n @returns {boolean} */
@@ -85,14 +89,11 @@ if ("error" in STRICT) {
   console.error(`hermes:setup: ${STRICT.error}`);
   process.exit(1);
 }
-const SAVED_HERMES = getHermesConfig(); // per-INSTALL identity — rationale in hermes-profile.js
+// The hub's one profile and port by default — rationale in hermes-profile.js (HUB_HERMES).
 const { profile: PROFILE, port: PORT } = resolveInstallIdentity({
   flagProfile: val("profile"),
   flagPort: val("port"),
-  saved: SAVED_HERMES,
-  domain: DOMAIN.name ?? "default",
-  projectDir: PROJECT_DIR,
-  frameworkDir: FRAMEWORK_DIR,
+  saved: getHermesConfig(),
 });
 const ENV_PREFIX = hermesEnvPrefix(PROFILE);
 const HERMES_DIR = hermesHome(PROFILE) ?? path.join(homedir(), ".hermes");
@@ -182,18 +183,6 @@ function upsertNestedFlowList(lines, parent, child, arr) {
   let end = c + 1; // present → replace it + any following block items
   while (end < lines.length && /^ {2}- /.test(lines[end] ?? "")) end++;
   lines.splice(c, end - c, entry);
-  return true;
-}
-
-/** Remove `parent:` → `  child:` (and any following block items), in place.
- * @param {string[]} lines @param {string} parent @param {string} child @returns {boolean} */
-function removeNested(lines, parent, child) {
-  const out = { p: -1 };
-  const c = findNested(lines, parent, child, out);
-  if (c === -1) return false;
-  let end = c + 1;
-  while (end < lines.length && /^ {2}- /.test(lines[end] ?? "")) end++;
-  lines.splice(c, end - c);
   return true;
 }
 
@@ -358,7 +347,7 @@ async function configureModelAndTools(rl) {
     warnIfHermesModel(MODEL);
     configSet("model.default", MODEL);
   } else if (PROVIDER === "nous") {
-    // A fresh (per-domain) profile ships with NO model.default, and the runs API 400s
+    // A fresh profile ships with NO model.default, and the runs API 400s
     // without a model. Offer the picker's own list (every user gets the choice, not a
     // baked-in pick); Enter keeps the current model, and the seed default lands only
     // when nothing is set.
@@ -485,7 +474,7 @@ function printAuthGuidance() {
     console.log(`  ${ENV_PREFIX}hermes auth status nous  # logged in or logged out?`);
     console.log(`  ${hermesLoginCommand(PROFILE)}  # log in (again when it says logged out)`);
     if (ENV_PREFIX) {
-      console.log(`  (the HERMES_HOME prefix targets THIS domain's profile — "${PROFILE}")`);
+      console.log(`  (the HERMES_HOME prefix targets the hub's Hermes profile — "${PROFILE}")`);
     }
     return;
   }
@@ -514,98 +503,16 @@ function wireXenomoon(key) {
   );
 }
 
-/** Drop every `KEY=...` line from a .env text. @param {string} text @param {string} key @returns {string} */
-function removeEnvKey(text, key) {
-  return text
-    .split("\n")
-    .filter((l) => !l.trim().startsWith(`${key}=`))
-    .join("\n");
-}
-
-/** Remove the `hermes` block from .xenomoon.json (via updateInstallConfig, from the file as
- * read for this write), leaving every other field intact. A failed update ends the command. */
-function unwireXenomoon() {
-  const CLEAN = "no hermes block";
-  const res = updateInstallConfig(FRAMEWORK_DIR, ({ hermes, ...rest }) =>
-    hermes === undefined ? { refuse: CLEAN } : { next: rest },
-  );
-  if (!("error" in res)) console.log(`✓ Removed hermes block from ${CONFIG_FILE}`);
-  else if (res.error !== CLEAN) {
+/** Unlink THIS install from Hermes: only its hermes block goes (hermes-setup.reset.js). The
+ * hub's shared profile stays as it is. A failed update ends the command. */
+function resetSetup() {
+  console.log("Xenomoon · unlinking this install from Hermes\n");
+  const res = resetInstallHermes(FRAMEWORK_DIR);
+  if ("error" in res) {
     console.error(`Failed to unwire Xenomoon config: ${res.error}`);
     process.exit(1);
-  } else if (existsSync(CONFIG_FILE)) {
-    console.log("• .xenomoon.json has no hermes block (already clean).");
-  } else console.log("• No .xenomoon.json — nothing to unwire.");
-}
-
-/** Undo everything `npm run hermes:setup` wrote, so the flow can be tested from scratch:
- * Xenomoon's hermes block, the API_SERVER_* lines in ~/.hermes/.env, the toolset edits in
- * config.yaml (back to Hermes' [hermes-cli] default), the mcp_servers.xenomoon callback
- * registration, and the partner SOUL.md (only if it's still unmodified). Leaves Hermes installed
- * and your model / provider / Portal auth untouched. */
-function resetSetup() {
-  console.log("Xenomoon · removing the Hermes setup\n");
-  unwireXenomoon();
-
-  try {
-    // Disable the API server, but KEEP API_SERVER_KEY: it's the gateway's password, loaded
-    // once at gateway startup. Churning it would make a running gateway reject the new key
-    // until you restart it. Keeping it stable means reset→setup cycles need no restart.
-    const text = readFileSync(ENV_FILE, "utf8");
-    const next = removeEnvKey(text, "API_SERVER_ENABLED");
-    if (next === text) {
-      console.log("• ~/.hermes/.env already has no API_SERVER_ENABLED.");
-    } else {
-      writeFileSync(ENV_FILE, next, { mode: 0o600 });
-      console.log(
-        `✓ Disabled API server in ${ENV_FILE} (kept API_SERVER_KEY — gateway stays valid).`,
-      );
-    }
-  } catch {
-    console.log("• No ~/.hermes/.env — nothing to clean.");
   }
-
-  const cfg = configPath();
-  if (cfg) {
-    const lines = readFileSync(cfg, "utf8").split("\n");
-    const r = removeNested(lines, "platform_toolsets", "api_server");
-    writeFileSync(cfg, lines.join("\n"));
-    console.log(
-      `${r ? "✓" : "•"} Removed platform_toolsets.api_server (API path back to Hermes default).`,
-    );
-  }
-
-  // Remove the MCP callback registration (its whole mcp_servers.xenomoon block). `hermes mcp
-  // remove` edits the YAML correctly; its toolset alias was already dropped with api_server above.
-  {
-    const r = spawnSync("hermes", ["mcp", "remove", "xenomoon"], {
-      stdio: "ignore",
-      env: hermesEnv(PROFILE),
-    });
-    console.log(
-      r.status === 0
-        ? "✓ Removed the mcp_servers.xenomoon callback registration."
-        : "• No mcp_servers.xenomoon to remove (already clean).",
-    );
-  }
-
-  // Remove the partner SOUL.md, but only if it's still ours (unmodified) — a SOUL you edited
-  // stays. Gone → Hermes uses its built-in default, and a later setup re-installs it.
-  try {
-    const soul = readFileSync(SOUL_FILE, "utf8");
-    const template = readFileSync(SOUL_TEMPLATE, "utf8");
-    if (soul.trim() === template.trim()) {
-      rmSync(SOUL_FILE);
-      console.log("✓ Removed the Xenomoon partner SOUL.md (back to Hermes' built-in default).");
-    } else {
-      console.log(`• Left ${SOUL_FILE} in place (you customized it).`);
-    }
-  } catch {
-    /* no SOUL.md or no repo template — nothing to undo */
-  }
-
-  console.log("\nDone. Re-run `npm run hermes:setup` to test the flow from scratch.");
-  console.log("(Hermes itself, plus your model / provider / Portal auth, are untouched.)");
+  console.log("\nDone. Re-run `npm run hermes:setup` to link it again.");
 }
 
 function printNext() {

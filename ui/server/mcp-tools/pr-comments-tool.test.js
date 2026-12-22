@@ -132,7 +132,7 @@ void test("a reviewer's missing block makes that row incomplete by name", async 
 
 /** @param {string} text */
 const assertPaused = (text) => {
-  assert.match(text, /^pr_comments refused: the project is paused since noon/);
+  assert.match(text, /^pr_comments refused: the owner's pause is on since noon/);
   assert.match(text, /Nothing was saved; call pr_comments again after the owner's "continue"\./);
 };
 

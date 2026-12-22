@@ -75,10 +75,19 @@ export function idleOf(row) {
 
 export const OLDER_VERSION = "go idle not supported (older version)";
 
+/** The pause's two state words from the running count, the one copy for the hub row and the tools'
+ * texts (#168): "pausing: N agent(s) still running" while work runs, else "idle, safe to install";
+ * never "paused". With `since`, " since <since>" follows the first word.
+ * @param {number | null} running @param {string} [since] @returns {string} */
+export function pauseWords(running, since) {
+  const at = since ? ` since ${since}` : "";
+  if (!running) return `idle${at}, safe to install`;
+  return `pausing${at}: ${running} ${running === 1 ? "agent" : "agents"} still running`;
+}
+
 /** The label of a paused row: work still running, or idle and safe to install.
  * @param {number | null} running @returns {string} */
-export const pausedLabel = (running) =>
-  running ? `pausing: ${running} agents still running` : "idle, safe to install";
+export const pausedLabel = (running) => pauseWords(running);
 
 /** The pause button an "on" row offers (#168): "idle" when not paused, "continue" when paused, null
  * for a row that is not on and for an older server's row (no `paused` in its status).

@@ -127,7 +127,7 @@ test("a command the destructive guards refuse is not passable", async () => {
 test("refused while the project is paused", async () => {
   const w = world({ paused: true });
   const r = text(await pass(INPUT, "main", /** @type {any} */ (w.d)));
-  assert.match(r, /^the pass tool refused: the project is paused/);
+  assert.match(r, /^the pass tool refused: the owner's pause is on/);
   assert.deepEqual([w.cards.length, w.runs.length], [0, 0]);
 });
 

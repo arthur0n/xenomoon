@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import path from "node:path";
 import { projectTasksFile } from "../../../lib/project-paths.js";
 import { parseJSON } from "../../../lib/json.js";
+import { pauseWords } from "../../../lib/hub-rows.js";
 import { cancelContinue, continueTurn, removeNote, writeNote } from "./continue-note.js";
 import { markNotesSeen, releaseNotes } from "./release-notes.js";
 
@@ -80,39 +81,47 @@ const PAUSE_RULE =
   `Running agents finish their piece; start nothing new; write nothing ` +
   `on the board. Only the owner's "continue" ends it.`;
 
-/** The one line every board read carries while paused.
- * @param {string} since @returns {string} */
-export const pauseNotice = (since) => `Paused since ${since}. ${PAUSE_RULE}`;
+/** The pause's two names (#168), pauseWords capitalised: "Pausing since <since>: N agent(s) still
+ * running" while work runs, else "Idle since <since>, safe to install"; never "paused".
+ * @param {number} running the work running besides the caller's turn @param {string} [since]
+ * @returns {string} */
+export const pauseState = (running, since) => {
+  const words = pauseWords(running, since);
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
 
-/** The pause's two names (#168): never "paused" alone while work runs. `running` is the status
- * running count. @param {number} running @returns {string} */
-export const pauseState = (running) =>
-  running > 0 ? `Pausing: ${running} agents still running` : "Idle, safe to install";
+/** The one line every board read carries while paused.
+ * @param {string} since @param {number} running @returns {string} */
+export const pauseNotice = (since, running) => `${pauseState(running, since)}. ${PAUSE_RULE}`;
+
+/** A line that already names the pause: pauseState's or pauseRefusal's. */
+const SAYS_PAUSE = /^(pausing|idle) since |pause is on since /im;
 
 /** The pause line a tasks tool answer carries while paused, once: none after op "continue", and
  * none when a line of the answer (a pause refusal, op "pause") already says it.
  * @param {string} projectDir @param {string} op @param {Array<string | undefined>} lines
- * @returns {string | undefined} */
-export function pauseNoticeFor(projectDir, op, lines) {
+ * @param {number} [running] the work running besides the caller's turn @returns {string | undefined} */
+export function pauseNoticeFor(projectDir, op, lines, running = 0) {
   const pause = op === "continue" ? null : readPause(projectDir);
-  if (!pause || lines.some((line) => /paused since/i.test(line ?? ""))) return undefined;
-  return pauseNotice(pause.since);
+  if (!pause || lines.some((line) => SAYS_PAUSE.test(line ?? ""))) return undefined;
+  return pauseNotice(pause.since, running);
 }
 
 /** The refusal of `what` (e.g. `op "flow"`, the publish tool, an agent dispatch) under the pause.
- * One line, it opens with `<what> refused:`. @param {string} what @param {string} since
+ * One line, it opens with `<what> refused:`. Its callers do not know the running count, so it
+ * names the pause without a state word (#168). @param {string} what @param {string} since
  * @returns {string} */
 export const pauseRefusal = (what, since) =>
-  `${what} refused: the project is paused since ${since}, and only the owner's "continue" ends ` +
+  `${what} refused: the owner's pause is on since ${since}, and only the owner's "continue" ends ` +
   `it. Do not park the issue, open a card or retry: finish the piece you are on and report.`;
 
-/** Op "pause" of the tasks tool: no task is touched and no card is created. It opens with
- * pauseState of `running` (the work still running besides the caller's turn).
+/** Op "pause" of the tasks tool: no task is touched and no card is created. It is pauseState of
+ * `running` (the work still running besides the caller's turn) and the pause's `since`.
  * @param {"pause"} _op @param {string} projectDir @param {string} now
  * @param {number} [running] @returns {string} the answer line */
 export function pauseOp(_op, projectDir, now, running = 0) {
   const { since } = setPause(projectDir, now);
-  return `${pauseState(running)} (paused since ${since}). ${PAUSE_RULE}`;
+  return `${pauseState(running, since)}. ${PAUSE_RULE}`;
 }
 
 /** A live session as continue reaches it (a LiveSession fits).

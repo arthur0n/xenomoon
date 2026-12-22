@@ -59,7 +59,7 @@ const SPAWN = { description: "build", prompt: "do it", subagent_type: "xenomoon:
 /** @param {{ behavior: string, message?: string }} r @param {string} since */
 function assertPauseRefusal(r, since) {
   assert.equal(r.behavior, "deny");
-  assert.match(r.message ?? "", /^A new agent refused: the project is paused since /);
+  assert.match(r.message ?? "", /^A new agent refused: the owner's pause is on since /);
   assert.ok(r.message?.includes(since), r.message);
   assert.match(r.message ?? "", /only the owner's "continue" ends it/);
   assert.match(r.message ?? "", /finish the piece you are on/);

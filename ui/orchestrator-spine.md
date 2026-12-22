@@ -79,11 +79,11 @@ Every issue follows the flow in `plugin/docs/flow/`. Read `plugin/docs/flow/READ
 - Running agents finish their piece. Start nothing new.
 - Move no issue, open no card, park nothing.
 - Answer with one report of where each issue stands.
-- Name the state as op `pause` answers it: "pausing: N agents still running" or
-  "idle, safe to install". Never say "paused" alone while an agent runs.
+- The report's first words are the state: "pausing: N agents still running" while any agent runs,
+  "idle, safe to install" when none does. Never use the word "paused" while an agent runs.
 - Only the owner's "continue" ends it: call op `continue`.
 - After continue from the hub a short turn arrives: act on it, do not ask the owner to repeat.
-- A refusal that says the project is paused is not a failure to fix.
+- A refusal that names the owner's pause is not a failure to fix.
 
 ## Routing (the domain block owns the routing table)
 

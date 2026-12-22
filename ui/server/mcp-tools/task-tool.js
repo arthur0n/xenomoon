@@ -64,6 +64,9 @@ const WHY = z
     'flow, with to:"waiting-owner": why the owner is asked now, one sentence the card shows under its title ({op:"flow", issue:84, to:"waiting-owner", why:"The contract names no test account and only the owner has one"}). Refused without it, except with `package` or `adopt`, whose cards carry their own',
   );
 
+/** The work still running besides the caller's own turn, which made this call (#168). */
+const othersRunning = () => Math.max(0, runningNow() - 1);
+
 /** One op of the tool: "complete_open" closes the caller's tasks; "pause" / "continue" write or
  * remove the pause file (pause.js) and only read the board; every other op is applyTaskOp's.
  * @param {Parameters<typeof applyTaskOp>[0] & { _by: string }} input @param {string} now
@@ -71,10 +74,8 @@ const WHY = z
  * @returns {{ list: import("../../lib/types.js").Task[], error?: string, info?: string }} */
 function runOp(input, now, key) {
   if (input.op === "complete_open") return { list: closeOpenAgentTasks(input._by) };
-  // The work still running besides the orchestrator's own turn, which made this call (#168).
   if (input.op === "pause") {
-    const others = Math.max(0, runningNow() - 1);
-    return { list: readTasks(), info: pauseOp(input.op, PROJECT_DIR, now, others) };
+    return { list: readTasks(), info: pauseOp(input.op, PROJECT_DIR, now, othersRunning()) };
   }
   // The calling session (`key`) acts on the owner's word itself: no pushed turn for it (#168).
   if (input.op === "continue") {
@@ -216,7 +217,7 @@ export function makeTaskTool(send, key) {
       const { list, error, info } = runOp({ ...input, _by: by }, new Date().toISOString(), key);
       send({ type: "tasks", tasks: list });
       // A refusal is reported first, then op "flow"'s or op "next"'s status line, then the board.
-      const notice = pauseNoticeFor(PROJECT_DIR, input.op, [error, info]);
+      const notice = pauseNoticeFor(PROJECT_DIR, input.op, [error, info], othersRunning());
       const text = [error, info, notice, summarize(list)].filter(Boolean).join("\n");
       return { content: [{ type: "text", text }] };
     },

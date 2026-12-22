@@ -7,7 +7,16 @@ import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { makePausePost, pauseOp, pausePath, readPause, pauseState } from "./pause.js";
+import {
+  makePausePost,
+  pauseNotice,
+  pauseNoticeFor,
+  pauseOp,
+  pausePath,
+  pauseRefusal,
+  readPause,
+  pauseState,
+} from "./pause.js";
 
 const project = mkdtempSync(path.join(tmpdir(), "xm-pause-post-"));
 after(() => {
@@ -85,18 +94,36 @@ test("a typed pause leaves the go-idle list alone; a pause file without the fiel
   assert.deepEqual(readPause(project)?.sessions, []);
 });
 
-test("op pause answers 'Pausing: N agents still running' while work runs, never 'Paused' alone", () => {
+test("op pause answers 'Pausing since <time>: N agent(s) still running' while work runs, never 'paused'", () => {
   rmSync(path.join(project, ".xenomoon"), { recursive: true, force: true });
-  const out = pauseOp("pause", project, NOW, 2);
-  assert.match(
-    out,
-    /^Pausing: 2 agents still running \(paused since 2026-12-13T10:00:00\.000Z\)\./,
-  );
-  assert.doesNotMatch(out, /^Paused/);
+  const two = pauseOp("pause", project, NOW, 2);
+  assert.match(two, /^Pausing since 2026-12-13T10:00:00\.000Z: 2 agents still running\. /);
+  assert.doesNotMatch(two, /paused/i);
+  const one = pauseOp("pause", project, NOW, 1);
+  assert.match(one, /^Pausing since 2026-12-13T10:00:00\.000Z: 1 agent still running\. /);
+  assert.doesNotMatch(one, /paused/i);
 });
 
-test("op pause answers 'Idle, safe to install' when nothing runs", () => {
+test("op pause answers 'Idle since <time>, safe to install' when nothing runs", () => {
   const out = pauseOp("pause", project, NOW, 0);
-  assert.match(out, /^Idle, safe to install \(paused since /);
+  assert.match(out, /^Idle since 2026-12-13T10:00:00\.000Z, safe to install\. /);
   assert.equal(pauseState(0), "Idle, safe to install");
+});
+
+test("the board notice and the refusal under the pause never say 'paused' while work runs", () => {
+  assert.equal(
+    pauseNotice(NOW, 1).startsWith(`Pausing since ${NOW}: 1 agent still running. `),
+    true,
+  );
+  assert.doesNotMatch(pauseNotice(NOW, 3), /paused/i);
+  assert.doesNotMatch(pauseRefusal('op "flow"', NOW), /paused/i);
+});
+
+test("pauseNoticeFor adds the state line once: none when a line already names the pause", () => {
+  rmSync(path.join(project, ".xenomoon"), { recursive: true, force: true });
+  const opLine = pauseOp("pause", project, NOW, 2);
+  assert.equal(pauseNoticeFor(project, "pause", [undefined, opLine], 2), undefined);
+  const refusal = pauseRefusal('op "flow"', NOW);
+  assert.equal(pauseNoticeFor(project, "flow", [refusal, "#84 is at Triage"], 2), undefined);
+  assert.equal(pauseNoticeFor(project, "next", [undefined, "#84 is at Triage"], 2), pauseNotice(NOW, 2)); // prettier-ignore
 });

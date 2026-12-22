@@ -256,7 +256,7 @@ test("the owner's pause holds the agents, not the owner: both picks go through u
     { op: "flow", issue: 164, to: "review", _by: "orchestrator" },
     NOW,
   );
-  assert.match(agent.error ?? "", /paused since/);
+  assert.match(agent.error ?? "", /pause is on since/);
   clearPause(scratch);
 });
 

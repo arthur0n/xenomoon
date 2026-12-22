@@ -47,7 +47,7 @@ Runner: in a project session the orchestrator calls the `publish` tool and the c
 - `[code]` The push has one of two routine shapes (the first push of the issue's own branch adds `-u`): `git push <remote> <branch>`, or `cd <absolute path of a checkout of the project> && git push <remote> <branch>`. No force, no tags, no other chained command. A routine push of the push lane that does not reach the deploy branch, inside the How far line, runs with no card.
 - `[code]` Two layers check a push: the project server's permission gate and the hook. The hook cannot name the agent that runs the command. So both agree on the push's target and on the How far line; only the server checks that the agent is the push lane.
 - `[code]` A push that lands on `main` follows the project's push setting (ask, or allow). A push prompt says a board approval does not reach the check (`ui/lib/consequential.js:66-67`). Approve in the prompt, or stop. This is a trial: we try it first, and we evaluate later whether a board approval should count.
-- `[code]` While the project is paused, the tool refuses and runs nothing.
+- `[code]` While the owner's pause is on, the tool refuses and runs nothing.
 - `[code]` Under the install's sync hold (at the workspace root or in the project) the tool refuses and runs nothing; a hold that appears while it runs stops it before the next part and before its last board move, with no blocked record. The answer names the hold file; call publish again once the owner has cleared it.
 - `[judgment]` A problem is flagged, never fixed here. A dirty tree is flagged and not touched.
 - `[judgment]` The pull request carries the before and after evidence, and what the Design said about undoing the change. It says `Refs #N`, never Closes.

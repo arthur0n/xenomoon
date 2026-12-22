@@ -12,7 +12,7 @@ test("setFlow under the pause and the sync hold together refuses with the pause 
   assert.equal(start.list.length, 0);
   assert.match(
     start.error ?? "",
-    /^op "flow" refused: the project is paused since 2026-12-10T19:00:00\.000Z/,
+    /^op "flow" refused: the owner's pause is on since 2026-12-10T19:00:00\.000Z/,
   );
   const list = setFlow([], { issue: 84 }, SINCE).list;
   const moved = setFlow(list, { issue: 84, to: "direction" }, SINCE, {
@@ -20,6 +20,6 @@ test("setFlow under the pause and the sync hold together refuses with the pause 
     syncHold: HOLD,
   });
   assert.equal(moved.list, list);
-  assert.match(moved.error ?? "", /paused since/);
+  assert.match(moved.error ?? "", /pause is on since/);
   assert.doesNotMatch(moved.error ?? "", /sync hold/);
 });

@@ -115,7 +115,7 @@ test("paused: refused with the pause line, nothing runs, nothing written", async
   setPause(scratch, NOW);
   const before = readFileSync(board, "utf8");
   const r = rig();
-  assert.match(await r.call({ issue: 159 }), /^the publish tool refused: the project is paused since 2026-12-10T10:00:00\.000Z/); // prettier-ignore
+  assert.match(await r.call({ issue: 159 }), /^the publish tool refused: the owner's pause is on since 2026-12-10T10:00:00\.000Z/); // prettier-ignore
   assert.deepEqual(r.ran, []);
   assert.deepEqual(r.sent, []);
   assert.equal(readFileSync(board, "utf8"), before);
@@ -349,7 +349,7 @@ test("retry: true clears the old refusal before the chain; paused between parts,
   await rig({ fail: { merge: BLOCK } }).call({ issue: 159 });
   assert.equal(fileFlow().blocked?.code, "merge-refused");
   const r = rig({ onRun: (name) => void (name === "ci-wait" && setPause(scratch, NOW)) });
-  assert.match(await r.call({ issue: 159, retry: true }), /^the publish tool refused: the project is paused/); // prettier-ignore
+  assert.match(await r.call({ issue: 159, retry: true }), /^the publish tool refused: the owner's pause is on/); // prettier-ignore
   assert.equal(fileFlow().blocked, undefined);
   clearPause(scratch);
   const again = rig();
@@ -361,7 +361,7 @@ test("a pause set while the chain runs stops it before the next part; nothing wr
   const before = readFileSync(board, "utf8");
   const r = rig({ onRun: (name) => void (name === "ci-wait" && setPause(scratch, NOW)) });
   const out = await r.call({ issue: 159 });
-  assert.match(out, /^the publish tool refused: the project is paused since 2026-12-10T10:00:00\.000Z.*\nThe parts done stay done; after the owner's "continue", call publish again\.\n/s); // prettier-ignore
+  assert.match(out, /^the publish tool refused: the owner's pause is on since 2026-12-10T10:00:00\.000Z.*\nThe parts done stay done; after the owner's "continue", call publish again\.\n/s); // prettier-ignore
   assert.match(out, /- ci-wait: done\n- merge: failed$/);
   assert.deepEqual(r.ran, ["push", "pull-request", "review", "ci-wait"]);
   assert.equal(readFileSync(board, "utf8"), before);

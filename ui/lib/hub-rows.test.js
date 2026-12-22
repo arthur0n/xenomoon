@@ -27,6 +27,10 @@ void test("a paused row with work still running is labelled pausing with the cou
   assert.equal(screen.idleNote, undefined);
 });
 
+void test("a paused row with one agent running says 1 agent, singular", () => {
+  assert.equal(screenOf(rowWith({ paused: true, running: 1 })).label, "pausing: 1 agent still running"); // prettier-ignore
+});
+
 void test("a paused row with nothing running is labelled idle, safe to install", () => {
   assert.equal(screenOf(rowWith({ paused: true, running: 0 })).label, "idle, safe to install");
 });

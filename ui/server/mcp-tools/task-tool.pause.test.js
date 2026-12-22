@@ -24,7 +24,7 @@ const dir = path.join(scratch, ".xenomoon");
 const pauseFile = path.join(dir, "pause.json");
 const tasksFile = () => readFileSync(path.join(dir, "tasks.json"), "utf8");
 const PAUSED_FLOW =
-  /^op "flow" refused: the project is paused since \S+, and only the owner's "continue" ends it\. Do not park the issue, open a card or retry/;
+  /^op "flow" refused: the owner's pause is on since \S+, and only the owner's "continue" ends it\. Do not park the issue, open a card or retry/;
 
 beforeEach(() => {
   rmSync(dir, { recursive: true, force: true });
@@ -39,17 +39,30 @@ test("pause writes pause.json with since and by owner, and answers one plain lin
   assert.ok(!Number.isNaN(Date.parse(file.since)), file.since);
   assert.equal(
     out.split("\n")[0],
-    `Idle, safe to install (paused since ${file.since}). Running agents finish their piece; start nothing new; write nothing on the board. Only the owner's "continue" ends it.`,
+    `Idle since ${file.since}, safe to install. Running agents finish their piece; start nothing new; write nothing on the board. Only the owner's "continue" ends it.`,
   );
-  assert.equal((out.match(/paused since/gi) ?? []).length, 1, out);
+  assert.equal((out.match(/idle since/gi) ?? []).length, 1, out);
 });
 
-test("pause while 2 agents run besides the caller's turn answers 'Pausing: 2 agents still running'", async () => {
+test("pause while 2 agents run besides the caller's turn answers 'Pausing since <time>: 2 agents still running'", async () => {
   // The caller's own turn is one of the running pieces: 3 live runs leave 2 others (#168).
   const ends = [startExternalRun("kimi"), startExternalRun("hermes"), startExternalRun("kimi")];
   try {
     const out = await call({ op: "pause" });
-    assert.match(out, /^Pausing: 2 agents still running \(paused since \S+\)\./);
+    assert.match(out, /^Pausing since \S+: 2 agents still running\./);
+    assert.doesNotMatch(out, /paused/i);
+  } finally {
+    for (const end of ends) end();
+  }
+});
+
+test("a board read under the pause while 1 agent runs says 'Pausing since <time>: 1 agent still running' once, never 'paused'", async () => {
+  await call({ op: "pause" });
+  const ends = [startExternalRun("kimi"), startExternalRun("hermes")];
+  try {
+    const out = await call({ op: "add", title: "own work" });
+    assert.equal((out.match(/^Pausing since \S+: 1 agent still running\./gm) ?? []).length, 1, out);
+    assert.doesNotMatch(out, /paused/i);
   } finally {
     for (const end of ends) end();
   }
@@ -68,7 +81,7 @@ test("continue removes the file and says the pause ended", async () => {
   const out = await call({ op: "continue" });
   assert.equal(existsSync(pauseFile), false);
   assert.match(out, /^Pause ended\./);
-  assert.doesNotMatch(out, /paused since/i);
+  assert.doesNotMatch(out, /pausing since|idle since/i);
 });
 
 test("pause and continue create no card or task and leave the board file byte-identical", async () => {
@@ -89,7 +102,7 @@ test("under the pause a move is refused with the one line and the board file is 
   const out = await call({ op: "flow", issue: 84, to: "triage" });
   assert.match(out, REFUSAL);
   assert.match(out, PAUSED_FLOW);
-  assert.equal((out.match(/paused since/gi) ?? []).length, 1, out);
+  assert.equal((out.match(/pause is on since|pausing since|idle since/gi) ?? []).length, 1, out);
   assert.equal(tasksFile(), before);
 });
 
@@ -116,13 +129,13 @@ test("under the pause a slice tick of a running build is allowed and marks the s
   assert.match(await call({ op: "flow", issue: 84, to: "review" }), PAUSED_FLOW);
 });
 
-test("next keeps working and says paused since once", async () => {
+test("next keeps working and names the pause state once", async () => {
   await call({ op: "flow", issue: 84 });
   await call({ op: "pause" });
   const out = await call({ op: "next", issue: 84 });
   assert.doesNotMatch(out, REFUSAL, out);
   assert.match(out, /^#84 is at Screening/);
-  assert.equal((out.match(/paused since/gi) ?? []).length, 1, out);
+  assert.equal((out.match(/idle since/gi) ?? []).length, 1, out);
 });
 
 test("after continue the same move goes", async () => {
@@ -151,7 +164,10 @@ test("sync hold and pause together: the pause line wins (it also refuses Screeni
 test("an unreadable pause file still pauses (fails closed)", async () => {
   await call({ op: "flow", issue: 84 });
   writeFileSync(pauseFile, "{ not json");
-  assert.match(await call({ op: "flow", issue: 84, to: "triage" }), /paused since an unknown time/);
+  assert.match(
+    await call({ op: "flow", issue: 84, to: "triage" }),
+    /pause is on since an unknown time/,
+  );
 });
 
 test("op continue from inside a session pushes no continue turn to that session; another live one gets it", async () => {

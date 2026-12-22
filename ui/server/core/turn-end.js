@@ -67,27 +67,24 @@ function changeKey(list, flow, n) {
   return `${n}|${f?.at}|${f?.triage}|${f?.fix}|${f?.prFix}|${f?.fixBy}|${answered}|${done}|${reds}|${blocked}`; // prettier-ignore
 }
 
-/** The issue of an open flow task that is mid-work: its state known, not an owner stop, not
- * waiting for another issue (#153: that issue's landing moves it on), and not blocked (reported once, flow-blocked.js, #159),
- * unless the record is a self-retry push refusal still under its try limit (the agent's work, #177), and not at Build
- * in a project built outside the hub (`buildOutside`: it waits quietly for its commit, #191); undefined otherwise.
+/** The issue of an open flow task that is mid-work: its state known, not a step where op next
+ * says May stop: yes (`mayStopAt`, the one stop rule, #231), and not blocked (reported once, flow-blocked.js, #159),
+ * unless the record is a self-retry push refusal still under its try limit (the agent's work, #177); undefined otherwise.
  * @param {Task} t @param {boolean | undefined} buildOutside */
 function midWorkIssue(t, buildOutside) {
-  const { isOpenFlow, flowIssueOf, OWNER_STOPS, WAITING_ISSUE, selfRetryPending } =
-    features().tasks;
+  const { isOpenFlow, flowIssueOf, mayStopAt, selfRetryPending } = features().tasks;
   const n = isOpenFlow(t) ? flowIssueOf(t) : undefined;
   const at = t.flow?.at;
   const b = t.flow?.blocked;
-  if (!at || OWNER_STOPS.includes(at) || at === WAITING_ISSUE) return undefined;
-  if (buildOutside && at === "build") return undefined;
+  if (!at || mayStopAt(at, buildOutside)) return undefined;
   if (b && !selfRetryPending(b)) return undefined;
   return n;
 }
 
 /**
  * The turn-end decision: the nudge for the first open flow issue that is mid-work (its flow state
- * known and not an owner stop, no blocked record), has no open question that may be about it, and was not already
- * nudged in this same state (`nudged`, per issue: an issue is re-armed only when its own key
+ * known and not a step where op next says May stop: yes, no blocked record), has no open question that may be about it,
+ * and was not already nudged in this same state (`nudged`, per issue: an issue is re-armed only when its own key
  * changes); null when the turn did not end cleanly, the owner typed during the turn, a page card
  * is open, a sub-agent runs, or no issue qualifies. `buildOutside`: the project is built outside
  * the hub, so an issue at Build is not mid-work here (#191).

@@ -39,8 +39,7 @@
  * @property {(projectDir: string, frameworkDir?: string) => string | null} releaseNotes the framework's commit titles the project has not seen (#183)
  * @property {(projectDir: string, frameworkDir?: string) => void} markNotesSeen save the framework's HEAD as seen, once a turn with the notes is sent
  * @property {<T>(inbox: AsyncIterable<T>) => AsyncGenerator<T>} readContinueTurns a session inbox's read side: drops dropped continue turns, a read one removes its note
- * @property {readonly string[]} OWNER_STOPS the flow states where a question to the owner is allowed
- * @property {"waiting-issue"} WAITING_ISSUE the flow state of an issue that waits for another issue
+ * @property {(step: string, buildOutside: boolean | undefined) => boolean} mayStopAt the one stop rule: op next's May stop and the end-of-turn reminder (#231)
  * @property {(t: Task | undefined) => boolean} isOpenFlow
  * @property {(t: Task) => string | undefined} flowIssueOf
  * @property {(list: Task[]) => string[]} blockedIssues

@@ -12,9 +12,6 @@ import { transcriptsFeature } from "../features/transcripts/feature.js";
 
 installFeatures();
 const handed = features();
-/** The two constants of the tasks feature; every other member is a function. */
-const CONSTANTS = new Set(["tasks.OWNER_STOPS", "tasks.WAITING_ISSUE"]);
-
 test("core gets exactly the six features", () => {
   assert.deepEqual(Object.keys(handed).sort(), [
     "autonomous",
@@ -26,20 +23,18 @@ test("core gets exactly the six features", () => {
   ]);
 });
 
-test("every member of every feature is a function, except the two tasks constants", () => {
+test("every member of every feature is a function", () => {
   for (const [name, feature] of Object.entries(handed)) {
     for (const [member, value] of Object.entries(feature)) {
-      if (CONSTANTS.has(`${name}.${member}`)) continue;
       assert.equal(typeof value, "function", `${name}.${member} must be a function`);
     }
   }
 });
 
-test("tasks.OWNER_STOPS is a non-empty array of strings and WAITING_ISSUE is waiting-issue", () => {
-  const { OWNER_STOPS, WAITING_ISSUE } = handed.tasks;
-  assert.ok(Array.isArray(OWNER_STOPS) && OWNER_STOPS.length > 0);
-  assert.ok(OWNER_STOPS.every((s) => typeof s === "string"));
-  assert.equal(WAITING_ISSUE, "waiting-issue");
+test("tasks.mayStopAt is handed over and no stop list is (#231)", () => {
+  assert.equal(handed.tasks.mayStopAt("waiting-proof", false), true);
+  assert.equal(handed.tasks.mayStopAt("build", false), false);
+  assert.ok(!("OWNER_STOPS" in handed.tasks) && !("WAITING_ISSUE" in handed.tasks));
 });
 
 test("each feature is the very object its feature.js exports", () => {

@@ -13,8 +13,7 @@ import {
 import { readPause, isPaused, pauseRefusal } from "./pause.js";
 import { readNote, continueTurn, readContinueTurns } from "./continue-note.js";
 import { markNotesSeen, releaseNotes } from "./release-notes.js";
-import { OWNER_STOPS, WAITING_ISSUE } from "./flow-machine.js";
-import { isOpenFlow, flowIssueOf } from "./flow-task.js";
+import { isOpenFlow, flowIssueOf, mayStopAt } from "./flow-task.js";
 import { blockedIssues } from "./flow-task.blocked.js";
 import { selfRetryPending } from "./flow-blocked.js";
 
@@ -37,8 +36,7 @@ export const tasksFeature = {
   releaseNotes,
   markNotesSeen,
   readContinueTurns,
-  OWNER_STOPS,
-  WAITING_ISSUE,
+  mayStopAt,
   isOpenFlow,
   flowIssueOf,
   blockedIssues,

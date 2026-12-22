@@ -45,6 +45,8 @@ An issue is in one step or in one of these states, never in two. A state is save
 - **Waiting for the proof**: published, not yet confirmed in production.
 - **Proof failed**: published and not working.
 
+- `[code]` The turn-end nudge is silent wherever op next says May stop: yes, Waiting for the proof included: both read one stop rule (`mayStopAt`, `ui/server/features/tasks/flow-task.js:447`).
+
 Only Proof delivers an issue to DONE. Done is live and confirmed working, or live when the owner decided no proof is needed.
 
 - `[code]` One exception, an early close that is not a delivery: an issue closed on GitHub before Contract (a duplicate, a won't-do) goes to Done from Screening, Direction, or Waiting for the owner entered from one of them. The tool reads the issue's state on the issues repo first and refuses while it is open or cannot be read: close it with `issuekit close <N>`, then move it to `done`. Its open wait card closes in the same write, and the flow keeps `closedFrom` (`ui/server/features/tasks/tasks-store.early.js`).

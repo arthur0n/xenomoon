@@ -441,6 +441,11 @@ const WAY_OUT = new Set(["waiting-owner", "needs-information", WAITING_ISSUE]);
  * issue's landing moves it on, nobody is asked). @param {string} at */
 const isStop = (at) => OWNER_STOPS.includes(at) || at === "waiting-proof" || at === WAITING_ISSUE;
 
+/** The one stop rule (#231): may the orchestrator stop at `step` under `buildOutside`? op next's
+ * "May stop" line and the end-of-turn reminder (core/turn-end.js) both read it.
+ * @param {string} step @param {boolean | undefined} buildOutside @returns {boolean} */
+export const mayStopAt = (step, buildOutside) => isStop(step) || outsideStop(step, buildOutside);
+
 /** The step whose doc a waiting state reads, whatever its `from`: the proof and publish waits.
  * waiting-owner and needs-information read the doc of their `from`, itself resolved through
  * this map (waiting-owner from proof-failed reads proof.md).
@@ -491,7 +496,7 @@ export function flowNext(state, issue = state.issue, rules = {}) {
   return {
     at: state.at,
     done,
-    mayStop: !done && (isStop(state.at) || outsideStop(state.at, rules.buildOutside)),
+    mayStop: !done && mayStopAt(state.at, rules.buildOutside),
     doc: step && STEP_IDS.includes(step) ? `plugin/docs/flow/${step}.md` : null,
     forward: moves.filter((m) => !WAY_OUT.has(m.to)),
     wayOut: moves.filter((m) => WAY_OUT.has(m.to)),

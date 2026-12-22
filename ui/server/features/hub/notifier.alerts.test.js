@@ -90,6 +90,20 @@ test("a key already sent gives no second alert, also when the row's state moves"
   assert.equal(calls.length, 1);
 });
 
+test("a row waiting on a board question gives one notification; a second question one more (#216)", async () => {
+  const { calls, on } = setup();
+  const Q2 = { ...Q, key: "q:t5", text: "Which host?" };
+  await on(
+    "r1",
+    stream({ state: "waiting", lastLine: "Which db?", waitingKey: "q:t1", alerts: [Q] }),
+  );
+  await on("r1", stream({ state: "waiting", lastLine: "Which db?", waitingKey: "q:t1", alerts: [Q, Q2] })); // prettier-ignore
+  assert.deepEqual(
+    calls.map((e) => e.XM_BODY),
+    ["Which db?", "Which host?"],
+  );
+});
+
 test("an older project server sends no alerts: nothing beyond the waiting-row alert", async () => {
   const { calls, on } = setup();
   await on("r1", stream({}));

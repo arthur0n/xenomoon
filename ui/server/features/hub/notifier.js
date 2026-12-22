@@ -91,6 +91,11 @@ function newAlerts(sent, id, status) {
   return alerts.filter((a) => !before.has(keyOf(a)));
 }
 
+/** True when the status's waitingKey is the key of one of its board alerts (#216).
+ * @param {StatusPayload} status @returns {boolean} */
+const isAlertKey = (status) =>
+  Array.isArray(status.alerts) && status.alerts.some((a) => a.key === status.waitingKey);
+
 /** What identifies the question a waiting status shows: its project folder (a row can be pointed
  * at another project) with its waitingKey, else (an older project server) its text.
  * @param {StatusPayload} status @returns {string} */
@@ -238,13 +243,16 @@ export function makeNotifier({
 
   const queue = makeQueue({ send: show, failed, setTimer, clearTimer });
 
-  /** The waiting-row alert (forms, permission cards, a row's question), unchanged by #216.
+  /** The waiting-row alert (forms, permission cards, a row's question, text waits). A row waiting
+   * on a board question (its waitingKey is a key of its `alerts`) is left to the alerts path, so
+   * one question gives one notification (#216).
    * @param {string} id @param {StatusPayload} status @returns {Promise<void>} */
   function waitingRow(id, status) {
     if (status.state !== "waiting") {
       notified.delete(id);
       return Promise.resolve();
     }
+    if (isAlertKey(status)) return Promise.resolve();
     if (!rememberKey(notified, id, questionKey(status))) return Promise.resolve();
     return queue.push(notificationText(status));
   }

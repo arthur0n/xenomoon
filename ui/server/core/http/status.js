@@ -32,7 +32,8 @@ export { statusName } from "./project-state.js";
 /** `since` (ISO time of the stuck session's last message) is present only when state is "stuck".
  * `activity` (the most recently active session's tool in use or last text line, stream.js
  * activityLine) is absent when that session has none. `waitingKey` (present only when state is
- * "waiting") names the card `lastLine` shows, so a reader can tell a new card from the same one again.
+ * "waiting") names the card `lastLine` shows, so a reader can tell a new card from the same one again;
+ * with no card and no other owner line it is the first open board question's alert key `q:<id>` (#216).
  * `sessionList` is always set by statusPayload; optional for a reader of an older server (the hub).
  * `paused` (the owner's pause is on) and `running` (runningCount) are always set (#168); optional
  * for a reader of an older server, which has neither. `openKey` (#192, rowPick) is the key of the
@@ -193,9 +194,17 @@ export function rowPick(sessions, blockedLine, tasks) {
   if (blockedLine) return { lastLine: blockedLine, openKey: recent?.key ?? null };
   const waiter = sessions.find((s) => textWaitLine(s));
   if (waiter) return { lastLine: textWaitLine(waiter), openKey: waiter.key };
-  const boardAsker = mostRecent(sessions.filter((s) => askedCard(s.key, tasks)));
-  const asked = boardAsker && askedCard(boardAsker.key, tasks);
-  if (boardAsker && asked) return { lastLine: asked.title, openKey: boardAsker.key };
+  return boardPick(sessions, tasks, recent);
+}
+
+/** rowPick's tail: a board asker (its question), else a board question no live session asked
+ * (its title, #216), else the newest live session's last line.
+ * @param {StatusSession[]} sessions @param {Task[]} tasks @param {StatusSession | undefined} recent
+ * @returns {{ lastLine: string, openKey: string | null }} */
+function boardPick(sessions, tasks, recent) {
+  // A board question no live session asked still names what the row waits on (#216).
+  const { question, asker } = openQuestion(sessions, tasks);
+  if (question) return { lastLine: question.text, openKey: asker?.key ?? recent?.key ?? null };
   return { lastLine: recent?.lastLine ?? "", openKey: recent?.key ?? null };
 }
 
@@ -238,17 +247,52 @@ export function alertsOf(tasks) {
     /** @type {StatusAlert[]} */
     const none = [];
     if (t.status === "done") return none;
-    if (t.kind === "question" && !t.answer)
-      return [{ key: `q:${t.id}`, kind: "question", text: t.title, ...issueField(t) }];
+    if (t.kind === "question" && !t.answer) return [questionAlert(t)];
     if (isAsyncTodo(t))
       return [{ key: `todo:${t.id}`, kind: "todo", text: t.title, ...issueField(t) }];
     return none;
   });
 }
 
+/** A board question's alert. @param {Task} t @returns {StatusAlert} */
+const questionAlert = (t) => ({
+  key: `q:${t.id}`,
+  kind: "question",
+  text: t.title,
+  ...issueField(t),
+});
+
+/** The row's one open board question (#216), the one its text, `waitingKey` and `waitingIssue`
+ * all come from, always one of the question alerts (alertsOf: open and unanswered): the first
+ * one the newest live session among their askers asked (with that asker), else the first one,
+ * else none.
+ * @param {StatusSession[]} sessions @param {Task[]} tasks
+ * @returns {{ question?: StatusAlert, asker?: StatusSession }} */
+function openQuestion(sessions, tasks) {
+  const questions = alertsOf(tasks).filter((a) => a.kind === "question");
+  const askedBy = new Map(tasks.map((t) => [`q:${t.id}`, t.askedBy]));
+  const asker = mostRecent(
+    sessions.filter((s) => questions.some((a) => askedBy.get(a.key) === s.key)),
+  );
+  const asked = asker && questions.find((a) => askedBy.get(a.key) === asker.key);
+  if (asker && asked) return { question: asked, asker };
+  return { question: questions[0] };
+}
+
+/** `waitingKey` and `waitingIssue` of a waiting status: the card's when there is one; else, when
+ * nothing else waits (no blocked issue, no text wait), the row's open board question's alert key
+ * `q:<id>` and its issue (openQuestion, #216); else nothing.
+ * @param {StatusSession | undefined} asker @param {PendingEntry | undefined} card
+ * @param {StatusAlert | undefined} question @returns {{ waitingKey?: string, waitingIssue?: number }} */
+function waitingOf(asker, card, question) {
+  if (asker && card) return { waitingKey: waitingKeyOf(asker, card), ...waitingIssueOf(card) };
+  if (!question) return {};
+  return { waitingKey: question.key, ...(question.issue ? { waitingIssue: question.issue } : {}) };
+}
+
 /** Pure status snapshot. `waiting` (any pending card of any type, an open flow task blocked at
- * Publish: `blocked`, its issues, read off the board by the caller, or an idle session's text
- * wait) beats `stuck` (a busy session
+ * Publish: `blocked`, its issues, read off the board by the caller, an idle session's text
+ * wait, or an open unanswered board question, #216; an ASYNC TODO alone never waits) beats `stuck` (a busy session
  * silent for STUCK_AFTER_MS; `since` = the oldest such last message) beats `working` (busy turn,
  * a running sub-agent or a live Kimi or Hermes run; working by a run alone drops the top
  * `activity`, #220) beats `idle`. A card's text beats "blocked: #N", which beats the text
@@ -270,8 +314,10 @@ export function statusPayload(
   const stuckAt = sessions.flatMap((s) => (isStuck(s, now) ? [s.lastMessageAt ?? now] : []));
   const { asker, card } = cardAsker(sessions);
   const runs = live.externalRuns > 0; // a live Kimi or Hermes run works too (#220)
-  const state = stateOf(!!card || !!ownerLine, stuckAt.length > 0, sessionWorks || runs);
   const tasks = live.tasks ?? [];
+  const { question } = openQuestion(sessions, tasks); // an open board question waits on the owner too (#216)
+  const waits = !!card || !!ownerLine || !!question;
+  const state = stateOf(waits, stuckAt.length > 0, sessionWorks || runs);
   const { lastLine, openKey } = rowPick(sessions, blockedLine, tasks);
   // Working only by a run: an idle session's old tool line would read as the work (#220).
   const runOnly = state === "working" && !sessionWorks;
@@ -290,7 +336,7 @@ export function statusPayload(
     ...(activity ? { activity } : {}),
     at: new Date(now).toISOString(),
     ...(state === "stuck" ? { since: new Date(Math.min(...stuckAt)).toISOString() } : {}),
-    ...(asker && card ? { waitingKey: waitingKeyOf(asker, card), ...waitingIssueOf(card) } : {}),
+    ...waitingOf(asker, card, ownerLine ? undefined : question),
     sessionList: sessions.map((s) => sessionEntry(s, now, tasks)),
     paused: live.paused,
     running: runningCount(sessions, live.externalRuns),

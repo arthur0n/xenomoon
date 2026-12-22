@@ -105,15 +105,20 @@ function runCodex(argv, timeoutMs) {
   return { status: r.status, out };
 }
 
+/** Codex's own folder: $CODEX_HOME, or ~/.codex when it is unset or blank. The one lookup of it
+ * (the config here, the run logs in codex-rollout.js). @returns {string} */
+export function codexHome() {
+  const env = process.env.CODEX_HOME;
+  return env?.trim() ? env : path.join(homedir(), ".codex");
+}
+
 /** Codex's default model — `model = "…"` from $CODEX_HOME/config.toml (default ~/.codex), or
  * null if unset/absent. This is what `codex review`/the plugin route to when no per-call
  * override is given. @returns {string | null} */
 function configuredModel() {
-  const env = process.env.CODEX_HOME;
-  const home = env?.trim() ? env : path.join(homedir(), ".codex");
   try {
     return (
-      readFileSync(path.join(home, "config.toml"), "utf8").match(
+      readFileSync(path.join(codexHome(), "config.toml"), "utf8").match(
         /^\s*model\s*=\s*["']([^"']+)["']/m,
       )?.[1] ?? null
     );

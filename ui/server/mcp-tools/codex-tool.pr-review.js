@@ -12,6 +12,7 @@ import { applyTaskOp, readTasks } from "../features/tasks/tasks-store.js";
 import { writeReview } from "../features/tasks/tasks-store.review.js";
 import { findOpenFlow } from "../../lib/flow-key.js";
 import { readFindingsTotal } from "../integrations/codex/design-findings.js";
+import { reasonLine } from "../integrations/codex/codex-rollout.js";
 import { auditPrompt } from "./codex-prompts.js";
 import * as RC from "./codex-tool.pr-recheck.js";
 
@@ -191,14 +192,15 @@ export function prReviewPrompt(pin, ctx) {
  * prReviewMove's, owned by the caller. A DEGRADED run or a review whose TOTAL line cannot be read
  * posts nothing, nor does a re-check answer that cannot be read (#162); a readable re-check is
  * judged on what is open now (earlier open + new). @param {PrPin} pin @param {number} code the companion's exit
- * @param {string} prose @param {PrGh} gh @returns {PrOutcome} */
-export function prReviewReceipt(pin, code, prose, gh) {
+ * @param {string} prose @param {PrGh} gh @param {string} [reason] a DEGRADED run's reason from
+ * its Codex log (#233), "" when none @returns {PrOutcome} */
+export function prReviewReceipt(pin, code, prose, gh, reason = "") {
   const at = { head: pin.head, pr: pin.pr, issue: pin.issue };
   /** @param {string} text @returns {PrOutcome} */
   const unjudged = (text) => ({ posted: false, verdict: null, counts: null, ...at, text });
   const none = `No receipt was posted on PR #${pin.pr} and #${pin.issue} did not move`;
   if (code !== 0)
-    return unjudged(`${none}: the run is DEGRADED (exit ${code}). The merge stays denied.`);
+    return unjudged(`${none}: the run is DEGRADED (exit ${code}), ${reasonLine(reason)}. The merge stays denied.`); // prettier-ignore
   const kept = pin.recheck ? RC.mergeRecheck(prose.trim(), pin.recheck) : undefined;
   if (kept && "error" in kept)
     return unjudged(`${none}: the re-check answer cannot be read (${kept.error}). Re-run the pr-review.`); // prettier-ignore
@@ -262,9 +264,10 @@ export function keepPrReview(issue, review) {
 
 /** After the run: post the receipt and, on P0/P1, keep the review and send the issue back to Fix
  * (the codex tool's path). Not a pr-review (no pin) → "". @param {PrPin | null} pin @param {number} code the
- * companion's exit @param {string} prose @param {PrDeps} deps @returns {Promise<string>} */
-export async function prReviewNote(pin, code, prose, deps) {
+ * companion's exit @param {string} prose @param {PrDeps} deps @param {string} [reason] a DEGRADED
+ * run's reason from its Codex log (#233), "" when none @returns {Promise<string>} */
+export async function prReviewNote(pin, code, prose, deps, reason = "") {
   if (!pin) return "";
-  const out = prReviewReceipt(pin, code, prose, deps.gh);
+  const out = prReviewReceipt(pin, code, prose, deps.gh, reason);
   return prReviewMove(out, deps.flow, out.kept?.text ?? prose, deps.keep);
 }

@@ -5,7 +5,7 @@
 // text, the stub never spawned, and the tasks file byte-for-byte unchanged.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -17,6 +17,9 @@ process.env.XENOMOON_DOMAIN = "webapp";
 process.env.GAME_DIR = TMP;
 process.env.CODEX_ENABLED = "true";
 process.env.CODEX_COMPANION = STUB;
+// A failed run reads its Codex log (#233): a temp folder, never the real one.
+const CODEX_HOME = path.join(TMP, "codex-home");
+process.env.CODEX_HOME = CODEX_HOME;
 const { makeCodexTool } = await import("./codex-tool.js");
 const { makeTaskTool } = await import("./task-tool.js");
 const { saveDesignAttack, notSavedLine, designAttackNote } = await import("./design-attack.js");
@@ -38,14 +41,15 @@ const BAD = TWO.split("\n\n## [P2]")[0] + "\n\n### [P1] Deep\n\nTOTAL: 1 finding
 const MISCOUNTED = TWO.replace("TOTAL: 2 findings (1 P0, 0 P1, 1 P2, 0 P3)", "TOTAL: 1 finding (1 P0, 0 P1, 0 P2, 0 P3)"); // prettier-ignore
 
 /** Install the stub: it counts its spawns in SPAWNS and prints the payload. One spawn per run.
- * @param {string} rawOutput @param {number} [exitCode] @param {number} [delayMs] waits before printing */
-function installStub(rawOutput, exitCode = 0, delayMs = 0) {
+ * @param {string} rawOutput @param {number} [exitCode] @param {number} [delayMs] waits before printing
+ * @param {string} [threadId] the run's thread, whose Codex log names a failure's reason (#233) */
+function installStub(rawOutput, exitCode = 0, delayMs = 0, threadId = undefined) {
   writeFileSync(
     STUB,
     `import { appendFileSync } from "node:fs";\n` +
       `appendFileSync(${JSON.stringify(SPAWNS)}, "x");\n` +
       `await new Promise((r) => setTimeout(r, ${delayMs}));\n` +
-      `process.stdout.write(${JSON.stringify(JSON.stringify({ status: "completed", rawOutput }))});\n` +
+      `process.stdout.write(${JSON.stringify(JSON.stringify({ status: "completed", rawOutput, threadId }))});\n` +
       `process.exit(${exitCode});\n`,
     "utf8",
   );
@@ -257,6 +261,19 @@ test("after the run: a degraded run (non-zero exit) saves nothing and says NOT s
   const out = await codex(ATTACK);
   assert.match(out, /design attack NOT saved for #84: the run is DEGRADED \(exit 2\)/);
   assert.equal(flowOf()?.attack, undefined);
+});
+
+test("after the run: a degraded design attack names the reason from its Codex log (#233)", async () => {
+  const thread = "01a28c5c-823d-72d0-9c1a-1ff43da9c69f";
+  const day = path.join(CODEX_HOME, "sessions", "2026", "12", "18");
+  mkdirSync(day, { recursive: true });
+  const end = { type: "event_msg", payload: { type: "task_complete", error: { message: "You've hit your usage limit. Try again at 4:12 AM." } } }; // prettier-ignore
+  writeFileSync(path.join(day, `rollout-2026-12-18T23-33-22-${thread}.jsonl`), JSON.stringify(end));
+  installStub(TWO, 2, 0, thread);
+  await flow(84, "design");
+  approveDesign(84);
+  const out = await codex(ATTACK);
+  assert.match(out, /^reason: "You've hit your usage limit\. Try again at 4:12 AM\."$/m);
 });
 
 /** The refusal of a design attack without issue: it names what to pass. */

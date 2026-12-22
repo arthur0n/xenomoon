@@ -22,6 +22,7 @@ import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { getCodexConfig, CODEX_COMPANION, PROJECT_DIR } from "../core/config.js";
 import { checkCodex } from "../integrations/codex/codex-check.js";
+import { failureReason, reasonLine } from "../integrations/codex/codex-rollout.js";
 import { readFindingsTotal } from "../integrations/codex/design-findings.js";
 import { parseJSON } from "../../lib/json.js";
 import { attackEnd, attackStart, designAttackNote, notSavedLine } from "./design-attack.js";
@@ -185,15 +186,27 @@ function traceLines(p) {
 export const isDegraded = (run) => run.code !== 0;
 
 /** A DEGRADED run's prefix — without it the run reads as a clean review and becomes lane evidence
- * silently. @param {{ code: number, stderr: string }} run @returns {string} */
-function degradedPrefix(run) {
+ * silently. Its last line is the reason from the run's Codex log (#233).
+ * @param {{ code: number, stderr: string }} run @param {string} reason from failureReason
+ * @returns {string} */
+function degradedPrefix(run, reason) {
   if (!isDegraded(run)) return "";
   return (
     `DEGRADED — the Codex companion exited ${run.code}. This receipt is NOT lane evidence: do ` +
     "not map a verdict from it and do not post it as review evidence. Surface the exit to the " +
     "human, fix the cause, re-run.\n" +
-    `stderr: ${run.stderr.trim().slice(-STDERR_TAIL)}`
+    `stderr: ${run.stderr.trim().slice(-STDERR_TAIL)}\n` +
+    reasonLine(reason)
   );
+}
+
+/** Why a DEGRADED run failed, from its Codex log: only the task-verb kinds (audit, design attack,
+ * pr-review) leave one; the native and adversarial reviews run on a thread without a log, so
+ * nothing is read for them (#233). @param {string} mode @param {{ code: number }} run
+ * @param {CodexPayload} payload @returns {Promise<string>} */
+async function runReason(mode, run, payload) {
+  if (!isDegraded(run) || mode === "review" || mode === "adversarial-review") return "";
+  return failureReason(payload.threadId);
 }
 
 /** Distil a NATIVE review, whose payload carries Codex's own prose (no schema upstream, unlike the
@@ -434,8 +447,9 @@ function failedRun(err) {
   };
 }
 
-/** A finished run: the receipt's lines, and what a pr-review's receipt needs (pin, exit, prose).
- * @typedef {{ lines: string[], pr: PR.PrPin | null, code: number, prose: string }} RunDone */
+/** A finished run: the receipt's lines, and what a pr-review's receipt needs (pin, exit, prose,
+ * and a DEGRADED run's reason from its Codex log, "" when none).
+ * @typedef {{ lines: string[], pr: PR.PrPin | null, code: number, prose: string, reason: string }} RunDone */
 
 /**
  * One run, after the refusals: the receipt lines, or an EarlyStop. Every early return here is an
@@ -501,14 +515,15 @@ async function runPinned(kind, input, pin, send, gh) {
     throw err;
   }
   relay(send, "done", `${mode} finished (exit ${run.code})`, runId);
+  const reason = await runReason(mode, run, payload);
   const lines = [
-    degradedPrefix(run),
+    degradedPrefix(run, reason),
     `tree: ${tree.label}`,
     receiptBody(mode, payload, file),
     ...traceLines(payload),
     designAttackNote(mode, pin, run.code, payload.rawOutput ?? "", file),
   ];
-  return { lines, pr, code: run.code, prose: payload.rawOutput ?? "" };
+  return { lines, pr, code: run.code, prose: payload.rawOutput ?? "", reason };
 }
 
 /** The codex tool's run: the receipt (a string) with, for a pr-review, the receipt posted and on
@@ -520,7 +535,7 @@ async function runPinned(kind, input, pin, send, gh) {
 async function runReview(kind, input, pin, send, deps) {
   const r = await runPinned(kind, input, pin, send, deps.gh);
   if (!("lines" in r)) return r;
-  const note = await PR.prReviewNote(r.pr, r.code, r.prose, deps);
+  const note = await PR.prReviewNote(r.pr, r.code, r.prose, deps, r.reason);
   return [...r.lines, note].filter(Boolean).join("\n");
 }
 
@@ -550,7 +565,7 @@ export async function runPrReview(input, send, deps = {}) {
     const moved = "moved" in r ? { moved: r.moved } : {};
     return { posted: false, verdict: null, counts: null, ...at, text, receipt: text, findings: "", ...moved }; // prettier-ignore
   }
-  const out = PR.prReviewReceipt(r.pr, r.code, r.prose, gh);
+  const out = PR.prReviewReceipt(r.pr, r.code, r.prose, gh, r.reason);
   const receipt = [...r.lines, out.text].filter(Boolean).join("\n");
   return { ...out, receipt, findings: out.verdict === null ? "" : (out.kept?.text ?? r.prose) };
 }

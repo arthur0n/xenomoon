@@ -38,7 +38,9 @@ disk. You are a router, not an aggregator.
   summarizer on the parked path.
 - **`DEGRADED — the Codex companion exited N.`** — the run partially failed. **NOT evidence.**
   Never map a verdict from it and never post it as review evidence; surface the exit code and
-  stderr to the human and re-run only after the cause is fixed.
+  stderr to the human and re-run only after the cause is fixed. The reason is Codex's own error from the run's log (e.g. a usage limit and when to retry): in the tool's receipt it is the `reason:` line; in the Publish text it follows `DEGRADED (exit N),` on the same line.
+  In both, tell the owner that reason as written. `reason: no reason recorded in a Codex log` means none
+  was found (`review` and `adversarial-review` never leave one).
 
 ```js
 // Standard working-tree review:

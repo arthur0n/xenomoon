@@ -1,4 +1,5 @@
-// One row of the tasks board. What it shows comes from rowView (tasks-view.js); the clicks use
+// One row of the tasks board. What it shows comes from rowView (tasks-view.js; a board question's
+// title, why now, findings and note from card-rules.js cardParts, #230); the clicks use
 // task-rules.js. The board passes row classes (fading, answering), a tick class (struck) and an
 // answer box (children, drawn after the note) without the row knowing them; a new `tickKey` remounts
 // the tick so its CSS stamp animation plays again.
@@ -58,6 +59,11 @@ export default function TaskRow({
           </span>
           <span className="task-title">{view.title}</span>
         </div>
+        {view.question?.why ? <div className="task-note task-why">{view.question.why}</div> : null}
+        {view.question?.findings ? (
+          // The chat card's findings style (BoardAskCard.css): line breaks kept, scrolled when long.
+          <pre className="board-ask-findings">{view.question.findings}</pre>
+        ) : null}
         <div className="task-note" style={view.note ? undefined : { display: "none" }}>
           {view.note ?? ""}
         </div>

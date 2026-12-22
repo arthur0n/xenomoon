@@ -35,13 +35,32 @@ export function makePulseTool(send) {
       "landed (unpushed branches, idle PRs, issues waiting on the human). " +
       'op:"status" reads it · op:"now" forces one beat · op:"arm"/"disarm" toggles it · ' +
       'op:"propose_check" files a question asking the human to approve a NEW check (you cannot ' +
-      "add one yourself — that is deliberate).",
+      "add one yourself — that is deliberate); it needs `proposal`, `why` and `approve` / " +
+      "`reject` (what each answer does), and is refused without them, naming the missing part.",
     {
       op: z.enum(["status", "now", "arm", "disarm", "propose_check"]),
       proposal: z
         .string()
         .optional()
         .describe('propose_check only: the check to add, e.g. "flag release tags never pushed"'),
+      why: z
+        .string()
+        .optional()
+        .describe(
+          "propose_check only, required: why the owner is asked now — what the sweep misses today that this check would catch.",
+        ),
+      approve: z
+        .string()
+        .optional()
+        .describe(
+          'propose_check only, required: what answering "approve" does, e.g. "a builder adds the check to the sweep code".',
+        ),
+      reject: z
+        .string()
+        .optional()
+        .describe(
+          'propose_check only, required: what answering "reject" does, e.g. "the sweep stays as it is; the gap stays unreported".',
+        ),
     },
     async (input) => {
       const now = new Date().toISOString();
@@ -69,12 +88,18 @@ export function makePulseTool(send) {
       if (!proposal) return ok("propose_check needs a `proposal` describing the check.");
       // addQuestion coalesces on the normalized title, so proposing the same check twice does not
       // stack a second card on the board.
-      const list = addQuestion(
-        `Add a Pulse check: ${proposal}`,
-        ["approve", "reject"],
-        "main",
+      // The one card check (#230) refuses it without a why or an answer's meaning; nothing is filed.
+      const { list, refusal } = addQuestion({
+        question: `Add a Pulse check: ${proposal}`,
+        options: [
+          { label: "approve", meaning: input.approve },
+          { label: "reject", meaning: input.reject },
+        ],
+        agent: "main",
         now,
-      );
+        why: input.why,
+      });
+      if (refusal) return { ...ok(`propose_check refused: ${refusal}`), isError: true };
       send({ type: "tasks", tasks: list });
       return ok(`filed for the human: "${proposal}". A check lands only once they approve it.`);
     },

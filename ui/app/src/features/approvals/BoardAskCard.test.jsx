@@ -1,10 +1,11 @@
-// The chat card of a wait card (#153): each option's meaning is written beside its label, because
-// the pick is the flow move; a preset question keeps its meaning as the tooltip only.
+// The chat card of a board question (#153, #230): each option's meaning is written beside its
+// label; why now, findings, note and the typed-words line come from card-rules.js cardParts.
 import { cleanup, mount } from "../../core/test-dom.js";
 import assert from "node:assert/strict";
 import { act } from "react";
 import { afterEach, test } from "node:test";
 import BoardAskCard from "./BoardAskCard.jsx";
+import { TYPED_ANSWERS, TYPED_KEPT } from "./card-rules.js";
 
 afterEach(cleanup);
 
@@ -32,7 +33,7 @@ function task(wait) {
   };
 }
 
-test("a wait card writes each option's meaning beside its label; a preset card does not", () => {
+test("a wait card and a preset card both write each option's meaning beside its label (#230)", () => {
   const { container } = mount(
     <>
       <div id="wait">
@@ -43,15 +44,39 @@ test("a wait card writes each option's meaning beside its label; a preset card d
       </div>
     </>,
   );
-  const rows = [...container.querySelectorAll("#wait .wait-option")];
-  assert.deepEqual(
-    rows.map((r) => [
-      r.querySelector("button")?.textContent,
-      r.querySelector(".wait-option-meaning")?.textContent,
-    ]),
-    OPTIONS.map((o) => [o.label, o.meaning]),
+  for (const id of ["#wait", "#preset"]) {
+    const rows = [...container.querySelectorAll(`${id} .wait-option`)];
+    assert.deepEqual(
+      rows.map((r) => [
+        r.querySelector("button")?.textContent,
+        r.querySelector(".wait-option-meaning")?.textContent,
+      ]),
+      OPTIONS.map((o) => [o.label, o.meaning]),
+      id,
+    );
+  }
+});
+
+test("the chat card draws why now, the findings, the note, and the fixed line on typed words (#230)", () => {
+  const parts = { why: "Slice 2 failed its checks twice in Build.", findings: "## [P1] login bypass", note: "Card t1 replaced a lost card." }; // prettier-ignore
+  const { preset: _preset, ...free } = task(false); // a free ask: no preset, no wait
+  const { container } = mount(
+    <>
+      <div id="wait">
+        <BoardAskCard task={{ ...task(true), ...parts }} send={() => undefined} />
+      </div>
+      <div id="free">
+        <BoardAskCard task={free} send={() => undefined} />
+      </div>
+    </>,
   );
-  assert.equal(container.querySelector("#preset .wait-option-meaning"), null);
+  const text = (/** @type {string} */ sel) => container.querySelector(sel)?.textContent;
+  assert.equal(text("#wait .board-ask-why"), parts.why);
+  assert.equal(text("#wait pre.board-ask-findings"), parts.findings);
+  assert.equal(text("#wait .board-ask-note"), parts.note);
+  assert.equal(text("#wait .board-ask-typed"), TYPED_KEPT);
+  assert.equal(text("#free .board-ask-typed"), TYPED_ANSWERS);
+  assert.equal(container.querySelector("#free .board-ask-why"), null);
 });
 
 test("a wait card with the review's findings shows them, line breaks kept, above its two options; one without shows none (#164)", () => {

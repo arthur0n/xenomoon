@@ -43,7 +43,7 @@ function seed(flow) {
   writeFileSync(tasksFile, JSON.stringify([{ ...task, flow: state }], null, 2) + "\n");
 }
 /** @param {string} to */
-const flow = (to) => store.applyTaskOp({ op: "flow", issue: 84, to }, NOW);
+const flow = (to) => store.applyTaskOp({ op: "flow", issue: 84, to, why: "The owner must choose." }, NOW); // prettier-ignore
 const raw = () => readFileSync(tasksFile, "utf8");
 /** @returns {Task[]} */
 const board = () => {
@@ -86,6 +86,19 @@ test("store: entering Waiting for the owner opens a question card for the issue 
   assert.deepEqual(state().wait, { card: c.id });
   assert.match(r.info ?? "", new RegExp(`Card ${c.id} is open for the owner`));
   assert.deepEqual(board(), JSON.parse(JSON.stringify(r.list)));
+  // #230: the agent's why is the card's why and is kept on the flow for a lost card.
+  assert.equal(c.why, "The owner must choose.");
+  assert.equal(state().waitWhy, "The owner must choose.");
+});
+
+test("store: a plain wait without why is refused before the move, naming why; nothing is written (#230)", () => {
+  seed({});
+  const before = raw();
+  const r = store.applyTaskOp({ op: "flow", issue: 84, to: W }, NOW);
+  assert.match(r.error ?? "", /^op "flow" refused: card refused: it has no "why" \(why the owner is asked now\)/); // prettier-ignore
+  assert.match(r.error ?? "", /to:"waiting-owner", why:/);
+  assert.equal(raw(), before);
+  assert.equal(state().at, "build");
 });
 
 test("store: a forced wait (fix budget used) opens its card too", () => {

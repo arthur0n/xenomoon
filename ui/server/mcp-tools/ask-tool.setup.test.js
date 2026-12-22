@@ -18,6 +18,7 @@ const { ASK_BUILTIN_REFUSED, makeCanUseTool, makeCallerQueue } =
   await import("../core/session-permissions.js");
 const { refuseQuestion } = await import("./question-gate.js");
 const { FLOW_VERSION } = await import("../features/tasks/flow-task.js");
+const { MAX_MEANING } = await import("../../lib/question-preset.js");
 
 /** @typedef {import("../../lib/types.js").Task} Task */
 
@@ -195,7 +196,7 @@ test("suggest (#151 row 10): the matched option goes first, says so, and re-asks
   assert.equal(store.readTasks().filter((x) => x.preset === "develop").length, 1);
   const opts = /** @type {{ label: string, meaning: string }[]} */ (t.options);
   assert.equal(opts[0]?.label, ways.developConfirmOption("staging", "main")?.label);
-  assert.match(opts[0]?.meaning ?? "", /^Matched from the owner's words "staging"\. /);
+  assert.equal(opts[0]?.meaning, `${ways.developConfirmOption("staging", "main")?.meaning} Matched from the owner's words "staging".`); // prettier-ignore
   assert.equal(opts.length, 3);
   const [card] = cards(sent);
   assert.deepEqual([card?.taskId, card?.preset, card?.options], [dev.id, "develop", opts]);
@@ -212,12 +213,46 @@ test("suggest (#151 C5): words typed with typed:true are read from ownWords; a l
   const typed = await ask({ kind: "develop", suggest: "develop:staging" });
   assert.equal(isError(typed.r), false, textOf(typed.r));
   const opts = /** @type {{ label: string, meaning: string }[]} */ (question("develop").options);
-  assert.match(opts[0]?.meaning ?? "", /^Matched from the owner's words "staging"\. /);
+  assert.match(opts[0]?.meaning ?? "", / Matched from the owner's words "staging"\.$/);
   // A task written before own words had a field: the words sit JSON-quoted on its note.
   const legacy = { ...question("develop"), ownWords: undefined, note: 'Owner\'s words: "staging". Not recorded.' }; // prettier-ignore
   writeFileSync(path.join(scratch, ".xenomoon", "tasks.json"), JSON.stringify([legacy]));
   const old = await ask({ kind: "develop", suggest: "develop:staging" });
   assert.equal(isError(old.r), false, textOf(old.r));
+});
+
+// #230: the option's meaning comes first, so long owner words are cut by the meaning clamp, never it.
+test("suggest (#230): a suggested option keeps its whole meaning under long owner words", async () => {
+  const name = `release/${"a".repeat(140)}`;
+  await ask({ kind: "develop" });
+  const dev = question("develop");
+  store.applyTaskOp({ op: "update", id: dev.id, answer: name, typed: true }, new Date().toISOString(), { by: "owner" }); // prettier-ignore
+  const { r } = await ask({ kind: "develop", suggest: `develop:${name}` });
+  assert.equal(isError(r), false, textOf(r));
+  const want = ways.developConfirmOption(name, "main")?.meaning ?? "";
+  assert.ok(want.includes(name));
+  const opts = /** @type {{ label: string, meaning: string }[]} */ (question("develop").options);
+  assert.ok(opts[0]?.meaning.startsWith(want), opts[0]?.meaning);
+});
+
+// #230 review: a branch name so long that the meaning alone would pass the limit is quoted
+// shortened; the sentence stays whole and the "Matched from" part is what is cut.
+test("suggest (#230): a very long branch name keeps the meaning whole and inside the limit", async () => {
+  const name = `release/${"a".repeat(240)}`;
+  await ask({ kind: "develop" });
+  const dev = question("develop");
+  store.applyTaskOp({ op: "update", id: dev.id, answer: name, typed: true }, new Date().toISOString(), { by: "owner" }); // prettier-ignore
+  const { r } = await ask({ kind: "develop", suggest: `develop:${name}` });
+  assert.equal(isError(r), false, textOf(r));
+  const want = ways.developConfirmOption(name, "main")?.meaning ?? "";
+  assert.ok(want.length <= MAX_MEANING, `${want.length}`);
+  assert.match(
+    want,
+    /first; it is merged into main later\. .* type its name as your own answer\.$/,
+  );
+  const opts = /** @type {{ label: string, meaning: string }[]} */ (question("develop").options);
+  assert.ok(opts[0]?.meaning.startsWith(want), opts[0]?.meaning);
+  assert.ok((opts[0]?.meaning.length ?? 0) <= MAX_MEANING);
 });
 
 test("suggest (#151 row 10): an id the question lacks, or suggest on how-far, is refused; nothing filed", async () => {

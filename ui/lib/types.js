@@ -117,6 +117,7 @@
  * @property {number} [prFix] - PR review fix rounds (#217): Publish → Fix with its review kept (limit 3 plus `fixGranted`); absent on a flow from before #217, which is split at its next move (`fixOld`)
  * @property {"code" | "pr" | "free"} [fixBy] - how Fix was entered (#217): by the code review count, the PR review count, or free (Commit, Ready not published, Proof failed, Publish without a kept review); set on a new entry into Fix, kept on a return from a wait
  * @property {number} [fixOld] - the shared fix total of a flow from before #217, moved here at its next move (history, shown as "earlier fixes n"); both counts then start at 0
+ * @property {string} [waitWhy] - waiting-owner only (#230): why the owner is asked now, as the op "flow" `why`, a red slice or a used budget gave it; kept so a lost wait card is rebuilt with it; dropped by a move (ui/server/features/tasks/tasks-store.wait.js withWaitCard)
  * @property {number} [fixGranted] - PR review fix rounds the owner granted over the limit, one per "One more fix round" pick on the wait card of a Publish review (#164; ui/server/features/tasks/tasks-store.js pickMove)
  * @property {ReviewRecord} [review] - the Codex pull-request review that sent the issue from Publish to Waiting for the owner (#164): its head commit, counts and complete text, shown on the wait card (ui/server/features/tasks/tasks-store.review.js writeReview); dropped by a new entry into Fix (flow-machine.js entersFix), kept on a return from a wait
  * @property {SentToFix} [sentToFix] - the Publish review that sent the issue to Fix (#162), saved by that move (ui/server/features/tasks/flow-machine.js enter, owner-granted rounds too); kept through the rounds of that fix (Fix, Commit) and a return from a wait, dropped by any other move out of Publish, a new entry into Fix from Review, Ready not published or Proof failed, and a return to Design (flow-machine.drops.js)
@@ -311,6 +312,7 @@
  * @property {"agent" | "user"} owner - who must do it
  * @property {"pending" | "in_progress" | "done"} status
  * @property {string} [note] - optional one-line detail
+ * @property {string} [why] - owner decision card (#230): why the owner is asked now (ui/lib/card-context.js contextRefusal)
  * @property {string} [agent] - internal: creating agent ("main" | "background" | a subagent_type), used to close a sub-agent's tasks when it finishes
  * @property {"question" | "objective" | "flow"} [kind] - "question": filed via mcp__ui__ask (async human-gate), renders an answer input; "objective": the human's standing ask for this session, pinned first on the board and echoed first in every tasks-tool result (at most one open); "flow": the state of one issue in the flow (`#84 · step · counters`), one open per issue, changed or closed only by the tasks tool's op "flow"
  * @property {ObjectiveTag} [tag] - objective only: how the set of issues of the request runs (set by the tasks tool's op "objective")

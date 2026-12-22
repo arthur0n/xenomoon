@@ -39,7 +39,8 @@ async function formCard(over) {
   };
   const tool = makeFormTool(waitFor, /** @type {any} */ ({ take: () => "main" }), () => {});
   const fields = [{ id: "colour", label: "Colour", type: "text" }];
-  await tool.handler(/** @type {any} */ ({ title: "Pick the colour", fields, ...over }), {});
+  const why = "The theme is built next and needs its colour.";
+  await tool.handler(/** @type {any} */ ({ title: "Pick the colour", description: why, fields, ...over }), {}); // prettier-ignore
   assert.equal(opened.length, 1, "the form opened");
   return /** @type {Record<string, unknown>} */ (opened[0]);
 }

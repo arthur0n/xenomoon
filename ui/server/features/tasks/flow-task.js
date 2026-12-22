@@ -22,6 +22,7 @@ import { designReady, slicesFinished } from "./design-record.js";
 import { dropsOf } from "./flow-machine.drops.js";
 import { clampOptions, isSetupPreset, presetFields } from "../../../lib/question-preset.js";
 import { issueTitle } from "../../../lib/issue-title.js";
+import { MAX_WHY } from "../../../lib/card-context.js";
 import { flowHoldRefusal } from "./flow-task.holds.js";
 import { landRefusal } from "./flow-task.library.js";
 import { publishNote } from "./flow-task.publish.js";
@@ -294,7 +295,7 @@ export function questionGate(list, issue, opts = {}) {
 function askWayOut(allowed, key) {
   return allowed.includes("waiting-owner")
     ? `move the issue to waiting-owner with the tasks tool ` +
-        `({op:"flow", issue:${key}, to:"waiting-owner"}), name the one missing thing, then ask. `
+        `({op:"flow", issue:${key}, to:"waiting-owner", why:"<why the owner is asked now>"}), name the one missing thing, then ask. `
     : `the flow does not allow waiting-owner from here; it allows only: ${allowed.join(", ")}. ` +
         `Move to that step first with the tasks tool ` +
         `(${allowed.map((to) => `{op:"flow", issue:${key}, to:"${to}"}`).join(" or ")}); ` +
@@ -629,6 +630,17 @@ function withWaitsFor(state, waitsFor) {
   return state.at === WAITING_ISSUE && on ? { ...state, waitsFor: on } : state;
 }
 
+/** `state` with the agent's why of a wait for the owner (#230) as `waitWhy`, kept so a lost card
+ * is rebuilt with it; `state` unchanged when the move did not ask for Waiting for the owner (a
+ * stop the budget forced keeps the server's why), or with no why.
+ * @param {FlowState} state @param {string | undefined} to the move asked for
+ * @param {string | undefined} why @returns {FlowState} */
+function withWaitWhy(state, to, why) {
+  const asked = to === "waiting-owner" && state.at === "waiting-owner";
+  const said = asked ? (why?.trim() ?? "") : "";
+  return said ? { ...state, waitWhy: said.slice(0, MAX_WHY) } : state;
+}
+
 /**
  * The FLOW task of one issue, driven by the flow machine (flow-machine.js): the caller
  * names the issue and the move (`to`); the machine decides, and the task stores the
@@ -641,7 +653,8 @@ function withWaitsFor(state, waitsFor) {
  * `list` (not written), except a budget refusal, whose forced waiting state is saved.
  * Publish → Waiting for the proof asks `opts.publishCheck`; without one that move is refused.
  * A move that drops something is refused until `confirmed: true` (unconfirmedDrop).
- * @param {Task[]} list @param {{ title?: string, note?: string, status?: string, _by?: string, issue?: string | number, to?: string, waitsFor?: string | number, confirmed?: boolean }} op @param {string} now
+ * A move into Waiting for the owner keeps the agent's `why` as `flow.waitWhy` (#230).
+ * @param {Task[]} list @param {{ title?: string, note?: string, status?: string, _by?: string, issue?: string | number, to?: string, waitsFor?: string | number, confirmed?: boolean, why?: string }} op @param {string} now
  * @param {FlowOpts} [opts] the project's rules, read by the caller, and the publish check (flowRules)
  * @returns {{ list: Task[], error?: string, info?: string }} */
 export function setFlow(list, op, now, opts = {}) {
@@ -674,9 +687,10 @@ export function setFlow(list, op, now, opts = {}) {
     : startRules(issue, op.to, rules);
   if (!res.state) return refuse(res.error);
   // Only a flow started here is marked; a move keeps the state's fields (v, design, attack) as they are.
-  const state = open
+  const moved = open
     ? movedState(open, res.state, op.waitsFor, now)
     : { ...res.state, v: FLOW_VERSION };
+  const state = withWaitWhy(moved, op.to, op.why);
   const fields = {
     flow: state,
     title: flowTitle(state),

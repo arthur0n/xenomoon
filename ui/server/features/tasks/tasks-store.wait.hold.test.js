@@ -47,7 +47,7 @@ function held() {
   mkdirSync(dir, { recursive: true });
   const flow = { issue: "84", at: "build", triage: 0, fix: 0 };
   put([{ id: "t1", title: "#84", owner: "agent", status: "in_progress", kind: "flow", flow, created: NOW }]); // prettier-ignore
-  assert.equal(store.applyTaskOp({ op: "flow", issue: 84, to: "waiting-owner", _by: "dev" }, NOW).error, undefined); // prettier-ignore
+  assert.equal(store.applyTaskOp({ op: "flow", issue: 84, to: "waiting-owner", why: "The owner must choose.", _by: "dev" }, NOW).error, undefined); // prettier-ignore
   return /** @type {Task} */ (card());
 }
 

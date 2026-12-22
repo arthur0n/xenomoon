@@ -31,7 +31,9 @@ test("publish → fix with the PR review count used forces Waiting for the owner
   const r = move(s, "fix");
   assert.match(r.error ?? "", /PR fix budget is used \(3\/3\)/);
   assert.match(r.error ?? "", /now waits in Waiting for the owner \(from Publish\)/);
-  assert.deepEqual(r.state, { ...s, at: "waiting-owner", from: "publish" });
+  // The used budget is the wait card's why (#230).
+  const waitWhy = "The PR fix budget is used (3/3); another round needs the owner's word.";
+  assert.deepEqual(r.state, { ...s, at: "waiting-owner", from: "publish", waitWhy });
 });
 
 test("the PR review count is apart from the code review count: each stops only at its own 3", () => {

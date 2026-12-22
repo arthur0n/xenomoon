@@ -83,11 +83,12 @@ test("review card: findings in their own field, uncut; Merge as it is and One mo
 
 test("review card: every other wait keeps today's card (no review, or a wait from another step)", () => {
   seed();
-  store.applyTaskOp({ op: "flow", issue: 164, to: "waiting-owner" }, NOW); // no review: a Publish to Fix is free now, so the wait is asked for
+  const why = "The owner must choose.";
+  store.applyTaskOp({ op: "flow", issue: 164, to: "waiting-owner", why }, NOW); // no review: a Publish to Fix is free now, so the wait is asked for
   assert.deepEqual(labels(card()), ["Go on at Publish"]);
   assert.equal(card()?.findings, undefined);
   seed({ at: "build", review });
-  store.applyTaskOp({ op: "flow", issue: 164, to: "waiting-owner" }, NOW);
+  store.applyTaskOp({ op: "flow", issue: 164, to: "waiting-owner", why }, NOW);
   assert.deepEqual(labels(card()), ["Go on at Build", "Back to Design"]);
   assert.equal(card()?.findings, undefined);
 });

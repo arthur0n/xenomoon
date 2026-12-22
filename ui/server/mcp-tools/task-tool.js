@@ -56,6 +56,14 @@ const ISSUE = z
     'flow/next: the issue number (84 or "84"); add with owner "user": the issue of the ASYNC TODO (not applied to `tasks` items, which name their own)',
   );
 
+/** The `why` of op "flow" to waiting-owner (#230): the wait card shows it under its title. */
+const WHY = z
+  .string()
+  .optional()
+  .describe(
+    'flow, with to:"waiting-owner": why the owner is asked now, one sentence the card shows under its title ({op:"flow", issue:84, to:"waiting-owner", why:"The contract names no test account and only the owner has one"}). Refused without it, except with `package` or `adopt`, whose cards carry their own',
+  );
+
 /** One op of the tool: "complete_open" closes the caller's tasks; "pause" / "continue" write or
  * remove the pause file (pause.js) and only read the board; every other op is applyTaskOp's.
  * @param {Parameters<typeof applyTaskOp>[0] & { _by: string }} input @param {string} now
@@ -102,6 +110,7 @@ const DESCRIPTION =
   `\`waitsFor\` ({op:"flow", issue:85, to:"${WAITING_ISSUE}", waitsFor:84}): no card, nobody is asked; ` +
   "it goes back to its step by itself when that issue reaches waiting-proof or done. " +
   "A move that drops something (a return to Design drops the approval, the attack and the slices) is refused once with what it cancels; tell the owner, then call again with `confirmed: true`. " +
+  'A move to "waiting-owner" carries `why`, why the owner is asked now; its card shows it. ' +
   'op "next" reads ONE issue and writes nothing: {op:"next", issue:84} — where the issue is, ' +
   "whether you may stop there, each move with where it lands, and the way out. With no issue, and " +
   "an objective that has a `tag`, it gives one guidance line per tagged issue. " +
@@ -169,6 +178,7 @@ export function makeTaskTool(send, key) {
         .describe(
           'flow: true only after the owner was told what the move cancels; a move that drops something (its next-moves entry says "drops: …") is refused without it',
         ),
+      why: WHY,
       slice: z
         .number()
         .optional()

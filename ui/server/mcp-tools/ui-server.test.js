@@ -180,7 +180,7 @@ void test("buildUiServer: the design and form screens carry their own caller's l
   ).instance._registeredTools;
   const [designTool, formTool] = [tools.design, tools.form];
   assert.ok(designTool && formTool);
-  const form = { title: "Pick", fields: [{ id: "a", label: "A", type: "text" }] };
+  const form = { title: "Pick", description: "A is needed next.", fields: [{ id: "a", label: "A", type: "text" }] }; // prettier-ignore
   assert.equal((await canUse("mcp__ui__form", form, opts("f1")))?.behavior, "allow");
   assert.equal((await canUse(DESIGN_TOOL, DESIGN_INPUT, opts("d1")))?.behavior, "allow");
   await designTool.handler(DESIGN_INPUT, toolUseExtra("d1"));
@@ -225,7 +225,7 @@ void test("buildUiServer: a form whose label the cap evicted shows unknown, neve
   const labels = new Map([["f0", "designer"]]);
   for (let i = 0; i < CALLER_CAP; i++) labels.set(`fx${i}`, "developer");
   const { canUse, server, screens, opts } = await wire(labels, ["unused"]);
-  const form = { title: "Pick", fields: [{ id: "a", label: "A", type: "text" }] };
+  const form = { title: "Pick", description: "A is needed next.", fields: [{ id: "a", label: "A", type: "text" }] }; // prettier-ignore
   for (const id of labels.keys())
     assert.equal((await canUse("mcp__ui__form", form, opts(id)))?.behavior, "allow");
   const tools =

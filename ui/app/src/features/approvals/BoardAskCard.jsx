@@ -1,6 +1,7 @@
-// The chat card of a preset board question (#151): the question, one button per option (its
-// meaning as the tooltip; on a wait card, #153, also written beside it: there the pick is the
-// flow move, so what it keeps or cancels must be read before the click), an own-answer field and "Answer". It answers with the board's own
+// The chat card of a preset board question (#151): what card-rules.js cardParts gives (#230), the
+// view the task panel draws too: the question, why it is asked now, the findings, the note, one
+// button per option with its meaning written beside it (also its tooltip; on a wait card the pick
+// is the flow move, #153), an own-answer field with its fixed line and "Answer". It answers with the board's own
 // `task_update` (card-rules.js boardAnswerMsg) and settles from the `tasks` snapshot
 // (boardAskSettled). After a send it waits disabled until the server's task changes
 // (boardAskStamp): typed words come back as `ownWords` on a still-open task, maybe with new
@@ -9,13 +10,7 @@
 // an Approval, not a board task.
 import { useState } from "react";
 import AgentChip from "../../components/AgentChip.jsx";
-import {
-  boardAnswerMsg,
-  boardAskOptions,
-  boardAskSettled,
-  boardAskStamp,
-  isWaitCard,
-} from "./card-rules.js";
+import { boardAnswerMsg, boardAskSettled, boardAskStamp, cardParts } from "./card-rules.js";
 
 /** @typedef {import("../../../../lib/types.js").Task} Task */
 
@@ -27,7 +22,8 @@ export default function BoardAskCard({ task, send, refusals = 0 }) {
   const settled = boardAskSettled(task);
   const stamp = `${boardAskStamp(task)}#${refusals}`;
   const off = settled || sentAt === stamp;
-  const besides = isWaitCard(task);
+  // The one view of a board question (#230), the same the task panel draws.
+  const parts = cardParts(task);
   /** @param {{ label?: string, own?: string }} pick */
   const answer = (pick) => {
     const msg = boardAnswerMsg(task.id, pick);
@@ -47,15 +43,17 @@ export default function BoardAskCard({ task, send, refusals = 0 }) {
         Question for you
       </div>
       <div className="approval-body">
-        <div className="approval-mini-row">{task.title}</div>
-        {task.findings ? (
+        <div className="approval-mini-row">{parts.title}</div>
+        {parts.why ? <div className="approval-mini-row board-ask-why">{parts.why}</div> : null}
+        {parts.findings ? (
           // The Publish review's findings (#164): the whole text, line breaks kept, scrolled when long.
-          <pre className="board-ask-findings">{task.findings}</pre>
+          <pre className="board-ask-findings">{parts.findings}</pre>
         ) : null}
+        {parts.note ? <div className="approval-mini-row board-ask-note">{parts.note}</div> : null}
         {task.ownWords && !settled ? (
           <div className="approval-mini-row">Your words, not recorded: {task.ownWords}</div>
         ) : null}
-        {boardAskOptions(task).map((o) => {
+        {parts.options.map((o) => {
           const button = (
             <button
               key={o.label}
@@ -70,7 +68,7 @@ export default function BoardAskCard({ task, send, refusals = 0 }) {
               {o.label}
             </button>
           );
-          return besides && o.meaning ? (
+          return o.meaning ? (
             <div key={o.label} className="approval-mini-row wait-option">
               {button} <span className="wait-option-meaning">{o.meaning}</span>
             </div>
@@ -88,6 +86,7 @@ export default function BoardAskCard({ task, send, refusals = 0 }) {
             setOwn(e.target.value);
           }}
         />
+        <div className="approval-mini-row board-ask-typed">{parts.typedLine}</div>
         <div className="approval-actions">
           <button
             type="button"

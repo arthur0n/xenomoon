@@ -27,7 +27,7 @@ function textOf(r) {
 
 /** Fill the optional keys the SDK's InferShape keeps required (as `| undefined`).
  * @param {{ op: "flow", issue?: number, to?: (typeof import("../features/tasks/flow-machine.js").FLOW_IDS)[number],
- *   slice?: number, red?: boolean, _by?: string }} input */
+ *   slice?: number, red?: boolean, _by?: string, why?: string }} input */
 function args(input) {
   return {
     title: undefined,
@@ -46,6 +46,7 @@ function args(input) {
     confirmed: undefined,
     package: undefined,
     adopt: undefined,
+    why: undefined,
     ...input,
   };
 }
@@ -142,7 +143,9 @@ test("red: the second red of the same slice moves the issue to waiting-owner wit
   const card = store.openWaitCard(store.readTasks(), 84);
   assert.ok(card, "a wait card is open");
   assert.equal(card.owner, "user");
-  assert.equal(card.note, 'Slice 2 "Second" failed its checks twice in Build.');
+  // The red is the card's why now (#230), kept on the flow so a lost card is rebuilt with it.
+  assert.equal(card.why, 'Slice 2 "Second" failed its checks twice in Build.');
+  assert.equal(flow?.waitWhy, card.why);
   assert.match(out, new RegExp(`Card ${card.id} is open for the owner: Slice 2 "Second" failed its checks twice`)); // prettier-ignore
 });
 
@@ -188,7 +191,7 @@ test("red: red:false and red without a slice are refused in Build; the tasks fil
 
 test("red: refused outside Build (an approved Design kept in waiting-owner); the tasks file is unchanged", async () => {
   await inBuild(84);
-  await call({ op: "flow", issue: 84, to: "waiting-owner", _by: "main" });
+  await call({ op: "flow", issue: 84, to: "waiting-owner", why: "The owner must choose.", _by: "main" }); // prettier-ignore
   assert.equal(flowOnDisk()?.at, "waiting-owner");
   const before = tasksFile();
   const out = await red(1);

@@ -70,7 +70,7 @@ function redSliceOp(op, n, rules, now, refuse) {
   if (reds < RED_LIMIT)
     return { list: res.list, info: `${head}\n${flowLine(res.state, false, false, rules)}` };
   const why = `${name[0]?.toUpperCase()}${name.slice(1)} failed its checks ${reds === 2 ? "twice" : `${reds} times`} in Build.`;
-  const moved = setFlow(res.list, { issue: op.issue, to: "waiting-owner" }, now, rules);
+  const moved = setFlow(res.list, { issue: op.issue, to: "waiting-owner", why }, now, rules);
   if (moved.error) return { list: res.list, error: `${head} ${moved.error}` };
   const carded = withWaitCard(moved.list, op.issue, now, op._by, why, rules, op._session);
   writeTasks(carded.list);

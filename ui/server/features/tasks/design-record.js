@@ -258,7 +258,7 @@ export function slicesFinished(flow) {
       ready: false,
       missing:
         `#${flow.issue} has no approved Design, so no slice can be finished. Move to waiting-owner ` +
-        `({op:"flow", issue:${flow.issue}, to:"waiting-owner"}); from there, on the owner's word, move ` +
+        `({op:"flow", issue:${flow.issue}, to:"waiting-owner", why:"#${flow.issue} has no approved Design to build"}); from there, on the owner's word, move ` +
         `to design, get the Design approved, then build its slices.`,
     };
   const [first] = open;

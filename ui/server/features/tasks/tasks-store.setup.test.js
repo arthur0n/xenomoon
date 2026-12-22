@@ -39,6 +39,7 @@ const { makeTaskTool } = await import("../../mcp-tools/task-tool.js");
 const { checkHowFar } = await import("../../cli/issuekit-record.js");
 const { SETUP_QUESTIONS, developConfirmOption, readWaysOfWorking, writeWaysOfWorking } =
   await import("../../../lib/ways-of-working.js");
+const { asked, meant } = await import("./question-test-support.js");
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 
@@ -61,9 +62,8 @@ const label = (p, id) => SETUP_QUESTIONS[p].options.find((o) => o.id === id)?.la
  * @param {"way" | "go-live"} preset @param {string} answer @param {string} [now] */
 function answer(preset, answer, now = "2026-12-04T00:00:00.000Z") {
   const opts = SETUP_QUESTIONS[preset].options.map(({ label, meaning }) => ({ label, meaning }));
-  const list = store.addQuestion(SETUP_QUESTIONS[preset].question + now, opts, "main", now, {
-    preset,
-  });
+  const q = SETUP_QUESTIONS[preset];
+  const { list } = store.addQuestion(asked({ question: q.question + now, options: opts, now, preset: { preset }, why: q.why })); // prettier-ignore
   const id = /** @type {Task} */ (list.at(-1)).id;
   const res = store.applyTaskOp({ op: "update", id, answer }, now, { by: "owner" });
   return { res, task: /** @type {Task} */ (res.list.find((t) => t.id === id)) };
@@ -240,7 +240,7 @@ void test("the tasks tool refuses remove/update of a preset question; the owner'
     owner.list.find((t) => t.id === task.id),
     undefined,
   );
-  const free = store.addQuestion("free?", [], "main", "2026-12-04T00:00:10.000Z");
+  const free = store.addQuestion(asked({ question: "free?", options: [], now: "2026-12-04T00:00:10.000Z" })).list; // prettier-ignore
   const freeId = /** @type {Task} */ (free.at(-1)).id;
   assert.doesNotMatch(await agent({ op: "update", id: freeId, title: "renamed" }), REFUSAL);
   assert.equal(store.readTasks().find((t) => t.id === freeId)?.title, "renamed");
@@ -254,8 +254,8 @@ void test("the tasks tool refuses remove/update of a preset question; the owner'
 test("child-bound session: the ask answer lands on the workspace root's board, the one the contract reads", () => {
   bindAsChild();
   const now = "2026-12-04T00:00:11.000Z";
-  const opts = ["pull request opened", "merged", "go live"].map((label) => ({ label }));
-  const list = store.addQuestion("How far?", opts, "main", now, { preset: "how-far", repo: "octo/app", issue: 7 }); // prettier-ignore
+  const opts = meant(["pull request opened", "merged", "go live"]);
+  const { list } = store.addQuestion(asked({ question: "How far?", options: opts, now, preset: { preset: "how-far", repo: "octo/app", issue: 7 } })); // prettier-ignore
   const id = /** @type {Task} */ (list.at(-1)).id;
   store.applyTaskOp({ op: "update", id, answer: "merged" }, now, { by: "owner" });
   assert.equal(existsSync(path.join(wsRoot, ".xenomoon", "tasks.json")), true);
@@ -274,7 +274,7 @@ test("child-bound session: a board left in the child is read with the owner boar
     store.readTasks().map((t) => t.id),
     ["old1"],
   );
-  store.addQuestion("next?", [], "main", "2026-12-04T00:00:12.000Z");
+  store.addQuestion(asked({ question: "next?", options: [], now: "2026-12-04T00:00:12.000Z" }));
   const board = readFileSync(path.join(wsRoot, ".xenomoon", "tasks.json"), "utf8");
   assert.match(board, /"id": "old1"/);
   assert.equal(existsSync(path.join(scratch, ".xenomoon", "tasks.json")), false);
@@ -283,7 +283,7 @@ test("child-bound session: a board left in the child is read with the owner boar
 });
 
 test("single-repo session: the board stays the project's own", () => {
-  store.addQuestion("solo?", [], "main", "2026-12-04T00:00:13.000Z");
+  store.addQuestion(asked({ question: "solo?", options: [], now: "2026-12-04T00:00:13.000Z" }));
   assert.equal(existsSync(path.join(scratch, ".xenomoon", "tasks.json")), true);
   assert.equal(existsSync(path.join(wsRoot, ".xenomoon", "tasks.json")), false);
 });
@@ -297,9 +297,8 @@ const lab = (k, id) => SETUP_QUESTIONS[k].options.find((o) => o.id === id)?.labe
  * @param {Kind} kind @param {string} text @param {string} [now] */
 function say(kind, text, now = "2026-12-09T00:00:00.000Z") {
   const opts = SETUP_QUESTIONS[kind].options.map(({ label, meaning }) => ({ label, meaning }));
-  const list = store.addQuestion(SETUP_QUESTIONS[kind].question, opts, "main", now, {
-    preset: kind,
-  });
+  const q = SETUP_QUESTIONS[kind];
+  const { list } = store.addQuestion(asked({ question: q.question, options: opts, now, preset: { preset: kind }, why: q.why })); // prettier-ignore
   const id = /** @type {Task} */ (list.filter((t) => t.preset === kind).at(-1)).id;
   const res = store.applyTaskOp({ op: "update", id, answer: text }, now, { by: "owner" });
   return { res, task: /** @type {Task} */ (res.list.find((t) => t.id === id)) };
@@ -346,7 +345,7 @@ void test("a typed develop name is kept as words, nothing written; the confirm c
   // The confirm option is on the question (the ask tool adds it from kept words); its click records.
   const confirm = /** @type {{ label: string, meaning: string }} */ (developConfirmOption("staging", "master")); // prettier-ignore
   const opts = SETUP_QUESTIONS.develop.options.map(({ label, meaning }) => ({ label, meaning }));
-  store.addQuestion(SETUP_QUESTIONS.develop.question, [{ label: confirm.label, meaning: confirm.meaning }, ...opts], "main", "2026-12-09T00:00:00.000Z", { preset: "develop" }); // prettier-ignore
+  store.addQuestion(asked({ question: SETUP_QUESTIONS.develop.question, options: [{ label: confirm.label, meaning: confirm.meaning }, ...opts], now: "2026-12-09T00:00:00.000Z", preset: { preset: "develop" }, why: SETUP_QUESTIONS.develop.why })); // prettier-ignore
   const res = store.applyTaskOp({ op: "update", id: none.task.id, answer: confirm.label }, "2026-12-09T00:00:00.000Z", { by: "owner" }); // prettier-ignore
   const dev = { task: /** @type {Task} */ (res.list.find((t) => t.id === none.task.id)) };
   assert.equal(dev.task.id, none.task.id);

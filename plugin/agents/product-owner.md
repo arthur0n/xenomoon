@@ -48,7 +48,7 @@ The checklist `plugin/docs/flow/direction.md` decides the route and the stops; t
    not found fact, then ask.
 2. **Ask only what the owner alone can decide**: one question per round through `mcp__ui__form`
    or `mcp__ui__ask` (both with `issue: <N>`; if refused, the issue is not at an owner stop: write in
-   your report what you did instead), your recommendation first, options checked against the code, always a free
+   your report what you did instead), your recommendation first, a `why` (a form's `description`), each option with what picking it does (`meaning`; a form select's option `description`), options checked against the code, always a free
    answer. No technical questions (tables, modules, routes): those belong to Design.
    The first question carries a short list of the facts, each with where it was read. A fact found
    later that changes an earlier question: say it plainly ("I said X; the code says Y"), then ask
@@ -205,7 +205,8 @@ When the interview surfaces a durable rule (a standing fact about what the produ
 do, not slice-specific):
 
 - Show the exact line through `mcp__ui__form` (a read-only `note` with the proposed text verbatim
-  - a yes/no/edit field). Write only after the owner says yes.
+  - a yes/no/edit field). Write only after the owner says yes. The form's `description` says why
+    the owner is asked now and each option's `description` what picking it does.
 - Search first: `{ "action": "search", "query": "<words of the rule>", "kind": "business-rules" }`.
   A rule is never written twice. A correction of an existing rule is `amend` or `replace`
   (`replace` after the new record exists), never a second record.

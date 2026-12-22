@@ -46,7 +46,7 @@ function seed(at, extra = {}) {
 }
 /** @param {string} to @param {unknown} [pkg] */
 const flow = (to, pkg) =>
-  store.applyTaskOp({ op: "flow", issue: 84, to, ...(pkg === undefined ? {} : { package: pkg }) }, NOW); // prettier-ignore
+  store.applyTaskOp({ op: "flow", issue: 84, to, why: "The owner must choose.", ...(pkg === undefined ? {} : { package: pkg }) }, NOW); // prettier-ignore
 const raw = () => readFileSync(tasksFile, "utf8");
 /** @returns {Task[]} */
 const board = () => {

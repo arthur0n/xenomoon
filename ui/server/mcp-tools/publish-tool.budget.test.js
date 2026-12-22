@@ -108,7 +108,7 @@ test("walk C: a board from before: today's card; the pick returns to Publish; a 
   // A Publish wait with no kept review (a board from before) offers the return only.
   seed(PR_USED);
   assert.equal(
-    store.applyTaskOp({ op: "flow", issue: 159, to: "waiting-owner" }, NOW).error,
+    store.applyTaskOp({ op: "flow", issue: 159, to: "waiting-owner", why: "The owner must choose." }, NOW).error, // prettier-ignore
     undefined,
   );
   assert.deepEqual(labels(card()), ["Go on at Publish"]);

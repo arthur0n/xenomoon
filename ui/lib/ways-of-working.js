@@ -3,7 +3,7 @@
 // a push target, the How-far options and the session text. Node builtins + ui/lib pure modules
 // only: the Claude Code hook process imports it, so never `ui/server/core/config.js`.
 import { readProjectSetting, writeProjectSettings } from "./project-settings.js";
-import { SETUP_ORDER } from "./question-preset.js";
+import { MAX_MEANING, SETUP_ORDER } from "./question-preset.js";
 import { STOP_IDS, STOP_LABELS, stopOfLabel, stopPoints, stopRoute } from "./stop-points.js";
 
 /** @typedef {import("./stop-points.js").StopId} StopId */
@@ -77,7 +77,8 @@ const wayOption = (way) => WAY_OPTIONS.find((o) => o.id === way);
 /** One home: question-preset.js (browser-safe, the board imports it). */
 export { SETUP_ORDER };
 
-/** @typedef {{ question: string, options: SetupOption[] }} SetupQuestion */
+/** A setup question: `why` is the fixed sentence of why the owner is asked now, the card's
+ * why-now line (#230, ui/lib/card-context.js). @typedef {{ question: string, why: string, options: SetupOption[] }} SetupQuestion */
 /** @param {string} yes @param {string} yesMeaning @param {string} no @param {string} noMeaning
  * @returns {SetupOption[]} */
 const yesNo = (yes, yesMeaning, no, noMeaning) => [
@@ -85,24 +86,34 @@ const yesNo = (yes, yesMeaning, no, noMeaning) => [
   { id: "no", label: no, meaning: noMeaning },
 ];
 
-/** @param {string} develop @returns {string} */
-const developMeaning = (develop) =>
-  `Changes land on \`${develop}\` first; it is merged into main later. To name another branch (staging, …), type its name as your own answer.`;
+/** The develop option's meaning, whole and inside MAX_MEANING (#230): a branch name too long for
+ * it is quoted shortened (ending "…"), never the sentence around it.
+ * @param {string} develop @returns {string} */
+function developMeaning(develop) {
+  /** @param {string} name */
+  const text = (name) =>
+    `Changes land on \`${name}\` first; it is merged into main later. To name another branch (staging, …), type its name as your own answer.`;
+  const room = MAX_MEANING - text("").length;
+  return text(develop.length > room ? `${develop.slice(0, room - 1)}…` : develop);
+}
 
 /**
  * The setup questions, defined once: the install picklist and the ask tool both read them.
  * Option ids are the answers' values; the order here is the definition order, callers reorder
  * by evidence. `way` is the install's one-question form of develop + branches (#124);
  * default-stop lists every stop point: setupQuestion narrows it to the route.
- * @type {{ way: { question: string, options: WayOption[] } } & Record<SetupKind, SetupQuestion>}
+ * Each carries its fixed why (#230): the sentence the card shows as why the owner is asked now.
+ * @type {{ way: { question: string, why: string, options: WayOption[] } } & Record<SetupKind, SetupQuestion>}
  */
 export const SETUP_QUESTIONS = {
   way: {
     question: "How do changes reach main?",
+    why: "The project has no recorded way of working, and the flow pushes or merges nothing until it knows how a change reaches main.",
     options: [...WAY_OPTIONS],
   },
   develop: {
     question: "Do changes reach main directly, or through a develop branch first?",
+    why: "The project has no recorded way of working yet; this first setup answer decides the branch a change lands on before main.",
     options: [
       {
         id: "main-only",
@@ -118,6 +129,7 @@ export const SETUP_QUESTIONS = {
   },
   branches: {
     question: "Does each change go on its own feature branch?",
+    why: "The way of working is being set up; the flow must know whether a change gets its own branch before it commits anything.",
     options: yesNo(
       "Yes, a feature branch per change",
       "Each change goes on its own branch; a pull request merges it.",
@@ -127,6 +139,7 @@ export const SETUP_QUESTIONS = {
   },
   worktree: {
     question: "Does each feature branch get its own git worktree?",
+    why: "The way of working is being set up; the flow must know where a change's branch is checked out before it starts one.",
     options: yesNo(
       "Yes, a worktree per change",
       "The framework creates a separate git worktree for each change's branch.",
@@ -136,6 +149,7 @@ export const SETUP_QUESTIONS = {
   },
   "default-stop": {
     question: "How far does a change go unless its issue says otherwise?",
+    why: "The way of working is being set up; every issue that names no stop of its own goes as far as this answer.",
     options: STOP_IDS.map((id) => ({
       id,
       label: STOP_LABELS[id],
@@ -144,6 +158,7 @@ export const SETUP_QUESTIONS = {
   },
   "go-live": {
     question: "What happens after a change lands on main?",
+    why: "This is the last setup question; the flow must know whether landing on main also deploys, to know where a change ends.",
     options: [
       {
         id: "ci",
@@ -278,10 +293,10 @@ export function setupQuestion(kind, answers, names, words) {
       o.id === "develop" ? { ...o, meaning: developMeaning(names.develop) } : o,
     );
     const confirm = developConfirmOption(words, names.main);
-    return { question: q.question, options: confirm ? [...options, confirm] : options };
+    return { question: q.question, why: q.why, options: confirm ? [...options, confirm] : options };
   }
   if (kind !== "default-stop") return q;
-  return { question: q.question, options: stopPoints(routeOf(answers, names.main)) };
+  return { question: q.question, why: q.why, options: stopPoints(routeOf(answers, names.main)) };
 }
 
 /** One answer's value, or undefined for no valid answer. Typed develop words are no answer
@@ -443,6 +458,10 @@ export function landsOnMain(target, ways) {
   if (!ways || !target) return null;
   return target === ways.main;
 }
+
+/** The fixed why of a How-far question (#230): the card's why-now line. */
+export const HOW_FAR_WHY =
+  "Work on this issue goes no further than the stop picked here, and the flow needs it before the issue moves on.";
 
 /**
  * The How-far options (#151): the stop points of the project's route (stop-points.js labels,

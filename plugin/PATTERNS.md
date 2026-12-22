@@ -40,9 +40,9 @@ A standing Main Goal the hive self-drives toward across cycles (off by default).
 Questions render as UI prompts, never plain chat:
 
 - `AskUserQuestion` — refused in a project session; ask with `mcp__ui__ask` and the issue number.
-- `mcp__ui__form` — typed / multi-field input; pauses until submitted. A question about an issue's work names it (`issue: <N>`).
+- `mcp__ui__form` — typed / multi-field input; pauses until submitted. A question about an issue's work names it (`issue: <N>`). The form's `description` (why the owner is asked now) and a `description` on each `select` option (what picking it does) are required: a form without them is refused and nothing is shown.
 - `mcp__ui__ask` — a question from background work; files it `owner:"user"`, returns immediately, and
-  the answer is pushed back to the orchestrator as a turn.
+  needs `why` (why the owner is asked now) and options as `{label, meaning}` (what picking it does): without them it is refused. The answer is pushed back to the orchestrator as a turn.
 - **One decision, one channel** — surface each decision exactly once.
 - **`.claude/` writes are foreground + human-gated:** background the research to a single `ask` gate,
   then do the `.claude/` write in the foreground after approval.

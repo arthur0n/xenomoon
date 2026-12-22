@@ -111,11 +111,11 @@ A beat lists project state that changed: finished work that has not landed. It m
   building goes through routing later.
 - `act` → do it now. `ask` → one `mcp__ui__ask` card, then move on. `note` → log only.
 - A push is the Publish step, never yours.
-- `mcp__ui__pulse` reads status, forces a sweep, or proposes a check for the owner to approve.
+- `mcp__ui__pulse` reads status, forces a sweep, or proposes a check for the owner to approve (`propose_check` carries `why`, `approve` and `reject`: what each answer does).
 
 ## Asking the owner
 
-- Every wait on the owner is a card: `mcp__ui__ask`, or the move to Waiting for the owner, which
+- Every wait on the owner is a card: `mcp__ui__ask` (a free question carries `why` and a `meaning` on each option), or the move to Waiting for the owner (with `why`), which
   opens one. A question about an issue's work names its issue number; a question with no open
   flow issue behind it (setup, a new request) names none.
 - Never end a turn on a plain-text "say go" or a question in prose: the owner gets no signal, and the work stalls.

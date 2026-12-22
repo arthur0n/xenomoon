@@ -8,6 +8,9 @@ import {
   boardAskTail,
   boardAskSettled,
   boardAskStamp,
+  cardParts,
+  TYPED_ANSWERS,
+  TYPED_KEPT,
   formInitial,
   formMissing,
   formValues,
@@ -21,6 +24,26 @@ import {
 
 /** @typedef {import("../../../../lib/types.js").FormField} FormField */
 /** @typedef {import("../../core/state.js").Approval} Approval */
+
+void test("cardParts (#230): title, why now, findings, note, options with meanings; typed words kept on wait and preset cards, the answer on a free ask", () => {
+  /** @type {import("../../../../lib/types.js").Task} */
+  const base = { id: "t1", title: "#84 stopped at Build.", owner: "user", status: "pending", kind: "question", created: "now", options: ["Stop", { label: "Go", meaning: "goes on" }] }; // prettier-ignore
+  const wait = { ...base, wait: /** @type {const} */ (true), why: "Slice 2 is red.", findings: "F1", note: "n" }; // prettier-ignore
+  assert.deepEqual(cardParts(wait), {
+    title: "#84 stopped at Build.",
+    why: "Slice 2 is red.",
+    findings: "F1",
+    note: "n",
+    options: [
+      { label: "Stop", meaning: "" },
+      { label: "Go", meaning: "goes on" },
+    ],
+    typedLine: TYPED_KEPT,
+  });
+  assert.equal(cardParts({ ...base, preset: "how-far" }).typedLine, TYPED_KEPT);
+  const free = cardParts({ ...base, why: " ", note: "" });
+  assert.deepEqual([free.why, free.findings, free.note, free.typedLine], [null, null, null, TYPED_ANSWERS]); // prettier-ignore
+});
 
 void test("form: a default picked twice is one pick (a Set, like form.js), sent once", () => {
   /** @type {FormField[]} */

@@ -292,7 +292,8 @@ test("task_update with an op the browser never sends (flow, add, objective, comp
 test("task_update answer from the browser on the wait card records the owner's answer; the issue then leaves the wait", () => {
   withFlowTask(() => {
     const { deps } = makeDeps();
-    store.applyTaskOp({ op: "flow", issue: 84, to: "waiting-owner", _by: "main" }, "now");
+    const why = "The owner must choose.";
+    store.applyTaskOp({ op: "flow", issue: 84, to: "waiting-owner", why, _by: "main" }, "now");
     const card = store.openWaitCard(store.readTasks(), 84);
     assert.ok(card);
     const label = "Go on at Screening";

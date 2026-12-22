@@ -178,6 +178,25 @@ export const boardAskOptions = (t) =>
       : { label: o.label, meaning: o.meaning ?? "" },
   );
 
+/** The fixed line on the typed-answer box (#230): on a wait or preset card typed words are kept
+ * and decide nothing; on a free question they are the answer and close it. */
+export const TYPED_KEPT = "Typed words are kept for the agents; they decide nothing. Only a button decides."; // prettier-ignore
+export const TYPED_ANSWERS = "Your typed words are the answer and close the question.";
+
+/** What a board question shows, the one view of the chat card (BoardAskCard.jsx) and the task
+ * panel (tasks-view.js rowView, TaskRow.jsx) (#230): what it is about (title), why it is asked now,
+ * the findings, the note, each option with what it does, and the fixed line on the typed answer.
+ * @param {Task} t
+ * @returns {{ title: string, why: string | null, findings: string | null, note: string | null, options: { label: string, meaning: string }[], typedLine: string }} */
+export const cardParts = (t) => ({
+  title: t.title,
+  why: t.why?.trim() ? t.why : null,
+  findings: t.findings?.length ? t.findings : null,
+  note: t.note?.length ? t.note : null,
+  options: boardAskOptions(t),
+  typedLine: isWaitCard(t) || t.preset ? TYPED_KEPT : TYPED_ANSWERS,
+});
+
 /** The board's own answer message: the owner's words (trimmed) when given, sent with
  * `typed: true` (the server keeps them as `ownWords` and leaves the question open); else the
  * option label with no `typed`; null when there is neither (nothing is sent).

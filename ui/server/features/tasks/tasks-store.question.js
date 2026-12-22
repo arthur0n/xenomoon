@@ -3,6 +3,7 @@
 // caller reads and writes the board (tasks-store.js findOpenQuestion / addQuestion).
 import { makeTask } from "./flow-task.js";
 import { clampOptions, presetFields, samePreset } from "../../../lib/question-preset.js";
+import { contextRefusal } from "../../../lib/card-context.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").TaskOption} TaskOption */
@@ -28,14 +29,36 @@ export function openQuestionIn(list, title) {
   );
 }
 
+/** The options with label and meaning trimmed, as they are stored; a string option stays a string.
+ * @param {TaskOption[] | undefined} options @returns {TaskOption[] | undefined} */
+const trimmedOptions = (options) =>
+  options?.map((o) => {
+    if (typeof o === "string") return o.trim();
+    if (o === null || typeof o !== "object" || typeof o.label !== "string") return o; // clampOptions drops it
+    const meaning = typeof o.meaning === "string" ? o.meaning.trim() : undefined;
+    return { label: o.label.trim(), ...(meaning ? { meaning } : {}) };
+  });
+
+/** One question as addQuestion files it: `why` is why the owner is asked now (#230), `note` the
+ * card's detail line (a free question's recommendation, #211), `askedBy` the asking session (#156).
+ * @typedef {{ question: string, options?: TaskOption[], agent: string | undefined, now: string,
+ *   preset?: { preset?: QuestionPreset, repo?: string, issue?: number }, askedBy?: string,
+ *   note?: string, why?: string }} QuestionSpec */
+
 /** File an async question into `list` (changed in place), with addQuestion's dedup: a duplicate of
- * a still-open question refreshes its options and its asker (`askedBy`, when given: the latest
- * session that asked waits for the answer, #156) instead of stacking a second record. `note` is
- * the card's detail line (a free question's recommendation, #211), kept on a new record only.
- * @param {Task[]} list
- * @param {{ question: string, options: TaskOption[] | undefined, agent: string | undefined, now: string,
- *   preset?: { preset?: QuestionPreset, repo?: string, issue?: number }, askedBy?: string, note?: string }} q */
-export function fileQuestion(list, { question, options, agent, now, preset, askedBy, note }) {
+ * a still-open question refreshes its options, its why and its asker (`askedBy`, when given: the
+ * latest session that asked waits for the answer, #156) instead of stacking a second record. `note`
+ * is kept on a new record only. A question without a why, or with an option that has no meaning,
+ * is refused by the one card check (contextRefusal, #230) and nothing is filed.
+ * @param {Task[]} list @param {QuestionSpec} spec
+ * @returns {string | undefined} the refusal, or undefined when the question was filed */
+export function fileQuestion(list, spec) {
+  const { question, agent, now, preset, askedBy, note } = spec;
+  // Trimmed first, then checked: the check sees exactly what is stored (#230).
+  const options = trimmedOptions(spec.options);
+  const why = spec.why?.trim();
+  const refusal = contextRefusal({ about: question, why, options });
+  if (refusal) return refusal;
   const fields = presetFields(preset);
   const asker = askedBy ? { askedBy } : {};
   const open = list.find(
@@ -50,8 +73,8 @@ export function fileQuestion(list, { question, options, agent, now, preset, aske
     // Duplicate of a still-open question: refresh options, don't stack a second record.
     const clamped = clampOptions(options);
     if (clamped) open.options = clamped;
-    Object.assign(open, asker);
-    return;
+    Object.assign(open, asker, { why });
+    return undefined;
   }
   list.push({
     ...makeTask(
@@ -61,5 +84,7 @@ export function fileQuestion(list, { question, options, agent, now, preset, aske
     ),
     ...fields,
     ...asker,
+    why,
   });
+  return undefined;
 }

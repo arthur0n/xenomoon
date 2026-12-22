@@ -19,6 +19,7 @@ const { dispatched, toolUseExtra } = await import("./design-tool-test-support.js
 const { makeTaskTool } = await import("./task-tool.js");
 const store = await import("../features/tasks/tasks-store.js");
 const ways = await import("../../lib/ways-of-working.js");
+const { ASK_WHY, asked, meant } = await import("../features/tasks/question-test-support.js");
 
 beforeEach(() => {
   rmSync(path.join(scratch, ".xenomoon"), { recursive: true, force: true });
@@ -62,6 +63,7 @@ function makeAsk() {
     tool.handler(
       /** @type {any} */ ({
         question: "Which colour?",
+        why: ASK_WHY,
         recommendation: "blue",
         defaultAction: undefined,
         options: undefined,
@@ -99,7 +101,7 @@ function makeForm(queue) {
     tool.handler(
       /** @type {any} */ ({
         title: "Pick a colour",
-        description: undefined,
+        description: "The theme needs its colour next.",
         fields: [{ id: "colour", label: "Colour", type: "text" }],
         submitLabel: undefined,
         issue: undefined,
@@ -265,12 +267,8 @@ test("form: no tool_use id, or an id with no label, shows unknown and takes no o
 // free question carries none. Options may be `{ label, meaning }`, clamped on both store paths.
 test("store: a preset question keeps its fields beside kind question; a free one has none", () => {
   const now = "2026-12-04T00:00:00.000Z";
-  store.addQuestion("How far?", undefined, "main", now, {
-    preset: "how-far",
-    repo: "acme/app",
-    issue: 7,
-  });
-  store.addQuestion("Free?", ["a"], "main", now);
+  store.addQuestion(asked({ question: "How far?", now, preset: { preset: "how-far", repo: "acme/app", issue: 7 } })); // prettier-ignore
+  store.addQuestion(asked({ question: "Free?", options: meant(["a"]), now }));
   const [preset, free] = store.readTasks();
   assert.equal(preset?.kind, "question");
   assert.deepEqual([preset?.preset, preset?.repo, preset?.issue], ["how-far", "acme/app", 7]);
@@ -281,37 +279,44 @@ test("store: a preset question keeps its fields beside kind question; a free one
 test("store: a same-title preset question for another issue is a new task, the same one coalesces", () => {
   const now = "2026-12-04T00:00:00.000Z";
   const p = { preset: /** @type {const} */ ("how-far"), repo: "acme/app", issue: 7 };
-  store.addQuestion("How far?", undefined, "main", now, p);
-  store.addQuestion("How far?", undefined, "main", now, { ...p, issue: 8 });
-  store.addQuestion("How far?", undefined, "main", now, p);
+  store.addQuestion(asked({ question: "How far?", now, preset: p }));
+  store.addQuestion(asked({ question: "How far?", now, preset: { ...p, issue: 8 } }));
+  store.addQuestion(asked({ question: "How far?", now, preset: p }));
   assert.deepEqual(
     store.readTasks().map((t) => t.issue),
     [7, 8],
   );
 });
 
+// A meaning over its limit is refused, never cut (#230, tasks-store.question.limits.test.js): here
+// each meaning fits, and the count and the labels are clamped.
 test("store: object options are clamped on a new question and on a coalesced refresh", () => {
   const now = "2026-12-04T00:00:00.000Z";
   const opts = Array.from({ length: 10 }, (_, i) => ({
     label: `${i}`.padEnd(200, "x"),
-    meaning: "m".repeat(400),
+    meaning: "m".repeat(300),
   }));
-  store.addQuestion("Pick?", opts, "main", now);
+  store.addQuestion(asked({ question: "Pick?", options: opts, now }));
   const fresh = store.readTasks()[0]?.options ?? [];
-  store.addQuestion("Pick?", [...opts, "plain"].slice(-3), "main", now);
+  store.addQuestion(asked({ question: "Pick?", options: [...opts, ...meant(["plain"])].slice(-3), now })); // prettier-ignore
   const refreshed = store.readTasks()[0]?.options ?? [];
   assert.equal(fresh.length, 8);
   assert.deepEqual(fresh[0], { label: "0".padEnd(120, "x"), meaning: "m".repeat(300) });
   assert.deepEqual(refreshed, [
     { label: "8".padEnd(120, "x"), meaning: "m".repeat(300) },
     { label: "9".padEnd(120, "x"), meaning: "m".repeat(300) },
-    "plain",
+    ...meant(["plain"]),
   ]);
 });
 
 // #124 row 10b: preset kinds. The tool builds question and options; the agent passes kind + issue.
 /** A preset call: no agent-written question or recommendation. @param {Record<string, unknown>} over */
-const preset = (over) => ({ question: undefined, recommendation: undefined, ...over });
+const preset = (over) => ({
+  question: undefined,
+  why: undefined,
+  recommendation: undefined,
+  ...over,
+});
 
 /** Bind the scratch project to a repo through `.issuekit.json`. */
 function bindRepo() {
@@ -461,15 +466,86 @@ test("how-far: the owner-stop gate applies; refused off a stop, filed at one", a
 
 test("free question: unchanged with a recommendation, refused without one or without a question", async () => {
   const { call } = makeAsk();
-  const r = await call({ question: "Free?", options: ["a", "b"], defaultAction: "a" });
+  const r = await call({ question: "Free?", options: meant(["a", "b"]), defaultAction: "a" });
   assert.equal(isError(r), false);
   const t = onlyQuestion();
   assert.equal(t.title, "Free?\n→ recommend: blue (proceeding with: a)");
-  assert.deepEqual(t.options, ["a", "b"]);
+  assert.deepEqual(t.options, meant(["a", "b"]));
+  assert.equal(t.why, ASK_WHY);
   assert.equal(t.preset, undefined);
   for (const over of [{ recommendation: undefined }, { question: undefined }]) {
     const bad = await call({ question: "Other?", ...over });
     assert.equal(isError(bad), true);
     assert.match(textOf(bad), /needs question and recommendation/);
+  }
+});
+
+// #230: a free question without its why, or with an option that has no meaning, is refused by the
+// one card check; the refusal names the missing part and nothing is filed or sent.
+test("free question: no why, or an option without a meaning, is refused naming the part; nothing filed", async () => {
+  const cases = [
+    { over: { why: undefined }, part: /no "why"/ },
+    { over: { why: "  " }, part: /no "why"/ },
+    { over: { options: ["a"] }, part: /no a "meaning" .* for "a"/ },
+    {
+      over: { options: [{ label: "a", meaning: "Picks a." }, { label: "b" }] },
+      part: /for "b"$|for "b"\./,
+    },
+  ];
+  for (const { over, part } of cases) {
+    const { call, sent } = makeAsk();
+    const r = await call({ question: "Refused?", ...over });
+    assert.equal(isError(r), true, JSON.stringify(over));
+    assert.match(textOf(r), /^ask refused: card refused:/);
+    assert.match(textOf(r), part);
+    assert.deepEqual(sent, []);
+  }
+  assert.equal(store.readTasks().length, 0);
+});
+
+test("store: addQuestion refuses a question without why or option meanings and writes nothing", () => {
+  const now = "2026-12-04T00:00:00.000Z";
+  const noWhy = store.addQuestion({ question: "No why?", agent: "main", now });
+  assert.match(noWhy.refusal ?? "", /no "why"/);
+  const bare = store.addQuestion(asked({ question: "Bare?", options: ["x"], now }));
+  assert.match(bare.refusal ?? "", /"meaning" .* for "x"/);
+  assert.deepEqual(store.readTasks(), []);
+  const ok = store.addQuestion(asked({ question: "Fine?", options: meant(["x"]), now }));
+  assert.equal(ok.refusal, undefined);
+  assert.equal(store.readTasks()[0]?.why, ASK_WHY);
+});
+
+test("preset kinds: an agent-written why is refused; the tool writes its own", async () => {
+  bindRepo();
+  const { call } = makeAsk();
+  const r = await call(preset({ kind: "how-far", issue: 7, why: "mine" }));
+  assert.equal(isError(r), true);
+  assert.match(textOf(r), /drop why and call with kind \+ issue only/);
+  assert.equal(store.readTasks().length, 0);
+});
+
+test("every tool-built card passes the card check: how-far for each way, and each setup kind", async () => {
+  bindRepo();
+  const { contextRefusal } = await import("../../lib/card-context.js");
+  for (const block of BLOCKS) {
+    rmSync(path.join(scratch, ".xenomoon"), { recursive: true, force: true });
+    assert.ok(ways.writeWaysOfWorking(scratch, block));
+    const r = await makeAsk().call(preset({ kind: "how-far", issue: 7 }));
+    assert.equal(isError(r), false, textOf(r));
+    const t = onlyQuestion();
+    assert.equal(t.why, ways.HOW_FAR_WHY);
+    assert.equal(contextRefusal({ about: t.title, why: t.why, options: t.options }), undefined);
+  }
+  for (const [kind, q] of Object.entries(ways.SETUP_QUESTIONS)) {
+    assert.equal(contextRefusal({ about: q.question, why: q.why, options: q.options }), undefined, kind); // prettier-ignore
+  }
+  const names = { main: "main", develop: "dev" };
+  for (const kind of ways.SETUP_ORDER) {
+    const q = ways.setupQuestion(kind, {}, names, "staging");
+    assert.equal(contextRefusal({ about: q.question, why: q.why, options: q.options }), undefined, kind); // prettier-ignore
+  }
+  for (const block of BLOCKS) {
+    const opts = ways.howFarOptions(ways.parseWaysOfWorking(block));
+    assert.equal(contextRefusal({ about: "How far?", why: ways.HOW_FAR_WHY, options: opts }), undefined); // prettier-ignore
   }
 });

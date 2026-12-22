@@ -50,7 +50,7 @@ function waitFromContract() {
   mkdirSync(dir, { recursive: true });
   const flow = { issue: "84", at: "contract", triage: 1, fix: 0, prFix: 0 };
   writeFileSync(tasksFile, JSON.stringify([{ id: "t1", title: "#84", owner: "agent", status: "in_progress", kind: "flow", created: NOW, flow }]) + "\n"); // prettier-ignore
-  assert.equal(store.applyTaskOp({ op: "flow", issue: 84, to: "waiting-owner", _by: "main" }, NOW).error, undefined); // prettier-ignore
+  assert.equal(store.applyTaskOp({ op: "flow", issue: 84, to: "waiting-owner", why: "The owner must choose.", _by: "main" }, NOW).error, undefined); // prettier-ignore
   return /** @type {Task} */ (store.openWaitCard(board(), 84));
 }
 

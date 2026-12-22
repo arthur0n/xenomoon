@@ -3,7 +3,8 @@
 // the React board drives the timers and draws; the tick glyph and next-status tables come in as
 // arguments (they live in task-rules.js).
 import { agentColor, agentInitial, agentLabel, agentRole } from "../../core/agents.js";
-import { isSetupPreset, optionLabel } from "../../../../lib/question-preset.js";
+import { isSetupPreset } from "../../../../lib/question-preset.js";
+import { cardParts } from "../approvals/card-rules.js";
 import { isAsyncTodo } from "../../../../lib/async-todo.js";
 
 /** @typedef {import("../../../../lib/types.js").Task} Task */
@@ -169,7 +170,11 @@ export function sliceViews(t) {
  * @property {string} title
  * @property {string | null} note
  * @property {SliceView[]} slices
- * @property {{ options: Array<{ label: string, meaning: string }>, answered: string | null } | null} question
+ * @property {QuestionView | null} question
+ */
+/** A board question's part of a row (#230, cardParts): its options with their meanings, why it
+ * is asked now, its findings, the fixed line on the typed answer, and the answer once given.
+ * @typedef {{ options: Array<{ label: string, meaning: string }>, why?: string | null, findings?: string | null, typedLine?: string, answered: string | null }} QuestionView
  */
 
 /** What one row shows. `tickTable`/`nextStatus` are task-rules.js TICK and NEXT_STATUS.
@@ -181,21 +186,23 @@ export function rowView(t, tickTable, nextStatus) {
   if (t.kind === "flow") classes.push("kind-flow");
   if (t.kind !== "flow" && t.owner === "agent" && t.agent) classes.push("identified");
   const next = nextStatus[t.status] ?? "pending";
+  // A board question draws the one view the chat card draws (#230, card-rules.js cardParts).
+  const parts = cardParts(t);
   return {
     classes,
     tick:
       t.kind === "flow" ? null : { glyph: tickTable[t.status] ?? "○", title: `mark ${next}`, next },
     owner,
-    title: t.title,
-    note: t.note?.length ? t.note : null,
+    title: parts.title,
+    note: parts.note,
     slices: sliceViews(t),
     question:
       t.kind === "question"
         ? {
-            options: (t.options ?? []).map((o) => ({
-              label: optionLabel(o),
-              meaning: typeof o === "string" ? "" : (o.meaning ?? ""),
-            })),
+            options: parts.options,
+            why: parts.why,
+            findings: parts.findings,
+            typedLine: parts.typedLine,
             answered: t.answer ? `✓ ${t.answer}` : null,
           }
         : null,

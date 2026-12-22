@@ -13,6 +13,11 @@ import CardFrame from "./CardFrame.jsx";
 /** @typedef {import("../../../../lib/types.js").FormField} FormField */
 /** @typedef {string | boolean | string[]} FieldDraft */
 
+/** The fixed line under the buttons: what Submit and Skip do (#230). */
+export const FORM_BUTTONS_MEANING =
+  "Submit sends your answers to the agent, which goes on with them. Skip closes the form " +
+  "unanswered: the agent goes on without your answers.";
+
 /** One field's control; notes are rendered by the caller.
  * @param {{ f: FormField, value: FieldDraft | undefined, disabled: boolean, onChange: (v: FieldDraft) => void }} props */
 function FieldControl({ f, value, disabled, onChange }) {
@@ -39,23 +44,29 @@ function FieldControl({ f, value, disabled, onChange }) {
   );
   if (f.type === "select" || f.type === "multiselect") {
     const picks = Array.isArray(value) ? value : [];
+    const options = f.options ?? [];
+    // Options that say what they do stand one per line, each meaning beside its button (#230).
+    const described = options.some((o) => o.description);
     return (
       <>
         {label}
-        <div className="form-options">
-          {(f.options ?? []).map((opt) => (
-            <button
-              key={opt.label}
-              type="button"
-              className={picks.includes(opt.label) ? "btn primary" : "btn"}
-              title={opt.description}
-              disabled={disabled}
-              onClick={() => {
-                onChange(togglePick(picks, opt.label, f.type === "multiselect"));
-              }}
-            >
-              {opt.label}
-            </button>
+        <div className={described ? "form-options described" : "form-options"}>
+          {options.map((opt) => (
+            <div key={opt.label} className="form-option">
+              <button
+                type="button"
+                className={picks.includes(opt.label) ? "btn primary" : "btn"}
+                disabled={disabled}
+                onClick={() => {
+                  onChange(togglePick(picks, opt.label, f.type === "multiselect"));
+                }}
+              >
+                {opt.label}
+              </button>
+              {opt.description ? (
+                <span className="form-option-meaning">{opt.description}</span>
+              ) : null}
+            </div>
           ))}
         </div>
       </>
@@ -158,6 +169,7 @@ export default function FormCard({ approval, send }) {
             Skip
           </button>
         </div>
+        <div className="form-buttons-meaning">{FORM_BUTTONS_MEANING}</div>
       </div>
     </CardFrame>
   );

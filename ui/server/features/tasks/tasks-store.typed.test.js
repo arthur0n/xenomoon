@@ -13,8 +13,9 @@ process.env.GAME_DIR = scratch;
 const store = await import("./tasks-store.js");
 const { MAX_OWN_WORDS, keptOwnWords } = await import("./tasks-store.setup.js");
 const { answerTurn } = await import("../../core/session-client-messages.js");
-const { SETUP_QUESTIONS, howFarOptions, readWaysOfWorking } =
+const { HOW_FAR_WHY, SETUP_QUESTIONS, howFarOptions, readWaysOfWorking } =
   await import("../../../lib/ways-of-working.js");
+const { asked } = await import("./question-test-support.js");
 const { answeredPreset } = await import("../../../lib/question-preset.js");
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
@@ -29,7 +30,7 @@ beforeEach(() => {
 /** File a how-far question for #7 with the real options; its id. */
 function howFar() {
   const opts = howFarOptions(null).map(({ label, meaning }) => ({ label, meaning }));
-  const list = store.addQuestion("How far does #7 go?", opts, "main", NOW, WANT);
+  const { list } = store.addQuestion(asked({ question: "How far does #7 go?", options: opts, now: NOW, preset: WANT, why: HOW_FAR_WHY })); // prettier-ignore
   return /** @type {Task} */ (list.at(-1)).id;
 }
 
@@ -37,7 +38,7 @@ function howFar() {
 function branches() {
   const q = SETUP_QUESTIONS.branches;
   const opts = q.options.map(({ label, meaning }) => ({ label, meaning }));
-  const list = store.addQuestion(q.question, opts, "main", NOW, { preset: "branches" });
+  const { list } = store.addQuestion(asked({ question: q.question, options: opts, now: NOW, preset: { preset: "branches" }, why: q.why })); // prettier-ignore
   return /** @type {Task} */ (list.at(-1)).id;
 }
 
@@ -135,7 +136,7 @@ test("a legacy note's words move to ownWords on the next answer and stay", () =>
 });
 
 test("a question with no preset still takes typed text as its answer", () => {
-  const list = store.addQuestion("Free question?", undefined, "main", NOW);
+  const { list } = store.addQuestion(asked({ question: "Free question?", now: NOW }));
   const id = /** @type {Task} */ (list.at(-1)).id;
   const { task } = send(id, "anything I like", true);
   assert.equal(task.answer, "anything I like");

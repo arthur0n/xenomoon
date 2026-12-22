@@ -265,10 +265,14 @@ function refuse(state, to) {
 
 /** @param {FlowState} state @param {Counter} counter @returns {MoveResult} */
 function overBudget(state, counter) {
+  const used = `${COUNT_NAMES[counter]} budget is used (${state[counter]}/${limitOf(state, counter)})`; // prettier-ignore
+  /** @type {WaitFlow} */
   const forced = { ...state, at: FORCED[counter], from: state.at };
+  // The wait card's why (#230): another round needs the owner's word.
+  if (forced.at === W) forced.waitWhy = `The ${used}; another round needs the owner's word.`;
   return {
     state: forced,
-    error: `move refused: the ${COUNT_NAMES[counter]} budget is used (${state[counter]}/${limitOf(state, counter)}). #${state.issue} now waits in ${where(forced)}.`,
+    error: `move refused: the ${used}. #${state.issue} now waits in ${where(forced)}.`,
   };
 }
 
@@ -296,6 +300,7 @@ function enter(state, m) {
   const next = { ...state, at: m.to };
   delete next.from;
   delete next.wait;
+  delete next.waitWhy;
   delete next.blocked;
   delete next.waitsFor;
   if (state.at === W && state.from === "build" && m.to === "design") next.reworked = true;

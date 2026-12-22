@@ -15,6 +15,7 @@ after(() => {
 });
 process.env.GAME_DIR = scratch;
 const store = await import("./tasks-store.js");
+const { asked } = await import("./question-test-support.js");
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 const dir = path.join(scratch, ".xenomoon");
@@ -46,7 +47,7 @@ function seed() {
  * @param {Record<string, unknown>} [extra] */
 function waitCardAfterMove(origin, extra = {}) {
   seed();
-  const r = store.applyTaskOp({ op: "flow", issue: 84, to: W, ...extra }, NOW, origin);
+  const r = store.applyTaskOp({ op: "flow", issue: 84, to: W, why: "The owner must choose.", ...extra }, NOW, origin); // prettier-ignore
   assert.equal(r.error, undefined);
   // The returned list, not the file: JSON drops an undefined-valued field and would hide it.
   const card = store.openWaitCard(r.list, 84);
@@ -56,8 +57,8 @@ function waitCardAfterMove(origin, extra = {}) {
 }
 
 test("B1: a question filed with a key stores askedBy; without a key the field is absent", () => {
-  store.addQuestion("Which colour?", undefined, "main", NOW, undefined, "k1");
-  const returned = store.addQuestion("Which size?", undefined, "main", NOW);
+  store.addQuestion(asked({ question: "Which colour?", now: NOW, askedBy: "k1" }));
+  const returned = store.addQuestion(asked({ question: "Which size?", now: NOW })).list;
   const [keyed, plain] = board();
   assert.equal(keyed?.askedBy, "k1");
   assert.ok(plain);
@@ -69,15 +70,15 @@ test("B1: a question filed with a key stores askedBy; without a key the field is
 });
 
 test("B2: the same open question asked again from another session keeps one task, askedBy = the latest asker", () => {
-  store.addQuestion("Which colour?", undefined, "main", NOW, undefined, "k1");
-  store.addQuestion("which  COLOUR?", undefined, "main", NOW, undefined, "k2");
+  store.addQuestion(asked({ question: "Which colour?", now: NOW, askedBy: "k1" }));
+  store.addQuestion(asked({ question: "which  COLOUR?", now: NOW, askedBy: "k2" }));
   assert.equal(board().length, 1);
   assert.equal(board()[0]?.askedBy, "k2");
 });
 
 test("B2b: asking again with no key leaves the stored asker as it was", () => {
-  store.addQuestion("Which colour?", undefined, "main", NOW, undefined, "k1");
-  store.addQuestion("Which colour?", undefined, "main", NOW);
+  store.addQuestion(asked({ question: "Which colour?", now: NOW, askedBy: "k1" }));
+  store.addQuestion(asked({ question: "Which colour?", now: NOW }));
   assert.equal(board()[0]?.askedBy, "k1");
 });
 

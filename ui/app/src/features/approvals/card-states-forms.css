@@ -83,6 +83,29 @@
   gap: 6px;
 }
 
+/* Options that say what they do (#230): one per line, the meaning beside the button */
+.form-options.described {
+  flex-direction: column;
+  flex-wrap: nowrap;
+}
+
+.form-option {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.form-option-meaning {
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+/* The fixed line on what Submit and Skip do (#230) */
+.form-buttons-meaning {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
 .form-check {
   display: flex;
   align-items: center;

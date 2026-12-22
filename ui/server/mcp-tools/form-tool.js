@@ -8,6 +8,7 @@ import { FORM_TOOL } from "../core/config.js";
 import { readTasks } from "../features/tasks/tasks-store.js";
 import { questionIssue } from "../features/tasks/flow-task.js";
 import { presetFields } from "../../lib/question-preset.js";
+import { contextRefusal } from "../../lib/card-context.js";
 
 const FIELD = z.object({
   id: z.string().describe("Result key for this field (snake_case)"),
@@ -19,7 +20,13 @@ const FIELD = z.object({
     .array(
       z.object({
         label: z.string(),
-        description: z.string().optional().describe("Shown as a tooltip on the option"),
+        description: z
+          .string()
+          .optional()
+          .describe(
+            "What picking this option does. Required on every select option: the card shows " +
+              "it beside the option, and a select option without it is refused.",
+          ),
       }),
     )
     .optional()
@@ -31,6 +38,27 @@ const FIELD = z.object({
     .optional()
     .describe("Pre-filled value; array of option labels for multiselect; body text for a note"),
 });
+
+/** The card check (#230) on a form: its title is what it is about, its description why the owner
+ * is asked now, and each select option's description what picking it does.
+ * @param {import("../../lib/types.js").FormSpec} form @returns {string | undefined} */
+export function formRefusal({ title, description, fields = [] }) {
+  // A select with no option can never be answered: its required value has nothing to pick.
+  const empty = fields.filter((f) => f.type === "select" && !f.options?.length);
+  if (empty.length)
+    return `form refused: the select field ${empty.map((f) => `"${f.id}"`).join(", ")} has no options; a select needs at least one option. Nothing was shown.`; // prettier-ignore
+  // A blank option label is recorded as "" and the required check reads it as missing: never submittable.
+  const blank = fields.filter(
+    (f) => f.type === "select" && f.options?.some((o) => !o.label?.trim()),
+  );
+  if (blank.length)
+    return `form refused: the select field ${blank.map((f) => `"${f.id}"`).join(", ")} has an option with a blank label; every select option needs a label. Nothing was shown.`; // prettier-ignore
+  const options = fields
+    .filter((f) => f.type === "select")
+    .flatMap((f) => (f.options ?? []).map((o) => ({ label: o.label, meaning: o.description })));
+  const refused = contextRefusal({ about: title, why: description, options });
+  return refused && `${refused} On a form, "about" is the title, "why" the form's description and an option's "meaning" its description.`; // prettier-ignore
+}
 
 /**
  * @param {import("../../lib/types.js").WaitFor} waitFor
@@ -52,10 +80,18 @@ export function makeFormTool(waitFor, callers, log) {
       "heading and its value the body (the problem and the proposed change), so the user sees " +
       "what they are deciding before they answer. A `note` returns no value and never blocks " +
       "submission. A question that names an issue is refused when that issue is not at an " +
-      "owner stop.",
+      "owner stop. Every form must say why the owner is asked now (`description`) and what " +
+      "each select option does (its `description`): a form without them is refused and " +
+      "nothing is shown.",
     {
-      title: z.string().describe("Card header, a few words"),
-      description: z.string().optional().describe("One line of context under the title"),
+      title: z.string().describe("Card header, a few words: what the form is about"),
+      description: z
+        .string()
+        .optional()
+        .describe(
+          "Required: why the owner is asked now, one line under the title. A form without it " +
+            "is refused.",
+        ),
       fields: z.array(FIELD).min(1).max(10).describe("Fields in display order"),
       submitLabel: z.string().optional().describe('Submit button label, default "Submit"'),
       issue: z
@@ -78,6 +114,8 @@ export function makeFormTool(waitFor, callers, log) {
         log,
       });
       if (refused) return refused;
+      const noContext = formRefusal(input);
+      if (noContext) return { content: [{ type: "text", text: noContext }], isError: true };
       // Deterministic escape hatch: EVERY form carries a trailing free-text
       // feedback field so the user can always enter input that fits no option.
       // Enforced here at the tool level — not left to each agent to remember.

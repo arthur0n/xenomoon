@@ -21,6 +21,7 @@ import {
   SETUP_ANSWER_KEY,
   blockAnswers,
   developDefault,
+  HOW_FAR_WHY,
   howFarOptions,
   nextSetupKind,
   readWaysOfWorking,
@@ -30,15 +31,16 @@ import {
   SETUP_QUESTIONS,
 } from "../../lib/ways-of-working.js";
 import { projectBranchFacts } from "../../lib/git-branches.js";
-import { isSetupPreset, presetFields } from "../../lib/question-preset.js";
+import { isSetupPreset, MAX_MEANING, presetFields } from "../../lib/question-preset.js";
 import { issueTitle } from "../../lib/issue-title.js";
 import { assertIdentityCurrent } from "../core/gh-token.js";
 
 /** @typedef {import("../../lib/types.js").QuestionPreset} QuestionPreset */
-/** @typedef {{ question?: string, recommendation?: string, defaultAction?: string, options?: string[], issue?: number | string, repo?: string, kind?: QuestionPreset, suggest?: string, redo?: boolean }} AskInput */
+/** @typedef {{ question?: string, why?: string, recommendation?: string, defaultAction?: string, options?: (string | { label: string, meaning?: string })[], issue?: number | string, repo?: string, kind?: QuestionPreset, suggest?: string, redo?: boolean }} AskInput */
 /** @typedef {{ content: { type: "text", text: string }[], isError: true }} ErrorResult */
 /** @typedef {{ id?: string, label: string, meaning: string }} BuiltOption */
-/** @typedef {{ text: string, options: BuiltOption[], preset: { preset: QuestionPreset, repo?: string, issue?: number } }} BuiltPreset */
+/** @typedef {{ question: string, why: string, options: BuiltOption[] }} BuiltQuestion */
+/** @typedef {{ text: string, why: string, options: BuiltOption[], preset: { preset: QuestionPreset, repo?: string, issue?: number } }} BuiltPreset */
 /** @typedef {import("../../lib/types.js").Task} Task */
 /** @typedef {import("../../lib/ways-of-working.js").WaysOfWorking} WaysOfWorking */
 /** @typedef {import("../../lib/ways-of-working.js").SetupKind} SetupKind */
@@ -94,7 +96,7 @@ function branchNames() {
  * go-live only when it is the next one the board's answers leave open (one at a time, go-live
  * last; refused once answered or decided by an earlier answer).
  * @param {Exclude<QuestionPreset, "how-far">} kind
- * @returns {{ question: string, options: BuiltOption[] } | ErrorResult} */
+ * @returns {BuiltQuestion | ErrorResult} */
 function setupKindQuestion(kind) {
   if (kind === "way") return SETUP_QUESTIONS.way;
   const names = branchNames();
@@ -123,7 +125,7 @@ const answersInForce = (ways, names) =>
 
 /** A setup question rebuilt with its own answer left out: a correction (redo), or a question a
  * correction reopened while the block is recorded. @param {SetupKind} kind
- * @param {WaysOfWorking | null} ways @returns {{ question: string, options: BuiltOption[] }} */
+ * @param {WaysOfWorking | null} ways @returns {BuiltQuestion} */
 function rebuilt(kind, ways) {
   const names = namesFor(ways);
   const answers = { ...answersInForce(ways, names) };
@@ -135,7 +137,7 @@ function rebuilt(kind, ways) {
  * recorded block); the question is rebuilt and filed again, and the owner's next click on it
  * replaces the answer (tasks-store.setup.js).
  * @param {Exclude<QuestionPreset, "how-far">} kind @param {WaysOfWorking | null} ways
- * @returns {{ question: string, options: BuiltOption[] } | ErrorResult} */
+ * @returns {BuiltQuestion | ErrorResult} */
 function redoQuestion(kind, ways) {
   if (kind === "way")
     return fail(
@@ -163,9 +165,10 @@ function keptWords(kind) {
   return keptOwnWords(open);
 }
 
-/** The options with the suggested one first, its meaning saying it was matched from the owner's
- * words (#151 row 10); refused when the id is no option of the built question. The check runs on
- * the option ids, before they are dropped for the board.
+/** The options with the suggested one first, its meaning first and then that it was matched from
+ * the owner's words (#151 row 10, #230): only that appended part is cut to the meaning limit,
+ * never the meaning. Refused when the id is no option of the built question. The check runs on the option
+ * ids, before they are dropped for the board.
  * @param {QuestionPreset} kind @param {BuiltOption[]} options @param {string} suggest
  * @returns {BuiltOption[] | ErrorResult} */
 function suggestFirst(kind, options, suggest) {
@@ -178,14 +181,18 @@ function suggestFirst(kind, options, suggest) {
   }
   const words = keptWords(kind);
   const from = words == null ? "the owner's words" : `the owner's words ${JSON.stringify(words)}`;
-  const first = { ...hit, meaning: `Matched from ${from}. ${hit.meaning}` };
+  const said = ` Matched from ${from}.`;
+  const room = MAX_MEANING - hit.meaning.length;
+  // Only the appended part is cut to fit the meaning limit, never the meaning (#230).
+  const tail = said.length <= room ? said : room > 1 ? `${said.slice(0, room - 1)}…` : "";
+  const first = { ...hit, meaning: `${hit.meaning}${tail}` };
   return [first, ...options.filter((o) => o !== hit)];
 }
 
 /** A setup kind's question: a correction (redo); with the block recorded, only a question a
  * correction reopened (else refused, naming the block); else the next one (setupKindQuestion).
  * @param {Exclude<QuestionPreset, "how-far">} kind @param {WaysOfWorking | null} ways
- * @param {boolean} redo @returns {{ question: string, options: BuiltOption[] } | ErrorResult} */
+ * @param {boolean} redo @returns {BuiltQuestion | ErrorResult} */
 function setupBuilt(kind, ways, redo) {
   if (redo) return redoQuestion(kind, ways);
   if (!ways) return setupKindQuestion(kind);
@@ -197,11 +204,12 @@ function setupBuilt(kind, ways, redo) {
   );
 }
 
-/** The question, options and preset fields of a preset kind, built here, never by the agent.
+/** The question, its fixed why, options and preset fields of a preset kind, built here, never by
+ * the agent.
  * @param {AskInput & { kind: QuestionPreset }} input @returns {BuiltPreset | ErrorResult} */
 function buildPreset(input) {
   const { kind } = input;
-  const written = ["question", "options", "recommendation", "defaultAction"].filter(
+  const written = ["question", "why", "options", "recommendation", "defaultAction"].filter(
     (k) => input[/** @type {keyof AskInput} */ (k)] !== undefined,
   );
   if (written.length) {
@@ -228,6 +236,7 @@ function buildPreset(input) {
     }));
     return {
       text: `How far does #${issue} go?`,
+      why: HOW_FAR_WHY,
       options,
       preset: { preset: kind, repo: r.repo, issue },
     };
@@ -240,6 +249,7 @@ function buildPreset(input) {
   if ("isError" in options) return options;
   return {
     text: q.question,
+    why: q.why,
     options: options.map(({ id, label, meaning }) => ({ id, label, meaning })),
     preset: { preset: kind, ...(r.repo ? { repo: r.repo } : {}), ...(issue ? { issue } : {}) },
   };
@@ -253,7 +263,9 @@ const ASK_DESCRIPTION =
   "background/autonomous/headless work where you can't pause for a reply; the orchestrator " +
   "relays the answer on a later turn. Do NOT wait on it — file the question, then " +
   "continue with your best judgment or wrap up. (Foreground agents that can pause " +
-  "should use mcp__ui__form instead.) A question that names an issue is refused when that " +
+  "should use mcp__ui__form instead.) A free question needs `why` (why the owner is asked now) " +
+  "and a `meaning` on each option (what picking it does): one without them is refused, the " +
+  "refusal names the missing part, and nothing is filed. A question that names an issue is refused when that " +
   "issue is not at an owner stop. Fixed owner questions: pass `kind` (how-far + issue; way or " +
   "go-live, or the setup kinds develop, branches, worktree, default-stop, one at a time in that " +
   "order, when the project has no recorded way of working) and nothing else; the tool writes " +
@@ -281,7 +293,7 @@ export function makeAskTool(send, log, key) {
         .describe(
           "A fixed owner question the tool builds: how-far (needs issue); the setup kinds develop, " +
             "branches, worktree, default-stop, go-live (way: the older one-question form). With a kind, " +
-            "do not pass question, options, recommendation or defaultAction.",
+            "do not pass question, why, options, recommendation or defaultAction: the tool writes them.",
         ),
       suggest: z
         .string()
@@ -307,6 +319,13 @@ export function makeAskTool(send, log, key) {
         .string()
         .optional()
         .describe("The single question to put to the user (required without kind)."),
+      why: z
+        .string()
+        .optional()
+        .describe(
+          "REQUIRED without kind: one sentence on why the owner is asked now (what waits on the " +
+            "answer). The card shows it under the question; a free question without it is refused.",
+        ),
       // Ask-shape contract (D9): three bands — human GATES (commit/ship/promote/scope)
       // must ask; PROCEDURE (how to run something, which of two equivalent paths) must
       // NOT ask — pick the default and proceed; the judgment middle asks ONLY with a
@@ -326,9 +345,14 @@ export function makeAskTool(send, log, key) {
           "What you proceed with if no answer arrives (this tool is non-blocking — state the path you take meanwhile).",
         ),
       options: z
-        .array(z.string())
+        .array(
+          z.union([z.string(), z.object({ label: z.string(), meaning: z.string().optional() })]),
+        )
         .optional()
-        .describe("Optional suggested answers the user can pick with one click."),
+        .describe(
+          "Optional answers the user can pick with one click, each { label, meaning }: the meaning " +
+            "says what picking it does. An option without a meaning is refused.",
+        ),
       issue: z
         .union([z.number(), z.string()])
         .optional()
@@ -342,38 +366,50 @@ export function makeAskTool(send, log, key) {
     },
     async (input) => {
       if (input.kind) return askPreset(send, log, { ...input, kind: input.kind }, key);
-      if (!input.question || !input.recommendation) {
-        return fail(
-          "ask refused: a free question needs question and recommendation (your recommended answer + why).",
-        );
-      }
-      // canUseTool stamps `_by` for foreground callers; a backgrounded sub-agent is
-      // granted by the allow-subagent-ui-control hook (which bypasses canUseTool), so
-      // `_by` is absent here — attribute it to "background" (the bridge's own label).
-      const refused = await refuseQuestion({
-        issue: input.issue,
-        toolName: "mcp__ui__ask",
-        agent: input._by ?? "background",
-        question: input.question,
-        log,
-      });
-      if (refused) return refused;
-      const card = freeQuestionCard(input, readTasks());
-      const list = addQuestion(
-        card.title,
-        input.options,
-        input._by ?? "background",
-        new Date().toISOString(),
-        card.issue ? { issue: card.issue } : undefined,
-        key,
-        card.note,
-      );
-      send({ type: "tasks", tasks: list });
-      return FILED;
+      return askFree(send, log, input, key);
     },
     // The owner-facing question tools must always be loaded: tool search never defers this schema.
     { alwaysLoad: true },
   );
+}
+
+/** A free question: gated like before, then filed through the one card check (#230): no why or
+ * an option without a meaning is refused, naming the missing part, and nothing is filed.
+ * @param {(obj: import("../../lib/types.js").OutMsg) => void} send
+ * @param {import("../core/connection.js").LiveSession["log"]} log
+ * @param {AskInput & { _by?: string }} input @param {string} [key] the asking session's key */
+async function askFree(send, log, input, key) {
+  if (!input.question || !input.recommendation) {
+    return fail(
+      "ask refused: a free question needs question and recommendation (your recommended answer + why).",
+    );
+  }
+  // canUseTool stamps `_by` for foreground callers; a backgrounded sub-agent is
+  // granted by the allow-subagent-ui-control hook (which bypasses canUseTool), so
+  // `_by` is absent here — attribute it to "background" (the bridge's own label).
+  const agent = input._by ?? "background";
+  const refused = await refuseQuestion({
+    issue: input.issue,
+    toolName: "mcp__ui__ask",
+    agent,
+    question: input.question,
+    log,
+  });
+  if (refused) return refused;
+  const card = freeQuestionCard(input, readTasks());
+  const { list, refusal } = addQuestion({
+    question: card.title,
+    options: input.options,
+    agent,
+    now: new Date().toISOString(),
+    preset: card.issue ? { issue: card.issue } : undefined,
+    askedBy: key,
+    note: card.note,
+    why: input.why,
+  });
+  if (refusal) return fail(`ask refused: ${refusal}`);
+  send({ type: "tasks", tasks: list });
+  return FILED;
 }
 
 /** The board card of a free question, read after the gate (#211): its issue is the named one,
@@ -425,7 +461,16 @@ async function askPreset(send, log, input, key) {
   if (refused) return refused;
   const options = built.options.map(({ label, meaning }) => ({ label, meaning }));
   const now = new Date().toISOString();
-  const list = addQuestion(built.text, options, agent, now, built.preset, key);
+  const { list, refusal } = addQuestion({
+    question: built.text,
+    options,
+    agent,
+    now,
+    preset: built.preset,
+    askedBy: key,
+    why: built.why,
+  });
+  if (refusal) return fail(`ask refused: ${refusal}`);
   send({ type: "tasks", tasks: list });
   const task = list.find(
     (t) =>

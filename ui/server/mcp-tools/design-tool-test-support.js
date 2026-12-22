@@ -21,7 +21,10 @@ export function isError(r) {
  * @param {number} issue @param {string} [to] */
 export async function moveTo(issue, to) {
   const t = makeTaskTool(() => undefined);
-  const r = await t.handler(/** @type {any} */ ({ op: "flow", issue, to, _by: "main" }), {});
+  const r = await t.handler(
+    /** @type {any} */ ({ op: "flow", issue, to, why: "The owner must choose.", _by: "main" }),
+    {},
+  );
   assert.ok(!isError(r), textOf(r));
 }
 

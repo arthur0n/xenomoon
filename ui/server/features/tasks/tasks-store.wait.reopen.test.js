@@ -12,6 +12,7 @@ after(asProjectServer(undefined));
 const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "xeno-wait-reopen-")));
 process.env.GAME_DIR = scratch;
 const store = await import("./tasks-store.js");
+const { asked, meant } = await import("./question-test-support.js");
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 const dir = path.join(scratch, ".xenomoon");
@@ -39,7 +40,7 @@ function held() {
   mkdirSync(dir, { recursive: true });
   const flow = { issue: "84", at: "build", triage: 0, fix: 0 };
   writeFileSync(tasksFile, JSON.stringify([{ id: "t1", title: "#84", owner: "agent", status: "in_progress", kind: "flow", flow, created: NOW }])); // prettier-ignore
-  assert.equal(store.applyTaskOp({ op: "flow", issue: 84, to: "waiting-owner", _by: "dev" }, NOW).error, undefined); // prettier-ignore
+  assert.equal(store.applyTaskOp({ op: "flow", issue: 84, to: "waiting-owner", why: "The owner must choose.", _by: "dev" }, NOW).error, undefined); // prettier-ignore
   return /** @type {Task} */ (store.openWaitCard(board(), 84));
 }
 
@@ -47,7 +48,7 @@ test("an agent question with the open wait card's title and issue is added as it
   const c = held();
   const before = cardJson(c.id);
   const count = board().length;
-  store.addQuestion(c.title, ["design", "drop it"], "dev", NOW, { issue: 84 });
+  store.addQuestion(asked({ question: c.title, options: meant(["design", "drop it"]), agent: "dev", now: NOW, preset: { issue: 84 } })); // prettier-ignore
   assert.equal(cardJson(c.id), before);
   assert.equal(board().length, count + 1);
   const added = board().at(-1);
@@ -73,7 +74,7 @@ test("an ordinary closed question still reopens: the guard is for wait cards onl
   mkdirSync(dir, { recursive: true });
   writeFileSync(tasksFile, "[]");
   const q = /** @type {Task} */ (
-    store.addQuestion("Which colour?", ["red", "blue"], "dev", NOW)[0]
+    store.addQuestion(asked({ question: "Which colour?", options: meant(["red", "blue"]), agent: "dev", now: NOW })).list[0] // prettier-ignore
   );
   assert.equal(store.applyTaskOp({ op: "update", id: q.id, answer: "red" }, NOW).error, undefined);
   const r = store.applyTaskOp({ op: "update", id: q.id, status: "pending", _by: "dev" }, NOW);

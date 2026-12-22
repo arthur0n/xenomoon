@@ -407,7 +407,8 @@ test("writer: an { error } from fn writes nothing and comes back; no open flow t
 test("no other door: a move with op flow keeps design, attack and v; extra keys on op flow change nothing", () => {
   store.applyTaskOp({ op: "flow", issue: 84, to: "design", _by: "main" }, "now");
   record(84);
-  store.applyTaskOp({ op: "flow", issue: 84, to: "waiting-owner", _by: "main" }, "now");
+  const why = "The owner must choose.";
+  store.applyTaskOp({ op: "flow", issue: 84, to: "waiting-owner", why, _by: "main" }, "now");
   // The owner's answer on the wait card (the page's task_update) opens the way out (#112 R11c).
   const waitCard = store.openWaitCard(store.readTasks(), 84);
   assert.ok(waitCard);
@@ -424,7 +425,7 @@ test("no other door: a move with op flow keeps design, attack and v; extra keys 
     flow: { issue: "1", at: "done" },
   };
   const res = store.applyTaskOp(
-    /** @type {any} */ ({ op: "flow", issue: 84, to: "waiting-owner", ...forged }),
+    /** @type {any} */ ({ op: "flow", issue: 84, to: "waiting-owner", why, ...forged }),
     "now",
   );
   assert.equal(res.error, undefined);

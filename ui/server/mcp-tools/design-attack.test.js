@@ -117,6 +117,7 @@ async function flow(issue, to) {
         tag: undefined,
         waitsFor: undefined,
         confirmed: undefined,
+        why: "The owner must choose.",
         package: undefined,
         adopt: undefined,
       },

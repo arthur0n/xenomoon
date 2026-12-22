@@ -324,7 +324,7 @@ test("build → review is refused with no Design record, and the error names the
   const r = setFlow(placed.list, { issue: 84, to: "review" }, T(9));
   assert.match(r.error ?? "", /move Build → Review is refused/);
   assert.match(r.error ?? "", /has no approved Design/);
-  assert.ok((r.error ?? "").includes('{op:"flow", issue:84, to:"waiting-owner"}'), r.error);
+  assert.ok((r.error ?? "").includes('{op:"flow", issue:84, to:"waiting-owner", why:"#84 has no approved Design to build"}'), r.error); // prettier-ignore
   assert.match(r.error ?? "", /then build its slices|move to design/);
   assert.equal(r.list, placed.list);
   assert.equal(r.list[0]?.flow?.at, "build");

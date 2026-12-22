@@ -12,6 +12,7 @@ after(() => {
 });
 process.env.GAME_DIR = scratch;
 const { makeAskTool } = await import("./ask-tool.js");
+const { ASK_WHY } = await import("../features/tasks/question-test-support.js");
 
 beforeEach(() => {
   rmSync(path.join(scratch, ".xenomoon"), { recursive: true, force: true });
@@ -45,7 +46,7 @@ async function ask(key, input) {
 }
 
 test("B3: a free question asked through makeAskTool(send, log, 'k1') is stored with askedBy k1", async () => {
-  await ask("k1", { question: "Which colour?", recommendation: "blue" });
+  await ask("k1", { question: "Which colour?", why: ASK_WHY, recommendation: "blue" });
   assert.equal(stored()[0]?.askedBy, "k1");
 });
 
@@ -57,7 +58,7 @@ test("B3: a preset question asked through the tool with a key is stored with ask
 });
 
 test("B3: a tool built with no key stores no askedBy field", async () => {
-  await ask(undefined, { question: "Which colour?", recommendation: "blue" });
+  await ask(undefined, { question: "Which colour?", why: ASK_WHY, recommendation: "blue" });
   const q = stored()[0];
   assert.ok(q);
   assert.equal("askedBy" in q, false);

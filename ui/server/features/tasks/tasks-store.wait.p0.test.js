@@ -80,6 +80,8 @@ test("two rejected P0s: one open card, for the first; its text holds the P0, the
   const c = card();
   assert.match(c?.title ?? "", /the P0 F1 of the pull-request review was rejected\. Does the rejection stand\? 2 rejected P0s/); // prettier-ignore
   assert.deepEqual(labels(c), [STANDS, FIX]);
+  // #230: a rejected P0 card names its own why; the publish tool's move carries none.
+  assert.match(c?.why ?? "", /rejected a P0 finding of the pull-request review/);
   const shown = c?.findings ?? "";
   assert.match(shown, /^F1 \[P0\] data loss \(review of commit cd34cd34cd34\)/);
   assert.ok(shown.includes("data loss breaks."), "the finding's text");

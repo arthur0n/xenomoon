@@ -11,6 +11,7 @@ import path from "node:path";
 const scratch = mkdtempSync(path.join(tmpdir(), "xeno-askissue-"));
 process.env.GAME_DIR = scratch;
 const { makeAskTool } = await import("./ask-tool.js");
+const { ASK_WHY } = await import("../features/tasks/question-test-support.js");
 const { makeTaskTool } = await import("./task-tool.js");
 const store = await import("../features/tasks/tasks-store.js");
 const { alertsOf } = await import("../core/http/status.js");
@@ -32,7 +33,7 @@ async function tasks(input) {
 /** One free question through the ask tool. @param {Record<string, unknown>} over */
 async function ask(over) {
   const tool = makeAskTool(() => {}, /** @type {any} */ (() => {}));
-  const input = { question: "Which colour?", recommendation: "blue", ...over };
+  const input = { question: "Which colour?", why: ASK_WHY, recommendation: "blue", ...over };
   const r = await tool.handler(/** @type {any} */ (input), {});
   assert.doesNotMatch(textOf(r), /refused/, textOf(r));
 }
@@ -57,7 +58,7 @@ async function notified() {
 
 test("a flow stop: the wait card and its notification say which issue stopped where", async () => {
   await tasks({ op: "flow", issue: 207, to: "design" });
-  await tasks({ op: "flow", issue: 207, to: "waiting-owner" });
+  await tasks({ op: "flow", issue: 207, to: "waiting-owner", why: "The owner must choose." });
   const card = "#207 stopped at Design. Choose where it goes next.";
   assert.deepEqual(
     cards().map(([title, , issue]) => [title, issue]),

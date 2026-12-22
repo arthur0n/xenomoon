@@ -20,6 +20,8 @@ import { ACCEPT_REVIEW, DECLINE_REVIEW, cardShows, inRepo, mainOptions, mainTitl
 import { packageCard, packageOptions, packagePick } from "./tasks-store.wait.package.js";
 import { adoptCard, adoptOptions, adoptPick } from "./tasks-store.wait.adopt.js";
 import { isP0Card, nextP0, p0Answer, p0Card, p0Options, p0Shown, p0Told } from "./tasks-store.wait.p0.js"; // prettier-ignore
+import { LOST_CARD_WHY, WAIT_WHY } from "./tasks-store.wait.why.js";
+import { contextRefusal } from "../../../lib/card-context.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("./flow-machine.js").WaitFlow} WaitFlow */
@@ -172,9 +174,8 @@ export function repairWaits(list, now, rulesOf) {
   /** @type {string[]} */
   const cards = [];
   for (const t of list.filter(isOpenFlow)) {
-    const why = "The earlier card of this wait was lost; this card replaces it.";
     const issue = flowIssueOf(t);
-    const res = withWaitCard(next, issue, now, undefined, why, issue ? rulesOf(issue) : {});
+    const res = withWaitCard(next, issue, now, undefined, LOST_CARD_WHY, issue ? rulesOf(issue) : {}); // prettier-ignore
     if (res.card) cards.push(res.card);
     next = res.list;
   }
@@ -183,13 +184,16 @@ export function repairWaits(list, now, rulesOf) {
 
 /** The list with a wait card for `issue` when its open flow is in Waiting for the owner with none
  * (#112 R11): a question task for the owner (`issue` and `wait` set, the allowed moves as options)
- * and `flow.wait.card` naming it. Same list (and no `card`) when nothing is opened.
+ * and `flow.wait.card` naming it. Same list (and no `card`) when nothing is opened. The card's
+ * `why` (#230) is the server's own for its waits (cardShown), else the kept `flow.waitWhy`, else
+ * `why`; a card without what it is about, a why or an option's meaning is not opened: `refusal`
+ * (contextRefusal) names the missing part, the list unchanged.
  * @param {Task[]} list @param {string | number | undefined} issue @param {string} now
- * @param {string | undefined} agent @param {string} [why] a line for the owner, kept as the card's note
+ * @param {string | undefined} agent @param {string} [why] the why when the wait keeps none (a lost card)
  * @param {ProjectRules} [rules] the issue's rules, for where each option lands (waitOptions)
  * @param {string} [askedBy] the key of the session whose op opened the wait (#156), kept as the
  *   card's `askedBy` so the answer goes there; absent when no session caused it (a repair)
- * @returns {{ list: Task[], card?: string }} */
+ * @returns {{ list: Task[], card?: string, refusal?: string }} */
 export function withWaitCard(list, issue, now, agent, why, rules = {}, askedBy) {
   const { key, open, state } = openFlowOf(list, issue);
   if (!key || !open || state?.at !== "waiting-owner") return { list };
@@ -205,16 +209,18 @@ export function withWaitCard(list, issue, now, agent, why, rules = {}, askedBy) 
   )
     return { list };
   const shown = cardShown(key, state);
+  const asked = shown.why ?? state.waitWhy ?? why;
   const spec = {
     title: shown.title,
     options: waitOptions(state, rules).map(({ label, meaning }) => ({ label, meaning })),
     owner: "user",
     status: "pending",
     agent,
-    ...(why ? { note: why } : {}),
     kind: /** @type {const} */ ("question"),
   };
-  const card = makeTask(list, spec, now);
+  const refusal = contextRefusal({ about: spec.title, why: asked, options: spec.options });
+  if (refusal) return { list, refusal };
+  const card = { ...makeTask(list, spec, now), why: asked };
   const flow = { ...state, wait: { card: card.id } };
   const next = list.map((t) => (t.id === open.id ? { ...t, flow } : t));
   const findings = shown.fields;
@@ -236,22 +242,27 @@ export function withWaitCard(list, issue, now, agent, why, rules = {}, askedBy) 
 /** The title of the wait card of `state` and the fields it shows (withWaitCard). The review's
  * findings ride in their own field, never cut like the note (#164); the card of a rejected P0
  * (#162) shows that P0 and its rejection instead (p0Card), and names it (`rejectedP0`, p0Shown).
+ * Each wait the server opens itself names its own why (#230, WAIT_WHY); a plain wait has none here.
  * @param {string} key @param {WaitFlow} state
- * @returns {{ title: string, fields: { findings?: string, reviewed?: Task["reviewed"], rejectedP0?: Task["rejectedP0"] } }} */
+ * @returns {{ title: string, why?: string, fields: { findings?: string, reviewed?: Task["reviewed"], rejectedP0?: Task["rejectedP0"] } }} */
 function cardShown(key, state) {
-  const pkg = packageCard(key, state) ?? adoptCard(key, state);
-  if (pkg) return pkg;
+  const pkg = packageCard(key, state);
+  if (pkg) return { ...pkg, why: WAIT_WHY.package };
+  const adopt = adoptCard(key, state);
+  if (adopt) return { ...adopt, why: WAIT_WHY.adopt };
   const review = reviewOf(state);
   const p0 = nextP0(review);
   if (review && p0) {
     const c = p0Card(key, review, p0);
-    return { title: c.title, fields: { findings: c.findings, rejectedP0: p0Shown(review, p0) } };
+    const fields = { findings: c.findings, rejectedP0: p0Shown(review, p0) };
+    return { title: c.title, why: WAIT_WHY.p0, fields };
   }
   // One plain sentence, the same on the card and in the notification body (#211).
   const from = state.from ? ` at ${DISPLAY_NAMES[state.from] ?? state.from}` : "";
   const title = review?.mainPr ? mainTitle(key, review) : `#${key} stopped${from}. Choose where it goes next.`; // prettier-ignore
   if (!review) return { title, fields: {} };
-  return { title, fields: { findings: reviewFindings(review), reviewed: reviewedOf(review) } };
+  const why = review.mainPr ? WAIT_WHY.main : WAIT_WHY.review;
+  return { title, why, fields: { findings: reviewFindings(review), reviewed: reviewedOf(review) } };
 }
 
 /** Op "flow" out of Waiting for the owner before the owner's answer on the wait card: refused
@@ -264,7 +275,7 @@ export function waitHold(list, op, now, rules) {
   const { key, state } = openFlowOf(list, op.issue);
   const error = state && op.to != null ? waitRefusal(state, String(op.to)) : undefined;
   if (!error) return undefined;
-  const carded = withWaitCard(list, key, now, op._by, undefined, rules, op._session);
+  const carded = withWaitCard(list, key, now, op._by, LOST_CARD_WHY, rules, op._session);
   if (!carded.card) return { list, error };
   return { list: carded.list, error: `${error} Card ${carded.card} is open now.`, write: true };
 }

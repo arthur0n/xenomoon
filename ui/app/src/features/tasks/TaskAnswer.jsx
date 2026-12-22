@@ -2,12 +2,12 @@
 // text box and Send; once the task has an answer, only "✓ <answer>" for the life of the row. The
 // draft is this component's state, so it survives snapshots of the same task (rows are keyed by
 // rowKey). `disabled`: an answer was sent from this row and is still latched (BoardRow,
-// makeAnswerLatch). `typed` tells a click on an option (false) from words typed in the box (true).
+// makeAnswerLatch). Under the box, the fixed line on what typed words do (#230, cardParts). `typed` tells a click on an option (false) from words typed in the box (true).
 import { Fragment, useState } from "react";
 
 /**
  * @param {{
- *   question: { options: Array<{ label: string, meaning: string }>, answered: string | null },
+ *   question: import("./tasks-view.js").QuestionView,
  *   onAnswer: (text: string, typed: boolean) => void,
  *   disabled?: boolean,
  * }} props
@@ -76,6 +76,7 @@ export default function TaskAnswer({ question, onAnswer, disabled = false }) {
           Send
         </button>
       </div>
+      {question.typedLine ? <div className="task-note task-typed">{question.typedLine}</div> : null}
     </div>
   );
 }

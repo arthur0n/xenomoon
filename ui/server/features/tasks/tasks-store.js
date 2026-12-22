@@ -262,7 +262,7 @@ function nextOp(list, issue, rules) {
  * waiting state IS written). `info` is op "flow"'s and op "next"'s status line. Every board mutation
  * path (tasks tool, browser task_update) goes through here, so the flow-task guard
  * lives here and nowhere else.
- * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, _session?: string, answer?: string, typed?: boolean, issue?: string | number, to?: string, waitsFor?: string | number, confirmed?: boolean, slice?: number, red?: boolean, package?: unknown, adopt?: unknown, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string, issue?: string | number }> }} op
+ * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, _session?: string, answer?: string, typed?: boolean, issue?: string | number, to?: string, waitsFor?: string | number, confirmed?: boolean, why?: string, slice?: number, red?: boolean, package?: unknown, adopt?: unknown, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string, issue?: string | number }> }} op
  *   `_session` is the store's own (from `origin.session`): a value the caller put there is replaced
  * @param {string} now
  * @param {OpOrigin} [origin] default: not the owner, no session
@@ -464,6 +464,9 @@ function flowMove(list, op, now, rules, publishDeps) {
   const res = moved.error ? moved : { ...moved, list: asks.keep(moved.list) };
   // Entering Waiting for the owner (a move or a forced budget stop) opens its card in the same write.
   const carded = withWaitCard(res.list, op.issue, now, op._by, undefined, rules, op._session);
+  // A plain wait with no `why` and no reason of the server's own: refused, nothing kept (#230).
+  if (carded.refusal)
+    return { list, error: `op "flow" refused: ${carded.refusal} Send the why with the move: {op:"flow", issue:${op.issue}, to:"waiting-owner", why:"<why the owner is asked now>"}.` }; // prettier-ignore
   if (!carded.card) return res;
   const said = `Card ${carded.card} is open for the owner; the issue leaves the wait on the owner's answer there.`;
   return { ...res, list: carded.list, info: res.info ? `${res.info}\n${said}` : said };
@@ -681,18 +684,17 @@ export function findOpenQuestion(title) {
  * question needs. Idempotent: a re-spawned/looping worker filing the same question
  * coalesces onto the open one (refreshing its options) rather than stacking a
  * duplicate (the addPromotion pattern). A preset question (`preset`, `repo`, `issue`, see
- * ui/lib/question-preset.js) coalesces only onto an open one with the same three fields.
- * @param {string} question @param {TaskOption[] | undefined} options
- * @param {string | undefined} agent @param {string} now
- * @param {{ preset?: QuestionPreset, repo?: string, issue?: number }} [preset]
- * @param {string} [askedBy] the key of the session whose tool asked (#156): its answer goes there
- * @param {string} [note] the card's detail line (a free question's recommendation, #211)
- * @returns {Task[]} */
-export function addQuestion(question, options, agent, now, preset, askedBy, note) {
+ * ui/lib/question-preset.js) coalesces only onto an open one with the same three fields. A
+ * question without its why or an option meaning is refused (#230): nothing is written and the
+ * refusal comes back (tasks-store.question.js fileQuestion).
+ * @param {import("./tasks-store.question.js").QuestionSpec} q
+ * @returns {{ list: Task[], refusal?: string }} */
+export function addQuestion(q) {
   const list = readTasks();
-  fileQuestion(list, { question, options, agent, now, preset, askedBy, note });
+  const refusal = fileQuestion(list, q);
+  if (refusal) return { list, refusal };
   writeTasks(list);
-  return list;
+  return { list };
 }
 
 /** Mark `done` every open (not-done) `owner:"agent"` task, optionally scoped to

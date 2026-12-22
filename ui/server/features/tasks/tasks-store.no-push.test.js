@@ -64,7 +64,7 @@ const PUBLISHED = {
 };
 /** One op "flow" through the store. @param {Record<string, unknown>} o @param {number} [n] */
 const flow = (o, n = 0) =>
-  store.applyTaskOp(/** @type {any} */ ({ op: "flow", ...o }), t(n), {}, PUBLISHED);
+  store.applyTaskOp(/** @type {any} */ ({ op: "flow", why: "The owner must choose.", ...o }), t(n), {}, PUBLISHED); // prettier-ignore
 /** The one flow task of a list. @param {{ list: import("../../../lib/types.js").Task[] }} r */
 const flowOf = (r) => r.list.find((x) => x.kind === "flow");
 /** The tasks file as stored. @returns {Task[]} */
@@ -241,6 +241,7 @@ test("noAgentPush on: from each of those states, publish lands in Ready, not pub
     const {
       from: _from,
       wait: _wait,
+      waitWhy: _why, // a move drops the wait's why (#230)
       ...kept
     } = /** @type {import("./flow-machine.js").WaitFlow} */ (was);
     assert.deepEqual(after?.flow, { ...kept, prFix: 0, at: "ready-not-published" }, key);

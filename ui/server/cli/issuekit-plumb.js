@@ -5,7 +5,7 @@
 import { cfgOf, parseObject, plumbMark, resolveCodeRepo, maybeSwitchUser, slugify, str, verbRepos } from "./issuekit-lib.js"; // prettier-ignore
 import { run, gh, ghNode, assertMayWriteRemote } from "./issuekit-remote.js";
 import { branchDoctrine, waysFolder, citedIssues, enterCodeFolder, stopWays } from "./issuekit-push.js"; // prettier-ignore
-import { ISSUE_REF_PATTERN, renderIssueRef } from "../../lib/github-context.js";
+import { issueRefsIn, renderIssueRef } from "../../lib/github-context.js";
 import { readHowFar, howFarStop } from "./how-far.js";
 import { decideMerge } from "../../lib/merge-decision.js";
 import { branchIsForIssue } from "../../lib/branch-issue.js";
@@ -347,23 +347,26 @@ function refuseOnStops({ stops, flags }, outcome = "not merged") {
   process.exit(1);
 }
 
+/** The `Refs` line of a pull request body. The `hash` form is the bare list `Refs #3, #4 and #9`
+ * (no parentheses, so not the cite reader's syntax: it stays its own pattern); the `words` form is
+ * a list of parenthesized cites, `Refs (issue 6), (issue 7)`, each read by issueRefsIn. */
 const REFS_LIST = {
-  hash: { list: /\brefs\b((?:[\s,]*(?:and\s+)?#\d+)+)/gi, one: /#(\d+)/g },
-  words: {
-    list: new RegExp(String.raw`\brefs\b((?:[\s,]*(?:and\s+)?${ISSUE_REF_PATTERN.words.source})+)`, "gi"), // prettier-ignore
-    one: new RegExp(ISSUE_REF_PATTERN.words.source, "g"),
-  },
+  hash: /\brefs\b((?:[\s,]*(?:and\s+)?#\d+)+)/gi,
+  words: /\brefs\b((?:[\s,]*(?:and\s+)?\([^()\n]*\))+)/gi,
 };
 
-/** Issues a pull request cites: `Refs #N` (any case, several) in the body, `(#N)` in the title;
- * in the `words` form `Refs (issue N)` and `(issue N)`. A plain `#N` there names the CODE repo's
- * issue, so it is not read as the tracker's.
+/** The numbers of one `Refs` list. @param {string} list @param {VerbRepos["form"]} form */
+const refsOf = (list, form) =>
+  form === "words" ? issueRefsIn(list, form) : [...list.matchAll(/#(\d+)/g)].map((m) => m[1] ?? "");
+
+/** Issues a pull request cites: `Refs #N` (any case, several) in the body, the title's cite
+ * (`(#N)`, `(#N, slice K)`, `(#A, #B)`: issueRefsIn); in the `words` form `Refs (issue N)` and
+ * `(issue N)`. A plain `#N` there names the CODE repo's issue, so it is not read as the tracker's.
  * @param {string} title @param {string} body @param {VerbRepos["form"]} [form] @returns {string[]} */
 export function prCitedIssues(title, body, form = "hash") {
   const out = citedIssues([{ subject: title }], form);
-  for (const m of body.matchAll(REFS_LIST[form].list))
-    for (const n of (m[1] ?? "").matchAll(REFS_LIST[form].one))
-      if (n[1] && !out.includes(n[1])) out.push(n[1]);
+  for (const m of body.matchAll(REFS_LIST[form]))
+    for (const n of refsOf(m[1] ?? "", form)) if (n && !out.includes(n)) out.push(n);
   return out;
 }
 

@@ -83,11 +83,30 @@ export function issueRefForm(ctx) {
   return issuesRepoDiffers({ codeRepo: ctx.codeRepo, issuesRepo }) ? "words" : "hash";
 }
 
-/** The reader's pattern per form, group 1 = the issue number. Match these, never a second regex. */
-export const ISSUE_REF_PATTERN = Object.freeze({
-  hash: /\(#(\d+)\)/,
-  words: /\(issue (\d+)\)/,
-});
+/** One part of a parenthesized list that cites, per form: exactly `#N` or `issue N`. */
+const CITE_PART = Object.freeze({ hash: /^#(\d+)$/, words: /^issue (\d+)$/ });
+
+/** The one cite reader (#234): the issue numbers `text` cites in `form`, each once, in order. A
+ * citation is a parenthesized list split at commas (`, ` or `,`): `(#N)`, `(#N, slice K)`,
+ * `(#A, #B)`; in the `words` form `(issue N)`, `(issue N, slice K)`, `(issue A, issue B)`. A part
+ * counts only when it is exactly `#N` (or `issue N`): `(PR #9)`, `( #7)` and `(see #5)` cite
+ * nothing, and the other parts of a list (`slice K`) are skipped. `#23` never reads as `#234`.
+ * Every reader of a cite and every writer that checks one calls this; there is no second pattern.
+ * @param {string} text @param {IssueRefForm} form @returns {string[]} */
+export function issueRefsIn(text, form) {
+  /** @type {string[]} */ const out = [];
+  for (const group of text.matchAll(/\(([^()\n]*)\)/g))
+    for (const part of (group[1] ?? "").split(/, ?/)) {
+      const n = CITE_PART[form].exec(part)?.[1];
+      if (n && !out.includes(n)) out.push(n);
+    }
+  return out;
+}
+
+/** Whether `text` cites issue `num` in `form` (issueRefsIn).
+ * @param {string} text @param {string | number} num @param {IssueRefForm} form @returns {boolean} */
+export const citesIssue = (text, num, form) =>
+  issueRefsIn(text, form).includes(String(Number(num)));
 
 /** The reference for issue `n` in `form`: `(#56)` or `(issue 56)`.
  * @param {number} n @param {IssueRefForm} form @returns {string} */

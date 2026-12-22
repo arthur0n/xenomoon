@@ -3,7 +3,7 @@
 // commit. The git side lives in issuekit-commit.js. The split is a guideline, not a check: nothing
 // here compares the content of the commits. The issue is named in the project's form (#140):
 // `(#N)`, or `(issue N)` when its issues live in another repo (github-context.js `renderIssueRef`).
-import { renderIssueRef } from "../../lib/github-context.js";
+import { citesIssue, renderIssueRef } from "../../lib/github-context.js";
 
 /** @typedef {import("../../lib/github-context.js").IssueRefForm} IssueRefForm */
 
@@ -99,7 +99,8 @@ export function commitPlan(files, message, num, form = "hash") {
   /** @param {Kind} k */
   const messageOf = (k) => {
     if (kinds.length === 1 || k === "code") return message;
-    return `${k === "tests" ? "test" : docsType}: ${summary} ${renderIssueRef(Number(num), form)}`;
+    const own = `${k === "tests" ? "test" : docsType}: ${summary}`;
+    return citesIssue(own, num, form) ? own : `${own} ${renderIssueRef(Number(num), form)}`;
   };
   return kinds.map((kind) => ({ kind, paths: by[kind], message: messageOf(kind) }));
 }

@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { slugify } from "./issuekit-lib.js";
 import { commitRuleWhy } from "./commit-rule.js";
+import { citesIssue } from "../../lib/github-context.js";
 // The remote-write gate's runner (#140): a push or PR create is refused under the INVOKING
 // project's `github.noAgentPush` (the process cwd), never the framework checkout's settings.
 import { run, ownerPushRefusal } from "./issuekit-remote.js";
@@ -379,7 +380,7 @@ export function publishPlan(dir, { title, body }, deps = {}) {
  * @returns {{ title: string, body: string }} */
 function citeIssue(title, body, issue) {
   if (issue === undefined) return { title, body };
-  const t = title.includes(`(#${issue})`) ? title : `${title} (#${issue})`;
+  const t = citesIssue(title, issue, "hash") ? title : `${title} (#${issue})`;
   return { title: t, body: `${body}\n\nRefs #${issue}` };
 }
 

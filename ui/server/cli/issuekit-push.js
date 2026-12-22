@@ -20,7 +20,7 @@
 // this judges whether that judgement still stands today, and it must read the lanes the same way.
 import { readBranchModel, deployReaching } from "../../lib/branch-doctrine.js";
 import { verbRepos, maybeSwitchUser, mark, str, codeFolder } from "./issuekit-lib.js";
-import { ISSUE_REF_PATTERN } from "../../lib/github-context.js";
+import { issueRefsIn } from "../../lib/github-context.js";
 import { run, gh, git, ownerPushRefusal } from "./issuekit-remote.js";
 import { prGateFacts, conflictBlocker, mayLinkUpstream, CONFLICT_STOP_TAIL } from "./issuekit-plumb.js"; // prettier-ignore
 import { findWorkspace, repoFor } from "../../lib/workspace.js";
@@ -90,17 +90,14 @@ const nodesOf = (raw) => {
 
 /** @typedef {import("./issuekit-lib.js").VerbRepos} VerbRepos */
 
-/** Issue numbers cited by the commits being published — each `(#N)` (or `(issue N)` in the
- * `words` form), once, in order.
+/** Issue numbers cited by the commits being published — each one the cite reader (issueRefsIn,
+ * github-context.js) finds in a subject (`(#N)`, `(#N, slice K)`, `(#A, #B)`, or the `words`
+ * form), once, in order.
  * @param {{ subject: string }[]} commits @param {VerbRepos["form"]} [form] */
 export function citedIssues(commits, form = "hash") {
   /** @type {string[]} */ const out = [];
-  const re = new RegExp(ISSUE_REF_PATTERN[form].source, "g");
   for (const c of commits)
-    for (const m of c.subject.matchAll(re)) {
-      const n = m[1] ?? "";
-      if (n && !out.includes(n)) out.push(n);
-    }
+    for (const n of issueRefsIn(c.subject, form)) if (!out.includes(n)) out.push(n);
   return out;
 }
 

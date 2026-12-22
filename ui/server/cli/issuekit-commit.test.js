@@ -382,6 +382,27 @@ test("commit rule (#161): a 3-line body is refused before the gate is asked; 2 l
   done(dir);
 });
 
+test("commit (#234): a subject citing (#5, slice 1) commits as it is, the test: commit too; no second (#5)", () => {
+  const { dir } = tempRepo({}, (d) => {
+    writeFileSync(path.join(d, "a.js"), "a\n");
+    writeFileSync(path.join(d, "a.test.js"), "t\n");
+  });
+  const r = commitIn(dir, "fix: x (#5, slice 1)");
+  assert.equal(r.error, null);
+  assert.deepEqual(lastCommits(dir, 2).map((c) => c.subject), ["fix: x (#5, slice 1)", "test: x (#5, slice 1)"]); // prettier-ignore
+  assert.equal(g(["rev-list", "--count", "HEAD"], dir), "3");
+  done(dir);
+});
+
+test("commit message (#234): (#N, slice K) is kept in both forms; (#147, #76) for 147 is refused naming (#76)", () => {
+  assert.equal(withSubjectIssue("fix: x (#5, slice 1)\n\nbody", "5"), "fix: x (#5, slice 1)\n\nbody"); // prettier-ignore
+  assert.equal(withSubjectIssue("fix: x (issue 5, slice 1)", "5", "words"), "fix: x (issue 5, slice 1)"); // prettier-ignore
+  assert.equal(withSubjectIssue("fix: x (#234)", "23"), "fix: x (#234) (#23)");
+  assert.equal(commitMessage("fix: x (#147, slice 2)", "147"), "fix: x (#147, slice 2)");
+  assert.throws(() => commitMessage("fix: x (#147, #76)", "147"), /subject cites \(#76\) but you asked to commit #147/); // prettier-ignore
+  assert.throws(() => commitMessage("fix: x (issue 147, issue 76)", "147", "words"), /subject cites \(issue 76\)/); // prettier-ignore
+});
+
 test("commit split: only code staged → one commit with the subject verbatim", () => {
   const { dir } = tempRepo({}, (d) => {
     writeFileSync(path.join(d, "a.js"), "a\n");

@@ -3,7 +3,7 @@
 // the sweep without blocking), and the sweep that moves each landed flow task to Proof. git is injected.
 import { execFile, spawnSync } from "node:child_process";
 import { readBuildOutside } from "../../../lib/project-settings.js";
-import { issueRefForm, renderIssueRef, resolveGithubContext } from "../../../lib/github-context.js";
+import { issueRefForm, resolveGithubContext } from "../../../lib/github-context.js";
 import { githubSlug, loadWorkspace } from "../../../lib/workspace.js";
 import { isOpenFlow } from "../../../lib/flow-key.js";
 import { findConfig } from "../../cli/issuekit-lib.js";
@@ -142,7 +142,9 @@ export const defaultFormOf = (git) => (repo) => runSync(formSteps(repo), git);
  * @param {string} issue @param {RefForm} form @param {string | undefined} landAfter
  * @returns {GitSteps<Array<OutsideLanding & { time: string }> | null>} */
 function* landingsOn(repo, ref, issue, form, landAfter) {
-  const grep = `--grep=${renderIssueRef(Number(issue), form)}`;
+  // git searches the bare `#N` (or `issue N`) of the project's form, so `(#N, slice K)` and
+  // `(#A, #N)` are found; the cite reader (citedIssues → issueRefsIn) then decides (#234).
+  const grep = `--grep=${form === "words" ? "issue " : "#"}${Number(issue)}`;
   const log = yield { repo, args: ["log", "-F", grep, "--format=%H%x09%cI%x09%s", ref.full, "--"] }; // prettier-ignore
   if (log.status !== 0) return null;
   return log.out

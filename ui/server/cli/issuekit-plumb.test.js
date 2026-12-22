@@ -206,6 +206,13 @@ test("prCitedIssues: (#N) in the title", () => {
   assert.deepEqual(prCitedIssues("fix: thing (#12)", ""), ["12"]);
 });
 
+test("prCitedIssues, the pull request title (#234): (#N, slice K) and (#A, #B) in both forms; PR #9 is not", () => {
+  assert.deepEqual(prCitedIssues("fix: x (#234, slice 1)", ""), ["234"]);
+  assert.deepEqual(prCitedIssues("fix: x (#147, #76) (PR #9)", ""), ["147", "76"]);
+  assert.deepEqual(prCitedIssues("fix: x (issue 234, slice 1)", "", "words"), ["234"]);
+  assert.deepEqual(prCitedIssues("fix: x (issue 147, issue 76)", "Refs (issue 5, slice 2)", "words"), ["147", "76", "5"]); // prettier-ignore
+});
+
 test("prCitedIssues: a Refs list reads every number, in any case, each issue once", () => {
   assert.deepEqual(prCitedIssues("", "Refs #3, #4 and #9"), ["3", "4", "9"]);
   assert.deepEqual(prCitedIssues("", "REFS #5\n\nrefs #6"), ["5", "6"]);

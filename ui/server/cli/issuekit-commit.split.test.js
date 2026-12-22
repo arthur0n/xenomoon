@@ -59,3 +59,10 @@ test("commit split #140: the split subjects name the issue in the project's form
   assert.equal(commitPlan(["a.js", "c.json"], msg, "5", "words")[1]?.message, "chore: x (issue 5)");
   assert.equal(summaryOf("fix(ui): x (issue 5)", "5", "words"), "x");
 });
+
+test("commit split plan (#234): a summary that already cites N gets no second reference, in both forms", () => {
+  const subjects = (/** @type {string} */ msg, /** @type {"hash" | "words"} */ form) =>
+    commitPlan(["b.md", "a.test.js", "a.js"], msg, "5", form).map((s) => s.message);
+  assert.deepEqual(subjects("fix: x (#5, slice 1)", "hash"), ["fix: x (#5, slice 1)", "test: x (#5, slice 1)", "docs: x (#5, slice 1)"]); // prettier-ignore
+  assert.deepEqual(subjects("fix: x (issue 5, slice 1)", "words"), ["fix: x (issue 5, slice 1)", "test: x (issue 5, slice 1)", "docs: x (issue 5, slice 1)"]); // prettier-ignore
+});

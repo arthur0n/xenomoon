@@ -54,6 +54,15 @@ A commit subject, a pull-request title and the pull-request body name the issue 
 - `(#56)` in every project without `issuesRepo`, or when it is the code repo. Example: `fix: retry on timeout (#56)`.
 - `(issue 56)` when `issuesRepo` is another repo, such as `acme-co/acme-issues`. Example: `fix: retry on timeout (issue 56)`. A pull request ends its title with it and its body starts `Refs (issue 56)`.
 
+The forms that count as citing an issue, read by one reader (`issueRefsIn`, `ui/lib/github-context.js`) in every check — push, pull-request title, landing on main, Publish, the outside landing and its git log search:
+
+- `(#56)`, `(#56, slice 2)`: the list in the parentheses is split at commas, and each part that is exactly `#56` cites; other parts are skipped.
+- `(#147, #76)` cites both 147 and 76. `issuekit commit 147` refuses it: the subject cites another issue.
+- The same in the second form: `(issue 56)`, `(issue 56, slice 2)`, `(issue 147, issue 76)`.
+- Not a citation: `(PR #9)`, `(see #56)`, `( #56)`, a `#56` outside parentheses. `#23` never reads as `#234`.
+
+`issuekit commit` adds `(#56)` (or `(issue 56)`) to the subject only when the subject does not already cite 56, so `fix: x (#56, slice 1)` is committed as it is.
+
 GitHub does not link `(issue 56)`, on purpose: `#56` would link to issue 56 of the code repo, a different issue. In the second form `issuekit commit` refuses a `(#N)` subject, and the commit hook does not read it as the issue; both say why. `issuekit new`, `show`, `attempt` and `resolve` act in the issues repo; branch, pull-request and CI verbs act in the code repo.
 
 ## Change the user or turn it off

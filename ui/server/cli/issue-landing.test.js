@@ -104,6 +104,14 @@ test("issueLanding citation style: `words` honours (issue N) and ignores (#N); `
   assert.equal(land("main", { prs: words }), null);
 });
 
+test("issueLanding, landing on main (#234): (#N, slice K) and (#A, #N) land N in both forms; #23 does not land #234", () => {
+  for (const [form, subject] of [["hash", "flow: fix (#7, slice 1)"], ["hash", "flow: fix (#147, #7)"], ["words", "flow: fix (issue 7, slice 1)"], ["words", "flow: fix (issue 147, issue 7)"]]) // prettier-ignore
+    assert.equal(land("push", { commits: [{ sha: MAIN_MERGE, commit: { message: subject } }] }, { form }), MAIN_MERGE, subject); // prettier-ignore
+  assert.equal(land("main", { prs: [pr({ title: "Fix (#7, slice 2)" })] }), MAIN_MERGE);
+  const near = [{ sha: MAIN_MERGE, commit: { message: "flow: fix (#234)" } }];
+  assert.equal(land("push", { commits: near }, { issue: "23" }), null);
+});
+
 test("issueLanding: a gh failure is thrown under every way, never read as 'no landing'", () => {
   for (const w of /** @type {const} */ (["push", "main", "dev"]))
     assert.throws(() => land(w, { fail: true }), /HTTP 502/, w);

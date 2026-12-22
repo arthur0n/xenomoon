@@ -143,6 +143,23 @@ test("the words form: (issue 7) lands in a project whose issues live in another 
   writeFileSync(path.join(root, ".xenomoon", "settings.json"), "{}");
 });
 
+test("outside landing (#234): the git log filter and the reader find (#N, slice K) and (#A, #N) in both forms; #23 is not #234", () => {
+  /** @type {Array<["hash" | "words", string]>} */
+  const cases = [["hash", "feat: x (#7, slice 1)"], ["hash", "feat: x (#147, #7)"], ["words", "feat: x (issue 7, slice 1)"], ["words", "feat: x (issue 147, issue 7)"]]; // prettier-ignore
+  for (const [form, subject] of cases) {
+    const c = checkOver({ [root]: { local: [[A, LATER, subject]] } }, form)("7", state());
+    assert.deepEqual(c, { ready: true, outside: { repo: root, ref: "main", sha: A } }, subject);
+  }
+  const { git, calls } = fakeGit({ [root]: { local: [[A, LATER, "feat: x (#234)"], [B, LATER, "feat: y (PR #23)"]] } }); // prettier-ignore
+  const c = makeLandingCheck({ projectDir: root, git, formOf: () => "hash", repos: () => [root] })("23", state({ issue: "23" })); // prettier-ignore
+  assert.equal(c.ready, false);
+  assert.ok(calls.includes(`${path.basename(root)} log refs/heads/main`));
+  const words = fakeGit({}).git;
+  /** @type {string[][]} */ const seen = [];
+  makeLandingCheck({ projectDir: root, git: (d, a) => (seen.push(a), words(d, a)), formOf: () => "words", repos: () => [root] })("7", state()); // prettier-ignore
+  assert.ok(seen.some((a) => a.includes("--grep=issue 7")));
+});
+
 const APP = path.join(root, "alpha-app");
 const SITE = path.join(root, "alpha-site");
 const M = "m".repeat(40);

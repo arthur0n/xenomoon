@@ -12,7 +12,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { run, gh, git, folderRepo, maybeSwitchUser, str, findConfig, projectGithub, verbRepos, codeFolder } from "./issuekit-lib.js"; // prettier-ignore
-import { ISSUE_REF_PATTERN, renderIssueRef } from "../../lib/github-context.js";
+import { citesIssue, issueRefsIn, renderIssueRef } from "../../lib/github-context.js";
 import { foreignIssueRefWhy } from "../../lib/shell-read.cmd.js";
 import { checkCommitIdentity } from "../../lib/git-identity.js";
 import { readGitFacts } from "../../lib/git-identity.facts.js";
@@ -48,7 +48,7 @@ export function withSubjectIssue(message, num, form = "hash") {
   const ref = renderIssueRef(Number(num), form);
   const nl = message.indexOf("\n");
   const subject = nl === -1 ? message : message.slice(0, nl);
-  if (subject.includes(ref)) return message;
+  if (citesIssue(subject, num, form)) return message;
   const rest = nl === -1 ? "" : message.slice(nl);
   // A CR of a CRLF line end and trailing spaces stay out of the way of the reference.
   return `${subject.replace(/\s+$/, "")} ${ref}${rest}`;
@@ -87,8 +87,7 @@ export function commitMessage(message, num, form = "hash", issuesRepo = "") {
     const why = foreignIssueRefWhy(withSubjectIssue(trimmed, num, form), issuesRepo);
     if (why) throw new Error(`the commit message cannot be committed: ${why}`);
   }
-  const all = new RegExp(ISSUE_REF_PATTERN[form].source, "g");
-  const wrong = [...subject.matchAll(all)].map((m) => m[1] ?? "").filter((c) => c !== num);
+  const wrong = issueRefsIn(subject, form).filter((c) => c !== String(Number(num)));
   if (wrong.length)
     throw new Error(
       `the subject cites ${wrong.map((c) => renderIssueRef(Number(c), form)).join(", ")} but you asked to commit ${issueName(num, form)}. ` +
@@ -284,16 +283,17 @@ function stageFrom(paths, tree, top) {
 
 /**
  * Commit the index of `cwd` with `message`; returns the short sha. Throws when git fails or no new
- * commit with `ref` (the issue in the project's form) in its subject landed (a pre-commit hook can
- * fail after the gate said yes).
- * @param {string} message @param {string} ref @param {string} cwd @returns {string}
+ * commit whose subject cites `num` in `form` (issueRefsIn, the readers' own) landed (a pre-commit
+ * hook can fail after the gate said yes).
+ * @param {string} message @param {string} num @param {IssueRefForm} form @param {string} cwd
+ * @returns {string}
  */
-function commitOnce(message, ref, cwd) {
+function commitOnce(message, num, form, cwd) {
   const before = git(["rev-parse", "HEAD"], cwd);
   const r = run("git", commitArgs(message), { allowFail: true, cwd });
   if (r.status !== 0) throw new Error(`git commit failed:\n${r.err || r.out}`);
   const subject = git(["log", "-1", "--pretty=%s"], cwd);
-  if (git(["rev-parse", "HEAD"], cwd) === before || !subject.includes(ref))
+  if (git(["rev-parse", "HEAD"], cwd) === before || !citesIssue(subject, num, form))
     throw new Error(`commit did not land as expected (HEAD is "${subject}")`);
   return git(["rev-parse", "--short", "HEAD"], cwd);
 }
@@ -320,7 +320,7 @@ function commitSteps(steps, num, form, cwd, checkIdentity) {
           i ? tree : "",
           top,
         );
-      const sha = commitOnce(step.message, renderIssueRef(Number(num), form), cwd);
+      const sha = commitOnce(step.message, num, form, cwd);
       done.push(`${step.kind} ${sha}`);
       console.log(`committed ${sha} — ${step.message.split("\n")[0] ?? ""}`);
     } catch (e) {

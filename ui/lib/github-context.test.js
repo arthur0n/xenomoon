@@ -4,7 +4,8 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
-  ISSUE_REF_PATTERN,
+  citesIssue,
+  issueRefsIn,
   issueRefForm,
   issuesRepoDiffers,
   renderIssueRef,
@@ -329,30 +330,38 @@ test("issueRefForm: words only when issuesRepo is set and not the code repo (or 
   );
 });
 
-test("renderIssueRef writes what ISSUE_REF_PATTERN reads, per form", () => {
+test("renderIssueRef writes what issueRefsIn reads, per form", () => {
   assert.deepEqual(
     [renderIssueRef(56, "hash"), renderIssueRef(56, "words")],
     ["(#56)", "(issue 56)"],
   );
-  for (const form of /** @type {const} */ (["hash", "words"])) {
-    assert.equal(ISSUE_REF_PATTERN[form].exec(`x ${renderIssueRef(7, form)}`)?.[1], "7");
-  }
-  assert.equal(ISSUE_REF_PATTERN.words.test("(#7)"), false);
-  assert.equal(ISSUE_REF_PATTERN.hash.test("(issue 7)"), false);
-  // As exact as `(#N)`: no other case, no missing or extra space.
-  for (const s of ["(Issue 7)", "(issue7)", "(issue  7)"])
-    assert.equal(ISSUE_REF_PATTERN.words.test(s), false, s);
+  for (const form of /** @type {const} */ (["hash", "words"]))
+    for (const n of [1, 56, 140, 12345])
+      assert.deepEqual(issueRefsIn(`x ${renderIssueRef(n, form)}`, form), [String(n)], `${form} ${n}`); // prettier-ignore
+  assert.deepEqual(issueRefsIn("(#7)", "words"), []);
+  assert.deepEqual(issueRefsIn("(issue 7)", "hash"), []);
 });
 
-test("ISSUE_REF_PATTERN matches exactly what renderIssueRef writes, and no other spacing or case", () => {
-  for (const form of /** @type {const} */ (["hash", "words"])) {
-    for (const n of [1, 56, 140, 12345]) {
-      const m = ISSUE_REF_PATTERN[form].exec(renderIssueRef(n, form));
-      assert.deepEqual([m?.[0], m?.[1]], [renderIssueRef(n, form), String(n)], `${form} ${n}`);
-    }
-  }
+test("issueRefsIn: no other spacing or case counts", () => {
   for (const s of ["(# 7)", "( #7)", "(#7 )", "(#a)", "#7", "(issue 7)"])
-    assert.equal(ISSUE_REF_PATTERN.hash.test(s), false, s);
-  for (const s of ["(issue 7 )", "( issue 7)", "(issue\t7)", "(ISSUE 7)", "(issue #7)", "issue 7"])
-    assert.equal(ISSUE_REF_PATTERN.words.test(s), false, s);
+    assert.deepEqual(issueRefsIn(s, "hash"), [], s);
+  const words = ["(issue 7 )", "( issue 7)", "(issue\t7)", "(ISSUE 7)", "(Issue 7)", "(issue7)", "(issue  7)", "(issue #7)", "issue 7"]; // prettier-ignore
+  for (const s of words) assert.deepEqual(issueRefsIn(s, "words"), [], s);
+});
+
+test("issueRefsIn (#234): (#N, slice K) cites N and a list cites every number, in both forms", () => {
+  assert.deepEqual(issueRefsIn("fix: x (#234, slice 1)", "hash"), ["234"]);
+  assert.deepEqual(issueRefsIn("fix: x (#147, #76)", "hash"), ["147", "76"]);
+  assert.deepEqual(issueRefsIn("fix: x (#147,#76) (#76)", "hash"), ["147", "76"]);
+  assert.deepEqual(issueRefsIn("fix: x (issue 234, slice 1)", "words"), ["234"]);
+  assert.deepEqual(issueRefsIn("fix: x (issue 147, issue 76)", "words"), ["147", "76"]);
+});
+
+test("issueRefsIn: a part counts only when exactly #N — PR #9 in a list is not a citation; #23 is not #234", () => {
+  assert.deepEqual(issueRefsIn("x (#5, PR #9)", "hash"), ["5"]);
+  assert.deepEqual(issueRefsIn("x (PR #9) (see #5)", "hash"), []);
+  assert.deepEqual(issueRefsIn("x (issue 5, PR issue 9)", "words"), ["5"]);
+  assert.equal(citesIssue("fix: x (#234, slice 1)", "23", "hash"), false);
+  assert.equal(citesIssue("fix: x (issue 234)", 23, "words"), false);
+  assert.equal(citesIssue("fix: x (#234, slice 1)", "234", "hash"), true);
 });

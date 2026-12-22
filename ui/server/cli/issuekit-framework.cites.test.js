@@ -83,6 +83,13 @@ test("submit: the PR it opens cites the issue of its branch, read back by pr mer
   assert.equal(args[args.indexOf("--label") + 1], "spine");
 });
 
+test("submit (#234): a title already citing the issue as (#12, slice 1) gets no second (#12)", () => {
+  const f = fakes("fix/12-alpha-bug");
+  frameworkFixSubmit("/fw", { files: [], title: "Fix it (#12, slice 1)", body: "Why." }, f.deps);
+  const args = f.creates()[0]?.args ?? [];
+  assert.equal(args[args.indexOf("--title") + 1], "Fix it (#12, slice 1)");
+});
+
 test("submit: a first publish of a branch with no issue number is refused before the push; an open PR is only updated", () => {
   const f = fakes("fix/alpha-bug");
   const r = frameworkFixSubmit("/fw", { files: [], title: "t", body: "b" }, f.deps);

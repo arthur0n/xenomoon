@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { gatherPublishFacts, publishVerdict } from "./publish-check.js";
+import { cites } from "./publish-check.repos.js";
 
 /** @typedef {import("./publish-check.js").PublishDeps} PublishDeps */
 const ROOT = "/ws";
@@ -96,6 +97,18 @@ test("a checked-out branch holding a commit citing the issue takes part: no PR t
   const { f, v } = check(deps({ "o/alpha-app": [pr(7, "MERGED", "fix/159-a")] }, local));
   assert.equal(f.repos?.[1]?.takesPart, true);
   assert.deepEqual(v, { ready: false, missing: "alpha-site · no pull request cites #159" });
+});
+
+test("the Publish check (#234): pull requests titled (#N, slice K) and (#A, #N) cite N; a branch commit in either form takes part", () => {
+  const titled = (/** @type {number} */ n, /** @type {string} */ title) => ({ ...pr(n, "MERGED", `fix/159-${n}`), title }); // prettier-ignore
+  const { v } = check(deps({ "o/alpha-app": [titled(7, "fix (#159, slice 1)")], "o/alpha-site": [titled(8, "fix (#160, #159)")] })); // prettier-ignore
+  assert.deepEqual(v, { ready: true, landing: "merged" });
+  const f = /** @type {import("./publish-check.js").PublishFacts} */ ({ issue: "159", form: "words" }); // prettier-ignore
+  const git = (/** @type {string} */ s) => () => s;
+  assert.equal(cites(git("Tweak (issue 159, slice 1)"), "main", "wip", f), true);
+  assert.equal(cites(git("Tweak (issue 160, issue 159)"), "main", "wip", f), true);
+  assert.equal(cites(git("Tweak (issue 1590)"), "main", "wip", f), false);
+  assert.equal(cites(git("Tweak (#160, #159)"), "main", "wip", { ...f, form: "hash" }), true);
 });
 
 test("no child takes part: not ready, the repos looked at named", () => {

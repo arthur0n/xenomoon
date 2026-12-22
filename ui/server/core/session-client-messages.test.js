@@ -16,7 +16,7 @@ const { installFeatures } = await import("../start/install-features.js");
 installFeatures();
 const { handleClientMessage } = await import("./session-client-messages.js");
 const { needsSetup } = await import("./first-boot.js");
-const { createChatWindow } = await import("./chat-window.js");
+const { ANSWERED_CARD_NOTE, createTimeline } = await import("../../lib/chat-timeline.js");
 const { trackSession, untrackSession } = await import("./registry.js");
 
 /** @typedef {import("./session-client-messages.js").PendingHolder} PendingHolder */
@@ -34,7 +34,6 @@ function makeDeps() {
       [7, { type: "permission", resolve, msg: { type: "permission", id: 7, boot: BOOT_B } }],
     ]),
     activitySeq: 0,
-    chat: createChatWindow(),
   };
   const deps = {
     log: mock.fn(),
@@ -88,10 +87,40 @@ for (const [what, boot] of [
 /** @param {unknown} m */
 const raw = (m) => Buffer.from(JSON.stringify(m));
 
-test("a user_input adds its trimmed text to the chat window as a user item", () => {
-  const { deps, holder } = makeDeps();
-  handleClientMessage(raw({ type: "user_input", text: " hi " }), deps);
-  assert.deepEqual(holder.chat.items(), [{ role: "user", text: "hi" }]);
+/** The chat entries the sent messages carry once deliver stamps them (connection.js createLogger),
+ * and the owner's and main's entries with text the timeline keeps for a history (an entry with no
+ * text draws nothing on a reloaded page: chat-view.js entryRows).
+ * @param {{ send: { mock: { calls: { arguments: unknown[] }[] } } }} deps */
+function stamped(deps) {
+  const timeline = createTimeline({ now: () => 5 });
+  const entries = deps.send.mock.calls.flatMap(
+    (c) => timeline.stamp(/** @type {OutMsg} */ (c.arguments[0])).entries ?? [],
+  );
+  const items = timeline.entries().filter((e) => (e.kind === "user" || e.kind === "agent") && e.text); // prettier-ignore
+  return { entries, items };
+}
+/** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
+
+test("a user_input with a cid: its ack carries the trimmed text, from which deliver makes the owner's entry (#176)", () => {
+  const { deps } = makeDeps();
+  handleClientMessage(raw({ type: "user_input", text: " hi ", cid: "c1" }), deps);
+  const { entries, items } = stamped(deps);
+  assert.deepEqual(entries, [{ at: 5, seq: 1, kind: "user", cid: "c1", text: "hi" }]);
+  assert.deepEqual(items, entries);
+});
+
+test("a client cid in the server's own namespace (srv-…) is invalid: the turn gets a fresh server id and rewrites no earlier entry (#176)", () => {
+  const { deps } = makeDeps();
+  handleClientMessage(raw({ type: "user_input", text: "first" }), deps);
+  const first = /** @type {{ cid: string }[]} */ (acksSent(deps))[0]?.cid ?? "";
+  assert.match(first, /^srv-/);
+  handleClientMessage(raw({ type: "user_input", text: "second", cid: first }), deps);
+  const { items } = stamped(deps);
+  assert.deepEqual(
+    items.map((e) => e.text),
+    ["first", "second"],
+  );
+  assert.notEqual(items[1]?.cid, first);
 });
 
 test("a user_input resets the session's text wait: no line, the send-back armed again (#153)", () => {
@@ -101,18 +130,47 @@ test("a user_input resets the session's text wait: no line, the send-back armed 
   assert.deepEqual(holder.textWait, { sent: false, line: "" });
 });
 
-test("a user_input with empty or whitespace text adds no chat item", () => {
-  const { deps, holder } = makeDeps();
-  handleClientMessage(raw({ type: "user_input", text: "" }), deps);
-  handleClientMessage(raw({ type: "user_input", text: "  \n " }), deps);
-  assert.deepEqual(holder.chat.items(), []);
+test("an applied reply's note goes back on its reply_result with the card's boot, so deliver keeps it on the card's entry (#176)", () => {
+  const { deps } = makeDeps();
+  handleClientMessage(Buffer.from(JSON.stringify({ type: "reply", id: 7, boot: BOOT_B, payload: { allow: true }, note: "Allowed" })), deps); // prettier-ignore
+  handleClientMessage(Buffer.from(JSON.stringify({ type: "reply", id: 99, boot: BOOT_B, payload: {}, note: "x" })), deps); // prettier-ignore
+  assert.deepEqual(
+    deps.send.mock.calls.map((c) => /** @type {unknown} */ (c.arguments[0])),
+    [
+      { type: "reply_result", id: 7, applied: true, boot: BOOT_B, note: "Allowed" },
+      { type: "reply_result", id: 99, applied: false, reason: "the server restarted: this card is from an earlier run" }, // prettier-ignore
+    ],
+  );
 });
 
-test("a reply and a compact add no chat item", () => {
-  const { deps, holder } = makeDeps();
+test("a card answered without a note: its reply_result carries the boot, so deliver settles the card's entry with ANSWERED_CARD_NOTE in its place (#176)", () => {
+  const { deps } = makeDeps();
+  const timeline = createTimeline({ now: () => 5 });
+  const [opened] = timeline.stamp({ type: "permission", id: 7, boot: BOOT_B, tool: "Bash", input: {} }).entries ?? []; // prettier-ignore
+  handleClientMessage(reply(7, { allow: true }), deps);
+  const [settled] = deps.send.mock.calls.flatMap((c) => {
+    const out = /** @type {unknown} */ (c.arguments[0]);
+    return timeline.stamp(/** @type {OutMsg} */ (out)).entries ?? [];
+  });
+  assert.ok(opened);
+  assert.deepEqual(settled, { ...opened, note: ANSWERED_CARD_NOTE });
+  assert.deepEqual(timeline.entries(), [settled]);
+});
+
+test("a user_input with empty or whitespace text adds no history item", () => {
+  const { deps } = makeDeps();
+  handleClientMessage(raw({ type: "user_input", text: "", cid: "c1" }), deps);
+  handleClientMessage(raw({ type: "user_input", text: "  \n ", cid: "c2" }), deps);
+  assert.deepEqual(stamped(deps).items, []);
+});
+
+test("a reply and a compact add no history item (the compact's status is a banner)", () => {
+  const { deps } = makeDeps();
   handleClientMessage(reply(7, { allow: true }), deps);
   handleClientMessage(raw({ type: "compact" }), deps);
-  assert.deepEqual(holder.chat.items(), []);
+  const { entries, items } = stamped(deps);
+  assert.deepEqual(items, []);
+  assert.deepEqual(entries.map((e) => e.kind), ["banner"]); // prettier-ignore
 });
 
 // #127: a policy is echoed through the session's send (ls.send, session.js bindSocket), so a page
@@ -164,8 +222,8 @@ const acksSent = (deps) =>
     .map((c) => c.arguments[0])
     .filter((m) => /** @type {{ type?: string }} */ (m)?.type === "user_ack");
 
-test("a user_input with a valid cid records it in the window item and sends one user_ack after queueing the turn", () => {
-  const { deps, holder } = makeDeps();
+test("a user_input with a valid cid sends one user_ack with its text after queueing the turn", () => {
+  const { deps } = makeDeps();
   const order = /** @type {string[]} */ ([]);
   deps.inbox.push.mock.mockImplementation(() => {
     order.push("push");
@@ -174,37 +232,43 @@ test("a user_input with a valid cid records it in the window item and sends one 
     if (m.type === "user_ack") order.push("ack");
   });
   handleClientMessage(raw({ type: "user_input", text: " hi ", cid: CID }), deps);
-  assert.deepEqual(holder.chat.items(), [{ role: "user", text: "hi", cid: CID }]);
   assert.equal(deps.inbox.push.mock.callCount(), 1);
-  assert.deepEqual(acksSent(deps), [{ type: "user_ack", cid: CID }]);
+  assert.deepEqual(acksSent(deps), [{ type: "user_ack", cid: CID, text: "hi" }]);
   assert.deepEqual(order, ["push", "ack"]);
 });
 
-test("a user_input without a cid is accepted, its item has no cid and no ack goes out", () => {
-  const { deps, holder } = makeDeps();
-  handleClientMessage(raw({ type: "user_input", text: "hi" }), deps);
+test("a user_input without a cid gets a server id: one ack and one owner entry, as an acked turn", () => {
+  const { deps } = makeDeps();
+  handleClientMessage(raw({ type: "user_input", text: " hi " }), deps);
   assert.equal(deps.inbox.push.mock.callCount(), 1);
-  assert.deepEqual(holder.chat.items(), [{ role: "user", text: "hi" }]);
-  assert.deepEqual(acksSent(deps), []);
+  const acks = /** @type {{ cid: string, text: string }[]} */ (acksSent(deps));
+  assert.equal(acks.length, 1);
+  const cid = acks[0]?.cid ?? "";
+  assert.match(cid, /^srv-[\w-]+$/);
+  assert.ok(cid.length <= 64, "the server id fits the cid length");
+  assert.equal(validCid(cid), undefined, "a client may never send the server's own id");
+  assert.deepEqual(stamped(deps).entries, [{ at: 5, seq: 1, kind: "user", cid, text: "hi" }]);
 });
 
-test("a user_input with an invalid cid is accepted, its item has no cid and no ack goes out", () => {
+test("a user_input with an invalid cid is accepted with a server id of its own, never the bad one", () => {
   for (const bad of /** @type {unknown[]} */ (["x".repeat(65), "a b", "a/b", "é", 42, ""])) {
-    const { deps, holder } = makeDeps();
+    const { deps } = makeDeps();
     handleClientMessage(raw({ type: "user_input", text: "hi", cid: bad }), deps);
     assert.equal(deps.inbox.push.mock.callCount(), 1, String(bad));
-    assert.deepEqual(holder.chat.items(), [{ role: "user", text: "hi" }], String(bad));
-    assert.deepEqual(acksSent(deps), [], String(bad));
+    const acks = /** @type {{ cid: string }[]} */ (acksSent(deps));
+    assert.equal(acks.length, 1, String(bad));
+    assert.match(acks[0]?.cid ?? "", /^srv-/, String(bad));
+    assert.equal(stamped(deps).entries.length, 1, String(bad));
   }
 });
 
-test("an image-only user_input with a valid cid is acked and adds no window item", () => {
-  const { deps, holder } = makeDeps();
+test("an image-only user_input with a valid cid is acked with empty text and adds no history item", () => {
+  const { deps } = makeDeps();
   const images = [{ media_type: "image/png", data: "AAAA" }];
   handleClientMessage(raw({ type: "user_input", text: "", images, cid: CID }), deps);
   assert.equal(deps.inbox.push.mock.callCount(), 1);
-  assert.deepEqual(holder.chat.items(), []);
-  assert.deepEqual(acksSent(deps), [{ type: "user_ack", cid: CID }]);
+  assert.deepEqual(acksSent(deps), [{ type: "user_ack", cid: CID, text: "" }]);
+  assert.deepEqual(stamped(deps).items, []);
 });
 
 test("validCid accepts 1-64 characters of [A-Za-z0-9_-] and nothing else", () => {

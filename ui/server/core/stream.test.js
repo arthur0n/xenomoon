@@ -6,7 +6,7 @@ process.env.XENOMOON_DOMAIN ??= "webapp";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 const { runWithRetry, lastTextLine, activityLine } = await import("./stream.js");
-const { createChatWindow } = await import("./chat-window.js");
+const { createTimeline } = await import("../../lib/chat-timeline.js");
 
 /** @typedef {import("./stream.js").SDKMessage} SDKMessage */
 /** @typedef {import("./stream.js").TrackDeps} TrackDeps */
@@ -33,7 +33,6 @@ async function run(messages, { activity, onTrack } = {}) {
     lastLine: "",
     runningAgents: 0,
     activitySeq: 0,
-    chat: createChatWindow(),
   };
   const busy = { value: false };
   /** @type {boolean[]} */
@@ -50,6 +49,8 @@ async function run(messages, { activity, onTrack } = {}) {
   const seqs = [];
   /** @type {SDKMessage[]} */
   const sent = [];
+  /** @type {import("../../lib/types.js").OutMsg[]} */
+  const events = [];
   let i = 0;
   await runWithRetry({
     makeQuery: () =>
@@ -64,6 +65,7 @@ async function run(messages, { activity, onTrack } = {}) {
       if (o.type === "event") {
         seqs.push(act.activitySeq);
         sent.push(/** @type {SDKMessage} */ (o.message));
+        events.push(o);
       }
     },
     abort: new AbortController(),
@@ -74,8 +76,23 @@ async function run(messages, { activity, onTrack } = {}) {
     onBusyChange: () => busySeen.push(busy.value),
     activity: act,
   });
-  return { act, busy, busySeen, seqs, sent };
+  return { act, busy, busySeen, seqs, sent, events };
 }
+
+test("a task_notification event names the worker it settles, read before trackMessage drops its chip (#176)", async () => {
+  const ended = /** @type {SDKMessage} */ (/** @type {unknown} */ ({ type: "system", subtype: "task_notification", task_id: "k1", status: "completed" })); // prettier-ignore
+  const { events } = await run([SYSTEM, ended, ended], {
+    onTrack: (i, d) => {
+      if (i === 0)
+        d.runningByTask.set("k1", { taskId: "k1", toolUseId: "t", label: "researcher", desc: "", started: 0, background: true }); // prettier-ignore
+      else d.runningByTask.delete("k1");
+    },
+  });
+  assert.deepEqual(
+    events.map((e) => e.agent),
+    [undefined, "researcher", undefined],
+  );
+});
 
 test("runningAgents follows runningByTask.size; activitySeq bumps only when it changes", async () => {
   const chip = { taskId: "", toolUseId: "", label: "", desc: "", started: 0, background: false };
@@ -175,7 +192,7 @@ test("busy still flips true on assistant and false on result, each via onBusyCha
   assert.equal(busy.value, false);
 });
 
-test("the chat window holds only main-conversation assistant text; what is sent is unchanged", async () => {
+test("the chat timeline stamps only main-conversation assistant text of what is sent; what is sent is unchanged", async () => {
   const sub = /** @type {SDKMessage} */ (
     /** @type {unknown} */ ({ ...assistant(["sub text"]), parent_tool_use_id: "toolu_1" })
   );
@@ -193,10 +210,13 @@ test("the chat window holds only main-conversation assistant text; what is sent 
     toolResult,
     assistant(["second"]),
   ];
-  const { act, sent } = await run(messages);
-  assert.deepEqual(act.chat.items(), [
-    { role: "assistant", text: "first" },
-    { role: "assistant", text: "second" },
+  const { sent } = await run(messages);
+  // what deliver does with each sent message (connection.js createLogger, #176)
+  const timeline = createTimeline({ now: () => 1 });
+  for (const m of sent) timeline.stamp({ type: "event", message: m });
+  assert.deepEqual(timeline.entries(), [
+    { kind: "agent", who: "main", text: "first", at: 1, seq: 1 },
+    { kind: "agent", who: "main", text: "second", at: 1, seq: 2 },
   ]);
   assert.equal(sent.length, messages.length);
   for (const [i, m] of sent.entries()) assert.equal(m, messages[i]);
@@ -212,7 +232,6 @@ test("any message, a system one or a sub-agent's, stamps lastMessageAt with the 
       runningAgents: 0,
       activitySeq: 0,
       lastMessageAt: 0,
-      chat: createChatWindow(),
     };
     const before = Date.now();
     await run(messages, { activity: act });

@@ -7,7 +7,6 @@ import assert from "node:assert/strict";
 const { turnEndNudge, turnEndOf, nudgeText, makeTurnEnd, countPushes } =
   await import("./turn-end.js");
 const { runWithRetry } = await import("./stream.js");
-const { createChatWindow } = await import("./chat-window.js");
 const { installFeatures } = await import("../start/install-features.js");
 
 installFeatures();
@@ -227,7 +226,7 @@ async function realPath({ tasks, results = [CLEAN], pending = 0, running = 0, ..
     inbox,
     resumeId: null,
     onTurnEnd,
-    activity: { lastLine: "", runningAgents: 0, activitySeq: 0, chat: createChatWindow() },
+    activity: { lastLine: "", runningAgents: 0, activitySeq: 0 },
   });
   await new Promise((r) => setTimeout(r, 30));
   return received.slice(1);

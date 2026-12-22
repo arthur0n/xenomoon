@@ -5,7 +5,6 @@ process.env.XENOMOON_DOMAIN ??= "webapp";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 const { runWithRetry, releaseHeldRetries } = await import("./stream.js");
-const { createChatWindow } = await import("./chat-window.js");
 
 /** @typedef {import("./stream.js").SDKMessage} SDKMessage */
 /** @typedef {import("./stream.js").Activity} Activity */
@@ -20,7 +19,7 @@ function start(pause) {
   const pushed = [];
   let queries = 0;
   /** @type {Activity} */
-  const activity = { lastLine: "", runningAgents: 0, activitySeq: 0, chat: createChatWindow() };
+  const activity = { lastLine: "", runningAgents: 0, activitySeq: 0 };
   const done = runWithRetry({
     makeQuery: () => {
       const messages = queries++ === 0 ? [OVERLOAD] : [OK];

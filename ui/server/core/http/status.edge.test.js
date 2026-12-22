@@ -8,7 +8,7 @@ const { statusPayload } = await import("./status.js");
 const { addPending, removePending, teardown } = await import("../connection.js");
 const { trackSession, liveSessions, nextActivity } = await import("../registry.js");
 const { runWithRetry } = await import("../stream.js");
-const { createChatWindow } = await import("../chat-window.js");
+const { createTimeline } = await import("../../../lib/chat-timeline.js");
 
 /** @typedef {import("../connection.js").LiveSession} LiveSession */
 /** @typedef {import("../stream.js").SDKMessage} SDKMessage */
@@ -74,7 +74,7 @@ test("a stream that throws after an assistant message propagates and keeps activ
     lastLine: "",
     runningAgents: 0,
     activitySeq: nextActivity(),
-    chat: createChatWindow(),
+    chat: createTimeline(),
   };
   const before = act.activitySeq;
   const busy = { value: false };

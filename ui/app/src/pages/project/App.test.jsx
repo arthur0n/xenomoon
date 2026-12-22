@@ -48,7 +48,7 @@ void test("a chat crash (the composer throws) leaves the other parts", (t) => {
     throw new Error("composer failed");
   }
   const c = page(EXAMPLE, <BrokenComposer />);
-  assert.deepEqual(shown(c), { titles: ["The chat stopped working."], ...ALL, chat: false });
+  assert.deepEqual(shown(c), { titles: ["The chat stopped working."], ...ALL, chatPart: false });
   assert.equal(c.querySelector("main.main > .part-guard") !== null, true, "message inside main");
 });
 

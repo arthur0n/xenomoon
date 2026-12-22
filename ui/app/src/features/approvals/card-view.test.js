@@ -9,7 +9,6 @@ const card = (extra = {}) => ({
   kind: /** @type {const} */ ("ask"),
   boot: "b",
   replay: "{}",
-  at: 0,
   ...extra,
 });
 

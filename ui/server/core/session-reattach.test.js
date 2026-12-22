@@ -13,11 +13,11 @@ const { handleConnection } = await import("./session.js");
 const { registerLive } = await import("./registry.js");
 const { teardown, BOOT } = await import("./connection.js");
 const { readBuildId } = await import("./app-build.js");
-const { createChatWindow } = await import("./chat-window.js");
+const { createTimeline } = await import("../../lib/chat-timeline.js");
 
 /** @typedef {import("./connection.js").LiveSession} LiveSession */
 /** @typedef {import("ws").WebSocket} WebSocket */
-/** @typedef {{ type: string, reason?: string, key?: string, id?: string | number, items: unknown[], message: { message: { content: unknown[] } }, buildId?: string | null, boot?: string }} Wire */
+/** @typedef {{ type: string, reason?: string, key?: string, id?: string | number, entries: import("../../lib/types.js").ChatEntry[], message: { message: { content: unknown[] } }, buildId?: string | null, boot?: string }} Wire */
 
 const ID = "sess-reattach";
 /** @type {LiveSession[]} */
@@ -68,7 +68,8 @@ const mainEvent = () => ({
 
 /** A registered live session: 3 window items, buffer [status, main event, result], detached. */
 function liveSession() {
-  const chat = createChatWindow([
+  const chat = createTimeline();
+  chat.seed([
     { role: "user", text: "one" },
     { role: "assistant", text: "two" },
     { role: "user", text: "three" },
@@ -123,21 +124,16 @@ const attach = (/** @type {WebSocket} */ ws) => {
   );
 };
 
-test("re-attach sends hello, then session, then the 3-item window, then the flushed buffer, then resync", () => {
+test("re-attach sends hello, then session, then the timeline's 3 entries, then the buffer as it is, then resync", () => {
   liveSession();
   const { ws, sent } = makeSocket();
   attach(ws);
   const types = sent.map((m) => m.type);
   assert.deepEqual(types, ["hello", "session", "history", "status", "event", "result", "marker"]);
   assert.equal(at(sent, 1).id, ID);
-  assert.deepEqual(at(sent, 2).items, [
-    { role: "user", text: "one" },
-    { role: "assistant", text: "two" },
-    { role: "user", text: "three" },
-  ]);
-  assert.deepEqual(at(sent, 4).message.message.content, [
-    { type: "tool_use", id: "tu1", name: "Read", input: {} },
-  ]);
+  assert.deepEqual(at(sent, 2).entries.map((e) => [e.kind, e.text, e.seq]), [["user", "one", 1], ["agent", "two", 2], ["user", "three", 3]]); // prettier-ignore
+  // a buffered message is sent whole: an entry it carries replaces the same counter on the page (#176)
+  assert.deepEqual(at(sent, 4), mainEvent());
 });
 
 test("a second re-attach gets the window again and closes the first socket with 4000", () => {
@@ -149,7 +145,7 @@ test("a second re-attach gets the window again and closes the first socket with 
   assert.equal(at(second.sent, 0).type, "hello");
   assert.equal(at(second.sent, 1).type, "session");
   assert.equal(at(second.sent, 2).type, "history");
-  assert.equal(at(second.sent, 2).items.length, 3);
+  assert.equal(at(second.sent, 2).entries.length, 3);
   assert.deepEqual(first.closed, [[4000, "session re-attached"]]);
 });
 
@@ -161,9 +157,9 @@ test("the window sent is a snapshot: a later chat item does not change it", () =
     sent,
     sent.findIndex((m) => m.type === "history"),
   );
-  ls.chat.add({ role: "assistant", text: "four" });
-  assert.equal(history.items.length, 3);
-  assert.equal(ls.chat.items().length, 4);
+  ls.chat.stamp({ type: "event", message: { type: "assistant", message: { content: "four" } } });
+  assert.equal(history.entries.length, 3);
+  assert.equal(ls.chat.entries().length, 4);
 });
 
 test("re-attach: hello is the first message and carries the served build id and this run's boot", () => {

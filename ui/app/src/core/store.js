@@ -20,7 +20,7 @@ import { reduce } from "./reducer.js";
  * @property {() => void} markClosed - socket closed; busy and thinking cleared
  * @property {() => void} markReconnecting - status "reconnecting…"
  * @property {() => void} markEnded - retries spent: running cleared, status "ended — refresh…"
- * @property {(text: string, images?: string[]) => string} addUser - optimistic user turn; returns its cid
+ * @property {(text: string, images?: string[]) => string} addUser - a typed turn, pending until its `user_ack`; returns its cid
  */
 
 /** A client turn id in the server's `[A-Za-z0-9_-]{1,64}` rule (a random UUID).
@@ -77,11 +77,9 @@ export function makeStore({ newCid = defaultCid } = {}) {
     },
     addUser: (text, images) => {
       const cid = newCid();
-      update((s) => ({
-        ...s,
-        chat: [...s.chat, { kind: "user", text, ...(images?.length ? { images } : {}), cid }],
-        pendingTurns: [...s.pendingTurns, cid],
-      }));
+      // Pending at the bottom of the chat until the server's `user_ack` brings its entry (#176).
+      const turn = { cid, text, ...(images?.length ? { images } : {}) };
+      update((s) => ({ ...s, pendingTurns: [...s.pendingTurns, turn] }));
       return cid;
     },
   };

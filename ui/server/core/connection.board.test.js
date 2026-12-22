@@ -78,7 +78,10 @@ test("A3: a message that is not tasks does not reach B (socket and buffer stay e
   const b = makeSession();
   const c = makeSession({ attached: false });
   a.send({ type: "status", text: "hi" });
-  assert.deepEqual(a.sent, [{ type: "status", text: "hi" }]);
+  // A's own page gets it, with its chat entry stamped by A's deliver (#176)
+  const [own] = /** @type {{ type?: string, text?: string, entries?: { kind: string }[] }[]} */ (a.sent); // prettier-ignore
+  assert.deepEqual([own?.type, own?.text, own?.entries?.map((e) => e.kind)], ["status", "hi", ["banner"]]); // prettier-ignore
+  assert.equal(a.sent.length, 1);
   assert.deepEqual(b.sent, []);
   assert.deepEqual(c.conn.buffer, []);
 });

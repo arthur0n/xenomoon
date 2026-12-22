@@ -141,7 +141,8 @@ void test("a card answered before a drop settles on the resend's result; a secon
   h.greet("boot-A");
   h.last().receive(card); // the live session replays the still-pending card
   assert.ok(h.store.getState().approvals[0]?.sending, "the replay keeps it sending");
-  assert.deepEqual(h.last().sent, [frame]);
+  // the card's reply carries its note (#176), so the resent frame is the reply with it
+  assert.deepEqual(h.last().sent, [JSON.stringify({ ...reply, note: "✓ Submitted" })]);
   h.last().receive({ type: "reply_result", id: 7, applied: true });
   const settled = h.store.getState();
   assert.deepEqual(settled.approvals[0]?.settled, { note: "✓ Submitted" });

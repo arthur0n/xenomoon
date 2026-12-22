@@ -31,6 +31,14 @@ export function emitRunning(runningByTask, send) {
   send({ type: "running", agents: [...runningByTask.values()] });
 }
 
+/** The running chip label of the worker a `task_notification` settles, or "" for any other message.
+ * @param {{ type?: string, subtype?: string, task_id?: string }} message
+ * @param {Map<string, RunningChip>} runningByTask @returns {string} */
+export function settledWorker(message, runningByTask) {
+  if (message.type !== "system" || message.subtype !== "task_notification") return "";
+  return message.task_id ? (runningByTask.get(message.task_id)?.label ?? "") : "";
+}
+
 /** Read the session's live context-window usage and push it to the UI meter.
  * Best-effort: getContextUsage is a streaming-mode control request and can throw if the
  * turn raced the session teardown — a missing meter update is harmless, so swallow errors
@@ -69,13 +77,13 @@ export async function emitContextUsage(q, send) {
 /** The inbox as the stream reads it: the push count of turn-end.js countPushes (absent on a bare
  * inbox, read as 0). @typedef {{ push: (m: SDKUserMessage) => void, readonly pushes?: number }} StreamInbox */
 /** @typedef {{ send: (obj: OutMsg) => void, trackMessage: (m: SDKMessage, deps: TrackDeps) => void, trackDeps: TrackDeps, busy: { value: boolean }, sid: { value: string | null }, overload: { value: boolean }, onSessionId?: (id: string) => void, onBusyChange?: () => void, onTurnEnd?: (result: SDKMessage) => void, activity: Activity, inbox: StreamInbox }} StreamDeps */
-/** The status-endpoint activity fields and the chat window streamQuery keeps current (a
+/** The status-endpoint activity fields streamQuery keeps current (a
  * LiveSession satisfies it). `lastMessageAt`: wall-clock ms of the session's last message of any
  * kind, main turn or sub-agent (#130); in memory only, unset until the first message. `activity`:
  * what the session does now, the later of the tool in use and the last text line (activityLine).
  * #168: `answeredPushes`, the inbox push count at the last result (pushes past it are open turns);
  * `retry`, a 529 retry "waiting" for its delay or "held" under the owner's pause.
- * @typedef {{ lastLine: string, activity?: string, runningAgents: number, activitySeq: number, lastMessageAt?: number, chat: import("./chat-window.js").ChatWindow, answeredPushes?: number, retry?: "waiting" | "held" }} Activity */
+ * @typedef {{ lastLine: string, activity?: string, runningAgents: number, activitySeq: number, lastMessageAt?: number, answeredPushes?: number, retry?: "waiting" | "held" }} Activity */
 
 /** @param {StreamInbox} inbox @returns {number} */
 const pushesOf = (inbox) => inbox.pushes ?? 0;
@@ -283,19 +291,19 @@ async function streamQuery(
       onSessionId?.(sessionId); // register in the live-session registry so a client can re-attach
     }
     if (isOverloadMessage(message)) overload.value = true; // sustained 529 surfaces here, not a throw
+    // A settled worker's name, read before trackMessage drops its chip: its chat banner names it (#176).
+    const agent = settledWorker(message, trackDeps.runningByTask);
     trackMessage(message, trackDeps);
     const running = trackDeps.runningByTask.size;
     if (running !== activity.runningAgents) {
       activity.runningAgents = running;
       activity.activitySeq = nextActivity();
     }
-    send({ type: "event", message });
+    send({ type: "event", message, ...(agent ? { agent } : {}) });
     // busy flips drive the detach grace policy (onBusyChange): keep a detached session alive while
     // a turn runs, start the idle window the moment it goes quiet.
     if (message.type === "assistant") {
-      // The page's chat shows streamed assistant text only; a user turn enters the window at
-      // ingress (session-client-messages.js), as the page adds it itself.
-      activity.chat.addMessage(message);
+      // main's text enters the chat timeline as the event is sent (createLogger's deliver, #176)
       const line = lastTextLine(message);
       if (line !== null) activity.lastLine = line;
       const now = activityLine(message);

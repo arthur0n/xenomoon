@@ -13,6 +13,7 @@ import path from "node:path";
 const scratch = mkdtempSync(path.join(tmpdir(), "xeno-asktool-"));
 process.env.GAME_DIR = scratch;
 const { makeAskTool } = await import("./ask-tool.js");
+const { boardCardsOf } = await import("./chat-cards.fixture.js");
 const { makeFormTool } = await import("./form-tool.js");
 const { makeCallerQueue, UNKNOWN_CALLER } = await import("../core/session-permissions.js");
 const { dispatched, toolUseExtra } = await import("./design-tool-test-support.js");
@@ -353,14 +354,13 @@ test("how-far: options and meanings come from the recorded way, repo from .issue
     assert.equal(t.title, "How far does #7 go?");
     assert.doesNotMatch(t.title, /recommend/);
     assert.deepEqual([t.preset, t.repo, t.issue], ["how-far", "acme/app", 7]);
-    // No flow in progress: the board record is also shown in the chat as a card (#151 row 10).
+    // No flow in progress: the board record is also shown in the chat as a card (#151 row 10),
+    // placed by the board message's "board" entry (#176).
     assert.deepEqual(
-      sent.map((m) => /** @type {{ type: string, taskId?: string }} */ (m)).map((m) => [m.type, m.taskId]), // prettier-ignore
-      [
-        ["tasks", undefined],
-        ["ask_card", t.id],
-      ],
+      sent.map((m) => /** @type {{ type: string }} */ (m).type),
+      ["tasks"],
     );
+    assert.deepEqual(boardCardsOf(sent).map((c) => c.taskId), [t.id]); // prettier-ignore
   }
 });
 

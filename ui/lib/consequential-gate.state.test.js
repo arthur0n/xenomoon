@@ -86,6 +86,14 @@ test("the hook denies a Read of owner-rules.json; a Read of tasks.json and a pro
   assert.equal(r.stdout, "", r.stderr);
 });
 
+test("the hook denies an edit of a saved chat (#176) with the shared message", () => {
+  const out = /** @type {{ hookSpecificOutput: { permissionDecision: string, permissionDecisionReason: string } }} */ (
+    parseJSON(hook("Write", ".xenomoon/chat/s-1.json"))
+  ).hookSpecificOutput; // prettier-ignore
+  assert.equal(out.permissionDecision, "deny");
+  assert.equal(out.permissionDecisionReason, protectedStateDeny("chat/"));
+});
+
 test("the hook stays silent on an edit of another .xenomoon file", () => {
   assert.equal(hook("Edit", ".xenomoon/debrief-queue.md"), "");
 });

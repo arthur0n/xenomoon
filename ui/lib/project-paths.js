@@ -77,46 +77,70 @@ export function realAsFarAsExists(p, realpath = realpathSync.native) {
   }
 }
 
+/**
+ * The project's chat folder: `<project>/.xenomoon/chat`, one saved chat per SDK session (#176).
+ * Joined, never resolved.
+ * @param {string} projectDir
+ * @returns {string}
+ */
+export function projectChatDir(projectDir) {
+  return path.join(projectDir, ".xenomoon", "chat");
+}
+
 /** The state files' names, lowercase: the ones a protected `.xenomoon` folder holds (pause.json:
  * the owner's pause, #159, written only by the tasks tool's ops "pause" / "continue";
  * spawn-marks.json: each spawn's foreground/background mark, #214, written only by
  * ui/server/core/session-stream-tracker.js; owner-rules.json: the owner's switches per session,
- * #222, written only by ui/server/core/owner-rules.js). */
+ * #222, written only by ui/server/core/owner-rules.js). A name ending in `/` is a state folder:
+ * the folder itself and every path below it are protected (chat/: each session's saved chat, #176, written only by
+ * ui/server/core/chat-store.js). */
 export const STATE_NAMES = /** @type {const} */ ([
   "tasks.json",
   "settings.json",
   "pause.json",
   "spawn-marks.json",
   "owner-rules.json",
+  "chat/",
 ]);
 /** @typedef {typeof STATE_NAMES[number]} StateName */
 
-/** The state file under one of `roots` whose `.xenomoon` folder lies at or below it.
+/** The state file under one of `roots` whose `.xenomoon` folder lies at or below it: a STATE_NAMES
+ * file in a `.xenomoon` folder, or a state folder of one or any path below it.
  * @param {string} target resolved @param {string[]} roots resolved
  * @returns {StateName | null} */
 function stateFileUnder(target, roots) {
-  if (!roots.some((r) => target.startsWith(r + path.sep))) return null;
-  if (path.basename(path.dirname(target)).toLowerCase() !== ".xenomoon") return null;
-  const name = path.basename(target).toLowerCase();
+  const under = (/** @type {string} */ p) => roots.some((r) => p.startsWith(r + path.sep));
+  if (!under(target)) return null;
+  const inXenomoon = (/** @type {string} */ p) => path.basename(p).toLowerCase() === ".xenomoon";
+  // a state folder protects itself and every path below it, at any depth
+  for (let p = target; under(p); p = path.dirname(p)) {
+    const folder = `${path.basename(p).toLowerCase()}/`;
+    if (inXenomoon(path.dirname(p)) && STATE_NAMES.some((n) => n === folder))
+      return /** @type {StateName} */ (folder);
+  }
+  const name = inXenomoon(path.dirname(target)) ? path.basename(target).toLowerCase() : "";
   return STATE_NAMES.find((n) => n === name) ?? null;
 }
 
 /** The state file of a root whose existing file resolves (through a symlink) to `target`: a
- * `.xenomoon/tasks.json` linked to `../board-data.json` makes that file the board.
+ * `.xenomoon/tasks.json` linked to `../board-data.json` makes that file the board; a state folder
+ * linked elsewhere makes that folder and every path below it protected.
  * @param {string} target resolved @param {string[]} roots
  * @returns {StateName | null} */
 function stateFileLinkedTo(target, roots) {
   for (const root of roots)
     for (const name of STATE_NAMES) {
       const real = realPathOr(path.join(root, ".xenomoon", name), () => "", realpathSync.native);
-      if (real && real === target) return name;
+      if (!real) continue;
+      if (real === target || (name.endsWith("/") && target.startsWith(real + path.sep)))
+        return name;
     }
   return null;
 }
 
 /**
  * Which framework-owned state file `filePath` names, or null: a STATE_NAMES file (`tasks.json`, `settings.json`, `pause.json`, `spawn-marks.json`,
- * `owner-rules.json`) of
+ * `owner-rules.json`, any file of `chat/`) of
  * a `.xenomoon` folder anywhere in the project tree (`<projectDir>` or any descendant, e.g. a
  * workspace child's `app/.xenomoon/tasks.json`) or in `boardDir`'s tree (the owner board's folder,
  * `ownerBoardDir(projectDir)` in ui/lib/workspace.js: the workspace root for a child-bound
@@ -199,8 +223,10 @@ export function protectedStateDeny(name) {
           ? "The server records each agent spawn's foreground or background mark there itself; no tool changes it."
           : name === "owner-rules.json"
             ? "Only the owner changes it, on his own page."
-            : "The way of working (`waysOfWorking`) is recorded by the owner's answers to the setup " +
-              "questions; every other setting changes through the onboarding / approval-policy flow.";
+            : name === "chat/"
+              ? "The server saves each session's chat there itself; no tool changes it."
+              : "The way of working (`waysOfWorking`) is recorded by the owner's answers to the setup " +
+                "questions; every other setting changes through the onboarding / approval-policy flow.";
   return (
     `Direct edits of .xenomoon/${name} are refused for every agent: only the framework's own ` +
     `tools write it. ${instead}`

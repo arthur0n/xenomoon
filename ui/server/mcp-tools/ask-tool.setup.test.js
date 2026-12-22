@@ -12,6 +12,7 @@ process.env.GAME_DIR = scratch;
 const { installFeatures } = await import("../start/install-features.js");
 installFeatures();
 const { makeAskTool } = await import("./ask-tool.js");
+const { boardCardsOf } = await import("./chat-cards.fixture.js");
 const store = await import("../features/tasks/tasks-store.js");
 const ways = await import("../../lib/ways-of-working.js");
 const { ASK_BUILTIN_REFUSED, makeCanUseTool, makeCallerQueue } =
@@ -73,8 +74,9 @@ test("setup kinds (#151): built by the tool one at a time; no feature branches s
   assert.deepEqual([dev.preset, dev.repo, dev.issue], ["develop", "acme/app", undefined]);
   assert.deepEqual(
     first.sent.map((m) => /** @type {{ type: string }} */ (m).type),
-    ["tasks", "ask_card"],
+    ["tasks"],
   );
+  assert.deepEqual(cards(first.sent).map((c) => c.taskId), [dev.id]); // prettier-ignore
   assert.match(textOf(first.r), new RegExp(`shown in the chat as a card \\(record ${dev.id} `));
   store.applyTaskOp({ op: "update", id: dev.id, answer: "Main only" }, new Date().toISOString(), {
     by: "owner",
@@ -170,11 +172,8 @@ test("setup kinds (#151): an own-answer develop name builds default-stop meaning
   );
 });
 
-/** The chat cards an ask sent. @param {unknown[]} sent */
-const cards = (sent) =>
-  /** @type {{ type: string, taskId: string, question: string, options: { label: string, meaning: string }[], preset: string, issue?: number }[]} */ (
-    sent
-  ).filter((m) => m.type === "ask_card");
+/** The chat cards an ask placed, each with what its task shows (#176: a "board" entry of a `tasks` message). */
+const cards = boardCardsOf;
 
 /** Own words "staging" kept on the open develop question; its task. */
 async function developWithWords() {

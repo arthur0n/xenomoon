@@ -11,6 +11,10 @@ import js from "@eslint/js";
 import tsPlugin from "typescript-eslint";
 import globals from "globals";
 import { layerBorders } from "./ui/server/cli/lint-layer-borders.js";
+import { chatEntries } from "./ui/server/cli/lint-chat-entries.js";
+
+/** The repo's own eslint rules (one plugin object, so each config block that names it is the same). */
+const xenomoon = { rules: { "layer-borders": layerBorders, "chat-entries": chatEntries } };
 
 const sharedRules = {
   // Code style — hard errors
@@ -178,7 +182,15 @@ export default [
   // Layer borders: who may import whom is the LAYERS table in ui/server/cli/lint-layer-borders.js.
   {
     files: ["ui/{app,server,lib}/**/*.{js,jsx,mjs,cjs}"],
-    plugins: { xenomoon: { rules: { "layer-borders": layerBorders } } },
+    plugins: { xenomoon },
     rules: { "xenomoon/layer-borders": "error" },
+  },
+  // One way into the page's chat (#176): only addEntry (ui/app/src/core/chat-entries.js) adds a chat
+  // entry; ui/server/cli/lint-chat-entries.js refuses any other write to a chat list.
+  {
+    files: ["ui/app/src/**/*.{js,jsx}"],
+    ignores: ["ui/app/src/**/*.test.{js,jsx}", "ui/app/src/core/chat-entries.js"],
+    plugins: { xenomoon },
+    rules: { "xenomoon/chat-entries": "error" },
   },
 ];

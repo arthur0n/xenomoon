@@ -5,7 +5,6 @@ import {
   askAnswers,
   boardAnswerMsg,
   boardAskOptions,
-  boardAskTail,
   boardAskSettled,
   boardAskStamp,
   cardParts,
@@ -21,6 +20,7 @@ import {
   toggleAskPick,
   togglePick,
 } from "./card-rules.js";
+import { opensBoardCard } from "../../../../lib/board-card.js";
 
 /** @typedef {import("../../../../lib/types.js").FormField} FormField */
 /** @typedef {import("../../core/state.js").Approval} Approval */
@@ -111,7 +111,7 @@ void test("ask: own answer wins over picks, picks joined, else empty", () => {
 void test("mini: ask shows the first question cut to 60, or 'question'", () => {
   /** @param {object} a */
   const t = (a) =>
-    miniText(/** @type {Approval} */ ({ id: 1, key: "k", boot: "", replay: "", at: 0, ...a }));
+    miniText(/** @type {Approval} */ ({ id: 1, key: "k", boot: "", replay: "", ...a }));
   assert.equal(
     t({ kind: "ask", questions: [{ question: "q".repeat(80) }] }),
     `❓ ${"q".repeat(60)}`,
@@ -217,51 +217,33 @@ const flow = (id) => ({
   created: "",
 });
 
-/** A "board" chat entry for task `taskId` (reducer.js foldAskCard). @param {string} taskId */
-const placed = (taskId) => ({ kind: /** @type {const} */ ("board"), text: "?", taskId });
+// The board card rule (ui/lib/board-card.js opensBoardCard) decides which question the server's
+// timeline places in the chat (#176); an answered one keeps the place it got (chat-timeline.test.js).
+/** @param {readonly Task[]} tasks @returns {string[]} */
+const opening = (tasks) => tasks.filter((t) => opensBoardCard(t, tasks)).map((t) => t.id);
 
-void test("board tail: an open preset question with no chat entry draws; a free question or a todo does not", () => {
+void test("board card rule: an open preset question opens a card; a free question or a todo does not", () => {
   const tasks = [
     q({ id: "a", preset: "branches" }),
     q({ id: "b" }),
     q({ id: "c", kind: undefined, preset: "way" }),
   ];
-  assert.deepEqual(
-    boardAskTail(tasks, []).map((t) => t.id),
-    ["a"],
-  );
+  assert.deepEqual(opening(tasks), ["a"]);
 });
 
-void test("board tail: how-far draws with one open flow issue, not with two", () => {
+void test("board card rule: how-far opens a card with one open flow issue, not with two", () => {
   const one = [q({ id: "h", preset: "how-far" }), flow("f1")];
   const two = [...one, flow("f2")];
-  assert.deepEqual(
-    boardAskTail(one, []).map((t) => t.id),
-    ["h"],
-  );
-  assert.deepEqual(boardAskTail(two, []), []);
+  assert.deepEqual(opening(one), ["h"]);
+  assert.deepEqual(opening(two), []);
 });
 
-void test("board tail: a question with a chat entry is not at the tail; an answered one with none is not drawn", () => {
+void test("board card rule: an answered question opens no card", () => {
   const answered = q({ id: "a", preset: "worktree", status: "done", answer: "yes" });
   const open = q({ id: "o", preset: "worktree" });
-  const other = q({ id: "p", preset: "worktree" });
   assert.equal(boardAskSettled(answered), true);
   assert.equal(boardAskSettled(open), false);
-  const chat = [{ kind: /** @type {const} */ ("user"), text: "hi" }, placed("o")];
-  assert.deepEqual(
-    boardAskTail([answered, open, other], chat).map((t) => t.id),
-    ["p"],
-  );
-});
-
-void test("board tail: a card this page drew at the tail stays there once answered", () => {
-  const answered = q({ id: "a", preset: "worktree", status: "done", answer: "yes" });
-  assert.deepEqual(
-    boardAskTail([answered], [], ["a"]).map((t) => t.id),
-    ["a"],
-  );
-  assert.deepEqual(boardAskTail([answered], [placed("a")], ["a"]), []);
+  assert.deepEqual(opening([answered, open]), ["o"]);
 });
 
 void test("board card: a click sends the label with no typed; own words send typed: true", () => {
@@ -325,18 +307,12 @@ void test("wait card: one page rule (a question marked wait); no preset, a free 
   assert.equal(isWaitCard(q({ kind: undefined, wait: true })), false);
 });
 
-void test("board tail: an open wait card draws (live, and again after a reload) though it has no preset; answered, it is gone", () => {
+void test("board card rule: an open wait card opens a card though it has no preset; answered, it opens none", () => {
   const wait = q({ id: "w", wait: true, issue: 84, options: ["build", "design"] });
   const tasks = [flow("f1"), flow("f2"), q({ id: "b", issue: 84 }), wait];
-  assert.deepEqual(
-    boardAskTail(tasks, []).map((t) => t.id),
-    ["w"],
-  );
+  assert.deepEqual(opening(tasks), ["w"]);
   const typed = { ...wait, ownWords: "not sure yet" };
-  assert.deepEqual(
-    boardAskTail([typed], []).map((t) => t.id),
-    ["w"],
-  );
+  assert.deepEqual(opening([typed]), ["w"]);
   const answered = { ...wait, status: /** @type {const} */ ("done"), answer: "build" };
-  assert.deepEqual(boardAskTail([answered], []), []);
+  assert.deepEqual(opening([answered]), []);
 });

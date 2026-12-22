@@ -61,9 +61,10 @@ export function deleteSession(id) {
 
 // Chat history (main-loop messages only) for replay when resuming. Tool calls
 // and sub-agent chatter are skipped — the activity log is live-only; the chat
-// is what gives continuity.
-/** @param {string} id @returns {import("../../../lib/types.js").HistoryItem[]} */
-export function sessionHistory(id) {
+// is what gives continuity. With `since` (ms): only the turns written after it (#176).
+/** @param {string} id @param {number | null} [since]
+ * @returns {import("../../../lib/types.js").HistoryItem[]} */
+export function sessionHistory(id, since = null) {
   const file = path.join(TRANSCRIPT_DIR, `${id}.jsonl`);
   if (!/^[\w-]+$/.test(id) || !existsSync(file)) return [];
   /** @type {import("../../../lib/types.js").TranscriptEntry[]} */
@@ -79,5 +80,5 @@ export function sessionHistory(id) {
     }
     entries.push(e);
   }
-  return historyItems(entries); // by time, each message once: a compact repeats old entries
+  return historyItems(entries, since); // by time, each message once: a compact repeats old entries
 }

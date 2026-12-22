@@ -6,19 +6,20 @@
 // the card fold and the small folds; the history fold is in reducer.history.js, the
 // SDK `event` fold in reducer.events.js, the running-strip reconcile in reducer.running.js.
 //
-// Imports are deliberately DOM-free (format.js + agents.js have no browser
+// Imports are deliberately DOM-free (format.js has no browser
 // globals at import time), so this module — and reducer.check.js — run under
 // bare node.
-import { agentLabel } from "./agents.js";
 import { getPersona } from "../../../lib/hermes-personas.js";
-import { foldReplyResult } from "./card-reply.js";
-import { foldHistory } from "./reducer.history.js";
+import { foldReplyResult, settleCard } from "./card-reply.js";
+import { foldHistory, withTurnImages } from "./reducer.history.js";
 import { reduceEvent } from "./reducer.events.js";
 import { foldRunningSnapshot } from "./reducer.running.js";
+import { addEntries, entriesOf } from "./chat-entries.js";
 
 export { absorbByText } from "./reducer.history.js";
 
 /** @typedef {import("./state.js").State} State */
+/** @typedef {import("./state.js").ChatEntry} ChatEntry */
 /** @typedef {import("./state.js").Approval} Approval */
 /** @typedef {import("../../../lib/types.js").ServerMsg} ServerMsg */
 
@@ -68,8 +69,8 @@ export function reduce(s, msg) {
   if (isSessionMsg(msg)) return foldSession(s, msg);
   if (isHeaderSnapshot(msg)) return foldHeaderSnapshot(s, msg);
   switch (msg.type) {
-    case "tasks":
-      return { ...s, tasks: msg.tasks }; // SNAPSHOT — replace
+    case "tasks": // SNAPSHOT — replace; its board questions' entries take their place in the chat
+      return withEntries({ ...s, tasks: msg.tasks }, entriesOf(msg, "board"));
     case "task_refused": // the server refused an answer on an open question card (#164)
       return { ...s, taskRefusals: { ...s.taskRefusals, [msg.id]: (s.taskRefusals[msg.id] ?? 0) + 1 } }; // prettier-ignore
     case "running":
@@ -79,17 +80,15 @@ export function reduce(s, msg) {
     case "policy":
       return { ...s, policy: msg.value }; // SNAPSHOT — replace
     case "history":
-      return foldHistory(s, msg.items ?? []);
+      return foldHistory(s, msg.entries);
     case "user_ack":
-      return foldUserAck(s, msg.cid);
+      return foldUserAck(s, msg);
     case "status":
-      return { ...s, chat: [...s.chat, { kind: "banner", text: msg.text }] };
+      return withEntries(s, entriesOf(msg, "banner"));
     case "permission_denied":
       return foldDenied(s, msg);
-    case "reply_result":
-      return foldReplyResult(s, msg);
-    case "ask_card":
-      return foldAskCard(s, msg);
+    case "reply_result": // an applied answer's note goes on its card's entry
+      return withEntries(foldReplyResult(s, msg), entriesOf(msg, "card"));
     case "idle":
       return foldIdle(s);
     case "context":
@@ -107,7 +106,7 @@ export function reduce(s, msg) {
     case "extAgent":
       return foldExtAgent(s, msg);
     case "event":
-      return reduceEvent(s, msg.message);
+      return reduceEvent(s, msg.message, msg.entries ?? []);
     case "hello": // checked by connection.js; no state of its own
     case "setup_started": // main.jsx clears needsSetup in the project-info store; no state here
     default:
@@ -115,12 +114,20 @@ export function reduce(s, msg) {
   }
 }
 
-/** The server took turn `cid`: it leaves `pendingTurns`; the chat array is untouched (no redraw).
- * @param {State} s @param {string} cid @returns {State} */
-function foldUserAck(s, cid) {
-  return s.pendingTurns.includes(cid)
-    ? { ...s, pendingTurns: s.pendingTurns.filter((c) => c !== cid) }
-    : s;
+/** The state with `entries` added to the chat (addEntry); the same state when none changes it.
+ * @param {State} s @param {readonly ChatEntry[]} entries @returns {State} */
+function withEntries(s, entries) {
+  const chat = addEntries(s.chat, entries);
+  return chat === s.chat ? s : { ...s, chat };
+}
+
+/** The server took turn `cid`: it leaves `pendingTurns` and its entry (the server's, with the
+ * pictures this page typed) takes its place in the chat (#176).
+ * @param {State} s @param {Extract<ServerMsg, { type: "user_ack" }>} msg @returns {State} */
+function foldUserAck(s, msg) {
+  const turn = s.pendingTurns.find((t) => t.cid === msg.cid);
+  const next = withEntries(s, withTurnImages(entriesOf(msg, "user"), s.pendingTurns));
+  return turn ? { ...next, pendingTurns: s.pendingTurns.filter((t) => t !== turn) } : next;
 }
 
 /** A relayed progress line from the external Hermes researcher (mcp__ui__hermes). Logs
@@ -175,14 +182,8 @@ function foldDenied(s, msg) {
     detail: `${msg.toolName}${msg.target ? ` · ${msg.target}` : ""} · ${reason}`,
   };
   const next = { ...s, activity: [...s.activity, row] };
-  if (!msg.background) return next;
-  // "background" is the server's fallback when the denied worker ran detached and
-  // couldn't be attributed — it is a label, not an agent name.
-  const who = msg.agent === "background" ? "A background agent" : agentLabel(msg.agent ?? "agent");
-  // The full target is kept; the view shortens the paths in the text when it draws it.
-  const target = msg.target ? ` on \`${msg.target}\`` : "";
-  const text = `${who} couldn't use ${msg.toolName}${target} — auto-denied: a backgrounded (headless) agent has no approver. Grant the path in \`.xenomoon/write-grants\` and re-dispatch, or run the step foreground.`;
-  return { ...next, chat: [...next.chat, { kind: "banner", text, paths: true }] };
+  // its banner (a backgrounded denial) comes written by the server (#176)
+  return withEntries(next, entriesOf(msg, "banner"));
 }
 
 /** Session/turn truly settled (every SDK stream exit path emits this). Clear the
@@ -201,35 +202,25 @@ function foldIdle(s) {
   };
 }
 
-/** A board question card was asked: a "board" chat entry marks its place in the timeline, once per
- * task id (a re-ask of the same task keeps its first place; the card there reads the live task).
- * @param {State} s @param {Extract<ServerMsg, { type: "ask_card" }>} msg @returns {State} */
-function foldAskCard(s, msg) {
-  if (s.chat.some((e) => e.kind === "board" && e.taskId === msg.taskId)) return s;
-  return { ...s, chat: [...s.chat, { kind: "board", text: msg.question, taskId: msg.taskId }] };
-}
-
 /** @typedef {Extract<ServerMsg, { type: "ask" | "form" | "design" | "permission" }>} CardMsg */
 
 /** The reconnect rule of `admitCard`: a replay
  * of the exact message a pending card was drawn from changes nothing; the same id with another
  * message settles the pending card ("Replaced by a newer screen") and appends the new one; no
- * pending card with that id (none, or only settled ones) appends. @param {State} s
+ * pending card with that id (none, or only settled ones) appends. The card's chat entry (stamped
+ * by the server, the same on a replay) takes its place in the chat (#176). The replay mark leaves
+ * the entries out: they are the card's place, not its screen. @param {State} s
  * @param {CardMsg} msg @returns {State} */
 function foldCard(s, msg) {
-  const replay = JSON.stringify(msg);
+  const { entries, ...screen } = msg;
+  const placed = withEntries(s, entriesOf({ entries }, "card"));
+  const replay = JSON.stringify(screen);
   const old = s.approvals.find((a) => a.id === msg.id && !a.settled);
-  if (old?.replay === replay) return s;
+  if (old?.replay === replay) return placed;
   const kept = old
     ? s.approvals.map((a) => (a === old ? settleCard(a, "Replaced by a newer screen") : a))
     : s.approvals;
-  return { ...s, approvals: [...kept, toApproval(s, msg, replay)] };
-}
-
-/** A card the page can no longer answer: settled with `note` (settled wins over `sending`,
- * card-view.js). @param {Approval} a @param {string} note @returns {Approval} */
-function settleCard(a, note) {
-  return { ...a, settled: { note } };
+  return { ...placed, approvals: [...kept, toApproval(s, msg, replay)] };
 }
 
 /** `key` is `${boot}#${id}#${n}`, n = how many approvals with this boot and id the state already
@@ -238,7 +229,7 @@ function settleCard(a, note) {
 function toApproval(s, msg, replay) {
   const boot = msg.boot ?? "";
   const n = s.approvals.filter((a) => a.id === msg.id && a.boot === boot).length;
-  const base = { id: msg.id, agent: msg.agent, boot, replay, at: s.chat.length };
+  const base = { id: msg.id, agent: msg.agent, boot, replay };
   const key = `${boot}#${msg.id}#${n}`;
   if (msg.type === "ask") return { ...base, key, kind: "ask", questions: msg.input?.questions };
   if (msg.type === "form") return { ...base, key, kind: "form", form: msg.input };

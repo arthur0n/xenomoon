@@ -2,6 +2,7 @@
 // out, no DOM and no React. The
 // cards hold their draft in component state and call these.
 import { PASS_TOOL } from "../../../../lib/permission-buttons.js";
+import { boardAskSettled, isWaitCard } from "../../../../lib/board-card.js";
 import { VERB_KIND, stripEnvPrefix } from "../../core/format.js";
 import { shortenPath } from "../../core/paths.js";
 
@@ -131,43 +132,10 @@ export function formValues(fields, draft) {
 
 // ---------- Board ask cards (#151): a preset question task shown in the chat ----------
 /** @typedef {import("../../../../lib/types.js").Task} Task */
-/** @typedef {import("../../core/state.js").ChatEntry} ChatEntry */
 
-/** Is this question task still waiting? Any recorded answer marks it done (tasks-store.js).
- * @param {Task} t @returns {boolean} */
-export const boardAskSettled = (t) => t.status === "done" || t.answer != null;
-
-/** The page's one rule for "this task is a wait card" (#112 R11c): a question task marked `wait`
- * (the server's twin is ui/server/features/tasks/tasks-store.wait.js isWaitCard).
- * @param {Task} t @returns {boolean} */
-export const isWaitCard = (t) => t.kind === "question" && t.wait === true;
-
-/** The server's chat rule (ui/server/mcp-tools/ask-tool.js `inChat`), read from the board alone:
- * a preset question shows in the chat, how-far only while at most one flow issue is open; an open
- * wait card shows in the chat too, though it has no preset.
- * @param {Task} t @param {readonly Task[]} tasks @returns {boolean} */
-function opensBoardCard(t, tasks) {
-  if (t.kind !== "question" || boardAskSettled(t)) return false;
-  if (isWaitCard(t)) return true;
-  if (!t.preset) return false;
-  if (t.preset !== "how-far") return true;
-  return tasks.filter((f) => f.kind === "flow" && f.status !== "done").length <= 1;
-}
-
-/** The board questions drawn after the last chat row: those with no "board" entry in `chat` (after a
- * reload the history holds none) that the chat rule shows open, or that this page already drew at
- * the tail (`held`: answered there, the card stays as a settled card). Board order.
- * @param {readonly Task[]} tasks @param {readonly ChatEntry[]} chat
- * @param {readonly string[]} [held] @returns {Task[]} */
-export function boardAskTail(tasks, chat, held = []) {
-  const placed = new Set(chat.flatMap((e) => (e.kind === "board" && e.taskId ? [e.taskId] : [])));
-  return tasks.filter(
-    (t) =>
-      !placed.has(t.id) &&
-      t.kind === "question" &&
-      (held.includes(t.id) || opensBoardCard(t, tasks)),
-  );
-}
+// The board card rule is one rule for the page and the server's chat timeline (ui/lib/board-card.js).
+// A board card's place in the chat is the "board" entry the server stamps (#176).
+export { boardAskSettled, isWaitCard };
 
 /** A task's options as `{ label, meaning }` (a plain string has no meaning).
  * @param {Task} t @returns {{ label: string, meaning: string }[]} */

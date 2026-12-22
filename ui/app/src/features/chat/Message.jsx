@@ -8,7 +8,7 @@ import { usePathFolders } from "../../core/project-info.js";
 import { shortenPath } from "../../core/paths.js";
 import { agentHead } from "./chat-view.js";
 
-/** @typedef {import("./chat-view.js").ChatEntry} ChatEntry */
+/** @typedef {import("./chat-view.js").MessageEntry} ChatEntry */
 
 /** @type {Record<"idle" | "copied" | "failed", string>} */
 const COPY_TEXT = { idle: "⧉", copied: "✓", failed: "✕" };
@@ -47,12 +47,14 @@ function CopyButton({ text }) {
  * @param {{ entry: ChatEntry }} props */
 function Banner({ entry }) {
   const folders = usePathFolders();
-  const text = entry.paths ? shortenPath(entry.text, folders) : entry.text;
+  const full = entry.text ?? "";
+  const text = entry.paths ? shortenPath(full, folders) : full;
   return <div className="session-banner">{text}</div>;
 }
 
 /** @param {{ entry: ChatEntry }} props */
 export default function Message({ entry }) {
+  const text = entry.text ?? "";
   if (entry.kind === "user") {
     return (
       <div className="msg-user">
@@ -60,7 +62,7 @@ export default function Message({ entry }) {
           // an entry's images never change, so the position is a stable key
           <img key={String(i)} className="msg-image" src={src} alt="attached image" />
         ))}
-        {entry.text || null}
+        {text || null}
       </div>
     );
   }
@@ -74,8 +76,8 @@ export default function Message({ entry }) {
       </span>
       {/* keyed by the text: a new text mounts a fresh button, so the old feedback, its timer and a
           late clipboard result of the old text die with the old one */}
-      <CopyButton key={entry.text} text={entry.text} />
-      <Markdown className="body" text={entry.text} />
+      <CopyButton key={text} text={text} />
+      <Markdown className="body" text={text} />
     </div>
   );
 }

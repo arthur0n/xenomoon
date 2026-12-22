@@ -18,7 +18,6 @@ function approval(keep) {
     kind: "design",
     boot: "b",
     replay: "{}",
-    at: 0,
     design: {
       screen: "design",
       issue: 76,

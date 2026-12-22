@@ -11,12 +11,19 @@
 /** @typedef {import("../../../lib/types.js").ToolInput} ToolInput */
 /** @typedef {import("../../../lib/types.js").ServerMsg} ServerMsg */
 
-/** A chat-column entry. Entries are immutable; the view tells an append from a replace by reference.
- * `cid` is the client turn id of a user turn typed on this page or carried by a history item.
- * A "board" entry marks where board question `taskId` was asked (`ask_card`, #151); its card is drawn
- * there from the `tasks` snapshot, `text` keeps the question.
+/** A chat-column entry, with the place the server stamped (`at`, `seq`, #176); it enters the chat
+ * only through chat-entries.js addEntry. Entries are immutable.
+ * `cid` is the client turn id of a user turn typed on this page or carried by a history item;
+ * `images` are the pictures of a turn typed on this page (they stay on this page only).
+ * A "board" entry is where board question `taskId` was asked; its card is drawn there from the
+ * `tasks` snapshot, `text` keeps the question. A "card" entry is where approval card `id` (of
+ * server run `boot`) was asked. A "plan" entry is where the Plan card sits.
  * A banner with `paths` holds full paths the view shortens when it draws it (a denial's target).
- * @typedef {{ kind: "user" | "agent" | "banner" | "board", who?: string, text: string, images?: string[], cid?: string, taskId?: string, paths?: boolean }} ChatEntry */
+ * @typedef {import("../../../lib/types.js").ChatEntry & { images?: string[] }} ChatEntry */
+
+/** A turn typed on this page that the server has not acknowledged (`user_ack`): drawn at the
+ * bottom of the chat until its acknowledged entry takes its place.
+ * @typedef {{ cid: string, text: string, images?: string[] }} PendingTurn */
 
 /** An interactive card (ask | form | design | permission), settled in place when the user replies
  * or a newer screen replaces it. Server ids repeat after a restart; `key` is unique.
@@ -27,7 +34,6 @@
  * @property {string} [agent]
  * @property {string} boot              - the server start the message came from
  * @property {string} replay            - JSON of the whole message (the replay mark)
- * @property {number} at                - chat length when the card arrived
  * @property {Question[]} [questions]   - kind "ask"
  * @property {FormSpec} [form]          - kind "form"
  * @property {import("../../../lib/types.js").DesignScreen} [design] - kind "design"
@@ -61,8 +67,8 @@
  * @property {string} policy              - replaced by every `policy` snapshot
  * @property {RunningAgent[]} running      - folded from spawn / tool_result / task events
  * @property {Approval[]} approvals        - appended then settled in place; ids repeat after a server restart, `key` is unique
- * @property {ChatEntry[]} chat            - replaced by a history snapshot, otherwise appended (agent text, banners, user input)
- * @property {string[]} pendingTurns       - cids of turns typed here that the server has not acknowledged (`user_ack`); a history replace keeps their chat entries
+ * @property {ChatEntry[]} chat            - in chat order (server time, then counter); changed only by addEntry, a history snapshot replaces its user and agent entries
+ * @property {PendingTurn[]} pendingTurns  - turns typed here that the server has not acknowledged (`user_ack`), oldest first
  * @property {LogEntry[]} activity         - append-only (oldest first; the view prepends)
  * @property {Todo[]} todos                - replaced by each TodoWrite
  * @property {Thinking} thinking

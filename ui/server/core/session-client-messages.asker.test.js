@@ -12,7 +12,6 @@ process.env.GAME_DIR = scratch;
 const { installFeatures } = await import("../start/install-features.js");
 installFeatures();
 const { handleClientMessage } = await import("./session-client-messages.js");
-const { createChatWindow } = await import("./chat-window.js");
 const { trackSession, untrackSession } = await import("./registry.js");
 const { features } = await import("./feature-port.js");
 
@@ -52,7 +51,7 @@ function makePage(key, { live = true } = {}) {
     tracked.push(ls);
   }
   /** @type {import("./session-client-messages.js").PendingHolder} */
-  const holder = { pending: new Map(), activitySeq: 0, chat: createChatWindow() };
+  const holder = { pending: new Map(), activitySeq: 0 };
   const deps = {
     log: mock.fn(),
     send,

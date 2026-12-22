@@ -2,6 +2,7 @@
 // approval replies, board mutations, promotions, and session-control (compact / stop /
 // stop_task / autonomous toggle). Operates on the per-connection state session.js owns,
 // passed as explicit dependencies.
+import { randomUUID } from "node:crypto";
 import { parseJSON } from "../../lib/json.js";
 import { cancelKimiBoardTask } from "../mcp-tools/kimi-tool.js";
 import { acceptReview } from "../mcp-tools/publish-accept.js";
@@ -21,10 +22,10 @@ import { setOwnerRules } from "./owner-rules.js";
 /** The inbox surface this dispatcher needs (the full inbox lives in session.js).
  * `closed` is true once the session ended (connection.js createInbox): a push is never read then.
  * @typedef {{ push: (msg: SDKUserMessage) => void, readonly closed?: boolean }} InboxLike */
-/** The live session as this dispatcher sees it: its pending interactions, its chat window, its
- * text wait (turn-end.text-wait.js), which the owner's message resets, and its SDK id and owner
- * switches (owner-rules.js, #222).
- * @typedef {import("./connection.js").PendingHolder & import("./owner-rules.js").RulesState & { chat: import("./chat-window.js").ChatWindow, textWait?: import("./turn-end.text-wait.js").TextWait }} PendingHolder */
+/** The live session as this dispatcher sees it: its pending interactions, its text wait
+ * (turn-end.text-wait.js), which the owner's message resets, and its SDK id and owner switches
+ * (owner-rules.js, #222).
+ * @typedef {import("./connection.js").PendingHolder & import("./owner-rules.js").RulesState & { textWait?: import("./turn-end.text-wait.js").TextWait }} PendingHolder */
 /** @typedef {(obj: OutMsg) => void} Send */
 
 /** Execute an approved promotion: move the capability project→plugin and mark it
@@ -269,17 +270,20 @@ function handleControlMessage(msg, { send, inbox, session }) {
 }
 
 /** A client turn id the server keeps and acknowledges: 1-64 characters of [A-Za-z0-9_-]
- * (a crypto.randomUUID() fits). */
-const CID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+ * (a crypto.randomUUID() fits), not in the server's own `srv-` namespace. */
+const CID_RE = /^(?!srv-)[A-Za-z0-9_-]{1,64}$/;
 
 /** The message's client turn id when it is valid, else undefined (the turn is still accepted).
+ * A cid starting `srv-` is the server's own and never a client's (it would rewrite an earlier entry).
  * @param {unknown} cid @returns {string | undefined} */
 export function validCid(cid) {
   return typeof cid === "string" && CID_RE.test(cid) ? cid : undefined;
 }
 
-/** A typed user turn: prune done tasks, queue the turn, record its chat item (with its cid when
- * valid), acknowledge a valid cid with `user_ack`, and note human activity for Pulse.
+/** A typed user turn: prune done tasks, queue the turn, acknowledge it with `user_ack` (its valid
+ * cid, else an id of the server's own)
+ * carrying the turn's text (the server makes the owner's chat entry from it, #176), and note human
+ * activity for Pulse.
  * @param {Extract<ClientMsg, { type: "user_input" }>} msg
  * @param {{ send: Send, inbox: InboxLike, holder: PendingHolder, session: SessionState }} deps */
 function handleUserInput(msg, { send, inbox, holder, session }) {
@@ -291,13 +295,12 @@ function handleUserInput(msg, { send, inbox, holder, session }) {
   if (holder.textWait) Object.assign(holder.textWait, { sent: false, line: "" });
   // Pasted images ride along as base64 image blocks ahead of the text.
   inbox.push(userInputTurn(msg));
-  // The page shows this turn as the user's chat entry (chat.js addUser); an image-only turn has
-  // no text, so no chat item, as on a resume.
-  const cid = validCid(msg.cid);
+  // The page shows this turn as pending until the ack; the ack's chat entry (stamped in deliver)
+  // takes its place in the chat. An image-only turn has no text, so no history item. A turn with no
+  // valid cid gets an id of the server's own, so its owner entry is made the same way.
+  const cid = validCid(msg.cid) ?? `srv-${randomUUID()}`;
   const text = msg.text.trim();
-  if (text) holder.chat.add(cid ? { role: "user", text, cid } : { role: "user", text });
-  // The ack tells the page the turn is in: it stops keeping it as pending across a history replace.
-  if (cid) send(/** @type {import("../../lib/types.js").UserAckMsg} */ ({ type: "user_ack", cid }));
+  send(/** @type {import("../../lib/types.js").UserAckMsg} */ ({ type: "user_ack", cid, text }));
   // Any human turn makes THIS session the Pulse delivery target and silently wakes a sleeping
   // Pulse — sleep is not off, so nobody has to remember to switch it back on.
   if (session.pulseId != null) features().pulse.noteHumanActivity(session.pulseId);
@@ -323,7 +326,12 @@ export function handleClientMessage(raw, { log, send, inbox, holder, session, ke
     // applyAnswer is the one path that resolves a card from a reply (#132): it checks the boot (ids
     // restart from 1 after a server restart, #115), resolves the card once through removePending
     // (activity stamp, #60) and keeps a receipt. Every reply gets exactly one reply_result back.
-    send({ type: "reply_result", ...applyAnswer(holder, msg) });
+    // An applied answer carries the boot applyAnswer verified, so deliver finds its card's chat entry
+    // and settles it: with the reply's note when it carried one, else ANSWERED_CARD_NOTE (#176).
+    const result = applyAnswer(holder, msg);
+    const note = typeof msg.note === "string" ? { note: msg.note } : {};
+    const settle = result.applied ? { boot: msg.boot, ...note } : {};
+    send({ type: "reply_result", ...result, ...settle });
   } else if (msg.type === "policy") {
     // Echo the policy now in force (the applied value, or the current one for a refused value), so
     // a page that showed its own pick converges to the server's in every order (a queued pick

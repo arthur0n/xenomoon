@@ -40,6 +40,7 @@ import { currentStatus, runningNow } from "../core/http/status.js";
 import { makeStatusStream } from "../core/http/status-stream.js";
 import { attachSessionUpgrade } from "../core/http/upgrade.js";
 import { liveSessions, nextActivity, onStatusChange } from "../core/registry.js";
+import { saveAllChats } from "../core/chat-store.js";
 import { releaseHeldRetries } from "../core/stream.js";
 import { makeContinuePost, makePausePost, readPause } from "../features/tasks/pause.js";
 import { broadcastBoard, stopSessionByKey } from "../core/connection.js";
@@ -457,6 +458,10 @@ function onListening() {
   // Background health sweeps for enabled paid agents — feeds the rail strip's live ⚠
   // (e.g. Hermes up but web search backend missing) without the user clicking Test.
   startHealthSweeps();
+  // A chat save still waiting on its timer is written before a SIGINT/SIGTERM exit (#176).
+  registerShutdownStep("chat-saves", () => {
+    saveAllChats(liveSessions());
+  });
   // Work built outside the hub (#191): landed issues move to Proof, due Proofs get their turn.
   if (PROJECT_FOUND) {
     const landing = startOutsideLanding({

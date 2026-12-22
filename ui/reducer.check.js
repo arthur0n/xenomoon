@@ -4,11 +4,19 @@
 // the identity-diff invariant the store's selectors depend on. Runs in `npm test` (so in
 // `npm run validate`).
 import assert from "node:assert/strict";
-import { absorbByText, reduce } from "./app/src/core/reducer.js";
+import { absorbByText, reduce as fold } from "./app/src/core/reducer.js";
 import { initialState } from "./app/src/core/state.js";
 import { chatItem } from "./lib/chat-items.js";
+import { createTimeline } from "./lib/chat-timeline.js";
 
 /** @typedef {import("./lib/types.js").ServerMsg} ServerMsg */
+/** @typedef {import("./app/src/core/state.js").State} State */
+
+/** One session's stamp (#176): every message a check feeds reaches the page as the server's
+ * deliver sends it, with its chat entries. */
+const { stamp } = createTimeline();
+/** @param {State} s @param {ServerMsg} m @returns {State} */
+const reduce = (s, m) => fold(s, stamp(m));
 /** @typedef {import("./lib/types.js").ContentBlock} ContentBlock */
 
 let passed = 0;
@@ -247,11 +255,21 @@ check("an equivalent running snapshot is identity-preserving (no repaint)", () =
   assert.equal(s1.running, s0.running); // same ref → per-slice notify skips it
 });
 
-// ---- history snapshot and the one chat item per main message (#96) ----
+// ---- history: the session's chat timeline, merged by counter (#96, #176) ----
 
-/** @param {import("./lib/types.js").HistoryItem[]} items @returns {ServerMsg} */
-const history = (items) => ({ type: "history", items });
-/** @type {import("./lib/types.js").HistoryItem[]} */
+/** A turn a history carries: the owner's (with the cid of a typed turn) or main's.
+ * @typedef {{ role: "user" | "assistant", text: string, cid?: string }} Turn */
+/** Turn `i` as the server's timeline holds it: placed long before this file's live entries, with
+ * a counter no live entry has. @param {Turn} t @param {number} i
+ * @returns {import("./app/src/core/state.js").ChatEntry} */
+const turnEntry = (t, i) => {
+  const place = { at: i + 1, seq: 10_000 + i };
+  if (t.role === "assistant") return { ...place, kind: "agent", who: "main", text: t.text };
+  return { ...place, kind: "user", text: t.text, ...(t.cid ? { cid: t.cid } : {}) };
+};
+/** @param {Turn[]} turns @returns {ServerMsg} */
+const history = (turns) => ({ type: "history", entries: turns.map(turnEntry) });
+/** @type {Turn[]} */
 const SNAP = [
   { role: "user", text: "hi" },
   { role: "assistant", text: "hello there" },
@@ -260,53 +278,60 @@ const SNAP_CHAT = [
   { kind: "user", text: "hi" },
   { kind: "agent", who: "main", text: "hello there" },
 ];
+/** The chat without each entry's place (`at`, `seq`). @param {State} s */
+const plain = (s) => s.chat.map(({ at: _at, seq: _seq, ...e }) => e);
+/** What the chat column draws as text: the entries, then the pending typed turns (#176).
+ * @param {State} s @returns {string[]} */
+const drawn = (s) => [
+  ...s.chat.flatMap((e) => (e.kind === "user" || e.kind === "agent" ? [e.text ?? ""] : [])),
+  ...s.pendingTurns.map((t) => t.text),
+];
 
-check("history replaces the chat (banner, user, agent gone) and keeps other slices", () => {
-  /** @type {import("./app/src/core/state.js").State} */
-  const s0 = {
-    ...initialState(),
-    chat: [
+check(
+  "history merges by counter: the page's own entries keep their place; other slices kept",
+  () => {
+    /** @type {State} */
+    const s0 = {
+      ...initialState(),
+      chat: [
+        { kind: "banner", text: "denied", at: 5, seq: 1 },
+        { kind: "user", text: "old", at: 6, seq: 2 },
+        { kind: "agent", who: "main", text: "old answer", at: 7, seq: 3 },
+      ],
+      approvals: [
+        { id: 7, key: "b#7#0", kind: "permission", boot: "b", replay: "{}", toolName: "Write" },
+      ],
+      tasks: [{ id: "t1", title: "x", owner: "agent", status: "pending", created: "" }],
+      activity: [{ kind: "say", agent: "dev", text: "working" }],
+    };
+    const s1 = reduce(s0, history(SNAP));
+    assert.deepEqual(plain(s1), [
+      ...SNAP_CHAT,
       { kind: "banner", text: "denied" },
       { kind: "user", text: "old" },
       { kind: "agent", who: "main", text: "old answer" },
-    ],
-    approvals: [
-      {
-        id: 7,
-        key: "b#7#0",
-        kind: "permission",
-        boot: "b",
-        replay: "{}",
-        at: 0,
-        toolName: "Write",
-      },
-    ],
-    tasks: [{ id: "t1", title: "x", owner: "agent", status: "pending", created: "" }],
-    activity: [{ kind: "say", agent: "dev", text: "working" }],
-  };
-  const s1 = reduce(s0, history(SNAP));
-  assert.deepEqual(s1.chat, SNAP_CHAT);
-  assert.equal(s1.approvals, s0.approvals);
-  assert.equal(s1.tasks, s0.tasks);
-  assert.equal(s1.activity, s0.activity);
-});
+    ]);
+    assert.equal(s1.approvals, s0.approvals);
+    assert.equal(s1.tasks, s0.tasks);
+    assert.equal(s1.activity, s0.activity);
+  },
+);
 
-check("a second identical history leaves the chat deep-equal (no doubles)", () => {
+check("a second identical history returns the same state (no doubles)", () => {
   const s1 = reduce(initialState(), history(SNAP));
-  const s2 = reduce(s1, history(SNAP));
-  assert.deepEqual(s2.chat, SNAP_CHAT);
-  assert.equal(s2.chat.length, 2);
+  assert.equal(reduce(s1, history(SNAP)), s1);
+  assert.deepEqual(plain(s1), SNAP_CHAT);
 });
 
-check("history with more or fewer entries than the page had gives exactly the snapshot", () => {
+check("a longer history adds only its new entry; a shorter one removes nothing", () => {
   const two = reduce(initialState(), history(SNAP));
   const more = reduce(two, history([...SNAP, { role: "user", text: "more" }]));
-  assert.deepEqual(more.chat, [...SNAP_CHAT, { kind: "user", text: "more" }]);
+  assert.deepEqual(plain(more), [...SNAP_CHAT, { kind: "user", text: "more" }]);
   const fewer = reduce(more, history([SNAP[0] ?? { role: "user", text: "" }]));
-  assert.deepEqual(fewer.chat, [{ kind: "user", text: "hi" }]);
+  assert.equal(fewer, more);
 });
 
-check("a live main message and the same message as a history item give the same chat entry", () => {
+check("a history carrying the live main message's entry gives the same chat as live", () => {
   /** @type {ContentBlock[]} */
   const content = [
     { type: "text", text: " one " },
@@ -318,8 +343,8 @@ check("a live main message and the same message as a history item give the same 
   assert.equal(live.chat.length, 1);
   assert.equal(live.chat[0]?.text, item?.text);
   assert.equal(live.activity.length > 0, true); // the tool use is still recorded
-  const stored = reduce(initialState(), history(item ? [item] : []));
-  assert.deepEqual(stored.chat, live.chat);
+  const reloaded = reduce(initialState(), { type: "history", entries: live.chat });
+  assert.deepEqual(reloaded.chat, live.chat);
 });
 
 check(
@@ -355,23 +380,23 @@ check("an assistant event with no text blocks adds no chat entry and does not th
 
 // ---- a typed turn the server has not confirmed survives a chat replace (#96) ----
 
-/** The state chat.js addUser builds: the entry with its cid, the cid pending.
- * @param {import("./app/src/core/state.js").State} s @param {string} text @param {string} cid */
-const typed = (s, text, cid) => ({
-  ...s,
-  chat: [...s.chat, /** @type {const} */ ({ kind: "user", text, cid })],
-  pendingTurns: [...s.pendingTurns, cid],
-});
-/** @param {string} cid @returns {ServerMsg} */
-const ack = (cid) => ({ type: "user_ack", cid });
-/** @param {import("./app/src/core/state.js").State} s @param {string} text */
-const count = (s, text) => s.chat.filter((e) => e.kind === "user" && e.text === text).length;
+/** The state store.js addUser builds: the turn pending, not yet in the chat (#176).
+ * @param {State} s @param {string} text @param {string} cid @returns {State} */
+const typed = (s, text, cid) => ({ ...s, pendingTurns: [...s.pendingTurns, { cid, text }] });
+/** The server's ack of a typed turn (stamped by `reduce` with the owner's entry).
+ * @param {string} cid @param {string} [text] @returns {ServerMsg} */
+const ack = (cid, text = "go") => ({ type: "user_ack", cid, text });
+/** How many times `text` is drawn as a user turn (an entry or a pending turn).
+ * @param {State} s @param {string} text */
+const count = (s, text) =>
+  s.chat.filter((e) => e.kind === "user" && e.text === text).length +
+  s.pendingTurns.filter((t) => t.text === text).length;
 
-check("user_ack removes the cid from pendingTurns and keeps the chat reference", () => {
+check("user_ack moves the turn from pendingTurns into the chat as the server's entry", () => {
   const s1 = typed(initialState(), "go", "c1");
   const s2 = reduce(s1, ack("c1"));
   assert.deepEqual(s2.pendingTurns, []);
-  assert.equal(s2.chat, s1.chat);
+  assert.deepEqual(plain(s2), [{ kind: "user", text: "go", cid: "c1" }]);
 });
 
 check(
@@ -379,14 +404,14 @@ check(
   () => {
     const s1 = typed(initialState(), "go", "c1");
     const s2 = reduce(s1, history(SNAP));
-    assert.deepEqual(s2.chat, [...SNAP_CHAT, { kind: "user", text: "go", cid: "c1" }]);
-    assert.deepEqual(s2.pendingTurns, ["c1"]);
-    assert.equal(s2.chat[2], s1.chat[0]); // same object
+    assert.deepEqual(drawn(s2), ["hi", "hello there", "go"]);
+    assert.equal(s2.pendingTurns, s1.pendingTurns); // same pending list
     const s3 = reduce(s2, history(SNAP));
     assert.equal(s3, s2); // equal result keeps the references
     const s4 = reduce(s3, ack("c1"));
     assert.deepEqual(s4.pendingTurns, []);
-    const s5 = reduce(s4, history([...SNAP, { role: "user", text: "go", cid: "c1" }]));
+    // the server's history holds the acknowledged turn's entry, with its counter
+    const s5 = reduce(s4, { type: "history", entries: [...SNAP.map(turnEntry), ...s4.chat] });
     assert.equal(count(s5, "go"), 1);
     assert.deepEqual(s5.pendingTurns, []);
   },
@@ -403,26 +428,29 @@ check(
   },
 );
 
+/** The cids still pending. @param {State} s */
+const cids = (s) => s.pendingTurns.map((t) => t.cid);
+
 check("two pending turns keep their original order after a replace", () => {
   const s1 = typed(typed(initialState(), "first", "c1"), "second", "c2");
   const s2 = reduce(s1, history(SNAP));
-  assert.deepEqual(
-    s2.chat.map((e) => e.text),
-    ["hi", "hello there", "first", "second"],
-  );
-  assert.deepEqual(s2.pendingTurns, ["c1", "c2"]);
+  assert.deepEqual(drawn(s2), ["hi", "hello there", "first", "second"]);
+  assert.deepEqual(cids(s2), ["c1", "c2"]);
 });
 
-check("an acknowledged local turn that is not in the snapshot is not kept by a replace", () => {
-  const s1 = reduce(typed(initialState(), "go", "c1"), ack("c1"));
-  const s2 = reduce(s1, history(SNAP));
-  assert.deepEqual(s2.chat, SNAP_CHAT);
-  assert.equal(count(s2, "go"), 0);
-});
+check(
+  "an acknowledged local turn that is not in the history stays: a history never replaces",
+  () => {
+    const s1 = reduce(typed(initialState(), "go", "c1"), ack("c1"));
+    const s2 = reduce(s1, history(SNAP));
+    assert.deepEqual(plain(s2), [...SNAP_CHAT, { kind: "user", text: "go", cid: "c1" }]);
+    assert.equal(count(s2, "go"), 1);
+  },
+);
 
-check("user_ack for an unknown cid returns the same state object", () => {
+check("user_ack with no entry for an unknown cid returns the same state object", () => {
   const s1 = typed(initialState(), "go", "c1");
-  assert.equal(reduce(s1, ack("zzz")), s1);
+  assert.equal(fold(s1, ack("zzz")), s1);
 });
 
 check(
@@ -431,16 +459,13 @@ check(
     const s1 = typed(initialState(), "mine", "c1");
     const s2 = reduce(s1, history([...SNAP, { role: "user", text: "theirs", cid: "other" }]));
     assert.equal(count(s2, "theirs"), 1);
-    assert.deepEqual(s2.pendingTurns, ["c1"]);
-    assert.deepEqual(
-      s2.chat.map((e) => e.text),
-      ["hi", "hello there", "theirs", "mine"],
-    );
+    assert.deepEqual(cids(s2), ["c1"]);
+    assert.deepEqual(drawn(s2), ["hi", "hello there", "theirs", "mine"]);
   },
 );
 // ---- a pending typed turn matches a cid-less snapshot item by text (#96) ----
 
-/** @param {string} text @returns {import("./lib/types.js").HistoryItem} */
+/** @param {string} text @returns {Turn} */
 const storedUser = (text) => ({ role: "user", text });
 
 check("lost ack then disk resume: a cid-less stored turn absorbs the pending turn", () => {
@@ -449,18 +474,17 @@ check("lost ack then disk resume: a cid-less stored turn absorbs the pending tur
   const s2 = reduce(s1, history(items));
   assert.equal(count(s2, "go"), 1);
   assert.deepEqual(s2.pendingTurns, []);
-  assert.deepEqual(s2.chat, [...SNAP_CHAT, { kind: "user", text: "go" }]);
+  assert.deepEqual(plain(s2), [...SNAP_CHAT, { kind: "user", text: "go" }]);
   assert.equal(reduce(s2, history(items)), s2);
 });
 
 check("two pending turns, one cid-less item: the newer is absorbed, the older stays", () => {
   const s1 = typed(typed(initialState(), "go", "c1"), "go", "c2");
-  const older = s1.chat[0];
+  const older = s1.pendingTurns[0];
   const s2 = reduce(s1, history([...SNAP, storedUser("go")]));
-  assert.deepEqual(s2.pendingTurns, ["c1"]);
-  assert.equal(s2.chat.length, 4);
-  assert.equal(s2.chat[3], older); // same object, after the snapshot
-  assert.deepEqual(s2.chat.slice(0, 3), [...SNAP_CHAT, { kind: "user", text: "go" }]);
+  assert.deepEqual(cids(s2), ["c1"]);
+  assert.equal(s2.pendingTurns[0], older); // same object, drawn after the snapshot
+  assert.deepEqual(plain(s2), [...SNAP_CHAT, { kind: "user", text: "go" }]);
   assert.equal(count(s2, "go"), 2);
 });
 
@@ -470,50 +494,40 @@ check("two pending turns, two cid-less items: both absorbed, none kept locally",
   const s2 = reduce(s1, history(items));
   assert.deepEqual(s2.pendingTurns, []);
   assert.equal(count(s2, "go"), 2); // each item used once, not twice
-  assert.deepEqual(
-    s2.chat.map((e) => e.text),
-    ["go", "hi", "hello there", "go"],
-  ); // snapshot order unchanged
+  assert.deepEqual(drawn(s2), ["go", "hi", "hello there", "go"]); // snapshot order unchanged
   assert.ok(s2.chat.every((e) => !("cid" in e)));
 });
 
 check("a different text is not absorbed: the pending turn is kept and stays pending", () => {
   const s1 = typed(initialState(), "go", "c1");
   const s2 = reduce(s1, history([...SNAP, storedUser("stop")]));
-  assert.deepEqual(s2.pendingTurns, ["c1"]);
-  assert.deepEqual(
-    s2.chat.map((e) => e.text),
-    ["hi", "hello there", "stop", "go"],
-  );
-  assert.equal(s2.chat[3], s1.chat[0]);
+  assert.deepEqual(cids(s2), ["c1"]);
+  assert.deepEqual(drawn(s2), ["hi", "hello there", "stop", "go"]);
+  assert.equal(s2.pendingTurns, s1.pendingTurns);
 });
 
 check("a snapshot item with another cid and the same text does not absorb the turn", () => {
   const s1 = typed(initialState(), "go", "c1");
   const s2 = reduce(s1, history([...SNAP, { role: "user", text: "go", cid: "other" }]));
-  assert.deepEqual(s2.pendingTurns, ["c1"]);
+  assert.deepEqual(cids(s2), ["c1"]);
   assert.equal(count(s2, "go"), 2);
-  assert.equal(s2.chat[3], s1.chat[0]);
+  assert.equal(s2.pendingTurns, s1.pendingTurns);
 });
 
 check("trimming: whitespace and multi-line local text match the stored trimmed text", () => {
   const s1 = typed(typed(initialState(), "  go  \n", "c1"), "a\nb\n", "c2");
   const s2 = reduce(s1, history([...SNAP, storedUser("go"), storedUser("a\nb")]));
   assert.deepEqual(s2.pendingTurns, []);
-  assert.deepEqual(
-    s2.chat.map((e) => e.text),
-    ["hi", "hello there", "go", "a\nb"],
-  );
+  assert.deepEqual(drawn(s2), ["hi", "hello there", "go", "a\nb"]);
 });
 
 check("an assistant item with the same text and no cid never absorbs a pending turn", () => {
   const s1 = typed(initialState(), "go", "c1");
   const s2 = reduce(s1, history([...SNAP, { role: "assistant", text: "go" }]));
-  assert.deepEqual(s2.pendingTurns, ["c1"]);
-  assert.equal(s2.chat.length, 4);
-  assert.equal(s2.chat[3], s1.chat[0]);
-  const typedEntry = /** @type {const} */ ({ kind: "user", text: "go", cid: "c1" });
-  assert.equal(absorbByText([typedEntry], [{ role: "assistant", text: "go" }]).size, 0);
+  assert.deepEqual(cids(s2), ["c1"]);
+  assert.equal(drawn(s2).length, 4);
+  assert.equal(s2.pendingTurns, s1.pendingTurns);
+  assert.equal(absorbByText([{ cid: "c1", text: "go" }], [turnEntry({ role: "assistant", text: "go" }, 0)]).size, 0); // prettier-ignore
 });
 
 console.log(`\n${passed} checks passed`);

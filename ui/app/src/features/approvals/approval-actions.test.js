@@ -27,12 +27,12 @@ function at(store, i = 0) {
   return a;
 }
 
-void test("answerApproval sends the reply with id and boot, then marks the card sending", () => {
+void test("answerApproval sends the reply with id, boot and the card's note (#176), then marks the card sending", () => {
   const { store, send, sent } = setup();
   assert.equal(answerApproval({ store, send }, at(store), { allow: true }, "Allowed"), true);
   assert.deepEqual(sent, [
     {
-      msg: { type: "reply", id: 1, boot: "b1", payload: { allow: true } },
+      msg: { type: "reply", id: 1, boot: "b1", payload: { allow: true }, note: "Allowed" },
       settledAtSend: undefined,
     },
   ]);
@@ -54,7 +54,7 @@ void test("a second answer to the same card sends nothing and changes nothing", 
 void test("a card without boot replies with boot ''", () => {
   const { store, send, sent } = setup({ ...card, boot: undefined });
   answerApproval({ store, send }, at(store), { cancelled: true }, "Cancelled");
-  assert.deepEqual(sent[0]?.msg, { type: "reply", id: 1, boot: "", payload: { cancelled: true } });
+  assert.deepEqual(sent[0]?.msg, { type: "reply", id: 1, boot: "", payload: { cancelled: true }, note: "Cancelled" }); // prettier-ignore
 });
 
 void test("a replay after a settle reopens the card, and answering it sends again", () => {

@@ -2,6 +2,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  projectChatDir,
   projectLogDir,
   projectOwnerRulesFile,
   PROTECTED_READ_DENY,
@@ -160,11 +161,53 @@ test("protectedStateDeny for pause.json names the ops that set and end the pause
 
 // #214: the spawn marks are state too — only the stream tracker writes them.
 // #222: the owner's switches are state too — only ui/server/core/owner-rules.js writes them.
-test("STATE_NAMES lists the five state files", () => {
+// #176: each session's saved chat is state too — only ui/server/core/chat-store.js writes it.
+test("STATE_NAMES lists the five state files and the chat/ folder", () => {
   assert.deepEqual(
     [...STATE_NAMES],
-    ["tasks.json", "settings.json", "pause.json", "spawn-marks.json", "owner-rules.json"],
+    ["tasks.json", "settings.json", "pause.json", "spawn-marks.json", "owner-rules.json", "chat/"],
   );
+});
+
+test("protectedStateFile names any file of .xenomoon/chat/, in any case and through a link; its refusal says the server saves it", () => {
+  assert.equal(protectedStateFile(path.join(proj, ".xenomoon/chat/s-1.json"), proj), "chat/");
+  assert.equal(protectedStateFile(".XENOMOON/Chat/x.tmp", proj), "chat/");
+  assert.equal(protectedStateFile("app/.xenomoon/chat/s-1.json", proj), "chat/");
+  assert.equal(protectedStateFile("chat/s-1.json", proj), null);
+  assert.equal(projectChatDir("/a/b"), "/a/b/.xenomoon/chat");
+  const p = path.join(root, "chat-linked");
+  mkdirSync(path.join(p, ".xenomoon"), { recursive: true });
+  mkdirSync(path.join(p, "elsewhere"));
+  symlinkSync("../elsewhere", path.join(p, ".xenomoon", "chat"));
+  assert.equal(protectedStateFile("elsewhere/s-1.json", p), "chat/");
+  assert.match(protectedStateDeny("chat/"), /Direct edits of \.xenomoon\/chat\/ are refused/);
+  assert.match(protectedStateDeny("chat/"), /server saves each session's chat/);
+});
+
+test("protectedStateFile protects the chat folder itself and every path below it, in any spelling and through a link", () => {
+  for (const p of [
+    ".xenomoon/chat",
+    ".xenomoon/chat/",
+    "./.xenomoon//chat",
+    ".XENOMOON/CHAT/",
+    ".xenomoon/chat/deeper/s-1.json",
+    ".xenomoon/Chat/a/b/c",
+    path.join(proj, "app/.xenomoon/chat/x/"),
+  ])
+    assert.equal(protectedStateFile(p, proj), "chat/", p);
+  assert.equal(protectedStateFile(".xenomoon/chatter/s-1.json", proj), null);
+  assert.equal(protectedStateFile(".xenomoon/logs/chat/s-1.json", proj), null);
+  const p = path.join(root, "chat-linked-deep");
+  mkdirSync(path.join(p, ".xenomoon"), { recursive: true });
+  mkdirSync(path.join(p, "away", "sub"), { recursive: true });
+  symlinkSync("../away", path.join(p, ".xenomoon", "chat"));
+  assert.equal(protectedStateFile("away", p), "chat/", "the folder a linked chat names");
+  assert.equal(
+    protectedStateFile("away/sub/s-1.json", p),
+    "chat/",
+    "a deeper path through the link",
+  );
+  assert.equal(protectedStateFile("awayx/s-1.json", p), null);
 });
 
 test("protectedStateFile names owner-rules.json; its refusal says only the owner changes it on his page", () => {

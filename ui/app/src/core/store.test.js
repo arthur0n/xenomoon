@@ -50,16 +50,16 @@ void test("markOpen and markClosed make the old page's connection changes", () =
   );
 });
 
-void test("addUser pushes a pending user turn with the injected cid", () => {
+void test("addUser keeps the typed turn pending with the injected cid; the chat waits for its ack (#176)", () => {
   const store = makeStore({ newCid: () => "c1" });
   assert.equal(store.addUser("hi"), "c1");
   store.addUser("pic", ["data:a"]);
   const s = store.getState();
-  assert.deepEqual(s.chat, [
-    { kind: "user", text: "hi", cid: "c1" },
-    { kind: "user", text: "pic", images: ["data:a"], cid: "c1" },
+  assert.deepEqual(s.chat, []);
+  assert.deepEqual(s.pendingTurns, [
+    { cid: "c1", text: "hi" },
+    { cid: "c1", text: "pic", images: ["data:a"] },
   ]);
-  assert.deepEqual(s.pendingTurns, ["c1", "c1"]);
 });
 
 void test("useStore returns the selected part of the given store's state", () => {

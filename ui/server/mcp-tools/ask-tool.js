@@ -480,7 +480,7 @@ async function askPreset(send, log, input, key) {
       normalizeQ(t.title) === normalizeQ(built.text),
   );
   if (!task || !inChat(built.preset.preset, list)) return FILED;
-  send(askCardMsg(task, options, built.preset, agent));
+  // The `tasks` message above placed its card in the chat: a "board" entry at the task's `created` (#176).
   return shownInChat(task.id, built.preset.preset);
 }
 
@@ -514,24 +514,6 @@ function chatBusy(kind, list) {
   return fail(
     `ask refused: one question at a time in the chat: ${open.id} ("${open.preset ?? "wait"}") is still open. Wait for its answer; it arrives as a turn.`,
   );
-}
-
-/** The chat card bound to the board record: same task id; the browser answers it with the board's
- * own answer message (`task_update`, op "update", id = taskId), so the board task stays the one
- * record. Not a paused interaction: nothing waits on it server-side.
- * @param {Task} task @param {{ label: string, meaning: string }[]} options
- * @param {BuiltPreset["preset"]} preset @param {string} agent */
-export function askCardMsg(task, options, preset, agent) {
-  return {
-    type: "ask_card",
-    taskId: task.id,
-    question: task.title,
-    options,
-    preset: preset.preset,
-    ...(preset.repo ? { repo: preset.repo } : {}),
-    ...(preset.issue ? { issue: preset.issue } : {}),
-    agent,
-  };
 }
 
 /** The tool result of a question shown in the chat; a setup question's record is not on the board.

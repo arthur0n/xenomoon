@@ -20,6 +20,27 @@ export function markSending(s, key, payload, note, denied) {
   return { ...s, approvals: s.approvals.map((a) => (a === target ? { ...rest, sending } : a)) };
 }
 
+/** A card the page can no longer answer: settled with `note` (settled wins over `sending`,
+ * card-view.js). @param {Approval} a @param {string} note @returns {Approval} */
+export function settleCard(a, note) {
+  return { ...a, settled: { note } };
+}
+
+/** The approvals with every unsettled one whose card entry (same `id` and `boot`) carries a note
+ * settled with that note: the entry wins (a page kept open over a server restart holds a card
+ * the server ended). The same array when none changes.
+ * @param {readonly Approval[]} approvals
+ * @param {readonly import("./state.js").ChatEntry[]} entries @returns {Approval[]} */
+export function settleNotedCards(approvals, entries) {
+  /** @param {Approval} a */
+  const noteOf = (a) =>
+    entries.find((e) => e.kind === "card" && e.note && e.id === a.id && (e.boot ?? "") === a.boot)
+      ?.note;
+  const ended = approvals.filter((a) => !a.settled && noteOf(a));
+  if (!ended.length) return /** @type {Approval[]} */ (approvals);
+  return approvals.map((a) => (ended.includes(a) ? settleCard(a, noteOf(a) ?? "") : a));
+}
+
 /** Fold one `reply_result`: the newest sending card with its id settles (applied) or opens again
  * with `refused` (not applied). No sending card with that id: `s` unchanged.
  * @param {State} s @param {ReplyResult} msg @returns {State} */

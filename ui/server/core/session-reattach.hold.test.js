@@ -110,5 +110,8 @@ test("open card: a detached session with an open card outlives the grace and get
   t.mock.timers.tick(GRACE * 3);
   assert.equal(findByKey(key), ls, "still live");
   const back = connect(`/?session=${key}`);
-  assert.deepEqual(back.sent.at(-1), msg);
+  // the card again, with its chat entry (its place, stamped by deliver, #176)
+  const { entries, ...card } = /** @type {{ entries?: { kind: string, id?: number }[] }} */ (back.sent.at(-1)); // prettier-ignore
+  assert.deepEqual(card, msg);
+  assert.deepEqual(entries?.map((e) => [e.kind, e.id]), [["card", 7]]); // prettier-ignore
 });

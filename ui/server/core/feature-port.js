@@ -85,7 +85,7 @@
 
 /**
  * @typedef {object} TranscriptsFeature
- * @property {(id: string) => HistoryItem[]} sessionHistory
+ * @property {(id: string, since?: number | null) => HistoryItem[]} sessionHistory
  */
 
 /**

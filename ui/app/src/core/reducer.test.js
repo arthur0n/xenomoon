@@ -8,6 +8,7 @@ import { reduce } from "./reducer.js";
 import { initialState } from "./state.js";
 import { markSending } from "./card-reply.js";
 import { cardView } from "../features/approvals/card-view.js";
+import { createTimeline } from "../../../lib/chat-timeline.js";
 
 /** @typedef {import("../../../lib/types.js").ServerMsg} ServerMsg */
 
@@ -110,43 +111,55 @@ void test("a replay after a local settle appends a new pending card with a new k
   assert.deepEqual(s1.approvals[0]?.settled, { note: "Allowed" });
 });
 
-void test("at is the chat length when the card arrives", () => {
-  const s0 = { ...initialState(), chat: [{ kind: /** @type {const} */ ("banner"), text: "x" }] };
-  assert.equal(reduce(s0, perm()).approvals[0]?.at, 1);
-});
-
+// #176: a card's place is its chat entry, stamped by the server (createTimeline is deliver's stamp).
+/** A fresh session timeline whose clock ticks 10 ms a message; `live` stamps and narrows. */
+function liveTimeline() {
+  let t = 0;
+  const tl = createTimeline({ now: () => (t += 10) });
+  /** @param {ServerMsg} m @returns {ServerMsg} */
+  const live = (m) => msg(tl.stamp(/** @type {{ type: string }} */ (m)));
+  return live;
+}
 const status = msg({ type: "status", text: "s" });
-const emptyHistory = msg({ type: "history", items: [] });
 
-void test("a history that replaces the chat: card A past the end moves to 0, then B lands at 0", () => {
-  const before = [status, status, status, perm(1)].reduce(reduce, initialState());
-  assert.equal(before.approvals[0]?.at, 3);
-  const after = reduce(before, emptyHistory);
-  assert.equal(after.chat.length, 0);
-  assert.equal(after.approvals[0]?.at, 0);
-  assert.equal(before.approvals[0]?.at, 3); // a new object, the old one untouched
-  assert.equal(reduce(after, perm(1)), after); // the identical replay changes nothing
-  const s = reduce(after, perm(2));
-  assert.deepEqual(
-    s.approvals.map((a) => [a.id, a.at]),
-    [
-      [1, 0],
-      [2, 0],
-    ],
-  );
-  assert.equal(s.approvals[0], after.approvals[0]);
+void test("a card's entry takes its stamped place in the chat, also when it arrives after later ones; a replay keeps it", () => {
+  const live = liveTimeline();
+  const card = live(perm(1)); // stamped first, delivered second
+  const s = [live(status), card, live(status)].reduce(reduce, initialState());
+  assert.deepEqual(s.chat.map((e) => [e.kind, e.seq]), [["card", 1], ["banner", 2], ["banner", 3]]); // prettier-ignore
+  assert.equal(reduce(s, live(perm(1))), s); // the replay is stamped with the same entry
 });
 
-void test("history at-clamp references: unmoved cards and an unmoved list keep theirs", () => {
-  const s0 = [status, perm(1), status, status, perm(2)].reduce(reduce, initialState());
-  const s1 = reduce(s0, msg({ type: "history", items: [{ role: "assistant", text: "x" }] }));
-  assert.equal(s1.approvals[0], s0.approvals[0]); // at 1, not past the new length 1
-  assert.notEqual(s1.approvals[1], s0.approvals[1]);
-  assert.equal(s1.approvals[1]?.at, 1);
-  const s2 = reduce(s1, msg({ type: "history", items: [{ role: "assistant", text: "y" }] }));
-  assert.notEqual(s2.chat, s1.chat);
-  assert.equal(s2.approvals, s1.approvals);
-  assert.equal(reduce(s2, msg({ type: "history", items: [{ role: "assistant", text: "y" }] })), s2);
+void test("user_ack: the pending turn leaves and the server's entry takes its place with this page's pictures", () => {
+  const start = { ...initialState(), pendingTurns: [{ cid: "c1", text: "look", images: ["data:a"] }] }; // prettier-ignore
+  const s = reduce(start, liveTimeline()(msg({ type: "user_ack", cid: "c1", text: "look" })));
+  assert.deepEqual(s.pendingTurns, []);
+  assert.deepEqual(s.chat, [{ kind: "user", cid: "c1", text: "look", images: ["data:a"], at: 10, seq: 1 }]); // prettier-ignore
+});
+
+void test("user_ack with a cid this page never sent: a new owner entry, and the pending turn of the same text stays", () => {
+  const start = { ...initialState(), pendingTurns: [{ cid: "c1", text: "look", images: ["data:a"] }] }; // prettier-ignore
+  const s = reduce(start, liveTimeline()(msg({ type: "user_ack", cid: "srv-1", text: "look" })));
+  assert.equal(s.pendingTurns, start.pendingTurns);
+  assert.deepEqual(s.chat, [{ kind: "user", cid: "srv-1", text: "look", at: 10, seq: 1 }]);
+});
+
+void test("a history holding a pending pictures-only turn moves its pictures onto the entry before the turn leaves", () => {
+  const start = { ...initialState(), pendingTurns: [{ cid: "c1", text: "", images: ["data:a"] }] }; // prettier-ignore
+  const history = msg({ type: "history", entries: [{ kind: "user", cid: "c1", text: "", at: 5, seq: 1 }] }); // prettier-ignore
+  const s = reduce(start, history);
+  assert.deepEqual(s.pendingTurns, []);
+  assert.deepEqual(s.chat, [{ kind: "user", cid: "c1", text: "", images: ["data:a"], at: 5, seq: 1 }]); // prettier-ignore
+});
+
+void test("a history merges its entries by place: cards and banners keep theirs, nothing is replaced", () => {
+  const live = liveTimeline();
+  const s0 = [live(status), live(perm(1)), live(status)].reduce(reduce, initialState());
+  const history = msg({ type: "history", entries: [{ kind: "agent", who: "main", text: "x", at: 15, seq: 9 }] }); // prettier-ignore
+  const s1 = reduce(s0, history);
+  assert.deepEqual(s1.chat.map((e) => e.kind), ["banner", "agent", "card", "banner"]); // prettier-ignore
+  assert.equal(s1.approvals, s0.approvals);
+  assert.equal(reduce(s1, history), s1); // an equal history keeps every reference
 });
 
 void test("keys stay unique and stable across a restart that reuses the id", () => {
@@ -192,9 +205,9 @@ void test("the thinking line keeps the verb, the full detail and whether it is c
 
 void test("a background denial's banner keeps the full target and is marked as holding paths", () => {
   const denied = { type: "permission_denied", toolName: "Write", target: LONG, background: true };
-  const s = reduce(initialState(), msg({ ...denied, agent: "developer" }));
+  const s = reduce(initialState(), liveTimeline()(msg({ ...denied, agent: "developer" })));
   const banner = s.chat.at(-1);
-  assert.equal(banner?.text.includes(`on \`${LONG}\``), true, banner?.text);
+  assert.equal(banner?.text?.includes(`on \`${LONG}\``), true, banner?.text);
   assert.equal(banner?.paths, true);
 });
 

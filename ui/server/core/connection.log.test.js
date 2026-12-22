@@ -25,10 +25,14 @@ test("createLogger: ownerRules, owner_rules and the rule's notice stay out of th
   logger.log("in", { type: "owner_rules", findings: true });
   logger.send({ type: "status", text: "#84 Design: answered by your rule", ownerRule: true });
   logger.send({ type: "status", text: "plain line" });
+  // #176: an owner-only chat entry carried by any message is dropped from the log copy
+  const owned = { at: 1, seq: 1, kind: "banner", text: "secret owner note", owner: true };
+  logger.log("out", { type: "history", entries: [owned, { at: 1, seq: 2, kind: "banner", text: "kept note" }] }); // prettier-ignore
   await once(logger.end(), "finish");
   const file = readdirSync(LOG_DIR).find((f) => f.startsWith("session-"));
   assert.ok(file);
   const text = readFileSync(path.join(LOG_DIR, file), "utf8");
   assert.match(text, /plain line/);
-  assert.doesNotMatch(text, /ownerRules|owner_rules|your rule|ownerRule/);
+  assert.match(text, /kept note/);
+  assert.doesNotMatch(text, /ownerRules|owner_rules|your rule|ownerRule|secret owner note/);
 });

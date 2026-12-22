@@ -424,11 +424,28 @@
  * )} DesignAnswer */
 /** Server -> browser: draw the Design screen. Joins the ServerMsg union with the websocket/reducer
  * wiring (eslint's exhaustive-switch rule needs a "design" case there the moment it does).
- * @typedef {{ type: "design", id: number, boot: string, input: DesignScreen, agent?: string }} DesignMsg */
-/** A chat item; `cid` is the client turn id of a typed user turn that carried one.
- * @typedef {{ role: "user" | "assistant", text: string, cid?: string }} HistoryItem */
-/** Server -> browser: the typed user turn with this client turn id was accepted and queued.
- * @typedef {{ type: "user_ack", cid: string }} UserAckMsg */
+ * @typedef {{ type: "design", id: number, boot: string, input: DesignScreen, agent?: string } & Stamped} DesignMsg */
+/** A chat turn read from a stored transcript (ui/lib/chat-items.js): a cold resume seeds the
+ * session's chat timeline with them (ui/lib/chat-timeline.js seed).
+ * @typedef {{ role: "user" | "assistant", text: string }} HistoryItem */
+/** What a chat entry is: the owner's typed turn, main's text, a banner, a board question card, an
+ * approval card (ask, form, design, permission) or the Plan card.
+ * @typedef {"user" | "agent" | "banner" | "board" | "card" | "plan"} ChatEntryKind */
+/** One chat entry with its place (#176). The server stamps it once, in createLogger's deliver
+ * (ui/lib/chat-timeline.js): `at` is the server time in ms (a board card: its task's `created`),
+ * `seq` the session's counter. The page orders its chat by `at`, then `seq`, and the same `seq`
+ * replaces (ui/app/src/core/chat-entries.js addEntry). `owner`: only the owner may read it (#222),
+ * never written to a log. A card entry names its card by `id` and `boot`; `note` is its answer note.
+ * `todos` (kind "plan" only): the latest non-empty TodoWrite list, the same items the TodoWrite
+ * event gives, updated in place by each later non-empty list, so a reload still draws the Plan.
+ * @typedef {{ at: number, seq: number, kind: ChatEntryKind, text?: string, who?: string,
+ *   cid?: string, taskId?: string, id?: number, boot?: string, note?: string, paths?: true,
+ *   owner?: true, todos?: Todo[] }} ChatEntry */
+/** The chat entries a server message carries (#176); absent on a message that adds none.
+ * @typedef {{ entries?: ChatEntry[] }} Stamped */
+/** Server -> browser: the typed user turn with this client turn id was accepted and queued; it
+ * carries the turn's text, from which the server makes the owner's chat entry (#176).
+ * @typedef {{ type: "user_ack", cid: string, text: string } & Stamped} UserAckMsg */
 /** Server -> browser, to every connected page of the project: its setup has started (the
  * `start_setup` click, first-boot.js startSetup), so each page hides its setup notice (the page's
  * connection hook clears `needsSetup` in its project-info store; the reducer keeps no state for it).
@@ -437,43 +454,39 @@
  * owns this set (its `runningByTask` map); the client reconciles `state.running`
  * against it so a missed lifecycle event self-heals on the next snapshot.
  * @typedef {{ taskId: string, toolUseId: string, label: string, desc: string, started: number, background: boolean }} RunningAgentWire */
-/** Server -> browser: a preset question drawn as a chat card, bound to board task `taskId`. The
- * page answers it with the board's `task_update` (op "update"); the reducer marks the card's place
- * with a "board" chat entry and the card itself is drawn there from the `tasks` snapshot.
- * @typedef {{ type: "ask_card", taskId: string, question: string,
- *   options: { label: string, meaning: string }[], preset: QuestionPreset, repo?: string,
- *   issue?: number, agent: string }} AskCardMsg */
 /** A permission card's button: "once" (allow this call), "always" (allow and remember), "deny".
  * The server lists them in the card's message (ui/lib/permission-buttons.js).
  * @typedef {"once" | "always" | "deny"} PermissionButton */
 /**
- * Server -> browser. Discriminated on `type`.
+ * Server -> browser. Discriminated on `type`. A message that adds chat entries carries them
+ * stamped (`Stamped`, #176); a board question card's place is a "board" entry of `tasks`. A
+ * `history` carries the session's chat timeline as entries. An `event`'s `agent` names the worker
+ * a task_notification settles (its running chip label).
  * @typedef {(
- *   | { type: "status", text: string, ownerRule?: true }
- *   | { type: "event", message: SdkEvent }
- *   | { type: "ask", id: number, boot: string, input: { questions?: Question[] }, agent?: string }
- *   | { type: "form", id: number, boot: string, input: FormSpec, agent?: string }
- *   | { type: "permission", id: number, boot: string, toolName: string, input: ToolInput, agent?: string, reason?: string, buttons?: readonly PermissionButton[] }
+ *   | ({ type: "status", text: string, ownerRule?: true } & Stamped)
+ *   | ({ type: "event", message: SdkEvent, agent?: string } & Stamped)
+ *   | ({ type: "ask", id: number, boot: string, input: { questions?: Question[] }, agent?: string } & Stamped)
+ *   | ({ type: "form", id: number, boot: string, input: FormSpec, agent?: string } & Stamped)
+ *   | ({ type: "permission", id: number, boot: string, toolName: string, input: ToolInput, agent?: string, reason?: string, buttons?: readonly PermissionButton[] } & Stamped)
  *   | { type: "policy", value: string }
- *   | { type: "history", items?: HistoryItem[] }
- *   | { type: "tasks", tasks: Task[] }
+ *   | { type: "history", entries: ChatEntry[] }
+ *   | ({ type: "tasks", tasks: Task[] } & Stamped)
  *   | { type: "task_refused", id: string }
  *   | { type: "running", agents: RunningAgentWire[] }
  *   | { type: "promotions", items: Promotion[] }
- *   | { type: "permission_denied", toolName: string, agent?: string, target?: string, reason?: string, background?: boolean }
+ *   | ({ type: "permission_denied", toolName: string, agent?: string, target?: string, reason?: string, background?: boolean } & Stamped)
  *   | { type: "context", percentage: number, totalTokens: number, maxTokens: number }
  *   | { type: "hermes", phase: "start" | "progress" | "done", runId?: string, text: string, persona?: string }
  *   | { type: "extAgent", agentId: string, label: string, color?: string, phase: "start" | "progress" | "done", runId?: string, text: string }
  *   | { type: "session", id: string | null, key?: string }
  *   | { type: "session_closed", reason: "stopped" | "replaced" | "gone" }
  *   | { type: "hello", buildId: string | null, boot: string }
- *   | ({ type: "reply_result" } & ReplyResult)
+ *   | ({ type: "reply_result", boot?: string, note?: string } & ReplyResult & Stamped)
  *   | { type: "autonomousMode", payload: Autonomous }
  *   | { type: "pulse", payload: Pulse }
  *   | { type: "idle" }
  *   | UserAckMsg
  *   | DesignMsg
- *   | AskCardMsg
  *   | SetupStartedMsg
  *   | OwnerRulesMsg
  * )} ServerMsg */
@@ -490,7 +503,7 @@
 /** Browser -> server messages.
  * @typedef {(
  *   | { type: "user_input", text: string, images?: Array<{ media_type: string, data: string }>, cid?: string }
- *   | { type: "reply", id: number, boot: string, payload: Reply }
+ *   | { type: "reply", id: number, boot: string, payload: Reply, note?: string }
  *   | { type: "policy", value: string }
  *   | { type: "task_update", op: "update" | "remove", id: string, status?: string, answer?: string, typed?: boolean }
  *   | { type: "promotion_decide", id: string, decision: "approved" | "rejected" }

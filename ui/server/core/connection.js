@@ -19,12 +19,13 @@ import {
   liveSessions,
 } from "./registry.js";
 import { emitRunning } from "./stream.js";
-import { chatItem } from "../../lib/chat-items.js";
+import { createTimeline, withoutOwnerEntries } from "../../lib/chat-timeline.js";
 import { features } from "./feature-port.js";
 import { readBuildId } from "./app-build.js";
 import { handOffLoop } from "./autonomous-holder.js";
 import { holdsOpen } from "./session-hold.js";
 import { ownerOnly, ownerRulesMsg, saveOnId } from "./owner-rules.js";
+import { saveChatOf } from "./chat-store.js";
 
 /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
 /** @typedef {import("../../lib/types.js").Reply} Reply */
@@ -67,7 +68,7 @@ import { ownerOnly, ownerRulesMsg, saveOnId } from "./owner-rules.js";
  *   activity?: string,
  *   runningAgents: number,
  *   activitySeq: number,
- *   chat: import("./chat-window.js").ChatWindow,
+ *   chat: import("../../lib/chat-timeline.js").ChatTimeline,
  *   textWait?: import("./turn-end.text-wait.js").TextWait,
  *   ownerRules?: import("../../lib/types.js").OwnerRules,
  * }} LiveSession */
@@ -92,8 +93,11 @@ const pageDelivery = new WeakMap();
 
 /** Per-connection NDJSON logger + the `send` that mirrors every outgoing message into it. `send`
  * targets `conn.socket` (swappable) and BUFFERS into `conn.buffer` while detached (socket null),
- * so a reconnecting client re-binds to this same session. @param {Conn} conn */
-export function createLogger(conn) {
+ * so a reconnecting client re-binds to this same session. `chat`: a resumed session's saved chat
+ * (the timeline starts from it, before any send) and the save asked for after each message that
+ * places an entry (#176, coalesced by chat-store.js scheduleChatSave). @param {Conn} conn
+ * @param {{ saved?: import("../../lib/chat-timeline.js").SavedChat | null, onEntries?: () => void }} [chat] */
+export function createLogger(conn, { saved = null, onEntries = () => {} } = {}) {
   const sessionTag = new Date().toISOString().replace(/[:.]/g, "-");
   const logFile = path.join(LOG_DIR, `session-${sessionTag}.ndjson`);
   const logStream = createWriteStream(logFile, { flags: "a" });
@@ -109,8 +113,9 @@ export function createLogger(conn) {
   /** @param {string} dir @param {OutMsg} obj */
   const log = (dir, obj) => {
     if (ownerOnly(obj)) return; // the owner's switches and rule notices stay off agent-readable logs (#222)
+    const kept = withoutOwnerEntries(obj); // and an owner-only chat entry in any message (#176)
     logStream.write(
-      JSON.stringify({ ts: new Date().toISOString(), dir, ...redactImages(obj) }) + "\n",
+      JSON.stringify({ ts: new Date().toISOString(), dir, ...redactImages(kept) }) + "\n",
     );
     const m = obj.message;
     const brief =
@@ -119,8 +124,13 @@ export function createLogger(conn) {
         : (obj.type ?? "");
     console.log(`[${sessionTag}] ${dir} ${brief}`);
   };
-  /** This page only: log it, send it on the socket or buffer it while detached. @param {OutMsg} obj */
-  const deliver = (obj) => {
+  // The session's chat timeline: the one place a chat entry gets its time and counter (#176).
+  const timeline = createTimeline({ saved });
+  /** This page only: give its chat entries their place (and save them), log it, send it on the
+   * socket or buffer it while detached. @param {OutMsg} message */
+  const deliver = (message) => {
+    const obj = timeline.stamp(message);
+    if (obj.entries) onEntries();
     log("out", obj);
     const s = conn.socket;
     if (s && s.readyState === s.OPEN) s.send(JSON.stringify(obj));
@@ -136,7 +146,7 @@ export function createLogger(conn) {
     if (obj.type === "tasks" || obj.type === "autonomousMode") fanOutBoard(conn, obj);
   };
   console.log(`session log: ${logFile}`);
-  return { log, send, end: () => logStream.end() };
+  return { log, send, end: () => logStream.end(), timeline };
 }
 
 /** A board change and the Autonomous Mode state reach every open page of the project (#156): the
@@ -226,9 +236,12 @@ export function helloMessage() {
   return { type: "hello", buildId: readBuildId(), boot: BOOT };
 }
 
-/** @param {(obj: OutMsg) => void} send @param {PendingHolder} target @returns {WaitFor} */
-export function makeWaitFor(send, target) {
-  let nextId = 1;
+/** `after`: the last card id this server run already gave the session (a resumed session's saved
+ * cards, ChatTimeline lastCardId), so a new card never takes a saved card's key (#176).
+ * @param {(obj: OutMsg) => void} send @param {PendingHolder} target @param {number} [after]
+ * @returns {WaitFor} */
+export function makeWaitFor(send, target, after = 0) {
+  let nextId = after + 1;
   return (type, payload, apply) => {
     const id = nextId++;
     // Keep the exact wire message: a client that re-attaches (or fully reloads) after the card
@@ -389,6 +402,7 @@ export function teardown(ls) {
   for (const [id, { type }] of ls.pending) {
     endCard(ls, id, type === "permission" ? { allow: false } : { cancelled: true });
   }
+  saveChatOf(ls); // the session's last coalesced save, at once (#176)
   untrackSession(ls);
   ls.abort.abort();
   ls.endLog();
@@ -446,24 +460,16 @@ export function replayPending(ls) {
   for (const { msg } of ls.pending.values()) ls.send(msg);
 }
 
-/** A buffered message as the flush sends it, the chat window having been sent just before it:
- * a `history` is dropped (null), since the window supersedes it; an `event` whose message carries
- * main-conversation chat text (chatItem returns an item) is a copy without its text blocks, the
- * rest intact (tool_use blocks, ids, usage, parent_tool_use_id, the envelope); anything else is
- * returned as is. Pure: the input object is never changed. @param {OutMsg} obj @returns {OutMsg | null} */
+/** A buffered message as the flush sends it, the chat timeline having been sent just before it: a
+ * `history` is dropped (null), since the newer one supersedes it; anything else is sent as it is.
+ * Its chat entries carry their counter, so an entry the history holds replaces itself on the page,
+ * never doubles (#176). Pure. @param {OutMsg} obj @returns {OutMsg | null} */
 export function flushedMessage(obj) {
-  if (obj.type === "history") return null;
-  const m = /** @type {import("../../lib/chat-items.js").ChatSource | undefined} */ (obj.message);
-  if (obj.type !== "event" || !m || !chatItem(m)) return obj;
-  const content = m.message?.content;
-  const kept = Array.isArray(content) ? content.filter((b) => b.type !== "text") : [];
-  const message = { ...m, message: { ...m.message, content: kept } };
-  return { ...obj, message };
+  return obj.type === "history" ? null : obj;
 }
 
 /** Flush messages buffered while detached to the freshly-attached socket, in order, each passed
- * through flushedMessage (no chat text the window already holds is sent twice). A socket that is
- * not OPEN leaves the buffer as it is. @param {LiveSession} ls */
+ * through flushedMessage. A socket that is not OPEN leaves the buffer as it is. @param {LiveSession} ls */
 export function flushBuffer(ls) {
   const s = ls.conn.socket;
   if (!s || s.readyState !== s.OPEN) return;
@@ -504,6 +510,7 @@ export function buildSessionHooks({ ls, send, session, runningByTask }) {
     ls.id = id;
     registerLive(id, ls);
     saveOnId(ls); // a switch clicked before the id is kept under this session's id (#222)
+    saveChatOf(ls); // and the chat placed before it (#176)
     if (!ls.announced) {
       ls.announced = true;
       send({ type: "session", id, key: ls.key });

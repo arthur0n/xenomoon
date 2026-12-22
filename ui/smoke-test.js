@@ -75,7 +75,7 @@ function handleAsk(m) {
 ws.on("message", (data) => {
   const m = /** @type {ServerMsg} */ (parseJSON(data));
   if (m.type === "status") console.log("[status]", m.text);
-  else if (m.type === "history") console.log("[history]", (m.items ?? []).length, "items replayed");
+  else if (m.type === "history") console.log("[history]", m.entries.length, "entries replayed");
   else if (m.type === "event") handleEvent(m.message);
   else if (m.type === "permission") {
     console.log("[permission]", m.toolName, "→ allowing");

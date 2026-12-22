@@ -10,7 +10,6 @@ import os from "node:os";
 import path from "node:path";
 process.env.GAME_DIR = path.join(os.tmpdir(), `xenomoon-no-project-${process.pid}-${Date.now()}`);
 const { handleClientMessage } = await import("./session-client-messages.js");
-const { createChatWindow } = await import("./chat-window.js");
 const { BOOT, NOT_APPLIED } = await import("./connection.js");
 
 /** @typedef {import("./session-client-messages.js").PendingHolder} PendingHolder */
@@ -33,7 +32,6 @@ function makeDeps() {
       ],
     ]),
     activitySeq: 0,
-    chat: createChatWindow(),
   };
   /** @type {OutMsg[]} */
   const sent = [];
@@ -54,7 +52,7 @@ const reply = (id, boot) =>
 test("an applied reply gets one reply_result applied:true and resolves the card once", () => {
   const { deps, holder, resolve, sent } = makeDeps();
   handleClientMessage(reply(7, BOOT), deps);
-  assert.deepEqual(sent, [{ type: "reply_result", id: 7, applied: true }]);
+  assert.deepEqual(sent, [{ type: "reply_result", id: 7, applied: true, boot: BOOT }]);
   assert.equal(resolve.mock.callCount(), 1);
   assert.equal(holder.pending.has(7), false);
 });

@@ -29,6 +29,7 @@ writeFileSync(path.join(root, ".xenomoon", "workspace.json"), JSON.stringify({ v
 writeFileSync(path.join(root, ".issuekit.json"), JSON.stringify({ repo: "acme/app" }));
 process.env.GAME_DIR = root;
 const { makeAskTool } = await import("./ask-tool.js");
+const { boardCardsOf } = await import("./chat-cards.fixture.js");
 const store = await import("../features/tasks/tasks-store.js");
 const ways = await import("../../lib/ways-of-working.js");
 
@@ -43,9 +44,8 @@ beforeEach(() => {
 const textOf = (r) => /** @type {{ content: { text?: string }[] }} */ (r).content[0]?.text ?? "";
 /** @param {unknown} r */
 const isError = (r) => /** @type {{ isError?: boolean }} */ (r).isError === true;
-/** @param {unknown[]} sent */
-const cardsOf = (sent) =>
-  /** @type {{ type: string, taskId: string }[]} */ (sent).filter((m) => m.type === "ask_card");
+/** The chat cards the sent messages place (#176: a "board" entry of a `tasks` message). */
+const cardsOf = boardCardsOf;
 
 /** A preset ask. @param {Record<string, unknown>} input */
 async function ask(input) {

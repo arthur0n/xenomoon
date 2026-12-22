@@ -8,7 +8,7 @@ const { statusPayload, runningCount } = await import("./status.js");
 const { createInbox } = await import("../connection.js");
 const { countPushes } = await import("../turn-end.js");
 const { runWithRetry } = await import("../stream.js");
-const { createChatWindow } = await import("../chat-window.js");
+const { createTimeline } = await import("../../../lib/chat-timeline.js");
 const { startExternalRun, trackExternalRun, externalRunCount } =
   await import("../external-runs.js");
 
@@ -27,7 +27,7 @@ function fake(o = {}) {
     lastLine: "",
     runningAgents: o.runningAgents ?? 0,
     activitySeq: 0,
-    chat: createChatWindow(),
+    chat: createTimeline(),
     inbox,
   };
   return { s, status: /** @type {StatusSession} */ (/** @type {unknown} */ (s)) };

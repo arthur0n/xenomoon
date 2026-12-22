@@ -12,7 +12,6 @@ import { query } from "@anthropic-ai/claude-agent-sdk";
 import { features } from "./feature-port.js";
 import { buildUiServer } from "../mcp-tools/ui-server.js";
 import { maybeKickoffSyncHold } from "./first-boot.js";
-import { createChatWindow } from "./chat-window.js";
 import { runWithRetry } from "./stream.js";
 import { getLive, trackSession, findByKey, registerLive } from "./registry.js";
 import {
@@ -27,6 +26,7 @@ import {
   replayPending,
   onSocketDetach,
   helloMessage,
+  BOOT,
 } from "./connection.js";
 import { trackMessage, settleAllBackground } from "./session-stream-tracker.js";
 import { makeCallerQueue, makeCanUseTool } from "./session-permissions.js";
@@ -38,6 +38,7 @@ import { SESSION_SETTINGS } from "./session-settings.js";
 import { countPushes, makeTurnEnd } from "./turn-end.js";
 import { armUnlessHeld, dropLoops } from "./autonomous-holder.js";
 import { readOwnerRules } from "./owner-rules.js";
+import { readChat, scheduleChatSave } from "./chat-store.js";
 
 import {
   DEFAULT_POLICY,
@@ -177,9 +178,11 @@ function runSession({
       // fireNow=true on resume: first interval tick is 5 min away
       armUnlessHeld(checkLoop, (session.autonomousActive = autonomous.readAutonomous().active));
       if (resumeId) {
-        const history = features().transcripts.sessionHistory(resumeId);
-        for (const item of history) ls.chat.add(item); // the window starts from the stored chat
-        send({ type: "history", items: history });
+        // the timeline starts from the saved chat (startSession) plus the transcript turns written
+        // after it; a session with no saved chat, from its transcript alone. The page gets it as
+        // entries, like a reload (#176).
+        ls.chat.seed(features().transcripts.sessionHistory(resumeId, ls.chat.savedAt()));
+        send({ type: "history", entries: ls.chat.entries() });
         send({ type: "status", text: `resumed session ${resumeId.slice(0, 8)}…` });
       } else {
         send({ type: "status", text: `session starting in ${PROJECT_DIR}` });
@@ -318,9 +321,10 @@ function bindSocket(ws, ls) {
 
 /** Re-bind a browser (an in-page reconnect, a reload, a second tab) to its still-running session:
  * close any other open socket, swap in the new one, cancel the grace timer, then send the session
- * id, the chat window (`history`, which the page's chat is replaced with), the detached buffer
- * (flushBuffer: chat text the window holds is not repeated), the snapshots (resync) and the open
- * approval cards. No second query is started. @param {LiveSession} ls @param {import("ws").WebSocket} ws */
+ * id, the chat timeline (`history`: its entries, which the page merges by counter, #176), the
+ * detached buffer (flushBuffer: an entry it carries again replaces the same counter, never doubles),
+ * the snapshots (resync) and the open approval cards. No second query is started.
+ * @param {LiveSession} ls @param {import("ws").WebSocket} ws */
 function reattach(ls, ws) {
   const old = ls.conn.socket;
   if (old && old !== ws && old.readyState === old.OPEN) {
@@ -331,7 +335,7 @@ function reattach(ls, ws) {
   evaluateGrace(ls); // attached now → cancels any pending teardown
   ls.send(helloMessage()); // first, before the session id, the buffer, resync and the replay (#132)
   ls.send({ type: "session", id: ls.id, key: ls.key }); // (re)assert the client's reconnect keys
-  ls.send({ type: "history", items: ls.chat.items() });
+  ls.send({ type: "history", entries: ls.chat.entries() });
   flushBuffer(ls);
   ls.resync();
   replayPending(ls);
@@ -405,7 +409,14 @@ export function startSession(
 ) {
   /** @type {Conn} */
   const conn = { socket: ws, buffer: [] };
-  const { log, send, end } = createLogger(conn);
+  /** @type {{ ls?: LiveSession }} */
+  const self = {}; // the save below runs on a later message, once the live session exists
+  const { log, send, end, timeline } = createLogger(conn, {
+    saved: resumeId ? readChat(resumeId) : null, // a resume starts from its saved chat (#176)
+    onEntries: () => {
+      if (self.ls) scheduleChatSave(self.ls); // coalesced; flushed on the id and at teardown
+    },
+  });
   const inbox = countPushes(createInbox()); // the push count lets a turn-end nudge yield to input
   /** @type {Pending} */
   const pending = new Map();
@@ -438,13 +449,14 @@ export function startSession(
     activity: "", // stream.js activityLine: the tool in use or the last text line (status `activity`)
     runningAgents: 0,
     activitySeq: 0,
-    chat: createChatWindow(), // empty; runSession seeds it on a disk resume
+    chat: timeline, // the chat timeline deliver stamps (#176); runSession seeds it on a disk resume
     textWait: { sent: false, line: "" }, // a wait written only in chat (turn-end.text-wait.js, #153)
     ownerRules: readOwnerRules(resumeId), // a resumed session's saved switches; a new one: both off (#222)
   };
+  self.ls = ls;
   if (ws) ownerTabs.set(ls, tab);
   trackSession(ls); // the status endpoint sees it from start (before the SDK id exists) to teardown
-  const waitFor = makeWaitFor(send, ls);
+  const waitFor = makeWaitFor(send, ls, timeline.lastCardId(BOOT));
   const canUseTool = makeCanUseTool({
     session,
     sessionAllowed,

@@ -101,11 +101,13 @@ export function lastChatItems(items) {
  * message once. A compact writes older entries again at the end of the file
  * (same `uuid`, same `timestamp`), so the position in the file is not the
  * order of the conversation. An entry with no timestamp stays after the entry
- * it follows in the file.
+ * it follows in the file. With `since` (ms), only the items written after it (a resume from a
+ * saved chat, #176); an item with no time is then left out.
  * @param {ChatSource[]} entries in file order
+ * @param {number | null} [since]
  * @returns {import("./types.js").HistoryItem[]}
  */
-export function historyItems(entries) {
+export function historyItems(entries, since = null) {
   /** @type {Set<string>} */
   const seen = new Set();
   /** @type {Array<{ at: string, item: import("./types.js").HistoryItem }>} */
@@ -118,7 +120,7 @@ export function historyItems(entries) {
       seen.add(e.uuid);
     }
     const item = chatItem(e);
-    if (item) rows.push({ at, item });
+    if (item && (since === null || Date.parse(at) > since)) rows.push({ at, item });
   }
   // Array.prototype.sort is stable: equal times keep the file order.
   rows.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));

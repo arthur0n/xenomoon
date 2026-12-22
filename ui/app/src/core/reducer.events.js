@@ -2,20 +2,23 @@
 // result and rate-limit events, and the chat blocks of an assistant message. Pure and
 // DOM-free, like reducer.js.
 import { VERB_KIND, toolDetail } from "./format.js";
-import { agentLabel } from "./agents.js";
-import { chatItem } from "../../../lib/chat-items.js";
+import { addEntries } from "./chat-entries.js";
 
 /** @typedef {import("./state.js").State} State */
+/** @typedef {import("./state.js").ChatEntry} ChatEntry */
 /** @typedef {import("./state.js").RunningAgent} RunningAgent */
 /** @typedef {import("../../../lib/types.js").SdkEvent} SdkEvent */
 /** @typedef {import("../../../lib/types.js").ContentBlock} ContentBlock */
 
-/** @param {State} s @param {SdkEvent} m @returns {State} */
-export function reduceEvent(s, m) {
+/** `entries`: the event's chat entries, stamped by the server (#176): main's text, a worker's end
+ * banner, the Plan card's place. @param {State} s @param {SdkEvent} m
+ * @param {readonly ChatEntry[]} [entries] @returns {State} */
+export function reduceEvent(s, m, entries = []) {
   if (m.type === "system" && m.subtype === "init") return foldInit(s, m);
   if (m.type === "system" && m.subtype === "task_started") return foldTaskStarted(s, m);
-  if (m.type === "system" && m.subtype === "task_notification") return foldTaskNotification(s, m);
-  if (m.type === "assistant") return foldAssistant(s, m);
+  if (m.type === "system" && m.subtype === "task_notification")
+    return foldTaskNotification(s, m, entries);
+  if (m.type === "assistant") return foldAssistant(s, m, entries);
   if (m.type === "user") return foldUser(s, m);
   if (m.type === "result") return foldResult(s, m);
   if (m.type === "rate_limit_event") return foldRateLimit(s, m);
@@ -68,18 +71,18 @@ function foldTaskStarted(s, m) {
   return changed ? { ...s, running } : s;
 }
 
-/** A backgrounded worker settled: drop its chip and post a result banner.
- * @param {State} s @param {SdkEvent} m @returns {State} */
-function foldTaskNotification(s, m) {
+/** A backgrounded worker settled: drop its chip; its result banner (written by the server, #176)
+ * takes its stamped place. @param {State} s @param {SdkEvent} m
+ * @param {readonly ChatEntry[]} entries @returns {State} */
+function foldTaskNotification(s, m, entries) {
   const chip = s.running.find(
     (r) =>
       (m.tool_use_id != null && r.id === m.tool_use_id) ||
       (m.task_id != null && r.taskId === m.task_id),
   );
   const running = chip ? s.running.filter((r) => r !== chip) : s.running;
-  const tail = m.summary ? ` — ${m.summary.slice(0, 160)}` : "";
-  const text = `${agentLabel(chip?.label ?? "agent")} ${m.status ?? "done"}${tail}`;
-  return { ...s, running, chat: [...s.chat, { kind: "banner", text }] };
+  const banners = entries.filter((e) => e.kind === "banner");
+  return { ...s, running, chat: addEntries(s.chat, banners) };
 }
 
 /** Turn end: fold usage, drop the thinking indicator, clear FOREGROUND chips
@@ -120,21 +123,16 @@ function foldResult(s, m) {
   };
 }
 
-/** @param {State} s @param {SdkEvent} m @returns {State} */
-function foldAssistant(s, m) {
+/** An assistant message: its blocks fold, and its chat entries (main's text, the Plan card's place;
+ * stamped by the server from the same message) take their place in the chat.
+ * @param {State} s @param {SdkEvent} m @param {readonly ChatEntry[]} entries @returns {State} */
+function foldAssistant(s, m, entries) {
   const who = m.subagent_type ?? labelForParent(s, m.parent_tool_use_id) ?? "main";
   let next = who === "main" && !s.busy ? { ...s, busy: true } : s;
-  if (who === "main") next = foldMainText(next, m);
   for (const b of m.message?.content ?? []) next = foldBlock(next, b, who);
-  return next;
-}
-
-/** Main's prose: one chat entry per message, built as the stored chat builds it.
- * @param {State} s @param {SdkEvent} m @returns {State} */
-function foldMainText(s, m) {
-  const item = chatItem(m);
-  if (!item) return s;
-  return { ...s, chat: [...s.chat, { kind: "agent", who: "main", text: item.text }] };
+  const placed = entries.filter((e) => e.kind === "agent" || e.kind === "plan");
+  const chat = addEntries(next.chat, placed);
+  return chat === next.chat ? next : { ...next, chat };
 }
 
 /** The actor for a sub-agent message that omits subagent_type: the chip its

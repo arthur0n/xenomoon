@@ -20,7 +20,8 @@ import { markSending } from "../../core/card-reply.js";
 export function answerApproval({ store, send }, approval, payload, note, denied) {
   const current = store.getState().approvals.find((a) => a.key === approval.key);
   if (!current || current.settled || current.sending) return false;
-  send({ type: "reply", id: current.id, boot: current.boot ?? "", payload });
+  // `note` rides along: once applied, the server keeps it on the card's chat entry (#176).
+  send({ type: "reply", id: current.id, boot: current.boot ?? "", payload, note });
   store.update((s) => markSending(s, current.key, payload, note, denied));
   return true;
 }

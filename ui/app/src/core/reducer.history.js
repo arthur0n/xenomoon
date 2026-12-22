@@ -1,87 +1,81 @@
-// The history snapshot fold of the page reducer (reducer.js): the snapshot replaces the chat,
-// pending turns typed here are kept or absorbed by text. Pure and DOM-free, like reducer.js.
+// The history fold of the page reducer (reducer.js): a `history` carries the session's chat
+// timeline (#176), every entry with its place. Its entries merge into the chat through addEntry
+// (chat-entries.js): the same counter replaces, so an entry this page already holds (a buffered
+// message, an earlier history) is never doubled, and the list is never replaced. The turns typed
+// here that the history holds leave `pendingTurns` (by cid, then by absorbByText), and a card
+// the history shows with a note (answered, or ended by a restart) settles here, and its plan
+// entry's list becomes the page's todo list (one current list: the latest received). Pure and
+// DOM-free, like reducer.js.
+import { addEntries } from "./chat-entries.js";
+import { settleNotedCards } from "./card-reply.js";
 
 /** @typedef {import("./state.js").State} State */
 /** @typedef {import("./state.js").ChatEntry} ChatEntry */
-/** @typedef {import("../../../lib/types.js").HistoryItem} HistoryItem */
+/** @typedef {import("./state.js").PendingTurn} PendingTurn */
 
-/** A history snapshot REPLACES the chat (banners included), followed by the entries of
- * turns typed here that are still pending and absent from it (by cid, then by absorbByText);
- * a pending turn the snapshot holds leaves `pendingTurns`. An equal result keeps each slice
- * reference. @param {State} s @param {HistoryItem[]} items @returns {State} */
-export function foldHistory(s, items) {
-  const inSnapshot = new Set(items.flatMap((it) => (it.cid ? [it.cid] : [])));
-  const unseen = s.pendingTurns.filter((c) => !inSnapshot.has(c));
-  const local = s.chat.filter((e) => e.kind === "user" && e.cid && unseen.includes(e.cid));
-  const absorbed = absorbByText(local, items);
-  const pending = unseen.filter((c) => !absorbed.has(c));
-  /** @type {ChatEntry[]} */
-  const chat = [
-    ...items.map((it) =>
-      it.role === "user"
-        ? { kind: /** @type {const} */ ("user"), text: it.text, ...(it.cid ? { cid: it.cid } : {}) }
-        : { kind: /** @type {const} */ ("agent"), who: "main", text: it.text },
-    ),
-    ...local.filter((e) => e.cid && !absorbed.has(e.cid)),
-  ];
-  const same =
-    chat.length === s.chat.length &&
-    chat.every((e, i) => {
-      const o = s.chat[i];
-      if (e === o) return true;
-      return (
-        e.kind === o?.kind && e.text === o.text && e.who === o.who && e.cid === o.cid && !o.images
-      );
-    });
+/** A history: its entries take their place in the chat; the pending turns it holds leave
+ * `pendingTurns`. An equal result keeps each slice reference.
+ * @param {State} s @param {readonly ChatEntry[]} entries @returns {State} */
+export function foldHistory(s, entries) {
+  const inHistory = new Set(entries.flatMap((e) => (e.kind === "user" && e.cid ? [e.cid] : [])));
+  const unseen = s.pendingTurns.filter((t) => !inHistory.has(t.cid));
+  const absorbed = absorbByText(unseen, entries);
+  const pending = unseen.filter((t) => !absorbed.has(t.cid));
+  const chat = addEntries(s.chat, withTurnImages(entries, s.pendingTurns));
+  const approvals = settleNotedCards(s.approvals, entries);
+  const todos = planList(s.todos, entries);
   const samePending = pending.length === s.pendingTurns.length;
-  const approvals = clampAt(s.approvals, chat.length);
-  if (same && samePending && approvals === s.approvals) return s;
-  return {
-    ...s,
-    chat: same ? s.chat : chat,
-    pendingTurns: samePending ? s.pendingTurns : pending,
-    approvals,
-  };
+  if (chat === s.chat && samePending && approvals === s.approvals && todos === s.todos) return s;
+  return { ...s, chat, approvals, todos, pendingTurns: samePending ? s.pendingTurns : pending };
 }
 
-/** Cards placed past the end of a replaced chat move to its end, so a card placed later and
- * new entries keep their order behind it. Unchanged cards (and the list, if none moved) keep
- * their reference. @param {State["approvals"]} approvals @param {number} len
- * @returns {State["approvals"]} */
-function clampAt(approvals, len) {
-  if (!approvals.some((a) => a.at > len)) return approvals;
-  return approvals.map((a) => (a.at > len ? { ...a, at: len } : a));
+/** The page's todo list after a history: the list of its plan entry, the latest one received (a
+ * reconnect after a long gap brings a newer list only here); the same reference when equal or absent.
+ * @param {State["todos"]} todos @param {readonly ChatEntry[]} entries @returns {State["todos"]} */
+function planList(todos, entries) {
+  const list = [...entries].reverse().find((e) => e.kind === "plan" && e.todos?.length)?.todos;
+  return list && JSON.stringify(list) !== JSON.stringify(todos) ? list : todos;
 }
 
-/** The cids of pending local user entries that a snapshot USER item WITHOUT a cid holds by
- * text (the stored transcript has no cids). One-to-one: newest entry first, each takes the
- * latest unused cid-less item with its trimmed text; cid-carrying items never match.
+/** The entries, each user entry with the pictures of the pending turn of its `cid`: the server
+ * keeps no pictures, so a turn's pictures move onto its entry before the turn leaves `pendingTurns`
+ * (user_ack and history alike). @param {readonly ChatEntry[]} entries
+ * @param {readonly PendingTurn[]} turns @returns {ChatEntry[]} */
+export function withTurnImages(entries, turns) {
+  return entries.map((e) => {
+    const turn = e.kind === "user" && e.cid ? turns.find((t) => t.cid === e.cid) : undefined;
+    return turn?.images ? { ...e, images: turn.images } : e;
+  });
+}
+
+/** The cids of pending turns that a history USER entry WITHOUT a cid holds by text (a stored
+ * transcript's turn has no cid). One-to-one: newest turn first, each takes the latest unused
+ * cid-less user entry with its trimmed text; cid-carrying entries never match.
  * A new turn typed while disconnected after a server restart, equal in text to an older
  * stored turn, is taken for that turn and leaves the screen until the next history.
- * @param {readonly ChatEntry[]} entries pending local user entries, oldest first
- * @param {readonly HistoryItem[]} items @returns {Set<string>} */
-export function absorbByText(entries, items) {
+ * @param {readonly PendingTurn[]} turns pending turns, oldest first
+ * @param {readonly ChatEntry[]} entries @returns {Set<string>} */
+export function absorbByText(turns, entries) {
   /** @type {Set<number>} */
   const used = new Set();
   /** @type {Set<string>} */
   const absorbed = new Set();
-  for (const e of [...entries].reverse()) {
-    if (e.kind !== "user" || !e.cid) continue;
-    const j = lastFreeUserItem(items, e.text.trim(), used);
+  for (const t of [...turns].reverse()) {
+    const j = lastFreeUserEntry(entries, t.text.trim(), used);
     if (j < 0) continue;
     used.add(j);
-    absorbed.add(e.cid);
+    absorbed.add(t.cid);
   }
   return absorbed;
 }
 
-/** The index of the latest cid-less user item with this text not in `used`, or -1.
- * @param {readonly HistoryItem[]} items @param {string} text @param {Set<number>} used
+/** The index of the latest cid-less user entry with this text not in `used`, or -1.
+ * @param {readonly ChatEntry[]} entries @param {string} text @param {Set<number>} used
  * @returns {number} */
-function lastFreeUserItem(items, text, used) {
-  for (let k = items.length - 1; k >= 0; k--) {
-    const it = items[k];
-    if (it?.role === "user" && !it.cid && !used.has(k) && it.text === text) return k;
+function lastFreeUserEntry(entries, text, used) {
+  for (let k = entries.length - 1; k >= 0; k--) {
+    const e = entries[k];
+    if (e?.kind === "user" && !e.cid && !used.has(k) && e.text === text) return k;
   }
   return -1;
 }

@@ -77,9 +77,9 @@ which was reviewed).
 - **The re-check after a fix** → `kind:"audit"` with `only`: the open findings, the fix and the
   callers of what it changed. `only` is a restrictive scope: nothing outside it is read or reported.
 - **The attack on the design** → you run it after the owner approved the design, with
-  `kind:"adversarial-review"`, `design`: the text of the approved design, `issue`: the number of
-  the issue (refused without it), and `businessRules`: the contract's `Business rules:` line or the
-  project's documentation. The reply lists the finding ids per side: start the `senior-analyst`
+  `kind:"adversarial-review"`, `issue`: the number of the issue (the tool reads the approved
+  Design from the board; without `issue` the call is a code review), and `businessRules`: the
+  contract's `Business rules:` line or the project's documentation. The reply lists the finding ids per side: start the `senior-analyst`
   (tech) and the `product-owner` (business) at the same time, then show the owner the kept
   findings (`design.md`).
 - `kind:"review"` ignores `focus`: not used by the flow.

@@ -1,8 +1,8 @@
 // Who may call the Design tool (#113 plan row 5, widened by #111 plan row 1a): the main session,
 // every op, with no prompt; the foreground senior-analyst, ops design and findings only; every
 // other caller (another agent, a background senior-analyst, an untracked worker with the SDK's
-// sub-agent id) gets a deny result that says what to do instead. A sub-agent's design attack
-// (mcp__ui__codex with design) without issue is refused before it runs. A refusal is observable as
+// sub-agent id) gets a deny result that says what to do instead. The codex tool has no caller
+// rule (#235: its design text field is gone, and with it the sub-agent guard). A refusal is observable as
 // a deny with no prompt (waited stays empty); the permission path shows as waited ["permission"].
 // The approver is called directly with fakes; background state comes from the real stream
 // tracker fed fake SDK messages. GAME_DIR is a temp dir.
@@ -187,30 +187,20 @@ void test("design tool: label main but the SDK sub-agent id set is an untracked 
   assert.match(message(r), /untracked background worker/);
 });
 
-void test("codex: a sub-agent's design attack without issue is refused before it runs", async () => {
-  for (const [labels, extra] of /** @type {const} */ ([
-    [ANALYST, {}],
-    [new Map(), { agentID: "sub-42" }],
-  ])) {
-    const { canUse, waited } = setup(labels);
-    const r = await canUse(CODEX_TOOL, { kind: "adversarial-review", design: "x" }, extra);
-    assert.equal(r.behavior, "deny");
-    assert.match(message(r), /return the Design and its issue number to the main session/);
-    assert.match(message(r), /The main session runs the Design attack/);
-    assert.deepEqual(waited, [], "no prompt: the refusal comes before the permission path");
-  }
-});
-
-void test("codex: main without issue, sub-agent with issue or without design pass the guard, allowed with no card (#158)", async () => {
+// #235: the design text field is gone, so the sub-agent guard on it is gone too: an
+// adversarial-review without issue is a code review, from any caller.
+void test("codex: main or sub-agent, with or without issue, allowed with no card (#158, #235)", async () => {
   const cases = /** @type {const} */ ([
-    [new Map(), { kind: "adversarial-review", design: "x" }],
-    [ANALYST, { kind: "adversarial-review", design: "x", issue: 111 }],
-    [ANALYST, { kind: "review" }],
-    [ANALYST, { kind: "adversarial-review", design: "  " }],
+    [new Map(), { kind: "adversarial-review" }, {}],
+    [ANALYST, { kind: "adversarial-review" }, {}],
+    [new Map(), { kind: "adversarial-review" }, { agentID: "sub-42" }],
+    [ANALYST, { kind: "adversarial-review", issue: 111 }, {}],
+    [ANALYST, { kind: "adversarial-review", issue: "  " }, {}],
+    [ANALYST, { kind: "review" }, {}],
   ]);
-  for (const [labels, input] of cases) {
+  for (const [labels, input, extra] of cases) {
     const { canUse, waited } = setup(labels);
-    const r = await canUse(CODEX_TOOL, { ...input });
+    const r = await canUse(CODEX_TOOL, { ...input }, extra);
     assert.equal(r.behavior, "allow", JSON.stringify(input));
     assert.deepEqual(waited, [], JSON.stringify(input));
   }
@@ -285,24 +275,6 @@ void test("design tool: the analyst's rank follows how its agent was started, al
     const r = await setup(bg).canUse(DESIGN_TOOL, input, { toolUseID: `bg-${id}` });
     assert.equal(r.behavior, "deny", `${id} under a background spawn`);
     assert.match(message(r), /runs in the foreground/);
-  }
-});
-
-void test("codex: a sub-agent's issue 0 counts as given; empty, blank and null do not", async () => {
-  // Pinned as the code behaves: only a string that trims to nothing, or null/undefined, is "no issue".
-  // Given: allowed with no card (#158); not given: refused by the guard, no card either.
-  const cases = /** @type {const} */ ([
-    [0, "allow"],
-    ["", "deny"],
-    ["  ", "deny"],
-    [null, "deny"],
-  ]);
-  for (const [issue, behavior] of cases) {
-    const { canUse, waited } = setup(ANALYST);
-    const r = await canUse(CODEX_TOOL, { kind: "adversarial-review", design: "x", issue });
-    assert.equal(r.behavior, behavior, `issue ${JSON.stringify(issue)}`);
-    if (behavior === "deny") assert.match(message(r), /return the Design and its issue number/);
-    assert.deepEqual(waited, [], `issue ${JSON.stringify(issue)}`);
   }
 });
 

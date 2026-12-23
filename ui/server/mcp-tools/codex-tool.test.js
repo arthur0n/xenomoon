@@ -337,25 +337,10 @@ test("Codex switched off returns a setup answer and spawns nothing", async () =>
   assert.equal(msgs.length, 0, "no feed rows for a call that never ran");
 });
 
-// ── design attack (adversarial-review + design) and restrictive re-check (audit + only) ──────
+// ── restrictive re-check (audit + only); the design attack is in codex-tool.design.test.js ─────
 // These need the EXACT argv array, not a space-joined echo, so this stub records it as JSON to a
 // marker file. The file's absence after a call is the proof that nothing spawned.
 const sha = (/** @type {string} */ s) => createHash("sha256").update(s).digest("hex");
-
-test("design on another kind is refused, naming adversarial-review; nothing spawns", async () => {
-  for (const kind of /** @type {const} */ (["review", "audit"])) {
-    installRecorder({ status: "completed", rawOutput: "ok" });
-    const { send, msgs } = makeSend();
-    const text = await run({ kind, design: "a design" }, send);
-    assert.equal(
-      text,
-      `design is read only by kind:"adversarial-review" (a design attack); this call is ` +
-        `kind:"${kind}". Nothing was run. Call again with kind:"adversarial-review" and design.`,
-    );
-    assert.ok(!existsSync(ARGV_FILE), `no spawn for ${kind}`);
-    assert.equal(msgs.length, 0);
-  }
-});
 
 test("only on another kind is refused, naming audit; nothing spawns", async () => {
   for (const kind of /** @type {const} */ (["review", "adversarial-review"])) {
@@ -372,13 +357,13 @@ test("only on another kind is refused, naming audit; nothing spawns", async () =
   }
 });
 
-test("empty or whitespace design/only count as absent — old argv, no refusal", async () => {
+test("adversarial-review without issue is a code review; empty or whitespace only counts as absent (#235)", async () => {
   installRecorder({ result: { verdict: "approve", findings: [] } });
-  await run({ kind: "adversarial-review", design: "  \n\t ", focus: "f" }, makeSend().send);
+  await run({ kind: "adversarial-review", focus: "f" }, makeSend().send);
   assert.deepEqual(recorded(), ["adversarial-review", "--cwd", PROJECT_DIR, "--json", "f"]);
 
   installRecorder({ codex: { status: 0, stdout: "fine" } });
-  await run({ kind: "review", design: "", only: "   " }, makeSend().send);
+  await run({ kind: "review", only: "   " }, makeSend().send);
   assert.deepEqual(recorded(), ["review", "--cwd", PROJECT_DIR, "--json"]);
 
   installRecorder({ status: "completed", rawOutput: "ok" });

@@ -21,6 +21,22 @@ export const MOVE_DROPS = Object.freeze({
   }),
 });
 
+/**
+ * `state` without the fields `drop` deletes. When the approved Design is dropped, its decisions to
+ * keep stay as `earlierKeep` (#235), so the re-design is compared with them; a dropped Design that
+ * kept none leaves no `earlierKeep`. @param {FlowState} state @param {MoveDrop} drop @returns {FlowState}
+ */
+export function applyDrop(state, drop) {
+  const next = { ...state };
+  for (const field of drop.fields) delete next[field];
+  if (drop.fields.includes("design") && state.design) {
+    const keep = state.design.keep ?? [];
+    if (keep.length > 0) next.earlierKeep = keep.map((k) => ({ ...k }));
+    else delete next.earlierKeep;
+  }
+  return next;
+}
+
 /** The steps after Design: a return to Design from one of them drops (MOVE_DROPS.design). */
 const AFTER_DESIGN = new Set(STEP_IDS.slice(STEP_IDS.indexOf("design") + 1));
 

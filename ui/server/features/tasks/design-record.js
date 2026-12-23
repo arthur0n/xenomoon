@@ -181,7 +181,9 @@ export function approve(flow, design, answer, now) {
   };
   if (loss) record.lossAccepted = true;
   if (design.keep?.length) record.keep = design.keep.map((k) => ({ ...k }));
-  return { state: { ...flow, design: record } };
+  // The decisions kept from before a return to Design are settled by this approval (#235).
+  const { earlierKeep: _settled, ...rest } = flow;
+  return { state: { ...rest, design: record } };
 }
 
 /**

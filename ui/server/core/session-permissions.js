@@ -315,22 +315,8 @@ export const PASS_SUB_REFUSED =
 export const PAUSE_SUB_REFUSED =
   "Only the orchestrator pauses or continues, on the owner's word. Report back.";
 
-/** A sub-agent's design attack must name its issue: without it the run saves nothing, and the
- * refusal sends the Design back to the main session, which runs the attack. Null when the call may
- * go on. @param {Record<string, unknown>} input */
-function codexIssueGuard(input) {
-  const { design, issue } = input;
-  const has = (/** @type {unknown} */ v) => v != null && (typeof v !== "string" || v.trim() !== "");
-  if (!has(design) || has(issue)) return null;
-  return deny(
-    "The main session runs the Design attack: return the Design and its issue number to the " +
-      "main session, which calls mcp__ui__codex with that issue so the findings are saved on " +
-      "it. Nothing was run.",
-  );
-}
-
-/** The caller rules by tool: the design, fact-check, publish and review-comments tools' decisions, a sub-agent's
- * pause or continue refused, and the sub-agent design-attack guard on the Codex tool. Null when the call goes on through the permission path.
+/** The caller rules by tool: the design, fact-check, publish and review-comments tools' decisions, and a sub-agent's
+ * pause or continue refused. Null when the call goes on through the permission path.
  * @param {string} toolName @param {Caller} caller @param {Record<string, unknown>} input */
 function callerGate(toolName, caller, input) {
   if (toolName === DESIGN_TOOL) return designDecision(caller, input);
@@ -349,7 +335,6 @@ function callerGate(toolName, caller, input) {
       : { behavior: /** @type {const} */ ("allow"), updatedInput: input };
   if (toolName === TASK_TOOL && caller.sub && (input.op === "pause" || input.op === "continue"))
     return deny(PAUSE_SUB_REFUSED);
-  if (toolName === CODEX_TOOL && caller.sub) return codexIssueGuard(input);
   return null;
 }
 

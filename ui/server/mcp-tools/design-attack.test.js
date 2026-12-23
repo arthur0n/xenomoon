@@ -1,6 +1,7 @@
 // The design attack's link to the board (#113, plan row 6): the Codex tool, called with
-// kind:"adversarial-review" + design + issue, checks BEFORE the run that the result can be saved
-// and saves the findings on the issue's flow task AFTER a good run. Everything goes through the
+// kind:"adversarial-review" + issue, checks BEFORE the run that the result can be saved, attacks
+// the approved Design read from the board (#235) and saves the findings on the issue's flow task
+// AFTER a good run. Everything goes through the
 // tool handler with a STUB companion (no Codex CLI, no network); a refusal is asserted as the
 // text, the stub never spawned, and the tasks file byte-for-byte unchanged.
 import { test, beforeEach } from "node:test";
@@ -8,10 +9,13 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { z } from "zod";
 
 const TMP = mkdtempSync(path.join(tmpdir(), "xeno-design-attack-"));
 const STUB = path.join(TMP, "stub-companion.mjs");
 const SPAWNS = path.join(TMP, "spawns.txt");
+// The last argv string of the stub's run: a design attack's prompt.
+const ARGV = path.join(TMP, "argv-last.txt");
 const TASKS = path.join(TMP, ".xenomoon", "tasks.json");
 process.env.XENOMOON_DOMAIN = "webapp";
 process.env.GAME_DIR = TMP;
@@ -46,8 +50,9 @@ const MISCOUNTED = TWO.replace("TOTAL: 2 findings (1 P0, 0 P1, 1 P2, 0 P3)", "TO
 function installStub(rawOutput, exitCode = 0, delayMs = 0, threadId = undefined) {
   writeFileSync(
     STUB,
-    `import { appendFileSync } from "node:fs";\n` +
+    `import { appendFileSync, writeFileSync } from "node:fs";\n` +
       `appendFileSync(${JSON.stringify(SPAWNS)}, "x");\n` +
+      `writeFileSync(${JSON.stringify(ARGV)}, String(process.argv.at(-1)));\n` +
       `await new Promise((r) => setTimeout(r, ${delayMs}));\n` +
       `process.stdout.write(${JSON.stringify(JSON.stringify({ status: "completed", rawOutput, threadId }))});\n` +
       `process.exit(${exitCode});\n`,
@@ -78,7 +83,7 @@ beforeEach(() => {
 const textOf = (r) => /** @type {{ content: { text?: string }[] }} */ (r).content[0]?.text ?? "";
 
 /** One Codex tool call; optional keys are spread in because the SDK keeps them required.
- * @param {{ kind?: "review" | "adversarial-review", design?: string, issue?: string | number }} input */
+ * @param {{ kind?: "review" | "adversarial-review", issue?: string | number, businessRules?: string }} input */
 async function codex(input) {
   const t = makeCodexTool(() => undefined);
   const res = await t.handler(
@@ -89,7 +94,6 @@ async function codex(input) {
       focus: undefined,
       cwd: undefined,
       effort: undefined,
-      design: undefined,
       only: undefined,
       issue: undefined,
       businessRules: undefined,
@@ -169,7 +173,7 @@ async function assertRefused(input, re) {
 }
 
 /** @type {Parameters<typeof codex>[0]} */
-const ATTACK = { kind: "adversarial-review", design: "the design", issue: 84 };
+const ATTACK = { kind: "adversarial-review", issue: 84 };
 
 test("before the run: an issue with no open flow task is refused", async () => {
   await assertRefused(ATTACK, /#84 has no open flow task/);
@@ -180,11 +184,6 @@ test("before the run: an issue at another step is refused", async () => {
   await assertRefused(ATTACK, /#84 is at "direction", not "design"/);
 });
 
-test("before the run: an issue without an approved Design is refused", async () => {
-  await flow(84, "design");
-  await assertRefused(ATTACK, /#84 has no approved Design/);
-});
-
 test("before the run: an issue already attacked is refused with the count", async () => {
   await flow(84, "design");
   approveDesign(84);
@@ -193,15 +192,49 @@ test("before the run: an issue already attacked is refused with the count", asyn
   await assertRefused(ATTACK, /already attacked \(2 findings\)/);
 });
 
-test("before the run: issue without design is refused", async () => {
+test("before the run: an issue without an approved Design names what to do: design it first (#235)", async () => {
+  await flow(84, "design");
   await assertRefused(
-    { kind: "adversarial-review", issue: 84 },
+    ATTACK,
+    /^#84 has no approved Design: show the Design to the owner with `mcp__ui__design` first and get the approval, then attack it\. Nothing was run\.$/,
+  );
+});
+
+test("before the run: issue on kind review is refused, naming the kinds that read it", async () => {
+  await assertRefused(
+    { kind: "review", issue: 84 },
     new RegExp(
-      'issue is read only by a design attack \\(kind:"adversarial-review" with design\\), by ' +
-        'kind:"pr-review" and by kind:"audit"\\. Nothing was run\\. Call again with design, ' +
-        "with one of those kinds, or without issue\\.",
+      'issue is read only by a design attack \\(kind:"adversarial-review" with issue\\), by ' +
+        'kind:"pr-review" and by kind:"audit"\\. Nothing was run\\. Call again with one of ' +
+        "those kinds, or without issue\\.",
     ),
   );
+});
+
+test("the attack prompt holds the approved Design from the board, not a text the caller sends (#235)", async () => {
+  await flow(84, "design");
+  approveDesign(84);
+  const t = makeCodexTool(() => undefined);
+  // A stale caller still sending the removed field: the handler never reads it.
+  const stale = /** @type {Parameters<typeof t.handler>[0]} */ (
+    /** @type {unknown} */ ({ ...ATTACK, design: "PLACEHOLDER CALLER TEXT" })
+  );
+  await t.handler(stale, {});
+  const prompt = readFileSync(ARGV, "utf8");
+  assert.doesNotMatch(prompt, /PLACEHOLDER CALLER TEXT/);
+  const tag = prompt.match(/^--- DESIGN ([0-9a-f]{12}) ---$/m)?.[1];
+  assert.ok(tag, "the design block");
+  const block = prompt.split(`--- DESIGN ${tag} ---\n`)[1]?.split(`\n--- END DESIGN ${tag} ---`)[0];
+  assert.match(String(block), /^## 🔬 DESIGN — #84$/m, "the Design comment's text");
+  assert.match(String(block), /\*\*Server:\*\* one function/);
+  assert.match(String(block), /\*\*First\*\*: do one/);
+});
+
+test("the schema has no design field: the SDK's parse drops a stale caller's design (#235)", () => {
+  const shape = makeCodexTool(() => undefined).inputSchema;
+  assert.equal("design" in shape, false);
+  const parsed = z.object(shape).parse({ kind: "adversarial-review", issue: 84, design: "x" });
+  assert.deepEqual(parsed, { kind: "adversarial-review", issue: 84 });
 });
 
 test("after the run: two findings are saved with ids, severities, empty answers and the file", async () => {
@@ -276,24 +309,32 @@ test("after the run: a degraded design attack names the reason from its Codex lo
   assert.match(out, /^reason: "You've hit your usage limit\. Try again at 4:12 AM\."$/m);
 });
 
-/** The refusal of a design attack without issue: it names what to pass. */
-const NEEDS_ISSUE =
-  /^a design attack needs issue: pass issue:<N> of an issue at Design with an approved Design; /;
-
-test("before the run: a design attack without issue is refused, naming what to pass", async () => {
-  await assertRefused({ kind: "adversarial-review", design: "the design" }, NEEDS_ISSUE);
-  assert.equal(existsSync(TASKS), false, "the tasks file was not created");
-});
-
-test("before the run: without issue it is refused even when an issue has an approved Design", async () => {
+test("adversarial-review without issue is a code review: the review verb, no Design, nothing saved (#235)", async () => {
   await flow(84, "design");
   approveDesign(84);
-  await assertRefused({ kind: "adversarial-review", design: "the design" }, NEEDS_ISSUE);
-  await assertRefused(
-    { kind: "adversarial-review", design: "the design", issue: " " },
-    NEEDS_ISSUE,
-  );
+  for (const input of /** @type {const} */ ([
+    { kind: "adversarial-review" },
+    { kind: "adversarial-review", issue: " " },
+  ])) {
+    rmSync(SPAWNS, { force: true });
+    const out = await codex(input);
+    assert.doesNotMatch(out, /saved for|NOT saved|needs issue/, JSON.stringify(input));
+    assert.equal(spawns(), 1, "the review ran");
+    assert.equal(readFileSync(ARGV, "utf8"), "--json", "the review's argv, no attack prompt");
+  }
   assert.equal(flowOf()?.attack, undefined, "nothing saved");
+});
+
+test("businessRules without issue is refused for every kind; nothing spawns (#235)", async () => {
+  for (const kind of /** @type {const} */ (["review", "adversarial-review"]))
+    await assertRefused(
+      { kind, businessRules: "a rule" },
+      new RegExp(
+        `^businessRules is read only by a design attack \\(kind:"adversarial-review" with issue\\); ` +
+          `this call is kind:"${kind}"\\. Nothing was run\\. Call again with ` +
+          'kind:"adversarial-review" and issue, or without businessRules\\.$',
+      ),
+    );
 });
 
 test("nothing else changes: kind review without issue is unaffected", async () => {

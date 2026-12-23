@@ -15,10 +15,12 @@ const { makeDesignTool } = await import("./design-tool.js");
 const { KEEP_SCHEMA } = await import("./design-tool.keep.js");
 const { makeCallerQueue } = await import("../core/session-permissions.js");
 const { makeWaitFor, applyAnswer, BOOT } = await import("../core/connection.js");
-const { readTasks } = await import("../features/tasks/tasks-store.js");
+const { readTasks, writeFlowRecord, writeTasks, ownerMove } =
+  await import("../features/tasks/tasks-store.js");
 const { findOpenFlow } = await import("../features/tasks/flow-task.js");
+const { saveAttack } = await import("../features/tasks/design-record.js");
 const { landInternal } = await import("../features/library/land.js");
-const { textOf, isError, LINES, SLICES, atDesign, dispatched } =
+const { textOf, isError, LINES, SLICES, atDesign, dispatched, moveTo } =
   await import("./design-tool-test-support.js");
 
 /** @typedef {import("../core/connection.js").PendingHolder} PendingHolder */
@@ -121,7 +123,7 @@ test("the design screen sent to the page carries keep, and leaves it out when th
   await atDesign(84);
   const o = rig();
   await o.approved({ keep: [A, B] });
-  await o.approved({});
+  await o.approved({ keep: [] });
   const screens = o.sent
     .filter((m) => m.type === "design")
     .map((m) => /** @type {{ input?: { keep?: unknown } }} */ (m).input);
@@ -139,15 +141,15 @@ test("a later approval with another keep list replaces the stored one", async ()
   await atDesign(84);
   const o = rig();
   await o.approved({ keep: [A, B] });
-  await o.approved({ keep: [{ ...B, title: "Local key" }] });
+  await o.approved({ keep: [{ ...B, title: "Local key" }], dropKeep: [A.sentence, B.sentence] });
   assert.deepEqual(stored()?.keep, [{ ...B, title: "Local key" }]);
 });
 
-test("a later approval without keep leaves none stored", async () => {
+test("a later approval with keep: [] leaves none stored", async () => {
   await atDesign(84);
   const o = rig();
   await o.approved({ keep: [A] });
-  await o.approved({});
+  await o.approved({ keep: [] });
   const design = stored();
   assert.ok(design);
   assert.equal(Object.hasOwn(design, "keep"), false);
@@ -171,6 +173,98 @@ test("a Design the owner asks to change writes no decision", async () => {
   const r = await rig(() => (called++, "x")).answered({ keep: [B] }, { slices: { 1: "approve", 2: "change" } }); // prettier-ignore
   assert.match(textOf(r), /is NOT approved/);
   assert.equal(called, 0);
+});
+
+/** Calls the Design with `input`; asserts it is refused before any screen; returns the refusal.
+ * @param {ReturnType<typeof rig>} o @param {Record<string, unknown>} input */
+async function refusedBeforeScreen(o, input) {
+  const before = o.sent.length;
+  const p = o.call(input);
+  await tick();
+  assert.equal(o.sent.length, before, "no screen is shown");
+  const r = await p;
+  assert.ok(isError(r));
+  return textOf(r);
+}
+
+/** #84 approved with [A, B], attacked with no finding, moved to Plan and back to Design. */
+async function returnedToDesign() {
+  await atDesign(84);
+  const o = rig();
+  await o.approved({ keep: [A, B] });
+  const s = writeFlowRecord(84, (f) => saveAttack(f, [], "2026-12-22T10:00:00Z"));
+  assert.ok("state" in s, "error" in s ? s.error : "");
+  await moveTo(84, "plan");
+  await moveTo(84, "waiting-owner");
+  // The owner answered the wait card; his move back to Design, as the store makes it.
+  const card = writeFlowRecord(84, (f) => ({
+    state: { ...f, wait: { card: f.wait?.card ?? "", answered: true } },
+  }));
+  assert.ok("state" in card);
+  const back = ownerMove(readTasks(), "84", "design", new Date().toISOString());
+  assert.equal(back.error, undefined, back.error);
+  writeTasks(back.list);
+  assert.equal(findOpenFlow(readTasks(), "84")?.flow?.at, "design");
+  return o;
+}
+
+const NAMED = /"Records are one file each", "The key stays local" \(internal\)/;
+
+test("#235 a re-design after findings without keep is refused, naming the approved Design's decisions", async () => {
+  await atDesign(84);
+  const o = rig();
+  await o.approved({ keep: [A, B] });
+  const text = await refusedBeforeScreen(o, {});
+  assert.match(text, /^design refused: earlier decisions to keep are missing from keep: /);
+  assert.match(text, NAMED);
+  assert.match(text, /from the approved Design\./);
+});
+
+test("#235 a return to Design saves earlierKeep; a re-design without keep is refused with its names; a new approval clears it", async () => {
+  const o = await returnedToDesign();
+  const flow = findOpenFlow(readTasks(), "84")?.flow;
+  assert.equal(flow?.design, undefined);
+  assert.deepEqual(flow?.earlierKeep, [A, B]);
+  const text = await refusedBeforeScreen(o, {});
+  assert.match(text, NAMED);
+  assert.match(text, /from the Design approved before the return to Design\./);
+  const r = await o.approved({ keep: [A, B] });
+  assert.doesNotMatch(textOf(r), /removed on purpose/);
+  assert.equal(Object.hasOwn(findOpenFlow(readTasks(), "84")?.flow ?? {}, "earlierKeep"), false);
+});
+
+test("#235 keep: [] passes after a return and the reply names every decision removed", async () => {
+  const o = await returnedToDesign();
+  const r = await o.approved({ keep: [] });
+  assert.match(textOf(r), /Earlier decisions to keep removed on purpose: /);
+  assert.match(textOf(r), NAMED);
+});
+
+test("#235 dropKeep with the right names passes and the reply names them; an unknown name is refused", async () => {
+  await atDesign(84);
+  const o = rig();
+  await o.approved({ keep: [A, B] });
+  const bad = await refusedBeforeScreen(o, { keep: [A], dropKeep: ["No such decision"] });
+  assert.match(bad, /^design refused: dropKeep names "No such decision", not an earlier decision/);
+  const r = await o.approved({ keep: [A], dropKeep: ["the key stays local"] });
+  assert.match(textOf(r), /removed on purpose: "The key stays local" \(internal\)\./);
+  assert.deepEqual(stored()?.keep, [A]);
+});
+
+test("#235 a decision kept under the same title passes, its sentence rewritten", async () => {
+  await atDesign(84);
+  const o = rig();
+  await o.approved({ keep: [{ ...A, title: "One file" }] });
+  const r = await o.approved({
+    keep: [{ ...A, title: "One file", sentence: "Each record is a file" }],
+  });
+  assert.doesNotMatch(textOf(r), /removed on purpose/);
+});
+
+test("#235 an old record at Design with no earlierKeep and no approved Design is not refused", async () => {
+  await atDesign(84);
+  assert.equal(Object.hasOwn(findOpenFlow(readTasks(), "84")?.flow ?? {}, "earlierKeep"), false);
+  await rig().approved({});
 });
 
 test("a refused internal part leaves the approval saved and names the refusal", async () => {

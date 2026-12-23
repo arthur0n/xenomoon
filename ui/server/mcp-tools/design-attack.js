@@ -1,9 +1,11 @@
 // The design attack's link to the board (#113): the codex tool (codex-tool.js) calls
 // attackStart BEFORE anything spawns, designAttackNote AFTER the run and attackEnd in a `finally`
-// (the pin ties the save to the Design that was attacked; #113 fix round 1). The findings saved
-// on the issue's flow task are read from Codex's own full text (the parked file's content),
-// never from an agent's copy. Writes go through tasks-store.js (writeFlowRecord) only.
-// This file must not import codex-tool.js (no import cycle).
+// (the pin ties the save to the Design that was attacked; #113 fix round 1). The Design under
+// attack is the approved one on the board, rendered as on the issue (#235): never a text an agent
+// sends. The findings saved on the issue's flow task are read from Codex's own full text (the
+// parked file's content), never from an agent's copy. Writes go through tasks-store.js
+// (writeFlowRecord) only. This file must not import codex-tool.js (no import cycle).
+import { renderDesign } from "../../lib/issue-texts.js";
 import { findingKind, parseDesignFindings } from "../integrations/codex/design-findings.js";
 import { saveAttack } from "../features/tasks/design-record.js";
 import { canonicalIssue, fromLegacyTitle } from "../features/tasks/flow-machine.js";
@@ -11,43 +13,42 @@ import { findOpenFlow } from "../features/tasks/flow-task.js";
 import { readTasks, writeFlowRecord } from "../features/tasks/tasks-store.js";
 
 /** @typedef {import("../../lib/types.js").DesignFinding} DesignFinding */
-/** What one run attacks: the issue, its open flow task's id, the Design's approval time
- * and its number of slices (`slices`, read in the same step as `approvedAt`; nothing reads it yet).
- * @typedef {{ key: string, taskId: string, approvedAt: string, slices: number }} AttackPin */
+/** What one run attacks: the issue, its open flow task's id, the Design's approval time, its
+ * number of slices and its text (`design`: the Design comment's text, `renderDesign`, so an
+ * internal decision to keep shows only as a count), all read in the same step as `approvedAt`.
+ * @typedef {{ key: string, taskId: string, approvedAt: string, slices: number, design: string }} AttackPin */
 
 const NOTHING_RUN = "Nothing was run.";
 /** Issues with a design attack in flight (this process). Added by attackStart, removed by
  * attackEnd in the codex tool's `finally`, whatever the run's outcome. @type {Set<string>} */
 const RUNNING = new Set();
 
-/** @param {unknown} s @returns {boolean} */
-const hasText = (s) => typeof s === "string" && s.trim() !== "";
+/** Whether a call names an issue: a number, or a string that is not blank.
+ * @param {unknown} issue @returns {boolean} */
+export const hasIssue = (issue) =>
+  issue != null && (typeof issue !== "string" || issue.trim() !== "");
 
 /** @param {number} n */
 const findingsWord = (n) => `${n} finding${n === 1 ? "" : "s"}`;
 
 /**
- * Why a call cannot run (a string), or the pin of what it attacks; null for a call that is not a
- * design attack and has no `issue`. A design attack without `issue` is refused (#123, Tech design
- * line 8): its findings would have nowhere to be saved. Checked before Codex runs, so a paid run
- * never starts when its result could not be saved. A pin marks the issue as running: the caller
- * must hand it to attackEnd when the run ends. The codex tool does not call it for "pr-review"
- * or "audit", which read `issue` themselves (#155). The codex tool's fieldRefusal has already refused
- * `design` on any kind but "adversarial-review", so `design` here means a design attack.
- * @param {{ issue?: string | number, design?: string }} input @returns {string | AttackPin | null}
+ * Why a call cannot run (a string), or the pin of what it attacks; null for a call without
+ * `issue`. `kind:"adversarial-review"` with `issue` is the design attack (#235): it attacks the
+ * approved Design of that issue on the board; without `issue` it is a code review. Checked before
+ * Codex runs, so a paid run never starts when its result could not be saved. A pin marks the issue
+ * as running: the caller must hand it to attackEnd when the run ends. The codex tool does not call
+ * it for "pr-review" or "audit", which read `issue` themselves (#155).
+ * @param {string} kind @param {{ issue?: string | number }} input
+ * @returns {string | AttackPin | null}
  */
-export function attackStart(input) {
+export function attackStart(kind, input) {
   const { issue } = input;
-  if (issue == null || (typeof issue === "string" && issue.trim() === ""))
-    return hasText(input.design)
-      ? "a design attack needs issue: pass issue:<N> of an issue at Design with an approved " +
-          `Design; the findings are saved on it. ${NOTHING_RUN} Call again with issue.`
-      : null;
-  if (!hasText(input.design))
+  if (!hasIssue(issue)) return null;
+  if (kind !== "adversarial-review")
     return (
-      'issue is read only by a design attack (kind:"adversarial-review" with design), by ' +
+      'issue is read only by a design attack (kind:"adversarial-review" with issue), by ' +
       'kind:"pr-review" and by kind:"audit". ' +
-      `${NOTHING_RUN} Call again with design, with one of those kinds, or without issue.`
+      `${NOTHING_RUN} Call again with one of those kinds, or without issue.`
     );
   const key = canonicalIssue(issue);
   if (!key) return `issue "${issue}" is not an issue number. ${NOTHING_RUN} Pass e.g. issue:84.`;
@@ -100,6 +101,7 @@ function pinOf(key) {
     taskId: open.id,
     approvedAt: flow.design.approvedAt,
     slices: flow.design.slices.length,
+    design: renderDesign(flow.design, { issue: key }),
   };
 }
 

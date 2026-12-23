@@ -19,7 +19,7 @@ import {
   where as placeOf,
 } from "./flow-machine.js";
 import { designReady, slicesFinished } from "./design-record.js";
-import { dropsOf } from "./flow-machine.drops.js";
+import { applyDrop, dropsOf } from "./flow-machine.drops.js";
 import { clampOptions, isSetupPreset, presetFields } from "../../../lib/question-preset.js";
 import { issueTitle } from "../../../lib/issue-title.js";
 import { MAX_WHY } from "../../../lib/card-context.js";
@@ -388,9 +388,7 @@ export function flowRules(current, res, issue, opts = {}) {
   const landed = withLanding(res, landing, outside);
   const drop = dropsOf(current, to);
   if (!drop) return landed;
-  const state = { .../** @type {FlowState} */ (landed.state) };
-  for (const field of drop.fields) delete state[field];
-  return { ...landed, state };
+  return { ...landed, state: applyDrop(/** @type {FlowState} */ (landed.state), drop) };
 }
 
 /** The waiting state the issue's stop puts in place of the step entered, `stop>step`. */

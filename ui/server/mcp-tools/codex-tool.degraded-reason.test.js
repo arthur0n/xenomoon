@@ -46,7 +46,7 @@ function installStub(payload) {
 /** One codex tool call. @param {Record<string, unknown>} input
  * @param {Parameters<typeof makeCodexTool>[1]} [deps] @returns {Promise<string>} */
 async function codex(input, deps) {
-  const blank = { kind: undefined, base: undefined, scope: undefined, focus: undefined, cwd: undefined, effort: undefined, design: undefined, only: undefined, issue: undefined, businessRules: undefined }; // prettier-ignore
+  const blank = { kind: undefined, base: undefined, scope: undefined, focus: undefined, cwd: undefined, effort: undefined, only: undefined, issue: undefined, businessRules: undefined }; // prettier-ignore
   const res = await makeCodexTool(() => undefined, deps).handler({ ...blank, ...input }, {});
   return /** @type {{ content: { text?: string }[] }} */ (res).content[0]?.text ?? "";
 }

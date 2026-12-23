@@ -28,7 +28,7 @@ import { parseJSON } from "../../lib/json.js";
 import { attackEnd, attackStart, designAttackNote, notSavedLine } from "./design-attack.js";
 import { promptContext } from "./epic-neighbours.js";
 import { canonicalIssue } from "../features/tasks/flow-machine.js";
-import { auditPrompt, designPrompt, present } from "./codex-prompts.js";
+import { auditPrompt, designPrompt } from "./codex-prompts.js";
 import { fieldRefusal } from "./codex-tool.refusals.js";
 import * as PR from "./codex-tool.pr-review.js";
 import { writeRunFile } from "./run-file.js";
@@ -279,15 +279,16 @@ export function unavailable() {
  * read-only by contract) and never `--background` (blocking is the tool's contract). `--cwd` is
  * emitted ALWAYS so there is one code path and the reviewed tree is never ambiguous.
  * A design attack (`mode` "design") rides the same `task` verb as audit: no diff exists to review.
+ * Its design text is the pin's, the approved Design on the board (#235).
  * @param {string} mode
- * @param {{ base?: string, scope?: string, focus?: string, effort?: string, design?: string, only?: string, businessRules?: string }} input
+ * @param {{ base?: string, scope?: string, focus?: string, effort?: string, only?: string, businessRules?: string }} input
  * @param {string} tree
- * @param {number} [slices] the approved Design's slice count (design mode only; 1 adds the
- *   one-slice note) @param {PR.PrPin | null} [pr] a pr-review's pin (its prompt)
+ * @param {import("./design-attack.js").AttackPin | null} pin the design attack's pin (its text
+ *   and slice count; 1 adds the one-slice note) @param {PR.PrPin | null} [pr] a pr-review's pin
  * @param {import("./epic-neighbours.js").PromptContext} [ctx] the neighbours block and the
  *   project size, carried by the task-verb prompts (#155)
  * @returns {string[]} */
-function companionArgs(mode, input, tree, slices, pr, ctx) {
+function companionArgs(mode, input, tree, pin, pr, ctx) {
   if (mode === "audit" || mode === "design" || mode === "pr-review")
     return taskArgs(
       tree,
@@ -295,7 +296,10 @@ function companionArgs(mode, input, tree, slices, pr, ctx) {
       pr
         ? PR.prReviewPrompt(pr, ctx)
         : mode === "design"
-          ? designPrompt(input, { slices, context: ctx })
+          ? designPrompt(
+              { focus: input.focus, businessRules: input.businessRules, design: pin?.design },
+              { slices: pin?.slices, context: ctx },
+            )
           : auditPrompt(input, ctx),
     );
   const kind = mode;
@@ -346,11 +350,12 @@ function receiptBody(mode, payload, file) {
   );
 }
 
-/** What this call runs as: a design attack is its own mode (task verb, audit cap), every other
- * call runs as its kind. @param {string} kind @param {{ design?: string }} input
+/** What this call runs as: a design attack (a call with an attack pin) is its own mode (task
+ * verb, audit cap), every other call runs as its kind. @param {string} kind
+ * @param {import("./design-attack.js").AttackPin | null} pin
  * @returns {{ mode: string, capMs: number, verb: string }} */
-function runPlan(kind, input) {
-  const mode = kind === "adversarial-review" && present(input.design) ? "design" : kind;
+function runPlan(kind, pin) {
+  const mode = pin ? "design" : kind;
   if (mode === "design") return { mode, capMs: AUDIT_WALLCLOCK_MS, verb: "attacking the design" };
   if (mode === "audit") return { mode, capMs: AUDIT_WALLCLOCK_MS, verb: "auditing" };
   if (mode === "pr-review")
@@ -373,7 +378,7 @@ const CODEX_SCHEMA = {
     .enum(["review", "adversarial-review", "audit", "pr-review"])
     .optional()
     .describe(
-      "'review' (default) — Codex's native review of the target diff (mergeability headline). 'adversarial-review' — high-precision challenge to the approach; one strong objection by design; with `design` it instead attacks a design text before any code exists. 'audit' — exhaustive enumeration of every defect against a severity ladder; slowest and priciest; with `only` it re-checks just that scope. 'pr-review' — before a merge: reviews the pull request of the `cwd` tree's branch (base…head) with a fixed attack list, posts the receipt on the PR (head commit + verdict) and, on a P0/P1, sends `issue` back to Fix.",
+      "'review' (default) — Codex's native review of the target diff (mergeability headline). 'adversarial-review' — high-precision challenge to the approach; one strong objection by design; with `issue` it instead attacks that issue's approved Design, read from the board, before any code exists. 'audit' — exhaustive enumeration of every defect against a severity ladder; slowest and priciest; with `only` it re-checks just that scope. 'pr-review' — before a merge: reviews the pull request of the `cwd` tree's branch (base…head) with a fixed attack list, posts the receipt on the PR (head commit + verdict) and, on a P0/P1, sends `issue` back to Fix.",
     ),
   base: z
     .string()
@@ -389,7 +394,7 @@ const CODEX_SCHEMA = {
     .string()
     .optional()
     .describe(
-      "adversarial-review (with or without design) and audit: what to weight, e.g. 'the save/load path'. Ignored by the native review.",
+      "adversarial-review (with or without issue) and audit: what to weight, e.g. 'the save/load path'. Ignored by the native review.",
     ),
   cwd: z
     .string()
@@ -403,17 +408,11 @@ const CODEX_SCHEMA = {
     .describe(
       "audit and design attack: reasoning effort. Default 'high' — exhaustiveness costs spend.",
     ),
-  design: z
-    .string()
-    .optional()
-    .describe(
-      "adversarial-review only: the design text to attack (e.g. a design posted as an issue comment), before any code exists. Codex verifies its facts against the repository and enumerates findings on the audit's P0–P3 ladder. base/scope are not used. Max 64 KB (UTF-8 bytes) together with focus and businessRules; empty counts as absent.",
-    ),
   businessRules: z
     .string()
     .optional()
     .describe(
-      "design attack only: the business rules the owner agreed, filled by the orchestrator from the issue's contract or the project's documentation. Codex does not reopen them or add new ones, asks when one seems missing, and marks each finding [business] or [tech]. Counts in the 64 KB budget; empty counts as absent.",
+      "design attack only (adversarial-review with issue): the business rules the owner agreed, filled by the orchestrator from the issue's contract or the project's documentation. Codex does not reopen them or add new ones, asks when one seems missing, and marks each finding [business] or [tech]. Empty counts as absent.",
     ),
   only: z
     .string()
@@ -425,7 +424,7 @@ const CODEX_SCHEMA = {
     .union([z.number(), z.string()])
     .optional()
     .describe(
-      "design attack: the issue whose approved Design is attacked; the findings are saved on it for the owner's findings screen. pr-review: the issue the pull request carries; a P0/P1 sends it back to Fix. audit (optional): the issue the audited code is for. In all three, when the issue is a slice of an epic, the prompt lists the epic's other slices and their state",
+      "adversarial-review: makes it the design attack: the tool reads the issue's approved Design from the board and attacks it (Codex verifies its facts against the repository and enumerates findings on the audit's P0–P3 ladder; base/scope are not used); the findings are saved on it for the owner's findings screen. pr-review: the issue the pull request carries; a P0/P1 sends it back to Fix. audit (optional): the issue the audited code is for. In all three, when the issue is a slice of an epic, the prompt lists the epic's other slices and their state",
     ),
 };
 
@@ -456,7 +455,7 @@ function failedRun(err) {
  * EarlyStop, so the handler appends the design attack's "NOT saved" line to each. Posts and moves
  * nothing: the pr-review's receipt is its callers' step.
  * @param {string} kind
- * @param {{ base?: string, scope?: string, focus?: string, effort?: string, design?: string, only?: string, cwd?: string, issue?: string | number, pr?: number, head?: string, headReadMs?: () => number, sentToFix?: import("../../lib/types.js").SentToFix }} input
+ * @param {{ base?: string, scope?: string, focus?: string, effort?: string, only?: string, businessRules?: string, cwd?: string, issue?: string | number, pr?: number, head?: string, headReadMs?: () => number, sentToFix?: import("../../lib/types.js").SentToFix }} input
  * @param {import("./design-attack.js").AttackPin | null} pin @param {Send} send
  * @param {PR.PrGh} gh the pr-review's gh runner (the head pin)
  * @returns {Promise<RunDone | EarlyStop>}
@@ -465,7 +464,7 @@ async function runPinned(kind, input, pin, send, gh) {
   const blocked = unavailable();
   if (blocked) return { text: blocked, reason: "Codex is not available" };
 
-  const { mode, capMs, verb } = runPlan(kind, input);
+  const { mode, capMs, verb } = runPlan(kind, pin);
   const tree = resolveTree(input);
   if ("error" in tree) return { text: tree.error, reason: "the folder to review is wrong" };
   const start = PR.prReviewBegin(kind, input, gh, tree.dir);
@@ -478,7 +477,7 @@ async function runPinned(kind, input, pin, send, gh) {
   /** @type {{ code: number, stdout: string, stderr: string }} */
   let run;
   try {
-    const args = companionArgs(mode, input, tree.dir, pin?.slices, pr, ctx);
+    const args = companionArgs(mode, input, tree.dir, pin, pr, ctx);
     run = await runCompanion(args, send, runId, { cwd: tree.dir, capMs, verb });
   } catch (err) {
     readiness = null;
@@ -583,8 +582,9 @@ export function makeCodexTool(send, deps = {}, key) {
       "a quality gate, so this returns when the review is done (minutes, not seconds). " +
       'kind:"review" is Codex\'s native review of the diff; kind:"adversarial-review" challenges ' +
       'the approach itself and returns schema-checked findings; kind:"audit" enumerates EVERY ' +
-      "defect against a severity ladder (slowest and priciest). To attack a DESIGN that exists " +
-      'only as text (before any code), pass kind:"adversarial-review" + design. To re-check a ' +
+      "defect against a severity ladder (slowest and priciest). To attack the approved DESIGN of " +
+      'an issue (before any code), pass kind:"adversarial-review" + issue: the tool reads that ' +
+      "Design from the board. To re-check a " +
       'fix without a full re-audit, pass kind:"audit" + only. Before a merge, pass ' +
       'kind:"pr-review" + issue + cwd: the receipt goes on the PR. Pass cwd to review a git ' +
       "worktree instead of the bound project. Read-only: Codex never edits, " +
@@ -597,7 +597,7 @@ export function makeCodexTool(send, deps = {}, key) {
       const pin =
         fieldRefusal(kind, input) ??
         PR.prRefusal(kind, input) ??
-        (kind === "pr-review" || kind === "audit" ? null : attackStart(input));
+        (kind === "pr-review" || kind === "audit" ? null : attackStart(kind, input));
       if (typeof pin === "string") return ok(pin);
       try {
         const out = await runReview(kind, input, pin, send, prDeps).catch(failedRun);

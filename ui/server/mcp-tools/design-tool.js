@@ -22,7 +22,13 @@ import {
 import { publishDesign } from "../features/tasks/design-publish.js";
 import { defaultPostDrop, dropOp, undropOp } from "./design-drop.js";
 import { DESIGN_TOOL, PROJECT_DIR } from "../core/config.js";
-import { KEEP_DESCRIPTION, KEEP_SCHEMA, defaultLandKeep } from "./design-tool.keep.js";
+import {
+  DROP_KEEP_SCHEMA,
+  KEEP_DESCRIPTION,
+  KEEP_SCHEMA,
+  defaultLandKeep,
+} from "./design-tool.keep.js";
+import { checkEarlierKeep, shownNames } from "../features/tasks/design-record.keep.js";
 import { designRule, findingsRule, noOwner, showOrRule } from "./design-tool.rules.js";
 import { parseDesignPackages } from "../../lib/design-packages.js";
 
@@ -32,6 +38,7 @@ import { parseDesignPackages } from "../../lib/design-packages.js";
 /** @typedef {import("../../lib/types.js").Reply} Reply */
 /** @typedef {import("../../lib/types.js").WaitFor} WaitFor */
 /** @typedef {import("../features/tasks/design-record.js").Design} Design */
+/** @typedef {import("../../lib/types.js").DesignKeep} DesignKeep */
 /** @typedef {{ content: { type: "text", text: string }[], isError?: true }} Result */
 /** @typedef {import("../../lib/types.js").FindingView} FindingView */
 /** @typedef {{ id: string, wrong: string, happens: string, suggests: string, view: FindingView["view"], why: string }} FindingInput */
@@ -226,7 +233,7 @@ const changeText = (reply) => clean(reply?.values?.change);
 /**
  * Op "design": check the Design, show it, write the owner's approval.
  * @param {WaitFor} waitFor @param {Publisher} publish @param {string} agent the caller's label
- * @param {{ issue: string | number, title?: string, lines?: Record<string, string | undefined>, slices?: Array<{ title: string, text: string, together?: number[] }>, keep?: unknown }} args
+ * @param {{ issue: string | number, title?: string, lines?: Record<string, string | undefined>, slices?: Array<{ title: string, text: string, together?: number[] }>, keep?: unknown, dropKeep?: unknown }} args
  * @param {import("./design-tool.keep.js").LandKeep} landKeep writes the internal records on approval
  * @param {import("./design-tool.rules.js").OwnerOf} owner the calling session: with his Design
  *   switch on, his rule approves every slice instead of the screen (design-tool.rules.js)
@@ -235,7 +242,7 @@ async function showDesign(
   waitFor,
   publish,
   agent,
-  { issue, title, lines, slices, keep },
+  { issue, title, lines, slices, keep, dropKeep },
   landKeep,
   owner,
 ) {
@@ -244,6 +251,9 @@ async function showDesign(
   const checked = checkDesign({ lines, slices, keep, issue: at.key });
   if (checked.error || !checked.design) return refuse(`design refused: ${checked.error}`);
   const design = checked.design;
+  // Before the screen: no earlier decision to keep is lost in silence (#235).
+  const earlier = checkEarlierKeep(at.flow, keep, design.keep ?? [], dropKeep);
+  if ("error" in earlier) return refuse(`design refused: ${earlier.error}`);
   /** @type {DesignScreen} */
   const input = {
     screen: "design",
@@ -270,7 +280,7 @@ async function showDesign(
       () => designRule(input),
       (apply) => waitFor("design", { input, agent }, apply),
     ),
-    (reply) => designReply(at.key, design, reply, publish, stamp, landKeep),
+    (reply) => designReply(at.key, design, reply, { publish, stamp, landKeep, earlier }),
   );
 }
 
@@ -278,10 +288,11 @@ async function showDesign(
  * The owner's reply on the Design screen. Writes only on a complete all-"approve" answer.
  * On approval the Design and Plan comments are written AFTER the approval is saved.
  * @param {string} key @param {Design} design @param {Reply | undefined} reply
- * @param {Publisher} publish @param {string} stamp the record's designStamp when shown
- * @param {import("./design-tool.keep.js").LandKeep} landKeep the internal records, written once approved
+ * @param {{ publish: Publisher, stamp: string, landKeep: import("./design-tool.keep.js").LandKeep, earlier: { removed: DesignKeep[] } }} o
+ *   `stamp`: the record's designStamp when shown; `landKeep`: writes the internal records once
+ *   approved; `earlier`: the earlier decisions to keep this Design removes on purpose (#235)
  * @returns {Decision} */
-function designReply(key, design, reply, publish, stamp, landKeep) {
+function designReply(key, design, reply, { publish, stamp, landKeep, earlier }) {
   if (reply?.cancelled)
     return done(
       `The owner closed the screen: the Design of #${key} is NOT approved. Show it again when he is back.`,
@@ -309,11 +320,14 @@ function designReply(key, design, reply, publish, stamp, landKeep) {
   const next = state.attack
     ? readyLine(state)
     : `Next: run the Codex design attack with this issue number (${key}).`;
+  const removed = earlier.removed.length
+    ? ` Earlier decisions to keep removed on purpose: ${shownNames(earlier.removed)}.`
+    : "";
   // The comments are written after the card resolved, never inside the applier.
   return {
     done: () =>
       ok(
-        `The Design of #${key} is approved. Slices: ${slices}. ${next}\n${publishLine(key, state, publish)}${kept ? `\n${kept}` : ""}`,
+        `The Design of #${key} is approved. Slices: ${slices}.${removed} ${next}\n${publishLine(key, state, publish)}${kept ? `\n${kept}` : ""}`,
       ),
   };
 }
@@ -574,6 +588,7 @@ export function makeDesignTool(
         .optional()
         .describe('op "design" only: the slices in order; each one behaviour through its layers'),
       keep: KEEP_SCHEMA,
+      dropKeep: DROP_KEEP_SCHEMA,
       findings: z
         .array(
           z.object({

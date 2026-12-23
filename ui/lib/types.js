@@ -125,6 +125,7 @@
  * @property {string} [placed] - the step the issue entered the flow at, when not Screening
  * @property {string} [rejected] - the content fingerprint the commit hook last refused (one fix round per refused content)
  * @property {DesignRecord} [design] - the Design the owner approved (ui/server/features/tasks/design-record.js)
+ * @property {DesignKeep[]} [earlierKeep] - the decisions to keep of the approved Design a return to Design dropped (#235, flow-machine.drops.js applyDrop): a re-design must keep each one or name it in dropKeep (design-record.keep.js checkEarlierKeep); cleared by the next approval (design-record.js approve); absent on an older record and when that Design kept none
  * @property {DesignAttack} [attack] - the one Codex attack on the approved Design and the owner's answers; survives a later approval inside Design, cleared with the approval by a return to Design from a later step
  * @property {{ design?: string, plan?: string }} [published] - GitHub comment ids (digit strings) of the Design and Plan comments on the issue; kept beside `design` so a new approval and a return to Design replace the same comments
  * @property {number} [v] - FLOW_VERSION (flow-task.js) on a flow started since it existed; absent on an older one

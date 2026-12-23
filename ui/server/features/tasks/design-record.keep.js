@@ -131,6 +131,48 @@ export function checkKeep(raw) {
   return { keep };
 }
 
+/** A decision as a refusal or a reply names it: its title, else its sentence, quoted; an internal
+ * one marked, since the issue shows internal decisions only as a count. @param {DesignKeep} k */
+const shownName = (k) =>
+  `"${k.title ?? k.sentence}"${k.audience === "internal" ? " (internal)" : ""}`;
+
+/** @param {DesignKeep[]} list */
+export const shownNames = (list) => list.map(shownName).join(", ");
+
+/**
+ * A re-design checked against the earlier decisions to keep (#235): those of the approved Design
+ * when there is one (a rewrite after findings), else `earlierKeep` (saved by a return to Design).
+ * Each earlier decision must be in the new `keep` (same name: title, else sentence, as `nameOf`) or
+ * in `dropKeep`; an explicit `keep: []` removes them all. A `dropKeep` name that is no earlier
+ * decision is refused. Returns the decisions removed on purpose, or why it is refused.
+ * @param {import("../../../lib/types.js").FlowState} flow @param {unknown} rawKeep the `keep` as sent
+ * @param {DesignKeep[]} keep the checked new list @param {unknown} dropKeep
+ * @returns {{ removed: DesignKeep[] } | { error: string }}
+ */
+export function checkEarlierKeep(flow, rawKeep, keep, dropKeep) {
+  const earlier = (flow.design ? flow.design.keep : flow.earlierKeep) ?? [];
+  const where = flow.design
+    ? "the approved Design"
+    : "the Design approved before the return to Design";
+  const drops = (Array.isArray(dropKeep) ? dropKeep : []).map(String);
+  const names = new Set(earlier.map(nameOf));
+  const unknown = drops.filter((d) => !names.has(slugPart(d)));
+  if (unknown.length > 0)
+    return {
+      error: `dropKeep names ${unknown.map((d) => `"${d}"`).join(", ")}, not an earlier decision to keep. ${earlier.length ? `The earlier decisions, from ${where}: ${shownNames(earlier)}.` : "There is no earlier decision to keep."} Name each one by its title, or its sentence when it has no title.`,
+    };
+  const kept = new Set(keep.map(nameOf));
+  const gone = earlier.filter((k) => !kept.has(nameOf(k)));
+  const dropped = new Set(drops.map(slugPart));
+  const all = Array.isArray(rawKeep) && rawKeep.length === 0;
+  const missing = all ? [] : gone.filter((k) => !dropped.has(nameOf(k)));
+  if (missing.length > 0)
+    return {
+      error: `earlier decisions to keep are missing from keep: ${shownNames(missing)}, from ${where}. Give each one in keep again (the same title, or the same sentence when it has no title), or name it in dropKeep to remove it on purpose; keep: [] removes them all.`,
+    };
+  return { removed: gone };
+}
+
 /**
  * The records a checked `keep` list becomes for issue `issue`: slug `<issue>-<slug part>`, id
  * `decisions/<slug>` (the `kind/slug` reference of the library tool), the title (else the

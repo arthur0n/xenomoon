@@ -303,6 +303,7 @@ function enter(state, m) {
   delete next.waitWhy;
   delete next.blocked;
   delete next.waitsFor;
+  delete next.acceptKnown; // the known-problems mark lives on its wait only (#240)
   if (state.at === W && state.from === "build" && m.to === "design") next.reworked = true;
   if (m.count) next[m.count] = (state[m.count] ?? 0) + 1;
   // How Fix was entered (#217): set on a new entry, kept on a wait return.

@@ -19,6 +19,8 @@ Agent: the orchestrator. The commit hook decides. Job: record the change. It nev
 - `[judgment]` Never commit while a builder works on the same tree.
 - `[judgment]` Report the sha, the subject and the labels. Say it loudly when a label did not land.
 
+Nothing new since the last commit: no new commit; the issue goes on as the Next rule says (Publish, or Ready when the stop is `commit` or lower).
+
 ## Stop
 
 None. Under stop `commit` the issue waits in Ready, not published after Commit, for the owner's word (`ui/server/features/tasks/flow-task.js:358`). When the commit hook asks, the owner answers the hook; that is not a stop of the flow.

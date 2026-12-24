@@ -36,6 +36,7 @@ you need for `update`/`remove`.
 { "op": "flow", "issue": 84 }                                                // issue enters the flow at Screening
 { "op": "flow", "issue": 84, "to": "design" }                                // one call per step change
 { "op": "flow", "issue": 84, "to": "done" }                                  // from proof; or before contract once the issue is closed
+{ "op": "flow", "issue": 84, "to": "waiting-owner", "why": "…", "accept": true } // from fix only: ask the owner to accept known problems, named in why (500 characters at most); never for a wait on something missing
 { "op": "next", "issue": 84 }                                                // read-only: where it is, may you stop, the moves
 ```
 

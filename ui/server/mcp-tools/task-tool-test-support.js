@@ -49,6 +49,7 @@ export function args(input) {
     red: undefined,
     package: undefined,
     adopt: undefined,
+    accept: undefined,
     tag: undefined,
     waitsFor: undefined,
     confirmed: undefined,

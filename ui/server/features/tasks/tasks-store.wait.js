@@ -19,6 +19,7 @@ import { optionLabel } from "../../../lib/question-preset.js";
 import { ACCEPT_REVIEW, DECLINE_REVIEW, cardShows, inRepo, mainOptions, mainTitle, pickLabel, reviewedOf } from "./tasks-store.wait.main.js"; // prettier-ignore
 import { packageCard, packageOptions, packagePick } from "./tasks-store.wait.package.js";
 import { adoptCard, adoptOptions, adoptPick } from "./tasks-store.wait.adopt.js";
+import { acceptCard, acceptOptions, acceptPick } from "./tasks-store.wait.accept.js";
 import { isP0Card, nextP0, p0Answer, p0Card, p0Options, p0Shown, p0Told } from "./tasks-store.wait.p0.js"; // prettier-ignore
 import { LOST_CARD_WHY, WAIT_WHY } from "./tasks-store.wait.why.js";
 import { contextRefusal } from "../../../lib/card-context.js";
@@ -66,7 +67,7 @@ export function reviewFindings(review) {
  * A review of the develop → main pull request (#189): only "Merge as it is" and "Do not merge".
  * @param {WaitFlow} state @param {ProjectRules} [rules] @returns {WaitOption[]} */
 export function waitOptions(state, rules = {}) {
-  const pkg = packageOptions(state) ?? adoptOptions(state, rules);
+  const pkg = packageOptions(state) ?? adoptOptions(state, rules) ?? acceptOptions(state);
   if (pkg) return pkg;
   const review = reviewOf(state);
   const main = mainOptions(review);
@@ -105,7 +106,9 @@ function moveOption(state, to, rules) {
 export const pickBase = (list, pick) =>
   pick.to === FIX_ROUND
     ? { list: grantFixRound(list, pick.issue), to: "fix" }
-    : (packagePick(list, pick) ?? adoptPick(list, pick) ?? { list, to: pick.to });
+    : (packagePick(list, pick) ??
+      adoptPick(list, pick) ??
+      acceptPick(list, pick) ?? { list, to: pick.to });
 
 /** The list with the open flow of `issue`, waiting from Publish with a review, granted one more fix
  * round (`fixGranted` + 1) and back at Publish by the machine's return, so the counted Publish →
@@ -250,6 +253,8 @@ function cardShown(key, state) {
   if (pkg) return { ...pkg, why: WAIT_WHY.package };
   const adopt = adoptCard(key, state);
   if (adopt) return { ...adopt, why: WAIT_WHY.adopt };
+  const accept = acceptCard(key, state); // its why is the agent's: the problems named (#240)
+  if (accept) return accept;
   const review = reviewOf(state);
   const p0 = nextP0(review);
   if (review && p0) {

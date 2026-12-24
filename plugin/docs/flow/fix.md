@@ -29,6 +29,11 @@ Only at round three of the count Fix was entered by (the code review or the PR r
   - A bad design → state Waiting for the owner, with the open findings.
 - `[judgment]` Write one lesson line: what would have caught this earlier. Name where it goes: a mechanical mistake → a check; a judgment call → one line in the standards the reviewer reads. It goes to the project's lessons queue. It becomes an issue only on the owner's word.
 
+## Asking the owner to accept known problems
+
+- `[judgment]` Set `accept: true` on the move to Waiting for the owner when the problems left are known and the owner may live with them. Name them in `why`. A wait for something missing carries no `accept`.
+- `[judgment]` "Go on at Fix" on this card means repair, also at round three; no new round is counted. After "Accept" nobody fixes these problems: the work goes on to Commit, and the review pass lists them as accepted (`review.md`).
+
 ## Next
 
 Pass written → Commit. A count used → Waiting for the owner.

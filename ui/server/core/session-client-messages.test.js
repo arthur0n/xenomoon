@@ -397,6 +397,12 @@ test("answerTurn tells the orchestrator a setup answer's outcome, and no other t
   assert.doesNotMatch(turnText({ note: "Not recorded: x." }), /Setup:/);
 });
 
+test("answerTurn: Accept on a known-problems card carries the card's why; another answer does not (#240)", () => {
+  const card = { wait: /** @type {const} */ (true), issue: 84, why: "P2: no hint.", note: "The pick moved #84." }; // prettier-ignore
+  assert.match(turnText({ ...card, answer: "Accept" }), /Accepted as they are, not fixed: P2: no hint\./); // prettier-ignore
+  assert.doesNotMatch(turnText({ ...card, answer: "Go on at Fix" }), /Accepted/);
+});
+
 // Runs before the start test below: the setup of this process's project starts only once.
 test("start_setup on an ended session (closed inbox) marks nothing, pushes nothing and tells no page", () => {
   mkdirSync(NO_PROJECT, { recursive: true });

@@ -128,6 +128,7 @@ async function flow(issue, to) {
         why: "The owner must choose.",
         package: undefined,
         adopt: undefined,
+        accept: undefined,
       },
       {},
     ),

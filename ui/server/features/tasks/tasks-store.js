@@ -45,6 +45,7 @@ import {
 export { openWaitCard } from "./tasks-store.wait.js";
 import { packageAskOf, withPackageAsk } from "./tasks-store.wait.package.js";
 import { adoptAskOf, adoptWrite, withAdoptAsk } from "./tasks-store.wait.adopt.js";
+import { acceptRefusal, withAcceptKnown } from "./tasks-store.wait.accept.js";
 import { readBuildOutside, readGithubSettings } from "../../../lib/project-settings.js";
 import { currentOutsideCheck, heldMissingAtRef } from "./tasks-store.outside.js";
 import { readSyncHold } from "../../../lib/repo-sync.js";
@@ -262,7 +263,7 @@ function nextOp(list, issue, rules) {
  * waiting state IS written). `info` is op "flow"'s and op "next"'s status line. Every board mutation
  * path (tasks tool, browser task_update) goes through here, so the flow-task guard
  * lives here and nowhere else.
- * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, _session?: string, answer?: string, typed?: boolean, issue?: string | number, to?: string, waitsFor?: string | number, confirmed?: boolean, why?: string, slice?: number, red?: boolean, package?: unknown, adopt?: unknown, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string, issue?: string | number }> }} op
+ * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, _session?: string, answer?: string, typed?: boolean, issue?: string | number, to?: string, waitsFor?: string | number, confirmed?: boolean, why?: string, slice?: number, red?: boolean, package?: unknown, adopt?: unknown, accept?: unknown, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string, issue?: string | number }> }} op
  *   `_session` is the store's own (from `origin.session`): a value the caller put there is replaced
  * @param {string} now
  * @param {OpOrigin} [origin] default: not the owner, no session
@@ -395,6 +396,9 @@ function flowOp(list, op, now, publishDeps, ownerPick) {
   const rules = read.rules;
   // Read-only: op "next" answers from the list and never writes it.
   if (op.op === "next") return { list, ...nextOp(list, op.issue, rules) };
+  // `accept` (#240) is checked once, before a slice mark, an early close, a repair or any write.
+  const accept = acceptRefusal(list, op);
+  if (accept) return { list, error: accept.error };
   if (op.slice != null) return sliceOp(list, op, rules, now);
   const res = flowMove(list, op, now, rules, publishDeps);
   if (res.list !== list) writeTasks(res.list);
@@ -473,7 +477,8 @@ function flowMove(list, op, now, rules, publishDeps) {
 }
 
 /** The asks a wait card shows, read before the step is left: a worker's package change for the
- * owner's yes or no (#179), the open pull requests citing the issue for the adopt card (#221).
+ * owner's yes or no (#179), the open pull requests citing the issue for the adopt card (#221),
+ * known problems for the owner to accept (#240).
  * `error` refuses the move; else `keep` puts them on the moved list (each only on its own wait).
  * @param {Task[]} list @param {Parameters<typeof applyTaskOp>[0]} op
  * @param {import("./publish-check.js").PublishDeps} [publishDeps]
@@ -486,7 +491,8 @@ function cardAsks(list, op, publishDeps) {
   /** @param {Task[]} moved */
   const keep = (moved) => {
     const withPkg = pkg ? withPackageAsk(moved, op.issue, pkg.ask) : moved;
-    return adopt ? withAdoptAsk(withPkg, op.issue, adopt.ask) : withPkg;
+    const withAdopt = adopt ? withAdoptAsk(withPkg, op.issue, adopt.ask) : withPkg;
+    return op.accept === true ? withAcceptKnown(withAdopt, op.issue) : withAdopt;
   };
   return { keep };
 }

@@ -45,6 +45,8 @@ Nothing left to fix (no finding at all, or every finding went to the owner's lis
 - `[judgment]` Who writes the review comment: the `senior-analyst`. When Codex did the review, the orchestrator hands it the receipt and it writes the receipt as given, without reviewing again; the full Codex result goes with `--evidence-file`. The command does not check which agent writes.
 - `[code]` The pass belongs to the exact content reviewed. `issuekit fingerprint` prints the content fingerprint of the repo (HEAD and the whole working tree, `.xenomoon/` left out). The commit hook compares it with both content marks. A blocking verdict carries neither `-verified` nor `-content`.
 
+After the owner's "Accept" on a Fix card (`fix.md`): the review comment lists the accepted problems, and they are not findings to fix. QA must still be green before Commit.
+
 ## Next
 
 Findings to fix → Fix. Pass written → Commit.

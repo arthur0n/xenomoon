@@ -64,6 +64,14 @@ const WHY = z
     'flow, with to:"waiting-owner": why the owner is asked now, one sentence the card shows under its title ({op:"flow", issue:84, to:"waiting-owner", why:"The contract names no test account and only the owner has one"}). Refused without it, except with `package` or `adopt`, whose cards carry their own',
   );
 
+/** The `accept` of op "flow" from Fix to waiting-owner (#240): the card of known problems. */
+const ACCEPT = z
+  .boolean()
+  .optional()
+  .describe(
+    'flow, only true and only with to:"waiting-owner" from Fix, never with `package` or `adopt`: asks the owner to accept known problems, which `why` names (at most 500 characters); the card offers "Go on at Fix" (fix them, no round counted) and "Accept" (not fixed, on to Commit) ({op:"flow", issue:84, to:"waiting-owner", accept:true, why:"P2: the empty list shows no hint"})',
+  );
+
 /** The work still running besides the caller's own turn, which made this call (#168). */
 const othersRunning = () => Math.max(0, runningNow() - 1);
 
@@ -206,6 +214,7 @@ export function makeTaskTool(send, key) {
         .describe(
           'flow, only with to:"waiting-owner" from a step before Publish (Screening to Commit): opens the owner\'s adopt card for the open pull requests into the way\'s target branch that cite the issue; the owner\'s pick sets How far and moves the issue to Publish ({op:"flow", issue:84, to:"waiting-owner", adopt:true}). Refused with no such pull request, on the push-to-main way and in a workspace of 2+ repos',
         ),
+      accept: ACCEPT,
       // Internal: the creating agent, set by the server (canUseTool) — do not set it yourself.
       _by: z.string().optional().describe("internal — server-set; ignore"),
     },

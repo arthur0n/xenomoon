@@ -52,7 +52,8 @@ const t = (/** @type {number} */ n) => `2026-12-07T00:00:${String(n).padStart(2,
  * @type {import("./publish-check.js").PublishDeps} */
 const PUBLISHED = {
   gh: (args) => {
-    if (args[0] === "issue") return JSON.stringify({ body: "How far: merged" });
+    // The issue is open: a first placement reads its state too (#232).
+    if (args[0] === "issue") return JSON.stringify({ body: "How far: merged", state: "OPEN" });
     const n = (args[args.indexOf("--search") + 1] ?? "").split(" ")[0];
     const mergeCommit = { oid: "m".repeat(40) };
     return JSON.stringify([{ number: 7, title: `fix (#${n})`, body: "", state: "MERGED", baseRefName: "main", headRefName: `fix/${n}`, headRefOid: "h".repeat(40), mergeCommit }]); // prettier-ignore

@@ -106,15 +106,16 @@ export const openObjective = (list) =>
 
 /** The one writer of an objective tag mark: `issue`'s entry in the open objective's tag gets
  * `mark` (its flow reached Done, or its open flow task was removed). No open objective, no
- * tag, or an issue not in the tag → the same `list`.
- * @param {Task[]} list @param {string} issue canonical @param {"done" | "dropped"} mark
+ * tag, or an issue not in the tag → the same `list`. `mark` null clears it (Done → Proof failed, #232).
+ * @param {Task[]} list @param {string} issue canonical @param {"done" | "dropped" | null} mark
  * @returns {Task[]} */
 export function markObjective(list, issue, mark) {
   const aim = openObjective(list);
   const tag = aim?.tag;
   const n = Number(issue);
   if (!aim || !tag?.issues.some((i) => i.issue === n)) return list;
-  const issues = tag.issues.map((i) => (i.issue === n ? { ...i, mark } : i));
+  const unmark = (/** @type {{ issue: number }} */ i) => ({ issue: i.issue });
+  const issues = tag.issues.map((i) => (i.issue !== n ? i : mark ? { ...i, mark } : unmark(i)));
   return list.map((t) => (t.id === aim.id ? { ...t, tag: { ...tag, issues } } : t));
 }
 

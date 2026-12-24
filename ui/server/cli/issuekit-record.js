@@ -27,9 +27,10 @@ import { projectTasksFile } from "../../lib/project-paths.js";
 import { answeredPreset } from "../../lib/question-preset.js";
 import { ownerBoardDir, findWorkspace, workspaceChild } from "../../lib/workspace.js";
 import { resolveProjectDir } from "../../lib/project-settings.js";
+import { afterReopen, failedProofNext, reopenForProof } from "./issuekit-record.proof.js";
 
 /** @typedef {import("./issuekit-lib.js").RunResult} RunResult */
-/** @typedef {(args: string[], opts?: { input?: string, allowFail?: boolean }) => RunResult} GhFn */
+/** @typedef {(args: string[], opts?: { input?: string, allowFail?: boolean, timeout?: number }) => RunResult} GhFn */
 /** @typedef {{ repo: string, issue: number | string, kind: string, body: string,
  *   id?: number | string | null }} UpsertInput */
 /** @typedef {{ id: string, created: boolean } | { error: string }} UpsertResult */
@@ -646,6 +647,8 @@ export function cmdRecord(pos, flags, deps = {}) {
   const codeRepo = recordCodeRepo(kind, flags, cwd);
   const projectDir = stateDirOf(cwd);
   if (kind === "contract") checkHowFar(req.fields, repo, issue, projectDir);
+  // A failed proof stays on the same issue (#232): a closed one is reopened before anything is written.
+  const failed = reopenForProof(kind, req.fields, repo, issue, gh);
   const r = saveCheckWrite({
     projectDir,
     repo,
@@ -654,7 +657,8 @@ export function cmdRecord(pos, flags, deps = {}) {
     fields: req.fields,
     files: req.evidenceFile ? { evidence: req.evidenceFile } : {},
     now,
-    writeText: (body) => write(req, repo, codeRepo ? stampCodeRepo(body, codeRepo) : body, gh),
+    writeText: (body) =>
+      afterReopen(failed, repo, issue, write(req, repo, codeRepo ? stampCodeRepo(body, codeRepo) : body, gh)), // prettier-ignore
   });
   if ("error" in r) {
     if ("wrote" in r && r.wrote) throw new Error(`record ${kind} #${issue}: ${r.error}`);
@@ -662,5 +666,6 @@ export function cmdRecord(pos, flags, deps = {}) {
     const tail = r.error.includes(list) ? "" : ` ${list} ${fieldList(req.spec)}.`;
     throw new Error(`record ${kind} #${issue}: ${r.error} Nothing was recorded.${tail}`);
   }
-  log(`${r.line}${afterProof(req, r.fields, projectDir, repo)}`);
+  const next = failedProofNext(failed, () => boardTasks(boardFile(projectDir)), issue);
+  log(`${r.line}${afterProof(req, r.fields, projectDir, repo)}${next}`);
 }

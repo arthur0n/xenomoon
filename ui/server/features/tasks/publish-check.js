@@ -4,6 +4,7 @@
 // timeout so the synchronous board move can call it; a read that fails becomes a
 // "cannot read …" line, never a pass (fail closed). Nothing is stored: each move reads again.
 // It must not import ui/server/core/config.js (flow-task.js loads in a hook process).
+import { existsSync } from "node:fs";
 import { readHowFar } from "../../cli/how-far.js";
 import { citingPr, issueName, json, landedAt, landingCommit, mainCommitOf, prTargetOf, promotionOf } from "../../cli/issue-landing.js"; // prettier-ignore
 import { run, codeFolder, configuredRepo, projectConfig, projectGithub } from "../../cli/issuekit-lib.js"; // prettier-ignore
@@ -218,9 +219,10 @@ export function publishVerdict(f) {
  *   run?: typeof run }} PublishDeps */
 
 /** One check's deadline. `wrap` makes a reader refuse to start past it, and turns any failure
- * past it into "GitHub did not answer within <n> s — ask for the move again".
+ * past it into "GitHub did not answer within <n> s — ask for the move again". Also the one budget
+ * of `issuekit record`'s reopen of a failed proof (#232, issuekit-record.proof.js).
  * @param {() => number} now */
-function budgetOf(now) {
+export function budgetOf(now) {
   const end = now() + CHECK_DEADLINE_MS;
   const late = () =>
     new Error(
@@ -311,12 +313,7 @@ const defaultIssues = (exec) => (dir, slice) =>
  * @param {{ body?: boolean }} [opts] @returns {{ repo: string, state: string, body?: unknown }} */
 export function issueStateOf(issue, projectDir, deps = {}, opts = {}) {
   const { wrap } = budgetOf(deps.now ?? Date.now);
-  const codeDir = codeFolder(projectDir);
-  const repo = deps.repo
-    ? reposOf(wrap(deps.repo)(codeDir))?.issues
-    : wrap(defaultIssues(deps.run ?? run))(codeDir);
-  if (!repo) throw new Error(`no GitHub repo is known for ${projectDir}`);
-  const gh = wrap(deps.gh ?? timed(deps.run ?? run, "gh"));
+  const { repo, gh } = issuesGh(projectDir, deps, wrap);
   const n = String(issue).replace(/^#/, "");
   const fields = opts.body ? "state,body" : "state";
   const read = /** @type {{ state?: unknown, body?: unknown } | null} */ (
@@ -324,6 +321,44 @@ export function issueStateOf(issue, projectDir, deps = {}, opts = {}) {
   );
   const state = typeof read?.state === "string" ? read.state : "";
   return opts.body ? { repo, state, body: read?.body } : { repo, state };
+}
+
+/** The ISSUES repo of the project at `projectDir` (issueStateOf's) and gh, both under `wrap`.
+ * Throws when a read fails or no repo is known. @param {string} projectDir @param {PublishDeps} deps
+ * @param {ReturnType<typeof budgetOf>["wrap"]} wrap @returns {{ repo: string, gh: (a: string[]) => string }} */
+function issuesGh(projectDir, deps, wrap) {
+  const codeDir = codeFolder(projectDir);
+  const repo = deps.repo
+    ? reposOf(wrap(deps.repo)(codeDir))?.issues
+    : wrap(defaultIssues(deps.run ?? run))(codeDir);
+  if (!repo) throw new Error(`no GitHub repo is known for ${projectDir}`);
+  return { repo, gh: wrap(deps.gh ?? timed(deps.run ?? run, "gh")) };
+}
+
+/** Whether the folder `dir` has a GitHub repo at all (#232): one in its settings or
+ * `.issuekit.json`, or a git remote. A missing folder, or one that is no git repo, has no remote;
+ * any other git failure throws. @param {typeof run} exec @returns {(dir: string, slice: Slice) => boolean} */
+const hasGithubRepo = (exec) => (dir, slice) => {
+  if (!existsSync(dir)) return false;
+  const c = projectConfig(dir, { run: sliced(exec, slice) });
+  if (projectGithub(dir, c)?.issuesRepo || configuredRepo(dir, c)) return true;
+  const r = exec("git", ["remote"], { cwd: dir, allowFail: true, timeout: slice() });
+  if (r.status === 0) return r.out.trim() !== "";
+  if (/not a git repository/.test(r.err)) return false;
+  throw new Error(`the git remotes of ${dir} cannot be read: ${r.err || `git exited ${r.status}`}`);
+};
+
+/**
+ * One move's reader of the issue on GitHub (#232): the ISSUES repo as issueStateOf reads it and gh,
+ * every call of the move under ONE CHECK_DEADLINE_MS budget (budgetOf). Null when the project has no
+ * GitHub repo (none in its settings or `.issuekit.json`, no git remote; an injected `deps.repo`
+ * always names one). Throws when a read fails.
+ * @param {string} projectDir @param {PublishDeps} [deps]
+ * @returns {{ repo: string, gh: (a: string[]) => string } | null} */
+export function issuesReader(projectDir, deps = {}) {
+  const { wrap } = budgetOf(deps.now ?? Date.now);
+  const known = deps.repo ? true : wrap(hasGithubRepo(deps.run ?? run))(codeFolder(projectDir));
+  return known ? issuesGh(projectDir, deps, wrap) : null;
 }
 
 /** Reads How far from the issue, on the ISSUES repo; sets `f.form` when it is not `hash` (#140).

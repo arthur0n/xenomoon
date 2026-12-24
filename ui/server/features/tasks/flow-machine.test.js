@@ -206,7 +206,9 @@ test("done only from proof, with done: true", () => {
     assert.equal(no.state, undefined, from);
     assert.equal(no.done, undefined, from);
   }
-  assertRefused(move(ok(r), "proof"), ["none"]);
+  // Done's one exit is Proof failed (#232).
+  assertRefused(move(ok(r), "proof"), ["proof-failed"]);
+  assert.equal(ok(move(ok(r), "proof-failed")).at, "proof-failed");
 });
 
 test("start: screening by default, placed at a later step, refusals", () => {

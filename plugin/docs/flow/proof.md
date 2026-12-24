@@ -1,6 +1,6 @@
 # Proof
 
-Agent: `uat-runner`. Job: confirm it works in production, as the `Proof:` line of the contract says. Only Proof delivers an issue to DONE (an issue closed on GitHub before Contract also reaches Done, but that early close is no delivery: README.md).
+Agent: `uat-runner`. Job: confirm it works in production, as the `Proof:` line of the contract says. Only Proof delivers an issue to DONE (an issue closed on GitHub before Contract also reaches Done, but that early close is no delivery: README.md). Done has one exit, Proof failed, below.
 
 ## Do
 
@@ -25,8 +25,8 @@ Agent: `uat-runner`. Job: confirm it works in production, as the `Proof:` line o
 
 ## The answer
 
-- `[code]` The orchestrator writes each proof result with `issuekit record <N> --kind proof --from-file <json|->`. `result` is `works`, `failed`, `setup not ready` or `none`. The first three take `step`, `expected` and `shown`; `setup not ready` also takes `missing`, the missing thing and its one-line fix. `works` and `none` remove the evidence folder of the issue. On `failed` and `setup not ready`, long output goes with `--evidence-file`.
+- `[code]` The orchestrator writes each proof result with `issuekit record <N> --kind proof --from-file <json|->`. `result` is `works`, `failed`, `setup not ready` or `none`. `[code]` A `failed` proof on a closed issue reopens the GitHub issue first, then writes the comment; no owner card. If GitHub cannot be read or the reopen fails, nothing is written: run it again. The first three take `step`, `expected` and `shown`; `setup not ready` also takes `missing`, the missing thing and its one-line fix. `works` and `none` remove the evidence folder of the issue. On `failed` and `setup not ready`, long output goes with `--evidence-file`.
 - Works → the `uat-runner` reports it with the evidence and closes nothing. The orchestrator writes the result, closes the issue and its flow task, and shows the owner's list of outside findings. DONE.
-- Does not work → state Proof failed, on the same issue. No new issue. From there the ways on are Fix (not counted, never refused by the fix count) or Waiting for the owner. If the Design marked the rollback as safe and the contract allows it, roll back. In every case tell the owner.
+- Does not work → state Proof failed, on the same issue. No new issue. This holds after Done too: with the newest proof comment `failed`, Proof failed is the one exit from Done, whether the Done task is still on the board or already left it (a new task then starts at Proof failed). From there the ways on are Fix (not counted, never refused by the fix count) or Waiting for the owner. If the Design marked the rollback as safe and the contract allows it, roll back. In every case tell the owner.
 - The `Proof:` line cannot be run → the issue stays in Waiting for the proof. A generic check does not count.
 - `Proof: none` → the issue takes the same moves as every issue: Publish, Waiting for the proof, Proof. No agent is dispatched. The orchestrator records `{"result": "none"}` (the text says "no proof, the owner's decision"), closes the issue and its flow task. DONE.

@@ -130,6 +130,7 @@ const DESCRIPTION =
   "It refuses a move the flow does not have and names the allowed ones; every result starts " +
   "with where the issue is and its allowed next moves. One task per issue; it survives " +
   `complete_open and every other close, and only to "${DONE}" closes it: from proof, or from screening, direction or waiting-owner entered from them once the GitHub issue is closed (\`issuekit close <N>\` first; refused while it is open). That early close is no delivery. ` +
+  `Done has one exit, to "proof-failed", only when the newest proof comment says failed; a closed issue placed at a step is reopened on GitHub first. ` +
   `An issue that cannot go on until another issue is merged goes to "${WAITING_ISSUE}" with ` +
   `\`waitsFor\` ({op:"flow", issue:85, to:"${WAITING_ISSUE}", waitsFor:84}): no card, nobody is asked; ` +
   "it goes back to its step by itself when that issue reaches waiting-proof or done. " +

@@ -27,6 +27,8 @@ function fakeGh({ comments = [], body = "", failWrites = false } = {}) {
   /** @param {string[]} args @param {{ input?: string }} [opts] @returns {RunResult} */
   const gh = (args, opts) => {
     calls.push({ args, input: opts?.input });
+    // A failed proof reads the issue's state first (#232): the issue is open here.
+    if (args[1] === "view" && args.includes("state")) return ok({ state: "OPEN" });
     const isWrite = args.includes("-X") || args[0] === "issue";
     if (failWrites && isWrite) return { status: 1, out: "", err: "HTTP 500" };
     if (args.includes("POST")) return ok({ id: 900 + calls.length });
@@ -45,7 +47,8 @@ const bodyOf = (c) => {
 };
 
 /** @param {Call[]} calls */
-const writes = (calls) => calls.filter((c) => c.args.includes("-X") || c.args[0] === "issue");
+const writes = (calls) =>
+  calls.filter((c) => c.args.includes("-X") || (c.args[0] === "issue" && c.args[1] !== "view"));
 
 const project = () => mkdtempSync(path.join(tmpdir(), "record-cmd-"));
 /** @param {string} dir */

@@ -44,11 +44,14 @@ An issue is in one step or in one of these states, never in two. A state is save
 - **Ready, not committed**: built and reviewed, the issue's stop is `no commit`. Nothing is committed. The owner's word moves it to Commit.
 - **Ready, not published**: committed (stop `commit`), or built and reviewed. Publishing waits for an approval, for the owner's word, or for the owner's own push when the project sets `github.noAgentPush` (`plugin/docs/process/project-github.md`).
 - **Waiting for the proof**: published, not yet confirmed in production.
-- **Proof failed**: published and not working.
+- **Proof failed**: published and not working. It is also the one exit from Done (below).
 
 - `[code]` The turn-end nudge is silent wherever op next says May stop: yes, Waiting for the proof included: both read one stop rule (`mayStopAt`, `ui/server/features/tasks/flow-task.js:447`).
 
 Only Proof delivers an issue to DONE. Done is live and confirmed working, or live when the owner decided no proof is needed.
+
+- `[code]` Done has exactly one exit: Proof failed. It needs the newest proof comment of the issue to say `failed`. It works when the Done task is still on the board, and when it already left it (a new task then starts at Proof failed).
+- `[code]` A closed issue that op `flow` places at a step (the first call, or a call with the step it already stands at, not Fix) is reopened on GitHub. A closed issue whose newest proof says `works` or `none` cannot be placed at a step. If GitHub cannot be read, the placement is refused: try again. Reads and normal moves never reopen.
 
 - `[code]` One exception, an early close that is not a delivery: an issue closed on GitHub before Contract (a duplicate, a won't-do) goes to Done from Screening, Direction, or Waiting for the owner entered from one of them. The tool reads the issue's state on the issues repo first and refuses while it is open or cannot be read: close it with `issuekit close <N>`, then move it to `done`. Its open wait card closes in the same write, and the flow keeps `closedFrom` (`ui/server/features/tasks/tasks-store.early.js`).
 

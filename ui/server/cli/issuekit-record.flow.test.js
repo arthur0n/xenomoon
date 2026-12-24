@@ -65,6 +65,8 @@ function fakeGh({ body = "", comments = [], failPost = false, failEdit = false }
   };
   /** @param {string[]} args @param {string | undefined} input @returns {RunResult} */
   const issue = (args, input) => {
+    // A failed proof reads the issue's state first (#232): the issue is open here.
+    if (args[1] === "view" && args.includes("state")) return ok({ state: "OPEN" });
     if (args[1] === "view") return ok({ comments: thread.map((c) => ({ body: c.body })) });
     if (args[1] === "close") return none;
     if (args[1] !== "edit") return { status: 1, out: "", err: "unexpected gh call" };

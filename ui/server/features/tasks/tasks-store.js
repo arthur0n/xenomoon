@@ -51,9 +51,9 @@ import { readBuildOutside, readGithubSettings } from "../../../lib/project-setti
 import { currentOutsideCheck, heldMissingAtRef } from "./tasks-store.outside.js";
 import { readSyncHold } from "../../../lib/repo-sync.js";
 import { readPause } from "./pause.js";
-import { pauseHoldRefusal } from "./flow-task.holds.js";
 import { closedEarly, earlyClose } from "./tasks-store.early.js";
 import { proofOnlyRefusal } from "./tasks-store.proof-only.js";
+import { doneExit, doneLine, flowMoveHold, reopenPlacement, withReopenNote } from "./tasks-store.reopen.js"; // prettier-ignore
 import { assertIdentityCurrent } from "../../core/gh-token.js";
 import { isAsyncTodo } from "../../../lib/async-todo.js";
 
@@ -178,7 +178,7 @@ function flowGuard(list, op, origin) {
     (op.op === "remove" && origin.by !== "owner" && isOpenFlow(target))
   ) {
     const what = isOpenFlow(target) ? "an open flow task" : "a flow task";
-    return `op "${op.op}" refused: ${op.id} is ${what}; only op "flow" changes it (op "flow" with to "done" closes it: from proof, or before Contract once its GitHub issue is closed, which is no delivery), and only the owner can remove an open one from the board.`;
+    return `op "${op.op}" refused: ${op.id} is ${what}; only op "flow" changes it (op "flow" with to "done" closes it: from proof, or before Contract once its GitHub issue is closed, which is no delivery; from done its one exit is to "proof-failed", once the newest proof comment says failed), and only the owner can remove an open one from the board.`;
   }
   return undefined;
 }
@@ -254,7 +254,7 @@ function nextOp(list, issue, rules) {
       flowIssueOf(t) === key &&
       (t.flow ?? fromLegacyTitle(t.title))?.at === DONE,
   );
-  if (closed) return { info: `#${key} is Done; its flow task is closed.` };
+  if (closed) return { info: doneLine(key) }; // and its one exit, to Proof failed (#232)
   return { info: `#${key} has no open flow; nothing was moved.` };
 }
 
@@ -438,9 +438,13 @@ export function ownerMove(list, issue, to, now) {
  * @param {import("./publish-check.js").PublishDeps} [publishDeps]
  * @returns {{ list: Task[], error?: string, info?: string }} */
 function flowMove(list, op, now, rules, publishDeps) {
-  // The owner's pause refuses a start or move before anything (a lost wait card) is written.
-  const paused = pauseHoldRefusal(rules);
-  if (paused) return { list, error: paused };
+  // The owner's pause and the sync hold refuse a start or move before anything (a lost wait card,
+  // Done's exit, a reopen on GitHub) is read or written.
+  const hold = flowMoveHold(list, op, rules);
+  if (hold) return { list, error: hold };
+  // Done's one exit, to Proof failed, on a failed proof (#232).
+  const exit = doneExit(list, op, now, rules, PROJECT_DIR, publishDeps);
+  if (exit) return exit;
   // An issue closed on GitHub before Contract (#215): checked before the wait, which it ends.
   const early = earlyClose(list, op, PROJECT_DIR, publishDeps);
   if (early && "error" in early) return { list, error: early.error };
@@ -452,6 +456,9 @@ function flowMove(list, op, now, rules, publishDeps) {
   if (noProof) return { list, error: noProof };
   const asks = cardAsks(list, op, publishDeps);
   if ("error" in asks) return { list, error: asks.error };
+  // A closed issue placed at a step is reopened on GitHub first (#232); its own step: nothing moves.
+  const reopen = reopenPlacement(list, op, rules, PROJECT_DIR, publishDeps);
+  if (reopen.stop) return reopen.stop;
   const moved = setFlow(list, op, now, {
     ...rules,
     publishCheck: publishCheckOf(publishDeps, list),
@@ -466,7 +473,7 @@ function flowMove(list, op, now, rules, publishDeps) {
     outsideCheck: currentOutsideCheck(),
     missingAtRef: (s) => heldMissingAtRef(s),
   });
-  const res = moved.error ? moved : { ...moved, list: asks.keep(moved.list) };
+  const res = withReopenNote(moved.error ? moved : { ...moved, list: asks.keep(moved.list) }, reopen.note); // prettier-ignore
   // Entering Waiting for the owner (a move or a forced budget stop) opens its card in the same write.
   const carded = withWaitCard(res.list, op.issue, now, op._by, undefined, rules, op._session);
   // A plain wait with no `why` and no reason of the server's own: refused, nothing kept (#230).

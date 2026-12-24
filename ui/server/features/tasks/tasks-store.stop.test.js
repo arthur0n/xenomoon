@@ -25,6 +25,9 @@ beforeEach(() => {
   startedOn(settingsFile); // the server as started on it (#140)
 });
 
+/** A fake gh: each issue reads OPEN (a first placement reads its state, #232); no network. */
+const OPEN = { gh: () => JSON.stringify({ state: "OPEN" }) };
+
 /** The board holds one answered How far question per [issue, answer, repo]. @param {Array<[number, string, string?]>} qs */
 function answered(qs) {
   const list = qs.map(([issue, answer, repo = REPO], i) => ({
@@ -37,7 +40,7 @@ function answered(qs) {
  * @param {string} issue */
 function reviewToCommit(issue) {
   const op = (/** @type {Record<string, unknown>} */ o) =>
-    store.applyTaskOp(/** @type {any} */ (o), "2026-12-09T01:00:00.000Z");
+    store.applyTaskOp(/** @type {any} */ (o), "2026-12-09T01:00:00.000Z", {}, OPEN);
   const placed = op({ op: "flow", issue, to: "review" });
   assert.equal(placed.error, undefined);
   const next = op({ op: "next", issue }).info ?? "";
@@ -72,7 +75,7 @@ test("only the newest answer of the project's issues repo counts; an answer that
  * @param {string} issue */
 function commitToPublish(issue) {
   const op = (/** @type {Record<string, unknown>} */ o) =>
-    store.applyTaskOp(/** @type {any} */ (o), "2026-12-09T01:00:00.000Z");
+    store.applyTaskOp(/** @type {any} */ (o), "2026-12-09T01:00:00.000Z", {}, OPEN);
   for (const to of ["review", "commit"])
     assert.equal(op({ op: "flow", issue, to }).error, undefined);
   const next = op({ op: "next", issue }).info ?? "";

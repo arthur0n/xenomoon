@@ -168,7 +168,9 @@ export const FLOW_TABLE = Object.freeze({
   "ready-not-published": ["publish", "proof", "fix"],
   "waiting-proof": ["proof"],
   "proof-failed": ["fix", W],
-  done: [],
+  // Done's one exit (#232): a failed proof recorded on the closed issue. The store makes it only when
+  // the newest proof comment says failed (tasks-store.reopen.js), and clears the objective's done mark.
+  done: ["proof-failed"],
 });
 
 /** From waiting-owner, the plain moves open besides the return to `from` (build.md:13:

@@ -340,7 +340,8 @@ test("flowNext: mayStop matches the owner stops plus waiting-proof and waiting-i
     const stops = OWNER_STOPS.includes(at) || at === "waiting-proof" || at === "waiting-issue";
     assert.equal(n.mayStop, stops, at);
     // In a project the hub builds, the moves into Proof by an outside landing are not listed (#191).
-    const listed = allowedMoves(s).filter((to) => !isOutsideMove(at, to));
+    // Done's one exit (#232) is the store's, on a failed proof: flowNext of Done lists no move.
+    const listed = at === "done" ? [] : allowedMoves(s).filter((to) => !isOutsideMove(at, to));
     assert.deepEqual([...ids(n.forward), ...ids(n.wayOut)].sort(), listed.sort(), at);
   }
 });

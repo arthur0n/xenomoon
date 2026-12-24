@@ -451,9 +451,11 @@ test("way and go-live: refused once the block is recorded, naming what is record
 });
 
 test("how-far: the owner-stop gate applies; refused off a stop, filed at one", async () => {
-  bindRepo();
+  // Placed before the repo is bound: a first placement in a project with a GitHub repo reads the
+  // issue's state on GitHub (#232), and this test reaches no network.
   await placeIssue(84, undefined);
   await placeIssue(85, "design");
+  bindRepo();
   const { call, logs } = makeAsk();
   const off = await call(preset({ kind: "how-far", issue: 84 }));
   assert.equal(isError(off), true);

@@ -188,6 +188,7 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
       qa/review name the code repo they judged (code-repo: owner/name): run it in the repo the
       work is in; at a workspace parent of 2+ repos pass --child <name>.
       --evidence-file goes to .xenomoon/evidence/<owner>__<repo>/<#>/; proof works|none removes it.
+      A proof with result failed on a closed issue reopens it on GitHub before it is written.
 
   issuekit commit <#> -m "<message>"
       Commit the STAGED fix for an issue: asks the same commit gate the hook uses, commits

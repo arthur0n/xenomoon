@@ -18,7 +18,10 @@ import {
   MAX_FACTS,
   RESTART_LOOK,
   BOARD_UNREADABLE,
+  MAX_SENTENCES,
   factsText,
+  firstSentences,
+  sentencesOf,
   runFacts,
   runSpeak,
 } from "./conductor-hooks.js";
@@ -228,7 +231,7 @@ if (!args.includes("-p")) process.exit(0);
 const ev = (e) => process.stdout.write(JSON.stringify(e) + "\\n");
 ev({ type: "system", subtype: "init", tools: ["Read"] });
 ev({ type: "assistant", message: { content: [{ type: "tool_use", name: process.env.FAKE_CALL, input: {} }] } });
-ev({ type: "result", result: "alpha-app needs you." });
+ev({ type: "result", result: process.env.FAKE_ANSWER || "alpha-app needs you." });
 `;
   writeFileSync(bin, script);
   chmodSync(bin, 0o755);
@@ -236,13 +239,18 @@ ev({ type: "result", result: "alpha-app needs you." });
 }
 
 /** One run against a fake hub and fake claude. @param {string} call
- * @param {string[]} [argv] */
-async function textRun(call, argv = ["--text", "how are the projects?"]) {
+ * @param {string[]} [argv] @param {string} [answer] the fake claude's result text */
+async function textRun(call, argv = ["--text", "how are the projects?"], answer = "") {
   const hub = await fakeHub(ROWS);
   const tmp = mkdtempSync(path.join(tmpdir(), "conductor-run-"));
   const home = path.join(tmp, "home");
   /** @type {Record<string, string>} */
-  const env = { PATH: String(process.env.PATH), FAKE_OUT: tmp, FAKE_CALL: call };
+  const env = {
+    PATH: String(process.env.PATH),
+    FAKE_OUT: tmp,
+    FAKE_CALL: call,
+    FAKE_ANSWER: answer,
+  };
   for (const name of REMOVED_ENV) env[name] = "set-by-test";
   env.XENOMOON_HUB_PORT = String(hub.port);
   /** @type {string[]} */
@@ -297,6 +305,69 @@ test("--text fails when the session used a tool other than Read", async () => {
   const { code, logs } = await textRun("Bash");
   assert.equal(code, 1);
   assert.ok(logs.includes("the conductor used a tool other than Read: Bash"), logs.join("\n"));
+});
+
+/** `n` numbered sentences. @param {number} n */
+const sentences = (n) => Array.from({ length: n }, (_, i) => `Fact ${i + 1} is here.`).join(" ");
+
+test("--text fails on an answer over the sentence limit and passes on one at it", async () => {
+  const long = await textRun("Read", undefined, sentences(5));
+  assert.equal(long.code, 1);
+  assert.ok(long.logs.includes("answer has 5 sentences, the limit is 3"), long.logs.join("\n"));
+  const ok = await textRun("Read", undefined, sentences(3));
+  assert.equal(ok.code, 0, ok.logs.join("\n"));
+});
+
+test("sentences: 3 or fewer unchanged, more cut to the first 3; ! and ?; no split inside a number", () => {
+  assert.equal(MAX_SENTENCES, 3);
+  assert.equal(firstSentences(sentences(3)), sentences(3));
+  assert.equal(firstSentences("One. Two"), "One. Two");
+  assert.equal(firstSentences(sentences(5)), sentences(3));
+  assert.equal(firstSentences("Hi! Ok? Yes. No. Maybe."), "Hi! Ok? Yes.");
+  assert.deepEqual(sentencesOf("Issue #242. Took 3.5 days! Done?"), [
+    "Issue #242.",
+    "Took 3.5 days!",
+    "Done?",
+  ]);
+  assert.deepEqual(sentencesOf(""), []);
+  assert.deepEqual(sentencesOf("  \n"), []);
+  assert.equal(firstSentences(""), "");
+});
+
+test("sentences: a closing quote or bracket after the end mark and a line break both end a sentence", () => {
+  const quoted = `First." Second." Third.' Fourth.)`;
+  assert.deepEqual(sentencesOf(quoted), [`First."`, `Second."`, `Third.'`, `Fourth.)`]);
+  assert.equal(firstSentences(quoted), `First." Second." Third.'`);
+  assert.deepEqual(sentencesOf("one\ntwo\n\n- three\n- four"), ["one", "two", "- three", "- four"]);
+  assert.equal(firstSentences("one\ntwo\n\n- three\n- four"), "one\ntwo\n\n- three");
+  // An ellipsis: "..." is one end like "."; "…" is no end mark, as before.
+  assert.deepEqual(sentencesOf("Wait... ok. Then… more."), ["Wait...", "ok.", "Then… more."]);
+  // 3 or fewer: the same characters back, quotes, brackets and line breaks included.
+  for (const kept of [`He said "go." (Then stop.)\n`, "a\n\nb\nc", "Issue #242. Took 3.5 days!"]) {
+    assert.equal(firstSentences(kept), kept);
+  }
+});
+
+test("sentences: a long run of end marks is split in linear time", () => {
+  const started = Date.now();
+  assert.equal(sentencesOf(".".repeat(40000) + "x").length, 1);
+  assert.equal(sentencesOf("x.".repeat(40000) + "x").length, 1);
+  assert.equal(sentencesOf(`x.")`.repeat(20000) + "x").length, 1);
+  assert.ok(Date.now() - started < 500, `took ${Date.now() - started} ms`);
+});
+
+test("the system prompt's first rule is the hard sentence limit, and the first-time note names it", () => {
+  const [, first] = SYSTEM_PROMPT.split("\n");
+  assert.match(String(first), new RegExp(`at most ${MAX_SENTENCES} short sentences`));
+  assert.match(String(first), /cannot be stopped/);
+  assert.match(FIRST_TIME.join("\n"), new RegExp(`at most ${MAX_SENTENCES} short sentences`));
+});
+
+test("speak: an 8-sentence answer gives say only its first 3 sentences", async () => {
+  const say = fakeSay();
+  const input = JSON.stringify({ last_assistant_message: sentences(8) });
+  assert.equal(await runSpeak({ input, sayBin: say.bin }), 0);
+  assert.deepEqual(say.calls(), [{ args: ["-f", "-"], stdin: sentences(3) }]);
 });
 
 test("the facts command hook blocks on failure; the matcher group and the speak hook carry no onFailure", () => {

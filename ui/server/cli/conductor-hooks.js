@@ -239,11 +239,12 @@ function answerOf(input) {
 /**
  * The speak hook (async Stop): says the answer with the Mac voice. The text goes to `say -f -` on
  * stdin (man say: "-f file ... If file is -, read from standard input"), so no shell and no text
- * ever read as an option. An empty answer says nothing. Resolves to say's exit code (0 when silent).
+ * ever read as an option. Only the first MAX_SENTENCES sentences are said, since no key stops the
+ * voice. An empty answer says nothing. Resolves to say's exit code (0 when silent).
  * @param {{ input: string, sayBin: string }} o @returns {Promise<number>}
  */
 export function runSpeak({ input, sayBin }) {
-  const text = answerOf(input);
+  const text = firstSentences(answerOf(input));
   if (!text) return Promise.resolve(0);
   return new Promise((resolve) => {
     const child = spawn(sayBin, ["-f", "-"], { stdio: ["pipe", "ignore", "ignore"] });
@@ -256,6 +257,55 @@ export function runSpeak({ input, sayBin }) {
     child.stdin.on("error", () => {});
     child.stdin.end(text);
   });
+}
+
+/** The most sentences an answer may have: the prompt asks for it, the voice says no more, and
+ * `--text` fails above it. */
+export const MAX_SENTENCES = 3;
+
+/** The end marks of a sentence; a run of them ("...", "?!") is one end. */
+const END_MARKS = ".!?";
+/** Closing quotes and brackets that may follow the end marks. */
+const CLOSERS = `"'”’)]`;
+
+/** The offset after each sentence of `text`, the last one without an end mark included; blank
+ * pieces are no sentence. A sentence ends at a line break, or after a run of end marks (and any
+ * closing quotes or brackets) before whitespace or the text's end, so "3.5" is not one. One
+ * pass over the characters. @param {string} text @returns {number[]} */
+function sentenceEnds(text) {
+  /** @type {number[]} */
+  const ends = [];
+  let start = 0;
+  /** @param {number} end */
+  const cut = (end) => {
+    if (text.slice(start, end).trim()) ends.push(end);
+    start = end;
+  };
+  let i = 0;
+  while (i < text.length) {
+    if (text.charAt(i) === "\n") cut(i);
+    if (!END_MARKS.includes(text.charAt(i))) {
+      i += 1;
+      continue;
+    }
+    while (i < text.length && END_MARKS.includes(text.charAt(i))) i += 1;
+    while (i < text.length && CLOSERS.includes(text.charAt(i))) i += 1;
+    if (i === text.length || /\s/.test(text.charAt(i))) cut(i);
+  }
+  cut(text.length);
+  return ends;
+}
+
+/** The sentences of `text`, each trimmed. @param {string} text @returns {string[]} */
+export function sentencesOf(text) {
+  return sentenceEnds(text).map((end, i, ends) => text.slice(ends[i - 1] ?? 0, end).trim());
+}
+
+/** `text` itself when it has at most MAX_SENTENCES sentences, else its first MAX_SENTENCES.
+ * @param {string} text @returns {string} */
+export function firstSentences(text) {
+  const ends = sentenceEnds(text);
+  return ends.length <= MAX_SENTENCES ? text : text.slice(0, ends[MAX_SENTENCES - 1]).trim();
 }
 
 /** All of this process's stdin as text. @returns {Promise<string>} */

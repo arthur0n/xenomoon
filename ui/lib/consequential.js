@@ -50,13 +50,6 @@ export const PUSH_SKILL = "push-method";
 export const bareAgent = (agent) =>
   agent.startsWith("xenomoon:") ? agent.slice("xenomoon:".length) : agent;
 
-export const MAIN_PUSH_DENY =
-  "The main session never types a push. In a project session call the publish tool " +
-  "(mcp__ui__publish) with the issue: it runs the push, the pull request, the review and the " +
-  "merge in order. In a plain terminal session the push is the `senior-analyst`'s, run with the " +
-  "`push-method` skill: it verifies the branch, the verdicts and the checks, pushes only when " +
-  "clean, and FLAGS any problem instead of fixing it. Nothing was run.";
-
 export const OTHER_AGENT_PUSH_DENY =
   "A push is never made by the lane that authored the work. Report ready-to-push instead: the " +
   "branch, the commits, and what a push would publish. In a project session the main session " +
@@ -115,7 +108,8 @@ export const HOW_FAR_UNREADABLE_ASK =
  * Who may push, and how. Role first, then the branch model's line between routine and consequential:
  *
  *   - the orchestrator NEVER types a push, whatever the policy says (in a project session it
- *     publishes with the publish tool, mcp__ui__publish) — a routing rule, which is what lets
+ *     publishes with the publish tool, mcp__ui__publish); the deny carries no text, the caller
+ *     writes it with mainGitRoute(cmd) — a routing rule, which is what lets
  *     `push` live here instead of in the mutating-git role regexes (push publishes; it does not
  *     mutate the tree);
  *   - only the push lane (PUSH_AGENT with PUSH_SKILL, the plain terminal session's pusher) types a
@@ -147,7 +141,9 @@ export function pushDecision(
   contractStops = [],
   unreadable = [],
 ) {
-  if (agent === "main") return { verdict: "deny", message: MAIN_PUSH_DENY };
+  // The main session's refusal text is mainGitRoute's (ui/lib/main-git-route.js, #239): it needs
+  // the command (a force push goes to the owner card), so the caller writes it.
+  if (agent === "main") return { verdict: "deny", message: "" };
   if (agent !== null && bareAgent(agent) !== PUSH_AGENT)
     return { verdict: "deny", message: OTHER_AGENT_PUSH_DENY };
   if (contractStops.length)

@@ -1,4 +1,5 @@
-// The owner pass (#173): every refusal before any card, the card's exact text, "No" and typed words
+// The owner pass (#173, #239: no issue needed): the search-word and report checks, the older-issue
+// search (a fake gh, never the network), every refusal before any card, the card's exact text, "No" and typed words
 // running nothing, one yes = one run, the folder's real path fixed when the card opens, what a run's
 // exit does to the issue's blocked record, and the caller label handed over by the real canUseTool.
 // gh, the pause, the blocked store and the run are injected; the folder check and the destructive
@@ -24,12 +25,17 @@ const { pass, makePassTool, PASS_TITLE } = await import("./pass-tool.js");
 const { destructiveDeny, guardsBroken } = await import("./pass-tool.run.js");
 const { makeWaitFor, applyAnswer } = await import("../core/connection.js");
 const { makeCallerQueue, makeCanUseTool } = await import("../core/session-permissions.js");
+const { renderRecord } = await import("../../lib/issue-kinds.js");
 
 /** @typedef {import("./pass-tool.run.js").RunResult} RunResult */
 
-/** A fake world: what gh says, the pause, the runs, the blocked writes, the cards and the log.
- * @param {{ state?: string, ghFails?: boolean, paused?: boolean, reply?: Record<string, unknown>, result?: RunResult, onCard?: () => void }} [o] */
+/** A fake world: what gh says, the pause, the runs, the blocked writes, the cards, the log, the
+ * name lists, the owner's account and the filings (a fake gh: no network, no real issue).
+ * @param {{ hits?: unknown[], ghFails?: boolean, paused?: boolean, reply?: Record<string, unknown>, result?: RunResult, onCard?: () => void,
+ *   names?: { terms: string[] } | { unreadable: string }, ownerRefusal?: string, fileFails?: boolean }} [o] */
 function world(o = {}) {
+  /** @type {{ cmd: string, args: string[], input: string, env: Record<string, unknown>, afterRuns: number }[]} */ const filings = []; // prettier-ignore
+  /** @type {string[][]} */ const searches = [];
   /** @type {{ command: string, cwd: string }[]} */ const runs = [];
   /** @type {unknown[]} */ const cleared = [];
   /** @type {Record<string, any>[]} */ const cards = [];
@@ -53,10 +59,12 @@ function world(o = {}) {
     log: (/** @type {string} */ _dir, /** @type {Record<string, unknown>} */ m) => void logged.push(m), // prettier-ignore
     projectDir: project,
     frameworkRepo: () => "owner/framework",
-    gh: () =>
-      o.ghFails
+    gh: (/** @type {string[]} */ args) => {
+      searches.push(args);
+      return o.ghFails
         ? { status: 1, stdout: "" }
-        : { status: 0, stdout: JSON.stringify({ state: o.state ?? "OPEN" }) },
+        : { status: 0, stdout: JSON.stringify(o.hits ?? []) };
+    },
     readPause: () => (o.paused ? { since: "2026-12-11T00:00:00Z", by: "owner" } : null),
     writeBlocked: (/** @type {unknown} */ issue, /** @type {unknown} */ rec) => {
       cleared.push([issue, rec]);
@@ -68,25 +76,162 @@ function world(o = {}) {
       runs.push({ command, cwd });
       return o.result ?? { code: 0, output: "done\n", ms: 5, timedOut: false };
     },
+    projectTerms: () => o.names ?? { terms: ["alpha-app", "alpha-site"] },
+    ownerEnv: () => (o.ownerRefusal ? { refusal: o.ownerRefusal } : { env: { GH_TOKEN: "owner-token" } }), // prettier-ignore
+    fileRun: (
+      /** @type {string} */ cmd,
+      /** @type {string[]} */ args,
+      /** @type {{ input: string, env: Record<string, unknown> }} */ opts,
+    ) => {
+      filings.push({ cmd, args, input: opts.input, env: opts.env, afterRuns: runs.length });
+      return o.fileFails
+        ? { status: 1, out: "", err: "HTTP 502" }
+        : { status: 0, out: "https://example.invalid/issues/9", err: "" };
+    },
   };
-  return { d, runs, cleared, cards, logged, sent };
+  return { d, runs, cleared, cards, logged, sent, searches, filings };
 }
 
-const INPUT = { frameworkIssue: 9, issue: 42, command: "gh pr merge 7 --squash", cwd: code, refusal: "refused by the gate" }; // prettier-ignore
+const REPORT = { title: "No tool renames a local branch", whatHappened: "git branch -m was refused", expected: "a way to rename it" }; // prettier-ignore
+const INPUT = { issue: 42, command: "gh pr merge 7 --squash", cwd: code, refusal: "refused by the gate", searchWords: "branch rename", report: REPORT }; // prettier-ignore
+/** The issue the card shows of REPORT, and files: the intake body `issuekit new` files. */
+const FILE = { title: REPORT.title, body: renderRecord("intake", { whatHappened: REPORT.whatHappened, expected: REPORT.expected }, { issue: 1 }) }; // prettier-ignore
+/** What the card shows of INPUT when no older issue is found. */
+const SHOWN = { title: PASS_TITLE, issue: 42, command: INPUT.command, cwd: realCode, refusal: INPUT.refusal, file: FILE }; // prettier-ignore
+/** The card's input with no file part (an older issue found). @param {Record<string, unknown>} s */
+const noFilePart = ({ file: _f, ...rest }) => rest;
+
+/** The first card's file part, as the card got it. @param {Record<string, any>[]} cards
+ * @returns {{ file?: { title: string, body: string }, noFile?: string }} */
+function fileParts(cards) {
+  /** @type {unknown} */
+  const input = cards[0]?.input;
+  return /** @type {{ file?: { title: string, body: string }, noFile?: string }} */ (input ?? {});
+}
 
 /** @param {{ content: unknown[] }} r */
 const text = (r) => r.content.map((c) => /** @type {{ text?: string }} */ (c).text ?? "").join("");
 
-test("refused without an open framework issue: no number, a closed one, gh cannot answer", async () => {
-  for (const [o, input, want] of /** @type {const} */ ([
-    [{}, { ...INPUT, frameworkIssue: 0 }, /no framework issue number/],
-    [{ state: "CLOSED" }, INPUT, /Framework issue #9 is not open in owner\/framework/],
-    [{ ghFails: true }, INPUT, /gh could not say whether framework issue #9 is open/],
+test("search words that are not 2 to 4 words, or a report with an empty part, are refused", async () => {
+  for (const [input, want] of /** @type {const} */ ([
+    [{ ...INPUT, searchWords: "rename" }, /searchWords must be 2 to 4 words .* \(it has 1\)/],
+    [{ ...INPUT, searchWords: "a b c d e" }, /searchWords must be 2 to 4 words .* \(it has 5\)/],
+    [{ ...INPUT, report: { ...REPORT, expected: " " } }, /empty: expected/],
   ])) {
-    const w = world(o);
-    const r = text(await pass(input, "main", /** @type {any} */ (w.d)));
+    const w = world();
+    const r = text(await pass(/** @type {any} */ (input), "main", /** @type {any} */ (w.d)));
     assert.match(r, want);
-    assert.deepEqual([w.cards.length, w.runs.length], [0, 0]);
+    assert.deepEqual([w.cards.length, w.runs.length, w.searches.length], [0, 0, 0]);
+  }
+});
+
+test("no issue needed: the card opens with no issue, the run clears no blocked mark", async () => {
+  const { issue: _none, ...noIssue } = INPUT;
+  const w = world();
+  const r = text(await pass(noIssue, "main", /** @type {any} */ (w.d)));
+  const { issue: _gone, ...shown } = SHOWN;
+  assert.deepEqual(w.cards[0]?.input, shown);
+  assert.equal(w.runs.length, 1);
+  assert.deepEqual(w.cleared, []);
+  assert.match(r, /Call the flow's own tool again \(for example publish\)/);
+});
+
+test("one title search in the framework repo; an older issue found is on the card", async () => {
+  const hit = { number: 194, title: "branch rename refused", state: "CLOSED" };
+  const w = world({ hits: [hit] });
+  await pass(INPUT, "main", /** @type {any} */ (w.d));
+  assert.deepEqual(w.searches, [["search", "issues", "branch", "rename", "-R", "owner/framework", "--match", "title", "--json", "number,title,state", "--limit", "1"]]); // prettier-ignore
+  assert.deepEqual(w.cards[0]?.input, { ...noFilePart(SHOWN), older: { ...hit, state: "closed" } }); // prettier-ignore
+});
+
+test("a failed search still opens the card, with no older issue and the file part kept, and Run once runs", async () => {
+  const w = world({ ghFails: true });
+  await pass(INPUT, "main", /** @type {any} */ (w.d));
+  assert.deepEqual(w.cards[0]?.input, SHOWN);
+  assert.equal(w.runs.length, 1);
+  assert.deepEqual(w.filings, [], "Run once alone files nothing");
+});
+
+const FILE_CLICK = { allow: true, values: { file: true } };
+
+test("file click: the command runs once, then exactly the shown title and text are filed with the owner env", async () => {
+  const w = world({ reply: FILE_CLICK });
+  const r = text(await pass(INPUT, "main", /** @type {any} */ (w.d)));
+  assert.equal(w.runs.length, 1);
+  assert.equal(w.filings.length, 1);
+  const [f] = w.filings;
+  assert.equal(f?.afterRuns, 1, "filed after the run");
+  const shown = fileParts(w.cards).file;
+  assert.deepEqual(shown, FILE);
+  assert.deepEqual([f?.cmd, f?.args], ["gh", ["issue", "create", "-R", "owner/framework", "--title", shown?.title, "--body-file", "-"]]); // prettier-ignore
+  assert.equal(f?.input, shown?.body, "the body is the text the card showed");
+  assert.deepEqual(f?.env, { GH_TOKEN: "owner-token" });
+  assert.match(r, /Filed the framework issue as the owner showed it: https:\/\/example\.invalid\/issues\/9$/); // prettier-ignore
+});
+
+test("file click: filed also when the command failed", async () => {
+  const w = world({ reply: FILE_CLICK, result: { code: 3, output: "bad\n", ms: 2, timedOut: false } }); // prettier-ignore
+  const r = text(await pass(INPUT, "main", /** @type {any} */ (w.d)));
+  assert.deepEqual([w.runs.length, w.filings.length], [1, 1]);
+  assert.match(r, /Exit code 3 .*Filed the framework issue/s);
+});
+
+test("file click: a failed filing is told and the command is not run again", async () => {
+  const w = world({ reply: FILE_CLICK, fileFails: true });
+  const r = text(await pass(INPUT, "main", /** @type {any} */ (w.d)));
+  assert.deepEqual([w.runs.length, w.filings.length], [1, 1]);
+  assert.match(r, /Filing the framework issue failed \(HTTP 502\)\. The command is not run again/);
+});
+
+test('"No" on a card with the file button runs nothing and files nothing', async () => {
+  const w = world({ reply: { allow: false } });
+  await pass(INPUT, "main", /** @type {any} */ (w.d));
+  assert.deepEqual(fileParts(w.cards).file, FILE);
+  assert.deepEqual([w.runs.length, w.filings.length], [0, 0]);
+});
+
+test("a known project name in the report: the agent is told to reword it, no card, no search", async () => {
+  const w = world();
+  const report = { ...REPORT, whatHappened: "the alpha-app branch could not be renamed" };
+  const r = text(await pass({ ...INPUT, report }, "main", /** @type {any} */ (w.d)));
+  assert.match(r, /names a known project \(in: whatHappened\)\. Reword it/);
+  assert.doesNotMatch(r, /alpha-app/, "the answer never names the matched name");
+  assert.deepEqual([w.cards.length, w.runs.length, w.searches.length], [0, 0, 0]);
+});
+
+test("a known project name in the search words: reword, the fake gh is never called, no card", async () => {
+  const w = world();
+  const r = text(await pass({ ...INPUT, searchWords: "alpha-app rename" }, "main", /** @type {any} */ (w.d))); // prettier-ignore
+  assert.match(r, /names a known project \(in: searchWords\)\. Reword it/);
+  assert.doesNotMatch(r, /alpha-app/i, "the answer never names the matched name");
+  assert.deepEqual([w.cards.length, w.runs.length, w.searches.length], [0, 0, 0]);
+});
+
+test("a name list that cannot be read: no search at all, the card has Run once and No with the reason", async () => {
+  const w = world({ names: { unreadable: "the denylist file cannot be read" } });
+  await pass(INPUT, "main", /** @type {any} */ (w.d));
+  assert.deepEqual(w.searches, [], "the fake gh search is never called");
+  const input = fileParts(w.cards);
+  assert.equal(input.file, undefined);
+  assert.match(input.noFile ?? "", /^No file button: a name list cannot be read/);
+  assert.equal(w.runs.length, 1);
+});
+
+test("no file button, with the reason, when a name list cannot be read, no names are known (both: no search), or the owner is not logged in", async () => {
+  /** @type {[Parameters<typeof world>[0], RegExp, number][]} */
+  const cases = [
+    [{ names: { unreadable: "the denylist file cannot be read" } }, /^No file button: a name list cannot be read \(the denylist file cannot be read\)/, 0], // prettier-ignore
+    [{ names: { terms: [] } }, /^No file button: no project names were found/, 0],
+    [{ ownerRefusal: "GitHub identity: the owner is not logged in" }, /^No file button: the framework repo owner's account cannot file it\. GitHub identity: the owner is not logged in$/, 1], // prettier-ignore
+  ];
+  for (const [o, want, searches] of cases) {
+    const w = world({ ...o, reply: FILE_CLICK });
+    await pass(INPUT, "main", /** @type {any} */ (w.d));
+    assert.equal(w.searches.length, searches, "the fake gh search runs only on a read, non-empty name list"); // prettier-ignore
+    const input = fileParts(w.cards);
+    assert.equal(input.file, undefined);
+    assert.match(input.noFile ?? "", want);
+    assert.deepEqual([w.runs.length, w.filings.length], [1, 0], "a forged file answer still files nothing"); // prettier-ignore
   }
 });
 
@@ -139,7 +284,7 @@ test("the card carries the exact command, folder, issues and refusal, with two b
   assert.equal(card?.type, "permission");
   assert.equal(card?.toolName, "mcp__ui__pass");
   assert.deepEqual(card?.buttons, ["once", "deny"]);
-  assert.deepEqual(card?.input, { title: PASS_TITLE, ...INPUT, command, cwd: realCode });
+  assert.deepEqual(card?.input, { ...SHOWN, command });
   assert.equal(w.runs[0]?.command, command, "the run gets the stored text, byte for byte");
   assert.equal(w.logged[0]?.command, command, "the request is logged with the command");
 });
@@ -153,7 +298,7 @@ test('"No" and typed words run nothing; the words go back', async () => {
   assert.deepEqual([no.runs.length, words.runs.length], [0, 0]);
 });
 
-test('"Run it once" runs once in the folder and returns exit and output; exit 0 clears the block', async () => {
+test('"Run once" with a project issue runs once in the folder and returns exit and output; exit 0 clears the block', async () => {
   const w = world();
   const r = text(await pass(INPUT, "main", /** @type {any} */ (w.d)));
   assert.deepEqual(w.runs, [{ command: INPUT.command, cwd: realCode }]);
@@ -231,11 +376,7 @@ test("the card shows the folder's real path; a folder swapped while the card wai
       },
     });
     const r = text(await pass({ ...INPUT, cwd: link }, "main", /** @type {any} */ (w.d)));
-    assert.deepEqual(
-      w.cards[0]?.input,
-      { title: PASS_TITLE, ...INPUT, cwd: realCode },
-      "the card shows the real path",
-    );
+    assert.deepEqual(w.cards[0]?.input, SHOWN, "the card shows the real path");
     assert.match(r, /^The folder changed since the card opened: .* Nothing was run\.$/);
     assert.equal(w.runs.length, 0);
     // Unchanged, the run gets the real path.

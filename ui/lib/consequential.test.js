@@ -98,14 +98,15 @@ test("pushTarget: a refs/ branch and a cd folder with ., .. or an empty segment 
     assert.equal(target(cmd), null, cmd);
 });
 
+// #239: the main session's push refusal has one text, mainGitRoute's (ui/lib/main-git-route.js),
+// written by the caller that has the command; this decision carries no text of its own.
 test("pushDecision: the orchestrator is denied under EVERY policy — routing, not policy", () => {
   for (const policy of POLICIES)
-    for (const reaches of [true, false, null]) {
-      const d = pushDecision("main", false, policy, reaches);
-      assert.equal(d.verdict, "deny");
-      assert.match(d.message, /senior-analyst/);
-      assert.match(d.message, /push-method/);
-    }
+    for (const reaches of [true, false, null])
+      assert.deepEqual(pushDecision("main", false, policy, reaches), {
+        verdict: "deny",
+        message: "",
+      });
 });
 
 test("pushDecision: the author lanes are denied under EVERY policy — adversarial separation", () => {
@@ -150,9 +151,8 @@ test("push prompt #103: the sub-agent (unknown) and push-lane asks say it too", 
 
 // #182: every push refusal and ask names the one rule — a project session publishes through the
 // publish tool, a plain terminal through the senior-analyst with push-method.
-test("push texts #182: all five name the publish tool (project session) and push-method (terminal)", () => {
+test("push texts #182: all four name the publish tool (project session) and push-method (terminal)", () => {
   const texts = {
-    MAIN_PUSH_DENY: pushDecision("main", false, "ask", true).message,
     OTHER_AGENT_PUSH_DENY: pushDecision("developer", true, "ask", false).message,
     PUSH_LANE_ASK: pushDecision(PUSH_AGENT, true, "ask", true).message,
     UNKNOWN_AGENT_PUSH_ASK: pushDecision(null, true, "ask", true).message,

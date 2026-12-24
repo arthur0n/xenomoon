@@ -58,11 +58,12 @@ Every issue follows the flow in `plugin/docs/flow/`. Read `plugin/docs/flow/READ
   at "try 1 of 2" repair the cause and call `publish` again yourself; after 2 failed tries it
   answers STOPPED with one fault line: tell the owner that line. The next call runs the push again.
 - A refusal's own text is followed: it names the call that fixes it.
-- A step the framework's guards refuse, when no tool or verb of the flow can do it: (a) find the
-  framework issue for the gap, or propose one to the owner, who approves before it is opened;
-  (b) call the `pass` tool (`mcp__ui__pass`) with that issue, the project issue, the exact command,
-  its folder and the refusal: the owner sees one card and the server runs the command once on his
-  yes; (c) never ask in chat, never try another spelling of the refused command. A refusal that
+- A step the framework's guards refuse, when no tool or verb of the flow can do it: (a) in the
+  same turn, make one call to the `pass` tool (`mcp__ui__pass`) with the exact command, its folder,
+  the refusal, 2 to 4 search words for the gap and the report you would file (title, what
+  happened, expected); the project issue only if there is one. No issue is needed first: the owner
+  sees one card and the server runs the command once on his yes;
+  (b) never ask in chat, never try another spelling of the refused command. A refusal that
   names the tool or agent to use is followed, not passed. After a pass, call the flow's own tool
   again: the pass writes no QA, review or publish receipt.
 - After a framework update, the tool descriptions a session saw earlier may be old. The text of a

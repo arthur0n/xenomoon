@@ -15,3 +15,9 @@ export const ALWAYS_BUTTONS = Object.freeze(["once", "always", "deny"]);
 /** The owner pass tool (#173): its permission card is drawn by its own view (PassCard.jsx), never
  * the shortened command view, and answers with these two buttons only. */
 export const PASS_TOOL = "mcp__ui__pass";
+
+/** The project issue of a pass (#239: it is optional), or 0 when there is none: only a positive
+ * whole number counts, so a card never shows "#NaN" or an empty "#". One rule for the server's
+ * answer, the chat card and the side card. @param {unknown} issue @returns {number} */
+export const passIssue = (issue) =>
+  typeof issue === "number" && Number.isInteger(issue) && issue > 0 ? issue : 0;

@@ -306,7 +306,23 @@ async function mainGate(command) {
   });
   return { res, asked };
 }
-const TREE_DENY = "Orchestrator never touches the working tree";
+const TREE_DENY = "Mutating git is refused for the main session";
+
+test("the web twin names one next step: rename and force push → the pass card, push → publish (#239)", async () => {
+  /** @param {string} cmd */
+  const msg = async (cmd) => {
+    const { res } = await mainGate(cmd);
+    return res?.behavior === "deny" ? res.message : "";
+  };
+  for (const cmd of ["git branch -m a b", "git push --force origin x"]) {
+    const m = await msg(cmd);
+    assert.match(m, /mcp__ui__pass/, cmd);
+    assert.doesNotMatch(m, /mcp__ui__publish|issuekit/, cmd);
+  }
+  const push = await msg("git push origin x");
+  assert.match(push, /mcp__ui__publish/);
+  assert.doesNotMatch(push, /mcp__ui__pass/);
+});
 
 test("a main-loop git add is not denied: staging comes before issuekit commit", async () => {
   const { res } = await mainGate("git add a b");
@@ -323,7 +339,7 @@ test("a main-loop issuekit commit with `; git reset` or `; npm test` in its mess
   for (const msg of ["x; git reset", "x; npm test"]) {
     const { res } = await mainGate(`issuekit commit 5 -m "${msg}"`);
     const text = res?.behavior === "deny" ? res.message : "";
-    assert.doesNotMatch(text, /Orchestrator never touches|Build\/test gates are denied/, msg);
+    assert.doesNotMatch(text, /Mutating git is refused|Build\/test gates are denied/, msg);
   }
 });
 

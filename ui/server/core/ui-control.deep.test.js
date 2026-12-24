@@ -75,7 +75,11 @@ test("#128 below the budget every answer is the one it was", async () => {
     kinds: [],
   });
   const tree = orchestratorGate(deps(`${nest(BELOW, "ls")} && git commit -m x`, "main"));
-  assert.match(tree?.behavior === "deny" ? tree.message : "", /Orchestrator never touches/);
+  assert.equal(tree?.behavior, "deny");
+  assert.match(
+    tree?.behavior === "deny" ? tree.message : "",
+    /Mutating git is refused for the main session.*commit with `issuekit commit <N>`/s,
+  );
   const push = classifyConsequential(
     `${nest(BELOW, "ls")} && git push origin main`,
     policy,

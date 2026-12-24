@@ -22,6 +22,7 @@ import {
 import { frameworkRepo, commandFactsAt } from "../../lib/framework-remote.js";
 import { ShellTooDeep, lexSegments } from "../../lib/shell-read.js";
 import { gitMutates } from "../../lib/consequential.read.js";
+import { mainGitRoute } from "../../lib/main-git-route.js";
 import { trackBaseDeny } from "../../lib/consequential.track.js";
 import {
   readBranchModel,
@@ -229,14 +230,8 @@ function mainBashDenyMessage(input) {
 function mainBashDenyFor(cmd) {
   // No add+commit carve-out (#138): a typed `git add`/`git commit` is denied like every other
   // mutating git; commits go through `issuekit commit <N>`.
-  if (lexSegments(cmd).some(gitMutates))
-    return (
-      "Orchestrator never touches the working tree — mutating git is denied for the main " +
-      "loop (read verbs like status/log/diff stay open). Dispatch the developer agent; for " +
-      "rebases/conflicts have it work in an ISOLATED git worktree so the user's uncommitted " +
-      "changes are never staged, stashed, or parked. Commits go through `issuekit commit <N>`, " +
-      "and publishing through the publish tool (mcp__ui__publish)."
-    );
+  // The text names ONE next step (#239), the same text the shell hook writes.
+  if (lexSegments(cmd).some(gitMutates)) return mainGitRoute(cmd, { projectSession: true });
   if (anySegment(cmd, BUILD_GATE_RE))
     return (
       "Build/test gates are denied for the main loop — verification runs in the OWNING " +
@@ -416,7 +411,8 @@ function classifyFacts(facts, policy, agent, cmd) {
     const c = pushContractStops(cmd, PROJECT_DIR, doctrine, reaches);
     const d = pushDecision(agent, isSubagent, policy.push, reaches, c.stops, c.unreadable);
     if (d.verdict === "deny") {
-      denials.push(d.message);
+      // The main session's push refusal names its one next step (#239): force push → the card.
+      denials.push(agent === "main" ? mainGitRoute(cmd, { projectSession: true }) : d.message);
       pushDenied = true;
     } else if (d.verdict === "ask") {
       kinds.push("push");

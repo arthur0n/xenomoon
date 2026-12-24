@@ -13,6 +13,7 @@ import path from "node:path";
 import { readFileSync, existsSync } from "node:fs";
 import { parseJSON } from "../../lib/json.js";
 import { salvageProfiles } from "./profiles.js";
+import { loadDenylist } from "./denylist.js";
 import {
   denylistFor,
   businessTermsFor,
@@ -90,6 +91,79 @@ export function knownProjectTerms({ installs = {}, boundProjectDir = "", readFil
   if (boundProjectDir) dirs.add(boundProjectDir);
   const projectDirs = [...dirs].filter((d) => !isFrameworkProject(d));
   return [...new Set([...projectDirs.flatMap(namesFor), ...aliases])].filter(isUsableTerm).sort();
+}
+
+/** @param {string} f */
+const readUtf8 = (f) => readFileSync(f, "utf8");
+
+/** @param {unknown} v @returns {v is Record<string, unknown>} */
+const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** The JSON object in `file`; null when the file does not exist; throws when it exists and cannot
+ * be read, is not JSON or is not an object. @param {string} file
+ * @param {(file: string) => string} readFile @returns {Record<string, unknown> | null} */
+function strictObject(file, readFile) {
+  /** @type {string} */
+  let text;
+  try {
+    text = readFile(file);
+  } catch (e) {
+    if (/** @type {{ code?: unknown }} */ (e)?.code === "ENOENT") return null;
+    throw e;
+  }
+  const v = /** @type {unknown} */ (parseJSON(text));
+  if (!isObject(v)) throw new Error("not an object");
+  return v;
+}
+
+/** The registry's install map, {} when the registry does not exist, null when it exists and
+ * cannot be read. @param {string} file @param {(file: string) => string} readFile
+ * @returns {Record<string, unknown> | null} */
+function strictRegistry(file, readFile) {
+  try {
+    const listed = strictObject(file, readFile)?.installs ?? {};
+    return isObject(listed) ? listed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** @typedef {{ terms: string[] } | { unreadable: string }} StrictTerms */
+
+/** Every known project name, read STRICTLY (#239): the install registry, each install's
+ * `.xenomoon.json` and the local denylist (denylist.js). Unlike readInstallsMap and
+ * salvageProfiles, which hide read errors, a list that exists but cannot be read gives
+ * `{ unreadable }` naming which kind of list, never a path or a term. A list that does not exist
+ * is fine (it adds nothing). `installs`: installs counted besides the registry's (this checkout).
+ * @param {{ registry?: string, installs?: string[], boundProjectDir?: string,
+ *   env?: NodeJS.ProcessEnv, readFile?: (file: string) => string }} [opts]
+ * @returns {StrictTerms} */
+export function strictProjectTerms({
+  registry,
+  installs = [],
+  boundProjectDir = "",
+  env = process.env,
+  readFile = readUtf8,
+} = {}) {
+  const target =
+    registry ?? env.XENOMOON_REGISTRY ?? path.join(env.HOME ?? "", ".xenomoon", "installs.json");
+  const listed = strictRegistry(target, readFile);
+  if (!listed) return { unreadable: "the install registry cannot be read" };
+  const map = { ...Object.fromEntries(installs.map((i) => [i, null])), ...listed };
+  try {
+    for (const install of Object.keys(map)) strictObject(path.join(install, ".xenomoon.json"), readFile); // prettier-ignore
+  } catch {
+    return { unreadable: "an install's .xenomoon.json cannot be read" };
+  }
+  /** @type {string[]} */
+  let denied;
+  try {
+    denied = loadDenylist(env).terms;
+  } catch {
+    return { unreadable: "the denylist file cannot be read" };
+  }
+  const known = knownProjectTerms({ installs: map, boundProjectDir, readFile });
+  return { terms: [...new Set([...known, ...denied])].sort() };
 }
 
 /** The registry's install→project map, read straight from disk. Empty when absent, so CI —

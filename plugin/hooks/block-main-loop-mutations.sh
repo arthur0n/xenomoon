@@ -10,9 +10,8 @@
 # session could recite the prohibition while breaking it a dozen times. This closes the
 # affordance at the tool boundary, so there is nothing left to remember.
 #
-#   main loop + mutating git      → DENY   (dispatch the owning agent; conflicts go to a worktree;
-#                                           push included — project session: mcp__ui__publish;
-#                                           terminal: senior-analyst + push-method, never you)
+#   main loop + mutating git      → DENY   (push included; the text names ONE next step:
+#                                           ui/lib/main-git-route.js, #239)
 #   main loop + merge/promote     → policy (moved to consequential-gate.mjs beside this file: it
 #                                           reads the project's policy.merge, which a role hook
 #                                           deliberately cannot — ask by default, allow by opt-in)
@@ -61,13 +60,37 @@ if . "$(dirname "$0")/commit-parse.sh" 2>/dev/null && command -v git_mutates >/d
   git_mutates "$cmd"
   rc=$?
 fi
+rc_read="$rc" # 2: the reader did not run, so no next step can be named
 # Reader unavailable (node missing, the helper missing, a broken install): deny only a line naming `git` as a word, and
 # let the rest through — no ask storm on every command (same reasoning as commit-gate.sh).
 if [ "$rc" -eq 2 ] && printf '%s' "$cmd" | grep -Eq '(^|[^[:alnum:]_.-])git([^[:alnum:]_.-]|$)'; then
   rc=0
 fi
 
+# The refusal text with its ONE next step, from ui/lib/main-git-route.js (#239), the text the web
+# twin (ui-control.js) writes too. The pass tool is named only in a project session
+# (XENOMOON_PROJECT_SESSION=1). Prints nothing when node or that file cannot run. $1 = the command
+route_text() {
+  command -v node >/dev/null 2>&1 || return 0
+  # shellcheck disable=SC2016 # the JS below is single-quoted on purpose
+  printf '%s' "$1" | node --input-type=module -e '
+const { pathToFileURL } = await import("node:url");
+const { resolve } = await import("node:path");
+const { mainGitRoute } = await import(pathToFileURL(resolve(process.argv[1])).href);
+let cmd = "";
+for await (const c of process.stdin) cmd += c;
+process.stdout.write(mainGitRoute(cmd, { projectSession: process.env.XENOMOON_PROJECT_SESSION === "1" }));
+' "$(dirname "$0")/../../ui/lib/main-git-route.js" 2>/dev/null
+}
+
 if [ "$rc" -eq 0 ]; then
-  decision deny "Orchestrator never touches the working tree — mutating git is denied for the MAIN LOOP (sub-agents keep it; read-only git stays open, since investigation is your job). The sanctioned paths: PR/branch plumbing → issuekit (\`issuekit branch <#>\`, \`issuekit pr <#>\`, \`issuekit pr update <PR#>\`, \`issuekit branch sync <name>\`) — ONE Bash call by you, never an agent dispatch; anything that changes code → dispatch the owning agent; a real conflict → have it work in an ISOLATED worktree from origin/<branch> (\`issuekit worktree <N> --branch <name>\`), so the user's uncommitted changes are never staged, stashed or parked. Commits go through \`issuekit commit <N>\`. Never push yourself: in a project session publish with the publish tool (\`mcp__ui__publish\`); in a plain terminal session dispatch \`senior-analyst\` with \`push-method\`.$(issuekit_note)"
+  text=""
+  [ "$rc_read" = 0 ] && text="$(route_text "$cmd")"
+  if [ -n "$text" ]; then
+    case "$text" in *issuekit*) text="$text$(issuekit_note)" ;; esac
+    decision deny "$text"
+  else
+    decision deny "Mutating git is refused for the main session (read-only git stays open). The command reader could not run, so no next step can be named for this command."
+  fi
 fi
 exit 0

@@ -1,7 +1,8 @@
 // The owner pass card (#173): folded from the server's permission message by the reducer and picked
 // by its tool name, it shows the command word for word (two spaces, a tab, a newline, a look-alike
-// and 3,000 characters, all there and visible), the full folder and both issues, two buttons only,
-// and words typed in its box go back as a no.
+// and 3,000 characters, all there and visible), the full folder, the project issue only when there
+// is one, an older issue the search found, two buttons only, and words typed in its box go back as
+// a no.
 import { cleanup, domWindow, mount } from "../../core/test-dom.js";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
@@ -14,7 +15,7 @@ import { commandPieces } from "./pass-view.js";
 afterEach(cleanup);
 
 const COMMAND = `printf  'a\tb'\necho "\u0430dmin" ${"x".repeat(3000)}`;
-const INPUT = { title: "Run once, outside the flow's tools", frameworkIssue: 9, issue: 42, command: COMMAND, cwd: "/very/long/path/of/the/project/code", refusal: "refused by the gate" }; // prettier-ignore
+const INPUT = { title: "Run once, outside the flow's tools", issue: 42, command: COMMAND, cwd: "/very/long/path/of/the/project/code", refusal: "refused by the gate" }; // prettier-ignore
 
 /** Mount the card the reducer makes of the server's message; the store holds the same approval.
  * @param {Record<string, unknown>} [input] */
@@ -41,11 +42,26 @@ test("the command is whole and visible: spaces and line break kept, tab and look
   const marked = [...container.querySelectorAll(".pass-escape")].map((e) => e.textContent);
   assert.deepEqual(marked, ["\\u{9}", "\\u{430}"]);
   const facts = container.querySelector(".pass-facts")?.textContent ?? "";
-  assert.equal(facts, "Folder/very/long/path/of/the/project/codeProject issue#42Framework issue#9");
+  assert.equal(facts, "Folder/very/long/path/of/the/project/codeProject issue#42");
   assert.equal(container.querySelector(".approval-reason")?.textContent, "refused by the gate");
   assert.match(container.querySelector(".card-head")?.textContent ?? "", /Run once, outside the flow's tools/); // prettier-ignore
   const labels = [...container.querySelectorAll(".approval-actions button")].map((b) => b.textContent); // prettier-ignore
-  assert.deepEqual(labels, ["Run it once", "No"]);
+  assert.deepEqual(labels, ["Run once", "No"]);
+});
+
+test("with no project issue the card shows no issue line: no #NaN, no empty #", () => {
+  const { issue: _gone, ...noIssue } = INPUT;
+  const { container } = draw(noIssue);
+  const facts = container.querySelector(".pass-facts")?.textContent ?? "";
+  assert.equal(facts, "Folder/very/long/path/of/the/project/code");
+  assert.doesNotMatch(container.textContent ?? "", /#NaN|#\s*$|Project issue/);
+});
+
+test("an older issue the search found shows its number, title and state", () => {
+  const older = { number: 194, title: "git branch rename is refused", state: "closed" };
+  const { container } = draw({ ...INPUT, older });
+  const shown = container.querySelector("dd.pass-older")?.textContent;
+  assert.equal(shown, "#194 git branch rename is refused (closed)");
 });
 
 test("the folder is drawn like the command: repeated spaces kept, an invisible character escaped", () => {
@@ -62,7 +78,34 @@ test("the pieces join back to the command (nothing rewritten)", () => {
   assert.equal(back, COMMAND);
 });
 
-test('"Run it once" answers allow; typed words answer no with the words', () => {
+const FILE = { title: "No tool renames a local branch", body: "**What happened:** git branch -m was refused\n\n> Filed from raw notes." }; // prettier-ignore
+/** The labels of the card's buttons. @param {Element} c */
+const labelsOf = (c) => [...c.querySelectorAll(".approval-actions button")].map((b) => b.textContent); // prettier-ignore
+
+test("no older issue: the issue's full title and text and three buttons; the file button answers allow with file", () => {
+  const { container, sent } = draw({ ...INPUT, file: FILE });
+  assert.equal(container.querySelector(".pass-file-title")?.textContent, FILE.title);
+  assert.equal(container.querySelector("pre.pass-file-body")?.textContent, FILE.body);
+  assert.deepEqual(labelsOf(container), ["Run once", "Run once and file an issue", "No"]);
+  /** @type {HTMLButtonElement | null} */ (container.querySelector(".pass-file-btn"))?.click();
+  assert.deepEqual(sent[0]?.payload, { allow: true, values: { file: true } });
+});
+
+test("an older issue found: two buttons only, no issue text", () => {
+  const older = { number: 194, title: "git branch rename is refused", state: "open" };
+  const { container } = draw({ ...INPUT, older, file: FILE });
+  assert.deepEqual(labelsOf(container), ["Run once", "No"]);
+  assert.equal(container.querySelector(".pass-file"), null);
+});
+
+test("no file button: two buttons and the server's reason", () => {
+  const noFile = "No file button: a name list cannot be read (the denylist file cannot be read), so the text cannot be checked for project names."; // prettier-ignore
+  const { container } = draw({ ...INPUT, noFile });
+  assert.deepEqual(labelsOf(container), ["Run once", "No"]);
+  assert.equal(container.querySelector(".pass-nofile")?.textContent, noFile);
+});
+
+test('"Run once" answers allow; typed words answer no with the words', () => {
   const yes = draw();
   /** @type {HTMLButtonElement | null} */ (yes.container.querySelector(".btn.primary"))?.click();
   assert.deepEqual(yes.sent[0]?.payload, { allow: true });

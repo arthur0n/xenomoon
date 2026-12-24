@@ -127,6 +127,13 @@ void test("mini: ask shows the first question cut to 60, or 'question'", () => {
   assert.equal(t({ kind: "permission", toolName: "mcp__ui__pass", toolInput: { issue: 42 } }), "▶ Run once? #42"); // prettier-ignore
 });
 
+void test("the pass's side card with no project issue shows no number: never #NaN or an empty #", () => {
+  const t = (/** @type {Record<string, unknown>} */ toolInput) =>
+    miniText(/** @type {any} */ ({ kind: "permission", toolName: "mcp__ui__pass", toolInput }));
+  for (const input of [{}, { issue: 0 }, { issue: "x" }, { issue: -3 }])
+    assert.equal(t(input), "▶ Run once?");
+});
+
 /** @type {FormField[]} */
 const FIELDS = [
   { id: "n", type: "note", label: "hi", value: "read me" },

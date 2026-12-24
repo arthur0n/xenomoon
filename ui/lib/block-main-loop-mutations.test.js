@@ -33,15 +33,17 @@ after(() => {
   rmSync(noNodeDir, { recursive: true, force: true });
 });
 
-/** Run the hook on one command. @param {string} command
- * @param {{ agentId?: string, noNode?: boolean }} [o]
- * @returns {"deny" | "silent" | string} the permission decision, "silent" for no output */
-function run(command, o = {}) {
+/** @typedef {{ agentId?: string, noNode?: boolean, project?: boolean }} RunOpts */
+
+/** Run the hook on one command. @param {string} command @param {RunOpts} [o]
+ * @returns {{ decision: "deny" | "silent" | string, reason: string }} "silent" for no output */
+function runFull(command, o = {}) {
   const payload = { tool_input: { command }, ...(o.agentId ? { agent_id: o.agentId } : {}) };
   // CLAUDE_PLUGIN_ROOT set as in a real session: the old add+commit carve-out keyed on it.
   const env = {
     ...process.env,
     CLAUDE_PLUGIN_ROOT: path.dirname(path.dirname(HOOK)),
+    XENOMOON_PROJECT_SESSION: o.project ? "1" : "",
     ...(o.noNode ? { PATH: noNodeDir } : {}),
   };
   const r = spawnSync(which("bash"), [HOOK], {
@@ -50,17 +52,18 @@ function run(command, o = {}) {
     encoding: "utf8",
   });
   assert.equal(r.status, 0, r.stderr);
-  if (r.stdout.trim() === "") return "silent";
+  if (r.stdout.trim() === "") return { decision: "silent", reason: "" };
   const out =
     /** @type {{ hookSpecificOutput: { permissionDecision: string, permissionDecisionReason: string } }} */ (
       parseJSON(r.stdout)
     ).hookSpecificOutput;
-  if (out.permissionDecision === "deny")
-    assert.match(out.permissionDecisionReason, /issuekit commit <N>/);
-  return out.permissionDecision;
+  return { decision: out.permissionDecision, reason: out.permissionDecisionReason };
 }
 
-/** @param {string[]} cmds @param {string} want @param {{ agentId?: string, noNode?: boolean }} [o] */
+/** @param {string} command @param {RunOpts} [o] */
+const run = (command, o) => runFull(command, o).decision;
+
+/** @param {string[]} cmds @param {string} want @param {RunOpts} [o] */
 const expectAll = (cmds, want, o) => {
   for (const cmd of cmds) assert.equal(run(cmd, o), want, cmd);
 };
@@ -86,7 +89,26 @@ test("a sub-agent keeps full git access", { skip }, () => {
   expectAll(["git commit -m x"], "silent", { agentId: "a1" });
 });
 
-test("reader unavailable (no node): git is denied, anything else passes", { skip }, () => {
-  expectAll(["git push"], "deny", { noNode: true });
-  expectAll(["ls"], "silent", { noNode: true });
-});
+test(
+  "reader unavailable (no node): git is denied with the fixed text, anything else passes",
+  { skip },
+  () => {
+    const r = runFull("git branch -m a b", { noNode: true, project: true });
+    assert.equal(r.decision, "deny");
+    assert.match(r.reason, /command reader could not run/);
+    assert.doesNotMatch(r.reason, /issuekit|mcp__ui__|developer|senior-analyst/);
+    expectAll(["ls"], "silent", { noNode: true });
+  },
+);
+
+test(
+  "the refusal names one next step: rename → the pass in a project session only (#239)",
+  { skip },
+  () => {
+    const inProject = runFull("git branch -m a b", { project: true }).reason;
+    assert.match(inProject, /mcp__ui__pass/);
+    assert.doesNotMatch(inProject, /issuekit commit/);
+    assert.doesNotMatch(runFull("git branch -m a b").reason, /mcp__ui__pass/);
+    assert.match(runFull("git commit -m x", { project: true }).reason, /issuekit commit <N>/);
+  },
+);

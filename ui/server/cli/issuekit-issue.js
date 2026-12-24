@@ -32,14 +32,27 @@ const NEW_USAGE = 'issuekit new --title "<title>" --from-file <json|-> [--label 
 /** @param {string} source */
 const readSource = (source) => readFileSync(source === "-" ? 0 : source, "utf8");
 
-/** The refusal of a title, or null. @param {string} title */
-function titleError(title) {
+/** The refusal of a title, or null. @param {string} title @returns {string | null} */
+export function titleError(title) {
   if (title.includes("\n")) return "the title is more than one line: write it on one line";
   const n = [...title].length;
   if (n > TITLE_MAX)
     return `the title is ${n} characters long, over the limit of ${TITLE_MAX}: shorten it`;
   return null;
 }
+
+/** The `gh` arguments that create an issue in `repo` with `title`, the body read from stdin.
+ * @param {string} repo @param {string} title @returns {string[]} */
+export const issueCreateArgs = (repo, title) => [
+  "issue",
+  "create",
+  "-R",
+  repo,
+  "--title",
+  title,
+  "--body-file",
+  "-",
+];
 
 /** The closed flags of `new`, each with what to use instead. */
 const NEW_CLOSED = ["body-file", "symptom-file"];
@@ -112,7 +125,7 @@ export function cmdNew(pos, flags, deps = {}) {
     exit(2);
     return;
   }
-  const args = ["issue", "create", "-R", repo, "--title", title, "--body-file", "-"];
+  const args = issueCreateArgs(repo, title);
   if (flags.label) for (const l of String(flags.label).split(",")) args.push("--label", l.trim());
   const r = gh(args, { input: body });
   log(`created: ${r.out}`);

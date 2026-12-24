@@ -4,22 +4,31 @@
 // (session-permissions.js `passDecision`) and hands the handler its caller under the call's
 // tool_use id; a background agent never reaches canUseTool, so its call has no label here and is
 // refused too. The card is the session's one owner round trip (`waitFor("permission", …)`).
+// It needs no issue (#239): the project issue is optional, and an older framework issue found by
+// the agent's search words is shown on the card (pass-tool.search.js). With none found, the card
+// also offers "Run once and file an issue" (pass-tool.report.js): one click runs the command, then
+// files exactly the issue shown, as the framework repo owner.
 import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { frameworkRepo } from "../../lib/framework-remote.js";
-import { ONCE_BUTTONS } from "../../lib/permission-buttons.js";
+import { ONCE_BUTTONS, passIssue } from "../../lib/permission-buttons.js";
 import { FRAMEWORK_DIR, PROJECT_DIR } from "../core/config.js";
-import { runGh } from "../core/gh-token.js";
+import { frameworkOwnerEnv, runGh } from "../core/gh-token.js";
+import { run as runChild } from "../cli/issuekit-lib.js";
+import { strictProjectTerms } from "../cli/known-projects.js";
 import { PASS_SUB_REFUSED, PASS_TOOL } from "../core/session-permissions.js";
 import { pauseRefusal, readPause } from "../features/tasks/pause.js";
 import { writeBlocked } from "../features/tasks/tasks-store.blocked.js";
 import { cwdRefusal, destructiveDeny, guardsBroken, realFolder, runOnce } from "./pass-tool.run.js";
+import { reportRefusal, searchWordsRefusal } from "./pass-tool.search.js";
+import { fileAfterRun, prepareFile, reportShapeRefusal } from "./pass-tool.report.js";
 
 /** The card's title. */
 export const PASS_TITLE = "Run once, outside the flow's tools";
 
 /** @typedef {import("../../lib/types.js").Reply} Reply */
-/** @typedef {{ frameworkIssue: number, issue: number, command: string, cwd: string, refusal: string }} PassInput */
+/** @typedef {import("./pass-tool.search.js").PassReport} PassReport */
+/** @typedef {{ issue?: number, command: string, cwd: string, refusal: string, searchWords: string, report: PassReport }} PassInput */
 /** @typedef {import("./pass-tool.run.js").RunResult} RunResult */
 /**
  * @typedef {{
@@ -29,41 +38,20 @@ export const PASS_TITLE = "Run once, outside the flow's tools";
  *   log: (dir: string, obj: import("../../lib/types.js").OutMsg) => void,
  *   projectDir?: string,
  *   frameworkRepo?: () => string | null,
- *   gh?: (args: string[]) => { status: number | null, stdout: string, error?: Error },
+ *   gh?: import("./pass-tool.search.js").PassGh,
  *   readPause?: typeof readPause,
  *   writeBlocked?: typeof writeBlocked,
  *   destructiveDeny?: typeof destructiveDeny,
  *   guardsBroken?: () => string | null,
  *   run?: (command: string, cwd: string) => Promise<RunResult>,
+ *   projectTerms?: () => import("../cli/known-projects.js").StrictTerms,
+ *   ownerEnv?: import("./pass-tool.report.js").OwnerEnv,
+ *   fileRun?: import("./pass-tool.report.js").FileRun,
  * }} PassDeps
  */
 
 /** @param {string} text */
 const answer = (text) => ({ content: [{ type: /** @type {const} */ ("text"), text }] });
-
-/** The refusal when framework issue `n` is not open in the framework's repo, else null.
- * @param {number} n @param {Required<PassDeps>} d @returns {string | null} */
-function frameworkIssueRefusal(n, d) {
-  if (!Number.isInteger(n) || n <= 0)
-    return "There is no framework issue number. Find or file the framework issue for this gap first, then call the pass again. Nothing was run."; // prettier-ignore
-  const repo = d.frameworkRepo();
-  if (!repo)
-    return "The framework's repo cannot be read from its checkout, so framework issue #" + n + " cannot be checked. Nothing was run."; // prettier-ignore
-  const r = d.gh(["issue", "view", String(n), "--repo", repo, "--json", "state"]);
-  let state = "";
-  try {
-    const parsed = /** @type {unknown} */ (JSON.parse(r.stdout));
-    const got = /** @type {{ state?: unknown }} */ (parsed);
-    if (r.status === 0 && typeof got.state === "string") state = got.state;
-  } catch {
-    /* not JSON: gh could not answer */
-  }
-  if (r.status !== 0 || r.error || !state)
-    return `gh could not say whether framework issue #${n} is open in ${repo}. Nothing was run.`;
-  if (state !== "OPEN")
-    return `Framework issue #${n} is not open in ${repo} (it is ${state.toLowerCase()}). Nothing was run.`; // prettier-ignore
-  return null;
-}
 
 /** The first refusal before any card, else null. @param {PassInput} input
  * @param {string} caller @param {Required<PassDeps>} d @returns {string | null} */
@@ -71,8 +59,11 @@ function refusalOf(input, caller, d) {
   if (caller !== "main") return PASS_SUB_REFUSED;
   const pause = d.readPause(d.projectDir);
   if (pause) return pauseRefusal("the pass tool", pause.since);
-  const fw = frameworkIssueRefusal(input.frameworkIssue, d);
-  if (fw) return fw;
+  const asked =
+    searchWordsRefusal(input.searchWords) ??
+    reportRefusal(input.report) ??
+    reportShapeRefusal(input.report);
+  if (asked) return asked;
   const where = cwdRefusal(input.cwd, d.projectDir);
   if (where) return where;
   const broken = d.guardsBroken();
@@ -83,19 +74,24 @@ function refusalOf(input, caller, d) {
   return null;
 }
 
-/** The answer after a run. @param {PassInput} req @param {RunResult} r @param {Required<PassDeps>} d */
-function runAnswer(req, r, d) {
+/** The answer after a run; `filed` is the filing's line, said also after a failed run.
+ * @param {PassInput} req @param {RunResult} r @param {Required<PassDeps>} d @param {string} filed */
+function runAnswer(req, r, d, filed) {
   const head = r.timedOut
     ? `The command ran past the time limit and was stopped (${Math.round(r.ms / 1000)} s).`
     : `Exit code ${r.code} after ${r.ms} ms.`;
   const out = r.output ? `\n\nOutput:\n${r.output}` : "\n\n(no output)";
-  if (r.code !== 0) return `${head}${out}\n\nNothing else was done.`;
-  const cleared = d.writeBlocked(req.issue, null);
-  if ("list" in cleared) d.send({ type: "tasks", tasks: cleared.list });
+  if (r.code !== 0) return `${head}${out}\n\n${filed || "Nothing else was done."}`;
+  const n = passIssue(req.issue);
+  if (n) {
+    const cleared = d.writeBlocked(n, null);
+    if ("list" in cleared) d.send({ type: "tasks", tasks: cleared.list });
+  }
   return (
-    `${head}${out}\n\nRan once on the owner's approval. Call the flow's own tool for #${req.issue} ` +
+    `${head}${out}\n\nRan once on the owner's approval. Call the flow's own tool${n ? ` for #${n}` : ""} ` + // prettier-ignore
     "again (for example publish): it checks what is true now. This pass wrote no QA, review or " +
-    "publish receipt."
+    "publish receipt." +
+    (filed ? `\n\n${filed}` : "")
   );
 }
 
@@ -124,9 +120,13 @@ export async function pass(input, caller, d) {
   let stored = { ...input, cwd: realFolder(input.cwd) || input.cwd };
   /** @type {PassInput | null} */
   let taken = null;
+  const prep = prepareFile(input, d);
+  if ("refusal" in prep) return answer(prep.refusal);
+  const n = passIssue(input.issue);
+  const { command, cwd, refusal } = stored;
   const card = {
     toolName: PASS_TOOL,
-    input: { title: PASS_TITLE, ...stored },
+    input: { title: PASS_TITLE, command, cwd, refusal, ...(n ? { issue: n } : {}), ...prep.shown }, // prettier-ignore
     agent: caller,
     buttons: ONCE_BUTTONS,
   };
@@ -153,8 +153,11 @@ export async function pass(input, caller, d) {
     return answer(moved);
   }
   const r = await d.run(req.command, req.cwd);
-  d.log("auto", { type: "pass", phase: "outcome", approved: "owner", exit: r.code, ms: r.ms, timedOut: r.timedOut }); // prettier-ignore
-  return answer(runAnswer(req, r, d));
+  // "Run once and file an issue": filed after the run, whatever its exit; a failed filing never
+  // runs the command again.
+  const filed = fileAfterRun(reply, prep, d.fileRun);
+  d.log("auto", { type: "pass", phase: "outcome", approved: "owner", exit: r.code, ms: r.ms, timedOut: r.timedOut, ...(filed ? { filed: filed.startsWith("Filed ") } : {}) }); // prettier-ignore
+  return answer(runAnswer(req, r, d, filed));
 }
 
 /** The real dependencies, with `deps` over them. @param {PassDeps} deps @returns {Required<PassDeps>} */
@@ -168,6 +171,10 @@ function withDefaults(deps) {
     destructiveDeny,
     guardsBroken: () => guardsBroken(),
     run: (command, cwd) => runOnce(command, cwd),
+    projectTerms: () =>
+      strictProjectTerms({ installs: [FRAMEWORK_DIR], boundProjectDir: deps.projectDir ?? PROJECT_DIR }), // prettier-ignore
+    ownerEnv: (repo) => frameworkOwnerEnv(repo),
+    fileRun: (cmd, args, opts) => runChild(cmd, args, opts),
     ...deps,
   };
 }
@@ -180,14 +187,22 @@ export function makePassTool(deps) {
     "Owner pass: ask the owner, on one card, to run ONE exact shell command once, outside the " +
       "flow's tools. Only for a step the framework's guards refused when no tool or verb of the " +
       "flow can do it. A refusal that names the tool or agent to use is followed, not passed. " +
-      "Needs an OPEN framework issue for the gap (find or file it first). Never ask in chat and " +
+      "No issue is needed: call it in the same turn as the refusal, with 2 to 4 search words for " +
+      "the gap and the report you would file, all in this one call. Never ask in chat and " +
       "never try another spelling of the refused command. Orchestrator only.",
     {
-      frameworkIssue: z.number().int().describe("The open framework issue for this gap."),
-      issue: z.number().int().describe("The project issue the refused step belongs to."),
+      issue: z.number().int().optional().describe("Optional: the project issue the refused step belongs to; a run that exits 0 clears its blocked mark."), // prettier-ignore
       command: z.string().describe("The exact shell command, one string, as it was refused."),
       cwd: z.string().describe("The absolute folder to run it in (a folder of this project)."),
       refusal: z.string().describe("The refusal text the step got, pasted."),
+      searchWords: z.string().describe("2 to 4 words naming the gap, to look for an older framework issue by its title."), // prettier-ignore
+      report: z
+        .object({
+          title: z.string().describe("The framework issue's title."),
+          whatHappened: z.string().describe("What was refused and why no tool does it."),
+          expected: z.string().describe("What should have happened."),
+        })
+        .describe("The framework issue you would file for this gap."),
     },
     async (input, extra) => pass(input, d.callers.take(PASS_TOOL, extra), d),
     { alwaysLoad: true },

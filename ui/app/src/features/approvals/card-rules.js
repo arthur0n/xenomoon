@@ -1,7 +1,7 @@
 // Pure rules behind the React approval cards (permission, ask, form): plain data in, plain data
 // out, no DOM and no React. The
 // cards hold their draft in component state and call these.
-import { PASS_TOOL } from "../../../../lib/permission-buttons.js";
+import { PASS_TOOL, passIssue } from "../../../../lib/permission-buttons.js";
 import { boardAskSettled, isWaitCard } from "../../../../lib/board-card.js";
 import { VERB_KIND, stripEnvPrefix } from "../../core/format.js";
 import { shortenPath } from "../../core/paths.js";
@@ -35,8 +35,10 @@ export function miniText(a) {
   }
   // The owner pass (#173): its mini points at the chat card, which shows the command whole.
   const input = /** @type {Record<string, unknown> | undefined} */ (a.toolInput);
-  if (a.kind === "permission" && a.toolName === PASS_TOOL)
-    return `▶ Run once? #${Number(input?.issue)}`;
+  if (a.kind === "permission" && a.toolName === PASS_TOOL) {
+    const n = passIssue(input?.issue);
+    return n ? `▶ Run once? #${n}` : "▶ Run once?";
+  }
   return "";
 }
 

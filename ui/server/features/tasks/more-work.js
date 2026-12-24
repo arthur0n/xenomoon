@@ -1,0 +1,107 @@
+// More work (#244): the one rule that counts the places of running issues, read by the question
+// "Add more work to the queue?" (moreWorkLine, printed by the board tool) and by the start of the
+// tagged issues (flow-objective.js movingRows). Nothing here writes the board: the owner's answer
+// goes into the objective's existing tag ({shape, limit, issues}). That a chat was asked today is
+// kept only in this process's memory.
+import { PROJECT_DIR } from "../../core/config.js";
+import { readBuildOutside } from "../../../lib/project-settings.js";
+import { findOpenFlow, isOpenFlow, openObjective, stateOf } from "./flow-task.js";
+
+/** @typedef {import("../../../lib/types.js").Task} Task */
+/** @typedef {import("../../../lib/types.js").FlowState} FlowState */
+/** @typedef {import("../../../lib/types.js").ObjectiveTag} ObjectiveTag */
+
+/** The places until the owner picks a number. */
+export const DEFAULT_PLACES = 3;
+
+/** The states where an issue only waits: for the proof, another issue or information. */
+const WAITS = new Set(["waiting-proof", "waiting-issue", "needs-information"]);
+
+/** The steps an interview with the owner comes at. */
+const INTERVIEWS = new Set(["direction", "design"]);
+
+/** Does an issue in `state` take a place? An issue that only waits (WAITS, or Build when the
+ * project is built outside the hub) takes none.
+ * @param {FlowState | undefined} state @param {boolean} buildOutside @returns {boolean} */
+export const takesPlace = (state, buildOutside) =>
+  !!state && !WAITS.has(state.at) && !(buildOutside && state.at === "build");
+
+/** The places of a tag: the owner's number, or DEFAULT_PLACES with no tag.
+ * @param {ObjectiveTag | undefined} tag @returns {number} */
+export const placesOf = (tag) => tag?.limit ?? DEFAULT_PLACES;
+
+/** Is the project built outside the hub? A settings file that cannot be read reads as no.
+ * @returns {boolean} */
+export function projectBuildOutside() {
+  try {
+    return readBuildOutside(PROJECT_DIR);
+  } catch {
+    return false;
+  }
+}
+
+/** The places the open flow issues of the board take. @param {Task[]} list @param {boolean} buildOutside */
+export const placesTaken = (list, buildOutside) =>
+  list.filter((t) => isOpenFlow(t) && takesPlace(stateOf(t), buildOutside)).length;
+
+/** A new tag without the issues the open objective's tag marked done or dropped: they stay out
+ * of the new list. @param {ObjectiveTag | undefined} tag @param {Task[]} list the board before
+ * @returns {ObjectiveTag | undefined} */
+export function keepMarkedOut(tag, list) {
+  const old = openObjective(list)?.tag;
+  if (!tag || !old) return tag;
+  const marked = new Set(old.issues.filter((i) => i.mark).map((i) => i.issue));
+  return { ...tag, issues: tag.issues.filter((i) => !marked.has(i.issue)) };
+}
+
+/** The chats asked, session key → the UTC day (YYYY-MM-DD) they were asked on. Memory only; each
+ * mark drops the entries of earlier days.
+ * @type {Map<string, string>} */
+const asked = new Map();
+
+/** Mark chat `key` asked on `day`, and drop the entries of earlier days.
+ * @param {string} key @param {string} day */
+function markAsked(key, day) {
+  for (const [k, d] of asked) if (d < day) asked.delete(k);
+  asked.set(key, day);
+}
+
+/** Forget every chat asked (tests). */
+export const forgetAsked = () => {
+  asked.clear();
+};
+
+/** The form the line names: the existing question form, one select; another number goes in the
+ * form's own text box. */
+const FORM =
+  'title:"Add more work to the queue?", description:"Places are free: more issues can run while you answer", ' +
+  'fields:[{id:"more", label:"Add more work?", type:"select", required:true, options:[' +
+  '{label:"No", description:"Nothing is added"}, ' +
+  '{label:"One after the other", description:"What runs goes on; nothing new starts beside it"}, ' +
+  '{label:"Up to 2 at once", description:"New issues start while fewer than 2 run"}, ' +
+  '{label:"Up to 3 at once", description:"New issues start while fewer than 3 run"}, ' +
+  '{label:"Up to 5 at once", description:"New issues start while fewer than 5 run"}]}]';
+
+/**
+ * The one line of the board tool when there is room for more work and an interview comes next,
+ * else null. Asked at most once a UTC day per chat (`key`); not while the owner paused the work,
+ * when the open objective runs its issues one after the other, or with no free place.
+ * @param {{ op: string, issue?: string | number, list: Task[], key?: string, now: string, paused: boolean, buildOutside: boolean }} a
+ * @returns {string | null} */
+export function moreWorkLine({ op, issue, list, key = "", now, paused, buildOutside }) {
+  if ((op !== "flow" && op !== "next") || issue === undefined || paused) return null;
+  if (!INTERVIEWS.has(stateOf(findOpenFlow(list, String(issue)))?.at ?? "")) return null;
+  const tag = openObjective(list)?.tag;
+  if (tag?.shape === "serial") return null;
+  const places = placesOf(tag);
+  const free = places - placesTaken(list, buildOutside);
+  const day = now.slice(0, 10);
+  if (free <= 0 || asked.get(key) === day) return null;
+  markAsked(key, day);
+  return (
+    `MORE WORK: ${free} of ${places} places are free and an interview comes next. Before it, check the open issues; ` +
+    `when one can start, show mcp__ui__form {issue:${issue}, ${FORM}} (another number goes in its text box). ` +
+    'No: nothing is added. Else op "objective" with tag {shape:"serial" (one after the other, limit 1) or "parallel", limit:<the number>, ' +
+    'issues:[the running issues, then the new ones]}; done or dropped issues stay out; then do what op "next" says. Asked at most once a day in this chat.'
+  );
+}

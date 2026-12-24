@@ -9,6 +9,7 @@ import {
   fromLegacyTitle,
 } from "./flow-machine.js";
 import { findOpenFlow, flowLine, openObjective } from "./flow-task.js";
+import { placesOf, placesTaken, projectBuildOutside } from "./more-work.js";
 import { PROJECT_DIR } from "../../core/config.js";
 import { readGithubSettings } from "../../../lib/project-settings.js";
 import { resolveGithubContext } from "../../../lib/github-context.js";
@@ -73,15 +74,22 @@ function waitingLine(r) {
   return `#${r.n} waits for ${on}: it goes on${back} by itself when ${on} reaches Waiting for the proof or Done; nothing to do now`;
 }
 
-/** The rows that may move now: serial → the first open issue; parallel → every started issue,
- * then issues not started in tag order while fewer than `limit` move. An issue waiting for
- * another issue is not available (waitsOnIssue).
- * @param {Row[]} live @param {import("../../../lib/types.js").ObjectiveTag} tag @returns {Set<Row>} */
-function movingRows(live, tag) {
+/** The rows that may move now: every started issue goes on; serial → with none started, the
+ * first issue; parallel → issues not started in tag order while fewer than `limit` places are
+ * taken on the whole board (more-work.js placesTaken, #244: the same count as the question; an
+ * issue that only waits takes no place). An issue waiting for another issue is not available
+ * (waitsOnIssue).
+ * @param {Row[]} live @param {import("../../../lib/types.js").ObjectiveTag} tag
+ * @param {number} taken the places taken on the whole board @returns {Set<Row>} */
+function movingRows(live, tag, taken) {
   const free = live.filter((r) => !waitsOnIssue(r));
-  if (tag.shape === "serial") return new Set(free.slice(0, 1));
   const moving = new Set(free.filter((r) => r.open));
-  for (const r of free) if (!r.open && moving.size < tag.limit) moving.add(r);
+  if (tag.shape === "serial") return moving.size ? moving : new Set(free.slice(0, 1));
+  for (const r of free) {
+    if (r.open || taken >= placesOf(tag)) continue;
+    moving.add(r);
+    taken += 1;
+  }
   return moving;
 }
 
@@ -121,7 +129,8 @@ export function objectiveLines(list, rules = guidanceRules()) {
     return { n: i.issue, mark: i.mark, open: !!open, ...(state ? { state } : {}) };
   });
   const live = rows.filter((r) => !r.mark);
-  const moving = movingRows(live, tag);
+  const taken = placesTaken(list, rules.buildOutside ?? projectBuildOutside());
+  const moving = movingRows(live, tag, taken);
   const order = live.filter((r) => moving.has(r));
   const asker = order.find(atOwnerStop);
   const holder = order.find(inTurn);

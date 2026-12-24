@@ -53,7 +53,8 @@ async function nextLines() {
   return all.slice(from + 1).filter((l) => l.startsWith("#"));
 }
 
-test("set: marks read done and dropped; serial lets only the first open issue move", async () => {
+// #244: serial lets what runs go on, and nothing new starts beside it.
+test("set: marks read done and dropped; serial lets the started issue move, the first one with none started", async () => {
   const issues = [
     { issue: 1, mark: "done" },
     { issue: 2, mark: "dropped" },
@@ -62,12 +63,11 @@ test("set: marks read done and dropped; serial lets only the first open issue mo
   ];
   seed([aim("serial", 3, issues), flow(4, "triage")]);
   const lines = await nextLines();
-  assert.deepEqual(lines.slice(0, 3), [
-    "#1 done",
-    "#2 dropped",
-    '#3 start: {op:"flow", issue:3, to:"screening"}',
-  ]);
-  assert.equal(lines[3], "#4 waits: serial, behind #3");
+  assert.deepEqual(lines.slice(0, 3), ["#1 done", "#2 dropped", "#3 waits: serial, behind #4"]);
+  assert.match(lines[3] ?? "", /^#4 is at Triage/);
+  seed([aim("serial", 3, issues)]);
+  const none = await nextLines();
+  assert.deepEqual(none.slice(2), ['#3 start: {op:"flow", issue:3, to:"screening"}', "#4 waits: serial, behind #3"]); // prettier-ignore
 });
 
 test("set: parallel lets the first `limit` issues move; the rest are over the guideline", async () => {
@@ -82,6 +82,17 @@ test("set: parallel counts a started issue as moving, before the not-started one
   const lines = await nextLines();
   assert.match(lines[0] ?? "", /^#1 over the guideline of 1/);
   assert.match(lines[1] ?? "", /^#2 is at Triage/);
+});
+
+test("set: the start counts the places of the whole board, not only the tag's issues (#244)", async () => {
+  const tag = aim("parallel", 2, [{ issue: 1 }, { issue: 2 }]);
+  seed([tag, flow(1, "direction"), flow(99, "review")]);
+  const full = await nextLines();
+  assert.equal(full.filter((l) => l.startsWith("#2 start:")).length, 0);
+  assert.equal(full[1], "#2 over the guideline of 2 (guidance only, nothing is blocked)");
+  // Pair: #99 only waits, so it takes no place and #2 may start.
+  seed([tag, flow(1, "direction"), flow(99, "waiting-proof")]);
+  assert.match((await nextLines())[1] ?? "", /^#2 start:/);
 });
 
 test("set: two issues at an owner stop: the first in tag order asks, the other waits behind it", async () => {

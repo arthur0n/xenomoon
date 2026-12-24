@@ -18,7 +18,8 @@ import {
   TRIAGE_LIMIT,
   WAITING_ISSUE,
 } from "../features/tasks/flow-machine.js";
-import { continueOp, pauseNoticeFor, pauseOp } from "../features/tasks/pause.js";
+import { continueOp, isPaused, pauseNoticeFor, pauseOp } from "../features/tasks/pause.js";
+import { moreWorkLine, projectBuildOutside } from "../features/tasks/more-work.js";
 import { PROJECT_DIR } from "../core/config.js";
 import { runningNow } from "../core/http/status.js";
 import { liveSessions } from "../core/registry.js";
@@ -92,6 +93,20 @@ function runOp(input, now, key) {
   }
   return applyTaskOp(input, now, { session: key });
 }
+
+/** The more-work line (#244) after an op, read with the owner's pause and the project's build.
+ * @param {{ op: string, issue?: string | number }} input @param {import("../../lib/types.js").Task[]} list
+ * @param {string} now @param {string} [key] */
+const moreWorkFor = (input, list, now, key) =>
+  moreWorkLine({
+    op: input.op,
+    issue: input.issue,
+    list,
+    key,
+    now,
+    paused: isPaused(PROJECT_DIR),
+    buildOutside: projectBuildOutside(),
+  });
 
 /** What the tool is for, as the model reads it. */
 const DESCRIPTION =
@@ -223,11 +238,13 @@ export function makeTaskTool(send, key) {
       // granted by the allow-subagent-ui-control hook (which bypasses canUseTool), so
       // `_by` is absent here — attribute it to "background" (the bridge's own label).
       const by = input._by ?? "background";
-      const { list, error, info } = runOp({ ...input, _by: by }, new Date().toISOString(), key);
+      const now = new Date().toISOString();
+      const { list, error, info } = runOp({ ...input, _by: by }, now, key);
       send({ type: "tasks", tasks: list });
       // A refusal is reported first, then op "flow"'s or op "next"'s status line, then the board.
       const notice = pauseNoticeFor(PROJECT_DIR, input.op, [error, info], othersRunning());
-      const text = [error, info, notice, summarize(list)].filter(Boolean).join("\n");
+      const more = error ? null : moreWorkFor(input, list, now, key);
+      const text = [error, info, more, notice, summarize(list)].filter(Boolean).join("\n");
       return { content: [{ type: "text", text }] };
     },
     // The task board and flow tool must always be loaded: tool search never defers this schema.

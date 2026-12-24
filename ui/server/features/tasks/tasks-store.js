@@ -24,6 +24,7 @@ import {
   setFlow,
 } from "./flow-task.js";
 import { issueStop, objectiveLines } from "./flow-objective.js";
+import { keepMarkedOut } from "./more-work.js";
 import { gatherPublishFacts, publishVerdict } from "./publish-check.js";
 import { adoptedVerdict } from "./publish-check.adopted.js";
 import { unlandedCount, useFlowWriter } from "../library/land.js";
@@ -570,15 +571,16 @@ export { openObjective };
  * closes it — that close is the session's closure, not the last receipt. owner:"user" keeps it
  * clear of the pruner and every agent task-closer; only the human or the orchestrator ends it.
  * A `tag` (ObjectiveTag) records how the request's issues run; it is checked first (a bad one
- * refuses the whole op), a new one replaces the stored one (marks reset), and a call without
+ * refuses the whole op), a new one replaces the stored one (the issues it marked done or dropped
+ * stay out of the new one, more-work.js keepMarkedOut, #244), and a call without
  * one keeps it.
  * @param {Task[]} list @param {{ title?: string, note?: string, status?: string, _by?: string, tag?: unknown }} op @param {string} now
  * @returns {{ list: Task[], error?: string }} */
 function setObjective(list, op, now) {
   const checked = op.tag === undefined ? {} : objectiveTag(op.tag);
   if (checked.error) return { list, error: checked.error };
-  const tag = checked.tag;
   const open = openObjective(list);
+  const tag = keepMarkedOut(checked.tag, list);
   if (op.status === "done") {
     return {
       list: open ? list.map((t) => (t.id === open.id ? { ...t, status: "done" } : t)) : list,

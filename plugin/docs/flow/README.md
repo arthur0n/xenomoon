@@ -98,6 +98,9 @@ Only Proof delivers an issue to DONE. Done is live and confirmed working, or liv
 - `[judgment]` When several things can be done, the issue furthest along goes first: Build, then Plan, then Design, then a new interview. A builder that can start never waits for another issue's interview.
 - `[judgment]` Commit and Publish run one issue at a time, because both write `main`. No code holds this. Before an issue takes the Commit or Publish turn, it updates from current `main` and re-runs its checks.
 - `[judgment]` Serial shape: one issue travels its whole flow before the next starts. No code holds this.
+- `[code]` After op `flow` or `next` on an issue at Direction or Design, the board tool can add one line that starts with `MORE WORK:`. It comes when places are free; not while the owner paused the work, not when the issues run one after the other, and at most once a day in a chat. Places are the owner's number, or 3 until they pick. An issue that only waits (proof, another issue, information, a build outside the hub) takes no place.
+- `[judgment]` On that line, check the open issues first. When none can start, show nothing. When one can, show `mcp__ui__form` before the interview: title "Add more work to the queue?", picks No, One after the other, Up to 2, 3 or 5 at once (another number goes in the text box).
+- `[judgment]` No: add nothing. One after the other: op `objective` with tag `{shape:"serial", limit:1, issues:[running, then new]}`; what runs goes on, the new issues wait. A number: op `objective` with tag `{shape:"parallel", limit:<number>, issues:[running, then new]}`, then op `next` with no issue, and start in the background each issue whose line reads `#N start: …` before the interview opens. Issues marked done or dropped stay out of the list. Every gate and every owner approval stays as it is.
 
 ## The owner stops, and nothing else
 

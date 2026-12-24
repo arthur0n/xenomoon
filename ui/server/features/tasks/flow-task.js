@@ -505,7 +505,7 @@ export function flowNext(state, issue = state.issue, rules = {}) {
 const waitCall = (issue) => `{op:"flow", issue:${issue}, to:"${WAITING_ISSUE}", waitsFor:<issue>}`;
 
 /** The readable flow state of task `t`, if any. @param {Task | undefined} t */
-const stateOf = (t) => (t ? (t.flow ?? fromLegacyTitle(t.title) ?? undefined) : undefined);
+export const stateOf = (t) => (t ? (t.flow ?? fromLegacyTitle(t.title) ?? undefined) : undefined);
 
 /** Why the wait of an issue on issue `on` is refused, judged on the other issue's board state.
  * @param {Task[]} list @param {string} issue @param {string} on @returns {string | undefined} */

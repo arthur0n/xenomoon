@@ -133,6 +133,15 @@ A beat lists project state that changed: finished work that has not landed. It m
   never blocks the agents: do not wait on one.
 - Pin the owner's ask with op `objective`, in his words. A dispatch that does not serve it is drift:
   do not add it; write it as one line for the owner.
+- A board answer to op `flow` or `next` on an issue at Direction or Design can carry a line that
+  starts with `MORE WORK:` (places free; not while paused or serial; at most once a day in a chat).
+  Check the open issues first; when none can start, show nothing. When one can, show `mcp__ui__form`
+  "Add more work to the queue?" (No, One after the other, Up to 2, 3 or 5 at once) before the
+  interview. One after the other: op `objective` tag `{shape:"serial", limit:1, issues:[running, then new]}`;
+  what runs goes on, the new issues wait. A number: tag `{shape:"parallel", limit:<number>, issues:[running, then new]}`,
+  then op `next` with no issue, and start each `#N start: …` issue in the background before the interview.
+  Places are the owner's number, or 3 until they pick; an issue that only waits takes none.
+  Done and dropped issues stay out of the list. Gates and owner approvals stay as they are.
 - The board is the durable list; `TodoWrite` is per turn. Do not copy one into the other.
 - Several issues: when the owner's answer for one issue is in, dispatch its next agent work first,
   then open the next issue's interview. Never one step for every issue before the next step for

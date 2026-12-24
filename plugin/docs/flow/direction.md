@@ -29,7 +29,7 @@ One message, one line per item, his words quoted beside each:
 2. Each product decision.
 3. What done is.
 4. How far the work may go without him: follow the project's default stop, or pick another stop. Ask with the ask tool, `kind: "how-far"` and the issue; the tool gives the stop points of the route with their meaning in this project, the default first (`plugin/docs/process/ways-of-working.md`).
-5. The proof: whether this issue needs a proof in production, and how it is done (for example a look at a named page through the browser, or the project's own test script). Bring your recommendation, grounded in what you read. Ask what must be seen and where, not how it is built.
+5. The proof, at high level only: whether this issue needs a proof in production, and what must be seen. Bring your recommendation, grounded in what you read. Do not ask how the proof is run: the Design writes that, per change, after the code is read. An issue that needs no code has no Design: ask its full proof here (the page or the command), because the contract keeps it.
 
 A line he did not confirm is not a decision: ask again or drop it. The project's settings cannot confirm this stop.
 Owner away → state Waiting for the owner, with the lines to confirm.

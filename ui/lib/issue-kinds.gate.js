@@ -177,6 +177,9 @@ function reviewRule(f) {
 /** @param {Fields} f */
 function proofRule(f) {
   const has = (/** @type {string} */ n) => given(f[n]);
+  // notRun names what an offline "works" close did not run (#237); no other result closes offline
+  if (has("notRun") && f.result !== "works")
+    return `result "${clean(f.result)}" takes no notRun: remove it (notRun names what a "works" proof closed offline did not run)`;
   if (f.result === "none")
     return ["step", "expected", "shown", "missing", "revision", "evidence"].some(has)
       ? `result "none" takes no other field: remove them (the text says "${NO_PROOF}")`
@@ -322,6 +325,7 @@ export const GATE_KINDS = Object.freeze({
       field("shown", "Shown", false, 2, 400),
       field("missing", "Missing", false, 2, 400),
       field("revision", "Revision", false, 1, 80),
+      field("notRun", "Not run", false, 2, 400),
       EVIDENCE,
     ],
   }),

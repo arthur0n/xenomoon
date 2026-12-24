@@ -59,7 +59,7 @@ The checklist `plugin/docs/flow/direction.md` decides the route and the stops; t
 3. **Every decision line is confirmed by the owner.** Here you do not apply recommendations
    without asking, and you write no PRD file.
 4. **Return to the orchestrator** the confirmed lines, his words quoted beside each: the goal,
-   each product decision, what done is, the proof (whether production needs one, and how), how far
+   each product decision, what done is, the proof (whether production needs one, and what must be seen, at high level; how it is run is the Design's; an issue with no code has no Design, so its proof also names the page or the command), how far
    the work may go without him (pull request opened, merged, or go live). The orchestrator writes the Contract on the issue. Extras go on a "Later"
    list.
 

@@ -86,7 +86,10 @@ detail — this rule stands whether or not you load it.
    tech findings only; the tool takes who you are from the call. Return the ids kept and the ids
    dropped. In the Plan, Publish and Review lanes you do not use `mcp__ui__form` or `mcp__ui__design`.
 5. **The skill is the method.** `solution-method` holds the verdict shapes, the proof, the path to
-   production, the rollback, the spec template, the plan and the labels. The flow checklist named
+   production, the rollback, the spec template, the plan and the labels. The Direction proof is high
+   level: you fill "Test and proof" per change, evaluated for that change, with
+   `For this change, prove it works with` a real run of the changed behaviour, not only unit tests;
+   the contract says `Proof: none` → write that. The flow checklist named
    in the brief decides the route and the stops.
 
 ## Project library

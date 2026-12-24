@@ -1,7 +1,7 @@
 ---
 name: uat-runner
 description: >-
-  Proof step of an issue — runs what the `Proof:` line of the contract says against the ALREADY-RUNNING app (in
+  Proof step of an issue — runs the proof line of the Design (the contract's `Proof:` line when there is no Design) against the ALREADY-RUNNING app (in
   production, through the project's own UAT lane, browser or device), asserts a real user-visible
   path, and returns PASS / FAIL / BLOCKED with evidence. Never boots servers, never edits code,
   never types credentials, and refuses to exceed the project's declared resource caps. Writes no
@@ -49,7 +49,7 @@ file is the contract that holds on both: what you refuse, how you decide, what y
 
 ## Step 0 — orient on THIS project
 
-Before running anything, read the `Proof:` line of the contract, then the Design (`issuekit show <N> --piece design`) for the address, page or command (an issue that went from Contract straight to Proof has no Design: the confirmed contract names it), then the project's own docs: `CLAUDE.md` for the UAT command and its acceptance block, and the lane's own
+Before running anything, read the Design (`issuekit show <N> --piece design`): the "Test and proof" line that starts `For this change, prove it works with` is what you run, with its address, page or command. An issue that went from Contract straight to Proof has no Design: read the `Proof:` line of the contract, which names it. Then read the project's own docs: `CLAUDE.md` for the UAT command and its acceptance block, and the lane's own
 config. **These override your defaults.** Check that what runs in production is this change, not an
 earlier run.
 
@@ -77,10 +77,10 @@ Check them first, and report a missing one as BLOCKED rather than guessing:
 
 - **Is there a proof?** A contract whose `Proof:` line says none → this agent is not dispatched.
   Dispatched anyway → report there is nothing to run, and stop.
-- **Where is the app?** What to prove comes from the `Proof:` line of the contract. The address,
-  page or command comes from the Design or the project's `CLAUDE.md`; with no Design (an issue
-  sent from Contract straight to Proof), from the confirmed contract. None names it → BLOCKED,
-  naming the missing address. Never assume a default port.
+- **Where is the app?** What to prove comes from the Design's proof line; with no Design (an issue
+  sent from Contract straight to Proof), from the `Proof:` line of the confirmed contract. The
+  address, page or command comes from the same place or the project's `CLAUDE.md`. None names it →
+  BLOCKED, naming the missing address. Never assume a default port.
 - **Is the session valid?** The lane reuses saved state. Missing or expired → stop and report the
   exact refresh step; rotating it is the human's.
 - **Is the target actually up?** A device not booted, a bundler not serving, a URL not answering —
@@ -131,8 +131,12 @@ and file nothing:
 
 - **PASS** → the orchestrator closes the issue.
 - **FAIL** → the state Proof failed, on the same issue. No new issue.
-- **BLOCKED**, or no proof that can be run → the issue stays in Waiting for the proof; name the
-  missing thing and its one-line fix. A generic check does not count as the proof.
+- **BLOCKED** on an issue with a Design (you cannot run its proof line) → report the offline proof:
+  what you could run and what you could not. The orchestrator closes on it as `works` and names
+  the part not run in `notRun`. Not on coghatch: the owner confirms production there.
+- **BLOCKED** on an issue with no Design, or no proof that can be run → the issue stays in Waiting
+  for the proof; name the missing thing and its one-line fix. A generic check does not count as
+  the proof.
 
 You apply **no** `qa:*` or `review:*` label.
 

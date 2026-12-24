@@ -7,8 +7,11 @@ Its facts and rules are in its own `CLAUDE.md`; read it first and let it overrid
 ## Checks and proof
 
 The project's checks are the repo's own gate, `npm run validate` (the `validate` entry of the
-project's commands). The proof of a framework change is that gate passing, not a browser: there is
-no app to open, the framework is its own subject.
+project's commands). The proof of a framework change is the Design's line `For this change, prove
+it works with`: a real run of the changed behaviour, not a browser and not only that gate. With no
+Design, the contract's `Proof:` line. When the agent cannot run it, with a Design the proof closes
+offline as `works` and `notRun` names what was not run; with no Design the issue waits for the
+proof. A later live failure is recorded `failed`, the issue is reopened, then Proof failed.
 
 ## One road for a change: the issue
 

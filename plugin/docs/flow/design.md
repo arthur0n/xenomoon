@@ -1,7 +1,7 @@
 # Design
 
 Agent: `senior-analyst`, foreground only (its questions pause for an answer). It writes the Design, asks the owner and shows Stop 1, then ends. The orchestrator runs the Codex attack and shows Stop 2. The analyst comes back only to keep or drop its tech findings. Job: the technical shape, on the facts of the code.
-The Design owns: the facts read, the files of the change, the path to production, the technical part of the proof, how it is rolled back, the slices.
+The Design owns: the facts read, the files of the change, the path to production, the proof of this change (the details of its real run), how it is rolled back, the slices.
 
 ## Do
 
@@ -13,7 +13,8 @@ The Design owns: the facts read, the files of the change, the path to production
 - `[judgment]` Name the exact files and functions. No code patch. Precise enough that the build is mechanical.
 - `[judgment]` Keep logic where the project keeps it. Name the edge cases this change meets (who may see what, errors that get swallowed, login).
 - `[check]` Check what else depends on the files you change (`graphify affected "<file>"`) before you settle.
-- `[judgment]` What proves the issue, and whether a proof is needed, is the `Proof:` line of the contract, the owner's. The Design does not decide it. The Design adds the technical part: the test that fails without the change ("cannot be automated" needs a reason), and what is needed to run what the `Proof:` line asks (the exact address or page, or the exact command). The answer goes on the "Test and proof" line.
+- `[judgment]` Whether a proof is needed, and what must be seen, is the `Proof:` line of the contract, the owner's, at high level. The Design writes the details after reading the code, evaluated for this change: the test that fails without the change ("cannot be automated" needs a reason), and the real run of the changed behaviour (the exact address or page, or the exact command). Unit tests alone are not that run. The owner approves it with the Design. The answer goes on the "Test and proof" line.
+- `[judgment]` The contract says `Proof: none` → write that on the "Test and proof" line, after the test that fails without the change. The Design adds no real run.
 - `[judgment]` The path to production: what gets deployed, through the project's CI only. The answer goes on the "Deploy" line.
 - `[judgment]` A database change is part of the design, in three lines: what changes in the schema and what happens to the rows that exist; which step of the project's CI applies the migration in production, before the code that needs it; how it is undone. Read the project's deploy workflow to answer, do not assume. The schema and the rows go on the "DB" line, the step and the undo on the "Deploy" line.
 - `[judgment]` No step of the project's CI applies a migration → that is a line of this design: add the step to the project's workflow as part of this issue. If that step cannot be added, it is a blocker now, before any code: state Waiting for the owner, naming what is missing.
@@ -31,7 +32,7 @@ The Design owns: the facts read, the files of the change, the path to production
 - `[code]` The design tool refuses a malformed `package:` word. The refusal names the word and the right form.
 - `[code]` A package named in free text is not matched: at Build its install asks the owner.
 - `[judgment]` Deploy: the settings, the CI, the way to production and how it is undone.
-- `[judgment]` Test and proof: the test that fails without the change, and what is needed to run what the `Proof:` line asks.
+- `[judgment]` Test and proof: the test that fails without the change, then `For this change, prove it works with` and a real run of the changed behaviour, filled per change. The design tool refuses the line without those words or with only dots, quotes or a `<placeholder>` after them.
 - `[judgment]` Not delivered: what the contract asked that this design does not do. "none", or the line of the contract.
 
 ## Decisions to keep

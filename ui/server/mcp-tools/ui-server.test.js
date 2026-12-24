@@ -160,7 +160,7 @@ const DESIGN_INPUT = {
     db: "a",
     external: "a",
     deploy: "a",
-    test: "a",
+    test: "For this change, prove it works with a",
     notDelivered: "none",
   },
   slices: [{ title: "One", text: "do one" }],

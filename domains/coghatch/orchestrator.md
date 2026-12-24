@@ -56,3 +56,4 @@ The twelve steps and their agents are core. Only what is specific to this stack 
   agent. There the agent prepares the proof checklist and the local evidence (a run on the local
   cluster or on the local dev server of the workflow engine; the lane is the one the repo's own
   `CLAUDE.md` names), and the owner confirms the production behaviour and answers the Proof step.
+  There is no offline close here: an unrun Design proof line is not a `works` with `notRun`.

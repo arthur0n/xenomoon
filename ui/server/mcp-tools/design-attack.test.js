@@ -146,7 +146,7 @@ function approveDesign(issue, at = "2026-11-28T10:00:00Z") {
       db: "no change",
       external: "no change",
       deploy: "no change",
-      test: "unit tests",
+      test: "unit tests. For this change, prove it works with npm test",
       notDelivered: "none",
     },
     slices: [{ title: "First", text: "do one" }],

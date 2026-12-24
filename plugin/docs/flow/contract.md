@@ -12,7 +12,7 @@ Why: <1 line>
 Done when: <checks a person or a command can run: a state change, a response, a number>
 Not in scope: <at most 2 lines, each with its reason>
 How far: <a stop point of the project's route: no commit | commit | push | pull request opened | merged | pull request to main opened | merged to main | go live>, as the owner confirmed
-Proof: <what must be seen and how | none, the owner decided no proof is needed>, as the owner confirmed
+Proof: <what must be seen, at high level; for an issue with no code, the page or the command too | none, the owner decided no proof is needed>, as the owner confirmed
 Business rules: <the owner's words, quoted>
 ```
 

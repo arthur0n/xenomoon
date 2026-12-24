@@ -48,7 +48,7 @@ An issue is in one step or in one of these states, never in two. A state is save
 
 - `[code]` The turn-end nudge is silent wherever op next says May stop: yes, Waiting for the proof included: both read one stop rule (`mayStopAt`, `ui/server/features/tasks/flow-task.js:447`).
 
-Only Proof delivers an issue to DONE. Done is live and confirmed working, or live when the owner decided no proof is needed.
+Only Proof delivers an issue to DONE. Done is live and confirmed working, live when the owner decided no proof is needed, or closed on the offline proof when the agent could not run the Design's proof line: the proof record's `notRun` names what was not run, and a later live failure reopens the issue and sends it to Proof failed. coghatch has no offline close: the owner confirms production.
 
 - `[code]` Done has exactly one exit: Proof failed. It needs the newest proof comment of the issue to say `failed`. It works when the Done task is still on the board, and when it already left it (a new task then starts at Proof failed).
 - `[code]` A closed issue that op `flow` places at a step (the first call, or a call with the step it already stands at, not Fix) is reopened on GitHub. A closed issue whose newest proof says `works` or `none` cannot be placed at a step. If GitHub cannot be read, the placement is refused: try again. Reads and normal moves never reopen.

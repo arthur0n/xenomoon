@@ -2,7 +2,7 @@
 name: solution-method
 agents: [senior-analyst]
 domain: universal
-description: The method of the Design and Plan steps of the flow — verify the facts against real code (what Triage left is a starting guess), design the minimal change, name the technical part of the proof, the path to production and the rollback, and return the nine lines of the Design: eight text lines, then the slices. Load for Design or Plan.
+description: The method of the Design and Plan steps of the flow — verify the facts against real code (what Triage left is a starting guess), design the minimal change, write the proof of this change (a real run, evaluated per change), the path to production and the rollback, and return the nine lines of the Design: eight text lines, then the slices. Load for Design or Plan.
 ---
 
 # Design and Plan — the method
@@ -31,16 +31,23 @@ what else must hold, and does the known-good code share the pattern?). State one
 Exact files and functions, the change to make, and why. Name the edge cases (who may see
 what, swallowed errors, login, enum/label drift).
 
-### 3. The technical part of the proof — two parts
+### 3. The proof of this change — two parts
+
+The contract's `Proof:` line is high level: whether a proof is needed and what must be seen. You
+write the details here, after reading the code, evaluated for this change and not copied from
+another. Both parts go on the "Test and proof" line. The owner approves them with the Design.
 
 - **The test that fails without the change.** A hermetic unit test for isolatable logic (name the
   function and the assertion); a smoke or integration test for a data path (name what it
   exercises, with the project's command); a small helper or extract-to-pure-function refactor
   when nothing fits yet. "Not automatable" only for pure visual or animation work, with the reason:
   this field is where quality is lost.
-- **What is needed to run what the `Proof:` line asks**: the exact address or page for a look
-  through the browser, or the exact command for the project's script. A `Proof:` line that cannot
-  be done → write it on the "Not delivered" line; the owner accepts or refuses it at Stop 1.
+- **`For this change, prove it works with` a real run of the changed behaviour**: the exact
+  address or page for a look through the browser, or the exact command for the project's script.
+  Unit tests alone are not a real run. The design tool refuses the line without those words, or
+  with only dots, quotes or a `<placeholder>` after them. The contract says `Proof: none` → write
+  that on the line instead, and add no real run. A `Proof:` line that cannot be done → write it on
+  the "Not delivered" line; the owner accepts or refuses it at Stop 1.
 
 ### 4. The path to production and the rollback
 

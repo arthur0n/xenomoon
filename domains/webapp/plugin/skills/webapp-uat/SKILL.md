@@ -2,7 +2,7 @@
 name: webapp-uat
 agents: [uat-runner]
 domain: webapp
-description: The browser acceptance lane — prove an issue by the project's own capped e2e script, or by looking at the page through Chrome in the project's profile, as the `Proof:` line of the contract says. Covers the caps that must already live in the config, the saved-session ritual, the Chrome profile, and what the minimal proof scenario asserts. Load for the Proof step, or any UAT run, on a web app.
+description: The browser acceptance lane — prove an issue by the project's own capped e2e script, or by looking at the page through Chrome in the project's profile, as the Design's proof line says (the contract's `Proof:` line when there is no Design). Covers the caps that must already live in the config, the saved-session ritual, the Chrome profile, and what the minimal proof scenario asserts. Load for the Proof step, or any UAT run, on a web app.
 ---
 
 # The browser lane
@@ -12,7 +12,7 @@ report. You never boot it and never write test code.
 
 ## 1. The project's own suite
 
-If the `Proof:` line of the contract asks for the suite, run the project's own e2e/UAT script, and only it:
+If the Design's proof line (the contract's `Proof:` line when there is no Design) asks for the suite, run the project's own e2e/UAT script, and only it:
 
 - take the command from `CLAUDE.md`'s command list (`npm run e2e`, `npm run uat`, whatever the
   project defines — pnpm, yarn, others);
@@ -53,10 +53,10 @@ else builds on; if it fails, nothing bigger is worth running yet.
 
 ## 4. The browser look
 
-A look at the page through Chrome counts as the proof, equal to the suite. The `Proof:` line of the
-issue's contract says which one, and what must be seen. The Design gives the exact page.
+A look at the page through Chrome counts as the proof, equal to the suite. The Design's proof line
+says which one, with the exact page; with no Design, the contract's `Proof:` line says it.
 
-- what you may do in the browser depends on what the `Proof:` line asks.
+- what you may do in the browser depends on what that line asks.
 - the Chrome profile is the project's: its id is `browser.deviceId` in the
   `.xenomoon/settings.json` the gate reads: the nearest folder that has `.xenomoon/`, searching up
   from the session's folder, and inside a git worktree from the main checkout. Not a workspace
@@ -74,3 +74,5 @@ issue's contract says which one, and what must be seen. The Design gives the exa
 - **name the identity in the verdict**: which user or tenant, and which profile. "It looked logged
   in" is not evidence of anything.
 - **say in the verdict which way ran**: the suite or the browser look.
+- **cannot run the Design's line** (the setup is not ready and has no fix now): report the offline
+  proof and what was not run, as `uat-runner` says. No Design: the issue waits, as before.

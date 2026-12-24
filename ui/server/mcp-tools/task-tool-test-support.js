@@ -69,7 +69,8 @@ export async function inBuild(call, issue) {
   await moveTo("design");
   const line = "no change";
   const lines = { ui: line, api: line, server: "one function", db: line, external: line };
-  const more = { deploy: line, test: "unit tests", notDelivered: "none" };
+  const test = "unit tests. For this change, prove it works with npm test";
+  const more = { deploy: line, test, notDelivered: "none" };
   const slices = [
     { title: "First", text: "do one" },
     { title: "Second", text: "do two" },

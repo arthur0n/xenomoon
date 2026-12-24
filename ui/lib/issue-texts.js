@@ -9,17 +9,22 @@
 /** @typedef {import("./types.js").DesignRecord} DesignRecord */
 /** @typedef {{ lines: number, chars: number }} Limit */
 
+/** The proof template of the "Test and proof" line (#237), the only home of its words: the
+ * Design fills it with a real run of the changed behaviour, not only unit tests. */
+export const PROOF_TEMPLATE = "For this change, prove it works with ...";
+
 /** The eight text lines of the Design template, in order. The slices are the ninth line.
- * The only home of the labels: ui/server/features/tasks/design-record.js re-exports it. */
+ * The only home of the labels: ui/server/features/tasks/design-record.js re-exports it. A line
+ * with a `template` must hold its words, filled (design-record.js checkDesign). */
 export const DESIGN_LINES = Object.freeze(
-  /** @type {ReadonlyArray<Readonly<{ id: keyof DesignLines, label: string }>>} */ ([
+  /** @type {ReadonlyArray<Readonly<{ id: keyof DesignLines, label: string, template?: string }>>} */ ([
     Object.freeze({ id: "ui", label: "UI" }),
     Object.freeze({ id: "api", label: "API" }),
     Object.freeze({ id: "server", label: "Server" }),
     Object.freeze({ id: "db", label: "DB" }),
     Object.freeze({ id: "external", label: "External" }),
     Object.freeze({ id: "deploy", label: "Deploy" }),
-    Object.freeze({ id: "test", label: "Test and proof" }),
+    Object.freeze({ id: "test", label: "Test and proof", template: PROOF_TEMPLATE }),
     Object.freeze({ id: "notDelivered", label: "Not delivered" }),
   ]),
 );

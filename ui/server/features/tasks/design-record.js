@@ -38,16 +38,38 @@ export const isLoss = (text) => text.trim().toLowerCase() !== "none";
 /** @param {DesignSlice[]} slices */
 const numbers = (slices) => slices.map((s) => s.n).join(", ") || "none";
 
+/**
+ * Why line `label` does not hold its template filled (#237), or null: the template's words (the
+ * template less its closing "..."; any case, any whitespace between them, so a wrapped line holds
+ * them) must be in the text, with something real after them, more than dots, quotes, colons or a
+ * `<placeholder>`. @param {string} label @param {string} template
+ * @param {string} text @returns {string | null}
+ */
+function templateError(label, template, text) {
+  const words = template
+    .replace(/\s*\.\.\.$/, "")
+    .trim()
+    .split(/\s+/);
+  const escaped = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const found = new RegExp(escaped.join("\\s+"), "iu").exec(text);
+  const rest = found ? text.slice(found.index + found[0].length).replace(/<[^>]*>/g, "") : "";
+  if (/[\p{L}\p{N}]/u.test(rest)) return null;
+  const what = found ? "does not fill" : "does not hold the words";
+  return `the line "${label}" ${what} "${template}": write that line and fill it with a real run of the changed behaviour (a command, a page, a script), not only unit tests.`;
+}
+
 /** @param {DesignInput["lines"]} raw @returns {{ lines?: DesignLines, error?: string }} */
 function checkLines(raw) {
   /** @type {Record<string, string>} */
   const lines = {};
-  for (const { id, label } of DESIGN_LINES) {
+  for (const { id, label, template } of DESIGN_LINES) {
     const v = clean(raw?.[id]);
     if (!v)
       return {
         error: `the line "${label}" is empty: write what changes, or "no change"${id === "notDelivered" ? ' (or "none")' : ""}.`,
       };
+    const unfilled = template ? templateError(label, template, v) : null;
+    if (unfilled) return { error: unfilled };
     lines[id] = v;
   }
   return { lines: /** @type {DesignLines} */ (/** @type {unknown} */ (lines)) };
@@ -58,7 +80,8 @@ function checkLines(raw) {
  * slice with a title and a text, and every size limit of ui/lib/issue-texts.js met (its
  * `checkDesignText` refusal is returned as is). Content is not judged ("no change",
  * "none" are fine), except a malformed `package:` word on External (ui/lib/design-packages.js),
- * refused with the word and the right form. Only this check runs the limits: a saved record is never re-measured. The
+ * refused with the word and the right form, and a "Test and proof" line without its proof
+ * template filled (#237, `templateError`); a saved Design is never re-checked. Only this check runs the limits: a saved record is never re-measured. The
  * optional decisions to keep are checked by design-record.keep.js; `keep` is absent when none.
  * @param {DesignInput} input @returns {{ design?: Design, error?: string }}
  */

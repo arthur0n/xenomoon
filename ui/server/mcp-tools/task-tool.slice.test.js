@@ -63,7 +63,7 @@ const LINES = {
   db: "no change",
   external: "no change",
   deploy: "no change",
-  test: "unit tests",
+  test: "unit tests. For this change, prove it works with npm test",
   notDelivered: "none",
 };
 const SLICES = [

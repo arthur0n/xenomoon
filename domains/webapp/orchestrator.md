@@ -75,8 +75,12 @@ becomes a human ask. The pass also carries `qa-content:` / `review-content:` (th
 
 The `uat-runner` runs the proof; the lane lives in the `webapp-uat` skill.
 
-- **The `Proof:` line of the contract says how.** A look at a named page through the browser, or
-  the project's own test script.
+- **The Design's proof line says how** (the `For this change, prove it works with` part of its
+  "Test and proof" line; with no Design, the contract's `Proof:` line). A look at a named page
+  through the browser, or the project's own test script.
+- **The runner cannot run it:** with a Design, the proof closes offline as `works` and `notRun`
+  names what was not run; with no Design, the issue waits for the proof. A later live failure is
+  recorded `failed`, the issue is reopened, then Proof failed.
 - **A look:** the runner selects the project's Chrome profile by the id in `browser.deviceId` of
   the `.xenomoon/settings.json` the gate reads (the nearest folder that has `.xenomoon/`, searching up
   from the session's folder; from the main checkout inside a git worktree) and uses the sign-in that profile already has. A missing or

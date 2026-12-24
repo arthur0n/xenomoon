@@ -12,7 +12,7 @@ const LINES = {
   db: "no change",
   external: "no change",
   deploy: "no change",
-  test: "no change",
+  test: "For this change, prove it works with npm test",
   notDelivered: "none",
 };
 const SLICES = [{ title: "t", text: "y" }];

@@ -39,6 +39,7 @@ import { countPushes, makeTurnEnd } from "./turn-end.js";
 import { armUnlessHeld, dropLoops } from "./autonomous-holder.js";
 import { readOwnerRules } from "./owner-rules.js";
 import { readChat, scheduleChatSave } from "./chat-store.js";
+import { sdkModel } from "../../lib/sdk-model.js";
 
 import {
   DEFAULT_POLICY,
@@ -235,7 +236,7 @@ function runSession({
             // rules (Bash(**), Read(**)) do NOT reach headless sub-agents; only bare names
             // do (see config.js). Bash stays safe via the destructive-* PreToolUse hooks.
             allowedTools: AUTO_ALLOW_TOOLS,
-            model: MODEL,
+            model: sdkModel(MODEL),
             // Orchestrator routes more than it reasons; sub-agents override via their
             // own `effort:` frontmatter while active.
             effort: EFFORT,

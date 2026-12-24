@@ -34,7 +34,8 @@ void test("the options passed to query are the locked-down set", async () => {
   const { prompt, options: o } = call;
   assert.equal(prompt, "P");
   assert.equal(o.cwd, "/snap");
-  assert.equal(o.model, MODEL);
+  assert.equal(MODEL, "opus");
+  assert.equal(o.model, "claude-opus-5-6");
   assert.deepEqual(o.tools, ["Read", "Grep", "Glob"]);
   assert.deepEqual(o.allowedTools, ["Read", "Grep", "Glob"]);
   assert.deepEqual(FRESH_TOOLS, ["Read", "Grep", "Glob"]);

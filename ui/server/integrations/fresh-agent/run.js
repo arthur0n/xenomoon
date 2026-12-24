@@ -3,6 +3,7 @@
 // saved session. The review-comments verdicts use it on a snapshot of a pull request's head.
 import { query as sdkQuery } from "@anthropic-ai/claude-agent-sdk";
 import { MODEL } from "../../core/config.js";
+import { sdkModel } from "../../../lib/sdk-model.js";
 
 /** The only tools the agent has (and is allowed without a prompt). */
 export const FRESH_TOOLS = ["Read", "Grep", "Glob"];
@@ -13,7 +14,7 @@ export const FRESH_TOOLS = ["Read", "Grep", "Glob"];
 export function freshOptions({ cwd, maxTurns, abortController }) {
   return {
     cwd,
-    model: MODEL,
+    model: sdkModel(MODEL),
     tools: [...FRESH_TOOLS],
     allowedTools: [...FRESH_TOOLS],
     settingSources: [],

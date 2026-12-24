@@ -505,11 +505,11 @@ export function saveKimiConfig(patch) {
 // destructive-git/-shell PreToolUse hooks gate it independently of the permission layer.
 export const AUTO_ALLOW_TOOLS = ["Read", "Glob", "Grep", "Bash", "WebSearch", "WebFetch"];
 
-// The main loop is an orchestrator: pinned to the Opus TIER, not a version — the
-// "opus" alias auto-resolves to the newest Opus at session start (the CLI resolves
-// it; the SDK init message then reports the exact resolved id, which the UI shows
-// as the "Sess" line — that label is the harness's own report, not this constant
-// echoed back). The owner picks the alias in Settings (`orchestratorModel` in the project's
+// The main loop is an orchestrator. MODEL keeps the short name the owner picked; each send
+// point hands the SDK sdkModel(MODEL) (ui/lib/sdk-model.js), so "opus" goes out as the full id
+// claude-opus-5-6, because the CLI's own resolution of the alias is unreliable. The SDK init
+// message then reports the exact id, which the UI shows as the "Sess" line — that label is the
+// harness's own report, not this constant echoed back. The owner picks the alias in Settings (`orchestratorModel` in the project's
 // settings file, #210: opus or fable, opus by default; "fable" is an alias the SDK accepts, see
 // @anthropic-ai/claude-agent-sdk sdk.mjs model aliases and sdk.d.ts AgentDefinition.model); a start by hand with
 // --model=<id|alias> wins over it. Read once here, at start: a running session keeps its model.

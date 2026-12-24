@@ -14,11 +14,9 @@ import {
   constants,
   fsyncSync,
   lstatSync,
-  mkdirSync,
   openSync,
   readFileSync,
   readdirSync,
-  realpathSync,
   renameSync,
   unlinkSync,
   writeFileSync,
@@ -27,6 +25,7 @@ import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { parseJSON } from "../../lib/json.js";
 import { projectChatDir } from "../../lib/project-paths.js";
+import { lstatOr, ownChatFolder } from "./chat-store.folder.js";
 import { PROJECT_DIR } from "./config.js";
 
 /** @typedef {import("../../lib/chat-timeline.js").SavedChat} SavedChat */
@@ -48,26 +47,12 @@ export function chatFile(id, dir = PROJECT_DIR) {
   return path.dirname(file) === folder ? file : null;
 }
 
-/** `p`'s own stat (a link is not followed), or null when it does not exist. @param {string} p */
-function lstatOr(p) {
-  try {
-    return lstatSync(p);
-  } catch {
-    return null;
-  }
-}
-
-/** Session `id`'s chat file when the disk allows it: no link at `.xenomoon`, the chat folder or the
- * file, the file (if any) a plain file, and the folder's real path <real project>/.xenomoon/chat.
- * `make` creates the folder first (after the link checks); without it a missing folder is null.
+/** Session `id`'s chat file when the disk allows it: the folder passes ownChatFolder, no link at
+ * the file and the file (if any) a plain file. Without `make` a missing folder is null.
  * @param {unknown} id @param {string} dir @param {boolean} make @returns {string | null} */
 function chatPath(id, dir, make) {
   const file = chatFile(id, dir);
-  if (!file) return null;
-  const folder = path.dirname(file);
-  if ([path.dirname(folder), folder].some((p) => lstatOr(p)?.isSymbolicLink())) return null;
-  if (make) mkdirSync(folder, { recursive: true });
-  if (realpathSync(folder) !== path.join(realpathSync(dir), ".xenomoon", "chat")) return null;
+  if (!file || !ownChatFolder(dir, make)) return null;
   const st = lstatOr(file);
   return !st || st.isFile() ? file : null;
 }

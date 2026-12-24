@@ -63,7 +63,7 @@ const isObject = (v) => typeof v === "object" && v !== null;
 
 /** The view's arrays, and in each row what every row's text needs: text id and state.
  * @param {unknown} body @returns {body is HubView} */
-const isView = (body) =>
+export const isView = (body) =>
   isObject(body) &&
   Array.isArray(body.errors) &&
   Array.isArray(body.rows) &&

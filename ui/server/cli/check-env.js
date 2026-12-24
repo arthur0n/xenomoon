@@ -30,6 +30,7 @@ export const NOT_SESSION = Object.freeze([
   "XENOMOON_TOKEN_HISTORY_DIR",
   "XENOMOON_BUILD_ID",
   "XENOMOON_RELEASE",
+  "XENOMOON_CONDUCTOR_DIRS",
 ]);
 
 /** A copy of `env` for the checks: without the session variables when the session marker is

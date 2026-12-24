@@ -39,6 +39,7 @@ const SAMPLES = {
   running: { type: "running", agents: [] },
   promotions: { type: "promotions", items: [] },
   context: { type: "context", percentage: 1, totalTokens: 1, maxTokens: 100 },
+  compactHint: { type: "compactHint", show: true },
   hermes: { type: "hermes", phase: "done", text: "" },
   extAgent: { type: "extAgent", agentId: "kimi", label: "Kimi", phase: "done", text: "" },
   autonomousMode: { type: "autonomousMode", payload: s0.autonomousMode },

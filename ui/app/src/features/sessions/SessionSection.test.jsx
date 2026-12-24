@@ -6,6 +6,7 @@ import { afterEach, test } from "node:test";
 import { act } from "react";
 import { initialState } from "../../core/state.js";
 import { appStore } from "../../core/store.js";
+import { createTimeline } from "../../../../lib/chat-timeline.js";
 import SessionSection from "./SessionSection.jsx";
 
 afterEach(() => {
@@ -74,6 +75,48 @@ void test('"+ new" opens a _blank tab on the bare path and leaves this tab and i
   assert.deepEqual(sent, []);
   assert.equal(href, "http://localhost/p/alpha/?session=k1");
   assert.equal(container.querySelector("#new-tab-blocked"), null);
+});
+
+// The compact hint (#243): the hub's `compactHint` shows "good moment to" next to Compact; the hub
+// hides it when work starts, a Compact click hides it at once. The chat line is a `status` banner.
+/** Fold `msgs` through the real reducer into the store, then mount. @param {object[]} msgs */
+function withHint(msgs) {
+  for (const m of msgs) appStore.dispatch(/** @type {never} */ (m));
+  /** @type {object[]} */
+  const sent = [];
+  const { container } = mount(<SessionSection send={(m) => sent.push(m)} />);
+  return { container, sent, hint: () => container.querySelector("#compact-hint")?.textContent };
+}
+
+const LINE = "All agents stopped with the chat 62% full: a good moment to compact.";
+// the line as the hub sends it: stamped by the session's chat timeline (connection.js createLogger)
+const SHOW = [
+  createTimeline().stamp({ type: "status", text: LINE }),
+  { type: "compactHint", show: true },
+];
+
+void test('compactHint show puts "good moment to" next to Compact; hide removes it', () => {
+  const { hint } = withHint(SHOW);
+  assert.equal(hint(), "good moment to");
+  act(() => {
+    appStore.dispatch({ type: "compactHint", show: false });
+  });
+  assert.equal(hint(), undefined);
+});
+
+void test("a Compact click sends compact and hides the hint at once", () => {
+  const { container, sent, hint } = withHint(SHOW);
+  act(() => {
+    /** @type {HTMLButtonElement} */ (container.querySelector("#compact-session")).click();
+  });
+  assert.deepEqual(sent, [{ type: "compact" }]);
+  assert.equal(hint(), undefined);
+});
+
+void test("the chat line stays in the chat after the hint is hidden", () => {
+  withHint([...SHOW, { type: "compactHint", show: false }]);
+  const texts = appStore.getState().chat.map((e) => ("text" in e ? e.text : ""));
+  assert.ok(texts.includes(LINE), JSON.stringify(texts));
 });
 
 void test('"+ new" blocked by the browser shows one line in the Session section', () => {

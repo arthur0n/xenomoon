@@ -44,17 +44,21 @@ export function settledWorker(message, runningByTask) {
  * turn raced the session teardown — a missing meter update is harmless, so swallow errors
  * rather than killing the message loop.
  * @param {{ getContextUsage?: () => Promise<{ totalTokens: number, maxTokens: number, percentage: number }> }} q
- * @param {(obj: OutMsg) => void} send */
-export async function emitContextUsage(q, send) {
+ * `onRead` gets the percentage after the send (the compact hint's fill level, #243). A reading
+ * for which `isCurrent()` is false when it comes (a later result started its own) is dropped.
+ * @param {(obj: OutMsg) => void} send @param {(percentage: number) => void} [onRead]
+ * @param {() => boolean} [isCurrent] */
+export async function emitContextUsage(q, send, onRead, isCurrent = () => true) {
   try {
     const u = await q.getContextUsage?.();
-    if (!u) return;
+    if (!u || !isCurrent()) return;
     send({
       type: "context",
       percentage: u.percentage,
       totalTokens: u.totalTokens,
       maxTokens: u.maxTokens,
     });
+    onRead?.(u.percentage);
   } catch {
     // session ended or control request unsupported — skip this meter update
   }
@@ -83,10 +87,31 @@ export async function emitContextUsage(q, send) {
  * what the session does now, the later of the tool in use and the last text line (activityLine).
  * #168: `answeredPushes`, the inbox push count at the last result (pushes past it are open turns);
  * `retry`, a 529 retry "waiting" for its delay or "held" under the owner's pause.
- * @typedef {{ lastLine: string, activity?: string, runningAgents: number, activitySeq: number, lastMessageAt?: number, answeredPushes?: number, retry?: "waiting" | "held" }} Activity */
+ * #243 (compact-hint.js): `contextPct`, the chat's fill level read after its last result (unset
+ * from the result until the reading); `reportPending`, a sub-agent ended and the result that reads
+ * its report has not come yet; `contextRead`, the count of results, so a fill reading that
+ * comes after a later result is dropped.
+ * @typedef {{ lastLine: string, activity?: string, runningAgents: number, activitySeq: number, lastMessageAt?: number, answeredPushes?: number, retry?: "waiting" | "held", contextPct?: number, reportPending?: boolean, contextRead?: number }} Activity */
 
 /** @param {StreamInbox} inbox @returns {number} */
 const pushesOf = (inbox) => inbox.pushes ?? 0;
+
+/** A result's fill reading: sent to the meter and kept as `contextPct` for the compact hint (#243),
+ * unless a later result came first (`contextRead` moved on): then it is dropped.
+ * @param {{ getContextUsage?: () => Promise<{ totalTokens: number, maxTokens: number, percentage: number }> }} q
+ * @param {(obj: OutMsg) => void} send @param {Activity} activity */
+function readContextAfterResult(q, send, activity) {
+  const gen = (activity.contextRead = (activity.contextRead ?? 0) + 1);
+  return emitContextUsage(
+    q,
+    send,
+    (pct) => {
+      activity.contextPct = pct;
+      nextActivity(); // the compact hint checks the new reading
+    },
+    () => activity.contextRead === gen,
+  );
+}
 
 const RETRY_DELAY_MS = 5 * 60 * 1000; // 5 min between API-529 retries
 const MAX_529_RETRIES = 3; // cap so a sustained outage can't loop forever
@@ -296,6 +321,7 @@ async function streamQuery(
     trackMessage(message, trackDeps);
     const running = trackDeps.runningByTask.size;
     if (running !== activity.runningAgents) {
+      if (running < activity.runningAgents) activity.reportPending = true; // its report is read at the next result
       activity.runningAgents = running;
       activity.activitySeq = nextActivity();
     }
@@ -314,10 +340,12 @@ async function streamQuery(
     }
     if (message.type === "result") {
       activity.answeredPushes = pushesOf(inbox); // every turn pushed so far is answered (#168)
+      delete activity.contextPct; // the old fill level is stale until the new reading (#243)
+      delete activity.reportPending;
       activity.activitySeq = nextActivity();
       busy.value = false;
       onBusyChange?.();
-      void emitContextUsage(q, send);
+      void readContextAfterResult(q, send, activity);
       onTurnEnd?.(message); // the turn-end nudge decision (turn-end.js, #112)
     }
   }

@@ -477,6 +477,7 @@
  *   | { type: "promotions", items: Promotion[] }
  *   | ({ type: "permission_denied", toolName: string, agent?: string, target?: string, reason?: string, background?: boolean } & Stamped)
  *   | { type: "context", percentage: number, totalTokens: number, maxTokens: number }
+ *   | { type: "compactHint", show: boolean }
  *   | { type: "hermes", phase: "start" | "progress" | "done", runId?: string, text: string, persona?: string }
  *   | { type: "extAgent", agentId: string, label: string, color?: string, phase: "start" | "progress" | "done", runId?: string, text: string }
  *   | { type: "session", id: string | null, key?: string }

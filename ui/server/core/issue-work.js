@@ -1,0 +1,42 @@
+// Whether an open issue of the flow still has work to do (#243): the one rule the turn-end reminder
+// (turn-end.js) and the compact hint (compact-hint.js) share, so they never disagree. It takes the
+// whole board task, so a later check on the task (a proof run, #241) goes here once for both.
+
+import { features } from "./feature-port.js";
+
+/** @typedef {import("../../lib/types.js").Task} Task */
+
+/** An open board question about issue `n`: one that names `n`, or names none (a free question
+ * carries no issue, so it may be about `n`). @param {Task} t @param {string} n */
+const openQuestionOn = (t, n) =>
+  t.kind === "question" && t.status !== "done" && (t.issue == null || String(t.issue) === n);
+
+/** The issue of an open flow task that is mid-work: its state known, not a step where op next
+ * says May stop: yes (`mayStopAt`, the one stop rule, #231), and not blocked (reported once, flow-blocked.js, #159),
+ * unless the record is a self-retry push refusal still under its try limit (the agent's work, #177); undefined otherwise.
+ * @param {Task} t @param {boolean | undefined} buildOutside */
+function midWorkIssue(t, buildOutside) {
+  const { isOpenFlow, flowIssueOf, mayStopAt, selfRetryPending } = features().tasks;
+  const n = isOpenFlow(t) ? flowIssueOf(t) : undefined;
+  const at = t.flow?.at;
+  const b = t.flow?.blocked;
+  if (!at || mayStopAt(at, buildOutside)) return undefined;
+  if (b && !selfRetryPending(b)) return undefined;
+  return n;
+}
+
+/** The issue of board task `t` when it has work to do: mid-work (midWorkIssue) and no open
+ * question on the board that may be about it; undefined otherwise. `buildOutside`: the project is
+ * built outside the hub, so an issue at Build is not mid-work here (#191).
+ * @param {Task} t @param {Task[]} tasks the whole board @param {boolean | undefined} buildOutside
+ * @returns {string | undefined} */
+export function issueWithWork(t, tasks, buildOutside) {
+  const n = midWorkIssue(t, buildOutside);
+  if (n === undefined) return undefined;
+  return tasks.some((q) => openQuestionOn(q, n)) ? undefined : n;
+}
+
+/** True when any open issue of the board has work to do (issueWithWork).
+ * @param {Task[]} tasks @param {boolean | undefined} buildOutside @returns {boolean} */
+export const anyIssueWithWork = (tasks, buildOutside) =>
+  tasks.some((t) => issueWithWork(t, tasks, buildOutside) !== undefined);

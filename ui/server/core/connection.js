@@ -71,6 +71,7 @@ import { saveChatOf } from "./chat-store.js";
  *   chat: import("../../lib/chat-timeline.js").ChatTimeline,
  *   textWait?: import("./turn-end.text-wait.js").TextWait,
  *   ownerRules?: import("../../lib/types.js").OwnerRules,
+ *   compactHint?: import("./compact-hint.js").CompactHint,
  * }} LiveSession */
 /** What the pending writers need: the Map plus the activity stamp they bump (a LiveSession fits).
  * @typedef {{ pending: Pending, activitySeq: number }} PendingHolder */
@@ -499,6 +500,7 @@ export function buildSessionHooks({ ls, send, session, runningByTask }) {
     page({ type: "promotions", items: features().promotions.readPromotions() });
     page({ type: "autonomousMode", payload: features().autonomous.readAutonomous() });
     page(ownerRulesMsg(ls.ownerRules)); // this session's own switches (#222)
+    if (ls.compactHint?.visible) page({ type: "compactHint", show: true }); // visible now only (#243)
   };
   ls.resync = resync;
   // Register in the live-session registry the moment the SDK reveals the session id (mid-stream),

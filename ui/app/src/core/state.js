@@ -74,7 +74,7 @@
  * @property {Thinking} thinking
  * @property {{ cost: number, input: number, output: number, cacheCreate: number, cacheRead: number }} usage - per-session run ledger; local SDK-reported estimate, not billing-accurate
  * @property {{ open: boolean }} connection
- * @property {{ model: string, status: string, id?: string | null, key?: string, closed?: "stopped" | "replaced" | "gone", contextPct?: number, contextTokens?: number, contextMax?: number }} session - `id` is the SDK session id and `key` the live session's key, the reconnect/re-attach keys (set by the server's `session` message); `closed` is the reason of a `session_closed` (#156): the page no longer reconnects
+ * @property {{ model: string, status: string, id?: string | null, key?: string, closed?: "stopped" | "replaced" | "gone", contextPct?: number, contextTokens?: number, contextMax?: number, compactHint?: boolean }} session - `id` is the SDK session id and `key` the live session's key, the reconnect/re-attach keys (set by the server's `session` message); `closed` is the reason of a `session_closed` (#156): the page no longer reconnects; `compactHint` shows "good moment to" next to Compact (the hub's `compactHint` message, #243)
  * @property {Record<string, { pct?: number, status?: string, resetsAt?: number }>} rateLimit - claude.ai plan utilization, keyed by window (five_hour | seven_day | …)
  * @property {boolean} busy                - hive MAIN turn in flight (drives the composer button)
  * @property {import("../../../lib/types.js").Autonomous} autonomousMode - the standing Main Goal + ON/OFF flag (header badge)

@@ -101,6 +101,8 @@ export function reduce(s, msg) {
           contextMax: msg.maxTokens,
         },
       };
+    case "compactHint": // the hint next to Compact (#243): shown or hidden by the hub
+      return { ...s, session: { ...s.session, compactHint: msg.show } };
     case "hermes":
       return foldHermes(s, msg);
     case "extAgent":

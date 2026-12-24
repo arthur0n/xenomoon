@@ -31,7 +31,9 @@ import { respawn, respawnPlan } from "../core/restart-respawn.js";
 import { projectState } from "../core/http/project-state.js";
 import { recentSessions, deleteSession } from "../features/transcripts/transcripts.js";
 import { writeTranscript } from "../features/transcripts/transcript-write.js";
-import { readTasks, reapHandoffs } from "../features/tasks/tasks-store.js";
+import { readTasks, readTasksChecked, reapHandoffs } from "../features/tasks/tasks-store.js";
+import { readBuildOutside } from "../../lib/project-settings.js";
+import { startCompactHint } from "../core/compact-hint.js";
 import { makeRequestHandler } from "../core/http/request-handler.js";
 import { makeAppPage } from "../core/http/app-page.js";
 import { ensureAppBuilt } from "../core/app-build.js";
@@ -381,6 +383,15 @@ function handleRestartPost(_req, res) {
 const appBuild = makeAppBuildState({ ensureBuilt: () => ensureAppBuilt() });
 
 const statusStream = makeStatusStream({ payload: currentStatus, subscribe: onStatusChange });
+
+// The compact hint (#243): one hub-wide listener on the same status change.
+startCompactHint({
+  subscribe: onStatusChange,
+  sessions: liveSessions,
+  running: runningNow,
+  readBoard: readTasksChecked,
+  buildOutside: () => readBuildOutside(PROJECT_DIR),
+});
 
 const server = http.createServer(
   makeRequestHandler({

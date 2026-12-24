@@ -7,6 +7,8 @@ import { features } from "./feature-port.js";
 import { PROJECT_DIR } from "./config.js";
 import { readBuildOutside } from "../../lib/project-settings.js";
 import { resultText, textWaitDecision } from "./turn-end.text-wait.js";
+import { issueWithWork } from "./issue-work.js";
+import { nextActivity } from "./registry.js";
 
 /** @typedef {import("../../lib/types.js").Task} Task */
 /** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKMessage} SDKMessage */
@@ -38,11 +40,6 @@ export const nudgeText = (n) =>
   `[System] The turn ended while issue #${n} is mid-work with nothing waiting on the owner. ` +
   `Continue the work, or open a card with mcp__ui__ask (issue ${n}) if the owner must decide.`;
 
-/** An open board question about issue `n`: one that names `n`, or names none (a free question
- * carries no issue, so it may be about `n`). @param {Task} t @param {string} n */
-const openQuestionOn = (t, n) =>
-  t.kind === "question" && t.status !== "done" && (t.issue == null || String(t.issue) === n);
-
 /** What must change before the same issue is nudged again: its flow state and counters, the
  * number of answered questions that may be about it (a card opened and closed), and its Build
  * progress (the finished slices and each slice's reds of its Design record). Nothing in it changes
@@ -67,23 +64,9 @@ function changeKey(list, flow, n) {
   return `${n}|${f?.at}|${f?.triage}|${f?.fix}|${f?.prFix}|${f?.fixBy}|${answered}|${done}|${reds}|${blocked}`; // prettier-ignore
 }
 
-/** The issue of an open flow task that is mid-work: its state known, not a step where op next
- * says May stop: yes (`mayStopAt`, the one stop rule, #231), and not blocked (reported once, flow-blocked.js, #159),
- * unless the record is a self-retry push refusal still under its try limit (the agent's work, #177); undefined otherwise.
- * @param {Task} t @param {boolean | undefined} buildOutside */
-function midWorkIssue(t, buildOutside) {
-  const { isOpenFlow, flowIssueOf, mayStopAt, selfRetryPending } = features().tasks;
-  const n = isOpenFlow(t) ? flowIssueOf(t) : undefined;
-  const at = t.flow?.at;
-  const b = t.flow?.blocked;
-  if (!at || mayStopAt(at, buildOutside)) return undefined;
-  if (b && !selfRetryPending(b)) return undefined;
-  return n;
-}
-
 /**
- * The turn-end decision: the nudge for the first open flow issue that is mid-work (its flow state
- * known and not a step where op next says May stop: yes, no blocked record), has no open question that may be about it,
+ * The turn-end decision: the nudge for the first open flow issue with work to do (issueWithWork,
+ * the rule shared with the compact hint: mid-work and no open question that may be about it),
  * and was not already nudged in this same state (`nudged`, per issue: an issue is re-armed only when its own key
  * changes); null when the turn did not end cleanly, the owner typed during the turn, a page card
  * is open, a sub-agent runs, or no issue qualifies. `buildOutside`: the project is built outside
@@ -103,9 +86,8 @@ export function turnEndNudge({
 }) {
   if (ended !== "done" || ownerTyped || pendingCards > 0 || runningAgents > 0) return null;
   for (const t of tasks) {
-    const n = midWorkIssue(t, buildOutside);
+    const n = issueWithWork(t, tasks, buildOutside);
     if (n === undefined) continue;
-    if (tasks.some((q) => openQuestionOn(q, n))) continue;
     const key = changeKey(tasks, t, n);
     if (nudged?.get(n) === key) continue;
     return { nudge: nudgeText(n), key, issue: n };
@@ -144,6 +126,7 @@ export function countPushes(inbox) {
           pushes += 1;
           pushedAt.set(m, { settled, index: pushes });
           push(m);
+          nextActivity(); // a pushed turn is work at once: the status and the compact hint see it (#243)
         },
       },
       pushes: { get: () => pushes },
@@ -160,6 +143,7 @@ export function settlePush(m) {
   if (!at) return;
   pushedAt.delete(m);
   at.settled.push(at.index);
+  nextActivity(); // the running count dropped (#243)
 }
 
 /**

@@ -223,6 +223,14 @@
   gap: 2px;
 }
 
+/* "good moment to" before the Compact button: the hub's hint (#243), small and muted. */
+.compact-hint {
+  font-family: var(--font-ui);
+  font-size: 10px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
 .session-del-btn {
   display: none;
   margin-left: auto;

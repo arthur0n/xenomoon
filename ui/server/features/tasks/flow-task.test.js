@@ -18,7 +18,7 @@ const READY_LINES = {
   ...Object.fromEntries(
     ["ui", "api", "server", "db", "external", "deploy"].map((k) => [k, "no change"]),
   ),
-  test: "For this change, prove it works with npm test",
+  test: "unit test: existing a.test.js. For this change, prove it works with npm test",
   notDelivered: "none",
 };
 
@@ -69,7 +69,7 @@ function refused(r) {
   return r;
 }
 
-test("OWNER_STOPS is exactly the seven owner stops, all known flow ids", () => {
+test("OWNER_STOPS is exactly the six owner stops, all known flow ids; Proof failed is none (#241)", () => {
   assert.deepEqual(
     [...OWNER_STOPS],
     [
@@ -79,7 +79,6 @@ test("OWNER_STOPS is exactly the seven owner stops, all known flow ids", () => {
       "waiting-owner",
       "ready-not-committed",
       "ready-not-published",
-      "proof-failed",
     ],
   );
   for (const id of OWNER_STOPS) assert.ok(FLOW_IDS.includes(id), id);
@@ -284,9 +283,13 @@ test("flowNext: Build with an unfinished slice on a v2 flow shows Review refused
   assert.match(String(review?.refused), /Build → Review is refused for #84: .*Open: 1 "first"/);
 });
 
-test("flowNext: Waiting for the proof may stop; Waiting for the owner reads the doc of its from", () => {
+test("flowNext: Waiting for the proof and Proof failed may not stop (#241), unless the proof used its 3 starts; Waiting for the owner reads the doc of its from", () => {
   const p = flowNext(st({ at: "waiting-proof" }));
-  assert.equal(p.mayStop, true);
+  assert.equal(p.mayStop, false);
+  assert.equal(flowNext(st({ at: "proof-failed" })).mayStop, false);
+  assert.equal(flowNext(st({ at: "waiting-proof", proofRun: { tries: 2 } })).mayStop, false);
+  assert.equal(flowNext(st({ at: "waiting-proof", proofRun: { tries: 3 } })).mayStop, true);
+  assert.equal(flowNext(st({ at: "proof", proofRun: { tries: 3 } })).mayStop, true);
   assert.equal(p.doc, "plugin/docs/flow/proof.md");
   assert.deepEqual(p.forward, [{ to: "proof", name: "Proof", lands: "proof", stop: false }]);
   const w = flowNext(st({ at: "waiting-owner", from: "build" }));
@@ -332,13 +335,13 @@ test("flowNext: Done is done, with no moves, no doc and no stop", () => {
   });
 });
 
-test("flowNext: mayStop matches the owner stops plus waiting-proof and waiting-issue on every id; the input is not changed", () => {
+test("flowNext: mayStop matches the owner stops plus waiting-issue on every id; the input is not changed", () => {
   for (const at of FLOW_IDS) {
     const s = st({ at, from: "build", fix: 3, v: FLOW_VERSION });
     const before = structuredClone(s);
     const n = flowNext(s);
     assert.deepEqual(s, before, at);
-    const stops = OWNER_STOPS.includes(at) || at === "waiting-proof" || at === "waiting-issue";
+    const stops = OWNER_STOPS.includes(at) || at === "waiting-issue";
     assert.equal(n.mayStop, stops, at);
     // In a project the hub builds, the moves into Proof by an outside landing are not listed (#191).
     // Done's one exit (#232) is the store's, on a failed proof: flowNext of Done lists no move.
@@ -484,6 +487,6 @@ test("publish: the other MOVE_CHECKS keep their version gate; flowNext reads no 
     to: "waiting-proof",
     name: "Waiting for the proof",
     lands: "waiting-proof",
-    stop: true,
+    stop: false, // #241: the proof starts by itself, no stop
   });
 });

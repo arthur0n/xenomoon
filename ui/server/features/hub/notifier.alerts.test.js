@@ -81,6 +81,19 @@ test("an alert naming its issue: the title names project and issue, the body kee
   );
 });
 
+test("a proof-run notice (#241) tells, once: '<project>: #N notice' with its text", async () => {
+  const { calls, on } = setup();
+  const text =
+    "#7: the proof did not end after 3 starts; nothing starts it again. No answer needed.";
+  const notice = { key: "notice:f7:T", kind: /** @type {const} */ ("notice"), text, issue: 7 };
+  await on("r1", stream({ alerts: [notice] }));
+  await on("r1", stream({ alerts: [notice] }));
+  assert.deepEqual(
+    calls.map((e) => [e.XM_TITLE, e.XM_BODY]),
+    [["alpha: #7 notice", text]],
+  );
+});
+
 test("a key already sent gives no second alert, also when the row's state moves", async () => {
   const { calls, on } = setup();
   await on("r1", stream({ alerts: [Q] }));

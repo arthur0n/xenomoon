@@ -16,7 +16,8 @@ import { nextActivity } from "./registry.js";
 /** @typedef {import("./turn-end.text-wait.js").TextWait} TextWait */
 /** How the main turn ended: "done" (a clean success), "error" or "interrupted".
  * @typedef {"done" | "error" | "interrupted"} TurnEnd */
-/** The nudge and the change key of the issue it names. @typedef {{ nudge: string, key: string, issue: string }} Nudge */
+/** The nudge and the change key of the issue it names; `proof`: it starts a hub-built proof (#241).
+ * @typedef {{ nudge: string, key: string, issue: string, proof?: boolean }} Nudge */
 /** The last nudged change key of each issue (#112 R12b). @typedef {Map<string, string>} Nudged */
 /** The session inbox with its push count (countPushes).
  * @typedef {ReturnType<typeof import("./connection.js").createInbox> & { readonly pushes: number }} CountedInbox */
@@ -71,8 +72,10 @@ function changeKey(list, flow, n) {
  * changes); null when the turn did not end cleanly, the owner typed during the turn, a page card
  * is open, a sub-agent runs, or no issue qualifies. `buildOutside`: the project is built outside
  * the hub, so an issue at Build is not mid-work here (#191).
+ * A hub-built proof (#241) gets the words that start it (`proof` set: the start is written on its
+ * run when sent); the proof run is read first (issueWithWork, `works`: its session still works).
  * @param {{ tasks: Task[], pendingCards: number, runningAgents: number, ended: TurnEnd,
- *   ownerTyped?: boolean, nudged?: Nudged, buildOutside?: boolean }} input
+ *   ownerTyped?: boolean, nudged?: Nudged, buildOutside?: boolean, works?: (key: string) => boolean }} input
  * @returns {Nudge | null}
  */
 export function turnEndNudge({
@@ -83,14 +86,16 @@ export function turnEndNudge({
   ownerTyped,
   nudged,
   buildOutside,
+  works,
 }) {
   if (ended !== "done" || ownerTyped || pendingCards > 0 || runningAgents > 0) return null;
   for (const t of tasks) {
-    const n = issueWithWork(t, tasks, buildOutside);
+    const n = issueWithWork(t, tasks, buildOutside, works);
     if (n === undefined) continue;
     const key = changeKey(tasks, t, n);
     if (nudged?.get(n) === key) continue;
-    return { nudge: nudgeText(n), key, issue: n };
+    const proof = features().tasks.proofNudge(t);
+    return proof ? { nudge: proof, key, issue: n, proof: true } : { nudge: nudgeText(n), key, issue: n }; // prettier-ignore
   }
   return null;
 }
@@ -146,6 +151,22 @@ export function settlePush(m) {
   nextActivity(); // the running count dropped (#243)
 }
 
+/** The proof start (#241) checked and counted on the current board right before delivery, by
+ * `record` (one write): true when it may go out; a refusal or a write that throws is said on the
+ * status line and nothing is sent.
+ * @param {() => { error: string } | { list: Task[] }} record
+ * @param {((obj: { type: "status", text: string }) => void) | undefined} send @returns {boolean} */
+function reserveStart(record, send) {
+  try {
+    const w = record();
+    if (!("error" in w)) return true;
+    send?.({ type: "status", text: `the proof start was not sent: ${w.error}` });
+  } catch (e) {
+    send?.({ type: "status", text: `the proof start could not be written: ${String(e)}` });
+  }
+  return false;
+}
+
 /**
  * The hook stream.js calls on each main-turn `result`: decide (turnEndNudge; when it sends
  * nothing, the text wait, textWaitDecision, #153), then after `graceMs` push the message as the
@@ -154,13 +175,17 @@ export function settlePush(m) {
  * reader that throws counts as paused). `later` is the timer. `textWait` is the session's text-wait
  * record: the turn end sets its `line`, a delivered send-back its `sent`; the owner's message
  * resets both (session-client-messages.js). `buildOutside` reads the project's build setting at
- * each turn end (#191; a reader that throws counts as the hub builds).
+ * each turn end (#191; a reader that throws counts as the hub builds). `key` is the session's
+ * LiveSession.key, `works` tells whether another session with a key still works, and
+ * `recordProofStart` checks and writes a proof start on the issue's run in one write, at delivery,
+ * before anything is pushed; a refused start sends nothing (#241).
  * @param {{ readTasks: () => Task[], pending: { size: number }, runningAgents: () => number,
  *   inbox: { push: (m: SDKUserMessage) => void, readonly pushes: number },
  *   busy: { value: boolean }, abort: AbortController, graceMs?: number,
  *   paused?: () => boolean, later?: (fn: () => void, ms: number) => void,
  *   send?: (obj: { type: "status", text: string }) => void, textWait?: TextWait,
- *   buildOutside?: () => boolean }} deps
+ *   buildOutside?: () => boolean, key?: string, works?: (key: string) => boolean,
+ *   recordProofStart?: (issue: string, session: string | undefined, works: (key: string) => boolean) => { error: string } | { list: Task[] } }} deps
  * @returns {(result: SDKMessage) => void}
  */
 export function makeTurnEnd({
@@ -176,6 +201,10 @@ export function makeTurnEnd({
   send,
   textWait = { sent: false, line: "" },
   buildOutside = () => readBuildOutside(PROJECT_DIR),
+  key,
+  works = () => false,
+  recordProofStart = (issue, session, holds) =>
+    features().tasks.recordProofStart(issue, session, new Date().toISOString(), holds),
 }) {
   /** Fails open to today's behaviour: a setting reader that throws counts as the hub builds. */
   const outside = () => {
@@ -230,16 +259,17 @@ export function makeTurnEnd({
       runningAgents: runningAgents(),
       buildOutside: outside(),
     };
-    const res = turnEndNudge({ tasks, ...seen, ended, ownerTyped, nudged });
+    // The proof run's holder works when it is another session that is busy (#241).
+    const holderWorks = (/** @type {string} */ k) => k !== key && works(k);
+    const res = turnEndNudge({ tasks, ...seen, ended, ownerTyped, nudged, works: holderWorks });
     textWait.line = "";
     if (res) {
       // The flow nudge first: the text wait is not looked at on the same turn end.
-      deliver(
-        now,
-        res.nudge,
-        () => nudged.set(res.issue, res.key),
-        "mid-work: asked the session to continue",
-      );
+      const reserve = res.proof
+        ? () => reserveStart(() => recordProofStart(res.issue, key, holderWorks), send)
+        : undefined;
+      const onSent = () => void nudged.set(res.issue, res.key);
+      deliver(now, res.nudge, onSent, res.proof ? "at a proof: asked the session to start it" : "mid-work: asked the session to continue", reserve); // prettier-ignore
       return;
     }
     if (ended !== "done" || ownerTyped) return;
@@ -257,12 +287,15 @@ export function makeTurnEnd({
     }
   }
   /** After the grace, push `text` as the next input unless any input came first; `onSent` records it.
-   * @param {number} now @param {string} text @param {() => void} onSent @param {string} note */
-  function deliver(now, text, onSent, note) {
+   * `reserve` (a proof start): checked and counted last, on the current board; false sends nothing.
+   * @param {number} now @param {string} text @param {() => void} onSent @param {string} note
+   * @param {() => boolean} [reserve] */
+  function deliver(now, text, onSent, note, reserve) {
     // Accepted limit: the send-back is decided at the turn end; a card opened by another session during the grace does not cancel it.
     later(() => {
       if (inbox.pushes !== now || busy.value || abort.signal.aborted) return; // the owner wins
       if (quiet()) return; // paused during the grace
+      if (reserve && !reserve()) return; // the proof run changed during the grace (#241)
       onSent();
       inbox.push(userTurn(text));
       send?.({ type: "status", text: `turn ended ${note}` });

@@ -92,6 +92,8 @@ test("Done → Proof failed with the Done task on the board: it opens again at P
   assert.equal(flows().length, 1);
   assert.equal(t?.status, "in_progress");
   assert.equal(t?.flow?.at, "proof-failed");
+  // The failed proof's laptop notice (#241), raised in the same write.
+  assert.equal(t?.flow?.proofRun?.notice?.text, "#84: the proof failed, it goes to Fix. No answer needed."); // prettier-ignore
   assert.deepEqual(markOf84(), { issue: 84 });
   assert.match(r.info ?? "", /^#84 leaves Done for Proof failed: its Done task is open again\.\n#84 is at Proof failed/); // prettier-ignore
 });

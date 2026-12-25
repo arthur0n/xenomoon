@@ -62,6 +62,7 @@ names that code repo (`code-repo:`). At a workspace parent of 2+ repos pass `--c
   "findings": ["none"],
   "ownersList": ["<findings this change did not cause, one line each>"],
   "testGuardsBug": "yes — <one line>",
+  "unitTest": ["<file> — covers the change"],
   "head": "<git rev-parse --short HEAD>",
   "verified": "<git rev-parse HEAD>",
   "content": "<issuekit fingerprint>"
@@ -73,6 +74,7 @@ names that code repo (`code-repo:`). At a workspace parent of 2+ repos pass `--c
 - `findings` is a list, each entry `path:line — <concrete hole + consequence>`; a pass takes `none`
   only. `ownersList` is optional (none when left out). `testGuardsBug` is `yes — <line>` or
   `no — <line>`.
+- `unitTest` has one entry per unit test of the Design: `<file> — covers the change`. A renamed test file: `<file> — covers the change — instead of <Design file>: <why>`. A pass without the named test, or with the file missing, is refused. The file must be a regular file inside the judged folder; an absolute path or a path outside it is refused too. Break the changed code and see the test go red: code cannot check coverage, you judge it.
 - A `pass` takes `verified` and `content`. A `changes` takes `verified` and never `content`: the
   tool writes `review-verified:` and `review-content:` on a pass and `review-changes-at:` on
   `changes`. The commit gate reads `review-verified:` as proof this code was reviewed; the tool

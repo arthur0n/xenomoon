@@ -6,6 +6,7 @@
 import { PROJECT_DIR } from "../../core/config.js";
 import { readBuildOutside } from "../../../lib/project-settings.js";
 import { findOpenFlow, isOpenFlow, openObjective, stateOf } from "./flow-task.js";
+import { outsideStop } from "./flow-task.outside.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
@@ -20,11 +21,11 @@ const WAITS = new Set(["waiting-proof", "waiting-issue", "needs-information"]);
 /** The steps an interview with the owner comes at. */
 const INTERVIEWS = new Set(["direction", "design"]);
 
-/** Does an issue in `state` take a place? An issue that only waits (WAITS, or Build when the
- * project is built outside the hub) takes none.
+/** Does an issue in `state` take a place? An issue that only waits (WAITS, or Build and Fix when
+ * the project is built outside the hub: outsideStop, #241) takes none.
  * @param {FlowState | undefined} state @param {boolean} buildOutside @returns {boolean} */
 export const takesPlace = (state, buildOutside) =>
-  !!state && !WAITS.has(state.at) && !(buildOutside && state.at === "build");
+  !!state && !WAITS.has(state.at) && !outsideStop(state.at, buildOutside);
 
 /** The places of a tag: the owner's number, or DEFAULT_PLACES with no tag.
  * @param {ObjectiveTag | undefined} tag @returns {number} */

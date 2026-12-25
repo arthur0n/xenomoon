@@ -7,6 +7,7 @@
 
 import { blockedLine } from "./flow-blocked.js";
 import { canonicalIssue } from "../../../lib/flow-key.js";
+import { proofRunCarry } from "./proof-run.carry.js";
 
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
 /** @typedef {"triage" | "fix" | "prFix"} Counter */
@@ -54,7 +55,8 @@ export const WAITING_IDS = Object.freeze([
 export const WAITING_ISSUE = "waiting-issue";
 export const DONE = "done";
 export const FLOW_IDS = Object.freeze([...STEP_IDS, ...WAITING_IDS, DONE]);
-/** The only states where a question to the owner is allowed (README.md, "The owner stops, and nothing else"). */
+/** The only states where a question to the owner is allowed (README.md, "The owner stops, and nothing else").
+ * Proof failed is none (#241): a failed proof goes on to Fix and the owner gets a notice. */
 export const OWNER_STOPS = Object.freeze([
   "direction",
   "design",
@@ -62,7 +64,6 @@ export const OWNER_STOPS = Object.freeze([
   "waiting-owner",
   "ready-not-committed",
   "ready-not-published",
-  "proof-failed",
 ]);
 
 /** @type {Readonly<Record<string, string>>} */
@@ -149,6 +150,9 @@ export const FLOW_TABLE = Object.freeze({
     W,
     I,
     "design",
+    // Work built outside the hub waits at Fix for its new commit (#241): its landing moves it to
+    // Proof, refused unless flowRules' outsideCheck passes, only in a project built outside the hub.
+    "proof",
   ],
   // A fix not caused by a Codex review is not counted and never refused (#217): Commit, Ready, not
   // published and Proof failed → Fix are plain moves.
@@ -176,10 +180,13 @@ export const FLOW_TABLE = Object.freeze({
 /** From waiting-owner, the plain moves open besides the return to `from` (build.md:13:
  * the work no longer fits the Design, so on the owner's word it goes back to Design; the
  * same from Plan, #123 Tech design 7). From Contract, Proof on the owner's pick (#219): an issue
- * with no code but a production check; the store reads its Proof line first (tasks-store.proof-only.js). */
+ * with no code but a production check; the store reads its Proof line first (tasks-store.proof-only.js).
+ * From Proof, Proof failed (#241): where production belongs to another team the owner confirms it on
+ * the card, and "Go to Proof failed" is his word that it does not work. */
 const RETURN_EXTRA = Object.freeze(
   /** @type {Record<string, readonly string[]>} */ ({
     contract: Object.freeze(["proof"]),
+    proof: Object.freeze(["proof-failed"]),
     plan: Object.freeze(["design"]),
     build: Object.freeze(["design"]),
   }),
@@ -320,6 +327,7 @@ function enter(state, m) {
   if (HOLDS_FROM.has(m.to)) next.from = state.at;
   packageCarry(state, m, next);
   adoptCarry(state, m, next);
+  proofRunCarry(state, m.to, next); // the proof run (#241)
   return next;
 }
 

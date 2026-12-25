@@ -18,6 +18,8 @@ import { ALREADY_DONE, chainFor, runChain } from "../features/tasks/publish-chai
 import { writeBlocked } from "../features/tasks/tasks-store.blocked.js";
 import { writeReview } from "../features/tasks/tasks-store.review.js";
 import { applyTaskOp, readTasks } from "../features/tasks/tasks-store.js";
+import { recordProofStart } from "../features/tasks/tasks-store.proof-run.js";
+import { proofStartText } from "../features/tasks/proof-run.js";
 import { makeParts } from "./publish-parts.js";
 import { makeProgress, staged } from "./publish-progress.js";
 import { locateIssueTrees, treesOf } from "../cli/issue-tree.js";
@@ -122,6 +124,17 @@ function exitNote(ways, howFar) {
   return publishStop(howFar, ways) === landingPoint(ways) ? ` ${NEXT_DEPLOY_TEXT}` : "";
 }
 
+/** The Publish exit into Waiting for the proof is the proof's first start (#241): the run is
+ * written with this session's key, and the board after that write is the move's list.
+ * @param {OpResult} res @param {{ issue: string, to: string }} op @param {string | undefined} key
+ * @param {string} now @param {typeof recordProofStart} [record] @returns {OpResult} */
+export function withProofStart(res, op, key, now, record = recordProofStart) {
+  if (res.error || op.to !== "waiting-proof") return res;
+  if (findOpenFlow(res.list, op.issue)?.flow?.at !== "waiting-proof") return res;
+  const w = record(op.issue, key, now);
+  return "error" in w ? res : { ...res, list: w.list };
+}
+
 /** The real dependencies, with `deps` over them. @param {Send} send @param {PublishDeps} deps
  * @param {string} [key] the session's key (#156): the origin of the flow moves */
 function withDefaults(send, deps, key) {
@@ -138,7 +151,7 @@ function withDefaults(send, deps, key) {
     flow:
       deps.flow ??
       ((/** @type {{ op: "flow", issue: string, to: string }} */ op) =>
-        applyTaskOp({ ...op, _by: "publish" }, now(), { session: key }, deps.publishDeps)),
+        withProofStart(applyTaskOp({ ...op, _by: "publish" }, now(), { session: key }, deps.publishDeps), op, key, now())), // prettier-ignore
     writeBlocked: deps.writeBlocked ?? writeBlocked,
     writeReview: deps.writeReview ?? writeReview,
     readFacts:
@@ -309,7 +322,15 @@ export function settle(d, issue, head, res, exit, prior, note = "", repo) {
     return `BLOCKED at ${part}: ${r.error}.${lost} ${STOP_HERE}\n${steps}`;
   }
   const where = DISPLAY_NAMES[exit] ?? exit;
-  return `PUBLISHED: #${issue} is now at ${where}.${note}\n${steps}`;
+  return `PUBLISHED: #${issue} is now at ${where}.${note}\n${steps}${proofStartLine(r.list, issue, exit)}`; // prettier-ignore
+}
+
+/** The answer's last lines (#241): the words that start the proof, only when the issue really
+ * reached Waiting for the proof on the board after the move; "" otherwise.
+ * @param {Task[] | undefined} list @param {string} issue @param {string} exit @returns {string} */
+function proofStartLine(list, issue, exit) {
+  const landed = findOpenFlow(list ?? [], issue)?.flow;
+  return exit === "waiting-proof" && landed?.at === exit ? `\n${proofStartText(landed)}` : "";
 }
 
 /** The part, run only when the project is neither paused nor under the sync hold at its start;

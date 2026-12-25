@@ -32,6 +32,8 @@ The Design owns: the facts read, the files of the change, the path to production
 - `[code]` The design tool refuses a malformed `package:` word. The refusal names the word and the right form.
 - `[code]` A package named in free text is not matched: at Build its install asks the owner.
 - `[judgment]` Deploy: the settings, the CI, the way to production and how it is undone.
+- `[code]` Test and proof starts with `unit test: new|changed|existing <file>` (several, at most 4: `unit test: new <file>, changed <file>`; a fifth is refused), or `unit test: none, <reason>` (a text-only change, or a project with no tests). The design tool refuses the line without it. A test that already exists is enough when it covers the change: the Design says `existing`. Saved Designs are not checked again.
+- `[judgment]` A bug the tests missed needs a new or changed test; the analyst and the reviewer judge this, code cannot.
 - `[judgment]` Test and proof: the test that fails without the change, then `For this change, prove it works with` and a real run of the changed behaviour, filled per change. The design tool refuses the line without those words or with only dots, quotes or a `<placeholder>` after them.
 - `[judgment]` Not delivered: what the contract asked that this design does not do. "none", or the line of the contract.
 

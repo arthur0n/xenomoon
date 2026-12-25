@@ -38,6 +38,15 @@ test("no alert for an answered question, a done one, a done to-do, an agent task
   assert.deepEqual(alertsOf(tasks), []);
 });
 
+test("a flow task with a proof-run notice gives one notice alert naming its issue (#241)", () => {
+  const notice = { at: "2026-12-24T10:00:00.000Z", text: "#7: the proof did not end after 3 starts; nothing starts it again. No answer needed." }; // prettier-ignore
+  const tasks = [
+    { id: "f7", title: "#7 · Proof", owner: "agent", status: "in_progress", kind: "flow", flow: { issue: "7", at: "proof", triage: 0, fix: 0, proofRun: { tries: 3, notice } } }, // prettier-ignore
+    { id: "f8", title: "#8 · Proof", owner: "agent", status: "in_progress", kind: "flow", flow: { issue: "8", at: "proof", triage: 0, fix: 0, proofRun: { tries: 1 } } }, // prettier-ignore
+  ];
+  assert.deepEqual(alertsOf(tasks), [{ key: `notice:f7:${notice.at}`, kind: "notice", text: notice.text, issue: 7 }]); // prettier-ignore
+});
+
 test("no board: alerts is an empty list", () => {
   assert.deepEqual(statusPayload([], NOW, ENV).alerts, []);
 });

@@ -37,6 +37,8 @@ import {
   waitsForCommit,
 } from "./flow-task.outside.js";
 import { FLOW_TITLE, findOpenFlow, flowIssueOf, isOpenFlow } from "../../../lib/flow-key.js";
+import { withFailNotice } from "./proof-run.carry.js";
+import { PROOF_STATES, PROOF_TRIES, triesOf } from "./proof-run.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
@@ -435,10 +437,15 @@ export const landingOf = (current, to, rules) =>
 /** The moves that leave the work for a waiting state instead of going forward. */
 const WAY_OUT = new Set(["waiting-owner", "needs-information", WAITING_ISSUE]);
 
-/** Where the orchestrator may stop: an owner stop, Waiting for the proof (a proof that
- * cannot run stays there, plugin/docs/flow/proof.md:23), or Waiting issue (#153: the other
- * issue's landing moves it on, nobody is asked). @param {string} at */
-const isStop = (at) => OWNER_STOPS.includes(at) || at === "waiting-proof" || at === WAITING_ISSUE;
+/** Where the orchestrator may stop: an owner stop, or Waiting issue (#153: the other issue's
+ * landing moves it on, nobody is asked). Waiting for the proof and Proof failed are none (#241):
+ * the proof is started and ended by an agent, a failed one goes on to Fix. @param {string} at */
+const isStop = (at) => OWNER_STOPS.includes(at) || at === WAITING_ISSUE;
+
+/** A proof whose run used its PROOF_TRIES starts (#241): nothing starts it again and its notice is
+ * raised, so the orchestrator may stop there. @param {FlowState} state */
+const proofSpent = (state) =>
+  PROOF_STATES.includes(state.at) && triesOf(state.proofRun) >= PROOF_TRIES;
 
 /** The one stop rule (#231): may the orchestrator stop at `step` under `buildOutside`? op next's
  * "May stop" line and the end-of-turn reminder (core/turn-end.js) both read it.
@@ -495,7 +502,7 @@ export function flowNext(state, issue = state.issue, rules = {}) {
   return {
     at: state.at,
     done,
-    mayStop: !done && mayStopAt(state.at, rules.buildOutside),
+    mayStop: !done && (mayStopAt(state.at, rules.buildOutside) || proofSpent(state)),
     doc: step && STEP_IDS.includes(step) ? `plugin/docs/flow/${step}.md` : null,
     forward: moves.filter((m) => !WAY_OUT.has(m.to)),
     wayOut: moves.filter((m) => WAY_OUT.has(m.to)),
@@ -624,7 +631,8 @@ function confirmedMove(open, issue, op, opts) {
 function movedState(open, state, waitsFor, now) {
   const next = withWaitsFor(state, waitsFor);
   const before = stateOf(open);
-  return before ? stampLandAfter(before, next, now) : next;
+  // A failed proof raises its laptop notice in the same write (#241).
+  return before ? withFailNotice(before, stampLandAfter(before, next, now), now) : next;
 }
 
 /** The state of a move into Waiting issue carries the issue it waits for (waitIssueRefusal checked it).

@@ -325,7 +325,7 @@ test("tree gone, the deploy failed: BACK TO FIX; deploy green and cleanup clean:
   assert.equal(fileFlow().at, "fix");
   seed();
   const ok = rig({ locate: () => GONE, ways: LIVE, howFar: "live" });
-  assert.match(await ok.call({ issue: 159 }), /^PUBLISHED: #159 is now at Waiting for the proof\.\n- deploy-check: done\n- cleanup: done$/); // prettier-ignore
+  assert.match(await ok.call({ issue: 159 }), /^PUBLISHED: #159 is now at Waiting for the proof\.\n- deploy-check: done\n- cleanup: done\nStart the proof now: #159 /); // prettier-ignore
   assert.equal(fileFlow().at, "waiting-proof");
 });
 

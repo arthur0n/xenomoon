@@ -3,6 +3,8 @@
 // `stop`; every reader, clock and timer is handed in (project-server.js wires the real ones).
 import { buildOutsideOf, makeLandingCheckAsync, sweepLandings } from "./outside-landing.js";
 import { makeProofDelivery } from "./outside-landing.proof.js";
+import { deployedOf } from "./proof-run.deploy.js";
+import { recordProofStart, writeProofRun } from "./tasks-store.proof-run.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("./outside-landing.js").OutsideLand} OutsideLand */
@@ -24,6 +26,9 @@ export const SWEEP_EVERY_MS = 5 * 60_000;
  *   git?: AsyncGit,
  *   buildOutside?: () => boolean,
  *   now?: () => number,
+ *   deployed?: (issue: string) => Promise<boolean>,
+ *   writeRun?: import("./outside-landing.proof.js").WriteRun,
+ *   recordStart?: import("./outside-landing.proof.js").RecordStart,
  *   timers?: Timers,
  *   log?: (line: string) => void,
  * }} LandingLoopDeps
@@ -53,6 +58,12 @@ export function startOutsideLanding(deps) {
     now: deps.now ?? Date.now,
     paused: deps.paused,
     log: deps.log,
+    // A proof built in the hub (#241): the deploy read, the board read again, the run written.
+    deployed: deps.deployed ?? deployedOf(deps.projectDir),
+    readTasks: deps.readTasks,
+    writeRun: deps.writeRun ?? writeProofRun,
+    recordStart: deps.recordStart ?? recordProofStart,
+    broadcast: deps.broadcast,
   });
   let running = false;
   const round = async () => {
@@ -71,7 +82,7 @@ export function startOutsideLanding(deps) {
         buildOutside: deps.buildOutside ?? buildOutsideOf(deps.projectDir),
         log: deps.log,
       });
-      deliver(list);
+      await deliver(list);
     } catch (e) {
       log(`round failed: ${e instanceof Error ? e.message : String(e)}`);
     } finally {

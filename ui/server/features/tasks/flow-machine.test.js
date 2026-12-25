@@ -105,7 +105,7 @@ test("refusals return no state and list the allowed moves", () => {
     ["screening", "direction", ["triage", "needs-information", WAIT, ISSUE]], // #213
     ["triage", "contract", ["direction", WAIT, ISSUE]],
     ["review", "publish", ["fix", "commit", "ready-not-committed", WAIT, ISSUE, "design"]],
-    ["fix", "publish", ["fix", "commit", "ready-not-committed", WAIT, ISSUE, "design"]],
+    ["fix", "publish", ["fix", "commit", "ready-not-committed", WAIT, ISSUE, "design", "proof"]], // prettier-ignore
     ["ready-not-committed", "publish", ["commit"]],
     ["ready-not-published", "commit", ["publish", "proof", "fix"]],
     ["waiting-proof", "done", ["proof"]],
@@ -368,7 +368,8 @@ test("waiting for the owner from plan: the moves are plan and design; → design
 test("the move to design is not opened from other origins or from Needs information; a Contract wait also allows Proof (#219)", () => {
   const others = [...STEP_IDS.filter((s) => s !== "build" && s !== "plan"), "proof-failed"];
   for (const from of others) {
-    const extra = from === "contract" ? ["proof"] : [];
+    // A Proof wait also allows Proof failed (#241: the other-team production card).
+    const extra = from === "contract" ? ["proof"] : from === "proof" ? ["proof-failed"] : [];
     assert.deepEqual(allowedMoves(at({ at: WAIT, from })), [from, ...extra], from);
     if (from !== "design")
       assert.equal(move(at({ at: WAIT, from }), "design").state, undefined, from);

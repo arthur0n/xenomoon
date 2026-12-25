@@ -27,13 +27,17 @@ export const outsideRecord = (list) => (list.length === 1 ? /** @type {OutsideLa
 /** The held client records of an outside flow (`kind/slug`) that are not at its landed ref.
  * @typedef {(state: FlowState) => string[]} MissingAtRef */
 
-/** The states an outside landing moves to Proof. */
-export const OUTSIDE_SOURCES = Object.freeze(["plan", "build", "ready-not-published"]);
+/** The states an outside landing moves to Proof; Fix (#241): a failed proof of outside work waits
+ * there for its new commit (after the `landAfter` set on entering Fix). */
+export const OUTSIDE_SOURCES = Object.freeze(["plan", "build", "fix", "ready-not-published"]);
 
-/** Whether an outside landing leaves `from` only in a project built outside the hub (Plan, Build);
- * Ready, not published exists only where the agent does not push, in every project.
+/** The steps an outside landing leaves only in a project built outside the hub, by name. */
+const STEP_NAMES = Object.freeze(/** @type {Record<string, string>} */ ({ plan: "Plan", build: "Build", fix: "Fix" })); // prettier-ignore
+
+/** Whether an outside landing leaves `from` only in a project built outside the hub (Plan, Build,
+ * Fix); Ready, not published exists only where the agent does not push, in every project.
  * @param {string} from */
-export const needsBuildOutside = (from) => from === "plan" || from === "build";
+export const needsBuildOutside = (from) => Object.hasOwn(STEP_NAMES, from);
 
 /** @param {string} from @param {string} to */
 export const isOutsideMove = (from, to) => to === "proof" && OUTSIDE_SOURCES.includes(from);
@@ -83,7 +87,7 @@ export function outsideGate(current, to, issue, opts) {
   if (!isOutsideMove(current.at, to)) return undefined;
   if (needsBuildOutside(current.at) && !opts.buildOutside)
     return {
-      missing: `${current.at === "plan" ? "Plan" : "Build"} → Proof is only for a project built outside the hub ("build": "outside" in .xenomoon/settings.json).`,
+      missing: `${STEP_NAMES[current.at] ?? current.at} → Proof is only for a project built outside the hub ("build": "outside" in .xenomoon/settings.json).`,
     };
   if (!opts.outsideCheck) return { missing: null };
   const c = opts.outsideCheck(issue, current);
@@ -92,9 +96,10 @@ export function outsideGate(current, to, issue, opts) {
     : { missing: c.missing };
 }
 
-/** May the orchestrator stop at `at` under `buildOutside`: an outside Build waits quietly.
+/** May the orchestrator stop at `at` under `buildOutside`: an outside Build waits quietly, and so
+ * does an outside Fix, for the new commit after a failed proof (#241, F4).
  * @param {string} at @param {boolean | undefined} buildOutside */
-export const outsideStop = (at, buildOutside) => !!buildOutside && at === "build";
+export const outsideStop = (at, buildOutside) => !!buildOutside && (at === "build" || at === "fix");
 
 /** Whether flowNext lists the move: the moves into Proof by an outside landing only in a project
  * built outside the hub. @param {string} from @param {string} to @param {boolean | undefined} buildOutside */

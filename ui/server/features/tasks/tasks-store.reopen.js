@@ -14,6 +14,7 @@ import { flowHoldRefusal, pauseHoldRefusal } from "./flow-task.holds.js";
 import { issuesReader } from "./publish-check.js";
 import { issueState, newestProof, reopenIfClosed } from "../../cli/issue-reopen.js";
 import { canonicalIssue } from "../../../lib/flow-key.js";
+import { withFailNotice } from "./proof-run.carry.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
@@ -84,7 +85,8 @@ export function doneExit(list, op, now, rules, projectDir, deps) {
   const current = stateOf(done);
   const moved = current ? move(current, FAILED).state : undefined;
   /** @type {FlowState} */
-  const flow = moved ?? { issue: key, at: FAILED, triage: 0, fix: 0, prFix: 0, v: FLOW_VERSION };
+  const base = moved ?? { issue: key, at: FAILED, triage: 0, fix: 0, prFix: 0, v: FLOW_VERSION };
+  const flow = withFailNotice(current, base, now); // the failed proof's laptop notice (#241)
   const fields = { flow, title: flowTitle(flow), status: /** @type {Task["status"]} */ ("in_progress") }; // prettier-ignore
   const next = done
     ? list.map((t) => (t === done ? { ...t, ...fields } : t))

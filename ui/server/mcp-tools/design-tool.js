@@ -9,6 +9,7 @@ import { readTasks, writeFlowRecord } from "../features/tasks/tasks-store.js";
 import { findOpenFlow } from "../features/tasks/flow-task.js";
 import { canonicalIssue, fromLegacyTitle } from "../features/tasks/flow-machine.js";
 import { PROOF_TEMPLATE } from "../../lib/issue-texts.js";
+import { UNIT_TEST_FORM, UNIT_TEST_NONE } from "../../lib/design-tests.js";
 import {
   DESIGN_LINES,
   ackNoneKept,
@@ -505,9 +506,10 @@ const LINES = z
       .string()
       .optional()
       .describe(
-        `Test and proof: the tests, then the line "${PROOF_TEMPLATE}" filled with a real run of ` +
+        `Test and proof: the unit test as "${UNIT_TEST_FORM}" (several files: "unit test: new <file>, changed <file>") ` +
+          `or "${UNIT_TEST_NONE}", then the line "${PROOF_TEMPLATE}" filled with a real run of ` +
           "the changed behaviour (a command, a page, a script), not only unit tests; the line is " +
-          "refused without those words or with only dots, quotes or a <placeholder> after them",
+          "refused without the unit test or those words, or with only dots, quotes or a <placeholder> after them",
       ),
     notDelivered: z
       .string()

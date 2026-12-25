@@ -57,8 +57,10 @@ authoritative, never guess them.
   a failed proof is the state Proof failed on the same issue, never a new issue. It runs the
   Design's proof line (the contract's `Proof:` line when there is no Design). When it cannot run
   it (no booted Simulator or emulator, no running app), with a Design the proof closes offline as
-  `works` and `notRun` names what was not run; with no Design the issue waits. A later live
-  failure is recorded `failed`, the issue is reopened, then Proof failed.
+  `works` only if every check that ran passed, and `notRun` names what was not run (no check ran:
+  not closed); with no Design the issue waits and is started again, up to 3 starts. A failed proof
+  goes to Proof failed and on to Fix at once. A later live failure is recorded `failed`, the issue
+  is reopened, then Proof failed.
   **Never merge or edit the tree while a UAT run is live on it** (hot-reload flakes the
   flows). Dispatch it per platform (default iOS; `android` for the emulator lane).
 

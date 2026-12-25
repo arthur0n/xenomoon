@@ -14,13 +14,16 @@ const openQuestionOn = (t, n) =>
 /** The issue of an open flow task that is mid-work: its state known, not a step where op next
  * says May stop: yes (`mayStopAt`, the one stop rule, #231), and not blocked (reported once, flow-blocked.js, #159),
  * unless the record is a self-retry push refusal still under its try limit (the agent's work, #177); undefined otherwise.
- * @param {Task} t @param {boolean | undefined} buildOutside */
-function midWorkIssue(t, buildOutside) {
-  const { isOpenFlow, flowIssueOf, mayStopAt, selfRetryPending } = features().tasks;
+ * The proof run is read first (#241): a proof state is no work after 3 starts or while the run's
+ * session still works (`works`); else it is work (Waiting for the proof is no stop, #241).
+ * @param {Task} t @param {boolean | undefined} buildOutside @param {(key: string) => boolean} [works] */
+function midWorkIssue(t, buildOutside, works) {
+  const { isOpenFlow, flowIssueOf, mayStopAt, selfRetryPending, proofStartable } = features().tasks;
   const n = isOpenFlow(t) ? flowIssueOf(t) : undefined;
   const at = t.flow?.at;
   const b = t.flow?.blocked;
-  if (!at || mayStopAt(at, buildOutside)) return undefined;
+  const proof = proofStartable(t, works);
+  if (!at || proof === false || mayStopAt(at, buildOutside)) return undefined;
   if (b && !selfRetryPending(b)) return undefined;
   return n;
 }
@@ -29,9 +32,10 @@ function midWorkIssue(t, buildOutside) {
  * question on the board that may be about it; undefined otherwise. `buildOutside`: the project is
  * built outside the hub, so an issue at Build is not mid-work here (#191).
  * @param {Task} t @param {Task[]} tasks the whole board @param {boolean | undefined} buildOutside
+ * @param {(key: string) => boolean} [works] does the session with this key still work (the proof run's holder)
  * @returns {string | undefined} */
-export function issueWithWork(t, tasks, buildOutside) {
-  const n = midWorkIssue(t, buildOutside);
+export function issueWithWork(t, tasks, buildOutside, works) {
+  const n = midWorkIssue(t, buildOutside, works);
   if (n === undefined) return undefined;
   return tasks.some((q) => openQuestionOn(q, n)) ? undefined : n;
 }

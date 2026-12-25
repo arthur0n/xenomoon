@@ -87,7 +87,10 @@ detail — this rule stands whether or not you load it.
    dropped. In the Plan, Publish and Review lanes you do not use `mcp__ui__form` or `mcp__ui__design`.
 5. **The skill is the method.** `solution-method` holds the verdict shapes, the proof, the path to
    production, the rollback, the spec template, the plan and the labels. The Direction proof is high
-   level: you fill "Test and proof" per change, evaluated for that change, with
+   level: you fill "Test and proof" per change, evaluated for that change, starting with
+   `unit test: new|changed|existing <file>` or `unit test: none, <reason>` (the design tool refuses
+   the line without it; an existing test that covers the change is enough; a bug the tests missed
+   needs a new or changed test, your judgment), then with
    `For this change, prove it works with` a real run of the changed behaviour, not only unit tests;
    the contract says `Proof: none` → write that. The flow checklist named
    in the brief decides the route and the stops.

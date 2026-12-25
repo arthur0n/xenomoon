@@ -24,6 +24,7 @@
 /** The eight text lines of the template, in order: their one home is ui/lib/issue-texts.js. */
 import { DESIGN_LINES, checkDesignText, togetherOf } from "../../../lib/issue-texts.js";
 import { parseDesignPackages } from "../../../lib/design-packages.js";
+import { unitTestLineError } from "../../../lib/design-tests.js";
 import { findingKind } from "../../integrations/codex/design-findings.js";
 import { checkKeep } from "./design-record.keep.js";
 export { DESIGN_LINES };
@@ -70,6 +71,9 @@ function checkLines(raw) {
       };
     const unfilled = template ? templateError(label, template, v) : null;
     if (unfilled) return { error: unfilled };
+    // The "Test and proof" line also names its unit test, or why none (#241, ui/lib/design-tests.js).
+    const untested = id === "test" ? unitTestLineError(label, v) : null;
+    if (untested) return { error: untested };
     lines[id] = v;
   }
   return { lines: /** @type {DesignLines} */ (/** @type {unknown} */ (lines)) };
@@ -81,7 +85,7 @@ function checkLines(raw) {
  * `checkDesignText` refusal is returned as is). Content is not judged ("no change",
  * "none" are fine), except a malformed `package:` word on External (ui/lib/design-packages.js),
  * refused with the word and the right form, and a "Test and proof" line without its proof
- * template filled (#237, `templateError`); a saved Design is never re-checked. Only this check runs the limits: a saved record is never re-measured. The
+ * template filled (#237, `templateError`) or without its unit test named (#241, ui/lib/design-tests.js); a saved Design is never re-checked. Only this check runs the limits: a saved record is never re-measured. The
  * optional decisions to keep are checked by design-record.keep.js; `keep` is absent when none.
  * @param {DesignInput} input @returns {{ design?: Design, error?: string }}
  */

@@ -13,7 +13,7 @@ const LINES = {
   db: "no change",
   external: "no change",
   deploy: "no change",
-  test: "unit tests. For this change, prove it works with npm test",
+  test: "unit test: existing a.test.js. For this change, prove it works with npm test",
   notDelivered: "none",
 };
 

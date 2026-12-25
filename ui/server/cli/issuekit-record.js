@@ -28,6 +28,7 @@ import { answeredPreset } from "../../lib/question-preset.js";
 import { ownerBoardDir, findWorkspace, workspaceChild } from "../../lib/workspace.js";
 import { resolveProjectDir } from "../../lib/project-settings.js";
 import { afterReopen, failedProofNext, reopenForProof } from "./issuekit-record.proof.js";
+import { boardIsOf, unitTestRefusal } from "./issuekit-record.tests.js";
 
 /** @typedef {import("./issuekit-lib.js").RunResult} RunResult */
 /** @typedef {(args: string[], opts?: { input?: string, allowFail?: boolean, timeout?: number }) => RunResult} GhFn */
@@ -84,9 +85,10 @@ function inputError({ repo, issue, kind, body }) {
 }
 
 /**
- * The oldest comment of the issue whose mark is `kind`, `{ id: null }` when none, or a gh error.
+ * The oldest comment of the issue whose mark is `kind` (its id and body), `{ id: null }` when none,
+ * or a gh error.
  * @param {string} repo @param {string} issue @param {string} kind @param {GhFn} gh
- * @returns {{ id: string | null } | { error: string }}
+ * @returns {{ id: string | null, body?: string | null } | { error: string }}
  */
 function findRecord(repo, issue, kind, gh) {
   const r = gh(["api", `repos/${repo}/issues/${issue}/comments`, "--paginate", "--slurp"], {
@@ -96,12 +98,12 @@ function findRecord(repo, issue, kind, gh) {
   const pages = parse(r.out || "[]");
   if (!Array.isArray(pages))
     return { error: `gh returned no comment list for ${repo}#${issue}: run it again.` };
-  const ids = /** @type {unknown[]} */ (pages.flat())
-    .filter((c) => kindOf(/** @type {{ body?: unknown }} */ (c)?.body) === kind)
-    .map(idOf)
-    .filter((id) => id !== null)
-    .sort((a, b) => (BigInt(a) < BigInt(b) ? -1 : 1));
-  return { id: ids[0] ?? null };
+  const found = /** @type {Array<{ body?: unknown }>} */ (pages.flat())
+    .filter((c) => kindOf(c?.body) === kind)
+    .map((c) => ({ id: idOf(c), body: typeof c.body === "string" ? c.body : null }))
+    .filter((c) => c.id !== null)
+    .sort((a, b) => (BigInt(a.id ?? 0) < BigInt(b.id ?? 0) ? -1 : 1));
+  return { id: found[0]?.id ?? null, body: found[0]?.body ?? null };
 }
 
 /**
@@ -346,6 +348,33 @@ export function resolvedRepo(flags, cwd) {
  */
 export function recordCodeRepo(kind, flags, cwd) {
   if (!STAMPED.includes(kind)) return null;
+  const { dir, ws } = judgedFolder(kind, flags, cwd);
+  try {
+    return verbRepos({}, dir, "record").code; // the folder's repo: `--repo` moves the issue only
+  } catch (e) {
+    // One code repo that cannot be named (no config repo, no remote): no stamp, as before #198;
+    // an unmarked record counts there. With 2+ repos the stamp is needed, so the refusal stands.
+    if (ws && ws.repos.length > 1) throw e;
+    return null;
+  }
+}
+
+/** Where the unit tests of a qa or review record are looked for (#241): the git root of the folder
+ * it judged (`judgedFolder`), with its child's name and the other children's in a workspace of 2+
+ * repos. @param {string} kind @param {Flags} flags @param {string} cwd
+ * @returns {import("./issuekit-record.tests.js").TestScope} */
+function testScope(kind, flags, cwd) {
+  const { dir, ws } = judgedFolder(kind, flags, cwd);
+  const many = ws && ws.repos.length > 1 ? ws : null;
+  const own = many ? (workspaceChild(many, dir)?.name ?? null) : null;
+  const others = many ? many.repos.map((r) => r.name).filter((n) => n !== own) : [];
+  return { root: projectDirOf(dir), own, others };
+}
+
+/** The folder a qa or review record judged and its workspace (`recordCodeRepo`): `cwd`, or the
+ * child `--child` names; refusals throw. @param {string} kind @param {Flags} flags @param {string} cwd
+ * @returns {{ dir: string, ws: ReturnType<typeof findWorkspace> }} */
+function judgedFolder(kind, flags, cwd) {
   const refuse = (/** @type {string} */ m) =>
     new Error(`record ${kind}: ${m}. Nothing was written.`);
   if (flags.child === true) throw refuse("--child needs a name: pass --child <name>");
@@ -367,14 +396,7 @@ export function recordCodeRepo(kind, flags, cwd) {
       `${cwd} is the parent of a workspace of ${ws.repos.length} repos, so the code repo this ${kind} judged is not known: pass --child <name>, one of ${names} (or run it in the repo the work is in)`,
     );
   }
-  try {
-    return verbRepos({}, dir, "record").code; // the folder's repo: `--repo` moves the issue only
-  } catch (e) {
-    // One code repo that cannot be named (no config repo, no remote): no stamp, as before #198;
-    // an unmarked record counts there. With 2+ repos the stamp is needed, so the refusal stands.
-    if (ws && ws.repos.length > 1) throw e;
-    return null;
-  }
+  return { dir, ws };
 }
 
 /** The project folder: the git toplevel of `cwd`, else `cwd`. @param {string} cwd */
@@ -647,6 +669,15 @@ export function cmdRecord(pos, flags, deps = {}) {
   const codeRepo = recordCodeRepo(kind, flags, cwd);
   const projectDir = stateDirOf(cwd);
   if (kind === "contract") checkHowFar(req.fields, repo, issue, projectDir);
+  const untested = unitTestRefusal({
+    kind,
+    fields: req.fields,
+    issue,
+    board: () => (boardIsOf(flags, cwd, repo) ? boardTasks(boardFile(projectDir)) : []),
+    readDesign: () => findRecord(repo, issue, "design", gh),
+    scope: () => testScope(kind, flags, cwd),
+  });
+  if (untested) throw new Error(`record ${kind} #${issue}: ${untested} Nothing was written.`);
   // A failed proof stays on the same issue (#232): a closed one is reopened before anything is written.
   const failed = reopenForProof(kind, req.fields, repo, issue, gh);
   const r = saveCheckWrite({

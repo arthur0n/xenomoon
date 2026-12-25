@@ -6,6 +6,7 @@
  */
 
 import { clean, field, given, kind, markOf } from "./issue-texts.js";
+import { MAX_UNIT_TESTS } from "./design-tests.js";
 
 /** @typedef {import("./issue-kinds.js").KindSpec} KindSpec */
 /** @typedef {import("./issue-kinds.js").Fields} Fields */
@@ -28,6 +29,22 @@ const GATE_MARKS = [
   "code-repo:",
 ];
 const NO_PROOF = "no proof, the owner's decision";
+
+/** The words a QA pass gives each unit test of the Design, and a Review pass (#241); the one home
+ * of the entry form `<file> — <word>`, or `<file> — <word> — instead of <Design file>: <why>` when
+ * the test now lives in another file (no new Design). Checked against the Design by
+ * ui/server/cli/issuekit-record.tests.js. */
+export const UNIT_TEST_WORDS = Object.freeze({ qa: "ran green", review: "covers the change" });
+/** The optional `unitTest` field of a qa or review record: one entry per unit test, as many as a
+ * Design may name (MAX_UNIT_TESTS). @param {string} word */
+const unitTestField = (word) =>
+  field("unitTest", "UNIT TEST", false, MAX_UNIT_TESTS, 800, {
+    list: true,
+    form: {
+      re: new RegExp(`^\\S+ — ${word}( — instead of \\S+: \\S.*)?$`),
+      text: `\`<file> — ${word}\`, or \`<file> — ${word} — instead of <Design file>: <why>\``,
+    },
+  });
 
 /** One part of owner/name: the conservative set of the characters GitHub allows in an owner
  * or a repository name (no path separator can come from it). */
@@ -223,6 +240,7 @@ function qaRender(k, spec, f, issue) {
     `**GATES:** validate ${g("validate")} · build ${g("build")} · test ${g("test")} · smoke ${g("smoke")}`,
     ...labelled("REGRESSION TEST", f.regressionTest),
     ...labelled("TREE", f.tree),
+    ...(given(f.unitTest) ? labelled("UNIT TEST", f.unitTest) : []),
     ...(given(f.blockers) ? labelled("BLOCKERS", f.blockers) : []),
     ...evidenceLine(f),
     ...footer("qa", "blocked-at", "QA gate · tester", f, f.verdict === "PASS"),
@@ -243,6 +261,7 @@ function reviewRender(k, spec, f, issue) {
     ...(pass ? labelled("FINDINGS", "none") : labelled("FINDINGS", findings)),
     ...labelled("OWNER'S LIST", given(f.ownersList) ? f.ownersList : "none"),
     ...labelled("TEST GUARDS BUG", f.testGuardsBug),
+    ...(given(f.unitTest) ? labelled("UNIT TEST", f.unitTest) : []),
     ...evidenceLine(f),
     ...footer("review", "changes-at", "adversarial review · senior-analyst", f, pass),
   ].join("\n");
@@ -267,7 +286,7 @@ function forgeError(what, text) {
 export const GATE_KINDS = Object.freeze({
   qa: kind({
     mode: "append",
-    whole: { lines: 16, chars: 4000 },
+    whole: { lines: 21, chars: 4000 },
     heading: (f) => `## 🧪 QA — ${clean(f.verdict)}`,
     rule: qaRule,
     render: qaRender,
@@ -280,6 +299,7 @@ export const GATE_KINDS = Object.freeze({
       field("smoke", "smoke", true, 1, 4, { values: GATE }),
       field("regressionTest", "REGRESSION TEST", true, 1, 400),
       field("tree", "TREE", true, 1, 200),
+      unitTestField(UNIT_TEST_WORDS.qa),
       field("blockers", "BLOCKERS", false, 6, 1500, { list: true }),
       field("head", "head", true, 1, 40, { form: SHORT }),
       field("verified", "qa-verified", false, 1, 40, { form: SHA }),
@@ -289,7 +309,7 @@ export const GATE_KINDS = Object.freeze({
   }),
   review: kind({
     mode: "append",
-    whole: { lines: 24, chars: 4000 },
+    whole: { lines: 29, chars: 4000 },
     heading: (f) => `## 🔎 REVIEW — ${clean(f.verdict)}`,
     rule: reviewRule,
     render: reviewRender,
@@ -302,6 +322,7 @@ export const GATE_KINDS = Object.freeze({
       field("testGuardsBug", "TEST GUARDS BUG", true, 1, 300, {
         form: { re: /^(yes|no) — \S/, text: "`yes — <one line>` or `no — <one line>`" },
       }),
+      unitTestField(UNIT_TEST_WORDS.review),
       field("head", "head", true, 1, 40, { form: SHORT }),
       field("verified", "review-verified", false, 1, 40, { form: SHA }),
       field("content", "review-content", false, 1, 40, { form: FINGERPRINT }),

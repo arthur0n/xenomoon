@@ -20,7 +20,7 @@ const READY_LINES = {
   ...Object.fromEntries(
     ["ui", "api", "server", "db", "external", "deploy"].map((k) => [k, "no change"]),
   ),
-  test: "For this change, prove it works with npm test",
+  test: "unit test: existing a.test.js. For this change, prove it works with npm test",
   notDelivered: "none",
 };
 

@@ -85,6 +85,7 @@ is in: the comment names that code repo (`code-repo:`). At a workspace parent of
   "test": "ok",
   "smoke": "n-a",
   "regressionTest": "<path::name> — <guards the bug: yes/no + one line how> | not-automatable per spec",
+  "unitTest": ["<file> — ran green"],
   "tree": "<holds the change / clean / unrelated changes>",
   "head": "<git rev-parse --short HEAD>",
   "verified": "<git rev-parse HEAD>",
@@ -93,6 +94,7 @@ is in: the comment names that code repo (`code-repo:`). At a workspace parent of
 ```
 
 - `verdict` PASS | BLOCKED; each gate `ok` | `fail` | `n-a`. A `fail` gate cannot carry PASS.
+- `unitTest` has one entry per unit test of the Design's "Test and proof" line: `<file> — ran green`. A test file renamed since the Design: `<file> — ran green — instead of <Design file>: <why>`. A PASS without the named test, or with the file missing, is refused. The file must be a regular file inside the judged folder; an absolute path or a path outside it is refused too. A Design with `unit test: none, <reason>` needs none. Break the changed code and see the test go red: code cannot check coverage, you judge it.
 - PASS takes `verified` and `content` and no `blockers`. BLOCKED takes `blockers` (a list: each
   failing check or the missing/weak test, one line each) and `verified`, never `content`: the tool writes `qa-blocked-at: <sha>` for it, and `qa-verified:` /
   `qa-content:` only on a PASS.

@@ -67,6 +67,8 @@ function record(kind, cwd, extra = {}) {
   const gh = (args, opts) => {
     const body = parseObject(opts?.input ?? "")?.body;
     if (args.includes("POST")) posted.push(typeof body === "string" ? body : "");
+    // the comment list (#241 reads the Design there when the board has none): no Design
+    if (args.includes("--paginate")) return { status: 0, out: "[]", err: "" };
     return { status: 0, out: JSON.stringify({ id: 901 }), err: "" };
   };
   try {

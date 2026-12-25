@@ -119,6 +119,12 @@ const turnEndHook = (ls, inbox, running) =>
     paused: () => features().tasks.isPaused(PROJECT_DIR), // quiet under the pause (#159)
     send: ls.send,
     textWait: ls.textWait,
+    // The proof run (#241): this session's key, and whether the run's session still works.
+    key: ls.key,
+    works: (k) => {
+      const s = findByKey(k);
+      return !!s && !s.done && s.busy.value;
+    },
   });
 
 /** The session's own MCP tools (ui-server.js), moved out of runSession (its line cap): its inbox

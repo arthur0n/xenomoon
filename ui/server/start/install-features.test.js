@@ -32,7 +32,8 @@ test("every member of every feature is a function", () => {
 });
 
 test("tasks.mayStopAt is handed over and no stop list is (#231)", () => {
-  assert.equal(handed.tasks.mayStopAt("waiting-proof", false), true);
+  assert.equal(handed.tasks.mayStopAt("waiting-issue", false), true);
+  assert.equal(handed.tasks.mayStopAt("waiting-proof", false), false); // #241: no stop
   assert.equal(handed.tasks.mayStopAt("build", false), false);
   assert.ok(!("OWNER_STOPS" in handed.tasks) && !("WAITING_ISSUE" in handed.tasks));
 });

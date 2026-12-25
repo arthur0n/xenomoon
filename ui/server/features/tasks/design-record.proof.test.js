@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkDesign } from "./design-record.js";
 import { PROOF_TEMPLATE } from "../../../lib/issue-texts.js";
+import { UNIT_TEST_FORM } from "../../../lib/design-tests.js";
 
 const LINES = {
   ui: "no change",
@@ -43,8 +44,8 @@ test('checkDesign refuses the bare proof template: only dots, quotes, colons or 
 
 test("checkDesign accepts the proof template filled with a real run, in any case, anywhere in the line", () => {
   for (const filled of [
-    "For this change, prove it works with npm run hub and a click on Approve",
-    "Tests: unit.\nfor this change, prove it works with: the board page shows the card",
+    "unit test: existing a.test.js. For this change, prove it works with npm run hub and a click on Approve",
+    "Tests: unit test: none, text only.\nfor this change, prove it works with: the board page shows the card",
   ]) {
     const r = withProof(filled);
     assert.equal(r.error, undefined, filled);
@@ -52,10 +53,24 @@ test("checkDesign accepts the proof template filled with a real run, in any case
   }
 });
 
+test("checkDesign refuses a Test and proof line with no unit test and no reason, and shows the form (#241)", () => {
+  const proof = "For this change, prove it works with npm run hub";
+  for (const line of [proof, `unit test: none. ${proof}`, `unit test: new <file>. ${proof}`]) {
+    const r = withProof(line);
+    assert.equal(r.design, undefined, line);
+    assert.match(r.error ?? "", /^the line "Test and proof" (does not name its unit test|names its unit test in a wrong form)/, line); // prettier-ignore
+    assert.ok((r.error ?? "").includes(`"${UNIT_TEST_FORM}"`), r.error);
+  }
+  for (const kind of ["new", "changed", "existing"])
+    assert.equal(withProof(`unit test: ${kind} ui/a.test.js. ${proof}`).error, undefined, kind);
+  assert.equal(withProof(`unit test: new a.test.js, changed b.test.js. ${proof}`).error, undefined);
+  assert.equal(withProof(`unit test: none, text only. ${proof}`).error, undefined);
+});
+
 test("checkDesign matches the proof words with any whitespace between them: a wrapped or double-spaced line", () => {
   for (const filled of [
-    "For this change, prove it\nworks with npm test",
-    "For  this change, prove it works with npm test",
+    "unit test: new a.test.js. For this change, prove it\nworks with npm test",
+    "unit test: new a.test.js. For  this change, prove it works with npm test",
   ]) {
     const r = withProof(filled);
     assert.equal(r.error, undefined, filled);

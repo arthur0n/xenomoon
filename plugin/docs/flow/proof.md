@@ -6,7 +6,7 @@ Agent: `uat-runner`. Job: confirm it works in production, as the Design's proof 
 
 - `[judgment]` Name the lane skill in the brief to the `uat-runner`.
 - `[judgment]` Run the line of the Design that starts `For this change, prove it works with`. An issue that came from Contract straight to Proof has no Design: run what the `Proof:` line of the contract says, with the detail the confirmed contract names. A look at a named page through the browser is one way, the project's own test script is another. It is evidence, not an agent's word.
-- `[judgment]` The agent cannot run the Design's line (no browser, no running app, no script)? It closes on the offline proof: the checks it can run, result `works`, and the field `notRun` names what was not run. Not for coghatch: the owner confirms production there, with no offline close.
+- `[judgment]` The agent cannot run the Design's line (no browser, no running app, no script, or production holds no test records)? It changes nothing in production and closes on the offline proof: the tests on the merged code, result `works` only if every check that ran passed, and the field `notRun` names what was not run. No check could run: not closed. Not for coghatch: the owner confirms production there, with no offline close.
 - `[judgment]` Read the project's `CLAUDE.md` acceptance command first. It overrides the defaults here.
 - `[check]` Proof by script: run the project's own script only, with its limits already in the config (headless, one worker, no retries, timeouts). No limits → do not run.
 - `[judgment]` Never assume an address or a port: take it from the detail the Design named (with no Design, the confirmed contract) or from the project's `CLAUDE.md`. None names it → the setup is not ready: name the missing thing. Never start the app yourself. Never type a password or automate a sign-in.
@@ -16,9 +16,24 @@ Agent: `uat-runner`. Job: confirm it works in production, as the Design's proof 
 - `[judgment]` A hang: let the timeout end it. Never retry in a loop.
 - `[check]` Check that what runs in production is this change, not an earlier run.
 
+## Starting the proof
+
+- `[code]` Publish's last answer says "Start the proof now" only when the issue reached Waiting for the proof. The session then moves it to Proof and runs the proof on the merged work, with no question to the owner.
+- `[code]` If it does not, the end-of-turn reminder starts it, or the hub after 5 quiet minutes once the deploy is finished. No session open: the hub opens one. Paused: it waits.
+- `[code]` After 3 starts nothing starts the proof again, and one notice says so.
+- `[code]` Waiting for the proof and Proof failed are not owner stops: no question to the owner there (a question at Proof failed is refused).
+
+## Ending the proof
+
+- Works: record `works`, close the GitHub issue, move to Done, and say it in the report.
+- Fails: record `failed`, move to Proof failed, and go on to Fix at once.
+- `[judgment]` The real proof cannot run (production belongs to another team, no records may be made there): change nothing in production, run the tests on the merged code, record `works` only if every check that ran passed, and name the rest in `notRun`. If no check could run, do not close.
+- `[judgment]` A check that ran and failed is a failure, not a `notRun`.
+- `[code]` One notice per failure, raised by code on the owner's laptop: "#N: the proof failed, it goes to Fix. No answer needed." Agents do not send it and ask nothing.
+
 ## An issue built outside the hub
 
-- `[code]` The hub moved the issue to Proof when its commit landed on main. The turn that starts Proof gives the repository, the ref and the sha of that commit. If no session is open, the hub starts one; it sends the turn again 30 minutes later while the issue is still at Proof, and never to a session that is busy.
+- `[code]` The hub moved the issue to Proof when its commit landed on main. After a failed proof, Fix waits quietly for the new commit, which moves the issue to Proof again (Fix → Proof exists only in a project built outside): no repair turn, no question. The turn that starts Proof gives the repository, the ref and the sha of that commit. If no session is open, the hub starts one; it sends the turn again 30 minutes later while the issue is still at Proof, and never to a session that is busy.
 - `[check]` Prove it in a detached worktree at that sha: in `<repo>`, `issuekit worktree <N> --at <sha>` makes `<repo>-<N>-proof` (a typed git worktree add is refused). Run the checks there, never in the main checkout, which may hold other code. Remove the worktree when done with the `git -C <repo> worktree remove <folder>` it prints.
 - `[judgment]` Check the work against the contract. Partial work is not "works".
 - Works → the orchestrator writes the result, closes the GitHub issue and moves the issue to Done, with no question to the owner; the report says it. `[code]` Done is refused while a stored client record held on the flow is missing at the landed ref; land it on main, then close.
@@ -28,7 +43,7 @@ Agent: `uat-runner`. Job: confirm it works in production, as the Design's proof 
 
 - `[code]` The orchestrator writes each proof result with `issuekit record <N> --kind proof --from-file <json|->`. `result` is `works`, `failed`, `setup not ready` or `none`. `[code]` A `failed` proof on a closed issue reopens the GitHub issue first, then writes the comment; no owner card. If GitHub cannot be read or the reopen fails, nothing is written: run it again. The first three take `step`, `expected` and `shown`; `setup not ready` also takes `missing`, the missing thing and its one-line fix. `works` also takes `notRun` (label "Not run"), the part of the Design's line that was not run; no other result takes it. `works` and `none` remove the evidence folder of the issue. On `failed` and `setup not ready`, long output goes with `--evidence-file`.
 - Works → the `uat-runner` reports it with the evidence and closes nothing. The orchestrator writes the result, closes the issue and its flow task, and shows the owner's list of outside findings. DONE.
-- Does not work → state Proof failed, on the same issue. No new issue. This holds after Done too: with the newest proof comment `failed`, Proof failed is the one exit from Done, whether the Done task is still on the board or already left it (a new task then starts at Proof failed). From there the ways on are Fix (not counted, never refused by the fix count) or Waiting for the owner. If the Design marked the rollback as safe and the contract allows it, roll back. In every case tell the owner.
+- Does not work → state Proof failed, on the same issue. No new issue. This holds after Done too: with the newest proof comment `failed`, Proof failed is the one exit from Done, whether the Done task is still on the board or already left it (a new task then starts at Proof failed). From there the way on is Fix, at once (not counted, never refused by the fix count); Waiting for the owner is for production that belongs to another team (coghatch), whose card offers "Go on at Proof" and "Go to Proof failed". If the Design marked the rollback as safe and the contract allows it, roll back. The owner gets the notice "#N: the proof failed, it goes to Fix. No answer needed.", not a question.
 - A failure seen live after a close on the offline proof: record `failed`; the issue is reopened on GitHub, then it goes to Proof failed, as above.
-- The Design's line cannot be run → close offline, as in Do. An issue with no Design whose contract `Proof:` line cannot be run stays in Waiting for the proof. A generic check does not count.
+- The Design's line cannot be run → close offline, as in Do. An issue with no Design whose contract `Proof:` line cannot be run stays in Waiting for the proof; it is started again, up to 3 starts. A generic check does not count.
 - `Proof: none` → the issue takes the same moves as every issue: Publish, Waiting for the proof, Proof. No agent is dispatched. The orchestrator records `{"result": "none"}` (the text says "no proof, the owner's decision"), closes the issue and its flow task. DONE.

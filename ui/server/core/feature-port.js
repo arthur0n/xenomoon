@@ -44,6 +44,9 @@
  * @property {(t: Task) => string | undefined} flowIssueOf
  * @property {(list: Task[]) => string[]} blockedIssues
  * @property {(record: import("../../lib/types.js").BlockedRecord | null | undefined) => boolean} selfRetryPending a self-retry push refusal under its try limit: the agent's work (#177)
+ * @property {(t: Task, works?: (key: string) => boolean) => boolean | undefined} proofStartable the proof run read first (#241): undefined off a proof state, false after 3 starts or while its session works
+ * @property {(t: Task) => string | undefined} proofNudge the reminder's words that start a hub-built proof (#241), undefined for any other task
+ * @property {(issue: string, session: string | undefined, now: string, works?: (key: string) => boolean) => { error: string } | { list: Task[] }} recordProofStart one start of the proof checked and written on the run in one write (#241); `error`: refused, nothing may be sent
  */
 
 /**

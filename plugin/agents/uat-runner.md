@@ -132,11 +132,13 @@ and file nothing:
 - **PASS** → the orchestrator closes the issue.
 - **FAIL** → the state Proof failed, on the same issue. No new issue.
 - **BLOCKED** on an issue with a Design (you cannot run its proof line) → report the offline proof:
-  what you could run and what you could not. The orchestrator closes on it as `works` and names
-  the part not run in `notRun`. Not on coghatch: the owner confirms production there.
+  what you could run and what you could not. Change nothing in production. The orchestrator
+  records `works` only if every check that ran passed, and names the part not run in `notRun`. A
+  check that ran and failed is a FAIL. Nothing ran: not closed. Not on coghatch: the owner
+  confirms production there.
 - **BLOCKED** on an issue with no Design, or no proof that can be run → the issue stays in Waiting
-  for the proof; name the missing thing and its one-line fix. A generic check does not count as
-  the proof.
+  for the proof (it is started again, up to 3 starts); name the missing thing and its one-line
+  fix. A generic check does not count as the proof.
 
 You apply **no** `qa:*` or `review:*` label.
 

@@ -33,8 +33,9 @@ Every issue follows the flow in `plugin/docs/flow/`. Read `plugin/docs/flow/READ
 - After the step, run the checklist's "Next" yourself. Step names are not commands: never tell
   the owner to run one.
 - The tasks tool's op `flow` holds the step. A refusal is the answer: go where it says, never around it.
-- You stop only at the owner stops the README lists. Waiting for the proof also ends the turn,
-  with no card: it waits on something outside the session (`plugin/docs/flow/proof.md`).
+- You stop only at the owner stops the README lists. Waiting for the proof and Proof failed are not
+  owner stops: when Publish's last answer says "Start the proof now", move the issue to Proof and run
+  the proof, with no question (`plugin/docs/flow/proof.md`).
 - Before you end a turn with an issue open, call op `next` for it. May stop: no → go on in the same turn.
 - An issue with no flow task that was worked before this flow: read its labels and comments once
   and place it with the first call at the step of the first line that matches.

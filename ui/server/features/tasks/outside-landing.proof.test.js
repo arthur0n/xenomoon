@@ -6,6 +6,8 @@ import assert from "node:assert/strict";
 import { PROOF_RETRY_MS, makeProofDelivery, proofText } from "./outside-landing.proof.js";
 import { SWEEP_EVERY_MS, startOutsideLanding } from "./outside-landing.start.js";
 import { readCommand } from "../../../lib/consequential.read.js";
+import { PROOF_QUIET_MS, PROOF_TRIES, startOn } from "./proof-run.js";
+import { move } from "./flow-machine.js";
 
 /** The commands a Proof turn prints: its backticked spans. @param {string} text */
 const commandsIn = (text) => [...text.matchAll(/`([^`]+)`/g)].map((m) => m[1] ?? "");
@@ -37,6 +39,7 @@ function delivery(live) {
     now: () => clock.now,
     paused: () => false,
     log: () => {},
+    recordStart: () => ({ list: [] }),
   });
   return { deliver, clock, started: () => started };
 }
@@ -167,6 +170,145 @@ test("a round still waiting on git when the timer fires is not overlapped: that 
   timers[0]?.fn();
   assert.equal(reads, 2);
   loop.stop();
+});
+
+// #241: a proof built in the hub. A board of one flow task at Waiting for the proof (no outside
+// landing); `writeRun` writes the run on that board, as the store does.
+
+/** @param {Record<string, unknown>} [flow] */
+const hubTask = (flow = {}) => due({ at: "waiting-proof", outside: undefined, ...flow });
+
+/** A hub delivery over `board`. @param {import("../../../lib/types.js").Task[]} board
+ * @param {ReturnType<typeof session>[]} live @param {{ deployed?: boolean, paused?: boolean }} [o] */
+function hubDelivery(board, live, o = {}) {
+  const clock = { now: 0 };
+  let started = 0;
+  let deployReads = 0;
+  const deliver = makeProofDelivery({
+    sessions: () => live,
+    startSession: () => {
+      started++;
+      const s = { ...session(), key: `new${started}` };
+      live.push(s);
+      return s;
+    },
+    now: () => clock.now,
+    paused: () => !!o.paused,
+    log: () => {},
+    deployed: async () => (deployReads++, o.deployed ?? true),
+    readTasks: () => board,
+    writeRun: (issue, fn) => {
+      const t = board.find((x) => x.flow?.issue === issue);
+      if (!t?.flow) return { error: "none" };
+      t.flow = { ...t.flow, proofRun: fn(t.flow.proofRun) };
+      return { list: board };
+    },
+    // The store's check-and-write (recordProofStart) on this board: the same startOn.
+    recordStart: (issue, s, now, works) => {
+      const t = board.find((x) => x.flow?.issue === issue);
+      if (!t?.flow) return { error: "none" };
+      const w = startOn(t.flow, s, now, works);
+      if ("error" in w) return w;
+      t.flow = w.state;
+      return { list: board };
+    },
+  });
+  return { deliver, clock, started: () => started, deployReads: () => deployReads };
+}
+
+/** The proof run of the board's one task. @param {import("../../../lib/types.js").Task[]} board */
+const runOf = (board) => board[0]?.flow?.proofRun;
+
+test("hub-built: no start before 5 minutes with no move; then, with no session, one is opened and the start written", async () => {
+  const board = [hubTask()];
+  /** @type {ReturnType<typeof session>[]} */
+  const live = [];
+  const d = hubDelivery(board, live);
+  await d.deliver(board);
+  d.clock.now = PROOF_QUIET_MS - 1;
+  await d.deliver(board);
+  assert.equal(d.started(), 0);
+  d.clock.now = PROOF_QUIET_MS;
+  await d.deliver(board);
+  assert.equal(d.started(), 1);
+  assert.match(JSON.stringify(live[0]?.got), /Start the proof now/);
+  assert.deepEqual(runOf(board), { tries: 1, at: new Date(PROOF_QUIET_MS).toISOString(), session: "new1" }); // prettier-ignore
+});
+
+test("hub-built: paused, or the deploy not finished, starts nothing", async () => {
+  for (const o of [{ paused: true }, { deployed: false }]) {
+    const board = [hubTask()];
+    const s = session();
+    const d = hubDelivery(board, [s], o);
+    await d.deliver(board);
+    d.clock.now = 2 * PROOF_QUIET_MS;
+    await d.deliver(board);
+    assert.equal(s.got.length, 0, JSON.stringify(o));
+    assert.equal(runOf(board), undefined, JSON.stringify(o));
+  }
+});
+
+test("hub-built: while the run's session still works there is no second start; once it is gone another session gets it", async () => {
+  const board = [hubTask({ at: "proof", proofRun: { tries: 1, at: new Date(0).toISOString(), session: "s1" } })]; // prettier-ignore
+  const holder = { ...session(true), key: "s1" };
+  const other = { ...session(), key: "s2" };
+  const live = [holder, other];
+  const d = hubDelivery(board, live);
+  await d.deliver(board);
+  d.clock.now = 2 * PROOF_QUIET_MS;
+  await d.deliver(board);
+  assert.equal(other.got.length, 0);
+  live.shift(); // the holder's session is gone: it no longer holds the run
+  await d.deliver(board);
+  assert.equal(other.got.length, 1);
+  assert.equal(runOf(board)?.tries, 2);
+  assert.equal(runOf(board)?.session, "s2");
+});
+
+test("hub-built: a restart keeps the tries; after 3 starts nothing starts it again and one notice is raised", async () => {
+  const board = [hubTask({ proofRun: { tries: 2, at: new Date(0).toISOString(), session: "gone" } })]; // prettier-ignore
+  const s = { ...session(), key: "s1" };
+  const d = hubDelivery(board, [s]); // a new delivery: the hub restarted, the board kept the run
+  await d.deliver(board);
+  d.clock.now = PROOF_QUIET_MS;
+  await d.deliver(board);
+  assert.equal(s.got.length, 1);
+  assert.equal(runOf(board)?.tries, PROOF_TRIES);
+  for (const k of [3, 4, 5]) {
+    d.clock.now = k * PROOF_QUIET_MS;
+    await d.deliver(board);
+  }
+  assert.equal(s.got.length, 1);
+  const notice = runOf(board)?.notice;
+  assert.match(notice?.text ?? "", /#7: the proof did not end after 3 starts/);
+  // Raised when a 4th start would be due (the 3rd had its 5 quiet minutes), once, not again.
+  assert.equal(notice?.at, new Date(4 * PROOF_QUIET_MS).toISOString());
+  assert.equal(d.deployReads(), 1);
+});
+
+test("the one check-and-write of a start: counted below 3; refused at 3, while another holder works, and off a proof state", () => {
+  const f = (/** @type {unknown} */ proofRun, at = "waiting-proof") => /** @type {import("../../../lib/types.js").FlowState} */ ({ issue: "7", at, triage: 0, fix: 0, proofRun }); // prettier-ignore
+  const ok = startOn(f({ tries: 2, at: "T" }), "A", "N");
+  assert.deepEqual("state" in ok && ok.state.proofRun, { tries: 3, at: "N", session: "A" });
+  assert.match(JSON.stringify(startOn(f({ tries: 3, at: "T" }), "A", "N")), /may not start now/);
+  const held = startOn(f({ tries: 1, at: "T", session: "B" }), "A", "N", (k) => k === "B");
+  assert.match(JSON.stringify(held), /may not start now/);
+  assert.match(JSON.stringify(startOn(f(undefined, "review"), "A", "N")), /no longer at a proof state/); // prettier-ignore
+});
+
+test("the proof run across moves: kept between Proof and Waiting for the proof; an exit to Fix keeps only the notice; any other exit clears it", () => {
+  const notice = { at: "N", text: "said" };
+  const run = { tries: 3, at: "T", session: "s1", notice };
+  const at = (/** @type {string} */ where, /** @type {unknown} */ proofRun = run) => /** @type {import("../../../lib/types.js").FlowState} */ ({ issue: "7", at: where, triage: 0, fix: 0, prFix: 0, proofRun }); // prettier-ignore
+  assert.deepEqual(move(at("waiting-proof"), "proof").state?.proofRun, run);
+  assert.deepEqual(move(at("proof"), "waiting-proof").state?.proofRun, run);
+  const failed = move(at("proof"), "proof-failed").state;
+  assert.deepEqual(failed?.proofRun, { tries: 0, notice });
+  const fix = failed && move(failed, "fix").state;
+  assert.deepEqual(fix?.proofRun, { tries: 0, notice });
+  assert.equal(fix && move(fix, "review").state?.proofRun, undefined);
+  assert.equal(move(at("proof"), "design").state?.proofRun, undefined);
+  assert.equal(move(at("proof", { tries: 1, at: "T" }), "proof-failed").state?.proofRun, undefined); // prettier-ignore
 });
 
 const SITE_SHA = "d".repeat(40);

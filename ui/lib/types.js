@@ -142,9 +142,17 @@
  * @property {OutsideLanding | OutsideLanding[]} [outside] - the commit an outside landing moved the issue to Proof with (#191, flow-task.outside.js outsideGate, tasks-store.outside-land.js landOutside), set with `landing: "merged"`; cleared with `landing` by a move back to a step before Proof (flow-task.landing.js). One record, or one per repo when 2+ repos landed (#198); read only through outsideList (flow-task.outside.js)
  * @property {number[]} [adopted] - the pull requests the owner adopted on the adopt card (#221): set by the pick's move Waiting for the owner → Publish to the numbers that card listed (ui/server/features/tasks/flow-machine.js adoptCarry); Publish merges only these (ui/server/mcp-tools/publish-tool.adopt.js) and its exit check waits only for these (publish-check.adopted.js); kept through Publish's waits, Fix and Commit, dropped by a return to Design (flow-machine.drops.js)
  * @property {"screening" | "direction"} [closedFrom] - an issue closed on GitHub before Contract (#215): the step it left for Done, from that step or from Waiting for the owner entered from it. The store sets it only once `gh issue view` on the issues repo reads CLOSED (tasks-store.early.js); flow-machine.js move() takes that Done only with it. Not a delivery; absent on every other flow
+ * @property {ProofRun} [proofRun] - the proof run (#241): who an agent started the proof with and how often (ui/server/features/tasks/proof-run.js); kept between Proof and Waiting for the proof, a restart too; only its `notice` into Fix or Proof failed; dropped by every other move (proof-run.carry.js)
  * @property {HeldRecord[]} [held] - client records written through the library tool before the issue had a change folder (#76); the library tool's `land` writes them there at Build
  * @property {LandedEntry[]} [landed] - the records the library tool's `land` wrote into the change folder for this issue (#76); land rewrites or removes only these, and only while their bytes are the ones it wrote
  * @property {LandedEntry[]} [landedInternal] - the internal decisions to keep written into the project folder at approval (#76); same rule, its own place
+ */
+/**
+ * The proof run of an issue (#241, FlowState.proofRun). `session`: the LiveSession.key of the last
+ * start's session (a session that is gone does not hold the run); `tries`: the starts so far (3 at
+ * most); `at`: ISO time of the last start; `notice`: the one laptop notice raised for the issue
+ * (the status alerts carry it to the hub), its time and its text.
+ * @typedef {{ session?: string, tries: number, at?: string, notice?: { at: string, text: string } }} ProofRun
  */
 /**
  * The commit of an outside landing (#191): the local repository folder it was found in (absolute

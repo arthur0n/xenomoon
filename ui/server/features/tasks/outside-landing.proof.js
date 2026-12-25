@@ -1,15 +1,19 @@
 // The Proof of an outside landing (#191), tracked apart from the move: a due Proof (an open flow at
 // Proof with `outside` set) gets one turn naming the repo, ref and sha, sent to an idle session (with
 // no session at all, one is started); never while busy; sent again 30 minutes later at the earliest.
+// The same delivery starts a proof built in the hub (#241) after 5 minutes with no move, once its
+// deploy is finished; both read and write the proof run (proof-run.js): 3 starts, then one notice.
 import { isOpenFlow } from "../../../lib/flow-key.js";
 import { outsideList } from "./flow-task.outside.js";
 import { shq } from "../../../lib/shell.js";
+import { PROOF_QUIET_MS, PROOF_TRIES, hubProofDue, proofStartText, proofStartable, stoppedNotice, triesOf } from "./proof-run.js"; // prettier-ignore
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
+/** @typedef {import("../../../lib/types.js").ProofRun} ProofRun */
 /** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKUserMessage} SDKUserMessage */
-/** A session as the delivery sees it (a LiveSession fits).
- * @typedef {{ busy: { value: boolean }, done: boolean, inbox: { push: (m: SDKUserMessage) => void, readonly closed?: boolean } }} ProofTarget */
+/** A session as the delivery sees it (a LiveSession fits); `key`: its LiveSession.key (#241).
+ * @typedef {{ busy: { value: boolean }, done: boolean, key?: string, inbox: { push: (m: SDKUserMessage) => void, readonly closed?: boolean } }} ProofTarget */
 
 /** How long a sent Proof turn waits before it is sent again (the flow still at Proof). */
 export const PROOF_RETRY_MS = 30 * 60_000;
@@ -41,13 +45,28 @@ const userTurn = (text) => ({
   message: { role: "user", content: [{ type: "text", text }] },
 });
 
+/** @typedef {(issue: string, fn: (run: ProofRun | undefined) => ProofRun) => { list: Task[] } | { error: string }} WriteRun */
+/** One start checked and counted in one write (tasks-store.proof-run.js recordProofStart).
+ * @typedef {(issue: string, session: string | undefined, now: string, works: (key: string) => boolean) => { list: Task[] } | { error: string }} RecordStart */
 /**
- * The Proof delivery: `deliver(list)` sends the due Proofs of the board `list`. At most one Proof
- * turn per session a round, only to a session that is not busy; with no live session at all one is
- * started (`startSession`), so a boot with no page still runs Proof. A landing (task id + sha) is
- * sent once, then again only after PROOF_RETRY_MS while it is still due. Nothing is sent while the
- * owner's pause is on.
- * @param {{ sessions: () => ProofTarget[], startSession: () => ProofTarget, now: () => number, paused: () => boolean, log?: (line: string) => void }} deps
+ * @typedef {{ sessions: () => ProofTarget[], startSession: () => ProofTarget, now: () => number,
+ *   paused: () => boolean, log?: (line: string) => void, deployed?: (issue: string) => Promise<boolean>,
+ *   readTasks?: () => Task[], writeRun?: WriteRun, recordStart?: RecordStart,
+ *   broadcast?: (obj: { type: "tasks", tasks: Task[] }) => void }} DeliveryDeps
+ */
+
+/**
+ * The Proof delivery: `deliver(list)` sends the due Proofs of the board `list`: an outside landing
+ * at Proof (#191), and a proof built in the hub (#241, hubProofDue) once it sat PROOF_QUIET_MS with
+ * no move and its deploy is finished (`deployed`; the board is read again after that wait). Both
+ * read the proof run first (proofStartable): after PROOF_TRIES starts nothing is sent and one
+ * notice is raised on the run; while the run's session works nothing is sent. At most one Proof
+ * turn per session a round, only to a session that is not busy (the run's own session first); with
+ * no live session at all one is started (`startSession`). Every start is checked and counted on the
+ * current board before it is pushed (`recordStart`); a refused one sends nothing. The notice goes through `writeRun`.
+ * An outside landing (task id + sha) is sent again only after PROOF_RETRY_MS. Nothing is sent while
+ * the owner's pause is on.
+ * @param {DeliveryDeps} deps
  */
 export function makeProofDelivery(deps) {
   const log =
@@ -55,29 +74,115 @@ export function makeProofDelivery(deps) {
     ((line) => {
       console.log(`[outside-landing] ${line}`);
     });
+  /** @type {WriteRun} */
+  const writeRun = deps.writeRun ?? (() => ({ error: "no proof-run writer" }));
+  /** @type {RecordStart} */
+  const recordStart = deps.recordStart ?? (() => ({ error: "no proof-start writer" }));
+  const iso = () => new Date(deps.now()).toISOString();
   /** When each landing's Proof turn was last sent. @type {Map<string, number>} */
   const sent = new Map();
-  /** @param {Task[]} list */
-  return function deliver(list) {
-    const due = list.filter((t) => isOpenFlow(t) && t.flow?.at === "proof" && outsideList(t.flow).length); // prettier-ignore
-    const keys = new Set(due.map(proofKey));
-    for (const k of sent.keys()) if (!keys.has(k)) sent.delete(k);
-    if (!due.length || deps.paused()) return;
-    /** @type {Set<ProofTarget>} */
-    const used = new Set();
+  /** Since when each hub-built proof is unchanged (its state and run). @type {Map<string, { sig: string, since: number }>} */
+  const seen = new Map();
+  /** @param {WriteRun} fn @param {string} issue @param {(run: ProofRun | undefined) => ProofRun} change */
+  const write = (fn, issue, change) => {
+    const w = fn(issue, change);
+    if ("error" in w) log(`#${issue}: proof run not written: ${w.error}`);
+    else deps.broadcast?.({ type: "tasks", tasks: w.list });
+  };
+  /** May the proof of `t` start (the run read first)? After PROOF_TRIES starts the notice is raised once.
+   * @param {Task} t @param {ProofTarget[]} live */
+  const mayStart = (t, live) => {
+    const flow = /** @type {FlowState} */ (t.flow);
+    const works = (/** @type {string} */ key) => live.some((s) => s.key === key && s.busy.value);
+    if (proofStartable(t, works) !== false) return true;
+    if (triesOf(flow.proofRun) >= PROOF_TRIES && !flow.proofRun?.notice) {
+      const text = stoppedNotice(flow.issue);
+      write(writeRun, flow.issue, (run) => ({ ...(run ?? { tries: PROOF_TRIES }), notice: { at: iso(), text } })); // prettier-ignore
+      log(text);
+    }
+    return false;
+  };
+  /** Push `text` to a free session (the run's own first), started when none is live; the start written.
+   * @param {Task} t @param {string} text @param {Set<ProofTarget>} used @returns {boolean} false: no session free */
+  const send = (t, text, used) => {
+    const flow = /** @type {FlowState} */ (t.flow);
+    const live = deps.sessions().filter((s) => !s.done && !s.inbox.closed);
+    const free = live.filter((s) => !s.busy.value && !used.has(s));
+    const own = free.find((s) => s.key && s.key === flow.proofRun?.session);
+    const target = own ?? free[0] ?? (live.length ? null : deps.startSession());
+    if (!target) return false;
+    // The start checked and counted on the current board first (#241); a refused one sends nothing.
+    const works = (/** @type {string} */ key) => live.some((s) => s.key === key && s.busy.value);
+    const w = recordStart(flow.issue, target.key, iso(), works);
+    if ("error" in w) {
+      log(`#${flow.issue}: proof start not sent: ${w.error}`);
+      return true;
+    }
+    deps.broadcast?.({ type: "tasks", tasks: w.list });
+    target.inbox.push(userTurn(text));
+    used.add(target);
+    return true;
+  };
+  /** The outside landings' Proof turns (#191). @param {Task[]} due @param {Set<ProofTarget>} used
+   * @returns {boolean} false: no session free, the round ends */
+  const sendOutside = (due, used) => {
     for (const t of due) {
       const flow = /** @type {FlowState} */ (t.flow);
       const key = proofKey(t);
       const last = sent.get(key);
       if (last !== undefined && deps.now() - last < PROOF_RETRY_MS) continue;
-      const live = deps.sessions().filter((s) => !s.done && !s.inbox.closed);
-      const idle = live.find((s) => !s.busy.value && !used.has(s));
-      const target = idle ?? (live.length ? null : deps.startSession());
-      if (!target) return;
-      target.inbox.push(userTurn(proofText(flow)));
-      used.add(target);
+      if (!mayStart(t, deps.sessions())) continue;
+      if (!send(t, proofText(flow), used)) return false;
       sent.set(key, deps.now());
       log(`#${flow.issue}: Proof turn sent (${outsideList(flow).map((o) => o.sha.slice(0, 12)).join(", ")})`); // prettier-ignore
     }
+    return true;
   };
+  /** The hub-built proofs' starts (#241). @param {Task[]} hub @param {Set<ProofTarget>} used */
+  const startHub = async (hub, used) => {
+    for (const t of hub) {
+      if (!quietLongEnough(seen, t, deps.now()) || !mayStart(t, deps.sessions())) continue;
+      const issue = /** @type {FlowState} */ (t.flow).issue;
+      if (deps.deployed && !(await deps.deployed(issue))) continue;
+      // Read again after the wait: the issue may have moved, or another start came meanwhile.
+      const fresh = deps.readTasks ? deps.readTasks().find((x) => x.id === t.id) : t;
+      if (!fresh || sigOf(fresh) !== sigOf(t) || deps.paused()) continue;
+      if (!send(fresh, proofStartText(/** @type {FlowState} */ (fresh.flow)), used)) return;
+      log(`#${issue}: proof started by the hub`);
+    }
+  };
+  /** @param {Task[]} list */
+  return async function deliver(list) {
+    const due = list.filter((t) => isOpenFlow(t) && t.flow?.at === "proof" && outsideList(t.flow).length); // prettier-ignore
+    const keys = new Set(due.map(proofKey));
+    for (const k of sent.keys()) if (!keys.has(k)) sent.delete(k);
+    const hub = list.filter(hubProofDue);
+    noteSeen(seen, hub, deps.now());
+    if ((!due.length && !hub.length) || deps.paused()) return;
+    /** @type {Set<ProofTarget>} */
+    const used = new Set();
+    if (sendOutside(due, used)) await startHub(hub, used);
+  };
+}
+
+/** What a move or a start changes on a hub-built proof. @param {Task} t */
+const sigOf = (t) => `${t.flow?.at}|${triesOf(t.flow?.proofRun)}|${t.flow?.proofRun?.at ?? ""}`;
+
+/** Each hub-built proof's unchanged-since time, from this round's board; the others leave.
+ * @param {Map<string, { sig: string, since: number }>} seen @param {Task[]} hub @param {number} now */
+function noteSeen(seen, hub, now) {
+  const ids = new Set(hub.map((t) => t.id));
+  for (const id of seen.keys()) if (!ids.has(id)) seen.delete(id);
+  for (const t of hub) {
+    const sig = sigOf(t);
+    if (seen.get(t.id)?.sig !== sig) seen.set(t.id, { sig, since: now });
+  }
+}
+
+/** Did `t` sit PROOF_QUIET_MS with no move, and as long since its last start?
+ * @param {Map<string, { sig: string, since: number }>} seen @param {Task} t @param {number} now */
+function quietLongEnough(seen, t, now) {
+  const last = Date.parse(t.flow?.proofRun?.at ?? "") || 0;
+  const since = Math.max(seen.get(t.id)?.since ?? now, last);
+  return now - since >= PROOF_QUIET_MS;
 }

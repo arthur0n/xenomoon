@@ -37,6 +37,11 @@ The contract's `Proof:` line is high level: whether a proof is needed and what m
 write the details here, after reading the code, evaluated for this change and not copied from
 another. Both parts go on the "Test and proof" line. The owner approves them with the Design.
 
+- **The unit test, named first on the line:** `unit test: new|changed|existing <file>` (several:
+  `unit test: new <file>, changed <file>`), or `unit test: none, <reason>` (a text-only change, or a
+  project with no tests). The design tool refuses the line without it. A test that already exists is
+  enough when it covers the change: write `existing`. A bug the tests missed needs a new or changed
+  test; judge this yourself, code cannot. Saved Designs are not checked again.
 - **The test that fails without the change.** A hermetic unit test for isolatable logic (name the
   function and the assertion); a smoke or integration test for a data path (name what it
   exercises, with the project's command); a small helper or extract-to-pure-function refactor

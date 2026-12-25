@@ -39,15 +39,23 @@ for (const buildOutside of [false, true]) {
         buildOutside,
       });
       const silent = nudge === null;
-      assert.equal(silent, mayStop || id === DONE, `${id}: op next May stop ${mayStop}, silent ${silent}`); // prettier-ignore
+      // #241: Waiting for the proof and Proof failed are no stop: op next and the reminder agree.
+      const quiet = mayStop || id === DONE;
+      assert.equal(silent, quiet, `${id}: op next May stop ${mayStop}, silent ${silent}`);
     }
   });
 }
 
-test("at Waiting for the proof the reminder is silent, hub build and outside build", () => {
+test("at Waiting for the proof the reminder starts the proof until 3 starts, hub build and outside build (#241)", () => {
   for (const buildOutside of [false, true]) {
-    const tasks = [at("waiting-proof")];
     const seen = { pendingCards: 0, runningAgents: 0, ended: /** @type {const} */ ("done") };
-    assert.equal(turnEndNudge({ tasks, ...seen, buildOutside }), null, String(buildOutside));
+    const nudge = turnEndNudge({ tasks: [at("waiting-proof")], ...seen, buildOutside });
+    assert.match(nudge?.nudge ?? "", /Start the proof now/, String(buildOutside));
+    const t = at("waiting-proof");
+    const flow = /** @type {import("../../../lib/types.js").FlowState} */ (t.flow);
+    flow.proofRun = { tries: 3, at: "T" };
+    assert.equal(turnEndNudge({ tasks: [t], ...seen, buildOutside }), null, String(buildOutside));
+    // After 3 starts op next says May stop: yes too, where the reminder is silent.
+    assert.equal(flowNext(flow, "84", { buildOutside }).mayStop, true, String(buildOutside));
   }
 });

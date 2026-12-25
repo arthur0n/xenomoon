@@ -80,7 +80,7 @@ const textOf = (r) => /** @type {{ content: { text: string }[] }} */ (r).content
 test("a full run: one line per part in stage order, then done; the answer text is unchanged", async () => {
   const r = rig();
   const out = textOf(await r.handler());
-  assert.equal(out, "PUBLISHED: #159 is now at Waiting for the proof.\n- push: done\n- pull-request: done\n- review: done\n- ci-wait: done\n- merge: done\n- cleanup: done"); // prettier-ignore
+  assert.ok(String(out).startsWith("PUBLISHED: #159 is now at Waiting for the proof.\n- push: done\n- pull-request: done\n- review: done\n- ci-wait: done\n- merge: done\n- cleanup: done\nStart the proof now: #159 "), out); // prettier-ignore
   assert.deepEqual(r.lines(), ["start push: 0 s", "progress pull-request: 0 s", "progress review: 0 s", "progress ci-wait: 0 s", "progress merge: 0 s", "progress cleanup: 0 s", "done done: 0 s"]); // prettier-ignore
 });
 

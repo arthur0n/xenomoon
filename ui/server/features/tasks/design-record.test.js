@@ -27,7 +27,7 @@ const LINES = {
   db: "no change",
   external: "no change",
   deploy: "no change",
-  test: "unit tests. For this change, prove it works with: npm run hub, then open the board",
+  test: "unit test: existing a.test.js. For this change, prove it works with: npm run hub, then open the board",
   notDelivered: "none",
 };
 

@@ -10,8 +10,10 @@ The project's checks are the repo's own gate, `npm run validate` (the `validate`
 project's commands). The proof of a framework change is the Design's line `For this change, prove
 it works with`: a real run of the changed behaviour, not a browser and not only that gate. With no
 Design, the contract's `Proof:` line. When the agent cannot run it, with a Design the proof closes
-offline as `works` and `notRun` names what was not run; with no Design the issue waits for the
-proof. A later live failure is recorded `failed`, the issue is reopened, then Proof failed.
+offline as `works` only if every check that ran passed, and `notRun` names what was not run (no
+check ran: not closed); with no Design the issue waits for the proof and is started again, up to 3
+starts. A failed proof is recorded `failed`, the issue goes to Proof failed and on to Fix at once.
+A later live failure reopens the issue, then Proof failed.
 
 ## One road for a change: the issue
 

@@ -67,13 +67,16 @@ function bodyOf(text) {
  * @param {string} name @param {number} issue @param {string} [what] @returns {string} */
 export const issueTitle = (name, issue, what = "waits for you") => `${name}: #${issue} ${what}`;
 
-/** Title and body for one board alert (#216): a question asks, a to-do is an ASYNC TODO; one that
+/** Title and body for one board alert (#216): a question asks, a to-do is an ASYNC TODO, a notice
+ * tells (#241); one that
  * names its issue says it in the title (#211). The body is the card's own sentence.
  * @param {string} name @param {StatusAlert} alert @returns {NotificationText} */
 function alertText(name, alert) {
   const todo = alert.kind === "todo";
-  const plain = todo ? `${name}: ASYNC TODO` : `${name} asks you`;
-  const what = todo ? "ASYNC TODO" : undefined;
+  // A notice (#241) tells, it asks nothing.
+  const notice = alert.kind === "notice";
+  const plain = todo ? `${name}: ASYNC TODO` : notice ? `${name}: notice` : `${name} asks you`;
+  const what = todo ? "ASYNC TODO" : notice ? "notice" : undefined;
   const title = alert.issue ? issueTitle(name, alert.issue, what) : plain;
   return { title, body: bodyOf(alert.text) };
 }

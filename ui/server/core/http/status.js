@@ -44,7 +44,8 @@ export { statusName } from "./project-state.js";
 /** One thing on the board the owner gets a laptop alert for (#216): `key` is `q:<task id>` for an
  * open unanswered question, `todo:<task id>` for an open ASYNC TODO; `text` is the task's title;
  * `issue` the issue the task names (#211), absent when it names none.
- * @typedef {{ key: string, kind: "question" | "todo", text: string, issue?: number }} StatusAlert */
+ * `notice` (#241): a laptop notice with nothing to answer (the proof run's).
+ * @typedef {{ key: string, kind: "question" | "todo" | "notice", text: string, issue?: number }} StatusAlert */
 /** What the status reads beside the sessions: the pause, the live external runs and the board's
  * tasks (a session's own board question, #192; none when absent).
  * @typedef {{ paused: boolean, externalRuns: number, tasks?: Task[] }} StatusLive */
@@ -239,8 +240,8 @@ function waitingIssueOf(card) {
   return issue ? { waitingIssue: issue } : {};
 }
 
-/** One alert per open unanswered board question and per open ASYNC TODO, in board order (#216),
- * with the issue the task names (#211).
+/** One alert per open unanswered board question, per open ASYNC TODO and per open flow task with
+ * a proof-run notice (#241), in board order (#216), with the issue the task names (#211).
  * @param {Task[]} tasks @returns {StatusAlert[]} */
 export function alertsOf(tasks) {
   return tasks.flatMap((t) => {
@@ -248,11 +249,17 @@ export function alertsOf(tasks) {
     const none = [];
     if (t.status === "done") return none;
     if (t.kind === "question" && !t.answer) return [questionAlert(t)];
+    // A notice of the proof run (#241): one laptop notice, nothing to answer.
+    const notice = t.kind === "flow" ? t.flow?.proofRun?.notice : undefined;
+    if (notice) return [{ key: `notice:${t.id}:${notice.at}`, kind: "notice", text: notice.text, ...noticeIssue(t) }]; // prettier-ignore
     if (isAsyncTodo(t))
       return [{ key: `todo:${t.id}`, kind: "todo", text: t.title, ...issueField(t) }];
     return none;
   });
 }
+
+/** The issue of a flow task's notice (#241), as issueField gives it. @param {Task} t */
+const noticeIssue = (t) => issueField({ ...t, issue: Number(t.flow?.issue) || undefined });
 
 /** A board question's alert. @param {Task} t @returns {StatusAlert} */
 const questionAlert = (t) => ({

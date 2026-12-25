@@ -6,7 +6,8 @@
  *   - the owner card, the pass tool, for a git change no tool makes (rename, tag, remote change,
  *     force push, unmerged branch delete, any other worktree command, `git merge --abort`/`--quit`)
  *     — named only inside a project session, the one place the pass tool exists;
- *   - code work (rebase, cherry-pick, merge of another branch, …): the developer.
+ *   - code work (rebase, cherry-pick, merge of another branch, …): the developer;
+ *   - an undo of a staging (`git restore --staged`): the developer, with the one form its guard lets by.
  * The command is read by the one shell reader (shell-read.js); the first refused git call decides.
  * The shell hook loads this file with node; when it cannot, the hook writes its own fixed text. */
 import { readShell } from "./shell-read.js";
@@ -14,7 +15,7 @@ import { gitReadings } from "./consequential.worktree.js";
 import { PUSH_AGENT, PUSH_SKILL } from "./consequential.js";
 import { PASS_TOOL } from "./permission-buttons.js";
 
-/** @typedef {"commit" | "push" | "worktree" | "cleanup" | "cleanupOrCard" | "update" | "updateOrDeveloper" | "card" | "developer"} Route */
+/** @typedef {"commit" | "push" | "worktree" | "cleanup" | "cleanupOrCard" | "update" | "updateOrDeveloper" | "unstage" | "card" | "developer"} Route */
 
 const LEAD = "Mutating git is refused for the main session (read-only git stays open).";
 
@@ -75,6 +76,8 @@ function readingRoute([sub = "", ...rest]) {
   if (sub === "worktree") return worktreeRoute(rest);
   if (sub === "branch") return branchRoute(rest);
   if (sub === "tag") return "card";
+  if (sub === "restore" && rest.some((w) => /^(?:--staged|-[A-Za-z]*S[A-Za-z]*)$/.test(w)))
+    return "unstage";
   if (sub === "remote")
     return ["", "show", "get-url", "-v"].includes(rest[0] ?? "") ? null : "card";
   return CODE_SUB.has(sub) ? "developer" : null;
@@ -114,6 +117,9 @@ const STEPS = {
   // The update tools finish only a pending merge of the base (issuekit-plumb.resolve.js mergeBase).
   updateOrDeveloper: `${UPDATE_STEP} If that tool refuses because the pending merge is not the base update: ${DEVELOPER_STEP}`, // prettier-ignore
   developer: DEVELOPER_STEP,
+  // The one undo of a staging the destructive-git guard lets by (plugin/hooks/block-destructive-git.sh).
+  unstage:
+    "Next step: dispatch the developer agent to undo the staging with `git restore --staged <files>` alone on one line in that folder, names plain or in single quotes; it passes when every named file's working copy equals its staged copy.",
 };
 
 /** The refusal text for a main-session git command the guard refused.

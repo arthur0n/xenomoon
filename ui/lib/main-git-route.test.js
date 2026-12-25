@@ -72,6 +72,19 @@ test("merge --continue names the update tool, then the developer if that tool re
   assert.doesNotMatch(mainGitRoute("git merge main", { projectSession: true }), /developer/);
 });
 
+test("an undo of a staging is refused and names the developer agent with the one allowed form", () => {
+  for (const cmd of ["git restore --staged a.js", "rtk git restore -S a.js"]) {
+    assert.equal(mainGitRouteOf(cmd), "unstage", cmd);
+    for (const projectSession of [true, false]) {
+      const t = mainGitRoute(cmd, { projectSession });
+      assert.match(t, /^Mutating git is refused for the main session/);
+      assert.match(t, /developer agent.*`git restore --staged <files>`/);
+      assert.doesNotMatch(t, /mcp__ui__pass/);
+    }
+  }
+  assert.equal(mainGitRouteOf("git restore a.js"), "developer");
+});
+
 test("a plain worktree remove names cleanup, then the card if cleanup keeps it", () => {
   const t = mainGitRoute("git worktree remove ../w", { projectSession: true });
   assert.match(t, /issuekit cleanup --apply.*cleanup keeps.*mcp__ui__pass/);

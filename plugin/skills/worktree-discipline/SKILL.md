@@ -29,6 +29,7 @@ git worktree remove ../<repo>-<N>
 - **Never** type `git worktree add`. The gate refuses it, also wrapped in `sh -c`. A refusal is the gate working: do not route around it. `issuekit worktree` makes the worktree.
 - **Never** stage, stash, park, reset or check out anything in the user's working tree. Not "just
   to try it", not "I'll restore it after" — the restore is the step that fails.
+- **The one allowed undo of a staging** is `git restore --staged <files>`, alone on one line, names plain or in single quotes: the guard lets it by when every named file's working copy equals its staged copy; any other form is refused.
 - **Work from `origin/<branch>`** in the worktree, so you are resolving against what the remote
   actually has rather than a local state that may be stale.
 - **Remove the worktree when done.** A left-behind worktree makes the next `git worktree list`

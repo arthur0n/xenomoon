@@ -13,6 +13,8 @@ Run the install from a terminal outside the hub, never from a project session: `
    until every project that is on is paused with nothing running, and ends with
    `all idle, safe to install` (exit 0). Exit 2 or `unknown verb` = STOP: report BLOCKED to the
    owner with the output. Do not go on, do not drain another way.
+   When the line says a project is `waiting for your answer on a card`, tell the owner which
+   project; the owner answers the card in that project, and idle goes on by itself.
    The first install of the change that adds `idle` answers `unknown verb`: the owner drains by
    hand (types pause in each project, waits until it shows idle), then says go on.
 1. Note which projects are on: `curl -s http://127.0.0.1:3110/api/hub/status` (keep the `id` of

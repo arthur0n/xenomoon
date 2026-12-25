@@ -40,7 +40,7 @@ export { statusName } from "./project-state.js";
  * session `lastLine` comes from, where row Open goes; null with no live session, absent from an older server.
  * `alerts` (#216, alertsOf) is always set by statusPayload; absent from an older server, read as empty.
  * `waitingIssue` (#211, beside `waitingKey`) is the issue that card names (cardIssue), absent when it names none.
- * @typedef {StatusEnv & { state: StatusState, sessions: number, lastLine: string, openKey?: string | null, activity?: string, at: string, since?: string, waitingKey?: string, waitingIssue?: number, sessionList?: SessionEntry[], paused?: boolean, running?: number, alerts?: StatusAlert[] }} StatusPayload */
+ * @typedef {StatusEnv & { state: StatusState, sessions: number, lastLine: string, openKey?: string | null, activity?: string, at: string, since?: string, waitingKey?: string, waitingIssue?: number, sessionList?: SessionEntry[], paused?: boolean, running?: number, cardOpen?: true, alerts?: StatusAlert[] }} StatusPayload */
 /** One thing on the board the owner gets a laptop alert for (#216): `key` is `q:<task id>` for an
  * open unanswered question, `todo:<task id>` for an open ASYNC TODO; `text` is the task's title;
  * `issue` the issue the task names (#211), absent when it names none.
@@ -347,6 +347,8 @@ export function statusPayload(
     sessionList: sessions.map((s) => sessionEntry(s, now, tasks)),
     paused: live.paused,
     running: runningCount(sessions, live.externalRuns),
+    // A card waits for the owner's answer: `xenomoon idle` names it, since its turn still counts as running.
+    ...(card ? { cardOpen: true } : {}),
     alerts: alertsOf(tasks),
   };
 }

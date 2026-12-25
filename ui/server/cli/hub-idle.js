@@ -19,7 +19,7 @@ export const TARGETS_FILE = path.join(homedir(), ".xenomoon", "hub", "idle-targe
 /** @typedef {{ status: number, body: unknown }} Answer */
 /** @typedef {(method: "GET" | "POST", route: string) => Promise<Answer>} Request */
 /** @typedef {{ id: string, name: string }} Target */
-/** @typedef {{ id: string, name?: unknown, state: string, paused?: unknown, running?: unknown, idleSupported?: unknown }} Row */
+/** @typedef {{ id: string, name?: unknown, state: string, paused?: unknown, running?: unknown, idleSupported?: unknown, status?: unknown }} Row */
 /** @typedef {{ read: () => Target[] | null, write: (targets: Target[]) => void, clear: () => void }} TargetStore */
 /**
  * @typedef {{
@@ -200,7 +200,10 @@ function notIdle(row) {
   if (row.state !== "on") return row.state;
   if (row.paused !== true) return row.paused === false ? "not paused yet" : "state unknown";
   if (row.running === 0) return null;
-  return typeof row.running === "number" ? `${row.running} running` : "state unknown";
+  if (typeof row.running !== "number") return "state unknown";
+  // A turn blocked on a card still counts as running: name what ends the wait.
+  const card = isObject(row.status) && row.status.cardOpen === true;
+  return `${row.running} running${card ? ", waiting for your answer on a card" : ""}`;
 }
 
 /** The targets that still wait, after the exits: a gone target, an older hub (an on row without

@@ -85,6 +85,17 @@ test("waiting in one session beats working in another", () => {
   assert.equal(p.state, "waiting");
 });
 
+test("cardOpen is true only while a card is open, not for working or other waits", () => {
+  const ask = entry("ask", { input: { questions: [{ question: "Which db?" }] }, agent: "main" });
+  const carded = statusPayload([fake({ busy: true, pending: [[1, ask]] })], NOW, ENV);
+  assert.equal(carded.cardOpen, true);
+  assert.equal(
+    statusPayload([fake({ busy: true, runningAgents: 1 })], NOW, ENV).cardOpen,
+    undefined,
+  );
+  assert.equal(statusPayload([fake()], NOW, ENV, ["12"]).cardOpen, undefined); // blocked waits, no card
+});
+
 test("a pending form counts as waiting and its title is the lastLine", () => {
   const form = entry("form", { input: { title: "Pick a plan", fields: [] }, agent: "main" });
   const p = statusPayload([fake({ pending: [[1, form]], lastLine: "old" })], NOW, ENV);

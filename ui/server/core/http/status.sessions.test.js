@@ -149,8 +149,8 @@ test("sessionList: the merged fields are what they were without the list", () =>
     NOW,
     ENV,
   );
-  // #168 fields, #192's openKey and #216's alerts
-  const { sessionList: _list, paused: _paused, running: _running, openKey: _key, alerts: _alerts, ...merged } = p; // prettier-ignore
+  // #168 fields (and cardOpen beside running), #192's openKey and #216's alerts
+  const { sessionList: _list, paused: _paused, running: _running, cardOpen: _card, openKey: _key, alerts: _alerts, ...merged } = p; // prettier-ignore
   assert.equal(merged.state, "waiting");
   assert.equal(merged.sessions, 2);
   assert.equal(merged.lastLine, "Which db?");

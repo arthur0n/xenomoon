@@ -106,6 +106,19 @@ test("idle: a target with running 2 then 0 waits, re-sends idle each poll, exits
   assert.match(hub.lines[0] ?? "", /^pausing: 1 of 1 not idle yet: a \(2 running\)/);
 });
 
+test("idle: a row whose turn waits on a card says so; a working row keeps its text", async () => {
+  const carded = row("alpha-app", { running: 2, status: { state: "waiting", cardOpen: true } });
+  const working = row("b", { running: 1, status: { state: "working" } });
+  const hub = fakeHub({
+    reads: [view([row("alpha-app"), row("b")]), view([carded, working]), view([row("alpha-app"), row("b")])], // prettier-ignore
+  });
+  await runIdle(hub.deps);
+  assert.equal(
+    hub.lines[0],
+    "pausing: 2 of 2 not idle yet: alpha-app (2 running, waiting for your answer on a card), b (1 running)",
+  );
+});
+
 test("idle: all idle must hold on two polls in a row; a running poll between resets the count", async () => {
   const idle = view([row("a")]);
   const busy = view([row("a", { running: 1 })]);

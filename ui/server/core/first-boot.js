@@ -13,7 +13,12 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { PROJECT_DIR, FRAMEWORK_DIR, FRAMEWORK_PLUGIN_DIR } from "./config.js";
 import { holdLine, readSyncHold } from "../../lib/repo-sync.js";
-import { readProjectSettings, writeProjectSettings } from "../../lib/project-settings.js";
+import {
+  hasProjectSetting,
+  readProjectSettings,
+  writeProjectSettings,
+} from "../../lib/project-settings.js";
+import { readSpendAnswer } from "../../lib/spend-answer.js";
 import { features } from "./feature-port.js";
 
 /** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKUserMessage} SDKUserMessage */
@@ -103,12 +108,27 @@ export function startSetup(push, deps = {}) {
   return true;
 }
 
+/** The paid-commands line of the first message (#259), or null: only for a set-up project (its
+ * settings hold a `policy` block, written by the install, and it does not need setup) whose list is
+ * empty and whose owner has not answered (readSpendAnswer "unasked"). Every session start says it
+ * until the owner answers. @param {string} projectDir @returns {string | null} */
+export function spendKickoff(projectDir) {
+  if (!hasProjectSetting(projectDir, "policy") || needsSetup({ projectDir })) return null;
+  if (readSpendAnswer(projectDir).state !== "unasked") return null;
+  return (
+    "[Paid commands] This project has no list of the commands that cost money, and the owner " +
+    "has not answered. Once no other card is open, ask it once with the ask tool: " +
+    'kind "spend", commands: the package.json scripts that call a model or a paid API ' +
+    "(distinctive parts, at least 3 characters). Never write .xenomoon/settings.json yourself."
+  );
+}
+
 /** Push the session's ONE kickoff turn: the owner's continue (a continue note no live session read,
- * #168), the sync hold kickoff and the framework's release notes (#183), the texts in one turn in
- * that order; nothing when none is there, and nothing while the project is paused (#159; the flow
- * tool still refuses past Screening while the hold is there). The notes are marked seen once the
- * turn is pushed. A project that needs setup is not started here: the page offers it (needsSetup,
- * startSetup). @param {(msg: SDKUserMessage) => void} push
+ * #168), the sync hold kickoff, the framework's release notes (#183) and the paid-commands line
+ * (#259), the texts in one turn in that order; nothing when none is there, and nothing while the
+ * project is paused (#159; the flow tool still refuses past Screening while the hold is there).
+ * The notes are marked seen once the turn is pushed. A project that needs setup is not started
+ * here: the page offers it (needsSetup, startSetup). @param {(msg: SDKUserMessage) => void} push
  * @param {{ projectDir?: string, paused?: () => boolean, frameworkDir?: string }} [deps] tests */
 export function maybeKickoffSyncHold(push, deps = {}) {
   const projectDir = deps.projectDir ?? PROJECT_DIR;
@@ -118,7 +138,8 @@ export function maybeKickoffSyncHold(push, deps = {}) {
   if (paused()) return;
   const hold = syncHoldKickoff(projectDir);
   const notes = tasks.releaseNotes(projectDir, frameworkDir);
-  const extra = [hold, notes].filter(Boolean).join("\n\n") || null;
+  const spend = spendKickoff(projectDir);
+  const extra = [hold, notes, spend].filter(Boolean).join("\n\n") || null;
   const note = tasks.readContinueNote(projectDir);
   if (note) push(tasks.continueTurn(projectDir, note.id, extra));
   else if (extra) push(userTurn(extra));

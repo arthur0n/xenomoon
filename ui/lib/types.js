@@ -101,7 +101,7 @@
 /** @typedef {{ content: string, status: "pending" | "in_progress" | "completed" }} Todo */
 
 // ---------- Tasks (persistent orchestrator to-do board) ----------
-/** @typedef {"how-far" | "way" | "go-live" | "develop" | "branches" | "worktree" | "default-stop" | "base-repo"} QuestionPreset */
+/** @typedef {"how-far" | "way" | "go-live" | "develop" | "branches" | "worktree" | "default-stop" | "base-repo" | "spend"} QuestionPreset */
 /** A question option: a plain label, or a label with what it means in this project.
  * @typedef {string | { label: string, meaning?: string }} TaskOption */
 /**
@@ -334,6 +334,8 @@
  * @property {string} [ownWords] - preset question or wait card only: words the owner typed (task_update with `typed: true`, or text that is no option label), kept and never recorded as the answer; at most 1000 characters (ui/server/features/tasks/tasks-store.setup.js MAX_OWN_WORDS)
  * @property {QuestionPreset} [preset] - question only: a fixed owner question built from ui/lib/ways-of-working.js; separate from `kind`, which stays "question"
  * @property {string} [repo] - preset question only: the repo it is about, `owner/name`
+ * @property {string} [project] - "spend" question only (#259): the folder of the project that asked; the owner's click writes the list there (ui/lib/spend-answer.js spendTarget)
+ * @property {string[]} [commands] - "spend" question only (#259): the commands the card lists; "Save these commands" adds them to `policy.spendPatterns`
  * @property {number} [issue] - preset question, wait card, free question or ASYNC TODO only: the issue it is about (a free question's or ASYNC TODO's title then reads "#N: …", #211)
  * @property {string} [findings] - wait card of a Publish review only (#164): the counts line, then the review's complete text; never cut, never replaced by the owner's words (ui/server/features/tasks/tasks-store.wait.js withWaitCard)
  * @property {{ head: string, counts: ReviewRecord["counts"], mainPr?: number, repo?: string }} [reviewed] - beside `findings`: the head and counts the card shows, for a develop → main review its pull request (#189), and the review's repo (#198); "Merge as it is" (or "Do not merge") answers these and nothing else (tasks-store.wait.js acceptOf)

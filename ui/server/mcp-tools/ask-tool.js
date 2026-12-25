@@ -35,13 +35,14 @@ import { isSetupPreset, MAX_MEANING, presetFields } from "../../lib/question-pre
 import { issueTitle } from "../../lib/issue-title.js";
 import { assertIdentityCurrent } from "../core/gh-token.js";
 import { baseRepoQuestion } from "./ask-tool.base-repo.js";
+import { SPEND_COMMANDS_FIELD, spendQuestion } from "./ask-tool.spend.js";
 
 /** @typedef {import("../../lib/types.js").QuestionPreset} QuestionPreset */
-/** @typedef {{ question?: string, why?: string, recommendation?: string, defaultAction?: string, options?: (string | { label: string, meaning?: string })[], issue?: number | string, repo?: string, kind?: QuestionPreset, suggest?: string, redo?: boolean }} AskInput */
+/** @typedef {{ question?: string, why?: string, recommendation?: string, defaultAction?: string, options?: (string | { label: string, meaning?: string })[], issue?: number | string, repo?: string, kind?: QuestionPreset, suggest?: string, redo?: boolean, commands?: string[] }} AskInput */
 /** @typedef {{ content: { type: "text", text: string }[], isError: true }} ErrorResult */
 /** @typedef {{ id?: string, label: string, meaning: string }} BuiltOption */
 /** @typedef {{ question: string, why: string, options: BuiltOption[] }} BuiltQuestion */
-/** @typedef {{ text: string, why: string, options: BuiltOption[], preset: { preset: QuestionPreset, repo?: string, issue?: number } }} BuiltPreset */
+/** @typedef {{ text: string, why: string, options: BuiltOption[], preset: { preset: QuestionPreset, repo?: string, issue?: number, project?: string, commands?: string[] } }} BuiltPreset */
 /** @typedef {import("../../lib/types.js").Task} Task */
 /** @typedef {import("../../lib/ways-of-working.js").WaysOfWorking} WaysOfWorking */
 /** @typedef {import("../../lib/ways-of-working.js").SetupKind} SetupKind */
@@ -96,7 +97,7 @@ function branchNames() {
 /** A project setup question (#151): way as before; develop, branches, worktree, default-stop and
  * go-live only when it is the next one the board's answers leave open (one at a time, go-live
  * last; refused once answered or decided by an earlier answer).
- * @param {Exclude<QuestionPreset, "how-far" | "base-repo">} kind
+ * @param {Exclude<QuestionPreset, "how-far" | "base-repo" | "spend">} kind
  * @returns {BuiltQuestion | ErrorResult} */
 function setupKindQuestion(kind) {
   if (kind === "way") return SETUP_QUESTIONS.way;
@@ -137,7 +138,7 @@ function rebuilt(kind, ways) {
 /** A correction (`redo: true`): only a setup kind that has an answer (on the board, or in the
  * recorded block); the question is rebuilt and filed again, and the owner's next click on it
  * replaces the answer (tasks-store.setup.js).
- * @param {Exclude<QuestionPreset, "how-far" | "base-repo">} kind @param {WaysOfWorking | null} ways
+ * @param {Exclude<QuestionPreset, "how-far" | "base-repo" | "spend">} kind @param {WaysOfWorking | null} ways
  * @returns {BuiltQuestion | ErrorResult} */
 function redoQuestion(kind, ways) {
   if (kind === "way")
@@ -192,7 +193,7 @@ function suggestFirst(kind, options, suggest) {
 
 /** A setup kind's question: a correction (redo); with the block recorded, only a question a
  * correction reopened (else refused, naming the block); else the next one (setupKindQuestion).
- * @param {Exclude<QuestionPreset, "how-far" | "base-repo">} kind @param {WaysOfWorking | null} ways
+ * @param {Exclude<QuestionPreset, "how-far" | "base-repo" | "spend">} kind @param {WaysOfWorking | null} ways
  * @param {boolean} redo @returns {BuiltQuestion | ErrorResult} */
 function setupBuilt(kind, ways, redo) {
   if (redo) return redoQuestion(kind, ways);
@@ -221,6 +222,10 @@ function buildPreset(input) {
   }
   // The base repo names a code repo, never the issues repo presetRepo defaults to (#236).
   if (kind === "base-repo") return baseRepoQuestion(input);
+  // The paid commands of the project that asks (#259): its folder, never a repo.
+  if (kind === "spend") return spendQuestion(input);
+  if (input.commands !== undefined)
+    return fail(`ask refused: commands is for kind "spend" only, not "${kind}".`);
   const r = presetRepo(input);
   if ("isError" in r) return r;
   const issue = presetFields({ issue: input.issue }).issue;
@@ -300,15 +305,19 @@ export function makeAskTool(send, log, key) {
           "worktree",
           "default-stop",
           "base-repo",
+          "spend",
         ])
         .optional()
         .describe(
           "A fixed owner question the tool builds: how-far (needs issue); the setup kinds develop, " +
             "branches, worktree, default-stop, go-live (way: the older one-question form); " +
             "base-repo: in Build, which repo a code repo takes its updates from, once per code repo " +
-            "(repo: the code repo when the project has several; no issue). With a kind, " +
+            "(repo: the code repo when the project has several; no issue); " +
+            "spend: which of the project's commands cost money, once per project (commands: the " +
+            "list; no issue, no repo). With a kind, " +
             "do not pass question, why, options, recommendation or defaultAction: the tool writes them.",
         ),
+      commands: SPEND_COMMANDS_FIELD,
       suggest: z
         .string()
         .optional()

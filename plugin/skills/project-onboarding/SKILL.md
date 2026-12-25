@@ -56,24 +56,23 @@ recorded); the owner's next click replaces the answer.
 
 ## Step 1c — the paid surface
 
-The spend gate (`policy.spend`) always covers the well-known model endpoints; what it CANNOT know
-is which of this project's own scripts spend real money — an image-gen script, an eval that bills
-per row. That list is `policy.spendPatterns` in the bound project's `.xenomoon/settings.json`,
-and onboarding is where it gets confirmed:
+The gate always asks before a call to a well-known AI service.
+It cannot know which of this project's own commands cost money.
+That list is `policy.spendPatterns`; the owner gives it here, once.
 
-1. **Inventory as facts**: `package.json` scripts whose names or files suggest paid calls
-   (eval / gen / diagnose / anything invoking a model SDK), and any pre-existing spend-guard hook
-   the project carries — the guard's own match list is the best source there is.
-2. **One interview field** (step 2's form): "which commands in this project spend real API
-   credits?" — the human's answer is the list, the inventory is only the prompt for it. Prefer
-   DISTINCTIVE substrings (`gen-assets.ts`, `eval:real-vision`) over generic words (`run`, `test`)
-   — matching is substring, and a pattern that fires on inspection commands trains reflexive
-   approval, which is worse than no gate.
-3. **Write it, foreground and human-gated**: set `policy.spendPatterns` in the bound project's
-   `.xenomoon/settings.json` (not the install's `.xenomoon.json`). Read the file first and change
-   that one key only: every other top-level key (such as `onboarded`) and every other key inside
-   `policy` (`push`, `merge`, …) stays exactly as it is — never write a new `policy` object over
-   the old one. Already configured → report the current list, change only if the human says so.
+1. Find the likely paid commands: `package.json` scripts that call a model or a paid API
+   (eval, gen, image, batch), and the match list of any spend-guard hook the project has.
+2. Ask with the ask tool: `kind: "spend"`, `commands`: the commands you found.
+   Pass distinctive parts (`gen-assets`, `eval:real-vision`), never generic words (`run`, `test`).
+   Each command has at least 3 characters.
+3. The card lists the commands. Its buttons are "Save these commands" and "None of them".
+   Stop and wait for the answer.
+4. The owner types words instead: they are kept, never saved.
+   Ask again with the list he named.
+5. Report what was saved: the list, or "no paid commands".
+6. The tool refuses because a list or an answer is saved: report the saved list and ask nothing.
+7. Never write `.xenomoon/settings.json` yourself: the edit is refused.
+   Removing a command is the owner's own edit by hand.
 
 ## Step 2 — the judgement half goes to the product-owner
 

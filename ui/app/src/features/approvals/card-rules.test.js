@@ -45,6 +45,13 @@ void test("cardParts (#230): title, why now, findings, note, options with meanin
   assert.deepEqual([free.why, free.findings, free.note, free.typedLine], [null, null, null, TYPED_ANSWERS]); // prettier-ignore
 });
 
+void test("cardParts (#259): a spend card lists its commands, one per line, in the findings block", () => {
+  /** @type {import("../../../../lib/types.js").Task} */
+  const spend = { id: "t2", title: "Which of these commands cost money?", owner: "user", status: "pending", kind: "question", created: "now", preset: "spend", commands: ["gen-assets", "eval:real"] }; // prettier-ignore
+  assert.equal(cardParts(spend).findings, "gen-assets\neval:real");
+  assert.equal(cardParts({ ...spend, commands: [] }).findings, null);
+});
+
 void test("form: a default picked twice is one pick (a Set, like form.js), sent once", () => {
   /** @type {FormField[]} */
   const fields = [

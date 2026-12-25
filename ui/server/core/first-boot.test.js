@@ -267,6 +267,23 @@ test("the notes are marked seen only after the turn is pushed: a second start ha
   assert.equal(existsSync(seenFile(paused)), false);
 });
 
+test("a set-up project with an empty list and no answer gets the paid-commands line; answered, a list set, needing setup or no policy block: none (#259)", () => {
+  /** @param {Record<string, unknown> | null} settings @param {boolean} [claude] a CLAUDE.md */
+  const kickWith = (settings, claude = false) => {
+    const dir = project(null);
+    if (settings) writeProjectSettings(dir, settings);
+    if (claude) writeFileSync(path.join(dir, "CLAUDE.md"), "# p\n");
+    return kick(dir).texts;
+  };
+  const [line = "", ...rest] = kickWith({ onboarded: true, policy: { spendPatterns: [] } }, true);
+  assert.deepEqual(rest, []);
+  assert.match(line, /^\[Paid commands\][\s\S]*kind "spend"/);
+  assert.deepEqual(kickWith({ onboarded: true, policy: { spendPatterns: [], spendPatternsAnswered: "2026-12-25" } }), []); // prettier-ignore
+  assert.deepEqual(kickWith({ onboarded: true, policy: { spendPatterns: ["gen-assets"] } }), []);
+  assert.deepEqual(kickWith({ onboarded: false, policy: { spendPatterns: [] } }, true), []); // needs setup
+  assert.deepEqual(kickWith(null), []);
+});
+
 test("a start with a sync hold and a continue note sends one turn carrying both texts", async () => {
   const { dir } = noted(JSON.stringify({ version: 1, entries: ENTRIES }));
   try {

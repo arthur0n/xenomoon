@@ -134,6 +134,17 @@ export function readProjectSetting(projectDir, key) {
 }
 
 /**
+ * readProjectSetting for a writer that must not replace a file it could not read: `undefined`
+ * when the key or the file is absent; THROWS (readRawStrict's message) when the file exists but
+ * is unsafe, unreadable, not JSON or not an object.
+ * @param {string} projectDir @param {string} key @returns {unknown}
+ */
+export function readProjectSettingStrict(projectDir, key) {
+  const raw = readRawStrict(projectDir);
+  return Object.hasOwn(raw, key) ? raw[key] : undefined;
+}
+
+/**
  * Consequential-action policy: the `policy` block of the project's settings file.
  *
  * `push` does not answer "may an agent publish" — a LANE answers that (`pushDecision` in

@@ -386,6 +386,9 @@ if (!recordedWays && rl && !defaultBranch) {
 // human's, edited by hand, never re-asked (#84: the install's .xenomoon.json no longer counts).
 /** @type {string[]} */
 let spendPatterns = [];
+/** The date of the terminal answer (#259): a project answered here is not asked again in a session.
+ * @type {string | undefined} */
+let spendAnswered;
 const hasPolicyBlock = hasProjectSetting(target, "policy");
 if (rl && !hasPolicyBlock) {
   const spendAnswer = (
@@ -396,6 +399,7 @@ if (rl && !hasPolicyBlock) {
         "Comma-separated substrings [empty = none]: ",
     )
   ).trim();
+  spendAnswered = new Date().toISOString();
   spendPatterns = [
     ...new Set(
       spendAnswer
@@ -515,7 +519,7 @@ if (rl && !installed) {
 }
 
 // 6. First-boot flag + consequential-action policy block, create-only (./prepare-project.js).
-seedProjectSettings({ target, hasPolicyBlock, spendPatterns, github: githubBlock });
+seedProjectSettings({ target, hasPolicyBlock, spendPatterns, spendAnswered, github: githubBlock });
 rl?.close();
 
 // The hub is the only entry point (plugin/library/verdicts/hub-is-the-only-entry-point.md).

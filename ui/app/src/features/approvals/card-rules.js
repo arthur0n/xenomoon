@@ -153,15 +153,21 @@ export const boardAskOptions = (t) =>
 export const TYPED_KEPT = "Typed words are kept for the agents; they decide nothing. Only a button decides."; // prettier-ignore
 export const TYPED_ANSWERS = "Your typed words are the answer and close the question.";
 
+/** The block a card shows under its why: a Publish review's findings, else a spend card's
+ * commands, one per line (#259); null when there is neither. @param {Task} t */
+const cardBlock = (t) =>
+  t.findings?.length ? t.findings : t.commands?.length ? t.commands.join("\n") : null;
+
 /** What a board question shows, the one view of the chat card (BoardAskCard.jsx) and the task
  * panel (tasks-view.js rowView, TaskRow.jsx) (#230): what it is about (title), why it is asked now,
- * the findings, the note, each option with what it does, and the fixed line on the typed answer.
+ * the findings (a spend card: its commands as a list), the note, each option with what it does,
+ * and the fixed line on the typed answer.
  * @param {Task} t
  * @returns {{ title: string, why: string | null, findings: string | null, note: string | null, options: { label: string, meaning: string }[], typedLine: string }} */
 export const cardParts = (t) => ({
   title: t.title,
   why: t.why?.trim() ? t.why : null,
-  findings: t.findings?.length ? t.findings : null,
+  findings: cardBlock(t),
   note: t.note?.length ? t.note : null,
   options: boardAskOptions(t),
   typedLine: isWaitCard(t) || t.preset ? TYPED_KEPT : TYPED_ANSWERS,

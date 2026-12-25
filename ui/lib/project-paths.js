@@ -226,7 +226,8 @@ export function protectedStateDeny(name) {
             : name === "chat/"
               ? "The server saves each session's chat there itself; no tool changes it."
               : "The way of working (`waysOfWorking`) is recorded by the owner's answers to the setup " +
-                "questions; every other setting changes through the onboarding / approval-policy flow.";
+                "questions. The paid commands (`policy.spendPatterns`) are saved by the owner's click on the ask tool's card, mcp__ui__ask kind \"spend\" with the commands. " +
+                "Every other setting is the owner's own edit by hand.";
   return (
     `Direct edits of .xenomoon/${name} are refused for every agent: only the framework's own ` +
     `tools write it. ${instead}`

@@ -8,8 +8,9 @@
 
 // how-far, way: the issue questions; develop, branches, worktree, default-stop, go-live: the project
 // setup questions (#151), go-live the last of them; base-repo: the base repo of one code repo
-// (#236), asked like a setup question but in Build only, never in the setup order. Additive: a
-// stored question of any listed kind keeps its preset.
+// (#236), asked like a setup question but in Build only, never in the setup order; spend: which
+// of the project's commands cost money (#259), a chat card like base-repo. Additive: a stored
+// question of any listed kind keeps its preset.
 export const PRESETS = /** @type {const} */ ([
   "how-far",
   "way",
@@ -19,6 +20,7 @@ export const PRESETS = /** @type {const} */ ([
   "worktree",
   "default-stop",
   "base-repo",
+  "spend",
 ]);
 /** The project setup questions, in the order they are asked (#151); go-live is the last. The one
  * list: browser code imports it from here (ui/lib/ways-of-working.js needs node modules). */
@@ -32,11 +34,15 @@ export const SETUP_ORDER = /** @type {const} */ ([
 /** The base repo question (#236): treated as a setup question (chat card only, never on the board,
  * no issue of its own), but not in SETUP_ORDER, so onboarding and the setup order never ask it. */
 export const BASE_REPO_PRESET = "base-repo";
-/** True for a setup question's preset, base-repo included. @param {string | undefined} preset
+/** The paid-commands question (#259): a chat card like base-repo, not in SETUP_ORDER. */
+export const SPEND_PRESET = "spend";
+/** True for a setup question's preset, base-repo and spend included. @param {string | undefined} preset
  * @returns {boolean} */
 export const isSetupPreset = (preset) =>
   preset !== undefined &&
-  (preset === BASE_REPO_PRESET || /** @type {readonly string[]} */ (SETUP_ORDER).includes(preset));
+  (preset === BASE_REPO_PRESET ||
+    preset === SPEND_PRESET ||
+    /** @type {readonly string[]} */ (SETUP_ORDER).includes(preset));
 export const MAX_OPTIONS = 8;
 export const MAX_LABEL = 120;
 // A meaning is one or two sentences naming up to two branches (ways-of-working.js meanings()):
@@ -72,10 +78,14 @@ export function clampOptions(options) {
  * @param {TaskOption} opt @returns {string} */
 export const optionLabel = (opt) => (typeof opt === "string" ? opt : opt.label);
 
-/** The valid preset fields of `spec`; an unknown preset, a repo not `owner/name`, or an issue
- * that is not a positive integer is left out.
- * @param {{ preset?: unknown, repo?: unknown, issue?: unknown } | undefined} spec
- * @returns {{ preset?: QuestionPreset, repo?: string, issue?: number }} */
+/** The preset fields a question task carries (#259: a spend card's project folder and commands).
+ * @typedef {{ preset?: QuestionPreset, repo?: string, issue?: number, project?: string, commands?: string[] }} PresetFields */
+
+/** The valid preset fields of `spec`; an unknown preset, a repo not `owner/name`, an issue that is
+ * not a positive integer, a project that is no non-empty string, or commands that are not all
+ * strings is left out.
+ * @param {{ preset?: unknown, repo?: unknown, issue?: unknown, project?: unknown, commands?: unknown } | undefined} spec
+ * @returns {PresetFields} */
 export function presetFields(spec) {
   const preset = PRESETS.find((p) => p === spec?.preset);
   const repo = typeof spec?.repo === "string" && REPO.test(spec.repo) ? spec.repo : undefined;
@@ -84,16 +94,32 @@ export function presetFields(spec) {
     ...(preset ? { preset } : {}),
     ...(repo ? { repo } : {}),
     ...(Number.isInteger(issue) && issue > 0 ? { issue } : {}),
+    ...spendFields(spec),
   };
 }
 
-/** Do two tasks' preset fields match (repo compared case-insensitively, as GitHub does)?
- * @param {{ preset?: string, repo?: string, issue?: number }} a
- * @param {{ preset?: string, repo?: string, issue?: number }} b @returns {boolean} */
+/** A spend card's valid fields of `spec` (#259): a non-empty project folder, commands all strings.
+ * @param {{ project?: unknown, commands?: unknown } | undefined} spec
+ * @returns {{ project?: string, commands?: string[] }} */
+function spendFields(spec) {
+  const project = typeof spec?.project === "string" && spec.project ? spec.project : undefined;
+  const list = spec?.commands;
+  const ok = Array.isArray(list) && list.every((c) => typeof c === "string");
+  return {
+    ...(project ? { project } : {}),
+    ...(ok ? { commands: /** @type {string[]} */ ([...list]) } : {}),
+  };
+}
+
+/** Do two tasks' preset fields match (repo compared case-insensitively, as GitHub does; a spend
+ * card's project and commands exactly)?
+ * @param {PresetFields} a @param {PresetFields} b @returns {boolean} */
 export const samePreset = (a, b) =>
   a.preset === b.preset &&
   (a.repo ?? "").toLowerCase() === (b.repo ?? "").toLowerCase() &&
-  a.issue === b.issue;
+  a.issue === b.issue &&
+  (a.project ?? "") === (b.project ?? "") &&
+  JSON.stringify(a.commands ?? null) === JSON.stringify(b.commands ?? null);
 
 /** The answer of the newest answered question task with this preset, repo and issue, or null.
  * Newest = latest `created`; on a tie, the later one in the list. Null also when `want` lacks a

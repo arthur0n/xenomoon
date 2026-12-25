@@ -36,6 +36,7 @@ import {
 } from "../../lib/project-settings.js";
 import { readWaysOfWorking, writeWaysOfWorking } from "../../lib/ways-of-working.js";
 import { loadWorkspace } from "../../lib/workspace.js";
+import { SPEND_ANSWERED_KEY } from "../../lib/spend-answer.js";
 import { runGit } from "../../lib/framework-remote.js";
 import { WEEKLY_FILES } from "./weekly-health.js";
 
@@ -356,10 +357,19 @@ function keptGithubLine(target, existing, block) {
 /**
  * Step 6 of `forge new` for one project: the first-boot flag + the policy block, create-only,
  * and the `github` block when the install flags gave one (create-only too).
- * @param {{ target: string, hasPolicyBlock: boolean, spendPatterns: string[], github?: Record<string, unknown> | null }} opts
+ * `spendAnswered`: the date the owner answered the paid-commands question in the terminal (#259),
+ * written as `policy.spendPatternsAnswered` so the question is not asked again; absent when it
+ * was not asked.
+ * @param {{ target: string, hasPolicyBlock: boolean, spendPatterns: string[], spendAnswered?: string, github?: Record<string, unknown> | null }} opts
  * @returns {void}
  */
-export function seedProjectSettings({ target, hasPolicyBlock, spendPatterns, github = null }) {
+export function seedProjectSettings({
+  target,
+  hasPolicyBlock,
+  spendPatterns,
+  spendAnswered,
+  github = null,
+}) {
   // 6. First-boot flag: the SERVER kicks off onboarding in the first UI session (the session
   //    has the plugin loaded, so the command exists with full tooling — forms + board). Only
   //    set on a fresh install; a re-install of an already-onboarded project keeps its flag.
@@ -382,6 +392,7 @@ export function seedProjectSettings({ target, hasPolicyBlock, spendPatterns, git
         branchCreate: "ask",
         spend: "ask",
         spendPatterns,
+        ...(spendAnswered ? { [SPEND_ANSWERED_KEY]: spendAnswered } : {}),
         codexReview: "ask",
       };
     if (github && hasProjectSetting(target, "github"))

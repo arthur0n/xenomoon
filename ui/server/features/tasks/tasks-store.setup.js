@@ -22,6 +22,8 @@ import {
 import { projectBranchFacts } from "../../../lib/git-branches.js";
 import { optionLabel } from "../../../lib/question-preset.js";
 import { NO_BASE_REPO, baseRepoSettingsDir, writeBaseRepo } from "../../cli/base-repo.js";
+import { SAVE_SPEND, spendTarget, writeSpendAnswer } from "../../../lib/spend-answer.js";
+import { ownerBoardDir } from "../../../lib/workspace.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/ways-of-working.js").SetupKind} SetupKind */
@@ -238,7 +240,9 @@ function keepOwnWords(list, task, text) {
       ? "and the issue"
       : kind === "base-repo"
         ? "and the code repo"
-        : "suggesting the option that matches";
+        : kind === "spend"
+          ? "with the commands the owner named"
+          : "suggesting the option that matches";
   const info = `Not recorded: kept as the owner's own words; a confirmation is needed. Ask again with the ask tool, kind "${kind}", ${how}; only the owner's click on it records it.`;
   /** @type {Task} */
   const next = { ...task, ownWords: words, note: info };
@@ -254,6 +258,7 @@ function keepOwnWords(list, task, text) {
  * @returns {{ list: Task[], info?: string } | undefined} */
 function recordClick(list, task) {
   if (task.preset === "base-repo") return recordBaseRepo(list, task);
+  if (task.preset === "spend") return recordSpend(list, task);
   const kind = OWN_WORDS_KINDS.find((k) => k === task.preset);
   if (!kind) return { list };
   if (!validAnswer(list, task, kind)) return undefined;
@@ -293,6 +298,30 @@ function recordBaseRepo(list, task) {
   return { list: list.map((t) => (t === task ? { ...rest, note: info } : t)), info };
 }
 
+/** A click on a `spend` card (#259): "Save these commands" adds the card's commands to
+ * `policy.spendPatterns`, "None of them" adds none; both set the answered mark, through
+ * spend-answer.js's one writer, in the card's project folder (spendTarget: only a project that
+ * answers on this board). Undefined (kept as words, the question stays open) when nothing could be
+ * written. @param {Task[]} list the list with `task` answered @param {Task} task
+ * @returns {{ list: Task[], info: string } | undefined} */
+function recordSpend(list, task) {
+  const commands = task.answer === SAVE_SPEND ? (task.commands ?? []) : [];
+  const dir = spendTarget(task.project, ownerBoardDir(PROJECT_DIR, { lenient: true }));
+  const why = dir
+    ? writeSpendAnswer(dir, commands, new Date().toISOString())
+    : `the card's project (${task.project ?? "none"}) does not answer on this board`;
+  if (why) {
+    console.log(`tasks: ${task.id} (spend) — not recorded: ${why}`);
+    return undefined;
+  }
+  const info = commands.length
+    ? `Recorded: paid commands ${commands.join(", ")} → policy.spendPatterns in ${dir}/.xenomoon/settings.json; a command that contains one asks the owner first.`
+    : `Recorded: no paid commands; the question is not asked again (${dir}/.xenomoon/settings.json).`;
+  console.log(`tasks: ${task.id} (spend) — ${info}`);
+  const { note: _stale, ...rest } = task;
+  return { list: list.map((t) => (t === task ? { ...rest, note: info.slice(0, 500) } : t)), info };
+}
+
 /** An answer on a preset question (setup kinds and how-far; #151 C5): only a click on one of the
  * question's option labels (`typed` not true) records; typed words, or text that is no option
  * label, are kept (keepOwnWords). Undefined when the op is no answer on a preset question.
@@ -303,6 +332,9 @@ export function presetAnswer(list, op) {
   if (op.answer == null) return undefined;
   const found = list.find((t) => t.id === op.id);
   if (found?.kind !== "question" || !found.preset) return undefined;
+  // A spend card takes one answer: a second one (a stale page) would save a list the owner replaced.
+  if (found.preset === "spend" && (found.answer != null || found.status === "done"))
+    return { list, error: `answer refused: ${found.id} is already answered; nothing was stored.` }; // prettier-ignore
   const words = keptOwnWords(found);
   const task = words == null ? found : { ...found, ownWords: words };
   const base = list.map((t) => (t === found ? task : t));

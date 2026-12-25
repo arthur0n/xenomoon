@@ -120,6 +120,9 @@ test("protectedStateFile keeps the project root when the typed path differs only
 test("protectedStateDeny names what to use instead", () => {
   assert.match(protectedStateDeny("tasks.json"), /mcp__ui__tasks/);
   assert.match(protectedStateDeny("settings.json"), /setup\s+questions/);
+  // #259: the paid commands name the spend card, never a flow that does not exist.
+  assert.match(protectedStateDeny("settings.json"), /mcp__ui__ask kind "spend"/);
+  assert.doesNotMatch(protectedStateDeny("settings.json"), /approval-policy flow/);
 });
 
 test("protectedStateFile protects the owner board's tree: a child-bound session's workspace-root tasks.json", () => {

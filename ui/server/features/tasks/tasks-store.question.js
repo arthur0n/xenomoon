@@ -42,7 +42,7 @@ const trimmedOptions = (options) =>
 /** One question as addQuestion files it: `why` is why the owner is asked now (#230), `note` the
  * card's detail line (a free question's recommendation, #211), `askedBy` the asking session (#156).
  * @typedef {{ question: string, options?: TaskOption[], agent: string | undefined, now: string,
- *   preset?: { preset?: QuestionPreset, repo?: string, issue?: number }, askedBy?: string,
+ *   preset?: import("../../../lib/question-preset.js").PresetFields, askedBy?: string,
  *   note?: string, why?: string }} QuestionSpec */
 
 /** File an async question into `list` (changed in place), with addQuestion's dedup: a duplicate of

@@ -70,18 +70,36 @@ test("helper update and remove: one line naming the task and its state", async (
   assert.doesNotMatch(upd + rem, /OBJECTIVE|OPEN:/);
 });
 
-test("helper complete_open: one line, none of yours open, or which", async () => {
+test("helper complete_open: one line naming what it closed, and what is still open", async () => {
   const call = setup();
   await board(call);
   await call({ op: "add", title: "scratch", _by: "dev" });
-  const none = await call({ op: "complete_open", _by: "dev" });
-  oneLine(none);
-  assert.match(none, /none of yours is open/);
+  const closed = await call({ op: "complete_open", _by: "dev" });
+  oneLine(closed);
+  assert.equal(closed, 'Closed t5 "scratch" [done].');
   await call({ op: "flow", issue: 86, _by: "dev" }); // a flow task: complete_open leaves it open
   const which = await call({ op: "complete_open", _by: "dev" });
   oneLine(which);
-  assert.match(which, /still open: t6 "#86 · Screening[^"]*" \[in_progress\]\.$/);
+  assert.match(which, /^You had no open task to close\. Still open: t6 "#86 · Screening[^"]*" \[in_progress\]\.$/); // prettier-ignore
   assert.doesNotMatch(which, /OBJECTIVE|t5 read/);
+});
+
+test("#262 two helpers, both background: the answer names only the caller's own tasks", async () => {
+  const call = setup();
+  await board(call);
+  await call({ op: "add", tasks: [{ title: "a1 one" }, { title: "a1 two" }], _by: "background", _agentId: "a1" }); // prettier-ignore
+  await call({ op: "add", title: "a2 one", _by: "background", _agentId: "a2" });
+  await call({ op: "add", title: "old one", _by: "background" }); // no id, from before #262
+  const a1 = await call({ op: "complete_open", _by: "background", _agentId: "a1" });
+  oneLine(a1);
+  assert.equal(a1, 'Closed t5 "a1 one" [done], t6 "a1 two" [done].');
+  const again = await call({ op: "complete_open", _by: "background", _agentId: "a1" });
+  assert.equal(again, "You had no open task to close.");
+  const open = store
+    .readTasks()
+    .filter((t) => t.status !== "done")
+    .map((t) => t.title);
+  assert.ok(open.includes("a2 one") && open.includes("old one"), open.join(", "));
 });
 
 test("helper: a wrong number says so and how to get the numbers back", async () => {

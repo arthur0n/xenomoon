@@ -71,8 +71,11 @@ const PLAIN_ALLOW_TOOLS = new Set([AUTONOMOUS_TOOL, EPIC_TOOL]);
 /** Auto-allow result for a UI-control tool, or null if `toolName` isn't one.
  * @param {string} toolName @param {Record<string, unknown>} input @param {string} agent */
 export function uiControlAllow(toolName, input, agent) {
-  if (STAMP_BY_TOOLS.has(toolName))
-    return { behavior: /** @type {const} */ ("allow"), updatedInput: { ...input, _by: agent } };
+  if (STAMP_BY_TOOLS.has(toolName)) {
+    // `_agentId` is set only by the sub-agent grant hook (#262): one the caller sent is dropped.
+    const { _agentId: _dropped, ...rest } = input;
+    return { behavior: /** @type {const} */ ("allow"), updatedInput: { ...rest, _by: agent } };
+  }
   if (PLAIN_ALLOW_TOOLS.has(toolName))
     return { behavior: /** @type {const} */ ("allow"), updatedInput: input };
   return null;

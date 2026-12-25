@@ -117,5 +117,28 @@ void test("#216: a sub-agent that sends _by main gets _by background from the gr
   assert.equal(out?.permissionDecision, "allow");
   assert.deepEqual(out?.updatedInput, { question: "Debrief?", _by: "background" });
   const bare = hook({ tool_name: "mcp__ui__tasks", agent_id: "a1", tool_input: { op: "add" } });
-  assert.deepEqual(bare?.updatedInput, { op: "add", _by: "background" });
+  assert.deepEqual(bare?.updatedInput, { op: "add", _by: "background", _agentId: "a1" });
+});
+
+void test("#262: the grant hook sends the helper's own id as _agentId, for the tasks tool only", () => {
+  const forged = { op: "complete_open", _agentId: "a2" };
+  const tasks = hook({ tool_name: "mcp__ui__tasks", agent_id: "a1", tool_input: forged });
+  assert.deepEqual(tasks?.updatedInput, { op: "complete_open", _by: "background", _agentId: "a1" }); // prettier-ignore
+  const ask = hook({ tool_name: "mcp__ui__ask", agent_id: "a1", tool_input: { question: "Q?" } });
+  assert.deepEqual(ask?.updatedInput, { question: "Q?", _by: "background" });
+});
+
+void test("#262: the approver drops an _agentId the caller sent; the main agent never carries one", async () => {
+  const canUse = makeCanUseTool({
+    session: /** @type {any} */ ({ policy: "ask", autonomousActive: false }),
+    sessionAllowed: new Set(),
+    waitFor: /** @type {any} */ (async () => ({ allow: true })),
+    log: () => undefined,
+    agentByTool: new Map(),
+    callers: makeCallerQueue(),
+    pausedNow: () => null,
+  });
+  const opts = { toolUseID: "po-main-id", requestId: "r1", signal: new AbortController().signal };
+  const d = await canUse("mcp__ui__tasks", { op: "complete_open", _agentId: "a2" }, opts);
+  assert.deepEqual(/** @type {{ updatedInput?: unknown }} */ (d).updatedInput, { op: "complete_open", _by: "main" }); // prettier-ignore
 });

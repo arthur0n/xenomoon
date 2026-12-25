@@ -70,7 +70,7 @@ const todoIssue = (spec) =>
   spec.owner === "user" && !spec.kind ? presetFields({ issue: spec.issue }).issue : undefined;
 
 /** A task; an ASYNC TODO that names its issue is titled "#N: <title>" and keeps `issue` (#211).
- * @param {Task[]} list @param {{ title?: string, owner?: string, note?: string, status?: string, agent?: string, kind?: Task["kind"], options?: unknown[], answer?: string, issue?: string | number }} spec @param {string} now @returns {Task} */
+ * @param {Task[]} list @param {{ title?: string, owner?: string, note?: string, status?: string, agent?: string, agentId?: string, kind?: Task["kind"], options?: unknown[], answer?: string, issue?: string | number }} spec @param {string} now @returns {Task} */
 export function makeTask(list, spec, now) {
   const issue = todoIssue(spec);
   const title = String(spec.title ?? "untitled");
@@ -87,6 +87,8 @@ export function makeTask(list, spec, now) {
     // orchestrator; "background" = a bridged background worker; otherwise the
     // sub-agent's subagent_type. Internal — the client renderer ignores it.
     agent: spec.agent ? String(spec.agent).slice(0, 80) : undefined,
+    // A helper's own id (#262), from the sub-agent grant hook: two "background" helpers differ by it.
+    ...(spec.agentId ? { agentId: String(spec.agentId).slice(0, 80) } : {}),
     // Async-question fields (mcp__ui__ask). Absent on ordinary tasks.
     ...(spec.kind === "question" || spec.kind === "objective" ? { kind: spec.kind } : {}),
     ...(clampOptions(spec.options) ? { options: clampOptions(spec.options) } : {}),
@@ -95,6 +97,14 @@ export function makeTask(list, spec, now) {
     created: now,
   };
 }
+
+/** Whether `t` is an agent task of the caller: its label is `agent` and, when `agentId` is given (a
+ * helper's op complete_open, #262), its id is `agentId` too; a task with no id then is not.
+ * @param {Task} t @param {string | undefined} agent @param {string} [agentId] @returns {boolean} */
+export const isCallersTask = (t, agent, agentId) =>
+  t.owner === "agent" &&
+  (agent == null || t.agent === agent) &&
+  (agentId == null || t.agentId === agentId);
 
 // The open-flow predicate and the issue lookup live in ui/lib/flow-key.js (#179).
 export { FLOW_TITLE, findOpenFlow, flowIssueOf, isOpenFlow };

@@ -11,6 +11,7 @@ import path from "node:path";
 const scratch = mkdtempSync(path.join(tmpdir(), "xeno-tasktool-"));
 process.env.GAME_DIR = scratch;
 const { makeTool, textOf, args } = await import("./task-tool-test-support.js");
+const store = await import("../features/tasks/tasks-store.js");
 
 beforeEach(() => {
   rmSync(path.join(scratch, ".xenomoon"), { recursive: true, force: true });
@@ -54,6 +55,41 @@ test("complete_open: closes only the caller's own open agent tasks", async () =>
   assert.equal(byTitle.get("dig tunnels"), "done");
   assert.equal(byTitle.get("paint sky"), "pending"); // another agent's task is untouched
   assert.equal(byTitle.get("approve palette"), "pending"); // user-owned — never auto-closed
+});
+
+test("#262 complete_open of two helpers, both background: each closes only its own id", async () => {
+  const { t, lastTasks } = makeTool();
+  /** @param {string} title @param {string} [id] */
+  const add = (title, id) => t.handler(args({ op: "add", title, _by: "background", _agentId: id }), {}); // prettier-ignore
+  await add("a1 work", "a1");
+  await add("a2 work", "a2");
+  await add("old work"); // a task from before #262: no id
+  await t.handler(args({ op: "add", title: "main work", _by: "main", _agentId: "a1" }), {});
+  const byTitle = () => new Map(lastTasks().map((task) => [task.title, task]));
+  assert.equal(byTitle().get("a1 work")?.agentId, "a1");
+  assert.equal(byTitle().get("main work")?.agentId, undefined); // only a helper's id is kept
+  await t.handler(args({ op: "complete_open", _by: "background", _agentId: "a1" }), {});
+  const after = byTitle();
+  assert.equal(after.get("a1 work")?.status, "done");
+  assert.equal(after.get("a2 work")?.status, "pending"); // the other helper's task stays open
+  assert.equal(after.get("old work")?.status, "pending"); // no id: a helper leaves it open
+  assert.equal(after.get("main work")?.status, "pending");
+  // The turn-end clean-up, no helper left running, still closes both, the one with no id too.
+  const swept = store.closeStragglerTasks(new Set(), false);
+  const left = new Map((swept ?? []).map((task) => [task.title, task.status]));
+  assert.equal(left.get("a2 work"), "done");
+  assert.equal(left.get("old work"), "done");
+  assert.equal(left.get("main work"), "pending");
+});
+
+test("#262 the main agent's complete_open closes its own tasks as before, whatever _agentId", async () => {
+  const { t, lastTasks } = makeTool();
+  await t.handler(args({ op: "add", title: "main work", _by: "main" }), {});
+  await t.handler(args({ op: "add", title: "a2 work", _by: "background", _agentId: "a2" }), {});
+  await t.handler(args({ op: "complete_open", _by: "main", _agentId: "zz" }), {});
+  const byTitle = new Map(lastTasks().map((task) => [task.title, task.status]));
+  assert.equal(byTitle.get("main work"), "done");
+  assert.equal(byTitle.get("a2 work"), "pending");
 });
 
 test("objective: pinned first in every result, survives complete_open, replaced not stacked, closed by status done", async () => {

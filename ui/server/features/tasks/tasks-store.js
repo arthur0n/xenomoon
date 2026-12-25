@@ -16,6 +16,7 @@ import {
   findOpenFlow,
   flowIssueOf,
   flowLine,
+  isCallersTask,
   isOpenFlow,
   makeTask,
   markObjective,
@@ -264,7 +265,7 @@ function nextOp(list, issue, rules) {
  * waiting state IS written). `info` is op "flow"'s and op "next"'s status line. Every board mutation
  * path (tasks tool, browser task_update) goes through here, so the flow-task guard
  * lives here and nowhere else.
- * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, _session?: string, answer?: string, typed?: boolean, issue?: string | number, to?: string, waitsFor?: string | number, confirmed?: boolean, why?: string, slice?: number, red?: boolean, package?: unknown, adopt?: unknown, accept?: unknown, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string, issue?: string | number }> }} op
+ * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, _agentId?: string, _session?: string, answer?: string, typed?: boolean, issue?: string | number, to?: string, waitsFor?: string | number, confirmed?: boolean, why?: string, slice?: number, red?: boolean, package?: unknown, adopt?: unknown, accept?: unknown, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string, issue?: string | number }> }} op
  *   `_session` is the store's own (from `origin.session`): a value the caller put there is replaced
  * @param {string} now
  * @param {OpOrigin} [origin] default: not the owner, no session
@@ -285,9 +286,9 @@ export function applyTaskOp(op, now, origin = {}, publishDeps) {
   if (op.op === "add") {
     const specs = Array.isArray(op.tasks) ? op.tasks : [op];
     for (const spec of specs) {
-      // `_by` (the creating agent) rides on the top-level op — inject it into
-      // every spec, including each entry of a batch add, for closeOpenByAgent.
-      const task = makeTask(list, { ...spec, agent: op._by }, now);
+      // `_by` (the creating agent) and a helper's `_agentId` (#262) ride on the top-level op —
+      // inject them into every spec, including each entry of a batch add, for the closers.
+      const task = makeTask(list, { ...spec, agent: op._by, agentId: op._agentId }, now);
       list.push(task);
     }
   } else if (op.op === "update") {
@@ -715,19 +716,16 @@ export function addQuestion(q) {
 /** Mark `done` every open (not-done) `owner:"agent"` task, optionally scoped to
  * one creating agent. The deterministic close: callers pass the finishing agent's
  * label so only its tasks close (see closeOpenByAgent / the `complete_open` op).
- * With no `agent`, closes ALL open agent tasks (blunt fallback). Always returns
- * the new list so the caller can broadcast + summarize.
- * @param {string} [agent] @returns {Task[]} */
-export function closeOpenAgentTasks(agent) {
+ * With no `agent`, closes ALL open agent tasks (blunt fallback). With `agentId` (a helper's
+ * op complete_open, #262), only the tasks with that label AND that id: a task with no id stays.
+ * Always returns the new list so the caller can broadcast + summarize.
+ * @param {string} [agent] @param {string} [agentId] @returns {Task[]} */
+export function closeOpenAgentTasks(agent, agentId) {
   // An open flow task is closed only by op "flow" (setFlow), a wait card only by the owner's answer.
   const all = readTasks();
   const held = heldWaitCards(all);
   const list = all.map((t) =>
-    t.owner === "agent" &&
-    t.status !== "done" &&
-    t.kind !== "flow" &&
-    !held.has(t.id) &&
-    (agent == null || t.agent === agent)
+    isCallersTask(t, agent, agentId) && t.status !== "done" && t.kind !== "flow" && !held.has(t.id)
       ? { ...t, status: /** @type {Task["status"]} */ ("done") }
       : t,
   );
@@ -736,10 +734,9 @@ export function closeOpenAgentTasks(agent) {
 }
 
 /** Close a specific agent's open tasks (its scratchpad) — called when that
- * sub-agent finishes (task_notification). Same-label workers running in parallel
- * would close each other's tasks, but the orchestrator forbids backgrounding two
- * workers on the same files and foreground runs serially, so collisions don't
- * arise in practice. @param {string} agent @returns {Task[]} */
+ * sub-agent finishes (task_notification). It closes by label only: same-label workers
+ * running in parallel close each other's tasks here. A helper's own op complete_open
+ * closes by label and id instead (#262). @param {string} agent @returns {Task[]} */
 export function closeOpenByAgent(agent) {
   return closeOpenAgentTasks(agent);
 }

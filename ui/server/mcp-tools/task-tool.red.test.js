@@ -37,6 +37,7 @@ function args(input) {
     id: undefined,
     status: undefined,
     _by: undefined,
+    _agentId: undefined,
     issue: undefined,
     to: undefined,
     slice: undefined,

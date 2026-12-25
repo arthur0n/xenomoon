@@ -54,6 +54,8 @@ if [ "$op" = "pause" ] || [ "$op" = "continue" ]; then
 fi
 
 # The grant stamps `_by: "background"` over whatever the sub-agent sent (#216): a sub-agent that
-# sends `_by: "main"` is not the main session (a no-issue question passes only for "main").
-printf '%s' "$payload" | jq -c '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"allow",permissionDecisionReason:"xenomoon: sub-agent async UI-control tool (background-safe grant)",updatedInput:((.tool_input // {}) + {_by:"background"})}}'
+# sends `_by: "main"` is not the main session (a no-issue question passes only for "main"). For the
+# tasks tool only, it also stamps the helper's own `agent_id` as `_agentId` over any the helper sent
+# (#262), so op complete_open closes that helper's tasks and not those of every "background" helper.
+printf '%s' "$payload" | jq -c --arg id "$agent_id" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"allow",permissionDecisionReason:"xenomoon: sub-agent async UI-control tool (background-safe grant)",updatedInput:((.tool_input // {}) + {_by:"background"} + (if .tool_name == "mcp__ui__tasks" then {_agentId:$id} else {} end))}}'
 exit 0

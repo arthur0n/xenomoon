@@ -83,7 +83,7 @@ const othersRunning = () => Math.max(0, runningNow() - 1);
  * @param {string} [key] the calling session's key (#156): a wait card the op opens asks it
  * @returns {{ list: import("../../lib/types.js").Task[], error?: string, info?: string }} */
 function runOp(input, now, key) {
-  if (input.op === "complete_open") return { list: closeOpenAgentTasks(input._by) };
+  if (input.op === "complete_open") return { list: closeOpenAgentTasks(input._by, input._agentId) };
   if (input.op === "pause") {
     return { list: readTasks(), info: pauseOp(input.op, PROJECT_DIR, now, othersRunning()) };
   }
@@ -118,7 +118,7 @@ const DESCRIPTION =
   "ask tool). Each raises an alert for the owner and never blocks the agents. It does " +
   "NOT pause the session. Keep tasks small and discrete. Every result of the main agent lists the tasks " +
   "still OPEN, so you can always see what's unfinished. A helper agent gets one line after add, update, remove " +
-  `and complete_open: the new task numbers, or the task and its state. ${LOST_NUMBERS} ` +
+  `and complete_open: the new task numbers, the task and its state, or the tasks complete_open closed and those of yours still open. ${LOST_NUMBERS} ` +
   "Before you hand off or end " +
   'your run, call op "complete_open" once to close all your own open tasks. ' +
   'op "objective" pins the human\'s standing ask for the session (title = their words, ' +
@@ -145,7 +145,7 @@ const DESCRIPTION =
   'When the owner says pause, call op "pause"; when the owner says continue, call op "continue".';
 
 /** One call of the tool: run the op, broadcast the board, and give the answer's text.
- * @param {Parameters<typeof applyTaskOp>[0] & { _by?: string }} input
+ * @param {Parameters<typeof applyTaskOp>[0] & { _by?: string, _agentId?: string }} input
  * @param {(obj: import("../../lib/types.js").OutMsg) => void} send @param {string} [key]
  * @returns {string} */
 function answerOp(input, send, key) {
@@ -153,16 +153,18 @@ function answerOp(input, send, key) {
   // is granted by the allow-subagent-ui-control hook (which bypasses canUseTool), and the
   // hook stamps `_by: "background"`. A call with no stamp is attributed to "background" too.
   const by = input._by ?? "background";
+  // The hook also stamps a helper's own id (#262); it counts only for a "background" caller.
+  const agentId = by === "background" ? input._agentId : undefined;
   // A helper's small change gets one line, not the board (#250): read on the RAW `_by`.
   const short = isHelperSmallOp(input);
   const before = short ? readTasks() : [];
   const now = new Date().toISOString();
-  const { list, error, info } = runOp({ ...input, _by: by }, now, key);
+  const { list, error, info } = runOp({ ...input, _by: by, _agentId: agentId }, now, key);
   send({ type: "tasks", tasks: list });
   // A refusal is reported first, then op "flow"'s or op "next"'s status line, then the board.
   const notice = pauseNoticeFor(PROJECT_DIR, input.op, [error, info], othersRunning());
   const more = error ? null : moreWorkFor(input, list, now, key);
-  const tail = !short ? summarize(list) : !error && shortAnswer(input, by, before, list);
+  const tail = !short ? summarize(list) : !error && shortAnswer(input, by, before, list, agentId);
   return [error, info, more, notice, tail].filter(Boolean).join("\n");
 }
 
@@ -258,6 +260,8 @@ export function makeTaskTool(send, key) {
       accept: ACCEPT,
       // Internal: the creating agent, set by the server (canUseTool) — do not set it yourself.
       _by: z.string().optional().describe("internal — server-set; ignore"),
+      // Internal: a helper's own id, set by the sub-agent grant hook (#262) — do not set it yourself.
+      _agentId: z.string().optional().describe("internal — server-set; ignore"),
     },
     async (input) => ({ content: [{ type: "text", text: answerOp(input, send, key) }] }),
     // The task board and flow tool must always be loaded: tool search never defers this schema.

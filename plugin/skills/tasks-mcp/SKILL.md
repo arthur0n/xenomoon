@@ -13,7 +13,8 @@ metadata:
 Calling it never pauses the session — call it freely between other tool calls. **Every result
 of the main agent lists the tasks still OPEN (with their ids)** — read it to see what's left and
 to get the `id` you need for `update`/`remove`. **A helper agent gets one line** after `add`,
-`update`, `remove` and `complete_open`: the new task numbers, or the task and its state. Lost
+`update`, `remove` and `complete_open`: the new task numbers, the task and its state, or the
+tasks `complete_open` closed and those of yours still open. Lost
 numbers: send `{op:"next", issue:<your issue>}`; no issue number: `{op:"next"}`, the board is
 under the refusal line.
 

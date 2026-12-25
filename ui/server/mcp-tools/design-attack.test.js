@@ -120,6 +120,7 @@ async function flow(issue, to) {
         id: undefined,
         status: undefined,
         _by: "main",
+        _agentId: undefined,
         slice: undefined,
         red: undefined,
         tag: undefined,

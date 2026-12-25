@@ -21,6 +21,8 @@ import { commitRuleWhy } from "./commit-rule.js";
 import { howFarCommitRefusal } from "./issuekit-commit.howfar.js";
 import { listLabels } from "./issuekit-labels.js";
 import { frameworkPluginDir } from "../core/project-domain.js";
+import { updateCommitted, updateToCommit } from "./issuekit-plumb.branch-update.upstream.js";
+import { withBaseMark } from "./base-repo.js";
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
 /** @typedef {import("../../lib/github-context.js").IssueRefForm} IssueRefForm */
@@ -380,6 +382,24 @@ export function stampLabels(repo, num, name, ghFn) {
 }
 
 /**
+ * What is committed in `cwd`: the staged paths and the base repo update of issue `num` in progress
+ * (#236; null when none). The update is committed whole, as ONE commit with two parents, even when
+ * it changes no file; any other merge in progress is refused (updateToCommit). Else nothing staged
+ * is refused.
+ * @param {string} cwd @param {string} num
+ * @returns {{ files: string[], update: ReturnType<typeof updateToCommit> }} */
+function stagedChange(cwd, num) {
+  const update = updateToCommit(cwd, num);
+  // --no-renames: a rename is its deletion plus its addition, so each side sorts on its own path.
+  const files = git(["diff", "--cached", "--name-only", "--no-renames", "-z"], cwd)
+    .split("\0")
+    .filter(Boolean);
+  if (!files.length && !update)
+    throw new Error("nothing staged — stage the fix first (the commit stage records what QA saw)");
+  return { files, update };
+}
+
+/**
  * `issuekit commit <#N> -m "<message>"` — commit the staged fix for an issue, split into up to
  * three commits (code, tests, docs/chore; #138), then reconcile its deploy-gate labels once. Never
  * pushes: in a project session the main session publishes with the publish tool (mcp__ui__publish);
@@ -416,13 +436,7 @@ export function cmdCommit(num, flags, deps = {}) {
   const full = commitMessage(message, num, form, repo);
   const github = projectGithub(cwd, findConfig(cwd));
   assertCommitIdentity(cwd, github, env);
-
-  // --no-renames: a rename is its deletion plus its addition, so each side sorts on its own path.
-  const files = git(["diff", "--cached", "--name-only", "--no-renames", "-z"], cwd)
-    .split("\0")
-    .filter(Boolean);
-  if (!files.length)
-    throw new Error("nothing staged — stage the fix first (the commit stage records what QA saw)");
+  const { files, update } = stagedChange(cwd, num);
 
   // The owner's "How far: no commit" (#151) refuses before the gate is asked; the gate reads it too.
   const stop = howFarCommitRefusal(repo, num, ghFn);
@@ -435,9 +449,12 @@ export function cmdCommit(num, flags, deps = {}) {
 
   // Labels only after every commit landed: labels claiming a fix is committed when it is not are
   // worse than no labels.
-  commitSteps(commitPlan(files, full, num, form), num, form, cwd, () => {
+  // The update's commit carries the mark that says which commits are the base repo's (#236).
+  const steps = update ? [{ kind: /** @type {const} */ ("code"), paths: files, message: withBaseMark(full, update.base) }] : commitPlan(files, full, num, form); // prettier-ignore
+  commitSteps(steps, num, form, cwd, () => {
     assertCommitIdentity(cwd, github, env, readGitFacts, "");
   });
+  if (update) updateCommitted(cwd, update);
 
   // Bookkeeping, in the same call as the act it records. This used to be a separate model step, and
   // skipping it left merged fixes open forever (the deploy workflow closes on `fixed-pending-deploy`).

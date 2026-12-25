@@ -7,8 +7,9 @@
 /** @typedef {import("./types.js").TaskOption} TaskOption */
 
 // how-far, way: the issue questions; develop, branches, worktree, default-stop, go-live: the project
-// setup questions (#151), go-live the last of them. Additive: a stored question of any listed kind
-// keeps its preset.
+// setup questions (#151), go-live the last of them; base-repo: the base repo of one code repo
+// (#236), asked like a setup question but in Build only, never in the setup order. Additive: a
+// stored question of any listed kind keeps its preset.
 export const PRESETS = /** @type {const} */ ([
   "how-far",
   "way",
@@ -17,6 +18,7 @@ export const PRESETS = /** @type {const} */ ([
   "branches",
   "worktree",
   "default-stop",
+  "base-repo",
 ]);
 /** The project setup questions, in the order they are asked (#151); go-live is the last. The one
  * list: browser code imports it from here (ui/lib/ways-of-working.js needs node modules). */
@@ -27,9 +29,14 @@ export const SETUP_ORDER = /** @type {const} */ ([
   "default-stop",
   "go-live",
 ]);
-/** True for a setup question's preset. @param {string | undefined} preset @returns {boolean} */
+/** The base repo question (#236): treated as a setup question (chat card only, never on the board,
+ * no issue of its own), but not in SETUP_ORDER, so onboarding and the setup order never ask it. */
+export const BASE_REPO_PRESET = "base-repo";
+/** True for a setup question's preset, base-repo included. @param {string | undefined} preset
+ * @returns {boolean} */
 export const isSetupPreset = (preset) =>
-  preset !== undefined && /** @type {readonly string[]} */ (SETUP_ORDER).includes(preset);
+  preset !== undefined &&
+  (preset === BASE_REPO_PRESET || /** @type {readonly string[]} */ (SETUP_ORDER).includes(preset));
 export const MAX_OPTIONS = 8;
 export const MAX_LABEL = 120;
 // A meaning is one or two sentences naming up to two branches (ways-of-working.js meanings()):

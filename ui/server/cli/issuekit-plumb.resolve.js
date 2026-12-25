@@ -4,6 +4,7 @@
 // (`<library root>/<kind>/index.md`) is generated again from the records of both sides; any other
 // conflicted file is left for the developer. With nothing unmerged left the verb commits the merge
 // itself (git as a subprocess, so the typed-commit hook is not involved). It pushes nothing.
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { findConfig, projectGithub, resolveCodeRepo, maybeSwitchUser, plumbMark } from "./issuekit-lib.js"; // prettier-ignore
 import { ghNode, run } from "./issuekit-remote.js";
@@ -24,24 +25,26 @@ import { clientLibraryRoot } from "../features/library/project-library.js";
  * the `owner/name` the pull request is read from (default the project's code repo).
  * @typedef {{ readPr?: (num: string) => PrFacts, cwd?: string, repo?: string,
  *   env?: Record<string, string | undefined> }} ResolveDeps */
+/** A merge of `target` into `head` in progress in `tree`, as its checks read it; `again` is the
+ * command that finishes it. @typedef {{ tree: string, head: string, target: string, again: string,
+ *   g: GitRun }} MergeView */
 /** One merge of `target` (`<remote>/<base>`) into `head` in `tree`. `again` is the command that
  * finishes it, `tag` names what it is for in its lines (" (PR #7)"), `subject` is the commit's
  * subject, `mark` the plumb mark. Built by `resolvePr` and by `issuekit branch update` (#180).
- * @typedef {{ tree: string, head: string, base: string, remote: string, target: string,
- *   again: string, tag: string, subject: string, mark: string, g: GitRun,
- *   env: Record<string, string | undefined> }} Ctx */
+ * @typedef {MergeView & { base: string, remote: string, tag: string, subject: string,
+ *   mark: string, env: Record<string, string | undefined> }} Ctx */
 /** @typedef {{ code: 0 | 1, lines: string[] }} Outcome */
 
 /** @param {string} sha */
-const short = (sha) => sha.slice(0, 7);
+export const short = (sha) => sha.slice(0, 7);
 /** The NUL-separated paths of a git `-z` listing. @param {{ out: string }} r */
 const paths = (r) => r.out.split("\0").filter(Boolean);
 /** The command that finishes the job, as every message names it. @param {string} num */
 export const resolveCommand = (num) => `issuekit pr update ${num} --resolve`;
 
-/** Run git in the worktree; throw with git's text when it fails. @param {Ctx} c
+/** Run git in the worktree; throw with git's text when it fails. @param {MergeView} c
  * @param {string[]} args @param {string} what */
-function must(c, args, what) {
+export function must(c, args, what) {
   const r = c.g(args);
   if (r.status !== 0) throw new Error(`${what} failed in ${c.tree}: ${r.err || r.out || `exit ${r.status}`}`); // prettier-ignore
   return r.out.trim();
@@ -79,7 +82,7 @@ function assertSameRepo(g, remote, repo, tree, num) {
  * no other file of its kind folder is unmerged: a conflicted record cannot be read, so its index
  * waits for the run after the developer resolved it. Runs right before every commit, so a record
  * resolved by hand is listed.
- * @param {Ctx} c @param {string[]} unmerged @returns {string[]} */
+ * @param {MergeView} c @param {string[]} unmerged @returns {string[]} */
 function regenerateIndexes(c, unmerged) {
   const roots = [clientLibraryRoot(c.tree), ...defaultRoots(c.tree)];
   const touched = new Set([...unmerged, ...paths(c.g(["diff", "--name-only", "-z", "HEAD", "MERGE_HEAD"]))]); // prettier-ignore
@@ -106,7 +109,7 @@ function regenerateIndexes(c, unmerged) {
 /** The reasons the index is not only this merge: unstaged changes to tracked files (a commit would
  * leave them out silently), and staged paths the merge does not change (they would ride in the
  * merge commit). The merge's own paths are those that differ between HEAD and MERGE_HEAD.
- * @param {Ctx} c @returns {string[]} */
+ * @param {MergeView} c @returns {string[]} */
 function foreignChanges(c) {
   const ours = new Set(paths(c.g(["diff", "--name-only", "-z", "HEAD", "MERGE_HEAD"])));
   const unstaged = paths(c.g(["diff", "--name-only", "-z"]));
@@ -137,13 +140,21 @@ function commitMerge(c, pre) {
   };
 }
 
-/** The merge is in progress: regenerate its library indexes, then list what is left, or commit.
- * @param {Ctx} c @returns {Outcome} */
-function settle(c) {
+/** The unmerged paths of the merge in progress. @param {MergeView} c */
+const unmergedNow = (c) => paths(c.g(["diff", "--name-only", "--diff-filter=U", "-z"]));
+
+/** Regenerate the library indexes the merge in progress touches (regenerateIndexes); the lines
+ * that say so. @param {MergeView} c @returns {string[]} */
+export const regenerated = (c) =>
+  regenerateIndexes(c, unmergedNow(c)).map((f) => `regenerated ${f} from its records`);
+
+/** What stops the merge in progress from being committed (conflicts, conflict markers, changes
+ * that are not the merge's), as the outcome to print after `pre`; null when nothing does.
+ * Shared by the merges this verb commits and the base repo update (#236).
+ * @param {MergeView} c @param {string[]} pre @returns {Outcome | null} */
+export function mergeLeft(c, pre) {
   const again = `resolve them in ${c.tree}, \`git add\` each, then run \`${c.again}\` again`;
-  const unmergedNow = () => paths(c.g(["diff", "--name-only", "--diff-filter=U", "-z"]));
-  const pre = regenerateIndexes(c, unmergedNow()).map((f) => `regenerated ${f} from its records`);
-  const unmerged = unmergedNow();
+  const unmerged = unmergedNow(c);
   if (unmerged.length)
     return { code: 1, lines: [...pre, `conflicts left in the merge of ${c.target} into ${c.head}:`, ...unmerged.map((f) => `  ${f}`), again] }; // prettier-ignore
   // `git diff --check` names leftover conflict markers (and whitespace errors, not read here) in
@@ -156,15 +167,28 @@ function settle(c) {
   const foreign = foreignChanges(c);
   if (foreign.length)
     return { code: 1, lines: [...pre, `changes that are not this merge's; nothing committed:`, ...foreign, `then run \`${c.again}\` again`] }; // prettier-ignore
-  return commitMerge(c, pre);
+  return null;
+}
+
+/** The merge is in progress: regenerate its library indexes, then list what is left, or commit.
+ * @param {Ctx} c @returns {Outcome} */
+function settle(c) {
+  const pre = regenerated(c);
+  return mergeLeft(c, pre) ?? commitMerge(c, pre);
+}
+
+/** Refuse a tree with uncommitted changes to tracked files: nothing is merged into it.
+ * @param {MergeView} c */
+export function assertClean(c) {
+  const dirty = paths(c.g(["status", "--porcelain", "-z", "--untracked-files=no"]));
+  if (dirty.length)
+    throw new Error(`${c.tree} has uncommitted changes; nothing merged. Commit or remove them first:\n${dirty.map((d) => `  ${d}`).join("\n")}`); // prettier-ignore
 }
 
 /** No merge in progress: a clean tree, fetch the base, merge it without committing. @param {Ctx} c
  * @returns {Outcome} */
 function startMerge(c) {
-  const dirty = paths(c.g(["status", "--porcelain", "-z", "--untracked-files=no"]));
-  if (dirty.length)
-    throw new Error(`${c.tree} has uncommitted changes; nothing merged. Commit or remove them first:\n${dirty.map((d) => `  ${d}`).join("\n")}`); // prettier-ignore
+  assertClean(c);
   must(c, ["fetch", c.remote, `+refs/heads/${c.base}:refs/remotes/${c.target}`], `git fetch ${c.remote} ${c.base}`); // prettier-ignore
   if (c.g(["merge-base", "--is-ancestor", c.target, "HEAD"]).status === 0)
     return { code: 0, lines: [`up to date: ${c.head} already contains ${c.target}; nothing merged, nothing committed.`] }; // prettier-ignore
@@ -213,9 +237,40 @@ export function remoteOf(g, branch) {
   return (tracked.status === 0 && tracked.out.trim()) || "origin";
 }
 
+/** The file name of the base repo update pin (#236) in a tree's git folder (`git rev-parse
+ * --git-path`); written and read by issuekit-plumb.branch-update.upstream.js. */
+export const PIN_FILE = "issuekit-upstream-update.json";
+
+/** The pin's path for the tree `tree`. @param {GitRun} g @param {string} tree */
+export function pinPath(g, tree) {
+  const r = g(["rev-parse", "--git-path", PIN_FILE]);
+  if (r.status !== 0)
+    throw new Error(`the git folder of ${tree} cannot be read: ${r.err || r.out}`);
+  return path.resolve(tree, r.out.trim());
+}
+
+/** Refuse while a base repo update (#236) is pinned in the tree: only `issuekit commit <N>`
+ * commits it (after QA and review, with its `Base-commit:` mark), never these merge verbs.
+ * @param {MergeView} c */
+function assertNoUpdatePin(c) {
+  const file = pinPath(c.g, c.tree);
+  if (!existsSync(file)) return;
+  /** @type {string} */ let issue = "<N>";
+  try {
+    /** @type {unknown} */ const pin = JSON.parse(readFileSync(file, "utf8"));
+    const n = pin && typeof pin === "object" && "issue" in pin ? pin.issue : null;
+    if (typeof n === "string" && /^\d+$/.test(n)) issue = n;
+  } catch {
+    // a broken pin still refuses; its number is then unknown
+  }
+  throw new Error(`a base repo update is in progress in ${c.tree} (pinned in ${file}); this verb never commits it. \`issuekit commit ${issue}\` finishes the update. Nothing done.`); // prettier-ignore
+}
+
 /** Start the merge of the base, or finish the one in progress. Shared by `pr update --resolve`
- * and `branch update` (#180). @param {Ctx} c @returns {Outcome} */
+ * and `branch update` (#180); both refuse while a base repo update is pinned (assertNoUpdatePin).
+ * @param {Ctx} c @returns {Outcome} */
 export function mergeBase(c) {
+  assertNoUpdatePin(c);
   const merging = c.g(["rev-parse", "-q", "--verify", "MERGE_HEAD"]);
   if (merging.status !== 0) return startMerge(c);
   // A merge in progress is finished only when it is the merge this verb makes: the base's remote

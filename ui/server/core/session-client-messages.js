@@ -60,7 +60,7 @@ export function answerTurn(task) {
   if (task.answer == null && task.ownWords != null) return ownWordsTurn(task);
   // A setup preset's note is the outcome of this answer (tasks-store.setup.js recordSetupAnswer).
   const setup =
-    (task.preset === "way" || task.preset === "go-live") && task.note
+    (task.preset === "way" || task.preset === "go-live" || task.preset === "base-repo") && task.note
       ? `\n\nSetup: ${task.note}`
       : "";
   // The owner's answer on a wait card ended the wait (#112 R11c). The pick is the move (#153):

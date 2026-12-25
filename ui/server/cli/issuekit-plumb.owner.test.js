@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { formatReviewReceipt } from "../../lib/merge-decision.js";
+import { git as gitIn, promoteRepo } from "./base-repo.fixture.js";
 
 const CLI = fileURLToPath(new URL("./issuekit.js", import.meta.url));
 const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-owner-")));
@@ -31,7 +32,8 @@ writeFileSync(
     `  "pr view") printf '%s\\n' '${PR_VIEW}' ;;\n` +
     `  "issue view") printf '{"title":"Add thing","body":"%s"}\\n' "$IK_BODY" ;;\n` +
     `  "api repos/"*"/compare/"*) echo '{"total_commits":1,"commits":[{"commit":{"message":"fix: thing (#5)"}}]}' ;;\n` +
-    `  "api repos/"*"/commits/"*) echo 0123456789abcdef0123456789abcdef01234567 ;;\n  *) echo '{}' ;;\nesac\n`,
+    `  "api repos/"*"/commits/"*) echo 0123456789abcdef0123456789abcdef01234567 ;;\n` +
+    `  "api repos/"*"/pulls/"*) ;;\n  *) echo '{}' ;;\nesac\n`, // #236: a PR with no base commits
 );
 chmodSync(path.join(BIN, "gh"), 0o755);
 const GH = { user: "acme-bot", commitEmail: "dev@example.invalid" };
@@ -211,11 +213,16 @@ test("pr <#> into develop under pr-into-develop: pull request opened opens the f
 
 test("promote under pr-into-develop: merged refuses before the server-side merge; merged to main promotes", () => {
   const dir = wayProject("promote-route", { way: "pr-into-develop", main: "main", develop: "develop", goLive: "none" }); // prettier-ignore
+  // promote reads the commits locally from a fresh fetch (#236): develop brings one citing #5.
+  const head = gitIn(promoteRepo(dir, ["fix: thing (#5)"], "acme-co/acme-api"), [
+    "rev-parse",
+    "develop",
+  ]);
   const refused = issuekit(dir, ["promote"], "How far: merged");
   assert.equal(refused.status, 1, refused.err);
   assert.match(refused.err, /STOP ✗ — 1 blocker\(s\); not merged:\n {2}• Issue #5 has "How far: merged", so landing on `main` \(go live\) is past/); // prettier-ignore
   assert.doesNotMatch(refused.gh, /^api repos\/acme-co\/acme-api\/merges/m);
   const promoted = issuekit(dir, ["promote"], "How far: merged to main");
   assert.equal(promoted.status, 0, promoted.err);
-  assert.match(promoted.gh, /^api repos\/acme-co\/acme-api\/merges -f base=main -f head=develop$/m);
+  assert.match(promoted.gh, new RegExp(`^api repos/acme-co/acme-api/merges -f base=main -f head=${head}$`, "m")); // prettier-ignore
 });

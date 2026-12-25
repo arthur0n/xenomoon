@@ -5,7 +5,7 @@
 import { citingPr } from "../../cli/issue-landing.js";
 import { branchIsForIssue } from "../../../lib/branch-issue.js";
 import { commitLands } from "./flow-task.outside.js";
-import { cites, emptyFacts } from "./publish-check.repos.js";
+import { citesSteps, emptyFacts } from "./publish-check.repos.js";
 
 /** @typedef {import("../../../lib/types.js").OutsideLanding} OutsideLanding */
 /** @typedef {import("./outside-landing.js").GitCall} GitCall */
@@ -56,7 +56,7 @@ function* prSteps(repo, code, issue, form) {
 const BASES = ["main", "develop"];
 
 /** The checked-out branch of `repo` (its main checkout or a registered worktree) that is named for
- * `issue` or holds a commit citing it that main does not (`cites`, the Publish check's rule);
+ * `issue` or holds a commit citing it that main does not (`citesSteps`, the Publish check's rule);
  * "" when none, null when git failed.
  * @param {string} repo @param {string} issue @param {RefForm} form @returns {GitSteps<string | null>} */
 function* branchSteps(repo, issue, form) {
@@ -70,10 +70,14 @@ function* branchSteps(repo, issue, form) {
   if (named) return named;
   const facts = { ...emptyFacts(issue), form };
   for (const b of names.filter((n) => !BASES.includes(n))) {
-    // The same log `cites` asks for, read as a step and handed back to it.
-    const log = yield { repo, args: ["log", "--format=%s", `main..${b}`] };
-    if (log.status !== 0) return null;
-    if (cites(() => log.out, "main", b, facts)) return b;
+    // The Publish check's own rule, its git read as steps (a base repo commit cites nothing, #236).
+    let hit;
+    try {
+      hit = yield* citesSteps(repo, "main", b, facts);
+    } catch {
+      return null;
+    }
+    if (hit) return b;
   }
   return "";
 }

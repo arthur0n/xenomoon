@@ -50,7 +50,9 @@ const workspace = (
       history(git, remote) {
         git("init", "-q", "-b", "main");
         git("commit", "-q", "--allow-empty", "-m", "start");
-        git("remote", "add", "origin", remote);
+        // origin reads as the code repo (promote checks it, #236), git reaches the bare repo.
+        git("config", `url.${remote}.insteadOf`, `https://github.com/${CODE}.git`);
+        git("remote", "add", "origin", `https://github.com/${CODE}.git`);
         git("push", "-q", "origin", "main:main", "main:develop", "main:feature");
       },
     },

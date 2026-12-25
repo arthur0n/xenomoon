@@ -21,6 +21,7 @@ import {
 } from "../../../lib/ways-of-working.js";
 import { projectBranchFacts } from "../../../lib/git-branches.js";
 import { optionLabel } from "../../../lib/question-preset.js";
+import { NO_BASE_REPO, baseRepoSettingsDir, writeBaseRepo } from "../../cli/base-repo.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/ways-of-working.js").SetupKind} SetupKind */
@@ -232,7 +233,12 @@ function keepOwnWords(list, task, text) {
       error: `answer refused: the typed words are ${words.length} characters; at most ${MAX_OWN_WORDS} are kept. Shorten them and send again; nothing was stored.`,
     };
   const kind = task.preset;
-  const how = kind === "how-far" ? "and the issue" : "suggesting the option that matches";
+  const how =
+    kind === "how-far"
+      ? "and the issue"
+      : kind === "base-repo"
+        ? "and the code repo"
+        : "suggesting the option that matches";
   const info = `Not recorded: kept as the owner's own words; a confirmation is needed. Ask again with the ask tool, kind "${kind}", ${how}; only the owner's click on it records it.`;
   /** @type {Task} */
   const next = { ...task, ownWords: words, note: info };
@@ -247,6 +253,7 @@ function keepOwnWords(list, task, text) {
  * @param {Task[]} list the list with `task` answered @param {Task} task
  * @returns {{ list: Task[], info?: string } | undefined} */
 function recordClick(list, task) {
+  if (task.preset === "base-repo") return recordBaseRepo(list, task);
   const kind = OWN_WORDS_KINDS.find((k) => k === task.preset);
   if (!kind) return { list };
   if (!validAnswer(list, task, kind)) return undefined;
@@ -258,6 +265,32 @@ function recordClick(list, task) {
   if (info) console.log(`tasks: ${task.id} (${kind}) — ${info}`);
   const next = info ? { ...rest, note: info.slice(0, 500) } : rest;
   return { list: settled.list.map((t) => (t === task ? next : t)), ...(info ? { info } : {}) };
+}
+
+/** A click on a `base-repo` card (#236): its address, or "No base repo" (null), recorded under
+ * the card's code repo (`task.repo`) through base-repo.js's one writer, in the settings of the
+ * board's folder; never `github.issuesRepo`. The outcome goes on the note. Undefined (kept as
+ * words, the question stays open) when it cannot be written.
+ * @param {Task[]} list the list with `task` answered @param {Task} task
+ * @returns {{ list: Task[], info: string } | undefined} */
+function recordBaseRepo(list, task) {
+  const address = task.answer === NO_BASE_REPO ? null : String(task.answer);
+  const repo = task.repo ?? "";
+  const why = (() => {
+    try {
+      return writeBaseRepo(baseRepoSettingsDir(PROJECT_DIR), repo, address);
+    } catch (e) {
+      return /** @type {Error} */ (e).message; // a broken workspace manifest
+    }
+  })();
+  if (why) {
+    console.log(`tasks: ${task.id} (base-repo) — not recorded: ${why}`);
+    return undefined;
+  }
+  const info = `Recorded: the base repo of ${repo} is ${address ?? "none (No base repo)"} → .xenomoon/settings.json.`; // prettier-ignore
+  console.log(`tasks: ${task.id} (base-repo) — ${info}`);
+  const { note: _stale, ...rest } = task;
+  return { list: list.map((t) => (t === task ? { ...rest, note: info } : t)), info };
 }
 
 /** An answer on a preset question (setup kinds and how-far; #151 C5): only a click on one of the

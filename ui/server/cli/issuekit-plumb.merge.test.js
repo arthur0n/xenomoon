@@ -32,7 +32,8 @@ writeFileSync(
   path.join(BIN, "gh"),
   `#!/bin/sh\necho "$*" >> "${LOG}"\ncase "$1 $2" in\n` +
     `  "pr view") printf '%s\\n' "$IK_PR" ;;\n` +
-    `  "issue view") printf '{"title":"Add thing","body":"%s"}\\n' "$IK_BODY" ;;\n  *) echo '{}' ;;\nesac\n`,
+    `  "issue view") printf '{"title":"Add thing","body":"%s"}\\n' "$IK_BODY" ;;\n` +
+    `  "api repos/"*"/pulls/"*) ;;\n  *) echo '{}' ;;\nesac\n`, // #236: a PR with no base commits
 );
 chmodSync(path.join(BIN, "gh"), 0o755);
 

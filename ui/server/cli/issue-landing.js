@@ -4,6 +4,7 @@
 // Shared by the Publish check and `issuekit deploy-check <issue#>`; gh is passed in.
 import { prCitedIssues } from "./issuekit-plumb.js";
 import { citedIssues } from "./issuekit-push.js";
+import { baseByAncestry, updateMergeOf } from "./base-repo.js";
 import { renderIssueRef } from "../../lib/github-context.js";
 
 /** @typedef {import("../../lib/ways-of-working.js").WaysOfWorking} WaysOfWorking */
@@ -55,7 +56,7 @@ export const json = (out) => JSON.parse(out || "null");
  * @typedef {{ number?: number, title?: string, body?: string, state?: string,
  *   baseRefName?: string, headRefName?: string, headRefOid?: string,
  *   mergeCommit?: { oid?: string } | null, mergedAt?: string | null, sha?: string,
- *   commit?: { message?: string } }} GhRow */
+ *   commit?: { message?: string }, parents?: { sha?: string }[] }} GhRow */
 
 /** gh's answer as a list; throws when it is not one. @param {string} out @returns {GhRow[]} */
 const rows = (out) => {
@@ -148,8 +149,7 @@ export function promotionOf(gh, repo, w, sha, state) {
   /** @type {Map<string, boolean>} */ const memo = new Map();
   const carries = (/** @type {GhRow} */ p) => {
     const h = p.headRefOid ?? "";
-    const cmp = `repos/${repo}/compare/${sha}...${h}`;
-    if (!memo.has(h)) memo.set(h, /^(ahead|identical)$/.test(gh(["api", cmp, "--jq", ".status"]).trim())); // prettier-ignore
+    if (!memo.has(h)) memo.set(h, ghContains(gh, repo, sha, h));
     return memo.get(h) === true;
   };
   for (const limit of state === "open" ? PROMOTION_LIMITS.slice(0, 1) : PROMOTION_LIMITS) {
@@ -188,15 +188,40 @@ const promotion = (p) => ({
  * @param {string} n @param {VerbRepos["form"]} form */
 export function mainCommitOf(gh, repo, main, n, form) {
   const PER_PAGE = 100;
+  // A commit of the base repo (#236) never lands ours: the update merges listed so far (newest
+  // first, so a merge comes before the commits it brought) decide, by GitHub's ancestry.
+  /** @type {import("./base-repo.js").UpdateMerge[]} */ const merges = [];
+  /** @type {Map<string, boolean>} */ const memo = new Map();
+  /** @param {string} sha @param {string} head */
+  const contains = (sha, head) => {
+    const k = `${sha}...${head}`;
+    if (!memo.has(k)) memo.set(k, ghContains(gh, repo, sha, head));
+    return memo.get(k) === true;
+  };
+  const isBase = baseByAncestry(merges, contains);
   for (let page = 1; ; page++) {
     const q = `sha=${encodeURIComponent(main)}&per_page=${PER_PAGE}&page=${page}`;
     const list = rows(gh(["api", `repos/${repo}/commits?${q}`]));
-    const hit = list.find((c) =>
-      citedIssues([{ subject: (c.commit?.message ?? "").split("\n")[0] ?? "" }], form).includes(n),
-    );
-    if (hit) return hit.sha ?? null;
+    const listed = list.map((c) => ({ sha: c.sha ?? "", message: c.commit?.message ?? "", parents: (c.parents ?? []).map((p) => p.sha ?? "") })); // prettier-ignore
+    for (const c of listed) {
+      const m = updateMergeOf(c);
+      if (m) merges.push(m);
+    }
+    const hit = listed.find((c) => {
+      const one = [{ sha: c.sha, subject: c.message.split("\n")[0] ?? "" }];
+      // isBase is asked only of a commit that cites N, not of every citing one.
+      return citedIssues(one, form).includes(n) && citedIssues(one, form, isBase).includes(n);
+    });
+    if (hit) return hit.sha || null;
     if (list.length < PER_PAGE) return null;
   }
+}
+
+/** Whether `head` contains `sha` on GitHub: the compare API `compare/<sha>...<head>` has status
+ * "ahead" or "identical". THROWS when gh fails.
+ * @param {(a: string[]) => string} gh @param {string} repo @param {string} sha @param {string} head */
+export function ghContains(gh, repo, sha, head) {
+  return /^(ahead|identical)$/.test(gh(["api", `repos/${repo}/compare/${sha}...${head}`, "--jq", ".status"]).trim()); // prettier-ignore
 }
 
 /** The commit issue `issue` landed on `ways.main` with, read from GitHub as the Publish check

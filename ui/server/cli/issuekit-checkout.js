@@ -2,10 +2,40 @@
 // commits a push would publish, and whether the remote lacks the branch. Shared by push-check
 // and, later, by the verbs that read the MAIN checkout from a worktree (run git there via gitRunIn).
 import { run } from "./issuekit-lib.js";
+import { markBase } from "./base-repo.js";
+
+/** @typedef {import("./base-repo.js").LoggedCommit} LoggedCommit */
 
 /** Git runner for `publishRange`, injectable so the range is testable without a repo.
  * @param {string[]} args @returns {{ status: number, out: string, err: string }} */
 export const GIT_RUN = (args) => run("git", args, { allowFail: true });
+
+/** `git log <revs> --format=%h\t%s` lines → commits. @param {string} out
+ * @returns {LoggedCommit[]} */
+export const commitLines = (out) =>
+  out
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => {
+      const [sha, ...rest] = l.split("\t");
+      return { sha: sha ?? "", subject: rest.join("\t") };
+    });
+
+/** The commits of `revs` (`git log <revs> --format=%h\t%s`), the base repo's marked (#236: no
+ * reader takes their issue numbers), or why they cannot be read.
+ * @param {typeof GIT_RUN} git_ @param {string[]} revs
+ * @returns {{ commits: LoggedCommit[] } | { error: string }} */
+function rangeCommits(git_, revs) {
+  const args = ["log", ...revs, "--format=%h\t%s"];
+  const log = git_(args);
+  if (log.status !== 0)
+    return { error: `git ${args.slice(0, -1).join(" ")}: ${log.err || `exit ${log.status}`}` };
+  try {
+    return { commits: markBase(git_, commitLines(log.out), revs) };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+}
 
 /** Is the destination ref there? `absent` (the remote has no such branch) answers "no" without
  * reading the local ref, and names it for `--exclude` so a stale copy hides no commit.
@@ -48,19 +78,12 @@ export function publishRange(remote, branch, git_ = GIT_RUN, opts = {}) {
     return { ...none, error: `git rev-parse ${ref}: ${probe.err || `exit ${probe.status}`}` };
   const dest = probe.status === 0 ? `${remote}/${branch}` : null;
   const notBase = excludeBase(remote, opts.base, git_);
-  const args = dest
-    ? ["log", `${ref}..HEAD`, ...notBase, "--format=%h\t%s"]
-    : ["log", "HEAD", "--not", ...probe.exclude, `--remotes=${remote}`, "--format=%h\t%s"];
-  const log = git_(args);
-  if (log.status !== 0)
-    return { ...none, dest, error: `git ${args.slice(0, -1).join(" ")}: ${log.err || `exit ${log.status}`}` }; // prettier-ignore
-  const commits = log.out
-    .split("\n")
-    .filter(Boolean)
-    .map((l) => {
-      const [sha, ...rest] = l.split("\t");
-      return { sha: sha ?? "", subject: rest.join("\t") };
-    });
+  const revs = dest
+    ? [`${ref}..HEAD`, ...notBase]
+    : ["HEAD", "--not", ...probe.exclude, `--remotes=${remote}`];
+  const marked = rangeCommits(git_, revs);
+  if ("error" in marked) return { ...none, dest, error: marked.error };
+  const { commits } = marked;
   if (!dest) return { ...none, commits, error: null };
   const counts = git_(["rev-list", "--left-right", "--count", `${ref}...HEAD`]);
   if (counts.status !== 0)

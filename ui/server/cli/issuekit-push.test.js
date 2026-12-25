@@ -295,7 +295,7 @@ test("publishRange: destination present lists <remote>/<branch>..HEAD and counts
   const g = fakeGit({ probe: 0, log: "a1\tfix: one (#1)\nb2\tfix: two (#2)\n", counts: "3\t2" });
   const r = publishRange("origin", "main", g.run);
   assert.deepEqual(g.calls[1], ["log", "refs/remotes/origin/main..HEAD", "--format=%h\t%s"]);
-  assert.deepEqual(g.calls[2], ["rev-list", "--left-right", "--count", "refs/remotes/origin/main...HEAD"]); // prettier-ignore
+  assert.deepEqual(g.calls.at(-1), ["rev-list", "--left-right", "--count", "refs/remotes/origin/main...HEAD"]); // prettier-ignore
   assert.equal(r.dest, "origin/main");
   assert.deepEqual(r.commits, [
     { sha: "a1", subject: "fix: one (#1)" },

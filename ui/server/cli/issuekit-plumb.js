@@ -13,6 +13,8 @@ import { frameworkRepo } from "../../lib/framework-remote.js";
 import { FRAMEWORK_DIR } from "./issuekit-framework.js";
 import { cmdPrResolve, resolveCommand } from "./issuekit-plumb.resolve.js";
 import { cmdBranchUpdate } from "./issuekit-plumb.branch-update.js";
+import { assertRemoteIs, promoteCommits } from "./issuekit-plumb.promote.js";
+import { landedStops, prLandedCommit, prMergePlan, realMergeStops, refuseLanded } from "./issuekit-plumb.real-merge.js"; // prettier-ignore
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
 /** @typedef {import("./issuekit-lib.js").GhNode} GhNode */
@@ -430,7 +432,7 @@ function refuseOtherHead(headRefOid, num, expect) {
  * With `expect` (--expect-head, #163) GitHub's head must be that commit, compared as
  * decideMerge reads a head (trimmed, lower case, whole sha), so the receipt is for it too.
  * @param {VerbRepos} repos @param {string | number} num @param {string} [expect]
- * @returns {{ sha: string, cited: string[], title: string, form: VerbRepos["form"], branch: string, keep: boolean }} */
+ * @returns {{ sha: string, cited: string[], title: string, form: VerbRepos["form"], branch: string, keep: boolean, into: string }} */
 function checkPrMerge(repos, num, expect) {
   const pr = ghNode(["pr", "view", String(num), "-R", repos.code, "--json", "title,body,baseRefName,headRefName,headRefOid,comments"]); // prettier-ignore
   if (expect !== undefined) refuseOtherHead(pr.headRefOid, num, expect);
@@ -446,7 +448,7 @@ function checkPrMerge(repos, num, expect) {
   if (!v.allow) refuseOnStops({ stops: [v.reason], flags: [] });
   const branch = typeof pr.headRefName === "string" ? pr.headRefName : "";
   const keep = keepHeadBranch(branch, ways);
-  return { sha: String(v.sha), cited: nums, title: String(pr.title ?? ""), form, branch, keep };
+  return { sha: String(v.sha), cited: nums, title: String(pr.title ?? ""), form, branch, keep, into }; // prettier-ignore
 }
 
 /** Is `branch` a long-lived branch a merge must not delete (#189)? Yes for `main`, `develop` and
@@ -473,43 +475,31 @@ export function mergeMessageArgs({ method, title, num, issues, form }) {
 }
 
 /** The contract check of `promote` (always a deploy move: "merged to main" under pr-into-develop,
- * the only way promote runs under); exits 1 on a stop.
- * @param {VerbRepos} repos @param {string} from @param {string} to @param {Ways} ways */
+ * the only way promote runs under) on the commits read locally after one fresh fetch of both
+ * branches (promoteCommits; #236: a base repo commit is not read as ours); exits 1 on a stop or
+ * an unreadable read. Returns the source commit it checked (the one the merge takes) and the base
+ * commits of the update merges it brings (#236 slice 4).
+ * @param {VerbRepos} repos @param {string} from @param {string} to @param {Ways} ways
+ * @returns {{ checked: string, bases: string[] }} */
 function checkPromoteContract(repos, from, to, ways) {
-  const r = gh(["api", `repos/${repos.code}/compare/${to}...${from}`], { allowFail: true });
-  const cmp = r.status === 0 ? parseObject(r.out) : null;
-  const commits = Array.isArray(cmp?.commits)
-    ? /** @type {{ commit?: { message?: unknown } }[]} */ (cmp.commits)
-    : null;
-  if (!cmp || !commits) {
-    refuseOnStops({
-      stops: [`could not list the commits ${from} brings to ${to} (${r.err || r.out || "no commits list"})`], // prettier-ignore
-      flags: [],
-    });
-    return;
+  /** @type {ReturnType<typeof promoteCommits>} */ let read;
+  assertRemoteIs("origin", repos.code);
+  try {
+    read = promoteCommits("origin", from, to);
+  } catch (e) {
+    refuseOnStops({ stops: [`could not list the commits ${from} brings to ${to}: ${e instanceof Error ? e.message : String(e)}`], flags: [] }); // prettier-ignore
+    throw e;
   }
-  // The compare API lists at most 250 commits; an issue cited past that cut would go unchecked.
-  if (typeof cmp.total_commits === "number" && cmp.total_commits > commits.length) {
-    refuseOnStops({
-      stops: [`the compare lists ${commits.length} of ${cmp.total_commits} commits ${from} brings to ${to}, so the contracts cannot all be checked`], // prettier-ignore
-      flags: [],
-    });
-    return;
-  }
-  const subjects = commits.map((c) => {
-    const message = c?.commit?.message;
-    return { subject: (typeof message === "string" ? message : "").split("\n")[0] ?? "" };
-  });
-  const what = `${from} → ${to}`;
   refuseOnStops(
     contractStops({
       move: "deploy",
-      issues: readContracts(repos.issues, citedIssues(subjects, repos.form)),
-      what,
+      issues: readContracts(repos.issues, citedIssues(read.commits, repos.form)),
+      what: `${from} → ${to}`,
       main: to,
       ways: stopWays(ways),
     }),
   );
+  return { checked: read.from, bases: read.updates.map((m) => m.base) };
 }
 
 /** @param {string | number} num @param {Flags} flags */
@@ -517,13 +507,13 @@ export function cmdPrMerge(num, flags) {
   const repos = verbRepos(flags);
   const repo = repos.code;
   if (!num) throw new Error("pr merge needs a PR number");
-  const method = str(flags.method) ?? cfgOf().mergeMethod ?? "squash";
-  if (!["squash", "merge", "rebase"].includes(method))
+  const asked = str(flags.method);
+  const configured = asked ?? cfgOf().mergeMethod ?? "squash";
+  if (!["squash", "merge", "rebase"].includes(configured))
     throw new Error("--method must be squash|merge|rebase");
   const expect = flags["expect-head"];
   if (expect === true) throw new Error("--expect-head needs a commit sha");
-  const { sha, cited, title, form, branch, keep } = checkPrMerge(repos, num, str(expect));
-  const message = mergeMessageArgs({ method, title, num, issues: cited, form });
+  const { sha, cited, title, form, branch, keep, into } = checkPrMerge(repos, num, str(expect));
   if (flags["when-green"]) {
     const blockers = prGreenGate(repo, num);
     if (blockers.length) {
@@ -535,12 +525,21 @@ export function cmdPrMerge(num, flags) {
       process.exit(1);
     }
   }
+  // #236: a pull request that brings base repo commits goes in only as a real merge.
+  const plan = prMergePlan({ repo, num, into, method: configured, asked });
+  refuseOnStops({ stops: plan.stops, flags: [] });
+  const method = plan.method;
+  const message = mergeMessageArgs({ method, title, num, issues: cited, form });
   // gh pr merge --help: "--match-head-commit SHA  Commit SHA that the pull request head must
   // match to allow merge" — a push after the review makes this merge fail.
   // A main or develop head (the develop → main pull request) is never deleted (#189).
   const del = keep ? [] : ["--delete-branch"];
   gh(["pr", "merge", String(num), "-R", repo, `--${method}`, ...del, "--match-head-commit", sha, ...message]); // prettier-ignore
   plumbMark("pr-merge");
+  if (plan.bases.length) {
+    const wrong = landedStops(repo, prLandedCommit(repo, num), plan.bases);
+    if (wrong.length) refuseLanded(`PR #${num}`, wrong);
+  }
   console.log(
     `merged ✓ PR #${num} (${method}, head branch ${branch} ${keep ? "kept" : "deleted"}). Merged ≠ done: run \`issuekit deploy-check\` before reporting this shipped.`,
   );
@@ -561,8 +560,11 @@ export function cmdPromote(flags) {
   const repo = repos.code;
   const ways = waysHere();
   const { from, to } = promoteLane(flags, ways);
-  checkPromoteContract(repos, from, to, ways);
-  const r = gh(["api", `repos/${repo}/merges`, "-f", `base=${to}`, "-f", `head=${from}`], {
+  // The merge takes the source commit that was checked, never the branch, which may have moved.
+  const { checked, bases } = checkPromoteContract(repos, from, to, ways);
+  // #236: a promote that brings base repo commits must be able to land as a real merge.
+  if (bases.length) refuseOnStops({ stops: realMergeStops(repo, to), flags: [] }, "not promoted");
+  const r = gh(["api", `repos/${repo}/merges`, "-f", `base=${to}`, "-f", `head=${checked}`], {
     allowFail: true,
   });
   if (r.status !== 0) {
@@ -571,15 +573,20 @@ export function cmdPromote(flags) {
       throw new Error(`promote ✗ ${from} → ${to}: merge CONFLICT — resolve via a PR, not a force`);
     throw new Error(`promote ✗ ${from} → ${to}: ${msg}`);
   }
-  const sha = (() => {
+  const full = (() => {
     try {
       const parsed = parseObject(r.out || "null");
-      return typeof parsed?.sha === "string" ? parsed.sha.slice(0, 7) : null;
+      return typeof parsed?.sha === "string" ? parsed.sha : null;
     } catch {
       return null;
     }
   })();
+  const sha = full?.slice(0, 7) ?? null;
   plumbMark("promote");
+  if (full && bases.length) {
+    const wrong = landedStops(repo, full, bases);
+    if (wrong.length) refuseLanded(`${from} → ${to}`, wrong);
+  }
   console.log(
     sha
       ? `promoted ✓ ${from} → ${to} (merge ${sha}, server-side). Verify: issuekit deploy-check.`
@@ -612,7 +619,8 @@ export function cmdBranch(pos, flags) {
   }
   if (a === "update") {
     const ways = waysHere();
-    cmdBranchUpdate(b ?? "", prTarget(flags, ways), flags, ways ? [ways.dev, ways.prod] : []);
+    const toMain = ways?.model === "push-to-main" ? ways.prod : null;
+    cmdBranchUpdate(b ?? "", prTarget(flags, ways), flags, ways ? [ways.dev, ways.prod] : [], toMain); // prettier-ignore
     return;
   }
   if (/^\d+$/.test(a ?? "")) {

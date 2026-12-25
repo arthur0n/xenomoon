@@ -10,6 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { prCitedIssues } from "./issuekit-plumb.js";
 import { formatReviewReceipt } from "../../lib/merge-decision.js";
+import { git, promoteRepo } from "./base-repo.fixture.js";
 
 const CLI = fileURLToPath(new URL("./issuekit.js", import.meta.url));
 const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-tworepos-")));
@@ -39,6 +40,7 @@ writeFileSync(
     `  "api repos/"*"/compare/"*) echo 3 ;;\n` +
     `  "api repos/"*"/merges "*) echo '{"sha":"1234567890"}' ;;\n` +
     `  "api repos/"*"/commits/"*) echo 0123456789abcdef0123456789abcdef01234567 ;;\n` +
+    `  "api repos/"*"/pulls/"*"/commits "*) ;;\n` + // #236: a PR with no base commits
     `  "run list "*) echo '[{"databaseId":1,"headSha":"0123456789abcdef0123456789abcdef01234567","status":"completed","conclusion":"success","createdAt":"t","url":"https://example.invalid/run/1"}]' ;;\n` +
     `  "repo view "*) echo main ;;\n  "pr create "*) echo https://example.invalid/pull/7 ;;\n  *) echo '{}' ;;\nesac\n`,
 );
@@ -122,15 +124,13 @@ test("pr merge, a PR citing plain #5 in a two-repo project: #5 is the code repo'
   assert.match(r.err, /^ {2}• The issue has no "How far" line, which stops before this merge/m);
 });
 
-test("promote: compare and merge in the code repo, the (issue 5) contract from the issues repo", () => {
+test("promote: the merge in the code repo, the (issue 5) contract from the issues repo", () => {
+  // promote reads the commits locally from a fresh fetch (#236) and merges the develop it checked.
+  const head = git(promoteRepo(TWO_DEV, ["Add thing (issue 5)"], CODE), ["rev-parse", "develop"]);
   const r = issuekit(TWO_DEV, ["promote"]);
   assert.equal(r.status, 0, r.err);
-  assert.ok(r.gh.includes(`api repos/${CODE}/compare/main...develop`), r.gh.join("\n"));
   assert.ok(r.gh.includes(`issue view 5 -R ${ISSUES} --json body`), r.gh.join("\n"));
-  assert.ok(
-    r.gh.includes(`api repos/${CODE}/merges -f base=main -f head=develop`),
-    r.gh.join("\n"),
-  );
+  assert.ok(r.gh.includes(`api repos/${CODE}/merges -f base=main -f head=${head}`), r.gh.join("\n")); // prettier-ignore
 });
 
 test("pr update, pr retarget and deploy-check: the code repo only, the issues repo never named", () => {

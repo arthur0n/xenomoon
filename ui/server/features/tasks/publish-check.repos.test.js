@@ -21,6 +21,10 @@ const pr = (number, state, head) => ({ number, title: `fix (#159)`, body: "", st
  * branch, `log` the subjects of `<base>..<branch>` by branch.
  * @typedef {{ checked?: string[], all?: string[], log?: Record<string, string> }} Local */
 
+/** A git that lists one commit of subject `s` (none when ""), and no base repo update merge.
+ * @param {string} s @returns {(args: string[]) => string} */
+const logOf = (s) => (args) => (args[1] === "--merges" || !s ? "" : `${"c".repeat(40)}\t${s}`);
+
 /** The deps of one check. `prs`: the rows per code repo (a string: gh fails with it);
  * `local`: the git of each child. @param {Record<string, unknown[] | string>} prs
  * @param {Record<string, Local>} [local] @returns {PublishDeps} */
@@ -46,7 +50,7 @@ function deps(prs, local = {}) {
       if (a === "worktree list --porcelain")
         return (l.checked ?? ["main"]).map((b, i) => `worktree ${dir}${i ? `-${i}` : ""}\nHEAD x\nbranch refs/heads/${b}\n`).join("\n"); // prettier-ignore
       if (a === "branch --list --format=%(refname:short)") return (l.all ?? l.checked ?? ["main"]).join("\n"); // prettier-ignore
-      if (args[0] === "log") return l.log?.[String(args[2]).split("..")[1] ?? ""] ?? "";
+      if (args[0] === "log") return logOf(l.log?.[String(args[2]).split("..")[1] ?? ""] ?? "")(args); // prettier-ignore
       return ""; // `git branch --list <head>`: the merged PR's branch is gone
     },
   };
@@ -104,7 +108,7 @@ test("the Publish check (#234): pull requests titled (#N, slice K) and (#A, #N) 
   const { v } = check(deps({ "o/alpha-app": [titled(7, "fix (#159, slice 1)")], "o/alpha-site": [titled(8, "fix (#160, #159)")] })); // prettier-ignore
   assert.deepEqual(v, { ready: true, landing: "merged" });
   const f = /** @type {import("./publish-check.js").PublishFacts} */ ({ issue: "159", form: "words" }); // prettier-ignore
-  const git = (/** @type {string} */ s) => () => s;
+  const git = logOf;
   assert.equal(cites(git("Tweak (issue 159, slice 1)"), "main", "wip", f), true);
   assert.equal(cites(git("Tweak (issue 160, issue 159)"), "main", "wip", f), true);
   assert.equal(cites(git("Tweak (issue 1590)"), "main", "wip", f), false);

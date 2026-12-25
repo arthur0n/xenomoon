@@ -101,7 +101,7 @@
 /** @typedef {{ content: string, status: "pending" | "in_progress" | "completed" }} Todo */
 
 // ---------- Tasks (persistent orchestrator to-do board) ----------
-/** @typedef {"how-far" | "way" | "go-live" | "develop" | "branches" | "worktree" | "default-stop"} QuestionPreset */
+/** @typedef {"how-far" | "way" | "go-live" | "develop" | "branches" | "worktree" | "default-stop" | "base-repo"} QuestionPreset */
 /** A question option: a plain label, or a label with what it means in this project.
  * @typedef {string | { label: string, meaning?: string }} TaskOption */
 /**

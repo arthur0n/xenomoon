@@ -15,6 +15,8 @@ import { readFindingsTotal } from "../integrations/codex/design-findings.js";
 import { reasonLine } from "../integrations/codex/codex-rollout.js";
 import { auditPrompt } from "./codex-prompts.js";
 import * as RC from "./codex-tool.pr-recheck.js";
+import { runGitSteps, updateMergesSteps } from "../cli/base-repo.js";
+import { gitRunIn } from "../cli/issuekit-checkout.js";
 
 /** @typedef {(obj: import("../../lib/types.js").OutMsg) => void} Send */
 /** @typedef {{ code: number, stdout: string, stderr: string }} GhOut */
@@ -25,9 +27,11 @@ import * as RC from "./codex-tool.pr-recheck.js";
  * could not, `{ away }` (the state it is at) when it is not at Publish: then nothing may move.
  * @typedef {(issue: string, review: import("../../lib/types.js").ReviewRecord) => { error?: string, away?: string }} KeepReview */
 /** @typedef {{ gh: PrGh, flow: PrFlow, keep?: KeepReview }} PrDeps */
+/** @typedef {import("../cli/base-repo.js").UpdateMerge} UpdateMerge */
 /** What one run reviews: the PR, its issue, the head and base commits read before the run, and
- * the tree gh runs in; `recheck` after a Publish fix round (#162).
- * @typedef {{ pr: number, issue: string, head: string, base: string, cwd: string, recheck?: RC.Recheck }} PrPin */
+ * the tree gh runs in; `recheck` after a Publish fix round (#162); `update`, the base repo update
+ * merges it brings (#236): then only our side is reviewed.
+ * @typedef {{ pr: number, issue: string, head: string, base: string, cwd: string, recheck?: RC.Recheck, update?: UpdateMerge[] }} PrPin */
 
 /** The fixed attack list: the code attacks of the Review's list (plugin/docs/flow/review.md,
  * attacks 5-9). The contract attacks stay with the Review, which reads the contract. */
@@ -147,7 +151,39 @@ export function prReviewStart(kind, input, gh, cwd) {
       moved: head,
       text: `The head of pull request #${pr} is ${head}, not the pinned commit ${pinned}. ${NOTHING_RUN}`, // prettier-ignore
     };
-  return { pr, issue, head, base, cwd, ...RC.recheckPin(input.sentToFix, head) };
+  const update = prUpdateOf(cwd, base, head);
+  return { pr, issue, head, base, cwd, ...(update.length ? { update } : {}), ...RC.recheckPin(input.sentToFix, head) }; // prettier-ignore
+}
+
+/** The base repo update merges (base-repo.js, #236) the pull request brings: those of
+ * `base..head` in the reviewed tree's own history; none when there are none or when the local
+ * history cannot be read (then the pull request is reviewed whole, as any other: more, never less).
+ * @param {string} cwd @param {string} base @param {string} head @returns {UpdateMerge[]} */
+function prUpdateOf(cwd, base, head) {
+  try {
+    return runGitSteps(updateMergesSteps(cwd, [`${base}..${head}`]), gitRunIn(cwd));
+  } catch {
+    return [];
+  }
+}
+
+/** The scope of a pull request that brings a base repo update (#236): our side only, like
+ * `issuekit branch update --upstream` prints it. @param {PrPin & { update: UpdateMerge[] }} pin */
+function updateScope(pin) {
+  const bases = pin.update.map((m) => `^${m.base}`).join(" ");
+  const merges = pin.update.map(
+    (m) =>
+      `merge ${m.sha}: what we changed in git's own merge, \`git show --remerge-diff ${m.sha}\`; ` +
+      `the files both sides changed, those listed by both \`git diff --name-only $(git merge-base ${m.first} ${m.base}) ${m.first}\` ` + // prettier-ignore
+      `and \`git diff --name-only $(git merge-base ${m.first} ${m.base}) ${m.base}\`, read where our changes meet theirs`, // prettier-ignore
+  );
+  return (
+    `our side of the base repo update this pull request brings, judged at the head commit ` +
+    `${pin.head}; the base repo's own commits (reachable from ${pin.update.map((m) => m.base).join(", ")}) ` + // prettier-ignore
+    `are not reviewed. Review only: ${merges.join("; ")}; our commits, ` +
+    `\`git log -p --no-merges ${pin.head} ^${pin.base} ${bases}\`; and every other merge of ours ` +
+    `(an edit a merge makes of its own), \`git log --merges --remerge-diff -p ${pin.head} ^${pin.base} ${bases}\`` // prettier-ignore
+  );
 }
 
 /** prReviewStart as the run reads it: the pin (null: not a pr-review), or the early stop with
@@ -169,8 +205,10 @@ export function prReviewBegin(kind, input, gh, cwd) {
 export function prReviewPrompt(pin, ctx) {
   const scope = pin.recheck
     ? RC.recheckScope(pin.head, pin.recheck)
-    : `the pull request's diff, \`git diff ${pin.base}...${pin.head}\`, judged at the head ` +
-      `commit ${pin.head}`;
+    : pin.update
+      ? updateScope({ ...pin, update: pin.update })
+      : `the pull request's diff, \`git diff ${pin.base}...${pin.head}\`, judged at the head ` +
+        `commit ${pin.head}`;
   return [
     auditPrompt({ only: scope }, ctx),
     "",

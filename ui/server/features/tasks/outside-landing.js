@@ -8,6 +8,7 @@ import { githubSlug, loadWorkspace } from "../../../lib/workspace.js";
 import { isOpenFlow } from "../../../lib/flow-key.js";
 import { findConfig } from "../../cli/issuekit-lib.js";
 import { citedIssues } from "../../cli/issuekit-push.js";
+import { markBaseSteps } from "../../cli/base-repo.js";
 import { OUTSIDE_SOURCES, commitLands, needsBuildOutside, outsideList, outsideRecord } from "./flow-task.outside.js"; // prettier-ignore
 import { allReposSteps } from "./outside-landing.repos.js";
 
@@ -147,14 +148,21 @@ function* landingsOn(repo, ref, issue, form, landAfter) {
   const grep = `--grep=${form === "words" ? "issue " : "#"}${Number(issue)}`;
   const log = yield { repo, args: ["log", "-F", grep, "--format=%H%x09%cI%x09%s", ref.full, "--"] }; // prettier-ignore
   if (log.status !== 0) return null;
-  return log.out
+  const listed = log.out
     .split("\n")
     .map((line) => line.split("\t"))
-    .filter(([sha, time, ...rest]) => {
-      const cited = citedIssues([{ subject: rest.join("\t") }], form);
-      return !!sha && commitLands({ cited, time: time ?? "" }, issue, landAfter);
-    })
-    .map(([sha, time]) => ({ repo, ref: ref.name, sha: sha ?? "", time: time ?? "" }));
+    .filter(([sha]) => !!sha)
+    .map(([sha = "", time = "", ...rest]) => ({ sha, time, subject: rest.join("\t") }));
+  // A commit of the base repo never lands ours (#236); unreadable: a failed read.
+  /** @type {Array<{ sha: string, time: string, subject: string, base?: boolean }>} */ let commits;
+  try {
+    commits = yield* markBaseSteps(repo, listed, [ref.full]);
+  } catch {
+    return null;
+  }
+  return commits
+    .filter((c) => commitLands({ cited: citedIssues([c], form), time: c.time }, issue, landAfter))
+    .map((c) => ({ repo, ref: ref.name, sha: c.sha, time: c.time }));
 }
 
 /** The remote whose main branch is searched, or "": main's upstream remote when the upstream is

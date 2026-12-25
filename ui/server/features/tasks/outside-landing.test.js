@@ -27,18 +27,28 @@ const B = "b".repeat(40);
  * `remoteMain`: refs/remotes/origin/main exists; `other`: the commits of any other ref.
  * `branches`: the branches checked out in it (main checkout and worktrees, #198); `ahead`: the
  * commit subjects of a branch that main does not have (`log main..<branch>`).
- * @typedef {{ upstream?: boolean | string, remoteMain?: boolean, fetchFails?: boolean, origin?: string, local?: string[][], remote?: string[][], other?: string[][], branches?: string[], ahead?: Record<string, string[]> }} FakeRepo */
+ * `mergesFail`: the read of the base repo update merges fails (#236).
+ * @typedef {{ upstream?: boolean | string, remoteMain?: boolean, fetchFails?: boolean, mergesFail?: boolean, origin?: string, local?: string[][], remote?: string[][], other?: string[][], branches?: string[], ahead?: Record<string, string[]> }} FakeRepo */
 /** The one fetch that brings origin's main here. */
 const FETCH_MAIN = "fetch --quiet -- origin +refs/heads/main:refs/remotes/origin/main";
 
 /** `git remote get-url origin`, `git worktree list --porcelain` (one block per checked-out
- * branch), or `git log --format=%s main..<branch>` of a fake repo; any other call fails.
+ * branch), or `git log --format=%H%x09%s main..<branch>` of a fake repo; any other call fails.
  * @param {string} dir @param {FakeRepo} r @param {string[]} args */
 const listing = (dir, r, args) => {
   if (args[0] === "remote") return r.origin ? { status: 0, out: `${r.origin}\n` } : { status: 2, out: "" }; // prettier-ignore
   if (args[0] === "worktree") return { status: 0, out: (r.branches ?? []).map((b) => `worktree ${dir}\nHEAD ${A}\nbranch refs/heads/${b}\n`).join("\n") }; // prettier-ignore
-  if (args[1] === "--format=%s") return { status: 0, out: (r.ahead?.[String(args[2]).slice("main..".length)] ?? []).join("\n") }; // prettier-ignore
+  if (args[1] === "--format=%H%x09%s") return { status: 0, out: (r.ahead?.[String(args[2]).slice("main..".length)] ?? []).map((s) => `${A}\t${s}`).join("\n") }; // prettier-ignore
+  // The base repo update merges (#236): none in these repos.
+  if (args[1] === "--merges") return { status: r.mergesFail ? 128 : 0, out: "" };
   return { status: 1, out: "" };
+};
+
+/** A call as `calls` records it: `log` with its ref (the merges log as `merges`), `fetch` with
+ * all its arguments. @param {string[]} args */
+const shownOf = (args) => {
+  if (args[0] === "log") return args[1] === "--merges" ? "merges" : `log ${args[4]}`;
+  return args[0] === "fetch" ? `fetch ${args.slice(1).join(" ")}` : String(args[0]);
 };
 
 /** A fake git over `repos` (dir → FakeRepo); `calls` records every call (`log` with its ref,
@@ -55,8 +65,7 @@ function fakeGit(repos) {
   /** @param {string} dir @param {string[]} args */
   const git = (dir, args) => {
     const r = repos[dir] ?? {};
-    const shown = args[0] === "log" ? ` ${args[4]}` : args[0] === "fetch" ? ` ${args.slice(1).join(" ")}` : ""; // prettier-ignore
-    calls.push(`${path.basename(dir)} ${args[0]}${shown}`);
+    calls.push(`${path.basename(dir)} ${shownOf(args)}`);
     if (args[0] === "for-each-ref") {
       const merge = r.upstream === true ? "refs/heads/main" : r.upstream;
       return { status: 0, out: merge ? `origin\t${merge}\n` : "\n" };
@@ -67,7 +76,7 @@ function fakeGit(repos) {
       if (args.join(" ") === FETCH_MAIN) fetched.add(dir);
       return { status: 0, out: "" };
     }
-    if (args[0] !== "log" || args[1] === "--format=%s") return listing(dir, r, args);
+    if (args[0] !== "log" || args[1] !== "-F") return listing(dir, r, args);
     const grep = String(args[2]).slice("--grep=".length);
     const rows = rowsOf(dir, r, String(args[4]));
     const out = rows.filter((row) => String(row[2]).includes(grep)).map((row) => row.join("\t"));
@@ -91,6 +100,11 @@ const state = (flow = {}) => /** @type {import("../../../lib/types.js").FlowStat
 test("a commit on local main only lands the issue (no upstream, no fetch)", () => {
   const c = checkOver({ [root]: { local: [[A, LATER, "feat: x (#7)"]] } })("7", state({ landAfter: T0 })); // prettier-ignore
   assert.deepEqual(c, { ready: true, outside: { repo: root, ref: "main", sha: A } });
+});
+
+test("#236: which commits are the base repo's cannot be read → not ready, nothing lands", () => {
+  const c = checkOver({ [root]: { mergesFail: true, local: [[A, LATER, "feat: x (#7)"]] } })("7", state({ landAfter: T0 })); // prettier-ignore
+  assert.equal(c.ready, false);
 });
 
 test("a commit on remote main only lands the issue, after the fetch", () => {

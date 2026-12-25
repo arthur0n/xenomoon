@@ -54,6 +54,7 @@ writeFileSync(
     `  "pr view 7 "*) printf '%s\\n' '${PR}' ;;\n  "pr create "*) echo https://example.invalid/pull/7 ;;\n` +
     `  "pr list "*) echo '[]' ;;\n  "run list "*) echo '[{"status":"completed","conclusion":"success","headSha":"${TIP}","workflowName":"ci","displayTitle":"d","updatedAt":"t"}]' ;;\n` +
     `  "api repos/"*"/commits/"*) echo ${TIP} ;;\n` +
+    `  "api repos/"*"/pulls/"*"/commits "*) ;;\n` + // #236: a PR with no base commits
     `  "api -X POST repos/"*"/comments "*) echo '{"id":123}' ;;\n` +
     `  "api repos/"*"/git/ref/heads/"*) echo abcdef1234567 ;;\n` +
     `  "api repos/"*"/compare/main...develop") echo '${COMMITS}' ;;\n` +
@@ -76,6 +77,9 @@ function template() {
   git(ROOT, ["init", "-q", "--bare", "-b", "main", "remote.git"]);
   const dir = path.join(ROOT, "tpl");
   git(ROOT, ["clone", "-q", "remote.git", "tpl"]);
+  // origin reads as the code repo (promote checks it, #236), git reaches the bare repo.
+  git(dir, ["config", `url.${path.join(ROOT, "remote.git")}.insteadOf`, `https://github.com/${CODE}.git`]); // prettier-ignore
+  git(dir, ["remote", "set-url", "origin", `https://github.com/${CODE}.git`]);
   git(dir, ["commit", "-q", "--allow-empty", "-m", "first"]);
   git(dir, ["push", "-q", "-u", "origin", "main"]);
   mkdirSync(path.join(dir, ".xenomoon"));
@@ -139,14 +143,17 @@ function runIssuekit(cwd, args, log) {
 /** @typedef {{ name: string, args: string[], expect: string[], stdin?: string, develop?: boolean,
  *   prep?: (dir: string) => string[], out?: RegExp }} Row */
 const FIELDS = JSON.stringify({ hypothesis: "h", approach: "a", conclusion: "c" });
-/** Prep: branch `name` on the local clone and on origin, HEAD back on main. @param {string} name */
-const topic = (name) => (/** @type {string} */ dir) => {
-  git(dir, ["switch", "-q", "-c", name]);
-  git(dir, ["commit", "-q", "--allow-empty", "-m", "topic work"]);
-  git(dir, ["push", "-q", "origin", name]);
-  git(dir, ["switch", "-q", "main"]);
-  return [];
-};
+/** Prep: branch `name` on the local clone and on origin, one commit `subject` on it, HEAD back on
+ * main. @param {string} name @param {string} [subject] */
+const topic =
+  (name, subject = "topic work") =>
+  (/** @type {string} */ dir) => {
+    git(dir, ["switch", "-q", "-c", name]);
+    git(dir, ["commit", "-q", "--allow-empty", "-m", subject]);
+    git(dir, ["push", "-q", "origin", name]);
+    git(dir, ["switch", "-q", "main"]);
+    return [];
+  };
 /** @param {string} dir @returns {string[]} */
 function cited(dir) {
   git(dir, ["commit", "-q", "--allow-empty", "-m", "Add thing (issue 5)"]);
@@ -186,9 +193,9 @@ const ROWS = [
   { name: "pr", args: ["pr", "5"], expect: [VIEW, `${API}/compare/main...fix/5-tracker-title`, "code: pr create"] }, // prettier-ignore
   { name: "pr update", args: ["pr", "update", "7"], expect: ["code: pr update-branch 7"] },
   { name: "pr retarget", args: ["pr", "retarget", "7", "--base", "main"], expect: ["code: pr edit 7"] }, // prettier-ignore
-  { name: "pr merge", args: ["pr", "merge", "7"], expect: [PR_VIEW, VIEW, "code: pr merge 7"] },
-  { name: "pr merge when-green", args: ["pr", "merge", "7", "--when-green"], expect: [PR_VIEW, VIEW, "code: pr merge 7"] }, // prettier-ignore
-  { name: "promote", args: ["promote"], develop: true, expect: [VIEW, `${API}/compare/main...develop`, `${API}/merges`] }, // prettier-ignore
+  { name: "pr merge", args: ["pr", "merge", "7"], expect: [PR_VIEW, VIEW, `${API}/pulls/7/commits`, "code: pr merge 7"] }, // prettier-ignore
+  { name: "pr merge when-green", args: ["pr", "merge", "7", "--when-green"], expect: [PR_VIEW, VIEW, `${API}/pulls/7/commits`, "code: pr merge 7"] }, // prettier-ignore
+  { name: "promote", args: ["promote"], develop: true, prep: topic("develop", "Add thing (issue 5)"), expect: [VIEW, `${API}/merges`] }, // prettier-ignore
   { name: "deploy-check", args: ["deploy-check", "--workflow", "deploy.yml", "--branch", "main"], expect: [`${API}/commits/main`, "code: run list"] }, // prettier-ignore
   { name: "push-check", args: ["push-check"], prep: cited, expect: [VIEW, "code: pr list", "code: run list"] }, // prettier-ignore
   { name: "commit", args: ["commit", "5", "-m", "fix: a thing", "--force", "--reason", "test run"], prep: staged, expect: [VIEW, "issues: issue comment 5", "issues: issue edit 5", "issues: label list", "none: repo view"] }, // prettier-ignore

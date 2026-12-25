@@ -393,6 +393,7 @@ test("answerTurn tells the orchestrator a setup answer's outcome, and no other t
     /Answer: A\n\nSetup: Not recorded: x\./,
   );
   assert.match(turnText({ preset: "go-live", note: "Recorded: y." }), /Setup: Recorded: y\./);
+  assert.match(turnText({ preset: "base-repo", note: "Recorded: z." }), /Setup: Recorded: z\./); // #236
   assert.doesNotMatch(turnText({ preset: "way" }), /Setup:/);
   assert.doesNotMatch(turnText({ note: "Not recorded: x." }), /Setup:/);
 });

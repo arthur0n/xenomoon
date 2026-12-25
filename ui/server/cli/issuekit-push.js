@@ -21,13 +21,14 @@
 import { readBranchModel, deployReaching } from "../../lib/branch-doctrine.js";
 import { verbRepos, maybeSwitchUser, mark, str, codeFolder } from "./issuekit-lib.js";
 import { issueRefsIn } from "../../lib/github-context.js";
+import { markBase } from "./base-repo.js";
 import { run, gh, git, ownerPushRefusal } from "./issuekit-remote.js";
 import { prGateFacts, conflictBlocker, mayLinkUpstream, CONFLICT_STOP_TAIL } from "./issuekit-plumb.js"; // prettier-ignore
 import { findWorkspace, repoFor } from "../../lib/workspace.js";
 import { resolveProjectDir } from "../../lib/project-settings.js";
 import { howFarStop, HOW_FAR_LABELS } from "./how-far.js";
 import { issueStateOf, judgeIssue, unreadableIssue } from "./issuekit-push.verdict.js";
-import { checkoutState, GIT_RUN } from "./issuekit-checkout.js";
+import { checkoutState, commitLines, GIT_RUN } from "./issuekit-checkout.js";
 import { readShell } from "../../lib/shell-read.js";
 import { pushRefOf } from "../../lib/consequential.read.js";
 import { checkoutOf } from "../../lib/framework-remote.js";
@@ -90,14 +91,20 @@ const nodesOf = (raw) => {
 
 /** @typedef {import("./issuekit-lib.js").VerbRepos} VerbRepos */
 
-/** Issue numbers cited by the commits being published — each one the cite reader (issueRefsIn,
- * github-context.js) finds in a subject (`(#N)`, `(#N, slice K)`, `(#A, #B)`, or the `words`
- * form), once, in order.
- * @param {{ subject: string }[]} commits @param {VerbRepos["form"]} [form] */
-export function citedIssues(commits, form = "hash") {
+/** THE reader of issue numbers in commits: the numbers the cite reader (issueRefsIn,
+ * github-context.js) finds in each subject (`(#N)`, `(#N, slice K)`, `(#A, #B)`, or the `words`
+ * form), once, in order. A commit of the base repo (#236) is never read: one marked `base`
+ * (base-repo.js markBase), or, with `isBase`, one it names; `isBase` is asked only of a commit
+ * that cites an issue, and THROWS when it cannot tell.
+ * @param {{ subject: string, sha?: string, base?: boolean }[]} commits @param {VerbRepos["form"]} [form]
+ * @param {(sha: string) => boolean} [isBase] */
+export function citedIssues(commits, form = "hash", isBase) {
   /** @type {string[]} */ const out = [];
-  for (const c of commits)
-    for (const n of issueRefsIn(c.subject, form)) if (!out.includes(n)) out.push(n);
+  for (const c of commits) {
+    const refs = issueRefsIn(c.subject, form);
+    if (!refs.length || c.base || isBase?.(c.sha ?? "")) continue;
+    for (const n of refs) if (!out.includes(n)) out.push(n);
+  }
   return out;
 }
 
@@ -180,16 +187,6 @@ function judgeHowFar(f, stops, flags) {
   flags.push(...r.flags);
 }
 
-/** `git log <range> --format=%h\t%s` lines → commits. @param {string} out */
-const commitLines = (out) =>
-  out
-    .split("\n")
-    .filter(Boolean)
-    .map((l) => {
-      const [sha, ...rest] = l.split("\t");
-      return { sha: sha ?? "", subject: rest.join("\t") };
-    });
-
 /** The reads `pushContractStops` makes, each in the pushed repo's folder `at`; injectable. */
 export const PUSH_CONTRACT_IO = {
   /** The branch's configured remote, or null. @param {string} branch @param {string} at */
@@ -205,12 +202,14 @@ export const PUSH_CONTRACT_IO = {
   commits: (remote, branch, at) => {
     /** @param {string[]} args */
     const git_ = (args) => run("git", args, { allowFail: true, cwd: at });
-    const range = `refs/remotes/${remote}/${branch}..refs/heads/${branch}`;
-    const log = git_(["log", range, "--format=%h\t%s"]);
-    if (log.status === 0) return commitLines(log.out);
+    const range = [`refs/remotes/${remote}/${branch}..refs/heads/${branch}`];
+    const log = git_(["log", ...range, "--format=%h\t%s"]);
+    // The base repo's commits are marked (#236); unreadable throws, read as unreadable below.
+    if (log.status === 0) return markBase(git_, commitLines(log.out), range);
     // A first push (no remote ref): the branch's commits on no branch of that remote.
-    const first = git_(["log", `refs/heads/${branch}`, "--not", `--remotes=${remote}`, "--format=%h\t%s"]); // prettier-ignore
-    if (first.status === 0) return commitLines(first.out);
+    const firstRevs = [`refs/heads/${branch}`, "--not", `--remotes=${remote}`];
+    const first = git_(["log", ...firstRevs, "--format=%h\t%s"]);
+    if (first.status === 0) return markBase(git_, commitLines(first.out), firstRevs);
     if (git_(["rev-parse", "--git-dir"]).status !== 0) return [];
     throw new Error(
       `the branch ${branch} could not be read: ${first.err || `exit ${first.status}`}`,

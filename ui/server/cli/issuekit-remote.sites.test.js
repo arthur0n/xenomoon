@@ -54,7 +54,6 @@ const PLUMB = [
   { at: "209", sig: "ghNode(pr view -R)", argv: ["gh", ["pr", "view", "7", "-R", R, "--json", "state"]], writes: false, why: "reads a PR" }, // prettier-ignore
   { at: "267", sig: "gh(issue view -R)", argv: ["gh", ["issue", "view", "5", "-R", R, "--json", "body"]], writes: false, why: "reads an issue" }, // prettier-ignore
   { at: "329", sig: "ghNode(pr view -R)", argv: ["gh", ["pr", "view", "7", "-R", R, "--json", "title,body,baseRefName"]], writes: false, why: "reads a PR" }, // prettier-ignore
-  { at: "341", sig: "gh(api repos/$/compare/$...$)", argv: ["gh", ["api", `repos/${R}/compare/main...develop`]], writes: false, why: "GET compare" }, // prettier-ignore
   { at: "396", sig: "gh(pr merge -R)", argv: ["gh", ["pr", "merge", "7", "-R", R, "--squash", "--delete-branch"]], writes: true, why: "merges and deletes the remote branch" }, // prettier-ignore
   { at: "418", sig: "gh(api repos/$/merges -f)", argv: ["gh", ["api", `repos/${R}/merges`, "-f", "base=main", "-f", "head=develop"]], writes: true, why: "merges on the remote" }, // prettier-ignore
   { at: "449", sig: "gh(pr edit -R)", argv: ["gh", ["pr", "edit", "7", "-R", R, "--base", "main"]], writes: true, why: "changes the PR base" }, // prettier-ignore
@@ -276,7 +275,7 @@ test("git: every global option with a value skips it, subtree/lfs push write, an
   ]);
 });
 
-test("only issuekit-framework, issuekit-plumb (with its resolve and deploy parts) and issuekit-push use the gate: the other verbs keep comments and labels", () => {
+test("only issuekit-framework, issuekit-plumb (with its resolve, deploy and real-merge parts) and issuekit-push use the gate: the other verbs keep comments and labels", () => {
   const users = readdirSync(DIR).filter((f) => f.endsWith(".js") && !f.endsWith(".test.js") && /issuekit-remote\.js"/.test(source(f))); // prettier-ignore
-  assert.deepEqual(users.sort(), ["issuekit-framework.js", "issuekit-plumb.branch-update.js", "issuekit-plumb.deploy.js", "issuekit-plumb.js", "issuekit-plumb.resolve.js", "issuekit-push.js"], "a verb that posts a comment or edits labels must not take its runners from issuekit-remote.js: with the flag on it would be refused"); // prettier-ignore
+  assert.deepEqual(users.sort(), ["issuekit-framework.js", "issuekit-plumb.branch-update.js", "issuekit-plumb.deploy.js", "issuekit-plumb.js", "issuekit-plumb.real-merge.js", "issuekit-plumb.resolve.js", "issuekit-push.js"], "a verb that posts a comment or edits labels must not take its runners from issuekit-remote.js: with the flag on it would be refused"); // prettier-ignore
 });

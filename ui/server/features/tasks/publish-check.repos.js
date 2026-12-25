@@ -5,7 +5,9 @@
 import { branchIsForIssue } from "../../../lib/branch-issue.js";
 import { issueName, landingCommit, prTargetOf } from "../../cli/issue-landing.js";
 import { citedIssues } from "../../cli/issuekit-push.js";
+import { markBaseSteps, runGitSteps } from "../../cli/base-repo.js";
 
+/** @template T @typedef {import("../../cli/base-repo.js").GitSteps<T>} GitSteps */
 /** @typedef {import("./publish-check.js").PublishFacts} PublishFacts */
 /** @typedef {import("./publish-check.js").Readiness} Readiness */
 /** @typedef {import("../../cli/issue-landing.js").CitingPr} CitingPr */
@@ -46,14 +48,33 @@ const lines = (out) =>
     .map((l) => l.trim())
     .filter(Boolean);
 
-/** Whether `branch` holds a commit citing the issue that `base` does not.
+/** Whether `branch` holds a commit citing the issue that `base` does not, as git steps in `repo`:
+ * a commit of the base repo (#236) cites nothing. THROWS when git cannot be read.
+ * @param {string} repo @param {string} base @param {string} branch @param {PublishFacts} f
+ * @returns {GitSteps<boolean>} */
+export function* citesSteps(repo, base, branch, f) {
+  const revs = [`${base}..${branch}`];
+  const log = yield { repo, args: ["log", "--format=%H%x09%s", ...revs] };
+  if (log.status !== 0) throw new Error(`git log ${revs[0]} failed in ${repo || "the repo"}`);
+  const listed = lines(log.out).map((l) => {
+    const [sha = "", ...rest] = l.split("\t");
+    return { sha, subject: rest.join("\t") };
+  });
+  const commits = yield* markBaseSteps(repo, listed, revs);
+  return citedIssues(commits, f.form ?? "hash").includes(f.issue);
+}
+
+/** citesSteps with the Kit's git (a string, THROWS on a failure).
  * @param {(a: string[]) => string} git @param {string} base @param {string} branch
  * @param {PublishFacts} f */
 export const cites = (git, base, branch, f) =>
-  citedIssues(
-    lines(git(["log", "--format=%s", `${base}..${branch}`])).map((subject) => ({ subject })),
-    f.form ?? "hash",
-  ).includes(f.issue);
+  runGitSteps(citesSteps("", base, branch, f), (args) => {
+    try {
+      return { status: 0, out: git(args) };
+    } catch (e) {
+      return { status: 1, out: "", err: why(e) };
+    }
+  });
 
 /** The child's local side: does a checked-out branch (main checkout or a registered worktree) name
  * the issue or hold a commit citing it that its base does not; and the branches named for the issue

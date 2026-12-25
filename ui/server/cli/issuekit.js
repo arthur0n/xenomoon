@@ -237,6 +237,9 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
                                          base into issue N's branch LOCALLY, in its tree; same
                                          checks as pr update --resolve (an open PR: use that);
                                          refused under How far "no commit"; commits, pushes nothing
+  issuekit branch update <#> --upstream  take the recorded base repo's update into the tree and
+                                         stop before the commit; prints what review reads (our
+                                         side only); then issuekit commit <#>; pushes nothing
   issuekit branch sync <name>            move a stale LOCAL branch to origin (safe; no reset,
                                          refuses when checked out; reflog keeps the old sha)
   issuekit branch contained <name>       content-evidence containment verdict (squash-safe;

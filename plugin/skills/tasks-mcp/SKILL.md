@@ -11,8 +11,11 @@ metadata:
 
 `mcp__ui__tasks` is a persistent task board (`.xenomoon/tasks.json`, shown in the UI right rail).
 Calling it never pauses the session — call it freely between other tool calls. **Every result
-lists the tasks still OPEN (with their ids)** — read it to see what's left and to get the `id`
-you need for `update`/`remove`.
+of the main agent lists the tasks still OPEN (with their ids)** — read it to see what's left and
+to get the `id` you need for `update`/`remove`. **A helper agent gets one line** after `add`,
+`update`, `remove` and `complete_open`: the new task numbers, or the task and its state. Lost
+numbers: send `{op:"next", issue:<your issue>}`; no issue number: `{op:"next"}`, the board is
+under the refusal line.
 
 **Every run has three phases — PLAN → EXECUTE → VERIFY:**
 

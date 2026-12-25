@@ -20,6 +20,7 @@ import {
 } from "../features/tasks/flow-machine.js";
 import { continueOp, isPaused, pauseNoticeFor, pauseOp } from "../features/tasks/pause.js";
 import { moreWorkLine, projectBuildOutside } from "../features/tasks/more-work.js";
+import { isHelperSmallOp, LOST_NUMBERS, shortAnswer } from "../features/tasks/short-answer.js";
 import { PROJECT_DIR } from "../core/config.js";
 import { runningNow } from "../core/http/status.js";
 import { liveSessions } from "../core/registry.js";
@@ -115,8 +116,10 @@ const DESCRIPTION =
   '(owner "agent") and to hand the owner an ASYNC TODO (owner "user"): a real to-do only, ' +
   "never a question or a reminder (a title ending in ? is refused; a question goes through the " +
   "ask tool). Each raises an alert for the owner and never blocks the agents. It does " +
-  "NOT pause the session. Keep tasks small and discrete. Every result lists the tasks " +
-  "still OPEN, so you can always see what's unfinished. Before you hand off or end " +
+  "NOT pause the session. Keep tasks small and discrete. Every result of the main agent lists the tasks " +
+  "still OPEN, so you can always see what's unfinished. A helper agent gets one line after add, update, remove " +
+  `and complete_open: the new task numbers, or the task and its state. ${LOST_NUMBERS} ` +
+  "Before you hand off or end " +
   'your run, call op "complete_open" once to close all your own open tasks. ' +
   'op "objective" pins the human\'s standing ask for the session (title = their words, ' +
   "verbatim); every result echoes it first — read it before each dispatch, and close it " +
@@ -140,6 +143,28 @@ const DESCRIPTION =
   "whether you may stop there, each move with where it lands, and the way out. With no issue, and " +
   "an objective that has a `tag`, it gives one guidance line per tagged issue. " +
   'When the owner says pause, call op "pause"; when the owner says continue, call op "continue".';
+
+/** One call of the tool: run the op, broadcast the board, and give the answer's text.
+ * @param {Parameters<typeof applyTaskOp>[0] & { _by?: string }} input
+ * @param {(obj: import("../../lib/types.js").OutMsg) => void} send @param {string} [key]
+ * @returns {string} */
+function answerOp(input, send, key) {
+  // canUseTool stamps `_by` with the caller's label ("main" for the main agent); a sub-agent
+  // is granted by the allow-subagent-ui-control hook (which bypasses canUseTool), and the
+  // hook stamps `_by: "background"`. A call with no stamp is attributed to "background" too.
+  const by = input._by ?? "background";
+  // A helper's small change gets one line, not the board (#250): read on the RAW `_by`.
+  const short = isHelperSmallOp(input);
+  const before = short ? readTasks() : [];
+  const now = new Date().toISOString();
+  const { list, error, info } = runOp({ ...input, _by: by }, now, key);
+  send({ type: "tasks", tasks: list });
+  // A refusal is reported first, then op "flow"'s or op "next"'s status line, then the board.
+  const notice = pauseNoticeFor(PROJECT_DIR, input.op, [error, info], othersRunning());
+  const more = error ? null : moreWorkFor(input, list, now, key);
+  const tail = !short ? summarize(list) : !error && shortAnswer(input, by, before, list);
+  return [error, info, more, notice, tail].filter(Boolean).join("\n");
+}
 
 /** @param {(obj: import("../../lib/types.js").OutMsg) => void} send
  * @param {string} [key] the session's LiveSession.key (#156), the origin of every op it sends */
@@ -234,20 +259,7 @@ export function makeTaskTool(send, key) {
       // Internal: the creating agent, set by the server (canUseTool) — do not set it yourself.
       _by: z.string().optional().describe("internal — server-set; ignore"),
     },
-    async (input) => {
-      // canUseTool stamps `_by` for foreground callers; a backgrounded sub-agent is
-      // granted by the allow-subagent-ui-control hook (which bypasses canUseTool), so
-      // `_by` is absent here — attribute it to "background" (the bridge's own label).
-      const by = input._by ?? "background";
-      const now = new Date().toISOString();
-      const { list, error, info } = runOp({ ...input, _by: by }, now, key);
-      send({ type: "tasks", tasks: list });
-      // A refusal is reported first, then op "flow"'s or op "next"'s status line, then the board.
-      const notice = pauseNoticeFor(PROJECT_DIR, input.op, [error, info], othersRunning());
-      const more = error ? null : moreWorkFor(input, list, now, key);
-      const text = [error, info, more, notice, summarize(list)].filter(Boolean).join("\n");
-      return { content: [{ type: "text", text }] };
-    },
+    async (input) => ({ content: [{ type: "text", text: answerOp(input, send, key) }] }),
     // The task board and flow tool must always be loaded: tool search never defers this schema.
     { alwaysLoad: true },
   );

@@ -15,7 +15,7 @@ the push, the pull request, the Codex review of the pull request, the CI wait, t
 deploy check and the cleanup in order, by code (`plugin/docs/flow/publish.md`). Nobody types them.
 A merge typed by hand in a project session is refused. The sections below are the rules those
 parts apply, and the typed method for a terminal session with no project server: there the verbs
-are typed, in this order: `issuekit push-check`, the push it prints, `issuekit pr <N>`, the codex
+are typed, in this order: `issuekit security-review`, `issuekit push-check`, the push it prints, `issuekit pr <N>`, the codex
 tool with `kind:"pr-review"`, `issuekit pr merge <PR#> --when-green`.
 
 You are the pusher precisely because you are NOT the author. This lane exists for adversarial
@@ -42,6 +42,8 @@ stop when its target branch and the issues its commits cite can be read (`pushCo
 these commands. In a project session a merge typed by hand is refused.
 
 ## 1. The gate — ONE call, then obey it
+
+The push gate also stops on the security review: a commit that carries code needs `issuekit security-review <branch>` finished, with no open high finding, before the push (`plugin/docs/process/security-review.md`). In a terminal session run it first, then `issuekit push-check`. A false alarm gets its reason from you, the pusher, never from the author.
 
 ```
 issuekit push-check            # HEAD's branch; add <branch> only when the brief names one

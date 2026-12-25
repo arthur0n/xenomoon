@@ -118,8 +118,10 @@ const realSleep = (ms) => new Promise((r) => void setTimeout(r, ms));
 
 /** The parts' readers and writers over one runner. @param {Run} run @param {Clock} [clock] */
 export function io(run, clock = {}) {
-  /** @param {string[]} args @param {string} cwd */
-  const issuekit = (args, cwd) => run(process.execPath, [ISSUEKIT, ...args], { cwd });
+  /** `timeoutMs`: the verb's own limit (default RUN_TIMEOUT_MS).
+   * @param {string[]} args @param {string} cwd @param {number} [timeoutMs] */
+  const issuekit = (args, cwd, timeoutMs) =>
+    run(process.execPath, [ISSUEKIT, ...args], timeoutMs === undefined ? { cwd } : { cwd, timeoutMs }); // prettier-ignore
   /** gh's JSON answer, or null when gh failed or printed something else. `timeoutMs`: the
    * read's own limit (default RUN_TIMEOUT_MS).
    * @param {string[]} args @param {string} cwd @param {number} [timeoutMs] @returns {Promise<unknown>} */

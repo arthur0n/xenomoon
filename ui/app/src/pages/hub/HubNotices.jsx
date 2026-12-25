@@ -44,10 +44,12 @@ function NoProjects() {
 }
 
 /** The words after the date. @param {import("./hub-api.js").MacCheckView} check @returns {string} */
-function macCheckWords({ state, news }) {
+function macCheckWords({ state, news, code }) {
   if (state === "failed") return "the check failed";
-  if (state === "ok") return "no new points";
-  return `${news} new ${news === 1 ? "point" : "points"}`;
+  const points =
+    state === "ok" ? "no new points" : `${news} new ${news === 1 ? "point" : "points"}`;
+  if (code === undefined) return points;
+  return `${points}; framework code: ${code ? `${code} new ${code === 1 ? "hole" : "holes"}` : "no new holes"}`;
 }
 
 /** The last Mac check (#260): its date and result, and the link to the full report.
@@ -55,7 +57,11 @@ function macCheckWords({ state, news }) {
 export function MacCheckLine({ check }) {
   const date = check.checkedAt.slice(0, 10);
   return (
-    <p className={check.state === "ok" ? "notice mac-check" : "notice notice-warn mac-check"}>
+    <p
+      className={
+        check.state === "ok" && !check.code ? "notice mac-check" : "notice notice-warn mac-check"
+      }
+    >
       <strong>{`Mac check, ${date}: ${macCheckWords(check)}`}</strong>{" "}
       <a href="/api/hub/mac-check" target="_blank" rel="noreferrer">
         Read the report

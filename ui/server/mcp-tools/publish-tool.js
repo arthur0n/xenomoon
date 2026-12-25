@@ -76,12 +76,13 @@ export const PUBLISH_DESCRIPTION =
  * gh reads, another commit's deploy, the board's exit check, the pause, the sync hold), so they are re-run.
  * The `review-main-*` ones (#189) hang on the develop → main pull request, not on the issue tree's head
  * the refusal is saved against: a new call reads that pull request again. */
-export const RETRYABLE = new Set(["pr-head-time-limit", "ci-time-limit", "ci-cancelled", "ci-wait-refused", "deploy-time-limit", "deploy-no-run", "deploy-cancelled", "deploy-gh-error", "deploy-history-incomplete", "deploy-unsettled", "deploy-other-commit", "exit-refused", "paused", "sync-hold", "review-main-head-moving", "review-main-unread", "review-main-fetch-refused", "review-main-declined", ...ADOPT_RETRYABLE]); // prettier-ignore
+export const RETRYABLE = new Set(["pr-head-time-limit", "ci-time-limit", "ci-cancelled", "ci-wait-refused", "deploy-time-limit", "deploy-no-run", "deploy-cancelled", "deploy-gh-error", "deploy-history-incomplete", "deploy-unsettled", "deploy-other-commit", "exit-refused", "paused", "sync-hold", "review-main-head-moving", "review-main-unread", "review-main-fetch-refused", "review-main-declined", "security-review", ...ADOPT_RETRYABLE]); // prettier-ignore
 const NOTHING_RUN = "Nothing was run.";
 const STOP_HERE =
   "Tell the owner this once, in these words. Do not retry, do not move the issue, do not open a card."; // prettier-ignore
-/** The waits the session itself may run again, without the owner's retry (#163, #189), and its words. */
-const CALL_AGAIN = new Set(["pr-head-time-limit", "review-main-head-moving"]);
+/** The waits the session itself may run again, without the owner's retry (#163, #189), and its
+ * words. `security-review` (#255): after a reason is written, or later when Claude could not finish. */
+const CALL_AGAIN = new Set(["pr-head-time-limit", "review-main-head-moving", "security-review"]);
 const CALL_AGAIN_TEXT = "Call publish again when you are ready; the owner's retry is not needed.";
 
 /** The sync hold's refusal: the hold file named. @param {string} file */

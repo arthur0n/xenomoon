@@ -33,6 +33,7 @@ import { readShell } from "../../lib/shell-read.js";
 import { pushRefOf } from "../../lib/consequential.read.js";
 import { checkoutOf } from "../../lib/framework-remote.js";
 import { parseOpenPr, rangeBase, rangeOf } from "./issuekit-push.open-pr.js";
+import { gitIn, reviewCheck } from "./security-review.js";
 import path from "node:path";
 
 export { GIT_RUN, publishRange, fetchedRange } from "./issuekit-checkout.js";
@@ -73,7 +74,9 @@ export { laneVerdict } from "./issuekit-push.verdict.js";
  *   commits: { sha: string, subject: string }[], rangeError: string | null,
  *   issues: IssueState[], checks: Checks,
  *   doctrine: Doctrine, reaches: boolean | null, waysDir?: string,
+ *   security?: { stop: string, note: string },
  * }} PushFacts
+ * `security`: the security review of exactly `tip` (security-review.js reviewCheck, #255).
  */
 
 /** A `gh --json` payload as a list of nodes, or nothing — never `any`.
@@ -187,7 +190,14 @@ function judgeHowFar(f, stops, flags) {
   flags.push(...r.flags);
 }
 
-/** The reads `pushContractStops` makes, each in the pushed repo's folder `at`; injectable. */
+/** The reads `pushContractStops` makes, each in the pushed repo's folder `at`; injectable.
+ * `security` (#255): the security review's stop for the push of `branch` (security-review.js
+ * reviewCheck on refs/heads/<branch>, never HEAD); an io without it adds no stop.
+ * @typedef {{ remoteOf: (branch: string, at: string) => string | null,
+ *   commits: (remote: string, branch: string, at: string) => { sha: string, subject: string, base?: boolean }[],
+ *   repos: (at: string) => VerbRepos, issue: (repo: string, num: string) => IssueState,
+ *   security?: (remote: string, branch: string, at: string) => string }} PushContractIo */
+/** @type {PushContractIo} */
 export const PUSH_CONTRACT_IO = {
   /** The branch's configured remote, or null. @param {string} branch @param {string} at */
   remoteOf: (branch, at) => {
@@ -219,6 +229,8 @@ export const PUSH_CONTRACT_IO = {
   repos: (at) => verbRepos({}, at),
   /** @param {string} repo @param {string} num @returns {IssueState} */
   issue: (repo, num) => collectIssue(repo, num),
+  security: (remote, branch, at) =>
+    reviewCheck(gitIn(at), { old: `refs/remotes/${remote}/${branch}`, remote, branch }, `refs/heads/${branch}`).stop, // prettier-ignore
 };
 
 /** The How-far STOPs for the ACTUAL push command `cmd` run in `cwd` (#151 C1), judged by
@@ -230,8 +242,10 @@ export const PUSH_CONTRACT_IO = {
  * `unreadable`, which `pushDecision` turns into an ask where today allows. An issue with no line,
  * or no cited issue (checked before the issues repo is read), adds nothing: today's decision.
  * @param {string} cmd @param {string} cwd @param {Doctrine} doctrine @param {boolean | null} reaches
- * @param {typeof PUSH_CONTRACT_IO} [io] @param {string} [projectDir] the session's project folder
- * @returns {{ stops: string[], unreadable: string[] }} */
+ * `security` (#255): the security review's stop of the pushed commit, read after the commits and
+ * kept when a later read fails; a push that sends no commit has none.
+ * @param {PushContractIo} [io] @param {string} [projectDir] the session's project folder
+ * @returns {{ stops: string[], unreadable: string[], security: string[] }} */
 export function pushContractStops(
   cmd,
   cwd,
@@ -240,18 +254,21 @@ export function pushContractStops(
   io = PUSH_CONTRACT_IO,
   projectDir = cwd,
 ) {
+  /** @type {string[]} */ const security = [];
   // prettier-ignore
   try {
     const r = readShell(cmd);
     const ref = pushRefOf(cmd, r, checkoutOf(projectDir));
     if (!ref)
-      return { stops: [], unreadable: ["the push is not the routine `git push <remote> <branch>` shape, so the commits it publishes cannot be read"] }; // prettier-ignore
+      return { stops: [], unreadable: ["the push is not the routine `git push <remote> <branch>` shape, so the commits it publishes cannot be read, nor their security review checked"], security }; // prettier-ignore
     const at = ref.dir ? path.resolve(cwd, ref.dir) : cwd;
     const remote = ref.remote === "" ? (io.remoteOf(ref.branch, at) ?? "origin") : ref.remote;
     const commits = io.commits(remote, ref.branch, at);
+    const sec = commits.length ? (io.security?.(remote, ref.branch, at) ?? "") : "";
+    if (sec) security.push(sec);
     // No commit cites an issue in either form: no contract to read, so no repo is needed.
     if (!citedIssues(commits, "hash").length && !citedIssues(commits, "words").length)
-      return { stops: [], unreadable: [] };
+      return { stops: [], unreadable: [], security };
     const repos = io.repos(at);
     const cited = citedIssues(commits, repos.form).map((n) => io.issue(repos.issues, n));
     const unreadable = cited.flatMap((i) =>
@@ -262,9 +279,9 @@ export function pushContractStops(
           : [],
     );
     const judged = cited.filter((i) => i.readable && i.howFar !== "none" && i.howFar !== "unclear");
-    return { stops: howFarPushStops(judged, reaches, doctrine).stops, unreadable };
+    return { stops: howFarPushStops(judged, reaches, doctrine).stops, unreadable, security };
   } catch (e) {
-    return { stops: [], unreadable: [`a git or gh read failed: ${e instanceof Error ? e.message : String(e)}`] }; // prettier-ignore
+    return { stops: [], unreadable: [`a git or gh read failed: ${e instanceof Error ? e.message : String(e)}`], security }; // prettier-ignore
   }
 }
 
@@ -319,6 +336,8 @@ export function pushGateVerdict(f) {
   if (!f.issues.length && f.commits.length)
     flags.push("no (#N) in the published commits — nothing to verify against an issue");
   judgeChecks(f, stops, flags);
+  if (f.security?.stop) stops.push(f.security.stop);
+  if (f.security?.note) flags.push(f.security.note);
   return { stops, flags };
 }
 
@@ -515,6 +534,7 @@ function collectFacts(askedBranch, flags) {
   // Only a base fetched just now can resolve the conflict: a failed fetch keeps the hard STOP.
   const baseRef = `${remote}/${checks.base}`;
   if (checks.hard.length && baseFetched && GIT_ANCESTRY.isAncestor(baseRef, tip)) checks.resolved = baseRef; // prettier-ignore
+  const security = reviewCheck(gitIn(process.cwd()), { old: `refs/remotes/${remote}/${branch}`, remote, branch }, tip); // prettier-ignore
   return {
     repos,
     facts: {
@@ -534,6 +554,7 @@ function collectFacts(askedBranch, flags) {
       doctrine,
       reaches,
       waysDir: waysFolder(process.cwd()),
+      security,
     },
   };
 }

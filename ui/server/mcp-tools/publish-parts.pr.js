@@ -41,14 +41,21 @@ export function pushArgs(out, branch) {
   return ["push", ...(m[1] ? ["-u"] : []), m[2] ?? "", branch];
 }
 
+/** Milliseconds Publish gives `issuekit security-review` (#255): Claude takes 15 to 85 s. */
+export const SECURITY_REVIEW_MS = 15 * 60_000;
+
 /** push: done when origin's branch holds the local head (or the branch's pull request is merged
- * at that head, its branch deleted); else `issuekit push-check <branch> --issue <N>` (a branch
- * named for the issue may get its upstream, #177), then the one push it prints.
+ * at that head, its branch deleted); else `issuekit security-review <branch>` (#255: the review of
+ * exactly that commit; a run that did not finish or an open high blocks here, retryable, never
+ * back to Fix by itself), then `issuekit push-check <branch> --issue <N>` (a branch named for the
+ * issue may get its upstream, #177), then the one push it prints.
  * @param {Io} x @returns {ChainPart} */
 export function pushPart(x) {
   return part(
     "push",
     async (ctx) => {
+      const s = await x.issuekit(["security-review", ctx.branch], ctx.worktree, SECURITY_REVIEW_MS); // prettier-ignore
+      if (s.code !== 0) return { blocked: "security-review", text: refusalText(s) };
       const r = await x.issuekit(["push-check", ctx.branch, "--issue", issueNum(ctx)], ctx.worktree); // prettier-ignore
       if (r.code !== 0) return refusedOrConflict("push", r);
       if (r.stdout.includes("ready for the owner")) return { blocked: "push-owner", text: clip(r.stdout.slice(r.stdout.indexOf("PASS"))) }; // prettier-ignore

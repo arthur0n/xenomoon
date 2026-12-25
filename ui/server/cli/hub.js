@@ -20,6 +20,7 @@ import {
 } from "../features/hub/server.js";
 import { makeNotifier } from "../features/hub/notifier.js";
 import { makeMacCheck } from "../features/hub/mac-check.js";
+import { frameworkDir } from "../features/hub/mac-check.framework.js";
 import { hooksOffWarning } from "./install-main-guard.js";
 
 /** The framework checkout this file lives in. */
@@ -164,8 +165,10 @@ function feedWithNotifier(load, make, macCheck) {
  * Null otherwise.
  * @param {typeof makeMacCheck | undefined} make @param {() => HubFeed | null} feedOf
  * @param {import("../features/hub/mac-check.js").Announce} announce
+ * @param {Parameters<typeof makeHubFeed>[0]["load"]} load the hub's projects: the framework is the
+ *   first of the domain "framework" (#255)
  * @returns {import("../features/hub/mac-check.js").MacCheck | null} */
-function macCheckOf(make, feedOf, announce) {
+function macCheckOf(make, feedOf, announce, load) {
   if (!make || process.env.XENOMOON_HUB_MAC_CHECK === "0") return null;
   return make({
     onChange: () =>
@@ -173,6 +176,7 @@ function macCheckOf(make, feedOf, announce) {
         ?.refresh()
         .catch(() => {}),
     announce,
+    framework: () => frameworkDir(load().rows),
   });
 }
 
@@ -189,6 +193,7 @@ function hubParts(load, make, makeCheck) {
     makeCheck,
     () => feedRef,
     (text) => announceRef(text),
+    load,
   );
   const parts = feedWithNotifier(load, make, () => macCheck?.view() ?? null);
   const { feed, notifier } = parts;

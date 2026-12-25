@@ -53,6 +53,7 @@ test("repair after a merge (#189): push not done, a new pull request is opened, 
   const f = fakeRun([
     ["git rev-parse", ok(HEAD)],
     ["git ls-remote", ok("")],
+    ["issuekit security-review", ok("PASS")],
     ["issuekit push-check", ok(`publish with exactly this:\n  git push origin ${BRANCH}\n`)],
     ["git push", ok()],
     ["gh pr list --head", [ok(JSON.stringify([merged])), ok(JSON.stringify([merged])), both]],

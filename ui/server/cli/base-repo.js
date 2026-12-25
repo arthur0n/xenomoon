@@ -271,7 +271,7 @@ export function* updateMergesSteps(repo, revs) {
  * (ourUpdateMerges needs them); else `base` is empty. THROWS when unreadable.
  * @param {string} repo @param {string[]} revs @param {boolean} needBase
  * @returns {GitSteps<{ merges: UpdateMerge[], base: string[] }>} */
-function* updateMergeSetsSteps(repo, revs, needBase) {
+export function* updateMergeSetsSteps(repo, revs, needBase) {
   const marked = yield* markedMergesSteps(repo, revs);
   if (!needBase && marked.length < 2) return { merges: marked, base: [] };
   /** @type {Map<string, string[]>} */ const brought = new Map();

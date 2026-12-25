@@ -412,7 +412,7 @@ function classifyFacts(facts, policy, agent, cmd) {
     const reaches = deployReaching(facts.pushTarget, doctrine);
     // The issues' "How far" lines, read at the push itself (#151): push-check is not the only way out.
     const c = pushContractStops(cmd, PROJECT_DIR, doctrine, reaches);
-    const d = pushDecision(agent, isSubagent, policy.push, reaches, c.stops, c.unreadable);
+    const d = pushDecision(agent, isSubagent, policy.push, reaches, c.stops, c.unreadable, c.security); // prettier-ignore
     if (d.verdict === "deny") {
       // The main session's push refusal names its one next step (#239): force push → the card.
       denials.push(agent === "main" ? mainGitRoute(cmd, { projectSession: true }) : d.message);

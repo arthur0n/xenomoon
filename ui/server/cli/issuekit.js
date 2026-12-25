@@ -29,6 +29,7 @@ import { cmdBranchContained, cmdCleanup } from "./issuekit-cleanup.js";
 import { cmdWorktree } from "./issuekit-worktree.js";
 import { cmdCommit, cmdFingerprint } from "./issuekit-commit.js";
 import { cmdPushCheck } from "./issuekit-push.js";
+import { cmdSecurityReview } from "./security-review.cli.js";
 import { cmdFrameworkFix } from "./issuekit-framework.js";
 import { cmdShow, printAttempts } from "./issuekit-show.js";
 import { cmdAttempt, cmdResolve } from "./issuekit-attempt.js";
@@ -298,6 +299,12 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
                                          being pushed is a FLAG, not a STOP (the red is already-
                                          published code and the push re-fires CI); red AT the tip,
                                          or unrelated, still STOPs. No override flag exists.
+  issuekit security-review [branch]     Claude Code /security-review of exactly the branch's commit
+                                         (default HEAD) against its target; saves the private file
+                                         <git dir>/xenomoon-security/<commit>.json (0600). Every push
+                                         asks for it: an unreviewed code commit or an open high
+                                         finding refuses the push (#255)
+      … --finding <id> --reason "<why>"  the reason that lets one high finding go out
   issuekit deploy-check [--workflow W] [--branch B]
                                          last COMPLETED deploy run's conclusion; fails on
                                          non-success; never polls in-flight. Merged ≠ done.
@@ -406,6 +413,9 @@ const COMMANDS = {
   },
   "push-check": (pos, flags) => {
     cmdPushCheck(pos, flags);
+  },
+  "security-review": async (pos, flags) => {
+    await cmdSecurityReview(pos, flags);
   },
   "framework-fix": (pos) => {
     cmdFrameworkFix(pos);

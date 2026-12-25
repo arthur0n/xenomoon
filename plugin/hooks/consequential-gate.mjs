@@ -637,6 +637,7 @@ process.stdin.on("end", () => {
       // itself could not read (another push shape, an unreadable issue or line) asks (#151 T1).
       /** @type {string[]} */ let stops = [];
       /** @type {string[]} */ let unreadable = [];
+      /** @type {string[]} */ let security = [];
       try {
         const ip = await import(
           path.join(FRAMEWORK_DIR, "ui", "server", "cli", "issuekit-push.js")
@@ -649,10 +650,11 @@ process.stdin.on("end", () => {
         const strings = (a) => (Array.isArray(a) ? a.filter((x) => typeof x === "string") : []);
         stops = strings(got?.stops);
         unreadable = strings(got?.unreadable);
+        security = strings(got?.security); // the security review of the pushed commit (#255)
       } catch {
         /* unreadable contract → today's decision */
       }
-      const d = m.pushDecision(null, isSubagent, p.push, reaches, stops, unreadable);
+      const d = m.pushDecision(null, isSubagent, p.push, reaches, stops, unreadable, security);
       if (d.verdict === "deny") denials.push(d.message);
       else if (d.verdict === "ask") questions.push(d.message);
 

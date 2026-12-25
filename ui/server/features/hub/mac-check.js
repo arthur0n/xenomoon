@@ -8,7 +8,11 @@
 // try waits 7 days; a second bad try (or a due state with 2 tries: the hub died) is a failed check,
 // and the next one is in 7 days. A Mac message (the notifier's announce) comes only for new points
 // of the fixed checks or for a failed check, with counts and fixed words only; a point joins
-// `known` only when its message was shown, and `known` never shrinks.
+// `known` only when its message was shown, and `known` never shrinks. The part "Framework code"
+// (#255, mac-check.framework.js) reviews the framework's main for security holes; its new holes get
+// their own message (number and worst severity only) when that part is good, whatever the fixed
+// checks gave, and the fixed checks' new points get theirs when those are good. A failed part makes
+// the whole round a bad try.
 import { spawn } from "node:child_process";
 import {
   chmodSync,
@@ -23,6 +27,7 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { childEnv } from "../../cli/child-env.js";
 import { isMacCheckView } from "../../../lib/mac-check-view.js";
+import { codeReview, codeView, newHoles, tellHoles, withCode } from "./mac-check.framework.js";
 
 export const HOUR_MS = 60 * 60 * 1000;
 export const RETRY_MS = 6 * HOUR_MS;
@@ -374,7 +379,8 @@ const viewAt = (at, news) => ({
  *   checks?: readonly Check[],
  *   onChange?: () => void,
  *   announce?: Announce,
- * }} [options]
+ *   framework?: () => string | null,
+ * }} [options] `framework` gives the framework project's folder at each round (null: none)
  * @returns {MacCheck} */
 export function makeMacCheck({
   home = homedir(),
@@ -386,6 +392,7 @@ export function makeMacCheck({
   checks = checksFor(home),
   onChange = () => {},
   announce = () => Promise.resolve(false),
+  framework = () => null,
 } = {}) {
   const dir = path.join(home, ".xenomoon", "mac-check");
   const stateFile = path.join(dir, "state.json");
@@ -425,23 +432,24 @@ export function makeMacCheck({
       onChange();
       return;
     }
-    const result = await runChecks({
-      run,
-      env: macCheckEnv(env),
-      tmp,
-      signal: controller.signal,
-      checks,
-    });
+    const o = { run, env: macCheckEnv(env), tmp, signal: controller.signal };
+    const result = await runChecks({ ...o, checks });
+    if (controller.signal.aborted) return;
+    const code = await codeReview({ ...o, project: framework() });
     if (controller.signal.aborted) return;
     const news = result.points.filter((p) => !tried.known.includes(p));
-    saveFile(dir, "report.txt", reportText(at, tried.tries, result, news));
-    if (result.good) {
-      // A point is known (never told again) only once its message was shown; known never shrinks.
-      const told = news.length > 0 && (await announce(newsMessage(news.length)));
-      const view = viewAt(at, news.length);
-      const known = told ? [...tried.known, ...news] : tried.known;
+    const holes = newHoles(code, tried.known);
+    const all = withCode(result, code, holes);
+    saveFile(dir, "report.txt", reportText(at, tried.tries, all, news));
+    // A point is known (never told again) only once its message was shown; known never shrinks.
+    const toldHoles = await tellHoles(code, holes, announce);
+    const told = result.good && news.length > 0 && (await announce(newsMessage(news.length)));
+    const known = [...tried.known, ...toldHoles, ...(told ? news : [])];
+    if (all.good) {
+      const view = { ...viewAt(at, news.length), ...codeView(code, holes) };
       show({ ...tried, nextAt: at + WEEK_MS, tries: 0, known, last: view }, view);
-    } else if (tried.tries >= MAX_TRIES) await failed(tried, at);
+    } else if (tried.tries >= MAX_TRIES) await failed({ ...tried, known }, at);
+    else saveFile(dir, "state.json", JSON.stringify({ ...tried, known }, null, 2));
   };
 
   const round = () => {

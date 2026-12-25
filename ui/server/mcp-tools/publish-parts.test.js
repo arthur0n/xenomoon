@@ -37,19 +37,31 @@ test("push: runs the one push push-check printed, in the worktree", async () => 
     ["git push", ok()],
   ]);
   assert.deepEqual(await p.push.run(ctxOf()), { ok: true });
-  assert.deepEqual(f.calls, [`issuekit push-check ${BRANCH} --issue 159 @/p-159`, `git push -u origin ${BRANCH} @/p-159`]); // prettier-ignore
+  assert.deepEqual(f.calls, [`issuekit security-review ${BRANCH} @/p-159`, `issuekit push-check ${BRANCH} --issue 159 @/p-159`, `git push -u origin ${BRANCH} @/p-159`]); // prettier-ignore
+  assert.equal(f.limits[0], 15 * 60_000);
+});
+
+test("push (#255): a security review that did not finish or has an open high blocks at push, retryable, nothing checked or pushed, never back to Fix", async () => {
+  const stop = "STOP — 1 open high finding(s) (ids 1). Fix them, or give each a reason";
+  const { p, f } = parts([["issuekit security-review", fail(stop)]]);
+  const r = await p.push.run(ctxOf());
+  assert.deepEqual(r, { blocked: "security-review", text: stop });
+  assert.equal("repair" in r, false);
+  assert.deepEqual(f.calls, [`issuekit security-review ${BRANCH} @/p-159`]);
+  const { RETRYABLE } = await import("./publish-tool.js");
+  assert.equal(RETRYABLE.has("security-review"), true);
 });
 
 test("push: push-check gets the issue number without its #", async () => {
   const { p, f } = parts([["issuekit push-check", fail("STOP ✗ — no upstream")]]);
   await p.push.run(ctxOf({ issue: "#42" }));
-  assert.equal(f.calls[0], `issuekit push-check ${BRANCH} --issue 42 @/p-159`);
+  assert.equal(f.calls[1], `issuekit push-check ${BRANCH} --issue 42 @/p-159`);
 });
 
 test("push: a push-check refusal is blocked push-refused with the verb's stderr, nothing pushed", async () => {
   const { p, f } = parts([["issuekit push-check", fail("STOP ✗ — 1 blocker(s)\n  • tree is dirty", "# receipt")]]); // prettier-ignore
   assert.deepEqual(await p.push.run(ctxOf()), { blocked: "push-refused", text: "STOP ✗ — 1 blocker(s)\n  • tree is dirty" }); // prettier-ignore
-  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls.length, 2);
 });
 
 test("push (#201): a push-check STOP on a conflicting pull request is repair naming the resolve command, nothing pushed", async () => {
@@ -60,7 +72,7 @@ test("push (#201): a push-check STOP on a conflicting pull request is repair nam
   assert.ok("repair" in r && r.repair === true);
   assert.match(String(r.text), /^Pull request #7 conflicts[^\n]*Run `issuekit pr update 7 --resolve`[^\n]*then call publish again\./); // prettier-ignore
   assert.ok(String(r.text).endsWith(stop));
-  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls.length, 2);
 });
 
 test("push/merge (#201): the PR number is the blocker line's; push says pushed, merge says merged", async () => {

@@ -38,10 +38,11 @@ export const WEEKLY_FILES = /** @type {const} */ ([
   ".github/workflows/weekly-health.yml",
   ".github/scripts/weekly-health.mjs",
 ]);
-const SEVERITIES = ["critical", "high", "medium", "low"];
+/** The review's severities, the worst first (also read by the hub's Mac check, #255). */
+export const SEVERITIES = ["critical", "high", "medium", "low"];
 const KINDS = ["access", "injection", "xss", "request", "secret", "crypto", "workflow", "privacy"];
 const EXACT_PIN = /^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$/;
-const CODE_FILE = /\.(?:js|jsx|ts|tsx|mjs|cjs|py|sql|sh|vue|svelte|html|yml|yaml)$/;
+export const CODE_FILE = /\.(?:js|jsx|ts|tsx|mjs|cjs|py|sql|sh|vue|svelte|html|yml|yaml)$/;
 const MAX_FINDINGS = 30;
 export const CLAUDE_MS = 40 * 60 * 1000;
 /** Fixed lengths for every text that comes from Claude; 30 findings stay under 100 KB in base64. */
@@ -79,7 +80,7 @@ const list = (v) => (Array.isArray(v) ? /** @type {unknown[]} */ (v) : []);
  * @typedef {{ api: string, repo: string, token: string, fetch: FetchLike }} Gh
  * @typedef {{ name: string, pinned: string, latest: string | null }} Pin
  * @typedef {{ off: string } | { counts: Record<string, number>, total: number, numbers: number[] }} Alerts
- * @typedef {{ args: string[], env: Record<string, string>, cwd: string }} ClaudeCall
+ * @typedef {{ args: string[], env: Record<string, string>, cwd: string, ms?: number }} ClaudeCall
  * @typedef {(call: ClaudeCall) => Promise<{ code: number | null, stdout: string, error?: string }>} ClaudeRunner
  * @typedef {{ ok: boolean, reason: string, opened: number, codeFiles: number, findings: unknown[] }} Review
  * @typedef {{ severity: string, kind: string, file: string, inGit: boolean, func: string, line: number, title: string, why: string, fix: string }} Finding
@@ -232,8 +233,8 @@ export function claudeArgs(repo) {
   ];
 }
 
-/** Start `claude` with stdin closed; killed after 40 minutes. @type {ClaudeRunner} */
-export function spawnClaude({ args, env, cwd }) {
+/** Start `claude` with stdin closed; killed after `ms` (default 40 minutes). @type {ClaudeRunner} */
+export function spawnClaude({ args, env, cwd, ms = CLAUDE_MS }) {
   return new Promise((resolve) => {
     const child = spawn("claude", args, { cwd, env, stdio: ["ignore", "pipe", "ignore"] });
     /** @type {Buffer[]} */
@@ -242,7 +243,7 @@ export function spawnClaude({ args, env, cwd }) {
     const timer = setTimeout(() => {
       killed = true;
       child.kill("SIGKILL");
-    }, CLAUDE_MS);
+    }, ms);
     child.stdout.on("data", (/** @type {Buffer} */ c) => chunks.push(c));
     child.on("error", (e) => {
       clearTimeout(timer);
@@ -251,7 +252,9 @@ export function spawnClaude({ args, env, cwd }) {
     child.on("close", (code) => {
       clearTimeout(timer);
       const stdout = Buffer.concat(chunks).toString("utf8");
-      resolve(killed ? { code, stdout, error: "stopped after 40 minutes" } : { code, stdout });
+      resolve(
+        killed ? { code, stdout, error: `stopped after ${ms / 60_000} minutes` } : { code, stdout },
+      );
     });
   });
 }
@@ -430,8 +433,9 @@ function knownMarker(known) {
   return `<!-- weekly-health-known ${Buffer.from(JSON.stringify(known)).toString("base64")} -->`;
 }
 
-/** @param {Finding} f @returns {string} */
-const reviewKey = (f) => `${f.kind}:${f.file}:${f.func}`;
+/** A finding's key in the known list: kind, file, function (also the hub's Mac check, #255).
+ * @param {Finding} f @returns {string} */
+export const reviewKey = (f) => `${f.kind}:${f.file}:${f.func}`;
 
 /** The one way text from Claude, the repo or GitHub enters the report: a fenced block, each line
  * through cleanText. @param {string[]} lines */

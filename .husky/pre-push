@@ -1,5 +1,6 @@
-# pre-push: before anything leaves this machine, three gates read the pushed commits: the main
-# guard, the commit identity check and the project-name scan. Any gate that fails stops the push.
+# pre-push: before anything leaves this machine, four gates read the pushed commits: the main
+# guard, the commit identity check, the project-name scan and the security review. Any gate that
+# fails stops the push.
 remote_name="$1"
 
 # git hands the pushed refs on stdin once; the gates below read them, so keep a copy.
@@ -15,5 +16,13 @@ printf '%s\n' "$pushed_refs" | sh scripts/check-commit-identity.sh --push "$remo
 # known project or locally denylisted client name. The check reads the refs from stdin.
 # Terms: docs/process/denylist.md.
 printf '%s\n' "$pushed_refs" | node ui/server/cli/check-project-names.js --push || exit 1
+
+# Security review gate (#255): each pushed commit that carries code needs a finished
+# `issuekit security-review` of exactly that commit with no open high finding. It only reads the
+# private file under the git folder; it never starts Claude. A tree without the script (an older
+# commit checked out) has no such gate.
+if [ -f ui/server/cli/security-review.js ]; then
+  printf '%s\n' "$pushed_refs" | node ui/server/cli/security-review.js --push "$remote_name" || exit 1
+fi
 
 exit 0

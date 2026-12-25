@@ -96,6 +96,10 @@ export const HOW_FAR_PUSH_DENY =
   "This push is past the issue's \"How far\" line (the owner's contract, #151). Nothing is " +
   "published; report ready and stop — the owner moves the line, not the lane:";
 
+export const SECURITY_PUSH_DENY =
+  "This push carries code whose exact commit has no finished security review, or one with an " +
+  "open high finding (#255). Nothing is published; run what the line below names, then push again:";
+
 export const HOW_FAR_UNREADABLE_ASK =
   "The issue's \"How far\" line (the owner's contract, #151) could not be read for this push, so " +
   "it is not allowed on its own. Approve only if publishing this is the agreed next step. " +
@@ -132,6 +136,8 @@ export const HOW_FAR_UNREADABLE_ASK =
  * @param {string[]} [unreadable] what `pushContractStops` could not read (a push that is not the
  *   routine shape, an unreadable issue or line, a failed read): a push allowed today ASKS instead,
  *   because a contract that cannot be read is never an allow (#151 T1); one that asks keeps its ask
+ * @param {string[]} [securityStops] the security review's stop of the pushed commit (#255,
+ *   `pushContractStops` → `security`): it refuses the push on every surface, under its own heading
  * @returns {LaneDecision} */
 export function pushDecision(
   agent,
@@ -140,14 +146,18 @@ export function pushDecision(
   deployReaching,
   contractStops = [],
   unreadable = [],
+  securityStops = [],
 ) {
   // The main session's refusal text is mainGitRoute's (ui/lib/main-git-route.js, #239): it needs
   // the command (a force push goes to the owner card), so the caller writes it.
   if (agent === "main") return { verdict: "deny", message: "" };
   if (agent !== null && bareAgent(agent) !== PUSH_AGENT)
     return { verdict: "deny", message: OTHER_AGENT_PUSH_DENY };
-  if (contractStops.length)
-    return { verdict: "deny", message: `${HOW_FAR_PUSH_DENY}\n${contractStops.join("\n")}` };
+  const denied = [
+    ...(contractStops.length ? [HOW_FAR_PUSH_DENY, ...contractStops] : []),
+    ...(securityStops.length ? [SECURITY_PUSH_DENY, ...securityStops] : []),
+  ];
+  if (denied.length) return { verdict: "deny", message: denied.join("\n") };
   if (deployReaching === false || policy === "allow")
     return unreadable.length
       ? { verdict: "ask", message: `${HOW_FAR_UNREADABLE_ASK}\n${unreadable.join("\n")}` }

@@ -67,10 +67,11 @@ export function fakeClock() {
   };
 }
 
-/** The parts over a fake runner; a part's result is read loosely.
+/** The parts over a fake runner; a part's result is read loosely. The security review (#255)
+ * passes unless a rule of the test answers it first.
  * @param {[string, RunOut | RunOut[]][]} rules @param {Record<string, unknown>} [deps] */
 export const parts = (rules, deps = {}) => {
-  const f = fakeRun(rules);
+  const f = fakeRun([...rules, ["issuekit security-review", ok("PASS")]]);
   const made = makeParts(/** @type {PartDeps} */ ({ run: f.run, review: never, waitForRunId: never, ...deps })); // prettier-ignore
   /** @type {Record<string, LoosePart>} */ const p = {};
   for (const [name, part] of Object.entries(made)) {

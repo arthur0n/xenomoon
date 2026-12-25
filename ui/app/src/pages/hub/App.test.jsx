@@ -261,6 +261,14 @@ void test("the Mac check line shows the date and the new points, failed and none
     [{ state: "new", checkedAt: at, news: 1 }, "Mac check, 2026-12-25: 1 new point"],
     [{ state: "ok", checkedAt: at, news: 0 }, "Mac check, 2026-12-25: no new points"],
     [{ state: "failed", checkedAt: at, news: 0 }, "Mac check, 2026-12-25: the check failed"],
+    [
+      { state: "ok", checkedAt: at, news: 0, code: 2 },
+      "Mac check, 2026-12-25: no new points; framework code: 2 new holes",
+    ],
+    [
+      { state: "new", checkedAt: at, news: 1, code: 0 },
+      "Mac check, 2026-12-25: 1 new point; framework code: no new holes",
+    ],
   ];
   for (const [check, words] of cases) {
     const { container } = mount(<App api={macApi(check)} />);

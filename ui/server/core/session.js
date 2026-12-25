@@ -34,7 +34,7 @@ import { handleClientMessage } from "./session-client-messages.js";
 import { resolveSessionPlugins, resolveSessionRoots } from "./session-plugins.js";
 import { browserExtraArgs } from "./session-browser.js";
 import { buildSessionEnv } from "./session-env.js";
-import { SESSION_SETTINGS } from "./session-settings.js";
+import { SESSION_DISALLOWED_TOOLS, SESSION_SETTINGS } from "./session-settings.js";
 import { countPushes, makeTurnEnd } from "./turn-end.js";
 import { armUnlessHeld, dropLoops } from "./autonomous-holder.js";
 import { readOwnerRules } from "./owner-rules.js";
@@ -242,6 +242,8 @@ function runSession({
             // rules (Bash(**), Read(**)) do NOT reach headless sub-agents; only bare names
             // do (see config.js). Bash stays safe via the destructive-* PreToolUse hooks.
             allowedTools: AUTO_ALLOW_TOOLS,
+            // The four built-ins the framework never uses leave the session (#257).
+            disallowedTools: [...SESSION_DISALLOWED_TOOLS],
             model: sdkModel(MODEL),
             // Orchestrator routes more than it reasons; sub-agents override via their
             // own `effort:` frontmatter while active.

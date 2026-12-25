@@ -21,7 +21,7 @@ readable description of THIS project — not a re-statement of the framework's r
 
 - Routing rules (request shape → which agent / command).
 - The human-gated loop (understand → slice → implement → verify → stop).
-- Ask-via-tools policy (`AskUserQuestion` / `mcp__ui__form` / `mcp__ui__ask`; one decision, one channel).
+- Ask-via-tools policy (`mcp__ui__form` / `mcp__ui__ask`; one decision, one channel; `AskUserQuestion` is not in a project session).
 - Task board, background work, and handoff rules.
 - Promotion rules + the **self-improvement protocol** (below).
 - Generic NEVER-rules (no secrets in code; deploy is CI-only; branch-create needs approval).

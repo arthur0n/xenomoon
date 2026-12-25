@@ -8,3 +8,16 @@ export const SESSION_SETTINGS = Object.freeze({ attribution: Object.freeze({ com
 
 /** The same settings as the JSON string `claude --settings <file-or-json>` takes. */
 export const SESSION_SETTINGS_JSON = JSON.stringify(SESSION_SETTINGS);
+
+/**
+ * Built-in tools the framework never uses, removed from every project session (#257): each one's
+ * definition is re-read on every request. The SDK `query` option `disallowedTools` drops a tool
+ * from the model's context (Agent SDK 0.3.357 sdk.d.ts:1924-1929).
+ * @type {readonly string[]}
+ */
+export const SESSION_DISALLOWED_TOOLS = Object.freeze([
+  "Workflow",
+  "ScheduleWakeup",
+  "ReportFindings",
+  "AskUserQuestion",
+]);

@@ -8,7 +8,8 @@ import os from "node:os";
 import path from "node:path";
 process.env.GAME_DIR = path.join(os.tmpdir(), `xenomoon-no-project-${process.pid}-${Date.now()}`);
 const { SETTING_SOURCES } = await import("./session.js");
-const { SESSION_SETTINGS, SESSION_SETTINGS_JSON } = await import("./session-settings.js");
+const { SESSION_SETTINGS, SESSION_SETTINGS_JSON, SESSION_DISALLOWED_TOOLS } =
+  await import("./session-settings.js");
 
 test("the session's setting sources are project and local, without user", () => {
   assert.deepEqual([...SETTING_SOURCES], ["project", "local"]);
@@ -35,5 +36,20 @@ test("the SDK query options carry those settings, once", () => {
   assert.deepEqual(
     lines.map((l) => l.trim()),
     ["settings: SESSION_SETTINGS,"],
+  );
+});
+
+test("the four unused built-in tools are disallowed in every project session (#257)", () => {
+  assert.deepEqual([...SESSION_DISALLOWED_TOOLS].sort(), [
+    "AskUserQuestion",
+    "ReportFindings",
+    "ScheduleWakeup",
+    "Workflow",
+  ]);
+  const src = readFileSync(new URL("./session.js", import.meta.url), "utf8");
+  const lines = src.split("\n").filter((l) => /^\s*disallowedTools\s*:/.test(l));
+  assert.deepEqual(
+    lines.map((l) => l.trim()),
+    ["disallowedTools: [...SESSION_DISALLOWED_TOOLS],"],
   );
 });

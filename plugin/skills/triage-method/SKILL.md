@@ -24,7 +24,10 @@ A few minutes, no deep reading of the code.
    together (a shared fix and its call sites). Bigger → propose the split.
 
 Write it with `issuekit record <N> --kind screening --from-file <json|->`. Fields: `duplicate`
-(yes|no), `searched`, `kind` (bug|behaviour), `fitsOneIssue` (yes|no), `missing` (optional).
+(yes|no), `searched` (at most 2 lines, 500 characters), `kind` (bug|behaviour), `fitsOneIssue`
+(yes|no), `missing` (at most 2 lines, 800 characters; optional). `missing` names the facts the
+issue lacks to be real and understandable, for example the steps, the account or what was
+expected. Leave it out when nothing is missing. A text over its size is refused.
 Screening writes no labels.
 
 ## Triage — the deep form
@@ -47,15 +50,23 @@ Screening writes no labels.
 `issuekit record <N> --kind triage --from-file <json|->`. You give fields, one line each, verbatim
 values; the tool builds the comment. **Omit any field you have nothing for.**
 
-- Required: `summary` (the heading), `severity` (critical|high|medium|low), `area`, `confidence`
-  (high|medium|low).
-- Optional: `symptom`, `existsToday` (a list: `<path>:<line> — <what it does, ≤8 words>`),
-  `alreadyBuilt` (`yes|no — <where you looked>`), `report` (confirmed + code path | failed | not
-  enough detail), `rootCause` (sure only when traced end to end with the alternative ruled out),
-  `regression` (`introduced|exposed by <sha> — <one line>`), `deeperProblem` (only if this is a
-  symptom), `productQuestions` (a list: `<question> — options: <a> / <b> (checked at <path>:<line>)`),
-  `record` (the library hit that answers this, or `none found — propose <kind>/<slug>.md`),
-  `needsFromReporter`, `factCheck` (a list, at most 8 lines, below).
+Each text field shows its size: a line count is the most lines (or list entries), and the
+characters count every line together. The whole text is at most 42 lines, 7200 characters. A text
+over its size is refused.
+
+- Required: `summary` (at most 150 characters; the heading), `severity` (critical|high|medium|low),
+  `area` (at most 70 characters), `confidence` (high|medium|low).
+- Optional: `symptom` (at most 2 lines, 400 characters), `existsToday` (at most 9 lines, 900
+  characters; a list: `<path>:<line> — <what it does, ≤8 words>`), `alreadyBuilt` (at most 200
+  characters; `yes|no — <where you looked>`), `report` (at most 200 characters; confirmed + code
+  path | failed | not enough detail), `rootCause` (at most 2 lines, 800 characters; sure only when
+  traced end to end with the alternative ruled out), `regression` (at most 200 characters;
+  `introduced|exposed by <sha> — <one line>`), `deeperProblem` (at most 200 characters; only if
+  this is a symptom), `productQuestions` (at most 5 lines, 1200 characters; a list:
+  `<question> — options: <a> / <b> (checked at <path>:<line>)`), `record` (at most 200
+  characters; the library hit that answers this, or `none found — propose <kind>/<slug>.md`),
+  `needsFromReporter` (at most 2 lines, 300 characters), `factCheck` (at most 8 lines, 1600
+  characters; a list, below).
 - **Fact check.** The `product-owner` sends its numbered questions (Q1, Q2, ...) and the facts each
   rests on. Check each in the code and write one line per fact:
   `Q<n>[,Q<n>]: <fact> — holds|wrong|not found — <where read>`. The two of you talk, at most 2

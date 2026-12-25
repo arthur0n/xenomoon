@@ -301,9 +301,9 @@ test("every refusal throws, makes no gh write call, saves no evidence file, and 
     ["contract", contract, { "evidence-file": src }, /contract takes no evidence file/],
     [
       "qa",
-      { ...qa, tree: "x".repeat(201) },
+      { ...qa, tree: "x".repeat(351) },
       { "evidence-file": src },
-      /"tree" is 201 characters.*Fields of qa:/,
+      /"tree" is 351 characters.*Fields of qa:/,
     ],
     ["qa", qa, { "evidence-file": path.join(dir, "missing.txt") }, /does not exist.*Fields of qa:/],
     ["qa", [1], {}, /not a JSON object.*Fields of qa:/],

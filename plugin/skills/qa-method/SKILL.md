@@ -93,6 +93,9 @@ is in: the comment names that code repo (`code-repo:`). At a workspace parent of
 }
 ```
 
+- Sizes of the text fields: `regressionTest` (at most 600 characters), `tree` (at most 350
+  characters), `unitTest` (at most 4 lines, 800 characters), `blockers` (at most 6 lines, 1500
+  characters). A line count is the most list entries; the characters count them all together.
 - `verdict` PASS | BLOCKED; each gate `ok` | `fail` | `n-a`. A `fail` gate cannot carry PASS.
 - `unitTest` has one entry per unit test of the Design's "Test and proof" line: `<file> — ran green`. A test file renamed since the Design: `<file> — ran green — instead of <Design file>: <why>`. A PASS without the named test, or with the file missing, is refused. The file must be a regular file inside the judged folder; an absolute path or a path outside it is refused too. A Design with `unit test: none, <reason>` needs none. Break the changed code and see the test go red: code cannot check coverage, you judge it.
 - PASS takes `verified` and `content` and no `blockers`. BLOCKED takes `blockers` (a list: each

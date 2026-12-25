@@ -370,9 +370,9 @@ test("refusals of the command: kind, file, JSON and fields — thrown, no write 
     [
       "over its limit",
       "triage",
-      { ...triage, summary: "s".repeat(121) },
+      { ...triage, summary: "s".repeat(151) },
       {},
-      /"summary" is 121 characters/,
+      /"summary" is 151 characters/,
     ],
     ["missing required", "triage", { summary: "s" }, {}, /severity/],
     ["bad value", "triage", { ...triage, severity: "huge" }, {}, /severity/],

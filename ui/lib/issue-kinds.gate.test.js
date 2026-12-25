@@ -338,8 +338,8 @@ test("every gate kind with each field at its maximum still fits its whole limit"
   const max = {
     qa: {
       ...qaBlocked(),
-      regressionTest: "r".repeat(400),
-      tree: "t".repeat(200),
+      regressionTest: "r".repeat(600),
+      tree: "t".repeat(350),
       blockers: Array.from({ length: 6 }, (_, i) => `${i} ${"b".repeat(247)}`),
     },
     review: {

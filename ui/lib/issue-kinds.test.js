@@ -125,8 +125,8 @@ test("checkRecord refuses each bad input with { error } naming kind, field and f
     ],
     [
       "screening",
-      { ...screening(), searched: "x".repeat(401) },
-      /"searched" is 401 characters long, over the limit of 400: shorten it/,
+      { ...screening(), searched: "x".repeat(501) },
+      /"searched" is 501 characters long, over the limit of 500: shorten it/,
     ],
     [
       "screening",
@@ -141,8 +141,8 @@ test("checkRecord refuses each bad input with { error } naming kind, field and f
     ["triage", { ...triage(), existsToday: ["a", ""] }, /entry 2 is empty/],
     [
       "triage",
-      { ...triage(), existsToday: ["1", "2", "3", "4", "5", "6"] },
-      /6 lines long, over the limit of 5/,
+      { ...triage(), existsToday: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"] },
+      /10 lines long, over the limit of 9/,
     ],
     ["screening", null, /fields must be an object/],
   ];
@@ -160,24 +160,10 @@ test("checkRecord refuses each bad input with { error } naming kind, field and f
 test("checkRecord refuses a rendered text over the kind's whole limit, with both numbers", () => {
   const f = { ...screening(), searched: "s".repeat(400), missing: "m".repeat(400) };
   assert.deepEqual(checkRecord("screening", f, { issue: 1 }), {});
-  const full = {
-    ...triage(),
-    symptom: "a\nb",
-    rootCause: "c\nd",
-    alreadyBuilt: "no",
-    report: "confirmed",
-    regression: "none",
-    deeperProblem: "none",
-    productQuestions: ["q1", "q2", "q3"],
-    record: "none",
-    needsFromReporter: "e\nf",
-    existsToday: ["1", "2", "3", "4", "5"],
-    factCheck: Array.from({ length: 8 }, (_, i) => `Q${i + 1}: f — holds — a.js:${i}`),
-  };
-  const r = checkRecord("triage", full, { issue: 1 });
+  const r = checkRecord("screening", { ...f, searched: "s\nt", missing: "m\nn" }, { issue: 1 });
   assert.match(
     r.error ?? "",
-    /triage: the rendered text is 3\d lines long, over the limit of 28: shorten the fields/,
+    /screening: the rendered text is 9 lines long, over the limit of 8: shorten the fields/,
   );
 });
 

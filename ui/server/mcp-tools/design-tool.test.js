@@ -89,6 +89,23 @@ function makeDesign(reply, published = PUBLISHED_OK, callers = makeCallerQueue()
   return { call, waits, logs, publishes };
 }
 
+test("the help of the eight lines names the size of a line from the code: 3 lines, 400 characters", async () => {
+  const { LIMITS } = await import("../../lib/issue-texts.js");
+  const tool = makeDesignTool(
+    /** @type {any} */ (null),
+    /** @type {any} */ (null),
+    makeCallerQueue(),
+  );
+  const schema = /** @type {{ lines: { unwrap: () => { description?: string } } }} */ (
+    /** @type {unknown} */ (tool.inputSchema)
+  );
+  assert.deepEqual(LIMITS.design.line, { lines: 3, chars: 400 });
+  assert.match(
+    schema.lines.unwrap().description ?? "",
+    /Each line is at most 3 lines, 400 characters/,
+  );
+});
+
 const ALL_SAID = FINDINGS.map((f) => say(f.id));
 const flowRecord = () => store.readTasks().find((x) => x.kind === "flow")?.flow;
 

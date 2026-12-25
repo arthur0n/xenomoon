@@ -8,7 +8,7 @@ import { refuseQuestion } from "./question-gate.js";
 import { readTasks, writeFlowRecord } from "../features/tasks/tasks-store.js";
 import { findOpenFlow } from "../features/tasks/flow-task.js";
 import { canonicalIssue, fromLegacyTitle } from "../features/tasks/flow-machine.js";
-import { PROOF_TEMPLATE } from "../../lib/issue-texts.js";
+import { LIMITS, PROOF_TEMPLATE } from "../../lib/issue-texts.js";
 import { UNIT_TEST_FORM, UNIT_TEST_NONE } from "../../lib/design-tests.js";
 import {
   DESIGN_LINES,
@@ -516,7 +516,10 @@ const LINES = z
       .optional()
       .describe('What the contract asked and this Design does not deliver, or "none"'),
   })
-  .describe('The eight text lines; each says what changes there, or "no change"');
+  .describe(
+    'The eight text lines; each says what changes there, or "no change". Each line is at most ' +
+      `${LIMITS.design.line.lines} lines, ${LIMITS.design.line.chars} characters; a longer one is refused`,
+  );
 
 const DESCRIPTION =
   "Called by the main session, or by the Design agent in the foreground for the design and " +

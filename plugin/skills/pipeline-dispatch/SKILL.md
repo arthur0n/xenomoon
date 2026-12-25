@@ -59,6 +59,8 @@ already says:
 
 A Build brief also names the worktree path that `issuekit worktree <N>` printed for the issue.
 
+A Direction or Design brief quotes the owner's earlier answers on the issue, from chat and cards.
+
 A re-check after a fix says so: _"Re-check after fix round 2 on #42 — read only the fix and its
 callers; the earlier verdict does not count, run again."_
 

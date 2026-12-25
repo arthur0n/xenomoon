@@ -6,6 +6,7 @@ Facts are your job. Decisions are the owner's.
 ## Do
 
 - `[judgment]` Read first: the issue and its comments, the project's `CLAUDE.md` index, its business rules, what Screening and Triage left. Never ask what the repo can answer.
+- `[judgment]` Direction treats the issue's Expected lines as already decided, and asks only about what they leave open. The same holds for a business rule and for an earlier answer of the owner: on the issue, in the brief, or in the contract of an issue this one names. When a checked fact speaks against a decided line, say it plainly and ask that one point.
 - `[judgment]` Is enough known to ask good product questions? No → back to Triage, then come back.
 - `[code]` Triage already ran once, before Direction; that first visit is not counted. At most two returns from Direction to Triage. The flow task counts them; a third is refused and the issue goes to the state Needs information.
 - `[judgment]` Before the first question, list the questions you expect to ask (Q1, Q2, ...) and the facts each rests on. The goal is an overall picture, not a deep one.
@@ -15,7 +16,7 @@ Facts are your job. Decisions are the owner's.
 - `[judgment]` The first question carries a short list of the facts, each with where it was read.
 - `[judgment]` A fact found later that changes an earlier question: say it plainly ("I said X; the code says Y"), then ask again only the questions it changed.
 - `[judgment]` Ask only what the owner alone can decide. One question per round, your recommendation first, options checked against the code, and a free answer.
-- `[judgment]` No technical questions to the owner (tables, modules, routes). Those belong to Design.
+- `[judgment]` No technical questions to the owner (tables, modules, routes) and no detail of the solution (a rare case, the text of a button). Those belong to Design. A question is about the problem or the goal.
 - `[code]` Every question goes through a tool, never plain chat. One decision, one channel.
 - `[judgment]` Quote a business rule word for word. A paraphrase drifts.
 - `[judgment]` A loose word names the existing thing. It is not an order to rename or rebuild it.
@@ -23,7 +24,7 @@ Facts are your job. Decisions are the owner's.
 
 ## Stop: the owner confirms
 
-One message, one line per item, his words quoted beside each:
+One short form: one note with a line per item, the owner's words quoted where they gave them, and one pick for all of it (right, something is wrong, not needed). Never a question per line. Nothing left open → this form is the only one. How far keeps its own card. The items:
 
 1. The goal.
 2. Each product decision.

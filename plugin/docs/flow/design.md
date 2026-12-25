@@ -8,7 +8,7 @@ The Design owns: the facts read, the files of the change, the path to production
 - `[judgment]` Ask the owner a technical question with `mcp__ui__form`: one question per round, your recommendation first, always with `issue: <N>`.
 - `[judgment]` Treat what Triage left as a starting guess. Open the cited files and verify. A Design that does not use the fix Triage found says so on the line where it differs, with the reason.
 - `[check]` Records before code. Cite only lines you opened.
-- `[judgment]` Can the code answer the question? Read the code, do not ask.
+- `[judgment]` Can the code, the contract, a business rule or an earlier answer of the owner answer the question? Read it, do not ask.
 - `[judgment]` Read only what settles the design. Do not wander the codebase.
 - `[judgment]` Name the exact files and functions. No code patch. Precise enough that the build is mechanical.
 - `[judgment]` Keep logic where the project keeps it. Name the edge cases this change meets (who may see what, errors that get swallowed, login).

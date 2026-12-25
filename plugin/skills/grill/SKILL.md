@@ -37,7 +37,7 @@ ask again only what it changed. The goal is an overall picture, not a deep one.
 
 A **fact** the repo, library, or environment can answer — look it up; asking is a
 defect even in grill mode. A **decision** — trade-off, preference, product intent — goes
-to the user; in grill mode EVERY decision goes to the user, including ones you'd
+to the user; in grill mode EVERY open decision goes to the user (one the issue, a rule or an earlier answer already made is not open), including ones you'd
 normally apply silently.
 
 ## Every question carries your recommendation

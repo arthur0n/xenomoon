@@ -89,11 +89,13 @@ The hub page shows no project page inside itself and talks only to the hub.
 Adding a project stays a command: `npm run install-project -- <dir>`.
 While the hub runs on a Mac, the Mac shows a notification with the project's name and its question when a project starts to wait for you. When more than 20 are waiting to be shown at once, the oldest of them are dropped.
 Start the hub with `XENOMOON_HUB_NOTIFY=0` to turn the notifications off.
+While the hub runs on a Mac, it checks the Mac once a week with `claude doctor`, `claude -p /skill-doctor` and `claude -p /doctor`, in an empty temp folder; they change nothing (`/doctor` gets reading tools only and may read only `CLAUDE.md`, skills, agents, commands and plugins in `~/.claude`; it uses your Claude plan, at most 2 USD a run). The hub page shows the last check's date and how many points are new, with a link to the full report. A Mac message comes only for new points of `claude doctor` and `/skill-doctor` (a new settings warning, a skill that costs context and was never used) or for a failed check; a point is not told again once its message was shown. What `/doctor` finds is only in the report: it is not counted and sends no message. The state and the report stay in `~/.xenomoon/mac-check`. A failed try is tried again after 6 hours; after a second one the check counts as failed and waits a week. Start the hub with `XENOMOON_HUB_MAC_CHECK=0` to turn the check off.
 The hub keeps one connection to the status stream of every running project. Its routes:
 
 - `GET /api/hub/status` — the rows (every project with its state).
 - `GET /api/hub/stream` — the same rows as server-sent events: one at connect, one on each change.
 - `GET /api/hub/ping` — answers `{ "hub": true, "pid": … }`; a starting hub uses it to see that a hub already runs on the port.
+- `GET /api/hub/mac-check` — the last Mac check's report as plain text, or 404 when there is none.
 - `GET /` and the page's files — the built page from `ui/app/dist/`.
 - `POST /api/hub/rows/<id>/start` and `/stop` — start or stop one project.
 

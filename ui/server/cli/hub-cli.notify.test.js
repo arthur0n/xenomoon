@@ -19,6 +19,8 @@ function fakeNotifier() {
   const rows = [];
   /** @type {(() => void)[]} */
   const waiters = [];
+  /** @type {{ title: string, body: string }[]} */
+  const announced = [];
   let stops = 0;
   /** @type {import("../features/hub/notifier.js").makeNotifier} */
   const make = (options) => {
@@ -31,12 +33,16 @@ function fakeNotifier() {
         });
         return Promise.resolve();
       },
+      announce: (text) => {
+        announced.push(text);
+        return Promise.resolve(true);
+      },
       stop: () => {
         stops += 1;
       },
     };
   };
-  return { make, made, rows, waiters, stops: () => stops };
+  return { make, made, rows, waiters, announced, stops: () => stops };
 }
 
 /** @param {import("node:test").TestContext} t @param {Partial<import("./hub.js").HubOptions>} extra */
@@ -129,6 +135,94 @@ test("a project that waits reaches the notifier's listener; closing the server s
   assert.deepEqual(fake.rows[0], [row.id, { kind: "stream", status }]);
   await closed();
   assert.equal(fake.stops(), 1);
+});
+
+/** A fake makeMacCheck (#260): records its options, start and stop; its view and report are fixed. */
+function fakeMacCheck() {
+  /** @type {{ onChange?: () => void, announce?: import("../features/hub/mac-check.js").Announce }[]} */
+  const made = [];
+  const calls = { start: 0, stop: 0 };
+  const view = {
+    state: /** @type {const} */ ("ok"),
+    checkedAt: "2026-12-25T12:00:00.000Z",
+    news: 0,
+  };
+  /** @type {import("../features/hub/mac-check.js").makeMacCheck} */
+  const make = (options = {}) => {
+    made.push(options);
+    return {
+      start: () => void (calls.start += 1),
+      stop: () => void (calls.stop += 1),
+      round: () => Promise.resolve(),
+      view: () => view,
+      report: () => "the report",
+    };
+  };
+  return { make, made, calls, view };
+}
+
+/** The status view's macCheck. @param {string} address @returns {Promise<unknown>} */
+async function macCheckOf(address) {
+  /** @type {unknown} */
+  const json = await (await fetch(`${address}/api/hub/status`)).json();
+  return /** @type {{ macCheck?: unknown }} */ (json).macCheck;
+}
+
+test("runHub without makeMacCheck (every other test) runs no Mac check: macCheck null, no report", async (t) => {
+  const { address } = await hub(t, {});
+  assert.equal(await macCheckOf(address), null);
+  assert.equal((await fetch(`${address}/api/hub/mac-check`)).status, 404);
+});
+
+test("runHub starts the given Mac check after listen, shows it, serves its report and stops it on close; off with XENOMOON_HUB_MAC_CHECK=0", async (t) => {
+  const saved = process.env.XENOMOON_HUB_MAC_CHECK;
+  t.after(() => {
+    if (saved === undefined) delete process.env.XENOMOON_HUB_MAC_CHECK;
+    else process.env.XENOMOON_HUB_MAC_CHECK = saved;
+  });
+  delete process.env.XENOMOON_HUB_MAC_CHECK;
+  const fake = fakeMacCheck();
+  let loads = 0;
+  const load = () => {
+    loads += 1;
+    return { rows: [], errors: [] };
+  };
+  const { address, closed } = await hub(t, { makeMacCheck: fake.make, load });
+  assert.deepEqual([fake.made.length, fake.calls.start], [1, 1]);
+  assert.deepEqual(await macCheckOf(address), fake.view);
+  assert.equal(await (await fetch(`${address}/api/hub/mac-check`)).text(), "the report");
+  const before = loads;
+  fake.made[0]?.onChange?.();
+  await withDeadline("the feed to read again", (resolve) => {
+    const tick = () => {
+      if (loads > before) resolve(undefined);
+      else setImmediate(tick);
+    };
+    tick();
+  });
+  await closed();
+  assert.equal(fake.calls.stop, 1);
+  process.env.XENOMOON_HUB_MAC_CHECK = "0";
+  await hub(t, { makeMacCheck: fake.make });
+  assert.equal(fake.made.length, 1, "not built when off");
+});
+
+test("the Mac check's messages go through the notifier's announce; without a notifier they are not shown (false)", async (t) => {
+  const saved = process.env.XENOMOON_HUB_MAC_CHECK;
+  t.after(() => {
+    if (saved === undefined) delete process.env.XENOMOON_HUB_MAC_CHECK;
+    else process.env.XENOMOON_HUB_MAC_CHECK = saved;
+  });
+  delete process.env.XENOMOON_HUB_MAC_CHECK;
+  const notifier = fakeNotifier();
+  const check = fakeMacCheck();
+  await hub(t, { makeNotifier: notifier.make, makeMacCheck: check.make });
+  const text = { title: "Mac check failed", body: "b" };
+  assert.equal(await check.made[0]?.announce?.(text), true);
+  assert.deepEqual(notifier.announced, [text]);
+  const alone = fakeMacCheck();
+  await hub(t, { makeMacCheck: alone.make });
+  assert.equal(await alone.made[0]?.announce?.(text), false);
 });
 
 test("SIGTERM's handler stops the notifier once, also after the server's close", async (t) => {

@@ -240,6 +240,53 @@ void test("a Conductor panel that cannot render shows its own message; the rows 
   assert.equal(shownNames(container).length, 4);
 });
 
+/** A hub client whose one live snapshot carries `macCheck`. @param {unknown} macCheck @returns {HubApi} */
+const macApi = (macCheck) => ({
+  ...fakeApi(MIXED),
+  subscribe: (listener) => {
+    const rows = /** @type {import("./hub-api.js").HubPageRow[]} */ (
+      /** @type {unknown} */ (MIXED)
+    );
+    const check = /** @type {import("./hub-api.js").MacCheckView} */ (macCheck);
+    listener({ rows, errors: [], connection: "live", macCheck: check });
+    return () => {};
+  },
+});
+
+void test("the Mac check line shows the date and the new points, failed and none, with the report link", () => {
+  const at = "2026-12-25T12:00:00.000Z";
+  /** @type {[unknown, string][]} */
+  const cases = [
+    [{ state: "new", checkedAt: at, news: 3 }, "Mac check, 2026-12-25: 3 new points"],
+    [{ state: "new", checkedAt: at, news: 1 }, "Mac check, 2026-12-25: 1 new point"],
+    [{ state: "ok", checkedAt: at, news: 0 }, "Mac check, 2026-12-25: no new points"],
+    [{ state: "failed", checkedAt: at, news: 0 }, "Mac check, 2026-12-25: the check failed"],
+  ];
+  for (const [check, words] of cases) {
+    const { container } = mount(<App api={macApi(check)} />);
+    const line = container.querySelector(".mac-check");
+    assert.equal(line?.querySelector("strong")?.textContent, words);
+    const link = line?.querySelector("a");
+    assert.deepEqual(
+      [link?.textContent, link?.getAttribute("href")],
+      ["Read the report", "/api/hub/mac-check"],
+    );
+    cleanup();
+  }
+  const { container } = mount(<App api={fakeApi(MIXED)} />);
+  assert.equal(container.querySelector(".mac-check"), null, "no line without a check");
+});
+
+void test("a Mac check line that cannot render shows its own message; the rows and the page stay", (t) => {
+  quietConsole(t);
+  // A date that is no text: slicing it throws inside the line.
+  const { container } = mount(<HubPage api={macApi({ state: "ok", checkedAt: 5, news: 0 })} />);
+  const titles = [...container.querySelectorAll(".part-guard-title")].map((n) => n.textContent);
+  assert.deepEqual(titles, ["The Mac check line stopped working."]);
+  assert.equal(shownNames(container).length, 4);
+  assert.equal(container.querySelector(".part-guard-page"), null);
+});
+
 void test("a row that throws while rendering shows its message; the other row stays", (t) => {
   quietConsole(t);
   // lastLine is not text: rendering it as a child throws (objects are not valid React children).

@@ -2,12 +2,15 @@
 // own bounded reconnect, and start/stop/go idle/continue (of a row, of all rows, or a session's stop) as results in words. EventSource, fetch and timers are
 // injected, so the tests run in Node with fakes.
 import { isSessionKey } from "../../../../lib/hub-sessions.js";
+import { isMacCheckView } from "../../../../lib/mac-check-view.js";
 
 /** A hub row as the stream sends it; this module reads only id and state.
  * @typedef {{ id: string, state: string } & Record<string, unknown>} HubPageRow */
 /** @typedef {"live" | "reconnecting"} HubConnection */
+/** @typedef {import("../../../../lib/mac-check-view.js").MacCheckView} MacCheckView */
 /** A hub view as parseView keeps it; `buildId` is the app build the hub serves (#192), absent when
- * the view has none. @typedef {{ rows: HubPageRow[], errors: unknown[], buildId?: string }} HubView */
+ * the view has none; `macCheck` the last Mac check, absent when there is none or it is malformed.
+ * @typedef {{ rows: HubPageRow[], errors: unknown[], buildId?: string, macCheck?: MacCheckView }} HubView */
 /** @typedef {HubView & { connection: HubConnection }} HubSnapshot */
 /** @typedef {{ ok: true } | { ok: false, reason: string }} RowResult */
 /**
@@ -54,17 +57,22 @@ export function parseView(data) {
     return null;
   }
   if (!view || typeof view !== "object") return null;
-  const { rows, errors, buildId } =
-    /** @type {{ rows?: unknown, errors?: unknown, buildId?: unknown }} */ (view);
+  const { rows, errors, buildId, macCheck } =
+    /** @type {{ rows?: unknown, errors?: unknown, buildId?: unknown, macCheck?: unknown }} */ (
+      view
+    );
   if (!Array.isArray(rows)) return null;
   /** @type {unknown[]} */
   const list = rows;
   if (!list.every(isRow)) return null;
   /** @type {unknown[]} */
   const errorList = Array.isArray(errors) ? errors : [];
-  return typeof buildId === "string" && buildId
-    ? { rows: list, errors: errorList, buildId }
-    : { rows: list, errors: errorList };
+  return {
+    rows: list,
+    errors: errorList,
+    ...(typeof buildId === "string" && buildId ? { buildId } : {}),
+    ...(isMacCheckView(macCheck) ? { macCheck } : {}),
+  };
 }
 
 /** @param {unknown} r @returns {r is HubPageRow} */

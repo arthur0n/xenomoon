@@ -108,6 +108,7 @@ test("GET status returns the rows with their states, the load errors and the ser
     errors: ERRORS,
     at: AT,
     buildId: BUILD_ID,
+    macCheck: null,
   });
 });
 

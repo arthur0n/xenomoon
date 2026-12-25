@@ -2,7 +2,8 @@
 // default 3110). Before listening it asks the port: a running hub means print its address and exit 0,
 // any other holder means exit 1; then it builds the page when stale (a failed build exits 1).
 // Its watcher follows each "on" project's status stream (the CLI adds a Mac notification per new
-// question, off with XENOMOON_HUB_NOTIFY=0); Ctrl+C or SIGTERM stops both and ends open streams.
+// question, off with XENOMOON_HUB_NOTIFY=0) and it runs the weekly Mac check (mac-check.js, off
+// with XENOMOON_HUB_MAC_CHECK=0); Ctrl+C or SIGTERM stops them all and ends open streams.
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,6 +19,7 @@ import {
   startHubServer,
 } from "../features/hub/server.js";
 import { makeNotifier } from "../features/hub/notifier.js";
+import { makeMacCheck } from "../features/hub/mac-check.js";
 import { hooksOffWarning } from "./install-main-guard.js";
 
 /** The framework checkout this file lives in. */
@@ -112,9 +114,9 @@ async function listenOrRefuse({ handler, host, port, log, exit }) {
   }
 }
 
-/** SIGINT/SIGTERM stop the watcher and the notifier, end the open streams, close the hub and exit 0.
- * However the server closes, the watcher and the notifier stop with it and the signal listeners go away.
- * @param {{ server: import("node:http").Server, feed: HubFeed, stream: HubStream, notifier?: { stop: () => void } }} parts
+/** SIGINT/SIGTERM stop the watcher, the notifier and the Mac check, end the open streams, close the
+ * hub and exit 0. However the server closes, those stop with it and the signal listeners go away.
+ * @param {{ server: import("node:http").Server, feed: HubFeed, stream: HubStream, notifier?: { stop: () => void }, macCheck?: { stop: () => void } }} parts
  * @param {(code: number) => void} exit */
 function closeOnSignals(parts, exit) {
   const stop = () => {
@@ -127,6 +129,7 @@ function closeOnSignals(parts, exit) {
   parts.server.once("close", () => {
     parts.feed.stop();
     parts.notifier?.stop();
+    parts.macCheck?.stop();
     process.off("SIGINT", stop);
     process.off("SIGTERM", stop);
   });
@@ -134,10 +137,17 @@ function closeOnSignals(parts, exit) {
 
 /** The feed, with the notifier's listener when a factory is given (on unless the environment's
  * XENOMOON_HUB_NOTIFY is "0"); the returned stop ends the notifier once (a no-op without one).
+ * `macCheck` gives the view's last Mac check.
  * @param {Parameters<typeof makeHubFeed>[0]["load"]} load
- * @param {typeof makeNotifier | undefined} make */
-function feedWithNotifier(load, make) {
-  if (!make) return { feed: makeHubFeed({ load, aggregate }), notifier: { stop: () => {} } };
+ * @param {typeof makeNotifier | undefined} make
+ * @param {() => import("../features/hub/mac-check.js").MacCheckView | null} macCheck */
+function feedWithNotifier(load, make, macCheck) {
+  /** @type {import("../features/hub/mac-check.js").Announce} */
+  const silent = () => Promise.resolve(false);
+  if (!make) {
+    const feed = makeHubFeed({ load, aggregate, macCheck });
+    return { feed, notifier: { stop: () => {} }, announce: silent };
+  }
   const notifier = make({ enabled: process.env.XENOMOON_HUB_NOTIFY !== "0" });
   let stopped = false;
   const stop = () => {
@@ -145,8 +155,48 @@ function feedWithNotifier(load, make) {
     stopped = true;
     notifier.stop();
   };
-  const feed = makeHubFeed({ load, aggregate, onRowChange: notifier.onRowChange });
-  return { feed, notifier: { stop } };
+  const feed = makeHubFeed({ load, aggregate, macCheck, onRowChange: notifier.onRowChange });
+  return { feed, notifier: { stop }, announce: notifier.announce };
+}
+
+/** The Mac check when a factory is given and the environment's XENOMOON_HUB_MAC_CHECK is not "0";
+ * each new result refreshes the feed (so the page hears it); its messages go through `announce`.
+ * Null otherwise.
+ * @param {typeof makeMacCheck | undefined} make @param {() => HubFeed | null} feedOf
+ * @param {import("../features/hub/mac-check.js").Announce} announce
+ * @returns {import("../features/hub/mac-check.js").MacCheck | null} */
+function macCheckOf(make, feedOf, announce) {
+  if (!make || process.env.XENOMOON_HUB_MAC_CHECK === "0") return null;
+  return make({
+    onChange: () =>
+      void feedOf()
+        ?.refresh()
+        .catch(() => {}),
+    announce,
+  });
+}
+
+/** The feed with its notifier and the Mac check whose result the view shows; `macRun` is the check,
+ * or a no-op start/stop without one; `reports` gives its report (null without one: a 404).
+ * @param {Parameters<typeof makeHubFeed>[0]["load"]} load
+ * @param {typeof makeNotifier | undefined} make @param {typeof makeMacCheck | undefined} makeCheck */
+function hubParts(load, make, makeCheck) {
+  /** @type {HubFeed | null} */
+  let feedRef = null;
+  /** @type {import("../features/hub/mac-check.js").Announce} */
+  let announceRef = () => Promise.resolve(false);
+  const macCheck = macCheckOf(
+    makeCheck,
+    () => feedRef,
+    (text) => announceRef(text),
+  );
+  const parts = feedWithNotifier(load, make, () => macCheck?.view() ?? null);
+  const { feed, notifier } = parts;
+  feedRef = feed;
+  announceRef = parts.announce;
+  const macRun = macCheck ?? { start: () => {}, stop: () => {} };
+  const reports = { report: () => macCheck?.report() ?? null };
+  return { feed, notifier, reports, macRun };
 }
 
 /** One warning line when the install is bound and its git hooks are off.
@@ -171,12 +221,14 @@ function warnWhenHooksOff(installDir, errLog) {
  *   fetchImpl?: typeof fetch,
  *   load?: () => { rows: import("../features/hub/rows.js").HubRow[], errors: import("../features/hub/rows.js").HubError[] },
  *   makeNotifier?: typeof makeNotifier,
+ *   makeMacCheck?: typeof makeMacCheck,
  * }} HubOptions
  */
 
 /** Start the hub, or report the one already running. The page build runs after the port probe (a
  * second hub exits before it) and before listen; without `ensureBuilt` no build runs, without
- * `makeNotifier` no notification is shown (the CLI passes both, so a test never shows one).
+ * `makeNotifier` no notification is shown, without `makeMacCheck` no Mac check runs (the CLI passes
+ * all three, so a test never shows a notification nor runs claude).
  * @param {HubOptions} [options]
  * @returns {Promise<{ server: import("node:http").Server, address: string } | null>} null when it exited */
 export async function runHub({
@@ -193,12 +245,13 @@ export async function runHub({
   fetchImpl = fetch,
   load = makeRowLoader({ sidecarDir, ...(registryFile ? { registryFile } : {}) }),
   makeNotifier: make,
+  makeMacCheck: makeCheck,
 } = {}) {
   if (await refusedBeforeStart({ port, host, fetchImpl, log, errLog, exit, ensureBuilt }))
     return null;
   // ownHost is known only after listen (port 0); the handler reads it per request via this getter.
   let ownHost = `${host}:${port}`;
-  const { feed, notifier } = feedWithNotifier(load, make);
+  const { feed, notifier, reports, macRun } = hubParts(load, make, makeCheck);
   const stream = makeHubStream(feed);
   const deps = {
     load,
@@ -206,20 +259,22 @@ export async function runHub({
     stream,
     lifecycle: makeLifecycle({ load }),
     ...(distDir ? { distDir } : {}),
+    macCheck: reports,
     get ownHost() {
       return ownHost;
     },
   };
   const started = await listenOrRefuse({ handler: makeHubHandler(deps), host, port, log, exit });
-  if (!started) return null; // the feed never started, so the notifier holds nothing yet
+  if (!started) return null; // the feed and the Mac check never started: nothing to stop
   const { server, address } = started;
   ownHost = address.replace(/^http:\/\//, "");
-  closeOnSignals({ server, feed, stream, notifier }, exit);
+  closeOnSignals({ server, feed, stream, notifier, macCheck: macRun }, exit);
   void feed.start(); // never rejects; status and stream wait for its first read
+  macRun.start(); // a round now, then each hour (macOS only)
   log(`hub listening at ${address}`);
   warnWhenHooksOff(installDir, errLog);
   return started;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url))
-  await runHub({ ensureBuilt: ensureAppBuilt, makeNotifier });
+  await runHub({ ensureBuilt: ensureAppBuilt, makeNotifier, makeMacCheck });

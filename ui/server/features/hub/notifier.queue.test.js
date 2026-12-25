@@ -154,6 +154,53 @@ test("stop() twice is harmless", async () => {
   assert.equal(n.runs.length, 1);
 });
 
+test("announce (#260): true only for exit 0, false for another exit, a time limit or a stop; it waits its turn in the queue", async () => {
+  const n = setup();
+  const row = n.onRowChange("r1", waiting("Q1"));
+  const ok = n.announce({ title: "Mac check", body: "B1" });
+  const bad = n.announce({ title: "Mac check", body: "B2" });
+  const slow = n.announce({ title: "Mac check", body: "B3" });
+  const stopped = n.announce({ title: "Mac check", body: "B4" });
+  await tick();
+  assert.deepEqual(
+    n.runs.map((r) => r.body),
+    ["Q1"],
+    "behind the row's notification",
+  );
+  n.runs[0]?.settle(OK);
+  await row;
+  await tick();
+  n.runs[1]?.settle(OK);
+  assert.equal(await ok, true);
+  await tick();
+  n.runs[2]?.settle({ status: 1, stdout: "", stderr: "" });
+  assert.equal(await bad, false);
+  await tick();
+  n.fire(3);
+  assert.equal(await slow, false);
+  await tick();
+  assert.equal(n.runs[4]?.body, "B4");
+  n.stop();
+  assert.equal(await stopped, false);
+  assert.equal(await n.announce({ title: "t", body: "b" }), false, "after stop");
+});
+
+test("announce off macOS or disabled runs nothing and is false", async () => {
+  for (const opts of [{ platform: /** @type {const} */ ("linux") }, { enabled: false }]) {
+    let runs = 0;
+    const n = makeNotifier({
+      platform: "darwin",
+      run: async () => {
+        runs += 1;
+        return OK;
+      },
+      ...opts,
+    });
+    assert.equal(await n.announce({ title: "t", body: "b" }), false);
+    assert.equal(runs, 0);
+  }
+});
+
 test("the default run passes the abort signal and env to execFile, never a shell", async () => {
   /** @type {unknown[][]} */
   const calls = [];

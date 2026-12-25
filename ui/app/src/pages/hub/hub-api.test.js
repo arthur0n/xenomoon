@@ -341,6 +341,15 @@ void test("parseView keeps the view's build id", () => {
   assert.deepEqual(view, { rows: [{ id: "a", state: "off" }], errors: [], buildId: "b1" });
 });
 
+void test("parseView keeps a well-formed macCheck and drops a null or malformed one", () => {
+  const macCheck = { state: "new", checkedAt: "2026-12-25T12:00:00.000Z", news: 3 };
+  const rows = [{ id: "a", state: "off" }];
+  assert.deepEqual(parseView(JSON.stringify({ rows, macCheck })), { rows, errors: [], macCheck });
+  for (const bad of [null, { ...macCheck, state: "odd" }, { ...macCheck, news: "3" }]) {
+    assert.deepEqual(parseView(JSON.stringify({ rows, macCheck: bad })), { rows, errors: [] });
+  }
+});
+
 void test("parseView of a view without a build id (or a null one) still parses, with no build id", () => {
   for (const extra of [{}, { buildId: null }]) {
     const view = parseView(JSON.stringify({ rows: [{ id: "a", state: "off" }], ...extra }));

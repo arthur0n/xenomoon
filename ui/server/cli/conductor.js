@@ -18,26 +18,11 @@ import {
   sentencesOf,
 } from "./conductor-hooks.js";
 import { hubPort } from "./hub.js";
+import { REMOVED_ENV, childEnv } from "./child-env.js";
 
 const HOOKS_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), "conductor-hooks.js");
 
-/** Variables that would send the session past the owner's claude.ai sign-in (an API key, a
- * token, another provider or endpoint); the child never gets them. */
-export const REMOVED_ENV = [
-  "ANTHROPIC_API_KEY",
-  "ANTHROPIC_AUTH_TOKEN",
-  "ANTHROPIC_BASE_URL",
-  "ANTHROPIC_BEDROCK_BASE_URL",
-  "ANTHROPIC_VERTEX_BASE_URL",
-  "ANTHROPIC_VERTEX_PROJECT_ID",
-  "ANTHROPIC_FOUNDRY_API_KEY",
-  "ANTHROPIC_FOUNDRY_BASE_URL",
-  "ANTHROPIC_FOUNDRY_RESOURCE",
-  "AWS_BEARER_TOKEN_BEDROCK",
-  "CLAUDE_CODE_USE_BEDROCK",
-  "CLAUDE_CODE_USE_VERTEX",
-  "CLAUDE_CODE_USE_FOUNDRY",
-];
+export { REMOVED_ENV, childEnv };
 
 export const SYSTEM_PROMPT = [
   "You are the conductor. The owner talks to you about his projects; you only read and tell.",
@@ -51,17 +36,6 @@ export const SYSTEM_PROMPT = [
 
 /** The conductor's folder under `home`. @param {string} home @returns {string} */
 export const conductorHome = (home) => path.join(home, ".xenomoon", "conductor");
-
-/** The child's environment: the parent's, without REMOVED_ENV, plus `extra`.
- * @param {Record<string, string | undefined>} env @param {Record<string, string>} extra
- * @returns {Record<string, string>} */
-export function childEnv(env, extra) {
-  /** @type {Record<string, string>} */
-  const out = {};
-  for (const [key, value] of Object.entries(env))
-    if (value !== undefined && !REMOVED_ENV.includes(key)) out[key] = value;
-  return { ...out, ...extra };
-}
 
 /** The interactive session's first prompt: it greets the owner (the speak hook says it aloud). */
 export const GREETING = [

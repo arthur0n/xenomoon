@@ -126,13 +126,14 @@ function rememberKey(notified, id, key) {
 const failureText = (status) =>
   typeof status === "number" ? `osascript exit ${status}` : "spawn error";
 
-/** @typedef {{ job: { text: NotificationText, done: () => void }, controller: AbortController, timer: unknown }} Active */
+/** @typedef {{ job: { text: NotificationText, done: (shown: boolean) => void }, controller: AbortController, timer: unknown }} Active */
 
 /**
  * One command at a time, in order; at most QUEUE_LIMIT wait (the oldest is dropped); each is ended
- * at RUN_LIMIT_MS. Every push resolves when its notification is done, dropped or stopped.
+ * at RUN_LIMIT_MS. Every push resolves when its notification is done, dropped or stopped: true only
+ * when `send` said it was shown, false when it failed, timed out, was dropped or stopped.
  * @param {{
- *   send: (text: NotificationText, signal: AbortSignal) => Promise<void>,
+ *   send: (text: NotificationText, signal: AbortSignal) => Promise<boolean>,
  *   failed: (why: string) => void,
  *   setTimer: SetTimer,
  *   clearTimer: ClearTimer,
@@ -145,12 +146,12 @@ function makeQueue({ send, failed, setTimer, clearTimer }) {
   let current = null;
   let stopped = false;
 
-  /** @param {Active} active */
-  function finish(active) {
+  /** @param {Active} active @param {boolean} shown */
+  function finish(active, shown) {
     if (current !== active) return;
     current = null;
     clearTimer(active.timer);
-    active.job.done();
+    active.job.done(shown);
     next();
   }
 
@@ -159,7 +160,7 @@ function makeQueue({ send, failed, setTimer, clearTimer }) {
     if (current !== active) return;
     active.controller.abort();
     failed(`timeout (osascript ended after ${RUN_LIMIT_MS} ms)`);
-    finish(active);
+    finish(active, false);
   }
 
   function next() {
@@ -171,30 +172,30 @@ function makeQueue({ send, failed, setTimer, clearTimer }) {
     active.timer = setTimer(() => {
       timedOut(active);
     }, RUN_LIMIT_MS);
-    void send(job.text, active.controller.signal).then(() => {
-      finish(active);
+    void send(job.text, active.controller.signal).then((shown) => {
+      finish(active, shown);
     });
   }
 
   return {
-    /** @param {NotificationText} text @returns {Promise<void>} */
+    /** @param {NotificationText} text @returns {Promise<boolean>} */
     push(text) {
-      if (stopped) return Promise.resolve();
+      if (stopped) return Promise.resolve(false);
       return new Promise((done) => {
         waiting.push({ text, done });
-        if (waiting.length > QUEUE_LIMIT) waiting.shift()?.done();
+        if (waiting.length > QUEUE_LIMIT) waiting.shift()?.done(false);
         next();
       });
     },
     stop() {
       stopped = true;
-      for (const job of waiting.splice(0)) job.done();
+      for (const job of waiting.splice(0)) job.done(false);
       const active = current;
       if (!active) return;
       current = null;
       clearTimer(active.timer);
       active.controller.abort();
-      active.job.done();
+      active.job.done(false);
     },
   };
 }
@@ -231,17 +232,20 @@ export function makeNotifier({
     log("[hub] notification failed (logged once):", why);
   }
 
-  /** Show one notification; never throws. An aborted run (time limit or stop) reports nothing here.
-   * @param {NotificationText} text @param {AbortSignal} signal @returns {Promise<void>} */
+  /** Show one notification; never throws. True only when osascript ended with exit 0. An aborted
+   * run (time limit or stop) reports nothing here.
+   * @param {NotificationText} text @param {AbortSignal} signal @returns {Promise<boolean>} */
   async function show({ title, body }, signal) {
     try {
       const env = { ...process.env, XM_TITLE: title, XM_BODY: body };
       const result = await run("osascript", ["-e", SCRIPT], { env, signal });
-      if (signal.aborted) return;
-      if (result?.status !== 0) failed(failureText(result?.status));
+      if (signal.aborted) return false;
+      if (result?.status === 0) return true;
+      failed(failureText(result?.status));
     } catch {
       if (!signal.aborted) failed(failureText(null));
     }
+    return false;
   }
 
   const queue = makeQueue({ send: show, failed, setTimer, clearTimer });
@@ -257,7 +261,7 @@ export function makeNotifier({
     }
     if (isAlertKey(status)) return Promise.resolve();
     if (!rememberKey(notified, id, questionKey(status))) return Promise.resolve();
-    return queue.push(notificationText(status));
+    return queue.push(notificationText(status)).then(() => {});
   }
 
   return {
@@ -271,6 +275,14 @@ export function makeNotifier({
         queue.push(alertText(status.name, a)),
       );
       return Promise.all([...alerts, waitingRow(id, status)]).then(() => {});
+    },
+    /** One notification of the hub itself (the Mac check, #260), through the same queue. Resolves
+     * true only when osascript ended with exit 0; false when it failed, timed out, was dropped or
+     * stopped, and at once when the notifier is off, stopped or not on macOS.
+     * @param {NotificationText} text @returns {Promise<boolean>} */
+    announce(text) {
+      if (stopped || !enabled || platform !== "darwin") return Promise.resolve(false);
+      return queue.push(text);
     },
     /** End the running command, drop the waiting ones, clear the timer and the rows' memory;
      * later calls do nothing. */

@@ -1,5 +1,5 @@
 // The hub's own HTTP surface: GET /api/hub/status, /stream (the same rows as events), /ping (the second
-// hub's probe), POST /api/hub/rows/<id>/start|stop|idle|continue, /api/hub/idle|continue (every on
+// hub's probe), /mac-check (the last Mac check's report, mac-check.js), POST /api/hub/rows/<id>/start|stop|idle|continue, /api/hub/idle|continue (every on
 // row, lifecycle.relay.js) and /rows/<id>/sessions/<key>/stop (session-stop.js);
 // any other GET outside /api/ is a file of the built page (page.js, from `distDir`). Every GET and POST
 // is refused unless Host is the hub's own and Origin is absent or the hub's own (guardError), so another
@@ -27,8 +27,9 @@ import { idleOf } from "../../../lib/hub-rows.js";
  * `paused`, `running` and `idleSupported` are the go idle facts (#168, idleOf in ui/lib/hub-rows.js).
  * @typedef {HubRowStatus & { watch?: "no-stream", paused?: boolean | null, running?: number | null, idleSupported?: boolean | null }} HubViewRow */
 /** `buildId` is the app build the hub serves (readBuildId; null with no built dist): the hub tab
- * reloads itself once when it changes (#192).
- * @typedef {{ rows: HubViewRow[], errors: HubError[], at: string, buildId: string | null }} HubView */
+ * reloads itself once when it changes (#192). `macCheck` is the last Mac check (#260), null when
+ * there is none (its time is `checkedAt`: hubChangeKey drops every `at`).
+ * @typedef {{ rows: HubViewRow[], errors: HubError[], at: string, buildId: string | null, macCheck: import("./mac-check.js").MacCheckView | null }} HubView */
 /**
  * @typedef {{
  *   start: () => Promise<void>,
@@ -53,6 +54,7 @@ import { idleOf } from "../../../lib/hub-rows.js";
  *   },
  *   ownHost: string,
  *   distDir?: string,
+ *   macCheck?: { report: () => string | null },
  *   probe?: (row: HubRow) => Promise<ProbeResult>,
  *   fetchImpl?: typeof fetch,
  * }} HubDeps
@@ -61,6 +63,7 @@ import { idleOf } from "../../../lib/hub-rows.js";
 const STATUS_PATH = "/api/hub/status";
 const STREAM_PATH = "/api/hub/stream";
 const PING_PATH = "/api/hub/ping";
+const MAC_CHECK_PATH = "/api/hub/mac-check";
 const ROW_ACTION = /^\/api\/hub\/rows\/([^/]+)\/(start|stop|idle|continue)$/;
 const ALL_ACTION = /^\/api\/hub\/(idle|continue)$/;
 const SESSION_STOP = /^\/api\/hub\/rows\/([^/]+)\/sessions\/([^/]+)\/stop$/;
@@ -82,7 +85,8 @@ const withIdle = (row) => ({ ...row, ...idleOf(row) });
  * view; an "on" row carries the watcher's live status. Listeners hear every refresh and every
  * watcher change (the stream drops the ones that change nothing). `onRowChange` hears each entry
  * the watcher stores or drops, after the page listeners; its throw or rejection is swallowed.
- * `buildId` reads the served build id per view (default readBuildId).
+ * `buildId` reads the served build id per view (default readBuildId); `macCheck` the last Mac check
+ * (default none).
  * @param {{
  *   load: () => { rows: HubRow[], errors: HubError[] },
  *   aggregate: (rows: HubRow[]) => Promise<{ rows: HubRowStatus[], at: string }>,
@@ -90,6 +94,7 @@ const withIdle = (row) => ({ ...row, ...idleOf(row) });
  *   noStreamRetryTicks?: number,
  *   onRowChange?: (id: string, entry: WatchEntry | null) => unknown,
  *   buildId?: () => string | null,
+ *   macCheck?: () => import("./mac-check.js").MacCheckView | null,
  * }} options
  * @returns {HubFeed} */
 export function makeHubFeed({
@@ -99,6 +104,7 @@ export function makeHubFeed({
   noStreamRetryTicks,
   onRowChange,
   buildId = () => readBuildId(),
+  macCheck = () => null,
 }) {
   /** @type {{ rows: HubRowStatus[], errors: HubError[], at: string } | null} */
   let latest = null;
@@ -160,6 +166,7 @@ export function makeHubFeed({
         ...latest,
         rows: latest.rows.map((r) => withIdle(withEntry(r, watcher.get(r)))),
         buildId: buildId(),
+        macCheck: macCheck(),
       };
     },
     subscribe: (listener) => {
@@ -197,12 +204,14 @@ export function makeHubStream(feed) {
   });
 }
 
-/** Stop the watcher and the notifier, end every open stream response, then wait for the server to close.
- * @param {{ server: import("node:http").Server, feed: HubFeed, stream: HubStream, notifier?: { stop: () => void } }} parts
+/** Stop the watcher, the notifier and the Mac check (and its running command), end every open
+ * stream response, then wait for the server to close.
+ * @param {{ server: import("node:http").Server, feed: HubFeed, stream: HubStream, notifier?: { stop: () => void }, macCheck?: { stop: () => void } }} parts
  * @returns {Promise<void>} */
-export function closeHub({ server, feed, stream, notifier }) {
+export function closeHub({ server, feed, stream, notifier, macCheck }) {
   feed.stop();
   notifier?.stop();
+  macCheck?.stop();
   stream.closeAll();
   return new Promise((resolve) => {
     server.close(() => {
@@ -314,6 +323,22 @@ async function sendSessionStop(deps, req, res, match) {
   sendJson(res, result.code, result);
 }
 
+/** The last Mac check's report as plain text, never cached nor sniffed; 404 when there is none.
+ * @param {HubDeps} deps @param {Res} res */
+function sendMacCheck(deps, res) {
+  const report = deps.macCheck?.report() ?? null;
+  if (report === null) {
+    sendJson(res, 404, { error: "no Mac check report" });
+    return;
+  }
+  res.writeHead(200, {
+    "content-type": "text/plain; charset=utf-8",
+    "x-content-type-options": "nosniff",
+    "cache-control": "no-store",
+  });
+  res.end(report);
+}
+
 /** Every GET passes the guard first. @param {HubDeps} deps @param {Req} req @param {Res} res @param {string} pathname */
 async function sendGet(deps, req, res, pathname) {
   const refusal = guardError(req, deps.ownHost);
@@ -327,6 +352,10 @@ async function sendGet(deps, req, res, pathname) {
   }
   if (pathname === PING_PATH) {
     sendJson(res, 200, { hub: true, pid: process.pid });
+    return;
+  }
+  if (pathname === MAC_CHECK_PATH) {
+    sendMacCheck(deps, res);
     return;
   }
   if (pathname !== STATUS_PATH && pathname !== STREAM_PATH) {

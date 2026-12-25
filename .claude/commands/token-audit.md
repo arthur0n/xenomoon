@@ -149,11 +149,11 @@ select(...)` directly — do NOT pipe `rtk grep` into `jq`: rtk's grep filter ma
      - **Countable signal** (step 4 named a marker): count it across the sessions you just covered.
        The marker may live as a `.policy` FIELD on an assistant tool_use (in-process canUseTool
        denials) OR as literal TEXT in a `tool_result` reason (PreToolUse **hook** denials, e.g.
-       `policy:"read-dedup"`) — so match the marker STRING everywhere, don't select one field:
+       `policy:"issue-digest"`) — so match the marker STRING everywhere, don't select one field:
        count MATCHING LOG LINES on the RAW ndjson, not `jq 'select(.type=="event")|..|strings'` —
        that recursive walk visits the marker text in BOTH `.message.message.content[].content` AND
        the duplicate top-level `.tool_use_result` on the same log line, so it counts every real fire
-       TWICE (confirmed 2026-09-01: the 08-13 `read-dedup` credit of 22 was really 11 fires). `rg -c`
+       TWICE (confirmed 2026-09-01: an 08-13 hook credit of 22 was really 11 fires). `rg -c`
        counts matching LINES, which collapses that same-line duplication back to one — and in the raw
        file the quotes are JSON-escaped, so match `policy:\"<marker>\"`, and require the `op=`/hook
        suffix so a prose mention of the marker (e.g. a Read of `orchestrator.md`) is not counted:

@@ -7,4 +7,5 @@ One line per record, sorted by filename: `- [<title>](<slug>.md) — <descriptio
 - [graphify-first](graphify-first.md) — Did not move the metric: a hint to use graphify before the first Grep (landed 2026-08-13); retire or re-scope. _(draft)_
 - [issue-digest](issue-digest.md) — issuekit show --digest gives a stage one capped view of an issue thread (landed 2026-09-02). _(draft)_
 - [pr-plumb-cli](pr-plumb-cli.md) — Merge, retarget, promote and prune run as one issuekit command in the main loop, not as agent dispatches (landed 2026-08-13). _(draft)_
-- [read-dedup](read-dedup.md) — A PreToolUse hook denies a repeated Read of the same file inside a 20-call window (landed 2026-07-24). _(draft)_
+- [read-dedup](read-dedup.md) — A PreToolUse hook denies a repeated Read of the same file inside a 20-call window (landed 2026-07-24). _(deprecated)_
+- [read-dedup-removed](read-dedup-removed.md) — The read-dedup hook was removed (#248): it keyed on session_id, which sub-agents share, so most of its refusals were wrong. _(draft)_

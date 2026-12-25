@@ -39,7 +39,7 @@
           "moved": false,
           "deltaTok": null,
           "deltaCost": null,
-          "result": "RETIRED — godot-only (dedups mcp__godot-docs__godot_docs_get_class). godot is upstream-only here; this fork runs webapp/app domains, so the marker never fires and it can never be confirmed in-fork. The agnostic version (dedup immutable external-docs re-fetches) ships as read-dedup for files; refile fresh under an agnostic id if a webapp docs-MCP needs it."
+          "result": "RETIRED — godot-only (dedups mcp__godot-docs__godot_docs_get_class). godot is upstream-only here; this fork runs webapp/app domains, so the marker never fires and it can never be confirmed in-fork. Its file-read successor was removed in #248 (2026-12-25); refile fresh under an agnostic id if a webapp docs-MCP needs it."
         }
       ],
       "processNote": "First run. Costliest turns = cache_read on standing orchestrator context (inherent). Applied result-bytes-by-tool sweep to token-audit.md step 3."
@@ -164,7 +164,7 @@
           "moved": true,
           "deltaTok": 35000,
           "deltaCost": null,
-          "result": "Applied PreToolUse(Read) dedup hook plugin/hooks/read-dedup.sh (WINDOW=20), emits policy:read-dedup per denial. CORRECTED 2026-09-01: the 08-13 count (22) was string-doubled — real 11 lines; +14 lines this run (08-21 x2, 09-24 x3, 11-53 x9) = 25 denials x 1.4k = 35k tok cumulative hard actual. Count raw ndjson lines, not ..|strings."
+          "result": "REMOVED 2026-12-25 (#248): the PreToolUse(Read) dedup hook was deleted. It keyed its state on session_id, which sub-agents share, so 780 of 791 refusals hit an agent that had never read the file; only 35 of 9,307 reads were real repeats (about 49k tok). Earlier credit: 25 denials x 1.4k = 35k tok (corrected 2026-09-01)."
         }
       ],
       "processNote": "PreToolUse Read-dedup hook: deny recent unchanged (mtime) repeat full-reads with a stub, log policy:read-dedup; per-event unit ≈1.4k tok"

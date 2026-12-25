@@ -19,7 +19,7 @@ deny() {
 # rm with BOTH recursive and force (any flag bundling/order, or the long options).
 # `rm -f` (force, not recursive) and `rm -r` (recursive, not force) alone are allowed.
 if printf '%s' "$cmd" | grep -Eq '(^|[^[:alnum:]_])rm([[:space:]]+-[[:alnum:]]*[rR][[:alnum:]]*[fF]|[[:space:]]+-[[:alnum:]]*[fF][[:alnum:]]*[rR]|[[:space:]].*-[rR]([[:space:]]).*-[fF]|[[:space:]].*-[fF]([[:space:]]).*-[rR]|[[:space:]].*--recursive.*--force|[[:space:]].*--force.*--recursive)'; then
-  deny "Recursive forced delete (rm -rf) is blocked by Xenomoon Forge safety policy — it irreversibly wipes trees and has destroyed uncommitted work before. Delete specific files explicitly, or ask the human to run it."
+  deny "Recursive forced delete (rm -rf) is blocked by Xenomoon Forge safety policy — it irreversibly wipes trees and has destroyed uncommitted work before. The allowed way: rm -r PATH on a folder you made yourself, without -f. A folder with -f in its name is refused too: ask the human."
 fi
 
 # Other irreversible disk/file destroyers.

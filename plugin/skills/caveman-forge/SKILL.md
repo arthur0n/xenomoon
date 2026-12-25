@@ -40,3 +40,12 @@ When building form fields for the user, drop caveman for field **labels**, **des
 ## Exception: destructive / irreversible ops
 
 Full prose for warnings on permanent, hard-to-reverse actions. Resume caveman after.
+
+## Shell commands (macOS: zsh, BSD tools)
+
+- Quote a glob: `--include='*.js'`. List with `find DIR -name 'x*'`: in zsh a glob with no match stops the command.
+- A command in `$VAR` does not run in zsh. Use a function: `ik() { node <issuekit path> "$@"; }`. Nested quotes: put the script in a file.
+- Edit in place: macOS `sed -i '' 's/a/b/' FILE`, Linux `sed -i 's/a/b/' FILE`.
+- The git remote is usually `origin`. Another name: check `git remote -v` first.
+- `issuekit <verb> <N> --repo owner/name`: verb first, `--repo` when you are outside the project folder. To read an issue: `show`, not `view`.
+- Never force a delete (`-f`), never delete a worktree. A folder with `-f` in its name is refused too: ask the human. A scratch folder you made: `rm -r PATH`.

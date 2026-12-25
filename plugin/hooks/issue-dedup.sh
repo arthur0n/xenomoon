@@ -11,7 +11,7 @@
 # (whitespace-normalised) — a different jq filter on the same issue is a different view and passes.
 # Countable: every denial carries `policy:"issue-digest" op=dedup`.
 #
-# SAFETY — same window rule as read-dedup: after compaction a re-fetch legitimately re-hydrates,
+# SAFETY — window rule: after compaction a re-fetch legitimately re-hydrates,
 # so only a repeat within WINDOW Bash-events of the last real fetch is denied. Keyed per context:
 # a sub-agent's FIRST fetch never collides with the orchestrator's (each has its own context).
 # Fail-OPEN everywhere: no session id, no `-R owner/repo` to check against, gh unreachable,

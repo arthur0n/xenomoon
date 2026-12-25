@@ -516,6 +516,23 @@ test("a webapp project gets the weekly workflow and the script copy from the one
   });
 });
 
+test("an existing repo gets no loose weekly files, only a line when the check is not in git", () => {
+  /** @param {string} tree @returns {import("../../lib/framework-remote.js").GitRunner} */
+  const git = (tree) => (_dir, args) =>
+    args[0] === "rev-parse" ? { status: 0, stdout: "abc\n" } : { status: 0, stdout: tree };
+  withTmp((dir, logs) => {
+    seedWeeklyHealth(dir, "webapp", REPO_ROOT, git(".github/workflows/weekly-health.yml\n"));
+    assert.equal(existsSync(path.join(dir, ".github")), false);
+    assert.equal(logs.length, 1);
+    assert.match(logs[0] ?? "", /has no weekly health check in git .*no loose copies written/);
+  });
+  withTmp((dir, logs) => {
+    seedWeeklyHealth(dir, "webapp", REPO_ROOT, git(`${WF}\n${SCRIPT}\n`.replaceAll(path.sep, "/")));
+    assert.equal(existsSync(path.join(dir, ".github")), false);
+    assert.deepEqual(logs, []);
+  });
+});
+
 test("existing weekly files are never overwritten, and a domain without the template seeds none", () => {
   withTmp((dir, logs) => {
     mkdirSync(path.join(dir, ".github", "workflows"), { recursive: true });

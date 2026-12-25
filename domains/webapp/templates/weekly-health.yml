@@ -1,6 +1,9 @@
-# Weekly health report, seeded by the webapp domain (create-only; yours to keep or delete).
-# Mondays and by hand: keeps ONE open issue labelled weekly-health up to date with the open
-# Dependabot alerts by severity and the exact pins behind npm latest. Changes no file.
+# Weekly health report, seeded by the webapp domain (#203, #258). Mondays and by hand: ONE open
+# issue labelled weekly-health with the open Dependabot alerts, the exact pins behind npm latest
+# and a read-only Claude security review of the code. News or a failed part: one comment to the
+# repo variable WEEKLY_HEALTH_OWNER. A public repo gets nothing. Changes no file.
+# Needs: the secret CLAUDE_CODE_OAUTH_TOKEN (`claude setup-token`) and the variable
+# WEEKLY_HEALTH_OWNER (a GitHub login). Undo: delete this file and .github/scripts/weekly-health.mjs.
 name: weekly-health
 
 on:
@@ -8,22 +11,58 @@ on:
     - cron: "0 7 * * 1"
   workflow_dispatch:
 
-permissions:
-  contents: read
-  issues: write
-  vulnerability-alerts: read
+permissions: {}
+
+concurrency:
+  group: weekly-health
 
 jobs:
-  report:
+  review:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    outputs:
+      review: ${{ steps.review.outputs.review }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - run: node .github/scripts/weekly-health.mjs
+      - id: visibility
+        run: node .github/scripts/weekly-health.mjs visibility
         env:
           GITHUB_TOKEN: ${{ github.token }}
+      - if: steps.visibility.outputs.private == 'true'
+        run: npm install --global @anthropic-ai/claude-code@2.1.356
+        working-directory: ${{ runner.temp }}
+      - id: review
+        if: steps.visibility.outputs.private == 'true'
+        run: node .github/scripts/weekly-health.mjs review
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+  report:
+    needs: review
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+      vulnerability-alerts: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: node .github/scripts/weekly-health.mjs report
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REVIEW: ${{ needs.review.outputs.review }}
+          WEEKLY_HEALTH_OWNER: ${{ vars.WEEKLY_HEALTH_OWNER }}

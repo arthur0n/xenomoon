@@ -3,7 +3,7 @@
 // and the session count under it; then the buttons its `actions` (rows.js) allow: New session, Go idle
 // or Continue (pauseActionOf, #168), Stop as icon buttons, then Open, or Start while off (RowButton). A
 // "needs-you" row is drawn as a card (`card`): name, domain, the waiting text large, once, and the
-// buttons. A webapp row with a known repo shows a "Weekly health" link (#203). Two or more sessions draw their lines under the row (SessionList, in its own PartGuard).
+// buttons. A webapp row with a known repo and the weekly check on its main branch shows a "Weekly health" link (#203, #258). Two or more sessions draw their lines under the row (SessionList, in its own PartGuard).
 // A running request marks its button busy and blocks the row's buttons, a refusal stays on the row in
 // words until the next success; both live in row-ops.js (keyed by row id), so they survive the row
 // moving to another group.

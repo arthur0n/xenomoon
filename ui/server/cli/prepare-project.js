@@ -36,6 +36,10 @@ import {
 } from "../../lib/project-settings.js";
 import { readWaysOfWorking, writeWaysOfWorking } from "../../lib/ways-of-working.js";
 import { loadWorkspace } from "../../lib/workspace.js";
+import { runGit } from "../../lib/framework-remote.js";
+import { WEEKLY_FILES } from "./weekly-health.js";
+
+/** @typedef {import("../../lib/framework-remote.js").GitRunner} GitRunner */
 
 /** Template placeholders that stand for the project's name (a pack may call it a workspace). */
 const PROJECT_NAME_PLACEHOLDERS = ["{{PROJECT_NAME}}", "{{WORKSPACE_NAME}}"];
@@ -208,19 +212,32 @@ export function seedProjectLibrary(target) {
  * Seed the weekly health report (#203) when the domain ships `templates/weekly-health.yml`: the
  * workflow goes to `.github/workflows/weekly-health.yml` and a copy of the one script source,
  * `ui/server/cli/weekly-health.js`, to `.github/scripts/weekly-health.mjs`. Create-only, file by
- * file: an existing file is kept as it is.
+ * file: an existing file is kept as it is. Only a project with no commit yet gets the files (they
+ * go in with its first commit); an existing repo gets no loose files that nothing commits (#258),
+ * only a line when the check is not in its checked-out commit.
  * @param {string} target @param {string} domainName @param {string} frameworkDir
+ * @param {GitRunner} [run]
  * @returns {void}
  */
-export function seedWeeklyHealth(target, domainName, frameworkDir) {
+export function seedWeeklyHealth(target, domainName, frameworkDir, run = runGit) {
   const workflow = path.join(frameworkDir, "domains", domainName, "templates", "weekly-health.yml");
   if (!existsSync(workflow)) return;
+  if (run(target, ["rev-parse", "--verify", "--quiet", "HEAD"]).status === 0) {
+    const tree = run(target, ["ls-tree", "--name-only", "HEAD", "--", ...WEEKLY_FILES]);
+    const found = tree.stdout.split("\n").map((l) => l.trim());
+    if (!WEEKLY_FILES.every((f) => found.includes(f)))
+      console.log(
+        `new: ${target} has no weekly health check in git (${WEEKLY_FILES.join(", ")}): ` +
+          "no loose copies written; add both through the project's own change.",
+      );
+    return;
+  }
   /** @type {[string, string][]} */
   const pairs = [
-    [workflow, path.join(target, ".github", "workflows", "weekly-health.yml")],
+    [workflow, path.join(target, ...WEEKLY_FILES[0].split("/"))],
     [
       path.join(frameworkDir, "ui", "server", "cli", "weekly-health.js"),
-      path.join(target, ".github", "scripts", "weekly-health.mjs"),
+      path.join(target, ...WEEKLY_FILES[1].split("/")),
     ],
   ];
   for (const [from, to] of pairs) {

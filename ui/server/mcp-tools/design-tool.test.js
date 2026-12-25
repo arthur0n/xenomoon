@@ -106,6 +106,18 @@ test("the help of the eight lines names the size of a line from the code: 3 line
   );
 });
 
+test("the findings help names the reviewer, not Codex: the Claude reviewer can run the attack (#272)", async () => {
+  const { z } = await import("zod");
+  const tool = makeDesignTool(
+    /** @type {any} */ (null),
+    /** @type {any} */ (null),
+    makeCallerQueue(),
+  );
+  const help = `${tool.description} ${JSON.stringify(z.toJSONSchema(z.object(tool.inputSchema)))}`;
+  assert.match(help, /What the reviewer suggests, one plain sentence/);
+  assert.doesNotMatch(help, /Codex suggests|the Codex design attack/);
+});
+
 const ALL_SAID = FINDINGS.map((f) => say(f.id));
 const flowRecord = () => store.readTasks().find((x) => x.kind === "flow")?.flow;
 

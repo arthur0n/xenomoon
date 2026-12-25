@@ -225,7 +225,9 @@ async function stopped(name, issue, kind = "adversarial-review") {
   }
 }
 
-for (const [i, name] of /** @type {const} */ (["off", "tree", "crash", "nojson"]).entries()) {
+// "off" is not here since #272: with Codex off a design attack runs the Claude reviewer
+// (reviewer.test.js); a review without issue still stops as before (the tests below).
+for (const [i, name] of /** @type {const} */ (["tree", "crash", "nojson"]).entries()) {
   test(`early stop (${name}) with an issue: the receipt ends with the NOT saved line and the reason`, async () => {
     const issue = 610 + i;
     await approvedAt(issue);

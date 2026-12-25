@@ -15,7 +15,7 @@ process.env.GAME_DIR = TMP;
 process.env.CODEX_ENABLED = "true";
 process.env.CODEX_COMPANION = STUB;
 const { runPrReview } = await import("./codex-tool.js");
-const { formatReviewReceipt } = await import("../../lib/merge-decision.js");
+const { formatReviewReceipt, parseReviewReceipt } = await import("../../lib/merge-decision.js");
 
 const HEAD = "c".repeat(40);
 const BASE = "d".repeat(40);
@@ -155,17 +155,41 @@ test("runPrReview: no issue is refused before gh or the companion", async () => 
   assert.equal(existsSync(RAN), false, "nothing spawned");
 });
 
-test("runPrReview: Codex off runs nothing, reads no PR and returns the setup answer", async () => {
-  installStub({ status: "completed", rawOutput: P1_PROSE });
+/** A fake Claude reviewer answering `text` as `model`, recording its calls (#272).
+ * @param {string} text @param {string} model @param {{ prompt: string, cwd: string }[]} calls */
+const fakeClaude = (text, model, calls) => async (/** @type {{ prompt: string, cwd: string }} */ input) => (calls.push(input), { ok: /** @type {const} */ (true), text, model }); // prettier-ignore
+
+test("runPrReview: Codex off, Claude reviews the pinned PR; the receipt names it and the merge reads it (#272)", async () => {
+  installStub({ status: "completed", rawOutput: P2_PROSE });
   process.env.CODEX_ENABLED = "false";
   const f = fakes();
-  const out = await runPrReview({ issue: 159, cwd: WORKTREE }, () => undefined, f.deps);
+  /** @type {{ prompt: string, cwd: string }[]} */
+  const calls = [];
+  const out = await runPrReview({ issue: 159, cwd: WORKTREE }, () => undefined, { ...f.deps, claude: fakeClaude(P1_PROSE, "claude-fable-5-2", calls) }); // prettier-ignore
 
-  assert.match(out.text, /Codex is off/);
-  assert.equal(out.posted, false);
-  assert.deepEqual(f.gh, []);
-  assert.equal(existsSync(RAN), false, "nothing spawned");
+  assert.equal(existsSync(RAN), false, "Codex never spawned");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]?.cwd, WORKTREE);
+  assert.ok(calls[0]?.prompt.includes(`git diff ${BASE}...${HEAD}`), "the pr-review prompt");
+  const counts = { p0: 0, p1: 1, p2: 0, p3: 0 };
+  const body = formatReviewReceipt({ sha: HEAD, verdict: "fix", counts, reviewer: "Claude claude-fable-5-2" }); // prettier-ignore
+  assert.equal(f.gh[1]?.input, body);
+  assert.deepEqual([out.posted, out.verdict], [true, "fix"]);
+  assert.match(out.receipt, /^reviewer: Claude claude-fable-5-2 \(Codex is off\)$/m);
+  assert.equal(parseReviewReceipt(body)?.reviewer, "Claude claude-fable-5-2");
   assert.deepEqual(f.flow, []);
+});
+
+test("runPrReview: Codex on, the companion reviews; Claude is never called and the receipt has no reviewer line (#272)", async () => {
+  installStub({ status: "completed", rawOutput: P2_PROSE });
+  const f = fakes();
+  /** @type {{ prompt: string, cwd: string }[]} */
+  const calls = [];
+  const out = await runPrReview({ issue: 159, cwd: WORKTREE }, () => undefined, { ...f.deps, claude: fakeClaude(P1_PROSE, "x", calls) }); // prettier-ignore
+  assert.equal(calls.length, 0);
+  assert.equal(existsSync(RAN), true, "Codex ran");
+  assert.equal(out.verdict, "pass");
+  assert.doesNotMatch(f.gh[1]?.input ?? "", /reviewer/);
 });
 
 test("runPrReview: findings is the complete review text, uncut; empty when the run was not judged (#164)", async () => {

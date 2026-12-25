@@ -81,7 +81,8 @@ function fakes() {
   };
 }
 
-/** Call the tool. @param {Record<string, unknown>} input @param {ReturnType<typeof fakes>} f */
+/** Call the tool. @param {Record<string, unknown>} input
+ * @param {{ deps: Parameters<typeof makeCodexTool>[1] }} f */
 async function call(input, f) {
   const t = makeCodexTool(() => undefined, f.deps);
   const res = await t.handler(/** @type {any} */ ({ kind: "pr-review", ...input }), {});
@@ -175,15 +176,16 @@ test("pr-review: a DEGRADED run posts no receipt and moves nothing; the merge st
   assert.equal(merge.allow ? "allow" : merge.code, "no-review");
 });
 
-test("pr-review: Codex unavailable runs nothing, reads no PR, posts nothing, moves nothing", async () => {
+test("pr-review: Codex off, the Claude reviewer runs (#272); its receipt names it; Codex never spawns", async () => {
   installStub({ status: "completed", rawOutput: P1_PROSE });
   process.env.CODEX_ENABLED = "false";
   const f = fakes();
-  const text = await call({ issue: 105 }, f);
+  const claude = async () => ({ ok: /** @type {const} */ (true), text: P2_PROSE, model: "claude-opus-5-5" }); // prettier-ignore
+  const text = await call({ issue: 105 }, { ...f, deps: { ...f.deps, claude } });
 
-  assert.match(text, /Codex is off/);
-  assert.equal(existsSync(ARGV_FILE), false, "nothing spawned");
-  assert.deepEqual(f.gh, []);
+  assert.equal(existsSync(ARGV_FILE), false, "Codex never spawned");
+  assert.equal(parseReviewReceipt(f.gh[1]?.input)?.reviewer, "Claude claude-opus-5-5");
+  assert.match(text, /#105 stays at Publish/);
   assert.deepEqual(f.flow, []);
 });
 

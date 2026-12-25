@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 process.env.GAME_DIR = mkdtempSync(path.join(tmpdir(), "xeno-pr-comments-tool-"));
+process.env.CODEX_ENABLED = "true";
 const { prComments, PAUSE_CHECK_MS } = await import("./pr-comments-tool.js");
 const { runVerdicts } = await import("./pr-comments.verdicts.js");
 const { prCommentsText } = await import("../../lib/pr-comments-text.js");
@@ -128,6 +129,18 @@ void test("a reviewer's missing block makes that row incomplete by name", async 
   assert.equal(rows[0]?.incomplete, undefined);
   assert.equal(rows[1]?.incomplete, "Codex: no valid block T2");
   assert.equal(text, prCommentsText(savedRec(log)));
+});
+
+void test("a verdict's reviewer (Codex off) is saved on its row; a Codex row has none (#272)", async () => {
+  const verdicts = [
+    { fresh: "valid: a", codex: "", inCode: "present", fix: "x", incomplete: "Claude reviewer: m: aborted", reviewer: "Claude reviewer" }, // prettier-ignore
+    { fresh: "valid: a", codex: "valid: b", inCode: "present", fix: "y" },
+  ];
+  const { d, log } = fakes({ verdicts });
+  await prComments({ issue: 165 }, d);
+  const rows = savedRec(log).rows;
+  assert.equal(rows[0]?.reviewer, "Claude reviewer");
+  assert.equal(rows[1] && "reviewer" in rows[1], false);
 });
 
 /** @param {string} text */

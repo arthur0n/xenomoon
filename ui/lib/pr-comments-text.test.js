@@ -45,6 +45,14 @@ test("text: a complete and an incomplete row render as bold line + flat list, no
   }
 });
 
+test("text: the second label comes from the row's reviewer, never from the verdict text (#272)", () => {
+  const claude = prCommentsText({ at: "x", prs: [], rows: [row({ reviewer: "Claude reviewer", codex: "", incomplete: "Claude reviewer: m1: aborted" })] }); // prettier-ignore
+  assert.ok(claude.split("\n").includes("- Claude reviewer: "), "a failed Claude run is still labelled Claude"); // prettier-ignore
+  assert.doesNotMatch(claude, /- Codex:/);
+  const codex = prCommentsText({ at: "x", prs: [], rows: [row({ codex: "valid: same literal twice (Claude m1)" })] }); // prettier-ignore
+  assert.ok(codex.split("\n").includes("- Codex: valid: same literal twice (Claude m1)"), "an older row or a Codex verdict ending like a Claude name"); // prettier-ignore
+});
+
 test("text: no saved table or no rows says there is nothing", () => {
   assert.match(prCommentsText(null), /^No unresolved review comments/);
   assert.match(prCommentsText({ at: "x", prs: [], rows: [] }), /^No unresolved review comments/);

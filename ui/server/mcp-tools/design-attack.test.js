@@ -429,6 +429,20 @@ test("pinned: a new approval while Codex ran (same task) saves nothing", async (
   assert.equal(flowOf()?.attack, undefined);
 });
 
+test("pinned: a Design changed while the Claude reviewer ran names that reviewer, not Codex (#272)", async () => {
+  await flow(84, "design");
+  approveDesign(84);
+  const pin = /** @type {import("./design-attack.js").AttackPin} */ ({
+    key: "84",
+    taskId: "no-such-task",
+    approvedAt: "",
+    slices: 0,
+    design: "",
+  });
+  const note = saveDesignAttack(84, TWO, "/x/parked.md", "2026-11-28T11:00:00Z", pin, "Claude m1");
+  assert.match(note, /the Design of #84 changed while Claude m1 ran/);
+});
+
 test("in flight: a second attack on the same issue is refused while one runs; the runner runs once", async () => {
   installStub(TWO, 0, 400);
   await flow(84, "design");

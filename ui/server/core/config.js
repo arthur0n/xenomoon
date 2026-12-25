@@ -607,6 +607,12 @@ export function getCodexBlock() {
     .replaceAll("{{CODEX_COST_DOCTRINE}}", CODEX_COST_DOCTRINE[costBasis]);
 }
 
+/** The orchestrator's block for a project with Codex switched off: the review tool runs the Claude
+ * reviewer then (#272). @returns {string} */
+export function getClaudeReviewerBlock() {
+  return readFileSync(path.join(UI_DIR, "claude-reviewer-block.md"), "utf8");
+}
+
 /** One compact economics table for the orchestrator: which workers are marginal-free
  * (subscription/plan — spend them for quality by default) vs metered (deliberate).
  * Appended to every session prompt; ~10 lines, try-and-see calibration. @returns {string} */
@@ -622,6 +628,10 @@ export function getEconomicsBlock() {
       codex.costBasis === "subscription"
         ? "| Codex review | ChatGPT subscription — marginal-free | call `mcp__ui__codex` at EVERY quality gate; the permission prompt IS the consent, one round per slice |"
         : "| Codex review | metered (OpenAI billing) | deliberate `mcp__ui__codex` calls at decision points; the permission prompt IS the consent |",
+    );
+  else
+    rows.push(
+      "| Claude reviewer (Codex is off) | user's Claude plan — marginal-free | `mcp__ui__codex` runs it for the design attack, `audit` and `pr-review`: call it at EVERY quality gate, never skip one |",
     );
   if (getHermesConfig().enabled)
     rows.push("| Hermes research | metered API | deliberate dispatch; batch questions |");

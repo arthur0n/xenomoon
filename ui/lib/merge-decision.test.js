@@ -127,6 +127,19 @@ test("receipt round trip: format → parse returns the same receipt; marker is t
   assert.deepEqual(parseReviewReceipt(body.replace(/\n/g, "\r\n")), r);
 });
 
+test("reviewer line (#272): only when given; kept by the parser; a receipt without it stays valid; the merge reads both", () => {
+  const r = /** @type {const} */ ({ sha: HEAD, verdict: "pass", counts: zero, reviewer: "Claude claude-fable-5-2" }); // prettier-ignore
+  const body = formatReviewReceipt(r);
+  assert.match(body, /^- reviewer: Claude claude-fable-5-2$/m);
+  assert.deepEqual(parseReviewReceipt(body), r);
+  assert.doesNotMatch(receipt(HEAD), /reviewer/);
+  assert.equal("reviewer" in (parseReviewReceipt(receipt(HEAD)) ?? {}), false, "no line: Codex");
+  assert.equal(decideMerge({ howFar: "merged", headSha: HEAD, comments: [body] }).allow, true);
+  assert.equal(parseReviewReceipt(`${body}\n- reviewer: Codex`), null, "two reviewer lines fail closed"); // prettier-ignore
+  for (const reviewer of ["", " x", "a\nb"])
+    assert.throws(() => formatReviewReceipt({ sha: HEAD, verdict: "pass", counts: zero, reviewer }), JSON.stringify(reviewer)); // prettier-ignore
+});
+
 test("receipt parse/format refuse what is not a receipt (fail closed)", () => {
   const good = receipt(HEAD);
   for (const bad of [

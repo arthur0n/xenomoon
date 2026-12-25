@@ -10,13 +10,15 @@ import { CODEX_COMPANION } from "../core/config.js";
 const CODEX_COLOR = "#b9c2cc";
 const HEARTBEAT_MS = 20_000;
 
-/** Push a Codex activity line to the feed. `extAgent` is the generic external-worker row, so this
- * needs no client-side registry. @param {Send} send
- * @param {"start" | "progress" | "done"} phase @param {string} text @param {string} [runId] */
-export function relay(send, phase, text, runId) {
+/** Push a reviewer's activity line to the feed. `extAgent` is the generic external-worker row, so
+ * this needs no client-side registry. `who` "claude" (#272, reviewerFor): the row is the Claude
+ * reviewer's ("Claude: Reviewer"), not Codex's. @param {Send} send
+ * @param {"start" | "progress" | "done"} phase @param {string} text @param {string} [runId]
+ * @param {"codex" | "claude"} [who] */
+export function relay(send, phase, text, runId, who = "codex") {
   send({
     type: "extAgent",
-    agentId: "codex",
+    agentId: who === "claude" ? "claude-reviewer" : "codex",
     // The activity row prints the agent's display name ("Codex: Reviewer", client DISPLAY map)
     // and then THIS as the verb pill — the role, mirroring Hermes' persona pills ("Researcher"),
     // not the vendor name again ("Codex CODEX" was the live rendering of that mistake).

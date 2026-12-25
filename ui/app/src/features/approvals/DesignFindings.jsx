@@ -35,6 +35,17 @@ function ViewLine({ f }) {
   );
 }
 
+/** "Reviewed by Claude <model>" when the Claude reviewer did the attack (Codex off, #272), so an
+ * Opus review is visible; nothing when Codex did. @param {{ reviewer?: string }} props */
+function ReviewerLine({ reviewer }) {
+  if (!reviewer) return null;
+  return <div className="form-desc design-reviewer">{`Reviewed by ${reviewer}`}</div>;
+}
+
+/** Who did the attack, as the labels name it: "Claude" when the screen carries a reviewer (#272),
+ * else "Codex", as before. @param {{ reviewer?: string }} input @returns {string} */
+const attacker = (input) => (input.reviewer ? "Claude" : "Codex");
+
 /** The dropped findings behind a toggle. @param {{ head: string, dropped: Dropped }} props */
 function DroppedFold({ head, dropped }) {
   return (
@@ -49,10 +60,10 @@ function DroppedFold({ head, dropped }) {
   );
 }
 
-/** One kept finding. @param {{ f: Finding, value: string | undefined,
- * invalid: boolean, disabled: boolean, blockRef: (node: HTMLDivElement | null) => void,
- * onPick: (v: string) => void }} props */
-function FindingBlock({ f, value, invalid, disabled, blockRef, onPick }) {
+/** One kept finding; `who` names the reviewer. @param {{ f: Finding, who: string,
+ * value: string | undefined, invalid: boolean, disabled: boolean,
+ * blockRef: (node: HTMLDivElement | null) => void, onPick: (v: string) => void }} props */
+function FindingBlock({ f, who, value, invalid, disabled, blockRef, onPick }) {
   return (
     <div className={invalid ? "design-block invalid" : "design-block"} ref={blockRef}>
       <span className="design-badge" data-serious={f.serious}>
@@ -60,10 +71,10 @@ function FindingBlock({ f, value, invalid, disabled, blockRef, onPick }) {
       </span>
       <Labelled label="What is wrong" text={f.wrong} />
       <Labelled label="What would happen" text={f.happens} />
-      <Labelled label="What Codex suggests" text={f.suggests} />
+      <Labelled label={`What ${who} suggests`} text={f.suggests} />
       <ViewLine f={f} />
       <details className="design-original">
-        <summary>Codex&apos;s own text</summary>
+        <summary>{`${who}'s own text`}</summary>
         <div className="design-text">{f.original}</div>
       </details>
       <Choice options={FINDING_OPTIONS} value={value} disabled={disabled} onPick={onPick} />
@@ -104,6 +115,7 @@ function FindingsForm({ approval, send, input }) {
 
   return (
     <div className="approval-body design">
+      <ReviewerLine reviewer={input.reviewer} />
       <div className="form-options design-groups">
         {SERIOUS.filter((s) => findings.some((f) => f.serious === s)).flatMap((s) =>
           GROUP_WORDS.map(([v, word]) => (
@@ -128,6 +140,7 @@ function FindingsForm({ approval, send, input }) {
         <FindingBlock
           key={f.id}
           f={f}
+          who={attacker(input)}
           value={answers[f.id]}
           invalid={invalid.includes(`a:${f.id}`)}
           disabled={locked}
@@ -170,10 +183,11 @@ export default function DesignFindings({ approval, send, input }) {
   if (screen.kind === "form") return <FindingsForm approval={approval} send={send} input={input} />;
   return (
     <div className="approval-body design">
+      <ReviewerLine reviewer={input.reviewer} />
       {screen.kind === "noneKept" ? (
         <DroppedFold head={screen.head} dropped={input.dropped ?? []} />
       ) : (
-        <div className="form-desc">Codex found nothing to change.</div>
+        <div className="form-desc">{`${attacker(input)} found nothing to change.`}</div>
       )}
       <DesignActions
         approval={approval}

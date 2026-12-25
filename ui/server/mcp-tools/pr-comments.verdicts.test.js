@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 process.env.GAME_DIR = mkdtempSync(path.join(tmpdir(), "xeno-verdicts-"));
+process.env.CODEX_ENABLED = "true";
 const { runVerdicts, parseBlocks } = await import("./pr-comments.verdicts.js");
 
 /** @param {number} n @param {string} body */

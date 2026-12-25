@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 process.env.GAME_DIR = mkdtempSync(path.join(tmpdir(), "xeno-verdicts-fail-"));
+process.env.CODEX_ENABLED = "true";
 const V = await import("./pr-comments.verdicts.js");
 const { runFreshAgent } = await import("../integrations/fresh-agent/run.js");
 

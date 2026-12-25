@@ -72,7 +72,14 @@ test("a match: the accepted receipt is posted first, then the card answered; the
   assert.match(r.pushed[0] ?? "", /The owner accepted the review's findings on commit cccccccccccc; call the publish tool for #164\.$/); // prettier-ignore
 });
 
-test("the newest receipt's counts differ: nothing posted; the card closed with why and back at Publish; publish again", () => {
+test("the accepted receipt keeps the reviewer of the fix receipt it answers (#272)", () => {
+  const byClaude = formatReviewReceipt({ sha: HEAD, verdict: "fix", counts: COUNTS, reviewer: "Claude claude-opus-5-5" }); // prettier-ignore
+  const r = rig({ comments: [byClaude] });
+  assert.equal(r.run().accepted, true);
+  assert.deepEqual(parseReviewReceipt(r.posted[0]), { sha: HEAD, verdict: "accepted", counts: COUNTS, reviewer: "Claude claude-opus-5-5" }); // prettier-ignore
+});
+
+test("the newest receipt's counts differ:nothing posted; the card closed with why and back at Publish; publish again", () => {
   const r = rig({ comments: [fix(), fix({ ...COUNTS, p1: 1 })] });
   assert.equal(r.run().accepted, false);
   assert.deepEqual(r.order, ["view @/w/164", "write: the review changed since this card was made"]); // prettier-ignore

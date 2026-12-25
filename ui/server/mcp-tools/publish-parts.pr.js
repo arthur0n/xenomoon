@@ -191,12 +191,14 @@ export const reviewRecordOf = (out) => ({
 
 /** Every P0/P1 of the kept review of the head was rejected (rejectionsClear, #162): the "rejected"
  * receipt naming them is posted for that head, and the verdict goes into the ctx (`reviewed`), so
- * the chain goes on to CI and the merge. A failed post blocks; nothing is merged.
+ * the chain goes on to CI and the merge. A failed post blocks; nothing is merged. It keeps the
+ * reviewer of the "fix" receipt it answers (#272: a Claude review stays named; none means Codex).
  * @param {Io} x @param {PublishCtx} ctx @param {import("../../lib/types.js").ReviewRecord} kept
  * @returns {Promise<import("../features/tasks/publish-chain.js").PartResult>} */
 async function postRejected(x, ctx, kept) {
   const ids = findingsStanding(kept).rejected.map((f) => f.id);
-  const body = formatReviewReceipt({ sha: kept.head, verdict: "rejected", counts: kept.counts }, { rejected: ids }); // prettier-ignore
+  const reviewer = ctx.receipt?.reviewer;
+  const body = formatReviewReceipt({ sha: kept.head, verdict: "rejected", counts: kept.counts, reviewer }, { rejected: ids }); // prettier-ignore
   const r = await x.run("gh", ["pr", "comment", String(ctx.pr), "--body", body], { cwd: ctx.worktree }); // prettier-ignore
   if (r.code !== 0) return { blocked: "review-not-posted", text: `The "rejected" receipt of ${kept.head.slice(0, 12)} could not be posted: ${refusalText(r)}` }; // prettier-ignore
   return { ok: true, facts: { reviewed: { head: kept.head, verdict: "rejected" } } };

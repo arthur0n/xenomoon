@@ -183,6 +183,7 @@
  * @property {string} codex - the Codex verdict and its one-sentence why
  * @property {string} fix - the proposed fix in one sentence, or "none"
  * @property {string} [incomplete] - why a verdict is missing (failed, late or too large run); the row does not count
+ * @property {string} [reviewer] - who gave the `codex` verdict when it was not Codex (#272: "Claude reviewer", also when its run failed); absent means Codex, as on every row saved before
  */
 /**
  * @typedef {object} ReviewRecord
@@ -298,6 +299,7 @@
  * @typedef {object} DesignAttack
  * @property {string} at - ISO timestamp of the attack
  * @property {string} [file] - path of Codex's full text
+ * @property {string} [reviewer] - the Claude reviewer that attacked with Codex switched off, e.g. "Claude claude-fable-5-2" (#272); absent: Codex did
  * @property {DesignFinding[]} findings - may be empty
  * @property {Record<string, { answer: "change" | "leave", at: string, view?: "agree" | "disagree", why?: string }>} answers - the owner's answer per KEPT finding id (a dropped finding has none); `view` and `why` are the agent's view of the finding, saved with the answer (absent on a record from before views)
  * @property {Record<string, { by: "product-owner" | "senior-analyst", why: string, at: string }>} [drops] - the findings dropped before the owner's answers, per finding id: the product-owner drops only business findings, the senior-analyst only tech ones; absent = nothing dropped
@@ -425,7 +427,7 @@
  * "0 kept, N dropped" screen.
  * @typedef {(
  *   | { screen: "design", issue: number | string, title: string, lines: Array<{ id: string, label: string, text: string }>, slices: Array<{ n: number, title: string, text: string, together?: number[] }>, loss: boolean, keep?: DesignKeep[] }
- *   | { screen: "findings", issue: number | string, title: string, findings: Array<{ id: string, serious: "must fix" | "should fix" | "small", wrong: string, happens: string, suggests: string, original: string, view: FindingView["view"], why: string }>, dropped?: Array<{ id: string, by: "product-owner" | "senior-analyst", why: string }> }
+ *   | { screen: "findings", issue: number | string, title: string, findings: Array<{ id: string, serious: "must fix" | "should fix" | "small", wrong: string, happens: string, suggests: string, original: string, view: FindingView["view"], why: string }>, dropped?: Array<{ id: string, by: "product-owner" | "senior-analyst", why: string }>, reviewer?: string }
  * )} DesignScreen */
 /** The owner's answer on a DesignScreen, sent as `payload.values` of a reply. Screen "design": one
  * answer per slice (key "1" when there is one slice); screen "findings": one per kept finding id,

@@ -33,6 +33,7 @@ const DISPLAY = {
   "handoff-summarizer": "Handoff",
   hermes: "Hermes: Researcher",
   codex: "Codex: Reviewer",
+  "claude-reviewer": "Claude: Reviewer",
   "codex-rescue": "Codex: Rescue",
   kimi: "Kimi: Coder",
   publish: "Publish",

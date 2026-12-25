@@ -3,29 +3,47 @@
 // strict block per comment, keyed T<n>, in batches of <= 64 KB per prompt. A comment whose block
 // is missing, or whose batch's run failed, is incomplete, by reviewer name. A pause (an aborted
 // signal or `paused()`) seen before a batch stops the remaining batches.
+// With Codex switched off (#272, reviewerFor("pr-review")), the Claude reviewer gives Codex's
+// verdict (runClaudeReview: Fable, Opus once on a usage limit) and the fresh agent runs on Opus, so
+// the two verdicts come from Fable and Opus, both from Opus when Fable has no credits (fold F1);
+// each of those verdicts names its model.
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parseJSON } from "../../lib/json.js";
+import { sdkModel } from "../../lib/sdk-model.js";
+import { reviewerName, runClaudeReview } from "../integrations/claude-reviewer/run.js";
 import { runFreshAgent } from "../integrations/fresh-agent/run.js";
-import { isDegraded, unavailable } from "./codex-tool.js";
+import { isDegraded } from "./codex-tool.js";
+import { unavailable } from "./codex-tool.ready.js";
 import { runCompanion, taskArgs } from "./codex-tool.run.js";
+import { reviewerFor } from "./reviewer.js";
 
 /** @typedef {{ pr: number, commentId: string, threadId: string, author: string, path: string, line: number | null, outdated: boolean, body: string, bodySha: string }} PrComment */
 /** @typedef {{ verdict: string, inCode: string, fix: string }} Block */
-/** @typedef {{ ok: true, text: string } | { ok: false, reason: string }} ReviewerRun */
-/** @typedef {{ fresh: string, codex: string, inCode: string, fix: string, incomplete?: string }} Verdict */
+/** `by`: the Claude model that answered, named on each of its verdicts (Codex off only).
+ * @typedef {{ ok: true, text: string, by?: string } | { ok: false, reason: string }} ReviewerRun */
+/** `reviewer`: who gave the `codex` verdict when it was not Codex (CLAUDE_REVIEWER, also when its
+ * run failed); absent means Codex.
+ * @typedef {{ fresh: string, codex: string, inCode: string, fix: string, incomplete?: string, reviewer?: string }} Verdict */
+/** @typedef {{ prompt: string, cwd: string, signal?: AbortSignal, deadlineMs: number, maxTurns: number, model?: string }} FreshInput */
 /**
  * @typedef {{ codex?: (prompt: string, dir: string, signal?: AbortSignal) => Promise<ReviewerRun>,
- *   fresh?: (input: { prompt: string, cwd: string, signal?: AbortSignal, deadlineMs: number, maxTurns: number }) => Promise<ReviewerRun>,
+ *   fresh?: (input: FreshInput) => Promise<ReviewerRun & { model?: string }>,
+ *   claude?: typeof runClaudeReview,
  *   readFile?: (file: string) => string | null, send?: (obj: import("../../lib/types.js").OutMsg) => void,
  *   paused?: () => boolean }} VerdictDeps
  */
+/** @typedef {{ codex: NonNullable<VerdictDeps["codex"]>, fresh: (input: FreshInput) => Promise<ReviewerRun>, second: string }} Reviewers */
 
 const CODEX_CAP_MS = 20 * 60_000;
 const CODEX_EFFORT = "medium";
 /** The fresh agent's limits: a deadline (through its abortController) and a turn cap. */
 export const FRESH_DEADLINE_MS = 20 * 60_000;
 export const FRESH_MAX_TURNS = 60;
+/** The fresh agent's model when Codex is off (fold F1): Opus, the Claude reviewer starting on Fable. */
+export const FRESH_MODEL_CODEX_OFF = "opus";
+/** The name of the second verdict's reviewer when Codex is off. */
+export const CLAUDE_REVIEWER = "Claude reviewer";
 /** The most bytes one reviewer prompt may have (UTF-8): the Codex prompt rides one argv string,
  * the same 64 KB bound the codex tool puts on a design (codex-tool.refusals.js). */
 export const PROMPT_MAX_BYTES = 64 * 1024;
@@ -180,6 +198,39 @@ function codexReviewer(send) {
   };
 }
 
+/** The Claude reviewer in Codex's place (Codex off): the same prompt, one runClaudeReview with
+ * Codex's cap; its verdicts name the model, a failure's reason names it (run.js).
+ * @param {typeof runClaudeReview} claude @returns {NonNullable<VerdictDeps["codex"]>} */
+function claudeReviewer(claude) {
+  return async (prompt, dir, signal) => {
+    const r = await claude({ prompt, cwd: dir, signal, capMs: CODEX_CAP_MS });
+    return r.ok
+      ? { ok: true, text: r.text, by: reviewerName(r.model) }
+      : { ok: false, reason: r.reason };
+  };
+}
+
+/** The fresh agent on Opus (Codex off): its verdicts and its failure name the model.
+ * @param {NonNullable<VerdictDeps["fresh"]>} fresh @returns {Reviewers["fresh"]} */
+function freshOnOpus(fresh) {
+  const pinned = sdkModel(FRESH_MODEL_CODEX_OFF);
+  return async (input) => {
+    const r = await fresh({ ...input, model: FRESH_MODEL_CODEX_OFF });
+    const model = r.model ?? "";
+    return r.ok ? { ok: true, text: r.text, by: reviewerName(model === "" ? pinned : model) } : { ok: false, reason: `${pinned}: ${r.reason}` }; // prettier-ignore
+  };
+}
+
+/** Both reviewers now: Codex and the fresh agent as before, or (Codex off) the Claude reviewer and
+ * the fresh agent on Opus. @param {VerdictDeps} deps @returns {Reviewers} */
+function reviewersOf(deps) {
+  const fresh = deps.fresh ?? runFreshAgent;
+  if (reviewerFor("pr-review") === "claude") {
+    return { codex: claudeReviewer(deps.claude ?? runClaudeReview), fresh: freshOnOpus(fresh), second: CLAUDE_REVIEWER }; // prettier-ignore
+  }
+  return { codex: deps.codex ?? codexReviewer(deps.send ?? (() => {})), fresh, second: "Codex" };
+}
+
 /** @param {string} file */
 function readOrNull(file) {
   try {
@@ -189,23 +240,28 @@ function readOrNull(file) {
   }
 }
 
-/** The fresh agent's "in code", with Codex's appended when it differs.
- * @param {Block | undefined} fresh @param {Block | undefined} codex */
-function inCodeOf(fresh, codex) {
-  if (!fresh) return codex ? `Codex: ${codex.inCode}` : "";
-  return codex && codex.inCode !== fresh.inCode ? `${fresh.inCode} / Codex: ${codex.inCode}` : fresh.inCode; // prettier-ignore
+/** The fresh agent's "in code", with the second reviewer's (`name`) appended when it differs.
+ * @param {Block | undefined} fresh @param {Block | undefined} codex @param {string} name */
+function inCodeOf(fresh, codex, name) {
+  if (!fresh) return codex ? `${name}: ${codex.inCode}` : "";
+  return codex && codex.inCode !== fresh.inCode ? `${fresh.inCode} / ${name}: ${codex.inCode}` : fresh.inCode; // prettier-ignore
 }
 
+/** A verdict text naming the model that gave it, when one is named. @param {Block | undefined} b
+ * @param {ReviewerRun} run */
+const said = (b, run) => (b && run.ok && run.by ? `${b.verdict} (${run.by})` : (b?.verdict ?? ""));
+
 /** One comment's verdict from both reviewers' blocks (either may be missing, with its reason).
- * @param {Block | undefined} fresh @param {Block | undefined} codex
- * @param {string[]} missing @returns {Verdict} */
-function merge(fresh, codex, missing) {
-  const inCode = inCodeOf(fresh, codex);
+ * @param {{ fresh?: Block, codex?: Block }} b @param {{ f: ReviewerRun, c: ReviewerRun }} runs
+ * @param {string} name the second reviewer @param {string[]} missing @returns {Verdict} */
+function merge({ fresh, codex }, { f, c }, name, missing) {
+  const inCode = inCodeOf(fresh, codex, name);
   const codexValid = codex?.verdict.startsWith("valid:") === true;
   const fix = (codexValid ? codex?.fix : (fresh?.fix ?? codex?.fix)) ?? "";
   /** @type {Verdict} */
-  const v = { fresh: fresh?.verdict ?? "", codex: codex?.verdict ?? "", inCode, fix };
+  const v = { fresh: said(fresh, f), codex: said(codex, c), inCode, fix };
   if (missing.length) v.incomplete = missing.join("; ");
+  if (name !== "Codex") v.reviewer = name;
   return v;
 }
 
@@ -214,7 +270,7 @@ const missingWhy = (name, run, n) => (run.ok ? `${name}: no valid block T${n}` :
 
 /** One batch's verdicts, both reviewers in parallel; a failed run gives no block at all.
  * @param {Batch} batch @param {{ dir: string, extra: string, signal?: AbortSignal }} at
- * @param {Required<Pick<VerdictDeps, "codex" | "fresh">>} r @returns {Promise<Verdict[]>} */
+ * @param {Reviewers} r @returns {Promise<Verdict[]>} */
 async function batchVerdicts(batch, at, r) {
   const base = verdictPrompt(batch.comments, batch.first);
   const [f, c] = await Promise.all([
@@ -228,9 +284,9 @@ async function batchVerdicts(batch, at, r) {
     const n = batch.first + i;
     const missing = [
       fb.has(n) ? "" : missingWhy("fresh agent", f, n),
-      cb.has(n) ? "" : missingWhy("Codex", c, n),
+      cb.has(n) ? "" : missingWhy(r.second, c, n),
     ].filter(Boolean);
-    return merge(fb.get(n), cb.get(n), missing);
+    return merge({ fresh: fb.get(n), codex: cb.get(n) }, { f, c }, r.second, missing);
   });
 }
 
@@ -242,7 +298,7 @@ async function batchVerdicts(batch, at, r) {
  */
 export async function runVerdicts({ comments, dir, signal, deps = {} }) {
   const extra = claudeMdBlock(dir, deps.readFile ?? readOrNull);
-  const r = { codex: deps.codex ?? codexReviewer(deps.send ?? (() => {})), fresh: deps.fresh ?? runFreshAgent }; // prettier-ignore
+  const r = reviewersOf(deps);
   /** @type {Verdict[]} */
   const out = [];
   for (const batch of batchesOf(comments, extra)) {

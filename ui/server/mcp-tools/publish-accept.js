@@ -138,13 +138,15 @@ export function acceptReview(accept, io, deps = {}) {
   return postAndRecord(accept, pr, io, d);
 }
 
-/** The receipt posted on the pull request, then the pick recorded on the board and told.
- * @param {AcceptPick} accept @param {{ pr: number, cwd: string }} pr @param {AcceptIo} io
- * @param {Required<AcceptDeps>} d @returns {{ accepted: boolean, text: string }} */
+/** The receipt posted on the pull request, then the pick recorded on the board and told. It keeps
+ * the reviewer of the receipt it answers (#272: a Claude review stays named; none means Codex).
+ * @param {AcceptPick} accept @param {{ pr: number, cwd: string, comments: unknown[] }} pr
+ * @param {AcceptIo} io @param {Required<AcceptDeps>} d @returns {{ accepted: boolean, text: string }} */
 function postAndRecord(accept, pr, io, d) {
   const { label } = wordsOf(accept);
   const what = accept.decline ? "decline" : "acceptance";
-  const body = formatReviewReceipt({ sha: accept.head, verdict: accept.decline ? "declined" : "accepted", counts: accept.counts }); // prettier-ignore
+  const reviewer = newestReceiptOf(pr.comments, accept.head)?.reviewer;
+  const body = formatReviewReceipt({ sha: accept.head, verdict: accept.decline ? "declined" : "accepted", counts: accept.counts, reviewer }); // prettier-ignore
   const r = d.gh(["pr", "comment", String(pr.pr), "--body-file", "-"], { cwd: pr.cwd, input: body }); // prettier-ignore
   if (r.code !== 0)
     return refuse(accept, io, `${label}: the ${what} could not be posted on pull request #${pr.pr} (gh exit ${r.code}${r.stderr.trim() ? `: ${r.stderr.trim().slice(0, 300)}` : ""}). The card stays open.`); // prettier-ignore

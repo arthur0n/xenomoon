@@ -2,7 +2,7 @@
 name: adversarial-review
 agents: [senior-analyst]
 domain: universal
-description: The method of the fallback reviewer in the Review step (a fresh senior-analyst when Codex is not enabled), of the re-read after a fix round, and of posting Codex's receipt as the review comment — answer every attack of the fixed list in plugin/docs/flow/review.md, a finding only with a concrete hole at path:line, and write the REVIEW record (`issuekit record --kind review`, pass | changes) + review:* labels with a PASS-only SHA marker when the brief asks for it. Load when reviewing a change in the flow.
+description: The method of a senior-analyst review the brief asks for, of the re-read after a fix round, and of posting the review tool's receipt (Codex's, or the Claude reviewer's when Codex is off) as the review comment — answer every attack of the fixed list in plugin/docs/flow/review.md, a finding only with a concrete hole at path:line, and write the REVIEW record (`issuekit record --kind review`, pass | changes) + review:* labels with a PASS-only SHA marker when the brief asks for it. Load when reviewing a change in the flow.
 ---
 
 # Adversarial review — try to break it on paper
@@ -19,7 +19,8 @@ and to say honestly whether you found one.
 - **The full review** (Review step) → §1 to §4 on the whole change. Run it whenever the brief
   asks; an earlier verdict at the same HEAD covers other content.
 - **The re-read after a fix round** → the re-read of `fix.md`, then §4.
-- **Posting Codex's answer** (the brief hands you a Codex receipt) → do not review. Go to §4 and
+- **Posting the review tool's answer** (the brief hands you a receipt of `mcp__ui__codex`: Codex's,
+  or the Claude reviewer's when Codex is off; "Codex" below names either) → do not review. Go to §4 and
   write the record from the receipt as given: its findings as short `path:line — hole` lines, its
   verdict mapped to `pass` or `changes`, the fingerprint and the sha. The full Codex result goes
   with `--evidence-file`. Add no finding and drop none.

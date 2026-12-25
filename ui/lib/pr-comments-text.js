@@ -14,7 +14,9 @@ export function commentExcerpt(body) {
   return line.length > EXCERPT_MAX ? `${line.slice(0, EXCERPT_MAX - 1)}…` : line;
 }
 
-/** One row: bold line, then the flat list. @param {CommentRow} r @returns {string} */
+/** One row: bold line, then the flat list; the second verdict is labelled by the row's own
+ * `reviewer` (#272, Codex off), "Codex" when the row has none (every older row).
+ * @param {CommentRow} r @returns {string} */
 function rowText(r) {
   const where = r.line === null || r.line === undefined ? r.path : `${r.path}:${r.line}`;
   const excerpt = commentExcerpt(r.excerpt ?? "").replace(/\*/g, "\\*");
@@ -24,7 +26,7 @@ function rowText(r) {
     `- on PR: ${r.onPr}`,
     `- in code: ${r.inCode}`,
     `- fresh agent: ${r.fresh}`,
-    `- Codex: ${r.codex}`,
+    `- ${r.reviewer ?? "Codex"}: ${r.codex}`,
     `- fix: ${r.fix}`,
     ...(r.incomplete ? [`- incomplete: ${r.incomplete}`] : []),
   ].join("\n");

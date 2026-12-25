@@ -231,8 +231,9 @@ export function prReviewPrompt(pin, ctx) {
  * posts nothing, nor does a re-check answer that cannot be read (#162); a readable re-check is
  * judged on what is open now (earlier open + new). @param {PrPin} pin @param {number} code the companion's exit
  * @param {string} prose @param {PrGh} gh @param {string} [reason] a DEGRADED run's reason from
- * its Codex log (#233), "" when none @returns {PrOutcome} */
-export function prReviewReceipt(pin, code, prose, gh, reason = "") {
+ * its Codex log (#233), "" when none @param {string} [reviewer] the Claude reviewer's name when
+ * Claude reviewed (#272): the receipt's "- reviewer:" line; none for Codex @returns {PrOutcome} */
+export function prReviewReceipt(pin, code, prose, gh, reason = "", reviewer) {
   const at = { head: pin.head, pr: pin.pr, issue: pin.issue };
   /** @param {string} text @returns {PrOutcome} */
   const unjudged = (text) => ({ posted: false, verdict: null, counts: null, ...at, text });
@@ -253,7 +254,7 @@ export function prReviewReceipt(pin, code, prose, gh, reason = "") {
   const { P0: p0, P1: p1, P2: p2, P3: p3 } = total.counts;
   const counts = { p0, p1, p2, p3 };
   const verdict = /** @type {"pass" | "fix"} */ (p0 + p1 > 0 ? "fix" : "pass");
-  const body = formatReviewReceipt({ sha: pin.head, verdict, counts });
+  const body = formatReviewReceipt({ sha: pin.head, verdict, counts, reviewer });
   const r = gh(["pr", "comment", String(pin.pr), "--body-file", "-"], {
     cwd: pin.cwd,
     input: body,
@@ -303,9 +304,10 @@ export function keepPrReview(issue, review) {
 /** After the run: post the receipt and, on P0/P1, keep the review and send the issue back to Fix
  * (the codex tool's path). Not a pr-review (no pin) → "". @param {PrPin | null} pin @param {number} code the
  * companion's exit @param {string} prose @param {PrDeps} deps @param {string} [reason] a DEGRADED
- * run's reason from its Codex log (#233), "" when none @returns {Promise<string>} */
-export async function prReviewNote(pin, code, prose, deps, reason = "") {
+ * run's reason from its Codex log (#233), "" when none @param {string} [reviewer] the Claude
+ * reviewer's name (#272), none for Codex @returns {Promise<string>} */
+export async function prReviewNote(pin, code, prose, deps, reason = "", reviewer) {
   if (!pin) return "";
-  const out = prReviewReceipt(pin, code, prose, deps.gh, reason);
+  const out = prReviewReceipt(pin, code, prose, deps.gh, reason, reviewer);
   return prReviewMove(out, deps.flow, out.kept?.text ?? prose, deps.keep);
 }

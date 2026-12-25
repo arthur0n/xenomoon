@@ -1,5 +1,6 @@
 // mcp__ui__pr_comments (#165): the unresolved review comments of an issue's open pull requests,
-// each judged by a fresh agent and by Codex on one snapshot of the PR head, saved on the flow task
+// each judged by a fresh agent and by Codex (with Codex off, the Claude reviewer, #272) on one
+// snapshot of the PR head, saved on the flow task
 // as one row per comment and given back as the owner's list. Main session only, no card. While
 // paused it runs nothing; a pause during the runs aborts both reviewers and nothing is saved.
 import { tool } from "@anthropic-ai/claude-agent-sdk";
@@ -30,7 +31,8 @@ import { runVerdicts } from "./pr-comments.verdicts.js";
 
 export const PR_COMMENTS_DESCRIPTION =
   "Review comments of a pull request: reads every unresolved review comment (bots and people) of " +
-  "the issue's open pull requests, gets a fresh agent's verdict and a Codex verdict on each, saves " +
+  "the issue's open pull requests, gets a fresh agent's verdict and a Codex verdict on each (with " +
+  "Codex off, a Claude reviewer's verdict instead, each Claude verdict naming its model), saves " +
   "the table on the issue and returns it as a list. Call it before you ask the owner anything " +
   "about those comments, and paste the list before the question. Takes minutes.";
 
@@ -94,6 +96,7 @@ function rowOf(c, v) {
     fix: v.fix,
   };
   if (v.incomplete) row.incomplete = v.incomplete;
+  if (v.reviewer) row.reviewer = v.reviewer;
   return row;
 }
 

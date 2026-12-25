@@ -48,6 +48,7 @@ import {
   getOrchestratorPrompt,
   getHermesBlock,
   getCodexBlock,
+  getClaudeReviewerBlock,
   getEconomicsBlock,
   getIssuekitBlock,
   getBranchModelBlock,
@@ -85,14 +86,17 @@ export const SETTING_SOURCES = Object.freeze(["project", "local"]);
 
 /** Everything appended to Claude Code's own preset: the orchestrator role, then the blocks that
  * describe THIS session's actual team and tools. Hermes/Kimi/Codex appear only when those
- * integrations are on, so the routing instructions never name a worker that is not there.
+ * integrations are on, so the routing instructions never name a worker that is not there. With
+ * Codex switched off the Claude reviewer's block takes its place (#272); the test is the setting
+ * itself, as in reviewerFor, not `codexOn` (which is also false when the Codex plugin is missing).
  * @param {boolean} codexOn @returns {string} */
-function orchestratorAppend(codexOn) {
+export function orchestratorAppend(codexOn) {
   return (
     getOrchestratorPrompt() +
     (getHermesConfig().enabled ? "\n\n" + getHermesBlock() : "") +
     (getKimiConfig().enabled ? "\n\n" + getKimiBlock() : "") +
     (codexOn ? "\n\n" + getCodexBlock() : "") +
+    (getCodexConfig().enabled ? "" : "\n\n" + getClaudeReviewerBlock()) +
     "\n\n" +
     getEconomicsBlock() +
     // Where issuekit actually lives. Static prose cannot carry a per-install absolute path, so the

@@ -408,6 +408,7 @@ async function showFindings(waitFor, agent, { issue, title, findings }, owner) {
     issue: at.key,
     title: clean(title) || `Findings on the Design of #${at.key}`,
     ...(dropped.length ? { dropped } : {}),
+    ...(attack.reviewer ? { reviewer: attack.reviewer } : {}),
     findings: kept.map((f) => {
       const g = /** @type {FindingInput} */ (byId.get(f.id));
       return {
@@ -535,10 +536,10 @@ const DESCRIPTION =
   'answers "approve" or "change" per slice; when every slice is approved this tool writes the ' +
   "approval. The owner's approval is written by this tool only. " +
   KEEP_DESCRIPTION +
-  'op "findings": after the Codex design attack is saved, send each KEPT (not dropped) finding ' +
+  'op "findings": after the design attack is saved, send each KEPT (not dropped) finding ' +
   "id once with " +
   "three plain sentences (wrong: what is wrong; happens: what happens because of it; suggests: " +
-  'what Codex suggests) and your view of it (view: "agree" or "disagree"; why: one sentence), ' +
+  'what the reviewer suggests) and your view of it (view: "agree" or "disagree"; why: one sentence), ' +
   "shown under the finding; a finding without a view or a why is refused. The owner answers " +
   '"change" or "leave" per finding and this tool writes his answers with your views; the reply ' +
   "names the findings he answered against your view. A dropped id is refused; when every finding " +
@@ -608,7 +609,7 @@ export function makeDesignTool(
             id: z.string().describe("A finding id of the saved attack"),
             wrong: z.string().describe("What is wrong, one plain sentence"),
             happens: z.string().describe("What happens because of it, one plain sentence"),
-            suggests: z.string().describe("What Codex suggests, one plain sentence"),
+            suggests: z.string().describe("What the reviewer suggests, one plain sentence"),
             view: z
               .enum(["agree", "disagree"])
               .describe("Your view of the finding: agree (change the Design) or disagree"),

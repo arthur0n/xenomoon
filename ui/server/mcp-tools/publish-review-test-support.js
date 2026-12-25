@@ -22,9 +22,10 @@ const scratch = () => /** @type {string} */ (process.env.GAME_DIR);
 
 /** @typedef {typeof COUNTS} Counts */
 
-/** @param {string} sha @param {"pass" | "fix" | "accepted" | "rejected"} verdict @param {Counts} [counts] */
-export const receipt = (sha, verdict, counts = COUNTS) =>
-  formatReviewReceipt({ sha, verdict, counts: verdict === "pass" ? PASS : counts });
+/** @param {string} sha @param {"pass" | "fix" | "accepted" | "rejected"} verdict @param {Counts} [counts]
+ * @param {string} [reviewer] the Claude reviewer's name (#272), none for Codex */
+export const receipt = (sha, verdict, counts = COUNTS, reviewer) =>
+  formatReviewReceipt({ sha, verdict, counts: verdict === "pass" ? PASS : counts, reviewer }); // prettier-ignore
 
 /** The board with #159 at Publish, its 3 fix rounds used. @param {Record<string, unknown>} [flow] */
 export function seed(flow = {}) {
@@ -58,7 +59,8 @@ const readersOf = (head) => ({
  * owner's acceptance through `acceptGh` too).
  * `findings`: the review's text (default FINDINGS); `kept`: a re-check's findings with their ids
  * (codex-tool.pr-recheck.js mergeRecheck); a `gh pr comment 7 --body` appends its body.
- * @param {{ head?: string, comments: string[], verdict?: "pass" | "fix", counts?: Counts, findings?: string, kept?: { findings: import("../../lib/types.js").ReviewFinding[] } }} o */
+ * `reviewer`: the Claude reviewer the stub's receipt names (#272).
+ * @param {{ head?: string, comments: string[], verdict?: "pass" | "fix", counts?: Counts, findings?: string, kept?: { findings: import("../../lib/types.js").ReviewFinding[] }, reviewer?: string }} o */
 export function rig(o) {
   const head = o.head ?? HEAD;
   const counts = o.counts ?? COUNTS;
@@ -67,7 +69,7 @@ export function rig(o) {
   const review = async (_input, _send) => {
     reviews.count++;
     const verdict = o.verdict ?? "fix";
-    o.comments.push(receipt(head, verdict, counts));
+    o.comments.push(receipt(head, verdict, counts, o.reviewer));
     return { posted: true, verdict, counts: verdict === "pass" ? PASS : counts, head, pr: 7, issue: "159", text: "posted", receipt: "receipt posted", findings: o.findings ?? FINDINGS, ...(o.kept ? { kept: o.kept } : {}) }; // prettier-ignore
   };
   const bodies = () => o.comments.map((body) => ({ body }));

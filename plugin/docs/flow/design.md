@@ -1,6 +1,6 @@
 # Design
 
-Agent: `senior-analyst`, foreground only (its questions pause for an answer). It writes the Design, asks the owner and shows Stop 1, then ends. The orchestrator runs the Codex attack and shows Stop 2. The analyst comes back only to keep or drop its tech findings. Job: the technical shape, on the facts of the code.
+Agent: `senior-analyst`, foreground only (its questions pause for an answer). It writes the Design, asks the owner and shows Stop 1, then ends. The orchestrator runs the attack (Codex, or the Claude reviewer when Codex is off) and shows Stop 2. The analyst comes back only to keep or drop its tech findings. Job: the technical shape, on the facts of the code.
 The Design owns: the facts read, the files of the change, the path to production, the proof of this change (the details of its real run), how it is rolled back, the slices.
 
 ## Do
@@ -84,7 +84,7 @@ The analyst shows it and ends after the approval. The orchestrator only starts t
 
 Run by the orchestrator (the main session), not by the analyst. The analyst has ended after the approval.
 
-- `[code]` One attack by Codex on the approved design, before any code, through the Codex tool: `kind: "adversarial-review"` with the number of the issue in `issue` (`design-attack.js:44-62`). The tool reads the approved Design from the board and sends Codex the text of the Design comment, so an internal decision to keep shows only as a count, as on the issue (`design-attack.js:104`). No text an agent sends is attacked. Without `issue` the call is a normal code review and saves nothing.
+- `[code]` One attack on the approved design, before any code, through the review tool (`mcp__ui__codex`): Codex when it is on, the Claude reviewer when Codex is off, on the same prompt. Below, "Codex" names whichever of the two ran; the findings screen says "Reviewed by Claude <model>" when Claude did. The call: `kind: "adversarial-review"` with the number of the issue in `issue` (`design-attack.js:44-62`). The tool reads the approved Design from the board and sends Codex the text of the Design comment, so an internal decision to keep shows only as a count, as on the issue (`design-attack.js:104`). No text an agent sends is attacked. Without `issue` the call is a normal code review and saves nothing.
 - `[judgment]` The orchestrator fills `businessRules` with the `Business rules:` line of the issue's contract, or with the rules in the project's documentation. No rules found → it leaves the field out.
 - `[code]` No `businessRules` → the prompt says none were given and Codex still marks every finding (`codex-prompts.js:121-126`). The field is refused without a design attack, that is without `kind: "adversarial-review"` and `issue` (`codex-tool.refusals.js:27-32`).
 - `[code]` With rules, the prompt tells Codex: do not reopen them, do not add new ones in the tech design, say it as a question when one seems missing, and attack the tech design first (`codex-prompts.js:88-90`).
@@ -92,9 +92,9 @@ Run by the orchestrator (the main session), not by the analyst. The analyst has 
 - `[code]` For a Design with exactly one slice, the Codex tool adds one fixed sentence to the attack's instructions: this is a small change, attack it as fully as any other, judge each finding by what the change needs, do not propose a bigger scope (`codex-prompts.js:175-179`).
 - `[code]` When the issue is a slice of an epic, the attack's instructions list the epic's other slices and their state, and carry the `projectSize` line when it is set (`review.md`, #155).
 - `[code]` The rubric, the effort and the one attack are the same for every size. The orchestrator does not write that sentence; the tool does.
-- `[code]` The tool refuses before it runs when the issue has no open flow task, is not at Design, has no approved Design (the refusal says to show the Design to the owner and get the approval first) or was already attacked; that refusal names its reason and starts nothing (`design-attack.js:77-99`). Every run that started and saved nothing says "design attack NOT saved for #N", why, and how to run it again (`design-attack.js:156-175,205-208`). This covers Codex off, the wrong folder, a crash, no result, a degraded run, a text the tool cannot read and a Design changed while Codex ran.
+- `[code]` The tool refuses before it runs when the issue has no open flow task, is not at Design, has no approved Design (the refusal says to show the Design to the owner and get the approval first) or was already attacked; that refusal names its reason and starts nothing (`design-attack.js:77-99`). Every run that started and saved nothing says "design attack NOT saved for #N", why, and how to run it again (`design-attack.js:156-175,205-208`). This covers a failed Claude run, the wrong folder, a crash, no result, a degraded run, a text the tool cannot read and a Design changed while Codex ran.
 - `[judgment]` A degraded result is not evidence: report it, do not use it.
-- `[judgment]` One Codex run per Design. Codex does not answer a drop.
+- `[judgment]` One attack run per Design. The reviewer does not answer a drop.
 
 ## Keep or drop
 

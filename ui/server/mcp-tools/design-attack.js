@@ -152,13 +152,14 @@ function dispatchLines(findings) {
  * @param {string} file the parked file @param {string} now ISO time
  * @param {AttackPin} [pin] when given, saved only while the issue's open flow task still has the
  *   pinned task id and approval time (both read in the same synchronous step as the write)
+ * @param {string} [reviewer] the Claude reviewer that attacked (#272); absent: Codex did
  * @returns {string} the note for the receipt: one line, plus the ids per side and the dispatch
  *   lines when findings were saved
  */
-export function saveDesignAttack(issue, prose, file, now, pin) {
+export function saveDesignAttack(issue, prose, file, now, pin, reviewer) {
   if (pin && !stillPinned(pin))
     return (
-      `design attack NOT saved for #${issue}: the Design of #${issue} changed while Codex ran ` +
+      `design attack NOT saved for #${issue}: the Design of #${issue} changed while ${reviewer ?? "Codex"} ran ` +
       `(the flow task or its approval is not the one attacked). The result is parked at ${file}. ` +
       "Nothing was saved on the issue; run the attack again on the present Design."
     );
@@ -169,7 +170,7 @@ export function saveDesignAttack(issue, prose, file, now, pin) {
       `Full text: ${file}. Nothing was saved on the issue; the attack can be run again.`
     );
   const { findings } = parsed;
-  const res = writeFlowRecord(issue, (flow) => saveAttack(flow, findings, now, file));
+  const res = writeFlowRecord(issue, (flow) => saveAttack(flow, findings, now, file, reviewer));
   if ("error" in res)
     return (
       `design attack NOT saved for #${issue}: ${res.error} Full text: ${file}. ` +
@@ -187,16 +188,18 @@ export function saveDesignAttack(issue, prose, file, now, pin) {
  * clean run (companion exit 0) is evidence and is saved; a nonzero exit is the DEGRADED run of
  * codex-tool.js `degradedPrefix`, and saves nothing.
  * @param {string} mode @param {string | AttackPin | null} pin what attackStart returned
- * @param {number} code @param {string} prose @param {string} file @returns {string}
+ * @param {number} code @param {string} prose @param {string} file
+ * @param {string} [reviewer] the Claude reviewer that ran (#272); absent: Codex did
+ * @returns {string}
  */
-export function designAttackNote(mode, pin, code, prose, file) {
+export function designAttackNote(mode, pin, code, prose, file, reviewer) {
   if (mode !== "design" || !pin || typeof pin !== "object") return "";
   if (code !== 0)
     return notSavedLine(
       pin,
       `the run is DEGRADED (exit ${code}), not evidence. Full text: ${file}`,
     );
-  return saveDesignAttack(pin.key, prose, file, new Date().toISOString(), pin);
+  return saveDesignAttack(pin.key, prose, file, new Date().toISOString(), pin, reviewer);
 }
 
 /**

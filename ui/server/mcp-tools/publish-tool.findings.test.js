@@ -64,7 +64,16 @@ test("a valid P1 rejection, then publish: no round, the rejected receipt posted,
   assert.deepEqual({ fix: flow()?.fix, review: flow()?.review }, { fix: 0, review: undefined });
 });
 
-test("mixed batch (F1 rejected, F2 open): one Fix move; BACK TO FIX lists only F2 to fix, F1 as rejected", async () => {
+test("the rejected receipt keeps the reviewer of the fix receipt it answers (#272)", async () => {
+  const comments = /** @type {string[]} */ ([]);
+  const r = rig({ comments, counts: ONE, findings: ONE_TEXT, reviewer: "Claude claude-fable-5-2" }); // prettier-ignore
+  await r.call();
+  assert.ok(!("error" in reject("F1")));
+  await r.call();
+  assert.deepEqual(parseReviewReceipt(comments.at(-1)), { sha: HEAD, verdict: "rejected", counts: ONE, reviewer: "Claude claude-fable-5-2" }); // prettier-ignore
+});
+
+test("mixed batch (F1 rejected, F2 open):one Fix move; BACK TO FIX lists only F2 to fix, F1 as rejected", async () => {
   const r = rig({ comments: [], counts: TWO, findings: TWO_TEXT });
   await r.call();
   reject("F1");

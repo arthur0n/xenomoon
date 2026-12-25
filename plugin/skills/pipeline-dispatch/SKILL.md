@@ -2,7 +2,7 @@
 name: pipeline-dispatch
 agents: [orchestrator]
 domain: universal
-description: How to dispatch a step of the flow (plugin/docs/flow/) — resolve the repo, pick the agent and method skill for the step, write the brief, run Codex through its tool, and report one line per step. Load before the first dispatch of a step.
+description: How to dispatch a step of the flow (plugin/docs/flow/) — resolve the repo, pick the agent and method skill for the step, write the brief, run the review (Codex, or the Claude reviewer when Codex is off) through its tool, and report one line per step. Load before the first dispatch of a step.
 ---
 
 # Dispatching a step of the flow
@@ -20,20 +20,20 @@ guessing writes verdicts to a repo nobody is watching.
 
 Checklists are under `plugin/docs/flow/`.
 
-| step      | `subagent_type`                                           | checklist      | method skill                         |
-| --------- | --------------------------------------------------------- | -------------- | ------------------------------------ |
-| Screening | `junior-analyst`                                          | `screening.md` | `triage-method`                      |
-| Triage    | `junior-analyst`                                          | `triage.md`    | `triage-method`                      |
-| Direction | `product-owner` (foreground)                              | `direction.md` | `grill`                              |
-| Contract  | you                                                       | `contract.md`  | —                                    |
-| Design    | `senior-analyst` (foreground)                             | `design.md`    | `solution-method`                    |
-| Plan      | `senior-analyst`                                          | `plan.md`      | `solution-method`                    |
-| Build     | `developer`, then `tester` for the checks                 | `build.md`     | `implement-method`, then `qa-method` |
-| Review    | Codex via `mcp__ui__codex`; else a fresh `senior-analyst` | `review.md`    | — / `adversarial-review`             |
-| Fix       | `developer`, then the same reviewer                       | `fix.md`       | `implement-method`                   |
-| Commit    | you                                                       | `commit.md`    | `commit-method`                      |
-| Publish   | you (`mcp__ui__publish`); terminal: `senior-analyst`      | `publish.md`   | terminal only: `push-method`         |
-| Proof     | `uat-runner`                                              | `proof.md`     | the pack's UAT lane                  |
+| step      | `subagent_type`                                        | checklist      | method skill                         |
+| --------- | ------------------------------------------------------ | -------------- | ------------------------------------ |
+| Screening | `junior-analyst`                                       | `screening.md` | `triage-method`                      |
+| Triage    | `junior-analyst`                                       | `triage.md`    | `triage-method`                      |
+| Direction | `product-owner` (foreground)                           | `direction.md` | `grill`                              |
+| Contract  | you                                                    | `contract.md`  | —                                    |
+| Design    | `senior-analyst` (foreground)                          | `design.md`    | `solution-method`                    |
+| Plan      | `senior-analyst`                                       | `plan.md`      | `solution-method`                    |
+| Build     | `developer`, then `tester` for the checks              | `build.md`     | `implement-method`, then `qa-method` |
+| Review    | the review tool `mcp__ui__codex` (Codex or Claude, §4) | `review.md`    | — / `adversarial-review`             |
+| Fix       | `developer`, then the same reviewer                    | `fix.md`       | `implement-method`                   |
+| Commit    | you                                                    | `commit.md`    | `commit-method`                      |
+| Publish   | you (`mcp__ui__publish`); terminal: `senior-analyst`   | `publish.md`   | terminal only: `push-method`         |
+| Proof     | `uat-runner`                                           | `proof.md`     | the pack's UAT lane                  |
 
 You dispatch the Design step's `senior-analyst` in the foreground: it writes the design, gets the
 owner's approval (Stop 1) and ends. Then you run the attack on the design (below), show Stop 2 and move the issue on.
@@ -64,10 +64,13 @@ A Direction or Design brief quotes the owner's earlier answers on the issue, fro
 A re-check after a fix says so: _"Re-check after fix round 2 on #42 — read only the fix and its
 callers; the earlier verdict does not count, run again."_
 
-## 4. Codex
+## 4. Codex, or the Claude reviewer
 
 **Only through the `mcp__ui__codex` tool**, never your own Bash: the full review stays out of your
-context and a receipt comes back. A tool missing in an install is a setup problem to report. In a
+context and a receipt comes back. With Codex on, Codex reviews; with Codex off, the same tool runs
+the Claude reviewer for each kind the flow uses below (same inputs, same receipt, a `reviewer:` line naming the
+model), and its review counts the same for every gate. Review and Fix go through the tool whichever
+reviewer is on. Below, "Codex" names whichever reviewer ran. A tool missing in an install is a setup problem to report. In a
 git worktree pass `cwd`, or the review judges the main checkout (the receipt's `tree:` line says
 which was reviewed).
 

@@ -27,8 +27,10 @@ const fakeQuery = (msgs, rec) =>
 
 void test("the options passed to query are the locked-down set", async () => {
   const rec = { calls: /** @type {{ prompt: string, options: Options }[]} */ ([]) };
+  process.env.ANTHROPIC_API_KEY = "fake-key-for-test";
   const r = await runFreshAgent({ prompt: "P", cwd: "/snap", maxTurns: 7, query: fakeQuery([{ type: "result", subtype: "success", result: "T1 ..." }], rec) }); // prettier-ignore
-  assert.deepEqual(r, { ok: true, text: "T1 ..." });
+  delete process.env.ANTHROPIC_API_KEY;
+  assert.deepEqual(r, { ok: true, text: "T1 ...", model: "" });
   const call = rec.calls[0];
   assert.ok(call);
   const { prompt, options: o } = call;
@@ -48,6 +50,48 @@ void test("the options passed to query are the locked-down set", async () => {
   assert.ok(o.abortController instanceof AbortController);
   assert.equal(o.hooks, undefined, "no hook callbacks");
   assert.equal(o.plugins, undefined, "no plugins");
+  assert.equal(o.env?.ANTHROPIC_API_KEY, undefined, "the owner's plan: no API key (#272)");
+  assert.equal(o.env?.PATH, process.env.PATH, "the rest of the environment stays");
+});
+
+void test("per run (#272): the model, extra MCP servers with their allowed tools, and hooks", async () => {
+  const rec = { calls: /** @type {{ prompt: string, options: Options }[]} */ ([]) };
+  const hooks = { PreToolUse: [{ hooks: [] }] };
+  const servers = /** @type {Options["mcpServers"]} */ (/** @type {unknown} */ ({ g: { type: "sdk" } })); // prettier-ignore
+  const init = { type: "system", subtype: "init", model: "claude-fable-5-2" };
+  const r = await runFreshAgent({ prompt: "P", cwd: "/snap", model: "fable", mcpServers: servers, allow: ["mcp__g__git"], hooks, query: fakeQuery([init, { type: "result", subtype: "success", result: "R" }], rec) }); // prettier-ignore
+  assert.deepEqual(
+    r,
+    { ok: true, text: "R", model: "claude-fable-5-2" },
+    "the model the run reported",
+  );
+  const o = rec.calls[0]?.options;
+  assert.equal(o?.model, "fable");
+  assert.deepEqual(o?.tools, ["Read", "Grep", "Glob"], "no built-in tool added");
+  assert.deepEqual(o?.allowedTools, ["Read", "Grep", "Glob", "mcp__g__git"]);
+  assert.equal(o?.mcpServers, servers);
+  assert.equal(o?.hooks, hooks);
+  assert.equal(o?.env?.PATH, process.env.PATH, "no env given: today's childEnv");
+  const env = { PATH: "/bin" };
+  await runFreshAgent({ prompt: "P", cwd: "/snap", env, query: fakeQuery([], rec) });
+  assert.equal(rec.calls[1]?.options.env, env, "a caller's env is the whole child environment");
+  rec.calls.pop();
+  await runFreshAgent({ prompt: "P", cwd: "/snap", model: "opus", query: fakeQuery([], rec) });
+  assert.equal(
+    rec.calls[1]?.options.model,
+    "claude-opus-5-6",
+    "a short name goes through sdkModel",
+  );
+});
+
+void test("a success result with is_error (an API error, e.g. a usage limit) is not ok and keeps its text", async () => {
+  const rec = { calls: /** @type {{ prompt: string, options: Options }[]} */ ([]) };
+  const r = await runFreshAgent({ prompt: "P", cwd: "/snap", query: fakeQuery([{ type: "result", subtype: "success", is_error: true, result: "You've hit your limit" }], rec) }); // prettier-ignore
+  assert.equal(r.ok, false);
+  assert.match(/** @type {{ reason: string }} */ (r).reason, /You've hit your limit/);
+  assert.equal(/** @type {{ sdkError?: string }} */ (r).sdkError, "You've hit your limit", "the raw SDK text, unwrapped"); // prettier-ignore
+  const thrown = await runFreshAgent({ prompt: "P", cwd: "/snap", query: asQuery(() => { throw new Error("You've reached your limit"); }) }); // prettier-ignore
+  assert.equal(/** @type {{ sdkError?: string }} */ (thrown).sdkError, "You've reached your limit");
 });
 
 void test("a result that is not subtype success is not ok", async () => {

@@ -372,10 +372,11 @@ const ms = (t) => (typeof t === "string" ? new Date(t).getTime() : NaN);
  * Saves the one Codex attack on the approved Design, at Design only. An attack with no
  * findings is still an attack. A saved attack is never replaced: a return to Design clears it
  * (flow-machine.js), and only then does a new attack run.
+ * `reviewer` (#272): the Claude reviewer that attacked with Codex off; absent means Codex did.
  * @param {FlowState} flow @param {DesignFinding[]} findings @param {string} now @param {string} [file]
- * @returns {DesignResult}
+ * @param {string} [reviewer] @returns {DesignResult}
  */
-export function saveAttack(flow, findings, now, file) {
+export function saveAttack(flow, findings, now, file, reviewer) {
   if (flow.at !== "design")
     return {
       error: `attack refused: #${flow.issue} is at "${flow.at}", not "design". A Design is attacked only at the Design step.`,
@@ -393,6 +394,7 @@ export function saveAttack(flow, findings, now, file) {
   /** @type {DesignAttack} */
   const attack = { at: now, findings: findings.map((f) => ({ ...f })), answers: {} };
   if (file) attack.file = file;
+  if (reviewer) attack.reviewer = reviewer;
   return { state: { ...flow, attack } };
 }
 

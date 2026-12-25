@@ -16,12 +16,11 @@
 // (session-permissions.js `flowAction`, as for HERMES_TOOL). The `require-codex-consent` Bash hook covers every
 // OTHER path to the same spend: user-typed `/codex:*` slash commands, the companion's `task`
 // verb (the rescue path), and the raw `codex` binary.
-import { existsSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import path from "node:path";
 import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
-import { getCodexConfig, CODEX_COMPANION, PROJECT_DIR } from "../core/config.js";
-import { checkCodex } from "../integrations/codex/codex-check.js";
+import { PROJECT_DIR } from "../core/config.js";
 import { failureReason, reasonLine } from "../integrations/codex/codex-rollout.js";
 import { readFindingsTotal } from "../integrations/codex/design-findings.js";
 import { parseJSON } from "../../lib/json.js";
@@ -32,7 +31,9 @@ import { auditPrompt, designPrompt } from "./codex-prompts.js";
 import { fieldRefusal } from "./codex-tool.refusals.js";
 import * as PR from "./codex-tool.pr-review.js";
 import { writeRunFile } from "./run-file.js";
-import { relay, runCompanion, taskArgs } from "./codex-tool.run.js";
+import { relay, taskArgs } from "./codex-tool.run.js";
+import { resetReadiness } from "./codex-tool.ready.js";
+import { reviewBlocked, reviewerFor, runReviewer } from "./reviewer.js";
 
 /** @typedef {(obj: import("../../lib/types.js").OutMsg) => void} Send */
 
@@ -65,9 +66,6 @@ const INLINE_CHARS = 3000;
 const SKELETON_LINES = 60;
 const AUDIT_SKELETON_LINES = 120;
 const SKELETON_LINE_CHARS = 160;
-// Pre-spend readiness memo: checkCodex shells two `codex` subcommands (~1-2s) — nothing against
-// a multi-minute paid run, everything against a per-call tax.
-const READINESS_TTL_MS = 10 * 60_000;
 // Audit reasoning effort when the caller does not choose: exhaustiveness is the point.
 const DEFAULT_EFFORT = "high";
 const STDERR_TAIL = 400;
@@ -240,37 +238,20 @@ function receiptFromProse(prose, lead, file, maxLines, stderr) {
     .join("\n");
 }
 
-/** Pre-spend readiness memo — see unavailable(). @type {{ at: number, blocked: string | null } | null} */
-let readiness = null;
-
-/** Why this call cannot run, or null when it can. Codex being off/unvendored/unauthed is a SETUP
- * answer, not a review — it comes back as text so the Hive reports it instead of retrying.
- * The auth/model probe is cached (READINESS_TTL_MS) and cleared whenever a run comes back
- * unclean, so the NEXT call re-probes and reports the real cause. It is skipped entirely when
- * CODEX_COMPANION is env-overridden: that override IS the operator saying which companion to run
- * (and it is the seam the test suite uses — probing the real CLI there would be flaky).
- * @returns {string | null} */
-export function unavailable() {
-  if (!getCodexConfig().enabled)
-    return "Codex is off (turn it on in Settings → Agents, or `npm run codex:setup`).";
-  if (!existsSync(CODEX_COMPANION))
-    return (
-      `Codex is enabled but the plugin is not vendored — ${CODEX_COMPANION} does not exist. ` +
-      "Run `npm run codex:setup` to clone it, then `codex login`."
+/** The task-verb prompt of an audit, a design attack or a pr-review (the native and adversarial
+ * reviews have none): what Codex gets as its trailing positional and the Claude reviewer as its
+ * prompt (#272). Parameters as companionArgs'.
+ * @param {string} mode @param {Parameters<typeof companionArgs>[1]} input
+ * @param {import("./design-attack.js").AttackPin | null} pin @param {PR.PrPin | null} [pr]
+ * @param {import("./epic-neighbours.js").PromptContext} [ctx] @returns {string} */
+function taskPrompt(mode, input, pin, pr, ctx) {
+  if (pr) return PR.prReviewPrompt(pr, ctx);
+  if (mode === "design")
+    return designPrompt(
+      { focus: input.focus, businessRules: input.businessRules, design: pin?.design },
+      { slices: pin?.slices, context: ctx },
     );
-  if (process.env.CODEX_COMPANION) return null;
-  const now = Date.now();
-  if (!readiness || now - readiness.at >= READINESS_TTL_MS) {
-    const c = checkCodex(5000, { persist: false });
-    const blocked =
-      !c.cli || !c.authOk || !c.vendored
-        ? `${c.error ?? "Codex is not ready."} (pre-spend check — nothing was run; \`npm run codex:check\` for detail.)`
-        : c.caveat
-          ? `Codex would reject this run: ${c.caveat} (pre-spend check — nothing was run.)`
-          : null;
-    readiness = { at: now, blocked };
-  }
-  return readiness.blocked;
+  return auditPrompt(input, ctx);
 }
 
 /** The companion argv for one call. Reviews: `--json` last before the positional, because the
@@ -290,18 +271,7 @@ export function unavailable() {
  * @returns {string[]} */
 function companionArgs(mode, input, tree, pin, pr, ctx) {
   if (mode === "audit" || mode === "design" || mode === "pr-review")
-    return taskArgs(
-      tree,
-      input.effort ?? DEFAULT_EFFORT,
-      pr
-        ? PR.prReviewPrompt(pr, ctx)
-        : mode === "design"
-          ? designPrompt(
-              { focus: input.focus, businessRules: input.businessRules, design: pin?.design },
-              { slices: pin?.slices, context: ctx },
-            )
-          : auditPrompt(input, ctx),
-    );
+    return taskArgs(tree, input.effort ?? DEFAULT_EFFORT, taskPrompt(mode, input, pin, pr, ctx));
   const kind = mode;
   /** @type {string[]} */
   const args = [kind, "--cwd", tree];
@@ -446,9 +416,27 @@ function failedRun(err) {
   };
 }
 
+/** The early stop of a run that threw before it gave a result: Codex's text as before, or the
+ * Claude reviewer's (#272), whose error names the model. @param {string} mode @param {string} msg
+ * @returns {EarlyStop} */
+function crashStop(mode, msg) {
+  if (reviewerFor(mode) === "claude")
+    return {
+      text: `Claude review did not complete: ${msg} This is a BROKEN TOOL, not a clean review — surface it to the human.`,
+      reason: "the Claude reviewer failed",
+    };
+  return {
+    text:
+      `Codex review did not complete: ${msg} This is a BROKEN TOOL, not a clean review — ` +
+      "read it, surface it to the human with the likely fix (`codex login`, or " +
+      "`npm run codex:check`), and do not re-dispatch until the cause is confirmed fixed.",
+    reason: "Codex crashed",
+  };
+}
+
 /** A finished run: the receipt's lines, and what a pr-review's receipt needs (pin, exit, prose,
- * and a DEGRADED run's reason from its Codex log, "" when none).
- * @typedef {{ lines: string[], pr: PR.PrPin | null, code: number, prose: string, reason: string }} RunDone */
+ * a DEGRADED run's reason from its Codex log, "" when none, and the Claude reviewer's name, #272).
+ * @typedef {{ lines: string[], pr: PR.PrPin | null, code: number, prose: string, reason: string, reviewer?: string }} RunDone */
 
 /**
  * One run, after the refusals: the receipt lines, or an EarlyStop. Every early return here is an
@@ -458,13 +446,14 @@ function failedRun(err) {
  * @param {{ base?: string, scope?: string, focus?: string, effort?: string, only?: string, businessRules?: string, cwd?: string, issue?: string | number, pr?: number, head?: string, headReadMs?: () => number, sentToFix?: import("../../lib/types.js").SentToFix }} input
  * @param {import("./design-attack.js").AttackPin | null} pin @param {Send} send
  * @param {PR.PrGh} gh the pr-review's gh runner (the head pin)
+ * @param {import("./reviewer.js").ClaudeRunner} [claude] the Claude reviewer (tests inject a fake)
  * @returns {Promise<RunDone | EarlyStop>}
  */
-async function runPinned(kind, input, pin, send, gh) {
-  const blocked = unavailable();
+async function runPinned(kind, input, pin, send, gh, claude) {
+  const { mode, capMs, verb } = runPlan(kind, pin);
+  const blocked = reviewBlocked(mode);
   if (blocked) return { text: blocked, reason: "Codex is not available" };
 
-  const { mode, capMs, verb } = runPlan(kind, pin);
   const tree = resolveTree(input);
   if ("error" in tree) return { text: tree.error, reason: "the folder to review is wrong" };
   const start = PR.prReviewBegin(kind, input, gh, tree.dir);
@@ -472,30 +461,26 @@ async function runPinned(kind, input, pin, send, gh) {
   const pr = start.pin;
   const runId = `codex-${Date.now()}`;
   const ctx = contextOf(mode, input, pin, pr);
-  relay(send, "start", `${mode}${input.base ? ` vs ${input.base}` : ""}`, runId);
+  const who = reviewerFor(mode);
+  relay(send, "start", `${mode}${input.base ? ` vs ${input.base}` : ""}`, runId, who);
 
-  /** @type {{ code: number, stdout: string, stderr: string }} */
+  /** @type {import("./reviewer.js").ReviewRun} */
   let run;
   try {
     const args = companionArgs(mode, input, tree.dir, pin, pr, ctx);
-    run = await runCompanion(args, send, runId, { cwd: tree.dir, capMs, verb });
+    const prompt = who === "claude" ? taskPrompt(mode, input, pin, pr, ctx) : "";
+    run = await runReviewer(mode, { args, prompt, cwd: tree.dir, capMs, verb, send, runId }, { claude }); // prettier-ignore
   } catch (err) {
-    readiness = null;
+    resetReadiness();
     const msg = err instanceof Error ? err.message : String(err);
-    relay(send, "done", msg, runId);
-    return {
-      text:
-        `Codex review did not complete: ${msg} This is a BROKEN TOOL, not a clean review — ` +
-        "read it, surface it to the human with the likely fix (`codex login`, or " +
-        "`npm run codex:check`), and do not re-dispatch until the cause is confirmed fixed.",
-      reason: "Codex crashed",
-    };
+    relay(send, "done", msg, runId, who);
+    return crashStop(mode, msg);
   }
 
   const payload = readPayload(run.stdout);
   if (!payload) {
-    readiness = null;
-    relay(send, "done", `exited ${run.code} with no JSON`, runId);
+    resetReadiness();
+    relay(send, "done", `exited ${run.code} with no JSON`, runId, who);
     const detail = (run.stderr || run.stdout).trim().slice(0, 800);
     return {
       text:
@@ -504,37 +489,39 @@ async function runPinned(kind, input, pin, send, gh) {
       reason: "Codex returned no result",
     };
   }
-  if (run.code !== 0) readiness = null;
+  if (run.code !== 0) resetReadiness();
 
   let file;
   try {
     file = parkFullReview(mode, payload);
   } catch (err) {
-    relay(send, "done", errText(err), runId);
+    relay(send, "done", errText(err), runId, who);
     throw err;
   }
-  relay(send, "done", `${mode} finished (exit ${run.code})`, runId);
+  relay(send, "done", `${mode} finished (exit ${run.code})`, runId, who);
   const reason = await runReason(mode, run, payload);
   const lines = [
     degradedPrefix(run, reason),
     `tree: ${tree.label}`,
+    run.reviewer ? `reviewer: ${run.reviewer} (Codex is off)` : "",
     receiptBody(mode, payload, file),
     ...traceLines(payload),
-    designAttackNote(mode, pin, run.code, payload.rawOutput ?? "", file),
+    designAttackNote(mode, pin, run.code, payload.rawOutput ?? "", file, run.reviewer),
   ];
-  return { lines, pr, code: run.code, prose: payload.rawOutput ?? "", reason };
+  return { lines, pr, code: run.code, prose: payload.rawOutput ?? "", reason, reviewer: run.reviewer }; // prettier-ignore
 }
 
 /** The codex tool's run: the receipt (a string) with, for a pr-review, the receipt posted and on
  * P0/P1 the issue sent back to Fix; or an EarlyStop.
  * @param {string} kind @param {Parameters<typeof runPinned>[1]} input
  * @param {import("./design-attack.js").AttackPin | null} pin @param {Send} send
- * @param {PR.PrDeps} deps the pr-review's gh and tasks-op runners
+ * @param {PR.PrDeps & { claude?: import("./reviewer.js").ClaudeRunner }} deps the pr-review's gh
+ *   and tasks-op runners, and the Claude reviewer
  * @returns {Promise<string | EarlyStop>} */
 async function runReview(kind, input, pin, send, deps) {
-  const r = await runPinned(kind, input, pin, send, deps.gh);
+  const r = await runPinned(kind, input, pin, send, deps.gh, deps.claude);
   if (!("lines" in r)) return r;
-  const note = await PR.prReviewNote(r.pr, r.code, r.prose, deps, r.reason);
+  const note = await PR.prReviewNote(r.pr, r.code, r.prose, deps, r.reason, r.reviewer);
   return [...r.lines, note].filter(Boolean).join("\n");
 }
 
@@ -549,7 +536,9 @@ async function runReview(kind, input, pin, send, deps) {
  * re-check of the fix: then `findings` is what is open now (earlier open + new) and `kept` its ids.
  * `pr` names the pull request to review (#189); without it gh reads the tree branch's.
  * @param {{ issue?: string | number, cwd?: string, pr?: number, head?: string, headReadMs?: () => number, sentToFix?: import("../../lib/types.js").SentToFix }} input @param {Send} send
- * @param {{ gh?: PR.PrGh }} [deps] gh runner (default: real)
+ * With Codex off the Claude reviewer runs it (#272) and the receipt names it.
+ * @param {{ gh?: PR.PrGh, claude?: import("./reviewer.js").ClaudeRunner }} [deps] gh runner and
+ *   the Claude reviewer (default: real)
  * @returns {Promise<PR.PrOutcome & { receipt: string, findings: string }>} */
 export async function runPrReview(input, send, deps = {}) {
   const gh = deps.gh ?? PR.defaultGh;
@@ -557,23 +546,24 @@ export async function runPrReview(input, send, deps = {}) {
   const refused = PR.prRefusal("pr-review", pick);
   const r = refused
     ? { text: refused }
-    : await runPinned("pr-review", pick, null, send, gh).catch(failedRun);
+    : await runPinned("pr-review", pick, null, send, gh, deps.claude).catch(failedRun);
   if (!("lines" in r) || !r.pr) {
     const text = "text" in r ? r.text : "";
     const at = { head: "", pr: 0, issue: String(input.issue ?? "") };
     const moved = "moved" in r ? { moved: r.moved } : {};
     return { posted: false, verdict: null, counts: null, ...at, text, receipt: text, findings: "", ...moved }; // prettier-ignore
   }
-  const out = PR.prReviewReceipt(r.pr, r.code, r.prose, gh, r.reason);
+  const out = PR.prReviewReceipt(r.pr, r.code, r.prose, gh, r.reason, r.reviewer);
   const receipt = [...r.lines, out.text].filter(Boolean).join("\n");
   return { ...out, receipt, findings: out.verdict === null ? "" : (out.kept?.text ?? r.prose) };
 }
 
 /** Build the Codex review tool. @param {Send} send
- * @param {Partial<PR.PrDeps>} [deps] the pr-review's gh and tasks-op runners (default: real)
+ * @param {Partial<PR.PrDeps> & { claude?: import("./reviewer.js").ClaudeRunner }} [deps] the
+ *   pr-review's gh and tasks-op runners and the Claude reviewer (default: real)
  * @param {string} [key] the session's LiveSession.key (#156), the origin of the real tasks op */
 export function makeCodexTool(send, deps = {}, key) {
-  const prDeps = { gh: deps.gh ?? PR.defaultGh, flow: deps.flow ?? PR.defaultFlow(send, key) };
+  const prDeps = { gh: deps.gh ?? PR.defaultGh, flow: deps.flow ?? PR.defaultFlow(send, key), claude: deps.claude }; // prettier-ignore
   return tool(
     "codex",
     "Run ONE code review through your external Codex coworker (OpenAI's model, OpenAI's billing — " +

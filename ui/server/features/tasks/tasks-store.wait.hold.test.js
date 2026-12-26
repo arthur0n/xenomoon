@@ -138,6 +138,20 @@ test("repair: a wait whose card is missing gets a fresh card on the refused move
   ownerPicksAndMoves();
 });
 
+test("#269: a plain wait whose why asks a database yes is refused with the rule; nothing moves and no card opens; a fact why moves", () => {
+  mkdirSync(dir, { recursive: true });
+  const flow = { issue: "84", at: "build", triage: 0, fix: 0 };
+  put([{ id: "t1", title: "#84", owner: "agent", status: "in_progress", kind: "flow", flow, created: NOW }]); // prettier-ignore
+  const before = raw();
+  const why = "May I apply the database migration? I need your approval.";
+  const r = store.applyTaskOp({ op: "flow", issue: 84, to: "waiting-owner", why, _by: "dev" }, NOW); // prettier-ignore
+  assert.match(r.error ?? "", /^op "flow" refused: .*the owner's yes to the Design covers it, and only CI applies it, never by hand/); // prettier-ignore
+  assert.equal(raw(), before);
+  const fact = "Which database host holds the staging data?";
+  assert.equal(store.applyTaskOp({ op: "flow", issue: 84, to: "waiting-owner", why: fact, _by: "dev" }, NOW).error, undefined); // prettier-ignore
+  assert.equal(card()?.why, fact);
+});
+
 /** A board where a legacy child board was merged in: flow t3 of #85 names card t4, and the t4 that
  * survived is the open wait card of #84 (flow t1). @returns {Task[]} */
 function mergedBoard() {

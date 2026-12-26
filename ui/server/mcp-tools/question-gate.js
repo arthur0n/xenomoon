@@ -1,9 +1,11 @@
 // Shared gate for the question tools (mcp__ui__ask, mcp__ui__form, mcp__ui__design): a question is
 // refused while its issue is not at an owner stop, or while an open pull request of it has an
-// unresolved review comment without both saved verdicts (#165). One place gates, logs, refuses.
+// unresolved review comment without both saved verdicts (#165), or while it asks the owner a
+// database yes (#269). One place gates, logs, refuses.
 import { readTasks } from "../features/tasks/tasks-store.js";
 import { readComments } from "../features/tasks/tasks-store.comments.js";
-import { questionGate, questionIssue } from "../features/tasks/flow-task.js";
+import { findOpenFlow, questionGate, questionIssue, stateOf } from "../features/tasks/flow-task.js";
+import { DB_ASK_RULE, isDbAsk } from "../../lib/db-ask.js";
 import { parseIssueRef } from "../../lib/issue-ref.js";
 import { PROJECT_DIR } from "../core/config.js";
 import { readBuildOutside } from "../../lib/project-settings.js";
@@ -31,7 +33,9 @@ const MOVED = "question refused: the board changed during the check; ask again."
  *   question: string,
  *   log: import("../core/connection.js").LiveSession["log"],
  *   preset?: string,
- * }} q `preset`: the preset of a preset ask (a setup preset passes)
+ *   text?: string,
+ * }} q `preset`: the preset of a preset ask (a setup preset passes); `text`: every text the owner
+ *   sees (db-ask.js ownerText), checked for a database yes first (#269)
  * @param {GateDeps} [deps]
  * @returns {Promise<{ content: { type: "text", text: string }[], isError: true } | undefined>}
  */
@@ -43,6 +47,8 @@ export async function refuseQuestion(q, deps = {}) {
   const opts = { preset: q.preset, buildOutside: readBuildOutside(projectDir), main: q.agent === "main", ...toolIssueScope() }; // prettier-ignore
   const list = tasks();
   const effective = questionIssue(list, q.issue, opts);
+  // A database yes is refused first, at every stop but Direction and Design (#269).
+  if (asksDbYes(q, list, effective)) return refused(q, { message: `question refused: ${DB_ASK_RULE}`, why: "db-ask", issue: effective }); // prettier-ignore
   const first = questionGate(list, q.issue, opts);
   if (!first.ok) return refused(q, first);
   if (!effective) return undefined;
@@ -57,6 +63,20 @@ export async function refuseQuestion(q, deps = {}) {
   if (questionIssue(fresh, q.issue, opts) !== effective) return refused(q, { message: MOVED, why: "board-moved", issue: effective }); // prettier-ignore
   const again = questionGate(fresh, q.issue, opts);
   return again.ok ? undefined : refused(q, again);
+}
+
+/** Where a database yes may still be part of the question: the owner's own decisions on the goal
+ * and the Design (#269). */
+const DB_YES_STEPS = new Set(["direction", "design"]);
+
+/** Does the question ask the owner a database yes where it is refused (#269)? Never for a preset
+ * ask, nor for an issue at Direction or Design.
+ * @param {{ text?: string, preset?: string }} q @param {import("../../lib/types.js").Task[]} list
+ * @param {string | undefined} issue the effective issue (questionIssue) @returns {boolean} */
+function asksDbYes(q, list, issue) {
+  if (q.preset || !isDbAsk(q.text)) return false;
+  const at = issue ? stateOf(findOpenFlow(list, issue))?.at : undefined;
+  return !(at && DB_YES_STEPS.has(at));
 }
 
 /** The refusal: its log line and the tool's error result.

@@ -404,6 +404,17 @@ test("answerTurn: Accept on a known-problems card carries the card's why; anothe
   assert.doesNotMatch(turnText({ ...card, answer: "Go on at Fix" }), /Accepted/);
 });
 
+test("answerTurn: a move pick on a wait card is a move only, never the owner's yes to the wait's why (#269)", () => {
+  const card = { wait: /** @type {const} */ (true), issue: 84, why: "May I run the migration?", note: "The pick moved #84." }; // prettier-ignore
+  for (const answer of ["Go on at Commit", "Go to Build", "Back to Design"]) {
+    const text = turnText({ ...card, answer });
+    assert.match(text, /This pick is a move only: it is not the owner's yes to the wait's why \("May I run the migration\?"\)\./, answer); // prettier-ignore
+    assert.match(text, /A database change is never asked of the owner/, answer);
+  }
+  assert.doesNotMatch(turnText({ ...card, answer: "Accept" }), /move only/);
+  assert.doesNotMatch(turnText({ answer: "Go on at Commit" }), /move only/, "not a wait card");
+});
+
 // Runs before the start test below: the setup of this process's project starts only once.
 test("start_setup on an ended session (closed inbox) marks nothing, pushes nothing and tells no page", () => {
   mkdirSync(NO_PROJECT, { recursive: true });

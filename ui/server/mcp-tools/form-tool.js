@@ -10,6 +10,7 @@ import { questionIssue } from "../features/tasks/flow-task.js";
 import { presetFields } from "../../lib/question-preset.js";
 import { toolIssueScope } from "./issue-ctx.js";
 import { contextRefusal } from "../../lib/card-context.js";
+import { ownerText } from "../../lib/db-ask.js";
 
 const FIELD = z.object({
   id: z.string().describe("Result key for this field (snake_case)"),
@@ -112,6 +113,7 @@ export function makeFormTool(waitFor, callers, log) {
         toolName: FORM_TOOL,
         agent,
         question: input.title,
+        text: ownerText(input),
         log,
       });
       if (refused) return refused;

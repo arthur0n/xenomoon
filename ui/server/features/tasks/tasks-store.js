@@ -36,6 +36,7 @@ import { fileQuestion, openQuestionIn } from "./tasks-store.question.js";
 export { normalizeQ } from "./tasks-store.question.js";
 import { presetAnswer } from "./tasks-store.setup.js";
 import {
+  dbWaitRefusal,
   heldWaitCards,
   openFlowOf,
   ownerWaitAnswer,
@@ -458,7 +459,7 @@ export function ownerMove(list, issue, to, now) {
 function flowMove(list, op, now, rules, publishDeps) {
   // The owner's pause and the sync hold refuse a start or move before anything (a lost wait card,
   // Done's exit, a reopen on GitHub) is read or written.
-  const hold = flowMoveHold(list, op, rules);
+  const hold = flowMoveHold(list, op, rules) ?? dbWaitRefusal(op);
   if (hold) return { list, error: hold };
   // Done's one exit, to Proof failed, on a failed proof (#232).
   const exit = doneExit(list, op, now, rules, PROJECT_DIR, publishDeps);

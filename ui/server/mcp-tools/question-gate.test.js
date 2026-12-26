@@ -131,6 +131,52 @@ test("#191: the project's build setting reaches questionGate: outside Build says
   }
 });
 
+// #269: a database yes is never asked of the owner; a question for a missing fact passes.
+const DB_YES = "May I apply the database migration now? I need your approval.";
+const RULE = /the owner's yes to the Design covers it, and only CI applies it, never by hand/;
+
+test("#269: a database-yes ask or form at Waiting for the owner is refused with the rule before the issue checks; logged as db-ask", async () => {
+  for (const toolName of /** @type {const} */ (["mcp__ui__ask", "mcp__ui__form"])) {
+    const { q, logged } = ask({ issue: 84, toolName, text: `Title\n${DB_YES}` });
+    const { gate, issues } = fakeGate({ ok: true });
+    const r = await refuseQuestion(q, { readTasks: () => [flow("84", "waiting-owner")], commentsGate: gate }); // prettier-ignore
+    assert.equal(r?.isError, true, toolName);
+    assert.match(textOf(r), RULE, toolName);
+    assert.match(textOf(r), /A missing fact is asked as that fact, without asking a yes/, toolName);
+    assert.deepEqual(issues, [], toolName);
+    assert.equal(/** @type {{ why?: string }} */ (logged[0]?.[1])?.why, "db-ask", toolName);
+  }
+});
+
+test("#269: a database-yes ask with no issue and no open flow is refused too", async () => {
+  const { q } = ask({ text: DB_YES });
+  const r = await refuseQuestion(q, { readTasks: () => [], commentsGate: fakeGate({ ok: true }).gate }); // prettier-ignore
+  assert.match(textOf(r), RULE);
+});
+
+test("#269: a question for a missing fact passes; a preset ask and an issue at Direction or Design pass", async () => {
+  const deps = (/** @type {string} */ at) => ({ readTasks: () => [flow("84", at)], commentsGate: fakeGate({ ok: true }).gate }); // prettier-ignore
+  const fact = ask({ issue: 84, text: "Which database host holds the staging data?" }).q;
+  assert.equal(await refuseQuestion(fact, deps("waiting-owner")), undefined);
+  const preset = ask({ issue: 84, preset: "how-far", text: DB_YES }).q;
+  assert.equal(await refuseQuestion(preset, deps("waiting-owner")), undefined);
+  for (const at of ["direction", "design"]) {
+    assert.equal(await refuseQuestion(ask({ issue: 84, text: DB_YES }).q, deps(at)), undefined, at);
+  }
+});
+
+test("#269: a title-only flow task (no flow property) at Direction or Design passes a database-yes question", async () => {
+  for (const [name, at] of /** @type {const} */ ([
+    ["Direction", "direction"],
+    ["Design", "design"],
+  ])) {
+    const { flow: _, ...rest } = flow("84", at);
+    const task = { ...rest, title: `#84 · ${name} · triage 0/2 · fix 0/3` };
+    const deps = { readTasks: () => [task], commentsGate: fakeGate({ ok: true }).gate };
+    assert.equal(await refuseQuestion(ask({ issue: 84, text: DB_YES }).q, deps), undefined, name);
+  }
+});
+
 test("an inferred issue that changes during the GitHub read (A closes, B is the sole open one): refused, ask again", async () => {
   const { q, logged } = ask();
   const boards = [[flow("165", "design")], [flow("166", "design")]];

@@ -4,7 +4,7 @@
 // passed as explicit dependencies.
 import { randomUUID } from "node:crypto";
 import { parseJSON } from "../../lib/json.js";
-import { ACCEPT_LABEL } from "../../lib/wait-labels.js";
+import { ACCEPT_LABEL, isMoveLabel } from "../../lib/wait-labels.js";
 import { issueLabel } from "../../lib/issue-ref.js";
 import { cancelKimiBoardTask } from "../mcp-tools/kimi-tool.js";
 import { acceptReview } from "../mcp-tools/publish-accept.js";
@@ -64,18 +64,7 @@ export function answerTurn(task) {
     (task.preset === "way" || task.preset === "go-live" || task.preset === "base-repo") && task.note
       ? `\n\nSetup: ${task.note}`
       : "";
-  // The owner's answer on a wait card ended the wait (#112 R11c). The pick is the move (#153):
-  // the note says what it did (tasks-store.js pickMove); a card from before #153 names the move to make.
-  const wait =
-    task.wait !== true || task.issue == null
-      ? ""
-      : task.note?.startsWith("The pick ")
-        ? `\n\nThe wait is answered. ${task.note}`
-        : `\n\nThe wait is answered: move ${issueLabel(task.issue)} with {op:"flow", issue:${JSON.stringify(task.issue)}, to:${JSON.stringify(task.answer)}}.`;
-  // "Accept" on a known-problems card (#240, tasks-store.wait.accept.js): the problems accepted
-  // unfixed are the card's why, so the agent reads them with the answer.
-  const accepted =
-    wait && task.answer === ACCEPT_LABEL && task.why ? `\n\nAccepted as they are, not fixed: ${task.why}` : ""; // prettier-ignore
+  const wait = waitLines(task);
   return {
     type: "user",
     parent_tool_use_id: null,
@@ -85,12 +74,41 @@ export function answerTurn(task) {
         {
           type: "text",
           text:
-            `[User answered question ${task.id} — "${task.title}"]\n\nAnswer: ${task.answer}${setup}${wait}${accepted}\n\n` +
+            `[User answered question ${task.id} — "${task.title}"]\n\nAnswer: ${task.answer}${setup}${wait}\n\n` +
             "Act on this now: relay/apply it and move dependent work. (Already marked done on the board.)",
         },
       ],
     },
   };
+}
+
+/** The lines the owner's answer on a wait card adds to the answer turn; "" for any other task.
+ * @param {Task} task @returns {string} */
+function waitLines(task) {
+  if (task.wait !== true || task.issue == null) return "";
+  // The owner's answer on a wait card ended the wait (#112 R11c). The pick is the move (#153):
+  // the note says what it did (tasks-store.js pickMove); a card from before #153 names the move to make.
+  const wait = task.note?.startsWith("The pick ")
+    ? `\n\nThe wait is answered. ${task.note}`
+    : `\n\nThe wait is answered: move ${issueLabel(task.issue)} with {op:"flow", issue:${JSON.stringify(task.issue)}, to:${JSON.stringify(task.answer)}}.`;
+  // "Accept" on a known-problems card (#240, tasks-store.wait.accept.js): the problems accepted
+  // unfixed are the card's why, so the agent reads them with the answer.
+  const accepted =
+    task.answer === ACCEPT_LABEL && task.why ? `\n\nAccepted as they are, not fixed: ${task.why}` : ""; // prettier-ignore
+  // A move pick only moves the issue (#269): it is never the owner's yes to what the wait asked.
+  const moveOnly = isMoveLabel(task.answer) ? moveOnlyLine(task.why) : "";
+  return `${wait}${accepted}${moveOnly}`;
+}
+
+/** The line a move pick on a wait card adds to the answer turn (#269): the pick is a move only,
+ * not the owner's yes to the wait's why (quoted), and a database change is never asked.
+ * @param {string | undefined} why @returns {string} */
+function moveOnlyLine(why) {
+  const asked = why ? ` (${JSON.stringify(why)})` : "";
+  return (
+    `\n\nThis pick is a move only: it is not the owner's yes to the wait's why${asked}. ` +
+    "A database change is never asked of the owner: the owner's yes to the Design covers it, and only CI applies it, never by hand."
+  );
 }
 
 /** The turn for words the owner typed on a preset question (#151 C5): kept, never recorded; the

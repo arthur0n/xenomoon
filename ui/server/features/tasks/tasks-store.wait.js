@@ -23,6 +23,8 @@ import { isP0Card, nextP0, p0Answer, p0Card, p0Options, p0Shown, p0Told } from "
 import { LOST_CARD_WHY, WAIT_WHY } from "./tasks-store.wait.why.js";
 import { contextRefusal } from "../../../lib/card-context.js";
 import { issueLabel } from "../../../lib/issue-ref.js";
+import { MOVE_LABEL } from "../../../lib/wait-labels.js";
+import { DB_ASK_RULE, isDbAsk } from "../../../lib/db-ask.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("./flow-machine.js").WaitFlow} WaitFlow */
@@ -92,7 +94,8 @@ function moveOption(state, to, rules) {
   const lands = landingOf(state, to, rules);
   const name = DISPLAY_NAMES[lands] ?? lands;
   const drop = dropsOf(state, to);
-  const label = to === state.from ? `Go on at ${name}` : `${drop ? "Back to" : "Go to"} ${name}`;
+  const prefix = to === state.from ? MOVE_LABEL.goOn : drop ? MOVE_LABEL.backTo : MOVE_LABEL.goTo;
+  const label = `${prefix} ${name}`;
   const kept = drop ? `cancels ${drop.text}` : "keeps every approval";
   const held =
     lands === to ? "" : `; the project's rules stop it there, not at ${DISPLAY_NAMES[to] ?? to}`;
@@ -284,6 +287,15 @@ export function waitHold(list, op, now, rules) {
   const carded = withWaitCard(list, key, now, op._by, LOST_CARD_WHY, rules, op._session);
   if (!carded.card) return { list, error };
   return { list: carded.list, error: `${error} Card ${carded.card} is open now.`, write: true };
+}
+
+/** Why op "flow" into a plain wait (no package, adopt or accept) whose why asks the owner a
+ * database yes is refused (#269), or undefined: nothing moves (tasks-store.js flowMove).
+ * @param {{ to?: string, why?: string, package?: unknown, adopt?: unknown, accept?: unknown }} op
+ * @returns {string | undefined} */
+export function dbWaitRefusal(op) {
+  const plain = op.to === "waiting-owner" && !op.package && !op.adopt && !op.accept;
+  return plain && isDbAsk(op.why) ? `op "flow" refused: ${DB_ASK_RULE} Nothing moved.` : undefined; // prettier-ignore
 }
 
 /** Why a board op on a wait card is refused, or undefined (#112 R11b, R11d, R11e): only the

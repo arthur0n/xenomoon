@@ -12,6 +12,7 @@ import { addQuestion, normalizeQ, readTasks } from "../features/tasks/tasks-stor
 import { keptOwnWords } from "../features/tasks/tasks-store.setup.js";
 import { isWaitCard } from "../features/tasks/tasks-store.wait.js";
 import { refuseQuestion } from "./question-gate.js";
+import { ownerText } from "../../lib/db-ask.js";
 import { questionIssue } from "../features/tasks/flow-task.js";
 import { PROJECT_DIR } from "../core/config.js";
 import { projectConfig } from "../cli/issuekit-lib.js";
@@ -448,6 +449,7 @@ async function askFree(send, log, input, key) {
     toolName: "mcp__ui__ask",
     agent,
     question: input.question,
+    text: ownerText(input),
     log,
   });
   if (refused) return refused;

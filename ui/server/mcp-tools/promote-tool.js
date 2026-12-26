@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { addPromotion, summarize } from "../features/promotions/promotions-store.js";
-import { locate } from "../features/promotions/promote-run.js";
+import { isPlainName, locate, NOT_PLAIN_NAME } from "../features/promotions/promote-run.js";
 import { prepareProjectLesson } from "../features/promotions/promote-run.lesson.js";
 import { PROJECT_DIR } from "../core/config.js";
 
@@ -23,6 +23,8 @@ function unappliable(kind, name) {
     const prepared = prepareProjectLesson(PROJECT_DIR, name);
     return prepared.ok ? null : `promote REJECTED: ${prepared.refusal}`;
   }
+  if (!isPlainName(name))
+    return `promote REJECTED: ${kind}/${name} is ${NOT_PLAIN_NAME}. Nothing was filed.`;
   const { src, dst } = locate(kind, name, PROJECT_DIR);
   if (existsSync(dst))
     return (

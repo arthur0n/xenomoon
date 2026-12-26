@@ -11,6 +11,21 @@ import { isLockTimeout, withFileLock } from "../../../lib/file-lock.js";
 
 export const PROMOTE_KINDS = new Set(["skills", "agents", "tools"]);
 
+// One plain name: letters, digits, - _ . only, not starting with a dot, at most 120 characters
+// (what promotions-store.js addPromotion keeps of a name).
+const PLAIN_NAME_RE = /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,119}$/;
+
+/** Whether a capability name is one plain name, the only form that is joined into a location.
+ * The one rule for the promote tool, promoteOne and doctor.
+ * @param {string} name @returns {boolean} */
+export function isPlainName(name) {
+  return typeof name === "string" && PLAIN_NAME_RE.test(name);
+}
+
+/** Why such a name is refused, for the refusal messages. */
+export const NOT_PLAIN_NAME =
+  "not one plain name (letters, digits, - _ . only, not starting with a dot, at most 120 characters)";
+
 // smoke_*.gd / play_*.gd auto-join the gate by filename glob (tools/lib/checks.sh
 // run_gd_bots) — no explicit reference needed.
 const AUTO_GLOB_RE = /^(smoke|play)_.*\.gd$/;
@@ -79,6 +94,8 @@ function movePath(src, dst) {
  * @returns {{ ok: boolean, msg: string }} */
 export function promoteOne(kind, name, projectDir, opts = {}) {
   if (!PROMOTE_KINDS.has(kind)) return { ok: false, msg: `skip ${kind}/${name}: unknown kind` };
+  if (!isPlainName(name))
+    return { ok: false, msg: `skip ${kind}/${name}: ${NOT_PLAIN_NAME}; nothing was moved` };
   const pluginDir = opts.pluginDir ?? FRAMEWORK_PLUGIN_DIR;
   ensureDomainLibrary(pluginDir); // lazily heal the pack's learning scaffolds (idempotent)
   const { src, dst } = locate(kind, name, projectDir, pluginDir);

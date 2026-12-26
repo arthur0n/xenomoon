@@ -99,6 +99,55 @@ test("promoteOne: an explicit base pluginDir keeps the project-path message and 
   assert.ok(existsSync(path.join(basePlugin, "skills", "project-thing", "SKILL.md")));
 });
 
+/** Names that are not one plain name: a folder step, a separator, longer than the store keeps,
+ * a leading dot. */
+const NOT_PLAIN = ["../outside", "sub/thing", "sub\\thing", "a".repeat(121), ".hidden"];
+
+test("isPlainName: letters, digits, - _ . only, no leading dot, at most 120 characters", async () => {
+  const { isPlainName } = await import("./promote-run.js");
+  for (const name of ["neat-thing", "profile_frame.gd", "helper.md", "a".repeat(120)])
+    assert.equal(isPlainName(name), true, name);
+  for (const name of [...NOT_PLAIN, "", "..", "has space"]) assert.equal(isPlainName(name), false);
+});
+
+test("promoteOne: a name that is not one plain name is refused and nothing is moved", () => {
+  const root = path.join(scratch, "bad-name");
+  const project = path.join(root, "project");
+  const fixturePlugin = path.join(root, "plugin-fixture");
+  // A real source under the joined location, so only the name check can stop the move.
+  const outside = path.join(project, ".claude", "outside");
+  mkdirSync(outside, { recursive: true });
+  writeFileSync(path.join(outside, "SKILL.md"), "---\nname: outside\n---\nAgnostic.\n");
+  for (const name of NOT_PLAIN) {
+    const r = promoteOne("skills", name, project, { pluginDir: fixturePlugin });
+    assert.equal(r.ok, false);
+    assert.match(r.msg, /: not one plain name/);
+  }
+  assert.ok(existsSync(path.join(outside, "SKILL.md")));
+  assert.ok(!existsSync(fixturePlugin));
+});
+
+test("promoteOne: an old stored approved row with a bad name is refused when it is run", async () => {
+  const root = path.join(scratch, "old-row");
+  const project = path.join(root, "project");
+  const fixturePlugin = path.join(root, "plugin-fixture");
+  mkdirSync(path.join(project, "tools", "sub"), { recursive: true });
+  writeFileSync(path.join(project, "tools", "sub", "x.gd"), "extends Node\n");
+  const { addPromotion, decide, approvedPending } = await import("./promotions-store.js");
+  const [row] = addPromotion({ kind: "tools", name: "sub/x.gd" }, "2026-01-01T00:00:00Z");
+  assert.ok(row);
+  decide(row.id, "approved", "2026-01-01T00:00:01Z");
+  for (const p of approvedPending()) {
+    const r = promoteOne(p.kind, p.name, project, { pluginDir: fixturePlugin });
+    assert.equal(r.ok, false);
+    assert.match(r.msg, /^skip tools\/sub\/x\.gd: not one plain name/);
+  }
+  assert.ok(existsSync(path.join(project, "tools", "sub", "x.gd")));
+  assert.ok(!existsSync(fixturePlugin));
+  // The stored row stays as it was.
+  assert.equal(approvedPending()[0]?.name, "sub/x.gd");
+});
+
 test("businessTermsFor: reads the project file from the project folder's internal library", () => {
   const project = path.join(scratch, "terms-project");
   mkdirSync(path.join(project, ".claude", "library"), { recursive: true });

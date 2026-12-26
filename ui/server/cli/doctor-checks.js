@@ -22,7 +22,7 @@ import { prepareGame } from "./materialize.js";
 import { AGENT_REGISTRY } from "../agents/registry.js";
 import { ensureDomainLibrary } from "../features/promotions/ensure-library.js";
 import { readPromotions, approvedPending } from "../features/promotions/promotions-store.js";
-import { locate } from "../features/promotions/promote-run.js";
+import { isPlainName, locate, PROMOTE_KINDS } from "../features/promotions/promote-run.js";
 import { registerInstall, readRegistry } from "./install-registry.js";
 import { listeningServers, orphans, report } from "./orphan-servers.js";
 import { hooksOffWarning } from "./install-main-guard.js";
@@ -398,6 +398,8 @@ const requested = readPromotions().filter((p) => p.status === "requested").lengt
 // erodes trust in the board. Split appliable from dead and say which is which.
 const approvedEntries = approvedPending();
 const appliable = approvedEntries.filter((p) => {
+  // A name that is not one plain name never applies: no location is built from it.
+  if (PROMOTE_KINDS.has(p.kind) && !isPlainName(p.name)) return false;
   const loc = locate(p.kind, p.name, PROJECT_DIR);
   return loc !== null && existsSync(loc.src) && !existsSync(loc.dst);
 });
@@ -407,7 +409,7 @@ if (requested || approvedEntries.length) {
     `  ⇧ promotions: ${requested} awaiting a decision, ${appliable.length} approved+appliable` +
       (appliable.length ? " — run `npm run promote -- --pending` to apply" : "") +
       (dead
-        ? `; ${dead} approved but UN-APPLIABLE (source gone or target already core) — ` +
+        ? `; ${dead} approved but UN-APPLIABLE (source gone, target already core, or a name that is not one plain name) — ` +
           "reject them on the board with a reason, or re-route the content via the learn-routing skill"
         : "") +
       ".",

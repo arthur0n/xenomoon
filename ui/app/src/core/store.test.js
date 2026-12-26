@@ -6,6 +6,7 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { initialState } from "./state.js";
 import { makeStore, useStore } from "./store.js";
+import { otherSessions } from "../features/tasks/tasks-view.js";
 
 /** @typedef {import("../../../lib/types.js").ServerMsg} ServerMsg */
 /** @param {object} m @returns {ServerMsg} */
@@ -60,6 +61,24 @@ void test("addUser keeps the typed turn pending with the injected cid; the chat 
     { cid: "c1", text: "hi" },
     { cid: "c1", text: "pic", images: ["data:a"] },
   ]);
+});
+
+void test("a status stream message with two live sessions gives the other key; the same keys notify no one (#271)", () => {
+  const store = makeStore();
+  assert.deepEqual(otherSessions(store.getState().liveKeys, "k1"), new Set());
+  store.markLiveSessions({
+    state: "idle",
+    sessionList: [{ key: "k1" }, { key: "k2" }, { id: "x" }],
+  });
+  const keys = store.getState().liveKeys;
+  assert.deepEqual(keys, ["k1", "k2"]);
+  assert.deepEqual(otherSessions(keys, "k1"), new Set(["k2"]));
+  let calls = 0;
+  store.api.subscribe(() => (calls += 1));
+  store.markLiveSessions({ sessionList: [{ key: "k1" }, { key: "k2" }] });
+  assert.equal(calls, 0);
+  store.markLiveSessions({ sessionList: [{ key: "k1" }] });
+  assert.deepEqual(otherSessions(store.getState().liveKeys, "k1"), new Set());
 });
 
 void test("useStore returns the selected part of the given store's state", () => {

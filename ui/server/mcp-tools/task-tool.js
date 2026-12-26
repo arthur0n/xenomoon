@@ -164,7 +164,9 @@ function answerOp(input, send, key) {
   // A refusal is reported first, then op "flow"'s or op "next"'s status line, then the board.
   const notice = pauseNoticeFor(PROJECT_DIR, input.op, [error, info], othersRunning());
   const more = error ? null : moreWorkFor(input, list, now, key);
-  const tail = !short ? summarize(list) : !error && shortAnswer(input, by, before, list, agentId);
+  const tail = !short
+    ? summarize(list, key)
+    : !error && shortAnswer(input, by, before, list, agentId);
   return [error, info, more, notice, tail].filter(Boolean).join("\n");
 }
 

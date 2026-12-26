@@ -206,7 +206,7 @@ export function mergeMainPart(x, timeoutMs) {
       if (stop) return stop;
       const checks = await watchChecks(x, ctx.mainPr, ctx.mainDir, timeoutMs, { progress: progressOf(ctx), stage: "merge-main" }); // prettier-ignore
       if (!("ok" in checks)) return checks;
-      const r = await x.issuekit(["pr", "merge", String(ctx.mainPr), "--when-green", "--expect-head", String(ctx.mainHead)], ctx.mainDir); // prettier-ignore
+      const r = await x.turn(ctx, "merge-main", ctx.mainDir, () => x.issuekit(["pr", "merge", String(ctx.mainPr), "--when-green", "--expect-head", String(ctx.mainHead)], ctx.mainDir)); // prettier-ignore
       return r.code === 0 ? { ok: true } : refusedOrConflict("merge-main", r);
     },
     async (ctx) => (await x.prMerged(ctx.mainPr, ctx.mainDir)) || developLanded(x, ctx),

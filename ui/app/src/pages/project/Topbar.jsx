@@ -7,7 +7,7 @@ import { WindowGuard } from "../../components/WindowGuard.jsx";
 import { chipPath, homePath, pageTitle } from "../../features/project/header-text.js";
 import { PANELS, panelButton } from "../../core/panel-prefs.js";
 import { useProject } from "../../core/project-info.js";
-import { useStore } from "../../core/store.js";
+import { appStore, useStore } from "../../core/store.js";
 import { modals } from "../../core/modals.js";
 import ApprovalsPill from "../../features/approvals/ApprovalsPill.jsx";
 import AutonomousPill from "../../features/autonomous/AutonomousPill.jsx";
@@ -80,8 +80,10 @@ function SessionStatus() {
   );
 }
 
-/** "stuck since HH:MM" while this project's status (/api/status/stream, #130) is stuck; else nothing. */
-function StuckNote() {
+/** "stuck since HH:MM" while this project's status (/api/status/stream, #130) is stuck; else nothing.
+ * The page's one status stream: each message's live session keys also go into the store (#271,
+ * the board's "other session" mark). */
+export function StuckNote() {
   const [status, setStatus] = useState(/** @type {{ state?: string, since?: string }} */ ({}));
   useEffect(() => {
     if (typeof EventSource === "undefined") return undefined;
@@ -89,6 +91,7 @@ function StuckNote() {
     es.onmessage = (e) => {
       const data = /** @type {unknown} */ (JSON.parse(String(e.data)));
       setStatus(/** @type {{ state?: string, since?: string }} */ (data));
+      appStore.markLiveSessions(data);
     };
     return () => {
       es.close();

@@ -6,8 +6,9 @@
 import { PROJECT_DIR } from "../../core/config.js";
 import { issueArg } from "../../../lib/issue-ref.js";
 import { readBuildOutside } from "../../../lib/project-settings.js";
-import { findOpenFlow, isOpenFlow, openObjective, stateOf } from "./flow-task.js";
+import { findOpenFlow, flowIssueOf, heldByOther, isOpenFlow, stateOf } from "./flow-task.js";
 import { outsideStop } from "./flow-task.outside.js";
+import { callerGoal, liveSession } from "./tasks-store.session.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
@@ -42,15 +43,22 @@ export function projectBuildOutside() {
   }
 }
 
-/** The places the open flow issues of the board take. @param {Task[]} list @param {boolean} buildOutside */
-export const placesTaken = (list, buildOutside) =>
-  list.filter((t) => isOpenFlow(t) && takesPlace(stateOf(t), buildOutside)).length;
+/** The places the open flow issues of the board take; with `session` (#271), only the issues no
+ * other live session holds (heldByOther): another session's issues take none of its places.
+ * @param {Task[]} list @param {boolean} buildOutside @param {string} [session] */
+export const placesTaken = (list, buildOutside, session) =>
+  list.filter(
+    (t) =>
+      isOpenFlow(t) &&
+      takesPlace(stateOf(t), buildOutside) &&
+      !(session && heldByOther(list, flowIssueOf(t), session, liveSession)),
+  ).length;
 
-/** A new tag without the issues the open objective's tag marked done or dropped: they stay out
- * of the new list. @param {ObjectiveTag | undefined} tag @param {Task[]} list the board before
- * @returns {ObjectiveTag | undefined} */
-export function keepMarkedOut(tag, list) {
-  const old = openObjective(list)?.tag;
+/** A new tag without the issues the caller's open objective's tag marked done or dropped: they
+ * stay out of the new list. @param {ObjectiveTag | undefined} tag @param {Task[]} list the board
+ * before @param {string} [session] the caller's (callerGoal) @returns {ObjectiveTag | undefined} */
+export function keepMarkedOut(tag, list, session) {
+  const old = callerGoal(list, session)?.tag;
   if (!tag || !old) return tag;
   const marked = new Set(old.issues.filter((i) => i.mark).map((i) => i.issue));
   return { ...tag, issues: tag.issues.filter((i) => !marked.has(i.issue)) };
@@ -93,10 +101,12 @@ const FORM =
 export function moreWorkLine({ op, issue, list, key = "", now, paused, buildOutside }) {
   if ((op !== "flow" && op !== "next") || issue === undefined || paused) return null;
   if (!INTERVIEWS.has(stateOf(findOpenFlow(list, String(issue)))?.at ?? "")) return null;
-  const tag = openObjective(list)?.tag;
+  // The chat's own goal and its own issues (#271): `key` is its session.
+  const session = key || undefined;
+  const tag = callerGoal(list, session)?.tag;
   if (tag?.shape === "serial") return null;
   const places = placesOf(tag);
-  const free = places - placesTaken(list, buildOutside);
+  const free = places - placesTaken(list, buildOutside, session);
   const day = now.slice(0, 10);
   if (free <= 0 || asked.get(key) === day) return null;
   markAsked(key, day);

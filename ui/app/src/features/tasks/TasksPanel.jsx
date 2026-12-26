@@ -7,15 +7,22 @@ import { boardAskSettled, boardAskStamp } from "../approvals/card-rules.js";
 import { NEXT_STATUS, TICK } from "./task-rules.js";
 import TaskAnswer from "./TaskAnswer.jsx";
 import TaskRow from "./TaskRow.jsx";
-import { boardList, makeAnswerLatch, rowKey, rowView, tickStamps } from "./tasks-view.js";
+import {
+  boardList,
+  makeAnswerLatch,
+  otherSessions,
+  rowKey,
+  rowView,
+  tickStamps,
+} from "./tasks-view.js";
 import { useRetire } from "./useRetire.js";
 
 /** @typedef {import("../../../../lib/types.js").Task} Task */
 
 /** One row with the state the board keeps per row: the last status seen (the tick
  * stamps when it turns done, updateRow), and the answer sent but not yet confirmed (submitAnswer).
- * @param {{ task: Task, send: (msg: object) => void, fading: boolean }} props */
-function BoardRow({ task, send, fading }) {
+ * @param {{ task: Task, send: (msg: object) => void, fading: boolean, others?: ReadonlySet<string> }} props */
+function BoardRow({ task, send, fading, others }) {
   const [prevStatus, setPrevStatus] = useState(task.status);
   const [stamps, setStamps] = useState(0);
   const [answering, setAnswering] = useState(false);
@@ -66,6 +73,7 @@ function BoardRow({ task, send, fading }) {
     <TaskRow
       task={task}
       send={send}
+      others={others}
       extraClasses={extra}
       tickClass={stamps > 0 ? "struck" : ""}
       tickKey={stamps}
@@ -78,11 +86,17 @@ function BoardRow({ task, send, fading }) {
   );
 }
 
-/** @param {{ send: (msg: object) => void }} props */
+/** The board. `others`, the project's other live sessions (#271): the status stream's live keys
+ * (the Topbar's stream puts them in the store) minus this page's session key; a goal of one of them
+ * shows unpinned and marked, a goal whose session is gone is the shared one (the server's rule).
+ * @param {{ send: (msg: object) => void }} props */
 export default function TasksPanel({ send }) {
   const tasks = useStore((s) => s.tasks);
+  const liveKeys = useStore((s) => s.liveKeys);
+  const ownKey = useStore((s) => s.session.key);
+  const others = useMemo(() => otherSessions(liveKeys, ownKey), [liveKeys, ownKey]);
   const { dismissed, fading } = useRetire(tasks);
-  const { visible, live } = useMemo(() => boardList(tasks, dismissed), [tasks, dismissed]);
+  const { visible, live } = useMemo(() => boardList(tasks, dismissed, others), [tasks, dismissed, others]); // prettier-ignore
   return (
     <>
       <div className="side-head">
@@ -94,7 +108,13 @@ export default function TasksPanel({ send }) {
       <div className="rail-body">
         <div id="tasks-list">
           {visible.map((t) => (
-            <BoardRow key={rowKey(t)} task={t} send={send} fading={fading.has(t.id)} />
+            <BoardRow
+              key={rowKey(t)}
+              task={t}
+              send={send}
+              fading={fading.has(t.id)}
+              others={others}
+            />
           ))}
         </div>
         <div

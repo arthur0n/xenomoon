@@ -67,6 +67,7 @@ export default function SessionList({ row, sessions, api, busy, stale, run }) {
         <li key={s.key} className="session" data-state={s.state}>
           <span className="session-state">{s.label}</span>
           <span className="session-text" title={s.text || undefined}>
+            {s.issues ? `${s.issues}${s.text ? " · " : ""}` : ""}
             {plainText(s.text)}
           </span>
           <span className="session-actions">

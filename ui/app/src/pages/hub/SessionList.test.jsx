@@ -126,6 +126,18 @@ void test("two sessions show both lines, each with its Open and Stop under disti
   assert.equal(labels[2], "Open session 2 (working: Read a.js) of alpha");
 });
 
+void test("a session's issues come before its line; a session with none shows its line as before (#271)", () => {
+  const list = [
+    { key: "s1", state: "idle", lastLine: "Building", issues: [12] },
+    { key: "s2", state: "idle", lastLine: "Two", issues: ["x#12", 3] },
+    { key: "s3", state: "idle", lastLine: "Plain" },
+    { key: "s4", state: "idle", lastLine: "", issues: [5] },
+  ];
+  const { container } = mount(setup().view(rowOf(list)));
+  const texts = [...container.querySelectorAll(".session-text")].map((el) => el.textContent);
+  assert.deepEqual(texts, ["#12 · Building", "x#12, #3 · Two", "Plain", "#5"]);
+});
+
 void test("pressing a session's Stop runs api.stopSession(row id, key) through run", () => {
   const { stops, runs, view } = setup();
   const { container } = mount(view(rowOf()));

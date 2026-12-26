@@ -15,16 +15,35 @@ export const FADE_AFTER_MS = 5000;
 /** The fade itself; must match the `.task-row.fading` CSS transition in features/tasks/tasks-board.css. */
 export const FADE_MS = 420;
 
-/** The tasks shown, the objective pinned first and the rest in the given order (a stable sort),
+/** The keys of the project's other live sessions, as the page knows them.
+ * @typedef {ReadonlySet<string>} OtherSessions */
+
+/** The project's other live sessions: every live key (the status stream's, store.js liveKeys) but
+ * this page's own session key. Before the stream's first message, or with one session, none.
+ * @param {readonly string[]} liveKeys @param {string | undefined} ownKey @returns {OtherSessions} */
+export const otherSessions = (liveKeys, ownKey) => new Set(liveKeys.filter((k) => k !== ownKey));
+
+/** A goal another live session set (#271): its `session` is one of `others`. The server's rule: a
+ * goal with no session, or whose session is gone, is the shared one, so it is not marked.
+ * @param {Task} t @param {OtherSessions} [others] */
+export const otherSessionGoal = (t, others) =>
+  t.kind === "objective" && !!t.session && !!others?.has(t.session);
+
+/** This page's goal or the shared one, pinned first. @param {Task} t @param {OtherSessions} [others] */
+const pinned = (t, others) => t.kind === "objective" && !otherSessionGoal(t, others);
+
+/** The tasks shown, this session's objective pinned first (another session's shows in its place,
+ * unpinned, #271) and the rest in the given order (a stable sort),
  * and the live count (shown and not done) for the section badge. A setup question (#151) is kept
  * in the store as the record its answer is written to, but shows only as the chat card: never on
  * the board, never in the count. A how-far or ordinary question still shows.
  * @param {readonly Task[]} tasks @param {ReadonlySet<string>} dismissed
+ * @param {OtherSessions} [others] the project's other live sessions
  * @returns {{ visible: Task[], live: number }} */
-export function boardList(tasks, dismissed) {
+export function boardList(tasks, dismissed, others) {
   const visible = tasks
     .filter((t) => !dismissed.has(t.id) && !isSetupPreset(t.preset))
-    .sort((a, b) => Number(b.kind === "objective") - Number(a.kind === "objective"));
+    .sort((a, b) => Number(pinned(b, others)) - Number(pinned(a, others)));
   return { visible, live: visible.filter((t) => t.status !== "done").length };
 }
 
@@ -111,10 +130,10 @@ export const tickStamps = (prevStatus, status) =>
 /** @typedef {{ className: string, title: string, sigil: string | null, label: string, color: string | null }} OwnerStamp */
 
 /** The owner stamp: flow → plain "Flow"; agent → sigil + role tinted by its color when the creator
- * is known, else a generic "A"/"Agent"; user → "Objective", "ASYNC TODO" (an owner to-do, #216)
- * or "You" (a question).
- * @param {Task} t @returns {OwnerStamp} */
-export function ownerStamp(t) {
+ * is known, else a generic "A"/"Agent"; user → "Objective" ("Objective · other session" for
+ * another session's goal, #271), "ASYNC TODO" (an owner to-do, #216) or "You" (a question).
+ * @param {Task} t @param {OtherSessions} [others] @returns {OwnerStamp} */
+export function ownerStamp(t, others) {
   if (t.kind === "flow")
     return {
       className: "owner-chip owner-flow",
@@ -141,7 +160,8 @@ export function ownerStamp(t) {
       color: agentColor(agent),
     };
   }
-  const label = t.kind === "objective" ? "Objective" : isAsyncTodo(t) ? "ASYNC TODO" : "You";
+  const goal = otherSessionGoal(t, others) ? "Objective · other session" : "Objective";
+  const label = t.kind === "objective" ? goal : isAsyncTodo(t) ? "ASYNC TODO" : "You";
   return { className: "owner-chip owner-user", title: "", sigil: null, label, color: null };
 }
 
@@ -178,9 +198,10 @@ export function sliceViews(t) {
  */
 
 /** What one row shows. `tickTable`/`nextStatus` are task-rules.js TICK and NEXT_STATUS.
- * @param {Task} t @param {StatusTable} tickTable @param {StatusTable} nextStatus @returns {RowView} */
-export function rowView(t, tickTable, nextStatus) {
-  const owner = ownerStamp(t);
+ * @param {Task} t @param {StatusTable} tickTable @param {StatusTable} nextStatus
+ * @param {OtherSessions} [others] the project's other live sessions (ownerStamp) @returns {RowView} */
+export function rowView(t, tickTable, nextStatus, others) {
+  const owner = ownerStamp(t, others);
   const classes = [`status-${t.status}`, `owner-${t.owner}`];
   if (t.kind === "objective") classes.push("kind-objective");
   if (t.kind === "flow") classes.push("kind-flow");

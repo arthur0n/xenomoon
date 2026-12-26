@@ -23,6 +23,7 @@ import { listLabels } from "./issuekit-labels.js";
 import { frameworkPluginDir } from "../core/project-domain.js";
 import { updateCommitted, updateToCommit } from "./issuekit-plumb.branch-update.upstream.js";
 import { withBaseMark } from "./base-repo.js";
+import { withTurnSync } from "./repo-turn.js";
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
 /** @typedef {import("../../lib/github-context.js").IssueRefForm} IssueRefForm */
@@ -418,11 +419,13 @@ function stagedChange(cwd, num) {
  * policy.push).
  * Seams of the tests: `deps.folderRepo` (the commit folder's repo; default gh in cwd),
  * `deps.askGate` (default the commit-gate script), `deps.gh` (labels and override record),
- * `deps.env` (the environment git commits with; default the process's).
+ * `deps.env` (the environment git commits with; default the process's), `deps.turn` (the clock,
+ * sleep and pid check of the wait for the repo's turn, repo-turn.js).
  * The issue is read and labelled in the ISSUES repo; the folder must be the CODE repo (#140). At the
  * parent of a one-child workspace the commit folder is that child (`codeFolder`), and it is printed.
  * @param {string} num @param {Flags} flags
- * @param {{ folderRepo?: (cwd: string) => { repo: string, err: string }, askGate?: typeof askGate, gh?: typeof gh, env?: Record<string, string | undefined> }} [deps]
+ * @param {{ folderRepo?: (cwd: string) => { repo: string, err: string }, askGate?: typeof askGate, gh?: typeof gh, env?: Record<string, string | undefined>,
+ *   turn?: import("./repo-turn.js").TurnDeps<(ms: number) => void> }} [deps]
  */
 export function cmdCommit(num, flags, deps = {}) {
   const { folderRepo: lookup = folderRepo, askGate: ask = askGate, gh: ghFn = gh } = deps;
@@ -464,10 +467,19 @@ export function cmdCommit(num, flags, deps = {}) {
   // worse than no labels.
   // The update's commit carries the mark that says which commits are the base repo's (#236).
   const steps = update ? [{ kind: /** @type {const} */ ("code"), paths: files, message: withBaseMark(full, update.base) }] : commitPlan(files, full, key, form); // prettier-ignore
-  commitSteps(steps, key, form, cwd, () => {
-    assertCommitIdentity(cwd, github, env, readGitFacts, "");
-  });
-  if (update) updateCommitted(cwd, update);
+  // The repo's turn (#271): another commit or publish in this repo, from any of its worktrees,
+  // goes first; after COMMIT_WAIT_MS this one is refused naming it.
+  withTurnSync(
+    cwd,
+    { issue: key, what: "commit" },
+    () => {
+      commitSteps(steps, key, form, cwd, () => {
+        assertCommitIdentity(cwd, github, env, readGitFacts, "");
+      });
+      if (update) updateCommitted(cwd, update);
+    },
+    deps.turn,
+  );
 
   // Bookkeeping, in the same call as the act it records. This used to be a separate model step, and
   // skipping it left merged fixes open forever (the deploy workflow closes on `fixed-pending-deploy`).

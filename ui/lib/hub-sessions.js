@@ -5,13 +5,15 @@
 
 import { LABELS, addressOf, tabNameOf, waitingText } from "./hub-rows.js";
 import { shortenPath } from "./short-path.js";
+import { issueLabel } from "./issue-ref.js";
 
 /** @typedef {import("./hub-rows.js").HubViewRow} HubViewRow */
 
 /** @typedef {"needs-you" | "stuck" | "working" | "idle"} SessionState */
 /** One session of a row. `text` is one line ("" when there is nothing to show); `address` opens
- * the project page attached to this session; `tabName` is the same for the same session.
- * @typedef {{ key: string, state: SessionState, label: string, text: string, address: string, tabName: string }} SessionItem */
+ * the project page attached to this session; `tabName` is the same for the same session; `issues`
+ * names the issues the session holds (#271, "#12, x#3"), absent when it holds none.
+ * @typedef {{ key: string, state: SessionState, label: string, text: string, address: string, tabName: string, issues?: string }} SessionItem */
 /** Where a new session opens: the project page with no session key, in a tab named for this click.
  * @typedef {{ address: string, name: string }} NewSessionTarget */
 
@@ -60,6 +62,17 @@ function textFor(entry, state, row) {
   return lastLine;
 }
 
+/** The issues an entry holds (#271, status.js SessionEntry `issues`) as one text, `#12, x#3`; ""
+ * when it holds none or the server sent none (an older one). A value that is no number or text is skipped.
+ * @param {unknown} issues @returns {string} */
+function issuesOf(issues) {
+  if (!Array.isArray(issues)) return "";
+  const values = /** @type {unknown[]} */ (issues).filter(
+    (v) => (typeof v === "number" || typeof v === "string") && v !== "",
+  );
+  return /** @type {(number | string)[]} */ (values).map((v) => issueLabel(v)).join(", ");
+}
+
 /** The row's sessions in the order sent, only while the row has an address; an entry that is no
  * object or whose `key` fails isSessionKey is dropped, a state other than the four shows as idle.
  * @param {HubViewRow} row @returns {SessionItem[]} */
@@ -75,6 +88,7 @@ export function sessionsOf(row) {
     const key = entry.key;
     if (!isSessionKey(key)) continue;
     const state = stateOf(entry.state);
+    const issues = issuesOf(entry.issues);
     items.push({
       key,
       state,
@@ -82,6 +96,7 @@ export function sessionsOf(row) {
       text: oneLine(textFor(entry, state, row)),
       address: `${base}?session=${encodeURIComponent(key)}`,
       tabName: sessionTabName(key),
+      ...(issues ? { issues } : {}),
     });
   }
   return items;

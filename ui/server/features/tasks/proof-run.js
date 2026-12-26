@@ -5,7 +5,7 @@
 // clears it (proof-run.carry.js, from flow-machine.js enter). The reminder and the hub read it first.
 import { PROOF_STATES } from "./proof-run.carry.js";
 import { outsideList } from "./flow-task.outside.js";
-import { isOpenFlow } from "../../../lib/flow-key.js";
+import { heldByOther, isOpenFlow } from "../../../lib/flow-key.js";
 import { issueArg, issueLabel } from "../../../lib/issue-ref.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
@@ -53,11 +53,20 @@ export const withStart = (run, session, now) => ({
   ...(session ? { session } : {}),
 });
 
+/** The words of a start refused because another live session holds the issue (#271): the delivery
+ * reads them to skip the issue this round. */
+export const HELD_START = "is held by another live session";
+
 /** One start checked and counted on `flow` (the one check-and-write, recordProofStart): refused off
- * a proof state, after PROOF_TRIES starts, or while another session holding the run works.
+ * a proof state, after PROOF_TRIES starts, while another session holding the run works, or (with
+ * `isLive`) when another live session than `session` holds the issue (#271, heldByOther).
  * @param {FlowState} flow @param {string | undefined} session @param {string} now
- * @param {(key: string) => boolean} [works] @returns {{ state: FlowState } | { error: string }} */
-export function startOn(flow, session, now, works) {
+ * @param {(key: string) => boolean} [works] @param {(key: string) => boolean} [isLive]
+ * @returns {{ state: FlowState } | { error: string }} */
+export function startOn(flow, session, now, works, isLive) {
+  const task = /** @type {Task} */ (/** @type {unknown} */ ({ kind: "flow", status: "in_progress", flow })); // prettier-ignore
+  if (isLive && heldByOther([task], flow.issue, session, isLive))
+    return { error: `${issueLabel(flow.issue)} ${HELD_START}; the proof was not started.` };
   const ok = proofStartable(/** @type {Task} */ ({ flow }), works);
   if (ok === undefined) return { error: `${issueLabel(flow.issue)} is no longer at a proof state; the proof was not started.` }; // prettier-ignore
   if (!ok) return { error: `${issueLabel(flow.issue)}: the proof may not start now (${PROOF_TRIES} starts made, or the session that holds it still works); nothing was sent.` }; // prettier-ignore

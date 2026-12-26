@@ -35,6 +35,32 @@ void test("board: the objective is pinned first, the rest keep their order", () 
   );
 });
 
+void test("board: this session's goal and the shared one are pinned; another session's shows unpinned, marked", () => {
+  const tasks = [
+    task({ id: "a" }),
+    task({ id: "gb", kind: "objective", session: "B" }),
+    task({ id: "ga", kind: "objective", session: "A" }),
+    task({ id: "gs", kind: "objective" }),
+  ];
+  const others = new Set(["B"]);
+  assert.deepEqual(
+    boardList(tasks, new Set(), others).visible.map((t) => t.id),
+    ["ga", "gs", "a", "gb"],
+  );
+  assert.equal(rowView(task({ kind: "objective", session: "B" }), TICK, NEXT, others).owner.label, "Objective · other session"); // prettier-ignore
+  assert.equal(rowView(task({ kind: "objective", session: "A" }), TICK, NEXT, others).owner.label, "Objective"); // prettier-ignore
+});
+
+// #271 fix round 1: the server's rule, a goal whose session is gone is the shared one.
+void test("board: a goal whose session is not another live session is pinned and unmarked", () => {
+  const gone = task({ id: "gone", kind: "objective", session: "A" });
+  assert.deepEqual(
+    boardList([task({ id: "a" }), gone], new Set(), new Set()).visible.map((t) => t.id),
+    ["gone", "a"],
+  );
+  assert.equal(rowView(gone, TICK, NEXT, new Set(["C"])).owner.label, "Objective");
+});
+
 void test("board: dismissed tasks are hidden", () => {
   const tasks = [task({ id: "a", status: "done" }), task({ id: "b" })];
   assert.deepEqual(

@@ -33,9 +33,9 @@ export { cleanupLeft } from "./publish-parts.after.js";
  * `ciWaitMs`: the CI wait's time limit (default CI_WAIT_MS); `waitForRunId`, `waitForRun`, `ciLimits` and
  * `config` are the deploy check's (DeployDeps: the wait on a run still going, the project's
  * `.issuekit.json`; real ones when absent); `now` and `sleep` the clock of the wait for the
- * pushed commit (#163).
+ * pushed commit (#163); `turn` the seams of the wait for the repo's turn (#271).
  * @typedef {{ run?: Run, review?: typeof runPrReview, ciWaitMs?: number,
- *   now?: () => number, sleep?: (ms: number) => Promise<void>,
+ *   now?: () => number, sleep?: (ms: number) => Promise<void>, turn?: import("./publish-parts.io.js").Clock["turn"],
  *   waitForRunId?: DeployDeps["waitForRunId"], waitForRun?: DeployDeps["waitForRun"], ciLimits?: DeployDeps["ciLimits"],
  *   config?: DeployDeps["config"], send?: import("./codex-tool.pr-review.js").Send }} PartDeps */
 
@@ -60,7 +60,7 @@ function landedDeployPart(x, d) {
  * a run to the landing point of a route with `live`).
  * @param {PartDeps} [deps] @returns {Partial<Record<PartName | "deploy-landed", ChainPart>>} */
 export function makeParts(deps = {}) {
-  const x = io(deps.run ?? defaultRun, { now: deps.now, sleep: deps.sleep });
+  const x = io(deps.run ?? defaultRun, { now: deps.now, sleep: deps.sleep, turn: deps.turn });
   const review = deps.review ?? runPrReview;
   const send = deps.send ?? (() => {});
   const ciWaitMs = deps.ciWaitMs ?? CI_WAIT_MS;

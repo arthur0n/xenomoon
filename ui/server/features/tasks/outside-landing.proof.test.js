@@ -56,6 +56,53 @@ test("a due Proof is sent once to an idle session, naming repo, ref and sha", ()
   for (const part of [OUTSIDE.repo, OUTSIDE.ref, SHA, "#7"]) assert.ok(text.includes(part), part);
 });
 
+test("#271: the holder of the first due issue is busy: that issue waits, the next one goes to an idle session", () => {
+  const a = { ...session(true), key: "A" };
+  const b = { ...session(), key: "B" };
+  const d = delivery([a, b]);
+  const other = { ...due({ issue: "8" }), id: "t2" };
+  d.deliver([due({ session: "A" }), other]);
+  assert.equal(a.got.length, 0);
+  assert.equal(b.got.length, 1);
+  assert.ok(JSON.stringify(b.got[0]).includes("#8"));
+  assert.equal(d.started(), 0);
+});
+
+test("#271: another session became the holder after the snapshot: the start is refused on the current board, nothing counted or sent; the holder itself, or an unheld issue, starts", () => {
+  /** @param {string | undefined} holder the issue's holder on the current board @param {string} first */
+  const run = (holder, first) => {
+    const current = due(holder ? { session: holder } : {});
+    const a = { ...session(), key: "A" };
+    const b = { ...session(), key: "B" };
+    const live = first === "A" ? [a, b] : [b, a];
+    const deliver = makeProofDelivery({
+      sessions: () => live,
+      startSession: () => a,
+      now: () => 0,
+      paused: () => false,
+      log: () => {},
+      // The store's check-and-write on the current board (the snapshot below shows no holder).
+      recordStart: (_issue, s, now, works, isLive) => {
+        const w = startOn(current.flow, s, now, works, isLive);
+        if ("error" in w) return w;
+        current.flow = w.state;
+        return { list: [current] };
+      },
+    });
+    void deliver([due()]);
+    return { a, b, tries: current.flow.proofRun?.tries };
+  };
+  const held = run("B", "A");
+  assert.equal(held.a.got.length + held.b.got.length, 0);
+  assert.equal(held.tries, undefined);
+  const holder = run("B", "B");
+  assert.equal(holder.b.got.length, 1);
+  assert.equal(holder.tries, 1);
+  const free = run(undefined, "A");
+  assert.equal(free.a.got.length, 1);
+  assert.equal(free.tries, 1);
+});
+
 test("never sent while every session is busy; sent once one is idle", () => {
   const s = session(true);
   const d = delivery([s]);
@@ -204,10 +251,10 @@ function hubDelivery(board, live, o = {}) {
       return { list: board };
     },
     // The store's check-and-write (recordProofStart) on this board: the same startOn.
-    recordStart: (issue, s, now, works) => {
+    recordStart: (issue, s, now, works, isLive) => {
       const t = board.find((x) => x.flow?.issue === issue);
       if (!t?.flow) return { error: "none" };
-      const w = startOn(t.flow, s, now, works);
+      const w = startOn(t.flow, s, now, works, isLive);
       if ("error" in w) return w;
       t.flow = w.state;
       return { list: board };

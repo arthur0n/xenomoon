@@ -5,6 +5,8 @@ import { performance } from "node:perf_hooks";
 import { ISSUEKIT } from "../core/config.js";
 import { conflictBlockerPr } from "../cli/issuekit-plumb.js";
 import { resolveCommand } from "../cli/issuekit-plumb.resolve.js";
+import { holderText, withTurn } from "../cli/repo-turn.js";
+import { progressOf } from "./publish-progress.js";
 
 /** @typedef {import("../features/tasks/publish-chain.js").ChainPart} ChainPart */
 /** @typedef {import("../features/tasks/publish-chain.js").ChainCtx} ChainCtx */
@@ -111,8 +113,10 @@ export function parseJson(s) {
 }
 
 /** The clock and the sleep of the waits (#163); tests pass fakes. The real clock is monotonic
- * (performance.now): a wall clock set back gives no time back to a deadline.
- * @typedef {{ now?: () => number, sleep?: (ms: number) => Promise<void> }} Clock */
+ * (performance.now): a wall clock set back gives no time back to a deadline. `turn`: the seams of
+ * the wait for the repo's turn (#271, repo-turn.js).
+ * @typedef {{ now?: () => number, sleep?: (ms: number) => Promise<void>,
+ *   turn?: import("../cli/repo-turn.js").TurnDeps<(ms: number) => Promise<void>> }} Clock */
 /** @param {number} ms */
 const realSleep = (ms) => new Promise((r) => void setTimeout(r, ms));
 
@@ -170,7 +174,18 @@ export function io(run, clock = {}) {
   };
   const now = clock.now ?? (() => performance.now());
   const sleep = clock.sleep ?? realSleep;
-  return { run, issuekit, ghJson, prOf, prOfBranch, gitOut, prMerged, repoOf, now, sleep };
+  /** Run `fn`, a git part's write in `cwd` (push, merge, cleanup), holding the repo's turn (#271):
+   * a commit or another publish in the same repo goes first, and while it does the part's live
+   * line names it. @template T @param {PublishCtx} ctx @param {string} what the part's name
+   * @param {string} cwd @param {() => Promise<T>} fn @returns {Promise<T>} */
+  const turn = (ctx, what, cwd, fn) =>
+    withTurn(cwd, { issue: ctx.issue, what: `publish ${what}` }, fn, {
+      ...clock.turn,
+      onWait: (h) => {
+        progressOf(ctx)?.count(what, `waiting for the repo's turn: ${holderText(h)} holds it`);
+      },
+    });
+  return { run, issuekit, ghJson, prOf, prOfBranch, gitOut, prMerged, repoOf, now, sleep, turn };
 }
 
 /** @typedef {ReturnType<typeof io>} Io */

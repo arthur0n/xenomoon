@@ -168,6 +168,54 @@ test("sessionList: the merged fields are what they were without the list", () =>
   ]);
 });
 
+/** A flow task of `issue` held by `session`. @param {string} id @param {string} issue
+ * @param {string | undefined} session @param {"pending" | "done"} [status] */
+const flow = (id, issue, session, status = "pending") => ({
+  id,
+  title: `#${issue} · build`,
+  owner: "agent",
+  status,
+  kind: "flow",
+  flow: { issue, step: "build", ...(session ? { session } : {}) },
+});
+
+/** The sessionList of sessions `keys` over the board `tasks`. @param {string[]} keys @param {unknown[]} tasks */
+const held = (keys, tasks) =>
+  statusPayload(
+    keys.map((key) => fake({ key })),
+    NOW,
+    ENV,
+    [],
+    {
+      paused: false,
+      externalRuns: 0,
+      tasks: /** @type {import("../../../lib/types.js").Task[]} */ (tasks),
+    },
+  ).sessionList ?? [];
+
+test("sessionList: `issues` lists the open flows each session holds, in board order (#271)", () => {
+  const out = held(
+    ["a", "b", "c"],
+    [flow("f1", "12", "a"), flow("f2", "15", "b"), flow("f3", "7", "b")],
+  );
+  assert.deepEqual(out[0]?.issues, [12]);
+  assert.deepEqual(out[1]?.issues, [15, 7]);
+  assert.equal("issues" in (out[2] ?? {}), false, "a session with no flow has no `issues`");
+});
+
+test("sessionList: a Done flow, a free flow and another session's flow are not listed (#271)", () => {
+  const out = held(
+    ["a"],
+    [flow("f1", "12", "a", "done"), flow("f2", "13", undefined), flow("f3", "14", "z")],
+  );
+  assert.equal("issues" in (out[0] ?? {}), false);
+});
+
+test("sessionList: a repo-keyed flow is listed as its key text (#271)", () => {
+  const [e] = held(["a"], [flow("f1", "x#12", "a"), flow("f2", "3", "a")]);
+  assert.deepEqual(e?.issues, ["x#12", 3]);
+});
+
 /** A board question asked by the session `by`. @param {string} by */
 const boardQ = (by) =>
   /** @type {import("../../../lib/types.js").Task[]} */ ([

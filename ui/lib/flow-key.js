@@ -24,3 +24,15 @@ export const flowIssueOf = (t) => t.flow?.issue ?? canonicalIssue(FLOW_TITLE.exe
  * @param {Task[]} list @param {string} key @returns {Task | undefined} */
 export const findOpenFlow = (list, key) =>
   list.find((t) => isOpenFlow(t) && flowIssueOf(t) === key);
+
+/** The key of the session that holds the open flow of issue `key` (its `flow.session`, #271) when
+ * it is another live session than `caller`; undefined when the issue is free: no open flow, a flow
+ * no session moved yet (an older board), the caller's own, or a holder that is gone (`isLive`).
+ * @param {Task[]} list @param {string | undefined} key the issue's board key (`12`, `x#12`)
+ * @param {string | undefined} caller the asking session's key
+ * @param {(session: string) => boolean} isLive is the session with this key still there
+ * @returns {string | undefined} */
+export function heldByOther(list, key, caller, isLive) {
+  const holder = key ? findOpenFlow(list, key)?.flow?.session : undefined;
+  return holder && holder !== caller && isLive(holder) ? holder : undefined;
+}

@@ -49,6 +49,23 @@ void test("sessionsOf: one item per valid entry, in order, with address and tab 
   ]);
 });
 
+void test("sessionsOf: `issues` becomes one text of labels; none, an empty list or an older server's entry has none (#271)", () => {
+  const items = sessionsOf(
+    onRow([
+      { key: "a", state: "working", lastLine: "x", issues: [12] },
+      { key: "b", state: "idle", lastLine: "y", issues: ["x#12", 7, null, ""] },
+      { key: "c", state: "idle", lastLine: "z", issues: [] },
+      { key: "d", state: "idle", lastLine: "w" },
+      { key: "e", state: "idle", lastLine: "v", issues: "12" },
+    ]),
+  );
+  assert.deepEqual(
+    items.map((s) => s.issues),
+    ["#12", "x#12, #7", undefined, undefined, undefined],
+  );
+  assert.equal("issues" in (items[3] ?? {}), false);
+});
+
 void test("sessionsOf: waiting shows as needs-you with its waiting text, else its last line, else a sentence", () => {
   const items = sessionsOf(
     onRow([

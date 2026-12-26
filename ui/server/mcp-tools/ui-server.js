@@ -27,6 +27,7 @@ import { readTasks, writeFlowRecord } from "../features/tasks/tasks-store.js";
 import { DOMAIN_PLUGIN_DIR, PROJECT_DIR } from "../core/config.js";
 import { findByKey } from "../core/registry.js";
 import { toolIssueScope } from "./issue-ctx.js";
+import { guardHeld } from "./held-guard.js";
 
 /** `generated.by` of a record the session's library tool writes when the call carries no `_by`
  * (the caller's name, stamped by ui-control.js, gives `agent:<name>`). */
@@ -52,41 +53,45 @@ export function buildUiServer({ waitFor, callers, send, hermesPush, disarm, log,
   return createSdkMcpServer({
     name: "ui",
     version: "0.1.0",
-    tools: [
-      makeFormTool(waitFor, callers, log),
-      // The design tool reads the owner's switches of THIS session at call time (#222).
-      makeDesignTool(waitFor, log, callers, undefined, undefined, undefined, () =>
-        findByKey(key ?? null),
-      ),
-      makeTaskTool(send, key),
-      makeAskTool(send, log, key),
-      makePromoteTool(send),
-      makeHermesTool(send, hermesPush),
-      makeHermesFeedbackTool(send),
-      makeKimiTool({ send, push: hermesPush, waitFor }),
-      makeCodexTool(send, {}, key),
-      makeAutonomousTool(send, disarm),
-      makeSetSkillTool(),
-      makeEpicTool(),
-      makePulseTool(send),
-      makeResearchCheckTool(),
-      makePublishTool(send, {}, key),
-      makePrCommentsTool(send),
-      makePassTool({ waitFor, callers, send, log }),
-      makeRejectFindingTool({ callers, send }),
-      makeLibraryTool({
-        projectDir: PROJECT_DIR,
-        changeDirFor: (issue) => changeDirFor(PROJECT_DIR, issue),
-        repoFolders: (issue) => repoChangeFolders(PROJECT_DIR, issue),
-        readTasks,
-        repos: () => toolIssueScope().repos, // a repo key read as every tool reads it (#265)
-        writeFlow: writeFlowRecord,
-        broadcast: (tasks) => {
-          send({ type: "tasks", tasks });
-        },
-        by: LIBRARY_BY,
-        domainLibraryDir: path.join(DOMAIN_PLUGIN_DIR, "library"),
-      }),
-    ],
+    // A write on an issue another live session holds is refused before its handler runs (#271).
+    tools: guardHeld(
+      [
+        makeFormTool(waitFor, callers, log),
+        // The design tool reads the owner's switches of THIS session at call time (#222).
+        makeDesignTool(waitFor, log, callers, undefined, undefined, undefined, () =>
+          findByKey(key ?? null),
+        ),
+        makeTaskTool(send, key),
+        makeAskTool(send, log, key),
+        makePromoteTool(send),
+        makeHermesTool(send, hermesPush),
+        makeHermesFeedbackTool(send),
+        makeKimiTool({ send, push: hermesPush, waitFor }),
+        makeCodexTool(send, {}, key),
+        makeAutonomousTool(send, disarm),
+        makeSetSkillTool(),
+        makeEpicTool(),
+        makePulseTool(send),
+        makeResearchCheckTool(),
+        makePublishTool(send, {}, key),
+        makePrCommentsTool(send),
+        makePassTool({ waitFor, callers, send, log }),
+        makeRejectFindingTool({ callers, send }),
+        makeLibraryTool({
+          projectDir: PROJECT_DIR,
+          changeDirFor: (issue) => changeDirFor(PROJECT_DIR, issue),
+          repoFolders: (issue) => repoChangeFolders(PROJECT_DIR, issue),
+          readTasks,
+          repos: () => toolIssueScope().repos, // a repo key read as every tool reads it (#265)
+          writeFlow: writeFlowRecord,
+          broadcast: (tasks) => {
+            send({ type: "tasks", tasks });
+          },
+          by: LIBRARY_BY,
+          domainLibraryDir: path.join(DOMAIN_PLUGIN_DIR, "library"),
+        }),
+      ],
+      key,
+    ),
   });
 }

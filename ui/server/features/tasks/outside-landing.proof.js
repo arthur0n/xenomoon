@@ -3,12 +3,12 @@
 // no session at all, one is started); never while busy; sent again 30 minutes later at the earliest.
 // The same delivery starts a proof built in the hub (#241) after 5 minutes with no move, once its
 // deploy is finished; both read and write the proof run (proof-run.js): 3 starts, then one notice.
-import { isOpenFlow } from "../../../lib/flow-key.js";
+import { heldByOther, isOpenFlow } from "../../../lib/flow-key.js";
 import { issueLabel } from "../../../lib/issue-ref.js";
 import { outsideList } from "./flow-task.outside.js";
 import { shq } from "../../../lib/shell.js";
 import { openQuestionOn } from "../../core/issue-work.js";
-import { PROOF_QUIET_MS, PROOF_TRIES, hubProofDue, proofStartText, proofStartable, stoppedNotice, triesOf } from "./proof-run.js"; // prettier-ignore
+import { HELD_START, PROOF_QUIET_MS, PROOF_TRIES, hubProofDue, proofStartText, proofStartable, stoppedNotice, triesOf } from "./proof-run.js"; // prettier-ignore
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
@@ -49,7 +49,7 @@ const userTurn = (text) => ({
 
 /** @typedef {(issue: string, fn: (run: ProofRun | undefined) => ProofRun) => { list: Task[] } | { error: string }} WriteRun */
 /** One start checked and counted in one write (tasks-store.proof-run.js recordProofStart).
- * @typedef {(issue: string, session: string | undefined, now: string, works: (key: string) => boolean) => { list: Task[] } | { error: string }} RecordStart */
+ * @typedef {(issue: string, session: string | undefined, now: string, works: (key: string) => boolean, isLive: (key: string) => boolean) => { list: Task[] } | { error: string }} RecordStart */
 /**
  * @typedef {{ sessions: () => ProofTarget[], startSession: () => ProofTarget, now: () => number,
  *   paused: () => boolean, log?: (line: string) => void, deployed?: (issue: string) => Promise<boolean>,
@@ -105,28 +105,35 @@ export function makeProofDelivery(deps) {
     return false;
   };
   /** Push `text` to a free session (the run's own first), started when none is live; the start written.
-   * @param {Task} t @param {string} text @param {Set<ProofTarget>} used @returns {boolean} false: no session free */
+   * @param {Task} t @param {string} text @param {Set<ProofTarget>} used
+   * @returns {"sent" | "skip" | "end"} skip: no free session may take this issue (its holder works,
+   *   #271), the next one is tried; end: no session is free, the round ends */
   const send = (t, text, used) => {
     const flow = /** @type {FlowState} */ (t.flow);
     const live = deps.sessions().filter((s) => !s.done && !s.inbox.closed);
-    const free = live.filter((s) => !s.busy.value && !used.has(s));
+    // Another live session's issue never goes to this one (#271): only its holder may get it.
+    const isLive = (/** @type {string} */ k) => live.some((s) => s.key === k);
+    const mine = (/** @type {ProofTarget} */ s) => !heldByOther([t], flow.issue, s.key, isLive);
+    const idle = live.filter((s) => !s.busy.value && !used.has(s));
+    const free = idle.filter(mine);
     const own = free.find((s) => s.key && s.key === flow.proofRun?.session);
     const target = own ?? free[0] ?? (live.length ? null : deps.startSession());
-    if (!target) return false;
+    if (!target) return idle.length ? "skip" : "end";
     // The start checked and counted on the current board first (#241); a refused one sends nothing.
     const works = (/** @type {string} */ key) => live.some((s) => s.key === key && s.busy.value);
-    const w = recordStart(flow.issue, target.key, iso(), works);
+    // Another live session may hold the issue by now (#271): refused there, the issue is skipped.
+    const w = recordStart(flow.issue, target.key, iso(), works, isLive);
     if ("error" in w) {
       log(`${issueLabel(flow.issue)}: proof start not sent: ${w.error}`);
-      return true;
+      return w.error.includes(HELD_START) ? "skip" : "sent";
     }
     deps.broadcast?.({ type: "tasks", tasks: w.list });
     target.inbox.push(userTurn(text));
     used.add(target);
-    return true;
+    return "sent";
   };
   /** The outside landings' Proof turns (#191). @param {Task[]} due @param {Set<ProofTarget>} used
-   * @returns {boolean} false: no session free, the round ends */
+   * @returns {boolean} false: no session is free, the round ends (an issue whose holder works is skipped) */
   const sendOutside = (due, used) => {
     for (const t of due) {
       const flow = /** @type {FlowState} */ (t.flow);
@@ -134,7 +141,9 @@ export function makeProofDelivery(deps) {
       const last = sent.get(key);
       if (last !== undefined && deps.now() - last < PROOF_RETRY_MS) continue;
       if (!mayStart(t, deps.sessions())) continue;
-      if (!send(t, proofText(flow), used)) return false;
+      const r = send(t, proofText(flow), used);
+      if (r === "end") return false;
+      if (r === "skip") continue;
       sent.set(key, deps.now());
       log(`${issueLabel(flow.issue)}: Proof turn sent (${outsideList(flow).map((o) => o.sha.slice(0, 12)).join(", ")})`); // prettier-ignore
     }
@@ -152,8 +161,10 @@ export function makeProofDelivery(deps) {
       const board = deps.readTasks ? deps.readTasks() : list;
       const fresh = board.find((x) => x.id === t.id);
       if (!fresh || sigOf(fresh) !== sigOf(t) || deps.paused()) continue;
-      if (board.some((q) => openQuestionOn(q, issue))) continue;
-      if (!send(fresh, proofStartText(/** @type {FlowState} */ (fresh.flow)), used)) return;
+      if (board.some((q) => openQuestionOn(q, issue, fresh.flow?.session))) continue;
+      const r = send(fresh, proofStartText(/** @type {FlowState} */ (fresh.flow)), used);
+      if (r === "end") return;
+      if (r === "skip") continue;
       log(`${issueLabel(issue)}: proof started by the hub`);
     }
   };

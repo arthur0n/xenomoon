@@ -26,12 +26,21 @@ const SSE_HEADERS = Object.freeze({
 
 /** The project fields whose change is worth an event, as one comparable string.
  * @param {unknown} view @returns {string} */
-function projectChangeKey(view) {
+export function projectChangeKey(view) {
   const v = /** @type {Record<string, unknown>} */ (view ?? {});
-  // Each session's own fields, so a change in one session alone is an event (#156).
+  // Each session's own fields, so a change in one session alone is an event (#156); its held
+  // issues (#271) only when present, so an entry with none keeps the key it had before.
   const list = /** @type {Record<string, unknown>[]} */ (
     Array.isArray(v.sessionList) ? v.sessionList : []
-  ).map((e) => [e.key, e.id, e.state, e.lastLine, e.activity, e.waiting]);
+  ).map((e) => [
+    e.key,
+    e.id,
+    e.state,
+    e.lastLine,
+    e.activity,
+    e.waiting,
+    ...(e.issues === undefined ? [] : [e.issues]),
+  ]);
   // The pause and the running count (#168) and the row Open target (#192): a change of one alone is an event.
   const own = [v.state, v.sessions, v.lastLine, v.activity, v.since, v.waitingKey, list];
   // The alert keys (#216): a new board question or ASYNC TODO alone is an event.

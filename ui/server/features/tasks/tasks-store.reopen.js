@@ -9,7 +9,7 @@
 //    none refuses it; no proof at all does not. GitHub that cannot be read refuses; only a
 //    project with no GitHub repo goes on unread. Reads and normal moves never reopen.
 import { DISPLAY_NAMES, DONE, STEP_IDS, move, title as flowTitle } from "./flow-machine.js";
-import { FLOW_VERSION, findOpenFlow, flowIssueOf, flowLine, issueKeyOf, makeTask, markObjective, startRules, stateOf } from "./flow-task.js"; // prettier-ignore
+import { FLOW_VERSION, findOpenFlow, flowIssueOf, flowLine, issueKeyOf, makeTask, markObjective, startRules, stateOf, withHolder } from "./flow-task.js"; // prettier-ignore
 import { flowHoldRefusal, pauseHoldRefusal } from "./flow-task.holds.js";
 import { issuesReader } from "./publish-check.js";
 import { issueState, newestProof, reopenIfClosed } from "../../cli/issue-reopen.js";
@@ -72,7 +72,9 @@ function notFailed(key, projectDir, deps) {
  * Done (Done's exit): undefined for any other op. The Done task on the board is moved by the machine's own Done → Proof failed and opened
  * again; with none, a new task starts at Proof failed. The objective's done mark is cleared in the
  * same list. Refused (nothing changed) unless the newest proof comment says failed.
- * @param {Task[]} list @param {FlowOpInput} op @param {string} now @param {ProjectRules} rules
+ * @param {Task[]} list @param {FlowOpInput} op @param {string} now
+ * @param {ProjectRules & { session?: string }} rules `session`: the agent's, which then holds the
+ *   flow (#271); none (the owner's pick, the server's own move): the holder stays as it is
  * @param {string} projectDir @param {PublishDeps} [deps]
  * @returns {{ list: Task[], error?: string, info?: string } | undefined} */
 export function doneExit(list, op, now, rules, projectDir, deps) {
@@ -86,7 +88,8 @@ export function doneExit(list, op, now, rules, projectDir, deps) {
   const moved = current ? move(current, FAILED).state : undefined;
   /** @type {FlowState} */
   const base = moved ?? { issue: key, at: FAILED, triage: 0, fix: 0, prFix: 0, v: FLOW_VERSION };
-  const flow = withFailNotice(current, base, now); // the failed proof's laptop notice (#241)
+  // The failed proof's laptop notice (#241); the agent's session that reopens it holds it (#271).
+  const flow = withHolder(withFailNotice(current, base, now), rules.session);
   const fields = { flow, title: flowTitle(flow), status: /** @type {Task["status"]} */ ("in_progress") }; // prettier-ignore
   const next = done
     ? list.map((t) => (t === done ? { ...t, ...fields } : t))

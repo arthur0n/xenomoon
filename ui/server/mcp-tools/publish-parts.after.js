@@ -179,7 +179,7 @@ export function cleanupPart(x) {
   return part(
     "cleanup",
     async (ctx) => {
-      const r = await x.issuekit(["cleanup", "--apply"], ctx.mainDir);
+      const r = await x.turn(ctx, "cleanup", ctx.mainDir, () => x.issuekit(["cleanup", "--apply"], ctx.mainDir)); // prettier-ignore
       const left = await cleanupLeft(x, ctx);
       if (!left.length) return { ok: true };
       const list = left.map((l) => `  • ${l}`).join("\n");

@@ -57,6 +57,8 @@ import { closedEarly, earlyClose } from "./tasks-store.early.js";
 import { proofOnlyRefusal } from "./tasks-store.proof-only.js";
 import { doneExit, doneLine, flowMoveHold, reopenPlacement, withReopenNote } from "./tasks-store.reopen.js"; // prettier-ignore
 import { assertIdentityCurrent } from "../../core/gh-token.js";
+import { callerGoal, goalRefusal, heldRefusalFor, putGoal } from "./tasks-store.session.js";
+export { heldRefusalFor };
 import { isAsyncTodo } from "../../../lib/async-todo.js";
 import { issueArg, issueLabel } from "../../../lib/issue-ref.js";
 import { ownListRepoNames } from "../../../lib/github-context.js";
@@ -218,13 +220,14 @@ function todoGuard(list, op) {
   return `op "add" refused: "${asked.title}" is a question, and an owner task is an ASYNC TODO, a real to-do only. A question goes through the ask tool; a to-do is written as an action ("Upload the logo").`;
 }
 
-/** Why a board op is refused (flowGuard, presetGuard, waitCardGuard, todoGuard), or undefined.
+/** Why a board op is refused (flowGuard, presetGuard, waitCardGuard, goalRefusal, todoGuard), or undefined.
  * @param {Task[]} list @param {Parameters<typeof applyTaskOp>[0]} op @param {OpOrigin} origin
  * @returns {string | undefined} */
 const boardGuard = (list, op, origin) =>
   flowGuard(list, op, origin) ??
   presetGuard(list, op, origin) ??
   waitCardGuard(list, op, origin) ??
+  goalRefusal(list, op, origin) ??
   todoGuard(list, op);
 
 /**
@@ -232,10 +235,11 @@ const boardGuard = (list, op, origin) =>
  * moves it may make (flowLine). No issue and an open objective with a tag: one line per issue
  * of the tag (objectiveLines), printed once by summarize under OBJECTIVE. Read-only: the caller never writes the board for it.
  * @param {Task[]} list @param {string | number | undefined} issue
- * @param {import("./flow-task.js").ProjectRules} rules
+ * @param {import("./flow-task.js").ProjectRules & { session?: string }} rules
  * @returns {{ error?: string, info?: string }} */
 function nextOp(list, issue, rules) {
-  const lines = issue == null || issue === "" ? objectiveLines(list) : undefined;
+  // The caller's goal (#271): `rules.session`.
+  const lines = issue == null || issue === "" ? objectiveLines(list, undefined, rules.session) : undefined; // prettier-ignore
   // The lines themselves print once, under the OBJECTIVE line of the board summary.
   if (lines)
     return { info: 'op "next": the line for each issue of the objective is under OBJECTIVE.' };
@@ -286,7 +290,7 @@ export function applyTaskOp(op, now, origin = {}, publishDeps) {
   if (op.slice != null) return sliceOp(list, op, {}, now);
   const refused = boardGuard(list, op, origin);
   if (refused) return { list, error: refused };
-  if (op.op === "objective") return writeObjective(list, op, now);
+  if (op.op === "objective") return writeObjective(list, op, now, origin.session);
   if (op.op === "add") {
     const specs = Array.isArray(op.tasks) ? op.tasks : [op];
     for (const spec of specs) {
@@ -402,9 +406,13 @@ function flowOp(list, given, now, publishDeps, ownerPick) {
   const found = resolvedFlowOp(list, given, projectIssueCtx(PROJECT_DIR, publishDeps));
   if ("error" in found) return { list, error: found.error };
   const op = found.op;
+  // The owner's pick and a move of the server's own (no session) skip the hold and set nothing (#271).
+  const session = ownerPick ? undefined : op._session;
+  const held = heldRefusalFor(list, op.issue, session, `op "${op.op}"`);
+  if (held) return { list, error: held };
   const read = flowRules(list, op, ownerPick);
   if ("error" in read) return { list, error: read.error };
-  const rules = read.rules;
+  const rules = { ...read.rules, session };
   // Read-only: op "next" answers from the list and never writes it.
   if (op.op === "next") return { list, ...nextOp(list, op.issue, rules) };
   // `accept` (#240) is checked once, before a slice mark, an early close, a repair or any write.
@@ -444,7 +452,7 @@ export function ownerMove(list, issue, to, now) {
 /** The move of op "flow" under `rules`, nothing written (flowOp writes the list when it changed):
  * the owner's pause, the wait, then setFlow, and the wait card a move into the wait opens.
  * @param {Task[]} list @param {Parameters<typeof applyTaskOp>[0]} op @param {string} now
- * @param {import("./flow-task.js").ProjectRules} rules
+ * @param {import("./flow-task.js").FlowOpts} rules with `session`, the agent's session the move stamps (#271)
  * @param {import("./publish-check.js").PublishDeps} [publishDeps]
  * @returns {{ list: Task[], error?: string, info?: string }} */
 function flowMove(list, op, now, rules, publishDeps) {
@@ -585,20 +593,24 @@ export { openObjective };
  * "close these issues" drifted into three new PRs). It is a task because the board already
  * persists across sessions, is re-read every turn, and is echoed in every tool result —
  * `summarize` prints it FIRST, so the aim re-enters context on every board call without a
- * new subsystem. At most one open: setting again REPLACES the title (same id); `status:"done"`
- * closes it — that close is the session's closure, not the last receipt. owner:"user" keeps it
+ * new subsystem. At most one open per session (#271): the caller's goal, else the shared one (no
+ * live session, tasks-store.session.js callerGoal), is the one set; setting again REPLACES the title
+ * (same id), takes it for the caller (`session`) and closes the other shared goals; another live
+ * session's goal is never touched. `status:"done"` closes the caller's (else the shared one) — that
+ * close is the session's closure, not the last receipt. owner:"user" keeps it
  * clear of the pruner and every agent task-closer; only the human or the orchestrator ends it.
  * A `tag` (ObjectiveTag) records how the request's issues run; it is checked first (a bad one
  * refuses the whole op), a new one replaces the stored one (the issues it marked done or dropped
  * stay out of the new one, more-work.js keepMarkedOut, #244), and a call without
  * one keeps it.
  * @param {Task[]} list @param {{ title?: string, note?: string, status?: string, _by?: string, tag?: unknown }} op @param {string} now
+ * @param {string} [session] the caller's key (OpOrigin.session); none: the shared goal
  * @returns {{ list: Task[], error?: string }} */
-function setObjective(list, op, now) {
+function setObjective(list, op, now, session) {
   const checked = op.tag === undefined ? {} : objectiveTag(op.tag);
   if (checked.error) return { list, error: checked.error };
-  const open = openObjective(list);
-  const tag = keepMarkedOut(checked.tag, list);
+  const open = callerGoal(list, session);
+  const tag = keepMarkedOut(checked.tag, list, session);
   if (op.status === "done") {
     return {
       list: open ? list.map((t) => (t.id === open.id ? { ...t, status: "done" } : t)) : list,
@@ -614,16 +626,14 @@ function setObjective(list, op, now) {
   }
   if (!title) return { list };
   const note = op.note != null ? String(op.note).slice(0, 500) : open?.note;
-  const extra = { ...(note ? { note } : {}), ...(tag ? { tag } : {}) };
-  if (open) return { list: list.map((t) => (t.id === open.id ? { ...t, title, ...extra } : t)) };
-  const spec = { title, note, owner: "user", status: "in_progress", agent: op._by };
-  return { list: [...list, { ...makeTask(list, { ...spec, kind: "objective" }, now), ...extra }] };
+  return { list: putGoal(list, open, { title, note, tag, session, agent: op._by }, now) };
 }
 
 /** setObjective, written unless refused (a refused op writes nothing).
- * @param {Task[]} list @param {Parameters<typeof setObjective>[1]} op @param {string} now */
-function writeObjective(list, op, now) {
-  const res = setObjective(list, op, now);
+ * @param {Task[]} list @param {Parameters<typeof setObjective>[1]} op @param {string} now
+ * @param {string} [session] see setObjective */
+function writeObjective(list, op, now, session) {
+  const res = setObjective(list, op, now, session);
   if (!res.error) writeTasks(res.list);
   return res;
 }
@@ -790,13 +800,14 @@ export function closeStragglerTasks(running, anyBackgroundLive = true) {
 
 /** One-line summary for the tool result. Always names the still-open tasks so the
  * agent can tell at a glance whether its work is closed (not just a count).
- * @param {Task[]} list @returns {string} */
-export function summarize(list) {
+ * @param {Task[]} list @param {string} [session] the caller's: its goal leads (#271, callerGoal)
+ * @returns {string} */
+export function summarize(list, session) {
   // The objective leads every result — the aim re-enters context on every board call.
-  const aim = openObjective(list);
+  const aim = callerGoal(list, session);
   // A tagged objective lists its issues under it, the same lines as op "next" with no issue.
   const lines =
-    objectiveLines(list)
+    objectiveLines(list, undefined, session)
       ?.map((l) => `${l}\n`)
       .join("") ?? "";
   const head = aim ? `OBJECTIVE: ${aim.title}\n${lines}` : "";

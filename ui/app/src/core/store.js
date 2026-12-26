@@ -21,7 +21,19 @@ import { reduce } from "./reducer.js";
  * @property {() => void} markReconnecting - status "reconnecting…"
  * @property {() => void} markEnded - retries spent: running cleared, status "ended — refresh…"
  * @property {(text: string, images?: string[]) => string} addUser - a typed turn, pending until its `user_ack`; returns its cid
+ * @property {(status: unknown) => void} markLiveSessions - one status stream message: its `sessionList` keys become `liveKeys` (#271); the same keys change nothing
  */
+
+/** The session keys of one status stream message (`/api/status/stream`, its `sessionList`), in
+ * its order; an entry without a string key is skipped, a message without a list gives none.
+ * @param {unknown} status @returns {string[]} */
+export function liveSessionKeys(status) {
+  const list = /** @type {{ sessionList?: unknown } | null} */ (status)?.sessionList;
+  if (!Array.isArray(list)) return [];
+  return /** @type {unknown[]} */ (list)
+    .map((e) => /** @type {{ key?: unknown } | null} */ (e)?.key)
+    .filter((k) => typeof k === "string");
+}
 
 /** A client turn id in the server's `[A-Za-z0-9_-]{1,64}` rule (a random UUID).
  * @returns {string} */
@@ -81,6 +93,12 @@ export function makeStore({ newCid = defaultCid } = {}) {
       const turn = { cid, text, ...(images?.length ? { images } : {}) };
       update((s) => ({ ...s, pendingTurns: [...s.pendingTurns, turn] }));
       return cid;
+    },
+    markLiveSessions: (status) => {
+      const keys = liveSessionKeys(status);
+      const now = api.getState().liveKeys;
+      if (keys.length === now.length && keys.every((k, i) => k === now[i])) return;
+      update((s) => ({ ...s, liveKeys: keys }));
     },
   };
 }

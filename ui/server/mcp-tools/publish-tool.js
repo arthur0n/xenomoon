@@ -20,6 +20,7 @@ import { ALREADY_DONE, chainFor, runChain } from "../features/tasks/publish-chai
 import { writeBlocked } from "../features/tasks/tasks-store.blocked.js";
 import { writeReview } from "../features/tasks/tasks-store.review.js";
 import { applyTaskOp, readTasks } from "../features/tasks/tasks-store.js";
+import { heldRefusalFor } from "../features/tasks/tasks-store.session.js";
 import { recordProofStart } from "../features/tasks/tasks-store.proof-run.js";
 import { proofStartText } from "../features/tasks/proof-run.js";
 import { makeParts } from "./publish-parts.js";
@@ -166,6 +167,7 @@ function withDefaults(send, deps, key) {
     ...adoptDefaults(deps),
     now,
     send,
+    session: key,
   };
 }
 /** @typedef {ReturnType<typeof withDefaults>} Deps */
@@ -174,7 +176,8 @@ function withDefaults(send, deps, key) {
  * @param {string | number | undefined} raw @param {Deps} d
  * @returns {string | { issue: string, state: FlowState }} */
 function preflight(raw, d) {
-  const r = resolveToolIssue(raw, d.readBoard());
+  const board = d.readBoard();
+  const r = resolveToolIssue(raw, board);
   if (!r.ok && r.reason === "not-an-issue") return `publish refused: issue must be an issue number, e.g. issue:84. ${NOTHING_RUN}`; // prettier-ignore
   const pause = d.readPause(d.projectDir);
   if (pause) return pauseRefusal("the publish tool", pause.since);
@@ -185,6 +188,9 @@ function preflight(raw, d) {
   const open = r.task;
   const state = open && (open.flow ?? fromLegacyTitle(open.title));
   if (!state) return `publish refused: ${issueLabel(issue)} has no open flow task. ${NOTHING_RUN}`;
+  // Another live session's issue: nothing runs (#271).
+  const held = heldRefusalFor(board, issue, d.session, "publish");
+  if (held) return `${held} ${NOTHING_RUN}`;
   if (state.at !== "publish")
     return `publish refused: ${issueLabel(issue)} is at ${DISPLAY_NAMES[state.at] ?? state.at}, not at Publish. ${NOTHING_RUN}`; // prettier-ignore
   return { issue, state };

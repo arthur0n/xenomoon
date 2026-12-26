@@ -8,7 +8,8 @@ import {
   allowedMoves,
   fromLegacyTitle,
 } from "./flow-machine.js";
-import { findOpenFlow, flowLine, issueKeyOf, openObjective } from "./flow-task.js";
+import { findOpenFlow, flowLine, issueKeyOf } from "./flow-task.js";
+import { callerGoal } from "./tasks-store.session.js";
 import { issueArg, issueLabel } from "../../../lib/issue-ref.js";
 import { placesOf, placesTaken, projectBuildOutside } from "./more-work.js";
 import { PROJECT_DIR } from "../../core/config.js";
@@ -82,11 +83,11 @@ function waitingLine(r) {
 
 /** The rows that may move now: every started issue goes on; serial → with none started, the
  * first issue; parallel → issues not started in tag order while fewer than `limit` places are
- * taken on the whole board (more-work.js placesTaken, #244: the same count as the question; an
+ * taken by the caller's issues (more-work.js placesTaken, #244, #271: the same count as the question; an
  * issue that only waits takes no place). An issue waiting for another issue is not available
  * (waitsOnIssue).
  * @param {Row[]} live @param {import("../../../lib/types.js").ObjectiveTag} tag
- * @param {number} taken the places taken on the whole board @returns {Set<Row>} */
+ * @param {number} taken the places taken @returns {Set<Row>} */
 function movingRows(live, tag, taken) {
   const free = live.filter((r) => !waitsOnIssue(r));
   const moving = new Set(free.filter((r) => r.open));
@@ -123,10 +124,12 @@ function movingLine(r, asker, holder, rules) {
  * among moving issues the first at an owner stop asks, the first at Commit/Publish holds the turn.
  * `rules` default to the project's (guidanceRules); each issue's line adds its How far stop
  * (issueStop) unless `rules` names one, so no line sends the agent past the stop.
+ * With `session` (#271): that session's goal (callerGoal), and only its issues take places.
  * @param {Task[]} list @param {import("./flow-task.js").ProjectRules} [rules]
+ * @param {string} [session] the caller's
  * @returns {string[] | undefined} */
-export function objectiveLines(list, rules = guidanceRules()) {
-  const tag = openObjective(list)?.tag;
+export function objectiveLines(list, rules = guidanceRules(), session) {
+  const tag = callerGoal(list, session)?.tag;
   if (!tag) return undefined;
   /** @type {Row[]} */
   const rows = tag.issues.map((i) => {
@@ -135,7 +138,7 @@ export function objectiveLines(list, rules = guidanceRules()) {
     return { n: i.issue, mark: i.mark, open: !!open, ...(state ? { state } : {}) };
   });
   const live = rows.filter((r) => !r.mark);
-  const taken = placesTaken(list, rules.buildOutside ?? projectBuildOutside());
+  const taken = placesTaken(list, rules.buildOutside ?? projectBuildOutside(), session);
   const moving = movingRows(live, tag, taken);
   const order = live.filter((r) => moving.has(r));
   const asker = order.find(atOwnerStop);

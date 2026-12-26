@@ -128,6 +128,26 @@ test("no loop over two mid-work issues: 84, then 85, then nothing on the third t
   assert.equal(decide({ tasks: [flowOf("84"), flowOf("85", "fix")], nudged })?.issue, "85");
 });
 
+/** #84 held by session `s` (`flow.session`, #271). @param {string} s @returns {Task} */
+const heldBy = (s) => ({ ...flow("build"), flow: { issue: "84", at: "build", triage: 0, fix: 0, session: s } }); // prettier-ignore
+/** Only session A and B are live. @param {string} k */
+const isLive = (k) => k === "A" || k === "B";
+
+test("#271: another live session's issue is not nudged; its holder's, a gone holder's, and an old flow's are", () => {
+  assert.equal(decide({ tasks: [heldBy("A")], own: { session: "B", isLive } }), null);
+  assert.equal(decide({ tasks: [heldBy("A")], own: { session: "A", isLive } })?.nudge, TEXT_84);
+  assert.equal(decide({ tasks: [heldBy("C")], own: { session: "B", isLive } })?.nudge, TEXT_84);
+  assert.equal(decide({ tasks: [flow("build")], own: { session: "B", isLive } })?.nudge, TEXT_84);
+});
+
+test("#271: a free question holds only its asker's issues", () => {
+  const asked = (/** @type {string} */ k) => ({ ...question("pending"), askedBy: k });
+  const own = { session: "A", isLive };
+  assert.equal(decide({ tasks: [heldBy("A"), asked("A")], own }), null);
+  assert.equal(decide({ tasks: [heldBy("A"), asked("B")], own })?.nudge, TEXT_84);
+  assert.equal(decide({ tasks: [heldBy("A"), question("pending")], own }), null, "no asker: as before"); // prettier-ignore
+});
+
 const CLEAN = { type: "result", subtype: "success", is_error: false };
 
 /** The hook over a fake inbox and a board the test changes between turn ends; `end` runs one

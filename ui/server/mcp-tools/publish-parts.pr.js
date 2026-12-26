@@ -63,7 +63,7 @@ export function pushPart(x) {
       if (r.stdout.includes("nothing to publish")) return { ok: true };
       const args = pushArgs(r.stdout, ctx.branch);
       if (!args) return { blocked: "push-unread", text: clip(`push-check printed no push for ${ctx.branch}:\n${r.stdout}`) }; // prettier-ignore
-      const p = await x.run("git", args, { cwd: ctx.worktree });
+      const p = await x.turn(ctx, "push", ctx.worktree, () => x.run("git", args, { cwd: ctx.worktree })); // prettier-ignore
       return p.code === 0 ? { ok: true } : refused("push", p);
     },
     async (ctx) => {
@@ -392,7 +392,7 @@ export function mergePart(x) {
     async (ctx) => {
       if (!reviewPassedAtHead(ctx))
         return { blocked: "merge-no-receipt", text: `No review has passed on the pull request's head commit ${String(ctx.head ?? "(unknown)").slice(0, 12)} in this run, so nothing was merged.` }; // prettier-ignore
-      const r = await x.issuekit(["pr", "merge", String(ctx.pr), "--when-green", "--expect-head", String(ctx.head)], ctx.worktree); // prettier-ignore
+      const r = await x.turn(ctx, "merge", ctx.worktree, () => x.issuekit(["pr", "merge", String(ctx.pr), "--when-green", "--expect-head", String(ctx.head)], ctx.worktree)); // prettier-ignore
       return r.code === 0 ? { ok: true } : refusedOrConflict("merge", r);
     },
     (ctx) => x.prMerged(ctx.pr, ctx.worktree),

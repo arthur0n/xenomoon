@@ -76,8 +76,10 @@ function changeKey(list, flow, n) {
  * the hub, so an issue at Build is not mid-work here (#191).
  * A hub-built proof (#241) gets the words that start it (`proof` set: the start is written on its
  * run when sent); the proof run is read first (issueWithWork, `works`: its session still works).
+ * `own`: the ending session; an issue another live session holds is skipped (#271).
  * @param {{ tasks: Task[], pendingCards: number, runningAgents: number, ended: TurnEnd,
- *   ownerTyped?: boolean, nudged?: Nudged, buildOutside?: boolean, works?: (key: string) => boolean }} input
+ *   ownerTyped?: boolean, nudged?: Nudged, buildOutside?: boolean, works?: (key: string) => boolean,
+ *   own?: import("./issue-work.js").Own }} input
  * @returns {Nudge | null}
  */
 export function turnEndNudge({
@@ -89,10 +91,11 @@ export function turnEndNudge({
   nudged,
   buildOutside,
   works,
+  own,
 }) {
   if (ended !== "done" || ownerTyped || pendingCards > 0 || runningAgents > 0) return null;
   for (const t of tasks) {
-    const n = issueWithWork(t, tasks, buildOutside, works);
+    const n = issueWithWork(t, tasks, buildOutside, works, own);
     if (n === undefined) continue;
     const key = changeKey(tasks, t, n);
     if (nudged?.get(n) === key) continue;
@@ -263,7 +266,8 @@ export function makeTurnEnd({
     };
     // The proof run's holder works when it is another session that is busy (#241).
     const holderWorks = (/** @type {string} */ k) => k !== key && works(k);
-    const res = turnEndNudge({ tasks, ...seen, ended, ownerTyped, nudged, works: holderWorks });
+    const own = key ? { session: key } : undefined; // another live session's issue is not nudged (#271)
+    const res = turnEndNudge({ tasks, ...seen, ended, ownerTyped, nudged, works: holderWorks, own }); // prettier-ignore
     textWait.line = "";
     if (res) {
       // The flow nudge first: the text wait is not looked at on the same turn end.

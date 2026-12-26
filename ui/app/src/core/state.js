@@ -80,6 +80,7 @@
  * @property {import("../../../lib/types.js").Autonomous} autonomousMode - the standing Main Goal + ON/OFF flag (header badge)
  * @property {Omit<import("../../../lib/types.js").Pulse, "seen">} pulse - ambient landing sweep; the LED reads this (server owns it, `seen` stays server-side)
  * @property {import("../../../lib/types.js").OwnerRules} ownerRules - this session's owner switches and their lines (#222), replaced by every `ownerRules` snapshot
+ * @property {readonly string[]} liveKeys - the keys of the project's live sessions, this one included, from the status stream's `sessionList` (store.js markLiveSessions, #271); empty before its first message
  */
 
 /** @returns {State} */
@@ -126,5 +127,6 @@ export function initialState() {
       lastError: null,
     },
     ownerRules: { findings: false, design: false, lines: [] },
+    liveKeys: [],
   };
 }

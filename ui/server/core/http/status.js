@@ -13,6 +13,7 @@ import { isAsyncTodo } from "../../../lib/async-todo.js";
 import { PASS_TOOL } from "../../../lib/permission-buttons.js";
 import { presetFields } from "../../../lib/question-preset.js";
 import { issueTitle } from "../../../lib/issue-title.js";
+import { flowIssueOf, isOpenFlow } from "../../../lib/flow-key.js";
 // The name rule lives in project-state.js (one copy for /api/state and /api/status).
 export { statusName } from "./project-state.js";
 
@@ -28,8 +29,9 @@ export { statusName } from "./project-state.js";
 /** @typedef {"idle" | "working" | "stuck" | "waiting"} StatusState */
 /** One session's own entry: `id` is its SDK session id (null until known), `state` decided for it
  * alone by the merged rules, `activity` absent when it has none, `waiting` the text of its newest
- * card (absent without one).
- * @typedef {{ key: string, id: string | null, state: StatusState, lastLine: string, activity?: string, waiting?: string }} SessionEntry */
+ * card (absent without one), `issues` the open flows the session holds (#271, heldIssues; absent
+ * when it holds none, and from an older server).
+ * @typedef {{ key: string, id: string | null, state: StatusState, lastLine: string, activity?: string, waiting?: string, issues?: (number | string)[] }} SessionEntry */
 /** `since` (ISO time of the stuck session's last message) is present only when state is "stuck".
  * `activity` (the most recently active session's tool in use or last text line, stream.js
  * activityLine) is absent when that session has none. `waitingKey` (present only when state is
@@ -219,6 +221,7 @@ function sessionEntry(s, now, tasks) {
   const asked = askedCard(s.key, tasks);
   const waiting = card ? pendingText(card.msg) : (asked?.title ?? "");
   const state = stateOf(!!card || !!asked || !!textWaitLine(s), isStuck(s, now), isWorking(s));
+  const issues = heldIssues(s.key, tasks);
   return {
     key: s.key,
     id: s.id ?? null,
@@ -226,8 +229,19 @@ function sessionEntry(s, now, tasks) {
     lastLine: s.lastLine,
     ...(s.activity ? { activity: s.activity } : {}),
     ...(waiting ? { waiting } : {}),
+    ...(issues.length ? { issues } : {}),
   };
 }
+
+/** The open (not Done) flows on the board the session `key` holds (#271, FlowState.session), in
+ * board order, each as issueField gives it: a number, or a repo key's text (`"x#12"`).
+ * @param {string} key @param {Task[]} tasks @returns {(number | string)[]} */
+const heldIssues = (key, tasks) =>
+  tasks.flatMap((t) => {
+    if (!isOpenFlow(t) || t.flow?.session !== key) return [];
+    const { issue } = issueField({ issue: flowIssueOf(t) });
+    return issue ? [issue] : [];
+  });
 
 /** The `issue` field of a status item: the task's issue when it names one (#211), a repo key as its
  * text (#265, presetFields), else nothing.

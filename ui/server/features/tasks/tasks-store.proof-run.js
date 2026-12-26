@@ -25,9 +25,11 @@ export function writeProofRun(issue, fn) {
 
 /** One start of the proof of `issue`, to session `session` at ISO time `now`, checked and counted
  * in one write on the current board (startOn): refused past PROOF_TRIES starts or while another
- * session in `works` holds the run. Every start goes through it before its words are sent: the
- * Publish answer, the reminder, the hub. @param {string | number} issue
+ * session in `works` holds the run, or (with `isLive`) while another live session holds the issue
+ * (#271). Every start goes through it before its words are sent: the Publish answer, the reminder,
+ * the hub. @param {string | number} issue
  * @param {string | undefined} session @param {string} now
- * @param {(key: string) => boolean} [works] @returns {RunWrite} */
-export const recordProofStart = (issue, session, now, works) =>
-  writeFlowRecord(issue, (flow) => startOn(flow, session, now, works));
+ * @param {(key: string) => boolean} [works] @param {(key: string) => boolean} [isLive]
+ * @returns {RunWrite} */
+export const recordProofStart = (issue, session, now, works, isLive) =>
+  writeFlowRecord(issue, (flow) => startOn(flow, session, now, works, isLive));

@@ -35,7 +35,7 @@ import {
   stampLandAfter,
   waitsForCommit,
 } from "./flow-task.outside.js";
-import { FLOW_TITLE, findOpenFlow, flowIssueOf, isOpenFlow } from "../../../lib/flow-key.js";
+import { FLOW_TITLE, findOpenFlow, flowIssueOf, heldByOther, isOpenFlow } from "../../../lib/flow-key.js"; // prettier-ignore
 import { issueArg, issueLabel, parseIssueRef, resolveIssue } from "../../../lib/issue-ref.js";
 import { withFailNotice } from "./proof-run.carry.js";
 import { PROOF_STATES, PROOF_TRIES, triesOf } from "./proof-run.js";
@@ -115,30 +115,49 @@ export const isCallersTask = (t, agent, agentId) =>
   (agentId == null || t.agentId === agentId);
 
 // The open-flow predicate and the issue lookup live in ui/lib/flow-key.js (#179).
-export { FLOW_TITLE, findOpenFlow, flowIssueOf, isOpenFlow };
+export { FLOW_TITLE, findOpenFlow, flowIssueOf, heldByOther, isOpenFlow };
+
+/** The refusal of `what` (`op "flow"`, `op "next"`, `publish`) on an issue another live session
+ * holds (heldByOther, #271), naming that session. @param {string} what @param {string} issue
+ * @param {string} holder its key @param {string} [line] what it said last, for the owner */
+export const heldRefusal = (what, issue, holder, line) =>
+  `${what} refused: ${issueLabel(issue)} is held by session ${holder}${line ? ` ("${line.slice(0, 80)}")` : ""}, which works on it now. Go on with another issue; to hand ${issueLabel(issue)} over, the owner stops or closes that session.`;
 export const FLOW_CALL = '{op:"flow", issue:84, to:"design"}';
 /** The mark a flow task started from now on carries (`flow.v`); an older one has none. */
 export const FLOW_VERSION = 2;
 
-/** The one open objective, if the session has one. @param {Task[]} list @returns {Task | undefined} */
-export const openObjective = (list) =>
-  list.find((t) => t.kind === "objective" && t.status !== "done");
+/** An open goal: an objective not done. @param {Task} t */
+export const isOpenGoal = (t) => t.kind === "objective" && t.status !== "done";
 
-/** The one writer of an objective tag mark: `issue`'s entry in the open objective's tag gets
- * `mark` (its flow reached Done, or its open flow task was removed). No open objective, no
- * tag, or an issue not in the tag → the same `list`. `mark` null clears it (Done → Proof failed, #232).
+/** The open goal of session `session` (#271): its own (the goal's `session`), else the shared one, a
+ * goal with no session or whose session is gone (`isLive`; default: every session is there). No
+ * session given: the shared one. Each live session keeps its own goal beside the others.
+ * @param {Task[]} list @param {string} [session] @param {(key: string) => boolean} [isLive]
+ * @returns {Task | undefined} */
+export function openObjective(list, session, isLive = () => true) {
+  const open = list.filter(isOpenGoal);
+  const own = session ? open.find((t) => t.session === session) : undefined;
+  return own ?? open.find((t) => !t.session || !isLive(t.session));
+}
+
+/** The one writer of an objective tag mark: `issue`'s entry in each open objective's tag gets
+ * `mark` (its flow reached Done, or its open flow task was removed); every session's goal that
+ * lists it (#271). No open objective, no tag, or an issue not in a tag → the same `list`. `mark`
+ * null clears it (Done → Proof failed, #232).
  * @param {Task[]} list @param {string} issue canonical @param {"done" | "dropped" | null} mark
  * @returns {Task[]} */
 export function markObjective(list, issue, mark) {
-  const aim = openObjective(list);
-  const tag = aim?.tag;
   // An entry is a number (bare) or a repo key as text (#265); both compare by their board key.
   const n = issueKeyOf(issue);
   const mine = (/** @type {{ issue: number | string }} */ i) => n != null && issueKeyOf(i.issue) === n; // prettier-ignore
-  if (!aim || !tag?.issues.some(mine)) return list;
   const unmark = (/** @type {{ issue: number | string }} */ i) => ({ issue: i.issue });
-  const issues = tag.issues.map((i) => (!mine(i) ? i : mark ? { ...i, mark } : unmark(i)));
-  return list.map((t) => (t.id === aim.id ? { ...t, tag: { ...tag, issues } } : t));
+  if (!list.some((t) => isOpenGoal(t) && t.tag?.issues.some(mine))) return list;
+  return list.map((t) => {
+    const tag = t.tag;
+    if (!isOpenGoal(t) || !tag?.issues.some(mine)) return t;
+    const issues = tag.issues.map((i) => (!mine(i) ? i : mark ? { ...i, mark } : unmark(i)));
+    return { ...t, tag: { ...tag, issues } };
+  });
 }
 
 /** How a refused reply begins: the error comes first, and every refusal of the tasks tool, the
@@ -349,8 +368,10 @@ const PUBLISH_MOVE = "publish>waiting-proof";
 
 /** What a move takes besides the list: the project's rules, the Publish check, the count of
  * unlanded decisions to keep (flow-task.library.js; Build → Review is refused while it is above 0),
- * and the outside landing's check and records reader (flow-task.outside.js, #191).
- * @typedef {ProjectRules & { publishCheck?: PublishCheck, unlandedCount?: import("./flow-task.library.js").UnlandedCount, outsideCheck?: import("./flow-task.outside.js").OutsideCheck, missingAtRef?: import("./flow-task.outside.js").MissingAtRef }} FlowOpts */
+ * the outside landing's check and records reader (flow-task.outside.js, #191), and `session`: the
+ * key of the session whose agent makes the move, kept as `flow.session` (#271; absent for the
+ * owner's card answer and a move of the server's own, which set nothing).
+ * @typedef {ProjectRules & { session?: string, publishCheck?: PublishCheck, unlandedCount?: import("./flow-task.library.js").UnlandedCount, outsideCheck?: import("./flow-task.outside.js").OutsideCheck, missingAtRef?: import("./flow-task.outside.js").MissingAtRef }} FlowOpts */
 
 /** setFlow's answer when its caller gave no PublishCheck: the move fails closed. @type {PublishCheck} */
 const NO_PUBLISH_CHECK = () => ({
@@ -707,6 +728,11 @@ function withWaitWhy(state, to, why) {
   return said ? { ...state, waitWhy: said.slice(0, MAX_WHY) } : state;
 }
 
+/** `state` held by the agent's session that moves it (#271, `flow.session`); unchanged with no
+ * session (the owner's card answer, a move of the server's own).
+ * @param {FlowState} state @param {string | undefined} session @returns {FlowState} */
+export const withHolder = (state, session) => (session ? { ...state, session } : state);
+
 /**
  * The FLOW task of one issue, driven by the flow machine (flow-machine.js): the caller
  * names the issue and the move (`to`); the machine decides, and the task stores the
@@ -757,7 +783,7 @@ export function setFlow(list, op, now, opts = {}) {
   const moved = open
     ? movedState(list, open, res.state, op.waitsFor, now)
     : { ...res.state, v: FLOW_VERSION };
-  const state = withWaitWhy(moved, op.to, op.why);
+  const state = withHolder(withWaitWhy(moved, op.to, op.why), opts.session);
   const fields = {
     flow: state,
     title: flowTitle(state),

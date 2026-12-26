@@ -12,6 +12,7 @@ import { rowView } from "./tasks-view.js";
  * @param {{
  *   task: Task,
  *   send: (msg: object) => void,
+ *   others?: ReadonlySet<string>,
  *   extraClasses?: readonly string[],
  *   tickClass?: string,
  *   tickKey?: number,
@@ -21,12 +22,14 @@ import { rowView } from "./tasks-view.js";
 export default function TaskRow({
   task,
   send,
+  others,
   extraClasses = [],
   tickClass = "",
   tickKey = 0,
   children,
 }) {
-  const view = rowView(task, TICK, NEXT_STATUS);
+  // `others`: the project's other live sessions; a goal of one of them is marked (#271, ownerStamp).
+  const view = rowView(task, TICK, NEXT_STATUS, others);
   const { owner, tick } = view;
   const style = owner.color
     ? /** @type {import("react").CSSProperties} */ ({ "--agent-color": owner.color })

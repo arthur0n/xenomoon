@@ -1,6 +1,7 @@
 // Op "flow" with `slice` (a slice finished, or red), moved out of tasks-store.js unchanged so the
 // store stays inside the file size limit (#164). Writes through the store's one flow writer.
 import { flowLine, openFlowLine, setFlow } from "./flow-task.js";
+import { issueLabel } from "../../../lib/issue-ref.js";
 import {
   RED_LIMIT,
   markSlice,
@@ -66,7 +67,7 @@ function redSliceOp(op, n, rules, now, refuse) {
   if ("error" in res) return refuse(`op "flow" refused: ${res.error}`);
   const reds = sliceReds(res.state, n);
   const name = sliceName(res.state, n);
-  const head = `#${res.state.issue}: ${name} is red (its checks failed in Build): red ${reds} of ${RED_LIMIT}.`;
+  const head = `${issueLabel(res.state.issue)}: ${name} is red (its checks failed in Build): red ${reds} of ${RED_LIMIT}.`;
   if (reds < RED_LIMIT)
     return { list: res.list, info: `${head}\n${flowLine(res.state, false, false, rules)}` };
   const why = `${name[0]?.toUpperCase()}${name.slice(1)} failed its checks ${reds === 2 ? "twice" : `${reds} times`} in Build.`;

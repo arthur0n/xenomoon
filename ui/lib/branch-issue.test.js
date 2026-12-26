@@ -1,27 +1,19 @@
 // #265 slice 3: a branch named for a repo key (`fix/x-1-<slug>`) reads as `x#1` given the repo names,
-// only while repo keys are on; every other branch, and every branch while keys are off, reads as before.
-import { test, beforeEach, afterEach } from "node:test";
+// with repo keys on (MULTI_REPO_KEYS, slice 4); every other branch reads as before.
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  branchIsForIssue,
-  issueNamePart,
-  issueOfBranch,
-  setBranchKeysForTests,
-} from "./branch-issue.js";
+import { MULTI_REPO_KEYS } from "./issue-ref.js";
+import { branchIsForIssue, issueNamePart, issueOfBranch } from "./branch-issue.js";
 
 const REPOS = ["x", "y", "z"];
-beforeEach(() => {
-  setBranchKeysForTests(true);
-});
-afterEach(() => {
-  setBranchKeysForTests(undefined);
-});
 
-test("keys off: repo names change nothing, every branch reads as before slice 3", () => {
-  setBranchKeysForTests(false);
-  assert.equal(issueOfBranch("fix/api-2-retries", ["api"]), null);
-  assert.equal(issueOfBranch("fix/12-2-retries", ["12"]), "12");
-  assert.equal(branchIsForIssue("fix/x-1-thing", "x#1"), false);
+// The one-repo check with the switch on: no repo names, or the one repo's own name, change nothing.
+test("switch on, one-repo project: fix/12-<slug> reads as 12 whatever repo names are given", () => {
+  assert.equal(MULTI_REPO_KEYS, true);
+  for (const repos of [[], ["alpha-app"]]) {
+    assert.equal(issueOfBranch("fix/12-retry-twice", repos), "12");
+    assert.equal(branchIsForIssue("fix/12-retry-twice", "12"), true);
+  }
 });
 
 test("a keyed branch reads as its key when the repo is one of the project's", () => {
@@ -54,4 +46,11 @@ test("issueNamePart: x-1 for a repo key, the number for a bare one", () => {
   assert.equal(issueNamePart("x#1"), "x-1");
   assert.equal(issueNamePart("12"), "12");
   assert.equal(issueNamePart(12), "12");
+});
+
+test("a repo name outside a-z0-9 (api_v2) is named kebab, and its branch reads back as its key", () => {
+  assert.equal(issueNamePart("api_v2#12"), "api-v2-12");
+  assert.equal(issueOfBranch("fix/api-v2-12-thing", ["x", "api_v2"]), "api_v2#12");
+  assert.equal(branchIsForIssue("fix/api-v2-12-thing", "api_v2#12"), true);
+  assert.equal(issueOfBranch("fix/x-12-thing", ["x", "api_v2"]), "x#12");
 });

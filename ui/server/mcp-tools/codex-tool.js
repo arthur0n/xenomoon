@@ -26,8 +26,8 @@ import { readFindingsTotal } from "../integrations/codex/design-findings.js";
 import { parseJSON } from "../../lib/json.js";
 import { attackEnd, attackStart, designAttackNote, notSavedLine } from "./design-attack.js";
 import { promptContext } from "./epic-neighbours.js";
-import { resolveIssue } from "../../lib/issue-ref.js";
-import { readTasks } from "../features/tasks/tasks-store.js";
+import { parseIssueRef } from "../../lib/issue-ref.js";
+import { resolveToolIssue } from "./issue-ctx.js";
 import { auditPrompt, designPrompt } from "./codex-prompts.js";
 import { fieldRefusal } from "./codex-tool.refusals.js";
 import * as PR from "./codex-tool.pr-review.js";
@@ -340,7 +340,7 @@ function runPlan(kind, pin) {
  * @param {import("./design-attack.js").AttackPin | null} pin @param {PR.PrPin | null} pr */
 function contextOf(mode, input, pin, pr) {
   if (mode === "review" || mode === "adversarial-review") return undefined;
-  const r = resolveIssue(input.issue, { board: readTasks() });
+  const r = resolveToolIssue(input.issue);
   return promptContext(pin?.key ?? pr?.issue ?? (r.ok ? r.key : undefined));
 }
 
@@ -551,7 +551,12 @@ export async function runPrReview(input, send, deps = {}) {
     : await runPinned("pr-review", pick, null, send, gh, deps.claude).catch(failedRun);
   if (!("lines" in r) || !r.pr) {
     const text = "text" in r ? r.text : "";
-    const at = { head: "", pr: 0, issue: String(input.issue ?? "") };
+    // #265: the issue as its key (`x#5`, `5`), the raw text only when it is no issue at all.
+    const at = {
+      head: "",
+      pr: 0,
+      issue: parseIssueRef(input.issue)?.key ?? String(input.issue ?? ""),
+    }; // prettier-ignore // prettier-ignore
     const moved = "moved" in r ? { moved: r.moved } : {};
     return { posted: false, verdict: null, counts: null, ...at, text, receipt: text, findings: "", ...moved }; // prettier-ignore
   }

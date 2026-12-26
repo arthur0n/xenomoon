@@ -11,8 +11,9 @@ const NOTICE_KEEPS = new Set(["fix", "proof-failed"]);
  * closed issue, #232); the owner's own pick on a wait card and a wait's return raise nothing. */
 const FAILS_FROM = new Set(["proof", "done"]);
 
-/** The laptop notice of a failed proof (#241): a message, nothing to answer. @param {string} issue */
-export const failedNotice = (issue) => `#${issue}: the proof failed, it goes to Fix. No answer needed.`; // prettier-ignore
+/** The laptop notice of a failed proof (#241): a message, nothing to answer. A repo key `x#12`
+ * (#265) is shown as it is (issueLabel's rule, kept here without the import). @param {string} issue */
+export const failedNotice = (issue) => `${String(issue).includes("#") ? issue : `#${issue}`}: the proof failed, it goes to Fix. No answer needed.`; // prettier-ignore
 
 /** `next` with the notice of a failed proof when the move from `before` (none: a task that starts at
  * Proof failed) is a failed proof (FAILS_FROM), raised at ISO time `now`: one per failure, a new

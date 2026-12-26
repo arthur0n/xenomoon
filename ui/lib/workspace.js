@@ -67,8 +67,9 @@ export function validateManifest(m) {
   if (obj.version !== 1) errors.push(`version must be 1 (got ${JSON.stringify(obj.version)})`);
   if (!Array.isArray(obj.repos) || obj.repos.length === 0)
     return [...errors, "repos must be a non-empty array"];
-  /** @type {Set<string>} */
-  const names = new Set();
+  /** Each name seen, by its lower-cased form (a repo key `x#12` reads the name case-blind, #265).
+   * @type {Map<string, string>} */
+  const names = new Map();
   /** @type {string[]} */
   const paths = [];
   /** @type {unknown[]} */ (obj.repos).forEach((r, i) => {
@@ -80,8 +81,11 @@ export function validateManifest(m) {
     const repo = /** @type {Record<string, unknown>} */ (r);
     errors.push(...fieldErrors(repo, at));
     if (typeof repo.name === "string") {
-      if (names.has(repo.name)) errors.push(`${at}.name "${repo.name}" is a duplicate`);
-      names.add(repo.name);
+      const seen = names.get(repo.name.toLowerCase());
+      if (seen === repo.name) errors.push(`${at}.name "${repo.name}" is a duplicate`);
+      else if (seen !== undefined)
+        errors.push(`${at}.name "${repo.name}" and "${seen}" differ only in letter case, and an issue key reads repo names case-blind: rename one of them`); // prettier-ignore
+      else names.set(repo.name.toLowerCase(), repo.name);
     }
     if (typeof repo.path === "string" && repo.path.trim())
       errors.push(...pathErrors(repo.path, at, paths));
@@ -211,10 +215,6 @@ export function projectRepos(start = process.cwd()) {
   const ws = findWorkspace(start);
   return (ws?.repos ?? []).map((r) => ({ name: r.name.toLowerCase(), slug: githubSlug(r.remote) }));
 }
-
-/** The names alone of `projectRepos` (#265: what a branch `<prefix>/x-N-…` is read against,
- * `issueOfBranch`). THROWS on a broken manifest. @param {string} [start] @returns {string[]} */
-export const projectRepoNames = (start) => projectRepos(start).map((r) => r.name);
 
 /** `owner/name` from a GitHub remote URL (ssh or https), or null for any other host.
  * @param {string} remote @returns {string | null} */

@@ -15,7 +15,7 @@ import { refuseQuestion } from "./question-gate.js";
 import { questionIssue } from "../features/tasks/flow-task.js";
 import { PROJECT_DIR } from "../core/config.js";
 import { projectConfig } from "../cli/issuekit-lib.js";
-import { resolveGithubContext } from "../../lib/github-context.js";
+import { homeOfKey, resolveGithubContext } from "../../lib/github-context.js";
 import {
   DEFAULT_DEVELOP,
   SETUP_ANSWER_KEY,
@@ -33,7 +33,8 @@ import {
 import { projectBranchFacts } from "../../lib/git-branches.js";
 import { isSetupPreset, MAX_MEANING, presetFields } from "../../lib/question-preset.js";
 import { issueTitle } from "../../lib/issue-title.js";
-import { issueLabel, resolveIssue } from "../../lib/issue-ref.js";
+import { issueLabel } from "../../lib/issue-ref.js";
+import { resolveToolIssue, toolIssueScope } from "./issue-ctx.js";
 import { assertIdentityCurrent } from "../core/gh-token.js";
 import { baseRepoQuestion } from "./ask-tool.base-repo.js";
 import { SPEND_COMMANDS_FIELD, spendQuestion } from "./ask-tool.spend.js";
@@ -43,7 +44,7 @@ import { SPEND_COMMANDS_FIELD, spendQuestion } from "./ask-tool.spend.js";
 /** @typedef {{ content: { type: "text", text: string }[], isError: true }} ErrorResult */
 /** @typedef {{ id?: string, label: string, meaning: string }} BuiltOption */
 /** @typedef {{ question: string, why: string, options: BuiltOption[] }} BuiltQuestion */
-/** @typedef {{ text: string, why: string, options: BuiltOption[], preset: { preset: QuestionPreset, repo?: string, issue?: number, project?: string, commands?: string[] } }} BuiltPreset */
+/** @typedef {{ text: string, why: string, options: BuiltOption[], preset: { preset: QuestionPreset, repo?: string, issue?: number | string, project?: string, commands?: string[] } }} BuiltPreset */
 /** @typedef {import("../../lib/types.js").Task} Task */
 /** @typedef {import("../../lib/ways-of-working.js").WaysOfWorking} WaysOfWorking */
 /** @typedef {import("../../lib/ways-of-working.js").SetupKind} SetupKind */
@@ -209,16 +210,29 @@ function setupBuilt(kind, ways, redo) {
 
 /** The issue a preset ask names, read against the board (#265): `{ issue }` (none, or not a number:
  * each kind says what it needs), or the refusal when the resolver refuses it.
- * @param {AskInput["issue"]} raw @returns {{ issue?: number } | ErrorResult} */
+ * @param {AskInput["issue"]} raw @returns {{ issue?: number | string } | ErrorResult} */
 function presetIssue(raw) {
   if (raw === undefined) return {};
-  const r = resolveIssue(raw, { board: readTasks() });
+  const r = resolveToolIssue(raw);
   if (r.ok) return { issue: presetFields({ issue: r.key }).issue };
   return r.reason === "not-an-issue" ? {} : fail(`ask refused: ${r.error}`);
 }
 
+/** The repo a how-far question is kept with: the explicit `repo`, else for a repo key (#265) its
+ * home (where its How far lives and flow-objective.js issueStop looks), else the project's.
+ * @param {AskInput} input @param {string | undefined} repo @param {number | string | undefined} issue
+ * @returns {string | undefined} */
+function howFarRepo(input, repo, issue) {
+  if (input.repo !== undefined || typeof issue !== "string") return repo;
+  try {
+    return homeOfKey(issue, PROJECT_DIR) ?? repo;
+  } catch {
+    return repo;
+  }
+}
+
 /** The how-far preset: its question, why, options and fields, or why it is refused.
- * @param {AskInput} input @param {string | undefined} repo @param {number | undefined} issue
+ * @param {AskInput} input @param {string | undefined} repo @param {number | string | undefined} issue
  * @returns {BuiltPreset | ErrorResult} */
 function howFarPreset(input, repo, issue) {
   const extra = ["suggest", "redo"].find((k) => input[/** @type {keyof AskInput} */ (k)] !== undefined); // prettier-ignore
@@ -266,7 +280,7 @@ function buildPreset(input) {
   const named = presetIssue(input.issue);
   if ("isError" in named) return named;
   const { issue } = named;
-  if (kind === "how-far") return howFarPreset(input, r.repo, issue);
+  if (kind === "how-far") return howFarPreset(input, howFarRepo(input, r.repo, issue), issue);
   const ways = readWaysOfWorking(PROJECT_DIR);
   const q = setupBuilt(kind, ways, input.redo === true);
   if ("isError" in q) return q;
@@ -458,13 +472,13 @@ async function askFree(send, log, input, key) {
  * "#N: <question>" and the recommendation is the card's note; without, title and recommendation
  * stay one text as before.
  * @param {AskInput} input @param {Task[]} list
- * @returns {{ title: string, note?: string, issue?: number }} */
+ * @returns {{ title: string, note?: string, issue?: number | string }} */
 export function freeQuestionCard(input, list) {
   const advice =
     `→ recommend: ${input.recommendation ?? ""}` +
     (input.defaultAction ? ` (proceeding with: ${input.defaultAction})` : "");
   const question = input.question ?? "";
-  const { issue } = presetFields({ issue: questionIssue(list, input.issue) });
+  const { issue } = presetFields({ issue: questionIssue(list, input.issue, toolIssueScope()) });
   if (!issue) return { title: `${question}\n${advice}` };
   return { title: issueTitle(issue, question), note: advice, issue };
 }

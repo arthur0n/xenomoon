@@ -57,6 +57,12 @@ test("with no project issue the card shows no issue line: no #NaN, no empty #", 
   assert.doesNotMatch(container.textContent ?? "", /#NaN|#\s*$|Project issue/);
 });
 
+test("#265: a repo key shows as x#12, never #NaN", () => {
+  const { container } = draw({ ...INPUT, issue: "x#12" });
+  const facts = container.querySelector(".pass-facts")?.textContent ?? "";
+  assert.equal(facts, "Folder/very/long/path/of/the/project/codeProject issuex#12");
+});
+
 test("an older issue the search found shows its number, title and state", () => {
   const older = { number: 194, title: "git branch rename is refused", state: "closed" };
   const { container } = draw({ ...INPUT, older });

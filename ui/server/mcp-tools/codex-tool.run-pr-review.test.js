@@ -155,6 +155,14 @@ test("runPrReview: no issue is refused before gh or the companion", async () => 
   assert.equal(existsSync(RAN), false, "nothing spawned");
 });
 
+test("#265: a refused run carries the issue as its key (X#05 → x#5), not the raw text", async () => {
+  const f = fakes();
+  const out = await runPrReview({ issue: "X#05", cwd: WORKTREE }, () => undefined, f.deps);
+  assert.equal(out.posted, false);
+  assert.equal(out.issue, "x#5");
+  assert.deepEqual(f.gh, []);
+});
+
 /** A fake Claude reviewer answering `text` as `model`, recording its calls (#272).
  * @param {string} text @param {string} model @param {{ prompt: string, cwd: string }[]} calls */
 const fakeClaude = (text, model, calls) => async (/** @type {{ prompt: string, cwd: string }} */ input) => (calls.push(input), { ok: /** @type {const} */ (true), text, model }); // prettier-ignore

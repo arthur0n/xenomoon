@@ -7,7 +7,8 @@
 // stays denied by decideMerge ("no-review"). This file must not import codex-tool.js.
 import { spawnSync } from "node:child_process";
 import { formatReviewReceipt } from "../../lib/merge-decision.js";
-import { issueLabel, resolveIssue } from "../../lib/issue-ref.js";
+import { issueLabel } from "../../lib/issue-ref.js";
+import { resolveToolIssue } from "./issue-ctx.js";
 import { applyTaskOp, readTasks } from "../features/tasks/tasks-store.js";
 import { writeReview } from "../features/tasks/tasks-store.review.js";
 import { findOpenFlow } from "../../lib/flow-key.js";
@@ -84,7 +85,7 @@ export function defaultFlow(send, key) {
  * @param {string} kind @param {{ issue?: string | number }} input @returns {string | null} */
 export function prRefusal(kind, input) {
   if (kind !== "pr-review" && kind !== "audit") return null;
-  const r = resolveIssue(input.issue, { board: readTasks() });
+  const r = resolveToolIssue(input.issue);
   if (r.ok) return null;
   if (r.reason !== "not-an-issue") return `${kind} refused: ${r.error} ${NOTHING_RUN}`;
   if (kind === "audit") return null;
@@ -97,7 +98,7 @@ export function prRefusal(kind, input) {
 /** The board's key of a pr-review's issue (#265); prRefusal, checked first, refuses one the board
  * cannot name. @param {{ issue?: string | number }} input @returns {string} */
 function issueKeyOf(input) {
-  const r = resolveIssue(input.issue, { board: readTasks() });
+  const r = resolveToolIssue(input.issue);
   return r.ok ? r.key : String(input.issue ?? "");
 }
 

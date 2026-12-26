@@ -27,6 +27,7 @@ import { parseDesignPackages } from "../../../lib/design-packages.js";
 import { unitTestLineError } from "../../../lib/design-tests.js";
 import { findingKind } from "../../integrations/codex/design-findings.js";
 import { checkKeep } from "./design-record.keep.js";
+import { issueArg, issueLabel } from "../../../lib/issue-ref.js";
 export { DESIGN_LINES };
 
 /** @param {unknown} v */
@@ -107,10 +108,11 @@ export function checkDesign(input) {
     if (!one.slice) return { error: one.error };
     slices.push(one.slice);
   }
-  const kept = checkKeep(input?.keep);
+  const { keep: rawKeep, issue } = input ?? {};
+  const kept = checkKeep(rawKeep, issue);
   if (!kept.keep) return { error: kept.error };
   const keep = kept.keep.length > 0 ? kept.keep : undefined;
-  const size = checkDesignText(checked.lines, slices, { issue: input?.issue, keep });
+  const size = checkDesignText(checked.lines, slices, { issue, keep });
   if (size.error) return { error: size.error };
   const design = { lines: checked.lines, slices: mirrorTogether(slices) };
   return { design: keep ? { ...design, keep } : design };
@@ -187,7 +189,7 @@ export { togetherOf };
 export function approve(flow, design, answer, now) {
   if (flow.at !== "design")
     return {
-      error: `approve refused: #${flow.issue} is at "${flow.at}", not "design". A Design is approved only at the Design step.`,
+      error: `approve refused: ${issueLabel(flow.issue)} is at "${flow.at}", not "design". A Design is approved only at the Design step.`,
     };
   const given = answer?.slices ?? {};
   const open = design.slices.filter((s) => given[String(s.n)] !== "approve").map((s) => s.n);
@@ -254,11 +256,11 @@ export function sliceName(flow, n) {
 function changeSlice(flow, n, fn) {
   if (flow.at !== "build")
     return {
-      error: `slice refused: #${flow.issue} is at "${flow.at}", not "build". Slices are ticked off only during Build.`,
+      error: `slice refused: ${issueLabel(flow.issue)} is at "${flow.at}", not "build". Slices are ticked off only during Build.`,
     };
   if (!flow.design)
     return {
-      error: `slice refused: #${flow.issue} has no approved Design. Go back to Design and get the owner's approval first.`,
+      error: `slice refused: ${issueLabel(flow.issue)} has no approved Design. Go back to Design and get the owner's approval first.`,
     };
   const { slices } = flow.design;
   if (!slices.some((s) => s.n === n))
@@ -286,8 +288,8 @@ export function slicesFinished(flow) {
     return {
       ready: false,
       missing:
-        `#${flow.issue} has no approved Design, so no slice can be finished. Move to waiting-owner ` +
-        `({op:"flow", issue:${flow.issue}, to:"waiting-owner", why:"#${flow.issue} has no approved Design to build"}); from there, on the owner's word, move ` +
+        `${issueLabel(flow.issue)} has no approved Design, so no slice can be finished. Move to waiting-owner ` +
+        `({op:"flow", issue:${issueArg(flow.issue)}, to:"waiting-owner", why:"${issueLabel(flow.issue)} has no approved Design to build"}); from there, on the owner's word, move ` +
         `to design, get the Design approved, then build its slices.`,
     };
   const [first] = open;
@@ -297,7 +299,7 @@ export function slicesFinished(flow) {
     ready: false,
     missing:
       `a slice of the approved Design is not finished. Open: ${named}. Mark each slice finished when it is built ` +
-      `({op:"flow", issue:${flow.issue}, slice:${first.n}}), then move to Review.`,
+      `({op:"flow", issue:${issueArg(flow.issue)}, slice:${first.n}}), then move to Review.`,
   };
 }
 
@@ -309,7 +311,7 @@ export function slicesFinished(flow) {
 export function sliceLine(flow, n) {
   const slices = flow.design?.slices ?? [];
   const open = slices.filter((s) => s.done === false);
-  const head = `#${flow.issue}: slice ${n} finished.`;
+  const head = `${issueLabel(flow.issue)}: slice ${n} finished.`;
   if (open.length === 0) {
     const k = slices.length;
     return `${head} All ${k} slice${k === 1 ? " is" : "s are"} finished: the issue can move to Review.`;
@@ -330,7 +332,7 @@ const PUBLISHED_KINDS = Object.freeze(/** @type {const} */ (["design", "plan"]))
 export function setPublished(flow, ids) {
   if (!flow.design)
     return {
-      error: `published refused: #${flow.issue} has no approved Design. Get the owner's approval with the design tool, then publish the Design and Plan comments.`,
+      error: `published refused: ${issueLabel(flow.issue)} has no approved Design. Get the owner's approval with the design tool, then publish the Design and Plan comments.`,
     };
   const given = ids && typeof ids === "object" ? ids : {};
   const unknown = Object.keys(given).filter(
@@ -357,7 +359,7 @@ export function setPublished(flow, ids) {
     if (Object.hasOwn(given, k)) next[k] = /** @type {string} */ (given[k]);
   if (next.design && next.design === next.plan)
     return {
-      error: `published refused: the Design and the Plan comment cannot both be comment ${next.design}. Write them again with the design tool ({op:"publish", issue:${flow.issue}}): each kind finds or creates its own comment.`,
+      error: `published refused: the Design and the Plan comment cannot both be comment ${next.design}. Write them again with the design tool ({op:"publish", issue:${issueArg(flow.issue)}}): each kind finds or creates its own comment.`,
     };
   return { state: { ...flow, published: next } };
 }
@@ -379,16 +381,16 @@ const ms = (t) => (typeof t === "string" ? new Date(t).getTime() : NaN);
 export function saveAttack(flow, findings, now, file, reviewer) {
   if (flow.at !== "design")
     return {
-      error: `attack refused: #${flow.issue} is at "${flow.at}", not "design". A Design is attacked only at the Design step.`,
+      error: `attack refused: ${issueLabel(flow.issue)} is at "${flow.at}", not "design". A Design is attacked only at the Design step.`,
     };
   if (!flow.design)
     return {
-      error: `attack refused: #${flow.issue} has no approved Design. Only an approved Design is attacked: get the owner's approval first.`,
+      error: `attack refused: ${issueLabel(flow.issue)} has no approved Design. Only an approved Design is attacked: get the owner's approval first.`,
     };
   if (flow.attack) {
     const n = flow.attack.findings.length;
     return {
-      error: `attack refused: #${flow.issue} was already attacked (${n} finding${n === 1 ? "" : "s"}). A new attack runs only after a return to Design.`,
+      error: `attack refused: ${issueLabel(flow.issue)} was already attacked (${n} finding${n === 1 ? "" : "s"}). A new attack runs only after a return to Design.`,
     };
   }
   /** @type {DesignAttack} */
@@ -486,11 +488,11 @@ function dropError(attack, drop) {
 export function dropFinding(flow, drop, now) {
   if (flow.at !== "design")
     return {
-      error: `drop refused: #${flow.issue} is at "${flow.at}", not "design". Findings are dropped only at the Design step.`,
+      error: `drop refused: ${issueLabel(flow.issue)} is at "${flow.at}", not "design". Findings are dropped only at the Design step.`,
     };
   if (!flow.attack)
     return {
-      error: `drop refused: #${flow.issue} has no saved attack. Run the Codex design attack first.`,
+      error: `drop refused: ${issueLabel(flow.issue)} has no saved attack. Run the Codex design attack first.`,
     };
   const error = dropError(flow.attack, drop ?? {});
   if (error) return { error };
@@ -506,9 +508,9 @@ export function dropFinding(flow, drop, now) {
  */
 function answeredError(a, issue) {
   if (Object.keys(a.answers ?? {}).length > 0)
-    return `undrop refused: the owner already answered the findings of #${issue}. A drop is undone only before his answer.`;
+    return `undrop refused: the owner already answered the findings of ${issueLabel(issue)}. A drop is undone only before his answer.`;
   if (a.noneKeptOkAt)
-    return `undrop refused: the owner already OK'd the "0 kept" screen of #${issue}. A drop is undone only before his answer.`;
+    return `undrop refused: the owner already OK'd the "0 kept" screen of ${issueLabel(issue)}. A drop is undone only before his answer.`;
   return null;
 }
 
@@ -524,8 +526,8 @@ export function undropFinding(flow, undrop) {
   if (flow.at !== "design" || !a)
     return {
       error: a
-        ? `undrop refused: #${flow.issue} is at "${flow.at}", not "design". Findings are undropped only at the Design step.`
-        : `undrop refused: #${flow.issue} has no saved attack. Run the Codex design attack first.`,
+        ? `undrop refused: ${issueLabel(flow.issue)} is at "${flow.at}", not "design". Findings are undropped only at the Design step.`
+        : `undrop refused: ${issueLabel(flow.issue)} has no saved attack. Run the Codex design attack first.`,
     };
   const target = dropTarget(a, undrop ?? {}, "undrop");
   if ("error" in target) return target;
@@ -554,11 +556,11 @@ export function undropFinding(flow, undrop) {
 export function ackNoneKept(flow, now) {
   if (flow.at !== "design")
     return {
-      error: `OK refused: #${flow.issue} is at "${flow.at}", not "design". The "0 kept" screen is answered only at the Design step.`,
+      error: `OK refused: ${issueLabel(flow.issue)} is at "${flow.at}", not "design". The "0 kept" screen is answered only at the Design step.`,
     };
   if (!flow.attack)
     return {
-      error: `OK refused: #${flow.issue} has no saved attack. Run the Codex design attack first.`,
+      error: `OK refused: ${issueLabel(flow.issue)} has no saved attack. Run the Codex design attack first.`,
     };
   const kept = keptIds(flow.attack);
   if (kept.length > 0)
@@ -567,7 +569,7 @@ export function ackNoneKept(flow, now) {
     };
   if (flow.attack.findings.length === 0)
     return {
-      error: `OK refused: the attack of #${flow.issue} has no findings and nothing was dropped, so there is nothing to OK.`,
+      error: `OK refused: the attack of ${issueLabel(flow.issue)} has no findings and nothing was dropped, so there is nothing to OK.`,
     };
   return { state: { ...flow, attack: { ...flow.attack, noneKeptOkAt: now } } };
 }
@@ -585,11 +587,11 @@ export function ackNoneKept(flow, now) {
 export function answerFindings(flow, answers, now, views) {
   if (flow.at !== "design")
     return {
-      error: `answer refused: #${flow.issue} is at "${flow.at}", not "design". Findings are answered only at the Design step.`,
+      error: `answer refused: ${issueLabel(flow.issue)} is at "${flow.at}", not "design". Findings are answered only at the Design step.`,
     };
   if (!flow.attack)
     return {
-      error: `answer refused: #${flow.issue} has no saved attack. Run the Codex design attack first.`,
+      error: `answer refused: ${issueLabel(flow.issue)} has no saved attack. Run the Codex design attack first.`,
     };
   const given = answers ?? {};
   const dropped = Object.keys(given).filter((id) => Object.hasOwn(flow.attack?.drops ?? {}, id));

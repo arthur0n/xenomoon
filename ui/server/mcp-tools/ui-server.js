@@ -26,6 +26,7 @@ import { changeDirFor, repoChangeFolders } from "../features/library/change-fold
 import { readTasks, writeFlowRecord } from "../features/tasks/tasks-store.js";
 import { DOMAIN_PLUGIN_DIR, PROJECT_DIR } from "../core/config.js";
 import { findByKey } from "../core/registry.js";
+import { toolIssueScope } from "./issue-ctx.js";
 
 /** `generated.by` of a record the session's library tool writes when the call carries no `_by`
  * (the caller's name, stamped by ui-control.js, gives `agent:<name>`). */
@@ -78,6 +79,7 @@ export function buildUiServer({ waitFor, callers, send, hermesPush, disarm, log,
         changeDirFor: (issue) => changeDirFor(PROJECT_DIR, issue),
         repoFolders: (issue) => repoChangeFolders(PROJECT_DIR, issue),
         readTasks,
+        repos: () => toolIssueScope().repos, // a repo key read as every tool reads it (#265)
         writeFlow: writeFlowRecord,
         broadcast: (tasks) => {
           send({ type: "tasks", tasks });

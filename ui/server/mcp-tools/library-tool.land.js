@@ -5,7 +5,7 @@ import { libraryIssue } from "./library-tool.hold.js";
 import { changeFolder } from "../features/library/change-folder.js";
 
 /** Why issue `n` has no change folder (changeFolder), "" when that cannot be read.
- * @param {string} projectDir @param {number} n */
+ * @param {string} projectDir @param {string | number} n */
 function whyNoChangeDir(projectDir, n) {
   try {
     return changeFolder(projectDir, n).why;

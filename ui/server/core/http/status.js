@@ -3,6 +3,7 @@
 // board's blocked flow tasks (#159, read through the task store). The env part
 // (name/path/domain/port/pid) is resolved ONCE at module load.
 import { PROJECT_DIR, DOMAIN, PORT } from "../config.js";
+import { issueLabel } from "../../../lib/issue-ref.js";
 import { liveSessions } from "../registry.js";
 import { hubName } from "./project-state.js";
 import { features } from "../feature-port.js";
@@ -40,12 +41,12 @@ export { statusName } from "./project-state.js";
  * session `lastLine` comes from, where row Open goes; null with no live session, absent from an older server.
  * `alerts` (#216, alertsOf) is always set by statusPayload; absent from an older server, read as empty.
  * `waitingIssue` (#211, beside `waitingKey`) is the issue that card names (cardIssue), absent when it names none.
- * @typedef {StatusEnv & { state: StatusState, sessions: number, lastLine: string, openKey?: string | null, activity?: string, at: string, since?: string, waitingKey?: string, waitingIssue?: number, sessionList?: SessionEntry[], paused?: boolean, running?: number, cardOpen?: true, alerts?: StatusAlert[] }} StatusPayload */
+ * @typedef {StatusEnv & { state: StatusState, sessions: number, lastLine: string, openKey?: string | null, activity?: string, at: string, since?: string, waitingKey?: string, waitingIssue?: number | string, sessionList?: SessionEntry[], paused?: boolean, running?: number, cardOpen?: true, alerts?: StatusAlert[] }} StatusPayload */
 /** One thing on the board the owner gets a laptop alert for (#216): `key` is `q:<task id>` for an
  * open unanswered question, `todo:<task id>` for an open ASYNC TODO; `text` is the task's title;
- * `issue` the issue the task names (#211), absent when it names none.
- * `notice` (#241): a laptop notice with nothing to answer (the proof run's).
- * @typedef {{ key: string, kind: "question" | "todo" | "notice", text: string, issue?: number }} StatusAlert */
+ * `issue` the issue the task names (#211), absent when it names none: a number, or a repo key's
+ * text (`"x#12"`, #265). `notice` (#241): a laptop notice with nothing to answer (the proof run's).
+ * @typedef {{ key: string, kind: "question" | "todo" | "notice", text: string, issue?: number | string }} StatusAlert */
 /** What the status reads beside the sessions: the pause, the live external runs and the board's
  * tasks (a session's own board question, #192; none when absent).
  * @typedef {{ paused: boolean, externalRuns: number, tasks?: Task[] }} StatusLive */
@@ -69,14 +70,14 @@ const SCREEN_ASKS = /** @type {Record<string, string>} */ ({
 
 /** The issue a chat card names (#211): a form's (form-tool.js), a Design or findings screen's
  * (design-tool.js) or the pass card's (pass-tool.js), all in `input.issue`; 0 for every other card,
- * whose tool input may hold an `issue` of its own.
- * @param {PendingEntry["msg"]} msg @returns {number} */
+ * whose tool input may hold an `issue` of its own. A repo key stays its text (`"x#12"`, #265).
+ * @param {PendingEntry["msg"]} msg @returns {number | string} */
 export function cardIssue(msg) {
   const m = /** @type {Record<string, unknown>} */ (msg);
   const pass = m.type === "permission" && m.toolName === PASS_TOOL;
   if (m.type !== "form" && m.type !== "design" && !pass) return 0;
   const input = /** @type {{ issue?: unknown }} */ (m.input ?? {});
-  return presetFields({ issue: /** @type {number | undefined} */ (input.issue) }).issue ?? 0;
+  return presetFields({ issue: input.issue }).issue ?? 0;
 }
 
 /** The human-readable text of a pending card's wire message (`{ type, id, ...payload }`, built in
@@ -130,7 +131,7 @@ function mostRecent(list) {
 
 /** "blocked: #12, #15", or "" for no issue. @param {string[]} issues @returns {string} */
 const blockedLineOf = (issues) =>
-  issues.length ? `blocked: ${issues.map((n) => `#${n}`).join(", ")}` : "";
+  issues.length ? `blocked: ${issues.map((n) => issueLabel(n)).join(", ")}` : "";
 
 /** waiting beats stuck beats working beats idle.
  * @param {boolean} waiting @param {boolean} stuck @param {boolean} working @returns {StatusState} */
@@ -228,13 +229,16 @@ function sessionEntry(s, now, tasks) {
   };
 }
 
-/** The `issue` field of a status item: the task's issue when it names one (#211), else nothing.
- * @param {{ issue?: unknown }} t @returns {{ issue?: number }} */
-export const issueField = (t) =>
-  typeof t.issue === "number" && t.issue > 0 ? { issue: t.issue } : {};
+/** The `issue` field of a status item: the task's issue when it names one (#211), a repo key as its
+ * text (#265, presetFields), else nothing.
+ * @param {{ issue?: unknown }} t @returns {{ issue?: number | string }} */
+export const issueField = (t) => {
+  const { issue } = presetFields({ issue: t.issue });
+  return issue ? { issue } : {};
+};
 
 /** The `waitingIssue` of the status: the issue the card `lastLine` shows names (#211), else nothing.
- * @param {PendingEntry} card @returns {{ waitingIssue?: number }} */
+ * @param {PendingEntry} card @returns {{ waitingIssue?: number | string }} */
 function waitingIssueOf(card) {
   const issue = cardIssue(card.msg);
   return issue ? { waitingIssue: issue } : {};
@@ -259,7 +263,7 @@ export function alertsOf(tasks) {
 }
 
 /** The issue of a flow task's notice (#241), as issueField gives it. @param {Task} t */
-const noticeIssue = (t) => issueField({ ...t, issue: Number(t.flow?.issue) || undefined });
+const noticeIssue = (t) => issueField({ issue: t.flow?.issue });
 
 /** A board question's alert. @param {Task} t @returns {StatusAlert} */
 const questionAlert = (t) => ({
@@ -290,7 +294,7 @@ function openQuestion(sessions, tasks) {
  * nothing else waits (no blocked issue, no text wait), the row's open board question's alert key
  * `q:<id>` and its issue (openQuestion, #216); else nothing.
  * @param {StatusSession | undefined} asker @param {PendingEntry | undefined} card
- * @param {StatusAlert | undefined} question @returns {{ waitingKey?: string, waitingIssue?: number }} */
+ * @param {StatusAlert | undefined} question @returns {{ waitingKey?: string, waitingIssue?: number | string }} */
 function waitingOf(asker, card, question) {
   if (asker && card) return { waitingKey: waitingKeyOf(asker, card), ...waitingIssueOf(card) };
   if (!question) return {};

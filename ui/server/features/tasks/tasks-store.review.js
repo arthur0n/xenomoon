@@ -2,6 +2,7 @@
 // op reaches it. Like writeBlocked it goes through writeFlowRecord, so only an OPEN flow task is
 // written. A move into Fix that starts a round drops the record (flow-machine.js enter()).
 import { parseDesignFindings } from "../../integrations/codex/design-findings.js";
+import { issueLabel } from "../../../lib/issue-ref.js";
 import { ownerMove, readTasks, writeFlowRecord, writeTasks } from "./tasks-store.js";
 import { acceptedPick, openFlowOf } from "./tasks-store.wait.js";
 import { pickLabel } from "./tasks-store.wait.main.js";
@@ -72,7 +73,7 @@ export function rejectionRefusal(review, head, id) {
 export function writeRejection(issue, id, rejection) {
   return writeFlowRecord(issue, (flow) => {
     const refused = rejectionRefusal(flow.review, rejection.head, id);
-    if (refused || !flow.review?.findings) return { error: `#${issue}: ${refused}` };
+    if (refused || !flow.review?.findings) return { error: `${issueLabel(issue)}: ${refused}` };
     const findings = flow.review.findings.map((f) => (f.id === id ? { ...f, rejection: { ...rejection } } : f)); // prettier-ignore
     return { state: { ...flow, review: { ...flow.review, findings } } };
   });

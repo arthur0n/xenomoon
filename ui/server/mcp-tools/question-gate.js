@@ -9,6 +9,7 @@ import { PROJECT_DIR } from "../core/config.js";
 import { readBuildOutside } from "../../lib/project-settings.js";
 import { defaultRun } from "./publish-parts.io.js";
 import { commentsGate } from "./pr-comments.gate.js";
+import { toolIssueScope } from "./issue-ctx.js";
 
 /** What the gate reads, injectable for tests.
  * @typedef {{ readTasks?: typeof readTasks, readComments?: typeof readComments,
@@ -38,7 +39,8 @@ export async function refuseQuestion(q, deps = {}) {
   const tasks = deps.readTasks ?? readTasks;
   const projectDir = deps.projectDir ?? PROJECT_DIR;
   // `main`: the caller's label, stamped by canUseTool; the sub-agent grant hook sets "background".
-  const opts = { preset: q.preset, buildOutside: readBuildOutside(projectDir), main: q.agent === "main" }; // prettier-ignore
+  // `repos`: a repo key is read as every tool reads it (issue-ctx.js, #265).
+  const opts = { preset: q.preset, buildOutside: readBuildOutside(projectDir), main: q.agent === "main", ...toolIssueScope() }; // prettier-ignore
   const list = tasks();
   const effective = questionIssue(list, q.issue, opts);
   const first = questionGate(list, q.issue, opts);

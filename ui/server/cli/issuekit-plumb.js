@@ -5,7 +5,9 @@
 import { cfgOf, issueKeyOf, parseObject, plumbMark, resolveCodeRepo, maybeSwitchUser, slugify, str, verbRepos } from "./issuekit-lib.js"; // prettier-ignore
 import { run, gh, ghNode, assertMayWriteRemote } from "./issuekit-remote.js";
 import { branchDoctrine, waysFolder, citedIssues, enterCodeFolder, stopWays } from "./issuekit-push.js"; // prettier-ignore
-import { issueRefsIn, renderIssueRef } from "../../lib/github-context.js";
+import { issueKeysIn, renderIssueRef } from "../../lib/github-context.js";
+import { issueArg, issueLabel, parseIssueRef } from "../../lib/issue-ref.js";
+import { issueAt } from "./issuekit-issue-ref.js";
 import { readHowFar, howFarStop } from "./how-far.js";
 import { decideMerge } from "../../lib/merge-decision.js";
 import { branchIsForIssue as branchForKey, issueNamePart } from "../../lib/branch-issue.js";
@@ -181,7 +183,7 @@ export function cmdPrNew(num, flags) {
         `never published. Publish it (in a project session the publish tool, mcp__ui__publish; in ` +
         `a plain terminal session senior-analyst + push-method), then re-run \`issuekit pr ${num}\`.`,
     );
-  const cite = form === "words" ? renderIssueRef(Number(num), form) : null;
+  const { title, refs } = prCite(num, form);
   const r = gh([
     "pr",
     "create",
@@ -192,13 +194,29 @@ export function cmdPrNew(num, flags) {
     "--head",
     head,
     "--title",
-    `${issue.title} ${cite ?? `(#${num})`}`,
+    `${issue.title} ${title}`,
     "--body",
-    `Refs ${cite ?? `#${num}`} — deploy-gated; do not auto-close the issue on merge.`,
+    `Refs ${refs} — deploy-gated; do not auto-close the issue on merge.`,
   ]);
   plumbMark("pr-new");
   console.log(r.out);
 }
+
+/** How `issuekit pr` cites issue `num`, read back by `prCitedIssues`: `title` after the pull
+ * request's title, `refs` in its `Refs` line. `hash`: `(#N)` and `#N`; `words`: `(issue N)` in
+ * both; this run's repo key (`issueKeyOf`, #265) `(x#N)` and, in `hash`, `x#N`. Pure but for the key.
+ * @param {string | number} num @param {VerbRepos["form"]} form @returns {{ title: string, refs: string }} */
+export function prCite(num, form) {
+  const key = issueKeyOf(num);
+  const keyed = key !== String(num);
+  const title = form === "words" || keyed ? renderIssueRef(key, form) : `(#${num})`;
+  return { title, refs: form === "words" ? title : keyed ? key : `#${num}` };
+}
+
+/** The issue as a line names it: `#N` (`x#N` for a repo key) in the `hash` form, `(issue N)` in
+ * `words` (a repo key `(x#N)`). @param {string | number} n @param {VerbRepos["form"]} [form] */
+export const issueName = (n, form = "hash") =>
+  form === "words" ? renderIssueRef(n, form) : issueLabel(n);
 
 /** The move opening a pull request into `base` is: "pr-main" when it targets main under
  * pr-into-develop (the promotion PR, point "pull request to main opened"), else "pr".
@@ -319,7 +337,7 @@ export function contractStops({ move, issues, what = "the change", main, ways = 
   /** @type {string[]} */ const flags = [];
   if (!issues.length) flags.push(`${what} cites no issue — nothing to check against a contract`);
   for (const i of issues) {
-    const ref = `#${String(i.num).replace(/^#/, "")}`;
+    const ref = issueLabel(i.num);
     if (!i.readable) stops.push(`could not read ${ref}, so the contract cannot be checked`);
     // An issue's pipeline state is not read here: only its "How far" line gates the move.
     else if (i.howFar === "none")
@@ -332,11 +350,13 @@ export function contractStops({ move, issues, what = "the change", main, ways = 
   return { stops, flags };
 }
 
-/** Each issue's "How far" line, read from its body. @param {string} repo @param {string[]} nums */
+/** Each issue's "How far" line, read from its body: a number at `repo`, a repo key (`x#N`, #265)
+ * at its home (`issueAt`; none → unreadable). @param {string} repo @param {string[]} nums */
 function readContracts(repo, nums) {
   return nums.map((num) => {
-    const r = gh(["issue", "view", num, "-R", repo, "--json", "body"], { allowFail: true });
-    const node = r.status === 0 ? parseObject(r.out) : null;
+    const { at, n } = issueAt(repo, num);
+    const r = at ? gh(["issue", "view", n, "-R", at, "--json", "body"], { allowFail: true }) : null;
+    const node = r?.status === 0 ? parseObject(r.out) : null;
     return node
       ? { num, readable: true, howFar: readHowFar(node.body) }
       : { num, readable: false, howFar: /** @type {const} */ ("none") };
@@ -354,23 +374,28 @@ function refuseOnStops({ stops, flags }, outcome = "not merged") {
 }
 
 /** The `Refs` line of a pull request body. The `hash` form is the bare list `Refs #3, #4 and #9`
- * (no parentheses, so not the cite reader's syntax: it stays its own pattern); the `words` form is
- * a list of parenthesized cites, `Refs (issue 6), (issue 7)`, each read by issueRefsIn. */
+ * (no parentheses, so not the cite reader's syntax: it stays its own pattern), a repo key written
+ * `x#3` (#265); the `words` form is a list of parenthesized cites, `Refs (issue 6), (issue 7)`,
+ * `(x#8)`, each read by issueKeysIn. */
 const REFS_LIST = {
-  hash: /\brefs\b((?:[\s,]*(?:and\s+)?#\d+)+)/gi,
+  hash: /\brefs\b((?:[\s,]*(?:and\s+)?(?:[A-Za-z0-9._-]+)?#\d+)+)/gi,
   words: /\brefs\b((?:[\s,]*(?:and\s+)?\([^()\n]*\))+)/gi,
 };
 
-/** The numbers of one `Refs` list. @param {string} list @param {VerbRepos["form"]} form */
+/** The issues of one `Refs` list: numbers, and repo keys as `x#N`. @param {string} list
+ * @param {VerbRepos["form"]} form @returns {string[]} */
 const refsOf = (list, form) =>
-  form === "words" ? issueRefsIn(list, form) : [...list.matchAll(/#(\d+)/g)].map((m) => m[1] ?? "");
+  form === "words"
+    ? issueKeysIn(list, form)
+    : [...list.matchAll(/(?:[A-Za-z0-9._-]+)?#\d+/g)].map((m) => parseIssueRef(m[0])?.key ?? "");
 
 /** Issues a pull request cites: `Refs #N` (any case, several) in the body, the title's cite
- * (`(#N)`, `(#N, slice K)`, `(#A, #B)`: issueRefsIn); in the `words` form `Refs (issue N)` and
+ * (`(#N)`, `(#N, slice K)`, `(#A, #B)`: issueKeysIn); in the `words` form `Refs (issue N)` and
  * `(issue N)`. A plain `#N` there names the CODE repo's issue, so it is not read as the tracker's.
+ * A repo key (#265) is read as `x#N`: `(x#N)` in the title, `Refs x#N` or `Refs (x#N)`.
  * @param {string} title @param {string} body @param {VerbRepos["form"]} [form] @returns {string[]} */
 export function prCitedIssues(title, body, form = "hash") {
-  const out = citedIssues([{ subject: title }], form);
+  const out = issueKeysIn(title, form);
   for (const m of body.matchAll(REFS_LIST[form]))
     for (const n of refsOf(m[1] ?? "", form)) if (n && !out.includes(n)) out.push(n);
   return out;
@@ -385,10 +410,10 @@ export function boardMoveLines(num, issues) {
     return [
       `next: PR #${num} cites no issue — find its issue, then move it on the board now, in this same turn: ask the flow with op next for the move ({op:"next", issue:<N>}), then make it with op "flow".`,
     ];
-  return issues.map(
-    (n) =>
-      `next: move issue #${n} on the board now, in this same turn: ask the flow with op next for the move ({op:"next", issue:${n}}), then make it with op "flow" ({op:"flow", issue:${n}, to:<the move it names>}).`,
-  );
+  return issues.map((n) => {
+    const arg = issueArg(n); // a repo key is text: quoted
+    return `next: move issue ${issueLabel(n)} on the board now, in this same turn: ask the flow with op next for the move ({op:"next", issue:${arg}}), then make it with op "flow" ({op:"flow", issue:${arg}, to:<the move it names>}).`; // prettier-ignore
+  });
 }
 
 /**
@@ -406,7 +431,7 @@ export function prMergeDecision({ issues, headSha, comments, ways, move }) {
   for (const i of judged) {
     const howFar = i.readable ? i.howFar : "unclear";
     const v = decideMerge({ howFar, headSha, comments, ways, move });
-    if (!v.allow) return i.num && v.code === "how-far" ? { ...v, reason: `#${i.num}: ${v.reason}` } : v; // prettier-ignore
+    if (!v.allow) return i.num && v.code === "how-far" ? { ...v, reason: `${issueLabel(i.num)}: ${v.reason}` } : v; // prettier-ignore
     allowed ??= v;
   }
   return /** @type {import("../../lib/merge-decision.js").MergeResult} */ (allowed);
@@ -472,7 +497,7 @@ export function keepHeadBranch(branch, ways) {
  * @returns {string[]} */
 export function mergeMessageArgs({ method, title, num, issues, form }) {
   if (method === "rebase") return [];
-  const refs = issues.map((n) => (form === "words" ? renderIssueRef(Number(n), form) : `#${n}`));
+  const refs = issues.map((n) => issueName(n, form));
   const body = refs.length ? `Refs ${refs.join(", ")}` : "";
   const first = (title.trim().split(/[\r\n\u0085\u2028\u2029]/)[0] ?? "").trim();
   return ["--subject", `${first} (PR #${num})`, "--body", body];

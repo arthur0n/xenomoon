@@ -51,6 +51,46 @@ export function resolveGithubContext(cwd, deps) {
   return withSettings(settingsDir, codeDir, codeRepo);
 }
 
+/** The repos of the project at `dir` that keep their own issue lists (#265): the workspace's
+ * children (`projectRepos`), or none outside a workspace, in a workspace of fewer than two repos,
+ * or when the settings name one shared list (`github.issuesRepo`, kept as before). THE one reader: the tasks feature, the tools and
+ * issuekit call it. THROWS on a broken manifest or settings file, and when a repo's name is only
+ * digits: its key `12#3` and its branch `fix/12-3-…` could not be told from an issue number.
+ * @param {string} dir @returns {{ name: string, slug: string | null }[]} */
+export function ownListRepos(dir) {
+  const ws = findWorkspace(realPathOr(dir, (p) => path.resolve(p)));
+  if (!ws || readGithubSettings(ws.root)?.issuesRepo) return [];
+  const repos = projectRepos(dir);
+  if (repos.length < 2) return []; // one repo: no keys, every caller as before
+  const digits = repos.find((r) => /^\d+$/.test(r.name));
+  if (digits)
+    throw new Error(`${ws.file}: repo "${digits.name}" is named with digits only, so an issue key ${digits.name}#N and its branch could not be told from an issue number: rename it (a letter in the name is enough)`); // prettier-ignore
+  return repos;
+}
+
+/** The home (`owner/name`) of repo key `key` (`x#12`) in the project at `dir`: the GitHub repo of
+ * that one of ownListRepos; null for a bare number, or a repo the project does not list or that has
+ * no GitHub remote; null too when more than one repo has that name (the manifest check refuses
+ * names that differ only in case, so no first match is ever taken). THROWS as ownListRepos.
+ * @param {string | number} key @param {string} dir @returns {string | null} */
+export function homeOfKey(key, dir) {
+  const ref = parseIssueRef(key);
+  if (!ref?.repo) return null;
+  const hits = ownListRepos(dir).filter((r) => r.name === ref.repo);
+  return hits.length === 1 ? (hits[0]?.slug ?? null) : null;
+}
+
+/** The names of ownListRepos, or none when its manifest or settings cannot be read (a repo key is
+ * then refused as "not a multi-repo project", a bare number goes on as before).
+ * @param {string} dir @returns {string[]} */
+export function ownListRepoNames(dir) {
+  try {
+    return ownListRepos(dir).map((r) => r.name);
+  } catch {
+    return [];
+  }
+}
+
 /** @param {string | null} settingsDir @param {string | null} codeDir
  * @param {string | null} codeRepo @returns {GithubContext} */
 function withSettings(settingsDir, codeDir, codeRepo) {
@@ -146,7 +186,7 @@ export const renderIssueRef = (n, form) => {
  * `repos`: the project's count of code repos (a workspace's children, else 1). `codeRepo` (#198):
  * with 2+, the code repo of `cwd` in issuekit's order (`childRepo`: the child's own `.issuekit.json`,
  * the manifest remote, the checkout's origin), "" when `cwd` is in no child; with 1, "" (unused).
- * A repo key `x#N` (#265): the issue lives in repo x's own list (its home, `projectRepos`), named
+ * A repo key `x#N` (#265): the issue lives in repo x's own list (its home, `homeOfKey`), named
  * with -R, and is cited `(x#N)`; a repo the workspace does not list, or with no GitHub remote, THROWS.
  * @param {string} cwd an absolute path @param {number | string} n the number, or a repo key
  * @param {(dir: string) => string | null} remoteRepo
@@ -161,7 +201,7 @@ export function gateIssueRef(cwd, n, remoteRepo) {
   const scope = { codeRepo: code?.codeRepo ?? "", repos };
   const keyed = parseIssueRef(n);
   if (keyed?.repo) {
-    const home = projectRepos(cwd).find((r) => r.name === keyed.repo)?.slug;
+    const home = homeOfKey(keyed.key, cwd);
     if (!home) throw new Error(`issue ${keyed.key}: repo "${keyed.repo}" is not a GitHub repo of this workspace`); // prettier-ignore
     return { issuesRepo: home, ref: renderIssueRef(keyed.key, "hash"), ...scope };
   }

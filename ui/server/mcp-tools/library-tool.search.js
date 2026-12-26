@@ -14,7 +14,7 @@ export const SEARCH_CAP = 20;
 /**
  * The libraries a search reads, by name, in the order hits are listed.
  * @param {string | null} changeDir  the issue's change folder, if any
- * @param {{ projectDir: string, changeDirFor: (issue: number) => string | null, domainLibraryDir?: string }} deps
+ * @param {{ projectDir: string, changeDirFor: (issue: string | number) => string | null, domainLibraryDir?: string }} deps
  * @returns {[string, string][]}
  */
 function searchRoots(changeDir, deps) {

@@ -5,6 +5,7 @@
 import { DONE, closedStep, where } from "./flow-machine.js";
 import { openFlowOf, openWaitCard } from "./tasks-store.wait.js";
 import { issueStateOf } from "./publish-check.js";
+import { issueLabel } from "../../../lib/issue-ref.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 
@@ -38,7 +39,7 @@ export function earlyClose(list, op, projectDir, deps) {
   const why = notClosed(key, projectDir, deps);
   if (why)
     return {
-      error: `op "flow" refused: #${key} is at ${where(state)}; before Contract it goes to Done only once its GitHub issue is closed, and ${why}. Close it with \`issuekit close ${key}\` (a duplicate or a won't-do), then move it to "done" again. An early close is not a delivery.`,
+      error: `op "flow" refused: ${issueLabel(key)} is at ${where(state)}; before Contract it goes to Done only once its GitHub issue is closed, and ${why}. Close it with \`issuekit close ${key}\` (a duplicate or a won't-do), then move it to "done" again. An early close is not a delivery.`,
     };
   const card = openWaitCard(list, key)?.id;
   const flow = { ...state, closedFrom: step };

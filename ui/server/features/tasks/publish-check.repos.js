@@ -3,6 +3,7 @@
 // the issue is ready only when at least one child takes part and every child that takes part is
 // ready by the one-repo rule. Merged stays the PR's state, never ancestry; any failed read refuses.
 import { branchIsForIssue } from "../../../lib/branch-issue.js";
+import { issueLabel, parseIssueRef } from "../../../lib/issue-ref.js";
 import { issueName, landingCommit, prTargetOf } from "../../cli/issue-landing.js";
 import { citedIssues } from "../../cli/issuekit-push.js";
 import { markBaseSteps, runGitSteps } from "../../cli/base-repo.js";
@@ -38,6 +39,11 @@ export const emptyFacts = (n) => ({
 /** `text` said of the child `child`. @param {string} child @param {string} text */
 const named = (child, text) => `${child} · ${text}`;
 
+/** The issue as these lines name it: a repo key as `x#12` (#265), else in the project's form.
+ * @param {Pick<PublishFacts, "issue" | "form">} f */
+const nameOf = (f) =>
+  parseIssueRef(f.issue)?.repo ? issueLabel(f.issue) : issueName(f.issue, f.form);
+
 /** @param {unknown} e */
 const why = (e) => (e instanceof Error ? e.message : String(e));
 
@@ -56,12 +62,15 @@ export function* citesSteps(repo, base, branch, f) {
   const revs = [`${base}..${branch}`];
   const log = yield { repo, args: ["log", "--format=%H%x09%s", ...revs] };
   if (log.status !== 0) throw new Error(`git log ${revs[0]} failed in ${repo || "the repo"}`);
+  /** @type {{ sha: string, subject: string, base?: boolean }[]} */
   const listed = lines(log.out).map((l) => {
     const [sha = "", ...rest] = l.split("\t");
     return { sha, subject: rest.join("\t") };
   });
   const commits = yield* markBaseSteps(repo, listed, revs);
-  return citedIssues(commits, f.form ?? "hash").includes(f.issue);
+  const form = f.form ?? "hash";
+  // A repo key cites as `(x#12)` (#265): citedIssues reads it as `x#12`; a bare number as before.
+  return citedIssues(commits, form).includes(f.issue);
 }
 
 /** citesSteps with the Kit's git (a string, THROWS on a failure).
@@ -111,7 +120,7 @@ function readChild(child, kit) {
   }
   if (!f.pr)
     for (const b of side.stray)
-      errors.push(named(child.name, `branch ${b} of ${issueName(f.issue, f.form)} is checked out nowhere — make its worktree or delete it`)); // prettier-ignore
+      errors.push(named(child.name, `branch ${b} of ${nameOf(f)} is checked out nowhere — make its worktree or delete it`)); // prettier-ignore
   const entry = {
     child: child.name,
     dir: child.dir,
@@ -124,12 +133,13 @@ function readChild(child, kit) {
   return { entry, errors };
 }
 
-/** The facts of issue `n` at a workspace of the children `repos`, in manifest order: today's
- * fields from the first child (How far, way, form) and `repos`, one entry per child; `errors`
- * holds every child's failed reads and branches checked out nowhere, each named for its child.
+/** The facts of issue `n` at a workspace of the children `repos`, in manifest order: How far as
+ * read once at the issue's home (#265), the way and form from the first child, and `repos`, one
+ * entry per child; `errors` holds every child's failed reads and branches checked out nowhere,
+ * each named for its child.
  * @param {string} n @param {{ name: string, dir: string }[]} repos @param {Kit} kit
- * @returns {PublishFacts} */
-export function gatherRepos(n, repos, kit) {
+ * @param {PublishFacts["howFar"]} howFar @returns {PublishFacts} */
+export function gatherRepos(n, repos, kit, howFar) {
   const f = emptyFacts(n);
   /** @type {RepoFacts[]} */ const list = [];
   for (const child of repos) {
@@ -137,9 +147,9 @@ export function gatherRepos(n, repos, kit) {
     list.push(entry);
     f.errors.push(...errors);
   }
+  f.howFar = howFar;
   const first = list[0]?.facts;
   if (first) {
-    f.howFar = first.howFar;
     f.ways = first.ways;
     if (first.form) f.form = first.form;
   }
@@ -155,9 +165,9 @@ export function reposReady(f, one) {
   if (f.errors.length) return { ready: false, missing: f.errors.join("; ") };
   const part = list.filter((r) => r.takesPart);
   if (!part.length)
-    return { ready: false, missing: `no repo has a pull request or a checked-out branch of ${issueName(f.issue, f.form)} (looked at ${list.map((r) => r.child).join(", ")})` }; // prettier-ignore
+    return { ready: false, missing: `no repo has a pull request or a checked-out branch of ${nameOf(f)} (looked at ${list.map((r) => r.child).join(", ")})` }; // prettier-ignore
   /** @type {string[]} */ const missing = [];
-  /** @type {string[]} */ const notes = [];
+  /** @type {string[]} */ const notes = skippedLines(list, f);
   for (const r of part) {
     const v = one(r.facts);
     if (!v.ready) missing.push(named(r.child, v.missing));
@@ -166,6 +176,13 @@ export function reposReady(f, one) {
   if (missing.length) return { ready: false, missing: missing.join("; ") };
   return notes.length ? { ready: true, note: notes.join("; ") } : { ready: true };
 }
+
+/** The line of each child with no work for the issue (#265): skipped, not refused.
+ * @param {RepoFacts[]} list @param {PublishFacts} f @returns {string[]} */
+export const skippedLines = (list, f) =>
+  list
+    .filter((r) => !r.takesPart)
+    .map((r) => named(r.child, `skipped: no pull request, commit on main or branch of ${nameOf(f)}`)); // prettier-ignore
 
 /** "merged" when every child that takes part landed (and one does). @param {RepoFacts[]} list */
 export const reposLanding = (list) => {

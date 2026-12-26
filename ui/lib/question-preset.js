@@ -1,6 +1,7 @@
 // Question-task fields shared by the task store and the CLI: the one option clamp, the preset
 // fields (`preset`, `repo`, `issue`) a fixed owner question carries, and the lookup of its answer.
 // Pure: no disk, no server config, so a CLI (issuekit-record.js) can import it.
+import { parseIssueRef } from "./issue-ref.js";
 
 /** @typedef {import("./types.js").Task} Task */
 /** @typedef {import("./types.js").QuestionPreset} QuestionPreset */
@@ -79,21 +80,31 @@ export function clampOptions(options) {
 export const optionLabel = (opt) => (typeof opt === "string" ? opt : opt.label);
 
 /** The preset fields a question task carries (#259: a spend card's project folder and commands).
- * @typedef {{ preset?: QuestionPreset, repo?: string, issue?: number, project?: string, commands?: string[] }} PresetFields */
+ * @typedef {{ preset?: QuestionPreset, repo?: string, issue?: number | string, project?: string, commands?: string[] }} PresetFields */
+
+/** The issue a card stores (#265): a repo key as its text (`"x#12"`, ui/lib/issue-ref.js), any
+ * other value as a positive whole number (`12`, as old boards hold it); undefined for anything else.
+ * @param {unknown} raw @returns {number | string | undefined} */
+export function cardIssue(raw) {
+  const ref = typeof raw === "string" ? parseIssueRef(raw) : null;
+  if (ref?.repo) return ref.key;
+  const n = Number(raw);
+  return Number.isInteger(n) && n > 0 ? n : undefined;
+}
 
 /** The valid preset fields of `spec`; an unknown preset, a repo not `owner/name`, an issue that is
- * not a positive integer, a project that is no non-empty string, or commands that are not all
- * strings is left out.
+ * neither a positive integer nor a repo key (cardIssue), a project that is no non-empty string, or
+ * commands that are not all strings is left out.
  * @param {{ preset?: unknown, repo?: unknown, issue?: unknown, project?: unknown, commands?: unknown } | undefined} spec
  * @returns {PresetFields} */
 export function presetFields(spec) {
   const preset = PRESETS.find((p) => p === spec?.preset);
   const repo = typeof spec?.repo === "string" && REPO.test(spec.repo) ? spec.repo : undefined;
-  const issue = Number(spec?.issue);
+  const issue = cardIssue(spec?.issue);
   return {
     ...(preset ? { preset } : {}),
     ...(repo ? { repo } : {}),
-    ...(Number.isInteger(issue) && issue > 0 ? { issue } : {}),
+    ...(issue !== undefined ? { issue } : {}),
     ...spendFields(spec),
   };
 }
@@ -124,7 +135,7 @@ export const samePreset = (a, b) =>
 /** The answer of the newest answered question task with this preset, repo and issue, or null.
  * Newest = latest `created`; on a tie, the later one in the list. Null also when `want` lacks a
  * valid preset, repo or issue.
- * @param {Task[]} tasks @param {{ preset: QuestionPreset, repo: string, issue: number }} want
+ * @param {Task[]} tasks @param {{ preset: QuestionPreset, repo: string, issue: number | string }} want
  * @returns {string | null} */
 export function answeredPreset(tasks, want) {
   const key = presetFields(want);

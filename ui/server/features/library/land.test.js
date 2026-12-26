@@ -60,7 +60,7 @@ function rig(keep) {
   const s = { keep };
   const deps = {
     readTasks: () => /** @type {any} */ (board(s.keep, s)),
-    changeDirFor: (/** @type {number} */ n) => (n === 7 ? changeDir : null),
+    changeDirFor: (/** @type {string | number} */ n) => (n === 7 ? changeDir : null),
     writeFlow: writerOver(s, () => /** @type {FlowState} */ (board(s.keep, s)[0]?.flow)),
   };
   const dir = path.join(changeDir, "docs", "library", "decisions");
@@ -169,7 +169,7 @@ function heldRig() {
   const deps = {
     readTasks: () => /** @type {any} */ ([{ id: "t1", kind: "flow", status: "in_progress", title: "#7 · Build", flow: flowOf() }]), // prettier-ignore
     writeFlow: writerOver(s, () => /** @type {FlowState} */ (flowOf())),
-    changeDirFor: (/** @type {number} */ n) => (n === 7 ? changeDir : null),
+    changeDirFor: (/** @type {string | number} */ n) => (n === 7 ? changeDir : null),
   };
   const lib = path.join(changeDir, "docs", "library");
   const rule = path.join(lib, "business-rules", "refund-within-30-days.md");

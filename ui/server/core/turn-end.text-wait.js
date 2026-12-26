@@ -7,6 +7,7 @@ import { features } from "./feature-port.js";
 import { parseIssueRef, resolveIssue } from "../../lib/issue-ref.js";
 
 /** @typedef {import("../../lib/types.js").Task} Task */
+/** @typedef {{ repos?: string[] }} IssueScope */
 /** The text wait of one session: `sent` (the send-back went out since the owner's last message)
  * and `line` (the wait's first line once it stood a second time; "" when none). The project status
  * reads `line`. @typedef {{ sent: boolean, line: string }} TextWait */
@@ -42,23 +43,34 @@ export function resultText(m) {
 const openBoardCard = (t) => t.kind === "question" && t.status !== "done";
 
 /** The ways a line names an issue: #N or a repo key x#N (#265), "issue N" / "issue #N" (any case),
- * a GitHub issue URL. Each match is read by parseIssueRef: its group 1, else the whole match. */
-const ISSUE_REFS = [/[A-Za-z0-9._-]*#\d+\b/g, /\bissues?\s+#?(\d+)\b/gi, /\/issues\/(\d+)\b/g];
+ * a GitHub issue URL. Each match is read by parseIssueRef: its group 1, else the whole match. A
+ * `#N` match right after a `/` is GitHub's `owner/repo#N`: only its number N is read (as before
+ * #265), never the key `repo#N`. */
+const ISSUE_REFS = [/[A-Za-z0-9._-]*#(\d+)\b/g, /\bissues?\s+#?(\d+)\b/gi, /\/issues\/(\d+)\b/g];
+
+/** The keys a line names (ISSUE_REFS). @param {string} line @returns {Set<string | undefined>} */
+const namedIn = (line) =>
+  new Set(
+    ISSUE_REFS.flatMap((re, i) =>
+      [...line.matchAll(re)].map((m) => {
+        const keyed = i === 0 && line[(m.index ?? 0) - 1] !== "/";
+        return parseIssueRef(keyed ? m[0] : m[1])?.key;
+      }),
+    ),
+  );
 
 /**
  * Is the wait `line` only about an issue at Build (#191)? It names that one issue and no other (in
  * any form of ISSUE_REFS), or it names none and that issue is the only open flow issue. A line that
  * names another issue too is not (the other may need the owner).
- * @param {string} line @param {Task[]} tasks @returns {boolean} */
-function aboutBuild(line, tasks) {
+ * @param {string} line @param {Task[]} tasks @param {IssueScope} scope @returns {boolean} */
+function aboutBuild(line, tasks, scope) {
   const flows = tasks.filter(features().tasks.isOpenFlow);
-  const named = new Set(
-    ISSUE_REFS.flatMap((re) => [...line.matchAll(re)].map((m) => parseIssueRef(m[1] ?? m[0])?.key)), // prettier-ignore
-  );
+  const named = namedIn(line);
   named.delete(undefined);
   if (named.size > 1) return false;
   const [one] = named;
-  const found = one ? resolveIssue(one, { board: flows }) : undefined;
+  const found = one ? resolveIssue(one, { board: flows, ...scope }) : undefined;
   const flow = found ? (found.ok ? found.task : undefined) : flows.length === 1 ? flows[0] : undefined; // prettier-ignore
   return flow?.flow?.at === "build";
 }
@@ -69,14 +81,17 @@ function aboutBuild(line, tasks) {
  * stands), or null (no text wait, or the owner has something to see or answer: a page card, a
  * board card, a running agent, a blocked issue; or the wait is about an issue at Build in a project
  * built outside the hub, `buildOutside`, which waits quietly for its commit, #191).
+ * `scope`: the project's repo names with own issue lists (and, tests only, the switch), so a repo
+ * key the line names is read as every tool reads it (#265).
  * @param {{ text: string, tasks: Task[], pendingCards: number, runningAgents: number,
- *   sent: boolean, buildOutside?: boolean }} input
+ *   sent: boolean, buildOutside?: boolean, scope?: IssueScope }} input
  * @returns {{ send: string } | { line: string } | null}
  */
-export function textWaitDecision({ text, tasks, pendingCards, runningAgents, sent, buildOutside }) {
+export function textWaitDecision(input) {
+  const { text, tasks, pendingCards, runningAgents, sent, buildOutside } = input;
   const line = textWaitLine(text);
   if (!line || pendingCards > 0 || runningAgents > 0) return null;
   if (tasks.some(openBoardCard) || features().tasks.blockedIssues(tasks).length > 0) return null;
-  if (buildOutside && aboutBuild(line, tasks)) return null;
+  if (buildOutside && aboutBuild(line, tasks, input.scope ?? {})) return null;
   return sent ? { line } : { send: TEXT_WAIT_SENTENCE };
 }

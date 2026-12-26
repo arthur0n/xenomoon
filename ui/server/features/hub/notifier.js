@@ -4,6 +4,7 @@
 // a null or no-stream entry clears nothing. The texts reach osascript only through the environment.
 // One command runs at a time, is ended at RUN_LIMIT_MS, and stop() leaves no child and no timer.
 import { execFile } from "node:child_process";
+import { issueLabel } from "../../../lib/issue-ref.js";
 
 /** @typedef {import("./watcher.js").WatchEntry} WatchEntry */
 /** @typedef {import("../../core/http/status.js").StatusPayload} StatusPayload */
@@ -50,7 +51,8 @@ export const defaultRun = makeDefaultRun(execFile);
  * @param {Pick<StatusPayload, "name" | "lastLine" | "waitingIssue">} status @returns {NotificationText} */
 export function notificationText(status) {
   const issue = status.waitingIssue;
-  const title = typeof issue === "number" && issue > 0 ? issueTitle(status.name, issue) : `${status.name} needs you`; // prettier-ignore
+  const named = (typeof issue === "number" && issue > 0) || (typeof issue === "string" && issue !== ""); // prettier-ignore
+  const title = named ? issueTitle(status.name, issue) : `${status.name} needs you`;
   return { title, body: bodyOf(status.lastLine) };
 }
 
@@ -63,9 +65,11 @@ function bodyOf(text) {
   return cut === "" ? EMPTY_BODY : cut;
 }
 
-/** The title of a notification about issue `issue` (#211): "<project>: #N <what>".
- * @param {string} name @param {number} issue @param {string} [what] @returns {string} */
-export const issueTitle = (name, issue, what = "waits for you") => `${name}: #${issue} ${what}`;
+/** The title of a notification about issue `issue` (#211): "<project>: #N <what>", a repo key
+ * "<project>: x#N <what>" (#265, issueLabel).
+ * @param {string} name @param {number | string} issue @param {string} [what] @returns {string} */
+export const issueTitle = (name, issue, what = "waits for you") =>
+  `${name}: ${issueLabel(issue)} ${what}`;
 
 /** Title and body for one board alert (#216): a question asks, a to-do is an ASYNC TODO, a notice
  * tells (#241); one that

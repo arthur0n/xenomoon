@@ -18,6 +18,7 @@ import {
   resolveRepo,
   maybeSwitchUser,
   verbRepos,
+  issueKeyOf,
 } from "./issuekit-lib.js";
 import { saveEvidence, removeEvidence } from "./issuekit-evidence.js";
 import { markOf, kindOf, clean, given } from "../../lib/issue-texts.js";
@@ -441,6 +442,8 @@ function boardTasks(file) {
  * call) when there is none, when the answer is not one of the contract values, or when the
  * agent's line differs. The line is required by the template, so an omitted one is refused
  * earlier by `checkWithStandIns`: one path, the agent writes the line and the board confirms it.
+ * The card is looked up by the issue's board key (`issueKeyOf`: `x#12` for a repo key, #265);
+ * `issue` itself stays the number the gh calls take.
  * @param {Fields} fields @param {string} repo @param {string} issue @param {string} projectDir
  */
 export function checkHowFar(fields, repo, issue, projectDir) {
@@ -448,7 +451,7 @@ export function checkHowFar(fields, repo, issue, projectDir) {
   const answer = answeredPreset(boardTasks(boardFile(projectDir)), {
     preset: "how-far",
     repo,
-    issue: Number(issue),
+    issue: issueKeyOf(issue),
   });
   if (answer === null)
     throw new Error(

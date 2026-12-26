@@ -7,9 +7,10 @@
 import { writeFlowRecord } from "../features/tasks/tasks-store.js";
 import { dropFinding, undropFinding } from "../features/tasks/design-record.js";
 import { findingKind } from "../integrations/codex/design-findings.js";
-import { PUBLISH_TIMEOUT_MS, projectTarget } from "../features/tasks/design-publish.js";
+import { PUBLISH_TIMEOUT_MS, issueTarget } from "../features/tasks/design-publish.js";
 import { run as realRun } from "../cli/issuekit-lib.js";
 import { bareAgent } from "../../lib/consequential.js";
+import { issueLabel } from "../../lib/issue-ref.js";
 import { PROJECT_DIR } from "../core/config.js";
 
 /** @typedef {import("../../lib/types.js").FlowState} FlowState */
@@ -27,16 +28,17 @@ const refuse = (text) => ({ content: [{ type: "text", text }], isError: true });
 const SIDE = /** @type {const} */ ({ "product-owner": "business", "senior-analyst": "tech" });
 
 /**
- * The poster of the drop comment when none is injected: the PROJECT's repo (resolved and its
- * pinned account switched to, as the Design comments are), never process.cwd(). Never throws.
+ * The poster of the drop comment when none is injected: the issue's repo and number (issueTarget:
+ * a repo key's home, else the PROJECT's repo; its pinned account switched to, as the Design
+ * comments are), never process.cwd(). Never throws.
  * @type {DropPoster} */
 export function defaultPostDrop({ issue, body }) {
   /** @type {typeof realRun} */
   const run = (cmd, args, opts) => realRun(cmd, args, { ...opts, timeout: PUBLISH_TIMEOUT_MS });
-  const found = projectTarget(PROJECT_DIR, run);
+  const found = issueTarget(PROJECT_DIR, issue, run);
   if ("error" in found) return { error: found.error };
   try {
-    run("gh", ["issue", "comment", issue, "--repo", found.repo, "--body-file", "-"], {
+    run("gh", ["issue", "comment", found.number, "--repo", found.repo, "--body-file", "-"], {
       input: body,
     });
     return { ok: true };
@@ -84,7 +86,7 @@ function dropChange(op, args, agent, post, openFlowOf, write) {
   const side = SIDE[who];
   const left = undecided(res.state, side);
   const done = op === "drop" ? "dropped" : "kept again";
-  const saved = `Saved: ${id} (${side}) of #${at.key} is ${done} by the ${who}. ${left} ${side} finding${left === 1 ? " is" : "s are"} still undecided.`;
+  const saved = `Saved: ${id} (${side}) of ${issueLabel(at.key)} is ${done} by the ${who}. ${left} ${side} finding${left === 1 ? " is" : "s are"} still undecided.`;
   const verb = op === "drop" ? "Dropped" : "Undropped";
   /** @type {PostResult} */
   let posted;

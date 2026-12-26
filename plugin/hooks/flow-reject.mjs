@@ -18,7 +18,7 @@ async function framework() {
   const { FRAMEWORK_DIR } = await import("./project-policy.mjs");
   /** @param {...string} p */
   const load = (...p) => import(path.join(FRAMEWORK_DIR, "ui", ...p));
-  const [flowTask, holds, machine, paths, settings, json, ws, sync, ref] = await Promise.all([
+  const [flowTask, holds, machine, paths, settings, json, ws, sync, ref, gh] = await Promise.all([
     load("server", "features", "tasks", "flow-task.js"),
     load("server", "features", "tasks", "flow-task.holds.js"),
     load("server", "features", "tasks", "flow-machine.js"),
@@ -28,6 +28,7 @@ async function framework() {
     load("lib", "workspace.js"),
     load("lib", "repo-sync.js"),
     load("lib", "issue-ref.js"),
+    load("lib", "github-context.js"),
   ]);
   const { fromLegacyTitle, WAITING_IDS, DONE } = machine;
   return {
@@ -36,6 +37,7 @@ async function framework() {
     parseIssueRef: ref.parseIssueRef,
     resolveIssue: ref.resolveIssue,
     issueLabel: ref.issueLabel,
+    ownListRepoNames: gh.ownListRepoNames,
     fromLegacyTitle,
     WAITING_IDS,
     DONE,
@@ -109,7 +111,8 @@ export async function flowReject(projectDir, issue, fingerprint, now) {
     if (!Array.isArray(parsed))
       return out(`${NOT_MOVED} the tasks file ${file} is not a JSON list.`);
     const list = /** @type {Task[]} */ (parsed);
-    const found = fw.resolveIssue(asked, { board: list });
+    // A repo key is read with the project's repos (#265).
+    const found = fw.resolveIssue(asked, { board: list, repos: fw.ownListRepoNames(projectDir) }); // prettier-ignore
     if (!found.ok) return out(`${NOT_MOVED} ${found.error}`);
     const { key, task: open } = found;
     // setFlow would START a flow placed at Fix when none is open: that is not a refused commit.

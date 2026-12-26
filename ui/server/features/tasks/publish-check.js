@@ -12,10 +12,12 @@ import { READ_TIMEOUT_MS } from "../../cli/ci-run.js";
 import { issueDeployed } from "../../cli/deployed.js";
 import { readWaysOfWorking } from "../../../lib/ways-of-working.js";
 import { STOP_IDS, landingPoint, routeStop, stopAllows, stopLandsOnMain } from "../../../lib/stop-points.js"; // prettier-ignore
-import { issueRefForm, renderIssueRef } from "../../../lib/github-context.js";
+import { homeOfKey, issueRefForm, renderIssueRef } from "../../../lib/github-context.js";
 import { deploysOnPush, projectWorkflows } from "../../../lib/deploy-workflows.js";
 import { loadWorkspace } from "../../../lib/workspace.js";
+import { issueLabel, parseIssueRef } from "../../../lib/issue-ref.js";
 import { emptyFacts, gatherRepos, reposLanding, reposReady } from "./publish-check.repos.js";
+import { issueHome } from "./publish-check.home.js";
 
 /** @typedef {import("../../../lib/ways-of-working.js").WaysOfWorking} WaysOfWorking */
 /** @typedef {import("../../cli/issuekit-lib.js").VerbRepos} VerbRepos */
@@ -100,7 +102,7 @@ function liveMissing(f, w) {
     if (w.way === "pr-into-develop" && f.pr?.merged)
       return [`no develop → main pull request containing ${sha7(f.pr.mergeCommit)} is merged`];
     if (w.way === "push-to-main")
-      return [`no commit on ${w.main} cites ${renderIssueRef(Number(f.issue), f.form ?? "hash")}`];
+      return [`no commit on ${w.main} cites ${renderIssueRef(f.issue, f.form ?? "hash")}`];
     return [];
   }
   if (w.goLive === "none" || !wantsRun(f)) return [];
@@ -308,13 +310,14 @@ const defaultIssues = (exec) => (dir, slice) =>
  * view N -R <issues repo> --json state` ("OPEN", "CLOSED"), the repo read as the Publish check
  * reads it, except that a configured issues repo needs no code repo (defaultIssues), under one
  * check deadline. Throws when a read fails or no repo is known. `opts.body` (#219): the same call
- * asks for `state,body` and the result carries `body` too.
+ * asks for `state,body` and the result carries `body` too. A repo key `x#12` (#265) is read at its
+ * home (homeOfKey, the `repo` returned) by its number.
  * @param {string | number} issue @param {string} projectDir @param {PublishDeps} [deps]
  * @param {{ body?: boolean }} [opts] @returns {{ repo: string, state: string, body?: unknown }} */
 export function issueStateOf(issue, projectDir, deps = {}, opts = {}) {
   const { wrap } = budgetOf(deps.now ?? Date.now);
-  const { repo, gh } = issuesGh(projectDir, deps, wrap);
-  const n = String(issue).replace(/^#/, "");
+  const { repo, gh } = issuesGh(projectDir, deps, wrap, issue);
+  const n = parseIssueRef(issue)?.number ?? String(issue).replace(/^#/, "");
   const fields = opts.body ? "state,body" : "state";
   const read = /** @type {{ state?: unknown, body?: unknown } | null} */ (
     json(gh(["issue", "view", n, "-R", repo, "--json", fields]))
@@ -323,16 +326,23 @@ export function issueStateOf(issue, projectDir, deps = {}, opts = {}) {
   return opts.body ? { repo, state, body: read?.body } : { repo, state };
 }
 
-/** The ISSUES repo of the project at `projectDir` (issueStateOf's) and gh, both under `wrap`.
- * Throws when a read fails or no repo is known. @param {string} projectDir @param {PublishDeps} deps
- * @param {ReturnType<typeof budgetOf>["wrap"]} wrap @returns {{ repo: string, gh: (a: string[]) => string }} */
-function issuesGh(projectDir, deps, wrap) {
+/** The ISSUES repo of the project at `projectDir` (issueStateOf's) and gh, both under `wrap`; for a
+ * repo key `issue`, its home. Throws when a read fails or no repo is known. @param {string} projectDir
+ * @param {PublishDeps} deps @param {ReturnType<typeof budgetOf>["wrap"]} wrap @param {string | number} [issue]
+ * @returns {{ repo: string, gh: (a: string[]) => string }} */
+function issuesGh(projectDir, deps, wrap, issue = "") {
+  const gh = wrap(deps.gh ?? timed(deps.run ?? run, "gh"));
+  if (parseIssueRef(issue)?.repo) {
+    const home = homeOfKey(issue, projectDir);
+    if (!home) throw new Error(`issue ${issueLabel(issue)} names a repo with no GitHub issue list in ${projectDir}`); // prettier-ignore
+    return { repo: home, gh };
+  }
   const codeDir = codeFolder(projectDir);
   const repo = deps.repo
     ? reposOf(wrap(deps.repo)(codeDir))?.issues
     : wrap(defaultIssues(deps.run ?? run))(codeDir);
   if (!repo) throw new Error(`no GitHub repo is known for ${projectDir}`);
-  return { repo, gh: wrap(deps.gh ?? timed(deps.run ?? run, "gh")) };
+  return { repo, gh };
 }
 
 /** Whether the folder `dir` has a GitHub repo at all (#232): one in its settings or
@@ -352,13 +362,18 @@ const hasGithubRepo = (exec) => (dir, slice) => {
  * One move's reader of the issue on GitHub (#232): the ISSUES repo as issueStateOf reads it and gh,
  * every call of the move under ONE CHECK_DEADLINE_MS budget (budgetOf). Null when the project has no
  * GitHub repo (none in its settings or `.issuekit.json`, no git remote; an injected `deps.repo`
- * always names one). Throws when a read fails.
- * @param {string} projectDir @param {PublishDeps} [deps]
- * @returns {{ repo: string, gh: (a: string[]) => string } | null} */
-export function issuesReader(projectDir, deps = {}) {
+ * always names one). Throws when a read fails. `issue` (#265): a repo key `x#12` is read at its
+ * home (issuesGh), always known; `number` is what gh gets (12; a bare number as given).
+ * @param {string} projectDir @param {PublishDeps} [deps] @param {string | number} [issue]
+ * @returns {{ repo: string, number: string, gh: (a: string[]) => string } | null} */
+export function issuesReader(projectDir, deps = {}, issue = "") {
   const { wrap } = budgetOf(deps.now ?? Date.now);
-  const known = deps.repo ? true : wrap(hasGithubRepo(deps.run ?? run))(codeFolder(projectDir));
-  return known ? issuesGh(projectDir, deps, wrap) : null;
+  const ref = parseIssueRef(issue);
+  const known =
+    deps.repo || ref?.repo ? true : wrap(hasGithubRepo(deps.run ?? run))(codeFolder(projectDir));
+  if (!known) return null;
+  const number = ref?.repo ? ref.number : String(issue);
+  return { ...issuesGh(projectDir, deps, wrap, issue), number };
 }
 
 /** Reads How far from the issue, on the ISSUES repo; sets `f.form` when it is not `hash` (#140).
@@ -496,15 +511,42 @@ export function gatherPublishFacts(issue, projectDir, deps = {}) {
   if (f.errors.length) return f;
   if (!ws || ws.repos.length < 2) return gatherIn(n, projectDir, null, deps, wrap);
   const exec = deps.run ?? run;
-  const one = (/** @type {string} */ dir) => gatherIn(n, dir, projectDir, deps, wrap);
+  const kid = { ...deps, repo: onceEach(deps.repo ?? defaultRepo(exec)) };
+  const childRepos = (/** @type {string} */ dir) => {
+    const r = projectRepos(dir, kid, wrap).repos;
+    if (!r) throw new Error(`no GitHub repo is known for ${dir}`);
+    return r;
+  };
+  // #265: the issue and How far are read ONCE, at the issue's home list.
+  const home = issueHome(n, ws.repos, childRepos, wrap(deps.gh ?? timed(exec, "gh")), deps);
+  if (!home.ok) return { ...f, errors: [home.error], repos: [] };
+  const howFar = attempt(f.errors, `How far of ${issueLabel(n)}`, () => readHowFar(home.home.body), "none"); // prettier-ignore
+  const one = (/** @type {string} */ dir) => gatherIn(n, dir, projectDir, kid, wrap, howFar);
   const git = (/** @type {string} */ dir) => wrap(gitIn(deps, exec, () => dir));
-  return gatherRepos(n, ws.repos, { one, git, landed: landingOf });
+  return gatherRepos(n, ws.repos, { one, git, landed: landingOf }, howFar);
+}
+
+/** A `repo` reader that reads each folder once per check (the home and the child's facts both
+ * ask). @param {(dir: string, slice: Slice) => string | VerbRepos} read
+ * @returns {(dir: string, slice: Slice) => string | VerbRepos} */
+function onceEach(read) {
+  /** @type {Map<string, string | VerbRepos>} */ const seen = new Map();
+  return (dir, slice) => {
+    const known = seen.get(dir);
+    if (known !== undefined) return known;
+    const r = read(dir, slice);
+    seen.set(dir, r);
+    return r;
+  };
 }
 
 /** One repo's facts read in `projectDir`; its way of working, when it has none, at `parentDir`.
+ * `howFar` (#265, a child of a workspace): read once at the issue's home, so this repo gives only
+ * pull-request, main-commit and git facts and its own issue list is not read.
  * @param {string} n @param {string} projectDir @param {string | null} parentDir
- * @param {PublishDeps} deps @param {ReturnType<typeof budgetOf>["wrap"]} wrap @returns {PublishFacts} */
-function gatherIn(n, projectDir, parentDir, deps, wrap) {
+ * @param {PublishDeps} deps @param {ReturnType<typeof budgetOf>["wrap"]} wrap
+ * @param {HowFar} [howFar] @returns {PublishFacts} */
+function gatherIn(n, projectDir, parentDir, deps, wrap, howFar) {
   const exec = deps.run ?? run;
   let codeDir = projectDir; // set by the repo read below, before any git runs
   const io = {
@@ -534,7 +576,11 @@ function gatherIn(n, projectDir, parentDir, deps, wrap) {
   if (!ways || !repos) return f;
   const repo = repos.code;
   f.ways = ways;
-  readIssue(f, io.gh, repos);
+  if (howFar === undefined) readIssue(f, io.gh, repos);
+  else {
+    if (repos.form !== "hash") f.form = repos.form;
+    f.howFar = howFar;
+  }
   gatherToStop(f, io, repos, ways);
   if (!wantsRun(f) || ways.goLive !== "ci") return f;
   const cfg = attempt(e, "the deploy workflow", () => wrap(deps.config ?? defaultConfig(exec))(codeDir), null); // prettier-ignore

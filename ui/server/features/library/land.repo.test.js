@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { landClient, unlandedCount } from "./land.js";
-import { checkKeep } from "../tasks/design-record.keep.js";
+import { checkKeep, keepRecords } from "../tasks/design-record.keep.js";
 import { holdAction } from "../../mcp-tools/library-tool.hold.js";
 
 /** @type {string[]} */
@@ -71,6 +71,32 @@ void test("two repos with a change folder: each record lands in its own repo's f
   assert.equal(existsSync(file(site, "one")), false);
   assert.equal(unlandedCount("7", deps), 0);
   assert.doesNotMatch(textOf(landClient("7", deps)), /written/, "a second land changes nothing");
+});
+
+void test("a repo key x#12: the change folders are asked for x#12 as it is, so its worktree is found and land counts", () => {
+  const { deps, app, file } = rig([held("one", { repo: "x" })]);
+  /** @type {unknown[]} */
+  const asked = [];
+  const keyed = {
+    ...deps,
+    readTasks: () => /** @type {any} */ ([{ id: "t1", kind: "flow", status: "in_progress", title: "x#12", flow: { issue: "x#12", at: "build", triage: 0, fix: 0, design: { keep: [] }, held: [held("one", { repo: "x" })] } }]), // prettier-ignore
+    repoFolders: (/** @type {string | number} */ issue) => {
+      asked.push(issue);
+      return issue === "x#12" ? [{ name: "x", dir: app, why: "" }] : [];
+    },
+  };
+  assert.equal(unlandedCount("x#12", keyed), 1);
+  assert.deepEqual(asked, ["x#12"]);
+  const r = landClient("x#12", keyed);
+  assert.ok("text" in r, textOf(r));
+  assert.equal(existsSync(file(app, "one")), true);
+  /** @type {import("../../../lib/types.js").DesignKeep[]} */
+  const keep = [{ sentence: "Use one list.", why: "The owner said so.", audience: "client" }];
+  assert.match(
+    String(keepRecords(keep, "x#12")[0]?.slug),
+    /^x-12-/,
+    "a decision of x#12 is named as its branch",
+  );
 });
 
 void test("two repos: a record naming no repo is refused with the repos named and stays unlanded", () => {

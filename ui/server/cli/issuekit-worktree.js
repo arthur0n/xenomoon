@@ -7,13 +7,14 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { ghNode, verbRepos, maybeSwitchUser, plumbMark, str, codeFolder, findConfig, issueKeyOf } from "./issuekit-lib.js"; // prettier-ignore
-import { issueNamePart } from "../../lib/branch-issue.js";
+import { issueNamePart, issueOfBranch } from "../../lib/branch-issue.js";
 import { prTarget, noWay, issueBranchName, branchIsForIssue } from "./issuekit-plumb.js";
 import { branchDoctrine } from "./issuekit-push.js";
 import { checkoutState, gitRunIn } from "./issuekit-checkout.js";
 import { waysUseBranches } from "../../lib/ways-of-working.js";
 import { shq } from "../../lib/shell.js";
 import { findWorkspace, workspaceChild } from "../../lib/workspace.js";
+import { ownListRepoNames } from "../../lib/github-context.js";
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
 /** @typedef {ReturnType<typeof gitRunIn>} GitRun */
@@ -157,8 +158,19 @@ function newWorktree(num, flags, main, base) {
 function refuseUnnamed(git_, num, branch) {
   if (branchIsForIssue(branch, num)) return;
   if (upstreamOf(git_, branch).short) return;
-  const name = issueBranchName(num, (branch.split("/").at(-1) ?? "").replace(/^\d+-/, ""));
+  const name = issueBranchName(num, branchSlug(branch));
   throw new Error(`worktree: ${branch} exists only here, has no upstream and is not named for issue ${num} (<prefix>/${issueNamePart(issueKeyOf(num))}-…), so Publish could not push it; nothing made. Rename it first: git branch -m ${shq(branch)} ${shq(name)}`); // prettier-ignore
+}
+
+/** The words of a branch's last segment after the issue it is named for: `N-` or, for a repo key
+ * (`issueOfBranch` with the repos that keep their own issue lists, `ownListRepoNames`, #265),
+ * `x-N-`, dropped. A shared-list workspace, a one-repo project or a broken manifest: only `N-`.
+ * @param {string} branch @param {string} [cwd] where the workspace is read @returns {string} */
+export function branchSlug(branch, cwd = process.cwd()) {
+  const last = branch.split("/").at(-1) ?? "";
+  const named = issueOfBranch(branch, ownListRepoNames(cwd));
+  const part = named ? `${issueNamePart(named)}-` : "";
+  return part && last.toLowerCase().startsWith(part) ? last.slice(part.length) : last.replace(/^\d+-/, ""); // prettier-ignore
 }
 
 /** Is origin known NOT to have `name` (ls-remote exit 2)? An unanswered ask (hasRemote throws)

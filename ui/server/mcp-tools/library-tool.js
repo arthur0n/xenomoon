@@ -25,8 +25,8 @@ import { holdAction, issueChangeDir } from "./library-tool.hold.js";
 /**
  * @typedef {object} LibraryDeps
  * @property {string} projectDir  the project folder (the internal part's home)
- * @property {(issue: number) => string | null} changeDirFor  the folder a change for that issue is written in, or null
- * @property {(issue: number) => import("../features/library/change-folder.js").RepoFolder[]} [repoFolders]  the
+ * @property {(issue: string | number) => string | null} changeDirFor  the folder a change for that issue is written in, or null (a repo key `x#12`, #265: given as it is)
+ * @property {(issue: string | number) => import("../features/library/change-folder.js").RepoFolder[]} [repoFolders]  the
  *   issue's change folder per repo, for `land` (#198); absent: the one of `changeDirFor`
  * @property {string} [by]  `generated.by` of a new record (else record-ops' git-user fallback)
  * @property {(root: string) => string[]} [checkRoot]  the strict root check (default: the gate's checkRoots)
@@ -34,6 +34,7 @@ import { holdAction, issueChangeDir } from "./library-tool.hold.js";
  * @property {(dir: string) => string | null} [refreshGraph]  after a client write: refresh `dir`'s
  *   graph, return the result's line or null (default: library-tool.graph.js)
  * @property {() => import("../../lib/types.js").Task[]} [readTasks]  the task board, read by `land`, `search` and a hold
+ * @property {() => string[]} [repos]  the project's repo names with their own issue lists, so a repo key `x#12` is read (#265)
  * @property {import("./library-tool.hold.js").HoldDeps["writeFlow"]} [writeFlow]  the store's flow writer, for a hold
  * @property {import("./library-tool.hold.js").HoldDeps["broadcast"]} [broadcast]  the board to the browser after a hold
  */

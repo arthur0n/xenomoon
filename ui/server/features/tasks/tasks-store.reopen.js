@@ -13,7 +13,7 @@ import { FLOW_VERSION, findOpenFlow, flowIssueOf, flowLine, issueKeyOf, makeTask
 import { flowHoldRefusal, pauseHoldRefusal } from "./flow-task.holds.js";
 import { issuesReader } from "./publish-check.js";
 import { issueState, newestProof, reopenIfClosed } from "../../cli/issue-reopen.js";
-import { issueLabel } from "../../../lib/issue-ref.js";
+import { issueArg, issueLabel } from "../../../lib/issue-ref.js";
 import { withFailNotice } from "./proof-run.carry.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
@@ -33,7 +33,7 @@ const recordIt = (key) =>
 
 /** Op "next"'s line on a Done issue: Done, and its one exit with its condition. @param {string} key */
 export const doneLine = (key) =>
-  `${issueLabel(key)} is Done; its flow task is closed.\nIts one exit: Proof failed ({op:"flow", issue:${key}, to:"${FAILED}"}), only when the newest proof comment on the issue says failed; ${recordIt(key)}.`;
+  `${issueLabel(key)} is Done; its flow task is closed.\nIts one exit: Proof failed ({op:"flow", issue:${issueArg(key)}, to:"${FAILED}"}), only when the newest proof comment on the issue says failed; ${recordIt(key)}.`;
 
 /** The hold that refuses op "flow" (flow-task.holds.js: the owner's pause, then the sync hold),
  * checked in flowMove before Done's exit or a placement reads or reopens anything on GitHub.
@@ -57,9 +57,9 @@ function notFailed(key, projectDir, deps) {
   const head = `op "flow" refused: ${issueLabel(key)} leaves Done only for Proof failed, and only when its newest proof comment says failed`;
   let said;
   try {
-    const reader = issuesReader(projectDir, deps);
+    const reader = issuesReader(projectDir, deps, key);
     if (!reader) return `${head}; this project has no GitHub repo, so no proof comment is there.`;
-    said = newestProof(reader.repo, key, reader.gh);
+    said = newestProof(reader.repo, reader.number, reader.gh);
   } catch (e) {
     return `${head}; the issue's comments cannot be read: ${why(e)}. Nothing was written; try again.`;
   }
@@ -143,14 +143,14 @@ function placementReopen(list, op, rules, projectDir, deps) {
   if (!p) return undefined;
   const head = `op "flow" refused: ${issueLabel(p.key)} cannot be placed at ${DISPLAY_NAMES[p.step] ?? p.step}`;
   try {
-    const reader = issuesReader(projectDir, deps);
+    const reader = issuesReader(projectDir, deps, p.key);
     if (!reader) return undefined;
-    const { repo, gh } = reader;
-    if (issueState(repo, p.key, gh) !== "CLOSED") return undefined;
-    const said = newestProof(repo, p.key, gh);
+    const { repo, gh, number } = reader;
+    if (issueState(repo, number, gh) !== "CLOSED") return undefined;
+    const said = newestProof(repo, number, gh);
     if (said === "works" || said === "none")
       return { error: `${head}: it is closed on GitHub and its newest proof says ${said}, so its work is finished. A gap found after close is a failed proof: ${recordIt(p.key)}.` }; // prettier-ignore
-    reopenIfClosed(repo, p.key, gh, "CLOSED");
+    reopenIfClosed(repo, number, gh, "CLOSED");
     const note = `${issueLabel(p.key)} was closed on ${repo} and is reopened there.`;
     const open = findOpenFlow(list, p.key)?.flow;
     return { note: p.stay && open ? `${note}\n${flowLine(open, false, false, rules)}` : note, stay: p.stay }; // prettier-ignore

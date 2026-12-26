@@ -7,8 +7,8 @@ import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { commentExcerpt, prCommentsText } from "../../lib/pr-comments-text.js";
 import { PROJECT_DIR } from "../core/config.js";
-import { issueLabel, resolveIssue } from "../../lib/issue-ref.js";
-import { readTasks } from "../features/tasks/tasks-store.js";
+import { issueLabel } from "../../lib/issue-ref.js";
+import { resolveToolIssue } from "./issue-ctx.js";
 import { pauseRefusal, readPause } from "../features/tasks/pause.js";
 import { writeComments } from "../features/tasks/tasks-store.comments.js";
 import { defaultRun } from "./publish-parts.io.js";
@@ -149,7 +149,7 @@ function save(issue, saved, d, w, lead) {
 /** The tool's work for one call. @param {{ issue: string | number }} input
  * @param {Required<PrCommentsDeps>} d @returns {Promise<string>} */
 export async function prComments(input, d) {
-  const r = resolveIssue(input.issue, { board: readTasks() });
+  const r = resolveToolIssue(input.issue);
   if (!r.ok && r.reason === "not-an-issue") return `pr_comments refused: "${String(input.issue)}" is not an issue number. Nothing was run.`; // prettier-ignore
   if (!r.ok) return `pr_comments refused: ${r.error} Nothing was run.`;
   const issue = r.key;

@@ -8,19 +8,21 @@ import {
   allowedMoves,
   fromLegacyTitle,
 } from "./flow-machine.js";
-import { findOpenFlow, flowLine, openObjective } from "./flow-task.js";
+import { findOpenFlow, flowLine, issueKeyOf, openObjective } from "./flow-task.js";
+import { issueArg, issueLabel } from "../../../lib/issue-ref.js";
 import { placesOf, placesTaken, projectBuildOutside } from "./more-work.js";
 import { PROJECT_DIR } from "../../core/config.js";
 import { readGithubSettings } from "../../../lib/project-settings.js";
-import { resolveGithubContext } from "../../../lib/github-context.js";
-import { answeredPreset } from "../../../lib/question-preset.js";
+import { homeOfKey, resolveGithubContext } from "../../../lib/github-context.js";
+import { answeredPreset, cardIssue } from "../../../lib/question-preset.js";
 import { routeStop, stopOfLabel } from "../../../lib/stop-points.js";
 import { readWaysOfWorking } from "../../../lib/ways-of-working.js";
 import { projectConfig } from "../../cli/issuekit-lib.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
-/** @typedef {{ n: number, mark?: "done" | "dropped", open: boolean, state?: FlowState }} Row */
+/** `n`: the tag entry's issue, a number or a repo key as text (#265).
+ * @typedef {{ n: number | string, mark?: "done" | "dropped", open: boolean, state?: FlowState }} Row */
 
 /** The bound project's flow rules for the guidance lines, read at each call like the store's
  * projectRules (tasks-store.js). A settings file or block that cannot be read reads as
@@ -41,10 +43,14 @@ function guidanceRules() {
  * moves (tasks-store.js) and the guidance lines both read it here.
  * @param {Task[]} list @param {unknown} issue @returns {string | null} */
 export function issueStop(list, issue) {
-  const n = Number(issue);
-  if (!Number.isInteger(n) || n <= 0) return null;
+  const n = cardIssue(issue);
+  if (n === undefined) return null;
   try {
-    const repo = resolveGithubContext(PROJECT_DIR, { config: (d) => projectConfig(d) }).issuesRepo;
+    // A repo key (#265): its answer is kept with its home, where the adopt pick writes it.
+    const repo =
+      typeof n === "string"
+        ? homeOfKey(n, PROJECT_DIR)
+        : resolveGithubContext(PROJECT_DIR, { config: (d) => projectConfig(d) }).issuesRepo;
     if (!repo) return null;
     const answer = answeredPreset(list, { preset: "how-far", repo, issue: n });
     return routeStop(stopOfLabel(answer), readWaysOfWorking(PROJECT_DIR));
@@ -69,9 +75,9 @@ const waitsOnIssue = (r) => r.state?.at === WAITING_ISSUE;
 
 /** The line of an issue waiting for another issue. @param {Row} r */
 function waitingLine(r) {
-  const on = r.state?.waitsFor ? `#${r.state.waitsFor}` : "another issue";
+  const on = r.state?.waitsFor ? issueLabel(r.state.waitsFor) : "another issue";
   const back = r.state?.from ? ` at ${DISPLAY_NAMES[r.state.from] ?? r.state.from}` : "";
-  return `#${r.n} waits for ${on}: it goes on${back} by itself when ${on} reaches Waiting for the proof or Done; nothing to do now`;
+  return `${issueLabel(r.n)} waits for ${on}: it goes on${back} by itself when ${on} reaches Waiting for the proof or Done; nothing to do now`;
 }
 
 /** The rows that may move now: every started issue goes on; serial → with none started, the
@@ -99,14 +105,14 @@ function movingRows(live, tag, taken) {
 function movingLine(r, asker, holder, rules) {
   const s = r.state;
   if (r.open && !s)
-    return `#${r.n} has an open flow task that cannot be read; the owner must remove it.`;
-  if (!s) return `#${r.n} start: {op:"flow", issue:${r.n}, to:"screening"}`;
+    return `${issueLabel(r.n)} has an open flow task that cannot be read; the owner must remove it.`;
+  if (!s) return `${issueLabel(r.n)} start: {op:"flow", issue:${issueArg(r.n)}, to:"screening"}`;
   if (atOwnerStop(r) && asker)
     return asker === r
-      ? `#${r.n} needs your answer now (${DISPLAY_NAMES[s.at] ?? s.at})`
-      : `#${r.n} waits behind #${asker.n} for the owner's answer`;
+      ? `${issueLabel(r.n)} needs your answer now (${DISPLAY_NAMES[s.at] ?? s.at})`
+      : `${issueLabel(r.n)} waits behind ${issueLabel(asker.n)} for the owner's answer`;
   if (holder && holder !== r && nearTurn(r))
-    return `#${r.n} waits behind #${holder.n} for Commit/Publish; update from main before its turn`;
+    return `${issueLabel(r.n)} waits behind ${issueLabel(holder.n)} for Commit/Publish; update from main before its turn`;
   return flowLine(s, false, false, rules);
 }
 
@@ -124,7 +130,7 @@ export function objectiveLines(list, rules = guidanceRules()) {
   if (!tag) return undefined;
   /** @type {Row[]} */
   const rows = tag.issues.map((i) => {
-    const open = findOpenFlow(list, String(i.issue));
+    const open = findOpenFlow(list, issueKeyOf(i.issue) ?? String(i.issue));
     const state = open && (open.flow ?? fromLegacyTitle(open.title));
     return { n: i.issue, mark: i.mark, open: !!open, ...(state ? { state } : {}) };
   });
@@ -136,13 +142,14 @@ export function objectiveLines(list, rules = guidanceRules()) {
   const holder = order.find(inTurn);
   const first = order[0] ?? live[0];
   return rows.map((r) => {
-    if (r.mark) return `#${r.n} ${r.mark}`;
+    if (r.mark) return `${issueLabel(r.n)} ${r.mark}`;
     if (waitsOnIssue(r)) return waitingLine(r);
     if (moving.has(r)) {
       const own = "stop" in rules ? rules : { ...rules, stop: issueStop(list, r.n) };
       return movingLine(r, asker, holder, own);
     }
-    if (tag.shape === "serial") return `#${r.n} waits: serial, behind #${first?.n}`;
-    return `#${r.n} over the guideline of ${tag.limit} (guidance only, nothing is blocked)`;
+    if (tag.shape === "serial")
+      return `${issueLabel(r.n)} waits: serial, behind ${issueLabel(first?.n ?? "")}`;
+    return `${issueLabel(r.n)} over the guideline of ${tag.limit} (guidance only, nothing is blocked)`;
   });
 }

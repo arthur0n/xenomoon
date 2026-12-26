@@ -9,7 +9,8 @@ import { renderDesign } from "../../lib/issue-texts.js";
 import { findingKind, parseDesignFindings } from "../integrations/codex/design-findings.js";
 import { saveAttack } from "../features/tasks/design-record.js";
 import { fromLegacyTitle } from "../features/tasks/flow-machine.js";
-import { issueLabel, resolveIssue } from "../../lib/issue-ref.js";
+import { issueArg, issueLabel } from "../../lib/issue-ref.js";
+import { resolveToolIssue } from "./issue-ctx.js";
 import { findOpenFlow } from "../features/tasks/flow-task.js";
 import { readTasks, writeFlowRecord } from "../features/tasks/tasks-store.js";
 
@@ -51,7 +52,7 @@ export function attackStart(kind, input) {
       'kind:"pr-review" and by kind:"audit". ' +
       `${NOTHING_RUN} Call again with one of those kinds, or without issue.`
     );
-  const r = resolveIssue(issue, { board: readTasks() });
+  const r = resolveToolIssue(issue);
   if (!r.ok)
     return r.reason === "not-an-issue"
       ? `issue "${issue}" is not an issue number. ${NOTHING_RUN} Pass e.g. issue:84.`
@@ -85,12 +86,12 @@ function pinOf(key) {
   if (!open || !flow)
     return (
       `${issueLabel(key)} has no open flow task: start the flow of the issue first, with the tasks tool ` +
-      `op "flow" ({op:"flow", issue:${key}}). ${NOTHING_RUN}`
+      `op "flow" ({op:"flow", issue:${issueArg(key)}}). ${NOTHING_RUN}`
     );
   if (flow.at !== "design")
     return (
       `${issueLabel(key)} is at "${flow.at}", not "design": a Design is attacked only at the Design step. ` +
-      `Move the issue to Design first ({op:"flow", issue:${key}, to:"design"}). ${NOTHING_RUN}`
+      `Move the issue to Design first ({op:"flow", issue:${issueArg(key)}, to:"design"}). ${NOTHING_RUN}`
     );
   if (!flow.design)
     return (

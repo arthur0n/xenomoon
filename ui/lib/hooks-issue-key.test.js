@@ -44,19 +44,19 @@ test("dedup: a bare number is read as before (a repeat is denied, the config's r
   assert.ok(ghCalls().every((c) => c === "issue view 12 -R acme/y --json updatedAt -q .updatedAt"));
 });
 
-test("dedup: x#12 while repo keys are off is let through untouched, with or without -R", () => {
+test("dedup: x#12 in a one-repo project is let through untouched, with or without -R", () => {
   const before = ghCalls().length;
   for (const keyed of ["issuekit show x#12 -R acme/x", "issuekit show x#12"])
     assert.deepEqual([dedup(keyed, "key"), dedup(keyed, "key")], ["allow", "allow"]);
   assert.equal(ghCalls().length, before, "no gh read, no fetch recorded: issuekit refuses the key");
 });
 
-test("--issue-ref: x#12 is read and refused while repo keys are off; a bare number is not", () => {
+test("--issue-ref: x#12 is read and refused in a one-repo project; a bare number is not", () => {
   const ref = (/** @type {string} */ n) =>
     spawnSync(process.execPath, [path.join(HOOKS, "shell-read.mjs"), "--issue-ref", PROJECT, n], { encoding: "utf8" }); // prettier-ignore
   const keyed = ref("x#12");
   assert.equal(keyed.status, 1);
-  assert.match(keyed.stdout, /issue "x#12" names a repo, and repo-prefixed issues are not on yet/);
+  assert.match(keyed.stdout, /issue x#12: repo "x" is not a GitHub repo of this workspace/);
   assert.match(ref("abc").stdout, /needs a folder and an issue number/);
   const bare = ref("12");
   assert.equal(bare.status, 0, bare.stderr);

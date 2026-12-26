@@ -6,6 +6,7 @@ import { readBuildOutside } from "../../../lib/project-settings.js";
 import { issueRefForm, resolveGithubContext } from "../../../lib/github-context.js";
 import { githubSlug, loadWorkspace } from "../../../lib/workspace.js";
 import { isOpenFlow } from "../../../lib/flow-key.js";
+import { issueLabel, parseIssueRef } from "../../../lib/issue-ref.js";
 import { findConfig } from "../../cli/issuekit-lib.js";
 import { citedIssues } from "../../cli/issuekit-push.js";
 import { markBaseSteps } from "../../cli/base-repo.js";
@@ -144,8 +145,10 @@ export const defaultFormOf = (git) => (repo) => runSync(formSteps(repo), git);
  * @returns {GitSteps<Array<OutsideLanding & { time: string }> | null>} */
 function* landingsOn(repo, ref, issue, form, landAfter) {
   // git searches the bare `#N` (or `issue N`) of the project's form, so `(#N, slice K)` and
-  // `(#A, #N)` are found; the cite reader (citedIssues → issueRefsIn) then decides (#234).
-  const grep = `--grep=${form === "words" ? "issue " : "#"}${Number(issue)}`;
+  // `(#A, #N)` are found; the cite reader (citedIssues → issueKeysIn) then decides (#234). A repo
+  // key (#265) is cited `(x#N)` in either form: the key itself is searched.
+  const keyed = parseIssueRef(issue);
+  const grep = `--grep=${keyed?.repo ? keyed.key : `${form === "words" ? "issue " : "#"}${Number(issue)}`}`; // prettier-ignore
   const log = yield { repo, args: ["log", "-F", grep, "--format=%H%x09%cI%x09%s", ref.full, "--"] }; // prettier-ignore
   if (log.status !== 0) return null;
   const listed = log.out
@@ -255,7 +258,7 @@ function* checkSteps(deps, issue, state) {
   if (best) return { ready: true, outside: { repo: best.repo, ref: best.ref, sha: best.sha } };
   const since = state.landAfter ? ` after ${state.landAfter}` : "";
   const why = failed.length ? ` (git could not be read in ${failed.join(", ")}; tried again at the next sweep)` : ""; // prettier-ignore
-  return { ready: false, missing: `no commit of #${issue} on main${since}${why}` };
+  return { ready: false, missing: `no commit of ${issueLabel(issue)} on main${since}${why}` };
 }
 
 /** @typedef {{ projectDir: string, formOf?: (repo: string) => RefForm, codeOf?: (repo: string) => string | null, repos?: () => string[], fetched?: Map<string, boolean> }} CheckOpts */
@@ -325,7 +328,7 @@ export async function sweepLandings(deps) {
     const first = /** @type {OutsideLanding} */ (outsideList({ outside: c.outside })[0]);
     const res = deps.landOutside({ issue: flow.issue, taskId: t.id, from: flow.at, landAfter: flow.landAfter, ...first, outside: c.outside }); // prettier-ignore
     if ("skipped" in res) {
-      log(`#${flow.issue} not moved: ${res.skipped}`);
+      log(`${issueLabel(flow.issue)} not moved: ${res.skipped}`);
       continue;
     }
     log(res.info);

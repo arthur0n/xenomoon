@@ -6,6 +6,7 @@
 // one is dropped. A read that fails refuses.
 // A sibling of publish-check.js, not imported by it (tasks-store.wait.adopt.js imports that file).
 import { gatherPublishFacts, publishVerdict } from "./publish-check.js";
+import { issueLabel } from "../../../lib/issue-ref.js";
 import { adoptedPrs } from "./tasks-store.wait.adopt.js";
 
 /** @typedef {import("./publish-check.js").PublishDeps} PublishDeps */
@@ -31,7 +32,7 @@ export function adoptedVerdict(issue, projectDir, approved, deps = {}) {
   try {
     read = adoptedPrs(key, projectDir, approved, deps);
   } catch (e) {
-    return { ready: false, missing: `cannot read the adopted pull requests of #${key}: ${e instanceof Error ? e.message : String(e)}` }; // prettier-ignore
+    return { ready: false, missing: `cannot read the adopted pull requests of ${issueLabel(key)}: ${e instanceof Error ? e.message : String(e)}` }; // prettier-ignore
   }
   const verdict = publishVerdict(gatherPublishFacts(key, projectDir, approvedOnly(deps, read.prs)));
   if (!verdict.ready) return verdict;

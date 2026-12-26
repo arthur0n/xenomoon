@@ -2,6 +2,7 @@
 // the quiet outside Build, the time a landing must follow (`landAfter`), the evidence rule and the
 // records guard at Proof → Done. Pure: every git read is injected (OutsideCheck, MissingAtRef).
 import { DONE, entersFix } from "./flow-machine.js";
+import { issueLabel } from "../../../lib/issue-ref.js";
 import { dropsOf } from "./flow-machine.drops.js";
 
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
@@ -62,7 +63,7 @@ export const outsideDefaults = (opts) => ({
 
 /** Why an outside Build takes no wait and no question. @param {string} issue */
 export const waitsForCommit = (issue) =>
-  `#${issue} is at Build in a project built outside the hub: it waits for its commit on main, which moves it to Proof by itself. No move to Waiting for the owner and no question; stop here.`;
+  `${issueLabel(issue)} is at Build in a project built outside the hub: it waits for its commit on main, which moves it to Proof by itself. No move to Waiting for the owner and no question; stop here.`;
 
 /** What the outside rules say of the move of `current` to `to`, or undefined when they say nothing
  * (the other checks of flowRules apply). `missing` refuses it; a pass of the landing gate carries

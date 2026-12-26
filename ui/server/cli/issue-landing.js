@@ -2,10 +2,10 @@
 // the readers of the citing pull request, the develop → main promotion and the citing main
 // commit, and `landingCommit`, the one rule that picks the landing commit from what they found.
 // Shared by the Publish check and `issuekit deploy-check <issue#>`; gh is passed in.
-import { prCitedIssues } from "./issuekit-plumb.js";
-import { citedIssues } from "./issuekit-push.js";
+import { prCitedIssues, issueName } from "./issuekit-plumb.js";
 import { baseByAncestry, updateMergeOf } from "./base-repo.js";
-import { renderIssueRef } from "../../lib/github-context.js";
+import { citesIssue } from "../../lib/github-context.js";
+import { parseIssueRef } from "../../lib/issue-ref.js";
 
 /** @typedef {import("../../lib/ways-of-working.js").WaysOfWorking} WaysOfWorking */
 /** @typedef {import("./issuekit-lib.js").VerbRepos} VerbRepos */
@@ -18,10 +18,9 @@ import { renderIssueRef } from "../../lib/github-context.js";
  * @typedef {{ number: number, merged: boolean, mergeCommit: string, headRefName: string,
  *   headRefOid: string, mergedAt?: string }} CitingPr */
 
-/** The issue as the check's lines name it: `#N` in the `hash` form, `(issue N)` in `words`.
- * @param {string} n @param {VerbRepos["form"]} [form] */
-export const issueName = (n, form = "hash") =>
-  form === "words" ? renderIssueRef(Number(n), form) : `#${n}`;
+/** The issue as the check's lines name it: `#N` in the `hash` form, `(issue N)` in `words`, a
+ * repo key `x#N` / `(x#N)` (#265); one helper with `issuekit pr merge` (issuekit-plumb.js). */
+export { issueName };
 
 /** The branch the way's pull requests go into; null under push-to-main.
  * @param {WaysOfWorking} w @returns {string | null} */
@@ -94,7 +93,7 @@ const CITING_LIMITS = [50, 200, 1000];
 export function citingPr(gh, repo, n, base, form, listed) {
   if (listed) return newestCiting(listed, n, base, form);
   const fields = "number,title,body,state,baseRefName,headRefName,headRefOid,mergeCommit,mergedAt";
-  const query = `${n} in:title,body sort:created-desc`;
+  const query = `${parseIssueRef(n)?.number ?? n} in:title,body sort:created-desc`; // a key's number: its cite is read below
   for (const limit of CITING_LIMITS) {
     const args = ["--base", base, "--search", query, "--limit", String(limit), "--json", fields];
     const all = rows(gh(["pr", "list", "-R", repo, "--state", "all", ...args]));
@@ -207,11 +206,8 @@ export function mainCommitOf(gh, repo, main, n, form) {
       const m = updateMergeOf(c);
       if (m) merges.push(m);
     }
-    const hit = listed.find((c) => {
-      const one = [{ sha: c.sha, subject: c.message.split("\n")[0] ?? "" }];
-      // isBase is asked only of a commit that cites N, not of every citing one.
-      return citedIssues(one, form).includes(n) && citedIssues(one, form, isBase).includes(n);
-    });
+    // isBase is asked only of a commit that cites N (`(#N)`, or a repo key's `(x#N)`, #265).
+    const hit = listed.find((c) => citesIssue(c.message.split("\n")[0] ?? "", n, form) && !isBase(c.sha)); // prettier-ignore
     if (hit) return hit.sha || null;
     if (list.length < PER_PAGE) return null;
   }

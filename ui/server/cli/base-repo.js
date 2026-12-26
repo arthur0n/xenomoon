@@ -15,7 +15,7 @@
 // file; every reader of issue numbers in commits uses it.
 import { spawnSync } from "node:child_process";
 import { findWorkspace, githubSlug } from "../../lib/workspace.js";
-import { issueRefsIn, resolveGithubContext } from "../../lib/github-context.js";
+import { issueKeysIn, resolveGithubContext } from "../../lib/github-context.js";
 import { readProjectSetting, resolveProjectDir, writeProjectSettings } from "../../lib/project-settings.js"; // prettier-ignore
 import { projectSettingsFile } from "../../lib/project-paths.js";
 import { MAX_LABEL } from "../../lib/question-preset.js";
@@ -248,9 +248,10 @@ export function baseByAncestry(merges, contains) {
   return (sha) => ourUpdateMerges(merges, brings).some((m) => brings(m, sha));
 }
 
-/** Whether `subject` cites any issue, in either form. @param {string} subject */
+/** Whether `subject` cites any issue, in either form, a repo key `(x#N)` included (#265: as
+ * citedIssues reads it). @param {string} subject */
 const citesAny = (subject) =>
-  issueRefsIn(subject, "hash").length > 0 || issueRefsIn(subject, "words").length > 0;
+  issueKeysIn(subject, "hash").length > 0 || issueKeysIn(subject, "words").length > 0;
 
 /** @param {GitAnswer} r @param {string} what @returns {string} */
 function mustOut(r, what) {

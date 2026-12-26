@@ -33,7 +33,7 @@ export function parseOpenPr(r) {
 /** The base a branch's range leaves out when it has NO open pull request: for an issue's own branch
  * (`<prefix>/<N>-…`, or `<prefix>/x-N-…` when `repos` holds `x`: issueOfBranch) that is neither the
  * dev nor the prod branch, the bare dev name, so a merged-in base is not judged as this push's; else
- * none (today's range). `repos`: the project's repo names (#265, `projectRepoNames`).
+ * none (today's range). `repos`: the repos that keep their own issue lists (#265, `ownListRepoNames`).
  * @param {OpenPr} open @param {string} branch @param {Doctrine} doctrine @param {string[]} [repos]
  * @returns {string | undefined} */
 export function issueBranchBase(open, branch, doctrine, repos = []) {

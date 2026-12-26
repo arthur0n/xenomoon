@@ -1,7 +1,7 @@
 // The library tool's hold (#76 tech design 6-7): a client `new` for an issue whose flow is open but
 // has no change folder yet is checked as a direct write is, then stored on that flow (`held`) through
 // the store's flow writer and broadcast; `land` writes it into the change folder at Build.
-import { resolveIssue } from "../../lib/issue-ref.js";
+import { folderIssue, resolveIssue } from "../../lib/issue-ref.js";
 import { holdRecord } from "../features/tasks/flow-task.library.js";
 import { heldLandRecord, rendered } from "../features/library/land.js";
 
@@ -17,22 +17,28 @@ import { heldLandRecord, rendered } from "../features/library/land.js";
  */
 
 /** The `issue` of a library input read against the board (#265, resolveIssue); null when none is
- * given. @param {string | number | undefined} raw @param {{ readTasks?: () => Task[] }} deps
+ * given. `repos`: the project's repo names (resolveIssue's), when given.
+ * @param {string | number | undefined} raw
+ * @param {{ readTasks?: () => Task[], repos?: () => string[] }} deps
  * @returns {import("../../lib/issue-ref.js").IssueResolution | null} */
 export function libraryIssue(raw, deps) {
   if (raw === undefined || raw === "") return null;
-  return resolveIssue(raw, { board: deps.readTasks?.() ?? [] });
+  return resolveIssue(raw, { board: deps.readTasks?.() ?? [], repos: deps.repos?.() ?? [] });
 }
 
 /** The change folder of the input's issue (null: no issue, not an issue number, or no folder), or
- * the refusal of an issue the board cannot name (two open flows with its number, a repo key).
+ * the refusal of an issue the board cannot name (two open flows with its number, a repo key outside
+ * a multi-repo project). A repo key `x#12` (#265) is passed as it is: its folder is `<checkout>-x-12`, named
+ * as its branch (`issueNamePart`); a bare key as its number, as before.
  * @param {string | number | undefined} raw
- * @param {{ readTasks?: () => Task[], changeDirFor: (issue: number) => string | null }} deps
+ * @param {{ readTasks?: () => Task[], repos?: () => string[],
+ *   changeDirFor: (issue: string | number) => string | null }} deps
  * @returns {{ changeDir: string | null } | { refused: string }} */
 export function issueChangeDir(raw, deps) {
   const r = libraryIssue(raw, deps);
   if (r && !r.ok && r.reason !== "not-an-issue") return { refused: r.error };
-  return { changeDir: r?.ok ? deps.changeDirFor(Number(r.key)) : null };
+  if (!r?.ok) return { changeDir: null };
+  return { changeDir: deps.changeDirFor(folderIssue(r.key)) };
 }
 
 /** The refusal of a client record with no issue whose flow is open. @param {string} why */

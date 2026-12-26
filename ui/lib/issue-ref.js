@@ -14,11 +14,12 @@ import { canonicalIssue, findOpenFlow, flowIssueOf, isOpenFlow } from "./flow-ke
  * @typedef {{ ok: true, key: string, task?: Task } | { ok: false, reason: "not-an-issue" | "keys-off" | "not-multi-repo" | "ambiguous", error: string }} IssueResolution */
 
 /**
- * THE switch of repo-prefixed keys (`x#12`). Off until slice 4 of #265: every `x#N`, and a bare
- * number that only a repo-keyed flow on the board has, is refused, so a one-repo project and every
- * bare number behave as before. Slice 4 sets it to true; nothing else gates the keys.
+ * THE switch of repo-prefixed keys (`x#12`), on since slice 4 of #265. Off, every `x#N`, and a bare
+ * number that only a repo-keyed flow on the board has, is refused. On, a repo key is still refused
+ * outside a multi-repo project (resolveKeyed), so a one-repo project behaves as before. It is the
+ * one rollback lever; nothing else gates the keys.
  */
-export const MULTI_REPO_KEYS = false;
+export const MULTI_REPO_KEYS = true;
 
 /** `x#12`: a repo name (letters, digits, `.`, `_`, `-`), `#`, the number. */
 const KEYED = /^([A-Za-z0-9._-]+)#(\d+)$/;
@@ -56,6 +57,19 @@ export function issueLabel(key) {
   if (ref?.repo) return ref.key;
   return `#${ref ? ref.number : String(key)}`;
 }
+
+/** An issue as a hint writes it inside a tool call an agent sends back (`{op:"flow", issue:…}`):
+ * a repo key quoted (`"x#12"`: `issue:x#12` is no value), anything else as given (`12`, as before).
+ * @param {string | number | null | undefined} key @returns {string} */
+export function issueArg(key) {
+  const ref = parseIssueRef(key);
+  return ref?.repo ? JSON.stringify(ref.key) : String(key);
+}
+
+/** A board key as the change-folder readers take it: a repo key `x#12` as its text (a number would
+ * lose the repo, #265), a bare key as the number, as before.
+ * @param {string | number} key @returns {string | number} */
+export const folderIssue = (key) => (parseIssueRef(key)?.repo ? String(key) : Number(key));
 
 /** The open flow tasks whose key has the number `number`, each key once, in board order.
  * @param {Task[]} board @param {string} number @returns {{ key: string, task: Task }[]} */

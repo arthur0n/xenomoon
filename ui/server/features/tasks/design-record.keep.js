@@ -10,6 +10,8 @@
  *   why: string, audience: "client" | "internal", repo?: string }} KeepRecord */
 
 import { clean, fieldError, issueOf } from "../../../lib/issue-texts.js";
+import { issueNamePart } from "../../../lib/branch-issue.js";
+import { parseIssueRef } from "../../../lib/issue-ref.js";
 import { renderRecord } from "../library/record-ops.text.js";
 
 /** The `generated.by` of a record the land of `issue` wrote. @param {string | number} issue */
@@ -53,9 +55,10 @@ const nameOf = (k) => slugPart(k.title ?? k.sentence);
 /**
  * Entry `n` of the part, checked: a sentence, a why, an audience, an optional title, each within
  * its limit and free of comment marks (ui/lib/issue-texts.js `fieldError`).
- * @param {unknown} raw @param {number} n @returns {{ entry?: DesignKeep, error?: string }}
+ * @param {unknown} raw @param {number} n @param {string} key the issue (recordError)
+ * @returns {{ entry?: DesignKeep, error?: string }}
  */
-function checkEntry(raw, n) {
+function checkEntry(raw, n, key) {
   const e =
     /** @type {{ sentence?: unknown, why?: unknown, audience?: unknown, title?: unknown }} */ (
       raw && typeof raw === "object" ? raw : {}
@@ -87,26 +90,29 @@ function checkEntry(raw, n) {
   if (title) entry.title = title;
   const repo = clean(/** @type {{ repo?: unknown }} */ (e).repo);
   if (repo) entry.repo = repo;
-  const unwritable = recordError(entry, what);
+  const unwritable = recordError(entry, what, key);
   return unwritable ? { error: unwritable } : { entry };
 }
 
-/** Why `entry` gives no record: no name, or the record land will write would be refused, checked
- * now (issue 1 stands in: the number changes no problem); else null. @param {DesignKeep} entry @param {string} what */
-function recordError(entry, what) {
+/** Why `entry` gives no record: no name, or the record land will write for issue `key` would be
+ * refused, checked now; else null. @param {DesignKeep} entry @param {string} what @param {string} key */
+function recordError(entry, what, key) {
   if (!nameOf(entry))
     return `${what} gives no name for its record: its ${entry.title ? "title" : "sentence"} has no letter or digit a-z, 0-9. Give it a title in plain letters.`;
-  const out = renderRecord(keepSpec(keepRecords([entry], 1)[0]), landBy(1));
+  const out = renderRecord(keepSpec(keepRecords([entry], key)[0]), landBy(key));
   return "refused" in out ? `${what} cannot be written as a record: ${out.refused}` : null;
 }
 
 /**
  * The "decisions to keep" of a Design input, checked: absent (or an empty list) is none; else a
  * list of at most KEEP_LIMITS.entries entries, each valid (`checkEntry`), no two giving the same
- * record id (both named in the refusal).
- * @param {unknown} raw @returns {{ keep?: DesignKeep[], error?: string }}
+ * record id (both named in the refusal). Each record is checked with the real issue `issue` (a repo
+ * key `x#12` names it), else with issue 1 (a number changes no problem).
+ * @param {unknown} raw @param {string | number} [issue]
+ * @returns {{ keep?: DesignKeep[], error?: string }}
  */
-export function checkKeep(raw) {
+export function checkKeep(raw, issue) {
+  const key = parseIssueRef(issue)?.key ?? "1";
   if (raw === undefined || raw === null) return { keep: [] };
   if (!Array.isArray(raw))
     return {
@@ -119,7 +125,7 @@ export function checkKeep(raw) {
   /** @type {DesignKeep[]} */
   const keep = [];
   for (const [i, r] of raw.entries()) {
-    const one = checkEntry(r, i + 1);
+    const one = checkEntry(r, i + 1, key);
     if (!one.entry) return { error: one.error };
     const twin = keep.findIndex((k) => nameOf(k) === nameOf(/** @type {DesignKeep} */ (one.entry)));
     if (twin >= 0)
@@ -177,11 +183,13 @@ export function checkEarlierKeep(flow, rawKeep, keep, dropKeep) {
  * The records a checked `keep` list becomes for issue `issue`: slug `<issue>-<slug part>`, id
  * `decisions/<slug>` (the `kind/slug` reference of the library tool), the title (else the
  * sentence), the sentence as the description. The same sentence (or title) gives the same id on
- * every approval. A bad issue number throws, as `issueOf` does.
+ * every approval. A repo key `x#12` (#265) gives the slug `x-12-<slug part>`, as its branch is
+ * named (`issueNamePart`: `api_v2#12` → `api-v2-12-…`, kebab as the library wants). A bad issue number throws, as `issueOf` does.
  * @param {DesignKeep[]} keep @param {number | string} issue @returns {KeepRecord[]}
  */
 export function keepRecords(keep, issue) {
-  const n = issueOf("keepRecords", issue);
+  const keyed = parseIssueRef(issue);
+  const n = keyed?.repo ? issueNamePart(keyed.key) : issueOf("keepRecords", issue);
   return keep.map((k) => {
     const slug = `${n}-${nameOf(k)}`;
     return {

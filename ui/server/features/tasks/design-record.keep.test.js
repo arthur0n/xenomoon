@@ -159,6 +159,13 @@ test("keepRecords: fixed id from issue and title or sentence, stable across appr
   assert.throws(() => keepRecords(keep, "076"), /not a positive integer/);
 });
 
+test("a repo key with an underscore (api_v2#12) keeps a decision the library accepts; x#12 as before", () => {
+  const keep = checkKeep([ONE], "api_v2#12").keep;
+  assert.ok(keep, "checked with the real key, the record is written");
+  assert.equal(keepRecords(keep, "api_v2#12")[0]?.slug, "api-v2-12-records-are-written-at-build");
+  assert.equal(keepRecords(keep, "x#12")[0]?.slug, "x-12-records-are-written-at-build");
+});
+
 test("checkKeep refuses an entry its record could not be written from (a heading as the decision)", () => {
   const r = checkKeep([{ ...ONE, sentence: "# Records are written at Build" }]);
   assert.match(String(r.error), /^decision to keep 1 cannot be written as a record: new decisions\/1-records-are-written-at-build — nothing written; fix these first:\n {2}decisions\/1-records-are-written-at-build: the first non-blank line must be the decision line, not a heading/); // prettier-ignore

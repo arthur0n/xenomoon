@@ -80,6 +80,13 @@ test("#265: built outside, a wait naming x#84 is not about the Build issue #84; 
   assert.deepEqual(said("QUESTION — is x#84 done?"), { send: TEXT_WAIT_SENTENCE });
 });
 
+test("#265: GitHub's acme/alpha-app#84 names issue 84, never the repo key alpha-app#84", () => {
+  const tasks = [flowOf("84", { at: "build" })];
+  const said = (/** @type {string} */ text) => decide({ text, tasks, buildOutside: true });
+  assert.equal(said("QUESTION — is acme/alpha-app#84 merged?"), null);
+  assert.deepEqual(said("QUESTION — is acme/alpha-app#85 merged?"), { send: TEXT_WAIT_SENTENCE });
+});
+
 /** The real hook with a synchronous timer; `end(text)` runs one clean main turn end.
  * @param {{ board?: Task[], textWait?: TextWait }} [o] */
 function hook(o = {}) {

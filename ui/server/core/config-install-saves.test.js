@@ -35,6 +35,8 @@ const COPIED = [
   "lib/ways-of-working.js",
   "lib/stop-points.js",
   "lib/question-preset.js",
+  "lib/issue-ref.js",
+  "lib/flow-key.js",
 ];
 
 const BASE = {

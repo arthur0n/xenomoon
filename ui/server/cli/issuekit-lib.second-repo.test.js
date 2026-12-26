@@ -85,7 +85,7 @@ test("readIssueHowFar at the parent of two repos reads the issue on the issues r
 });
 
 // #265 slice 2: a workspace of three repos x, y, z, each with its own issue list (no shared
-// `github.issuesRepo`). Repo keys are turned on with the test-only `keysOn`.
+// `github.issuesRepo`). Repo keys are on (MULTI_REPO_KEYS, slice 4).
 const KEYS = realpathSync(mkdtempSync(path.join(tmpdir(), "ik-keys-")));
 const ONE = realpathSync(mkdtempSync(path.join(tmpdir(), "ik-one-"))); // a one-repo project
 after(() => {
@@ -102,7 +102,7 @@ const XYZ = ["x", "y", "z"].map((n) => ({ name: n, path: n, remote: `git@github.
 writeFileSync(path.join(KEYS, ".xenomoon", "workspace.json"), JSON.stringify({ version: 1, repos: XYZ })); // prettier-ignore
 for (const r of XYZ) mkdirSync(path.join(KEYS, r.name));
 const Y = path.join(KEYS, "y");
-const ON = { cwd: Y, keysOn: true };
+const ON = { cwd: Y };
 
 test("in repo y, x#1 resolves to home x: issues read at x, code stays y; the verb gets 1", () => {
   assert.deepEqual(verbIssue("x#1", {}, ON), { key: "x#1", number: "1", home: "acme/x" });
@@ -138,9 +138,9 @@ test("a bare number behaves as before on every verb: left as typed, no home, rep
   assert.deepEqual(verbRepos({}, Y, "show"), { code: "acme/y", issues: "acme/y", form: "hash" });
 });
 
-test("refused: any repo key while the switch is off", () => {
-  assert.throws(() => enterVerbIssue("show", ["x#1"], {}, { cwd: Y }), /x#1.*not on yet/);
-  assert.throws(() => enterVerbIssue("push-check", [], { issue: "x#1" }, { cwd: Y }), /not on yet/);
+test("with the switch on, a repo key is refused in a one-repo project, as a positional and as --issue", () => {
+  assert.throws(() => enterVerbIssue("show", ["x#1"], {}, { cwd: ONE }), /x#1.*not a multi-repo project/); // prettier-ignore
+  assert.throws(() => enterVerbIssue("push-check", [], { issue: "x#1" }, { cwd: ONE }), /not a multi-repo project/); // prettier-ignore
 });
 
 test("refused: a key with a --repo other than its home", () => {
@@ -163,9 +163,9 @@ test("refused: a key on finding, search and new", () => {
 
 test("refused: a key naming no repo of the project, or outside a multi-repo project", () => {
   assert.throws(() => verbIssue("w#1", {}, ON), /not one of this project's repos \(x, y, z\)/);
-  assert.throws(() => verbIssue("x#1", {}, { cwd: ONE, keysOn: true }), /not a multi-repo project/); // prettier-ignore
+  assert.throws(() => verbIssue("x#1", {}, { cwd: ONE }), /not a multi-repo project/); // prettier-ignore
   // alpha-app and alpha-site share one list (github.issuesRepo): not a project of own lists
-  assert.throws(() => verbIssue("alpha-app#1", {}, { cwd: SITE, keysOn: true }), /not a multi-repo project/); // prettier-ignore
+  assert.throws(() => verbIssue("alpha-app#1", {}, { cwd: SITE }), /not a multi-repo project/); // prettier-ignore
 });
 
 test("issuekit worktree at the parent of two repos refuses, naming the repos", () => {

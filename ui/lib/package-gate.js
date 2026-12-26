@@ -12,7 +12,7 @@ import { projectCheckoutOf, runGit } from "./framework-remote.js";
 import { readWaysOfWorking } from "./ways-of-working.js";
 import { issueOfBranch } from "./branch-issue.js";
 import { issueLabel, parseIssueRef } from "./issue-ref.js";
-import { projectRepoNames } from "./workspace.js";
+import { ownListRepoNames } from "./github-context.js";
 import { lexCommands, readShell } from "./shell-read.js";
 import { folderAt, joinDir } from "./shell-read.cmd.js";
 import { parseJSON } from "./json.js";
@@ -68,14 +68,9 @@ const REAL = {
     const ways = readWaysOfWorking(projectDir);
     return ways?.way === "push-to-main" ? ways.main : null;
   },
-  // A broken workspace manifest names no repo: the gate never throws (a bare branch reads as before).
-  repos: (projectDir) => {
-    try {
-      return projectRepoNames(projectDir);
-    } catch {
-      return [];
-    }
-  },
+  // The repos that keep their own issue lists, as the resolver reads them (#265): none in a
+  // workspace that shares one list, a one-repo project or a broken manifest, so a branch reads as before.
+  repos: (projectDir) => ownListRepoNames(projectDir),
 };
 
 /** The issue the branch checked out in `dir` is named for (`issueOfBranch`, with the project's repo

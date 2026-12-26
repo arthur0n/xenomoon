@@ -92,6 +92,19 @@ test("alpha-app has its tree, alpha-site only a merged PR: alpha-app's chain, al
   assert.equal(moves.length, 1);
 });
 
+test("#265: alpha-app's tree, alpha-site with no work and no tree: skipped with its line, not refused; ONE move", async () => {
+  const none = { ...child("alpha-site", false), pr: null, merged: false, takesPart: false };
+  const r = rig([APP_TREE], [child("alpha-app", true), none]);
+  const out = await r.call();
+  assert.deepEqual(
+    r.events.filter((e) => e.startsWith("alpha-site")),
+    [],
+    out,
+  );
+  assert.equal(r.events.filter((e) => e.startsWith("move:")).length, 1);
+  assert.match(out, /^PUBLISHED: #159 .*Repos: alpha-app\. Skipped \(no work of #159\): alpha-site\./); // prettier-ignore
+});
+
 test("alpha-site's PR is open and it has no tree: stopped naming alpha-site, nothing run, no move", async () => {
   const r = rig([APP_TREE], [child("alpha-app", true), child("alpha-site", false)]);
   const out = await r.call();

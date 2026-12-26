@@ -8,7 +8,7 @@ import { createTimeline } from "../../lib/chat-timeline.js";
 /**
  * The board cards the sent messages place, first placement first (each card once).
  * @param {unknown[]} sent the messages the tool sent, in order
- * @returns {{ taskId: string, question: string, preset?: string, issue?: number, options?: Task["options"] }[]}
+ * @returns {{ taskId: string, question: string, preset?: string, issue?: number | string, options?: Task["options"] }[]}
  */
 export function boardCardsOf(sent) {
   const timeline = createTimeline();

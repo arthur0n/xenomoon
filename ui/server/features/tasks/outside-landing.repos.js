@@ -3,6 +3,7 @@
 // citing PR (not ancestry), or a checked-out branch named for the issue or citing it ahead of main.
 // Any failed read is not ready.
 import { citingPr } from "../../cli/issue-landing.js";
+import { issueLabel } from "../../../lib/issue-ref.js";
 import { branchIsForIssue } from "../../../lib/branch-issue.js";
 import { commitLands } from "./flow-task.outside.js";
 import { citesSteps, emptyFacts } from "./publish-check.repos.js";
@@ -130,10 +131,10 @@ export function* allReposSteps(reads, repos, issue, landAfter) {
   if (failed.length)
     return { ready: false, missing: `git or GitHub could not be read in ${failed.join(", ")}; tried again at the next sweep` }; // prettier-ignore
   if (pending.length)
-    return { ready: false, missing: `#${issue} is not landed in every repo: ${pending.join("; ")}` }; // prettier-ignore
+    return { ready: false, missing: `${issueLabel(issue)} is not landed in every repo: ${pending.join("; ")}` }; // prettier-ignore
   if (!landed.length) {
     const since = landAfter ? ` after ${landAfter}` : "";
-    return { ready: false, missing: `no commit of #${issue} on main${since}` };
+    return { ready: false, missing: `no commit of ${issueLabel(issue)} on main${since}` };
   }
   return { ready: true, outside: landed };
 }

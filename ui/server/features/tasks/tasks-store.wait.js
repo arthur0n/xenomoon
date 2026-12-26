@@ -14,7 +14,7 @@ import {
 import { dropsOf } from "./flow-machine.drops.js";
 import { findOpenFlow, flowIssueOf, isOpenFlow, issueKeyOf, landingOf, makeTask } from "./flow-task.js"; // prettier-ignore
 import { MAX_OWN_WORDS } from "./tasks-store.setup.js";
-import { optionLabel } from "../../../lib/question-preset.js";
+import { cardIssue, optionLabel } from "../../../lib/question-preset.js";
 import { ACCEPT_REVIEW, DECLINE_REVIEW, cardShows, inRepo, mainOptions, mainTitle, pickLabel, reviewedOf } from "./tasks-store.wait.main.js"; // prettier-ignore
 import { packageCard, packageOptions, packagePick } from "./tasks-store.wait.package.js";
 import { adoptCard, adoptOptions, adoptPick } from "./tasks-store.wait.adopt.js";
@@ -233,7 +233,7 @@ export function withWaitCard(list, issue, now, agent, why, rules = {}, askedBy) 
       ...next,
       {
         ...card,
-        issue: Number(key),
+        issue: cardIssue(key),
         wait: /** @type {const} */ (true),
         ...findings,
         ...(askedBy ? { askedBy } : {}),

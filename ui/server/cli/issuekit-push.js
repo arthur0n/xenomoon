@@ -20,11 +20,13 @@
 // this judges whether that judgement still stands today, and it must read the lanes the same way.
 import { readBranchModel, deployReaching } from "../../lib/branch-doctrine.js";
 import { verbRepos, maybeSwitchUser, mark, str, codeFolder } from "./issuekit-lib.js";
-import { issueRefsIn } from "../../lib/github-context.js";
+import { issueKeysIn, ownListRepoNames } from "../../lib/github-context.js";
+import { issueLabel } from "../../lib/issue-ref.js";
+import { issueAt } from "./issuekit-issue-ref.js";
 import { markBase } from "./base-repo.js";
 import { run, gh, git, ownerPushRefusal } from "./issuekit-remote.js";
 import { prGateFacts, conflictBlocker, mayLinkUpstream, CONFLICT_STOP_TAIL } from "./issuekit-plumb.js"; // prettier-ignore
-import { findWorkspace, projectRepoNames, repoFor } from "../../lib/workspace.js";
+import { findWorkspace, repoFor } from "../../lib/workspace.js";
 import { resolveProjectDir } from "../../lib/project-settings.js";
 import { howFarStop, HOW_FAR_LABELS } from "./how-far.js";
 import { issueStateOf, judgeIssue, unreadableIssue } from "./issuekit-push.verdict.js";
@@ -94,9 +96,9 @@ const nodesOf = (raw) => {
 
 /** @typedef {import("./issuekit-lib.js").VerbRepos} VerbRepos */
 
-/** THE reader of issue numbers in commits: the numbers the cite reader (issueRefsIn,
+/** THE reader of issue numbers in commits: the numbers the cite reader (issueKeysIn,
  * github-context.js) finds in each subject (`(#N)`, `(#N, slice K)`, `(#A, #B)`, or the `words`
- * form), once, in order. A commit of the base repo (#236) is never read: one marked `base`
+ * form), and a repo key cited `(x#N)` as `x#N` (#265), once, in order. A commit of the base repo (#236) is never read: one marked `base`
  * (base-repo.js markBase), or, with `isBase`, one it names; `isBase` is asked only of a commit
  * that cites an issue, and THROWS when it cannot tell.
  * @param {{ subject: string, sha?: string, base?: boolean }[]} commits @param {VerbRepos["form"]} [form]
@@ -104,7 +106,7 @@ const nodesOf = (raw) => {
 export function citedIssues(commits, form = "hash", isBase) {
   /** @type {string[]} */ const out = [];
   for (const c of commits) {
-    const refs = issueRefsIn(c.subject, form);
+    const refs = issueKeysIn(c.subject, form);
     if (!refs.length || c.base || isBase?.(c.sha ?? "")) continue;
     for (const n of refs) if (!out.includes(n)) out.push(n);
   }
@@ -173,7 +175,7 @@ export function howFarPushStops(issues, reaches, doctrine) {
     }
     if (i.howFar === "none" && !i.pipeline) {
       flags.push(
-        `#${i.num} has no "How far" line and no pipeline state — not checked against a contract`,
+        `${issueLabel(i.num)} has no "How far" line and no pipeline state — not checked against a contract`,
       );
       continue;
     }
@@ -273,9 +275,9 @@ export function pushContractStops(
     const cited = citedIssues(commits, repos.form).map((n) => io.issue(repos.issues, n));
     const unreadable = cited.flatMap((i) =>
       !i.readable
-        ? [`issue #${i.num} could not be read`]
+        ? [`issue ${issueLabel(i.num)} could not be read`]
         : i.howFar === "unclear"
-          ? [`issue #${i.num} has a "How far" line that cannot be read`]
+          ? [`issue ${issueLabel(i.num)} has a "How far" line that cannot be read`]
           : [],
     );
     const judged = cited.filter((i) => i.readable && i.howFar !== "none" && i.howFar !== "unclear");
@@ -445,10 +447,13 @@ function collectChecks(repo, remote, branch, open) {
   return { ...run_, detail: `${name}: ${raw.conclusion}` };
 }
 
-/** Issue `num` of `repo` read with gh; `scope` (`issueStateOf`): whose verdicts count.
+/** Issue `num` of `repo` read with gh, a repo key `x#N` at its home (issueAt, #265; none:
+ * unreadable); `scope` (`issueStateOf`): whose verdicts count.
  * @param {string} repo @param {string} num @param {RepoScope} [scope] @returns {IssueState} */
 function collectIssue(repo, num, scope) {
-  const r = gh(["issue", "view", num, "-R", repo, "--json", "labels,comments,body"], {
+  const { at, n } = issueAt(repo, num);
+  if (!at) return unreadableIssue(num);
+  const r = gh(["issue", "view", n, "-R", at, "--json", "labels,comments,body"], {
     allowFail: true,
   });
   if (r.status !== 0 || !r.out) return unreadableIssue(num);
@@ -514,7 +519,7 @@ function collectFacts(askedBranch, flags) {
   // No open PR on an issue branch: the dev branch is that base (#180). Unreadable: STOP, no range.
   const open = readOpenPr(repos.code, branch);
   const checks = collectChecks(repos.code, remote, branch, open);
-  const { base, own } = rangeBase(checks.base, open, branch, doctrine, projectRepoNames(process.cwd())); // prettier-ignore
+  const { base, own } = rangeBase(checks.base, open, branch, doctrine, ownListRepoNames(process.cwd())); // prettier-ignore
   const baseFetched = base ? fetchBase(remote, base) : false;
   const state = rangeOf(open, branch, checkoutState(remote, branch, GIT_RUN, { base }), { own, fetched: baseFetched, remote }); // prettier-ignore
   const { dirty, commits, rangeError } = state;
@@ -561,7 +566,7 @@ function collectFacts(askedBranch, flags) {
 
 /** @param {IssueState} i */
 function issueLine(i) {
-  if (!i.readable) return `issue      #${i.num}: UNREADABLE`;
+  if (!i.readable) return `issue      ${issueLabel(i.num)}: UNREADABLE`;
   /** @param {"qa" | "review"} l */
   const lane = (l) => {
     const v = i[l];
@@ -569,7 +574,7 @@ function issueLine(i) {
   };
   const labels = i.labels.filter((l) => /^(qa|review):/.test(l)).join(" ") || "no lane labels";
   const far = i.howFar === "none" || i.howFar === "unclear" ? i.howFar : HOW_FAR_LABELS[i.howFar];
-  return `issue      #${i.num}: ${labels} · ${lane("qa")} · ${lane("review")} · how far ${far}`;
+  return `issue      ${issueLabel(i.num)}: ${labels} · ${lane("qa")} · ${lane("review")} · how far ${far}`;
 }
 
 const REL_NOTE = {

@@ -39,7 +39,10 @@ function deps(prs, local = {}) {
     ways: (dir) => (dir === ROOT ? WAYS : null),
     config: () => null,
     gh: (args) => {
-      if (args[0] === "issue") return JSON.stringify({ body: "How far: merged" });
+      // #265: the issue lives in alpha-app's list only (in both, a bare 159 would be refused).
+      if (args[0] === "issue" && args[4] !== "o/alpha-app")
+        throw new Error("GraphQL: Could not resolve to an issue or pull request with the number of 159."); // prettier-ignore
+      if (args[0] === "issue") return JSON.stringify({ body: "How far: merged", state: "OPEN", url: "u/issues/159" }); // prettier-ignore
       const rows = prs[String(args[3])] ?? [];
       if (typeof rows === "string") throw new Error(rows);
       return JSON.stringify(rows);

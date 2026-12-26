@@ -11,7 +11,7 @@ import { prGateFacts } from "./issuekit-plumb.js";
 import { branchDoctrine, enterCodeFolder, readOpenPr } from "./issuekit-push.js";
 import { rangeBase } from "./issuekit-push.open-pr.js";
 import { str, verbRepos } from "./issuekit-lib.js";
-import { projectRepoNames } from "../../lib/workspace.js";
+import { ownListRepoNames } from "../../lib/github-context.js";
 import { commitOf, countText, exemptWhy, gitIn, openHighs, readRecord, recordPath, reviewCommand, SEVERITIES } from "./security-review.js"; // prettier-ignore
 import { runReview } from "./security-review.run.js";
 import { spawnClaude } from "./weekly-health.js";
@@ -145,7 +145,7 @@ function realTarget(git, flags, branch, remote) {
   const open = readOpenPr(repos.code, branch);
   if (open.state === "unreadable") throw new Error(open.reason);
   const prBase = open.state === "open" ? prGateFacts(repos.code, open.pr).base : undefined;
-  const { base } = rangeBase(prBase, open, branch, doctrine, projectRepoNames(process.cwd()));
+  const { base } = rangeBase(prBase, open, branch, doctrine, ownListRepoNames(process.cwd()));
   if (base || doctrine?.dev) return base ?? doctrine?.dev ?? "";
   const head = git(["symbolic-ref", "--short", `refs/remotes/${remote}/HEAD`]).out.trim();
   if (!head) throw new Error(`no way of working and no ${remote}/HEAD`);

@@ -20,7 +20,8 @@ import { PASS_SUB_REFUSED, PASS_TOOL } from "../core/session-permissions.js";
 import { pauseRefusal, readPause } from "../features/tasks/pause.js";
 import { writeBlocked } from "../features/tasks/tasks-store.blocked.js";
 import { readTasks } from "../features/tasks/tasks-store.js";
-import { issueLabel, resolveIssue } from "../../lib/issue-ref.js";
+import { issueLabel } from "../../lib/issue-ref.js";
+import { resolveToolIssue } from "./issue-ctx.js";
 import { cwdRefusal, destructiveDeny, guardsBroken, realFolder, runOnce } from "./pass-tool.run.js";
 import { reportRefusal, searchWordsRefusal } from "./pass-tool.search.js";
 import { fileAfterRun, prepareFile, reportShapeRefusal } from "./pass-tool.report.js";
@@ -118,7 +119,7 @@ function folderChanged(asked, real, projectDir) {
 function passIssueOf(raw, d) {
   const asked = passIssue(raw);
   if (!asked) return 0;
-  const found = resolveIssue(asked, { board: d.readTasks() });
+  const found = resolveToolIssue(asked, d.readTasks());
   return found.ok ? passIssue(found.key) : { refusal: `pass refused: ${found.error}` };
 }
 

@@ -111,12 +111,12 @@ test("refused before anything runs: no flow task, not at Publish, no worktree; n
   assert.notEqual(before, atBuild);
 });
 
-test("#265: two open flows with the number, or a repo key while keys are off: refused with the resolver's reason, nothing runs", async () => {
+test("#265: two open flows with the number, or a repo key outside a multi-repo project: refused with the resolver's reason, nothing runs", async () => {
   const flow = (/** @type {string} */ id, /** @type {string} */ issue) => ({ id, title: `${issue} · Publish`, owner: "agent", status: "in_progress", kind: "flow", created: NOW, flow: { issue, at: "publish", triage: 0, fix: 0 } }); // prettier-ignore
   writeFileSync(board, JSON.stringify([flow("t1", "x#159"), flow("t2", "y#159")]));
   const a = rig();
   assert.match(await a.call({ issue: "#159" }), /^publish refused: issue #159 names 2 open flows \(x#159, y#159\)\..* Nothing was run\.$/); // prettier-ignore
-  assert.match(await a.call({ issue: "x#159" }), /^publish refused: issue "x#159" names a repo, and repo-prefixed issues are not on yet\..* Nothing was run\.$/); // prettier-ignore
+  assert.match(await a.call({ issue: "x#159" }), /^publish refused: issue "x#159" names a repo, and this project is not a multi-repo project\..* Nothing was run\.$/); // prettier-ignore
   assert.deepEqual(a.ran, []);
 });
 

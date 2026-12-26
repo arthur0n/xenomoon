@@ -69,7 +69,7 @@ async function issueRef(root, dir, n) {
 
 /** The issue of `arg`: digits as before (a number), or a repo key `x#12` (ui/lib/issue-ref.js,
  * #265) as its key, read at its home and cited `(x#12)` (gateIssueRef); refused while repo-prefixed
- * issues are off; NaN for anything else.
+ * issues are off (MULTI_REPO_KEYS); NaN for anything else.
  * @param {string} root @param {string} arg @returns {Promise<number | string>} */
 async function issueNumberOf(root, arg) {
   if (/^[0-9]+$/.test(arg)) return Number(arg);

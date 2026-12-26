@@ -132,7 +132,7 @@ test("flow: an issue that is not a number is refused", async () => {
   assert.equal(lastTasks().length, 0);
 });
 
-// #265 slice 1: the tool finds the flow through resolveIssue; repo keys (x#N) are still off.
+// #265: the tool finds the flow through resolveIssue; a repo key (x#N) is refused outside a multi-repo project.
 /** A marked open flow task of `key` at Design, as a board may hold it. @param {string} id @param {string} key */
 const keyedFlow = (id, key) => ({
   id,
@@ -144,7 +144,7 @@ const keyedFlow = (id, key) => ({
   flow: { issue: key, at: "design", triage: 0, fix: 0, prFix: 0, v: FLOW_VERSION },
 });
 
-test("flow: #84 is the issue 84 (one task); x#84 is refused while repo keys are off, nothing written", async () => {
+test("flow: #84 is the issue 84 (one task); x#84 is refused in a one-repo project, nothing written", async () => {
   const { t, lastTasks } = makeTool();
   await t.handler(args({ op: "flow", issue: "#84", _by: "main" }), {});
   await t.handler(args({ op: "flow", issue: 84, to: "triage", _by: "main" }), {});
@@ -154,7 +154,7 @@ test("flow: #84 is the issue 84 (one task); x#84 is refused while repo keys are 
   );
   const before = tasksFile();
   const out = await t.handler(args({ op: "flow", issue: "x#84", _by: "main" }), {});
-  assert.match(head(out), /^op "flow" refused: issue "x#84" names a repo, and repo-prefixed issues are not on yet/); // prettier-ignore
+  assert.match(head(out), /^op "flow" refused: issue "x#84" names a repo, and this project is not a multi-repo project/); // prettier-ignore
   assert.equal(tasksFile(), before);
 });
 

@@ -4,6 +4,7 @@
 // Contract shape: plugin/docs/flow/contract.md. Publish step: plugin/docs/flow/publish.md.
 
 import { STOP_LABELS, STOP_MOVES, landingPoint, stopAllows } from "../../lib/stop-points.js";
+import { issueLabel } from "../../lib/issue-ref.js";
 
 /** @typedef {import("../../lib/stop-points.js").StopId} StopId */
 /** @typedef {import("../../lib/stop-points.js").StopMove} StopMove */
@@ -160,7 +161,7 @@ function lineSays(howFar) {
 export function howFarStop(howFar, move, issue, main, ways = null) {
   const sm = stopMove(move, ways);
   if (sm && stopAllows(howFar, sm, ways)) return "";
-  const ref = `#${String(issue).replace(/^#/, "")}`;
+  const ref = issueLabel(String(issue).replace(/^#/, "")); // a repo key `x#12` as it is (#265)
   const words = (MOVE_WORDS[move] ?? MOVE_WORDS.merge)(main ?? ways?.main);
   return (
     `Issue ${ref} ${lineSays(howFar)}, so ${words} is past what the owner allowed: ` +

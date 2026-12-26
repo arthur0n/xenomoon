@@ -4,6 +4,7 @@
 // "Proof: none", no Proof line, or a read that fails refuses, and the card stays open
 // (tasks-store.js pickMove).
 import { openFlowOf } from "./tasks-store.wait.js";
+import { issueLabel } from "../../../lib/issue-ref.js";
 import { issueStateOf } from "./publish-check.js";
 
 /** @typedef {import("./publish-check.js").PublishDeps} PublishDeps */
@@ -31,7 +32,7 @@ export function proofOnlyRefusal(list, op, projectDir, deps = {}) {
   if (op.to !== "proof") return undefined;
   const { key, state } = openFlowOf(list, op.issue);
   if (!key || state?.at !== "waiting-owner" || state.from !== "contract") return undefined;
-  const head = `move to "proof" refused: #${key} goes from Contract to Proof only with a real Proof line in its contract`;
+  const head = `move to "proof" refused: ${issueLabel(key)} goes from Contract to Proof only with a real Proof line in its contract`;
   let value;
   try {
     value = proofValue(issueStateOf(key, projectDir, deps, { body: true }).body);

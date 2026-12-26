@@ -3,7 +3,7 @@
 // verdicts at the same PR head and the same body fingerprint. No open PR -> it passes, whatever
 // the configured publish way (F16); a read error refuses.
 import { readPrComments } from "./pr-comments.read.js";
-import { issueLabel } from "../../lib/issue-ref.js";
+import { issueArg, issueLabel } from "../../lib/issue-ref.js";
 
 /** @typedef {import("../../lib/types.js").CommentsRecord} CommentsRecord */
 /** @typedef {import("./pr-comments.read.js").PrComment} PrComment */
@@ -51,6 +51,6 @@ export async function commentsGate({
     message:
       `question refused: ${missing.length} unresolved review comment(s) on the open pull request(s) ` +
       `of ${issueLabel(issue)} (PR ${prs}) have no saved row with both verdicts at the current head. Call ` +
-      `mcp__ui__pr_comments with {issue: ${issue}} first, paste its list, then ask.`,
+      `mcp__ui__pr_comments with {issue: ${issueArg(issue)}} first, paste its list, then ask.`,
   };
 }

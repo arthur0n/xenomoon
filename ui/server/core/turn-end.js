@@ -4,8 +4,10 @@
 // wires it to the session (stream.js calls the hook on each main-turn `result`).
 
 import { features } from "./feature-port.js";
+import { issueLabel } from "../../lib/issue-ref.js";
 import { PROJECT_DIR } from "./config.js";
 import { readBuildOutside } from "../../lib/project-settings.js";
+import { ownListRepoNames } from "../../lib/github-context.js";
 import { resultText, textWaitDecision } from "./turn-end.text-wait.js";
 import { issueWithWork } from "./issue-work.js";
 import { nextActivity } from "./registry.js";
@@ -38,7 +40,7 @@ export function turnEndOf(m) {
 
 /** The nudge text for issue `n`. @param {string} n @returns {string} */
 export const nudgeText = (n) =>
-  `[System] The turn ended while issue #${n} is mid-work with nothing waiting on the owner. ` +
+  `[System] The turn ended while issue ${issueLabel(n)} is mid-work with nothing waiting on the owner. ` +
   `Continue the work, or open a card with mcp__ui__ask (issue ${n}) if the owner must decide.`;
 
 /** What must change before the same issue is nudged again: its flow state and counters, the
@@ -274,7 +276,8 @@ export function makeTurnEnd({
     }
     if (ended !== "done" || ownerTyped) return;
     const text = resultText(result);
-    const wait = textWaitDecision({ text, tasks, ...seen, sent: textWait.sent });
+    const scope = { repos: ownListRepoNames(PROJECT_DIR) }; // a repo key read as the tools read it (#265)
+    const wait = textWaitDecision({ text, tasks, ...seen, sent: textWait.sent, scope });
     if (wait && "line" in wait) textWait.line = wait.line;
     if (wait && "send" in wait) {
       const onSent = () => void (textWait.sent = true);

@@ -8,6 +8,7 @@ import { FORM_TOOL } from "../core/config.js";
 import { readTasks } from "../features/tasks/tasks-store.js";
 import { questionIssue } from "../features/tasks/flow-task.js";
 import { presetFields } from "../../lib/question-preset.js";
+import { toolIssueScope } from "./issue-ctx.js";
 import { contextRefusal } from "../../lib/card-context.js";
 
 const FIELD = z.object({
@@ -132,7 +133,7 @@ export function makeFormTool(waitFor, callers, log) {
       }
       // The card carries the issue the gate judged it as: the named one, else the one open flow
       // issue (#211), so the hub row and its notification name it.
-      const asked = presetFields({ issue: questionIssue(readTasks(), issue) });
+      const asked = presetFields({ issue: questionIssue(readTasks(), issue, toolIssueScope()) });
       const reply = await waitFor("form", { input: { ...input, fields, ...asked }, agent });
       return {
         content: [

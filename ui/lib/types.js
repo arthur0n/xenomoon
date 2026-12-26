@@ -313,7 +313,7 @@
  * @typedef {object} ObjectiveTag
  * @property {"parallel" | "serial"} shape - the issues move side by side, or one after another
  * @property {number} limit - parallel: how many issues move at once (a guideline, a positive integer)
- * @property {Array<{ issue: number, mark?: "done" | "dropped" }>} issues - the request's issues in its order, no duplicates; `mark` is set when the issue's flow closes
+ * @property {Array<{ issue: number | string, mark?: "done" | "dropped" }>} issues - the request's issues in its order, no duplicates; `mark` is set when the issue's flow closes. A bare issue is a number (`84`, old boards too); a repo key of a multi-repo project is its text (`"x#84"`, #265)
  */
 
 /**
@@ -338,7 +338,7 @@
  * @property {string} [repo] - preset question only: the repo it is about, `owner/name`
  * @property {string} [project] - "spend" question only (#259): the folder of the project that asked; the owner's click writes the list there (ui/lib/spend-answer.js spendTarget)
  * @property {string[]} [commands] - "spend" question only (#259): the commands the card lists; "Save these commands" adds them to `policy.spendPatterns`
- * @property {number} [issue] - preset question, wait card, free question or ASYNC TODO only: the issue it is about (a free question's or ASYNC TODO's title then reads "#N: …", #211)
+ * @property {number | string} [issue] - preset question, wait card, free question or ASYNC TODO only: the issue it is about (a free question's or ASYNC TODO's title then reads "#N: …", #211); a number, or a repo key as its text (`"x#12"`, #265; ui/lib/question-preset.js cardIssue)
  * @property {string} [findings] - wait card of a Publish review only (#164): the counts line, then the review's complete text; never cut, never replaced by the owner's words (ui/server/features/tasks/tasks-store.wait.js withWaitCard)
  * @property {{ head: string, counts: ReviewRecord["counts"], mainPr?: number, repo?: string }} [reviewed] - beside `findings`: the head and counts the card shows, for a develop → main review its pull request (#189), and the review's repo (#198); "Merge as it is" (or "Do not merge") answers these and nothing else (tasks-store.wait.js acceptOf)
  * @property {P0Shown} [rejectedP0] - wait card of a rejected P0 only (#162): the review head and the finding id it shows; the owner's answer lands on that finding only, and a card whose head or finding no longer matches is closed as stale with nothing saved (tasks-store.wait.p0.js p0Answer)

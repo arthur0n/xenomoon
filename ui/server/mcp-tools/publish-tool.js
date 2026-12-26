@@ -10,7 +10,8 @@ import { readWaysOfWorking } from "../../lib/ways-of-working.js";
 import { loadWorkspace, ownerBoardDir } from "../../lib/workspace.js";
 import { PROJECT_DIR } from "../core/config.js";
 import { SELF_RETRY, SELF_TRIES, blockedKey, faultLine, nextTries, sameRefusal } from "../features/tasks/flow-blocked.js"; // prettier-ignore
-import { issueLabel, resolveIssue } from "../../lib/issue-ref.js";
+import { issueLabel } from "../../lib/issue-ref.js";
+import { resolveToolIssue } from "./issue-ctx.js";
 import { DISPLAY_NAMES, fromLegacyTitle } from "../features/tasks/flow-machine.js";
 import { findOpenFlow } from "../features/tasks/flow-task.js";
 import { pauseRefusal, readPause } from "../features/tasks/pause.js";
@@ -173,7 +174,7 @@ function withDefaults(send, deps, key) {
  * @param {string | number | undefined} raw @param {Deps} d
  * @returns {string | { issue: string, state: FlowState }} */
 function preflight(raw, d) {
-  const r = resolveIssue(raw, { board: d.readBoard() });
+  const r = resolveToolIssue(raw, d.readBoard());
   if (!r.ok && r.reason === "not-an-issue") return `publish refused: issue must be an issue number, e.g. issue:84. ${NOTHING_RUN}`; // prettier-ignore
   const pause = d.readPause(d.projectDir);
   if (pause) return pauseRefusal("the publish tool", pause.since);

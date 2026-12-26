@@ -23,7 +23,7 @@ function setup(over = {}) {
   const changeDir = tmp("change");
   const deps = {
     projectDir,
-    changeDirFor: (/** @type {number} */ n) => (n === 7 ? changeDir : null),
+    changeDirFor: (/** @type {string | number} */ n) => (n === 7 ? changeDir : null),
     by: "agent:test",
     ...over,
   };

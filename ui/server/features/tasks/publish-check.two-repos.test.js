@@ -140,6 +140,86 @@ test("two repos: a failed issue read names the issue in the project's form and i
   assert.equal(f.errors[0], `cannot read issue 5 of ${ISSUES}: gh: HTTP 502`);
 });
 
+// ── #265: a workspace of repos x, y, z, each with its own issue list ─────────────────────────────
+
+/** @type {import("../../../lib/ways-of-working.js").WaysOfWorking} */
+const WAYS_XYZ = { way: "pr-into-main", main: "main", goLive: "none" };
+const NOT_IN_LIST = "GraphQL: Could not resolve to an issue or pull request with the number of 1.";
+
+/** The deps of a check at /w with children x, y, z (code and issues repo `acme/<name>`). `lists`:
+ * the issue body per list that has issue 1 (a string starting `!`: that read fails with it);
+ * `prs`: the PR rows per code repo; `branch`: the subject of the one commit of `feat/thing`, checked
+ * out in each named child. Every gh argv is logged in `calls`.
+ * @param {{ lists: Record<string, string>, prs?: Record<string, unknown[]>,
+ *   branch?: Record<string, string> }} o @param {string[][]} calls
+ * @returns {import("./publish-check.js").PublishDeps} */
+const xyz = (o, calls) => ({
+  workspace: () => ({ repos: ["x", "y", "z"].map((name) => ({ name, dir: `/w/${name}` })) }),
+  repo: (dir) => `acme/${path.basename(dir)}`,
+  ways: () => WAYS_XYZ,
+  config: () => null,
+  gh: (args) => {
+    calls.push(args);
+    if (args[0] === "issue") {
+      const body = o.lists[String(args[4])];
+      if (body === undefined) throw new Error(NOT_IN_LIST);
+      if (body.startsWith("!")) throw new Error(body.slice(1));
+      return JSON.stringify({ body, state: "OPEN", url: `https://github.com/${args[4]}/issues/1` }); // prettier-ignore
+    }
+    return JSON.stringify(o.prs?.[String(args[3])] ?? []);
+  },
+  git: (args, _slice, dir) => {
+    const subject = o.branch?.[path.basename(dir)];
+    const a = args.join(" ");
+    const checked = subject ? ["main", "feat/thing"] : ["main"];
+    if (a === "worktree list --porcelain")
+      return checked.map((b) => `worktree ${dir}-${b}\nHEAD x\nbranch refs/heads/${b}\n`).join("\n"); // prettier-ignore
+    if (a.startsWith("branch --list --format")) return checked.join("\n");
+    if (args[0] === "log" && args[1] !== "--merges" && subject) return `${"c".repeat(40)}\t${subject}`; // prettier-ignore
+    return "";
+  },
+});
+
+/** The `issue view` reads of `calls`: `<number> <list> <fields>`. @param {string[][]} calls */
+const issueReads = (calls) => calls.filter((c) => c[0] === "issue").map((c) => `${c[2]} ${c[4]} ${c[6]}`); // prettier-ignore
+
+test("x#1: the issue in x's list only, work in x and y, z skipped with its line; How far read once at x; nothing refused", () => {
+  /** @type {string[][]} */ const calls = [];
+  const branch = { x: "feat: a thing (x#1)", y: "feat: its other half (x#1)" };
+  const f = gatherPublishFacts("x#1", "/w", xyz({ lists: { "acme/x": "How far: commit" }, branch }, calls)); // prettier-ignore
+  assert.deepEqual(publishReady(f), {
+    ready: true,
+    note: "z · skipped: no pull request, commit on main or branch of x#1",
+  });
+  assert.deepEqual(issueReads(calls), ["1 acme/x body"]);
+  assert.equal(f.howFar, "commit");
+  assert.deepEqual(f.repos?.map((r) => [r.child, r.takesPart, r.facts.howFar]), [["x", true, "commit"], ["y", true, "commit"], ["z", false, "commit"]]); // prettier-ignore
+});
+
+test("a bare 1 of an older flow: its home found by the new-flow list read (x); PRs in x and y; z skipped", () => {
+  /** @type {string[][]} */ const calls = [];
+  const row = (/** @type {number} */ number) => ({ number, title: "fix (#1)", body: "", state: "OPEN", baseRefName: "main", headRefName: "f", headRefOid: "h" }); // prettier-ignore
+  const prs = { "acme/x": [row(7)], "acme/y": [row(8)] };
+  const f = gatherPublishFacts(1, "/w", xyz({ lists: { "acme/x": "How far: pull request opened" }, prs }, calls)); // prettier-ignore
+  assert.deepEqual(publishReady(f), {
+    ready: true,
+    note: "z · skipped: no pull request, commit on main or branch of #1",
+  });
+  const lists = ["x", "y", "z"].map((r) => `1 acme/${r} state,url`);
+  assert.deepEqual(issueReads(calls), [...lists, "1 acme/x body"]);
+  assert.equal(f.howFar, "pr");
+});
+
+test("a bare 1 in two lists is refused, naming both keys; a list that cannot be read refuses", () => {
+  const both = { "acme/x": "How far: commit", "acme/y": "How far: commit" };
+  const two = publishReady(gatherPublishFacts(1, "/w", xyz({ lists: both }, [])));
+  assert.equal(two.ready, false);
+  assert.match(two.ready ? "" : two.missing, /^issue #1 is in 2 issue lists: x#1 \(open\), y#1 \(open\)\./); // prettier-ignore
+  const down = { "acme/x": "How far: commit", "acme/y": "!gh: HTTP 502" };
+  const unread = publishReady(gatherPublishFacts(1, "/w", xyz({ lists: down }, [])));
+  assert.match(unread.ready ? "" : unread.missing, /the issue list of repo y \(acme\/y\) could not be read \(gh: HTTP 502\)/); // prettier-ignore
+});
+
 test("one repo (no issuesRepo): every read on the code repo, (#5) cites, (issue 5) does not, as on main", () => {
   /** @type {string[][]} */ const calls = [];
   const dir = project("one", false);

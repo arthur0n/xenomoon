@@ -7,6 +7,8 @@ import { budgetOf } from "../features/tasks/publish-check.js";
 import { DISPLAY_NAMES, DONE, allowedMoves, fromLegacyTitle, where } from "../features/tasks/flow-machine.js"; // prettier-ignore
 import { clean } from "../../lib/issue-texts.js";
 import { flowIssueOf } from "../../lib/flow-key.js";
+import { issueArg, issueLabel } from "../../lib/issue-ref.js";
+import { issueKeyOf } from "./issuekit-lib.js";
 
 /** @typedef {import("./issuekit-record.js").GhFn} GhFn */
 /** @typedef {import("../../lib/types.js").Task} Task */
@@ -66,16 +68,17 @@ export function afterReopen(failed, repo, issue, r) {
  * @param {string} issue @returns {string} */
 export function failedProofNext(failed, board, issue) {
   if (!failed) return "";
+  const key = issueKeyOf(issue); // the board key: `x#12` for this run's repo key (#265)
   // A title-only task is read from its title (flow-machine.js fromLegacyTitle), as the tasks tool reads it.
   const states = board().flatMap((t) => {
-    const s = t.kind === "flow" && flowIssueOf(t) === issue ? (t.flow ?? fromLegacyTitle(t.title)) : null; // prettier-ignore
+    const s = t.kind === "flow" && flowIssueOf(t) === key ? (t.flow ?? fromLegacyTitle(t.title)) : null; // prettier-ignore
     return s ? [{ s, open: t.status !== "done" }] : [];
   });
   const open = states.find((x) => x.open)?.s;
   const opened = failed.reopened ? `; the issue was closed and is reopened on GitHub` : "";
-  const call = `{op:"flow", issue:${issue}, to:"${FAILED}"}`;
+  const call = `{op:"flow", issue:${issueArg(key)}, to:"${FAILED}"}`;
   if (open && !allowedMoves(open).includes(FAILED))
-    return `${opened}; #${issue} is at ${where(open)} on the board, and ${DISPLAY_NAMES[FAILED]} is no move from there.`;
+    return `${opened}; ${issueLabel(key)} is at ${where(open)} on the board, and ${DISPLAY_NAMES[FAILED]} is no move from there.`;
   const from = open ? where(open) : states.some((x) => x.s.at === DONE) ? DISPLAY_NAMES[DONE] : "no flow on the board"; // prettier-ignore
-  return `${opened}; next: move #${issue} from ${from} to ${DISPLAY_NAMES[FAILED]} with ${call}`;
+  return `${opened}; next: move ${issueLabel(key)} from ${from} to ${DISPLAY_NAMES[FAILED]} with ${call}`;
 }

@@ -10,7 +10,6 @@ import {
   TRIAGE_LIMIT,
   WAITING_ISSUE,
   allowedMoves,
-  canonicalIssue,
   countsText,
   fromLegacyTitle,
   move,
@@ -37,7 +36,7 @@ import {
   waitsForCommit,
 } from "./flow-task.outside.js";
 import { FLOW_TITLE, findOpenFlow, flowIssueOf, isOpenFlow } from "../../../lib/flow-key.js";
-import { issueLabel, parseIssueRef, resolveIssue } from "../../../lib/issue-ref.js";
+import { issueArg, issueLabel, parseIssueRef, resolveIssue } from "../../../lib/issue-ref.js";
 import { withFailNotice } from "./proof-run.carry.js";
 import { PROOF_STATES, PROOF_TRIES, triesOf } from "./proof-run.js";
 
@@ -50,6 +49,9 @@ import { PROOF_STATES, PROOF_TRIES, triesOf } from "./proof-run.js";
  * `paused`, the `since` of the owner's pause when it is there (pause.js); `buildOutside`, the
  * project's building is done outside the hub (`"build": "outside"`, flow-task.outside.js, #191).
  * @typedef {{ noAgentPush?: boolean, stop?: string | null, syncHold?: string | null, paused?: string | null, buildOutside?: boolean }} ProjectRules */
+/** Where an issue named to a gate is read (#265): `repos`, the project's repo names with their own
+ * issue lists (resolveIssue).
+ * @typedef {{ repos?: string[] }} IssueScope */
 
 /** The board key of an issue that was already resolved (`12` or `x#12`, #265), kept as given:
  * never a second resolve. undefined when it holds no number.
@@ -71,7 +73,7 @@ function nextId(list) {
 
 /** The issue of an ASYNC TODO (owner "user", no kind) when its spec names a valid one (#211);
  * undefined for every other task, which keeps no issue from makeTask.
- * @param {{ owner?: string, kind?: Task["kind"], issue?: unknown }} spec @returns {number | undefined} */
+ * @param {{ owner?: string, kind?: Task["kind"], issue?: unknown }} spec @returns {number | string | undefined} */
 const todoIssue = (spec) =>
   spec.owner === "user" && !spec.kind ? presetFields({ issue: spec.issue }).issue : undefined;
 
@@ -130,10 +132,12 @@ export const openObjective = (list) =>
 export function markObjective(list, issue, mark) {
   const aim = openObjective(list);
   const tag = aim?.tag;
-  const n = Number(issue);
-  if (!aim || !tag?.issues.some((i) => i.issue === n)) return list;
-  const unmark = (/** @type {{ issue: number }} */ i) => ({ issue: i.issue });
-  const issues = tag.issues.map((i) => (i.issue !== n ? i : mark ? { ...i, mark } : unmark(i)));
+  // An entry is a number (bare) or a repo key as text (#265); both compare by their board key.
+  const n = issueKeyOf(issue);
+  const mine = (/** @type {{ issue: number | string }} */ i) => n != null && issueKeyOf(i.issue) === n; // prettier-ignore
+  if (!aim || !tag?.issues.some(mine)) return list;
+  const unmark = (/** @type {{ issue: number | string }} */ i) => ({ issue: i.issue });
+  const issues = tag.issues.map((i) => (!mine(i) ? i : mark ? { ...i, mark } : unmark(i)));
   return list.map((t) => (t.id === aim.id ? { ...t, tag: { ...tag, issues } } : t));
 }
 
@@ -147,7 +151,7 @@ export const REFUSAL =
  * @param {Task[]} list @param {string | number | undefined} issue @param {ProjectRules} [rules]
  * @returns {string | undefined} */
 export function openFlowLine(list, issue, rules = {}) {
-  const key = canonicalIssue(issue);
+  const key = issueKeyOf(issue);
   const open = key ? findOpenFlow(list, key) : undefined;
   const state = open && (open.flow ?? fromLegacyTitle(open.title));
   return state ? flowLine(state, false, false, rules) : undefined;
@@ -237,11 +241,13 @@ export const openFlowIssues = (list) => [
 /** The one issue a question is about (#165 F11): the named one (canonical; undefined when it is no
  * number), else, unless it is a setup preset, the sole open flow issue; else undefined. Both
  * question gates (questionGate, the review-comments gate) judge this issue.
+ * `repos`: the project's repo names with own lists, as
+ * resolveIssue takes them (#265).
  * @param {Task[]} list @param {string | number | null | undefined} issue
- * @param {{ preset?: string }} [opts] @returns {string | undefined} */
+ * @param {{ preset?: string } & IssueScope} [opts] @returns {string | undefined} */
 export function questionIssue(list, issue, opts = {}) {
   if (issue != null && String(issue).trim() !== "") {
-    const r = resolveIssue(issue, { board: list });
+    const r = resolveIssue(issue, { board: list, repos: opts.repos });
     return r.ok ? r.key : undefined;
   }
   if (isSetupPreset(opts.preset)) return undefined;
@@ -253,9 +259,9 @@ export function questionIssue(list, issue, opts = {}) {
  * exactly one open flow issue it is judged as that issue; with two or more the main session's
  * question passes (a debrief, a new request: #216) and a sub-agent's must name its issue; with none
  * it passes.
- * @param {Task[]} list @param {{ preset?: string, main?: boolean }} opts
+ * @param {Task[]} list @param {{ preset?: string, main?: boolean } & IssueScope} opts
  * @returns {{ ok: true } | { ok: false, message: string, at?: string }} */
-function noIssueGate(list, { preset, main }) {
+function noIssueGate(list, { preset, main, repos }) {
   if (isSetupPreset(preset)) return { ok: true };
   const open = openFlowIssues(list);
   if (open.length > 1 && main) return { ok: true };
@@ -269,7 +275,7 @@ function noIssueGate(list, { preset, main }) {
     };
   const only = questionIssue(list, undefined, { preset });
   if (!only) return { ok: true };
-  const r = questionGate(list, only);
+  const r = questionGate(list, only, { repos });
   if (r.ok) return r;
   const note = `the question names no issue and ${issueLabel(only)} is the one issue open in the flow, so it counts as ${issueLabel(only)}. `;
   return { ...r, message: r.message.replace(/^question refused: /, `question refused: ${note}`) };
@@ -279,14 +285,14 @@ function noIssueGate(list, { preset, main }) {
  * May a question go to the owner about `issue` now? Only at an OWNER_STOPS state. No open flow
  * task, or a flow task that cannot be read → it passes. No issue → noIssueGate.
  * @param {Task[]} list @param {string | number | null | undefined} issue
- * @param {{ preset?: string, buildOutside?: boolean, main?: boolean }} [opts] `preset`, the preset
+ * @param {{ preset?: string, buildOutside?: boolean, main?: boolean } & IssueScope} [opts] `preset`, the preset
  *   of a preset ask (a setup preset passes); `buildOutside`, the project is built outside the hub:
  *   at Build the refusal says the issue waits for its commit on main (#191); `main`, the main
  *   session asks (a no-issue question passes with two or more issues open, #216)
  * @returns {{ ok: true } | { ok: false, message: string, at?: string }} */
 export function questionGate(list, issue, opts = {}) {
   if (issue == null || String(issue).trim() === "") return noIssueGate(list, opts);
-  const r = resolveIssue(issue, { board: list });
+  const r = resolveIssue(issue, { board: list, repos: opts.repos });
   if (!r.ok)
     return {
       ok: false,
@@ -321,10 +327,10 @@ export function questionGate(list, issue, opts = {}) {
 function askWayOut(allowed, key) {
   return allowed.includes("waiting-owner")
     ? `move the issue to waiting-owner with the tasks tool ` +
-        `({op:"flow", issue:${key}, to:"waiting-owner", why:"<why the owner is asked now>"}), name the one missing thing, then ask. `
+        `({op:"flow", issue:${issueArg(key)}, to:"waiting-owner", why:"<why the owner is asked now>"}), name the one missing thing, then ask. `
     : `the flow does not allow waiting-owner from here; it allows only: ${allowed.join(", ")}. ` +
         `Move to that step first with the tasks tool ` +
-        `(${allowed.map((to) => `{op:"flow", issue:${key}, to:"${to}"}`).join(" or ")}); ` +
+        `(${allowed.map((to) => `{op:"flow", issue:${issueArg(key)}, to:"${to}"}`).join(" or ")}); ` +
         `from there waiting-owner is reachable. Then move to waiting-owner, name the one missing thing, then ask. `;
 }
 
@@ -355,11 +361,11 @@ export function moveOpen(open, issue, to, opts = {}) {
   const current = open.flow ?? fromLegacyTitle(open.title);
   if (!current)
     return {
-      error: `op "flow" refused: the open flow task ${open.id} "${open.title}" cannot be read as a flow state; the owner must remove that task before #${issue} can move.`,
+      error: `op "flow" refused: the open flow task ${open.id} "${open.title}" cannot be read as a flow state; the owner must remove that task before ${issueLabel(issue)} can move.`,
     };
   if (to == null)
     return {
-      error: `op "flow" refused: "to" is required once #${issue} is in the flow; it is at ${DISPLAY_NAMES[current.at] ?? current.at}. Allowed: ${allowedMoves(current).join(", ") || "none"}.`,
+      error: `op "flow" refused: "to" is required once ${issueLabel(issue)} is in the flow; it is at ${DISPLAY_NAMES[current.at] ?? current.at}. Allowed: ${allowedMoves(current).join(", ") || "none"}.`,
     };
   return flowRules(current, move(current, to), issue, opts);
 }
@@ -409,7 +415,7 @@ export function flowRules(current, res, issue, opts = {}) {
     moveMissing(current, `${current.at}>${to}`, issue, opts);
   if (missing)
     return {
-      error: `op "flow" refused: the move ${DISPLAY_NAMES[current.at] ?? current.at} → ${DISPLAY_NAMES[to] ?? to} is refused for #${issue}: ${missing}`,
+      error: `op "flow" refused: the move ${DISPLAY_NAMES[current.at] ?? current.at} → ${DISPLAY_NAMES[to] ?? to} is refused for ${issueLabel(issue)}: ${missing}`,
     };
   const landed = withLanding(res, landing, outside);
   const drop = dropsOf(current, to);
@@ -533,7 +539,8 @@ export function flowNext(state, issue = state.issue, rules = {}) {
 }
 
 /** `{op:"flow", issue:N, to:"waiting-issue", waitsFor:<issue>}` for issue `issue`. @param {string} issue */
-const waitCall = (issue) => `{op:"flow", issue:${issue}, to:"${WAITING_ISSUE}", waitsFor:<issue>}`;
+const waitCall = (issue) =>
+  `{op:"flow", issue:${issueArg(issue)}, to:"${WAITING_ISSUE}", waitsFor:<issue>}`;
 
 /** The readable flow state of task `t`, if any. @param {Task | undefined} t */
 export const stateOf = (t) => (t ? (t.flow ?? fromLegacyTitle(t.title) ?? undefined) : undefined);
@@ -548,7 +555,7 @@ function waitTargetRefusal(list, issue, on) {
   if (!state) {
     const done = list.some((t) => t.kind === "flow" && flowIssueOf(t) === on && stateOf(t)?.at === DONE); // prettier-ignore
     if (done) return `${head} ${it} is Done, so there is nothing to wait for. ${goOn}`;
-    return `${head} ${it} is not an open flow issue on this board, so nothing would end the wait. Start the flow of ${it} first ({op:"flow", issue:${on}}), or go on with ${me}.`;
+    return `${head} ${it} is not an open flow issue on this board, so nothing would end the wait. Start the flow of ${it} first ({op:"flow", issue:${issueArg(on)}}), or go on with ${me}.`;
   }
   if (state.at === "waiting-proof" || (state.at === "proof" && outsideList(state).length))
     return `${head} ${it} is at ${placeOf(state)}, its change is already out, so there is nothing to wait for. ${goOn}`;
@@ -558,12 +565,15 @@ function waitTargetRefusal(list, issue, on) {
 }
 
 /** The issue a `waitsFor` names, read against the board by resolveIssue (#265); `error` when it is
- * refused (two open flows share its number, a repo key while they are off), `key` undefined when
- * there is no `waitsFor` or no number in it.
+ * refused (two open flows share its number), `key` undefined when there is no `waitsFor` or no
+ * number in it. A repo key (`x#1`) was checked against the project's repos by the caller
+ * (resolvedFlowOp) and is kept as given, like the op's own issue (issueKeyOf).
  * @param {Task[]} list @param {string | number | undefined} waitsFor
  * @returns {{ key?: string, error?: string }} */
 function waitsForKey(list, waitsFor) {
   if (waitsFor == null || waitsFor === "") return {};
+  const ref = parseIssueRef(waitsFor);
+  if (ref?.repo) return { key: ref.key };
   const r = resolveIssue(waitsFor, { board: list });
   if (r.ok) return { key: r.key };
   return r.reason === "not-an-issue" ? {} : { error: `op "flow" refused: "waitsFor" ${r.error}` };
@@ -630,7 +640,7 @@ const NO_START = new Set(["plan", "build"]);
 export function startRules(issue, to, rules = {}) {
   if (to == null || !NO_START.has(to)) return hold(undefined, start(issue, to), rules);
   return {
-    error: `op "flow" refused: a new flow cannot start at ${DISPLAY_NAMES[to] ?? to} because #${issue} has no approved Design. Start at Design with {op:"flow", issue:${issue}, to:"design"}, get the Design approved and attacked, then move on.`,
+    error: `op "flow" refused: a new flow cannot start at ${DISPLAY_NAMES[to] ?? to} because ${issueLabel(issue)} has no approved Design. Start at Design with {op:"flow", issue:${issueArg(issue)}, to:"design"}, get the Design approved and attacked, then move on.`,
   };
 }
 
@@ -649,7 +659,7 @@ function unconfirmedDrop(open, issue, to, confirmed) {
   const current = stateOf(open);
   const drop = current && confirmed !== true ? dropsOf(current, to) : undefined;
   if (!drop || !current || !to) return undefined;
-  return `op "flow" refused: the move ${placeOf(current)} → ${DISPLAY_NAMES[to] ?? to} for #${issue} cancels ${drop.text}. Tell the owner what this cancels, then call again with \`confirmed: true\`.`;
+  return `op "flow" refused: the move ${placeOf(current)} → ${DISPLAY_NAMES[to] ?? to} for ${issueLabel(issue)} cancels ${drop.text}. Tell the owner what this cancels, then call again with \`confirmed: true\`.`;
 }
 
 /** moveOpen, then the owner's confirmation of a move that drops something (unconfirmedDrop).

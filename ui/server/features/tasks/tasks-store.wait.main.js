@@ -3,6 +3,7 @@
 // "Merge as it is" and "Do not merge"; its findings never go to Fix. Pure: the options, the title,
 // and the rule "the card shows this review" shared with the #164 card (tasks-store.wait.js).
 import { sameCounts } from "../../../lib/merge-decision.js";
+import { issueLabel } from "../../../lib/issue-ref.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").ReviewRecord} ReviewRecord */
@@ -31,7 +32,7 @@ export const pickLabel = (pick) => (pick.decline ? "Do not merge" : "Merge as it
 
 /** The card's title of a develop → main review. @param {string} key @param {ReviewRecord} review */
 export const mainTitle = (key, review) =>
-  `#${key} is waiting for the owner: the review of the develop → main pull request #${review.mainPr} found serious problems. Merge it into main?`; // prettier-ignore
+  `${issueLabel(key)} is waiting for the owner: the review of the develop → main pull request #${review.mainPr} found serious problems. Merge it into main?`; // prettier-ignore
 
 /** Is `review` (the kept review, or a pick) what the card shows (its `reviewed`: head, counts, the
  * develop → main pull request and the repo, #198)? A card without `reviewed` shows no review that

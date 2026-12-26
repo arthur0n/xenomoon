@@ -4,6 +4,7 @@
 // (clearSyncHold). The owner's pause (pause.js, #159) holds harder: no start at all, no move.
 // Pure: the caller passes the hold file's path and the pause's `since`; this module reads no disk.
 import { pauseRefusal } from "./pause.js";
+import { issueLabel } from "../../../lib/issue-ref.js";
 
 /** The refusal of every start and move while the owner's pause is there (rules.paused = its
  * `since`), or undefined. Checked before the sync hold: the owner's pause is the wider hold, and
@@ -22,7 +23,7 @@ export function syncHoldRefusal(issue, open, to, rules) {
   if (!open && (to == null || to === "screening")) return undefined;
   return (
     `op "flow" refused: the sync hold ${rules.syncHold} is present — a branch of the project is ` +
-    `not level with its remote. #${issue} cannot start or move past Screening until the owner ` +
+    `not level with its remote. ${issueLabel(issue)} cannot start or move past Screening until the owner ` +
     `has seen the list and said go; the owner's go clears the hold.`
   );
 }

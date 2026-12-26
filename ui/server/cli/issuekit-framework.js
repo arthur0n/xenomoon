@@ -7,7 +7,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { slugify } from "./issuekit-lib.js";
 import { commitRuleWhy } from "./commit-rule.js";
-import { citesIssue } from "../../lib/github-context.js";
+import { citesIssue, renderIssueRef } from "../../lib/github-context.js";
+import { issueLabel } from "../../lib/issue-ref.js";
 // The remote-write gate's runner (#140): a push or PR create is refused under the INVOKING
 // project's `github.noAgentPush` (the process cwd), never the framework checkout's settings.
 import { run, ownerPushRefusal } from "./issuekit-remote.js";
@@ -375,13 +376,13 @@ export function publishPlan(dir, { title, body }, deps = {}) {
 
 /** The `--title`/`--body` of a new fix PR, citing `issue` the way `pr merge` reads it
  * (prCitedIssues in issuekit-plumb.js, the form `issuekit pr` writes): `(#N)` after the title and
- * a `Refs #N` line in the body. Never a Closes/Fixes keyword.
- * @param {string} title @param {string} body @param {number} [issue]
+ * a `Refs #N` line in the body; a repo key (#265) `(x#N)` and `Refs x#N`. Never a Closes/Fixes keyword.
+ * @param {string} title @param {string} body @param {number | string} [issue]
  * @returns {{ title: string, body: string }} */
-function citeIssue(title, body, issue) {
+export function citeIssue(title, body, issue) {
   if (issue === undefined) return { title, body };
-  const t = citesIssue(title, issue, "hash") ? title : `${title} (#${issue})`;
-  return { title: t, body: `${body}\n\nRefs #${issue}` };
+  const t = citesIssue(title, issue, "hash") ? title : `${title} ${renderIssueRef(issue, "hash")}`;
+  return { title: t, body: `${body}\n\nRefs ${issueLabel(issue)}` };
 }
 
 /**

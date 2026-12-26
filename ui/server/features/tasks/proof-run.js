@@ -6,6 +6,7 @@
 import { PROOF_STATES } from "./proof-run.carry.js";
 import { outsideList } from "./flow-task.outside.js";
 import { isOpenFlow } from "../../../lib/flow-key.js";
+import { issueArg, issueLabel } from "../../../lib/issue-ref.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
@@ -58,14 +59,14 @@ export const withStart = (run, session, now) => ({
  * @param {(key: string) => boolean} [works] @returns {{ state: FlowState } | { error: string }} */
 export function startOn(flow, session, now, works) {
   const ok = proofStartable(/** @type {Task} */ ({ flow }), works);
-  if (ok === undefined) return { error: `#${flow.issue} is no longer at a proof state; the proof was not started.` }; // prettier-ignore
-  if (!ok) return { error: `#${flow.issue}: the proof may not start now (${PROOF_TRIES} starts made, or the session that holds it still works); nothing was sent.` }; // prettier-ignore
+  if (ok === undefined) return { error: `${issueLabel(flow.issue)} is no longer at a proof state; the proof was not started.` }; // prettier-ignore
+  if (!ok) return { error: `${issueLabel(flow.issue)}: the proof may not start now (${PROOF_TRIES} starts made, or the session that holds it still works); nothing was sent.` }; // prettier-ignore
   return { state: { ...flow, proofRun: withStart(flow.proofRun, session, now) } };
 }
 
 /** The notice of a proof that did not end after PROOF_TRIES starts. @param {string} issue */
 export const stoppedNotice = (issue) =>
-  `#${issue}: the proof did not end after ${PROOF_TRIES} starts; nothing starts it again. No answer needed.`; // prettier-ignore
+  `${issueLabel(issue)}: the proof did not end after ${PROOF_TRIES} starts; nothing starts it again. No answer needed.`; // prettier-ignore
 
 /** The end-of-turn reminder's start of a hub-built proof (#241): its words, or undefined for any
  * other task (an outside landing keeps the reminder's plain words). @param {Task} t */
@@ -77,12 +78,12 @@ export const proofNudge = (t) =>
 export function proofStartText(flow) {
   const n = flow.issue;
   const waiting = flow.at === "waiting-proof";
-  const run = `run Proof for #${n} as plugin/docs/flow/proof.md says, on the merged work, with no question to the owner.`; // prettier-ignore
+  const run = `run Proof for ${issueLabel(n)} as plugin/docs/flow/proof.md says, on the merged work, with no question to the owner.`; // prettier-ignore
   return [
-    `Start the proof now: #${n} is merged and at ${waiting ? "Waiting for the proof" : "Proof"}; the proof does not wait for the owner.`, // prettier-ignore
+    `Start the proof now: ${issueLabel(n)} is merged and at ${waiting ? "Waiting for the proof" : "Proof"}; the proof does not wait for the owner.`, // prettier-ignore
     waiting
-      ? `Move #${n} to Proof ({op:"flow", issue:${n}, to:"proof"}), then ${run}`
+      ? `Move ${issueLabel(n)} to Proof ({op:"flow", issue:${issueArg(n)}, to:"proof"}), then ${run}`
       : `Now ${run}`,
-    `Works: write the result, close the GitHub issue and move #${n} to Done; say it in the report. Does not work, or only part of it: move it to Proof failed with what is missing.`, // prettier-ignore
+    `Works: write the result, close the GitHub issue and move ${issueLabel(n)} to Done; say it in the report. Does not work, or only part of it: move it to Proof failed with what is missing.`, // prettier-ignore
   ].join("\n");
 }

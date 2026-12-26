@@ -7,7 +7,7 @@
 
 import { blockedLine } from "./flow-blocked.js";
 import { canonicalIssue } from "../../../lib/flow-key.js";
-import { issueLabel } from "../../../lib/issue-ref.js";
+import { issueLabel, parseIssueRef } from "../../../lib/issue-ref.js";
 import { proofRunCarry } from "./proof-run.carry.js";
 
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
@@ -441,11 +441,13 @@ export function answerWait(state, card) {
 
 /**
  * A new flow. No `to` (or "screening") → Screening; another step → that step with
- * `placed` (an issue worked before the flow). A waiting state or DONE is refused.
+ * `placed` (an issue worked before the flow). A waiting state or DONE is refused. `issue` is a
+ * key resolved by the caller: digits, or a repo key (`x#12`, #265) kept as its key.
  * @param {string | number} issue @param {string} [to] @returns {MoveResult}
  */
 export function start(issue, to = "screening") {
-  const key = canonicalIssue(issue);
+  const ref = parseIssueRef(issue);
+  const key = ref?.repo ? ref.key : canonicalIssue(issue);
   if (!key) return { error: `start refused: issue "${issue}" is not a number.` };
   if (!STEP_IDS.includes(to))
     return {

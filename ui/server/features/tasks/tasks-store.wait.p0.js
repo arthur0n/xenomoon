@@ -3,6 +3,7 @@
 // the next card opens; after the last answer exactly one move (Fix, counted, or back to Publish).
 // Each card names its finding; a stale card records nothing. Pure: tasks-store.wait.js records.
 import { findingsStanding, fixText, ownerAnswered } from "./tasks-store.review.js";
+import { issueLabel } from "../../../lib/issue-ref.js";
 import { optionLabel } from "../../../lib/question-preset.js";
 
 /** @typedef {import("../../../lib/types.js").ReviewRecord} ReviewRecord */
@@ -28,7 +29,7 @@ export function p0Card(issue, review, p0) {
   const more = left > 1 ? ` ${left} rejected P0s wait for your answer, one card each.` : "";
   const r = p0.rejection;
   return {
-    title: `#${issue}: the P0 ${p0.id} of the pull-request review was rejected. Does the rejection stand?${more}`, // prettier-ignore
+    title: `${issueLabel(issue)}: the P0 ${p0.id} of the pull-request review was rejected. Does the rejection stand?${more}`, // prettier-ignore
     findings: [
       `${p0.id} [P0] ${p0.title} (review of commit ${review.head.slice(0, 12)})`,
       "",
@@ -115,10 +116,10 @@ export function p0Answer(review, shown, label) {
 export function p0Told(res, text, issue, opened = {}) {
   const said = res.stale ? `Not recorded: this card is stale (${res.stale}); nothing was saved.` : `${res.id}: "${text}" is saved.`; // prettier-ignore
   if (res.step === "card")
-    return { said, info: `${said} Card ${opened.card} is open${opened.forP0 ? " for the next rejected P0" : ""}; #${issue} stays in Waiting for the owner and nothing moved.` }; // prettier-ignore
+    return { said, info: `${said} Card ${opened.card} is open${opened.forP0 ? " for the next rejected P0" : ""}; ${issueLabel(issue)} stays in Waiting for the owner and nothing moved.` }; // prettier-ignore
   if (res.step === "fix")
     return { said, info: `${said} Every rejected P0 is answered: one fix round. BACK TO FIX: ${res.text}\nDispatch the fix, then call publish again.` }; // prettier-ignore
   if (res.stale)
-    return { said, info: `${said} No rejected P0 waits for an answer: #${issue} is back at Publish and no fix round was counted. Call publish again: it routes from the review as it is now.` }; // prettier-ignore
-  return { said, info: `${said} Every rejected P0 stands and nothing is open: #${issue} is back at Publish. Call publish again: it posts the "rejected" receipt and goes on to CI and merge.` }; // prettier-ignore
+    return { said, info: `${said} No rejected P0 waits for an answer: ${issueLabel(issue)} is back at Publish and no fix round was counted. Call publish again: it routes from the review as it is now.` }; // prettier-ignore
+  return { said, info: `${said} Every rejected P0 stands and nothing is open: ${issueLabel(issue)} is back at Publish. Call publish again: it posts the "rejected" receipt and goes on to CI and merge.` }; // prettier-ignore
 }

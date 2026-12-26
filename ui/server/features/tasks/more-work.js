@@ -4,6 +4,7 @@
 // goes into the objective's existing tag ({shape, limit, issues}). That a chat was asked today is
 // kept only in this process's memory.
 import { PROJECT_DIR } from "../../core/config.js";
+import { issueArg } from "../../../lib/issue-ref.js";
 import { readBuildOutside } from "../../../lib/project-settings.js";
 import { findOpenFlow, isOpenFlow, openObjective, stateOf } from "./flow-task.js";
 import { outsideStop } from "./flow-task.outside.js";
@@ -101,7 +102,7 @@ export function moreWorkLine({ op, issue, list, key = "", now, paused, buildOuts
   markAsked(key, day);
   return (
     `MORE WORK: ${free} of ${places} places are free and an interview comes next. Before it, check the open issues; ` +
-    `when one can start, show mcp__ui__form {issue:${issue}, ${FORM}} (another number goes in its text box). ` +
+    `when one can start, show mcp__ui__form {issue:${issueArg(issue)}, ${FORM}} (another number goes in its text box). ` +
     'No: nothing is added. Else op "objective" with tag {shape:"serial" (one after the other, limit 1) or "parallel", limit:<the number>, ' +
     'issues:[the running issues, then the new ones]}; done or dropped issues stay out; then do what op "next" says. Asked at most once a day in this chat.'
   );

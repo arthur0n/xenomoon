@@ -4,6 +4,7 @@
 // The same delivery starts a proof built in the hub (#241) after 5 minutes with no move, once its
 // deploy is finished; both read and write the proof run (proof-run.js): 3 starts, then one notice.
 import { isOpenFlow } from "../../../lib/flow-key.js";
+import { issueLabel } from "../../../lib/issue-ref.js";
 import { outsideList } from "./flow-task.outside.js";
 import { shq } from "../../../lib/shell.js";
 import { PROOF_QUIET_MS, PROOF_TRIES, hubProofDue, proofStartText, proofStartable, stoppedNotice, triesOf } from "./proof-run.js"; // prettier-ignore
@@ -32,9 +33,9 @@ export function proofText(flow) {
   const commits = all.map((o) => `commit ${o.sha} on ${o.ref} in ${o.repo}`).join("; ");
   const trees = all.map((o) => `\`cd ${shq(o.repo)} && issuekit worktree ${flow.issue} --at ${o.sha}\``).join(", "); // prettier-ignore
   return [
-    `[Proof] #${flow.issue} was built outside the hub and landed: ${commits}. It is at Proof on the board.`,
-    `Run Proof for #${flow.issue} now, on exactly ${one ? "that commit" : "those commits"}: make a detached worktree at ${one ? "it" : "each"} (${trees}; a hand-typed git worktree add is refused), check the work there against the issue's contract, then remove the ${one ? "worktree" : "worktrees"} with the \`git -C <repo> worktree remove <folder>\` issuekit prints.`,
-    `Works: write the result, close the GitHub issue and move #${flow.issue} to Done, with no question to the owner; say it in the report. Does not work, or only part of it: move it to Proof failed with what is missing.`,
+    `[Proof] ${issueLabel(flow.issue)} was built outside the hub and landed: ${commits}. It is at Proof on the board.`,
+    `Run Proof for ${issueLabel(flow.issue)} now, on exactly ${one ? "that commit" : "those commits"}: make a detached worktree at ${one ? "it" : "each"} (${trees}; a hand-typed git worktree add is refused), check the work there against the issue's contract, then remove the ${one ? "worktree" : "worktrees"} with the \`git -C <repo> worktree remove <folder>\` issuekit prints.`,
+    `Works: write the result, close the GitHub issue and move ${issueLabel(flow.issue)} to Done, with no question to the owner; say it in the report. Does not work, or only part of it: move it to Proof failed with what is missing.`,
   ].join("\n");
 }
 
@@ -86,7 +87,7 @@ export function makeProofDelivery(deps) {
   /** @param {WriteRun} fn @param {string} issue @param {(run: ProofRun | undefined) => ProofRun} change */
   const write = (fn, issue, change) => {
     const w = fn(issue, change);
-    if ("error" in w) log(`#${issue}: proof run not written: ${w.error}`);
+    if ("error" in w) log(`${issueLabel(issue)}: proof run not written: ${w.error}`);
     else deps.broadcast?.({ type: "tasks", tasks: w.list });
   };
   /** May the proof of `t` start (the run read first)? After PROOF_TRIES starts the notice is raised once.
@@ -115,7 +116,7 @@ export function makeProofDelivery(deps) {
     const works = (/** @type {string} */ key) => live.some((s) => s.key === key && s.busy.value);
     const w = recordStart(flow.issue, target.key, iso(), works);
     if ("error" in w) {
-      log(`#${flow.issue}: proof start not sent: ${w.error}`);
+      log(`${issueLabel(flow.issue)}: proof start not sent: ${w.error}`);
       return true;
     }
     deps.broadcast?.({ type: "tasks", tasks: w.list });
@@ -134,7 +135,7 @@ export function makeProofDelivery(deps) {
       if (!mayStart(t, deps.sessions())) continue;
       if (!send(t, proofText(flow), used)) return false;
       sent.set(key, deps.now());
-      log(`#${flow.issue}: Proof turn sent (${outsideList(flow).map((o) => o.sha.slice(0, 12)).join(", ")})`); // prettier-ignore
+      log(`${issueLabel(flow.issue)}: Proof turn sent (${outsideList(flow).map((o) => o.sha.slice(0, 12)).join(", ")})`); // prettier-ignore
     }
     return true;
   };
@@ -148,7 +149,7 @@ export function makeProofDelivery(deps) {
       const fresh = deps.readTasks ? deps.readTasks().find((x) => x.id === t.id) : t;
       if (!fresh || sigOf(fresh) !== sigOf(t) || deps.paused()) continue;
       if (!send(fresh, proofStartText(/** @type {FlowState} */ (fresh.flow)), used)) return;
-      log(`#${issue}: proof started by the hub`);
+      log(`${issueLabel(issue)}: proof started by the hub`);
     }
   };
   /** @param {Task[]} list */

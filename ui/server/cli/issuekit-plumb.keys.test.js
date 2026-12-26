@@ -1,20 +1,15 @@
 // #265 slice 3: issuekit names the branch and the worktree of a repo key (`x#1`, set beside the flags
 // by enterVerbIssue) `<prefix>/x-1-<slug>` and `<main>-x-1`; a bare number keeps today's names.
-import { test, beforeEach, afterEach } from "node:test";
+import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { setBranchKeysForTests } from "../../lib/branch-issue.js";
 import { issueKeyOf, setIssueHome } from "./issuekit-lib.js";
 import { branchIsForIssue, issueBranchName } from "./issuekit-plumb.js";
 import { worktreePath } from "./issuekit-worktree.js";
 
 const MAIN = path.join(path.sep, "w", "alpha-app");
-beforeEach(() => {
-  setBranchKeysForTests(true);
-});
 afterEach(() => {
   setIssueHome(null);
-  setBranchKeysForTests(undefined);
 });
 
 test("a bare number: today's branch, worktree and key", () => {

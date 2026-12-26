@@ -4,6 +4,7 @@
 // `code-repo:` line, `codeRepoOf`); the issue-wide lane labels then decide nothing.
 import { readHowFar } from "./how-far.js";
 import { codeRepoOf } from "../../lib/issue-kinds.gate.js";
+import { issueLabel } from "../../lib/issue-ref.js";
 
 /** @typedef {import("./issuekit-lib.js").GhNode} GhNode */
 
@@ -60,7 +61,7 @@ export function laneVerdict(lane, comments) {
 /** The line of a newest verdict that names no repo in a project with 2+ code repos. @param {string} num
  * @param {string} lane @param {string} repo */
 export const unmarkedLine = (num, lane, repo) =>
-  `#${num} newest ${lane.toUpperCase()} verdict names no repo (no \`code-repo:\` line), so it cannot be told apart from another repo's: record it again from ${repo}'s folder — a human reads it`;
+  `${issueLabel(num)} newest ${lane.toUpperCase()} verdict names no repo (no \`code-repo:\` line), so it cannot be told apart from another repo's: record it again from ${repo}'s folder — a human reads it`;
 
 /** Step 5: is the judgement that let each commit land still standing? In a project with 2+ code
  * repos (`i.repo` set) the labels STOP nothing, a lane with no verdict for that repo STOPs and a
@@ -68,31 +69,33 @@ export const unmarkedLine = (num, lane, repo) =>
  * @param {IssueState} i @param {string[]} stops @param {string[]} flags */
 export function judgeIssue(i, stops, flags) {
   if (!i.readable) {
-    stops.push(`#${i.num} could not be read (gh failed or no such issue) — fail-closed`);
+    stops.push(`${issueLabel(i.num)} could not be read (gh failed or no such issue) — fail-closed`);
     return;
   }
   const bad = i.labels.filter((l) => l === "qa:blocked" || l === "review:changes");
   if (bad.length && !i.repo)
-    stops.push(`#${i.num} carries ${bad.join(" + ")} — back to implement (owning stage)`);
+    stops.push(
+      `${issueLabel(i.num)} carries ${bad.join(" + ")} — back to implement (owning stage)`,
+    );
   for (const lane of /** @type {const} */ (["qa", "review"])) {
     const v = i[lane];
     if (i.repo && i.unmarked?.includes(lane)) flags.push(unmarkedLine(i.num, lane, i.repo));
     else if (i.repo && v.state === "none")
       stops.push(
-        `#${i.num} has no ${lane.toUpperCase()} verdict for ${i.repo} (another repo's records do not count) — the owning stage records one from ${i.repo}'s folder`,
+        `${issueLabel(i.num)} has no ${lane.toUpperCase()} verdict for ${i.repo} (another repo's records do not count) — the owning stage records one from ${i.repo}'s folder`,
       );
     else if (v.state === "blocked")
       stops.push(
-        `#${i.num} newest ${lane.toUpperCase()} verdict blocks: "${v.heading}" — back to implement`,
+        `${issueLabel(i.num)} newest ${lane.toUpperCase()} verdict blocks: "${v.heading}" — back to implement`,
       );
     else if (v.state === "unknown")
       flags.push(
-        `#${i.num} ${lane.toUpperCase()} verdict word not recognised: "${v.heading}" — a human reads it`,
+        `${issueLabel(i.num)} ${lane.toUpperCase()} verdict word not recognised: "${v.heading}" — a human reads it`,
       );
   }
   if (!i.pipeline)
     flags.push(
-      `#${i.num} shows NO pipeline state (no lane label, no verdict) — not this pipeline's issue?`,
+      `${issueLabel(i.num)} shows NO pipeline state (no lane label, no verdict) — not this pipeline's issue?`,
     );
 }
 

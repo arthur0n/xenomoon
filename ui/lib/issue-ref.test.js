@@ -2,9 +2,15 @@
 // the board (board first, exact key wins, two flows refused, repo keys behind one switch).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MULTI_REPO_KEYS, issueLabel, parseIssueRef, resolveIssue } from "./issue-ref.js";
+import { MULTI_REPO_KEYS, issueArg, issueLabel, parseIssueRef, resolveIssue } from "./issue-ref.js"; // prettier-ignore
 
 /** @typedef {import("./types.js").Task} Task */
+
+test("issueArg: a repo key is quoted for a tool call sent back; a bare key prints as before", () => {
+  assert.equal(`{op:"flow", issue:${issueArg("x#12")}}`, '{op:"flow", issue:"x#12"}');
+  assert.equal(`{op:"flow", issue:${issueArg("12")}}`, '{op:"flow", issue:12}');
+  assert.equal(issueArg(12), "12");
+});
 
 /** An open flow task of `key` at Design. @param {string} id @param {string} key @returns {Task} */
 const flow = (id, key) => ({
@@ -49,10 +55,16 @@ test("issueLabel: x#12 for a repo key, #12 otherwise", () => {
   assert.equal(issueLabel("abc"), "#abc");
 });
 
-test("the switch is off in this slice: x#N is refused even in a multi-repo project", () => {
-  assert.equal(MULTI_REPO_KEYS, false);
-  const r = resolveIssue("x#1", { board: [], repos: REPOS });
-  assert.equal(r.ok, false);
+test("the switch is on (slice 4): x#N is taken in a multi-repo project, refused outside one", () => {
+  assert.equal(MULTI_REPO_KEYS, true);
+  assert.deepEqual(resolveIssue("x#1", { board: [], repos: REPOS }), { ok: true, key: "x#1" });
+  const one = resolveIssue("x#1", { board: [] });
+  assert.equal(!one.ok && one.reason, "not-multi-repo");
+  assert.match(!one.ok ? one.error : "", /^issue "x#1" names a repo.*Send the number alone \(1\)/);
+});
+
+test("the rollback lever (keysOn false, as MULTI_REPO_KEYS false): x#N refused even in a multi-repo project", () => {
+  const r = resolveIssue("x#1", { board: [], repos: REPOS, keysOn: false });
   assert.equal(!r.ok && r.reason, "keys-off");
   assert.match(!r.ok ? r.error : "", /^issue "x#1" names a repo.*Send the number alone \(1\)/);
 });
@@ -71,36 +83,36 @@ test("resolveIssue, bare N: the exact key wins over a repo-keyed flow of the sam
 
 test("resolveIssue, bare N: two open flows with N are refused, naming both", () => {
   const board = [flow("t1", "x#12"), flow("t2", "y#12"), flow("t3", "x#13")];
-  const r = resolveIssue(12, { board, repos: REPOS, keysOn: true });
+  const r = resolveIssue(12, { board, repos: REPOS });
   assert.equal(!r.ok && r.reason, "ambiguous");
   assert.equal(
     !r.ok && r.error,
     "issue #12 names 2 open flows (x#12, y#12). Send the one meant, e.g. x#12.",
   );
-  assert.equal(resolveIssue(12, { board }).ok, false); // also with the switch off
+  assert.equal(resolveIssue(12, { board, keysOn: false }).ok, false); // also with the switch off
 });
 
 test("resolveIssue, bare N: one repo-keyed flow with N is found with keys on, refused with keys off", () => {
   const t = flow("t1", "y#12");
   const board = [t, { ...flow("t2", "x#12"), status: /** @type {const} */ ("done") }];
-  assert.deepEqual(resolveIssue("12", { board, repos: REPOS, keysOn: true }), {
+  assert.deepEqual(resolveIssue("12", { board, repos: REPOS }), {
     ok: true,
     key: "y#12",
     task: t,
   });
-  const off = resolveIssue("12", { board, repos: REPOS });
+  const off = resolveIssue("12", { board, repos: REPOS, keysOn: false });
   assert.equal(!off.ok && off.reason, "keys-off");
   assert.match(!off.ok ? off.error : "", /open on the board as y#12/);
 });
 
 test("resolveIssue, x#N with keys on: taken as it is in a multi-repo project, refused outside one", () => {
   const t = flow("t1", "x#12");
-  const on = { board: [t, flow("t2", "12")], repos: REPOS, keysOn: true };
+  const on = { board: [t, flow("t2", "12")], repos: REPOS };
   assert.deepEqual(resolveIssue("x#12", on), { ok: true, key: "x#12", task: t });
   assert.deepEqual(resolveIssue("z#4", on), { ok: true, key: "z#4" });
-  const one = resolveIssue("x#12", { board: [], repos: ["x"], keysOn: true });
+  const one = resolveIssue("x#12", { board: [], repos: ["x"] });
   assert.equal(!one.ok && one.reason, "not-multi-repo");
-  const none = resolveIssue("x#12", { board: [], keysOn: true });
+  const none = resolveIssue("x#12", { board: [] });
   assert.equal(!none.ok && none.reason, "not-multi-repo");
   const other = resolveIssue("w#12", on);
   assert.match(!other.ok ? other.error : "", /repo "w", which is not one of this project's repos \(x, y, z\)/); // prettier-ignore

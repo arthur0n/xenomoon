@@ -9,7 +9,8 @@ import { z } from "zod";
 import { bareAgent } from "../../lib/consequential.js";
 import { PROJECT_DIR } from "../core/config.js";
 import { DESIGN_AGENT, REJECT_FINDING_TOOL, REJECT_REFUSED } from "../core/session-permissions.js";
-import { issueLabel, resolveIssue } from "../../lib/issue-ref.js";
+import { issueLabel } from "../../lib/issue-ref.js";
+import { resolveToolIssue } from "./issue-ctx.js";
 import { findOpenFlow } from "../features/tasks/flow-task.js";
 import { rejectionRefusal, writeRejection } from "../features/tasks/tasks-store.review.js";
 import { readTasks } from "../features/tasks/tasks-store.js";
@@ -99,7 +100,7 @@ export function rejectionComment(issue, f, rej) {
 export function rejectFinding(input, caller, deps) {
   const d = { projectDir: PROJECT_DIR, readReview: keptReview, locate: locateIssueTrees, git: defaultGit, gh: defaultGh, write: writeRejection, now: () => new Date().toISOString(), ...deps }; // prettier-ignore
   if (bareAgent(caller) !== DESIGN_AGENT) return `REFUSED: ${REJECT_REFUSED} (this call: ${caller})`; // prettier-ignore
-  const ref = resolveIssue(input.issue, { board: readTasks() });
+  const ref = resolveToolIssue(input.issue);
   if (!ref.ok && ref.reason !== "not-an-issue") return `REFUSED: ${ref.error} ${NOTHING}`;
   const issue = ref.ok ? ref.key : String(input.issue);
   const bad = inputRefusal(input);

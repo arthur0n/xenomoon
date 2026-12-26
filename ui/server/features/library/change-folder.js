@@ -17,13 +17,14 @@ import { buildPlace, issueBranchStart, worktreePath } from "../../cli/issuekit-w
 /** Real path of `p`, or "" when it does not exist. @param {string} p */
 const realOrEmpty = (p) => realPathOr(p, () => "", realpathSync.native);
 
-/** @param {number} issue */
+/** @param {string | number} issue */
 const makeWorktree = (issue) =>
   `issue ${issue} has no worktree: make it with \`issuekit worktree ${issue}\`, then land again`;
 
 /**
- * Issue `issue`'s change folder in the repo whose main checkout is `main` (a real path).
- * @param {string} main @param {number} issue @returns {ChangeFolder}
+ * Issue `issue`'s change folder in the repo whose main checkout is `main` (a real path). A repo
+ * key `x#12` (#265) has the folder `<main>-x-12`, named as its branch is (`issueNamePart`).
+ * @param {string} main @param {string | number} issue @returns {ChangeFolder}
  */
 function repoChangeFolder(main, issue) {
   const wt = realOrEmpty(worktreePath(main, issue));
@@ -50,7 +51,7 @@ function repoChangeFolder(main, issue) {
 /**
  * Issue `issue`'s change folder in each repo of the project (a workspace's children, else the
  * project folder); a repo whose folder does not exist is left out. THROWS on a broken manifest.
- * @param {string} projectDir @param {number} issue @returns {RepoFolder[]}
+ * @param {string} projectDir @param {string | number} issue @returns {RepoFolder[]}
  */
 export function repoChangeFolders(projectDir, issue) {
   const ws = loadWorkspace(projectDir);
@@ -65,7 +66,7 @@ export function repoChangeFolders(projectDir, issue) {
  * Issue `issue`'s change folder and, without one, why. Null when there is none, and when two repos
  * of a workspace each have one (which repo the change is in is not known; nothing guesses).
  * THROWS on a broken workspace manifest (`loadWorkspace`).
- * @param {string} projectDir @param {number} issue @returns {ChangeFolder}
+ * @param {string} projectDir @param {string | number} issue @returns {ChangeFolder}
  */
 export function changeFolder(projectDir, issue) {
   const each = repoChangeFolders(projectDir, issue).map(({ dir, why }) => ({ dir, why }));
@@ -77,5 +78,5 @@ export function changeFolder(projectDir, issue) {
 }
 
 /** The real path of issue `issue`'s change folder, or null (`changeFolder`).
- * @param {string} projectDir @param {number} issue @returns {string | null} */
+ * @param {string} projectDir @param {string | number} issue @returns {string | null} */
 export const changeDirFor = (projectDir, issue) => changeFolder(projectDir, issue).dir;

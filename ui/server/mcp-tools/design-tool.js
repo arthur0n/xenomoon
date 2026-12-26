@@ -5,9 +5,10 @@
 import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { refuseQuestion } from "./question-gate.js";
-import { readTasks, writeFlowRecord } from "../features/tasks/tasks-store.js";
+import { writeFlowRecord } from "../features/tasks/tasks-store.js";
 import { fromLegacyTitle } from "../features/tasks/flow-machine.js";
-import { issueLabel, resolveIssue } from "../../lib/issue-ref.js";
+import { issueArg, issueLabel } from "../../lib/issue-ref.js";
+import { resolveToolIssue } from "./issue-ctx.js";
 import { LIMITS, PROOF_TEMPLATE } from "../../lib/issue-texts.js";
 import { UNIT_TEST_FORM, UNIT_TEST_NONE } from "../../lib/design-tests.js";
 import {
@@ -134,7 +135,7 @@ function writeIfUnchanged(key, stamp, write) {
  * @param {string | number} issue @param {string} what the op, for the refusal text
  * @returns {{ key: string, flow: FlowState } | { error: string }} */
 function openFlowOf(issue, what) {
-  const r = resolveIssue(issue, { board: readTasks() });
+  const r = resolveToolIssue(issue);
   if (!r.ok)
     return {
       error:
@@ -146,7 +147,7 @@ function openFlowOf(issue, what) {
   const flow = open && (open.flow ?? fromLegacyTitle(open.title));
   if (!flow)
     return {
-      error: `${what} refused: ${issueLabel(key)} has no open flow task. Start the flow of the issue first, with the tasks tool ({op:"flow", issue:${key}}).`,
+      error: `${what} refused: ${issueLabel(key)} has no open flow task. Start the flow of the issue first, with the tasks tool ({op:"flow", issue:${issueArg(key)}}).`,
     };
   return { key, flow };
 }
@@ -161,7 +162,7 @@ function flowAtDesign(issue, what) {
   const { key, flow } = at;
   if (flow.at !== "design")
     return {
-      error: `${what} refused: ${issueLabel(key)} is at "${flow.at}", not "design". The Design screens are shown only at the Design step. The way back to Design: from Plan or Build, move the issue to "waiting-owner" (Waiting for the owner), then, on the owner's word, to "design", with the tasks tool ({op:"flow", issue:${key}, to:"waiting-owner"}, then {op:"flow", issue:${key}, to:"design"}); then show the screen.`,
+      error: `${what} refused: ${issueLabel(key)} is at "${flow.at}", not "design". The Design screens are shown only at the Design step. The way back to Design: from Plan or Build, move the issue to "waiting-owner" (Waiting for the owner), then, on the owner's word, to "design", with the tasks tool ({op:"flow", issue:${issueArg(key)}, to:"waiting-owner"}, then {op:"flow", issue:${issueArg(key)}, to:"design"}); then show the screen.`,
     };
   return { key, flow };
 }
@@ -183,7 +184,7 @@ function answersExactly(given, ids, allowed) {
 function readyLine(flow) {
   const r = designReady(flow);
   return r.ready
-    ? `${issueLabel(flow.issue)} is ready: move it to Plan with the tasks tool ({op:"flow", issue:${flow.issue}, to:"plan"}).`
+    ? `${issueLabel(flow.issue)} is ready: move it to Plan with the tasks tool ({op:"flow", issue:${issueArg(flow.issue)}, to:"plan"}).`
     : `${issueLabel(flow.issue)} is not ready to leave Design: ${r.missing}`;
 }
 
@@ -214,7 +215,7 @@ function publishLine(key, flow, publish) {
     if ("error" in saved) notes.push(`the comment ids were not saved: ${saved.error}`);
   }
   if (notes.length === 0) return PUBLISHED_LINE;
-  return `${notes.join("; ")}. Then write them again with the design tool ({op:"publish", issue:${key}}).`;
+  return `${notes.join("; ")}. Then write them again with the design tool ({op:"publish", issue:${issueArg(key)}}).`;
 }
 
 /**

@@ -3,6 +3,8 @@
 // far" read of the push gate and the Publish check; the tool injects fakes in tests.
 import { readHowFar } from "../cli/how-far.js";
 import { codeFolder, resolveRepo, run } from "../cli/issuekit-lib.js";
+import { issueAt } from "../cli/issuekit-issue-ref.js";
+import { parseIssueRef } from "../../lib/issue-ref.js";
 import { parseJson } from "./publish-parts.io.js";
 
 /** @typedef {import("../cli/how-far.js").HowFar} HowFar */
@@ -17,8 +19,12 @@ const READ_TIMEOUT_MS = 30_000;
  * @returns {HowFar} */
 export function readIssueHowFar(issue, projectDir, { run: exec = run } = {}) {
   const dir = codeFolder(projectDir);
-  const issues = resolveRepo({}, dir);
-  const r = exec("gh", ["issue", "view", issue, "-R", issues, "--json", "body"], {
+  // A repo key `x#12` (#265) is read at its home, by its number (issueAt).
+  const keyed = parseIssueRef(issue)?.repo ? issueAt("", issue, projectDir) : null;
+  if (keyed && !keyed.at) throw new Error(`issue ${issue} names a repo with no GitHub issue list`);
+  const issues = keyed?.at ?? resolveRepo({}, dir);
+  const n = keyed?.n ?? issue;
+  const r = exec("gh", ["issue", "view", n, "-R", issues, "--json", "body"], {
     cwd: dir,
     timeout: READ_TIMEOUT_MS,
   });

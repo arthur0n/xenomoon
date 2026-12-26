@@ -38,7 +38,7 @@ arg="$(printf '%s' "$cmd" | grep -Eo '(view|show)[[:space:]]+([A-Za-z0-9._-]+#)?
 num="${arg##*#}"
 repo="$(printf '%s' "$cmd" | grep -Eo '(-R|--repo)[[:space:]]+[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+' | head -1 | awk '{print $2}')"
 # A repo key's issue lives in its home repo, which no config here names: without -R, allow. A key
-# issuekit would refuse (repo keys off, or no key: shell-read.mjs --issue-ref fails) is let through
+# issuekit would refuse (no multi-repo project, repo keys off, or no key: shell-read.mjs --issue-ref fails) is let through
 # untouched and recorded nothing, so a refused show never turns its repeat into "already fetched".
 case "$arg" in *"#"*)
   [ -n "$repo" ] || exit 0

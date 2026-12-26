@@ -265,6 +265,22 @@ test("child-bound session: the ask answer lands on the workspace root's board, t
   });
 });
 
+test("a repo key's How far answer (issue x#12, kept with its home) satisfies the contract recorded for that key", async () => {
+  const { setIssueHome } = await import("../../cli/issuekit-lib.js");
+  const now = "2026-12-04T00:00:11.500Z";
+  const opts = meant(["pull request opened", "merged", "go live"]);
+  const { list } = store.addQuestion(asked({ question: "How far?", options: opts, now, preset: { preset: "how-far", repo: "acme/x", issue: "x#12" } })); // prettier-ignore
+  store.applyTaskOp({ op: "update", id: /** @type {Task} */ (list.at(-1)).id, answer: "merged" }, now, { by: "owner" }); // prettier-ignore
+  setIssueHome("acme/x", "x#12"); // what enterVerbIssue sets; cmdRecord hands checkHowFar "12"
+  try {
+    assert.doesNotThrow(() => {
+      checkHowFar({ howFar: "merged" }, "acme/x", "12", scratch);
+    });
+  } finally {
+    setIssueHome(null);
+  }
+});
+
 test("child-bound session: a board left in the child is read with the owner board and moved aside on the first write", () => {
   mkdirSync(path.join(scratch, ".xenomoon"), { recursive: true });
   const old = { id: "old1", title: "kept", owner: "user", status: "pending", created: "2026-12-01T00:00:00.000Z" }; // prettier-ignore

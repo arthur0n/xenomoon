@@ -6,6 +6,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { makeLibraryTool } from "./library-tool.js";
+import { issueChangeDir } from "./library-tool.hold.js";
 
 /** @typedef {import("../../lib/types.js").Task} Task */
 /** @typedef {import("../../lib/types.js").FlowState} FlowState */
@@ -90,7 +91,7 @@ test("a hold runs the direct write's checks first: a bad slug or record text is 
   assert.equal(sent.length, 0);
 });
 
-test("#265: new, search and land refuse an issue number two open flows share, and a repo key while keys are off", async () => {
+test("#265: new, search and land refuse an issue number two open flows share, and a repo key outside a multi-repo project", async () => {
   const { call, held } = rig(["x#9", "y#9"]);
   const AMBIGUOUS = /^library refused: issue #9 names 2 open flows \(x#9, y#9\)\./;
   const cases = [RULE, { ...RULE, audience: "internal" }, { action: "search", query: "refund", issue: "#9" }, { action: "land", issue: 9 }]; // prettier-ignore
@@ -100,8 +101,16 @@ test("#265: new, search and land refuse an issue number two open flows share, an
     assert.match(String(r.content[0]?.text), AMBIGUOUS, JSON.stringify(input));
   }
   const keyed = await call({ ...RULE, issue: "x#9" });
-  assert.match(String(keyed.content[0]?.text), /^library refused: issue "x#9" names a repo, and repo-prefixed issues are not on yet\./); // prettier-ignore
+  assert.match(String(keyed.content[0]?.text), /^library refused: issue "x#9" names a repo, and this project is not a multi-repo project\./); // prettier-ignore
   assert.equal(held(), undefined);
+});
+
+test("#265: issueChangeDir gives a repo key to the folder reader as it is (x#12, folder <checkout>-x-12), a bare key as its number", () => {
+  /** @type {(string | number)[]} */ const asked = [];
+  const deps = { readTasks: () => [], repos: () => ["x", "y"], changeDirFor: (/** @type {string | number} */ i) => (asked.push(i), `/w/x-${String(i).replace("#", "-")}`) }; // prettier-ignore
+  assert.deepEqual(issueChangeDir("x#12", deps), { changeDir: "/w/x-x-12" });
+  assert.deepEqual(issueChangeDir("#12", deps), { changeDir: "/w/x-12" });
+  assert.deepEqual(asked, ["x#12", 12]);
 });
 
 test("a client new with no issue, or an issue with no open flow, is refused with what to do", async () => {

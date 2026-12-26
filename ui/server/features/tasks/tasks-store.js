@@ -9,7 +9,7 @@ import { writeAtomic } from "../../../lib/install-config.js";
 import { projectTasksFile } from "../../../lib/project-paths.js";
 import { boardFiles, readProjectBoard, readProjectBoardChecked } from "../../../lib/board-read.js";
 import { PROJECT_DIR } from "../../core/config.js";
-import { DONE, canonicalIssue, fromLegacyTitle, title as flowTitle } from "./flow-machine.js";
+import { DONE, fromLegacyTitle, title as flowTitle } from "./flow-machine.js";
 import {
   OWNERS,
   STATUSES,
@@ -58,8 +58,9 @@ import { proofOnlyRefusal } from "./tasks-store.proof-only.js";
 import { doneExit, doneLine, flowMoveHold, reopenPlacement, withReopenNote } from "./tasks-store.reopen.js"; // prettier-ignore
 import { assertIdentityCurrent } from "../../core/gh-token.js";
 import { isAsyncTodo } from "../../../lib/async-todo.js";
-import { issueLabel, parseIssueRef } from "../../../lib/issue-ref.js";
-import { resolvedFlowOp } from "./tasks-store.issue.js";
+import { issueArg, issueLabel } from "../../../lib/issue-ref.js";
+import { ownListRepoNames } from "../../../lib/github-context.js";
+import { projectIssueCtx, resolvedFlowOp, tagIssue } from "./tasks-store.issue.js";
 
 // A land records what it wrote on the flow through this file's one flow writer (#76).
 useFlowWriter(writeFlowRecord);
@@ -398,7 +399,7 @@ function readRepaired(now) {
  * @param {boolean} [ownerPick] the owner's pick on a card (pickMove): the pause does not refuse it
  * @returns {{ list: Task[], error?: string, info?: string }} */
 function flowOp(list, given, now, publishDeps, ownerPick) {
-  const found = resolvedFlowOp(list, given);
+  const found = resolvedFlowOp(list, given, projectIssueCtx(PROJECT_DIR, publishDeps));
   if ("error" in found) return { list, error: found.error };
   const op = found.op;
   const read = flowRules(list, op, ownerPick);
@@ -487,7 +488,7 @@ function flowMove(list, op, now, rules, publishDeps) {
   const carded = withWaitCard(res.list, op.issue, now, op._by, undefined, rules, op._session);
   // A plain wait with no `why` and no reason of the server's own: refused, nothing kept (#230).
   if (carded.refusal)
-    return { list, error: `op "flow" refused: ${carded.refusal} Send the why with the move: {op:"flow", issue:${op.issue}, to:"waiting-owner", why:"<why the owner is asked now>"}.` }; // prettier-ignore
+    return { list, error: `op "flow" refused: ${carded.refusal} Send the why with the move: {op:"flow", issue:${issueArg(op.issue)}, to:"waiting-owner", why:"<why the owner is asked now>"}.` }; // prettier-ignore
   if (!carded.card) return res;
   const said = `Card ${carded.card} is open for the owner; the issue leaves the wait on the owner's answer there.`;
   return { ...res, list: carded.list, info: res.info ? `${res.info}\n${said}` : said };
@@ -561,7 +562,7 @@ export function writeFlowRecord(issue, fn) {
   const current = open && (open.flow ?? fromLegacyTitle(open.title));
   if (!open || !current)
     return {
-      error: `${issueLabel(issue)} has no open flow task: start the flow of the issue first, with the tasks tool op "flow" ({op:"flow", issue:${key ?? issue}}).`,
+      error: `${issueLabel(issue)} has no open flow task: start the flow of the issue first, with the tasks tool op "flow" ({op:"flow", issue:${issueArg(key ?? issue)}}).`,
     };
   const res = fn(current);
   if (!res.state)
@@ -630,25 +631,13 @@ function writeObjective(list, op, now) {
 /** A whole number above zero. @param {unknown} n @returns {n is number} */
 const positiveInt = (n) => Number.isInteger(n) && /** @type {number} */ (n) > 0;
 
-/** An issue number canonicalIssue reads back as itself (1e21 prints "1e+21": refused).
- * @param {unknown} n @returns {n is number} */
-const issueNumber = (n) =>
-  Number.isSafeInteger(n) && positiveInt(n) && canonicalIssue(n) === String(n);
-
-/** A tag entry as the issue number the tag keeps (#265: given as a number or as its text, `84` or
- * `"#84"`); a repo key (`x#84`) or anything else → undefined (refused).
- * @param {unknown} raw @returns {number | undefined} */
-function tagIssue(raw) {
-  const ref = typeof raw === "number" || typeof raw === "string" ? parseIssueRef(raw) : null;
-  const n = ref && !ref.repo ? Number(ref.number) : NaN;
-  return issueNumber(n) ? n : undefined;
-}
-
-/** The objective tag from op "objective"'s `tag` input, or why it is refused.
+/** The objective tag from op "objective"'s `tag` input, or why it is refused. An entry is read by
+ * tagIssue (#265: a repo key stays text, only where the project takes it).
  * @param {unknown} raw @returns {{ tag?: ObjectiveTag, error?: string }} */
 function objectiveTag(raw) {
   const t = /** @type {{ shape?: unknown, limit?: unknown, issues?: unknown }} */ (raw ?? {});
-  const read = Array.isArray(t.issues) ? t.issues.map(tagIssue) : [];
+  const repos = () => ownListRepoNames(PROJECT_DIR);
+  const read = Array.isArray(t.issues) ? t.issues.map((i) => tagIssue(i, { repos })) : [];
   const bad = !["parallel", "serial"].includes(/** @type {string} */ (t.shape))
     ? 'tag.shape must be "parallel" or "serial"'
     : !positiveInt(t.limit)
@@ -664,7 +653,7 @@ function objectiveTag(raw) {
     const example = '{op:"objective", tag:{shape:"parallel", limit:3, issues:[84, 85, 86]}}';
     return { error: `op "objective" refused: ${bad}. Nothing was written. Example: ${example}` };
   }
-  const issues = /** @type {number[]} */ (read).map((issue) => ({ issue }));
+  const issues = /** @type {(number | string)[]} */ (read).map((issue) => ({ issue }));
   return {
     tag: { shape: /** @type {ObjectiveTag["shape"]} */ (t.shape), limit: Number(t.limit), issues },
   };

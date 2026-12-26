@@ -1,16 +1,8 @@
 // #265 slice 3: the package gate reads a keyed branch (`fix/x-1-…`) as `x#1` with the project's repo
 // names, and a bare branch as before (injected readers, no git).
-import { test, beforeEach, afterEach } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { setBranchKeysForTests } from "./branch-issue.js";
 import { packageDecision, packageGate } from "./package-gate.js";
-
-beforeEach(() => {
-  setBranchKeysForTests(true);
-});
-afterEach(() => {
-  setBranchKeysForTests(undefined);
-});
 
 const EXT = "package: add dev left-pad@1.3.0";
 const ADD = "npm i -D -E left-pad@1.3.0";

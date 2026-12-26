@@ -17,6 +17,8 @@ import { run, verbRepos } from "../../cli/issuekit-lib.js";
 import { READ_TIMEOUT_MS } from "../../cli/ci-run.js";
 import { readHowFar, readableLabels } from "../../cli/how-far.js";
 import { readWaysOfWorking } from "../../../lib/ways-of-working.js";
+import { cardIssue } from "../../../lib/question-preset.js";
+import { issueLabel, parseIssueRef } from "../../../lib/issue-ref.js";
 import { loadWorkspace } from "../../../lib/workspace.js";
 import { STOP_LABELS, stopAllows, stopRoute } from "../../../lib/stop-points.js";
 
@@ -68,7 +70,7 @@ export function adoptCard(key, state) {
   const ask = askOf(state);
   if (!ask) return undefined;
   const step = DISPLAY_NAMES[state.from ?? ""] ?? state.from;
-  const title = `#${key} has open pull requests into ${ask.target} that cite it (from ${step}). Adopt them and go to Publish?`; // prettier-ignore
+  const title = `${issueLabel(key)} has open pull requests into ${ask.target} that cite it (from ${step}). Adopt them and go to Publish?`; // prettier-ignore
   const lines = ask.prs.map((p) => `#${p.number} ${p.title} (${p.headRefName})`);
   return { title, fields: { findings: `Open pull requests into ${ask.target}:\n${lines.join("\n")}` } }; // prettier-ignore
 }
@@ -176,11 +178,11 @@ export function adoptAskOf(list, op, projectDir, deps = {}) {
   const { key, state } = openFlowOf(list, op.issue ?? "");
   const head = `op "flow" refused: \`adopt\``;
   if (op.to !== W || !key || !state || !STEPS.has(state.at))
-    return { error: `${head} goes only with a move from a step before Publish (Screening to Commit) to "${W}" (#${key ?? op.issue} is at ${state?.at ?? "no open flow"}); nothing changed.` }; // prettier-ignore
+    return { error: `${head} goes only with a move from a step before Publish (Screening to Commit) to "${W}" (${issueLabel(key ?? op.issue ?? "")} is at ${state?.at ?? "no open flow"}); nothing changed.` }; // prettier-ignore
   try {
     return readAsk(key, projectDir, readersOf(deps), head);
   } catch (e) {
-    return { error: `${head}: the open pull requests of #${key} cannot be read: ${e instanceof Error ? e.message : String(e)}; nothing changed.` }; // prettier-ignore
+    return { error: `${head}: the open pull requests of ${issueLabel(key)} cannot be read: ${e instanceof Error ? e.message : String(e)}; nothing changed.` }; // prettier-ignore
   }
 }
 
@@ -197,7 +199,7 @@ function readAsk(key, projectDir, io, head) {
   const repos = io.repos(projectDir);
   const prs = citingOpenPrs(io.gh, repos.code, key, target, repos.form);
   if (!prs.length)
-    return { error: `${head} needs an open pull request into ${target} that cites #${key}, and ${repos.code} has none; open one that cites the issue, or move the issue by its steps; nothing changed.` }; // prettier-ignore
+    return { error: `${head} needs an open pull request into ${target} that cites ${issueLabel(key)}, and ${repos.code} has none; open one that cites the issue, or move the issue by its steps; nothing changed.` }; // prettier-ignore
   const stops = stopRoute(ways).filter((s) => stopAllows(s, "merge", ways));
   return { ask: { target, prs, stops } };
 }
@@ -250,13 +252,15 @@ export function adoptWrite(list, issue, now, projectDir, deps = {}) {
   if (!key || !stop) return { list };
   const label = labelOf(stop);
   try {
+    // A repo key (#265) is read and written at its home (issueStateOf's repo), by its number.
     const { repo, body } = issueStateOf(key, projectDir, deps, { body: true });
     const next = verifiedHowFar(body, stop, label);
-    readersOf(deps).gh(["issue", "edit", key, "-R", repo, "--body", next]);
-    const spec = { title: `How far for #${key}?`, owner: "user", status: "done", kind: /** @type {const} */ ("question"), answer: label, note: "Set by the owner's pick on the adopt card." }; // prettier-ignore
-    const answer = { ...makeTask(list, spec, now), preset: /** @type {const} */ ("how-far"), repo, issue: Number(key) }; // prettier-ignore
+    const n = parseIssueRef(key)?.number ?? key;
+    readersOf(deps).gh(["issue", "edit", n, "-R", repo, "--body", next]);
+    const spec = { title: `How far for ${issueLabel(key)}?`, owner: "user", status: "done", kind: /** @type {const} */ ("question"), answer: label, note: "Set by the owner's pick on the adopt card." }; // prettier-ignore
+    const answer = { ...makeTask(list, spec, now), preset: /** @type {const} */ ("how-far"), repo, issue: cardIssue(key) }; // prettier-ignore
     return { list: [...list, answer] };
   } catch (e) {
-    return { error: `How far "${label}" could not be written into issue #${key}: ${e instanceof Error ? e.message : String(e)}` }; // prettier-ignore
+    return { error: `How far "${label}" could not be written into issue ${issueLabel(key)}: ${e instanceof Error ? e.message : String(e)}` }; // prettier-ignore
   }
 }

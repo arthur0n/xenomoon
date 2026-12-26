@@ -9,6 +9,7 @@ import { parseFrontmatter } from "../../../lib/frontmatter.js";
 import { sameRecord } from "./land.compare.js";
 import { keepRecords, keepSpec, landBy } from "../tasks/design-record.keep.js";
 import { findOpenFlow } from "../tasks/flow-task.js";
+import { folderIssue } from "../../../lib/issue-ref.js";
 import {
   PROJECT_LIBRARY_KINDS,
   clientLibraryRoot,
@@ -304,16 +305,17 @@ export function storedRecords(tasks, issue, audience) {
 
 /** `whyNoChangeDir`: when `changeDirFor` gives null, what is missing and what to do (change-folder.js).
  * `repoFolders`: the issue's change folder in each repo (`repoChangeFolders`, #198); without it the
- * one folder of `changeDirFor` is used and a record's `repo` plays no part.
- * @typedef {{ readTasks: () => Task[], changeDirFor: (issue: number) => string | null,
- *   whyNoChangeDir?: (issue: number) => string,
- *   repoFolders?: (issue: number) => import("./change-folder.js").RepoFolder[],
+ * one folder of `changeDirFor` is used and a record's `repo` plays no part. Each takes the issue
+ * as `folderIssue` gives it: a repo key `x#12` as text (#265: its folder is `<checkout>-x-12`).
+ * @typedef {{ readTasks: () => Task[], changeDirFor: (issue: string | number) => string | null,
+ *   whyNoChangeDir?: (issue: string | number) => string,
+ *   repoFolders?: (issue: string | number) => import("./change-folder.js").RepoFolder[],
  *   check?: (root: string) => string[], writeFlow?: FlowWriter }} LandDeps */
 
 /** The issue's change folder per repo: `repoFolders`, else the one of `changeDirFor` (no name).
  * @param {string} issue @param {LandDeps} deps @returns {import("./change-folder.js").RepoFolder[]} */
 const foldersOf = (issue, deps) =>
-  deps.repoFolders?.(Number(issue)) ?? [{ name: null, dir: deps.changeDirFor(Number(issue)), why: "" }]; // prettier-ignore
+  deps.repoFolders?.(folderIssue(issue)) ?? [{ name: null, dir: deps.changeDirFor(folderIssue(issue)), why: "" }]; // prettier-ignore
 
 /** The refusal when issue `issue` has no change folder. @param {string} issue */
 export const noChangeDirText = (issue) =>
@@ -322,7 +324,7 @@ export const noChangeDirText = (issue) =>
 /** The refusal when issue `issue` has no change folder: `whyNoChangeDir`'s reason, else the
  * generic text. @param {string} issue @param {LandDeps} deps */
 function noChangeDirRefusal(issue, deps) {
-  const why = deps.whyNoChangeDir?.(Number(issue));
+  const why = deps.whyNoChangeDir?.(folderIssue(issue));
   return why ? `${why}; nothing written` : noChangeDirText(issue);
 }
 

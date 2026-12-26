@@ -146,3 +146,11 @@ test("no code repo: allowed without any gh call", async () => {
 test("a push-to-main project with an open PR and no table: refused (the publish way exempts nothing)", async () => {
   refused(await gate(fakeRun().run, null, true));
 });
+
+test('#265: the hint quotes a repo key ({issue: "x#165"}); a bare number prints as before', async () => {
+  const r = await commentsGate({ issue: "x#165", projectDir: "/p", run: fakeRun().run, readComments: () => null, locate: locate() }); // prettier-ignore
+  assert.equal(r.ok, false);
+  assert.match(r.ok ? "" : r.message, /of x#165 .*\{issue: "x#165"\} first/);
+  const bare = await commentsGate({ issue: "165", projectDir: "/p", run: fakeRun().run, readComments: () => null, locate: locate() }); // prettier-ignore
+  assert.match(bare.ok ? "" : bare.message, /\{issue: 165\} first/);
+});

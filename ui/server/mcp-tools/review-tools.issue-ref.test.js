@@ -1,5 +1,5 @@
 // #265 slice 1: the design, codex and review tools name an issue through resolveIssue. A bare
-// number that two open flows share, and a repo key (`x#5`) while repo keys are off, are refused
+// number that two open flows share, and a repo key (`x#5`) outside a multi-repo project (keys on since slice 4), are refused
 // by each tool with the resolver's reason, before anything runs.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -34,9 +34,9 @@ beforeEach(() => {
 /** A dependency the refusal returns before using. @type {unknown} */
 const unused = {};
 const TWO = /issue #5 names 2 open flows \(x#5, y#5\)/;
-const OFF = /repo-prefixed issues are not on yet/;
+const OFF = /names a repo, and this project is not a multi-repo project/;
 
-test("design tool: two open flows with the number, or a repo key while off, are refused", async () => {
+test("design tool: two open flows with the number, or a repo key outside a multi-repo project, are refused", async () => {
   const never = /** @type {import("../../lib/types.js").WaitFor} */ (unused);
   const t = makeDesignTool(never, () => undefined, makeCallerQueue());
   for (const [issue, why] of /** @type {const} */ ([

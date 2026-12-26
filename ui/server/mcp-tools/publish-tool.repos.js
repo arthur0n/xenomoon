@@ -105,9 +105,10 @@ function planBare(r, o, d, kit) {
 
 /** Every run of the call: the trees' chains, then each repo that takes part with no tree; or the
  * refusal that stops the call. A failed read of any repo (each line names its repo) refuses before
- * anything runs, trees or not (`lost`: the locator's reason when no tree was found).
+ * anything runs, trees or not (`lost`: the locator's reason when no tree was found). `skipped`
+ * (#265): the repos with no work for the issue and no tree, which nothing runs in.
  * @param {RepoTree[]} trees @param {RunOpts} o @param {Deps} d @param {Kit} kit
- * @param {string} lost @returns {string | Item[]} */
+ * @param {string} lost @returns {string | { items: Item[], skipped: string[] }} */
 function plan(trees, o, d, kit, lost) {
   const items = planTrees(trees, o, d, kit);
   if (typeof items === "string") return items;
@@ -121,7 +122,8 @@ function plan(trees, o, d, kit, lost) {
     if (typeof bare === "string") return bare;
     items.push(bare);
   }
-  return items.length ? items : refuse("");
+  const skipped = list.filter((r) => !r.takesPart && !have.has(r.child)).map((r) => r.child);
+  return items.length ? { items, skipped } : refuse("");
 }
 
 /** The result with each step named for `repo`. @param {ChainResult} res @param {string | undefined} repo
@@ -133,8 +135,9 @@ const namedSteps = (res, repo) => ({ ...res, steps: res.steps.map((s) => ({ ...s
  * @param {RepoTree[]} trees the located trees (none: every tree is gone) @param {RunOpts} o
  * @param {Deps} d @param {Kit} kit @param {string} [lost] why no tree was found @returns {Promise<string>} */
 export async function publishRepos(trees, o, d, kit, lost = "") {
-  const items = plan(trees, o, d, kit, lost);
-  if (typeof items === "string") return items;
+  const planned = plan(trees, o, d, kit, lost);
+  if (typeof planned === "string") return planned;
+  const { items, skipped } = planned;
   kit.retry();
   let prior = o.again ? undefined : o.state.blocked;
   /** @type {ChainResult["steps"]} */ const steps = [];
@@ -159,7 +162,8 @@ export async function publishRepos(trees, o, d, kit, lost = "") {
   const exit = exits.every((e) => e === "waiting-proof") ? "waiting-proof" : "ready-not-published";
   const lastItem = /** @type {Item} */ (items.at(-1));
   const res = { .../** @type {ChainResult} */ (last), steps };
-  const said = ` Repos: ${items.map((t) => t.repo).join(", ")}.${notes.join("")}`;
+  const skip = skipped.length ? ` Skipped (no work of ${issueLabel(o.issue)}): ${skipped.join(", ")}.` : ""; // prettier-ignore
+  const said = ` Repos: ${items.map((t) => t.repo).join(", ")}.${skip}${notes.join("")}`;
   const out = kit.settle(d, o.issue, lastItem.head, res, exit, prior, said, lastItem.repo);
   return [out, ...rejected].join("\n");
 }

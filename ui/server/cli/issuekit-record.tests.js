@@ -10,7 +10,7 @@ import { parseDesignTests, testLineOf } from "../../lib/design-tests.js";
 import { UNIT_TEST_WORDS } from "../../lib/issue-kinds.gate.js";
 import { clean } from "../../lib/issue-texts.js";
 import { findOpenFlow } from "../../lib/flow-key.js";
-import { resolveRepo, str } from "./issuekit-lib.js";
+import { issueKeyOf, resolveRepo, str } from "./issuekit-lib.js";
 
 /** @typedef {import("../../lib/types.js").Task} Task */
 /** Where the named tests are looked for: the git root of the folder the record judged; in a
@@ -37,7 +37,7 @@ function entryOf(e) {
  * Design comment on the issue. `null` when the issue has no Design; `{ error }` when GitHub cannot
  * be read. @param {UnitTestInput} a @returns {string | null | { error: string }} */
 function designLine(a) {
-  const local = findOpenFlow(a.board(), a.issue)?.flow?.design?.lines?.test;
+  const local = findOpenFlow(a.board(), issueKeyOf(a.issue))?.flow?.design?.lines?.test; // the board key (#265)
   if (typeof local === "string") return local;
   const r = a.readDesign();
   if ("error" in r) return { error: r.error };

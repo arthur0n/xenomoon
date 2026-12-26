@@ -13,6 +13,7 @@ import { findWorkspace, repoFor, githubSlug, onlyChild, childFolderProblem, work
 import { worktreeChild } from "../../lib/linked-worktrees.js";
 import { resolveGithubContext, issueRefForm, issuesRepoDiffers } from "../../lib/github-context.js"; // prettier-ignore
 import { applyProjectGithubIdentity, assertIdentityCurrent, installedUser } from "../core/gh-token.js"; // prettier-ignore
+import { assertNoRealGhWriteInTest } from "./gh-test-guard.js";
 
 /**
  * Flags parsed off argv. A flag is a string when it took a value and `true` when it is one of
@@ -76,6 +77,7 @@ export const parseObject = (raw) => {
  * reports "<cmd> timed out after <n> ms and was stopped".
  * @param {string} cmd @param {string[]} args @param {RunOpts} [opts] @returns {RunResult} */
 export function run(cmd, args, { input, allowFail, cwd, timeout, env } = {}) {
+  assertNoRealGhWriteInTest(cmd, args, env); // a test never writes to the real GitHub
   const r = spawnSync(cmd, args, {
     encoding: "utf8",
     input,

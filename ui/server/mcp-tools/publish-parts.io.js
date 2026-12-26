@@ -7,6 +7,7 @@ import { conflictBlockerPr } from "../cli/issuekit-plumb.js";
 import { resolveCommand } from "../cli/issuekit-plumb.resolve.js";
 import { holderText, withTurn } from "../cli/repo-turn.js";
 import { progressOf } from "./publish-progress.js";
+import { ghTestRefusal } from "../cli/gh-test-guard.js";
 
 /** @typedef {import("../features/tasks/publish-chain.js").ChainPart} ChainPart */
 /** @typedef {import("../features/tasks/publish-chain.js").ChainCtx} ChainCtx */
@@ -50,6 +51,8 @@ export const TEXT_CAP = 1200;
 export function defaultRun(cmd, args, { cwd, timeoutMs = RUN_TIMEOUT_MS }) {
   return new Promise((resolve) => {
     const env = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
+    const refused = ghTestRefusal(cmd, args, env); // a test never writes to the real GitHub
+    if (refused) throw new Error(refused);
     const child = spawn(cmd, args, { cwd, env, timeout: timeoutMs, stdio: ["ignore", "pipe", "pipe"] }); // prettier-ignore
     let stdout = "";
     let stderr = "";

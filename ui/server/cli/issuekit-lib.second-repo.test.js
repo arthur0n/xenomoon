@@ -30,7 +30,7 @@ const WT = path.join(ROOT, "alpha-site-7");
 const remote = (/** @type {string} */ n) => `git@github.com:acme-co/${n}.git`;
 const repos = [
   { name: "alpha-app", path: "alpha-app", remote: remote("alpha-app") },
-  { name: "alpha-site", path: "alpha-site", remote: remote("alpha-site") },
+  { name: "alpha-site", path: "alpha-site", remote: "" }, // no list remote: its own config (#279)
 ];
 const github = { user: "acme-bot", commitEmail: "dev@example.invalid", issuesRepo: "acme-co/alpha-app" }; // prettier-ignore
 mkdirSync(path.join(ROOT, ".xenomoon"));
@@ -47,7 +47,7 @@ const ID = ["-c", "user.name=D", "-c", "user.email=d@example.invalid"];
 git(["init", "-q", APP]);
 git(["-C", APP, ...ID, "commit", "-q", "--allow-empty", "-m", "base"]);
 git(["init", "-q", SITE]);
-// alpha-site's own config names a repo the manifest remote does not, so "its own wins" shows.
+// alpha-site's own config names its repo; the list gives it none, so the own file is what is read.
 writeFileSync(path.join(SITE, ".issuekit.json"), JSON.stringify({ repo: "acme-co/alpha-site-own" })); // prettier-ignore
 git(["-C", SITE, "add", ".issuekit.json"]);
 git(["-C", SITE, ...ID, "commit", "-q", "-m", "base"]);

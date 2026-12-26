@@ -3,7 +3,7 @@
 // starts a flow and skips a task that went away, was replaced or moved on since it was read.
 import { PROJECT_DIR } from "../../core/config.js";
 import { readBuildOutside } from "../../../lib/project-settings.js";
-import { readSyncHold } from "../../../lib/repo-sync.js";
+import { recheckSyncHold } from "../../../lib/repo-sync.js";
 import { move, title as flowTitle } from "./flow-machine.js";
 import { issueLabel } from "../../../lib/issue-ref.js";
 import { findOpenFlow, issueKeyOf, releaseWaiting } from "./flow-task.js";
@@ -46,7 +46,7 @@ function skipOf(list, land) {
   if (!OUTSIDE_SOURCES.includes(at)) return `${issueLabel(key)} is at ${at}, which an outside landing does not leave`; // prettier-ignore
   if (needsBuildOutside(at) && !readBuildOutside(PROJECT_DIR))
     return `${issueLabel(key)} is at ${at === "plan" ? "Plan" : "Build"} and the project is not built outside the hub`; // prettier-ignore
-  if (readSyncHold(PROJECT_DIR)) return "the install's sync hold is on";
+  if (recheckSyncHold(PROJECT_DIR)) return "the install's sync hold is on";
   if (readPause(PROJECT_DIR)) return "the owner's pause is on";
   return undefined;
 }

@@ -109,6 +109,13 @@ test("refusals stop everything before any clone", () => {
   );
 });
 
+test("#279: a list entry with an empty remote is refused, there is nothing to clone", () => {
+  const target = path.join(mkdtempSync(path.join(tmpdir(), "wsp-")), "client");
+  /** @type {import("../../lib/workspace.js").WorkspaceManifest} */
+  const m = { version: 1, repos: [{ name: "alpha-app", path: "alpha-app", remote: "" }] };
+  assert.match(plan(m, target, "/base").refusals.join("|"), /repo alpha-app has no "remote"/);
+});
+
 test("a git failure mid-way is loud and names what already landed", () => {
   const s = stack();
   const m = readManifest(s.manifest);

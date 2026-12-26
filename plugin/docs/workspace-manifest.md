@@ -32,14 +32,14 @@ framework repo.
 }
 ```
 
-| Field      | Required | Meaning                                                                   |
-| ---------- | -------- | ------------------------------------------------------------------------- |
-| `version`  | yes      | Always `1`.                                                               |
-| `name`     | yes      | Short id, unique. Letters, digits, `.`, `_`, `-`.                         |
-| `path`     | yes      | Folder of the repo, relative to the parent. No `..`, no nesting of repos. |
-| `remote`   | yes      | The repo's `origin` URL. For GitHub, issues and PRs target this repo.     |
-| `upstream` | no       | The repo it was derived from. See below.                                  |
-| `mirror`   | no       | A second push target, if the repo is mirrored elsewhere.                  |
+| Field      | Required | Meaning                                                                                                                                                                       |
+| ---------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`  | yes      | Always `1`.                                                                                                                                                                   |
+| `name`     | yes      | Short id, unique. Letters, digits, `.`, `_`, `-`.                                                                                                                             |
+| `path`     | yes      | Folder of the repo, relative to the parent. No `..`, no nesting of repos.                                                                                                     |
+| `remote`   | no       | The repo's `origin` URL. For GitHub, issues and PRs target this repo. It may be empty or missing: the repo is then found as below. `workspace-prepare` refuses such an entry. |
+| `upstream` | no       | The repo it was derived from. See below.                                                                                                                                      |
+| `mirror`   | no       | A second push target, if the repo is mirrored elsewhere.                                                                                                                      |
 
 `upstream` is written only by `workspace-prepare` (a new workspace), which keeps the source as the `upstream` git remote. The install adds or renames no remote. The base-repo card offers `upstream` as a suggestion, when it is an https or ssh address (`ui/server/cli/base-repo.js`).
 
@@ -51,8 +51,11 @@ parent) is an error, not "no workspace": every reader stops and names the proble
 - `ui/lib/workspace.js` — `loadWorkspace(root)` and `findWorkspace(start)` (walks up to the nearest
   parent holding the file).
 - `repoFor(ws, path)` (same file) — which child repo a path belongs to; `null` for the parent.
-- issuekit picks the child repo's GitHub repo from `remote` when run inside a child, instead of a
-  `.issuekit.json` sitting at the parent; at the parent itself of a workspace with two or more children it stops and asks for a child or
+- issuekit picks the child repo's GitHub repo in one order, when run inside a child: the repo list's
+  `remote` (when it is a GitHub URL), then the child's own `.issuekit.json` `repo`, then the child's
+  git remote `origin`. A `.issuekit.json` sitting at the parent is not used. An entry with an empty
+  `remote` goes to the next source. The same order holds for an issue key (`ui/lib/workspace.js`:
+  `repoInOrder`). At the parent itself of a workspace with two or more children it stops and asks for a child or
   `--repo`. With exactly one child, a verb run from the parent acts in that child (`onlyChild` in `ui/lib/workspace.js`). A child without its own `waysOfWorking` block in `.xenomoon/settings.json` reads the parent's (`plugin/docs/process/ways-of-working.md`).
 - The installer (`new`) reads default branches and deploy workflows from the children, and prints
   every guess. Pulse marks its sweep degraded (children's PRs/issues are not swept yet); the epic
@@ -65,7 +68,7 @@ A new parent gets a `CLAUDE.md` of fixed framework lines and one line per repo, 
 
 ## Syncing the repos at install
 
-For each child repo the install fetches, then fast-forwards the checked-out branch, `main` and `develop` when they are only behind. Anything else is listed in `.xenomoon/sync-hold.json` (`ui/lib/repo-sync.js:1-27`).
+For each child repo the install fetches, then fast-forwards the checked-out branch, `main` and `develop` when they are only behind. Anything else is listed in `.xenomoon/sync-hold.json` (`ui/lib/repo-sync.js:1-27`). A stop whose cause is gone clears by itself at the next read of the file. A failed git read or a stop file that cannot be read keeps the stop (`recheckSyncHold`).
 
 ## Preparing a new workspace
 

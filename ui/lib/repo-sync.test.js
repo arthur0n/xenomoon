@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { installSync, syncRepos, SYNC_HOLD_FILE } from "./repo-sync.js";
+import { installSync, recheckSyncHold, syncRepos, SYNC_HOLD_FILE } from "./repo-sync.js";
 
 const ENV = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
 const CFG = [
@@ -245,5 +245,137 @@ test("installSync: writes sync-hold.json with the entries, removes a stale one w
     g(local, "push", "-q", "origin", "main");
     assert.deepEqual(installSync(local), []);
     assert.equal(existsSync(file), false);
+  });
+});
+
+// ── recheckSyncHold (#279): a stop clears only when a read-only check proves its cause gone ──
+
+/** Write the stop file of `dir` with `entries` (raw text when a string). @param {string} dir
+ * @param {unknown[] | string} entries @returns {string} the file */
+function holdIn(dir, entries) {
+  const file = path.join(dir, SYNC_HOLD_FILE);
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, typeof entries === "string" ? entries : JSON.stringify({ version: 1, entries })); // prettier-ignore
+  return file;
+}
+/** @param {string} repo @param {string} branch @param {string} state */
+const stop = (repo, branch, state) => ({ repo, branch, state, detail: "" });
+/** The kept stops as `repo:branch:state`. @param {string} dir */
+const kept = (dir) =>
+  (recheckSyncHold(dir)?.entries ?? []).map((e) => `${e.repo}:${e.branch}:${e.state}`);
+
+test("recheck: an ahead stop clears once the branch is pushed, the file goes, no branch moves", () => {
+  inTemp((root) => {
+    const { local } = repoPair(root, "alpha-app");
+    commit(local, "local main");
+    const file = holdIn(local, [stop("alpha-app", "main", "ahead")]);
+    assert.deepEqual(kept(local), ["alpha-app:main:ahead"], "1 ahead: the cause is still there");
+    g(local, "push", "-q", "origin", "main");
+    const tips = ["main", "develop", "other"].map((b) => sha(local, b));
+    assert.equal(recheckSyncHold(local), null);
+    assert.equal(existsSync(file), false);
+    assert.deepEqual(["main", "develop", "other"].map((b) => sha(local, b)), tips); // prettier-ignore
+  });
+});
+
+test("recheck: unsaved changes keep a dirty stop; once saved and pushed it clears", () => {
+  inTemp((root) => {
+    const { local } = repoPair(root, "alpha-app");
+    writeFileSync(path.join(local, "wip.txt"), "x");
+    holdIn(local, [stop("alpha-app", "main", "dirty")]);
+    assert.deepEqual(kept(local), ["alpha-app:main:dirty"]);
+    g(local, "add", "wip.txt");
+    commit(local, "wip");
+    assert.deepEqual(kept(local), ["alpha-app:main:dirty"], "clean, but 1 ahead");
+    g(local, "push", "-q", "origin", "main");
+    assert.equal(recheckSyncHold(local), null);
+  });
+});
+
+test("recheck: a failed fast-forward stays while behind and the branch is not moved; level clears it", () => {
+  inTemp((root) => {
+    const { local, advance } = repoPair(root, "alpha-app");
+    advance("develop");
+    g(local, "fetch", "-q", "origin");
+    const develop = sha(local, "develop");
+    holdIn(local, [stop("alpha-app", "develop", "ff-failed")]);
+    assert.deepEqual(kept(local), ["alpha-app:develop:ff-failed"]);
+    assert.equal(sha(local, "develop"), develop, "the re-check never moves a branch");
+    g(local, "branch", "-q", "-f", "develop", "origin/develop");
+    assert.equal(recheckSyncHold(local), null);
+  });
+});
+
+test("recheck: detached, no upstream and failed fetch each clear when their own check passes", () => {
+  inTemp((root) => {
+    const { local, remote } = repoPair(root, "alpha-app");
+    g(local, "checkout", "-q", "--detach");
+    g(local, "branch", "-q", "feat/x");
+    const gone = path.join(root, "gone.git");
+    g(local, "remote", "set-url", "origin", gone);
+    holdIn(local, [
+      stop("alpha-app", "HEAD", "detached"),
+      stop("alpha-app", "feat/x", "no-upstream"),
+      stop("alpha-app", "", "fetch-failed"),
+    ]);
+    assert.deepEqual(kept(local).length, 3);
+    g(local, "checkout", "-q", "main");
+    g(local, "branch", "-q", "-D", "feat/x");
+    assert.deepEqual(kept(local), ["alpha-app::fetch-failed"]);
+    g(local, "remote", "set-url", "origin", remote);
+    assert.equal(recheckSyncHold(local), null);
+  });
+});
+
+test("recheck: a failed-fetch stop clears when the remote answers, and no branch moves even with a refspec into a local branch", () => {
+  inTemp((root) => {
+    const { local, advance } = repoPair(root, "alpha-app");
+    g(local, "config", "--add", "remote.origin.fetch", "+refs/heads/main:refs/heads/other");
+    advance("main");
+    const other = sha(local, "other");
+    holdIn(local, [stop("alpha-app", "", "fetch-failed")]);
+    assert.equal(recheckSyncHold(local), null);
+    assert.equal(sha(local, "other"), other, "the re-check wrote no ref");
+  });
+});
+
+test("recheck: an untracked file keeps a dirty stop even when the repo hides untracked files", () => {
+  inTemp((root) => {
+    const { local } = repoPair(root, "alpha-app");
+    g(local, "config", "status.showUntrackedFiles", "no");
+    writeFileSync(path.join(local, "wip.txt"), "x");
+    holdIn(local, [stop("alpha-app", "main", "dirty")]);
+    assert.deepEqual(kept(local), ["alpha-app:main:dirty"]);
+  });
+});
+
+test("recheck: a broken stop file and a failed git read keep every stop, file untouched", () => {
+  inTemp((root) => {
+    const { local } = repoPair(root, "alpha-app");
+    const file = holdIn(local, "{not json");
+    assert.deepEqual(recheckSyncHold(local), { file, entries: [] });
+    assert.equal(readFileSync(file, "utf8"), "{not json");
+    holdIn(local, [stop("alpha-app", "main", "ahead")]);
+    const before = readFileSync(file, "utf8");
+    /** @type {import("./git-identity.facts.js").GitRun} */
+    const failing = () => ({ status: null, stdout: "", stderr: "timed out" });
+    assert.equal(recheckSyncHold(local, { run: failing })?.entries.length, 1);
+    assert.equal(readFileSync(file, "utf8"), before);
+  });
+});
+
+test("recheck in a workspace: a stop of a repo that left the list clears; a lost folder clears once it is a repo again", () => {
+  inTemp((root) => {
+    const a = repoPair(root, "alpha-app");
+    mkdirSync(path.join(root, ".xenomoon"));
+    const repos = [{ name: "alpha-app", path: "alpha-app", remote: "" }];
+    writeFileSync(path.join(root, ".xenomoon", "workspace.json"), JSON.stringify({ version: 1, repos })); // prettier-ignore
+    const moved = path.join(root, "moved");
+    cpSync(a.local, moved, { recursive: true });
+    rmSync(a.local, { recursive: true, force: true });
+    holdIn(root, [stop("alpha-app", "", "not-a-repo"), stop("alpha-site", "main", "ahead")]);
+    assert.deepEqual(kept(root), ["alpha-app::not-a-repo"], "alpha-site is in no list any more");
+    cpSync(moved, a.local, { recursive: true });
+    assert.equal(recheckSyncHold(root), null);
   });
 });

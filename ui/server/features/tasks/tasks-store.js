@@ -53,7 +53,7 @@ import { acceptRefusal } from "./tasks-store.wait.accept.js";
 import { cardAsks } from "./tasks-store.asks.js";
 import { readBuildOutside, readGithubSettings } from "../../../lib/project-settings.js";
 import { currentOutsideCheck, heldMissingAtRef } from "./tasks-store.outside.js";
-import { readSyncHold } from "../../../lib/repo-sync.js";
+import { recheckSyncHold } from "../../../lib/repo-sync.js";
 import { readPause } from "./pause.js";
 import { closedEarly, earlyClose } from "./tasks-store.early.js";
 import { proofOnlyRefusal } from "./tasks-store.proof-only.js";
@@ -436,7 +436,7 @@ function flowOp(list, given, now, publishDeps, ownerPick) {
 function flowRules(list, op, ownerPick) {
   const read = issueRules(list, op.issue, op.op);
   if ("error" in read) return read;
-  const syncHold = readSyncHold(PROJECT_DIR)?.file ?? null;
+  const syncHold = recheckSyncHold(PROJECT_DIR)?.file ?? null;
   const paused = ownerPick ? null : (readPause(PROJECT_DIR)?.since ?? null);
   return { rules: { ...read.rules, syncHold, paused } };
 }

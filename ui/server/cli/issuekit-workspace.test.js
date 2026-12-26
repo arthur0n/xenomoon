@@ -3,6 +3,7 @@
 // Temp dirs only; every case resolves without gh (GitHub remotes name the repo).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -41,13 +42,26 @@ test("a parent .issuekit.json no longer pins every child: each child resolves to
   );
 });
 
-test("a child's OWN .issuekit.json still wins over the manifest", () => {
+test("#279: the repo list beats a child's old own .issuekit.json; an empty list remote takes the own file, then the git remote", () => {
   const root = workspace();
   writeFileSync(
     path.join(root, "acme-web", ".issuekit.json"),
     JSON.stringify({ repo: "acme-co/web-fork" }),
   );
-  assert.equal(resolveRepo({}, path.join(root, "acme-web", "src")), "acme-co/web-fork");
+  assert.equal(resolveRepo({}, path.join(root, "acme-web", "src")), "acme-co/acme-web");
+  const repos = [
+    { name: "alpha-app", path: "alpha-app", remote: "" },
+    { name: "alpha-site", path: "alpha-site", remote: "" },
+  ];
+  writeFileSync(path.join(root, ".xenomoon", "workspace.json"), JSON.stringify({ version: 1, repos })); // prettier-ignore
+  const app = path.join(root, "alpha-app");
+  mkdirSync(app);
+  writeFileSync(path.join(app, ".issuekit.json"), JSON.stringify({ repo: "acme/alpha-own" }));
+  assert.equal(resolveRepo({}, app), "acme/alpha-own");
+  const site = path.join(root, "alpha-site");
+  execFileSync("git", ["init", "-q", site]);
+  execFileSync("git", ["-C", site, "remote", "add", "origin", "https://github.com/acme/alpha-site.git"]); // prettier-ignore
+  assert.equal(resolveRepo({}, site), "acme/alpha-site");
 });
 
 test("at the workspace parent with a pinned config: LOUD, never the pinned repo", () => {

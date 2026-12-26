@@ -7,6 +7,7 @@ import { parseIssueRef, resolveIssue } from "../../lib/issue-ref.js";
 import { homeOfKey, ownListRepos } from "../../lib/github-context.js";
 import { readProjectBoard } from "../../lib/board-read.js";
 import { resolveProjectDir } from "../../lib/project-settings.js";
+import { noRepoFound } from "../../lib/workspace.js";
 import { str, setIssueHome } from "./issuekit-lib.js";
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
@@ -53,8 +54,7 @@ export function verbIssue(raw, flags, { cwd = process.cwd() } = {}) {
  * @param {Flags} flags @returns {string} */
 function keyedHome(got, repos, flags) {
   const home = repos.find((x) => x.name === got.repo)?.slug;
-  if (!home)
-    throw new Error(`issue "${got.key}": repo "${got.repo}" has no GitHub remote in the workspace manifest, so its issue list cannot be read.`); // prettier-ignore
+  if (!home) throw new Error(`issue "${got.key}": ${noRepoFound(String(got.repo))}`);
   const flagRepo = str(flags.repo);
   if (flagRepo && flagRepo.toLowerCase() !== home.toLowerCase())
     throw new Error(`issue "${got.key}" lives in ${home}; --repo ${flagRepo} names another repo; drop the flag.`); // prettier-ignore

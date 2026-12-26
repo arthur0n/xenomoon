@@ -16,6 +16,7 @@ import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { realPathOr } from "./project-paths.js";
 import { worktreeChild } from "./linked-worktrees.js";
+import { runGit } from "./git-identity.facts.js";
 
 export const WORKSPACE_FILE = path.join(".xenomoon", "workspace.json");
 
@@ -34,9 +35,13 @@ function fieldErrors(repo, at) {
   /** @type {string[]} */
   const errors = [];
   for (const k of Object.keys(repo)) if (!KEYS.has(k)) errors.push(`${at}: unknown key "${k}"`);
-  for (const k of ["name", "path", "remote"])
+  for (const k of ["name", "path"])
     if (typeof repo[k] !== "string" || !String(repo[k]).trim())
       errors.push(`${at}.${k} must be a non-empty string`);
+  // An empty or absent remote is allowed (#279): the repo is then found from its own
+  // .issuekit.json or its git remote (repoInOrder).
+  if (repo.remote !== undefined && typeof repo.remote !== "string")
+    errors.push(`${at}.remote, when set, must be a string`);
   for (const k of ["upstream", "mirror"])
     if (repo[k] !== undefined && (typeof repo[k] !== "string" || !String(repo[k]).trim()))
       errors.push(`${at}.${k}, when set, must be a non-empty string`);
@@ -106,7 +111,8 @@ export function readManifest(file) {
   const errors = validateManifest(parsed);
   if (errors.length)
     throw new Error(`workspace manifest ${file} is invalid:\n  - ${errors.join("\n  - ")}`);
-  return /** @type {WorkspaceManifest} */ (parsed);
+  const m = /** @type {WorkspaceManifest} */ (parsed);
+  return { ...m, repos: m.repos.map((r) => ({ ...r, remote: r.remote ?? "" })) }; // absent = ""
 }
 
 /** Load and validate `<root>/.xenomoon/workspace.json`. Returns null when the file is absent;
@@ -208,13 +214,90 @@ export function codeChild(ws, p) {
 
 /** The repos an issue key (`x#12`, ui/lib/issue-ref.js) can name (#265): each child of the
  * workspace manifest at or above `start`, by its name lower-cased (as `parseIssueRef` reads a key's
- * prefix), with its GitHub `owner/name` (null on another host); [] outside a workspace. THROWS on a
- * broken manifest (`findWorkspace`). @param {string} [start]
+ * prefix), with its GitHub `owner/name` in the one order (`listRepoSlug`; null when no source names
+ * one); [] outside a workspace. THROWS on a broken manifest (`findWorkspace`). @param {string} [start]
  * @returns {{ name: string, slug: string | null }[]} */
 export function projectRepos(start = process.cwd()) {
   const ws = findWorkspace(start);
-  return (ws?.repos ?? []).map((r) => ({ name: r.name.toLowerCase(), slug: githubSlug(r.remote) }));
+  return (ws?.repos ?? []).map((r) => ({ name: r.name.toLowerCase(), slug: listRepoSlug(r) }));
 }
+
+/** THE order in which a repo of the project is found (#279), used by every resolver
+ * (`projectRepos`, github-context `childRepo`, issuekit `workspaceRepo`): the project's repo list
+ * (the manifest `remote`, when it is a GitHub URL), else the repo's own `.issuekit.json` `repo`,
+ * else its git remote. A later source is read only when the earlier ones named none.
+ * @param {string} listRemote the manifest `remote` ("" = none)
+ * @param {() => string | null | undefined} own @param {() => string | null | undefined} gitRemote
+ * @returns {string | null} */
+export function repoInOrder(listRemote, own, gitRemote) {
+  const named = githubSlug(listRemote) ?? own(); // an empty `repo` names nothing
+  if (named) return named;
+  return gitRemote() ?? null;
+}
+
+/** The GitHub repo of child `r` in the one order (`repoInOrder`), reading its own `.issuekit.json`
+ * (`ownIssuekitConfig`) and its `origin` (`gitRemoteSlug`). An own file that cannot be read names
+ * nothing: the order goes on to the git remote, and the other repos are not stopped.
+ * @param {WorkspaceRepo & { dir: string }} r @returns {string | null} */
+export function listRepoSlug(r) {
+  const own = () => {
+    try {
+      return ownIssuekitConfig(r.dir)?.cfg?.repo;
+    } catch {
+      return null;
+    }
+  };
+  return repoInOrder(r.remote, own, () => gitRemoteSlug(r.dir));
+}
+
+/** What is said when no source of the one order names a GitHub repo for repo `name` (#279).
+ * @param {string} name @returns {string} */
+export const noRepoFound = (name) =>
+  `no GitHub repo was found for repo ${name}: its entry in the repo list (.xenomoon/workspace.json) has no GitHub "remote", its folder has no .issuekit.json "repo", and its git remote "origin" is not a GitHub URL. Set one of them.`; // prettier-ignore
+
+/** The `.issuekit.json` of the folder `dir` itself (a workspace child's own file), or null. THROWS,
+ * naming the file, when it is not a JSON object.
+ * @param {string} dir @returns {{ dir: string, cfg: { repo?: string } } | null} */
+export function ownIssuekitConfig(dir) {
+  const file = path.join(dir, ".issuekit.json");
+  if (!existsSync(file)) return null;
+  /** @type {unknown} */
+  let cfg;
+  try {
+    cfg = JSON.parse(readFileSync(file, "utf8"));
+  } catch (e) {
+    throw new Error(`${file} is not valid JSON`, { cause: e });
+  }
+  if (!cfg || typeof cfg !== "object" || Array.isArray(cfg))
+    throw new Error(`${file} must contain a JSON object`);
+  return { dir, cfg: /** @type {{ repo?: string }} */ (cfg) };
+}
+
+/** `owner/name` of the GitHub `origin` of the repo whose top is `dir`, or null (no `.git` of its
+ * own, so git never climbs to a repo above it; no origin; another host; a failed read).
+ * @param {string} dir @returns {string | null} */
+export function gitRemoteSlug(dir) {
+  if (!existsSync(path.join(dir, ".git"))) return null;
+  const r = runGit("git", ["remote", "get-url", "origin"], { cwd: dir, env: cwdGitEnv() });
+  return r.status === 0 ? githubSlug(r.stdout) : null;
+}
+
+/** The variables that point git at a repo other than its `cwd`'s (git(1), ENVIRONMENT VARIABLES). */
+const REPO_VARS = new Set([
+  "GIT_DIR",
+  "GIT_WORK_TREE",
+  "GIT_INDEX_FILE",
+  "GIT_COMMON_DIR",
+  "GIT_OBJECT_DIRECTORY",
+  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  "GIT_PREFIX",
+]);
+
+/** The process env without the variables that point git at a repo (`REPO_VARS`), so a GIT_DIR or
+ * GIT_INDEX_FILE set by a calling git hook cannot make git read another repo than its `cwd`'s; the
+ * others (GIT_SSH_COMMAND, say) are kept. @returns {NodeJS.ProcessEnv} */
+export const cwdGitEnv = () =>
+  Object.fromEntries(Object.entries(process.env).filter(([k]) => !REPO_VARS.has(k)));
 
 /** `owner/name` from a GitHub remote URL (ssh or https), or null for any other host.
  * @param {string} remote @returns {string | null} */

@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync, existsSync, realpathSync } from "node:fs";
 import { join, dirname, sep } from "node:path";
 import { tmpdir } from "node:os";
-import { findWorkspace, repoFor, githubSlug, onlyChild, childFolderProblem, workspaceChild } from "../../lib/workspace.js"; // prettier-ignore
+import { findWorkspace, repoFor, onlyChild, childFolderProblem, workspaceChild, repoInOrder, gitRemoteSlug } from "../../lib/workspace.js"; // prettier-ignore
 import { worktreeChild } from "../../lib/linked-worktrees.js";
 import { resolveGithubContext, issueRefForm, issuesRepoDiffers } from "../../lib/github-context.js"; // prettier-ignore
 import { applyProjectGithubIdentity, assertIdentityCurrent, installedUser } from "../core/gh-token.js"; // prettier-ignore
@@ -184,12 +184,13 @@ export function findConfig(start = process.cwd()) {
 
 /** Inside a multi-repo workspace (ui/lib/workspace.js), a `.issuekit.json` at or above the
  * workspace PARENT must not pin every child to one repo (probe #35 item 7).
- *   - cwd in a child whose OWN config was found → workspace does not apply (`config` is right);
- *   - cwd in a child, config at the parent / none → the child's repo from the manifest `remote`
- *     (GitHub), else `ignoreConfig` so gh resolves from the child's own origin;
+ *   - cwd in a child → the child's repo in the one order (`repoInOrder`, #279): the manifest
+ *     `remote` (GitHub), else the child's OWN config's `repo` (`c` found in the child; a parent's
+ *     config is never taken), else the child's git origin; none → null, with `ignoreConfig` so gh
+ *     resolves from the child's own origin;
  *   - cwd at the parent with a config there → THROW: nothing names a child, and guessing is the bug.
  * "In a child" (cwd or the config's folder) includes a linked worktree of it (`workspaceChild`).
- * @param {string} cwd @param {{ dir: string } | null} c
+ * @param {string} cwd @param {{ dir: string, cfg?: IssuekitConfig } | null} c
  * @returns {{ repo: string | null, ignoreConfig: boolean }} */
 export function workspaceRepo(cwd, c) {
   const none = { repo: null, ignoreConfig: false };
@@ -203,8 +204,8 @@ export function workspaceRepo(cwd, c) {
         `cd into one of [${ws.repos.map((r) => r.name).join(", ")}] or pass --repo owner/name.`,
     );
   }
-  if (c && workspaceChild(ws, c.dir) === child) return none;
-  return { repo: githubSlug(child.remote), ignoreConfig: true };
+  const own = () => (c && workspaceChild(ws, c.dir) === child ? c.cfg?.repo : null);
+  return { repo: repoInOrder(child.remote, own, () => gitRemoteSlug(child.dir)), ignoreConfig: true }; // prettier-ignore
 }
 
 /** A path with symlinks resolved where it exists (macOS /var → /private/var). @param {string} p */

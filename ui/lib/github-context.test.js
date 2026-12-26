@@ -101,10 +101,18 @@ test("workspace, cwd inside a child: parent settings, child dir, manifest remote
   });
 });
 
-test("workspace child with its OWN .issuekit.json: that repo wins over the manifest", () => {
-  const root = tree({ ...WS, "acme-api/.issuekit.json": { repo: "acme-co/acme-own" } });
-  const ctx = resolveGithubContext(path.join(root, "acme-api"), deps);
-  assert.deepEqual([ctx.codeRepo, ctx.issuesRepo], ["acme-co/acme-own", "acme-co/acme-own"]);
+test("workspace child (#279): the repo list beats an old own .issuekit.json; an empty list remote goes to the own file, then the git remote", () => {
+  const remoteRepo = () => "acme/alpha-app-origin";
+  const own = { "alpha-app/.issuekit.json": { repo: "acme/alpha-own" } };
+  /** @param {string} remote @param {Record<string, unknown>} [files] */
+  const codeRepo = (remote, files = {}) => {
+    const repos = [{ name: "alpha-app", path: "alpha-app", remote }];
+    const root = tree({ ".xenomoon/workspace.json": { version: 1, repos }, "alpha-app/.keep": "", ...files }); // prettier-ignore
+    return resolveGithubContext(path.join(root, "alpha-app"), { ...deps, remoteRepo }).codeRepo;
+  };
+  assert.equal(codeRepo("git@github.com:acme/alpha-app.git", own), "acme/alpha-app");
+  assert.equal(codeRepo("", own), "acme/alpha-own");
+  assert.equal(codeRepo(""), "acme/alpha-app-origin");
 });
 
 test("two-child workspace, cwd at the parent: codeDir and codeRepo null; issuesRepo from the block", () => {

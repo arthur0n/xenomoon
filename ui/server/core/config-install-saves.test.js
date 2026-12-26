@@ -30,6 +30,7 @@ const COPIED = [
   "lib/shell.js",
   "lib/project-paths.js",
   "lib/workspace.js",
+  "lib/git-identity.facts.js", // workspace.js reads a child's git remote with its runGit (#279)
   "lib/linked-worktrees.js",
   "lib/project-settings.js",
   "lib/ways-of-working.js",

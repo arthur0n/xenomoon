@@ -12,7 +12,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { PROJECT_DIR, FRAMEWORK_DIR, FRAMEWORK_PLUGIN_DIR } from "./config.js";
-import { holdLine, readSyncHold } from "../../lib/repo-sync.js";
+import { holdLine, recheckSyncHold } from "../../lib/repo-sync.js";
 import {
   hasProjectSetting,
   readProjectSettings,
@@ -29,7 +29,7 @@ const shellWord = (s) => `'${s.replaceAll("'", "'\\''")}'`;
 /** The sync hold part of the first message, or null when there is no hold file.
  * @param {string} projectDir @param {string} [frameworkDir] tests @returns {string | null} */
 export function syncHoldKickoff(projectDir, frameworkDir = FRAMEWORK_DIR) {
-  const hold = readSyncHold(projectDir);
+  const hold = recheckSyncHold(projectDir);
   if (!hold) return null;
   const lines = hold.entries.length
     ? hold.entries.map(holdLine)

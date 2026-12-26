@@ -12,8 +12,11 @@ import {
   repoFor,
   ownerBoardDir,
   githubSlug,
+  noRepoFound,
+  projectRepos,
   WORKSPACE_FILE,
 } from "./workspace.js";
+import { execFileSync } from "node:child_process";
 
 const GOOD = {
   version: 1,
@@ -50,14 +53,14 @@ test("shape errors are each named", () => {
   const errs = validateManifest({
     version: 1,
     repos: [
-      { name: "acme-api", path: "acme-api", remote: "", extra: 1 },
+      { name: "acme-api", path: "acme-api", remote: 7, extra: 1 },
       { name: "acme-api", path: "../escape", remote: "x" },
       { name: "bad name", path: "/abs", remote: "x", mirror: "" },
       { name: "acme-sub", path: "acme-api/sub", remote: "x" },
     ],
   }).join("|");
   for (const re of [
-    /repos\[0\]\.remote must be a non-empty string/,
+    /repos\[0\]\.remote, when set, must be a string/,
     /unknown key "extra"/,
     /"acme-api" is a duplicate/,
     /"\.\.\/escape" must be a relative path/,
@@ -108,6 +111,49 @@ test("githubSlug reads ssh and https GitHub remotes, nothing else", () => {
   assert.equal(githubSlug("https://github.com/acme-co/acme-web"), "acme-co/acme-web");
   assert.equal(githubSlug("ssh://git@github.com/acme-co/acme-ops.git"), "acme-co/acme-ops");
   assert.equal(githubSlug("git@git.example.com:acme-co/acme-api.git"), null);
+});
+
+/** A workspace of alpha-app and alpha-site under `acme`: alpha-app's list entry has `remote`,
+ * alpha-site's none (`siteRemote` absent) or the one given; each child a git repo whose origin is
+ * `acme/<name>-origin`. @param {string | undefined} appRemote @param {string} [siteRemote] */
+function gitWorkspace(appRemote, siteRemote) {
+  const root = mkdtempSync(path.join(tmpdir(), "ws-order-"));
+  const repos = [
+    { name: "alpha-app", path: "alpha-app", ...(appRemote === undefined ? {} : { remote: appRemote }) }, // prettier-ignore
+    { name: "alpha-site", path: "alpha-site", ...(siteRemote === undefined ? {} : { remote: siteRemote }) }, // prettier-ignore
+  ];
+  mkdirSync(path.join(root, ".xenomoon"));
+  writeFileSync(path.join(root, WORKSPACE_FILE), JSON.stringify({ version: 1, repos }));
+  for (const name of ["alpha-app", "alpha-site"]) {
+    const dir = path.join(root, name);
+    execFileSync("git", ["init", "-q", dir]);
+    execFileSync("git", ["-C", dir, "remote", "add", "origin", `git@github.com:acme/${name}-origin.git`]); // prettier-ignore
+  }
+  return root;
+}
+/** @param {string} root */
+const slugs = (root) => projectRepos(root).map((r) => `${r.name}=${r.slug}`);
+
+test("projectRepos: the repo list wins over an old .issuekit.json; an empty or absent remote goes to the git remote", () => {
+  const root = gitWorkspace("git@github.com:acme/alpha-app.git", "");
+  writeFileSync(path.join(root, "alpha-app", ".issuekit.json"), JSON.stringify({ repo: "acme/alpha-old" })); // prettier-ignore
+  assert.deepEqual(slugs(root), ["alpha-app=acme/alpha-app", "alpha-site=acme/alpha-site-origin"]);
+  const absent = gitWorkspace(undefined);
+  assert.deepEqual(slugs(absent), ["alpha-app=acme/alpha-app-origin", "alpha-site=acme/alpha-site-origin"]); // prettier-ignore
+});
+
+test("projectRepos: a non-GitHub list remote goes to the repo's own .issuekit.json, then its git remote; none at all is null", () => {
+  const root = gitWorkspace("git@git.example.com:acme/alpha-app.git", "");
+  writeFileSync(path.join(root, "alpha-app", ".issuekit.json"), JSON.stringify({ repo: "acme/alpha-own" })); // prettier-ignore
+  execFileSync("git", ["-C", path.join(root, "alpha-site"), "remote", "set-url", "origin", "git@git.example.com:acme/x.git"]); // prettier-ignore
+  assert.deepEqual(slugs(root), ["alpha-app=acme/alpha-own", "alpha-site=null"]);
+  assert.match(noRepoFound("alpha-site"), /^no GitHub repo was found for repo alpha-site: .*repo list.*\.issuekit\.json.*git remote/); // prettier-ignore
+});
+
+test("projectRepos: a child's broken .issuekit.json is skipped for its git remote and does not stop the other repo", () => {
+  const root = gitWorkspace("git@github.com:acme/alpha-app.git", "");
+  writeFileSync(path.join(root, "alpha-site", ".issuekit.json"), "{ broken");
+  assert.deepEqual(slugs(root), ["alpha-app=acme/alpha-app", "alpha-site=acme/alpha-site-origin"]);
 });
 
 test("ownerBoardDir: the workspace root for a child, the dir itself outside a workspace", () => {

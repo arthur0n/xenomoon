@@ -11,11 +11,12 @@
 //   non-fast-forward and the checked-out branch ("refusing to fetch into branch … checked out").
 // - the checked-out branch is moved with `git merge --ff-only <upstream>` (refuses anything else).
 // - on a detached HEAD `git symbolic-ref -q --short HEAD` exits 1 and prints nothing.
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs"; // prettier-ignore
 import path from "node:path";
 import { runGit } from "./git-identity.facts.js";
 import { projectBranchFacts } from "./git-branches.js";
 import { readWaysOfWorking } from "./ways-of-working.js";
+import { cwdGitEnv, loadWorkspace } from "./workspace.js";
 
 /** @typedef {import("./git-identity.facts.js").GitRun} GitRun */
 /** One branch (or repo) the owner has to see before the agent starts.
@@ -26,13 +27,16 @@ import { readWaysOfWorking } from "./ways-of-working.js";
 /** Where the install leaves the entries for the session start (row 13). */
 export const SYNC_HOLD_FILE = path.join(".xenomoon", "sync-hold.json");
 
-/** git without a prompt: a fetch that needs credentials fails instead of waiting for a terminal. */
-const ENV = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
+/** git without a prompt: a fetch that needs credentials fails instead of waiting for a terminal.
+ * Run in the env of `cwdGitEnv`: the commit hook re-checks the hold (#279), and a GIT_DIR it set
+ * must not make git read another repo. */
+const ENV = { ...cwdGitEnv(), GIT_TERMINAL_PROMPT: "0" };
 
 /** @param {GitRun} run @param {string} dir @param {string[]} args */
 function git(run, dir, args) {
   const r = run("git", args, { cwd: dir, env: ENV });
-  return { ok: r.status === 0, out: r.stdout.trim(), err: r.stderr.trim().split("\n")[0] ?? "" };
+  const err = r.stderr.trim().split("\n")[0] ?? "";
+  return { ok: r.status === 0, status: r.status, out: r.stdout.trim(), err };
 }
 
 /** The remote to fetch: `origin` when it exists, else the first one, else null.
@@ -87,7 +91,7 @@ function syncRepo(run, repo) {
   const entries = [];
   /** @type {SyncMove[]} */
   const moves = [];
-  if (!existsSync(dir) || git(run, dir, ["rev-parse", "--show-toplevel"]).out !== realTop(dir))
+  if (!isRepoTop(run, dir))
     return { entries: [{ repo: name, branch: "", state: "not-a-repo", detail: dir }], moves };
   const remote = fetchRemote(run, dir);
   const fetched = remote ? git(run, dir, ["fetch", "--quiet", remote]) : null;
@@ -112,6 +116,11 @@ function syncRepo(run, repo) {
 /** A folder's real path as git prints its top-level (symlinks resolved), so a folder inside
  * ANOTHER repo is not read as a repo of its own. @param {string} dir @returns {string} */
 const realTop = (dir) => realpathSync.native(dir);
+
+/** `dir` exists and is the top of a git work tree of its own (not a folder inside another repo).
+ * @param {GitRun} run @param {string} dir @returns {boolean} */
+const isRepoTop = (run, dir) =>
+  existsSync(dir) && git(run, dir, ["rev-parse", "--show-toplevel"]).out === realTop(dir);
 
 /**
  * Fetch every repo of the project and fast-forward its working branches (see the file header).
@@ -142,7 +151,9 @@ export const holdLine = (e) =>
   `sync hold: ${e.repo}${e.branch ? ` ${e.branch}` : ""} — ${e.state} (${e.detail})`;
 
 /** Write the entries to `<project>/.xenomoon/sync-hold.json`, or remove a stale file when there
- * are none. @param {string} projectDir @param {SyncEntry[]} entries */
+ * are none. The whole content goes to a sibling temp file first, then one rename over the file, so
+ * an interrupted write never leaves a half file (#279). @param {string} projectDir
+ * @param {SyncEntry[]} entries */
 export function recordSyncHold(projectDir, entries) {
   const file = path.join(projectDir, SYNC_HOLD_FILE);
   if (entries.length === 0) {
@@ -150,7 +161,14 @@ export function recordSyncHold(projectDir, entries) {
     return;
   }
   mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, `${JSON.stringify({ version: 1, entries }, null, 2)}\n`);
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    writeFileSync(tmp, `${JSON.stringify({ version: 1, entries }, null, 2)}\n`, { flag: "wx" });
+    renameSync(tmp, file);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
 }
 
 /** The install's step: sync, record, and the lines to print (one per move and per entry).
@@ -183,12 +201,105 @@ export function readSyncHold(projectDir) {
   }
 }
 
+/** The local branch `b`: "present", "gone", or null when git could not tell (`--verify --quiet`
+ * exits 1 for a ref that does not exist, 128 when the read itself fails).
+ * @param {GitRun} run @param {string} dir @param {string} b @returns {"present" | "gone" | null} */
+function branchState(run, dir, b) {
+  const r = git(run, dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${b}`]);
+  return r.status === 0 ? "present" : r.status === 1 ? "gone" : null;
+}
+
+/** Commits of `b` ahead of and behind its upstream, read only; null when it has no upstream or
+ * a read failed or printed no two counts. @param {GitRun} run @param {string} dir @param {string} b
+ * @returns {{ ahead: number, behind: number } | null} */
+function upstreamCounts(run, dir, b) {
+  const up = git(run, dir, ["rev-parse", "--symbolic-full-name", `${b}@{upstream}`]);
+  if (!up.ok || !up.out) return null;
+  const c = git(run, dir, ["rev-list", "--left-right", "--count", `${b}...${up.out}`]);
+  const m = c.ok ? /^(\d+)\s+(\d+)$/.exec(c.out) : null;
+  return m ? { ahead: Number(m[1]), behind: Number(m[2]) } : null;
+}
+
+/** Whether the cause of stop `e` in the repo at `dir` is proven gone by a read-only check for its
+ * kind (#279). A failed read, an unknown kind or a folder that is not its own repo proves nothing.
+ * A fetch-failed stop asks `git ls-remote <remote>`, which writes nothing in the repo: it "exits
+ * with status 0 to indicate it successfully talked with the remote repository" (git-ls-remote(1),
+ * --exit-code); a failure or a timeout keeps the stop.
+ * @param {GitRun} run @param {string} dir @param {SyncEntry} e @returns {boolean} */
+function causeGone(run, dir, e) {
+  const repo = isRepoTop(run, dir);
+  if (e.state === "not-a-repo") return repo;
+  if (!repo) return false;
+  if (e.state === "fetch-failed") {
+    const remote = fetchRemote(run, dir);
+    return remote !== null && git(run, dir, ["ls-remote", "--quiet", remote]).ok;
+  }
+  if (e.state === "detached") return git(run, dir, ["symbolic-ref", "-q", "HEAD"]).ok;
+  const b = typeof e.branch === "string" ? e.branch : "";
+  return b !== "" && branchCauseGone(run, dir, e.state, b);
+}
+
+/** causeGone for a stop on local branch `b` (never ""). @param {GitRun} run @param {string} dir
+ * @param {SyncEntry["state"]} state @param {string} b @returns {boolean} */
+function branchCauseGone(run, dir, state, b) {
+  if (state === "dirty") {
+    // Untracked files asked for explicitly (status.showUntrackedFiles=no would hide them), and no
+    // index refresh written (--no-optional-locks, git(1)).
+    const st = git(run, dir, ["--no-optional-locks", "status", "--porcelain", "--untracked-files=all"]); // prettier-ignore
+    return st.ok && st.out === "" && upstreamCounts(run, dir, b)?.ahead === 0;
+  }
+  if (state === "ff-failed") {
+    const c = upstreamCounts(run, dir, b);
+    return c?.ahead === 0 && c.behind === 0;
+  }
+  if (state !== "no-upstream" && state !== "ahead" && state !== "diverged") return false;
+  const there = branchState(run, dir, b);
+  return there === "gone" || (there === "present" && upstreamCounts(run, dir, b)?.ahead === 0);
+}
+
+/** The repos a stop can name in the project at `projectDir`: each child of its workspace by name,
+ * else null (a lone project: every stop is the project's own, whatever name it was written with).
+ * THROWS on a broken manifest. @param {string} projectDir @returns {Map<string, string> | null} */
+function stopRepos(projectDir) {
+  const ws = loadWorkspace(projectDir);
+  return ws ? new Map(ws.repos.map((r) => [r.name, r.dir])) : null;
+}
+
+/**
+ * The hold the install left, re-checked (#279): readSyncHold, after dropping each stop whose cause
+ * a read-only check for its kind proves gone (causeGone), and a stop whose repo left the
+ * workspace's repo list. The file is rewritten with the stops kept, or removed when none is. A file
+ * that cannot be read, a manifest that cannot be read, a failed git read or a failed write keep
+ * every stop as it was. It never adds a stop and never moves a branch. Every stop reader calls it.
+ * @param {string} projectDir @param {{ run?: GitRun }} [opts]
+ * @returns {{ file: string, entries: SyncEntry[] } | null}
+ */
+export function recheckSyncHold(projectDir, { run = runGit } = {}) {
+  const held = readSyncHold(projectDir);
+  // No entries: a file that could not be read (readSyncHold), never proof that a cause is gone.
+  if (!held || held.entries.length === 0) return held;
+  try {
+    const repos = stopRepos(projectDir);
+    const kept = held.entries.filter((e) => {
+      if (!e || typeof e !== "object" || typeof e.repo !== "string") return true;
+      const dir = repos ? repos.get(e.repo) : projectDir;
+      return dir !== undefined && !causeGone(run, dir, e);
+    });
+    if (kept.length === held.entries.length) return held;
+    recordSyncHold(projectDir, kept);
+    return kept.length ? { file: held.file, entries: kept } : null;
+  } catch {
+    return held;
+  }
+}
+
 /** The sync hold file that holds the agents of `projectDir`: the owner project's (`owner`, the
  * workspace root for a child repo, `ownerBoardDir`), else the project's own (a child repo's, if one
- * was left there); null when neither has one. The commit hook and the publish tool read it here.
+ * was left there); null when neither has one. Each is re-checked first (recheckSyncHold). The
+ * commit hook and the publish tool read it here.
  * @param {string} projectDir @param {string} owner @returns {string | null} */
 export function syncHoldFile(projectDir, owner) {
-  return readSyncHold(owner)?.file ?? readSyncHold(projectDir)?.file ?? null;
+  return recheckSyncHold(owner)?.file ?? recheckSyncHold(projectDir)?.file ?? null;
 }
 
 /** The owner's go: remove the hold file. @param {string} projectDir @returns {boolean} whether

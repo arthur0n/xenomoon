@@ -51,8 +51,10 @@ export function plan(manifest, target, base, frameworkDir = FRAMEWORK_DIR) {
     from: r.remote,
     origin: `${b}/${r.name}.git`,
   }));
-  for (const s of steps)
+  for (const s of steps) {
+    if (!s.from.trim()) refusals.push(`repo ${s.name} has no "remote" in the manifest, so there is nothing to clone`); // prettier-ignore
     if (occupied(s.dir)) refusals.push(`${s.dir} already exists and is not empty`);
+  }
   return { steps, refusals };
 }
 

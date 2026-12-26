@@ -6,9 +6,10 @@
 import { run } from "../../cli/issuekit-lib.js";
 import { json } from "../../cli/issue-landing.js";
 import { budgetOf } from "./publish-check.js";
+import { noRepoFound } from "../../../lib/workspace.js";
 
 /** A repo of the project with its own issue list: its name (the key prefix) and `owner/name`
- * (null: no GitHub remote in the workspace manifest). @typedef {{ name: string, slug: string | null }} ListRepo */
+ * (null: no source of the one order, workspace.js repoInOrder, names one). @typedef {{ name: string, slug: string | null }} ListRepo */
 /** The state of issue `number` in the list of `slug` ("OPEN", "CLOSED"), null when that list holds
  * no such issue; THROWS when the list cannot be read. `slice`: the read's time left (ms).
  * @typedef {(slug: string, number: string, slice: () => number) => string | null} IssueIn */
@@ -38,12 +39,11 @@ export const ghIssueIn = (exec) => (slug, number, slice) => {
 const message = (e) => (e instanceof Error ? e.message : String(e));
 
 /** One repo's list read: its state of the issue (null: not in it), or why it was not read.
- * @param {ListRepo} r @param {(slug: string) => string | null} read
+ * @param {string} slug @param {(slug: string) => string | null} read
  * @returns {{ state: string | null } | { error: string }} */
-function readList(r, read) {
-  if (!r.slug) return { error: "the workspace manifest gives it no GitHub remote" };
+function readList(slug, read) {
   try {
-    return { state: read(r.slug) };
+    return { state: read(slug) };
   } catch (e) {
     return { error: message(e) };
   }
@@ -64,10 +64,12 @@ export function findIssueHome(number, repos, deps = {}) {
   /** @type {{ key: string, state: string }[]} */
   const found = [];
   for (const r of repos) {
-    const got = readList(r, read);
+    // No source of the one order (workspace.js repoInOrder) names its GitHub repo: one message.
+    if (!r.slug) return { error: `issue #${number}: ${noRepoFound(r.name)}` };
+    const got = readList(r.slug, read);
     if ("error" in got)
       return {
-        error: `issue #${number}: the issue list of repo ${r.name}${r.slug ? ` (${r.slug})` : ""} could not be read (${got.error}), so its repo is not known. Ask again, or ${askKey}.`,
+        error: `issue #${number}: the issue list of repo ${r.name} (${r.slug}) could not be read (${got.error}), so its repo is not known. Ask again, or ${askKey}.`,
       };
     if (got.state) found.push({ key: `${r.name}#${number}`, state: got.state.toLowerCase() });
   }

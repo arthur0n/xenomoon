@@ -27,7 +27,8 @@ const SITE = path.join(WS, "alpha-site");
 const WT = path.join(WS, "alpha-site-7");
 const ONE = path.join(ROOT, "one");
 const remote = (/** @type {string} */ n) => `git@github.com:acme-co/${n}.git`;
-const repos = ["alpha-app", "alpha-site"].map((n) => ({ name: n, path: n, remote: remote(n) }));
+// alpha-site's list entry has no remote, so its own .issuekit.json names it (#279 order).
+const repos = ["alpha-app", "alpha-site"].map((n) => ({ name: n, path: n, remote: n === "alpha-site" ? "" : remote(n) })); // prettier-ignore
 const github = { user: "acme-bot", commitEmail: "dev@example.invalid", issuesRepo: "acme-co/alpha-app" }; // prettier-ignore
 mkdirSync(path.join(WS, ".xenomoon"), { recursive: true });
 writeFileSync(path.join(WS, ".xenomoon", "workspace.json"), JSON.stringify({ version: 1, repos }));

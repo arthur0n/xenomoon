@@ -73,6 +73,6 @@ What is not known or not built, as of version 1:
 - The flow has no "local commit only" value for How far, and nothing defines a proof run on a local cluster.
 - Where the webapp pack resolves `validate` is unknown: the pack has no `validate` command key, yet the implement step names it.
 - The pack has no model for one repo with two deployables and several tsconfig programs without a workspace layout, and no format-check rule.
-- A project with several repos under one parent is only partly supported: some places still fail at a workspace parent.
+- A project with several repos under one parent works: the install reads each repo, and issuekit acts in the repo it runs in (`plugin/docs/workspace-manifest.md`). The one limit is Pulse: it does not sweep the open PRs and issues of each repo.
 - Secret-sync scripts, migrations and deploy CLIs need a deny list; how to write it per project is not settled.
 - The first-task section is empty until the first client run is done.

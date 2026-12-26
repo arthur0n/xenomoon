@@ -190,7 +190,7 @@ test("an incomplete github flag set is refused, naming the flag and an example",
   const cases = [
     [
       { ...NO_FLAGS, user: "acme-bot" },
-      /go together, e\.g\. --github-user=acme-bot --github-commit-email=dev@example\.invalid$/,
+      /go together, e\.g\. --github-user=acme-bot --github-commit-email=dev@example\.invalid\. /,
     ],
     [
       { ...NO_FLAGS, commitEmail: "dev@example.invalid" },
@@ -202,10 +202,12 @@ test("an incomplete github flag set is refused, naming the flag and an example",
     ],
     [{ ...NO_FLAGS, noAgentPush: true }, /^--no-agent-push needs --github-user/],
   ];
+  // #280: each refusal also says why both are needed; --no-agent-push alone stays refused.
   for (const [flags, re] of cases) {
     const r = githubBlockFromFlags(flags);
     assert.equal(r.block, null);
     assert.match(String(r.error), re);
+    assert.match(String(r.error), /\. Both are needed: together they set the account the project works as \(the gh user and the commit email\)\.$/, JSON.stringify(flags)); // prettier-ignore
   }
 });
 

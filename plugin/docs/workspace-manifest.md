@@ -38,8 +38,10 @@ framework repo.
 | `name`     | yes      | Short id, unique. Letters, digits, `.`, `_`, `-`.                         |
 | `path`     | yes      | Folder of the repo, relative to the parent. No `..`, no nesting of repos. |
 | `remote`   | yes      | The repo's `origin` URL. For GitHub, issues and PRs target this repo.     |
-| `upstream` | no       | The repo it was derived from (fetched as the `upstream` remote).          |
+| `upstream` | no       | The repo it was derived from. See below.                                  |
 | `mirror`   | no       | A second push target, if the repo is mirrored elsewhere.                  |
+
+`upstream` is written only by `workspace-prepare` (a new workspace), which keeps the source as the `upstream` git remote. The install adds or renames no remote. The base-repo card offers `upstream` as a suggestion, when it is an https or ssh address (`ui/server/cli/base-repo.js`).
 
 A manifest that is present but broken (bad JSON, missing field, duplicate name, a path outside the
 parent) is an error, not "no workspace": every reader stops and names the problem.

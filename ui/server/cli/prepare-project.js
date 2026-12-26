@@ -286,15 +286,20 @@ const GITHUB_FLAGS = {
   noAgentPush: ["--no-agent-push", "--no-agent-push"],
 };
 
+/** Why both required github flags are needed (#280): any github block installs its user's token
+ * (ui/server/core/gh-token.js) and the settings reader refuses a block without both keys. */
+const GITHUB_WHY =
+  "Both are needed: together they set the account the project works as (the gh user and the commit email).";
+
 /** Why a github flag set without both required flags is refused.
  * @param {string | null} user @param {string | null} commitEmail @param {string | null} issuesRepo
  * @returns {string} */
 function githubComboError(user, commitEmail, issuesRepo) {
   const both = `${GITHUB_FLAGS.user[1]} ${GITHUB_FLAGS.commitEmail[1]}`;
   if (user !== null || commitEmail !== null)
-    return `--github-user and --github-commit-email go together, e.g. ${both}`;
+    return `--github-user and --github-commit-email go together, e.g. ${both}. ${GITHUB_WHY}`;
   const flag = issuesRepo !== null ? GITHUB_FLAGS.issuesRepo[0] : GITHUB_FLAGS.noAgentPush[0];
-  return `${flag} needs --github-user and --github-commit-email, e.g. ${both}`;
+  return `${flag} needs --github-user and --github-commit-email, e.g. ${both}. ${GITHUB_WHY}`;
 }
 
 /**

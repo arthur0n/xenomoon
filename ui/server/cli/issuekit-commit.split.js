@@ -72,7 +72,7 @@ export function kindOf(file) {
  * or `(issue N)` in the `words` form).
  * @param {string} subject @param {string} num @param {IssueRefForm} [form] @returns {string} */
 export function summaryOf(subject, num, form = "hash") {
-  const ref = renderIssueRef(Number(num), form).replace(/[()]/g, "\\$&");
+  const ref = renderIssueRef(num, form).replace(/[()|.]/g, "\\$&");
   const bare = subject.replace(new RegExp(`\\s*${ref}\\s*$`), "").trim();
   return bare.replace(/^[\w-]+(?:\([^)]*\))?!?:\s*/, "").trim() || bare;
 }
@@ -100,7 +100,7 @@ export function commitPlan(files, message, num, form = "hash") {
   const messageOf = (k) => {
     if (kinds.length === 1 || k === "code") return message;
     const own = `${k === "tests" ? "test" : docsType}: ${summary}`;
-    return citesIssue(own, num, form) ? own : `${own} ${renderIssueRef(Number(num), form)}`;
+    return citesIssue(own, num, form) ? own : `${own} ${renderIssueRef(num, form)}`;
   };
   return kinds.map((kind) => ({ kind, paths: by[kind], message: messageOf(kind) }));
 }

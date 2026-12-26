@@ -5,7 +5,8 @@ import { readFileSync } from "node:fs";
 import { parseJSON } from "./json.js";
 import { projectTasksFile } from "./project-paths.js";
 import { ownerBoardDir } from "./workspace.js";
-import { canonicalIssue, findOpenFlow, isOpenFlow } from "./flow-key.js";
+import { findOpenFlow, isOpenFlow } from "./flow-key.js";
+import { parseIssueRef } from "./issue-ref.js";
 
 /** @typedef {import("./types.js").Task} Task */
 /** The package change the owner answered on the wait card (#179). @typedef {{ command: string, cwd: string }} PackageAnswer */
@@ -128,7 +129,7 @@ function stepOf(task) {
  * #179), read from the board of `projectDir`; null when it is not, or the board is unreadable.
  * @param {string} projectDir @param {string | number} issue @returns {StepFlow | null} */
 export function stepFlow(projectDir, issue) {
-  const key = canonicalIssue(issue);
+  const key = parseIssueRef(issue)?.key;
   return key ? stepOf(findOpenFlow(gateBoard(projectDir), key)) : null;
 }
 
@@ -143,7 +144,7 @@ export function stepFlows(projectDir) {
  * is not, or the board is missing or unreadable.
  * @param {string} projectDir @param {string | number} issue @returns {ApprovedBuild | null} */
 export function approvedBuildFlow(projectDir, issue) {
-  const key = canonicalIssue(issue);
+  const key = parseIssueRef(issue)?.key;
   return key ? approvedOf(findOpenFlow(gateBoard(projectDir), key)) : null;
 }
 

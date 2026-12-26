@@ -202,6 +202,20 @@ export function codeChild(ws, p) {
   return workspaceChild(ws, p) ?? onlyChild(ws);
 }
 
+/** The repos an issue key (`x#12`, ui/lib/issue-ref.js) can name (#265): each child of the
+ * workspace manifest at or above `start`, by its name lower-cased (as `parseIssueRef` reads a key's
+ * prefix), with its GitHub `owner/name` (null on another host); [] outside a workspace. THROWS on a
+ * broken manifest (`findWorkspace`). @param {string} [start]
+ * @returns {{ name: string, slug: string | null }[]} */
+export function projectRepos(start = process.cwd()) {
+  const ws = findWorkspace(start);
+  return (ws?.repos ?? []).map((r) => ({ name: r.name.toLowerCase(), slug: githubSlug(r.remote) }));
+}
+
+/** The names alone of `projectRepos` (#265: what a branch `<prefix>/x-N-…` is read against,
+ * `issueOfBranch`). THROWS on a broken manifest. @param {string} [start] @returns {string[]} */
+export const projectRepoNames = (start) => projectRepos(start).map((r) => r.name);
+
 /** `owner/name` from a GitHub remote URL (ssh or https), or null for any other host.
  * @param {string} remote @returns {string | null} */
 export function githubSlug(remote) {

@@ -11,6 +11,8 @@ import { approvedBuildFlow, approvedBuildFlows, stepFlow, stepFlows } from "./bo
 import { projectCheckoutOf, runGit } from "./framework-remote.js";
 import { readWaysOfWorking } from "./ways-of-working.js";
 import { issueOfBranch } from "./branch-issue.js";
+import { issueLabel, parseIssueRef } from "./issue-ref.js";
+import { projectRepoNames } from "./workspace.js";
 import { lexCommands, readShell } from "./shell-read.js";
 import { folderAt, joinDir } from "./shell-read.cmd.js";
 import { parseJSON } from "./json.js";
@@ -31,7 +33,8 @@ import { parseJSON } from "./json.js";
  * @property {(projectDir: string) => ApprovedBuild[]} approvedFlows
  * @property {(projectDir: string, issue: string) => StepFlow | null} stepFlow the open flow at Build or Fix
  * @property {(projectDir: string) => StepFlow[]} stepFlows every open flow at Build or Fix
- * @property {(projectDir: string) => string | null} pushToMain the main branch under push-to-main, else null */
+ * @property {(projectDir: string) => string | null} pushToMain the main branch under push-to-main, else null
+ * @property {(projectDir: string) => string[]} repos the project's repo names a branch's repo key may name (#265) */
 
 /** The External text a refusal shows when no approved Design was found. */
 export const NO_DESIGN = "no approved Design";
@@ -65,7 +68,20 @@ const REAL = {
     const ways = readWaysOfWorking(projectDir);
     return ways?.way === "push-to-main" ? ways.main : null;
   },
+  // A broken workspace manifest names no repo: the gate never throws (a bare branch reads as before).
+  repos: (projectDir) => {
+    try {
+      return projectRepoNames(projectDir);
+    } catch {
+      return [];
+    }
+  },
 };
+
+/** The issue the branch checked out in `dir` is named for (`issueOfBranch`, with the project's repo
+ * names), or null. @param {string | null} branch @param {string} projectDir @param {PackageReaders} rd */
+const branchIssue = (branch, projectDir, rd) =>
+  branch ? issueOfBranch(branch, rd.repos(projectDir)) : null;
 
 /** The refusal when the install folder's package.json cannot be read (#179). */
 const PKG_UNREAD = "The package.json of the install folder could not be read.";
@@ -105,13 +121,13 @@ function installSites(cmd, installDir) {
 function buildOf(dir, projectDir, rd) {
   const branch = rd.branch(dir);
   if (!branch) return { why: "The install folder has no branch, so no issue is named." };
-  const issue = issueOfBranch(branch);
+  const issue = branchIssue(branch, projectDir, rd);
   if (issue) {
     const build = rd.approvedFlow(projectDir, issue);
     // At Fix the Design is still the issue's: its External line is shown, the change still asks.
     const shown = rd.stepFlow(projectDir, issue)?.external;
     const external = shown === "" ? undefined : shown;
-    return build ? { build } : { why: `Issue #${issue} is not at Build with an approved Design.`, external }; // prettier-ignore
+    return build ? { build } : { why: `Issue ${issueLabel(issue)} is not at Build with an approved Design.`, external }; // prettier-ignore
   }
   if (branch !== rd.pushToMain(projectDir))
     return { why: `The branch ${branch} is not named for an issue.` };
@@ -159,7 +175,7 @@ export function packageGate(cmd, { installDir, projectDir, readers = {} }) {
  * @param {string} dir @param {string} projectDir @param {PackageReaders} rd @returns {StepFlow[]} */
 function flowsDrawn(dir, projectDir, rd) {
   const branch = rd.branch(dir);
-  const issue = branch ? issueOfBranch(branch) : null;
+  const issue = branchIssue(branch, projectDir, rd);
   if (issue) return [rd.stepFlow(projectDir, issue) ?? []].flat();
   if (!branch || branch !== rd.pushToMain(projectDir)) return [];
   return rd.stepFlows(projectDir);
@@ -175,7 +191,8 @@ export function packageShown(cmd, { why, external }) {
 /** The tasks call a worker makes to open the owner's wait card for `cmd` run in `cwd` (#179).
  * @param {string | null | undefined} issue @param {string} cmd @param {string} cwd @returns {string} */
 export function packageCardCall(issue, cmd, cwd) {
-  return `{ op: "flow", issue: ${issue ?? "<N>"}, to: "waiting-owner", package: { command: ${JSON.stringify(cmd)}, cwd: ${JSON.stringify(cwd)} } }`; // prettier-ignore
+  const shown = issue && parseIssueRef(issue)?.repo ? JSON.stringify(issue) : (issue ?? "<N>");
+  return `{ op: "flow", issue: ${shown}, to: "waiting-owner", package: { command: ${JSON.stringify(cmd)}, cwd: ${JSON.stringify(cwd)} } }`; // prettier-ignore
 }
 
 /** The refusal of a package change the owner already said No to (#179); no new card is offered. */
@@ -212,7 +229,7 @@ export function packageDecision(cmd, { installDir, projectDir, isSubagent, reade
   const shown = packageShown(cmd, v);
   if (!isSubagent)
     return { verdict: "ask", message: `A package change the approved Design does not name.\n${shown}\nYes runs it, No refuses it.` }; // prettier-ignore
-  const call = packageCardCall(step?.issue ?? issueOfBranch(rd.branch(dir) ?? ""), cmd, installDir); // prettier-ignore
+  const call = packageCardCall(step?.issue ?? branchIssue(rd.branch(dir), projectDir, rd), cmd, installDir); // prettier-ignore
   return {
     verdict: "deny",
     message:

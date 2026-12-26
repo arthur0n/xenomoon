@@ -11,8 +11,8 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { run, gh, git, folderRepo, maybeSwitchUser, str, findConfig, projectGithub, verbRepos, codeFolder } from "./issuekit-lib.js"; // prettier-ignore
-import { citesIssue, issueRefsIn, renderIssueRef } from "../../lib/github-context.js";
+import { run, gh, git, folderRepo, maybeSwitchUser, str, findConfig, projectGithub, verbRepos, codeFolder, issueKeyOf } from "./issuekit-lib.js"; // prettier-ignore
+import { citesIssue, issueKeysIn, issueRefsIn, renderIssueRef } from "../../lib/github-context.js";
 import { foreignIssueRefWhy } from "../../lib/shell-read.cmd.js";
 import { checkCommitIdentity } from "../../lib/git-identity.js";
 import { readGitFacts } from "../../lib/git-identity.facts.js";
@@ -44,10 +44,11 @@ export const REASON_MAX = 300;
  * The message as committed: the issue reference (`(#num)`, or `(issue num)` in the `words` form)
  * counts only in the subject (the first line). A subject without it gets it at its end; the body
  * is kept as it is.
+ * `num`: the issue number, or a repo key `x#N` (#265), cited `(x#N)`.
  * @param {string} message @param {string} num @param {IssueRefForm} [form] @returns {string}
  */
 export function withSubjectIssue(message, num, form = "hash") {
-  const ref = renderIssueRef(Number(num), form);
+  const ref = renderIssueRef(num, form);
   const nl = message.indexOf("\n");
   const subject = nl === -1 ? message : message.slice(0, nl);
   if (citesIssue(subject, num, form)) return message;
@@ -56,9 +57,17 @@ export function withSubjectIssue(message, num, form = "hash") {
   return `${subject.replace(/\s+$/, "")} ${ref}${rest}`;
 }
 
-/** How a message names the issue: `#56`, or `issue 56` where `#56` would mean the code repo's.
- * @param {string} num @param {IssueRefForm} form */
-const issueName = (num, form) => (form === "words" ? `issue ${num}` : `#${num}`);
+/** How a message names the issue: `#56`, or `issue 56` where `#56` would mean the code repo's; a
+ * repo key as it is (`x#56`). @param {string} num @param {IssueRefForm} form */
+const issueName = (num, form) => (isKey(num) ? num : form === "words" ? `issue ${num}` : `#${num}`);
+
+/** @param {string | number} num */
+const isKey = (num) => String(num).includes("#");
+
+/** The issues a subject cites: their numbers (issueRefsIn), as today; for a repo key `x#N` (#265)
+ * the keys too (issueKeysIn). @param {string} subject @param {string} num @param {IssueRefForm} form */
+const citedIn = (subject, num, form) =>
+  isKey(num) ? issueKeysIn(subject, form) : issueRefsIn(subject, form);
 
 /**
  * The message `cmdCommit` commits, or a refusal. The subject is the first non-blank line: leading
@@ -74,7 +83,7 @@ const issueName = (num, form) => (form === "words" ? `issue ${num}` : `#${num}`)
  * @param {string} [issuesRepo] the repo issuekit labels (verbRepos `issues`) @returns {string}
  */
 export function commitMessage(message, num, form = "hash", issuesRepo = "") {
-  const ref = renderIssueRef(Number(num), form);
+  const ref = renderIssueRef(num, form);
   const trimmed = message.replace(/^(?:[ \t]*\r?\n)+/, "");
   const subject = trimmed.split("\n")[0] ?? "";
   if (!subject.trim()) throw new Error("commit needs a message with a subject line");
@@ -89,10 +98,11 @@ export function commitMessage(message, num, form = "hash", issuesRepo = "") {
     const why = foreignIssueRefWhy(withSubjectIssue(trimmed, num, form), issuesRepo);
     if (why) throw new Error(`the commit message cannot be committed: ${why}`);
   }
-  const wrong = issueRefsIn(subject, form).filter((c) => c !== String(Number(num)));
+  const want = isKey(num) ? num : String(Number(num));
+  const wrong = citedIn(subject, num, form).filter((c) => c !== want);
   if (wrong.length)
     throw new Error(
-      `the subject cites ${wrong.map((c) => renderIssueRef(Number(c), form)).join(", ")} but you asked to commit ${issueName(num, form)}. ` +
+      `the subject cites ${wrong.map((c) => renderIssueRef(c, form)).join(", ")} but you asked to commit ${issueName(num, form)}. ` +
         "The gate would judge one issue while the labels landed on another — commit the issue the " +
         "message is about, or fix the message.",
     );
@@ -108,12 +118,13 @@ export const commitArgs = (full) => ["commit", "--cleanup=whitespace", "-m", ful
 
 /**
  * The payload the gate reads: the hook's shape plus `xenomoon_issue`, the issue number given
- * directly, so the gate parses nothing from the command on this path.
+ * directly, so the gate parses nothing from the command on this path; a repo key `x#N` (#265) goes
+ * as its text, which the gate reads at its home.
  * @param {string} command @param {string} num @param {string} cwd
- * @returns {{ tool_input: { command: string }, cwd: string, xenomoon_issue: number }}
+ * @returns {{ tool_input: { command: string }, cwd: string, xenomoon_issue: number | string }}
  */
 export function gatePayload(command, num, cwd) {
-  return { tool_input: { command }, cwd, xenomoon_issue: Number(num) };
+  return { tool_input: { command }, cwd, xenomoon_issue: isKey(num) ? num : Number(num) };
 }
 
 /**
@@ -433,7 +444,9 @@ export function cmdCommit(num, flags, deps = {}) {
   // in the message while the labels — and any override record — landed on the one in the argument.
   // The evidence has to sit on the issue whose gate was actually judged, so a mismatch is refused
   // before anything is asked, posted or committed.
-  const full = commitMessage(message, num, form, repo);
+  // A repo key resolved for this run (#265) is cited `(x#N)`; a bare number `(#N)`, as before.
+  const key = issueKeyOf(num);
+  const full = commitMessage(message, key, form, repo);
   const github = projectGithub(cwd, findConfig(cwd));
   assertCommitIdentity(cwd, github, env);
   const { files, update } = stagedChange(cwd, num);
@@ -442,7 +455,7 @@ export function cmdCommit(num, flags, deps = {}) {
   const stop = howFarCommitRefusal(repo, num, ghFn);
   if (stop) throw new Error(`the issue's How far line refuses this commit:\n  ${stop}`);
   // Asked ONCE, against the full staged change, before the first commit.
-  const { decision, reason } = ask(`git commit -m ${JSON.stringify(full)}`, num, cwd);
+  const { decision, reason } = ask(`git commit -m ${JSON.stringify(full)}`, key, cwd);
   // A DENY is final: no flag overrides a blocking verdict.
   if (decision === "deny") throw new Error(`the commit gate refused this commit:\n  ${reason}`);
   if (decision !== "allow") recordOverrideOrRefuse(repo, num, flags, decision, reason, ghFn);
@@ -450,15 +463,15 @@ export function cmdCommit(num, flags, deps = {}) {
   // Labels only after every commit landed: labels claiming a fix is committed when it is not are
   // worse than no labels.
   // The update's commit carries the mark that says which commits are the base repo's (#236).
-  const steps = update ? [{ kind: /** @type {const} */ ("code"), paths: files, message: withBaseMark(full, update.base) }] : commitPlan(files, full, num, form); // prettier-ignore
-  commitSteps(steps, num, form, cwd, () => {
+  const steps = update ? [{ kind: /** @type {const} */ ("code"), paths: files, message: withBaseMark(full, update.base) }] : commitPlan(files, full, key, form); // prettier-ignore
+  commitSteps(steps, key, form, cwd, () => {
     assertCommitIdentity(cwd, github, env, readGitFacts, "");
   });
   if (update) updateCommitted(cwd, update);
 
   // Bookkeeping, in the same call as the act it records. This used to be a separate model step, and
   // skipping it left merged fixes open forever (the deploy workflow closes on `fixed-pending-deploy`).
-  const labelled = stampLabels(repo, num, issueName(num, form), ghFn);
+  const labelled = stampLabels(repo, num, issueName(key, form), ghFn);
   noteFolder(cwd);
   console.log(labelled);
   console.log(

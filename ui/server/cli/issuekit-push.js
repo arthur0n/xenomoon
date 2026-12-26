@@ -24,7 +24,7 @@ import { issueRefsIn } from "../../lib/github-context.js";
 import { markBase } from "./base-repo.js";
 import { run, gh, git, ownerPushRefusal } from "./issuekit-remote.js";
 import { prGateFacts, conflictBlocker, mayLinkUpstream, CONFLICT_STOP_TAIL } from "./issuekit-plumb.js"; // prettier-ignore
-import { findWorkspace, repoFor } from "../../lib/workspace.js";
+import { findWorkspace, projectRepoNames, repoFor } from "../../lib/workspace.js";
 import { resolveProjectDir } from "../../lib/project-settings.js";
 import { howFarStop, HOW_FAR_LABELS } from "./how-far.js";
 import { issueStateOf, judgeIssue, unreadableIssue } from "./issuekit-push.verdict.js";
@@ -514,7 +514,7 @@ function collectFacts(askedBranch, flags) {
   // No open PR on an issue branch: the dev branch is that base (#180). Unreadable: STOP, no range.
   const open = readOpenPr(repos.code, branch);
   const checks = collectChecks(repos.code, remote, branch, open);
-  const { base, own } = rangeBase(checks.base, open, branch, doctrine);
+  const { base, own } = rangeBase(checks.base, open, branch, doctrine, projectRepoNames(process.cwd())); // prettier-ignore
   const baseFetched = base ? fetchBase(remote, base) : false;
   const state = rangeOf(open, branch, checkoutState(remote, branch, GIT_RUN, { base }), { own, fetched: baseFetched, remote }); // prettier-ignore
   const { dirty, commits, rangeError } = state;

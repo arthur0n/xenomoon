@@ -8,7 +8,7 @@ import { branchIsForIssue } from "../../lib/branch-issue.js";
 import { linkedWorktreeRoots } from "../../lib/linked-worktrees.js";
 import { realPathOr } from "../../lib/project-paths.js";
 import { loadWorkspace } from "../../lib/workspace.js";
-import { codeFolder, run } from "./issuekit-lib.js";
+import { codeFolder, issueKeyOf, run } from "./issuekit-lib.js";
 import { buildPlace, mainCheckout, worktreePath } from "./issuekit-worktree.js";
 import { branchDoctrine } from "./issuekit-push.js";
 
@@ -115,12 +115,12 @@ function childTree(issue, child, io) {
   if ((io.linked ?? linkedWorktreeRoots)(main).includes(real(sibling))) {
     const branch = git(["rev-parse", "--abbrev-ref", "HEAD"], sibling);
     if (!branch || branch === "HEAD") return { error: `${child.name}: the worktree ${sibling} is on no branch` }; // prettier-ignore
-    if (!branchIsForIssue(branch, issue))
+    if (!branchIsForIssue(branch, issueKeyOf(issue)))
       return { error: `${child.name}: the worktree ${sibling} is on ${branch}, not on the branch of #${issue}` }; // prettier-ignore
     return headed(sibling, branch, main, git);
   }
   const branch = git(["rev-parse", "--abbrev-ref", "HEAD"], main);
-  return branchIsForIssue(branch, issue) ? headed(main, branch, main, git) : null;
+  return branchIsForIssue(branch, issueKeyOf(issue)) ? headed(main, branch, main, git) : null;
 }
 
 /** The issue's trees, one per repo (#198). A project that is not a workspace of 2+ repos: today's

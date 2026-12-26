@@ -274,10 +274,40 @@ export function projectGithub(cwd, config) {
   return github;
 }
 
-/** The ISSUES repo: --repo > the settings' `github.issuesRepo` > `resolveCodeRepo`'s order.
- * `config`: the `.issuekit.json` the caller already found from `cwd` (omitted: found here).
+/** The home of the issue this CLI run acts on (#265): the repo whose issue list holds a repo key's
+ * issue (`x#12`), set once by `enterVerbIssue` (issuekit-issue-ref.js) beside the flags, never as
+ * `--repo`; null (a bare number, or no issue) = the issues repo as before.
+ * @type {string | null} */
+let issueHome = null;
+/** The repo key (`x#12`) `enterVerbIssue` resolved for this run, beside its home; null otherwise.
+ * @type {string | null} */
+let issueKey = null;
+
+/** @param {string | null} home @param {string | null} [key] the repo key the home belongs to */
+export function setIssueHome(home, key = null) {
+  issueHome = home;
+  issueKey = home ? key : null;
+}
+
+/** How this run names issue `num` in a branch, a worktree or a commit (#265): the repo key
+ * `enterVerbIssue` resolved (`x#12`) when `num` is its number, else `num` as given.
+ * @param {string | number} num @returns {string} */
+export function issueKeyOf(num) {
+  const n = /#(\d+)$/.exec(issueKey ?? "")?.[1];
+  return issueKey && n === String(num).replace(/^0+(?=\d)/, "") ? issueKey : String(num);
+}
+
+/** The ISSUES repo: the issue's home (`setIssueHome`) > --repo > the settings' `github.issuesRepo`
+ * > `resolveCodeRepo`'s order. `config`: the `.issuekit.json` the caller already found from `cwd`
+ * (omitted: found here).
  * @param {Flags} flags @param {string} [cwd] @param {FoundConfig} [config] @returns {string} */
 export function resolveRepo(flags, cwd = process.cwd(), config) {
+  return issueHome ?? issuesRepoAsBefore(flags, cwd, config);
+}
+
+/** `resolveRepo` without the issue's home. @param {Flags} flags @param {string} cwd
+ * @param {FoundConfig | undefined} config @returns {string} */
+function issuesRepoAsBefore(flags, cwd, config) {
   const flagRepo = str(flags.repo);
   if (flagRepo) return flagRepo;
   const c = config === undefined ? findConfig(cwd) : config;
@@ -330,16 +360,20 @@ export function resolveCodeRepo(flags, cwd = process.cwd(), config) {
  * refs, pull requests, checks and merges, `form` how this project's text cites an issue. With no
  * `github.issuesRepo` both are `resolveRepo`'s answer, as before; `--repo` is `flagRepos`'s.
  * @typedef {{ code: string, issues: string, form: import("../../lib/github-context.js").IssueRefForm }} VerbRepos */
-/** `verb`: the verb as typed (`cliVerb`), which `flagRepos` judges `--repo` for.
- * @param {Flags} flags @param {string} [cwd] @param {string} [verb] @returns {VerbRepos} */
-export function verbRepos(flags, cwd = process.cwd(), verb = cliVerb()) {
-  const flagRepo = str(flags.repo);
+/** `verb`: the verb as typed (`cliVerb`), which `flagRepos` judges `--repo` for. `home`: the
+ * issue's home (#265; default `setIssueHome`'s): issues are read there, the code repo stays the
+ * current folder's, and a `--repo` (only ever the home itself, `verbIssue`) moves nothing.
+ * @param {Flags} flags @param {string} [cwd] @param {string} [verb] @param {string | null} [home]
+ * @returns {VerbRepos} */
+export function verbRepos(flags, cwd = process.cwd(), verb = cliVerb(), home = issueHome) {
+  const f = home ? { ...flags, repo: undefined } : flags;
+  const flagRepo = str(f.repo);
   if (flagRepo) return flagRepos(flagRepo, cwd, findConfig(cwd), verb);
   const config = findConfig(cwd);
-  const issues = resolveRepo(flags, cwd, config);
+  const asBefore = issuesRepoAsBefore(f, cwd, config);
   const github = projectGithub(cwd, config);
-  const code = github?.issuesRepo ? resolveCodeRepo(flags, cwd, config) : issues;
-  return { code, issues, form: issueRefForm({ codeRepo: code, github }) };
+  const code = github?.issuesRepo ? resolveCodeRepo(f, cwd, config) : asBefore;
+  return { code, issues: home ?? asBefore, form: issueRefForm({ codeRepo: code, github }) };
 }
 
 /** The verbs that write to the code side or bind an issue to code (#140). */

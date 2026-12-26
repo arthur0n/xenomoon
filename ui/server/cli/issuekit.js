@@ -23,6 +23,7 @@ import {
   enterProjectIdentity,
 } from "./issuekit-lib.js";
 import { cmdNew, cmdPatch, cmdClose } from "./issuekit-issue.js";
+import { enterVerbIssue } from "./issuekit-issue-ref.js";
 import { cmdBranch, cmdPr, cmdPromote, refusePrefix } from "./issuekit-plumb.js";
 import { cmdDeployCheck } from "./issuekit-plumb.deploy.js";
 import { cmdBranchContained, cmdCleanup } from "./issuekit-cleanup.js";
@@ -444,6 +445,7 @@ async function main() {
   try {
     refusePrefix(flags); // gone from every verb (#197)
     enterProjectIdentity(sub, flags); // the binding first: before any flag or verb (#140)
+    enterVerbIssue(sub, pos, flags); // a repo key: its number to the verb, its home beside (#265)
     if (SWITCHES_USER.has(sub)) maybeSwitchUser(flags);
     await command(pos, flags);
   } catch (e) {

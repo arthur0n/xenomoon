@@ -2,9 +2,10 @@
  * checkout and repo the code action targets, and which repo holds the issues. Node builtins and
  * ui/lib only (hooks import it); it runs no process itself: the `.issuekit.json` lookup and the
  * gh/git fallback are injected by the caller, so each keeps its own runner and timeout. */
-import { codeChild, findWorkspace, githubSlug, workspaceChild } from "./workspace.js";
+import { codeChild, findWorkspace, githubSlug, projectRepos, workspaceChild } from "./workspace.js";
 import { readGithubSettings, resolveProjectDir } from "./project-settings.js";
 import { realPathOr } from "./project-paths.js";
+import { parseIssueRef } from "./issue-ref.js";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -103,14 +104,39 @@ export function issueRefsIn(text, form) {
   return out;
 }
 
-/** Whether `text` cites issue `num` in `form` (issueRefsIn).
- * @param {string} text @param {string | number} num @param {IssueRefForm} form @returns {boolean} */
-export const citesIssue = (text, num, form) =>
-  issueRefsIn(text, form).includes(String(Number(num)));
+/** The issue keys `text` cites (#265), each once, in order: what `issueRefsIn` reads (the number),
+ * plus a part that is exactly a repo key `x#N` (ui/lib/issue-ref.js, read as `x#N`, the repo
+ * lower-cased). Only a keyed issue's readers call it, so a one-repo project reads as before.
+ * @param {string} text @param {IssueRefForm} form @returns {string[]} */
+export function issueKeysIn(text, form) {
+  /** @type {string[]} */ const out = [];
+  for (const group of text.matchAll(/\(([^()\n]*)\)/g))
+    for (const part of (group[1] ?? "").split(/, ?/)) {
+      const n = CITE_PART[form].exec(part)?.[1];
+      const ref = n ? null : parseIssueRef(part);
+      const key = n ?? (ref?.repo ? ref.key : undefined);
+      if (key && !out.includes(key)) out.push(key);
+    }
+  return out;
+}
 
-/** The reference for issue `n` in `form`: `(#56)` or `(issue 56)`.
- * @param {number} n @param {IssueRefForm} form @returns {string} */
-export const renderIssueRef = (n, form) => (form === "words" ? `(issue ${n})` : `(#${n})`);
+/** Whether `text` cites issue `num` in `form` (issueRefsIn); a repo key `x#N` is cited `(x#N)`
+ * (issueKeysIn). @param {string} text @param {string | number} num @param {IssueRefForm} form
+ * @returns {boolean} */
+export const citesIssue = (text, num, form) => {
+  const ref = parseIssueRef(num);
+  if (ref?.repo) return issueKeysIn(text, form).includes(ref.key);
+  return issueRefsIn(text, form).includes(String(Number(num)));
+};
+
+/** The reference for issue `n` in `form`: `(#56)` or `(issue 56)`; a repo key `x#56` (#265) is
+ * `(x#56)` in either form. @param {number | string} n @param {IssueRefForm} form @returns {string} */
+export const renderIssueRef = (n, form) => {
+  const ref = parseIssueRef(n);
+  if (ref?.repo) return `(${ref.key})`;
+  const num = ref ? ref.number : Number(n);
+  return form === "words" ? `(issue ${num})` : `(#${num})`;
+};
 
 /** The issues repo a commit gate in `cwd` names to `gh` with -R ("" = the code repo, no -R) and the
  * reference of issue `n` in the project's form (#138, #140). No `issuesRepo` in the `github` block
@@ -120,7 +146,9 @@ export const renderIssueRef = (n, form) => (form === "words" ? `(issue ${n})` : 
  * `repos`: the project's count of code repos (a workspace's children, else 1). `codeRepo` (#198):
  * with 2+, the code repo of `cwd` in issuekit's order (`childRepo`: the child's own `.issuekit.json`,
  * the manifest remote, the checkout's origin), "" when `cwd` is in no child; with 1, "" (unused).
- * @param {string} cwd an absolute path @param {number} n
+ * A repo key `x#N` (#265): the issue lives in repo x's own list (its home, `projectRepos`), named
+ * with -R, and is cited `(x#N)`; a repo the workspace does not list, or with no GitHub remote, THROWS.
+ * @param {string} cwd an absolute path @param {number | string} n the number, or a repo key
  * @param {(dir: string) => string | null} remoteRepo
  * @returns {{ issuesRepo: string, ref: string, codeRepo: string, repos: number }} */
 export function gateIssueRef(cwd, n, remoteRepo) {
@@ -131,6 +159,12 @@ export function gateIssueRef(cwd, n, remoteRepo) {
   const repos = findWorkspace(realPathOr(cwd, (p) => path.resolve(p)))?.repos.length ?? 1;
   const code = repos > 1 ? resolveGithubContext(cwd, { ...deps, config: ownConfig, remoteRepo }) : null; // prettier-ignore
   const scope = { codeRepo: code?.codeRepo ?? "", repos };
+  const keyed = parseIssueRef(n);
+  if (keyed?.repo) {
+    const home = projectRepos(cwd).find((r) => r.name === keyed.repo)?.slug;
+    if (!home) throw new Error(`issue ${keyed.key}: repo "${keyed.repo}" is not a GitHub repo of this workspace`); // prettier-ignore
+    return { issuesRepo: home, ref: renderIssueRef(keyed.key, "hash"), ...scope };
+  }
   const issuesRepo = resolveGithubContext(cwd, deps).github?.issuesRepo;
   if (!issuesRepo) return { issuesRepo: "", ref: renderIssueRef(n, "hash"), ...scope };
   const form = issueRefForm(resolveGithubContext(cwd, { ...deps, remoteRepo }));

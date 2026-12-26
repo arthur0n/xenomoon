@@ -31,20 +31,23 @@ export function parseOpenPr(r) {
 }
 
 /** The base a branch's range leaves out when it has NO open pull request: for an issue's own branch
- * (`<prefix>/<N>-…`, issueOfBranch) that is neither the dev nor the prod branch, the bare dev name,
- * so a merged-in base is not judged as this push's; else none (today's range).
- * @param {OpenPr} open @param {string} branch @param {Doctrine} doctrine @returns {string | undefined} */
-export function issueBranchBase(open, branch, doctrine) {
-  if (open.state !== "none" || !doctrine || issueOfBranch(branch) === null) return undefined;
+ * (`<prefix>/<N>-…`, or `<prefix>/x-N-…` when `repos` holds `x`: issueOfBranch) that is neither the
+ * dev nor the prod branch, the bare dev name, so a merged-in base is not judged as this push's; else
+ * none (today's range). `repos`: the project's repo names (#265, `projectRepoNames`).
+ * @param {OpenPr} open @param {string} branch @param {Doctrine} doctrine @param {string[]} [repos]
+ * @returns {string | undefined} */
+export function issueBranchBase(open, branch, doctrine, repos = []) {
+  if (open.state !== "none" || !doctrine || issueOfBranch(branch, repos) === null) return undefined;
   return branch === doctrine.dev || branch === doctrine.prod ? undefined : doctrine.dev;
 }
 
 /** The base the range leaves out: the pull request's (`prBase`), else an issue branch's own
  * (`issueBranchBase`, also returned as `own`).
- * @param {string | undefined} prBase @param {OpenPr} open @param {string} branch @param {Doctrine} doctrine */
-export function rangeBase(prBase, open, branch, doctrine) {
+ * @param {string | undefined} prBase @param {OpenPr} open @param {string} branch @param {Doctrine} doctrine
+ * @param {string[]} [repos] the project's repo names (issueBranchBase) */
+export function rangeBase(prBase, open, branch, doctrine, repos = []) {
   if (prBase) return { base: prBase, own: undefined };
-  const own = issueBranchBase(open, branch, doctrine);
+  const own = issueBranchBase(open, branch, doctrine, repos);
   return { base: own, own };
 }
 

@@ -26,15 +26,24 @@ cmd="$(printf '%s' "$payload" | jq -r '.tool_input.command // empty' 2>/dev/null
 [ -n "$cmd" ] || exit 0
 
 # Only the two thread-fetch shapes. Everything else advances nothing and exits at once.
-fetch_re='(^|&&|\|\||;|\|)[[:space:]]*(rtk[[:space:]]+)?((gh[[:space:]]+issue[[:space:]]+view[[:space:]]+[0-9]+[^&|;]*comments)|((node[[:space:]]+[^[:space:]]*issuekit\.js|issuekit)[[:space:]]+show[[:space:]]+[0-9]+))'
+# `issuekit show` reads a repo key too (`x#12`, #265): its number is the part after the `#`.
+fetch_re='(^|&&|\|\||;|\|)[[:space:]]*(rtk[[:space:]]+)?((gh[[:space:]]+issue[[:space:]]+view[[:space:]]+[0-9]+[^&|;]*comments)|((node[[:space:]]+[^[:space:]]*issuekit\.js|issuekit)[[:space:]]+show[[:space:]]+([A-Za-z0-9._-]+#)?[0-9]+))'
 printf '%s' "$cmd" | grep -Eq "$fetch_re" || exit 0
 
 sid="$(printf '%s' "$payload" | jq -r '.session_id // empty' 2>/dev/null)"
 aid="$(printf '%s' "$payload" | jq -r '.agent_id // "main"' 2>/dev/null)"
 [ -n "$sid" ] || exit 0
 
-num="$(printf '%s' "$cmd" | grep -Eo '(view|show)[[:space:]]+[0-9]+' | head -1 | grep -Eo '[0-9]+')"
+arg="$(printf '%s' "$cmd" | grep -Eo '(view|show)[[:space:]]+([A-Za-z0-9._-]+#)?[0-9]+' | head -1 | awk '{print $2}')"
+num="${arg##*#}"
 repo="$(printf '%s' "$cmd" | grep -Eo '(-R|--repo)[[:space:]]+[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+' | head -1 | awk '{print $2}')"
+# A repo key's issue lives in its home repo, which no config here names: without -R, allow. A key
+# issuekit would refuse (repo keys off, or no key: shell-read.mjs --issue-ref fails) is let through
+# untouched and recorded nothing, so a refused show never turns its repeat into "already fetched".
+case "$arg" in *"#"*)
+  [ -n "$repo" ] || exit 0
+  node "$(dirname "$0")/shell-read.mjs" --issue-ref "$PWD" "$arg" >/dev/null 2>&1 || exit 0 ;;
+esac
 if [ -z "$repo" ]; then
   # issuekit resolves the repo from .issuekit.json; gh from the cwd remote. Same lookup, else allow.
   # A config at (or above) a multi-repo workspace parent (`.xenomoon/workspace.json`) does NOT name

@@ -4,7 +4,7 @@
 // a How far of "no commit" is refused before the merge. It pushes nothing. With `--upstream`
 // (#236) it takes the base repo update instead and stops before the commit
 // (issuekit-plumb.branch-update.upstream.js).
-import { verbRepos } from "./issuekit-lib.js";
+import { issueKeyOf, verbRepos } from "./issuekit-lib.js";
 import { gh } from "./issuekit-remote.js";
 import { gitRunIn } from "./issuekit-checkout.js";
 import { readOpenPr } from "./issuekit-push.js";
@@ -12,7 +12,7 @@ import { locateIssueTree } from "./issue-tree.js";
 import { readCommitHowFar } from "./issuekit-commit.howfar.js";
 import { mergeBase, remoteOf, remoteRepo, resolveCommand } from "./issuekit-plumb.resolve.js";
 import { renderIssueRef } from "../../lib/github-context.js";
-import { branchIsForIssue } from "../../lib/branch-issue.js";
+import { branchIsForIssue, issueNamePart } from "../../lib/branch-issue.js";
 import { baseRepoSettingsDir } from "./base-repo.js";
 import { takeUpdate } from "./issuekit-plumb.branch-update.upstream.js";
 
@@ -58,8 +58,8 @@ function assertNoPr(open, branch) {
 function assertIssueBranch(tree, head, bases, num) {
   if (bases.includes(head))
     throw new Error(`${tree} is on ${head}, a base branch; branch update merges only into issue #${num}'s own branch. Nothing done.`); // prettier-ignore
-  if (!branchIsForIssue(head, num))
-    throw new Error(`${tree} is on ${head}, which is not issue #${num}'s branch (<prefix>/${num}-<slug>); nothing done.`); // prettier-ignore
+  if (!branchIsForIssue(head, issueKeyOf(num)))
+    throw new Error(`${tree} is on ${head}, which is not issue #${num}'s branch (<prefix>/${issueNamePart(issueKeyOf(num))}-<slug>); nothing done.`); // prettier-ignore
 }
 
 /** The branch check: under push-to-main the base repo update (#236) runs on the main branch
@@ -105,7 +105,7 @@ export function branchUpdate(num, base, flags, deps = {}) {
     return takeUpdate({ tree, head, num, codeRepo: repos.code, settingsDir: baseRepoSettingsDir(cwd), g }); // prettier-ignore
   const stop = (deps.howFar ?? (() => howFarOrRefuse(repos.issues, num, deps.gh ?? gh)))();
   if (stop) throw new Error(`the issue's How far line refuses this commit:\n  ${stop}`);
-  const tag = ` ${renderIssueRef(Number(num), repos.form)}`;
+  const tag = ` ${renderIssueRef(issueKeyOf(num), repos.form)}`;
   const env = deps.env ?? process.env;
   return mergeBase({ tree, head, base, remote, target: `${remote}/${base}`, again: branchUpdateCommand(num), tag, subject: `merge: ${base} into ${head}${tag}`, mark: "branch-update", g, env }); // prettier-ignore
 }

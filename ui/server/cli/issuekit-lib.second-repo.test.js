@@ -8,7 +8,8 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { findConfig, verbRepos } from "./issuekit-lib.js";
+import { findConfig, verbRepos, resolveRepo, setIssueHome } from "./issuekit-lib.js";
+import { verbIssue, enterVerbIssue } from "./issuekit-issue-ref.js";
 import { cmdWorktree } from "./issuekit-worktree.js";
 import { resolveGithubContext } from "../../lib/github-context.js";
 import { readIssueHowFar } from "../mcp-tools/publish-tool.ctx.js";
@@ -81,6 +82,90 @@ test("readIssueHowFar at the parent of two repos reads the issue on the issues r
   };
   assert.equal(readIssueHowFar("7", ROOT, { run }), "push");
   assert.deepEqual(calls, [["gh", "issue", "view", "7", "-R", "acme-co/alpha-app", "--json", "body"]]); // prettier-ignore
+});
+
+// #265 slice 2: a workspace of three repos x, y, z, each with its own issue list (no shared
+// `github.issuesRepo`). Repo keys are turned on with the test-only `keysOn`.
+const KEYS = realpathSync(mkdtempSync(path.join(tmpdir(), "ik-keys-")));
+const ONE = realpathSync(mkdtempSync(path.join(tmpdir(), "ik-one-"))); // a one-repo project
+after(() => {
+  setIssueHome(null);
+  rmSync(KEYS, { recursive: true, force: true });
+  rmSync(ONE, { recursive: true, force: true });
+});
+const ownLists = JSON.stringify({ github: { user: "acme-bot", commitEmail: "dev@example.invalid" } }); // prettier-ignore
+for (const dir of [KEYS, ONE]) {
+  mkdirSync(path.join(dir, ".xenomoon"));
+  writeFileSync(path.join(dir, ".xenomoon", "settings.json"), ownLists);
+}
+const XYZ = ["x", "y", "z"].map((n) => ({ name: n, path: n, remote: `git@github.com:acme/${n}.git` })); // prettier-ignore
+writeFileSync(path.join(KEYS, ".xenomoon", "workspace.json"), JSON.stringify({ version: 1, repos: XYZ })); // prettier-ignore
+for (const r of XYZ) mkdirSync(path.join(KEYS, r.name));
+const Y = path.join(KEYS, "y");
+const ON = { cwd: Y, keysOn: true };
+
+test("in repo y, x#1 resolves to home x: issues read at x, code stays y; the verb gets 1", () => {
+  assert.deepEqual(verbIssue("x#1", {}, ON), { key: "x#1", number: "1", home: "acme/x" });
+  assert.deepEqual(verbRepos({}, Y, "show", "acme/x"), { code: "acme/y", issues: "acme/x", form: "hash" }); // prettier-ignore
+  const pos = ["x#1"];
+  try {
+    assert.deepEqual(enterVerbIssue("show", pos, { repo: "acme/x" }, ON)?.home, "acme/x");
+    assert.deepEqual(pos, ["1"]);
+    assert.equal(resolveRepo({}, Y), "acme/x");
+    assert.deepEqual(verbRepos({ repo: "acme/x" }, Y, "commit"), { code: "acme/y", issues: "acme/x", form: "hash" }); // prettier-ignore
+  } finally {
+    setIssueHome(null);
+  }
+});
+
+test("a bare number behaves as before on every verb: left as typed, no home, repos unchanged", () => {
+  /** @type {[string, string[]][]} */
+  const cases = [
+    ["show", ["12"]],
+    ["commit", ["#12"]],
+    ["branch", ["update", "12"]],
+    ["pr", ["merge", "12"]],
+    ["search", ["12"]],
+    ["finding", ["add", "12"]],
+  ];
+  for (const [verb, pos] of cases) {
+    const before = [...pos];
+    assert.equal(enterVerbIssue(verb, pos, { issue: "12" }, ON), null, verb);
+    assert.deepEqual(pos, before, verb);
+  }
+  assert.equal(resolveRepo({}, Y), "acme/y");
+  assert.deepEqual(verbIssue("#12", {}, ON), { key: "12", number: "12", home: null });
+  assert.deepEqual(verbRepos({}, Y, "show"), { code: "acme/y", issues: "acme/y", form: "hash" });
+});
+
+test("refused: any repo key while the switch is off", () => {
+  assert.throws(() => enterVerbIssue("show", ["x#1"], {}, { cwd: Y }), /x#1.*not on yet/);
+  assert.throws(() => enterVerbIssue("push-check", [], { issue: "x#1" }, { cwd: Y }), /not on yet/);
+});
+
+test("refused: a key with a --repo other than its home", () => {
+  assert.throws(() => verbIssue("x#1", { repo: "acme/y" }, ON), /lives in acme\/x; --repo acme\/y names another repo/); // prettier-ignore
+});
+
+test("refused: a key on a pull-request-number verb", () => {
+  for (const sub of ["update", "merge", "retarget"])
+    assert.throws(() => enterVerbIssue("pr", [sub, "x#1"], {}, ON), /takes a pull request number: "x#1"/, sub); // prettier-ignore
+});
+
+test("refused: a key on finding, search and new", () => {
+  assert.throws(() => enterVerbIssue("finding", ["add", "x#1"], {}, ON), /issuekit finding takes no issue: "x#1"/); // prettier-ignore
+  assert.throws(() => enterVerbIssue("search", ["boom", "x#1"], {}, ON), /issuekit search takes no issue/); // prettier-ignore
+  assert.throws(
+    () => enterVerbIssue("new", [], { issue: "x#1" }, ON),
+    /issuekit new takes no issue/,
+  );
+});
+
+test("refused: a key naming no repo of the project, or outside a multi-repo project", () => {
+  assert.throws(() => verbIssue("w#1", {}, ON), /not one of this project's repos \(x, y, z\)/);
+  assert.throws(() => verbIssue("x#1", {}, { cwd: ONE, keysOn: true }), /not a multi-repo project/); // prettier-ignore
+  // alpha-app and alpha-site share one list (github.issuesRepo): not a project of own lists
+  assert.throws(() => verbIssue("alpha-app#1", {}, { cwd: SITE, keysOn: true }), /not a multi-repo project/); // prettier-ignore
 });
 
 test("issuekit worktree at the parent of two repos refuses, naming the repos", () => {

@@ -6,7 +6,8 @@
 // pulls; the only switch is that new issue branch, made from a clean, current main checkout.
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { ghNode, verbRepos, maybeSwitchUser, plumbMark, str, codeFolder, findConfig } from "./issuekit-lib.js"; // prettier-ignore
+import { ghNode, verbRepos, maybeSwitchUser, plumbMark, str, codeFolder, findConfig, issueKeyOf } from "./issuekit-lib.js"; // prettier-ignore
+import { issueNamePart } from "../../lib/branch-issue.js";
 import { prTarget, noWay, issueBranchName, branchIsForIssue } from "./issuekit-plumb.js";
 import { branchDoctrine } from "./issuekit-push.js";
 import { checkoutState, gitRunIn } from "./issuekit-checkout.js";
@@ -59,10 +60,11 @@ export function worktreeOfBranch(cwd, branch) {
   return rec?.[0]?.startsWith("worktree ") ? rec[0].slice("worktree ".length) : null;
 }
 
-/** The sibling worktree path of issue `num`: `<parent of main>/<basename of main>-<num>`.
+/** The sibling worktree path of issue `num`: `<parent of main>/<basename of main>-<num>`; for a
+ * repo key `x#N` (#265: given, or this run's `issueKeyOf`) `<basename of main>-x-N`.
  * @param {string} main @param {string | number} num @returns {string} */
 export function worktreePath(main, num) {
-  return path.join(path.dirname(main), `${path.basename(main)}-${num}`);
+  return path.join(path.dirname(main), `${path.basename(main)}-${issueNamePart(issueKeyOf(num))}`);
 }
 
 /** Where the work on an issue is built under the way `ways` (`branchDoctrine`): "worktree" — a
@@ -156,7 +158,7 @@ function refuseUnnamed(git_, num, branch) {
   if (branchIsForIssue(branch, num)) return;
   if (upstreamOf(git_, branch).short) return;
   const name = issueBranchName(num, (branch.split("/").at(-1) ?? "").replace(/^\d+-/, ""));
-  throw new Error(`worktree: ${branch} exists only here, has no upstream and is not named for issue ${num} (<prefix>/${num}-…), so Publish could not push it; nothing made. Rename it first: git branch -m ${shq(branch)} ${shq(name)}`); // prettier-ignore
+  throw new Error(`worktree: ${branch} exists only here, has no upstream and is not named for issue ${num} (<prefix>/${issueNamePart(issueKeyOf(num))}-…), so Publish could not push it; nothing made. Rename it first: git branch -m ${shq(branch)} ${shq(name)}`); // prettier-ignore
 }
 
 /** Is origin known NOT to have `name` (ls-remote exit 2)? An unanswered ask (hasRemote throws)
@@ -302,7 +304,7 @@ function commitOf(git_, rev) {
  * @param {string | number} num @param {string} at @param {string} main */
 function proofWorktree(num, at, main) {
   const git_ = gitRunIn(main);
-  const target = worktreePath(main, `${num}-proof`);
+  const target = worktreePath(main, `${issueKeyOf(num)}-proof`);
   if (existsSync(target))
     throw new Error(`worktree: ${target} already exists; nothing made. When the earlier Proof there is done, remove it (git -C ${shq(main)} worktree remove ${shq(target)}) and run this again`); // prettier-ignore
   let sha = commitOf(git_, at);

@@ -2,13 +2,13 @@
 // PR number and never assemble raw `gh`/`git` themselves, so the branch naming, the base
 // resolution, the squash-safe containment check and the green-gate all stay deterministic.
 
-import { cfgOf, parseObject, plumbMark, resolveCodeRepo, maybeSwitchUser, slugify, str, verbRepos } from "./issuekit-lib.js"; // prettier-ignore
+import { cfgOf, issueKeyOf, parseObject, plumbMark, resolveCodeRepo, maybeSwitchUser, slugify, str, verbRepos } from "./issuekit-lib.js"; // prettier-ignore
 import { run, gh, ghNode, assertMayWriteRemote } from "./issuekit-remote.js";
 import { branchDoctrine, waysFolder, citedIssues, enterCodeFolder, stopWays } from "./issuekit-push.js"; // prettier-ignore
 import { issueRefsIn, renderIssueRef } from "../../lib/github-context.js";
 import { readHowFar, howFarStop } from "./how-far.js";
 import { decideMerge } from "../../lib/merge-decision.js";
-import { branchIsForIssue } from "../../lib/branch-issue.js";
+import { branchIsForIssue as branchForKey, issueNamePart } from "../../lib/branch-issue.js";
 import { frameworkRepo } from "../../lib/framework-remote.js";
 import { FRAMEWORK_DIR } from "./issuekit-framework.js";
 import { cmdPrResolve, resolveCommand } from "./issuekit-plumb.resolve.js";
@@ -68,12 +68,13 @@ export function promoteLane(flags, ways) {
   return { from, to };
 }
 
-/** The issue's work branch name, the one convention: `<prefix>/<N>-<slug of the title>`; the
- * prefix only from the project's setting (`.issuekit.json` `branchPrefix`, given or read from
- * the cwd), else `fix`. No flag sets it (#197).
+/** The issue's work branch name, the one convention: `<prefix>/<N>-<slug of the title>`, for a
+ * repo key `x#N` (#265: given, or this run's `issueKeyOf`) `<prefix>/x-N-<slug>`; the prefix only
+ * from the project's setting (`.issuekit.json` `branchPrefix`, given or read from the cwd), else
+ * `fix`. No flag sets it (#197).
  * @param {string | number} num @param {string} title @param {string} [prefix] @returns {string} */
 export function issueBranchName(num, title, prefix) {
-  return `${prefix ?? cfgOf().branchPrefix ?? "fix"}/${num}-${slugify(title)}`;
+  return `${prefix ?? cfgOf().branchPrefix ?? "fix"}/${issueNamePart(issueKeyOf(num))}-${slugify(title)}`; // prettier-ignore
 }
 
 /** `--prefix` is gone from every verb (#197): refuse it before anything runs. @param {Flags} flags */
@@ -82,9 +83,11 @@ export function refusePrefix(flags) {
     throw new Error("--prefix is gone: an issue branch is <prefix>/<N>-<title words>, the prefix only from .issuekit.json branchPrefix; nothing done"); // prettier-ignore
 }
 
-// Is `branch` named for issue `issue` by that one convention? The rule lives in ui/lib (the package
-// gate of #179 reads it too); re-exported here for issuekit's callers.
-export { branchIsForIssue };
+/** Is `branch` named for issue `issue` by that one convention? The rule lives in ui/lib (the package
+ * gate of #179 reads it too); here the issue is this run's key (`issueKeyOf`, #265).
+ * @param {string} branch @param {string | number | boolean | undefined} issue @returns {boolean} */
+export const branchIsForIssue = (branch, issue) =>
+  branchForKey(branch, typeof issue === "boolean" || issue === undefined ? issue : issueKeyOf(issue)); // prettier-ignore
 
 /** push-check may set the upstream: `--set-upstream` (a brief named remote+branch), or `--issue <N>`
  * and the branch is named for issue N. @param {string} branch @param {Flags} flags */

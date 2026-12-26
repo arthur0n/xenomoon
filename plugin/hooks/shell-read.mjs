@@ -11,9 +11,9 @@
 // command: `echo "git commit"` and `issuekit commit 5 -m "git commit"` are not commits.
 // The reader cannot be loaded, or throws → nothing on stdout, a message on stderr, exit 1.
 //
-// `shell-read.mjs --issue-ref <folder> <N>`: the commit gate's issue context (#140), from ONE
+// `shell-read.mjs --issue-ref <folder> <N|x#N>`: the commit gate's issue context (#140), from ONE
 // type-checked function (`gateIssueRef` in ui/lib/github-context.js), the checkout's origin read
-// with git here: {"issuesRepo":"owner/name"|"","ref":"(#N)"|"(issue N)","codeRepo":"owner/name"|"",
+// with git here: {"issuesRepo":"owner/name"|"","ref":"(#N)"|"(issue N)"|"(x#N)","codeRepo":"owner/name"|"",
 // "repos":<count of code repos>} (#198: codeRepo is set only with 2+ repos). Settings that cannot be
 // read → the reason on stdout and stderr, exit 1 (the gate asks).
 import { Buffer } from "node:buffer";
@@ -57,7 +57,7 @@ function originRepo(slug, dir) {
   }
 }
 
-/** The `--issue-ref` mode. @param {string} root @param {string} dir @param {number} n */
+/** The `--issue-ref` mode. @param {string} root @param {string} dir @param {number | string} n */
 async function issueRef(root, dir, n) {
   const lib = (/** @type {string} */ f) => import(path.join(root, "ui", "lib", f));
   const { gateIssueRef } = await lib("github-context.js");
@@ -67,11 +67,27 @@ async function issueRef(root, dir, n) {
   process.stdout.write(`${JSON.stringify(out)}\n`);
 }
 
+/** The issue of `arg`: digits as before (a number), or a repo key `x#12` (ui/lib/issue-ref.js,
+ * #265) as its key, read at its home and cited `(x#12)` (gateIssueRef); refused while repo-prefixed
+ * issues are off; NaN for anything else.
+ * @param {string} root @param {string} arg @returns {Promise<number | string>} */
+async function issueNumberOf(root, arg) {
+  if (/^[0-9]+$/.test(arg)) return Number(arg);
+  const { parseIssueRef, MULTI_REPO_KEYS } = await import(path.join(root, "ui", "lib", "issue-ref.js")); // prettier-ignore
+  const ref = parseIssueRef(arg);
+  if (!ref?.repo) return NaN;
+  if (!MULTI_REPO_KEYS)
+    throw new Error(`issue "${ref.key}" names a repo, and repo-prefixed issues are not on yet`);
+  return ref.key;
+}
+
 if (process.argv[2] === "--issue-ref") {
   try {
-    const n = /^[0-9]+$/.test(process.argv[4] ?? "") ? Number(process.argv[4]) : NaN;
-    if (Number.isNaN(n)) throw new Error("--issue-ref needs a folder and an issue number");
-    await issueRef(await frameworkRoot(), process.argv[3] || process.cwd(), n);
+    const root = await frameworkRoot();
+    const n = await issueNumberOf(root, process.argv[4] ?? "");
+    if (typeof n === "number" && Number.isNaN(n))
+      throw new Error("--issue-ref needs a folder and an issue number");
+    await issueRef(root, process.argv[3] || process.cwd(), n);
   } catch (e) {
     const why = e instanceof Error ? e.message : String(e);
     process.stdout.write(why);

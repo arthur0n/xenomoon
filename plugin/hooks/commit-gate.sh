@@ -103,11 +103,14 @@ if [ -z "$xm_present" ]; then
   exit 0
 fi
 xm_issue="$(printf '%s' "$payload" | jq -r '.xenomoon_issue | if type == "string" then . else tojson end' 2>/dev/null)"
-if ! [[ "$xm_issue" =~ ^[0-9]+$ ]]; then
-  decision ask "The commit came with an issue field the gate cannot use: \"${xm_issue:0:80}\" is not an issue number (digits only). Approve only if you know this commit is green; otherwise run \`issuekit commit <N>\` with the issue's number."
+# A repo key `x#N` (#265) is the issue N of repo x's own list: `key` names it (`(x#N)`, flow-reject),
+# `n` is its number; shell-read.mjs refuses it while repo-prefixed issues are off (the gate asks).
+if ! [[ "$xm_issue" =~ ^([A-Za-z0-9._-]+#)?[0-9]+$ ]]; then
+  decision ask "The commit came with an issue field the gate cannot use: \"${xm_issue:0:80}\" is not an issue number (digits, or a repo key x#N). Approve only if you know this commit is green; otherwise run \`issuekit commit <N>\` with the issue's number."
   exit 0
 fi
-n="$xm_issue"
+key="$xm_issue"
+n="${xm_issue##*#}"
 
 # Everything below is about ONE repo: the one this commit runs in. Reading the issue of one folder
 # while comparing SHAs in another would judge one repo's commit by another repo's pipeline state, and
@@ -122,9 +125,9 @@ repo_dir="${payload_cwd:-$PWD}"
 # block it is the code repo gh resolves from the folder, named `(#N)`. A settings file that cannot be
 # read, or no node, asks: the issue's repo is not known.
 ctx=""
-command -v node >/dev/null 2>&1 && ctx="$(node "$hook_dir/shell-read.mjs" --issue-ref "$repo_dir" "$n" 2>/dev/null)"
+command -v node >/dev/null 2>&1 && ctx="$(node "$hook_dir/shell-read.mjs" --issue-ref "$repo_dir" "$key" 2>/dev/null)"
 if ! printf '%s' "$ctx" | jq -e '(.issuesRepo | type == "string") and (.ref | type == "string" and length > 0)' >/dev/null 2>&1; then
-  decision ask "The gate could not tell which repo holds issue $n (${ctx:-node or plugin/hooks/shell-read.mjs could not run}). Approve only if you know this commit is green."
+  decision ask "The gate could not tell which repo holds issue $key (${ctx:-node or plugin/hooks/shell-read.mjs could not run}). Approve only if you know this commit is green."
   exit 0
 fi
 issues_repo="$(printf '%s' "$ctx" | jq -j '.issuesRepo')"
@@ -141,8 +144,11 @@ fi
 
 # How every message below names the issue. One-repo project: `#N`. With an issues repo `#N` would
 # name the CODE repo's issue N, so it reads `issue N (<issues repo>)`. `issue_tag` follows the word
-# "issue" in a message; `issue_at` stands alone.
-if [ -n "$issues_repo" ]; then
+# "issue" in a message; `issue_at` stands alone. A repo key names itself (`x#N`, its home is -R).
+if [ "$key" != "$n" ]; then
+  issue_tag="$key"
+  issue_at="$key"
+elif [ -n "$issues_repo" ]; then
   issue_tag="$n ($issues_repo)"
   issue_at="issue $issue_tag"
 else
@@ -361,7 +367,7 @@ content_check() {
     diff_lanes="${diff_lanes}review's mark review-content $(short "$review_content")"
   fi
   if [ -n "$diff_lanes" ]; then
-    line="$(node "$hook_dir/flow-reject.mjs" "$repo_dir" "$n" "$fp" 2>/dev/null)"
+    line="$(node "$hook_dir/flow-reject.mjs" "$repo_dir" "$key" "$fp" 2>/dev/null)"
     [ -n "$line" ] || line="The flow task could not be moved (node or flow-reject.mjs could not run)."
     decision deny "Gate: the content of $issue_at changed after the pass — $diff_lanes, the content being committed is $(short "$fp"). The pass is cancelled; a refused content spends no fix round. $line Go back to the flow's Fix step: repair, then a new QA and review pass on this content."
     return

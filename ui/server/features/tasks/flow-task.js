@@ -281,8 +281,12 @@ function noIssueGate(list, { preset, main, repos }) {
   return { ...r, message: r.message.replace(/^question refused: /, `question refused: ${note}`) };
 }
 
+/** Where a question passes: the OWNER_STOPS and Proof, for the go-live question of
+ * plugin/docs/flow/proof.md (#273). Waiting for the proof and Proof failed stay refused. */
+const QUESTION_PASSES = new Set([...OWNER_STOPS, "proof"]);
+
 /**
- * May a question go to the owner about `issue` now? Only at an OWNER_STOPS state. No open flow
+ * May a question go to the owner about `issue` now? Only at an OWNER_STOPS state or at Proof. No open flow
  * task, or a flow task that cannot be read → it passes. No issue → noIssueGate.
  * @param {Task[]} list @param {string | number | null | undefined} issue
  * @param {{ preset?: string, buildOutside?: boolean, main?: boolean } & IssueScope} [opts] `preset`, the preset
@@ -304,13 +308,14 @@ export function questionGate(list, issue, opts = {}) {
   const key = r.key;
   const state = stateOf(r.task);
   const at = state?.at;
-  if (!state || !at || OWNER_STOPS.includes(at)) return { ok: true };
+  // At Proof the go-live question reaches the owner directly, no holder card first (#273, proof.md).
+  if (!state || !at || QUESTION_PASSES.has(at)) return { ok: true };
   const allowed = allowedMoves(state);
   // Done is no active flow; and a refusal never goes out with an empty way out.
   if (at === DONE || !allowed.length) return { ok: true };
   if (opts.buildOutside && at === "build")
     return { ok: false, at, message: `question refused: ${waitsForCommit(key)}` };
-  const stops = OWNER_STOPS.map((id) => DISPLAY_NAMES[id] ?? id).join("; ");
+  const stops = [...OWNER_STOPS.map((id) => DISPLAY_NAMES[id] ?? id), "Proof (the go-live question)"].join("; "); // prettier-ignore
   return {
     ok: false,
     at,

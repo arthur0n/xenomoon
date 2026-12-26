@@ -78,7 +78,7 @@ export const proofNudge = (t) =>
 export function proofStartText(flow) {
   const n = flow.issue;
   const waiting = flow.at === "waiting-proof";
-  const run = `run Proof for ${issueLabel(n)} as plugin/docs/flow/proof.md says, on the merged work, with no question to the owner.`; // prettier-ignore
+  const run = `run Proof for ${issueLabel(n)} as plugin/docs/flow/proof.md says, on the merged work, with no question to the owner except the go-live card of proof.md.`; // prettier-ignore
   return [
     `Start the proof now: ${issueLabel(n)} is merged and at ${waiting ? "Waiting for the proof" : "Proof"}; the proof does not wait for the owner.`, // prettier-ignore
     waiting

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { PROOF_RETRY_MS, makeProofDelivery, proofText } from "./outside-landing.proof.js";
 import { SWEEP_EVERY_MS, startOutsideLanding } from "./outside-landing.start.js";
 import { readCommand } from "../../../lib/consequential.read.js";
-import { PROOF_QUIET_MS, PROOF_TRIES, startOn } from "./proof-run.js";
+import { PROOF_QUIET_MS, PROOF_TRIES, proofStartText, startOn } from "./proof-run.js";
 import { move } from "./flow-machine.js";
 
 /** The commands a Proof turn prints: its backticked spans. @param {string} text */
@@ -246,6 +246,42 @@ test("hub-built: paused, or the deploy not finished, starts nothing", async () =
     assert.equal(s.got.length, 0, JSON.stringify(o));
     assert.equal(runOf(board), undefined, JSON.stringify(o));
   }
+});
+
+test("hub-built: an open board question on the issue, or naming none, starts nothing; once answered the proof starts (#273)", async () => {
+  /** @param {string} issue @param {string | undefined} asks */
+  const question = (issue, asks) => /** @type {import("../../../lib/types.js").Task} */ (/** @type {unknown} */ ({ id: "q1", kind: "question", status: "pending", ...(asks === undefined ? {} : { issue: asks }) })); // prettier-ignore
+  for (const [issue, asks] of [
+    ["7", "7"],
+    ["x#1", "x#1"],
+    ["7", undefined],
+  ]) {
+    const q = question(String(issue), asks);
+    const board = [hubTask({ issue }), q];
+    const s = session();
+    const d = hubDelivery(board, [s]);
+    await d.deliver(board);
+    d.clock.now = 2 * PROOF_QUIET_MS;
+    await d.deliver(board);
+    assert.equal(s.got.length, 0, `${issue} ${asks}`);
+    q.status = "done";
+    await d.deliver(board);
+    assert.equal(s.got.length, 1, `${issue} ${asks}`);
+  }
+  // A question about another issue does not hold it.
+  const board = [hubTask(), question("7", "8")];
+  const s = session();
+  const d = hubDelivery(board, [s]);
+  await d.deliver(board);
+  d.clock.now = 2 * PROOF_QUIET_MS;
+  await d.deliver(board);
+  assert.equal(s.got.length, 1);
+});
+
+test("the proof's start texts allow only the go-live card of proof.md as a question (#273)", () => {
+  assert.match(proofText(due().flow), /no question to the owner except the go-live card of plugin\/docs\/flow\/proof\.md/); // prettier-ignore
+  for (const at of ["proof", "waiting-proof"])
+    assert.match(proofStartText(hubTask({ at, issue: "x#1" }).flow), /x#1[\s\S]*no question to the owner except the go-live card of proof\.md/, at); // prettier-ignore
 });
 
 test("hub-built: while the run's session still works there is no second start; once it is gone another session gets it", async () => {

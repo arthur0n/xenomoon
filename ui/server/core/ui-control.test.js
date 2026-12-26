@@ -351,6 +351,23 @@ test("a main-loop issuekit commit with a quoted git push draws no push denial or
   assert.ok(real.res?.behavior === "deny" || real.asked.length > 0, "a real push is still gated");
 });
 
+// #273: the go-live procedure is one command: the hub's gate adds no card or refusal of its own (the
+// owner's one yes is the ordinary approval of that command); a pull after the merge names cleanup.
+test("a go-live script with its parameters draws no hub card or denial; a main-loop pull names issuekit cleanup --apply (#273)", async () => {
+  for (const cmd of [
+    "./scripts/go-live.sh --repos x,y --dry-run",
+    "bash scripts/go-live.sh --repos x,y",
+  ]) {
+    const { res, asked } = await mainGate(cmd);
+    assert.notEqual(res?.behavior, "deny", `${cmd}: ${JSON.stringify(res)}`);
+    assert.deepEqual(asked, [], cmd);
+  }
+  const { res } = await mainGate("git pull --ff-only");
+  assert.ok(res?.behavior === "deny" && res.message.startsWith(TREE_DENY), JSON.stringify(res));
+  assert.match(res.message, /issuekit cleanup --apply/);
+  assert.doesNotMatch(res.message, /developer agent|mcp__ui__pass/);
+});
+
 // #76: any agent of the session may call the library tool with no prompt; its name is stamped as
 // `_by` over whatever the model sent.
 test("the library tool is auto-allowed for any agent, with the caller stamped as _by", () => {

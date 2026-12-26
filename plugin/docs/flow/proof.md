@@ -18,10 +18,22 @@ Agent: `uat-runner`. Job: confirm it works in production, as the Design's proof 
 
 ## Starting the proof
 
-- `[code]` Publish's last answer says "Start the proof now" only when the issue reached Waiting for the proof. The session then moves it to Proof and runs the proof on the merged work, with no question to the owner.
-- `[code]` If it does not, the end-of-turn reminder starts it, or the hub after 5 quiet minutes once the deploy is finished. No session open: the hub opens one. Paused: it waits.
+- `[code]` Publish's last answer says "Start the proof now" only when the issue reached Waiting for the proof. The session then moves it to Proof and runs the proof on the merged work, with no question to the owner except the go-live card below.
+- `[code]` If it does not, the end-of-turn reminder starts it, or the hub after 5 quiet minutes once the deploy is finished. No session open: the hub opens one. Paused: it waits. While a board question that may be about the issue is open, the hub does not start it: the proof waits for the answer.
 - `[code]` After 3 starts nothing starts the proof again, and one notice says so.
-- `[code]` Waiting for the proof and Proof failed are not owner stops: no question to the owner there (a question at Proof failed is refused).
+- `[code]` Waiting for the proof and Proof failed are not owner stops: no question to the owner there (a question at either is refused). At Proof the go-live question passes directly, with no "stopped at Proof" card first.
+
+## The go-live
+
+The owner is asked only the real decisions. What he approved in Direction or in the contract is not asked again here. A go-live that follows a named procedure stops him at most 3 times: the merge, the procedure with its parameters, the result.
+
+- `[judgment]` The only questions at Proof are the go-live card and the result ("does production work", on today's wait card where the project has one, e.g. coghatch). Nothing else is asked.
+- `[judgment]` A project names its go-live procedure in its `CLAUDE.md`: one script and its parameters. Run its dry-run first (read-only, no approval needed), then send one go-live card: the one command, script and parameters, and the dry-run output. The owner's yes runs that command once, exactly as shown, and covers every command inside the script: no other card.
+- `[judgment]` A command outside the script is still asked one by one.
+- `[judgment]` If this issue changed the script or its `CLAUDE.md` entry, the card says so, and each command inside it is asked one by one.
+- `[judgment]` Paste the script's output on the issue (the proof record's evidence).
+- `[judgment]` The hub does not know when the go-live can happen: the script waits for it in its dry-run (one run, at most 60 minutes).
+- `[code]` After the merge, `git pull` and deleting the merged branch are not asked: a pull in the main session is pointed to `issuekit cleanup --apply`, which fast-forwards main, and the publish tool's merge deletes the branch.
 
 ## Ending the proof
 

@@ -59,3 +59,8 @@ The twelve steps and their agents are core. Only what is specific to this stack 
   The agent moves Proof → Waiting for the owner with a why; the card offers "Go on at Proof" and
   "Go to Proof failed".
   There is no offline close here: an unrun Design proof line is not a `works` with `notRun`.
+  A go-live that the repo's `CLAUDE.md` names as one script with parameters follows "The go-live"
+  of `plugin/docs/flow/proof.md`: the owner sees one card, the command and its dry-run, and his
+  yes runs it once with every command inside it; a command outside it is asked one by one, and
+  the output is pasted on the issue. That card and the wait card above are the only Proof
+  questions.

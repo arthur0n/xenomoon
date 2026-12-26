@@ -2,7 +2,7 @@
  * plugin/hooks/block-main-loop-mutations.sh and its web twin in ui/server/core/ui-control.js.
  * Each refusal names exactly ONE next step:
  *   - a named tool, only for what that tool does (commit, push, create a worktree, clean up a
- *     finished one, update from the base);
+ *     finished one and fast-forward main after a merge (a pull, #273), update from the base);
  *   - the owner card, the pass tool, for a git change no tool makes (rename, tag, remote change,
  *     force push, unmerged branch delete, any other worktree command, `git merge --abort`/`--quit`)
  *     — named only inside a project session, the one place the pass tool exists;
@@ -30,7 +30,7 @@ const BRANCH_CARD_RE =
 const BRANCH_DELETE_RE = /^(?:-[A-Za-z]*d[A-Za-z]*|--delete)$/;
 /** Code work: the developer's, whatever form. */
 const CODE_SUB = new Set(
-  "rebase cherry-pick revert am apply reset stash restore switch checkout rm mv clean pull submodule".split(
+  "rebase cherry-pick revert am apply reset stash restore switch checkout rm mv clean submodule".split(
     " ",
   ),
 );
@@ -67,15 +67,24 @@ function branchRoute(rest) {
   return rest.some((w) => BRANCH_DELETE_RE.test(w)) ? "cleanup" : null;
 }
 
+/** The subcommands whose route does not depend on their words. A pull after the merge (#273) goes
+ * to the cleanup tool, which fast-forwards main (ui/server/cli/issuekit-cleanup.main.js).
+ * @type {ReadonlyMap<string, Route>} */
+const PLAIN_ROUTES = new Map([
+  ["commit", "commit"],
+  ["tag", "card"],
+  ["pull", "cleanup"],
+]);
+
 /** The route of one git call (its words from the subcommand on), or null when it is not refused.
  * @param {string[]} reading @returns {Route | null} */
 function readingRoute([sub = "", ...rest]) {
-  if (sub === "commit") return "commit";
+  const plain = PLAIN_ROUTES.get(sub);
+  if (plain) return plain;
   if (sub === "push") return rest.some((w) => FORCE_PUSH_RE.test(w)) ? "card" : "push";
   if (sub === "merge") return mergeRoute(rest);
   if (sub === "worktree") return worktreeRoute(rest);
   if (sub === "branch") return branchRoute(rest);
-  if (sub === "tag") return "card";
   if (sub === "restore" && rest.some((w) => /^(?:--staged|-[A-Za-z]*S[A-Za-z]*)$/.test(w)))
     return "unstage";
   if (sub === "remote")
@@ -112,7 +121,8 @@ const DEVELOPER_STEP =
 const STEPS = {
   commit: "Next step: stage your files with `git add`, then commit with `issuekit commit <N>`.",
   worktree: "Next step: create the worktree with `issuekit worktree <N> --branch <name>`.",
-  cleanup: "Next step: clean up finished branches and worktrees with `issuekit cleanup --apply`.",
+  cleanup:
+    "Next step: clean up finished branches and worktrees, and fast-forward main, with `issuekit cleanup --apply`.",
   update: UPDATE_STEP,
   // The update tools finish only a pending merge of the base (issuekit-plumb.resolve.js mergeBase).
   updateOrDeveloper: `${UPDATE_STEP} If that tool refuses because the pending merge is not the base update: ${DEVELOPER_STEP}`, // prettier-ignore

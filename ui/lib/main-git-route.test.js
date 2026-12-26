@@ -85,6 +85,17 @@ test("an undo of a staging is refused and names the developer agent with the one
   assert.equal(mainGitRouteOf("git restore a.js"), "developer");
 });
 
+test("a pull after the merge names issuekit cleanup --apply, which fast-forwards main, no developer and no card (#273)", () => {
+  for (const cmd of ["git pull", "rtk git -C repo pull --ff-only origin main"]) {
+    assert.equal(mainGitRouteOf(cmd), "cleanup", cmd);
+    for (const projectSession of [true, false]) {
+      const t = mainGitRoute(cmd, { projectSession });
+      assert.match(t, /fast-forward main, with `issuekit cleanup --apply`/, cmd);
+      assert.doesNotMatch(t, /developer|mcp__ui__pass/, cmd);
+    }
+  }
+});
+
 test("a plain worktree remove names cleanup, then the card if cleanup keeps it", () => {
   const t = mainGitRoute("git worktree remove ../w", { projectSession: true });
   assert.match(t, /issuekit cleanup --apply.*cleanup keeps.*mcp__ui__pass/);

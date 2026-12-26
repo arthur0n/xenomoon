@@ -8,7 +8,7 @@ import { features } from "./feature-port.js";
 
 /** An open board question about issue `n`: one that names `n`, or names none (a free question
  * carries no issue, so it may be about `n`). @param {Task} t @param {string} n */
-const openQuestionOn = (t, n) =>
+export const openQuestionOn = (t, n) =>
   t.kind === "question" && t.status !== "done" && (t.issue == null || String(t.issue) === n);
 
 /** The issue of an open flow task that is mid-work: its state known, not a step where op next

@@ -22,5 +22,9 @@ The issue becomes the audit trail; running first and pasting after is the order 
 - `--dry-run` or `describe` first wherever the tool offers it; read-only checks may run before approval and are
   pasted too.
 - A claim about infra state with no pasted output behind it is not a fact.
+- A go-live procedure the repo's `CLAUDE.md` names as one script with parameters counts as one command: the
+  owner approves that command, shown with its dry-run, once, and the approval covers every command inside it.
+  A command outside it is still approved one by one; if the issue changed the script or its `CLAUDE.md` entry,
+  each command inside it is approved one by one. The output is pasted into the issue as above.
 
 Infra changes made first and documented after left claims about cloud state with no output behind them.

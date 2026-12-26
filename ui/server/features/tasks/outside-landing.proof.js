@@ -7,6 +7,7 @@ import { isOpenFlow } from "../../../lib/flow-key.js";
 import { issueLabel } from "../../../lib/issue-ref.js";
 import { outsideList } from "./flow-task.outside.js";
 import { shq } from "../../../lib/shell.js";
+import { openQuestionOn } from "../../core/issue-work.js";
 import { PROOF_QUIET_MS, PROOF_TRIES, hubProofDue, proofStartText, proofStartable, stoppedNotice, triesOf } from "./proof-run.js"; // prettier-ignore
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
@@ -35,7 +36,7 @@ export function proofText(flow) {
   return [
     `[Proof] ${issueLabel(flow.issue)} was built outside the hub and landed: ${commits}. It is at Proof on the board.`,
     `Run Proof for ${issueLabel(flow.issue)} now, on exactly ${one ? "that commit" : "those commits"}: make a detached worktree at ${one ? "it" : "each"} (${trees}; a hand-typed git worktree add is refused), check the work there against the issue's contract, then remove the ${one ? "worktree" : "worktrees"} with the \`git -C <repo> worktree remove <folder>\` issuekit prints.`,
-    `Works: write the result, close the GitHub issue and move ${issueLabel(flow.issue)} to Done, with no question to the owner; say it in the report. Does not work, or only part of it: move it to Proof failed with what is missing.`,
+    `Works: write the result, close the GitHub issue and move ${issueLabel(flow.issue)} to Done, with no question to the owner except the go-live card of plugin/docs/flow/proof.md; say it in the report. Does not work, or only part of it: move it to Proof failed with what is missing.`,
   ].join("\n");
 }
 
@@ -139,15 +140,19 @@ export function makeProofDelivery(deps) {
     }
     return true;
   };
-  /** The hub-built proofs' starts (#241). @param {Task[]} hub @param {Set<ProofTarget>} used */
-  const startHub = async (hub, used) => {
+  /** The hub-built proofs' starts (#241); one with an open board question that may be about it
+   * waits for the owner's answer, nothing is sent (#273). @param {Task[]} list the board
+   * @param {Task[]} hub @param {Set<ProofTarget>} used */
+  const startHub = async (list, hub, used) => {
     for (const t of hub) {
       if (!quietLongEnough(seen, t, deps.now()) || !mayStart(t, deps.sessions())) continue;
       const issue = /** @type {FlowState} */ (t.flow).issue;
       if (deps.deployed && !(await deps.deployed(issue))) continue;
-      // Read again after the wait: the issue may have moved, or another start came meanwhile.
-      const fresh = deps.readTasks ? deps.readTasks().find((x) => x.id === t.id) : t;
+      // Read again after the wait: the issue may have moved, or another start or question came meanwhile.
+      const board = deps.readTasks ? deps.readTasks() : list;
+      const fresh = board.find((x) => x.id === t.id);
       if (!fresh || sigOf(fresh) !== sigOf(t) || deps.paused()) continue;
+      if (board.some((q) => openQuestionOn(q, issue))) continue;
       if (!send(fresh, proofStartText(/** @type {FlowState} */ (fresh.flow)), used)) return;
       log(`${issueLabel(issue)}: proof started by the hub`);
     }
@@ -162,7 +167,7 @@ export function makeProofDelivery(deps) {
     if ((!due.length && !hub.length) || deps.paused()) return;
     /** @type {Set<ProofTarget>} */
     const used = new Set();
-    if (sendOutside(due, used)) await startHub(hub, used);
+    if (sendOutside(due, used)) await startHub(list, hub, used);
   };
 }
 

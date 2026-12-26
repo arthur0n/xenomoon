@@ -85,12 +85,27 @@ test("OWNER_STOPS is exactly the six owner stops, all known flow ids; Proof fail
   for (const id of ["publish", "waiting-proof", "done"]) assert.ok(!OWNER_STOPS.includes(id), id);
 });
 
-test("every step and waiting id: an owner stop passes, any other is refused at that id", () => {
+test("every step and waiting id: an owner stop and Proof pass, any other is refused at that id", () => {
   for (const id of [...STEP_IDS, ...WAITING_IDS]) {
     const r = questionGate(listAt(id), 84);
-    if (OWNER_STOPS.includes(id)) assert.deepEqual(r, { ok: true }, id);
+    if (OWNER_STOPS.includes(id) || id === "proof") assert.deepEqual(r, { ok: true }, id);
     else assert.equal(refused(r).at, id, id);
   }
+});
+
+test("at Proof the go-live question passes directly, for a number and a repo key; Waiting for the proof and Proof failed stay refused (#273)", () => {
+  assert.deepEqual(questionGate(listAt("proof"), 84), { ok: true });
+  assert.deepEqual(questionGate(listAt("proof"), undefined), { ok: true });
+  const keyed = [
+    flowTask({ title: "x#1 · Proof", flow: { issue: "x#1", at: "proof", triage: 0, fix: 0 } }),
+  ];
+  assert.deepEqual(questionGate(keyed, "x#1", { repos: ["x", "y"] }), { ok: true });
+  assert.equal(refused(questionGate(listAt("waiting-proof"), 84)).at, "waiting-proof");
+  assert.equal(refused(questionGate(listAt("proof-failed"), 84)).at, "proof-failed");
+  assert.match(
+    refused(questionGate(listAt("build"), 84)).message,
+    /Proof \(the go-live question\)/,
+  );
 });
 
 test("no issue (undefined, null, empty) with one open flow issue at Build is judged as #84 and refused", () => {
@@ -143,7 +158,9 @@ test("the refusal names the issue, where it is, every owner stop, and the way ou
 });
 
 test("following the refusal's way out reaches an owner stop", () => {
-  const refusedIds = [...STEP_IDS, ...WAITING_IDS].filter((id) => !OWNER_STOPS.includes(id));
+  const refusedIds = [...STEP_IDS, ...WAITING_IDS].filter(
+    (id) => !OWNER_STOPS.includes(id) && id !== "proof",
+  );
   assert.ok(refusedIds.length > 0);
   for (const id of refusedIds) {
     const list = listAt(id);

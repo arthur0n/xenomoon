@@ -51,27 +51,29 @@ function bridgeSettle(t, { bgBoard, send }) {
   send({ type: "tasks", tasks: list });
 }
 
-/** Close a finished sub-agent's own open tasks (its scratchpad), keyed by the
- * agent label recorded at task_started. task_notification fires for foreground
- * AND background sub-agents, so this deterministically restores the inline close
- * that the background change removed for foreground work — no LLM cooperation
- * needed. @param {string | undefined} taskId
+/** Close a finished, failed or stopped sub-agent's own open tasks (its scratchpad) by its id:
+ * a task's agentId is the helper's agent_id, which the SDK gives as the task_id of its task
+ * events (sdk.d.ts SDKAssistantMessage.agent_id), never by its type label (#270: the hook labels
+ * every helper's task "background"). Also when no chip was seen for it. task_notification
+ * fires for foreground AND background sub-agents, so this is deterministic — no LLM
+ * cooperation needed. @param {string | undefined} taskId
  * @param {{ runningByTask: Map<string, RunningChip>, send: Send }} deps */
 function settleAgentTasks(taskId, { runningByTask, send }, status = "") {
   if (!taskId) return;
   const chip = runningByTask.get(taskId);
   runningByTask.delete(taskId);
-  if (!chip?.label) return;
   // Background hand-back: instant banner — the Hive's next streamed token can lag by seconds.
-  const note = `⇠ ${chip.label} finished (${status}) — result handed to the Hive…`;
-  if (chip.background && status) send({ type: "status", text: note });
-  send({ type: "tasks", tasks: features().tasks.closeOpenByAgent(chip.label) });
+  const note = `⇠ ${chip?.label} finished (${status}) — result handed to the Hive…`;
+  if (chip?.label && chip.background && status) send({ type: "status", text: note });
+  const list = features().tasks.closeOpenByAgent(undefined, taskId);
+  if (list) send({ type: "tasks", tasks: list });
 }
 
 /** Turn-end backstop: close any open sub-agent task whose owner is no longer
  * running — a foreground straggler whose task_notification never arrived (e.g. a
- * hard interrupt). Live sub-agents (incl. background workers) and the
- * orchestrator's own cross-turn board are preserved.
+ * hard interrupt). Live sub-agents (incl. background workers), the
+ * orchestrator's own cross-turn board and every task with a helper's id are preserved
+ * (the store skips those: #270, another session's helper is not in this map).
  * @param {{ runningByTask: Map<string, RunningChip>, send: Send }} deps */
 function sweepStragglers({ runningByTask, send }) {
   const chips = [...runningByTask.values()];
@@ -295,7 +297,7 @@ export function trackMessage(message, { agentByTool, bgSpawns, bgBoard, runningB
 
 /** Session-teardown settle: when the SDK stream ends or errors (the whole CLI
  * subprocess — and thus every in-flight background worker — is gone), remove each
- * bridged background board task and close each still-running sub-agent's tasks, so
+ * bridged background board task and close each still-running sub-agent's tasks by its id, so
  * the board doesn't keep a dead worker as in_progress forever.
  * @param {{ bgBoard: Map<string, string>, runningByTask: Map<string, RunningChip>, send: Send }} deps */
 export function settleAllBackground({ bgBoard, runningByTask, send }) {

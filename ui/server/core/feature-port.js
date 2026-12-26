@@ -29,7 +29,7 @@
  * @property {() => Task[] | null} pruneDoneTasks
  * @property {(title: string, note: string | undefined, now: string) => { list: Task[], id: string }} addBackgroundTask
  * @property {(title: string) => Task | undefined} findOpenQuestion
- * @property {(agent: string) => Task[]} closeOpenByAgent
+ * @property {(agent: string | undefined, agentId?: string) => Task[] | null} closeOpenByAgent with `agentId` (a helper's SDK task_id, #270): its tasks by that id only; null = none closed, nothing written
  * @property {(running: Set<string>, anyBackgroundLive?: boolean) => Task[] | null} closeStragglerTasks
  * @property {(projectDir: string) => { since: string, by: string } | null} readPause
  * @property {(projectDir: string) => boolean} isPaused

@@ -4,7 +4,7 @@
 // GAME_DIR is a temp dir so the board file (.xenomoon/tasks.json) never touches a real game.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -74,12 +74,31 @@ test("#262 complete_open of two helpers, both background: each closes only its o
   assert.equal(after.get("a2 work")?.status, "pending"); // the other helper's task stays open
   assert.equal(after.get("old work")?.status, "pending"); // no id: a helper leaves it open
   assert.equal(after.get("main work")?.status, "pending");
-  // The turn-end clean-up, no helper left running, still closes both, the one with no id too.
+  // The turn-end clean-up, no helper left running, closes the one with no id; a task with a helper's
+  // id waits for that helper's own end or its session's close (#270).
   const swept = store.closeStragglerTasks(new Set(), false);
   const left = new Map((swept ?? []).map((task) => [task.title, task.status]));
-  assert.equal(left.get("a2 work"), "done");
+  assert.equal(left.get("a2 work"), "pending");
   assert.equal(left.get("old work"), "done");
   assert.equal(left.get("main work"), "pending");
+});
+
+test("#270 complete_open with nothing to close still writes the board; a helper end with no row writes nothing", async () => {
+  const { t } = makeTool();
+  await t.handler(args({ op: "add", title: "a1 work", _by: "background", _agentId: "a1" }), {});
+  await t.handler(args({ op: "complete_open", _by: "background", _agentId: "a1" }), {});
+  const file = path.join(scratch, ".xenomoon", "tasks.json");
+  /** The board file's inode and change time: a write (temp file + rename) changes both. */
+  const stamp = () => {
+    const s = statSync(file, { bigint: true });
+    return `${s.ino}:${s.mtimeNs}`;
+  };
+  const before = stamp();
+  await t.handler(args({ op: "complete_open", _by: "background", _agentId: "a1" }), {});
+  assert.notEqual(stamp(), before, "complete_open always writes, as before #270");
+  const after = stamp();
+  assert.equal(store.closeOpenByAgent(undefined, "a1"), null);
+  assert.equal(stamp(), after, "the tracker's by-id close writes nothing when no row closes");
 });
 
 test("#262 the main agent's complete_open closes its own tasks as before, whatever _agentId", async () => {

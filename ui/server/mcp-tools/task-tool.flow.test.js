@@ -287,7 +287,7 @@ test("flow: complete_open, closeOpenByAgent and the straggler sweep leave an ope
   assert.equal(openFlows(lastTasks()).length, 1);
   assert.match(textOf(out), /Still open: t1 "#84 · Screening · triage 0\/2 · fix 0\/3" \[in_progress\]/); // prettier-ignore
   assert.equal(openFlows(store.closeOpenAgentTasks()).length, 1); // no agent: blunt close
-  assert.equal(openFlows(store.closeOpenByAgent("dev")).length, 1); // subagent finished
+  assert.equal(openFlows(store.closeOpenByAgent("dev") ?? []).length, 1); // subagent finished
   assert.equal(store.closeStragglerTasks(new Set(), false), null); // nothing to sweep
   assert.equal(store.pruneDoneTasks()?.length, 1); // drops "scratch", keeps the open flow task
   assert.equal(openFlows(store.readTasks()).length, 1);

@@ -721,34 +721,52 @@ export function addQuestion(q) {
  * label so only its tasks close (see closeOpenByAgent / the `complete_open` op).
  * With no `agent`, closes ALL open agent tasks (blunt fallback). With `agentId` (a helper's
  * op complete_open, #262), only the tasks with that label AND that id: a task with no id stays.
- * Always returns the new list so the caller can broadcast + summarize.
+ * Always writes and returns the new list so the caller can broadcast + summarize.
  * @param {string} [agent] @param {string} [agentId] @returns {Task[]} */
 export function closeOpenAgentTasks(agent, agentId) {
-  // An open flow task is closed only by op "flow" (setFlow), a wait card only by the owner's answer.
-  const all = readTasks();
-  const held = heldWaitCards(all);
-  const list = all.map((t) =>
-    isCallersTask(t, agent, agentId) && t.status !== "done" && t.kind !== "flow" && !held.has(t.id)
-      ? { ...t, status: /** @type {Task["status"]} */ ("done") }
-      : t,
-  );
+  const { list } = closeOpen(agent, agentId);
   writeTasks(list);
   return list;
 }
 
+/** closeOpenAgentTasks's close, not written: `changed` false = no task closed.
+ * @param {string} [agent] @param {string} [agentId] @returns {{ list: Task[], changed: boolean }} */
+function closeOpen(agent, agentId) {
+  // An open flow task is closed only by op "flow" (setFlow), a wait card only by the owner's answer.
+  const all = readTasks();
+  const held = heldWaitCards(all);
+  let changed = false;
+  const list = all.map((t) => {
+    if (!isCallersTask(t, agent, agentId) || t.status === "done" || t.kind === "flow" || held.has(t.id)) return t; // prettier-ignore
+    changed = true;
+    return { ...t, status: /** @type {Task["status"]} */ ("done") };
+  });
+  return { list, changed };
+}
+
 /** Close a specific agent's open tasks (its scratchpad) — called when that
- * sub-agent finishes (task_notification). It closes by label only: same-label workers
- * running in parallel close each other's tasks here. A helper's own op complete_open
- * closes by label and id instead (#262). @param {string} agent @returns {Task[]} */
-export function closeOpenByAgent(agent) {
-  return closeOpenAgentTasks(agent);
+ * sub-agent finishes (task_notification) or its session closes. With `agentId` (the helper's
+ * own id = the SDK task_id of its task events, #270) it closes the tasks with that id only,
+ * whatever their label: the grant hook labels every helper's task "background". With no id it
+ * closes by label and always writes, as closeOpenAgentTasks. A wait card and an open flow task
+ * stay. By id it returns the new list, or null when no task closed: nothing is written then, so
+ * the caller sends no board.
+ * @param {string | undefined} agent @param {string} [agentId] @returns {Task[] | null} */
+export function closeOpenByAgent(agent, agentId) {
+  if (!agentId) return closeOpenAgentTasks(agent);
+  const { list, changed } = closeOpen(undefined, agentId);
+  if (!changed) return null;
+  writeTasks(list);
+  return list;
 }
 
 /** Turn-end backstop: mark `done` any open `owner:"agent"` task left by a
  * sub-agent that is no longer running — i.e. a foreground straggler whose
  * task_notification never arrived (hard interrupt/abort). Skips the orchestrator's
  * own board (`agent: "main"`), live background workers (`agent: "background"`),
- * and any sub-agent still listed in `running`. Returns the new list, or null when
+ * and any sub-agent still listed in `running`. It also skips every task with an `agentId`
+ * (#270): that helper's own end or its session's close closes it by id, and a helper running
+ * in another session is not in this session's `running`. Returns the new list, or null when
  * nothing changed (so the caller can skip a redundant broadcast).
  *
  * "background"-labeled tasks need the extra flag: the subagent-ui-control hook bypasses
@@ -770,7 +788,8 @@ export function closeStragglerTasks(running, anyBackgroundLive = true) {
       t.status === "done" ||
       t.kind === "flow" ||
       t.agent == null ||
-      t.agent === "main"
+      t.agent === "main" ||
+      t.agentId != null
     )
       return t;
     const straggler = t.agent === "background" ? !anyBackgroundLive : !running.has(t.agent);

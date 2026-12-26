@@ -25,7 +25,7 @@ const project = () => realpathSync(mkdtempSync(path.join(tmpdir(), "record-howfa
 
 /** Runs the contract record with a fake gh; the gh calls and the refusal (or undefined).
  * @param {string} cwd @param {Record<string, unknown>} [fields] */
-function run(cwd, fields = contract) {
+function run(cwd, fields = contract, repo = "octo/app") {
   /** @type {Call[]} */
   const calls = [];
   /** @param {string[]} args @param {{ input?: string }} [opts] */
@@ -37,7 +37,7 @@ function run(cwd, fields = contract) {
   try {
     cmdRecord(
       ["7"],
-      { kind: "contract", "from-file": "-", repo: "octo/app" },
+      { kind: "contract", "from-file": "-", repo },
       { gh, cwd, log: () => {}, readInput: () => JSON.stringify(fields) },
     );
   } catch (e) {
@@ -55,12 +55,47 @@ test("pass: the owner answered `merged` and the line says merged → the body is
   assert.match(bodyEdit(r.calls)?.input ?? "", /^How far: merged\b/m);
 });
 
-test("refused, no gh call: no answered how-far task — the message names the ask tool", () => {
+test("refused, no gh call: no saved stop and no answered how-far task — the message names the move into Contract", () => {
   const r = run(project());
   assert.match(
     r.error ?? "",
-    /has not answered How far for octo\/app#7: ask with the ask tool, kind: "how-far", issue 7/,
+    /saved no How far stop and the owner has not answered How far for octo\/app#7\. Move the issue into Contract/,
   );
+  assert.deepEqual(r.calls, []);
+});
+
+/** A board with the open flow of #7 at Contract, its saved stop `howFar`, plus `more` tasks.
+ * @param {string} dir @param {string} howFar @param {unknown[]} [more] */
+function savedAt(dir, howFar, more = []) {
+  mkdirSync(path.join(dir, ".xenomoon"), { recursive: true });
+  const flow = { id: "t1", kind: "flow", title: "#7 · Contract", status: "in_progress", owner: "agent", created: "x", flow: { issue: "7", at: "contract", triage: 0, fix: 0, howFar } }; // prettier-ignore
+  writeFileSync(path.join(dir, ".xenomoon", "tasks.json"), JSON.stringify([flow, ...more]));
+  writeFileSync(path.join(dir, ".issuekit.json"), JSON.stringify({ repo: "octo/app" })); // the project's own repo
+  return dir;
+}
+
+test("a contract for another repo (--repo) never reads this project's saved stop; its own card still counts", () => {
+  const r = run(savedAt(project(), "push"), { ...contract, howFar: "push" }, "octo/other");
+  assert.match(r.error ?? "", /has not answered How far for octo\/other#7/);
+  assert.deepEqual(r.calls, []);
+  const card = [{ id: "q1", kind: "question", title: "How far?", status: "done", created: "y", preset: "how-far", repo: "octo/other", issue: 7, answer: "merged" }]; // prettier-ignore
+  assert.equal(run(savedAt(project(), "push", card), contract, "octo/other").error, undefined);
+});
+
+// #278: the contract line is checked against the stop the flow saved at Contract, not the card.
+test("the saved stop decides: its label passes; another line is refused naming it, no gh call", () => {
+  assert.equal(run(savedAt(project(), "merged")).error, undefined);
+  const card = [{ id: "q1", kind: "question", title: "How far?", status: "done", created: "y", preset: "how-far", repo: "octo/app", issue: 7, answer: "merged" }]; // prettier-ignore
+  const r = run(savedAt(project(), "push", card));
+  assert.match(r.error ?? "", /How far is "merged" but the issue's flow saved "push" when it entered Contract: write "howFar": "push"/); // prettier-ignore
+  assert.deepEqual(r.calls, []);
+});
+
+test("refused, no gh call: a board that cannot be read is no permission (no card fallback)", () => {
+  const d = answerHowFar(project(), "merged");
+  writeFileSync(path.join(d, ".xenomoon", "tasks.json"), "{ not json");
+  const r = run(d);
+  assert.match(r.error ?? "", /the task board cannot be read/);
   assert.deepEqual(r.calls, []);
 });
 
@@ -145,16 +180,18 @@ test("a workspace child repo with no board of its own reads the bound parent's b
   assert.equal(boardFile(project()), null, "no board anywhere → null");
 });
 
-test("refused, no gh call: a forged answer on a workspace child's own board is never read", () => {
+// #278: the check reads the board as the store does (readProjectBoardChecked): a workspace child's
+// board from before the owner board moved to the parent is read with it (legacy board).
+test("a workspace child's own board is read as the store reads it, with the parent's", () => {
   const root = project();
   const child = answerHowFar(path.join(root, "app"), "merged");
   mkdirSync(path.join(root, ".xenomoon"), { recursive: true });
   const repos = [{ name: "app", path: "app", remote: "git@github.com:octo/app.git" }];
   writeFileSync(path.join(root, ".xenomoon", "workspace.json"), JSON.stringify({ version: 1, repos })); // prettier-ignore
-  assert.equal(boardFile(child), null, "the parent has no board; the child's is not a fallback");
-  const r = run(child);
-  assert.match(r.error ?? "", /has not answered How far for octo\/app#7/);
-  assert.deepEqual(r.calls, []);
+  assert.equal(boardFile(child), null, "the parent has no board file");
+  assert.equal(run(child).error, undefined);
+  writeFileSync(path.join(child, ".xenomoon", "tasks.json"), "[1]");
+  assert.match(run(child).error ?? "", /the task board cannot be read/);
 });
 
 test("other kinds are unchanged: a triage needs no board", () => {

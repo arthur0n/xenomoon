@@ -11,9 +11,11 @@ import {
   parseWaysOfWorking,
   proposeWays,
   setupAnswers,
+  sessionText,
   setupQuestion,
   wayOf,
 } from "./ways-of-working.js";
+import { savedStop } from "./question-preset.howfar.js";
 
 /** @typedef {import("./types.js").Task} Task */
 /** @typedef {import("./ways-of-working.js").SetupKind} SetupKind */
@@ -236,4 +238,30 @@ test("parse (#201): defaultStop live is kept on every way under goLive ci and re
     assert.equal(parseWaysOfWorking(ci)?.defaultStop, "live", base.way);
     assert.equal(parseWaysOfWorking({ ...ci, goLive: "none" }), null, base.way);
   }
+});
+
+// #278: the session text says How far follows the project's default, with no card.
+test("sessionText (#278): the default is followed with no card; no default: default-stop asked once", () => {
+  const rule = /each issue follows the project's default stop, with no How far card; ask kind how-far for an issue only when the owner says this issue is different/; // prettier-ignore
+  const withDefault = sessionText({ ...PTM, defaultStop: "live" });
+  assert.match(withDefault, rule);
+  assert.match(withDefault, /The default stop is "go live"\./);
+  const none = sessionText(PIM);
+  assert.match(none, rule);
+  assert.match(
+    none,
+    /no default stop yet: ask the owner once, the ask tool with kind default-stop/,
+  );
+  assert.doesNotMatch(withDefault, /no default stop yet/);
+  assert.match(sessionText(null), rule);
+});
+
+test("savedStop (#278): the open flow's saved stop, else a Done flow's; none or no stop id is null", () => {
+  /** @param {string} status @param {unknown} howFar @returns {Task} */
+  const flow = (status, howFar) => /** @type {Task} */ (/** @type {unknown} */ ({ id: `f${status}`, kind: "flow", title: "#7 · x", status, owner: "agent", created: "x", flow: { issue: "7", at: "design", triage: 0, fix: 0, howFar } })); // prettier-ignore
+  assert.equal(savedStop([flow("done", "push"), flow("in_progress", "commit")], "7"), "commit");
+  assert.equal(savedStop([flow("done", "push")], "7"), "push");
+  assert.equal(savedStop([flow("in_progress", "far")], "7"), null);
+  assert.equal(savedStop([flow("in_progress", undefined)], "7"), null);
+  assert.equal(savedStop([flow("in_progress", "push")], "8"), null);
 });

@@ -14,11 +14,13 @@ const { FLOW_VERSION } = await import("../features/tasks/flow-task.js");
 const { approve, saveAttack } = await import("../features/tasks/design-record.js");
 const { title: flowTitle } = await import("../features/tasks/flow-machine.js");
 const { makeTool, textOf, args } = await import("./task-tool-test-support.js");
+const { recordDefaultStop } = await import("./design-tool-test-support.js");
 
 /** @typedef {import("../../lib/types.js").Task} Task */
 
 beforeEach(() => {
   rmSync(path.join(scratch, ".xenomoon"), { recursive: true, force: true });
+  recordDefaultStop(); // a move into Contract needs the issue's stop (#278)
 });
 
 /** The open flow tasks on the board. @param {Task[]} list */

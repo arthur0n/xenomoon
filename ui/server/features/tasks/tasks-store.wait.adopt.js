@@ -241,13 +241,14 @@ function verifiedHowFar(body, stop, label) {
 /**
  * The adopt pick's writes, before its move (tasks-store.js pickMove): How far into the issue body
  * (`gh issue edit --body`, on the issues repo issueStateOf reads) and the board's how-far answer (an
- * answered `how-far` question, which flow-objective.js issueStop reads). The list unchanged when
+ * answered `how-far` question) and the flow's saved stop (#278, `howFar`), both of which
+ * flow-objective.js issueStop reads. The list unchanged when
  * the flow holds no picked adopt ask; `error` when a read or the write fails (nothing is moved).
  * @param {Task[]} list the board with the pick kept (adoptPick) @param {string} issue
  * @param {string} now @param {string} projectDir @param {PublishDeps} [deps]
  * @returns {{ list: Task[] } | { error: string }} */
 export function adoptWrite(list, issue, now, projectDir, deps = {}) {
-  const { key, state } = openFlowOf(list, issue);
+  const { key, open, state } = openFlowOf(list, issue);
   const stop = state ? askOf(state)?.said : undefined;
   if (!key || !stop) return { list };
   const label = labelOf(stop);
@@ -259,7 +260,10 @@ export function adoptWrite(list, issue, now, projectDir, deps = {}) {
     readersOf(deps).gh(["issue", "edit", n, "-R", repo, "--body", next]);
     const spec = { title: `How far for ${issueLabel(key)}?`, owner: "user", status: "done", kind: /** @type {const} */ ("question"), answer: label, note: "Set by the owner's pick on the adopt card." }; // prettier-ignore
     const answer = { ...makeTask(list, spec, now), preset: /** @type {const} */ ("how-far"), repo, issue: cardIssue(key) }; // prettier-ignore
-    return { list: [...list, answer] };
+    // The flow's saved stop (#278) follows the pick, so issueStop reads the same stop.
+    const saved = /** @type {import("../../../lib/stop-points.js").StopId} */ (stop);
+    const kept = list.map((t) => (t.id === open?.id && t.flow ? { ...t, flow: { ...t.flow, howFar: saved } } : t)); // prettier-ignore
+    return { list: [...kept, answer] };
   } catch (e) {
     return { error: `How far "${label}" could not be written into issue ${issueLabel(key)}: ${e instanceof Error ? e.message : String(e)}` }; // prettier-ignore
   }

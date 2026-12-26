@@ -49,8 +49,10 @@ kind that is not next, or that an earlier answer already decided. Do not use `ki
 tool writes the question and the options, and saves the answer; never write your own options or
 the settings file. A setup question shows as a card in the chat: stop and wait for the answer.
 Words the owner types are kept, never recorded. Ask again with `suggest` set to the id of the
-option that matches; only the owner's click records. Already recorded → the tool refuses the
-question: report the recorded value and ask nothing.
+option that matches; only the owner's click records. Already recorded, with a default stop → the
+tool refuses the question: report the recorded value and ask nothing. Recorded with no default stop →
+ask `kind: "default-stop"` once; the tool offers the stops of the recorded route. Every later issue
+follows that default with no How far card.
 Only when the owner says an answer is wrong: ask that kind again with `redo: true` (also after it is
 recorded); the owner's next click replaces the answer.
 

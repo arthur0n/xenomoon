@@ -446,6 +446,60 @@ void test("go-live typed words are kept, the go-live click records the block", (
   assert.equal(task.ownWords, "we deploy by hand");
 });
 
+// #278: on a set-up project a default-stop click is read against the recorded route.
+/** Answer a default-stop question offering every stop label, go live included, as the board does.
+ * @param {string} text @param {string} [now] */
+function sayStop(text, now = "2026-12-26T00:00:00.000Z") {
+  const opts = meant(["no commit", "commit", "push", "pull request opened", "merged", "go live"]);
+  const q = SETUP_QUESTIONS["default-stop"];
+  const { list } = store.addQuestion(asked({ question: q.question, options: opts, now, preset: { preset: "default-stop" }, why: q.why })); // prettier-ignore
+  const id = /** @type {Task} */ (list.filter((t) => t.preset === "default-stop").at(-1)).id;
+  const res = store.applyTaskOp({ op: "update", id, answer: text }, now, { by: "owner" });
+  return /** @type {Task} */ (res.list.find((t) => t.id === id));
+}
+
+void test("a set-up project with CI and no default: the go live click records defaultStop live", () => {
+  const own = { way: "pr-into-main", main: "master", goLive: "ci" };
+  assert.ok(writeWaysOfWorking(scratch, own));
+  const task = sayStop("go live");
+  assert.equal(task.status, "done");
+  assert.deepEqual(readWaysOfWorking(scratch), { ...own, defaultStop: "live" });
+  assert.match(task.note ?? "", /^Recorded: .*default stop "live"/);
+});
+
+void test("a set-up project: a default-stop click off its recorded route is kept as words", () => {
+  const own = { way: "push-to-main", main: "master", goLive: "none" };
+  assert.ok(writeWaysOfWorking(scratch, own));
+  for (const text of ["go live", "pull request opened"]) {
+    const task = sayStop(text);
+    assert.equal(task.answer, undefined, text);
+    assert.deepEqual(readWaysOfWorking(scratch), own, text);
+  }
+  // Pair: a stop on the route records.
+  sayStop("commit");
+  assert.equal(readWaysOfWorking(scratch)?.defaultStop, "commit");
+});
+
+void test("a go-live correction drops the default and reopens the default-stop question", () => {
+  assert.ok(writeWaysOfWorking(scratch, { way: "pr-into-main", main: "master", goLive: "ci" }));
+  const stop = sayStop("go live");
+  const { res } = say("go-live", lab("go-live", "none"));
+  assert.deepEqual(readWaysOfWorking(scratch), { way: "pr-into-main", main: "master", goLive: "none" }); // prettier-ignore
+  const reopened = res.list.find((t) => t.id === stop.id);
+  assert.equal(reopened?.status, "pending");
+  assert.equal(reopened?.answer, undefined);
+  assert.match(res.info ?? "", /Reopened: the route changed/);
+});
+
+void test("in the first setup a go-live click reopens nothing: default-stop stays answered", () => {
+  say("develop", lab("develop", "main-only"));
+  say("branches", lab("branches", "no"));
+  const stop = say("default-stop", lab("default-stop", "push")).task;
+  const { res } = say("go-live", lab("go-live", "none"));
+  assert.equal(res.list.find((t) => t.id === stop.id)?.status, "done");
+  assert.equal(readWaysOfWorking(scratch)?.defaultStop, "push");
+});
+
 void test("with a recorded block, each setup kind's click rewrites its one field (a correction)", () => {
   const own = { way: "push-to-main", main: "master", goLive: "none" };
   assert.ok(writeWaysOfWorking(scratch, own));

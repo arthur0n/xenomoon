@@ -24,15 +24,15 @@ Facts are your job. Decisions are the owner's.
 
 ## Stop: the owner confirms
 
-One short form: one note with a line per item, the owner's words quoted where they gave them, and one pick for all of it (right, something is wrong, not needed). Never a question per line. Nothing left open → this form is the only one. How far keeps its own card. The items:
+One short form: one note with a line per item, the owner's words quoted where they gave them, and one pick for all of it (right, something is wrong, not needed). Never a question per line. Nothing left open → this form is the only one. How far has no card of its own: it follows the project's default. The items:
 
 1. The goal.
 2. Each product decision.
 3. What done is.
-4. How far the work may go without him: follow the project's default stop, or pick another stop. Ask with the ask tool, `kind: "how-far"` and the issue; the tool gives the stop points of the route with their meaning in this project, the default first (`plugin/docs/process/ways-of-working.md`).
+4. How far the work may go without him: the project's default stop, for any stop of the route (also `merged` and `go live`). No How far card is asked. The note names the stop the issue follows. Only when the owner says this issue is different, ask with the ask tool, `kind: "how-far"` and the issue; the tool gives the stop points of the route with their meaning in this project, the default first (`plugin/docs/process/ways-of-working.md`). A project with no default stop is asked once, with `kind: "default-stop"`; every later issue follows it. The stop is saved with the issue when it enters Contract: the answered card, else the default.
 5. The proof, at high level only: whether this issue needs a proof in production, and what must be seen. Bring your recommendation, grounded in what you read. Do not ask how the proof is run: the Design writes that, per change, after the code is read. An issue that needs no code has no Design: ask its full proof here (the page or the command), because the contract keeps it.
 
-A line he did not confirm is not a decision: ask again or drop it. The project's settings cannot confirm this stop.
+A line he did not confirm is not a decision: ask again or drop it. The default stop is the one exception: it stands without a confirmation on each issue. The project's settings confirm no other stop.
 Owner away → state Waiting for the owner, with the lines to confirm.
 
 ## Next

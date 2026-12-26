@@ -111,14 +111,28 @@ test("setup kinds (#151): an answered kind or one whose turn has not come is ref
   assert.equal(store.readTasks().filter((t) => t.preset === "develop").length, 1);
 });
 
-test("setup kinds (#151): refused once the block is recorded, naming it", async () => {
-  assert.ok(ways.writeWaysOfWorking(scratch, { way: "pr-into-main", main: "main", goLive: "ci" }));
+test("setup kinds (#151): refused once the block is recorded, naming it; default-stop too once it has a default", async () => {
+  const block = { way: "pr-into-main", main: "main", goLive: "ci", defaultStop: "merged" };
+  assert.ok(ways.writeWaysOfWorking(scratch, block));
   for (const kind of ["develop", "branches", "worktree", "default-stop"]) {
     const { r, sent } = await ask({ kind });
     assert.equal(isError(r), true, kind);
     assert.match(textOf(r), /already recorded: pr-into-main, main `main`, go live ci/);
     assert.deepEqual(sent, []);
   }
+});
+
+// #278: a recorded block with no default stop is asked default-stop once, from its own route.
+test("default-stop on a recorded block with no default: asked, its choices the recorded route, go live when CI deploys", async () => {
+  assert.ok(ways.writeWaysOfWorking(scratch, { way: "pr-into-main", main: "main", goLive: "ci" }));
+  const { r } = await ask({ kind: "default-stop" });
+  assert.equal(isError(r), false, textOf(r));
+  assert.deepEqual(
+    (question("default-stop").options ?? []).map((o) => (typeof o === "string" ? o : o.label)),
+    ["no commit", "commit", "push", "pull request opened", "merged", "go live"],
+  );
+  // The other setup kinds stay refused.
+  assert.equal(isError((await ask({ kind: "develop" })).r), true);
 });
 
 test("how-far (#151): the recorded default stop is offered first and marked; without one, route order", async () => {

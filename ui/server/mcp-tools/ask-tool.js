@@ -195,13 +195,16 @@ function suggestFirst(kind, options, suggest) {
 }
 
 /** A setup kind's question: a correction (redo); with the block recorded, only a question a
- * correction reopened (else refused, naming the block); else the next one (setupKindQuestion).
+ * correction reopened, or default-stop while the block has no default (#278: its choices are the
+ * recorded route's, go live when it deploys); else refused, naming the block. With no block, the
+ * next one (setupKindQuestion).
  * @param {Exclude<QuestionPreset, "how-far" | "base-repo" | "spend">} kind @param {WaysOfWorking | null} ways
  * @param {boolean} redo @returns {BuiltQuestion | ErrorResult} */
 function setupBuilt(kind, ways, redo) {
   if (redo) return redoQuestion(kind, ways);
   if (!ways) return setupKindQuestion(kind);
   if (kind !== "way" && openSetupTask(kind)) return rebuilt(kind, ways);
+  if (kind === "default-stop" && !ways.defaultStop) return rebuilt(kind, ways);
   return fail(
     `ask refused: the way of working is already recorded: ${ways.way}, main \`${ways.main}\`` +
       (ways.develop ? `, develop \`${ways.develop}\`` : "") +
@@ -308,14 +311,43 @@ const ASK_DESCRIPTION =
   "and a `meaning` on each option (what picking it does): one without them is refused, the " +
   "refusal names the missing part, and nothing is filed. A question that names an issue is refused when that " +
   "issue is not at an owner stop. Fixed owner questions: pass `kind` (how-far + issue; way or " +
-  "go-live, or the setup kinds develop, branches, worktree, default-stop, one at a time in that " +
-  "order, when the project has no recorded way of working) and nothing else; the tool writes " +
-  "the question and its options. A setup question, and a how-far question while at most one " +
+  "go-live, or the setup kinds develop, branches, worktree, default-stop, go-live, one at a time in that " +
+  "order, when the project has no recorded way of working; default-stop also once when the recorded " +
+  "way of working has no default stop) and nothing else; the tool writes " +
+  "the question and its options. How far: each issue follows the project's default stop, with no " +
+  "how-far card; ask how-far only when the owner says this issue is different. No default stop: " +
+  "ask default-stop once, then every issue follows it. A setup question, and a how-far question while at most one " +
   "flow issue is in progress, is shown in the chat as a card: stop and wait for the answer; " +
   "one card at a time, another kind is refused while one is open. " +
   "`redo: true` with an answered setup kind asks it again (also after the way of working is " +
   "recorded); the owner's next click replaces the answer. Use redo only when the owner says " +
   "an answer is wrong.";
+
+/** The ask tool's `kind` field: the fixed owner questions it builds. */
+const KIND_FIELD = z
+  .enum([
+    "how-far",
+    "way",
+    "go-live",
+    "develop",
+    "branches",
+    "worktree",
+    "default-stop",
+    "base-repo",
+    "spend",
+  ])
+  .optional()
+  .describe(
+    "A fixed owner question the tool builds: how-far (needs issue; only when the owner says " +
+      "this issue is different from the project's default stop); the setup kinds develop, " +
+      "branches, worktree, default-stop, go-live (way: the older one-question form; " +
+      "default-stop also when the recorded way of working has no default stop); " +
+      "base-repo: in Build, which repo a code repo takes its updates from, once per code repo " +
+      "(repo: the code repo when the project has several; no issue); " +
+      "spend: which of the project's commands cost money, once per project (commands: the " +
+      "list; no issue, no repo). With a kind, " +
+      "do not pass question, why, options, recommendation or defaultAction: the tool writes them.",
+  );
 
 /**
  * @param {(obj: import("../../lib/types.js").OutMsg) => void} send
@@ -328,28 +360,7 @@ export function makeAskTool(send, log, key) {
     "ask",
     ASK_DESCRIPTION,
     {
-      kind: z
-        .enum([
-          "how-far",
-          "way",
-          "go-live",
-          "develop",
-          "branches",
-          "worktree",
-          "default-stop",
-          "base-repo",
-          "spend",
-        ])
-        .optional()
-        .describe(
-          "A fixed owner question the tool builds: how-far (needs issue); the setup kinds develop, " +
-            "branches, worktree, default-stop, go-live (way: the older one-question form); " +
-            "base-repo: in Build, which repo a code repo takes its updates from, once per code repo " +
-            "(repo: the code repo when the project has several; no issue); " +
-            "spend: which of the project's commands cost money, once per project (commands: the " +
-            "list; no issue, no repo). With a kind, " +
-            "do not pass question, why, options, recommendation or defaultAction: the tool writes them.",
-        ),
+      kind: KIND_FIELD,
       commands: SPEND_COMMANDS_FIELD,
       suggest: z
         .string()

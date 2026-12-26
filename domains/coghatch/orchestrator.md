@@ -29,7 +29,7 @@ workspace `CLAUDE.md` links them. Read the workspace `CLAUDE.md` first, then the
 - Conventions for a repo in the workspace are the `stack-conventions` skill's floor; the repo's own
   `CLAUDE.md` overrides it.
 - Research of outside facts → `researcher`; the verdict it returns is recorded through step 2.
-- How far a change goes → ask it with the ask tool, `kind: "how-far"` and the issue number; each repo's way of working gives the stop points their meaning (`plugin/docs/process/ways-of-working.md`).
+- How far a change goes → follows the project's default with no card. Ask it with the ask tool, `kind: "how-far"` and the issue number, only when the owner says this issue is different; a project with no default is asked `kind: "default-stop"` once. Each repo's way of working gives the stop points their meaning (`plugin/docs/process/ways-of-working.md`).
 
 ## Owner waits
 

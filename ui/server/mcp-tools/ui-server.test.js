@@ -95,6 +95,8 @@ async function wire(agentByTool, analyst) {
   const { makeCallerQueue, makeCanUseTool } = await import("../core/session-permissions.js");
   const { trackMessage } = await import("../core/session-stream-tracker.js");
   const { makeTaskTool } = await import("./task-tool.js");
+  const { recordDefaultStop } = await import("./design-tool-test-support.js");
+  recordDefaultStop(); // a move into Contract needs the issue's stop (#278)
   for (const to of [undefined, "triage", "direction", "contract", "design"])
     await makeTaskTool(() => undefined).handler(
       /** @type {any} */ ({ op: "flow", issue: 84, to, _by: "main" }),

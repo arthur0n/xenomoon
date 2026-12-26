@@ -20,6 +20,7 @@ import {
   writeWaysOfWorking,
 } from "../../../lib/ways-of-working.js";
 import { projectBranchFacts } from "../../../lib/git-branches.js";
+import { stopOfLabel, stopRoute } from "../../../lib/stop-points.js";
 import { optionLabel } from "../../../lib/question-preset.js";
 import { NO_BASE_REPO, baseRepoSettingsDir, writeBaseRepo } from "../../cli/base-repo.js";
 import { SAVE_SPEND, spendTarget, writeSpendAnswer } from "../../../lib/spend-answer.js";
@@ -28,6 +29,7 @@ import { ownerBoardDir } from "../../../lib/workspace.js";
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/ways-of-working.js").SetupKind} SetupKind */
 /** @typedef {import("../../../lib/ways-of-working.js").WaysOfWorking} WaysOfWorking */
+/** @typedef {import("../../../lib/stop-points.js").StopId} StopId */
 
 /** @typedef {"way" | "go-live"} SetupPreset */
 
@@ -93,8 +95,19 @@ function newestAnswered(list, preset) {
  * @param {Task[]} list @param {Task} task @param {OwnWordsKind} kind @returns {boolean} */
 function validAnswer(list, task, kind) {
   if (kind === "way") return !!setupOption("way", task.answer);
+  // On a set-up project a default stop is checked against the recorded route (#278).
+  const recorded = kind === "default-stop" ? readWaysOfWorking(PROJECT_DIR) : null;
+  if (recorded) return recordedStop(task.answer, recorded) !== undefined;
   const others = list.filter((t) => t === task || t.preset !== kind);
   return setupAnswers(others, "develop")[ANSWER_KEY[kind]] !== undefined;
+}
+
+/** A default-stop answer's stop when it is on the recorded block's route (stopRoute: `live` when
+ * it deploys), else undefined (#278). @param {unknown} answer @param {WaysOfWorking} ways
+ * @returns {StopId | undefined} */
+function recordedStop(answer, ways) {
+  const stop = stopOfLabel(answer);
+  return stop && stopRoute(ways).includes(stop) ? stop : undefined;
 }
 
 /** The repo's main branch (setupMain: `main` / `master` when it exists, else the verified
@@ -158,18 +171,27 @@ function wayFormOutcome(list) {
   return writeBlock(block, way, facts.branch);
 }
 
+/** The setup kinds whose correction changes the route, so the default stop is asked again: develop
+ * and branches, and go-live (#278: it adds or removes `live`) once the block is recorded. */
+const ROUTE_KINDS = new Set(["develop", "branches", "go-live"]);
+
 /** A recorded block with the one field a click on a setup kind answers rewritten through the one
- * writer (a correction, ask redo). A develop or branches click also drops defaultStop: that
- * question is reopened (its options depend on the route). @param {WaysOfWorking} existing
+ * writer (a correction, ask redo). A develop, branches or go-live click also drops defaultStop:
+ * that question is reopened (its options depend on the route). A default-stop click is read
+ * against the recorded route (#278, recordedStop). @param {WaysOfWorking} existing
  * @param {Task[]} list @param {Exclude<OwnWordsKind, "way">} kind @returns {string} */
 function rewriteField(existing, list, kind) {
   const facts = branchFacts();
   const branches = typeof facts === "string" ? [] : facts.branches;
   const dev = existing.develop ?? developDefault(branches, existing.main) ?? DEFAULT_DEVELOP;
   const key = ANSWER_KEY[kind];
-  const a = { ...blockAnswers(existing), [key]: setupAnswers(list, dev)[key] };
+  const value =
+    kind === "default-stop"
+      ? recordedStop(newestAnswered(list, kind)?.answer, existing)
+      : setupAnswers(list, dev)[key];
+  const a = { ...blockAnswers(existing), [key]: value };
   if (kind === "develop" && a.develop) a.branches = true; // a develop branch implies them
-  if (kind === "develop" || kind === "branches") delete a.defaultStop;
+  if (ROUTE_KINDS.has(kind)) delete a.defaultStop;
   const way = wayOf(a);
   if (!way) return `Not recorded: a develop branch needs a feature branch per change.`;
   const block = proposeWays({
@@ -198,8 +220,9 @@ function writeOutcome(list, kind) {
 }
 
 /** A setup answer replaces the earlier ones of its kind (a correction, ask redo): their answers
- * are cleared. A develop or branches answer reopens an answered default-stop question (status
- * open, answer and own words cleared): its options depend on the route.
+ * are cleared. A develop or branches answer, and a go-live answer on a recorded block (#278; in
+ * the first setup go-live comes after default-stop), reopens an answered default-stop question
+ * (status open, answer and own words cleared): its options depend on the route.
  * @param {Task[]} list @param {Task} task the answered task @param {OwnWordsKind} kind
  * @returns {{ list: Task[], reopened: boolean }} */
 function settleCorrection(list, task, kind) {
@@ -208,7 +231,8 @@ function settleCorrection(list, task, kind) {
   let next = list.map((t) =>
     t !== task && t.kind === "question" && t.preset === kind && t.answer != null ? cleared(t) : t,
   );
-  if (kind !== "develop" && kind !== "branches") return { list: next, reopened: false };
+  const reroutes = kind === "go-live" ? !!readWaysOfWorking(PROJECT_DIR) : ROUTE_KINDS.has(kind);
+  if (!reroutes) return { list: next, reopened: false };
   const stop = newestAnswered(next, "default-stop");
   if (!stop) return { list: next, reopened: false };
   const { ownWords: _w, ...open } = cleared(stop);
@@ -218,7 +242,7 @@ function settleCorrection(list, task, kind) {
   return { list: next, reopened: true };
 }
 
-/** The note on a default-stop question a develop or branches correction reopened. */
+/** The note on a default-stop question a develop, branches or go-live correction reopened. */
 const REOPENED = `Reopened: the route changed; ask kind "default-stop" again.`;
 
 /** Words typed on a preset question, or a click that records nothing: kept in `ownWords` (the

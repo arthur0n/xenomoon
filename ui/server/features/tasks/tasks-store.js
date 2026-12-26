@@ -26,6 +26,7 @@ import {
   setFlow,
 } from "./flow-task.js";
 import { issueStop, objectiveLines } from "./flow-objective.js";
+import { savedAtContract, savedOnRelease } from "./tasks-store.howfar.js";
 import { keepMarkedOut } from "./more-work.js";
 import { gatherPublishFacts, publishVerdict } from "./publish-check.js";
 import { adoptedVerdict } from "./publish-check.adopted.js";
@@ -47,9 +48,9 @@ import {
   withWaitCard,
 } from "./tasks-store.wait.js";
 export { openWaitCard } from "./tasks-store.wait.js";
-import { packageAskOf, withPackageAsk } from "./tasks-store.wait.package.js";
-import { adoptAskOf, adoptWrite, withAdoptAsk } from "./tasks-store.wait.adopt.js";
-import { acceptRefusal, withAcceptKnown } from "./tasks-store.wait.accept.js";
+import { adoptWrite } from "./tasks-store.wait.adopt.js";
+import { acceptRefusal } from "./tasks-store.wait.accept.js";
+import { cardAsks } from "./tasks-store.asks.js";
 import { readBuildOutside, readGithubSettings } from "../../../lib/project-settings.js";
 import { currentOutsideCheck, heldMissingAtRef } from "./tasks-store.outside.js";
 import { readSyncHold } from "../../../lib/repo-sync.js";
@@ -467,18 +468,20 @@ function flowMove(list, op, now, rules, publishDeps) {
   // An issue closed on GitHub before Contract (#215): checked before the wait, which it ends.
   const early = earlyClose(list, op, PROJECT_DIR, publishDeps);
   if (early && "error" in early) return { list, error: early.error };
-  if (early) return closedEarly(list, early, setFlow(early.list, op, now, rules));
+  // Its Done releases the issues waiting for it; one back at Contract saves its stop (#278).
+  if (early) return closedEarly(list, early, savedAtContract(early.list, setFlow(early.list, op, now, rules), op.issue)); // prettier-ignore
   const held = waitHold(list, op, now, rules);
   if (held) return { list: held.list, error: held.error };
   // Contract → Proof on the owner's pick needs a real Proof line in the contract (#219).
   const noProof = proofOnlyRefusal(list, op, PROJECT_DIR, publishDeps);
   if (noProof) return { list, error: noProof };
   const asks = cardAsks(list, op, publishDeps);
+  // A move into Contract read its How far stop there, before any reopen on GitHub (#278).
   if ("error" in asks) return { list, error: asks.error };
   // A closed issue placed at a step is reopened on GitHub first (#232); its own step: nothing moves.
   const reopen = reopenPlacement(list, op, rules, PROJECT_DIR, publishDeps);
   if (reopen.stop) return reopen.stop;
-  const moved = setFlow(list, op, now, {
+  const set = setFlow(list, op, now, {
     ...rules,
     publishCheck: publishCheckOf(publishDeps, list),
     // Build → Review waits for the stored client decisions to keep (#76); counted only for that move.
@@ -492,6 +495,8 @@ function flowMove(list, op, now, rules, publishDeps) {
     outsideCheck: currentOutsideCheck(),
     missingAtRef: (s) => heldMissingAtRef(s),
   });
+  // A move into Contract saves the issue's How far stop on its flow (#278).
+  const moved = savedAtContract(list, set, op.issue, asks.entry);
   const res = withReopenNote(moved.error ? moved : { ...moved, list: asks.keep(moved.list) }, reopen.note); // prettier-ignore
   // Entering Waiting for the owner (a move or a forced budget stop) opens its card in the same write.
   const carded = withWaitCard(res.list, op.issue, now, op._by, undefined, rules, op._session);
@@ -501,27 +506,6 @@ function flowMove(list, op, now, rules, publishDeps) {
   if (!carded.card) return res;
   const said = `Card ${carded.card} is open for the owner; the issue leaves the wait on the owner's answer there.`;
   return { ...res, list: carded.list, info: res.info ? `${res.info}\n${said}` : said };
-}
-
-/** The asks a wait card shows, read before the step is left: a worker's package change for the
- * owner's yes or no (#179), the open pull requests citing the issue for the adopt card (#221),
- * known problems for the owner to accept (#240).
- * `error` refuses the move; else `keep` puts them on the moved list (each only on its own wait).
- * @param {Task[]} list @param {Parameters<typeof applyTaskOp>[0]} op
- * @param {import("./publish-check.js").PublishDeps} [publishDeps]
- * @returns {{ error: string } | { keep: (moved: Task[]) => Task[] }} */
-function cardAsks(list, op, publishDeps) {
-  const pkg = packageAskOf(list, op, PROJECT_DIR);
-  if (pkg && "error" in pkg) return pkg;
-  const adopt = adoptAskOf(list, op, PROJECT_DIR, publishDeps);
-  if (adopt && "error" in adopt) return adopt;
-  /** @param {Task[]} moved */
-  const keep = (moved) => {
-    const withPkg = pkg ? withPackageAsk(moved, op.issue, pkg.ask) : moved;
-    const withAdopt = adopt ? withAdoptAsk(withPkg, op.issue, adopt.ask) : withPkg;
-    return op.accept === true ? withAcceptKnown(withAdopt, op.issue) : withAdopt;
-  };
-  return { keep };
 }
 
 /** The Publish → Waiting for the proof check of the project at PROJECT_DIR (#131). setFlow calls
@@ -552,9 +536,9 @@ function removeTask(list, id) {
   const target = list.find((t) => t.id === id);
   const rest = list.filter((t) => t.id !== id);
   const issue = target && isOpenFlow(target) ? flowIssueOf(target) : undefined;
-  return issue
-    ? releaseWaitersOf(markObjective(rest, issue, "dropped"), issue)
-    : { list: rest, lines: [] };
+  if (!issue) return { list: rest, lines: [] };
+  const freed = releaseWaitersOf(markObjective(rest, issue, "dropped"), issue);
+  return { ...freed, list: savedOnRelease(list, freed.list) }; // a return to Contract saves its stop (#278)
 }
 
 /**

@@ -14,11 +14,11 @@ import { issueArg, issueLabel } from "../../../lib/issue-ref.js";
 import { placesOf, placesTaken, projectBuildOutside } from "./more-work.js";
 import { PROJECT_DIR } from "../../core/config.js";
 import { readGithubSettings } from "../../../lib/project-settings.js";
-import { homeOfKey, resolveGithubContext } from "../../../lib/github-context.js";
 import { answeredPreset, cardIssue } from "../../../lib/question-preset.js";
+import { savedStop } from "../../../lib/question-preset.howfar.js";
 import { routeStop, stopOfLabel } from "../../../lib/stop-points.js";
 import { readWaysOfWorking } from "../../../lib/ways-of-working.js";
-import { projectConfig } from "../../cli/issuekit-lib.js";
+import { howFarRepo } from "./tasks-store.howfar.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
@@ -37,21 +37,22 @@ function guidanceRules() {
   }
 }
 
-/** The issue's How far stop (#151): the newest answered "how-far" question of the project's issues
- * repo (resolved as the ask tool resolves it, so its questions match) and this issue, label → id
- * (stopOfLabel) → the project's route (routeStop). No answer, an answer that is no label, an issue
- * that is not a number, or a binding that cannot be read → null, the rules of today. The store's
- * moves (tasks-store.js) and the guidance lines both read it here.
+/** The issue's How far stop: the stop its flow saved when it entered Contract (#278, savedStop),
+ * else (an issue that entered Contract before, or not yet) the newest answered "how-far" question
+ * of the project's issues repo (resolved as the ask tool resolves it, so its questions match) and
+ * this issue (#151), label → id (stopOfLabel); then on the project's route (routeStop). No saved
+ * stop and no answer, an answer that is no label, an issue that is not a number, or a binding that
+ * cannot be read → null, the rules of today. The store's moves (tasks-store.js) and the guidance
+ * lines both read it here.
  * @param {Task[]} list @param {unknown} issue @returns {string | null} */
 export function issueStop(list, issue) {
   const n = cardIssue(issue);
   if (n === undefined) return null;
   try {
+    const saved = savedStop(list, String(n));
+    if (saved) return routeStop(saved, readWaysOfWorking(PROJECT_DIR));
     // A repo key (#265): its answer is kept with its home, where the adopt pick writes it.
-    const repo =
-      typeof n === "string"
-        ? homeOfKey(n, PROJECT_DIR)
-        : resolveGithubContext(PROJECT_DIR, { config: (d) => projectConfig(d) }).issuesRepo;
+    const repo = howFarRepo(n);
     if (!repo) return null;
     const answer = answeredPreset(list, { preset: "how-far", repo, issue: n });
     return routeStop(stopOfLabel(answer), readWaysOfWorking(PROJECT_DIR));

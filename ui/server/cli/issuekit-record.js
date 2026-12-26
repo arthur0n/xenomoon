@@ -25,7 +25,10 @@ import { markOf, kindOf, clean, given } from "../../lib/issue-texts.js";
 import { KINDS, checkRecord, renderRecord, fieldList } from "../../lib/issue-kinds.js";
 import { EVIDENCE, repoFolder, repoFolderError, stampCodeRepo } from "../../lib/issue-kinds.gate.js"; // prettier-ignore
 import { projectTasksFile } from "../../lib/project-paths.js";
-import { answeredPreset } from "../../lib/question-preset.js";
+import { answeredPreset, cardIssue } from "../../lib/question-preset.js";
+import { savedStop } from "../../lib/question-preset.howfar.js";
+import { readProjectBoardChecked } from "../../lib/board-read.js";
+import { STOP_LABELS } from "../../lib/stop-points.js";
 import { ownerBoardDir, findWorkspace, workspaceChild } from "../../lib/workspace.js";
 import { resolveProjectDir } from "../../lib/project-settings.js";
 import { afterReopen, failedProofNext, reopenForProof } from "./issuekit-record.proof.js";
@@ -436,26 +439,57 @@ function boardTasks(file) {
   }
 }
 
+/** The board the contract check reads (readProjectBoardChecked: the owner board with a legacy
+ * child board's tasks); thrown, nothing written, when it is there but cannot be read (#278).
+ * @param {string} projectDir @param {string} where @returns {import("../../lib/types.js").Task[]} */
+function checkedBoard(projectDir, where) {
+  /** @type {ReturnType<typeof readProjectBoardChecked>} */
+  let got;
+  try {
+    got = readProjectBoardChecked(projectDir);
+  } catch (e) {
+    got = { ok: false };
+    where += ` (${/** @type {Error} */ (e).message})`;
+  }
+  if (got.ok) return got.tasks;
+  throw new Error(
+    `${where}: the task board cannot be read, so the issue's How far stop is not known. Repair or restore .xenomoon/tasks.json, then record again. Nothing was written.`,
+  );
+}
+
 /**
- * The contract's How far is the owner's: the answer of the newest answered `how-far` question
- * task of this repo and issue on the board (`answeredPreset`). Refused (thrown, before any gh
- * call) when there is none, when the answer is not one of the contract values, or when the
- * agent's line differs. The line is required by the template, so an omitted one is refused
- * earlier by `checkWithStandIns`: one path, the agent writes the line and the board confirms it.
- * The card is looked up by the issue's board key (`issueKeyOf`: `x#12` for a repo key, #265);
- * `issue` itself stays the number the gh calls take.
+ * The contract's How far is the one the issue's flow saved when it entered Contract (#278,
+ * `savedStop`): the agent's line must be its label. An issue with no saved stop (it entered
+ * Contract before the stop was saved) keeps the card rule: the answer of the newest answered
+ * `how-far` question task of this repo and issue on the board (`answeredPreset`). Refused (thrown,
+ * before any gh call) when the board cannot be read, when there is no stop, when the card's answer
+ * is not one of the contract values, or when the agent's line differs. No settings are read. The
+ * line is required by the template, so an omitted one is refused earlier by `checkWithStandIns`.
+ * The flow and the card are looked up by the issue's board key (`issueKeyOf`: `x#12` for a repo
+ * key, #265); `issue` itself stays the number the gh calls take. The board keys a flow by its
+ * number only, so a contract for another repo (`--repo`, `boardOf` false: `boardIsOf`) never reads
+ * the saved stop of this project's issue of that number; the card rule, scoped by repo, still holds.
  * @param {Fields} fields @param {string} repo @param {string} issue @param {string} projectDir
+ * @param {() => boolean} [boardOf] are the board's flows this repo's issues; asked only when a
+ *   saved stop is found (default: yes)
  */
-export function checkHowFar(fields, repo, issue, projectDir) {
+export function checkHowFar(fields, repo, issue, projectDir, boardOf = () => true) {
   const where = `record contract #${issue}`;
-  const answer = answeredPreset(boardTasks(boardFile(projectDir)), {
-    preset: "how-far",
-    repo,
-    issue: issueKeyOf(issue),
-  });
+  const board = checkedBoard(projectDir, where);
+  const key = issueKeyOf(issue);
+  const found = savedStop(board, String(cardIssue(key) ?? key));
+  const saved = found && boardOf() ? found : null;
+  if (saved) {
+    const line = clean(fields.howFar);
+    if (line === STOP_LABELS[saved]) return;
+    throw new Error(
+      `${where}: How far is "${line}" but the issue's flow saved "${STOP_LABELS[saved]}" when it entered Contract: write "howFar": "${STOP_LABELS[saved]}". Nothing was written.`,
+    );
+  }
+  const answer = answeredPreset(board, { preset: "how-far", repo, issue: key });
   if (answer === null)
     throw new Error(
-      `${where}: the owner has not answered How far for ${repo}#${issue}: ask with the ask tool, kind: "how-far", issue ${issue}, and record the contract after the answer. Nothing was written.`,
+      `${where}: the issue's flow saved no How far stop and the owner has not answered How far for ${repo}#${issue}. Move the issue into Contract with the tasks tool (op "flow", to "contract"): that saves the project's default stop, or the owner's How far card when he said this issue is different; then record the contract. Nothing was written.`,
     );
   const values = SPECS.contract?.fields.find((f) => f.name === "howFar")?.values ?? [];
   const owner = answer.trim();
@@ -671,7 +705,8 @@ export function cmdRecord(pos, flags, deps = {}) {
   const repo = resolvedRepo(flags, cwd);
   const codeRepo = recordCodeRepo(kind, flags, cwd);
   const projectDir = stateDirOf(cwd);
-  if (kind === "contract") checkHowFar(req.fields, repo, issue, projectDir);
+  if (kind === "contract")
+    checkHowFar(req.fields, repo, issue, projectDir, () => boardIsOf(flags, cwd, repo));
   const untested = unitTestRefusal({
     kind,
     fields: req.fields,

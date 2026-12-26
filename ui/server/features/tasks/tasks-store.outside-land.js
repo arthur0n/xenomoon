@@ -11,6 +11,7 @@ import { withLanding } from "./flow-task.landing.js";
 import { OUTSIDE_SOURCES, needsBuildOutside } from "./flow-task.outside.js";
 import { readPause } from "./pause.js";
 import { readTasks, writeTasks } from "./tasks-store.js";
+import { savedOnRelease } from "./tasks-store.howfar.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 
@@ -69,7 +70,9 @@ export function landOutside(land) {
   if (!res.state) return { skipped: res.error ?? "the flow refused the move to Proof" };
   const state = res.state;
   const moved = list.map((t) => (t.id === open.id ? { ...t, flow: state, title: flowTitle(state) } : t)); // prettier-ignore
-  const freed = releaseWaiting(moved, state);
+  const released = releaseWaiting(moved, state);
+  // An issue the release returned to Contract saves its How far stop (#278).
+  const freed = { ...released, list: savedOnRelease(list, released.list) };
   writeTasks(freed.list);
   const info = `${issueLabel(state.issue)} moved to Proof: ${ref} ${sha.slice(0, 12)} in ${repo} landed it.`;
   return { list: freed.list, info: [info, ...freed.lines].join("\n") };

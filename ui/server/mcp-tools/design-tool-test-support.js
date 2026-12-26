@@ -7,6 +7,8 @@ import path from "node:path";
 import { makeTaskTool } from "./task-tool.js";
 import { writeFlowRecord } from "../features/tasks/tasks-store.js";
 import { approve, checkDesign, saveAttack } from "../features/tasks/design-record.js";
+import { PROJECT_DIR } from "../core/config.js";
+import { writeWaysOfWorking } from "../../lib/ways-of-working.js";
 
 /** First text block of a tool result. @param {unknown} r @returns {string} */
 export function textOf(r) {
@@ -43,11 +45,19 @@ export const SLICES = [
   { title: "Second", text: "do two" },
 ];
 
+/** The project's default stop recorded (#278: a move into Contract saves the issue's stop, and
+ * with no card and no default it is refused). */
+export function recordDefaultStop() {
+  const ways = { way: "push-to-main", main: "main", goLive: "none", defaultStop: "push" };
+  assert.ok(writeWaysOfWorking(PROJECT_DIR, ways), "the default stop could not be recorded");
+}
+
 /** An issue at Design. @param {number} issue */
 export async function atDesign(issue) {
   await moveTo(issue);
   await moveTo(issue, "triage");
   await moveTo(issue, "direction");
+  recordDefaultStop();
   await moveTo(issue, "contract");
   await moveTo(issue, "design");
 }

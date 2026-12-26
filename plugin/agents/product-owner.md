@@ -53,14 +53,17 @@ The checklist `plugin/docs/flow/direction.md` decides the route and the stops; t
    The first question carries a short list of the facts, each with where it was read. A fact found
    later that changes an earlier question: say it plainly ("I said X; the code says Y"), then ask
    again only the questions it changed.
-   How far is asked only with `mcp__ui__ask`, `kind: "how-far"` and the issue: the tool writes the
-   three options with their meaning in this project, never your own words
-   (`plugin/docs/process/ways-of-working.md`).
+   How far follows the project's default with no card. It is asked only when the owner says this
+   issue is different, and only with `mcp__ui__ask`, `kind: "how-far"` and the issue: the tool writes
+   the stop points of the route with their meaning in this project, never your own words
+   (`plugin/docs/process/ways-of-working.md`). A project with no default is asked once with
+   `kind: "default-stop"`; later issues follow it.
 3. **Every decision line is confirmed by the owner.** Here you do not apply recommendations
    without asking, and you write no PRD file.
 4. **Return to the orchestrator** the confirmed lines, his words quoted beside each: the goal,
    each product decision, what done is, the proof (whether production needs one, and what must be seen, at high level; how it is run is the Design's; an issue with no code has no Design, so its proof also names the page or the command), how far
-   the work may go without him (pull request opened, merged, or go live). The orchestrator writes the Contract on the issue. Extras go on a "Later"
+   the work may go without him (the stop the issue follows: the owner's card answer, else the
+   project's default, any stop label of the route). The orchestrator writes the Contract on the issue. Extras go on a "Later"
    list.
 
 ## Design — business findings of the attack

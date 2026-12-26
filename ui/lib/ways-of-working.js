@@ -484,8 +484,26 @@ const DELETE_AT_MERGE = "The work branch is deleted at merge, in the same task."
  */
 export function sessionText(ways) {
   if (!ways) {
-    return `This project has not recorded its way of working. Ask the owner the setup questions once, one at a time, before any push or merge: the ask tool with kind ${SETUP_ORDER.join(", then ")}; it refuses a question already answered or decided by an earlier answer.`;
+    return `This project has not recorded its way of working. Ask the owner the setup questions once, one at a time, before any push or merge: the ask tool with kind ${SETUP_ORDER.join(", then ")}; it refuses a question already answered or decided by an earlier answer. ${HOW_FAR_RULE}`;
   }
+  return `${wayText(ways)} ${howFarText(ways)}`;
+}
+
+/** How far follows the project's default (#278): the one rule the session text states. */
+const HOW_FAR_RULE =
+  "How far: each issue follows the project's default stop, with no How far card; ask kind how-far for an issue only when the owner says this issue is different.";
+
+/** The How far sentence of a recorded block: its default stop, or that it is asked once (#278).
+ * @param {WaysOfWorking} ways @returns {string} */
+function howFarText(ways) {
+  if (ways.defaultStop)
+    return `${HOW_FAR_RULE} The default stop is "${STOP_LABELS[ways.defaultStop]}".`;
+  return `${HOW_FAR_RULE} This project has no default stop yet: ask the owner once, the ask tool with kind default-stop; every later issue follows it.`;
+}
+
+/** The way-of-working paragraph of a recorded block, in Git terms.
+ * @param {WaysOfWorking} ways @returns {string} */
+function wayText(ways) {
   const main = `\`${ways.main}\``;
   const deploy =
     ways.goLive === "ci"

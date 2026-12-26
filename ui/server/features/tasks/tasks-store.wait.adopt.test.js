@@ -159,6 +159,8 @@ test("the pick sets How far in the body and on the board, marks `adopted`, and t
   assert.deepEqual(state().adopted, [9, 12]);
   assert.equal(state().adoptAsk, undefined);
   assert.equal(issueStop(board(), 84), "merged");
+  // #278: the flow's saved stop follows the pick, so it, not an older card, is what issueStop reads.
+  assert.equal(state().howFar, "merged");
 });
 
 test("No sends the issue back to its step, nothing adopted", () => {

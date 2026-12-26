@@ -26,6 +26,15 @@ test(
 );
 
 test(
+  "a gh write through run with a replacement env that has no test marker is still refused",
+  { skip: noRealGh },
+  () => {
+    const env = { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "" };
+    assert.throws(() => run("gh", REOPEN, { env }), REFUSED);
+  },
+);
+
+test(
   "a gh write through the Publish parts' defaultRun in a test run is refused",
   { skip: noRealGh },
   async () => {

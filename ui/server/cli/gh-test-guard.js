@@ -15,11 +15,11 @@ import { isRemoteWrite } from "../../lib/remote-write.js";
 /** This repo's root: a fake `gh` kept in it is no real one. */
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
-/** Whether `env` is a process under node's test runner (it sets NODE_TEST_CONTEXT in each test
- * file's process, and a child process inherits it), or this process was started with `--test`.
- * @param {Record<string, string | undefined>} env */
-const underTest = (env) =>
-  !!env.NODE_TEST_CONTEXT || process.execArgv.some((a) => a === "--test" || a.startsWith("--test=")); // prettier-ignore
+/** Whether THIS process runs under node's test runner (it sets NODE_TEST_CONTEXT in each test
+ * file's process), or was started with `--test`. Never judged from the child's env: a test that
+ * hands `run` a replacement env without the marker is still a test. */
+const underTest = () =>
+  !!process.env.NODE_TEST_CONTEXT || process.execArgv.some((a) => a === "--test" || a.startsWith("--test=")); // prettier-ignore
 
 /** @param {string} file @returns {string} */
 const real = (file) => {
@@ -49,12 +49,13 @@ export function resolveCmd(cmd, env) {
 /** @param {string} file @param {string} dir */
 const inside = (file, dir) => file === dir || file.startsWith(dir + path.sep);
 
-/** The refusal of `cmd args` in a test run, or null: a gh write under the test runner whose `gh`
- * (found on the PATH of `env`) is the real one, neither in the temp dir nor in this repo.
+/** The refusal of `cmd args` in a test run, or null: a gh write while this process is under the
+ * test runner, whose `gh` (found on the PATH of `env`, the child's env: used only to find which `gh`
+ * it would start) is the real one, neither in the temp dir nor in this repo.
  * @param {string} cmd @param {string[]} args @param {Record<string, string | undefined>} [env]
  * @returns {string | null} */
 export function ghTestRefusal(cmd, args, env = process.env) {
-  if (path.basename(cmd) !== "gh" || !underTest(env) || !isRemoteWrite("gh", args)) return null;
+  if (path.basename(cmd) !== "gh" || !underTest() || !isRemoteWrite("gh", args)) return null;
   const file = resolveCmd(cmd, env);
   if (!file || inside(file, real(tmpdir())) || inside(file, REPO)) return null;
   return (

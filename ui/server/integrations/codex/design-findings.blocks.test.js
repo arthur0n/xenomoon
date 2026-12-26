@@ -110,6 +110,72 @@ test("no block: the TOTAL must be a valid zero, else the text is refused", () =>
   });
 });
 
+// #275: the reviewer's own `## ` section (no severity, no kind mark) is skipped, never a finding.
+const T2 = "TOTAL: 2 findings (0 P0, 1 P1, 1 P2, 0 P3)";
+const TWO = [block("P1", "A"), block("P2", "B")];
+
+test("an extra section before, between or after the findings (before TOTAL) is skipped", () => {
+  const extra = "## Attack list\n1. auth\n2. races";
+  for (const text of [
+    [extra, ...TWO, T2],
+    [TWO[0], extra, TWO[1], T2],
+    [...TWO, extra, T2],
+  ].map((parts) => parts.join("\n\n"))) {
+    const r = parseDesignFindings(text);
+    assert.ok("findings" in r, errorOf(r));
+    assert.deepEqual(
+      r.findings.map((f) => [f.id, f.severity, f.title]),
+      [
+        ["F1", "P1", "A"],
+        ["F2", "P2", "B"],
+      ],
+    );
+    assert.equal("warning" in r, false);
+    assert.ok(!r.findings.some((f) => f.text.includes("races")), "section text stays out");
+  }
+});
+
+test("an extra section after TOTAL is read; a finding after TOTAL is refused", () => {
+  const r = parseDesignFindings(`${TWO.join("\n\n")}\n\n${T2}\n\n## Checks\n- ran tests\n`);
+  assert.ok("findings" in r, errorOf(r));
+  assert.equal(r.findings.length, 2);
+  for (const tail of [
+    "## [P1] x\n- what: y",
+    "## Checks\nok\n\n## [P1] x",
+    "## Checks\n### [P1] x",
+  ]) {
+    const bad = parseDesignFindings(`${TWO.join("\n\n")}\n\n${T2}\n\n${tail}`);
+    assert.match(errorOf(bad), /TOTAL line to be the last line|no finding after the TOTAL/, tail);
+  }
+});
+
+test("a broken finding heading is not skipped: `## P1 x` fails; `## Finding 3` fails on the TOTAL", () => {
+  const p1 = parseDesignFindings([...TWO, "## P1 x\n- what: y", T2].join("\n\n"));
+  assert.match(errorOf(p1), /expected block 3 to start with .*found "## P1 x"/);
+  const t3 = "TOTAL: 3 findings (0 P0, 2 P1, 1 P2, 0 P3)";
+  const f3 = parseDesignFindings([...TWO, "## Finding 3\n- what: y", t3].join("\n\n"));
+  assert.match(errorOf(f3), /expected the TOTAL line to count the 2 finding blocks/);
+  assert.equal("total" in readFindingsTotal([...TWO, "## Finding 3", t3].join("\n\n")), false);
+});
+
+test("a section whose body declares a severity is refused, before or after TOTAL; prose naming P1 is still skipped", () => {
+  const p1 = "## Authorization bypass\nSeverity: P1\n- what: unauthenticated request succeeds";
+  const p2 = "## [P2] Cache miss\n- what: stale cache";
+  const t1 = "TOTAL: 1 findings (0 P0, 0 P1, 1 P2, 0 P3)";
+  const before = parseDesignFindings(`${p1}\n\n${p2}\n\n${t1}`);
+  assert.match(errorOf(before), /declares a severity.*"## Authorization bypass"/);
+  const after = parseDesignFindings(`${p2}\n\n${t1}\n\n## Extra\n- **Severity:** [P0]`);
+  assert.match(errorOf(after), /declares a severity.*"## Extra"/);
+  const prose = parseDesignFindings(
+    `## Attack list\n1. checked the P1 path: clean\n\n${p2}\n\n${t1}`,
+  );
+  assert.ok("findings" in prose, errorOf(prose));
+  assert.deepEqual(
+    prose.findings.map((f) => f.title),
+    ["Cache miss"],
+  );
+});
+
 test("the TOTAL trailer itself stays required: missing, doubled or followed by text is refused", () => {
   assert.equal("findings" in parseDesignFindings(`${FOUR}\n`), false);
   const t = "TOTAL: 4 findings (1 P0, 2 P1, 1 P2, 0 P3)";

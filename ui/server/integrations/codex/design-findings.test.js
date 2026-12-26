@@ -176,7 +176,7 @@ test("a block with no severity is refused", () => {
     parseDesignFindings(
       "## Missing severity\n- what: x\n\nTOTAL: 1 finding (1 P0, 0 P1, 0 P2, 0 P3)",
     ),
-    /block 1.*found "## Missing severity"/,
+    /expected 1 finding blocks \(TOTAL line\); found 0/,
   );
 });
 

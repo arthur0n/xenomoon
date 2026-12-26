@@ -23,12 +23,40 @@ const FINDING_LIKE = /^\s*#+[\s*_`]*\[P\d\]/i;
 // The kind mark R1 asks for right after the severity (codex-prompts.js): `[business]` or `[tech]`,
 // any case, whitespace allowed before it. Any other bracket text stays in the title.
 const KIND_MARK = /^\[(business|tech)\]\s*/i;
+// A `## ` heading with no P<digit> and no kind mark is an extra section (#275), e.g. the reviewer's
+// own `## Attack list`: it is skipped and ends the finding before it. Any heading that names a
+// severity or a kind stays a finding heading, so a broken one is still an error.
+const SEVERITY_OR_MARK = /P\d|\[(?:business|tech)\]/i;
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 
 /** A finding's kind: a finding saved before kinds existed has none and counts as tech.
  * @param {DesignFinding} f @returns {"business" | "tech"} */
 export const findingKind = (f) => f.kind ?? "tech";
+
+/** Whether `l` is the heading of an extra section (#275). @param {string} l */
+const isExtraSection = (l) => HEADING.test(l) && !SEVERITY_OR_MARK.test(l);
+
+/** Whether `l` starts a finding block: a `## ` heading that is no extra section (#275). The
+ * re-check reads its EARLIER lines up to the first one. @param {string} l @returns {boolean} */
+export const isFindingHeading = (l) => HEADING.test(l) && !isExtraSection(l);
+
+// A body line that declares a severity (`Severity: P1`, `- **Severity:** [P1]`): an extra section
+// holding one is a finding in another shape, so it is refused, never skipped (#275).
+const SEVERITY_DECL = /^\s*(?:[-*+]\s+|\d+[.)]\s+)?(?:\*\*|__)?severity\s*(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*\[?\s*P[0-3]/i; // prettier-ignore
+
+/** The error for the first extra section in `lines[from..to)` whose body declares a severity, or
+ * "". @param {string[]} lines @param {boolean[]} fenced @param {number} from @param {number} to */
+function declaredSection(lines, fenced, from, to) {
+  let head = "";
+  for (let i = from; i < to; i++) {
+    const l = lines[i] ?? "";
+    if (!fenced[i] && HEADING.test(l)) head = isExtraSection(l) ? l.trim() : "";
+    else if (head && SEVERITY_DECL.test(l))
+      return `expected a section that declares a severity to be a \`## [P0..P3] <title>\` finding; found "${head}" with "${l.trim()}"`;
+  }
+  return "";
+}
 
 /** @param {Record<Severity, number>} c @returns {string} */
 const countsText = (c) => SEVERITIES.map((s) => `${c[s]} ${s}`).join(", ");
@@ -77,29 +105,47 @@ function fencedLines(lines) {
   return { fenced };
 }
 
-/** The one TOTAL trailer, outside any fence and the last non-blank line: where it sits, its text,
- * and what it declares (null when its shape is wrong). @param {string[]} lines
- * @param {boolean[]} fenced
- * @returns {{ at: number, line: string, declared: { total: number, counts: Record<Severity, number> } | null } | { error: string }} */
+/** What follows the TOTAL line: nothing, or only extra sections (#275); a finding after it is an
+ * error. @param {string[]} lines @param {boolean[]} fenced @param {number} index the TOTAL line
+ * @returns {{ skipped: number } | { error: string }} */
+function readAfterTotal(lines, fenced, index) {
+  const after = lines.map((l, i) => ({ l, i })).slice(index + 1);
+  const first = after.find(({ l }) => l.trim() !== "");
+  if (!first) return { skipped: 0 };
+  if (fenced[first.i] || !isExtraSection(first.l))
+    return { error: "expected the TOTAL line to be the last line; found text after it" };
+  const out = after.filter(({ i }) => !fenced[i]);
+  const finding = out.find(({ l }) => FINDING_LIKE.test(l) || isFindingHeading(l));
+  if (finding) return { error: `expected no finding after the TOTAL line; found "${finding.l}"` };
+  const declared = declaredSection(lines, fenced, index + 1, lines.length);
+  if (declared) return { error: declared };
+  return { skipped: out.filter(({ l }) => isExtraSection(l)).length };
+}
+
+/** The one TOTAL trailer, outside any fence and followed only by extra sections: where it sits, its
+ * text, what it declares (null when its shape is wrong) and how many sections follow it.
+ * @param {string[]} lines @param {boolean[]} fenced
+ * @returns {{ at: number, line: string, skipped: number, declared: { total: number, counts: Record<Severity, number> } | null } | { error: string }} */
 function readTotal(lines, fenced) {
   const at = lines.flatMap((l, i) => (!fenced[i] && TOTAL_LINE.test(l.trim()) ? [i] : []));
   if (at.length !== 1) {
     return { error: `expected exactly one line ${TOTAL_FORMAT}; found ${at.length}` };
   }
   const index = at[0] ?? lines.length;
-  if (lines.slice(index + 1).some((l) => l.trim() !== ""))
-    return { error: "expected the TOTAL line to be the last line; found text after it" };
+  const tail = readAfterTotal(lines, fenced, index);
+  if ("error" in tail) return tail;
   const line = (lines[index] ?? "").trim();
   const m = TOTAL_SHAPE.exec(line);
-  if (!m) return { at: index, line, declared: null };
+  if (!m) return { at: index, line, skipped: tail.skipped, declared: null };
   const counts = { P0: Number(m[2]), P1: Number(m[3]), P2: Number(m[4]), P3: Number(m[5]) };
-  return { at: index, line, declared: { total: Number(m[1]), counts } };
+  return { at: index, line, skipped: tail.skipped, declared: { total: Number(m[1]), counts } };
 }
 
 /** Each `## ` heading up to the next heading (or the end of `body`) is one block; text before the
  * first heading is preamble. A heading inside a fence is text. A finding-like heading outside a
- * fence that is no block heading is an error. @param {string[]} body
- * @param {boolean[]} fenced @returns {{ findings: DesignFinding[] } | { error: string }} */
+ * fence that is no block heading is an error. An extra section's block (#275) is skipped and
+ * counted in `skipped`. @param {string[]} body
+ * @param {boolean[]} fenced @returns {{ findings: DesignFinding[], skipped: number } | { error: string }} */
 function readBlocks(body, fenced) {
   const odd = body.findIndex((l, i) => !fenced[i] && FINDING_LIKE.test(l) && !HEADING.test(l));
   if (odd >= 0)
@@ -108,15 +154,23 @@ function readBlocks(body, fenced) {
         "expected every finding to start with `## [P0..P3] <title>` (at most three spaces " +
         `before it); found "${body[odd]}" at line ${odd + 1}`,
     };
+  const declared = declaredSection(body, fenced, 0, body.length);
+  if (declared) return { error: declared };
   const starts = body.flatMap((l, i) => (!fenced[i] && HEADING.test(l) ? [i] : []));
   /** @type {DesignFinding[]} */
   const findings = [];
+  let skipped = 0;
   for (const [k, start] of starts.entries()) {
     const headLine = (body[start] ?? "").trim();
+    if (isExtraSection(headLine)) {
+      skipped++;
+      continue;
+    }
+    const n = findings.length + 1;
     const head = SEVERITY_HEADING.exec(headLine);
     if (!head) {
       return {
-        error: `expected block ${k + 1} to start with \`## [P0..P3] <title>\`; found "${headLine}"`,
+        error: `expected block ${n} to start with \`## [P0..P3] <title>\`; found "${headLine}"`,
       };
     }
     const rest = (head[2] ?? "").trim();
@@ -124,16 +178,16 @@ function readBlocks(body, fenced) {
     const kind = mark?.[1]?.toLowerCase() === "business" ? "business" : "tech";
     const title = mark ? rest.slice(mark[0].length).trim() : rest;
     if (title === "") {
-      return { error: `expected block ${k + 1} to have a title after [${head[1]}]; found none` };
+      return { error: `expected block ${n} to have a title after [${head[1]}]; found none` };
     }
     const text = body
       .slice(start, starts[k + 1] ?? body.length)
       .join("\n")
       .trim();
     const severity = /** @type {Severity} */ (head[1]);
-    findings.push({ id: `F${k + 1}`, severity, kind, title, text });
+    findings.push({ id: `F${n}`, severity, kind, title, text });
   }
-  return { findings };
+  return { findings, skipped };
 }
 
 /** The TOTAL line the blocks give. @param {Record<Severity, number>} c @returns {string} */
@@ -172,6 +226,11 @@ function readFindings(prose) {
     SEVERITIES.every((s) => declared.counts[s] === counts[s]);
   if (agrees) return result;
   const n = findings.length;
+  // #275: once a section was skipped, the TOTAL must agree, so a broken finding is never skipped.
+  if (blocks.skipped + trailer.skipped > 0)
+    return {
+      error: `expected the TOTAL line to count the ${n} finding blocks read (${countsText(counts)}) once other \`## \` sections are skipped; found "${line}"`,
+    };
   const warning = declared
     ? `the TOTAL line "${line}" does not match the ${n} finding blocks (${countsText(counts)}); the blocks are the count`
     : `the TOTAL line "${line}" is not ${TOTAL_FORMAT}; the ${n} finding blocks (${countsText(counts)}) are the count`;

@@ -189,6 +189,18 @@ test("pr-review: Codex off, the Claude reviewer runs (#272); its receipt names i
   assert.deepEqual(f.flow, []);
 });
 
+test("pr-review (#275): Codex off, the Claude reviewer's own `## Attack list` between the findings and TOTAL still posts the receipt", async () => {
+  process.env.CODEX_ENABLED = "false";
+  const prose = `${block("P2")}\n${block("P1")}\n## Attack list\n1. auth\n\nTOTAL: 2 findings (0 P0, 1 P1, 1 P2, 0 P3)\n`; // prettier-ignore
+  const f = fakes();
+  const claude = async () => ({ ok: /** @type {const} */ (true), text: prose, model: "claude-opus-5-5" }); // prettier-ignore
+  await call({ issue: 105 }, { ...f, deps: { ...f.deps, claude } });
+
+  const receipt = parseReviewReceipt(f.gh[1]?.input);
+  assert.equal(receipt?.verdict, "fix");
+  assert.deepEqual(receipt?.counts, { p0: 0, p1: 1, p2: 1, p3: 0 });
+});
+
 // #214: with a block, a wrong TOTAL only warns (codex-tool.pr-recheck.test.js); with none, it must
 // be a valid zero, so an incomplete answer is never a pass.
 test("pr-review: a wrong TOTAL line and no finding block posts no receipt and moves nothing", async () => {

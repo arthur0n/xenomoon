@@ -156,6 +156,14 @@ test("a new finding's id comes after the rejected ones too, so a carried id is n
   assert.deepEqual(out.counts, { p0: 0, p1: 1, p2: 0, p3: 0 });
 });
 
+test("re-check (#275): EARLIER lines are read past an extra section, only up to the first finding", () => {
+  const prose = ["## Dispositions", "EARLIER F1: closed", "EARLIER F2: open", "", block("P1", "New leak"), "EARLIER F2: closed", "", "## Attack list", "1. auth", "", total(0, 1, 0)].join("\n"); // prettier-ignore
+  const set = mergeRecheck(prose, /** @type {any} */ (PIN.recheck));
+  assert.ok("findings" in set, "error" in set ? set.error : "");
+  assert.deepEqual(set.findings.map((f) => [f.id, f.title]), [["F2", "Slow loop"], ["F3", "New leak"]]); // prettier-ignore
+  assert.ok(!set.text.includes("Attack list"), set.text);
+});
+
 // #214: the finding blocks are the count; a wrong TOTAL only warns, and the warning is kept.
 test("re-check: a wrong TOTAL with new blocks counts the blocks; the warning rides the RecheckSet and the receipt", () => {
   const prose = ["EARLIER F1: closed", "EARLIER F2: closed", "", block("P1", "New leak"), "", block("P0", "New loss"), "", total(0, 1, 0)].join("\n"); // prettier-ignore

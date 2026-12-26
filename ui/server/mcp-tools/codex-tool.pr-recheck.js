@@ -6,7 +6,7 @@
 import { findOpenFlow } from "../features/tasks/flow-task.js";
 import { readTasks } from "../features/tasks/tasks-store.js";
 import { rejectionStands } from "../features/tasks/tasks-store.review.js";
-import { parseDesignFindings } from "../integrations/codex/design-findings.js";
+import { isFindingHeading, parseDesignFindings } from "../integrations/codex/design-findings.js";
 
 /** @typedef {import("../../lib/types.js").DesignFinding} DesignFinding */
 /** @typedef {import("../../lib/types.js").ReviewFinding} ReviewFinding */
@@ -114,7 +114,8 @@ export function mergeRecheck(prose, rc) {
   const parsed = parseDesignFindings(prose);
   if ("error" in parsed) return parsed;
   const lines = prose.replace(/\r\n?/g, "\n").split("\n");
-  const first = lines.findIndex((l) => /^ {0,3}##\s/.test(l) || /^TOTAL:/.test(l.trim()));
+  // EARLIER lines are read up to the first finding, past any extra `## ` section (#275).
+  const first = lines.findIndex((l) => isFindingHeading(l) || /^TOTAL:/.test(l.trim()));
   const d = dispositions(lines.slice(0, first), new Set(rc.earlier.map((f) => f.id)));
   if ("error" in d) return d;
   const missing = rc.earlier.filter((f) => !d.said.has(f.id)).map((f) => f.id);

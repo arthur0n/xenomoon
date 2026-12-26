@@ -38,7 +38,8 @@ test("push: runs the one push push-check printed, in the worktree", async () => 
   ]);
   assert.deepEqual(await p.push.run(ctxOf()), { ok: true });
   assert.deepEqual(f.calls, [`issuekit security-review ${BRANCH} @/p-159`, `issuekit push-check ${BRANCH} --issue 159 @/p-159`, `git push -u origin ${BRANCH} @/p-159`]); // prettier-ignore
-  assert.equal(f.limits[0], 15 * 60_000);
+  // The security review has no time window (#276): Publish waits for the command to end.
+  assert.equal(f.limits[0], 0);
 });
 
 test("push (#255): a security review that did not finish or has an open high blocks at push, retryable, nothing checked or pushed, never back to Fix", async () => {

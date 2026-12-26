@@ -22,8 +22,12 @@ import { runGitSteps, updateMergeSetsSteps } from "./base-repo.js";
  *   line: number, title: string, why: string, fix: string, reason?: string }} Finding */
 /** The private file of one reviewed commit. `noRun`: why Claude was not started (the net diff
  * against the target is empty); such a record has no findings and passes like any finished one.
+ * `parts`: the number of parts a big change was reviewed in (#276), absent for one. `target` is
+ * the target commit; `targetBranch` its branch and `base` the merge base (#276: the command
+ * returns a saved result only for exactly that comparison).
  * @typedef {{ commit: string, target: string, at: string, claude: string,
- *   usage: Record<string, unknown>, findings: Finding[], noRun?: string }} ReviewRecord */
+ *   usage: Record<string, unknown>, findings: Finding[], noRun?: string, parts?: number,
+ *   targetBranch?: string, base?: string }} ReviewRecord */
 /** What a push sends: `old` the remote's commit of the branch (a sha or a ref; "" or unknown: the
  * commits on no branch of `remote`), `branch` the name the refusal's command carries.
  * @typedef {{ old: string, remote: string, branch: string }} PushRange */

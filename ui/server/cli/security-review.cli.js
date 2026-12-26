@@ -1,7 +1,8 @@
 // `issuekit security-review [branch]` (#255): reviews the commit of refs/heads/<branch> (default
 // HEAD) with Claude Code's `/security-review` against its target (the open pull request's base,
 // else the branch the way of working lands on), and saves the private file of that commit. A
-// commit already reviewed is not reviewed again. `--finding <id> --reason "<text>"` writes the
+// commit already reviewed against the same target branch, target commit and merge base is not
+// reviewed again (#276). `--finding <id> --reason "<text>"` writes the
 // reason of one finding of that commit's file; the tool cannot check who wrote it, it keeps the
 // words. The output names counts, the worst severity and the private file, never a title, file
 // or line of a finding.
@@ -14,11 +15,11 @@ import { str, verbRepos } from "./issuekit-lib.js";
 import { ownListRepoNames } from "../../lib/github-context.js";
 import { commitOf, countText, exemptWhy, gitIn, openHighs, readRecord, recordPath, reviewCommand, SEVERITIES } from "./security-review.js"; // prettier-ignore
 import { runReview } from "./security-review.run.js";
-import { spawnClaude } from "./weekly-health.js";
+import { spawnClaude } from "./security-review.spawn.js";
 
 /** @typedef {import("./security-review.js").GitRun} GitRun */
 /** @typedef {import("./security-review.js").ReviewRecord} ReviewRecord */
-/** @typedef {import("./weekly-health.js").ClaudeRunner} ClaudeRunner */
+/** @typedef {import("./security-review.spawn.js").ClaudeRunner} ClaudeRunner */
 /** What the command reads and starts; tests pass fakes. `target(branch, remote)`: the target
  * branch name.
  * @typedef {{ git: GitRun, runClaude: ClaudeRunner, env: Record<string, string | undefined>,
@@ -34,7 +35,8 @@ function report(rec, file, branch) {
   const short = rec.commit.slice(0, 7);
   const open = openHighs(rec);
   const worst = SEVERITIES.find((s) => rec.findings.some((f) => f.severity === s));
-  const head = `security review of ${short}: ${rec.noRun ? `${rec.noRun}, ` : ""}${countText(rec.findings)}${worst ? `, worst ${worst}` : ""}. Private file: ${file}`; // prettier-ignore
+  const parts = rec.parts && rec.parts > 1 ? `reviewed in ${rec.parts} parts, ` : "";
+  const head = `security review of ${short}: ${parts}${rec.noRun ? `${rec.noRun}, ` : ""}${countText(rec.findings)}${worst ? `, worst ${worst}` : ""}. Private file: ${file}`; // prettier-ignore
   if (!open.length) return { code: 0, lines: [head, "PASS — this commit may be pushed."] };
   const ids = open.map((f) => f.id).join(", ");
   const run = reviewCommand(branch);
@@ -42,7 +44,7 @@ function report(rec, file, branch) {
 }
 
 /** @param {string} why @param {string} branch @returns {CliOut} */
-const unfinished = (why, branch) => ({ code: 1, lines: [`STOP — the security review did not finish: ${why}. Nothing was saved and nothing may be pushed: run \`${reviewCommand(branch)}\` again later, or make the change smaller.`] }); // prettier-ignore
+const unfinished = (why, branch) => ({ code: 1, lines: [`STOP — the security review did not finish: ${why}. No result was saved and nothing may be pushed: run \`${reviewCommand(branch)}\` again later.`] }); // prettier-ignore
 
 /** Write `reason` on finding `id` of the commit's file. @param {string} file @param {ReviewRecord} rec
  * @param {string} id @param {string} reason @param {string} branch @returns {CliOut} */
@@ -66,11 +68,29 @@ export async function securityReview(deps, branch, opts = {}) {
   const file = recordPath(git, commit);
   const rec = file ? readRecord(file, commit) : "broken";
   if (rec === "broken") return { code: 1, lines: [`STOP — the private file of ${commit.slice(0, 7)} (${file || "git folder"}) cannot be read; delete it and review again.`] }; // prettier-ignore
-  if (opts.finding !== undefined)
-    return rec ? writeReason(file, rec, opts.finding, opts.reason ?? "", branch) : { code: 1, lines: [`STOP — ${commit.slice(0, 7)} has no finished review; run \`${reviewCommand(branch)}\` first.`] }; // prettier-ignore
-  if (rec) return report(rec, file, branch);
-  return review(deps, branch, commit, file);
+  if (opts.finding === undefined) return review(deps, branch, commit, file, rec);
+  if (!rec) return { code: 1, lines: [`STOP — ${commit.slice(0, 7)} has no finished review; run \`${reviewCommand(branch)}\` first.`] }; // prettier-ignore
+  const stop = otherComparison(deps, branch, commit, rec);
+  return stop ?? writeReason(file, rec, opts.finding, opts.reason ?? "", branch);
 }
+
+/** A refusal when the saved review `rec` is not of the comparison the branch has now (target
+ * branch, target commit, merge base; #276), so no reason is written on it; null when it is.
+ * @param {CliDeps} deps @param {string} branch @param {string} commit @param {ReviewRecord} rec
+ * @returns {CliOut | null} */
+function otherComparison(deps, branch, commit, rec) {
+  const { name, remote } = branchOf(deps.git, branch);
+  const t = targetOf(deps, name, remote, commit);
+  const run = reviewCommand(branch);
+  if ("why" in t) return { code: 1, lines: [`STOP — the saved review of ${commit.slice(0, 7)} cannot be checked against its target (${t.why}); no reason was written. Run \`${run}\` again later.`] }; // prettier-ignore
+  if (sameComparison(rec, t)) return null;
+  return { code: 1, lines: [`STOP — the saved review of ${commit.slice(0, 7)} was made against another comparison than ${remote}/${t.target} at ${t.targetCommit.slice(0, 7)} (merge base ${t.base.slice(0, 7)}); no reason was written. Run \`${run}\` first, then give the reason.`] }; // prettier-ignore
+}
+
+/** A saved result counts only for exactly the comparison it was made for (#276): its commit (the
+ * file's name, checked by readRecord), target branch, target commit and merge base.
+ * @param {ReviewRecord} rec @param {{ target: string, targetCommit: string, base: string }} t */
+const sameComparison = (rec, t) => rec.targetBranch === t.target && rec.target === t.targetCommit && rec.base === t.base; // prettier-ignore
 
 /** The target branch of `name`, fetched fresh, its commit and the merge base with `commit`; or
  * why not. @param {CliDeps} deps @param {string} name @param {string} remote @param {string} commit
@@ -91,15 +111,22 @@ function targetOf(deps, name, remote, commit) {
   return base ? { target, targetCommit, base } : { why: `no common commit with ${remote}/${target}` }; // prettier-ignore
 }
 
-/** The run itself: what needs no review, target, Claude, the file.
- * @param {CliDeps} deps @param {string} branch @param {string} commit @param {string} file
- * @returns {Promise<CliOut>} */
-async function review(deps, branch, commit, file) {
-  const { git } = deps;
+/** The branch's name (`branch`, else the current one) and its remote: its configured one, else
+ * the only remote, else origin. @param {GitRun} git @param {string} branch */
+function branchOf(git, branch) {
   const name = branch || git(["branch", "--show-current"]).out.trim();
   const remoteOut = name ? git(["config", `branch.${name}.remote`]).out.trim() : "";
   const remotes = git(["remote"]).out.split("\n").filter(Boolean);
-  const remote = remoteOut || (remotes.length === 1 ? (remotes[0] ?? "origin") : "origin");
+  return { name, remote: remoteOut || (remotes.length === 1 ? (remotes[0] ?? "origin") : "origin") }; // prettier-ignore
+}
+
+/** The run itself: what needs no review, target, the saved result when it is of exactly this
+ * comparison, else Claude and the file.
+ * @param {CliDeps} deps @param {string} branch @param {string} commit @param {string} file
+ * @param {ReviewRecord | null} saved @returns {Promise<CliOut>} */
+async function review(deps, branch, commit, file, saved) {
+  const { git } = deps;
+  const { name, remote } = branchOf(git, branch);
   // What needs no review is told before any network read: the same reader the push check uses.
   const why = exemptWhy(git, { old: name ? `refs/remotes/${remote}/${name}` : "", remote, branch: name }, commit); // prettier-ignore
   if (why === null) return unfinished("git could not tell what the push sends", branch);
@@ -107,6 +134,7 @@ async function review(deps, branch, commit, file) {
   const t = targetOf(deps, name, remote, commit);
   if ("why" in t) return unfinished(t.why, branch);
   const { target, targetCommit, base } = t;
+  if (saved && sameComparison(saved, t)) return report(saved, file, branch);
   const at = deps.now().toISOString();
   const names = git(["diff", "--name-only", base, commit]);
   if (names.status !== 0) return unfinished("git could not read the diff against the target", branch); // prettier-ignore
@@ -114,7 +142,7 @@ async function review(deps, branch, commit, file) {
   // like any other, so the push gate accepts it.
   const rec = names.out.trim()
     ? await claudeRecord(deps, { commit, base, target, targetCommit, gitDir: path.dirname(path.dirname(file)) }, at) // prettier-ignore
-    : { commit, target: targetCommit, at, claude: "", usage: {}, findings: [], noRun: `the diff against ${remote}/${target} is empty; Claude was not started` }; // prettier-ignore
+    : { commit, target: targetCommit, targetBranch: target, base, at, claude: "", usage: {}, findings: [], noRun: `the diff against ${remote}/${target} is empty; Claude was not started` }; // prettier-ignore
   if (typeof rec === "string") return unfinished(rec, branch);
   if (!saveFile(path.dirname(file), path.basename(file), `${JSON.stringify(rec, null, 2)}\n`))
     return { code: 1, lines: [`STOP — ${file} could not be written; nothing may be pushed.`] };
@@ -132,7 +160,7 @@ async function claudeRecord(deps, c, at) {
     return e instanceof Error ? e.message : String(e);
   }
   if (!r.ok) return r.why;
-  return { commit: c.commit, target: c.targetCommit, at, claude: r.claude, usage: r.usage, findings: r.findings }; // prettier-ignore
+  return { commit: c.commit, target: c.targetCommit, targetBranch: c.target, base: c.base, at, claude: r.claude, usage: r.usage, findings: r.findings, ...(r.parts > 1 ? { parts: r.parts } : {}) }; // prettier-ignore
 }
 
 /** The target branch of `branch`: its open pull request's base, else the issue branch's own base,

@@ -9,75 +9,7 @@ import path from "node:path";
 import { exemptFile, gitIn, prePushChecks, readRecord, recordPath, reviewCheck, reviewStop } from "./security-review.js"; // prettier-ignore
 import { lastLineRead, PROMPT, readReview, reviewArgs, reviewEnv } from "./security-review.run.js"; // prettier-ignore
 import { securityReview } from "./security-review.cli.js";
-
-// No user or system git config reaches the throwaway repos (signing, hooks, templates).
-process.env.GIT_CONFIG_GLOBAL = os.devNull;
-process.env.GIT_CONFIG_NOSYSTEM = "1";
-
-const BRANCH = "fix/1-alpha";
-
-/** @param {string} dir @param {string[]} args */
-const sh = (dir, ...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
-
-/** A work repo with a local bare `origin` holding main (one code file), and the branch BRANCH
- * checked out. @returns {{ dir: string, root: string }} */
-function repo() {
-  const root = mkdtempSync(path.join(os.tmpdir(), "secrev-test-"));
-  const dir = path.join(root, "work");
-  const bare = path.join(root, "origin.git");
-  sh(root, "init", "--quiet", "--bare", "-b", "main", bare);
-  sh(root, "init", "--quiet", "-b", "main", dir);
-  sh(dir, "config", "user.name", "alpha");
-  sh(dir, "config", "user.email", "alpha@example.invalid");
-  write(dir, "app.js", "export const a = 1;\n");
-  commit(dir, "base");
-  sh(dir, "remote", "add", "origin", bare);
-  sh(bare, "fetch", "--quiet", dir, "main:main");
-  sh(dir, "fetch", "--quiet", "origin");
-  sh(dir, "checkout", "--quiet", "-b", BRANCH);
-  return { dir, root };
-}
-/** @param {string} dir @param {string} name @param {string} text */
-function write(dir, name, text) {
-  mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
-  writeFileSync(path.join(dir, name), text);
-}
-/** @param {string} dir @param {string} msg */
-function commit(dir, msg) {
-  sh(dir, "add", "-A");
-  sh(dir, "commit", "--quiet", "-m", msg);
-  return sh(dir, "rev-parse", "HEAD");
-}
-
-/** A run record: an init line and the last result line. @param {unknown[]} findings
- * @param {Record<string, unknown>} [over] the result line's fields */
-const stream = (findings, over = {}) =>
-  [
-    { type: "system", subtype: "init", claude_code_version: "9.9.9" },
-    { type: "result", is_error: false, structured_output: { findings }, usage: { output_tokens: 5 }, total_cost_usd: 0.1, duration_ms: 1000, ...over }, // prettier-ignore
-  ].map((l) => JSON.stringify(l)).join("\n"); // prettier-ignore
-
-/** A made-up finding. @param {"high" | "medium" | "low"} severity */
-const made = (severity) => ({ severity, confidence: 9, file: "app.js", line: 1, title: "made-up", why: "made-up", fix: "made-up" }); // prettier-ignore
-
-/** The command's deps with a fake Claude answering `out`. @param {string} dir
- * @param {{ code: number | null, stdout: string, error?: string }} out */
-function deps(dir, out) {
-  /** @type {import("./weekly-health.js").ClaudeCall[]} */ const calls = [];
-  return {
-    calls,
-    d: {
-      git: gitIn(dir),
-      runClaude: async (/** @type {import("./weekly-health.js").ClaudeCall} */ c) => (calls.push(c), out), // prettier-ignore
-      env: { PATH: "/bin", HOME: "/h", USER: "u", ANTHROPIC_API_KEY: "x", OTHER: "y" },
-      now: () => new Date("2026-12-25T00:00:00Z"),
-      target: () => "main",
-    },
-  };
-}
-const RANGE = { old: `refs/remotes/origin/${BRANCH}`, remote: "origin", branch: BRANCH };
-/** @param {string} dir */
-const stopOf = (dir) => reviewStop(gitIn(dir), RANGE, `refs/heads/${BRANCH}`);
+import { BRANCH, commit, deps, made, partIn, RANGE, readSaved, repo, sh, stopOf, stream, write } from "./security-review.fixture.js"; // prettier-ignore
 
 test("a code commit: not reviewed is refused naming the command; reviewed clean passes; the file is 0600 in a 0700 folder under the git dir", async (t) => {
   const { dir, root } = repo();
@@ -91,6 +23,9 @@ test("a code commit: not reviewed is refused naming the command; reviewed clean 
   const out = await securityReview(d, BRANCH);
   assert.equal(out.code, 0, out.lines.join("\n"));
   assert.equal(calls.length, 1);
+  // A small change runs as before: one run, the plain prompt, no part, no parts in the output.
+  assert.deepEqual(calls[0]?.args, reviewArgs());
+  assert.doesNotMatch(out.lines.join("\n"), /parts/);
   assert.equal(stopOf(dir), "");
   const file = recordPath(gitIn(dir), sha);
   assert.equal(file, path.join(sh(dir, "rev-parse", "--path-format=absolute", "--git-common-dir"), "xenomoon-security", `${sha}.json`)); // prettier-ignore
@@ -146,25 +81,61 @@ test("a changed commit (amend, rebase) has a new id: refused again, the old reas
   assert.match(stopOf(dir), /is not reviewed/);
 });
 
-test("Claude did not finish (exit, time limit, big diff not read to its end): exit 1, nothing saved, push still refused", async (t) => {
+test("Claude did not finish a part (exit, time limit, a part read from its saved file only halfway): exit 1, nothing saved, push still refused", async (t) => {
   const { dir, root } = repo();
   t.after(() => {
     rmSync(root, { recursive: true, force: true });
   });
   write(dir, "app.js", `${"export const big = 'made-up padding line';\n".repeat(900)}`);
   const sha = commit(dir, "big change");
+  /** @type {Parameters<typeof deps>[1][]} */
   const bad = [
     { code: 1, stdout: stream([]) },
     { code: null, stdout: "", error: "stopped after 14 minutes" },
-    { code: 0, stdout: stream([]) }, // over 30 KB and no Read of the saved diff
+    (c) => readSaved(c, 100),
   ];
   for (const out of bad) {
     const r = await securityReview(deps(dir, out).d, BRANCH);
     assert.equal(r.code, 1);
-    assert.match(r.lines.join("\n"), /did not finish: .*run `issuekit security-review fix\/1-alpha` again later, or make the change smaller/); // prettier-ignore
+    assert.match(r.lines.join("\n"), /did not finish: part 1 of \d+: .*run `issuekit security-review fix\/1-alpha` again later\.$/m); // prettier-ignore
     assert.equal(existsSync(recordPath(gitIn(dir), sha)), false);
   }
   assert.match(stopOf(dir), /is not reviewed/);
+  // Read to its last line from the saved file, each part is finished.
+  const { d, calls } = deps(dir, (c) => readSaved(c));
+  assert.equal((await securityReview(d, BRANCH)).code, 0);
+  assert.ok(calls.length > 1);
+});
+
+test("a big change is reviewed in parts: one run per part, each sees only its part in git and in its prompt; findings of all parts are kept; the output names the parts", async (t) => {
+  const { dir, root } = repo();
+  t.after(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+  write(dir, "app.js", `${"export const big = 'made-up padding line';\n".repeat(1500)}`);
+  write(dir, "lib/extra.js", `${"export const more = 'made-up padding line';\n".repeat(300)}`);
+  const sha = commit(dir, "big change");
+  /** @type {string[]} */ const seen = [];
+  const { d, calls } = deps(dir, (c) => {
+    const part = partIn(c);
+    assert.ok(part.length > 0 && part.length <= 20000, `a part of ${part.length}`);
+    // What /security-review diffs in the clone at the time of the run is exactly that part.
+    const shown = execFileSync("git", ["diff", "--no-color", "--no-renames", "origin/HEAD...HEAD"], { cwd: c.cwd, encoding: "utf8" }); // prettier-ignore
+    assert.equal(shown, part);
+    assert.match(c.args[c.args.indexOf("--settings") + 1] ?? "", /"bashOutputMaxChars":30000/);
+    seen.push(part);
+    return { code: 0, stdout: stream([made("medium")]) };
+  });
+  const out = await securityReview(d, BRANCH);
+  assert.equal(out.code, 0, out.lines.join("\n"));
+  assert.ok(calls.length >= 4, `${calls.length} parts`);
+  assert.match(out.lines.join("\n"), new RegExp(`reviewed in ${calls.length} parts, ${calls.length} medium`)); // prettier-ignore
+  assert.ok(seen.some((p) => p.includes("lib/extra.js")));
+  const rec = readRecord(recordPath(gitIn(dir), sha), sha);
+  assert.ok(rec && rec !== "broken");
+  assert.deepEqual(rec.findings.map((f) => f.id), Array.from({ length: calls.length }, (_, i) => i + 1)); // prettier-ignore
+  assert.equal(rec.parts, calls.length);
+  assert.equal(stopOf(dir), "");
 });
 
 test("a finished review: exit 0, no is_error, structured output, and a big diff saved to a file read to its last line", () => {
@@ -237,6 +208,36 @@ test("a finished review: exit 0, no is_error, structured output, and a big diff 
   assert.equal(readReview({ code: 0, stdout: stream([], { is_error: true }) }, small).ok, false);
   assert.equal(readReview({ code: 0, stdout: stream([], { structured_output: null }) }, small).ok, false); // prettier-ignore
   assert.equal(readReview({ code: 0, stdout: "" }, small).ok, false);
+});
+
+test("a part read from a saved file must be shown exactly from line 1 to its last line, wherever the file is and wherever the reads started", () => {
+  const partLines = ["diff --git a/app.js b/app.js", "index 1..2 100644", "--- a/app.js", "+++ b/app.js", "@@ -1 +1 @@", "-export const a = 1;", "+export const a = 2;", ""]; // prettier-ignore
+  const shape = { diffLines: 7, big: false, partLines, cloneDir: "/c/repo" };
+  /** A run whose Reads of `file` showed lines `from`..`to` (texts from `texts`).
+   * @param {[string, number, number, string[]][]} reads */
+  const run = (reads) => {
+    const recs = [
+      { type: "assistant", message: { content: reads.map(([f], i) => ({ type: "tool_use", id: `r${i}`, name: "Read", input: { file_path: f } })) } }, // prettier-ignore
+      { type: "user", message: { content: reads.map(([, a, b, texts], i) => ({ type: "tool_result", tool_use_id: `r${i}`, content: Array.from({ length: b - a + 1 }, (_, k) => `${String(a + k).padStart(6)}\t${texts[a + k - 1] ?? ""}`).join("\n") })) } }, // prettier-ignore
+    ];
+    return { code: 0, stdout: [...recs.map((l) => JSON.stringify(l)), stream([])].join("\n") };
+  };
+  const inClone = "/c/repo/.claude/saved-output.txt";
+  // Read from line 2 on, inside the clone: the part came from a file, line 1 was never shown.
+  assert.equal(readReview(run([[inClone, 2, 7, partLines]]), shape).ok, false);
+  // The same file read from line 1 to the end: proven.
+  assert.equal(readReview(run([[inClone, 1, 7, partLines]]), shape).ok, true);
+  // A file outside the clone whose lines differ from the part at line 6: not proven.
+  const other = partLines.map((l, i) => (i === 5 ? "-something else" : l));
+  assert.equal(readReview(run([["/tmp/saved/out.txt", 1, 7, other]]), shape).ok, false);
+  // Only a source file of the repo read (no diff line): the part came from the prompt.
+  assert.equal(readReview(run([["/c/repo/app.js", 1, 1, ["export const a = 2;"]]]), shape).ok, true); // prettier-ignore
+  // Read from line 6 on with no header shown: 3 lines in a row equal to the part's lines: caught.
+  assert.equal(readReview(run([[inClone, 6, 8, partLines]]), shape).ok, false);
+  // A source file with one incidental equal line (a context ` }` at the same number): not the part.
+  const withBrace = [...partLines.slice(0, 4), "@@ -1,2 +1,2 @@", "-export const a = 1;", "+export const a = 2;", " }", ""]; // prettier-ignore
+  const source = ["function f() {", "  return 1;", "x", "y", "z", "w", "v", " }"];
+  assert.equal(readReview(run([["/c/repo/lib.js", 1, 8, source]]), { ...shape, diffLines: 8, partLines: withBrace }).ok, true); // prettier-ignore
 });
 
 test("no review needed: only text, styles, images or tests, and an update from a base repo; .svg and unknown kinds are code", async (t) => {
@@ -393,7 +394,7 @@ test("pre-push reads only: each ref on its own, a deletion skipped, a tag peeled
 
 test("the review runs the measured flags, prompt and schema, with no key in its environment", () => {
   const a = reviewArgs();
-  assert.deepEqual(a.slice(0, 18), ["-p", "/security-review", "--restricted", "--tools", "Read,Glob,Grep,Task,Bash", "--permission-mode", "dontAsk", "--permission-prompts", "none", "--strict-mcp-config", "--no-session-persistence", "--settings", '{"disableAllHooks":true}', "--model", "sonnet", "--effort", "high", "--append-system-prompt"]); // prettier-ignore
+  assert.deepEqual(a.slice(0, 18), ["-p", "/security-review", "--restricted", "--tools", "Read,Glob,Grep,Task,Bash", "--permission-mode", "dontAsk", "--permission-prompts", "none", "--strict-mcp-config", "--no-session-persistence", "--settings", '{"disableAllHooks":true,"bashOutputMaxChars":30000}', "--model", "sonnet", "--effort", "high", "--append-system-prompt"]); // prettier-ignore
   assert.equal(a[18], PROMPT);
   assert.deepEqual(a.slice(19, 24), ["--output-format", "stream-json", "--verbose", "--json-schema", a[23]]); // prettier-ignore
   const parsed = /** @type {unknown} */ (JSON.parse(a[23] ?? ""));

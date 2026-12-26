@@ -3,6 +3,7 @@
 // real state for its "already done" check. Everything that touches the outside world comes in
 // through `deps`. The parts live in the dotted siblings: `.pr.js` (up to the merge), `.main.js`
 // (develop → main), `.after.js` (deploy check, cleanup); `.io.js` the runner and shared readers.
+import { issueLabel } from "../../lib/issue-ref.js";
 import { readIssueDeployLine } from "../cli/issuekit-plumb.deploy.js";
 import { runPrReview } from "./codex-tool.js";
 import { cleanupPart, deployCheckPart } from "./publish-parts.after.js";
@@ -50,7 +51,7 @@ function landedDeployPart(x, d) {
     const r = await x.issuekit(["deploy-check", issueNum(ctx)], ctx.mainDir);
     const v = readIssueDeployLine(`${r.stdout}\n${r.stderr}`);
     if (v?.state === "waiting" || v?.state === "not-landed")
-      return { blocked: "deploy-waiting", text: `#${issueNum(ctx)} is not deployed yet` };
+      return { blocked: "deploy-waiting", text: `${issueLabel(ctx.issue)} is not deployed yet` };
     return deployCheckPart({ ...x, issuekit: async () => r }, d).run(ctx);
   });
 }

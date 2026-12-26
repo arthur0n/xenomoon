@@ -61,6 +61,15 @@ test("an inferred issue at an owner stop with an unresolved comment and no table
   assert.deepEqual(logged[0]?.[1], { type: "question-refused", toolName: "mcp__ui__ask", agent: "a", issue: "165", why: "pr-comments", question: "Q?" }); // prettier-ignore
 });
 
+test("#265: a number two open flows share is refused with the resolver's reason; the comments gate is not called", async () => {
+  const { q, logged } = ask({ issue: "#42" });
+  const { gate, issues } = fakeGate({ ok: true });
+  const r = await refuseQuestion(q, { readTasks: () => [flow("x#42", "build"), flow("y#42", "build")], commentsGate: gate }); // prettier-ignore
+  assert.match(textOf(r), /^question refused: issue #42 names 2 open flows \(x#42, y#42\)/);
+  assert.deepEqual(issues, []);
+  assert.equal(/** @type {{ issue?: string } | undefined} */ (logged[0]?.[1])?.issue, "42");
+});
+
 test("the board moved during the GitHub read: the second questionGate refuses with the flow message", async () => {
   const { q } = ask({ issue: 165 });
   const boards = [[flow("165", "design")], [flow("165", "build")]];

@@ -3,6 +3,7 @@
 // cards hold their draft in component state and call these.
 import { PASS_TOOL, passIssue } from "../../../../lib/permission-buttons.js";
 import { boardAskSettled, isWaitCard } from "../../../../lib/board-card.js";
+import { issueLabel } from "../../../../lib/issue-ref.js";
 import { VERB_KIND, stripEnvPrefix } from "../../core/format.js";
 import { shortenPath } from "../../core/paths.js";
 
@@ -31,13 +32,13 @@ export function miniText(a) {
   if (a.kind === "form") return `📋 ${(a.form?.title ?? "form").slice(0, 60)}`;
   if (a.kind === "design") {
     const d = a.design;
-    return `📋 ${(d ? `#${d.issue} · ${d.title}` : "design").slice(0, 60)}`;
+    return `📋 ${(d ? `${issueLabel(d.issue)} · ${d.title}` : "design").slice(0, 60)}`;
   }
   // The owner pass (#173): its mini points at the chat card, which shows the command whole.
   const input = /** @type {Record<string, unknown> | undefined} */ (a.toolInput);
   if (a.kind === "permission" && a.toolName === PASS_TOOL) {
     const n = passIssue(input?.issue);
-    return n ? `▶ Run once? #${n}` : "▶ Run once?";
+    return n ? `▶ Run once? ${issueLabel(n)}` : "▶ Run once?";
   }
   return "";
 }

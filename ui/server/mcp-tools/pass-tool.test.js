@@ -32,7 +32,7 @@ const { renderRecord } = await import("../../lib/issue-kinds.js");
 /** A fake world: what gh says, the pause, the runs, the blocked writes, the cards, the log, the
  * name lists, the owner's account and the filings (a fake gh: no network, no real issue).
  * @param {{ hits?: unknown[], ghFails?: boolean, paused?: boolean, reply?: Record<string, unknown>, result?: RunResult, onCard?: () => void,
- *   names?: { terms: string[] } | { unreadable: string }, ownerRefusal?: string, fileFails?: boolean }} [o] */
+ *   names?: { terms: string[] } | { unreadable: string }, ownerRefusal?: string, fileFails?: boolean, board?: unknown[] }} [o] */
 function world(o = {}) {
   /** @type {{ cmd: string, args: string[], input: string, env: Record<string, unknown>, afterRuns: number }[]} */ const filings = []; // prettier-ignore
   /** @type {string[][]} */ const searches = [];
@@ -66,6 +66,7 @@ function world(o = {}) {
         : { status: 0, stdout: JSON.stringify(o.hits ?? []) };
     },
     readPause: () => (o.paused ? { since: "2026-12-11T00:00:00Z", by: "owner" } : null),
+    readTasks: () => /** @type {any} */ (o.board ?? []),
     writeBlocked: (/** @type {unknown} */ issue, /** @type {unknown} */ rec) => {
       cleared.push([issue, rec]);
       return /** @type {any} */ ({ state: {}, list: [] });
@@ -308,6 +309,15 @@ test('"Run once" with a project issue runs once in the folder and returns exit a
   assert.equal(w.sent[0]?.type, "tasks");
   const outcome = w.logged.find((m) => m.phase === "outcome");
   assert.deepEqual(outcome, { type: "pass", phase: "outcome", approved: "owner", exit: 0, ms: 5, timedOut: false }); // prettier-ignore
+});
+
+test("an issue number two open flows share, or an x#N while repo keys are off, is refused before any card (#265)", async () => {
+  const flow = (/** @type {string} */ issue) => ({ kind: "flow", status: "open", title: "", flow: { issue } }); // prettier-ignore
+  const w = world({ board: [flow("x#42"), flow("y#42")] });
+  assert.match(text(await pass(INPUT, "main", /** @type {any} */ (w.d))), /^pass refused: issue #42 names 2 open flows \(x#42, y#42\)/); // prettier-ignore
+  const keyed = world();
+  assert.match(text(await pass({ ...INPUT, issue: "x#42" }, "main", /** @type {any} */ (keyed.d))), /^pass refused: issue "x#42" names a repo/); // prettier-ignore
+  assert.deepEqual([w.cards.length, keyed.cards.length, w.searches.length], [0, 0, 0]);
 });
 
 test("a non-zero exit keeps the block and says nothing else was done", async () => {

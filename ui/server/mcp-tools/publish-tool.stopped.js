@@ -2,6 +2,7 @@
 // (#189): a develop → main review with serious findings is kept on the flow task with its
 // `mainPr`, the issue waits for the owner from Publish, and the owner's card answers it ("Merge as
 // it is" or "Do not merge"). Never Fix: the fix budget is not spent.
+import { issueLabel } from "../../lib/issue-ref.js";
 
 /** @typedef {import("./publish-tool.js").Deps} Deps */
 /** @typedef {import("../../lib/types.js").ReviewRecord} ReviewRecord */
@@ -46,5 +47,5 @@ export function ownerStop(d, issue, res, steps) {
   const r = moveTo(d, issue, "waiting-owner");
   if (r.error) return [`STOPPED at review-main, but the move to Waiting for the owner was refused: ${r.error}${lost}`, r.info, steps].filter(Boolean).join("\n"); // prettier-ignore
   const { p0, p1 } = review.counts;
-  return `STOPPED: the review of the develop → main pull request #${review.mainPr} found P0 ${p0} · P1 ${p1} on commit ${review.head.slice(0, 12)}. These findings never go to Fix; #${issue} waits for the owner. The owner's card is open with the findings and two answers: "Merge as it is" or "Do not merge". Stop here: do not retry, do not move the issue, do not dispatch a fix; the owner's answer comes back to you.${lost}\n${steps}`; // prettier-ignore
+  return `STOPPED: the review of the develop → main pull request #${review.mainPr} found P0 ${p0} · P1 ${p1} on commit ${review.head.slice(0, 12)}. These findings never go to Fix; ${issueLabel(issue)} waits for the owner. The owner's card is open with the findings and two answers: "Merge as it is" or "Do not merge". Stop here: do not retry, do not move the issue, do not dispatch a fix; the owner's answer comes back to you.${lost}\n${steps}`; // prettier-ignore
 }

@@ -4,6 +4,7 @@
 // reply), no screen is shown, and one line goes to his list (owner-rules.js) and to his chat as a
 // status notice. Nothing of it reaches the agent: its tool reply is the reply of the owner's click.
 import { addOwnerRuleLine, ownerSwitches } from "../core/owner-rules.js";
+import { issueLabel } from "../../lib/issue-ref.js";
 
 /** @typedef {import("../../lib/types.js").Reply} Reply */
 /** @typedef {import("../../lib/types.js").ApplyOutcome} ApplyOutcome */
@@ -54,7 +55,7 @@ export function findingsRule(input) {
   if (input.findings.length === 0 && dropped > 0)
     return {
       reply: { values: { noneKeptOk: true } },
-      line: `#${input.issue} findings: 0 kept, ${dropped} dropped: OK'd by your rule`,
+      line: `${issueLabel(input.issue)} findings: 0 kept, ${dropped} dropped: OK'd by your rule`,
     };
   /** @type {Record<string, "change" | "leave">} */
   const findings = {};
@@ -63,7 +64,7 @@ export function findingsRule(input) {
   const left = input.findings.length - changed;
   return {
     reply: { values: { findings } },
-    line: `#${input.issue} findings: ${changed} changed, ${left} left, ${dropped} dropped: answered by your rule`,
+    line: `${issueLabel(input.issue)} findings: ${changed} changed, ${left} left, ${dropped} dropped: answered by your rule`,
   };
 }
 
@@ -77,6 +78,6 @@ export function designRule(input) {
   for (const s of input.slices) slices[String(s.n)] = "approve";
   return {
     reply: { values: { slices } },
-    line: `#${input.issue} Design: ${input.slices.length} slices approved: answered by your rule`,
+    line: `${issueLabel(input.issue)} Design: ${input.slices.length} slices approved: answered by your rule`,
   };
 }

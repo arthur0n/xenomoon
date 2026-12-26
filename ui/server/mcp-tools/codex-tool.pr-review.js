@@ -7,7 +7,7 @@
 // stays denied by decideMerge ("no-review"). This file must not import codex-tool.js.
 import { spawnSync } from "node:child_process";
 import { formatReviewReceipt } from "../../lib/merge-decision.js";
-import { canonicalIssue } from "../features/tasks/flow-machine.js";
+import { issueLabel, resolveIssue } from "../../lib/issue-ref.js";
 import { applyTaskOp, readTasks } from "../features/tasks/tasks-store.js";
 import { writeReview } from "../features/tasks/tasks-store.review.js";
 import { findOpenFlow } from "../../lib/flow-key.js";
@@ -78,15 +78,27 @@ export function defaultFlow(send, key) {
   };
 }
 
-/** Why a pr-review cannot run, or null; any other kind → null. Checked before anything spawns.
- * The pull request is the one of the reviewed tree's branch, so only the issue is asked.
+/** Why a pr-review cannot run, or an audit with an issue the board cannot name (#265), or null;
+ * any other kind → null. Checked before anything spawns. The pull request is the one of the
+ * reviewed tree's branch, so only the issue is asked.
  * @param {string} kind @param {{ issue?: string | number }} input @returns {string | null} */
 export function prRefusal(kind, input) {
-  if (kind !== "pr-review" || canonicalIssue(input.issue)) return null;
+  if (kind !== "pr-review" && kind !== "audit") return null;
+  const r = resolveIssue(input.issue, { board: readTasks() });
+  if (r.ok) return null;
+  if (r.reason !== "not-an-issue") return `${kind} refused: ${r.error} ${NOTHING_RUN}`;
+  if (kind === "audit") return null;
   return (
     "a pr-review needs issue: the issue the pull request carries, e.g. issue:84; a serious " +
     `finding sends it back to Fix. ${NOTHING_RUN}`
   );
+}
+
+/** The board's key of a pr-review's issue (#265); prRefusal, checked first, refuses one the board
+ * cannot name. @param {{ issue?: string | number }} input @returns {string} */
+function issueKeyOf(input) {
+  const r = resolveIssue(input.issue, { board: readTasks() });
+  return r.ok ? r.key : String(input.issue ?? "");
 }
 
 /** The JSON object gh printed, or {} when it printed something else. @param {GhOut} r
@@ -129,7 +141,7 @@ function headReadLimit(input) {
  *   cannot start, or null (not a pr-review) */
 export function prReviewStart(kind, input, gh, cwd) {
   if (kind !== "pr-review") return null;
-  const issue = /** @type {string} */ (canonicalIssue(input.issue));
+  const issue = issueKeyOf(input);
   const limit = headReadLimit(input);
   if (!limit)
     return { moved: "", text: `The wait for the pinned commit ran out before the pull request's head was read. ${NOTHING_RUN}` }; // prettier-ignore
@@ -237,7 +249,7 @@ export function prReviewReceipt(pin, code, prose, gh, reason = "", reviewer) {
   const at = { head: pin.head, pr: pin.pr, issue: pin.issue };
   /** @param {string} text @returns {PrOutcome} */
   const unjudged = (text) => ({ posted: false, verdict: null, counts: null, ...at, text });
-  const none = `No receipt was posted on PR #${pin.pr} and #${pin.issue} did not move`;
+  const none = `No receipt was posted on PR #${pin.pr} and ${issueLabel(pin.issue)} did not move`;
   if (code !== 0)
     return unjudged(`${none}: the run is DEGRADED (exit ${code}), ${reasonLine(reason)}. The merge stays denied.`); // prettier-ignore
   const kept = pin.recheck ? RC.mergeRecheck(prose.trim(), pin.recheck) : undefined;
@@ -281,13 +293,13 @@ export function prReviewReceipt(pin, code, prose, gh, reason = "", reviewer) {
  * @param {KeepReview} [keep] @returns {Promise<string>} */
 export async function prReviewMove(out, flow, findings, keep = keepPrReview) {
   if (!out.posted) return out.text;
-  if (out.verdict === "pass") return `${out.text} #${out.issue} stays at Publish.`;
+  if (out.verdict === "pass") return `${out.text} ${issueLabel(out.issue)} stays at Publish.`;
   const w = out.counts ? keep(out.issue, { head: out.head, counts: out.counts, text: findings }) : {}; // prettier-ignore
   if (w.away)
-    return `${out.text} #${out.issue} is at ${w.away}, not at Publish, so it was not moved.`;
+    return `${out.text} ${issueLabel(out.issue)} is at ${w.away}, not at Publish, so it was not moved.`;
   const lost = w.error ? ` (the review's findings could not be kept: ${w.error})` : "";
   const moved = await flow({ op: "flow", issue: out.issue, to: "fix" });
-  return `${out.text}${lost} #${out.issue} goes back to Fix:\n${moved}`;
+  return `${out.text}${lost} ${issueLabel(out.issue)} goes back to Fix:\n${moved}`;
 }
 
 /** Keep a direct pr-review's review on the issue's flow task when it is at Publish (#217 F5), like

@@ -396,6 +396,14 @@ test("how-far: no issue, or a non-positive issue, is refused and nothing is file
   assert.equal(store.readTasks().length, 0);
 });
 
+test("how-far: an x#N while repo keys are off is refused with the resolver's reason (#265)", async () => {
+  bindRepo();
+  const { call, sent } = makeAsk();
+  const r = await call(preset({ kind: "how-far", issue: "x#7" }));
+  assert.match(textOf(r), /^ask refused: issue "x#7" names a repo/);
+  assert.deepEqual(sent, []);
+});
+
 test("how-far: no project repo needs an explicit repo; an invalid repo is refused", async () => {
   const { call } = makeAsk();
   const none = await call(preset({ kind: "how-far", issue: 7 }));

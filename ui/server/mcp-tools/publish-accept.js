@@ -6,6 +6,7 @@
 // Publish (tasks-store.review.js writeAcceptance); a card that no longer matches is closed with
 // why and the issue returned to Publish for a new review. The orchestrator is told only what it
 // must do.
+import { issueLabel } from "../../lib/issue-ref.js";
 import { formatReviewReceipt, newestReceiptOf, sameCounts } from "../../lib/merge-decision.js";
 import { PROJECT_DIR } from "../core/config.js";
 import { acceptRefusal, writeAcceptance } from "../features/tasks/tasks-store.review.js";
@@ -62,8 +63,8 @@ function readPr(accept, d) {
  * @returns {{ cwd: string, which: string[], name: string } | { error: string }} */
 function whereOf(accept, d) {
   const tree = treeFor(d.locate(accept.issue, d.projectDir), accept.repo, accept.issue);
-  const lost = { error: `the work of #${accept.issue} cannot be found: ${"error" in tree ? tree.error : "no main checkout"}` }; // prettier-ignore
-  if (!accept.mainPr) return "error" in tree ? lost : { cwd: tree.worktree, which: [], name: `the pull request of #${accept.issue}` }; // prettier-ignore
+  const lost = { error: `the work of ${issueLabel(accept.issue)} cannot be found: ${"error" in tree ? tree.error : "no main checkout"}` }; // prettier-ignore
+  if (!accept.mainPr) return "error" in tree ? lost : { cwd: tree.worktree, which: [], name: `the pull request of ${issueLabel(accept.issue)}` }; // prettier-ignore
   return tree.main ? { cwd: tree.main, which: [String(accept.mainPr)], name: `the develop → main pull request #${accept.mainPr}` } : lost; // prettier-ignore
 }
 
@@ -90,9 +91,9 @@ function returnUnaccepted(accept, why, io, d) {
   const w = d.write(accept, why);
   io.send({ type: "tasks", tasks: w.list });
   if (w.error) return refuse(accept, io, `${label}: ${nothing}, ${why}. ${w.error}`); // prettier-ignore
-  const text = `${label}: ${nothing}, ${why}. #${accept.issue} is back at Publish for a new review.`; // prettier-ignore
+  const text = `${label}: ${nothing}, ${why}. ${issueLabel(accept.issue)} is back at Publish for a new review.`; // prettier-ignore
   io.send({ type: "status", text });
-  io.push(turn(`[Owner picked "${label}" on card ${accept.card} of #${accept.issue}]\n\n${nothing[0]?.toUpperCase()}${nothing.slice(1)} because ${why}. Call the publish tool for #${accept.issue} (it reviews the current commit and opens a new card if it still finds serious problems).`)); // prettier-ignore
+  io.push(turn(`[Owner picked "${label}" on card ${accept.card} of ${issueLabel(accept.issue)}]\n\n${nothing[0]?.toUpperCase()}${nothing.slice(1)} because ${why}. Call the publish tool for ${issueLabel(accept.issue)} (it reviews the current commit and opens a new card if it still finds serious problems).`)); // prettier-ignore
   return { accepted: false, text };
 }
 
@@ -155,7 +156,7 @@ function postAndRecord(accept, pr, io, d) {
   if (w.error) return refuse(accept, io, `${label}: the ${what} is posted on pull request #${pr.pr}, but ${w.error}`); // prettier-ignore
   const said = toldOf(accept, pr.pr);
   io.send({ type: "status", text: said.text });
-  io.push(turn(`[Owner picked "${label}" on card ${accept.card} of #${accept.issue}]\n\n${said.turn}`)); // prettier-ignore
+  io.push(turn(`[Owner picked "${label}" on card ${accept.card} of ${issueLabel(accept.issue)}]\n\n${said.turn}`)); // prettier-ignore
   return { accepted: true, text: said.text };
 }
 
@@ -165,12 +166,12 @@ function toldOf(accept, pr) {
   const short = accept.head.slice(0, 12);
   if (accept.decline)
     return {
-      text: `Do not merge: the owner declined commit ${short} of the develop → main pull request #${pr}; #${accept.issue} is at Ready, not published.`, // prettier-ignore
-      turn: `The owner declined commit ${short} of the develop → main pull request #${pr}; #${accept.issue} is at Ready, not published. Do not call publish and do not dispatch a fix; nothing merges that commit until the owner accepts it or develop gets a new commit.`, // prettier-ignore
+      text: `Do not merge: the owner declined commit ${short} of the develop → main pull request #${pr}; ${issueLabel(accept.issue)} is at Ready, not published.`, // prettier-ignore
+      turn: `The owner declined commit ${short} of the develop → main pull request #${pr}; ${issueLabel(accept.issue)} is at Ready, not published. Do not call publish and do not dispatch a fix; nothing merges that commit until the owner accepts it or develop gets a new commit.`, // prettier-ignore
     };
   const of = accept.mainPr ? ` of the develop → main pull request #${pr}` : "";
   return {
-    text: `Merge as it is: the owner accepted the review's findings${of} on commit ${short}; #${accept.issue} is back at Publish.`, // prettier-ignore
-    turn: `The owner accepted the review's findings${of} on commit ${short}; call the publish tool for #${accept.issue}.`, // prettier-ignore
+    text: `Merge as it is: the owner accepted the review's findings${of} on commit ${short}; ${issueLabel(accept.issue)} is back at Publish.`, // prettier-ignore
+    turn: `The owner accepted the review's findings${of} on commit ${short}; call the publish tool for ${issueLabel(accept.issue)}.`, // prettier-ignore
   };
 }

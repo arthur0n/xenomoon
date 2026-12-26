@@ -200,6 +200,17 @@ test("nothing is written without an open flow task, with no move to fix, or with
   assert.equal(existsSync(none.file), false);
 });
 
+test("#265: a number two open flows share moves nothing; the line gives the resolver's reason", async () => {
+  const [t] = flowList("commit");
+  const keyed = ["x#84", "y#84"].map((issue) => ({ ...t, id: issue, flow: { ...t?.flow, issue } }));
+  const { dir, file } = project(/** @type {Task[]} */ (keyed));
+  const bytes = readFileSync(file);
+  const res = await flowReject(dir, 84, FP1, NOW);
+  assert.equal(res.written, false);
+  assert.match(res.line, /nothing was moved: issue #84 names 2 open flows \(x#84, y#84\)/);
+  assert.deepEqual(readFileSync(file), bytes);
+});
+
 // #140: the line the hook prints follows the project's github.noAgentPush.
 const OWNER_SENTENCE = /Publishing is the owner's in this project/;
 const PUBLISH_MOVE = /→ Publish[,;.]/;

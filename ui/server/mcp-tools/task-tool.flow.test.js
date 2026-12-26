@@ -12,6 +12,7 @@ process.env.GAME_DIR = scratch;
 const store = await import("../features/tasks/tasks-store.js");
 const { FLOW_VERSION } = await import("../features/tasks/flow-task.js");
 const { approve, saveAttack } = await import("../features/tasks/design-record.js");
+const { title: flowTitle } = await import("../features/tasks/flow-machine.js");
 const { makeTool, textOf, args } = await import("./task-tool-test-support.js");
 
 /** @typedef {import("../../lib/types.js").Task} Task */
@@ -126,9 +127,70 @@ test("flow: a title or status is refused with the new call shape, nothing stored
 
 test("flow: an issue that is not a number is refused", async () => {
   const { t, lastTasks } = makeTool();
-  const out = await t.handler(args({ op: "flow", issue: "#84", _by: "main" }), {});
-  assert.match(head(out), /^op "flow" refused: issue "#84" is not a number/);
+  const out = await t.handler(args({ op: "flow", issue: "abc", _by: "main" }), {});
+  assert.match(head(out), /^op "flow" refused: issue "abc" is not a number/);
   assert.equal(lastTasks().length, 0);
+});
+
+// #265 slice 1: the tool finds the flow through resolveIssue; repo keys (x#N) are still off.
+/** A marked open flow task of `key` at Design, as a board may hold it. @param {string} id @param {string} key */
+const keyedFlow = (id, key) => ({
+  id,
+  title: `${key} · Design · triage 0/2 · fix 0/3`,
+  owner: "agent",
+  status: "in_progress",
+  kind: "flow",
+  created: "now",
+  flow: { issue: key, at: "design", triage: 0, fix: 0, prFix: 0, v: FLOW_VERSION },
+});
+
+test("flow: #84 is the issue 84 (one task); x#84 is refused while repo keys are off, nothing written", async () => {
+  const { t, lastTasks } = makeTool();
+  await t.handler(args({ op: "flow", issue: "#84", _by: "main" }), {});
+  await t.handler(args({ op: "flow", issue: 84, to: "triage", _by: "main" }), {});
+  assert.deepEqual(
+    openFlows(lastTasks()).map((x) => x.title),
+    ["#84 · Triage · triage 0/2 · fix 0/3"],
+  );
+  const before = tasksFile();
+  const out = await t.handler(args({ op: "flow", issue: "x#84", _by: "main" }), {});
+  assert.match(head(out), /^op "flow" refused: issue "x#84" names a repo, and repo-prefixed issues are not on yet/); // prettier-ignore
+  assert.equal(tasksFile(), before);
+});
+
+test("flow and next: a number two open flows share is refused naming both; the exact key wins", async () => {
+  seedBoard([keyedFlow("t1", "x#12"), keyedFlow("t2", "y#12")]);
+  const { t } = makeTool();
+  const before = tasksFile();
+  for (const op of /** @type {const} */ (["flow", "next"])) {
+    const out = await t.handler(args({ op, issue: 12, to: op === "flow" ? "plan" : undefined, _by: "main" }), {}); // prettier-ignore
+    assert.equal(
+      head(out),
+      `op "${op}" refused: issue #12 names 2 open flows (x#12, y#12). Send the one meant, e.g. x#12.`,
+    );
+  }
+  assert.equal(tasksFile(), before);
+  seedBoard([keyedFlow("t1", "x#12"), keyedFlow("t2", "12")]);
+  const next = await t.handler(args({ op: "next", issue: "#12", _by: "main" }), {});
+  assert.match(head(next), /^#12 is at Design/);
+});
+
+test("flow: an old board with bare numbers reads as before; a repo key is labelled x#12 in a title", () => {
+  seedBoard([keyedFlow("t1", "84")]);
+  assert.match(store.applyTaskOp({ op: "next", issue: 84 }, "now").info ?? "", /^#84 is at Design/);
+  const state = { issue: "x#12", at: "design", triage: 0, fix: 0, prFix: 0 };
+  assert.equal(flowTitle(state), "x#12 · Design · triage 0/2 · fix 0/3");
+});
+
+test('objective: tag.issues takes the issue as text (84, "85", "#86"); a repo key is refused', () => {
+  const tag = { shape: "parallel", limit: 2, issues: [84, "85", "#86"] };
+  const res = store.applyTaskOp({ op: "objective", title: "aim", tag, _by: "main" }, "now");
+  assert.equal(res.error, undefined);
+  const aim = store.readTasks().find((x) => x.kind === "objective");
+  assert.deepEqual(aim?.tag?.issues, [{ issue: 84 }, { issue: 85 }, { issue: 86 }]);
+  const keyed = { ...tag, issues: ["x#87"] };
+  const no = store.applyTaskOp({ op: "objective", title: "aim", tag: keyed, _by: "main" }, "now");
+  assert.match(no.error ?? "", /^op "objective" refused: tag\.issues must hold issue numbers/);
 });
 
 test("flow: a move the flow does not have is refused with the machine's error, task unchanged", async () => {

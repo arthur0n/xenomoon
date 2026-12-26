@@ -26,7 +26,8 @@ import { readFindingsTotal } from "../integrations/codex/design-findings.js";
 import { parseJSON } from "../../lib/json.js";
 import { attackEnd, attackStart, designAttackNote, notSavedLine } from "./design-attack.js";
 import { promptContext } from "./epic-neighbours.js";
-import { canonicalIssue } from "../features/tasks/flow-machine.js";
+import { resolveIssue } from "../../lib/issue-ref.js";
+import { readTasks } from "../features/tasks/tasks-store.js";
 import { auditPrompt, designPrompt } from "./codex-prompts.js";
 import { fieldRefusal } from "./codex-tool.refusals.js";
 import * as PR from "./codex-tool.pr-review.js";
@@ -339,7 +340,8 @@ function runPlan(kind, pin) {
  * @param {import("./design-attack.js").AttackPin | null} pin @param {PR.PrPin | null} pr */
 function contextOf(mode, input, pin, pr) {
   if (mode === "review" || mode === "adversarial-review") return undefined;
-  return promptContext(pin?.key ?? pr?.issue ?? canonicalIssue(input.issue));
+  const r = resolveIssue(input.issue, { board: readTasks() });
+  return promptContext(pin?.key ?? pr?.issue ?? (r.ok ? r.key : undefined));
 }
 
 /** The tool input schema — module level so the factory stays under the function cap. */

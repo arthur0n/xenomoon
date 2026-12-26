@@ -4,6 +4,7 @@
 // before the owner's next message, makes the project status "waiting" with that line. Pure: the
 // wiring is makeTurnEnd (turn-end.js), the reset on the owner's message session-client-messages.js.
 import { features } from "./feature-port.js";
+import { parseIssueRef, resolveIssue } from "../../lib/issue-ref.js";
 
 /** @typedef {import("../../lib/types.js").Task} Task */
 /** The text wait of one session: `sent` (the send-back went out since the owner's last message)
@@ -40,8 +41,9 @@ export function resultText(m) {
 /** An open board card (ask, form preset or wait card: a board question not done). @param {Task} t */
 const openBoardCard = (t) => t.kind === "question" && t.status !== "done";
 
-/** The ways a line names an issue: #N, "issue N" / "issue #N" (any case), a GitHub issue URL. */
-const ISSUE_REFS = [/#(\d+)\b/g, /\bissues?\s+#?(\d+)\b/gi, /\/issues\/(\d+)\b/g];
+/** The ways a line names an issue: #N or a repo key x#N (#265), "issue N" / "issue #N" (any case),
+ * a GitHub issue URL. Each match is read by parseIssueRef: its group 1, else the whole match. */
+const ISSUE_REFS = [/[A-Za-z0-9._-]*#\d+\b/g, /\bissues?\s+#?(\d+)\b/gi, /\/issues\/(\d+)\b/g];
 
 /**
  * Is the wait `line` only about an issue at Build (#191)? It names that one issue and no other (in
@@ -49,14 +51,15 @@ const ISSUE_REFS = [/#(\d+)\b/g, /\bissues?\s+#?(\d+)\b/gi, /\/issues\/(\d+)\b/g
  * names another issue too is not (the other may need the owner).
  * @param {string} line @param {Task[]} tasks @returns {boolean} */
 function aboutBuild(line, tasks) {
-  const { isOpenFlow, flowIssueOf } = features().tasks;
-  const flows = tasks.filter(isOpenFlow);
+  const flows = tasks.filter(features().tasks.isOpenFlow);
   const named = new Set(
-    ISSUE_REFS.flatMap((re) => [...line.matchAll(re)].map((m) => String(Number(m[1])))),
+    ISSUE_REFS.flatMap((re) => [...line.matchAll(re)].map((m) => parseIssueRef(m[1] ?? m[0])?.key)), // prettier-ignore
   );
+  named.delete(undefined);
   if (named.size > 1) return false;
   const [one] = named;
-  const flow = one ? flows.find((t) => flowIssueOf(t) === one) : flows.length === 1 ? flows[0] : undefined; // prettier-ignore
+  const found = one ? resolveIssue(one, { board: flows }) : undefined;
+  const flow = found ? (found.ok ? found.task : undefined) : flows.length === 1 ? flows[0] : undefined; // prettier-ignore
   return flow?.flow?.at === "build";
 }
 

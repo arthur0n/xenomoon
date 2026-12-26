@@ -4,8 +4,9 @@
 // counted) and "Accept" (not fixed: back at Fix by the return, then Fix → Commit, no round
 // counted). The mark `acceptKnown` lives on the wait only; every move drops it (flow-machine.js
 // enter). A wait with no mark (a missing thing, a used fix budget) shows no Accept. Pure.
-import { DISPLAY_NAMES, canonicalIssue, move } from "./flow-machine.js";
-import { findOpenFlow } from "./flow-task.js";
+import { DISPLAY_NAMES, move } from "./flow-machine.js";
+import { findOpenFlow, issueKeyOf } from "./flow-task.js";
+import { issueLabel } from "../../../lib/issue-ref.js";
 import { MAX_WHY } from "../../../lib/card-context.js";
 import { ACCEPT_LABEL } from "../../../lib/wait-labels.js";
 
@@ -37,7 +38,7 @@ export function acceptOptions(state) {
 export function acceptCard(key, state) {
   if (!isAcceptWait(state)) return undefined;
   const step = DISPLAY_NAMES.fix;
-  return { title: `#${key} stopped at ${step} with known problems. Fix them or accept them?`, fields: {} }; // prettier-ignore
+  return { title: `${issueLabel(key)} stopped at ${step} with known problems. Fix them or accept them?`, fields: {} }; // prettier-ignore
 }
 
 /** The owner's pick of "Accept" (tasks-store.wait.js pickBase): the list with the flow back at Fix
@@ -47,7 +48,7 @@ export function acceptCard(key, state) {
  * @returns {{ list: Task[], to: string } | undefined} */
 export function acceptPick(list, pick) {
   if (pick.to !== ACCEPT_KNOWN) return undefined;
-  const key = canonicalIssue(pick.issue);
+  const key = issueKeyOf(pick.issue);
   const open = key ? findOpenFlow(list, key) : undefined;
   const state = /** @type {WaitFlow | undefined} */ (open?.flow);
   const back = state && isAcceptWait(state) ? move(state, "fix").state : undefined;
@@ -65,11 +66,11 @@ export function acceptPick(list, pick) {
  */
 export function acceptRefusal(list, op) {
   if (op.accept === undefined) return undefined;
-  const key = canonicalIssue(op.issue ?? "");
+  const key = issueKeyOf(op.issue);
   const at = key ? findOpenFlow(list, key)?.flow?.at : undefined;
   const head = `op "flow" refused: \`accept\``;
   if (op.accept !== true || op.to !== W || at !== "fix")
-    return { error: `${head} is \`true\` only on a move from Fix to "${W}" (#${key ?? op.issue} is at ${at ?? "no open flow"}); nothing changed.` }; // prettier-ignore
+    return { error: `${head} is \`true\` only on a move from Fix to "${W}" (${issueLabel(key ?? String(op.issue))} is at ${at ?? "no open flow"}); nothing changed.` }; // prettier-ignore
   if (op.package !== undefined || op.adopt !== undefined)
     return { error: `${head} goes neither with \`package\` nor with \`adopt\`; nothing changed.` }; // prettier-ignore
   const why = (op.why ?? "").trim().length;
@@ -82,7 +83,7 @@ export function acceptRefusal(list, op) {
  * Fix (the move of op "flow" made), so its card offers Accept; else the same list.
  * @param {Task[]} list @param {string | number | undefined} issue @returns {Task[]} */
 export function withAcceptKnown(list, issue) {
-  const key = canonicalIssue(issue ?? "");
+  const key = issueKeyOf(issue);
   const open = key ? findOpenFlow(list, key) : undefined;
   const state = open?.flow;
   if (!open || state?.at !== W || state.from !== "fix") return list;

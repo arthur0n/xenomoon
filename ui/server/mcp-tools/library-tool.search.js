@@ -1,7 +1,9 @@
 // The `library` tool's `search` action (#76): one query over the project's client part (the
 // issue's change folder when it has one), its internal part, the records held on open flows and the
 // session's domain library, through the records CLI's own matcher. Reads only; a missing root has no records.
+import { issueLabel } from "../../lib/issue-ref.js";
 import { RECORD_STATUSES } from "../../lib/records.js";
+import { issueChangeDir } from "./library-tool.hold.js";
 import { searchRecords } from "../features/library/record-ops.js";
 import { clientLibraryRoot, internalLibraryRoot } from "../features/library/project-library.js";
 import { isOpenFlow } from "../features/tasks/flow-task.js";
@@ -11,12 +13,11 @@ export const SEARCH_CAP = 20;
 
 /**
  * The libraries a search reads, by name, in the order hits are listed.
- * @param {{ issue?: number }} input
+ * @param {string | null} changeDir  the issue's change folder, if any
  * @param {{ projectDir: string, changeDirFor: (issue: number) => string | null, domainLibraryDir?: string }} deps
  * @returns {[string, string][]}
  */
-function searchRoots(input, deps) {
-  const changeDir = Number.isInteger(input.issue) ? deps.changeDirFor(Number(input.issue)) : null;
+function searchRoots(changeDir, deps) {
   /** @type {[string, string][]} */
   const roots = [
     ["client", clientLibraryRoot(changeDir ?? deps.projectDir)],
@@ -41,13 +42,13 @@ function heldLines(tasks, filter) {
     (t.flow?.held ?? [])
       .filter((h) => (!filter.kind || h.kind === filter.kind) && (!filter.status || heldStatus(h) === filter.status)) // prettier-ignore
       .filter((h) => [h.slug, h.title ?? "", h.description, ...(h.tags ?? [])].join(" ").toLowerCase().includes(needle)) // prettier-ignore
-      .map((h) => `[held on #${t.flow?.issue}] ${h.kind}/${h.slug} (${heldStatus(h)}) ${h.title ?? h.slug} — ${h.description}`), // prettier-ignore
+      .map((h) => `[held on ${issueLabel(String(t.flow?.issue))}] ${h.kind}/${h.slug} (${heldStatus(h)}) ${h.title ?? h.slug} — ${h.description}`), // prettier-ignore
   );
 }
 
 /**
  * The result text of a search, or a refusal text starting with `refused:`.
- * @param {{ query?: string, kind?: string, status?: string, issue?: number }} input
+ * @param {{ query?: string, kind?: string, status?: string, issue?: number | string }} input
  * @param {Parameters<typeof searchRoots>[1] & { readTasks?: () => import("../../lib/types.js").Task[] }} deps
  * @returns {{ text: string, refused?: true }}
  */
@@ -57,7 +58,9 @@ export function searchLibraries(input, deps) {
   if (input.status !== undefined && !RECORD_STATUSES.some((s) => s === input.status))
     return { text: `\`status\` must be one of ${RECORD_STATUSES.join(", ")}`, refused: true };
   const filter = { text: query, kind: input.kind, status: input.status };
-  const lines = searchRoots(input, deps).flatMap(([name, root]) => [
+  const at = issueChangeDir(input.issue, deps);
+  if ("refused" in at) return { text: at.refused, refused: true };
+  const lines = searchRoots(at.changeDir, deps).flatMap(([name, root]) => [
     ...searchRecords(root, filter).map(
       ({ kind, record: r }) =>
         `[${name}] ${kind}/${r.slug} (${r.status}) ${r.title} — ${r.description}`,

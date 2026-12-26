@@ -4,8 +4,9 @@
 import { PROJECT_DIR } from "../../core/config.js";
 import { readBuildOutside } from "../../../lib/project-settings.js";
 import { readSyncHold } from "../../../lib/repo-sync.js";
-import { canonicalIssue, move, title as flowTitle } from "./flow-machine.js";
-import { findOpenFlow, releaseWaiting } from "./flow-task.js";
+import { move, title as flowTitle } from "./flow-machine.js";
+import { issueLabel } from "../../../lib/issue-ref.js";
+import { findOpenFlow, issueKeyOf, releaseWaiting } from "./flow-task.js";
 import { withLanding } from "./flow-task.landing.js";
 import { OUTSIDE_SOURCES, needsBuildOutside } from "./flow-task.outside.js";
 import { readPause } from "./pause.js";
@@ -22,26 +23,28 @@ import { readTasks, writeTasks } from "./tasks-store.js";
  * state, another landAfter), or undefined. @param {Task} open @param {OutsideLand} land
  * @param {string} key @returns {string | undefined} */
 function staleOf(open, land, key) {
-  if (open.id !== land.taskId) return `#${key}'s flow task is ${open.id} now, not ${land.taskId}`;
+  const label = issueLabel(key);
+  if (open.id !== land.taskId) return `${label}'s flow task is ${open.id} now, not ${land.taskId}`;
   const at = open.flow?.at;
-  if (at !== land.from) return `#${key} is at ${at ?? "an unreadable state"} now, not ${land.from}`;
+  if (at !== land.from)
+    return `${label} is at ${at ?? "an unreadable state"} now, not ${land.from}`;
   const after = open.flow?.landAfter;
-  if (after !== land.landAfter) return `#${key} must land after ${after ?? "nothing"} now, not ${land.landAfter ?? "nothing"} (a newer attempt)`; // prettier-ignore
+  if (after !== land.landAfter) return `${label} must land after ${after ?? "nothing"} now, not ${land.landAfter ?? "nothing"} (a newer attempt)`; // prettier-ignore
   return undefined;
 }
 
 /** Why `land` is not applied to `list`, or undefined. @param {Task[]} list @param {OutsideLand} land
  * @returns {string | undefined} */
 function skipOf(list, land) {
-  const key = canonicalIssue(land.issue);
+  const key = issueKeyOf(land.issue);
   const open = key ? findOpenFlow(list, key) : undefined;
-  if (!open) return `#${land.issue} has no open flow task`;
-  const stale = staleOf(open, land, String(key));
+  if (!key || !open) return `${issueLabel(land.issue)} has no open flow task`;
+  const stale = staleOf(open, land, key);
   if (stale) return stale;
   const at = String(open.flow?.at);
-  if (!OUTSIDE_SOURCES.includes(at)) return `#${key} is at ${at}, which an outside landing does not leave`; // prettier-ignore
+  if (!OUTSIDE_SOURCES.includes(at)) return `${issueLabel(key)} is at ${at}, which an outside landing does not leave`; // prettier-ignore
   if (needsBuildOutside(at) && !readBuildOutside(PROJECT_DIR))
-    return `#${key} is at ${at === "plan" ? "Plan" : "Build"} and the project is not built outside the hub`; // prettier-ignore
+    return `${issueLabel(key)} is at ${at === "plan" ? "Plan" : "Build"} and the project is not built outside the hub`; // prettier-ignore
   if (readSyncHold(PROJECT_DIR)) return "the install's sync hold is on";
   if (readPause(PROJECT_DIR)) return "the owner's pause is on";
   return undefined;
@@ -68,6 +71,6 @@ export function landOutside(land) {
   const moved = list.map((t) => (t.id === open.id ? { ...t, flow: state, title: flowTitle(state) } : t)); // prettier-ignore
   const freed = releaseWaiting(moved, state);
   writeTasks(freed.list);
-  const info = `#${state.issue} moved to Proof: ${ref} ${sha.slice(0, 12)} in ${repo} landed it.`;
+  const info = `${issueLabel(state.issue)} moved to Proof: ${ref} ${sha.slice(0, 12)} in ${repo} landed it.`;
   return { list: freed.list, info: [info, ...freed.lines].join("\n") };
 }

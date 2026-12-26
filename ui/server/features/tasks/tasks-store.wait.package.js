@@ -3,8 +3,9 @@
 // why it does not match and the Design's External line (packageGate, the rule the gates use), with
 // two options, "Yes, run it" and "No"; the pick goes back to the step the issue waited from and
 // saves `packageYes` / `packageNo` there (flow-machine.js packageCarry). Pure but for packageAskOf.
-import { DISPLAY_NAMES, canonicalIssue } from "./flow-machine.js";
-import { findOpenFlow } from "./flow-task.js";
+import { DISPLAY_NAMES } from "./flow-machine.js";
+import { findOpenFlow, issueKeyOf } from "./flow-task.js";
+import { issueLabel } from "../../../lib/issue-ref.js";
 import { packageGate, packageShown } from "../../../lib/package-gate.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
@@ -42,7 +43,7 @@ export function packageCard(key, state) {
   const ask = askOf(state);
   if (!ask) return undefined;
   const step = DISPLAY_NAMES[state.from ?? ""] ?? state.from;
-  const title = `#${key} asks for a package change the approved Design does not name (from ${step}). Run it?`; // prettier-ignore
+  const title = `${issueLabel(key)} asks for a package change the approved Design does not name (from ${step}). Run it?`; // prettier-ignore
   return { title, fields: { findings: `${packageShown(ask.command, ask)}\nFolder: ${ask.cwd}` } };
 }
 
@@ -53,7 +54,7 @@ export function packageCard(key, state) {
  * @returns {{ list: Task[], to: string } | undefined} */
 export function packagePick(list, pick) {
   if (pick.to !== PACKAGE_YES && pick.to !== PACKAGE_NO) return undefined;
-  const key = canonicalIssue(pick.issue);
+  const key = issueKeyOf(pick.issue);
   const open = key ? findOpenFlow(list, key) : undefined;
   const state = /** @type {WaitFlow | undefined} */ (open?.flow);
   const ask = state && askOf(state);
@@ -84,11 +85,11 @@ function packageOf(pkg) {
 export function packageAskOf(list, op, projectDir) {
   if (op.package === undefined) return undefined;
   const { command, cwd } = packageOf(op.package);
-  const key = canonicalIssue(op.issue ?? "");
+  const key = issueKeyOf(op.issue);
   const at = key ? findOpenFlow(list, key)?.flow?.at : undefined;
   const head = `op "flow" refused: \`package\``;
   if (op.to !== W || !at || !STEPS.has(at))
-    return { error: `${head} goes only with a move from Build or Fix to "${W}" (#${key ?? op.issue} is at ${at ?? "no open flow"}); nothing changed.` }; // prettier-ignore
+    return { error: `${head} goes only with a move from Build or Fix to "${W}" (${issueLabel(key ?? String(op.issue))} is at ${at ?? "no open flow"}); nothing changed.` }; // prettier-ignore
   if (!command || !cwd)
     return { error: `${head} needs the exact \`command\` and its folder \`cwd\`, both not empty; nothing changed.` }; // prettier-ignore
   const v = packageGate(command, { installDir: cwd, projectDir });
@@ -103,7 +104,7 @@ export function packageAskOf(list, op, projectDir) {
  * @param {Task[]} list @param {string | number | undefined} issue @param {PackageAsk} ask
  * @returns {Task[]} */
 export function withPackageAsk(list, issue, ask) {
-  const key = canonicalIssue(issue ?? "");
+  const key = issueKeyOf(issue);
   const open = key ? findOpenFlow(list, key) : undefined;
   const state = open?.flow;
   if (!open || state?.at !== W || !STEPS.has(state.from ?? "")) return list;

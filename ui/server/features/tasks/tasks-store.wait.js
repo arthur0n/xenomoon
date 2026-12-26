@@ -7,13 +7,12 @@ import {
   DISPLAY_NAMES,
   allowedMoves,
   answerWait,
-  canonicalIssue,
   fromLegacyTitle,
   move,
   waitRefusal,
 } from "./flow-machine.js";
 import { dropsOf } from "./flow-machine.drops.js";
-import { findOpenFlow, flowIssueOf, isOpenFlow, landingOf, makeTask } from "./flow-task.js";
+import { findOpenFlow, flowIssueOf, isOpenFlow, issueKeyOf, landingOf, makeTask } from "./flow-task.js"; // prettier-ignore
 import { MAX_OWN_WORDS } from "./tasks-store.setup.js";
 import { optionLabel } from "../../../lib/question-preset.js";
 import { ACCEPT_REVIEW, DECLINE_REVIEW, cardShows, inRepo, mainOptions, mainTitle, pickLabel, reviewedOf } from "./tasks-store.wait.main.js"; // prettier-ignore
@@ -23,6 +22,7 @@ import { acceptCard, acceptOptions, acceptPick } from "./tasks-store.wait.accept
 import { isP0Card, nextP0, p0Answer, p0Card, p0Options, p0Shown, p0Told } from "./tasks-store.wait.p0.js"; // prettier-ignore
 import { LOST_CARD_WHY, WAIT_WHY } from "./tasks-store.wait.why.js";
 import { contextRefusal } from "../../../lib/card-context.js";
+import { issueLabel } from "../../../lib/issue-ref.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("./flow-machine.js").WaitFlow} WaitFlow */
@@ -134,12 +134,13 @@ const answerable = (t) => isWaitCard(t) && t?.status !== "done" && t?.owner === 
  * that same issue. A card a wait names that is about another issue (a legacy board merged in under
  * a colliding id) counts as missing (#112 R11e).
  * @param {Task | undefined} t @param {string | undefined} key @returns {boolean} */
-const answerableFor = (t, key) => answerable(t) && key != null && canonicalIssue(t?.issue) === key;
+const answerableFor = (t, key) => answerable(t) && key != null && issueKeyOf(t?.issue) === key;
 
 /** The open flow task of `issue` and its state (the stored one, else read from a legacy title).
+ * `issue` is a resolved key (`12` or `x#12`, #265), kept as given.
  * @param {Task[]} list @param {string | number | undefined} issue */
 export function openFlowOf(list, issue) {
-  const key = canonicalIssue(issue);
+  const key = issueKeyOf(issue);
   const open = key ? findOpenFlow(list, key) : undefined;
   /** @type {WaitFlow | null | undefined} */
   const state = open && (open.flow ?? fromLegacyTitle(open.title));
@@ -264,7 +265,7 @@ function cardShown(key, state) {
   }
   // One plain sentence, the same on the card and in the notification body (#211).
   const from = state.from ? ` at ${DISPLAY_NAMES[state.from] ?? state.from}` : "";
-  const title = review?.mainPr ? mainTitle(key, review) : `#${key} stopped${from}. Choose where it goes next.`; // prettier-ignore
+  const title = review?.mainPr ? mainTitle(key, review) : `${issueLabel(key)} stopped${from}. Choose where it goes next.`; // prettier-ignore
   if (!review) return { title, fields: {} };
   const why = review.mainPr ? WAIT_WHY.main : WAIT_WHY.review;
   return { title, why, fields: { findings: reviewFindings(review), reviewed: reviewedOf(review) } };
@@ -303,7 +304,7 @@ function closedCardGuard(list, op) {
   if (op.op !== "update" || op.status == null || op.status === "done") return undefined;
   const target = list.find((t) => t.id === op.id);
   if (!isWaitCard(target) || target?.status !== "done") return undefined;
-  return `op "update" refused: ${op.id} is a closed wait card of #${target.issue}; it cannot be answered or reopened. A new wait opens its own card; nothing changed.`;
+  return `op "update" refused: ${op.id} is a closed wait card of ${issueLabel(target.issue ?? "")}; it cannot be answered or reopened. A new wait opens its own card; nothing changed.`;
 }
 
 /** Why a change to the OPEN wait card is refused; undefined otherwise. One allow-list: the only
@@ -319,7 +320,7 @@ function openCardGuard(list, op, origin) {
   const target = list.find((t) => t.id === op.id);
   if (!isWaitCard(target) || openWaitCard(list, target?.issue ?? "")?.id !== op.id)
     return undefined;
-  return `op "${op.op}" refused: ${op.id} is the open wait card of #${target?.issue}; only the owner's answer changes it and it closes only by that answer. Answer the card by picking an option; nothing changed.`;
+  return `op "${op.op}" refused: ${op.id} is the open wait card of ${issueLabel(target?.issue ?? "")}; only the owner's answer changes it and it closes only by that answer. Answer the card by picking an option; nothing changed.`;
 }
 
 /** Why an agent's answer on a wait card is refused, or undefined (#112 R11b).
@@ -329,7 +330,7 @@ function agentAnswerGuard(list, op, origin) {
   if (origin.by === "owner" || op.op !== "update" || op.answer == null) return undefined;
   const target = list.find((t) => t.id === op.id);
   if (!isWaitCard(target) || target?.issue == null) return undefined;
-  return `op "update" refused: ${op.id} is the wait card of #${target.issue}; only the owner's answer on it closes it and lets the issue leave Waiting for the owner. Wait for that answer.`;
+  return `op "update" refused: ${op.id} is the wait card of ${issueLabel(target.issue)}; only the owner's answer on it closes it and lets the issue leave Waiting for the owner. Wait for that answer.`;
 }
 
 /**
@@ -357,7 +358,7 @@ export function ownerWaitAnswer(list, op, origin, rulesOf, now = new Date().toIS
   if (!open || !state || openWaitCard(list, card.issue ?? "")?.id !== card.id)
     return {
       list,
-      error: `answer refused: ${card.id} is the wait card of #${card.issue} and is no longer open; nothing changed.`,
+      error: `answer refused: ${card.id} is the wait card of ${issueLabel(String(card.issue))} and is no longer open; nothing changed.`,
     };
   const text = String(op.answer);
   const isOption = (card.options ?? []).some((o) => optionLabel(o) === text);
@@ -397,7 +398,7 @@ function p0Pick({ list, open, card, state, text }, rules, now) {
   const done = "done";
   const kept = res.review ? { ...state, review: res.review } : state;
   const answered = res.step === "card" ? { ...kept, wait: undefined } : answerWait(kept, card.id).state; // prettier-ignore
-  if (!answered) return { list, error: `answer refused: ${card.id} is no longer the open wait card of #${state.issue}; nothing changed.` }; // prettier-ignore
+  if (!answered) return { list, error: `answer refused: ${card.id} is no longer the open wait card of ${issueLabel(state.issue)}; nothing changed.` }; // prettier-ignore
   const flow = res.step === "fix" ? (move(answered, "publish").state ?? answered) : answered;
   if (res.step === "card") delete flow.wait;
   const note = res.stale ? { note: p0Told(res, text, state.issue).said } : {};
@@ -447,7 +448,7 @@ function acceptOf(list, state, card, picked) {
   const more = decline ? { decline: /** @type {const} */ (true) } : {};
   const accept = { issue: state.issue, card: card.id, ...reviewedOf(shown), ...more, ...why };
   const short = shown.head.slice(0, 12);
-  const info = decline ? `Do not merge: #${state.issue} declines commit ${short}.` : `Merge as it is: #${state.issue} accepts the findings on commit ${short}.`; // prettier-ignore
+  const info = decline ? `Do not merge: ${issueLabel(state.issue)} declines commit ${short}.` : `Merge as it is: ${issueLabel(state.issue)} accepts the findings on commit ${short}.`; // prettier-ignore
   return { list, accept, info };
 }
 
@@ -464,7 +465,7 @@ function acceptOf(list, state, card, picked) {
 export function acceptedPick(list, accept, why) {
   const { open, state } = openFlowOf(list, accept.issue);
   const label = pickLabel(accept);
-  const refused = { list, error: `${label} was not recorded: card ${accept.card} is no longer the open card of the review of #${accept.issue} on commit ${accept.head.slice(0, 12)}; nothing changed.` }; // prettier-ignore
+  const refused = { list, error: `${label} was not recorded: card ${accept.card} is no longer the open card of the review of ${issueLabel(accept.issue)} on commit ${accept.head.slice(0, 12)}; nothing changed.` }; // prettier-ignore
   const card = openWaitCard(list, accept.issue);
   if (!open || !state || card?.id !== accept.card) return refused;
   if (!why && !(cardShows(card, reviewOf(state)) && cardShows(card, accept))) return refused;
@@ -502,7 +503,7 @@ function keepWords(list, card, text) {
       list,
       error: `answer refused: the typed words are ${words.length} characters; at most ${MAX_OWN_WORDS} are kept. Shorten them and send again; nothing was stored.`,
     };
-  const info = `Not recorded: kept as the owner's own words. #${card.issue} leaves Waiting for the owner only on the owner's click on an option of card ${card.id}.`;
+  const info = `Not recorded: kept as the owner's own words. ${issueLabel(card.issue ?? "")} leaves Waiting for the owner only on the owner's click on an option of card ${card.id}.`;
   /** @type {Task} */
   const next = { ...card, ownWords: words, note: info };
   return { list: list.map((t) => (t === card ? next : t)), info };

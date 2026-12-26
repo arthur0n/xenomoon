@@ -2,6 +2,7 @@
 // FINDINGS (no move, no round), so a foreground senior-analyst judges them; the next call on the same kept
 // review routes by the judged findings: rejected P0s wait for the owner, open ones go to Fix in one
 // round. Every one rejected: the review part posts the "rejected" receipt (publish-parts.pr.js).
+import { issueLabel } from "../../lib/issue-ref.js";
 import { findingLine as line, findingsOf, findingsStanding, fixText, rejectedLine } from "../features/tasks/tasks-store.review.js"; // prettier-ignore
 
 export { fixText };
@@ -54,7 +55,7 @@ export function waitForRejectedP0(issue, review, p0, moved, steps) {
   const head = `the rejected P0 ${ids} of the review of commit ${review.head.slice(0, 12)}`;
   const said = moved.error
     ? `${head} wait for the owner's answer, but the move to Waiting for the owner was refused: ${moved.error}`
-    : `WAITING: #${issue} waits for the owner's card(s) on ${head}: one card per P0, in this order, each answered "Rejection stands" or "Fix it". No fix round was spent. Stop here: do not retry, do not move the issue; after the owner's last answer the issue moves once and that answer comes back to you.`; // prettier-ignore
+    : `WAITING: ${issueLabel(issue)} waits for the owner's card(s) on ${head}: one card per P0, in this order, each answered "Rejection stands" or "Fix it". No fix round was spent. Stop here: do not retry, do not move the issue; after the owner's last answer the issue moves once and that answer comes back to you.`; // prettier-ignore
   // Of the move's info only the card line: its "Next:" would point back at Publish.
   const card = (moved.info ?? "").split("\n").filter((l) => l.startsWith("Card "));
   return [said, ...p0.map(rejectedLine), ...card, steps].filter(Boolean).join("\n");

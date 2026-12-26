@@ -8,6 +8,7 @@
 // pinned to the reviewed commit. No push, no new pull request. Then the parts after the merge (the
 // develop → main ones, the deploy check, the cleanup) in the main checkout, and the exit move,
 // whose check needs every adopted pull request merged (publish-check.adopted.js).
+import { issueLabel } from "../../lib/issue-ref.js";
 import { codeFolder } from "../cli/issuekit-lib.js";
 import { mainCheckout } from "../cli/issuekit-worktree.js";
 import { PART_ORDER, chainFor, runChain } from "../features/tasks/publish-chain.js";
@@ -95,7 +96,7 @@ function reads(d, issue, adopted) {
 function mergedBefore(prs, issue) {
   const p = prs.filter((q) => q.state === "MERGED" && typeof q.headRefName === "string").at(-1);
   if (p) return { branch: String(p.headRefName), pr: p.number };
-  return `publish refused: #${issue} has no open adopted pull request, and none of them is merged. ${NOTHING_RUN}`; // prettier-ignore
+  return `publish refused: ${issueLabel(issue)} has no open adopted pull request, and none of them is merged. ${NOTHING_RUN}`; // prettier-ignore
 }
 
 /** The sentence naming the open citing pull requests the owner did not see on the adopt card
@@ -117,7 +118,7 @@ export async function publishAdopted(d, o, kit) {
   try {
     r = reads(d, o.issue, o.adopted);
   } catch (e) {
-    return `publish refused: the way of working, the How far or the adopted pull requests of #${o.issue} cannot be read: ${why(e)}. ${NOTHING_RUN}`; // prettier-ignore
+    return `publish refused: the way of working, the How far or the adopted pull requests of ${issueLabel(o.issue)} cannot be read: ${why(e)}. ${NOTHING_RUN}`; // prettier-ignore
   }
   const said = await mergeAdopted(d, o, kit, r);
   const extra = notAdopted(r.listed.citing ?? [], o.adopted);
@@ -134,7 +135,7 @@ async function mergeAdopted(d, o, kit, r) {
   const { ways, howFar, listed, mainDir } = r;
   const names = chainFor(ways, howFar);
   if (!names.includes("merge"))
-    return `publish refused: How far of #${issue} is "${String(howFar)}", which does not reach the merge of its adopted pull requests. ${NOTHING_RUN}`; // prettier-ignore
+    return `publish refused: How far of ${issueLabel(issue)} is "${String(howFar)}", which does not reach the merge of its adopted pull requests. ${NOTHING_RUN}`; // prettier-ignore
   const prior = again ? undefined : state.blocked;
   const base = { issue, projectDir: d.projectDir, mainDir, ways, howFar, progress, adopted: true };
   const per = pick(d, kit, names, PER_PR);

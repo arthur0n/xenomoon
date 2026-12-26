@@ -7,6 +7,7 @@
 
 import { blockedLine } from "./flow-blocked.js";
 import { canonicalIssue } from "../../../lib/flow-key.js";
+import { issueLabel } from "../../../lib/issue-ref.js";
 import { proofRunCarry } from "./proof-run.carry.js";
 
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
@@ -256,7 +257,7 @@ export function allowedMoves(state) {
  * @param {FlowState} state @returns {string} */
 export function where(state) {
   const from = state.from ? ` (from ${nameOf(state.from)})` : "";
-  const on = state.at === I && state.waitsFor ? ` #${state.waitsFor}` : "";
+  const on = state.at === I && state.waitsFor ? ` ${issueLabel(state.waitsFor)}` : "";
   return `${nameOf(state.at)}${on}${from}`;
 }
 
@@ -265,10 +266,10 @@ function refuse(state, to) {
   const allowed = allowedMoves(state);
   const why =
     to === "design" && state.at === W && reworkUsed(state)
-      ? ` Build → waiting for the owner → design is allowed once per issue, and #${state.issue} used it.`
+      ? ` Build → waiting for the owner → design is allowed once per issue, and ${issueLabel(state.issue)} used it.`
       : "";
   return {
-    error: `move to "${to}" refused: #${state.issue} is at ${where(state)}.${why} Allowed: ${allowed.join(", ") || "none"}.`,
+    error: `move to "${to}" refused: ${issueLabel(state.issue)} is at ${where(state)}.${why} Allowed: ${allowed.join(", ") || "none"}.`,
   };
 }
 
@@ -281,7 +282,7 @@ function overBudget(state, counter) {
   if (forced.at === W) forced.waitWhy = `The ${used}; another round needs the owner's word.`;
   return {
     state: forced,
-    error: `move refused: the ${used}. #${state.issue} now waits in ${where(forced)}.`,
+    error: `move refused: the ${used}. ${issueLabel(state.issue)} now waits in ${where(forced)}.`,
   };
 }
 
@@ -419,7 +420,7 @@ function countOf(state, m) {
 export function waitRefusal(state, to) {
   if (state.at !== W || to === W || state.wait?.answered === true) return undefined;
   const on = state.wait ? `card ${state.wait.card}` : "a wait card, and none is open";
-  return `move to "${to}" refused: #${state.issue} is at ${where(state)} and leaves it only after the owner's answer on ${on}. Wait for that answer; do not ask in plain text.`;
+  return `move to "${to}" refused: ${issueLabel(state.issue)} is at ${where(state)} and leaves it only after the owner's answer on ${on}. Wait for that answer; do not ask in plain text.`;
 }
 
 /**
@@ -429,7 +430,7 @@ export function waitRefusal(state, to) {
  * @param {WaitFlow} state @param {string} card
  * @returns {{ state?: WaitFlow, error?: string }} */
 export function answerWait(state, card) {
-  const head = `answer on card ${card} refused: #${state.issue}`;
+  const head = `answer on card ${card} refused: ${issueLabel(state.issue)}`;
   if (state.at !== W || !state.wait)
     return { error: `${head} is at ${where(state)} with no open wait card.` };
   if (state.wait.card !== card)
@@ -510,12 +511,13 @@ export function countsText(state) {
   return parts.join(", ");
 }
 
-/** `#84 · Design[ · blocked: <text>] · triage 1/2 · fix 0/3[ · PR fix 1/3][ · free fix][ · earlier fixes n][ · placed at Review]`.
+/** `#84 · Design[ · blocked: <text>] · triage 1/2 · fix 0/3[ · PR fix 1/3][ · free fix][ · earlier fixes n][ · placed at Review]`;
+ * a repo-keyed issue (#265) opens with its key, `x#84 · Design · …`.
  * @param {FlowState} state */
 export function title(state) {
   const blocked = blockedPart(state);
   const parts = [
-    `#${state.issue}`,
+    issueLabel(state.issue),
     where(state),
     ...(blocked ? [blocked] : []),
     `triage ${state.triage}/${TRIAGE_LIMIT}`,

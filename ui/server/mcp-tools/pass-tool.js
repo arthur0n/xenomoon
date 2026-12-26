@@ -19,6 +19,8 @@ import { strictProjectTerms } from "../cli/known-projects.js";
 import { PASS_SUB_REFUSED, PASS_TOOL } from "../core/session-permissions.js";
 import { pauseRefusal, readPause } from "../features/tasks/pause.js";
 import { writeBlocked } from "../features/tasks/tasks-store.blocked.js";
+import { readTasks } from "../features/tasks/tasks-store.js";
+import { issueLabel, resolveIssue } from "../../lib/issue-ref.js";
 import { cwdRefusal, destructiveDeny, guardsBroken, realFolder, runOnce } from "./pass-tool.run.js";
 import { reportRefusal, searchWordsRefusal } from "./pass-tool.search.js";
 import { fileAfterRun, prepareFile, reportShapeRefusal } from "./pass-tool.report.js";
@@ -28,7 +30,7 @@ export const PASS_TITLE = "Run once, outside the flow's tools";
 
 /** @typedef {import("../../lib/types.js").Reply} Reply */
 /** @typedef {import("./pass-tool.search.js").PassReport} PassReport */
-/** @typedef {{ issue?: number, command: string, cwd: string, refusal: string, searchWords: string, report: PassReport }} PassInput */
+/** @typedef {{ issue?: number | string, command: string, cwd: string, refusal: string, searchWords: string, report: PassReport }} PassInput */
 /** @typedef {import("./pass-tool.run.js").RunResult} RunResult */
 /**
  * @typedef {{
@@ -40,6 +42,7 @@ export const PASS_TITLE = "Run once, outside the flow's tools";
  *   frameworkRepo?: () => string | null,
  *   gh?: import("./pass-tool.search.js").PassGh,
  *   readPause?: typeof readPause,
+ *   readTasks?: typeof readTasks,
  *   writeBlocked?: typeof writeBlocked,
  *   destructiveDeny?: typeof destructiveDeny,
  *   guardsBroken?: () => string | null,
@@ -88,7 +91,7 @@ function runAnswer(req, r, d, filed) {
     if ("list" in cleared) d.send({ type: "tasks", tasks: cleared.list });
   }
   return (
-    `${head}${out}\n\nRan once on the owner's approval. Call the flow's own tool${n ? ` for #${n}` : ""} ` + // prettier-ignore
+    `${head}${out}\n\nRan once on the owner's approval. Call the flow's own tool${n ? ` for ${issueLabel(n)}` : ""} ` + // prettier-ignore
     "again (for example publish): it checks what is true now. This pass wrote no QA, review or " +
     "publish receipt." +
     (filed ? `\n\n${filed}` : "")
@@ -109,6 +112,16 @@ function folderChanged(asked, real, projectDir) {
   return `The folder changed since the card opened: ${asked} is no longer ${real} in this project. Nothing was run.`; // prettier-ignore
 }
 
+/** The pass's project issue read against the board (#265): its key (passIssue), 0 for none, or the
+ * refusal when the resolver refuses it. @param {unknown} raw @param {Required<PassDeps>} d
+ * @returns {number | string | { refusal: string }} */
+function passIssueOf(raw, d) {
+  const asked = passIssue(raw);
+  if (!asked) return 0;
+  const found = resolveIssue(asked, { board: d.readTasks() });
+  return found.ok ? passIssue(found.key) : { refusal: `pass refused: ${found.error}` };
+}
+
 /** One pass call, after its caller is known. Exported for the tests.
  * @param {PassInput} input @param {string} caller @param {Required<PassDeps>} d */
 export async function pass(input, caller, d) {
@@ -120,9 +133,11 @@ export async function pass(input, caller, d) {
   let stored = { ...input, cwd: realFolder(input.cwd) || input.cwd };
   /** @type {PassInput | null} */
   let taken = null;
+  const n = passIssueOf(input.issue, d);
+  if (typeof n === "object") return answer(n.refusal);
+  stored = { ...stored, ...(n ? { issue: n } : {}) };
   const prep = prepareFile(input, d);
   if ("refusal" in prep) return answer(prep.refusal);
-  const n = passIssue(input.issue);
   const { command, cwd, refusal } = stored;
   const card = {
     toolName: PASS_TOOL,
@@ -167,6 +182,7 @@ function withDefaults(deps) {
     frameworkRepo: () => frameworkRepo(FRAMEWORK_DIR),
     gh: runGh,
     readPause,
+    readTasks,
     writeBlocked,
     destructiveDeny,
     guardsBroken: () => guardsBroken(),
@@ -191,7 +207,7 @@ export function makePassTool(deps) {
       "the gap and the report you would file, all in this one call. Never ask in chat and " +
       "never try another spelling of the refused command. Orchestrator only.",
     {
-      issue: z.number().int().optional().describe("Optional: the project issue the refused step belongs to; a run that exits 0 clears its blocked mark."), // prettier-ignore
+      issue: z.union([z.number().int(), z.string()]).optional().describe("Optional: the project issue the refused step belongs to; a run that exits 0 clears its blocked mark."), // prettier-ignore
       command: z.string().describe("The exact shell command, one string, as it was refused."),
       cwd: z.string().describe("The absolute folder to run it in (a folder of this project)."),
       refusal: z.string().describe("The refusal text the step got, pasted."),

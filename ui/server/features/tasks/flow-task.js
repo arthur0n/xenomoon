@@ -37,6 +37,7 @@ import {
   waitsForCommit,
 } from "./flow-task.outside.js";
 import { FLOW_TITLE, findOpenFlow, flowIssueOf, isOpenFlow } from "../../../lib/flow-key.js";
+import { issueLabel, parseIssueRef, resolveIssue } from "../../../lib/issue-ref.js";
 import { withFailNotice } from "./proof-run.carry.js";
 import { PROOF_STATES, PROOF_TRIES, triesOf } from "./proof-run.js";
 
@@ -49,6 +50,11 @@ import { PROOF_STATES, PROOF_TRIES, triesOf } from "./proof-run.js";
  * `paused`, the `since` of the owner's pause when it is there (pause.js); `buildOutside`, the
  * project's building is done outside the hub (`"build": "outside"`, flow-task.outside.js, #191).
  * @typedef {{ noAgentPush?: boolean, stop?: string | null, syncHold?: string | null, paused?: string | null, buildOutside?: boolean }} ProjectRules */
+
+/** The board key of an issue that was already resolved (`12` or `x#12`, #265), kept as given:
+ * never a second resolve. undefined when it holds no number.
+ * @param {string | number | null | undefined} issue @returns {string | undefined} */
+export const issueKeyOf = (issue) => parseIssueRef(issue)?.key;
 
 export const OWNERS = new Set(["agent", "user"]);
 export const STATUSES = new Set(["pending", "in_progress", "done"]);
@@ -204,13 +210,14 @@ function holdNote(at, rules) {
  * @returns {string} */
 export function flowLine(s, placed, done, rules = {}) {
   const next = flowNext(s, s.issue, rules);
-  if (done || next.done) return `#${s.issue} is Done; its flow task is closed.`;
+  const label = issueLabel(s.issue);
+  if (done || next.done) return `${label} is Done; its flow task is closed.`;
   const where = placed ? `placed at ${DISPLAY_NAMES[s.at] ?? s.at}` : `is at ${placeOf(s)}`;
   const list = (/** @type {FlowNextMove[]} */ ms) => ms.map(moveText).join("; ") || "none";
   const doc = next.doc ? ` Doc: ${next.doc}.` : "";
   const owner = holdNote(s.at, rules);
   return (
-    `#${s.issue} ${where} (triage ${s.triage}/${TRIAGE_LIMIT}, ${countsText(s)}). ` +
+    `${label} ${where} (triage ${s.triage}/${TRIAGE_LIMIT}, ${countsText(s)}). ` +
     `May stop: ${next.mayStop ? "yes" : "no"}. Next: ${list(next.forward)}. ` +
     `Way out: ${list(next.wayOut)}.${owner}${publishNote(s)}${doc}`
   );
@@ -233,7 +240,10 @@ export const openFlowIssues = (list) => [
  * @param {Task[]} list @param {string | number | null | undefined} issue
  * @param {{ preset?: string }} [opts] @returns {string | undefined} */
 export function questionIssue(list, issue, opts = {}) {
-  if (issue != null && String(issue).trim() !== "") return canonicalIssue(issue);
+  if (issue != null && String(issue).trim() !== "") {
+    const r = resolveIssue(issue, { board: list });
+    return r.ok ? r.key : undefined;
+  }
   if (isSetupPreset(opts.preset)) return undefined;
   const open = openFlowIssues(list);
   return open.length === 1 ? open[0] : undefined;
@@ -254,14 +264,14 @@ function noIssueGate(list, { preset, main }) {
       ok: false,
       message:
         `question refused: the question names no issue and ${open.length} issues are open in the ` +
-        `flow (${open.map((k) => `#${k}`).join(", ")}). Ask again with the issue it is about ` +
+        `flow (${open.map(issueLabel).join(", ")}). Ask again with the issue it is about ` +
         `(issue: <N>).`,
     };
   const only = questionIssue(list, undefined, { preset });
   if (!only) return { ok: true };
   const r = questionGate(list, only);
   if (r.ok) return r;
-  const note = `the question names no issue and #${only} is the one issue open in the flow, so it counts as #${only}. `;
+  const note = `the question names no issue and ${issueLabel(only)} is the one issue open in the flow, so it counts as ${issueLabel(only)}. `;
   return { ...r, message: r.message.replace(/^question refused: /, `question refused: ${note}`) };
 }
 
@@ -276,14 +286,17 @@ function noIssueGate(list, { preset, main }) {
  * @returns {{ ok: true } | { ok: false, message: string, at?: string }} */
 export function questionGate(list, issue, opts = {}) {
   if (issue == null || String(issue).trim() === "") return noIssueGate(list, opts);
-  const key = canonicalIssue(issue);
-  if (!key)
+  const r = resolveIssue(issue, { board: list });
+  if (!r.ok)
     return {
       ok: false,
-      message: `question refused: issue "${issue}" is not a number. Send the issue as a number, e.g. 84.`,
+      message:
+        r.reason === "not-an-issue"
+          ? `question refused: issue "${issue}" is not a number. Send the issue as a number, e.g. 84.`
+          : `question refused: ${r.error}`,
     };
-  const open = findOpenFlow(list, key);
-  const state = stateOf(open);
+  const key = r.key;
+  const state = stateOf(r.task);
   const at = state?.at;
   if (!state || !at || OWNER_STOPS.includes(at)) return { ok: true };
   const allowed = allowedMoves(state);
@@ -296,7 +309,7 @@ export function questionGate(list, issue, opts = {}) {
     ok: false,
     at,
     message:
-      `question refused: #${key} is at ${DISPLAY_NAMES[at] ?? at}, which is not an owner stop. ` +
+      `question refused: ${issueLabel(key)} is at ${DISPLAY_NAMES[at] ?? at}, which is not an owner stop. ` +
       `The owner stops are: ${stops}. Work inside the confirmed Design is done without asking. ` +
       `Work that cannot go on: ${askWayOut(allowed, key)}` +
       `Write in your report what you did instead of asking.`,
@@ -528,19 +541,32 @@ export const stateOf = (t) => (t ? (t.flow ?? fromLegacyTitle(t.title) ?? undefi
 /** Why the wait of an issue on issue `on` is refused, judged on the other issue's board state.
  * @param {Task[]} list @param {string} issue @param {string} on @returns {string | undefined} */
 function waitTargetRefusal(list, issue, on) {
-  const head = `op "flow" refused: #${issue} cannot wait for #${on}:`;
-  const goOn = `Go on with #${issue} at its step.`;
+  const [me, it] = [issueLabel(issue), issueLabel(on)];
+  const head = `op "flow" refused: ${me} cannot wait for ${it}:`;
+  const goOn = `Go on with ${me} at its step.`;
   const state = stateOf(findOpenFlow(list, on));
   if (!state) {
     const done = list.some((t) => t.kind === "flow" && flowIssueOf(t) === on && stateOf(t)?.at === DONE); // prettier-ignore
-    if (done) return `${head} #${on} is Done, so there is nothing to wait for. ${goOn}`;
-    return `${head} #${on} is not an open flow issue on this board, so nothing would end the wait. Start the flow of #${on} first ({op:"flow", issue:${on}}), or go on with #${issue}.`;
+    if (done) return `${head} ${it} is Done, so there is nothing to wait for. ${goOn}`;
+    return `${head} ${it} is not an open flow issue on this board, so nothing would end the wait. Start the flow of ${it} first ({op:"flow", issue:${on}}), or go on with ${me}.`;
   }
   if (state.at === "waiting-proof" || (state.at === "proof" && outsideList(state).length))
-    return `${head} #${on} is at ${placeOf(state)}, its change is already out, so there is nothing to wait for. ${goOn}`;
+    return `${head} ${it} is at ${placeOf(state)}, its change is already out, so there is nothing to wait for. ${goOn}`;
   if (state.at === WAITING_ISSUE)
-    return `${head} #${on} itself waits for ${state.waitsFor ? `#${state.waitsFor}` : "an issue"}, and a wait on a waiting issue is not allowed (no chain, no circle). Go on with #${issue} until #${on} goes on, then send the wait again.`;
+    return `${head} ${it} itself waits for ${state.waitsFor ? issueLabel(state.waitsFor) : "an issue"}, and a wait on a waiting issue is not allowed (no chain, no circle). Go on with ${me} until ${it} goes on, then send the wait again.`;
   return undefined;
+}
+
+/** The issue a `waitsFor` names, read against the board by resolveIssue (#265); `error` when it is
+ * refused (two open flows share its number, a repo key while they are off), `key` undefined when
+ * there is no `waitsFor` or no number in it.
+ * @param {Task[]} list @param {string | number | undefined} waitsFor
+ * @returns {{ key?: string, error?: string }} */
+function waitsForKey(list, waitsFor) {
+  if (waitsFor == null || waitsFor === "") return {};
+  const r = resolveIssue(waitsFor, { board: list });
+  if (r.ok) return { key: r.key };
+  return r.reason === "not-an-issue" ? {} : { error: `op "flow" refused: "waitsFor" ${r.error}` };
 }
 
 /** Why op "flow"'s `waitsFor` is refused (#153), or undefined: it goes only with
@@ -553,11 +579,12 @@ export function waitIssueRefusal(list, issue, op) {
     return op.waitsFor == null
       ? undefined
       : `op "flow" refused: "waitsFor" goes only with to:"${WAITING_ISSUE}". Send the move without it, or ${waitCall(issue)}.`;
-  const on = canonicalIssue(op.waitsFor);
+  const { key: on, error } = waitsForKey(list, op.waitsFor);
+  if (error) return error;
   if (!on)
-    return `op "flow" refused: to:"${WAITING_ISSUE}" needs "waitsFor", the number of the issue #${issue} waits for. Send ${waitCall(issue)}.`;
+    return `op "flow" refused: to:"${WAITING_ISSUE}" needs "waitsFor", the number of the issue ${issueLabel(issue)} waits for. Send ${waitCall(issue)}.`;
   if (on === issue)
-    return `op "flow" refused: #${issue} cannot wait for itself. Name in "waitsFor" the other issue it waits for.`;
+    return `op "flow" refused: ${issueLabel(issue)} cannot wait for itself. Name in "waitsFor" the other issue it waits for.`;
   return waitTargetRefusal(list, issue, on);
 }
 
@@ -585,7 +612,7 @@ export function releaseWaitersOf(list, on) {
     if (f?.at !== WAITING_ISSUE || f.waitsFor !== on || !f.from) return t;
     const back = move(f, f.from).state;
     if (!back) return t;
-    lines.push(`#${f.issue} goes on at ${DISPLAY_NAMES[back.at] ?? back.at}.`);
+    lines.push(`${issueLabel(f.issue)} goes on at ${DISPLAY_NAMES[back.at] ?? back.at}.`);
     return { ...t, flow: back, title: flowTitle(back) };
   });
   return lines.length ? { list: next, lines } : { list, lines };
@@ -634,21 +661,23 @@ function confirmedMove(open, issue, op, opts) {
   return unconfirmed ? { error: unconfirmed } : res;
 }
 
-/** The state a move of `open` writes: with `waitsFor` (withWaitsFor) and `landAfter` stamped when the
- * move starts a new implementation attempt (#191, stampLandAfter).
- * @param {Task} open @param {FlowState} state @param {string | number | undefined} waitsFor
- * @param {string} now @returns {FlowState} */
-function movedState(open, state, waitsFor, now) {
-  const next = withWaitsFor(state, waitsFor);
+/** The state a move of `open` writes: with `waitsFor` (withWaitsFor, read on `list`) and `landAfter`
+ * stamped when the move starts a new implementation attempt (#191, stampLandAfter).
+ * @param {Task[]} list @param {Task} open @param {FlowState} state
+ * @param {string | number | undefined} waitsFor @param {string} now @returns {FlowState} */
+function movedState(list, open, state, waitsFor, now) {
+  const next = withWaitsFor(list, state, waitsFor);
   const before = stateOf(open);
   // A failed proof raises its laptop notice in the same write (#241).
   return before ? withFailNotice(before, stampLandAfter(before, next, now), now) : next;
 }
 
-/** The state of a move into Waiting issue carries the issue it waits for (waitIssueRefusal checked it).
- * @param {FlowState} state @param {string | number | undefined} waitsFor @returns {FlowState} */
-function withWaitsFor(state, waitsFor) {
-  const on = canonicalIssue(waitsFor);
+/** The state of a move into Waiting issue carries the issue it waits for, read on the board `list`
+ * as waitIssueRefusal read and checked it (waitsForKey).
+ * @param {Task[]} list @param {FlowState} state @param {string | number | undefined} waitsFor
+ * @returns {FlowState} */
+function withWaitsFor(list, state, waitsFor) {
+  const on = waitsForKey(list, waitsFor).key;
   return state.at === WAITING_ISSUE && on ? { ...state, waitsFor: on } : state;
 }
 
@@ -690,7 +719,8 @@ export function setFlow(list, op, now, opts = {}) {
     return refuse(
       `op "flow" refused: it takes no "title" or "status" — the tool keeps the step and counters. Send ${FLOW_CALL}.`,
     );
-  const issue = canonicalIssue(op.issue);
+  // A key resolved by the caller (resolvedFlowOp, #265), kept as given.
+  const issue = issueKeyOf(op.issue);
   if (!issue)
     return {
       list,
@@ -710,7 +740,7 @@ export function setFlow(list, op, now, opts = {}) {
   if (!res.state) return refuse(res.error);
   // Only a flow started here is marked; a move keeps the state's fields (v, design, attack) as they are.
   const moved = open
-    ? movedState(open, res.state, op.waitsFor, now)
+    ? movedState(list, open, res.state, op.waitsFor, now)
     : { ...res.state, v: FLOW_VERSION };
   const state = withWaitWhy(moved, op.to, op.why);
   const fields = {

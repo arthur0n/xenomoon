@@ -9,7 +9,7 @@ import { z } from "zod";
 import { bareAgent } from "../../lib/consequential.js";
 import { PROJECT_DIR } from "../core/config.js";
 import { DESIGN_AGENT, REJECT_FINDING_TOOL, REJECT_REFUSED } from "../core/session-permissions.js";
-import { canonicalIssue } from "../features/tasks/flow-machine.js";
+import { issueLabel, resolveIssue } from "../../lib/issue-ref.js";
 import { findOpenFlow } from "../features/tasks/flow-task.js";
 import { rejectionRefusal, writeRejection } from "../features/tasks/tasks-store.review.js";
 import { readTasks } from "../features/tasks/tasks-store.js";
@@ -18,7 +18,7 @@ import { locateIssueTrees, treeFor } from "../cli/issue-tree.js";
 
 /** @typedef {import("../../lib/types.js").ReviewRecord} ReviewRecord */
 /** @typedef {import("../../lib/types.js").FindingRejection} FindingRejection */
-/** @typedef {{ issue: number, head: string, id: string, kind: string, reason: string, evidence: string }} RejectInput */
+/** @typedef {{ issue: number | string, head: string, id: string, kind: string, reason: string, evidence: string }} RejectInput */
 /** One git read without a shell: exit code and untrimmed stdout.
  * @typedef {(args: string[], cwd: string) => { code: number, stdout: string }} GitRead */
 /**
@@ -84,7 +84,7 @@ function evidenceRefusal(evidence, head, cwd, git) {
  * @param {import("../../lib/types.js").ReviewFinding} f @param {FindingRejection} rej */
 export function rejectionComment(issue, f, rej) {
   return [
-    `**Review finding rejected** (#${issue}): ${f.id} [${f.severity}] ${f.title}`,
+    `**Review finding rejected** (${issueLabel(issue)}): ${f.id} [${f.severity}] ${f.title}`,
     `- review head: ${rej.head}`,
     `- kind: ${rej.kind}`,
     `- reason: ${rej.reason}`,
@@ -99,15 +99,17 @@ export function rejectionComment(issue, f, rej) {
 export function rejectFinding(input, caller, deps) {
   const d = { projectDir: PROJECT_DIR, readReview: keptReview, locate: locateIssueTrees, git: defaultGit, gh: defaultGh, write: writeRejection, now: () => new Date().toISOString(), ...deps }; // prettier-ignore
   if (bareAgent(caller) !== DESIGN_AGENT) return `REFUSED: ${REJECT_REFUSED} (this call: ${caller})`; // prettier-ignore
-  const issue = canonicalIssue(input.issue) ?? String(input.issue);
+  const ref = resolveIssue(input.issue, { board: readTasks() });
+  if (!ref.ok && ref.reason !== "not-an-issue") return `REFUSED: ${ref.error} ${NOTHING}`;
+  const issue = ref.ok ? ref.key : String(input.issue);
   const bad = inputRefusal(input);
   if (bad) return `REFUSED: ${bad} ${NOTHING}`;
   const review = d.readReview(issue);
   const refused = rejectionRefusal(review, input.head, input.id);
-  if (refused || !review) return `REFUSED: #${issue}: ${refused}. ${NOTHING}`;
+  if (refused || !review) return `REFUSED: ${issueLabel(issue)}: ${refused}. ${NOTHING}`;
   // The tree of the kept review's repo (#198; none: the project's one repo).
   const tree = treeFor(d.locate(issue, d.projectDir), review.repo, issue);
-  if ("error" in tree) return `REFUSED: the work of #${issue} cannot be found: ${tree.error}. ${NOTHING}`; // prettier-ignore
+  if ("error" in tree) return `REFUSED: the work of ${issueLabel(issue)} cannot be found: ${tree.error}. ${NOTHING}`; // prettier-ignore
   const evidence = input.evidence.trim();
   const missing = evidenceRefusal(evidence, review.head, tree.worktree, d.git);
   if (missing) return `REFUSED: ${missing} ${NOTHING}`;
@@ -122,7 +124,7 @@ export function rejectFinding(input, caller, deps) {
   const w = d.write(issue, input.id, rejection);
   if ("error" in w) return `NOT SAVED: the rejection is posted on the pull request of ${tree.branch}, but it could not be saved: ${w.error}`; // prettier-ignore
   d.send({ type: "tasks", tasks: w.list });
-  const said = `RECORDED: ${finding.id} [${finding.severity}] "${finding.title}" of the review of ${review.head.slice(0, 12)} on #${issue} is rejected (${kind}, evidence ${evidence}); posted on the pull request of ${tree.branch} and saved on the finding.`; // prettier-ignore
+  const said = `RECORDED: ${finding.id} [${finding.severity}] "${finding.title}" of the review of ${review.head.slice(0, 12)} on ${issueLabel(issue)} is rejected (${kind}, evidence ${evidence}); posted on the pull request of ${tree.branch} and saved on the finding.`; // prettier-ignore
   if (finding.severity !== "P0") return said;
   return `${said} A rejected P0 stands only after the owner's card: the owner answers "Rejection stands" or "Fix it".`; // prettier-ignore
 }
@@ -136,7 +138,9 @@ export function makeRejectFindingTool(deps) {
       "reason; and evidence as path:line that exists in that commit. Posted on the pull request, " +
       "then saved on the finding. A rejected P0 stands only after the owner's card.",
     {
-      issue: z.number().int().describe("The issue whose kept Publish review you judged."),
+      issue: z
+        .union([z.number().int(), z.string()])
+        .describe("The issue whose kept Publish review you judged."),
       head: z.string().describe("The head commit of the review you judged (the kept review's head)."), // prettier-ignore
       id: z.string().describe('The finding id in that review, e.g. "F2".'),
       kind: z.string().describe('"not-caused" or "cannot-happen".'),

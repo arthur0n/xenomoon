@@ -19,7 +19,7 @@ import {
 import { refreshGraph } from "./library-tool.graph.js";
 import { searchLibraries } from "./library-tool.search.js";
 import { landAction } from "./library-tool.land.js";
-import { holdAction } from "./library-tool.hold.js";
+import { holdAction, issueChangeDir } from "./library-tool.hold.js";
 
 /** @typedef {{ content: { type: "text", text: string }[], isError?: true }} Result */
 /**
@@ -41,7 +41,7 @@ import { holdAction } from "./library-tool.hold.js";
  * @typedef {object} LibraryInput
  * @property {"new" | "amend" | "replace" | "search" | "land"} action
  * @property {string} [query] @property {string} [_by]  the calling agent, stamped by ui-control.js
- * @property {string} [audience] @property {number} [issue]
+ * @property {string} [audience] @property {number | string} [issue]
  * @property {string} [kind] @property {string} [slug] @property {string} [title]
  * @property {string} [description] @property {string[]} [tags] @property {string} [status]
  * @property {string} [why] @property {string} [context] @property {string} [rejected]
@@ -63,10 +63,11 @@ const fail = (text) => ({
  * @param {LibraryInput} input @param {LibraryDeps} deps
  */
 function place(input, deps) {
-  const changeDir = Number.isInteger(input.issue) ? deps.changeDirFor(Number(input.issue)) : null;
+  const at = issueChangeDir(input.issue, deps);
+  if ("refused" in at) return at.refused;
   return placeRecord(
     input.audience,
-    { projectDir: deps.projectDir, changeDir },
+    { projectDir: deps.projectDir, changeDir: at.changeDir },
     "a client record needs the issue's change folder: give `issue`, the number of an issue whose change has its folder",
   );
 }
@@ -220,10 +221,9 @@ export function makeLibraryTool(deps) {
       audience: z.enum(AUDIENCES).optional().describe("Required by new, amend and replace"),
       query: text.optional().describe("search: a word or phrase"),
       issue: z
-        .number()
-        .int()
+        .union([z.number().int(), z.string()])
         .optional()
-        .describe("The issue whose change folder holds a client record"),
+        .describe("The issue whose change folder holds a client record, e.g. 84"),
       kind: text.optional().describe(`new: one of ${PROJECT_LIBRARY_KINDS.join(", ")}`),
       slug: text.optional(),
       title: text.optional(),

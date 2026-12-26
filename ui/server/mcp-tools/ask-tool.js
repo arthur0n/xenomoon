@@ -33,6 +33,7 @@ import {
 import { projectBranchFacts } from "../../lib/git-branches.js";
 import { isSetupPreset, MAX_MEANING, presetFields } from "../../lib/question-preset.js";
 import { issueTitle } from "../../lib/issue-title.js";
+import { issueLabel, resolveIssue } from "../../lib/issue-ref.js";
 import { assertIdentityCurrent } from "../core/gh-token.js";
 import { baseRepoQuestion } from "./ask-tool.base-repo.js";
 import { SPEND_COMMANDS_FIELD, spendQuestion } from "./ask-tool.spend.js";
@@ -206,6 +207,40 @@ function setupBuilt(kind, ways, redo) {
   );
 }
 
+/** The issue a preset ask names, read against the board (#265): `{ issue }` (none, or not a number:
+ * each kind says what it needs), or the refusal when the resolver refuses it.
+ * @param {AskInput["issue"]} raw @returns {{ issue?: number } | ErrorResult} */
+function presetIssue(raw) {
+  if (raw === undefined) return {};
+  const r = resolveIssue(raw, { board: readTasks() });
+  if (r.ok) return { issue: presetFields({ issue: r.key }).issue };
+  return r.reason === "not-an-issue" ? {} : fail(`ask refused: ${r.error}`);
+}
+
+/** The how-far preset: its question, why, options and fields, or why it is refused.
+ * @param {AskInput} input @param {string | undefined} repo @param {number | undefined} issue
+ * @returns {BuiltPreset | ErrorResult} */
+function howFarPreset(input, repo, issue) {
+  const extra = ["suggest", "redo"].find((k) => input[/** @type {keyof AskInput} */ (k)] !== undefined); // prettier-ignore
+  if (extra) return fail(`ask refused: ${extra} is for a setup kind only, not "how-far".`);
+  if (!issue) return fail('ask refused: kind "how-far" needs the issue number (issue: <n>).');
+  if (!repo) {
+    return fail(
+      'ask refused: kind "how-far" needs the repo; this project names no single repo, pass repo: "owner/name".',
+    );
+  }
+  const options = howFarOptions(readWaysOfWorking(PROJECT_DIR)).map(({ label, meaning }) => ({
+    label,
+    meaning,
+  }));
+  return {
+    text: `How far does ${issueLabel(issue)} go?`,
+    why: HOW_FAR_WHY,
+    options,
+    preset: { preset: "how-far", repo, issue },
+  };
+}
+
 /** The question, its fixed why, options and preset fields of a preset kind, built here, never by
  * the agent.
  * @param {AskInput & { kind: QuestionPreset }} input @returns {BuiltPreset | ErrorResult} */
@@ -228,27 +263,10 @@ function buildPreset(input) {
     return fail(`ask refused: commands is for kind "spend" only, not "${kind}".`);
   const r = presetRepo(input);
   if ("isError" in r) return r;
-  const issue = presetFields({ issue: input.issue }).issue;
-  if (kind === "how-far") {
-    const extra = ["suggest", "redo"].find((k) => input[/** @type {keyof AskInput} */ (k)] !== undefined); // prettier-ignore
-    if (extra) return fail(`ask refused: ${extra} is for a setup kind only, not "how-far".`);
-    if (!issue) return fail('ask refused: kind "how-far" needs the issue number (issue: <n>).');
-    if (!r.repo) {
-      return fail(
-        'ask refused: kind "how-far" needs the repo; this project names no single repo, pass repo: "owner/name".',
-      );
-    }
-    const options = howFarOptions(readWaysOfWorking(PROJECT_DIR)).map(({ label, meaning }) => ({
-      label,
-      meaning,
-    }));
-    return {
-      text: `How far does #${issue} go?`,
-      why: HOW_FAR_WHY,
-      options,
-      preset: { preset: kind, repo: r.repo, issue },
-    };
-  }
+  const named = presetIssue(input.issue);
+  if ("isError" in named) return named;
+  const { issue } = named;
+  if (kind === "how-far") return howFarPreset(input, r.repo, issue);
   const ways = readWaysOfWorking(PROJECT_DIR);
   const q = setupBuilt(kind, ways, input.redo === true);
   if ("isError" in q) return q;

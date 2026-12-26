@@ -3,6 +3,7 @@
 // wait on that run) and the cleanup in the main checkout, judged by what is left afterwards, not
 // by the verb's exit code.
 import { publishStop } from "../features/tasks/publish-check.js";
+import { issueLabel } from "../../lib/issue-ref.js";
 import { stopLandsOnMain } from "../../lib/stop-points.js";
 import { waitForRunId as realWaitForRunId } from "../cli/ci-run.js";
 import { ghError, tipDeployCheck } from "./publish-parts.after.tip.js";
@@ -52,7 +53,7 @@ function verdictResult(ctx, r, v) {
   if (v.state !== "failed") return { blocked: "deploy-unsettled", text: refusalText(r) };
   const text = `The deploy run of ${v.sha7} failed at "${v.job}": ${v.url}`;
   if (!v.landing7 || v.landing7 === v.sha7) return { repair: true, text };
-  return { blocked: "deploy-other-commit", text: `${text}. It is not the commit #${issueNum(ctx)} landed with (${v.landing7}).` }; // prettier-ignore
+  return { blocked: "deploy-other-commit", text: `${text}. It is not the commit ${issueLabel(ctx.issue)} landed with (${v.landing7}).` }; // prettier-ignore
 }
 
 /** The owner-only gate on the dispatch (a remote write, remote-write.js): with `github.noAgentPush`

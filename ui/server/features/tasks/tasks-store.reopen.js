@@ -9,11 +9,11 @@
 //    none refuses it; no proof at all does not. GitHub that cannot be read refuses; only a
 //    project with no GitHub repo goes on unread. Reads and normal moves never reopen.
 import { DISPLAY_NAMES, DONE, STEP_IDS, move, title as flowTitle } from "./flow-machine.js";
-import { FLOW_VERSION, findOpenFlow, flowIssueOf, flowLine, makeTask, markObjective, startRules, stateOf } from "./flow-task.js"; // prettier-ignore
+import { FLOW_VERSION, findOpenFlow, flowIssueOf, flowLine, issueKeyOf, makeTask, markObjective, startRules, stateOf } from "./flow-task.js"; // prettier-ignore
 import { flowHoldRefusal, pauseHoldRefusal } from "./flow-task.holds.js";
 import { issuesReader } from "./publish-check.js";
 import { issueState, newestProof, reopenIfClosed } from "../../cli/issue-reopen.js";
-import { canonicalIssue } from "../../../lib/flow-key.js";
+import { issueLabel } from "../../../lib/issue-ref.js";
 import { withFailNotice } from "./proof-run.carry.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
@@ -33,14 +33,14 @@ const recordIt = (key) =>
 
 /** Op "next"'s line on a Done issue: Done, and its one exit with its condition. @param {string} key */
 export const doneLine = (key) =>
-  `#${key} is Done; its flow task is closed.\nIts one exit: Proof failed ({op:"flow", issue:${key}, to:"${FAILED}"}), only when the newest proof comment on the issue says failed; ${recordIt(key)}.`;
+  `${issueLabel(key)} is Done; its flow task is closed.\nIts one exit: Proof failed ({op:"flow", issue:${key}, to:"${FAILED}"}), only when the newest proof comment on the issue says failed; ${recordIt(key)}.`;
 
 /** The hold that refuses op "flow" (flow-task.holds.js: the owner's pause, then the sync hold),
  * checked in flowMove before Done's exit or a placement reads or reopens anything on GitHub.
  * @param {Task[]} list @param {FlowOpInput} op @param {ProjectRules} rules
  * @returns {string | undefined} */
 export function flowMoveHold(list, op, rules) {
-  const key = canonicalIssue(op.issue);
+  const key = issueKeyOf(op.issue);
   return key ? flowHoldRefusal(key, !!findOpenFlow(list, key), op.to, rules) : pauseHoldRefusal(rules); // prettier-ignore
 }
 
@@ -54,7 +54,7 @@ const doneTaskOf = (list, key, open) =>
  * @param {string} key @param {string} projectDir @param {PublishDeps | undefined} deps
  * @returns {string | undefined} */
 function notFailed(key, projectDir, deps) {
-  const head = `op "flow" refused: #${key} leaves Done only for Proof failed, and only when its newest proof comment says failed`;
+  const head = `op "flow" refused: ${issueLabel(key)} leaves Done only for Proof failed, and only when its newest proof comment says failed`;
   let said;
   try {
     const reader = issuesReader(projectDir, deps);
@@ -76,7 +76,7 @@ function notFailed(key, projectDir, deps) {
  * @param {string} projectDir @param {PublishDeps} [deps]
  * @returns {{ list: Task[], error?: string, info?: string } | undefined} */
 export function doneExit(list, op, now, rules, projectDir, deps) {
-  const key = canonicalIssue(op.issue);
+  const key = issueKeyOf(op.issue);
   const open = key ? findOpenFlow(list, key) : undefined;
   if (op.to !== FAILED || !key || (open && stateOf(open)?.at !== DONE)) return undefined;
   const refused = notFailed(key, projectDir, deps);
@@ -94,7 +94,7 @@ export function doneExit(list, op, now, rules, projectDir, deps) {
   const from = done
     ? "its Done task is open again"
     : "its Done task had left the board, so a new one starts";
-  return { list: markObjective(next, key, null), info: `#${key} leaves Done for Proof failed: ${from}.\n${flowLine(flow, false, false, rules)}` }; // prettier-ignore
+  return { list: markObjective(next, key, null), info: `${issueLabel(key)} leaves Done for Proof failed: ${from}.\n${flowLine(flow, false, false, rules)}` }; // prettier-ignore
 }
 
 /** The step op places the issue at, or undefined when the op is no placement: the first op "flow"
@@ -103,7 +103,7 @@ export function doneExit(list, op, now, rules, projectDir, deps) {
  * @param {Task[]} list @param {FlowOpInput} op @param {ProjectRules} rules
  * @returns {{ key: string, step: string, stay: boolean } | undefined} */
 function placementOf(list, op, rules) {
-  const key = canonicalIssue(op.issue);
+  const key = issueKeyOf(op.issue);
   if (!key) return undefined;
   const open = findOpenFlow(list, key);
   if (!open) {
@@ -141,7 +141,7 @@ export const withReopenNote = (res, note) =>
 function placementReopen(list, op, rules, projectDir, deps) {
   const p = placementOf(list, op, rules);
   if (!p) return undefined;
-  const head = `op "flow" refused: #${p.key} cannot be placed at ${DISPLAY_NAMES[p.step] ?? p.step}`;
+  const head = `op "flow" refused: ${issueLabel(p.key)} cannot be placed at ${DISPLAY_NAMES[p.step] ?? p.step}`;
   try {
     const reader = issuesReader(projectDir, deps);
     if (!reader) return undefined;
@@ -151,7 +151,7 @@ function placementReopen(list, op, rules, projectDir, deps) {
     if (said === "works" || said === "none")
       return { error: `${head}: it is closed on GitHub and its newest proof says ${said}, so its work is finished. A gap found after close is a failed proof: ${recordIt(p.key)}.` }; // prettier-ignore
     reopenIfClosed(repo, p.key, gh, "CLOSED");
-    const note = `#${p.key} was closed on ${repo} and is reopened there.`;
+    const note = `${issueLabel(p.key)} was closed on ${repo} and is reopened there.`;
     const open = findOpenFlow(list, p.key)?.flow;
     return { note: p.stay && open ? `${note}\n${flowLine(open, false, false, rules)}` : note, stay: p.stay }; // prettier-ignore
   } catch (e) {

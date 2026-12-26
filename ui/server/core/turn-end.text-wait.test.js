@@ -73,6 +73,13 @@ test("textWaitDecision: first a send-back, then the line; nothing when the owner
   assert.equal(decide({ tasks: [flowOf("84", { blocked: blockedRec })] }), null, "an issue is blocked"); // prettier-ignore
 });
 
+test("#265: built outside, a wait naming x#84 is not about the Build issue #84; naming #84 is", () => {
+  const tasks = [flowOf("84", { at: "build" })];
+  const said = (/** @type {string} */ text) => decide({ text, tasks, buildOutside: true });
+  assert.equal(said("QUESTION — is #84 done?"), null);
+  assert.deepEqual(said("QUESTION — is x#84 done?"), { send: TEXT_WAIT_SENTENCE });
+});
+
 /** The real hook with a synchronous timer; `end(text)` runs one clean main turn end.
  * @param {{ board?: Task[], textWait?: TextWait }} [o] */
 function hook(o = {}) {

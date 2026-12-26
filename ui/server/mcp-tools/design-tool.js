@@ -6,8 +6,8 @@ import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { refuseQuestion } from "./question-gate.js";
 import { readTasks, writeFlowRecord } from "../features/tasks/tasks-store.js";
-import { findOpenFlow } from "../features/tasks/flow-task.js";
-import { canonicalIssue, fromLegacyTitle } from "../features/tasks/flow-machine.js";
+import { fromLegacyTitle } from "../features/tasks/flow-machine.js";
+import { issueLabel, resolveIssue } from "../../lib/issue-ref.js";
 import { LIMITS, PROOF_TEMPLATE } from "../../lib/issue-texts.js";
 import { UNIT_TEST_FORM, UNIT_TEST_NONE } from "../../lib/design-tests.js";
 import {
@@ -95,7 +95,7 @@ async function oneScreen(key, screen, show, decide) {
   const open = openScreens.get(key);
   if (open)
     return refuse(
-      `${screen} refused: the ${open} screen of #${key} is open and waits for the owner's answer. Wait for his answer to that screen, then call again.`,
+      `${screen} refused: the ${open} screen of ${issueLabel(key)} is open and waits for the owner's answer. Wait for his answer to that screen, then call again.`,
     );
   openScreens.set(key, screen);
   try {
@@ -124,7 +124,7 @@ function writeIfUnchanged(key, stamp, write) {
     designStamp(flow) === stamp
       ? write(flow)
       : {
-          error: `The Design record of #${key} changed while the screen was open (a newer approval, attack, finding answer, a drop or the owner's OK was saved): nothing was written. Show the screen again.`,
+          error: `The Design record of ${issueLabel(key)} changed while the screen was open (a newer approval, attack, finding answer, a drop or the owner's OK was saved): nothing was written. Show the screen again.`,
         },
   );
 }
@@ -134,16 +134,19 @@ function writeIfUnchanged(key, stamp, write) {
  * @param {string | number} issue @param {string} what the op, for the refusal text
  * @returns {{ key: string, flow: FlowState } | { error: string }} */
 function openFlowOf(issue, what) {
-  const key = canonicalIssue(issue);
-  if (!key)
+  const r = resolveIssue(issue, { board: readTasks() });
+  if (!r.ok)
     return {
-      error: `${what} refused: issue "${issue}" is not a number. Send the issue as a number, e.g. 84.`,
+      error:
+        r.reason === "not-an-issue"
+          ? `${what} refused: issue "${issue}" is not a number. Send the issue as a number, e.g. 84.`
+          : `${what} refused: ${r.error}`,
     };
-  const open = findOpenFlow(readTasks(), key);
+  const { key, task: open } = r;
   const flow = open && (open.flow ?? fromLegacyTitle(open.title));
   if (!flow)
     return {
-      error: `${what} refused: #${key} has no open flow task. Start the flow of the issue first, with the tasks tool ({op:"flow", issue:${key}}).`,
+      error: `${what} refused: ${issueLabel(key)} has no open flow task. Start the flow of the issue first, with the tasks tool ({op:"flow", issue:${key}}).`,
     };
   return { key, flow };
 }
@@ -158,7 +161,7 @@ function flowAtDesign(issue, what) {
   const { key, flow } = at;
   if (flow.at !== "design")
     return {
-      error: `${what} refused: #${key} is at "${flow.at}", not "design". The Design screens are shown only at the Design step. The way back to Design: from Plan or Build, move the issue to "waiting-owner" (Waiting for the owner), then, on the owner's word, to "design", with the tasks tool ({op:"flow", issue:${key}, to:"waiting-owner"}, then {op:"flow", issue:${key}, to:"design"}); then show the screen.`,
+      error: `${what} refused: ${issueLabel(key)} is at "${flow.at}", not "design". The Design screens are shown only at the Design step. The way back to Design: from Plan or Build, move the issue to "waiting-owner" (Waiting for the owner), then, on the owner's word, to "design", with the tasks tool ({op:"flow", issue:${key}, to:"waiting-owner"}, then {op:"flow", issue:${key}, to:"design"}); then show the screen.`,
     };
   return { key, flow };
 }
@@ -180,8 +183,8 @@ function answersExactly(given, ids, allowed) {
 function readyLine(flow) {
   const r = designReady(flow);
   return r.ready
-    ? `#${flow.issue} is ready: move it to Plan with the tasks tool ({op:"flow", issue:${flow.issue}, to:"plan"}).`
-    : `#${flow.issue} is not ready to leave Design: ${r.missing}`;
+    ? `${issueLabel(flow.issue)} is ready: move it to Plan with the tasks tool ({op:"flow", issue:${flow.issue}, to:"plan"}).`
+    : `${issueLabel(flow.issue)} is not ready to leave Design: ${r.missing}`;
 }
 
 /**
@@ -223,7 +226,7 @@ function publishSaved(issue, publish) {
   if ("error" in at) return refuse(at.error);
   if (!at.flow.design)
     return refuse(
-      `publish refused: #${at.key} has no approved Design. Show the Design to the owner with the design tool (op "design") and get his approval; the comments are written then.`,
+      `publish refused: ${issueLabel(at.key)} has no approved Design. Show the Design to the owner with the design tool (op "design") and get his approval; the comments are written then.`,
     );
   const line = publishLine(at.key, at.flow, publish);
   return line === PUBLISHED_LINE ? ok(line) : refuse(line);
@@ -260,7 +263,7 @@ async function showDesign(
   const input = {
     screen: "design",
     issue: at.key,
-    title: clean(title) || `Design of #${at.key}`,
+    title: clean(title) || `Design of ${issueLabel(at.key)}`,
     lines: DESIGN_LINES.map(({ id, label }) => ({ id, label, text: design.lines[id] })),
     slices: design.slices.map(({ n, title: t, text, together }) =>
       together ? { n, title: t, text, together: [...together] } : { n, title: t, text },
@@ -297,18 +300,18 @@ async function showDesign(
 function designReply(key, design, reply, { publish, stamp, landKeep, earlier }) {
   if (reply?.cancelled)
     return done(
-      `The owner closed the screen: the Design of #${key} is NOT approved. Show it again when he is back.`,
+      `The owner closed the screen: the Design of ${issueLabel(key)} is NOT approved. Show it again when he is back.`,
     );
   const ids = design.slices.map((s) => String(s.n));
   const given = /** @type {Record<string, string>} */ (reply?.values?.slices);
   if (!answersExactly(given, ids, ["approve", "change"]))
     return {
-      refused: `The answer on the Design of #${key} was incomplete (every slice needs "approve" or "change"): nothing was written. Show the screen again.`,
+      refused: `The answer on the Design of ${issueLabel(key)} was incomplete (every slice needs "approve" or "change"): nothing was written. Show the screen again.`,
     };
   const changed = ids.filter((id) => given[id] === "change");
   if (changed.length > 0)
     return done(
-      `The Design of #${key} is NOT approved: the owner asked to change slice ${list(changed)}. His words: ${changeText(reply) || "(none)"}`,
+      `The Design of ${issueLabel(key)} is NOT approved: the owner asked to change slice ${list(changed)}. His words: ${changeText(reply) || "(none)"}`,
     );
   const answer = { slices: /** @type {Record<string, "approve">} */ (given) };
   if (reply?.values?.loss === "accept") Object.assign(answer, { loss: "accept" });
@@ -329,7 +332,7 @@ function designReply(key, design, reply, { publish, stamp, landKeep, earlier }) 
   return {
     done: () =>
       ok(
-        `The Design of #${key} is approved. Slices: ${slices}.${removed} ${next}\n${publishLine(key, state, publish)}${kept ? `\n${kept}` : ""}`,
+        `The Design of ${issueLabel(key)} is approved. Slices: ${slices}.${removed} ${next}\n${publishLine(key, state, publish)}${kept ? `\n${kept}` : ""}`,
       ),
   };
 }
@@ -395,7 +398,7 @@ async function showFindings(waitFor, agent, { issue, title, findings }, owner) {
   const attack = at.flow.attack;
   if (!attack)
     return refuse(
-      `findings refused: #${at.key} has no saved attack. Run the Codex design attack with the issue number (${at.key}) first.`,
+      `findings refused: ${issueLabel(at.key)} has no saved attack. Run the Codex design attack with the issue number (${at.key}) first.`,
     );
   const dropped = droppedOf(attack);
   const kept = attack.findings.filter((f) => !dropped.some((d) => d.id === f.id));
@@ -406,7 +409,7 @@ async function showFindings(waitFor, agent, { issue, title, findings }, owner) {
   const input = {
     screen: "findings",
     issue: at.key,
-    title: clean(title) || `Findings on the Design of #${at.key}`,
+    title: clean(title) || `Findings on the Design of ${issueLabel(at.key)}`,
     ...(dropped.length ? { dropped } : {}),
     ...(attack.reviewer ? { reviewer: attack.reviewer } : {}),
     findings: kept.map((f) => {
@@ -452,15 +455,17 @@ async function showFindings(waitFor, agent, { issue, title, findings }, owner) {
 function noneKeptReply(key, n, reply, stamp) {
   if (reply?.cancelled)
     return done(
-      `The owner closed the screen: the "0 kept, ${n} dropped" screen of #${key} is NOT OK'd. Show it again when he is back.`,
+      `The owner closed the screen: the "0 kept, ${n} dropped" screen of ${issueLabel(key)} is NOT OK'd. Show it again when he is back.`,
     );
   if (reply?.values?.noneKeptOk !== true)
     return {
-      refused: `The answer on the "0 kept, ${n} dropped" screen of #${key} was not the owner's OK: nothing was written. Show the screen again.`,
+      refused: `The answer on the "0 kept, ${n} dropped" screen of ${issueLabel(key)} was not the owner's OK: nothing was written. Show the screen again.`,
     };
   const res = writeIfUnchanged(key, stamp, (flow) => ackNoneKept(flow, new Date().toISOString()));
   if ("error" in res) return { refused: res.error };
-  return done(`The owner OK'd "0 kept, ${n} dropped" on #${key}. ${readyLine(res.state)}`);
+  return done(
+    `The owner OK'd "0 kept, ${n} dropped" on ${issueLabel(key)}. ${readyLine(res.state)}`,
+  );
 }
 
 /**
@@ -472,7 +477,7 @@ function noneKeptReply(key, n, reply, stamp) {
 function findingsReply(key, saved, reply, stamp, views) {
   if (reply?.cancelled)
     return done(
-      `The owner closed the screen: the findings on #${key} are NOT answered. Show them again when he is back.`,
+      `The owner closed the screen: the findings on ${issueLabel(key)} are NOT answered. Show them again when he is back.`,
     );
   const ids = saved.map((f) => f.id);
   const given = /** @type {Record<string, "change" | "leave">} */ (
@@ -480,7 +485,7 @@ function findingsReply(key, saved, reply, stamp, views) {
   );
   if (!answersExactly(given, ids, ["change", "leave"]))
     return {
-      refused: `The answer on the findings of #${key} was incomplete (every finding needs "change" or "leave"): nothing was written. Show the screen again.`,
+      refused: `The answer on the findings of ${issueLabel(key)} was incomplete (every finding needs "change" or "leave"): nothing was written. Show the screen again.`,
     };
   const now = new Date().toISOString();
   const res = writeIfUnchanged(key, stamp, (flow) => answerFindings(flow, given, now, views));
@@ -491,7 +496,7 @@ function findingsReply(key, saved, reply, stamp, views) {
   const against = ids.filter((id) => (views[id]?.view === "agree") === (given[id] === "leave"));
   const differ = against.length ? ` Against your view: ${list(against)}.` : "";
   return done(
-    `The owner answered the findings on #${key}. To change: ${list(change)}.${words} Left: ${list(leave)}.${differ} ${readyLine(res.state)}`,
+    `The owner answered the findings on ${issueLabel(key)}. To change: ${list(change)}.${words} Left: ${list(leave)}.${differ} ${readyLine(res.state)}`,
   );
 }
 

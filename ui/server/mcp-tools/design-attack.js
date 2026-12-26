@@ -8,7 +8,8 @@
 import { renderDesign } from "../../lib/issue-texts.js";
 import { findingKind, parseDesignFindings } from "../integrations/codex/design-findings.js";
 import { saveAttack } from "../features/tasks/design-record.js";
-import { canonicalIssue, fromLegacyTitle } from "../features/tasks/flow-machine.js";
+import { fromLegacyTitle } from "../features/tasks/flow-machine.js";
+import { issueLabel, resolveIssue } from "../../lib/issue-ref.js";
 import { findOpenFlow } from "../features/tasks/flow-task.js";
 import { readTasks, writeFlowRecord } from "../features/tasks/tasks-store.js";
 
@@ -50,9 +51,14 @@ export function attackStart(kind, input) {
       'kind:"pr-review" and by kind:"audit". ' +
       `${NOTHING_RUN} Call again with one of those kinds, or without issue.`
     );
-  const key = canonicalIssue(issue);
-  if (!key) return `issue "${issue}" is not an issue number. ${NOTHING_RUN} Pass e.g. issue:84.`;
-  if (RUNNING.has(key)) return `a design attack on #${key} is already running. ${NOTHING_RUN}`;
+  const r = resolveIssue(issue, { board: readTasks() });
+  if (!r.ok)
+    return r.reason === "not-an-issue"
+      ? `issue "${issue}" is not an issue number. ${NOTHING_RUN} Pass e.g. issue:84.`
+      : `design attack refused: ${r.error} ${NOTHING_RUN}`;
+  const { key } = r;
+  if (RUNNING.has(key))
+    return `a design attack on ${issueLabel(key)} is already running. ${NOTHING_RUN}`;
   const pin = pinOf(key);
   if (typeof pin === "string") return pin;
   RUNNING.add(key);
@@ -78,22 +84,22 @@ function pinOf(key) {
   const { open, flow } = openFlowOf(key);
   if (!open || !flow)
     return (
-      `#${key} has no open flow task: start the flow of the issue first, with the tasks tool ` +
+      `${issueLabel(key)} has no open flow task: start the flow of the issue first, with the tasks tool ` +
       `op "flow" ({op:"flow", issue:${key}}). ${NOTHING_RUN}`
     );
   if (flow.at !== "design")
     return (
-      `#${key} is at "${flow.at}", not "design": a Design is attacked only at the Design step. ` +
+      `${issueLabel(key)} is at "${flow.at}", not "design": a Design is attacked only at the Design step. ` +
       `Move the issue to Design first ({op:"flow", issue:${key}, to:"design"}). ${NOTHING_RUN}`
     );
   if (!flow.design)
     return (
-      `#${key} has no approved Design: show the Design to the owner with \`mcp__ui__design\` ` +
+      `${issueLabel(key)} has no approved Design: show the Design to the owner with \`mcp__ui__design\` ` +
       `first and get the approval, then attack it. ${NOTHING_RUN}`
     );
   if (flow.attack)
     return (
-      `the Design of #${key} was already attacked (${findingsWord(flow.attack.findings.length)}): ` +
+      `the Design of ${issueLabel(key)} was already attacked (${findingsWord(flow.attack.findings.length)}): ` +
       `show them with \`mcp__ui__design\`, op \`findings\`. ${NOTHING_RUN}`
     );
   return {
@@ -159,25 +165,25 @@ function dispatchLines(findings) {
 export function saveDesignAttack(issue, prose, file, now, pin, reviewer) {
   if (pin && !stillPinned(pin))
     return (
-      `design attack NOT saved for #${issue}: the Design of #${issue} changed while ${reviewer ?? "Codex"} ran ` +
+      `design attack NOT saved for ${issueLabel(issue)}: the Design of ${issueLabel(issue)} changed while ${reviewer ?? "Codex"} ran ` +
       `(the flow task or its approval is not the one attacked). The result is parked at ${file}. ` +
       "Nothing was saved on the issue; run the attack again on the present Design."
     );
   const parsed = parseDesignFindings(prose);
   if ("error" in parsed)
     return (
-      `design attack NOT saved for #${issue}: the attack text could not be read (${parsed.error}). ` +
+      `design attack NOT saved for ${issueLabel(issue)}: the attack text could not be read (${parsed.error}). ` +
       `Full text: ${file}. Nothing was saved on the issue; the attack can be run again.`
     );
   const { findings } = parsed;
   const res = writeFlowRecord(issue, (flow) => saveAttack(flow, findings, now, file, reviewer));
   if ("error" in res)
     return (
-      `design attack NOT saved for #${issue}: ${res.error} Full text: ${file}. ` +
+      `design attack NOT saved for ${issueLabel(issue)}: ${res.error} Full text: ${file}. ` +
       "Nothing was saved on the issue."
     );
   const warned = parsed.warning ? ` Warning: ${parsed.warning}.` : "";
-  const saved = `saved for #${issue}: ${findings.length} findings (${tally(findings)}).${warned}`;
+  const saved = `saved for ${issueLabel(issue)}: ${findings.length} findings (${tally(findings)}).${warned}`;
   if (findings.length === 0)
     return `${saved} Show them to the owner with mcp__ui__design, op "findings".`;
   return [saved, ...dispatchLines(findings)].join("\n");
@@ -210,5 +216,5 @@ export function designAttackNote(mode, pin, code, prose, file, reviewer) {
  */
 export function notSavedLine(pin, reason) {
   if (!pin || typeof pin !== "object") return "";
-  return `design attack NOT saved for #${pin.key}: ${reason}. Run it again once fixed.`;
+  return `design attack NOT saved for ${issueLabel(pin.key)}: ${reason}. Run it again once fixed.`;
 }

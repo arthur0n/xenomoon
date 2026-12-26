@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { parseJSON } from "../../lib/json.js";
 import { ACCEPT_LABEL } from "../../lib/wait-labels.js";
+import { issueLabel } from "../../lib/issue-ref.js";
 import { cancelKimiBoardTask } from "../mcp-tools/kimi-tool.js";
 import { acceptReview } from "../mcp-tools/publish-accept.js";
 import { userInputTurn } from "./user-input.js";
@@ -70,7 +71,7 @@ export function answerTurn(task) {
       ? ""
       : task.note?.startsWith("The pick ")
         ? `\n\nThe wait is answered. ${task.note}`
-        : `\n\nThe wait is answered: move #${task.issue} with {op:"flow", issue:${task.issue}, to:${JSON.stringify(task.answer)}}.`;
+        : `\n\nThe wait is answered: move ${issueLabel(task.issue)} with {op:"flow", issue:${JSON.stringify(task.issue)}, to:${JSON.stringify(task.answer)}}.`;
   // "Accept" on a known-problems card (#240, tasks-store.wait.accept.js): the problems accepted
   // unfixed are the card's why, so the agent reads them with the answer.
   const accepted =

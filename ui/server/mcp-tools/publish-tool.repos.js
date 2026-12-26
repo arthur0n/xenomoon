@@ -3,6 +3,7 @@
 // that takes part with no tree any more but a merged pull request runs its no-tree parts in its main
 // checkout. The first failure stops the call; the board moves once, after every repo went through.
 
+import { issueLabel } from "../../lib/issue-ref.js";
 import { runChain } from "../features/tasks/publish-chain.js";
 
 /** @typedef {import("./publish-tool.js").Deps} Deps */
@@ -56,7 +57,7 @@ function planTrees(trees, o, d, kit) {
     try {
       ways = waysOf(d, tree);
     } catch (e) {
-      return named(tree.repo, `publish refused: the way of working of #${o.issue} cannot be read: ${why(e)}. ${NOTHING_RUN}`); // prettier-ignore
+      return named(tree.repo, `publish refused: the way of working of ${issueLabel(o.issue)} cannot be read: ${why(e)}. ${NOTHING_RUN}`); // prettier-ignore
     }
     const parts = kit.partsOf(d, o.issue, ways, o.howFar);
     if (typeof parts === "string") return named(tree.repo, parts);
@@ -85,7 +86,7 @@ function planBare(r, o, d, kit) {
   const f = r.facts;
   if (!r.merged) {
     const what = f.pr ? `its pull request #${f.pr.number} is open` : "nothing of it is merged";
-    return named(r.child, `publish refused: ${what} and ${r.child} has no tree of #${o.issue} (\`issuekit worktree ${o.issue}\` in ${r.child} makes it). ${NOTHING_RUN}`); // prettier-ignore
+    return named(r.child, `publish refused: ${what} and ${r.child} has no tree of ${issueLabel(o.issue)} (\`issuekit worktree ${o.issue}\` in ${r.child} makes it). ${NOTHING_RUN}`); // prettier-ignore
   }
   const head = [f.pr?.headRefOid, f.mainCommit].find(Boolean) ?? "unknown";
   const same = kit.unchanged(o.state, head, o.again, r.child);
@@ -111,9 +112,9 @@ function plan(trees, o, d, kit, lost) {
   const items = planTrees(trees, o, d, kit);
   if (typeof items === "string") return items;
   const { list, errors } = readRepos(d, o.issue);
-  const refuse = (/** @type {string} */ more) => `publish refused: the work of #${o.issue} cannot be found: ${lost}${more}. ${NOTHING_RUN}`; // prettier-ignore
+  const refuse = (/** @type {string} */ more) => `publish refused: the work of ${issueLabel(o.issue)} cannot be found: ${lost}${more}. ${NOTHING_RUN}`; // prettier-ignore
   if (!trees.length && errors.length) return refuse(`; ${errors.join("; ")}`);
-  if (errors.length) return `publish refused: the repos of #${o.issue} cannot all be read: ${errors.join("; ")}. ${NOTHING_RUN}`; // prettier-ignore
+  if (errors.length) return `publish refused: the repos of ${issueLabel(o.issue)} cannot all be read: ${errors.join("; ")}. ${NOTHING_RUN}`; // prettier-ignore
   const have = new Set(trees.map((t) => t.repo));
   for (const r of list.filter((x) => x.takesPart && !have.has(x.child))) {
     const bare = planBare(r, o, d, kit);

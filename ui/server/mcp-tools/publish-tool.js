@@ -10,7 +10,8 @@ import { readWaysOfWorking } from "../../lib/ways-of-working.js";
 import { loadWorkspace, ownerBoardDir } from "../../lib/workspace.js";
 import { PROJECT_DIR } from "../core/config.js";
 import { SELF_RETRY, SELF_TRIES, blockedKey, faultLine, nextTries, sameRefusal } from "../features/tasks/flow-blocked.js"; // prettier-ignore
-import { DISPLAY_NAMES, canonicalIssue, fromLegacyTitle } from "../features/tasks/flow-machine.js";
+import { issueLabel, resolveIssue } from "../../lib/issue-ref.js";
+import { DISPLAY_NAMES, fromLegacyTitle } from "../features/tasks/flow-machine.js";
 import { findOpenFlow } from "../features/tasks/flow-task.js";
 import { pauseRefusal, readPause } from "../features/tasks/pause.js";
 import { gatherPublishFacts, publishStop } from "../features/tasks/publish-check.js";
@@ -172,17 +173,19 @@ function withDefaults(send, deps, key) {
  * @param {string | number | undefined} raw @param {Deps} d
  * @returns {string | { issue: string, state: FlowState }} */
 function preflight(raw, d) {
-  const issue = canonicalIssue(raw);
-  if (!issue) return `publish refused: issue must be an issue number, e.g. issue:84. ${NOTHING_RUN}`; // prettier-ignore
+  const r = resolveIssue(raw, { board: d.readBoard() });
+  if (!r.ok && r.reason === "not-an-issue") return `publish refused: issue must be an issue number, e.g. issue:84. ${NOTHING_RUN}`; // prettier-ignore
   const pause = d.readPause(d.projectDir);
   if (pause) return pauseRefusal("the publish tool", pause.since);
   const hold = d.readHold(d.projectDir);
   if (hold) return `${holdRefusal(hold)} ${NOTHING_RUN}`;
-  const open = findOpenFlow(d.readBoard(), issue);
+  if (!r.ok) return `publish refused: ${r.error} ${NOTHING_RUN}`;
+  const issue = r.key;
+  const open = r.task;
   const state = open && (open.flow ?? fromLegacyTitle(open.title));
-  if (!state) return `publish refused: #${issue} has no open flow task. ${NOTHING_RUN}`;
+  if (!state) return `publish refused: ${issueLabel(issue)} has no open flow task. ${NOTHING_RUN}`;
   if (state.at !== "publish")
-    return `publish refused: #${issue} is at ${DISPLAY_NAMES[state.at] ?? state.at}, not at Publish. ${NOTHING_RUN}`; // prettier-ignore
+    return `publish refused: ${issueLabel(issue)} is at ${DISPLAY_NAMES[state.at] ?? state.at}, not at Publish. ${NOTHING_RUN}`; // prettier-ignore
   return { issue, state };
 }
 
@@ -238,7 +241,7 @@ function pushSettled(d, issue, prior, res, repo) {
  * @param {string} steps @returns {string} */
 function budgetStop(issue, review, r, steps) {
   const { p0, p1 } = review.counts;
-  const said = `STOPPED: the review found P0 ${p0} · P1 ${p1} on commit ${review.head.slice(0, 12)}. The fix budget of #${issue} is used, so it did not go back to Fix; it waits for the owner. The owner's card is open with the findings and two answers: "Merge as it is" or "One more fix round". Stop here: do not retry, do not move the issue; the owner's answer comes back to you.`; // prettier-ignore
+  const said = `STOPPED: the review found P0 ${p0} · P1 ${p1} on commit ${review.head.slice(0, 12)}. The fix budget of ${issueLabel(issue)} is used, so it did not go back to Fix; it waits for the owner. The owner's card is open with the findings and two answers: "Merge as it is" or "One more fix round". Stop here: do not retry, do not move the issue; the owner's answer comes back to you.`; // prettier-ignore
   return [said, `(${r.error})`, r.info, steps].filter(Boolean).join("\n");
 }
 
@@ -324,7 +327,7 @@ export function settle(d, issue, head, res, exit, prior, note = "", repo) {
     return `BLOCKED at ${part}: ${r.error}.${lost} ${STOP_HERE}\n${steps}`;
   }
   const where = DISPLAY_NAMES[exit] ?? exit;
-  return `PUBLISHED: #${issue} is now at ${where}.${note}\n${steps}${proofStartLine(r.list, issue, exit)}`; // prettier-ignore
+  return `PUBLISHED: ${issueLabel(issue)} is now at ${where}.${note}\n${steps}${proofStartLine(r.list, issue, exit)}`; // prettier-ignore
 }
 
 /** The answer's last lines (#241): the words that start the proof, only when the issue really
@@ -396,7 +399,7 @@ function noTreeFacts(d, issue, ways) {
  * @param {{ ways: WaysOfWorking | null, howFar: HowFar, retry: () => void, state: FlowState, again: boolean, progress?: Progress }} o
  * @returns {Promise<string>} */
 async function withoutTree(d, issue, tree, { ways, howFar, retry, state, again, progress }) {
-  const refuse = (/** @type {string} */ more) => `publish refused: the work of #${issue} cannot be found: ${tree.error}${more}. ${NOTHING_RUN}`; // prettier-ignore
+  const refuse = (/** @type {string} */ more) => `publish refused: the work of ${issueLabel(issue)} cannot be found: ${tree.error}${more}. ${NOTHING_RUN}`; // prettier-ignore
   // #198: at 2+ repos the repos with no tree any more run their no-tree parts (publish-tool.repos.js).
   if (!tree.main && manyRepos(d)) return publishRepos([], { issue, state, again, howFar, progress }, d, kitOf(retry), tree.error); // prettier-ignore
   if (!tree.main) return refuse("");
@@ -469,7 +472,7 @@ async function publishWork(issue, state, again, d, progress) {
     ways = d.readWays(d.projectDir);
     howFar = d.readHowFar(issue, d.projectDir);
   } catch (e) {
-    return `publish refused: the way of working or the How far of #${issue} cannot be read: ${why(e)}. ${NOTHING_RUN}`; // prettier-ignore
+    return `publish refused: the way of working or the How far of ${issueLabel(issue)} cannot be read: ${why(e)}. ${NOTHING_RUN}`; // prettier-ignore
   }
   const retry = () => {
     retire(d, issue, state, again);
@@ -507,7 +510,7 @@ const adoptKitOf = (again, issue, state, d) => ({
 function partsOf(d, issue, ways, howFar) {
   const parts = chainFor(ways, howFar).flatMap((n) => (d.parts[n] ? [d.parts[n]] : []));
   if (parts.length) return parts;
-  return `publish refused: How far of #${issue} is "${String(howFar)}", which allows no publish step on this way of working. ${NOTHING_RUN}`; // prettier-ignore
+  return `publish refused: How far of ${issueLabel(issue)} is "${String(howFar)}", which allows no publish step on this way of working. ${NOTHING_RUN}`; // prettier-ignore
 }
 
 /** One tree's chain (#198: `tree.repo` names the workspace child, carried as `ctx.child`): the run,

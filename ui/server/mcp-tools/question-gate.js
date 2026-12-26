@@ -4,7 +4,7 @@
 import { readTasks } from "../features/tasks/tasks-store.js";
 import { readComments } from "../features/tasks/tasks-store.comments.js";
 import { questionGate, questionIssue } from "../features/tasks/flow-task.js";
-import { canonicalIssue } from "../features/tasks/flow-machine.js";
+import { parseIssueRef } from "../../lib/issue-ref.js";
 import { PROJECT_DIR } from "../core/config.js";
 import { readBuildOutside } from "../../lib/project-settings.js";
 import { defaultRun } from "./publish-parts.io.js";
@@ -68,7 +68,7 @@ function refused(q, gate) {
     toolName: q.toolName,
     agent: q.agent,
     // A value that is not a number is logged bounded: its first 40 characters, nothing more.
-    issue: canonicalIssue(issue) ?? String(issue).slice(0, 40),
+    issue: parseIssueRef(issue)?.key ?? String(issue).slice(0, 40),
     ...(gate.at ? { at: gate.at } : {}),
     ...(gate.why ? { why: gate.why } : {}),
     question: String(q.question ?? "").slice(0, 300),

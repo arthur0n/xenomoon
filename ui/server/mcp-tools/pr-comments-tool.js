@@ -7,7 +7,8 @@ import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { commentExcerpt, prCommentsText } from "../../lib/pr-comments-text.js";
 import { PROJECT_DIR } from "../core/config.js";
-import { canonicalIssue } from "../features/tasks/flow-machine.js";
+import { issueLabel, resolveIssue } from "../../lib/issue-ref.js";
+import { readTasks } from "../features/tasks/tasks-store.js";
 import { pauseRefusal, readPause } from "../features/tasks/pause.js";
 import { writeComments } from "../features/tasks/tasks-store.comments.js";
 import { defaultRun } from "./publish-parts.io.js";
@@ -148,8 +149,10 @@ function save(issue, saved, d, w, lead) {
 /** The tool's work for one call. @param {{ issue: string | number }} input
  * @param {Required<PrCommentsDeps>} d @returns {Promise<string>} */
 export async function prComments(input, d) {
-  const issue = canonicalIssue(input.issue);
-  if (!issue) return `pr_comments refused: "${String(input.issue)}" is not an issue number. Nothing was run.`; // prettier-ignore
+  const r = resolveIssue(input.issue, { board: readTasks() });
+  if (!r.ok && r.reason === "not-an-issue") return `pr_comments refused: "${String(input.issue)}" is not an issue number. Nothing was run.`; // prettier-ignore
+  if (!r.ok) return `pr_comments refused: ${r.error} Nothing was run.`;
+  const issue = r.key;
   const w = pauseWatch(d);
   if (w.check()) return w.text();
   const read = await d.readPrComments({ issue, projectDir: d.projectDir, run: d.run });
@@ -158,7 +161,7 @@ export async function prComments(input, d) {
   const prs = read.prs.map(({ pr, head }) => ({ pr, head }));
   const todo = read.prs.filter((p) => p.comments.length > 0);
   if (!todo.length) {
-    const lead = read.prs.length ? "" : `No open pull request found for #${issue}.`;
+    const lead = read.prs.length ? "" : `No open pull request found for ${issueLabel(issue)}.`;
     return save(issue, { at: d.now(), prs, rows: [] }, d, w, lead);
   }
   const rows = await judgeAll(todo, read.codeDir, d, w);

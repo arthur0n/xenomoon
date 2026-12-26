@@ -8,6 +8,7 @@
 // and go back to the orchestrator.
 import { useState } from "react";
 import { passIssue } from "../../../../lib/permission-buttons.js";
+import { issueLabel } from "../../../../lib/issue-ref.js";
 import { appStore } from "../../core/store.js";
 import { answerApproval } from "./approval-actions.js";
 import { cardView } from "./card-view.js";
@@ -23,7 +24,10 @@ const str = (v) => (typeof v === "string" || typeof v === "number" ? String(v) :
  * @returns {{ number: number, title: string, state: string } | null} */
 function olderOf(v) {
   const o = /** @type {Record<string, unknown>} */ (v ?? {});
-  return passIssue(o.number) && typeof o.title === "string" && typeof o.state === "string"
+  return typeof o.number === "number" &&
+    passIssue(o.number) &&
+    typeof o.title === "string" &&
+    typeof o.state === "string"
     ? { number: /** @type {number} */ (o.number), title: o.title, state: o.state }
     : null;
 }
@@ -81,7 +85,7 @@ export default function PassCard({ approval, send }) {
           {issue ? (
             <>
               <dt>Project issue</dt>
-              <dd>#{issue}</dd>
+              <dd>{issueLabel(issue)}</dd>
             </>
           ) : null}
           {older ? (

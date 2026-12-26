@@ -12,11 +12,11 @@ import { makeLibraryTool } from "./library-tool.js";
 
 /** A board with the open flow of issue 9 (no change folder) and a done flow of issue 5; the tool
  * over it with an in-memory flow writer. */
-function rig() {
+function rig(keys = ["9"]) {
   const s = {
     board: /** @type {Task[]} */ (
       /** @type {unknown} */ ([
-        { id: "t9", kind: "flow", status: "in_progress", title: "#9 · Design", flow: { issue: "9", at: "design", triage: 0, fix: 0 } }, // prettier-ignore
+        ...keys.map((issue) => ({ id: `t${issue}`, kind: "flow", status: "in_progress", title: `${issue} · Design`, flow: { issue, at: "design", triage: 0, fix: 0 } })), // prettier-ignore
         { id: "t5", kind: "flow", status: "done", title: "#5 · done", flow: { issue: "5", at: "done", triage: 0, fix: 0 } }, // prettier-ignore
       ])
     ),
@@ -88,6 +88,20 @@ test("a hold runs the direct write's checks first: a bad slug or record text is 
   }
   assert.equal(held(), undefined);
   assert.equal(sent.length, 0);
+});
+
+test("#265: new, search and land refuse an issue number two open flows share, and a repo key while keys are off", async () => {
+  const { call, held } = rig(["x#9", "y#9"]);
+  const AMBIGUOUS = /^library refused: issue #9 names 2 open flows \(x#9, y#9\)\./;
+  const cases = [RULE, { ...RULE, audience: "internal" }, { action: "search", query: "refund", issue: "#9" }, { action: "land", issue: 9 }]; // prettier-ignore
+  for (const input of cases) {
+    const r = await call(input);
+    assert.equal(r.isError, true, JSON.stringify(input));
+    assert.match(String(r.content[0]?.text), AMBIGUOUS, JSON.stringify(input));
+  }
+  const keyed = await call({ ...RULE, issue: "x#9" });
+  assert.match(String(keyed.content[0]?.text), /^library refused: issue "x#9" names a repo, and repo-prefixed issues are not on yet\./); // prettier-ignore
+  assert.equal(held(), undefined);
 });
 
 test("a client new with no issue, or an issue with no open flow, is refused with what to do", async () => {

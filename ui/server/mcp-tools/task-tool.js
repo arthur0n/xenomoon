@@ -55,7 +55,7 @@ const ISSUE = z
   .union([z.number(), z.string()])
   .optional()
   .describe(
-    'flow/next: the issue number (84 or "84"); add with owner "user": the issue of the ASYNC TODO (not applied to `tasks` items, which name their own)',
+    'flow/next: the issue number (84, "84" or "#84"); add with owner "user": the issue of the ASYNC TODO (not applied to `tasks` items, which name their own)',
   );
 
 /** The `why` of op "flow" to waiting-owner (#230): the wait card shows it under its title. */
@@ -205,7 +205,12 @@ export function makeTaskTool(send, key) {
         .optional()
         .describe('update: new status; objective: "done" closes it; not for flow (refused)'),
       tag: z
-        .object({ shape: z.string(), limit: z.number(), issues: z.array(z.number()) })
+        .object({
+          shape: z.string(),
+          limit: z.number(),
+          // An issue as a number or as its text (#265): 84, "84" or "#84".
+          issues: z.array(z.union([z.number(), z.string()])),
+        })
         .optional()
         .describe(
           'objective: how the request\'s issues run, {shape:"parallel"|"serial", limit:3, issues:[84, 85]}; omitted keeps the stored tag',

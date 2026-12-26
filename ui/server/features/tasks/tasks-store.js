@@ -18,6 +18,7 @@ import {
   flowLine,
   isCallersTask,
   isOpenFlow,
+  issueKeyOf,
   makeTask,
   markObjective,
   openObjective,
@@ -57,6 +58,8 @@ import { proofOnlyRefusal } from "./tasks-store.proof-only.js";
 import { doneExit, doneLine, flowMoveHold, reopenPlacement, withReopenNote } from "./tasks-store.reopen.js"; // prettier-ignore
 import { assertIdentityCurrent } from "../../core/gh-token.js";
 import { isAsyncTodo } from "../../../lib/async-todo.js";
+import { issueLabel, parseIssueRef } from "../../../lib/issue-ref.js";
+import { resolvedFlowOp } from "./tasks-store.issue.js";
 
 // A land records what it wrote on the flow through this file's one flow writer (#76).
 useFlowWriter(writeFlowRecord);
@@ -137,7 +140,7 @@ function projectRules(op) {
 function issueRules(list, issue, op) {
   const read = projectRules(op);
   if ("error" in read) return read;
-  return { rules: { ...read.rules, stop: issueStop(list, canonicalIssue(issue)) } };
+  return { rules: { ...read.rules, stop: issueStop(list, issueKeyOf(issue)) } };
 }
 
 /** issueRules for the wait card's labels (tasks-store.wait.js waitOptions): a settings file that
@@ -235,7 +238,7 @@ function nextOp(list, issue, rules) {
   // The lines themselves print once, under the OBJECTIVE line of the board summary.
   if (lines)
     return { info: 'op "next": the line for each issue of the objective is under OBJECTIVE.' };
-  const key = canonicalIssue(issue);
+  const key = issueKeyOf(issue);
   if (!key)
     return {
       error: `op "next" refused: issue "${issue}" is not a number. Send {op:"next", issue:84}.`,
@@ -256,7 +259,7 @@ function nextOp(list, issue, rules) {
       (t.flow ?? fromLegacyTitle(t.title))?.at === DONE,
   );
   if (closed) return { info: doneLine(key) }; // and its one exit, to Proof failed (#232)
-  return { info: `#${key} has no open flow; nothing was moved.` };
+  return { info: `${issueLabel(key)} has no open flow; nothing was moved.` };
 }
 
 /**
@@ -363,15 +366,16 @@ function pickMove(before, list, card, pick, now, publishDeps, session, said) {
   const { list: picked, to } = pickBase(list, pick);
   // The adopt pick writes How far first (#221): a failed write moves nothing, the card stays open.
   const written = adoptWrite(picked, pick.issue, now, PROJECT_DIR, publishDeps);
-  if ("error" in written) return { list: before, error: `The pick did not move #${pick.issue}; the card stays open: ${written.error}` }; // prettier-ignore
+  const label = issueLabel(pick.issue);
+  if ("error" in written) return { list: before, error: `The pick did not move ${label}; the card stays open: ${written.error}` }; // prettier-ignore
   const base = written.list;
   const op = { op: "flow", issue: pick.issue, to, confirmed: true, _by: "owner", _session: session }; // prettier-ignore
   const res = flowOp(base, op, now, publishDeps, true);
   if (res.error && res.list === base)
-    return { list: before, error: `The pick did not move #${pick.issue}; the card stays open: ${res.error}` }; // prettier-ignore
+    return { list: before, error: `The pick did not move ${label}; the card stays open: ${res.error}` }; // prettier-ignore
   const note = res.error
-    ? `The pick did not move #${pick.issue}: ${res.error}`
-    : `The pick moved #${pick.issue}. ${said ? `${said}\n` : ""}${res.info ?? ""}`.trim();
+    ? `The pick did not move ${label}: ${res.error}`
+    : `The pick moved ${label}. ${said ? `${said}\n` : ""}${res.info ?? ""}`.trim();
   const next = res.list.map((t) => (t.id === card ? { ...t, note: note.slice(0, 500) } : t));
   writeTasks(next);
   return { list: next, info: note };
@@ -387,12 +391,16 @@ function readRepaired(now) {
 }
 
 /** Op "next" and op "flow" (a move, or a slice mark) under the bound project's rules
- * (projectRules); a settings file that cannot be read refuses them.
- * @param {Task[]} list @param {Parameters<typeof applyTaskOp>[0]} op @param {string} now
+ * (projectRules); a settings file that cannot be read refuses them. Its issue is read first
+ * (resolvedFlowOp, #265).
+ * @param {Task[]} list @param {Parameters<typeof applyTaskOp>[0]} given @param {string} now
  * @param {import("./publish-check.js").PublishDeps} [publishDeps] see applyTaskOp
  * @param {boolean} [ownerPick] the owner's pick on a card (pickMove): the pause does not refuse it
  * @returns {{ list: Task[], error?: string, info?: string }} */
-function flowOp(list, op, now, publishDeps, ownerPick) {
+function flowOp(list, given, now, publishDeps, ownerPick) {
+  const found = resolvedFlowOp(list, given);
+  if ("error" in found) return { list, error: found.error };
+  const op = found.op;
   const read = flowRules(list, op, ownerPick);
   if ("error" in read) return { list, error: read.error };
   const rules = read.rules;
@@ -548,15 +556,16 @@ function removeTask(list, id) {
  * @returns {{ state: FlowState, list: Task[] } | { error: string }} */
 export function writeFlowRecord(issue, fn) {
   const list = readTasks();
-  const key = canonicalIssue(issue);
+  const key = issueKeyOf(issue);
   const open = key ? findOpenFlow(list, key) : undefined;
   const current = open && (open.flow ?? fromLegacyTitle(open.title));
   if (!open || !current)
     return {
-      error: `#${issue} has no open flow task: start the flow of the issue first, with the tasks tool op "flow" ({op:"flow", issue:${key ?? issue}}).`,
+      error: `${issueLabel(issue)} has no open flow task: start the flow of the issue first, with the tasks tool op "flow" ({op:"flow", issue:${key ?? issue}}).`,
     };
   const res = fn(current);
-  if (!res.state) return { error: res.error ?? `#${key} was not changed: no state came back.` };
+  if (!res.state)
+    return { error: res.error ?? `${issueLabel(issue)} was not changed: no state came back.` };
   const state = res.state;
   // The title follows the state (it shows "blocked: …"); a design write leaves it as it was.
   const next = list.map((t) =>
@@ -626,26 +635,36 @@ const positiveInt = (n) => Number.isInteger(n) && /** @type {number} */ (n) > 0;
 const issueNumber = (n) =>
   Number.isSafeInteger(n) && positiveInt(n) && canonicalIssue(n) === String(n);
 
+/** A tag entry as the issue number the tag keeps (#265: given as a number or as its text, `84` or
+ * `"#84"`); a repo key (`x#84`) or anything else → undefined (refused).
+ * @param {unknown} raw @returns {number | undefined} */
+function tagIssue(raw) {
+  const ref = typeof raw === "number" || typeof raw === "string" ? parseIssueRef(raw) : null;
+  const n = ref && !ref.repo ? Number(ref.number) : NaN;
+  return issueNumber(n) ? n : undefined;
+}
+
 /** The objective tag from op "objective"'s `tag` input, or why it is refused.
  * @param {unknown} raw @returns {{ tag?: ObjectiveTag, error?: string }} */
 function objectiveTag(raw) {
   const t = /** @type {{ shape?: unknown, limit?: unknown, issues?: unknown }} */ (raw ?? {});
+  const read = Array.isArray(t.issues) ? t.issues.map(tagIssue) : [];
   const bad = !["parallel", "serial"].includes(/** @type {string} */ (t.shape))
     ? 'tag.shape must be "parallel" or "serial"'
     : !positiveInt(t.limit)
       ? "tag.limit must be a whole number of 1 or more"
       : !Array.isArray(t.issues) || t.issues.length === 0
         ? "tag.issues must list at least one issue number"
-        : !t.issues.every(issueNumber)
+        : !read.every((n) => n !== undefined)
           ? "tag.issues must hold issue numbers (whole numbers of 1 or more)"
-          : new Set(t.issues).size !== t.issues.length
+          : new Set(read).size !== read.length
             ? "tag.issues lists an issue twice"
             : undefined;
   if (bad) {
     const example = '{op:"objective", tag:{shape:"parallel", limit:3, issues:[84, 85, 86]}}';
     return { error: `op "objective" refused: ${bad}. Nothing was written. Example: ${example}` };
   }
-  const issues = /** @type {number[]} */ (t.issues).map((issue) => ({ issue }));
+  const issues = /** @type {number[]} */ (read).map((issue) => ({ issue }));
   return {
     tag: { shape: /** @type {ObjectiveTag["shape"]} */ (t.shape), limit: Number(t.limit), issues },
   };

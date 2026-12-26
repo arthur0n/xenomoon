@@ -61,10 +61,11 @@ test("next: at Design says may stop yes", async () => {
 test("next: an issue that is not a number is an error naming the shape, nothing written", async () => {
   const before = seedAt("plan");
   const { t } = makeTool();
-  const out = await next(t, "#84");
+  // "#84" is the issue 84 (#265, resolveIssue); a text with no number is refused.
+  const out = await next(t, "x84");
   assert.match(
     head(out),
-    /^op "next" refused: issue "#84" is not a number\. Send \{op:"next", issue:84\}\./,
+    /^op "next" refused: issue "x84" is not a number\. Send \{op:"next", issue:84\}\./,
   );
   assert.match(textOf(out), REFUSAL);
   assert.deepEqual(readFileSync(file), before);

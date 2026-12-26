@@ -18,7 +18,7 @@ async function framework() {
   const { FRAMEWORK_DIR } = await import("./project-policy.mjs");
   /** @param {...string} p */
   const load = (...p) => import(path.join(FRAMEWORK_DIR, "ui", ...p));
-  const [flowTask, holds, machine, paths, settings, json, ws, sync] = await Promise.all([
+  const [flowTask, holds, machine, paths, settings, json, ws, sync, ref] = await Promise.all([
     load("server", "features", "tasks", "flow-task.js"),
     load("server", "features", "tasks", "flow-task.holds.js"),
     load("server", "features", "tasks", "flow-machine.js"),
@@ -27,12 +27,15 @@ async function framework() {
     load("lib", "json.js"),
     load("lib", "workspace.js"),
     load("lib", "repo-sync.js"),
+    load("lib", "issue-ref.js"),
   ]);
-  const { canonicalIssue, fromLegacyTitle, WAITING_IDS, DONE } = machine;
+  const { fromLegacyTitle, WAITING_IDS, DONE } = machine;
   return {
     ...flowTask,
     flowHoldRefusal: holds.flowHoldRefusal,
-    canonicalIssue,
+    parseIssueRef: ref.parseIssueRef,
+    resolveIssue: ref.resolveIssue,
+    issueLabel: ref.issueLabel,
     fromLegacyTitle,
     WAITING_IDS,
     DONE,
@@ -68,8 +71,8 @@ export async function flowReject(projectDir, issue, fingerprint, now) {
   const out = (line, written = false) => ({ line, written });
   try {
     const fw = await framework();
-    const key = fw.canonicalIssue(issue);
-    if (!key) return out(`${NOT_MOVED} issue "${issue}" is not a number.`);
+    const asked = fw.parseIssueRef(issue)?.key;
+    if (!asked) return out(`${NOT_MOVED} issue "${issue}" is not a number.`);
     if (typeof fingerprint !== "string" || !fingerprint.trim())
       return out(`${NOT_MOVED} the fingerprint is empty.`);
     if (!projectDir) return out(`${NOT_MOVED} no project was found (no .xenomoon folder).`);
@@ -106,9 +109,11 @@ export async function flowReject(projectDir, issue, fingerprint, now) {
     if (!Array.isArray(parsed))
       return out(`${NOT_MOVED} the tasks file ${file} is not a JSON list.`);
     const list = /** @type {Task[]} */ (parsed);
-    const open = list.find((t) => fw.isOpenFlow(t) && fw.flowIssueOf(t) === key);
+    const found = fw.resolveIssue(asked, { board: list });
+    if (!found.ok) return out(`${NOT_MOVED} ${found.error}`);
+    const { key, task: open } = found;
     // setFlow would START a flow placed at Fix when none is open: that is not a refused commit.
-    if (!open) return out(`${NOT_MOVED} #${key} has no open flow task.`);
+    if (!open) return out(`${NOT_MOVED} ${fw.issueLabel(key)} has no open flow task.`);
     if (open.flow && open.flow.rejected === fingerprint)
       return out(fw.flowLine(open.flow, false, false, rules));
     // A waiting state belongs to the owner: a refused commit never takes the issue out of it.
@@ -129,7 +134,7 @@ export async function flowReject(projectDir, issue, fingerprint, now) {
     }
     const res = fw.setFlow(list, { op: "flow", issue: key, to: "fix" }, now, rules);
     if (res.list === list)
-      return out(res.error ?? res.info ?? `${NOT_MOVED} #${key} was not moved.`);
+      return out(res.error ?? res.info ?? `${NOT_MOVED} ${fw.issueLabel(key)} was not moved.`);
     const next = res.list.map((t) =>
       t.id === open.id && t.flow ? { ...t, flow: { ...t.flow, rejected: fingerprint } } : t,
     );
@@ -176,7 +181,7 @@ async function run(args) {
   const [repoDir, issue, fingerprint] = args;
   if (args.length !== 3 || !repoDir || !issue || !fingerprint)
     return `${NOT_MOVED} usage: flow-reject.mjs <repo dir> <issue number> <fingerprint>.`;
-  const { resolveProjectDir } = await framework();
+  const { resolveProjectDir, issueLabel } = await framework();
   const projectDir = resolveProjectDir(repoDir);
   if (!projectDir)
     return `${NOT_MOVED} no project was found from ${repoDir} (no .xenomoon folder).`;
@@ -185,7 +190,7 @@ async function run(args) {
   // common dir, so a worktree of the project's repo is the same repo (#103).
   const projectRepo = gitCommon(projectDir);
   if (!projectRepo || projectRepo !== gitCommon(repoDir))
-    return `${NOT_MOVED} the commit's repo is not the project's repo (the flow task of #${issue} in ${projectDir} belongs to another repo).`;
+    return `${NOT_MOVED} the commit's repo is not the project's repo (the flow task of ${issueLabel(issue)} in ${projectDir} belongs to another repo).`;
   return (await flowReject(projectDir, issue, fingerprint, new Date().toISOString())).line;
 }
 

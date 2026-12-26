@@ -4,6 +4,8 @@
 // it). Every consequential card (push, merge, packages, spend, migration, branch creation) and the
 // image-read card answer one call only.
 
+import { parseIssueRef } from "./issue-ref.js";
+
 /** @typedef {import("./types.js").PermissionButton} PermissionButton */
 
 /** @type {readonly PermissionButton[]} */
@@ -17,7 +19,12 @@ export const ALWAYS_BUTTONS = Object.freeze(["once", "always", "deny"]);
 export const PASS_TOOL = "mcp__ui__pass";
 
 /** The project issue of a pass (#239: it is optional), or 0 when there is none: only a positive
- * whole number counts, so a card never shows "#NaN" or an empty "#". One rule for the server's
- * answer, the chat card and the side card. @param {unknown} issue @returns {number} */
-export const passIssue = (issue) =>
-  typeof issue === "number" && Number.isInteger(issue) && issue > 0 ? issue : 0;
+ * safe whole number counts (as a number, also when sent as text), or a repo key `x#12` (as text,
+ * #265), so a card never shows "#NaN", an empty "#" or a neighbouring issue. One rule
+ * (parseIssueRef) for the server's answer, the chat card and the side card.
+ * @param {unknown} issue @returns {number | string} */
+export const passIssue = (issue) => {
+  const ref = typeof issue === "number" || typeof issue === "string" ? parseIssueRef(issue) : null;
+  if (!ref) return 0;
+  return ref.repo ? ref.key : Number(ref.number);
+};

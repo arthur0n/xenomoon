@@ -3,7 +3,8 @@
 // part checks the deploy of the main branch's tip (`issuekit deploy-check`), with one wait on a
 // run still going.
 import { waitForRun as realWaitForRun } from "../cli/ci-run.js";
-import { issueNum, refusalText, refused } from "./publish-parts.io.js";
+import { issueLabel } from "../../lib/issue-ref.js";
+import { refusalText, refused } from "./publish-parts.io.js";
 
 /** @typedef {import("./publish-parts.io.js").Io} Io */
 /** @typedef {import("./publish-parts.io.js").RunOut} RunOut */
@@ -48,7 +49,7 @@ async function failedRun(x, ctx, sha, v) {
   const landing = await landingOf(x, ctx);
   if ("error" in landing) return { blocked: "deploy-gh-error", text: `${text}; ${landing.error}` };
   if (landing.sha === null || landing.sha === sha) return { repair: true, text };
-  return { blocked: "deploy-other-commit", text: `${text}. It is not the commit #${issueNum(ctx)} landed with (${landing.sha.slice(0, 12)}).` }; // prettier-ignore
+  return { blocked: "deploy-other-commit", text: `${text}. It is not the commit ${issueLabel(ctx.issue)} landed with (${landing.sha.slice(0, 12)}).` }; // prettier-ignore
 }
 
 /** deploy-check with no recorded way: `issuekit deploy-check` in the main checkout. A tip run not

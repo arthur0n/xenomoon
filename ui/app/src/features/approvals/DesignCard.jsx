@@ -7,6 +7,7 @@ import { appStore } from "../../core/store.js";
 import { answerApproval } from "./approval-actions.js";
 import { designReply, isNoChange, missingAnswer } from "./design-rules.js";
 import { togetherOf, togetherWords } from "../../../../lib/issue-texts.js";
+import { issueLabel } from "../../../../lib/issue-ref.js";
 import { cardView } from "./card-view.js";
 import CardFrame from "./CardFrame.jsx";
 import DesignFindings from "./DesignFindings.jsx";
@@ -216,7 +217,7 @@ function DesignScreenBody({ approval, send, input }) {
 /** @param {{ approval: Approval, send: (msg: object) => void }} props */
 export default function DesignCard({ approval, send }) {
   const input = approval.design;
-  const title = input ? `#${input.issue} · ${input.title}` : "Design";
+  const title = input ? `${issueLabel(input.issue)} · ${input.title}` : "Design";
   return (
     <CardFrame approval={approval} title={title}>
       {input?.screen === "design" ? (

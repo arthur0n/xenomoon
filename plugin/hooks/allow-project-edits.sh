@@ -22,7 +22,8 @@
 #     design/ dir is carved out: a product folder like src/design/ stays granted.
 #   * Writes only under the game project (cwd) or the shared asset library
 #     ($XENOMOON_ASSET_LIBRARY). Anything else falls through to the normal layer rather
-#     than being broadened.
+#     than being broadened. Every grant is judged on the resolved (real) path, never on the
+#     path as typed; a path with a go-up step, or one that cannot be resolved, gets no allow (#266).
 #   * The framework library ($XENOMOON_LIBRARY) is DENIED to a sub-agent (#87): only a
 #     promotion writes it. The target is resolved first (leaf symlink, nearest existing
 #     parent via `cd -P`, `..` folded), so neither a `..` nor a symlink slips past, and the
@@ -92,6 +93,12 @@ resolve_path() {
   done
 }
 
+# Lower-case a path: the closed places are compared without regard to letter case, because a
+# case-insensitive file system (the macOS default) reaches the same folder under any case.
+lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+
+# Every grant and deny below is judged on the path `resolve_path` gives (the real path), never
+# on the path as typed: the typed path can only take an allow away, never give one.
 case "$fp" in
   /*) fp_abs="$fp" ;;
   *) fp_abs="$PWD/$fp" ;;
@@ -99,20 +106,36 @@ esac
 resolved=1
 resolve_path "$fp_abs" || resolved=0
 fp_real="$real"
-fp_dotted="$dotted"
+fp_lc="$(lc "$fp_real")"
 
 # The framework library is written only by a promotion (#87): a sub-agent's write there is
-# denied, before any grant. A path that cannot be resolved gets no grant at all.
+# denied, before any grant, in any letter case. A path that cannot be resolved gets no grant at all.
 if [ -n "$XENOMOON_LIBRARY" ]; then
   [ "$resolved" -eq 1 ] || exit 0
   lib="$XENOMOON_LIBRARY"
   resolve_path "$lib" && lib="$real"
-  case "$fp_real" in
-    "$lib" | "$lib"/*)
+  lib_lc="$(lc "$lib")"
+  case "$fp_lc" in
+    "$lib_lc" | "$lib_lc"/*)
       jq -cn '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:"only a promotion writes the framework library"}}'
       exit 0
       ;;
   esac
+fi
+
+# No allow for a path that cannot be resolved, or that has a go-up step anywhere as typed.
+[ "$resolved" -eq 1 ] || exit 0
+case "/$fp/" in */../*) exit 0 ;; esac
+
+# The project root, resolved the same way. The write-grants file itself is closed: no grants
+# line and no root grant opens it: by name, and by its resolved identity, so a write-grants file
+# that is a link closes the file it points to as well.
+resolve_path "$PWD" || exit 0
+proj="$real"
+proj_lc="$(lc "$proj")"
+case "$fp_lc" in "$proj_lc/.xenomoon/write-grants") exit 0 ;; esac
+if resolve_path "$proj/.xenomoon/write-grants"; then
+  case "$fp_lc" in "$(lc "$real")") exit 0 ;; esac
 fi
 
 # Case-by-case grants — the "allowlist as we go" lever. The human lists path prefixes in
@@ -120,18 +143,21 @@ fi
 # root or absolute) and a background agent may then Write/Edit under them. An explicit
 # line IS the human approval, so it deliberately overrides the `.claude/` and `design/`
 # carve-outs below — that is what lets a chosen background worker (e.g. a tool-builder
-# authoring a skill) complete its task instead of dying on the async auto-deny.
-grants="$PWD/.xenomoon/write-grants"
+# authoring a skill) complete its task instead of dying on the async auto-deny. A line is
+# joined to the resolved project root and resolved like the target, so it also works when
+# the project is reached through a symlink.
+grants="$proj/.xenomoon/write-grants"
 if [ -f "$grants" ]; then
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in "" | \#*) continue ;; esac
     g="${line%/}"
     case "$g" in
       /*) abs="$g" ;;
-      *) abs="$PWD/$g" ;;
+      *) abs="$proj/$g" ;;
     esac
-    case "$fp" in
-      "$g" | "$g"/* | "$abs" | "$abs"/*)
+    resolve_path "$abs" || continue
+    case "$fp_real" in
+      "$real" | "$real"/*)
         jq -cn '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"allow",permissionDecisionReason:"xenomoon: explicit write-grants path (background-safe grant)"}}'
         exit 0
         ;;
@@ -144,35 +170,30 @@ fi
 # runs FOREGROUND-ONLY by charter, so its writes get interactive approval — background
 # workers must not silently write design docs (handcrafted access, not a blanket grant).
 # Anchored to the root on purpose: a product folder like src/design/ stays granted.
-case "$fp" in
-  .claude/* | */.claude/* | design/* | ./design/* | "$PWD"/design/*) exit 0 ;;
+case "$fp_lc" in
+  */.claude/* | "$proj_lc"/design/*) exit 0 ;;
 esac
 
-# Only grant writes under known-good roots: relative paths resolve under the game cwd;
-# absolute paths must sit under the project or the asset library.
-# Empty env roots are skipped so an unset var can't widen the match to all of "/".
+# Only grant writes under known-good roots, each resolved the same way: the project or the
+# asset library. Empty env roots are skipped so an unset var can't widen the match to all of "/".
+# The real path must sit under the resolved root; the typed path must name that root too (as
+# set or resolved), so a link typed in a linked worktree that lands in the main checkout gets
+# no allow (#125): the typed path only takes an allow away.
 allowed=0
-case "$fp" in
-  /*) ;;
-  *) allowed=1 ;; # relative → under the game project cwd
-esac
-if [ "$allowed" -eq 0 ]; then
-  for root in "$PWD" "$XENOMOON_ASSET_LIBRARY"; do
-    [ -n "$root" ] || continue
-    case "$fp" in "$root"/*) allowed=1; break ;; esac
-  done
-fi
+for root in "$PWD" "$XENOMOON_ASSET_LIBRARY"; do
+  [ -n "$root" ] || continue
+  resolve_path "$root" || continue
+  case "$fp_real" in "$real"/*) ;; *) continue ;; esac
+  case "$fp_abs" in "$root"/* | "$real"/*) allowed=1; break ;; esac
+done
 # An issue's LINKED worktree (`issuekit worktree <N>` makes `<parent>/<name>-<N>`, a sibling of
 # the project) draws the same grant as the project itself (#125): a project built in worktrees
 # has its sub-agents edit there, not in the main checkout. The set is the repo's own list
 # (`git worktree list --porcelain`), entries after the first (the main worktree), skipping bare
 # and prunable ones. Paths are compared as `resolve_path` gives them (leaf symlink followed,
-# nearest existing parent resolved); a `.`/`..` in the missing tail is never granted here.
+# nearest existing parent resolved); a go-up step was already refused above.
 # The carve-outs apply relative to THAT worktree's root (`.claude/` above, its root design/).
 if [ "$allowed" -eq 0 ]; then
-  case "$fp" in /*) ;; *) exit 0 ;; esac
-  [ "$resolved" -eq 1 ] || exit 0
-  [ "$fp_dotted" -eq 0 ] || exit 0
   real="$fp_real"
 
   wt_root=""
@@ -202,7 +223,7 @@ if [ "$allowed" -eq 0 ]; then
   check_entry
 
   [ -n "$wt_root" ] || exit 0
-  case "$real" in "$wt_root"/.claude/* | */.claude/* | "$wt_root"/design/*) exit 0 ;; esac
+  case "$fp_lc" in "$(lc "$wt_root")"/design/*) exit 0 ;; esac
   allowed=1
 fi
 [ "$allowed" -eq 1 ] || exit 0

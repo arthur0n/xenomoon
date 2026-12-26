@@ -49,11 +49,11 @@ if (hasJq) {
   git(["worktree", "add", "-q", "-b", "change/13", wtSpace]);
 }
 
-/** @param {string} filePath @param {boolean} [sub] @param {string} [library] @returns {string} the hook's stdout */
-const run = (filePath, sub = true, library = "") => {
+/** @param {string} filePath @param {boolean} [sub] @param {string} [library] @param {string} [cwd] @returns {string} the hook's stdout */
+const run = (filePath, sub = true, library = "", cwd = proj) => {
   const payload = { tool_name: "Edit", tool_input: { file_path: filePath }, ...(sub ? { agent_id: "a1" } : {}) }; // prettier-ignore
-  const env = { ...gitEnv, PWD: proj, XENOMOON_LIBRARY: library, XENOMOON_ASSET_LIBRARY: "" };
-  const r = spawnSync("bash", [HOOK], { cwd: proj, env, input: JSON.stringify(payload), encoding: "utf8" }); // prettier-ignore
+  const env = { ...gitEnv, PWD: cwd, XENOMOON_LIBRARY: library, XENOMOON_ASSET_LIBRARY: "" };
+  const r = spawnSync("bash", [HOOK], { cwd, env, input: JSON.stringify(payload), encoding: "utf8" }); // prettier-ignore
   assert.equal(r.status, 0, r.stderr);
   return r.stdout;
 };
@@ -126,3 +126,81 @@ test(
     assert.match(run(path.join(proj, "src", "a.js"), true, lib), ALLOW);
   },
 );
+
+// #266: every grant is judged on the real path. A plain project (no git) with a write-grants
+// file, reached also through a symlinked root; `out` is a folder link from inside it to outside.
+const app = path.join(parent, "alpha-app");
+const appLink = path.join(parent, "alpha-app-link");
+if (hasJq) {
+  mkdirSync(path.join(app, "src"), { recursive: true });
+  mkdirSync(path.join(app, ".xenomoon"), { recursive: true });
+  writeFileSync(path.join(app, "src", "a.js"), "");
+  writeFileSync(path.join(app, ".xenomoon", "write-grants"), ".xenomoon\n.claude/skills\n");
+  symlinkSync(app, appLink);
+  symlinkSync(stranger, path.join(app, "out"));
+}
+/** @param {string} filePath @param {string} [cwd] */
+const inApp = (filePath, cwd = app) => run(filePath, true, "", cwd);
+
+test(
+  "another spelling of an outside path, or a go-up step anywhere, gets no allow",
+  { skip },
+  () => {
+    assert.equal(inApp(`${app}/src/../../proj-14/a.js`), "");
+    assert.equal(inApp("../proj-14/a.js"), "");
+    assert.equal(inApp(`${app}/src/../src/a.js`), "");
+    assert.equal(inApp(path.join(app, "out", "a.js")), "");
+  },
+);
+
+test(
+  "a closed folder in another letter case gets no allow; the library deny ignores case",
+  { skip },
+  () => {
+    assert.equal(inApp(path.join(app, ".CLAUDE", "x.md")), "");
+    assert.equal(inApp(path.join(app, "Design", "prd.md")), "");
+    mkdirSync(path.join(parent, "fwlib2"), { recursive: true });
+    assert.match(
+      run(path.join(parent, "FWLIB2", "x.md"), true, path.join(parent, "fwlib2"), app),
+      DENY,
+    );
+  },
+);
+
+test(
+  "the write-grants file stays closed, also when a grants line names its folder",
+  { skip },
+  () => {
+    assert.equal(inApp(path.join(app, ".xenomoon", "write-grants")), "");
+    assert.equal(inApp(path.join(app, ".xenomoon", "WRITE-GRANTS")), "");
+  },
+);
+
+test(
+  "a write-grants file that is a link to a project file closes the link and its target",
+  { skip },
+  () => {
+    const beta = path.join(parent, "beta-app");
+    mkdirSync(path.join(beta, "src"), { recursive: true });
+    mkdirSync(path.join(beta, ".xenomoon"), { recursive: true });
+    writeFileSync(path.join(beta, "src", "a.js"), "");
+    writeFileSync(path.join(beta, "src", "grants.txt"), "src\n");
+    symlinkSync(path.join("..", "src", "grants.txt"), path.join(beta, ".xenomoon", "write-grants"));
+    assert.equal(run(path.join(beta, ".xenomoon", "write-grants"), true, "", beta), "");
+    assert.equal(run(path.join(beta, "src", "grants.txt"), true, "", beta), "");
+    assert.equal(run(path.join(beta, "src", "GRANTS.txt"), true, "", beta), "");
+    assert.match(run(path.join(beta, "src", "a.js"), true, "", beta), ALLOW);
+  },
+);
+
+test("a grants line works when the project is reached through a symlinked root", { skip }, () => {
+  assert.match(inApp(path.join(app, ".claude", "skills", "x.md"), appLink), ALLOW);
+  assert.match(inApp(path.join(appLink, ".claude", "skills", "y.md"), appLink), ALLOW);
+});
+
+test("normal project writes stay allowed, typed in any plain form", { skip }, () => {
+  assert.match(inApp(path.join(app, "src", "a.js")), ALLOW);
+  assert.match(inApp("src/new.js"), ALLOW);
+  assert.match(inApp("./src/a.js"), ALLOW);
+  assert.match(inApp(path.join(appLink, "src", "a.js"), appLink), ALLOW);
+});

@@ -24,6 +24,7 @@ import { makeParts } from "./publish-parts.js";
 import { makeProgress, staged } from "./publish-progress.js";
 import { locateIssueTrees, treesOf } from "../cli/issue-tree.js";
 import { ADOPT_RETRYABLE } from "./publish-parts.adopt.js";
+import { TESTS_NOT_STARTED } from "./publish-parts.tests.js";
 import { adoptDefaults, publishAdopted } from "./publish-tool.adopt.js";
 import { readIssueHowFar } from "./publish-tool.ctx.js";
 import { findingsAnswer, findingsRoute, fixText, rejectedNote, waitForRejectedP0 } from "./publish-tool.findings.js"; // prettier-ignore
@@ -76,7 +77,7 @@ export const PUBLISH_DESCRIPTION =
  * gh reads, another commit's deploy, the board's exit check, the pause, the sync hold), so they are re-run.
  * The `review-main-*` ones (#189) hang on the develop → main pull request, not on the issue tree's head
  * the refusal is saved against: a new call reads that pull request again. */
-export const RETRYABLE = new Set(["pr-head-time-limit", "ci-time-limit", "ci-cancelled", "ci-wait-refused", "deploy-time-limit", "deploy-no-run", "deploy-cancelled", "deploy-gh-error", "deploy-history-incomplete", "deploy-unsettled", "deploy-other-commit", "exit-refused", "paused", "sync-hold", "review-main-head-moving", "review-main-unread", "review-main-fetch-refused", "review-main-declined", "security-review", ...ADOPT_RETRYABLE]); // prettier-ignore
+export const RETRYABLE = new Set(["pr-head-time-limit", "ci-time-limit", "ci-cancelled", "ci-wait-refused", "deploy-time-limit", "deploy-no-run", "deploy-cancelled", "deploy-gh-error", "deploy-history-incomplete", "deploy-unsettled", "deploy-other-commit", "exit-refused", "paused", "sync-hold", "review-main-head-moving", "review-main-unread", "review-main-fetch-refused", "review-main-declined", "security-review", TESTS_NOT_STARTED, ...ADOPT_RETRYABLE]); // prettier-ignore
 const NOTHING_RUN = "Nothing was run.";
 const STOP_HERE =
   "Tell the owner this once, in these words. Do not retry, do not move the issue, do not open a card."; // prettier-ignore

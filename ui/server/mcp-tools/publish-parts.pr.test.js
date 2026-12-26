@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CI_WAIT_MS, makeParts } from "./publish-parts.js";
 import { runChain } from "../features/tasks/publish-chain.js";
-import { BRANCH, HEAD, OLD, ctxOf, fail, fakeClock, fakeRun, never, ok, parts } from "./publish-parts.fixture.js"; // prettier-ignore
+import { BRANCH, HEAD, HELD_LABEL_READ, OLD, ctxOf, fail, fakeClock, fakeRun, never, ok, parts } from "./publish-parts.fixture.js"; // prettier-ignore
 
 /** @typedef {import("./publish-parts.js").RunOut} RunOut */
 const WATCH = "gh pr checks 7 --watch --fail-fast --interval 15";
@@ -13,8 +13,8 @@ const checks = (rows) => ok(JSON.stringify(rows));
 test("ci-wait: all checks passed is ok, one watcher process with the 20-minute limit", async () => {
   const { p, f } = parts([[WATCH, ok("✓ test")]]);
   assert.deepEqual(await p["ci-wait"].run(ctxOf({ pr: 7 })), { ok: true });
-  assert.deepEqual(f.calls, [`${WATCH} @/p-159`]);
-  assert.deepEqual(f.limits, [CI_WAIT_MS]);
+  assert.deepEqual(f.calls, [`${HELD_LABEL_READ} @/p-159`, `${WATCH} @/p-159`]);
+  assert.deepEqual(f.limits, [undefined, CI_WAIT_MS]);
   assert.equal(CI_WAIT_MS, 20 * 60_000);
 });
 
@@ -38,13 +38,13 @@ test("ci-wait: the time limit is blocked ci-time-limit; the limit comes from dep
   /** @type {RunOut} */ const stopped = { ...fail("stopped by SIGTERM"), timedOut: true };
   const { p, f } = parts([[WATCH, stopped]], { ciWaitMs: 5000 });
   assert.deepEqual(await p["ci-wait"].run(ctxOf({ pr: 7 })), { blocked: "ci-time-limit", text: "The checks of pull request #7 were still running after 5 s." }); // prettier-ignore
-  assert.deepEqual(f.limits, [5000]);
+  assert.deepEqual(f.limits, [undefined, 5000]);
 });
 
 test("ci-wait: a pull request with no checks is ok, nothing more is read", async () => {
   const { p, f } = parts([[WATCH, fail(`no checks reported on the '${BRANCH}' branch`)]]);
   assert.deepEqual(await p["ci-wait"].run(ctxOf({ pr: 7 })), { ok: true });
-  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls.length, 2, "the label read and the watcher");
 });
 
 test("repair after a merge (#189): push not done, a new pull request is opened, reviewed by its number and merged at the new head", async () => {

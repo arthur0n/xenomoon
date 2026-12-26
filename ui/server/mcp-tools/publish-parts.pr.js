@@ -12,6 +12,7 @@ import { DEFAULT_DEVELOP } from "../../lib/ways-of-working.js";
 import { keptFindings, readSentToFix } from "./codex-tool.pr-recheck.js";
 import { progressOf } from "./publish-progress.js";
 import { clip, issueNum, parseJson, part, refusalText, refused, refusedOrConflict } from "./publish-parts.io.js"; // prettier-ignore
+import { startHeldTests } from "./publish-parts.tests.js";
 
 /** @typedef {import("./publish-parts.io.js").Io} Io */
 /** @typedef {import("./publish-parts.io.js").PublishCtx} PublishCtx */
@@ -359,11 +360,15 @@ export async function watchChecks(x, pr, cwd, timeoutMs, live) {
   return refused("ci-wait", w);
 }
 
-/** ci-wait: watches the pull request's own checks (watchChecks). No done check: it reads the
- * checks each time. @param {Io} x @param {number} timeoutMs @returns {ChainPart} */
+/** ci-wait: in a repo that holds its tests (#256) starts them on the reviewed head first
+ * (startHeldTests), then watches the pull request's own checks (watchChecks). No done check: it
+ * reads the checks each time. @param {Io} x @param {number} timeoutMs @returns {ChainPart} */
 export function ciWaitPart(x, timeoutMs) {
   return part("ci-wait", async (ctx) => {
     if (!ctx.pr) return { blocked: "ci-no-pull-request", text: "The CI wait has no pull request number; nothing was waited for." }; // prettier-ignore
+    const sha = reviewPassedAtHead(ctx) ? ctx.head : undefined;
+    const stop = await startHeldTests(x, { ctx, pr: ctx.pr, sha, cwd: ctx.worktree, part: "merge" }); // prettier-ignore
+    if (stop) return stop;
     return watchChecks(x, ctx.pr, ctx.worktree, timeoutMs, { progress: progressOf(ctx), stage: "ci-wait" }); // prettier-ignore
   });
 }

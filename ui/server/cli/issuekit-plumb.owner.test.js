@@ -33,6 +33,7 @@ writeFileSync(
     `  "issue view") printf '{"title":"Add thing","body":"%s"}\\n' "$IK_BODY" ;;\n` +
     `  "api repos/"*"/compare/"*) echo '{"total_commits":1,"commits":[{"commit":{"message":"fix: thing (#5)"}}]}' ;;\n` +
     `  "api repos/"*"/commits/"*) echo 0123456789abcdef0123456789abcdef01234567 ;;\n` +
+    `  "api repos/"*"/labels/"*) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;\n` + // #256: tests not held
     `  "api repos/"*"/pulls/"*) ;;\n  *) echo '{}' ;;\nesac\n`, // #236: a PR with no base commits
 );
 chmodSync(path.join(BIN, "gh"), 0o755);

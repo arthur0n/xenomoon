@@ -67,11 +67,15 @@ export function fakeClock() {
   };
 }
 
+/** gh's answer when the repo has no label `run-tests` (#256: the tests are not held). */
+export const NO_HELD_LABEL = fail("gh: Not Found (HTTP 404)");
+export const HELD_LABEL_READ = "gh api repos/{owner}/{repo}/labels/run-tests";
+
 /** The parts over a fake runner; a part's result is read loosely. The security review (#255)
- * passes unless a rule of the test answers it first.
+ * passes and the repo holds no tests (#256) unless a rule of the test answers it first.
  * @param {[string, RunOut | RunOut[]][]} rules @param {Record<string, unknown>} [deps] */
 export const parts = (rules, deps = {}) => {
-  const f = fakeRun([...rules, ["issuekit security-review", ok("PASS")]]);
+  const f = fakeRun([...rules, ["issuekit security-review", ok("PASS")], [HELD_LABEL_READ, NO_HELD_LABEL]]); // prettier-ignore
   const made = makeParts(/** @type {PartDeps} */ ({ run: f.run, review: never, waitForRunId: never, ...deps })); // prettier-ignore
   /** @type {Record<string, LoosePart>} */ const p = {};
   for (const [name, part] of Object.entries(made)) {

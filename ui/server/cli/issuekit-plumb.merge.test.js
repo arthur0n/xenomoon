@@ -33,6 +33,9 @@ writeFileSync(
   `#!/bin/sh\necho "$*" >> "${LOG}"\ncase "$1 $2" in\n` +
     `  "pr view") printf '%s\\n' "$IK_PR" ;;\n` +
     `  "issue view") printf '{"title":"Add thing","body":"%s"}\\n' "$IK_BODY" ;;\n` +
+    // #256: the label run-tests is off (gh's REST 404) unless IK_LABEL is set; no run-tests run.
+    `  "api repos/"*"/labels/"*) [ -n "$IK_LABEL" ] && { echo '{}'; exit 0; }; echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;\n` + // prettier-ignore
+    `  "run list") echo '[]' ;;\n` +
     `  "api repos/"*"/pulls/"*) ;;\n  *) echo '{}' ;;\nesac\n`, // #236: a PR with no base commits
 );
 chmodSync(path.join(BIN, "gh"), 0o755);
@@ -57,10 +60,10 @@ const MAIN = project("main", { way: "pr-into-main", main: "main", goLive: "none"
 const DEV = project("dev", { way: "pr-into-develop", main: "main", develop: "develop", goLive: "none" }); // prettier-ignore
 
 /** Run `issuekit pr merge 7` in `cwd`; its exit code, output and the gh argv it logged.
- * @param {string} cwd @param {{ pr: string, body: string, repo?: string }} fake @param {string[]} [extra] */
+ * @param {string} cwd @param {{ pr: string, body: string, repo?: string, label?: boolean }} fake @param {string[]} [extra] */
 function merge(cwd, fake, extra = []) {
   rmSync(LOG, { force: true });
-  const env = { ...process.env, PATH: `${BIN}${path.delimiter}${process.env.PATH}`, XENOMOON_GH_IDENTITY: "acme-bot", IK_PR: fake.pr, IK_BODY: fake.body }; // prettier-ignore
+  const env = { ...process.env, PATH: `${BIN}${path.delimiter}${process.env.PATH}`, XENOMOON_GH_IDENTITY: "acme-bot", IK_PR: fake.pr, IK_BODY: fake.body, IK_LABEL: fake.label ? "1" : "" }; // prettier-ignore
   const r = spawnSync(process.execPath, [CLI, "pr", "merge", "7", "--repo", fake.repo ?? REPO, ...extra], { cwd, env, encoding: "utf8" }); // prettier-ignore
   return { status: r.status, out: r.stdout, err: r.stderr, gh: existsSync(LOG) ? readFileSync(LOG, "utf8") : "" }; // prettier-ignore
 }
@@ -78,6 +81,23 @@ test("pr merge: How far allows and a passing receipt is on the head commit → m
   assert.match(r.gh, /^pr view 7 -R acme-co\/acme-api --json title,body,baseRefName,headRefName,headRefOid,comments$/m); // prettier-ignore
   assert.match(r.gh, new RegExp(`^pr merge 7 -R acme-co/acme-api --squash --delete-branch --match-head-commit ${HEAD} ${MESSAGE}$`, "m")); // prettier-ignore
   assert.match(r.out, /merged ✓ PR #7 \(squash, head branch issue-7-fix deleted\)/);
+});
+
+test("pr merge (plain, #256): a repo without the label run-tests (404) merges as before after one label read", () => {
+  const r = merge(MAIN, { pr: pr([receipt(HEAD)]), body: "How far: merged" });
+  assert.equal(r.status, 0, r.err);
+  assert.match(r.gh, /^api repos\/acme-co\/acme-api\/labels\/run-tests$/m);
+  assert.doesNotMatch(r.gh, /^run list/m);
+  assert.match(r.gh, /^pr merge 7 /m);
+});
+
+test("pr merge (plain, #256): the label run-tests on and no run-tests run on the reviewed commit → refused, nothing merged", () => {
+  const r = merge(MAIN, { pr: pr([receipt(HEAD)]), body: "How far: merged", label: true });
+  assert.equal(r.status, 1, r.out);
+  assert.match(r.err, /held tests ✗ PR #7 — NOT merged:/);
+  assert.match(r.err, new RegExp(`no run-tests run on the reviewed commit ${HEAD}`));
+  assert.match(r.err, /gh pr edit 7 --add-label run-tests/);
+  assert.doesNotMatch(r.gh, /^pr merge/m);
 });
 
 test("pr merge: a head branch named main, develop or the project's develop name is kept: no --delete-branch, the message says kept", () => {

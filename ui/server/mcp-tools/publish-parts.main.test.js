@@ -7,7 +7,7 @@ import { runChain } from "../features/tasks/publish-chain.js";
 import { conflictBlocker } from "../cli/issuekit-plumb.js";
 import { formatReviewReceipt } from "../../lib/merge-decision.js";
 import { makeParts } from "./publish-parts.js";
-import { HEAD, OLD, ctxOf, fail, fakeRun, ok, parts, prRow } from "./publish-parts.fixture.js"; // prettier-ignore
+import { HEAD, HELD_LABEL_READ, NO_HELD_LABEL, OLD, ctxOf, fail, fakeClock, fakeRun, ok, parts, prRow } from "./publish-parts.fixture.js"; // prettier-ignore
 
 /** @typedef {import("./publish-parts.js").RunOut} RunOut */
 /** @param {{ name: string, bucket: string, link?: string }[]} rows */
@@ -49,6 +49,7 @@ const mainRules = (/** @type {[string, RunOut | RunOut[]][]} */ more = []) =>
     ["gh pr view 9 --json state", ok('{"state":"OPEN"}')],
     ["gh pr checks 9 --watch", ok()],
     ["issuekit pr merge 9", ok("merged ✓ PR #9")],
+    [HELD_LABEL_READ, NO_HELD_LABEL],
   ]);
 
 /** The temp worktree the review ran in, read from the fake runner's calls. @param {string[]} calls */
@@ -266,7 +267,7 @@ test("merge-main: watches the checks, then issuekit pr merge --when-green --expe
   const ctx = mainCtx(true);
   const good = parts([["gh pr checks 9 --watch", ok()], ["issuekit pr merge", ok("merged ✓ PR #9")]]); // prettier-ignore
   assert.deepEqual(await good.p["merge-main"].run(ctx), { ok: true });
-  assert.deepEqual(good.f.calls, ["gh pr checks 9 --watch --fail-fast --interval 15 @/p", `issuekit pr merge 9 --when-green --expect-head ${HEAD} @/p`]); // prettier-ignore
+  assert.deepEqual(good.f.calls, [`${HELD_LABEL_READ} @/p`, "gh pr checks 9 --watch --fail-fast --interval 15 @/p", `issuekit pr merge 9 --when-green --expect-head ${HEAD} @/p`]); // prettier-ignore
   const red = parts([["gh pr checks 9 --watch", fail("")], ["gh pr checks 9 --json", checks([{ name: "unit", bucket: "fail" }])]]); // prettier-ignore
   assert.equal((await red.p["merge-main"].run(ctx)).repair, true);
   assert.equal(red.f.calls.filter((c) => c.startsWith("issuekit")).length, 0);
@@ -289,6 +290,41 @@ test("merge-main (#201): the blocker line names the pull request; a blocker on s
   assert.match(String("repair" in r && r.text), /^Pull request #9 conflicts[^\n]*so nothing was merged\. Run `issuekit pr update 9 --resolve`/); // prettier-ignore
   const plain = "not green ✗ PR #9 — NOT merged:\n  ci: FAILURE";
   assert.deepEqual(await run(fail(plain, `  ${conflictBlocker(9)}`)), { blocked: "merge-main-refused", text: plain }); // prettier-ignore
+});
+
+/** merge-main in a repo that holds its tests (#256), with a fake clock. @param {[string, RunOut | RunOut[]][]} rules */
+const heldMain = (rules) => {
+  const c = fakeClock();
+  const { p, f } = parts([[HELD_LABEL_READ, ok("{}")], ["gh repo view", ok("o/alpha-app\n")], ...rules, ["gh pr checks 9 --watch", ok()], ["issuekit pr merge 9", ok("merged ✓ PR #9")]], { now: c.now, sleep: c.sleep }); // prettier-ignore
+  return { run: () => p["merge-main"].run(mainCtx(true)), keys: () => f.calls.map((k) => k.replace(/ @\/p$/, "")) }; // prettier-ignore
+};
+const MAIN_RUNS = `gh run list -R o/alpha-app --commit ${HEAD} --event pull_request`;
+const A_RUN = ok(JSON.stringify([{ databaseId: 56, displayTitle: "run-tests", status: "queued" }])); // prettier-ignore
+const MAIN_VIEW = "gh pr view 9 --json labels,mergeable";
+
+test("merge-main (#256): held, no run → the label goes on pull request 9 in the main checkout, the run starts, then watch and merge at the reviewed head", async () => {
+  const m = heldMain([[MAIN_RUNS, [ok("[]"), A_RUN]], ["gh run view 56", ok('{"status":"queued","jobs":[]}')], [MAIN_VIEW, ok('{"labels":[],"mergeable":"MERGEABLE"}')], ["gh pr edit 9 --add-label run-tests", ok()]]); // prettier-ignore
+  assert.deepEqual(await m.run(), { ok: true });
+  const k = m.keys();
+  const order = ["gh pr edit 9 --add-label run-tests", "gh pr checks 9 --watch --fail-fast --interval 15", `issuekit pr merge 9 --when-green --expect-head ${HEAD}`]; // prettier-ignore
+  assert.deepEqual(
+    k.filter((x) => order.includes(x)),
+    order,
+  );
+});
+
+test("merge-main (#256): held, a conflict → no label, back to Fix, nothing merged; the label unreadable → tests-not-started, nothing merged", async () => {
+  const conflict = heldMain([[MAIN_RUNS, ok("[]")], [MAIN_VIEW, ok('{"labels":[],"mergeable":"CONFLICTING"}')]]); // prettier-ignore
+  const r = await conflict.run();
+  assert.match(String(r.repair && r.text), /^Pull request #9 conflicts[^\n]*so nothing was merged\. Run `issuekit pr update 9 --resolve`/); // prettier-ignore
+  assert.equal(conflict.keys().some((x) => x.startsWith("gh pr edit") || x.startsWith("issuekit pr merge")), false); // prettier-ignore
+  const c = fakeClock();
+  const { p, f } = parts([[HELD_LABEL_READ, fail("HTTP 500")], ["issuekit pr merge 9", ok("merged")]], { now: c.now, sleep: c.sleep }); // prettier-ignore
+  assert.equal((await p["merge-main"].run(mainCtx(true))).blocked, "tests-not-started");
+  assert.equal(
+    f.calls.some((x) => x.startsWith("issuekit pr merge")),
+    false,
+  );
 });
 
 test("merge-main: no develop → main pull request is blocked; done only when merged or landed", async () => {

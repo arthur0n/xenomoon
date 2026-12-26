@@ -19,6 +19,7 @@ const CASES = `
   "api repos/${CODE}/compare/main...develop") echo '{"total_commits":0,"commits":[]}' ;;
   "api repos/${CODE}/compare/"*) echo 2 ;;
   "api repos/${CODE}/merges "*) echo '{"sha":"1234567890"}' ;;
+  "api repos/${CODE}/labels/run-tests") echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
   "pr view 5 "*) printf '%s\\n' '${PR5}' ;;
   "pr create "*) echo https://example.invalid/pull/9 ;;
   "api repos/${CODE}/commits/"*) echo 0123456789abcdef0123456789abcdef01234567 ;;

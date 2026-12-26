@@ -39,6 +39,7 @@ writeFileSync(
     `  "${api}/branches/"*) [ -z "$IK_PROT" ] && { echo 'gh: Branch not protected (HTTP 404)' >&2; exit 1; }; printf '%s\\n' "$IK_PROT" ;;\n` + // prettier-ignore
     `  "${api}/commits/"*) printf '%s\\n' "$IK_PARENTS" ;;\n` +
     `  "${api}/compare/"*) echo ahead ;;\n` +
+    `  "${api}/labels/run-tests") echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;\n` + // #256: tests not held
     `  "${api}") printf '%s\\n' "$IK_REPO" ;;\n` +
     `  "pr merge"*) ;;\n  *) echo '{}' ;;\nesac\n`,
 );

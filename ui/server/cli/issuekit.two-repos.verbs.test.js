@@ -55,6 +55,7 @@ writeFileSync(
     `  "pr list "*) echo '[]' ;;\n  "run list "*) echo '[{"status":"completed","conclusion":"success","headSha":"${TIP}","workflowName":"ci","displayTitle":"d","updatedAt":"t"}]' ;;\n` +
     `  "api repos/"*"/commits/"*) echo ${TIP} ;;\n` +
     `  "api repos/"*"/pulls/"*"/commits "*) ;;\n` + // #236: a PR with no base commits
+    `  "api repos/"*"/labels/run-tests") echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;\n` + // #256: tests not held
     `  "api -X POST repos/"*"/comments "*) echo '{"id":123}' ;;\n` +
     `  "api repos/"*"/git/ref/heads/"*) echo abcdef1234567 ;;\n` +
     `  "api repos/"*"/compare/main...develop") echo '${COMMITS}' ;;\n` +
@@ -193,8 +194,8 @@ const ROWS = [
   { name: "pr", args: ["pr", "5"], expect: [VIEW, `${API}/compare/main...fix/5-tracker-title`, "code: pr create"] }, // prettier-ignore
   { name: "pr update", args: ["pr", "update", "7"], expect: ["code: pr update-branch 7"] },
   { name: "pr retarget", args: ["pr", "retarget", "7", "--base", "main"], expect: ["code: pr edit 7"] }, // prettier-ignore
-  { name: "pr merge", args: ["pr", "merge", "7"], expect: [PR_VIEW, VIEW, `${API}/pulls/7/commits`, "code: pr merge 7"] }, // prettier-ignore
-  { name: "pr merge when-green", args: ["pr", "merge", "7", "--when-green"], expect: [PR_VIEW, VIEW, `${API}/pulls/7/commits`, "code: pr merge 7"] }, // prettier-ignore
+  { name: "pr merge", args: ["pr", "merge", "7"], expect: [PR_VIEW, VIEW, `${API}/labels/run-tests`, `${API}/pulls/7/commits`, "code: pr merge 7"] }, // prettier-ignore
+  { name: "pr merge when-green", args: ["pr", "merge", "7", "--when-green"], expect: [PR_VIEW, VIEW, `${API}/labels/run-tests`, `${API}/pulls/7/commits`, "code: pr merge 7"] }, // prettier-ignore
   { name: "promote", args: ["promote"], develop: true, prep: topic("develop", "Add thing (issue 5)"), expect: [VIEW, `${API}/merges`] }, // prettier-ignore
   { name: "deploy-check", args: ["deploy-check", "--workflow", "deploy.yml", "--branch", "main"], expect: [`${API}/commits/main`, "code: run list"] }, // prettier-ignore
   { name: "push-check", args: ["push-check"], prep: cited, expect: [VIEW, "code: pr list", "code: run list"] }, // prettier-ignore

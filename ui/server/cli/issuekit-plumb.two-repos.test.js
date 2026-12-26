@@ -41,6 +41,9 @@ writeFileSync(
     `  "api repos/"*"/merges "*) echo '{"sha":"1234567890"}' ;;\n` +
     `  "api repos/"*"/commits/"*) echo 0123456789abcdef0123456789abcdef01234567 ;;\n` +
     `  "api repos/"*"/pulls/"*"/commits "*) ;;\n` + // #236: a PR with no base commits
+    // #256: the label run-tests is absent (404) unless IK_LABEL says "on" or "broken".
+    `  "api repos/"*"/labels/run-tests") case "$IK_LABEL" in on) echo '{}' ;; broken) echo 'gh: Bad credentials (HTTP 401)' >&2; exit 1 ;; *) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;; esac ;;\n` +
+    `  "run list -R ${CODE} --commit "*) printf '%s\\n' "$IK_RUNS" ;;\n  "run view "*) printf '%s\\n' "$IK_VIEW" ;;\n` +
     `  "run list "*) echo '[{"databaseId":1,"headSha":"0123456789abcdef0123456789abcdef01234567","status":"completed","conclusion":"success","createdAt":"t","url":"https://example.invalid/run/1"}]' ;;\n` +
     `  "repo view "*) echo main ;;\n  "pr create "*) echo https://example.invalid/pull/7 ;;\n  *) echo '{}' ;;\nesac\n`,
 );
@@ -63,13 +66,14 @@ const ONE = project("one", null);
 const TWO_DEV = project("two-dev", ISSUES, "pr-into-develop");
 
 /** Run issuekit in `cwd`; its exit code, output and the logged gh argv lines (auth calls dropped).
- * @param {string} cwd @param {string[]} args */
-function issuekit(cwd, args) {
+ * @param {string} cwd @param {string[]} args @param {Record<string, string>} [fake] env for the fake gh */
+function issuekit(cwd, args, fake = {}) {
   rmSync(LOG, { force: true });
   const env = {
     ...process.env,
     PATH: `${BIN}${path.delimiter}${process.env.PATH}`,
     XENOMOON_GH_IDENTITY: "acme-bot",
+    ...fake,
   };
   const r = spawnSync(process.execPath, [CLI, ...args], { cwd, env, encoding: "utf8" });
   const gh = (existsSync(LOG) ? readFileSync(LOG, "utf8") : "").split("\n").filter((l) => l && !l.startsWith("auth ")); // prettier-ignore
@@ -114,6 +118,36 @@ test("pr merge --when-green: the merge gate reads the PR in the code repo", () =
   const r = issuekit(TWO, ["pr", "merge", "7", "--when-green"]);
   assert.equal(r.status, 0, r.err);
   assert.ok(r.gh.includes(`pr view 7 -R ${CODE} --json state,mergeable,mergeStateStatus,statusCheckRollup,headRefOid,baseRefName`), r.gh.join("\n")); // prettier-ignore
+  assert.ok(r.gh.includes(`api repos/${CODE}/labels/run-tests`), r.gh.join("\n"));
+  assert.ok(!r.gh.some((l) => l.startsWith("run view")), "no label: no run is read, as today");
+});
+
+const HELD_RUNS = JSON.stringify([{ databaseId: 41, displayTitle: "run-tests", name: "ci", status: "completed" }]); // prettier-ignore
+/** A run view whose jobs ended so. @param {...string} conclusions */
+const heldView = (...conclusions) => JSON.stringify({ status: "completed", jobs: conclusions.map((conclusion) => ({ status: "completed", conclusion })) }); // prettier-ignore
+
+test("pr merge --when-green, label run-tests on: a run on the reviewed commit with a job that really succeeded → merged", () => {
+  const r = issuekit(TWO, ["pr", "merge", "7", "--when-green"], { IK_LABEL: "on", IK_RUNS: HELD_RUNS, IK_VIEW: heldView("success") }); // prettier-ignore
+  assert.equal(r.status, 0, r.err);
+  assert.ok(r.gh.includes(`run list -R ${CODE} --commit ${HEAD} --event pull_request -L 100 --json databaseId,displayTitle,status`), r.gh.join("\n")); // prettier-ignore
+  assert.ok(
+    r.gh.some((l) => l.startsWith(`pr merge 7 -R ${CODE}`)),
+    r.gh.join("\n"),
+  );
+});
+
+test("pr merge --when-green, label run-tests on: only a skipped job, or the label unreadable → refused, naming the label command", () => {
+  const cases = [
+    { IK_LABEL: "on", IK_RUNS: HELD_RUNS, IK_VIEW: heldView("skipped") },
+    { IK_LABEL: "broken", IK_RUNS: "[]", IK_VIEW: "{}" },
+  ];
+  for (const fake of cases) {
+    const r = issuekit(TWO, ["pr", "merge", "7", "--when-green"], fake);
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.err, /^not green ✗ PR #7 — NOT merged:/);
+    assert.match(r.err, /`gh pr edit 7 --add-label run-tests`/);
+    assert.ok(!r.gh.some((l) => l.startsWith("pr merge")), r.gh.join("\n"));
+  }
 });
 
 test("pr merge, a PR citing plain #5 in a two-repo project: #5 is the code repo's, no issue is read, so no How far allows the merge", () => {

@@ -15,6 +15,7 @@ import { cmdPrResolve, resolveCommand } from "./issuekit-plumb.resolve.js";
 import { cmdBranchUpdate } from "./issuekit-plumb.branch-update.js";
 import { assertRemoteIs, promoteCommits } from "./issuekit-plumb.promote.js";
 import { landedStops, prLandedCommit, prMergePlan, realMergeStops, refuseLanded } from "./issuekit-plumb.real-merge.js"; // prettier-ignore
+import { heldTestsCheck } from "./held-tests.js";
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
 /** @typedef {import("./issuekit-lib.js").GhNode} GhNode */
@@ -502,6 +503,23 @@ function checkPromoteContract(repos, from, to, ways) {
   return { checked: read.from, bases: read.updates.map((m) => m.base) };
 }
 
+/** The gate before every merge: with `green` (--when-green) the pull request's own state and checks;
+ * on every path (#256) the held-tests rule: a repo with the label run-tests merges only after a
+ * real test run on the reviewed commit `sha`; without the label nothing changes. Exits 1 listing
+ * what blocks. @param {string} repo @param {string | number} num @param {string} sha @param {boolean} green */
+function mergeGate(repo, num, sha, green) {
+  const blockers = green ? prGreenGate(repo, num) : [];
+  const held = heldTestsCheck(repo, sha, num, gh);
+  if (!held.ok) blockers.push(held.reason);
+  if (!blockers.length) return;
+  console.error(`${green ? "not green" : "held tests"} ✗ PR #${num} — NOT merged:`);
+  for (const b of blockers) console.error(`  ${b}`);
+  console.error(
+    `re-run \`issuekit pr merge ${num}${green ? " --when-green" : ""}\` once clear (stale base? \`issuekit pr update ${num}\`; a conflict? \`${resolveCommand(String(num))}\`).`,
+  );
+  process.exit(1);
+}
+
 /** @param {string | number} num @param {Flags} flags */
 export function cmdPrMerge(num, flags) {
   const repos = verbRepos(flags);
@@ -514,17 +532,7 @@ export function cmdPrMerge(num, flags) {
   const expect = flags["expect-head"];
   if (expect === true) throw new Error("--expect-head needs a commit sha");
   const { sha, cited, title, form, branch, keep, into } = checkPrMerge(repos, num, str(expect));
-  if (flags["when-green"]) {
-    const blockers = prGreenGate(repo, num);
-    if (blockers.length) {
-      console.error(`not green ✗ PR #${num} — NOT merged:`);
-      for (const b of blockers) console.error(`  ${b}`);
-      console.error(
-        `re-run \`issuekit pr merge ${num} --when-green\` once clear (stale base? \`issuekit pr update ${num}\`; a conflict? \`${resolveCommand(String(num))}\`).`,
-      );
-      process.exit(1);
-    }
-  }
+  mergeGate(repo, num, sha, Boolean(flags["when-green"]));
   // #236: a pull request that brings base repo commits goes in only as a real merge.
   const plan = prMergePlan({ repo, num, into, method: configured, asked });
   refuseOnStops({ stops: plan.stops, flags: [] });

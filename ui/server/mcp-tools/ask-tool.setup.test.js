@@ -306,12 +306,14 @@ test("placement (#151 row 10): how-far is a chat card with at most one flow in p
   const [card] = cards(one.sent);
   assert.deepEqual([card?.taskId, card?.issue], [question("how-far").id, 7]);
   assert.match(textOf(one.r), /shown in the chat/);
+  assert.match(textOf(one.r), /write no message after this card in this turn/i, "#287");
   flows(2);
   const two = await ask({ kind: "how-far", issue: 8 });
   assert.equal(isError(two.r), false, textOf(two.r));
   assert.deepEqual(cards(two.sent), []);
   assert.equal(two.sent.length, 1, "the board broadcast only");
   assert.match(textOf(two.r), /filed to the board/);
+  assert.match(textOf(two.r), /write no message after this card in this turn/i, "#287");
 });
 
 test("one-channel guard (#151 row 10): a free inline copy of the chat-card question is denied; another built-in question is refused (#112)", async () => {

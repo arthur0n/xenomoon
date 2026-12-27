@@ -5,12 +5,17 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   agentHead,
+  cardToKeep,
   chatKey,
   chatRows,
+  holdAfterScroll,
+  nextScroll,
   planTodos,
+  scrollTarget,
   shouldScrollAfter,
   shouldStickToBottom,
 } from "./chat-view.js";
+import { PASS_TOOL } from "../../../../lib/permission-buttons.js";
 import { reduce } from "../../core/reducer.js";
 import { initialState } from "../../core/state.js";
 import { ENDED_CARD_NOTE, createTimeline } from "../../../../lib/chat-timeline.js";
@@ -126,6 +131,75 @@ void test("plan list: the newest non-empty list; an empty one keeps the shown li
   const a = [{ content: "a", status: "pending" }];
   assert.equal(planTodos([], a), a);
   assert.equal(planTodos(a, []), a);
+});
+
+/** The keep state of a chat. @param {ChatEntry[]} chat @param {Approval[]} approvals
+ * @param {object} [more] */
+const keepOf = (chat, approvals, more = {}) => cardToKeep({ chat, approvals, pending: [], tasks: [], ...more }); // prettier-ignore
+
+void test("#287 card kept: the last open card with no owner turn after it; text after it keeps it", () => {
+  const ask = card(7, { kind: "ask" });
+  const chat = [entry("user", 1, { cid: "c1" }), entry("card", 2, { id: 7, boot: "b" }), entry("agent", 3)]; // prettier-ignore
+  assert.equal(keepOf(chat, [ask]), "card:b#7#0");
+  assert.equal(keepOf([...chat, entry("user", 4, { cid: "c2" })], [ask]), null, "the owner wrote");
+  assert.equal(keepOf([...chat, entry("user", 4, { text: "" })], [ask]), null, "pictures only count too"); // prettier-ignore
+  assert.equal(keepOf(chat, [ask], { pending: [{ cid: "c9", text: "typed" }] }), null, "a pending turn"); // prettier-ignore
+  assert.equal(keepOf(chat, [{ ...ask, settled: { note: "Answered" } }]), null, "answered");
+  assert.equal(keepOf(chat, [{ ...ask, sending: { payload: /** @type {any} */ ({}), note: "" } }]), null, "sending"); // prettier-ignore
+  assert.equal(keepOf(chat, [{ ...ask, refused: { reason: "r", payload: /** @type {any} */ ({}) } }]), "card:b#7#0", "refused stays open"); // prettier-ignore
+  assert.equal(keepOf(chat, [card(7)]), null, "a plain permission card is not kept");
+  assert.equal(keepOf(chat, [card(7, { toolName: PASS_TOOL })]), "card:b#7#0", "the pass card is");
+  const q = { id: "t1", kind: /** @type {const} */ ("question"), title: "Go?", owner: /** @type {const} */ ("user"), status: /** @type {const} */ ("pending"), preset: "branches", created: "" }; // prettier-ignore
+  const board = [entry("board", 1, { taskId: "t1" }), entry("agent", 2)];
+  assert.equal(keepOf(board, [], { tasks: [q] }), "b:t1");
+  assert.equal(keepOf(board, [], { tasks: [{ ...q, status: "done" }] }), null, "a done board card");
+  assert.equal(keepOf(board, []), null, "no task: nothing drawn");
+});
+
+void test("#287 scroll: a new row after a kept card stops at the card's top; that place counts as the bottom", () => {
+  const view = { scrollTop: 100, scrollHeight: 2_000, clientHeight: 500 };
+  assert.deepEqual(scrollTarget({ ...view, card: null }), { top: 1_500, held: null }, "no card: the bottom as today"); // prettier-ignore
+  assert.deepEqual(scrollTarget({ ...view, card: { top: 400, boxTop: 50 } }), { top: 450, held: 450 }); // prettier-ignore
+  assert.deepEqual(scrollTarget({ ...view, card: { top: 1_900, boxTop: 50 } }), { top: 1_500, held: 1_500 }, "never past the bottom"); // prettier-ignore
+  assert.deepEqual(scrollTarget({ ...view, card: { top: 0, boxTop: 50 } }), { top: 100, held: 100 }, "never up"); // prettier-ignore
+  const drawn = ["card:b#7#0", "e:3"];
+  /** @param {string[]} keys @param {number} scrollTop @param {number | null} heldAtCard */
+  const scrolls = (keys, scrollTop, heldAtCard) =>
+    shouldScrollAfter({ drawn, rows: keys.map((key) => ({ key })), nearBottom: false, thinkingAppeared: false, scrollTop, heldAtCard }); // prettier-ignore
+  assert.equal(scrolls([...drawn, "u:c2"], 450, 450), true, "held, the owner writes: scrolls");
+  assert.equal(
+    scrolls([...drawn, "e:4"], 470, 450),
+    true,
+    "held, the card answered, the next row: scrolls",
+  );
+  assert.equal(scrolls([...drawn, "e:4"], 900, 450), false, "scrolled away from the hold");
+  assert.equal(scrolls([...drawn, "e:4"], 450, null), false, "no hold: as today");
+});
+
+void test("#287 hold: the card turns sending, then settles (no new row): the hold stays; the next row scrolls to the bottom and releases it", () => {
+  const ask = card(7, { kind: "ask" });
+  const chat = [entry("card", 1, { id: 7, boot: "b" }), entry("agent", 2)];
+  const box = { scrollHeight: 2_000, clientHeight: 500 };
+  /** One update after the page drew `chat` with `approvals`, the view at 450.
+   * @param {ChatEntry[]} now @param {Approval[]} approvals @param {number | null} held */
+  const step = (now, approvals, held) => {
+    const drawn = rowKeys(chatRows(chat, [ask]));
+    const rows = chatRows(now, approvals);
+    const keep = cardToKeep({ chat: now, approvals, pending: [], tasks: [] });
+    const update = { drawn, rows, nearBottom: false, thinkingAppeared: false, scrollTop: 450, heldAtCard: held }; // prettier-ignore
+    return nextScroll({ update, card: keep ? { top: 400, boxTop: 0 } : null, ...box });
+  };
+  const sending = step(chat, [{ ...ask, sending: { payload: /** @type {any} */ ({}), note: "" } }], 450); // prettier-ignore
+  assert.deepEqual(sending, { top: null, held: 450 }, "sending: no scroll, the hold stays");
+  const settled = step(chat, [{ ...ask, settled: { note: "Answered" } }], sending.held);
+  assert.deepEqual(settled, { top: null, held: 450 }, "settled: the hold stays");
+  const next = step([...chat, entry("agent", 3)], [{ ...ask, settled: { note: "Answered" } }], settled.held); // prettier-ignore
+  assert.deepEqual(next, { top: 1_500, held: null }, "the next row: the bottom, hold released");
+  const away = holdAfterScroll(450, 900);
+  assert.equal(away, null, "the reader scrolled away: the hold is gone");
+  assert.equal(holdAfterScroll(450, 470), 450, "a small move keeps it");
+  const after = step([...chat, entry("agent", 3)], [{ ...ask, settled: { note: "Answered" } }], away); // prettier-ignore
+  assert.equal(after.top, null, "scrolled away meanwhile: no scroll");
 });
 
 void test("a board question sits at its task's created time, before later and after earlier messages", () => {

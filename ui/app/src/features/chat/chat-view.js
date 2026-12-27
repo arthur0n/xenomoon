@@ -2,8 +2,11 @@
 // a stable key per chat entry, where approval cards and the Plan card sit, whether an update scrolls
 // the view to the bottom, and the agent, label and initial an agent entry shows.
 import { agentInitial, agentLabel } from "../../core/agents.js";
+import { opensBoardCard } from "../../../../lib/board-card.js";
+import { PASS_TOOL } from "../../../../lib/permission-buttons.js";
 
 /** @typedef {import("../../core/state.js").ChatEntry} ChatEntry */
+/** @typedef {import("../../../../lib/types.js").Task} Task */
 
 /** How close to the bottom (px) still counts as "at the bottom". */
 export const STICK_PX = 80;
@@ -32,19 +35,104 @@ export function shouldStickToBottom({ scrollTop, scrollHeight, clientHeight }) {
 }
 
 /**
- * Whether the view scrolls to the bottom after an update (#176): only when the reader was near the
- * bottom and the last row is new (a row key not drawn before) or the thinking row just appeared. A
- * change higher up (an entry inserted at its earlier time, a card settled, a replaced snapshot) never
- * scrolls, so the reader keeps the place.
+ * Whether the view scrolls after an update (#176): only when the reader was near the bottom and the
+ * last row is new (a row key not drawn before) or the thinking row just appeared. A change higher up
+ * (an entry inserted at its earlier time, a card settled, a replaced snapshot) never scrolls, so the
+ * reader keeps the place. `heldAtCard` (#287): the scrollTop where the view stopped at an open card;
+ * a reader still within STICK_PX of it counts as at the bottom.
  * @param {{ drawn: readonly string[], rows: readonly { key: string }[], nearBottom: boolean,
- *   thinkingAppeared: boolean }} update - `drawn`: the row keys drawn before the update
+ *   thinkingAppeared: boolean, scrollTop?: number, heldAtCard?: number | null }} update - `drawn`:
+ *   the row keys drawn before the update
  * @returns {boolean}
  */
-export function shouldScrollAfter({ drawn, rows, nearBottom, thinkingAppeared }) {
-  if (!nearBottom) return false;
+export function shouldScrollAfter({
+  drawn,
+  rows,
+  nearBottom,
+  thinkingAppeared,
+  scrollTop = 0,
+  heldAtCard = null,
+}) {
+  const atHold = heldAtCard !== null && Math.abs(scrollTop - heldAtCard) < STICK_PX;
+  if (!nearBottom && !atHold) return false;
   if (thinkingAppeared) return true;
   const last = rows.at(-1)?.key;
   return last !== undefined && !drawn.includes(last);
+}
+
+/**
+ * Where a scroll goes (#287): the bottom, or, with an open card to keep (`card`: its top and the
+ * box's top on screen), only until the card's top is at the top of the box; never past the bottom
+ * and never up. `held` is that place (null when it is the plain bottom).
+ * @param {{ card: { top: number, boxTop: number } | null, scrollTop: number, scrollHeight: number,
+ *   clientHeight: number }} view
+ * @returns {{ top: number, held: number | null }}
+ */
+export function scrollTarget({ card, scrollTop, scrollHeight, clientHeight }) {
+  const bottom = Math.max(0, scrollHeight - clientHeight);
+  if (!card) return { top: bottom, held: null };
+  const top = Math.min(bottom, Math.max(scrollTop, scrollTop + card.top - card.boxTop));
+  return { top, held: top };
+}
+
+/**
+ * What one update does to the view (#287): `top`, where it scrolls (null: no scroll), and `held`,
+ * the hold after it. An update with no new row (the card turns sending or settles) keeps the hold,
+ * so the next row still scrolls; a scroll sets the hold anew (null at the plain bottom).
+ * @param {{ update: Parameters<typeof shouldScrollAfter>[0],
+ *   card: { top: number, boxTop: number } | null, scrollHeight: number, clientHeight: number }} view
+ * @returns {{ top: number | null, held: number | null }}
+ */
+export function nextScroll({ update, card, scrollHeight, clientHeight }) {
+  if (!shouldScrollAfter(update)) return { top: null, held: update.heldAtCard ?? null };
+  return scrollTarget({ card, scrollTop: update.scrollTop ?? 0, scrollHeight, clientHeight });
+}
+
+/** The hold after the reader scrolled to `scrollTop`: gone once more than STICK_PX away (#287).
+ * @param {number | null} held @param {number} scrollTop @returns {number | null} */
+export const holdAfterScroll = (held, scrollTop) =>
+  held !== null && Math.abs(scrollTop - held) >= STICK_PX ? null : held;
+
+/** The attribute that marks a card row's element (#287): an approval card's frame carries
+ * `data-approval-key`, a board card `data-task-id`; null for any other row key.
+ * @param {string} key @returns {{ attr: string, value: string } | null} */
+export function cardMark(key) {
+  if (key.startsWith(CARD_KEY_PREFIX)) return { attr: "data-approval-key", value: key.slice(CARD_KEY_PREFIX.length) }; // prettier-ignore
+  if (key.startsWith("b:")) return { attr: "data-task-id", value: key.slice(2) };
+  return null;
+}
+
+/** Is this row an open card for the owner (#287): a page card neither settled nor sending (a
+ * refused one is open) of kind ask, form, design, or the pass card; a board card the chat shows.
+ * @param {ChatRow} row @param {readonly Task[]} tasks @returns {boolean} */
+function openCardRow(row, tasks) {
+  if (row.type === "card") {
+    const a = row.approval;
+    if (a.settled || a.sending) return false;
+    return a.kind !== "permission" || a.toolName === PASS_TOOL;
+  }
+  if (row.type !== "board") return false;
+  const task = tasks.find((t) => t.id === row.taskId);
+  return task !== undefined && opensBoardCard(task, tasks);
+}
+
+/**
+ * The row key of the open card the view keeps in sight when text follows it (#287): the last open
+ * card row with no owner turn after it (any owner entry, pictures only too, or a pending turn).
+ * Null when there is none.
+ * @param {{ chat: readonly ChatEntry[], approvals: readonly Approval[],
+ *   pending: readonly PendingTurn[], tasks: readonly Task[] }} state
+ * @returns {string | null}
+ */
+export function cardToKeep({ chat, approvals, pending, tasks }) {
+  if (pending.length > 0) return null;
+  /** @type {string | null} */
+  let keep = null;
+  for (const entry of chat) {
+    if (entry.kind === "user") keep = null;
+    for (const row of entryRows(entry, approvals)) if (openCardRow(row, tasks)) keep = row.key;
+  }
+  return keep;
 }
 
 /** @typedef {import("../../core/state.js").Approval} Approval */

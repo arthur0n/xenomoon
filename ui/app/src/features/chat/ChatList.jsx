@@ -2,7 +2,8 @@
 // approval cards, board question cards, the Plan card), then the turns typed here that are still
 // pending, the thinking row last, in `div.chat-scroll#chat-scroll > div.chat-inner#chat-inner`.
 // After each commit the view scrolls by `shouldScrollAfter`: only a new last row, when the reader
-// was near the bottom (#176); a change higher up keeps the reader's place.
+// was near the bottom (#176); a change higher up keeps the reader's place. A new row after an open
+// card scrolls only until the card's top is at the top, and that place counts as the bottom (#287).
 import { useLayoutEffect, useRef, useState } from "react";
 import { useStore } from "../../core/store.js";
 import ApprovalCard from "../approvals/ApprovalCard.jsx";
@@ -10,7 +11,15 @@ import BoardAskCard from "../approvals/BoardAskCard.jsx";
 import TodoCard from "../tasks/TodoCard.jsx";
 import Message from "./Message.jsx";
 import Thinking from "./Thinking.jsx";
-import { chatRows, planTodos, shouldScrollAfter, shouldStickToBottom } from "./chat-view.js";
+import {
+  cardMark,
+  cardToKeep,
+  chatRows,
+  holdAfterScroll,
+  nextScroll,
+  planTodos,
+  shouldStickToBottom,
+} from "./chat-view.js";
 
 /** @typedef {import("./chat-view.js").Todo} Todo */
 
@@ -31,27 +40,34 @@ export default function ChatList({ send }) {
   const drawn = useRef(/** @type {readonly string[]} */ ([]));
   const wasThinking = useRef(false);
   const heightBefore = useRef(0);
+  // Where the view stopped at an open card (#287); that place counts as the bottom.
+  const heldAtCard = useRef(/** @type {number | null} */ (null));
   const rows = chatRows(chat, approvals, pending);
 
   // Layout effect: runs after the DOM has the new rows and before the browser paints.
   useLayoutEffect(() => {
     const box = boxRef.current;
     if (!box) return;
-    const nearBottom = shouldStickToBottom({
-      scrollTop: box.scrollTop,
-      scrollHeight: heightBefore.current,
-      clientHeight: box.clientHeight,
-    });
+    const { scrollTop, clientHeight } = box;
+    const nearBottom = shouldStickToBottom({ scrollTop, scrollHeight: heightBefore.current, clientHeight }); // prettier-ignore
     const thinkingAppeared = thinking.active && !wasThinking.current;
-    const update = { drawn: drawn.current, rows, nearBottom, thinkingAppeared };
-    if (shouldScrollAfter(update)) box.scrollTop = box.scrollHeight;
+    const held = heldAtCard.current;
+    const update = { drawn: drawn.current, rows, nearBottom, thinkingAppeared, scrollTop, heldAtCard: held }; // prettier-ignore
+    const keep = cardToKeep({ chat, approvals, pending, tasks });
+    const card = keep ? measureCard(box, keep) : null;
+    const next = nextScroll({ update, card, scrollHeight: box.scrollHeight, clientHeight });
+    if (next.top !== null) box.scrollTop = next.top;
+    heldAtCard.current = next.held;
     drawn.current = rows.map((r) => r.key);
     wasThinking.current = thinking.active;
     heightBefore.current = box.scrollHeight;
   }, [chat, approvals, pending, thinking.active, plan, tasks]);
 
   const onScroll = () => {
-    if (boxRef.current) heightBefore.current = boxRef.current.scrollHeight;
+    const box = boxRef.current;
+    if (!box) return;
+    heightBefore.current = box.scrollHeight;
+    heldAtCard.current = holdAfterScroll(heldAtCard.current, box.scrollTop);
   };
 
   return (
@@ -76,6 +92,17 @@ export default function ChatList({ send }) {
       </div>
     </div>
   );
+}
+
+/** The top of the card element of row `key` and the box's top, on screen (#287); null when the
+ * card draws nothing here (a board card whose task left), so nothing is held.
+ * @param {HTMLElement} box @param {string} key @returns {{ top: number, boxTop: number } | null} */
+function measureCard(box, key) {
+  const mark = cardMark(key);
+  const value = mark?.value.replace(/["\\]/g, "\\$&");
+  const el = mark ? box.querySelector(`[${mark.attr}="${value}"]`) : null;
+  if (!el) return null;
+  return { top: el.getBoundingClientRect().top, boxTop: box.getBoundingClientRect().top };
 }
 
 /** The Plan card row: the page's one current list (a TodoWrite or a history's plan entry, the

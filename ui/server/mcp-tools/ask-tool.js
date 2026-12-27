@@ -502,7 +502,8 @@ const FILED = {
       type: /** @type {const} */ ("text"),
       text:
         "Question filed to the board for the user to answer asynchronously. " +
-        "Do not wait — continue or wrap up; the orchestrator will relay the answer later.",
+        "Do not wait — continue or wrap up; the orchestrator will relay the answer later. " +
+        "Continue means more tool work: write no message after this card in this turn.",
     },
   ],
 };
@@ -592,7 +593,8 @@ const shownInChat = (id, preset) => ({
       type: /** @type {const} */ ("text"),
       text:
         `Question shown in the chat as a card (record ${id} ${isSetupPreset(preset) ? "holds the answer" : "on the board"}). Stop and wait: the ` +
-        "owner's answer arrives as a turn. Do not ask it again, inline or with the ask tool.",
+        "owner's answer arrives as a turn. Do not ask it again, inline or with the ask tool. " +
+        "Write no message after this card in this turn.",
     },
   ],
 });

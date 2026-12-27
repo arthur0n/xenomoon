@@ -172,6 +172,16 @@ function reserveStart(record, send) {
   return false;
 }
 
+/** `read()`, or `fallback` when it throws. @param {() => boolean} read @param {boolean} fallback
+ * @returns {boolean} */
+function orElse(read, fallback) {
+  try {
+    return read();
+  } catch {
+    return fallback;
+  }
+}
+
 /**
  * The hook stream.js calls on each main-turn `result`: decide (turnEndNudge; when it sends
  * nothing, the text wait, textWaitDecision, #153), then after `graceMs` push the message as the
@@ -189,7 +199,7 @@ function reserveStart(record, send) {
  *   busy: { value: boolean }, abort: AbortController, graceMs?: number,
  *   paused?: () => boolean, later?: (fn: () => void, ms: number) => void,
  *   send?: (obj: { type: "status", text: string }) => void, textWait?: TextWait,
- *   buildOutside?: () => boolean, key?: string, works?: (key: string) => boolean,
+ *   buildOutside?: () => boolean, key?: string, works?: (key: string) => boolean, now?: () => number,
  *   recordProofStart?: (issue: string, session: string | undefined, works: (key: string) => boolean) => { error: string } | { list: Task[] } }} deps
  * @returns {(result: SDKMessage) => void}
  */
@@ -210,24 +220,14 @@ export function makeTurnEnd({
   works = () => false,
   recordProofStart = (issue, session, holds) =>
     features().tasks.recordProofStart(issue, session, new Date().toISOString(), holds),
+  now = Date.now,
 }) {
   /** Fails open to today's behaviour: a setting reader that throws counts as the hub builds. */
-  const outside = () => {
-    try {
-      return buildOutside();
-    } catch {
-      return false;
-    }
-  };
+  const outside = () => orElse(buildOutside, false);
   /** Fails closed: a pause reader that throws counts as paused. */
-  const quiet = () => {
-    try {
-      return paused();
-    } catch {
-      return true;
-    }
-  };
+  const quiet = () => orElse(paused, true);
   let seenAtLastEnd = inbox.pushes;
+  let endedAt = now(); // the last turn end (ms); an owner task made after it quiets a text wait (#287)
   /** @type {Nudged} */
   const nudged = new Map();
   /** The hook's own boundary: an optional nudge never ends the stream; a throw is reported once
@@ -241,11 +241,13 @@ export function makeTurnEnd({
   };
   /** @param {SDKMessage} result */
   function decideAndSchedule(result) {
-    const now = inbox.pushes;
+    const pushed = inbox.pushes;
     // More than the one input that started the turn arrived since the last turn ended: the owner
     // (or another source) typed during the turn, so a next turn is already coming.
-    const ownerTyped = now - seenAtLastEnd > 1;
-    seenAtLastEnd = now;
+    const ownerTyped = pushed - seenAtLastEnd > 1;
+    seenAtLastEnd = pushed;
+    const since = endedAt;
+    endedAt = now();
     if (quiet()) return; // paused: nothing starts a turn (#159)
     /** @type {Task[]} */
     let tasks;
@@ -275,18 +277,18 @@ export function makeTurnEnd({
         ? () => reserveStart(() => recordProofStart(res.issue, key, holderWorks), send)
         : undefined;
       const onSent = () => void nudged.set(res.issue, res.key);
-      deliver(now, res.nudge, onSent, res.proof ? "at a proof: asked the session to start it" : "mid-work: asked the session to continue", reserve); // prettier-ignore
+      deliver(pushed, res.nudge, onSent, res.proof ? "at a proof: asked the session to start it" : "mid-work: asked the session to continue", reserve); // prettier-ignore
       return;
     }
     if (ended !== "done" || ownerTyped) return;
     const text = resultText(result);
     const scope = { repos: ownListRepoNames(PROJECT_DIR) }; // a repo key read as the tools read it (#265)
-    const wait = textWaitDecision({ text, tasks, ...seen, sent: textWait.sent, scope });
+    const wait = textWaitDecision({ text, tasks, ...seen, sent: textWait.sent, scope, since });
     if (wait && "line" in wait) textWait.line = wait.line;
     if (wait && "send" in wait) {
       const onSent = () => void (textWait.sent = true);
       deliver(
-        now,
+        pushed,
         wait.send,
         onSent,
         "a wait was written only in chat: asked the session for a card",

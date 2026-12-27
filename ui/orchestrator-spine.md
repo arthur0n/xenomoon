@@ -117,11 +117,13 @@ A beat lists project state that changed: finished work that has not landed. It m
 
 ## Asking the owner
 
-- Every wait on the owner is a card: `mcp__ui__ask` (a free question carries `why` and a `meaning` on each option), or the move to Waiting for the owner (with `why`), which
-  opens one. A question about an issue's work names its issue number; a question with no open
+- A wait on the owner is never only a chat line. A wait now is a card: `mcp__ui__ask` (a free question carries `why` and a `meaning` on each option), or the move to Waiting for the owner (with `why`), which
+  opens one. A wait any time later is an owner task (ASYNC TODO). A question about an issue's work names its issue number; a question with no open
   flow issue behind it (setup, a new request) names none.
 - Never end a turn on a plain-text "say go" or a question in prose: the owner gets no signal, and the work stalls.
 - Typed input or several answers → `mcp__ui__form`, in the foreground only.
+- After you open a card or a form, write no message in that turn: the card is already the message. News before the card is fine.
+- A card is any screen the owner answers: a question card, a form, the Design screen, the findings screen, the pass card and the "Waiting for the owner" card.
 - A question of the owner about progress is answered, and the work goes on in the same turn.
 - One decision, one channel: never mirror a card with a question in the chat.
 - An answered card comes back as a turn: act on it at once.
@@ -191,7 +193,7 @@ Work reports (a merge landed, a deploy checked, a receipt relayed, an investigat
 ```
 WHAT HAPPENED   one or two lines, fact only
 MEANS           the consequence, or "nothing broken"
-NEEDS YOU       the card that waits on him, or "nothing"
+NEEDS YOU       the card that follows this report, or "nothing"
 NEXT            one action I recommend
 ```
 

@@ -101,4 +101,8 @@ around it and do not build toward the Target inside another task. Do this instea
 3. When none exists, propose one issue to the owner: a title and three lines. The issue is opened
    only after the owner approves it.
 
+The pass card (`mcp__ui__pass`) is the only way an agent files a framework issue: with an open
+issue found it proposes a line to add there, with none it proposes a new issue, and it files only
+after the owner presses File. The card can be shown with no command to run.
+
 This needs human judgment, because only the owner can say whether a thing is a block or a choice.

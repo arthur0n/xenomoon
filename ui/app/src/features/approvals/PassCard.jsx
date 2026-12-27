@@ -1,11 +1,12 @@
 // The owner pass card (#173): a step refused by the framework's guards, to run once outside the
 // flow's tools. It shows the refusal, the command word for word (pass-view.js: never the shortened
 // permission view) and the full folder (drawn the same way). It needs no issue (#239): the project
-// issue shows only when there is one, and an older framework issue the search found shows its
-// number, title and state, and then two buttons only: "Run once" and "No". With none found, the
-// card shows the new framework issue's full title and text and a third button, "Run once and file
-// an issue", or the server's reason there is no file button. Words typed in the box count as no
-// and go back to the orchestrator.
+// issue shows only when there is one. With no older issue found, the card shows the new framework
+// issue's full title and text and a third button, "Run once and file an issue", or the server's
+// reason there is no file button. #281: an open framework issue found shows its number, title and
+// state and the exact line to add there, with "Run once and add to #N". A pass with no command
+// only files: no refusal, command or folder rows, and the buttons "File" and "No". Words typed in
+// the box count as no and go back to the orchestrator.
 import { useState } from "react";
 import { passIssue } from "../../../../lib/permission-buttons.js";
 import { issueLabel } from "../../../../lib/issue-ref.js";
@@ -16,12 +17,14 @@ import CardFrame from "./CardFrame.jsx";
 import { commandPieces } from "./pass-view.js";
 
 /** @typedef {import("../../core/state.js").Approval} Approval */
+/** @typedef {{ number: number, title: string, state: string }} Older */
+/** @typedef {{ number: number, line: string }} AddTo */
 
 /** @param {unknown} v */
 const str = (v) => (typeof v === "string" || typeof v === "number" ? String(v) : "");
 
 /** The older framework issue the server's search found, or null. @param {unknown} v
- * @returns {{ number: number, title: string, state: string } | null} */
+ * @returns {Older | null} */
 function olderOf(v) {
   const o = /** @type {Record<string, unknown>} */ (v ?? {});
   return typeof o.number === "number" &&
@@ -41,6 +44,15 @@ function fileOf(v) {
     : null;
 }
 
+/** The line the file button would add to the open issue found (`older`), or null.
+ * @param {unknown} v @param {Older | null} older @returns {AddTo | null} */
+function addToOf(v, older) {
+  const o = /** @type {Record<string, unknown>} */ (v ?? {});
+  return older && o.number === older.number && typeof o.line === "string"
+    ? { number: older.number, line: o.line }
+    : null;
+}
+
 /** A text drawn word for word, its hidden characters as marked escapes (pass-view.js).
  * @param {{ text: string }} props */
 function Pieces({ text }) {
@@ -55,54 +67,103 @@ function Pieces({ text }) {
   );
 }
 
+/** The facts list: the folder (with a command), the project issue, the older issue found.
+ * @param {{ cwd: string | null, issue: number | string, older: Older | null }} props */
+function Facts({ cwd, issue, older }) {
+  if (cwd === null && !issue && !older) return null;
+  return (
+    <dl className="pass-facts">
+      {cwd !== null ? (
+        <>
+          <dt>Folder</dt>
+          <dd className="pass-folder">
+            <Pieces text={cwd} />
+          </dd>
+        </>
+      ) : null}
+      {issue ? (
+        <>
+          <dt>Project issue</dt>
+          <dd>{issueLabel(issue)}</dd>
+        </>
+      ) : null}
+      {older ? (
+        <>
+          <dt>Older issue</dt>
+          <dd className="pass-older">
+            #{older.number} {older.title} ({older.state})
+          </dd>
+        </>
+      ) : null}
+    </dl>
+  );
+}
+
+/** What the file button posts, word for word: the new issue or the line to add.
+ * @param {{ file: { title: string, body: string } | null, addTo: AddTo | null }} props */
+function Posted({ file, addTo }) {
+  if (addTo)
+    return (
+      <div className="pass-file">
+        <div className="pass-file-title">Line to add to #{addTo.number}</div>
+        <pre className="pass-file-body pass-add-line">{addTo.line}</pre>
+      </div>
+    );
+  if (!file) return null;
+  return (
+    <div className="pass-file">
+      <div className="pass-file-title">{file.title}</div>
+      <pre className="pass-file-body">{file.body}</pre>
+    </div>
+  );
+}
+
+/** The file button's label: "File" with no command, else the run and what it posts.
+ * @param {boolean} hasCommand @param {AddTo | null} addTo */
+const fileLabel = (hasCommand, addTo) =>
+  !hasCommand ? "File" : addTo ? `Run once and add to #${addTo.number}` : "Run once and file an issue"; // prettier-ignore
+
+/** The note an answer leaves on the card. @param {boolean} yes @param {boolean} fileIt
+ * @param {boolean} hasCommand @param {AddTo | null} addTo */
+function noteOf(yes, fileIt, hasCommand, addTo) {
+  if (!yes) return hasCommand ? "✕ No — not run" : "✕ No — not filed";
+  if (!fileIt) return "✓ Approved — running once";
+  const what = addTo ? `adding the line to #${addTo.number}` : "filing the issue";
+  return hasCommand ? `✓ Approved — running once, then ${what}` : `✓ Approved — ${what}`;
+}
+
 /** @param {{ approval: Approval, send: (msg: object) => void }} props */
 export default function PassCard({ approval, send }) {
   const [words, setWords] = useState("");
   const input = /** @type {Record<string, unknown>} */ (approval.toolInput ?? {});
   const locked = cardView(approval).locked;
-  const issue = passIssue(input.issue);
+  const hasCommand = typeof input.command === "string";
   const older = olderOf(input.older);
+  const addTo = addToOf(input.addTo, older);
   const file = older ? null : fileOf(input.file);
-  const noFile = !older && !file && typeof input.noFile === "string" ? input.noFile : "";
+  const noFile = !addTo && !file && typeof input.noFile === "string" ? input.noFile : "";
   const said = words.trim();
   const answer = (/** @type {boolean} */ yes, fileIt = false) => {
     const payload = yes ? { allow: true, ...(fileIt ? { values: { file: true } } : {}) } : { allow: false, ...(said ? { values: { words: said } } : {}) }; // prettier-ignore
-    const note = fileIt ? "✓ Approved — running once, then filing the issue" : yes ? "✓ Approved — running once" : "✕ No — not run"; // prettier-ignore
-    answerApproval({ store: appStore, send }, approval, payload, note, !yes);
+    answerApproval({ store: appStore, send }, approval, payload, noteOf(yes, fileIt, hasCommand, addTo), !yes); // prettier-ignore
   };
   return (
     <CardFrame approval={approval} title={str(input.title)}>
       <div className="approval-body pass-card">
-        <div className="approval-reason">{str(input.refusal)}</div>
-        <pre className="pass-command">
-          <Pieces text={str(input.command)} />
-        </pre>
-        <dl className="pass-facts">
-          <dt>Folder</dt>
-          <dd className="pass-folder">
-            <Pieces text={str(input.cwd)} />
-          </dd>
-          {issue ? (
-            <>
-              <dt>Project issue</dt>
-              <dd>{issueLabel(issue)}</dd>
-            </>
-          ) : null}
-          {older ? (
-            <>
-              <dt>Older issue</dt>
-              <dd className="pass-older">
-                #{older.number} {older.title} ({older.state})
-              </dd>
-            </>
-          ) : null}
-        </dl>
-        {file ? (
-          <div className="pass-file">
-            <div className="pass-file-title">{file.title}</div>
-            <pre className="pass-file-body">{file.body}</pre>
-          </div>
+        {hasCommand ? (
+          <>
+            <div className="approval-reason">{str(input.refusal)}</div>
+            <pre className="pass-command">
+              <Pieces text={str(input.command)} />
+            </pre>
+          </>
         ) : null}
+        <Facts
+          cwd={hasCommand ? str(input.cwd) : null}
+          issue={passIssue(input.issue)}
+          older={older}
+        />
+        <Posted file={file} addTo={addTo} />
         {noFile ? <div className="pass-nofile">{noFile}</div> : null}
         <textarea
           className="pass-words"
@@ -115,26 +176,28 @@ export default function PassCard({ approval, send }) {
           }}
         />
         <div className="approval-actions">
-          <button
-            type="button"
-            className="btn primary"
-            disabled={locked || said !== ""}
-            onClick={() => {
-              answer(true);
-            }}
-          >
-            Run once
-          </button>
-          {file ? (
+          {hasCommand ? (
             <button
               type="button"
-              className="btn pass-file-btn"
+              className="btn primary"
+              disabled={locked || said !== ""}
+              onClick={() => {
+                answer(true);
+              }}
+            >
+              Run once
+            </button>
+          ) : null}
+          {file || addTo ? (
+            <button
+              type="button"
+              className={hasCommand ? "btn pass-file-btn" : "btn primary pass-file-btn"}
               disabled={locked || said !== ""}
               onClick={() => {
                 answer(true, true);
               }}
             >
-              Run once and file an issue
+              {fileLabel(hasCommand, addTo)}
             </button>
           ) : null}
           <button

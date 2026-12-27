@@ -97,9 +97,44 @@ test("no older issue: the issue's full title and text and three buttons; the fil
   assert.deepEqual(sent[0]?.payload, { allow: true, values: { file: true } });
 });
 
-test("an older issue found: two buttons only, no issue text", () => {
-  const older = { number: 194, title: "git branch rename is refused", state: "open" };
-  const { container } = draw({ ...INPUT, older, file: FILE });
+const OLDER = { number: 194, title: "git branch rename is refused", state: "open" };
+const LINE = "Seen again — No tool renames a local branch — what happened: x — expected: y";
+
+test("an open issue found: #N, the exact line to add, and 'Run once and add to #N', which answers allow with file", () => {
+  const { container, sent } = draw({ ...INPUT, older: OLDER, addTo: { number: 194, line: LINE }, file: FILE }); // prettier-ignore
+  assert.equal(container.querySelector("dd.pass-older")?.textContent, "#194 git branch rename is refused (open)"); // prettier-ignore
+  assert.equal(container.querySelector(".pass-file-title")?.textContent, "Line to add to #194");
+  assert.equal(container.querySelector("pre.pass-add-line")?.textContent, LINE);
+  assert.deepEqual(labelsOf(container), ["Run once", "Run once and add to #194", "No"]);
+  /** @type {HTMLButtonElement | null} */ (container.querySelector(".pass-file-btn"))?.click();
+  assert.deepEqual(sent[0]?.payload, { allow: true, values: { file: true } });
+});
+
+/** A card with no command: what the server sends. */
+const NO_CMD = { title: "File a framework issue", issue: 42 };
+
+test("no command: no refusal, command or folder rows; the issue text with File and No; File answers allow with file", () => {
+  const { container, sent } = draw({ ...NO_CMD, file: FILE });
+  assert.equal(container.querySelector(".approval-reason"), null);
+  assert.equal(container.querySelector("pre.pass-command"), null);
+  assert.doesNotMatch(container.textContent ?? "", /Folder/);
+  assert.match(container.querySelector(".card-head")?.textContent ?? "", /File a framework issue/);
+  assert.equal(container.querySelector("pre.pass-file-body")?.textContent, FILE.body);
+  assert.deepEqual(labelsOf(container), ["File", "No"]);
+  /** @type {HTMLButtonElement | null} */ (container.querySelector(".pass-file-btn"))?.click();
+  assert.deepEqual(sent[0]?.payload, { allow: true, values: { file: true } });
+});
+
+test("no command, an open issue found: #N, the line, File and No; No answers no", () => {
+  const { container, sent } = draw({ ...NO_CMD, older: OLDER, addTo: { number: 194, line: LINE } }); // prettier-ignore
+  assert.equal(container.querySelector("pre.pass-add-line")?.textContent, LINE);
+  assert.deepEqual(labelsOf(container), ["File", "No"]);
+  /** @type {HTMLButtonElement | null} */ (container.querySelector(".btn.ghost"))?.click();
+  assert.deepEqual(sent[0]?.payload, { allow: false });
+});
+
+test("an older issue with no line to add (no file button): two buttons only, no issue text", () => {
+  const { container } = draw({ ...INPUT, older: OLDER, file: FILE });
   assert.deepEqual(labelsOf(container), ["Run once", "No"]);
   assert.equal(container.querySelector(".pass-file"), null);
 });

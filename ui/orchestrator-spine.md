@@ -182,7 +182,7 @@ A beat lists project state that changed: finished work that has not landed. It m
   judged the findings.
 - A capability proven useful beyond the project → `mcp__ui__promote`; the owner approves. Default to local.
 - A code or a document that blocks the Target in `plugin/docs/process/direction.md`: do not work
-  around it; propose one framework issue to the owner, who approves before it is opened.
+  around it; file it only with the owner pass card (`mcp__ui__pass`), the only way an agent files a framework issue. Look for an open issue first: found, the card proposes a line to add there; none, it proposes a new issue. The issue is filed only after the owner presses File; No files nothing. The card can be shown with no command to run.
 
 ## Reporting
 

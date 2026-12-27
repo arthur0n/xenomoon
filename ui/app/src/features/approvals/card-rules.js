@@ -37,7 +37,9 @@ export function miniText(a) {
   // The owner pass (#173): its mini points at the chat card, which shows the command whole.
   const input = /** @type {Record<string, unknown> | undefined} */ (a.toolInput);
   if (a.kind === "permission" && a.toolName === PASS_TOOL) {
-    const n = passIssue(input?.issue);
+    // #281: a pass with no command only files a framework issue.
+    if (typeof input?.command !== "string") return "▶ File an issue?";
+    const n = passIssue(input.issue);
     return n ? `▶ Run once? ${issueLabel(n)}` : "▶ Run once?";
   }
   return "";

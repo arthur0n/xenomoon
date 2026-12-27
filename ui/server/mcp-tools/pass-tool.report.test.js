@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { strictProjectTerms } from "../cli/known-projects.js";
-import { namedRefusal, reportShapeRefusal } from "./pass-tool.report.js";
+import { namedRefusal, postRefusal, reportShapeRefusal } from "./pass-tool.report.js";
 
 const root = mkdtempSync(path.join(tmpdir(), "xm-pass-report-"));
 after(() => {
@@ -66,6 +66,16 @@ test("the name check names the part, never the matched name; no list or no names
   const words = namedRefusal(REPORT, { terms: ["alpha-app"] }, "Alpha-App rename") ?? "";
   assert.match(words, /in: searchWords\)/);
   assert.doesNotMatch(words, /alpha-app/i);
+});
+
+test("the check right before a post refuses an unreadable or empty list and a name anywhere in the text, never naming it", () => {
+  const text = "No tool renames a local branch\n\nseen in ALPHA-SITE too";
+  assert.equal(postRefusal({ terms: ["alpha-app"] }, text), null);
+  assert.match(postRefusal({ unreadable: "the denylist file cannot be read" }, text) ?? "", /^Not posted: right before the post a name list could not be read \(the denylist file cannot be read\)/); // prettier-ignore
+  assert.match(postRefusal({ terms: [] }, text) ?? "", /^Not posted: right before the post no project names were found/); // prettier-ignore
+  const named = postRefusal({ terms: ["alpha-app", "alpha-site"] }, text) ?? "";
+  assert.match(named, /^Not posted: right before the post the text names a known project/);
+  assert.doesNotMatch(named, /alpha-site/i);
 });
 
 test("a report issuekit new would refuse is refused before the card", () => {

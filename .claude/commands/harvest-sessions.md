@@ -110,8 +110,8 @@ lines, which `rtk grep`/`jq` handle.)
    **Classify each survivor's SCOPE** (`plugin/docs/process/updates-routing.md`): FRAMEWORK
    (spine defect) → a line on the index issue, below. A recurring pattern that's really a missing
    DOMAIN capability (a technique/record the active pack should carry) → do NOT file it —
-   emit the draft content in the run report for the human to materialize via foreground
-   `/learn` (promotions board). PROJECT-only friction routes per step 6.
+   emit the draft content in the run report for the human to materialize through the
+   promotions board. PROJECT-only friction routes per step 6.
 
 6. **Filter OUT project-specific friction — the load-bearing guard.** A finding is valid here only if
    it improves the FRAMEWORK (general to any project). Friction about THIS project's content/names/
@@ -149,6 +149,13 @@ lines, which `rtk grep`/`jq` handle.)
     format (a better signal to grep, a missing case), and if a fix is obvious and safe apply it there.
     It RETURNS ONLY the one-line verdict — put it at the end of the report as `Process note` (or
     `none`). Keep the verdict, not the critique transcript.
+
+## Coghatch lessons
+
+A session of a project on the coghatch domain can teach the framework something. Take from it only a framework
+lesson or an Inngest-on-Kubernetes lesson, written without any client name. This section is outside
+the publishing step: nothing from it is published; it is read and reported like the rest of the run
+and filed only by the same human-gated finding flow.
 
 ## Do this
 

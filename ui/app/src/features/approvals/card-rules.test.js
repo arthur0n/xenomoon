@@ -133,14 +133,20 @@ void test("mini: ask shows the first question cut to 60, or 'question'", () => {
   // A repo-keyed issue (#265) shows its key through the one label helper.
   assert.equal(t({ kind: "design", design: { issue: "x#12", title: "Plan" } }), "📋 x#12 · Plan"); // prettier-ignore
   assert.equal(t({ kind: "permission", toolName: "Bash" }), "");
-  assert.equal(t({ kind: "permission", toolName: "mcp__ui__pass", toolInput: { issue: 42 } }), "▶ Run once? #42"); // prettier-ignore
+  assert.equal(t({ kind: "permission", toolName: "mcp__ui__pass", toolInput: { issue: 42, command: "ls" } }), "▶ Run once? #42"); // prettier-ignore
 });
 
 void test("the pass's side card with no project issue shows no number: never #NaN or an empty #", () => {
   const t = (/** @type {Record<string, unknown>} */ toolInput) =>
     miniText(/** @type {any} */ ({ kind: "permission", toolName: "mcp__ui__pass", toolInput }));
   for (const input of [{}, { issue: 0 }, { issue: "x" }, { issue: -3 }])
-    assert.equal(t(input), "▶ Run once?");
+    assert.equal(t({ ...input, command: "ls" }), "▶ Run once?");
+});
+
+void test("the pass's side card with no command asks to file an issue", () => {
+  const t = (/** @type {Record<string, unknown>} */ toolInput) =>
+    miniText(/** @type {any} */ ({ kind: "permission", toolName: "mcp__ui__pass", toolInput }));
+  for (const input of [{}, { issue: 42 }]) assert.equal(t(input), "▶ File an issue?");
 });
 
 /** @type {FormField[]} */

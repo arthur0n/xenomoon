@@ -100,7 +100,7 @@ test("the Design and findings screens say what to do; the body keeps the 200-cha
 });
 
 test("the pass card names its issue; any other permission card stays as today", async () => {
-  const input = { title: PASS_TITLE, issue: 207, frameworkIssue: 5, command: "ls", cwd: "/" };
+  const input = { title: PASS_TITLE, issue: 207, command: "ls", cwd: "/" };
   const pass = { type: "permission", id: 1, toolName: PASS_TOOL, input, boot: "b" };
   const line = `#207: ${PASS_TITLE}`;
   assert.deepEqual(await shown(pass), [line, ["alpha-app: #207 waits for you", line]]);

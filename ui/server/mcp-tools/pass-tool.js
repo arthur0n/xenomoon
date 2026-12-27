@@ -7,7 +7,10 @@
 // It needs no issue (#239): the project issue is optional, and an older framework issue found by
 // the agent's search words is shown on the card (pass-tool.search.js). With none found, the card
 // also offers "Run once and file an issue" (pass-tool.report.js): one click runs the command, then
-// files exactly the issue shown, as the framework repo owner.
+// files exactly the issue shown, as the framework repo owner. #281: the command is optional; with
+// none, nothing runs and the card ("File a framework issue") has File and No only, and is refused
+// before it opens when nothing can be filed. An open framework issue found gets the report as a
+// line (a comment), not a new issue.
 import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { frameworkRepo } from "../../lib/framework-remote.js";
@@ -24,14 +27,16 @@ import { issueLabel } from "../../lib/issue-ref.js";
 import { resolveToolIssue } from "./issue-ctx.js";
 import { cwdRefusal, destructiveDeny, guardsBroken, realFolder, runOnce } from "./pass-tool.run.js";
 import { reportRefusal, searchWordsRefusal } from "./pass-tool.search.js";
-import { fileAfterRun, prepareFile, reportShapeRefusal } from "./pass-tool.report.js";
+import { postAfterYes, prepareFile, reportShapeRefusal } from "./pass-tool.report.js";
 
 /** The card's title. */
 export const PASS_TITLE = "Run once, outside the flow's tools";
+/** The card's title when there is no command (#281): it only files a framework issue. */
+export const FILE_TITLE = "File a framework issue";
 
 /** @typedef {import("../../lib/types.js").Reply} Reply */
 /** @typedef {import("./pass-tool.search.js").PassReport} PassReport */
-/** @typedef {{ issue?: number | string, command: string, cwd: string, refusal: string, searchWords: string, report: PassReport }} PassInput */
+/** @typedef {{ issue?: number | string, command?: string, cwd?: string, refusal?: string, searchWords: string, report: PassReport }} PassInput */
 /** @typedef {import("./pass-tool.run.js").RunResult} RunResult */
 /**
  * @typedef {{
@@ -57,6 +62,16 @@ export const PASS_TITLE = "Run once, outside the flow's tools";
 /** @param {string} text */
 const answer = (text) => ({ content: [{ type: /** @type {const} */ ("text"), text }] });
 
+/** The refusal when command and cwd do not come together, or a command comes with no refusal
+ * text (#281), else null. @param {PassInput} input @returns {string | null} */
+function commandShapeRefusal({ command, cwd, refusal }) {
+  if ((command === undefined) !== (cwd === undefined))
+    return "command and cwd go together: give both (a pass that runs a command) or neither (a pass that only files a framework issue). Nothing was run."; // prettier-ignore
+  if (command !== undefined && (typeof refusal !== "string" || !refusal.trim()))
+    return "A pass with a command needs the refusal text the step got. Call the pass again with it. Nothing was run."; // prettier-ignore
+  return null;
+}
+
 /** The first refusal before any card, else null. @param {PassInput} input
  * @param {string} caller @param {Required<PassDeps>} d @returns {string | null} */
 function refusalOf(input, caller, d) {
@@ -64,10 +79,13 @@ function refusalOf(input, caller, d) {
   const pause = d.readPause(d.projectDir);
   if (pause) return pauseRefusal("the pass tool", pause.since);
   const asked =
+    commandShapeRefusal(input) ??
     searchWordsRefusal(input.searchWords) ??
     reportRefusal(input.report) ??
     reportShapeRefusal(input.report);
   if (asked) return asked;
+  // No command (#281): nothing runs, so no folder or guard check.
+  if (input.command === undefined || input.cwd === undefined) return null;
   const where = cwdRefusal(input.cwd, d.projectDir);
   if (where) return where;
   const broken = d.guardsBroken();
@@ -131,21 +149,16 @@ export async function pass(input, caller, d) {
   // The request is stored when the card opens and taken by the first answer: one yes, one run.
   // Its folder is the real path, shown on the card and checked again before the run.
   /** @type {PassInput | null} */
-  let stored = { ...input, cwd: realFolder(input.cwd) || input.cwd };
-  /** @type {PassInput | null} */
   let taken = null;
   const n = passIssueOf(input.issue, d);
   if (typeof n === "object") return answer(n.refusal);
-  stored = { ...stored, ...(n ? { issue: n } : {}) };
+  /** @type {PassInput | null} */
+  let stored = storedOf(input, n);
   const prep = prepareFile(input, d);
   if ("refusal" in prep) return answer(prep.refusal);
-  const { command, cwd, refusal } = stored;
-  const card = {
-    toolName: PASS_TOOL,
-    input: { title: PASS_TITLE, command, cwd, refusal, ...(n ? { issue: n } : {}), ...prep.shown }, // prettier-ignore
-    agent: caller,
-    buttons: ONCE_BUTTONS,
-  };
+  const made = cardOf(stored, n, prep, caller);
+  const card = made.card;
+  if (!card) return answer(made.refusal ?? "");
   d.log("auto", { type: "pass", phase: "request", ...stored });
   const reply = await d.waitFor("permission", card, () => {
     if (!stored) return { applied: false, reason: "this pass was answered already" };
@@ -157,24 +170,62 @@ export async function pass(input, caller, d) {
   const words = wordsOf(reply);
   if (!req || !reply?.allow || words) {
     d.log("auto", { type: "pass", phase: "outcome", approved: false, words });
-    return answer(
-      words
-        ? `The owner said no, in these words: ${words}\n\nNothing was run.`
-        : "The owner said no. Nothing was run.",
-    );
+    return answer(saidNo(words, input.command !== undefined));
+  }
+  return answer(await afterYes(input, req, reply, prep, d));
+}
+
+/** The request as stored: its folder the real path (with a command), its project issue `n`.
+ * @param {PassInput} input @param {number | string} n @returns {PassInput} */
+function storedOf(input, n) {
+  const real = input.cwd === undefined ? {} : { cwd: realFolder(input.cwd) || input.cwd };
+  return { ...input, ...real, ...(n ? { issue: n } : {}) };
+}
+
+/** The card, or the refusal when there is no command and nothing can be filed (#281: no card;
+ * a command keeps Run once and No). @param {PassInput} stored @param {number | string} n
+ * @param {import("./pass-tool.report.js").Prepared} prep @param {string} caller */
+function cardOf(stored, n, prep, caller) {
+  const { command, cwd, refusal } = stored;
+  if (command === undefined && "why" in prep.offer)
+    return { refusal: `Nothing can be filed: ${prep.offer.why} No card was shown. Nothing was posted.` }; // prettier-ignore
+  const head = command === undefined ? { title: FILE_TITLE } : { title: PASS_TITLE, command, cwd, refusal }; // prettier-ignore
+  const input = { ...head, ...(n ? { issue: n } : {}), ...prep.shown };
+  return { card: { toolName: PASS_TOOL, input, agent: caller, buttons: ONCE_BUTTONS } };
+}
+
+/** The answer to a no. @param {string} words @param {boolean} ran */
+function saidNo(words, ran) {
+  const nothing = ran ? "Nothing was run." : "Nothing was filed.";
+  return words ? `The owner said no, in these words: ${words}\n\n${nothing}` : `The owner said no. ${nothing}`; // prettier-ignore
+}
+
+/** After the owner's yes: with no command (#281), File posts exactly what the card showed and a
+ * yes with no File posts nothing; with one, the folder check, the run, then the post the owner
+ * clicked ("Run once and file an issue" / "Run once and add to #N"), whatever the run's exit; a
+ * failed post never runs the command again. @param {PassInput} input @param {PassInput} req
+ * @param {Reply} reply @param {import("./pass-tool.report.js").Prepared} prep
+ * @param {Required<PassDeps>} d @returns {Promise<string>} */
+async function afterYes(input, req, reply, prep, d) {
+  if (req.command === undefined || req.cwd === undefined || input.cwd === undefined) {
+    const posted = postAfterYes(reply, prep, d, false);
+    d.log("auto", { type: "pass", phase: "outcome", approved: "owner", ...postedFlag(posted) });
+    return posted || "The owner did not press File. Nothing was filed.";
   }
   const moved = folderChanged(input.cwd, req.cwd, d.projectDir);
   if (moved) {
     d.log("auto", { type: "pass", phase: "outcome", approved: false, moved: true });
-    return answer(moved);
+    return moved;
   }
   const r = await d.run(req.command, req.cwd);
-  // "Run once and file an issue": filed after the run, whatever its exit; a failed filing never
-  // runs the command again.
-  const filed = fileAfterRun(reply, prep, d.fileRun);
-  d.log("auto", { type: "pass", phase: "outcome", approved: "owner", exit: r.code, ms: r.ms, timedOut: r.timedOut, ...(filed ? { filed: filed.startsWith("Filed ") } : {}) }); // prettier-ignore
-  return answer(runAnswer(req, r, d, filed));
+  const filed = postAfterYes(reply, prep, d, true);
+  d.log("auto", { type: "pass", phase: "outcome", approved: "owner", exit: r.code, ms: r.ms, timedOut: r.timedOut, ...postedFlag(filed) }); // prettier-ignore
+  return runAnswer(req, r, d, filed);
 }
+
+/** The outcome log's `filed` flag: absent with no post line, true when it was posted.
+ * @param {string} line */
+const postedFlag = (line) => (line ? { filed: /^(Filed|Added) /.test(line) } : {});
 
 /** The real dependencies, with `deps` over them. @param {PassDeps} deps @returns {Required<PassDeps>} */
 function withDefaults(deps) {
@@ -206,13 +257,15 @@ export function makePassTool(deps) {
       "flow can do it. A refusal that names the tool or agent to use is followed, not passed. " +
       "No issue is needed: call it in the same turn as the refusal, with 2 to 4 search words for " +
       "the gap and the report you would file, all in this one call. Never ask in chat and " +
-      "never try another spelling of the refused command. Orchestrator only.",
+      "never try another spelling of the refused command. With no command it only asks the " +
+      "owner to file the framework issue (or add a line to the open one found): File or No. " +
+      "Orchestrator only.",
     {
       issue: z.union([z.number().int(), z.string()]).optional().describe("Optional: the project issue the refused step belongs to; a run that exits 0 clears its blocked mark."), // prettier-ignore
-      command: z.string().describe("The exact shell command, one string, as it was refused."),
-      cwd: z.string().describe("The absolute folder to run it in (a folder of this project)."),
-      refusal: z.string().describe("The refusal text the step got, pasted."),
-      searchWords: z.string().describe("2 to 4 words naming the gap, to look for an older framework issue by its title."), // prettier-ignore
+      command: z.string().optional().describe("The exact shell command, one string, as it was refused. Leave it out (and cwd and refusal) to only file a framework issue."), // prettier-ignore
+      cwd: z.string().optional().describe("The absolute folder to run it in (a folder of this project). Given only with command."), // prettier-ignore
+      refusal: z.string().optional().describe("The refusal text the step got, pasted. Needed with command."), // prettier-ignore
+      searchWords: z.string().describe("2 to 4 plain words naming the gap, to look for an open framework issue by its title."), // prettier-ignore
       report: z
         .object({
           title: z.string().describe("The framework issue's title."),

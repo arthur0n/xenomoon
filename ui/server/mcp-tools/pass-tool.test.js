@@ -137,12 +137,148 @@ test("no issue needed: the card opens with no issue, the run clears no blocked m
   assert.match(r, /Call the flow's own tool again \(for example publish\)/);
 });
 
-test("one title search in the framework repo; an older issue found is on the card", async () => {
-  const hit = { number: 194, title: "branch rename refused", state: "CLOSED" };
-  const w = world({ hits: [hit] });
+/** An open issue of the framework repo, as gh search gives it. */
+const OPEN_HIT = { number: 194, title: "branch rename refused", state: "OPEN", isPullRequest: false, repository: { nameWithOwner: "owner/framework" } }; // prettier-ignore
+/** The line the card shows and adds to an open issue found, word for word. */
+const LINE = `Seen again — ${REPORT.title} — what happened: ${REPORT.whatHappened} — expected: ${REPORT.expected}`; // prettier-ignore
+/** What the card shows of INPUT when the open issue OPEN_HIT is found. */
+const SHOWN_ADD = { ...noFilePart(SHOWN), older: { number: 194, title: OPEN_HIT.title, state: "open" }, addTo: { number: 194, line: LINE } }; // prettier-ignore
+
+test("one title search for open issues in the framework repo; an open issue found is on the card with the line to add", async () => {
+  const w = world({ hits: [OPEN_HIT] });
   await pass(INPUT, "main", /** @type {any} */ (w.d));
-  assert.deepEqual(w.searches, [["search", "issues", "branch", "rename", "-R", "owner/framework", "--match", "title", "--json", "number,title,state", "--limit", "1"]]); // prettier-ignore
-  assert.deepEqual(w.cards[0]?.input, { ...noFilePart(SHOWN), older: { ...hit, state: "closed" } }); // prettier-ignore
+  assert.deepEqual(w.searches, [["search", "issues", "branch", "rename", "-R", "owner/framework", "--match", "title", "--state", "open", "--json", "number,title,state,isPullRequest,repository", "--limit", "1"]]); // prettier-ignore
+  assert.deepEqual(w.cards[0]?.input, SHOWN_ADD);
+});
+
+test("a closed issue, a pull request or an issue of another repo is no hit: the card offers a new issue", async () => {
+  for (const hit of [
+    { ...OPEN_HIT, state: "CLOSED" },
+    { ...OPEN_HIT, isPullRequest: true },
+    { ...OPEN_HIT, repository: { nameWithOwner: "other/framework" } },
+    { number: 194, title: "branch rename refused", state: "OPEN" },
+  ]) {
+    const w = world({ hits: [hit] });
+    await pass(INPUT, "main", /** @type {any} */ (w.d));
+    assert.deepEqual(w.cards[0]?.input, SHOWN);
+  }
+});
+
+test("search words that are not plain words (an option, a qualifier) are refused before any search or card", async () => {
+  for (const searchWords of ["--repo other/x", "rename repo:other/x", "branch -R"]) {
+    const w = world();
+    const r = text(await pass({ ...INPUT, searchWords }, "main", /** @type {any} */ (w.d)));
+    assert.match(r, /^searchWords must be plain words/);
+    assert.deepEqual([w.cards.length, w.runs.length, w.searches.length], [0, 0, 0]);
+  }
+});
+
+test("an open issue found, file click: the command runs once, then the shown line is added there as a comment with the owner env", async () => {
+  const w = world({ hits: [OPEN_HIT], reply: { allow: true, values: { file: true } } });
+  const r = text(await pass(INPUT, "main", /** @type {any} */ (w.d)));
+  assert.equal(w.runs.length, 1);
+  const [f] = w.filings;
+  assert.deepEqual([w.filings.length, f?.afterRuns], [1, 1]);
+  assert.deepEqual([f?.cmd, f?.args], ["gh", ["issue", "comment", "194", "-R", "owner/framework", "--body-file", "-"]]); // prettier-ignore
+  assert.equal(f?.input, LINE, "the comment is the line the card showed");
+  assert.deepEqual(f?.env, { GH_TOKEN: "owner-token" });
+  assert.match(r, /Added the line to #194 as the owner showed it: https:\/\/example\.invalid\/issues\/9$/); // prettier-ignore
+});
+
+/** INPUT with no command: no cwd, no refusal. */
+const { command: _c, cwd: _w, refusal: _r, ...NO_CMD } = INPUT;
+const FILE_SHOWN = { title: "File a framework issue", issue: 42, file: FILE };
+
+test("no command: no folder or guard check, the card shows the issue only; File posts exactly it and runs nothing", async () => {
+  const w = world({ reply: { allow: true, values: { file: true } } });
+  w.d.guardsBroken = () => "the destructive-command check cannot run on this machine: x.sh";
+  const r = text(await pass(NO_CMD, "main", /** @type {any} */ (w.d)));
+  assert.deepEqual(w.cards[0]?.input, FILE_SHOWN);
+  assert.equal(w.runs.length, 0);
+  const [f] = w.filings;
+  assert.deepEqual([f?.cmd, f?.args, f?.input], ["gh", ["issue", "create", "-R", "owner/framework", "--title", FILE.title, "--body-file", "-"], FILE.body]); // prettier-ignore
+  assert.equal(r, "Filed the framework issue as the owner showed it: https://example.invalid/issues/9"); // prettier-ignore
+  assert.deepEqual(w.cleared, [], "no run, no blocked mark cleared");
+});
+
+test("no command, an open issue found: the card shows #N and the line; File adds it there", async () => {
+  const w = world({ hits: [OPEN_HIT], reply: { allow: true, values: { file: true } } });
+  const r = text(await pass(NO_CMD, "main", /** @type {any} */ (w.d)));
+  const { file: _f, ...rest } = FILE_SHOWN;
+  assert.deepEqual(w.cards[0]?.input, { ...rest, older: SHOWN_ADD.older, addTo: SHOWN_ADD.addTo });
+  assert.deepEqual([w.runs.length, w.filings[0]?.args[1], w.filings[0]?.input], [0, "comment", LINE]); // prettier-ignore
+  assert.match(r, /^Added the line to #194/);
+});
+
+test("no command: No, typed words, or a yes with no File click post nothing", async () => {
+  for (const reply of [
+    { allow: false },
+    { allow: false, values: { words: "not now" } },
+    { allow: true },
+  ]) {
+    const w = world({ reply });
+    const r = text(await pass(NO_CMD, "main", /** @type {any} */ (w.d)));
+    assert.deepEqual([w.cards.length, w.runs.length, w.filings.length], [1, 0, 0]);
+    assert.match(r, /Nothing was filed\.$/);
+  }
+});
+
+test("no command and nothing can be filed: refused before any card", async () => {
+  /** @type {[Parameters<typeof world>[0], RegExp][]} */
+  const cases = [
+    [{ names: { unreadable: "the denylist file cannot be read" } }, /a name list cannot be read \(the denylist file cannot be read\)/], // prettier-ignore
+    [{ names: { terms: [] } }, /no project names were found/],
+    [{ ownerRefusal: "GitHub identity: the owner is not logged in" }, /the owner is not logged in/],
+  ];
+  for (const [o, want] of cases) {
+    const w = world(o);
+    const r = text(await pass(NO_CMD, "main", /** @type {any} */ (w.d)));
+    assert.match(r, /^Nothing can be filed: /);
+    assert.match(r, want);
+    assert.match(r, /No card was shown\. Nothing was posted\.$/);
+    assert.deepEqual([w.cards.length, w.filings.length], [0, 0]);
+  }
+});
+
+test("command and cwd go together, and a command needs its refusal", async () => {
+  for (const input of [
+    { ...NO_CMD, command: "ls" },
+    { ...NO_CMD, cwd: code },
+    { ...INPUT, refusal: undefined },
+    { ...INPUT, refusal: " " },
+  ]) {
+    const w = world();
+    const r = text(await pass(/** @type {any} */ (input), "main", /** @type {any} */ (w.d)));
+    assert.match(r, /command and cwd go together|needs the refusal/);
+    assert.deepEqual([w.cards.length, w.runs.length, w.searches.length], [0, 0, 0]);
+  }
+});
+
+test("right before any post the name list is read again: unreadable, empty or a name in the text posts nothing", async () => {
+  const named = { ...REPORT, expected: "a way to rename it in alpha-site" };
+  /** @type {[Record<string, unknown>, unknown[], unknown, RegExp][]} */
+  const cases = [
+    [{}, [], { unreadable: "the denylist file cannot be read" }, /a name list could not be read/],
+    [{}, [OPEN_HIT], { terms: [] }, /no project names were found/],
+    [{ report: named }, [], { terms: ["alpha-app", "alpha-site"] }, /the text names a known project/], // prettier-ignore
+    [{ report: named }, [OPEN_HIT], { terms: ["alpha-app", "alpha-site"] }, /the text names a known project/], // prettier-ignore
+  ];
+  for (const [over, hits, after, want] of cases) {
+    for (const base of [INPUT, NO_CMD]) {
+      /** @type {Parameters<typeof world>[0]} */
+      const o = { hits, names: { terms: ["alpha-app"] }, reply: { allow: true, values: { file: true } } }; // prettier-ignore
+      o.onCard = () => {
+        o.names = /** @type {any} */ (after);
+      };
+      const w = world(o);
+      const r = text(await pass({ ...base, ...over }, "main", /** @type {any} */ (w.d)));
+      assert.equal(w.cards.length, 1);
+      assert.equal(w.filings.length, 0, "nothing posted");
+      assert.match(r, /Not posted: right before the post /);
+      assert.match(r, want);
+      assert.doesNotMatch(r, /alpha-site/, "the answer never names the matched name");
+    }
+  }
 });
 
 test("a failed search still opens the card, with no older issue and the file part kept, and Run once runs", async () => {

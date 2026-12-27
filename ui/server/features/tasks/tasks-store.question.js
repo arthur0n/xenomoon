@@ -9,6 +9,19 @@ import { contextRefusal } from "../../../lib/card-context.js";
 /** @typedef {import("../../../lib/types.js").TaskOption} TaskOption */
 /** @typedef {import("../../../lib/types.js").QuestionPreset} QuestionPreset */
 
+/** Why an op on a preset question task is refused, or undefined. A preset question's answer is
+ * the owner's (answeredPreset reads the newest one), so only the browser board updates or removes
+ * it; an agent removing or rewriting one would make an older answer the newest. Moved here from
+ * tasks-store.js (its line cap, #283).
+ * @param {Task[]} list @param {{ op: string, id?: string }} op
+ * @param {import("./tasks-store.js").OpOrigin} origin @returns {string | undefined} */
+export function presetGuard(list, op, origin) {
+  if (origin.by === "owner" || (op.op !== "update" && op.op !== "remove")) return undefined;
+  const target = list.find((t) => t.id === op.id);
+  if (target?.kind !== "question" || !target.preset) return undefined;
+  return `op "${op.op}" refused: ${op.id} is a preset question ("${target.preset}"); it and its answer are the owner's, changed only from the board. For a new answer, ask again with the ask tool, kind "${target.preset}".`;
+}
+
 /** Normalize a question title for idempotent matching: trim, lowercase, collapse
  * internal whitespace. The single source of truth for "same question" used by both
  * the addQuestion dedup and the inline-ask block (session.js canUseTool).

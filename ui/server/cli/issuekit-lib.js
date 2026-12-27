@@ -348,11 +348,10 @@ export function resolveCodeRepo(flags, cwd = process.cwd(), config) {
   const flagRepo = str(flags.repo);
   if (flagRepo) return flagRepos(flagRepo, cwd, config, cliVerb()).code;
   const dir = codeFolder(cwd);
-  const child = dir === cwd ? undefined : dir; // gh asks there; else in the process cwd, as before
-  const found = child || config === undefined ? findConfig(dir) : config;
+  const found = dir !== cwd || config === undefined ? findConfig(dir) : config;
   const repo = configuredRepo(dir, found);
   if (repo) return repo;
-  const here = folderRepo(child);
+  const here = folderRepo(dir); // #283: gh asks in the folder given, never in the process cwd
   if (here.repo) return here.repo;
   throw new Error(
     "No repo. Pass --repo owner/name, run `issuekit init`, or run inside a GitHub repo.",

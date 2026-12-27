@@ -47,10 +47,13 @@ test("earlyClose of x#12 reads its state at acme/x: CLOSED there lets it go to D
   assert.equal(d.calls[0]?.[4], "acme/x");
 });
 
-test("issuesReader of x#12 reads at acme/x with number 12, even where the parent has no remote; a bare number as before", () => {
+test("issuesReader of x#12 reads at acme/x with number 12, even where the parent has no remote; a bare number stops (#283)", () => {
   const d = ghOf({});
   assert.deepEqual({ ...issuesReader(WS, { gh: d.gh }, "x#12"), gh: null }, { repo: "acme/x", number: "12", gh: null }); // prettier-ignore
-  assert.deepEqual({ ...issuesReader(WS, d, 84), gh: null }, { repo: "acme/issues", number: "84", gh: null }); // prettier-ignore
+  const none = "the home repo of #84 is not known; give it with repo on op flow";
+  assert.throws(() => issuesReader(WS, d, 84), { message: none });
+  assert.throws(() => issueStateOf(84, WS, d), { message: none });
+  assert.deepEqual(d.calls, []);
 });
 
 test("Done's exit of x#12 reads its proof comments on acme/x, issue 12", () => {

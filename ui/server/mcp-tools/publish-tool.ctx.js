@@ -5,6 +5,7 @@ import { readHowFar } from "../cli/how-far.js";
 import { codeFolder, resolveRepo, run } from "../cli/issuekit-lib.js";
 import { issueAt } from "../cli/issuekit-issue-ref.js";
 import { parseIssueRef } from "../../lib/issue-ref.js";
+import { homeChild } from "../../lib/github-context.js";
 import { parseJson } from "./publish-parts.io.js";
 
 /** @typedef {import("../cli/how-far.js").HowFar} HowFar */
@@ -18,6 +19,9 @@ const READ_TIMEOUT_MS = 30_000;
  * @param {string} issue @param {string} projectDir @param {{ run?: typeof run }} [opts]
  * @returns {HowFar} */
 export function readIssueHowFar(issue, projectDir, { run: exec = run } = {}) {
+  // #283: a bare number where the repos keep their own lists names no repo: it stops (THROWS),
+  // never read in the folder gh runs in (the hub's own repo).
+  homeChild(issue, projectDir);
   const dir = codeFolder(projectDir);
   // A repo key `x#12` (#265) is read at its home, by its number (issueAt).
   const keyed = parseIssueRef(issue)?.repo ? issueAt("", issue, projectDir) : null;

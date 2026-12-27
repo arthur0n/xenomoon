@@ -69,6 +69,35 @@ test("one repo: the result equals locateIssueTree's, as a list of one, or its er
   assert.ok("error" in locateIssueTree("159", "/p", gone));
 });
 
+// ── #283: repos x, y, z with their own issue lists: only the issue's home child is read ─────────
+const X = "/w/x";
+const Y = "/w/y";
+const XYZ = /** @type {typeof WS} */ (/** @type {unknown} */ ({ repos: ["x", "y", "z"].map((n) => ({ name: n, dir: `/w/${n}` })) })); // prettier-ignore
+/** io over x, y, z whose home (github-context homeChild) is x. @param {Parameters<typeof io>[0]} o */
+const inX = (o) => ({ ...io({ ...o, ws: XYZ }), home: () => ({ name: "x", dir: X }) });
+
+test("x#243 in its home x: the number's worktree <x>-243 on fix/243-… is its tree; y is not read", () => {
+  const r = inX({ linked: { [X]: [`${X}-243`] }, branches: { [`${X}-243`]: "fix/243-thing", [Y]: "fix/x-243-other" } }); // prettier-ignore
+  assert.deepEqual(locateIssueTrees("x#243", "/w", r), [{ repo: "x", worktree: `${X}-243`, branch: "fix/243-thing", head: HEAD.toLowerCase(), main: X }]); // prettier-ignore
+  const main = inX({ ways: { [X]: INMAIN }, branches: { [X]: "fix/243-thing" } });
+  assert.deepEqual(locateIssueTrees("x#243", "/w", main), [{ repo: "x", worktree: X, branch: "fix/243-thing", head: HEAD.toLowerCase(), main: X }]); // prettier-ignore
+});
+
+test("x#243: its key's worktree counts; both <x>-x-243 and <x>-243 registered are refused with paths and heads", () => {
+  const key = inX({ linked: { [X]: [`${X}-x-243`] }, branches: { [`${X}-x-243`]: "fix/x-243-a" } });
+  assert.deepEqual(locateIssueTrees("x#243", "/w", key), [{ repo: "x", worktree: `${X}-x-243`, branch: "fix/x-243-a", head: HEAD.toLowerCase(), main: X }]); // prettier-ignore
+  const both = inX({ linked: { [X]: [`${X}-x-243`, `${X}-243`] }, branches: { [`${X}-x-243`]: "fix/x-243-a", [`${X}-243`]: "fix/243-b" } }); // prettier-ignore
+  assert.deepEqual(locateIssueTrees("x#243", "/w", both), { error: `x: two worktrees hold the work of x#243: ${X}-x-243 (head ${HEAD}) and ${X}-243 (head ${HEAD}); keep one`, stop: true }); // prettier-ignore
+});
+
+test("outside its home the number's worktree and branch do not name x#243; a bare number with no home is refused", () => {
+  const shared = { ...io({ ws: XYZ, linked: { [X]: [`${X}-243`] }, branches: { [`${X}-243`]: "fix/243-thing" } }), home: () => null }; // prettier-ignore
+  assert.deepEqual(locateIssueTrees("x#243", "/w", shared), { error: "no repo of the workspace has the work of #x#243 (looked at x, y, z)" }); // prettier-ignore
+  const none = { ...inX({ branches: {} }), home: () => { throw new Error("the home repo of #243 is not known; give it with repo on op flow"); } }; // prettier-ignore
+  // A refusal Publish stops on (`stop`, #283); "no repo has the work" above is no refusal.
+  assert.deepEqual(locateIssueTrees("243", "/w", none), { error: "the home repo of #243 is not known; give it with repo on op flow", stop: true }); // prettier-ignore
+});
+
 test("treeFor: the tree of the named repo; another repo's absence is refused, naming it", () => {
   const trees = [{ repo: "alpha-app", worktree: "/a", branch: "b", head: "h", main: "/a" }];
   assert.equal(treeFor(trees, "alpha-app", "159"), trees[0]);

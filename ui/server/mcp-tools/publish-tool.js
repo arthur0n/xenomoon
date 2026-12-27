@@ -402,11 +402,13 @@ function noTreeFacts(d, issue, ways) {
  * pull requests the board's Publish check reads; then the final move, as after a full run. The
  * blocked key's head is the pull request's head commit (push-to-main: the commit on main); the
  * same refusal on it with nothing changed is not run again, as with the tree (#190).
- * @param {Deps} d @param {string} issue @param {{ error: string, main?: string }} tree
+ * @param {Deps} d @param {string} issue @param {import("../cli/issue-tree.js").NoTree} tree
  * @param {{ ways: WaysOfWorking | null, howFar: HowFar, retry: () => void, state: FlowState, again: boolean, progress?: Progress }} o
  * @returns {Promise<string>} */
 async function withoutTree(d, issue, tree, { ways, howFar, retry, state, again, progress }) {
   const refuse = (/** @type {string} */ more) => `publish refused: the work of ${issueLabel(issue)} cannot be found: ${tree.error}${more}. ${NOTHING_RUN}`; // prettier-ignore
+  // #283: a refusal of the locator (home not known, two worktrees) stops here: nothing runs, no cleanup.
+  if (tree.stop) return refuse("");
   // #198: at 2+ repos the repos with no tree any more run their no-tree parts (publish-tool.repos.js).
   if (!tree.main && manyRepos(d)) return publishRepos([], { issue, state, again, howFar, progress }, d, kitOf(retry), tree.error); // prettier-ignore
   if (!tree.main) return refuse("");

@@ -180,41 +180,22 @@ const xyz = (o, calls) => ({
 /** The `issue view` reads of `calls`: `<number> <list> <fields>`. @param {string[][]} calls */
 const issueReads = (calls) => calls.filter((c) => c[0] === "issue").map((c) => `${c[2]} ${c[4]} ${c[6]}`); // prettier-ignore
 
-test("x#1: the issue in x's list only, work in x and y, z skipped with its line; How far read once at x; nothing refused", () => {
+test("x#1 (#283): only its home x is read; there (#1) cites it; y is not read; How far read once at x", () => {
   /** @type {string[][]} */ const calls = [];
-  const branch = { x: "feat: a thing (x#1)", y: "feat: its other half (x#1)" };
+  const branch = { x: "feat: a thing (#1)", y: "feat: its other half (x#1)" };
   const f = gatherPublishFacts("x#1", "/w", xyz({ lists: { "acme/x": "How far: commit" }, branch }, calls)); // prettier-ignore
-  assert.deepEqual(publishReady(f), {
-    ready: true,
-    note: "z · skipped: no pull request, commit on main or branch of x#1",
-  });
+  assert.deepEqual(publishReady(f), { ready: true });
   assert.deepEqual(issueReads(calls), ["1 acme/x body"]);
   assert.equal(f.howFar, "commit");
-  assert.deepEqual(f.repos?.map((r) => [r.child, r.takesPart, r.facts.howFar]), [["x", true, "commit"], ["y", true, "commit"], ["z", false, "commit"]]); // prettier-ignore
+  assert.deepEqual(f.repos?.map((r) => [r.child, r.takesPart, r.facts.howFar]), [["x", true, "commit"]]); // prettier-ignore
 });
 
-test("a bare 1 of an older flow: its home found by the new-flow list read (x); PRs in x and y; z skipped", () => {
+test("a bare 1 where the repos keep their own lists (#283): refused, home not known; no list is read", () => {
   /** @type {string[][]} */ const calls = [];
-  const row = (/** @type {number} */ number) => ({ number, title: "fix (#1)", body: "", state: "OPEN", baseRefName: "main", headRefName: "f", headRefOid: "h" }); // prettier-ignore
-  const prs = { "acme/x": [row(7)], "acme/y": [row(8)] };
-  const f = gatherPublishFacts(1, "/w", xyz({ lists: { "acme/x": "How far: pull request opened" }, prs }, calls)); // prettier-ignore
-  assert.deepEqual(publishReady(f), {
-    ready: true,
-    note: "z · skipped: no pull request, commit on main or branch of #1",
-  });
-  const lists = ["x", "y", "z"].map((r) => `1 acme/${r} state,url`);
-  assert.deepEqual(issueReads(calls), [...lists, "1 acme/x body"]);
-  assert.equal(f.howFar, "pr");
-});
-
-test("a bare 1 in two lists is refused, naming both keys; a list that cannot be read refuses", () => {
   const both = { "acme/x": "How far: commit", "acme/y": "How far: commit" };
-  const two = publishReady(gatherPublishFacts(1, "/w", xyz({ lists: both }, [])));
-  assert.equal(two.ready, false);
-  assert.match(two.ready ? "" : two.missing, /^issue #1 is in 2 issue lists: x#1 \(open\), y#1 \(open\)\./); // prettier-ignore
-  const down = { "acme/x": "How far: commit", "acme/y": "!gh: HTTP 502" };
-  const unread = publishReady(gatherPublishFacts(1, "/w", xyz({ lists: down }, [])));
-  assert.match(unread.ready ? "" : unread.missing, /the issue list of repo y \(acme\/y\) could not be read \(gh: HTTP 502\)/); // prettier-ignore
+  const v = publishReady(gatherPublishFacts(1, "/w", xyz({ lists: both }, calls)));
+  assert.deepEqual(v, { ready: false, missing: "the home repo of #1 is not known; give it with repo on op flow" }); // prettier-ignore
+  assert.deepEqual(issueReads(calls), []);
 });
 
 test("one repo (no issuesRepo): every read on the code repo, (#5) cites, (issue 5) does not, as on main", () => {

@@ -1,7 +1,8 @@
 // #265 the Design's proof, end to end with the switch on: a project of three repos x, y, z (owner
 // acme), each with its own issue list. The workspace is a real temp folder (its manifest names the
 // repos, read by ownListRepos / homeOfKey); gh and git are faked, no network. The board is driven
-// by the same units the tasks tool runs: resolvedFlowOp (with projectIssueCtx) then setFlow.
+// by the same units the tasks tool runs: resolvedFlowOp (with projectIssueCtx) then setFlow. A new
+// bare number takes its repo from op "flow" `repo` (#283); no issue list is searched.
 // The Design notes of x#1 are written through the design publisher (publishDesign), gh faked.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -25,32 +26,13 @@ writeFileSync(path.join(WS, ".xenomoon", "workspace.json"), JSON.stringify(manif
 for (const n of NAMES) mkdirSync(path.join(WS, n));
 const NOW = "2026-12-26T10:00:00.000Z";
 
-/** Each repo's own issue list: issue number → state. */
-const LISTS = /** @type {Record<string, Record<string, string>>} */ ({
-  "acme/x": { 1: "OPEN" },
-  "acme/y": { 1: "OPEN", 7: "OPEN" },
-  "acme/z": {},
-});
-
-/** A gh runner over LISTS (`gh issue view N -R <slug> --json state,url`), logging each read.
- * @param {string[]} reads */
-const fakeRun = (reads) =>
-  /** @type {typeof import("../../cli/issuekit-lib.js").run} */ (
-    (_cmd, args) => {
-      const [n = "", slug = ""] = [String(args[2]), String(args[4])];
-      reads.push(`${slug}#${n}`);
-      const state = LISTS[slug]?.[n];
-      if (!state) return { status: 1, out: "", err: `GraphQL: Could not resolve to an issue or pull request with the number of ${n}.` }; // prettier-ignore
-      return { status: 0, out: JSON.stringify({ state, url: `https://github.com/${slug}/issues/${n}` }), err: "" }; // prettier-ignore
-    }
-  );
-
 /** The tasks tool's op "flow" on `list` in the project at `dir`: its issue read (resolvedFlowOp,
- * the project's real repo reader, the lists over fakeRun), then the flow machine (setFlow).
- * @param {Task[]} list @param {{ issue: string | number, to?: string }} op @param {string} dir @param {string[]} reads
+ * the project's real repo reader; no issue list is read, #283), then the flow machine (setFlow).
+ * `_reads` is kept by the callers' asserts: nothing reads a list, so it stays empty.
+ * @param {Task[]} list @param {{ issue: string | number, to?: string, repo?: string }} op @param {string} dir @param {string[]} _reads
  * @returns {{ list: Task[], error?: string }} */
-function flowOp(list, op, dir, reads) {
-  const found = resolvedFlowOp(list, { op: "flow", ...op }, projectIssueCtx(dir, { run: fakeRun(reads) })); // prettier-ignore
+function flowOp(list, op, dir, _reads) {
+  const found = resolvedFlowOp(list, { op: "flow", ...op }, projectIssueCtx(dir));
   if ("error" in found) return { list, error: found.error };
   return setFlow(list, found.op, NOW);
 }
@@ -88,7 +70,7 @@ test("(b) a bare 1 is then refused, naming both; nothing is written", () => {
   assert.deepEqual(reads, []);
 });
 
-test("(c) x#1 at Publish: commits citing (x#1) in x and y are both sent, z is skipped with its line, nothing refused", () => {
+test("(c) x#1 at Publish: only its home x is read (#283); its commit there is sent, nothing refused", () => {
   /** @type {string[][]} */ const calls = [];
   const subjects = /** @type {Record<string, string>} */ ({ x: "feat: a thing (x#1)", y: "feat: its other half (x#1)" }); // prettier-ignore
   /** @type {import("./publish-check.js").PublishDeps} */
@@ -114,8 +96,11 @@ test("(c) x#1 at Publish: commits citing (x#1) in x and y are both sent, z is sk
     },
   };
   const f = gatherPublishFacts("x#1", WS, deps);
-  assert.deepEqual(publishReady(f), { ready: true, note: "z · skipped: no pull request, commit on main or branch of x#1" }); // prettier-ignore
-  assert.deepEqual(f.repos?.map((r) => [r.child, r.takesPart]), [["x", true], ["y", true], ["z", false]]); // prettier-ignore
+  assert.deepEqual(publishReady(f), { ready: true });
+  assert.deepEqual(
+    f.repos?.map((r) => [r.child, r.takesPart]),
+    [["x", true]],
+  );
   const issueReads = calls.filter((c) => c[0] === "issue").map((c) => `${c[2]} ${c[4]}`);
   assert.deepEqual(
     issueReads,
@@ -153,13 +138,14 @@ test("(c) x#1 at Design: its Design and Plan notes land on issue 1 of x's own li
   assert.deepEqual(reads, []);
 });
 
-test("(d) a new bare number that only y's list has becomes y#N, each list read once", () => {
+test("(d) #283 a new bare number is y#N when its repo y is given; alone it is refused; no list is read", () => {
   /** @type {string[]} */ const reads = [];
-  const r = flowOp(board, { issue: 7 }, WS, reads);
+  assert.match(String(flowOp(board, { issue: 7 }, WS, reads).error), /^op "flow" refused: issue #7 names no repo/); // prettier-ignore
+  const r = flowOp(board, { issue: 7, repo: "y" }, WS, reads);
   assert.equal(r.error, undefined);
   assert.deepEqual(openKeys(r.list), ["x#1", "y#1", "y#7"]);
   assert.equal(issueLabel("y#7"), "y#7");
-  assert.deepEqual(reads, ["acme/x#7", "acme/y#7", "acme/z#7"]);
+  assert.deepEqual(reads, []);
 });
 
 test("a normal one-repo project shows no change: a bare 1 is #1, no list read, a repo key refused", () => {

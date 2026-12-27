@@ -47,6 +47,7 @@ function args(input) {
     package: undefined,
     adopt: undefined,
     accept: undefined,
+    repo: undefined,
     why: undefined,
     ...input,
   };

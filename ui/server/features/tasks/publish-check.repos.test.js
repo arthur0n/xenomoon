@@ -31,15 +31,17 @@ const logOf = (s) => (args) => (args[1] === "--merges" || !s ? "" : `${"c".repea
 function deps(prs, local = {}) {
   return {
     workspace: () => ({ repos: [{ name: "alpha-app", dir: APP }, { name: "alpha-site", dir: SITE }] }), // prettier-ignore
+    // #283: the children share one issue list (alpha-app's), so a bare 159 is read there and every
+    // child is read; with their own lists a bare number is refused (publish-check.two-repos.test.js).
     repo: (dir) => {
-      if (dir === APP) return "o/alpha-app";
-      if (dir === SITE) return "o/alpha-site";
+      if (dir === APP) return { code: "o/alpha-app", issues: "o/alpha-app", form: "hash" };
+      if (dir === SITE) return { code: "o/alpha-site", issues: "o/alpha-app", form: "hash" };
       throw new Error(`no code repo at ${dir}`);
     },
     ways: (dir) => (dir === ROOT ? WAYS : null),
     config: () => null,
     gh: (args) => {
-      // #265: the issue lives in alpha-app's list only (in both, a bare 159 would be refused).
+      // #265: the issue lives in alpha-app's list.
       if (args[0] === "issue" && args[4] !== "o/alpha-app")
         throw new Error("GraphQL: Could not resolve to an issue or pull request with the number of 159."); // prettier-ignore
       if (args[0] === "issue") return JSON.stringify({ body: "How far: merged", state: "OPEN", url: "u/issues/159" }); // prettier-ignore

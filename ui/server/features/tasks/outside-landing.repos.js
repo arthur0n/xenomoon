@@ -26,8 +26,8 @@ const NEED = Symbol("need");
 /** The newest citing PR into main of `code`, as steps: citingPr is replayed with the gh answers
  * read so far until it needs none more. THROWS on a failed gh read.
  * @param {string} repo @param {string} code @param {string} issue @param {RefForm} form
- * @returns {GitSteps<import("../../cli/issue-landing.js").CitingPr | null>} */
-function* prSteps(repo, code, issue, form) {
+ * @param {boolean} inHome @returns {GitSteps<import("../../cli/issue-landing.js").CitingPr | null>} */
+function* prSteps(repo, code, issue, form, inHome) {
   /** @type {Map<string, GitResult>} */
   const answers = new Map();
   /** The gh call citingPr asked for last, not answered yet. @type {string[]} */
@@ -44,7 +44,7 @@ function* prSteps(repo, code, issue, form) {
   };
   for (;;) {
     try {
-      return citingPr(gh, code, issue, "main", form);
+      return citingPr(gh, code, issue, "main", form, undefined, { inHome });
     } catch (e) {
       if (e !== NEED) throw e;
     }
@@ -59,17 +59,18 @@ const BASES = ["main", "develop"];
 /** The checked-out branch of `repo` (its main checkout or a registered worktree) that is named for
  * `issue` or holds a commit citing it that main does not (`citesSteps`, the Publish check's rule);
  * "" when none, null when git failed.
- * @param {string} repo @param {string} issue @param {RefForm} form @returns {GitSteps<string | null>} */
-function* branchSteps(repo, issue, form) {
+ * @param {string} repo @param {string} issue @param {RefForm} form @param {boolean} inHome
+ * @returns {GitSteps<string | null>} */
+function* branchSteps(repo, issue, form, inHome) {
   const r = yield { repo, args: ["worktree", "list", "--porcelain"] };
   if (r.status !== 0) return null;
   const names = r.out
     .split("\n")
     .filter((l) => l.startsWith("branch refs/heads/"))
     .map((l) => l.slice("branch refs/heads/".length));
-  const named = names.find((b) => branchIsForIssue(b, issue));
+  const named = names.find((b) => branchIsForIssue(b, issue, { inHome }));
   if (named) return named;
-  const facts = { ...emptyFacts(issue), form };
+  const facts = { ...emptyFacts(issue), form, inHome };
   for (const b of names.filter((n) => !BASES.includes(n))) {
     // The Publish check's own rule, its git read as steps (a base repo commit cites nothing, #236).
     let hit;
@@ -86,11 +87,11 @@ function* branchSteps(repo, issue, form) {
 /** What one repo shows for `issue`, or null when a read failed. The citing PR is read first: an
  * open one is unfinished work whatever main holds.
  * @param {RepoReads} reads @param {string} repo @param {string} issue
- * @param {string | undefined} landAfter @returns {GitSteps<RepoAnswer | null>} */
-function* repoAnswer(reads, repo, issue, landAfter) {
+ * @param {string | undefined} landAfter @param {boolean} inHome @returns {GitSteps<RepoAnswer | null>} */
+function* repoAnswer(reads, repo, issue, landAfter, inHome) {
   const { code, form } = yield* reads.codeOf(repo);
   if (!code) return null;
-  const pr = yield* prSteps(repo, code, issue, form);
+  const pr = yield* prSteps(repo, code, issue, form, inHome);
   if (pr && !pr.merged) return { pending: `PR #${pr.number} of ${code} is not merged` };
   const found = yield* reads.landings(repo);
   if (!found) return null;
@@ -98,19 +99,20 @@ function* repoAnswer(reads, repo, issue, landAfter) {
   if (best) return { landed: { repo, ref: best.ref, sha: best.sha } };
   if (pr && commitLands({ cited: [issue], time: pr.mergedAt ?? "" }, issue, landAfter))
     return { landed: { repo, ref: "main", sha: pr.mergeCommit } };
-  const branch = yield* branchSteps(repo, issue, form);
+  const branch = yield* branchSteps(repo, issue, form, inHome);
   if (branch === null) return null;
   return branch ? { pending: `branch ${branch} in ${repo} is not merged` } : { none: true };
 }
 
 /**
  * The check over every repo of a 2+-repo project: ready with one commit per landed repo when no
- * repo is pending and none failed; else not ready, saying why.
+ * repo is pending and none failed; else not ready, saying why. `inHome` (#283): `repos` is the
+ * issue's home alone, where `(#N)` and `fix/N-…` name repo key `x#N` too.
  * @param {RepoReads} reads @param {string[]} repos @param {string} issue
- * @param {string | undefined} landAfter
+ * @param {string | undefined} landAfter @param {boolean} [inHome]
  * @returns {GitSteps<{ ready: true, outside: OutsideLanding[] } | { ready: false, missing: string }>}
  */
-export function* allReposSteps(reads, repos, issue, landAfter) {
+export function* allReposSteps(reads, repos, issue, landAfter, inHome = false) {
   /** @type {OutsideLanding[]} */
   const landed = [];
   /** @type {string[]} */
@@ -120,7 +122,7 @@ export function* allReposSteps(reads, repos, issue, landAfter) {
   for (const repo of repos) {
     let a;
     try {
-      a = yield* repoAnswer(reads, repo, issue, landAfter);
+      a = yield* repoAnswer(reads, repo, issue, landAfter, inHome);
     } catch {
       a = null;
     }

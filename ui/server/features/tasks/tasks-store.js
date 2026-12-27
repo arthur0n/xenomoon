@@ -33,7 +33,7 @@ import { adoptedVerdict } from "./publish-check.adopted.js";
 import { unlandedCount, useFlowWriter } from "../library/land.js";
 import { changeDirFor, repoChangeFolders } from "../library/change-folder.js";
 import { sliceOp } from "./tasks-store.slice.js";
-import { fileQuestion, openQuestionIn } from "./tasks-store.question.js";
+import { fileQuestion, openQuestionIn, presetGuard } from "./tasks-store.question.js";
 export { normalizeQ } from "./tasks-store.question.js";
 import { ownerAnswer } from "./tasks-store.answer.js";
 import {
@@ -64,6 +64,8 @@ import { isAsyncTodo } from "../../../lib/async-todo.js";
 import { issueArg, issueLabel } from "../../../lib/issue-ref.js";
 import { ownListRepoNames } from "../../../lib/github-context.js";
 import { projectIssueCtx, resolvedFlowOp, tagIssue } from "./tasks-store.issue.js";
+import { renamedMove } from "./tasks-store.rename.js";
+import { boardWritten, heldWrite, stagedBoard } from "./tasks-store.stage.js";
 
 // A land records what it wrote on the flow through this file's one flow writer (#76).
 useFlowWriter(writeFlowRecord);
@@ -96,10 +98,10 @@ export function reapHandoffs() {
 }
 
 /** Read the persisted list: the owner board, plus the tasks of a legacy child board whose ids
- * it lacks (see `legacyPath`).
+ * it lacks (see `legacyPath`). A staged board (tasks-store.stage.js, #283) is read instead.
  * @returns {Task[]} */
 export function readTasks() {
-  return readProjectBoard(PROJECT_DIR);
+  return stagedBoard() ?? readProjectBoard(PROJECT_DIR);
 }
 
 /** readTasks that tells an unreadable board apart from an empty one (#192): `{ ok: false }` when
@@ -112,13 +114,16 @@ export function readTasksChecked() {
 
 /** Write the owner board in one rename (writeAtomic: a reader sees the old or the new board, never
  * a torn one, #192); a legacy child board, now merged into it, is renamed aside
- * (`tasks.json.merged`, kept on disk, never read again). Throws when the write fails. @param {Task[]} list */
+ * (`tasks.json.merged`, kept on disk, never read again). Throws when the write fails. While a
+ * board is staged (#283) it is kept in memory instead. @param {Task[]} list */
 export function writeTasks(list) {
+  if (heldWrite(list)) return;
   mkdirSync(path.dirname(tasksPath()), { recursive: true });
   const written = writeAtomic(tasksPath(), JSON.stringify(list, null, 2) + "\n");
   if ("error" in written) throw new Error(written.error);
   const legacy = legacyPath();
   if (legacy && existsSync(legacy)) renameSync(legacy, `${legacy}.merged`);
+  boardWritten(list);
 }
 
 /** The bound project's flow rules, read at each op so a changed settings file applies without
@@ -189,18 +194,6 @@ function flowGuard(list, op, origin) {
     return `op "${op.op}" refused: ${op.id} is ${what}; only op "flow" changes it (op "flow" with to "done" closes it: from proof, or before Contract once its GitHub issue is closed, which is no delivery; from done its one exit is to "proof-failed", once the newest proof comment says failed), and only the owner can remove an open one from the board.`;
   }
   return undefined;
-}
-
-/** Why an op on a preset question task is refused, or undefined. A preset question's answer is
- * the owner's (answeredPreset reads the newest one), so only the browser board updates or removes
- * it; an agent removing or rewriting one would make an older answer the newest.
- * @param {Task[]} list @param {{ op: string, id?: string }} op @param {OpOrigin} origin
- * @returns {string | undefined} */
-function presetGuard(list, op, origin) {
-  if (origin.by === "owner" || (op.op !== "update" && op.op !== "remove")) return undefined;
-  const target = list.find((t) => t.id === op.id);
-  if (target?.kind !== "question" || !target.preset) return undefined;
-  return `op "${op.op}" refused: ${op.id} is a preset question ("${target.preset}"); it and its answer are the owner's, changed only from the board. For a new answer, ask again with the ask tool, kind "${target.preset}".`;
 }
 
 /** Why an add is refused for a new ASYNC TODO (#216: a real to-do of the owner, never a question)
@@ -274,7 +267,7 @@ function nextOp(list, issue, rules) {
  * waiting state IS written). `info` is op "flow"'s and op "next"'s status line. Every board mutation
  * path (tasks tool, browser task_update) goes through here, so the flow-task guard
  * lives here and nowhere else.
- * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, _agentId?: string, _session?: string, answer?: string, typed?: boolean, issue?: string | number, to?: string, waitsFor?: string | number, confirmed?: boolean, why?: string, slice?: number, red?: boolean, package?: unknown, adopt?: unknown, accept?: unknown, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string, issue?: string | number }> }} op
+ * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, _agentId?: string, _session?: string, answer?: string, typed?: boolean, issue?: string | number, repo?: string, to?: string, waitsFor?: string | number, confirmed?: boolean, why?: string, slice?: number, red?: boolean, package?: unknown, adopt?: unknown, accept?: unknown, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string, issue?: string | number }> }} op
  *   `_session` is the store's own (from `origin.session`): a value the caller put there is replaced
  * @param {string} now
  * @param {OpOrigin} [origin] default: not the owner, no session
@@ -405,8 +398,12 @@ function readRepaired(now) {
  * @param {boolean} [ownerPick] the owner's pick on a card (pickMove): the pause does not refuse it
  * @returns {{ list: Task[], error?: string, info?: string }} */
 function flowOp(list, given, now, publishDeps, ownerPick) {
-  const found = resolvedFlowOp(list, given, projectIssueCtx(PROJECT_DIR, publishDeps));
+  const found = resolvedFlowOp(list, given, projectIssueCtx(PROJECT_DIR));
   if ("error" in found) return { list, error: found.error };
+  // The repo given renames a number-only flow (#283): the op runs again on the renamed board,
+  // staged; only an accepted one is stored (renamedMove).
+  if (found.rename)
+    return renamedMove(list, given, { ...found, rename: found.rename }, ownerPick, { run: (l, o) => flowOp(l, o, now, publishDeps, ownerPick), write: writeTasks }); // prettier-ignore
   const op = found.op;
   // The owner's pick and a move of the server's own (no session) skip the hold and set nothing (#271).
   const session = ownerPick ? undefined : op._session;

@@ -99,6 +99,26 @@ test("a commit on local main only lands the issue (no upstream, no fetch)", () =
   assert.deepEqual(c, { ready: true, outside: { repo: root, ref: "main", sha: A } });
 });
 
+test("#283: x#7 is read in its home x only, where (#7) lands it; y is not read; a bare 7 with no home is not ready", () => {
+  const X = path.join(root, "x");
+  const Y = path.join(root, "y");
+  const { git, calls } = fakeGit({ [X]: { local: [[A, LATER, "feat: x (#7)"]] }, [Y]: { local: [[B, LATER, "feat: y (x#7)"]] } }); // prettier-ignore
+  const gh = () => ({ status: 0, out: "[]" });
+  const opts = { projectDir: root, git, gh, formOf: () => /** @type {const} */ ("hash"), codeOf: () => "acme/x", repos: () => [X, Y] }; // prettier-ignore
+  const c = makeLandingCheck({ ...opts, home: () => ({ dir: X }) })("x#7", state());
+  assert.equal(c.ready, true, JSON.stringify(c));
+  assert.match(JSON.stringify(c), new RegExp(A));
+  assert.deepEqual(
+    calls.filter((l) => l.startsWith("y ")),
+    [],
+  );
+  const none = "the home repo of #7 is not known; give it with repo on op flow";
+  const home = () => {
+    throw new Error(none);
+  };
+  assert.deepEqual(makeLandingCheck({ ...opts, home })("7", state()), { ready: false, missing: none }); // prettier-ignore
+});
+
 test("#236: which commits are the base repo's cannot be read → not ready, nothing lands", () => {
   const c = checkOver({ [root]: { mergesFail: true, local: [[A, LATER, "feat: x (#7)"]] } })("7", state({ landAfter: T0 })); // prettier-ignore
   assert.equal(c.ready, false);

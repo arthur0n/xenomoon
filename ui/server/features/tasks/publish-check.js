@@ -12,7 +12,7 @@ import { READ_TIMEOUT_MS } from "../../cli/ci-run.js";
 import { issueDeployed } from "../../cli/deployed.js";
 import { readWaysOfWorking } from "../../../lib/ways-of-working.js";
 import { STOP_IDS, landingPoint, routeStop, stopAllows, stopLandsOnMain } from "../../../lib/stop-points.js"; // prettier-ignore
-import { homeOfKey, issueRefForm, renderIssueRef } from "../../../lib/github-context.js";
+import { homeChild, homeOfKey, issueRefForm, renderIssueRef } from "../../../lib/github-context.js"; // prettier-ignore
 import { deploysOnPush, projectWorkflows } from "../../../lib/deploy-workflows.js";
 import { loadWorkspace } from "../../../lib/workspace.js";
 import { issueLabel, parseIssueRef } from "../../../lib/issue-ref.js";
@@ -48,7 +48,8 @@ export const CHECK_DEADLINE_MS = 30_000;
  *   pr: CitingPr | null, promotion: { number: number, mergeCommit: string } | null,
  *   mainCommit: string | null, deployWorkflow: string, deployFound?: string[], run: IssueDeployVerdict | null,
  *   branchLeft: boolean, worktrees: string[], note?: string, form?: VerbRepos["form"],
- *   repos?: import("./publish-check.repos.js").RepoFacts[] }} PublishFacts */
+ *   repos?: import("./publish-check.repos.js").RepoFacts[], inHome?: boolean }} PublishFacts */
+// `inHome` (#283): the repo read is the issue's home, where `(#N)` and `fix/N-…` name `x#N` too.
 // `form`: how the project cites an issue (#140); omitted = "hash" (`#N` / `(#N)`).
 // `repos` (#198): at a workspace of 2+ repos, one entry per child (publish-check.repos.js).
 
@@ -218,7 +219,8 @@ export function publishVerdict(f) {
  *   config?: (dir: string, slice: Slice) => { deployWorkflow?: string, deployJobs?: string[] } | null,
  *   workflows?: (dir: string, slice: Slice) => import("../../../lib/deploy-workflows.js").WorkflowFile[],
  *   repo?: (dir: string, slice: Slice) => string | VerbRepos, now?: () => number,
- *   run?: typeof run }} PublishDeps */
+ *   run?: typeof run, inHome?: boolean }} PublishDeps */
+// `inHome` (#283): set by the check itself for the home child it reads (PublishFacts `inHome`).
 
 /** One check's deadline. `wrap` makes a reader refuse to start past it, and turns any failure
  * past it into "GitHub did not answer within <n> s — ask for the move again". Also the one budget
@@ -332,7 +334,9 @@ export function issueStateOf(issue, projectDir, deps = {}, opts = {}) {
  * @returns {{ repo: string, gh: (a: string[]) => string }} */
 function issuesGh(projectDir, deps, wrap, issue = "") {
   const gh = wrap(deps.gh ?? timed(deps.run ?? run, "gh"));
-  if (parseIssueRef(issue)?.repo) {
+  const ref = parseIssueRef(issue);
+  if (ref && !ref.repo) homeChild(issue, projectDir); // #283: no home where repos keep own lists: THROWS
+  if (ref?.repo) {
     const home = homeOfKey(issue, projectDir);
     if (!home) throw new Error(`issue ${issueLabel(issue)} names a repo with no GitHub issue list in ${projectDir}`); // prettier-ignore
     return { repo: home, gh };
@@ -433,7 +437,7 @@ function gatherPr(f, io, repo, ways, target, stop) {
   f.pr = attempt(
     e,
     `the pull requests citing ${issueName(f.issue, f.form)}`,
-    () => citingPr(io.gh, repo, f.issue, target, f.form ?? "hash", io.citing?.()),
+    () => citingPr(io.gh, repo, f.issue, target, f.form ?? "hash", io.citing?.(), f),
     null,
   );
   const pr = f.pr;
@@ -483,7 +487,7 @@ function gatherToStop(f, io, repos, ways) {
   if (!stop || !stopAllows(stop, "push", ways)) return;
   const target = prTargetOf(ways);
   if (!target) {
-    const read = () => mainCommitOf(io.gh, repos.code, ways.main, f.issue, repos.form);
+    const read = () => mainCommitOf(io.gh, repos.code, ways.main, f.issue, repos.form, f);
     f.mainCommit = attempt(f.errors, `the commits on ${ways.main}`, read, null);
   } else if (stopAllows(stop, "pr", ways)) gatherPr(f, io, repos.code, ways, target, stop);
 }
@@ -518,12 +522,16 @@ export function gatherPublishFacts(issue, projectDir, deps = {}) {
     return r;
   };
   // #265: the issue and How far are read ONCE, at the issue's home list.
-  const home = issueHome(n, ws.repos, childRepos, wrap(deps.gh ?? timed(exec, "gh")), deps);
+  const home = issueHome(n, ws.repos, childRepos, wrap(deps.gh ?? timed(exec, "gh")));
   if (!home.ok) return { ...f, errors: [home.error], repos: [] };
   const howFar = attempt(f.errors, `How far of ${issueLabel(n)}`, () => readHowFar(home.home.body), "none"); // prettier-ignore
-  const one = (/** @type {string} */ dir) => gatherIn(n, dir, projectDir, kid, wrap, howFar);
+  // #283: where the repos keep their own lists, only the home child is read, as the home (inHome).
+  const { child } = home.home;
+  const kids = child ? ws.repos.filter((r) => r.name.toLowerCase() === child) : ws.repos;
+  const at = child ? { ...kid, inHome: true } : kid;
+  const one = (/** @type {string} */ dir) => gatherIn(n, dir, projectDir, at, wrap, howFar);
   const git = (/** @type {string} */ dir) => wrap(gitIn(deps, exec, () => dir));
-  return gatherRepos(n, ws.repos, { one, git, landed: landingOf }, howFar);
+  return gatherRepos(n, kids, { one, git, landed: landingOf }, howFar);
 }
 
 /** A `repo` reader that reads each folder once per check (the home and the child's facts both
@@ -554,7 +562,7 @@ function gatherIn(n, projectDir, parentDir, deps, wrap, howFar) {
     git: wrap(gitIn(deps, exec, () => codeDir)),
     citing: deps.citing,
   };
-  const f = emptyFacts(n);
+  const f = emptyFacts(n, deps.inHome);
   const e = f.errors;
   const readWays = wrap(deps.ways ?? readWaysOfWorking);
   const ways = attempt(

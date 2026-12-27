@@ -54,7 +54,8 @@ const readers = {
 
 /** A tool over fake parts; `fail` names a part that fails in one repo; `realLocate` leaves the
  * tool's own locator (no injected `locate`). `events` logs "<repo>:<part>" and "move:<to>" in order.
- * @param {{ fail?: { repo: string, part: string, result: PartResult }, realLocate?: boolean }} [o] */
+ * `locate`: the locator's answer, injected.
+ * @param {{ fail?: { repo: string, part: string, result: PartResult }, realLocate?: boolean, locate?: unknown }} [o] */
 function rig(o = {}) {
   /** @type {{ name: string, child: unknown, ways: unknown, worktree: unknown }[]} */ const ran =
     [];
@@ -77,7 +78,7 @@ function rig(o = {}) {
   );
   const deps = {
     projectDir: scratch,
-    ...(o.realLocate ? {} : { locate: () => TREES }),
+    ...(o.realLocate ? {} : { locate: () => o.locate ?? TREES }),
     readWays: (/** @type {string} */ d) => (d === scratch ? PARENT : d === "/ws/alpha-site" ? SITE_WAYS : null), // prettier-ignore
     readHowFar: () => /** @type {import("../cli/how-far.js").HowFar} */ ("merged"),
     parts,
@@ -135,6 +136,9 @@ test("the tool's own locator: two real child repos, each with the issue's regist
   }
   const repos = ["alpha-app", "alpha-site"].map((n) => ({ name: n, path: n, remote: `git@example.invalid:o/${n}.git` })); // prettier-ignore
   writeFileSync(path.join(dir, "workspace.json"), JSON.stringify({ version: 1, repos }));
+  // #283: the children share one issue list, so the bare 159 is read in both (own lists: home only).
+  const github = { user: "acme-bot", commitEmail: "dev@example.invalid", issuesRepo: "o/issues" };
+  writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ github }));
   const r = rig({ realLocate: true });
   const out = await r.call();
   assert.deepEqual(r.events, bothThenMove(String(r.moves[0])), out);
@@ -142,6 +146,33 @@ test("the tool's own locator: two real child repos, each with the issue's regist
     [...new Set(r.ran.map((s) => s.worktree))],
     [path.join(root, "alpha-app-159"), path.join(root, "alpha-site-159")],
   );
+});
+
+// #283: "When the home repo cannot be known, Publish stops and says so." A locator refusal is no
+// "tree gone": no part runs (no push, no cleanup), no board move, and the answer is that sentence.
+/** The workspace of alpha-app and alpha-site (owner acme), each with its own issue list. */
+function ownListsWorkspace() {
+  const root = realpathSync(scratch);
+  for (const name of ["alpha-app", "alpha-site"]) mkdirSync(path.join(root, name), { recursive: true }); // prettier-ignore
+  const repos = ["alpha-app", "alpha-site"].map((n) => ({ name: n, path: n, remote: `git@github.com:acme/${n}.git` })); // prettier-ignore
+  writeFileSync(path.join(dir, "workspace.json"), JSON.stringify({ version: 1, repos }));
+}
+
+test("the tool's own locator, repos with own lists, a bare number: Publish stops with 'home not known', nothing run", async () => {
+  ownListsWorkspace();
+  const r = rig({ realLocate: true });
+  const out = await r.call();
+  assert.match(out, /^publish refused: .*the home repo of #159 is not known; give it with repo on op flow/); // prettier-ignore
+  assert.deepEqual([r.events, r.moves, fileFlow().at], [[], [], "publish"]);
+});
+
+test("a locator refusal of two worktrees (F17) stops Publish too: nothing run, no move", async () => {
+  const error = "alpha-app: two worktrees hold the work of #159: /ws/alpha-app-159 (head a) and /ws/alpha-app-x-159 (head b); keep one"; // prettier-ignore
+  ownListsWorkspace();
+  const r = rig({ locate: { error, stop: true } });
+  const out = await r.call();
+  assert.match(out, /^publish refused: .*two worktrees hold the work of #159/);
+  assert.deepEqual([r.events, r.moves, fileFlow().at], [[], [], "publish"]);
 });
 
 test("alpha-site's push fails: blocked with its repo, no move; next call alpha-app's push keeps its tries", async () => {

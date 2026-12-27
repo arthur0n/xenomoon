@@ -2,7 +2,7 @@
 // keyed on its argv; no network. What `landingCommit` alone proves is in features/tasks/publish-check*.test.js.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { issueLanding } from "./issue-landing.js";
+import { citingPr, issueLanding, mainCommitOf } from "./issue-landing.js";
 
 const SHA = (/** @type {string} */ c) => c.repeat(40);
 const MAIN_MERGE = SHA("a");
@@ -110,6 +110,19 @@ test("issueLanding, landing on main (#234): (#N, slice K) and (#A, #N) land N in
   assert.equal(land("main", { prs: [pr({ title: "Fix (#7, slice 2)" })] }), MAIN_MERGE);
   const near = [{ sha: MAIN_MERGE, commit: { message: "flow: fix (#234)" } }];
   assert.equal(land("push", { commits: near }, { issue: "23" }), null);
+});
+
+test("#283: in repo x a (#7) pull request and main commit cite x#7; the newest of (#7) and (x#7) decides; in another repo (#7) does not", () => {
+  const hashPr = pr({ number: 12, title: "Fix (#7)" });
+  const keyPr = pr({ number: 13, title: "Fix (x#7)", mergeCommit: { oid: SHA("k") } });
+  assert.equal(citingPr(fake({ prs: [hashPr] }), "acme/x", "x#7", "main", "hash", undefined, { inHome: true })?.number, 12); // prettier-ignore
+  assert.equal(citingPr(fake({ prs: [hashPr, keyPr] }), "acme/x", "x#7", "main", "hash", undefined, { inHome: true })?.number, 13); // prettier-ignore
+  assert.equal(citingPr(fake({ prs: [hashPr] }), "acme/y", "x#7", "main", "hash"), null);
+  const commits = [{ sha: MAIN_MERGE, commit: { message: "flow: fix (#7)" } }];
+  assert.equal(mainCommitOf(fake({ commits }), "acme/x", "main", "x#7", "hash", { inHome: true }), MAIN_MERGE); // prettier-ignore
+  assert.equal(mainCommitOf(fake({ commits }), "acme/y", "main", "x#7", "hash"), null);
+  const other = [{ sha: MAIN_MERGE, commit: { message: "flow: fix (y#7)" } }];
+  assert.equal(mainCommitOf(fake({ commits: other }), "acme/x", "main", "x#7", "hash", { inHome: true }), null); // prettier-ignore
 });
 
 test("issueLanding: a gh failure is thrown under every way, never read as 'no landing'", () => {

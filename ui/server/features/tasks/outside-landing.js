@@ -3,7 +3,7 @@
 // the sweep without blocking), and the sweep that moves each landed flow task to Proof. git is injected.
 import { execFile, spawnSync } from "node:child_process";
 import { readBuildOutside } from "../../../lib/project-settings.js";
-import { issueRefForm, resolveGithubContext } from "../../../lib/github-context.js";
+import { citedHas, homeChild, issueRefForm, resolveGithubContext } from "../../../lib/github-context.js"; // prettier-ignore
 import { githubSlug, loadWorkspace } from "../../../lib/workspace.js";
 import { isOpenFlow } from "../../../lib/flow-key.js";
 import { issueLabel, parseIssueRef } from "../../../lib/issue-ref.js";
@@ -23,7 +23,9 @@ import { allReposSteps } from "./outside-landing.repos.js";
 /** One call in `repo`: git, or gh when `gh` is set (#198). @typedef {{ repo: string, args: string[], gh?: boolean }} GitCall */
 /** @template T @typedef {Generator<GitCall, T, GitResult>} GitSteps */
 /** @typedef {(issue: string, state: FlowState) => Promise<ReturnType<OutsideCheck>>} AsyncOutsideCheck */
-/** @typedef {{ repos: () => string[], formOf?: (repo: string) => RefForm, codeOf?: (repo: string) => string | null, fetched?: Map<string, boolean> }} EvidenceDeps */
+/** `home`: the issue's home child where the repos keep their own lists, null elsewhere; THROWS
+ * (homeNotKnown) for a bare number there (#283).
+ * @typedef {{ repos: () => string[], home: (issue: string) => { dir: string } | null, formOf?: (repo: string) => RefForm, codeOf?: (repo: string) => string | null, fetched?: Map<string, boolean> }} EvidenceDeps */
 /** @typedef {"hash" | "words"} RefForm */
 
 /** The most one git call may take (a fetch over the network included). */
@@ -142,13 +144,15 @@ export const defaultFormOf = (git) => (repo) => runSync(formSteps(repo), git);
 /** The commits of `ref` (`name`, as the Proof turn says it) that land `issue` after `landAfter`,
  * or null when git failed. @param {string} repo @param {{ full: string, name: string }} ref
  * @param {string} issue @param {RefForm} form @param {string | undefined} landAfter
+ * @param {boolean} inHome (#283) `repo` is the home of repo key `issue`: `(#N)` cites it too
  * @returns {GitSteps<Array<OutsideLanding & { time: string }> | null>} */
-function* landingsOn(repo, ref, issue, form, landAfter) {
+function* landingsOn(repo, ref, issue, form, landAfter, inHome) {
   // git searches the bare `#N` (or `issue N`) of the project's form, so `(#N, slice K)` and
   // `(#A, #N)` are found; the cite reader (citedIssues → issueKeysIn) then decides (#234). A repo
-  // key (#265) is cited `(x#N)` in either form: the key itself is searched.
+  // key (#265) is cited `(x#N)` in either form: the key itself is searched; in its home `#N`,
+  // which finds both.
   const keyed = parseIssueRef(issue);
-  const grep = `--grep=${keyed?.repo ? keyed.key : `${form === "words" ? "issue " : "#"}${Number(issue)}`}`; // prettier-ignore
+  const grep = `--grep=${keyed?.repo && !inHome ? keyed.key : `${form === "words" && !keyed?.repo ? "issue " : "#"}${keyed?.number ?? Number(issue)}`}`; // prettier-ignore
   const log = yield { repo, args: ["log", "-F", grep, "--format=%H%x09%cI%x09%s", ref.full, "--"] }; // prettier-ignore
   if (log.status !== 0) return null;
   const listed = log.out
@@ -164,7 +168,13 @@ function* landingsOn(repo, ref, issue, form, landAfter) {
     return null;
   }
   return commits
-    .filter((c) => commitLands({ cited: citedIssues([c], form), time: c.time }, issue, landAfter))
+    .filter((c) =>
+      commitLands(
+        { cited: citedHas(citedIssues([c], form), issue, { inHome }) ? [issue] : [], time: c.time },
+        issue,
+        landAfter,
+      ),
+    ) // prettier-ignore
     .map((c) => ({ repo, ref: ref.name, sha: c.sha, time: c.time }));
 }
 
@@ -188,8 +198,9 @@ function* remoteMainOf(repo) {
 /** Fetch the remote's main (once per repo a round when `fetched` is given, a failure included),
  * then the landings of `issue` on refs/heads/main and refs/remotes/<remote>/main; null when a git
  * read failed. @param {EvidenceDeps} deps @param {string} repo @param {string} issue
- * @param {string | undefined} landAfter @returns {GitSteps<Array<OutsideLanding & { time: string }> | null>} */
-function* repoLandings(deps, repo, issue, landAfter) {
+ * @param {string | undefined} landAfter @param {boolean} [inHome]
+ * @returns {GitSteps<Array<OutsideLanding & { time: string }> | null>} */
+function* repoLandings(deps, repo, issue, landAfter, inHome = false) {
   const remote = yield* remoteMainOf(repo);
   if (remote) {
     let ok = deps.fetched?.get(repo);
@@ -206,18 +217,19 @@ function* repoLandings(deps, repo, issue, landAfter) {
   /** @type {Array<OutsideLanding & { time: string }>} */
   const all = [];
   for (const ref of refs) {
-    const found = yield* landingsOn(repo, ref, issue, form, landAfter);
+    const found = yield* landingsOn(repo, ref, issue, form, landAfter, inHome);
     if (!found) return null;
     all.push(...found);
   }
   return all;
 }
 
-/** The per-repo reads of the 2+-repo check (outside-landing.repos.js).
+/** The per-repo reads of the 2+-repo check (outside-landing.repos.js), and of the home (#283).
  * @param {EvidenceDeps} deps @param {string} issue @param {string | undefined} landAfter
+ * @param {boolean} [inHome]
  * @returns {import("./outside-landing.repos.js").RepoReads} */
-const repoReads = (deps, issue, landAfter) => ({
-  landings: (repo) => repoLandings(deps, repo, issue, landAfter),
+const repoReads = (deps, issue, landAfter, inHome = false) => ({
+  landings: (repo) => repoLandings(deps, repo, issue, landAfter, inHome),
   codeOf: function* (repo) {
     if (!deps.codeOf) return yield* contextSteps(repo);
     const form = deps.formOf ? deps.formOf(repo) : yield* formSteps(repo);
@@ -234,14 +246,20 @@ function* checkSteps(deps, issue, state) {
   const all = [];
   /** @type {string[]} */
   const failed = [];
-  let repos;
+  let repos, home;
   try {
-    repos = deps.repos();
+    // #283: where the repos keep their own lists only the issue's home is read; no home: not ready.
+    home = deps.home(issue);
+  } catch (e) {
+    return { ready: false, missing: e instanceof Error ? e.message : String(e) };
+  }
+  try {
+    repos = home ? [home.dir] : deps.repos();
   } catch (e) {
     return { ready: false, missing: `the project's repositories could not be read: ${String(e)}` }; // prettier-ignore
   }
-  if (repos.length > 1) {
-    const c = yield* allReposSteps(repoReads(deps, issue, state.landAfter), repos, issue, state.landAfter); // prettier-ignore
+  if (repos.length > 1 || home) {
+    const c = yield* allReposSteps(repoReads(deps, issue, state.landAfter, !!home), repos, issue, state.landAfter, !!home); // prettier-ignore
     return c.ready ? { ready: true, outside: outsideRecord(c.outside) } : c;
   }
   for (const repo of repos) {
@@ -261,11 +279,13 @@ function* checkSteps(deps, issue, state) {
   return { ready: false, missing: `no commit of ${issueLabel(issue)} on main${since}${why}` };
 }
 
-/** @typedef {{ projectDir: string, formOf?: (repo: string) => RefForm, codeOf?: (repo: string) => string | null, repos?: () => string[], fetched?: Map<string, boolean> }} CheckOpts */
+/** `home` (#283): the issue's home child (github-context homeChild), the default read in projectDir.
+ * @typedef {{ projectDir: string, formOf?: (repo: string) => RefForm, codeOf?: (repo: string) => string | null, repos?: () => string[], home?: EvidenceDeps["home"], fetched?: Map<string, boolean> }} CheckOpts */
 
 /** @param {CheckOpts} opts @returns {EvidenceDeps} */
 const evidenceDeps = (opts) => ({
   repos: opts.repos ?? (() => landingRepos(opts.projectDir)),
+  home: opts.home ?? ((issue) => homeChild(issue, opts.projectDir)),
   formOf: opts.formOf,
   codeOf: opts.codeOf,
   fetched: opts.fetched,

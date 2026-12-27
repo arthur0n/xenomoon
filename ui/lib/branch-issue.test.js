@@ -40,6 +40,11 @@ test("branchIsForIssue: a repo key matches only its own branch", () => {
   assert.equal(branchIsForIssue("fix/y-1-thing", "x#1"), false);
   assert.equal(branchIsForIssue("fix/x-1-thing", "1"), false);
   assert.equal(branchIsForIssue("fix/1-thing", "1"), true, "today");
+  // #283: in its home repo the number names the key's issue too; never another number or repo.
+  assert.equal(branchIsForIssue("fix/1-thing", "x#1", { inHome: true }), true);
+  assert.equal(branchIsForIssue("fix/x-1-thing", "x#1", { inHome: true }), true);
+  assert.equal(branchIsForIssue("fix/2-thing", "x#1", { inHome: true }), false);
+  assert.equal(branchIsForIssue("fix/y-1-thing", "x#1", { inHome: true }), false);
 });
 
 test("issueNamePart: x-1 for a repo key, the number for a bare one", () => {

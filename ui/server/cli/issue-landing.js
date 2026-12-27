@@ -4,10 +4,11 @@
 // Shared by the Publish check and `issuekit deploy-check <issue#>`; gh is passed in.
 import { prCitedIssues, issueName } from "./issuekit-plumb.js";
 import { baseByAncestry, updateMergeOf } from "./base-repo.js";
-import { citesIssue } from "../../lib/github-context.js";
+import { citedHas, citesIssue } from "../../lib/github-context.js";
 import { parseIssueRef } from "../../lib/issue-ref.js";
 
 /** @typedef {import("../../lib/ways-of-working.js").WaysOfWorking} WaysOfWorking */
+/** @typedef {import("../../lib/github-context.js").HomeOpts} HomeOpts */
 /** @typedef {import("./issuekit-lib.js").VerbRepos} VerbRepos */
 /** What `landingCommit` reads (a part of publish-check.js's PublishFacts).
  * @typedef {{ ways: WaysOfWorking | null, pr: CitingPr | null,
@@ -88,16 +89,17 @@ const CITING_LIMITS = [50, 200, 1000];
  * `listed` (#221, the adopted Publish): the pull requests to choose from, given, so gh is not
  * asked; the same rule picks among them.
  * @param {(a: string[]) => string} gh @param {string} repo the CODE repo @param {string} n
+ * `opts.inHome` (#283): `repo` is the home of repo key `n`, where `(#N)` cites it too (citedHas).
  * @param {string} base @param {VerbRepos["form"]} form @param {GhRow[]} [listed]
- * @returns {CitingPr | null} */
-export function citingPr(gh, repo, n, base, form, listed) {
-  if (listed) return newestCiting(listed, n, base, form);
+ * @param {HomeOpts} [opts] @returns {CitingPr | null} */
+export function citingPr(gh, repo, n, base, form, listed, opts) {
+  if (listed) return newestCiting(listed, n, base, form, opts);
   const fields = "number,title,body,state,baseRefName,headRefName,headRefOid,mergeCommit,mergedAt";
   const query = `${parseIssueRef(n)?.number ?? n} in:title,body sort:created-desc`; // a key's number: its cite is read below
   for (const limit of CITING_LIMITS) {
     const args = ["--base", base, "--search", query, "--limit", String(limit), "--json", fields];
     const all = rows(gh(["pr", "list", "-R", repo, "--state", "all", ...args]));
-    const pick = newestCiting(all, n, base, form);
+    const pick = newestCiting(all, n, base, form, opts);
     if (pick) return pick;
     if (all.length < limit) return null;
   }
@@ -107,15 +109,16 @@ export function citingPr(gh, repo, n, base, form, listed) {
   );
 }
 
-/** The newest row into `base` that cites #N, merged or open, as a CitingPr.
+/** The newest row into `base` that cites #N, merged or open, as a CitingPr; in its home (#283) a
+ * repo key is cited by `(#N)` too, and the newest of both forms decides.
  * @param {GhRow[]} all @param {string} n @param {string} base @param {VerbRepos["form"]} form
- * @returns {CitingPr | null} */
-function newestCiting(all, n, base, form) {
+ * @param {HomeOpts} [opts] @returns {CitingPr | null} */
+function newestCiting(all, n, base, form, opts) {
   const list = all.filter(
     (p) =>
       p.baseRefName === base &&
       (p.state === "MERGED" || p.state === "OPEN") &&
-      prCitedIssues(p.title ?? "", p.body ?? "", form).includes(n),
+      citedHas(prCitedIssues(p.title ?? "", p.body ?? "", form), n, opts),
   );
   const pick = list.sort((a, b) => Number(b.number) - Number(a.number))[0];
   if (!pick) return null;
@@ -184,8 +187,9 @@ const promotion = (p) => ({
 /** The newest commit on main whose subject cites (#N): main's commits page by page, newest
  * first, until one cites or history ends (bounded by the check's deadline, which throws).
  * @param {(a: string[]) => string} gh @param {string} repo the CODE repo @param {string} main
- * @param {string} n @param {VerbRepos["form"]} form */
-export function mainCommitOf(gh, repo, main, n, form) {
+ * @param {string} n @param {VerbRepos["form"]} form @param {HomeOpts} [opts] (#283) `repo` is
+ * the home of repo key `n`: `(#N)` cites it too */
+export function mainCommitOf(gh, repo, main, n, form, opts) {
   const PER_PAGE = 100;
   // A commit of the base repo (#236) never lands ours: the update merges listed so far (newest
   // first, so a merge comes before the commits it brought) decide, by GitHub's ancestry.
@@ -207,7 +211,7 @@ export function mainCommitOf(gh, repo, main, n, form) {
       if (m) merges.push(m);
     }
     // isBase is asked only of a commit that cites N (`(#N)`, or a repo key's `(x#N)`, #265).
-    const hit = listed.find((c) => citesIssue(c.message.split("\n")[0] ?? "", n, form) && !isBase(c.sha)); // prettier-ignore
+    const hit = listed.find((c) => citesIssue(c.message.split("\n")[0] ?? "", n, form, opts) && !isBase(c.sha)); // prettier-ignore
     if (hit) return hit.sha || null;
     if (list.length < PER_PAGE) return null;
   }

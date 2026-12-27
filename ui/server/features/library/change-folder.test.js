@@ -46,6 +46,9 @@ void test("changeDirFor: in a workspace, the worktree of the child repo the chan
     path.join(root, ".xenomoon", "workspace.json"),
     JSON.stringify({ version: 1, repos: [child("api"), child("web")] }),
   );
+  // #283: the children share one issue list, so a bare 9 is looked for in each child.
+  const github = { user: "acme-bot", commitEmail: "dev@example.invalid", issuesRepo: "o/issues" };
+  writeFileSync(path.join(root, ".xenomoon", "settings.json"), JSON.stringify({ github }));
   assert.equal(changeDirFor(root, 9), path.join(root, "web-9"));
   assert.equal(changeDirFor(root, 8), null);
   api(["worktree", "add", "-q", "-b", "a-9", path.join(root, "api-9")]); // which repo: not known
@@ -54,6 +57,18 @@ void test("changeDirFor: in a workspace, the worktree of the child repo the chan
   const each = repoChangeFolders(root, 9).map((f) => [f.name, f.dir]);
   assert.deepEqual(each, [["api", path.join(root, "api-9")], ["web", path.join(root, "web-9")]]); // prettier-ignore
   assert.deepEqual(repoChangeFolders(root, 8).map((f) => f.dir), [null, null]); // prettier-ignore
+});
+
+void test("changeDirFor (#283): repos with their own lists: x#9 in its home x, also its number's worktree; a bare 9 has none", () => {
+  const root = parent();
+  repo(path.join(root, "x"))(["worktree", "add", "-q", "-b", "fix/9-a", path.join(root, "x-9")]);
+  repo(path.join(root, "y"))(["worktree", "add", "-q", "-b", "fix/x-9-b", path.join(root, "y-x-9")]); // prettier-ignore
+  mkdirSync(path.join(root, ".xenomoon"));
+  const child = (/** @type {string} */ n) => ({ name: n, path: n, remote: `git@github.com:acme/${n}.git` }); // prettier-ignore
+  writeFileSync(path.join(root, ".xenomoon", "workspace.json"), JSON.stringify({ version: 1, repos: [child("x"), child("y")] })); // prettier-ignore
+  assert.equal(changeDirFor(root, "x#9"), path.join(root, "x-9"));
+  assert.equal(changeDirFor(root, 9), null);
+  assert.match(repoChangeFolders(root, 9)[0]?.why ?? "", /the home repo of #9 is not known/);
 });
 
 void test("repoChangeFolders: a project without a workspace is one repo with no name", () => {

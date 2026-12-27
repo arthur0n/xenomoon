@@ -4,6 +4,7 @@
 // ready by the one-repo rule. Merged stays the PR's state, never ancestry; any failed read refuses.
 import { branchIsForIssue } from "../../../lib/branch-issue.js";
 import { issueLabel, parseIssueRef } from "../../../lib/issue-ref.js";
+import { citedHas } from "../../../lib/github-context.js";
 import { issueName, landingCommit, prTargetOf } from "../../cli/issue-landing.js";
 import { citedIssues } from "../../cli/issuekit-push.js";
 import { markBaseSteps, runGitSteps } from "../../cli/base-repo.js";
@@ -21,8 +22,10 @@ import { markBaseSteps, runGitSteps } from "../../cli/base-repo.js";
  * @typedef {{ one: (dir: string) => PublishFacts, git: (dir: string) => (a: string[]) => string,
  *   landed: (f: PublishFacts) => "merged" | undefined }} Kit */
 
-/** Facts with nothing read yet. @param {string} n @returns {PublishFacts} */
-export const emptyFacts = (n) => ({
+/** Facts with nothing read yet; `inHome` (#283) kept when the repo read is the issue's home.
+ * @param {string} n @param {boolean} [inHome] @returns {PublishFacts} */
+export const emptyFacts = (n, inHome) => ({
+  ...(inHome ? { inHome } : {}),
   issue: n,
   errors: [],
   howFar: "none",
@@ -69,8 +72,9 @@ export function* citesSteps(repo, base, branch, f) {
   });
   const commits = yield* markBaseSteps(repo, listed, revs);
   const form = f.form ?? "hash";
-  // A repo key cites as `(x#12)` (#265): citedIssues reads it as `x#12`; a bare number as before.
-  return citedIssues(commits, form).includes(f.issue);
+  // A repo key cites as `(x#12)` (#265): citedIssues reads it as `x#12`; a bare number as before;
+  // in its home (#283, `f.inHome`) `(#12)` cites `x#12` too.
+  return citedHas(citedIssues(commits, form), f.issue, f);
 }
 
 /** citesSteps with the Kit's git (a string, THROWS on a failure).
@@ -95,7 +99,7 @@ function localSide(f, git) {
     .filter((l) => l.startsWith("branch refs/heads/"))
     .map((l) => l.slice("branch refs/heads/".length));
   const all = lines(git(["branch", "--list", "--format=%(refname:short)"]));
-  const forIssue = (/** @type {string} */ b) => branchIsForIssue(b, f.issue);
+  const forIssue = (/** @type {string} */ b) => branchIsForIssue(b, f.issue, f);
   const stray = all.filter((b) => forIssue(b) && !checked.includes(b));
   const w = f.ways;
   const base = w ? (prTargetOf(w) ?? w.main) : null;

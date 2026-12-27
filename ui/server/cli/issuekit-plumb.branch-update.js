@@ -11,7 +11,7 @@ import { readOpenPr } from "./issuekit-push.js";
 import { locateIssueTree } from "./issue-tree.js";
 import { readCommitHowFar } from "./issuekit-commit.howfar.js";
 import { mergeBase, remoteOf, remoteRepo, resolveCommand } from "./issuekit-plumb.resolve.js";
-import { renderIssueRef } from "../../lib/github-context.js";
+import { cwdInHome, renderIssueRef } from "../../lib/github-context.js";
 import { branchIsForIssue, issueNamePart } from "../../lib/branch-issue.js";
 import { baseRepoSettingsDir } from "./base-repo.js";
 import { takeUpdate } from "./issuekit-plumb.branch-update.upstream.js";
@@ -54,20 +54,20 @@ function assertNoPr(open, branch) {
 
 /** Refuse a branch that is a base (the merge base, the configured dev or prod branch) or is not
  * issue `num`'s own (`branchIsForIssue`). @param {string} tree @param {string} head
- * @param {string[]} bases @param {string} num */
-function assertIssueBranch(tree, head, bases, num) {
+ * @param {string[]} bases @param {string} num @param {boolean} inHome (#283) */
+function assertIssueBranch(tree, head, bases, num, inHome) {
   if (bases.includes(head))
     throw new Error(`${tree} is on ${head}, a base branch; branch update merges only into issue #${num}'s own branch. Nothing done.`); // prettier-ignore
-  if (!branchIsForIssue(head, issueKeyOf(num)))
+  if (!branchIsForIssue(head, issueKeyOf(num), { inHome }))
     throw new Error(`${tree} is on ${head}, which is not issue #${num}'s branch (<prefix>/${issueNamePart(issueKeyOf(num))}-<slug>); nothing done.`); // prettier-ignore
 }
 
 /** The branch check: under push-to-main the base repo update (#236) runs on the main branch
  * `toMain`, in the main checkout; else the tree must be on issue `num`'s own branch.
  * @param {string} tree @param {string} head @param {string | null} toMain @param {string[]} bases
- * @param {string} num */
-function assertUpdateBranch(tree, head, toMain, bases, num) {
-  if (!toMain) assertIssueBranch(tree, head, bases, num);
+ * @param {string} num @param {boolean} inHome */
+function assertUpdateBranch(tree, head, toMain, bases, num, inHome) {
+  if (!toMain) assertIssueBranch(tree, head, bases, num, inHome);
   else if (head !== toMain)
     throw new Error(`${tree} is on ${head}; under push-to-main the base repo update runs in the main checkout on ${toMain}. Nothing done.`); // prettier-ignore
 }
@@ -90,11 +90,13 @@ function assertCodeRepo(g, remote, code, head, tree) {
 export function branchUpdate(num, base, flags, deps = {}) {
   if (!/^\d+$/.test(num)) throw new Error(`branch update needs an issue number: \`${branchUpdateCommand("<N>")}\``); // prettier-ignore
   const cwd = deps.cwd ?? process.cwd();
-  const at = (deps.locate ?? locateIssueTree)(num, cwd);
+  // #283: in the home of a repo key its number's worktree and branch are its own too.
+  const inHome = cwdInHome(issueKeyOf(num), cwd);
+  const at = (deps.locate ?? locateIssueTree)(num, cwd, { inHome });
   if ("error" in at) throw new Error(`issue #${num}: ${at.error}; nothing done.`);
   const { worktree: tree, branch: head } = at;
   const toMain = flags.upstream === true ? (deps.pushToMain ?? null) : null;
-  assertUpdateBranch(tree, head, toMain, [base, ...(deps.guarded ?? [])], num);
+  assertUpdateBranch(tree, head, toMain, [base, ...(deps.guarded ?? [])], num, inHome);
   const repos = (deps.repos ?? (() => verbRepos(flags, cwd)))();
   const g = gitRunIn(tree);
   const remote = remoteOf(g, head);

@@ -55,7 +55,15 @@ const ISSUE = z
   .union([z.number(), z.string()])
   .optional()
   .describe(
-    'flow/next: the issue number (84, "84" or "#84"); add with owner "user": the issue of the ASYNC TODO (not applied to `tasks` items, which name their own)',
+    'flow/next: the issue number (84, "84" or "#84"), or its repo key ("x#84"); add with owner "user": the issue of the ASYNC TODO (not applied to `tasks` items, which name their own)',
+  );
+
+/** The `repo` of op "flow" (#283): the issue's home repo, kept in its key (`x#243`). */
+const REPO = z
+  .string()
+  .optional()
+  .describe(
+    'flow, in a project whose repos keep their own issue lists: the repo the issue lives in, by its workspace name ({op:"flow", issue:243, repo:"x", to:"publish"}); the issue is then x#243 on the board, and a flow kept under the number alone is renamed x#243 with its cards. Needed for a new bare number there; refused with one repo or one shared list, a repo the project does not have, or "x#N" with another repo',
   );
 
 /** The `why` of op "flow" to waiting-owner (#230): the wait card shows it under its title. */
@@ -219,6 +227,7 @@ export function makeTaskTool(send, key) {
         ),
       // flow
       issue: ISSUE,
+      repo: REPO,
       to: z
         .enum(FLOW_TO)
         .optional()

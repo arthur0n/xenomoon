@@ -80,6 +80,37 @@ export function homeOfKey(key, dir) {
   return hits.length === 1 ? (hits[0]?.slug ?? null) : null;
 }
 
+/** Why a bare number cannot be read in a project whose repos keep their own lists (#283): it names
+ * no repo, and no list is searched for it. @param {string | number} n @returns {string} */
+export const homeNotKnown = (n) =>
+  `the home repo of #${parseIssueRef(n)?.number ?? n} is not known; give it with repo on op flow`;
+
+/** The home child of issue `key` (#283) in the project at `dir`: in a project whose repos keep their
+ * own lists (ownListRepos), the workspace child its repo key names; null in any other project (one
+ * repo, or one shared list: read as before). THROWS for a bare number there (homeNotKnown), for a
+ * repo the workspace does not list, and as ownListRepos.
+ * @param {string | number} key @param {string} dir @returns {{ name: string, dir: string } | null} */
+export function homeChild(key, dir) {
+  if (ownListRepos(dir).length < 2) return null;
+  const ref = parseIssueRef(key);
+  if (!ref?.repo) throw new Error(homeNotKnown(key));
+  const ws = findWorkspace(realPathOr(dir, (p) => path.resolve(p)));
+  const child = ws?.repos.find((r) => r.name.toLowerCase() === ref.repo);
+  if (!child) throw new Error(`issue ${ref.key} names repo "${ref.repo}", which is not one of this project's repos`); // prettier-ignore
+  return { name: child.name, dir: child.dir };
+}
+
+/** Whether `dir` is in the home child of repo key `key` (#283): that workspace child's folder, or a
+ * linked worktree of it (`workspaceChild`); false for a bare number and outside a workspace.
+ * THROWS on a broken manifest. @param {string | number} key @param {string} dir @returns {boolean} */
+export function cwdInHome(key, dir) {
+  const ref = parseIssueRef(key);
+  if (!ref?.repo) return false;
+  const real = realPathOr(dir, (p) => path.resolve(p));
+  const ws = findWorkspace(real);
+  return !!ws && workspaceChild(ws, real)?.name.toLowerCase() === ref.repo;
+}
+
 /** The names of ownListRepos, or none when its manifest or settings cannot be read (a repo key is
  * then refused as "not a multi-repo project", a bare number goes on as before).
  * @param {string} dir @returns {string[]} */
@@ -160,12 +191,26 @@ export function issueKeysIn(text, form) {
   return out;
 }
 
-/** Whether `text` cites issue `num` in `form` (issueRefsIn); a repo key `x#N` is cited `(x#N)`
- * (issueKeysIn). @param {string} text @param {string | number} num @param {IssueRefForm} form
+/** Where an issue's text is read (#283): `inHome`, in the repo whose own list holds it.
+ * @typedef {{ inHome?: boolean }} HomeOpts */
+
+/** Whether the cited keys `cited` (issueKeysIn, citedIssues) hold issue `key`. In its home repo
+ * (#283) a repo key `x#N` is cited by its bare number `N` too: there `#N` names that issue.
+ * @param {readonly string[]} cited @param {string | number} key @param {HomeOpts} [opts]
  * @returns {boolean} */
-export const citesIssue = (text, num, form) => {
+export function citedHas(cited, key, { inHome = false } = {}) {
+  const ref = parseIssueRef(key);
+  if (!ref) return false;
+  return cited.includes(ref.key) || (inHome && !!ref.repo && cited.includes(ref.number));
+}
+
+/** Whether `text` cites issue `num` in `form` (issueRefsIn); a repo key `x#N` is cited `(x#N)`
+ * (issueKeysIn), and in its home repo `(#N)` too (citedHas). @param {string} text
+ * @param {string | number} num @param {IssueRefForm} form @param {HomeOpts} [opts]
+ * @returns {boolean} */
+export const citesIssue = (text, num, form, opts) => {
   const ref = parseIssueRef(num);
-  if (ref?.repo) return issueKeysIn(text, form).includes(ref.key);
+  if (ref?.repo) return citedHas(issueKeysIn(text, form), ref.key, opts);
   return issueRefsIn(text, form).includes(String(Number(num)));
 };
 

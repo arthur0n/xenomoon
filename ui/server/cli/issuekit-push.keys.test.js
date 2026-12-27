@@ -92,7 +92,7 @@ test("markBaseSteps looks up a commit that cites only a repo key (git is read)",
   assert.equal(asked.length > 0, true);
 });
 
-test("the outside landing check finds a commit citing (x#1): it searches the key, not #NaN", () => {
+test("the outside landing check finds a commit citing (x#1) in its home x: it searches #1, which finds the key too, not #NaN", () => {
   /** @type {string[]} */ const greps = [];
   /** @param {string} _repo @param {string[]} args */
   const git = (_repo, args) => {
@@ -102,8 +102,10 @@ test("the outside landing check finds a commit citing (x#1): it searches the key
     }
     return { status: args[0] === "remote" ? 1 : 0, out: "" };
   };
-  const check = makeLandingCheck({ projectDir: WS, repos: () => ["/r"], formOf: () => "hash", git }); // prettier-ignore
+  // #283: x#1 is read in its home x alone; gh answers no pull request (no network).
+  const gh = () => ({ status: 0, out: "[]" });
+  const check = makeLandingCheck({ projectDir: WS, repos: () => ["/r"], formOf: () => "hash", codeOf: () => "acme/x", git, gh }); // prettier-ignore
   const r = check("x#1", /** @type {import("../../lib/types.js").FlowState} */ ({ issue: "x#1", at: "build", triage: 0, fix: 0 })); // prettier-ignore
-  assert.deepEqual(greps, ["--grep=x#1"]);
+  assert.deepEqual(greps, ["--grep=#1"]);
   assert.equal(r.ready, true);
 });

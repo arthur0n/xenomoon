@@ -8,8 +8,10 @@ import { branchIsForIssue } from "../../lib/branch-issue.js";
 import { linkedWorktreeRoots } from "../../lib/linked-worktrees.js";
 import { realPathOr } from "../../lib/project-paths.js";
 import { loadWorkspace } from "../../lib/workspace.js";
+import { homeChild } from "../../lib/github-context.js";
+import { issueLabel } from "../../lib/issue-ref.js";
 import { codeFolder, issueKeyOf, run } from "./issuekit-lib.js";
-import { buildPlace, mainCheckout, worktreePath } from "./issuekit-worktree.js";
+import { buildPlace, mainCheckout, worktreePaths } from "./issuekit-worktree.js";
 import { branchDoctrine } from "./issuekit-push.js";
 
 /** Where the issue is built: its worktree, the branch checked out there, its head commit, and
@@ -31,13 +33,22 @@ const gitOut = (args, cwd) => {
   return r.status === 0 ? r.out : "";
 };
 
-/** @typedef {{ doctrine?: (dir: string) => Doctrine, mainOf?: (dir: string) => string,
- *   exists?: (p: string) => boolean, git?: typeof gitOut }} LocateIo */
+/** `inHome` (#283): the repo read is the home of repo key `issue`, where its number's worktree
+ * `<main>-N` and branch `fix/N-…` name it too.
+ * @typedef {{ doctrine?: (dir: string) => Doctrine, mainOf?: (dir: string) => string,
+ *   exists?: (p: string) => boolean, git?: typeof gitOut, inHome?: boolean }} LocateIo */
 
-/** The folder the issue is built in: its sibling worktree when there is one; else the main
- * checkout for a way with no built-in worktrees (`buildPlace` "branch" or "main"); else why it
- * cannot be found. @param {string} issue @param {string} projectDir @param {LocateIo} io
- * @returns {{ worktree: string, main: string, inMain: boolean, ways: Doctrine } | { error: string, main?: string }} */
+/** Two worktrees of one issue (#283: its key's and its number's, in its home) are refused, naming
+ * both with their heads: which one holds the work is not guessed.
+ * @param {string} label @param {string[]} trees @param {typeof gitOut} git @returns {string} */
+const twoTrees = (label, trees, git) =>
+  `two worktrees hold the work of ${label}: ${trees.map((t) => `${t} (head ${git(["rev-parse", "--short", "HEAD"], t) || "unreadable"})`).join(" and ")}; keep one`; // prettier-ignore
+
+/** The folder the issue is built in: its sibling worktree when there is one (in its home, #283,
+ * its number's too; both → refused); else the main checkout for a way with no built-in worktrees
+ * (`buildPlace` "branch" or "main"); else why it cannot be found. @param {string} issue
+ * @param {string} projectDir @param {LocateIo} io
+ * @returns {{ worktree: string, main: string, inMain: boolean, ways: Doctrine } | NoTree} */
 function folderOf(issue, projectDir, io) {
   const { exists = existsSync } = io;
   const doctrine = io.doctrine ?? ((/** @type {string} */ dir) => branchDoctrine(codeFolder(dir)));
@@ -49,8 +60,10 @@ function folderOf(issue, projectDir, io) {
   } catch (e) {
     return { error: why(e) };
   }
-  const sibling = worktreePath(main, issue);
-  if (exists(sibling)) return { worktree: sibling, main, inMain: false, ways };
+  const [sibling = "", ...more] = worktreePaths(main, issue, io.inHome);
+  const found = [sibling, ...more].filter((p) => exists(p));
+  if (found.length > 1) return { error: twoTrees(issueLabel(issueKeyOf(issue)), found, io.git ?? gitOut), main, stop: true }; // prettier-ignore
+  if (found[0]) return { worktree: found[0], main, inMain: false, ways };
   if (ways && buildPlace(ways) !== "worktree") return { worktree: main, main, inMain: true, ways };
   return { error: `there is no worktree at ${sibling} (\`issuekit worktree ${issue}\` makes it)`, main }; // prettier-ignore
 }
@@ -62,7 +75,7 @@ function folderOf(issue, projectDir, io) {
  * With its branch and head, or why it cannot be found. `io` replaces the reads in tests. When the
  * issue's tree is gone, the error carries the main checkout (`main`) for the parts that need no tree.
  * @param {string} issue @param {string} projectDir @param {LocateIo} [io]
- * @returns {IssueTree | { error: string, main?: string }} */
+ * @returns {IssueTree | NoTree} */
 export function locateIssueTree(issue, projectDir, io = {}) {
   const git = io.git ?? gitOut;
   const at = folderOf(issue, projectDir, io);
@@ -87,9 +100,12 @@ function headed(worktree, branch, main, git) {
 
 /** One repo's tree of the issue (#198): `repo` names the workspace child, absent in a one-repo project.
  * @typedef {IssueTree & { repo?: string }} RepoTree */
-/** @typedef {{ error: string, main?: string }} NoTree */
+/** Why there is no tree. `stop` (#283): a refusal, not a tree that is gone: the home repo is not
+ * known, or two worktrees hold the work; Publish stops on it and runs nothing.
+ * @typedef {{ error: string, main?: string, stop?: true }} NoTree */
 /** @typedef {LocateIo & { workspace?: (dir: string) => Workspace | null,
- *   linked?: (main: string) => string[] }} TreesIo */
+ *   linked?: (main: string) => string[],
+ *   home?: (issue: string, dir: string) => { name: string } | null }} TreesIo */
 
 /** The real path of `p` where it exists, else `p` made absolute. @param {string} p */
 const real = (p) => realPathOr(p, (x) => path.resolve(x), realpathSync.native);
@@ -98,7 +114,9 @@ const real = (p) => realPathOr(p, (x) => path.resolve(x), realpathSync.native);
  * registered tree cannot be used: its REGISTERED linked worktree for the issue (a folder of that name
  * alone is not one), which must be on the issue's branch (`branchIsForIssue`: another branch there is
  * an error naming the repo, never a silent skip); else the main checkout when it is on the issue's
- * branch, whatever the way's build place. A child whose checkout cannot be read has none.
+ * branch, whatever the way's build place. A child whose checkout cannot be read has none. In the
+ * issue's home (`io.inHome`, #283) its number's worktree and branch count too; two registered
+ * worktrees of the issue are refused, naming both with their heads.
  * @param {string} issue @param {Workspace["repos"][number]} child @param {TreesIo} io
  * @returns {IssueTree | NoTree | null} */
 function childTree(issue, child, io) {
@@ -111,22 +129,28 @@ function childTree(issue, child, io) {
   }
   // The child must be its own checkout: git climbing to a repo above it (the parent) is not its tree.
   if (real(main) !== real(child.dir)) return null;
-  const sibling = worktreePath(main, issue);
-  if ((io.linked ?? linkedWorktreeRoots)(main).includes(real(sibling))) {
+  const linked = (io.linked ?? linkedWorktreeRoots)(main);
+  const trees = worktreePaths(main, issue, io.inHome).filter((p) => linked.includes(real(p)));
+  const key = issueKeyOf(issue);
+  if (trees.length > 1) return { error: `${child.name}: ${twoTrees(issueLabel(key), trees, git)}`, stop: true }; // prettier-ignore
+  const sibling = trees[0];
+  if (sibling) {
     const branch = git(["rev-parse", "--abbrev-ref", "HEAD"], sibling);
     if (!branch || branch === "HEAD") return { error: `${child.name}: the worktree ${sibling} is on no branch` }; // prettier-ignore
-    if (!branchIsForIssue(branch, issueKeyOf(issue)))
+    if (!branchIsForIssue(branch, key, io))
       return { error: `${child.name}: the worktree ${sibling} is on ${branch}, not on the branch of #${issue}` }; // prettier-ignore
     return headed(sibling, branch, main, git);
   }
   const branch = git(["rev-parse", "--abbrev-ref", "HEAD"], main);
-  return branchIsForIssue(branch, issueKeyOf(issue)) ? headed(main, branch, main, git) : null;
+  return branchIsForIssue(branch, key, io) ? headed(main, branch, main, git) : null;
 }
 
 /** The issue's trees, one per repo (#198). A project that is not a workspace of 2+ repos: today's
  * one tree (`locateIssueTree`) as a list of one, or its error. A 2+-repo workspace: in manifest
  * order, each child that has the issue's tree (`childTree`) with `repo` its name; none → an error
- * naming the repos looked at (no `main`: nothing runs without a tree there).
+ * naming the repos looked at (no `main`: nothing runs without a tree there). Where the repos keep
+ * their own lists (#283, `io.home`: github-context homeChild) only the issue's home child is read,
+ * as its home; a bare number there is refused (homeNotKnown).
  * @param {string} issue @param {string} projectDir @param {TreesIo} [io]
  * @returns {RepoTree[] | NoTree} */
 export function locateIssueTrees(issue, projectDir, io = {}) {
@@ -140,14 +164,33 @@ export function locateIssueTrees(issue, projectDir, io = {}) {
     const one = locateIssueTree(issue, projectDir, io);
     return "error" in one ? one : [one];
   }
+  const read = childrenRead(issue, projectDir, ws, io);
+  if ("error" in read) return read;
+  const { children, at } = read;
   /** @type {RepoTree[]} */ const trees = [];
-  for (const child of ws.repos) {
-    const t = childTree(issue, child, io);
+  for (const child of children) {
+    const t = childTree(issue, child, at);
     if (t && "error" in t) return t;
     if (t) trees.push({ repo: child.name, ...t });
   }
   if (trees.length) return trees;
-  return { error: `no repo of the workspace has the work of #${issue} (looked at ${ws.repos.map((r) => r.name).join(", ")})` }; // prettier-ignore
+  return { error: `no repo of the workspace has the work of #${issue} (looked at ${children.map((r) => r.name).join(", ")})` }; // prettier-ignore
+}
+
+/** The children of `ws` the issue is looked for in, and the reads to use (#283): where the repos keep
+ * their own lists, its home child alone, read as its home; else every child; or why not (a bare
+ * number with no home). @param {string} issue @param {string} projectDir @param {Workspace} ws
+ * @param {TreesIo} io @returns {{ children: Workspace["repos"], at: TreesIo } | NoTree} */
+function childrenRead(issue, projectDir, ws, io) {
+  let home;
+  try {
+    home = (io.home ?? homeChild)(issue, projectDir);
+  } catch (e) {
+    return { error: why(e), stop: true };
+  }
+  if (!home) return { children: ws.repos, at: io };
+  const name = home.name.toLowerCase();
+  return { children: ws.repos.filter((r) => r.name.toLowerCase() === name), at: { ...io, inHome: true } }; // prettier-ignore
 }
 
 /** A locate result as a list of trees: a list stays, an error stays, one tree becomes a list of one.

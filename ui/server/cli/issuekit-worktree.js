@@ -14,7 +14,7 @@ import { checkoutState, gitRunIn } from "./issuekit-checkout.js";
 import { waysUseBranches } from "../../lib/ways-of-working.js";
 import { shq } from "../../lib/shell.js";
 import { findWorkspace, workspaceChild } from "../../lib/workspace.js";
-import { ownListRepoNames } from "../../lib/github-context.js";
+import { cwdInHome, ownListRepoNames } from "../../lib/github-context.js";
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
 /** @typedef {ReturnType<typeof gitRunIn>} GitRun */
@@ -66,6 +66,16 @@ export function worktreeOfBranch(cwd, branch) {
  * @param {string} main @param {string | number} num @returns {string} */
 export function worktreePath(main, num) {
   return path.join(path.dirname(main), `${path.basename(main)}-${issueNamePart(issueKeyOf(num))}`);
+}
+
+/** The sibling worktree paths issue `num` may have beside `main`: its own (`worktreePath`) and, in
+ * the home of a repo key `x#N` (`inHome`, #283), the number's `<basename of main>-N` too, where
+ * `N` names that issue. @param {string} main @param {string | number} num @param {boolean} [inHome]
+ * @returns {string[]} */
+export function worktreePaths(main, num, inHome = false) {
+  const own = worktreePath(main, num);
+  const n = /#(\d+)$/.exec(issueKeyOf(num))?.[1];
+  return inHome && n ? [own, path.join(path.dirname(main), `${path.basename(main)}-${n}`)] : [own];
 }
 
 /** Where the work on an issue is built under the way `ways` (`branchDoctrine`): "worktree" — a
@@ -138,11 +148,14 @@ function issueName(num, flags) {
  * @param {string | number} num @param {Flags} flags @param {string} main @param {string} base */
 function newWorktree(num, flags, main, base) {
   const git_ = gitRunIn(main);
-  const target = worktreePath(main, num);
+  const [target = "", alias] = worktreePaths(main, num, cwdInHome(issueKeyOf(num), main));
   const name = issueName(num, flags);
   const state = pinnedBase(git_, base);
   if (existsSync(target))
     throw new Error(`worktree: ${target} already exists; nothing made. For an existing branch: issuekit worktree ${num} --branch ${name}`); // prettier-ignore
+  // #283: in its home the work may already be in the number's worktree: one issue, one worktree.
+  if (alias && existsSync(alias))
+    throw new Error(`worktree: ${alias} already holds the work of issue ${issueKeyOf(num)} under its number; nothing made. Build there, or remove it first.`); // prettier-ignore
   refuseExisting(git_, name, num);
   gitOrThrow(git_, ["worktree", "add", "-b", name, target, state.sha]);
   plumbMark("worktree");

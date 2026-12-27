@@ -32,6 +32,10 @@ test("citesIssue: a repo key is cited only by its own (x#1)", () => {
   assert.equal(citesIssue("fix: a (x#1, slice 2)", "x#1", "hash"), true);
   assert.equal(citesIssue("fix: a (#1)", "x#1", "hash"), false);
   assert.equal(citesIssue("fix: a (y#1)", "x#1", "hash"), false);
+  // #283: in its home repo (#1) cites x#1 too; (y#1) and (#2) still do not.
+  assert.equal(citesIssue("fix: a (#1)", "x#1", "hash", { inHome: true }), true);
+  assert.equal(citesIssue("fix: a (y#1)", "x#1", "hash", { inHome: true }), false);
+  assert.equal(citesIssue("fix: a (#2)", "x#1", "hash", { inHome: true }), false);
   assert.equal(citesIssue("fix: a (z#10)", "z#1", "hash"), false);
 });
 

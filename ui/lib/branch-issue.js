@@ -38,10 +38,13 @@ export const issueNamePart = (key) => {
 };
 
 /** Is `branch` named for issue `issue` (`issueOfBranch`)? A repo key `x#N` is read with its own
- * repo name, so `fix/x-N-…` is its branch and `fix/N-…` is not.
- * @param {string} branch @param {string | number | boolean | undefined} issue @returns {boolean} */
-export function branchIsForIssue(branch, issue) {
-  const repo = /^(.+)#\d+$/.exec(String(issue))?.[1];
-  const n = issueOfBranch(branch, repo ? [repo] : []);
-  return n !== null && n === String(issue);
+ * repo name, so `fix/x-N-…` is its branch; `fix/N-…` is too only in its home repo (`inHome`, #283:
+ * there the number names that issue), never in another repo.
+ * @param {string} branch @param {string | number | boolean | undefined} issue
+ * @param {{ inHome?: boolean }} [opts] @returns {boolean} */
+export function branchIsForIssue(branch, issue, { inHome = false } = {}) {
+  const keyed = /^(.+)#(\d+)$/.exec(String(issue));
+  const n = issueOfBranch(branch, keyed?.[1] ? [keyed[1]] : []);
+  if (n === null) return false;
+  return n === String(issue) || (inHome && !!keyed && n === keyed[2]);
 }

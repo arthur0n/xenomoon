@@ -4,10 +4,10 @@
 
 /** @typedef {import("../../../../lib/types.js").DesignScreen} DesignScreen */
 /** The answer as the card holds it while the owner fills it in (any subset of DesignAnswer).
- * @typedef {{ slices?: Record<string, string>, findings?: Record<string, string>, loss?: string, change?: string, noneKeptOk?: true, other?: string }} DraftAnswer */
-/** What blocks a submit: an unanswered slice or finding (by its answer key), the loss box, or the
- * "What to change" text.
- * @typedef {{ kind: "slice" | "finding", key: string } | { kind: "loss" } | { kind: "change" }} Missing */
+ * @typedef {{ slices?: Record<string, string>, findings?: Record<string, string>, lines?: string, loss?: string, change?: string, noneKeptOk?: true, other?: string }} DraftAnswer */
+/** What blocks a submit: an unanswered slice or finding (by its answer key), the changed lines'
+ * answer (#292), the loss box, or the "What to change" text.
+ * @typedef {{ kind: "slice" | "finding", key: string } | { kind: "lines" } | { kind: "loss" } | { kind: "change" }} Missing */
 
 /** A line whose text says nothing changes ("no change", or "none" on the not-delivered line) is
  * drawn muted. @param {string} text */
@@ -19,13 +19,20 @@ export const isNoChange = (text) => {
 };
 
 /** The answer keys the screen asks for, in order: one per finding id; one per slice number when
- * there is more than one slice, else the single key "1" for the whole design.
+ * there is more than one slice, else the single key "1" for the whole design. A slice approved
+ * before (#292, `approved: true`) is not asked.
  * @param {DesignScreen} input @returns {string[]} */
 export function answerKeys(input) {
   if (input.screen === "findings") return (input.findings ?? []).map((f) => f.id);
   const slices = input.slices ?? [];
-  return slices.length > 1 ? slices.map((s) => String(s.n)) : ["1"];
+  const keys = slices.length > 1 ? slices.map((s) => String(s.n)) : ["1"];
+  return keys.filter((_, i) => !slices[i]?.approved);
 }
+
+/** Whether a re-showing asks one answer for the changed lines (#292): something changed since the
+ * owner's approval and no slice is asked. @param {DesignScreen} input */
+export const asksLines = (input) =>
+  input.screen === "design" && !!input.changed && answerKeys(input).length === 0;
 
 const ALLOWED = { slice: ["approve", "change"], finding: ["change", "leave"] };
 
@@ -38,7 +45,8 @@ export function missingAnswer(input, values) {
     if (!ALLOWED[kind].includes(answers[key] ?? "")) return { kind, key };
   }
   if (input.screen === "findings") return null;
-  const anyChange = Object.values(answers).includes("change");
+  if (asksLines(input) && !ALLOWED.slice.includes(values.lines ?? "")) return { kind: "lines" };
+  const anyChange = Object.values(answers).includes("change") || values.lines === "change";
   if (input.loss && !anyChange && values.loss !== "accept") return { kind: "loss" };
   if (anyChange && !String(values.change ?? "").trim()) return { kind: "change" };
   return null;
@@ -55,10 +63,13 @@ export const designReply = (values) => (values ? { values } : { cancelled: true 
 export const otherValues = (words) => (words.trim() ? { other: words.trim() } : null);
 
 /** What Submit sends (#288): words typed with no slice or finding answered are Other
- * (`otherValues`); with any pick, or without words, null: the draft goes through `missingAnswer`
- * as before. @param {DraftAnswer} draft @returns {DraftAnswer | null} */
+ * (`otherValues`); with any pick (the changed lines' answer counts, #292), or without words, null:
+ * the draft goes through `missingAnswer` as before. @param {DraftAnswer} draft @returns {DraftAnswer | null} */
 export function typedOnly(draft) {
-  const picks = Object.keys(draft.slices ?? {}).length + Object.keys(draft.findings ?? {}).length;
+  const picks =
+    Object.keys(draft.slices ?? {}).length +
+    Object.keys(draft.findings ?? {}).length +
+    (draft.lines ? 1 : 0);
   return picks ? null : otherValues(draft.change ?? "");
 }
 

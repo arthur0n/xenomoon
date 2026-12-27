@@ -544,7 +544,8 @@ void test("caller: both screens and the gate log carry the caller's label; a pub
   callers.push(DESIGN_TOOL, "senior-analyst", "sa1");
   callers.push(DESIGN_TOOL, "main", "m1");
   callers.push(DESIGN_TOOL, "senior-analyst", "sa2");
-  await d.call(DESIGN, "sa1");
+  // A changed slice, so the re-showing over the approved Design has a screen (#292).
+  await d.call({ ...DESIGN, slices: [SLICES[0], { title: "Second", text: "changed" }] }, "sa1");
   await d.call({ op: "publish", issue: 84 }, "m1");
   await d.call(FIND, "sa2");
   assert.deepEqual(

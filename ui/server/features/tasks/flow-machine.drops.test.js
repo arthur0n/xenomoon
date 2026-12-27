@@ -17,7 +17,20 @@ test("dropsOf: Design from every step after it, and from a wait entered from one
   assert.equal(dropsOf(st({ at: "waiting-owner", from: "design" }), "design"), undefined);
   assert.equal(dropsOf(st({ at: "plan" }), "build"), undefined);
   assert.equal(dropsOf(st({ at: "commit" }), "fix"), undefined);
-  assert.deepEqual(MOVE_DROPS.design?.fields, ["design", "attack", "sentToFix", "adopted"]);
+  assert.deepEqual(MOVE_DROPS.design?.fields, [
+    "design",
+    "attack",
+    "sentToFix",
+    "adopted",
+    "partApproved",
+  ]);
+});
+
+test("#292 applyDrop: a return to Design drops the slices approved one by one", () => {
+  const drop = /** @type {import("./flow-machine.drops.js").MoveDrop} */ (MOVE_DROPS.design);
+  const partApproved = [{ n: 1, title: "T", text: "X" }];
+  const out = applyDrop(st({ partApproved }), drop);
+  assert.equal(Object.hasOwn(out, "partApproved"), false);
 });
 
 test("#235 applyDrop: a dropped Design leaves its keep as earlierKeep; a Design that kept none leaves none", () => {

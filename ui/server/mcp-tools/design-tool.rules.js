@@ -69,15 +69,21 @@ export function findingsRule(input) {
 }
 
 /**
- * The Design rule: every slice "approve", the exact shape of the page's click on the Design screen.
+ * The Design rule: every asked slice "approve", the exact shape of the page's click on the Design
+ * screen. A slice approved before (#292) is not asked; with none asked on a re-showing, the changed
+ * lines are approved.
  * @param {DesignScreen & { screen: "design" }} input the Design screen as it would be shown
  * @returns {RuleAnswer} */
 export function designRule(input) {
   /** @type {Record<string, "approve">} */
   const slices = {};
-  for (const s of input.slices) slices[String(s.n)] = "approve";
+  const asked = input.slices.filter((s) => !s.approved);
+  for (const s of asked) slices[String(s.n)] = "approve";
+  const onlyLines = asked.length === 0 && !!input.changed;
+  const before = input.slices.length - asked.length;
+  const what = onlyLines ? "the changed lines" : `${asked.length} slices`;
   return {
-    reply: { values: { slices } },
-    line: `${issueLabel(input.issue)} Design: ${input.slices.length} slices approved: answered by your rule`,
+    reply: { values: onlyLines ? { slices, lines: "approve" } : { slices } },
+    line: `${issueLabel(input.issue)} Design: ${what} approved${before ? ` (${before} approved before)` : ""}: answered by your rule`,
   };
 }

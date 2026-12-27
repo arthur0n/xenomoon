@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   answerKeys,
+  asksLines,
   designReply,
   findingsScreen,
   isNoChange,
@@ -133,6 +134,31 @@ void test("findings screen, no finding and nothing dropped: Continue sends empty
 void test("findings screen with a kept finding (dropped or not) is the answer form", () => {
   assert.deepEqual(findingsScreen(withDrops(["F1"])), { kind: "form" });
   assert.deepEqual(findingsScreen(findings(["F1"])), { kind: "form" });
+});
+
+void test("#292 a re-showing asks only the slices not approved before; none asked asks the changed lines", () => {
+  const changed = { lines: ["test"], keep: [], removed: [], removedKeep: [] };
+  /** @param {Array<{ n: number, title: string, text: string, approved?: true }>} slices @returns {DesignScreen} */
+  const again = (slices) => /** @type {DesignScreen} */ ({ ...design(slices), changed });
+  const one = again([{ ...slice(1), approved: true }, slice(2)]);
+  assert.deepEqual(answerKeys(one), ["2"]);
+  assert.equal(asksLines(one), false);
+  assert.equal(missingAnswer(one, { slices: { 2: "approve" } }), null);
+  const none = again([
+    { ...slice(1), approved: true },
+    { ...slice(2), approved: true },
+  ]);
+  assert.deepEqual(answerKeys(none), []);
+  assert.equal(asksLines(none), true);
+  assert.deepEqual(missingAnswer(none, { slices: {} }), { kind: "lines" });
+  assert.equal(missingAnswer(none, { slices: {}, lines: "approve" }), null);
+  assert.deepEqual(missingAnswer(none, { slices: {}, lines: "change" }), { kind: "change" });
+  assert.equal(asksLines(design([slice(1)])), false, "a first showing has no changed lines");
+});
+
+void test("#292 typedOnly: the changed lines' answer is a pick, so words with it are not Other", () => {
+  assert.equal(typedOnly({ slices: {}, lines: "change", change: "shorter" }), null);
+  assert.deepEqual(typedOnly({ slices: {}, change: "shorter" }), { other: "shorter" });
 });
 
 void test("designReply: the values a button gives go out as they are", () => {

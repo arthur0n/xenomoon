@@ -30,8 +30,9 @@ beforeEach(() => {
   rmSync(path.join(scratch, ".xenomoon"), { recursive: true, force: true });
 });
 
+const { designRule } = await import("./design-tool.rules.js");
+
 const tick = () => new Promise((r) => setImmediate(r));
-const APPROVE_ALL = { values: { slices: { 1: "approve", 2: "approve" } } };
 const A = { sentence: "Records are one file each", why: "a diff names it", audience: "client" };
 const B = { sentence: "The key stays local", why: "it is a secret", audience: "internal" };
 
@@ -57,13 +58,18 @@ function rig(landKeep) {
       /** @type {any} */ ({ op: "design", issue: 84, lines: LINES, slices: SLICES, ...input }),
       dispatched(callers, "mcp__ui__design", "main", "main-1"),
     );
-  /** Shows the Design with `input`, approves every slice, returns the tool's result.
+  /** Shows the Design with `input`, approves what the screen asks (#292: over an approved Design
+   * only the changed parts; nothing when no screen is shown), returns the tool's result.
    * @param {Record<string, unknown>} input */
   const approved = async (input) => {
+    const before = sent.length;
     const p = call(input);
     await tick();
-    const id = /** @type {number} */ (sent.at(-1)?.id);
-    assert.equal(applyAnswer(holder, { id, boot: BOOT, payload: APPROVE_ALL }).applied, true);
+    const msg = /** @type {{ id: number, input: Parameters<typeof designRule>[0] } | undefined} */ (sent.length > before ? sent.at(-1) : undefined); // prettier-ignore
+    if (msg) {
+      const payload = designRule(msg.input).reply;
+      assert.equal(applyAnswer(holder, { id: msg.id, boot: BOOT, payload }).applied, true);
+    }
     const r = await p;
     assert.ok(!isError(r), textOf(r));
     return r;

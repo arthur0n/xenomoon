@@ -78,6 +78,10 @@ function makeOwner() {
 const DESIGN = { op: "design", issue: 84, lines: LINES, slices: SLICES };
 const FIND = { op: "findings", issue: 84, findings: FINDINGS.map((f) => say(f.id)) };
 const APPROVE_ALL = { values: { slices: { 1: "approve", 2: "approve" } } };
+/** Over an approved Design an unchanged rewrite shows no screen (#292): these tests show one
+ * with slice 2 changed, so only slice 2 is asked. */
+const CHANGED = { ...DESIGN, slices: [SLICES[0], { title: "Second", text: "do two, changed" }] };
+const APPROVE_2 = { values: { slices: { 2: "approve" } } };
 const LEAVE_ALL = { values: { findings: { F1: "leave", F2: "leave", F3: "leave", F4: "leave" } } };
 
 void test("screens: while a screen of #84 waits, a second design or findings call for #84 is refused with no screen; #85 is not blocked", async () => {
@@ -104,7 +108,7 @@ void test("screens: while a screen of #84 waits, a second design or findings cal
 void test("screens: while the design screen of #84 waits, a findings call for #84 is refused and names the design screen", async () => {
   await attacked(84, FINDINGS);
   const o = makeOwner();
-  const first = o.call(DESIGN);
+  const first = o.call(CHANGED);
   await new Promise((r) => setImmediate(r));
   const r = await o.call(FIND);
   assert.ok(isError(r), textOf(r));
@@ -131,7 +135,7 @@ void test("screens: the lock is released after a thrown error, a closed screen a
   assert.equal(o.shown.length, 3, "a screen after the closed one");
   o.answer(2, APPROVE_ALL);
   assert.match(textOf(await answered), /is approved/);
-  const again = o.call(DESIGN);
+  const again = o.call(CHANGED);
   await new Promise((r) => setImmediate(r));
   assert.equal(o.shown.length, 4, "a screen after the answered one");
   o.answer(3, { cancelled: true });
@@ -141,7 +145,7 @@ void test("screens: the lock is released after a thrown error, a closed screen a
 void test("screens: an approval answered after a newer approval was saved is refused and the record stays byte-equal", async () => {
   await attacked(84, FINDINGS);
   const o = makeOwner();
-  const pending = o.call(DESIGN);
+  const pending = o.call(CHANGED);
   await new Promise((r) => setImmediate(r));
   const design = /** @type {import("../features/tasks/design-record.js").Design} */ (
     checkDesign({ lines: LINES, slices: SLICES }).design
@@ -151,7 +155,7 @@ void test("screens: an approval answered after a newer approval was saved is ref
   );
   assert.ok("state" in newer);
   const before = tasksFile();
-  o.answer(0, APPROVE_ALL);
+  o.answer(0, APPROVE_2);
   const r = await pending;
   assert.ok(isError(r), textOf(r));
   assert.match(textOf(r), /Design record of #84 changed[\s\S]*nothing was written[\s\S]*again/);
@@ -244,13 +248,13 @@ void test("together: over a record saved before the field, the screen sends slic
     "old-shape record",
   );
   const o = makeOwner();
-  const pending = o.call(DESIGN);
+  const pending = o.call(CHANGED);
   await new Promise((r) => setImmediate(r));
   assert.deepEqual(o.shown[0]?.input.slices, [
-    { n: 1, title: "First", text: "do one" },
-    { n: 2, title: "Second", text: "do two" },
+    { n: 1, title: "First", text: "do one", approved: true },
+    { n: 2, title: "Second", text: "do two, changed" },
   ]);
-  o.answer(0, APPROVE_ALL);
+  o.answer(0, APPROVE_2);
   assert.match(textOf(await pending), /is approved/);
   assert.ok(savedDesign()?.slices.every((s) => !Object.hasOwn(s, "together")));
 });

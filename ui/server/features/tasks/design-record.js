@@ -214,8 +214,9 @@ export function approve(flow, design, answer, now) {
   };
   if (loss) record.lossAccepted = true;
   if (design.keep?.length) record.keep = design.keep.map((k) => ({ ...k }));
-  // The decisions kept from before a return to Design are settled by this approval (#235).
-  const { earlierKeep: _settled, ...rest } = flow;
+  // The decisions kept from before a return to Design (#235) and the slices approved one by one
+  // since the last approval (#292) are settled by this approval.
+  const { earlierKeep: _settled, partApproved: _part, ...rest } = flow;
   return { state: { ...rest, design: record } };
 }
 
@@ -680,6 +681,8 @@ export function designStamp(flow) {
           ...(attack.otherAt ? { otherAt: attack.otherAt } : {}),
         }
       : null,
+    // only when present (#292): an older record keeps its stamp; a partial approval is a write
+    ...(flow.partApproved ? { partApproved: flow.partApproved } : {}),
   });
 }
 

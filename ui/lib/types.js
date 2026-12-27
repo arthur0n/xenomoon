@@ -130,6 +130,7 @@
  * @property {string} [rejected] - the content fingerprint the commit hook last refused (one fix round per refused content)
  * @property {DesignRecord} [design] - the Design the owner approved (ui/server/features/tasks/design-record.js)
  * @property {DesignKeep[]} [earlierKeep] - the decisions to keep of the approved Design a return to Design dropped (#235, flow-machine.drops.js applyDrop): a re-design must keep each one or name it in dropKeep (design-record.keep.js checkEarlierKeep); cleared by the next approval (design-record.js approve); absent on an older record and when that Design kept none
+ * @property {SliceContent[]} [partApproved] - the slices, with their exact content, the owner answered Approve on a re-showing of an approved Design that was not approved as a whole (#292, design-tool.reapprove.js); a later showing folds a slice equal to one at the same place; cleared by the next whole approval (design-record.js approve), dropped by a return to Design (flow-machine.drops.js)
  * @property {DesignAttack} [attack] - the one Codex attack on the approved Design and the owner's answers; survives a later approval inside Design, cleared with the approval by a return to Design from a later step
  * @property {{ design?: string, plan?: string }} [published] - GitHub comment ids (digit strings) of the Design and Plan comments on the issue; kept beside `design` so a new approval and a return to Design replace the same comments
  * @property {number} [v] - FLOW_VERSION (flow-task.js) on a flow started since it existed; absent on an older one
@@ -282,6 +283,8 @@
  * with, two-way, sorted, never empty; absent when none (as on a slice saved before the field).
  * `reds`: how many times its Build failed its checks (#83), absent when never.
  * @typedef {{ n: number, title: string, text: string, together?: number[], done: boolean, reds?: number }} DesignSlice */
+/** A slice's content alone, as a screen shows it and a partial approval keeps it (#292).
+ * @typedef {{ n: number, title: string, text: string, together?: number[] }} SliceContent */
 /**
  * An approved Design, kept on the FlowState.
  * @typedef {object} DesignRecord
@@ -433,17 +436,23 @@
  * (its eight lines and its slices) or Codex's findings on it. The browser draws it; the agent only
  * fills the data. Screen "findings" lists only the KEPT findings; `dropped` (absent = none) lists
  * the dropped ones with who and why, shown behind a toggle; no finding and ≥1 dropped is the
- * "0 kept, N dropped" screen.
+ * "0 kept, N dropped" screen. On a re-showing of an approved Design (#292): a slice with
+ * `approved: true` is unchanged since the owner approved it and is not asked; `changed` names the
+ * changed line ids, the indexes of the changed or new decisions to keep and the removed slices.
  * @typedef {(
- *   | { screen: "design", issue: number | string, title: string, lines: Array<{ id: string, label: string, text: string }>, slices: Array<{ n: number, title: string, text: string, together?: number[] }>, loss: boolean, keep?: DesignKeep[] }
+ *   | { screen: "design", issue: number | string, title: string, lines: Array<{ id: string, label: string, text: string }>, slices: Array<{ n: number, title: string, text: string, together?: number[], approved?: true }>, loss: boolean, keep?: DesignKeep[], changed?: DesignChanged }
  *   | { screen: "findings", issue: number | string, title: string, findings: Array<{ id: string, serious: "must fix" | "should fix" | "small", wrong: string, happens: string, suggests: string, original: string, view: FindingView["view"], why: string }>, dropped?: Array<{ id: string, by: "product-owner" | "senior-analyst", why: string }>, reviewer?: string }
  * )} DesignScreen */
+/** What a re-showing changed since the owner's approval (#292).
+ * `removedKeep`: the approved decisions to keep this rewrite removes, by title (else sentence).
+ * @typedef {{ lines: string[], keep: number[], removed: Array<{ n: number, title: string }>, removedKeep: string[] }} DesignChanged */
 /** The owner's answer on a DesignScreen, sent as `payload.values` of a reply. Screen "design": one
- * answer per slice (key "1" when there is one slice); screen "findings": one per kept finding id,
+ * answer per asked slice (key "1" when there is one slice); `lines` when a re-showing asks no slice
+ * ("Approve the changed lines" or "Change", #292); screen "findings": one per kept finding id,
  * or, on the "0 kept, N dropped" screen, the owner's OK. On any screen, Other (#288): his words,
  * which approve nothing (on a findings screen the Design must be approved again).
  * @typedef {(
- *   | { slices: Record<string, "approve" | "change">, loss?: "accept", change?: string }
+ *   | { slices: Record<string, "approve" | "change">, lines?: "approve" | "change", loss?: "accept", change?: string }
  *   | { findings: Record<string, "change" | "leave">, change?: string }
  *   | { noneKeptOk: true }
  *   | { other: string }

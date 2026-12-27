@@ -12,7 +12,6 @@ import { resolveToolIssue } from "./issue-ctx.js";
 import { LIMITS, PROOF_TEMPLATE } from "../../lib/issue-texts.js";
 import { UNIT_TEST_FORM, UNIT_TEST_NONE } from "../../lib/design-tests.js";
 import {
-  DESIGN_LINES,
   ackNoneKept,
   answerFindings,
   approve,
@@ -22,6 +21,7 @@ import {
   isLoss,
   setPublished,
 } from "../features/tasks/design-record.js";
+import * as again from "./design-tool.reapprove.js";
 import { publishDesign } from "../features/tasks/design-publish.js";
 import { defaultPostDrop, dropOp, undropOp } from "./design-drop.js";
 import { DESIGN_TOOL, PROJECT_DIR } from "../core/config.js";
@@ -168,19 +168,6 @@ function flowAtDesign(issue, what) {
   return { key, flow };
 }
 
-/**
- * True when `given` answers every id with one of `allowed`, and names no other id.
- * @param {unknown} given @param {string[]} ids @param {string[]} allowed */
-function answersExactly(given, ids, allowed) {
-  if (!given || typeof given !== "object" || Array.isArray(given)) return false;
-  const map = /** @type {Record<string, unknown>} */ (given);
-  const keys = Object.keys(map);
-  return (
-    keys.length === ids.length &&
-    ids.every((id) => Object.hasOwn(map, id) && allowed.includes(String(map[id])))
-  );
-}
-
 /** The line that says what comes after the Design step's last write. @param {FlowState} flow */
 function readyLine(flow) {
   const r = designReady(flow);
@@ -261,18 +248,9 @@ async function showDesign(
   // Before the screen: no earlier decision to keep is lost in silence (#235).
   const earlier = checkEarlierKeep(at.flow, keep, design.keep ?? [], dropKeep);
   if ("error" in earlier) return refuse(`design refused: ${earlier.error}`);
-  /** @type {DesignScreen} */
-  const input = {
-    screen: "design",
-    issue: at.key,
-    title: clean(title) || `Design of ${issueLabel(at.key)}`,
-    lines: DESIGN_LINES.map(({ id, label }) => ({ id, label, text: design.lines[id] })),
-    slices: design.slices.map(({ n, title: t, text, together }) =>
-      together ? { n, title: t, text, together: [...together] } : { n, title: t, text },
-    ),
-    loss: isLoss(design.lines.notDelivered),
-    ...(design.keep ? { keep: design.keep.map((k) => ({ ...k })) } : {}),
-  };
+  // Over an approved Design only the changed parts are asked; nothing changed: no screen (#292).
+  const head = { issue: at.key, title: clean(title) || `Design of ${issueLabel(at.key)}` };
+  const { input, ask } = again.designScreen(at.flow, design, head);
   const stamp = designStamp(at.flow);
   // A loss or a package change is always the owner's to see: his rule never answers it (#222).
   const ownerSees =
@@ -281,13 +259,15 @@ async function showDesign(
   return oneScreen(
     at.key,
     "design",
-    showOrRule(
-      ownerSees ? noOwner : owner,
-      "design",
-      () => designRule(input),
-      (apply) => waitFor("design", { input, agent }, apply),
-    ),
-    (reply) => designReply(at.key, design, reply, { publish, stamp, landKeep, earlier }),
+    ask.renew
+      ? again.renewShow
+      : showOrRule(
+          ownerSees ? noOwner : owner,
+          "design",
+          () => designRule(input),
+          (apply) => waitFor("design", { input, agent }, apply),
+        ),
+    (reply) => designReply(at.key, design, reply, { publish, stamp, landKeep, earlier, ask }),
   );
 }
 
@@ -295,32 +275,33 @@ async function showDesign(
  * The owner's reply on the Design screen. Writes only on a complete all-"approve" answer.
  * On approval the Design and Plan comments are written AFTER the approval is saved.
  * @param {string} key @param {Design} design @param {Reply | undefined} reply
- * @param {{ publish: Publisher, stamp: string, landKeep: import("./design-tool.keep.js").LandKeep, earlier: { removed: DesignKeep[] } }} o
+ * @param {{ publish: Publisher, stamp: string, landKeep: import("./design-tool.keep.js").LandKeep, earlier: { removed: DesignKeep[] }, ask: import("./design-tool.reapprove.js").Ask }} o
  *   `stamp`: the record's designStamp when shown; `landKeep`: writes the internal records once
- *   approved; `earlier`: the earlier decisions to keep this Design removes on purpose (#235)
+ *   approved; `earlier`: the earlier decisions to keep this Design removes on purpose (#235);
+ *   `ask`: what the screen asked (#292: only the changed parts over an approved Design)
  * @returns {Decision} */
-function designReply(key, design, reply, { publish, stamp, landKeep, earlier }) {
+function designReply(key, design, reply, { publish, stamp, landKeep, earlier, ask }) {
   if (reply?.cancelled)
     return done(
       `The owner closed the screen: the Design of ${issueLabel(key)} is NOT approved. Show it again when he is back.`,
     );
   // Other (#288): his words, never an approval; nothing is written.
   if (otherText(reply)) return done(designOtherLine(key, otherText(reply)));
-  const ids = design.slices.map((s) => String(s.n));
-  const given = /** @type {Record<string, string>} */ (reply?.values?.slices);
-  if (!answersExactly(given, ids, ["approve", "change"]))
+  const read = again.readAnswer(ask, design, reply);
+  if ("refused" in read)
     return {
-      refused: `The answer on the Design of ${issueLabel(key)} was incomplete (every slice needs "approve" or "change"): nothing was written. Show the screen again.`,
+      refused: `The answer on the Design of ${issueLabel(key)} was incomplete (${again.askedWords(ask)}): nothing was written. Show the screen again.`,
     };
-  const changed = ids.filter((id) => given[id] === "change");
-  if (changed.length > 0)
+  if ("change" in read) {
+    // The slices he approved on a re-showing stay approved (#292); a first showing saves none.
+    const part = ask.again && read.part.length > 0 ? writeIfUnchanged(key, stamp, (flow) => again.savePartApproved(flow, read.part)) : {}; // prettier-ignore
+    if ("error" in part) return { refused: String(part.error) };
     return done(
-      `The Design of ${issueLabel(key)} is NOT approved: the owner asked to change slice ${list(changed)}. His words: ${changeText(reply) || "(none)"}`,
+      `The Design of ${issueLabel(key)} is NOT approved: the owner asked to change ${read.change}. His words: ${changeText(reply) || "(none)"}`,
     );
-  const answer = { slices: /** @type {Record<string, "approve">} */ (given) };
-  if (reply?.values?.loss === "accept") Object.assign(answer, { loss: "accept" });
+  }
   const now = new Date().toISOString();
-  const res = writeIfUnchanged(key, stamp, (flow) => approve(flow, design, answer, now));
+  const res = writeIfUnchanged(key, stamp, (flow) => approve(flow, design, read.answer, now));
   if ("error" in res) return { refused: res.error };
   const state = res.state;
   // The internal decisions to keep are written at once (#76 tech design 7); never undoes the approval.
@@ -336,7 +317,7 @@ function designReply(key, design, reply, { publish, stamp, landKeep, earlier }) 
   return {
     done: () =>
       ok(
-        `The Design of ${issueLabel(key)} is approved. Slices: ${slices}.${removed} ${next}\n${publishLine(key, state, publish)}${kept ? `\n${kept}` : ""}`,
+        `The Design of ${issueLabel(key)} is approved${ask.renew ? ": nothing changed since the owner's approval, so no screen was shown and his approval stands" : ""}. Slices: ${slices}.${removed} ${next}\n${publishLine(key, state, publish)}${kept ? `\n${kept}` : ""}`,
       ),
   };
 }
@@ -491,7 +472,7 @@ function findingsReply(key, saved, reply, stamp, views) {
   const given = /** @type {Record<string, "change" | "leave">} */ (
     reply?.values?.findings ?? (ids.length === 0 ? {} : undefined)
   );
-  if (!answersExactly(given, ids, ["change", "leave"]))
+  if (!again.answersExactly(given, ids, ["change", "leave"]))
     return {
       refused: `The answer on the findings of ${issueLabel(key)} was incomplete (every finding needs "change" or "leave"): nothing was written. Show the screen again.`,
     };

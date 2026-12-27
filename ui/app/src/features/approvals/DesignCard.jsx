@@ -5,7 +5,15 @@
 import { useRef, useState } from "react";
 import { appStore } from "../../core/store.js";
 import { answerApproval } from "./approval-actions.js";
-import { designReply, isNoChange, missingAnswer, otherValues, typedOnly } from "./design-rules.js";
+import {
+  asksLines,
+  designReply,
+  isNoChange,
+  missingAnswer,
+  otherValues,
+  typedOnly,
+} from "./design-rules.js";
+import { ChangedMark, FoldedSlice, RemovedParts } from "./DesignChanged.jsx";
 import { OTHER_LABEL, OTHER_LINE, OTHER_MEANING } from "./card-rules.js";
 import { togetherOf, togetherWords } from "../../../../lib/issue-texts.js";
 import { issueLabel } from "../../../../lib/issue-ref.js";
@@ -17,11 +25,16 @@ import DesignKeep from "./DesignKeep.jsx";
 /** @typedef {import("../../core/state.js").Approval} Approval */
 /** @typedef {import("../../../../lib/types.js").DesignScreen} DesignScreen */
 /** @typedef {import("./design-rules.js").DraftAnswer} DraftAnswer */
-/** @typedef {{ n: number, title: string, text: string, together?: number[] }} Slice */
+/** @typedef {{ n: number, title: string, text: string, together?: number[], approved?: true }} Slice */
 /** @typedef {Record<string, HTMLDivElement | null>} BlockRefs */
 
 const SLICE_OPTIONS = /** @type {Array<[string, string]>} */ ([
   ["approve", "Approve"],
+  ["change", "Change"],
+]);
+/** The one answer when a re-showing asks no slice (#292). */
+const LINES_OPTIONS = /** @type {Array<[string, string]>} */ ([
+  ["approve", "Approve the changed lines"],
   ["change", "Change"],
 ]);
 
@@ -47,11 +60,20 @@ export function Choice({ options, value, disabled, onPick }) {
   );
 }
 
-/** A label and its text. @param {{ label: string, text: string, muted?: boolean }} props */
-export function Labelled({ label, text, muted = false }) {
+/** A label and its text; `changed` marks a line changed since the owner's approval (#292).
+ * @param {{ label: string, text: string, muted?: boolean, changed?: boolean }} props */
+export function Labelled({ label, text, muted = false, changed = false }) {
   return (
     <div className={muted ? "design-row muted" : "design-row"}>
-      <div className="design-label">{label}</div>
+      <div className="design-label">
+        {label}
+        {changed ? (
+          <>
+            {" "}
+            <ChangedMark />
+          </>
+        ) : null}
+      </div>
       <div className="design-text">{text}</div>
     </div>
   );
@@ -122,6 +144,7 @@ function SliceBlock({ s, many, invalid, blockRef, children }) {
 function DesignScreenBody({ approval, send, input }) {
   const locked = cardView(approval).locked;
   const [slices, setSlices] = useState(/** @type {Record<string, string>} */ ({}));
+  const [linesAnswer, setLinesAnswer] = useState(/** @type {string | undefined} */ (undefined));
   const [loss, setLoss] = useState(false);
   const [change, setChange] = useState("");
   const [invalid, setInvalid] = useState(/** @type {string[]} */ ([]));
@@ -140,10 +163,13 @@ function DesignScreenBody({ approval, send, input }) {
   const many = list.length > 1;
   const shown = many ? list : [list[0] ?? null];
   const lossLine = lines.find((l) => l.id === "notDelivered");
+  const changed = input.changed;
+  const onlyLines = asksLines(input);
 
   const read = () => {
     /** @type {DraftAnswer} */
     const draft = { slices: { ...slices } };
+    if (onlyLines && linesAnswer) draft.lines = linesAnswer;
     if (loss) draft.loss = "accept";
     const text = change.trim();
     if (text) draft.change = text;
@@ -161,11 +187,18 @@ function DesignScreenBody({ approval, send, input }) {
     <div className="approval-body design">
       <div className="design-lines">
         {lines.map((l) => (
-          <Labelled key={l.id} label={l.label} text={l.text} muted={isNoChange(l.text)} />
+          <Labelled
+            key={l.id}
+            label={l.label}
+            text={l.text}
+            muted={isNoChange(l.text)}
+            changed={!!changed?.lines.includes(l.id)}
+          />
         ))}
       </div>
       {shown.map((s) => {
         const key = many && s ? String(s.n) : "1";
+        if (s?.approved) return <FoldedSlice key={key} s={s} many={many} />;
         return (
           <SliceBlock
             key={key}
@@ -186,7 +219,29 @@ function DesignScreenBody({ approval, send, input }) {
           </SliceBlock>
         );
       })}
-      <DesignKeep keep={input.keep} />
+      <DesignKeep keep={input.keep} changed={changed?.keep} />
+      <RemovedParts removed={changed?.removed} removedKeep={changed?.removedKeep} />
+      {onlyLines ? (
+        <div
+          className={
+            invalid.includes("lines") ? "design-block design-lines-answer invalid" : "design-block design-lines-answer" // prettier-ignore
+          }
+          ref={setRef("lines")}
+        >
+          <div className="design-block-head">
+            The changed lines <ChangedMark />
+          </div>
+          <Choice
+            options={LINES_OPTIONS}
+            value={linesAnswer}
+            disabled={locked}
+            onPick={(v) => {
+              setLinesAnswer(v);
+              clear("lines");
+            }}
+          />
+        </div>
+      ) : null}
       {input.loss ? (
         <div
           className={
@@ -218,7 +273,9 @@ function DesignScreenBody({ approval, send, input }) {
       >
         <label className="form-label">
           What to change
-          {Object.values(slices).includes("change") ? <span className="req"> *</span> : null}
+          {Object.values(slices).includes("change") || (onlyLines && linesAnswer === "change") ? (
+            <span className="req"> *</span>
+          ) : null}
         </label>
         <textarea
           className="form-input"

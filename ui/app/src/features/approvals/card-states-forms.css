@@ -225,6 +225,16 @@
   border-color: color-mix(in oklab, var(--amber) 55%, transparent);
 }
 
+/* A re-showing over an approved Design (#292): changed parts marked, approved slices folded */
+.design-badge[data-mark="changed"] {
+  color: var(--amber);
+  border-color: color-mix(in oklab, var(--amber) 55%, transparent);
+}
+
+.design-folded > summary {
+  cursor: pointer;
+}
+
 .design-keep-entry {
   display: flex;
   flex-direction: column;

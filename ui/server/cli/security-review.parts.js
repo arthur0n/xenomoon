@@ -4,6 +4,11 @@
 // from the merge base, and the last one must have the tree of the reviewed commit. Code, not the
 // model, counts that every changed line and every changed file is in a finished part (uncovered).
 // The diff here is read with --no-renames: a rename is its deletion and its addition, both counted.
+// Long lines (#284): a part shown over MAX_PART only by its context lines is shown with fewer
+// (3 down to 0, the clone's diff.context set to match at its run); a changed line over PIECE is
+// shown cut in pieces on lines of their own, one temp commit per piece, and a temp commit checked
+// by code (never reviewed) turns the line into its pieces (a removed line) or the pieces back into
+// the line (an added one). Such a line counts as covered only when each piece is in a finished part.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -14,6 +19,8 @@ export const MAX_PART = 20_000;
 /** What the cut aims at: the shown diff adds context lines, so the cut leaves a quarter free; a
  * part still over MAX_PART after its temp commits is cut again in two. */
 const CUT = 15_000;
+/** The most characters of one piece of a changed line; a longer changed line is cut in pieces. */
+export const PIECE = CUT;
 /** The diff every count reads: no colour, no outside tool, no rename pairing, fixed prefixes. */
 export const DIFF = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/"]; // prettier-ignore
 /** The temp commits: a fixed name, no signing, no hooks. */
@@ -48,12 +55,22 @@ export function cloneGitIn(dir) {
 /** One file of a diff: its `diff --git` line, its text, whether the change deletes it, its hunks,
  * and its number of changed lines. @typedef {{ head: string, text: string, gone: boolean,
  *   hunks: Hunk[], ops: number }} FileDiff */
-/** A piece to review: after it, the first `to` changed lines of file `file` are applied.
- * @typedef {{ file: number, to: number, size: number }} Unit */
+/** A piece to review: after it, the first `to` changed lines of file `file` are applied; with
+ * `cut`, changed line `to` (over PIECE) is shown in pieces: an added line by its first `cut`
+ * pieces, a removed line by its pieces from `cut` on. `piece`: it shows a piece of a long line.
+ * `step` (alone in its group, never reviewed, checked by code): "split" shows a removed long line
+ * as its pieces, "join" makes the added pieces the line again.
+ * @typedef {{ file: number, to: number, size: number, cut?: number, piece?: boolean,
+ *   step?: "split" | "join" }} Unit */
+/** How far a file is applied: its first `to` changed lines, and line `to` in pieces with `cut`.
+ * @typedef {{ to: number, cut: number | undefined }} At */
+/** A changed line over PIECE: its file's `diff --git` line, its sign and text, and its pieces as
+ * the parts show them. @typedef {{ head: string, sign: string, text: string, pieces: string[] }} LongLine */
 /** A git call in the clone that returns its output or THROWS with git's error.
  * @typedef {(args: string[], what: string) => string} CloneGit */
-/** One part: the temp commit before it, the one after it, and the diff between them.
- * @typedef {{ before: string, after: string, text: string }} Part */
+/** One part: the temp commit before it, the one after it, the diff between them shown with
+ * `context` lines of context, and whether it shows a piece of a long line.
+ * @typedef {{ before: string, after: string, text: string, context: number, pieces: boolean }} Part */
 
 /** The files of a diff (any context size): the changed lines of each hunk; a context line is not
  * kept, a "\ No newline" mark takes the "\n" off the changed line just before it.
@@ -94,7 +111,8 @@ function addLine(at, f, l) {
 }
 
 /** The pieces of a diff in order: a file that fits whole; else each hunk that fits; else runs of
- * lines. @param {FileDiff[]} files @param {number} [budget] @returns {Unit[]} */
+ * lines, a line over PIECE in pieces. @param {FileDiff[]} files @param {number} [budget]
+ * @returns {Unit[]} */
 export function cutUnits(files, budget = CUT) {
   /** @type {Unit[]} */ const units = [];
   files.forEach((f, file) => {
@@ -107,28 +125,75 @@ export function cutUnits(files, budget = CUT) {
         units.push({ file, to, size: size + f.head.length });
         continue;
       }
-      let run = 0;
-      for (const o of h.ops) {
-        if (run && run + o.text.length + 1 > budget) units.push({ file, to, size: run });
-        if (run && run + o.text.length + 1 > budget) run = 0;
-        run += o.text.length + 1;
-        to++;
-      }
-      units.push({ file, to, size: run });
+      to = cutHunk(units, file, h, to, budget);
     }
   });
   return units;
 }
 
-/** Consecutive pieces packed into groups of at most `budget` characters.
+/** The units of a hunk too big for one: runs of lines; a line over PIECE in its own pieces.
+ * @param {Unit[]} units @param {number} file @param {Hunk} h @param {number} to the changed lines
+ * before the hunk @param {number} budget @returns {number} the changed lines after it */
+function cutHunk(units, file, h, to, budget) {
+  let run = 0;
+  for (const o of h.ops) {
+    const long = o.text.length > PIECE;
+    if (run && (long || run + o.text.length + 1 > budget)) units.push({ file, to, size: run });
+    if (run && (long || run + o.text.length + 1 > budget)) run = 0;
+    if (long) units.push(...longUnits(file, to, o));
+    else run += o.text.length + 1;
+    to++;
+  }
+  if (run) units.push({ file, to, size: run });
+  return to;
+}
+
+/** The units of changed line `to` of a file, over PIECE: an added line by its pieces one after the
+ * other, then the join; a removed line by the split, then its pieces removed one after the other.
+ * @param {number} file @param {number} to @param {Op} o @returns {Unit[]} */
+function longUnits(file, to, o) {
+  const pieces = piecesOf(o.text);
+  const size = o.text.length + 1;
+  if (o.sign === "+")
+    return [
+      ...pieces.map((p, k) => ({ file, to, cut: k + 1, piece: true, size: p.length + 1 })),
+      { file, to: to + 1, size, step: /** @type {const} */ ("join") },
+    ];
+  const last = pieces.length - 1;
+  return [
+    { file, to, cut: 0, size, step: /** @type {const} */ ("split") },
+    ...pieces.map((p, k) => ({ file, to: k < last ? to : to + 1, cut: k < last ? k + 1 : undefined, piece: true, size: p.length + 1 })), // prettier-ignore
+  ];
+}
+
+/** Line `text` (with its "\n", if any) cut in pieces of at most PIECE characters, never inside a
+ * surrogate pair: each piece but the last ends with an added "\n", the last keeps the line's own
+ * end. Joined without the added "\n" they are the line. @param {string} text @returns {string[]} */
+export function piecesOf(text) {
+  const end = text.endsWith("\n") ? "\n" : "";
+  const body = end ? text.slice(0, -1) : text;
+  const size = Math.ceil(body.length / Math.max(1, Math.ceil(body.length / PIECE)));
+  /** @type {string[]} */ const out = [];
+  for (let i = 0; i < body.length;) {
+    let stop = Math.min(i + size, body.length);
+    const c = body.charCodeAt(stop - 1);
+    if (stop < body.length && c >= 0xd800 && c <= 0xdbff) stop--;
+    out.push(body.slice(i, stop));
+    i = stop;
+  }
+  return out.map((p, k) => `${p}${k < out.length - 1 ? "\n" : end}`);
+}
+
+/** Consecutive pieces packed into groups of at most `budget` characters; a step is a group alone.
  * @param {Unit[]} units @param {number} [budget] @returns {Unit[][]} */
 export function pack(units, budget = CUT) {
   /** @type {Unit[][]} */ const groups = [];
   /** @type {Unit[]} */ let g = [];
   let size = 0;
   for (const u of units) {
-    if (g.length && size + u.size > budget) groups.push(g);
-    if (g.length && size + u.size > budget) [g, size] = [[], 0];
+    const full = g.length > 0 && (size + u.size > budget || Boolean(u.step ?? g[0]?.step));
+    if (full) groups.push(g);
+    if (full) [g, size] = [[], 0];
     g.push(u);
     size += u.size;
   }
@@ -137,9 +202,11 @@ export function pack(units, budget = CUT) {
 }
 
 /** The file `old` with the first `p` changed lines of `f` applied (removed lines of the rest are
- * kept, added lines of the rest are left out). @param {string} old @param {FileDiff} f
- * @param {number} p @returns {string} */
-export function partial(old, f, p) {
+ * kept, added lines of the rest are left out); with `cut`, changed line `p` in pieces (an added
+ * line by its first `cut` pieces, a removed one by its pieces from `cut` on).
+ * @param {string} old @param {FileDiff} f @param {number} p @param {number} [cut]
+ * @returns {string} */
+export function partial(old, f, p, cut) {
   const lines = old.match(/[^\n]*\n|[^\n]+$/g) ?? [];
   /** @type {string[]} */ const out = [];
   let pos = 0;
@@ -149,10 +216,14 @@ export function partial(old, f, p) {
     pos = Math.max(pos, h.before);
     /** @type {string[]} */ const added = [];
     for (const o of h.ops) {
-      const done = g++ < p;
-      if (o.sign === "-" && !done) out.push(lines[pos] ?? "");
-      if (o.sign === "-") pos++;
-      else if (done) added.push(o.text);
+      const i = g++;
+      const pieces = i === p && cut !== undefined ? piecesOf(o.text) : undefined;
+      if (o.sign === "-") {
+        if (pieces) out.push(...pieces.slice(cut));
+        else if (i >= p) out.push(lines[pos] ?? "");
+        pos++;
+      } else if (pieces) added.push(...pieces.slice(0, cut));
+      else if (i < p) added.push(o.text);
     }
     out.push(...added);
   }
@@ -173,12 +244,29 @@ function changes(text) {
   return m;
 }
 
+/** When every piece of long line `l` is in `have` (the finished parts' changed lines), the pieces
+ * are taken out of it and the line is put in, once. @param {Map<string, number>} have
+ * @param {LongLine} l */
+function joinPieces(have, l) {
+  /** @type {Map<string, number>} */ const need = new Map();
+  for (const p of l.pieces) {
+    const k = `${l.head}\0${l.sign}${p}`;
+    need.set(k, (need.get(k) ?? 0) + 1);
+  }
+  if (![...need].every(([k, n]) => (have.get(k) ?? 0) >= n)) return;
+  for (const [k, n] of need) have.set(k, (have.get(k) ?? 0) - n);
+  const k = `${l.head}\0${l.sign}${l.text}`;
+  have.set(k, (have.get(k) ?? 0) + 1);
+}
+
 /** "" when every changed line and every file of `full` is in one of the `finished` parts' diffs;
- * else what is missing (the file, never the line's text).
- * @param {string} full @param {string[]} finished @returns {string} */
-export function uncovered(full, finished) {
+ * else what is missing (the file, never the line's text). A line of `long` (checked by code when
+ * the parts were made) is in them only when each of its pieces is.
+ * @param {string} full @param {string[]} finished @param {LongLine[]} [long] @returns {string} */
+export function uncovered(full, finished, long = []) {
   /** @type {Map<string, number>} */ const have = new Map();
   for (const t of finished) for (const [k, n] of changes(t)) have.set(k, (have.get(k) ?? 0) + n);
+  for (const l of long) joinPieces(have, l);
   for (const [k, n] of changes(full)) {
     if ((have.get(k) ?? 0) >= n) continue;
     const [a, b = ""] = k.split("\0");
@@ -188,30 +276,73 @@ export function uncovered(full, finished) {
   return "";
 }
 
-/** Set file `i` in the clone's work folder and index to its first `p` changed lines applied: all
- * of them is the reviewed commit's file (or its deletion), as git has it.
- * @param {{ git: CloneGit, cloneDir: string, commit: string, base: string, files: FileDiff[], names: string[] }} s
- * @param {number} i @param {number} p */
-function setFile(s, i, p) {
+/** What making the parts needs. @typedef {{ git: CloneGit, cloneDir: string, commit: string,
+ *   base: string, files: FileDiff[], names: string[] }} Setup */
+
+/** Set file `i` in the clone's work folder and index to `at`: all its changed lines applied is the
+ * reviewed commit's file (or its deletion), as git has it.
+ * @param {Setup} s @param {number} i @param {At} at */
+function setFile(s, i, at) {
   const f = /** @type {FileDiff} */ (s.files[i]);
   const name = s.names[i] ?? "";
   const lit = ["--literal-pathspecs"];
-  if (p === f.ops && f.gone) return void s.git([...lit, "rm", "--quiet", "-f", "--ignore-unmatch", "--", name], "git rm"); // prettier-ignore
-  if (p === f.ops) return void s.git([...lit, "checkout", s.commit, "--", name], "git checkout of a file"); // prettier-ignore
+  const whole = at.to === f.ops && at.cut === undefined;
+  if (whole && f.gone) return void s.git([...lit, "rm", "--quiet", "-f", "--ignore-unmatch", "--", name], "git rm"); // prettier-ignore
+  if (whole) return void s.git([...lit, "checkout", s.commit, "--", name], "git checkout of a file"); // prettier-ignore
   const old = /^new file mode/m.test(f.text)
     ? ""
     : s.git(["show", `${s.base}:${name}`], "git show");
   const file = path.join(s.cloneDir, name);
   mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, partial(old, f, p));
+  writeFileSync(file, partial(old, f, at.to, at.cut));
   s.git([...lit, "add", "-f", "--", name], "git add");
 }
 
+/** Apply `group` to `done`, set its files, and make its temp commit (number `n`).
+ * @param {Setup} s @param {At[]} done @param {Unit[]} group @param {number} n
+ * @returns {string} the temp commit */
+function commitGroup(s, done, group, n) {
+  for (const u of group) done[u.file] = { to: u.to, cut: u.cut };
+  for (const i of new Set(group.map((u) => u.file))) setFile(s, i, done[i] ?? { to: 0, cut: undefined }); // prettier-ignore
+  s.git([...TEMP_ID, "commit", "--quiet", "--no-verify", "--allow-empty", "-m", `security review part ${n}`], "git commit of a part"); // prettier-ignore
+  return s.git(["rev-parse", "HEAD"], "git rev-parse").trim();
+}
+
+/** The diff of a part with the most context lines (3 down to 0; 3 only for a group that can still
+ * be cut) that fits MAX_PART; undefined when none does.
+ * @param {CloneGit} git @param {string} before @param {string} after @param {boolean} cuttable */
+function showPart(git, before, after, cuttable) {
+  for (const context of cuttable ? [3] : [3, 2, 1, 0]) {
+    const text = git([...DIFF, `--unified=${context}`, before, after], "git diff of a part");
+    if (text.length <= MAX_PART) return { text, context };
+  }
+  return undefined;
+}
+
+/** The check of a step (never reviewed): its whole diff is, in file `u.file` only, the long line
+ * removed and its pieces added (split), or its pieces removed and the line added (join). THROWS
+ * otherwise. @param {Setup} s @param {Unit} u @param {string} before @param {string} after
+ * @returns {LongLine} */
+function checkStep(s, u, before, after) {
+  const f = /** @type {FileDiff} */ (s.files[u.file]);
+  const o = f.hunks.flatMap((h) => h.ops)[u.step === "join" ? u.to - 1 : u.to];
+  const d = parseDiff(s.git([...DIFF, "--unified=0", before, after], "git diff of a long line"));
+  const ops = d[0]?.hunks.flatMap((h) => h.ops) ?? [];
+  const pieces = piecesOf(o?.text ?? "");
+  const [one, many] = u.step === "join" ? ["+", "-"] : ["-", "+"];
+  /** @param {string | undefined} sign */
+  const texts = (sign) => JSON.stringify(ops.filter((x) => x.sign === sign).map((x) => x.text));
+  const ok = o && d.length === 1 && d[0]?.head === f.head && texts(one) === JSON.stringify([o.text]) && texts(many) === JSON.stringify(pieces); // prettier-ignore
+  if (!o || !ok) throw new Error(`a line of ${s.names[u.file] ?? "a file"} over ${PIECE} characters could not be shown in pieces`); // prettier-ignore
+  return { head: f.head, sign: o.sign, text: o.text, pieces };
+}
+
 /** The parts of the change `base`..`commit`, as temp commits made in the clone (its work folder is
- * left at the last one), and the full diff they must cover. THROWS with the reason when a piece
- * cannot be shown in MAX_PART characters, git fails, or the parts do not add up to the commit.
- * @param {CloneGit} git @param {string} cloneDir @param {string} base @param {string} commit
- * @returns {{ full: string, parts: Part[] }} */
+ * left at the last one), the full diff they must cover, and the long lines shown in pieces (each
+ * step checked by code). THROWS with the reason when a piece cannot be shown in MAX_PART
+ * characters, git fails, a long line's step is not what it must be, or the parts do not add up to
+ * the commit. @param {CloneGit} git @param {string} cloneDir @param {string} base
+ * @param {string} commit @returns {{ full: string, parts: Part[], long: LongLine[] }} */
 export function buildParts(git, cloneDir, base, commit) {
   const full = git([...DIFF, "--unified=0", base, commit], "git diff");
   const names = git([...DIFF, "-z", "--name-only", base, commit], "git diff --name-only").split("\0").filter(Boolean); // prettier-ignore
@@ -219,30 +350,33 @@ export function buildParts(git, cloneDir, base, commit) {
   if (names.length !== files.length) throw new Error("git diff and its file names do not match");
   const s = { git, cloneDir, commit, base, files, names };
   git(["checkout", "--quiet", "--detach", "-f", base], "git checkout of the merge base");
-  const done = files.map(() => 0);
+  /** @type {At[]} */ const done = files.map(() => ({ to: 0, cut: undefined }));
   const queue = pack(cutUnits(files));
   /** @type {Part[]} */ const parts = [];
+  /** @type {LongLine[]} */ const long = [];
   let prev = base;
   for (let group = queue.shift(); group; group = queue.shift()) {
     const was = [...done];
-    for (const u of group) done[u.file] = u.to;
-    for (const i of new Set(group.map((u) => u.file))) setFile(s, i, done[i] ?? 0);
-    git([...TEMP_ID, "commit", "--quiet", "--no-verify", "--allow-empty", "-m", `security review part ${parts.length + 1}`], "git commit of a part"); // prettier-ignore
-    const after = git(["rev-parse", "HEAD"], "git rev-parse").trim();
-    const text = git([...DIFF, prev, after], "git diff of a part");
-    if (text.length <= MAX_PART) {
-      parts.push({ before: prev, after, text });
+    const after = commitGroup(s, done, group, parts.length + 1);
+    const first = group[0];
+    if (first?.step) {
+      long.push(checkStep(s, first, prev, after));
+      prev = after;
+      continue;
+    }
+    const shown = showPart(git, prev, after, group.length > 1);
+    if (shown) {
+      parts.push({ before: prev, after, ...shown, pieces: group.some((u) => u.piece) });
       prev = after;
       continue;
     }
     git(["reset", "--quiet", "--hard", prev], "git reset");
     done.splice(0, done.length, ...was);
-    const first = group[0];
     if (group.length < 2 || !first) throw new Error(`one piece of ${names[first?.file ?? 0] ?? "a file"} is over ${MAX_PART} characters`); // prettier-ignore
     const half = Math.ceil(group.length / 2);
     queue.unshift(group.slice(0, half), group.slice(half));
   }
   const tree = /** @param {string} c */ (c) => git(["rev-parse", `${c}^{tree}`], "git rev-parse").trim(); // prettier-ignore
   if (tree(prev) !== tree(commit)) throw new Error("the parts do not add up to the change");
-  return { full, parts };
+  return { full, parts, long };
 }

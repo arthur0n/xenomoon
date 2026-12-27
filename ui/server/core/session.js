@@ -36,6 +36,7 @@ import { browserExtraArgs } from "./session-browser.js";
 import { buildSessionEnv } from "./session-env.js";
 import { SESSION_DISALLOWED_TOOLS, SESSION_SETTINGS } from "./session-settings.js";
 import { countPushes, makeTurnEnd } from "./turn-end.js";
+import { restoreOtherAtEnd } from "./restore-other.js";
 import { armUnlessHeld, dropLoops } from "./autonomous-holder.js";
 import { readOwnerRules } from "./owner-rules.js";
 import { readChat, scheduleChatSave } from "./chat-store.js";
@@ -307,6 +308,7 @@ function runSession({
       // error). Tear down — drops it from the registry so a reconnect disk-resumes, not re-attaches
       // to a dead session. Idempotent: a disconnect-driven teardown already ran the grace timer.
       teardown(ls);
+      restoreOtherAtEnd(ls.key);
     }
   })();
 }

@@ -677,6 +677,7 @@ export function designStamp(flow) {
           // only when present: a record with neither keeps the stamp string it had before drops
           ...(attack.drops ? { drops: attack.drops } : {}),
           ...(attack.noneKeptOkAt ? { noneKeptOkAt: attack.noneKeptOkAt } : {}),
+          ...(attack.otherAt ? { otherAt: attack.otherAt } : {}),
         }
       : null,
   });
@@ -697,7 +698,13 @@ export function designReady(flow) {
     };
   if (!flow.attack)
     return { ready: false, missing: "the Design was not attacked: run the Codex design attack." };
-  const { findings, answers, noneKeptOkAt } = flow.attack;
+  const { findings, answers, noneKeptOkAt, otherAt } = flow.attack;
+  // Other on a findings screen (#288) approves nothing: the Design is approved again after it.
+  if (otherAt && !(ms(otherAt) < ms(flow.design.approvedAt)))
+    return {
+      ready: false,
+      missing: `the owner answered Other on the findings of ${issueLabel(flow.issue)}: rewrite the Design on his words and get a new approval with the design tool.`,
+    };
   const kept = keptIds(flow.attack);
   if (findings.length > 0 && kept.length === 0 && !noneKeptOkAt)
     return {

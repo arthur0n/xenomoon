@@ -4,7 +4,7 @@
 // arguments (they live in task-rules.js).
 import { agentColor, agentInitial, agentLabel, agentRole } from "../../core/agents.js";
 import { isSetupPreset } from "../../../../lib/question-preset.js";
-import { cardParts } from "../approvals/card-rules.js";
+import { answerShown, cardParts } from "../approvals/card-rules.js";
 import { isAsyncTodo } from "../../../../lib/async-todo.js";
 
 /** @typedef {import("../../../../lib/types.js").Task} Task */
@@ -80,7 +80,7 @@ export const rowKey = (t) => (t.created ? `${t.id}@${t.created}` : t.id);
  * (taken while open, or flushed from the outbox by a later open) and the task is not settled
  * (no answer, not done). A take while closed stays latched until an open has flushed it. The
  * server's answer releases it too: an unsettled task whose stamp (card-rules.js boardAskStamp) is
- * no longer the one taken with the answer was refreshed (own words kept, a re-ask), so the row
+ * no longer the one taken with the answer was refreshed (a re-ask), so the row
  * may answer again.
  * @returns {AnswerLatch} */
 export function makeAnswerLatch() {
@@ -224,7 +224,7 @@ export function rowView(t, tickTable, nextStatus, others) {
             why: parts.why,
             findings: parts.findings,
             typedLine: parts.typedLine,
-            answered: t.answer ? `✓ ${t.answer}` : null,
+            answered: answerShown(t) ? `✓ ${answerShown(t)}` : null,
           }
         : null,
   };

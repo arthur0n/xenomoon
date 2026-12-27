@@ -119,12 +119,13 @@ test("walk C: a board from before: today's card; the pick returns to Publish; a 
   assert.equal(card()?.findings?.endsWith(FINDINGS), true);
 });
 
-test("the owner's typed words on the card move nothing and keep the findings", async () => {
+test("the owner's Other on the card moves nothing and keeps the findings (#288)", async () => {
   const { id } = await stopped();
   assert.equal(ownerSays(id, "why is P1 there?", true).error, undefined);
   assert.deepEqual({ at: flow().at, fixGranted: flow().fixGranted }, { at: "waiting-owner", fixGranted: undefined }); // prettier-ignore
-  assert.equal(card()?.id, id);
-  assert.equal(card()?.findings?.endsWith(FINDINGS), true);
+  const closed = store.readTasks().find((t) => t.id === id);
+  assert.equal(closed?.other, "why is P1 there?");
+  assert.equal(closed?.findings?.endsWith(FINDINGS), true);
 });
 
 test("Merge as it is on a pull request with a new commit: nothing posted; the card closed with why, the review cleared, back at Publish", async () => {

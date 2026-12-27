@@ -8,14 +8,16 @@ import {
   boardAskSettled,
   boardAskStamp,
   cardParts,
-  TYPED_ANSWERS,
-  TYPED_KEPT,
+  OTHER_LINE,
+  answerShown,
   formInitial,
   formMissing,
+  formReply,
   formValues,
   isWaitCard,
   miniText,
   optionLabel,
+  otherReply,
   permissionView,
   toggleAskPick,
   togglePick,
@@ -25,7 +27,18 @@ import { opensBoardCard } from "../../../../lib/board-card.js";
 /** @typedef {import("../../../../lib/types.js").FormField} FormField */
 /** @typedef {import("../../core/state.js").Approval} Approval */
 
-void test("cardParts (#230): title, why now, findings, note, options with meanings; typed words kept on wait and preset cards, the answer on a free ask", () => {
+void test("formReply (#288): words typed ride as `other`, apart from the values; none without words", () => {
+  /** @type {FormField[]} */
+  const fields = [{ id: "pick", label: "Pick", type: "multiselect", required: true, options: [{ label: "A" }] }]; // prettier-ignore
+  assert.deepEqual(formReply(fields, { pick: [] }, "  my own way  "), { values: { pick: [] }, other: "my own way" }); // prettier-ignore
+  assert.deepEqual(formReply(fields, { pick: ["A"] }, "   "), { values: { pick: ["A"] } });
+});
+
+void test("otherReply (#288): a permission or pass card's Other is a no with the words, never a yes", () => {
+  assert.deepEqual(otherReply(" later "), { allow: false, values: { words: "later" } });
+});
+
+void test("cardParts (#230, #288): title, why now, findings, note, options with meanings; one Other line on every card", () => {
   /** @type {import("../../../../lib/types.js").Task} */
   const base = { id: "t1", title: "#84 stopped at Build.", owner: "user", status: "pending", kind: "question", created: "now", options: ["Stop", { label: "Go", meaning: "goes on" }] }; // prettier-ignore
   const wait = { ...base, wait: /** @type {const} */ (true), why: "Slice 2 is red.", findings: "F1", note: "n" }; // prettier-ignore
@@ -38,11 +51,22 @@ void test("cardParts (#230): title, why now, findings, note, options with meanin
       { label: "Stop", meaning: "" },
       { label: "Go", meaning: "goes on" },
     ],
-    typedLine: TYPED_KEPT,
+    typedLine: OTHER_LINE,
   });
-  assert.equal(cardParts({ ...base, preset: "how-far" }).typedLine, TYPED_KEPT);
+  assert.equal(cardParts({ ...base, preset: "how-far" }).typedLine, OTHER_LINE);
   const free = cardParts({ ...base, why: " ", note: "" });
-  assert.deepEqual([free.why, free.findings, free.note, free.typedLine], [null, null, null, TYPED_ANSWERS]); // prettier-ignore
+  assert.deepEqual([free.why, free.findings, free.note, free.typedLine], [null, null, null, OTHER_LINE]); // prettier-ignore
+  assert.match(OTHER_LINE, /Your words are the answer.*Other approves nothing/);
+  assert.doesNotMatch(OTHER_LINE, /decide nothing|kept for the agents/);
+});
+
+void test("answerShown (#288): the option picked, else Other with his words, else nothing", () => {
+  /** @type {import("../../../../lib/types.js").Task} */
+  const base = { id: "t1", title: "#84 stopped at Build.", owner: "user", status: "done", kind: "question", created: "now" }; // prettier-ignore
+  assert.equal(answerShown({ ...base, answer: "Go on at Build" }), "Go on at Build");
+  assert.equal(answerShown({ ...base, other: "hold it" }), "Other: hold it");
+  assert.equal(answerShown(base), null);
+  assert.equal(boardAskSettled({ ...base, other: "hold it" }), true, "Other closes the card");
 });
 
 void test("cardParts (#259): a spend card lists its commands, one per line, in the findings block", () => {
@@ -282,7 +306,7 @@ void test("board card: a click sends the label with no typed; own words send typ
     answer: "a branch per issue",
     typed: true,
   });
-  // Own words equal to a label are still typed: the server keeps them, it does not record them.
+  // Own words equal to a label are still typed: Other, the server records no pick (#288).
   assert.equal(boardAnswerMsg("t1", { own: "Main only" })?.typed, true);
   assert.equal(boardAnswerMsg("t1", { label: "Main only", own: "mine" })?.answer, "mine");
   assert.equal(boardAnswerMsg("t1", { own: "   " }), null);

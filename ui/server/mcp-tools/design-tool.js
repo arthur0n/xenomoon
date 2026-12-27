@@ -34,6 +34,7 @@ import {
 import { checkEarlierKeep, shownNames } from "../features/tasks/design-record.keep.js";
 import { designRule, findingsRule, noOwner, showOrRule } from "./design-tool.rules.js";
 import { parseDesignPackages } from "../../lib/design-packages.js";
+import { designOtherLine, findingsOther, otherText } from "./design-tool.other.js";
 
 /** @typedef {import("../../lib/types.js").FlowState} FlowState */
 /** @typedef {import("../../lib/types.js").DesignFinding} DesignFinding */
@@ -303,6 +304,8 @@ function designReply(key, design, reply, { publish, stamp, landKeep, earlier }) 
     return done(
       `The owner closed the screen: the Design of ${issueLabel(key)} is NOT approved. Show it again when he is back.`,
     );
+  // Other (#288): his words, never an approval; nothing is written.
+  if (otherText(reply)) return done(designOtherLine(key, otherText(reply)));
   const ids = design.slices.map((s) => String(s.n));
   const given = /** @type {Record<string, string>} */ (reply?.values?.slices);
   if (!answersExactly(given, ids, ["approve", "change"]))
@@ -440,10 +443,14 @@ async function showFindings(waitFor, agent, { issue, title, findings }, owner) {
       () => findingsRule(input),
       (apply) => waitFor("design", { input, agent }, apply),
     ),
-    (reply) =>
-      kept.length === 0 && dropped.length > 0
+    (reply) => {
+      // Other (#288, design-tool.other.js): no answer, no OK; the Design is approved again.
+      const o = findingsOther(at.key, otherText(reply), (fn) => writeIfUnchanged(at.key, stamp, fn)); // prettier-ignore
+      if (o) return "refused" in o ? o : done(o.text);
+      return kept.length === 0 && dropped.length > 0
         ? noneKeptReply(at.key, dropped.length, reply, stamp)
-        : findingsReply(at.key, kept, reply, stamp, views),
+        : findingsReply(at.key, kept, reply, stamp, views);
+    },
   );
 }
 

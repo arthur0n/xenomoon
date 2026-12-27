@@ -1,12 +1,21 @@
 // The permission card in the chat : the tool's verb pill + " waiting for your
 // approval", the command line, the reason when the server gave one, and the buttons the server
-// listed in the card's message (Allow once / Always / Deny; all three when it listed none).
+// listed in the card's message (Allow once / Always / Deny; all three when it listed none), and
+// Other with a words box (#288): words typed are a no, sent as `{ allow: false, values: { words } }`;
+// the allow buttons wait while words are typed.
 // Each button answers through `answerApproval` (reply, then settle); a sending or settled card disables them (card-view.js).
 // The command is shown without the project folder (from /api/state).
+import { useState } from "react";
 import { appStore } from "../../core/store.js";
 import { usePathFolders } from "../../core/project-info.js";
 import { answerApproval } from "./approval-actions.js";
-import { permissionView } from "./card-rules.js";
+import {
+  OTHER_LABEL,
+  OTHER_LINE,
+  OTHER_MEANING,
+  otherReply,
+  permissionView,
+} from "./card-rules.js";
 import { cardView } from "./card-view.js";
 import CardFrame from "./CardFrame.jsx";
 
@@ -45,8 +54,10 @@ const ACTIONS = [
  * (ApprovalMinis.jsx) both render this, so labels, payloads, notes and the command never differ.
  * @param {{ approval: Approval, send: (msg: object) => void, cmd: string, disabled?: boolean }} props */
 export function PermissionParts({ approval, send, cmd, disabled }) {
+  const [words, setWords] = useState("");
   const { buttons } = approval;
   const actions = buttons ? ACTIONS.filter((a) => buttons.includes(a.id)) : ACTIONS;
+  const said = words.trim();
   return (
     <>
       <div className="cmd">
@@ -54,13 +65,24 @@ export function PermissionParts({ approval, send, cmd, disabled }) {
         {cmd}
       </div>
       {approval.reason ? <div className="approval-reason">{approval.reason}</div> : null}
+      <input
+        type="text"
+        className="cmd permission-words"
+        aria-label="Your words (Other)"
+        placeholder="or type your own answer… (Other: counts as no)"
+        value={words}
+        disabled={disabled}
+        onChange={(e) => {
+          setWords(e.target.value);
+        }}
+      />
       <div className="approval-actions">
         {actions.map((a) => (
           <button
             key={a.label}
             type="button"
             className={a.cls}
-            disabled={disabled}
+            disabled={disabled === true || (a.payload.allow === true && said !== "")}
             onClick={() => {
               answerApproval({ store: appStore, send }, approval, a.payload, a.note, a.denied);
             }}
@@ -68,7 +90,20 @@ export function PermissionParts({ approval, send, cmd, disabled }) {
             {a.label}
           </button>
         ))}
+        <button
+          type="button"
+          className="btn permission-other"
+          title={OTHER_MEANING}
+          disabled={disabled === true || !said}
+          onClick={() => {
+            // Other (#288): his words, a no; nothing is approved or remembered.
+            answerApproval({ store: appStore, send }, approval, otherReply(said), `✕ Other: ${said}`, true); // prettier-ignore
+          }}
+        >
+          {OTHER_LABEL}
+        </button>
       </div>
+      <div className="form-other-line">{OTHER_LINE}</div>
     </>
   );
 }

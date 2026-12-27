@@ -16,7 +16,7 @@ const { makeCallerQueue } = await import("../core/session-permissions.js");
 const store = await import("../features/tasks/tasks-store.js");
 const { findOpenFlow } = await import("../features/tasks/flow-task.js");
 const { ackNoneKept, dropFinding } = await import("../features/tasks/design-record.js");
-const { textOf, isError, attacked, moveTo, FINDINGS, say, dispatched } =
+const { textOf, isError, atDesign, attacked, moveTo, FINDINGS, LINES, SLICES, say, dispatched } =
   await import("./design-tool-test-support.js");
 /** The fixed findings with a title each: a drop repeats it (#214). */
 const TITLED = FINDINGS.map((f) => ({ ...f, title: `title ${f.id}` }));
@@ -183,6 +183,39 @@ void test("drops: on the 0-kept screen, a closed card or a reply without the OK 
     }
     assert.equal(tasksFile(), before, "tasks file byte-for-byte unchanged");
   }
+});
+
+void test("#288: Other on the 0-kept screen and on the findings form is no OK and no answer; its time is saved and the Design must be approved again", async () => {
+  for (const dropAll of [true, false]) {
+    rmSync(path.join(scratch, ".xenomoon"), { recursive: true, force: true });
+    await attacked(84, TITLED);
+    if (dropAll) drop(["F1", "F2", "F3", "F4"]);
+    const o = makeOwner();
+    const p = o.call(FIND(dropAll ? [] : ["F1", "F2", "F3", "F4"]));
+    await new Promise((r) => setImmediate(r));
+    o.answer(0, { values: { other: " split the screen first " } });
+    const r = await p;
+    assert.ok(!isError(r), textOf(r));
+    assert.match(textOf(r), /answered Other on the findings of #84: Other approves nothing/);
+    assert.match(textOf(r), /must be approved again\. His words are his answer: split the screen first/); // prettier-ignore
+    const a = attackOf(84);
+    assert.equal(typeof a.otherAt, "string");
+    assert.equal(a.noneKeptOkAt, undefined, "never an OK");
+    assert.deepEqual(a.answers, {}, "never an answer");
+  }
+});
+
+void test("#288: Other on the Design screen approves nothing and writes nothing", async () => {
+  await atDesign(84);
+  const before = tasksFile();
+  const o = makeOwner();
+  const p = o.call({ op: "design", issue: 84, lines: LINES, slices: SLICES });
+  await new Promise((r) => setImmediate(r));
+  o.answer(0, { values: { other: "two slices are one", slices: { 1: "approve", 2: "approve" } } });
+  const r = await p;
+  assert.ok(!isError(r), textOf(r));
+  assert.match(textOf(r), /NOT approved: the owner answered Other, which approves nothing\. His words are his answer: two slices are one/); // prettier-ignore
+  assert.equal(tasksFile(), before, "no approval written");
 });
 
 void test("drops: the OK is stamp-checked: a record changed while the 0-kept screen was open refuses it and writes nothing", async () => {

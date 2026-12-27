@@ -1,11 +1,11 @@
 // The chat card of a board question (#153, #230): each option's meaning is written beside its
 // label; why now, findings, note and the typed-words line come from card-rules.js cardParts.
-import { cleanup, mount } from "../../core/test-dom.js";
+import { cleanup, domWindow, mount } from "../../core/test-dom.js";
 import assert from "node:assert/strict";
 import { act } from "react";
 import { afterEach, test } from "node:test";
 import BoardAskCard from "./BoardAskCard.jsx";
-import { TYPED_ANSWERS, TYPED_KEPT } from "./card-rules.js";
+import { OTHER_LABEL, OTHER_LINE } from "./card-rules.js";
 
 afterEach(cleanup);
 
@@ -74,8 +74,8 @@ test("the chat card draws why now, the findings, the note, and the fixed line on
   assert.equal(text("#wait .board-ask-why"), parts.why);
   assert.equal(text("#wait pre.board-ask-findings"), parts.findings);
   assert.equal(text("#wait .board-ask-note"), parts.note);
-  assert.equal(text("#wait .board-ask-typed"), TYPED_KEPT);
-  assert.equal(text("#free .board-ask-typed"), TYPED_ANSWERS);
+  assert.equal(text("#wait .board-ask-typed"), OTHER_LINE);
+  assert.equal(text("#free .board-ask-typed"), OTHER_LINE);
   assert.equal(container.querySelector("#free .board-ask-why"), null);
 });
 
@@ -146,4 +146,50 @@ test("a refused pick gives the two answers back: after the server's task_refused
     buttons()[1]?.click();
   });
   assert.equal(sent.length, 2);
+});
+
+/** Type `words` into the card's box. @param {Element} container @param {string} words */
+function typeWords(container, words) {
+  const input = /** @type {HTMLInputElement} */ (container.querySelector("input.cmd"));
+  act(() => {
+    const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")?.set;
+    set?.call(input, words);
+    input.dispatchEvent(
+      /** @type {Event} */ (
+        /** @type {unknown} */ (new domWindow.Event("input", { bubbles: true }))
+      ),
+    );
+  });
+}
+
+test("every card shows Other: it sends the typed words with typed:true, and Answer with nothing picked does too (#288)", () => {
+  /** @type {object[]} */ const sent = [];
+  const send = (/** @type {object} */ m) => void sent.push(m);
+  const { preset: _preset, ...free } = task(false);
+  for (const t of [task(true), task(false), free]) {
+    sent.length = 0;
+    const { container } = mount(<BoardAskCard task={t} send={send} />);
+    const other = /** @type {HTMLButtonElement} */ (container.querySelector(".board-ask-other button")); // prettier-ignore
+    assert.equal(other.textContent, OTHER_LABEL, t.id);
+    assert.equal(other.disabled, true, "no words: Other waits for them");
+    typeWords(container, " push it after the fix ");
+    act(() => {
+      other.click();
+    });
+    assert.deepEqual(sent, [{ type: "task_update", op: "update", id: t.id, answer: "push it after the fix", typed: true }]); // prettier-ignore
+    cleanup();
+  }
+  const { container } = mount(<BoardAskCard task={task(true)} send={send} />);
+  sent.length = 0;
+  typeWords(container, "hold it");
+  act(() => {
+    /** @type {HTMLButtonElement} */ (container.querySelector(".approval-actions button")).click();
+  });
+  assert.deepEqual(sent, [{ type: "task_update", op: "update", id: "t2", answer: "hold it", typed: true }]); // prettier-ignore
+});
+
+test("a card closed by Other shows his words as the answer (#288)", () => {
+  const closed = { ...task(true), status: /** @type {const} */ ("done"), other: "hold it" };
+  const { container } = mount(<BoardAskCard task={closed} send={() => undefined} />);
+  assert.equal(container.querySelector(".approval-resolved")?.textContent, "✓ Answered: Other: hold it"); // prettier-ignore
 });

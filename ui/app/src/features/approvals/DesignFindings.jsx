@@ -3,7 +3,7 @@
 // findings sit behind a toggle. Rules come from design-rules.js; the draft lives in component state.
 import { useRef, useState } from "react";
 import { cardView } from "./card-view.js";
-import { findingsScreen, missingAnswer } from "./design-rules.js";
+import { findingsScreen, missingAnswer, otherValues, typedOnly } from "./design-rules.js";
 import { Choice, DesignActions, Labelled } from "./DesignCard.jsx";
 
 /** @typedef {import("../../core/state.js").Approval} Approval */
@@ -105,6 +105,8 @@ function FindingsForm({ approval, send, input }) {
     const draft = { findings: { ...answers } };
     const text = change.trim();
     if (text) draft.change = text;
+    const typed = typedOnly(draft);
+    if (typed) return typed;
     const miss = missingAnswer(input, draft);
     if (!miss) return draft;
     const key = "key" in miss ? `a:${miss.key}` : miss.kind;
@@ -171,7 +173,26 @@ function FindingsForm({ approval, send, input }) {
           }}
         />
       </div>
-      <DesignActions approval={approval} send={send} label="Submit" values={read} />
+      <DesignActions approval={approval} send={send} label="Submit" values={read} words={change} />
+    </div>
+  );
+}
+
+/** A short findings screen's words box (#288): what its Other sends; the Design must then be
+ * approved again. @param {{ value: string, disabled: boolean, onChange: (v: string) => void }} props */
+function OtherWords({ value, disabled, onChange }) {
+  return (
+    <div className="form-field">
+      <label className="form-label">Your words (Other)</label>
+      <textarea
+        className="form-input"
+        rows={2}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => {
+          onChange(e.target.value);
+        }}
+      />
     </div>
   );
 }
@@ -181,6 +202,14 @@ function FindingsForm({ approval, send, input }) {
 export default function DesignFindings({ approval, send, input }) {
   const screen = findingsScreen(input);
   if (screen.kind === "form") return <FindingsForm approval={approval} send={send} input={input} />;
+  return <ShortScreen approval={approval} send={send} input={input} screen={screen} />;
+}
+
+/** The two short findings screens ("0 kept, N dropped" and "found nothing"): the button, and Other
+ * with its words box (#288). @param {{ approval: Approval, send: (msg: object) => void,
+ * input: FindingsScreen, screen: Exclude<ReturnType<typeof findingsScreen>, { kind: "form" }> }} props */
+function ShortScreen({ approval, send, input, screen }) {
+  const [words, setWords] = useState("");
   return (
     <div className="approval-body design">
       <ReviewerLine reviewer={input.reviewer} />
@@ -189,11 +218,13 @@ export default function DesignFindings({ approval, send, input }) {
       ) : (
         <div className="form-desc">{`${attacker(input)} found nothing to change.`}</div>
       )}
+      <OtherWords value={words} disabled={cardView(approval).locked} onChange={setWords} />
       <DesignActions
         approval={approval}
         send={send}
         label={screen.label}
-        values={() => screen.values}
+        values={() => otherValues(words) ?? screen.values}
+        words={words}
       />
     </div>
   );

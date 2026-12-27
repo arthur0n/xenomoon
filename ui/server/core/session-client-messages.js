@@ -58,6 +58,7 @@ function runPromotion(id, send) {
  * polled (kills the "answered question left unread" stall). Same shape as a real
  * user message / Hermes findingsTurn. @param {Task} task @returns {SDKUserMessage} */
 export function answerTurn(task) {
+  if (task.answer == null && task.other != null) return otherTurn(task);
   if (task.answer == null && task.ownWords != null) return ownWordsTurn(task);
   // A setup preset's note is the outcome of this answer (tasks-store.setup.js recordSetupAnswer).
   const setup =
@@ -111,24 +112,33 @@ function moveOnlyLine(why) {
   );
 }
 
-/** The turn for words the owner typed on a preset question (#151 C5): kept, never recorded; the
- * question stays open until the owner clicks an option. @param {Task} task @returns {SDKUserMessage} */
+/** The user turn of `text`. @param {string} text @returns {SDKUserMessage} */
+const textTurn = (text) => ({
+  type: "user",
+  parent_tool_use_id: null,
+  message: { role: "user", content: [{ type: "text", text }] },
+});
+
+/** The turn for the owner's Other on a question (#288): his words are his answer; Other approves
+ * nothing. The card's note says what it did; on a wait card it lists the moves the agent may make.
+ * @param {Task} task @returns {SDKUserMessage} */
+function otherTurn(task) {
+  const note = task.note ? `\n\n${task.note}` : "";
+  return textTurn(
+    `[User answered question ${task.id} with Other — "${task.title}"]\n\nOwner's answer (Other, his own words): ${JSON.stringify(task.other)}\n\n` +
+      `Other approves nothing: no option was picked, so nothing was moved, approved or saved.${note}\n\n` +
+      "Act on his words now. (Already marked done on the board.)",
+  );
+}
+
+/** The turn for a click on a preset question that could not be recorded (tasks-store.setup.js
+ * keepOwnWords): the question stays open until a click records. @param {Task} task
+ * @returns {SDKUserMessage} */
 function ownWordsTurn(task) {
-  return {
-    type: "user",
-    parent_tool_use_id: null,
-    message: {
-      role: "user",
-      content: [
-        {
-          type: "text",
-          text:
-            `[User typed words on question ${task.id} — "${task.title}"]\n\nOwner's words (not recorded): ${JSON.stringify(task.ownWords)}\n\n${task.note ?? ""}\n\n` +
-            "The question is still open: only the owner's click on an option records it.",
-        },
-      ],
-    },
-  };
+  return textTurn(
+    `[The owner's pick on question ${task.id} was not recorded — "${task.title}"]\n\nPick: ${JSON.stringify(task.ownWords)}\n\n${task.note ?? ""}\n\n` +
+      "The question is still open: only a click on an option that can be recorded closes it.",
+  );
 }
 
 /** Where the owner's answer on a card goes (#156): the live session whose key is the card's
@@ -177,7 +187,7 @@ function handleBoardMessage(msg, send, inbox, key) {
       send({ type: "status", text: "cancelling the Kimi run tied to that task…" });
     }
     // The owner's own click: the one origin allowed to remove an open flow task. `typed: true`
-    // marks words the owner typed: a preset question keeps them and records nothing (#151 C5).
+    // marks words the owner typed: Other, which closes the card and records nothing (#288).
     const { list, error, info, accept } = features().tasks.applyTaskOp(
       msg,
       new Date().toISOString(),

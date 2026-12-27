@@ -41,6 +41,23 @@ const FIELD = z.object({
     .describe("Pre-filled value; array of option labels for multiselect; body text for a note"),
 });
 
+/** The field types the owner answers by a pick: each can be answered by Other instead (#288). */
+const CHOICE_TYPES = new Set(["select", "multiselect"]);
+
+/** The tool result of the owner's reply: the field values as JSON; with Other (#288) his words
+ * first, apart from the values, and a line that Other approves nothing.
+ * @param {import("../../lib/types.js").Reply | undefined} reply @returns {string} */
+export function formResultText(reply) {
+  if (reply?.cancelled) return "User dismissed the form without answering.";
+  const values = JSON.stringify(reply?.values ?? {}, null, 2);
+  const other = typeof reply?.other === "string" ? reply.other.trim() : "";
+  if (!other) return values;
+  return (
+    `The owner answered Other: his words are his answer. Other approves nothing: act on his words.\n` +
+    `His words: ${other}\nThe fields as he left them (a pick here is not a yes):\n${values}`
+  );
+}
+
 /** The card check (#230) on a form: its title is what it is about, its description why the owner
  * is asked now, and each select option's description what picking it does.
  * @param {import("../../lib/types.js").FormSpec} form @returns {string | undefined} */
@@ -55,6 +72,12 @@ export function formRefusal({ title, description, fields = [] }) {
   );
   if (blank.length)
     return `form refused: the select field ${blank.map((f) => `"${f.id}"`).join(", ")} has an option with a blank label; every select option needs a label. Nothing was shown.`; // prettier-ignore
+  // Other is the form's own choice (#288): one, added by the card, never an option of a field.
+  const reserved = fields.filter(
+    (f) => CHOICE_TYPES.has(f.type) && f.options?.some((o) => /^\s*other/i.test(o.label ?? "")),
+  );
+  if (reserved.length)
+    return `form refused: the field ${reserved.map((f) => `"${f.id}"`).join(", ")} has an option whose label starts with "Other". Every form already has one Other choice with a words box; leave it out. Nothing was shown.`; // prettier-ignore
   const options = fields
     .filter((f) => f.type === "select")
     .flatMap((f) => (f.options ?? []).map((o) => ({ label: o.label, meaning: o.description })));
@@ -84,7 +107,9 @@ export function makeFormTool(waitFor, callers, log) {
       "submission. A question that names an issue is refused when that issue is not at an " +
       "owner stop. Every form must say why the owner is asked now (`description`) and what " +
       "each select option does (its `description`): a form without them is refused and " +
-      "nothing is shown.",
+      "nothing is shown. Every form shows one Other choice with a words box: never add an " +
+      'option whose label starts with "Other" (refused). An Other answer comes back as his ' +
+      "words apart from the field values; it approves nothing: act on his words.",
     {
       title: z.string().describe("Card header, a few words: what the form is about"),
       description: z
@@ -119,34 +144,15 @@ export function makeFormTool(waitFor, callers, log) {
       if (refused) return refused;
       const noContext = formRefusal(input);
       if (noContext) return { content: [{ type: "text", text: noContext }], isError: true };
-      // Deterministic escape hatch: EVERY form carries a trailing free-text
-      // feedback field so the user can always enter input that fits no option.
-      // Enforced here at the tool level — not left to each agent to remember.
-      const FEEDBACK_ID = "additional_feedback";
+      // Every form's card carries one Other choice with a words box (#288, FormCard.jsx): the owner
+      // can always answer in his own words, also past a required choice. It replaces the old
+      // "additional_feedback" field; its words come back as the reply's `other`.
       const fields = Array.isArray(input.fields) ? [...input.fields] : [];
-      if (!fields.some((f) => f?.id === FEEDBACK_ID)) {
-        fields.push({
-          id: FEEDBACK_ID,
-          label: "Anything else / corrections?",
-          type: "textarea",
-          placeholder: "Optional — feedback that doesn't fit the options above",
-          required: false,
-        });
-      }
       // The card carries the issue the gate judged it as: the named one, else the one open flow
       // issue (#211), so the hub row and its notification name it.
       const asked = presetFields({ issue: questionIssue(readTasks(), issue, toolIssueScope()) });
       const reply = await waitFor("form", { input: { ...input, fields, ...asked }, agent });
-      return {
-        content: [
-          {
-            type: "text",
-            text: reply?.cancelled
-              ? "User dismissed the form without answering."
-              : JSON.stringify(reply?.values ?? {}, null, 2),
-          },
-        ],
-      };
+      return { content: [{ type: "text", text: formResultText(reply) }] };
     },
     // The owner-facing question tools must always be loaded: tool search never defers this schema.
     { alwaysLoad: true },

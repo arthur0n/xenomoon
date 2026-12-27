@@ -158,12 +158,10 @@ test("setup kinds (#151): an own-answer develop name builds default-stop meaning
   const dev = question("develop");
   const confirm = ways.developConfirmOption("staging", "main")?.label;
   assert.ok(confirm);
-  // #151 C5: the confirm option is a click only once it is on the question (typed words, suggest).
+  // #151 C5, #288: typed words are Other; the confirm option is a click only on the question asked again.
   store.applyTaskOp({ op: "update", id: dev.id, answer: "staging", typed: true }, new Date().toISOString(), { by: "owner" }); // prettier-ignore
   assert.equal(isError((await ask({ kind: "develop", suggest: "develop:staging" })).r), false);
-  store.applyTaskOp({ op: "update", id: dev.id, answer: confirm }, new Date().toISOString(), {
-    by: "owner",
-  });
+  store.applyTaskOp({ op: "update", id: question("develop").id, answer: confirm }, new Date().toISOString(), { by: "owner" }); // prettier-ignore
   assert.equal(
     isError((await ask({ kind: "branches" })).r),
     true,
@@ -189,7 +187,7 @@ test("setup kinds (#151): an own-answer develop name builds default-stop meaning
 /** The chat cards an ask placed, each with what its task shows (#176: a "board" entry of a `tasks` message). */
 const cards = boardCardsOf;
 
-/** Own words "staging" kept on the open develop question; its task. */
+/** Own words "staging" on the develop question: Other closes it (#288); its task. */
 async function developWithWords() {
   await ask({ kind: "develop" });
   const dev = question("develop");
@@ -199,29 +197,29 @@ async function developWithWords() {
   return dev;
 }
 
-test("suggest (#151 row 10): the matched option goes first, says so, and re-asks the same record in the chat", async () => {
+test("suggest (#151 row 10, #288): the matched option goes first and says so, on a new question after Other", async () => {
   const dev = await developWithWords();
   const { r, sent } = await ask({ kind: "develop", suggest: "develop:staging" });
   assert.equal(isError(r), false, textOf(r));
   const t = question("develop");
-  assert.equal(t.id, dev.id, "the same record");
+  assert.notEqual(t.id, dev.id, "Other closed the first: a new record");
   assert.equal(t.status, "pending");
-  assert.equal(store.readTasks().filter((x) => x.preset === "develop").length, 1);
+  assert.equal(store.readTasks().filter((x) => x.preset === "develop").length, 2);
   const opts = /** @type {{ label: string, meaning: string }[]} */ (t.options);
   assert.equal(opts[0]?.label, ways.developConfirmOption("staging", "main")?.label);
   assert.equal(opts[0]?.meaning, `${ways.developConfirmOption("staging", "main")?.meaning} Matched from the owner's words "staging".`); // prettier-ignore
   assert.equal(opts.length, 3);
   const [card] = cards(sent);
-  assert.deepEqual([card?.taskId, card?.preset, card?.options], [dev.id, "develop", opts]);
+  assert.deepEqual([card?.taskId, card?.preset, card?.options], [t.id, "develop", opts]);
 });
 
-// #151 C5/C8: kept words are read from the task's ownWords; a task written before, from its note.
-test("suggest (#151 C5): words typed with typed:true are read from ownWords; a legacy note still reads", async () => {
+// #151 C5/C8, #288: the words are read from the Other answer; a task written before, from its note.
+test("suggest (#151 C5): words typed with typed:true are read from `other`; a legacy note still reads", async () => {
   await ask({ kind: "develop" });
   const dev = question("develop");
   const now = new Date().toISOString();
   store.applyTaskOp({ op: "update", id: dev.id, answer: "staging", typed: true }, now, { by: "owner" }); // prettier-ignore
-  assert.equal(question("develop").ownWords, "staging");
+  assert.equal(question("develop").other, "staging");
   assert.doesNotMatch(question("develop").note ?? "", /Owner's words/);
   const typed = await ask({ kind: "develop", suggest: "develop:staging" });
   assert.equal(isError(typed.r), false, textOf(typed.r));

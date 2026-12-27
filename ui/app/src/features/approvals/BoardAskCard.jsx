@@ -1,16 +1,24 @@
 // The chat card of a preset board question (#151): what card-rules.js cardParts gives (#230), the
 // view the task panel draws too: the question, why it is asked now, the findings, the note, one
 // button per option with its meaning written beside it (also its tooltip; on a wait card the pick
-// is the flow move, #153), an own-answer field with its fixed line and "Answer". It answers with the board's own
+// is the flow move, #153), the Other choice (#288) and an own-answer field with its fixed line and
+// "Answer": words typed are Other, sent by Other or by Answer. It answers with the board's own
 // `task_update` (card-rules.js boardAnswerMsg) and settles from the `tasks` snapshot
 // (boardAskSettled). After a send it waits disabled until the server's task changes
-// (boardAskStamp): typed words come back as `ownWords` on a still-open task, maybe with new
-// options, and the card is enabled again; so it is when the server refused the answer
+// (boardAskStamp), and the card is enabled again when the server refused the answer
 // (`refusals`, from the page's `task_refused`, #164). Same frame classes as CardFrame.jsx, which is bound to
 // an Approval, not a board task.
 import { useState } from "react";
 import AgentChip from "../../components/AgentChip.jsx";
-import { boardAnswerMsg, boardAskSettled, boardAskStamp, cardParts } from "./card-rules.js";
+import {
+  OTHER_LABEL,
+  OTHER_MEANING,
+  answerShown,
+  boardAnswerMsg,
+  boardAskSettled,
+  boardAskStamp,
+  cardParts,
+} from "./card-rules.js";
 
 /** @typedef {import("../../../../lib/types.js").Task} Task */
 
@@ -50,9 +58,6 @@ export default function BoardAskCard({ task, send, refusals = 0 }) {
           <pre className="board-ask-findings">{parts.findings}</pre>
         ) : null}
         {parts.note ? <div className="approval-mini-row board-ask-note">{parts.note}</div> : null}
-        {task.ownWords && !settled ? (
-          <div className="approval-mini-row">Your words, not recorded: {task.ownWords}</div>
-        ) : null}
         {parts.options.map((o) => {
           const button = (
             <button
@@ -76,6 +81,21 @@ export default function BoardAskCard({ task, send, refusals = 0 }) {
             button
           );
         })}
+        <div className="approval-mini-row board-ask-other">
+          {/* Other (#288): a pick like any button; it sends the words typed below. */}
+          <button
+            type="button"
+            className="btn"
+            title={OTHER_MEANING}
+            disabled={off || !own.trim()}
+            onClick={() => {
+              answer({ own });
+            }}
+          >
+            {OTHER_LABEL}
+          </button>{" "}
+          <span className="board-ask-other-meaning">{OTHER_MEANING}</span>
+        </div>
         <input
           type="text"
           className="cmd"
@@ -100,7 +120,9 @@ export default function BoardAskCard({ task, send, refusals = 0 }) {
           </button>
         </div>
       </div>
-      <div className="approval-resolved">{settled ? `✓ Answered: ${task.answer ?? ""}` : ""}</div>
+      <div className="approval-resolved">
+        {settled ? `✓ Answered: ${answerShown(task) ?? ""}` : ""}
+      </div>
     </div>
   );
 }

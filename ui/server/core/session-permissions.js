@@ -4,7 +4,12 @@
 import { uiControlAllow, preToolGate, rosterAgent } from "./ui-control.js";
 import { features } from "./feature-port.js";
 import { SPAWN_TOOLS } from "../../lib/spawn-tools.js";
-import { ALWAYS_BUTTONS, PASS_TOOL } from "../../lib/permission-buttons.js";
+import {
+  ALWAYS_BUTTONS,
+  PASS_TOOL,
+  ownerWords,
+  withOwnerWords,
+} from "../../lib/permission-buttons.js";
 import {
   CODEX_TOOL,
   DESIGN_TOOL,
@@ -474,17 +479,25 @@ export function makeCanUseTool({
       return { behavior: "allow", updatedInput: input };
     }
     const card = { toolName, input, agent, buttons: ALWAYS_BUTTONS };
-    const { allow, always } = await waitFor("permission", card);
-    if (allow && always) sessionAllowed.add(toolName);
-    return cardDecision(allow, toolName, input, pausedNow);
+    const reply = await waitFor("permission", card);
+    // Other (#288): his words are a no, never a yes, and nothing is remembered.
+    const words = ownerWords(reply);
+    const allow = reply.allow && !words;
+    if (allow && reply.always) sessionAllowed.add(toolName);
+    return cardDecision(allow, toolName, input, pausedNow, words);
   };
 }
 
 /** The decision after a permission card: a pause that came while the card waited refuses the new
  * agent all the same (#168). @param {boolean | undefined} allow @param {string} toolName
- * @param {Record<string, unknown>} input @param {() => { since: string } | null} pausedNow */
-function cardDecision(allow, toolName, input, pausedNow) {
-  if (!allow) return { behavior: /** @type {const} */ ("deny"), message: "Denied from the web UI" };
+ * @param {Record<string, unknown>} input @param {() => { since: string } | null} pausedNow
+ * @param {string} words the owner's Other words (#288), "" when none */
+function cardDecision(allow, toolName, input, pausedNow, words) {
+  if (!allow)
+    return {
+      behavior: /** @type {const} */ ("deny"),
+      message: withOwnerWords("Denied from the web UI", words),
+    };
   return (
     pauseGate(toolName, pausedNow) ?? {
       behavior: /** @type {const} */ ("allow"),

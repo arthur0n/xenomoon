@@ -24,6 +24,10 @@ export function permissionView(toolName, input, folders) {
   return { cmd: shortenPath(raw, folders), kind: VERB_KIND[toolName] ?? "task" };
 }
 
+/** Other on a permission or pass card (#288): the owner's words, always a no; nothing is approved
+ * and nothing is remembered. @param {string} words @returns {{ allow: false, values: { words: string } }} */
+export const otherReply = (words) => ({ allow: false, values: { words: words.trim() } });
+
 /** The text of a pointer mini in the right panel (ask, form and design).
  * A permission mini has none.
  * @param {import("../../core/state.js").Approval} a @returns {string} */
@@ -135,6 +139,16 @@ export function formValues(fields, draft) {
   return values;
 }
 
+/** A form's reply (#288): the values, and the owner's words as `other`, apart from them, when he
+ * typed any. Other is sent with no required check: `other` set means Other, and it approves nothing.
+ * @param {FormField[]} fields @param {Record<string, FieldDraft>} draft @param {string} own
+ * @returns {{ values: Record<string, FieldValue>, other?: string }} */
+export function formReply(fields, draft, own) {
+  const other = own.trim();
+  const values = formValues(fields, draft);
+  return other ? { values, other } : { values };
+}
+
 // ---------- Board ask cards (#151): a preset question task shown in the chat ----------
 /** @typedef {import("../../../../lib/types.js").Task} Task */
 
@@ -151,10 +165,16 @@ export const boardAskOptions = (t) =>
       : { label: o.label, meaning: o.meaning ?? "" },
   );
 
-/** The fixed line on the typed-answer box (#230): on a wait or preset card typed words are kept
- * and decide nothing; on a free question they are the answer and close it. */
-export const TYPED_KEPT = "Typed words are kept for the agents; they decide nothing. Only a button decides."; // prettier-ignore
-export const TYPED_ANSWERS = "Your typed words are the answer and close the question.";
+/** The Other choice of every board question (#288): its label and what it does. */
+export const OTHER_LABEL = "Other";
+export const OTHER_MEANING = "your words below are the answer";
+/** The fixed line on the typed-answer box (#230, #288): on every card typed words are Other. */
+export const OTHER_LINE = "Your words are the answer and close the card. Other approves nothing.";
+
+/** What a closed question shows as its answer: the option picked, else "Other: <his words>"
+ * (#288), else null. @param {Task} t @returns {string | null} */
+export const answerShown = (t) =>
+  t.answer ?? (t.other != null ? `${OTHER_LABEL}: ${t.other}` : null);
 
 /** The block a card shows under its why: a Publish review's findings, else a spend card's
  * commands, one per line (#259); null when there is neither. @param {Task} t */
@@ -173,12 +193,12 @@ export const cardParts = (t) => ({
   findings: cardBlock(t),
   note: t.note?.length ? t.note : null,
   options: boardAskOptions(t),
-  typedLine: isWaitCard(t) || t.preset ? TYPED_KEPT : TYPED_ANSWERS,
+  typedLine: OTHER_LINE,
 });
 
 /** The board's own answer message: the owner's words (trimmed) when given, sent with
- * `typed: true` (the server keeps them as `ownWords` and leaves the question open); else the
- * option label with no `typed`; null when there is neither (nothing is sent).
+ * `typed: true`: Other (#288), which closes the card with his words and approves nothing; else
+ * the option label with no `typed`; null when there is neither (nothing is sent).
  * @param {string} taskId @param {{ label?: string, own?: string }} pick
  * @returns {{ type: "task_update", op: "update", id: string, answer: string, typed?: true } | null} */
 export function boardAnswerMsg(taskId, pick) {

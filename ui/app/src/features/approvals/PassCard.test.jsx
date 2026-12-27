@@ -3,7 +3,7 @@
 // and 3,000 characters, all there and visible), the full folder, the project issue only when there
 // is one, an older issue the search found, two buttons only, and words typed in its box go back as
 // a no.
-import { cleanup, domWindow, mount } from "../../core/test-dom.js";
+import { cleanup, mount, typeInto } from "../../core/test-dom.js";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { reduce } from "../../core/reducer.js";
@@ -46,7 +46,7 @@ test("the command is whole and visible: spaces and line break kept, tab and look
   assert.equal(container.querySelector(".approval-reason")?.textContent, "refused by the gate");
   assert.match(container.querySelector(".card-head")?.textContent ?? "", /Run once, outside the flow's tools/); // prettier-ignore
   const labels = [...container.querySelectorAll(".approval-actions button")].map((b) => b.textContent); // prettier-ignore
-  assert.deepEqual(labels, ["Run once", "No"]);
+  assert.deepEqual(labels, ["Run once", "Other", "No"]);
 });
 
 test("with no project issue the card shows no issue line: no #NaN, no empty #", () => {
@@ -92,7 +92,7 @@ test("no older issue: the issue's full title and text and three buttons; the fil
   const { container, sent } = draw({ ...INPUT, file: FILE });
   assert.equal(container.querySelector(".pass-file-title")?.textContent, FILE.title);
   assert.equal(container.querySelector("pre.pass-file-body")?.textContent, FILE.body);
-  assert.deepEqual(labelsOf(container), ["Run once", "Run once and file an issue", "No"]);
+  assert.deepEqual(labelsOf(container), ["Run once", "Run once and file an issue", "Other", "No"]);
   /** @type {HTMLButtonElement | null} */ (container.querySelector(".pass-file-btn"))?.click();
   assert.deepEqual(sent[0]?.payload, { allow: true, values: { file: true } });
 });
@@ -105,7 +105,7 @@ test("an open issue found: #N, the exact line to add, and 'Run once and add to #
   assert.equal(container.querySelector("dd.pass-older")?.textContent, "#194 git branch rename is refused (open)"); // prettier-ignore
   assert.equal(container.querySelector(".pass-file-title")?.textContent, "Line to add to #194");
   assert.equal(container.querySelector("pre.pass-add-line")?.textContent, LINE);
-  assert.deepEqual(labelsOf(container), ["Run once", "Run once and add to #194", "No"]);
+  assert.deepEqual(labelsOf(container), ["Run once", "Run once and add to #194", "Other", "No"]);
   /** @type {HTMLButtonElement | null} */ (container.querySelector(".pass-file-btn"))?.click();
   assert.deepEqual(sent[0]?.payload, { allow: true, values: { file: true } });
 });
@@ -120,7 +120,7 @@ test("no command: no refusal, command or folder rows; the issue text with File a
   assert.doesNotMatch(container.textContent ?? "", /Folder/);
   assert.match(container.querySelector(".card-head")?.textContent ?? "", /File a framework issue/);
   assert.equal(container.querySelector("pre.pass-file-body")?.textContent, FILE.body);
-  assert.deepEqual(labelsOf(container), ["File", "No"]);
+  assert.deepEqual(labelsOf(container), ["File", "Other", "No"]);
   /** @type {HTMLButtonElement | null} */ (container.querySelector(".pass-file-btn"))?.click();
   assert.deepEqual(sent[0]?.payload, { allow: true, values: { file: true } });
 });
@@ -128,21 +128,21 @@ test("no command: no refusal, command or folder rows; the issue text with File a
 test("no command, an open issue found: #N, the line, File and No; No answers no", () => {
   const { container, sent } = draw({ ...NO_CMD, older: OLDER, addTo: { number: 194, line: LINE } }); // prettier-ignore
   assert.equal(container.querySelector("pre.pass-add-line")?.textContent, LINE);
-  assert.deepEqual(labelsOf(container), ["File", "No"]);
+  assert.deepEqual(labelsOf(container), ["File", "Other", "No"]);
   /** @type {HTMLButtonElement | null} */ (container.querySelector(".btn.ghost"))?.click();
   assert.deepEqual(sent[0]?.payload, { allow: false });
 });
 
 test("an older issue with no line to add (no file button): two buttons only, no issue text", () => {
   const { container } = draw({ ...INPUT, older: OLDER, file: FILE });
-  assert.deepEqual(labelsOf(container), ["Run once", "No"]);
+  assert.deepEqual(labelsOf(container), ["Run once", "Other", "No"]);
   assert.equal(container.querySelector(".pass-file"), null);
 });
 
 test("no file button: two buttons and the server's reason", () => {
   const noFile = "No file button: a name list cannot be read (the denylist file cannot be read), so the text cannot be checked for project names."; // prettier-ignore
   const { container } = draw({ ...INPUT, noFile });
-  assert.deepEqual(labelsOf(container), ["Run once", "No"]);
+  assert.deepEqual(labelsOf(container), ["Run once", "Other", "No"]);
   assert.equal(container.querySelector(".pass-nofile")?.textContent, noFile);
 });
 
@@ -152,19 +152,28 @@ test('"Run once" answers allow; typed words answer no with the words', () => {
   assert.deepEqual(yes.sent[0]?.payload, { allow: true });
   cleanup();
   const no = draw();
-  const box = /** @type {HTMLTextAreaElement} */ (
-    no.container.querySelector("textarea.pass-words")
-  );
-  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), "value")?.set;
-  setter?.call(box, "use the publish tool");
-  box.dispatchEvent(
-    /** @type {Event} */ (/** @type {unknown} */ (new domWindow.Event("input", { bubbles: true }))),
-  );
-  const [run, deny] = /** @type {HTMLButtonElement[]} */ ([...no.container.querySelectorAll(".approval-actions button")]); // prettier-ignore
+  typeInto(no.container.querySelector("textarea.pass-words"), "use the publish tool");
+  const run = /** @type {HTMLButtonElement | null} */ (no.container.querySelector(".btn.primary"));
   assert.equal(run?.disabled, true, "words typed: no run button");
-  deny?.click();
+  /** @type {HTMLButtonElement | null} */ (no.container.querySelector(".btn.ghost"))?.click();
   assert.deepEqual(no.sent[0]?.payload, {
     allow: false,
     values: { words: "use the publish tool" },
   });
+});
+
+test("#288: Other waits for words, then answers no with the words: never a run or a file", () => {
+  const { container, sent } = draw({ ...INPUT, file: FILE });
+  const other = /** @type {HTMLButtonElement | null} */ (container.querySelector(".pass-other"));
+  assert.equal(other?.textContent, "Other");
+  assert.equal(other?.disabled, true, "no words: Other waits");
+  typeInto(container.querySelector("textarea.pass-words"), "  run the tests first  ");
+  const yes = [...container.querySelectorAll(".btn.primary, .pass-file-btn")];
+  assert.ok(
+    yes.every((b) => /** @type {HTMLButtonElement} */ (b).disabled),
+    "no yes with words",
+  );
+  other?.click();
+  assert.deepEqual(sent[0]?.payload, { allow: false, values: { words: "run the tests first" } });
+  assert.match(container.querySelector(".form-other-line")?.textContent ?? "", /Other approves nothing/); // prettier-ignore
 });

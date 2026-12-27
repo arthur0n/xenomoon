@@ -48,8 +48,8 @@ Not recorded → ask the setup questions with the ask tool, one at a time, in th
 kind that is not next, or that an earlier answer already decided. Do not use `kind: "way"`. The
 tool writes the question and the options, and saves the answer; never write your own options or
 the settings file. A setup question shows as a card in the chat: stop and wait for the answer.
-Words the owner types are kept, never recorded. Ask again with `suggest` set to the id of the
-option that matches; only the owner's click records. Already recorded, with a default stop → the
+Words the owner types are Other: his answer. They close the card and record nothing.
+Ask again with `suggest` set to the id of the option that matches; only the owner's click records. Already recorded, with a default stop → the
 tool refuses the question: report the recorded value and ask nothing. Recorded with no default stop →
 ask `kind: "default-stop"` once; the tool offers the stops of the recorded route. Every later issue
 follows that default with no How far card.
@@ -69,7 +69,7 @@ That list is `policy.spendPatterns`; the owner gives it here, once.
    Each command has at least 3 characters.
 3. The card lists the commands. Its buttons are "Save these commands" and "None of them".
    Stop and wait for the answer.
-4. The owner types words instead: they are kept, never saved.
+4. The owner types words instead (Other): they are his answer, the card closes, nothing is saved.
    Ask again with the list he named.
 5. Report what was saved: the list, or "no paid commands".
 6. The tool refuses because a list or an answer is saved: report the saved list and ask nothing.

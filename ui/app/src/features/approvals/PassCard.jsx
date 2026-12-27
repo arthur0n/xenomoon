@@ -6,12 +6,13 @@
 // reason there is no file button. #281: an open framework issue found shows its number, title and
 // state and the exact line to add there, with "Run once and add to #N". A pass with no command
 // only files: no refusal, command or folder rows, and the buttons "File" and "No". Words typed in
-// the box count as no and go back to the orchestrator.
+// the box count as no and go back to the orchestrator, sent by No or by Other (#288).
 import { useState } from "react";
 import { passIssue } from "../../../../lib/permission-buttons.js";
 import { issueLabel } from "../../../../lib/issue-ref.js";
 import { appStore } from "../../core/store.js";
 import { answerApproval } from "./approval-actions.js";
+import { OTHER_LABEL, OTHER_LINE, OTHER_MEANING, otherReply } from "./card-rules.js";
 import { cardView } from "./card-view.js";
 import CardFrame from "./CardFrame.jsx";
 import { commandPieces } from "./pass-view.js";
@@ -202,6 +203,18 @@ export default function PassCard({ approval, send }) {
           ) : null}
           <button
             type="button"
+            className="btn pass-other"
+            title={OTHER_MEANING}
+            disabled={locked || !said}
+            onClick={() => {
+              // Other (#288): his words, a no; nothing runs and nothing is filed.
+              answerApproval({ store: appStore, send }, approval, otherReply(said), `✕ Other: ${said}`, true); // prettier-ignore
+            }}
+          >
+            {OTHER_LABEL}
+          </button>
+          <button
+            type="button"
             className="btn ghost"
             disabled={locked}
             onClick={() => {
@@ -211,6 +224,7 @@ export default function PassCard({ approval, send }) {
             No
           </button>
         </div>
+        <div className="form-other-line">{OTHER_LINE}</div>
       </div>
     </CardFrame>
   );

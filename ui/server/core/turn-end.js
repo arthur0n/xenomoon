@@ -11,6 +11,7 @@ import { ownListRepoNames } from "../../lib/github-context.js";
 import { resultText, textWaitDecision } from "./turn-end.text-wait.js";
 import { issueWithWork } from "./issue-work.js";
 import { nextActivity } from "./registry.js";
+import { overFor, restoreOtherAndShow } from "./restore-other.js";
 
 /** @typedef {import("../../lib/types.js").Task} Task */
 /** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKMessage} SDKMessage */
@@ -182,6 +183,28 @@ function orElse(read, fallback) {
   }
 }
 
+/** The default restore of session `key` (#288): the waits whose Other words went to it, or to a
+ * session no longer live, get their card back and the pages are shown it (restore-other.js); no
+ * key, nothing. @param {string | undefined} key */
+const otherRestorer = (key) => () => {
+  if (key) restoreOtherAndShow(overFor(key));
+};
+
+/** Run `restore` when the session's work is over: no helper of it runs, and no input arrived during
+ * the turn (`queued`: a next turn is coming, maybe the Other words themselves, which this turn never
+ * read). Either one delays it to a later turn end. A throw is reported on the status line, and the
+ * turn end goes on.
+ * @param {boolean} queued @param {() => number} runningAgents @param {() => void} restore
+ * @param {((obj: { type: "status", text: string }) => void) | undefined} send */
+function restoreSafely(queued, runningAgents, restore, send) {
+  if (queued || runningAgents() > 0) return;
+  try {
+    restore();
+  } catch (e) {
+    send?.({ type: "status", text: `wait card restore failed: ${String(e)}` });
+  }
+}
+
 /**
  * The hook stream.js calls on each main-turn `result`: decide (turnEndNudge; when it sends
  * nothing, the text wait, textWaitDecision, #153), then after `graceMs` push the message as the
@@ -200,7 +223,10 @@ function orElse(read, fallback) {
  *   paused?: () => boolean, later?: (fn: () => void, ms: number) => void,
  *   send?: (obj: { type: "status", text: string }) => void, textWait?: TextWait,
  *   buildOutside?: () => boolean, key?: string, works?: (key: string) => boolean, now?: () => number,
- *   recordProofStart?: (issue: string, session: string | undefined, works: (key: string) => boolean) => { error: string } | { list: Task[] } }} deps
+ *   recordProofStart?: (issue: string, session: string | undefined, works: (key: string) => boolean) => { error: string } | { list: Task[] },
+ *   restoreOther?: () => void }} deps
+ *   `restoreOther` (#288): opens again the wait cards answered by Other whose words went to this
+ *   session; called on every turn end with no helper running, paused or not, before the board read.
  * @returns {(result: SDKMessage) => void}
  */
 export function makeTurnEnd({
@@ -221,6 +247,7 @@ export function makeTurnEnd({
   recordProofStart = (issue, session, holds) =>
     features().tasks.recordProofStart(issue, session, new Date().toISOString(), holds),
   now = Date.now,
+  restoreOther = otherRestorer(key),
 }) {
   /** Fails open to today's behaviour: a setting reader that throws counts as the hub builds. */
   const outside = () => orElse(buildOutside, false);
@@ -248,6 +275,9 @@ export function makeTurnEnd({
     seenAtLastEnd = pushed;
     const since = endedAt;
     endedAt = now();
+    // #288: a wait this session got Other words for comes back as a card, on every turn end and
+    // under the pause, before the board is read below, so the card counts as open there.
+    restoreSafely(ownerTyped, runningAgents, restoreOther, send);
     if (quiet()) return; // paused: nothing starts a turn (#159)
     /** @type {Task[]} */
     let tasks;

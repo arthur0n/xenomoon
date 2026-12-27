@@ -18,6 +18,7 @@ import { blockedIssues } from "./flow-task.blocked.js";
 import { selfRetryPending } from "./flow-blocked.js";
 import { proofNudge, proofStartable } from "./proof-run.js";
 import { recordProofStart } from "./tasks-store.proof-run.js";
+import { restoreOtherWaitsOnBoard } from "./tasks-store.wait.restore.js";
 
 /** @type {import("../../core/feature-port.js").TasksFeature} */
 export const tasksFeature = {
@@ -46,4 +47,5 @@ export const tasksFeature = {
   proofStartable,
   proofNudge,
   recordProofStart,
+  restoreOtherWaits: restoreOtherWaitsOnBoard,
 };

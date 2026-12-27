@@ -31,7 +31,7 @@ import {
 } from "../../lib/branch-doctrine.js";
 import { migrationsPending } from "../../lib/migrations.js";
 import { SPAWN_TOOLS } from "../../lib/spawn-tools.js";
-import { ONCE_BUTTONS } from "../../lib/permission-buttons.js";
+import { ONCE_BUTTONS, ownerWords, withOwnerWords } from "../../lib/permission-buttons.js";
 import { pushContractStops } from "../cli/issuekit-push.js";
 import {
   protectedStateFile,
@@ -550,10 +550,12 @@ async function consequentialActionGate({ session, waitFor, log, toolName, input,
     // computed and thrown away, leaving the human to approve a metered API call with no idea it
     // costs anything.
     const card = { toolName, input, agent, reason: message, buttons: ONCE_BUTTONS };
-    const { allow } = await waitFor("permission", card);
-    return allow
+    const reply = await waitFor("permission", card);
+    // Other (#288): his words are a no; the agent gets them with the refusal.
+    const words = ownerWords(reply);
+    return reply.allow && !words
       ? { behavior: /** @type {const} */ ("allow"), updatedInput: input }
-      : deny(message);
+      : deny(withOwnerWords(message, words));
   };
 
   const { denials, questions, kinds } = classifyFacts(facts, policy, agent, cmd);

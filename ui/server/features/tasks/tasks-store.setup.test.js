@@ -85,15 +85,15 @@ void test("pr-into-develop takes develop from the repo's branches (developDefaul
   });
 });
 
-// #151 fix: typed `way` words are kept as the owner's words (no refusal); the question reopens.
-void test("way words that are no option label are kept as the owner's words, not recorded", () => {
+// #288: `way` words that are no option label are Other: the card closes, nothing is recorded.
+void test("way words that are no option label are Other: closed with `other`, nothing recorded", () => {
   answer("go-live", label("go-live", "ci"));
   const { res, task } = answer("way", "push to main please");
   assert.equal(task.answer, undefined);
-  assert.equal(task.status, "pending");
+  assert.equal(task.status, "done");
+  assert.equal(task.other, "push to main please");
   assert.equal(readWaysOfWorking(scratch), null);
-  assert.equal(task.ownWords, "push to main please");
-  assert.match(task.note ?? "", /^Not recorded: .*a confirmation is needed.*kind "way"/);
+  assert.match(task.note ?? "", /^Other: nothing was recorded or saved.*kind "way"/);
   assert.equal(res.info, task.note);
 });
 
@@ -173,20 +173,6 @@ void test("a workspace parent records its children's agreed branch; disagreeing 
   const agreed = answer("go-live", label("go-live", "none"), "2026-12-04T00:00:03.000Z");
   assert.equal(readWaysOfWorking(scratch)?.main, "trunk");
   assert.match(agreed.task.note ?? "", /^Recorded: .*main `trunk`/);
-});
-
-// #151 fix: the typed words are kept now, so only the earlier outcome line is dropped.
-void test("a re-answer with no outcome yet drops the earlier outcome line, keeps the words", () => {
-  const { task } = answer("way", "push to main please");
-  assert.match(task.note ?? "", /Not recorded/);
-  const res = store.applyTaskOp(
-    { op: "update", id: task.id, answer: label("way", "push-to-main") },
-    "2026-12-04T00:00:01.000Z",
-    { by: "owner" },
-  );
-  const after = res.list.find((t) => t.id === task.id);
-  assert.equal(after?.note, undefined);
-  assert.equal(after?.ownWords, "push to main please");
 });
 
 void test("no origin/HEAD and neither main nor master: nothing recorded, the note names set-head", () => {
@@ -343,23 +329,24 @@ void test("setup kinds by click: the last one writes the whole block once", () =
   assert.equal(task.answer, lab("default-stop", "pr"));
 });
 
-// #151 fix: a typed name is never recorded; a typed "none" must not become develop branch `none`.
-void test("a typed develop name is kept as words, nothing written; the confirm click records it", () => {
+// #151 fix, #288: a typed name is never recorded; a typed "none" must not become develop branch `none`.
+void test("a typed develop name is Other, nothing written; the confirm click on the re-ask records it", () => {
   const none = say("develop", "none");
   assert.equal(none.task.answer, undefined);
-  assert.equal(none.task.status, "pending");
-  assert.equal(none.task.ownWords, "none");
-  assert.match(none.task.note ?? "", /^Not recorded/);
-  // The confirm option is on the question (the ask tool adds it from kept words); its click records.
+  assert.equal(none.task.status, "done");
+  assert.equal(none.task.other, "none");
+  assert.match(none.task.note ?? "", /^Other: nothing was recorded/);
+  assert.equal(readWaysOfWorking(scratch), null);
+  // The agent asks again with the confirm option (the ask tool adds it); its click records.
   const confirm = /** @type {{ label: string, meaning: string }} */ (developConfirmOption("staging", "master")); // prettier-ignore
   const opts = SETUP_QUESTIONS.develop.options.map(({ label, meaning }) => ({ label, meaning }));
-  store.addQuestion(asked({ question: SETUP_QUESTIONS.develop.question, options: [{ label: confirm.label, meaning: confirm.meaning }, ...opts], now: "2026-12-09T00:00:00.000Z", preset: { preset: "develop" }, why: SETUP_QUESTIONS.develop.why })); // prettier-ignore
-  const res = store.applyTaskOp({ op: "update", id: none.task.id, answer: confirm.label }, "2026-12-09T00:00:00.000Z", { by: "owner" }); // prettier-ignore
-  const dev = { task: /** @type {Task} */ (res.list.find((t) => t.id === none.task.id)) };
-  assert.equal(dev.task.id, none.task.id);
+  const asked2 = store.addQuestion(asked({ question: SETUP_QUESTIONS.develop.question, options: [{ label: confirm.label, meaning: confirm.meaning }, ...opts], now: "2026-12-09T00:00:00.000Z", preset: { preset: "develop" }, why: SETUP_QUESTIONS.develop.why })); // prettier-ignore
+  const again = /** @type {Task} */ (asked2.list.at(-1)).id;
+  assert.notEqual(again, none.task.id, "a new question: Other closed the first");
+  const res = store.applyTaskOp({ op: "update", id: again, answer: confirm.label }, "2026-12-09T00:00:00.000Z", { by: "owner" }); // prettier-ignore
+  const dev = { task: /** @type {Task} */ (res.list.find((t) => t.id === again)) };
   assert.equal(dev.task.status, "done");
   assert.equal(dev.task.note, undefined);
-  assert.equal(dev.task.ownWords, "none");
   say("worktree", lab("worktree", "yes"));
   say("go-live", lab("go-live", "none"));
   say("default-stop", lab("default-stop", "merged"));
@@ -372,36 +359,46 @@ void test("a typed develop name is kept as words, nothing written; the confirm c
   });
 });
 
-void test("typed words that are no option are kept, the question reopens, nothing is written", () => {
+void test("typed words that are no option are Other: the question closes, nothing is written (#288)", () => {
   clickRoute();
   const { task, res } = say("default-stop", OWN);
   assert.equal(task.answer, undefined);
-  assert.equal(task.status, "pending");
+  assert.equal(task.status, "done");
   assert.equal(readWaysOfWorking(scratch), null);
-  assert.equal(task.ownWords, OWN);
-  assert.match(task.note ?? "", /^Not recorded: .*a confirmation is needed.*kind "default-stop"/);
+  assert.equal(task.other, OWN);
+  assert.match(task.note ?? "", /^Other: nothing was recorded or saved.*kind "default-stop"/);
   assert.equal(res.info, task.note);
 });
 
-void test("the confirmation click on the re-asked question records it and keeps the words", () => {
+void test("the click on the question asked again after Other records it; the Other card keeps his words", () => {
   clickRoute();
-  const kept = say("default-stop", OWN).task;
+  const closed = say("default-stop", OWN).task;
   const { task } = say("default-stop", lab("default-stop", "commit"));
-  assert.equal(task.id, kept.id);
+  assert.notEqual(task.id, closed.id);
   assert.equal(task.status, "done");
   assert.equal(readWaysOfWorking(scratch)?.defaultStop, "commit");
   assert.match(task.note ?? "", /^Recorded:/);
-  assert.equal(task.ownWords, OWN);
+  assert.equal(store.readTasks().find((t) => t.id === closed.id)?.other, OWN);
 });
 
-void test("kept words survive a click whose outcome is nothing yet", () => {
-  const kept = say("branches", "yes please, one per change").task;
-  assert.equal(kept.answer, undefined);
-  const { task } = say("branches", lab("branches", "yes"));
-  assert.equal(task.answer, lab("branches", "yes"));
-  assert.equal(task.note, undefined);
-  assert.equal(task.ownWords, "yes please, one per change");
-  assert.equal(readWaysOfWorking(scratch), null);
+void test("on every setup kind, Other with a typed option label saves nothing (#288)", () => {
+  for (const [k, id] of /** @type {[Kind, string][]} */ ([
+    ["develop", "main-only"],
+    ["branches", "yes"],
+    ["worktree", "no"],
+    ["go-live", "ci"],
+    ["default-stop", "pr"],
+  ])) {
+    const opts = SETUP_QUESTIONS[k].options.map(({ label, meaning }) => ({ label, meaning }));
+    const q = SETUP_QUESTIONS[k];
+    const { list } = store.addQuestion(asked({ question: q.question, options: opts, now: "2026-12-09T00:00:00.000Z", preset: { preset: k }, why: q.why })); // prettier-ignore
+    const qid = /** @type {Task} */ (list.filter((t) => t.preset === k).at(-1)).id;
+    const res = store.applyTaskOp({ op: "update", id: qid, answer: lab(k, id), typed: true }, "2026-12-09T00:00:00.000Z", { by: "owner" }); // prettier-ignore
+    const task = res.list.find((t) => t.id === qid);
+    assert.equal(task?.answer, undefined, k);
+    assert.equal(task?.other, lab(k, id), k);
+  }
+  assert.equal(readWaysOfWorking(scratch), null, "no setting saved");
 });
 
 void test("a default-stop off the answered route is kept as words, not recorded", () => {
@@ -420,22 +417,21 @@ void test("a default-stop off the answered route is kept as words, not recorded"
   });
 });
 
-// #151 fix: go-live typed words are kept like the other kinds (no refusal); the click records.
-void test("go-live typed words are kept, the go-live click records the block", () => {
+// #288: go-live typed words are Other like the other kinds; the click on the re-ask records.
+void test("go-live typed words are Other, the go-live click on the re-ask records the block", () => {
   say("develop", lab("develop", "main-only"));
   say("branches", lab("branches", "no"));
   say("default-stop", lab("default-stop", "push"));
   const typed = say("go-live", "we deploy by hand").task;
   assert.equal(typed.answer, undefined);
-  assert.equal(typed.status, "pending");
+  assert.equal(typed.status, "done");
   assert.equal(readWaysOfWorking(scratch), null);
-  assert.equal(typed.ownWords, "we deploy by hand");
-  assert.match(typed.note ?? "", /^Not recorded.*kind "go-live"/);
+  assert.equal(typed.other, "we deploy by hand");
+  assert.match(typed.note ?? "", /^Other: .*kind "go-live"/);
   const { task } = say("go-live", lab("go-live", "none"));
-  assert.equal(task.id, typed.id);
+  assert.notEqual(task.id, typed.id);
   assert.equal(readWaysOfWorking(scratch)?.goLive, "none");
   assert.match(task.note ?? "", /^Recorded:/);
-  assert.equal(task.ownWords, "we deploy by hand");
 });
 
 // #278: on a set-up project a default-stop click is read against the recorded route.

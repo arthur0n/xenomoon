@@ -93,15 +93,20 @@ test("review card: every other wait keeps today's card (no review, or a wait fro
   assert.equal(card()?.findings, undefined);
 });
 
-test("review card: the owner's typed words keep the findings and move nothing", () => {
+test("review card: the owner's Other closes the card, keeps the findings, accepts and moves nothing (#288)", () => {
   seed();
   writeReview(164, review);
   forced();
   const id = card()?.id ?? "";
-  assert.equal(ownerSays(id, "why is P1 there?", true).error, undefined);
-  assert.equal(card()?.findings?.endsWith(TEXT), true);
+  const r = ownerSays(id, "why is P1 there?", true);
+  assert.equal(r.error, undefined);
+  assert.equal(r.accept, undefined, "Other is never Merge as it is");
+  const closed = board().find((t) => t.id === id);
+  assert.equal(closed?.other, "why is P1 there?");
+  assert.equal(closed?.findings?.endsWith(TEXT), true);
   assert.equal(state().at, "waiting-owner");
   assert.equal(state().fixGranted, undefined);
+  assert.ok(state().review, "the review is kept: nothing accepted");
 });
 
 test("One more fix round: the owner's pick grants one round and moves to Fix in one write; the review goes", () => {

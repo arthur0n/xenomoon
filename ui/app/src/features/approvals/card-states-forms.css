@@ -100,8 +100,10 @@
   color: var(--text-2);
 }
 
-/* The fixed line on what Submit and Skip do (#230) */
-.form-buttons-meaning {
+/* The fixed line on what Submit and Skip do (#230), and the Other line (#288) on forms, Design
+   screens, permission and pass cards */
+.form-buttons-meaning,
+.form-other-line {
   font-size: 11.5px;
   color: var(--text-3);
 }

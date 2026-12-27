@@ -18,6 +18,21 @@ export const ALWAYS_BUTTONS = Object.freeze(["once", "always", "deny"]);
  * the shortened command view, and answers with these two buttons only. */
 export const PASS_TOOL = "mcp__ui__pass";
 
+/** The owner's own words on a permission or pass card (#288 Other: `{ allow: false, values: { words } }`),
+ * trimmed, or "". Words are always a no: nothing is approved by them.
+ * @param {import("./types.js").Reply | undefined} reply @returns {string} */
+export const ownerWords = (reply) => {
+  const w = reply?.values?.words;
+  return typeof w === "string" ? w.trim() : "";
+};
+
+/** A refusal with the owner's words of an Other answer appended (#288), so the agent acts on them.
+ * @param {string} message @param {string} words @returns {string} */
+export const withOwnerWords = (message, words) =>
+  words
+    ? `${message}\n\nThe owner answered Other: nothing is approved. His words are his answer; act on them: ${words}`
+    : message;
+
 /** The project issue of a pass (#239: it is optional), or 0 when there is none: only a positive
  * safe whole number counts (as a number, also when sent as text), or a repo key `x#12` (as text,
  * #265), so a card never shows "#NaN", an empty "#" or a neighbouring issue. One rule

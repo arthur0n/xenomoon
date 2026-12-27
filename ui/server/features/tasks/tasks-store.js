@@ -35,12 +35,11 @@ import { changeDirFor, repoChangeFolders } from "../library/change-folder.js";
 import { sliceOp } from "./tasks-store.slice.js";
 import { fileQuestion, openQuestionIn } from "./tasks-store.question.js";
 export { normalizeQ } from "./tasks-store.question.js";
-import { presetAnswer } from "./tasks-store.setup.js";
+import { ownerAnswer } from "./tasks-store.answer.js";
 import {
   dbWaitRefusal,
   heldWaitCards,
   openFlowOf,
-  ownerWaitAnswer,
   pickBase,
   repairWaits,
   waitCardGuard,
@@ -151,7 +150,7 @@ function issueRules(list, issue, op) {
 /** issueRules for the wait card's labels (tasks-store.wait.js waitOptions): a settings file that
  * cannot be read gives the rules of today; the move itself is then refused with the reason.
  * @param {Task[]} list @returns {import("./tasks-store.wait.js").RulesOf} */
-const rulesOf = (list) => (issue) => {
+export const rulesOf = (list) => (issue) => {
   const read = issueRules(list, issue, "flow");
   return "rules" in read ? read.rules : {};
 };
@@ -303,8 +302,9 @@ export function applyTaskOp(op, now, origin = {}, publishDeps) {
     }
   } else if (op.op === "update") {
     // The owner's answer on a wait card: recorded with the wait's end in one write (#112 R11c).
-    // An answer on a preset question records only from a click on an option (#151 C5).
-    const preset = ownerWaitAnswer(list, op, origin, rulesOf(list), now) ?? presetAnswer(list, op);
+    // An answer on a preset question records only from a click on an option (#151 C5). The
+    // owner's typed words on any question are Other: the card closes with `other` (#288).
+    const preset = ownerAnswer(list, op, origin, rulesOf(list), now);
     if (preset) return afterAnswer(list, preset, op.id, now, publishDeps, origin.session);
     list = list.map((t) => {
       if (t.id !== op.id) return t;

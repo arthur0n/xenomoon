@@ -160,14 +160,15 @@ function redoQuestion(kind, ways) {
 const openSetupTask = (kind) =>
   readTasks().some((t) => t.kind === "question" && t.preset === kind && t.status !== "done");
 
-/** The owner's words kept on the open question of a setup kind (its `ownWords`; a task written
- * before, its note: keptOwnWords), or
- * undefined. @param {QuestionPreset} kind */
+/** The owner's words on the newest question of a setup kind: his Other answer (#288, `other`) when
+ * that question was closed by Other, else the words kept on it while open (its `ownWords`; a task
+ * written before, its note: keptOwnWords), or undefined. @param {QuestionPreset} kind */
 function keptWords(kind) {
-  const open = readTasks().find(
-    (t) => t.kind === "question" && t.preset === kind && t.status !== "done",
-  );
-  return keptOwnWords(open);
+  const newest = readTasks()
+    .filter((t) => t.kind === "question" && t.preset === kind)
+    .at(-1);
+  if (newest?.status === "done") return newest.answer == null ? newest.other : undefined;
+  return keptOwnWords(newest);
 }
 
 /** The options with the suggested one first, its meaning first and then that it was matched from

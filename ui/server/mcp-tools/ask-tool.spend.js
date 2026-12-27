@@ -2,8 +2,8 @@
 // paid-commands list is empty and the owner has not answered. Built here, never by the agent: the
 // agent passes only the commands (from the setup's inventory); the card lists them and has two
 // buttons, "Save these commands" and "None of them". The card keeps the list and the folder of the
-// project that asked; only the owner's click records (tasks-store.setup.js), and typed words are
-// kept, never saved: the agent asks again with a new list.
+// project that asked; only the owner's click records (tasks-store.setup.js). Typed words are Other
+// (#288): his answer, never saved; the card closes and the agent asks again with a new list.
 import { z } from "zod";
 import { PROJECT_DIR } from "../core/config.js";
 import { MAX_LABEL, SPEND_PRESET } from "../../lib/question-preset.js";

@@ -47,6 +47,7 @@
  * @property {(t: Task, works?: (key: string) => boolean) => boolean | undefined} proofStartable the proof run read first (#241): undefined off a proof state, false after 3 starts or while its session works
  * @property {(t: Task) => string | undefined} proofNudge the reminder's words that start a hub-built proof (#241), undefined for any other task
  * @property {(issue: string, session: string | undefined, now: string, works?: (key: string) => boolean) => { error: string } | { list: Task[] }} recordProofStart one start of the proof checked and written on the run in one write (#241); `error`: refused, nothing may be sent
+ * @property {(over: (session: string | undefined) => boolean, now?: string) => string[]} restoreOtherWaits the wait card opened again for each wait answered by Other whose words went to a session whose turn is `over` (#288; features/tasks/tasks-store.wait.restore.js); the ids of the cards opened
  */
 
 /**

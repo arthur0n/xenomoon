@@ -90,13 +90,16 @@ void test("a command with a line break is refused by the ask tool; nothing is fi
   assert.equal(store.readTasks().length, 0);
 });
 
-void test("typed words save nothing and the card stays open", async () => {
+void test("typed words are Other: they save nothing and close the card (#288)", async () => {
   await ask({ commands: ["gen-assets"] });
   const t = card();
   answer(t, "only eval:real", true);
   assert.deepEqual(settings().policy, POLICY);
-  assert.equal(card()?.id, t.id);
-  assert.equal(card().ownWords, "only eval:real");
+  const closed = store.readTasks().find((x) => x.id === t.id);
+  assert.equal(closed?.other, "only eval:real");
+  assert.equal(closed?.answer, undefined);
+  answer(t, "Save these commands");
+  assert.deepEqual(settings().policy, POLICY, "a later click on the closed card saves nothing");
 });
 
 void test("a command under 3 characters, an issue or a repo, or a list already saved is refused; nothing is filed", async () => {

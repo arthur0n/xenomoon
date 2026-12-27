@@ -8,7 +8,22 @@ import {
   findingsScreen,
   isNoChange,
   missingAnswer,
+  otherValues,
+  typedOnly,
 } from "./design-rules.js";
+
+void test("otherValues (#288): Other sends the words alone, no pick and no OK; nothing without words", () => {
+  assert.deepEqual(designReply(otherValues("  split slice 2 ")), { values: { other: "split slice 2" } }); // prettier-ignore
+  assert.equal(otherValues("   "), null);
+});
+
+void test("typedOnly (#288): Submit with words and no pick is Other; with a pick or no words it is not", () => {
+  assert.deepEqual(typedOnly({ slices: {}, change: " later " }), { other: "later" });
+  assert.deepEqual(typedOnly({ findings: {}, change: "later" }), { other: "later" });
+  assert.equal(typedOnly({ slices: { 1: "change" }, change: "split" }), null);
+  assert.equal(typedOnly({ findings: { F1: "leave" }, change: "note" }), null);
+  assert.equal(typedOnly({ slices: {} }), null);
+});
 
 /** @typedef {import("../../../../lib/types.js").DesignScreen} DesignScreen */
 /** @typedef {Extract<DesignScreen, { screen: "findings" }>} FindingsScreen */

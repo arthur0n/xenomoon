@@ -195,7 +195,7 @@ test("refused form: error result, waitFor never called, queue entry consumed, on
   });
 });
 
-test("allowed form: waitFor called once with the gate's issue (#211), feedback field added, reply returned", async () => {
+test("allowed form: waitFor called once with the gate's issue (#211), no field added (#288: the card has Other), reply returned", async () => {
   await placeIssue(85, "design");
   for (const issue of [85, undefined]) {
     const queue = makeCallerQueue();
@@ -208,7 +208,12 @@ test("allowed form: waitFor called once with the gate's issue (#211), feedback f
     assert.equal(w.kind, "form");
     assert.equal(w.payload.input.issue, 85);
     assert.equal(w.payload.agent, "main");
-    assert.equal(w.payload.input.fields.at(-1)?.id, "additional_feedback");
+    assert.equal(
+      w.payload.input.fields.some(
+        (/** @type {{ id: string }} */ f) => f.id === "additional_feedback",
+      ),
+      false,
+    );
     assert.deepEqual(JSON.parse(textOf(r)), { colour: "blue" });
     assert.deepEqual(logs, []);
   }

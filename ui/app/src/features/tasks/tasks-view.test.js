@@ -1,7 +1,7 @@
 // Pure tests for the tasks board rules (tasks-view.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { TYPED_ANSWERS } from "../approvals/card-rules.js";
+import { OTHER_LINE } from "../approvals/card-rules.js";
 import {
   boardList,
   makeAnswerLatch,
@@ -217,10 +217,10 @@ void test("row: question options carry label and meaning (empty when none)", () 
       { label: "yes", meaning: "" },
       { label: "no", meaning: "stop here" },
     ],
-    // #230: the rest of the one card view (cardParts); a free question's typed words answer it.
+    // #230: the rest of the one card view (cardParts); typed words are Other (#288).
     why: null,
     findings: null,
-    typedLine: TYPED_ANSWERS,
+    typedLine: OTHER_LINE,
     answered: null,
   });
   assert.equal(view({}).question, null);

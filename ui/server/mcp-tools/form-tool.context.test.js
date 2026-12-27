@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { testTempDir } from "../../lib/test-temp-dir.js";
 
 process.env.GAME_DIR = testTempDir("xeno-formctx-");
-const { makeFormTool } = await import("./form-tool.js");
+const { formResultText, makeFormTool } = await import("./form-tool.js");
 
 const WHY = "The theme is built next and needs its colour.";
 const SELECT = {
@@ -77,6 +77,31 @@ test("a select option with a blank label is refused, named, and waitFor is never
     assert.match(r.text, /select field "tone" has an option with a blank label/);
     assert.deepEqual(r.opened, []);
   }
+});
+
+test("#288: an option label that starts with Other is refused on a select and a multiselect; nothing opens", async () => {
+  for (const [type, label] of [
+    ["select", "Other"],
+    ["multiselect", "other (say)"],
+  ]) {
+    const options = [SELECT.options[0], { label, description: "Something else." }];
+    const r = await ask({ description: WHY, fields: [{ ...SELECT, type, options }] });
+    assert.equal(r.isError, true, `${type} ${label}`);
+    assert.match(r.text, /field "colour" has an option whose label starts with "Other"/);
+    assert.deepEqual(r.opened, []);
+  }
+});
+
+test("#288: the result of an Other answer puts his words first, apart from the values, and says it approves nothing", () => {
+  const text = formResultText({ values: { colour: "" }, other: " neither, keep the default " });
+  assert.match(
+    text,
+    /^The owner answered Other: his words are his answer\. Other approves nothing/,
+  );
+  assert.match(text, /His words: neither, keep the default\n/);
+  assert.match(text, /"colour": ""/);
+  assert.equal(formResultText({ values: { colour: "Gold" } }), JSON.stringify({ colour: "Gold" }, null, 2)); // prettier-ignore
+  assert.equal(formResultText({ cancelled: true }), "User dismissed the form without answering.");
 });
 
 test("a complete form opens once; a text field needs no option meaning", async () => {

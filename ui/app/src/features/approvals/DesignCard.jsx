@@ -5,7 +5,8 @@
 import { useRef, useState } from "react";
 import { appStore } from "../../core/store.js";
 import { answerApproval } from "./approval-actions.js";
-import { designReply, isNoChange, missingAnswer } from "./design-rules.js";
+import { designReply, isNoChange, missingAnswer, otherValues, typedOnly } from "./design-rules.js";
+import { OTHER_LABEL, OTHER_LINE, OTHER_MEANING } from "./card-rules.js";
 import { togetherOf, togetherWords } from "../../../../lib/issue-texts.js";
 import { issueLabel } from "../../../../lib/issue-ref.js";
 import { cardView } from "./card-view.js";
@@ -56,27 +57,46 @@ export function Labelled({ label, text, muted = false }) {
   );
 }
 
-/** Submit and Skip. `values` returns the reply values, or null to refuse:
- * nothing is sent then. @param {{ approval: Approval, send: (msg: object) => void, label: string, values: () => DraftAnswer | null }} props */
-export function DesignActions({ approval, send, label, values }) {
+/** Submit, Other and Skip. `values` returns the reply values, or null to refuse:
+ * nothing is sent then. Other (#288) sends the owner's `words` alone (`{ other }`): never an
+ * approval or an OK. @param {{ approval: Approval, send: (msg: object) => void, label: string,
+ * values: () => DraftAnswer | null, words: string }} props */
+export function DesignActions({ approval, send, label, values, words }) {
   const locked = cardView(approval).locked;
   const submit = () => {
     const v = values();
     if (!v) return;
     answerApproval({ store: appStore, send }, approval, designReply(v), "✓ Submitted");
   };
+  const other = () => {
+    const v = otherValues(words);
+    if (!v) return;
+    answerApproval({ store: appStore, send }, approval, designReply(v), `✓ Other: ${v.other ?? ""}`, true); // prettier-ignore
+  };
   const skip = () => {
     answerApproval({ store: appStore, send }, approval, designReply(null), "✕ Skipped", true);
   };
   return (
-    <div className="approval-actions">
-      <button type="button" className="btn primary" disabled={locked} onClick={submit}>
-        {label}
-      </button>
-      <button type="button" className="btn ghost" disabled={locked} onClick={skip}>
-        Skip
-      </button>
-    </div>
+    <>
+      <div className="approval-actions">
+        <button type="button" className="btn primary" disabled={locked} onClick={submit}>
+          {label}
+        </button>
+        <button
+          type="button"
+          className="btn design-other"
+          title={OTHER_MEANING}
+          disabled={locked || !words.trim()}
+          onClick={other}
+        >
+          {OTHER_LABEL}
+        </button>
+        <button type="button" className="btn ghost" disabled={locked} onClick={skip}>
+          Skip
+        </button>
+      </div>
+      <div className="form-other-line">{OTHER_LINE}</div>
+    </>
   );
 }
 
@@ -127,6 +147,8 @@ function DesignScreenBody({ approval, send, input }) {
     if (loss) draft.loss = "accept";
     const text = change.trim();
     if (text) draft.change = text;
+    const typed = typedOnly(draft);
+    if (typed) return typed;
     const miss = missingAnswer(input, draft);
     if (!miss) return draft;
     const key = "key" in miss ? `a:${miss.key}` : miss.kind;
@@ -209,7 +231,7 @@ function DesignScreenBody({ approval, send, input }) {
           }}
         />
       </div>
-      <DesignActions approval={approval} send={send} label="Submit" values={read} />
+      <DesignActions approval={approval} send={send} label="Submit" values={read} words={change} />
     </div>
   );
 }

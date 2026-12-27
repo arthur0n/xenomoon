@@ -19,7 +19,7 @@ import { z } from "zod";
 import { getKimiConfig, PROJECT_DIR } from "../core/config.js";
 import { startExternalRun } from "../core/external-runs.js";
 import { applyOp } from "../features/tasks/tasks-store.js";
-import { ALWAYS_BUTTONS } from "../../lib/permission-buttons.js";
+import { ALWAYS_BUTTONS, ownerWords } from "../../lib/permission-buttons.js";
 import { startAcpClient, ACP_PROTOCOL_VERSION } from "../integrations/acp/acp-client.js";
 import {
   createKimiWorktree,
@@ -126,8 +126,11 @@ function pickOutcome(options, preferredKinds) {
     : { outcome: { outcome: "cancelled" } };
 }
 
-/** The Reply → ACP option-kind preference order. @param {boolean} allow @param {boolean} always */
-function preferenceOrder(allow, always) {
+/** The Reply → ACP option-kind preference order. Other (#288, the owner's words) is a no that
+ * saves nothing: reject_once only, else a cancel; never the reject_always fallback.
+ * @param {boolean} allow @param {boolean} always @param {boolean} [other] */
+function preferenceOrder(allow, always, other = false) {
+  if (other) return ["reject_once"];
   if (!allow) return ["reject_once", "reject_always"];
   return always ? ["allow_always", "allow_once"] : ["allow_once", "allow_always"];
 }
@@ -152,8 +155,17 @@ async function answerPermission(params, waitFor, readOnly) {
     typeof raw === "object" && raw !== null ? raw : { description: toolName }
   );
   const card = { toolName, input, agent: "kimi", buttons: ALWAYS_BUTTONS };
-  const { allow, always } = await waitFor("permission", card);
-  return pickOutcome(options, preferenceOrder(Boolean(allow), Boolean(always)));
+  return permissionOutcome(options, await waitFor("permission", card));
+}
+
+/** The ACP outcome of the owner's reply on Kimi's permission card. Exported for the tests.
+ * @param {AcpOption[]} options @param {import("../../lib/types.js").Reply | undefined} reply */
+export function permissionOutcome(options, reply) {
+  const other = ownerWords(reply) !== "";
+  return pickOutcome(
+    options,
+    preferenceOrder(Boolean(reply?.allow), Boolean(reply?.always), other),
+  );
 }
 
 /** The synthetic user turn that delivers Kimi's diff back to the Hive.

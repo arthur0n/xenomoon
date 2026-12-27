@@ -102,6 +102,10 @@
 
 // ---------- Tasks (persistent orchestrator to-do board) ----------
 /** @typedef {"how-far" | "way" | "go-live" | "develop" | "branches" | "worktree" | "default-stop" | "base-repo" | "spend"} QuestionPreset */
+/** A wait answered by Other (#288): the owner's `words`, and `session`, the key (LiveSession.key)
+ * of the session they were sent to: the live session holding the issue, else the card's asker, else
+ * the answering page's session; absent when none was known (ui/server/features/tasks/tasks-store.wait.js otherClose).
+ * @typedef {{ words: string, session?: string }} WaitOther */
 /** A question option: a plain label, or a label with what it means in this project.
  * @typedef {string | { label: string, meaning?: string }} TaskOption */
 /**
@@ -129,7 +133,7 @@
  * @property {DesignAttack} [attack] - the one Codex attack on the approved Design and the owner's answers; survives a later approval inside Design, cleared with the approval by a return to Design from a later step
  * @property {{ design?: string, plan?: string }} [published] - GitHub comment ids (digit strings) of the Design and Plan comments on the issue; kept beside `design` so a new approval and a return to Design replace the same comments
  * @property {number} [v] - FLOW_VERSION (flow-task.js) on a flow started since it existed; absent on an older one
- * @property {{ card: string, answered?: boolean }} [wait] - waiting-owner only: the wait card (board question task id) the store opened on entering, `answered` once the owner's answer on it is recorded (ui/server/features/tasks/tasks-store.wait.js); dropped on leaving
+ * @property {{ card: string, answered?: boolean, other?: WaitOther }} [wait] - waiting-owner only: the wait card (board question task id) the store opened on entering, `answered` once the owner's answer on it is recorded (ui/server/features/tasks/tasks-store.wait.js); `other` when that answer was Other (#288); dropped on leaving
  * @property {boolean} [reworked] - build → waiting-owner → design was used (allowed once per issue)
  * @property {{ command: string, cwd: string }} [packageYes] - the package change the owner answered Yes to on the wait card (#179): that exact command in that folder may run while the issue stays at the step; absent on an older task
  * @property {{ command: string, cwd: string }} [packageNo] - the package change the owner answered No to on the wait card (#179); absent on an older task
@@ -306,6 +310,7 @@
  * @property {Record<string, { answer: "change" | "leave", at: string, view?: "agree" | "disagree", why?: string }>} answers - the owner's answer per KEPT finding id (a dropped finding has none); `view` and `why` are the agent's view of the finding, saved with the answer (absent on a record from before views)
  * @property {Record<string, { by: "product-owner" | "senior-analyst", why: string, at: string }>} [drops] - the findings dropped before the owner's answers, per finding id: the product-owner drops only business findings, the senior-analyst only tech ones; absent = nothing dropped
  * @property {string} [noneKeptOkAt] - ISO timestamp of the owner's OK of the "0 kept, N dropped" screen, saved only when every finding was dropped
+ * @property {string} [otherAt] - ISO timestamp of the owner's Other on a findings screen (#288): the Design must be approved again after it
  */
 /** The agent's view of one finding: agree or disagree, and one sentence why.
  * @typedef {{ view: "agree" | "disagree", why: string }} FindingView */
@@ -336,7 +341,8 @@
  * @property {TaskOption[]} [options] - question only: suggested answers the user can one-click (clamped by ui/lib/question-preset.js clampOptions)
  * @property {string} [answer] - question only: the user's answer (set via task_update; the orchestrator relays it)
  * @property {string} [askedBy] - question only: the key (LiveSession.key) of the session whose ask tool filed it, or whose op (a tool call or a page message) opened the wait card; the answer turn goes to that session while it is live, else to the session of the page that answered (#156). Absent on older tasks.
- * @property {string} [ownWords] - preset question or wait card only: words the owner typed (task_update with `typed: true`, or text that is no option label), kept and never recorded as the answer; at most 1000 characters (ui/server/features/tasks/tasks-store.setup.js MAX_OWN_WORDS)
+ * @property {string} [other] - question only (#288): the owner's Other answer, his own words (task_update with `typed: true`, or text that is no option label); the question is done and has no `answer`: Other moves, approves and saves nothing; at most 1000 characters (ui/server/features/tasks/tasks-store.other.js)
+ * @property {string} [ownWords] - preset question only: the label of a click that could not be recorded, or words kept on a task from before #288; never the answer (ui/server/features/tasks/tasks-store.setup.js keepOwnWords)
  * @property {QuestionPreset} [preset] - question only: a fixed owner question built from ui/lib/ways-of-working.js; separate from `kind`, which stays "question"
  * @property {string} [repo] - preset question only: the repo it is about, `owner/name`
  * @property {string} [project] - "spend" question only (#259): the folder of the project that asked; the owner's click writes the list there (ui/lib/spend-answer.js spendTarget)
@@ -434,11 +440,13 @@
  * )} DesignScreen */
 /** The owner's answer on a DesignScreen, sent as `payload.values` of a reply. Screen "design": one
  * answer per slice (key "1" when there is one slice); screen "findings": one per kept finding id,
- * or, on the "0 kept, N dropped" screen, the owner's OK.
+ * or, on the "0 kept, N dropped" screen, the owner's OK. On any screen, Other (#288): his words,
+ * which approve nothing (on a findings screen the Design must be approved again).
  * @typedef {(
  *   | { slices: Record<string, "approve" | "change">, loss?: "accept", change?: string }
  *   | { findings: Record<string, "change" | "leave">, change?: string }
  *   | { noneKeptOk: true }
+ *   | { other: string }
  * )} DesignAnswer */
 /** Server -> browser: draw the Design screen. Joins the ServerMsg union with the websocket/reducer
  * wiring (eslint's exhaustive-switch rule needs a "design" case there the moment it does).
@@ -515,8 +523,9 @@
  * @typedef {{ kind: string, agent: string, child?: string, verb?: string, text?: string, detail?: string, color?: string }} LogEntry */
 
 // ---------- Server-internal plumbing ----------
-/** A reply from the browser to a paused interaction (ask / form / permission).
- * @typedef {{ answers?: Record<string, string>, values?: Record<string, unknown>, cancelled?: boolean, allow?: boolean, always?: boolean }} Reply */
+/** A reply from the browser to a paused interaction (ask / form / permission). `other`: a form's
+ * Other (#288), the owner's words apart from the field values; it approves nothing.
+ * @typedef {{ answers?: Record<string, string>, values?: Record<string, unknown>, other?: string, cancelled?: boolean, allow?: boolean, always?: boolean }} Reply */
 /** An outgoing server -> browser message; logged then serialized.
  * @typedef {{ type?: string, message?: { type?: string, subtype?: string }, [key: string]: unknown }} OutMsg */
 /** Browser -> server messages.

@@ -96,13 +96,14 @@ void test("a click on an address records it under the code repo; github.issuesRe
   assert.deepEqual(settings().github, GITHUB);
 });
 
-void test("typed words, even an address, write nothing and the card stays open", async () => {
+void test("typed words, even an address, are Other: they write nothing and close the card (#288)", async () => {
   await ask({ repo: "acme-co/alpha-app" });
   const t = card();
   answer(t, APP_UP, true);
   assert.equal(settings().baseRepo, undefined);
-  assert.equal(card()?.id, t.id);
-  assert.equal(card().ownWords, APP_UP);
+  const closed = store.readTasks().find((x) => x.id === t.id);
+  assert.equal(closed?.other, APP_UP);
+  assert.equal(closed?.answer, undefined);
 });
 
 void test("No base repo is recorded as null and the card is not asked again; a password address is never offered", async () => {

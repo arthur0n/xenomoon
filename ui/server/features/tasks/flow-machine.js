@@ -17,8 +17,9 @@ import { proofRunCarry } from "./proof-run.carry.js";
 /** @typedef {{ state?: FlowState, error?: string, done?: boolean }} MoveResult */
 /** The card the owner answers to end a stay in Waiting for the owner (#112 R11). `card`: the id of
  * the board question task the store opened on entering; `answered` is set through answerWait when
- * the owner's answer on it is recorded (tasks-store.wait.js ownerWaitAnswer). Leaving the state drops it.
- * @typedef {{ card: string, answered?: boolean }} WaitCard */
+ * the owner's answer on it is recorded (tasks-store.wait.js ownerWaitAnswer). `other` (#288): the
+ * answer was Other, his `words`, and the `session` they were sent to. Leaving the state drops it.
+ * @typedef {{ card: string, answered?: boolean, other?: import("../../../lib/types.js").WaitOther }} WaitCard */
 /** The adopt card's ask (#221, tasks-store.wait.adopt.js): the open pull requests into `target`
  * that cite the issue, the How far stops the card offers and, once the owner picked one, `said`.
  * @typedef {{ target: string, prs: { number: number, title: string, headRefName: string }[], stops: string[], said?: string }} AdoptAsk */

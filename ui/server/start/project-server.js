@@ -32,6 +32,7 @@ import { projectState } from "../core/http/project-state.js";
 import { recentSessions, deleteSession } from "../features/transcripts/transcripts.js";
 import { writeTranscript } from "../features/transcripts/transcript-write.js";
 import { readTasks, readTasksChecked, reapHandoffs } from "../features/tasks/tasks-store.js";
+import { restoreOtherAtStart } from "../core/restore-other.js";
 import { readBuildOutside } from "../../lib/project-settings.js";
 import { startCompactHint } from "../core/compact-hint.js";
 import { makeRequestHandler } from "../core/http/request-handler.js";
@@ -456,6 +457,8 @@ function onListening() {
   // Boot-time cleanup: clear last session's transient builder handoff files (all consumed
   // by now). Deterministic, stateless — see reapHandoffs / the Handoffs orchestrator rule.
   reapHandoffs();
+  // #288: no session lives across a restart, so every wait answered by Other with no card gets it back.
+  restoreOtherAtStart();
   // Prune git records of crashed Kimi worktrees (surviving dirs are kept — they may hold
   // an unreviewed diff); report how many are still parked for review.
   const kimiLeft = sweepKimiWorktrees();

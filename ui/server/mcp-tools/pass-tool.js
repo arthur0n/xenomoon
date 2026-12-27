@@ -14,7 +14,7 @@
 import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { frameworkRepo } from "../../lib/framework-remote.js";
-import { ONCE_BUTTONS, passIssue } from "../../lib/permission-buttons.js";
+import { ONCE_BUTTONS, ownerWords, passIssue } from "../../lib/permission-buttons.js";
 import { FRAMEWORK_DIR, PROJECT_DIR } from "../core/config.js";
 import { frameworkOwnerEnv, runGh } from "../core/gh-token.js";
 import { run as runChild } from "../cli/issuekit-lib.js";
@@ -117,12 +117,6 @@ function runAnswer(req, r, d, filed) {
   );
 }
 
-/** The owner's typed words on the card, or "". @param {Reply} reply */
-const wordsOf = (reply) => {
-  const w = reply?.values?.words;
-  return typeof w === "string" ? w.trim() : "";
-};
-
 /** The refusal when folder `asked` no longer resolves to `real` (the real path the card showed) or
  * is no longer a folder of the project, else null. @param {string} asked @param {string} real
  * @param {string} projectDir @returns {string | null} */
@@ -167,7 +161,7 @@ export async function pass(input, caller, d) {
     return { applied: true };
   });
   const req = /** @type {PassInput | null} */ (taken);
-  const words = wordsOf(reply);
+  const words = ownerWords(reply);
   if (!req || !reply?.allow || words) {
     d.log("auto", { type: "pass", phase: "outcome", approved: false, words });
     return answer(saidNo(words, input.command !== undefined));

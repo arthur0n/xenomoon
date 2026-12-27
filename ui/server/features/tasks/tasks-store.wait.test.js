@@ -13,6 +13,7 @@ after(asProjectServer(undefined));
 const scratch = realpathSync(testTempDir("xeno-wait-"));
 process.env.GAME_DIR = scratch;
 const store = await import("./tasks-store.js");
+const { optionLabel } = await import("../../../lib/question-preset.js");
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("./flow-machine.js").WaitFlow} WaitFlow */
@@ -237,30 +238,99 @@ test("store: an agent answer on another question task is still recorded (the wai
   assert.equal(board().find((t) => t.id === q.id)?.answer, "blue");
 });
 
-test("store: the owner's typed words on the wait card are kept, the card stays open and the issue stays held", () => {
+test("store: Other on the wait card (#288) closes it with `other`, no answer; nothing moves; the wait keeps the words and the session", () => {
+  for (const [text, typed] of /** @type {const} */ ([
+    ["send it back to design", true],
+    ["maybe later", false], // no option label, no flag: Other too
+  ])) {
+    seed({});
+    flow(W);
+    const c = /** @type {Task} */ (card());
+    const r = store.applyTaskOp({ op: "update", id: c.id, answer: ` ${text} `, ...(typed ? { typed } : {}) }, NOW, { by: "owner", session: "page-1" }); // prettier-ignore
+    assert.equal(r.error, undefined);
+    const closed = board().find((t) => t.id === c.id);
+    assert.equal(closed?.other, text);
+    assert.equal(closed?.answer, undefined, "Other never sets answer");
+    assert.equal(closed?.status, "done");
+    assert.equal(closed?.askedBy, "page-1", "no live holder: the page's session gets the words");
+    assert.equal(state().at, W, "nothing moved");
+    assert.deepEqual(state().wait, { card: c.id, answered: true, other: { words: text, session: "page-1" } }); // prettier-ignore
+  }
+});
+
+test("Other's words go to the live session that holds the issue, else the card's live asker, else the page's (#288)", async () => {
+  const { ownerWaitAnswer } = await import("./tasks-store.wait.js");
   seed({});
   flow(W);
   const c = /** @type {Task} */ (card());
-  for (const [text, typed] of /** @type {const} */ ([
-    ["send it back to design", true],
-    ["maybe later", false],
-  ])) {
-    const r = ownerSays(c.id, text, typed);
-    assert.equal(r.error, undefined);
-    assert.match(
-      r.info ?? "",
-      new RegExp(`only on the owner's click on an option of card ${c.id}`),
-    );
-    const kept = board().find((t) => t.id === c.id);
-    assert.equal(kept?.ownWords, text);
-    assert.equal(kept?.answer, undefined);
-    assert.equal(kept?.status, "pending");
+  const held = board().map((t) => (t.kind === "flow" && t.flow ? { ...t, flow: { ...t.flow, session: "holder" } } : t.id === c.id ? { ...t, askedBy: "asker" } : t)); // prettier-ignore
+  /** @param {string[]} live */
+  const sentTo = (live) => {
+    const op = { op: "update", id: c.id, answer: "hold it", typed: true };
+    const r = ownerWaitAnswer(held, op, { by: "owner", session: "page" }, () => ({}), NOW, (k) => live.includes(k)); // prettier-ignore
+    const f = /** @type {WaitFlow | undefined} */ (r?.list.find((t) => t.kind === "flow")?.flow);
+    return [f?.wait?.other?.session, r?.list.find((t) => t.id === c.id)?.askedBy];
+  };
+  assert.deepEqual(sentTo(["holder", "asker"]), ["holder", "holder"]);
+  assert.deepEqual(sentTo(["asker"]), ["asker", "asker"]);
+  assert.deepEqual(sentTo([]), ["page", "page"]);
+});
+
+test("store: a wait closed by Other is not repaired on the next board read; the agent may then move it (#288)", () => {
+  seed({});
+  flow(W);
+  const c = /** @type {Task} */ (card());
+  assert.equal(ownerSays(c.id, "hold it", true).error, undefined);
+  store.applyTaskOp({ op: "add", title: "a later board read", owner: "agent" }, NOW);
+  const waits = board().filter((t) => t.wait === true);
+  assert.deepEqual(waits.map((t) => [t.id, t.status]), [[c.id, "done"]], "no new card"); // prettier-ignore
+  assert.equal(store.openWaitCard(board(), 84), undefined);
+  assert.equal(flow("build").error, undefined, "the agent acts on the words");
+  assert.equal(state().at, "build");
+});
+
+test("store: the answer turn of a wait closed by Other gives his words and the possible moves (#288)", async () => {
+  const { answerTurn } = await import("../../core/session-client-messages.js");
+  seed({});
+  flow(W);
+  const c = /** @type {Task} */ (card());
+  const r = ownerSays(c.id, "split it in two first", true);
+  assert.match(r.info ?? "", /nothing was moved, approved or saved/);
+  const block = answerTurn(/** @type {Task} */ (board().find((t) => t.id === c.id))).message.content[0]; // prettier-ignore
+  const text = typeof block === "object" && "text" in block ? block.text : "";
+  assert.match(text, /with Other/);
+  assert.match(text, /Owner's answer \(Other, his own words\): "split it in two first"/);
+  assert.match(text, /Other approves nothing/);
+  assert.match(text, /\{op:"flow", issue:"84", to:"build"\} \(Go on at Build\)/);
+  assert.match(text, /\{op:"flow", issue:"84", to:"design"\} \(Back to Design\)/);
+  assert.doesNotMatch(text, /Answer: |not recorded/);
+});
+
+test("store: Other on a consent card approves nothing: package, accept, adopt and a review's Merge as it is (#288)", () => {
+  const review = { head: "abcdef0123456789", counts: { p0: 0, p1: 1, p2: 0, p3: 0 }, text: "## [P1] x" }; // prettier-ignore
+  /** @type {[string, Partial<WaitFlow>][]} */
+  const waits = [
+    ["package", { at: W, from: "build", packageAsk: { command: "npm i -E left-pad@1.0.0", cwd: "/p", why: "not named", external: "none" } }], // prettier-ignore
+    ["accept", { at: W, from: "fix", acceptKnown: true, waitWhy: "two P2 left" }],
+    ["adopt", { at: W, from: "build", adoptAsk: { target: "main", prs: [{ number: 5, title: "x", headRefName: "b" }], stops: ["merged"] } }], // prettier-ignore
+    ["review", { at: W, from: "publish", review }],
+  ];
+  for (const [kind, wait] of waits) {
+    seed(/** @type {Partial<WaitFlow>} */ (wait));
+    store.applyTaskOp({ op: "add", title: "read the board", owner: "agent" }, NOW); // repairs: the card opens
+    const c = /** @type {Task} */ (card());
+    assert.ok(c, kind);
+    const yes = optionLabel((c.options ?? [])[0] ?? "");
+    const before = state();
+    const r = ownerSays(c.id, yes, true); // the yes label typed is Other, never the yes
+    assert.equal(r.error, undefined, kind);
+    assert.equal(r.accept, undefined, `${kind}: nothing to merge`);
+    const after = state();
+    assert.equal(after.at, W, `${kind}: nothing moved`);
+    assert.deepEqual({ ...after, wait: undefined }, { ...before, wait: undefined }, `${kind}: nothing saved`); // prettier-ignore
+    assert.equal(after.packageYes, undefined);
+    assert.equal(board().find((t) => t.id === c.id)?.answer, undefined, kind);
   }
-  assert.equal(card()?.id, c.id);
-  assert.equal(state().wait?.answered, undefined);
-  assert.match(flow("build").error ?? "", new RegExp(`on card ${c.id}\\.`));
-  assert.equal(ownerSays(c.id, BACK).error, undefined);
-  assert.equal(state().at, "design");
 });
 
 test("store: an agent answer on a closed wait card is refused too; the card keeps the owner's answer", () => {

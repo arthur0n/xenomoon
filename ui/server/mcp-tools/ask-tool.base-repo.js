@@ -3,7 +3,8 @@
 // `upstream`, the git remote named upstream) and "No base repo"; each button's label is the full
 // address, so the owner's click carries it whole (labels hold up to MAX_LABEL characters, and a
 // longer address is never offered: base-repo.js). The card names a code repo, never the issue
-// tracker repo. Only the owner's click records (tasks-store.setup.js); typed words decide nothing.
+// tracker repo. Only the owner's click records (tasks-store.setup.js). Typed words are Other
+// (#288): they are his answer, close the card and record nothing.
 import { PROJECT_DIR } from "../core/config.js";
 import { projectConfig } from "../cli/issuekit-lib.js";
 import {

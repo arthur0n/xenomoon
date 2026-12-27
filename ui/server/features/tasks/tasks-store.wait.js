@@ -13,8 +13,8 @@ import {
 } from "./flow-machine.js";
 import { dropsOf } from "./flow-machine.drops.js";
 import { findOpenFlow, flowIssueOf, isOpenFlow, issueKeyOf, landingOf, makeTask } from "./flow-task.js"; // prettier-ignore
-import { MAX_OWN_WORDS } from "./tasks-store.setup.js";
-import { cardIssue, optionLabel } from "../../../lib/question-preset.js";
+import { closedByOther, isOther, otherWords } from "./tasks-store.other.js";
+import { cardIssue } from "../../../lib/question-preset.js";
 import { ACCEPT_REVIEW, DECLINE_REVIEW, cardShows, inRepo, mainOptions, mainTitle, pickLabel, reviewedOf } from "./tasks-store.wait.main.js"; // prettier-ignore
 import { packageCard, packageOptions, packagePick } from "./tasks-store.wait.package.js";
 import { adoptCard, adoptOptions, adoptPick } from "./tasks-store.wait.adopt.js";
@@ -173,7 +173,8 @@ export function heldWaitCards(list) {
 
 /** The list with a fresh wait card for every issue held in Waiting for the owner whose card is
  * missing, closed or no longer the owner's (#112 R11e repair), so no issue is held without a card
- * to answer; `cards` names the cards opened (none: the same list).
+ * to answer; `cards` names the cards opened (none: the same list). An answered wait is held from
+ * it, a wait answered by Other (#288, `wait.other`) included: its card stays closed.
  * @param {Task[]} list @param {string} now @param {RulesOf} rulesOf
  * @returns {{ list: Task[], cards: string[] }} */
 export function repairWaits(list, now, rulesOf) {
@@ -351,8 +352,8 @@ function agentAnswerGuard(list, op, origin) {
  * `answer`, and the flow's `wait` is answered (answerWait). `move` names the move of the option
  * picked (waitOptions), which the store then makes as the owner's confirmed move (#153); an option
  * of a card from before #153 (a bare move id) names none, and the orchestrator moves. Typed
- * words (`typed: true`, or text that is no option) are kept as `ownWords` and the card stays open,
- * as on every preset question card. A card that is no longer open refuses, nothing changed.
+ * words (`typed: true`, or text that is no option) are Other (#288, otherClose): the card closes
+ * with `other` and nothing moves. A card that is no longer open refuses, nothing changed.
  * A pick of "Merge as it is" (ACCEPT_REVIEW, #164) answers nothing and moves nothing: it comes
  * back as `accept` (the issue, the reviewed head and its counts) for the caller to merge; the card
  * stays open until that caller answers it.
@@ -361,8 +362,17 @@ function agentAnswerGuard(list, op, origin) {
  * A pick on the card of a rejected P0 (#162) goes through p0Pick.
  * @param {OpOrigin} origin @param {RulesOf} rulesOf the rules the card's labels were made with
  * @param {string} [now] the time of a next card that opens
+ * @param {(key: string) => boolean} [isLive] is the session with this key live (otherSession)
  * @returns {{ list: Task[], error?: string, info?: string, move?: { issue: string, to: string }, accept?: AcceptPick } | undefined} */
-export function ownerWaitAnswer(list, op, origin, rulesOf, now = new Date().toISOString()) {
+export function ownerWaitAnswer(
+  list,
+  op,
+  origin,
+  rulesOf,
+  now = new Date().toISOString(),
+  isLive = () => false,
+) {
+  // prettier-ignore
   if (origin.by !== "owner" || op.op !== "update" || op.answer == null) return undefined;
   const card = list.find((t) => t.id === op.id);
   if (!card || !isWaitCard(card)) return undefined;
@@ -373,9 +383,48 @@ export function ownerWaitAnswer(list, op, origin, rulesOf, now = new Date().toIS
       error: `answer refused: ${card.id} is the wait card of ${issueLabel(String(card.issue))} and is no longer open; nothing changed.`,
     };
   const text = String(op.answer);
-  const isOption = (card.options ?? []).some((o) => optionLabel(o) === text);
-  if (op.typed === true || !isOption) return keepWords(list, card, text);
-  return optionPick({ list, open, card, state, text }, rulesOf(state.issue), now);
+  const at = { list, open, card, state, text };
+  if (isOther(card, op)) return otherClose(at, rulesOf(state.issue), isLive, origin.session);
+  return optionPick(at, rulesOf(state.issue), now);
+}
+
+/** The owner's Other on the open wait card (#288): his words are the answer. The card closes with
+ * `other` and no `answer`; the wait is answered (answerWait) and keeps `other`: the words and the
+ * session they go to (otherSession), so repairWaits opens no new card. Nothing moves and nothing is
+ * approved or saved: no option was picked. The card's note, which the answer turn carries, lists
+ * the moves the agent may make now. Empty or too long words are refused, nothing changed.
+ * @param {{ list: Task[], open: Task, card: Task, state: WaitFlow, text: string }} at
+ * @param {ProjectRules} rules @param {(key: string) => boolean} isLive
+ * @param {string} [session] the answering page's session
+ * @returns {{ list: Task[], error?: string, info?: string }} */
+function otherClose({ list, open, card, state, text }, rules, isLive, session) {
+  const checked = otherWords(card, text);
+  if ("error" in checked) return { list, error: checked.error };
+  const res = answerWait(state, card.id);
+  if (!res.state?.wait) return { list, error: res.error };
+  const to = otherSession(state, card, isLive) ?? session;
+  const other = { words: checked.words, ...(to ? { session: to } : {}) };
+  const flow = { ...res.state, wait: { ...res.state.wait, other } };
+  const note = otherNote(state, rules);
+  const closed = closedByOther(card, checked.words, { note, ...(to ? { askedBy: to } : {}) });
+  const next = list.map((t) => (t.id === open.id ? { ...t, flow } : t.id === card.id ? closed : t)); // prettier-ignore
+  return { list: next, info: note };
+}
+
+/** The live session that holds the issue of `state` (its flow's `session`, #271), else the live
+ * session that opened the card (`askedBy`), else undefined: the words go there.
+ * @param {WaitFlow} state @param {Task} card @param {(key: string) => boolean} isLive */
+const otherSession = (state, card, isLive) =>
+  [state.session, card.askedBy].find((k) => k != null && isLive(k));
+
+/** The note of a wait card closed by Other: nothing moved, and the moves the agent may make now.
+ * @param {WaitFlow} state @param {ProjectRules} rules @returns {string} */
+function otherNote(state, rules) {
+  const issue = JSON.stringify(state.issue);
+  const moves = allowedMoves(state).map(
+    (to) => `{op:"flow", issue:${issue}, to:${JSON.stringify(to)}} (${moveOption(state, to, rules).label})`, // prettier-ignore
+  );
+  return `Other: nothing was moved, approved or saved. ${issueLabel(state.issue)} is still at Waiting for the owner; its wait is answered. Act on the owner's words now: make one of these moves: ${moves.join("; ")}; or ask him again with the ask tool.`; // prettier-ignore
 }
 
 /** The owner's click on option `text` of the open wait `card`: a rejected P0's card (p0Pick), else
@@ -501,22 +550,4 @@ export function acceptedPick(list, accept, why) {
 function pickedMove(state, text, rules) {
   const to = waitOptions(state, rules).find((o) => o.label === text)?.to;
   return to ? { issue: state.issue, to } : undefined;
-}
-
-/** The owner's typed words on the open wait card: kept as `ownWords`, the card stays open and
- * the wait unanswered. Empty or too long words are refused, nothing stored.
- * @param {Task[]} list @param {Task} card @param {string} text
- * @returns {{ list: Task[], error?: string, info?: string }} */
-function keepWords(list, card, text) {
-  const words = text.trim();
-  if (!words) return { list, error: `answer refused: ${card.id} got no words; nothing was stored.` }; // prettier-ignore
-  if (words.length > MAX_OWN_WORDS)
-    return {
-      list,
-      error: `answer refused: the typed words are ${words.length} characters; at most ${MAX_OWN_WORDS} are kept. Shorten them and send again; nothing was stored.`,
-    };
-  const info = `Not recorded: kept as the owner's own words. ${issueLabel(card.issue ?? "")} leaves Waiting for the owner only on the owner's click on an option of card ${card.id}.`;
-  /** @type {Task} */
-  const next = { ...card, ownWords: words, note: info };
-  return { list: list.map((t) => (t === card ? next : t)), info };
 }

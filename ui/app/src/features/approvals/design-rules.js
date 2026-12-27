@@ -4,7 +4,7 @@
 
 /** @typedef {import("../../../../lib/types.js").DesignScreen} DesignScreen */
 /** The answer as the card holds it while the owner fills it in (any subset of DesignAnswer).
- * @typedef {{ slices?: Record<string, string>, findings?: Record<string, string>, loss?: string, change?: string, noneKeptOk?: true }} DraftAnswer */
+ * @typedef {{ slices?: Record<string, string>, findings?: Record<string, string>, loss?: string, change?: string, noneKeptOk?: true, other?: string }} DraftAnswer */
 /** What blocks a submit: an unanswered slice or finding (by its answer key), the loss box, or the
  * "What to change" text.
  * @typedef {{ kind: "slice" | "finding", key: string } | { kind: "loss" } | { kind: "change" }} Missing */
@@ -48,6 +48,19 @@ export function missingAnswer(input, values) {
  * sends its values. @param {DraftAnswer | null} values
  * @returns {import("../../../../lib/types.js").Reply} */
 export const designReply = (values) => (values ? { values } : { cancelled: true });
+
+/** The values of Other on any Design screen (#288): the owner's words alone, no pick, no OK; null
+ * without words (nothing is sent). Never an approval: on a findings screen the Design must be
+ * approved again. @param {string} words @returns {DraftAnswer | null} */
+export const otherValues = (words) => (words.trim() ? { other: words.trim() } : null);
+
+/** What Submit sends (#288): words typed with no slice or finding answered are Other
+ * (`otherValues`); with any pick, or without words, null: the draft goes through `missingAnswer`
+ * as before. @param {DraftAnswer} draft @returns {DraftAnswer | null} */
+export function typedOnly(draft) {
+  const picks = Object.keys(draft.slices ?? {}).length + Object.keys(draft.findings ?? {}).length;
+  return picks ? null : otherValues(draft.change ?? "");
+}
 
 /** Which findings screen is shown, with its button's label and values: nothing kept but some
  * dropped is the "0 kept, N dropped" screen whose OK sends the owner's OK; no finding and nothing

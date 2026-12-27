@@ -1,10 +1,10 @@
 // Setup answers (#124, #151): a setup question task's answer records the project's waysOfWorking
 // block through its one writer; the outcome goes on the task's note. The one-question `way` form
 // with `go-live` writes once both are answered; the #151 kinds (develop, branches, worktree,
-// default-stop, go-live) write once nextSetupKind says none is left. Words the owner typed that
-// are no option of any setup question (way included; a typed develop branch name too, #151 fix)
-// are kept and the question stays open: only a click on an option records it. The same holds for
-// how-far. Kept words live in the task's own `ownWords` field (#151 C5/C8), never in the note.
+// default-stop, go-live) write once nextSetupKind says none is left. Words the owner typed, or
+// text that is no option (a typed develop branch name too), are Other (#288): the question closes
+// with `other` and nothing is recorded; only a click on an option records. The same holds for
+// how-far. A click that records nothing is kept in the task's `ownWords` field (#151 C5/C8).
 import { PROJECT_DIR } from "../../core/config.js";
 import {
   DEFAULT_DEVELOP,
@@ -21,10 +21,10 @@ import {
 } from "../../../lib/ways-of-working.js";
 import { projectBranchFacts } from "../../../lib/git-branches.js";
 import { stopOfLabel, stopRoute } from "../../../lib/stop-points.js";
-import { optionLabel } from "../../../lib/question-preset.js";
 import { NO_BASE_REPO, baseRepoSettingsDir, writeBaseRepo } from "../../cli/base-repo.js";
 import { SAVE_SPEND, spendTarget, writeSpendAnswer } from "../../../lib/spend-answer.js";
 import { ownerBoardDir } from "../../../lib/workspace.js";
+import { MAX_OTHER_WORDS, closedByOther, isOther, otherWords } from "./tasks-store.other.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/ways-of-working.js").SetupKind} SetupKind */
@@ -53,8 +53,8 @@ const ANSWER_KEY = {
   "go-live": "goLive",
 };
 
-/** The longest own words kept (#151 C8): longer typed words are refused whole, never cut. */
-export const MAX_OWN_WORDS = 1000;
+/** The longest own words kept (#151 C8): longer words are refused whole, never cut. */
+export const MAX_OWN_WORDS = MAX_OTHER_WORDS;
 
 /** The owner's words a note keeps, or undefined. Read fallback only, for tasks written before
  * own words had their field (`Owner's words: "<json>". …`). @param {string | undefined} note */
@@ -245,9 +245,10 @@ function settleCorrection(list, task, kind) {
 /** The note on a default-stop question a develop, branches or go-live correction reopened. */
 const REOPENED = `Reopened: the route changed; ask kind "default-stop" again.`;
 
-/** Words typed on a preset question, or a click that records nothing: kept in `ownWords` (the
- * newest replaces older ones), the question's answer and status untouched (an unanswered one
- * stays open), the note asking for a confirmation. Empty or over-long words are refused whole.
+/** A click on a preset question that records nothing (its value cannot be written): the label
+ * kept in `ownWords` (the newest replaces older ones), the question's answer and status untouched
+ * (an unanswered one stays open), the note asking for a confirmation. Typed words are Other
+ * (presetOther), never kept here.
  * @param {Task[]} list @param {Task} task @param {string} text
  * @returns {{ list: Task[], info?: string, error?: string }} */
 function keepOwnWords(list, task, text) {
@@ -346,9 +347,23 @@ function recordSpend(list, task) {
   return { list: list.map((t) => (t === task ? { ...rest, note: info.slice(0, 500) } : t)), info };
 }
 
+/** The owner's Other on a preset question (#288): the card closes with `other`, nothing is
+ * recorded or saved (no stop, no setting, no paid command); the note tells the agent how to record
+ * a setting. @param {Task[]} list @param {Task} task @param {string} text
+ * @returns {{ list: Task[], info?: string, error?: string }} */
+function presetOther(list, task, text) {
+  const checked = otherWords(task, text);
+  if ("error" in checked) return { list, error: checked.error };
+  const info = `Other: nothing was recorded or saved. Act on the owner's words; to record a setting, ask again with the ask tool, kind "${task.preset}".`; // prettier-ignore
+  console.log(`tasks: ${task.id} (${task.preset}) — closed by Other, nothing recorded`);
+  const closed = closedByOther(task, checked.words, { note: info });
+  return { list: list.map((t) => (t === task ? closed : t)), info };
+}
+
 /** An answer on a preset question (setup kinds and how-far; #151 C5): only a click on one of the
  * question's option labels (`typed` not true) records; typed words, or text that is no option
- * label, are kept (keepOwnWords). Undefined when the op is no answer on a preset question.
+ * label, are Other (#288, presetOther): the card closes and nothing is recorded. A click that
+ * records nothing is kept (keepOwnWords). Undefined when the op is no answer on a preset question.
  * Words kept before (or on a legacy note) move to `ownWords` and stay.
  * @param {Task[]} list @param {{ id?: string, answer?: string, typed?: boolean }} op
  * @returns {{ list: Task[], info?: string, error?: string } | undefined} */
@@ -359,19 +374,19 @@ export function presetAnswer(list, op) {
   // A spend card takes one answer: a second one (a stale page) would save a list the owner replaced.
   if (found.preset === "spend" && (found.answer != null || found.status === "done"))
     return { list, error: `answer refused: ${found.id} is already answered; nothing was stored.` }; // prettier-ignore
+  // A card closed by Other (#288) takes no later answer (a stale tab's click): nothing is saved.
+  if (found.other != null)
+    return { list, error: `answer refused: ${found.id} is already closed; nothing was stored.` }; // prettier-ignore
   const words = keptOwnWords(found);
   const task = words == null ? found : { ...found, ownWords: words };
   const base = list.map((t) => (t === found ? task : t));
   const text = String(op.answer);
-  const isLabel = (task.options ?? []).some((o) => optionLabel(o) === text);
-  if (op.typed !== true && isLabel) {
-    /** @type {Task} */
-    const answered = { ...task, answer: text, status: "done" };
-    const res = recordClick(
-      base.map((t) => (t === task ? answered : t)),
-      answered,
-    );
-    if (res) return res;
-  }
-  return keepOwnWords(base, task, text);
+  if (isOther(task, op)) return presetOther(base, task, text);
+  /** @type {Task} */
+  const answered = { ...task, answer: text, status: "done" };
+  const res = recordClick(
+    base.map((t) => (t === task ? answered : t)),
+    answered,
+  );
+  return res ?? keepOwnWords(base, task, text);
 }

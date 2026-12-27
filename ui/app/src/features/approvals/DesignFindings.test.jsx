@@ -1,8 +1,13 @@
 // #272: the findings screen (Stop 2) names the Claude reviewer when it did the attack with Codex
 // off, so an Opus review is visible; a Codex attack (no reviewer) shows no such line.
-import { cleanup, mount } from "../../core/test-dom.js";
+// #288: every Design screen (both short findings screens, the findings form, the Design screen)
+// shows Other, whose words go alone as `{ other }`.
+import { cleanup, mount, typeInto } from "../../core/test-dom.js";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
+import { act } from "react";
+import { appStore } from "../../core/store.js";
+import DesignCard from "./DesignCard.jsx";
 import DesignFindings from "./DesignFindings.jsx";
 
 afterEach(cleanup);
@@ -36,6 +41,66 @@ test("Reviewed by Claude <model> when Claude attacked; no line when Codex did", 
 
 /** One kept finding. @type {FindingsScreen["findings"][number]} */
 const finding = { id: "F1", serious: "small", wrong: "w", happens: "h", suggests: "s", original: "o", view: "agree", why: "y" }; // prettier-ignore
+
+/** Mount `input` on its card with the store holding it; collect what it sends.
+ * @param {import("../../../../lib/types.js").DesignScreen} input */
+function drawSending(input) {
+  const a = { ...approval(/** @type {FindingsScreen} */ (input)), design: input };
+  appStore.update((s) => ({ ...s, approvals: [a] }));
+  /** @type {Record<string, any>[]} */ const sent = [];
+  const { container } = mount(<DesignCard approval={a} send={(m) => void sent.push(/** @type {any} */ (m))} />); // prettier-ignore
+  /** @param {string} label */
+  const button = (label) =>
+    /** @type {HTMLButtonElement | undefined} */ ([...container.querySelectorAll(".approval-actions button")].find((b) => b.textContent === label)); // prettier-ignore
+  return { container, sent, button };
+}
+
+const DROPPED = [{ id: "F1", by: /** @type {const} */ ("senior-analyst"), why: "build detail" }];
+const SLICE_SCREEN = /** @type {import("../../../../lib/types.js").DesignScreen} */ ({ screen: "design", issue: 288, title: "Design", lines: [], slices: [{ n: 1, title: "One", text: "t" }], loss: false }); // prettier-ignore
+
+for (const [
+  name,
+  input,
+] of /** @type {Array<[string, import("../../../../lib/types.js").DesignScreen]>} */ ([
+  ["the 0 kept, N dropped screen", { ...screen(), dropped: DROPPED }],
+  ["the found-nothing screen", screen()],
+  ["the findings form", { ...screen(), findings: [finding] }],
+  ["the Design screen", SLICE_SCREEN],
+])) {
+  test(`#288: ${name} shows Other; with words it sends { other } alone: never an OK, an answer or an approval`, () => {
+    const { container, sent, button } = drawSending(input);
+    assert.equal(button("Other")?.disabled, true, "no words: Other waits");
+    assert.match(container.querySelector(".form-other-line")?.textContent ?? "", /Other approves nothing/); // prettier-ignore
+    const boxes = container.querySelectorAll("textarea.form-input");
+    typeInto(boxes[boxes.length - 1] ?? null, " split the slice first ");
+    button("Other")?.click();
+    assert.deepEqual(sent[0]?.payload, { values: { other: "split the slice first" } });
+  });
+
+  test(`#288: on ${name}, words typed with nothing picked and the main button send { other }: never an OK, an answer or an approval`, () => {
+    const { container, sent } = drawSending(input);
+    const boxes = container.querySelectorAll("textarea.form-input");
+    typeInto(boxes[boxes.length - 1] ?? null, " split the slice first ");
+    /** @type {HTMLButtonElement | null} */ (container.querySelector(".approval-actions .btn.primary"))?.click(); // prettier-ignore
+    assert.deepEqual(sent[0]?.payload, { values: { other: "split the slice first" } });
+  });
+}
+
+test("#288: words with a pick stay a change request; nothing typed and nothing picked sends nothing", () => {
+  const empty = drawSending(SLICE_SCREEN);
+  act(() => {
+    empty.button("Submit")?.click();
+  });
+  assert.equal(empty.sent.length, 0);
+  cleanup();
+  const picked = drawSending(SLICE_SCREEN);
+  act(() => {
+    /** @type {HTMLButtonElement | undefined} */ ([...picked.container.querySelectorAll(".design-choice button")].find((b) => b.textContent === "Change"))?.click(); // prettier-ignore
+  });
+  typeInto(picked.container.querySelector("textarea.form-input"), "split it");
+  picked.button("Submit")?.click();
+  assert.deepEqual(picked.sent[0]?.payload, { values: { slices: { 1: "change" }, change: "split it" } }); // prettier-ignore
+});
 
 test("the labels name Claude when it attacked and Codex when it did (#272)", () => {
   const claude = { ...screen("Claude claude-opus-5-6"), findings: [finding] };

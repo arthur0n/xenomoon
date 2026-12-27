@@ -56,6 +56,21 @@ export function mount(element) {
   return { container, rerender: render, unmount };
 }
 
+/** Type `text` into an input or textarea as a person would: React's own value setter, then an
+ * `input` event, inside `act`. @param {Element | null} el @param {string} text */
+export function typeInto(el, text) {
+  const box = /** @type {HTMLInputElement} */ (el);
+  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), "value")?.set;
+  act(() => {
+    setter?.call(box, text);
+    box.dispatchEvent(
+      /** @type {Event} */ (
+        /** @type {unknown} */ (new domWindow.Event("input", { bubbles: true }))
+      ),
+    );
+  });
+}
+
 /** Unmount every root `mount` made and empty `document.body`. Register it with `afterEach`. */
 export function cleanup() {
   for (const unmount of [...mounted]) unmount();

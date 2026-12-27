@@ -99,7 +99,7 @@ The ask tool writes the answer.
 
 - At install: the setup questions, one at a time (`ui/server/cli/new.js:317`).
 - Block missing: the agent asks with the ask tool, one kind at a time, in this order: `develop`, `branches`, `worktree`, `default-stop`, `go-live` (`SETUP_ORDER`, `ui/lib/ways-of-working.js:78`). The tool refuses a kind that is not next or that an earlier answer decided (`ui/server/mcp-tools/ask-tool.js:99`). A setup question shows as a chat card (`ui/server/mcp-tools/ask-tool.js:409`).
-- Words typed on a setup question are kept, never recorded. The agent asks again with `suggest` set to the matching option id. Only a click on an option records it (`ui/server/features/tasks/tasks-store.setup.js:4-6`).
+- Words typed on a setup question are Other: the owner's answer, which closes the card and records nothing. The agent asks again with `suggest` set to the matching option id. Only a click on an option records it (`ui/server/features/tasks/tasks-store.setup.js:4-6`).
 - Block recorded with no `defaultStop`: the agent asks `default-stop` once. The choices are the stop points of the recorded route, `go live` included when the project deploys. The next issues follow the answer.
 - The owner says an answer is wrong: the agent asks that kind again with `redo: true`, also after the block is recorded; the owner's next click replaces the answer and rewrites that one field, and a `develop`, `branches` or `go-live` correction reopens `default-stop` (`redoQuestion`, `ui/server/mcp-tools/ask-tool.js`; `settleCorrection`, `ui/server/features/tasks/tasks-store.setup.js`).
 - Until it is recorded, every push and branch creation asks for approval, and the session text tells the orchestrator to ask.

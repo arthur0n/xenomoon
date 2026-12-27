@@ -3,14 +3,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { RecordRefusal, amendRecord, createRecord } from "./record-ops.js";
 import { journaled, newJournal, writeRecorded } from "./safe-path.js";
 
-const { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } = fs; // prettier-ignore
+const { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } = fs;
 
-const tmp = () => mkdtempSync(path.join(tmpdir(), "safe-path-"));
+const tmp = () => testTempDir("safe-path-");
 const REC = { kind: "decisions", slug: "use-x", description: "Use x.", by: "human:test" };
 
 test("a record write through a symlinked kind folder is refused and nothing lands outside", () => {

@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
   citesIssue,
@@ -12,6 +11,7 @@ import {
   resolveGithubContext,
 } from "./github-context.js";
 import { findConfig } from "../server/cli/issuekit-lib.js";
+import { testTempDir } from "./test-temp-dir.js";
 
 const BLOCK = { user: "octo-cat", commitEmail: "dev@example.invalid" };
 // Unparseable settings text: only the one holding the word "github" may carry a block, so only it stops.
@@ -21,7 +21,7 @@ const CUT_NO_WORD = "{ nope";
 /** A temp tree: `files` maps a relative path to JSON (object) or raw text (string).
  * @param {Record<string, unknown>} files @returns {string} real root */
 function tree(files) {
-  const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ghctx-")));
+  const root = realpathSync(testTempDir("ghctx-"));
   for (const [rel, body] of Object.entries(files)) {
     const p = path.join(root, rel);
     mkdirSync(path.dirname(p), { recursive: true });

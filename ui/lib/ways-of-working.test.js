@@ -1,20 +1,12 @@
 // ways-of-working.js (#124): closed set, one reader, one writer, the mapping.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseJSON } from "./json.js";
 import { projectSettingsFile } from "./project-paths.js";
 import { STOP_IDS, STOP_LABELS } from "./stop-points.js";
+import { testTempDir } from "./test-temp-dir.js";
 import {
   SETUP_QUESTIONS,
   WAYS,
@@ -33,12 +25,7 @@ import {
 
 /** @param {(dir: string) => void} fn */
 function withTmp(fn) {
-  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "xm-ways-")));
-  try {
-    fn(dir);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  fn(realpathSync(testTempDir("xm-ways-")));
 }
 
 /** @param {string} dir @param {unknown} obj */

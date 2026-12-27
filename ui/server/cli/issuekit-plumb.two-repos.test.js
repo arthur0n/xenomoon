@@ -1,26 +1,23 @@
 // Issues in one repo, code in another (#140): every branch, pull-request and CI call goes to the
 // code repo, every issue read to the issues repo. The fake gh answers issue 5 in BOTH repos with a
 // different title and "How far" line, so the logged argv and the output show which one was read.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"; // prettier-ignore
-import os from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"; // prettier-ignore
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { prCitedIssues } from "./issuekit-plumb.js";
 import { formatReviewReceipt } from "../../lib/merge-decision.js";
 import { git, promoteRepo } from "./base-repo.fixture.js";
 
 const CLI = fileURLToPath(new URL("./issuekit.js", import.meta.url));
-const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-tworepos-")));
+const ROOT = realpathSync(testTempDir("ik-tworepos-"));
 const BIN = path.join(ROOT, "bin");
 const LOG = path.join(ROOT, "gh.log");
 const CODE = "acme-co/acme-api";
 const ISSUES = "acme-co/acme-issues";
-after(() => {
-  rmSync(ROOT, { recursive: true, force: true });
-});
 mkdirSync(BIN);
 /** The PR's head commit, with a passing Codex review receipt for it on the PR (#105). */
 const HEAD = "a".repeat(40);

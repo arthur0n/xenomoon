@@ -4,12 +4,12 @@
 // codeFolder stops, naming the manifest, the child and the check. Folders are made; nothing runs git.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, symlinkSync, writeFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { findWorkspace, onlyChild, codeChild } from "./workspace.js";
 import { resolveGithubContext } from "./github-context.js";
 import { codeFolder } from "../server/cli/issuekit-lib.js";
+import { testTempDir } from "./test-temp-dir.js";
 
 const entry = (/** @type {string} */ p) => ({ name: path.basename(p), path: p, remote: `git@github.com:acme-co/${path.basename(p)}.git` }); // prettier-ignore
 const NONE = () => null;
@@ -34,8 +34,8 @@ const SHAPES =
 /** Build the parent of shape `name`; returns its real path and the outside folder.
  * @param {string} name */
 function build(name) {
-  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "ws-cells-")));
-  const outside = realpathSync(mkdtempSync(path.join(tmpdir(), "ws-cells-out-")));
+  const root = realpathSync(testTempDir("ws-cells-"));
+  const outside = realpathSync(testTempDir("ws-cells-out-"));
   const shape = /** @type {NonNullable<(typeof SHAPES)[string]>} */ (SHAPES[name]);
   mkdirSync(path.join(root, ".xenomoon"));
   mkdirSync(path.join(root, "docs"));
@@ -95,13 +95,8 @@ const CWDS = /** @type {const} */ ({
  * @param {string} name */
 function cellsOf(name) {
   const { root, outside } = build(name);
-  try {
-    const child = /** @type {NonNullable<(typeof SHAPES)[string]>} */ (SHAPES[name]).child;
-    return Object.values(CWDS).map((f) => cell(root, outside, path.join(root, f(child))));
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-    rmSync(outside, { recursive: true, force: true });
-  }
+  const child = /** @type {NonNullable<(typeof SHAPES)[string]>} */ (SHAPES[name]).child;
+  return Object.values(CWDS).map((f) => cell(root, outside, path.join(root, f(child))));
 }
 
 const BAD = "throws: workspace manifest <root>/.xenomoon/workspace.json is invalid:";

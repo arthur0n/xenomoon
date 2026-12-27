@@ -3,9 +3,9 @@
 // output again must return it unchanged.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { parseFrontmatter } from "../../../lib/frontmatter.js";
 import { bodyProblems, fieldProblems, linkProblems } from "../../../lib/records.js";
 import { readLibrary } from "./library-io.js";
@@ -345,16 +345,12 @@ function withRoot(
   /** @type {Record<string, string>} */ files,
   /** @type {(root: string, read: (rel: string) => string) => void} */ fn,
 ) {
-  const root = mkdtempSync(path.join(os.tmpdir(), "lib-v03-"));
-  try {
-    for (const [rel, text] of Object.entries(files)) {
-      mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
-      writeFileSync(path.join(root, rel), text);
-    }
-    fn(root, (rel) => readFileSync(path.join(root, rel), "utf8"));
-  } finally {
-    rmSync(root, { recursive: true, force: true });
+  const root = testTempDir("lib-v03-");
+  for (const [rel, text] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    writeFileSync(path.join(root, rel), text);
   }
+  fn(root, (rel) => readFileSync(path.join(root, rel), "utf8"));
 }
 
 /** A record: frontmatter `lines` between the fences, then a fixed body. @param {string[]} lines */

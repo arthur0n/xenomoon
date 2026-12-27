@@ -3,26 +3,20 @@
 // the Design and Plan comments go to issue 12 of acme/x, headed #12 (gh is a stub `run`); the
 // attacked text is that Design comment (a fixed Codex answer, never the real Codex); drop, findings
 // and the move to Plan pass. A one-repo project with 12 works as before. GAME_DIR is a temp dir.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"; // prettier-ignore
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const WS = realpathSync(mkdtempSync(path.join(tmpdir(), "xeno-designkeys-")));
+const WS = realpathSync(testTempDir("xeno-designkeys-"));
 process.env.GAME_DIR = WS;
-after(() => {
-  rmSync(WS, { recursive: true, force: true });
-});
 mkdirSync(path.join(WS, ".xenomoon"));
 const XYZ = ["x", "y", "z"].map((n) => ({ name: n, path: n, remote: `git@github.com:acme/${n}.git` })); // prettier-ignore
 writeFileSync(path.join(WS, ".xenomoon", "workspace.json"), JSON.stringify({ version: 1, repos: XYZ })); // prettier-ignore
 for (const r of XYZ) mkdirSync(path.join(WS, r.name));
 // A fake `gh` first on PATH: anything that is not stubbed below logs and fails, never the network.
-const BIN = realpathSync(mkdtempSync(path.join(tmpdir(), "xeno-designkeys-gh-")));
-after(() => {
-  rmSync(BIN, { recursive: true, force: true });
-});
+const BIN = realpathSync(testTempDir("xeno-designkeys-gh-"));
 const GH_LOG = path.join(BIN, "gh.log");
 writeFileSync(path.join(BIN, "gh"), `#!/bin/sh\necho "$*" >> "${GH_LOG}"\nexit 1\n`);
 chmodSync(path.join(BIN, "gh"), 0o755);

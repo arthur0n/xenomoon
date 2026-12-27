@@ -3,15 +3,15 @@
 // even one written while the operation ran. Own writes go through safeWrite (the journaled primitive).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { checkedWrite } from "./project-write.js";
 import { amendRecord, createRecord } from "./record-ops.js";
 import { undo } from "./project-write.undo.js";
 import { journaled, newJournal, safeWrite } from "./safe-path.js";
 
-const tmp = () => mkdtempSync(path.join(tmpdir(), "project-write-"));
+const tmp = () => testTempDir("project-write-");
 
 /** A check that finds a problem after the write and runs `meanwhile` once, as another writer
  * acting between the write and its undo. @param {() => void} [meanwhile] */

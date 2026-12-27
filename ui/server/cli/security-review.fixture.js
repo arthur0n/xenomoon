@@ -1,9 +1,10 @@
 // What the security review's tests share (#255, #276): throwaway git repos from mkdtemp, a fake
 // Claude runner (no test starts `claude` or reaches the network), made-up run records.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { gitIn, reviewStop } from "./security-review.js";
 import { repoFreeEnv } from "./security-review.parts.js";
 
@@ -19,7 +20,7 @@ export const sh = (dir, ...args) => execFileSync("git", args, { cwd: dir, encodi
 /** A work repo with a local bare `origin` holding main (one code file), and the branch BRANCH
  * checked out. @returns {{ dir: string, root: string }} */
 export function repo() {
-  const root = mkdtempSync(path.join(os.tmpdir(), "secrev-test-"));
+  const root = testTempDir("secrev-test-");
   const dir = path.join(root, "work");
   const bare = path.join(root, "origin.git");
   sh(root, "init", "--quiet", "--bare", "-b", "main", bare);

@@ -2,9 +2,7 @@
 // every call; no test reaches gh or the network. The cwd is a temp folder.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { cmdNew, cmdPatch, cmdClose } from "./issuekit-issue.js";
 import { renderRecord } from "../../lib/issue-kinds.js";
 
@@ -29,7 +27,7 @@ function fakeGh(dups = []) {
 /** @param {Call[]} calls */
 const writes = (calls) => calls.filter((c) => c.args[0] === "issue");
 
-const cwd = mkdtempSync(path.join(tmpdir(), "issuekit-issue-"));
+const cwd = testTempDir("issuekit-issue-");
 const fields = {
   whatHappened: "the stats page is blank",
   steps: ["finish a session", "open Stats"],

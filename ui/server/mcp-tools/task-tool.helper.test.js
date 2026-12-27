@@ -3,11 +3,11 @@
 // op. GAME_DIR is a temp dir, so the board file never touches a real project.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const scratch = mkdtempSync(path.join(tmpdir(), "xeno-tasktool-helper-"));
+const scratch = testTempDir("xeno-tasktool-helper-");
 process.env.GAME_DIR = scratch;
 const store = await import("../features/tasks/tasks-store.js");
 const { makeTool, textOf, args } = await import("./task-tool-test-support.js");

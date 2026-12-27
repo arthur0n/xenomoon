@@ -4,20 +4,12 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 
 // PROJECT_DIR is `<wsRoot>/app`, so a test can make it a workspace child (workspace.json in wsRoot).
-const wsRoot = realpathSync(mkdtempSync(path.join(tmpdir(), "xeno-setup-answer-")));
+const wsRoot = realpathSync(testTempDir("xeno-setup-answer-"));
 const scratch = path.join(wsRoot, "app");
 mkdirSync(scratch);
 /** @param {string[]} args */

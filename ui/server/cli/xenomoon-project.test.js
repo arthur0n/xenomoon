@@ -4,10 +4,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "xenomoon.js");
 const STUB = `#!/usr/bin/env bash\necho "$(basename "$0") argv=$* PORT=$PORT"\ntouch "$(dirname "$0")/ran"\n`;
@@ -17,7 +17,7 @@ console.log(process.argv[2] + " argv=" + process.argv.slice(3).join(" ") + " POR
 /** A temp workspace: one fake install `inst` and project folders `a` and `b` beside it.
  * @param {(ws: string) => Record<string, unknown>} config the install's .xenomoon.json */
 function fakeInstall(config) {
-  const ws = realpathSync(mkdtempSync(path.join(tmpdir(), "xm-project-")));
+  const ws = realpathSync(testTempDir("xm-project-"));
   const inst = path.join(ws, "inst");
   for (const d of [inst, path.join(ws, "a"), path.join(ws, "b")]) mkdirSync(d);
   const scripts = { doctor: "node probe.cjs doctor", "start-project": "node probe.cjs start" };

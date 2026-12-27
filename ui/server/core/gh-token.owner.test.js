@@ -1,9 +1,9 @@
 // frameworkOwnerEnv (#147) with an injected gh runner: never the real gh.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { run as exec } from "../cli/issuekit-lib.js";
 import { frameworkOwnerEnv, urlRewriteRefusal } from "./gh-token.js";
 
@@ -81,16 +81,12 @@ const URL = "https://github.com/owner/fw.git";
 /** A temp repo and a git env isolated from the machine's global and system config.
  * @param {(t: { dir: string, env: Record<string, string | undefined>, global: string }) => void} fn */
 function withRepo(fn) {
-  const dir = mkdtempSync(path.join(tmpdir(), "xm-rewrite-"));
+  const dir = testTempDir("xm-rewrite-");
   const global = path.join(dir, "global.gitconfig");
   writeFileSync(global, "");
   const env = { ...process.env, GIT_CONFIG_GLOBAL: global, GIT_CONFIG_NOSYSTEM: "1" };
   exec("git", ["init", "--quiet", dir], { env });
-  try {
-    fn({ dir, env, global });
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  fn({ dir, env, global });
 }
 
 test("a repo insteadOf rewriting the HTTPS address refuses, naming the key; none: null", () => {

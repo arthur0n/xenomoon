@@ -2,9 +2,7 @@
 // is checked, held on the flow through the flow writer, broadcast; the refusals say what to do.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { makeLibraryTool } from "./library-tool.js";
 import { issueChangeDir } from "./library-tool.hold.js";
 
@@ -25,7 +23,7 @@ function rig(keys = ["9"]) {
   /** @type {Task[][]} */
   const sent = [];
   const t = makeLibraryTool(/** @type {any} */ ({
-    projectDir: mkdtempSync(path.join(tmpdir(), "library-hold-")),
+    projectDir: testTempDir("library-hold-"),
     changeDirFor: () => null,
     by: "agent:session",
     readTasks: () => s.board,

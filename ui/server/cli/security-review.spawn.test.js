@@ -2,24 +2,20 @@
 // never the real CLI.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { spawnClaude } from "./security-review.spawn.js";
 
-/** A temp folder holding a fake `claude` running `body`. @param {import("node:test").TestContext} t
- * @param {string} body */
-function fakeClaude(t, body) {
-  const bin = mkdtempSync(path.join(os.tmpdir(), "secrev-fake-claude-"));
-  t.after(() => {
-    rmSync(bin, { recursive: true, force: true });
-  });
+/** A temp folder holding a fake `claude` running `body`. @param {string} body */
+function fakeClaude(body) {
+  const bin = testTempDir("secrev-fake-claude-");
   writeFileSync(path.join(bin, "claude"), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   return { bin, env: { PATH: `${bin}:/usr/bin:/bin` } };
 }
 
-test("spawnClaude keeps Claude's error output beside its normal output", async (t) => {
-  const { bin, env } = fakeClaude(t, `echo '{"type":"result"}'\necho 'made-up usage limit' >&2\nexit 3`); // prettier-ignore
+test("spawnClaude keeps Claude's error output beside its normal output", async () => {
+  const { bin, env } = fakeClaude(`echo '{"type":"result"}'\necho 'made-up usage limit' >&2\nexit 3`); // prettier-ignore
   const r = await spawnClaude({ args: [], env, cwd: bin, ms: 10_000 });
   assert.deepEqual(r, { code: 3, stdout: '{"type":"result"}\n', stderr: "made-up usage limit\n" });
 });
@@ -36,7 +32,7 @@ function alive(pid) {
 
 test("at the time limit Claude is killed, and the answer comes within the grace time even when a child of Claude still holds its output", async (t) => {
   // The fake writes its own pid and its background child's pid beside itself.
-  const { bin, env } = fakeClaude(t, 'echo $$ > "$0.pid"\nsleep 6 &\necho $! > "$0.bg"\necho started\nsleep 6'); // prettier-ignore
+  const { bin, env } = fakeClaude('echo $$ > "$0.pid"\nsleep 6 &\necho $! > "$0.bg"\necho started\nsleep 6'); // prettier-ignore
   /** @param {string} ext */
   const pidOf = (ext) => Number(readFileSync(path.join(bin, `claude.${ext}`), "utf8").trim());
   t.after(() => {

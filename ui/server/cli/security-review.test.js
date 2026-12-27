@@ -3,19 +3,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { exemptFile, gitIn, prePushChecks, readRecord, recordPath, reviewCheck, reviewStop } from "./security-review.js"; // prettier-ignore
 import { lastLineRead, PROMPT, readReview, reviewArgs, reviewEnv } from "./security-review.run.js"; // prettier-ignore
 import { securityReview } from "./security-review.cli.js";
 import { BRANCH, commit, deps, made, partIn, RANGE, readSaved, repo, sh, stopOf, stream, write } from "./security-review.fixture.js"; // prettier-ignore
 
-test("a code commit: not reviewed is refused naming the command; reviewed clean passes; the file is 0600 in a 0700 folder under the git dir", async (t) => {
-  const { dir, root } = repo();
-  t.after(() => {
-    rmSync(root, { recursive: true, force: true });
-  });
+test("a code commit: not reviewed is refused naming the command; reviewed clean passes; the file is 0600 in a 0700 folder under the git dir", async () => {
+  const { dir } = repo();
   write(dir, "app.js", "export const a = 2;\n");
   const sha = commit(dir, "change");
   assert.match(stopOf(dir), /is not reviewed\. Run `issuekit security-review fix\/1-alpha`/);
@@ -44,11 +41,8 @@ test("a code commit: not reviewed is refused naming the command; reviewed clean 
   assert.equal(calls.length, 1);
 });
 
-test("an open high refuses with ids and the file, never the title; a reason lets it pass; medium and low pass and are shown", async (t) => {
-  const { dir, root } = repo();
-  t.after(() => {
-    rmSync(root, { recursive: true, force: true });
-  });
+test("an open high refuses with ids and the file, never the title; a reason lets it pass; medium and low pass and are shown", async () => {
+  const { dir } = repo();
   write(dir, "app.js", "export const a = 3;\n");
   commit(dir, "change");
   const { d } = deps(dir, { code: 0, stdout: stream([made("medium"), made("high"), made("low")]) });
@@ -66,11 +60,8 @@ test("an open high refuses with ids and the file, never the title; a reason lets
   assert.match(c.note, /1 high, 1 medium, 1 low \(no stop\)/);
 });
 
-test("a changed commit (amend, rebase) has a new id: refused again, the old reason does not count", async (t) => {
-  const { dir, root } = repo();
-  t.after(() => {
-    rmSync(root, { recursive: true, force: true });
-  });
+test("a changed commit (amend, rebase) has a new id: refused again, the old reason does not count", async () => {
+  const { dir } = repo();
   write(dir, "app.js", "export const a = 4;\n");
   commit(dir, "change");
   const { d } = deps(dir, { code: 0, stdout: stream([made("high")]) });
@@ -81,11 +72,8 @@ test("a changed commit (amend, rebase) has a new id: refused again, the old reas
   assert.match(stopOf(dir), /is not reviewed/);
 });
 
-test("Claude did not finish a part (exit, time limit, a part read from its saved file only halfway): exit 1, nothing saved, push still refused", async (t) => {
-  const { dir, root } = repo();
-  t.after(() => {
-    rmSync(root, { recursive: true, force: true });
-  });
+test("Claude did not finish a part (exit, time limit, a part read from its saved file only halfway): exit 1, nothing saved, push still refused", async () => {
+  const { dir } = repo();
   write(dir, "app.js", `${"export const big = 'made-up padding line';\n".repeat(900)}`);
   const sha = commit(dir, "big change");
   /** @type {Parameters<typeof deps>[1][]} */
@@ -107,11 +95,8 @@ test("Claude did not finish a part (exit, time limit, a part read from its saved
   assert.ok(calls.length > 1);
 });
 
-test("a big change is reviewed in parts: one run per part, each sees only its part in git and in its prompt; findings of all parts are kept; the output names the parts", async (t) => {
-  const { dir, root } = repo();
-  t.after(() => {
-    rmSync(root, { recursive: true, force: true });
-  });
+test("a big change is reviewed in parts: one run per part, each sees only its part in git and in its prompt; findings of all parts are kept; the output names the parts", async () => {
+  const { dir } = repo();
   write(dir, "app.js", `${"export const big = 'made-up padding line';\n".repeat(1500)}`);
   write(dir, "lib/extra.js", `${"export const more = 'made-up padding line';\n".repeat(300)}`);
   const sha = commit(dir, "big change");
@@ -240,7 +225,7 @@ test("a part read from a saved file must be shown exactly from line 1 to its las
   assert.equal(readReview(run([["/c/repo/lib.js", 1, 8, source]]), { ...shape, diffLines: 8, partLines: withBrace }).ok, true); // prettier-ignore
 });
 
-test("no review needed: only text, styles, images or tests, and an update from a base repo; .svg and unknown kinds are code", async (t) => {
+test("no review needed: only text, styles, images or tests, and an update from a base repo; .svg and unknown kinds are code", async () => {
   for (const f of [
     "docs/a.md",
     "x.txt",
@@ -255,10 +240,7 @@ test("no review needed: only text, styles, images or tests, and an update from a
     // prettier-ignore
     assert.equal(exemptFile(f), true, f);
   for (const f of ["logo.svg", "a.js", "x.json", "run.sh", "Makefile", ".husky/pre-push"]) assert.equal(exemptFile(f), false, f); // prettier-ignore
-  const { dir, root } = repo();
-  t.after(() => {
-    rmSync(root, { recursive: true, force: true });
-  });
+  const { dir } = repo();
   write(dir, "README.md", "# alpha\n");
   write(dir, "s.css", "a{}\n");
   write(dir, "i.png", "made-up");
@@ -283,11 +265,8 @@ test("no review needed: only text, styles, images or tests, and an update from a
   assert.equal(calls.length, 0);
 });
 
-test("an empty diff against the target and nothing sent start no Claude", async (t) => {
-  const { dir, root } = repo();
-  t.after(() => {
-    rmSync(root, { recursive: true, force: true });
-  });
+test("an empty diff against the target and nothing sent start no Claude", async () => {
+  const { dir } = repo();
   const { d, calls } = deps(dir, { code: 0, stdout: stream([]) });
   assert.equal(stopOf(dir), "");
   assert.equal((await securityReview(d, BRANCH)).code, 0);
@@ -324,11 +303,8 @@ function updateMerge(dir, name) {
   return sh(dir, "rev-parse", "HEAD");
 }
 
-test("an update merge exempts only itself and its base commits; a saved open high refuses whatever the exemption", async (t) => {
-  const { dir, root } = repo();
-  t.after(() => {
-    rmSync(root, { recursive: true, force: true });
-  });
+test("an update merge exempts only itself and its base commits; a saved open high refuses whatever the exemption", async () => {
+  const { dir } = repo();
   const merge = updateMerge(dir, "upstream");
   assert.equal(stopOf(dir), "");
   const file = recordPath(gitIn(dir), merge);
@@ -342,11 +318,8 @@ test("an update merge exempts only itself and its base commits; a saved open hig
   assert.equal(stopOf(dir), "");
 });
 
-test("a merge of ours counts with what it changed against its parents: code in a resolution needs a review, a clean text merge does not", async (t) => {
-  const { dir, root } = repo();
-  t.after(() => {
-    rmSync(root, { recursive: true, force: true });
-  });
+test("a merge of ours counts with what it changed against its parents: code in a resolution needs a review, a clean text merge does not", async () => {
+  const { dir } = repo();
   /** Two text-only branches, both on the remote, merged into BRANCH. @param {string} n */
   const textBranches = (n) => {
     sh(dir, "checkout", "--quiet", "-b", `side${n}`);
@@ -370,11 +343,8 @@ test("a merge of ours counts with what it changed against its parents: code in a
   assert.equal(stopOf(dir), "");
 });
 
-test("pre-push reads only: each ref on its own, a deletion skipped, a tag peeled, a branch other than HEAD", async (t) => {
-  const { dir, root } = repo();
-  t.after(() => {
-    rmSync(root, { recursive: true, force: true });
-  });
+test("pre-push reads only: each ref on its own, a deletion skipped, a tag peeled, a branch other than HEAD", async () => {
+  const { dir } = repo();
   write(dir, "app.js", "export const a = 6;\n");
   const reviewed = commit(dir, "reviewed");
   await securityReview(deps(dir, { code: 0, stdout: stream([]) }).d, BRANCH);
@@ -403,11 +373,8 @@ test("the review runs the measured flags, prompt and schema, with no key in its 
   assert.deepEqual(reviewEnv({ PATH: "/bin", HOME: "/h", USER: "u", ANTHROPIC_API_KEY: "x", OTHER: "y" }), { PATH: "/bin", HOME: "/h", USER: "u", DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" }); // prettier-ignore
 });
 
-test("an unreadable git folder or private file is never a pass", async (t) => {
-  const { dir, root } = repo();
-  t.after(() => {
-    rmSync(root, { recursive: true, force: true });
-  });
+test("an unreadable git folder or private file is never a pass", async () => {
+  const { dir } = repo();
   write(dir, "app.js", "export const a = 8;\n");
   const sha = commit(dir, "change");
   const file = recordPath(gitIn(dir), sha);
@@ -416,9 +383,6 @@ test("an unreadable git folder or private file is never a pass", async (t) => {
   assert.match(stopOf(dir), /is not reviewed \(its private file .* cannot be read\)/);
   writeFileSync(file, JSON.stringify({ commit: "f".repeat(40), findings: [] }));
   assert.match(stopOf(dir), /is not reviewed/);
-  const noRepo = mkdtempSync(path.join(os.tmpdir(), "secrev-none-"));
-  t.after(() => {
-    rmSync(noRepo, { recursive: true, force: true });
-  });
+  const noRepo = testTempDir("secrev-none-");
   assert.match(reviewStop(gitIn(noRepo), RANGE, "HEAD"), /could not be read/);
 });

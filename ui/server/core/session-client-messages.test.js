@@ -6,11 +6,11 @@ process.env.XENOMOON_DOMAIN ??= "webapp";
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 // A project dir that does not exist, so the task store reads an empty board and never writes
 // (only the board task_update tests below seed it, and they remove it again).
-const NO_PROJECT = path.join(os.tmpdir(), `xenomoon-no-project-${process.pid}-${Date.now()}`);
+const NO_PROJECT = path.join(testTempDir("xenomoon-no-project-"), "none");
 process.env.GAME_DIR = NO_PROJECT;
 const { installFeatures } = await import("../start/install-features.js");
 installFeatures();

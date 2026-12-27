@@ -1,19 +1,16 @@
 // The library index check also reads the repo's own docs/library when it exists (#199).
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { defaultRoots } from "../features/library/library-io.js";
 import { indexRoots, runIndex } from "./gen-library-index.js";
 import { cli } from "./library-records-test-support.js";
 
-/** A temp repo with no library at all; removed after the test. @param {import("node:test").TestContext} t */
+/** A temp repo with no library at all; removed when the run ends. @param {import("node:test").TestContext} t */
 function repo(t) {
-  const dir = mkdtempSync(path.join(tmpdir(), "gen-library-index-"));
-  t.after(() => {
-    rmSync(dir, { recursive: true, force: true });
-  });
+  const dir = testTempDir("gen-library-index-");
   t.mock.method(console, "log", () => {});
   t.mock.method(console, "error", () => {});
   return dir;

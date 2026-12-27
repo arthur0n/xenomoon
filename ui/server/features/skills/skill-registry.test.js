@@ -6,9 +6,9 @@
 // their audience with the gate reporting green.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { resolveBuilders } from "./skill-registry.js";
 
 /** A loadable domain.json with `extra` fields. @param {Record<string, unknown>} extra */
@@ -23,7 +23,7 @@ const loadable = (extra) => ({
 /** A throwaway framework root with a project folder `proj`. `config` (a function of the project
  * dir) becomes `.xenomoon.json`. @param {{ config?: (project: string) => unknown, packs?: Record<string, unknown> }} shape */
 function fixture(shape) {
-  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "xm-builders-")));
+  const root = realpathSync(testTempDir("xm-builders-"));
   const project = path.join(root, "proj");
   mkdirSync(project);
   if (shape.config !== undefined) {
@@ -128,13 +128,13 @@ test("non-string entries are dropped rather than trusted into an audience", () =
 });
 
 test("a .xenomoon.json that exists but cannot be parsed is invalid, not absent", () => {
-  const root = mkdtempSync(path.join(tmpdir(), "xm-builders-"));
+  const root = testTempDir("xm-builders-");
   writeFileSync(path.join(root, ".xenomoon.json"), "{ not json");
   assert.deepEqual(resolveBuilders(root, {}), { builders: [], source: "invalid" });
 });
 
 test("an env-NAMED pack that exists but cannot be parsed is invalid, not unbound", () => {
-  const root = mkdtempSync(path.join(tmpdir(), "xm-builders-"));
+  const root = testTempDir("xm-builders-");
   mkdirSync(path.join(root, "domains", "web"), { recursive: true });
   writeFileSync(path.join(root, "domains", "web", "domain.json"), "{ broken");
   assert.deepEqual(resolveBuilders(root, { XENOMOON_DOMAIN: "web" }), {

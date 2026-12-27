@@ -1,16 +1,13 @@
 // resolveSessionPlugins (#146): a session loads the framework plugin, the project's domain plugin
 // when its folder exists, and the Codex plugin only when enabled and vendored, in that order.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { resolveSessionPlugins, resolveSessionRoots } from "./session-plugins.js";
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "session-plugins-test-"));
-after(() => {
-  fs.rmSync(tmp, { recursive: true, force: true });
-});
+const tmp = testTempDir("session-plugins-test-");
 const baseDir = path.join(tmp, "plugin");
 const domainDir = path.join(tmp, "domains", "webapp", "plugin");
 const codexDir = path.join(tmp, "codex");

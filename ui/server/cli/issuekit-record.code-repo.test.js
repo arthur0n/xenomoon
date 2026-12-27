@@ -5,9 +5,9 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, realpathSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { cmdRecord, recordCodeRepo } from "./issuekit-record.js";
 import { parseObject } from "./issuekit-lib.js";
 import { renderRecord, checkRecord } from "../../lib/issue-kinds.js";
@@ -16,10 +16,7 @@ import { asProjectServer } from "../core/gh-identity-test-support.js";
 
 after(asProjectServer("acme-bot")); // the project server installed the block user (#140)
 
-const ROOT = realpathSync(mkdtempSync(path.join(tmpdir(), "ik-stamp-")));
-after(() => {
-  rmSync(ROOT, { recursive: true, force: true });
-});
+const ROOT = realpathSync(testTempDir("ik-stamp-"));
 
 const WS = path.join(ROOT, "ws");
 const APP = path.join(WS, "alpha-app");

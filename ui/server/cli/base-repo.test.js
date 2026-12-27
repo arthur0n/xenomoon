@@ -3,9 +3,9 @@
 // settings file that holds it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, realpathSync, writeFileSync, mkdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, realpathSync, writeFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { baseRepoProblem, readBaseRepo, writeBaseRepo } from "./base-repo.js";
 import { protectedStateFile } from "../../lib/project-paths.js";
 
@@ -44,7 +44,7 @@ void test("a query string or a fragment is refused (it may carry a token)", () =
 });
 
 void test("one writer: per code repo, other keys kept, a refused address writes nothing; the reader says unasked, set or none", () => {
-  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "xeno-base-repo-cli-")));
+  const dir = realpathSync(testTempDir("xeno-base-repo-cli-"));
   mkdirSync(path.join(dir, ".xenomoon"));
   const file = path.join(dir, ".xenomoon", "settings.json");
   writeFileSync(file, JSON.stringify({ onboarded: true }));
@@ -71,7 +71,7 @@ void test("one writer: per code repo, other keys kept, a refused address writes 
 });
 
 void test("a broken baseRepo value stops the reader and the writer, naming the file", () => {
-  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "xeno-base-repo-bad-")));
+  const dir = realpathSync(testTempDir("xeno-base-repo-bad-"));
   mkdirSync(path.join(dir, ".xenomoon"));
   const file = path.join(dir, ".xenomoon", "settings.json");
   writeFileSync(file, JSON.stringify({ baseRepo: { "acme-co/alpha-app": "http://x/y.git" } }));
@@ -80,7 +80,7 @@ void test("a broken baseRepo value stops the reader and the writer, naming the f
 });
 
 void test("an agent's edit tool cannot write the settings file: it is a protected state file", () => {
-  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "xeno-base-repo-edit-")));
+  const dir = realpathSync(testTempDir("xeno-base-repo-edit-"));
   assert.equal(
     protectedStateFile(path.join(dir, ".xenomoon", "settings.json"), dir),
     "settings.json",

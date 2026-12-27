@@ -1,23 +1,20 @@
 // `github.noAgentPush` (#140) end to end: every pr/branch/promote verb refuses before its first gh
 // call, naming the setting and the file; with the flag off the write runs as before. gh is a fake
 // on PATH that logs its argv; nothing reaches a real remote.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"; // prettier-ignore
-import os from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"; // prettier-ignore
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { formatReviewReceipt } from "../../lib/merge-decision.js";
 import { git as gitIn, promoteRepo } from "./base-repo.fixture.js";
 
 const CLI = fileURLToPath(new URL("./issuekit.js", import.meta.url));
-const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-owner-")));
+const ROOT = realpathSync(testTempDir("ik-owner-"));
 const BIN = path.join(ROOT, "bin");
 const LOG = path.join(ROOT, "gh.log");
-after(() => {
-  rmSync(ROOT, { recursive: true, force: true });
-});
 mkdirSync(BIN);
 /** The PR's head commit; a passing Codex review receipt for it is on the PR (#105), so a merge
  * that How far allows goes ahead, pinned to it. */

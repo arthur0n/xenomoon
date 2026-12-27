@@ -1,11 +1,11 @@
 // The deploy-on-push detection shared by setup and the close check (#138). Pure over the
 // {name, text} list, plus the folder reader on a temp dir.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { deploysOnPush, projectWorkflows } from "./deploy-workflows.js";
+import { testTempDir } from "./test-temp-dir.js";
 
 /** @param {string} text */
 const wf = (text) => [{ name: "w.yml", text }];
@@ -42,10 +42,7 @@ test("the word deploy is not evidence — only the trigger is", () => {
   assert.deepEqual(deploysOnPush(wf("name: deploy docs\non:\n  workflow_dispatch:\n"), "main"), []);
 });
 
-const ROOT = mkdtempSync(path.join(os.tmpdir(), "deploy-workflows-"));
-after(() => {
-  rmSync(ROOT, { recursive: true, force: true });
-});
+const ROOT = testTempDir("deploy-workflows-");
 
 test("projectWorkflows reads the yml and yaml files of .github/workflows; none is empty", () => {
   const wfDir = path.join(ROOT, "repo", ".github", "workflows");

@@ -3,9 +3,7 @@
 // whole read, and the develop → main PR joins once the issue's branch is merged. A fake gh.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { bodySha, readPrComments } from "./pr-comments.read.js";
 
 const HEAD = "A".repeat(40);
@@ -139,13 +137,9 @@ test("read: a next page with an empty or no cursor, or a cursor seen before, ref
 });
 
 test("read: a project folder with no code repo gives no pull requests, gh never asked", async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "xeno-pr-read-nocode-"));
-  try {
-    const { run, calls } = fakeRun({ pages: {} });
-    const r = await readPrComments({ issue: 165, projectDir: dir, run });
-    assert.deepEqual(r, { ok: true, codeDir: "", prs: [] });
-    assert.deepEqual(calls, []);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const dir = testTempDir("xeno-pr-read-nocode-");
+  const { run, calls } = fakeRun({ pages: {} });
+  const r = await readPrComments({ issue: 165, projectDir: dir, run });
+  assert.deepEqual(r, { ok: true, codeDir: "", prs: [] });
+  assert.deepEqual(calls, []);
 });

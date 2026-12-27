@@ -4,13 +4,13 @@
 // fakes and their handlers called directly. No SDK session, no child process.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
 /** @typedef {{ input: { fields: { id: string }[], issue?: number }, agent: string }} WaitPayload */
 
-const scratch = mkdtempSync(path.join(tmpdir(), "xeno-asktool-"));
+const scratch = testTempDir("xeno-asktool-");
 process.env.GAME_DIR = scratch;
 const { makeAskTool } = await import("./ask-tool.js");
 const { boardCardsOf } = await import("./chat-cards.fixture.js");

@@ -2,11 +2,10 @@
 // the places (placesTaken, and the start of tagged issues in objectiveLines).
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { realpathSync } from "node:fs";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 
-process.env.GAME_DIR = realpathSync(mkdtempSync(path.join(tmpdir(), "xeno-more-work-")));
+process.env.GAME_DIR = realpathSync(testTempDir("xeno-more-work-"));
 const { DEFAULT_PLACES, forgetAsked, moreWorkLine, placesTaken } = await import("./more-work.js");
 const { objectiveLines } = await import("./flow-objective.js");
 

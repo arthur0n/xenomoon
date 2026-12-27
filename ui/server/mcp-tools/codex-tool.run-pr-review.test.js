@@ -3,11 +3,11 @@
 // The companion is a stub script (CODEX_COMPANION); gh and the tasks op are fakes.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const TMP = mkdtempSync(path.join(tmpdir(), "xeno-codex-runpr-"));
+const TMP = testTempDir("xeno-codex-runpr-");
 const STUB = path.join(TMP, "stub-companion.mjs");
 const RAN = path.join(TMP, "ran");
 process.env.XENOMOON_DOMAIN = "webapp";

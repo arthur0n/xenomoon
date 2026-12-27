@@ -3,11 +3,11 @@
 // Also the op "flow" reply, which carries the same line. GAME_DIR is a temp dir.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const scratch = mkdtempSync(path.join(tmpdir(), "xeno-tasktool-next-"));
+const scratch = testTempDir("xeno-tasktool-next-");
 process.env.GAME_DIR = scratch;
 const { FLOW_VERSION, REFUSAL } = await import("../features/tasks/flow-task.js");
 const store = await import("../features/tasks/tasks-store.js");

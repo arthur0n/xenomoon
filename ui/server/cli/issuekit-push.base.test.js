@@ -1,17 +1,17 @@
 // push-check on an issue branch with NO open pull request (#180): after the base is merged in, the
 // range is the branch's own commits plus the merge commit; an unreadable PR read is a STOP with no
 // range; the dev, prod and other branches keep today's base. Real temp git repos and a fake gh.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { chmodSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { issueBranchBase, readOpenPr } from "./issuekit-push.js";
 
 const CLI = fileURLToPath(new URL("./issuekit.js", import.meta.url));
-const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-pushbase-")));
+const ROOT = realpathSync(testTempDir("ik-pushbase-"));
 const CLONE = path.join(ROOT, "clone");
 const OTHER = path.join(ROOT, "other");
 const BIN = path.join(ROOT, "bin");
@@ -28,9 +28,6 @@ const ENV = {
   GIT_COMMITTER_NAME: "acme-bot",
   GIT_COMMITTER_EMAIL: "dev@example.invalid",
 };
-after(() => {
-  rmSync(ROOT, { recursive: true, force: true });
-});
 
 /** @param {string} cwd @param {string[]} args */
 const git = (cwd, args) => {

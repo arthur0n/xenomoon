@@ -3,11 +3,11 @@
 // is a temp dir set before the dynamic import, so the board file never touches a real project.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 
-const scratch = mkdtempSync(path.join(tmpdir(), "xeno-store-publish-"));
+const scratch = testTempDir("xeno-store-publish-");
 process.env.GAME_DIR = scratch;
 const store = await import("./tasks-store.js");
 

@@ -3,24 +3,21 @@
 // commit, or one that cannot be read, stops it before the merge call. After the merge the landed
 // commit must have two parents, else it says so and exits 1. A promote with no base commits reads
 // no rules, as before. Real temporary git repos; gh is a fake on PATH that logs its argv.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"; // prettier-ignore
-import os from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"; // prettier-ignore
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { GIT_ENV, commit, git, promoteRepo, updateMerge } from "./base-repo.fixture.js";
 
 const CLI = fileURLToPath(new URL("./issuekit.js", import.meta.url));
-const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-real-merge-promote-")));
+const ROOT = realpathSync(testTempDir("ik-real-merge-promote-"));
 const BIN = path.join(ROOT, "bin");
 const LOG = path.join(ROOT, "gh.log");
 const REPO = "alpha-co/alpha-app";
 const LANDED = "c".repeat(40);
-after(() => {
-  rmSync(ROOT, { recursive: true, force: true });
-});
 
 const SITE = path.join(ROOT, "alpha-site");
 mkdirSync(SITE);

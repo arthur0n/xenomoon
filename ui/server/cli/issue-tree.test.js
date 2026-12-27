@@ -4,10 +4,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { locateIssueTree } from "./issue-tree.js";
 
 const MODULE = fileURLToPath(new URL("./issue-tree.js", import.meta.url));
@@ -70,20 +70,16 @@ test("worktree: false, the main checkout still on main or develop: refused", () 
 });
 
 test("a child repo without settings, its workspace parent says worktree: false: the main checkout", () => {
-  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "issue-tree-")));
-  try {
-    const child = path.join(root, "acme-api");
-    mkdirSync(path.join(root, ".xenomoon"));
-    mkdirSync(child);
-    const repos = [{ name: "acme-api", path: "acme-api", remote: "git@github.com:acme-co/acme-api.git" }]; // prettier-ignore
-    writeFileSync(path.join(root, ".xenomoon", "workspace.json"), JSON.stringify({ version: 1, repos })); // prettier-ignore
-    const waysOfWorking = { way: "pr-into-main", main: "main", goLive: "none", worktree: false };
-    writeFileSync(path.join(root, ".xenomoon", "settings.json"), JSON.stringify({ waysOfWorking })); // prettier-ignore
-    const { exists, git } = io(null, { [child]: "fix/159" }); // the way is read for real
-    assert.deepEqual(locateIssueTree("159", child, { mainOf: () => child, exists, git }), { worktree: child, branch: "fix/159", head: HEAD.toLowerCase(), main: child }); // prettier-ignore
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  const root = realpathSync(testTempDir("issue-tree-"));
+  const child = path.join(root, "acme-api");
+  mkdirSync(path.join(root, ".xenomoon"));
+  mkdirSync(child);
+  const repos = [{ name: "acme-api", path: "acme-api", remote: "git@github.com:acme-co/acme-api.git" }]; // prettier-ignore
+  writeFileSync(path.join(root, ".xenomoon", "workspace.json"), JSON.stringify({ version: 1, repos })); // prettier-ignore
+  const waysOfWorking = { way: "pr-into-main", main: "main", goLive: "none", worktree: false };
+  writeFileSync(path.join(root, ".xenomoon", "settings.json"), JSON.stringify({ waysOfWorking })); // prettier-ignore
+  const { exists, git } = io(null, { [child]: "fix/159" }); // the way is read for real
+  assert.deepEqual(locateIssueTree("159", child, { mainOf: () => child, exists, git }), { worktree: child, branch: "fix/159", head: HEAD.toLowerCase(), main: child }); // prettier-ignore
 });
 
 /** The relative imports of `file`, resolved, and theirs, to the end. @param {string} file
@@ -99,14 +95,10 @@ function importsOf(file, seen = new Set()) {
 
 test("loads with no bound domain and imports no core/config.js", () => {
   assert.ok(!importsOf(MODULE).has(CONFIG), "issue-tree.js reaches core/config.js");
-  const cwd = realpathSync(mkdtempSync(path.join(tmpdir(), "issue-tree-load-")));
-  try {
-    const env = { ...process.env };
-    delete env.XENOMOON_DOMAIN;
-    const code = `await import(${JSON.stringify(pathToFileURL(MODULE).href)});`;
-    const r = spawnSync(process.execPath, ["--input-type=module", "-e", code], { cwd, env, encoding: "utf8" }); // prettier-ignore
-    assert.equal(r.status, 0, r.stderr);
-  } finally {
-    rmSync(cwd, { recursive: true, force: true });
-  }
+  const cwd = realpathSync(testTempDir("issue-tree-load-"));
+  const env = { ...process.env };
+  delete env.XENOMOON_DOMAIN;
+  const code = `await import(${JSON.stringify(pathToFileURL(MODULE).href)});`;
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", code], { cwd, env, encoding: "utf8" }); // prettier-ignore
+  assert.equal(r.status, 0, r.stderr);
 });

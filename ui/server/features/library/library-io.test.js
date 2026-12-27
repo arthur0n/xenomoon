@@ -1,17 +1,14 @@
 // library-io (#73): strict is the default — it adds legacy-field and body problems and checks
 // unindexed folders that hold record files; `{ strict: false }` keeps the old lenient reading.
 // Fixtures live in a temp dir only.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { readLibrary, syncIndex, checkRoots } from "./library-io.js";
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "library-io-test-"));
-after(() => {
-  fs.rmSync(tmp, { recursive: true, force: true });
-});
+const tmp = testTempDir("library-io-test-");
 
 /** Write files under a new root, then fill each existing index.md from its records. @param {string} name @param {Record<string, string>} files */
 function fixture(name, files) {

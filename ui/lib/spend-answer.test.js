@@ -3,8 +3,7 @@
 // the card writes only in a project that answers on this board. A saved command makes the gate ask.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
   SPEND_ANSWERED_KEY,
@@ -15,12 +14,13 @@ import {
 } from "./spend-answer.js";
 import { readActionPolicy } from "./project-settings.js";
 import { readCommand } from "./consequential.read.js";
+import { testTempDir } from "./test-temp-dir.js";
 
 const AT = "2026-12-25T10:00:00.000Z";
 
 /** A project folder with these settings (none when null). @param {unknown} settings */
 function project(settings) {
-  const dir = mkdtempSync(path.join(tmpdir(), "spend-answer-"));
+  const dir = testTempDir("spend-answer-");
   if (settings !== null) {
     mkdirSync(path.join(dir, ".xenomoon"));
     writeFileSync(path.join(dir, ".xenomoon", "settings.json"), JSON.stringify(settings));

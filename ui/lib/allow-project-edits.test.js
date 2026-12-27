@@ -3,11 +3,11 @@
 // relative to that worktree's root. The hook is spawned with a payload on stdin and the project as cwd.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "./test-temp-dir.js";
 
 const HOOK = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -20,14 +20,11 @@ const HOOK = path.join(
 const hasJq = spawnSync("jq", ["--version"]).status === 0;
 const skip = hasJq ? false : "jq is not installed; the hook needs it";
 
-const parent = realpathSync(mkdtempSync(path.join(os.tmpdir(), "xm-allow-edits-")));
+const parent = realpathSync(testTempDir("xm-allow-edits-"));
 const proj = path.join(parent, "proj");
 const wt = path.join(parent, "proj-12");
 const wtSpace = path.join(parent, "proj 13");
 const stranger = path.join(parent, "proj-14"); // a sibling folder that is NOT a worktree
-after(() => {
-  rmSync(parent, { recursive: true, force: true });
-});
 
 // Strip inherited GIT_* so a hook-run git (e.g. under lint-staged) cannot redirect these calls.
 const gitEnv = Object.fromEntries(

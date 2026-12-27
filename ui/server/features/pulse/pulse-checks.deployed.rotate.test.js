@@ -3,11 +3,9 @@
 // so the list is complete and the cap alone records no failure.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 
-process.env.GAME_DIR = mkdtempSync(path.join(tmpdir(), "pulse-deployed-rotate-"));
+process.env.GAME_DIR = testTempDir("pulse-deployed-rotate-");
 process.env.XENOMOON_DOMAIN ??= "webapp";
 const { deployedNotInProof, resetDeployedRotation } = await import("./pulse-checks.deployed.js");
 const { issueDeployLine } = await import("../../cli/issuekit-plumb.deploy.js");

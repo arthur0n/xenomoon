@@ -1,13 +1,13 @@
 // #159: Pulse injects no beat while the project is paused, asked before the sweep and again at
 // delivery; a skipped beat is not kept. The sweep is a fake; the timer never fires (10 min, unref).
-import { test, after, beforeEach } from "node:test";
+import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 
 // config.js fixes PROJECT_DIR at import time from GAME_DIR: point it at a scratch project first.
-const dir = mkdtempSync(path.join(tmpdir(), "pulse-pause-"));
+const dir = testTempDir("pulse-pause-");
 mkdirSync(path.join(dir, ".xenomoon"));
 process.env.GAME_DIR = dir;
 process.env.XENOMOON_DOMAIN ??= "webapp";
@@ -15,9 +15,6 @@ const { beatNow, registerSession, unregisterSession } = await import("./pulse-co
 const { setPause, clearPause } = await import("../tasks/pause.js");
 /** @typedef {typeof import("./pulse-checks.js").runChecks} RunChecks */
 
-after(() => {
-  rmSync(dir, { recursive: true, force: true });
-});
 beforeEach(() => {
   clearPause(dir);
   const pulse = { active: true, sleeping: false, intervalMs: 600000, scope: "both", seen: {} };

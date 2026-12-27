@@ -2,12 +2,12 @@
 // a PreToolUse payload on stdin, the decision read from stdout. The hook is only spawned.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
-import os from "node:os";
+import { symlinkSync } from "node:fs";
 import path from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parseJSON } from "./json.js";
+import { testTempDir } from "./test-temp-dir.js";
 
 const HOOK = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -24,14 +24,11 @@ const which = (bin) =>
 const skip = ["jq", "bash", "node"].some((b) => !which(b)) && "jq, bash or node not on PATH";
 
 /** A PATH holding only what the hook needs besides node, for the "reader unavailable" case. */
-const noNodeDir = mkdtempSync(path.join(os.tmpdir(), "block-main-loop-"));
+const noNodeDir = testTempDir("block-main-loop-");
 for (const b of ["jq", "cat", "grep", "dirname", "head"]) {
   const p = which(b);
   if (p) symlinkSync(p, path.join(noNodeDir, b));
 }
-after(() => {
-  rmSync(noNodeDir, { recursive: true, force: true });
-});
 
 /** @typedef {{ agentId?: string, noNode?: boolean, project?: boolean }} RunOpts */
 

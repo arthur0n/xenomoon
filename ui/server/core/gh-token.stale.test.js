@@ -3,12 +3,12 @@
 // comment target and the board's flow ops. Temp folders and env objects only; no gh, no git.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { assertIdentityCurrent } from "./gh-token.js";
 
-const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "gh-stale-")));
+const scratch = realpathSync(testTempDir("gh-stale-"));
 process.env.GAME_DIR = scratch;
 const store = await import("../features/tasks/tasks-store.js");
 const { projectTarget, publishDesign } = await import("../features/tasks/design-publish.js");
@@ -17,7 +17,6 @@ const MARK = process.env.XENOMOON_GH_IDENTITY;
 after(() => {
   if (MARK === undefined) delete process.env.XENOMOON_GH_IDENTITY;
   else process.env.XENOMOON_GH_IDENTITY = MARK;
-  rmSync(scratch, { recursive: true, force: true });
 });
 const BOT = { user: "acme-bot", commitEmail: "dev@example.invalid" };
 const CHANGED = "the project's GitHub user changed from acme-old to acme-bot; restart the project server so every tool runs as the user the settings name"; // prettier-ignore

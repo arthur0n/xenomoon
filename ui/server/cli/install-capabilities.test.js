@@ -1,12 +1,12 @@
 // install-capabilities (#146): the install copies nothing from a pack into plugin/ and bakes no
 // descriptor; it writes the framework-level outputs and migrates an old copy. Each test runs on a
 // temp framework dir; the real plugin/ is never touched.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { installCapabilities, migrationLine } from "./install-capabilities.js";
 import { parseJSON } from "../../lib/json.js";
 import { isInstallOutput } from "../core/install-output.js";
@@ -22,10 +22,7 @@ const PACK_REC = fs.readFileSync(
 );
 const SKILL = "---\nname: t-skill\ndescription: a pack skill\n---\nbody\n";
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "install-capabilities-test-"));
-after(() => {
-  fs.rmSync(tmp, { recursive: true, force: true });
-});
+const tmp = testTempDir("install-capabilities-test-");
 
 /** A temp framework with CORE `sources` and pack "t" shipping a skill, a record, a hook script,
  * a hooks.json and an orchestrator. @param {string} name @param {Record<string, string>} [extra] */

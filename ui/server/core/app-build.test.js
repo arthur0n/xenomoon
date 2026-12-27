@@ -1,10 +1,10 @@
 // Build-at-start of the hub page over throwaway repo roots: stale check, publish, failure, lock.
 // The Vite run is a fake, except one test that really builds the placeholder page with Vite.
-import { test, afterEach } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import {
@@ -21,16 +21,10 @@ import {
 import { withDeadline } from "./http/test-deadline.js";
 
 const REPO = fileURLToPath(new URL("../../..", import.meta.url));
-/** @type {string[]} */
-const roots = [];
-afterEach(() => {
-  for (const r of roots.splice(0)) fs.rmSync(r, { recursive: true, force: true });
-});
 
 /** A repo root with a minimal ui/app/ and a lockfile. */
 function makeRoot() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "hub-build-"));
-  roots.push(root);
+  const root = testTempDir("hub-build-");
   const hub = path.join(root, "ui", "app");
   fs.mkdirSync(path.join(hub, "src", "pages", "hub"), { recursive: true });
   fs.writeFileSync(path.join(hub, "index.html"), "<div id=root></div>");
@@ -377,8 +371,7 @@ test("a failed build leaves no temporary build folder and no lock in ui/app/", a
 });
 
 test("the default really builds both pages with Vite, with relative script URLs and the build id", async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "hub-build-real-"));
-  roots.push(root);
+  const root = testTempDir("hub-build-real-");
   const src = path.join(REPO, "ui", "app");
   const filter = (/** @type {string} */ s) => !/[/\\](dist|\.build[^/\\]*)$/.test(s);
   fs.cpSync(src, path.join(root, "ui", "app"), { recursive: true, filter });

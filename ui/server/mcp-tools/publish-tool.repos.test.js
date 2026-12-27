@@ -3,17 +3,14 @@
 // after both; a refusal of alpha-site keeps its repo and its tries, which alpha-app's push does not
 // reset; a review of alpha-site that says fix goes back to Fix with its repo kept. One case runs
 // the tool's own locator over two real git children.
-import { test, after, beforeEach } from "node:test";
+import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { commitFile, git } from "../cli/issuekit-worktree-test-support.js";
 
-const scratch = mkdtempSync(path.join(tmpdir(), "xeno-publish-repos-"));
-after(() => {
-  rmSync(scratch, { recursive: true, force: true });
-});
+const scratch = testTempDir("xeno-publish-repos-");
 process.env.GAME_DIR = scratch;
 const store = await import("../features/tasks/tasks-store.js");
 const { writeReview } = await import("../features/tasks/tasks-store.review.js");

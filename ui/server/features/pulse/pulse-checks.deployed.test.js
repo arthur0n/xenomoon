@@ -1,11 +1,9 @@
 // #201: Pulse's "deployed, not yet in Proof" check over a fake runner, board, way and stop.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 
-process.env.GAME_DIR = mkdtempSync(path.join(tmpdir(), "pulse-deployed-"));
+process.env.GAME_DIR = testTempDir("pulse-deployed-");
 process.env.XENOMOON_DOMAIN ??= "webapp";
 const { deployedNotInProof, deployedAction, resetDeployedRotation } =
   await import("./pulse-checks.deployed.js");

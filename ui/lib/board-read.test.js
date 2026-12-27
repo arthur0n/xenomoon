@@ -2,15 +2,12 @@
 // and the gates' "issue at Build with an approved Design". Temp folders only, no git.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { approvedBuildFlow, approvedBuildFlows, readProjectBoard } from "./board-read.js";
+import { testTempDir } from "./test-temp-dir.js";
 
-const ROOT = realpathSync(mkdtempSync(path.join(tmpdir(), "board-read-")));
-test.after(() => {
-  rmSync(ROOT, { recursive: true, force: true });
-});
+const ROOT = realpathSync(testTempDir("board-read-"));
 
 let n = 0;
 /** A fresh folder under ROOT. @returns {string} */

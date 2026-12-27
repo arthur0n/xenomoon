@@ -2,11 +2,11 @@
 // with a one- or two-child manifest, a child git repo with a local bare origin, and a fake `gh`
 // that logs "<cwd>|<argv>". Each test says its own gh answers, settings and git history.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
 export const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "issuekit.js");
 export const ISSUES = "acme-co/acme-issues";
@@ -21,7 +21,7 @@ export const ISSUES = "acme-co/acme-issues";
 /** A workspace parent whose manifest lists the child `acme-api` plus `extra`.
  * @param {Fixture} fx @param {string[]} extra */
 export function workspace(fx, extra) {
-  const root = realpathSync(mkdtempSync(path.join(tmpdir(), fx.prefix)));
+  const root = realpathSync(testTempDir(fx.prefix));
   const child = path.join(root, "acme-api");
   const bin = path.join(root, "bin");
   for (const d of [path.join(root, ".xenomoon"), child, bin, path.join(root, "home")]) mkdirSync(d);

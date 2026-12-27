@@ -4,20 +4,13 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { after, before, test } from "node:test";
+import { before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parseJSON } from "./json.js";
+import { testTempDir } from "./test-temp-dir.js";
 
 const HOOK = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -92,7 +85,7 @@ function hashes(names) {
 }
 
 before(() => {
-  repo = mkdtempSync(path.join(os.tmpdir(), "unstage-"));
+  repo = testTempDir("unstage-");
   git("init", "-q");
   const tracked = ["changed.txt", "gone.txt", "with space.txt", "-dash.txt", "edited.txt", VT_NAME]; // prettier-ignore
   const more = ["deleted-again.txt", "assumed.txt", "skipped.txt", "ext.txt"];
@@ -126,10 +119,6 @@ before(() => {
   git("config", "diff.trustExitCode", "true");
   git("config", "diff.same.textconv", "true");
   writeFileSync(path.join(repo, ".git", "info", "attributes"), "ext.txt diff=same\n");
-});
-
-after(() => {
-  rmSync(repo, { recursive: true, force: true });
 });
 
 test("the undo passes with no prompt for a changed, new, deleted, spaced and dash-led staged file", async () => {

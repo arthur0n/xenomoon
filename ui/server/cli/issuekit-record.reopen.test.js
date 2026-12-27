@@ -3,9 +3,9 @@
 // A fake gh answers every call; no test reaches gh or the network. Each project is a temp folder.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { cmdRecord } from "./issuekit-record.js";
 import { reopenForProof } from "./issuekit-record.proof.js";
 import { projectTasksFile } from "../../lib/project-paths.js";
@@ -40,7 +40,7 @@ function fakeGh({ state = "CLOSED", fail = "" } = {}) {
 
 /** A temp project, with `tasks` on its board when given. @param {object[]} [tasks] */
 function project(tasks) {
-  const dir = mkdtempSync(path.join(tmpdir(), "record-reopen-"));
+  const dir = testTempDir("record-reopen-");
   if (tasks) {
     const file = projectTasksFile(dir);
     mkdirSync(path.dirname(file), { recursive: true });

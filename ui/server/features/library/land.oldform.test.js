@@ -1,16 +1,13 @@
 // A record landed before #215 ends with an extra blank line (the old renderer). Land reads it as
 // the same record: never rewritten, never refused, never counted as outstanding.
-import { after, test } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { landClient, unlandedCount } from "./land.js";
 
-const app = mkdtempSync(path.join(tmpdir(), "land-oldform-"));
-after(() => {
-  rmSync(app, { recursive: true, force: true });
-});
+const app = testTempDir("land-oldform-");
 
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
 /** @typedef {import("../../../lib/types.js").LandedEntry} LandedEntry */

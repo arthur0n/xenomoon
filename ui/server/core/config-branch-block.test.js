@@ -1,17 +1,14 @@
 // getBranchModelBlock (#124): the session's branch & merge block is built from the
 // waysOfWorking block through ui/lib/ways-of-working.js; with none it says to ask first.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
 // config.js resolves PROJECT_DIR at import: point it at a throwaway project first.
-const project = mkdtempSync(path.join(tmpdir(), "xm-branch-block-"));
+const project = testTempDir("xm-branch-block-");
 process.env.GAME_DIR = project;
-after(() => {
-  rmSync(project, { recursive: true, force: true });
-});
 
 const { getBranchModelBlock } = await import("./config.js");
 const { sessionText, writeWaysOfWorking } = await import("../../lib/ways-of-working.js");

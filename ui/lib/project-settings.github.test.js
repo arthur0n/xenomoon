@@ -2,28 +2,15 @@
 // Split from project-settings.test.js by concern (that file sits at the max-lines cap).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { projectSettingsFile } from "./project-paths.js";
 import { readGithubSettings } from "./project-settings.js";
+import { testTempDir } from "./test-temp-dir.js";
 
-/** Run `fn` with a fresh temp dir (real path), removed afterwards. @param {(dir: string) => void} fn */
+/** Run `fn` with a fresh temp dir (real path), deleted when the run ends. @param {(dir: string) => void} fn */
 function withTmp(fn) {
-  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "xm-projsettings-gh-")));
-  try {
-    fn(dir);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  fn(realpathSync(testTempDir("xm-projsettings-gh-")));
 }
 
 /** @param {string} dir @param {string} text */

@@ -2,13 +2,13 @@
 // the issue's "How far" AND a Codex PR review receipt for the PR's current head SHA. An allow
 // merges pinned with `--match-head-commit <reviewed sha>`; a deny prints the STOP and sends no
 // merge. gh is a fake on PATH that logs its argv; nothing reaches a real remote.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"; // prettier-ignore
-import os from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"; // prettier-ignore
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { formatReviewReceipt } from "../../lib/merge-decision.js";
 import { frameworkRepo } from "../../lib/framework-remote.js";
 import { FRAMEWORK_DIR } from "./issuekit-framework.js";
@@ -16,7 +16,7 @@ import { keepHeadBranch, mergeMessageArgs, prMergeDecision } from "./issuekit-pl
 import { citedIssues } from "./issuekit-push.js";
 
 const CLI = fileURLToPath(new URL("./issuekit.js", import.meta.url));
-const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-merge-")));
+const ROOT = realpathSync(testTempDir("ik-merge-"));
 const BIN = path.join(ROOT, "bin");
 const LOG = path.join(ROOT, "gh.log");
 const REPO = "acme-co/acme-api";
@@ -24,9 +24,6 @@ const HEAD = "a".repeat(40);
 const OLD = "b".repeat(40);
 /** The squash message argv (#161), as the fake gh logs it: subject `<title> (PR #7)`, `Refs` body. */
 const MESSAGE = String.raw`--subject Add thing \(#5\) \(PR #7\) --body Refs #5`;
-after(() => {
-  rmSync(ROOT, { recursive: true, force: true });
-});
 mkdirSync(BIN);
 writeFileSync(
   path.join(BIN, "gh"),

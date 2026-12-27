@@ -81,8 +81,9 @@ function buildPrompt(role, task, context) {
         "project. You are checked out in an ISOLATED git worktree — this directory is yours alone. " +
         "Make the change described below: edit files, run what you need to verify, and stop when " +
         "the change is complete and coherent. Do NOT commit, push, merge, or touch anything outside " +
-        "this worktree; your working-tree diff IS the deliverable (the team reviews and merges it " +
-        "separately). Keep the diff minimal and focused on the task.";
+        "this worktree, except your own temp folder in /tmp (below); your working-tree diff IS the deliverable (the team reviews and merges it " +
+        "separately). Keep the diff minimal and focused on the task. " +
+        "Temp files: make one folder per run with mktemp -d /tmp/xm<issue>-<word>.XXXXXX, keep every temp file in it, and delete it with rm -r before the run ends, pass or fail; never delete a folder you did not make.";
   return (
     brief +
     `\n\n--- Task ---\n${task}` +

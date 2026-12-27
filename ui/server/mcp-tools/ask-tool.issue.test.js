@@ -4,11 +4,11 @@
 // GAME_DIR is one temp project set before the dynamic imports; each test clears its .xenomoon.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const scratch = mkdtempSync(path.join(tmpdir(), "xeno-askissue-"));
+const scratch = testTempDir("xeno-askissue-");
 process.env.GAME_DIR = scratch;
 const { makeAskTool } = await import("./ask-tool.js");
 const { ASK_WHY } = await import("../features/tasks/question-test-support.js");

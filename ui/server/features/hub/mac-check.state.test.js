@@ -2,16 +2,16 @@
 // unreadable, so it is a first run (never a check that is never due again).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { readState } from "./mac-check.js";
 
 const FIRST = { nextAt: 0, tries: 0, known: [], last: null };
 
 /** readState of a file holding `text`. @param {string} text */
 function stateOf(text) {
-  const file = path.join(mkdtempSync(path.join(tmpdir(), "mac-check-state-")), "state.json");
+  const file = path.join(testTempDir("mac-check-state-"), "state.json");
   writeFileSync(file, text);
   return readState(file);
 }

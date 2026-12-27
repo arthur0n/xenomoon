@@ -2,11 +2,11 @@
 // clones of a bare origin, with a `gh` stub on PATH that answers `issue view` with a title.
 // Two describe blocks, one origin + clone each: worktrees on (tests run in order, each uses its
 // own issue number) and worktrees off (each test leaves the clone clean and on main).
-import { after, before, describe, test } from "node:test";
+import { before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { issueBranchName } from "./issuekit-plumb.js";
 import { mainCheckout, worktreePath } from "./issuekit-worktree.js";
 import { commitFile, git, makeRepo } from "./issuekit-worktree-test-support.js";
@@ -18,9 +18,6 @@ describe("worktree: built in worktrees (pr-into-main)", () => {
     r = makeRepo("ik-wt-on-");
     r.setWays({ way: "pr-into-main", main: "main", goLive: "none" });
     r.originAdvances("b.txt", "two"); // local main is now BEHIND origin/main
-  });
-  after(() => {
-    rmSync(r.root, { recursive: true, force: true });
   });
 
   test("a new issue branch from origin/main in the sibling; the main checkout is untouched", () => {
@@ -126,9 +123,6 @@ describe("worktree --branch: a branch only this clone has must be named for the 
     r = makeRepo("ik-wt-name-");
     r.setWays({ way: "pr-into-main", main: "main", goLive: "none" });
   });
-  after(() => {
-    rmSync(r.root, { recursive: true, force: true });
-  });
 
   test("local only, no upstream, not named for the issue: refused, nothing made, the rename printed", () => {
     git(r.clone, ["branch", "wip/my-work"]);
@@ -207,9 +201,6 @@ describe("worktree: not built in worktrees", () => {
   before(() => {
     r = makeRepo("ik-wt-off-");
     r.setWays({ way: "push-to-main", main: "main", goLive: "none" });
-  });
-  after(() => {
-    rmSync(r.root, { recursive: true, force: true });
   });
 
   /** No sibling worktree was made: git knows one, and no <proj>-N folder sits beside it. */
@@ -293,9 +284,6 @@ describe("worktree: false, HEAD must sit on the pinned base before the branch is
     r = makeRepo("ik-wt-head-");
     r.setWays({ way: "pr-into-main", main: "main", goLive: "none", worktree: false });
   });
-  after(() => {
-    rmSync(r.root, { recursive: true, force: true });
-  });
 
   /** Under pr-into-main with worktree: false, run issue 9 from where `setup` leaves the clone;
    * it refuses (exit 1) with `reason`, and HEAD, its branch and the branch list stay as they were.
@@ -360,9 +348,6 @@ describe("worktree: refusals and the pinned base", () => {
     r = makeRepo("ik-wt-pin-");
     r.setWays({ way: "pr-into-main", main: "main", goLive: "none" });
   });
-  after(() => {
-    rmSync(r.root, { recursive: true, force: true });
-  });
 
   test("a bare repository (nested in another repo, or via its linked worktree) refuses and makes nothing", () => {
     const enclosing = path.join(r.root, "encl");
@@ -413,14 +398,13 @@ describe("worktree: refusals and the pinned base", () => {
 describe("worktree: the pure helpers", () => {
   test("issueBranchName: <prefix>/<N>-<slug>, the prefix from the project's setting", () => {
     const was = process.cwd();
-    const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-wt-name-")));
+    const dir = realpathSync(testTempDir("ik-wt-name-"));
     try {
       process.chdir(dir); // no .issuekit.json above: the default prefix is `fix`
       assert.equal(issueBranchName(12, "Some title!"), "fix/12-some-title");
       assert.equal(issueBranchName("7", "Some title!", "feat"), "feat/7-some-title");
     } finally {
       process.chdir(was);
-      rmSync(dir, { recursive: true, force: true });
     }
   });
 
@@ -439,22 +423,18 @@ function asWorkspace(r, repos) {
 
 test("one-child workspace parent: the verb builds from the child, as run inside it", () => {
   const r = makeRepo("ik-wt-ws-");
-  try {
-    r.setWays({ way: "pr-into-main", main: "main", goLive: "none" });
-    asWorkspace(r, ["proj"]);
-    const at = r.verb(r.root, ["7"]);
-    assert.equal(at.status, 0, at.err);
-    assert.match(at.out, new RegExp(`worktree: ${path.join(r.root, "proj-7")}\n`));
-    const inside = r.verb(r.clone, ["8"]);
-    assert.equal(inside.out.replace(/(proj-|fix\/)8/g, "$17"), at.out);
-    asWorkspace(r, ["proj", "other"]);
-    const two = r.verb(r.root, ["9"]);
-    assert.notEqual(two.status, 0);
-    assert.match(
-      two.err,
-      /worktree: .* is the parent of a workspace of 2 repos .*Run it inside one of: proj \(.*\), other \(.*\)/,
-    ); // two repos: the parent names them (#198)
-  } finally {
-    rmSync(r.root, { recursive: true, force: true });
-  }
+  r.setWays({ way: "pr-into-main", main: "main", goLive: "none" });
+  asWorkspace(r, ["proj"]);
+  const at = r.verb(r.root, ["7"]);
+  assert.equal(at.status, 0, at.err);
+  assert.match(at.out, new RegExp(`worktree: ${path.join(r.root, "proj-7")}\n`));
+  const inside = r.verb(r.clone, ["8"]);
+  assert.equal(inside.out.replace(/(proj-|fix\/)8/g, "$17"), at.out);
+  asWorkspace(r, ["proj", "other"]);
+  const two = r.verb(r.root, ["9"]);
+  assert.notEqual(two.status, 0);
+  assert.match(
+    two.err,
+    /worktree: .* is the parent of a workspace of 2 repos .*Run it inside one of: proj \(.*\), other \(.*\)/,
+  ); // two repos: the parent names them (#198)
 });

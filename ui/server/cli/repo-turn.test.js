@@ -3,24 +3,19 @@
 // git folder is a temp folder, or a real temp repo where the worktrees are the point.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { COMMIT_WAIT_MS, TURN_FILE, commonGitDir, withTurn, withTurnSync } from "./repo-turn.js";
 import { cmdCommit } from "./issuekit-commit.js";
 import { run } from "./issuekit-lib.js";
 import { mergePart } from "../mcp-tools/publish-parts.pr.js";
 import { io } from "../mcp-tools/publish-parts.io.js";
 
-/** A temp folder standing for a repo's shared git folder, removed after `fn`.
+/** A temp folder standing for a repo's shared git folder, removed when the run ends.
  * @param {(dir: string) => unknown} fn */
 async function inTemp(fn) {
-  const dir = mkdtempSync(path.join(tmpdir(), "repo-turn-"));
-  try {
-    await fn(dir);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  await fn(testTempDir("repo-turn-"));
 }
 
 /** @param {string} dir */

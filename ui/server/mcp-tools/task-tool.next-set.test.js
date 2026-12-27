@@ -2,11 +2,11 @@
 // the tag, in tag order; the objective summary carries the same lines. GAME_DIR is a temp dir.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const scratch = mkdtempSync(path.join(tmpdir(), "xeno-tasktool-nextset-"));
+const scratch = testTempDir("xeno-tasktool-nextset-");
 process.env.GAME_DIR = scratch;
 const store = await import("../features/tasks/tasks-store.js");
 const { makeTool, textOf, args } = await import("./task-tool-test-support.js");

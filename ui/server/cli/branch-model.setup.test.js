@@ -3,9 +3,8 @@
 // The prompt functions are injected, so no terminal is needed.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { realpathSync } from "node:fs";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { installSetup, setupInterview } from "./branch-model.js";
 import { readWaysOfWorking, writeWaysOfWorking } from "../../lib/ways-of-working.js";
 import { recordWaysOfWorking } from "./prepare-project.js";
@@ -136,18 +135,14 @@ test("no option picked records nothing: the interview returns an error", async (
 });
 
 test("re-install: a recorded block is asked nothing and kept, defaultStop included", async () => {
-  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "xm-setup-")));
-  try {
-    const block = { way: "pr-into-main", main: "main", goLive: "ci", defaultStop: "pr" };
-    assert.equal(writeWaysOfWorking(dir, block), true);
-    const r = await installSetup(readWaysOfWorking(dir), { ...base, ...owner({}) });
-    assert.ok(!("error" in r));
-    assert.deepEqual(r.asked, []);
-    recordWaysOfWorking(dir, r.ways);
-    assert.deepEqual(readWaysOfWorking(dir), block);
-    // The same installSetup with nothing recorded asks (the pair of the kept case).
-    await assert.rejects(installSetup(null, { ...base, ...owner({}) }), /asked develop/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const dir = realpathSync(testTempDir("xm-setup-"));
+  const block = { way: "pr-into-main", main: "main", goLive: "ci", defaultStop: "pr" };
+  assert.equal(writeWaysOfWorking(dir, block), true);
+  const r = await installSetup(readWaysOfWorking(dir), { ...base, ...owner({}) });
+  assert.ok(!("error" in r));
+  assert.deepEqual(r.asked, []);
+  recordWaysOfWorking(dir, r.ways);
+  assert.deepEqual(readWaysOfWorking(dir), block);
+  // The same installSetup with nothing recorded asks (the pair of the kept case).
+  await assert.rejects(installSetup(null, { ...base, ...owner({}) }), /asked develop/);
 });

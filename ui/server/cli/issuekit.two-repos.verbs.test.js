@@ -3,17 +3,17 @@
 // state and labels. Each row states, by hand, the set of calls its verb may make and the repo
 // each belongs to: issue reads, writes, labels and comments go to the issues repo; branches, pull
 // requests, checks, merges and repo settings go to the code repo.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"; // prettier-ignore
-import os from "node:os";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"; // prettier-ignore
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { formatReviewReceipt } from "../../lib/merge-decision.js";
 
 const CLI = fileURLToPath(new URL("./issuekit.js", import.meta.url));
-const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-verbs-")));
+const ROOT = realpathSync(testTempDir("ik-verbs-"));
 const CODE = "acme-co/acme-api";
 const ISSUES = "acme-co/acme-issues";
 const ENV = {
@@ -27,9 +27,6 @@ const ENV = {
   GIT_COMMITTER_NAME: "Dev",
   GIT_COMMITTER_EMAIL: "dev@example.invalid",
 };
-after(() => {
-  rmSync(ROOT, { recursive: true, force: true });
-});
 
 const ISSUE = (/** @type {string} */ t, /** @type {string} */ s, /** @type {string} */ l) =>
   JSON.stringify({ number: 5, title: t, state: s, url: "https://example.invalid/5", body: "How far: go live", labels: [{ name: l }], comments: [] }); // prettier-ignore

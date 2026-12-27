@@ -3,20 +3,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { landClient, landInternal, nowInternalText, unlandedCount } from "./land.js";
 
-const tmp = (/** @type {string} */ p) => mkdtempSync(path.join(tmpdir(), `land-${p}-`));
+const tmp = (/** @type {string} */ p) => testTempDir(`land-${p}-`);
 const A = { sentence: "Records are one file each", why: "A diff names it.", audience: "client" };
 const B = { sentence: "Search reads both parts", why: "One question, one answer.", audience: "client" }; // prettier-ignore
 const C = { sentence: "The key stays local", why: "It is a secret.", audience: "internal" };

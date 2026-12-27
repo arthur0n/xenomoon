@@ -4,10 +4,9 @@
 // (C3), GraphQL reads that name a mutation (C4), and the read forms of listed verbs (C5).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import os from "node:os";
+import { copyFileSync, mkdirSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { rawIssueWriteDeny } from "./consequential.js";
 import { readCommand } from "./consequential.read.js";
@@ -15,6 +14,7 @@ import { readCommand } from "./consequential.read.js";
 /** The raw issue write the reader finds, or null. @param {string} cmd */
 const rawWrite = (cmd) => readCommand(cmd).rawIssueWrite;
 import { parseJSON } from "./json.js";
+import { testTempDir } from "./test-temp-dir.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const GATE = path.join(HERE, "..", "..", "plugin", "hooks", "consequential-gate.mjs");
@@ -204,17 +204,11 @@ test("C5: a value that reads `--help`/`--list` is still a write", () => {
 
 // ── C3: the hook's degraded paths ────────────────────────────────────────────
 
-const roots = /** @type {string[]} */ ([]);
-after(() => {
-  for (const r of roots) rmSync(r, { recursive: true, force: true });
-});
-
 /** A copy of the hook in a fresh framework layout with NO project-policy.mjs and NO
  * consequential.js beside it, so the other matchers cannot load; `withClassifier` copies
  * consequential.issue.js and its sibling into `<root>/ui/lib`. @param {boolean} withClassifier */
 function blindInstall(withClassifier) {
-  const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "xm-blind-gate-")));
-  roots.push(root);
+  const root = realpathSync(testTempDir("xm-blind-gate-"));
   mkdirSync(path.join(root, "plugin", "hooks"), { recursive: true });
   copyFileSync(GATE, path.join(root, "plugin", "hooks", "consequential-gate.mjs"));
   if (withClassifier) {

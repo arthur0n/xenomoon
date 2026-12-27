@@ -4,15 +4,14 @@ import assert from "node:assert/strict";
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
-  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { readWaysOfWorking, writeWaysOfWorking } from "../../lib/ways-of-working.js";
 import { readGithubSettings, writeProjectSettings } from "../../lib/project-settings.js";
 import {
@@ -29,7 +28,7 @@ const PIM = /** @type {const} */ ({ way: "pr-into-main", main: "main", goLive: "
 
 /** @param {(dir: string, logs: string[]) => void} fn */
 function withTmp(fn) {
-  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "xm-prep-")));
+  const dir = realpathSync(testTempDir("xm-prep-"));
   /** @type {string[]} */
   const logs = [];
   const { log, warn } = console;
@@ -39,7 +38,6 @@ function withTmp(fn) {
   } finally {
     console.log = log;
     console.warn = warn;
-    rmSync(dir, { recursive: true, force: true });
   }
 }
 
@@ -315,7 +313,7 @@ test("the full flag set is written exactly, and the two required alone read back
 });
 
 test("the validation temp dir is gone after a valid, a refused and an incomplete call", () => {
-  const priv = mkdtempSync(path.join(tmpdir(), "xm-flags-leak-"));
+  const priv = testTempDir("xm-flags-leak-");
   const saved = process.env.TMPDIR;
   process.env.TMPDIR = priv; // os.tmpdir() reads it per call: the prefix dir lands in `priv` only
   try {
@@ -328,7 +326,6 @@ test("the validation temp dir is gone after a valid, a refused and an incomplete
   } finally {
     if (saved === undefined) delete process.env.TMPDIR;
     else process.env.TMPDIR = saved;
-    rmSync(priv, { recursive: true, force: true });
   }
 });
 

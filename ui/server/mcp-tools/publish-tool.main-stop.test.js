@@ -3,12 +3,10 @@
 // over the real tasks store and a fake gh; no network.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
 process.env.XENOMOON_DOMAIN ??= "webapp";
-process.env.GAME_DIR = mkdtempSync(path.join(tmpdir(), "xeno-publish-main-stop-"));
+process.env.GAME_DIR = testTempDir("xeno-publish-main-stop-");
 const store = await import("../features/tasks/tasks-store.js");
 const { writeReview } = await import("../features/tasks/tasks-store.review.js");
 const { makePublishTool } = await import("./publish-tool.js");

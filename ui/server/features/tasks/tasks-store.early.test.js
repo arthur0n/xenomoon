@@ -3,14 +3,14 @@
 // (publishDeps), never run. GAME_DIR is a temp dir set before the dynamic import.
 import { test, beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { asProjectServer, startedOn } from "../../core/gh-identity-test-support.js";
 
 after(asProjectServer(undefined));
 
-const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "xeno-store-early-")));
+const scratch = realpathSync(testTempDir("xeno-store-early-"));
 process.env.GAME_DIR = scratch;
 const store = await import("./tasks-store.js");
 

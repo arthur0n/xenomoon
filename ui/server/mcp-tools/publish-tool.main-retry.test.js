@@ -1,13 +1,13 @@
 // #189: a review-main refusal hangs on the develop → main pull request, not on the issue tree's head,
 // so it is never "Nothing changed": the next publish call on the same tree head runs the chain again.
 // A head still moving asks the session to call again; a declined head does not (no loop by itself).
-import { test, beforeEach, after } from "node:test";
+import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const scratch = mkdtempSync(path.join(tmpdir(), "xeno-publish-main-retry-"));
+const scratch = testTempDir("xeno-publish-main-retry-");
 process.env.GAME_DIR = scratch;
 const store = await import("../features/tasks/tasks-store.js");
 const { PART_ORDER } = await import("../features/tasks/publish-chain.js");
@@ -25,9 +25,6 @@ beforeEach(() => {
   const flow = { issue: "159", at: "publish", triage: 0, fix: 0 };
   const task = { id: "t1", title: "#159 · Publish", owner: "agent", status: "in_progress", kind: "flow", created: NOW, flow }; // prettier-ignore
   writeFileSync(path.join(dir, "tasks.json"), JSON.stringify([task]));
-});
-after(() => {
-  rmSync(scratch, { recursive: true, force: true });
 });
 
 /** One publish call over fake parts on the same tree head; `review-main` answers `main`.

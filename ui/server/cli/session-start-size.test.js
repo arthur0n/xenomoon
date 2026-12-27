@@ -2,9 +2,9 @@
 // rarely calls, read from the project's session logs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { parseJSON } from "../../lib/json.js";
 import { run } from "./session-start-size.js";
 
@@ -39,7 +39,7 @@ const use = (name) => ({ type: "tool_use", name });
 
 /** A temp install with project alpha-app whose logs are `logs` (tag → lines). */
 function project(/** @type {Record<string, object[]>} */ logs) {
-  const root = mkdtempSync(path.join(os.tmpdir(), "start-size-"));
+  const root = testTempDir("start-size-");
   const dir = path.join(root, "alpha-app");
   const logDir = path.join(dir, ".xenomoon", "logs");
   mkdirSync(logDir, { recursive: true });

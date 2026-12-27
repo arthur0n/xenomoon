@@ -2,12 +2,12 @@
 // click before the id is kept on its own session and saved under its own id, a resume loads them,
 // and the file keeps the newest 50 sessions and 20 lines each. Real start path: `run` is a double.
 process.env.XENOMOON_DOMAIN ??= "webapp";
-import { test, after, beforeEach, afterEach, mock } from "node:test";
+import { test, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import os from "node:os";
+import { chmodSync, mkdtempSync, readFileSync } from "node:fs";
 import path from "node:path";
-const PROJ = mkdtempSync(path.join(os.tmpdir(), "xm-owner-rules-"));
+import { testTempDir } from "../../lib/test-temp-dir.js";
+const PROJ = testTempDir("xm-owner-rules-");
 process.env.GAME_DIR = PROJ;
 import { parseJSON } from "../../lib/json.js";
 const { installFeatures } = await import("../start/install-features.js");
@@ -20,9 +20,6 @@ const { teardown, buildSessionHooks } = await import("./connection.js");
 /** @typedef {import("./connection.js").LiveSession} LiveSession */
 /** @typedef {{ type: string, findings?: boolean, design?: boolean, lines?: unknown[] }} Wire */
 
-after(() => {
-  rmSync(PROJ, { recursive: true, force: true });
-});
 beforeEach(() => {
   mock.method(console, "log", () => {});
 });

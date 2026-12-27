@@ -4,11 +4,9 @@
 // verdict. With Codex on, Claude is never called. One fake SDK run answers by model; no model runs.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-process.env.GAME_DIR = mkdtempSync(path.join(tmpdir(), "xeno-verdicts-claude-"));
+process.env.GAME_DIR = testTempDir("xeno-verdicts-claude-");
 const V = await import("./pr-comments.verdicts.js");
 const { runClaudeReview } = await import("../integrations/claude-reviewer/run.js");
 const { sdkModel } = await import("../../lib/sdk-model.js");

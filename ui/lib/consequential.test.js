@@ -3,9 +3,9 @@
 // the decisions here are where a wrong answer ships.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "./test-temp-dir.js";
 import { PUSH_AGENT, pushDecision, mergeDecision } from "./consequential.js";
 import { readCommand } from "./consequential.read.js";
 import { readBranchModel, deployReaching, branchCreationRoutine } from "./branch-doctrine.js";
@@ -240,65 +240,57 @@ test("branchCreationRoutine: a pull-request way sanctions branches, the rest gat
 });
 
 test("readBranchModel + deployReaching: the waysOfWorking block draws the line, fail-closed", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "xm-bm-"));
-  try {
-    mkdirSync(path.join(dir, ".xenomoon"), { recursive: true });
-    // No block → null → every push gates.
-    assert.equal(readBranchModel(dir), null);
-    assert.equal(deployReaching("feat/42", null), null);
+  const dir = testTempDir("xm-bm-");
+  mkdirSync(path.join(dir, ".xenomoon"), { recursive: true });
+  // No block → null → every push gates.
+  assert.equal(readBranchModel(dir), null);
+  assert.equal(deployReaching("feat/42", null), null);
 
-    assert.ok(writeWaysOfWorking(dir, { way: "pr-into-main", main: "main", goLive: "ci" }));
-    const prMain = readBranchModel(dir);
-    assert.deepEqual(prMain, { model: "pr-into-main", prod: "main", dev: "main", worktrees: true });
-    assert.equal(deployReaching("feat/42", prMain), false); // routine
-    assert.equal(deployReaching("main", prMain), true); // lands on main
-    assert.equal(deployReaching(null, prMain), null); // unnameable target gates
+  assert.ok(writeWaysOfWorking(dir, { way: "pr-into-main", main: "main", goLive: "ci" }));
+  const prMain = readBranchModel(dir);
+  assert.deepEqual(prMain, { model: "pr-into-main", prod: "main", dev: "main", worktrees: true });
+  assert.equal(deployReaching("feat/42", prMain), false); // routine
+  assert.equal(deployReaching("main", prMain), true); // lands on main
+  assert.equal(deployReaching(null, prMain), null); // unnameable target gates
 
-    const dev = { way: "pr-into-develop", main: "production", develop: "develop", goLive: "none" };
-    assert.ok(writeWaysOfWorking(dir, dev));
-    const viaDevelop = readBranchModel(dir);
-    assert.deepEqual(viaDevelop, {
-      model: "pr-into-develop",
-      prod: "production",
-      dev: "develop",
-      worktrees: true,
-    });
-    assert.equal(deployReaching("develop", viaDevelop), false);
-    assert.equal(deployReaching("production", viaDevelop), true);
+  const dev = { way: "pr-into-develop", main: "production", develop: "develop", goLive: "none" };
+  assert.ok(writeWaysOfWorking(dir, dev));
+  const viaDevelop = readBranchModel(dir);
+  assert.deepEqual(viaDevelop, {
+    model: "pr-into-develop",
+    prod: "production",
+    dev: "develop",
+    worktrees: true,
+  });
+  assert.equal(deployReaching("develop", viaDevelop), false);
+  assert.equal(deployReaching("production", viaDevelop), true);
 
-    assert.ok(writeWaysOfWorking(dir, { way: "push-to-main", main: "trunk-x", goLive: "none" }));
-    assert.deepEqual(readBranchModel(dir), {
-      model: "push-to-main",
-      prod: "trunk-x",
-      dev: "trunk-x",
-      worktrees: false,
-    });
+  assert.ok(writeWaysOfWorking(dir, { way: "push-to-main", main: "trunk-x", goLive: "none" }));
+  assert.deepEqual(readBranchModel(dir), {
+    model: "push-to-main",
+    prod: "trunk-x",
+    dev: "trunk-x",
+    worktrees: false,
+  });
 
-    // An invalid block → null → gate.
-    writeFileSync(
-      path.join(dir, ".xenomoon", "settings.json"),
-      JSON.stringify({ waysOfWorking: { way: "pr-main", main: "main", goLive: "ci" } }),
-    );
-    assert.equal(readBranchModel(dir), null);
-    // Empty projectDir → null.
-    assert.equal(readBranchModel(""), null);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  // An invalid block → null → gate.
+  writeFileSync(
+    path.join(dir, ".xenomoon", "settings.json"),
+    JSON.stringify({ waysOfWorking: { way: "pr-main", main: "main", goLive: "ci" } }),
+  );
+  assert.equal(readBranchModel(dir), null);
+  // Empty projectDir → null.
+  assert.equal(readBranchModel(""), null);
 });
 
 test("an old branch-model file with no waysOfWorking block gates every push and branch", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "xm-bm-old-"));
-  try {
-    mkdirSync(path.join(dir, ".xenomoon"), { recursive: true });
-    writeFileSync(path.join(dir, ".xenomoon", "branch-model"), "pr-main\nprod=main\n");
-    const doctrine = readBranchModel(dir);
-    assert.equal(doctrine, null);
-    assert.equal(deployReaching("feat/42", doctrine), null);
-    assert.equal(branchCreationRoutine(doctrine), false);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const dir = testTempDir("xm-bm-old-");
+  mkdirSync(path.join(dir, ".xenomoon"), { recursive: true });
+  writeFileSync(path.join(dir, ".xenomoon", "branch-model"), "pr-main\nprod=main\n");
+  const doctrine = readBranchModel(dir);
+  assert.equal(doctrine, null);
+  assert.equal(deployReaching("feat/42", doctrine), null);
+  assert.equal(branchCreationRoutine(doctrine), false);
 });
 
 // ── spend ────────────────────────────────────────────────────────────────────

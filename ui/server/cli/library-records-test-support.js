@@ -2,15 +2,13 @@
 // a temp library root, the CLI run as a process against it, and `new` asserting it worked.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
 const CLI = fileURLToPath(new URL("./library-records.js", import.meta.url));
 
 /** A fresh, empty library root outside any git repo. */
-export const lib = () => mkdtempSync(path.join(tmpdir(), "library-records-"));
+export const lib = () => testTempDir("library-records-");
 
 /**
  * Run the CLI against `root` (null: no --root); returns exit code and output. `unset` drops

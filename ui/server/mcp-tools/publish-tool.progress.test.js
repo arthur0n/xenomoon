@@ -1,12 +1,12 @@
 // #200: the publish tool's live line over fake parts on a temp board: one stage line per part that
 // runs, in order, then done; done also after a crash or a throw; never before the awaited run ends.
-import { test, after, beforeEach } from "node:test";
+import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const scratch = mkdtempSync(path.join(tmpdir(), "xeno-publish-progress-"));
+const scratch = testTempDir("xeno-publish-progress-");
 process.env.GAME_DIR = scratch;
 const { PART_ORDER } = await import("../features/tasks/publish-chain.js");
 const { makePublishTool } = await import("./publish-tool.js");
@@ -27,9 +27,6 @@ beforeEach(() => {
   const flow = { issue: "159", at: "publish", triage: 0, fix: 0 };
   const task = { id: "t1", title: "#159 · Publish", owner: "agent", status: "in_progress", kind: "flow", created: NOW, flow }; // prettier-ignore
   writeFileSync(path.join(dir, "tasks.json"), JSON.stringify([task]));
-});
-after(() => {
-  rmSync(scratch, { recursive: true, force: true });
 });
 
 /** Publish check readers: How far merged, the pull request merged. */

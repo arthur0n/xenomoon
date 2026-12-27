@@ -2,11 +2,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { cssDeclared, cssReads, jsDeclared, undeclaredReads } from "./style-tokens.check.js";
+import { testTempDir } from "./lib/test-temp-dir.js";
 
 const MSG =
   "is read and never declared: declare it in ui/app/src/core/tokens.css or use a token that exists";
@@ -65,29 +65,25 @@ describe("undeclaredReads", () => {
 });
 
 test("the script exits 1 listing a finding and 0 when clean", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "style-tokens-check-"));
-  try {
-    const here = path.dirname(fileURLToPath(import.meta.url));
-    for (const f of ["styles.check.js", "style-tokens.check.js"]) {
-      fs.mkdirSync(path.join(root, "ui/app/src/core"), { recursive: true });
-      fs.copyFileSync(path.join(here, f), path.join(root, "ui", f));
-    }
-    fs.writeFileSync(path.join(root, "ui/app/src/core/tokens.css"), ":root { --x: red; }\n");
-    fs.writeFileSync(path.join(root, "ui/app/src/core/a.css"), ".a { color: var(--x); }\n");
-    const run = () =>
-      spawnSync(process.execPath, [path.join(root, "ui/style-tokens.check.js")], {
-        encoding: "utf8",
-      });
-
-    const clean = run();
-    assert.equal(clean.status, 0, clean.stdout + clean.stderr);
-    assert.match(clean.stdout, /^ok /);
-
-    fs.appendFileSync(path.join(root, "ui/app/src/core/a.css"), ".b { color: var(--ghost); }\n");
-    const dirty = run();
-    assert.equal(dirty.status, 1, dirty.stdout + dirty.stderr);
-    assert.equal(dirty.stdout, `ui/app/src/core/a.css:2  var(--ghost) ${MSG}\n`);
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
+  const root = testTempDir("style-tokens-check-");
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  for (const f of ["styles.check.js", "style-tokens.check.js"]) {
+    fs.mkdirSync(path.join(root, "ui/app/src/core"), { recursive: true });
+    fs.copyFileSync(path.join(here, f), path.join(root, "ui", f));
   }
+  fs.writeFileSync(path.join(root, "ui/app/src/core/tokens.css"), ":root { --x: red; }\n");
+  fs.writeFileSync(path.join(root, "ui/app/src/core/a.css"), ".a { color: var(--x); }\n");
+  const run = () =>
+    spawnSync(process.execPath, [path.join(root, "ui/style-tokens.check.js")], {
+      encoding: "utf8",
+    });
+
+  const clean = run();
+  assert.equal(clean.status, 0, clean.stdout + clean.stderr);
+  assert.match(clean.stdout, /^ok /);
+
+  fs.appendFileSync(path.join(root, "ui/app/src/core/a.css"), ".b { color: var(--ghost); }\n");
+  const dirty = run();
+  assert.equal(dirty.status, 1, dirty.stdout + dirty.stderr);
+  assert.equal(dirty.stdout, `ui/app/src/core/a.css:2  var(--ghost) ${MSG}\n`);
 });

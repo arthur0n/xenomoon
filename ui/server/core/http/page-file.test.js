@@ -5,8 +5,8 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import fs from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import {
   makeHubFeed,
   makeHubHandler,
@@ -18,7 +18,7 @@ import { pageSegments } from "./page-file.js";
 import { runHub } from "../../cli/hub.js";
 import { withDeadline } from "./test-deadline.js";
 
-const ROOT = fs.mkdtempSync(path.join(tmpdir(), "hub-page-"));
+const ROOT = testTempDir("hub-page-");
 const DIST = path.join(ROOT, "dist");
 const SECRET = path.join(ROOT, "secret.txt");
 const INDEX = "<!doctype html><title>hub</title>";
@@ -69,7 +69,6 @@ before(async () => {
 after(async () => {
   feed.stop();
   await new Promise((r) => server.close(r));
-  fs.rmSync(ROOT, { recursive: true, force: true });
 });
 
 /** One raw request (the path is sent as written, no normalising), with its headers.

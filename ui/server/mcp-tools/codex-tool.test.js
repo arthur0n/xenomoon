@@ -8,12 +8,12 @@
 // the tool spawns one process and reads its stdout — so stubbing it covers the real path.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { tmpdir } from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const TMP = mkdtempSync(path.join(tmpdir(), "xeno-codex-"));
+const TMP = testTempDir("xeno-codex-");
 const STUB = path.join(TMP, "stub-companion.mjs");
 // config.js resolves a domain at import time; the trunk has none bound, so name one here (the
 // pick is irrelevant to this tool — it never reads the domain).

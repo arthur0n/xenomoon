@@ -2,10 +2,9 @@
 // denied with the shared message; another .xenomoon file passes. Two child processes, no more.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parseJSON } from "./json.js";
 import {
@@ -16,14 +15,12 @@ import {
 } from "./project-paths.js";
 import { MAIN_CHECKOUT_EDIT_DENY } from "./main-checkout-edit.js";
 import { LIBRARY_RECORD_DENY } from "./library-paths.js";
+import { testTempDir } from "./test-temp-dir.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const GATE = path.join(here, "..", "..", "plugin", "hooks", "consequential-gate.mjs");
-const project = mkdtempSync(path.join(os.tmpdir(), "xm-state-hook-"));
+const project = testTempDir("xm-state-hook-");
 mkdirSync(path.join(project, ".xenomoon"));
-after(() => {
-  rmSync(project, { recursive: true, force: true });
-});
 
 /** The hook's stdout for one edit call by a sub-agent. @param {string} tool @param {string} file
  * @param {string} [cwd] the session's folder (default: the project) */
@@ -142,25 +139,21 @@ test("the hook denies a typed git worktree add for main and a sub-agent, naming 
 // #125 fix round 1: with the matchers unreachable (the hook copied alone, no framework beside it),
 // the shape-only fallback still refuses a worktree add, naming issuekit worktree.
 test("the hook's blind fallback denies a worktree add when the matchers cannot be loaded", () => {
-  const lone = mkdtempSync(path.join(os.tmpdir(), "xm-blind-hook-"));
-  try {
-    const hooks = path.join(lone, "plugin", "hooks");
-    mkdirSync(hooks, { recursive: true });
-    const gate = path.join(hooks, "consequential-gate.mjs");
-    copyFileSync(GATE, gate);
-    const payload = { tool_name: "Bash", tool_input: { command: "sh -c 'git worktree add ../w b'" }, cwd: project, agent_id: "a1" }; // prettier-ignore
-    const r = spawnSync("node", [gate], { input: JSON.stringify(payload), encoding: "utf8" });
-    assert.equal(r.status, 0, r.stderr);
-    const out =
-      /** @type {{ hookSpecificOutput: { permissionDecision: string, permissionDecisionReason: string } }} */ (
-        parseJSON(r.stdout)
-      ).hookSpecificOutput;
-    assert.equal(out.permissionDecision, "deny");
-    assert.match(out.permissionDecisionReason, /issuekit worktree <N>/);
-    assert.match(out.permissionDecisionReason, /shape alone/);
-  } finally {
-    rmSync(lone, { recursive: true, force: true });
-  }
+  const lone = testTempDir("xm-blind-hook-");
+  const hooks = path.join(lone, "plugin", "hooks");
+  mkdirSync(hooks, { recursive: true });
+  const gate = path.join(hooks, "consequential-gate.mjs");
+  copyFileSync(GATE, gate);
+  const payload = { tool_name: "Bash", tool_input: { command: "sh -c 'git worktree add ../w b'" }, cwd: project, agent_id: "a1" }; // prettier-ignore
+  const r = spawnSync("node", [gate], { input: JSON.stringify(payload), encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const out =
+    /** @type {{ hookSpecificOutput: { permissionDecision: string, permissionDecisionReason: string } }} */ (
+      parseJSON(r.stdout)
+    ).hookSpecificOutput;
+  assert.equal(out.permissionDecision, "deny");
+  assert.match(out.permissionDecisionReason, /issuekit worktree <N>/);
+  assert.match(out.permissionDecisionReason, /shape alone/);
 });
 
 // #125 line 11: a sub-agent's Write to a file in the main checkout of a project built in worktrees

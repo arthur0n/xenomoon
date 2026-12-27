@@ -1,19 +1,16 @@
 // The CLI's entry step (#140 G2): the binding is checked before any flag, `--user` cannot move a
 // project with a block, and a shell the project server did not start gets the block user's token.
 // The gh runner is injected (never the real gh); one end-to-end run uses a fake gh on PATH.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { enterProjectIdentity, projectGithub } from "./issuekit-lib.js";
 
-const ROOT = realpathSync(mkdtempSync(path.join(tmpdir(), "ik-identity-")));
-after(() => {
-  rmSync(ROOT, { recursive: true, force: true });
-});
+const ROOT = realpathSync(testTempDir("ik-identity-"));
 const TOKEN = "synthetic-project-token";
 const BLOCK = { user: "acme-bot", commitEmail: "dev@example.invalid" };
 let n = 0;

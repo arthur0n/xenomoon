@@ -3,12 +3,12 @@
 // nothing (a slice tick still goes). GAME_DIR is a temp dir, so no real project is touched.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseJSON } from "../../lib/json.js";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const scratch = mkdtempSync(path.join(tmpdir(), "xeno-taskpause-"));
+const scratch = testTempDir("xeno-taskpause-");
 process.env.GAME_DIR = scratch;
 const { makeTool, textOf, args, inBuild } = await import("./task-tool-test-support.js");
 const store = await import("../features/tasks/tasks-store.js");

@@ -5,15 +5,13 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
-  rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import {
   ensureIgnores,
   ensureLogDir,
@@ -22,14 +20,9 @@ import {
   tryEnsureIgnores,
 } from "./project-side.js";
 
-/** Run `fn` with a fresh temp dir, removed afterwards. @param {(dir: string) => void} fn */
+/** Run `fn` with a fresh temp dir (removed when the run ends). @param {(dir: string) => void} fn */
 function withTmp(fn) {
-  const dir = mkdtempSync(path.join(tmpdir(), "xm-projside-"));
-  try {
-    fn(dir);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  fn(testTempDir("xm-projside-"));
 }
 
 /** @param {string} dir */

@@ -6,12 +6,12 @@
 // text, the stub never spawned, and the tasks file byte-for-byte unchanged.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const TMP = mkdtempSync(path.join(tmpdir(), "xeno-design-attack-"));
+const TMP = testTempDir("xeno-design-attack-");
 const STUB = path.join(TMP, "stub-companion.mjs");
 const SPAWNS = path.join(TMP, "spawns.txt");
 // The last argv string of the stub's run: a design attack's prompt.

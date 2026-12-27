@@ -1,14 +1,14 @@
 // saveHermesConfig / saveCodexConfig / saveKimiConfig keep the file's other keys and refuse on
 // an unreadable file. config.js resolves its install from its own location, so it runs from a
 // temp copy of the files it imports, in ONE child process whose JSON result the tests assert on.
-import { test, before, after } from "node:test";
+import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseJSON } from "../../lib/json.js";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
 const SRC_UI = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const COPIED = [
@@ -87,7 +87,7 @@ let ws = "";
 let run;
 
 before(() => {
-  ws = mkdtempSync(path.join(tmpdir(), "xm-config-saves-"));
+  ws = testTempDir("xm-config-saves-");
   for (const rel of COPIED) {
     mkdirSync(path.dirname(path.join(ws, "ui", rel)), { recursive: true });
     cpSync(path.join(SRC_UI, rel), path.join(ws, "ui", rel));
@@ -110,9 +110,6 @@ before(() => {
   assert.equal(r.status, 0, r.stderr);
   // The child's import may log; the result is the last line.
   run = /** @type {typeof run} */ (parseJSON(r.stdout.trim().split("\n").pop() ?? ""));
-});
-after(() => {
-  rmSync(ws, { recursive: true, force: true });
 });
 
 for (const key of /** @type {const} */ (["hermes", "codex", "kimi"])) {
@@ -157,7 +154,7 @@ console.log(JSON.stringify({ name: cfg.DOMAIN.name, engine: cfg.DOMAIN.engine.na
 /** A temp framework copy with domains `x` and `y` and the given `.xenomoon.json` text.
  * @param {string} configText @returns {string} */
 function frameworkWith(configText) {
-  const root = mkdtempSync(path.join(tmpdir(), "xm-config-domain-"));
+  const root = testTempDir("xm-config-domain-");
   for (const rel of COPIED) {
     mkdirSync(path.dirname(path.join(root, "ui", rel)), { recursive: true });
     cpSync(path.join(SRC_UI, rel), path.join(root, "ui", rel));
@@ -203,12 +200,8 @@ test("DOMAIN: two projects of two domains in one .xenomoon.json each get their o
       },
     }),
   );
-  try {
-    assert.deepEqual(domainOf(root, path.join(root, "pa")), { name: "x", engine: "engine-x" });
-    assert.deepEqual(domainOf(root, path.join(root, "pb")), { name: "y", engine: "engine-y" });
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  assert.deepEqual(domainOf(root, path.join(root, "pa")), { name: "x", engine: "engine-x" });
+  assert.deepEqual(domainOf(root, path.join(root, "pb")), { name: "y", engine: "engine-y" });
 });
 
 test("DOMAIN: a baked domainDescriptor naming another domain does not change a project that has an entry", () => {
@@ -219,9 +212,5 @@ test("DOMAIN: a baked domainDescriptor naming another domain does not change a p
       projects: { a: { dir: "pa", domain: "x" } },
     }),
   );
-  try {
-    assert.deepEqual(domainOf(root, path.join(root, "pa")), { name: "x", engine: "engine-x" });
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  assert.deepEqual(domainOf(root, path.join(root, "pa")), { name: "x", engine: "engine-x" });
 });

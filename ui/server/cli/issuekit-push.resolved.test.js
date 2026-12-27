@@ -1,16 +1,16 @@
 // push-check on a conflicting pull request (#172), through the real fact gathering on real
 // temporary git repositories and a fake gh: the CONFLICTING stop becomes a flag only when the tip
 // contains the base as fetched NOW, and the base's own commits are not judged as this push's.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { chmodSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
 const CLI = fileURLToPath(new URL("./issuekit.js", import.meta.url));
-const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-pushresolved-")));
+const ROOT = realpathSync(testTempDir("ik-pushresolved-"));
 const CLONE = path.join(ROOT, "clone");
 const OTHER = path.join(ROOT, "other");
 const BIN = path.join(ROOT, "bin");
@@ -27,9 +27,6 @@ const ENV = {
   GIT_COMMITTER_NAME: "acme-bot",
   GIT_COMMITTER_EMAIL: "dev@example.invalid",
 };
-after(() => {
-  rmSync(ROOT, { recursive: true, force: true });
-});
 
 /** @param {string} cwd @param {string[]} args */
 const git = (cwd, args) => {

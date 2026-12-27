@@ -1,12 +1,12 @@
 // #192: readTasksChecked tells an unreadable board apart from an empty one, and writeTasks replaces
 // the board in one rename (writeAtomic). GAME_DIR is a temp dir set before the dynamic import.
-import { test, beforeEach, after } from "node:test";
+import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"; // prettier-ignore
-import { tmpdir } from "node:os";
+import { linkSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"; // prettier-ignore
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 
-const scratch = mkdtempSync(path.join(tmpdir(), "xeno-store-read-"));
+const scratch = testTempDir("xeno-store-read-");
 process.env.GAME_DIR = scratch;
 const store = await import("./tasks-store.js");
 
@@ -16,9 +16,6 @@ const T = { id: "t1", title: "one", owner: "user", status: "pending", created: "
 
 beforeEach(() => {
   rmSync(dir, { recursive: true, force: true });
-});
-after(() => {
-  rmSync(scratch, { recursive: true, force: true });
 });
 
 test("readTasksChecked: an absent board is readable and empty", () => {

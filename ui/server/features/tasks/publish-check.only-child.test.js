@@ -1,17 +1,14 @@
 // The publish check at the parent of a one-child workspace (#140 G4): the repo, the deploy
 // workflow and the local leftovers are read in the only child, so the parent run makes exactly the
 // child run's calls (argv and folder). Two children: the parent, as before. One injected runner.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { gatherPublishFacts, publishReady } from "./publish-check.js";
 
-const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "publish-one-child-")));
-after(() => {
-  rmSync(ROOT, { recursive: true, force: true });
-});
+const ROOT = realpathSync(testTempDir("publish-one-child-"));
 const MERGE = "m".repeat(40);
 /** @type {import("../../../lib/ways-of-working.js").WaysOfWorking} */
 const MAIN = { way: "pr-into-main", main: "main", goLive: "ci" };

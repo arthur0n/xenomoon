@@ -2,17 +2,14 @@
 // the CLI was called from (`deps.project`, default the process cwd), not the framework checkout it
 // works in. Injected git and exec runners (one test lets the real name check run); no git push or
 // gh call ever starts.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { frameworkFixPublish, frameworkFixSubmit } from "./issuekit-framework.js";
 
-const ROOT = realpathSync(mkdtempSync(path.join(tmpdir(), "fw-no-push-")));
-after(() => {
-  rmSync(ROOT, { recursive: true, force: true });
-});
+const ROOT = realpathSync(testTempDir("fw-no-push-"));
 
 /** The invoking project, its block's noAgentPush `on`. @param {boolean} on */
 function project(on) {

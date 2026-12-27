@@ -2,13 +2,13 @@
 // a tracked RECORD is still a collision. The script reads `git ls-files` of the framework it sits
 // in, so each test copies it into a throwaway git repo (temp dir) and runs it there as a process;
 // the real repo's index is never written.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
 const SCRIPT = fileURLToPath(new URL("./check-install-paths.js", import.meta.url));
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
@@ -27,10 +27,7 @@ const MODULES = [
   "ui/lib/install-config.js",
   "ui/lib/file-lock.js",
 ];
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "check-install-paths-test-"));
-after(() => {
-  fs.rmSync(tmp, { recursive: true, force: true });
-});
+const tmp = testTempDir("check-install-paths-test-");
 
 /** Env without the caller's GIT_* (a hook run would point git at the real repo). */
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));

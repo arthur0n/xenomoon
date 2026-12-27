@@ -1,16 +1,13 @@
 // Pulse propose_check (#230): the question it files passes the one card check: a why and what
 // approve and reject each do. Without them it is refused naming the missing part, nothing filed.
 // GAME_DIR is one temp project set before the dynamic imports; the handler is called directly.
-import { test, beforeEach, after } from "node:test";
+import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const scratch = mkdtempSync(path.join(tmpdir(), "xeno-pulsetool-"));
-after(() => {
-  rmSync(scratch, { recursive: true, force: true });
-});
+const scratch = testTempDir("xeno-pulsetool-");
 process.env.GAME_DIR = scratch;
 const { makePulseTool } = await import("./pulse-tool.js");
 const store = await import("../features/tasks/tasks-store.js");

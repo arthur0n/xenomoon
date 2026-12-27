@@ -3,26 +3,22 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"; // prettier-ignore
-import os from "node:os";
+import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs"; // prettier-ignore
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { backupDirty } from "./issuekit-cleanup.main.js";
 
 /** A repo with one dirty file under a fresh root, and a folder beside it outside the git dir.
  * @param {(fx: { root: string, work: string, gitDir: string, outside: string }) => void} body */
 function withRepo(body) {
-  const root = mkdtempSync(path.join(os.tmpdir(), "ik-cl-link-"));
-  try {
-    const work = path.join(root, "repo");
-    const outside = path.join(root, "outside");
-    mkdirSync(work);
-    mkdirSync(outside);
-    execFileSync("git", ["init", "-q"], { cwd: work });
-    writeFileSync(path.join(work, "w.txt"), "wip\n");
-    body({ root, work, gitDir: path.join(work, ".git"), outside });
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  const root = testTempDir("ik-cl-link-");
+  const work = path.join(root, "repo");
+  const outside = path.join(root, "outside");
+  mkdirSync(work);
+  mkdirSync(outside);
+  execFileSync("git", ["init", "-q"], { cwd: work });
+  writeFileSync(path.join(work, "w.txt"), "wip\n");
+  body({ root, work, gitDir: path.join(work, ".git"), outside });
 }
 
 describe("cleanup main checkout: the backup path and symlinks", () => {

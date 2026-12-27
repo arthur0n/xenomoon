@@ -2,9 +2,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { buildSessionEnv } from "./session-env.js";
 import { applyProjectGithubIdentity } from "./gh-token.js";
 
@@ -134,46 +134,41 @@ test("the session env holds GH_TOKEN, the marker and every GIT_CONFIG_* entry at
 });
 
 test("real git under the session env asks gh with the project's token, not the repo's helper", () => {
-  const dir = mkdtempSync(join(tmpdir(), "session-env-git-"));
-  try {
-    const bin = join(dir, "bin");
-    mkdirSync(bin);
-    const gh = join(bin, "gh");
-    writeFileSync(
-      gh,
-      '#!/bin/sh\nif [ "$1 $2 $3" = "auth git-credential get" ]; then\n  echo username=x-access-token\n  echo "password=$GH_TOKEN"\nfi\n',
-    );
-    chmodSync(gh, 0o755);
-    /** @type {Record<string, string | undefined>} */
-    const live = {
-      PATH: `${bin}:${process.env.PATH}`,
-      HOME: dir,
-      GIT_CONFIG_NOSYSTEM: "1",
-      GIT_TERMINAL_PROMPT: "0",
-    };
-    const run = (/** @type {string[]} */ args) =>
-      execFileSync("git", args, { cwd: dir, env: live });
-    run(["init", "-q"]);
-    run([
-      "config",
-      "credential.helper",
-      "!echo username=repo; echo password=synthetic-repo-helper; :",
-    ]);
-    applyProjectGithubIdentity({
-      projectDir: "/p",
-      env: live,
-      run: () => ({ status: 0, stdout: "synthetic-project-token\n" }),
-      readSettings: () => ({ user: "acme-bot" }),
-    });
-    const out = execFileSync("git", ["credential", "fill"], {
-      cwd: dir,
-      env: buildSessionEnv(live),
-      input: "protocol=https\nhost=github.com\n\n",
-      encoding: "utf8",
-    });
-    assert.match(out, /^password=synthetic-project-token$/m);
-    assert.doesNotMatch(out, /synthetic-repo-helper/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const dir = testTempDir("session-env-git-");
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  const gh = join(bin, "gh");
+  writeFileSync(
+    gh,
+    '#!/bin/sh\nif [ "$1 $2 $3" = "auth git-credential get" ]; then\n  echo username=x-access-token\n  echo "password=$GH_TOKEN"\nfi\n',
+  );
+  chmodSync(gh, 0o755);
+  /** @type {Record<string, string | undefined>} */
+  const live = {
+    PATH: `${bin}:${process.env.PATH}`,
+    HOME: dir,
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_TERMINAL_PROMPT: "0",
+  };
+  const run = (/** @type {string[]} */ args) => execFileSync("git", args, { cwd: dir, env: live });
+  run(["init", "-q"]);
+  run([
+    "config",
+    "credential.helper",
+    "!echo username=repo; echo password=synthetic-repo-helper; :",
+  ]);
+  applyProjectGithubIdentity({
+    projectDir: "/p",
+    env: live,
+    run: () => ({ status: 0, stdout: "synthetic-project-token\n" }),
+    readSettings: () => ({ user: "acme-bot" }),
+  });
+  const out = execFileSync("git", ["credential", "fill"], {
+    cwd: dir,
+    env: buildSessionEnv(live),
+    input: "protocol=https\nhost=github.com\n\n",
+    encoding: "utf8",
+  });
+  assert.match(out, /^password=synthetic-project-token$/m);
+  assert.doesNotMatch(out, /synthetic-repo-helper/);
 });

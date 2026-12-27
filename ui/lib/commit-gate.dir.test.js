@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import {
   GREEN,
   HOOK,
@@ -16,11 +15,9 @@ import {
   skip,
   writeGh,
 } from "./commit-gate-test-support.js";
+import { testTempDir } from "./test-temp-dir.js";
 
-const root = mkdtempSync(path.join(os.tmpdir(), "commit-gate-dir-"));
-after(() => {
-  rmSync(root, { recursive: true, force: true });
-});
+const root = testTempDir("commit-gate-dir-");
 const env = childEnv(path.join(root, "none"));
 
 /** @param {string} cmd @param {string[]} args */

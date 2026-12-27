@@ -4,9 +4,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { gitArgv, gitRefusal, runGit } from "./git-tool.js";
 import { secretPathspecs } from "./secret-files.js";
 
@@ -63,7 +63,7 @@ void test("the argv adds no-pager, no fsmonitor, no external diff or textconv, a
 });
 
 void test("a repo-wide diff, log, show, status or ls-files never returns a tracked secret file", async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "xeno-reviewer-secrets-"));
+  const dir = testTempDir("xeno-reviewer-secrets-");
   const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.invalid" }; // prettier-ignore
   const git = (/** @type {string[]} */ ...a) => spawnSync("git", a, { cwd: dir, env });
   git("init", "-q");
@@ -96,7 +96,7 @@ void test("a refusal spawns nothing; an allowed command runs git with an argumen
   for (const l of [["log", "-L1,9:a.js"], ["log", "-L", "1,9:a.js"], ["log", "-pL", "1,9:a.js"], ["show", "-L1,2:a.js"]]) // prettier-ignore
     assert.match(await runGit(l, "/nowhere", { spawn }), /-L cannot be used here; use blame .* or log -p -- <file>/, l.join(" ")); // prettier-ignore
   assert.equal(gitRefusal(["log", "-SLine"]), null, "an L inside a glued value is not -L");
-  const dir = mkdtempSync(path.join(tmpdir(), "xeno-reviewer-git-"));
+  const dir = testTempDir("xeno-reviewer-git-");
   const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.invalid" }; // prettier-ignore
   const git = (/** @type {string[]} */ ...a) => spawnSync("git", a, { cwd: dir, env });
   git("init", "-q");

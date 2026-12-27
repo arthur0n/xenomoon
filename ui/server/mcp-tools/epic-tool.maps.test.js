@@ -4,11 +4,9 @@
 // passed in, nothing sleeps.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-process.env.GAME_DIR = mkdtempSync(path.join(tmpdir(), "xeno-epic-maps-"));
+process.env.GAME_DIR = testTempDir("xeno-epic-maps-");
 const { EPIC_MAPS_TIMEOUT_MS, EPIC_MAPS_TTL_MS, makeEpicTool, readEpicMaps } =
   await import("./epic-tool.js");
 

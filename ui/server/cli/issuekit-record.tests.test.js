@@ -4,9 +4,9 @@
 // reads, then `cmdRecord` in a tmp project whose board holds the Design (a fake gh answers).
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, realpathSync, symlinkSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { boardIsOf, unitTestRefusal } from "./issuekit-record.tests.js";
 import { cmdRecord } from "./issuekit-record.js";
 import { parseObject } from "./issuekit-lib.js";
@@ -100,10 +100,7 @@ test("the unitTest field takes only its form, and the record shows it as UNIT TE
 
 // ── through the command ─────────────────────────────────────────────────────────
 
-const ROOT = realpathSync(mkdtempSync(path.join(tmpdir(), "ik-tests-")));
-after(() => {
-  rmSync(ROOT, { recursive: true, force: true });
-});
+const ROOT = realpathSync(testTempDir("ik-tests-"));
 mkdirSync(path.join(ROOT, ".xenomoon"), { recursive: true });
 mkdirSync(path.join(ROOT, "ui"));
 writeFileSync(path.join(ROOT, ".xenomoon", "settings.json"), JSON.stringify({ github: { user: "acme-bot", commitEmail: "dev@example.invalid" } })); // prettier-ignore
@@ -129,7 +126,7 @@ function record(fields) {
 }
 
 test("a given file must be a regular file inside the judged root: ../, absolute, a folder and an escaping link are refused, plain and instead of", () => {
-  const outside = realpathSync(mkdtempSync(path.join(tmpdir(), "ik-out-")));
+  const outside = realpathSync(testTempDir("ik-out-"));
   writeFileSync(path.join(outside, "x.test.js"), "");
   symlinkSync(path.join(outside, "x.test.js"), path.join(ROOT, "ui", "link.test.js"));
   mkdirSync(path.join(ROOT, "ui", "dir.test.js"));
@@ -144,7 +141,6 @@ test("a given file must be a regular file inside the judged root: ../, absolute,
     if (!f.includes("..") && !path.isAbsolute(f)) assert.match(plain ?? "", new RegExp(why), f); // the Design refuses ../ and absolute names itself
   }
   assert.equal(real({ ...QA, unitTest: ["ui/a.test.js — ran green"] }), null);
-  rmSync(outside, { recursive: true, force: true });
 });
 
 test("with --repo naming another repository the board's Design (same number) is not used; the project's own repo uses it", () => {

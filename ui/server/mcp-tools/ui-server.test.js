@@ -1,17 +1,14 @@
 // Registration of the Design tool (#113, plan row 5): the "ui" server built by buildUiServer holds a
 // tool named "design", served to the model as mcp__ui__design, and DESIGN_TOOL names it. The SDK
 // server is read through its registered-tools table; nothing is started and no session exists.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const project = mkdtempSync(path.join(tmpdir(), "xm-uiserver-"));
+const project = testTempDir("xm-uiserver-");
 process.env.GAME_DIR = project;
-after(() => {
-  rmSync(project, { recursive: true, force: true });
-});
 
 const { buildUiServer, LIBRARY_BY } = await import("./ui-server.js");
 const { DESIGN_TOOL, LIBRARY_TOOL } = await import("../core/config.js");

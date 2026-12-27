@@ -3,11 +3,11 @@
 // project set before the dynamic import; each test clears its .xenomoon.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { realpathSync, rmSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 
-const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "xeno-todo-")));
+const scratch = realpathSync(testTempDir("xeno-todo-"));
 process.env.GAME_DIR = scratch;
 const store = await import("./tasks-store.js");
 

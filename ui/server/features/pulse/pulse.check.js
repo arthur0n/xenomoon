@@ -4,14 +4,12 @@
 //   2. FLAT -> SLEEP -> WAKE — it must go quiet on its own and come back on a human turn.
 // Bare-node, no deps (mirrors skills.check.js / reducer.check.js). Runs against a temp PROJECT_DIR
 // so it never touches the real .xenomoon/pulse.json.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 
 // config.js resolves PROJECT_DIR at import time, and GAME_DIR is the env override it honours
 // (an upstream-era name). Point it at a scratch dir BEFORE importing the store so this check is
 // hermetic and never touches the real .xenomoon/pulse.json.
-const scratch = mkdtempSync(path.join(tmpdir(), "pulse-check-"));
+const scratch = testTempDir("pulse-check-");
 process.env.GAME_DIR = scratch;
 
 const {
@@ -132,7 +130,6 @@ check(
   "publicPulse never ships the delta map to the browser",
 );
 
-rmSync(scratch, { recursive: true, force: true });
 if (failures) {
   console.error(`✗ pulse: ${failures} check(s) failed`);
   process.exit(1);

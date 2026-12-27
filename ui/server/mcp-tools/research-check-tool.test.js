@@ -1,16 +1,13 @@
 // mcp__ui__research_check (#119 row A4a): the usable decision, the Verification section, and each
 // refusal leaving the file byte-identical. A temp folder is the bound project.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const project = mkdtempSync(path.join(tmpdir(), "xm-rcheck-"));
+const project = testTempDir("xm-rcheck-");
 process.env.GAME_DIR = project;
-after(() => {
-  rmSync(project, { recursive: true, force: true });
-});
 
 const { decideUsable, verificationSection, runResearchCheck } =
   await import("./research-check-tool.js");
@@ -194,22 +191,17 @@ void test("refuses a url the research file does not contain; the file's own url 
 });
 
 void test("a symlinked research root leading outside the project is refused", () => {
-  const proj = mkdtempSync(path.join(tmpdir(), "xm-rcheck-link-"));
-  const away = mkdtempSync(path.join(tmpdir(), "xm-rcheck-away-"));
-  try {
-    mkdirSync(path.join(proj, ".xenomoon"));
-    symlinkSync(away, path.join(proj, ".xenomoon", "research"));
-    const f = path.join(away, "r.md");
-    writeFileSync(f, researchFileText("q", ANSWER));
-    const before = readFileSync(f, "utf8");
-    const r = runResearchCheck({ file: "r.md", checks: [c("verified")] }, proj);
-    assert.ok(isError(r), textOf(r));
-    assert.match(textOf(r), /must be inside/);
-    assert.equal(readFileSync(f, "utf8"), before);
-  } finally {
-    rmSync(proj, { recursive: true, force: true });
-    rmSync(away, { recursive: true, force: true });
-  }
+  const proj = testTempDir("xm-rcheck-link-");
+  const away = testTempDir("xm-rcheck-away-");
+  mkdirSync(path.join(proj, ".xenomoon"));
+  symlinkSync(away, path.join(proj, ".xenomoon", "research"));
+  const f = path.join(away, "r.md");
+  writeFileSync(f, researchFileText("q", ANSWER));
+  const before = readFileSync(f, "utf8");
+  const r = runResearchCheck({ file: "r.md", checks: [c("verified")] }, proj);
+  assert.ok(isError(r), textOf(r));
+  assert.match(textOf(r), /must be inside/);
+  assert.equal(readFileSync(f, "utf8"), before);
 });
 
 void test("zero claims writes the section with NOT USABLE: no claims", () => {

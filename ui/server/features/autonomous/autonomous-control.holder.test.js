@@ -1,14 +1,14 @@
 // #156: one check loop per project, on REAL loops (mocked timers, scratch project). The control
 // message from one session arms its loop and disarms the others, stop drops all, isArmed follows
 // arm/disarm, and an ending holder hands the loop on only while the mode is active.
-import { test, after, beforeEach, afterEach, mock } from "node:test";
+import { test, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 
 // config.js fixes PROJECT_DIR at import time from GAME_DIR: point it at a scratch project first.
-const dir = mkdtempSync(path.join(tmpdir(), "auto-holder-"));
+const dir = testTempDir("auto-holder-");
 mkdirSync(path.join(dir, ".xenomoon"));
 process.env.GAME_DIR = dir;
 process.env.XENOMOON_DOMAIN ??= "webapp";
@@ -23,9 +23,6 @@ const MS = 1000;
 /** @type {Array<{ disarm: () => void }>} */
 let loops = [];
 
-after(() => {
-  rmSync(dir, { recursive: true, force: true });
-});
 beforeEach(() => {
   mock.timers.enable({ apis: ["setInterval"] });
   stopAutonomous("2026-12-10T00:00:00Z");

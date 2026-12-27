@@ -2,11 +2,9 @@
 // subtype success, and an abort ends it as not ok. `query` is a fake; no SDK process is started.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 
-process.env.GAME_DIR = mkdtempSync(path.join(tmpdir(), "xeno-fresh-agent-"));
+process.env.GAME_DIR = testTempDir("xeno-fresh-agent-");
 const { runFreshAgent, FRESH_TOOLS } = await import("./run.js");
 const { MODEL } = await import("../../core/config.js");
 

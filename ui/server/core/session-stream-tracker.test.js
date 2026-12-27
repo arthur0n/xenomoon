@@ -2,17 +2,12 @@
 // background (#111, plan row 1a): its assistant message's parent_tool_use_id is a
 // run_in_background Agent call, or a call of a background agent. Fake SDK messages, no session.
 // GAME_DIR is a temp dir (the tracker imports the tasks store).
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const project = mkdtempSync(path.join(tmpdir(), "xm-tracker-"));
+const project = testTempDir("xm-tracker-");
 process.env.GAME_DIR = project;
-after(() => {
-  rmSync(project, { recursive: true, force: true });
-});
 
 const { trackMessage, isBackgroundTool, ancestryOf } = await import("./session-stream-tracker.js");
 

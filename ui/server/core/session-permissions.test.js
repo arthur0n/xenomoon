@@ -6,17 +6,14 @@
 // a deny with no prompt (waited stays empty); the permission path shows as waited ["permission"].
 // The approver is called directly with fakes; background state comes from the real stream
 // tracker fed fake SDK messages. GAME_DIR is a temp dir.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const project = mkdtempSync(path.join(tmpdir(), "xm-sessperm-"));
+const project = testTempDir("xm-sessperm-");
 process.env.GAME_DIR = project;
-after(() => {
-  rmSync(project, { recursive: true, force: true });
-});
 
 const { CALLER_CAP, RESEARCH_CHECK_TOOL, UNKNOWN_CALLER, makeCallerQueue, makeCanUseTool } =
   await import("./session-permissions.js");

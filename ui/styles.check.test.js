@@ -2,10 +2,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { after, before, describe, test } from "node:test";
+import { before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "./lib/test-temp-dir.js";
 import {
   checkStyles,
   RUNTIME,
@@ -35,7 +35,7 @@ describe("checkStyles on a temp tree", () => {
   let found = [];
 
   before(() => {
-    root = fs.mkdtempSync(path.join(os.tmpdir(), "styles-check-"));
+    root = testTempDir("styles-check-");
     put(root, {
       "ui/a.css":
         ".used-cls { color: red; }\n#used-id { color: red; }\n.ghost-cls { color: red; }\n#ghost-id { color: red; }\n.side-tab { color: red; }\n.only-in-test { color: red; }\n.from-dist { color: red; }\n",
@@ -47,9 +47,6 @@ describe("checkStyles on a temp tree", () => {
       "ui/app/src/main.test.js": "'only-in-test'\n",
     });
     found = checkStyles(root, []);
-  });
-  after(() => {
-    fs.rmSync(root, { recursive: true, force: true });
   });
 
   test("an unused class and id are reported with path, line and the three actions; used ones are not", () => {
@@ -166,32 +163,28 @@ describe("run-time list", () => {
   });
 
   test("the script exits 1 listing a finding and 0 when clean", () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "styles-check-run-"));
-    try {
-      const here = path.dirname(fileURLToPath(import.meta.url));
-      /** @type {Record<string, string>} */
-      const files = {
-        "ui/styles.check.js": fs.readFileSync(path.join(here, "styles.check.js"), "utf8"),
-        "ui/a.css": ".used {}\n",
-        "ui/app/src/main.js": "'used'\n",
-      };
-      for (const e of RUNTIME)
-        for (const f of e.files) files[f] = `${files[f] ?? ""}\`${e.prefix}\${x}\`;\n`;
-      put(root, files);
-      const run = () =>
-        spawnSync(process.execPath, [path.join(root, "ui/styles.check.js")], { encoding: "utf8" });
+    const root = testTempDir("styles-check-run-");
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    /** @type {Record<string, string>} */
+    const files = {
+      "ui/styles.check.js": fs.readFileSync(path.join(here, "styles.check.js"), "utf8"),
+      "ui/a.css": ".used {}\n",
+      "ui/app/src/main.js": "'used'\n",
+    };
+    for (const e of RUNTIME)
+      for (const f of e.files) files[f] = `${files[f] ?? ""}\`${e.prefix}\${x}\`;\n`;
+    put(root, files);
+    const run = () =>
+      spawnSync(process.execPath, [path.join(root, "ui/styles.check.js")], { encoding: "utf8" });
 
-      const clean = run();
-      assert.equal(clean.status, 0, clean.stdout + clean.stderr);
-      assert.match(clean.stdout, /^ok /);
+    const clean = run();
+    assert.equal(clean.status, 0, clean.stdout + clean.stderr);
+    assert.match(clean.stdout, /^ok /);
 
-      fs.appendFileSync(path.join(root, "ui/a.css"), ".ghost {}\n");
-      const dirty = run();
-      assert.equal(dirty.status, 1, dirty.stdout + dirty.stderr);
-      assert.match(dirty.stdout, /^ui\/a\.css:2 — \.ghost is named by no page source/);
-      assert.doesNotMatch(dirty.stdout, /^ok /);
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
+    fs.appendFileSync(path.join(root, "ui/a.css"), ".ghost {}\n");
+    const dirty = run();
+    assert.equal(dirty.status, 1, dirty.stdout + dirty.stderr);
+    assert.match(dirty.stdout, /^ui\/a\.css:2 — \.ghost is named by no page source/);
+    assert.doesNotMatch(dirty.stdout, /^ok /);
   });
 });

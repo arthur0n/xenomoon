@@ -4,22 +4,18 @@
 // exit does to the issue's blocked record, and the caller label handed over by the real canUseTool.
 // gh, the pause, the blocked store and the run are injected; the folder check and the destructive
 // guards are the real ones (the guard hooks run in bash).
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, symlinkSync, unlinkSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const project = mkdtempSync(path.join(tmpdir(), "xm-pass-"));
-const outside = mkdtempSync(path.join(tmpdir(), "xm-pass-out-"));
+const project = testTempDir("xm-pass-");
+const outside = testTempDir("xm-pass-out-");
 const code = path.join(project, "code");
 mkdirSync(code);
 const realCode = realpathSync(code);
 process.env.GAME_DIR = project;
-after(() => {
-  rmSync(project, { recursive: true, force: true });
-  rmSync(outside, { recursive: true, force: true });
-});
 
 const { pass, makePassTool, PASS_TITLE } = await import("./pass-tool.js");
 const { destructiveDeny, guardsBroken } = await import("./pass-tool.run.js");
@@ -514,7 +510,7 @@ test("the card shows the folder's real path; a folder swapped while the card wai
   mkdirSync(other);
   const link = path.join(project, "link");
   symlinkSync(code, link);
-  try {
+  {
     const w = world({
       onCard: () => {
         unlinkSync(link);
@@ -531,9 +527,6 @@ test("the card shows the folder's real path; a folder swapped while the card wai
     const ok = world();
     await pass({ ...INPUT, cwd: link }, "main", /** @type {any} */ (ok.d));
     assert.deepEqual(ok.runs, [{ command: INPUT.command, cwd: realCode }]);
-  } finally {
-    rmSync(link, { force: true });
-    rmSync(other, { recursive: true, force: true });
   }
 });
 

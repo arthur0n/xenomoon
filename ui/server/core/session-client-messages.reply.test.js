@@ -6,9 +6,9 @@
 process.env.XENOMOON_DOMAIN ??= "webapp";
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
-import os from "node:os";
 import path from "node:path";
-process.env.GAME_DIR = path.join(os.tmpdir(), `xenomoon-no-project-${process.pid}-${Date.now()}`);
+import { testTempDir } from "../../lib/test-temp-dir.js";
+process.env.GAME_DIR = path.join(testTempDir("xenomoon-no-project-"), "none");
 const { handleClientMessage } = await import("./session-client-messages.js");
 const { BOOT, NOT_APPLIED } = await import("./connection.js");
 

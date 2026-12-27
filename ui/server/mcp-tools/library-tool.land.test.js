@@ -2,9 +2,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { makeLibraryTool } from "./library-tool.js";
 
 /** @typedef {import("../../lib/types.js").FlowState} FlowState */
@@ -13,7 +13,7 @@ const TASKS = [{ id: "t1", kind: "flow", status: "in_progress", title: "#7 · Bu
 
 /** @param {Record<string, unknown>} [over] */
 function rig(over = {}) {
-  const changeDir = mkdtempSync(path.join(tmpdir(), "library-land-"));
+  const changeDir = testTempDir("library-land-");
   /** @type {string[]} */
   const refreshed = [];
   const t = makeLibraryTool(/** @type {any} */ ({
@@ -56,7 +56,7 @@ test("land without an issue, or with no change folder, is refused", async () => 
 });
 
 test("land in a project without worktrees whose repo folder is off the issue's work says to switch it", async () => {
-  const projectDir = mkdtempSync(path.join(tmpdir(), "library-land-ways-"));
+  const projectDir = testTempDir("library-land-ways-");
   mkdirSync(path.join(projectDir, ".xenomoon"));
   execFileSync("git", ["-C", projectDir, "init", "-q", "-b", "other"]);
   writeFileSync(path.join(projectDir, ".xenomoon", "settings.json"), JSON.stringify({ waysOfWorking: { way: "push-to-main", main: "main", goLive: "none" } })); // prettier-ignore

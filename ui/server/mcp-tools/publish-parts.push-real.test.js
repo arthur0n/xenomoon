@@ -3,9 +3,9 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { chmodSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { defaultRun, io } from "./publish-parts.io.js";
 import { pushPart } from "./publish-parts.pr.js";
 
@@ -13,7 +13,7 @@ import { pushPart } from "./publish-parts.pr.js";
 const git = (cwd, args) =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8", stdio: "pipe" }).trim(); // prettier-ignore
 
-const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "publish-push-real-")));
+const root = realpathSync(testTempDir("publish-push-real-"));
 const origin = path.join(root, "origin.git");
 const clone = path.join(root, "proj");
 /** @type {NodeJS.ProcessEnv} */
@@ -37,7 +37,6 @@ before(() => {
 after(() => {
   for (const k of Object.keys(process.env)) delete process.env[k];
   Object.assign(process.env, saved);
-  rmSync(root, { recursive: true, force: true });
 });
 
 /** A new local branch with one commit, never pushed, checked out in the clone. @param {string} branch */

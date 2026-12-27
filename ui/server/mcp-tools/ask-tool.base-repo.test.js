@@ -6,11 +6,11 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const root = realpathSync(mkdtempSync(path.join(tmpdir(), "xeno-base-repo-")));
+const root = realpathSync(testTempDir("xeno-base-repo-"));
 const APP_UP = "https://github.com/acme-tmpl/alpha-app.git";
 const APP_REMOTE = "git@github.com:acme-tmpl/alpha-app-mirror.git";
 /** @param {string} name @param {string | null} upstream the git remote named upstream */

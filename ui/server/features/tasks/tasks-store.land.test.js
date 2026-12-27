@@ -4,11 +4,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 
-const root = realpathSync(mkdtempSync(path.join(tmpdir(), "xeno-store-land-")));
+const root = realpathSync(testTempDir("xeno-store-land-"));
 const scratch = path.join(root, "proj");
 mkdirSync(path.join(scratch, ".xenomoon"), { recursive: true });
 execFileSync("git", ["-C", scratch, "init", "-q", "-b", "main"]);

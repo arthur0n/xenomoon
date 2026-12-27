@@ -5,11 +5,11 @@
 // stays isolated (same pattern as session.test.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 
-const scratch = mkdtempSync(path.join(tmpdir(), "xeno-promote-"));
+const scratch = testTempDir("xeno-promote-");
 process.env.GAME_DIR = scratch;
 const { locate, promoteOne } = await import("./promote-run.js");
 const { FRAMEWORK_PLUGIN_DIR } = await import("../../core/config.js");

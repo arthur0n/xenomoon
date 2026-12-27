@@ -5,12 +5,12 @@
 // epic-tool-test-support.js; it keeps each `gh issue edit` body, so a later op reads the saved epic.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { callTool, makeFakeRunner, writesOf } from "./epic-tool-test-support.js";
 
-const PROJECT = mkdtempSync(path.join(tmpdir(), "xeno-epic-archive-"));
+const PROJECT = testTempDir("xeno-epic-archive-");
 process.env.GAME_DIR = PROJECT;
 const { makeEpicTool } = await import("./epic-tool.js");
 

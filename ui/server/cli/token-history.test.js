@@ -2,20 +2,17 @@
 // against a temp project with --project, so none depends on this checkout's .xenomoon.json.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { parseJSON } from "../../lib/json.js";
 import { pickProject } from "./token-history.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const SCRIPT = path.join(ROOT, "ui/server/cli/token-history.js");
-const tmp = mkdtempSync(path.join(tmpdir(), "token-history-"));
-after(() => {
-  rmSync(tmp, { recursive: true, force: true });
-});
+const tmp = testTempDir("token-history-");
 
 /** Parse CLI stdout as a flat record of numbers (the metrics JSON shape).
  * @param {string} text @returns {Record<string, number>} */

@@ -4,18 +4,18 @@
 // and names the rule. After the merge the landed commit must have two parents, else no issue moves.
 // A pull request with no base commits squashes as before and reads no rules. gh is a fake on PATH
 // that logs its argv; nothing reaches a real remote.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"; // prettier-ignore
-import os from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"; // prettier-ignore
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { formatReviewReceipt } from "../../lib/merge-decision.js";
 import { withBaseMark } from "./base-repo.js";
 
 const CLI = fileURLToPath(new URL("./issuekit.js", import.meta.url));
-const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-real-merge-")));
+const ROOT = realpathSync(testTempDir("ik-real-merge-"));
 const BIN = path.join(ROOT, "bin");
 const LOG = path.join(ROOT, "gh.log");
 const REPO = "alpha-co/alpha-app";
@@ -23,9 +23,6 @@ const HEAD = "a".repeat(40);
 const FIRST = "f".repeat(40);
 const BASE = "b".repeat(40);
 const LANDED = "c".repeat(40);
-after(() => {
-  rmSync(ROOT, { recursive: true, force: true });
-});
 mkdirSync(BIN);
 const api = `api repos/${REPO}`;
 writeFileSync(

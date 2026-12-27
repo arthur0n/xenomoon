@@ -2,20 +2,17 @@
 // the web UI permission layer REFUSES it on every path that reads a command — the consequential
 // gate, the exported classifier and the main-loop role gate — naming the depth; no uncaught throw,
 // no silent allow. Below the budget every answer is the one it was.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
 // config.js resolves PROJECT_DIR at import: point it at a throwaway project first.
-const root = mkdtempSync(path.join(tmpdir(), "xm-uicontrol-deep-"));
+const root = testTempDir("xm-uicontrol-deep-");
 const project = path.join(root, "app");
 mkdirSync(project);
 process.env.GAME_DIR = project;
-after(() => {
-  rmSync(root, { recursive: true, force: true });
-});
 
 const { classifyConsequential, orchestratorGate, preToolGate } = await import("./ui-control.js");
 const { getActionPolicy } = await import("./config.js");

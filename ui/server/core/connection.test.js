@@ -6,11 +6,11 @@
 process.env.XENOMOON_DOMAIN ??= "webapp";
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
-import os from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 // A project dir that does not exist (never created), so LOG_DIR has no parent and the session log
 // stream's open fails: the createLogger tests below need that, the lifecycle tests ignore it.
-process.env.GAME_DIR = path.join(os.tmpdir(), `xenomoon-no-project-${process.pid}-${Date.now()}`);
+process.env.GAME_DIR = path.join(testTempDir("xenomoon-no-project-"), "none");
 import { parseJSON } from "../../lib/json.js";
 const {
   createLogger,

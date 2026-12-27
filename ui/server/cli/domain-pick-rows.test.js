@@ -1,16 +1,16 @@
 // domain-pick-rows.js — the one domain picklist row builder new.js and bootstrap.js share (#65).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { domainPickItems } from "./domain-pick-rows.js";
 
 const OWN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
 test("domainPickItems: this package's packs, the project's evident pack first", () => {
-  const root = mkdtempSync(path.join(tmpdir(), "xm-bt-"));
+  const root = testTempDir("xm-bt-");
   writeFileSync(path.join(root, "package.json"), JSON.stringify({ dependencies: { expo: "1" } }));
   const { items, detected } = domainPickItems(OWN_ROOT, root, ["webapp", "expoapp"]);
   assert.deepEqual(detected, { id: "expoapp", why: "`expo` in package.json" });
@@ -28,7 +28,7 @@ test("domainPickItems: this package's packs, the project's evident pack first", 
 });
 
 test("domainPickItems: a project path that cannot be listed reads as an empty project", () => {
-  const root = mkdtempSync(path.join(tmpdir(), "xm-bt-"));
+  const root = testTempDir("xm-bt-");
   const file = path.join(root, "app.json");
   writeFileSync(file, "{}");
   const { items, detected } = domainPickItems(OWN_ROOT, file, ["webapp", "expoapp"]);

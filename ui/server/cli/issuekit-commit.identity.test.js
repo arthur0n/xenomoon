@@ -4,10 +4,10 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"; // prettier-ignore
-import { tmpdir } from "node:os";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"; // prettier-ignore
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { cmdCommit, assertCommitIdentity } from "./issuekit-commit.js";
 import { readGitFacts, runGit } from "../../lib/git-identity.facts.js";
 import { asProjectServer, startedOn } from "../core/gh-identity-test-support.js";
@@ -18,7 +18,7 @@ after(asProjectServer(undefined)); // puts back this run's marker; each settings
  * project's `github` block. @param {string} email @param {boolean} block
  * @param {Record<string, string>} env */
 function commitIn(email, block, env) {
-  const repo = mkdtempSync(path.join(tmpdir(), "ik-id-"));
+  const repo = testTempDir("ik-id-");
   const before = process.cwd();
   try {
     mkdirSync(path.join(repo, ".xenomoon"));
@@ -35,7 +35,6 @@ function commitIn(email, block, env) {
     cmdCommit("7", { m: "fix: x" }, { folderRepo: () => ({ repo: "acme-co/acme-api", err: "" }), env }); // prettier-ignore
   } finally {
     process.chdir(before);
-    rmSync(repo, { recursive: true, force: true });
   }
 }
 
@@ -77,12 +76,9 @@ const WANT = "dev@example.invalid";
 const BAD = "other@example.invalid";
 const EMAILS = /** @type {Record<string, string | undefined>} */ ({ right: WANT, wrong: BAD, unset: undefined }); // prettier-ignore
 const STATES = ["right", "wrong", "unset"];
-const TMP = realpathSync(mkdtempSync(path.join(tmpdir(), "ik-idtable-")));
+const TMP = realpathSync(testTempDir("ik-idtable-"));
 /** The host environment with no user or system git config but a repo's own. */
 const ISOLATED = { ...process.env, HOME: TMP, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" }; // prettier-ignore
-after(() => {
-  rmSync(TMP, { recursive: true, force: true });
-});
 /** @param {string} cwd @param {string[]} args */
 const gitIn = (cwd, args) => spawnSync("git", args, { cwd, env: ISOLATED, encoding: "utf8" });
 /** Git's facts read with no global config, so an unset repo email is unset on every machine. @param {string} dir */
@@ -197,7 +193,7 @@ test("identity end to end: a wrong identity is refused before git runs and befor
 
 // ── #138: a hook between the split commits can change git's identity ─────────────────────────────
 test("identity midway: a post-commit hook that changes user.email stops the next split commit, naming the kinds left", () => {
-  const repo = mkdtempSync(path.join(tmpdir(), "ik-mid-"));
+  const repo = testTempDir("ik-mid-");
   const before = process.cwd();
   try {
     mkdirSync(path.join(repo, ".xenomoon"));
@@ -244,6 +240,5 @@ test("identity midway: a post-commit hook that changes user.email stops the next
     assert.equal(staged.trim(), "a.test.js");
   } finally {
     process.chdir(before);
-    rmSync(repo, { recursive: true, force: true });
   }
 });

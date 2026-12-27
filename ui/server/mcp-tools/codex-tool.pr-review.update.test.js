@@ -2,19 +2,16 @@
 // our side only (the merge's remerge diff, the files both sides changed, our commits), never the
 // base repo's own commits; a pull request with no update keeps its whole diff. A real temporary
 // git repository (alpha-app) holds the history; gh is a fake.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { prReviewPrompt, prReviewStart } from "./codex-tool.pr-review.js";
 import { withBaseMark } from "../cli/base-repo.js";
 
-const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "codex-pr-update-")));
-after(() => {
-  rmSync(ROOT, { recursive: true, force: true });
-});
+const ROOT = realpathSync(testTempDir("codex-pr-update-"));
 Object.assign(process.env, {
   GIT_CONFIG_GLOBAL: "/dev/null",
   GIT_CONFIG_NOSYSTEM: "1",

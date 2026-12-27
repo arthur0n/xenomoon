@@ -2,18 +2,15 @@
 // (known-projects.js strictProjectTerms: a list that exists but cannot be read is said, a missing
 // one is fine), the report's shape check, and the name check that never names what it matched.
 // Fixtures in a temp folder, alpha-app / alpha-site only; the home folder is never read.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { strictProjectTerms } from "../cli/known-projects.js";
 import { namedRefusal, postRefusal, reportShapeRefusal } from "./pass-tool.report.js";
 
-const root = mkdtempSync(path.join(tmpdir(), "xm-pass-report-"));
-after(() => {
-  rmSync(root, { recursive: true, force: true });
-});
+const root = testTempDir("xm-pass-report-");
 const install = path.join(root, "install");
 mkdirSync(path.join(root, "alpha-app"), { recursive: true });
 mkdirSync(install);

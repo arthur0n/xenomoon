@@ -2,19 +2,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  mkdtempSync,
   mkdirSync,
   readFileSync,
   readdirSync,
-  rmSync,
   symlinkSync,
   writeFileSync,
   existsSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const TMP = mkdtempSync(path.join(tmpdir(), "xeno-runfile-"));
+const TMP = testTempDir("xeno-runfile-");
 process.env.XENOMOON_DOMAIN = "webapp";
 process.env.GAME_DIR = TMP;
 const { writeRunFile } = await import("./run-file.js");
@@ -42,13 +40,13 @@ test("refuses a folder or name that would leave .xenomoon/", () => {
 });
 
 test("a failed write throws, as the codex writer always did", () => {
-  const project = mkdtempSync(path.join(tmpdir(), "xeno-runfile-bad-"));
+  const project = testTempDir("xeno-runfile-bad-");
   writeFileSync(path.join(project, ".xenomoon"), "not a folder");
   assert.throws(() => writeRunFile("codex", "audit", "t", project), { code: "ENOTDIR" });
 });
 
 test("never overwrites: a second write in the same millisecond gets -2, the first keeps its text", () => {
-  const project = mkdtempSync(path.join(tmpdir(), "xeno-runfile-same-"));
+  const project = testTempDir("xeno-runfile-same-");
   const at = () => new Date("2026-12-04T10:00:00.000Z");
   const a = writeRunFile("codex", "audit", "first", project, at);
   const b = writeRunFile("codex", "audit", "second", project, at);
@@ -56,26 +54,21 @@ test("never overwrites: a second write in the same millisecond gets -2, the firs
   assert.equal(path.basename(b), "2026-12-04T10-00-00-000Z-audit-2.md");
   assert.equal(readFileSync(a, "utf8"), "first\n");
   assert.equal(readFileSync(b, "utf8"), "second\n");
-  rmSync(project, { recursive: true, force: true });
 });
 
 test("refuses a folder whose symlinked .xenomoon leads outside the project; writes nothing", () => {
-  const project = mkdtempSync(path.join(tmpdir(), "xeno-runfile-link-"));
-  const away = mkdtempSync(path.join(tmpdir(), "xeno-runfile-away-"));
+  const project = testTempDir("xeno-runfile-link-");
+  const away = testTempDir("xeno-runfile-away-");
   symlinkSync(away, path.join(project, ".xenomoon"));
   mkdirSync(path.join(away, "codex"));
   assert.throws(() => writeRunFile("codex", "audit", "t", project), /resolves outside the project/);
   assert.deepEqual(readdirSync(path.join(away, "codex")), []);
-  rmSync(project, { recursive: true, force: true });
-  rmSync(away, { recursive: true, force: true });
 });
 
 test("a symlinked .xenomoon to an outside folder without the child: nothing is created there", () => {
-  const project = mkdtempSync(path.join(tmpdir(), "xeno-runfile-link2-"));
-  const away = mkdtempSync(path.join(tmpdir(), "xeno-runfile-away2-"));
+  const project = testTempDir("xeno-runfile-link2-");
+  const away = testTempDir("xeno-runfile-away2-");
   symlinkSync(away, path.join(project, ".xenomoon"));
   assert.throws(() => writeRunFile("research", "a", "t", project), /resolves outside the project/);
   assert.deepEqual(readdirSync(away), []);
-  rmSync(project, { recursive: true, force: true });
-  rmSync(away, { recursive: true, force: true });
 });

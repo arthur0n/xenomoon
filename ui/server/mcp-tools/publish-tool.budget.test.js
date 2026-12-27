@@ -3,12 +3,10 @@
 // what it says over the real tasks store, a fake gh and a reviewer stub; no network.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
 process.env.XENOMOON_DOMAIN ??= "webapp";
-process.env.GAME_DIR = mkdtempSync(path.join(tmpdir(), "xeno-publish-budget-"));
+process.env.GAME_DIR = testTempDir("xeno-publish-budget-");
 const store = await import("../features/tasks/tasks-store.js");
 const { acceptReview } = await import("./publish-accept.js");
 const { parseReviewReceipt } = await import("../../lib/merge-decision.js");

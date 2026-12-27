@@ -4,11 +4,11 @@
 // GAME_DIR is a temp dir so the board file (.xenomoon/tasks.json) never touches a real game.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const scratch = mkdtempSync(path.join(tmpdir(), "xeno-tasktool-"));
+const scratch = testTempDir("xeno-tasktool-");
 process.env.GAME_DIR = scratch;
 const { makeTool, textOf, args } = await import("./task-tool-test-support.js");
 const store = await import("../features/tasks/tasks-store.js");

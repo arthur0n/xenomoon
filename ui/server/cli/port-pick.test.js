@@ -3,11 +3,11 @@
 // silently, because nothing crashes.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import {
   savedPort,
   otherInstallPorts,
@@ -19,7 +19,7 @@ import {
   DEFAULT_PORT,
 } from "./port-pick.js";
 
-const root = mkdtempSync(path.join(tmpdir(), "xm-ports-"));
+const root = testTempDir("xm-ports-");
 /** @param {string} name @param {number | null} port @returns {string} */
 function install(name, port) {
   const dir = path.join(root, name);
@@ -216,8 +216,4 @@ test("#65: allocating a new port is refused while another install's file is inva
   assert.match(why, /cannot pick a port/);
   assert.ok(why.includes(path.join(path.resolve("/i/broken"), ".xenomoon.json")), why);
   assert.equal(allocationRefusal("/i/self", { "/i/self": null }, deps), null);
-});
-
-process.on("exit", () => {
-  rmSync(root, { recursive: true, force: true });
 });

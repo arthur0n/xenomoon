@@ -2,17 +2,17 @@
 // refused write leaving every file as it was.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import * as prettier from "prettier";
 import YAML from "yaml";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { RecordRefusal, amendRecord, createRecord, supersedeRecord } from "./record-ops.js";
 import { renderRecord } from "./record-ops.text.js";
 
 /** A fresh library; `domainRoot` null unless given. @param {string | null} [domainRoot] */
 const fresh = (domainRoot = null) => ({
-  root: mkdtempSync(path.join(tmpdir(), "record-ops-")),
+  root: testTempDir("record-ops-"),
   domainRoot,
 });
 /** @param {{ root: string, domainRoot: string | null }} lib @param {string} kind @param {string} slug */
@@ -68,7 +68,7 @@ test("createRecord throws a RecordRefusal on an existing slug and writes nothing
 });
 
 test("createRecord refuses a root that is the domain library", () => {
-  const root = mkdtempSync(path.join(tmpdir(), "record-ops-domain-"));
+  const root = testTempDir("record-ops-domain-");
   assert.throws(() => mk({ root, domainRoot: root }, "decisions", "use-x"), {
     message: /is in the domain library, which an install reads and never writes — nothing written/,
   });

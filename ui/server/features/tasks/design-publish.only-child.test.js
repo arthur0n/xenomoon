@@ -1,17 +1,14 @@
 // The design comment's target at the parent of a one-child workspace (#140 G4): resolved in the
 // only child, so the parent run makes exactly the child run's calls (argv and folder) and finds the
 // repo; two children: the parent, as before. One injected runner; nothing reaches gh or git.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { projectTarget } from "./design-publish.js";
 
-const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "design-one-child-")));
-after(() => {
-  rmSync(ROOT, { recursive: true, force: true });
-});
+const ROOT = realpathSync(testTempDir("design-one-child-"));
 
 /** A workspace parent listing `names` with non-GitHub remotes (gh is asked in the folder).
  * @param {string[]} names */

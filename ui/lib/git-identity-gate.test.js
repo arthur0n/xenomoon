@@ -1,19 +1,16 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { readGithubSettings } from "./project-settings.js";
 import { HOOKS, childEnv, decisionOf, initRepo, skip } from "./commit-gate-test-support.js";
+import { testTempDir } from "./test-temp-dir.js";
 
 const GATE = path.join(HOOKS, "git-identity-gate.mjs");
 const WANT = "dev@example.invalid";
 const GOOD = "https://github.com/acme-co/acme-api.git";
-const root = mkdtempSync(path.join(os.tmpdir(), "git-identity-gate-"));
-after(() => {
-  rmSync(root, { recursive: true, force: true });
-});
+const root = testTempDir("git-identity-gate-");
 writeFileSync(path.join(root, "empty.gitconfig"), "");
 /** @type {NodeJS.ProcessEnv} */
 const env = { ...childEnv(path.join(root, "none")), GIT_CONFIG_GLOBAL: path.join(root, "empty.gitconfig"), GIT_CONFIG_NOSYSTEM: "1" }; // prettier-ignore

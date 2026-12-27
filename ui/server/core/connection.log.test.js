@@ -3,19 +3,15 @@
 // still does. Its own file: connection.test.js runs with a log dir that cannot open.
 process.env.XENOMOON_DOMAIN ??= "webapp";
 import { once } from "node:events";
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-const PROJ = mkdtempSync(path.join(os.tmpdir(), "xm-session-log-"));
+import { testTempDir } from "../../lib/test-temp-dir.js";
+const PROJ = testTempDir("xm-session-log-");
 process.env.GAME_DIR = PROJ;
 const { LOG_DIR } = await import("./config.js");
 const { createLogger } = await import("./connection.js");
-
-after(() => {
-  rmSync(PROJ, { recursive: true, force: true });
-});
 
 test("createLogger: ownerRules, owner_rules and the rule's notice stay out of the log; a status line is written", async (t) => {
   t.mock.method(console, "log", () => {});

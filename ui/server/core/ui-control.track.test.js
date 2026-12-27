@@ -1,19 +1,16 @@
 // #197: the server gate refuses a hand-typed branch that would track a base, naming
 // `issuekit worktree`, for the main agent and a sub-agent; a branch with --no-track is not refused.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
 // config.js resolves PROJECT_DIR at import: point it at a throwaway project first.
-const wsRoot = mkdtempSync(path.join(tmpdir(), "xm-uicontrol-track-"));
+const wsRoot = testTempDir("xm-uicontrol-track-");
 const project = path.join(wsRoot, "app");
 mkdirSync(project);
 process.env.GAME_DIR = project;
-after(() => {
-  rmSync(wsRoot, { recursive: true, force: true });
-});
 
 const { classifyConsequential } = await import("./ui-control.js");
 const { getActionPolicy } = await import("./config.js");

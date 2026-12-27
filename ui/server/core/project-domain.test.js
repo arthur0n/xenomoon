@@ -1,17 +1,14 @@
 // project-domain — one framework copy, a domain per project: the projects-entry `domain` decides,
 // the descriptor comes from domains/<name>/domain.json, a disagreeing project lock is refused.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { frameworkPluginDir, resolveProjectDomain } from "./project-domain.js";
 import { writeProjectLock } from "./domain-resolver.js";
 
-const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "project-domain-test-")));
-after(() => {
-  fs.rmSync(tmp, { recursive: true, force: true });
-});
+const tmp = fs.realpathSync(testTempDir("project-domain-test-"));
 
 /** A pack's minimal valid domain.json. @param {string} engine @param {Record<string, unknown>} [extra] */
 const pack = (engine, extra = {}) => ({

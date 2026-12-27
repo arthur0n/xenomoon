@@ -1,12 +1,12 @@
 // migrate-one-copy (#146): a copy installed the old way (oldInstall below replays what the old
 // installCapabilities copied, on a temp framework tree built from domains/webapp + plugin/library)
 // is migrated to one framework copy.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { writeInstallOutput } from "../core/install-output.js";
 import { migrateOneCopy } from "./migrate-one-copy.js";
 import { checkRoots } from "../features/library/library-io.js";
@@ -19,10 +19,7 @@ const gitFreeEnv = Object.fromEntries(
 );
 
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "migrate-one-copy-test-"));
-after(() => {
-  fs.rmSync(tmp, { recursive: true, force: true });
-});
+const tmp = testTempDir("migrate-one-copy-test-");
 
 const hook = (/** @type {string} */ name) => ({
   matcher: "Bash",

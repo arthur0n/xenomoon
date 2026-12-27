@@ -2,16 +2,16 @@
 // issues repo, the code repo or a third repo (`flagRepos`). A code verb (commit, pr, push-check)
 // accepts only its code repo, keeps the issues repo and the `(issue N)` form, and refuses any other
 // value before any git or gh call; `new` takes the flag as its issues repo. Fake gh logs its argv.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"; // prettier-ignore
-import os from "node:os";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"; // prettier-ignore
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
 const CLI = fileURLToPath(new URL("./issuekit.js", import.meta.url));
-const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-repoflag-")));
+const ROOT = realpathSync(testTempDir("ik-repoflag-"));
 const CODE = "acme-co/acme-api";
 const ISSUES = "acme-co/acme-issues";
 const OTHER = "acme-co/acme-other";
@@ -27,9 +27,6 @@ const ENV = {
   GIT_COMMITTER_NAME: "Dev",
   GIT_COMMITTER_EMAIL: "dev@example.invalid",
 };
-after(() => {
-  rmSync(ROOT, { recursive: true, force: true });
-});
 
 /** Issue 5 exists in every repo, with the repo's own name as its title. @param {string} repo */
 const issue = (repo) => JSON.stringify({ number: 5, title: `Title in ${path.basename(repo)}`, state: "OPEN", url: "u", body: "How far: go live", labels: [{ name: "x" }], comments: [] }); // prettier-ignore

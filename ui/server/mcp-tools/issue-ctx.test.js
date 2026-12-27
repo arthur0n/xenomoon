@@ -3,11 +3,9 @@
 // names come through the test override; repos x, y, z.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-process.env.GAME_DIR = mkdtempSync(path.join(tmpdir(), "xeno-issuectx-"));
+process.env.GAME_DIR = testTempDir("xeno-issuectx-");
 const { resolveToolIssue, setToolIssueForTests } = await import("./issue-ctx.js");
 const { refuseQuestion } = await import("./question-gate.js");
 const { freeQuestionCard } = await import("./ask-tool.js");

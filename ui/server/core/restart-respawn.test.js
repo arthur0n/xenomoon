@@ -1,10 +1,10 @@
 // The self-restart's heir (#88): the plan (command + pid file) and the detached start, on a real
 // temp install folder; spawn and the pid-file write are fakes, so no process starts here.
-import { test, before, after } from "node:test";
+import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { respawnPlan, respawn } from "./restart-respawn.js";
 
 const ENTRY = "ui/server/core/index.js";
@@ -16,16 +16,12 @@ let install = "";
 let link = "";
 
 before(() => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "xm-respawn-")));
+  root = fs.realpathSync(testTempDir("xm-respawn-"));
   install = path.join(root, "install");
   fs.mkdirSync(path.join(install, "ui", "server", "core"), { recursive: true });
   fs.writeFileSync(path.join(install, ENTRY), "");
   link = path.join(root, "link");
   fs.symlinkSync(install, link);
-});
-
-after(() => {
-  fs.rmSync(root, { recursive: true, force: true });
 });
 
 const never = () => false;

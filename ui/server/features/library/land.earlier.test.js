@@ -1,17 +1,11 @@
 // A second flow of one issue (#214): a file the earlier flow's land wrote is not on the new flow's
 // land list. It is adopted as an earlier entry (hash unknown): never removed, never rewritten.
-import { after, test } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { earlierText, landClient, unlandedCount } from "./land.js";
-
-/** @type {string[]} */
-const made = [];
-after(() => {
-  for (const d of made) rmSync(d, { recursive: true, force: true });
-});
 
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
 /** @typedef {import("../../../lib/types.js").LandedEntry} LandedEntry */
@@ -22,9 +16,8 @@ const held = (slug, more = {}) => ({ kind: "business-rules", slug, description: 
 /** Issue 7's open flow over a mutable state `s` (held records, decisions to keep, land list); one
  * change folder, or two repos (alpha-app, alpha-site) when `repos`. @param {boolean} [repos] */
 function rig(repos = false) {
-  const app = mkdtempSync(path.join(tmpdir(), "land-earlier-app-"));
-  const site = mkdtempSync(path.join(tmpdir(), "land-earlier-site-"));
-  made.push(app, site);
+  const app = testTempDir("land-earlier-app-");
+  const site = testTempDir("land-earlier-site-");
   /** @type {{ held: object[], keep: object[], landed?: LandedEntry[] }} */
   const s = { held: [], keep: [] };
   const flowOf = () => ({ issue: "7", at: "build", triage: 0, fix: 0, design: { keep: s.keep }, held: s.held, landed: s.landed }); // prettier-ignore

@@ -3,11 +3,11 @@
 // never a real project.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const scratch = mkdtempSync(path.join(tmpdir(), "xeno-designundrop-"));
+const scratch = testTempDir("xeno-designundrop-");
 process.env.GAME_DIR = scratch;
 const { makeDesignTool } = await import("./design-tool.js");
 const { makeCallerQueue } = await import("../core/session-permissions.js");

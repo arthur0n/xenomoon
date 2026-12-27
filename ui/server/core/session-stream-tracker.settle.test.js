@@ -3,17 +3,14 @@
 // closes; the turn-end sweep of any session leaves a row with an id alone, so a helper running in
 // another session keeps its rows. The owner's wait card is never touched. Fake SDK messages over
 // the real tasks store in a temp GAME_DIR: no CLI, no GitHub.
-import { test, beforeEach, after } from "node:test";
+import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const project = mkdtempSync(path.join(tmpdir(), "xm-settle-"));
+const project = testTempDir("xm-settle-");
 process.env.GAME_DIR = project;
-after(() => {
-  rmSync(project, { recursive: true, force: true });
-});
 
 const { trackMessage, settleAllBackground } = await import("./session-stream-tracker.js");
 const { installFeatures } = await import("../start/install-features.js");

@@ -1,20 +1,17 @@
 // classifyConsequential gives a framework merge the hook's answer (#99): denied whatever policy.merge
 // says, while a merge in the project is classified by mergeDecision as before.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
 // config.js resolves PROJECT_DIR at import: point it at a throwaway project first.
 // It is `<wsRoot>/app`, so one test can make it a workspace child.
-const wsRoot = mkdtempSync(path.join(tmpdir(), "xm-uicontrol-"));
+const wsRoot = testTempDir("xm-uicontrol-");
 const project = path.join(wsRoot, "app");
 mkdirSync(project);
 process.env.GAME_DIR = project;
-after(() => {
-  rmSync(wsRoot, { recursive: true, force: true });
-});
 
 const { classifyConsequential, preToolGate, uiControlAllow, HAND_MERGE_DENY } =
   await import("./ui-control.js");

@@ -3,15 +3,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { changeDirFor, changeFolder } from "./change-folder.js";
 
 /** A project repo with the way `ways`, its `.issuekit.json` prefix `change`, HEAD on `branch`.
  * @param {Record<string, unknown>} ways @param {string} branch */
 function project(ways, branch) {
-  const dir = path.join(realpathSync(mkdtempSync(path.join(tmpdir(), "change-ways-"))), "proj");
+  const dir = path.join(realpathSync(testTempDir("change-ways-")), "proj");
   mkdirSync(path.join(dir, ".xenomoon"), { recursive: true });
   execFileSync("git", ["-C", dir, "init", "-q", "-b", branch]);
   writeFileSync(path.join(dir, ".xenomoon", "settings.json"), JSON.stringify({ waysOfWorking: ways })); // prettier-ignore

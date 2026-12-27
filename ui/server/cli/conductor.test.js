@@ -4,15 +4,14 @@ import http from "node:http";
 import {
   chmodSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import {
   DIRS_ENV,
   MAX_FACTS,
@@ -42,7 +41,7 @@ import { fileURLToPath } from "node:url";
 
 /** @typedef {import("../../lib/hub-rows.js").HubViewRow} HubViewRow */
 
-const root = mkdtempSync(path.join(tmpdir(), "conductor-test-"));
+const root = testTempDir("conductor-test-");
 const app = path.join(root, "alpha-app");
 const site = path.join(root, "alpha-site");
 const appChat = path.join(app, ".xenomoon", "chat");
@@ -242,7 +241,7 @@ ev({ type: "result", result: process.env.FAKE_ANSWER || "alpha-app needs you." }
  * @param {string[]} [argv] @param {string} [answer] the fake claude's result text */
 async function textRun(call, argv = ["--text", "how are the projects?"], answer = "") {
   const hub = await fakeHub(ROWS);
-  const tmp = mkdtempSync(path.join(tmpdir(), "conductor-run-"));
+  const tmp = testTempDir("conductor-run-");
   const home = path.join(tmp, "home");
   /** @type {Record<string, string>} */
   const env = {
@@ -425,7 +424,7 @@ test("the greeting asks for a full sentence and says how to send fewer than thre
 /** A fake say in a fresh folder: each call appends its arguments and stdin to calls.json there.
  * @returns {{ dir: string, bin: string, calls: () => { args: string[], stdin: string }[] }} */
 function fakeSay() {
-  const dir = mkdtempSync(path.join(tmpdir(), "conductor-say-"));
+  const dir = testTempDir("conductor-say-");
   const bin = path.join(dir, "say");
   writeFileSync(
     bin,

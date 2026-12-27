@@ -3,22 +3,19 @@
 // refused like a typed `gh pr merge`; a terminal session keeps today's answer.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { HAND_MERGE_DENY, handMergeIn } from "./consequential.js";
+import { testTempDir } from "./test-temp-dir.js";
 
 const GATE = fileURLToPath(new URL("../../plugin/hooks/consequential-gate.mjs", import.meta.url));
 const FRAMEWORK = fileURLToPath(new URL("../..", import.meta.url));
-const tmp = mkdtempSync(path.join(os.tmpdir(), "xm-graphql-merge-"));
+const tmp = testTempDir("xm-graphql-merge-");
 const PROJECT = path.join(tmp, "project");
 mkdirSync(path.join(PROJECT, ".xenomoon"), { recursive: true });
 writeFileSync(path.join(PROJECT, ".xenomoon", "settings.json"), JSON.stringify({ policy: { merge: "allow" } })); // prettier-ignore
-after(() => {
-  rmSync(tmp, { recursive: true, force: true });
-});
 
 const GRAPHQL = [
   `gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: "PR_kw1"}) { clientMutationId } }'`,

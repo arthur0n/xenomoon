@@ -1,10 +1,10 @@
 // #179: the package gate's decision on injected readers (no git; temp files only for the default package.json reader).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { NO_DESIGN, packageDecision, packageGate, readPackageJson } from "./package-gate.js";
+import { testTempDir } from "./test-temp-dir.js";
 
 const EXT = "package: add dev left-pad@1.3.0 package: remove dev old-dep@1.0.0";
 const PKG = { devDependencies: { "old-dep": "1.0.0" } };
@@ -133,31 +133,23 @@ test("the owner's No on the flow of a second install folder of one command refus
 });
 
 test("the default package.json reader: absent, malformed, scalar or array is none; an object is read", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "pkg-read-"));
-  try {
-    /** @param {string} text */
-    const read = (text) => (writeFileSync(path.join(dir, "package.json"), text), readPackageJson(dir)); // prettier-ignore
-    assert.equal(readPackageJson(dir), null);
-    assert.equal(read("{ not json"), null);
-    assert.equal(read("42"), null);
-    assert.equal(read("[1, 2]"), null);
-    assert.deepEqual(read("{}"), {});
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const dir = testTempDir("pkg-read-");
+  /** @param {string} text */
+  const read = (text) => (writeFileSync(path.join(dir, "package.json"), text), readPackageJson(dir)); // prettier-ignore
+  assert.equal(readPackageJson(dir), null);
+  assert.equal(read("{ not json"), null);
+  assert.equal(read("42"), null);
+  assert.equal(read("[1, 2]"), null);
+  assert.deepEqual(read("{}"), {});
 });
 
 test("a removal whose folder has no readable package.json is refused through the default reader", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "pkg-gate-"));
-  try {
-    const { packageJson: _drop, ...rd } = readersOf();
-    rd.inCheckout = () => () => true;
-    rd.branch = () => "fix/179-x";
-    const v = packageGate("rtk yarn remove old-dep", { installDir: dir, projectDir: "/p", readers: rd }); // prettier-ignore
-    assert.deepEqual(v, { allow: false, why: "The package.json of the install folder could not be read.", external: EXT }); // prettier-ignore
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const dir = testTempDir("pkg-gate-");
+  const { packageJson: _drop, ...rd } = readersOf();
+  rd.inCheckout = () => () => true;
+  rd.branch = () => "fix/179-x";
+  const v = packageGate("rtk yarn remove old-dep", { installDir: dir, projectDir: "/p", readers: rd }); // prettier-ignore
+  assert.deepEqual(v, { allow: false, why: "The package.json of the install folder could not be read.", external: EXT }); // prettier-ignore
 });
 
 test("main under push-to-main matches only exactly one issue at Build", () => {

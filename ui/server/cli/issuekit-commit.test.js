@@ -2,9 +2,9 @@
 // at most 300 characters. A fake gh records every call; nothing reaches gh or the network.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import {
   recordOverrideOrRefuse,
   REASON_MAX,
@@ -194,13 +194,12 @@ test("commit argv: the commit runs with an explicit --cleanup=whitespace before 
 /** @param {() => void} fn */
 function inEmptyDir(fn) {
   const before = process.cwd();
-  const dir = mkdtempSync(path.join(tmpdir(), "issuekit-commit-"));
+  const dir = testTempDir("issuekit-commit-");
   process.chdir(dir);
   try {
     fn();
   } finally {
     process.chdir(before);
-    rmSync(dir, { recursive: true, force: true });
   }
 }
 
@@ -269,7 +268,7 @@ const g = (args, cwd) => run("git", args, { cwd }).out;
  * @param {Record<string, string>} base @param {(dir: string) => void} change
  */
 function tempRepo(base, change) {
-  const dir = mkdtempSync(path.join(tmpdir(), "issuekit-split-"));
+  const dir = testTempDir("issuekit-split-");
   g(["init", "-q"], dir);
   for (const [k, v] of [
     ["user.email", "t@example.invalid"],
@@ -342,11 +341,6 @@ const lastCommits = (dir, n) =>
       return { subject, files: rest.filter(Boolean).map((l) => l.replace(/\t/g, " ")) };
     });
 
-/** @param {string} dir */
-const done = (dir) => {
-  rmSync(dir, { recursive: true, force: true });
-};
-
 test("commit split: code + tests + docs staged → three commits in order, one gate call, labels once", () => {
   const { dir } = tempRepo({}, (d) => {
     writeFileSync(path.join(d, "a.js"), "a\n");
@@ -365,7 +359,6 @@ test("commit split: code + tests + docs staged → three commits in order, one g
   assert.equal(r.gateCalls, 1);
   assert.equal(r.labels, 1);
   assert.equal(r.out.filter((l) => l.startsWith("committed ")).length, 3);
-  done(dir);
 });
 
 test("commit rule (#161): a 3-line body is refused before the gate is asked; 2 lines commit with (#5)", () => {
@@ -379,7 +372,6 @@ test("commit rule (#161): a 3-line body is refused before the gate is asked; 2 l
   const ok = commitIn(dir, "fix: x\n\none\ntwo");
   assert.equal(ok.error, null);
   assert.equal(g(["log", "-1", "--format=%B"], dir).trim(), "fix: x (#5)\n\none\ntwo");
-  done(dir);
 });
 
 test("commit (#234): a subject citing (#5, slice 1) commits as it is, the test: commit too; no second (#5)", () => {
@@ -391,7 +383,6 @@ test("commit (#234): a subject citing (#5, slice 1) commits as it is, the test: 
   assert.equal(r.error, null);
   assert.deepEqual(lastCommits(dir, 2).map((c) => c.subject), ["fix: x (#5, slice 1)", "test: x (#5, slice 1)"]); // prettier-ignore
   assert.equal(g(["rev-list", "--count", "HEAD"], dir), "3");
-  done(dir);
 });
 
 test("commit message (#234): (#N, slice K) is kept in both forms; (#147, #76) for 147 is refused naming (#76)", () => {
@@ -412,7 +403,6 @@ test("commit split: only code staged → one commit with the subject verbatim", 
   assert.deepEqual(lastCommits(dir, 1), [{ subject: "feat: one thing (#5)", files: ["A a.js"] }]);
   assert.equal(g(["rev-list", "--count", "HEAD"], dir), "2");
   assert.equal(r.labels, 1);
-  done(dir);
 });
 
 test("commit split: tests + chore only → two commits, the second chore: when no doc is in it", () => {
@@ -428,7 +418,6 @@ test("commit split: tests + chore only → two commits, the second chore: when n
     { subject: "chore: two kinds (#5)", files: ["A ci.yml"] },
   ]);
   assert.equal(g(["rev-list", "--count", "HEAD"], dir), "3");
-  done(dir);
 });
 
 test("commit split: a rename across kinds and a deletion land in the right commits; unstaged edits stay unstaged", () => {
@@ -448,7 +437,6 @@ test("commit split: a rename across kinds and a deletion land in the right commi
     { subject: "docs: move it (#5)", files: ["D gone.md"] },
   ]);
   assert.equal(g(["status", "--porcelain"], dir), "M keep.js");
-  done(dir);
 });
 
 test("commit split: a failure on the 2nd commit keeps the 1st, names the kinds left, stages them again, sets no label", () => {
@@ -476,7 +464,6 @@ test("commit split: a failure on the 2nd commit keeps the 1st, names the kinds l
   ]);
   assert.equal(r.gateCalls, 1);
   assert.equal(r.labels, 0);
-  done(dir);
 });
 
 test("commit split: run from a subfolder, the repo-relative paths still split at the top level (#138 item 6)", () => {
@@ -491,7 +478,6 @@ test("commit split: run from a subfolder, the repo-relative paths still split at
     { subject: "fix: from a subfolder (#5)", files: ["A app/a.js"] },
     { subject: "docs: from a subfolder (#5)", files: ["A app/README.md"] },
   ]);
-  done(dir);
 });
 
 // #151: "How far: no commit" refuses before the gate is asked; "How far: commit" commits as before.
@@ -499,22 +485,18 @@ test("commit how far: no commit refuses before the gate, nothing committed; comm
   const { dir } = tempRepo({}, (d) => {
     writeFileSync(path.join(d, "a.js"), "a\n");
   });
-  try {
-    const head = g(["rev-parse", "HEAD"], dir);
-    const no = commitIn(dir, "fix: a", "How far: no commit\n");
-    assert.match(no.error?.message ?? "", /How far line refuses this commit/);
-    assert.match(no.error?.message ?? "", /Issue #5 has "How far: no commit", so a commit is past/);
-    assert.match(no.error?.message ?? "", /stays staged and uncommitted for the owner/);
-    assert.equal(no.gateCalls, 0);
-    assert.equal(no.labels, 0);
-    assert.equal(g(["rev-parse", "HEAD"], dir), head);
-    const yes = commitIn(dir, "fix: a", "How far: commit\n");
-    assert.equal(yes.error, null);
-    assert.equal(yes.gateCalls, 1);
-    assert.notEqual(g(["rev-parse", "HEAD"], dir), head);
-  } finally {
-    done(dir);
-  }
+  const head = g(["rev-parse", "HEAD"], dir);
+  const no = commitIn(dir, "fix: a", "How far: no commit\n");
+  assert.match(no.error?.message ?? "", /How far line refuses this commit/);
+  assert.match(no.error?.message ?? "", /Issue #5 has "How far: no commit", so a commit is past/);
+  assert.match(no.error?.message ?? "", /stays staged and uncommitted for the owner/);
+  assert.equal(no.gateCalls, 0);
+  assert.equal(no.labels, 0);
+  assert.equal(g(["rev-parse", "HEAD"], dir), head);
+  const yes = commitIn(dir, "fix: a", "How far: commit\n");
+  assert.equal(yes.error, null);
+  assert.equal(yes.gateCalls, 1);
+  assert.notEqual(g(["rev-parse", "HEAD"], dir), head);
 });
 
 // #151: a body gh cannot fetch gives no How-far refusal from the command; the gate (hook) decides.
@@ -522,13 +504,9 @@ test("commit how far: a failed body fetch is no refusal from the command; the ga
   const { dir } = tempRepo({}, (d) => {
     writeFileSync(path.join(d, "a.js"), "a\n");
   });
-  try {
-    const head = g(["rev-parse", "HEAD"], dir);
-    const r = commitIn(dir, "fix: a", null);
-    assert.equal(r.error, null);
-    assert.equal(r.gateCalls, 1);
-    assert.notEqual(g(["rev-parse", "HEAD"], dir), head);
-  } finally {
-    done(dir);
-  }
+  const head = g(["rev-parse", "HEAD"], dir);
+  const r = commitIn(dir, "fix: a", null);
+  assert.equal(r.error, null);
+  assert.equal(r.gateCalls, 1);
+  assert.notEqual(g(["rev-parse", "HEAD"], dir), head);
 });

@@ -2,12 +2,10 @@
 // alpha-site's tree, not alpha-app's; a review of a repo with no tree is refused, naming it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
 process.env.XENOMOON_DOMAIN ??= "webapp";
-process.env.GAME_DIR = mkdtempSync(path.join(tmpdir(), "xeno-reject-repo-"));
+process.env.GAME_DIR = testTempDir("xeno-reject-repo-");
 const { rejectFinding } = await import("./reject-finding-tool.js");
 const { makeCallerQueue } = await import("../core/session-permissions.js");
 

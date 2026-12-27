@@ -1,12 +1,12 @@
 // The owner's continue (#168): the note is written before the pause ends, each live session gets one
 // continue turn, the first read removes the note, a newer pause drops the note and the unread turn,
 // and POST /api/continue answers for this project only.
-import { test, after, beforeEach, mock } from "node:test";
+import { test, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { clearPause, continueProject, isPaused, makeContinuePost, setPause } from "./pause.js";
 import {
   CONTINUE_TEXT,
@@ -21,10 +21,7 @@ import { createInbox } from "../../core/connection.js";
 import { countPushes } from "../../core/turn-end.js";
 import { runningCount } from "../../core/http/status.js";
 
-const project = mkdtempSync(path.join(tmpdir(), "xm-continue-"));
-after(() => {
-  rmSync(project, { recursive: true, force: true });
-});
+const project = testTempDir("xm-continue-");
 beforeEach(() => {
   rmSync(path.join(project, ".xenomoon"), { recursive: true, force: true });
 });

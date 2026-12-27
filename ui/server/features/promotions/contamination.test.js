@@ -2,10 +2,10 @@
 // not deprecated, in the internal and the client library, through one line derivation.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseJSON } from "../../../lib/json.js";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import {
   businessTermsFor,
   denylistFor,
@@ -24,12 +24,7 @@ const CLIENT = "a customer account is closed only after its last invoice is paid
 
 /** @param {(dir: string) => void} fn */
 function withProject(fn) {
-  const dir = mkdtempSync(path.join(tmpdir(), "xm-terms-"));
-  try {
-    fn(dir);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  fn(testTempDir("xm-terms-"));
 }
 
 /** @param {string} root @param {string} kind @param {string} slug @param {string} body @param {string} [status] */

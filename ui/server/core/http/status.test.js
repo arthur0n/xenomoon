@@ -4,9 +4,9 @@
 process.env.XENOMOON_DOMAIN ??= "webapp";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 const { statusPayload, statusEnv, statusName } = await import("./status.js");
 const { projectName, hubName, projectState } = await import("./project-state.js");
 const { startSetup } = await import("../first-boot.js");
@@ -149,14 +149,10 @@ test("statusEnv() is resolved once (same object on every call)", () => {
 });
 
 test("projectName reads package.json name, else falls back to the dir basename", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "xm-status-"));
-  try {
-    assert.equal(projectName(dir), path.basename(dir));
-    writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "my-app" }));
-    assert.equal(projectName(dir), "my-app");
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const dir = testTempDir("xm-status-");
+  assert.equal(projectName(dir), path.basename(dir));
+  writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "my-app" }));
+  assert.equal(projectName(dir), "my-app");
 });
 
 test("statusName is the project's name in the install's projects map, else the display name", () => {
@@ -179,49 +175,35 @@ test("statusName is the project's name in the install's projects map, else the d
 });
 
 test("/api/state's name is the hub's name for the project, else its package.json name", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "xm-status-alpha-"));
-  const install = mkdtempSync(path.join(tmpdir(), "xm-status-install-"));
-  try {
-    writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "alpha-pkg" }));
-    assert.equal(hubName(dir, install), "alpha-pkg");
-    assert.equal(projectState(dir, install).name, "alpha-pkg");
-    const map = { projects: { alpha: { dir, port: 4001 } } };
-    writeFileSync(path.join(install, ".xenomoon.json"), JSON.stringify(map));
-    assert.equal(hubName(dir, install), "alpha");
-    assert.equal(projectState(dir, install).name, "alpha");
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-    rmSync(install, { recursive: true, force: true });
-  }
+  const dir = testTempDir("xm-status-alpha-");
+  const install = testTempDir("xm-status-install-");
+  writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "alpha-pkg" }));
+  assert.equal(hubName(dir, install), "alpha-pkg");
+  assert.equal(projectState(dir, install).name, "alpha-pkg");
+  const map = { projects: { alpha: { dir, port: 4001 } } };
+  writeFileSync(path.join(install, ".xenomoon.json"), JSON.stringify(map));
+  assert.equal(hubName(dir, install), "alpha");
+  assert.equal(projectState(dir, install).name, "alpha");
 });
 
 test("/api/state carries the install folder as installDir, next to the project folder", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "xm-status-beta-"));
-  const install = mkdtempSync(path.join(tmpdir(), "xm-status-install-"));
-  try {
-    const state = projectState(dir, install);
-    assert.equal(state.dir, dir);
-    assert.equal(state.installDir, install);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-    rmSync(install, { recursive: true, force: true });
-  }
+  const dir = testTempDir("xm-status-beta-");
+  const install = testTempDir("xm-status-install-");
+  const state = projectState(dir, install);
+  assert.equal(state.dir, dir);
+  assert.equal(state.installDir, install);
 });
 
 test("/api/state says needsSetup while a project with a Claude life is not set up, and false once its setup started", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "xm-status-setup-"));
-  const plain = mkdtempSync(path.join(tmpdir(), "xm-status-plain-"));
-  const install = mkdtempSync(path.join(tmpdir(), "xm-status-install-"));
-  try {
-    assert.equal(projectState(plain, install).needsSetup, false);
-    writeFileSync(path.join(dir, "CLAUDE.md"), "# p\n");
-    assert.equal(projectState(dir, install).needsSetup, true);
-    assert.equal(
-      startSetup(() => {}, { projectDir: dir }),
-      true,
-    );
-    assert.equal(projectState(dir, install).needsSetup, false); // a page that connects later
-  } finally {
-    for (const d of [dir, plain, install]) rmSync(d, { recursive: true, force: true });
-  }
+  const dir = testTempDir("xm-status-setup-");
+  const plain = testTempDir("xm-status-plain-");
+  const install = testTempDir("xm-status-install-");
+  assert.equal(projectState(plain, install).needsSetup, false);
+  writeFileSync(path.join(dir, "CLAUDE.md"), "# p\n");
+  assert.equal(projectState(dir, install).needsSetup, true);
+  assert.equal(
+    startSetup(() => {}, { projectDir: dir }),
+    true,
+  );
+  assert.equal(projectState(dir, install).needsSetup, false); // a page that connects later
 });

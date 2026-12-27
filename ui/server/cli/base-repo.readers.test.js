@@ -3,12 +3,12 @@
 // its base repo alpha-site, whose commit "fix: theirs (#5)" cites a number equal to our open #5.
 // Our own commit (#7) and the update merge's own number (#8) still count; a broken mark stops; a
 // plain merge with no mark (no base repo) reads as before. Real git, never the network.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"; // prettier-ignore
-import os from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"; // prettier-ignore
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { fileURLToPath } from "node:url";
 import { GIT_ENV, commit, git, originAs, repoWithOrigin, updateMerge } from "./base-repo.fixture.js"; // prettier-ignore
 import { baseByAncestry } from "./base-repo.js";
@@ -19,10 +19,7 @@ import { mainCommitOf } from "./issue-landing.js";
 import { cites, citesSteps, emptyFacts } from "../features/tasks/publish-check.repos.js";
 import { makeLandingCheck, realGit, runSync } from "../features/tasks/outside-landing.js";
 
-const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-base-readers-")));
-after(() => {
-  rmSync(ROOT, { recursive: true, force: true });
-});
+const ROOT = realpathSync(testTempDir("ik-base-readers-"));
 const APP = repoWithOrigin(path.join(ROOT, "alpha-app"));
 const SITE = path.join(ROOT, "alpha-site");
 mkdirSync(SITE);

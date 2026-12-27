@@ -3,11 +3,11 @@
 // its exit; repair → Fix; blocked → a record, and the same refusal is not run again unchanged.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const scratch = mkdtempSync(path.join(tmpdir(), "xeno-publish-tool-"));
+const scratch = testTempDir("xeno-publish-tool-");
 process.env.GAME_DIR = scratch;
 const store = await import("../features/tasks/tasks-store.js");
 const { clearPause, setPause } = await import("../features/tasks/pause.js");
@@ -420,14 +420,13 @@ test("sync hold: refused naming the hold file, nothing runs, no move, nothing wr
 });
 
 test("sync hold only at the workspace root, server bound to a child repo: refused", async () => {
-  const root = mkdtempSync(path.join(tmpdir(), "xeno-publish-ws-"));
+  const root = testTempDir("xeno-publish-ws-");
   const child = path.join(root, "app");
   mkdirSync(child, { recursive: true });
   setHold(root);
   writeFileSync(path.join(root, ".xenomoon", "workspace.json"), JSON.stringify({ version: 1, repos: [{ name: "app", path: "app", remote: "git@example.com:o/app.git" }] })); // prettier-ignore
   const r = rig({ projectDir: child });
   const out = await r.call({ issue: 159 });
-  rmSync(root, { recursive: true, force: true });
   assert.equal(HELD.exec(out)?.[1], path.join(root, ".xenomoon", "sync-hold.json"));
   assert.deepEqual(r.ran, []);
 });

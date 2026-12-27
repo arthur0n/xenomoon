@@ -2,15 +2,15 @@
 // Every git/gh call goes through the fake runner; nothing is spawned.
 import { test, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { asProjectServer } from "../../core/gh-identity-test-support.js";
 
 after(asProjectServer("octo-cat")); // the project server installed the block user (#140)
 
 // config.js fixes PROJECT_DIR at import time from GAME_DIR: point it at a scratch project first.
-const dir = mkdtempSync(path.join(tmpdir(), "pulse-issues-repo-"));
+const dir = testTempDir("pulse-issues-repo-");
 mkdirSync(path.join(dir, ".xenomoon"));
 process.env.GAME_DIR = dir;
 process.env.XENOMOON_DOMAIN ??= "webapp"; // config.js needs a domain; the scratch dir has none
@@ -57,9 +57,6 @@ function fake(origin = true) {
 
 afterEach(() => {
   rmSync(MANIFEST, { force: true });
-});
-after(() => {
-  rmSync(dir, { recursive: true, force: true });
 });
 
 test("no issuesRepo: the issue and PR argv are today's, no -R", async () => {

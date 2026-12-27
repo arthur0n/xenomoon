@@ -5,10 +5,11 @@
 // nothing red — these tests are the gate that was missing.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { parseJSON } from "../../lib/json.js";
 import { execFileSync } from "node:child_process";
 import { isInstallDir, parseRegistry, registryValue, resolveInstall } from "./install-registry.js";
@@ -21,7 +22,7 @@ const pkg = /** @type {{ name: string, bin?: Record<string, string> }} */ (
 /** A throwaway directory whose package.json carries `name`.
  * @param {string | undefined} name @returns {string} */
 function dirNamed(name) {
-  const dir = mkdtempSync(path.join(tmpdir(), "xm-install-"));
+  const dir = testTempDir("xm-install-");
   writeFileSync(path.join(dir, "package.json"), JSON.stringify(name ? { name } : {}));
   return dir;
 }
@@ -48,7 +49,7 @@ test("installs created before the rename are still installs", () => {
 test("an unrelated package directory is not an install", () => {
   assert.equal(isInstallDir(dirNamed("some-other-app")), false);
   assert.equal(isInstallDir(dirNamed(undefined)), false);
-  assert.equal(isInstallDir(mkdtempSync(path.join(tmpdir(), "xm-empty-"))), false);
+  assert.equal(isInstallDir(testTempDir("xm-empty-")), false);
 });
 
 /** Expect a refusal whose reason names `field`.
@@ -204,7 +205,7 @@ test("registerInstall: an install with a projects map drops its old string and t
     path.join(install, ".xenomoon.json"),
     JSON.stringify({ projects: { app: { dir: "/w/app" } } }),
   );
-  const registry = path.join(mkdtempSync(path.join(tmpdir(), "xm-reg-")), "installs.json");
+  const registry = path.join(testTempDir("xm-reg-"), "installs.json");
   writeFileSync(registry, JSON.stringify({ version: 1, installs: { [install]: "/w/old" } }));
   assert.deepEqual(registerInChild(registry, install, "/w/new"), { [install]: null });
 });
@@ -234,7 +235,7 @@ function registerInChild(registry, install, projectDir) {
 test("registerInstall: a dead install listed is pruned and the new one is added", () => {
   const install = dirNamed("xenomoon");
   const dead = path.join(tmpdir(), "xm-no-such-install-alpha-app");
-  const registry = path.join(mkdtempSync(path.join(tmpdir(), "xm-reg-")), "installs.json");
+  const registry = path.join(testTempDir("xm-reg-"), "installs.json");
   writeFileSync(registry, JSON.stringify({ version: 1, installs: { [dead]: "/w/alpha-app" } }));
   assert.deepEqual(registerInChild(registry, install, "/w/alpha-site"), {
     [install]: "/w/alpha-site",
@@ -243,7 +244,7 @@ test("registerInstall: a dead install listed is pruned and the new one is added"
 
 test("registerInstall: a registry whose folder does not exist yet is created", () => {
   const install = dirNamed("xenomoon");
-  const registry = path.join(mkdtempSync(path.join(tmpdir(), "xm-reg-")), "home", "installs.json");
+  const registry = path.join(testTempDir("xm-reg-"), "home", "installs.json");
   assert.deepEqual(registerInChild(registry, install, "/w/alpha-app"), {
     [install]: "/w/alpha-app",
   });

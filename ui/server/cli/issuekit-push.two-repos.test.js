@@ -1,16 +1,16 @@
 // push-check with issues in one repo and code in another (#140): the cited issue is read from the
 // issues repo, the PR and CI runs from the code repo. The fake gh gives issue 5 a blocking label and
 // a red run in the WRONG repo of each pair, so a read from the wrong repo turns PASS into STOP.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"; // prettier-ignore
-import os from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"; // prettier-ignore
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
 const CLI = fileURLToPath(new URL("./issuekit.js", import.meta.url));
-const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-pushtwo-")));
+const ROOT = realpathSync(testTempDir("ik-pushtwo-"));
 const CLONE = path.join(ROOT, "clone");
 const BIN = path.join(ROOT, "bin");
 const LOG = path.join(ROOT, "gh.log");
@@ -25,9 +25,6 @@ const ENV = {
   GIT_COMMITTER_NAME: "acme-bot",
   GIT_COMMITTER_EMAIL: "dev@example.invalid",
 };
-after(() => {
-  rmSync(ROOT, { recursive: true, force: true });
-});
 
 /** @param {string} cwd @param {string[]} args */
 const git = (cwd, args) => {

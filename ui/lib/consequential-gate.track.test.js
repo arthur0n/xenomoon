@@ -2,19 +2,16 @@
 // `issuekit worktree`, for the main agent and a sub-agent; a branch with --no-track passes.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync } from "node:fs";
 import path from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { TRACK_BASE_DENY } from "./consequential.track.js";
+import { testTempDir } from "./test-temp-dir.js";
 
 const GATE = fileURLToPath(new URL("../../plugin/hooks/consequential-gate.mjs", import.meta.url));
-const project = mkdtempSync(path.join(os.tmpdir(), "xm-track-gate-"));
+const project = testTempDir("xm-track-gate-");
 mkdirSync(path.join(project, ".xenomoon"));
-after(() => {
-  rmSync(project, { recursive: true, force: true });
-});
 
 /** @typedef {{ permissionDecision: string, permissionDecisionReason: string }} Out */
 

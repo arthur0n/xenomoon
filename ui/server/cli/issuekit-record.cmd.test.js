@@ -2,9 +2,9 @@
 // every call; no test reaches gh or the network. Each project is a temp folder.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { cmdRecord } from "./issuekit-record.js";
 import { answerHowFar } from "./issuekit-record.fixture.js";
 import { cmdAttempt } from "./issuekit-attempt.js";
@@ -50,7 +50,7 @@ const bodyOf = (c) => {
 const writes = (calls) =>
   calls.filter((c) => c.args.includes("-X") || (c.args[0] === "issue" && c.args[1] !== "view"));
 
-const project = () => mkdtempSync(path.join(tmpdir(), "record-cmd-"));
+const project = () => testTempDir("record-cmd-");
 /** @param {string} dir */
 const evidenceFiles = (dir, issue = 7) => {
   const d = path.join(dir, ".xenomoon", "evidence", "octo__app", String(issue));
@@ -322,7 +322,7 @@ test("every refusal throws, makes no gh write call, saves no evidence file, and 
 
 /** A source file outside the project. @param {string} text */
 const sourceIn = (text) => {
-  const p = path.join(mkdtempSync(path.join(tmpdir(), "record-src-")), "out.txt");
+  const p = path.join(testTempDir("record-src-"), "out.txt");
   writeFileSync(p, text);
   return p;
 };

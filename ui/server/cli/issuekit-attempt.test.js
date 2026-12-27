@@ -3,16 +3,9 @@
 // fake gh answers every call; no test reaches gh or the network. Each project is a temp folder.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { cmdAttempt, cmdResolve } from "./issuekit-attempt.js";
 import { parseObject } from "./issuekit-lib.js";
 import { ATTEMPT_RE, resultOf } from "./issuekit-show.js";
@@ -62,7 +55,7 @@ const labelled = (calls, label) =>
     (c) => c.args[1] === "edit" && c.args.includes("--add-label") && c.args.includes(label),
   );
 
-const tmp = (/** @type {string} */ p) => mkdtempSync(path.join(tmpdir(), p));
+const tmp = (/** @type {string} */ p) => testTempDir(p);
 /** Put TMPDIR back as it was. Assigning undefined would store the text "undefined" (Linux CI has no TMPDIR).
  * @param {string | undefined} was */
 const restoreTmpdir = (was) => {

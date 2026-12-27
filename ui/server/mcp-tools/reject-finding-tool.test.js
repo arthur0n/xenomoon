@@ -3,12 +3,10 @@
 // commit; posted first, saved only after the post.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
 process.env.XENOMOON_DOMAIN ??= "webapp";
-process.env.GAME_DIR = mkdtempSync(path.join(tmpdir(), "xeno-reject-"));
+process.env.GAME_DIR = testTempDir("xeno-reject-");
 const { rejectFinding } = await import("./reject-finding-tool.js");
 const { makeCanUseTool, makeCallerQueue, REJECT_FINDING_TOOL } = await import("../core/session-permissions.js"); // prettier-ignore
 const { trackMessage } = await import("../core/session-stream-tracker.js");

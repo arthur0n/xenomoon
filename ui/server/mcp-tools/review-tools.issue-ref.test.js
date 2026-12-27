@@ -3,11 +3,9 @@
 // by each tool with the resolver's reason, before anything runs.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const TMP = mkdtempSync(path.join(tmpdir(), "xeno-issue-ref-tools-"));
+const TMP = testTempDir("xeno-issue-ref-tools-");
 process.env.XENOMOON_DOMAIN = "webapp";
 process.env.GAME_DIR = TMP;
 const store = await import("../features/tasks/tasks-store.js");

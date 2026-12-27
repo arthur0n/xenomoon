@@ -4,11 +4,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { projectSettingsFile } from "../../lib/project-paths.js";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
 const CONFIG = path.join(path.dirname(fileURLToPath(import.meta.url)), "config.js");
 
@@ -28,12 +28,8 @@ function inChild(projectDir, body, flags = []) {
 
 /** @param {(dir: string) => void} fn */
 function withProject(fn) {
-  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "xm-cfgsettings-")));
-  try {
-    fn(dir);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const dir = realpathSync(testTempDir("xm-cfgsettings-"));
+  fn(dir);
 }
 
 /** @param {string} dir @param {unknown} data */

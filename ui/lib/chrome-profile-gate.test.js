@@ -3,12 +3,12 @@
 // the process (stdin, the settings file, the deny JSON) is spawned twice only.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseJSON } from "./json.js";
+import { testTempDir } from "./test-temp-dir.js";
 
 const HOOK = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -83,10 +83,7 @@ test("no refusal reason contains the project's id or the requested id", () => {
     for (const id of [ID1, ID2]) assert.ok(!reason.includes(id));
 });
 
-const root = mkdtempSync(path.join(os.tmpdir(), "chrome-gate-"));
-after(() => {
-  rmSync(root, { recursive: true, force: true });
-});
+const root = testTempDir("chrome-gate-");
 
 /** Run the hook with `input` on stdin; the process folder is the temp root, never a project.
  * @param {string} input */

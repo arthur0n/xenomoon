@@ -5,11 +5,9 @@
 // with the owner's card holding them.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-process.env.GAME_DIR = mkdtempSync(path.join(tmpdir(), "xeno-publish-review-"));
+process.env.GAME_DIR = testTempDir("xeno-publish-review-");
 const store = await import("../features/tasks/tasks-store.js");
 const { COUNTS, FINDINGS, HEAD, OLD, flow, receipt, rig, seed } = await import("./publish-review-test-support.js"); // prettier-ignore
 

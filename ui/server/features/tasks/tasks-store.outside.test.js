@@ -3,19 +3,16 @@
 // before the dynamic import.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 
-const root = realpathSync(mkdtempSync(path.join(tmpdir(), "xeno-store-outside-")));
+const root = realpathSync(testTempDir("xeno-store-outside-"));
 mkdirSync(path.join(root, ".xenomoon"), { recursive: true });
 process.env.GAME_DIR = root;
 const store = await import("./tasks-store.js");
 const { landOutside } = await import("./tasks-store.outside-land.js");
 const { heldMissingAtRef, useOutsideCheck } = await import("./tasks-store.outside.js");
-test.after(() => {
-  rmSync(root, { recursive: true, force: true });
-});
 
 const NOW = "2026-12-17T10:00:00.000Z";
 const SHA = "b".repeat(40);

@@ -2,14 +2,13 @@
 // cap, missing roots, and `issue` switching the client part to the change folder.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { createRecord } from "../features/library/record-ops.js";
 import { makeLibraryTool } from "./library-tool.js";
 import { SEARCH_CAP } from "./library-tool.search.js";
 
-const tmp = (/** @type {string} */ p) => mkdtempSync(path.join(tmpdir(), `library-search-${p}-`));
+const tmp = (/** @type {string} */ p) => testTempDir(`library-search-${p}-`);
 
 /** A project, a change folder for issue 7, a domain library, and `search` over them. */
 function setup() {

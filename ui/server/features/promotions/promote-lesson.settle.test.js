@@ -2,9 +2,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"; // prettier-ignore
-import { tmpdir } from "node:os";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"; // prettier-ignore
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { createRecord } from "../library/record-ops.js";
 import { CHANGED_WHY, PACK_DIFFERS_WHY, settleLessons, settleLessonsAtStart } from "./promote-lesson.settle.js"; // prettier-ignore
 
@@ -12,7 +12,7 @@ import { CHANGED_WHY, PACK_DIFFERS_WHY, settleLessons, settleLessonsAtStart } fr
 
 /** @param {(t: { dir: string, pack: string, file: string, row: LessonPromotion, arrive: () => void }) => void} fn */
 function withLesson(fn) {
-  const dir = mkdtempSync(path.join(tmpdir(), "xm-settle-"));
+  const dir = testTempDir("xm-settle-");
   const pack = path.join(dir, "pack-library");
   const { file } = createRecord(
     { root: path.join(dir, ".claude/library"), domainRoot: null },
@@ -26,11 +26,7 @@ function withLesson(fn) {
     mkdirSync(path.join(pack, "findings"), { recursive: true });
     writeFileSync(path.join(pack, "findings/retry-limit.md"), "the pack copy\n");
   };
-  try {
-    fn({ dir, pack, file, row, arrive });
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  fn({ dir, pack, file, row, arrive });
 }
 
 test("a lesson in the pack is removed from the project and its kind index rebuilt", () => {

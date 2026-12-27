@@ -3,9 +3,10 @@
 // `acme/none`, which does not exist.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { ghTestRefusal, resolveCmd } from "./gh-test-guard.js";
 import { run } from "./issuekit-lib.js";
 import { defaultRun } from "../mcp-tools/publish-parts.io.js";
@@ -44,12 +45,8 @@ test(
 
 test("a gh read, and a write to a fake gh in the temp dir, are not refused", () => {
   assert.equal(ghTestRefusal("gh", ["issue", "view", "999999999", "-R", "acme/none"]), null);
-  const bin = mkdtempSync(path.join(tmpdir(), "gh-guard-"));
-  try {
-    writeFileSync(path.join(bin, "gh"), "#!/bin/sh\nexit 0\n");
-    chmodSync(path.join(bin, "gh"), 0o755);
-    assert.equal(ghTestRefusal("gh", REOPEN, { ...process.env, PATH: bin }), null);
-  } finally {
-    rmSync(bin, { recursive: true, force: true });
-  }
+  const bin = testTempDir("gh-guard-");
+  writeFileSync(path.join(bin, "gh"), "#!/bin/sh\nexit 0\n");
+  chmodSync(path.join(bin, "gh"), 0o755);
+  assert.equal(ghTestRefusal("gh", REOPEN, { ...process.env, PATH: bin }), null);
 });

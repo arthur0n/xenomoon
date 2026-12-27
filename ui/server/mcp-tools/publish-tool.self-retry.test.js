@@ -1,13 +1,13 @@
 // #177: a refused push runs again on the next publish call without the owner's retry, its try count
 // saved on the blocked record; a push that goes through drops the old push record; an owner's push
 // refusal still stops; without the tree the same refusal on the same head is not run again (#190).
-import { test, beforeEach, after } from "node:test";
+import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const scratch = mkdtempSync(path.join(tmpdir(), "xeno-publish-self-retry-"));
+const scratch = testTempDir("xeno-publish-self-retry-");
 process.env.GAME_DIR = scratch;
 const store = await import("../features/tasks/tasks-store.js");
 const { blockedKey } = await import("../features/tasks/flow-blocked.js");
@@ -33,9 +33,6 @@ function seed(flow = {}) {
 }
 beforeEach(() => {
   seed();
-});
-after(() => {
-  rmSync(scratch, { recursive: true, force: true });
 });
 
 const fileFlow = () => /** @type {import("../../lib/types.js").FlowState} */ (store.readTasks()[0]?.flow); // prettier-ignore

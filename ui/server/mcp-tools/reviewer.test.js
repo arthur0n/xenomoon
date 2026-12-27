@@ -4,11 +4,11 @@
 // Codex-only kinds still answer "Codex is off".
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const TMP = mkdtempSync(path.join(tmpdir(), "xeno-reviewer-"));
+const TMP = testTempDir("xeno-reviewer-");
 const STUB = path.join(TMP, "stub-companion.mjs");
 process.env.XENOMOON_DOMAIN = "webapp";
 process.env.GAME_DIR = TMP;

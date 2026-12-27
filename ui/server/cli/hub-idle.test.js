@@ -1,9 +1,9 @@
 // hub-idle.js with a fake hub (injected request), a fake sleep and an in-memory target list.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { fileStore, runContinue, runIdle } from "./hub-idle.js";
 
 /** @typedef {import("./hub-idle.js").Answer} Answer */
@@ -276,19 +276,15 @@ test("continue: no list from idle -> exit 2, nothing sent", async () => {
 });
 
 test("continue: a saved list with one invalid entry is refused whole -> exit 2, the file is kept", async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "xm-idle-targets-"));
-  try {
-    const file = path.join(dir, "idle-targets.json");
-    const text = JSON.stringify({ targets: [{ id: "a", name: "a" }, { id: "b" }] });
-    writeFileSync(file, text);
-    const store = fileStore(file);
-    assert.equal(store.read(), null);
-    const hub = fakeHub({ reads: [view([row("a"), row("b")])] });
-    assert.equal(await runContinue({ ...hub.deps, store }), 2);
-    assert.deepEqual(hub.calls, []);
-    assert.match(hub.lines.at(-1) ?? "", /continue each project from the hub/);
-    assert.equal(readFileSync(file, "utf8"), text);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const dir = testTempDir("xm-idle-targets-");
+  const file = path.join(dir, "idle-targets.json");
+  const text = JSON.stringify({ targets: [{ id: "a", name: "a" }, { id: "b" }] });
+  writeFileSync(file, text);
+  const store = fileStore(file);
+  assert.equal(store.read(), null);
+  const hub = fakeHub({ reads: [view([row("a"), row("b")])] });
+  assert.equal(await runContinue({ ...hub.deps, store }), 2);
+  assert.deepEqual(hub.calls, []);
+  assert.match(hub.lines.at(-1) ?? "", /continue each project from the hub/);
+  assert.equal(readFileSync(file, "utf8"), text);
 });

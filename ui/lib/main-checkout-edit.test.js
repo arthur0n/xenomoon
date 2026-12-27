@@ -1,24 +1,21 @@
 // main-checkout-edit.js (#125): a sub-agent's edit of a file in the main checkout of a project built
 // in worktrees is denied; the main loop, sibling worktrees, `.xenomoon/**`, and projects not built
 // in worktrees (or with no recorded way) pass. Symlinks are judged by their real target.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { projectSettingsFile } from "./project-paths.js";
 import { MAIN_CHECKOUT_EDIT_DENY, mainCheckoutEditDeny } from "./main-checkout-edit.js";
+import { testTempDir } from "./test-temp-dir.js";
 
-const parent = realpathSync(mkdtempSync(path.join(tmpdir(), "xm-mcedit-")));
+const parent = realpathSync(testTempDir("xm-mcedit-"));
 const proj = path.join(parent, "proj");
 const sibling = path.join(parent, "proj-12"); // a worktree issuekit makes: `<main>-<N>`
 mkdirSync(path.join(proj, ".xenomoon"), { recursive: true });
 mkdirSync(path.join(proj, "src"), { recursive: true });
 mkdirSync(sibling, { recursive: true });
-after(() => {
-  rmSync(parent, { recursive: true, force: true });
-});
 
 /** @param {Record<string, unknown> | null} block the waysOfWorking block, null: none recorded */
 const way = (block) => {

@@ -4,19 +4,11 @@
 // refused every `gh` command naming `issue` or `api` because it could not load its classifier.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import {
-  copyFileSync,
-  mkdirSync,
-  mkdtempSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import os from "node:os";
+import { copyFileSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { testTempDir } from "./test-temp-dir.js";
 
 const FRAMEWORK = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SRC_HOOKS = path.join(FRAMEWORK, "plugin", "hooks");
@@ -24,16 +16,13 @@ const SRC_HOOKS = path.join(FRAMEWORK, "plugin", "hooks");
 // <tmp>/copy/plugin/hooks holds the two hooks; <tmp>/copy/ui is the repo's ui/, so the copy's
 // in-place root is a working framework that is NOT the recorded one.
 // Real path: Node resolves the module URL through /var → /private/var on macOS.
-const tmp = realpathSync(mkdtempSync(path.join(os.tmpdir(), "hook-root-")));
+const tmp = realpathSync(testTempDir("hook-root-"));
 const copy = path.join(tmp, "copy");
 const hooks = path.join(copy, "plugin", "hooks");
 mkdirSync(hooks, { recursive: true });
 symlinkSync(path.join(FRAMEWORK, "ui"), path.join(copy, "ui"), "dir");
 for (const f of ["project-policy.mjs", "consequential-gate.mjs"])
   copyFileSync(path.join(SRC_HOOKS, f), path.join(hooks, f));
-after(() => {
-  rmSync(tmp, { recursive: true, force: true });
-});
 
 const STALE = path.join(tmp, "renamed-away");
 let fresh = 0;

@@ -4,16 +4,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
 const CONFIG = path.join(path.dirname(fileURLToPath(import.meta.url)), "config.js");
-const root = realpathSync(mkdtempSync(path.join(tmpdir(), "xeno-config-repos-")));
-test.after(() => {
-  rmSync(root, { recursive: true, force: true });
-});
+const root = realpathSync(testTempDir("xeno-config-repos-"));
 
 /** PROJECT_FOUND of config.js imported with `dir` as the project (webapp domain).
  * @param {string} dir @returns {boolean} */

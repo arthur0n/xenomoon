@@ -5,11 +5,11 @@ process.env.XENOMOON_DOMAIN ??= "webapp";
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, rmSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const scratch = mkdtempSync(path.join(tmpdir(), "xeno-designkeep-"));
+const scratch = testTempDir("xeno-designkeep-");
 process.env.GAME_DIR = scratch;
 const { makeDesignTool } = await import("./design-tool.js");
 const { KEEP_SCHEMA } = await import("./design-tool.keep.js");
@@ -269,7 +269,7 @@ test("#235 an old record at Design with no earlierKeep and no approved Design is
 
 test("a refused internal part leaves the approval saved and names the refusal", async () => {
   await atDesign(84);
-  const repo = mkdtempSync(path.join(tmpdir(), "xeno-designkeep-repo-"));
+  const repo = testTempDir("xeno-designkeep-repo-");
   execFileSync("git", ["init", "-q"], { cwd: repo });
   const r = await rig((issue, keep) => landInternal(issue, keep, { projectDir: repo })).approved({ keep: [B] }); // prettier-ignore
   assert.match(textOf(r), /is approved\..*\nInternal decisions to keep NOT written: .*Add the line `\.claude\/library\/` to its \.gitignore\./s); // prettier-ignore

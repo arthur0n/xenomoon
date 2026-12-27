@@ -2,13 +2,13 @@
 // once per fingerprint. The function is called directly; the process runs once (CLI test).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { flowLine, setFlow } from "../server/features/tasks/flow-task.js";
 import { parseJSON } from "./json.js";
+import { testTempDir } from "./test-temp-dir.js";
 
 const HOOK = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -31,17 +31,11 @@ const { flowReject } =
 const NOW = "2026-11-28T10:00:00.000Z";
 const FP1 = "a".repeat(40);
 const FP2 = "b".repeat(40);
-const roots = /** @type {string[]} */ ([]);
-
-after(() => {
-  for (const r of roots) rmSync(r, { recursive: true, force: true });
-});
 
 /** A temp project folder; `tasks` (a list, or a raw string) is written when given.
  * @param {Task[] | string} [tasks] */
 function project(tasks) {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "flow-reject-"));
-  roots.push(dir);
+  const dir = testTempDir("flow-reject-");
   mkdirSync(path.join(dir, ".xenomoon"));
   const file = path.join(dir, ".xenomoon", "tasks.json");
   if (tasks !== undefined)
@@ -362,8 +356,7 @@ function git(cwd, args) {
 function worktreeOf(dir) {
   git(dir, ["init", "-q"]);
   git(dir, ["commit", "-q", "--allow-empty", "-m", "init"]);
-  const out = mkdtempSync(path.join(os.tmpdir(), "flow-reject-wt-"));
-  roots.push(out);
+  const out = testTempDir("flow-reject-wt-");
   const wt = path.join(out, "wt");
   git(dir, ["worktree", "add", "-q", "--detach", wt]);
   return wt;

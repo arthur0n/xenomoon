@@ -5,18 +5,16 @@ import { spawnSync } from "node:child_process";
 import fs, {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
-  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { projectSettingsFile } from "./project-paths.js";
+import { testTempDir } from "./test-temp-dir.js";
 import {
   hasProjectSetting,
   normalizeActionPolicy,
@@ -28,14 +26,9 @@ import {
   writeProjectSettings,
 } from "./project-settings.js";
 
-/** Run `fn` with a fresh temp dir (real path), removed afterwards. @param {(dir: string) => void} fn */
+/** Run `fn` with a fresh temp dir (real path), deleted when the run ends. @param {(dir: string) => void} fn */
 function withTmp(fn) {
-  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "xm-projsettings-")));
-  try {
-    fn(dir);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  fn(realpathSync(testTempDir("xm-projsettings-")));
 }
 
 /** @param {string} dir @param {string} text */

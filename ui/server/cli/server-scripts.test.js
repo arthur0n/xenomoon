@@ -7,7 +7,6 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -15,9 +14,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import net from "node:net";
-import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { respawn, respawnPlan } from "../core/restart-respawn.js";
 
 const SCRIPT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../server-port.sh");
@@ -48,12 +47,7 @@ function envWithoutPort(extra = {}) {
 
 /** @param {(dir: string) => void} fn */
 function withTempDir(fn) {
-  const dir = mkdtempSync(join(tmpdir(), "xm-server-port-"));
-  try {
-    fn(dir);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  fn(testTempDir("xm-server-port-"));
 }
 
 function hasLsof() {
@@ -175,7 +169,7 @@ test("the pid file respawnPlan names is the PIDFILE server-port.sh computes, lea
  * `start(plan)` starts a stub through respawn's real code and returns its pid.
  * @param {(ctx: { dir: string, port: number, start: (plan: { args: string[], pidFile: string | null }) => number }) => Promise<void>} body */
 async function withStubs(body) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "xm-respawn-sh-")));
+  const dir = realpathSync(testTempDir("xm-respawn-sh-"));
   /** @type {number[]} */
   const pids = [];
   try {
@@ -204,7 +198,6 @@ async function withStubs(body) {
     await body({ dir, port, start });
   } finally {
     for (const pid of pids) if (alive(pid)) process.kill(pid, "SIGKILL");
-    rmSync(dir, { recursive: true, force: true });
   }
 }
 

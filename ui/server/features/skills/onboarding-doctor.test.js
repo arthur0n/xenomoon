@@ -1,22 +1,19 @@
 // #169: project-onboarding ends by running doctor on the project it set up. The skill names the
 // exact command (project folder as one quoted argument) and the summary line to report; the
 // command, run by a shell on a folder that holds a space, checks exactly that folder.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 const SKILL = fs.readFileSync(path.join(REPO, "plugin/skills/project-onboarding/SKILL.md"), "utf8");
 const COMMAND = 'node "$XENOMOON_LIBRARY/../../ui/server/cli/doctor.js" "<project folder>"';
 
-const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "onboarding-doctor-test-")));
-after(() => {
-  fs.rmSync(tmp, { recursive: true, force: true });
-});
+const tmp = fs.realpathSync(testTempDir("onboarding-doctor-test-"));
 
 test("the onboarding skill runs doctor on the quoted project folder and reports its summary", () => {
   assert.ok(SKILL.includes(COMMAND), `the skill must say to run exactly: ${COMMAND}`);

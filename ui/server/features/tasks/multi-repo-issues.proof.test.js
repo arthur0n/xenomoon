@@ -3,12 +3,12 @@
 // repos, read by ownListRepos / homeOfKey); gh and git are faked, no network. The board is driven
 // by the same units the tasks tool runs: resolvedFlowOp (with projectIssueCtx) then setFlow.
 // The Design notes of x#1 are written through the design publisher (publishDesign), gh faked.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { MULTI_REPO_KEYS, issueLabel } from "../../../lib/issue-ref.js";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { projectIssueCtx, resolvedFlowOp } from "./tasks-store.issue.js";
 import { setFlow } from "./flow-task.js";
 import { gatherPublishFacts, publishReady } from "./publish-check.js";
@@ -16,12 +16,8 @@ import { publishDesign } from "./design-publish.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 
-const WS = realpathSync(mkdtempSync(path.join(tmpdir(), "xm-multi-repo-proof-")));
-const ONE = realpathSync(mkdtempSync(path.join(tmpdir(), "xm-one-repo-proof-")));
-after(() => {
-  rmSync(WS, { recursive: true, force: true });
-  rmSync(ONE, { recursive: true, force: true });
-});
+const WS = realpathSync(testTempDir("xm-multi-repo-proof-"));
+const ONE = realpathSync(testTempDir("xm-one-repo-proof-"));
 const NAMES = ["x", "y", "z"];
 mkdirSync(path.join(WS, ".xenomoon"));
 const manifest = { version: 1, repos: NAMES.map((n) => ({ name: n, path: n, remote: `git@github.com:acme/${n}.git` })) }; // prettier-ignore

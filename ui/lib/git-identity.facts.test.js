@@ -1,16 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { childEnv, initRepo } from "./commit-gate-test-support.js";
 import { readGitFacts, runGit } from "./git-identity.facts.js";
+import { testTempDir } from "./test-temp-dir.js";
 
-const root = mkdtempSync(path.join(os.tmpdir(), "git-identity-facts-"));
-after(() => {
-  rmSync(root, { recursive: true, force: true });
-});
+const root = testTempDir("git-identity-facts-");
 /** No user or system config: only what each test sets in its repo counts. */
 const env = { ...childEnv(path.join(root, "none")), GIT_CONFIG_GLOBAL: path.join(root, "empty.gitconfig"), GIT_CONFIG_NOSYSTEM: "1" }; // prettier-ignore
 writeFileSync(path.join(root, "empty.gitconfig"), "");

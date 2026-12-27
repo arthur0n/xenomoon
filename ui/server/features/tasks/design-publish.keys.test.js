@@ -2,24 +2,20 @@
 // three repos x, y, z (owner acme) with their own issue lists, the Design and Plan comments and the
 // design-drop comment of `x#1` land on issue 1 of acme/x, and the How far of `x#1` is read there; a
 // bare number goes where it went before. gh is a stub (the drop poster: a fake `gh` first on PATH).
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"; // prettier-ignore
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
 
 // GAME_DIR (the drop poster's PROJECT_DIR) is set before any module that reads config.js loads.
-const WS = realpathSync(mkdtempSync(path.join(tmpdir(), "xm-keyed-records-")));
+const WS = realpathSync(testTempDir("xm-keyed-records-"));
 process.env.GAME_DIR = WS;
 const { issueTarget, publishDesign } = await import("./design-publish.js");
 const { readIssueHowFar } = await import("../../mcp-tools/publish-tool.ctx.js");
-const ONE = realpathSync(mkdtempSync(path.join(tmpdir(), "xm-one-records-")));
-after(() => {
-  rmSync(WS, { recursive: true, force: true });
-  rmSync(ONE, { recursive: true, force: true });
-});
+const ONE = realpathSync(testTempDir("xm-one-records-"));
 mkdirSync(path.join(WS, ".xenomoon"));
 const XYZ = ["x", "y", "z"].map((n) => ({ name: n, path: n, remote: `git@github.com:acme/${n}.git` })); // prettier-ignore
 writeFileSync(path.join(WS, ".xenomoon", "workspace.json"), JSON.stringify({ version: 1, repos: XYZ })); // prettier-ignore
@@ -93,10 +89,7 @@ test("the How far of x#1 is read on issue 1 of acme/x", () => {
 });
 
 // ── the design-drop poster, through its real entry (defaultPostDrop), PROJECT_DIR = WS ────────────
-const bin = realpathSync(mkdtempSync(path.join(tmpdir(), "xm-keyed-gh-")));
-after(() => {
-  rmSync(bin, { recursive: true, force: true });
-});
+const bin = realpathSync(testTempDir("xm-keyed-gh-"));
 const ghLog = path.join(bin, "gh.log");
 writeFileSync(path.join(bin, "gh"), `#!/bin/sh\necho "$*" >> "${ghLog}"\ncat >/dev/null\n`);
 chmodSync(path.join(bin, "gh"), 0o755);

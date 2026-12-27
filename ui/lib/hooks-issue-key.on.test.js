@@ -2,19 +2,16 @@
 // lists), keys on (MULTI_REPO_KEYS):
 // `shell-read.mjs --issue-ref` reads x#12 at its home, the dedup hook dedups `issuekit show x#12`,
 // and the commit gate judges a commit in y for x#12 on x's list. A fake `gh`, no network.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { HOOK, HOOKS, childEnv, contentOf, decisionOf, initRepo, qaPass, reviewPass, skip, writeGh } from "./commit-gate-test-support.js"; // prettier-ignore
 import { stampCodeRepo } from "./issue-kinds.gate.js";
+import { testTempDir } from "./test-temp-dir.js";
 
-const TMP = mkdtempSync(path.join(tmpdir(), "ik-hook-key-on-"));
-after(() => {
-  rmSync(TMP, { recursive: true, force: true });
-});
+const TMP = testTempDir("ik-hook-key-on-");
 const WS = path.join(TMP, "ws");
 const Y = path.join(WS, "y");
 const BIN = path.join(TMP, "bin");

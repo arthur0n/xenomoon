@@ -3,18 +3,15 @@
 // A linked worktree of the project is a root too. One temp repo, one linked worktree.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { LIBRARY_RECORD_DENY, libraryRecordDeny } from "./library-paths.js";
+import { testTempDir } from "./test-temp-dir.js";
 
-const parent = realpathSync(mkdtempSync(path.join(os.tmpdir(), "xm-libpaths-")));
+const parent = realpathSync(testTempDir("xm-libpaths-"));
 const proj = path.join(parent, "proj");
 const wt = path.join(parent, "proj-12");
-after(() => {
-  rmSync(parent, { recursive: true, force: true });
-});
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
 /** @param {string[]} args */
 const git = (args) => {

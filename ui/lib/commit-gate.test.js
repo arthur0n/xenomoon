@@ -3,18 +3,9 @@
 // real gh is never called. The hook is only spawned, never imported.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import os from "node:os";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { after, before, test } from "node:test";
+import { before, test } from "node:test";
 import { setFlow } from "../server/features/tasks/flow-task.js";
 import {
   GREEN,
@@ -30,6 +21,7 @@ import {
   writeGh,
 } from "./commit-gate-test-support.js";
 import { parseJSON } from "./json.js";
+import { testTempDir } from "./test-temp-dir.js";
 
 const ISSUE_CLI = path.join(HOOKS, "..", "..", "ui", "server", "cli", "issuekit.js");
 
@@ -45,7 +37,7 @@ const contentOf = (dir, e = env) => fingerprint(dir, e);
 
 before(() => {
   if (skip) return;
-  root = mkdtempSync(path.join(os.tmpdir(), "commit-gate-"));
+  root = testTempDir("commit-gate-");
   repo = path.join(root, "repo");
   const bin = path.join(root, "bin");
   fixture = path.join(root, "issue.json");
@@ -63,10 +55,6 @@ before(() => {
   mkdirSync(bin);
   writeGh(bin, fixture);
   env = e;
-});
-
-after(() => {
-  if (root) rmSync(root, { recursive: true, force: true });
 });
 
 /** Write the fixture (null = the stand-in prints nothing) and run the hook on `command`. `dir` is the

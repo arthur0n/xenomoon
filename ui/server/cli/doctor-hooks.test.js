@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import {
   hookModules,
   hookRows,
@@ -17,12 +17,7 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 
 /** @param {(dir: string) => void | Promise<void>} fn */
 async function inTemp(fn) {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "doctor-hooks-"));
-  try {
-    await fn(dir);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  await fn(testTempDir("doctor-hooks-"));
 }
 
 test("hookModules reads direct imports and local loaders out of hook sources, once each", () => {

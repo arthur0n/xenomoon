@@ -1,19 +1,16 @@
 // A session's cost is the last `total_cost_usd` of its result events (the field is cumulative),
 // and a record without `costMethod` is marked inflated in both generated views. Temp files only.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { globalSnapshot, measure } from "./token-history.measure.js";
 import { INFLATED, renderHtml, renderMd } from "./token-history.render.js";
 
 /** @typedef {import("./token-history.measure.js").RunRecord} RunRecord */
 
-const dir = mkdtempSync(path.join(tmpdir(), "token-history-cost-"));
-after(() => {
-  rmSync(dir, { recursive: true, force: true });
-});
+const dir = testTempDir("token-history-cost-");
 const logDir = () => dir;
 const result = (/** @type {number} */ cost) =>
   JSON.stringify({

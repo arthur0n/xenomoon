@@ -7,13 +7,13 @@
 // All network is a recorded in-process fetch stub — no gateway, no SDK session.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { parseJSON } from "../../lib/json.js";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-process.env.GAME_DIR = mkdtempSync(path.join(tmpdir(), "xeno-hermes-"));
+process.env.GAME_DIR = testTempDir("xeno-hermes-");
 process.env.HERMES_ENABLED = "false";
 const { makeHermesTool, makeHermesFeedbackTool } = await import("./hermes-tool.js");
 const { getPersona } = await import("../../lib/hermes-personas.js");
@@ -431,10 +431,10 @@ test("delivery: the turn carries the path, at most 3 non-empty lines, and the fa
 });
 
 test("delivery: an unwritable research folder throws, so the watcher fails the run", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "xeno-hermes-ro-"));
+  const dir = testTempDir("xeno-hermes-ro-");
   writeFileSync(path.join(dir, ".xenomoon"), "a file where the folder should be");
   assert.throws(() => delivery.deliverAnswer("r2", P, "q", "a", dir), /ENOTDIR|EEXIST/);
-  const ok = mkdtempSync(path.join(tmpdir(), "xeno-hermes-ok-"));
+  const ok = testTempDir("xeno-hermes-ok-");
   const { file } = delivery.deliverAnswer("r2", P, "q", "a", ok);
   assert.ok(file.startsWith(path.join(ok, ".xenomoon", "research")));
 });

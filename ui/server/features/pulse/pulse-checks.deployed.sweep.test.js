@@ -2,20 +2,17 @@
 // with an issue at Ready, not published; its `deploy-check` child process fails → degraded.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { asProjectServer } from "../../core/gh-identity-test-support.js";
 
 after(asProjectServer("octo-cat"));
-const dir = mkdtempSync(path.join(tmpdir(), "pulse-deployed-sweep-"));
+const dir = testTempDir("pulse-deployed-sweep-");
 mkdirSync(path.join(dir, ".xenomoon"));
 process.env.GAME_DIR = dir;
 process.env.XENOMOON_DOMAIN ??= "webapp";
 const { runChecks } = await import("./pulse-checks.js");
-after(() => {
-  rmSync(dir, { recursive: true, force: true });
-});
 
 const REPO = "acme-co/acme-issues";
 const NOW = "2026-12-15T10:00:00.000Z";

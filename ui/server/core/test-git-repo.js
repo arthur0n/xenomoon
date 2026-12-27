@@ -1,9 +1,8 @@
 // Test support: a temp git repo with empty commits, made fast (one fast-import call per batch). Its
 // git calls read no machine config (no signing, no user identity of the machine).
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { rmSync } from "node:fs";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
 const ENV = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
 const ID = ["-c", "user.name=test", "-c", "user.email=test@example.invalid"];
@@ -12,7 +11,7 @@ const ID = ["-c", "user.name=test", "-c", "user.email=test@example.invalid"];
  * one empty commit per title on main and gives the new HEAD; `remove` deletes the folder.
  * @param {string} prefix the temp folder's name prefix */
 export function tempGitRepo(prefix) {
-  const dir = mkdtempSync(path.join(tmpdir(), prefix));
+  const dir = testTempDir(prefix);
   /** @param {string[]} args @param {string} [input] @returns {string} */
   const git = (args, input) =>
     execFileSync("git", ["-C", dir, ...ID, "-c", "commit.gpgsign=false", ...args], {

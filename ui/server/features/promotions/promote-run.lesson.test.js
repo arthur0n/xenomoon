@@ -3,11 +3,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 
-const scratch = mkdtempSync(path.join(tmpdir(), "xeno-run-lesson-"));
+const scratch = testTempDir("xeno-run-lesson-");
 process.env.GAME_DIR = scratch;
 const { runApproved, LESSON_NO_FORCE } = await import("./promote-run.lesson.js");
 const { addPromotion, decide, markPromoted, readPromotions } =

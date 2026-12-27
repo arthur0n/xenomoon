@@ -4,9 +4,9 @@ process.env.XENOMOON_DOMAIN ??= "webapp";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import os from "node:os";
 import path from "node:path";
-process.env.GAME_DIR = path.join(os.tmpdir(), `xenomoon-no-project-${process.pid}-${Date.now()}`);
+import { testTempDir } from "../../lib/test-temp-dir.js";
+process.env.GAME_DIR = path.join(testTempDir("xenomoon-no-project-"), "none");
 const { SETTING_SOURCES } = await import("./session.js");
 const { SESSION_SETTINGS, SESSION_SETTINGS_JSON, SESSION_DISALLOWED_TOOLS } =
   await import("./session-settings.js");

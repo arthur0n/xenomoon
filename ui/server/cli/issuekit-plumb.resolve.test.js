@@ -1,23 +1,20 @@
 // `issuekit pr update <PR#> --resolve` (#172) on real temporary git repositories: a bare "remote",
 // a clone with the pull request's head branch in a linked worktree, and a second clone that moves
 // the base. The pull request is read through an injected reader; nothing reaches a network.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"; // prettier-ignore
-import os from "node:os";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"; // prettier-ignore
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { formatReviewReceipt } from "../../lib/merge-decision.js";
 import { readLibrary, syncIndex } from "../features/library/library-io.js";
 import { resolvePr } from "./issuekit-plumb.resolve.js";
 import { conflictBlocker } from "./issuekit-plumb.js";
 import { pushGateVerdict } from "./issuekit-push.js";
 
-const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-resolve-")));
-after(() => {
-  rmSync(ROOT, { recursive: true, force: true });
-});
+const ROOT = realpathSync(testTempDir("ik-resolve-"));
 // Every git call of this file (the fixture's and the verb's) sees only the repos' own config.
 Object.assign(process.env, {
   GIT_CONFIG_GLOBAL: "/dev/null",

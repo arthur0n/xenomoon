@@ -3,20 +3,11 @@
 // the real index. The script is only spawned, never imported.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import os from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, test } from "node:test";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "./test-temp-dir.js";
 
 const SCRIPT = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -41,11 +32,6 @@ function childEnv() {
 }
 const env = childEnv();
 
-/** @type {string[]} */ const roots = [];
-afterEach(() => {
-  for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true });
-});
-
 /** @param {string} cwd @param {string[]} args */
 function git(cwd, args) {
   const r = spawnSync("git", ["-C", cwd, ...args], { env, encoding: "utf8" });
@@ -54,9 +40,7 @@ function git(cwd, args) {
 }
 
 function tmp() {
-  const d = mkdtempSync(path.join(os.tmpdir(), "tree-fingerprint-"));
-  roots.push(d);
-  return d;
+  return testTempDir("tree-fingerprint-");
 }
 
 /** A repo with one commit: a.txt, sub/b.txt, .gitignore (ignored.log), .xenomoon/state.json.

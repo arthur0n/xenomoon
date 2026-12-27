@@ -2,9 +2,9 @@
 // project texts as quoted data, and a --text run that only counts a real answer.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { RESTART_LOOK, chatOf, factsText } from "./conductor-hooks.js";
 import {
   SYSTEM_PROMPT,
@@ -16,7 +16,7 @@ import {
 
 /** @typedef {import("../../lib/hub-rows.js").HubViewRow} HubViewRow */
 
-const root = mkdtempSync(path.join(tmpdir(), "conductor-safety-"));
+const root = testTempDir("conductor-safety-");
 const away = path.join(root, "away");
 mkdirSync(away);
 writeFileSync(path.join(away, "secret.json"), "{}");

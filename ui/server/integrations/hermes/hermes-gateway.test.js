@@ -3,9 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { runShutdown } from "../../core/shutdown.js";
 import { maybeStartHermesGateway, warnLoginState } from "./hermes-gateway.js";
 import { hermesLoginCommand } from "./hermes-profile.js";
@@ -53,8 +52,8 @@ test("maybeStartHermesGateway: a running gateway that is logged in prints no log
 });
 
 test("maybeStartHermesGateway: the gateway starts detached and unref'd, with no shutdown step", async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "xm-gw-"));
-  try {
+  const dir = testTempDir("xm-gw-");
+  {
     /** @type {Array<{ cmd: string, args: string[], opts: Record<string, unknown> }>} */
     const calls = [];
     let unrefs = 0;
@@ -92,8 +91,6 @@ test("maybeStartHermesGateway: the gateway starts detached and unref'd, with no 
       steps.find((s) => s.name === "hermes-gateway"),
       undefined,
     );
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
   }
 });
 

@@ -5,11 +5,11 @@
 // another board saves nothing and stays open. GAME_DIR is a temp project set before the imports.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const root = realpathSync(mkdtempSync(path.join(tmpdir(), "xeno-spend-")));
+const root = realpathSync(testTempDir("xeno-spend-"));
 mkdirSync(path.join(root, ".xenomoon"));
 process.env.GAME_DIR = root;
 const { makeAskTool } = await import("./ask-tool.js");
@@ -117,7 +117,7 @@ void test("a command under 3 characters, an issue or a repo, or a list already s
 
 void test("a card whose project answers on another board saves nothing and stays open", async () => {
   await ask({ commands: ["gen-assets"] });
-  const other = realpathSync(mkdtempSync(path.join(tmpdir(), "xeno-spend-other-")));
+  const other = realpathSync(testTempDir("xeno-spend-other-"));
   store.writeTasks(store.readTasks().map((t) => (t.preset === "spend" ? { ...t, project: other } : t))); // prettier-ignore
   const t = card();
   answer(t, "Save these commands");

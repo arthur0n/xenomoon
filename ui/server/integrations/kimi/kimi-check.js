@@ -9,7 +9,7 @@
 //   • Importable: `checkKimi()` → a verdict promise.
 //       Used by the portal's `POST /api/agents/kimi/check` (the Test button).
 //   • Runnable:   `npm run kimi:check` prints a one-line readiness summary.
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -33,19 +33,43 @@ const AUTH_REQUIRED_CODE = -32000;
  *   error?: string,
  * }} KimiCheck */
 
+/** How long the probe waits for the killed child to end before it deletes its scratch dir. */
+const EXIT_WAIT_MS = 2_000;
+
+/** Kill the child if one was started, wait until it ends (at most EXIT_WAIT_MS), then always
+ * delete the scratch dir.
+ * @param {import("../acp/acp-client.js").AcpClient | undefined} client @param {string} scratch */
+async function teardown(client, scratch) {
+  if (client) {
+    client.kill();
+    /** @type {NodeJS.Timeout | undefined} */
+    let timer;
+    const wait = new Promise((resolve) => {
+      timer = setTimeout(resolve, EXIT_WAIT_MS);
+    });
+    await Promise.race([client.exited, wait]);
+    clearTimeout(timer);
+  }
+  rmSync(scratch, { recursive: true, force: true });
+}
+
 /** Probe `kimi acp`: initialize, then try session/new in a scratch dir to learn the auth
- * state. Always kills the child before resolving.
- * @param {number} timeoutMs @returns {Promise<{ acpOk: boolean, authOk: boolean, error?: string }>} */
-async function probeAcp(timeoutMs) {
+ * state. Always kills the child and deletes the scratch dir before resolving.
+ * `start` is a seam for tests.
+ * @param {number} timeoutMs @param {typeof startAcpClient} [start]
+ * @returns {Promise<{ acpOk: boolean, authOk: boolean, error?: string }>} */
+export async function probeAcp(timeoutMs, start = startAcpClient) {
   const scratch = mkdtempSync(path.join(tmpdir(), "kimi-check-"));
-  const client = startAcpClient({
-    command: "kimi",
-    args: ["acp"],
-    cwd: scratch,
-    onNotification: () => {},
-    onRequest: () => Promise.resolve({}),
-  });
+  /** @type {import("../acp/acp-client.js").AcpClient | undefined} */
+  let client;
   try {
+    client = start({
+      command: "kimi",
+      args: ["acp"],
+      cwd: scratch,
+      onNotification: () => {},
+      onRequest: () => Promise.resolve({}),
+    });
     await client.request(
       "initialize",
       {
@@ -73,7 +97,7 @@ async function probeAcp(timeoutMs) {
       error: `ACP handshake failed: ${e instanceof Error ? e.message : String(e)}`,
     };
   } finally {
-    client.kill();
+    await teardown(client, scratch);
   }
 }
 

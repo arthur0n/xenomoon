@@ -1,20 +1,17 @@
 // `issuekit branch update <N>` (#180) on real temporary git repositories: a bare "remote", a clone
 // with issue 180's branch in a linked worktree (no pull request), and a second clone that moves the
 // base. The tree, the repos, the pull request and How far are injected; nothing reaches a network.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"; // prettier-ignore
-import os from "node:os";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"; // prettier-ignore
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { readLibrary, syncIndex } from "../features/library/library-io.js";
 import { branchUpdate } from "./issuekit-plumb.branch-update.js";
 import { startedOn } from "../core/gh-identity-test-support.js";
 
-const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-branch-update-")));
-after(() => {
-  rmSync(ROOT, { recursive: true, force: true });
-});
+const ROOT = realpathSync(testTempDir("ik-branch-update-"));
 // Every git call of this file (the fixture's and the verb's) sees only the repos' own config.
 Object.assign(process.env, {
   GIT_CONFIG_GLOBAL: "/dev/null",

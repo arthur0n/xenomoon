@@ -2,11 +2,11 @@
 // nothing is filed, a lesson that prepares is filed. GAME_DIR is a temp dir, never a real project.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const scratch = mkdtempSync(path.join(tmpdir(), "xeno-promote-tool-"));
+const scratch = testTempDir("xeno-promote-tool-");
 process.env.GAME_DIR = scratch;
 const { makePromoteTool } = await import("./promote-tool.js");
 const { readPromotions } = await import("../features/promotions/promotions-store.js");

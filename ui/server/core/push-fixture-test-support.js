@@ -4,22 +4,18 @@
 // another repository, and a stand-in `gh` on PATH whose `issue view 42` body says
 // "How far: $FAKE_HOW_FAR" (`FAKE_GH_FAIL` set: every call fails). `decide` runs the whole approver
 // on one call with fakes and returns what the owner would have seen.
-import { after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-export const root = mkdtempSync(path.join(tmpdir(), "xm-push-fixture-"));
+export const root = testTempDir("xm-push-fixture-");
 export const project = path.join(root, "app");
 const bin = path.join(root, "bin");
 mkdirSync(path.join(project, ".xenomoon"), { recursive: true });
 mkdirSync(bin);
 process.env.GAME_DIR = project;
-after(() => {
-  rmSync(root, { recursive: true, force: true });
-});
 
 /** @param {string[]} args @param {string} [cwd] */
 const git = (args, cwd = project) => {

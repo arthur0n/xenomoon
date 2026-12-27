@@ -5,9 +5,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { buildParts, DIFF, MAX_PART, parseDiff, repoFreeEnv, uncovered } from "./security-review.parts.js"; // prettier-ignore
 import { securityReview } from "./security-review.cli.js";
 import { BRANCH, commit, deps, partIn, repo, sh, stopOf, stream, write } from "./security-review.fixture.js"; // prettier-ignore
@@ -29,10 +30,7 @@ const line = (key, value) => `  "${key}": "${value}",\n`;
  * @param {import("node:test").TestContext} t @param {string} before @param {string} after
  * @param {boolean} [exec] */
 function change(t, before, after, exec = false) {
-  const root = mkdtempSync(path.join(os.tmpdir(), "secrev-long-"));
-  t.after(() => {
-    rmSync(root, { recursive: true, force: true });
-  });
+  const root = testTempDir("secrev-long-");
   const dir = path.join(root, "work");
   git(root, "init", "--quiet", "-b", "main", dir);
   git(dir, "config", "user.name", "alpha");
@@ -124,11 +122,8 @@ test("a changed line well over the limit (removed, added, and one of emoji) is r
     }
 });
 
-test("the real command over a changed line well over the limit: each run sees its part in git as in its prompt and passes; a piece that did not finish stops the push", async (t) => {
-  const { dir, root } = repo();
-  t.after(() => {
-    rmSync(root, { recursive: true, force: true });
-  });
+test("the real command over a changed line well over the limit: each run sees its part in git as in its prompt and passes; a piece that did not finish stops the push", async () => {
+  const { dir } = repo();
   write(dir, "app.js", `export const a = 1;\nexport const big = "${text(48000, 7)}";\n`);
   commit(dir, "long line");
   const piece = /line over \d+ characters is shown cut in pieces/;
@@ -201,9 +196,6 @@ test("a step that would carry a mode change (the pieces' mode not set) is refuse
  * @param {string} after */
 function onMain(t, name, before, after) {
   const { dir, root } = repo();
-  t.after(() => {
-    rmSync(root, { recursive: true, force: true });
-  });
   write(dir, name, before);
   commit(dir, "main file");
   sh(dir, "push", "--quiet", "origin", "HEAD:main");

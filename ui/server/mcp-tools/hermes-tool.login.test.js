@@ -3,11 +3,9 @@
 // login probe is injected, so no gateway and no `hermes` process is ever started.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-process.env.GAME_DIR = mkdtempSync(path.join(tmpdir(), "xeno-hermes-login-"));
+process.env.GAME_DIR = testTempDir("xeno-hermes-login-");
 process.env.HERMES_ENABLED = "false";
 process.env.HERMES_XM_PROFILE = "login-test";
 const { makeHermesTool, makeHermesFeedbackTool } = await import("./hermes-tool.js");

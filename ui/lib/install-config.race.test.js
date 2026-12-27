@@ -4,10 +4,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseJSON } from "./json.js";
+import { testTempDir } from "./test-temp-dir.js";
 
 const ROUNDS = 100;
 const WAIT_MS = 5_000;
@@ -86,13 +86,12 @@ test(
   "two processes updating one install file at once keep both keys at 100",
   { timeout: 15_000 },
   async (t) => {
-    const dir = mkdtempSync(path.join(tmpdir(), "xm-race-"));
+    const dir = testTempDir("xm-race-");
     /** @type {Child[]} */
     const children = [];
     t.after(async () => {
       for (const c of children) if (!hasExited(c)) c.proc.kill("SIGKILL");
       await Promise.all(children.map((c) => c.exited));
-      rmSync(dir, { recursive: true, force: true });
     });
     writeFileSync(path.join(dir, ".xenomoon.json"), "{}\n");
     const go = path.join(dir, "go");

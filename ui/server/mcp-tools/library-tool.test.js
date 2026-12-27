@@ -2,19 +2,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { makeLibraryTool } from "./library-tool.js";
 
-const tmp = (/** @type {string} */ p) => mkdtempSync(path.join(tmpdir(), `library-tool-${p}-`));
+const tmp = (/** @type {string} */ p) => testTempDir(`library-tool-${p}-`);
 
 /** A project folder in no git repo, a change folder for issue 7, and the tool over them.
  * @param {Partial<import("./library-tool.js").LibraryDeps>} [over] */

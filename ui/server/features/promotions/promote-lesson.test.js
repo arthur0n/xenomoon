@@ -1,10 +1,10 @@
 // prepareLesson (#147): the pack form of a project record, and each refusal that stops it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { setFrontmatterFields } from "../../../lib/frontmatter.js";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { createRecord } from "../library/record-ops.js";
 import { strictProblems } from "../library/record-ops.text.js";
 import { prepareLesson } from "./promote-lesson.js";
@@ -13,7 +13,7 @@ const WHY = "a retry without a limit turns one slow call into a storm of calls";
 
 /** @param {(t: { dir: string, pack: string, add: (audience: string, kind: string, slug: string, description?: string) => string }) => void} fn */
 function withProject(fn) {
-  const dir = mkdtempSync(path.join(tmpdir(), "xm-lesson-"));
+  const dir = testTempDir("xm-lesson-");
   const pack = path.join(dir, "pack-library");
   writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "projectalpha" }));
   /** @param {string} audience @param {string} kind @param {string} slug @param {string} [description] */
@@ -24,11 +24,7 @@ function withProject(fn) {
       { kind, slug, description, by: "test", audience, status: "stable", sections: { why: WHY } },
     ).file;
   };
-  try {
-    fn({ dir, pack, add });
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  fn({ dir, pack, add });
 }
 
 /** @param {import("./promote-lesson.js").Prepared} out @param {RegExp} re */

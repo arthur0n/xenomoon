@@ -3,12 +3,12 @@
 // made by the test in a temp dir.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { readBoundaryHooks, readRefusal } from "./read-boundary.js";
 
-const TMP = mkdtempSync(path.join(tmpdir(), "xeno-read-boundary-"));
+const TMP = testTempDir("xeno-read-boundary-");
 const ROOT = path.join(TMP, "alpha-app");
 const OUT = path.join(TMP, "alpha-site");
 mkdirSync(path.join(ROOT, "src"), { recursive: true });

@@ -3,11 +3,10 @@
 // Both reviewers are fakes; the deadline is an injected timer, nothing sleeps.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-process.env.GAME_DIR = mkdtempSync(path.join(tmpdir(), "xeno-verdicts-fail-"));
+process.env.GAME_DIR = testTempDir("xeno-verdicts-fail-");
 process.env.CODEX_ENABLED = "true";
 const V = await import("./pr-comments.verdicts.js");
 const { runFreshAgent } = await import("../integrations/fresh-agent/run.js");

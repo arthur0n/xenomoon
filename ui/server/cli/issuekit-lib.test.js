@@ -6,18 +6,17 @@ import assert from "node:assert/strict";
 import {
   chmodSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { maybeSwitchUser, projectConfig, run } from "./issuekit-lib.js";
 
 test("run with a timeout stops a process that sleeps, quickly, and says it timed out", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "xeno-runtimeout-"));
+  const dir = testTempDir("xeno-runtimeout-");
   const t0 = Date.now();
   const r = run(process.execPath, ["-e", "setTimeout(() => {}, 3000)"], {
     allowFail: true,
@@ -81,7 +80,7 @@ test("run with an env gives the child exactly that env", () => {
 
 test("projectConfig: the project's own config counts, a parent folder's outside its git repo does not", () => {
   withIsolatedGit(() => {
-    const root = mkdtempSync(path.join(tmpdir(), "xeno-projcfg-"));
+    const root = testTempDir("xeno-projcfg-");
     const proj = path.join(root, "app");
     mkdirSync(proj);
     writeFileSync(path.join(root, ".issuekit.json"), '{"repo":"parent/other"}');
@@ -96,7 +95,7 @@ test("projectConfig: the project's own config counts, a parent folder's outside 
 
 test("G1 projectConfig through a symlinked project folder finds the config at the physical repo root", () => {
   withIsolatedGit(() => {
-    const root = realpathSync(mkdtempSync(path.join(tmpdir(), "xeno-projlink-")));
+    const root = realpathSync(testTempDir("xeno-projlink-"));
     const repo = path.join(root, "repos", "app");
     mkdirSync(path.join(repo, "src"), { recursive: true });
     gitInit(repo);
@@ -109,7 +108,7 @@ test("G1 projectConfig through a symlinked project folder finds the config at th
 });
 
 test("maybeSwitchUser with a given config uses its ghUser; a refused switch throws with what to do", () => {
-  const root = mkdtempSync(path.join(tmpdir(), "xeno-switch-"));
+  const root = testTempDir("xeno-switch-");
   const bin = path.join(root, "bin");
   mkdirSync(bin);
   const log = path.join(root, "gh.log");
@@ -136,7 +135,7 @@ test("maybeSwitchUser with a given config uses its ghUser; a refused switch thro
 });
 
 test("G3 maybeSwitchUser with --user never reads the config: a malformed .issuekit.json in the cwd does not throw", () => {
-  const root = mkdtempSync(path.join(tmpdir(), "xeno-userflag-"));
+  const root = testTempDir("xeno-userflag-");
   const bin = path.join(root, "bin");
   const cwd = path.join(root, "proj");
   mkdirSync(bin);

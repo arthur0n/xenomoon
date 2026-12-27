@@ -5,7 +5,6 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import {
-  mkdtempSync,
   readFileSync,
   existsSync,
   mkdirSync,
@@ -14,10 +13,10 @@ import {
   renameSync,
   rmSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const TMP = mkdtempSync(path.join(tmpdir(), "xeno-codex-design-"));
+const TMP = testTempDir("xeno-codex-design-");
 const STUB = path.join(TMP, "stub-companion.mjs");
 process.env.XENOMOON_DOMAIN = "webapp";
 process.env.GAME_DIR = TMP;

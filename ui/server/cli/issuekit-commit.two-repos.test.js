@@ -4,10 +4,10 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { commitMessage, cmdCommit } from "./issuekit-commit.js";
 import { deleteOnMergeLine } from "./issuekit-cleanup.js";
 import { foreignIssueRefWhy } from "../../lib/shell-read.cmd.js";
@@ -32,7 +32,7 @@ exit 0
 /** A temp project: a git repo with origin = the code repo, its settings' `github` block
  * (`issuesRepo` when given), a fake gh in bin/. @param {string | null} issuesRepo */
 function project(issuesRepo) {
-  const root = mkdtempSync(path.join(tmpdir(), "ik-two-"));
+  const root = testTempDir("ik-two-");
   const repo = path.join(root, "repo");
   const bin = path.join(root, "bin");
   mkdirSync(path.join(repo, ".xenomoon"), { recursive: true });
@@ -65,9 +65,6 @@ function project(issuesRepo) {
     env,
     git,
     log,
-    done: () => {
-      rmSync(root, { recursive: true, force: true });
-    },
   };
 }
 
@@ -122,30 +119,22 @@ for (const [name, refused, commits] of /** @type {const} */ ([
 ]))
   test(`words form, end to end: ${name} is refused before any commit; its twin commits`, () => {
     const p = project(ISSUES);
-    try {
-      const no = commitRun(p, refused, "a.txt");
-      assert.notEqual(no.r.status, 0);
-      assert.ok(no.r.stderr.includes(readerWhy(`${refused.replace("\n", " (issue 5)\n")}`)), no.r.stderr); // prettier-ignore
-      assert.deepEqual([no.commits, no.writes], [0, []]);
-      const yes = commitRun(p, commits, "a.txt");
-      assert.equal(yes.r.status, 0, yes.r.stderr + yes.r.stdout);
-      assert.equal(yes.commits, 1);
-      assert.equal(p.git("log", "-1", "--pretty=%B"), commits.replace("\n", " (issue 5)\n"));
-    } finally {
-      p.done();
-    }
+    const no = commitRun(p, refused, "a.txt");
+    assert.notEqual(no.r.status, 0);
+    assert.ok(no.r.stderr.includes(readerWhy(`${refused.replace("\n", " (issue 5)\n")}`)), no.r.stderr); // prettier-ignore
+    assert.deepEqual([no.commits, no.writes], [0, []]);
+    const yes = commitRun(p, commits, "a.txt");
+    assert.equal(yes.r.status, 0, yes.r.stderr + yes.r.stdout);
+    assert.equal(yes.commits, 1);
+    assert.equal(p.git("log", "-1", "--pretty=%B"), commits.replace("\n", " (issue 5)\n"));
   });
 
 test("hash form, end to end: Closes #9 in the body commits exactly as before", () => {
   const p = project(null);
-  try {
-    const { r, commits } = commitRun(p, "fix: x\n\nCloses #9", "a.txt");
-    assert.equal(r.status, 0, r.stderr + r.stdout);
-    assert.equal(commits, 1);
-    assert.equal(p.git("log", "-1", "--pretty=%B"), "fix: x (#5)\n\nCloses #9");
-  } finally {
-    p.done();
-  }
+  const { r, commits } = commitRun(p, "fix: x\n\nCloses #9", "a.txt");
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.equal(commits, 1);
+  assert.equal(p.git("log", "-1", "--pretty=%B"), "fix: x (#5)\n\nCloses #9");
 });
 
 /** Run cmdCommit in-process from `dir` with the folder lookup answering `here`. A number that is
@@ -162,21 +151,17 @@ function guard(dir, here) {
 
 test("two repos: the code repo's folder passes the guard; the issues repo's or another is refused", () => {
   const p = project(ISSUES);
-  try {
-    writeFileSync(path.join(p.repo, ".issuekit.json"), JSON.stringify({ repo: CODE }));
-    assert.throws(() => {
-      guard(p.repo, CODE);
-    }, /needs an issue number/);
-    for (const here of [ISSUES, "acme-co/other"])
-      assert.throws(
-        () => {
-          guard(p.repo, here);
-        },
-        new RegExp(`checkout of ${here}, but this project's code repo is ${CODE} \\(its issues live in ${ISSUES}\\)\\. Refusing to commit`), // prettier-ignore
-      );
-  } finally {
-    p.done();
-  }
+  writeFileSync(path.join(p.repo, ".issuekit.json"), JSON.stringify({ repo: CODE }));
+  assert.throws(() => {
+    guard(p.repo, CODE);
+  }, /needs an issue number/);
+  for (const here of [ISSUES, "acme-co/other"])
+    assert.throws(
+      () => {
+        guard(p.repo, here);
+      },
+      new RegExp(`checkout of ${here}, but this project's code repo is ${CODE} \\(its issues live in ${ISSUES}\\)\\. Refusing to commit`), // prettier-ignore
+    );
 });
 
 for (const [form, issuesRepo, ref, labelled] of /** @type {const} */ ([
@@ -185,36 +170,28 @@ for (const [form, issuesRepo, ref, labelled] of /** @type {const} */ ([
 ])) {
   test(`end to end, ${form} form: exit 0, HEAD carries ${ref} once, the labels land on ${labelled}`, () => {
     const p = project(issuesRepo);
-    try {
-      writeFileSync(path.join(p.repo, "a.txt"), "a\n");
-      p.git("add", "a.txt");
-      const r = issuekit(p, ["commit", "56", "-m", "fix: a thing", "--force", "--reason", "test run"]); // prettier-ignore
-      assert.equal(r.status, 0, r.stderr + r.stdout);
-      const subject = p.git("log", "-1", "--pretty=%s");
-      assert.equal(subject, `fix: a thing ${ref}`);
-      const log = p.log();
-      assert.match(log, new RegExp(`^issue edit 56 -R ${labelled} --add-label committed`, "m"));
-      assert.match(log, new RegExp(`^issue comment 56 -R ${labelled} --body`, "m"));
-      assert.doesNotMatch(log, /^auth switch/m);
-    } finally {
-      p.done();
-    }
+    writeFileSync(path.join(p.repo, "a.txt"), "a\n");
+    p.git("add", "a.txt");
+    const r = issuekit(p, ["commit", "56", "-m", "fix: a thing", "--force", "--reason", "test run"]); // prettier-ignore
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    const subject = p.git("log", "-1", "--pretty=%s");
+    assert.equal(subject, `fix: a thing ${ref}`);
+    const log = p.log();
+    assert.match(log, new RegExp(`^issue edit 56 -R ${labelled} --add-label committed`, "m"));
+    assert.match(log, new RegExp(`^issue comment 56 -R ${labelled} --body`, "m"));
+    assert.doesNotMatch(log, /^auth switch/m);
   });
 }
 
 test("init in two repos: .issuekit.json names the code repo; the labels go to the issues repo", () => {
   const p = project(ISSUES);
-  try {
-    const r = issuekit(p, ["init"]);
-    assert.equal(r.status, 0, r.stderr + r.stdout);
-    /** @type {unknown} */
-    const cfg = JSON.parse(readFileSync(path.join(p.repo, ".issuekit.json"), "utf8"));
-    assert.deepEqual(cfg, { repo: CODE });
-    assert.match(p.log(), new RegExp(`^label create \\S+ -R ${ISSUES} `, "m"));
-    assert.doesNotMatch(p.log(), new RegExp(`-R ${CODE}`));
-  } finally {
-    p.done();
-  }
+  const r = issuekit(p, ["init"]);
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  /** @type {unknown} */
+  const cfg = JSON.parse(readFileSync(path.join(p.repo, ".issuekit.json"), "utf8"));
+  assert.deepEqual(cfg, { repo: CODE });
+  assert.match(p.log(), new RegExp(`^label create \\S+ -R ${ISSUES} `, "m"));
+  assert.doesNotMatch(p.log(), new RegExp(`-R ${CODE}`));
 });
 
 test("cleanup in two repos: delete_branch_on_merge is read on the code repo", () => {
@@ -229,6 +206,5 @@ test("cleanup in two repos: delete_branch_on_merge is read on the code repo", ()
     process.chdir(before.cwd);
     process.env.PATH = before.path;
     if (before.log === undefined) delete process.env.FAKE_GH_LOG;
-    p.done();
   }
 });

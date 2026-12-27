@@ -4,9 +4,7 @@
 // pieceOf; a fake gh answers every call (no network); the project is a temp folder.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { cmdRecord } from "./issuekit-record.js";
 import { answerHowFar } from "./issuekit-record.fixture.js";
 import { pieceOf } from "./issuekit-show.js";
@@ -51,7 +49,7 @@ function recordContract(fake) {
     { kind: "contract", "from-file": "-", repo: "octo/app" },
     {
       gh: fake.gh,
-      cwd: answerHowFar(mkdtempSync(path.join(tmpdir(), "intake-contract-")), "merged"),
+      cwd: answerHowFar(testTempDir("intake-contract-"), "merged"),
       log: () => {},
       readInput: () => JSON.stringify(contract),
     },

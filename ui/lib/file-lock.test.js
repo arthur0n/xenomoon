@@ -1,12 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { isLockTimeout, withFileLock } from "./file-lock.js";
+import { testTempDir } from "./test-temp-dir.js";
 
 /** A fresh target path in a temp folder. @returns {string} */
-const target = () => path.join(mkdtempSync(path.join(tmpdir(), "xm-lock-")), "alpha-app.json");
+const target = () => path.join(testTempDir("xm-lock-"), "alpha-app.json");
 
 test("withFileLock: a lock older than the stale time is taken over", () => {
   const file = target();

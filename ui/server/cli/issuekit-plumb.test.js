@@ -2,9 +2,8 @@
 // facts in, STOPs/FLAGs out. A refusal is asserted by its sentence, not by a count alone.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import os from "node:os";
-import path from "node:path";
+import { realpathSync } from "node:fs";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import {
   boardMoveLines,
   contractStops,
@@ -279,7 +278,7 @@ test("deployBranch: --branch wins, else main from the block, else the repo's def
 
 test("the no-way refusal names the folder looked in", () => {
   assert.match(noWay("/some/where"), /^no way of working recorded for \/some\/where: /);
-  const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-noway-")));
+  const dir = realpathSync(testTempDir("ik-noway-"));
   const was = process.cwd();
   try {
     process.chdir(dir); // the default folder is the cwd's way-of-working folder
@@ -293,7 +292,6 @@ test("the no-way refusal names the folder looked in", () => {
     );
   } finally {
     process.chdir(was);
-    rmSync(dir, { recursive: true, force: true });
   }
 });
 

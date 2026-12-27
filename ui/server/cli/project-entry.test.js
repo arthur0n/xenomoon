@@ -1,15 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import {
   laterProjectDomain,
   projectDomains,
@@ -90,7 +83,7 @@ test("portRefusal: the root project of a pre-map install may keep its own root p
 
 /** A temp dir spelled the way tmpdir() gives it (on macOS /var/..., an alias of /private/var).
  * @returns {string} */
-const tmp = () => mkdtempSync(path.join(tmpdir(), "xeno-entry-"));
+const tmp = () => testTempDir("xeno-entry-");
 
 /** An install dir holding `cfg` as its .xenomoon.json. @param {Record<string, unknown>} cfg */
 function install(cfg) {
@@ -127,7 +120,7 @@ test("#65: addProjectEntry: a port above 65535 writes nothing; 65535 writes", ()
 /** A real temp dir and the same dir spelled with its case flipped, or null when the temp
  * filesystem is case-sensitive (the flipped spelling does not exist there). */
 function caseVariant() {
-  const real = realpathSync(mkdtempSync(path.join(tmpdir(), "Xeno-Case-")));
+  const real = realpathSync(testTempDir("Xeno-Case-"));
   const flipped = path.join(path.dirname(real), path.basename(real).toLowerCase());
   return existsSync(flipped) ? { real, flipped } : null;
 }

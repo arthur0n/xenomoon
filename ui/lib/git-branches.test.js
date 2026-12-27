@@ -3,8 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
   branchNames,
@@ -13,6 +12,7 @@ import {
   projectBranches,
   projectDefaultBranch,
 } from "./git-branches.js";
+import { testTempDir } from "./test-temp-dir.js";
 
 test("branchNames: local and remote-tracking names, remote HEAD dropped, each once", () => {
   const out = [
@@ -32,13 +32,9 @@ test("branchNames: local and remote-tracking names, remote HEAD dropped, each on
 // The two git reads the installer and the task store share: a folder that is no repo reads as
 // "unknown" (null, no branches), never a guessed "main".
 test("projectDefaultBranch / projectBranches: not a repo → null and []", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "xm-norepo-"));
-  try {
-    assert.equal(projectDefaultBranch(dir), null);
-    assert.deepEqual(projectBranches(dir), []);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const dir = testTempDir("xm-norepo-");
+  assert.equal(projectDefaultBranch(dir), null);
+  assert.deepEqual(projectBranches(dir), []);
 });
 
 // A Symbol dir makes execFileSync throw a TypeError before git runs: a bug, not "not a repo".
@@ -51,7 +47,7 @@ test("projectDefaultBranch / projectBranches: a programming error is thrown, not
 /** A temp repo checked out on `feat/x` with the given other branches and no origin/HEAD.
  * @param {string[]} others @returns {string} */
 function featureRepo(others) {
-  const dir = mkdtempSync(path.join(tmpdir(), "xm-feat-"));
+  const dir = testTempDir("xm-feat-");
   /** @param {string[]} args */
   const git = (args) =>
     execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t.invalid", ...args], {
@@ -68,16 +64,12 @@ test("projectDefaultBranch: no origin/HEAD on a feature branch → the one of ma
   const withMain = featureRepo(["main"]);
   const neither = featureRepo(["dev"]);
   const both = featureRepo(["main", "master"]);
-  try {
-    assert.equal(projectDefaultBranch(withMain), "main");
-    assert.equal(projectDefaultBranch(neither), null);
-    assert.equal(projectDefaultBranch(both), null);
-    const facts = projectBranchFacts(neither);
-    assert.equal(facts.branch, null);
-    assert.match(facts.why, /no origin\/HEAD .*git remote set-head origin --auto/);
-  } finally {
-    for (const d of [withMain, neither, both]) rmSync(d, { recursive: true, force: true });
-  }
+  assert.equal(projectDefaultBranch(withMain), "main");
+  assert.equal(projectDefaultBranch(neither), null);
+  assert.equal(projectDefaultBranch(both), null);
+  const facts = projectBranchFacts(neither);
+  assert.equal(facts.branch, null);
+  assert.match(facts.why, /no origin\/HEAD .*git remote set-head origin --auto/);
 });
 
 test("childDefaultBranch: one branch only when every child is readable and all agree", () => {
@@ -110,7 +102,7 @@ test("childDefaultBranch: one branch only when every child is readable and all a
 });
 
 test("projectBranchFacts: a workspace parent reads its child repos; disagreement is unknown", () => {
-  const root = mkdtempSync(path.join(tmpdir(), "xm-ws-"));
+  const root = testTempDir("xm-ws-");
   /** @param {string} name @param {string} branch @param {string[]} more */
   const repo = (name, branch, more) => {
     const dir = path.join(root, name);
@@ -140,36 +132,32 @@ test("projectBranchFacts: a workspace parent reads its child repos; disagreement
       }),
     );
   };
-  try {
-    mkdirSync(path.join(root, ".xenomoon"));
-    repo("api", "trunk", ["dev"]);
-    repo("web", "trunk", []);
-    repo("ops", "master", []);
-    manifest(["api", "web"]);
-    const facts = projectBranchFacts(root);
-    const file = path.join(root, ".xenomoon", "workspace.json");
-    const child = (/** @type {string} */ name, /** @type {string} */ branch) => ({
-      name,
-      dir: path.join(root, name),
-      branch,
-    });
-    assert.deepEqual(
-      { ...facts, branches: facts.branches.sort() },
-      {
-        branch: "trunk",
-        guess: "trunk",
-        branches: ["dev", "trunk"],
-        why: "",
-        workspace: { file, repos: [child("api", "trunk"), child("web", "trunk")], warnings: [] },
-      },
-    );
-    manifest(["api", "ops"]);
-    const split = projectBranchFacts(root);
-    assert.equal(split.branch, null);
-    assert.equal(split.guess, "trunk", "the installer's guess: the first child's branch");
-    assert.deepEqual(split.branches.sort(), ["dev", "master", "trunk"], "every child's branches");
-    assert.match(split.why, /no one default branch: children disagree .*api=trunk, ops=master/);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  mkdirSync(path.join(root, ".xenomoon"));
+  repo("api", "trunk", ["dev"]);
+  repo("web", "trunk", []);
+  repo("ops", "master", []);
+  manifest(["api", "web"]);
+  const facts = projectBranchFacts(root);
+  const file = path.join(root, ".xenomoon", "workspace.json");
+  const child = (/** @type {string} */ name, /** @type {string} */ branch) => ({
+    name,
+    dir: path.join(root, name),
+    branch,
+  });
+  assert.deepEqual(
+    { ...facts, branches: facts.branches.sort() },
+    {
+      branch: "trunk",
+      guess: "trunk",
+      branches: ["dev", "trunk"],
+      why: "",
+      workspace: { file, repos: [child("api", "trunk"), child("web", "trunk")], warnings: [] },
+    },
+  );
+  manifest(["api", "ops"]);
+  const split = projectBranchFacts(root);
+  assert.equal(split.branch, null);
+  assert.equal(split.guess, "trunk", "the installer's guess: the first child's branch");
+  assert.deepEqual(split.branches.sort(), ["dev", "master", "trunk"], "every child's branches");
+  assert.match(split.why, /no one default branch: children disagree .*api=trunk, ops=master/);
 });

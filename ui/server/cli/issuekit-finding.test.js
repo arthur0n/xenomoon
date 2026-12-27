@@ -1,10 +1,10 @@
 // issuekit finding add | list | done (#199). A fake gh answers every call (the body views come
 // from a queue); no test reaches gh or the network. Records live in a temp repo folder.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import {
   cmdFinding,
   FINDINGS_START,
@@ -32,10 +32,7 @@ function fakeGh(bodies) {
   return { gh, edits };
 }
 
-const repoDir = mkdtempSync(path.join(tmpdir(), "issuekit-finding-"));
-after(() => {
-  rmSync(repoDir, { recursive: true, force: true });
-});
+const repoDir = testTempDir("issuekit-finding-");
 const findings = path.join(repoDir, "docs", "library", "findings");
 mkdirSync(findings, { recursive: true });
 /** @param {string} slug @param {string} extra */

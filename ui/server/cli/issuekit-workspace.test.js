@@ -4,9 +4,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { resolveRepo } from "./issuekit-lib.js";
 import { branchDoctrine } from "./issuekit-push.js";
 import { prTarget, promoteLane } from "./issuekit-plumb.js";
@@ -14,7 +14,7 @@ import { deployBranch } from "./issuekit-plumb.deploy.js";
 import { writeWaysOfWorking } from "../../lib/ways-of-working.js";
 
 function workspace() {
-  const root = mkdtempSync(path.join(tmpdir(), "ik-ws-"));
+  const root = testTempDir("ik-ws-");
   mkdirSync(path.join(root, ".xenomoon"));
   writeFileSync(
     path.join(root, ".xenomoon", "workspace.json"),

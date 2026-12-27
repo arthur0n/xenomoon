@@ -3,12 +3,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { changeDirFor, repoChangeFolders } from "./change-folder.js";
 
-const parent = () => realpathSync(mkdtempSync(path.join(tmpdir(), "change-folder-")));
+const parent = () => realpathSync(testTempDir("change-folder-"));
 
 /** A git repo with one commit at `dir`. @param {string} dir */
 function repo(dir) {

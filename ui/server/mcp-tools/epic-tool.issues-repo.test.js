@@ -7,21 +7,20 @@ import assert from "node:assert/strict";
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { callTool, ghCalls, makeFakeRunner } from "./epic-tool-test-support.js";
 import { asProjectServer, startedOn } from "../core/gh-identity-test-support.js";
 
 after(asProjectServer(undefined)); // puts back this run's marker; each settings write below sets it (#140)
 
-const PROJECT = realpathSync(mkdtempSync(path.join(tmpdir(), "xeno-epic-repo-")));
+const PROJECT = realpathSync(testTempDir("xeno-epic-repo-"));
 process.env.GAME_DIR = PROJECT;
 const { makeEpicTool } = await import("./epic-tool.js");
 

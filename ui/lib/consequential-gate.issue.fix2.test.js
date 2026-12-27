@@ -3,10 +3,9 @@
 // GraphQL lexical rules — a comment ends at `\r` too, `\"""` does not close a block string (D4).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import os from "node:os";
+import { copyFileSync, mkdirSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { readCommand } from "./consequential.read.js";
 
@@ -14,6 +13,7 @@ import { readCommand } from "./consequential.read.js";
 const rawWrite = (cmd) => readCommand(cmd).rawIssueWrite;
 import { lexSegments } from "./shell-read.js";
 import { parseJSON } from "./json.js";
+import { testTempDir } from "./test-temp-dir.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const GATE = path.join(HERE, "..", "..", "plugin", "hooks", "consequential-gate.mjs");
@@ -141,16 +141,10 @@ test("E1: the same redirections before a read pass", () => {
 
 // ── D3: the hook's degraded check ────────────────────────────────────────────
 
-const roots = /** @type {string[]} */ ([]);
-after(() => {
-  for (const r of roots) rmSync(r, { recursive: true, force: true });
-});
-
 /** Run a copy of the hook installed WITHOUT the classifier (a broken install).
  * @param {string} command */
 function runBlindHook(command) {
-  const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "xm-blind-gate2-")));
-  roots.push(root);
+  const root = realpathSync(testTempDir("xm-blind-gate2-"));
   mkdirSync(path.join(root, "plugin", "hooks"), { recursive: true });
   const gate = path.join(root, "plugin", "hooks", "consequential-gate.mjs");
   copyFileSync(GATE, gate);

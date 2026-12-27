@@ -1,18 +1,15 @@
 // #165 F9: the PR head is copied to one tmp folder only when the fetched sha is the PR head; a
 // moved head is refused with nothing left in tmp. A real local "remote" with refs/pull/1/head.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"; // prettier-ignore
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { defaultRun } from "./publish-parts.io.js";
 import { snapshotPr } from "./pr-comments.snapshot.js";
 
-const scratch = mkdtempSync(path.join(tmpdir(), "xeno-pr-snap-test-"));
-after(() => {
-  rmSync(scratch, { recursive: true, force: true });
-});
+const scratch = testTempDir("xeno-pr-snap-test-");
 const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
 /** @param {string} cwd @param {string[]} args */
 const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, env }).toString().trim(); // prettier-ignore

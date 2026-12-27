@@ -1,12 +1,12 @@
 // #265 slice 2: the shell hooks read a repo key `x#12` where they read an issue number. The dedup
 // hook (issue-dedup.sh) with a fake `gh` on PATH; the commit gate's `--issue-ref` (shell-read.mjs).
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "./test-temp-dir.js";
 
 const HOOKS = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -15,10 +15,7 @@ const HOOKS = path.join(
   "plugin",
   "hooks",
 );
-const TMP = mkdtempSync(path.join(tmpdir(), "ik-hook-key-"));
-after(() => {
-  rmSync(TMP, { recursive: true, force: true });
-});
+const TMP = testTempDir("ik-hook-key-");
 const BIN = path.join(TMP, "bin");
 const LOG = path.join(TMP, "gh.log");
 const PROJECT = path.join(TMP, "y"); // a folder whose .issuekit.json names repo y

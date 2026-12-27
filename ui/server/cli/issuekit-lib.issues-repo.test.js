@@ -3,9 +3,9 @@
 // gh only; no test reaches gh or the network.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { cliVerb, findConfig, maybeSwitchUser, resolveCodeRepo, resolveRepo, verbRepos } from "./issuekit-lib.js"; // prettier-ignore
 import { cmdNew } from "./issuekit-issue.js";
 import { asProjectServer, startedOn } from "../core/gh-identity-test-support.js";
@@ -23,7 +23,7 @@ const CUT_NO_WORD = "{ not json";
  * is written to `.xenomoon/settings.json` when given.
  * @param {unknown} [settings] @param {Record<string, string>} [kit] */
 function project(settings, kit = { repo: "acme-co/acme-api", ghUser: "acme-human" }) {
-  const dir = mkdtempSync(path.join(tmpdir(), "ik-issues-repo-"));
+  const dir = testTempDir("ik-issues-repo-");
   mkdirSync(path.join(dir, ".xenomoon"));
   writeFileSync(path.join(dir, ".issuekit.json"), JSON.stringify(kit));
   if (settings !== undefined)

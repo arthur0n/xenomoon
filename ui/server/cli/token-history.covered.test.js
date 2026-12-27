@@ -9,23 +9,19 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { parseJSON } from "../../lib/json.js";
 import { classifyLog, projectKey } from "./token-history.covered.js";
 import { resolveLogDir } from "./token-history.measure.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const SCRIPT = path.join(ROOT, "ui/server/cli/token-history.js");
-const tmp = mkdtempSync(path.join(tmpdir(), "token-covered-"));
-after(() => {
-  rmSync(tmp, { recursive: true, force: true });
-});
+const tmp = testTempDir("token-covered-");
 
 const RESULT = (/** @type {number} */ c) =>
   JSON.stringify({ message: { type: "result", total_cost_usd: c, usage: { input_tokens: 1 } } });

@@ -4,20 +4,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { projectSettingsFile } from "../../../lib/project-paths.js";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { makeOrchestratorModelRoutes } from "./orchestrator-model.js";
 
 /** @param {(dir: string) => Promise<void> | void} fn */
 async function withProject(fn) {
-  const dir = mkdtempSync(path.join(tmpdir(), "xm-orch-model-"));
-  try {
-    await fn(dir);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  await fn(testTempDir("xm-orch-model-"));
 }
 
 /** POST `body` (a string is sent as is) through the route.

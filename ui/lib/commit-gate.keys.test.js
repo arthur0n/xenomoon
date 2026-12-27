@@ -1,18 +1,14 @@
 // #265 slice 3: the commit gate takes a repo key `x#1` in `xenomoon_issue` (issuekit commit sends it
 // for a keyed issue) and hands it to its issue reader, which refuses it outside a multi-repo project; a
 // field that is neither digits nor a key is still no issue.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { HOOK, childEnv, decisionOf, initRepo, skip } from "./commit-gate-test-support.js";
+import { testTempDir } from "./test-temp-dir.js";
 
-const TMP = mkdtempSync(path.join(tmpdir(), "xm-gate-keys-"));
-after(() => {
-  rmSync(TMP, { recursive: true, force: true });
-});
+const TMP = testTempDir("xm-gate-keys-");
 const env = childEnv(TMP);
 const REPO = path.join(TMP, "x");
 

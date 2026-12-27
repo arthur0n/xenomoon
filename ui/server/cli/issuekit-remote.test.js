@@ -1,17 +1,14 @@
 // The one gate on remote writes (#140): which calls write, what the project's flag decides, and
 // that the wrapped runner refuses a write before any process starts. gh is a fake on PATH.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"; // prettier-ignore
-import os from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"; // prettier-ignore
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { gh, git, run, ghNode, ghNodes, isRemoteWrite, ownerPushRefusal } from "./issuekit-remote.js"; // prettier-ignore
 
-const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-remote-")));
-after(() => {
-  rmSync(ROOT, { recursive: true, force: true });
-});
+const ROOT = realpathSync(testTempDir("ik-remote-"));
 const GH = { user: "acme-bot", commitEmail: "dev@example.invalid" };
 
 /** A project folder whose settings file holds `settings`. @param {string} name @param {unknown} settings */

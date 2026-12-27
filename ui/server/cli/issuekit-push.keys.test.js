@@ -2,11 +2,11 @@
 // citedIssues (and through it the contract check and the Publish check), the base-repo lookup
 // (markBaseSteps), the outside landing check; a cited key's issue is read at its home (issueAt).
 // Test repos x, y, z of owner acme.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, realpathSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { citedIssues } from "./issuekit-push.js";
 import { issueAt } from "./issuekit-issue-ref.js";
 import { markBaseSteps, runGitSteps } from "./base-repo.js";
@@ -16,10 +16,7 @@ import { validateManifest } from "../../lib/workspace.js";
 import { branchSlug } from "./issuekit-worktree.js";
 import { makeLandingCheck } from "../features/tasks/outside-landing.js";
 
-const WS = realpathSync(mkdtempSync(path.join(tmpdir(), "ik-push-keys-")));
-after(() => {
-  rmSync(WS, { recursive: true, force: true });
-});
+const WS = realpathSync(testTempDir("ik-push-keys-"));
 mkdirSync(path.join(WS, ".xenomoon"));
 const XYZ = ["x", "y", "z"].map((n) => ({ name: n, path: n, remote: `git@github.com:acme/${n}.git` })); // prettier-ignore
 writeFileSync(path.join(WS, ".xenomoon", "workspace.json"), JSON.stringify({ version: 1, repos: XYZ })); // prettier-ignore
@@ -40,10 +37,7 @@ test("issueAt: a cited number at the issues repo; a repo key at its home; an unk
 /** A workspace of `repos` in a new temp folder, with `settings` when given. @param {object[]} repos
  * @param {object} [settings] @returns {string} */
 function workspaceOf(repos, settings) {
-  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "ik-push-ws-")));
-  after(() => {
-    rmSync(dir, { recursive: true, force: true });
-  });
+  const dir = realpathSync(testTempDir("ik-push-ws-"));
   mkdirSync(path.join(dir, ".xenomoon"));
   writeFileSync(path.join(dir, ".xenomoon", "workspace.json"), JSON.stringify({ version: 1, repos })); // prettier-ignore
   if (settings) writeFileSync(path.join(dir, ".xenomoon", "settings.json"), JSON.stringify(settings)); // prettier-ignore

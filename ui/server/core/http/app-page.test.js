@@ -5,13 +5,13 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import fs from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { makeRequestHandler } from "./request-handler.js";
 import { makeAppPage } from "./app-page.js";
 import { withDeadline } from "./test-deadline.js";
 
-const ROOT = fs.mkdtempSync(path.join(tmpdir(), "app-page-"));
+const ROOT = testTempDir("app-page-");
 const APP = path.join(ROOT, "ui", "app");
 const DIST = path.join(APP, "dist");
 const PROJECT = "<!doctype html><title>project</title>";
@@ -56,7 +56,6 @@ after(async () => {
       r(undefined);
     }),
   );
-  fs.rmSync(ROOT, { recursive: true, force: true });
 });
 
 /** One raw request (the path goes out as written, never normalised).

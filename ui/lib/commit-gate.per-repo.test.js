@@ -3,10 +3,9 @@
 // decide nothing, and an old record naming no repo asks. One repo: as before.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { codeRepoOf, stampCodeRepo } from "./issue-kinds.gate.js";
 import {
   HOOK,
@@ -19,11 +18,9 @@ import {
   skip,
   writeGh,
 } from "./commit-gate-test-support.js";
+import { testTempDir } from "./test-temp-dir.js";
 
-const root = mkdtempSync(path.join(os.tmpdir(), "commit-gate-per-repo-"));
-after(() => {
-  rmSync(root, { recursive: true, force: true });
-});
+const root = testTempDir("commit-gate-per-repo-");
 
 const A = "acme-co/alpha-app";
 const B = "acme-co/alpha-site";

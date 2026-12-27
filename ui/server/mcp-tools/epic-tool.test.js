@@ -4,12 +4,12 @@
 // asserted as its text AND as the absence of any write call in the fake's log.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { callTool, makeFakeRunner, writesOf } from "./epic-tool-test-support.js";
 
-const PROJECT = mkdtempSync(path.join(tmpdir(), "xeno-epic-"));
+const PROJECT = testTempDir("xeno-epic-");
 process.env.GAME_DIR = PROJECT;
 const { makeEpicTool } = await import("./epic-tool.js");
 

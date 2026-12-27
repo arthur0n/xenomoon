@@ -4,9 +4,9 @@
 // reads no board.
 import { test, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, realpathSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { issueKeyOf, setIssueHome } from "./issuekit-lib.js";
 import { enterVerbIssue, verbIssue } from "./issuekit-issue-ref.js";
 import { commitMessage } from "./issuekit-commit.js";
@@ -17,12 +17,8 @@ after(asProjectServer("acme-bot")); // the project server installed the block us
 
 /** @typedef {import("../../lib/types.js").Task} Task */
 
-const KEYS = realpathSync(mkdtempSync(path.join(tmpdir(), "ik-keys-on-")));
-const ONE = realpathSync(mkdtempSync(path.join(tmpdir(), "ik-one-on-")));
-after(() => {
-  rmSync(KEYS, { recursive: true, force: true });
-  rmSync(ONE, { recursive: true, force: true });
-});
+const KEYS = realpathSync(testTempDir("ik-keys-on-"));
+const ONE = realpathSync(testTempDir("ik-one-on-"));
 afterEach(() => {
   setIssueHome(null);
 });

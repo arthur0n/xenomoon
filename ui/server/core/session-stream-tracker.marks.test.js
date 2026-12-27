@@ -2,17 +2,14 @@
 // its spawn marks to <project>/.xenomoon/spawn-marks.json, so a Design agent resumed with
 // SendMessage after a restart still reads "fg". A restart is a fresh module instance (a query
 // string on the import); GAME_DIR is a temp dir.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const project = mkdtempSync(path.join(tmpdir(), "xm-marks-"));
+const project = testTempDir("xm-marks-");
 process.env.GAME_DIR = project;
-after(() => {
-  rmSync(project, { recursive: true, force: true });
-});
 const marksFile = path.join(project, ".xenomoon", "spawn-marks.json");
 
 let restarts = 0;

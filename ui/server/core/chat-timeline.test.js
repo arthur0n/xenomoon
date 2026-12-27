@@ -4,12 +4,12 @@
 // writes nothing; owner-only entries reach neither the log nor the file.
 process.env.XENOMOON_DOMAIN ??= "webapp";
 import { once } from "node:events";
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"; // prettier-ignore
-import os from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"; // prettier-ignore
 import path from "node:path";
-const PROJ = mkdtempSync(path.join(os.tmpdir(), "xm-chat-store-"));
+import { testTempDir } from "../../lib/test-temp-dir.js";
+const PROJ = testTempDir("xm-chat-store-");
 process.env.GAME_DIR = PROJ;
 const { LOG_DIR } = await import("./config.js");
 const { createLogger, makeWaitFor, BOOT } = await import("./connection.js");
@@ -17,10 +17,6 @@ const { chatFile, readChat, writeChat, saveChatOf, saveAllChats, scheduleChatSav
 const { createShutdown } = await import("./shutdown.js");
 const { createTimeline, ENDED_CARD_NOTE } = await import("../../lib/chat-timeline.js");
 const { historyItems } = await import("../../lib/chat-items.js");
-
-after(() => {
-  rmSync(PROJ, { recursive: true, force: true });
-});
 
 const ID = "3f1c-alpha_app";
 /** A clock that moves one ms per read, from `t`. @param {number} t */
@@ -103,7 +99,7 @@ test("a bad id is refused: nothing is read and nothing is written", () => {
 });
 
 test("a linked chat folder or chat file: nothing is read, nothing is written outside", () => {
-  const proj = mkdtempSync(path.join(os.tmpdir(), "xm-chat-link-"));
+  const proj = testTempDir("xm-chat-link-");
   const away = path.join(proj, "away");
   mkdirSync(away);
   mkdirSync(path.join(proj, ".xenomoon"));
@@ -128,12 +124,10 @@ test("a linked chat folder or chat file: nothing is read, nothing is written out
     "the outside file is unchanged",
   );
   // `.xenomoon` itself a link
-  const proj2 = mkdtempSync(path.join(os.tmpdir(), "xm-chat-link2-"));
+  const proj2 = testTempDir("xm-chat-link2-");
   symlinkSync(proj, path.join(proj2, ".xenomoon"));
   assert.equal(writeChat("fresh", chat, proj2), false);
   assert.equal(existsSync(path.join(proj, "chat")), false, "no folder made outside");
-  rmSync(proj, { recursive: true, force: true });
-  rmSync(proj2, { recursive: true, force: true });
 });
 
 test("an open board question older than 50 entries keeps its at and seq across a save and restore", () => {
@@ -149,7 +143,7 @@ test("an open board question older than 50 entries keeps its at and seq across a
 });
 
 test("saves are coalesced per session, skipped when nothing changed, and flushed at once", () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "xm-chat-save-"));
+  const dir = testTempDir("xm-chat-save-");
   /** @type {(() => void)[]} */
   const fired = [];
   const timer = { set: (/** @type {() => void} */ fn) => fired.push(fn), clear: () => fired.splice(0) }; // prettier-ignore
@@ -171,7 +165,6 @@ test("saves are coalesced per session, skipped when nothing changed, and flushed
   assert.equal(fired.length, 0, "the flush cancels the pending save");
   assert.notEqual(inode(), first, "and writes at once");
   assert.match(readFileSync(file, "utf8"), /new line/);
-  rmSync(dir, { recursive: true, force: true });
 });
 
 test("a session resumed in the same server run numbers its new cards after the saved ones: a new card is open and answerable", () => {
@@ -192,7 +185,7 @@ test("a session resumed in the same server run numbers its new cards after the s
 });
 
 test("a save still waiting on its timer is written by the shutdown step, without the timer firing", async () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "xm-chat-stop-"));
+  const dir = testTempDir("xm-chat-stop-");
   /** @type {(() => void)[]} */
   const fired = [];
   const timer = { set: (/** @type {() => void} */ fn) => fired.push(fn), clear: () => fired.splice(0) }; // prettier-ignore
@@ -205,7 +198,6 @@ test("a save still waiting on its timer is written by the shutdown step, without
   await sd.runShutdown();
   assert.equal(fired.length, 0, "the timer never fired");
   assert.equal(readChat("s-stop", dir)?.entries.length, holder.chat.entries().length);
-  rmSync(dir, { recursive: true, force: true });
 });
 
 test("owner-only entries are in neither the log nor the saved file", async (t) => {

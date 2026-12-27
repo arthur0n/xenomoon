@@ -1,15 +1,15 @@
 // push-check with `github.noAgentPush` (#140): it only reads, so it still runs; on a PASS the push
 // it found is handed to the owner, not to the agent. A local bare repo is the remote; gh is a fake.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { chmodSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
 const CLI = fileURLToPath(new URL("./issuekit.js", import.meta.url));
-const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-pushowner-")));
+const ROOT = realpathSync(testTempDir("ik-pushowner-"));
 const CLONE = path.join(ROOT, "clone");
 const BIN = path.join(ROOT, "bin");
 const ENV = {
@@ -21,9 +21,6 @@ const ENV = {
   GIT_COMMITTER_NAME: "acme-bot",
   GIT_COMMITTER_EMAIL: "dev@example.invalid",
 };
-after(() => {
-  rmSync(ROOT, { recursive: true, force: true });
-});
 
 /** @param {string} cwd @param {string[]} args */
 const git = (cwd, args) => {

@@ -7,7 +7,6 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -16,21 +15,20 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseJSON } from "./json.js";
 import { readInstallConfigStrict, updateInstallConfig } from "./install-config.js";
+import { testTempDir } from "./test-temp-dir.js";
 
 const isWin = process.platform === "win32";
 
-/** Run `fn` with a fresh temp install dir (real path), removed afterwards. @param {(dir: string, file: string) => void | Promise<void>} fn */
+/** Run `fn` with a fresh temp install dir (real path); its mode is restored so the run's cleanup can delete it. @param {(dir: string, file: string) => void | Promise<void>} fn */
 async function withInstall(fn) {
-  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "xm-installcfg-")));
+  const dir = realpathSync(testTempDir("xm-installcfg-"));
   try {
     await fn(dir, path.join(dir, ".xenomoon.json"));
   } finally {
     chmodSync(dir, 0o700);
-    rmSync(dir, { recursive: true, force: true });
   }
 }
 

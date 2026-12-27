@@ -5,17 +5,14 @@
 import { test, beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { asProjectServer, startedOn } from "../../core/gh-identity-test-support.js";
 
 after(asProjectServer(undefined));
 
-const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "xeno-wait-accept-")));
-after(() => {
-  rmSync(scratch, { recursive: true, force: true });
-});
+const scratch = realpathSync(testTempDir("xeno-wait-accept-"));
 assert.equal(spawnSync("git", ["init", "-q", "-b", "fix/84-x"], { cwd: scratch }).status, 0);
 process.env.GAME_DIR = scratch;
 const store = await import("./tasks-store.js");

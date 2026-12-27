@@ -4,15 +4,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   realpathSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import {
   checksFor,
   HOUR_MS,
@@ -77,7 +76,7 @@ const parsedLast = (args = []) => [
 ];
 
 /** @param {string} prefix */
-const tempDir = (prefix) => mkdtempSync(path.join(tmpdir(), prefix));
+const tempDir = (prefix) => testTempDir(prefix);
 
 /** A runner that answers each command from `answers` (by its first argument, or its second after
  * "-p") and records each call.

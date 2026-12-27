@@ -5,20 +5,19 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { evidenceDir, saveEvidence, removeEvidence } from "./issuekit-evidence.js";
 
 const R = "o/r";
 const NOW = new Date("2026-11-29T15:26:27.123Z");
-const fresh = () => realpathSync(mkdtempSync(path.join(tmpdir(), "evidence-test-")));
+const fresh = () => realpathSync(testTempDir("evidence-test-"));
 /** @param {string} dir @param {string} name @param {string|Buffer} body */
 const put = (dir, name, body) => {
   const p = path.join(dir, name);

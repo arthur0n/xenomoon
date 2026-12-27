@@ -4,13 +4,13 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import fs from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { makeAppPage } from "./http/app-page.js";
 import { makeAppBuildState, BUILDING } from "./app-build-state.js";
 import { AppBuildError } from "./app-build.js";
 
-const ROOT = fs.mkdtempSync(path.join(tmpdir(), "app-build-state-"));
+const ROOT = testTempDir("app-build-state-");
 const PAGE = "<!doctype html><title>project</title>";
 const ASSET = "console.log('old build')";
 /** @type {(req: http.IncomingMessage, res: http.ServerResponse, p: string) => boolean} */
@@ -35,7 +35,6 @@ after(async () => {
       r(undefined);
     }),
   );
-  fs.rmSync(ROOT, { recursive: true, force: true });
 });
 
 /** A fresh dist folder (optionally with a page) and a holder on `ensureBuilt`, served at /.

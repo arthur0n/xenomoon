@@ -2,11 +2,11 @@
 // questionGate; questionGate again after the GitHub read. Board and gate are injected.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-process.env.GAME_DIR = mkdtempSync(path.join(tmpdir(), "xeno-qgate-"));
+process.env.GAME_DIR = testTempDir("xeno-qgate-");
 const { refuseQuestion } = await import("./question-gate.js");
 const { commentsGate } = await import("./pr-comments.gate.js");
 const { FLOW_VERSION } = await import("../features/tasks/flow-task.js");
@@ -117,18 +117,14 @@ test("a named issue at an owner stop with every comment judged: allowed", async 
 });
 
 test("#191: the project's build setting reaches questionGate: outside Build says it waits for its commit; the hub's says waiting-owner", async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "xeno-qgate-out-"));
-  try {
-    mkdirSync(path.join(dir, ".xenomoon"));
-    writeFileSync(path.join(dir, ".xenomoon", "settings.json"), JSON.stringify({ build: "outside" })); // prettier-ignore
-    const deps = { readTasks: () => [flow("191", "build")], commentsGate: fakeGate({ ok: true }).gate }; // prettier-ignore
-    const out = await refuseQuestion(ask({ issue: 191 }).q, { ...deps, projectDir: dir });
-    assert.match(textOf(out), /waits for its commit on main/);
-    const hub = await refuseQuestion(ask({ issue: 191 }).q, deps);
-    assert.match(textOf(hub), /waiting-owner/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const dir = testTempDir("xeno-qgate-out-");
+  mkdirSync(path.join(dir, ".xenomoon"));
+  writeFileSync(path.join(dir, ".xenomoon", "settings.json"), JSON.stringify({ build: "outside" })); // prettier-ignore
+  const deps = { readTasks: () => [flow("191", "build")], commentsGate: fakeGate({ ok: true }).gate }; // prettier-ignore
+  const out = await refuseQuestion(ask({ issue: 191 }).q, { ...deps, projectDir: dir });
+  assert.match(textOf(out), /waits for its commit on main/);
+  const hub = await refuseQuestion(ask({ issue: 191 }).q, deps);
+  assert.match(textOf(hub), /waiting-owner/);
 });
 
 // #269: a database yes is never asked of the owner; a question for a missing fact passes.

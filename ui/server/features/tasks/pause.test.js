@@ -1,12 +1,12 @@
 // The hub's go idle on the project server (#168): POST /api/pause refuses another project with
 // 409 and leaves no pause, and for this project sets the owner's pause (pause.json, plus the live
 // sessions' SDK ids) and answers { paused, running }. The op "pause" names the state, never "Paused" alone.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import {
   makePausePost,
   pauseNotice,
@@ -18,10 +18,7 @@ import {
   pauseState,
 } from "./pause.js";
 
-const project = mkdtempSync(path.join(tmpdir(), "xm-pause-post-"));
-after(() => {
-  rmSync(project, { recursive: true, force: true });
-});
+const project = testTempDir("xm-pause-post-");
 const NOW = "2026-12-13T10:00:00.000Z";
 
 /** POST `body` through the route; resolves with the status code and the parsed answer.

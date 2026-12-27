@@ -1,23 +1,16 @@
 // The build id (#132): one hash of the build record, written beside it in dist/, handed to the Vite
 // run, and read back by the server. The Vite run is a fake; app-build.test.js holds the real build.
-import { test, afterEach } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { ensureAppBuilt, appPaths, readBuildId, buildIdOf, buildInputs } from "./app-build.js";
-
-/** @type {string[]} */
-const roots = [];
-afterEach(() => {
-  for (const r of roots.splice(0)) fs.rmSync(r, { recursive: true, force: true });
-});
 
 /** A repo root with a minimal ui/app/ and a lockfile. */
 function makeRoot() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "hub-build-id-"));
-  roots.push(root);
+  const root = testTempDir("hub-build-id-");
   const app = path.join(root, "ui", "app");
   fs.mkdirSync(path.join(app, "src"), { recursive: true });
   fs.writeFileSync(path.join(app, "index.html"), "<div id=root></div>");

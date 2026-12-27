@@ -2,16 +2,16 @@
 // merge typed by hand whatever policy.merge says; a terminal session keeps today's answer.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { HAND_MERGE_DENY, MERGE_ASK, SUBAGENT_MERGE_DENY } from "./consequential.js";
+import { testTempDir } from "./test-temp-dir.js";
 
 const GATE = fileURLToPath(new URL("../../plugin/hooks/consequential-gate.mjs", import.meta.url));
 const FRAMEWORK = fileURLToPath(new URL("../..", import.meta.url));
-const tmp = mkdtempSync(path.join(os.tmpdir(), "xm-hand-merge-"));
+const tmp = testTempDir("xm-hand-merge-");
 /** A project folder whose policy.merge is `mode`. @param {"allow" | "ask"} mode */
 const projectWith = (mode) => {
   const dir = path.join(tmp, mode);
@@ -21,9 +21,6 @@ const projectWith = (mode) => {
 };
 const ALLOW = projectWith("allow");
 const ASK = projectWith("ask");
-after(() => {
-  rmSync(tmp, { recursive: true, force: true });
-});
 
 /** Every merge shape `projectPrMergeIn` counts. */
 const MERGES = [

@@ -2,13 +2,11 @@
 // answered, so a session never asks it again; no terminal answer, no mark.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { seedProjectSettings } from "./prepare-project.js";
 import { readSpendAnswer } from "../../lib/spend-answer.js";
 
-const tmp = () => mkdtempSync(path.join(tmpdir(), "seed-spend-"));
+const tmp = () => testTempDir("seed-spend-");
 
 test("a terminal answer to the paid-commands question marks the policy block answered; no answer, no mark", () => {
   const answered = tmp();

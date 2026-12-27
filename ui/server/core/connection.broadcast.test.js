@@ -4,9 +4,9 @@
 process.env.XENOMOON_DOMAIN ??= "webapp";
 import { test, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
-import os from "node:os";
 import path from "node:path";
-process.env.GAME_DIR = path.join(os.tmpdir(), `xenomoon-no-project-${process.pid}-${Date.now()}`);
+import { testTempDir } from "../../lib/test-temp-dir.js";
+process.env.GAME_DIR = path.join(testTempDir("xenomoon-no-project-"), "none");
 import { parseJSON } from "../../lib/json.js";
 const { createLogger, broadcastBoard } = await import("./connection.js");
 const { trackSession, untrackSession } = await import("./registry.js");

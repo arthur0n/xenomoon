@@ -3,19 +3,18 @@
 // that passed the check would stop at the next step, "not in a git repository", instead.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { cmdWorktree } from "./issuekit-worktree.js";
 import { asProjectServer } from "../core/gh-identity-test-support.js";
 
 after(asProjectServer("acme-bot")); // the project server installed the block user (#140)
 
-const DIR = realpathSync(mkdtempSync(path.join(tmpdir(), "ik-wt-flag-")));
+const DIR = realpathSync(testTempDir("ik-wt-flag-"));
 const START = process.cwd();
 after(() => {
   process.chdir(START);
-  rmSync(DIR, { recursive: true, force: true });
 });
 mkdirSync(path.join(DIR, ".xenomoon"));
 const github = { user: "acme-bot", commitEmail: "dev@example.invalid", issuesRepo: "acme-co/acme-issues" }; // prettier-ignore

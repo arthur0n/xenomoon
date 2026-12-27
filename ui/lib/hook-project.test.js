@@ -9,19 +9,17 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   realpathSync,
-  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { FRAMEWORK_MERGE_DENY } from "./consequential.js";
 import { frameworkRepo } from "./framework-remote.js";
 import { parseJSON } from "./json.js";
+import { testTempDir } from "./test-temp-dir.js";
 
 const HOOKS = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -34,7 +32,7 @@ const GATE = path.join(HOOKS, "consequential-gate.mjs");
 const CONSENT = path.join(HOOKS, "require-codex-consent.sh");
 
 // os.tmpdir() is outside the home folder, so the real home never stops the walk early.
-const root = mkdtempSync(path.join(os.tmpdir(), "hook-project-"));
+const root = testTempDir("hook-project-");
 const projA = path.join(root, "a");
 const projB = path.join(root, "b");
 const outside = path.join(root, "plain");
@@ -47,9 +45,6 @@ makeProject(projA, { push: "allow", spend: "allow", codexReview: "allow" });
 makeProject(projB, { push: "ask", spend: "ask", codexReview: "ask" });
 mkdirSync(path.join(projA, "src", "deep"), { recursive: true });
 mkdirSync(outside, { recursive: true });
-after(() => {
-  rmSync(root, { recursive: true, force: true });
-});
 
 const SPEND = "curl -s https://api.openai.com/v1/models";
 const PUSH = "git push origin main";

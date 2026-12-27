@@ -1,17 +1,12 @@
 // The built-in AskUserQuestion is refused in a project session (#112): it gives the owner no card.
 // A refusal is observed as the deny decision and its message, with no prompt (waited stays empty).
 // GAME_DIR is a temp dir with an empty board.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const project = mkdtempSync(path.join(tmpdir(), "xm-sessperm-ask-"));
+const project = testTempDir("xm-sessperm-ask-");
 process.env.GAME_DIR = project;
-after(() => {
-  rmSync(project, { recursive: true, force: true });
-});
 
 const { installFeatures } = await import("../start/install-features.js");
 installFeatures();

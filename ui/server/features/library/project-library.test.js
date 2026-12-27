@@ -3,9 +3,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import {
   CLIENT_LIBRARY_DIR,
   INTERNAL_LIBRARY_DIR,
@@ -17,7 +17,7 @@ import {
   libraryRootFor,
 } from "./project-library.js";
 
-const tmp = () => mkdtempSync(path.join(tmpdir(), "project-library-"));
+const tmp = () => testTempDir("project-library-");
 /** @param {string} cwd @param {string[]} args */
 const git = (cwd, args) =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], {

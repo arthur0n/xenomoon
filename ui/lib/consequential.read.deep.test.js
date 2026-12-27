@@ -5,29 +5,21 @@
 // could-not-read path. Below the budget every answer is the one it was.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import os from "node:os";
+import { copyFileSync, mkdirSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { readCommand, readHookFacts } from "./consequential.read.js";
 import { parseJSON } from "./json.js";
 import { READ_DEPTH, ShellTooDeep } from "./shell-read.js";
+import { testTempDir } from "./test-temp-dir.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const HOOKS = path.join(HERE, "..", "..", "plugin", "hooks");
 const GATE = path.join(HOOKS, "consequential-gate.mjs");
 
-const dirs = /** @type {string[]} */ ([]);
-after(() => {
-  for (const d of dirs) rmSync(d, { recursive: true, force: true });
-});
 /** A fresh temp folder, removed after the file. @param {string} tag */
-const tmp = (tag) => {
-  const d = realpathSync(mkdtempSync(path.join(os.tmpdir(), tag)));
-  dirs.push(d);
-  return d;
-};
+const tmp = (tag) => realpathSync(testTempDir(tag));
 
 /** `inner` inside `n` substitutions written one inside the other (double-quoted when `dq`).
  * @param {number} n @param {string} inner @param {boolean} [dq] */

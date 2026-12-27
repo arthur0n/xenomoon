@@ -5,9 +5,9 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { runHub } from "./hub.js";
 import { GUARD_HOOKS } from "./install-main-guard.js";
 
@@ -28,7 +28,7 @@ after(() =>
 
 /** @param {string} text */
 function fixture(text) {
-  const dir = mkdtempSync(path.join(tmpdir(), "hub-cli-"));
+  const dir = testTempDir("hub-cli-");
   const registryFile = path.join(dir, "installs.json");
   writeFileSync(registryFile, text);
   return { registryFile, sidecarDir: path.join(dir, "sidecars") };
@@ -218,7 +218,7 @@ test("a port taken between the probe and listen is refused with exit 1", async (
 });
 
 test("a bound install with hooks off warns once on start; with hooks on it does not", async () => {
-  const installDir = mkdtempSync(path.join(tmpdir(), "hub-install-"));
+  const installDir = testTempDir("hub-install-");
   const git = (/** @type {string[]} */ args) => {
     assert.equal(spawnSync("git", ["-C", installDir, ...args]).status, 0);
   };

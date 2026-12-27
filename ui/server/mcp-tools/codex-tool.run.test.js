@@ -3,11 +3,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-process.env.GAME_DIR = mkdtempSync(path.join(tmpdir(), "xeno-codex-run-"));
+process.env.GAME_DIR = testTempDir("xeno-codex-run-");
 const { runCompanion, taskArgs } = await import("./codex-tool.run.js");
 
 /** A fake child: kill() records the signal and closes with no exit code, as a killed process does. */

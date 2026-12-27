@@ -3,22 +3,19 @@
 // (merge F, parents [T, O], mark `Base-commit: O`); we take alpha-site as U (parents [O, F]). F's
 // mark must not make O a base commit: #7 still counts, by the local-git reader and by the GitHub
 // one, while the base repo's commits (#5, and F's own #6) are still skipped. Real git, no network.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, realpathSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { commit, git, repoWithOrigin, updateMerge } from "./base-repo.fixture.js";
 import { withBaseMark } from "./base-repo.js";
 import { gitRunIn, publishRange } from "./issuekit-checkout.js";
 import { citedIssues } from "./issuekit-push.js";
 import { mainCommitOf } from "./issue-landing.js";
 
-const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-base-nested-")));
-after(() => {
-  rmSync(ROOT, { recursive: true, force: true });
-});
+const ROOT = realpathSync(testTempDir("ik-base-nested-"));
 const APP = repoWithOrigin(path.join(ROOT, "alpha-app"));
 const SITE = path.join(ROOT, "alpha-site");
 mkdirSync(SITE);

@@ -1,16 +1,13 @@
 // migrateLibraryV03 and real YAML (#224): a value real YAML refuses or reads differently is quoted
 // with the meaning the library reader gives it; an output real YAML still refuses writes nothing.
-import { after, test } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { migrateLibraryV03 } from "./library-migrate.js";
 
-const tmp = mkdtempSync(path.join(os.tmpdir(), "lib-v03-yaml-"));
-after(() => {
-  rmSync(tmp, { recursive: true, force: true });
-});
+const tmp = testTempDir("lib-v03-yaml-");
 
 const rec = (/** @type {string[]} */ ...lines) => `---\n${lines.join("\n")}\n---\n\nDecision line.\n\n## Why\n\nBecause.\n`; // prettier-ignore
 const GEN = "generated: { by: human:x, at: 2026-01-01T00:00:00Z }";

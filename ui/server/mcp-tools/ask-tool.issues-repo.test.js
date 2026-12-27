@@ -3,14 +3,14 @@
 // filed without a repo. GAME_DIR is one temp project set before the dynamic imports.
 import { test, beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { asProjectServer, startedOn } from "../core/gh-identity-test-support.js";
 
 after(asProjectServer(undefined)); // puts back this run's marker; each settings write below sets it (#140)
 
-const scratch = mkdtempSync(path.join(tmpdir(), "xeno-ask-issues-"));
+const scratch = testTempDir("xeno-ask-issues-");
 process.env.GAME_DIR = scratch;
 const { makeAskTool } = await import("./ask-tool.js");
 const store = await import("../features/tasks/tasks-store.js");

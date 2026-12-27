@@ -6,20 +6,19 @@ import assert from "node:assert/strict";
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   realpathSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { cmdAttempt } from "./issuekit-attempt.js";
 
 /** @typedef {import("./issuekit-lib.js").RunResult} RunResult */
 
-const tmp = (/** @type {string} */ p) => mkdtempSync(path.join(tmpdir(), p));
+const tmp = (/** @type {string} */ p) => testTempDir(p);
 /** A source file outside the project. @param {string} text */
 const source = (text) => {
   const p = path.join(tmp("attempt-save-src-"), "out.txt");

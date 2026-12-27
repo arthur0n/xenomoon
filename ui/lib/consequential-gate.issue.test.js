@@ -4,10 +4,9 @@
 // the hook for the same table.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { rawIssueWriteDeny } from "./consequential.js";
 import { readCommand } from "./consequential.read.js";
@@ -15,6 +14,7 @@ import { readCommand } from "./consequential.read.js";
 /** The raw issue write the reader finds, or null. @param {string} cmd */
 const rawWrite = (cmd) => readCommand(cmd).rawIssueWrite;
 import { parseJSON } from "./json.js";
+import { testTempDir } from "./test-temp-dir.js";
 
 const GATE = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -25,11 +25,8 @@ const GATE = path.join(
   "consequential-gate.mjs",
 );
 // config.js resolves PROJECT_DIR at import: point it at a throwaway project first.
-const project = mkdtempSync(path.join(os.tmpdir(), "xm-issue-write-"));
+const project = testTempDir("xm-issue-write-");
 process.env.GAME_DIR = project;
-after(() => {
-  rmSync(project, { recursive: true, force: true });
-});
 
 const VERBS = "create new edit comment close reopen delete lock unlock pin unpin transfer develop";
 const MUTATIONS =
@@ -433,24 +430,20 @@ test("both layers agree on six more cases, for the main agent and for a sub-agen
 // #124: the hook reads the way of working through branch-doctrine.js, never the old
 // `.xenomoon/branch-model` file. Push and branch creation under the default `ask` policy.
 test("the hook relaxes by the waysOfWorking block; an old branch-model file alone gates all", () => {
-  const block = mkdtempSync(path.join(os.tmpdir(), "xm-ways-hook-"));
-  const old = mkdtempSync(path.join(os.tmpdir(), "xm-old-hook-"));
-  try {
-    for (const dir of [block, old]) mkdirSync(path.join(dir, ".xenomoon"));
-    const ways = { way: "pr-into-main", main: "main", goLive: "ci" };
-    writeFileSync(
-      path.join(block, ".xenomoon", "settings.json"),
-      JSON.stringify({ waysOfWorking: ways }),
-    );
-    writeFileSync(path.join(old, ".xenomoon", "branch-model"), "pr-main\nprod=main\n");
-    const at = (/** @type {string} */ cwd, /** @type {string} */ cmd) => hook(cmd, { cwd });
-    assert.equal(at(block, "git push origin feat/1"), null, "a work-branch push is routine");
-    assert.equal(at(block, "git push origin main")?.decision, "ask", "a push to main asks");
-    assert.equal(at(block, "git checkout -b feat/2"), null, "a pull-request way sanctions it");
-    for (const cmd of ["git push origin feat/1", "git push origin main", "git checkout -b x"])
-      assert.equal(at(old, cmd)?.decision, "ask", cmd);
-    assert.match(at(old, "git checkout -b x")?.reason ?? "", /`waysOfWorking` block/);
-  } finally {
-    for (const dir of [block, old]) rmSync(dir, { recursive: true, force: true });
-  }
+  const block = testTempDir("xm-ways-hook-");
+  const old = testTempDir("xm-old-hook-");
+  for (const dir of [block, old]) mkdirSync(path.join(dir, ".xenomoon"));
+  const ways = { way: "pr-into-main", main: "main", goLive: "ci" };
+  writeFileSync(
+    path.join(block, ".xenomoon", "settings.json"),
+    JSON.stringify({ waysOfWorking: ways }),
+  );
+  writeFileSync(path.join(old, ".xenomoon", "branch-model"), "pr-main\nprod=main\n");
+  const at = (/** @type {string} */ cwd, /** @type {string} */ cmd) => hook(cmd, { cwd });
+  assert.equal(at(block, "git push origin feat/1"), null, "a work-branch push is routine");
+  assert.equal(at(block, "git push origin main")?.decision, "ask", "a push to main asks");
+  assert.equal(at(block, "git checkout -b feat/2"), null, "a pull-request way sanctions it");
+  for (const cmd of ["git push origin feat/1", "git push origin main", "git checkout -b x"])
+    assert.equal(at(old, cmd)?.decision, "ask", cmd);
+  assert.match(at(old, "git checkout -b x")?.reason ?? "", /`waysOfWorking` block/);
 });

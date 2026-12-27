@@ -3,10 +3,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "./lib/test-temp-dir.js";
 import {
   checkStyles,
   RUNTIME,
@@ -57,26 +57,22 @@ test("@media with a rule, @keyframes, @font-face and a backslash in a declaratio
 });
 
 test("checkStyles reports the refusals of a stylesheet it walks", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "styles-unread-"));
-  try {
-    fs.mkdirSync(path.join(root, "ui/app"), { recursive: true });
-    fs.writeFileSync(path.join(root, "ui/a.css"), ".a {\n  & .b {}\n}\n@scope (x) { .c {} }\n");
-    fs.writeFileSync(path.join(root, "ui/app/m.js"), "'a'\n");
-    const got = checkStyles(root, []);
-    assert.ok(
-      got.includes(
-        `ui/a.css:2 — a rule nested inside a style rule ${NOT_READ} write the rule without nesting`,
-      ),
-      got.join("\n"),
-    );
-    assert.ok(
-      got.some((f) => f.startsWith(`ui/a.css:4 — the at-rule @scope ${NOT_READ} `)),
-      got.join("\n"),
-    );
-    assert.equal(got.length, 2, got.join("\n"));
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
+  const root = testTempDir("styles-unread-");
+  fs.mkdirSync(path.join(root, "ui/app"), { recursive: true });
+  fs.writeFileSync(path.join(root, "ui/a.css"), ".a {\n  & .b {}\n}\n@scope (x) { .c {} }\n");
+  fs.writeFileSync(path.join(root, "ui/app/m.js"), "'a'\n");
+  const got = checkStyles(root, []);
+  assert.ok(
+    got.includes(
+      `ui/a.css:2 — a rule nested inside a style rule ${NOT_READ} write the rule without nesting`,
+    ),
+    got.join("\n"),
+  );
+  assert.ok(
+    got.some((f) => f.startsWith(`ui/a.css:4 — the at-rule @scope ${NOT_READ} `)),
+    got.join("\n"),
+  );
+  assert.equal(got.length, 2, got.join("\n"));
 });
 
 test("a quoted ] or class text inside an attribute selector yields no name, in double and single quotes", () => {
@@ -152,31 +148,27 @@ test("an attribute selector with an unquoted value yields no name", () => {
 });
 
 test("the script run on a tree whose only problem is an unread shape exits 1, prints it, prints no ok line", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "styles-unread-run-"));
-  try {
-    const here = path.dirname(fileURLToPath(import.meta.url));
-    /** @type {Record<string, string>} */
-    const files = {
-      "ui/styles.check.js": fs.readFileSync(path.join(here, "styles.check.js"), "utf8"),
-      "ui/a.css": ".a { & .b {} }\n",
-      "ui/app/src/main.js": "'a'\n",
-    };
-    for (const e of RUNTIME)
-      for (const f of e.files) files[f] = `${files[f] ?? ""}\`${e.prefix}\${x}\`;\n`;
-    for (const [rel, text] of Object.entries(files)) {
-      fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
-      fs.writeFileSync(path.join(root, rel), text);
-    }
-    const run = spawnSync(process.execPath, [path.join(root, "ui/styles.check.js")], {
-      encoding: "utf8",
-    });
-    assert.equal(run.status, 1, run.stdout + run.stderr);
-    assert.match(run.stdout, /^ui\/a\.css:1 — a rule nested inside a style rule /m);
-    assert.equal(run.stdout.trim().split("\n").length, 1, run.stdout);
-    assert.doesNotMatch(run.stdout, /^ok /m);
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
+  const root = testTempDir("styles-unread-run-");
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  /** @type {Record<string, string>} */
+  const files = {
+    "ui/styles.check.js": fs.readFileSync(path.join(here, "styles.check.js"), "utf8"),
+    "ui/a.css": ".a { & .b {} }\n",
+    "ui/app/src/main.js": "'a'\n",
+  };
+  for (const e of RUNTIME)
+    for (const f of e.files) files[f] = `${files[f] ?? ""}\`${e.prefix}\${x}\`;\n`;
+  for (const [rel, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    fs.writeFileSync(path.join(root, rel), text);
   }
+  const run = spawnSync(process.execPath, [path.join(root, "ui/styles.check.js")], {
+    encoding: "utf8",
+  });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout, /^ui\/a\.css:1 — a rule nested inside a style rule /m);
+  assert.equal(run.stdout.trim().split("\n").length, 1, run.stdout);
+  assert.doesNotMatch(run.stdout, /^ok /m);
 });
 
 test("an unterminated CSS comment is refused at its opening line, and the rules before it are still read", () => {

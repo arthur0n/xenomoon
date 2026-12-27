@@ -3,11 +3,11 @@
 // no reason recorded. CODEX_HOME is a temp folder with a sample log: the real one is never read.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const TMP = mkdtempSync(path.join(tmpdir(), "xeno-codex-reason-"));
+const TMP = testTempDir("xeno-codex-reason-");
 const STUB = path.join(TMP, "stub-companion.mjs");
 const HOME = path.join(TMP, "codex-home");
 process.env.XENOMOON_DOMAIN = "webapp";

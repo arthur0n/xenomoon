@@ -2,9 +2,9 @@
 // catch a real leak and narrow enough that the framework's own vocabulary survives.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { parseJSON } from "../../lib/json.js";
 import {
   knownProjectTerms,
@@ -21,15 +21,10 @@ import {
 
 const SEVEN = ["api", "app", "main", "project", "site", "src", "web"];
 
-/** Run `fn` with a fresh temp workspace, removed afterwards.
+/** Run `fn` with a fresh temp workspace, removed when the run ends.
  * @param {(ws: string) => void} fn */
 function inWorkspace(fn) {
-  const ws = mkdtempSync(path.join(os.tmpdir(), "known-projects-"));
-  try {
-    fn(ws);
-  } finally {
-    rmSync(ws, { recursive: true, force: true });
-  }
+  fn(testTempDir("known-projects-"));
 }
 
 /** Both entry points on one folder: the denylist and the registry reader.
@@ -206,26 +201,22 @@ test("installProjectDirs: invalid JSON trusts nothing", () => {
 });
 
 test("installTerms: denylist and business terms are the union over the install's projects", () => {
-  const ws = mkdtempSync(path.join(os.tmpdir(), "known-projects-"));
-  try {
-    const beta = path.join(ws, "beta-app");
-    mkdirSync(path.join(beta, ".claude", "library"), { recursive: true });
-    const rule = "Every order over the limit needs a second approval.";
-    writeFileSync(path.join(beta, ".claude", "library", "business-rules.md"), `- ${rule}\n`);
-    const readFile = fakeInstalls({
-      [ws]: { projects: { a: { dir: path.join(ws, "alpha-shop") }, b: { dir: beta } } },
-    });
-    assert.deepEqual(installTerms(ws, { readFile }), {
-      denylist: ["alpha-shop", "beta-app"],
-      businessTerms: [rule],
-    });
-    assert.deepEqual(installTerms(ws, { readFile: fakeInstalls({}) }), {
-      denylist: [],
-      businessTerms: [],
-    });
-  } finally {
-    rmSync(ws, { recursive: true, force: true });
-  }
+  const ws = testTempDir("known-projects-");
+  const beta = path.join(ws, "beta-app");
+  mkdirSync(path.join(beta, ".claude", "library"), { recursive: true });
+  const rule = "Every order over the limit needs a second approval.";
+  writeFileSync(path.join(beta, ".claude", "library", "business-rules.md"), `- ${rule}\n`);
+  const readFile = fakeInstalls({
+    [ws]: { projects: { a: { dir: path.join(ws, "alpha-shop") }, b: { dir: beta } } },
+  });
+  assert.deepEqual(installTerms(ws, { readFile }), {
+    denylist: ["alpha-shop", "beta-app"],
+    businessTerms: [rule],
+  });
+  assert.deepEqual(installTerms(ws, { readFile: fakeInstalls({}) }), {
+    denylist: [],
+    businessTerms: [],
+  });
 });
 
 test("99: a distinctive profile key is a term whatever its folder is called", () => {

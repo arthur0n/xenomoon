@@ -13,9 +13,9 @@ import {
   chmodSync,
   mkdirSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { knownProjectTerms } from "./known-projects.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -24,7 +24,7 @@ const CHECK = path.join(here, "check-project-names.js");
 const CONTAMINATION = path.join(here, "gen-contamination.js");
 const TERM = "acme-fake";
 
-const scratch = mkdtempSync(path.join(tmpdir(), "name-gate-"));
+const scratch = testTempDir("name-gate-");
 const emptyList = path.join(scratch, "empty-denylist.txt");
 writeFileSync(emptyList, "# no terms\n");
 

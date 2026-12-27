@@ -4,18 +4,17 @@
 // notes. One temp repo for the file.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { markNotesSeen, releaseNotes, seenPath } from "./release-notes.js";
 import { clearPause, setPause } from "./pause.js";
 import { tempGitRepo } from "../../core/test-git-repo.js";
 
 const fw = tempGitRepo("xm-release-notes-");
-const root = mkdtempSync(path.join(tmpdir(), "xm-release-projects-"));
+const root = testTempDir("xm-release-projects-");
 after(() => {
   fw.remove();
-  rmSync(root, { recursive: true, force: true });
 });
 const repo = fw.dir;
 const head = fw.commits(Array.from({ length: 35 }, (_, i) => `c${i + 1}`));

@@ -1,10 +1,10 @@
 // The real-git fixture of the `issuekit worktree` tests: a bare origin, a pusher and the clone
 // under test, with a `gh` stub on PATH; the verb is spawned (it reads process.cwd()).
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, unlinkSync, writeFileSync } from "node:fs"; // prettier-ignore
-import os from "node:os";
+import { chmodSync, existsSync, mkdirSync, realpathSync, unlinkSync, writeFileSync } from "node:fs"; // prettier-ignore
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "issuekit.js");
 
@@ -26,7 +26,7 @@ export const commitFile = (dir, file, msg) => {
  * a gh stub and a `.xenomoon/settings.json` (git-excluded, so it never reads as dirty).
  * @param {string} prefix */
 export function makeRepo(prefix) {
-  const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), prefix)));
+  const root = realpathSync(testTempDir(prefix));
   const origin = path.join(root, "origin.git");
   const other = path.join(root, "other");
   const clone = path.join(root, "proj");

@@ -1,20 +1,17 @@
 // domain-resolver — the optional `browser` descriptor field ("chrome" is the only accepted value),
 // and the real `framework` pack: it loads, drives no browser, and names nobody's repo or machine.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { availableDomains, loadDomain } from "./domain-resolver.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "domain-resolver-test-"));
-after(() => {
-  fs.rmSync(tmp, { recursive: true, force: true });
-});
+const tmp = testTempDir("domain-resolver-test-");
 
 /** A temp framework dir holding one scratch pack "p" whose domain.json is the minimal valid one
  *  plus `extra`. @param {string} id @param {Record<string, unknown>} extra @returns {string} */

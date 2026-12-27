@@ -1,16 +1,13 @@
 // #265 slice 3: the package gates' board reads find a flow by its repo key (`x#1`) and by a bare
 // number as before; two flows with number 1 from two repos stay apart.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { approvedBuildFlow, stepFlow } from "./board-read.js";
+import { testTempDir } from "./test-temp-dir.js";
 
-const dir = mkdtempSync(path.join(tmpdir(), "xm-board-keys-"));
-after(() => {
-  rmSync(dir, { recursive: true, force: true });
-});
+const dir = testTempDir("xm-board-keys-");
 /** @param {string} issue @param {string} at */
 const flow = (issue, at) => ({
   id: `flow-${issue}`,

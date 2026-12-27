@@ -3,9 +3,9 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, realpathSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { codeFolder, resolveCodeRepo, verbRepos } from "./issuekit-lib.js";
 import { asProjectServer } from "../core/gh-identity-test-support.js";
 
@@ -18,7 +18,7 @@ const BLOCK = { user: "acme-bot", commitEmail: "dev@example.invalid", issuesRepo
 /** A workspace parent with a pinned `.issuekit.json`, the settings block and `repos`.
  * @param {object[]} repos */
 function parent(repos) {
-  const root = mkdtempSync(path.join(tmpdir(), "ik-only-"));
+  const root = testTempDir("ik-only-");
   mkdirSync(path.join(root, ".xenomoon"));
   writeFileSync(path.join(root, ".xenomoon", "workspace.json"), JSON.stringify({ version: 1, repos })); // prettier-ignore
   writeFileSync(path.join(root, ".xenomoon", "settings.json"), JSON.stringify({ github: BLOCK }));
@@ -31,73 +31,56 @@ function parent(repos) {
 test("codeFolder: the only child at its parent; the cwd itself with two children or inside one", () => {
   const one = parent([API]);
   const two = parent([API, WEB]);
-  try {
-    assert.equal(codeFolder(one), path.join(one, "acme-api"));
-    assert.equal(codeFolder(two), two);
-    assert.equal(codeFolder(path.join(two, "acme-web")), path.join(two, "acme-web"));
-  } finally {
-    rmSync(one, { recursive: true, force: true });
-    rmSync(two, { recursive: true, force: true });
-  }
+  assert.equal(codeFolder(one), path.join(one, "acme-api"));
+  assert.equal(codeFolder(two), two);
+  assert.equal(codeFolder(path.join(two, "acme-web")), path.join(two, "acme-web"));
 });
 
 test("one child: resolveCodeRepo and verbRepos at the parent answer as inside the child", () => {
   const root = parent([API]);
-  try {
-    const child = path.join(root, "acme-api");
-    assert.equal(resolveCodeRepo({}, root), "acme-co/acme-api");
-    assert.deepEqual(verbRepos({}, root), verbRepos({}, child));
-    assert.deepEqual(verbRepos({}, root), { code: "acme-co/acme-api", issues: "acme-co/acme-issues", form: "words" }); // prettier-ignore
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  const child = path.join(root, "acme-api");
+  assert.equal(resolveCodeRepo({}, root), "acme-co/acme-api");
+  assert.deepEqual(verbRepos({}, root), verbRepos({}, child));
+  assert.deepEqual(verbRepos({}, root), { code: "acme-co/acme-api", issues: "acme-co/acme-issues", form: "words" }); // prettier-ignore
 });
 
 test("two children: the parent stop is today's message", () => {
   const root = parent([API, WEB]);
-  try {
-    const file = path.join(root, ".xenomoon", "workspace.json");
-    const want = `cwd ${root} is the workspace parent (${file}), not a child repo — cd into one of [acme-api, acme-web] or pass --repo owner/name.`; // prettier-ignore
-    assert.throws(() => resolveCodeRepo({}, root), { message: want });
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  const file = path.join(root, ".xenomoon", "workspace.json");
+  const want = `cwd ${root} is the workspace parent (${file}), not a child repo — cd into one of [acme-api, acme-web] or pass --repo owner/name.`; // prettier-ignore
+  assert.throws(() => resolveCodeRepo({}, root), { message: want });
 });
 
 test("codeFolder: a linked worktree of the only child is its own code folder; the parent and a notes folder still give the child", () => {
-  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "ik-only-wt-")));
-  try {
-    mkdirSync(path.join(root, ".xenomoon"));
-    writeFileSync(path.join(root, ".xenomoon", "workspace.json"), JSON.stringify({ version: 1, repos: [API] })); // prettier-ignore
-    const child = path.join(root, "acme-api");
-    const wt = path.join(root, "acme-api-12");
-    const env = { ...process.env, GIT_CONFIG_NOSYSTEM: "1", HOME: root };
-    for (const args of [
-      ["init", "-q", child],
-      [
-        "-C",
-        child,
-        "-c",
-        "user.name=D",
-        "-c",
-        "user.email=d@example.invalid",
-        "commit",
-        "-q",
-        "--allow-empty",
-        "-m",
-        "base",
-      ],
-      ["-C", child, "worktree", "add", "-q", "-b", "fix/12", wt],
-    ])
-      // prettier-ignore
-      assert.equal(spawnSync("git", args, { env }).status, 0, args.join(" "));
-    mkdirSync(path.join(wt, "src"));
-    mkdirSync(path.join(root, "notes"));
-    assert.equal(codeFolder(wt), wt);
-    assert.equal(codeFolder(path.join(wt, "src")), path.join(wt, "src"));
-    assert.equal(codeFolder(root), child);
-    assert.equal(codeFolder(path.join(root, "notes")), child);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  const root = realpathSync(testTempDir("ik-only-wt-"));
+  mkdirSync(path.join(root, ".xenomoon"));
+  writeFileSync(path.join(root, ".xenomoon", "workspace.json"), JSON.stringify({ version: 1, repos: [API] })); // prettier-ignore
+  const child = path.join(root, "acme-api");
+  const wt = path.join(root, "acme-api-12");
+  const env = { ...process.env, GIT_CONFIG_NOSYSTEM: "1", HOME: root };
+  for (const args of [
+    ["init", "-q", child],
+    [
+      "-C",
+      child,
+      "-c",
+      "user.name=D",
+      "-c",
+      "user.email=d@example.invalid",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "base",
+    ],
+    ["-C", child, "worktree", "add", "-q", "-b", "fix/12", wt],
+  ])
+    // prettier-ignore
+    assert.equal(spawnSync("git", args, { env }).status, 0, args.join(" "));
+  mkdirSync(path.join(wt, "src"));
+  mkdirSync(path.join(root, "notes"));
+  assert.equal(codeFolder(wt), wt);
+  assert.equal(codeFolder(path.join(wt, "src")), path.join(wt, "src"));
+  assert.equal(codeFolder(root), child);
+  assert.equal(codeFolder(path.join(root, "notes")), child);
 });

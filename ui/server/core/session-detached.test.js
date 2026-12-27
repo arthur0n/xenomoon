@@ -2,12 +2,11 @@
 // has its idle grace armed at birth, and a later `?resume=<id>` connect re-attaches to it instead of
 // building a second one. `run` is a double: no SDK query starts.
 process.env.XENOMOON_DOMAIN ??= "webapp";
-import { test, after, afterEach, mock } from "node:test";
+import { test, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
-import { rmSync } from "node:fs";
-import os from "node:os";
 import path from "node:path";
-process.env.GAME_DIR = path.join(os.tmpdir(), `xenomoon-no-project-${process.pid}-${Date.now()}`);
+import { testTempDir } from "../../lib/test-temp-dir.js";
+process.env.GAME_DIR = path.join(testTempDir("xenomoon-no-project-"), "none");
 const { installFeatures } = await import("../start/install-features.js");
 installFeatures();
 const { handleConnection, startSession } = await import("./session.js");
@@ -17,9 +16,6 @@ const { teardown } = await import("./connection.js");
 afterEach(() => {
   for (const ls of liveSessions()) teardown(ls);
   mock.restoreAll();
-});
-after(() => {
-  rmSync(/** @type {string} */ (process.env.GAME_DIR), { recursive: true, force: true });
 });
 
 test("a session started with no socket runs detached, listed, with the idle grace armed", () => {

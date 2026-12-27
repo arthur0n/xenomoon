@@ -4,9 +4,9 @@
 // PATH (no network, never the real gh). GAME_DIR is one temp project set before design-drop loads.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { projectTarget, publishDesign } from "./design-publish.js";
 import { realOr } from "../../cli/issuekit-lib.js";
 import { markOf } from "../../../lib/issue-texts.js";
@@ -64,7 +64,7 @@ const KIT = { repo: CODE, ghUser: "acme-bot" };
 /** A bound project dir: by default `.issuekit.json` naming the code repo and pinning `acme-bot`.
  * @param {object | string | null} settings @param {object | string | null} [kit] */
 function project(settings, kit = KIT) {
-  const dir = realOr(mkdtempSync(path.join(tmpdir(), "xeno-pub-issues-")));
+  const dir = realOr(testTempDir("xeno-pub-issues-"));
   bind(dir, settings, kit);
   return dir;
 }
@@ -308,7 +308,7 @@ for (const b of BROKEN) {
 
 // ── the design-drop poster, through its real entry (design-drop.js defaultPostDrop) ──────────────
 // It runs the real runner, so a fake `gh` first on PATH logs every call; GAME_DIR is a git project.
-const root = realOr(mkdtempSync(path.join(tmpdir(), "xeno-drop-issues-")));
+const root = realOr(testTempDir("xeno-drop-issues-"));
 const home = path.join(root, "proj");
 mkdirSync(home);
 mkdirSync(path.join(root, "bin"));

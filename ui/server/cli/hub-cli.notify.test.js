@@ -4,9 +4,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { mkdtempSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { realpathSync } from "node:fs";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { runHub } from "./hub.js";
 import { STREAM_PATH } from "../features/hub/watcher.js";
 import { withDeadline } from "../core/http/test-deadline.js";
@@ -82,7 +81,7 @@ test("runHub builds the notifier on by default and off with XENOMOON_HUB_NOTIFY=
 /** A project serving /api/status and its stream with one status, in a real folder.
  * @param {import("node:test").TestContext} t @param {object} patch */
 async function project(t, patch) {
-  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "hub-notify-")));
+  const dir = realpathSync(testTempDir("hub-notify-"));
   const status = {
     name: "alpha",
     path: dir,

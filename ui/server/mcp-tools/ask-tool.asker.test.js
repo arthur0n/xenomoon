@@ -1,15 +1,12 @@
 // The ask tool remembers its session (#156): a question filed through makeAskTool(send, log, key)
 // is stored with `askedBy` = key, so its answer goes back to that session.
-import { test, beforeEach, after } from "node:test";
+import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const scratch = mkdtempSync(path.join(tmpdir(), "xeno-askasker-"));
-after(() => {
-  rmSync(scratch, { recursive: true, force: true });
-});
+const scratch = testTempDir("xeno-askasker-");
 process.env.GAME_DIR = scratch;
 const { makeAskTool } = await import("./ask-tool.js");
 const { ASK_WHY } = await import("../features/tasks/question-test-support.js");

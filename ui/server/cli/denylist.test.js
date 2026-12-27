@@ -2,12 +2,12 @@
 // Terms here are obviously fake — a real list never enters the repo.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { parseDenylist, loadDenylist, findTerms, addedLines } from "./denylist.js";
 
-const dir = mkdtempSync(path.join(tmpdir(), "denylist-test-"));
+const dir = testTempDir("denylist-test-");
 
 test("one term per line, # comments, blanks ignored, lowercased, deduped", () => {
   const text = "# clients\nAcme-Fake\n\n  globex-fake  # trailing note\nacme-fake\n";

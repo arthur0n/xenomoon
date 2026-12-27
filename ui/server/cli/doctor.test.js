@@ -4,18 +4,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url)); // ui/server/cli
 
-test("no project named, no GAME_DIR, no domain: exit 1, the refusal, the names, no checks", (t) => {
-  const install = mkdtempSync(path.join(tmpdir(), "xeno-doctor-"));
-  t.after(() => {
-    rmSync(install, { recursive: true, force: true });
-  });
+test("no project named, no GAME_DIR, no domain: exit 1, the refusal, the names, no checks", () => {
+  const install = testTempDir("xeno-doctor-");
   const cli = path.join(install, "ui", "server", "cli");
   const lib = path.join(install, "ui", "lib");
   mkdirSync(cli, { recursive: true });

@@ -4,9 +4,7 @@ process.env.XENOMOON_DOMAIN ??= "webapp";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { applyProjectGithubIdentity } from "./gh-token.js";
 const { currentStatus } = await import("./http/status.js");
 const { installFeatures } = await import("../start/install-features.js");
@@ -337,23 +335,19 @@ test("a timed-out lookup says it timed out and after how long, without token or 
 });
 
 test("real git reads the entries: the repo's helper, then the reset, then gh auth git-credential", () => {
-  const dir = mkdtempSync(join(tmpdir(), "gh-token-git-"));
-  try {
-    /** @param {string[]} args @param {NodeJS.ProcessEnv} env */
-    const git = (args, env) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", env });
-    /** @type {Record<string, string | undefined>} */
-    const env = { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_NOSYSTEM: "1" };
-    git(["init", "-q"], env);
-    git(["config", "credential.helper", "synthetic-repo-helper"], env);
-    applyProjectGithubIdentity({
-      projectDir: "/p",
-      env,
-      run: okRun(),
-      readSettings: block("acme-a"),
-    });
-    const out = git(["config", "--get-all", "credential.helper"], env);
-    assert.deepEqual(out.split("\n"), ["synthetic-repo-helper", "", "!gh auth git-credential", ""]);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const dir = testTempDir("gh-token-git-");
+  /** @param {string[]} args @param {NodeJS.ProcessEnv} env */
+  const git = (args, env) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", env });
+  /** @type {Record<string, string | undefined>} */
+  const env = { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_NOSYSTEM: "1" };
+  git(["init", "-q"], env);
+  git(["config", "credential.helper", "synthetic-repo-helper"], env);
+  applyProjectGithubIdentity({
+    projectDir: "/p",
+    env,
+    run: okRun(),
+    readSettings: block("acme-a"),
+  });
+  const out = git(["config", "--get-all", "credential.helper"], env);
+  assert.deepEqual(out.split("\n"), ["synthetic-repo-helper", "", "!gh auth git-credential", ""]);
 });

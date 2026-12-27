@@ -3,9 +3,9 @@
 // the real ~/.xenomoon or waits on a real timer. Every finding here is made up.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { RETRY_MS, WEEK_MS, makeMacCheck, readState } from "./mac-check.js";
 import { ASKED_FILES, codeReview, frameworkDir } from "./mac-check.framework.js";
 import { claudeArgs } from "../../cli/weekly-health.js";
@@ -41,7 +41,7 @@ const FINDINGS = [
 ];
 
 /** @param {string} prefix */
-const tempDir = (prefix) => mkdtempSync(path.join(tmpdir(), prefix));
+const tempDir = (prefix) => testTempDir(prefix);
 
 /** Claude's stream-json record: a Read of each of the first `opened` code files, then the result.
  * @param {string} copy @param {number} opened @param {unknown[]} findings */

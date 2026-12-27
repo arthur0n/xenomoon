@@ -2,17 +2,14 @@
 // the main session or a sub-agent with the pause line, lets a message to a running agent through,
 // and allows spawns again after "continue". The real pause file under a temp project is read
 // through the approver's default reader (readPause(PROJECT_DIR)).
-import { test, after, beforeEach } from "node:test";
+import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const project = mkdtempSync(path.join(tmpdir(), "xm-sessperm-pause-"));
+const project = testTempDir("xm-sessperm-pause-");
 process.env.GAME_DIR = project;
-after(() => {
-  rmSync(project, { recursive: true, force: true });
-});
 
 const { installFeatures } = await import("../start/install-features.js");
 installFeatures();

@@ -5,11 +5,11 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const root = realpathSync(mkdtempSync(path.join(tmpdir(), "xeno-askredo-")));
+const root = realpathSync(testTempDir("xeno-askredo-"));
 const child = path.join(root, "app");
 mkdirSync(child);
 /** @param {string[]} args */

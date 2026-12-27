@@ -2,9 +2,9 @@
 // project is not paused, read from `<project>/.xenomoon/pause.json` at the moment of the push.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { maybeKickoffSyncHold } from "./first-boot.js";
 import { SYNC_HOLD_FILE } from "../../lib/repo-sync.js";
 import { clearPause, setPause } from "../features/tasks/pause.js";
@@ -14,7 +14,7 @@ installFeatures();
 
 /** A project folder with a sync hold file. */
 function heldProject() {
-  const dir = mkdtempSync(path.join(tmpdir(), "first-boot-pause-"));
+  const dir = testTempDir("first-boot-pause-");
   mkdirSync(path.join(dir, ".xenomoon"), { recursive: true });
   writeFileSync(path.join(dir, SYNC_HOLD_FILE), JSON.stringify({ version: 1, entries: [] }));
   return dir;

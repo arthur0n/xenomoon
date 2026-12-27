@@ -1,18 +1,10 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, execSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { maybeKickoffSyncHold, needsSetup, startSetup, syncHoldKickoff } from "./first-boot.js";
 import { readProjectSettings, writeProjectSettings } from "../../lib/project-settings.js";
 import { SYNC_HOLD_FILE, readSyncHold } from "../../lib/repo-sync.js";
@@ -29,7 +21,7 @@ const ENTRIES = [
 
 /** A project folder, with the hold file when `hold` is given. @param {string | null} hold */
 function project(hold) {
-  const dir = mkdtempSync(path.join(tmpdir(), "first-boot-"));
+  const dir = testTempDir("first-boot-");
   if (hold != null) {
     mkdirSync(path.join(dir, ".xenomoon"), { recursive: true });
     writeFileSync(path.join(dir, SYNC_HOLD_FILE), hold);
@@ -142,7 +134,7 @@ test("the clear command the message gives removes the hold file (the owner's go)
 });
 
 test("the clear command runs as printed when the project and framework paths hold an apostrophe and a space", () => {
-  const root = mkdtempSync(path.join(tmpdir(), "first-boot-q-"));
+  const root = testTempDir("first-boot-q-");
   const dir = path.join(root, "o'brien proj");
   mkdirSync(path.join(dir, ".xenomoon"), { recursive: true });
   writeFileSync(path.join(dir, SYNC_HOLD_FILE), JSON.stringify({ version: 1, entries: ENTRIES }));
@@ -188,18 +180,14 @@ async function start(dir) {
 
 test("no live session read the continue: the next start sends ONE turn with the continue text and removes the note", async () => {
   const { dir, note } = noted(null);
-  try {
-    const texts = await start(dir);
-    assert.equal(texts.length, 1);
-    assert.match(
-      texts[0] ?? "",
-      /^\[Continue\] The owner's pause is over\. If you were waiting, go ahead\./,
-    );
-    assert.equal(existsSync(note), false);
-    assert.deepEqual(await start(dir), []); // sent once
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const texts = await start(dir);
+  assert.equal(texts.length, 1);
+  assert.match(
+    texts[0] ?? "",
+    /^\[Continue\] The owner's pause is over\. If you were waiting, go ahead\./,
+  );
+  assert.equal(existsSync(note), false);
+  assert.deepEqual(await start(dir), []); // sent once
 });
 
 // The framework's release notes at session start (#183): a framework repo with commits f1..f3; a
@@ -286,11 +274,7 @@ test("a set-up project with an empty list and no answer gets the paid-commands l
 
 test("a start with a sync hold and a continue note sends one turn carrying both texts", async () => {
   const { dir } = noted(JSON.stringify({ version: 1, entries: ENTRIES }));
-  try {
-    const texts = await start(dir);
-    assert.equal(texts.length, 1);
-    assert.match(texts[0] ?? "", /^\[Continue\][\s\S]*\n\n\[Sync hold\][\s\S]*ask them to say go/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const texts = await start(dir);
+  assert.equal(texts.length, 1);
+  assert.match(texts[0] ?? "", /^\[Continue\][\s\S]*\n\n\[Sync hold\][\s\S]*ask them to say go/);
 });

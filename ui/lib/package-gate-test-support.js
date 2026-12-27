@@ -3,17 +3,13 @@
 // import: a plain checkout P (on main, pr-into-main) with worktrees for #179, #180, #181; a workspace
 // W (no git at the root) with a child `app` and a child `old` that still holds its own board; and
 // two push-to-main projects, M (one issue at Build) and M2 (two).
-import { after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "./test-temp-dir.js";
 
-export const root = mkdtempSync(path.join(tmpdir(), "xm-package-gate-"));
-after(() => {
-  rmSync(root, { recursive: true, force: true });
-});
+export const root = testTempDir("xm-package-gate-");
 
 /** The approved Design's External line of #179 (and #182, the old board's issue). */
 export const EXTERNAL =

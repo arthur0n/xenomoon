@@ -3,9 +3,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { buildParts, DIFF, MAX_PART, parseDiff, repoFreeEnv, uncovered } from "./security-review.parts.js"; // prettier-ignore
 
 // No user or system git config reaches the throwaway repos (signing, hooks, templates).
@@ -32,12 +33,9 @@ const lines = (n, line) => Array.from({ length: n }, (_, i) => `${line(i)}\n`).j
 /** A repo with a base commit and a big change on top: many small edits in one file (so the
  * shown diff's context makes a cut part too big and it is cut again), one big new file in one
  * hunk, a binary file changed, a rename, a deletion, a file without a last newline; and a no-
- * checkout clone of it. @param {import("node:test").TestContext} t */
-function bigChange(t) {
-  const root = mkdtempSync(path.join(os.tmpdir(), "secrev-parts-"));
-  t.after(() => {
-    rmSync(root, { recursive: true, force: true });
-  });
+ * checkout clone of it. */
+function bigChange() {
+  const root = testTempDir("secrev-parts-");
   const dir = path.join(root, "work");
   git(root, "init", "--quiet", "-b", "main", dir);
   git(dir, "config", "user.name", "alpha");
@@ -83,8 +81,8 @@ function bigChange(t) {
   return { dir, clone, base, head, inClone };
 }
 
-test("a big change is cut in parts of at most 20000 characters; each pair of temp commits shows only its part; together they are the change", (t) => {
-  const { clone, base, head, inClone } = bigChange(t);
+test("a big change is cut in parts of at most 20000 characters; each pair of temp commits shows only its part; together they are the change", () => {
+  const { clone, base, head, inClone } = bigChange();
   const { full, parts } = buildParts(inClone, clone, base, head);
   assert.ok(git(clone, ...DIFF, base, head).length > 2 * MAX_PART);
   assert.ok(parts.length >= 3, `${parts.length} parts`);
@@ -111,8 +109,8 @@ test("a big change is cut in parts of at most 20000 characters; each pair of tem
   assert.ok(parts.filter((p) => p.text.includes("diff --git a/src/new.js")).length >= 2);
 });
 
-test("a changed line or a file in no finished part, or a part not run, is named; nothing passes", (t) => {
-  const { clone, base, head, inClone } = bigChange(t);
+test("a changed line or a file in no finished part, or a part not run, is named; nothing passes", () => {
+  const { clone, base, head, inClone } = bigChange();
   const { full, parts } = buildParts(inClone, clone, base, head);
   const texts = parts.map((p) => p.text);
   // A part not run.

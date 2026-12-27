@@ -4,11 +4,11 @@
 // sits in a fake session, statusPayload reads it, and the hub notifier turns that status into text.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const scratch = mkdtempSync(path.join(tmpdir(), "xeno-formissue-"));
+const scratch = testTempDir("xeno-formissue-");
 process.env.GAME_DIR = scratch;
 const { makeFormTool } = await import("./form-tool.js");
 const { makeTaskTool } = await import("./task-tool.js");

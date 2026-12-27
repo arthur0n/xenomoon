@@ -2,20 +2,17 @@
 // itself — the pull request's Refs list and its reader, the merge message, the board-move hint, the
 // framework fix PR, the landing readers — and a branch `fix/x-12-…` gives its slug back. A bare
 // number reads and prints as before.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, realpathSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { boardMoveLines, contractStops, issueName, mergeMessageArgs, prCitedIssues } from "./issuekit-plumb.js"; // prettier-ignore
 import { citeIssue } from "./issuekit-framework.js";
 import { citingPr, mainCommitOf } from "./issue-landing.js";
 import { branchSlug } from "./issuekit-worktree.js";
 
-const WS = realpathSync(mkdtempSync(path.join(tmpdir(), "ik-cites-keys-")));
-after(() => {
-  rmSync(WS, { recursive: true, force: true });
-});
+const WS = realpathSync(testTempDir("ik-cites-keys-"));
 mkdirSync(path.join(WS, ".xenomoon"));
 const XYZ = ["x", "y", "z"].map((n) => ({ name: n, path: n, remote: `git@github.com:acme/${n}.git` })); // prettier-ignore
 writeFileSync(path.join(WS, ".xenomoon", "workspace.json"), JSON.stringify({ version: 1, repos: XYZ })); // prettier-ignore

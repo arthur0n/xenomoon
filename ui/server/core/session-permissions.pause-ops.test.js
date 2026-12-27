@@ -1,19 +1,14 @@
 // #159 fix round 1, F2: only the main session calls the tasks tool's ops pause and continue. A
 // sub-agent (foreground, background, untracked) is refused by the approver and, since the sub-agent
 // grant hook would skip the approver, by that hook too, with the same plain line.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const project = mkdtempSync(path.join(tmpdir(), "xm-sessperm-pauseops-"));
+const project = testTempDir("xm-sessperm-pauseops-");
 process.env.GAME_DIR = project;
-after(() => {
-  rmSync(project, { recursive: true, force: true });
-});
 
 const { makeCallerQueue, makeCanUseTool, PAUSE_SUB_REFUSED } = await import("./session-permissions.js"); // prettier-ignore
 const { trackMessage } = await import("./session-stream-tracker.js");

@@ -2,10 +2,10 @@
 // runner and the section-mark reader. The fake `gh` fails at once, so nothing reaches GitHub.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
 export const CLI = fileURLToPath(new URL("./issuekit.js", import.meta.url));
 
@@ -25,7 +25,7 @@ export const cleanRoots = () => {
 /** A repo with a bare origin, `main` pushed and a failing `gh` on PATH.
  * @returns {{ root: string, repo: string, env: NodeJS.ProcessEnv }} */
 export function baseRepo() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "ik-cleanup-")));
+  const root = realpathSync(testTempDir("ik-cleanup-"));
   roots.push(root);
   const repo = join(root, "repo");
   git(root, ["init", "-q", "--bare", "remote.git"]);
@@ -107,7 +107,7 @@ export const localBranches = (repo) =>
 
 /** A repo on `main` with one commit, no origin, and the failing `gh` on PATH. */
 export function plainRepo() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "ik-cleanup-")));
+  const root = realpathSync(testTempDir("ik-cleanup-"));
   roots.push(root);
   const repo = join(root, "repo");
   git(root, ["init", "-q", "-b", "main", "repo"]);

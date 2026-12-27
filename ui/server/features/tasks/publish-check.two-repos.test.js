@@ -3,9 +3,9 @@
 // injected; the repos come from the real resolver over a temp project folder or are injected.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { publishReady, gatherPublishFacts } from "./publish-check.js";
 import { asProjectServer, startedOn } from "../../core/gh-identity-test-support.js";
 
@@ -14,10 +14,7 @@ after(asProjectServer(undefined)); // puts back this run's marker; each settings
 const CODE = "acme-co/acme-api";
 const ISSUES = "acme-co/acme-issues";
 const MERGE = "m".repeat(40);
-const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "publish-two-")));
-after(() => {
-  rmSync(ROOT, { recursive: true, force: true });
-});
+const ROOT = realpathSync(testTempDir("publish-two-"));
 
 /** @type {import("../../../lib/ways-of-working.js").WaysOfWorking} */
 const MAIN = { way: "pr-into-main", main: "main", goLive: "ci" };

@@ -2,14 +2,13 @@
 // clone of a bare origin (gh stub on PATH). One origin + clone for the whole file; every test
 // starts from `reset()` (clone back on main at the base commit, tree clean), so no test depends
 // on another. Origin main is 2 commits ahead of that base.
-import { after, before, beforeEach, describe, test } from "node:test";
+import { before, beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   readlinkSync,
@@ -19,9 +18,9 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { backupDirty, parseStatusV2, proveAgainst } from "./issuekit-cleanup.main.js";
 
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "issuekit.js");
@@ -95,7 +94,7 @@ function snap(files) {
 const FILES = ["a.txt", "mod.txt", "del.txt", "new.txt", "file.txt", "extra.txt"];
 
 before(() => {
-  const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-cl-main-")));
+  const root = realpathSync(testTempDir("ik-cl-main-"));
   const origin = path.join(root, "origin.git");
   const other = path.join(root, "other");
   const clone = path.join(root, "proj");
@@ -117,9 +116,6 @@ before(() => {
   mkdirSync(path.join(clone, ".xenomoon"));
   writeFileSync(path.join(clone, ".git", "info", "exclude"), ".xenomoon\n", { flag: "a" });
   R = { root, clone, bin, base, tip };
-});
-after(() => {
-  rmSync(R.root, { recursive: true, force: true });
 });
 beforeEach(reset);
 
@@ -311,25 +307,17 @@ describe("cleanup main checkout: the helpers", () => {
   });
 
   test("backupDirty lands inside the git dir when the checkout and its git dir end with a space", () => {
-    const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-cl-space-")));
-    try {
-      const work = path.join(root, "repo ");
-      const gitDir = path.join(root, "gd ");
-      mkdirSync(work);
-      git(root, ["init", "-q", "--separate-git-dir", gitDir, work]);
-      writeFileSync(path.join(work, "w.txt"), "wip\n");
-      const bk = backupDirty(work, ["w.txt"]);
-      assert.equal(bk.err, "");
-      assert.ok(bk.at.startsWith(`${gitDir}${path.sep}xenomoon-cleanup${path.sep}`), bk.at);
-      assert.equal(readFileSync(path.join(bk.at, "w.txt"), "utf8"), "wip\n");
-      assert.deepEqual(
-        readdirSync(root).sort(),
-        ["gd ", "repo "],
-        "nothing made beside the git dir",
-      );
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    const root = realpathSync(testTempDir("ik-cl-space-"));
+    const work = path.join(root, "repo ");
+    const gitDir = path.join(root, "gd ");
+    mkdirSync(work);
+    git(root, ["init", "-q", "--separate-git-dir", gitDir, work]);
+    writeFileSync(path.join(work, "w.txt"), "wip\n");
+    const bk = backupDirty(work, ["w.txt"]);
+    assert.equal(bk.err, "");
+    assert.ok(bk.at.startsWith(`${gitDir}${path.sep}xenomoon-cleanup${path.sep}`), bk.at);
+    assert.equal(readFileSync(path.join(bk.at, "w.txt"), "utf8"), "wip\n");
+    assert.deepEqual(readdirSync(root).sort(), ["gd ", "repo "], "nothing made beside the git dir");
   });
 });
 
@@ -337,7 +325,7 @@ describe("cleanup main checkout: content found in origin/main's history", () => 
   /** @type {{ root: string, clone: string, base: string, P: string }} */
   let H;
   before(() => {
-    const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-cl-hist-")));
+    const root = realpathSync(testTempDir("ik-cl-hist-"));
     const origin = path.join(root, "origin.git");
     const other = path.join(root, "other");
     const clone = path.join(root, "proj");
@@ -354,9 +342,6 @@ describe("cleanup main checkout: content found in origin/main's history", () => 
     mkdirSync(path.join(clone, ".xenomoon"));
     writeFileSync(path.join(clone, ".git", "info", "exclude"), ".xenomoon\n", { flag: "a" });
     H = { root, clone, base, P: git(other, ["rev-parse", "HEAD"]) };
-  });
-  after(() => {
-    rmSync(H.root, { recursive: true, force: true });
   });
   beforeEach(() => {
     git(H.clone, ["fetch", "-q", "origin"]);

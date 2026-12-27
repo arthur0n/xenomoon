@@ -2,10 +2,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { plan, applyPlan } from "./workspace-prepare.js";
 import { readManifest } from "../../lib/workspace.js";
 
@@ -17,7 +17,7 @@ const git = (args) =>
 
 /** Two bare source repos + a manifest pointing at them. */
 function stack() {
-  const tmp = mkdtempSync(path.join(tmpdir(), "wsp-"));
+  const tmp = testTempDir("wsp-");
   const repos = ["acme-api", "acme-web"].map((name) => {
     const work = path.join(tmp, "work", name);
     mkdirSync(work, { recursive: true });
@@ -110,7 +110,7 @@ test("refusals stop everything before any clone", () => {
 });
 
 test("#279: a list entry with an empty remote is refused, there is nothing to clone", () => {
-  const target = path.join(mkdtempSync(path.join(tmpdir(), "wsp-")), "client");
+  const target = path.join(testTempDir("wsp-"), "client");
   /** @type {import("../../lib/workspace.js").WorkspaceManifest} */
   const m = { version: 1, repos: [{ name: "alpha-app", path: "alpha-app", remote: "" }] };
   assert.match(plan(m, target, "/base").refusals.join("|"), /repo alpha-app has no "remote"/);

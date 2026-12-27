@@ -5,14 +5,13 @@ import assert from "node:assert/strict";
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { settleLine, settleResearch } from "./research-settle.js";
 
 const STAMP = "2026-12-21T10-00-00-000Z";
@@ -20,7 +19,7 @@ const STAMP = "2026-12-21T10-00-00-000Z";
 /** A throwaway project whose research folder holds `names` (each file's text is its name).
  * @param {string[]} names */
 function project(names) {
-  const dir = mkdtempSync(path.join(tmpdir(), "xm-settle-alpha-app-"));
+  const dir = testTempDir("xm-settle-alpha-app-");
   const research = path.join(dir, ".xenomoon", "research");
   mkdirSync(research, { recursive: true });
   for (const n of names) writeFileSync(path.join(research, n), n);
@@ -63,13 +62,13 @@ test("another run's file, an off-pattern name, or no file: nothing is touched", 
   for (const verdict of /** @type {const} */ (["useful", "not-useful"]))
     assert.deepEqual(settleResearch("r1", verdict, p.dir), { kind: "none" });
   for (const n of names) assert.ok(existsSync(path.join(p.research, n)), n);
-  assert.deepEqual(settleResearch("r1", "partial", mkdtempSync(path.join(tmpdir(), "xm-"))), {
+  assert.deepEqual(settleResearch("r1", "partial", testTempDir("xm-")), {
     kind: "none",
   });
 });
 
 test("a run file that is a symlink leading out of the project is refused and left alone", () => {
-  const away = mkdtempSync(path.join(tmpdir(), "xm-settle-away-"));
+  const away = testTempDir("xm-settle-away-");
   const outside = path.join(away, "secret.md");
   writeFileSync(outside, "outside");
   const p = project([]);

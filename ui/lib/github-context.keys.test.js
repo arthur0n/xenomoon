@@ -1,16 +1,13 @@
 // #265 slice 3: a keyed issue is cited `(x#1)`; a bare one `(#1)` as today, and a plain `(#1)` reads
 // as before in every text.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { citesIssue, gateIssueRef, issueKeysIn, issueRefsIn, renderIssueRef } from "./github-context.js"; // prettier-ignore
+import { testTempDir } from "./test-temp-dir.js";
 
-const WS = realpathSync(mkdtempSync(path.join(tmpdir(), "xm-gh-keys-")));
-after(() => {
-  rmSync(WS, { recursive: true, force: true });
-});
+const WS = realpathSync(testTempDir("xm-gh-keys-"));
 mkdirSync(path.join(WS, ".xenomoon"));
 writeFileSync(path.join(WS, ".xenomoon", "workspace.json"), JSON.stringify({ version: 1, repos: ["x", "y", "z"].map((n) => ({ name: n, path: n, remote: n === "z" ? `git@example.invalid:o/${n}.git` : `git@github.com:o/${n}.git` })) })); // prettier-ignore
 for (const n of ["x", "y", "z"]) mkdirSync(path.join(WS, n));

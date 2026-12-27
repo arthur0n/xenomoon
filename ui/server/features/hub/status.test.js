@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import http from "node:http";
-import os from "node:os";
-import path from "node:path";
 import { after, test } from "node:test";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { aggregate, probeRow } from "./status.js";
 
 /** @typedef {import("./rows.js").HubRow} HubRow */
@@ -37,10 +36,7 @@ function fakeFetch(answer) {
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
 const identity = (/** @type {string} */ p) => p;
 
-const tmp = mkdtempSync(path.join(os.tmpdir(), "hub-status-"));
-after(() => {
-  rmSync(tmp, { recursive: true, force: true });
-});
+const tmp = testTempDir("hub-status-");
 
 test("a server reporting the row's project path is on, and the request has no extra headers", async () => {
   const { fetchImpl, calls } = fakeFetch(() => json({ path: "/tmp/project-a", state: "idle" }));
@@ -181,10 +177,7 @@ test(
   "a /tmp path and its /private/tmp spelling are the same project",
   { skip: privateTmp ? false : "no /tmp to /private/tmp link here" },
   async () => {
-    const dir = mkdtempSync("/tmp/hub-status-");
-    after(() => {
-      rmSync(dir, { recursive: true, force: true });
-    });
+    const dir = testTempDir("hub-status-", "/tmp");
     const { fetchImpl } = fakeFetch(() => json({ path: `/private${dir}` }));
     assert.equal((await probeRow(row({ project: dir }), { fetchImpl })).state, "on");
   },

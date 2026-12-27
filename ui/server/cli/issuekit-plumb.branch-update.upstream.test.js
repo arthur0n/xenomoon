@@ -3,21 +3,18 @@
 // checkout with the recorded base repo, and issue 236's branch in a linked worktree. Both GitHub
 // addresses are mapped to the bare repos by `insteadOf`; the gate, gh and the pull request are
 // fakes, so nothing reaches a network.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { branchUpdate } from "./issuekit-plumb.branch-update.js";
 import { PIN_FILE } from "./issuekit-plumb.branch-update.upstream.js";
 import { resolvePr } from "./issuekit-plumb.resolve.js";
 import { cmdCommit } from "./issuekit-commit.js";
 
-const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-upstream-")));
-after(() => {
-  rmSync(ROOT, { recursive: true, force: true });
-});
+const ROOT = realpathSync(testTempDir("ik-upstream-"));
 Object.assign(process.env, {
   GIT_CONFIG_GLOBAL: "/dev/null",
   GIT_CONFIG_NOSYSTEM: "1",

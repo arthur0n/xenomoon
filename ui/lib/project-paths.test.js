@@ -1,5 +1,5 @@
 // projectLogDir (#62): the project-side log dir path.
-import { after, test } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   projectChatDir,
@@ -23,18 +23,15 @@ test("projectLogDir joins a relative input without resolving it", () => {
 });
 
 // protectedStateFile (#124): tasks.json / settings.json of the project's .xenomoon, however named.
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "./test-temp-dir.js";
 
-const root = mkdtempSync(path.join(tmpdir(), "xm-state-"));
+const root = testTempDir("xm-state-");
 const proj = path.join(root, "proj");
 mkdirSync(path.join(proj, ".xenomoon"), { recursive: true });
 writeFileSync(path.join(proj, ".xenomoon", "tasks.json"), "{}");
 symlinkSync(proj, path.join(root, "link"));
-after(() => {
-  rmSync(root, { recursive: true, force: true });
-});
 
 test("protectedStateFile names tasks.json and settings.json by absolute, relative and .. paths", () => {
   assert.equal(protectedStateFile(path.join(proj, ".xenomoon/tasks.json"), proj), "tasks.json");

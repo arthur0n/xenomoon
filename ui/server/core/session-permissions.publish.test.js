@@ -2,17 +2,12 @@
 // sub-agent, foreground or background, also under policy "all" or autonomous mode, is refused with
 // one plain line and no card. The approver is called directly with fakes; background state comes
 // from the real stream tracker fed fake SDK messages.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const project = mkdtempSync(path.join(tmpdir(), "xm-sessperm-publish-"));
+const project = testTempDir("xm-sessperm-publish-");
 process.env.GAME_DIR = project;
-after(() => {
-  rmSync(project, { recursive: true, force: true });
-});
 
 const { makeCallerQueue, makeCanUseTool, PUBLISH_TOOL, PR_COMMENTS_TOOL } = await import("./session-permissions.js"); // prettier-ignore
 const { trackMessage } = await import("./session-stream-tracker.js");

@@ -5,9 +5,9 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, realpathSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { findConfig, verbRepos, resolveRepo, setIssueHome } from "./issuekit-lib.js";
 import { verbIssue, enterVerbIssue } from "./issuekit-issue-ref.js";
 import { cmdWorktree } from "./issuekit-worktree.js";
@@ -17,11 +17,10 @@ import { asProjectServer } from "../core/gh-identity-test-support.js";
 
 after(asProjectServer("acme-bot")); // the project server installed the block user (#140)
 
-const ROOT = realpathSync(mkdtempSync(path.join(tmpdir(), "ik-second-")));
+const ROOT = realpathSync(testTempDir("ik-second-"));
 const START = process.cwd();
 after(() => {
   process.chdir(START);
-  rmSync(ROOT, { recursive: true, force: true });
 });
 
 const APP = path.join(ROOT, "alpha-app");
@@ -86,12 +85,10 @@ test("readIssueHowFar at the parent of two repos reads the issue on the issues r
 
 // #265 slice 2: a workspace of three repos x, y, z, each with its own issue list (no shared
 // `github.issuesRepo`). Repo keys are on (MULTI_REPO_KEYS, slice 4).
-const KEYS = realpathSync(mkdtempSync(path.join(tmpdir(), "ik-keys-")));
-const ONE = realpathSync(mkdtempSync(path.join(tmpdir(), "ik-one-"))); // a one-repo project
+const KEYS = realpathSync(testTempDir("ik-keys-"));
+const ONE = realpathSync(testTempDir("ik-one-")); // a one-repo project
 after(() => {
   setIssueHome(null);
-  rmSync(KEYS, { recursive: true, force: true });
-  rmSync(ONE, { recursive: true, force: true });
 });
 const ownLists = JSON.stringify({ github: { user: "acme-bot", commitEmail: "dev@example.invalid" } }); // prettier-ignore
 for (const dir of [KEYS, ONE]) {

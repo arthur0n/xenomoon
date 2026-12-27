@@ -1,21 +1,18 @@
 // The close check with no deployWorkflow in .issuekit.json (#138): it finds the workflows that
 // deploy on push to main as setup does; one is used and named, none or several refuse naming what
 // was found; a set key always wins. gh, the way, the repo and the config injected.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { gatherPublishFacts, publishReady } from "./publish-check.js";
 
 const MERGE = "m".repeat(40);
 /** @type {import("../../../lib/ways-of-working.js").WaysOfWorking} */
 const MAIN = { way: "pr-into-main", main: "main", goLive: "ci" };
 const ON_MAIN = "on:\n  push:\n    branches: [main]\n";
-const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "publish-deploy-wf-")));
-after(() => {
-  rmSync(ROOT, { recursive: true, force: true });
-});
+const ROOT = realpathSync(testTempDir("publish-deploy-wf-"));
 
 /** One check of a merged, live issue. `runs`: the run list's answer. Records the run list argv.
  * @param {Partial<import("./publish-check.js").PublishDeps>} over @param {string} [dir] */

@@ -3,10 +3,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync, rmSync, readFileSync } from "node:fs";
-import os from "node:os";
+import { chmodSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import {
   boundInstall,
   boundInstallState,
@@ -24,13 +24,9 @@ import {
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const noProjectDirs = () => [];
 
-/** A temp folder that is removed when the test ends. @param {import("node:test").TestContext} t */
-function tempDir(t) {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "main-guard-"));
-  t.after(() => {
-    rmSync(dir, { recursive: true, force: true });
-  });
-  return dir;
+/** A temp folder that is removed when the run ends. */
+function tempDir() {
+  return testTempDir("main-guard-");
 }
 
 /** @param {string} dir @param {unknown} cfg */
@@ -48,9 +44,9 @@ function git(dir, args) {
   assert.equal(r.status, 0, r.stderr);
 }
 
-/** A real git repo on `main` with one commit. @param {import("node:test").TestContext} t */
-function repoOnMain(t) {
-  const dir = tempDir(t);
+/** A real git repo on `main` with one commit. */
+function repoOnMain() {
+  const dir = tempDir();
   git(dir, ["init", "-q", "-b", "main"]);
   git(dir, [
     "-c",
@@ -79,54 +75,54 @@ function fakeRemotes(remotes) {
   };
 }
 
-test("bound state: no file is not bound, one project is, an empty projects map is not", (t) => {
-  const none = tempDir(t);
+test("bound state: no file is not bound, one project is, an empty projects map is not", () => {
+  const none = tempDir();
   assert.equal(boundInstall(none, { projectDirs: noProjectDirs }), false);
-  const one = tempDir(t);
+  const one = tempDir();
   writeConfig(one, { projects: { alpha: { dir: "/ws/alpha" } } });
   assert.equal(boundInstall(one, { projectDirs: noProjectDirs }), true);
-  const empty = tempDir(t);
+  const empty = tempDir();
   writeConfig(empty, { projects: {} });
   assert.equal(boundInstall(empty, { projectDirs: noProjectDirs }), false);
 });
 
-test("bound state: a file that is not valid JSON counts as bound and says why", (t) => {
-  const dir = tempDir(t);
+test("bound state: a file that is not valid JSON counts as bound and says why", () => {
+  const dir = tempDir();
   writeConfig(dir, "{ not json");
   const state = boundInstallState(dir);
   assert.equal(state.bound, true);
   assert.match(state.why ?? "", /not valid JSON.*treated as a bound install/);
 });
 
-test("commitRefusal: bound on main refuses and names the way out", (t) => {
-  const dir = repoOnMain(t);
+test("commitRefusal: bound on main refuses and names the way out", () => {
+  const dir = repoOnMain();
   writeConfig(dir, { projects: { alpha: { dir: "/ws/alpha" } } });
   const text = commitRefusal(dir);
   assert.equal(text, REFUSAL);
   assert.match(text ?? "", /issuekit framework-fix start/);
 });
 
-test("commitRefusal: bound on a branch passes", (t) => {
-  const dir = repoOnMain(t);
+test("commitRefusal: bound on a branch passes", () => {
+  const dir = repoOnMain();
   git(dir, ["checkout", "-q", "-b", "fix/x"]);
   writeConfig(dir, { projects: { alpha: { dir: "/ws/alpha" } } });
   assert.equal(commitRefusal(dir), null);
 });
 
-test("commitRefusal: bound on a detached HEAD passes", (t) => {
-  const dir = repoOnMain(t);
+test("commitRefusal: bound on a detached HEAD passes", () => {
+  const dir = repoOnMain();
   git(dir, ["checkout", "-q", "--detach"]);
   writeConfig(dir, { projects: { alpha: { dir: "/ws/alpha" } } });
   assert.equal(commitRefusal(dir), null);
 });
 
-test("commitRefusal: unbound on main passes", (t) => {
-  const dir = repoOnMain(t);
+test("commitRefusal: unbound on main passes", () => {
+  const dir = repoOnMain();
   assert.equal(commitRefusal(dir, { projectDirs: noProjectDirs }), null);
 });
 
-test("pushRefusal: a main line refuses when bound, a fix branch passes, several lines refuse on one main", (t) => {
-  const dir = tempDir(t);
+test("pushRefusal: a main line refuses when bound, a fix branch passes, several lines refuse on one main", () => {
+  const dir = tempDir();
   writeConfig(dir, { projects: { alpha: { dir: "/ws/alpha" } } });
   const main = "refs/heads/main aaa refs/heads/main bbb";
   const fix = "refs/heads/fix/x aaa refs/heads/fix/x 000";
@@ -135,8 +131,8 @@ test("pushRefusal: a main line refuses when bound, a fix branch passes, several 
   assert.equal(pushRefusal(dir, `${fix}\n${main}\n${fix}\n`), REFUSAL);
 });
 
-test("pushRefusal: unbound passes a main push; pushesMain is false on empty stdin", (t) => {
-  const dir = tempDir(t);
+test("pushRefusal: unbound passes a main push; pushesMain is false on empty stdin", () => {
+  const dir = tempDir();
   assert.equal(
     pushRefusal(dir, "refs/heads/main aaa refs/heads/main bbb\n", { projectDirs: noProjectDirs }),
     null,
@@ -212,8 +208,8 @@ test("hooksActive: true for .husky/_ with the guard hooks runnable, false when u
   }
 });
 
-test("hookRunnable: an executable file only; on Windows any existing file", (t) => {
-  const dir = tempDir(t);
+test("hookRunnable: an executable file only; on Windows any existing file", () => {
+  const dir = tempDir();
   const exe = path.join(dir, "exe");
   const plain = path.join(dir, "plain");
   writeFileSync(exe, "", { mode: 0o755 });
@@ -227,8 +223,8 @@ test("hookRunnable: an executable file only; on Windows any existing file", (t) 
   assert.equal(hookRunnable(path.join(dir, "absent"), "win32"), false);
 });
 
-test("hooksOffWarning: bound with hooks off names the folder and the fix", (t) => {
-  const dir = tempDir(t);
+test("hooksOffWarning: bound with hooks off names the folder and the fix", () => {
+  const dir = tempDir();
   writeConfig(dir, { projects: { alpha: { dir: "/ws/alpha" } } });
   const off = () => ({ status: 1, stdout: "" });
   assert.equal(
@@ -237,15 +233,15 @@ test("hooksOffWarning: bound with hooks off names the folder and the fix", (t) =
   );
 });
 
-test("hooksOffWarning: hooksPath set to .husky/_ but the generated folder missing is warned", (t) => {
-  const dir = tempDir(t);
+test("hooksOffWarning: hooksPath set to .husky/_ but the generated folder missing is warned", () => {
+  const dir = tempDir();
   writeConfig(dir, { projects: { alpha: { dir: "/ws/alpha" } } });
   const on = () => ({ status: 0, stdout: ".husky/_\n" });
   assert.match(hooksOffWarning(dir, { run: on, projectDirs: noProjectDirs }) ?? "", /not active/);
 });
 
-test("hooksOffWarning: null when hooks are on, and when unbound with hooks off", (t) => {
-  const bound = tempDir(t);
+test("hooksOffWarning: null when hooks are on, and when unbound with hooks off", () => {
+  const bound = tempDir();
   writeConfig(bound, { projects: { alpha: { dir: "/ws/alpha" } } });
   mkdirSync(path.join(bound, ".husky", "_"), { recursive: true });
   const hooks = GUARD_HOOKS.map((h) => path.join(bound, ".husky", "_", h));
@@ -260,7 +256,7 @@ test("hooksOffWarning: null when hooks are on, and when unbound with hooks off",
   for (const h of hooks) chmodSync(h, 0o755);
   assert.equal(hooksOffWarning(bound, { run: on, projectDirs: noProjectDirs }), null);
   const off = () => ({ status: 1, stdout: "" });
-  assert.equal(hooksOffWarning(tempDir(t), { run: off, projectDirs: noProjectDirs }), null);
+  assert.equal(hooksOffWarning(tempDir(), { run: off, projectDirs: noProjectDirs }), null);
 });
 
 test("the hooks call the guard: pre-commit and pre-merge-commit with --commit, pre-push with --push after the stdin copy", () => {

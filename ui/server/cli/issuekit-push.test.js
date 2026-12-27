@@ -3,9 +3,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { deployReaching } from "../../lib/branch-doctrine.js";
 import {
   laneVerdict,
@@ -510,7 +510,7 @@ const git = (cwd, args) =>
 /** A project (git repo, `.xenomoon/` ignored, way recorded) and a worktree of it OUTSIDE the project.
  * @returns {{ root: string, project: string, wt: string }} */
 function projectWithWorktree() {
-  const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-wt-")));
+  const root = realpathSync(testTempDir("ik-wt-"));
   const project = path.join(root, "proj");
   const wt = path.join(root, "wt");
   mkdirSync(path.join(project, ".xenomoon"), { recursive: true });
@@ -527,26 +527,18 @@ function projectWithWorktree() {
 }
 
 test("branchDoctrine: a worktree outside the project reads the project's way, also from a subfolder", () => {
-  const { root, project, wt } = projectWithWorktree();
-  try {
-    assert.deepEqual(branchDoctrine(project), PR_MAIN, "control: the project itself");
-    assert.deepEqual(branchDoctrine(wt), PR_MAIN);
-    mkdirSync(path.join(wt, "sub", "deep"), { recursive: true });
-    assert.deepEqual(branchDoctrine(path.join(wt, "sub", "deep")), PR_MAIN);
-    assert.equal(waysFolder(wt), project, "the folder looked in is the project");
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  const { project, wt } = projectWithWorktree();
+  assert.deepEqual(branchDoctrine(project), PR_MAIN, "control: the project itself");
+  assert.deepEqual(branchDoctrine(wt), PR_MAIN);
+  mkdirSync(path.join(wt, "sub", "deep"), { recursive: true });
+  assert.deepEqual(branchDoctrine(path.join(wt, "sub", "deep")), PR_MAIN);
+  assert.equal(waysFolder(wt), project, "the folder looked in is the project");
 });
 
 test("branchDoctrine: a folder with no project reads no way", () => {
-  const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-none-")));
-  try {
-    assert.equal(branchDoctrine(dir), null);
-    assert.equal(waysFolder(dir), dir, "falls back to the folder itself");
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const dir = realpathSync(testTempDir("ik-none-"));
+  assert.equal(branchDoctrine(dir), null);
+  assert.equal(waysFolder(dir), dir, "falls back to the folder itself");
 });
 
 test("the no-way push FLAG names the folder looked in when waysDir is given", () => {
@@ -557,13 +549,9 @@ test("the no-way push FLAG names the folder looked in when waysDir is given", ()
 });
 
 test("deployReaching: a work-branch push from the worktree is not a landing on main", () => {
-  const { root, wt } = projectWithWorktree();
-  try {
-    const doctrine = branchDoctrine(wt);
-    assert.equal(deployReaching("work-x", doctrine), false);
-    assert.equal(deployReaching("main", doctrine), true);
-    assert.equal(deployReaching("work-x", null), null, "no way recorded: no line can be drawn");
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  const { wt } = projectWithWorktree();
+  const doctrine = branchDoctrine(wt);
+  assert.equal(deployReaching("work-x", doctrine), false);
+  assert.equal(deployReaching("main", doctrine), true);
+  assert.equal(deployReaching("work-x", null), null, "no way recorded: no line can be drawn");
 });

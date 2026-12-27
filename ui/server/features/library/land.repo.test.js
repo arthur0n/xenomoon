@@ -1,20 +1,14 @@
 // Client records in a project with several repos (#198): each record lands in the change folder of
 // the repo it names; a record naming no repo, or an unknown one, is refused and stays unlanded.
-import { after, test } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { landClient, unlandedCount } from "./land.js";
 import { checkKeep, keepRecords } from "../tasks/design-record.keep.js";
 import { holdAction } from "../../mcp-tools/library-tool.hold.js";
-
-/** @type {string[]} */
-const made = [];
-after(() => {
-  for (const d of made) rmSync(d, { recursive: true, force: true });
-});
 
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
 /** @typedef {import("../../../lib/types.js").LandedEntry} LandedEntry */
@@ -25,9 +19,8 @@ const held = (slug, more = {}) => ({ kind: "business-rules", slug, description: 
 /** Two repos (alpha-app, alpha-site), each with a change folder of issue 7, and a board whose
  * open flow of issue 7 holds `heldRecs`. @param {object[]} heldRecs @param {object[]} [keep] */
 function rig(heldRecs, keep = []) {
-  const app = mkdtempSync(path.join(tmpdir(), "land-repo-app-"));
-  const site = mkdtempSync(path.join(tmpdir(), "land-repo-site-"));
-  made.push(app, site);
+  const app = testTempDir("land-repo-app-");
+  const site = testTempDir("land-repo-site-");
   /** @type {{ landed?: LandedEntry[] }} */
   const s = {};
   const flowOf = () => ({ issue: "7", at: "build", triage: 0, fix: 0, design: { keep }, held: heldRecs, landed: s.landed }); // prettier-ignore

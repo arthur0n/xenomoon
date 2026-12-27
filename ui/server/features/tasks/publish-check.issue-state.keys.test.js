@@ -2,11 +2,11 @@
 // issues repo: the state read (issueStateOf, through it earlyClose), the adopt pick's write
 // (adoptWrite) and the How far stop (issueStop reads the answer kept with the home). Test repos x, y,
 // z of owner acme in a workspace; gh is injected.
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, realpathSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { issueStateOf, issuesReader } from "./publish-check.js";
 import { doneExit } from "./tasks-store.reopen.js";
 import { earlyClose } from "./tasks-store.early.js";
@@ -14,10 +14,7 @@ import { adoptWrite } from "./tasks-store.wait.adopt.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 
-const WS = realpathSync(mkdtempSync(path.join(tmpdir(), "pc-keys-")));
-after(() => {
-  rmSync(WS, { recursive: true, force: true });
-});
+const WS = realpathSync(testTempDir("pc-keys-"));
 mkdirSync(path.join(WS, ".xenomoon"));
 const XYZ = ["x", "y", "z"].map((n) => ({ name: n, path: n, remote: `git@github.com:acme/${n}.git` })); // prettier-ignore
 writeFileSync(path.join(WS, ".xenomoon", "workspace.json"), JSON.stringify({ version: 1, repos: XYZ })); // prettier-ignore

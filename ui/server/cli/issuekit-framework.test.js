@@ -3,9 +3,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, chmodSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import {
   NOT_BOUND,
   frameworkFixCommit,
@@ -83,13 +83,10 @@ function fakes(setup = {}) {
   return { deps, gitCalls, execCalls, execOf };
 }
 
-/** A temp checkout folder with real files, removed when the test ends.
- * @param {import("node:test").TestContext} t @param {string[]} files */
-function checkout(t, files) {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "fw-fix-"));
-  t.after(() => {
-    rmSync(dir, { recursive: true, force: true });
-  });
+/** A temp checkout folder with real files, removed when the run ends.
+ * @param {string[]} files */
+function checkout(files) {
+  const dir = testTempDir("fw-fix-");
   mkdirSync(path.join(dir, "sub"));
   for (const f of files) writeFileSync(path.join(dir, f), "x\n");
   return dir;
@@ -159,8 +156,8 @@ test("start: staged files on main are refused; an unbound checkout gets the runs
   assert.match(NOT_BOUND, /runs no projects/);
 });
 
-test("commit: stages exactly the named files, commits with the message, never --no-verify", (t) => {
-  const dir = checkout(t, ["a.txt", "b.txt"]);
+test("commit: stages exactly the named files, commits with the message, never --no-verify", () => {
+  const dir = checkout(["a.txt", "b.txt"]);
   const f = fakes({ ...FIX, tree: "a.txt\0b.txt\0" });
   const r = frameworkFixCommit(dir, { files: ["a.txt", "./b.txt"], message: "fix it" }, f.deps);
   assert.equal(r.ok, true);
@@ -176,16 +173,16 @@ test("commit: stages exactly the named files, commits with the message, never --
   assert.ok(!f.execCalls.some((c) => c.args.includes("--no-verify")));
 });
 
-test("commit: something already staged is refused before any git add", (t) => {
-  const dir = checkout(t, ["a.txt"]);
+test("commit: something already staged is refused before any git add", () => {
+  const dir = checkout(["a.txt"]);
   const f = fakes({ ...FIX, staged: "other.txt\0" });
   const msg = refusalOf(frameworkFixCommit(dir, { files: ["a.txt"], message: "m" }, f.deps));
   assert.match(msg, /already staged \(other\.txt\)/);
   assert.equal(f.execOf("git", "add").length, 0);
 });
 
-test("commit: a commit holding an unnamed file is taken back; hook-staged files are accepted", (t) => {
-  const dir = checkout(t, ["a.txt"]);
+test("commit: a commit holding an unnamed file is taken back; hook-staged files are accepted", () => {
+  const dir = checkout(["a.txt"]);
   const bad = fakes({ ...FIX, tree: "a.txt\0stray.txt\0" });
   const msg = refusalOf(frameworkFixCommit(dir, { files: ["a.txt"], message: "m" }, bad.deps));
   assert.match(msg, /stray\.txt/);
@@ -196,8 +193,8 @@ test("commit: a commit holding an unnamed file is taken back; hook-staged files 
   assert.ok(!good.gitCalls.some((c) => c[0] === "reset" && c[1] === "--soft"));
 });
 
-test("commit: a hook-staged file with local changes that is not named is refused before the commit", (t) => {
-  const dir = checkout(t, ["a.txt", "README.md"]);
+test("commit: a hook-staged file with local changes that is not named is refused before the commit", () => {
+  const dir = checkout(["a.txt", "README.md"]);
   const f = fakes({ ...FIX, porcelain: " M README.md\0", tree: "a.txt\0" });
   const msg = refusalOf(frameworkFixCommit(dir, { files: ["a.txt"], message: "m" }, f.deps));
   assert.match(msg, /README\.md has local changes/);
@@ -208,8 +205,8 @@ test("commit: a hook-staged file with local changes that is not named is refused
   assert.equal(ok.ok, true);
 });
 
-test("commit: bad arguments are each refused and nothing is added or committed", (t) => {
-  const dir = checkout(t, ["a.txt"]);
+test("commit: bad arguments are each refused and nothing is added or committed", () => {
+  const dir = checkout(["a.txt"]);
   /** @type {[string, { files: string[], message?: string }, RegExp][]} */
   const table = [
     ["no message", { files: ["a.txt"] }, /needs -m/],
@@ -226,8 +223,8 @@ test("commit: bad arguments are each refused and nothing is added or committed",
   }
 });
 
-test("commit: a message breaking the commit rule is refused with its reason before any git call", (t) => {
-  const dir = checkout(t, ["a.txt"]);
+test("commit: a message breaking the commit rule is refused with its reason before any git call", () => {
+  const dir = checkout(["a.txt"]);
   const f = fakes({ ...FIX, tree: "a.txt\0" });
   const message = "fix: x\n\none\ntwo\nthree";
   const msg = refusalOf(frameworkFixCommit(dir, { files: ["a.txt"], message }, f.deps));
@@ -295,8 +292,8 @@ test("publish: pr create gets repo, base, head, label, title, body; an open PR m
   assert.match(String(u.ok && u.lines.join("\n")), /was updated by the push/);
 });
 
-test("publish: a failed pr create after the push says so and the retry commits nothing", (t) => {
-  const dir = checkout(t, ["a.txt"]);
+test("publish: a failed pr create after the push says so and the retry commits nothing", () => {
+  const dir = checkout(["a.txt"]);
   const f = fakes({
     branch: "fix/12-x",
     tree: "a.txt\0",
@@ -334,7 +331,7 @@ test("parseSubmitArgs: repeated --files and a comma list give every path", () =>
 /** A real repo on a fix branch, with an origin remote and a bound stand-in.
  * @param {import("node:test").TestContext} t */
 function realRepo(t) {
-  const dir = checkout(t, ["a.txt", "b.txt"]);
+  const dir = checkout(["a.txt", "b.txt"]);
   const env = {
     ...process.env,
     GIT_CONFIG_GLOBAL: "/dev/null",

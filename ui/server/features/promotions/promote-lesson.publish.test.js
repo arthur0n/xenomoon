@@ -3,8 +3,8 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { run } from "../../cli/issuekit-lib.js";
 import { PACK_TAKEN } from "./promote-lesson.js";
 import { LESSON_LINE, publishLesson } from "./promote-lesson.publish.js";
@@ -23,7 +23,7 @@ const git = (cwd, args) => run("git", ["-C", cwd, ...args]).out;
 before(() => {
   savedTerms = process.env.XENOMOON_DENYLIST_TERMS;
   process.env.XENOMOON_DENYLIST_TERMS = CLIENT;
-  root = mkdtempSync(path.join(tmpdir(), "xm-lesson-pub-"));
+  root = testTempDir("xm-lesson-pub-");
   bare = path.join(root, "bare.git");
   fw = path.join(root, "fw");
   run("git", ["init", "--quiet", "--bare", "-b", "main", bare]);
@@ -42,7 +42,6 @@ before(() => {
 after(() => {
   if (savedTerms === undefined) delete process.env.XENOMOON_DENYLIST_TERMS;
   else process.env.XENOMOON_DENYLIST_TERMS = savedTerms;
-  rmSync(root, { recursive: true, force: true });
 });
 
 /** @param {string} slug @param {string} [extra] @returns {import("./promote-lesson.js").Lesson} */

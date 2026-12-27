@@ -1,20 +1,13 @@
 // Client docs generator (#48): only `audience: client` records whose status is stable (absent
 // counts as stable) reach the output; the output never lands inside the repo. Fake records only.
-import { after, test } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import {
   clientDocTerms,
   outProblem,
@@ -23,17 +16,9 @@ import {
   writeClientDocs,
 } from "./client-docs.js";
 
-/** Every temp folder of this file; removed once when the file's tests end. @type {string[]} */
-const scratch = [];
-after(() => {
-  for (const dir of scratch) rmSync(dir, { recursive: true, force: true });
-});
-
-/** A new temp folder under the OS temp dir, removed after the last test. @param {string} prefix */
+/** A new temp folder under the OS temp dir, removed when the run ends. @param {string} prefix */
 function scratchDir(prefix) {
-  const dir = mkdtempSync(path.join(tmpdir(), prefix));
-  scratch.push(dir);
-  return dir;
+  return testTempDir(prefix);
 }
 
 /** Run the CLI with an empty install registry and no local denylist file, so only --deny and
@@ -230,7 +215,6 @@ test("the whole-word pass skips a file it cannot read", (t) => {
     ]);
   } finally {
     chmodSync(locked, 0o644);
-    rmSync(out, { recursive: true, force: true });
   }
 });
 

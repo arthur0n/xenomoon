@@ -4,10 +4,10 @@
 process.env.XENOMOON_DOMAIN ??= "webapp";
 import { test, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-const scratch = realpathSync(mkdtempSync(path.join(os.tmpdir(), "xeno-answer-")));
+import { testTempDir } from "../../lib/test-temp-dir.js";
+const scratch = realpathSync(testTempDir("xeno-answer-"));
 process.env.GAME_DIR = scratch;
 const { installFeatures } = await import("../start/install-features.js");
 installFeatures();
@@ -29,9 +29,6 @@ afterEach(() => {
   tracked = [];
   rmSync(path.join(scratch, ".xenomoon"), { recursive: true, force: true });
   mock.restoreAll();
-});
-process.on("exit", () => {
-  rmSync(scratch, { recursive: true, force: true });
 });
 
 /** Put one open question on the board. @param {string | undefined} askedBy */

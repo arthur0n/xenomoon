@@ -1,12 +1,12 @@
 // checkoutState / gitRunIn against real git: ONE bare origin and ONE clone for the whole file,
 // read through gitRunIn(<clone>) so the reader is proven on a dir that is not process.cwd().
 // Tests run in order and each leaves the clone clean on main, in step with origin.
-import { after, before, test } from "node:test";
+import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { checkoutState, gitRunIn } from "./issuekit-checkout.js";
 
 /** @param {string} cwd @param {string[]} args @returns {string} */
@@ -29,7 +29,7 @@ let clone = "";
 let other = "";
 
 before(() => {
-  root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "ik-co-")));
+  root = realpathSync(testTempDir("ik-co-"));
   origin = path.join(root, "origin.git");
   other = path.join(root, "other");
   clone = path.join(root, "clone");
@@ -39,10 +39,6 @@ before(() => {
   commitFile(other, "a.txt", "one");
   git(other, ["push", "-q", "origin", "main"]);
   git(root, ["clone", "-q", origin, clone]);
-});
-
-after(() => {
-  rmSync(root, { recursive: true, force: true });
 });
 
 test("checkoutState: clean and up to date reads nothing; a modified tracked and an untracked file are listed", () => {

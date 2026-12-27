@@ -3,11 +3,11 @@
 // whose tool_result succeeded. The decision is tested as a function over temp transcript files.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { testTempDir } from "./test-temp-dir.js";
 
 const HOOK = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -26,10 +26,7 @@ const HOOK = path.join(
 const loaded = await import(pathToFileURL(HOOK).href);
 const { reportContractDecision } = /** @type {Hook} */ (loaded);
 
-const dir = mkdtempSync(path.join(os.tmpdir(), "subagent-report-contract-"));
-after(() => {
-  rmSync(dir, { recursive: true, force: true });
-});
+const dir = testTempDir("subagent-report-contract-");
 
 const HANDOFF = "/work/alpha-app/.xenomoon/handoffs/build-1.md";
 const LONG = "Here is everything I did, in detail. ".repeat(20);

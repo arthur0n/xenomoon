@@ -3,9 +3,10 @@
 // streams, no background child left alive, the guard probe and the run's env.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import {
   DESTRUCTIVE_HOOKS,
   boundedOutput,
@@ -15,15 +16,11 @@ import {
 } from "./pass-tool.run.js";
 
 test("runs once in the folder and returns the exit code and output", async () => {
-  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "xm-pass-run-")));
-  try {
-    const ok = await runOnce("printf '%s' \"$(pwd)\"; printf ' err' >&2", dir);
-    assert.deepEqual([ok.code, ok.output, ok.timedOut], [0, `${dir} err`, false]);
-    const bad = await runOnce("printf 'no'; exit 3", dir);
-    assert.deepEqual([bad.code, bad.output], [3, "no"]);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const dir = realpathSync(testTempDir("xm-pass-run-"));
+  const ok = await runOnce("printf '%s' \"$(pwd)\"; printf ' err' >&2", dir);
+  assert.deepEqual([ok.code, ok.output, ok.timedOut], [0, `${dir} err`, false]);
+  const bad = await runOnce("printf 'no'; exit 3", dir);
+  assert.deepEqual([bad.code, bad.output], [3, "no"]);
 });
 
 test("the time limit kills the process group and says so", async () => {
@@ -77,36 +74,28 @@ test("when the shell exits, a background child of the command is killed", async 
 });
 
 test("a guard hook that lets its own probe by cannot judge: the pass is refused, the real ones can", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "xm-pass-hook-"));
-  try {
-    const mute = path.join(dir, "mute-hook.sh");
-    writeFileSync(mute, "#!/usr/bin/env bash\ncat >/dev/null\nexit 0\n");
-    chmodSync(mute, 0o755);
-    assert.equal(
-      guardsBroken([{ path: mute, probe: "rm -rf /" }]),
-      "the destructive-command check cannot run on this machine: mute-hook.sh. Nothing was run.",
-    );
-    assert.equal(guardsBroken(DESTRUCTIVE_HOOKS), null);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const dir = testTempDir("xm-pass-hook-");
+  const mute = path.join(dir, "mute-hook.sh");
+  writeFileSync(mute, "#!/usr/bin/env bash\ncat >/dev/null\nexit 0\n");
+  chmodSync(mute, 0o755);
+  assert.equal(
+    guardsBroken([{ path: mute, probe: "rm -rf /" }]),
+    "the destructive-command check cannot run on this machine: mute-hook.sh. Nothing was run.",
+  );
+  assert.equal(guardsBroken(DESTRUCTIVE_HOOKS), null);
 });
 
 test("a guard hook whose probe errors is not counted as a judge, and is asked again once it works", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "xm-pass-hook-"));
-  try {
-    const hook = path.join(dir, "flaky-hook.sh");
-    const guard = [{ path: hook, probe: "rm -rf /" }];
-    writeFileSync(hook, "#!/usr/bin/env bash\ncat >/dev/null\necho not-json\n");
-    chmodSync(hook, 0o755);
-    assert.match(guardsBroken(guard) ?? "", /cannot run on this machine: flaky-hook\.sh/);
-    const deny =
-      '{"hookSpecificOutput":{"permissionDecision":"deny","permissionDecisionReason":"no"}}';
-    writeFileSync(hook, `#!/usr/bin/env bash\ncat >/dev/null\necho '${deny}'\n`);
-    assert.equal(guardsBroken(guard), null);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const dir = testTempDir("xm-pass-hook-");
+  const hook = path.join(dir, "flaky-hook.sh");
+  const guard = [{ path: hook, probe: "rm -rf /" }];
+  writeFileSync(hook, "#!/usr/bin/env bash\ncat >/dev/null\necho not-json\n");
+  chmodSync(hook, 0o755);
+  assert.match(guardsBroken(guard) ?? "", /cannot run on this machine: flaky-hook\.sh/);
+  const deny =
+    '{"hookSpecificOutput":{"permissionDecision":"deny","permissionDecisionReason":"no"}}';
+  writeFileSync(hook, `#!/usr/bin/env bash\ncat >/dev/null\necho '${deny}'\n`);
+  assert.equal(guardsBroken(guard), null);
 });
 
 test("the run's env is the session's (its GitHub identity kept), with prompts and pager off", () => {

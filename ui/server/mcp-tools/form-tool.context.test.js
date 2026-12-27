@@ -4,11 +4,9 @@
 // decides; a refused form opens nothing.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-process.env.GAME_DIR = mkdtempSync(path.join(tmpdir(), "xeno-formctx-"));
+process.env.GAME_DIR = testTempDir("xeno-formctx-");
 const { makeFormTool } = await import("./form-tool.js");
 
 const WHY = "The theme is built next and needs its colour.";

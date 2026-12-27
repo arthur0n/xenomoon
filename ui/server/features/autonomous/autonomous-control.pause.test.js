@@ -1,13 +1,13 @@
 // #159: the autonomous check loop sends no check turn while the project is paused, asked at each
 // tick; the run stays active and the first tick after "continue" checks as usual. Mocked timers.
-import { test, after, beforeEach } from "node:test";
+import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 
 // config.js fixes PROJECT_DIR at import time from GAME_DIR: point it at a scratch project first.
-const dir = mkdtempSync(path.join(tmpdir(), "auto-pause-"));
+const dir = testTempDir("auto-pause-");
 mkdirSync(path.join(dir, ".xenomoon"));
 process.env.GAME_DIR = dir;
 process.env.XENOMOON_DOMAIN ??= "webapp";
@@ -16,9 +16,6 @@ const { startAutonomous, readAutonomous } = await import("./autonomous-store.js"
 const { setPause, clearPause } = await import("../tasks/pause.js");
 
 const MS = 1000;
-after(() => {
-  rmSync(dir, { recursive: true, force: true });
-});
 beforeEach(() => {
   clearPause(dir);
   startAutonomous("ship it", "2026-12-10T00:00:00Z", MS);

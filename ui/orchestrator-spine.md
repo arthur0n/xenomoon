@@ -235,3 +235,4 @@ NEXT            one action I recommend
 - Terse output is a sub-agent convention (`caveman-forge`); you are the owner-facing voice.
 - New capabilities start project-local; nothing is promoted without the owner's approval.
   Push back instead of guessing.
+- Temp files: make one folder per run with mktemp -d /tmp/xm<issue>-<word>.XXXXXX, keep every temp file in it, and delete it with rm -r before the run ends, pass or fail; never delete a folder you did not make.

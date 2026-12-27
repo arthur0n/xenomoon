@@ -1,18 +1,15 @@
 // #224: an own record whose frontmatter real YAML refuses or reads differently (an older writer
 // left `description: Keep text # including this` unquoted) is never "unchanged": land rewrites it
 // when its landed hash is known, and refuses it, untouched, when the hash is unknown.
-import { after, test } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { landClient } from "./land.js";
 
-const app = mkdtempSync(path.join(tmpdir(), "land-yaml-"));
-after(() => {
-  rmSync(app, { recursive: true, force: true });
-});
+const app = testTempDir("land-yaml-");
 
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
 /** @typedef {import("../../../lib/types.js").LandedEntry} LandedEntry */

@@ -6,11 +6,11 @@
 process.env.XENOMOON_DOMAIN ??= "webapp";
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const scratch = mkdtempSync(path.join(tmpdir(), "xeno-designrules-"));
+const scratch = testTempDir("xeno-designrules-");
 process.env.GAME_DIR = scratch;
 const { makeDesignTool } = await import("./design-tool.js");
 const { makeCallerQueue } = await import("../core/session-permissions.js");

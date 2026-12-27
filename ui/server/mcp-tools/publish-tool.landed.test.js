@@ -3,11 +3,11 @@
 // each way of working, that goLive none never asks it, and that How far `live` is not asked twice.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const scratch = mkdtempSync(path.join(tmpdir(), "xeno-publish-landed-"));
+const scratch = testTempDir("xeno-publish-landed-");
 process.env.GAME_DIR = scratch;
 const { issueDeployLine } = await import("../cli/issuekit-plumb.deploy.js");
 const { HEAD, OLD, fakeRun, never, ok, fail } = await import("./publish-parts.fixture.js");

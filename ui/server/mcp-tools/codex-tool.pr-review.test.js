@@ -3,11 +3,11 @@
 // makeCodexTool, so no Codex run, no gh call and no PR comment ever leaves the test.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
-const TMP = mkdtempSync(path.join(tmpdir(), "xeno-codex-pr-"));
+const TMP = testTempDir("xeno-codex-pr-");
 const STUB = path.join(TMP, "stub-companion.mjs");
 const ARGV_FILE = path.join(TMP, "argv.json");
 process.env.XENOMOON_DOMAIN = "webapp";

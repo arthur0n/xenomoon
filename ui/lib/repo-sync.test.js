@@ -1,21 +1,13 @@
 // syncRepos / installSync on real git: local bare remotes in temp folders. Behind → fast-forward;
 // ahead, diverged, local changes, no upstream, a detached HEAD and a failed fetch → an entry, the
 // branch untouched; every other branch untouched; a workspace syncs each child.
-import { after, before, test } from "node:test";
+import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { installSync, recheckSyncHold, syncRepos, SYNC_HOLD_FILE } from "./repo-sync.js";
+import { testTempDir } from "./test-temp-dir.js";
 
 const ENV = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
 const CFG = [
@@ -37,7 +29,7 @@ const sha = (dir, b) => g(dir, "rev-parse", b);
 
 /** One fixture, built once and copied per test: a bare remote with main + develop + other, a
  * clone of it (`local`, on main, every branch tracking), and a seed repo that pushes new commits. */
-const TEMPLATE = mkdtempSync(path.join(tmpdir(), "xm-sync-tpl-"));
+const TEMPLATE = testTempDir("xm-sync-tpl-");
 before(() => {
   const remote = path.join(TEMPLATE, "remote.git");
   const seed = path.join(TEMPLATE, "seed");
@@ -53,9 +45,6 @@ before(() => {
   for (const b of ["develop", "other"]) g(local, "branch", "-q", "--track", b, `origin/${b}`);
   // The install ignores .xenomoon/ in a project (prepare-project.js); the same here.
   writeFileSync(path.join(local, ".git", "info", "exclude"), ".xenomoon/\n");
-});
-after(() => {
-  rmSync(TEMPLATE, { recursive: true, force: true });
 });
 
 /** A copy of the fixture under `root`, the clone named `name`.
@@ -85,12 +74,7 @@ function repoPair(root, name = "app") {
 
 /** @param {(root: string) => void} fn */
 function inTemp(fn) {
-  const root = mkdtempSync(path.join(tmpdir(), "xm-sync-"));
-  try {
-    fn(root);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  fn(testTempDir("xm-sync-"));
 }
 
 /** @param {{ entries: { state: string, branch: string }[] }} r */

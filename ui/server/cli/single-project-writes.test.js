@@ -3,13 +3,13 @@
 // and write nothing. Both scripts resolve the install from their OWN location and write
 // `<install>/.xenomoon.json`, so they run from a TEMP copy of ui/server/cli + ui/lib, never in
 // place; the registry is a temp file too (XENOMOON_REGISTRY).
-import { test, before, after } from "node:test";
+import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { parseJSON } from "../../lib/json.js";
 
 const SRC_UI = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -25,7 +25,7 @@ let cfgFile = "";
 let projectDir = "";
 
 before(() => {
-  ws = mkdtempSync(path.join(tmpdir(), "xm-single-writes-"));
+  ws = testTempDir("xm-single-writes-");
   cpSync(path.join(SRC_UI, "server", "cli"), path.join(ws, "ui", "server", "cli"), {
     recursive: true,
   });
@@ -33,9 +33,6 @@ before(() => {
   cfgFile = path.join(ws, ".xenomoon.json");
   projectDir = path.join(ws, "site");
   mkdirSync(projectDir);
-});
-after(() => {
-  rmSync(ws, { recursive: true, force: true });
 });
 
 /** Reset the temp install file, run one copied script, return its result and the file bytes.

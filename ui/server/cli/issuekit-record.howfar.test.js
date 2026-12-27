@@ -3,9 +3,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { boardFile, cmdRecord } from "./issuekit-record.js";
 import { answerHowFar } from "./issuekit-record.fixture.js";
 
@@ -21,7 +21,7 @@ const contract = {
   businessRules: ['"keep it short"'],
 };
 
-const project = () => realpathSync(mkdtempSync(path.join(tmpdir(), "record-howfar-")));
+const project = () => realpathSync(testTempDir("record-howfar-"));
 
 /** Runs the contract record with a fake gh; the gh calls and the refusal (or undefined).
  * @param {string} cwd @param {Record<string, unknown>} [fields] */

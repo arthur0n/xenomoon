@@ -4,12 +4,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { migrateLibraryV03 } from "./library-migrate.js";
 import { writeAllOrNone } from "./library-migrate.write.js";
 
-const { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } = fs; // prettier-ignore
+const { chmodSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } = fs;
 /** A record: frontmatter `lines` between the fences, then a fixed body. @param {string[]} lines */
 const rec = (...lines) => `---\n${lines.join("\n")}\n---\n\nDecision line.\n\n## Why\n\nBecause.\n`;
 const GEN = "generated: { by: human:x, at: 2026-01-01T00:00:00Z }";
@@ -19,15 +19,11 @@ const NEW = rec("type: decisions", "title: New", "supersedes: [b-old]", GEN);
 /** A temp folder with files a, b, c holding a0, b0, c0, and the writes to a1, b1, c1.
  * @param {(dir: string, writes: [string, string, string][]) => void} body */
 const inFolder = (body) => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "lib-v03-write-"));
-  try {
-    /** @type {[string, string, string][]} */
-    const writes = ["a", "b", "c"].map((n) => [path.join(dir, n), `${n}1`, `${n}0`]);
-    for (const [f, , o] of writes) writeFileSync(f, o);
-    body(dir, writes);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const dir = testTempDir("lib-v03-write-");
+  /** @type {[string, string, string][]} */
+  const writes = ["a", "b", "c"].map((n) => [path.join(dir, n), `${n}1`, `${n}0`]);
+  for (const [f, , o] of writes) writeFileSync(f, o);
+  body(dir, writes);
 };
 /** @param {string} dir */
 const texts = (dir) =>
@@ -79,7 +75,7 @@ test("a rename failure puts back the replaced files and the one attempted, names
 });
 
 test("v0.3: a folder that refuses the staging write changes no record and is the root's problem", () => {
-  const root = mkdtempSync(path.join(os.tmpdir(), "lib-v03-write-"));
+  const root = testTempDir("lib-v03-write-");
   const dir = path.join(root, "decisions");
   try {
     mkdirSync(dir);
@@ -92,28 +88,23 @@ test("v0.3: a folder that refuses the staging write changes no record and is the
     assert.deepEqual(texts(dir), [`a-new.md=${NEW}`, `b-old.md=${OLD}`]);
   } finally {
     chmodSync(dir, 0o755);
-    rmSync(root, { recursive: true, force: true });
   }
 });
 
 test("v0.3: a temp file left by a crashed run is not a record and does not stop a later run", () => {
-  const root = mkdtempSync(path.join(os.tmpdir(), "lib-v03-write-"));
+  const root = testTempDir("lib-v03-write-");
   const dir = path.join(root, "decisions");
-  try {
-    mkdirSync(dir);
-    writeFileSync(path.join(dir, "a-new.md"), NEW);
-    writeFileSync(path.join(dir, "b-old.md"), OLD);
-    writeFileSync(path.join(dir, "b-old.md.0123456789ab.tmp"), "half");
-    const out = migrateLibraryV03(root);
-    assert.deepEqual(out.problems, []);
-    assert.equal(out.wrote, true);
-    assert.deepEqual(
-      readdirSync(dir).filter((f) => f.endsWith(".tmp")),
-      ["b-old.md.0123456789ab.tmp"],
-    );
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  mkdirSync(dir);
+  writeFileSync(path.join(dir, "a-new.md"), NEW);
+  writeFileSync(path.join(dir, "b-old.md"), OLD);
+  writeFileSync(path.join(dir, "b-old.md.0123456789ab.tmp"), "half");
+  const out = migrateLibraryV03(root);
+  assert.deepEqual(out.problems, []);
+  assert.equal(out.wrote, true);
+  assert.deepEqual(
+    readdirSync(dir).filter((f) => f.endsWith(".tmp")),
+    ["b-old.md.0123456789ab.tmp"],
+  );
 });
 
 test("a record that is a symlink refuses the whole root: nothing staged, nothing written", () => {

@@ -3,11 +3,9 @@
 // back to the step it left, in the same board write. Pure list code: no board file is written.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 
-process.env.GAME_DIR = mkdtempSync(path.join(tmpdir(), "xeno-wait-issue-"));
+process.env.GAME_DIR = testTempDir("xeno-wait-issue-");
 const machine = await import("./flow-machine.js");
 const { setFlow, flowLine } = await import("./flow-task.js");
 const { objectiveLines } = await import("./flow-objective.js");

@@ -8,15 +8,14 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import {
   bootstrapTarget,
   describeFolder,
@@ -130,7 +129,7 @@ test("an unknown domain is refused before anything is cloned", () => {
 });
 
 test("describeInstalls: a vanished or non-install dir is left out; a half-finished copy stays", () => {
-  const root = mkdtempSync(path.join(tmpdir(), "xm-bt-"));
+  const root = testTempDir("xm-bt-");
   const half = fakeInstall(path.join(root, "half"), { domain: "webapp" }); // no project entry
   const full = fakeInstall(path.join(root, "full"), WEBAPP);
   // An older install: the root domain, entries naming none — the root names them.
@@ -147,7 +146,7 @@ test("describeInstalls: a vanished or non-install dir is left out; a half-finish
 });
 
 test("describeFolder and explicitTarget: a named copy is used for any domain", () => {
-  const root = mkdtempSync(path.join(tmpdir(), "xm-bt-"));
+  const root = testTempDir("xm-bt-");
   const full = fakeInstall(path.join(root, "full"), WEBAPP);
   mkdirSync(path.join(root, "empty"));
   writeFileSync(path.join(root, "file.txt"), "x");
@@ -162,7 +161,7 @@ test("describeFolder and explicitTarget: a named copy is used for any domain", (
 });
 
 test("describeFolder on a regular file → other, no throw", () => {
-  const file = path.join(mkdtempSync(path.join(tmpdir(), "xm-bt-")), "framework");
+  const file = path.join(testTempDir("xm-bt-"), "framework");
   writeFileSync(file, "");
   assert.deepEqual(describeFolder(file), { kind: "other" });
 });
@@ -173,7 +172,7 @@ test(
   "describeFolder on a directory it cannot list → unreadable with EACCES, no throw",
   { skip: IS_ROOT && "root lists a mode-000 directory anyway" },
   () => {
-    const dir = path.join(mkdtempSync(path.join(tmpdir(), "xm-bt-")), "framework");
+    const dir = path.join(testTempDir("xm-bt-"), "framework");
     mkdirSync(dir);
     writeFileSync(path.join(dir, "f"), "");
     chmodSync(dir, 0o000);
@@ -186,7 +185,7 @@ test(
 );
 
 test("describeFolder on a broken symlink → unreadable with ENOENT, not absent", () => {
-  const root = mkdtempSync(path.join(tmpdir(), "xm-bt-"));
+  const root = testTempDir("xm-bt-");
   const link = path.join(root, "framework");
   symlinkSync(path.join(root, "gone"), link);
   assert.deepEqual(describeFolder(link), { kind: "unreadable", code: "ENOENT" });
@@ -203,7 +202,7 @@ test("no registered copy + an unreadable <cwd>/framework → refuse naming the p
 });
 
 test("no registered copy + a regular file at <cwd>/framework → refuse, never clone", () => {
-  const cwd = mkdtempSync(path.join(tmpdir(), "xm-bt-"));
+  const cwd = testTempDir("xm-bt-");
   const folder = installFolder(cwd);
   writeFileSync(folder, "x");
   const r = bootstrapTarget({ ...input({ folder }), existing: () => describeFolder(folder) });
@@ -226,7 +225,7 @@ test("parseBootstrapArgs: positional project, --install consumed, the rest forwa
 /** A sandbox for the dry probe: workspace, project, registry, stub git on PATH.
  * @param {string[]} installs registered install dirs */
 function sandbox(installs = []) {
-  const root = mkdtempSync(path.join(tmpdir(), "xm-bt-probe-"));
+  const root = testTempDir("xm-bt-probe-");
   const bin = path.join(root, "bin");
   mkdirSync(bin);
   const gitLog = path.join(root, "git.log");

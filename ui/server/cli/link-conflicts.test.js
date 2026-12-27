@@ -2,12 +2,12 @@
 // against a throwaway npm prefix so the real machine's global bins are never touched.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, symlinkSync, realpathSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { foreignBins, conflictReport } from "./link-conflicts.js";
 
-const root = mkdtempSync(path.join(tmpdir(), "xm-bins-"));
+const root = testTempDir("xm-bins-");
 const prefix = path.join(root, "globals");
 const install = path.join(root, "install");
 const other = path.join(root, "other");
@@ -35,7 +35,6 @@ before(() => {
 after(() => {
   if (savedPrefix === undefined) delete process.env.npm_config_prefix;
   else process.env.npm_config_prefix = savedPrefix;
-  rmSync(root, { recursive: true, force: true });
 });
 
 test("nothing on PATH: no conflicts", () => {

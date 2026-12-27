@@ -2,9 +2,9 @@
 // folder. No test reads the real Codex folder: every call names its own `home`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { failureReason, reasonLine, NO_REASON } from "./codex-rollout.js";
 
 const THREAD = "01a28c5c-823d-72d0-9c1a-1ff43da9c69f";
@@ -17,7 +17,7 @@ const end = (message) => event({ type: "task_complete", error: { message } });
 
 /** A Codex folder with one run log for THREAD. @param {string[]} lines @returns {string} home */
 function homeWith(lines) {
-  const home = mkdtempSync(path.join(tmpdir(), "xeno-codex-home-"));
+  const home = testTempDir("xeno-codex-home-");
   const day = path.join(home, "sessions", "2026", "12", "18");
   mkdirSync(day, { recursive: true });
   writeFileSync(path.join(day, `rollout-2026-12-18T23-33-22-${THREAD}.jsonl`), lines.join("\n"));
@@ -51,7 +51,7 @@ test("a usage limit with its retry time is the reason, from the last end event",
 });
 
 test("no log: no reason, after the 2 second wait on the injected clock", async () => {
-  const home = mkdtempSync(path.join(tmpdir(), "xeno-codex-home-"));
+  const home = testTempDir("xeno-codex-home-");
   const time = fakeTime();
   assert.equal(await failureReason(THREAD, { home, ...time }), "");
   assert.equal(

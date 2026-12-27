@@ -4,16 +4,9 @@
 // every project is a temp folder.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  chmodSync,
-  existsSync,
-  mkdtempSync,
-  readdirSync,
-  realpathSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { cmdRecord } from "./issuekit-record.js";
 import { answerHowFar } from "./issuekit-record.fixture.js";
 import { parseObject } from "./issuekit-lib.js";
@@ -97,7 +90,7 @@ const node = (fake) => ({
   comments: fake.thread.map((c) => ({ body: c.body })),
 });
 
-const project = () => realpathSync(mkdtempSync(path.join(tmpdir(), "record-flow-")));
+const project = () => realpathSync(testTempDir("record-flow-"));
 /** @param {string} dir */
 const evidenceFiles = (dir, issue = 7) => {
   const d = path.join(dir, ".xenomoon", "evidence", "octo__app", String(issue));

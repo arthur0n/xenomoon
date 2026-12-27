@@ -13,7 +13,6 @@
 // TRACKED files only (git stash create). CI runs post-commit, so HEAD has everything.
 import assert from "node:assert/strict";
 import {
-  mkdtempSync,
   mkdirSync,
   rmSync,
   writeFileSync,
@@ -25,9 +24,9 @@ import {
   symlinkSync,
 } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { parseJSON } from "../../lib/json.js";
 import { readWaysOfWorking } from "../../lib/ways-of-working.js";
 import { loadDomain } from "../core/domain-resolver.js";
@@ -59,14 +58,14 @@ const countDirs = (dir) =>
     ? readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).length
     : 0;
 
-const work = mkdtempSync(path.join(tmpdir(), "xeno-onboard-"));
+const work = testTempDir("xeno-onboard-");
 // #65: the machine install registry stays out of this check. Every child (new.js → materialize.js,
 // doctor.js, …) inherits process.env and resolves XENOMOON_REGISTRY at import time, so one
 // assignment here, before the first spawn, isolates them all — including grandchildren new.js
 // spawns itself. Nothing in this process imports install-registry.js, so no in-process read.
 const registryFile = path.join(work, "registry", "installs.json");
 process.env.XENOMOON_REGISTRY = registryFile;
-try {
+{
   // ---- Build the "as shipped" framework tree from TRACKED files only ----
   const stashRef = execFileSync("git", ["stash", "create"], { cwd: FRAMEWORK_DIR })
     .toString()
@@ -500,6 +499,4 @@ try {
   });
 
   console.log(`\nonboarding: ${passed} checks passed.`);
-} finally {
-  rmSync(work, { recursive: true, force: true });
 }

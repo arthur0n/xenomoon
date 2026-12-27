@@ -2,13 +2,11 @@
 // alpha-app's; a repo with no tree is refused, naming it, and nothing is posted.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { formatReviewReceipt } from "../../lib/merge-decision.js";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 
 process.env.XENOMOON_DOMAIN ??= "webapp";
-process.env.GAME_DIR = mkdtempSync(path.join(tmpdir(), "xeno-accept-repo-"));
+process.env.GAME_DIR = testTempDir("xeno-accept-repo-");
 const { acceptReview } = await import("./publish-accept.js");
 
 const HEAD = "c".repeat(40);

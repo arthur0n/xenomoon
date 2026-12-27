@@ -2,9 +2,9 @@
 // one line and a pass/refusal. gh is a fake keyed on its argv; no network.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { testTempDir } from "../../lib/test-temp-dir.js";
 import { cmdDeployCheck, issueDeployCheck, issueDeployLine, landingWays, readIssueDeployLine } from "./issuekit-plumb.deploy.js"; // prettier-ignore
 
 const LANDING = "a".repeat(40);
@@ -131,7 +131,7 @@ test("deploy-check <issue#>: no waysOfWorking block stops with what to do, and r
 });
 
 test("deploy-check (no issue number): reads the branch tip and its run, never the issue's landing", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "dc-gh-"));
+  const dir = testTempDir("dc-gh-");
   const sha = "b".repeat(40);
   const gh = join(dir, "gh");
   const run = JSON.stringify([{ databaseId: 3, headSha: sha, status: "completed", conclusion: "success", createdAt: "t", url: RUN_URL }]); // prettier-ignore
@@ -149,7 +149,6 @@ test("deploy-check (no issue number): reads the branch tip and its run, never th
     process.env.PATH = PATH;
   }
   const calls = readFileSync(join(dir, "log"), "utf8").trim().split("\n");
-  rmSync(dir, { recursive: true });
   assert.equal(out.length, 1);
   assert.equal(out[0], `deploy-check ✓ deploy.yml on main (bbbbbbb): success — ${RUN_URL}`);
   assert.ok(

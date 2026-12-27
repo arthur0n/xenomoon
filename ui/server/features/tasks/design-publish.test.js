@@ -4,16 +4,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { PUBLISH_TIMEOUT_MS, projectTarget, publishDesign } from "./design-publish.js";
 import { realOr, run } from "../../cli/issuekit-lib.js";
 import { DESIGN_LINES, kindOf, markOf } from "../../../lib/issue-texts.js";
@@ -156,7 +149,7 @@ void test("issue as a digit string and as a number sends the same texts", () => 
 });
 
 void test("projectTarget on a folder that is not a git repo returns an error, never throws (fake gh that fails)", () => {
-  const root = mkdtempSync(path.join(tmpdir(), "xeno-notrepo-"));
+  const root = testTempDir("xeno-notrepo-");
   const bin = path.join(root, "bin");
   const dir = path.join(root, "plain");
   mkdirSync(bin);
@@ -212,7 +205,7 @@ void test("no approved Design writes nothing and fails both kinds", () => {
  * @param {{ switchOk?: boolean }} [o]
  */
 function fakeGhRoot({ switchOk = false } = {}) {
-  const root = mkdtempSync(path.join(tmpdir(), "xeno-pubgh-"));
+  const root = testTempDir("xeno-pubgh-");
   const bin = path.join(root, "bin");
   mkdirSync(bin);
   const log = path.join(root, "gh.log");
@@ -394,7 +387,7 @@ void test("a gh call that timed out fails the kind with the call to run again; n
 });
 
 void test("the comment goes to the PROJECT's repo, not the framework's, when gh resolves the repo", () => {
-  const root = mkdtempSync(path.join(tmpdir(), "xeno-publish-"));
+  const root = testTempDir("xeno-publish-");
   const bin = path.join(root, "bin");
   const projectDir = path.join(root, "proj-app");
   mkdirSync(bin);
@@ -529,7 +522,7 @@ function recordingRun(dir, { switchOk }) {
 }
 
 void test("G4 the default wrapper puts the publication timeout on EVERY git and gh call", () => {
-  const root = mkdtempSync(path.join(tmpdir(), "xeno-timeout-"));
+  const root = testTempDir("xeno-timeout-");
   // Every git and gh call goes through the injected stub: no real repository is needed.
   const projectDir = path.join(root, "app");
   mkdirSync(projectDir);

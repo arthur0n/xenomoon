@@ -2,14 +2,14 @@
 // profile files stay. Temp HOME and temp install, fake values; no `hermes` process.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { parseJSON } from "../../../lib/json.js";
 import { resetInstallHermes } from "./hermes-setup.reset.js";
 
 test("reset removes this install's hermes block and leaves the shared profile's files", () => {
-  const tmp = mkdtempSync(path.join(tmpdir(), "xm-reset-"));
+  const tmp = testTempDir("xm-reset-");
   const oldHome = process.env.HOME;
   try {
     const home = path.join(tmp, "home");
@@ -42,6 +42,5 @@ test("reset removes this install's hermes block and leaves the shared profile's 
     assert.equal(readFileSync(path.join(profile, "SOUL.md"), "utf8"), soul);
   } finally {
     process.env.HOME = oldHome;
-    rmSync(tmp, { recursive: true, force: true });
   }
 });

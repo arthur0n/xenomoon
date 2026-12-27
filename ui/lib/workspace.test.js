@@ -2,9 +2,9 @@
 // is LOUD rather than read as "not a workspace". Temp dirs only, fake names only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { testTempDir } from "./test-temp-dir.js";
 import {
   validateManifest,
   loadWorkspace,
@@ -33,7 +33,7 @@ const GOOD = {
 
 /** @param {unknown} manifest @returns {string} the parent folder */
 function parentWith(manifest) {
-  const root = mkdtempSync(path.join(tmpdir(), "ws-"));
+  const root = testTempDir("ws-");
   mkdirSync(path.join(root, ".xenomoon"));
   writeFileSync(
     path.join(root, WORKSPACE_FILE),
@@ -73,7 +73,7 @@ test("shape errors are each named", () => {
 });
 
 test("loadWorkspace: absent file is null; present file resolves absolute dirs", () => {
-  assert.equal(loadWorkspace(mkdtempSync(path.join(tmpdir(), "ws-none-"))), null);
+  assert.equal(loadWorkspace(testTempDir("ws-none-")), null);
   const root = parentWith(GOOD);
   const ws = loadWorkspace(root);
   assert.ok(ws);
@@ -117,7 +117,7 @@ test("githubSlug reads ssh and https GitHub remotes, nothing else", () => {
  * alpha-site's none (`siteRemote` absent) or the one given; each child a git repo whose origin is
  * `acme/<name>-origin`. @param {string | undefined} appRemote @param {string} [siteRemote] */
 function gitWorkspace(appRemote, siteRemote) {
-  const root = mkdtempSync(path.join(tmpdir(), "ws-order-"));
+  const root = testTempDir("ws-order-");
   const repos = [
     { name: "alpha-app", path: "alpha-app", ...(appRemote === undefined ? {} : { remote: appRemote }) }, // prettier-ignore
     { name: "alpha-site", path: "alpha-site", ...(siteRemote === undefined ? {} : { remote: siteRemote }) }, // prettier-ignore
@@ -157,7 +157,7 @@ test("projectRepos: a child's broken .issuekit.json is skipped for its git remot
 });
 
 test("ownerBoardDir: the workspace root for a child, the dir itself outside a workspace", () => {
-  const root = mkdtempSync(path.join(tmpdir(), "ws-owner-"));
+  const root = testTempDir("ws-owner-");
   const child = path.join(root, "app");
   mkdirSync(path.join(root, ".xenomoon"), { recursive: true });
   mkdirSync(child);

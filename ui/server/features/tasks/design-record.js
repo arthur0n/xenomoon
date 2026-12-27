@@ -701,13 +701,9 @@ export function designReady(flow) {
     };
   if (!flow.attack)
     return { ready: false, missing: "the Design was not attacked: run the Codex design attack." };
-  const { findings, answers, noneKeptOkAt, otherAt } = flow.attack;
-  // Other on a findings screen (#288) approves nothing: the Design is approved again after it.
-  if (otherAt && !(ms(otherAt) < ms(flow.design.approvedAt)))
-    return {
-      ready: false,
-      missing: `the owner answered Other on the findings of ${issueLabel(flow.issue)}: rewrite the Design on his words and get a new approval with the design tool.`,
-    };
+  const { findings, answers, noneKeptOkAt } = flow.attack;
+  const against = openAgainstApproval(flow);
+  if (against.other) return { ready: false, missing: against.other };
   const kept = keptIds(flow.attack);
   if (findings.length > 0 && kept.length === 0 && !noneKeptOkAt)
     return {
@@ -720,30 +716,47 @@ export function designReady(flow) {
       ready: false,
       missing: `finding ${idList(open)} has no answer: show the findings with the design tool.`,
     };
-  const approved = ms(flow.design.approvedAt);
-  if (Number.isNaN(approved))
-    return {
-      ready: false,
-      missing: `the approval time of the Design ("${flow.design.approvedAt}") is unreadable: show the Design to the owner again with the design tool and get a new approval.`,
-    };
+  if (against.approval) return { ready: false, missing: against.approval };
   const unreadable = kept.filter((id) => Number.isNaN(ms(answers[id]?.at)));
   if (unreadable.length > 0)
     return {
       ready: false,
       missing: `the answer time of finding ${idList(unreadable)} is unreadable: show the findings to the owner again with the design tool.`,
     };
-  const stale = kept
-    .map((id) => ({ id, a: answers[id] }))
-    .filter(({ a }) => a?.answer === "change")
-    .filter(({ a }) => {
-      const at = ms(a?.at);
-      return Number.isNaN(approved) || Number.isNaN(at) || !(at < approved);
-    })
-    .map(({ id }) => id);
-  if (stale.length > 0)
-    return {
-      ready: false,
-      missing: `finding ${idList(stale)} was answered "change" after the last approval: the owner asked to change the Design: rewrite it and get a new approval.`,
-    };
+  if (against.change) return { ready: false, missing: against.change };
   return { ready: true };
 }
+
+/**
+ * What of the owner's is open against the current approval, each as designReady's text, or null:
+ * Other on the findings not before it (#288), an unreadable approval time, a kept finding answered
+ * "change" not before it. A new approval time clears each, so the design tool never renews an
+ * approval with no screen while any is open (#292, ownerOpen). Read by designReady, one home.
+ * @param {FlowState} flow @returns {{ other: string | null, approval: string | null, change: string | null }} */
+export function openAgainstApproval(flow) {
+  const { design, attack } = flow;
+  if (!design || !attack) return { other: null, approval: null, change: null };
+  const approved = ms(design.approvedAt);
+  const other =
+    attack.otherAt && !(ms(attack.otherAt) < approved)
+      ? `the owner answered Other on the findings of ${issueLabel(flow.issue)}: rewrite the Design on his words and get a new approval with the design tool.`
+      : null;
+  const approval = Number.isNaN(approved)
+    ? `the approval time of the Design ("${design.approvedAt}") is unreadable: show the Design to the owner again with the design tool and get a new approval.`
+    : null;
+  const stale = keptIds(attack).filter((id) => {
+    const a = attack.answers?.[id];
+    return a?.answer === "change" && !(ms(a.at) < approved);
+  });
+  const change = stale.length
+    ? `finding ${idList(stale)} was answered "change" after the last approval: the owner asked to change the Design: rewrite it and get a new approval.`
+    : null;
+  return { other, approval, change };
+}
+
+/** Whether anything of the owner's is open against the current approval (openAgainstApproval).
+ * @param {FlowState} flow */
+export const ownerOpen = (flow) => {
+  const o = openAgainstApproval(flow);
+  return [o.other, o.approval, o.change].some((t) => t !== null);
+};

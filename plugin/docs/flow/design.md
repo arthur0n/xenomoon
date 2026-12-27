@@ -75,7 +75,8 @@ The analyst shows it and ends after the approval. The orchestrator only starts t
 - `[code]` Shown again over an approved Design (a rewrite after the findings), only what changed is asked (`design-tool.reapprove.js`). A part is unchanged only word for word at its place (`design-record.compare.js`).
 - `[code]` An unchanged slice is folded as "Approved before", with no buttons. Changed lines and decisions to keep are marked "Changed"; removed slices are listed.
 - `[code]` No slice changed but a line or a decision did: one answer, "Approve the changed lines" or "Change".
-- `[code]` Nothing changed: no screen. The approval is renewed under the same lock and stale check, and the reply says so.
+- `[code]` Nothing changed and nothing of the owner's open against the approval: no screen. The approval is renewed under the same lock and stale check, and the reply says so.
+- `[code]` Open against the approval means Other on the findings, a finding answered "Change the design", or an unreadable approval time, each not older than the approval (`design-record.js` `openAgainstApproval`, also read by `designReady`). Then the unchanged Design is shown, folded, with one answer.
 - `[code]` A slice approved on a re-showing stays approved (`partApproved` on the flow task), also when another part was sent back. The next whole approval clears it; a return to Design drops it.
 - `[code]` An unchanged "Not delivered" line keeps its accepted loss: no loss box.
 - `[code]` "Not delivered" is not "none": the owner accepts that loss with an answer of its own, or the Design is not approved.
@@ -131,7 +132,7 @@ The orchestrator shows them, with `mcp__ui__design`, `op: "findings"`. The analy
 - `[code]` Findings and every one dropped: send `findings: []`. The screen says "0 kept, N dropped", with the reasons one click away, and one OK button. The OK is saved (`design-tool.js:372-389`; `design.js:279-285`). Skip or a closed screen saves nothing.
 - `[judgment]` A closed screen answers nothing: show the findings again.
 - `[judgment]` The owner answers each kept finding: "Change the design" or "Leave it". Nothing is applied before that.
-- `[judgment]` A finding answered "Change the design" → the Design agent is dispatched again, rewrites the Design and shows it again at Stop 1 for a new approval of what changed (nothing changed: no screen, the approval is renewed). The attack stays; there is no new attack for a rewrite.
+- `[judgment]` A finding answered "Change the design" → the Design agent is dispatched again, rewrites the Design and shows it again at Stop 1 for a new approval of what changed (nothing changed: the screen still shows, folded, with one answer). The attack stays; there is no new attack for a rewrite.
 - `[judgment]` An attack with no findings → the screen says so and the owner continues.
 
 ## Next
@@ -143,4 +144,4 @@ Plan.
 - `[code]` A return to Design is open from every step after Design (Plan, Build, Review, Fix, Commit, Publish, Proof), and from Waiting for the owner entered from one of them (`ui/server/features/tasks/flow-machine.js:120-135`). The move is on the owner's word. The tool lists it with "drops: …" and refuses it once without `confirmed: true`; tell the owner what it cancels, then call again with `confirmed: true` (`ui/server/features/tasks/flow-task.js:541`). The round-3 redesign from Fix (once, at the last fix round) needs the same `confirmed: true`.
 - `[code]` After such a return the old findings, answers and drops are gone from the flow task. The orchestrator holds the history of the earlier attacks. A new approval at Stop 1 is followed by a new attack, with the keep or drop round and Stop 2 again.
 - `[code]` A rewrite inside Design, after a finding answered "Change the design", keeps the attack (`approve` spreads the flow, `design-record.js:146-169`) and gets no new attack. The move to Plan waits for the new approval. Only the changed parts are asked again; a slice approved before is not.
-- `[code]` Every whole approval, also one renewed with no screen, saves every slice as not finished and with no red count (`design-record.js:212`). A partial answer saves only the approved slices' text and touches no build mark (`design-tool.reapprove.js:142`). A slice is marked finished only at Build and approved only at Design, and a return to Design drops the approved slices, so no slice is finished when it is approved. The tester checks each slice at Build before marking it.
+- `[code]` Every whole approval, also one renewed with no screen, saves every slice as not finished and with no red count (`design-record.js:212`). A partial answer saves only the approved slices' text and touches no build mark (`design-tool.reapprove.js:133`). A slice is marked finished only at Build and approved only at Design, and a return to Design drops the approved slices, so no slice is finished when it is approved. The tester checks each slice at Build before marking it.

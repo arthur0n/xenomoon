@@ -2,7 +2,7 @@
 // rewrite is compared with the approval (design-record.compare.js); an unchanged slice is folded
 // as approved and not asked; when no slice is asked, one answer covers the changed lines; when
 // nothing changed, no screen is shown and the approval is renewed. The first showing asks all.
-import { DESIGN_LINES, isLoss } from "../features/tasks/design-record.js";
+import { DESIGN_LINES, isLoss, ownerOpen } from "../features/tasks/design-record.js";
 import { compareDesign, sliceContent } from "../features/tasks/design-record.compare.js";
 
 /** @typedef {import("../../lib/types.js").FlowState} FlowState */
@@ -36,16 +36,6 @@ export function answersExactly(given, ids, allowed) {
   );
 }
 
-/** A time as milliseconds, or NaN. @param {unknown} t */
-const ms = (t) => (typeof t === "string" ? new Date(t).getTime() : NaN);
-
-/** Whether the owner answered Other on the findings after the last approval (#288): his words
- * wait for a real answer, so nothing is renewed in silence. @param {FlowState} flow */
-const otherOpen = (flow) => {
-  const at = flow.attack?.otherAt;
-  return !!at && !(ms(at) < ms(flow.design?.approvedAt));
-};
-
 /**
  * The Design screen of `design` over `flow`, and what it asks. With no approved Design on the
  * flow every slice is asked, as before; else only the slices that differ from the approval.
@@ -71,8 +61,9 @@ export function designScreen(flow, design, { issue, title }) {
   const lossKept = !diff.lines.includes("notDelivered") && old.lossAccepted === true;
   const asked = slices.filter((_, i) => !diff.approved[i]).map((s) => String(s.n));
   const { lines, keep, removed, removedKeep } = diff;
-  // After Other on the findings an unchanged Design is still shown, for his real answer (#288).
-  const renew = diff.same && !otherOpen(flow);
+  // With anything of the owner's open against the approval (Other, a finding he asked to change),
+  // an unchanged Design is still shown, for his own answer (design-record.js ownerOpen).
+  const renew = diff.same && !ownerOpen(flow);
   return {
     input: {
       ...input,

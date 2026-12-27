@@ -34,10 +34,11 @@ const tick = () => new Promise((r) => setImmediate(r));
 const flow = () => findOpenFlow(readTasks(), "84")?.flow;
 const S2 = { title: "Second", text: "do two, changed" };
 
-/** #84 approved (SLICES, LINES), attacked with F1, F1 answered "change" after the approval. */
-async function afterFindings() {
+/** #84 approved (SLICES, LINES), attacked with F1, F1 answered `answer` (default "change") after
+ * the approval. @param {"change" | "leave"} [answer] */
+async function afterFindings(answer = "change") {
   await attacked(84, [{ id: "F1", severity: "P1", text: "x" }]);
-  const a = writeFlowRecord(84, (f) => answerFindings(f, { F1: "change" }, "2026-11-28T10:10:00Z"));
+  const a = writeFlowRecord(84, (f) => answerFindings(f, { F1: answer }, "2026-11-28T10:10:00Z"));
   assert.ok("state" in a);
 }
 
@@ -101,7 +102,7 @@ test("fix 3: an answer that is not a plain allowed string (a one-element array) 
 });
 
 test("fix 5: a record written between the compare and the renewal refuses it; the newer record stays, nothing published", async () => {
-  await afterFindings();
+  await afterFindings("leave");
   const o = rig();
   const p = o.start({});
   await tick();
@@ -137,8 +138,26 @@ test("one changed slice: only that slice is asked; an answer for the folded one 
   assert.equal(designReady(/** @type {any} */ (flow())).ready, true);
 });
 
-test("no change: no screen, the approval is renewed under the stamp check, comments written again", async () => {
+test("a finding answered change, then the same Design: the screen is shown, nothing renewed; a real rewrite approved clears it", async () => {
   await afterFindings();
+  const before = flow()?.design?.approvedAt;
+  const same = await rig().show({});
+  assert.ok(same.screen, "the screen is shown");
+  assert.deepEqual(
+    same.screen.slices.map((s) => s.approved),
+    [true, true],
+  );
+  assert.match(same.text, /closed the screen/);
+  assert.equal(flow()?.design?.approvedAt, before, "nothing renewed");
+  const ready = designReady(/** @type {any} */ (flow()));
+  assert.match("missing" in ready ? ready.missing : "ready", /F1 was answered "change"/);
+  const r = await rig().show({ slices: [SLICES[0], S2] }, { slices: { 2: "approve" } });
+  assert.match(r.text, /is approved\./);
+  assert.equal(designReady(/** @type {any} */ (flow())).ready, true);
+});
+
+test("no change and nothing of the owner open: no screen, the approval is renewed under the stamp check, comments written again", async () => {
+  await afterFindings("leave");
   const o = rig();
   const before = flow()?.design?.approvedAt;
   const r = await o.show({});

@@ -9,7 +9,7 @@ import { renderDesign } from "../../lib/issue-texts.js";
 import { findingKind, parseDesignFindings } from "../integrations/codex/design-findings.js";
 import { saveAttack } from "../features/tasks/design-record.js";
 import { fromLegacyTitle } from "../features/tasks/flow-machine.js";
-import { issueArg, issueLabel } from "../../lib/issue-ref.js";
+import { issueArg, issueLabel, parseIssueRef } from "../../lib/issue-ref.js";
 import { resolveToolIssue } from "./issue-ctx.js";
 import { findOpenFlow } from "../features/tasks/flow-task.js";
 import { readTasks, writeFlowRecord } from "../features/tasks/tasks-store.js";
@@ -108,7 +108,8 @@ function pinOf(key) {
     taskId: open.id,
     approvedAt: flow.design.approvedAt,
     slices: flow.design.slices.length,
-    design: renderDesign(flow.design, { issue: key }),
+    // The Design comment as published: headed with the issue's own number (#286).
+    design: renderDesign(flow.design, { issue: parseIssueRef(key)?.number ?? key }),
   };
 }
 

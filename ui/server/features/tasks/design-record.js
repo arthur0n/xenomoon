@@ -27,7 +27,7 @@ import { parseDesignPackages } from "../../../lib/design-packages.js";
 import { unitTestLineError } from "../../../lib/design-tests.js";
 import { findingKind } from "../../integrations/codex/design-findings.js";
 import { checkKeep } from "./design-record.keep.js";
-import { issueArg, issueLabel } from "../../../lib/issue-ref.js";
+import { issueArg, issueLabel, parseIssueRef } from "../../../lib/issue-ref.js";
 export { DESIGN_LINES };
 
 /** @param {unknown} v */
@@ -36,6 +36,10 @@ const clean = (v) => (typeof v === "string" ? v.trim() : "");
 /** Whether a "Not delivered" text names a loss: anything but "none" (trimmed, any case).
  * @param {string} text @returns {boolean} */
 export const isLoss = (text) => text.trim().toLowerCase() !== "none";
+
+/** The number the published heading carries (#286): 12 for a board key x#12; any other value
+ * (a bare number, none) as given. @param {number | string | undefined} issue */
+const ownNumber = (issue) => parseIssueRef(issue)?.number ?? issue;
 
 /** @param {DesignSlice[]} slices */
 const numbers = (slices) => slices.map((s) => s.n).join(", ") || "none";
@@ -112,7 +116,7 @@ export function checkDesign(input) {
   const kept = checkKeep(rawKeep, issue);
   if (!kept.keep) return { error: kept.error };
   const keep = kept.keep.length > 0 ? kept.keep : undefined;
-  const size = checkDesignText(checked.lines, slices, { issue, keep });
+  const size = checkDesignText(checked.lines, slices, { issue: ownNumber(issue), keep });
   if (size.error) return { error: size.error };
   const design = { lines: checked.lines, slices: mirrorTogether(slices) };
   return { design: keep ? { ...design, keep } : design };

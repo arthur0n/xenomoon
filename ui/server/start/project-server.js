@@ -72,6 +72,7 @@ import { useOutsideCheck } from "../features/tasks/tasks-store.outside.js";
 import { landOutside } from "../features/tasks/tasks-store.outside-land.js";
 import { makeLandingCheck } from "../features/tasks/outside-landing.js";
 import { startOutsideLanding } from "../features/tasks/outside-landing.start.js";
+import { postAllRecordComments } from "../features/tasks/record-comments.js";
 
 // Core reaches the features only through its port (#154): hand them over before anything runs.
 installFeatures();
@@ -486,6 +487,7 @@ function onListening() {
       sessions: liveSessions,
       startSession: () => startSession({}),
       paused: () => !!readPause(PROJECT_DIR),
+      postRecords: () => postAllRecordComments(), // the record comments of every open flow (#294)
     });
     registerShutdownStep("outside-landing", landing.stop);
   }

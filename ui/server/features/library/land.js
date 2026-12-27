@@ -88,6 +88,11 @@ export function rendered(r, issue) {
   return out.text;
 }
 
+/** The refusal head of two stored records of one id (also the record comments', #294).
+ * @param {string | number} issue @param {string} id */
+export const storedTwice = (issue, id) =>
+  `issue ${issue} stores ${id} twice (a decision to keep and a held record): give the held record another slug`;
+
 /** sha256 of `bytes`, hex. @param {string | Buffer} bytes */
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
@@ -184,7 +189,7 @@ function landPlan(root, issue, records, listed, nowInternal) {
   const next = [];
   for (const [i, r] of records.entries()) {
     if (records.findIndex((o) => o.id === r.id) !== i)
-      return { refused: `issue ${issue} stores ${r.id} twice (a decision to keep and a held record): give the held record another slug; nothing written` }; // prettier-ignore
+      return { refused: `${storedTwice(issue, r.id)}; nothing written` };
     const file = path.join(root, `${r.id}.md`);
     if (existsSync(file) && !own.has(r.id))
       return { refused: `${file} exists and was not written for issue ${issue}: rename or remove it; nothing written` }; // prettier-ignore

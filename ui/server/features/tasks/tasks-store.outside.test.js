@@ -12,7 +12,7 @@ mkdirSync(path.join(root, ".xenomoon"), { recursive: true });
 process.env.GAME_DIR = root;
 const store = await import("./tasks-store.js");
 const { landOutside } = await import("./tasks-store.outside-land.js");
-const { heldMissingAtRef, useOutsideCheck } = await import("./tasks-store.outside.js");
+const { heldMissingAtRef, recordsMissingAtRef, useOutsideCheck } = await import("./tasks-store.outside.js"); // prettier-ignore
 
 const NOW = "2026-12-17T10:00:00.000Z";
 const SHA = "b".repeat(40);
@@ -158,6 +158,72 @@ test("heldMissingAtRef in a one-repo project (#198): a record's repo is ignored,
   const state = { issue: "7", at: "proof", triage: 0, fix: 0, held: [rec], outside: COMMIT };
   const missing = heldMissingAtRef(state, { hasObject: (repo, spec) => repo === root && spec === `${SHA}:docs/library/decisions/r.md` }); // prettier-ignore
   assert.deepEqual(missing, []);
+});
+
+// #294: Done of outside work checks the records given to the builder as issue comments.
+const RULE = { kind: /** @type {const} */ ("business-rules"), slug: "r", description: "A refund is accepted within 30 days.", sections: { why: "The owner said so." } }; // prettier-ignore
+const RULE_PATH = "docs/library/business-rules/r.md";
+const proof = (/** @type {Record<string, unknown>} */ flow) => task("t1", { at: "proof", landing: "merged", outside: COMMIT, held: [RULE], ...flow }); // prettier-ignore
+/** The saved comment of RULE with its current text. @param {Record<string, unknown>} [more] */
+const given = async (more = {}) => {
+  const { clientSources } = await import("./record-comments.sources.js");
+  const got = clientSources(/** @type {any} */ ({ issue: "7", held: [RULE] }), "7");
+  const sha = "sources" in got ? String(got.sources[0]?.sha) : "";
+  return { repo: "acme/x", path: RULE_PATH, id: "100", sha, ...more };
+};
+
+test("outside Done waits while a record has no comment yet, and says it is not the builder's fault (F1)", () => {
+  settings({ build: "outside" });
+  board([proof({})]);
+  const r = store.applyTaskOp({ op: "flow", issue: 7, to: "done" }, NOW);
+  assert.match(String(r.error), /client record\(s\) of this issue have no comment on the issue yet: docs\/library\/business-rules\/r\.md\. This is not the builder's fault/); // prettier-ignore
+  assert.equal(store.readTasks()[0]?.flow?.at, "proof");
+});
+
+test("outside Done: a given record whose file is not in the landed commit refuses Done (F5)", async () => {
+  settings({ build: "outside" });
+  board([proof({ recordComments: [await given()] })]);
+  const r = store.applyTaskOp({ op: "flow", issue: 7, to: "done" }, NOW);
+  assert.match(String(r.error), /given to the builder are not at the landed ref main \(bbbbbbbbbbbb\): docs\/library\/business-rules\/r\.md \(acme\/x\)\./); // prettier-ignore
+  assert.doesNotMatch(String(r.error), /no comment on the issue yet/);
+  const state = /** @type {import("../../../lib/types.js").FlowState} */ (store.readTasks()[0]?.flow); // prettier-ignore
+  assert.deepEqual(recordsMissingAtRef(state, { hasObject: (repo, spec) => repo === root && spec === `${SHA}:${RULE_PATH}` }), { missing: [], unposted: [], unresolved: [] }); // prettier-ignore
+});
+
+test("outside Done with two repos: a record is checked in ITS repo's commit only; an unknown repo refuses (fix 1)", async () => {
+  const app = path.join(root, "alpha-app");
+  const site = path.join(root, "alpha-site");
+  const SITE_SHA = "d".repeat(40);
+  const outside = [{ repo: app, ref: "main", sha: SHA }, { repo: site, ref: "main", sha: SITE_SHA }]; // prettier-ignore
+  const inSiteOnly = { dirOf: (/** @type {string} */ n) => path.join(root, n), repoCount: () => 2, hasObject: (/** @type {string} */ r, /** @type {string} */ spec) => r === site && spec === `${SITE_SHA}:${RULE_PATH}` }; // prettier-ignore
+  const state = (/** @type {Record<string, unknown>} */ c) => /** @type {import("../../../lib/types.js").FlowState} */ (/** @type {unknown} */ ({ issue: "7", at: "proof", triage: 0, fix: 0, held: [], outside, recordComments: [c] })); // prettier-ignore
+  const NAME = `${RULE_PATH} (acme/x)`;
+  assert.deepEqual(recordsMissingAtRef(state(await given()), inSiteOnly), { missing: [], unposted: [], unresolved: [NAME] }); // prettier-ignore
+  assert.deepEqual(recordsMissingAtRef(state(await given({ child: "alpha-app" })), inSiteOnly), { missing: [NAME], unposted: [], unresolved: [] }); // prettier-ignore
+  assert.deepEqual(recordsMissingAtRef(state(await given({ child: "alpha-site" })), inSiteOnly), { missing: [], unposted: [], unresolved: [] }); // prettier-ignore
+  settings({ build: "outside" });
+  board([proof({ held: [], outside, recordComments: [await given()] })]);
+  const r = store.applyTaskOp({ op: "flow", issue: 7, to: "done" }, NOW);
+  assert.match(String(r.error), /name a repo with no single landed commit of this issue .*: docs\/library\/business-rules\/r\.md \(acme\/x\)\. Done cannot check them/); // prettier-ignore
+});
+
+test("outside Done: a withdrawn comment is not counted, so Done passes", async () => {
+  settings({ build: "outside" });
+  board([proof({ held: [], recordComments: [await given({ withdrawn: true })] })]);
+  const state = /** @type {import("../../../lib/types.js").FlowState} */ (
+    store.readTasks()[0]?.flow
+  );
+  assert.deepEqual(recordsMissingAtRef(state), { missing: [], unposted: [], unresolved: [] });
+  const r = store.applyTaskOp({ op: "flow", issue: 7, to: "done" }, NOW);
+  assert.equal(r.error, undefined);
+});
+
+test("a hub-built project keeps today's check: the held record, not the comments (F8)", () => {
+  settings({});
+  board([proof({})]);
+  const r = store.applyTaskOp({ op: "flow", issue: 7, to: "done" }, NOW);
+  assert.match(String(r.error), /stored client record\(s\) held on the flow are not at the landed ref main \(bbbbbbbbbbbb\): business-rules\/r\./); // prettier-ignore
+  assert.doesNotMatch(String(r.error), /builder/);
 });
 
 test("an old single outside record reads as a list of one; one commit is stored as a single record", async () => {

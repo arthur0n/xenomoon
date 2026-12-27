@@ -31,6 +31,7 @@ export const SWEEP_EVERY_MS = 5 * 60_000;
  *   recordStart?: import("./outside-landing.proof.js").RecordStart,
  *   timers?: Timers,
  *   log?: (line: string) => void,
+ *   postRecords?: () => string[],
  * }} LandingLoopDeps
  */
 /** @typedef {{ setInterval: (fn: () => void, ms: number) => { unref?: () => unknown }, clearInterval: (t: unknown) => void }} Timers */
@@ -73,6 +74,8 @@ export function startOutsideLanding(deps) {
     }
     running = true;
     try {
+      // Each client record of an open flow with no comment yet gets one first (#294).
+      for (const line of deps.postRecords?.() ?? []) log(line);
       const check = makeLandingCheckAsync({ projectDir: deps.projectDir, git: deps.git, fetched: new Map() }); // prettier-ignore
       const list = await sweepLandings({
         readTasks: deps.readTasks,

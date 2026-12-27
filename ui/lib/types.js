@@ -153,6 +153,22 @@
  * @property {HeldRecord[]} [held] - client records written through the library tool before the issue had a change folder (#76); the library tool's `land` writes them there at Build
  * @property {LandedEntry[]} [landed] - the records the library tool's `land` wrote into the change folder for this issue (#76); land rewrites or removes only these, and only while their bytes are the ones it wrote
  * @property {LandedEntry[]} [landedInternal] - the internal decisions to keep written into the project folder at approval (#76); same rule, its own place
+ * @property {RecordComment[]} [recordComments] - a project built outside the hub (#294): the issue comment of each client record of the issue (ui/server/features/tasks/record-comments.js); absent on an older flow, read as an empty list
+ */
+/**
+ * The comment that gives an outside builder one client record (#294, FlowState.recordComments).
+ * `repo`: the code repo (owner/name) the file goes in; `child`: its workspace child, when the
+ * record names one; `path`: the file inside that repo; `sha`: sha256 of the posted record without
+ * its `generated` stamp; `edit`: an amend or replace result, not a stored record of the flow;
+ * `withdrawn`: its record left the issue, and the comment says so.
+ * @typedef {object} RecordComment
+ * @property {string} repo
+ * @property {string} [child]
+ * @property {string} path
+ * @property {string} id
+ * @property {string} sha
+ * @property {boolean} [edit]
+ * @property {boolean} [withdrawn]
  */
 /**
  * The proof run of an issue (#241, FlowState.proofRun). `session`: the LiveSession.key of the last

@@ -6,7 +6,7 @@ import { yamlProblems } from "../../../lib/frontmatter-yaml.js";
 /** A record's content without its `generated` stamp (time and author differ on every write) and
  * without the body's end newlines (a record landed before #215 ends with an extra blank line).
  * @param {string} text */
-function comparable(text) {
+export function comparable(text) {
   const { data, body } = parseFrontmatter(text);
   const rest = { ...data };
   delete rest.generated;

@@ -5,13 +5,17 @@
 import { z } from "zod";
 import { PROJECT_DIR } from "../core/config.js";
 import { landInternal } from "../features/library/land.js";
+import { postRecordComments } from "../features/tasks/record-comments.js";
 
 /** Writes an approved Design's internal decisions to keep; returns the result line or null.
  * @typedef {(issue: string, keep: import("../../lib/types.js").DesignKeep[] | undefined) => string | null} LandKeep */
 
-/** The default: into the internal library of the project folder (features/library/land.js). @type {LandKeep} */
-export const defaultLandKeep = (issue, keep) =>
-  landInternal(issue, keep, { projectDir: PROJECT_DIR });
+/** The default: into the internal library of the project folder (features/library/land.js); in a
+ * project built outside the hub the client ones are then posted as issue comments (#294). @type {LandKeep} */
+export const defaultLandKeep = (issue, keep) => {
+  const lines = [landInternal(issue, keep, { projectDir: PROJECT_DIR }), postRecordComments(issue)];
+  return lines.filter(Boolean).join("\n") || null;
+};
 
 /** The input field `keep`: the few decisions that outlive the change. */
 export const KEEP_SCHEMA = z

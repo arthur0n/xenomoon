@@ -21,6 +21,7 @@ import {
 import { continueOp, isPaused, pauseNoticeFor, pauseOp } from "../features/tasks/pause.js";
 import { moreWorkLine, projectBuildOutside } from "../features/tasks/more-work.js";
 import { isHelperSmallOp, LOST_NUMBERS, shortAnswer } from "../features/tasks/short-answer.js";
+import { postRecordComments } from "../features/tasks/record-comments.js";
 import { PROJECT_DIR } from "../core/config.js";
 import { runningNow } from "../core/http/status.js";
 import { liveSessions } from "../core/registry.js";
@@ -100,7 +101,10 @@ function runOp(input, now, key) {
     const deps = { projectDir: PROJECT_DIR, now, sessions: liveSessions(), caller: key };
     return { list: readTasks(), info: continueOp({ ...deps, release: releaseHeldRetries }) };
   }
-  return applyTaskOp(input, now, { session: key });
+  // Before Done of outside work, each client record with no comment yet gets one (#294).
+  const posted = input.op === "flow" && input.to === DONE && input.issue !== undefined ? postRecordComments(input.issue) : null; // prettier-ignore
+  const res = applyTaskOp(input, now, { session: key });
+  return posted ? { ...res, info: res.info ? `${posted}\n${res.info}` : posted } : res;
 }
 
 /** The more-work line (#244) after an op, read with the owner's pause and the project's build.

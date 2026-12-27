@@ -25,8 +25,14 @@ export function outsideList(holder) {
 /** The stored shape of `list`: one commit as the single record (a one-repo project's shape stays as
  * it was), 2+ as the list. @param {OutsideLanding[]} list @returns {OutsideRecord} */
 export const outsideRecord = (list) => (list.length === 1 ? /** @type {OutsideLanding} */ (list[0]) : list); // prettier-ignore
-/** The held client records of an outside flow (`kind/slug`) that are not at its landed ref.
- * @typedef {(state: FlowState) => string[]} MissingAtRef */
+/** The held client records of an outside flow (`kind/slug`) that are not at its landed ref; in a
+ * project built outside the hub (#294) also the records whose comment is not on the issue yet.
+ * `unresolved`: record comments whose repo matches no single landed commit (Done refuses).
+ * @typedef {(state: FlowState) => string[] | { missing: string[], unposted: string[], unresolved?: string[] }} MissingAtRef */
+
+/** Done's refusal while a record has no comment on the issue yet (#294, F1). @param {string[]} paths */
+export const unpostedText = (paths) =>
+  `client record(s) of this issue have no comment on the issue yet: ${paths.join(", ")}. This is not the builder's fault: the builder never got them. The hub posts them at the next landing sweep or Done check; then close again.`; // prettier-ignore
 
 /** The states an outside landing moves to Proof; Fix (#241): a failed proof of outside work waits
  * there for its new commit (after the `landAfter` set on entering Fix). */
@@ -61,6 +67,21 @@ export const outsideDefaults = (opts) => ({
   missingAtRef: opts.missingAtRef ?? ALL_HELD,
 });
 
+/** The records refusal of an outside Proof → Done, or null: the records with no comment yet
+ * (#294), then those not at the landed ref. @param {FlowState} current @param {MissingAtRef} missingAtRef */
+function recordsRefusal(current, missingAtRef) {
+  const landed = outsideList(current);
+  const got = missingAtRef(current);
+  const { missing: gone, unposted, unresolved = [] } = Array.isArray(got) ? { missing: got, unposted: [] } : got; // prettier-ignore
+  const at = landed.map((o) => `${o.ref} (${o.sha.slice(0, 12)})${landed.length > 1 ? ` in ${o.repo}` : ""}`).join(", "); // prettier-ignore
+  const lines = [
+    ...(unposted.length ? [unpostedText(unposted)] : []),
+    ...(unresolved.length ? [`client record(s) given to the builder name a repo with no single landed commit of this issue (${at}): ${unresolved.join(", ")}. Done cannot check them: the repo's commit must cite the issue, then close again.`] : []), // prettier-ignore
+    ...(gone.length ? [`stored client record(s) ${Array.isArray(got) ? "held on the flow" : "given to the builder"} are not at the landed ref ${at}: ${gone.join(", ")}. Land them on main with the outside work, then close.`] : []), // prettier-ignore
+  ];
+  return lines.length ? lines.join(" ") : null;
+}
+
 /** Why an outside Build takes no wait and no question. @param {string} issue */
 export const waitsForCommit = (issue) =>
   `${issueLabel(issue)} is at Build in a project built outside the hub: it waits for its commit on main, which moves it to Proof by itself. No move to Waiting for the owner and no question; stop here.`;
@@ -75,16 +96,8 @@ export const waitsForCommit = (issue) =>
 export function outsideGate(current, to, issue, opts) {
   if (opts.buildOutside && current.at === "build" && to === "waiting-owner")
     return { missing: waitsForCommit(issue) };
-  const landed = outsideList(current);
-  if (current.at === "proof" && to === DONE && landed.length && opts.missingAtRef) {
-    const gone = opts.missingAtRef(current);
-    const at = landed.map((o) => `${o.ref} (${o.sha.slice(0, 12)})${landed.length > 1 ? ` in ${o.repo}` : ""}`).join(", "); // prettier-ignore
-    return {
-      missing: gone.length
-        ? `stored client record(s) held on the flow are not at the landed ref ${at}: ${gone.join(", ")}. Land them on main with the outside work, then close.`
-        : null,
-    };
-  }
+  if (current.at === "proof" && to === DONE && outsideList(current).length && opts.missingAtRef)
+    return { missing: recordsRefusal(current, opts.missingAtRef) };
   if (!isOutsideMove(current.at, to)) return undefined;
   if (needsBuildOutside(current.at) && !opts.buildOutside)
     return {

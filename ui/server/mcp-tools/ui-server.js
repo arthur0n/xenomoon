@@ -24,6 +24,9 @@ import { makePassTool } from "./pass-tool.js";
 import { makeRejectFindingTool } from "./reject-finding-tool.js";
 import { changeDirFor, repoChangeFolders } from "../features/library/change-folder.js";
 import { readTasks, writeFlowRecord } from "../features/tasks/tasks-store.js";
+import { postRecordComments } from "../features/tasks/record-comments.js";
+import { editRecordOutside } from "../features/tasks/record-comments.edit.js";
+import { readBuildOutside } from "../../lib/project-settings.js";
 import { DOMAIN_PLUGIN_DIR, PROJECT_DIR } from "../core/config.js";
 import { findByKey } from "../core/registry.js";
 import { toolIssueScope } from "./issue-ctx.js";
@@ -89,6 +92,10 @@ export function buildUiServer({ waitFor, callers, send, hermesPush, disarm, log,
           },
           by: LIBRARY_BY,
           domainLibraryDir: path.join(DOMAIN_PLUGIN_DIR, "library"),
+          // Built outside the hub (#294): each client record goes to the builder as an issue comment.
+          buildOutside: () => readBuildOutside(PROJECT_DIR),
+          postRecords: (issue) => postRecordComments(issue),
+          editOutside: (input, write) => editRecordOutside(input, write),
         }),
       ],
       key,

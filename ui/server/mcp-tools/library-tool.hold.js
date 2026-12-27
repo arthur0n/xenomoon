@@ -14,6 +14,9 @@ import { heldLandRecord, rendered } from "../features/library/land.js";
  * @property {(issue: string, fn: (flow: FlowState) => { state?: FlowState, error?: string }) =>
  *   { state: FlowState, list: Task[] } | { error: string }} [writeFlow]  the store's flow writer (writeFlowRecord)
  * @property {(list: Task[]) => void} [broadcast]  the board to the browser after a hold
+ * @property {() => boolean} [buildOutside]  the project is built outside the hub (#294)
+ * @property {(issue: string) => string | null} [postRecords]  after a hold: post the issue's record
+ *   comments (record-comments.js postRecordComments), the result line or null
  */
 
 /** The `issue` of a library input read against the board (#265, resolveIssue); null when none is
@@ -100,7 +103,13 @@ export function holdAction(input, deps, by) {
   if ("error" in res) return { refused: res.error };
   deps.broadcast?.(res.list);
   const again = replaced ? `, replacing the record held as ${rec.kind}/${rec.slug}` : "";
-  return {
-    text: `Held on issue ${issue}${again}: it is written into the change folder when Build runs land.`,
-  };
+  return { text: `Held on issue ${issue}${again}: ${afterHold(issue, deps)}` };
+}
+
+/** What happens to a held record next. Built outside the hub (#294): it goes to the builder as
+ * its own issue comment, posted now. @param {string} issue @param {HoldDeps} deps */
+function afterHold(issue, deps) {
+  if (!deps.buildOutside?.()) return "it is written into the change folder when Build runs land.";
+  const posted = deps.postRecords?.(issue);
+  return `the outside builder commits it from its issue comment.${posted ? `\n${posted}` : ""}`;
 }

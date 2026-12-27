@@ -47,6 +47,7 @@ export const RECORD_KINDS = Object.freeze(
     "intake",
     "prd",
     "original",
+    "library",
   ]),
 );
 
@@ -67,7 +68,21 @@ export const LIMITS = Object.freeze({
   }),
 });
 
-const MARK_RE = /^<!-- issuekit:record kind=([a-z]+) -->$/;
+// A `library` mark also names the repo and the file path of its record (#294).
+const MARK_RE = /^<!-- issuekit:record kind=([a-z]+)(?: repo=(\S+) path=(\S+))? -->$/;
+
+/** The hidden mark of the comment of one client library record (#294): found again by repo and
+ * path. @param {string} repo owner/name @param {string} path repo-relative */
+export const libraryMark = (repo, path) =>
+  `<!-- issuekit:record kind=library repo=${repo} path=${path} -->`;
+
+/** The repo and path of a `library` comment's mark, or null. @param {unknown} body
+ * @returns {{ repo: string, path: string } | null} */
+export function libraryMarkOf(body) {
+  if (typeof body !== "string") return null;
+  const m = MARK_RE.exec(body.trimStart().split("\n", 1)[0]?.trimEnd() ?? "");
+  return m?.[1] === "library" && m[2] && m[3] ? { repo: m[2], path: m[3] } : null;
+}
 
 /** The hidden mark of a record comment of `kind`. @param {string} kind @returns {string} */
 export function markOf(kind) {
@@ -86,7 +101,8 @@ export function markOf(kind) {
 export function kindOf(body) {
   if (typeof body !== "string") return null;
   const first = body.trimStart().split("\n", 1)[0]?.trimEnd() ?? "";
-  const kind = MARK_RE.exec(first)?.[1];
+  const [, kind, repo] = MARK_RE.exec(first) ?? [];
+  if (repo && kind !== "library") return null;
   return kind && RECORD_KINDS.includes(/** @type {any} */ (kind)) ? kind : null;
 }
 

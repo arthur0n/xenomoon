@@ -37,6 +37,10 @@ import { holdAction, issueChangeDir } from "./library-tool.hold.js";
  * @property {() => string[]} [repos]  the project's repo names with their own issue lists, so a repo key `x#12` is read (#265)
  * @property {import("./library-tool.hold.js").HoldDeps["writeFlow"]} [writeFlow]  the store's flow writer, for a hold
  * @property {import("./library-tool.hold.js").HoldDeps["broadcast"]} [broadcast]  the board to the browser after a hold
+ * @property {() => boolean} [buildOutside]  built outside the hub (#294): a client new is always held, an amend or replace goes to `editOutside`
+ * @property {import("./library-tool.hold.js").HoldDeps["postRecords"]} [postRecords]  after a hold: post the record comments
+ * @property {(input: LibraryInput, write: (root: string) => string[]) => { text: string } | { refused: string }} [editOutside]
+ *   an outside client amend or replace: `write` runs the action on a library root (record-comments.edit.js)
  */
 /**
  * @typedef {object} LibraryInput
@@ -149,6 +153,27 @@ function holdResult(input, deps, by) {
 }
 
 /**
+ * An outside client amend or replace (#294): run on a temp copy of the library on main, each
+ * changed record posted as its issue comment; no file in the repo folder.
+ * @param {LibraryInput} input @param {LibraryDeps} deps @param {string | undefined} by @returns {Result}
+ */
+function editResult(input, deps, by) {
+  const bad = inputRefusal(input);
+  if (bad) return fail(bad);
+  if (!deps.editOutside) return fail("this session cannot post a record comment: amend or replace a client record from a hub session"); // prettier-ignore
+  const res = deps.editOutside(input, (root) => runAction(input, root, by));
+  return "refused" in res ? fail(res.refused) : { content: [{ type: "text", text: res.text }] };
+}
+
+/** Built outside the hub (#294): no client file in the repo folder; the builder gets each one as
+ * an issue comment (a new one held on the flow, an amend or replace posted from main). Null for
+ * every other write. @param {LibraryInput} input @param {LibraryDeps} deps @param {string | undefined} by */
+function outsideWrite(input, deps, by) {
+  if (input.audience !== "client" || !deps.buildOutside?.()) return null;
+  return holds(input) ? holdResult(input, deps, by) : editResult(input, deps, by);
+}
+
+/**
  * The graph refresh of the folder a client record was written in, as zero or one result line. A
  * refresh that throws is reported and never undoes the write.
  * @param {string} dir @param {LibraryDeps} deps @returns {string[]}
@@ -181,8 +206,10 @@ export function runLibrary(input, deps) {
       const res = landAction(input, deps, (dir) => graphLine(dir, deps));
       return "refused" in res ? fail(res.refused) : { content: [{ type: "text", text: res.text }] };
     }
-    const at = place(input, deps);
     const by = input._by ? `agent:${input._by}` : deps.by;
+    const outside = outsideWrite(input, deps, by);
+    if (outside) return outside;
+    const at = place(input, deps);
     if (typeof at === "string") return holds(input) ? holdResult(input, deps, by) : fail(at);
     const bad = inputRefusal(input);
     if (bad) return fail(bad);
@@ -216,7 +243,9 @@ export function makeLibraryTool(deps) {
       "that issue (the same kind/slug again replaces it) and written at Build by `land`; when " +
       "the project has several repos, give repo (the repo's name) so land knows its folder. " +
       "`land`: issue; writes the issue's approved client decisions to keep and held records into " +
-      "its change folder (again after a change: changed ones rewritten, dropped ones removed).",
+      "its change folder (again after a change: changed ones rewritten, dropped ones removed). " +
+      "In a project built outside the hub a client record is not written to the repo: it is " +
+      "posted as a comment on the issue for the builder's commit.",
     {
       action: z.enum(ACTIONS),
       audience: z.enum(AUDIENCES).optional().describe("Required by new, amend and replace"),

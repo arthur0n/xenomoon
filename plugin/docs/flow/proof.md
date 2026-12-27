@@ -49,6 +49,7 @@ The owner is asked only the real decisions. What he approved in Direction or in 
 - `[check]` Prove it in a detached worktree at that sha: in `<repo>`, `issuekit worktree <N> --at <sha>` makes `<repo>-<N>-proof` (a typed git worktree add is refused). Run the checks there, never in the main checkout, which may hold other code. Remove the worktree when done with the `git -C <repo> worktree remove <folder>` it prints.
 - `[judgment]` Check the work against the contract. Partial work is not "works".
 - Works → the orchestrator writes the result, closes the GitHub issue and moves the issue to Done, with no question to the owner; the report says it. `[code]` Done is refused while a stored client record held on the flow is missing at the landed ref; land it on main, then close.
+- `[code]` In a project built outside the hub the hub writes no record file: each client record is posted as its own issue comment (`postRecordComments`) with the repo, the file path and the full text, and the builder commits the file with the code. Done waits while a record has no comment yet (`recordsMissingAtRef` names it as not posted, not as the builder's fault); a record is missing only when its comment is on the issue, not withdrawn, and its file is not in its own repo's landed commit.
 - `[code]` Does not work, or only part of it → Proof failed, as below.
 
 ## The answer

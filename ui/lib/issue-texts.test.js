@@ -53,6 +53,7 @@ test("markOf and kindOf round-trip every kind; anything else is null", () => {
       "intake",
       "prd",
       "original",
+      "library",
     ],
   );
   assert.ok(Object.isFrozen(RECORD_KINDS));

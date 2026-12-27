@@ -2,6 +2,8 @@
 // is checked, held on the flow through the flow writer, broadcast; the refusals say what to do.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { testTempDir } from "../../lib/test-temp-dir.js";
 import { makeLibraryTool } from "./library-tool.js";
 import { issueChangeDir } from "./library-tool.hold.js";
@@ -11,7 +13,7 @@ import { issueChangeDir } from "./library-tool.hold.js";
 
 /** A board with the open flow of issue 9 (no change folder) and a done flow of issue 5; the tool
  * over it with an in-memory flow writer. */
-function rig(keys = ["9"]) {
+function rig(keys = ["9"], more = {}) {
   const s = {
     board: /** @type {Task[]} */ (
       /** @type {unknown} */ ([
@@ -34,6 +36,7 @@ function rig(keys = ["9"]) {
       return { state, list: s.board };
     },
     broadcast: (/** @type {Task[]} */ list) => sent.push(list),
+    ...more,
   })); // prettier-ignore
   /** @param {Record<string, unknown>} input */
   const call = async (input) =>
@@ -62,6 +65,21 @@ test("a client rule for an open flow without a change folder is held, complete, 
   assert.equal(r.content[0]?.text, "Held on issue 9: it is written into the change folder when Build runs land."); // prettier-ignore
   assert.deepEqual(held(), [{ kind: "business-rules", slug: "refund-within-30-days", title: "Refunds within 30 days", description: "A refund is accepted within 30 days of delivery.", tags: ["refunds"], sections: { why: "The owner: we refund within 30 days." }, by: "agent:product-owner" }]); // prettier-ignore
   assert.equal(sent.length, 1);
+});
+
+test("#294 built outside: a client new is held even with a change folder, its comment posted, no file written", async () => {
+  const dir = testTempDir("library-hold-outside-");
+  /** @type {string[]} */
+  const posted = [];
+  const { call, held } = rig(["9"], { changeDirFor: () => dir, buildOutside: () => true, postRecords: (/** @type {string} */ i) => (posted.push(i), "Record comments of #9: posted acme/x docs/library/business-rules/refund-within-30-days.md.") }); // prettier-ignore
+  const r = await call(RULE);
+  assert.equal(r.content[0]?.text, "Held on issue 9: the outside builder commits it from its issue comment.\nRecord comments of #9: posted acme/x docs/library/business-rules/refund-within-30-days.md."); // prettier-ignore
+  assert.deepEqual(posted, ["9"]);
+  assert.equal(held()?.[0]?.slug, "refund-within-30-days");
+  assert.equal(existsSync(path.join(dir, "docs")), false);
+  const hub = rig(["9"], { changeDirFor: () => dir, buildOutside: () => false, postRecords: () => "never" }); // prettier-ignore
+  assert.doesNotMatch(String((await hub.call(RULE)).content[0]?.text), /Held|never/);
+  assert.equal(existsSync(path.join(dir, "docs/library/business-rules/refund-within-30-days.md")), true); // prettier-ignore
 });
 
 test("the same kind/slug held again replaces the first and says so", async () => {

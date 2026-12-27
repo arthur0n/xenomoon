@@ -21,7 +21,8 @@ import {
   issueKeyOf,
 } from "./issuekit-lib.js";
 import { saveEvidence, removeEvidence } from "./issuekit-evidence.js";
-import { markOf, kindOf, clean, given } from "../../lib/issue-texts.js";
+import { markOf, kindOf, clean, given, libraryMarkOf } from "../../lib/issue-texts.js";
+import { ghError, isNotFound, markedComments, oneLine, parse, patch, post } from "./issuekit-record.comments.js"; // prettier-ignore
 import { KINDS, checkRecord, renderRecord, fieldList } from "../../lib/issue-kinds.js";
 import { EVIDENCE, repoFolder, repoFolderError, stampCodeRepo } from "../../lib/issue-kinds.gate.js"; // prettier-ignore
 import { projectTasksFile } from "../../lib/project-paths.js";
@@ -35,43 +36,15 @@ import { afterReopen, failedProofNext, reopenForProof } from "./issuekit-record.
 import { boardIsOf, unitTestRefusal } from "./issuekit-record.tests.js";
 
 /** @typedef {import("./issuekit-lib.js").RunResult} RunResult */
-/** @typedef {(args: string[], opts?: { input?: string, allowFail?: boolean, timeout?: number }) => RunResult} GhFn */
+/** @typedef {import("./issuekit-record.comments.js").GhFn} GhFn */
 /** @typedef {{ repo: string, issue: number | string, kind: string, body: string,
  *   id?: number | string | null }} UpsertInput */
 /** @typedef {{ id: string, created: boolean } | { error: string }} UpsertResult */
 
 const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
-/** gh's stderr on one line, shortened. @param {RunResult} r */
-const oneLine = (r) => {
-  const s = (r.err || r.out || "no output").replace(/\s+/g, " ").trim();
-  return s.length > 200 ? `${s.slice(0, 197)}...` : s;
-};
-
-/** @param {string} what @param {RunResult} r */
-const ghError = (what, r) => ({
-  error: `gh failed to ${what}: ${oneLine(r)}. Check \`gh auth status\` and that the repo and issue exist, then run it again.`,
-});
-
-/** @param {RunResult} r */
-const isNotFound = (r) => /HTTP 404|Not Found/i.test(`${r.err} ${r.out}`);
-
-/** @param {string} raw @returns {unknown} */
-const parse = (raw) => {
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
-};
-
-/** @param {unknown} v @returns {string | null} */
-const idOf = (v) => {
-  const id = v && typeof v === "object" ? /** @type {{ id?: unknown }} */ (v).id : undefined;
-  return typeof id === "number" || (typeof id === "string" && /^\d+$/.test(id)) ? String(id) : null;
-};
-
-/** The refusal for bad input, or null. @param {UpsertInput} input @returns {string | null} */
+/** The refusal for bad input, or null. A `library` body may carry the longer mark that names its
+ * repo and path (#294). @param {UpsertInput} input @returns {string | null} */
 function inputError({ repo, issue, kind, body }) {
   if (typeof repo !== "string" || !REPO_RE.test(repo))
     return `repo "${String(repo)}" is not owner/name: pass the repository as owner/name, e.g. octo/app.`;
@@ -83,7 +56,8 @@ function inputError({ repo, issue, kind, body }) {
   } catch (e) {
     return /** @type {Error} */ (e).message;
   }
-  if (typeof body !== "string" || !body.startsWith(mark))
+  const marked = typeof body === "string" && (body.startsWith(mark) || (kind === "library" && libraryMarkOf(body) !== null)); // prettier-ignore
+  if (!marked)
     return `the body does not start with the mark ${mark}: render it with the record text helpers (ui/lib/issue-texts.js) so its first line is the mark.`;
   return null;
 }
@@ -95,19 +69,10 @@ function inputError({ repo, issue, kind, body }) {
  * @returns {{ id: string | null, body?: string | null } | { error: string }}
  */
 function findRecord(repo, issue, kind, gh) {
-  const r = gh(["api", `repos/${repo}/issues/${issue}/comments`, "--paginate", "--slurp"], {
-    allowFail: true,
-  });
-  if (r.status !== 0) return ghError(`list the comments of ${repo}#${issue}`, r);
-  const pages = parse(r.out || "[]");
-  if (!Array.isArray(pages))
-    return { error: `gh returned no comment list for ${repo}#${issue}: run it again.` };
-  const found = /** @type {Array<{ body?: unknown }>} */ (pages.flat())
-    .filter((c) => kindOf(c?.body) === kind)
-    .map((c) => ({ id: idOf(c), body: typeof c.body === "string" ? c.body : null }))
-    .filter((c) => c.id !== null)
-    .sort((a, b) => (BigInt(a.id ?? 0) < BigInt(b.id ?? 0) ? -1 : 1));
-  return { id: found[0]?.id ?? null, body: found[0]?.body ?? null };
+  const all = markedComments(repo, issue, gh);
+  if ("error" in all) return all;
+  const found = all.find((c) => c.kind === kind);
+  return { id: found?.id ?? null, body: found?.body ?? null };
 }
 
 /**
@@ -126,21 +91,6 @@ function savedUsable(repo, issue, kind, id, gh) {
   const url = typeof c?.issue_url === "string" ? c.issue_url.toLowerCase() : "";
   const onIssue = url.endsWith(`/repos/${repo}/issues/${issue}`.toLowerCase());
   return { ok: onIssue && kindOf(c?.body) === kind };
-}
-
-/**
- * PATCH comment `id`. `{ missing: true }` when GitHub answers 404 (the comment was deleted).
- * @param {string} repo @param {string} id @param {string} payload @param {GhFn} gh
- * @returns {{ id: string, created: false } | { missing: true } | { error: string }}
- */
-function patch(repo, id, payload, gh) {
-  const r = gh(["api", "-X", "PATCH", `repos/${repo}/issues/comments/${id}`, "--input", "-"], {
-    input: payload,
-    allowFail: true,
-  });
-  if (r.status === 0) return { id, created: false };
-  if (isNotFound(r)) return { missing: true };
-  return ghError(`replace comment ${id} on ${repo}`, r);
 }
 
 /**
@@ -178,25 +128,6 @@ export function upsertComment(input, gh = realGh) {
     return p;
   }
   return post(repo, issue, payload, gh);
-}
-
-/**
- * POST a new comment (body as JSON on stdin) and return its id.
- * @param {string} repo @param {string} issue @param {string} payload @param {GhFn} gh
- * @returns {UpsertResult}
- */
-function post(repo, issue, payload, gh) {
-  const r = gh(["api", "-X", "POST", `repos/${repo}/issues/${issue}/comments`, "--input", "-"], {
-    input: payload,
-    allowFail: true,
-  });
-  if (r.status !== 0) return ghError(`create a comment on ${repo}#${issue}`, r);
-  const id = idOf(parse(r.out));
-  if (!id)
-    return {
-      error: `gh created a comment on ${repo}#${issue} but returned no id: look at the issue, then run it again.`,
-    };
-  return { id, created: true };
 }
 
 /**

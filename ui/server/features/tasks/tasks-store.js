@@ -51,7 +51,7 @@ import { adoptWrite } from "./tasks-store.wait.adopt.js";
 import { acceptRefusal } from "./tasks-store.wait.accept.js";
 import { cardAsks } from "./tasks-store.asks.js";
 import { readBuildOutside, readGithubSettings } from "../../../lib/project-settings.js";
-import { currentOutsideCheck, heldMissingAtRef } from "./tasks-store.outside.js";
+import { currentOutsideCheck, heldMissingAtRef, recordsMissingAtRef } from "./tasks-store.outside.js"; // prettier-ignore
 import { recheckSyncHold } from "../../../lib/repo-sync.js";
 import { readPause } from "./pause.js";
 import { closedEarly, earlyClose } from "./tasks-store.early.js";
@@ -490,7 +490,7 @@ function flowMove(list, op, now, rules, publishDeps) {
       }),
     // A move into Proof by an outside landing and an outside Proof → Done (#191).
     outsideCheck: currentOutsideCheck(),
-    missingAtRef: (s) => heldMissingAtRef(s),
+    missingAtRef: (s) => (rules.buildOutside ? recordsMissingAtRef(s) : heldMissingAtRef(s)), // #294
   });
   // A move into Contract saves the issue's How far stop on its flow (#278).
   const moved = savedAtContract(list, set, op.issue, asks.entry);

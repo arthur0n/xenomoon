@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PreToolUse(Bash) rtk usage logger — OBSERVE-ONLY, NON-BLOCKING. Records whether each
-# sub-agent Bash command was `rtk`-prefixed so real rtk-usage can be measured alongside the
-# caveman compliance log. NEVER blocks, denies, or rewrites — only appends a log row (exit 0).
+# sub-agent Bash command was `rtk`-prefixed so real rtk-usage can be measured. NEVER blocks,
+# denies, or rewrites — only appends a log row (exit 0).
 #
 # Scoped to sub-agents ONLY via `agent_id` (absent on the main thread). rtk for spawned game
 # sub-agents is instruction-only (no enforcing hook ships in the plugin); this hook just tells

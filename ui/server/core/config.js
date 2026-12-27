@@ -140,7 +140,7 @@ export const ASSET_LIBRARY = path.resolve(
 // `additionalDirectories` (see session.js). Inherited by the Claude Code subprocess.
 process.env.XENOMOON_PLUGIN = FRAMEWORK_PLUGIN_DIR;
 /** The project-side logs dir, `<project>/.xenomoon/logs`. It holds the session NDJSON,
- * hermes-gateway.log and the hook logs (caveman-gate.log, rtk-usage.log). Exported into the
+ * hermes-gateway.log and the hook log rtk-usage.log. Exported into the
  * environment so the plugin's observe-only hooks, which run in the spawned session's
  * subprocess, write to the same dir. */
 export const LOG_DIR = projectLogDir(PROJECT_DIR);

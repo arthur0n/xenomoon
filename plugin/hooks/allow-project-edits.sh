@@ -12,7 +12,7 @@
 #
 # Scope (kept deliberately narrow):
 #   * Sub-agents ONLY — gated on `agent_id` (present only inside an AgentTool worker,
-#     absent on the main thread; same field caveman-reminder.sh uses). The orchestrator
+#     absent on the main thread; same field rtk-usage-log.sh uses). The orchestrator
 #     keeps its interactive approval policy untouched.
 #   * `.claude/` stays gated — never granted here; config-dir authoring (skills/agents/
 #     CLAUDE.md) remains a foreground, human-approved act (it falls through to the normal

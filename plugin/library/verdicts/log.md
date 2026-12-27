@@ -1,5 +1,9 @@
 # verdicts — log
 
+## 2026-12-27
+
+- **Update** project-state-lives-in-the-project — #254: the step-note hook (caveman-reminder.sh) is removed, so caveman-gate.log is no longer written; Context and Consequences say so.
+
 ## 2026-12-08
 
 - **Update** one-install-per-domain-projects-as-profiles — Still what the code does; the target is one install per machine (three-levels-framework-domain-project)

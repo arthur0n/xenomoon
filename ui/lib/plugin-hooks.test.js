@@ -2,7 +2,7 @@
 // forced-delete refusal names the allowed way, and caveman-forge carries the shell-form lines.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -78,6 +78,19 @@ const SHELL_LINES = [
   "- `issuekit <verb> <N> --repo owner/name`: verb first, `--repo` when you are outside the project folder. To read an issue: `show`, not `view`.",
   "- Never force a delete (`-f`), never delete a worktree. A folder with `-f` in its name is refused too: ask the human. A scratch folder you made: `rm -r PATH`.",
 ];
+
+// #254: the per-step "write short" note is gone; the rule stays at the start of every agent prompt.
+test("the step-note hook and its hooks.json entry are gone; every agent keeps the terse rule", () => {
+  assert.equal(existsSync(path.join(HOOKS_DIR, "caveman-reminder.sh")), false);
+  assert.doesNotMatch(readFileSync(HOOKS_JSON, "utf8"), /caveman-reminder|"matcher": "\*"/);
+  const agentsDir = path.join(PLUGIN, "agents");
+  const agents = readdirSync(agentsDir).filter((f) => f.endsWith(".md"));
+  assert.ok(agents.length > 0);
+  for (const agent of agents) {
+    const text = readFileSync(path.join(agentsDir, agent), "utf8");
+    assert.match(text, /\*\*Terse output — house style, from your first line\.\*\*/, agent);
+  }
+});
 
 test("caveman-forge holds the shell-form lines word for word", () => {
   const skill = readFileSync(SKILL, "utf8");

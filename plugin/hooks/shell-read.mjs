@@ -16,6 +16,12 @@
 // with git here: {"issuesRepo":"owner/name"|"","ref":"(#N)"|"(issue N)"|"(x#N)","codeRepo":"owner/name"|"",
 // "repos":<count of code repos>} (#198: codeRepo is set only with 2+ repos). Settings that cannot be
 // read → the reason on stdout and stderr, exit 1 (the gate asks).
+//
+// `shell-read.mjs --destroy`: the destructive guards' facts (#264), from ONE type-checked function
+// (`readDestroyFacts` in ui/lib/consequential.destroy.js): {"git":…,"del":…,"device":…,"text":…}.
+// Cannot run → nothing on stdout, exit 1 (the guard asks; only a missing node keeps raw patterns).
+// `shell-read.mjs --command`: the command of the PreToolUse payload on stdin, as text, for a guard
+// on a machine without jq. A payload that is not JSON → nothing on stdout, exit 1.
 import { Buffer } from "node:buffer";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
@@ -81,7 +87,31 @@ async function issueNumberOf(root, arg) {
   return ref.key;
 }
 
-if (process.argv[2] === "--issue-ref") {
+/** The `--destroy` mode. @param {string} root */
+async function destroyFacts(root) {
+  const mod = await import(path.join(root, "ui", "lib", "consequential.destroy.js"));
+  if (typeof mod.readDestroyFacts !== "function") throw new Error("readDestroyFacts missing");
+  const f = mod.readDestroyFacts(await readStdin());
+  const out = { git: f.git === true, del: f.del === true, device: f.device === true, text: f.text === true }; // prettier-ignore
+  process.stdout.write(`${JSON.stringify(out)}\n`);
+}
+
+/** The `--command` mode: `.tool_input.command` of the payload, "" when it has none. */
+async function payloadCommand() {
+  const p = JSON.parse(await readStdin());
+  const c = p && typeof p === "object" ? p.tool_input?.command : undefined;
+  process.stdout.write(typeof c === "string" ? c : "");
+}
+
+if (process.argv[2] === "--destroy" || process.argv[2] === "--command") {
+  try {
+    if (process.argv[2] === "--command") await payloadCommand();
+    else await destroyFacts(await frameworkRoot());
+  } catch (e) {
+    process.stderr.write(`shell-read.mjs: ${process.argv[2]} could not run: ${String(e)}\n`);
+    process.exitCode = 1;
+  }
+} else if (process.argv[2] === "--issue-ref") {
   try {
     const root = await frameworkRoot();
     const n = await issueNumberOf(root, process.argv[4] ?? "");

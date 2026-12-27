@@ -134,6 +134,7 @@ test("the undo passes with no prompt for a changed, new, deleted, spaced and das
 test("a file edited or deleted again after the staging stays refused", async () => {
   const cmds = ["edited.txt", "deleted-again.txt", "changed.txt edited.txt"].map((n) => `git restore --staged ${n}`); // prettier-ignore
   assert.deepEqual(await notJudged(cmds, "deny"), []);
+  assert.match((await judge("git restore --staged edited.txt")).reason, /edited or deleted again after the staging stays refused .*: the owner undoes that staging\./); // prettier-ignore
 });
 
 test("F1: an assume-unchanged file edited after the staging is refused", async () => {

@@ -87,7 +87,7 @@ const SHELLS = new Set(["bash", "sh", "zsh", "dash"]);
  * the last command of this level. `read`: the substitutions of this text the level that handed it
  * on has read already (offset → text), skipped here. `scripts`: each quoted-delimiter heredoc of
  * every text this level runs, with the argv of the command that receives it.
- * @typedef {{ s: string, i: number, cmds: Cmd[], words: Word[], word: Word | null, drop: boolean, heredocs: { delim: string, strip: boolean, expand: boolean, words: Word[], scope: string }[], base: string, scopes: string[], subst: Cmd[], payloads: string[], last: Cmd | null, read: Map<number, string>, scripts: Script[] }} Lex */
+ * @typedef {{ s: string, i: number, cmds: Cmd[], words: Word[], word: Word | null, drop: boolean, heredocs: { delim: string, strip: boolean, expand: boolean, words: Word[], scope: string, word: Word }[], base: string, scopes: string[], subst: Cmd[], payloads: string[], last: Cmd | null, read: Map<number, string>, scripts: Script[] }} Lex */
 /** A quoted-delimiter heredoc body (`<<'X'`, `<<"X"`, `<<\X`, `<<X""`) with the command it is fed
  * to (`intro`); a runner there runs it as a script (consequential.js `spendIn`).
  * @typedef {{ intro: Seg, body: string }} Script */
@@ -210,8 +210,10 @@ function readHeredocOp(L) {
     L.i += 1;
     return;
   }
-  L.words.push({ text: h.delim, expand: false, unclosed: false, quoted: !h.expand, operand: true }); // prettier-ignore
-  L.heredocs.push({ ...h, words: L.words, scope: scopeNow(L) });
+  /** @type {Word} */
+  const word = { text: h.delim, expand: false, unclosed: false, quoted: !h.expand, operand: true };
+  L.words.push(word);
+  L.heredocs.push({ ...h, words: L.words, scope: scopeNow(L), word });
   L.i = h.end - 1;
 }
 /** At a newline: skip each pending heredoc body; a quoted-delimiter one is listed as a script of

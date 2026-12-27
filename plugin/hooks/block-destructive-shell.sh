@@ -8,31 +8,58 @@
 # a long-running build command) is never blocked.
 #
 # Blocks:  rm -rf/-fr (recursive+force), dd of=…, mkfs…, shred, truncate, `> /dev/…`
-# Reads the PreToolUse payload on stdin; emits a deny decision (exit 0) only on a match.
-cmd="$(jq -r '.tool_input.command // empty' 2>/dev/null)"
+# #264: the command is also read the way the shell runs it (commit-parse.sh `destroy_facts`, the
+# one shell reader): a forced recursive delete in any option form or behind any program that runs
+# its words, and a write onto a device by `tee`, `cp` or `mv`, are refused. The raw patterns stay
+# the default; the one way out is a plain text line (`text`: one echo, printf, grep, git commit or
+# issuekit, the guarded words only in plain quotes; `plainText` in ui/lib/consequential.destroy.js).
+# A redirect onto a harmless
+# device (null, zero, stdout, stderr, tty, fd/N) no longer hides one onto a real device. Without jq,
+# node reads the payload; without node, the raw patterns alone; with neither, the guard asks. Node
+# there but the reader failed or gave no facts: the raw patterns, then the guard asks.
+# Reads the PreToolUse payload on stdin; emits a decision (exit 0) only on a match.
+payload="$(cat)"
+# shellcheck source=./commit-parse.sh
+. "$(dirname "$0")/commit-parse.sh" 2>/dev/null || true
 
-deny() {
-  printf '%s' "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"$1\"}}"
+decision() { # $1 = deny|ask, $2 = reason (no quote, no backslash)
+  printf '%s' "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"$1\",\"permissionDecisionReason\":\"$2\"}}"
   exit 0
 }
+deny() { decision deny "$1"; }
+
+if ! hook_command "$payload"; then
+  decision ask "This command could not be read (neither jq nor node runs here), so the destructive-shell guard cannot check it. Confirm only if it deletes nothing and writes onto no device."
+fi
+cmd="$HOOK_CMD"
+
+# The reader's facts; node missing: the raw patterns alone, as before #264; failed: the ask below.
+reader=0
+destroy_facts "$cmd" && reader=1
+fact() { [[ $reader == 1 ]] && destroy_fact "$1"; }
+# A raw pattern counts unless the reader says the line is plain text.
+raw() { printf '%s' "$cmd" | grep -Eq "$1" && ! fact text; }
 
 # rm with BOTH recursive and force (any flag bundling/order, or the long options).
 # `rm -f` (force, not recursive) and `rm -r` (recursive, not force) alone are allowed.
-if printf '%s' "$cmd" | grep -Eq '(^|[^[:alnum:]_])rm([[:space:]]+-[[:alnum:]]*[rR][[:alnum:]]*[fF]|[[:space:]]+-[[:alnum:]]*[fF][[:alnum:]]*[rR]|[[:space:]].*-[rR]([[:space:]]).*-[fF]|[[:space:]].*-[fF]([[:space:]]).*-[rR]|[[:space:]].*--recursive.*--force|[[:space:]].*--force.*--recursive)'; then
+if fact del || raw '(^|[^[:alnum:]_])rm([[:space:]]+-[[:alnum:]]*[rR][[:alnum:]]*[fF]|[[:space:]]+-[[:alnum:]]*[fF][[:alnum:]]*[rR]|[[:space:]].*-[rR]([[:space:]]).*-[fF]|[[:space:]].*-[fF]([[:space:]]).*-[rR]|[[:space:]].*--recursive.*--force|[[:space:]].*--force.*--recursive)'; then
   deny "Recursive forced delete (rm -rf) is blocked by Xenomoon Forge safety policy — it irreversibly wipes trees and has destroyed uncommitted work before. The allowed way: rm -r PATH on a folder you made yourself, without -f. A folder with -f in its name is refused too: ask the human."
 fi
 
 # Other irreversible disk/file destroyers.
-if printf '%s' "$cmd" | grep -Eq '(^|[^[:alnum:]_])(dd[[:space:]]+[^|]*of=|mkfs([.][[:alnum:]]+)?[[:space:]]|shred[[:space:]]|truncate[[:space:]])'; then
+if raw '(^|[^[:alnum:]_])(dd[[:space:]]+[^|]*of=|mkfs([.][[:alnum:]]+)?[[:space:]]|shred[[:space:]]|truncate[[:space:]])'; then
   deny "Irreversible disk/file operation (dd of=, mkfs, shred, truncate) is blocked by Xenomoon Forge safety policy. Ask the human if you truly need it."
 fi
 
-# Redirecting output onto a device node.
-# /dev/null and /dev/zero are the two ubiquitous BENIGN sinks (`2>/dev/null` etc.) — the
-# block is for real device nodes (/dev/sda, /dev/rdisk…), so exempt exactly those two.
-if printf '%s' "$cmd" | grep -Eq '>[[:space:]]*/dev/[[:alnum:]]' \
-  && ! printf '%s' "$cmd" | grep -Eq '>[[:space:]]*/dev/(null|zero)\b'; then
-  deny "Redirecting output onto a device node (> /dev/…) is blocked by Xenomoon Forge safety policy."
+# Writing onto a device node: a redirect after the harmless ones are taken out (it needs no node,
+# and quoted text does not exempt it unless the reader says the line is plain text), or
+# `tee`/`cp`/`mv` onto one (the reader).
+rest="$(printf '%s' "$cmd" | sed -E -e ':a' -e 's#>[[:space:]]*/dev/(null|zero|stdout|stderr|tty|fd/[0-9]+)([[:space:];&|)<>]|$)#\2#' -e 'ta')"
+if fact device || { ! fact text && printf '%s' "$rest" | grep -Eq '>[[:space:]]*/dev/[[:alnum:]]'; }; then
+  deny "Writing onto a device node (> /dev/…, or tee, cp or mv onto one) is blocked by Xenomoon Forge safety policy."
 fi
 
+if destroy_unread; then
+  decision ask "The shell reader failed on this command (node runs, but gave no answer), so the destructive-shell guard cannot fully check it. Confirm only if it deletes nothing and writes onto no device."
+fi
 exit 0

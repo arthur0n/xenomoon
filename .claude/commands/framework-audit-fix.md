@@ -60,7 +60,7 @@ never deletes/overwrites beyond the recorded fix. Run it caveman.
    destructive or wide-blast ops (a rename touching many refs, a file move/delete, an agent split),
    confirm with `mcp__ui__ask` first if available; otherwise state it plainly and proceed (the human
    already agreed by passing the id).
-3. **Apply per dimension playbook:**
+3. **Apply per dimension playbook** (D1–D13; D11 has none: apply the recorded edit):
    - **D1 (over-cap agent → split):** create the new specialized agent(s) `plugin/agents/<new>.md`
      (copy a sibling's frontmatter shape + the caveman trigger line), move the sub-domain skills by
      editing each skill's `agents:` tag, and set each new/renamed agent's frontmatter `skills:` to its
@@ -148,6 +148,13 @@ never deletes/overwrites beyond the recorded fix. Run it caveman.
 package-lock.json` and leave the line open for the next pass. Verify with `rtk npm ci` +
      `XENOMOON_DOMAIN=webapp rtk npm test` (a transitive bump is a runtime change, not a doc edit),
      and commit the lockfile ALONE — a dependency move belongs in its own revertable commit.
+   - **D13 (constraints: cut, merge or correct a text):** a cut names the remaining home (`file:line`)
+     or the evidence of no use. Search the tests for the phrase before deleting it. Then an independent
+     read (a fresh sub-agent with the old and the new text) tries to prove a rule was lost, and marks
+     each one kept, moved on demand, lost or changed; a lost one goes back. A guard is never made weaker
+     for a real case: correct the text, or narrow the guard's false match with a test for both sides.
+     The record's `held-by` is a check where one exists (`check:context-budget`, `check:agents`), else
+     `text: <reason>`.
 4. **Verify.** If any framework file changed: `rtk npm run validate` (tsc + eslint, zero
    warnings — this also runs the skill-scope check, catching D1/D3/D5 wiring mistakes) and
    `rtk npx prettier --write` on the touched files. If the fix touches a bash hook

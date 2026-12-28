@@ -1,19 +1,13 @@
 # Self-improvement — the forge-local command loop
 
-> **Two parts of this loop are not in this repo:** the `framework-nobrainer-fixer` agent and the
-> `/apply-nobrainers` skill. The other commands (`/framework-audit`, `/framework-feedback`,
-> `/framework-audit-fix`, `/harvest-sessions`, `/token-audit`) and `issuekit finding` run here. Where this doc names the two, read it as the intended
-> design, not a present capability.
-
 The **agent** self-improvement loop (`debrief`, the `researcher` closing the
 friction→root-cause→skill-update loop) is the one `README.md` sells to users. This doc maps the other
 half: the **command** loop the framework maintainer runs _on the framework itself_ — a set of
-forge-local slash-commands + one agent, all coordinating through **one index issue of open findings**
+forge-local slash-commands, all coordinating through **one index issue of open findings**
 and **one library of fixed findings**.
 
 Everything here is **forge-local (not shipped)**: the commands live in `.claude/commands/`, the
-`framework-nobrainer-fixer` agent in `.claude/agents/`, the audit notes in `.claude/framework-audits/`
-(`/apply-nobrainers` is a maintainer skill that drives that agent). None of it materializes into a
+audit notes in `.claude/framework-audits/`. None of it materializes into a
 project — it audits the plugin spine, not the project.
 
 ## The loop
@@ -21,9 +15,9 @@ project — it audits the plugin spine, not the project.
 ```
               APPEND findings                        APPLY findings
    ┌───────────────────────────────┐        ┌──────────────────────────────┐
-   │ /framework-audit   (cold scan)│        │ /apply-nobrainers  (bucket 3) │
-   │ /framework-feedback (this chat)│  ───▶  │   → framework-nobrainer-fixer │
-   │ /harvest-sessions  (logs)     │ INDEX  │ /framework-audit-fix (by id)  │
+   │ /framework-audit   (cold scan)│        │ /framework-audit-fix (by id)  │
+   │ /framework-feedback (this chat)│  ───▶  │                               │
+   │ /harvest-sessions  (logs)     │ INDEX  │                               │
    └───────────────────────────────┘ ISSUE  └──────────────────────────────┘
                                     (human gate: pick ids)
 ```
@@ -45,13 +39,12 @@ without it. Applied findings leave the index issue; the record is the fix record
 
 ## Commands
 
-| Command / agent             | Kind    | Role   | Finding interaction                                                                                                                        |
-| --------------------------- | ------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/framework-audit`          | command | append | Cold scan of agents/skills/orchestrator/commands across 10 dimensions (D1–D10); records findings, proposes fixes, critiques itself.        |
-| `/framework-feedback`       | command | append | Distils **this conversation** into one/few findings.                                                                                       |
-| `/apply-nobrainers`         | skill   | apply  | Applies bucket-3 no-brainers one-by-one via the Sonnet `framework-nobrainer-fixer` agent; verifies + prunes each; stages one human commit. |
-| `framework-nobrainer-fixer` | agent   | apply  | Applies exactly ONE bucket-3 finding by id; refuses anything needing judgement (escalates to `/framework-audit-fix`).                      |
-| `/framework-audit-fix`      | command | apply  | Applies the exact ids the human passes (any bucket judged `fix-now`), verifies the gate green, writes the record, closes the line.         |
+| Command / agent        | Kind    | Role   | Finding interaction                                                                                                                                           |
+| ---------------------- | ------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/framework-audit`     | command | append | Cold scan of agents/skills/orchestrator/commands and the assembled context across 13 dimensions (D1–D13); records findings, proposes fixes, critiques itself. |
+| `/framework-feedback`  | command | append | Distils **this conversation** into one/few findings.                                                                                                          |
+| `/harvest-sessions`    | command | append | Mines the finished session logs of every project of the hub; files what repeats across them.                                                                  |
+| `/framework-audit-fix` | command | apply  | Applies the exact ids the human passes (any bucket judged `fix-now`), verifies the gate green, writes the record, closes the line.                            |
 
 All are **manual, human-run**. `append` commands never apply; `apply` commands never invent findings.
 

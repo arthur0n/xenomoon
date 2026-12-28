@@ -5,7 +5,9 @@ A fixed finding is a **record** in `docs/library/findings/`. No file in this fol
 
 ## Files
 
-- **`harvested-sessions.txt`** — `/harvest-sessions` coverage list (the sessions already mined).
+- **`harvested-sessions.txt`** — `/harvest-sessions` coverage: one line per run, dates and counts only.
+- **`harvest.local.json`** — git-ignored: which project each harvest label stands for, and the session
+  tags already harvested. It names projects, so it is never committed.
 
 ## Open findings — `issuekit finding`
 
@@ -19,7 +21,7 @@ node ui/server/cli/issuekit.js finding done 202 --id <id> --record findings/<slu
 
 - A line is `- <id> · <verdict> · <sentence>`: one sentence of at most 200 characters, no line break,
   no project or client name. `add` refuses a known id (any letter case).
-- `<id>` is a stable `<Dn>-<slug>` (`D1`..`D10`, the dimensions of `/framework-audit`); the fix
+- `<id>` is a stable `<Dn>-<slug>` (`D1`..`D13`, the dimensions of `/framework-audit`); the fix
   commands target findings by it.
 - `verdict` is `fix-now` (bucket 3/4) or `later` (bucket 5); a skipped finding (bucket 6) gets no line.
 - `done` removes the line only when the fix record exists and names what holds it.
@@ -38,8 +40,7 @@ node ui/server/cli/library-records.js new findings <slug> --project . --audience
 ## Who writes what
 
 `/framework-audit`, `/framework-feedback`, `/harvest-sessions` **add** finding lines;
-`/framework-audit-fix` and the `framework-nobrainer-fixer` agent write the record and mark the line
-**done**. All are human-gated.
+`/framework-audit-fix` writes the record and marks the line **done**. All are human-gated.
 
 The full command loop these fit into is mapped in
 [`docs/process/self-improvement.md`](../../docs/process/self-improvement.md).

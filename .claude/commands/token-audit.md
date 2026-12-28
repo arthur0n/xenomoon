@@ -188,7 +188,7 @@ select(...)` directly — do NOT pipe `rtk grep` into `jq`: rtk's grep filter ma
   a FRAMEWORK defect (convention/agent/skill/spine) → a finding line of the index issue
   (`issuekit finding add`), manual only. A missing DOMAIN capability (a tool/skill/record
   the domain should carry) → emit the draft CONTENT in the run report for the human to
-  materialize via foreground `/learn` (never write `.claude/` drafts from this sub-agent — the
+  take through the promotions board (never write `.claude/` drafts from this sub-agent — the
   write-gate denies it). A PROJECT-only fact → note it for the project's CLAUDE.md, nothing else.
 
 ## Do this

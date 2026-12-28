@@ -32,7 +32,7 @@ applied by the SAME `/framework-audit-fix`.
 - **Open findings (write here):** one line each on the index issue #202, written only by
   `node ui/server/cli/issuekit.js finding add | list | done`. Read FIRST with `finding list 202`
   (dedup); add AFTER with `finding add 202 --id <id> --verdict fix-now|later --line "<one sentence, max 200 chars>"`
-  (it refuses a known id). The **dimensions D1–D10**, the **buckets** (3 no-brainer · 4 improvement ·
+  (it refuses a known id). The **dimensions D1–D13**, the **buckets** (3 no-brainer · 4 improvement ·
   5 system/later · 6 skip) and the **verdict** (`fix-now` 3/4 · `later` 5 · `skip` 6, not filed) are
   those of `/framework-audit`; reuse them exactly — `/framework-audit-fix` resolves by id.
 - **Fixed findings:** records in `docs/library/findings/` (`index.md` is the generated list).
@@ -68,7 +68,9 @@ applied by the SAME `/framework-audit-fix`.
 4. **Map + write an explicit fix.** For each surviving finding:
    - Tag the **nearest dimension** `<Dn>` so `/framework-audit-fix`'s per-dimension playbook applies
      (D1 over-cap agent · D2 contamination · D3 name↔scope · D4 data-driven · D5 bloat/dup · D6
-     orchestrator · D7 commands · D8 verify-flow · D9 harness · D10 abstraction-level/domain-layering).
+     orchestrator · D7 commands · D8 verify-flow · D9 harness · D10 abstraction-level/domain-layering ·
+     D11 research-loop wiring · D12 supply chain · D13 constraints: a rule with two homes, a conflict,
+     drift, unused text, an order the agent cannot follow).
      If none fits cleanly, pick the
      closest and make the fix **self-contained** — it's what actually drives the apply.
    - Name the **layer first**: what would hold the fix — a **structure**, a **check / hook / tool**,

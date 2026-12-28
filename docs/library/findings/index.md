@@ -3,6 +3,7 @@
 One line per record, sorted by filename: `- [<title>](<slug>.md) — <description>`
 
 - [agent-text-matches-agent-tools](agent-text-matches-agent-tools.md) — Agent and skill texts told an agent to load a skill with no Skill tool, and four label steps named no command, so agents guessed raw gh and were refused. _(draft)_
+- [audit-suite-reads-the-whole-hub](audit-suite-reads-the-whole-hub.md) — The audit commands read one project and one framework file at a time, so nothing measured the whole text a session receives or harvested all hub projects. _(draft)_
 - [commit-push-cli](commit-push-cli.md) — Did not move the metric: issuekit push-check gates a push in one call (landed 2026-09-02), but dispatches did not shrink. _(draft)_
 - [external-tools-ask-nothing](external-tools-ask-nothing.md) — An external tool (Codex, Hermes) is switched on by the owner at setup and a call asks nothing. A paid command of the project is separate: it raises an approval card. _(draft)_
 - [godot-docs-memoize](godot-docs-memoize.md) — Retired: the godot docs memoize fix (filed 2026-07-08) was never kept; its marker never fires in this fork. _(draft)_

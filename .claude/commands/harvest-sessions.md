@@ -1,176 +1,112 @@
 ---
-description: Harvest past session logs for recurring framework friction — mine the bound project's .xenomoon/logs/session-*.ndjson (human corrections, agent errors, ask-storms) plus the human's recorded NOs (.xenomoon/promotions.json rejects, qa-divergence.md overrides), distil into framework findings, file them on the index issue as open findings. The automated sibling of /framework-feedback. Never auto-applies; the human applies via /framework-audit-fix. Manual, human-run. Forge-local (not shipped).
-argument-hint: "[N | session-tag]"
-allowed-tools: Read, Glob, Grep, Bash, Write, Edit, mcp__ui__ask
+description: Harvest finished session logs of every project of the hub for recurring framework friction — one sonnet gatherer per project, a fixed handoff, merged and verified here, filed as open findings on the index issue. Never auto-applies; the human applies via /framework-audit-fix. Manual, human-run. Forge-local (not shipped).
+argument-hint: "[<path to the install's .xenomoon.json>] [N sessions per project]"
+allowed-tools: Read, Glob, Grep, Bash, Write, Edit, Agent, mcp__ui__ask
 model: opus
 ---
 
-# Harvest sessions — turn past session logs into framework findings (the river)
+# Harvest sessions — past session logs of all projects into framework findings
 
-The automated, past-logs sibling of `/framework-feedback` (which distils the CURRENT conversation).
-This one mines **finished session logs** for friction that recurs across sessions — a skill the human
-keeps correcting, an agent that keeps stopping to ask, a rule that keeps getting re-stated, a tool
-that keeps erroring — and turns the pattern into a framework finding. It is the Pillar 2+3 "river":
-the loop only improves if the lake keeps filling, and your own sessions are the richest inflow.
+`/framework-audit` reads the texts, `/framework-feedback` reads this conversation, `/token-audit`
+reads the logs for cost. This command reads the logs of every project for **quality**: what repeats,
+conflicts, drifts or is never used across real sessions. It reports and files finding lines;
+`/framework-audit-fix <ids>` applies the ones the human picks. The session that runs it reads no raw
+log: one gatherer per project does.
 
-This command is **forge-local and human-run**. It **reports + proposes only** — it does not auto-fix,
-auto-file, schedule itself, or write under `plugin/`. Each finding gets a stable id; the human then
-runs **`/framework-audit-fix <ids>`** to apply exactly the ones they agree to. Run it caveman.
+## Where the data lives
 
-## Why this exists
-
-`/framework-audit` scans the spine cold (the files); `/framework-feedback` catches the conversation
-you just had. Neither sees friction that only shows up as a **pattern across many past sessions**.
-`/token-audit` already reads these same logs — but only for token _cost_. Nothing reads them for
-framework _quality_. This command is that reader: logs → recurring friction → the same human-gated
-bucket flow. No new infrastructure — it files to the SAME index issue (#202) and
-is applied by the SAME `/framework-audit-fix`.
-
-## Where the data lives (repo-relative; cwd = forge root)
-
-- **Logs:** `<project>/.xenomoon/logs/session-*.ndjson` (`<project>` = a project's `dir` in the `projects` map of the install's
-  `.xenomoon.json`; same source
-  `/token-audit` mines). Filenames are ISO timestamps → a lexical sort is chronological; the **tag**
-  is the part between `session-` and `.ndjson`. Sizes run 650 B → 16 MB — **never slurp one into
-  context.**
-- **Per-line schema** `{ts, dir, type, …}`. The friction signals are CHEAP to pull:
-  - **`type=="user_input"` → `.text`** — the human's prompts, verbatim (often <10 lines in a
-    multi-thousand-line session). A re-prompt, a "no / not like that / actually do X", a correction
-    right after an agent finished = a framework artifact underdelivered. **Primary signal.**
-  - **`type=="event"` → `.message`** — the wrapped SDK message. Failures live here:
-    `.message.type=="result"` with `.subtype!="success"`; `SCRIPT ERROR` / engine errors in text;
-    a `tool_result` with `is_error`; hook failures. (Same `.message.*` shape `/token-audit` uses.)
-  - **`type=="ask"`** — an agent stopped to ask the human. A storm of asks in one domain = ambiguity
-    in a skill/rule worth tightening.
-- **Open findings (write here):** one line each on the index issue #202, written only by
-  `node ui/server/cli/issuekit.js finding add | list | done`. Read FIRST with `finding list 202`
-  (dedup); add AFTER with `finding add 202 --id <id> --verdict fix-now|later --line "<one sentence, max 200 chars>"`
-  (it refuses a known id). The **dimensions D1–D10**, **buckets** (3/4/5/6) and **verdict** are those
-  of `/framework-audit`; reuse them exactly — `/framework-audit-fix` resolves by id.
-- **Fixed findings:** records in `docs/library/findings/` (`index.md` is the generated list).
-  Search them before filing:
+- **Projects:** the `projects` map of the hub install's `.xenomoon.json`. The file also holds keys:
+  never print it or read it whole. Take two fields:
+  `jq -r '.projects | to_entries[] | [.value.dir, .value.domain] | @tsv' <file>`
+- **Logs:** `<dir>/.xenomoon/logs/session-<tag>.ndjson`. The tag is an ISO time, so a name sort is a
+  time sort. A log can be tens of MB: read it only through `jq select(...)`. `rtk grep` piped into
+  `jq` breaks the JSON.
+- **One line** is `{ts, dir, type, …}`. The slices (`$L` = the log):
+  - what the owner typed: `jq -r 'select(.type=="user_input") | [.ts,.text] | @tsv' "$L"`
+  - his answers on cards: `jq -c 'select(.type=="reply") | [.ts,.payload]' "$L"`
+  - what the main session said:
+    `jq -r 'select(.type=="event" and .message.type=="assistant" and .message.parent_tool_use_id==null) | .message.message.content[]? | select(.type=="text") | .text' "$L"`
+  - its tool calls and briefs: the same with `select(.type=="tool_use") | [.name,.input]`; a brief is
+    `.input.prompt` of an `Agent` call
+  - refused and failed actions:
+    `jq -r 'select(.type=="event" and .message.type=="user") | .message.message.content | arrays | .[] | select(.type=="tool_result" and .is_error==true) | .content | tostring | .[0:300]' "$L"`,
+    and `jq -c 'select(.dir=="auto" and .type=="question-refused") | [.ts,.question,.why]' "$L"`
+  - failed turns: `jq -r 'select(.type=="event" and .message.type=="result" and .message.subtype!="success") | .message.subtype' "$L"`
+- **The owner's recorded NOs**, in `<dir>/.xenomoon/`, small, read whole, absent = skip:
+  `promotions.json` (`status: "rejected"` with its `reason`: a capability he refused) and
+  `debrief-queue.md` (one line per turn that reads like a correction). One NO is a judgment call; the
+  same NO again is a framework defect.
+- **Open findings:** `node ui/server/cli/issuekit.js finding list <index#>` (the index issue is #202).
+  **Fixed findings:**
   `node ui/server/cli/library-records.js search --project . --kind findings --text <word>`.
-- **Decision feedback (the second inflow):** the bound project's `.xenomoon/` (`<project>/.xenomoon/`) —
-  `promotions.json` (each `{id, kind, name, reason, status}`; `status: "rejected"` = the human REFUSED
-  a capability the framework offered) and `qa-divergence.md` (one line per verdict the human OVERRODE
-  — a FAIL that was fine, a PASS that shipped a bug). These are the loop's only records of a human
-  saying **no**, and nothing else reads them: they never reach the index issue, so a rejection that keeps
-  recurring teaches the framework nothing. Small files — read them whole.
-- **Coverage sidecar:** `.claude/framework-audits/harvested-sessions.txt` — one session-tag per line,
-  the sessions already harvested. Read first so you never re-scan; append after. Create it if absent.
-
-**Filter with `jq select(...)` directly (grep only on jq's text output) to pull only the lines you need — NEVER read a whole multi-MB log.**
-(For a literal contamination sweep you'd use full-path `rg`, but here you're extracting a few typed
-lines, which `rtk grep`/`jq` handle.)
+- **Coverage**, in `.claude/framework-audits/`:
+  - `harvest.local.json`, git-ignored: per label the folder, the domain and the session tags
+    harvested, `{"project-A": {"dir": "…", "domain": "…", "sessions": ["<tag>"]}}`. It is the only
+    place that ties a label to a project. A label stays with its project in later runs.
+  - `harvested-sessions.txt`, committed: one line per run with dates and counts only.
 
 ## Steps
 
-1. **Read coverage + open findings.** Open `harvested-sessions.txt` if it exists (absent = nothing
-   covered yet; step 8 creates it), run `finding list 202`, and search `docs/library/findings/` for
-   each candidate's topic. So you neither re-scan a covered session nor re-file a finding already
-   open or already fixed.
+1. **List the projects.** The install file is the path in `$ARGUMENTS`, else `.xenomoon.json` of this
+   checkout when it has a `projects` map, else ask the owner for the path. Give each project its
+   label from `harvest.local.json`, a new one the next free letter. An entry with no `dir` has no known
+   project: keep it, and do not reuse its label. From here on use labels only.
+2. **Pick the sessions.** Per project, the N newest (default 3) logs that are:
+   - **not covered**: `harvest.local.json` does not list the tag. Without that file nothing is covered.
+     The committed file holds no tags and decides nothing;
+   - **finished**: not written for 24 hours (`find <dir>/.xenomoon/logs -name 'session-*.ndjson' -mmin +1440`).
+     The log has no end line: a session that waits for the owner goes quiet and writes on. A log
+     written since then is not harvested and not marked covered;
+   - **real work**: at least one `result` event and one line from the owner, `user_input` or a card
+     `reply`.
 
-2. **Pick scope.** List `<project>/.xenomoon/logs/session-*.ndjson`, drop tags already in the coverage file, take the
-   newest **2** of what remains. `$ARGUMENTS` overrides: a bare number sets the count (e.g. `4`); a
-   session-tag harvests exactly that session. Skip the tiny stub logs (a few hundred bytes = a session
-   that opened and closed with no work). If nothing uncovered remains, say so and stop — don't invent.
+   A project with none left is skipped and named in the report; when all are, say so and stop.
 
-3. **Extract the cheap slices with `jq` — don't slurp, and do NOT pipe `rtk grep` into `jq`.** `jq`
-   reads ndjson line-by-line and emits only the fields you ask for, so it never loads the transcript
-   into context. Do **not** prefilter with `rtk grep` — rtk's grep filter mangles JSON and breaks
-   `jq` parse (verified). Filter with `jq select(...)` directly. Per chosen log (`$L` = the file):
-   - human turns: `jq -r 'select(.type=="user_input") | .text' "$L"`
-   - failures: `jq -c 'select(.type=="event" and .message.type=="result" and .message.subtype!="success") | .message.subtype' "$L" | sort | uniq -c`
-   - text errors: `jq -r 'select(.type=="event") | (.message|tostring)' "$L" | grep -iE 'SCRIPT ERROR|is_error' | head` (grep on `jq`'s TEXT output is fine — never on raw JSON lines)
-   - ask volume: `jq -s '[.[]|select(.type=="ask")]|length' "$L"`
-     Read those slices, not the transcript.
+3. **Know the texts.** `node ui/server/cli/context-count.js` lists the texts a session receives.
+   Run `finding list` too. Both go into the briefs as "already known".
+4. **Dispatch one gatherer per project**, `model: "sonnet"`, at most 3 at a time. The brief names the
+   label, the folder, the log files, the domain, the slices above, the list of texts, and this
+   contract word for word:
 
-4. **Mine the decision feedback — where the human said NO.** Read the project's `.xenomoon/promotions.json`
-   and `.xenomoon/qa-divergence.md` (absent = skip, silently; a fresh install has neither). Two patterns,
-   both **recurrence-weighted** exactly like the log friction — a single no is a judgment call, a
-   REPEATED no is a framework defect:
-   - **repeated rejects** — the same `kind`/`name`, or several rejects sharing a theme (their `reason`
-     text rhymes), means the framework keeps proposing something the human keeps refusing: the skill or
-     agent that PROPOSES it is mis-scoped, or the promotion rubric's bar is wrong. File it against that
-     artifact (usually **D3** name↔scope or **D7** the promoting command), quoting the reasons.
-   - **repeated QA divergence** — several overrides of the same flavour (false-FAIL vs false-PASS, or
-     the same criterion) means the rubric or a QA check/assertion is mis-tuned, not that one build
-     was odd. File against the rubric/check (usually **D8**). One-off divergences are `xenomoon:bug-triage`'s
-     job (orchestrator.md), not a framework finding — leave them.
+   > Read the texts the session received and the slices of these logs. Report what the sessions show
+   > about the framework's texts and tools, not about the project's own work.
+   > Write nothing in any repo; temporary files go only in the scratch folder named here. Never read a
+   > whole log: `jq` fields only. Never print a config file that holds keys. No project, client or
+   > person's name in the handoff: use the label.
+   > First line per session: `S<n> = <tag>: <what was done, one line>`. Then one line per item, at
+   > most 40: `<type> | <rule or text, short> | <sources file:line> | <evidence: session tag or count> | <proposed action>`.
+   > Then at most 10 lines of notes. An item no session shows says `no evidence`.
+   >
+   > - `repeat`: the same rule reaches the session from two or more places
+   > - `conflict`: two texts ask for different things
+   > - `drift`: a text about a tool, agent, file or behaviour that is not so
+   > - `low-signal`: a text no session used
+   > - `trigger-word`: an emphasis word that changed what the session did
+   > - `unasked-behaviour`: the session did what nobody asked, and which text made it
+   > - `correction`: the owner corrected it, his words quoted short
+   > - `refused-action`: a hook, gate or tool refused what a text told it to do
 
-   A reject/override the human already explained as a one-off, or that turns on THIS project's content,
-   is project-specific → step 6 drops it. Carry survivors into step 5 alongside the log friction.
+5. **Verify.** For each handoff open the cited source of 3 items, `conflict` and `drift` first. One
+   that does not hold is dropped, and then every item of that handoff is checked before it is used.
+6. **Merge.** The same item from several projects is one row with the number of projects. Count the
+   rows with session evidence and the rows that come from reading only.
+7. **Keep what is a framework finding** (`plugin/docs/process/updates-routing.md`). A project's own
+   fact is dropped and named in the report as project-local. A capability a domain lacks is a draft in
+   the report, for the promotions board. The rest needs evidence in 2 or more projects, or in one
+   project plus a citation of the code or text. A row without that is reported, not filed.
+8. **File.** Name first what would hold the fix: a structure, a check (hook, lint, tool), or text only
+   with the reason. The id is `<Dn>-<slug>` with the nearest dimension of `/framework-audit` (D1–D13;
+   most rows here are D13). Skip what is open or already fixed. One line each:
+   `node ui/server/cli/issuekit.js finding add <index#> --id <id> --verdict fix-now|later --line "<problem, what holds the fix, the fix; ≤200 chars, no project name>"`
+9. **Record coverage.** Add the tags to `harvest.local.json`, also those that gave nothing, and one
+   line to `harvested-sessions.txt`:
+   `<run date> · <n> projects · <n> sessions · newest <date of the newest session>`.
+10. **Report.** Projects and sessions read; rows with session evidence and rows read-only; how many
+    items were checked and how many failed; per finding its id, verdict and the fix with `file:line`;
+    what was dropped and why. End with the ids you recommend for `/framework-audit-fix`.
+11. **Critique the run** in a throwaway `sonnet` sub-agent: hand it the run's notes; it returns one
+    line, a better slice or a missing item type for this command. An obvious, safe change is made here;
+    the line goes last in the report as `Process note`.
 
-5. **Distil recurring friction.** From the human turns + failures, find where a FRAMEWORK artifact
-   underdelivered: a correction that implies a skill's steps were wrong/missing; the same instruction
-   repeated across turns/sessions (a rule that isn't loading or isn't clear); an agent erroring or
-   asking on something a skill should have settled. Phrase each as ONE actionable statement tied to a
-   real file. Weight **recurrence** — a one-off is noise; a pattern across turns/sessions is signal.
-   Aim for the handful that matter (usually 1–3), not a transcript paraphrase.
-   **Classify each survivor's SCOPE** (`plugin/docs/process/updates-routing.md`): FRAMEWORK
-   (spine defect) → a line on the index issue, below. A recurring pattern that's really a missing
-   DOMAIN capability (a technique/record the active pack should carry) → do NOT file it —
-   emit the draft content in the run report for the human to materialize through the
-   promotions board. PROJECT-only friction routes per step 6.
-
-6. **Filter OUT project-specific friction — the load-bearing guard.** A finding is valid here only if
-   it improves the FRAMEWORK (general to any project). Friction about THIS project's content/names/
-   one-off facts is NOT a framework finding: say so and point it project-local (the project repo's
-   `.claude/` / `design/` / its own `library/`). Never route a project fact into a `plugin/` skill or
-   `plugin/library/` — it ships to every install (promotion rubric; audit **D2**). Drop these from the
-   filing.
-
-7. **Name the layer, map + write an explicit fix; dedup; file.** For each surviving finding: first
-   name what would hold the fix — a **structure**, a **check / hook / tool**, or **text only with
-   the reason** ("judgment, because …"; the Dune layers of `/framework-audit`); a fix that is one
-   more sentence where a check or a structure could do the job is rewritten first. Tag the **nearest
-   dimension** `<Dn>` (D1 over-cap agent · D2 contamination · D3 name↔scope · D4 data-driven · D5
-   bloat/dup · D6 orchestrator · D7 commands · D8 verify-flow · D9 harness · D10
-   abstraction-level/domain-layering) so `/framework-audit-fix`'s
-   playbook applies; write the **fix concretely** (target `file` + before→after / block to add) in
-   this run's chat output; assign **bucket**/`verdict`/**id** `<Dn>-<slug>` (reuse an existing id
-   for the same issue). Then file ONE line per finding:
-   `finding add 202 --id <Dn>-<slug> --verdict fix-now|later --line "<one sentence>"` (problem,
-   layer and fix in at most 200 characters, no line break, no project name). `add` refuses an id
-   already open.
-
-8. **Record coverage.** Append every scanned tag to `harvested-sessions.txt` (even ones that yielded
-   no finding — they're covered). The next run skips them.
-
-9. **Present — terse, then hand off.** Per finding: id · the one-line fix · verdict. Sessions covered,
-   top recurring friction, plus the decision feedback read (rejects / divergences seen, and which
-   recurred). Then tell the human to run **`/framework-audit-fix <ids>`** with the ids they agree to
-   (recommend which). If nothing framework-general survived step 6, say so plainly and write no
-   findings (still record coverage). **Never auto-apply.**
-
-10. **Self-critique (in a subagent).** This is self-improvement — improve the loop, not just the
-    findings. Dispatch this critique to a throwaway subagent so its reasoning never becomes main-window
-    context debt: hand it the run's notes and have it propose one tweak to THIS command or the finding
-    format (a better signal to grep, a missing case), and if a fix is obvious and safe apply it there.
-    It RETURNS ONLY the one-line verdict — put it at the end of the report as `Process note` (or
-    `none`). Keep the verdict, not the critique transcript.
-
-## Coghatch lessons
-
-A session of a project on the coghatch domain can teach the framework something. Take from it only a framework
-lesson or an Inngest-on-Kubernetes lesson, written without any client name. This section is outside
-the publishing step: nothing from it is published; it is read and reported like the rest of the run
-and filed only by the same human-gated finding flow.
-
-## Do this
-
-- **Filter logs to the typed slices** — `jq select(...)` directly on the multi-MB log; grep only on
-  jq's text output (never read the whole log into context).
-- **Scan only fresh sessions** — skip any tag already in `harvested-sessions.txt`.
-- **Read the human's NOs too** — `promotions.json` rejects + `qa-divergence.md` overrides, weighted by
-  recurrence; they are decision feedback nothing else in the loop reads.
-- **Record; let the human apply.** This command files findings; `/framework-audit-fix` applies the
-  agreed ids and the human decides (step 10's tweak to this command is the one exception —
-  no other `plugin/` writes).
-- **Keep findings framework-general** — a project-specific learning lives project-local
-  (`plugin/library/` = AGNOSTIC records only).
-- **File only fresh, real friction** — dedup against the open lines and the `findings` records, and file only what
-  the logs actually show.
-- **Search with the Grep tool / full-path `rg` (or `jq`), and prefix shell with `rtk`** — bash
-  `grep` is `rtk`-filtered and drops matches.
-- **Write one-sentence findings** — brevity is the point; the next run reads this first.
+A session of a coghatch project can teach a framework lesson or an Inngest-on-Kubernetes lesson; it
+is written without any client name and filed by the same steps.

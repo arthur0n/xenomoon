@@ -388,7 +388,9 @@ const GH_API_MERGE_RE =
   /(?:^|[\s"'/])repos\/([^/\s"']+)\/([^/\s"']+)\/(?:merges|pulls\/\d+\/merge)\b/;
 const GRAPHQL_MERGE_RE = /\b(?:mergePullRequest|enablePullRequestAutoMerge)\b/i;
 /** A PR named by URL (`https://github.com/<owner>/<name>/pull/<n>`), captured owner and name. */
-const PR_URL_RE = /(?:^|[\s"'])https?:\/\/[^/\s"']+\/([^/\s"']+)\/([^/\s"']+)\/pull\/\d+/;
+const PR_URL_RE = /(?:^|[\s"'])https?:\/\/[^/\s"']+\/([^/\s"']+)\/([^/\s"']+)\/pull\/\d+/g;
+/** EVERY PR URL's `owner/name` in `text`: one never hides another. @param {string} text */
+const prUrlRepos = (text) => [...text.matchAll(PR_URL_RE)].map((m) => `${m[1] ?? ""}/${m[2] ?? ""}`); // prettier-ignore
 
 /** The folder a `cd` segment's words name, or null when the words alone cannot tell it: a leading
  * `~` or `-`, a `$` expansion (`literalDollars` false), an empty word, no word (`cd`, `cd $(pwd)`:
@@ -438,9 +440,8 @@ export function normRepo(s) {
 export function ghNamedRepos(seg, segs) {
   const w = stripRunWords(seg);
   const gh = ghArgs(w);
-  const url = PR_URL_RE.exec(w.join(" "));
   const env = ghEnvFor(seg, segs.filter(setsGhRepo));
-  const named = [...gh.repos, ...env, ...(url ? [`${url[1]}/${url[2]}`] : [])];
+  const named = [...gh.repos, ...env, ...prUrlRepos(w.join(" "))];
   return { path: gh.path, named: named.map((r) => (/[$`]/.test(r) ? null : normRepo(r))) };
 }
 
@@ -478,8 +479,7 @@ function segmentMergesFramework(w, rest, inFolder, fwRepo, env, door = otherMerg
   }
   // The gate judges the door; the door (`issuekit pr merge`) judges the merge with decideMerge.
   if (!door(w)) return false;
-  const url = PR_URL_RE.exec(seg);
-  const named = [...gh.repos, ...ghEnv, ...(url ? [`${url[1]}/${url[2]}`] : [])];
+  const named = [...gh.repos, ...ghEnv, ...prUrlRepos(seg)];
   return named.length ? namesFramework(named, fwRepo, env.literalDollars) : inFolder;
 }
 

@@ -57,8 +57,6 @@ const GIT_WRITES = new Set(["add", "update-ref", "notes"]);
 const ISSUEKIT_WRITES = new Set(["commit", "push", "pr", "promote", "worktree", "cleanup"]);
 /** An output redirection that writes its file operand. */
 const OUT_REDIR = /^(?:\d*>>?|&>>?|>\|)$/;
-/** An `owner/name` word. */
-const REPO_WORD = /^[\w.-]+\/[\w.-]+$/;
 /** A GitHub API path that names a repo. */
 const API_REPO = /^\/?repos\/([^/\s]+)\/([^/\s?]+)/;
 
@@ -130,28 +128,37 @@ function gitCall(args, dir, out) {
   }
 }
 
+/** A name as `owner/name`, or null when it cannot be read (an expansion). @param {string} w */
+const repoOf = (w) => (/[$`]/.test(w) ? null : normRepo(w));
+
+/** The repo a `gh api` endpoint (its first word after `api`, a path or a full URL) names: the
+ * repo, "here" for gh's `{owner}/{repo}` (the folder's or GH_REPO's repo), null when it names
+ * none that can be read (GraphQL, a path with no repo). @param {string} endpoint */
+function apiTarget(endpoint) {
+  const m = API_REPO.exec(endpoint.replace(/^https?:\/\/[^/]+\//, ""));
+  if (!m) return null;
+  return m[1] === "{owner}" && m[2] === "{repo}" ? "here" : repoOf(`${m[1]}/${m[2]}`);
+}
+
 /** A gh call that writes what only the owner may (remote-write.js `isOwnerOnlyGhWrite`: issues
- * and labels pass): the repos it names in any form (consequential.js `ghNamedRepos`: the repo
- * flag, `GH_REPO`, a PR URL; a `gh repo` repo word or URL; a `gh api` path), as `owner/name` or
- * null when a name cannot be read; else the folder it runs in.
+ * and labels pass). EVERY target it may write is collected, none hides another: each name of
+ * consequential.js `ghNamedRepos` (the repo flag, `GH_REPO`, every PR URL), the `gh api`
+ * endpoint's repo, each repo word or URL of `gh repo`, and the folder it runs in. A name that
+ * cannot be read is null. The caller refuses when ANY of them is the framework or null.
  * @param {Seg} seg the command, run words included @param {Seg[]} segs every command of the text
  * @param {string} dir @param {Writes} out */
 function ghCall(seg, segs, dir, out) {
   const args = stripRunWords(seg).slice(1);
   if (!isOwnerOnlyGhWrite(args)) return;
   const { path: words, named } = ghNamedRepos(seg, segs);
-  if (named.length) {
-    out.repos.push(...named);
-    return;
-  }
+  out.repos.push(...named);
+  out.ghHere.push(dir);
   if (words[0] === "api") {
-    const m = args.map((a) => API_REPO.exec(a)).find(Boolean);
-    out.repos.push(m ? normRepo(`${m[1]}/${m[2]}`) : null);
-    return;
+    const target = apiTarget(words[1] ?? "");
+    if (target !== "here") out.repos.push(target);
   }
-  const word = words[0] === "repo" ? words.slice(2).find((a) => REPO_WORD.test(a) || a.includes("://")) : undefined; // prettier-ignore
-  if (word) out.repos.push(/[$`]/.test(word) ? null : normRepo(word));
-  else out.ghHere.push(dir);
+  if (words[0] === "repo")
+    for (const w of words.slice(2)) if (w.includes("/") || /[$`]/.test(w)) out.repos.push(repoOf(w)); // prettier-ignore
 }
 
 /** An issuekit call (its verb after `issuekit` or `node …/issuekit.js`): `framework-fix` anywhere,

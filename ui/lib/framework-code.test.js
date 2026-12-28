@@ -7,6 +7,8 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { testTempDir } from "./test-temp-dir.js";
+import { frameworkMergeIn } from "./consequential.js";
+import { readShell } from "./shell-read.js";
 import {
   FRAMEWORK_CODE_DENY,
   FRAMEWORK_CODE_UNREAD,
@@ -311,6 +313,41 @@ test("round 3, fix 2: a write in a folder the reader cannot follow is judged in 
   } finally {
     process.env.HOME = home;
   }
+});
+
+test("round 4: a name of another repo never hides the framework repo named another way in the same gh command", () => {
+  const decoys = [
+    (/** @type {string} */ c) => `GH_REPO=acme/x ${c}`,
+    (/** @type {string} */ c) => `${c} -R acme/y`,
+    (/** @type {string} */ c) => `${c} -f 'note=see https://github.com/acme/z/pull/1'`,
+  ];
+  const targets = [
+    `gh api -X PUT repos/${FW}/contents/ui/x.js -f message=m`,
+    `gh api -X PUT https://api.github.com/repos/${FW}/contents/ui/x.js -f message=m`,
+    `gh repo edit ${FW} --description d`,
+    `gh repo edit https://github.com/${FW} --description d`,
+    `gh pr merge https://github.com/${FW}/pull/5`,
+  ];
+  for (const decoy of decoys)
+    for (const t of targets) assert.equal(fromProject(decoy(t)), FRAMEWORK_CODE_DENY, decoy(t));
+  const flagTargets = [`GH_REPO=${FW} gh release create v9 -R acme/x`, `gh release create v9 -R acme/x -R ${FW}`, `gh release create v9 --notes 'https://github.com/acme/x/pull/1' -R ${FW}`]; // prettier-ignore
+  for (const cmd of flagTargets) assert.equal(fromProject(cmd), FRAMEWORK_CODE_DENY, cmd);
+  const passes = [
+    "gh api -X PUT repos/acme/x/contents/a.js -f message=m",
+    "GH_REPO=acme/x gh api -X PUT repos/acme/x/contents/a.js -f message=m",
+    "gh api -X PUT repos/{owner}/{repo}/contents/a.js -f message=m",
+    "gh repo edit acme/x --description d",
+    "gh pr merge https://github.com/acme/x/pull/5 --body 'after https://github.com/acme/y/pull/2'",
+    "gh pr create -R acme/x --title t --body b",
+  ];
+  for (const cmd of passes) assert.equal(fromProject(cmd), null, cmd);
+  assert.equal(commandRefusal(asFramework, `GH_REPO=acme/x gh api -X PUT repos/${FW}/contents/a.js -f message=m`, fwProject, deps), null); // prettier-ignore
+  const segs = readShell(`gh pr merge --body 'see https://github.com/acme/x/pull/1' https://github.com/${FW}/pull/5`).segs; // prettier-ignore
+  assert.equal(
+    frameworkMergeIn(segs, project, install, FW),
+    true,
+    "the merge gate reads every PR URL",
+  );
 });
 
 test("the hook's answer: edits and commands of a project session only; a read passes", () => {

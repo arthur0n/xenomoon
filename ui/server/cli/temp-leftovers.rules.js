@@ -83,9 +83,26 @@ export function parseOpenPaths(out) {
   return out.split("\n").flatMap((l) => (l.startsWith("n/") ? [l.slice(1)] : []));
 }
 
+/** @type {WeakMap<string[], Set<string>>} */
+const openIndexes = new WeakMap();
+
+/** Every open path and every folder above it, built once per lsof list: a scan of the whole list
+ * per folder was quadratic on a temp folder of 600k entries. @param {string[]} open */
+function openIndex(open) {
+  let idx = openIndexes.get(open);
+  if (idx) return idx;
+  idx = new Set();
+  for (const p of open) {
+    idx.add(p);
+    for (let i = p.indexOf("/", 1); i > 0; i = p.indexOf("/", i + 1)) idx.add(p.slice(0, i));
+  }
+  openIndexes.set(open, idx);
+  return idx;
+}
+
 /** Is any open path the folder or inside it? @param {string} dir @param {string[]} open */
 export function inUse(dir, open) {
-  return open.some((p) => p === dir || p.startsWith(`${dir}/`));
+  return openIndex(open).has(dir);
 }
 
 /** Why a /private/tmp folder is not proven made by a Xenomoon session, or null when it is.

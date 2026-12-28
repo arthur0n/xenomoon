@@ -18,7 +18,13 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { projectLogDir } from "../../lib/project-paths.js";
 import { gitFiles } from "./check-temp-cleanup.js";
 import { installProjectDirs, readInstallsMap } from "./known-projects.js";
-import { decide, parseOpenPaths, size, testPrefixes } from "./temp-leftovers.rules.js";
+import {
+  decide,
+  matchesPrefix,
+  parseOpenPaths,
+  size,
+  testPrefixes,
+} from "./temp-leftovers.rules.js";
 import { tracesFromLog } from "./temp-leftovers.trace.js";
 
 /** @typedef {import("./temp-leftovers.rules.js").Facts} Facts */
@@ -119,24 +125,35 @@ export function parseArgs(args) {
   return { del: args.includes("--delete"), keep };
 }
 
-/** The rows of one base. `test` lists only entries with a test prefix.
- * @param {string} base @param {Context} ctx @param {FsApi} fs @returns {Row[]} */
-export function planBase(base, ctx, fs) {
+/** Progress of one base: entries read so far, of all, and how many were checked on disk.
+ * @typedef {(p: { base: string, scanned: number, total: number, matched: number }) => void} Tick */
+
+/** How many entries pass between two progress calls. */
+export const TICK_EVERY = 5000;
+
+/** The rows of one base, sorted by path. `test` lists only entries with a test prefix, and decides
+ * that by the name alone: an entry with another name is never stat-ed or opened.
+ * @param {string} base @param {Context} ctx @param {FsApi} fs @param {Tick} [tick] @returns {Row[]} */
+export function planBase(base, ctx, fs, tick = () => {}) {
   /** @type {Row[]} */
   const rows = [];
-  for (const name of fs.readdir(base).sort()) {
+  const names = fs.readdir(base);
+  let matched = 0;
+  names.forEach((name, i) => {
+    if (i % TICK_EVERY === 0) tick({ base, scanned: i, total: names.length, matched });
+    if (ctx.kind === "test" && !matchesPrefix(name, ctx.prefixes)) return;
+    matched++;
     /** @type {Facts} */
     let f;
     try {
       f = factsOf(base, name, fs);
     } catch {
-      continue; // gone since the listing
+      return; // gone since the listing
     }
-    const d = decide(f, ctx);
-    if (ctx.kind === "test" && d.why === "no test uses its prefix") continue;
-    rows.push({ path: f.path, bytes: f.bytes, ...d, id: f.id });
-  }
-  return rows;
+    rows.push({ path: f.path, bytes: f.bytes, ...decide(f, ctx), id: f.id });
+  });
+  tick({ base, scanned: names.length, total: names.length, matched });
+  return rows.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
 /** The printed report: deleted (or would delete), kept and untraced, each with size.
@@ -219,7 +236,7 @@ export function openPaths(run = runText) {
 /** Plan both bases, delete on --delete, give the report. All facts come through `deps`.
  * @param {string[]} args @param {{ bases: { dir: string, kind: "test" | "private" }[],
  *   fs: FsApi, open: () => string[] | null, traces: () => Trace[], prefixes: () => Set<string>,
- *   now: number, uid: number,
+ *   now: number, uid: number, progress?: Tick,
  *   remove: (base: string, target: string, listed: Identity) => string | null }} deps */
 export function runLeftovers(args, deps) {
   const { del, keep } = parseArgs(args);
@@ -230,7 +247,7 @@ export function runLeftovers(args, deps) {
   const failed = [];
   for (const { dir, kind } of deps.bases) {
     const ctx = { ...shared, kind, prefixes: kind === "test" ? deps.prefixes() : new Set(), traces: kind === "private" ? deps.traces() : [] }; // prettier-ignore
-    for (const row of planBase(dir, ctx, deps.fs)) {
+    for (const row of planBase(dir, ctx, deps.fs, deps.progress)) {
       rows.push(row);
       if (!del || row.verdict !== "delete") continue;
       try {
@@ -243,6 +260,18 @@ export function runLeftovers(args, deps) {
     }
   }
   return { rows, failed, text: formatReport(rows, !del, failed) };
+}
+
+/** A progress line on stderr at most every 2 s and at the end of each base; stdout keeps the
+ * report alone. @param {(line: string) => void} write @param {() => number} clock @returns {Tick} */
+export function progressPrinter(write, clock) {
+  let last = -Infinity;
+  return ({ base, scanned, total, matched }) => {
+    const done = scanned === total;
+    if (!done && clock() - last < 2000) return;
+    last = clock();
+    write(`temp-leftovers: ${base}: ${scanned} of ${total} entries read, ${matched} checked on disk${done ? ", done" : ""}\n`); // prettier-ignore
+  };
 }
 
 function main() {
@@ -258,6 +287,7 @@ function main() {
     prefixes: realPrefixes,
     now: Date.now(),
     uid: process.getuid?.() ?? -1,
+    progress: progressPrinter((l) => process.stderr.write(l), Date.now),
     remove: removeLeftover,
   });
   console.log(r.text);

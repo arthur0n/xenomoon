@@ -8,6 +8,8 @@
 //   WARN — haiku above low (haiku = mechanical work); two+ agents sharing a model with no
 //          `roster-justification:` note (same-model multiplicity needs parallel-execution or a
 //          specialized-prompt case).
+// It also fails on a text that orders a refused action (rules and patterns: lint-agent-text.js): a
+// skill load or a file write the agent has no tool for, a raw `gh` label command in any agent or skill.
 // Mirrors structure.check.js: bare-node; wired into `npm run validate`, pre-commit, and CI.
 //   node ui/server/cli/agents-lint.js            # --check (default): exits 1 on any violation
 //   node ui/server/cli/agents-lint.js --table    # advisory: print the roster table (docs/ROSTER.md)
@@ -16,20 +18,22 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { frameworkPluginDir, domainPluginDirOf } from "../core/project-domain.js";
 import { parseSkillsList } from "../features/skills/skill-registry.js";
+import { findFileWrites, findRawLabels, findSkillLoads } from "./lint-agent-text.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const MODELS = new Set(["opus", "sonnet", "haiku"]);
 
 /** @typedef {{ name: string, file: string, model: string, effort: string,
- *              effortJustified: boolean, rosterJustified: boolean, skills: string[] }} AgentMeta */
+ *              effortJustified: boolean, rosterJustified: boolean, skills: string[], tools: string[], text: string }} AgentMeta */
 
-/** Agent dirs to scan: CORE plus every domain pack. @returns {string[]} */
-function agentDirs() {
-  const dirs = [path.join(frameworkPluginDir(ROOT), "agents")];
+/** The `agents` or `skills` dirs to scan: CORE plus every domain pack.
+ * @param {"agents" | "skills"} kind @returns {string[]} */
+function pluginDirs(kind) {
+  const dirs = [path.join(frameworkPluginDir(ROOT), kind)];
   const domains = path.join(ROOT, "domains");
   if (existsSync(domains))
     for (const d of readdirSync(domains, { withFileTypes: true }))
-      if (d.isDirectory()) dirs.push(path.join(domainPluginDirOf(ROOT, d.name), "agents"));
+      if (d.isDirectory()) dirs.push(path.join(domainPluginDirOf(ROOT, d.name), kind));
   return dirs.filter((d) => existsSync(d));
 }
 
@@ -48,6 +52,10 @@ function readAgent(file) {
     effortJustified: /effort-justification:/.test(text),
     rosterJustified: /roster-justification:/.test(text),
     skills: parseSkillsList(fm),
+    // No `tools:` line = the agent inherits every tool.
+    tools: (fm.match(/^tools:\s*(.+)$/m)?.[1] ?? "Skill, Write").split(",").map((t) => t.trim()),
+    // The frontmatter is blanked, not cut, so a hit's line is the file's line.
+    text: text.replace(/^---\n[\s\S]*?\n---/, (m) => m.replace(/[^\n]/g, "")),
   };
 }
 
@@ -56,7 +64,7 @@ const TERSE_SKILL = "caveman-forge";
 
 /** @type {AgentMeta[]} */
 const all = [];
-for (const dir of agentDirs())
+for (const dir of pluginDirs("agents"))
   for (const f of readdirSync(dir).filter((f) => f.endsWith(".md"))) {
     const a = readAgent(path.join(dir, f));
     if (a) all.push(a);
@@ -87,6 +95,36 @@ for (const a of all) {
   if (!a.skills.includes(TERSE_SKILL))
     errors.push(`${a.file}: \`skills:\` must list \`${TERSE_SKILL}\`, the home of the terse rule`);
 }
+
+// Texts that order a refused action. A skill is read once per agent that preloads it.
+/** @type {Map<string, { file: string, text: string }[]>} */
+const skillTexts = new Map();
+for (const dir of pluginDirs("skills"))
+  for (const s of readdirSync(dir)) {
+    const file = path.join(dir, s, "SKILL.md");
+    if (!existsSync(file)) continue;
+    const entry = { file: path.relative(ROOT, file), text: readFileSync(file, "utf8") };
+    skillTexts.set(s, [...(skillTexts.get(s) ?? []), entry]);
+  }
+for (const a of all) {
+  for (const h of findSkillLoads(a.text, a))
+    errors.push(
+      `${a.file}:${h.line}: orders a load of \`${h.what}\`, but the agent has no \`Skill\` tool and ` +
+        `does not preload it — point to the skill's SKILL.md path instead`,
+    );
+  for (const t of [a, ...a.skills.flatMap((s) => skillTexts.get(s) ?? [])])
+    for (const h of findFileWrites(t.text, a))
+      errors.push(
+        `${t.file}:${h.line}: orders \`${a.name}\` to write a file ("${h.what}"), but it has neither ` +
+          `\`Write\` nor \`Edit\` — let it return the text as its final message`,
+      );
+}
+for (const t of [...all, ...[...skillTexts.values()].flat()])
+  for (const h of findRawLabels(t.text))
+    errors.push(
+      `${t.file}:${h.line}: raw label command ("${h.what}") — a hook refuses it; use ` +
+        `\`issuekit patch <N> --add-label|--remove-label\``,
+    );
 
 // Same-model multiplicity: flag models carried by 2+ agents where any of them lacks a
 // roster-justification (parallel execution or a specialized prompt substituting for skills).

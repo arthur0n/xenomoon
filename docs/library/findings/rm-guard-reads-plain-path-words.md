@@ -18,3 +18,5 @@ Honest commands were refused 7 to 24 times per project in the harvested sessions
 ## Rejected
 
 ## Consequences
+
+The finding that the turn-end check sends a session back while a card is open did not hold: the check already accepts a turn with an open card, and no harvested session shows that send-back. Nothing was changed for it.

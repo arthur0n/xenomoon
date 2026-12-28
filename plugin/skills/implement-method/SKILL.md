@@ -63,7 +63,7 @@ Read the project's `CLAUDE.md` command list; all must be green for every package
 
 ## 3. Record and hand back
 
-When the last slice is green, label `implemented` as a record; a label that does not exist fails
+When the last slice is green, label `implemented` as a record (`issuekit patch <N> --add-label implemented`); a label that does not exist fails
 the edit, so say which.
 
 **Do not commit, push, or open a PR.** Leave the change in the working tree.

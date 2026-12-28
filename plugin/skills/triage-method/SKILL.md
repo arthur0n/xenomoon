@@ -84,5 +84,5 @@ names, and every label stays as written, because code finds them by literal matc
 ### Labels — a record, not a gate
 
 Add `triaged`, exactly one `sev:*`, at least one `area:*`, and `needs-info` when facts are missing
-from the author. They record what was found; no step waits on them. A label that does not exist
+from the author: `issuekit patch <N> --add-label <a>,<b>`. They record what was found; no step waits on them. A label that does not exist
 fails the edit: say so and name the label to create, never drop it silently.

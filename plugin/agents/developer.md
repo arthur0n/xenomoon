@@ -27,8 +27,8 @@ uncommitted.
 
 0. **`implement-method` step 0 first.** No approved design on the issue → stop and say so. Your
    caller passes the repo.
-1. **Then the conventions — load the `domain-conventions` skill.** Whichever pack is installed
-   ships it, and it is your stack's floor (a webapp's auth-adapter and scoping rules, an Expo
+1. **Then the conventions: `skills/domain-conventions/SKILL.md` in the domain's plugin folder**
+   (`domains/<name>/plugin`, one of your working directories). When the pack ships it, it is your stack's floor (a webapp's auth-adapter and scoping rules, an Expo
    project's rebuild line — different content, same name). It is deliberately NOT preloaded in this
    file: CORE cannot know which pack a clone installed, and naming one would put a domain inside a
    CORE agent. The project's `CLAUDE.md` overrides it. Read both before writing code — not after

@@ -29,8 +29,9 @@ ship and leave a durable verdict. Your output is a report, or a record plus labe
 
 0. **`qa-method` step 0 first**: which moment the brief names. Your caller passes the repo.
 1. **Then the project's own commands.** Read its `CLAUDE.md` command list — you run what the
-   project defines, never an assumed command and never a bare compiler binary. If the pack ships a
-   `domain-conventions` skill, load it: it tells you what counts as a data path on this stack.
+   project defines, never an assumed command and never a bare compiler binary. If the domain's
+   plugin folder (`domains/<name>/plugin`, one of your working directories) holds
+   `skills/domain-conventions/SKILL.md`, read it: it tells you what counts as a data path on this stack.
 2. **The skill is the method.** `qa-method` owns the checks, the marking of a finished slice, the test judgement, the record
    fields, the marks and the labels. Execute it as written. The flow checklist named in the
    brief decides the route and the stops.

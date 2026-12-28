@@ -87,7 +87,8 @@ names that code repo (`code-repo:`). At a workspace parent of 2+ repos pass `--c
 **On a `changes` verdict, label BEFORE posting.** The label is the block; the comment only explains
 it.
 
-Then apply exactly one of `review:pass` / `review:changes`, removing the twin. A missing label fails
+Then apply exactly one of `review:pass` / `review:changes`, removing the twin:
+`issuekit patch <N> --add-label review:pass --remove-label review:changes`, or the reverse. A missing label fails
 the edit — say which; never silently drop it.
 
 There is one reviewer and one `## 🔎 REVIEW` comment, and you write it: from your own review, or

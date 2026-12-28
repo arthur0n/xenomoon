@@ -40,7 +40,8 @@ developer's report. Then the change itself: `git status --porcelain`,
 The change is the **uncommitted working tree**. A clean tree, or one holding nothing related, is a
 BLOCK: say the Build step left no change.
 
-For what else the change can break, `graphify affected "<changed-file>"`, not a text search.
+For what else the change can break, `graphify affected "<changed-file>"`
+(`plugin/skills/graphify/SKILL.md`), not a text search.
 
 ## 3. Re-run the project's checks — every package the change touches
 
@@ -110,7 +111,8 @@ is in: the comment names that code repo (`code-repo:`). At a workspace parent of
 **Label BEFORE you post when the verdict is BLOCKED.** The label is the block; the comment is the
 explanation, so an interrupted run leaves the issue blocked, not explained-but-unblocked.
 
-Then label: exactly one of `qa:pass` / `qa:blocked`, removing the twin. A label that does not exist
+Then label: exactly one of `qa:pass` / `qa:blocked`, removing the twin:
+`issuekit patch <N> --add-label qa:pass --remove-label qa:blocked`, or the reverse. A label that does not exist
 fails the edit — say which one; never silently drop it.
 
 **Language: the project's.** Where the project's own instructions state a language for its tracker,

@@ -418,17 +418,33 @@ function insideDir(dir, root) {
   return dir === r || dir.startsWith(r === "/" ? "/" : `${r}/`);
 }
 
-/** `owner/name` lower-cased from `owner/name`, `host/owner/name` or a `.git` URL tail.
- * @param {string} s @returns {string | null} */
-function normRepo(s) {
+/** `owner/name` lower-cased from `owner/name`, `host/owner/name`, a URL or an scp-style
+ * `user@host:owner/name`, with or without `.git`. @param {string} s @returns {string | null} */
+export function normRepo(s) {
   const parts = s
-    .replace(/\.git$/i, "")
+    .replace(/^[^@/:\s]+@[^:/\s]+:/, "")
+    .replace(/\.git\/?$/i, "")
     .split("/")
     .filter(Boolean);
   return parts.length >= 2 ? parts.slice(-2).join("/").toLowerCase() : null;
 }
 
-/** A `gh api graphql` merge (`mergePullRequest`, `enablePullRequestAutoMerge`) is the framework's
+/** The repos one gh segment names (#299): every `-R`/`--repo` value in any form gh reads
+ * (`ghArgs`), its `GH_REPO` (`ghEnvFor`: one set elsewhere in the command cannot be read) and a PR
+ * URL, each through `normRepo`; null for a name that cannot be read (an expansion, no
+ * `owner/name`). `path`: the words that are no flag and no flag's value.
+ * @param {Seg} seg the segment, run words included @param {Seg[]} segs every segment of the command
+ * @returns {{ path: string[], named: (string | null)[] }} */
+export function ghNamedRepos(seg, segs) {
+  const w = stripRunWords(seg);
+  const gh = ghArgs(w);
+  const url = PR_URL_RE.exec(w.join(" "));
+  const env = ghEnvFor(seg, segs.filter(setsGhRepo));
+  const named = [...gh.repos, ...env, ...(url ? [`${url[1]}/${url[2]}`] : [])];
+  return { path: gh.path, named: named.map((r) => (/[$`]/.test(r) ? null : normRepo(r))) };
+}
+
+/** A `gh api graphql` merge (`mergePullRequest`,`enablePullRequestAutoMerge`) is the framework's
  * when it runs inside the framework folder or its words name the framework's `owner/name`. The
  * mutation takes a PR node id, which does not name the repo: outside those two cases it counts as
  * a project merge (`segmentMergesProject`), refused in a project session.

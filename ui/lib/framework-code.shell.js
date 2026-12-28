@@ -5,6 +5,7 @@
  * variable, is not seen. Pure, apart from the home folder for `~`. */
 import os from "node:os";
 import path from "node:path";
+import { ghNamedRepos, normRepo } from "./consequential.js";
 import { gitMutates } from "./consequential.read.js";
 import { repoFromUrl } from "./framework-remote.js";
 import { gitOptionKind, gitVerb, isOwnerOnlyGhWrite, isPushVerb } from "./remote-write.js";
@@ -13,10 +14,12 @@ import { folderAt } from "./shell-read.cmd.js";
 
 /** What one command writes. `paths`: folders and files changed here (absolute). `ghHere`: folders
  * a gh write runs in with no repo named (gh writes to that folder's repo). `repos`: the GitHub
- * repos (`owner/name`) a gh write, a push URL or a remote URL names; null when a gh write names
- * none that can be read (GraphQL, an api path with no repo). `frameworkFix`: it runs
+ * repos (`owner/name`) a gh write, a push URL or a remote URL names, in any form; null when a gh
+ * write names one that cannot be read, or none (GraphQL, an api path with no repo). `frameworkFix`: it runs
  * `issuekit framework-fix`, which changes the framework wherever it is run from.
  * @typedef {{ paths: string[], ghHere: string[], repos: (string | null)[], frameworkFix: boolean }} Writes */
+
+/** @typedef {import("./shell-read.js").Cmd} Cmd @typedef {import("./shell-read.js").Seg} Seg */
 
 /** File commands and what they write. "all": every operand and every attached option value
  * (`mv` removes its sources and writes its target, `-t<dir>` too). "dest": the `-t` /
@@ -120,40 +123,34 @@ function gitCall(args, dir, out) {
   const push = !!v && isPushVerb(v.verb, v.rest);
   if (!v || push || GIT_WRITES.has(v.verb) || gitMutates(["git", ...args]))
     out.paths.push(gitFolder(args, dir));
-  for (const w of gitUrls(args, v)) {
+  for (const word of gitUrls(args, v)) {
+    const w = word.replace(/^--repo=/, ""); // a push's repo given as an option
     const repo = /[:/]/.test(w) ? repoFromUrl(w) : null;
     if (repo) out.repos.push(repo);
   }
 }
 
-/** The repo a gh write names with `-R`/`--repo`, or "" when none. @param {string[]} args */
-function repoFlag(args) {
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i] ?? "";
-    if (a === "-R" || a === "--repo") return args[i + 1] ?? "";
-    if (a.startsWith("--repo=")) return a.slice(7);
-    if (/^-R./.test(a)) return a.slice(2);
-  }
-  return "";
-}
-
 /** A gh call that writes what only the owner may (remote-write.js `isOwnerOnlyGhWrite`: issues
- * and labels pass): the repo it names, or the folder it runs in when it names none.
- * @param {string[]} args the words after `gh` @param {string} dir @param {Writes} out */
-function ghCall(args, dir, out) {
+ * and labels pass): the repos it names in any form (consequential.js `ghNamedRepos`: the repo
+ * flag, `GH_REPO`, a PR URL; a `gh repo` repo word or URL; a `gh api` path), as `owner/name` or
+ * null when a name cannot be read; else the folder it runs in.
+ * @param {Seg} seg the command, run words included @param {Seg[]} segs every command of the text
+ * @param {string} dir @param {Writes} out */
+function ghCall(seg, segs, dir, out) {
+  const args = stripRunWords(seg).slice(1);
   if (!isOwnerOnlyGhWrite(args)) return;
-  const named = repoFlag(args);
-  if (named) {
-    out.repos.push(named);
+  const { path: words, named } = ghNamedRepos(seg, segs);
+  if (named.length) {
+    out.repos.push(...named);
     return;
   }
-  if (args[0] === "api") {
+  if (words[0] === "api") {
     const m = args.map((a) => API_REPO.exec(a)).find(Boolean);
-    out.repos.push(m ? `${m[1]}/${m[2]}` : null);
+    out.repos.push(m ? normRepo(`${m[1]}/${m[2]}`) : null);
     return;
   }
-  const word = args[0] === "repo" ? args.slice(2).find((a) => REPO_WORD.test(a)) : undefined;
-  if (word) out.repos.push(word);
+  const word = words[0] === "repo" ? words.slice(2).find((a) => REPO_WORD.test(a) || a.includes("://")) : undefined; // prettier-ignore
+  if (word) out.repos.push(/[$`]/.test(word) ? null : normRepo(word));
   else out.ghHere.push(dir);
 }
 
@@ -217,32 +214,71 @@ function fileWrites(head, argv, dir) {
   return hit.filter(Boolean).map((w) => at(dir, w));
 }
 
-/** One command's argv (run words dropped) in folder `dir`. @param {string[]} argv
- * @param {string} dir @param {Writes} out */
-function readArgv(argv, dir, out) {
+/** One command in folder `dir`: its redirections and its argv (run words dropped).
+ * @param {Cmd} cmd @param {Seg[]} segs every command of the text @param {string} dir
+ * @param {Writes} out */
+function readCmd(cmd, segs, dir, out) {
+  cmd.words.forEach((w, i) => {
+    const file = cmd.words[i + 1];
+    if (w.redir && !w.dup && OUT_REDIR.test(w.text) && file?.operand && !file.expand)
+      out.paths.push(at(dir, file.text));
+  });
+  const argv = stripRunWords(cmd.argv);
   const head = baseName(argv[0] ?? "");
   if (head === "git") gitCall(argv.slice(1), dir, out);
-  else if (head === "gh") ghCall(argv.slice(1), dir, out);
+  else if (head === "gh") ghCall(cmd.argv, segs, dir, out);
   else if (head === "issuekit") issuekitCall(argv.slice(1), dir, out);
   else if (head === "node" && /^issuekit(\.js)?$/.test(baseName(argv[1] ?? "")))
     issuekitCall(argv.slice(2), dir, out);
   else out.paths.push(...fileWrites(head, argv, dir));
 }
 
-/** Everything `command`, run in the folder `cwd` (absolute), writes. A `cd` the reader cannot
- * follow leaves the command in `cwd`. Throws when the reader cannot read the command.
+/** Where one command moves the shell's folder, as written: null when it does not move it. Throws
+ * when the folder cannot be read from the words (an expansion, an option, `cd -`, `popd`, a
+ * `pushd` with no folder). @param {Cmd} cmd @returns {string | null} */
+function moveTarget(cmd) {
+  const argv = stripRunWords(cmd.argv);
+  const i = ["builtin", "command"].includes(argv[0] ?? "") ? 1 : 0;
+  const head = argv[i] ?? "";
+  if (head === "popd") throw new Error("popd");
+  if (head !== "cd" && head !== "pushd") return null;
+  const args = argv.slice(i + 1);
+  if (!args.length && head === "cd") return "~";
+  const to = args[0] ?? "";
+  if (args.length !== 1 || to.startsWith("-") || /[$`*?[\]{}]|^~[^/]/.test(to))
+    throw new Error("unread folder");
+  return to;
+}
+
+/** Every folder command `k` may run in when `folderAt` cannot tell: `cwd`, and each earlier folder
+ * change of its own shell applied or not. Throws when a change cannot be read (`moveTarget`).
+ * @param {Cmd[]} cmds @param {number} k @param {string} cwd @returns {string[]} */
+function possibleFolders(cmds, k, cwd) {
+  const groups = cmds[k]?.groups ?? [];
+  let dirs = [cwd];
+  for (const cmd of cmds.slice(0, k)) {
+    if (!cmd.groups.every((g, n) => groups[n] === g)) continue;
+    const to = moveTarget(cmd);
+    if (to !== null) dirs = [...new Set([...dirs, ...dirs.map((d) => at(d, to))])];
+  }
+  return dirs;
+}
+
+/** Everything `command`, run in the folder `cwd` (absolute), writes. A command whose folder the
+ * reader cannot follow is read in every folder it may run in (`possibleFolders`) when it writes
+ * there. Throws when the reader cannot read the command or such a folder.
  * @param {string} command @param {string} cwd @returns {Writes} */
 export function commandWrites(command, cwd) {
   const out = none();
   const cmds = lexCommands(command);
+  const segs = cmds.map((c) => c.argv);
   cmds.forEach((cmd, k) => {
-    const dir = at(cwd, folderAt(cmds, k).dir ?? "");
-    cmd.words.forEach((w, i) => {
-      const file = cmd.words[i + 1];
-      if (w.redir && !w.dup && OUT_REDIR.test(w.text) && file?.operand && !file.expand)
-        out.paths.push(at(dir, file.text));
-    });
-    readArgv(stripRunWords(cmd.argv), dir, out);
+    const known = folderAt(cmds, k).dir;
+    const probe = none();
+    if (known === null) readCmd(cmd, segs, cwd, probe);
+    const here = probe.paths.length > 0 || probe.ghHere.length > 0;
+    const dirs = known !== null ? [at(cwd, known)] : here ? possibleFolders(cmds, k, cwd) : [cwd];
+    for (const dir of dirs) readCmd(cmd, segs, dir, out);
   });
   return out;
 }

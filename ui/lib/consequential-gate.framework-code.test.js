@@ -18,6 +18,8 @@ const SOURCE = realpathSync(fileURLToPath(new URL("../..", import.meta.url)));
 const tmp = realpathSync(testTempDir("xm-fwcode-gate-"));
 const home = path.join(tmp, "home");
 mkdirSync(home);
+const xdg = path.join(tmp, "xdg");
+mkdirSync(xdg);
 
 // The framework fixture: the running install of these tests. Its hooks are copies of this
 // checkout's (no framework-root.generated, so the hook's root is the fixture), its `ui` a link.
@@ -48,7 +50,7 @@ writeFileSync(path.join(FRAMEWORK, ".xenomoon.json"), JSON.stringify({ projects 
  * @returns {Promise<{ decision: string, reason: string }>} */
 function gate({ gate: script = GATE, start, claude, tool, input, cwd = project }) {
   /** @type {NodeJS.ProcessEnv} */
-  const env = { ...process.env, HOME: home, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" }; // prettier-ignore
+  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: xdg, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" }; // prettier-ignore
   for (const k of ["CLAUDE_PROJECT_DIR", "XENOMOON_PROJECT_DIR", "XENOMOON_PROJECT_SESSION"]) delete env[k]; // prettier-ignore
   if (start) env.XENOMOON_PROJECT_DIR = start;
   if (claude) env.CLAUDE_PROJECT_DIR = claude;
@@ -77,6 +79,8 @@ test("a project session's edit, push and merge on the framework are refused: fil
     gate({ start: project, tool: "Bash", input: { command: `cd ${FRAMEWORK} && gh pr merge 5` } }),
     gate({ start: project, tool: "Bash", input: { command: "issuekit framework-fix start 5" } }),
     gate({ start: project, tool: "Bash", input: { command: MERGE_FW } }),
+    gate({ start: project, tool: "Bash", input: { command: "gh release create v9 -R github.com/acme/xenomoon" } }), // prettier-ignore
+    gate({ start: project, tool: "Bash", input: { command: `cd ${FRAMEWORK} || exit 1; git commit -am x` } }), // prettier-ignore
   ]);
   for (const g of got) assert.deepEqual(g, DENIED);
   assert.match(FRAMEWORK_CODE_DENY, /file an issue/);

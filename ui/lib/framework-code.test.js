@@ -9,6 +9,7 @@ import path from "node:path";
 import { testTempDir } from "./test-temp-dir.js";
 import {
   FRAMEWORK_CODE_DENY,
+  FRAMEWORK_CODE_UNREAD,
   FRAMEWORK_MARKERS,
   codeContext,
   commandRefusal,
@@ -250,6 +251,66 @@ test("round 2, fix 3: a project in a folder of a framework checkout owns its fol
   assert.equal(editRefusal(ctx, path.join(nested, "src", "a.js"), nested), null);
   assert.equal(editRefusal(ctx, path.join(fwProject, "ui", "a.js"), nested), FRAMEWORK_CODE_DENY);
   assert.equal(editRefusal(ctx, path.join(fwWorktree, "ui", "a.js"), nested), FRAMEWORK_CODE_DENY);
+});
+
+test("round 3, fix 1 and 3: every way of naming the framework repo is refused; the project's own repo passes in any form", () => {
+  const refused = [
+    `gh release create v9 -R github.com/${FW}`,
+    `gh workflow run ci.yml -R https://github.com/${FW}.git`,
+    `gh secret set K -R=${FW}`,
+    `gh pr merge 5 -dR ${FW}`,
+    `gh -R ${FW} release create v9`,
+    `GH_REPO=${FW} gh release create v9`,
+    `env GH_REPO=https://github.com/${FW} gh workflow run ci.yml`,
+    `export GH_REPO=acme/x; gh release create v9`,
+    `gh pr merge https://github.com/${FW}/pull/5`,
+    `gh repo edit https://github.com/${FW} --description d`,
+    `git push --repo=https://github.com/${FW}.git main`,
+    `gh release create v9 -R git@github.com:${FW}.git`,
+    "gh release create v9 -R $REPO",
+    "gh release create v9 -R acme",
+  ];
+  for (const cmd of refused) assert.equal(fromProject(cmd), FRAMEWORK_CODE_DENY, cmd);
+  const passes = [
+    "gh release create v9 -R github.com/acme/x",
+    "gh pr merge 5 -R https://github.com/acme/x.git",
+    "gh pr merge 5 -R=acme/x",
+    "GH_REPO=acme/x gh release create v9",
+    "gh pr merge https://github.com/acme/x/pull/5",
+    "gh repo edit https://github.com/acme/x --description d",
+    "git push --repo=https://github.com/acme/x.git main",
+    `gh issue create -R github.com/${FW} --title t --body b`,
+  ];
+  for (const cmd of passes) assert.equal(fromProject(cmd), null, cmd);
+  assert.equal(commandRefusal(asFramework, `gh release create v9 -R github.com/${FW}`, fwProject, deps), null); // prettier-ignore
+});
+
+test("round 3, fix 2: a write in a folder the reader cannot follow is judged in every folder it may be, or refused", () => {
+  const home = process.env.HOME;
+  process.env.HOME = tmp;
+  try {
+    const refused = [
+      "cd ~/install && git commit -am x",
+      `cd ${install} || exit 1; git commit -am x`,
+      `cd ${install} && echo x | tee ui/a.js`,
+      `pushd ${install} && rm ui/a.js`,
+      `cd ${install} | cat; gh pr create --title t --body b`,
+    ];
+    for (const cmd of refused) assert.equal(fromProject(cmd), FRAMEWORK_CODE_DENY, cmd);
+    const unread = ['cd "$DIR" && git commit -am x', "pushd /a && popd && rm a.js"];
+    for (const cmd of unread) assert.equal(fromProject(cmd), FRAMEWORK_CODE_UNREAD, cmd);
+    const passes = [
+      "cd src || exit 1; git commit -am x",
+      "cd src && echo x | tee a.js",
+      "pushd src && rm a.js",
+      "cd ~/alpha-app && git commit -am x",
+      'cd "$DIR" && ls',
+      `cd ~/install && cat ui/orchestrator-spine.md`,
+    ];
+    for (const cmd of passes) assert.equal(fromProject(cmd), null, cmd);
+  } finally {
+    process.env.HOME = home;
+  }
 });
 
 test("the hook's answer: edits and commands of a project session only; a read passes", () => {

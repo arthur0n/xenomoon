@@ -19,7 +19,7 @@ import { z } from "zod";
 import { getKimiConfig, PROJECT_DIR } from "../core/config.js";
 import { startExternalRun } from "../core/external-runs.js";
 import { applyOp } from "../features/tasks/tasks-store.js";
-import { ALWAYS_BUTTONS, ownerWords } from "../../lib/permission-buttons.js";
+import { ALWAYS_BUTTONS, ownerWords, withOwnerWords } from "../../lib/permission-buttons.js";
 import { startAcpClient, ACP_PROTOCOL_VERSION } from "../integrations/acp/acp-client.js";
 import {
   createKimiWorktree,
@@ -138,9 +138,12 @@ function preferenceOrder(allow, always, other = false) {
 /** Answer an ACP `session/request_permission` through the session's ONE permission gate, so
  * Kimi's approvals render as the same inline cards as every other agent (kimi-chipped).
  * In read-only mode, mutating tool kinds are auto-denied without prompting.
+ * Other (#306): Kimi's ACP reply has no text field, so the owner's words go to the main agent
+ * that started the run, as one turn; Kimi gets the refusal. Exported for the tests.
  * @param {unknown} params @param {WaitFor} waitFor @param {boolean} readOnly
+ * @param {Push} push @param {string} runId
  * @returns {Promise<unknown>} */
-async function answerPermission(params, waitFor, readOnly) {
+export async function answerPermission(params, waitFor, readOnly, push, runId) {
   const p =
     /** @type {{ toolCall?: { title?: string, kind?: string, rawInput?: unknown }, options?: AcpOption[] }} */ (
       params ?? {}
@@ -155,7 +158,31 @@ async function answerPermission(params, waitFor, readOnly) {
     typeof raw === "object" && raw !== null ? raw : { description: toolName }
   );
   const card = { toolName, input, agent: "kimi", buttons: ALWAYS_BUTTONS };
-  return permissionOutcome(options, await waitFor("permission", card));
+  const reply = await waitFor("permission", card);
+  deliverWords(push, runId, toolName, ownerWords(reply));
+  return permissionOutcome(options, reply);
+}
+
+/** Push the owner's Other words to the main agent, if any. A failed push never stops Kimi's
+ * refusal. @param {Push} push @param {string} runId @param {string} toolName @param {string} words */
+function deliverWords(push, runId, toolName, words) {
+  if (!words) return;
+  try {
+    push(wordsTurn(runId, toolName, words));
+  } catch {
+    /* session gone — nothing to deliver to; Kimi still gets the refusal */
+  }
+}
+
+/** The synthetic user turn that brings the owner's Other words on Kimi's card to the main agent.
+ * @param {string} runId @param {string} toolName @param {string} words @returns {SDKUserMessage} */
+function wordsTurn(runId, toolName, words) {
+  const line = `[Kimi — run ${runId} asked to use ${toolName}; the owner refused it.]`;
+  return {
+    type: "user",
+    parent_tool_use_id: null,
+    message: { role: "user", content: [{ type: "text", text: withOwnerWords(line, words) }] },
+  };
 }
 
 /** The ACP outcome of the owner's reply on Kimi's permission card. Exported for the tests.
@@ -346,9 +373,9 @@ function messageChunk(params) {
 /** Open the ACP session (spawn kimi acp in `cwd`, initialize, session/new). `readOnly`
  * auto-denies mutating permission requests (reviewer mode); `onAgentText` accumulates the
  * agent's streamed message (the reviewer's deliverable).
- * @param {{ cwd: string, send: Send, waitFor: WaitFor, readOnly: boolean, onAgentText: (t: string) => void }} deps
+ * @param {{ cwd: string, send: Send, push: Push, runId: string, waitFor: WaitFor, readOnly: boolean, onAgentText: (t: string) => void }} deps
  * @returns {Promise<{ client: import("../integrations/acp/acp-client.js").AcpClient, sessionId: string }>} */
-async function openSession({ cwd, send, waitFor, readOnly, onAgentText }) {
+async function openSession({ cwd, send, push, runId, waitFor, readOnly, onAgentText }) {
   const client = startAcpClient({
     command: "kimi",
     args: ["acp"],
@@ -362,7 +389,7 @@ async function openSession({ cwd, send, waitFor, readOnly, onAgentText }) {
     },
     onRequest: (method, params) => {
       if (method === "session/request_permission")
-        return answerPermission(params, waitFor, readOnly);
+        return answerPermission(params, waitFor, readOnly, push, runId);
       return Promise.reject(new Error(`unsupported client method: ${method}`));
     },
   });
@@ -460,6 +487,8 @@ export function makeKimiTool({ send, push, waitFor }) {
         opened = await openSession({
           cwd: dir ?? PROJECT_DIR,
           send,
+          push,
+          runId,
           waitFor,
           readOnly: role === "reviewer",
           onAgentText: (t) => {

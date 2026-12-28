@@ -107,10 +107,12 @@ async function gateImageRead({ session, waitFor, log, toolName, input, agent }) 
     log("auto", { type: "permission", toolName, policy: "image-read-denied" });
     return { behavior: /** @type {const} */ ("deny"), message: SCREENSHOT_STUB };
   }
-  const { allow } = await waitFor("permission", { toolName, input, agent, buttons: ONCE_BUTTONS });
-  return allow
+  const reply = await waitFor("permission", { toolName, input, agent, buttons: ONCE_BUTTONS });
+  // Other (#288, #306): his words are a no; the agent gets them with the refusal.
+  const words = ownerWords(reply);
+  return reply.allow && !words
     ? { behavior: /** @type {const} */ ("allow"), updatedInput: input }
-    : { behavior: /** @type {const} */ ("deny"), message: SCREENSHOT_STUB };
+    : { behavior: /** @type {const} */ ("deny"), message: withOwnerWords(SCREENSHOT_STUB, words) };
 }
 
 // ── Orchestrator gates (D9-priors-beat-prose) ────────────────────────────────

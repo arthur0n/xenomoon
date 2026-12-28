@@ -72,8 +72,9 @@ never work around it.
   How far of that issue and needs a Codex review of the head commit.
 - **The bound project stays pure.** The framework reads it in place. Project-side state
   is confined to `<project>/.xenomoon/` (task board `tasks.json`, `promotions.json`,
-  `autonomous.json`, handoffs, deleted at each server start) and project-owned capabilities in `<project>/.claude/`
-  that the learning loop authors for that project.
+  `autonomous.json`, handoffs) and project-owned capabilities in `<project>/.claude/`
+  that the learning loop authors for that project. Only the `.xenomoon/handoffs/` folder is
+  deleted at each server start.
 
 ## Stable layout — directions, not inventory
 

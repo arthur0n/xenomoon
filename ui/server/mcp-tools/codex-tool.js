@@ -1,6 +1,6 @@
 // mcp__ui__codex — the Hive's handle on the external OpenAI Codex reviewer.
 //
-// Codex is somebody else's model on somebody else's billing, so it is wired the way Hermes and
+// Codex is somebody else's model, so it is wired the way Hermes and
 // Kimi are: an in-process MCP tool that spawns the vendored companion CLI, relays progress to the
 // feed, and returns a DISTILLED receipt. It deliberately does NOT go through a Claude sub-agent —
 // the old `codex-review` agent burned a sonnet turn to read the companion's JSON and summarize it,
@@ -12,9 +12,10 @@
 // verdict in the same turn it asked for it — so this awaits the run instead of delivering findings
 // later as a synthetic turn. The wall-clock cap keeps "blocking" from meaning "forever".
 //
-// Consent: a flow action (#158): canUseTool allows it with no card once every refusal has passed
+// The call asks nothing: the owner switched Codex on at setup, so it is a flow action (#158) and
+// canUseTool allows it with no card once every refusal has passed
 // (session-permissions.js `flowAction`, as for HERMES_TOOL). The `require-codex-consent` Bash hook covers every
-// OTHER path to the same spend: user-typed `/codex:*` slash commands, the companion's `task`
+// OTHER path to Codex: user-typed `/codex:*` slash commands, the companion's `task`
 // verb (the rescue path), and the raw `codex` binary.
 import { statSync } from "node:fs";
 import path from "node:path";
@@ -350,7 +351,7 @@ const CODEX_SCHEMA = {
     .enum(["review", "adversarial-review", "audit", "pr-review"])
     .optional()
     .describe(
-      "'review' (default) — Codex's native review of the target diff (mergeability headline). 'adversarial-review' — high-precision challenge to the approach; one strong objection by design; with `issue` it instead attacks that issue's approved Design, read from the board, before any code exists. 'audit' — exhaustive enumeration of every defect against a severity ladder; slowest and priciest; with `only` it re-checks just that scope. 'pr-review' — before a merge: reviews the pull request of the `cwd` tree's branch (base…head) with a fixed attack list, posts the receipt on the PR (head commit + verdict) and, on a P0/P1, sends `issue` back to Fix.",
+      "'review' (default) — Codex's native review of the target diff (mergeability headline). 'adversarial-review' — high-precision challenge to the approach; one strong objection by design; with `issue` it instead attacks that issue's approved Design, read from the board, before any code exists. 'audit' — exhaustive enumeration of every defect against a severity ladder; slowest; with `only` it re-checks just that scope. 'pr-review' — before a merge: reviews the pull request of the `cwd` tree's branch (base…head) with a fixed attack list, posts the receipt on the PR (head commit + verdict) and, on a P0/P1, sends `issue` back to Fix.",
     ),
   base: z
     .string()
@@ -378,7 +379,7 @@ const CODEX_SCHEMA = {
     .enum(["low", "medium", "high", "xhigh"])
     .optional()
     .describe(
-      "audit and design attack: reasoning effort. Default 'high' — exhaustiveness costs spend.",
+      "audit and design attack: reasoning effort. Default 'high' — exhaustiveness costs time.",
     ),
   businessRules: z
     .string()
@@ -573,20 +574,19 @@ export function makeCodexTool(send, deps = {}, key) {
   const prDeps = { gh: deps.gh ?? PR.defaultGh, flow: deps.flow ?? PR.defaultFlow(send, key), claude: deps.claude }; // prettier-ignore
   return tool(
     "codex",
-    "Run ONE code review through your external Codex coworker (OpenAI's model, OpenAI's billing — " +
-      "your Anthropic plan does not cover it) and get back a distilled receipt: verdict, findings " +
-      "as one-liners, next steps, plus the path to the full review on disk. BLOCKING — a review is " +
+    "Run ONE code review through your external Codex coworker (OpenAI's model) and get " +
+      "back a distilled receipt: verdict, findings as one-liners, next steps, plus the path to the full review on disk. BLOCKING — a review is " +
       "a quality gate, so this returns when the review is done (minutes, not seconds). " +
       'kind:"review" is Codex\'s native review of the diff; kind:"adversarial-review" challenges ' +
       'the approach itself and returns schema-checked findings; kind:"audit" enumerates EVERY ' +
-      "defect against a severity ladder (slowest and priciest). To attack the approved DESIGN of " +
+      "defect against a severity ladder (slowest). To attack the approved DESIGN of " +
       'an issue (before any code), pass kind:"adversarial-review" + issue: the tool reads that ' +
       "Design from the board. To re-check a " +
       'fix without a full re-audit, pass kind:"audit" + only. Before a merge, pass ' +
       'kind:"pr-review" + issue + cwd: the receipt goes on the PR. Pass cwd to review a git ' +
       "worktree instead of the bound project. Read-only: Codex never edits, " +
-      "stages, or commits. The permission prompt on this call IS the human's consent — do not " +
-      "offer a review in chat first and do not ask twice. One round per slice is the default.",
+      "stages, or commits. The call asks nothing. Review rounds follow the flow " +
+      "(`plugin/docs/flow/fix.md`).",
     CODEX_SCHEMA,
     async (input) => {
       const kind = input.kind ?? "review";

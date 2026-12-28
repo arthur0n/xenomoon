@@ -14,9 +14,9 @@ When the answer arrives, the delivery turn names the file and files no board tas
 
 - `USABLE` → use the checked answer. No `researcher` runs.
 - `NOT USABLE` counts as a failed Hermes run: make ONE new call with a narrower question; if that fails too, dispatch the `researcher`. Hermes off or not configured → the `researcher` directly.
-- The files in `.xenomoon/research/` are temporary: the feedback verdict settles each one (below). To keep a research in the project's library, bring it in on the owner's word, through the `researcher`'s record path. An adopt/route decision is a card (`mcp__ui__ask` with the issue number). Each Hermes research call is gated (allow/deny); the feedback asks nothing.
+- The files in `.xenomoon/research/` are temporary: the feedback verdict settles each one (below). To keep a research in the project's library, bring it in on the owner's word, through the `researcher`'s record path. An adopt/route decision is a card (`mcp__ui__ask` with the issue number). A Hermes call and its feedback ask nothing.
 
-### Make Hermes compound (self-improvement is why it's worth the cost)
+### Make Hermes compound
 
 Hermes' `memory` + `skills` toolsets are its own brain — but they only compound if dispatches are shaped for it (its skill retrieval is LITERAL description-matching at run start; no semantic search):
 
@@ -25,7 +25,7 @@ Hermes' `memory` + `skills` toolsets are its own brain — but they only compoun
 - **Reuse the same vocabulary across runs.** Hermes re-selects a saved skill by literally reading its one-line description against the new task. Drifting nouns ("RN" vs "React Native") makes a good skill go unread.
 - **Its brain lags by one run.** Memory renders into its prompt at run start; anything learned in run N only changes behavior from run N+1. Don't expect a same-run fix.
 - **Its brain is tiny and shared** (~2,200 chars of agent memory in the hub's one Hermes profile, shared across every project and domain of the hub). Project trivia never goes to it — that belongs in our library. Only durable stack facts that serve every project.
-- **Hermes never touches this project.** It investigates and reports; adoption is the fact-check → researcher → `library/` → human verdict → promote path. Each dispatch is gated.
+- **Hermes never touches this project.** It investigates and reports; adoption is the fact-check → researcher → `library/` → human verdict → promote path.
 
 ### Feedback
 

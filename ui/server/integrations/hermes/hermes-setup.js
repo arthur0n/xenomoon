@@ -527,7 +527,7 @@ function printNext() {
     console.log("     (A new API_SERVER_KEY was generated — restart any already-running gateway.)");
   }
   console.log("  2. Verify the link:  npm run hermes:check   (⚙ Settings → Test connection too)");
-  console.log("\nThen give the Hive a research task and approve the Hermes call: it runs in the");
+  console.log("\nThen give the Hive a research task: it runs in the");
   console.log("background, streams progress, and delivers its findings back into your feed.");
 }
 

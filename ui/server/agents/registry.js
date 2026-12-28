@@ -70,7 +70,7 @@ export const AGENT_REGISTRY = [
     id: "hermes",
     label: "Hermes",
     blurb:
-      "An external Hermes Agent the Hive can use as its main researcher. Only the Hive calls it; every dispatch is gated (allow/deny). Hermes is advisory — it investigates and returns findings; it never writes files or adopts anything. Separate program with its own model and billing (your Anthropic plan does not cover it); you run it locally and point Xenomoon at it.",
+      "An external Hermes Agent the Hive can use as its main researcher. Only the Hive calls it; you switch it on at setup, and a call asks nothing. Hermes is advisory — it investigates and returns findings; it never writes files or adopts anything. Separate program with its own model and billing (your Anthropic plan does not cover it); you run it locally and point Xenomoon at it.",
     docHref: "https://hermes-agent.nousresearch.com/",
     runbook: "HERMES.md",
     roles: ["researcher", "critic"],
@@ -152,7 +152,7 @@ export const AGENT_REGISTRY = [
     id: "codex",
     label: "Codex",
     blurb:
-      "OpenAI's Codex as an optional, on-demand code reviewer. When on, the Hive reviews a diff via the mcp__ui__codex tool (one permission prompt per review) and you can still type /codex:review or /codex:adversarial-review yourself. Advisory and never auto-runs. Billed to your ChatGPT/OpenAI account — your Anthropic plan doesn't cover it; Codex owns the credential (codex login), Xenomoon never sees it.",
+      "OpenAI's Codex as an optional, on-demand code reviewer. When on, the Hive reviews a diff via the mcp__ui__codex tool (you switch it on at setup, and a call asks nothing) and you can still type /codex:review or /codex:adversarial-review yourself. Advisory. Billed to your ChatGPT/OpenAI account — your Anthropic plan doesn't cover it; Codex owns the credential (codex login), Xenomoon never sees it.",
     docHref: "https://developers.openai.com/codex/",
     runbook: "CODEX.md",
     roles: ["reviewer"],

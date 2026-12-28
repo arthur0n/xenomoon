@@ -247,8 +247,8 @@ npm run bind-project-path -- --hermes-off   # turn it back off
 
 Start a session and give the Hive a **capability / tooling / knowledge-gap** task
 (e.g. _"research the best Godot 4 approach for X"_) — optionally naming a persona ("have the
-**critic** stress-test …"). When the Hive calls `mcp__ui__hermes`, **approve it in the permission
-gate**. It's **fire-and-forget**: the call returns at once and you keep working — Hermes runs in
+**critic** stress-test …"). You switched Hermes on at setup, so when the Hive calls
+`mcp__ui__hermes` the call **asks nothing**. It's **fire-and-forget**: the call returns at once and you keep working — Hermes runs in
 the background and a watcher streams progress to the feed (the **Hermes** lines, colored per
 persona). There is **no callback**: when the run finishes, the watcher **reads** the result from the
 runs API (`GET /v1/runs/{id}`) and delivers it as a new message. The Hive then hands those findings

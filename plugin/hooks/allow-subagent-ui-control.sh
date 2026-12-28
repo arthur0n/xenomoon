@@ -34,7 +34,8 @@
 #         can't tell a foreground sub-agent from a backgrounded one (no flag in the payload).
 #         Backgrounded agents use mcp__ui__ask instead — it posts to the task panel.
 #       - mcp__ui__autonomous / mcp__ui__compact — Hive/orchestrator-only control surfaces.
-#       - mcp__ui__hermes — a real billable side-effect; stays per-call gated.
+#       - mcp__ui__hermes — a real side-effect on an outside service, so this hook never
+#         grants it; the normal permission layer decides (a foreground call asks nothing).
 #
 # Reads the PreToolUse payload on stdin; emits an allow decision (exit 0) only for a
 # sub-agent, otherwise exits silently so the normal permission layer decides.

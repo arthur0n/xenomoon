@@ -12,7 +12,7 @@ We don't reinvent the reviewer — we vendor OpenAI's official Claude Code plugi
 the `codex:codex-rescue` subagent, and its structured review output, unchanged.
 
 > **On-demand only.** We deliberately do **not** enable the plugin's opt-in Stop-hook "review
-> gate" (it can spin up long Claude↔Codex loops). Reviews run only when you ask for them.
+> gate" (it can spin up long Claude↔Codex loops). Reviews run where the flow says, or when you type a command.
 
 ## Prerequisites
 
@@ -95,25 +95,22 @@ subagent. Everything is advisory — nothing auto-applies.
 
 ### Review, adversarial-review, audit
 
-The tool offers three kinds, calibrated differently — cheapest/fastest first:
+The tool offers three kinds, calibrated differently — fastest first:
 
 - **`review`** — Codex's native diff review: a mergeability headline. Ignores focus text.
 - **`adversarial-review`** — a high-precision challenge to the approach; its template prefers
   **one strong finding** by design. For "is this change sound?".
 - **`audit`** — an exhaustive adversarial enumeration under a framework-authored rubric (severity
   ladder `[P0]..[P3]`, a `TOTAL:` count, read-only — it runs the companion's `task` verb, never
-  with write access). Slowest and priciest. For "list everything wrong".
+  with write access). Slowest. For "list everything wrong".
 
 **Worktrees:** `mcp__ui__codex({ cwd })` reviews a git worktree instead of the bound project's
 main checkout; the full review is still parked under the bound project's `.xenomoon/codex/`, and
 every receipt names the `tree:` it actually reviewed.
 
-> **Consent-gated, not incapable.** Slash commands only run when **you** type them (the SDK
-> can't expand a slash command on its own) — but the orchestrator _can_ run Codex directly via
-> that companion CLI. Because Codex has its own billing and takes time, the framework's policy is
-> that it **offers first and runs only on your OK**, so it never fires a review unprompted. That's
-> a deliberate guardrail, not a capability limit — don't let the agent tell you it "can't" launch
-> Codex.
+> **A call asks nothing.** You switch Codex on at setup; that is your decision about its cost, so the
+> orchestrator runs a review where the flow says, with no question first. Slash commands still run
+> only when **you** type them.
 
 ## Reviewing the **framework**
 

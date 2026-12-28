@@ -42,9 +42,6 @@ Run the project's own commands, and know which is which:
 
 - **This stack's usual suspects** — data scoping / tenancy leaks, the auth adapter boundary, and
   enum/label drift — are passed as focus for the Review step.
-- **Codex bills on OpenAI's account** (the user's own, not the Anthropic plan) and is slow, an
-  `audit` the slowest of all — so say that you are launching a billed review, and which kind,
-  before you start it.
 
 ## Design stops
 

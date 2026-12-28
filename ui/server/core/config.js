@@ -248,8 +248,8 @@ export const LIBRARY_TOOL = "mcp__ui__library";
 // investigation half of research to an external Hermes Agent. Unlike the UI-control
 // tools above it is a REAL side effect (a billable network call); it is one of the flow's own
 // actions, allowed by canUseTool with no card once every refusal has passed (owner decision,
-// #158: session-permissions.js `flowAction`). Granted to the Hive only: no sub-agent
-// frontmatter lists it, so only the foreground Hive can call it.
+// #158: session-permissions.js `flowAction`). Only the Hive and the
+// debrief agent call it (`plugin/agents/debrief.md` lists it in its frontmatter).
 export const HERMES_TOOL = "mcp__ui__hermes";
 
 // In-process MCP tool the HIVE calls to delegate a discrete implementation task to the
@@ -392,7 +392,7 @@ export function saveHermesConfig(patch) {
  * effect WITHOUT a server restart (session.js re-reads it when a new session starts).
  * There is no secret here — Codex auth lives in the local `codex` CLI (`codex login`).
  * `costBasis` is auto-detected by codex-check from the login mode (ChatGPT account =
- * "subscription" → zero marginal cost, use freely; API key = "metered" → deliberate).
+ * "subscription"; API key = "metered"). Setup information only: no session text reads it.
  * @returns {{ enabled: boolean, roles: string[], costBasis: "subscription" | "metered" }} */
 /** @typedef {import("../../lib/project-settings.js").ActionPolicy} ActionPolicy */
 /**
@@ -579,32 +579,12 @@ export function getIssuekitBlock() {
     "A bare `issuekit` on PATH is not necessarily this one: an older standalone copy shadows it on some machines, and it predates the `commit` verb — so the commit stage fails with `Unknown command: commit`. That is a wrong-program error, not a broken stage; use the path above and it goes away.",
   ].join("\n");
 }
-/** Cost doctrine injected into the Codex block per the detected auth economics: a
- * subscription login has ZERO marginal cost, so quality is free and the default flips
- * from "dispatch deliberately" to "offer and use at every natural gate". */
-const CODEX_COST_DOCTRINE = {
-  subscription:
-    "**Billing: the user's ChatGPT SUBSCRIPTION — zero marginal cost.** Quality here is " +
-    "free; rationing it is the mistake. Use it at every natural quality gate — " +
-    "post-implement, pre-commit, pre-push, post-merge — and on any diff you are less " +
-    "than sure about, ALWAYS by calling `mcp__ui__codex`. The harness " +
-    "permission prompt on that call IS the consent: never offer in chat first, " +
-    "never ask twice, never route around the prompt. One review round per slice is the " +
-    "default; further rounds need the human's go.",
-  metered:
-    "It runs on OpenAI's own model with its **own METERED billing** (NOT the user's " +
-    "Anthropic plan), and a real review takes time — dispatch deliberately at decision " +
-    "points, not habitually: a significant feature or refactor, an explicit ask for a review or " +
-    "audit, a capability about to be promoted. A single-function tweak does not warrant the " +
-    "cost.",
-};
-
 /** @returns {string} */
 export function getCodexBlock() {
-  const { costBasis } = getCodexConfig();
-  return readFileSync(path.join(UI_DIR, "codex-block.md"), "utf8")
-    .replaceAll("{{CODEX_COMPANION}}", CODEX_COMPANION)
-    .replaceAll("{{CODEX_COST_DOCTRINE}}", CODEX_COST_DOCTRINE[costBasis]);
+  return readFileSync(path.join(UI_DIR, "codex-block.md"), "utf8").replaceAll(
+    "{{CODEX_COMPANION}}",
+    CODEX_COMPANION,
+  );
 }
 
 /** The orchestrator's block for a project with Codex switched off: the review tool runs the Claude
@@ -613,33 +593,34 @@ export function getClaudeReviewerBlock() {
   return readFileSync(path.join(UI_DIR, "claude-reviewer-block.md"), "utf8");
 }
 
-/** One compact economics table for the orchestrator: which workers are marginal-free
- * (subscription/plan — spend them for quality by default) vs metered (deliberate).
- * Appended to every session prompt; ~10 lines, try-and-see calibration. @returns {string} */
+/** The one home of the owner's rule on money, appended to every session prompt: a worker he switched
+ * on at setup is called with no question and no cost talk; only a paid command of the project
+ * (`policy.spendPatterns`) raises a card. One row per worker that is on. @returns {string} */
 export function getEconomicsBlock() {
-  const codex = getCodexConfig();
   const rows = [
     "| worker | basis | default |",
     "|---|---|---|",
-    "| Claude sub-agents (the roster) | user's Claude plan — marginal-free | dispatch freely; pick the tier the task needs, never skip a gate to save tokens |",
+    "| Claude sub-agents (the roster) | the owner's Claude plan | dispatch where the flow says; never skip a step to save tokens |",
   ];
-  if (codex.enabled)
+  if (getCodexConfig().enabled)
     rows.push(
-      codex.costBasis === "subscription"
-        ? "| Codex review | ChatGPT subscription — marginal-free | call `mcp__ui__codex` at EVERY quality gate; the permission prompt IS the consent, one round per slice |"
-        : "| Codex review | metered (OpenAI billing) | deliberate `mcp__ui__codex` calls at decision points; the permission prompt IS the consent |",
+      "| Codex review | switched on by the owner at setup | call `mcp__ui__codex` where the flow says (the design attack, Review, Fix, Publish); the call asks nothing |",
     );
   else
     rows.push(
-      "| Claude reviewer (Codex is off) | user's Claude plan — marginal-free | `mcp__ui__codex` runs it for the design attack, `audit` and `pr-review`: call it at EVERY quality gate, never skip one |",
+      "| Claude reviewer (Codex is off) | the owner's Claude plan | `mcp__ui__codex` runs it for the design attack, `audit` and `pr-review`, where the flow says |",
     );
   if (getHermesConfig().enabled)
-    rows.push("| Hermes research | metered API | deliberate dispatch; batch questions |");
+    rows.push(
+      "| Hermes research | switched on by the owner at setup | Hermes first for outside facts; the call asks nothing |",
+    );
   return (
     "## Worker economics\n\n" +
-    "Marginal-free capacity is for SPENDING on quality — the user pays the same either way. " +
-    "Metered capacity is deliberate. When a quality gate exists and the worker is " +
-    "marginal-free, running it is the default, skipping it is the exception.\n\n" +
+    "The owner decided the cost when he switched a worker on. Do not talk about cost. Do not use " +
+    "a worker less to save money. Do not ask in chat before a Codex or Hermes call. Run each " +
+    "worker where the flow says. A paid command of the project is separate: by default it raises " +
+    "an approval card (a call to a known AI API, or a command on the owner's list, " +
+    "`policy.spendPatterns`).\n\n" +
     rows.join("\n")
   );
 }

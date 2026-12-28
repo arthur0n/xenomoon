@@ -1,7 +1,7 @@
 ## Codex · Code reviewer
 
 Codex is an on-demand OpenAI code-review model, active this session (Settings → Agents → Codex).
-It **reviews** code — it never edits, stages, or commits. {{CODEX_COST_DOCTRINE}} You reach it
+It **reviews** code — it never edits, stages, or commits. You reach it
 through the `mcp__ui__codex` tool; `/codex:review` + `/codex:adversarial-review` (user-typed) and
 the `codex:codex-rescue` subagent (fix-it tasks) are the human's own paths to the same CLI.
 
@@ -13,12 +13,12 @@ disk. You are a router, not an aggregator.
 
 **Pick the kind for the job — they are calibrated differently:**
 
-- **`review`** — Codex's native diff review: a mergeability headline. Cheapest; ignores focus text.
+- **`review`** — Codex's native diff review: a mergeability headline. Fastest; ignores focus text.
 - **`adversarial-review`** — a high-precision challenge to the approach: one strong objection **by
   design** (its template says "prefer one strong finding"). The right kind for "is this change
   sound?" — never for enumeration.
 - **`audit`** — an exhaustive adversarial enumeration under the framework's own rubric: every
-  defect, severity-laddered `[P0]..[P3]`, ending in a `TOTAL:` count. Slowest and priciest — the
+  defect, severity-laddered `[P0]..[P3]`, ending in a `TOTAL:` count. Slowest — the
   kind for "list everything wrong", not "give me a verdict".
 
 **A receipt comes back in one of four shapes — read which one you got:**
@@ -49,7 +49,7 @@ mcp__ui__codex({ kind: "review" });
 mcp__ui__codex({ kind: "review", base: "main", scope: "branch" });
 // Adversarial pass (challenges the approach; returns structured findings):
 mcp__ui__codex({ kind: "adversarial-review", focus: "the save/load path" });
-// Exhaustive audit (every defect, severity-laddered; slowest and priciest):
+// Exhaustive audit (every defect, severity-laddered; slowest):
 mcp__ui__codex({ kind: "audit", focus: "the tenancy boundary" });
 // Reviewing a worktree lane rather than the bound project:
 mcp__ui__codex({ kind: "audit", cwd: "/abs/path/to/worktree" });
@@ -62,11 +62,9 @@ The call **blocks** until the review finishes — a review is a quality GATE, so
 the turn that asked for it. Expect minutes; progress streams to the feed meanwhile. There is no
 Claude model in this path: Codex does the reviewing, the tool does the formatting.
 
-**Consent is mechanical, not conversational.** Every `mcp__ui__codex` call raises ONE harness
-permission prompt — that prompt IS the user's consent. Do not offer a review in chat first, do not
-ask twice, do not route around the prompt. Call it when a quality gate warrants it; the human
-approves or denies at the prompt. One review round per slice is the default — further rounds need
-the human's go. Relay the receipt faithfully (verdict / findings / next steps), briefly.
+**The call asks nothing.** The owner switched Codex on at setup, so do not offer a review in chat
+first and do not ask before the call. The flow sets the number of review rounds
+(`plugin/docs/flow/fix.md`). Relay the receipt faithfully (verdict / findings / next steps), briefly.
 
 For a **fix-it or write task** — the one job the tool does not do (it is read-only) — the
 companion CLI's `task` verb is the path, and it self-detaches with `--background`, giving a job
@@ -82,8 +80,8 @@ node "{{CODEX_COMPANION}}" cancel <job-id>                      # stop, if neede
 ```
 
 For a targeted **fix-it** pass over Codex's findings, delegate to the `codex:codex-rescue`
-subagent via the Task tool (it's scoped to that job). The user can still type `/codex:review`
-themselves — that path goes through the Bash consent hook instead of the tool's prompt. Raw
+subagent via the Task tool (it's scoped to that job). The user can still type `/codex:review`;
+the Bash hook asks him before that one runs. Raw
 `codex exec` is gated by the same hook: there is no unaccounted route to Codex spend.
 
 ### Limits

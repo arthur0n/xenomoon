@@ -1,7 +1,7 @@
 // Hermes tool: the ONE bridge from the Xenomoon Hive to an external Hermes Agent
 // (https://hermes-agent.nousresearch.com/) running as a subordinate researcher coworker. Only the
-// Hive (orchestrator main loop) calls it — no sub-agent frontmatter grants it, and it has no
-// auto-allow branch in canUseTool, so every dispatch passes the per-call permission gate.
+// Hive (orchestrator main loop) and the debrief agent (its frontmatter lists it) call it. The owner
+// switched it on at setup, so a call asks nothing (session-permissions.js `flowAction`).
 //
 // FIRE-AND-FORGET UX, but delivery is READ, not pushed. Hermes' runs API has NO callback/webhook:
 // POST /v1/runs returns a run_id at once and the agent loops server-side. We never block the Hive
@@ -543,9 +543,9 @@ export function makeHermesTool(send, push, { pollMs = POLL_INTERVAL_MS, loginPro
       "works in the background, streams progress to the feed, and delivers its answer to you LATER " +
       "as a new message — so DO NOT wait on it; continue or wrap up the turn. Pick a `persona`: " +
       "'researcher' (default — cited answer) or 'critic' (adversarially stress-test a claim). ONLY " +
-      "the Hive calls this. Hermes is advisory — it never writes into the project; its answer is " +
+      "the Hive and the debrief agent call this. Hermes is advisory — it never writes into the project; its answer is " +
       "saved to a file, and the next step is the xenomoon:fact-checker agent on that file, not the " +
-      "researcher. Gated (allow/deny) per call. If it reports Hermes is off/unconfigured, dispatch " +
+      "researcher. The call asks nothing. If it reports Hermes is off/unconfigured, dispatch " +
       "the xenomoon:researcher agent directly.",
     {
       task: z.string().describe("The single research question / investigation to delegate."),

@@ -145,8 +145,8 @@ function chatgptCodexCaveat(authMethod, model) {
 }
 
 /** Persist the cost basis the login mode implies: a ChatGPT-account login is the user's
- * SUBSCRIPTION (zero marginal cost → the orchestrator uses Codex freely at quality gates); an
- * API key is metered (deliberate dispatch). Auto-detected so it stays true to the actual auth.
+ * SUBSCRIPTION; an API key is metered. Auto-detected so it stays true to the actual auth. Setup
+ * information only: no session text reads it, and a review runs where the flow says either way.
  * @param {"chatgpt" | "apiKey" | undefined} authMethod */
 function persistCostBasis(authMethod) {
   if (!authMethod) return;

@@ -69,7 +69,8 @@ export function deps(dir, out) {
     d: {
       git: gitIn(dir),
       runClaude: async (/** @type {ClaudeCall} */ c) => (calls.push(c), typeof out === "function" ? out(c) : out), // prettier-ignore
-      env: { PATH: "/bin", HOME: "/h", USER: "u", ANTHROPIC_API_KEY: "x", OTHER: "y" },
+      // The real PATH (git), an empty made-up HOME: never the owner's home or global git config.
+      env: { PATH: process.env.PATH, HOME: testTempDir("secrev-home-"), USER: "u", ANTHROPIC_API_KEY: "x", OTHER: "y" }, // prettier-ignore
       now: () => new Date("2026-12-25T00:00:00Z"),
       target: () => "main",
     },

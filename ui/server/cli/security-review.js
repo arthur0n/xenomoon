@@ -25,9 +25,10 @@ import { runGitSteps, updateMergeSetsSteps } from "./base-repo.js";
  * `parts`: the number of parts a big change was reviewed in (#276), absent for one. `target` is
  * the target commit; `targetBranch` its branch and `base` the merge base (#276: the command
  * returns a saved result only for exactly that comparison).
+ * `rules`: the review rules it was made under (REVIEW_RULES, #303); absent in an older file.
  * @typedef {{ commit: string, target: string, at: string, claude: string,
  *   usage: Record<string, unknown>, findings: Finding[], noRun?: string, parts?: number,
- *   targetBranch?: string, base?: string }} ReviewRecord */
+ *   targetBranch?: string, base?: string, rules?: number }} ReviewRecord */
 /** What a push sends: `old` the remote's commit of the branch (a sha or a ref; "" or unknown: the
  * commits on no branch of `remote`), `branch` the name the refusal's command carries.
  * @typedef {{ old: string, remote: string, branch: string }} PushRange */
@@ -36,6 +37,10 @@ import { runGitSteps, updateMergeSetsSteps } from "./base-repo.js";
 export const SECURITY_DIR = "xenomoon-security";
 /** The severities a finding may carry, worst first. */
 export const SEVERITIES = /** @type {const} */ (["high", "medium", "low"]);
+/** The version of the review rules (#303), one for a whole review and its parts. A saved result
+ * of another version is never reused and never lets a push pass; raise it when a fix changes what
+ * a review reads. */
+export const REVIEW_RULES = 1;
 
 /** A git runner in `dir` (no shell; the environment as it is, so a hook's git sees its repo).
  * @param {string} dir @returns {GitRun} */
@@ -167,6 +172,14 @@ export function exemptWhy(git, range, commit) {
 /** The command a refusal names. @param {string} branch */
 export const reviewCommand = (branch) => `issuekit security-review${branch ? ` ${branch}` : ""}`;
 
+/** What the "not reviewed" stop adds: the private file cannot be read, or its review was made
+ * under older review rules (#303), or nothing. @param {ReviewRecord | null | "broken"} rec
+ * @param {string} file */
+function notReviewedWhy(rec, file) {
+  if (rec === "broken") return ` (its private file ${file || "folder"} cannot be read)`;
+  return rec ? " under the current review rules" : "";
+}
+
 /** THE one check (#255): was this exact commit reviewed, with no open high finding? `stop` is ""
  * when the push may go (nothing is sent, nothing needs a review, or the private file of exactly
  * this commit is finished and every high has a reason), else one line naming the command to run.
@@ -181,10 +194,11 @@ export function reviewCheck(git, range, ref) {
   const short = commit.slice(0, 7);
   const file = recordPath(git, commit);
   const rec = file ? readRecord(file, commit) : "broken";
-  if (rec && rec !== "broken" && !openHighs(rec).length)
+  const current = rec && rec !== "broken" && rec.rules === REVIEW_RULES;
+  if (current && !openHighs(rec).length)
     return { stop: "", note: rec.findings.length ? `security review of ${short}: ${countText(rec.findings)} (no stop), in ${file}` : "" }; // prettier-ignore
-  // A saved open high always refuses, whatever the exemption says.
-  if (rec && rec !== "broken") {
+  // A saved open high always refuses, whatever the exemption or the rules version says.
+  if (rec && rec !== "broken" && openHighs(rec).length) {
     const ids = openHighs(rec)
       .map((f) => f.id)
       .join(", ");
@@ -193,8 +207,7 @@ export function reviewCheck(git, range, ref) {
   const why = exemptWhy(git, range, commit);
   if (why) return { stop: "", note: "" };
   if (why === null) return { stop: `security review: git could not tell what the push of ${short} sends, so it counts as not reviewed; run \`${run}\`, then push again`, note: "" }; // prettier-ignore
-  const broken = rec === "broken" ? ` (its private file ${file || "folder"} cannot be read)` : "";
-  return { stop: `security review: commit ${short} is not reviewed${broken}. Run \`${run}\` (Claude Code /security-review of exactly this commit), then push again`, note: "" }; // prettier-ignore
+  return { stop: `security review: commit ${short} is not reviewed${notReviewedWhy(rec, file)}. Run \`${run}\` (Claude Code /security-review of exactly this commit), then push again`, note: "" }; // prettier-ignore
 }
 
 /** reviewCheck's stop line alone: "" or one line. @param {GitRun} git @param {PushRange} range

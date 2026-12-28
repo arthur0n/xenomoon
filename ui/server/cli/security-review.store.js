@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { saveFile } from "../features/hub/mac-check.js";
-import { SECURITY_DIR } from "./security-review.js";
+import { REVIEW_RULES, SECURITY_DIR } from "./security-review.js";
 
 /** @typedef {import("./security-review.js").Finding} Finding */
 /** @typedef {import("./security-review.spawn.js").ClaudeOut} ClaudeOut */
@@ -28,7 +28,7 @@ export function readPart(c, hash) {
   try {
     const parsed = /** @type {unknown} */ (JSON.parse(readFileSync(path.join(partsDir(c), `${hash}.json`), "utf8"))); // prettier-ignore
     const v = /** @type {Record<string, unknown>} */ (parsed && typeof parsed === "object" ? parsed : {}); // prettier-ignore
-    const same = v.commit === c.commit && v.targetBranch === c.target && v.targetCommit === c.targetCommit && v.base === c.base && v.hash === hash; // prettier-ignore
+    const same = v.rules === REVIEW_RULES && v.commit === c.commit && v.targetBranch === c.target && v.targetCommit === c.targetCommit && v.base === c.base && v.hash === hash; // prettier-ignore
     if (!same || !Array.isArray(v.findings)) return null;
     const usage = v.usage && typeof v.usage === "object" ? /** @type {Record<string, unknown>} */ (v.usage) : {}; // prettier-ignore
     const findings = /** @type {Finding[]} */ (/** @type {unknown} */ (v.findings));
@@ -42,7 +42,7 @@ export function readPart(c, hash) {
  * cannot be saved is only run again after a crash).
  * @param {Comparison} c @param {string} hash @param {PartAnswer} a */
 export function savePart(c, hash, a) {
-  const v = { commit: c.commit, targetBranch: c.target, targetCommit: c.targetCommit, base: c.base, hash, ...a }; // prettier-ignore
+  const v = { rules: REVIEW_RULES, commit: c.commit, targetBranch: c.target, targetCommit: c.targetCommit, base: c.base, hash, ...a }; // prettier-ignore
   saveFile(partsDir(c), `${hash}.json`, `${JSON.stringify(v, null, 2)}\n`);
 }
 

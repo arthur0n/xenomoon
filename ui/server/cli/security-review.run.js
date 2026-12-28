@@ -9,6 +9,7 @@
 // per part, one by one, each part given inside the prompt; a part read from a saved file must be
 // read to its last line, and code checks that the finished parts rebuild the commit. Finished
 // parts and failed runs' output are kept in the private folder (security-review.store.js).
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -85,13 +86,16 @@ export function reviewArgs(prompt = PROMPT) {
 }
 
 /** The child's environment: childEnv (no key, no other provider), then only PATH, HOME and USER
- * and the two switches of Attempt 1. @param {Record<string, string | undefined>} env
- * @returns {Record<string, string>} */
+ * and the two switches of Attempt 1. No global or system git config (#303): an owner's external
+ * diff program (diff.external) could print other bytes on each run and stop an honest review, and
+ * an empty diff.external given through the environment does not turn it off (measured, git 2.51.2:
+ * "cannot run"). Text conversion and diff drivers come only from attributes, already neutral (#297).
+ * @param {Record<string, string | undefined>} env @returns {Record<string, string>} */
 export function reviewEnv(env) {
   const c = childEnv(env, {});
   /** @type {Record<string, string>} */ const out = {};
   for (const k of ["PATH", "HOME", "USER"]) if (c[k] !== undefined) out[k] = c[k];
-  return { ...out, DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1", GIT_ATTR_NOSYSTEM: "1" }; // prettier-ignore
+  return { ...out, DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1", GIT_ATTR_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: "1" }; // prettier-ignore
 }
 
 /** @param {unknown} v @returns {Record<string, unknown>} */
@@ -256,10 +260,48 @@ function noOutsideAttributes(inClone, cloneDir) {
   inClone(["config", "core.attributesFile", none], "git config core.attributesFile");
 }
 
+/** Whether `git --version` printed `text` names a git that can ignore the change's own
+ * .gitattributes (attr.tree and --attr-source, #303): 2.43 or newer. Anything else is false.
+ * @param {string} text */
+export function gitReadsRealText(text) {
+  const m = /^git version (\d+)\.(\d+)/.exec(text.trim());
+  if (!m) return false;
+  const [major, minor] = [Number(m[1]), Number(m[2])];
+  return major > 2 || (major === 2 && minor >= 43);
+}
+
+/** One git call with exactly `env` (the environment Claude gets, #303), no shell; the output as
+ * bytes. THROWS when git fails or cannot start, so the review stops.
+ * @param {string | undefined} cwd @param {Record<string, string>} env @param {string[]} args
+ * @param {string} what @returns {Buffer} */
+function gitBytes(cwd, env, args, what) {
+  const r = spawnSync("git", args, { cwd, env, maxBuffer: 256 * 1024 * 1024 });
+  if (r.status !== 0) throw new Error(`${what} failed: ${(r.stderr?.toString() ?? "").trim() || (r.error?.message ?? `exit ${r.status}`)}`); // prettier-ignore
+  return r.stdout;
+}
+
+/** What `git --version` prints with `env`, or "" when git cannot run. @param {Record<string, string>} env */
+function gitVersion(env) {
+  try {
+    return gitBytes(undefined, env, ["--version"], "git --version").toString("utf8");
+  } catch {
+    return "";
+  }
+}
+
+/** Why a small change is not reviewed (#303): the measured diff and Claude's own
+ * `git diff origin/HEAD...` differ. Names no file and no line. */
+export const NOT_SEEN =
+  "what Claude's own `git diff origin/HEAD...` shows is not exactly the measured change, so the review stopped";
+
 /** Review `commit` against the target branch `target` at `targetCommit` (`base` = their merge
- * base): the diff, the temp clone, Claude, the record. The temp folder is deleted after.
+ * base): the diff, the temp clone, Claude, the record. The temp folder is deleted after. First a
+ * git that cannot ignore the change's own .gitattributes stops it (#303).
  * @param {RunDeps} deps @param {Comparison} c */
 export async function runReview(deps, c) {
+  const env = reviewEnv(deps.env);
+  const version = gitVersion(env);
+  if (!gitReadsRealText(version)) return { ok: /** @type {const} */ (false), why: `git 2.43 or newer is needed to read the real text of every changed file (found: ${version.trim() === "" ? "no git" : version.trim()}); update git` }; // prettier-ignore
   const tmp = deps.makeTemp ? deps.makeTemp() : mkdtempSync(path.join(os.tmpdir(), "xm-secrev-"));
   const cloneDir = path.join(tmp, "repo");
   try {
@@ -279,9 +321,14 @@ export async function runReview(deps, c) {
     // picks one run or parts, and not what `/security-review` sees in the clone (attr.tree).
     const attr = attrSource(inClone);
     inClone(["config", "attr.tree", attr.slice("--attr-source=".length)], "git config attr.tree");
-    const diff = inClone([attr, "diff", c.base, c.commit], "git diff");
+    // Measured with the environment Claude gets (#303): a git setting only the runner has never
+    // makes the two differ. On a small change Claude's own diff must be exactly the measured one.
+    const measured = gitBytes(cloneDir, env, [attr, "diff", c.base, c.commit], "git diff");
+    const diff = measured.toString("utf8");
     if (diff.length > MAX_PART) return await runParts(deps, inClone, cloneDir, c);
-    const call = { args: reviewArgs(), env: reviewEnv(deps.env), cwd: cloneDir, ms: REVIEW_MS };
+    const seen = gitBytes(cloneDir, env, ["diff", "origin/HEAD..."], "git diff origin/HEAD...");
+    if (!seen.equals(measured)) return { ok: /** @type {const} */ (false), why: NOT_SEEN };
+    const call = { args: reviewArgs(), env, cwd: cloneDir, ms: REVIEW_MS };
     const v = await runTwice(deps, c, "the change", call, { diffLines: lineCount(diff), big: Buffer.byteLength(diff) > BIG_DIFF_BYTES, cloneDir, first: diff.split("\n")[0] ?? "" }); // prettier-ignore
     return v.ok ? { ...v, parts: 1 } : v;
   } finally {

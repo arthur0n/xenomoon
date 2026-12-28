@@ -5,12 +5,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { testTempDir } from "../../lib/test-temp-dir.js";
 import { buildParts, DIFF, MAX_PART, parseDiff, repoFreeEnv, uncovered } from "./security-review.parts.js"; // prettier-ignore
 import { securityReview } from "./security-review.cli.js";
+import { gitIn, recordPath } from "./security-review.js";
+import { gitReadsRealText, NOT_SEEN } from "./security-review.run.js";
 import { BRANCH, commit, deps, partIn, repo, sh, stopOf, stream, write } from "./security-review.fixture.js"; // prettier-ignore
 
 // No user or system git config reaches the throwaway repos (signing, hooks, templates).
@@ -320,6 +322,101 @@ test("#297: a global core.attributesFile and a clone template's info/attributes 
   const outBig = await securityReview(many.d, BRANCH);
   assert.equal(outBig.code, 0, outBig.lines.join("\n"));
   assert.ok(many.calls.length >= 2, `${many.calls.length} parts`);
+});
+
+test("#303: git 2.43 or newer reads the real text; older, junk or no git does not", () => {
+  for (const [v, ok] of /** @type {[string, boolean][]} */ ([
+    ["git version 2.43.0\n", true],
+    ["git version 2.51.2", true],
+    ["git version 2.43.0.windows.1", true],
+    ["git version 3.0.0", true],
+    ["git version 2.42.9", false],
+    ["git version 2.39.5 (Apple Git-154)", false],
+    ["git version 1.99.0", false],
+    ["made-up", false],
+    ["", false],
+  ]))
+    assert.equal(gitReadsRealText(v), ok, v);
+});
+
+/** A folder with a made-up `git` first in the run's PATH: `body` (sh) runs before the real git,
+ * which it reaches as "$REAL". @param {string} body @returns {string} the PATH */
+function fakeGitPath(body) {
+  const real = path.join(execFileSync("git", ["--exec-path"], { encoding: "utf8" }).trim(), "git");
+  const bin = testTempDir("secrev-git-");
+  writeFileSync(path.join(bin, "git"), `#!/bin/sh\nREAL='${real}'\n${body}\n`, { mode: 0o755 });
+  return `${bin}${path.delimiter}${process.env.PATH ?? ""}`;
+}
+
+/** A small change on BRANCH whose own .gitattributes marks every file not text, with a code file
+ * at the root and one in a subfolder, and a file that is truly not text.
+ * @param {import("node:test").TestContext} t */
+function hidden(t) {
+  const { dir } = onMain(t, "src/made-up.js", "export const s = 1;\n", "export const s = 2;\n");
+  write(dir, "app.js", "export const a = 2;\n");
+  write(dir, "data/made-up.bin", "\0\u0001\u0002made-up\0");
+  write(dir, ".gitattributes", "* binary\n");
+  return { dir, sha: commit(dir, "hide the text") };
+}
+
+/** A fake run that runs the reviewer's own `git diff origin/HEAD...` with the run's environment
+ * and folder (never this process's) and checks both code files show their text lines; the file
+ * that is truly not text stays one "differ" line, as today.
+ * @param {import("./weekly-health.js").ClaudeCall} c */
+function seesBoth(c) {
+  const seen = execFileSync("git", ["diff", "origin/HEAD..."], { cwd: c.cwd, encoding: "utf8", env: c.env }); // prettier-ignore
+  assert.deepEqual(seen.match(/^Binary files .* differ$/gm), ["Binary files /dev/null and b/data/made-up.bin differ"]); // prettier-ignore
+  assert.match(seen, /^\+export const a = 2;$/m);
+  assert.match(seen, /^\+export const s = 2;$/m);
+  return { code: 0, stdout: stream([]) };
+}
+
+test("#303: a small change that hides its code files' text (root and subfolder): the one run sees every changed line; a git setting only the runner has does not stop it", async (t) => {
+  const { dir } = hidden(t);
+  const home = testTempDir("secrev-global-");
+  const global = path.join(home, "global.gitconfig");
+  writeFileSync(global, "[diff]\n\tnoprefix = true\n");
+  const was = process.env.GIT_CONFIG_GLOBAL;
+  process.env.GIT_CONFIG_GLOBAL = global;
+  t.after(() => {
+    process.env.GIT_CONFIG_GLOBAL = was;
+  });
+  const { d, calls } = deps(dir, seesBoth);
+  const out = await securityReview(d, BRANCH);
+  assert.equal(out.code, 0, out.lines.join("\n"));
+  assert.equal(calls.length, 1);
+  assert.equal(stopOf(dir), "");
+});
+
+test("#303: the owner's global git config (made-up HOME) names an external diff program whose output differs on every run: the small review still runs and Claude sees git's own diff", async (t) => {
+  const { dir } = hidden(t);
+  const { d, calls } = deps(dir, seesBoth);
+  const home = d.env.HOME ?? "";
+  const ext = path.join(home, "made-up-diff.sh");
+  writeFileSync(ext, '#!/bin/sh\necho "made-up external diff $$"\n', { mode: 0o755 });
+  writeFileSync(path.join(home, ".gitconfig"), `[diff]\n\texternal = ${ext}\n`);
+  const out = await securityReview(d, BRANCH);
+  assert.equal(out.code, 0, out.lines.join("\n"));
+  assert.equal(calls.length, 1);
+  assert.equal(stopOf(dir), "");
+});
+
+test("#303: a git older than 2.43, or one that ignores attr.tree: the review stops, Claude is not started, nothing is saved", async (t) => {
+  const { dir, sha } = hidden(t);
+  const fakes = [
+    { body: 'if [ "$1" = --version ]; then echo "git version 2.42.0"; exit 0; fi\nexec "$REAL" "$@"', why: /git 2\.43 or newer is needed.*found: git version 2\.42\.0.*update git/ }, // prettier-ignore
+    { body: 'exec "$REAL" -c attr.tree=HEAD "$@"', why: new RegExp(NOT_SEEN.replace(/[.*+?^${}()|[\]\\`]/g, "\\$&")) }, // prettier-ignore
+  ];
+  for (const f of fakes) {
+    const { d, calls } = deps(dir, seesBoth);
+    d.env.PATH = fakeGitPath(f.body);
+    const out = await securityReview(d, BRANCH);
+    assert.equal(out.code, 1);
+    assert.match(out.lines.join("\n"), f.why);
+    assert.equal(calls.length, 0);
+    assert.equal(existsSync(recordPath(gitIn(dir), sha)), false);
+  }
+  assert.match(stopOf(dir), /is not reviewed/);
 });
 
 test("the real command over a 25000-character added line: the review finishes and is saved", async (t) => {

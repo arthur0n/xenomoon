@@ -13,7 +13,7 @@ import { branchDoctrine, enterCodeFolder, readOpenPr } from "./issuekit-push.js"
 import { rangeBase } from "./issuekit-push.open-pr.js";
 import { str, verbRepos } from "./issuekit-lib.js";
 import { ownListRepoNames } from "../../lib/github-context.js";
-import { commitOf, countText, exemptWhy, gitIn, openHighs, readRecord, recordPath, reviewCommand, SEVERITIES } from "./security-review.js"; // prettier-ignore
+import { commitOf, countText, exemptWhy, gitIn, openHighs, readRecord, recordPath, REVIEW_RULES, reviewCommand, SEVERITIES } from "./security-review.js"; // prettier-ignore
 import { runReview } from "./security-review.run.js";
 import { spawnClaude } from "./security-review.spawn.js";
 
@@ -79,18 +79,20 @@ export async function securityReview(deps, branch, opts = {}) {
  * @param {CliDeps} deps @param {string} branch @param {string} commit @param {ReviewRecord} rec
  * @returns {CliOut | null} */
 function otherComparison(deps, branch, commit, rec) {
+  const run = reviewCommand(branch);
+  if (rec.rules !== REVIEW_RULES) return { code: 1, lines: [`STOP — the saved review of ${commit.slice(0, 7)} was made under older review rules; no reason was written. Run \`${run}\` first, then give the reason.`] }; // prettier-ignore
   const { name, remote } = branchOf(deps.git, branch);
   const t = targetOf(deps, name, remote, commit);
-  const run = reviewCommand(branch);
   if ("why" in t) return { code: 1, lines: [`STOP — the saved review of ${commit.slice(0, 7)} cannot be checked against its target (${t.why}); no reason was written. Run \`${run}\` again later.`] }; // prettier-ignore
   if (sameComparison(rec, t)) return null;
   return { code: 1, lines: [`STOP — the saved review of ${commit.slice(0, 7)} was made against another comparison than ${remote}/${t.target} at ${t.targetCommit.slice(0, 7)} (merge base ${t.base.slice(0, 7)}); no reason was written. Run \`${run}\` first, then give the reason.`] }; // prettier-ignore
 }
 
 /** A saved result counts only for exactly the comparison it was made for (#276): its commit (the
- * file's name, checked by readRecord), target branch, target commit and merge base.
+ * file's name, checked by readRecord), target branch, target commit and merge base, and only
+ * under the current review rules (#303).
  * @param {ReviewRecord} rec @param {{ target: string, targetCommit: string, base: string }} t */
-const sameComparison = (rec, t) => rec.targetBranch === t.target && rec.target === t.targetCommit && rec.base === t.base; // prettier-ignore
+const sameComparison = (rec, t) => rec.rules === REVIEW_RULES && rec.targetBranch === t.target && rec.target === t.targetCommit && rec.base === t.base; // prettier-ignore
 
 /** The target branch of `name`, fetched fresh, its commit and the merge base with `commit`; or
  * why not. @param {CliDeps} deps @param {string} name @param {string} remote @param {string} commit
@@ -142,7 +144,7 @@ async function review(deps, branch, commit, file, saved) {
   // like any other, so the push gate accepts it.
   const rec = names.out.trim()
     ? await claudeRecord(deps, { commit, base, target, targetCommit, gitDir: path.dirname(path.dirname(file)) }, at) // prettier-ignore
-    : { commit, target: targetCommit, targetBranch: target, base, at, claude: "", usage: {}, findings: [], noRun: `the diff against ${remote}/${target} is empty; Claude was not started` }; // prettier-ignore
+    : { commit, target: targetCommit, targetBranch: target, base, rules: REVIEW_RULES, at, claude: "", usage: {}, findings: [], noRun: `the diff against ${remote}/${target} is empty; Claude was not started` }; // prettier-ignore
   if (typeof rec === "string") return unfinished(rec, branch);
   if (!saveFile(path.dirname(file), path.basename(file), `${JSON.stringify(rec, null, 2)}\n`))
     return { code: 1, lines: [`STOP — ${file} could not be written; nothing may be pushed.`] };
@@ -160,7 +162,7 @@ async function claudeRecord(deps, c, at) {
     return e instanceof Error ? e.message : String(e);
   }
   if (!r.ok) return r.why;
-  return { commit: c.commit, target: c.targetCommit, targetBranch: c.target, base: c.base, at, claude: r.claude, usage: r.usage, findings: r.findings, ...(r.parts > 1 ? { parts: r.parts } : {}) }; // prettier-ignore
+  return { commit: c.commit, target: c.targetCommit, targetBranch: c.target, base: c.base, rules: REVIEW_RULES, at, claude: r.claude, usage: r.usage, findings: r.findings, ...(r.parts > 1 ? { parts: r.parts } : {}) }; // prettier-ignore
 }
 
 /** The target branch of `branch`: its open pull request's base, else the issue branch's own base,

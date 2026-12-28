@@ -3,10 +3,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { testTempDir } from "../../lib/test-temp-dir.js";
-import { exemptFile, gitIn, prePushChecks, readRecord, recordPath, reviewCheck, reviewStop } from "./security-review.js"; // prettier-ignore
+import { exemptFile, gitIn, prePushChecks, readRecord, recordPath, REVIEW_RULES, reviewCheck, reviewStop } from "./security-review.js"; // prettier-ignore
+import { readPart, savePart } from "./security-review.store.js";
 import { lastLineRead, PROMPT, readReview, reviewArgs, reviewEnv } from "./security-review.run.js"; // prettier-ignore
 import { securityReview } from "./security-review.cli.js";
 import { BRANCH, commit, deps, made, partIn, RANGE, readSaved, repo, sh, stopOf, stream, write } from "./security-review.fixture.js"; // prettier-ignore
@@ -370,7 +372,52 @@ test("the review runs the measured flags, prompt and schema, with no key in its 
   const parsed = /** @type {unknown} */ (JSON.parse(a[23] ?? ""));
   const schema = /** @type {{ properties: { findings: { items: { properties: { severity: { enum: string[] } } } } } }} */ (parsed); // prettier-ignore
   assert.deepEqual(schema.properties.findings.items.properties.severity.enum, ["high", "medium", "low"]); // prettier-ignore
-  assert.deepEqual(reviewEnv({ PATH: "/bin", HOME: "/h", USER: "u", ANTHROPIC_API_KEY: "x", OTHER: "y" }), { PATH: "/bin", HOME: "/h", USER: "u", DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1", GIT_ATTR_NOSYSTEM: "1" }); // prettier-ignore
+  assert.deepEqual(reviewEnv({ PATH: "/bin", HOME: "/h", USER: "u", ANTHROPIC_API_KEY: "x", OTHER: "y" }), { PATH: "/bin", HOME: "/h", USER: "u", DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1", GIT_ATTR_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: "1" }); // prettier-ignore
+});
+
+test("#303: a saved review without the current rules version: the push stops, no reason is written, a new run starts Claude and saves the version; an older open high still refuses", async () => {
+  const { dir } = repo();
+  write(dir, "app.js", "export const a = 11;\n");
+  const sha = commit(dir, "change");
+  const file = recordPath(gitIn(dir), sha);
+  const { d, calls } = deps(dir, { code: 0, stdout: stream([made("high")]) });
+  await securityReview(d, BRANCH);
+  const saved = readRecord(file, sha);
+  assert.ok(saved && saved !== "broken");
+  assert.equal(saved.rules, REVIEW_RULES);
+  // The same result, saved before the rules version existed: no open high, the same comparison.
+  const old = { ...saved, findings: [{ ...made("low"), id: 1 }] };
+  delete old.rules;
+  writeFileSync(file, JSON.stringify(old));
+  assert.match(stopOf(dir), /is not reviewed under the current review rules\. Run `issuekit security-review fix\/1-alpha`/); // prettier-ignore
+  const why = await securityReview(d, BRANCH, { finding: "1", reason: "x" });
+  assert.equal(why.code, 1);
+  assert.match(why.lines.join("\n"), /made under older review rules; no reason was written/);
+  const again = await securityReview(d, BRANCH);
+  assert.equal(calls.length, 2, again.lines.join("\n"));
+  const now = readRecord(file, sha);
+  assert.ok(now && now !== "broken");
+  assert.equal(now.rules, REVIEW_RULES);
+  // An older file with an open high still refuses.
+  writeFileSync(file, JSON.stringify({ ...old, findings: [{ ...made("high"), id: 1 }] }));
+  assert.match(stopOf(dir), /has 1 open high finding\(s\) \(ids 1/);
+});
+
+test("#303: a saved part counts only under the current rules version", () => {
+  const gitDir = testTempDir("secrev-part-");
+  const c = { commit: "a".repeat(40), target: "main", targetCommit: "b".repeat(40), base: "c".repeat(40), gitDir }; // prettier-ignore
+  const answer = { findings: [], usage: {}, claude: "9.9.9" };
+  savePart(c, "h1", answer);
+  assert.deepEqual(readPart(c, "h1"), answer);
+  const file = path.join(gitDir, "xenomoon-security", `${c.commit}.parts`, "h1.json");
+  const parsed = /** @type {unknown} */ (JSON.parse(readFileSync(file, "utf8")));
+  const v = /** @type {Record<string, unknown>} */ (parsed);
+  assert.equal(v.rules, REVIEW_RULES);
+  writeFileSync(file, JSON.stringify({ ...v, rules: REVIEW_RULES - 1 }));
+  assert.equal(readPart(c, "h1"), null);
+  delete v.rules;
+  writeFileSync(file, JSON.stringify(v));
+  assert.equal(readPart(c, "h1"), null);
 });
 
 test("an unreadable git folder or private file is never a pass", async () => {

@@ -13,9 +13,10 @@
 
 /**
  * @param {Record<string, string | undefined>} inherited the server process's variables
+ * @param {string} [projectDir] the project the session works for: XENOMOON_PROJECT_DIR (#299)
  * @returns {Record<string, string | undefined>}
  */
-export function buildSessionEnv(inherited) {
+export function buildSessionEnv(inherited, projectDir) {
   /** @type {Record<string, string | undefined>} */
   const env = {
     ...inherited,
@@ -28,5 +29,9 @@ export function buildSessionEnv(inherited) {
     XENOMOON_PROJECT_SESSION: "1",
   };
   delete env.CLAUDE_AUTO_BACKGROUND_TASKS;
+  // The folder the session started for (#299): the framework-code check reads the session's project
+  // from it, never from the folder a call runs in. Set only from `projectDir`; inherited ignored.
+  delete env.XENOMOON_PROJECT_DIR;
+  if (projectDir) env.XENOMOON_PROJECT_DIR = projectDir;
   return env;
 }

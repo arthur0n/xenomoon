@@ -3,7 +3,7 @@
 // as in a plain terminal (#185). Every XENOMOON_ name under ui/ is on one of the two lists
 // (check-env.test.js holds it).
 
-/** Set by the project server or its session (config.js, session-env.js, start-profile.js,
+/** Set by the project server or its session (config.js, session-env.js (also XENOMOON_PROJECT_DIR, #299), start-profile.js,
  * the hub's lifecycle.js, gh-token): dropped when the session marker is present. */
 export const SESSION_VARS = Object.freeze([
   "XENOMOON_PROJECT_SESSION",
@@ -16,6 +16,7 @@ export const SESSION_VARS = Object.freeze([
   "XENOMOON_MANIFEST",
   "XENOMOON_SUPERVISED",
   "XENOMOON_GH_IDENTITY",
+  "XENOMOON_PROJECT_DIR",
 ]);
 
 /** Set by the caller (its shell, a CI secret, a test, a child build) and never by a session:

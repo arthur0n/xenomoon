@@ -118,6 +118,10 @@ export function fixIssueOf(branch) {
   return m ? Number(m[1]) : null;
 }
 
+/** The framework issue number `start` was given (`12` or `#12`), or undefined.
+ * @param {string} first the first word after the verb */
+const startIssue = (first) => /^#?([1-9]\d*)$/.exec(first)?.[1];
+
 /**
  * `start <issue> [<slug>]`: from a clean main, create and switch to `fix/<issue>[-<slug>]`.
  * `text` is the words after the verb; a missing or non-numeric issue number is refused first.
@@ -127,7 +131,7 @@ export function fixIssueOf(branch) {
 export function frameworkFixStart(dir, text, deps = {}) {
   const { git = runGit } = deps;
   const [first = "", ...words] = text.trim().split(/\s+/);
-  const issue = /^#?([1-9]\d*)$/.exec(first)?.[1];
+  const issue = startIssue(first);
   if (!issue) return { ok: false, refusal: START_USAGE };
   const refused = startRefusal(dir, deps);
   if (refused) return { ok: false, refusal: refused };
@@ -475,13 +479,27 @@ const VERBS = {
   },
 };
 
+/** The refusal of `start` and `submit` run by an agent (#299): a Claude Code call (`CLAUDECODE=1`)
+ * or a project-server session (`XENOMOON_PROJECT_SESSION=1`). A project never changes the
+ * framework; the owner runs framework-fix from his own terminal. Null for the owner.
+ * @param {Record<string, string | undefined>} env @returns {string | null} */
+export function agentFixRefusal(env) {
+  if (env.CLAUDECODE !== "1" && env.XENOMOON_PROJECT_SESSION !== "1") return null;
+  return [
+    "framework-fix is for the owner's own terminal, never for an agent.",
+    "A project never changes the framework: file an issue with the File card (mcp__ui__pass with no command).",
+  ].join("\n");
+}
+
 /** CLI handler of `issuekit framework-fix <verb> …`. A refusal throws (issuekit exits 1).
  * `argv` is the raw argv after the verb: issuekit's parser keeps only the last of a repeated flag.
- * @param {string[]} pos @param {string[]} [argv] */
-export function cmdFrameworkFix(pos, argv = process.argv.slice(4)) {
+ * @param {string[]} pos @param {string[]} [argv] @param {Record<string, string | undefined>} [env] */
+export function cmdFrameworkFix(pos, argv = process.argv.slice(4), env = process.env) {
   const [verb = "", ...rest] = pos;
   const handler = VERBS[verb];
   if (!handler) throw new Error(`framework-fix needs a verb: ${Object.keys(VERBS).join(" | ")}`);
-  if (verb === "start" && rest.length === 0) throw new Error(START_USAGE);
+  if (verb === "start" && !startIssue(rest[0] ?? "")) throw new Error(START_USAGE);
+  const agent = agentFixRefusal(env);
+  if (agent) throw new Error(agent);
   handler(rest, argv);
 }

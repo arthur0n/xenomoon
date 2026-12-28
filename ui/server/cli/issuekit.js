@@ -318,7 +318,9 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
                                          deployJobs in .issuekit.json, else names "deploy…".
 
   FRAMEWORK FIX — a bound install (a framework checkout that runs projects) refuses commits
-  and pushes on main; a session fixes the framework through this, one fix at a time:
+  and pushes on main. A project session never changes the framework: it files an issue with
+  the File card (mcp__ui__pass with no command). These verbs are for the owner's own
+  terminal and refuse an agent; one fix at a time:
   issuekit framework-fix start <issue> [slug]  on the framework checkout this script lives in (not
                                          the cwd): from main with nothing staged, create and
                                          switch to fix/<slug>; refuses while another fix branch

@@ -36,8 +36,9 @@
 //
 // Fail-OPEN on its own errors. A guard that wedges every Bash call on its own bug is a worse
 // failure than the one it prevents, and this matches block-destructive-git.sh and both projects'
-// guards.
-import { realpathSync, statSync } from "node:fs";
+// guards. ONE exception, fail-CLOSED: the framework-code check (#299, `frameworkCodeGate`). When it
+// cannot load or decide, an edit or a command is refused in a session that may be a project's.
+import { existsSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -488,6 +489,57 @@ async function trackDeny(root, cmd, dir, doctrine) {
   }
 }
 
+/** The edit tools, for the fail-closed path below only: there ui/lib/project-paths.js
+ * `EDIT_TOOLS` may be unreachable too. */
+const FALLBACK_EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
+const FRAMEWORK_CHECK_BROKEN =
+  "The framework-code check could not be loaded or could not decide, so this change is refused.\n" +
+  "Reinstall the framework.\n" +
+  "To report a framework bug, file an issue with the File card (mcp__ui__pass with no command).";
+
+/** May this session be a project's, judged without the shared modules and on the safe side: the
+ * project server set its start folder, or the start folder or any folder above it holds
+ * `.xenomoon/` or is a linked git worktree (its `.git` is a file). */
+function mayBeProjectSession() {
+  if (process.env.XENOMOON_PROJECT_DIR) return true;
+  const start = process.env.CLAUDE_PROJECT_DIR ?? "";
+  if (!start) return false;
+  for (let d = path.resolve(start); ; d = path.dirname(d)) {
+    if (existsSync(path.join(d, ".xenomoon")) || isGitFile(path.join(d, ".git"))) return true;
+    if (path.dirname(d) === d) return false;
+  }
+}
+
+/** Is `p` a file (a linked worktree's `.git`)? @param {string} p */
+function isGitFile(p) {
+  try {
+    return statSync(p).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** A change to framework code from a project session (#299): DENY, with the one check and text of
+ * ui/lib/framework-code.js `hookRefusal` (the owner pass reads it too). Fail-CLOSED: a check that
+ * cannot load, throws or answers what is neither a text nor null refuses an edit or a command when
+ * the session may be a project's. Returns only when silent.
+ * @param {string} toolName @param {unknown} toolInput @param {string} cwd */
+async function frameworkCodeGate(toolName, toolInput, cwd) {
+  const { helper } = await loadPolicyHelper();
+  const root = frameworkRoot(helper);
+  /** @type {unknown} */ let msg;
+  try {
+    const fc = await import(path.join(root, "ui", "lib", "framework-code.js"));
+    msg = fc.hookRefusal({ toolName, toolInput, cwd, env: process.env, frameworkDir: root });
+  } catch {
+    msg = undefined;
+  }
+  if (typeof msg === "string" && msg) deny(msg);
+  if (msg === null) return;
+  const judged = toolName === "Bash" || FALLBACK_EDIT_TOOLS.has(toolName);
+  if (judged && mayBeProjectSession()) deny(FRAMEWORK_CHECK_BROKEN);
+}
+
 let input = "";
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (c) => (input += c));
@@ -523,6 +575,8 @@ process.stdin.on("end", () => {
     } catch {
       process.exit(0); // unparseable payload → never block
     }
+    // A change to framework code from a project session (#299), before anything else is judged.
+    await frameworkCodeGate(toolName, toolInput, /** @type {string} */ (cwd));
     // No command: not a Bash call. An edit or read tool meets the state-file refusal; anything else exits.
     if (typeof cmd !== "string" || !cmd) {
       await stateFileGate(toolName, editPath, /** @type {string} */ (cwd), isSubagent, toolInput);

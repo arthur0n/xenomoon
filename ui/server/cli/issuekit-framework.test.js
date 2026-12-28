@@ -8,6 +8,8 @@ import path from "node:path";
 import { testTempDir } from "../../lib/test-temp-dir.js";
 import {
   NOT_BOUND,
+  agentFixRefusal,
+  cmdFrameworkFix,
   frameworkFixCommit,
   frameworkFixPublish,
   frameworkFixStart,
@@ -386,4 +388,20 @@ test("real git: a hook that stages an extra file gets the commit taken back, cha
   assert.equal(g(["rev-parse", "HEAD"]), before);
   assert.equal(g(["diff", "--cached", "--name-only"]), "");
   assert.match(readFileSync(path.join(dir, "b.txt"), "utf8"), /changed b/);
+});
+
+test("#299: start and submit refuse an agent with the file-an-issue text; the owner's terminal passes", () => {
+  for (const env of [{ CLAUDECODE: "1" }, { XENOMOON_PROJECT_SESSION: "1" }]) {
+    assert.match(agentFixRefusal(env) ?? "", /never for an agent[\s\S]*file an issue/);
+    for (const pos of [["start", "12"], ["submit"]])
+      assert.throws(
+        () => {
+          cmdFrameworkFix(pos, [], env);
+        },
+        /file an issue/,
+        pos.join(" "),
+      );
+  }
+  assert.equal(agentFixRefusal({}), null);
+  assert.equal(agentFixRefusal({ CLAUDECODE: "0", XENOMOON_PROJECT_SESSION: "" }), null);
 });

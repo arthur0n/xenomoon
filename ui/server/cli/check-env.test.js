@@ -12,8 +12,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 /** @param {readonly string[]} names @returns {Record<string, string>} */
 const withValues = (names) => Object.fromEntries(names.map((n) => [n, "x"]));
 
-test("a session env loses the 10 session names and keeps PATH and XENOMOON_DENYLIST_TERMS", () => {
-  assert.equal(SESSION_VARS.length, 10);
+test("a session env loses the 11 session names and keeps PATH and XENOMOON_DENYLIST_TERMS", () => {
+  assert.equal(SESSION_VARS.length, 11); // #299: XENOMOON_PROJECT_DIR
   /** @type {Record<string, string>} */
   const env = { ...withValues(SESSION_VARS), PATH: "/bin", XENOMOON_DENYLIST_TERMS: "t" };
   const out = checkEnv(env);

@@ -99,7 +99,14 @@ test("session.js builds the env when a query starts, never at module load", () =
   const source = readFileSync(new URL("./session.js", import.meta.url), "utf8");
   const moduleLevel = source.split("\n").filter((l) => /^\S.*buildSessionEnv\(/.test(l));
   assert.deepEqual(moduleLevel, [], "call buildSessionEnv(process.env) inside makeQuery's options");
-  assert.match(source, /^ {6,}env: buildSessionEnv\(process\.env\),$/m);
+  assert.match(source, /^ {6,}env: buildSessionEnv\(process\.env, PROJECT_DIR\),$/m);
+});
+
+test("the session's project folder is XENOMOON_PROJECT_DIR; an inherited one never counts (#299)", () => {
+  assert.equal(buildSessionEnv({}, "/p/alpha-app").XENOMOON_PROJECT_DIR, "/p/alpha-app");
+  const inherited = { XENOMOON_PROJECT_DIR: "/p/alpha-site" };
+  assert.equal(buildSessionEnv(inherited, "/p/alpha-app").XENOMOON_PROJECT_DIR, "/p/alpha-app");
+  assert.equal(Object.hasOwn(buildSessionEnv(inherited), "XENOMOON_PROJECT_DIR"), false);
 });
 
 test("the inherited object is not changed", () => {

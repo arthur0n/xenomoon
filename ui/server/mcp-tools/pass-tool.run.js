@@ -6,9 +6,10 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { checkoutOf } from "../../lib/framework-remote.js";
+import { codeContext, commandRefusal } from "../../lib/framework-code.js";
 import { realPathOr } from "../../lib/project-paths.js";
 import { loadWorkspace } from "../../lib/workspace.js";
-import { FRAMEWORK_PLUGIN_DIR } from "../core/config.js";
+import { FRAMEWORK_DIR, FRAMEWORK_PLUGIN_DIR, PROJECT_DIR } from "../core/config.js";
 import { buildSessionEnv } from "../core/session-env.js";
 
 /** The guard hooks whose deny a pass never overrides, each with a command it certainly denies (its
@@ -105,6 +106,22 @@ export function cwdRefusal(cwd, projectDir) {
   return null;
 }
 
+/** The refusal when `command`, run in `cwd`, changes framework code (#299): the same check and
+ * text as the consequential-gate hook (ui/lib/framework-code.js), asked before any card, so no
+ * yes overrides it. Else null. @param {string} command @param {string} cwd
+ * @param {string} projectDir @param {string} [frameworkDir] the running install
+ * @param {{ readRepo?: (dir: string) => string | null }} [deps] @returns {string | null} */
+export function frameworkCodeRefusal(
+  command,
+  cwd,
+  projectDir,
+  frameworkDir = FRAMEWORK_DIR,
+  deps = {},
+) {
+  const deny = commandRefusal(codeContext(projectDir, frameworkDir), command, cwd, deps);
+  return deny ? `A pass never runs a change to framework code. Nothing was run.\n\n${deny}` : null;
+}
+
 /** The real path of folder `cwd` now, or "" when it cannot be resolved. @param {string} cwd */
 export const realFolder = (cwd) => realPathOr(cwd, () => "");
 
@@ -128,12 +145,13 @@ export function boundedOutput(keep = PASS_KEEP) {
   };
 }
 
-/** The environment of the run: the env a Bash call of the session gets (its GitHub identity
- * included), with every prompt and pager off. @param {Record<string, string | undefined>} [base]
+/** The environment of the run: the env a Bash call of the session gets (its GitHub identity and
+ * project folder included), with every prompt and pager off.
+ * @param {Record<string, string | undefined>} [base] @param {string} [projectDir]
  * @returns {Record<string, string | undefined>} */
-export function passEnv(base = process.env) {
+export function passEnv(base = process.env, projectDir = PROJECT_DIR) {
   return {
-    ...buildSessionEnv(base),
+    ...buildSessionEnv(base, projectDir),
     GIT_TERMINAL_PROMPT: "0",
     GH_PROMPT_DISABLED: "1",
     PAGER: "cat",

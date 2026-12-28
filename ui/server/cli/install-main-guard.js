@@ -16,7 +16,8 @@ export { frameworkRemote, repoFromUrl, runGit } from "../../lib/framework-remote
 
 export const REFUSAL = [
   "This framework folder runs projects, so nothing is committed or pushed on main here.",
-  "Make a branch and open a PR: issuekit framework-fix start <issue> [slug]",
+  "A project never changes the framework: file an issue with the File card and wait for the owner.",
+  "The owner, from his own terminal: issuekit framework-fix start <issue> [slug]",
 ].join("\n");
 
 /** The path husky 9 writes into `core.hooksPath` (node_modules/husky/index.js:8,14). */

@@ -25,7 +25,14 @@ import { writeBlocked } from "../features/tasks/tasks-store.blocked.js";
 import { readTasks } from "../features/tasks/tasks-store.js";
 import { issueLabel } from "../../lib/issue-ref.js";
 import { resolveToolIssue } from "./issue-ctx.js";
-import { cwdRefusal, destructiveDeny, guardsBroken, realFolder, runOnce } from "./pass-tool.run.js";
+import {
+  cwdRefusal,
+  destructiveDeny,
+  frameworkCodeRefusal,
+  guardsBroken,
+  realFolder,
+  runOnce,
+} from "./pass-tool.run.js";
 import { reportRefusal, searchWordsRefusal } from "./pass-tool.search.js";
 import { postAfterYes, prepareFile, reportShapeRefusal } from "./pass-tool.report.js";
 
@@ -88,6 +95,8 @@ function refusalOf(input, caller, d) {
   if (input.command === undefined || input.cwd === undefined) return null;
   const where = cwdRefusal(input.cwd, d.projectDir);
   if (where) return where;
+  const framework = frameworkCodeRefusal(input.command, input.cwd, d.projectDir);
+  if (framework) return framework;
   const broken = d.guardsBroken();
   if (broken) return broken;
   const deny = d.destructiveDeny(input.command);

@@ -66,10 +66,11 @@ never work around it.
   plus its `orchestrator.md` routing. One role, one definition,
   every domain. Promoting an agent into CORE is a defined process:
   `plugin/docs/process/promote-agent-to-core.md`.
-- **A bound install takes no commits on `main`.** Its git hooks refuse them. A session fixes a
-  framework defect on a branch with `issuekit framework-fix`, which opens a pull request
-  that cites a framework issue. The PR merges only through `issuekit pr merge`, which follows
-  How far of that issue and needs a Codex review of the head commit.
+- **A bound install takes no commits on `main`.** Its git hooks refuse them.
+- **A project never changes the framework.** A hook refuses any change to framework code from
+  a project session, on any branch (`ui/lib/framework-code.js`; the pass card reads it too).
+  The session files an issue with the File card; the blocked issue waits for the owner.
+  The framework is changed only from its own repo, or by the owner with `issuekit framework-fix`.
 - **The bound project stays pure.** The framework reads it in place. Project-side state
   is confined to `<project>/.xenomoon/` (task board `tasks.json`, `promotions.json`,
   `autonomous.json`, handoffs) and project-owned capabilities in `<project>/.claude/`

@@ -13,21 +13,14 @@ What each level is, and where the three are going: `plugin/docs/process/directio
 
 **FRAMEWORK** — a defect or gap in the spine itself: a hook, the orchestrator machinery,
 the server, a CORE skill/agent, a gate.
-→ A finding that is not fixed on the spot lands as a line of the framework repo's index issue
-of open findings. A defect a session fixes lands as a pull request on the
-framework repo: `issuekit framework-fix start <issue> [<slug>]` takes the number of the
-framework issue and opens the branch `fix/<issue>[-<slug>]` in the install, and
-`issuekit framework-fix submit --files <paths> -m "<message>" --title "<title>" --body "<body>"`
-commits the named files (paths relative to the install root), pushes the branch and opens
-the PR with the `spine` label; the PR cites the issue (`(#N)` in the title, `Refs #N` in the
-body). When a fix is already open, the command names its branch and PR: add to that fix or
-wait. The PR merges through `issuekit pr merge <PR#>`: it follows How far of the framework
-issue and needs a Codex pull-request review of the head commit
-(`mcp__ui__codex` with `kind: "pr-review"`, `issue`, `cwd`). Any other merge is refused. The
-fix reaches every install via update (`git pull upstream`). The install that made the fix stays on the fix branch until the
-PR is merged; then `git switch main` and `xenomoon update` bring it back. **Never a commit on `main` of the install** — an install with bound
-projects refuses it. **Never via promotions** — promoting a spine fix into a domain pack
-hides it from every other domain.
+→ A project never changes the framework. A hook refuses any change to framework code from a
+project session, on any branch, and the pass card refuses it too.
+A project session files an issue with the File card (`mcp__ui__pass` with no command).
+The blocked project issue then waits for the owner, naming the framework issue.
+The framework is changed only from its own repo (the framework project, or the owner's terminal).
+The fix reaches every install via update (`git pull upstream`).
+**Never a commit on `main` of the install**: an install with bound projects refuses it.
+**Never via promotions**: promoting a spine fix into a domain pack hides it from every other domain.
 
 **DOMAIN** — a missing or wrong capability of the active domain: a technique worth a
 skill, a verdict/finding worth a library record, an agent-prompt gap in the pack.
@@ -51,14 +44,14 @@ the backstop, the human gate the guarantee.
 
 ## Decision table
 
-| Symptom                                                      | Scope            | Landing path                                                | Who gates       |
-| ------------------------------------------------------------ | ---------------- | ----------------------------------------------------------- | --------------- |
-| A hook/gate misfired, orchestrator routed wrong, server bug  | FRAMEWORK        | `issuekit framework-fix` → PR on the framework repo         | framework owner |
-| "Agents keep re-solving X in every webapp project"           | DOMAIN           | draft → promotions board → domain pack                      | board approval  |
-| A hard-won verdict/footgun worth remembering across projects | DOMAIN (library) | `mcp__ui__promote` library → pull request on the pack       | owner approval  |
-| "In this project, column X is unused / flow Y is intended"   | PROJECT          | a `business-rules` record, `mcp__ui__library`               | owner's yes     |
-| An efficiency find that's really a missing domain tool       | DOMAIN           | draft → promotions board → domain pack                      | board approval  |
-| An efficiency find in the spine's own machinery              | FRAMEWORK        | an index-issue line, or `issuekit framework-fix` when fixed | framework owner |
+| Symptom                                                      | Scope            | Landing path                                          | Who gates       |
+| ------------------------------------------------------------ | ---------------- | ----------------------------------------------------- | --------------- |
+| A hook/gate misfired, orchestrator routed wrong, server bug  | FRAMEWORK        | the File card → an issue on the framework repo        | framework owner |
+| "Agents keep re-solving X in every webapp project"           | DOMAIN           | draft → promotions board → domain pack                | board approval  |
+| A hard-won verdict/footgun worth remembering across projects | DOMAIN (library) | `mcp__ui__promote` library → pull request on the pack | owner approval  |
+| "In this project, column X is unused / flow Y is intended"   | PROJECT          | a `business-rules` record, `mcp__ui__library`         | owner's yes     |
+| An efficiency find that's really a missing domain tool       | DOMAIN           | draft → promotions board → domain pack                | board approval  |
+| An efficiency find in the spine's own machinery              | FRAMEWORK        | an index-issue line, or the File card                 | framework owner |
 
 ## Fork users
 

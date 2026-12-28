@@ -95,7 +95,7 @@ run the bare command. If the push draws a policy prompt anyway, that prompt IS t
 human answers it, and a refusal ends the stage with a flagged report.
 
 Framework work is not pushed with this command. `main` of an install with bound projects
-refuses it; framework fixes are published by `issuekit framework-fix submit`.
+refuses it. A project never changes the framework: a hook refuses it, so file an issue.
 
 ## 3. The pull request
 

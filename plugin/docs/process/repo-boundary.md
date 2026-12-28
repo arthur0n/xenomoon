@@ -7,9 +7,9 @@ it. They never share a repo, and the boundary is what makes the learning loop wo
   approved learning lands in the install's `domains/<name>/` and benefits the next
   project immediately. Vendoring the framework per project would fragment learnings.
 - **The project repo hosts no framework files.** Nothing a bound project does commits or
-  pushes framework files into the project repo. A session working for a project fixes the
-  framework only through `issuekit framework-fix` (a branch and a PR on the framework
-  repo). `main` of an install with bound projects refuses commits and pushes. Users update
+  pushes framework files into the project repo. A session working for a project never
+  changes the framework: a hook refuses it. It files an issue with the File card instead.
+  `main` of an install with bound projects refuses commits and pushes. Users update
   the framework with `git pull upstream` and contribute learnings via PRs — both in the
   INSTALL, never the project.
 - **Privacy is physical.** Project facts (business rules, data model) live only in the

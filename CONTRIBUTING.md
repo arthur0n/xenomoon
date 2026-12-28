@@ -12,8 +12,9 @@ is `plugin/docs/process/updates-routing.md` — read it first.
   "Promote now", and the server opens the pull request with the framework owner's GitHub account.
   A change to a lesson already in the pack is a normal pull request.
 - Framework (spine) fixes are welcome too, but as ordinary code PRs with `npm run validate`
-  green — they are NOT "learnings" and never route through promotions. From an install
-  that runs projects, open that PR with `issuekit framework-fix`. It adds the `spine`
+  green — they are NOT "learnings" and never route through promotions. A project session
+  never makes them: it files an issue. From your own terminal on an install that runs
+  projects, open that PR with `issuekit framework-fix`. It adds the `spine`
   label that `.github/workflows/pr-domain.yml` needs for a PR that touches non-domain paths.
 
 ## What is never PR-able

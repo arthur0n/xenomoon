@@ -3,13 +3,15 @@
 // streams, no background child left alive, the guard probe and the run's env.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { FRAMEWORK_CODE_DENY, FRAMEWORK_MARKERS } from "../../lib/framework-code.js";
 import { testTempDir } from "../../lib/test-temp-dir.js";
 import {
   DESTRUCTIVE_HOOKS,
   boundedOutput,
+  frameworkCodeRefusal,
   guardsBroken,
   passEnv,
   runOnce,
@@ -104,4 +106,27 @@ test("the run's env is the session's (its GitHub identity kept), with prompts an
   assert.equal(env.GIT_CONFIG_COUNT, "1");
   assert.equal(env.XENOMOON_PROJECT_SESSION, "1", "built by the session's env builder");
   assert.deepEqual([env.GIT_TERMINAL_PROMPT, env.GH_PROMPT_DISABLED, env.PAGER], ["0", "1", "cat"]);
+  assert.equal(passEnv({}, "/p/alpha-app").XENOMOON_PROJECT_DIR, "/p/alpha-app");
+});
+
+test("#299: a pass never runs a change to framework code; filing and project commands pass", () => {
+  const tmp = realpathSync(testTempDir("xm-pass-fw-"));
+  const install = path.join(tmp, "install");
+  for (const m of FRAMEWORK_MARKERS) {
+    mkdirSync(path.dirname(path.join(install, m)), { recursive: true });
+    writeFileSync(path.join(install, m), "x\n");
+  }
+  const project = path.join(tmp, "alpha-app");
+  mkdirSync(project);
+  const deps = { readRepo: () => "acme/xenomoon" };
+  /** @param {string} cmd */
+  const ask = (cmd) => frameworkCodeRefusal(cmd, project, project, install, deps);
+  for (const cmd of [`git -C ${install} push origin main`, "gh pr merge 3 -R acme/xenomoon", `rm ${install}/ui/a.js`]) // prettier-ignore
+    assert.equal(ask(cmd), `A pass never runs a change to framework code. Nothing was run.\n\n${FRAMEWORK_CODE_DENY}`, cmd); // prettier-ignore
+  for (const cmd of [
+    "gh issue create -R acme/xenomoon --title t",
+    "git push origin main",
+    "npm test",
+  ])
+    assert.equal(ask(cmd), null, cmd);
 });

@@ -224,7 +224,7 @@ function runSession({
             // The session's variables (Bash timeouts lifted, fork subagents off, auto-background
             // dropped; rules in session-env.js), read from process.env NOW: the server sets the
             // project's GitHub identity after this module loads (index.js), so never a load-time copy.
-            env: buildSessionEnv(process.env),
+            env: buildSessionEnv(process.env, PROJECT_DIR),
             // The framework's agents/skills/hooks come from the plugin (single source of truth),
             // not from copies in the project — the project folder stays pure. Its slash commands
             // (`/codex:review`) expand from the user's prompt text, and its `codex:codex-rescue`

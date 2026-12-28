@@ -99,7 +99,9 @@ test("commitRefusal: bound on main refuses and names the way out", () => {
   writeConfig(dir, { projects: { alpha: { dir: "/ws/alpha" } } });
   const text = commitRefusal(dir);
   assert.equal(text, REFUSAL);
-  assert.match(text ?? "", /issuekit framework-fix start/);
+  assert.match(text ?? "", /A project never changes the framework: file an issue/);
+  assert.match(text ?? "", /The owner, from his own terminal: issuekit framework-fix start/);
+  assert.doesNotMatch(text ?? "", /Make a branch and open a PR/);
 });
 
 test("commitRefusal: bound on a branch passes", () => {

@@ -146,6 +146,16 @@ test("the Proof turn names issuekit worktree --at the sha, and every command it 
   for (const c of cmds) assert.equal(readCommand(c).worktreeAdd, false, c);
 });
 
+test("#298: a helper deletes the proof folder as its last step, also on an early stop, with --force; never the main session", () => {
+  const text = proofText(due().flow);
+  assert.match(text, /helper agent \(uat-runner\)/);
+  assert.match(text, /deletes the worktree as its very last step, every time it ends, also on an early stop \(BLOCKED\)/); // prettier-ignore
+  assert.match(text, /first it saves the evidence outside the folder, then it deletes the whole folder/); // prettier-ignore
+  assert.ok(commandsIn(text).includes("git -C <repo> worktree remove --force <folder>"), text);
+  assert.match(text, /The main session never deletes a proof folder\. No helper ran: send one to delete it\./); // prettier-ignore
+  assert.match(text, /A failed delete is reported; the issue goes on, the owner is not asked\./);
+});
+
 /** The loop over a board read by `readTasks`, with fake timers; `git` answers the sweep's git calls.
  * @param {() => import("../../../lib/types.js").Task[]} readTasks
  * @param {import("./outside-landing.js").AsyncGit} [git] */

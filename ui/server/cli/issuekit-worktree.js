@@ -331,7 +331,7 @@ function proofWorktree(num, at, main) {
   const git_ = gitRunIn(main);
   const target = worktreePath(main, `${issueKeyOf(num)}-proof`);
   if (existsSync(target))
-    throw new Error(`worktree: ${target} already exists; nothing made. When the earlier Proof there is done, remove it (git -C ${shq(main)} worktree remove ${shq(target)}) and run this again`); // prettier-ignore
+    throw new Error(`worktree: ${target} already exists; nothing made. A helper agent deletes it, never the main session (git -C ${shq(main)} worktree remove --force ${shq(target)}); then run this again`); // prettier-ignore
   let sha = commitOf(git_, at);
   if (!sha) {
     git_(["fetch", "--quiet", "origin"]);
@@ -343,7 +343,7 @@ function proofWorktree(num, at, main) {
   plumbMark("worktree");
   console.log(`worktree: ${target}`);
   console.log(`detached ✓ at ${sha}`);
-  console.log(`remove it when the Proof is done: git -C ${shq(main)} worktree remove ${shq(target)}`); // prettier-ignore
+  console.log(`a helper agent deletes it as its last step, also on an early stop: git -C ${shq(main)} worktree remove --force ${shq(target)}`); // prettier-ignore
 }
 
 /** The commit `--at` names, undefined when `--at` is not given. A given `--at` with no commit (bare,

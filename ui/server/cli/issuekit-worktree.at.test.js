@@ -28,7 +28,7 @@ describe("worktree --at: a detached Proof worktree at a commit", () => {
     assert.match(out.out, new RegExp(`worktree: ${wt}`));
     assert.equal(git(wt, ["rev-parse", "HEAD"]), sha);
     assert.equal(git(wt, ["rev-parse", "--abbrev-ref", "HEAD"]), "HEAD"); // detached
-    assert.match(out.out, /git -C .* worktree remove /);
+    assert.match(out.out, /a helper agent deletes it as its last step, also on an early stop: git -C .* worktree remove --force /); // prettier-ignore
     assert.equal(git(r.clone, ["rev-parse", "HEAD"]), mainHead);
     assert.equal(git(r.clone, ["rev-parse", "--abbrev-ref", "HEAD"]), "main");
   });
@@ -72,7 +72,7 @@ describe("worktree --at: a detached Proof worktree at a commit", () => {
     const listed = r.worktrees();
     const out = r.verb(r.clone, ["14", "--at", sha]);
     assert.equal(out.status, 1);
-    assert.match(out.err, new RegExp(`${folder} already exists; nothing made.*worktree remove`));
+    assert.match(out.err, new RegExp(`${folder} already exists; nothing made. A helper agent deletes it, never the main session .*worktree remove --force`)); // prettier-ignore
     assert.deepEqual(r.worktrees(), listed);
     assert.equal(existsSync(path.join(folder, ".git")), false);
   });

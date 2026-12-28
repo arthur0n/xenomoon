@@ -124,6 +124,18 @@ Report them as `step`, `expected` and `shown`: the orchestrator writes them with
 Keep runs short. If something hangs, let the lane's own timeout kill it and report; never retry in a
 loop.
 
+## Your last step: delete the proof folder
+
+A proof of an issue built outside the hub runs in a detached worktree `<repo>-<N>-proof`.
+Delete it as your very last step, every time you end: PASS, FAIL, BLOCKED, or any early STOP above.
+
+1. Save the evidence outside the folder first (in your report).
+2. Then delete the whole folder with its leftover files: the
+   `git -C <repo> worktree remove --force <folder>` issuekit printed.
+
+`--force` is for proof folders only, never for an issue's work folder.
+A failed delete: report it with its error. The issue goes on; the owner is not asked.
+
 ## The answer
 
 Report to the orchestrator: verdict · issue · what ran · evidence. It acts on it; you close nothing

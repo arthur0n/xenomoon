@@ -18,32 +18,18 @@ export const TEXT_WAIT_SENTENCE =
 
 /** A label at the start of the line: QUESTION or BLOCKED as a word, in capitals. */
 const LABEL = /^(QUESTION|BLOCKED)\b/;
-/** The report's NEEDS YOU line (#287), in capitals. */
-const NEEDS_YOU = /^NEEDS YOU\b/;
 /** Markdown marks a label line may start with (bold, heading, quote, code). */
 const MARKS = /^[*_#>`\s]+/;
-/** What is cut around a NEEDS YOU value: colons, dashes, bold, code, quotes, the end dot. */
-const VALUE_EDGES = /^[\s:\-—*`"'“”]+|[\s.*`"'“”]+$/g;
-
-/** Is `line` (marks stripped) a NEEDS YOU line that names something, not "nothing" or empty?
- * @param {string} line @returns {boolean} */
-function needsYou(line) {
-  if (!NEEDS_YOU.test(line)) return false;
-  const value = line.slice("NEEDS YOU".length).replace(VALUE_EDGES, "");
-  return value !== "" && value.toLowerCase() !== "nothing";
-}
 
 /**
  * The wait written in plain text in `text`: its first line when that starts with QUESTION or
- * BLOCKED or says "waits on you" (any case); else the first line starting NEEDS YOU whose value is
- * not "nothing" (#287; also inside a code fence). "" otherwise, also for an empty text.
+ * BLOCKED or says "waits on you" (any case). "" otherwise, also for an empty text.
  * @param {unknown} text @returns {string}
  */
 export function textWaitLine(text) {
-  const lines = (typeof text === "string" ? text : "").trim().split("\n");
-  const first = (lines[0] ?? "").replace(MARKS, "").trim();
-  if (LABEL.test(first) || /waits on you/i.test(first)) return first;
-  return lines.map((l) => l.replace(MARKS, "").trim()).find(needsYou) ?? "";
+  const [line = ""] = (typeof text === "string" ? text : "").trim().split("\n");
+  const first = line.replace(MARKS, "").trim();
+  return LABEL.test(first) || /waits on you/i.test(first) ? first : "";
 }
 
 /** The final text of a turn: the `result` of a success result (sdk.d.ts SDKResultSuccess).

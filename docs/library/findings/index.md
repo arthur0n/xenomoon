@@ -11,3 +11,4 @@ One line per record, sorted by filename: `- [<title>](<slug>.md) — <descriptio
 - [pr-plumb-cli](pr-plumb-cli.md) — Merge, retarget, promote and prune run as one issuekit command in the main loop, not as agent dispatches (landed 2026-08-13). _(draft)_
 - [read-dedup](read-dedup.md) — A PreToolUse hook denies a repeated Read of the same file inside a 20-call window (landed 2026-07-24). _(deprecated)_
 - [read-dedup-removed](read-dedup-removed.md) — The read-dedup hook was removed (#248): it keyed on session_id, which sub-agents share, so most of its refusals were wrong. _(draft)_
+- [rm-guard-reads-plain-path-words](rm-guard-reads-plain-path-words.md) — The forced-delete guard refused rm -r on a path whose name holds -f and refused searches for the text; the turn-end check read a report line no text asks for; the override log counted task notifications. _(draft)_

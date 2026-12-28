@@ -11,7 +11,7 @@
 # #264: the command is also read the way the shell runs it (commit-parse.sh `destroy_facts`, the
 # one shell reader): a forced recursive delete in any option form or behind any program that runs
 # its words, and a write onto a device by `tee`, `cp` or `mv`, are refused. The raw patterns stay
-# the default; the one way out is a plain text line (`text`: one echo, printf, grep, git commit or
+# the default; the one way out is a plain text line (`text`: one echo, printf, grep, rg, git commit or
 # issuekit, the guarded words only in plain quotes; `plainText` in ui/lib/consequential.destroy.js).
 # A redirect onto a harmless
 # device (null, zero, stdout, stderr, tty, fd/N) no longer hides one onto a real device. Without jq,
@@ -42,8 +42,15 @@ raw() { printf '%s' "$cmd" | grep -Eq "$1" && ! fact text; }
 
 # rm with BOTH recursive and force (any flag bundling/order, or the long options).
 # `rm -f` (force, not recursive) and `rm -r` (recursive, not force) alone are allowed.
-if fact del || raw '(^|[^[:alnum:]_])rm([[:space:]]+-[[:alnum:]]*[rR][[:alnum:]]*[fF]|[[:space:]]+-[[:alnum:]]*[fF][[:alnum:]]*[rR]|[[:space:]].*-[rR]([[:space:]]).*-[fF]|[[:space:]].*-[fF]([[:space:]]).*-[rR]|[[:space:]].*--recursive.*--force|[[:space:]].*--force.*--recursive)'; then
-  deny "Recursive forced delete (rm -rf) is blocked by Xenomoon Forge safety policy — it irreversibly wipes trees and has destroyed uncommitted work before. The allowed way: rm -r PATH on a folder you made yourself, without -f. A folder with -f in its name is refused too: ask the human."
+# The two flags count anywhere on the line, also in another command: a function, an alias, a variable
+# or a pipe can bring them together. Only a dash in the middle of a plain path word (letters, digits,
+# / . _ - ~ and nothing else, as in /tmp/x-foo) is no flag (#202): it is read as a dot here. Any
+# other word (a quote, a $, a brace, an = ...) is in doubt and counts.
+plain='[[:alnum:]/._~-]'
+line="$(printf '%s' "$cmd" | sed -E -e ':a' -e "s#(^|[[:space:]])([[:alnum:]/._~]$plain*)-($plain*)([[:space:];&|)]|\$)#\\1\\2.\\3\\4#" -e 'ta')" || line="$cmd"
+rm_forced='(^|[^[:alnum:]_])rm([[:space:]]+-[[:alnum:]]*[rR][[:alnum:]]*[fF]|[[:space:]]+-[[:alnum:]]*[fF][[:alnum:]]*[rR]|[[:space:]].*-[rR]([[:space:]]).*-[fF]|[[:space:]].*-[fF]([[:space:]]).*-[rR]|[[:space:]].*--recursive.*--force|[[:space:]].*--force.*--recursive)'
+if fact del || { printf '%s' "$line" | grep -Eq "$rm_forced" && ! fact text; }; then
+  deny "Recursive forced delete (rm -rf) is blocked by Xenomoon Forge safety policy — it irreversibly wipes trees and has destroyed uncommitted work before. The allowed way: rm -r PATH on a folder you made yourself, without -f. If that is refused too, ask the human."
 fi
 
 # Other irreversible disk/file destroyers.

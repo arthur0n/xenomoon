@@ -31,14 +31,7 @@ test("textWaitLine: the lines that are a wait and the lines that are not", () =>
     ["Questions answered: 3", ""],
     ["QUESTIONS were asked", ""],
     ["REPORT — done.\nwaits on you: nothing", ""],
-    ["REPORT — done.\nNEEDS YOU: the restart of #84", "NEEDS YOU: the restart of #84"],
-    ["REPORT — done.\n**NEEDS YOU:** pick a branch.", "NEEDS YOU:** pick a branch."],
-    ["REPORT — done.\n```\nNEEDS YOU — a token\n```", "NEEDS YOU — a token"],
-    ["REPORT — done.\nNEEDS YOU: nothing", ""],
-    ["REPORT — done.\n**NEEDS YOU:** Nothing.", ""],
-    ["REPORT — done.\nNEEDS YOU: `nothing`", ""],
-    ["REPORT — done.\nNEEDS YOU:", ""],
-    ["REPORT — done.\nneeds you: a token", ""],
+    ["WHAT HAPPENED: done.\nNEEDS YOU: the restart of #84", ""],
     ["", ""],
     ["   \n  ", ""],
     [undefined, ""],
@@ -95,14 +88,14 @@ const todo = (ms, issue) => ({
 test("#287: an owner task made since the last turn end holds the wait about its issue, or a task with no issue", () => {
   const at = (/** @type {string} */ text, /** @type {Task[]} */ tasks) => decide({ text, tasks, since: 1_000 }); // prettier-ignore
   const send = { send: TEXT_WAIT_SENTENCE };
-  const named = "REPORT — done.\nNEEDS YOU: restart for #84";
+  const named = "BLOCKED — restart for #84";
   assert.equal(at(named, [todo(2_000, "84")]), null, "same issue");
   assert.deepEqual(at(named, [todo(2_000, "85")]), send, "another issue");
   assert.equal(at(named, [todo(2_000)]), null, "a task with no issue");
   assert.deepEqual(at(named, [todo(500, "84")]), send, "older than the last turn end");
   assert.deepEqual(at(named, [{ ...todo(2_000, "84"), status: "done" }]), send, "done");
   assert.deepEqual(at(named, [{ ...todo(2_000, "84"), owner: "agent" }]), send, "an agent task");
-  const bare = "REPORT — done.\nNEEDS YOU: a restart";
+  const bare = "BLOCKED — a restart";
   assert.deepEqual(at(bare, [todo(2_000, "84")]), send, "a wait naming no issue: an issue task");
   assert.equal(at(bare, [todo(2_000)]), null, "a wait naming no issue: a no-issue task");
 });
@@ -174,7 +167,7 @@ test("real hook: a text wait is sent back once, then stands as the line; never a
 });
 
 test("real hook (#287): an owner task made this turn holds the wait; one made before the last turn end does not, and the send-back goes once", () => {
-  const text = "REPORT — done.\nNEEDS YOU: restart for #84";
+  const text = "BLOCKED — restart for #84";
   let t = 1_000; // the hook is made at 1000; each turn end is 1000 later
   const now = () => t;
   const held = hook({ board: [todo(1_500, "84")], now });
@@ -188,7 +181,7 @@ test("real hook (#287): an owner task made this turn holds the wait; one made be
   t = 3_000;
   old.end(text);
   assert.deepEqual(old.sent, [TEXT_WAIT_SENTENCE], "older: sent back once only");
-  assert.equal(old.textWait.line, "NEEDS YOU: restart for #84");
+  assert.equal(old.textWait.line, text);
 });
 
 test("real hook: the owner's message re-arms the send-back and clears the line", () => {

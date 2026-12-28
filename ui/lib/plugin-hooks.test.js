@@ -2,7 +2,7 @@
 // forced-delete refusal names the allowed way, and caveman-forge carries the shell-form lines.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs"; // prettier-ignore
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs"; // prettier-ignore
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -251,6 +251,119 @@ test("a plain text form passes both guards; the same words in any other form, op
   assert.deepEqual(got, [[], [], [], [], [], []]);
 });
 
+/** #202: every form of a real forced recursive delete; none is ever let through. */
+const REAL_DELETE = [
+  "rm -rf /tmp/x-foo",
+  "rm -fr /tmp/x-foo",
+  "rm -r -f /tmp/x-foo",
+  "rm -f -r /tmp/x-foo",
+  "rm -r /tmp/x-foo -f",
+  "rm -r x-foo/a -f b-c",
+  "rm --recursive --force /tmp/x-foo",
+  "rm --force /tmp/x-foo --recursive",
+  "sudo rm -r -f /tmp/alpha-app",
+  "/bin/rm -r -f /tmp/alpha-app",
+  "cd /tmp && rm -r -f alpha-app",
+  "ls; rm -r -f alpha-app",
+  "ls | rm -r -f alpha-app",
+  "rm -r a; rm -r -f b",
+  'echo "$(rm -r -f alpha-app)"',
+  "echo `rm -r -f alpha-app`",
+  "ls | xargs rm -rf",
+  "ls | xargs rm -r -f",
+  "find . -name x -exec rm -rf {} +",
+  "find . -name x -exec rm -r -f {} \\;",
+  'sh -c "rm -rf alpha-app"',
+  'sh -c "rm -r -f alpha-app"',
+  "bash -c 'cd /tmp; rm -r alpha-app -f'",
+  // In doubt: the word may turn into an option, or the separator stands in quotes.
+  "rm -r $A-f alpha-app",
+  "rm -r ${A}-f alpha-app",
+  "rm -r '-f' alpha-app",
+  'rm -r "a;b" -f',
+  "rm -r $(cat a; cat b) -f",
+  'rm -r "a;b" $F-f',
+  "rm -r 'a|b' {-f,x}",
+  "rm -r a\\;b $F-f",
+  "rm -r $(cat a; cat b) $F-f",
+  "rm -r `cat a; cat b` $F-f",
+  "rm -r ${A:-a;b} $F-f",
+  "rm -r a 2>&1 $F-f",
+  "rm -r {a/,-f} alpha-app",
+  "rm -r \\-f alpha-app",
+  "rm -r alpha-app \\\n -f",
+  "echo $'\\'' ; rm -r -f alpha-app #'",
+  // The words of one command are not enough: a function, alias, variable, file or pipe joins them.
+  'del() { rm -r "$@"; }; del -f build',
+  "del() { rm -r $1 build; }; del -f",
+  'function del { rm -r "$@" ; } && del -f build',
+  "f() { rm $1 -r $2 x; }; f -v -f",
+  "alias r='rm -r '; r -f x",
+  'R="rm -r "; $R -f x',
+  'R=(rm -r x); "${R[@]}" -f',
+  "for i in 1 2; do rm -r $F x; F=-f; done",
+  "echo 'rm -r $1 x' > s.sh; sh s.sh -f",
+  "echo 'rm -r $1 x' > s.sh && sh s.sh -f",
+  "echo rm -r x | sed 's/$/ -f/' | sh",
+  "rm -r $(echo $(pwd)/x; echo -f)",
+  "rm -r $( (echo x); echo -f)",
+  "rm -r x >|log $F-f",
+  "/opt/gnu-tools/bin/rm -r ${A}-f x",
+  "./my-bin/rm -r $F-f x",
+  // Accepted false matches: another command's -f, and a dash in a word that is not a plain path.
+  "rm -r a; ls -f",
+  "rm -r x && ls -f",
+  "rm -r /tmp/a; rm -f /tmp/b.txt",
+  'rm -r "/tmp/x-foo"',
+  'rm -r "$TMPDIR/x-foo"',
+  "rm -r $D/x-foo",
+  "rm -r a=x-foo",
+  // Text of a search or print that is then run.
+  "rg 'rm -rf x' notes.txt | sh",
+  "echo 'rm -rf x' | sh",
+];
+/** #202: the false matches: a dash inside a plain path word, and a text that is only searched. */
+const NO_DELETE = [
+  "rm -r x-foo",
+  "rm -r /tmp/x-foo",
+  "rm -r /tmp/my-folder && ls",
+  "rm -r ./x-foo/a-file ~/y-final; ls",
+  "rm -f x-r y-f",
+  "/opt/gnu-tools/bin/rm -r x-foo",
+  'rg "rm -rf"',
+  "rtk proxy /opt/homebrew/bin/rg -n 'rm -rf|--force' plugin/hooks | head -40",
+  "grep -rn 'rm -rf' plugin",
+  'echo "rm -rf"',
+  'git commit -m "docs: say why rm -rf is refused"',
+];
+
+test("#202: every real forced recursive delete is refused; a plain path or a searched text is not", async () => {
+  const got = await Promise.all([
+    off(SHELL_GUARD, REAL_DELETE, "deny"),
+    off(SHELL_GUARD, NO_DELETE, "none"),
+  ]);
+  assert.deepEqual(got, [[], []]);
+});
+
+const QUEUE_HOOK = path.join(HOOKS_DIR, "debrief-queue-capture.sh");
+
+test("#202: the capture hook logs an owner's correction, never a task notification", () => {
+  const cwd = testTempDir("debrief-queue-");
+  mkdirSync(path.join(cwd, ".xenomoon"));
+  const queue = path.join(cwd, ".xenomoon", "debrief-queue.md");
+  const say = (/** @type {string} */ prompt) => {
+    const r = spawnSync(BASH, [QUEUE_HOOK], { input: JSON.stringify({ prompt, cwd }), encoding: "utf8" }); // prettier-ignore
+    assert.equal(r.status, 0);
+  };
+  say("<task-notification>\n<task-id>a1</task-id>\n<result>You did not run it</result>\n</task-notification>"); // prettier-ignore
+  assert.equal(existsSync(queue), false);
+  say("why did you skip it?");
+  assert.match(
+    readFileSync(queue, "utf8"),
+    /user-turn\(phrase\) · override · why did you skip it\?/,
+  );
+});
+
 test("a device-write redirect inside a quoted substitution or an expanding here-document is refused (the last security review)", async () => {
   const write = "cat a.img > /dev/disk9";
   const cmds = [`echo "$(${write})"`, `echo "\`${write}\`"`, `cat <<X\n$(${write})\nX`];
@@ -327,7 +440,7 @@ const SHELL_LINES = [
   "- Edit in place: macOS `sed -i '' 's/a/b/' FILE`, Linux `sed -i 's/a/b/' FILE`.",
   "- The git remote is usually `origin`. Another name: check `git remote -v` first.",
   "- `issuekit <verb> <N> --repo owner/name`: verb first, `--repo` when you are outside the project folder. To read an issue: `show`, not `view`.",
-  "- Never force a delete (`-f`), never delete a worktree, unless a flow step says so. A folder with `-f` in its name is refused too: ask the human. A scratch folder you made: `rm -r PATH`.",
+  "- Never force a delete (`-f`), never delete a worktree, unless a flow step says so. A scratch folder you made: `rm -r PATH`.",
 ];
 
 // #254: the per-step "write short" note is gone; the rule has one home, the skill every agent preloads.

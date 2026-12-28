@@ -173,9 +173,18 @@ const PLAIN_OPTIONS = {
   echo: { short: /^-[neE]+$/, long: set(""), end: false },
   printf: { short: null, long: set(""), end: false },
   grep: { short: /^-[A-Za-z0-9]+$/, long: set("fixed-strings ignore-case line-number count files-with-matches recursive extended-regexp word-regexp invert-match regexp include exclude"), end: true }, // prettier-ignore
+  rg: { short: /^-[A-Za-eg-y0-9]+$/, long: set("fixed-strings ignore-case smart-case line-number count files-with-matches word-regexp invert-match only-matching regexp glob type hidden no-ignore no-heading max-count context after-context before-context"), end: true }, // prettier-ignore
   "git commit": { short: /^-[amqs]+$/, long: set("message all quiet signoff"), end: true },
   issuekit: { short: null, long: set("body title note result cause fix repo"), end: false },
 };
+
+/** `rg` by its name or from a system folder. */
+const RG = /^(?:\/(?:opt\/homebrew|usr|usr\/local)\/bin\/)?rg$/;
+/** A search's output cut or counted at the end of the line: one `head`, `tail` or `wc` that takes
+ * only short options and counts, so it reads the pipe and runs nothing. A `|` inside quotes never
+ * passes: the text before it then holds an open quote and is not plain. */
+const SHORTENED =
+  /[ \t]*\|[ \t]*(?:rtk[ \t]+(?:proxy[ \t]+)?)?(?:head|tail|wc)(?:[ \t]+-[A-Za-z0-9]+|[ \t]+\d+)*[ \t]*$/;
 
 /** The words of `cmd` when the whole line is plain words, else null. @param {string} cmd
  * @returns {{ text: string, bare: boolean }[] | null} */
@@ -204,11 +213,13 @@ function plainOption(form, o) {
 /** THE ONLY WAY a line the guards refuse passes (#264, the owner's narrow rule): the whole line is
  * one command of a closed list of plain forms, which only print, search or record text, and every
  * word the guards look for stands inside quotes. The forms, with `rtk` or `rtk proxy` in front or
- * not: `echo`, `printf` (no option), `grep` (vetted options), `git commit`, `issuekit`. Anything
+ * not: `echo`, `printf` (no option), `grep` and `rg` (vetted options; their output may go to one
+ * `head`, `tail` or `wc`, #202), `git commit`, `issuekit`. Anything
  * else (a second command, a pipe, a redirect, a substitution, an expansion, another quoting, a
  * word next to a quote) is not text, and the guards decide as before #264. @param {string} cmd */
 export function plainText(cmd) {
-  const w = plainWords(cmd);
+  const line = cmd.replace(SHORTENED, "");
+  const w = plainWords(line);
   if (!w) return false;
   const bare = (/** @type {string} */ t) => w[0]?.bare === true && w[0].text === t;
   if (bare("rtk")) {
@@ -217,12 +228,13 @@ export function plainText(cmd) {
   }
   const [head, ...rest] = w;
   if (!head?.bare) return false;
-  let form = head.text;
+  let form = RG.test(head.text) ? "rg" : head.text;
+  if (line !== cmd && form !== "grep" && form !== "rg") return false;
   if (form === "git") {
     if (!rest[0]?.bare || rest[0].text !== "commit") return false;
     form = "git commit";
     rest.shift();
-  } else if (!["echo", "printf", "grep", "issuekit"].includes(form)) return false;
+  } else if (!["echo", "printf", "grep", "rg", "issuekit"].includes(form)) return false;
   return plainArgs(form, rest);
 }
 

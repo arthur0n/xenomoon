@@ -13,6 +13,8 @@
 payload="$(cat)"
 prompt="$(printf '%s' "$payload" | jq -r '.prompt // empty' 2>/dev/null)"
 [ -z "$prompt" ] && exit 0
+# A background task's notification arrives as a prompt too; it is not the owner's words (#202).
+case "$prompt" in "<task-notification>"*) exit 0 ;; esac
 
 # Project dir from the payload cwd (session cwd = PROJECT_DIR); fall back to $PWD. Only
 # append where the framework's state dir already exists — never scaffold one.

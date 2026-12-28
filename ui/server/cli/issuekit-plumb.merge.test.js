@@ -131,7 +131,7 @@ test("keepHeadBranch: main, develop and the project's own names are kept; every 
 });
 
 test("pr merge: no receipt, a receipt of an older commit, or a P1 finding → refused, nothing merged", () => {
-  refused(merge(MAIN, { pr: pr([]), body: "How far: merged" }), /No Codex PR review receipt/);
+  refused(merge(MAIN, { pr: pr([]), body: "How far: merged" }), /No PR review receipt/);
   refused(merge(MAIN, { pr: pr([receipt(OLD)]), body: "How far: merged" }), /for another commit, not the PR's head aaaaaaaaaaaa/); // prettier-ignore
   refused(merge(MAIN, { pr: pr([receipt(HEAD, 1)]), body: "How far: merged" }), /found P0 0 · P1 1\. The issue goes back to Fix/); // prettier-ignore
 });
@@ -183,7 +183,7 @@ test(
     assert.ok(r.gh.includes(`issue view 5 -R ${fw} --json body`), r.gh);
     assert.ok(r.gh.includes(`pr merge 7 -R ${fw} --squash --delete-branch --match-head-commit ${HEAD}`), r.gh); // prettier-ignore
     // The same decision refuses a framework PR with no review.
-    refused(merge(push, { pr: pr([]), body: "How far: merged", repo: fw }), /No Codex PR review receipt/); // prettier-ignore
+    refused(merge(push, { pr: pr([]), body: "How far: merged", repo: fw }), /No PR review receipt/); // prettier-ignore
   },
 );
 

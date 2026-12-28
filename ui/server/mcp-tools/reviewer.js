@@ -7,7 +7,7 @@
 import { getCodexConfig } from "../core/config.js";
 import { reviewerName, runClaudeReview } from "../integrations/claude-reviewer/run.js";
 import { unavailable } from "./codex-tool.ready.js";
-import { runCompanion } from "./codex-tool.run.js";
+import { relay, runCompanion } from "./codex-tool.run.js";
 
 /** @typedef {(obj: import("../../lib/types.js").OutMsg) => void} Send */
 /** @typedef {typeof runClaudeReview} ClaudeRunner */
@@ -43,7 +43,11 @@ export function reviewBlocked(mode) {
 export async function runReviewer(mode, run, deps = {}) {
   const { args, prompt, cwd, capMs, verb, send, runId, signal } = run;
   if (reviewerFor(mode) === "codex") return runCompanion(args, send, runId, { cwd, capMs, verb, signal }); // prettier-ignore
-  const r = await (deps.claude ?? runClaudeReview)({ prompt, cwd, signal });
+  // A progress line every 20 s in the feed, as Codex's heartbeat (#272 F15), naming the model.
+  const onBeat = (/** @type {{ model: string, seconds: number }} */ b) => {
+    relay(send, "progress", `${verb}… ${b.seconds}s (${reviewerName(b.model)})`, runId, "claude");
+  };
+  const r = await (deps.claude ?? runClaudeReview)({ prompt, cwd, signal, onBeat });
   const reviewer = reviewerName(r.model);
   if (!r.ok) throw new Error(`the Claude reviewer (${r.model}) did not complete: ${r.reason}`);
   const stdout = JSON.stringify({ status: "completed", rawOutput: r.text });

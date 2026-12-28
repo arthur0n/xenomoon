@@ -73,7 +73,7 @@ test("deny no-review: no receipt, or only human comments without the marker line
   for (const comments of [[], ["LGTM", human]]) {
     const r = decide({ comments });
     assert.equal(r.code, "no-review");
-    assert.equal(r.reason, `No Codex PR review receipt is on this pull request. ${REVIEW_WAY_OUT}`);
+    assert.equal(r.reason, `No PR review receipt is on this pull request. ${REVIEW_WAY_OUT}`);
     assert.match(REVIEW_WAY_OUT, /^In a project session, call the publish tool \(mcp__ui__publish\) with the issue\. Otherwise, run the codex tool with kind "pr-review", the issue and cwd, then merge\.$/); // prettier-ignore
   }
 });
@@ -138,6 +138,22 @@ test("reviewer line (#272): only when given; kept by the parser; a receipt witho
   assert.equal(parseReviewReceipt(`${body}\n- reviewer: Codex`), null, "two reviewer lines fail closed"); // prettier-ignore
   for (const reviewer of ["", " x", "a\nb"])
     assert.throws(() => formatReviewReceipt({ sha: HEAD, verdict: "pass", counts: zero, reviewer }), JSON.stringify(reviewer)); // prettier-ignore
+});
+
+test("receipt title (#272, F17): names Codex, or the Claude reviewer, on every verdict; marker and parse unchanged", () => {
+  const who = "Claude claude-opus-5-6";
+  const P1 = { ...zero, p1: 1 };
+  /** @type {[import("./merge-decision.js").ReviewVerdict, typeof zero][]} */
+  const cases = [["pass", zero], ["fix", P1], ["accepted", P1], ["rejected", P1], ["declined", P1]]; // prettier-ignore
+  for (const [verdict, counts] of cases) {
+    const claude = formatReviewReceipt({ sha: HEAD, verdict, counts, reviewer: who }).split("\n");
+    const codex = formatReviewReceipt({ sha: HEAD, verdict, counts }).split("\n");
+    assert.equal(claude[0], RECEIPT_MARKER, verdict);
+    assert.ok(claude[1]?.includes(`${who} PR review`), `${verdict}: ${claude[1]}`);
+    assert.doesNotMatch(claude[1] ?? "", /Codex/, verdict);
+    assert.ok(codex[1]?.includes("Codex PR review"), `${verdict}: ${codex[1]}`);
+    assert.equal(parseReviewReceipt(claude.join("\n"))?.reviewer, who, verdict);
+  }
 });
 
 test("receipt parse/format refuse what is not a receipt (fail closed)", () => {

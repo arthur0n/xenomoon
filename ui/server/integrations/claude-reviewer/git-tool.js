@@ -2,7 +2,9 @@
 // `git diff` and `git log`, and it has no Bash. Only reading subcommands, no option that writes a
 // file, runs a program or reads outside the repo, no secret file (named in an argument, or in the
 // output of a repo-wide diff, log, show, status or ls-files: exclude pathspecs from the one policy in
-// secret-files.js), and no shell: git is spawned with an argument array in the repo folder.
+// secret-files.js), and no shell: git is spawned with an argument array in the repo folder, in
+// the reviewer's narrowed environment without GIT_* variables (also those that would turn the
+// exclude pathspecs' magic off), and with every git setting that would start a program turned off.
 import { spawn as nodeSpawn } from "node:child_process";
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
@@ -32,8 +34,6 @@ const SAFE_FLAGS = { diff: ["--no-ext-diff", "--no-textconv"], log: ["--no-ext-d
  * it then fails as a bad revision instead of escaping the exclusion). blame names one file and
  * rev-parse/merge-base take no pathspec: they keep the argument check only. */
 const PATHSPEC_SUBCOMMANDS = ["diff", "log", "show", "status", "ls-files"];
-/** Environment variables that would turn the exclude pathspecs' magic off or change it. */
-const PATHSPEC_ENV = ["GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"]; // prettier-ignore
 /** The most characters of output the reviewer gets back from one call. */
 const MAX_OUTPUT = 200_000;
 const TIMEOUT_MS = 60_000;
@@ -91,57 +91,122 @@ export function gitRefusal(args) {
   return null;
 }
 
-/** The environment git runs with: no pager, no external diff, no optional lock (status would
- * refresh the index). @returns {Record<string, string>} */
-function gitEnv() {
+/** git settings that would start a program on a reading command, each turned off (#272 F3):
+ * fsmonitor (status, diff), signature checks (gpg on log), hooks, submodule recursion (a git run in
+ * the submodule with its own config), and every transport (a partial clone's lazy fetch). Filter
+ * drivers have names only the repo's config knows: no git setting turns them all off, so two
+ * layers keep them off. Fixed: the attributes that pick a driver are read from the empty tree
+ * (GIT_ATTR_SOURCE, git(1) --attr-source), with no user or system attributes file, so neither the
+ * work tree's .gitattributes nor the index's select one. Per name: filterOffFlags turns off each
+ * driver the config names (this also covers .git/info/attributes, which git always reads). */
+const SAFE_CONFIG = ["core.fsmonitor=false", "core.hooksPath=/dev/null", "log.showSignature=false", "diff.ignoreSubmodules=all", "status.submoduleSummary=false", "protocol.allow=never", "core.attributesFile=/dev/null"]; // prettier-ignore
+/** git's empty tree (SHA-1): attributes read from it are none. */
+const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
+/** The environment git runs with: the caller's (the reviewer's narrowed one, reviewerEnv) without
+ * any GIT_* variable (a config, program or folder set from outside), plus no pager, no optional
+ * lock (status would refresh the index), attributes from the empty tree and no system attributes.
+ * @param {Record<string, string | undefined>} base @returns {Record<string, string>} */
+export function gitEnv(base) {
   /** @type {Record<string, string>} */
   const env = {};
-  for (const [k, v] of Object.entries(process.env))
-    if (v !== undefined && k !== "GIT_EXTERNAL_DIFF" && k !== "GIT_DIR" && k !== "GIT_WORK_TREE" && !PATHSPEC_ENV.includes(k)) env[k] = v; // prettier-ignore
-  return { ...env, GIT_PAGER: "cat", PAGER: "cat", GIT_OPTIONAL_LOCKS: "0" };
+  for (const [k, v] of Object.entries(base))
+    if (v !== undefined && !k.toUpperCase().startsWith("GIT_")) env[k] = v;
+  return { ...env, GIT_PAGER: "cat", PAGER: "cat", GIT_OPTIONAL_LOCKS: "0", GIT_ATTR_SOURCE: EMPTY_TREE, GIT_ATTR_NOSYSTEM: "1" }; // prettier-ignore
 }
 
-/** The full argv: git's own safe flags, the subcommand, its safe flags, the caller's, then for a
- * pathspec subcommand the secret-file exclusions. @param {string[]} args @returns {string[]} */
-export function gitArgv(args) {
+/** The `-c` flags that turn off the filter drivers named in `names` (the NUL-separated output of
+ * `git config --name-only --get-regexp ^filter\.`): no clean, smudge or process program runs (an
+ * empty command is no filter), and none is required. @param {string} names @returns {string[]} */
+export function filterOffFlags(names) {
+  const drivers = new Set(
+    names
+      .split("\0")
+      .map((k) => /^filter\.(.+)\.[^.]+$/i.exec(k.trim())?.[1])
+      .filter((d) => d !== undefined),
+  );
+  return [...drivers].flatMap((d) => ["clean=", "smudge=", "process=", "required=false"].flatMap((s) => ["-c", `filter.${d}.${s}`])); // prettier-ignore
+}
+
+/** The full argv: git's own safe flags (`extra`: filterOffFlags), the subcommand, its safe flags,
+ * the caller's, then for a pathspec subcommand the secret-file exclusions.
+ * @param {string[]} args @param {string[]} [extra] @returns {string[]} */
+export function gitArgv(args, extra = []) {
   const [sub = "", ...rest] = args;
   const safe = /** @type {Record<string, string[]>} */ (SAFE_FLAGS)[sub] ?? [];
   const tail = PATHSPEC_SUBCOMMANDS.includes(sub)
     ? [...(rest.includes("--") ? [] : ["--"]), ...secretPathspecs()]
     : [];
-  return ["--no-pager", "-c", "core.fsmonitor=false", sub, ...safe, ...rest, ...tail];
+  const config = SAFE_CONFIG.flatMap((c) => ["-c", c]);
+  return ["--no-pager", ...config, ...extra, sub, ...safe, ...rest, ...tail];
 }
 
-/** Run one allowed git command in `root`: its output, or the refusal or error as text. `spawn` is
- * injected by tests only. @param {string[]} args @param {string} root
- * @param {{ spawn?: typeof nodeSpawn }} [deps] @returns {Promise<string>} */
-export function runGit(args, root, deps = {}) {
-  const refused = gitRefusal(args);
-  if (refused) return Promise.resolve(refused);
+/** @typedef {{ spawn?: typeof nodeSpawn, env?: Record<string, string | undefined> }} GitDeps */
+/** One git run: exit code (-1 could not start, -2 killed by a signal, e.g. the timeout), output
+ * (cut at MAX_OUTPUT; `cut` says output was dropped) and error text.
+ * @typedef {{ code: number, out: string, err: string, cut: boolean }} GitRun */
+
+/** Spawn git once in `root`. @param {string[]} argv @param {string} root @param {GitDeps} deps
+ * @returns {Promise<GitRun>} */
+function spawnGit(argv, root, deps) {
   return new Promise((resolve) => {
-    const child = (deps.spawn ?? nodeSpawn)("git", gitArgv(args), { cwd: root, env: gitEnv(), stdio: ["ignore", "pipe", "pipe"], timeout: TIMEOUT_MS }); // prettier-ignore
+    const env = gitEnv(deps.env ?? process.env);
+    const child = (deps.spawn ?? nodeSpawn)("git", argv, { cwd: root, env, stdio: ["ignore", "pipe", "pipe"], timeout: TIMEOUT_MS }); // prettier-ignore
     let out = "";
     let err = "";
+    let cut = false;
     child.stdout?.on("data", (b) => {
       if (out.length < MAX_OUTPUT) out += b;
+      else cut = true;
     });
     child.stderr?.on("data", (b) => {
       err += b;
     });
     child.on("error", (e) => {
-      resolve(`git failed to start: ${e.message}`);
+      resolve({ code: -1, out: "", err: e.message, cut });
     });
     child.on("close", (code) => {
-      const cut = out.length > MAX_OUTPUT ? `${out.slice(0, MAX_OUTPUT)}\n…(output cut at ${MAX_OUTPUT} characters)` : out; // prettier-ignore
-      resolve(
-        code === 0 ? cut || "(no output)" : `git exited ${code}: ${err.trim()}\n${cut}`.trim(),
-      );
+      resolve({ code: code ?? -2, out, err, cut: cut || out.length > MAX_OUTPUT });
     });
   });
 }
 
-/** The in-process MCP server with the one git tool, bound to `root`. @param {string} root */
-export function makeGitServer(root) {
+/** The filter-driver read: `git config --get-regexp` exits 0 with names, or 1 with none. */
+const DRIVERS_ARGV = ["--no-pager", "config", "--null", "--name-only", "--get-regexp", "^filter\\."]; // prettier-ignore
+
+/** Why the filter-driver read cannot be trusted, or "": it did not start, was killed, exited
+ * other than 0 or 1 (or 1 with output or an error text), or its output was cut. Then the command
+ * does not run (#272 fix round 1). @param {GitRun} d @returns {string} */
+function driversRefusal(d) {
+  if (d.code === -1) return `git failed to start: ${d.err}`;
+  const none = d.code === 1 && d.out === "" && d.err.trim() === "";
+  if (d.cut || !(d.code === 0 || none))
+    return `git is refused: the read of the repo's filter drivers failed (exit ${d.code}${d.cut ? ", output cut" : ""}): ${d.err.trim()}`.trim(); // prettier-ignore
+  return "";
+}
+
+/** Run one allowed git command in `root`: its output, or the refusal or error as text. First the
+ * filter drivers the repo's config names are read (a config read starts no program); a read that
+ * fails refuses the command; else the command runs with them turned off. `deps.env` is the
+ * environment to narrow (default this process's; the reviewer gives reviewerEnv); `spawn` is
+ * injected by tests only.
+ * @param {string[]} args @param {string} root @param {GitDeps} [deps] @returns {Promise<string>} */
+export async function runGit(args, root, deps = {}) {
+  const refused = gitRefusal(args);
+  if (refused) return refused;
+  const drivers = await spawnGit(DRIVERS_ARGV, root, deps);
+  const untrusted = driversRefusal(drivers);
+  if (untrusted) return untrusted;
+  const { code, out, err } = await spawnGit(gitArgv(args, filterOffFlags(drivers.out)), root, deps); // prettier-ignore
+  if (code === -1) return `git failed to start: ${err}`;
+  const cut = out.length > MAX_OUTPUT ? `${out.slice(0, MAX_OUTPUT)}\n…(output cut at ${MAX_OUTPUT} characters)` : out; // prettier-ignore
+  return code === 0 ? cut || "(no output)" : `git exited ${code}: ${err.trim()}\n${cut}`.trim();
+}
+
+/** The in-process MCP server with the one git tool, bound to `root`; git runs with `env` narrowed
+ * (gitEnv), default this process's. @param {string} root
+ * @param {Record<string, string | undefined>} [env] */
+export function makeGitServer(root, env) {
   return createSdkMcpServer({
     name: GIT_SERVER,
     tools: [
@@ -149,7 +214,9 @@ export function makeGitServer(root) {
         "git",
         `Run one read-only git command in the repository under review. args[0] is the subcommand (${GIT_SUBCOMMANDS.join(", ")}), the rest its arguments, e.g. ["diff", "main...HEAD"], ["diff", "main...HEAD", "--", "src"] or ["log", "--oneline", "-20"]. Put paths after "--". log -L is refused: use ["blame", "-L1,40", "<file>"] or ["log", "-p", "--", "<file>"] instead. Secret files (env files, keys, credentials) are always left out. No shell. Options that write files, run programs or read outside the repository are refused.`,
         { args: z.array(z.string()).min(1).describe("The subcommand and its arguments.") },
-        async ({ args }) => ({ content: [{ type: "text", text: await runGit(args, root) }] }),
+        async ({ args }) => ({
+          content: [{ type: "text", text: await runGit(args, root, { env }) }],
+        }),
       ),
     ],
   });

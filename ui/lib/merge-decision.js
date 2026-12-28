@@ -43,13 +43,15 @@ const VERDICT_LINE = /^- verdict: (pass|fix|accepted|rejected|declined)$/;
 const COUNTS_LINE = /^- findings: P0 (\d+) · P1 (\d+) · P2 (\d+) · P3 (\d+)$/;
 const REVIEWER_LINE = /^- reviewer: (\S(?:.*\S)?)$/;
 
-/** The second line of a receipt, per verdict. @type {Record<ReviewVerdict, string>} */
+/** The second line of a receipt, per verdict, naming who reviewed (#272): `who` is "Codex" or the
+ * receipt's reviewer ("Claude <model>"). Readers never parse this line.
+ * @type {Record<ReviewVerdict, (who: string) => string>} */
 const RECEIPT_TITLE = {
-  pass: "Codex PR review receipt. The merge is pinned to this head commit.",
-  fix: "Codex PR review receipt. The merge is pinned to this head commit.",
-  accepted: "The owner accepted these findings of the Codex PR review. The merge is pinned to this head commit.", // prettier-ignore
-  rejected: "Every P0/P1 finding of the Codex PR review of this head was rejected with a reason and evidence (each rejection is its own comment). The merge is pinned to this head commit.", // prettier-ignore
-  declined: "The owner declined the merge of this head commit after the Codex PR review. Nothing merges it until a new commit, or his \"merge as it is\".", // prettier-ignore
+  pass: (who) => `${who} PR review receipt. The merge is pinned to this head commit.`,
+  fix: (who) => `${who} PR review receipt. The merge is pinned to this head commit.`,
+  accepted: (who) => `The owner accepted these findings of the ${who} PR review. The merge is pinned to this head commit.`, // prettier-ignore
+  rejected: (who) => `Every P0/P1 finding of the ${who} PR review of this head was rejected with a reason and evidence (each rejection is its own comment). The merge is pinned to this head commit.`, // prettier-ignore
+  declined: (who) => `The owner declined the merge of this head commit after the ${who} PR review. Nothing merges it until a new commit, or his "merge as it is".`, // prettier-ignore
 };
 
 /** @param {unknown} n */
@@ -85,7 +87,7 @@ export function formatReviewReceipt(receipt, more = {}) {
   const ids = verdict === "rejected" && more.rejected?.length ? [`- rejected: ${more.rejected.join(", ")}`] : []; // prettier-ignore
   return [
     RECEIPT_MARKER,
-    RECEIPT_TITLE[verdict],
+    RECEIPT_TITLE[verdict](reviewer ?? "Codex"),
     `- head: ${sha}`,
     `- verdict: ${verdict}`,
     `- findings: P0 ${c.p0} · P1 ${c.p1} · P2 ${c.p2} · P3 ${c.p3}`,
@@ -194,10 +196,7 @@ export function decideMerge({ howFar, headSha, comments, ways = null, move = "me
   }
   const receipts = comments.map(parseReviewReceipt).filter((r) => r !== null);
   if (receipts.length === 0) {
-    return deny(
-      "no-review",
-      `No Codex PR review receipt is on this pull request. ${REVIEW_WAY_OUT}`,
-    );
+    return deny("no-review", `No PR review receipt is on this pull request. ${REVIEW_WAY_OUT}`);
   }
   const mine = newestReceiptOf(comments, head);
   if (!mine) {

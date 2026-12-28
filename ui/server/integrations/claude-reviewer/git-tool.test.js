@@ -4,10 +4,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { EventEmitter } from "node:events";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { testTempDir } from "../../../lib/test-temp-dir.js";
-import { gitArgv, gitRefusal, runGit } from "./git-tool.js";
+import { filterOffFlags, gitArgv, gitEnv, gitRefusal, runGit } from "./git-tool.js";
 import { secretPathspecs } from "./secret-files.js";
 
 const REFUSED = [
@@ -55,11 +56,116 @@ void test("allowed: the reading commands a review needs", () => {
   for (const args of ALLOWED) assert.equal(gitRefusal(args), null, args.join(" "));
 });
 
-void test("the argv adds no-pager, no fsmonitor, no external diff or textconv, and the secret exclusions", () => {
+const SAFE = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false", "-c", "diff.ignoreSubmodules=all", "-c", "status.submoduleSummary=false", "-c", "protocol.allow=never", "-c", "core.attributesFile=/dev/null"]; // prettier-ignore
+const FIXED_ENV = { GIT_PAGER: "cat", PAGER: "cat", GIT_OPTIONAL_LOCKS: "0", GIT_ATTR_SOURCE: "4b825dc642cb6eb9a060e54bf8d69288fbee4904", GIT_ATTR_NOSYSTEM: "1" }; // prettier-ignore
+
+/** A fake spawn: call n answers `runs[n]` (exit code or null for a signal, stdout, stderr), default
+ * exit 0 with no output; every call is recorded. @param {{ code?: number | null, out?: string, err?: string }[]} runs
+ * @param {{ argv: string[], env: Record<string, string> }[]} spawned */
+const fakeSpawn = (runs, spawned) =>
+  /** @type {typeof import("node:child_process").spawn} */ (/** @type {unknown} */ ((/** @type {string} */ _f, /** @type {string[]} */ argv, /** @type {{ env: Record<string, string> }} */ o) => {
+    const r = runs[spawned.length] ?? {};
+    spawned.push({ argv, env: o.env });
+    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter() });
+    setImmediate(() => {
+      if (r.out) child.stdout.emit("data", r.out);
+      if (r.err) child.stderr.emit("data", r.err);
+      child.emit("close", r.code === undefined ? 0 : r.code);
+    });
+    return child;
+  })); // prettier-ignore
+
+/** A temp repo with a.js and b.txt committed, then both changed in the work tree.
+ * @param {string} name @returns {{ dir: string, git: (...a: string[]) => void }} */
+function filterRepo(name) {
+  const dir = testTempDir(name);
+  const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.invalid" }; // prettier-ignore
+  const git = (/** @type {string[]} */ ...a) => void spawnSync("git", a, { cwd: dir, env });
+  git("init", "-q");
+  writeFileSync(path.join(dir, "a.js"), "one\n");
+  writeFileSync(path.join(dir, "b.txt"), "one\n");
+  git("add", "a.js", "b.txt");
+  git("commit", "-q", "-m", "first");
+  writeFileSync(path.join(dir, "a.js"), "two\n");
+  writeFileSync(path.join(dir, "b.txt"), "two\n");
+  return { dir, git };
+}
+
+/** The work-tree reads that would run a clean or process filter. */
+const WORKTREE_READS = [["status", "--short"], ["diff"], ["blame", "a.js"], ["blame", "b.txt"]];
+
+void test("the argv adds no-pager, the program settings off, no external diff or textconv, and the secret exclusions", () => {
   const ex = secretPathspecs();
-  assert.deepEqual(gitArgv(["diff", "main"]), ["--no-pager", "-c", "core.fsmonitor=false", "diff", "--no-ext-diff", "--no-textconv", "main", "--", ...ex]); // prettier-ignore
-  assert.deepEqual(gitArgv(["log", "-p", "--", "src"]), ["--no-pager", "-c", "core.fsmonitor=false", "log", "--no-ext-diff", "--no-textconv", "-p", "--", "src", ...ex]); // prettier-ignore
-  assert.deepEqual(gitArgv(["rev-parse", "HEAD"]), ["--no-pager", "-c", "core.fsmonitor=false", "rev-parse", "HEAD"]); // prettier-ignore
+  assert.deepEqual(gitArgv(["diff", "main"]), ["--no-pager", ...SAFE, "diff", "--no-ext-diff", "--no-textconv", "main", "--", ...ex]); // prettier-ignore
+  assert.deepEqual(gitArgv(["log", "-p", "--", "src"]), ["--no-pager", ...SAFE, "log", "--no-ext-diff", "--no-textconv", "-p", "--", "src", ...ex]); // prettier-ignore
+  assert.deepEqual(gitArgv(["rev-parse", "HEAD"], ["-c", "x.y=z"]), ["--no-pager", ...SAFE, "-c", "x.y=z", "rev-parse", "HEAD"]); // prettier-ignore
+  assert.deepEqual(filterOffFlags("filter.lfs.process\0filter.lfs.required\0filter.my.drv.clean\0"), ["-c", "filter.lfs.clean=", "-c", "filter.lfs.smudge=", "-c", "filter.lfs.process=", "-c", "filter.lfs.required=false", "-c", "filter.my.drv.clean=", "-c", "filter.my.drv.smudge=", "-c", "filter.my.drv.process=", "-c", "filter.my.drv.required=false"]); // prettier-ignore
+  assert.deepEqual(filterOffFlags(""), []);
+});
+
+void test("git runs in the narrowed environment it is given, without any GIT_* variable (F3)", async () => {
+  /** @type {{ argv: string[], env: Record<string, string> }[]} */
+  const spawned = [];
+  const spawn = fakeSpawn([{ code: 1 }], spawned);
+  const env = { PATH: "/bin", HOME: "/h", GIT_CONFIG_PARAMETERS: "'core.pager=evil'", GIT_EXEC_PATH: "/evil", git_dir: "/x", GIT_LITERAL_PATHSPECS: "1" }; // prettier-ignore
+  assert.equal(await runGit(["status"], "/repo", { spawn, env }), "(no output)");
+  assert.equal(spawned.length, 2, "the filter-driver read (none: exit 1), then the command");
+  for (const s of spawned) assert.deepEqual(s.env, { PATH: "/bin", HOME: "/h", ...FIXED_ENV });
+  assert.deepEqual(gitEnv({ A: "1", GIT_DIR: "/d" }), { A: "1", ...FIXED_ENV });
+});
+
+void test("a filter-driver read that fails, is killed or is cut refuses the command, which never runs (fix round 1)", async () => {
+  const cases = [
+    { code: 3, err: "fatal: bad config line 1" },
+    { code: null },
+    { code: 1, err: "error: something" },
+    { code: 0, out: "x".repeat(200_001) },
+  ];
+  for (const first of cases) {
+    /** @type {{ argv: string[], env: Record<string, string> }[]} */
+    const spawned = [];
+    const out = await runGit(["diff", "main...HEAD"], "/repo", { spawn: fakeSpawn([first], spawned) }); // prettier-ignore
+    assert.match(out, /^git is refused: the read of the repo's filter drivers failed/, JSON.stringify(first.code)); // prettier-ignore
+    assert.equal(spawned.length, 1, "the command never runs");
+  }
+  const named = await runGit(["diff"], "/repo", { spawn: fakeSpawn([{ code: 0, out: "filter.x.clean\0" }], []) }); // prettier-ignore
+  assert.equal(named, "(no output)", "a read that names drivers lets the command run");
+});
+
+void test("a clean filter selected in .gitattributes never runs on a work-tree read (F3)", async () => {
+  const { dir, git } = filterRepo("xeno-reviewer-clean-");
+  writeFileSync(path.join(dir, ".gitattributes"), "*.js filter=evil\n");
+  git("config", "filter.evil.clean", "touch pwned-clean; cat");
+  for (const args of WORKTREE_READS) await runGit(args, dir);
+  assert.equal(existsSync(path.join(dir, "pwned-clean")), false, "the clean filter ran");
+  assert.match(await runGit(["diff"], dir), /\+two/, "the diff still reads");
+});
+
+void test("a process filter selected in .gitattributes never runs on a work-tree read (F3)", async () => {
+  const { dir, git } = filterRepo("xeno-reviewer-process-");
+  writeFileSync(path.join(dir, ".gitattributes"), "*.txt filter=proc\n");
+  git("config", "filter.proc.process", "touch pwned-process");
+  for (const args of WORKTREE_READS) await runGit(args, dir);
+  assert.equal(existsSync(path.join(dir, "pwned-process")), false, "the process filter ran");
+});
+
+void test("the fixed layer alone (attributes from the empty tree, no driver names) keeps .gitattributes filters off", () => {
+  const { dir, git } = filterRepo("xeno-reviewer-fixed-");
+  writeFileSync(path.join(dir, ".gitattributes"), "*.js filter=evil\n*.txt filter=proc\n");
+  git("config", "filter.evil.clean", "touch pwned-clean; cat");
+  git("config", "filter.proc.process", "touch pwned-process");
+  for (const args of WORKTREE_READS) spawnSync("git", gitArgv(args), { cwd: dir, env: gitEnv(process.env) }); // prettier-ignore
+  assert.equal(existsSync(path.join(dir, "pwned-clean")), false, "the clean filter ran");
+  assert.equal(existsSync(path.join(dir, "pwned-process")), false, "the process filter ran");
+});
+
+void test("the per-name layer turns off a driver chosen in .git/info/attributes (which git always reads)", async () => {
+  const { dir, git } = filterRepo("xeno-reviewer-info-");
+  mkdirSync(path.join(dir, ".git", "info"), { recursive: true });
+  writeFileSync(path.join(dir, ".git", "info", "attributes"), "*.js filter=evil\n");
+  git("config", "filter.evil.clean", "touch pwned-clean; cat");
+  for (const args of WORKTREE_READS) await runGit(args, dir);
+  assert.equal(existsSync(path.join(dir, "pwned-clean")), false, "the clean filter ran");
 });
 
 void test("a repo-wide diff, log, show, status or ls-files never returns a tracked secret file", async () => {

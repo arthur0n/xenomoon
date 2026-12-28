@@ -137,6 +137,24 @@ void test("the feed row names who reviewed: Claude: Reviewer when Codex is off, 
   assert.deepEqual(await ids("true"), ["Codex: Reviewer"]);
 });
 
+void test("Codex off: each beat of the Claude run is a progress line in the feed, naming the model (F15)", async () => {
+  process.env.CODEX_ENABLED = "false";
+  installRecorder({ status: "completed", rawOutput: NONE });
+  /** @type {import("../../lib/types.js").OutMsg[]} */
+  const msgs = [];
+  /** @type {ClaudeRunner} */
+  const beating = async (input) => {
+    input.onBeat?.({ model: "claude-fable-5-2", seconds: 20 });
+    input.onBeat?.({ model: "claude-opus-5-6", seconds: 40 });
+    return { ok: true, text: NONE, model: "claude-opus-5-6" };
+  };
+  await audit(beating, (m) => void msgs.push(m));
+  const lines = msgs.flatMap((m) => (m.type === "extAgent" && m.phase === "progress" ? [`${String(m.agentId)} ${String(m.text)}`] : [])); // prettier-ignore
+  assert.equal(lines.length, 2, lines.join("\n"));
+  assert.match(lines[0] ?? "", /^claude-reviewer .*… 20s \(Claude claude-fable-5-2\)$/);
+  assert.match(lines[1] ?? "", /^claude-reviewer .*… 40s \(Claude claude-opus-5-6\)$/);
+});
+
 void test("Codex on: the audit runs the companion, Claude is never called", async () => {
   installRecorder({ status: "completed", rawOutput: NONE });
   /** @type {ClaudeInput[]} */

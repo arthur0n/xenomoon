@@ -40,24 +40,90 @@ void test("the options passed to query are the locked-down set", async () => {
   assert.deepEqual(o.allowedTools, ["Read", "Grep", "Glob"]);
   assert.deepEqual(FRESH_TOOLS, ["Read", "Grep", "Glob"]);
   assert.deepEqual(o.settingSources, []);
-  assert.deepEqual(o.managedSettings, { disableAllHooks: true });
+  assert.deepEqual(o.settings, { autoMemoryEnabled: false }, "memory off in the flag settings layer (F5)"); // prettier-ignore
+  assert.deepEqual(
+    o.managedSettings,
+    { disableAllHooks: true },
+    "only the allowlisted hook switch",
+  );
   assert.deepEqual(o.mcpServers, {});
   assert.equal(o.strictMcpConfig, true);
   assert.equal(o.persistSession, false);
   assert.equal(o.maxTurns, 7);
   assert.ok(o.abortController instanceof AbortController);
-  assert.equal(o.hooks, undefined, "no hook callbacks");
+  assert.deepEqual(Object.keys(o.hooks ?? {}), ["PreToolUse"], "only the read-boundary hook (F2)");
+  assert.equal(o.hooks?.PreToolUse?.[0]?.matcher, "Read|Grep|Glob");
   assert.equal(o.plugins, undefined, "no plugins");
   assert.equal(o.env?.ANTHROPIC_API_KEY, undefined, "the owner's plan: no API key (#272)");
   assert.equal(o.env?.PATH, process.env.PATH, "the rest of the environment stays");
 });
 
-void test("per run (#272): the model, extra MCP servers with their allowed tools, and hooks", async () => {
+void test("memory off reaches Claude Code (F5): the real SDK query puts autoMemoryEnabled false on its --settings flag", async () => {
+  const { PassThrough } = await import("node:stream");
+  const { EventEmitter } = await import("node:events");
+  const { freshOptions } = await import("./run.js");
+  const { query } = await import("@anthropic-ai/claude-agent-sdk");
+  const abortController = new AbortController();
+  /** @type {(args: string[]) => void} */
+  let spawned = () => {};
+  const args = new Promise((resolve) => (spawned = resolve));
+  /** A process that never starts anything: no Claude Code runs. */
+  const fakeProcess = () => {
+    const p = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), killed: false, exitCode: /** @type {number | null} */ (null) }); // prettier-ignore
+    const kill = () => {
+      p.killed = true;
+      p.exitCode = 1;
+      p.stdout.end();
+      setImmediate(() => p.emit("exit", 1, null));
+      return true;
+    };
+    p.stdin.on("finish", kill); // the SDK closes stdin first: exit at once, no grace wait
+    return Object.assign(p, { kill });
+  };
+  const options = { ...freshOptions({ cwd: testTempDir("xeno-fresh-argv-"), abortController }), spawnClaudeCodeProcess: (/** @type {{ args: string[] }} */ o) => (spawned(o.args), fakeProcess()) }; // prettier-ignore
+  const run = query({ prompt: "P", options: /** @type {Options} */ (/** @type {unknown} */ (options)) }); // prettier-ignore
+  const first = run.next().catch(() => null);
+  /** @type {NodeJS.Timeout | undefined} */
+  let late;
+  /** @type {Promise<string[]>} */
+  const tooLate = new Promise((_, no) => {
+    late = setTimeout(() => {
+      no(new Error("no spawn in 2 s"));
+    }, 2000);
+  });
+  const argv = await Promise.race([/** @type {Promise<string[]>} */ (args), tooLate]);
+  clearTimeout(late);
+  abortController.abort();
+  await first;
+  const at = argv.indexOf("--settings");
+  assert.ok(at >= 0, argv.join(" "));
+  /** @type {unknown} */
+  const raw = JSON.parse(String(argv[at + 1]));
+  assert.equal(/** @type {{ autoMemoryEnabled?: unknown }} */ (raw).autoMemoryEnabled, false);
+});
+
+void test("every fresh run reads only its folder (F2): its hook denies a Read outside it and a secret file inside", async () => {
+  const dir = testTempDir("xeno-fresh-boundary-");
   const rec = { calls: /** @type {{ prompt: string, options: Options }[]} */ ([]) };
-  const hooks = { PreToolUse: [{ hooks: [] }] };
+  await runFreshAgent({ prompt: "P", cwd: dir, query: fakeQuery([], rec) });
+  const check = rec.calls[0]?.options.hooks?.PreToolUse?.[0]?.hooks[0];
+  assert.ok(check);
+  /** @param {string} file */
+  const decide = async (file) => {
+    const input = /** @type {Parameters<typeof check>[0]} */ (/** @type {unknown} */ ({ hook_event_name: "PreToolUse", tool_name: "Read", tool_input: { file_path: file } })); // prettier-ignore
+    const out = /** @type {{ hookSpecificOutput?: { permissionDecision?: string } }} */ (await check(input, undefined, { signal: new AbortController().signal })); // prettier-ignore
+    return out.hookSpecificOutput?.permissionDecision ?? "allow";
+  };
+  assert.equal(await decide(`${dir}/a.js`), "allow");
+  assert.equal(await decide(`${dir}/../outside.txt`), "deny");
+  assert.equal(await decide(`${dir}/.env`), "deny");
+});
+
+void test("per run (#272): the model, extra MCP servers with their allowed tools", async () => {
+  const rec = { calls: /** @type {{ prompt: string, options: Options }[]} */ ([]) };
   const servers = /** @type {Options["mcpServers"]} */ (/** @type {unknown} */ ({ g: { type: "sdk" } })); // prettier-ignore
   const init = { type: "system", subtype: "init", model: "claude-fable-5-2" };
-  const r = await runFreshAgent({ prompt: "P", cwd: "/snap", model: "fable", mcpServers: servers, allow: ["mcp__g__git"], hooks, query: fakeQuery([init, { type: "result", subtype: "success", result: "R" }], rec) }); // prettier-ignore
+  const r = await runFreshAgent({ prompt: "P", cwd: "/snap", model: "fable", mcpServers: servers, allow: ["mcp__g__git"], query: fakeQuery([init, { type: "result", subtype: "success", result: "R" }], rec) }); // prettier-ignore
   assert.deepEqual(
     r,
     { ok: true, text: "R", model: "claude-fable-5-2" },
@@ -68,7 +134,6 @@ void test("per run (#272): the model, extra MCP servers with their allowed tools
   assert.deepEqual(o?.tools, ["Read", "Grep", "Glob"], "no built-in tool added");
   assert.deepEqual(o?.allowedTools, ["Read", "Grep", "Glob", "mcp__g__git"]);
   assert.equal(o?.mcpServers, servers);
-  assert.equal(o?.hooks, hooks);
   assert.equal(o?.env?.PATH, process.env.PATH, "no env given: today's childEnv");
   const env = { PATH: "/bin" };
   await runFreshAgent({ prompt: "P", cwd: "/snap", env, query: fakeQuery([], rec) });
@@ -90,6 +155,23 @@ void test("a success result with is_error (an API error, e.g. a usage limit) is 
   assert.equal(/** @type {{ sdkError?: string }} */ (r).sdkError, "You've hit your limit", "the raw SDK text, unwrapped"); // prettier-ignore
   const thrown = await runFreshAgent({ prompt: "P", cwd: "/snap", query: asQuery(() => { throw new Error("You've reached your limit"); }) }); // prettier-ignore
   assert.equal(/** @type {{ sdkError?: string }} */ (thrown).sdkError, "You've reached your limit");
+});
+
+void test("a usage limit in any way the SDK reports it sets usageLimit (F7); a quoted one does not", async () => {
+  /** @param {unknown[]} msgs */
+  const run = (msgs) => runFreshAgent({ prompt: "P", cwd: "/snap", query: fakeQuery(msgs, { calls: [] }) }); // prettier-ignore
+  /** @param {Awaited<ReturnType<typeof run>>} r */
+  const limit = (r) => (r.ok ? "ok" : r.usageLimit === true);
+  const errorResult = await run([{ type: "result", subtype: "error_during_execution", errors: ["other", "Fable 5 requires usage credits"] }]); // prettier-ignore
+  assert.equal(limit(errorResult), true, "an error result's errors");
+  assert.equal(/** @type {{ sdkError?: string }} */ (errorResult).sdkError, "Fable 5 requires usage credits"); // prettier-ignore
+  const marked = { type: "assistant", error: "rate_limit", message: { content: [] } };
+  assert.equal(limit(await run([marked, { type: "result", subtype: "error_during_execution", errors: [] }])), true, "an assistant error rate_limit"); // prettier-ignore
+  assert.equal(limit(await run([marked])), true, "rate_limit, then no result");
+  assert.equal(limit(await run([{ type: "result", subtype: "success", is_error: true, result: "You've hit your limit" }])), true, "an is_error result"); // prettier-ignore
+  assert.equal(limit(await runFreshAgent({ prompt: "P", cwd: "/snap", query: asQuery(() => { throw new Error("You're out of extra usage"); }) })), true, "a thrown error"); // prettier-ignore
+  assert.equal(limit(await run([{ type: "result", subtype: "success", is_error: true, result: "tool said You've hit your limit" }])), false, "quoted only"); // prettier-ignore
+  assert.equal(limit(await run([{ type: "assistant", error: "overloaded" }, { type: "result", subtype: "error_during_execution", errors: ["boom"] }])), false, "another error"); // prettier-ignore
 });
 
 void test("a result that is not subtype success is not ok", async () => {

@@ -36,7 +36,7 @@ const sdk =
     calls.push(input);
     const why = input.model === "fable" ? fail.fable : fail.opus;
     if (why === LIMIT)
-      return { ok: false, reason: why, sdkError: "Fable 5 requires usage credits" };
+      return { ok: false, reason: why, sdkError: "Fable 5 requires usage credits", usageLimit: true }; // prettier-ignore
     if (why) return { ok: false, reason: why };
     return { ok: true, text: answer(input.prompt), model: input.model === "fable" ? FABLE : OPUS };
   };

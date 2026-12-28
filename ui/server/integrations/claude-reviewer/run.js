@@ -1,20 +1,26 @@
 // The Claude reviewer (#272): with Codex switched off, a review the flow needs runs as a fresh,
 // locked-down Claude run (fresh-agent/run.js) on the same prompt Codex gets. Fable first; only when
-// Fable answers with an SDK usage-limit text (USAGE_LIMIT_ERROR_PREFIXES, sdk.d.ts:12048) is the
-// run repeated once with Opus. Every result names the model that reviewed. Tools: Read, Grep and
-// Glob inside the repo only (read-boundary.js) and the read-only git tool (git-tool.js); no Bash.
-import { USAGE_LIMIT_ERROR_PREFIXES } from "@anthropic-ai/claude-agent-sdk";
-import { runFreshAgent } from "../fresh-agent/run.js";
+// Fable hits its usage limit (any way the SDK reports it: fresh-agent's `usageLimit`) is the run
+// repeated once with Opus, inside one deadline for both. Every result names the model that
+// reviewed. Tools: Read, Grep and Glob inside the repo only (read-boundary.js, in every fresh run)
+// and the read-only git tool (git-tool.js); no Bash. While it runs, a progress line every 20 s.
+import { isUsageLimit, runFreshAgent } from "../fresh-agent/run.js";
 import { childEnv } from "../../cli/child-env.js";
 import { sdkModel } from "../../../lib/sdk-model.js";
 import { GIT_SERVER, GIT_TOOL, makeGitServer } from "./git-tool.js";
-import { readBoundaryHooks } from "./read-boundary.js";
+
+export { isUsageLimit };
 
 /** The models in order: aliases the SDK accepts (sdk.d.ts:58, "'fable', 'opus'"); Opus only after
- * a usage-limit text from Fable. */
+ * Fable hit its usage limit. */
 export const REVIEW_MODELS = /** @type {const} */ (["fable", "opus"]);
-/** Codex's cap on a design attack, an audit and a pr-review (codex-tool.js AUDIT_WALLCLOCK_MS). */
+/** Codex's cap on a design attack, an audit and a pr-review (codex-tool.js AUDIT_WALLCLOCK_MS):
+ * one deadline for Fable and Opus together (#272 F8). */
 export const CLAUDE_CAP_MS = 40 * 60_000;
+/** Opus is not started with less time than this left of the shared deadline. */
+export const MIN_OPUS_MS = 2 * 60_000;
+/** How often a progress line goes to the feed while Claude reviews (Codex's heartbeat). */
+export const BEAT_MS = 20_000;
 
 /** What the reviewer is told before the review prompt: its tools, and that it changes nothing. */
 const PREAMBLE =
@@ -26,11 +32,6 @@ const PREAMBLE =
 
 /** @typedef {{ ok: true, text: string, model: string } | { ok: false, reason: string, model: string }} ClaudeReview */
 /** @typedef {(input: Parameters<typeof runFreshAgent>[0]) => ReturnType<typeof runFreshAgent>} FreshRunner */
-
-/** Whether a failed run's raw SDK error text (fresh-agent's `sdkError`, no wrapper) is a usage-limit
- * text: it starts with one of the SDK's prefixes. A text that only quotes one is not.
- * @param {string} text */
-export const isUsageLimit = (text) => USAGE_LIMIT_ERROR_PREFIXES.some((p) => text.startsWith(p));
 
 /** Variables the run keeps although their names look like credentials: the plan sign-in tokens
  * the SDK reads (sdk.d.ts:3291-3292). The macOS Keychain sign-in needs no variable of that shape. */
@@ -53,37 +54,67 @@ export function reviewerEnv(env) {
 /** The reviewer as a receipt names it. @param {string} model */
 export const reviewerName = (model) => `Claude ${model}`;
 
+/** One progress beat: the model reviewing now and the seconds since the review started.
+ * @typedef {(beat: { model: string, seconds: number }) => void} OnBeat */
+/** A repeating timer; returns its cancel. @typedef {(fn: () => void, ms: number) => () => void} Every */
+
+/** The real repeating timer (unref'd, so it never holds the process). @type {Every} */
+const realEvery = (fn, ms) => {
+  const t = setInterval(fn, ms);
+  t.unref();
+  return () => {
+    clearInterval(t);
+  };
+};
+
 /**
- * One review by Claude in `cwd`: Fable, then Opus once when Fable hit a usage limit.
- * `capMs` is the deadline of each run (default CLAUDE_CAP_MS; the comment verdicts give Codex's 20
- * min). Each run gets reviewerEnv of `deps.env` (default this process's). `fresh` and `env` are
- * injected by tests only (no model run, no real environment).
- * @param {{ prompt: string, cwd: string, signal?: AbortSignal, capMs?: number }} input
- * @param {{ fresh?: FreshRunner, env?: Record<string, string | undefined> }} [deps]
+ * One review by Claude in `cwd`: Fable, then Opus once when Fable hit a usage limit. `capMs` is
+ * ONE deadline for both runs (default CLAUDE_CAP_MS; the comment verdicts give Codex's 20 min):
+ * Opus gets the time left, and is not started with under MIN_OPUS_MS left. `onBeat` gets a beat
+ * every BEAT_MS while a run goes. Each run gets reviewerEnv of `deps.env` (default this
+ * process's), the git tool too. `fresh`, `env`, `now` and `every` are injected by tests only (no
+ * model run, no real environment, no real clock).
+ * @param {{ prompt: string, cwd: string, signal?: AbortSignal, capMs?: number, onBeat?: OnBeat }} input
+ * @param {{ fresh?: FreshRunner, env?: Record<string, string | undefined>, now?: () => number, every?: Every }} [deps]
  * @returns {Promise<ClaudeReview>}
  */
-export async function runClaudeReview({ prompt, cwd, signal, capMs = CLAUDE_CAP_MS }, deps = {}) {
+export async function runClaudeReview(
+  { prompt, cwd, signal, capMs = CLAUDE_CAP_MS, onBeat },
+  deps = {},
+) {
+  // prettier-ignore
   const fresh = deps.fresh ?? runFreshAgent;
+  const now = deps.now ?? Date.now;
   const env = reviewerEnv(deps.env ?? process.env);
+  const started = now();
+  let current = sdkModel(REVIEW_MODELS[0]);
+  // A beat runs from the timer, outside the review's try: one that throws is dropped, so a failing
+  // feed never ends the review or the process.
+  const beat = () => {
+    try {
+      onBeat?.({ model: current, seconds: Math.round((now() - started) / 1000) });
+    } catch {
+      // the next beat tries again
+    }
+  };
+  const stopBeat = onBeat ? (deps.every ?? realEvery)(beat, BEAT_MS) : () => {};
   /** @type {string[]} */
   const limits = [];
-  for (const alias of REVIEW_MODELS) {
-    const model = sdkModel(alias);
-    const r = await fresh({
-      prompt: PREAMBLE + prompt,
-      cwd,
-      signal,
-      deadlineMs: capMs,
-      model: alias,
-      mcpServers: { [GIT_SERVER]: makeGitServer(cwd) },
-      allow: [GIT_TOOL],
-      hooks: readBoundaryHooks(cwd),
-      env,
-    });
-    if (r.ok) return { ok: true, text: r.text, model: r.model || model };
-    const reason = [...limits, `${model}: ${r.reason}`].join("; ");
-    if (!isUsageLimit(r.sdkError ?? "")) return { ok: false, reason, model };
-    limits.push(`${model} hit its usage limit (${r.reason})`);
+  try {
+    for (const alias of REVIEW_MODELS) {
+      current = sdkModel(alias);
+      const first = alias === REVIEW_MODELS[0];
+      const left = first ? capMs : capMs - (now() - started);
+      if (!first && left < MIN_OPUS_MS)
+        return { ok: false, reason: [...limits, `${current} not started: ${Math.round(left / 1000)}s left of the ${Math.round(capMs / 60_000)} min limit`].join("; "), model: current }; // prettier-ignore
+      const r = await fresh({ prompt: PREAMBLE + prompt, cwd, signal, deadlineMs: left, model: alias, mcpServers: { [GIT_SERVER]: makeGitServer(cwd, env) }, allow: [GIT_TOOL], env }); // prettier-ignore
+      if (r.ok) return { ok: true, text: r.text, model: r.model || current };
+      const reason = [...limits, `${current}: ${r.reason}`].join("; ");
+      if (!r.usageLimit) return { ok: false, reason, model: current };
+      limits.push(`${current} hit its usage limit (${r.reason})`);
+    }
+    return { ok: false, reason: limits.join("; "), model: current };
+  } finally {
+    stopBeat();
   }
-  return { ok: false, reason: limits.join("; "), model: sdkModel("opus") };
 }

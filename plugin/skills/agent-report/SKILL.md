@@ -10,6 +10,13 @@ A long background worker's relayed `result` gets clipped (the tail is lost) — 
 
 `caveman` applies to everything here — the report file and the summary. Compress; fragments OK; identifiers/paths/errors exact.
 
+## A handoff lives one run
+
+- A handoff is a short report from a worker to the agent that dispatched it, read in the same run.
+- The server deletes the whole `.xenomoon/handoffs/` folder at every start, read or not: `reapHandoffs()` (`ui/server/features/tasks/tasks-store.js:92-99`), called by `ui/server/start/project-server.js:458-460`. A restart or a framework update wipes it.
+- Long research or analysis for an issue never goes there. Write it from the start to the issue's evidence folder, `.xenomoon/evidence/<owner>__<repo>/<issue>/` (kept until the issue's Proof); the handoff names that path, and the relayed line stays `<path> — gate PASS|FAIL`.
+- The reader moves what must last at once: the spine's "Background work".
+
 ## Producer — you built something, now hand off
 
 Your **last action** is to **Write your full report** to the handoff path the orchestrator gave you (e.g. `.xenomoon/handoffs/<slug>.md`). If no path was given, use `.xenomoon/handoffs/<task-slug>.md` (kebab from the task) and name it in your result. Write it **last** so it reflects final state — if you die before writing, the summarizer reports the absence (graceful, not silent-wrong).
@@ -34,7 +41,7 @@ blocked: <exactly what is missing, or omit>
 The harness gets more deterministic over time only if fuzzy work becomes tools. So when you **improvise a one-off pattern no tool covers**, or **EYEBALL something a script could have decided** (a check you ran by hand, an ambiguity you settled by judgment), don't leave it fuzzy for the next run — **draft the tool**:
 
 - Name it in the `tool-gap:` field, and Write the actual draft script to `.xenomoon/handoffs/<slug>-tool-<name>.<ext>` (or inline it if a few lines), with a one-line reason + the proposed `tools/<name>` path.
-- You can't adopt it yourself (no promote tool). The orchestrator files it via `mcp__ui__promote { kind: "tools" }` for one-approval adoption — a deterministic check graduates into the domain pack's tools.
+- You can't adopt it yourself (no promote tool). The orchestrator files it via `mcp__ui__promote { kind: "tools" }`, in the turn it reads the handoff, for one-approval adoption — a deterministic check graduates into the domain pack's tools.
 
 Hold a real bar: a genuinely one-off judgment is `friction:` (or nothing), not a tool. Draft a tool when the same ambiguity will recur.
 
@@ -56,3 +63,5 @@ open: <unfinished/blocked, one line> | none
 ```
 NO HANDOFF at <path> — worker likely died before writing. Verify via git/grep + redispatch.
 ```
+
+A server restart since the dispatch also explains it: the start wiped the folder, the worker may have finished.

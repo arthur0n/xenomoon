@@ -1,8 +1,8 @@
-/* global process, console */ // eslint-disable-line no-redeclare
 // Weekly health (#203, #258). A webapp project runs a copy of this file as
 // `.github/scripts/weekly-health.mjs` from its `weekly-health.yml` workflow (domains/webapp/templates).
-// It runs there alone: Node built-ins only, no import from this repo, and line 1 names the two
-// globals so a project's own eslint accepts the copy. Three commands:
+// It runs there alone: Node built-ins only, no import from this repo. process, console and the
+// timers are imported from node: modules, so a project's eslint with no node globals accepts the
+// copy (weekly-health.lint.test.js). Three commands:
 //   - `visibility` (job review): GET /repos/{repo}; writes the step output `private`. Public: green,
 //     unreadable: red.
 //   - `review` (job review): Claude Code reviews the checkout for security holes, read-only (Read,
@@ -27,9 +27,12 @@
 // `structured_output` (`subtype` says "success" even for a bad token).
 import { Buffer } from "node:buffer";
 import { execFileSync, spawn } from "node:child_process";
+import console from "node:console";
 import { appendFileSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import process from "node:process";
+import { clearTimeout, setTimeout } from "node:timers";
 import { pathToFileURL } from "node:url";
 
 export const LABEL = "weekly-health";

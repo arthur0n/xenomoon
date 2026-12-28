@@ -52,9 +52,12 @@ test("report: a thrown alert-fetch error stays inside a cleaned fence", () => {
   );
 });
 
-test("line 1 names the two globals, and the script imports only node: built-ins", () => {
+test("process, console and the timers come from node: imports, no global comment; only node: built-ins", () => {
   const src = readFileSync(path.join(import.meta.dirname, "weekly-health.js"), "utf8");
-  assert.match(src.split("\n")[0] ?? "", /^\/\* global process, console \*\//);
+  assert.match(src, /^import console from "node:console";$/m);
+  assert.match(src, /^import process from "node:process";$/m);
+  assert.match(src, /^import \{ clearTimeout, setTimeout \} from "node:timers";$/m);
+  assert.doesNotMatch(src, /\/\*\s*global\s/);
   const specs = [...src.matchAll(/^import\s[^;]*?from\s+"([^"]+)"/gm)].map((m) => m[1]);
   assert.ok(specs.length > 0);
   for (const s of specs) assert.match(String(s), /^node:/);

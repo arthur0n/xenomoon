@@ -105,6 +105,21 @@ void test("the sub-agent grant hook refuses pause and continue with the same tex
   assert.equal(hook({ tool_name: "mcp__ui__tasks", tool_input: { op: "pause" } }), null);
 });
 
+void test("#296: op restart is the main session's: a sub-agent is refused by the approver and the hook", async () => {
+  const RESTART = "Only the orchestrator starts a removed issue again, on the owner's word. Report back."; // prettier-ignore
+  for (const c of [{ agent: "xenomoon:qa", toolUseID: "po-fg-call" }, { agent: "xenomoon:qa", toolUseID: "po-bg-call", policy: "all" }, { toolUseID: "po-untracked", agentID: "a-1", autonomous: true }]) // prettier-ignore
+    assert.deepEqual(await decide("restart", c), { behavior: "deny", message: RESTART }, JSON.stringify(c)); // prettier-ignore
+  assert.equal((await decide("restart", {})).behavior, "allow");
+  assert.deepEqual(
+    hook({ tool_name: "mcp__ui__tasks", agent_id: "a1", tool_input: { op: "restart", issue: 84 } }),
+    {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: RESTART,
+    },
+  );
+});
+
 // The question that agent then asks is refused: question-gate.test.js (#216, agent "background").
 void test("#216: a sub-agent that sends _by main gets _by background from the grant hook", () => {
   const input = { question: "Debrief?", _by: "main" };

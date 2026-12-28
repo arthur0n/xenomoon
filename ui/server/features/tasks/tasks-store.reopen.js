@@ -15,6 +15,7 @@ import { issuesReader } from "./publish-check.js";
 import { issueState, newestProof, reopenIfClosed } from "../../cli/issue-reopen.js";
 import { issueArg, issueLabel } from "../../../lib/issue-ref.js";
 import { withFailNotice } from "./proof-run.carry.js";
+import { removedRefusal } from "./tasks-store.remove.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
@@ -41,6 +42,9 @@ export const doneLine = (key) =>
  * @returns {string | undefined} */
 export function flowMoveHold(list, op, rules) {
   const key = issueKeyOf(op.issue);
+  // An issue the owner removed (#296): a late move of an agent makes no row and stops that work.
+  const removed = key ? removedRefusal(list, key) : undefined;
+  if (removed) return removed;
   return key ? flowHoldRefusal(key, !!findOpenFlow(list, key), op.to, rules) : pauseHoldRefusal(rules); // prettier-ignore
 }
 

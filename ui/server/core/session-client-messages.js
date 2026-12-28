@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { parseJSON } from "../../lib/json.js";
 import { ACCEPT_LABEL, isMoveLabel } from "../../lib/wait-labels.js";
 import { issueLabel } from "../../lib/issue-ref.js";
+import { REMOVE_PRESET } from "../../lib/question-preset.js";
 import { cancelKimiBoardTask } from "../mcp-tools/kimi-tool.js";
 import { acceptReview } from "../mcp-tools/publish-accept.js";
 import { userInputTurn } from "./user-input.js";
@@ -58,6 +59,7 @@ function runPromotion(id, send) {
  * polled (kills the "answered question left unread" stall). Same shape as a real
  * user message / Hermes findingsTurn. @param {Task} task @returns {SDKUserMessage} */
 export function answerTurn(task) {
+  if (task.preset === REMOVE_PRESET) return removalTurn(task);
   if (task.answer == null && task.other != null) return otherTurn(task);
   if (task.answer == null && task.ownWords != null) return ownWordsTurn(task);
   // A setup preset's note is the outcome of this answer (tasks-store.setup.js recordSetupAnswer).
@@ -131,6 +133,20 @@ function otherTurn(task) {
   );
 }
 
+/** The turn for the owner's answer on a removal card (#296): the server already did what it says;
+ * the agent removes or moves nothing itself and stops the work on each removed issue.
+ * @param {Task} task @returns {SDKUserMessage} */
+function removalTurn(task) {
+  const said = task.answer ?? (task.other != null ? `Other, his own words: ${JSON.stringify(task.other)}` : "none"); // prettier-ignore
+  const removed = task.removal?.removed?.length
+    ? '\n\nStop all work on each removed issue now and drop its handoffs. Start one again only when the owner asks: the tasks tool, op "restart".'
+    : "";
+  return textTurn(
+    `[The owner answered removal card ${task.id} — "${task.title}"]\n\nAnswer: ${said}\n\n${task.removal?.outcome ?? task.note ?? ""}${removed}\n\n` +
+      "The server already did this on the board: do not remove or move these issues yourself.",
+  );
+}
+
 /** The turn for a click on a preset question that could not be recorded (tasks-store.setup.js
  * keepOwnWords): the question stays open until a click records. @param {Task} task
  * @returns {SDKUserMessage} */
@@ -171,6 +187,25 @@ function deliverAnswer(task, send, inbox) {
  * answer is "update", the × button is "remove"). Any other op is ignored on this path. */
 const BROWSER_TASK_OPS = new Set(["update", "remove"]);
 
+/** What an accepted board op tells: a removal's status line, and the answer turn of a question.
+ * @param {Extract<ClientMsg, { type: "task_update" }>} msg
+ * @param {{ list: Task[], info?: string, removal?: { outcome: string } }} res
+ * @param {Send} send @param {InboxLike} inbox */
+function afterBoardOp(msg, { list, info, removal }, send, inbox) {
+  // Removing a flow task names the issues that waited for it and go on (#153).
+  if (msg.op === "remove" && info) send({ type: "status", text: info });
+  // A removal card (#296): the owner reads what his click did. A card that no longer showed the
+  // board removed nothing and gives the agent no answer turn: the new card waits for his answer.
+  if (removal && info) send({ type: "status", text: info });
+  if (removal?.outcome === "stale") return;
+  // Push the answer to the orchestrator instead of relying on it to scan the
+  // board. Only on an actual answer submission, and only for async questions,
+  // so status toggles / removals / re-clicks don't spawn spurious turns.
+  if (msg.answer == null) return;
+  const task = list.find((t) => t.id === msg.id);
+  if (task?.kind === "question") deliverAnswer(task, send, inbox);
+}
+
 /** Board mutations that simply mutate a store and rebroadcast: a task status/removal
  * (task_update), a promotion approve/reject (promotion_decide), or running an
  * approved promotion (promotion_run). Split out of handleClientMessage to keep its
@@ -188,7 +223,7 @@ function handleBoardMessage(msg, send, inbox, key) {
     }
     // The owner's own click: the one origin allowed to remove an open flow task. `typed: true`
     // marks words the owner typed: Other, which closes the card and records nothing (#288).
-    const { list, error, info, accept } = features().tasks.applyTaskOp(
+    const { list, error, info, accept, removal } = features().tasks.applyTaskOp(
       msg,
       new Date().toISOString(),
       { by: "owner", session: key },
@@ -216,15 +251,7 @@ function handleBoardMessage(msg, send, inbox, key) {
       });
       return true;
     }
-    // Removing a flow task names the issues that waited for it and go on (#153).
-    if (msg.op === "remove" && info) send({ type: "status", text: info });
-    // Push the answer to the orchestrator instead of relying on it to scan the
-    // board. Only on an actual answer submission, and only for async questions,
-    // so status toggles / removals / re-clicks don't spawn spurious turns.
-    if (msg.answer != null) {
-      const task = list.find((t) => t.id === msg.id);
-      if (task?.kind === "question") deliverAnswer(task, send, inbox);
-    }
+    afterBoardOp(msg, { list, info, removal }, send, inbox);
     return true;
   }
   if (msg.type === "promotion_decide") {

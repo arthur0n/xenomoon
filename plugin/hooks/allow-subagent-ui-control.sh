@@ -52,6 +52,12 @@ if [ "$op" = "pause" ] || [ "$op" = "continue" ]; then
   jq -cn '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:"Only the orchestrator pauses or continues, on the owner'"'"'s word. Report back."}}'
   exit 0
 fi
+# Op restart (#296) starts a removed issue again: main session only, the same way (question-preset.js
+# RESTART_SUB_REFUSED holds the text).
+if [ "$op" = "restart" ]; then
+  jq -cn '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:"Only the orchestrator starts a removed issue again, on the owner'"'"'s word. Report back."}}'
+  exit 0
+fi
 
 # The grant stamps `_by: "background"` over whatever the sub-agent sent (#216): a sub-agent that
 # sends `_by: "main"` is not the main session (a no-issue question passes only for "main"). For the

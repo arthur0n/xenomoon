@@ -303,6 +303,8 @@ test("flow: generic update and remove are refused, via the tool and the browser 
   }
   const out = await t.handler(args({ op: "remove", id: "t1", _by: "main" }), {});
   assert.match(textOf(out), /op "remove" refused: t1 .*only op "flow"/);
+  // The refusal names the way the owner's word removes it: the removal card (#296).
+  assert.match(textOf(out), /only the owner can remove an open one from the board: when he asks, file the removal card \(the ask tool, kind "remove-issues", issues:\[<N>, \.\.\.\]\); his Yes on it removes them\./); // prettier-ignore
   assert.equal(JSON.stringify(lastTasks()), before);
   // A store caller without the owner origin (the browser path passes it; see the owner test).
   store.applyOp({ op: "remove", id: "t1" }, "now");

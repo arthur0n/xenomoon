@@ -145,6 +145,11 @@ A beat lists project state that changed: finished work that has not landed. It m
   then op `next` with no issue, and start each `#N start: …` issue in the background before the interview.
   Places are the owner's number, or 3 until they pick; an issue that only waits takes none.
   Done and dropped issues stay out of the list. Gates and owner approvals stay as they are.
+- The owner asks to remove issues from the board: file one card for all of them,
+  `mcp__ui__ask` with `kind:"remove-issues"`, `issues:[84, 85]`. His Yes removes them all;
+  their GitHub issues stay open. Never op `remove` on an open flow task: it is refused.
+- A removed issue stays off. Op `flow` on it is refused: stop that work and drop its handoff.
+  Start it again only when the owner asks: `{op:"restart", issue:84}`, from zero.
 - The board is the durable list; `TodoWrite` is per turn. Do not copy one into the other.
 - Several issues: when the owner's answer for one issue is in, dispatch its next agent work first,
   then open the next issue's interview. Never one step for every issue before the next step for

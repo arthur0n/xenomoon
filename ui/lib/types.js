@@ -101,7 +101,13 @@
 /** @typedef {{ content: string, status: "pending" | "in_progress" | "completed" }} Todo */
 
 // ---------- Tasks (persistent orchestrator to-do board) ----------
-/** @typedef {"how-far" | "way" | "go-live" | "develop" | "branches" | "worktree" | "default-stop" | "base-repo" | "spend"} QuestionPreset */
+/** @typedef {"how-far" | "way" | "go-live" | "develop" | "branches" | "worktree" | "default-stop" | "base-repo" | "spend" | "remove-issues"} QuestionPreset */
+/** The removal card's own record (#296, ui/server/features/tasks/tasks-store.remove.js): `issues`,
+ * the board keys it names; `text`, the full listing it shows (each issue, its step, what is deleted,
+ * which waiting issue goes on), never cut; `removed`, the issues its Yes removed (kept so a late
+ * move of an agent is refused, also after a restart of the server); `restarted`, those op "restart"
+ * started again; `outcome`, what the answer did, as the card shows it.
+ * @typedef {{ issues: string[], text: string, removed?: string[], restarted?: string[], outcome?: string }} RemovalRecord */
 /** A wait answered by Other (#288): the owner's `words`, and `session`, the key (LiveSession.key)
  * of the session they were sent to: the live session holding the issue, else the card's asker, else
  * the answering page's session; absent when none was known (ui/server/features/tasks/tasks-store.wait.js otherClose).
@@ -370,6 +376,7 @@
  * @property {string} [findings] - wait card of a Publish review only (#164): the counts line, then the review's complete text; never cut, never replaced by the owner's words (ui/server/features/tasks/tasks-store.wait.js withWaitCard)
  * @property {{ head: string, counts: ReviewRecord["counts"], mainPr?: number, repo?: string }} [reviewed] - beside `findings`: the head and counts the card shows, for a develop → main review its pull request (#189), and the review's repo (#198); "Merge as it is" (or "Do not merge") answers these and nothing else (tasks-store.wait.js acceptOf)
  * @property {P0Shown} [rejectedP0] - wait card of a rejected P0 only (#162): the review head and the finding id it shows; the owner's answer lands on that finding only, and a card whose head or finding no longer matches is closed as stale with nothing saved (tasks-store.wait.p0.js p0Answer)
+ * @property {RemovalRecord} [removal] - "remove-issues" question only (#296): what the card names and what its answer did
  * @property {true} [wait] - question only: the wait card of the issue's stay in Waiting for the owner; only the owner's answer from the page records it (ui/server/features/tasks/tasks-store.wait.js isWaitCard; the page's twin is card-rules.js isWaitCard)
  * @property {string} created - ISO timestamp
  */

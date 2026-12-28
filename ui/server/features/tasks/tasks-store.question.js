@@ -4,6 +4,7 @@
 import { makeTask } from "./flow-task.js";
 import { clampOptions, presetFields, samePreset } from "../../../lib/question-preset.js";
 import { contextRefusal } from "../../../lib/card-context.js";
+import { removalGuard } from "./tasks-store.remove.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").TaskOption} TaskOption */
@@ -16,6 +17,9 @@ import { contextRefusal } from "../../../lib/card-context.js";
  * @param {Task[]} list @param {{ op: string, id?: string }} op
  * @param {import("./tasks-store.js").OpOrigin} origin @returns {string | undefined} */
 export function presetGuard(list, op, origin) {
+  // A removal card (#296) refuses the owner's x and edits too: it is the record of the removal.
+  const removal = removalGuard(list, op, origin);
+  if (removal) return removal;
   if (origin.by === "owner" || (op.op !== "update" && op.op !== "remove")) return undefined;
   const target = list.find((t) => t.id === op.id);
   if (target?.kind !== "question" || !target.preset) return undefined;

@@ -193,3 +193,61 @@ test("a card closed by Other shows his words as the answer (#288)", () => {
   const { container } = mount(<BoardAskCard task={closed} send={() => undefined} />);
   assert.equal(container.querySelector(".approval-resolved")?.textContent, "✓ Answered: Other: hold it"); // prettier-ignore
 });
+
+/** A removal card (#296) of `n` issues, its full list as the server writes it. @param {number} n
+ * @returns {Task} */
+function removalTask(n) {
+  const lines = Array.from({ length: n }, (_, i) => `#${100 + i} at Screening: deletes its place in the flow; it has no approved Design.`); // prettier-ignore
+  return {
+    id: "rm-1",
+    title: `Remove ${n} issues from the board?`,
+    owner: "user",
+    status: "pending",
+    kind: "question",
+    created: "now",
+    preset: "remove-issues",
+    options: [
+      { label: "Yes, remove them", meaning: "Every issue listed leaves the board now." },
+      { label: "No, keep them", meaning: "Nothing is removed." },
+    ],
+    removal: { issues: [], text: [...lines, "No waiting issue goes on.", "The GitHub issues stay open."].join("\n") }, // prettier-ignore
+  };
+}
+
+test("a removal card shows its whole list, 30 issues uncut, with Yes and No (#296)", () => {
+  const t = removalTask(30);
+  const { container } = mount(<BoardAskCard task={t} send={() => undefined} />);
+  const shown = container.querySelector("pre.board-ask-findings")?.textContent ?? "";
+  assert.equal(shown, t.removal?.text);
+  for (let i = 0; i < 30; i += 1) assert.match(shown, new RegExp(`#${100 + i} at Screening`));
+  const labels = [...container.querySelectorAll(".wait-option button")].map((b) => b.textContent);
+  assert.deepEqual(labels, ["Yes, remove them", "No, keep them"]);
+});
+
+test("after the click the card says what was removed; a card closed with no answer says Closed (#296)", () => {
+  const outcome = "Removed from the board: #100, #101. Their GitHub issues stay open.";
+  const done = { ...removalTask(2), status: /** @type {const} */ ("done"), answer: "Yes, remove them" }; // prettier-ignore
+  const answered = { ...done, removal: { issues: [], text: "x", outcome } };
+  const { container } = mount(
+    <>
+      <div id="answered">
+        <BoardAskCard task={answered} send={() => undefined} />
+      </div>
+      <div id="closed">
+        <BoardAskCard
+          task={{
+            ...removalTask(2),
+            status: "done",
+            note: "Closed: a newer removal order replaced this card. Nothing was removed.",
+          }}
+          send={() => undefined}
+        />
+      </div>
+    </>,
+  );
+  const text = (/** @type {string} */ sel) => container.querySelector(sel)?.textContent;
+  assert.equal(text("#answered .board-ask-note"), outcome);
+  assert.equal(text("#answered .approval-resolved"), "✓ Answered: Yes, remove them");
+  assert.equal(text("#closed .approval-resolved"), "Closed");
+  assert.match(text("#closed .board-ask-note") ?? "", /Nothing was removed\./);
+});

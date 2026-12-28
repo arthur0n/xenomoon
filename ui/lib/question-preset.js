@@ -10,7 +10,8 @@ import { parseIssueRef } from "./issue-ref.js";
 // how-far, way: the issue questions; develop, branches, worktree, default-stop, go-live: the project
 // setup questions (#151), go-live the last of them; base-repo: the base repo of one code repo
 // (#236), asked like a setup question but in Build only, never in the setup order; spend: which
-// of the project's commands cost money (#259), a chat card like base-repo. Additive: a stored
+// of the project's commands cost money (#259), a chat card like base-repo; remove-issues: the
+// owner's one Yes that removes the issues it names from the board (#296). Additive: a stored
 // question of any listed kind keeps its preset.
 export const PRESETS = /** @type {const} */ ([
   "how-far",
@@ -22,7 +23,14 @@ export const PRESETS = /** @type {const} */ ([
   "default-stop",
   "base-repo",
   "spend",
+  "remove-issues",
 ]);
+/** The removal card (#296): one card, one Yes for every issue it names. */
+export const REMOVE_PRESET = "remove-issues";
+/** Why a helper's op "restart" (a removed issue started again) is refused: the main session's alone,
+ * on the owner's word. The approver, the sub-agent grant hook and the store say the same. */
+export const RESTART_SUB_REFUSED =
+  "Only the orchestrator starts a removed issue again, on the owner's word. Report back.";
 /** The project setup questions, in the order they are asked (#151); go-live is the last. The one
  * list: browser code imports it from here (ui/lib/ways-of-working.js needs node modules). */
 export const SETUP_ORDER = /** @type {const} */ ([

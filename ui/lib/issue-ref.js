@@ -71,6 +71,16 @@ export function issueArg(key) {
  * @param {string | number} key @returns {string | number} */
 export const folderIssue = (key) => (parseIssueRef(key)?.repo ? String(key) : Number(key));
 
+/** Do two board keys name one issue? The same key; or a number-only key and a repo key with that
+ * number, as resolveIssue reads a bare number against a repo-keyed flow and op "flow" with `repo`
+ * renames a number-only flow (#283). Two different repos never match.
+ * @param {string | number} a @param {string | number} b @returns {boolean} */
+export function sameIssue(a, b) {
+  const [x, y] = [parseIssueRef(a), parseIssueRef(b)];
+  if (!x || x.number !== y?.number) return false;
+  return x.key === y?.key || !x.repo || !y?.repo;
+}
+
 /** The open flow tasks whose key has the number `number`, each key once, in board order.
  * @param {Task[]} board @param {string} number @returns {{ key: string, task: Task }[]} */
 function openFlowsNumbered(board, number) {

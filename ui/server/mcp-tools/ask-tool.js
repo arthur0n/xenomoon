@@ -39,6 +39,7 @@ import { resolveToolIssue, toolIssueScope } from "./issue-ctx.js";
 import { assertIdentityCurrent } from "../core/gh-token.js";
 import { baseRepoQuestion } from "./ask-tool.base-repo.js";
 import { SPEND_COMMANDS_FIELD, spendQuestion } from "./ask-tool.spend.js";
+import { ISSUES_FIELD, askRemoval } from "./ask-tool.remove.js";
 
 /** @typedef {import("../../lib/types.js").QuestionPreset} QuestionPreset */
 /** @typedef {{ question?: string, why?: string, recommendation?: string, defaultAction?: string, options?: (string | { label: string, meaning?: string })[], issue?: number | string, repo?: string, kind?: QuestionPreset, suggest?: string, redo?: boolean, commands?: string[] }} AskInput */
@@ -100,7 +101,7 @@ function branchNames() {
 /** A project setup question (#151): way as before; develop, branches, worktree, default-stop and
  * go-live only when it is the next one the board's answers leave open (one at a time, go-live
  * last; refused once answered or decided by an earlier answer).
- * @param {Exclude<QuestionPreset, "how-far" | "base-repo" | "spend">} kind
+ * @param {Exclude<QuestionPreset, "how-far" | "base-repo" | "spend" | "remove-issues">} kind
  * @returns {BuiltQuestion | ErrorResult} */
 function setupKindQuestion(kind) {
   if (kind === "way") return SETUP_QUESTIONS.way;
@@ -141,7 +142,7 @@ function rebuilt(kind, ways) {
 /** A correction (`redo: true`): only a setup kind that has an answer (on the board, or in the
  * recorded block); the question is rebuilt and filed again, and the owner's next click on it
  * replaces the answer (tasks-store.setup.js).
- * @param {Exclude<QuestionPreset, "how-far" | "base-repo" | "spend">} kind @param {WaysOfWorking | null} ways
+ * @param {Exclude<QuestionPreset, "how-far" | "base-repo" | "spend" | "remove-issues">} kind @param {WaysOfWorking | null} ways
  * @returns {BuiltQuestion | ErrorResult} */
 function redoQuestion(kind, ways) {
   if (kind === "way")
@@ -199,7 +200,7 @@ function suggestFirst(kind, options, suggest) {
  * correction reopened, or default-stop while the block has no default (#278: its choices are the
  * recorded route's, go live when it deploys); else refused, naming the block. With no block, the
  * next one (setupKindQuestion).
- * @param {Exclude<QuestionPreset, "how-far" | "base-repo" | "spend">} kind @param {WaysOfWorking | null} ways
+ * @param {Exclude<QuestionPreset, "how-far" | "base-repo" | "spend" | "remove-issues">} kind @param {WaysOfWorking | null} ways
  * @param {boolean} redo @returns {BuiltQuestion | ErrorResult} */
 function setupBuilt(kind, ways, redo) {
   if (redo) return redoQuestion(kind, ways);
@@ -278,6 +279,7 @@ function buildPreset(input) {
   if (kind === "base-repo") return baseRepoQuestion(input);
   // The paid commands of the project that asks (#259): its folder, never a repo.
   if (kind === "spend") return spendQuestion(input);
+  if (kind === "remove-issues") return fail('ask refused: kind "remove-issues" is filed by its own path.'); // prettier-ignore
   if (input.commands !== undefined)
     return fail(`ask refused: commands is for kind "spend" only, not "${kind}".`);
   const r = presetRepo(input);
@@ -322,7 +324,9 @@ const ASK_DESCRIPTION =
   "one card at a time, another kind is refused while one is open. " +
   "`redo: true` with an answered setup kind asks it again (also after the way of working is " +
   "recorded); the owner's next click replaces the answer. Use redo only when the owner says " +
-  "an answer is wrong.";
+  "an answer is wrong. " +
+  'Main session only: when the owner asks to remove issues from the board, pass kind "remove-issues" with `issues` (all of them, one card); ' +
+  "the server writes the card, his Yes removes them all, and their GitHub issues stay open.";
 
 /** The ask tool's `kind` field: the fixed owner questions it builds. */
 const KIND_FIELD = z
@@ -336,6 +340,7 @@ const KIND_FIELD = z
     "default-stop",
     "base-repo",
     "spend",
+    "remove-issues",
   ])
   .optional()
   .describe(
@@ -346,7 +351,8 @@ const KIND_FIELD = z
       "base-repo: in Build, which repo a code repo takes its updates from, once per code repo " +
       "(repo: the code repo when the project has several; no issue); " +
       "spend: which of the project's commands cost money, once per project (commands: the " +
-      "list; no issue, no repo). With a kind, " +
+      "list; no issue, no repo); remove-issues: main session only, the owner asked to remove " +
+      "issues from the board (issues: all of them). With a kind, " +
       "do not pass question, why, options, recommendation or defaultAction: the tool writes them.",
   );
 
@@ -363,6 +369,7 @@ export function makeAskTool(send, log, key) {
     {
       kind: KIND_FIELD,
       commands: SPEND_COMMANDS_FIELD,
+      issues: ISSUES_FIELD,
       suggest: z
         .string()
         .optional()
@@ -433,6 +440,8 @@ export function makeAskTool(send, log, key) {
       _by: z.string().optional().describe("internal — server-set; ignore"),
     },
     async (input) => {
+      // Around chatBusy and the question gate: it opens at any step, beside any card (#296).
+      if (input.kind === "remove-issues") return askRemoval(send, input, key);
       if (input.kind) return askPreset(send, log, { ...input, kind: input.kind }, key);
       return askFree(send, log, input, key);
     },
@@ -569,11 +578,13 @@ export const inChat = (preset, list) => preset !== "how-far" || openFlowCount(li
  * @param {QuestionPreset} kind @param {Task[]} list @returns {ErrorResult | null} */
 function chatBusy(kind, list) {
   if (!inChat(kind, list)) return null;
-  // An open wait card (#112 R11d) counts as an open chat card, by the store's one rule.
+  // An open wait card (#112 R11d) counts as an open chat card, by the store's one rule. A removal
+  // card (#296, it carries `removal`) is the owner's own order: it never blocks, as it is never blocked.
   const open = list.find(
     (t) =>
       t.status !== "done" &&
       !t.answer &&
+      !t.removal &&
       (isWaitCard(t) ||
         (t.kind === "question" &&
           t.preset !== undefined &&

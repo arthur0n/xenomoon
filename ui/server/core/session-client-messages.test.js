@@ -483,6 +483,66 @@ test("start_setup injects the onboarding turn into the sending session once, and
   }
 });
 
+// The removal card (#296): Yes removes, the agent's turn says the server did it; a card that no
+// longer shows the board removes nothing and gives no turn; an unknown rm- id is refused.
+const { makeAskTool } = await import("../mcp-tools/ask-tool.js");
+const YES = "Yes, remove them";
+
+/** File a removal card for #84 on the seeded board, as the main session's ask tool does.
+ * @returns {string} its id */
+function fileRemoval() {
+  const ask = makeAskTool(() => undefined, /** @type {any} */ (() => undefined));
+  void ask.handler(/** @type {any} */ ({ kind: "remove-issues", issues: [84], _by: "main" }), {});
+  const card = store.readTasks().find((t) => t.preset === "remove-issues" && t.status !== "done");
+  assert.ok(card);
+  return card.id;
+}
+
+/** The messages sent, as `{ type, text, id }`. @param {ReturnType<typeof makeDeps>["deps"]} deps */
+const sentOf = (deps) =>
+  /** @type {{ type: string, text?: string, id?: string }[]} */ (deps.send.mock.calls.map((c) => /** @type {unknown} */ (c.arguments[0]))); // prettier-ignore
+
+test("task_update: Yes on a removal card removes the issue; the turn says the server did it (#296)", () => {
+  withFlowTask(() => {
+    const { deps } = makeDeps();
+    const card = fileRemoval();
+    handleClientMessage(raw({ type: "task_update", op: "update", id: card, answer: YES }), deps);
+    assert.equal(store.readTasks().filter((t) => t.kind === "flow").length, 0);
+    assert.ok(sentOf(deps).some((m) => m.type === "status" && /^Removed from the board: #84\./.test(m.text ?? ""))); // prettier-ignore
+    assert.equal(deps.inbox.push.mock.callCount(), 1);
+    const turn = JSON.stringify(deps.inbox.push.mock.calls[0]?.arguments[0]);
+    assert.match(turn, new RegExp(`The owner answered removal card ${card}`));
+    assert.match(turn, /Stop all work on each removed issue now/);
+    assert.match(turn, /do not remove or move these issues yourself/);
+  });
+});
+
+test("task_update: Yes on a card that no longer shows the board removes nothing and gives no turn (#296)", () => {
+  withFlowTask(() => {
+    const { deps } = makeDeps();
+    const card = fileRemoval();
+    store.applyTaskOp({ op: "flow", issue: 84, to: "triage", _by: "main" }, "now");
+    handleClientMessage(raw({ type: "task_update", op: "update", id: card, answer: YES }), deps);
+    assert.equal(store.readTasks().filter((t) => t.kind === "flow").length, 1);
+    assert.equal(deps.inbox.push.mock.callCount(), 0);
+    const sent = sentOf(deps);
+    assert.ok(sent.some((m) => m.type === "status" && /Nothing was removed\. Card rm-/.test(m.text ?? ""))); // prettier-ignore
+    assert.ok(!sent.some((m) => m.type === "task_refused"));
+  });
+});
+
+test("task_update: an unknown rm- id is refused with its own line, nothing removed (#296)", () => {
+  withFlowTask(() => {
+    const { deps } = makeDeps();
+    handleClientMessage(raw({ type: "task_update", op: "update", id: "rm-x", answer: YES }), deps);
+    const sent = sentOf(deps);
+    assert.deepEqual(sent.map((m) => m.type), ["tasks", "task_refused", "status"]); // prettier-ignore
+    assert.match(sent[2]?.text ?? "", /rm-x is no removal card on this board; nothing was removed/);
+    assert.equal(store.readTasks().filter((t) => t.kind === "flow").length, 1);
+    assert.equal(deps.inbox.push.mock.callCount(), 0);
+  });
+});
+
 test('task_update: the owner\'s "Merge as it is" sends no answer turn while the card stays open (#164)', () => {
   withFlowTask(() => {
     const { deps } = makeDeps();

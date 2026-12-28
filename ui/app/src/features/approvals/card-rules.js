@@ -177,9 +177,18 @@ export const answerShown = (t) =>
   t.answer ?? (t.other != null ? `${OTHER_LABEL}: ${t.other}` : null);
 
 /** The block a card shows under its why: a Publish review's findings, else a spend card's
- * commands, one per line (#259); null when there is neither. @param {Task} t */
+ * commands, one per line (#259), else a removal card's full list (#296, never cut); null when there
+ * is none. @param {Task} t */
 const cardBlock = (t) =>
-  t.findings?.length ? t.findings : t.commands?.length ? t.commands.join("\n") : null;
+  t.findings?.length
+    ? t.findings
+    : t.commands?.length
+      ? t.commands.join("\n")
+      : (t.removal?.text ?? null);
+
+/** What a closed question shows instead of its answer line: the removal card's outcome in full
+ * (#296), else its note. @param {Task} t @returns {string | null} */
+const noteOf = (t) => t.removal?.outcome ?? (t.note?.length ? t.note : null);
 
 /** What a board question shows, the one view of the chat card (BoardAskCard.jsx) and the task
  * panel (tasks-view.js rowView, TaskRow.jsx) (#230): what it is about (title), why it is asked now,
@@ -191,7 +200,7 @@ export const cardParts = (t) => ({
   title: t.title,
   why: t.why?.trim() ? t.why : null,
   findings: cardBlock(t),
-  note: t.note?.length ? t.note : null,
+  note: noteOf(t),
   options: boardAskOptions(t),
   typedLine: OTHER_LINE,
 });

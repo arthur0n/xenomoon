@@ -66,6 +66,7 @@ import { ownListRepoNames } from "../../../lib/github-context.js";
 import { projectIssueCtx, resolvedFlowOp, tagIssue } from "./tasks-store.issue.js";
 import { renamedMove } from "./tasks-store.rename.js";
 import { boardWritten, heldWrite, stagedBoard } from "./tasks-store.stage.js";
+import { restartOp } from "./tasks-store.remove.js";
 
 // A land records what it wrote on the flow through this file's one flow writer (#76).
 useFlowWriter(writeFlowRecord);
@@ -191,7 +192,7 @@ function flowGuard(list, op, origin) {
     (op.op === "remove" && origin.by !== "owner" && isOpenFlow(target))
   ) {
     const what = isOpenFlow(target) ? "an open flow task" : "a flow task";
-    return `op "${op.op}" refused: ${op.id} is ${what}; only op "flow" changes it (op "flow" with to "done" closes it: from proof, or before Contract once its GitHub issue is closed, which is no delivery; from done its one exit is to "proof-failed", once the newest proof comment says failed), and only the owner can remove an open one from the board.`;
+    return `op "${op.op}" refused: ${op.id} is ${what}; only op "flow" changes it (op "flow" with to "done" closes it: from proof, or before Contract once its GitHub issue is closed, which is no delivery; from done its one exit is to "proof-failed", once the newest proof comment says failed), and only the owner can remove an open one from the board: when he asks, file the removal card (the ask tool, kind "remove-issues", issues:[<N>, ...]); his Yes on it removes them.`;
   }
   return undefined;
 }
@@ -273,13 +274,16 @@ function nextOp(list, issue, rules) {
  * @param {OpOrigin} [origin] default: not the owner, no session
  * @param {import("./publish-check.js").PublishDeps} [publishDeps] the gh/git readers of the
  *   Publish → Waiting for the proof check (default: the real ones, in PROJECT_DIR)
- * @returns {{ list: Task[], error?: string, info?: string, accept?: import("./tasks-store.wait.js").AcceptPick }}
+ * @returns {{ list: Task[], error?: string, info?: string, accept?: import("./tasks-store.wait.js").AcceptPick, removal?: import("./tasks-store.remove.js").RemovalOutcome }}
+ *   `removal`: what the owner's answer on a removal card did (#296)
  */
 export function applyTaskOp(op, now, origin = {}, publishDeps) {
   // Op "flow" repairs a lost wait card itself (waitHold names the new card in its refusal); the
   // session that caused the move rides on the op to the wait card it opens (#156).
   if (op.op === "next" || op.op === "flow")
     return flowOp(readTasks(), { ...op, _session: origin.session }, now, publishDeps);
+  // A removed issue starts again from zero only by op "restart", on the owner's word (#296).
+  if (op.op === "restart") return restartOp(readTasks(), op, (l, o) => flowOp(l, { ...o, _session: origin.session }, now, publishDeps)); // prettier-ignore
   let list = readRepaired(now);
   if (op.slice != null) return sliceOp(list, op, {}, now);
   const refused = boardGuard(list, op, origin);
@@ -336,10 +340,10 @@ export function applyTaskOp(op, now, origin = {}, publishDeps) {
  * only with its move (pickMove). A refused answer writes nothing, and so does the pick of "Merge
  * as it is": its `accept` goes back to the caller, which merges and answers the card (#164, row 3).
  * @param {Task[]} before the board before the answer
- * @param {{ list: Task[], error?: string, info?: string, move?: { issue: string, to: string }, accept?: import("./tasks-store.wait.js").AcceptPick }} res
+ * @param {{ list: Task[], error?: string, info?: string, move?: { issue: string, to: string }, accept?: import("./tasks-store.wait.js").AcceptPick, removal?: import("./tasks-store.remove.js").RemovalOutcome }} res
  * @param {string | undefined} card @param {string} now
  * @param {import("./publish-check.js").PublishDeps} [publishDeps] @param {string} [session] see pickMove
- * @returns {{ list: Task[], error?: string, info?: string, accept?: import("./tasks-store.wait.js").AcceptPick }} */
+ * @returns {{ list: Task[], error?: string, info?: string, accept?: import("./tasks-store.wait.js").AcceptPick, removal?: import("./tasks-store.remove.js").RemovalOutcome }} */
 function afterAnswer(before, res, card, now, publishDeps, session) {
   if (res.error || res.accept) return res;
   if (res.move) return pickMove(before, res.list, card, res.move, now, publishDeps, session, res.info); // prettier-ignore

@@ -56,6 +56,12 @@ under the refusal line.
   (`to: "review"`) to place an issue already in progress. Only `to: "done"` closes it: from proof,
   or from screening, direction or waiting-owner entered from them once the GitHub issue is closed
   (`issuekit close <N> --reason "not planned"` first; refused while it is open). That early close is not a delivery.
+- **Removing open issues from the board:** only on the owner's word, and only the main session.
+  Do not use `remove` (refused). File one card for all of them:
+  the ask tool, `kind: "remove-issues"`, `issues: [84, 85]`.
+  His Yes on that card removes them all; their GitHub issues stay open.
+- **A removed issue stays off.** `flow` on it is refused: stop that work and drop its handoff.
+  Only when the owner asks to start it again: `{ "op": "restart", "issue": 84 }`. It starts from zero.
 - `owner`: `"agent"` (default), or `"user"` for an ASYNC TODO: a real to-do the owner must do (an
   asset to supply), never a question or a reminder. A title ending in `?` is refused: a question goes
   through the ask tool. Each ASYNC TODO raises an alert for the owner and never blocks the agents.

@@ -25,7 +25,7 @@
  * @property {() => Task[]} readTasks
  * @property {() => BoardRead} readTasksChecked the board, or `{ ok: false }` when it is there but unreadable (#192)
  * @property {(op: TaskOp, now: string, origin?: OpOrigin) => Task[]} applyOp
- * @property {(op: TaskOp, now: string, origin?: OpOrigin) => { list: Task[], error?: string, info?: string, accept?: { issue: string, card: string, head: string, counts: import("../../lib/merge-decision.js").ReviewCounts, why?: string } }} applyTaskOp
+ * @property {(op: TaskOp, now: string, origin?: OpOrigin) => { list: Task[], error?: string, info?: string, accept?: { issue: string, card: string, head: string, counts: import("../../lib/merge-decision.js").ReviewCounts, why?: string }, removal?: { outcome: "removed" | "kept" | "stale", card?: string } }} applyTaskOp `removal`: what the owner's answer on a removal card did (#296)
  * @property {() => Task[] | null} pruneDoneTasks
  * @property {(title: string, note: string | undefined, now: string) => { list: Task[], id: string }} addBackgroundTask
  * @property {(title: string) => Task | undefined} findOpenQuestion

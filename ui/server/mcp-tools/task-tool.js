@@ -33,7 +33,7 @@ const FLOW_TO = /** @type {[string, ...string[]]} */ ([...FLOW_IDS]);
 /** The tool's ops; "pause" and "continue" are the owner's pause (pause.js). */
 const OPS = /** @type {const} */ ([
   ...["add", "update", "remove", "complete_open", "objective", "flow", "next"],
-  ...["pause", "continue"],
+  ...["pause", "continue", "restart"],
 ]);
 
 const TASK_SPEC = z.object({
@@ -154,7 +154,9 @@ const DESCRIPTION =
   'op "next" reads ONE issue and writes nothing: {op:"next", issue:84} — where the issue is, ' +
   "whether you may stop there, each move with where it lands, and the way out. With no issue, and " +
   "an objective that has a `tag`, it gives one guidance line per tagged issue. " +
-  'When the owner says pause, call op "pause"; when the owner says continue, call op "continue".';
+  'When the owner says pause, call op "pause"; when the owner says continue, call op "continue". ' +
+  'To remove open issues from the board when the owner asks: the ask tool, kind "remove-issues", issues:[84, 85]; his Yes on that one card removes them all. ' +
+  'A removed issue stays off: op "flow" on it is refused. Only when the owner asks to start it again: {op:"restart", issue:84}, from zero.';
 
 /** One call of the tool: run the op, broadcast the board, and give the answer's text.
  * @param {Parameters<typeof applyTaskOp>[0] & { _by?: string, _agentId?: string }} input
@@ -196,7 +198,8 @@ export function makeTaskTool(send, key) {
             '"objective" sets/replaces the session objective (title), or closes it (status "done"). ' +
             '"flow" moves one issue to the step or state named in `to`, or marks one slice finished (`slice`). ' +
             '"next" reads one issue (`issue`): where it is, may you stop, the moves; writes nothing. ' +
-            '"pause" / "continue": only on the owner\'s word; they touch no task.',
+            '"pause" / "continue": only on the owner\'s word; they touch no task. ' +
+            '"restart" (`issue`): only when the owner asks, starts an issue his removal card removed again, from zero.',
         ),
       // add
       title: z

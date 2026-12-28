@@ -22,6 +22,13 @@ import {
 
 /** @typedef {import("../../../../lib/types.js").Task} Task */
 
+/** The line of a settled card: its answer, or "Closed" when it closed with none (#296).
+ * @param {Task} task @returns {string} */
+const closedLine = (task) => {
+  const shown = answerShown(task);
+  return shown == null ? "Closed" : `✓ Answered: ${shown}`;
+};
+
 /** @param {{ task: Task, send: (msg: object) => void, refusals?: number }} props */
 export default function BoardAskCard({ task, send, refusals = 0 }) {
   const [own, setOwn] = useState("");
@@ -120,9 +127,7 @@ export default function BoardAskCard({ task, send, refusals = 0 }) {
           </button>
         </div>
       </div>
-      <div className="approval-resolved">
-        {settled ? `✓ Answered: ${answerShown(task) ?? ""}` : ""}
-      </div>
+      <div className="approval-resolved">{settled ? closedLine(task) : ""}</div>
     </div>
   );
 }

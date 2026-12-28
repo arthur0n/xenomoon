@@ -24,6 +24,7 @@ import { ancestryOf } from "./session-stream-tracker.js";
 import { bareAgent } from "../../lib/consequential.js";
 import { mainCheckoutEditDeny } from "../../lib/main-checkout-edit.js";
 import { libraryRecordDeny } from "../../lib/library-paths.js";
+import { RESTART_SUB_REFUSED } from "../../lib/question-preset.js";
 
 /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
 /** @typedef {import("../../lib/types.js").WaitFor} WaitFor */
@@ -320,6 +321,14 @@ export const PASS_SUB_REFUSED =
 export const PAUSE_SUB_REFUSED =
   "Only the orchestrator pauses or continues, on the owner's word. Report back.";
 
+/** The tasks tool's ops of the main session alone, with a sub-agent's refusal: pause and continue
+ * (#159), restart, a removed issue started again (#296). */
+const MAIN_ONLY_OPS = new Map([
+  ["pause", PAUSE_SUB_REFUSED],
+  ["continue", PAUSE_SUB_REFUSED],
+  ["restart", RESTART_SUB_REFUSED],
+]);
+
 /** The caller rules by tool: the design, fact-check, publish and review-comments tools' decisions, and a sub-agent's
  * pause or continue refused. Null when the call goes on through the permission path.
  * @param {string} toolName @param {Caller} caller @param {Record<string, unknown>} input */
@@ -338,9 +347,8 @@ function callerGate(toolName, caller, input) {
     return caller.sub
       ? deny(PASS_SUB_REFUSED)
       : { behavior: /** @type {const} */ ("allow"), updatedInput: input };
-  if (toolName === TASK_TOOL && caller.sub && (input.op === "pause" || input.op === "continue"))
-    return deny(PAUSE_SUB_REFUSED);
-  return null;
+  const mainOnly = toolName === TASK_TOOL && caller.sub ? MAIN_ONLY_OPS.get(String(input.op)) : undefined; // prettier-ignore
+  return mainOnly ? deny(mainOnly) : null;
 }
 
 /** A sub-agent's edit of a file in the main checkout of a project built in worktrees: the deny

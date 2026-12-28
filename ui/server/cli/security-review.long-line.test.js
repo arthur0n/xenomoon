@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { testTempDir } from "../../lib/test-temp-dir.js";
@@ -58,6 +58,9 @@ function checkParts(clone, head, parts) {
   assert.equal(git(clone, "rev-parse", "HEAD^{tree}"), git(clone, "rev-parse", `${head}^{tree}`)); // prettier-ignore
 }
 
+/** Every part of a plan, as finished. @param {import("./security-review.parts.js").Plan} plan */
+const all = (plan) => plan.parts.map((_, i) => i);
+
 const top = ["{\n", line("a", text(9300, 1))];
 const rest = [line("b", text(9000, 2)), line("c", text(8000, 3)), "}\n"];
 
@@ -65,19 +68,13 @@ test("two short lines added between long unchanged lines (the shown context over
   const added = [line("short-1", "made-up"), line("short-2", text(5900, 4))];
   const { clone, base, head, inClone } = change(t, [...top, ...rest].join(""), [...top, ...added, ...rest].join("")); // prettier-ignore
   assert.ok(git(clone, ...DIFF, base, head).length > MAX_PART);
-  const { full, parts, long } = buildParts(inClone, clone, base, head);
+  const plan = buildParts(inClone, clone, base, head);
+  const { parts, long } = plan;
   checkParts(clone, head, parts);
   assert.equal(parts.length, 1);
   assert.ok((parts[0]?.context ?? 3) < 3);
   assert.deepEqual(long, []);
-  assert.equal(
-    uncovered(
-      full,
-      parts.map((p) => p.text),
-      long,
-    ),
-    "",
-  );
+  assert.equal(uncovered(inClone, plan, all(plan)), "");
 });
 
 const oldLong = line("d", text(30000, 5));
@@ -87,7 +84,8 @@ const emoji = line("e", `x${"\u{1F600}".repeat(20000)}`);
 
 test("a changed line well over the limit (removed, added, and one of emoji) is reviewed in pieces: each part within the limit, the pieces rejoin to the line, every changed line covered", (t) => {
   const { clone, base, head, inClone } = change(t, [...top, oldLong, ...rest].join(""), [...top, newLong, emoji, ...rest].join("")); // prettier-ignore
-  const { full, parts, long } = buildParts(inClone, clone, base, head);
+  const plan = buildParts(inClone, clone, base, head);
+  const { parts, long } = plan;
   checkParts(clone, head, parts);
   assert.equal(long.length, 3);
   const shown = parts.flatMap((p) => parseDiff(p.text).flatMap((f) => f.hunks.flatMap((h) => h.ops))); // prettier-ignore
@@ -109,16 +107,17 @@ test("a changed line well over the limit (removed, added, and one of emoji) is r
     }
   }
   const texts = parts.map((p) => p.text);
-  assert.equal(uncovered(full, texts, long), "");
-  // Pieces alone, without the code-checked join of the line, cover nothing.
-  assert.match(uncovered(full, texts, []), /a changed line of a\/data\/made-up\.json .* is in no finished part/); // prettier-ignore
+  assert.equal(uncovered(inClone, plan, all(plan)), "");
+  // Pieces alone, without the code-checked split and join of the lines, rebuild nothing.
+  const noSteps = { ...plan, chain: plan.chain.filter((l) => l.part !== undefined) };
+  assert.match(uncovered(inClone, noSteps, all(plan)), /does not apply after the parts before it|the finished parts do not rebuild the change: data\/made-up\.json differs/); // prettier-ignore
   // Each piece's part not finished (found by the exact parsed piece: file, sign, text): not covered.
   for (const l of long)
     for (const p of l.pieces) {
       const withPiece = texts.findIndex((x) => parseDiff(x).some((f) => f.head === l.head && f.hunks.some((h) => h.ops.some((o) => o.sign === l.sign && o.text === p)))); // prettier-ignore
       assert.ok(withPiece >= 0, "the part of a piece");
-      const rest = texts.filter((_, i) => i !== withPiece);
-      assert.match(uncovered(full, rest, long), /a changed line of a\/data\/made-up\.json .* is in no finished part/); // prettier-ignore
+      const rest = all(plan).filter((i) => i !== withPiece);
+      assert.equal(uncovered(inClone, plan, rest), `part ${withPiece + 1} of ${parts.length} did not finish`); // prettier-ignore
     }
 });
 
@@ -149,38 +148,38 @@ test("two small changes around a 22000-character unchanged line, in a clone whos
   const json = /** @param {string} v */ (v) => ["{\n", line("x", v), line("long", text(22000, 17)), line("y", v), "}\n"].join(""); // prettier-ignore
   const { clone, base, head, inClone } = change(t, json("1"), json("2"));
   git(clone, "config", "diff.interHunkContext", "10");
-  const { full, parts, long } = buildParts(inClone, clone, base, head);
-  checkParts(clone, head, parts);
-  assert.deepEqual(long, []);
-  assert.equal(uncovered(full, parts.map((p) => p.text), long), ""); // prettier-ignore
+  const plan = buildParts(inClone, clone, base, head);
+  checkParts(clone, head, plan.parts);
+  assert.deepEqual(plan.long, []);
+  assert.equal(uncovered(inClone, plan, all(plan)), "");
 });
 
 test("a replaced line of exactly 15000 characters and its line end is one piece, not a long line: the plan finishes", (t) => {
   const { clone, base, head, inClone } = change(t, `a\n${text(15000, 9)}\nb\n`, `a\n${text(15000, 10)}\nb\n`); // prettier-ignore
-  const { full, parts, long } = buildParts(inClone, clone, base, head);
-  checkParts(clone, head, parts);
-  assert.deepEqual(long, []);
-  assert.equal(uncovered(full, parts.map((p) => p.text), long), ""); // prettier-ignore
+  const plan = buildParts(inClone, clone, base, head);
+  checkParts(clone, head, plan.parts);
+  assert.deepEqual(plan.long, []);
+  assert.equal(uncovered(inClone, plan, all(plan)), "");
 });
 
 test("a 25000-character line added after 200000 short lines: the plan finishes", (t) => {
   const short = "a\n".repeat(200_000);
   const { clone, base, head, inClone } = change(t, short, `${short}${text(25000, 11)}\n`);
-  const { full, parts, long } = buildParts(inClone, clone, base, head);
-  checkParts(clone, head, parts);
-  assert.equal(long.length, 1);
-  assert.equal(uncovered(full, parts.map((p) => p.text), long), ""); // prettier-ignore
+  const plan = buildParts(inClone, clone, base, head);
+  checkParts(clone, head, plan.parts);
+  assert.equal(plan.long.length, 1);
+  assert.equal(uncovered(inClone, plan, all(plan)), "");
 });
 
 test("a file made executable with a 25000-character line added last: a reviewed part shows the mode change, the plan finishes, every change covered", (t) => {
   const { clone, base, head, inClone } = change(t, "a\n", `a\n${text(25000, 12)}\n`, true);
-  const { full, parts, long } = buildParts(inClone, clone, base, head);
-  checkParts(clone, head, parts);
+  const plan = buildParts(inClone, clone, base, head);
+  checkParts(clone, head, plan.parts);
   assert.ok(
-    parts.some((p) => p.text.includes("new mode 100755")),
+    plan.parts.some((p) => p.text.includes("new mode 100755")),
     "a part shows the mode change",
   );
-  assert.equal(uncovered(full, parts.map((p) => p.text), long), ""); // prettier-ignore
+  assert.equal(uncovered(inClone, plan, all(plan)), "");
 });
 
 test("a step that would carry a mode change (the pieces' mode not set) is refused by code", (t) => {
@@ -255,6 +254,72 @@ test("a small change beside a 22000-character unchanged line, with GIT_DIFF_OPTS
     }
     assert.equal(stopOf(dir), "", opts);
   }
+});
+
+/** A fake run that checks what the reviewer's own `git diff origin/HEAD...HEAD` shows in its clone:
+ * the text lines `want`, never a "Binary files … differ" line (#297).
+ * @param {RegExp} want @returns {(c: import("./weekly-health.js").ClaudeCall) => { code: number, stdout: string }} */
+const seesText = (want) => (c) => {
+  const env = { ...process.env };
+  delete env.GIT_DIFF_OPTS;
+  const seen = execFileSync("git", ["diff", "origin/HEAD...HEAD"], { cwd: c.cwd, encoding: "utf8", env }); // prettier-ignore
+  assert.doesNotMatch(seen, /^Binary files .* differ$/m);
+  assert.match(seen, want);
+  return { code: 0, stdout: stream([]) };
+};
+
+test("#297: a change whose own .gitattributes marks its code file not text, over 20000 characters as text: reviewed in parts, each run sees the text lines", async (t) => {
+  const { dir } = onMain(t, "src/made-up.js", "export const a = 1;\n", Array.from({ length: 900 }, (_, i) => `export const v${i} = "made-up padding line ${i}";\n`).join("")); // prettier-ignore
+  write(dir, ".gitattributes", "src/made-up.js binary\n");
+  commit(dir, "mark it not text");
+  const { d, calls } = deps(dir, (c) => {
+    assert.ok(partIn(c).length > 0, "the change is reviewed in parts");
+    return seesText(/^diff --git /m)(c);
+  });
+  const out = await securityReview(d, BRANCH);
+  assert.equal(out.code, 0, out.lines.join("\n"));
+  assert.ok(calls.length >= 2, `${calls.length} parts`);
+  const shown = calls.map(partIn).join("");
+  for (const i of [0, 450, 899]) assert.ok(shown.includes(`+export const v${i} = "made-up padding line ${i}";\n`), `line ${i}`); // prettier-ignore
+  assert.equal(stopOf(dir), "");
+});
+
+test("#297: a small change whose own .gitattributes marks its code file not text: the one run sees the text lines, not a differ line", async (t) => {
+  const { dir } = onMain(t, "src/made-up.js", "export const a = 1;\n", "export const a = 2;\n");
+  write(dir, ".gitattributes", "src/made-up.js binary\n");
+  commit(dir, "mark it not text");
+  const { d, calls } = deps(dir, seesText(/^\+export const a = 2;$/m));
+  const out = await securityReview(d, BRANCH);
+  assert.equal(out.code, 0, out.lines.join("\n"));
+  assert.equal(calls.length, 1);
+  assert.equal(partIn(/** @type {import("./weekly-health.js").ClaudeCall} */ (calls[0])), "");
+});
+
+test("#297: a global core.attributesFile and a clone template's info/attributes mark the code file not text: a small change's one run sees its text lines; a big one is reviewed in parts", async (t) => {
+  const small = onMain(t, "src/made-up.js", "export const a = 1;\n", "export const a = 2;\n");
+  const big = onMain(t, "src/made-up.js", "export const a = 1;\n", Array.from({ length: 900 }, (_, i) => `export const v${i} = "made-up padding line ${i}";\n`).join("")); // prettier-ignore
+  // A made-up global config (never the real one): its attributes file and its clone template's
+  // info/attributes both mark the code file not text. Kept only for this test.
+  const home = testTempDir("secrev-home-");
+  const binary = "src/made-up.js binary\n";
+  writeFileSync(path.join(home, "attributes"), binary);
+  mkdirSync(path.join(home, "template", "info"), { recursive: true });
+  writeFileSync(path.join(home, "template", "info", "attributes"), binary);
+  const global = path.join(home, "global.gitconfig");
+  writeFileSync(global, `[core]\n\tattributesFile = ${path.join(home, "attributes")}\n[init]\n\ttemplateDir = ${path.join(home, "template")}\n`); // prettier-ignore
+  const was = process.env.GIT_CONFIG_GLOBAL;
+  process.env.GIT_CONFIG_GLOBAL = global;
+  t.after(() => {
+    process.env.GIT_CONFIG_GLOBAL = was;
+  });
+  const one = deps(small.dir, seesText(/^\+export const a = 2;$/m));
+  const out = await securityReview(one.d, BRANCH);
+  assert.equal(out.code, 0, out.lines.join("\n"));
+  assert.equal(one.calls.length, 1);
+  const many = deps(big.dir, seesText(/^diff --git /m));
+  const outBig = await securityReview(many.d, BRANCH);
+  assert.equal(outBig.code, 0, outBig.lines.join("\n"));
+  assert.ok(many.calls.length >= 2, `${many.calls.length} parts`);
 });
 
 test("the real command over a 25000-character added line: the review finishes and is saved", async (t) => {

@@ -7,14 +7,14 @@
 // its last line. A run that did not finish runs once more, by code (#276).
 // A diff over MAX_PART characters (#276) is reviewed in parts (security-review.parts.js): one run
 // per part, one by one, each part given inside the prompt; a part read from a saved file must be
-// read to its last line, and code counts that every changed line is in a finished part. Finished
+// read to its last line, and code checks that the finished parts rebuild the commit. Finished
 // parts and failed runs' output are kept in the private folder (security-review.store.js).
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { childEnv } from "./child-env.js";
 import { SEVERITIES } from "./security-review.js";
-import { buildParts, cloneGitIn, MAX_PART, PIECE, uncovered } from "./security-review.parts.js";
+import { attrSource, buildParts, cloneGitIn, MAX_PART, PIECE, uncovered } from "./security-review.parts.js"; // prettier-ignore
 import { dropParts, hashOf, keepFailed, readPart, savePart } from "./security-review.store.js";
 
 /** @typedef {import("./security-review.store.js").Comparison} Comparison */
@@ -91,7 +91,7 @@ export function reviewEnv(env) {
   const c = childEnv(env, {});
   /** @type {Record<string, string>} */ const out = {};
   for (const k of ["PATH", "HOME", "USER"]) if (c[k] !== undefined) out[k] = c[k];
-  return { ...out, DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" };
+  return { ...out, DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1", GIT_ATTR_NOSYSTEM: "1" }; // prettier-ignore
 }
 
 /** @param {unknown} v @returns {Record<string, unknown>} */
@@ -240,6 +240,22 @@ function must(git, args, what) {
   return r.out;
 }
 
+/** No attributes from outside the change's tree reach the clone (#297): its own attributes file
+ * (a clone template can bring one) is made empty, and its config names an empty file in place of
+ * the user's (core.attributesFile, or the default under XDG_CONFIG_HOME or ~/.config). THROWS on
+ * any failure, so the review stops. @param {(args: string[], what: string) => string} inClone
+ * @param {string} cloneDir */
+function noOutsideAttributes(inClone, cloneDir) {
+  const gitDir = path.join(cloneDir, ".git");
+  const info = path.join(gitDir, "info", "attributes");
+  mkdirSync(path.dirname(info), { recursive: true });
+  rmSync(info, { force: true });
+  writeFileSync(info, "");
+  const none = path.join(gitDir, "xenomoon-no-attributes");
+  writeFileSync(none, "");
+  inClone(["config", "core.attributesFile", none], "git config core.attributesFile");
+}
+
 /** Review `commit` against the target branch `target` at `targetCommit` (`base` = their merge
  * base): the diff, the temp clone, Claude, the record. The temp folder is deleted after.
  * @param {RunDeps} deps @param {Comparison} c */
@@ -251,6 +267,7 @@ export async function runReview(deps, c) {
     const cloneGit = cloneGitIn(cloneDir);
     /** @param {string[]} args @param {string} what */
     const inClone = (args, what) => must(cloneGit, args, what);
+    noOutsideAttributes(inClone, cloneDir);
     inClone(["checkout", "--quiet", "--detach", c.commit], "git checkout of the commit");
     inClone(["update-ref", `refs/remotes/origin/${c.target}`, c.targetCommit], "git update-ref");
     inClone(["symbolic-ref", "refs/remotes/origin/HEAD", `refs/remotes/origin/${c.target}`], "git symbolic-ref"); // prettier-ignore
@@ -258,7 +275,11 @@ export async function runReview(deps, c) {
     // what the run sees, and the size is measured as the run sees it, in the clone.
     inClone(["config", "diff.context", "3"], "git config diff.context");
     inClone(["config", "diff.interHunkContext", "0"], "git config diff.interHunkContext");
-    const diff = inClone(["diff", c.base, c.commit], "git diff");
+    // The change's own .gitattributes never decides what a diff shows (#297): not the size that
+    // picks one run or parts, and not what `/security-review` sees in the clone (attr.tree).
+    const attr = attrSource(inClone);
+    inClone(["config", "attr.tree", attr.slice("--attr-source=".length)], "git config attr.tree");
+    const diff = inClone([attr, "diff", c.base, c.commit], "git diff");
     if (diff.length > MAX_PART) return await runParts(deps, inClone, cloneDir, c);
     const call = { args: reviewArgs(), env: reviewEnv(deps.env), cwd: cloneDir, ms: REVIEW_MS };
     const v = await runTwice(deps, c, "the change", call, { diffLines: lineCount(diff), big: Buffer.byteLength(diff) > BIG_DIFF_BYTES, cloneDir, first: diff.split("\n")[0] ?? "" }); // prettier-ignore
@@ -307,14 +328,15 @@ function addUsage(sum, u) {
  * by one (origin/HEAD at the part's `before`, HEAD at its `after`, the clone's diff.context the
  * part's context, so `git diff origin/HEAD...` shows exactly the part; the work folder the real
  * commit); a part saved finished for exactly this comparison and content is not run again; a
- * part that did not finish twice ends the review; then code counts every changed line, a long
- * line only when each of its pieces is in a finished part.
+ * part that did not finish twice ends the review; then code checks that the finished parts, with
+ * the code-checked steps of long lines, rebuild the commit (uncovered, #297).
  * @param {RunDeps} deps @param {(args: string[], what: string) => string} inClone
  * @param {string} cloneDir @param {Comparison} c */
 async function runParts(deps, inClone, cloneDir, c) {
-  const { full, parts, long } = buildParts(inClone, cloneDir, c.base, c.commit);
+  const plan = buildParts(inClone, cloneDir, c.base, c.commit);
+  const { parts } = plan;
   inClone(["checkout", "--quiet", "--detach", "-f", c.commit], "git checkout of the commit");
-  /** @type {string[]} */ const finished = [];
+  /** @type {number[]} */ const finished = [];
   /** @type {Finding[]} */ const findings = [];
   /** @type {Record<string, unknown>} */ const usage = {};
   let claude = "";
@@ -332,12 +354,12 @@ async function runParts(deps, inClone, cloneDir, c) {
       v = { findings: r.findings, usage: r.usage, claude: r.claude };
       savePart(c, hash, v);
     }
-    finished.push(p.text);
+    finished.push(i);
     findings.push(...v.findings);
     addUsage(usage, v.usage);
     claude ||= v.claude;
   }
-  const lost = uncovered(full, finished, long);
+  const lost = uncovered(inClone, plan, finished);
   if (lost) return { ok: /** @type {const} */ (false), why: lost };
   dropParts(c);
   return { ok: /** @type {const} */ (true), findings: findings.map((f, i) => ({ ...f, id: i + 1 })), usage, claude, parts: parts.length }; // prettier-ignore

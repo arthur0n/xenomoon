@@ -2,15 +2,18 @@
 // then lines; each part becomes a pair of temp commits in the throwaway clone (`before` -> `after`),
 // so `/security-review`, which diffs `origin/HEAD...`, sees only that part. The temp commits chain
 // from the merge base, and the last one must have the tree of the reviewed commit. Code, not the
-// model, counts that every changed line and every changed file is in a finished part (uncovered).
-// The diff here is read with --no-renames: a rename is its deletion and its addition, both counted.
+// model, checks that the finished parts rebuild the commit (uncovered, #297): never a match of
+// changed lines by text, because git pairs equal lines differently in each diff.
+// Every diff here ignores the change's own .gitattributes (--attr-source=the empty tree), so
+// whether a file is text is decided by its content, the same way for the whole change and a part.
+// The diff here is read with --no-renames: a rename is its deletion and its addition.
 // Long lines (#284): a part shown over MAX_PART only by its context lines is shown with fewer
 // (3 down to 0, the clone's diff.context set to match at its run); a changed line over PIECE is
 // shown cut in pieces on lines of their own, one temp commit per piece, and a temp commit checked
 // by code (never reviewed) turns the line into its pieces (a removed line) or the pieces back into
 // the line (an added one). Such a line counts as covered only when each piece is in a finished part.
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -46,6 +49,9 @@ export function repoFreeEnv(env) {
 export function cloneGitIn(dir) {
   const env = repoFreeEnv(process.env);
   delete env.GIT_DIFF_OPTS;
+  // No attributes from outside the change's tree (#297): no inherited attribute source, no system file.
+  delete env.GIT_ATTR_SOURCE;
+  env.GIT_ATTR_NOSYSTEM = "1";
   return (args) => {
     const r = spawnSync("git", args, { cwd: dir, env, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 }); // prettier-ignore
     return { status: r.status, out: r.stdout ?? "", err: r.stderr ?? "" };
@@ -75,6 +81,13 @@ export function cloneGitIn(dir) {
 /** One part: the temp commit before it, the one after it, the diff between them shown with
  * `context` lines of context, and whether it shows a piece of a long line.
  * @typedef {{ before: string, after: string, text: string, context: number, pieces: boolean }} Part */
+/** One link of the chain of temp commits from the merge base to the commit, in order: a part
+ * (`part`: its index in the parts) or a step checked by code (`step`: its diff as code checked it).
+ * @typedef {{ before: string, after: string, part?: number, step?: string }} Link */
+/** The plan of a change reviewed in parts: the full diff, the parts, the long lines, the chain of
+ * temp commits, the two ends, the --attr-source flag every diff uses, the file names of the full
+ * diff in its order, and the clone. @typedef {{ full: string, parts: Part[], long: LongLine[],
+ *   chain: Link[], base: string, commit: string, attr: string, names: string[], cloneDir: string }} Plan */
 
 /** The files of a diff (any context size): the changed lines of each hunk; a context line is not
  * kept, a "\ No newline" mark takes the "\n" off the changed line just before it.
@@ -242,53 +255,120 @@ function addAll(out, from, a, b) {
   for (let i = a; i < Math.min(b, from.length); i++) out.push(/** @type {string} */ (from[i]));
 }
 
-/** Every changed line (with its file) and every file of a diff, counted.
- * @param {string} text @returns {Map<string, number>} */
-function changes(text) {
-  /** @type {Map<string, number>} */ const m = new Map();
-  /** @param {string} k */
-  const add = (k) => m.set(k, (m.get(k) ?? 0) + 1);
-  for (const f of parseDiff(text)) {
-    add(`file\0${f.head}`);
-    for (const h of f.hunks) for (const o of h.ops) add(`${f.head}\0${o.sign}${o.text}`);
-  }
+/** A file section's "not text" line, and its blobs line. */
+const DIFFER = /^Binary files .* differ$/m;
+const INDEX = /^index ([0-9a-f]+)\.\.([0-9a-f]+)(.*)$/m;
+
+/** A not-text file of the whole diff: its path, its "differ" line and its "index" line.
+ * @typedef {{ name: string, differ: string, index: string }} NotText */
+
+/** The not-text files of the whole diff (decided once, there), by their `diff --git` line.
+ * @param {Plan} plan @returns {Map<string, NotText>} */
+function notText(plan) {
+  /** @type {Map<string, NotText>} */ const m = new Map();
+  parseDiff(plan.full).forEach((f, i) => {
+    const differ = DIFFER.exec(f.text)?.[0];
+    if (differ && !f.hunks.length) m.set(f.head, { name: plan.names[i] ?? "", differ, index: INDEX.exec(f.text)?.[0] ?? "" }); // prettier-ignore
+  });
   return m;
 }
 
-/** When every piece of long line `l` is in `have` (the finished parts' changed lines), the pieces
- * are taken out of it and the line is put in, once. @param {Map<string, number>} have
- * @param {LongLine} l */
-function joinPieces(have, l) {
-  /** @type {Map<string, number>} */ const need = new Map();
-  for (const p of l.pieces) {
-    const k = `${l.head}\0${l.sign}${p}`;
-    need.set(k, (need.get(k) ?? 0) + 1);
-  }
-  if (![...need].every(([k, n]) => (have.get(k) ?? 0) >= n)) return;
-  for (const [k, n] of need) have.set(k, (have.get(k) ?? 0) - n);
-  const k = `${l.head}\0${l.sign}${l.text}`;
-  have.set(k, (have.get(k) ?? 0) + 1);
+/** Whether two "index" lines name the same two blobs (each shortened to any length) and mode.
+ * @param {string} a @param {string} b */
+function sameIndex(a, b) {
+  const [x, y] = [INDEX.exec(a), INDEX.exec(b)];
+  const same = /** @param {string} [p] @param {string} [q] */ (p = "", q = "") => p !== "" && q !== "" && (p.startsWith(q) || q.startsWith(p)); // prettier-ignore
+  return Boolean(x && y && same(x[1], y[1]) && same(x[2], y[2]) && x[3] === y[3]);
 }
 
-/** "" when every changed line and every file of `full` is in one of the `finished` parts' diffs;
- * else what is missing (the file, never the line's text). A line of `long` (checked by code when
- * the parts were made) is in them only when each of its pieces is.
- * @param {string} full @param {string[]} finished @param {LongLine[]} [long] @returns {string} */
-export function uncovered(full, finished, long = []) {
-  /** @type {Map<string, number>} */ const have = new Map();
-  for (const t of finished) for (const [k, n] of changes(t)) have.set(k, (have.get(k) ?? 0) + n);
-  for (const l of long) joinPieces(have, l);
-  for (const [k, n] of changes(full)) {
-    if ((have.get(k) ?? 0) >= n) continue;
-    const [a, b = ""] = k.split("\0");
-    const file = (a === "file" ? b : (a ?? "")).slice("diff --git ".length);
-    return a === "file" ? `the file ${file} is in no finished part` : `a changed line of ${file} is in no finished part`; // prettier-ignore
+/** The file sections of a diff's bytes, each from its `diff --git` line. @param {Buffer} bytes */
+function sections(bytes) {
+  const mark = Buffer.from("\ndiff --git ");
+  /** @type {Buffer[]} */ const out = [];
+  let start = 0;
+  for (let at = bytes.indexOf(mark); at >= 0; at = bytes.indexOf(mark, at + 1)) {
+    out.push(bytes.subarray(start, at + 1));
+    start = at + 1;
+  }
+  if (start < bytes.length) out.push(bytes.subarray(start));
+  return out;
+}
+
+/** Set file `name` in the clone's index as the commit has it (or remove it).
+ * @param {CloneGit} git @param {Plan} plan @param {string} name */
+function setBlob(git, plan, name) {
+  const row = git(["--literal-pathspecs", "ls-tree", plan.commit, "--", name], "git ls-tree");
+  const m = /^(\d+) blob ([0-9a-f]+)\t/.exec(row);
+  if (m)
+    git(["update-index", "--add", "--cacheinfo", `${m[1]},${m[2]},${name}`], "git update-index"); // prettier-ignore
+  else git(["update-index", "--force-remove", "--", name], "git update-index");
+}
+
+/** What applying the links needs: the plan, the patch file, the not-text files, the ones a
+ * finished part showed, and the link's name in a reason.
+ * @typedef {{ plan: Plan, file: string, bin: Map<string, NotText>, shown: Set<string>, name: string }} Rebuild */
+
+/** Apply link `l` to the clone's index: the bytes git gives for its two temp commits, which must
+ * read as `seen.text` (what was shown or checked); a not-text section only when the whole diff has
+ * it so, with the same "differ" and "index" lines, and then from the commit. "" or why not.
+ * @param {CloneGit} git @param {Rebuild} r @param {Link} l
+ * @param {{ text: string, context: number }} seen @returns {string} */
+function applyLink(git, r, l, seen) {
+  git([r.plan.attr, ...DIFF, `--unified=${seen.context}`, `--output=${r.file}`, l.before, l.after], "git diff of a part"); // prettier-ignore
+  const bytes = readFileSync(r.file);
+  if (bytes.toString("utf8") !== seen.text) return `${r.name} is not the diff of its temp commits`;
+  /** @type {Buffer[]} */ const text = [];
+  for (const sec of sections(bytes)) {
+    const s = sec.toString("utf8");
+    const head = s.slice(0, s.indexOf("\n"));
+    const differ = DIFFER.exec(s)?.[0];
+    const b = r.bin.get(head);
+    if (!differ) text.push(sec);
+    else if (!b)
+      return `${r.name} shows ${head.slice("diff --git ".length)} only as not text, and it is text`; // prettier-ignore
+    else if (b.differ !== differ || !sameIndex(INDEX.exec(s)?.[0] ?? "", b.index))
+      return `${r.name} does not show the change of ${b.name}`; // prettier-ignore
+    else {
+      setBlob(git, r.plan, b.name);
+      r.shown.add(head);
+    }
+  }
+  if (!text.length) return "";
+  writeFileSync(r.file, Buffer.concat(text));
+  try {
+    git(["-c", "apply.ignoreWhitespace=no", "apply", "--cached", "--whitespace=nowarn", ...(seen.context ? [] : ["--unidiff-zero"]), r.file], "git apply of a part"); // prettier-ignore
+  } catch {
+    return `${r.name} does not apply after the parts before it`;
   }
   return "";
 }
 
+/** "" when the finished parts rebuild the commit (#297): from the merge base, in the clone's index,
+ * each link of the chain is applied in order (applyLink), every part must be in `finished`, every
+ * not-text file of the whole diff must be shown by a finished part, and the result must be the
+ * commit's tree. Else what is missing (a part or a file, never a line's text).
+ * @param {CloneGit} git @param {Plan} plan @param {number[]} finished the finished parts' indexes
+ * @returns {string} */
+export function uncovered(git, plan, finished) {
+  /** @type {Rebuild} */
+  const r = { plan, file: path.join(plan.cloneDir, ".git", "xenomoon-part.patch"), bin: notText(plan), shown: new Set(), name: "" }; // prettier-ignore
+  git(["read-tree", plan.base], "git read-tree of the merge base");
+  for (const l of plan.chain) {
+    const part = l.part === undefined ? undefined : plan.parts[l.part];
+    r.name = l.part === undefined ? "a step of a long line" : `part ${l.part + 1} of ${plan.parts.length}`; // prettier-ignore
+    if (l.part !== undefined && (!part || !finished.includes(l.part))) return `${r.name} did not finish`; // prettier-ignore
+    const why = applyLink(git, r, l, part ?? { text: l.step ?? "", context: 0 });
+    if (why) return why;
+  }
+  for (const [head] of r.bin) if (!r.shown.has(head)) return `the file ${head.slice("diff --git ".length)} is in no finished part`; // prettier-ignore
+  const tree = git(["write-tree"], "git write-tree").trim();
+  if (tree === git(["rev-parse", `${plan.commit}^{tree}`], "git rev-parse").trim()) return "";
+  const off = git(["diff", "--cached", "--no-renames", "--name-only", "-z", plan.commit], "git diff of the rebuilt change").split("\0").find(Boolean); // prettier-ignore
+  return `the finished parts do not rebuild the change: ${off ?? "a file"} differs`;
+}
+
 /** What making the parts needs. @typedef {{ git: CloneGit, cloneDir: string, commit: string,
- *   base: string, files: FileDiff[], names: string[] }} Setup */
+ *   base: string, files: FileDiff[], names: string[], attr: string }} Setup */
 
 /** Set file `i` in the clone's work folder and index to `at`: all its changed lines applied is the
  * reviewed commit's file (or its deletion), as git has it. A write that is not a step gives the
@@ -326,10 +406,10 @@ function commitGroup(s, done, group, n) {
 
 /** The diff of a part with the most context lines (3 down to 0; 3 only for a group that can still
  * be cut) that fits MAX_PART; undefined when none does.
- * @param {CloneGit} git @param {string} before @param {string} after @param {boolean} cuttable */
-function showPart(git, before, after, cuttable) {
+ * @param {Setup} s @param {string} before @param {string} after @param {boolean} cuttable */
+function showPart(s, before, after, cuttable) {
   for (const context of cuttable ? [3] : [3, 2, 1, 0]) {
-    const text = git([...DIFF, `--unified=${context}`, before, after], "git diff of a part");
+    const text = s.git([s.attr, ...DIFF, `--unified=${context}`, before, after], "git diff of a part"); // prettier-ignore
     if (text.length <= MAX_PART) return { text, context };
   }
   return undefined;
@@ -352,11 +432,11 @@ function stepOps(text, head) {
 /** The check of a step (never reviewed): its whole diff is, in file `u.file` only, the long line
  * removed and its pieces added (split), or its pieces removed and the line added (join), with no
  * mode or path change. THROWS otherwise. @param {Setup} s @param {Unit} u @param {string} before
- * @param {string} after @returns {LongLine} */
+ * @param {string} after @returns {{ line: LongLine, text: string }} the line and the step's diff */
 function checkStep(s, u, before, after) {
   const f = /** @type {FileDiff} */ (s.files[u.file]);
   const o = f.hunks.flatMap((h) => h.ops)[u.step === "join" ? u.to - 1 : u.to];
-  const text = s.git([...DIFF, "--unified=0", before, after], "git diff of a long line");
+  const text = s.git([s.attr, ...DIFF, "--unified=0", before, after], "git diff of a long line");
   const ops = stepOps(text, f.head);
   const pieces = piecesOf(o?.text ?? "");
   const [one, many] = u.step === "join" ? ["+", "-"] : ["-", "+"];
@@ -364,38 +444,51 @@ function checkStep(s, u, before, after) {
   const texts = (sign) => JSON.stringify((ops ?? []).filter((x) => x.sign === sign).map((x) => x.text)); // prettier-ignore
   const ok = o && ops && texts(one) === JSON.stringify([o.text]) && texts(many) === JSON.stringify(pieces); // prettier-ignore
   if (!o || !ok) throw new Error(`a line of ${s.names[u.file] ?? "a file"} over ${PIECE} characters could not be shown in pieces`); // prettier-ignore
-  return { head: f.head, sign: o.sign, text: o.text, pieces };
+  return { line: { head: f.head, sign: o.sign, text: o.text, pieces }, text };
 }
 
+/** The empty tree of the clone, in its hash (SHA-1 or SHA-256). @param {CloneGit} git */
+export const emptyTree = (git) => git(["hash-object", "-w", "-t", "tree", "--stdin"], "git hash-object of the empty tree").trim(); // prettier-ignore
+
+/** The flag that makes a diff ignore the change's own .gitattributes (#297): attributes are read
+ * from the empty tree, so whether a file is text is decided by its content alone.
+ * @param {CloneGit} git */
+export const attrSource = (git) => `--attr-source=${emptyTree(git)}`;
+
 /** The parts of the change `base`..`commit`, as temp commits made in the clone (its work folder is
- * left at the last one), the full diff they must cover, and the long lines shown in pieces (each
- * step checked by code). THROWS with the reason when a piece cannot be shown in MAX_PART
- * characters, git fails, a long line's step is not what it must be, or the parts do not add up to
- * the commit. @param {CloneGit} git @param {string} cloneDir @param {string} base
- * @param {string} commit @returns {{ full: string, parts: Part[], long: LongLine[] }} */
+ * left at the last one), the full diff, the long lines shown in pieces (each step checked by
+ * code), and the chain of parts and steps in order. THROWS with the reason when a piece cannot be
+ * shown in MAX_PART characters, git fails, a long line's step is not what it must be, or the parts
+ * do not add up to the commit. @param {CloneGit} git @param {string} cloneDir @param {string} base
+ * @param {string} commit @returns {Plan} */
 export function buildParts(git, cloneDir, base, commit) {
-  const full = git([...DIFF, "--unified=0", base, commit], "git diff");
-  const names = git([...DIFF, "-z", "--name-only", base, commit], "git diff --name-only").split("\0").filter(Boolean); // prettier-ignore
+  const attr = attrSource(git);
+  const full = git([attr, ...DIFF, "--unified=0", base, commit], "git diff");
+  const names = git([attr, ...DIFF, "-z", "--name-only", base, commit], "git diff --name-only").split("\0").filter(Boolean); // prettier-ignore
   const files = parseDiff(full);
   if (names.length !== files.length) throw new Error("git diff and its file names do not match");
-  const s = { git, cloneDir, commit, base, files, names };
+  const s = { git, cloneDir, commit, base, files, names, attr };
   git(["checkout", "--quiet", "--detach", "-f", base], "git checkout of the merge base");
   /** @type {At[]} */ const done = files.map(() => ({ to: 0, cut: undefined }));
   const queue = pack(cutUnits(files));
   /** @type {Part[]} */ const parts = [];
   /** @type {LongLine[]} */ const long = [];
+  /** @type {Link[]} */ const chain = [];
   let prev = base;
   for (let group = queue.shift(); group; group = queue.shift()) {
     const was = [...done];
     const after = commitGroup(s, done, group, parts.length + 1);
     const first = group[0];
     if (first?.step) {
-      long.push(checkStep(s, first, prev, after));
+      const checked = checkStep(s, first, prev, after);
+      long.push(checked.line);
+      chain.push({ before: prev, after, step: checked.text });
       prev = after;
       continue;
     }
-    const shown = showPart(git, prev, after, group.length > 1);
+    const shown = showPart(s, prev, after, group.length > 1);
     if (shown) {
+      chain.push({ before: prev, after, part: parts.length });
       parts.push({ before: prev, after, ...shown, pieces: group.some((u) => u.piece) });
       prev = after;
       continue;
@@ -408,5 +501,5 @@ export function buildParts(git, cloneDir, base, commit) {
   }
   const tree = /** @param {string} c */ (c) => git(["rev-parse", `${c}^{tree}`], "git rev-parse").trim(); // prettier-ignore
   if (tree(prev) !== tree(commit)) throw new Error("the parts do not add up to the change");
-  return { full, parts, long };
+  return { full, parts, long, chain, base, commit, attr, names, cloneDir };
 }

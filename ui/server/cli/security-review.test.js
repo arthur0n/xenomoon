@@ -370,7 +370,7 @@ test("the review runs the measured flags, prompt and schema, with no key in its 
   const parsed = /** @type {unknown} */ (JSON.parse(a[23] ?? ""));
   const schema = /** @type {{ properties: { findings: { items: { properties: { severity: { enum: string[] } } } } } }} */ (parsed); // prettier-ignore
   assert.deepEqual(schema.properties.findings.items.properties.severity.enum, ["high", "medium", "low"]); // prettier-ignore
-  assert.deepEqual(reviewEnv({ PATH: "/bin", HOME: "/h", USER: "u", ANTHROPIC_API_KEY: "x", OTHER: "y" }), { PATH: "/bin", HOME: "/h", USER: "u", DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" }); // prettier-ignore
+  assert.deepEqual(reviewEnv({ PATH: "/bin", HOME: "/h", USER: "u", ANTHROPIC_API_KEY: "x", OTHER: "y" }), { PATH: "/bin", HOME: "/h", USER: "u", DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1", GIT_ATTR_NOSYSTEM: "1" }); // prettier-ignore
 });
 
 test("an unreadable git folder or private file is never a pass", async () => {

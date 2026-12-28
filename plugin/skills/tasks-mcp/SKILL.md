@@ -55,7 +55,7 @@ under the refusal line.
   same values) gives that line without a move: call it before you end a turn. A first call may name a later step
   (`to: "review"`) to place an issue already in progress. Only `to: "done"` closes it: from proof,
   or from screening, direction or waiting-owner entered from them once the GitHub issue is closed
-  (`issuekit close <N>` first; refused while it is open). That early close is not a delivery.
+  (`issuekit close <N> --reason "not planned"` first; refused while it is open). That early close is not a delivery.
 - `owner`: `"agent"` (default), or `"user"` for an ASYNC TODO: a real to-do the owner must do (an
   asset to supply), never a question or a reminder. A title ending in `?` is refused: a question goes
   through the ask tool. Each ASYNC TODO raises an alert for the owner and never blocks the agents.

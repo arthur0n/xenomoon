@@ -48,5 +48,5 @@ Full prose for warnings on permanent, hard-to-reverse actions. Resume caveman af
 - Edit in place: macOS `sed -i '' 's/a/b/' FILE`, Linux `sed -i 's/a/b/' FILE`.
 - The git remote is usually `origin`. Another name: check `git remote -v` first.
 - `issuekit <verb> <N> --repo owner/name`: verb first, `--repo` when you are outside the project folder. To read an issue: `show`, not `view`.
-- Never force a delete (`-f`), never delete a worktree. A folder with `-f` in its name is refused too: ask the human. A scratch folder you made: `rm -r PATH`.
+- Never force a delete (`-f`), never delete a worktree, unless a flow step says so. A folder with `-f` in its name is refused too: ask the human. A scratch folder you made: `rm -r PATH`.
 - Temp files: make one folder per run with mktemp -d /tmp/xm<issue>-<word>.XXXXXX, keep every temp file in it, and delete it with rm -r before the run ends, pass or fail; never delete a folder you did not make.

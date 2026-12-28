@@ -53,7 +53,15 @@ Only Proof delivers an issue to DONE. Done is live and confirmed working, live w
 - `[code]` Done has exactly one exit: Proof failed. It needs the newest proof comment of the issue to say `failed`. It works when the Done task is still on the board, and when it already left it (a new task then starts at Proof failed).
 - `[code]` A closed issue that op `flow` places at a step (the first call, or a call with the step it already stands at, not Fix) is reopened on GitHub. A closed issue whose newest proof says `works` or `none` cannot be placed at a step. If GitHub cannot be read, the placement is refused: try again. Reads and normal moves never reopen.
 
-- `[code]` One exception, an early close that is not a delivery: an issue closed on GitHub before Contract (a duplicate, a won't-do) goes to Done from Screening, Direction, or Waiting for the owner entered from one of them. The tool reads the issue's state on the issues repo first and refuses while it is open or cannot be read: close it with `issuekit close <N>`, then move it to `done`. Its open wait card closes in the same write, and the flow keeps `closedFrom` (`ui/server/features/tasks/tasks-store.early.js`).
+- `[code]` One exception, an early close that is not a delivery: an issue closed on GitHub before Contract (a duplicate, a won't-do) goes to Done from Screening, Direction, or Waiting for the owner entered from one of them. The tool reads the issue's state on the issues repo first and refuses while it is open or cannot be read: close it with `issuekit close <N> --reason "not planned"`, then move it to `done`. Its open wait card closes in the same write, and the flow keeps `closedFrom` (`ui/server/features/tasks/tasks-store.early.js`).
+- `[check]` The close gives its reason: `--reason "not planned"` for work that will not be done (a won't-do, a duplicate). Work already done: no reason.
+- `[judgment]` Close as not planned, at any flow step: when no agent works in the folder any more, a helper agent (`developer`) removes the issue's empty worktree and local branch. It works from any place, so every git call is `git -C <main dir> …`, except `status`.
+  - Folder check: `worktree list` shows the issue's branch on that folder. `git -C <folder> status --porcelain --ignored` shows only `node_modules` or build output. A hidden or ignored file (`.env`) or an unsaved file keeps the folder.
+  - Branch check: `rev-list --count origin/<base>..<branch>` is 0.
+  - Both pass: `worktree remove <folder>`, then `branch -D <branch>`. Never `--force`.
+  - A branch with no folder is removed alone when its count is 0.
+  - Any check fails: keep everything and report.
+  - The branch on GitHub is not touched: the git settings do that. `issuekit cleanup` is unchanged.
 
 ## Work built outside the hub
 

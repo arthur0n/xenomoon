@@ -327,7 +327,7 @@ const SHELL_LINES = [
   "- Edit in place: macOS `sed -i '' 's/a/b/' FILE`, Linux `sed -i 's/a/b/' FILE`.",
   "- The git remote is usually `origin`. Another name: check `git remote -v` first.",
   "- `issuekit <verb> <N> --repo owner/name`: verb first, `--repo` when you are outside the project folder. To read an issue: `show`, not `view`.",
-  "- Never force a delete (`-f`), never delete a worktree. A folder with `-f` in its name is refused too: ask the human. A scratch folder you made: `rm -r PATH`.",
+  "- Never force a delete (`-f`), never delete a worktree, unless a flow step says so. A folder with `-f` in its name is refused too: ask the human. A scratch folder you made: `rm -r PATH`.",
 ];
 
 // #254: the per-step "write short" note is gone; the rule stays at the start of every agent prompt.

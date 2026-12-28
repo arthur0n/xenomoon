@@ -24,6 +24,10 @@ under the refusal line.
    step list (typically 3–8 tasks) and batch `op:"add"` them. ONE umbrella task for a
    multi-step brief is a protocol violation, not a style choice — the board is where the
    human watches your plan and your progress.
+   Name the issue you work on with `issue: <N>` on each add (a top-level `issue` on a batch
+   covers every item). The board then draws your tasks under that issue's row and counts
+   the agents working on it.
+   A builder first checks the Design's slices against the brief, then adds its own steps on top.
 2. **EXECUTE:** one `in_progress` at a time; `done` the moment a step finishes. A step you
    discover mid-run is ADDED to the board before you do it — never silently done off-book;
    a step that turns out unneeded is `remove`d with the reason in its `note`.
@@ -32,7 +36,7 @@ under the refusal line.
    report it open in your receipt. Only after this pass do you close out (below).
 
 ```jsonc
-{ "op": "add", "tasks": [ { "title": "Build scene", "owner": "agent" } ] } // batch at start
+{ "op": "add", "issue": 84, "tasks": [ { "title": "Build scene", "owner": "agent" } ] } // batch at start
 { "op": "update", "id": "t3", "status": "in_progress", "note": "scratchpad" } // by id, from the OPEN list
 { "op": "update", "id": "t3", "status": "done" }
 { "op": "remove", "id": "t3" }                                               // step turned out unneeded
@@ -65,9 +69,9 @@ under the refusal line.
 - `owner`: `"agent"` (default), or `"user"` for an ASYNC TODO: a real to-do the owner must do (an
   asset to supply), never a question or a reminder. A title ending in `?` is refused: a question goes
   through the ask tool. Each ASYNC TODO raises an alert for the owner and never blocks the agents.
-  An ASYNC TODO about an issue names it: `issue: <N>` on a single add, or on each item of `tasks`
-  (a top-level `issue` does not apply to the items). The card then reads "#N: <title>", so do not
-  write the number in the title.
+  An ASYNC TODO about an issue names it like any task: `issue: <N>` on a single add, on an item
+  of `tasks`, or once at the top of a batch for every item that names none. The card then reads
+  "#N: <title>", so do not write the number in the title.
   `note` is free-text scratchpad.
 
 ## Self-gate (after the VERIFY pass) — mandatory

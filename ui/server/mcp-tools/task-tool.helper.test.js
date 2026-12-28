@@ -19,7 +19,7 @@ beforeEach(() => {
 /** The tool and a caller that returns the answer's text. */
 function setup() {
   const { t } = makeTool();
-  /** @param {Parameters<typeof args>[0] & { tasks?: { title: string }[], tag?: { shape: string, limit: number, issues: number[] } }} input */
+  /** @param {Parameters<typeof args>[0] & { tasks?: { title: string, issue?: number, owner?: "user" }[], tag?: { shape: string, limit: number, issues: number[] } }} input */
   const call = async (input) => textOf(await t.handler(args(input), {}));
   return call;
 }
@@ -100,6 +100,31 @@ test("#262 two helpers, both background: the answer names only the caller's own 
     .filter((t) => t.status !== "done")
     .map((t) => t.title);
   assert.ok(open.includes("a2 one") && open.includes("old one"), open.join(", "));
+});
+
+test("#305 agent tasks keep their issue; a batch item with none takes the top-level one; no #N: on agent titles", async () => {
+  const call = setup();
+  await board(call);
+  await call({ op: "add", title: "solo", issue: 84, _by: "background", _agentId: "a1" });
+  await call({
+    op: "add",
+    issue: "#85",
+    tasks: [{ title: "own", issue: 84 }, { title: "from top" }, { title: "todo", owner: "user" }],
+    _by: "background",
+    _agentId: "a1",
+  });
+  await call({ op: "add", title: "loose", _by: "background" });
+  const added = store.readTasks().slice(4);
+  assert.deepEqual(
+    added.map((t) => [t.title, t.issue]),
+    [
+      ["solo", 84],
+      ["own", 84],
+      ["from top", 85],
+      ["#85: todo", 85],
+      ["loose", undefined],
+    ],
+  );
 });
 
 test("helper: a wrong number says so and how to get the numbers back", async () => {

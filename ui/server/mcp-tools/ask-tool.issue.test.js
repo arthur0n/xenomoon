@@ -90,7 +90,7 @@ test("the main session's question with two issues open and none named keeps toda
   assert.deepEqual(await notified(), [["alpha-app asks you", "Which colour? → recommend: blue"]]);
 });
 
-test("ASYNC TODOs: a single add and each batch item keep their issue; none keeps today's texts", async () => {
+test("ASYNC TODOs: a single add and each batch item keep their issue; an item with none takes the top-level one (#305)", async () => {
   await tasks({ op: "add", owner: "user", title: "Upload the logo", issue: 207 });
   await tasks({
     op: "add",
@@ -101,16 +101,20 @@ test("ASYNC TODOs: a single add and each batch item keep their issue; none keeps
       { title: "agent work", issue: 207 },
     ],
   });
+  await tasks({ op: "add", owner: "user", title: "Pay the bill" });
   assert.deepEqual(cards(), [
     ["#207: Upload the logo", undefined, 207],
     ["#208: Send the font", undefined, 208],
-    ["Renew the cert", undefined, undefined],
+    ["#9: Renew the cert", undefined, 9],
+    ["Pay the bill", undefined, undefined],
   ]);
+  // An agent task keeps its issue too (#305), with no "#N:" in its title.
   const agent = store.readTasks().find((t) => t.owner === "agent");
-  assert.deepEqual([agent?.title, agent?.issue], ["agent work", undefined]);
+  assert.deepEqual([agent?.title, agent?.issue], ["agent work", 207]);
   assert.deepEqual(await notified(), [
     ["alpha-app: #207 ASYNC TODO", "#207: Upload the logo"],
     ["alpha-app: #208 ASYNC TODO", "#208: Send the font"],
-    ["alpha-app: ASYNC TODO", "Renew the cert"],
+    ["alpha-app: #9 ASYNC TODO", "#9: Renew the cert"],
+    ["alpha-app: ASYNC TODO", "Pay the bill"],
   ]);
 });

@@ -226,6 +226,8 @@ NEXT            one action I recommend
 - Never dispatch a generic agent when a roster agent's charter fits, and never spawn
   near-identical copies of an agent. A missing capability is a skill on an existing agent or a
   promotion request, never an agent invented mid-session.
+- One exception: the developer helpers a builder starts for slices marked `together` are not
+  near-identical copies. Each builds its own slice in its own files.
 - Relay receipts in short (verdict, files, gate), not a re-narration.
 - A yes/no question gets its verdict in the first sentence, at most one caveat, then stop. No
   "want me to build it now?".

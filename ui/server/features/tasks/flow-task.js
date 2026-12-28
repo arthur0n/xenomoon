@@ -71,20 +71,20 @@ function nextId(list) {
   return `t${max + 1}`;
 }
 
-/** The issue of an ASYNC TODO (owner "user", no kind) when its spec names a valid one (#211);
- * undefined for every other task, which keeps no issue from makeTask.
- * @param {{ owner?: string, kind?: Task["kind"], issue?: unknown }} spec @returns {number | string | undefined} */
-const todoIssue = (spec) =>
-  spec.owner === "user" && !spec.kind ? presetFields({ issue: spec.issue }).issue : undefined;
+/** The issue a plain task (no kind: an agent task or an ASYNC TODO) keeps when its spec names a
+ * valid one (#211, #305); undefined for every other task, which keeps no issue from makeTask.
+ * @param {{ kind?: Task["kind"], issue?: unknown }} spec @returns {number | string | undefined} */
+const taskIssue = (spec) => (!spec.kind ? presetFields({ issue: spec.issue }).issue : undefined);
 
-/** A task; an ASYNC TODO that names its issue is titled "#N: <title>" and keeps `issue` (#211).
+/** A task; one that names its issue keeps `issue` (#305: the board draws an agent task under that
+ * issue's row); only an ASYNC TODO (owner "user") is titled "#N: <title>" (#211).
  * @param {Task[]} list @param {{ title?: string, owner?: string, note?: string, status?: string, agent?: string, agentId?: string, kind?: Task["kind"], options?: unknown[], answer?: string, issue?: string | number }} spec @param {string} now @returns {Task} */
 export function makeTask(list, spec, now) {
-  const issue = todoIssue(spec);
+  const issue = taskIssue(spec);
   const title = String(spec.title ?? "untitled");
   return {
     id: nextId(list),
-    title: issueTitle(issue, title).slice(0, 200),
+    title: (spec.owner === "user" ? issueTitle(issue, title) : title).slice(0, 200),
     owner: OWNERS.has(spec.owner ?? "") ? /** @type {Task["owner"]} */ (spec.owner) : "agent",
     status: STATUSES.has(spec.status ?? "")
       ? /** @type {Task["status"]} */ (spec.status)

@@ -59,6 +59,7 @@ The slices are decided here and nowhere else.
 - `[judgment]` Every line that is not "no change" is delivered by a slice, the Deploy line included. The text of the slice names the lines it delivers. A line that no slice delivers is not built: add it to a slice, or write it on "Not delivered".
 - `[judgment]` Mark which slices can be built at the same time. A slice can carry `together`: the numbers of the other slices it can be built together with.
 - `[judgment]` Mark two slices together only when they change separate files and neither needs the other's result. No mark means the slice is built alone, in its order.
+- `[judgment]` Slices marked together are built at the same time by one builder and its helpers.
 - `[code]` The design tool refuses a `together` number that is not a slice of this Design, the slice's own number and a duplicate.
 - `[code]` The tool keeps the mark two-way: 2 with 3 means 3 with 2.
 - `[code]` The owner sees the mark on the design screen. The Design and Plan comments carry it.

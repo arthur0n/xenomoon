@@ -164,6 +164,20 @@
   text-decoration: line-through;
 }
 
+/* A flow row's agent tasks (#305): drawn under its slice marks, indented, then "N agents now". */
+.task-agents {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border);
+}
+
+.task-agents-now {
+  font-size: 11px;
+  color: var(--text-2);
+}
+
 /* Owner stamp — who the task belongs to, read at a glance. A user task is
    blue ("You"); an agent task names its Xenomoon (a filled sigil + role) in that
    agent's identity color, the same hue it wears in the running strip and the

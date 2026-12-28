@@ -47,16 +47,17 @@ const TASK_SPEC = z.object({
     .union([z.number(), z.string()])
     .optional()
     .describe(
-      'owner "user" only: the issue this ASYNC TODO is about; the card reads "#N: <title>"',
+      'the issue this task is about; the board draws it under that issue. Default: the top-level `issue`. An ASYNC TODO then reads "#N: <title>"',
     ),
 });
 
-/** The top-level `issue` of the tool: op "flow" / "next", and the issue of a single ASYNC TODO (#211). */
+/** The top-level `issue` of the tool: op "flow" / "next", and the issue of the tasks an add files
+ * (#211; agent tasks too, #305). */
 const ISSUE = z
   .union([z.number(), z.string()])
   .optional()
   .describe(
-    'flow/next: the issue number (84, "84" or "#84"), or its repo key ("x#84"); add with owner "user": the issue of the ASYNC TODO (not applied to `tasks` items, which name their own)',
+    'flow/next: the issue number (84, "84" or "#84"), or its repo key ("x#84"); add: the issue the task is about, also each `tasks` item that names none; the board draws it under that issue',
   );
 
 /** The `repo` of op "flow" (#283): the issue's home repo, kept in its key (`x#243`). */

@@ -91,12 +91,14 @@ export const optionLabel = (opt) => (typeof opt === "string" ? opt : opt.label);
  * @typedef {{ preset?: QuestionPreset, repo?: string, issue?: number | string, project?: string, commands?: string[] }} PresetFields */
 
 /** The issue a card stores (#265): a repo key as its text (`"x#12"`, ui/lib/issue-ref.js), any
- * other value as a positive whole number (`12`, as old boards hold it); undefined for anything else.
+ * other value (`12`, `"12"`, `"#12"`) as a positive whole number (`12`, as old boards hold it);
+ * undefined for anything else.
  * @param {unknown} raw @returns {number | string | undefined} */
 export function cardIssue(raw) {
   const ref = typeof raw === "string" ? parseIssueRef(raw) : null;
   if (ref?.repo) return ref.key;
-  const n = Number(raw);
+  // "#12" reads as 12 (#305: the tasks tool takes an issue as 84, "84" or "#84").
+  const n = Number(ref ? ref.number : raw);
   return Number.isInteger(n) && n > 0 ? n : undefined;
 }
 

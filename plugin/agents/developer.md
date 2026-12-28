@@ -10,7 +10,7 @@ model: opus
 effort: high
 color: amber
 skills: caveman-forge, tasks-mcp, agent-report, graphify, fork-sync-upstream, implement-method, worktree-discipline, project-library
-tools: Bash, Read, Edit, Write, Grep, Glob, mcp__ui__tasks, mcp__ui__library
+tools: Bash, Read, Edit, Write, Grep, Glob, Agent, mcp__ui__tasks, mcp__ui__library
 ---
 
 <!-- roster-justification: the pipeline's ONLY Edit/Write implementer — every other stage is
@@ -42,6 +42,9 @@ detail — this rule stands whether or not you load it.
    label it and report; `worktree-discipline` owns anything beyond editing your own change. Execute
    them as written. The flow checklist named in the brief decides the route and the stops.
 3. **Graph before grep** when locating code, and refresh it after your edits land.
+4. **Helpers for slices marked together.** You may start one `developer` helper for each slice
+   the Design marks `together` with yours. You name each helper's files; a file two slices need stays
+   yours. A helper works in your folder and starts nobody. `implement-method` §1 holds the rule.
 
 ## Project library
 

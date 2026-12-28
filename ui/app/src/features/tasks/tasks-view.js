@@ -6,6 +6,8 @@ import { agentColor, agentInitial, agentLabel, agentRole } from "../../core/agen
 import { isSetupPreset } from "../../../../lib/question-preset.js";
 import { answerShown, cardParts } from "../approvals/card-rules.js";
 import { isAsyncTodo } from "../../../../lib/async-todo.js";
+import { flowIssueOf, isOpenFlow } from "../../../../lib/flow-key.js";
+import { parseIssueRef } from "../../../../lib/issue-ref.js";
 
 /** @typedef {import("../../../../lib/types.js").Task} Task */
 /** @typedef {Readonly<Record<string, string>>} StatusTable */
@@ -32,19 +34,65 @@ export const otherSessionGoal = (t, others) =>
 /** This page's goal or the shared one, pinned first. @param {Task} t @param {OtherSessions} [others] */
 const pinned = (t, others) => t.kind === "objective" && !otherSessionGoal(t, others);
 
+/** The agent tasks drawn under one issue's flow row (#305), in board order, and `agentsNow`: the
+ * agents with an open task among them.
+ * @typedef {{ tasks: Task[], agentsNow: number }} IssueGroup */
+
+/** The board key of an agent task's issue (#305): a plain agent task (no kind) that names one.
+ * @param {Task} t @returns {string | undefined} */
+const agentTaskIssue = (t) =>
+  t.owner === "agent" && !t.kind && t.issue != null ? parseIssueRef(t.issue)?.key : undefined;
+
+/** The agent tasks of each shown open flow row, keyed by the flow row's id (#305). An agent task
+ * whose issue has no shown open flow row is in no group: it stays a row of its own.
+ * @param {readonly Task[]} shown @returns {Map<string, IssueGroup>} */
+export function issueGroups(shown) {
+  /** @type {Map<string, string>} issue key → flow row id */
+  const rows = new Map();
+  for (const t of shown) {
+    const key = isOpenFlow(t) ? flowIssueOf(t) : undefined;
+    if (key && !rows.has(key)) rows.set(key, t.id);
+  }
+  /** @type {Map<string, Task[]>} */
+  const found = new Map();
+  for (const t of shown) {
+    const key = agentTaskIssue(t);
+    const row = key ? rows.get(key) : undefined;
+    if (row) found.set(row, [...(found.get(row) ?? []), t]);
+  }
+  /** @type {Map<string, IssueGroup>} */
+  const groups = new Map();
+  for (const [row, tasks] of found) groups.set(row, { tasks, agentsNow: agentsNow(tasks) });
+  return groups;
+}
+
+/** The agents with an open task in `tasks`: each helper by its own id (#262), else by its label.
+ * @param {readonly Task[]} tasks @returns {number} */
+export const agentsNow = (tasks) =>
+  new Set(tasks.filter((t) => t.status !== "done").map((t) => t.agentId ?? t.agent ?? "")).size;
+
+/** The line under an issue's agent tasks (#305): "1 agent now", "2 agents now"; null for none.
+ * @param {number} n @returns {string | null} */
+export const agentsNowLine = (n) => (n > 0 ? `${n} agent${n === 1 ? "" : "s"} now` : null);
+
 /** The tasks shown, this session's objective pinned first (another session's shows in its place,
  * unpinned, #271) and the rest in the given order (a stable sort),
  * and the live count (shown and not done) for the section badge. A setup question (#151) is kept
  * in the store as the record its answer is written to, but shows only as the chat card: never on
- * the board, never in the count. A how-far or ordinary question still shows.
+ * the board, never in the count. A how-far or ordinary question still shows. An agent task of an
+ * issue with a shown open flow row is drawn under that row (`groups`, issueGroups, #305), not in
+ * `visible`; it still counts.
  * @param {readonly Task[]} tasks @param {ReadonlySet<string>} dismissed
  * @param {OtherSessions} [others] the project's other live sessions
- * @returns {{ visible: Task[], live: number }} */
+ * @returns {{ visible: Task[], live: number, groups: Map<string, IssueGroup> }} */
 export function boardList(tasks, dismissed, others) {
-  const visible = tasks
+  const shown = tasks
     .filter((t) => !dismissed.has(t.id) && !isSetupPreset(t.preset))
     .sort((a, b) => Number(pinned(b, others)) - Number(pinned(a, others)));
-  return { visible, live: visible.filter((t) => t.status !== "done").length };
+  const groups = issueGroups(shown);
+  const under = new Set([...groups.values()].flatMap((g) => g.tasks.map((t) => t.id)));
+  const visible = shown.filter((t) => !under.has(t.id));
+  return { visible, live: shown.filter((t) => t.status !== "done").length, groups };
 }
 
 /** One retire step on a new snapshot. `revive`: every task not done — leave the dismissed set and

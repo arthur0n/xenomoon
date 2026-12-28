@@ -33,8 +33,21 @@ grades against the same text.
 
 ## 1. Build one slice
 
-One slice at a time, in the Plan's order. Another developer runs at the same time only when your brief says so and states a file scope separate from yours: stay inside your scope. In the right package, to the project's conventions, the
+One slice at a time, in the Plan's order. In the right package, to the project's conventions, the
 smallest diff that does it, reusing the project's existing helpers.
+
+**Slices marked `together`, as the builder.** Start one `developer` helper per other marked slice
+(the Agent tool), in the background. Its brief names the slice, your folder, and its files.
+A file two slices need stays yours. Build your own slice meanwhile. Wait for every helper, then run
+the checks of §2 once for the whole group. Agent refused → say so in your report; the orchestrator
+starts the others.
+
+**As a helper** (your brief names a builder's folder and your files). Stay in your files. Run no
+`issuekit worktree` and no project checks: your report says the checks are pending. Report back
+to your builder. Start nobody.
+
+**As one of several developers the orchestrator started.** Stay inside the file scope your brief
+states.
 
 Work bigger than the contract → stop and say so; a new issue needs the owner's word.
 

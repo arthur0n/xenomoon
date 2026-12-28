@@ -17,7 +17,8 @@ import { rowView } from "./tasks-view.js";
  *   tickClass?: string,
  *   tickKey?: number,
  *   children?: import("react").ReactNode,
- * }} props
+ *   after?: import("react").ReactNode,
+ * }} props `after`: drawn after the slice marks (a flow row's agent tasks, #305)
  */
 export default function TaskRow({
   task,
@@ -27,6 +28,7 @@ export default function TaskRow({
   tickClass = "",
   tickKey = 0,
   children,
+  after,
 }) {
   // `others`: the project's other live sessions; a goal of one of them is marked (#271, ownerStamp).
   const view = rowView(task, TICK, NEXT_STATUS, others);
@@ -82,6 +84,7 @@ export default function TaskRow({
             ))}
           </ul>
         )}
+        {after}
       </div>
       <button
         className="task-remove"

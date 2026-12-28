@@ -3,6 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { OTHER_LINE } from "../approvals/card-rules.js";
 import {
+  agentsNow,
+  agentsNowLine,
   boardList,
   makeAnswerLatch,
   retireStep,
@@ -113,6 +115,68 @@ void test("board: a how-far question and an ordinary question still show and cou
     ["h", "q"],
   );
   assert.equal(live, 2);
+});
+
+/** An open flow row of issue `issue` (#305). @param {string} id @param {string} issue */
+const flowRow = (id, issue) =>
+  task({
+    id,
+    kind: "flow",
+    owner: "agent",
+    status: "in_progress",
+    flow: /** @type {Task["flow"]} */ (/** @type {unknown} */ ({ issue, at: "build" })),
+  });
+/** An agent task. @param {string} id @param {Partial<Task>} p */
+const agentTask = (id, p) => task({ id, owner: "agent", agent: "background", ...p });
+
+void test("#305 board: an issue's agent tasks go under its flow row; no issue, no row or another kind stay", () => {
+  const tasks = [
+    agentTask("early", { issue: 84, agentId: "h1" }),
+    flowRow("f84", "84"),
+    flowRow("fx", "x#7"),
+    agentTask("none", {}),
+    agentTask("orphan", { issue: 99 }),
+    agentTask("keyed", { issue: "X#7", agentId: "h3" }),
+    agentTask("late", { issue: "#84", agentId: "h2", status: "done" }),
+    task({ id: "todo", issue: 84 }),
+    task({ id: "q", kind: "question", owner: "agent", issue: 84 }),
+  ];
+  const { visible, live, groups } = boardList(tasks, new Set());
+  assert.deepEqual(
+    visible.map((t) => t.id),
+    ["f84", "fx", "none", "orphan", "todo", "q"],
+  );
+  assert.deepEqual(
+    groups.get("f84")?.tasks.map((t) => t.id),
+    ["early", "late"],
+  );
+  assert.equal(groups.get("f84")?.agentsNow, 1, "a done task's agent is not working now");
+  assert.deepEqual(
+    groups.get("fx")?.tasks.map((t) => t.id),
+    ["keyed"],
+  );
+  assert.equal(live, 8, "a grouped task still counts");
+});
+
+void test("#305 board: a closed or dismissed flow row takes no tasks", () => {
+  const closed = { ...flowRow("f", "84"), status: /** @type {const} */ ("done") };
+  const a = agentTask("a", { issue: 84 });
+  assert.equal(boardList([closed, a], new Set()).groups.size, 0);
+  assert.equal(boardList([flowRow("f", "84"), a], new Set(["f"])).groups.size, 0);
+});
+
+void test("#305 agents now: distinct open agents by id, else label; the line names them", () => {
+  const tasks = [
+    agentTask("a", { agentId: "h1" }),
+    agentTask("b", { agentId: "h1" }),
+    agentTask("c", { agentId: "h2" }),
+    agentTask("d", { agent: "developer" }),
+    agentTask("e", { agentId: "h3", status: "done" }),
+  ];
+  assert.equal(agentsNow(tasks), 3);
+  assert.equal(agentsNowLine(2), "2 agents now");
+  assert.equal(agentsNowLine(1), "1 agent now");
+  assert.equal(agentsNowLine(0), null);
 });
 
 void test("retire: every task not done leaves dismissed and has its countdown cancelled", () => {

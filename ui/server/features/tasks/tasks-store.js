@@ -262,6 +262,20 @@ function nextOp(list, issue, rules) {
   return { info: `${issueLabel(key)} has no open flow; nothing was moved.` };
 }
 
+/** Op "add": pushes one task, or each item of a batch (`tasks`), onto `list`. `_by` (the creating
+ * agent) and a helper's `_agentId` (#262) ride on the top-level op: injected into every spec, for
+ * the closers. An item that names no issue takes the top-level one (#305), so the board draws it
+ * under that issue.
+ * @param {Task[]} list @param {{ title?: string, owner?: string, note?: string, issue?: string | number, _by?: string, _agentId?: string, tasks?: Array<{ title?: string, owner?: string, note?: string, issue?: string | number }> }} op
+ * @param {string} now */
+function addTasks(list, op, now) {
+  const specs = Array.isArray(op.tasks) ? op.tasks : [op];
+  for (const spec of specs) {
+    const issue = spec.issue ?? op.issue;
+    list.push(makeTask(list, { ...spec, issue, agent: op._by, agentId: op._agentId }, now));
+  }
+}
+
 /**
  * applyOp with the refusal reason. A refused op leaves the board unchanged and is not
  * written; `error` says why (a flow budget refusal is the one exception: its forced
@@ -289,15 +303,8 @@ export function applyTaskOp(op, now, origin = {}, publishDeps) {
   const refused = boardGuard(list, op, origin);
   if (refused) return { list, error: refused };
   if (op.op === "objective") return writeObjective(list, op, now, origin.session);
-  if (op.op === "add") {
-    const specs = Array.isArray(op.tasks) ? op.tasks : [op];
-    for (const spec of specs) {
-      // `_by` (the creating agent) and a helper's `_agentId` (#262) ride on the top-level op —
-      // inject them into every spec, including each entry of a batch add, for the closers.
-      const task = makeTask(list, { ...spec, agent: op._by, agentId: op._agentId }, now);
-      list.push(task);
-    }
-  } else if (op.op === "update") {
+  if (op.op === "add") addTasks(list, op, now);
+  else if (op.op === "update") {
     // The owner's answer on a wait card: recorded with the wait's end in one write (#112 R11c).
     // An answer on a preset question records only from a click on an option (#151 C5). The
     // owner's typed words on any question are Other: the card closes with `other` (#288).

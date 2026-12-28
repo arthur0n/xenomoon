@@ -23,7 +23,18 @@ test("without inherited values the defaults are set", () => {
     BASH_MAX_TIMEOUT_MS: "3600000",
     CLAUDE_CODE_FORK_SUBAGENT: "0",
     XENOMOON_PROJECT_SESSION: "1",
+    CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: "2",
   });
+});
+
+test("agent depth is always capped at 2, whatever was inherited (#305)", () => {
+  assert.equal(buildSessionEnv({}).CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH, "2");
+  for (const value of ["1", "5", ""])
+    assert.equal(
+      buildSessionEnv({ CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: value })
+        .CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH,
+      "2",
+    );
 });
 
 test("the project-session marker is always 1, whatever was inherited (#159)", () => {

@@ -1,6 +1,6 @@
 # Build
 
-Agents: `developer` writes the code and its test. `tester` runs the checks and judges the test. Job: the code and its tests, one slice of the Design at a time. The change stays uncommitted.
+Agents: `developer` writes the code and its test. `tester` runs the checks and judges the test. Job: the code and its tests, one slice of the Design at a time, or the slices marked `together` at the same time. The change stays uncommitted.
 
 ## Built outside the hub
 
@@ -29,8 +29,13 @@ Agents: `developer` writes the code and its test. `tester` runs the checks and j
 - `[code]` In the main session, any other package change asks the owner at the install.
 - `[judgment]` A schema change: generate the migration with the project's tool, read the SQL, ship it with the code. Never apply it by hand.
 - `[judgment]` No secrets, no `.env` values, no hand-edited generated files.
-- `[judgment]` One builder at a time per worktree. Different issues build in parallel, each in its own worktree. The main checkout is one worktree.
-- `[judgment]` Two developers run on one issue at the same time only when the Design marks their slices `together` and the file scope of each is stated separate in each brief. The orchestrator decides; the mark is the Design's suggestion, not an order.
+- `[judgment]` One builder per worktree. Different issues build in parallel, each in its own worktree. The main checkout is one worktree.
+- `[judgment]` Slices the Design marks `together` are built at the same time by the builder and its helpers, in the same folder: the builder takes one, a helper each of the others. The mark is the Design's suggestion, not an order.
+- `[code]` A builder starts a `developer` helper with no card (`plugin/hooks/allow-builder-helpers.sh`); the owner's pause refuses it. Agent depth is capped at 2, so a helper starts nobody (`ui/server/core/session-env.js`).
+- `[judgment]` Only the builder runs `issuekit worktree <N>`. A helper works in the path its brief names and prepares nothing.
+- `[judgment]` The builder names each helper's files in its brief. A file two slices need stays with the builder. A helper edits nothing outside its list.
+- `[judgment]` Helpers run no project checks; their report says the checks are pending. When every helper is back, the builder runs the full checks once. The tester then marks each slice of the group.
+- `[judgment]` The builder's Agent call is refused → it says so in its report, and the orchestrator starts the other developers itself, each with a separate file scope in its brief.
 - `[judgment]` Slices not marked together are built in the Plan's order.
 
 ## After each slice (tester)

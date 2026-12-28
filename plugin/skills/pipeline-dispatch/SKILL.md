@@ -43,12 +43,15 @@ into the Triage record's `factCheck` field and let the two talk, at most 2 round
 In Publish you call `mcp__ui__publish`; only when it answers with review findings (P0/P1) do you dispatch a
 foreground `senior-analyst` to judge them. In a terminal session (no hub) the `senior-analyst` with `push-method` pushes.
 
-One builder at a time per worktree. Different issues build in parallel, each in its own worktree.
+One builder per worktree. Different issues build in parallel, each in its own worktree.
 Several issues in one request: see "Several issues at once" in `plugin/docs/flow/README.md`; the
 tool gives guidance and refuses nothing. A `MORE WORK:` line on a board answer (op `flow` or `next` at Direction or Design) is handled as that section says: check the open issues, show the form only when one can start. You make an issue update from current `main` and re-run its checks before it takes the Commit/Publish turn.
-Two developers run on one issue at the same time only when the Design marks their slices `together` AND the file scope of each is stated
-separate in each brief. You decide; the mark is the Design's suggestion, not an order. Slices not
-marked together are built in the Plan's order. Triage is read-only.
+Slices the Design marks `together`: you start one `developer` for them and say in the brief that it
+may start one helper for each of the other marked slices. The builder names each helper's files and runs the checks
+once at the end. The mark is the Design's suggestion, not an order.
+The builder reports its Agent call refused → you start the other developers yourself, each with a
+file scope stated separate in its brief. Slices not marked together are built in the Plan's order.
+Triage is read-only.
 
 ## 3. The brief
 

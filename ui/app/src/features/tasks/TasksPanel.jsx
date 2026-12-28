@@ -8,6 +8,7 @@ import { NEXT_STATUS, TICK } from "./task-rules.js";
 import TaskAnswer from "./TaskAnswer.jsx";
 import TaskRow from "./TaskRow.jsx";
 import {
+  agentsNowLine,
   boardList,
   makeAnswerLatch,
   otherSessions,
@@ -18,11 +19,27 @@ import {
 import { useRetire } from "./useRetire.js";
 
 /** @typedef {import("../../../../lib/types.js").Task} Task */
+/** @typedef {import("./tasks-view.js").IssueGroup} IssueGroup */
+
+/** The agent tasks of an issue under its flow row, each a BoardRow, then "N agents now" (#305).
+ * @param {{ group: IssueGroup, send: (msg: object) => void, fading: ReadonlySet<string>, others?: ReadonlySet<string> }} props */
+function IssueAgents({ group, send, fading, others }) {
+  const line = agentsNowLine(group.agentsNow);
+  return (
+    <div className="task-agents">
+      {group.tasks.map((t) => (
+        <BoardRow key={rowKey(t)} task={t} send={send} fading={fading.has(t.id)} others={others} />
+      ))}
+      {line && <div className="task-agents-now">{line}</div>}
+    </div>
+  );
+}
 
 /** One row with the state the board keeps per row: the last status seen (the tick
  * stamps when it turns done, updateRow), and the answer sent but not yet confirmed (submitAnswer).
- * @param {{ task: Task, send: (msg: object) => void, fading: boolean, others?: ReadonlySet<string> }} props */
-function BoardRow({ task, send, fading, others }) {
+ * `after`: drawn after the row's slice marks (IssueAgents, #305).
+ * @param {{ task: Task, send: (msg: object) => void, fading: boolean, others?: ReadonlySet<string>, after?: import("react").ReactNode }} props */
+function BoardRow({ task, send, fading, others, after }) {
   const [prevStatus, setPrevStatus] = useState(task.status);
   const [stamps, setStamps] = useState(0);
   const [answering, setAnswering] = useState(false);
@@ -77,6 +94,7 @@ function BoardRow({ task, send, fading, others }) {
       extraClasses={extra}
       tickClass={stamps > 0 ? "struck" : ""}
       tickKey={stamps}
+      after={after}
     >
       {question && <TaskAnswer question={question} onAnswer={submit} disabled={sent} />}
     </TaskRow>
@@ -93,7 +111,7 @@ export default function TasksPanel({ send }) {
   const ownKey = useStore((s) => s.session.key);
   const others = useMemo(() => otherSessions(liveKeys, ownKey), [liveKeys, ownKey]);
   const { dismissed, fading } = useRetire(tasks);
-  const { visible, live } = useMemo(() => boardList(tasks, dismissed, others), [tasks, dismissed, others]); // prettier-ignore
+  const { visible, live, groups } = useMemo(() => boardList(tasks, dismissed, others), [tasks, dismissed, others]); // prettier-ignore
   return (
     <>
       <div className="side-head">
@@ -104,15 +122,21 @@ export default function TasksPanel({ send }) {
       </div>
       <div className="rail-body">
         <div id="tasks-list">
-          {visible.map((t) => (
-            <BoardRow
-              key={rowKey(t)}
-              task={t}
-              send={send}
-              fading={fading.has(t.id)}
-              others={others}
-            />
-          ))}
+          {visible.map((t) => {
+            const group = groups.get(t.id);
+            return (
+              <BoardRow
+                key={rowKey(t)}
+                task={t}
+                send={send}
+                fading={fading.has(t.id)}
+                others={others}
+                after={
+                  group && <IssueAgents group={group} send={send} fading={fading} others={others} />
+                }
+              />
+            );
+          })}
         </div>
         <div
           className="tree-empty"

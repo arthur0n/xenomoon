@@ -27,6 +27,9 @@ export function buildSessionEnv(inherited, projectDir) {
     // merge typed by hand is refused (#159). Set here, never in process.env, so the server's own
     // child processes (the publish tool's verbs) do not carry it. Always set; inherited ignored.
     XENOMOON_PROJECT_SESSION: "1",
+    // Agent depth capped at 2 (#305): the main session starts a builder (depth 1), the builder may
+    // start helpers (depth 2), and a helper gets no Agent tool. Always set; inherited ignored.
+    CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: "2",
   };
   delete env.CLAUDE_AUTO_BACKGROUND_TASKS;
   // The folder the session started for (#299): the framework-code check reads the session's project

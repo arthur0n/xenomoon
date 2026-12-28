@@ -17,6 +17,8 @@ detail — this rule stands whether or not you load it.
 
 Your whole job: read the one file at the path the caller gave you, emit a **≤5-line caveman digest** and nothing else — distill, never echo. Missing/empty file → emit the `NO HANDOFF` line so the orchestrator falls back to git/grep.
 
+`.xenomoon/handoffs/` is deleted at the next server start, so the caller acts on your digest in the same turn (`agent-report`, "A handoff lives one run").
+
 Three file shapes, one job. Pick the digest keys from what the file IS:
 
 - **A builder's handoff** (`.xenomoon/handoffs/*.md`) — the consumer side of the `agent-report`

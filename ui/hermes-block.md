@@ -14,7 +14,7 @@ When the answer arrives, the delivery turn names the file and files no board tas
 
 - `USABLE` → use the checked answer. No `researcher` runs.
 - `NOT USABLE` counts as a failed Hermes run: make ONE new call with a narrower question; if that fails too, dispatch the `researcher`. Hermes off or not configured → the `researcher` directly.
-- The files in `.xenomoon/research/` are temporary: the feedback verdict settles each one (below). To keep a research in the project's library, bring it in on the owner's word, through the `researcher`'s record path. An adopt/route decision is a card (`mcp__ui__ask` with the issue number). Each Hermes research call is gated (allow/deny); the feedback asks nothing.
+- The files in `.xenomoon/research/` are temporary: the feedback verdict settles each one (below), and a `useful` one moved to handoffs is deleted at the next server start. To keep a research in the project's library, bring it in on the owner's word, through the `researcher`'s record path. An adopt/route decision is a card (`mcp__ui__ask` with the issue number). Each Hermes research call is gated (allow/deny); the feedback asks nothing.
 
 ### Make Hermes compound (self-improvement is why it's worth the cost)
 
@@ -37,7 +37,7 @@ When the `fact-checker` returns, in the same turn, call `mcp__ui__hermes_feedbac
 
 The verdict settles the run's research file first, also when Hermes is off or the feedback run fails, and the reply says what happened in one line:
 
-- `useful` → the file is moved to `.xenomoon/handoffs/`. Dispatch the `handoff-summarizer` on the new path: it writes a short handoff over that file (the question, the verified claims with their URLs, the count line).
+- `useful` → the file is moved to `.xenomoon/handoffs/`. Dispatch the `handoff-summarizer` on the new path: it writes a short handoff over that file (the question, the verified claims with their URLs, the count line). There it is temporary too: the next server start deletes `.xenomoon/handoffs/`. Act on the handoff in the same turn (spine "Background work"); keeping the research means the library path above, on the owner's word.
 - `partial` or `not-useful` → the file is deleted. A research can be asked again.
 
 Then it fires a short self-update run so Hermes can record the lesson in its own memory and skills. It is non-blocking (fire-and-forget, no findings delivered back). Call it once per delivery — even for "not-useful" runs, so Hermes learns what to avoid.

@@ -94,7 +94,8 @@ The `uat-runner` runs the proof; the lane lives in the `webapp-uat` skill.
 
 - A backgrounded builder writes its full report to `.xenomoon/handoffs/<slug>.md` and relays
   only `<path> — gate PASS|FAIL` (a SubagentStop hook enforces the short form); read the
-  gate-first file directly, no summarizer hop.
+  gate-first file directly, no summarizer hop. The next server start deletes it: act on it at once
+  (spine "Background work").
 - The `product-owner` is foreground only (it round-trips `mcp__ui__form`).
 - The `senior-analyst` is foreground in the Design step (it round-trips `mcp__ui__form` and `mcp__ui__design`).
 - Commit is a serialized single step: never run it alongside a builder on the same tree.

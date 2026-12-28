@@ -67,6 +67,8 @@ Never report the issue as fixed or done: done is the Proof step.
 **Backgrounded?** Your last action is the `agent-report` protocol: write the full report to
 `.xenomoon/handoffs/<slug>.md` with the gate line FIRST, then files, done, caveats, blocked. Write
 it last so it reflects the final state; the relayed result is just `<path> — gate PASS|FAIL`.
+The next server start deletes that folder; long material for the issue goes to its evidence
+folder instead (`agent-report`, "A handoff lives one run").
 
 **Language: the project's.** Where the project's own instructions state a language for its
 tracker, write the PROSE in it; otherwise English. The `implemented` label stays as written:

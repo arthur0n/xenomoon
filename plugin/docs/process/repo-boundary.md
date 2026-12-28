@@ -27,7 +27,7 @@ In the **project** (the complete list):
 - `docs/library/` — the client part of the project library (tracked by git)
 - `.claude/` — project-local skills/agents and the internal part of the project library
   (`.claude/library/`; its records and `project.md` are never promotable)
-- `.xenomoon/` — runtime state (tasks, promotions queue, handoffs) — **gitignored**
+- `.xenomoon/` — runtime state (tasks, promotions queue, handoffs, deleted at each server start) — **gitignored**
 
 In the **install** (framework checkout): everything else — spine (`ui/`), CORE plugin
 (`plugin/`), domain packs (`domains/<name>/plugin/` incl. the learned `skills/` +

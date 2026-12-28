@@ -159,7 +159,18 @@ A beat lists project state that changed: finished work that has not landed. It m
 
 - Background long work that runs from an agreed brief. Act on the relayed
   `<path> — gate PASS|FAIL`; read the file only for detail; hand work onward by file reference.
-- A missing handoff file → check with git and grep yourself, then re-dispatch.
+- A handoff lives one run: every server start (a restart, a framework update) deletes
+  `.xenomoon/handoffs/` (`agent-report` skill). Act on one at once, before anything else: relay
+  the verdict, and in the same turn move what is needed after this run to its home: an issue's
+  material to the issue's evidence folder or its step record (`issuekit record … --evidence-file`),
+  a lasting fact to a library record by its normal path (`project-library` skill), an owner
+  decision to a card. Nothing needed later stays only in a handoff; a plain receipt with nothing
+  to keep is not copied.
+- A worker whose output is long research or analysis for an issue is briefed to write it to the
+  issue's evidence folder from the start; the handoff stays the short report.
+- A missing handoff file → first check whether the server restarted since the dispatch: then the
+  start wiped it, and the worker may have finished; it is not a failed worker. Else check with git
+  and grep yourself. Either way recover the work or re-dispatch.
 - Never background the `product-owner` or a step that uses `mcp__ui__form`.
 - Never background a step that writes under `.claude/` or outside the write-allow: a background
   worker has no approver and the write is denied. Either the owner adds the path to

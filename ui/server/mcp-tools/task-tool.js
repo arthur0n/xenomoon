@@ -134,8 +134,8 @@ const DESCRIPTION =
   `and complete_open: the new task numbers, the task and its state, or the tasks complete_open closed and those of yours still open. ${LOST_NUMBERS} ` +
   "Before you hand off or end " +
   'your run, call op "complete_open" once to close all your own open tasks. ' +
-  'op "objective" pins the human\'s standing ask for the session (title = their words, ' +
-  "verbatim); every result echoes it first — read it before each dispatch, and close it " +
+  'op "objective" pins the human\'s standing ask for the session (title = the ask, your ' +
+  "words); every result echoes it first — read it before each dispatch, and close it " +
   'with status "done" only when it is met. With several issues it also takes `tag` ' +
   '({shape, limit, issues}), which op "next" with no issue reads. ' +
   'op "flow" moves ONE issue through the flow: {op:"flow", issue:84, to:"design"} — one call ' +
@@ -207,7 +207,7 @@ export function makeTaskTool(send, key) {
         .string()
         .optional()
         .describe(
-          "add: the task title (or use `tasks` for a batch); objective: the ask, verbatim; " +
+          "add: the task title (or use `tasks` for a batch); objective: your words; " +
             "not for flow (refused)",
         ),
       owner: z

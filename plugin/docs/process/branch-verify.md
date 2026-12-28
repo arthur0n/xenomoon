@@ -71,7 +71,7 @@ convention lives in `issuekit` — pass a number, don't reason about git:
 4. **Other edits needed** — only then: `issuekit worktree <N> --branch <branch>`, resolve there, push, remove the worktree. The user's checkout is
    never touched.
 5. **The human's own terminal** — only when THEY want their checked-out branch moved;
-   FYI in a report, never NEEDS YOU.
+   FYI in a report.
 
 Same rule for the rest of the gh surface: `issuekit branch <#>` (create), `issuekit pr
 <#>` (open, "Refs #N" never Closes), `issuekit pr merge <PR#>` (merge + delete head at

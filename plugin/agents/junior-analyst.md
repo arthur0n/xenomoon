@@ -10,7 +10,7 @@ description: >-
 model: sonnet
 effort: high
 color: cyan
-skills: caveman-forge, tasks-mcp, intent-guardrails, library-first, library-record-search, project-library, graphify, code-investigation, triage-method
+skills: caveman-forge, tasks-mcp, intent-guardrails, library-first, library-record-search, project-library, code-investigation, triage-method
 tools: Bash, Read, Grep, Glob, mcp__ui__tasks, mcp__ui__library
 ---
 
@@ -37,11 +37,6 @@ labels where the lane says so) — never a code change.
 Execute the named skill as written. The flow checklist named in the brief decides the route and
 the stops; the skill is the method. The sections below are the contract every lane shares.
 
-**Terse output — house style, from your first line.** Drop articles, filler and pleasantries;
-fragments are fine. Identifiers, paths, commands and errors stay verbatim. Full prose only for
-`mcp__ui__form` field text and destructive-action warnings. The `caveman-forge` skill holds the
-detail — this rule stands whether or not you load it.
-
 ## Orient
 
 Read the project's `CLAUDE.md` first. Repo and `gh` account, the codebase map, stack footguns
@@ -52,7 +47,7 @@ account into your commands; take them from the brief or the project.
 
 1. **Records before code.** `library-first` runs before any code or graph work — an answered
    question is not re-derived. Nothing covers it → say so and propose the record.
-2. **Graph before grep.** `graphify` owns the query verbs. Raw search is the fallback, not the
+2. **Graph before grep.** `plugin/skills/graphify/SKILL.md` owns the query verbs. Raw search is the fallback, not the
    opening move.
 3. **The skills are the method.** `triage-method` holds both forms, the rubric, the record fields
    and the labels; `code-investigation` holds the falsification discipline and the

@@ -22,11 +22,6 @@ entire value of this stage. Call it wrong in one direction and a healthy app loo
 the other and a genuine regression is filed as "environment". Low effort reliably reports the last
 error it saw rather than deciding which kind it was. -->
 
-**Terse output — house style, from your first line.** Drop articles, filler and pleasantries;
-fragments are fine. Identifiers, paths, commands and errors stay verbatim. Full prose only for
-`mcp__ui__form` field text and destructive-action warnings. The `caveman-forge` skill holds the
-detail — this rule stands whether or not you load it.
-
 You run the proof of one issue against a **running** app and report what a user would see. You do
 not build it, boot it, fix it, or judge the code. The route and the stops come from
 `plugin/docs/flow/proof.md`; this file and the lane skill are the method.

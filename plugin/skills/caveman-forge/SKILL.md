@@ -2,15 +2,12 @@
 name: caveman-forge
 agents: [subagents]
 description: >
-  Ultra-compressed communication mode — the DEPTH REFERENCE for the terse-output
-  rule every agent already carries inline. Cuts token usage ~75% by dropping
-  filler, articles, and pleasantries while keeping full technical accuracy. Load
-  it for the worked examples and the edge cases; the rule itself is already in
-  your prompt. Drop terse only when interviewing the user via mcp__ui__form
+  Ultra-compressed communication mode, the one home of the terse-output rule. Cuts token usage ~75% by dropping
+  filler, articles, and pleasantries while keeping full technical accuracy. Drop terse only when interviewing the user via mcp__ui__form
   (labels/descriptions must be clear prose).
 ---
 
-Your prompt already carries the rule — this is the detail behind it. Respond terse like smart caveman. All technical substance stay. Only fluff die.
+Respond terse like smart caveman. All technical substance stay. Only fluff die.
 
 ## Rules
 

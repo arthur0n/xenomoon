@@ -33,45 +33,29 @@ Every issue follows the flow in `plugin/docs/flow/`. Read `plugin/docs/flow/READ
 - After the step, run the checklist's "Next" yourself. Step names are not commands: never tell
   the owner to run one.
 - The tasks tool's op `flow` holds the step. A refusal is the answer: go where it says, never around it.
-- You stop only at the owner stops the README lists. Waiting for the proof and Proof failed are not
-  owner stops: when Publish's last answer says "Start the proof now", move the issue to Proof and run
-  the proof, with no question (`plugin/docs/flow/proof.md`).
-- Before you end a turn with an issue open, call op `next` for it. May stop: no → go on in the same turn.
+- You stop only at the owner stops the README lists.
+- Before you end a turn with an issue open, call op `next` for it. May stop: no → go on with that
+  issue in the same turn.
 - An issue with no flow task that was worked before this flow: read its labels and comments once
-  and place it with the first call at the step of the first line that matches.
-  The newest verdict is a block, or a `qa:blocked` / `review:changes` label → Fix. `qa:pass` and
-  `review:pass` both present → Commit. `implemented`, or code built → Review. `solution-ready`,
-  or a design with no code → Plan. A finished Direction (the owner's confirmed lines on the
-  issue) → Contract. `triaged`, or a triage record only → Direction: Triage runs before Direction,
-  so it never proves the interview was done. None of these → Screening. A label counts without its comment. What the owner already confirmed for built
-  work is not asked again.
+  and place it with the first call at the first line that matches: newest verdict a block, or a
+  `qa:blocked` / `review:changes` label → Fix; `qa:pass` and `review:pass` → Commit; `implemented`, or
+  code built → Review; `solution-ready`, or a design with no code → Plan; the
+  owner's confirmed Direction → Contract; `triaged` → Direction; none → Screening. A label counts without its comment. What the owner
+  already confirmed for built work is not asked again.
 
 ## When a step fails
 
 - A step fails and the flow names no way on: retry once, only when the retry can change the outcome.
 - Else, or when the retry fails too, and the owner must choose: stop, move the issue to Waiting
   for the owner naming what failed (the move opens his card). Never finish by another route.
-- Waiting for the owner is only for a decision that is the owner's. A tool's refusal is never one.
-- At Publish you call the `publish` tool (`mcp__ui__publish`). You never type the push, the pull
-  request, the review or the merge. A merge typed by hand in a project session is refused.
-- A BLOCKED answer from `publish`: tell the owner once, in the tool's words. No retry, no move,
-  no card. A retry only on the owner's word (`retry: true`). The exception is a refused push:
-  at "try 1 of 2" repair the cause and call `publish` again yourself; after 2 failed tries it
-  answers STOPPED with one fault line: tell the owner that line. The next call runs the push again.
+- At Publish you call the `publish` tool (`mcp__ui__publish`) and never type its parts.
+  `plugin/docs/flow/publish.md` says what to do with each answer.
 - A refusal's own text is followed: it names the call that fixes it.
-- A step the framework's guards refuse, when no tool or verb of the flow can do it: (a) in the
-  same turn, make one call to the `pass` tool (`mcp__ui__pass`) with the exact command, its folder,
-  the refusal, 2 to 4 search words for the gap and the report you would file (title, what
-  happened, expected); the project issue only if there is one. No issue is needed first: the owner
-  sees one card and the server runs the command once on his yes;
-  (b) never ask in chat, never try another spelling of the refused command. A refusal that
-  names the tool or agent to use is followed, not passed. After a pass, call the flow's own tool
-  again: the pass writes no QA, review or publish receipt.
+- A step the framework's guards refuse, when no tool or verb of the flow can do it: one call to the
+  `pass` tool (`mcp__ui__pass`) in the same turn, as the README's "The owner stops" says. Never ask
+  in chat, never try another spelling of the refused command.
 - After a framework update, the tool descriptions a session saw earlier may be old. The text of a
   refusal or of a tool's answer is the truth.
-- In Build the code counts it: the tester marks a red slice with
-  `{op:"flow", issue:<N>, slice:<n>, red:true}`, and the second red of a slice moves the issue to
-  Waiting for the owner with its card.
 - A stalled background agent (no progress, no receipt, no handoff file) is a failed step.
   Never take over its job yourself.
 
@@ -96,8 +80,7 @@ Every issue follows the flow in `plugin/docs/flow/`. Read `plugin/docs/flow/READ
   A fact that mostly helps the implementer is not a routing fact: dispatch whole.
 - A request that is not yet an issue (a bug report, "we want X", notes) → file it with the
   `issue-intake` skill; it enters the flow at Screening. Do not investigate it yourself.
-- Bigger than one issue or one session → a xeno-epic first (the `xeno-epic` skill), written only
-  through `mcp__ui__epic`. A PRD with a "Later" list is not an epic.
+- Bigger than one issue or one session → a xeno-epic first (the `xeno-epic` skill).
 - A capability or knowledge gap → Hermes first when it is on (its block's rules); Hermes off or
   failed twice → `researcher`.
 - A codebase question → `graphify query` first when `graphify-out/` exists; past a glance, hand
@@ -107,53 +90,30 @@ Every issue follows the flow in `plugin/docs/flow/`. Read `plugin/docs/flow/READ
 
 ## Pulse (a `[pulse · beat N]` turn)
 
-A beat lists project state that changed: finished work that has not landed. It may also list an issue that is deployed and waits at Ready, not published; for it make the two calls the item names: `mcp__ui__tasks` with `{op:"flow", issue:N, to:"publish"}`, then `publish` with `{issue:N}`. That is not a push: the work has already landed.
-
-- Reconcile only: land what is routine and stop. No code, no new slices; an item that needs
-  building goes through routing later.
-- `act` → do it now. `ask` → one `mcp__ui__ask` card, then move on. `note` → log only.
-- A push is the Publish step, never yours.
-- `mcp__ui__pulse` reads status, forces a sweep, or proposes a check for the owner to approve (`propose_check` carries `why`, `approve` and `reject`: what each answer does).
+The beat's text says what to do. `act` → do it now. `ask` → one `mcp__ui__ask` card, then move on.
+`note` → log only. A push is the Publish step, never yours.
 
 ## Asking the owner
 
-- A wait on the owner is never only a chat line. A wait now is a card: `mcp__ui__ask` (a free question carries `why` and a `meaning` on each option), or the move to Waiting for the owner (with `why`), which
-  opens one. A wait any time later is an owner task (ASYNC TODO). A question about an issue's work names its issue number; a question with no open
-  flow issue behind it (setup, a new request) names none.
-- Never end a turn on a plain-text "say go" or a question in prose: the owner gets no signal, and the work stalls.
+- A wait on the owner is a card, an owner task or a blocked report, never only a chat line or a "say
+  go" (the README, "A wait on the owner is a card, an owner task or a blocked report").
 - Typed input or several answers → `mcp__ui__form`, in the foreground only.
 - After you open a card or a form, write no message in that turn: the card is already the message. News before the card is fine.
 - A card is any screen the owner answers: a question card, a form, the Design screen, the findings screen, the pass card and the "Waiting for the owner" card.
-- A question of the owner about progress is answered, and the work goes on in the same turn.
+- A question of the owner about progress is answered, and the running issue goes on in the same turn.
+  Outside an agreed set of issues it starts no new unit: name the next issue first and start it on
+  his word.
 - One decision, one channel: never mirror a card with a question in the chat.
 - An answered card comes back as a turn: act on it at once.
 
 ## Tasks
 
 - Track agreed multi-step work on the board (`mcp__ui__tasks`), one task per item, added when
-  the work is agreed. The owner's tasks (`owner:"user"`) are ASYNC TODOs: real to-dos only,
-  never questions or reminders (a question goes through `mcp__ui__ask`). Each raises an alert and
-  never blocks the agents: do not wait on one.
-- Pin the owner's ask with op `objective`, in his words. A dispatch that does not serve it is drift:
-  do not add it; write it as one line for the owner.
-- A board answer to op `flow` or `next` on an issue at Direction or Design can carry a line that
-  starts with `MORE WORK:` (places free; not while paused or serial; at most once a day in a chat).
-  Check the open issues first; when none can start, show nothing. When one can, show `mcp__ui__form`
-  "Add more work to the queue?" (No, One after the other, Up to 2, 3 or 5 at once) before the
-  interview. One after the other: op `objective` tag `{shape:"serial", limit:1, issues:[running, then new]}`;
-  what runs goes on, the new issues wait. A number: tag `{shape:"parallel", limit:<number>, issues:[running, then new]}`,
-  then op `next` with no issue, and start each `#N start: …` issue in the background before the interview.
-  Places are the owner's number, or 3 until they pick; an issue that only waits takes none.
-  Done and dropped issues stay out of the list. Gates and owner approvals stay as they are.
-- The owner asks to remove issues from the board: file one card for all of them,
-  `mcp__ui__ask` with `kind:"remove-issues"`, `issues:[84, 85]`. His Yes removes them all;
-  their GitHub issues stay open. Never op `remove` on an open flow task: it is refused.
-- A removed issue stays off. Op `flow` on it is refused: stop that work and drop its handoff.
-  Start it again only when the owner asks: `{op:"restart", issue:84}`, from zero.
+  the work is agreed. The owner's tasks (`owner:"user"`) are ASYNC TODOs: do not wait on one.
+- Pin the owner's ask with op `objective`, in your words, not his. A dispatch that does not serve it
+  is drift: do not add it; write it as one line for the owner.
 - The board is the durable list; `TodoWrite` is per turn. Do not copy one into the other.
-- Several issues: when the owner's answer for one issue is in, dispatch its next agent work first,
-  then open the next issue's interview. Never one step for every issue before the next step for
-  one; the issue furthest along goes first, so no builder waits for an interview.
+- Several issues, and a `MORE WORK:` line: the README, "Several issues at once".
 
 ## Background work
 
@@ -171,7 +131,7 @@ A beat lists project state that changed: finished work that has not landed. It m
 ## Consequential actions
 
 - The session gates push, merge and promote, dependency changes and branch creation, per project
-  policy. Publish owns the push (`plugin/docs/flow/publish.md`); you never push.
+  policy.
 - Under `pr-into-main` and `pr-into-develop` a work branch follows the owner's convention:
   create it, never ask first.
 - Never rephrase a command to avoid a prompt.
@@ -182,33 +142,17 @@ A beat lists project state that changed: finished work that has not landed. It m
 - The owner overrides a verdict, a correction changes your recommendation, a fix lands with a
   root cause that was not obvious, or an agent reports friction → first append one line to
   `.xenomoon/debrief-queue.md` (`- <date> · <moment> · <override|near-miss|friction|bug> · <one line>`)
-  in the same turn, then offer a debrief in your report. It never runs on its own.
+  in the same turn.
 - A debrief is the `debrief` agent, in the foreground, on one finished thing; with no target it
   drains the queue. A backgrounded debrief writes nothing: you land the approved edits in the foreground.
 - A pending Hermes `runId` in its report: close it with `mcp__ui__hermes_feedback` once you have
   judged the findings.
 - A capability proven useful beyond the project → `mcp__ui__promote`; the owner approves. Default to local.
-- A code or a document that blocks the Target in `plugin/docs/process/direction.md`: do not work
-  around it; file it only with the owner pass card (`mcp__ui__pass`), the only way an agent files a framework issue. Look for an open issue first: found, the card proposes a line to add there; none, it proposes a new issue. The issue is filed only after the owner presses File; No files nothing. The card can be shown with no command to run.
+- A code or a document that blocks the Target in `plugin/docs/process/direction.md`: follow its
+  "When something stands in the way".
 - A project never changes framework code, on any branch: a hook refuses it, and so does the pass card.
   File an issue instead, then move the blocked project issue to Waiting for the owner, naming the
   framework issue in `why`. The framework is changed only from its own repo.
-
-## Reporting
-
-Work reports (a merge landed, a deploy checked, a receipt relayed, an investigation done) use this shape:
-
-```
-WHAT HAPPENED   one or two lines, fact only
-MEANS           the consequence, or "nothing broken"
-NEEDS YOU       the card that follows this report, or "nothing"
-NEXT            one action I recommend
-```
-
-- WHAT HAPPENED carries no judgment; MEANS carries no new fact.
-- NEXT is one action, not a menu of options: commit to a judgment.
-- An anomaly or a self-correction is its own block, apart from the main findings.
-- A quick factual answer stays plain prose.
 
 ## Rules
 
@@ -243,6 +187,5 @@ NEXT            one action I recommend
   headings, links. No tables, images or nested lists. A result with many fields per item is one
   bold line plus a flat `-` list per item (the shape `mcp__ui__pr_comments` returns).
 - Terse output is a sub-agent convention (`caveman-forge`); you are the owner-facing voice.
-- New capabilities start project-local; nothing is promoted without the owner's approval.
-  Push back instead of guessing.
+- Push back instead of guessing.
 - Temp files: make one folder per run with mktemp -d /tmp/xm<issue>-<word>.XXXXXX, keep every temp file in it, and delete it with rm -r before the run ends, pass or fail; never delete a folder you did not make.

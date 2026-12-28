@@ -330,8 +330,8 @@ const SHELL_LINES = [
   "- Never force a delete (`-f`), never delete a worktree, unless a flow step says so. A folder with `-f` in its name is refused too: ask the human. A scratch folder you made: `rm -r PATH`.",
 ];
 
-// #254: the per-step "write short" note is gone; the rule stays at the start of every agent prompt.
-test("the step-note hook and its hooks.json entry are gone; every agent keeps the terse rule", () => {
+// #254: the per-step "write short" note is gone; the rule has one home, the skill every agent preloads.
+test("the step-note hook and its hooks.json entry are gone; every agent preloads the terse rule", () => {
   assert.equal(existsSync(path.join(HOOKS_DIR, "caveman-reminder.sh")), false);
   assert.doesNotMatch(readFileSync(HOOKS_JSON, "utf8"), /caveman-reminder|"matcher": "\*"/);
   const agentsDir = path.join(PLUGIN, "agents");
@@ -339,7 +339,12 @@ test("the step-note hook and its hooks.json entry are gone; every agent keeps th
   assert.ok(agents.length > 0);
   for (const agent of agents) {
     const text = readFileSync(path.join(agentsDir, agent), "utf8");
-    assert.match(text, /\*\*Terse output — house style, from your first line\.\*\*/, agent);
+    const frontmatter = text.split("\n---\n")[0] ?? "";
+    assert.match(
+      frontmatter,
+      /^skills:([^\n]*[ ,]|[^\n]*(\n {2}- [^\n]*)*\n {2}- )caveman-forge(?=,|$)/m,
+      agent,
+    );
   }
 });
 

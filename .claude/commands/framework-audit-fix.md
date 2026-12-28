@@ -95,12 +95,8 @@ never deletes/overwrites beyond the recorded fix. Run it caveman.
      practice is forge-local only) and sweep refs with `rg`; also check each copy's data source
      (e.g. a data path) BEFORE deleting — if the copies point at DIFFERENT files, deleting one
      copy can orphan the other's CORE-tracked resource, so redirect or fold it in first.
-     A FOURTH shape: a deliberately-INLINE fleet-standard block (not a skill candidate — a terse
-     rule meant to live inline in every agent) that has DRIFTED into variants across agents —
-     re-unify to ONE canonical block, paste it verbatim into all N agents, then harden with a lint
-     assertion (`ui/server/cli/agents-lint.js`) so it can't drift again; this is NOT the same fix as
-     extract-to-skill (the block stays inline by design) or the within-one-agent trim (the
-     duplication is cross-agent, not repeated echoes in one file).
+     The terse rule has one home, the preloaded `caveman-forge` skill: a copy in an agent file is
+     deleted, and `ui/server/cli/agents-lint.js` requires the skill in every agent's `skills:`.
    - **D6 (orchestrator):** apply the recorded edit to the domain orchestrator
      `domains/*/orchestrator.md` — centralize a duplicated
      directive, move dense prose into a skill, or trim.

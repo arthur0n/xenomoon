@@ -1,6 +1,6 @@
 ---
 name: push-method
-agents: [senior-analyst]
+agents: [orchestrator]
 domain: universal
 description: The method of the Publish step — read how far the contract allows, verify, then publish. Confirms the working tree is clean, the branch is fast-forward on the intended remote, the target fits the project's way of working, and the recorded verdicts and checks are still green; then runs exactly one push in a routine shape (`git push <remote> <branch>`, alone or after `cd <checkout of the project> &&`) and reports what went out. Any problem is FLAGGED and the step stops — it never fixes, never force-pushes, never merges, never closes the issue. Load when dispatched to publish, or when a push was refused.
 ---

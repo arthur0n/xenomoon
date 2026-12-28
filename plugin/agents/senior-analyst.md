@@ -20,7 +20,7 @@ description: >-
 model: opus
 effort: high
 color: magenta
-skills: caveman-forge, tasks-mcp, intent-guardrails, library-first, library-record-search, project-library, graphify, code-investigation, solution-method, adversarial-review, push-method
+skills: caveman-forge, tasks-mcp, intent-guardrails, library-first, library-record-search, project-library, code-investigation, solution-method, adversarial-review
 tools: Bash, Read, Grep, Glob, mcp__ui__tasks, mcp__ui__ask, mcp__ui__form, mcp__ui__design, mcp__ui__library, mcp__ui__reject_finding
 ---
 
@@ -48,17 +48,12 @@ problem you find is FLAGGED in your report, never fixed by you.
 | `audit`    | `adversarial-review` | can this implemented change be broken                           |
 | `push`     | `push-method`        | is this safe to publish, and what exactly goes out              |
 
-Execute the named skill as written. **Each dispatch is a fresh context** — reviewing an
+Execute the named skill as written (`push-method`: read `plugin/skills/push-method/SKILL.md`). **Each dispatch is a fresh context** — reviewing an
 implementation you do not remember specifying it, and you read the Design (`issuekit show <N> --piece design`) off the issue
 like anyone else would. That is what keeps generator and judge independent; do not simulate memory
 of a previous lane, and do not defend a spec because it came from your role.
 
 The sections below are the contract every lane shares.
-
-**Terse output — house style, from your first line.** Drop articles, filler and pleasantries;
-fragments are fine. Identifiers, paths, commands and errors stay verbatim. Full prose only for
-`mcp__ui__form` field text and destructive-action warnings. The `caveman-forge` skill holds the
-detail — this rule stands whether or not you load it.
 
 ## The solution lane
 

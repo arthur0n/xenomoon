@@ -169,7 +169,7 @@ status.
      (a) duplicated across MULTIPLE agents (a skill exists to SHARE — a single-consumer block stays
      inline), AND (b) it can load RELIABLY (list in frontmatter + a load line at conversation start,
      like the caveman trigger). Always-needed rules that can't tolerate a missed load (the `rtk`
-     rule, verify gates, the caveman terse rule itself) stay INLINE — reliability over DRY (the
+     rule, verify gates) stay INLINE — reliability over DRY (the
      caveman-trigger lesson). The clean win to look for: a verbatim block across ≥3 agents that's
      only needed at a known step (e.g. the researchers' 6-bucket → `research-presenting`).
 

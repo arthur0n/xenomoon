@@ -1,6 +1,6 @@
 ---
 name: fork-sync-upstream
-agents: [builders]
+agents: [orchestrator]
 description: Runbook for taking a base repo's update into a long-lived product fork — delta triage, the one update command, recurring conflict shapes (union objects, moved types + fork-only keys, size-cap trips), the gated commit, and when NOT to update. Load when syncing a fork with its base repo or diagnosing a broken post-sync tree. Platform- and stack-neutral: a fork is a fork whatever it builds.
 ---
 

@@ -282,9 +282,7 @@ export function rawIssueWriteDeny(form, issuekitPath) {
     "--kind <kind> --from-file <json>`; an attempt → `issuekit attempt <N> --result … --from-file " +
     "<json>`; a new issue → `issuekit new --title … --from-file <json>`; title or labels → " +
     "`issuekit patch <N> --title … --add-label …`; close → `issuekit close <N>` or `issuekit " +
-    `resolve <N> --cause … --close\`. Call issuekit by its shipped path: \`${ik} …\`. A bare ` +
-    "`issuekit` on PATH is NOT necessarily this one — an older copy shadows it on a machine that " +
-    "installed it separately. If the repo lacks .issuekit.json, run the same path with `init` once " +
-    "first. Reads (`gh issue view|list|status`, a `gh api` GET) are not refused."
+    `resolve <N> --cause … --close\`. Run \`issuekit\` by name, or by its path: \`${ik}\`. ` +
+    "If the repo lacks .issuekit.json, run `issuekit init` once first. Reads (`gh issue view|list|status`, a `gh api` GET) are not refused."
   );
 }

@@ -7,7 +7,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseJSON } from "../../lib/json.js";
 import { updateInstallConfig } from "../../lib/install-config.js";
-import { shq } from "../../lib/shell.js";
 import { projectLogDir } from "../../lib/project-paths.js";
 import {
   readActionPolicy,
@@ -559,24 +558,14 @@ export const CODEX_COMPANION =
  */
 export const ISSUEKIT = path.join(FRAMEWORK_DIR, "ui", "server", "cli", "issuekit.js");
 
-/** The one place a session is TOLD where issuekit lives, so every `issuekit …` written in a skill or
- * a doc resolves to this install's copy.
- *
- * Static prose cannot carry an absolute path that differs per install, so the skills say
- * `issuekit commit <N>` and an agent naturally types exactly that — which on a machine carrying an
- * older standalone copy on PATH runs a DIFFERENT program. That copy predates the verbs adopted here
- * and answers `Unknown command: commit`, which reads as "the commit stage is broken" rather than
- * "you ran something else". Naming the path once, in the prompt, makes the convention executable
- * instead of merely described — and one statement covers the whole shipped surface, so it cannot
- * drift the way a per-file sweep does.
- * @returns {string} */
+/** The session is told once that `issuekit` runs by name: the plugin's SessionStart hook
+ * (plugin/hooks/issuekit-on-path.sh) puts this install's copy first on every agent's PATH, before
+ * an older global one. @returns {string} */
 export function getIssuekitBlock() {
   return [
-    "## issuekit — the tracker tool, by path",
+    "## issuekit — the tracker tool",
     "",
-    `Run it as \`node ${shq(ISSUEKIT)}\`. **Every \`issuekit …\` you read in a skill, doc or deny message means THAT path** — the skills cannot spell it out because it differs per install.`,
-    "",
-    "A bare `issuekit` on PATH is not necessarily this one: an older standalone copy shadows it on some machines, and it predates the `commit` verb — so the commit stage fails with `Unknown command: commit`. That is a wrong-program error, not a broken stage; use the path above and it goes away.",
+    "`issuekit` is on the PATH of every agent, sub-agents too, and is this install's copy: run it by name.",
   ].join("\n");
 }
 /** @returns {string} */

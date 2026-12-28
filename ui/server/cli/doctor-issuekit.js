@@ -31,7 +31,7 @@ export function issuekitRow({
   projectDir,
   workspaceTop,
 }) {
-  const onPath = resolved ? "" : ", not on PATH — agents call it by absolute path";
+  const onPath = resolved ? "" : ", not on PATH — agents get it from the plugin";
   return {
     ok: shipped && !stale && (workspaceTop || Boolean(config)),
     hard: false,
@@ -43,7 +43,7 @@ export function issuekitRow({
           // one-global-bin ambiguity the install registry exists to make visible, and it changes
           // what every other project on this machine runs. Naming the absolute path fixes only
           // the caller that needs fixing.
-          `issuekit on PATH resolves to ${resolved}, NOT this framework's ${issuekit} — that copy may lack this version's verbs. Sessions are told the shipped path, so this is informational: anything running \`issuekit …\` by hand should use \`node ${shq(issuekit)}\`. (\`npm link\` would capture the machine-wide bin for this install and change what every other install runs — \`xenomoon list\` shows who owns it. Do that only if you mean to.)`
+          `issuekit on PATH resolves to ${resolved}, NOT this framework's ${issuekit} — that copy may lack this version's verbs. Agents run the shipped copy by name, so this is informational: anything running \`issuekit …\` by hand should use \`node ${shq(issuekit)}\`. (\`npm link\` would capture the machine-wide bin for this install and change what every other install runs — \`xenomoon list\` shows who owns it. Do that only if you mean to.)`
         : workspaceTop
           ? `issuekit shipped (top folder of a project with several repos: the top folder needs no init; each repo is set up on its own${onPath})`
           : config

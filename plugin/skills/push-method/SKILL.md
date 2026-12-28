@@ -57,7 +57,7 @@ fast-forward-only against the fetched remote, every issue reference (`(#N)`, or 
 (lane labels + the NEWEST QA/REVIEW verdict, read exactly as the commit gate reads them), and
 the checks (the open PR's rollup, else the branch's last run — **with the SHA that rollup
 belongs to**, because a red is only yours if it is bound to what you are pushing).
-`issuekit` means the shipped path your prompt names.
+Run `issuekit` by name, else `node <install>/ui/server/cli/issuekit.js`.
 
 - **exit 1 = STOP.** Put its `STOP` lines in your report verbatim — each names the stage that
   owns the fix (`issuekit branch sync` / the developer in a worktree / implement). You fix

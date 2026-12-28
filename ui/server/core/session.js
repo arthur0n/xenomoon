@@ -100,8 +100,7 @@ export function orchestratorAppend(codexOn) {
     (getCodexConfig().enabled ? "" : "\n\n" + getClaudeReviewerBlock()) +
     "\n\n" +
     getEconomicsBlock() +
-    // Where issuekit actually lives. Static prose cannot carry a per-install absolute path, so the
-    // session is told it once and every `issuekit …` in a skill or doc resolves through it.
+    // `issuekit` runs by name in every agent (plugin/hooks/issuekit-on-path.sh).
     "\n\n" +
     getIssuekitBlock() +
     // The project's way of working (`waysOfWorking` in its settings); when none is recorded the block

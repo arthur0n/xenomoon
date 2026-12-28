@@ -149,7 +149,7 @@ test("issueWriteIn: reads, PRs, other paths, quoted mentions and issuekit pass",
   for (const cmd of VALID) assert.equal(rawWrite(cmd), null, cmd);
 });
 
-test("rawIssueWriteDeny names the issuekit command for each need and the shipped path", () => {
+test("rawIssueWriteDeny names the issuekit command for each need, by name, with the path as fallback", () => {
   const msg = rawIssueWriteDeny("gh issue comment", "/fw/ui/server/cli/issuekit.js");
   for (const part of [
     "refused for every agent",
@@ -160,9 +160,11 @@ test("rawIssueWriteDeny names the issuekit command for each need and the shipped
     "issuekit patch <N> --title … --add-label …",
     "issuekit close <N>",
     "issuekit resolve",
-    "node '/fw/ui/server/cli/issuekit.js'",
+    "Run `issuekit` by name, or by its path: `node '/fw/ui/server/cli/issuekit.js'`",
+    "`issuekit init`",
   ])
     assert.ok(msg.includes(part), part);
+  assert.doesNotMatch(msg, /necessarily|older copy/);
 });
 
 /** Run the real hook with a payload on stdin. @param {string} command @param {Record<string, unknown>} [extra] */

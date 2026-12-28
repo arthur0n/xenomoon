@@ -13,8 +13,7 @@ two disagree on route or stops, the checklist decides.
 Three things own this stage, and none replaces the others:
 
 - **`issuekit commit <N> -m "…"` does it** — Bookkeeping that lives in a separate step is bookkeeping that gets skipped.
-  As everywhere, `issuekit` means **the shipped path your prompt names** — a bare one on PATH may be
-  an older copy with no `commit` verb at all.
+  As everywhere, run `issuekit` by name.
 - **The commit gate judges it** — deterministically, for every commit. A typed `git commit`, in any
   shape (also inside `sh -c`), is refused with "use `issuekit commit <N> …`". Only `issuekit commit` commits.
 - **This skill is the method** — when a commit is earned, what belongs in it, what to do when it is

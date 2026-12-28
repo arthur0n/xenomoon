@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# This install's issuekit, by name. hooks/issuekit-on-path.sh puts this folder first on the PATH.
+# Found from this file's real place (symlinks followed): first the path the installer recorded,
+# which a copied plugin folder keeps, then the in-place layout (as hooks/issuekit-path.sh does).
+self="$0"
+while [ -L "$self" ]; do
+  link="$(readlink "$self")"
+  case "$link" in /*) self="$link" ;; *) self="$(dirname "$self")/$link" ;; esac
+done
+plugin="$(cd -P "$(dirname "$self")/.." && pwd)"
+cli="$(head -1 "$plugin/hooks/issuekit-path.generated" 2>/dev/null)"
+[ -f "$cli" ] || cli="$plugin/../ui/server/cli/issuekit.js"
+if [ ! -f "$cli" ]; then
+  echo "issuekit: the CLI was not found from $plugin; run the framework's install again" >&2
+  exit 1
+fi
+exec node "$cli" "$@"

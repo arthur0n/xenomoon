@@ -24,7 +24,7 @@ issuekit show <N> --piece design
 issuekit show <N> --piece plan
 ```
 
-(`issuekit` = the shipped path your prompt names.) Your work is the next open slice of the flow
+(Run `issuekit` by name.) Your work is the next open slice of the flow
 task on the board, in the Plan's order. In a fix round the open findings of the review are the fix
 list, and nothing else is.
 

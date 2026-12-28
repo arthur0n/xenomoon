@@ -1,12 +1,8 @@
 #!/usr/bin/env bash
 # Where THIS install's issuekit lives — for hook messages that tell an agent to use it.
 #
-# The system prompt names the path for sessions the framework's own server spawns. Hooks are the
-# OTHER surface: a terminal `claude` session loads the plugin and gets these guards with no prompt
-# block at all, so a deny that says "use `issuekit pr update`" is, on a machine carrying an older
-# standalone copy on PATH, routing someone to a different program — precisely when the guard is
-# trying to route them away from raw git. Both surfaces must name the same path or the convention
-# only holds where it was already easy.
+# Every agent runs `issuekit` by name (issuekit-on-path.sh). The path is the fallback a refusal
+# names, for a shell where the name is not found.
 #
 # Hooks are invoked as `bash "${CLAUDE_PLUGIN_ROOT}/hooks/<name>.sh"`, so the plugin root is known
 # and the framework root is its parent.
@@ -40,8 +36,8 @@ fi
 _ik_quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 issuekit_note() {
   if [ -n "$ISSUEKIT_PATH" ]; then
-    printf ' (`issuekit` here means THIS install'"'"'s copy — run it as `node %s`; a bare `issuekit` on PATH may be an older version missing verbs this pipeline needs.)' "$(_ik_quote "$ISSUEKIT_PATH")"
+    printf ' (Run `issuekit` by name, or by its path: `node %s`.)' "$(_ik_quote "$ISSUEKIT_PATH")"
   else
-    printf ' (`issuekit` means the copy shipped with this framework — not necessarily a bare `issuekit` on PATH, which may be an older version.)'
+    printf ' (Run `issuekit` by name.)'
   fi
 }

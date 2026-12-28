@@ -2,8 +2,8 @@
 // approval", the command line, the reason when the server gave one, and the buttons the server
 // listed in the card's message (Allow once / Always / Deny; all three when it listed none), and
 // Other with a words box (#288): words typed are a no, sent as `{ allow: false, values: { words } }`;
-// the allow buttons wait while words are typed.
-// Each button answers through `answerApproval` (reply, then settle); a sending or settled card disables them (card-view.js).
+// the allow buttons wait while words are typed. #304: a click only selects (words select Other);
+// Send answers through `answerApproval` (reply, then settle); a sending or settled card disables them (card-view.js).
 // The command is shown without the project folder (from /api/state).
 import { useState } from "react";
 import { appStore } from "../../core/store.js";
@@ -13,11 +13,17 @@ import {
   OTHER_LABEL,
   OTHER_LINE,
   OTHER_MEANING,
+  OTHER_PICK,
+  canSend,
+  choiceOnWords,
+  choiceOpen,
   otherReply,
   permissionView,
+  pickChoice,
 } from "./card-rules.js";
 import { cardView } from "./card-view.js";
 import CardFrame from "./CardFrame.jsx";
+import { ChoiceButton, SendButton } from "./ChoiceSend.jsx";
 
 /** @typedef {import("../../core/state.js").Approval} Approval */
 /** @typedef {import("../../../../lib/types.js").Reply} Reply */
@@ -29,21 +35,21 @@ const ACTIONS = [
   {
     id: "once",
     label: "Allow once",
-    cls: "btn primary",
+    cls: "",
     payload: { allow: true },
     note: "✓ Approved — running",
   },
   {
     id: "always",
     label: "Always",
-    cls: "btn",
+    cls: "",
     payload: { allow: true, always: true },
     note: "✓ Approved for this session",
   },
   {
     id: "deny",
     label: "Deny",
-    cls: "btn ghost",
+    cls: "ghost",
     payload: { allow: false },
     note: "✕ Denied — not run",
     denied: true,
@@ -55,9 +61,22 @@ const ACTIONS = [
  * @param {{ approval: Approval, send: (msg: object) => void, cmd: string, disabled?: boolean }} props */
 export function PermissionParts({ approval, send, cmd, disabled }) {
   const [words, setWords] = useState("");
+  const [pick, setPick] = useState(/** @type {string | null} */ (null));
   const { buttons } = approval;
   const actions = buttons ? ACTIONS.filter((a) => buttons.includes(a.id)) : ACTIONS;
   const said = words.trim();
+  const locked = disabled === true;
+  const sendPick = () => {
+    const deps = { store: appStore, send };
+    // Other (#288): his words, a no; nothing is approved or remembered.
+    if (pick === OTHER_PICK) answerApproval(deps, approval, otherReply(said), `✕ Other: ${said}`, true); // prettier-ignore
+    const a = actions.find((x) => x.id === pick);
+    if (a) answerApproval(deps, approval, a.payload, a.note, a.denied);
+  };
+  /** @param {string} choice @param {boolean} [yes] */
+  const choose = (choice, yes = false) => {
+    setPick((p) => pickChoice(p, choice, { words, yes }));
+  };
   return (
     <>
       <div className="cmd">
@@ -73,35 +92,40 @@ export function PermissionParts({ approval, send, cmd, disabled }) {
         value={words}
         disabled={disabled}
         onChange={(e) => {
-          setWords(e.target.value);
+          const next = e.target.value;
+          setWords(next);
+          setPick((p) => choiceOnWords(p, next));
         }}
       />
       <div className="approval-actions">
-        {actions.map((a) => (
-          <button
-            key={a.label}
-            type="button"
-            className={a.cls}
-            disabled={disabled === true || (a.payload.allow === true && said !== "")}
-            onClick={() => {
-              answerApproval({ store: appStore, send }, approval, a.payload, a.note, a.denied);
-            }}
-          >
-            {a.label}
-          </button>
-        ))}
-        <button
-          type="button"
-          className="btn permission-other"
+        {actions.map((a) => {
+          const yes = a.payload.allow === true;
+          return (
+            <ChoiceButton
+              key={a.label}
+              className={a.cls}
+              selected={pick === a.id}
+              disabled={locked || !choiceOpen(a.id, { words, yes })}
+              onPick={() => {
+                choose(a.id, yes);
+              }}
+            >
+              {a.label}
+            </ChoiceButton>
+          );
+        })}
+        <ChoiceButton
+          className="permission-other"
           title={OTHER_MEANING}
-          disabled={disabled === true || !said}
-          onClick={() => {
-            // Other (#288): his words, a no; nothing is approved or remembered.
-            answerApproval({ store: appStore, send }, approval, otherReply(said), `✕ Other: ${said}`, true); // prettier-ignore
+          selected={pick === OTHER_PICK}
+          disabled={locked || !said}
+          onPick={() => {
+            choose(OTHER_PICK);
           }}
         >
           {OTHER_LABEL}
-        </button>
+        </ChoiceButton>
+        <SendButton disabled={!canSend({ locked, pick, words })} onSend={sendPick} />
       </div>
       <div className="form-other-line">{OTHER_LINE}</div>
     </>

@@ -29,7 +29,7 @@
 }
 
 /* Composer send button while a foreground hive turn holds the session: the
-   message only queues, so the button goes muted gray and says "Queue Message". */
+   message only queues, so the button goes muted gray; it still says Send (#304). */
 .btn.primary.queued {
   background: var(--panel-3);
   border-color: var(--border-strong);
@@ -49,4 +49,12 @@
 .btn.ghost:hover {
   color: var(--red);
   border-color: color-mix(in oklab, var(--red) 40%, transparent);
+}
+
+/* A picked choice on a main-view card (#304, ChoiceSend.jsx): a click only selects; Send sends.
+   Last, so it wins over ghost. */
+.btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: color-mix(in oklab, var(--accent) 24%, var(--panel-3));
+  color: var(--text);
 }

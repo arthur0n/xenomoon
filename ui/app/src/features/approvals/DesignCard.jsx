@@ -14,7 +14,16 @@ import {
   typedOnly,
 } from "./design-rules.js";
 import { ChangedMark, FoldedSlice, RemovedParts } from "./DesignChanged.jsx";
-import { OTHER_LABEL, OTHER_LINE, OTHER_MEANING } from "./card-rules.js";
+import {
+  OTHER_LABEL,
+  OTHER_LINE,
+  OTHER_MEANING,
+  OTHER_PICK,
+  canSend,
+  choiceOpen,
+  pickChoice,
+} from "./card-rules.js";
+import { ChoiceButton, SendButton } from "./ChoiceSend.jsx";
 import { togetherOf, togetherWords } from "../../../../lib/issue-texts.js";
 import { issueLabel } from "../../../../lib/issue-ref.js";
 import { cardView } from "./card-view.js";
@@ -38,23 +47,22 @@ const LINES_OPTIONS = /** @type {Array<[string, string]>} */ ([
   ["change", "Change"],
 ]);
 
-/** A pair of answer buttons; the picked one is "primary".
+/** A pair of answer buttons; the picked one shows as selected (#304).
  * @param {{ options: Array<[string, string]>, value: string | undefined, disabled: boolean, onPick: (v: string) => void }} props */
 export function Choice({ options, value, disabled, onPick }) {
   return (
     <div className="form-options design-choice">
       {options.map(([v, label]) => (
-        <button
+        <ChoiceButton
           key={v}
-          type="button"
-          className={value === v ? "btn primary" : "btn"}
+          selected={value === v}
           disabled={disabled}
-          onClick={() => {
+          onPick={() => {
             onPick(v);
           }}
         >
           {label}
-        </button>
+        </ChoiceButton>
       ))}
     </div>
   );
@@ -79,43 +87,67 @@ export function Labelled({ label, text, muted = false, changed = false }) {
   );
 }
 
-/** Submit, Other and Skip. `values` returns the reply values, or null to refuse:
- * nothing is sent then. Other (#288) sends the owner's `words` alone (`{ other }`): never an
- * approval or an OK. @param {{ approval: Approval, send: (msg: object) => void, label: string,
- * values: () => DraftAnswer | null, words: string }} props */
-export function DesignActions({ approval, send, label, values, words }) {
+/** The actions (#304): Other and Skip, and on a short findings screen its OK or Continue (`ok`), are
+ * picks; Send sends. With no pick, Send sends `values()` (a filled form only; null refuses, nothing
+ * is sent); on a short screen Send waits for a pick. Other (#288) sends the owner's `words` alone
+ * (`{ other }`): never an approval or an OK. An Other pick whose words were emptied counts as none.
+ * @param {{ approval: Approval, send: (msg: object) => void, words: string, pick: string | null,
+ *   onPick: (pick: string | null) => void, values?: () => DraftAnswer | null,
+ *   ok?: { label: string, values: DraftAnswer } }} props */
+export function DesignActions({ approval, send, words, pick: held, onPick, values, ok }) {
   const locked = cardView(approval).locked;
-  const submit = () => {
-    const v = values();
-    if (!v) return;
-    answerApproval({ store: appStore, send }, approval, designReply(v), "✓ Submitted");
+  const pick = held === OTHER_PICK && !words.trim() ? null : held;
+  const sendPick = () => {
+    const deps = { store: appStore, send };
+    if (pick === "skip") answerApproval(deps, approval, designReply(null), "✕ Skipped", true);
+    else if (pick === OTHER_PICK) {
+      const v = otherValues(words);
+      if (v) answerApproval(deps, approval, designReply(v), `✓ Other: ${v.other ?? ""}`, true);
+    } else {
+      const v = pick === "ok" ? (ok?.values ?? null) : (values?.() ?? null);
+      if (v) answerApproval(deps, approval, designReply(v), "✓ Submitted");
+    }
   };
-  const other = () => {
-    const v = otherValues(words);
-    if (!v) return;
-    answerApproval({ store: appStore, send }, approval, designReply(v), `✓ Other: ${v.other ?? ""}`, true); // prettier-ignore
-  };
-  const skip = () => {
-    answerApproval({ store: appStore, send }, approval, designReply(null), "✕ Skipped", true);
+  /** @param {string} choice @param {boolean} [yes] */
+  const choose = (choice, yes = false) => {
+    onPick(pickChoice(pick, choice, { words, yes }));
   };
   return (
     <>
       <div className="approval-actions">
-        <button type="button" className="btn primary" disabled={locked} onClick={submit}>
-          {label}
-        </button>
-        <button
-          type="button"
-          className="btn design-other"
+        {ok ? (
+          <ChoiceButton
+            selected={pick === "ok"}
+            disabled={locked || !choiceOpen("ok", { words, yes: true })}
+            onPick={() => {
+              choose("ok", true);
+            }}
+          >
+            {ok.label}
+          </ChoiceButton>
+        ) : null}
+        <ChoiceButton
+          className="design-other"
           title={OTHER_MEANING}
-          disabled={locked || !words.trim()}
-          onClick={other}
+          selected={pick === OTHER_PICK}
+          disabled={locked || !choiceOpen(OTHER_PICK, { words })}
+          onPick={() => {
+            choose(OTHER_PICK);
+          }}
         >
           {OTHER_LABEL}
-        </button>
-        <button type="button" className="btn ghost" disabled={locked} onClick={skip}>
+        </ChoiceButton>
+        <ChoiceButton
+          className="ghost"
+          selected={pick === "skip"}
+          disabled={locked}
+          onPick={() => {
+            choose("skip");
+          }}
+        >
           Skip
-        </button>
+        </ChoiceButton>
+        <SendButton disabled={!canSend({ locked, pick, words, emptyOk: !ok })} onSend={sendPick} />
       </div>
       <div className="form-other-line">{OTHER_LINE}</div>
     </>
@@ -147,6 +179,7 @@ function DesignScreenBody({ approval, send, input }) {
   const [linesAnswer, setLinesAnswer] = useState(/** @type {string | undefined} */ (undefined));
   const [loss, setLoss] = useState(false);
   const [change, setChange] = useState("");
+  const [pick, setPick] = useState(/** @type {string | null} */ (null));
   const [invalid, setInvalid] = useState(/** @type {string[]} */ ([]));
   /** @type {import("react").RefObject<BlockRefs>} */
   const blocks = useRef({});
@@ -288,7 +321,14 @@ function DesignScreenBody({ approval, send, input }) {
           }}
         />
       </div>
-      <DesignActions approval={approval} send={send} label="Submit" values={read} words={change} />
+      <DesignActions
+        approval={approval}
+        send={send}
+        values={read}
+        words={change}
+        pick={pick}
+        onPick={setPick}
+      />
     </div>
   );
 }

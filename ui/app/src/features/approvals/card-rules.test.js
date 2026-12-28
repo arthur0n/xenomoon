@@ -21,11 +21,58 @@ import {
   permissionView,
   toggleAskPick,
   togglePick,
+  SEND_LABEL,
+  OTHER_PICK,
+  pickChoice,
+  choiceOpen,
+  choiceOnWords,
+  canSend,
 } from "./card-rules.js";
 import { opensBoardCard } from "../../../../lib/board-card.js";
 
 /** @typedef {import("../../../../lib/types.js").FormField} FormField */
 /** @typedef {import("../../core/state.js").Approval} Approval */
+
+void test("#304: the one send button says Send", () => {
+  assert.equal(SEND_LABEL, "Send");
+});
+
+void test("#304 pickChoice: a click picks; a yes is refused while words are typed; Other waits for words", () => {
+  assert.equal(pickChoice(null, "deny"), "deny");
+  assert.equal(pickChoice("deny", "once", { yes: true }), "once");
+  assert.equal(pickChoice(OTHER_PICK, "once", { words: " push later ", yes: true }), OTHER_PICK);
+  assert.equal(pickChoice("no", OTHER_PICK, { words: "  " }), "no");
+  assert.equal(pickChoice("no", OTHER_PICK, { words: "x" }), OTHER_PICK);
+  assert.equal(pickChoice(OTHER_PICK, "no", { words: "x" }), "no", "a no may go with words");
+  assert.equal(choiceOpen("always", { words: "x", yes: true }), false);
+  assert.equal(choiceOpen(OTHER_PICK, {}), false);
+  assert.equal(choiceOpen("skip", { words: "x" }), true);
+});
+
+void test("fix 2: a second click on the picked choice unselects it, Other and a yes included", () => {
+  assert.equal(pickChoice("skip", "skip"), null);
+  assert.equal(pickChoice(OTHER_PICK, OTHER_PICK, { words: "x" }), null);
+  assert.equal(pickChoice("once", "once", { yes: true }), null);
+  assert.equal(choiceOpen("skip", {}), true, "an unpicked choice stays open");
+});
+
+void test("#304 choiceOnWords: typed words select Other; emptied words drop Other; else the pick stays", () => {
+  assert.equal(choiceOnWords(null, " a "), OTHER_PICK);
+  assert.equal(choiceOnWords("once", "a"), OTHER_PICK);
+  assert.equal(choiceOnWords(OTHER_PICK, "  "), null);
+  assert.equal(choiceOnWords("skip", ""), "skip");
+  assert.equal(choiceOnWords(null, ""), null);
+});
+
+void test("#304 canSend: off when locked; Other needs words; a pick sends; no pick only with emptyOk", () => {
+  assert.equal(canSend({ locked: true, pick: "once" }), false);
+  assert.equal(canSend({ locked: false, pick: OTHER_PICK, words: " " }), false);
+  assert.equal(canSend({ locked: false, pick: OTHER_PICK, words: "x" }), true);
+  assert.equal(canSend({ locked: false, pick: "deny" }), true);
+  assert.equal(canSend({ locked: false, pick: null }), false);
+  assert.equal(canSend({ locked: false, pick: null, emptyOk: true }), true);
+  assert.equal(canSend({ locked: true, pick: null, emptyOk: true }), false);
+});
 
 void test("formReply (#288): words typed ride as `other`, apart from the values; none without words", () => {
   /** @type {FormField[]} */

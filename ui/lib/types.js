@@ -97,7 +97,7 @@
  * @property {boolean} [required]
  * @property {string | number | boolean | string[]} [value]
  */
-/** @typedef {{ title?: string, description?: string, submitLabel?: string, fields?: FormField[] }} FormSpec */
+/** @typedef {{ title?: string, description?: string, fields?: FormField[] }} FormSpec */
 /** @typedef {{ content: string, status: "pending" | "in_progress" | "completed" }} Todo */
 
 // ---------- Tasks (persistent orchestrator to-do board) ----------

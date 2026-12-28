@@ -104,7 +104,6 @@ function makeForm(queue) {
         title: "Pick a colour",
         description: "The theme needs its colour next.",
         fields: [{ id: "colour", label: "Colour", type: "text" }],
-        submitLabel: undefined,
         issue: undefined,
         ...over,
       }),

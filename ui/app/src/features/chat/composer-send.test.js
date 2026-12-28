@@ -66,9 +66,9 @@ void test("sending while busy still sends: the server queues it", () => {
   assert.equal(h.sent.length, 1);
 });
 
-void test("the send button reads Queue Message with class queued only while busy", () => {
+void test("the send button always reads Send; class queued only while busy (#304)", () => {
   assert.equal(sendLabel(false), "Send");
-  assert.equal(sendLabel(true), "Queue Message");
+  assert.equal(sendLabel(true), "Send");
   assert.equal(sendClass(false), "btn primary");
   assert.equal(sendClass(true), "btn primary queued");
 });

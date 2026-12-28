@@ -1,6 +1,6 @@
 // The composer zone: the quick-fill chips, pasted images
-// (#composer-attachments), the input box that grows to 120 px, the send button ("Queue Message"
-// while busy), the hold-to-talk mic (MicButton.jsx) and the hints; the transcript chip opens
+// (#composer-attachments), the input box that grows to 120 px, the send button (always Send; gray
+// while busy, #304), the hold-to-talk mic (MicButton.jsx) and the hints; the transcript chip opens
 // TranscriptModal, which sits in its own guard.
 // Rules: composer-send.js, attachments.js, attachment-slots.js; image decoding: image-read.js.
 import { useEffect, useRef, useState } from "react";

@@ -1,10 +1,12 @@
 // The ask card in the chat: per question its text, one button per option
-// and an own-answer field, then "Answer". Picks and own answers are the card's draft state; the
-// reply goes through `answerApproval` (reply, then settle); a sending or settled card disables every control (card-view.js).
+// and an own-answer field, then Send (#304: a click on an option only selects it). Picks and own
+// answers are the card's draft state; the reply goes through `answerApproval` (reply, then settle);
+// a sending or settled card disables every control (card-view.js).
 import { Fragment, useState } from "react";
 import { appStore } from "../../core/store.js";
 import { answerApproval } from "./approval-actions.js";
-import { askAnswers, optionLabel, toggleAskPick } from "./card-rules.js";
+import { askAnswers, canSend, optionLabel, toggleAskPick } from "./card-rules.js";
+import { ChoiceButton, SendButton } from "./ChoiceSend.jsx";
 import { cardView } from "./card-view.js";
 import CardFrame from "./CardFrame.jsx";
 
@@ -27,18 +29,17 @@ export default function AskCard({ approval, send }) {
               const title =
                 typeof opt === "object" && opt.description ? opt.description : undefined;
               return (
-                <button
+                <ChoiceButton
                   key={oi}
-                  type="button"
-                  className={(picks[qi] ?? []).includes(label) ? "btn primary" : "btn"}
+                  selected={(picks[qi] ?? []).includes(label)}
                   title={title}
                   disabled={locked}
-                  onClick={() => {
+                  onPick={() => {
                     setPicks((p) => toggleAskPick(p, questions, qi, label));
                   }}
                 >
                   {label}
-                </button>
+                </ChoiceButton>
               );
             })}
             <input
@@ -59,17 +60,13 @@ export default function AskCard({ approval, send }) {
           </Fragment>
         ))}
         <div className="approval-actions">
-          <button
-            type="button"
-            className="btn primary"
-            disabled={locked}
-            onClick={() => {
+          <SendButton
+            disabled={!canSend({ locked, pick: null, emptyOk: true })}
+            onSend={() => {
               const payload = { answers: askAnswers(questions, picks, own) };
               answerApproval({ store: appStore, send }, approval, payload, "✓ Answered");
             }}
-          >
-            Answer
-          </button>
+          />
         </div>
       </div>
     </CardFrame>

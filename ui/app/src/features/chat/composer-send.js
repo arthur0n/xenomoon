@@ -13,9 +13,9 @@ export const MAX_COMPOSER_HEIGHT = 120;
 /** The thinking label `showThinking` sets. */
 export const THINKING_LABEL = "thinking…";
 
-/** Send-button text: a message only queues while a foreground turn holds the session
- *. @param {boolean} busy @returns {string} */
-export const sendLabel = (busy) => (busy ? "Queue Message" : "Send");
+/** Send-button text: always Send (#304), also while a foreground turn holds the session and the
+ * message only queues; the gray `queued` class shows that. @param {boolean} _busy @returns {string} */
+export const sendLabel = (_busy) => "Send";
 
 /** Send-button classes: `btn primary`, plus `queued` while busy.
  * @param {boolean} busy @returns {string} */

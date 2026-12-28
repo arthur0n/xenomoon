@@ -1,9 +1,9 @@
 // The form card in the chat: the agent's typed form (note, checkbox, select,
 // multiselect, text, number, textarea), one Other with a words box (#288: words typed are Other,
-// sent with no pick, also past a required choice, as `other` apart from the values), Submit and
-// Skip. The draft lives in component state and
-// the rules in card-rules.js; Submit marks missing required fields and scrolls to the first one.
-// A sending or settled card disables every control (card-view.js).
+// sent past a required choice, as `other` apart from the values), Skip and Send. #304: every
+// button only selects (typed words select Other); Send sends. The draft lives in component state
+// and the rules in card-rules.js; Send with no pick marks missing required fields and scrolls to
+// the first one. A sending or settled card disables every control (card-view.js).
 import { useRef, useState } from "react";
 import { appStore } from "../../core/store.js";
 import { answerApproval } from "./approval-actions.js";
@@ -11,22 +11,27 @@ import {
   OTHER_LABEL,
   OTHER_LINE,
   OTHER_MEANING,
+  OTHER_PICK,
+  canSend,
+  choiceOnWords,
   formInitial,
   formMissing,
   formReply,
+  pickChoice,
   togglePick,
 } from "./card-rules.js";
 import { cardView } from "./card-view.js";
 import CardFrame from "./CardFrame.jsx";
+import { ChoiceButton, SendButton } from "./ChoiceSend.jsx";
 
 /** @typedef {import("../../core/state.js").Approval} Approval */
 /** @typedef {import("../../../../lib/types.js").FormField} FormField */
 /** @typedef {string | boolean | string[]} FieldDraft */
 
-/** The fixed line under the buttons: what Submit and Skip do (#230). */
+/** The fixed line under the buttons: what Send and Skip do (#230, #304). */
 export const FORM_BUTTONS_MEANING =
-  "Submit sends your answers to the agent, which goes on with them. Skip closes the form " +
-  "unanswered: the agent goes on without your answers.";
+  "Send sends your answers to the agent, which goes on with them. Skip, then Send, closes the " +
+  "form unanswered: the agent goes on without your answers.";
 
 /** One field's control; notes are rendered by the caller.
  * @param {{ f: FormField, value: FieldDraft | undefined, disabled: boolean, onChange: (v: FieldDraft) => void }} props */
@@ -63,16 +68,15 @@ function FieldControl({ f, value, disabled, onChange }) {
         <div className={described ? "form-options described" : "form-options"}>
           {options.map((opt) => (
             <div key={opt.label} className="form-option">
-              <button
-                type="button"
-                className={picks.includes(opt.label) ? "btn primary" : "btn"}
+              <ChoiceButton
+                selected={picks.includes(opt.label)}
                 disabled={disabled}
-                onClick={() => {
+                onPick={() => {
                   onChange(togglePick(picks, opt.label, f.type === "multiselect"));
                 }}
               >
                 {opt.label}
-              </button>
+              </ChoiceButton>
               {opt.description ? (
                 <span className="form-option-meaning">{opt.description}</span>
               ) : null}
@@ -121,6 +125,7 @@ export default function FormCard({ approval, send }) {
   const [draft, setDraft] = useState(() => formInitial(fields));
   const [invalid, setInvalid] = useState(/** @type {string[]} */ ([]));
   const [own, setOwn] = useState("");
+  const [pick, setPick] = useState(/** @type {string | null} */ (null));
   /** @type {import("react").RefObject<Record<string, HTMLDivElement | null>>} */
   const wraps = useRef({});
 
@@ -129,9 +134,9 @@ export default function FormCard({ approval, send }) {
     setDraft((d) => ({ ...d, [id]: v }));
     setInvalid((ids) => ids.filter((x) => x !== id));
   };
-  const said = own.trim();
+  const said = pick === OTHER_PICK ? own.trim() : "";
   const submit = () => {
-    // Words typed are Other (#288): sent past a required choice, never a yes.
+    // Other (#288): his words, sent past a required choice, never a yes.
     const missing = said ? [] : formMissing(fields, draft);
     if (missing.length) {
       setInvalid(missing);
@@ -139,10 +144,16 @@ export default function FormCard({ approval, send }) {
       return;
     }
     const note = said ? `✓ Other: ${said}` : "✓ Submitted";
-    answerApproval({ store: appStore, send }, approval, formReply(fields, draft, own), note);
+    answerApproval({ store: appStore, send }, approval, formReply(fields, draft, said), note);
   };
-  const skip = () => {
-    answerApproval({ store: appStore, send }, approval, { cancelled: true }, "✕ Skipped", true);
+  const sendPick = () => {
+    if (pick !== "skip") submit();
+    else
+      answerApproval({ store: appStore, send }, approval, { cancelled: true }, "✕ Skipped", true);
+  };
+  /** @param {string} choice */
+  const choose = (choice) => {
+    setPick((p) => pickChoice(p, choice, { words: own }));
   };
 
   return (
@@ -175,12 +186,18 @@ export default function FormCard({ approval, send }) {
           </div>
         ))}
         <div className="form-field form-other">
-          {/* Other (#288): the form's one own choice; it sends the words typed below. */}
+          {/* Other (#288): the form's one own choice; Send sends the words typed below. */}
           <div className="form-options described">
             <div className="form-option">
-              <button type="button" className="btn" disabled={locked || !said} onClick={submit}>
+              <ChoiceButton
+                selected={pick === OTHER_PICK}
+                disabled={locked || !own.trim()}
+                onPick={() => {
+                  choose(OTHER_PICK);
+                }}
+              >
                 {OTHER_LABEL}
-              </button>
+              </ChoiceButton>
               <span className="form-option-meaning">{OTHER_MEANING}</span>
             </div>
           </div>
@@ -192,19 +209,30 @@ export default function FormCard({ approval, send }) {
             value={own}
             disabled={locked}
             onChange={(e) => {
-              setOwn(e.target.value);
+              const words = e.target.value;
+              setOwn(words);
+              setPick((p) => choiceOnWords(p, words));
               setInvalid([]);
             }}
           />
           <div className="form-other-line">{OTHER_LINE}</div>
         </div>
         <div className="approval-actions">
-          <button type="button" className="btn primary" disabled={locked} onClick={submit}>
-            {form.submitLabel ?? "Submit"}
-          </button>
-          <button type="button" className="btn ghost" disabled={locked} onClick={skip}>
+          <ChoiceButton
+            className="ghost"
+            selected={pick === "skip"}
+            disabled={locked}
+            onPick={() => {
+              choose("skip");
+            }}
+          >
             Skip
-          </button>
+          </ChoiceButton>
+          {/* Words with Other unselected send nothing: pick Other again or empty the box. */}
+          <SendButton
+            disabled={!canSend({ locked, pick, words: own, emptyOk: !own.trim() })}
+            onSend={sendPick}
+          />
         </div>
         <div className="form-buttons-meaning">{FORM_BUTTONS_MEANING}</div>
       </div>

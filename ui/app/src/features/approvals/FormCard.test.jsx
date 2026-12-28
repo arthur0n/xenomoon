@@ -75,25 +75,81 @@ test("#288: the form shows one Other with its line; with words and no pick it go
   assert.equal(buttonOf(container, "Other")?.disabled, true, "no words: Other waits");
   assert.equal(container.querySelector(".form-other-line")?.textContent, OTHER_LINE);
   typeInto(container.querySelector(".form-other textarea"), " neither, use the theme default ");
-  buttonOf(container, "Other")?.click();
+  assert.equal(buttonOf(container, "Other")?.getAttribute("aria-pressed"), "true", "#304: words select Other"); // prettier-ignore
+  assert.equal(sent.length, 0, "#304: typing sends nothing");
+  act(() => {
+    buttonOf(container, "Send")?.click();
+  });
   assert.deepEqual(sent[0]?.payload, {
     values: { colour: "", parts: [] },
     other: "neither, use the theme default",
   });
 });
 
-test("#288: without words a required choice still blocks Submit", () => {
+test("#288: without words a required choice still blocks Send", () => {
   const { container, sent } = drawRequired();
   act(() => {
-    buttonOf(container, "Submit")?.click();
+    buttonOf(container, "Send")?.click();
   });
   assert.equal(sent.length, 0);
   assert.equal(container.querySelectorAll(".form-field.invalid").length, 2);
 });
 
-test("the fixed line says what Submit and Skip do", () => {
+test("the fixed line says what Send and Skip do", () => {
   const { container } = mount(<FormCard approval={approval(INPUT)} send={() => undefined} />);
   const line = container.querySelector(".form-buttons-meaning")?.textContent;
   assert.equal(line, FORM_BUTTONS_MEANING);
-  assert.match(line ?? "", /Submit .*Skip /);
+  assert.match(line ?? "", /Send .*Skip, then Send/);
+});
+
+test("#304: Skip only selects; Send closes the form unanswered; the field option shows as selected", () => {
+  const { container, sent } = drawRequired();
+  /** @param {string} label */
+  const click = (label) => {
+    act(() => {
+      buttonOf(container, label)?.click();
+    });
+  };
+  click("Gold");
+  assert.equal(buttonOf(container, "Gold")?.getAttribute("aria-pressed"), "true");
+  assert.equal(buttonOf(container, "Gold")?.classList.contains("primary"), false);
+  click("Skip");
+  assert.equal(sent.length, 0, "a click on Skip sends nothing");
+  assert.equal(buttonOf(container, "Skip")?.getAttribute("aria-pressed"), "true");
+  click("Send");
+  assert.deepEqual(sent[0]?.payload, { cancelled: true });
+});
+
+test("fix 2: a second click on Skip unselects it, and Send sends the filled answers", () => {
+  const { container, sent } = drawRequired();
+  /** @param {string} label */
+  const click = (label) => {
+    act(() => {
+      buttonOf(container, label)?.click();
+    });
+  };
+  click("Skip");
+  click("Skip");
+  assert.equal(buttonOf(container, "Skip")?.getAttribute("aria-pressed"), "false");
+  click("Gold");
+  click("Head");
+  click("Send");
+  assert.deepEqual(sent[0]?.payload, { values: { colour: "Gold", parts: ["Head"] } });
+});
+
+test("fix 2: Other unselected with words typed: Send waits; Other again sends the words", () => {
+  const { container, sent } = drawRequired();
+  typeInto(container.querySelector(".form-other textarea"), "neither");
+  act(() => {
+    buttonOf(container, "Other")?.click();
+  });
+  assert.equal(buttonOf(container, "Other")?.getAttribute("aria-pressed"), "false");
+  assert.equal(buttonOf(container, "Send")?.disabled, true, "words never go out unshown");
+  act(() => {
+    buttonOf(container, "Other")?.click();
+  });
+  act(() => {
+    buttonOf(container, "Send")?.click();
+  });
+  assert.deepEqual(sent[0]?.payload, { values: { colour: "", parts: [] }, other: "neither" });
 });

@@ -4,6 +4,7 @@
 import { cleanup, mount, typeInto } from "../../core/test-dom.js";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
+import { act } from "react";
 import { reduce } from "../../core/reducer.js";
 import { initialState } from "../../core/state.js";
 import { appStore } from "../../core/store.js";
@@ -31,9 +32,9 @@ function drawn(extra) {
 }
 
 test("the card draws the buttons the message lists, all three without a list, Other always, and the asking agent", () => {
-  assert.deepEqual(drawn({ buttons: ["once", "deny"] }), { labels: ["Allow once", "Deny", "Other"], chip: "Hive" }); // prettier-ignore
-  assert.deepEqual(drawn({ buttons: ["once", "always", "deny"] }).labels, ["Allow once", "Always", "Deny", "Other"]); // prettier-ignore
-  assert.deepEqual(drawn({}).labels, ["Allow once", "Always", "Deny", "Other"]);
+  assert.deepEqual(drawn({ buttons: ["once", "deny"] }), { labels: ["Allow once", "Deny", "Other", "Send"], chip: "Hive" }); // prettier-ignore
+  assert.deepEqual(drawn({ buttons: ["once", "always", "deny"] }).labels, ["Allow once", "Always", "Deny", "Other", "Send"]); // prettier-ignore
+  assert.deepEqual(drawn({}).labels, ["Allow once", "Always", "Deny", "Other", "Send"]);
   assert.equal(drawn({ agent: "xenomoon:developer" }).chip, "Developer");
 });
 
@@ -49,7 +50,16 @@ test("#288: Other waits for words, then answers no with the words; Allow once an
   typeInto(container.querySelector("input.permission-words"), " push after the review ");
   assert.equal(button("Allow once")?.disabled, true, "words typed: no yes");
   assert.equal(button("Always")?.disabled, true, "words typed: nothing remembered");
-  button("Other")?.click();
+  assert.equal(button("Other")?.getAttribute("aria-pressed"), "true", "#304: words select Other");
+  act(() => {
+    button("Deny")?.click();
+  });
+  assert.equal(sent.length, 0, "#304: a click on Deny sends nothing");
+  act(() => {
+    button("Other")?.click();
+  });
+  assert.equal(button("Other")?.getAttribute("aria-pressed"), "true");
+  button("Send")?.click();
   assert.deepEqual(sent[0]?.payload, { allow: false, values: { words: "push after the review" } });
   assert.match(container.querySelector(".form-other-line")?.textContent ?? "", /Other approves nothing/); // prettier-ignore
 });

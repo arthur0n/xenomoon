@@ -120,7 +120,6 @@ export function makeFormTool(waitFor, callers, log) {
             "is refused.",
         ),
       fields: z.array(FIELD).min(1).max(10).describe("Fields in display order"),
-      submitLabel: z.string().optional().describe('Submit button label, default "Submit"'),
       issue: z
         .union([z.number(), z.string()])
         .optional()

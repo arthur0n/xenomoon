@@ -7,14 +7,27 @@
 // state and the exact line to add there, with "Run once and add to #N". A pass with no command
 // only files: no refusal, command or folder rows, and the buttons "File" and "No". Words typed in
 // the box count as no and go back to the orchestrator, sent by No or by Other (#288).
+// #304: every button only selects (words select Other; Run once and File wait while words are
+// typed); Send sends what the picked button sent before.
 import { useState } from "react";
 import { passIssue } from "../../../../lib/permission-buttons.js";
 import { issueLabel } from "../../../../lib/issue-ref.js";
 import { appStore } from "../../core/store.js";
 import { answerApproval } from "./approval-actions.js";
-import { OTHER_LABEL, OTHER_LINE, OTHER_MEANING, otherReply } from "./card-rules.js";
+import {
+  OTHER_LABEL,
+  OTHER_LINE,
+  OTHER_MEANING,
+  OTHER_PICK,
+  canSend,
+  choiceOnWords,
+  choiceOpen,
+  otherReply,
+  pickChoice,
+} from "./card-rules.js";
 import { cardView } from "./card-view.js";
 import CardFrame from "./CardFrame.jsx";
+import { ChoiceButton, SendButton } from "./ChoiceSend.jsx";
 import { commandPieces } from "./pass-view.js";
 
 /** @typedef {import("../../core/state.js").Approval} Approval */
@@ -136,6 +149,7 @@ function noteOf(yes, fileIt, hasCommand, addTo) {
 /** @param {{ approval: Approval, send: (msg: object) => void }} props */
 export default function PassCard({ approval, send }) {
   const [words, setWords] = useState("");
+  const [pick, setPick] = useState(/** @type {string | null} */ (null));
   const input = /** @type {Record<string, unknown>} */ (approval.toolInput ?? {});
   const locked = cardView(approval).locked;
   const hasCommand = typeof input.command === "string";
@@ -148,6 +162,20 @@ export default function PassCard({ approval, send }) {
     const payload = yes ? { allow: true, ...(fileIt ? { values: { file: true } } : {}) } : { allow: false, ...(said ? { values: { words: said } } : {}) }; // prettier-ignore
     answerApproval({ store: appStore, send }, approval, payload, noteOf(yes, fileIt, hasCommand, addTo), !yes); // prettier-ignore
   };
+  // #304: Send sends what the picked button sent before; No keeps the typed words.
+  const sendPick = () => {
+    if (pick === "run") answer(true);
+    else if (pick === "file") answer(true, true);
+    else if (pick === "no") answer(false);
+    // Other (#288): his words, a no; nothing runs and nothing is filed.
+    else if (pick === OTHER_PICK) answerApproval({ store: appStore, send }, approval, otherReply(said), `✕ Other: ${said}`, true); // prettier-ignore
+  };
+  /** @param {string} choice @param {boolean} [yes] */
+  const choose = (choice, yes = false) => {
+    setPick((p) => pickChoice(p, choice, { words, yes }));
+  };
+  /** @param {string} choice @param {boolean} [yes] */
+  const off = (choice, yes = false) => locked || !choiceOpen(choice, { words, yes });
   return (
     <CardFrame approval={approval} title={str(input.title)}>
       <div className="approval-body pass-card">
@@ -173,56 +201,57 @@ export default function PassCard({ approval, send }) {
           value={words}
           disabled={locked}
           onChange={(e) => {
-            setWords(e.target.value);
+            const next = e.target.value;
+            setWords(next);
+            setPick((p) => choiceOnWords(p, next));
           }}
         />
         <div className="approval-actions">
           {hasCommand ? (
-            <button
-              type="button"
-              className="btn primary"
-              disabled={locked || said !== ""}
-              onClick={() => {
-                answer(true);
+            <ChoiceButton
+              selected={pick === "run"}
+              disabled={off("run", true)}
+              onPick={() => {
+                choose("run", true);
               }}
             >
               Run once
-            </button>
+            </ChoiceButton>
           ) : null}
           {file || addTo ? (
-            <button
-              type="button"
-              className={hasCommand ? "btn pass-file-btn" : "btn primary pass-file-btn"}
-              disabled={locked || said !== ""}
-              onClick={() => {
-                answer(true, true);
+            <ChoiceButton
+              className="pass-file-btn"
+              selected={pick === "file"}
+              disabled={off("file", true)}
+              onPick={() => {
+                choose("file", true);
               }}
             >
               {fileLabel(hasCommand, addTo)}
-            </button>
+            </ChoiceButton>
           ) : null}
-          <button
-            type="button"
-            className="btn pass-other"
+          <ChoiceButton
+            className="pass-other"
             title={OTHER_MEANING}
-            disabled={locked || !said}
-            onClick={() => {
-              // Other (#288): his words, a no; nothing runs and nothing is filed.
-              answerApproval({ store: appStore, send }, approval, otherReply(said), `✕ Other: ${said}`, true); // prettier-ignore
+            selected={pick === OTHER_PICK}
+            disabled={off(OTHER_PICK)}
+            onPick={() => {
+              choose(OTHER_PICK);
             }}
           >
             {OTHER_LABEL}
-          </button>
-          <button
-            type="button"
-            className="btn ghost"
+          </ChoiceButton>
+          <ChoiceButton
+            className="ghost"
+            selected={pick === "no"}
             disabled={locked}
-            onClick={() => {
-              answer(false);
+            onPick={() => {
+              choose("no");
             }}
           >
             No
-          </button>
+          </ChoiceButton>
+          <SendButton disabled={!canSend({ locked, pick, words })} onSend={sendPick} />
         </div>
         <div className="form-other-line">{OTHER_LINE}</div>
       </div>

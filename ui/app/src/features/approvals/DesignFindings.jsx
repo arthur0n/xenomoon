@@ -3,7 +3,8 @@
 // findings sit behind a toggle. Rules come from design-rules.js; the draft lives in component state.
 import { useRef, useState } from "react";
 import { cardView } from "./card-view.js";
-import { findingsScreen, missingAnswer, otherValues, typedOnly } from "./design-rules.js";
+import { choiceOnWords } from "./card-rules.js";
+import { findingsScreen, missingAnswer, typedOnly } from "./design-rules.js";
 import { Choice, DesignActions, Labelled } from "./DesignCard.jsx";
 
 /** @typedef {import("../../core/state.js").Approval} Approval */
@@ -88,6 +89,7 @@ function FindingsForm({ approval, send, input }) {
   const locked = cardView(approval).locked;
   const [answers, setAnswers] = useState(/** @type {Record<string, string>} */ ({}));
   const [change, setChange] = useState("");
+  const [action, setAction] = useState(/** @type {string | null} */ (null));
   const [invalid, setInvalid] = useState(/** @type {string[]} */ ([]));
   /** @type {import("react").RefObject<Record<string, HTMLDivElement | null>>} */
   const blocks = useRef({});
@@ -173,7 +175,14 @@ function FindingsForm({ approval, send, input }) {
           }}
         />
       </div>
-      <DesignActions approval={approval} send={send} label="Submit" values={read} words={change} />
+      <DesignActions
+        approval={approval}
+        send={send}
+        values={read}
+        words={change}
+        pick={action}
+        onPick={setAction}
+      />
     </div>
   );
 }
@@ -210,6 +219,13 @@ export default function DesignFindings({ approval, send, input }) {
  * input: FindingsScreen, screen: Exclude<ReturnType<typeof findingsScreen>, { kind: "form" }> }} props */
 function ShortScreen({ approval, send, input, screen }) {
   const [words, setWords] = useState("");
+  const [pick, setPick] = useState(/** @type {string | null} */ (null));
+  /** @param {string} v */
+  const onWords = (v) => {
+    // #304: words typed here select Other; OK or Continue waits while they are typed.
+    setWords(v);
+    setPick((p) => choiceOnWords(p, v));
+  };
   return (
     <div className="approval-body design">
       <ReviewerLine reviewer={input.reviewer} />
@@ -218,13 +234,14 @@ function ShortScreen({ approval, send, input, screen }) {
       ) : (
         <div className="form-desc">{`${attacker(input)} found nothing to change.`}</div>
       )}
-      <OtherWords value={words} disabled={cardView(approval).locked} onChange={setWords} />
+      <OtherWords value={words} disabled={cardView(approval).locked} onChange={onWords} />
       <DesignActions
         approval={approval}
         send={send}
-        label={screen.label}
-        values={() => otherValues(words) ?? screen.values}
+        ok={{ label: screen.label, values: screen.values }}
         words={words}
+        pick={pick}
+        onPick={setPick}
       />
     </div>
   );

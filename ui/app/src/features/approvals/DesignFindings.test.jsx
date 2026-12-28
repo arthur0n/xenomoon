@@ -73,7 +73,15 @@ for (const [
     assert.match(container.querySelector(".form-other-line")?.textContent ?? "", /Other approves nothing/); // prettier-ignore
     const boxes = container.querySelectorAll("textarea.form-input");
     typeInto(boxes[boxes.length - 1] ?? null, " split the slice first ");
-    button("Other")?.click();
+    // The short screens' words already select Other; a click there would unselect it.
+    if (button("Other")?.getAttribute("aria-pressed") !== "true") {
+      act(() => {
+        button("Other")?.click();
+      });
+    }
+    assert.equal(sent.length, 0, "#304: a click on Other sends nothing");
+    assert.equal(button("Other")?.getAttribute("aria-pressed"), "true");
+    button("Send")?.click();
     assert.deepEqual(sent[0]?.payload, { values: { other: "split the slice first" } });
   });
 
@@ -89,7 +97,7 @@ for (const [
 test("#288: words with a pick stay a change request; nothing typed and nothing picked sends nothing", () => {
   const empty = drawSending(SLICE_SCREEN);
   act(() => {
-    empty.button("Submit")?.click();
+    empty.button("Send")?.click();
   });
   assert.equal(empty.sent.length, 0);
   cleanup();
@@ -98,8 +106,49 @@ test("#288: words with a pick stay a change request; nothing typed and nothing p
     /** @type {HTMLButtonElement | undefined} */ ([...picked.container.querySelectorAll(".design-choice button")].find((b) => b.textContent === "Change"))?.click(); // prettier-ignore
   });
   typeInto(picked.container.querySelector("textarea.form-input"), "split it");
-  picked.button("Submit")?.click();
+  assert.equal(picked.button("Other")?.getAttribute("aria-pressed"), "false", "#304: the What to change box selects nothing"); // prettier-ignore
+  picked.button("Send")?.click();
   assert.deepEqual(picked.sent[0]?.payload, { values: { slices: { 1: "change" }, change: "split it" } }); // prettier-ignore
+});
+
+for (const [
+  name,
+  input,
+  label,
+  values,
+] of /** @type {Array<[string, import("../../../../lib/types.js").DesignScreen, string, object]>} */ ([
+  ["the 0 kept, N dropped screen", { ...screen(), dropped: DROPPED }, "OK", { noneKeptOk: true }],
+  ["the found-nothing screen", screen(), "Continue", { findings: {} }],
+])) {
+  // prettier-ignore
+  test(`#304: on ${name} Send waits for a pick; ${label} only selects, then Send sends it; ${label} waits while words are typed`, () => {
+    const { container, sent, button } = drawSending(input);
+    assert.equal(button("Send")?.disabled, true, "no pick: Send waits");
+    act(() => {
+      button(label)?.click();
+    });
+    assert.equal(sent.length, 0, `a click on ${label} sends nothing`);
+    assert.equal(button(label)?.getAttribute("aria-pressed"), "true");
+    typeInto(container.querySelector("textarea.form-input"), "x");
+    assert.equal(button(label)?.disabled, true, "words typed: no OK");
+    assert.equal(button("Other")?.getAttribute("aria-pressed"), "true", "words select Other");
+    typeInto(container.querySelector("textarea.form-input"), "");
+    act(() => {
+      button(label)?.click();
+    });
+    button("Send")?.click();
+    assert.deepEqual(sent[0]?.payload, { values });
+  });
+}
+
+test("#304: Skip on a Design screen only selects; Send sends the Skip", () => {
+  const { sent, button } = drawSending(SLICE_SCREEN);
+  act(() => {
+    button("Skip")?.click();
+  });
+  assert.equal(sent.length, 0);
+  button("Send")?.click();
+  assert.deepEqual(sent[0]?.payload, { cancelled: true });
 });
 
 test("the labels name Claude when it attacked and Codex when it did (#272)", () => {

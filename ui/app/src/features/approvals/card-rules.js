@@ -28,6 +28,46 @@ export function permissionView(toolName, input, folders) {
  * and nothing is remembered. @param {string} words @returns {{ allow: false, values: { words: string } }} */
 export const otherReply = (words) => ({ allow: false, values: { words: words.trim() } });
 
+// ---------- Select, then Send (#304): every main-view card; the task board keeps click-send ----------
+/** The one send button's text on every main-view card. */
+export const SEND_LABEL = "Send";
+/** The pick id of Other on every card. */
+export const OTHER_PICK = "other";
+
+/** The pick after a click on `choice`: a second click on the picked choice unselects it; refused
+ * (the pick stays) when it is a yes (Allow once, Always, Run once, File, a board option) while
+ * words are typed, or Other while its box is empty.
+ * @param {string | null} pick @param {string} choice
+ * @param {{ words?: string, yes?: boolean }} [opts] @returns {string | null} */
+export function pickChoice(pick, choice, { words = "", yes = false } = {}) {
+  if (choice === pick) return null;
+  const said = words.trim() !== "";
+  if (yes && said) return pick;
+  if (choice === OTHER_PICK && !said) return pick;
+  return choice;
+}
+
+/** Whether a choice can be picked now (its button is on). @param {string} choice
+ * @param {{ words?: string, yes?: boolean }} [opts] */
+export const choiceOpen = (choice, opts) => pickChoice("", choice, opts) === choice;
+
+/** The pick after the words box changes on a card where typed words are Other: words select
+ * Other; emptied words drop an Other pick; else the pick stays.
+ * @param {string | null} pick @param {string} words @returns {string | null} */
+export function choiceOnWords(pick, words) {
+  if (words.trim()) return OTHER_PICK;
+  return pick === OTHER_PICK ? null : pick;
+}
+
+/** Whether Send is on: never on a locked card; Other needs words; any other pick sends; no pick
+ * sends only where the owner fills answers (`emptyOk`: ask, form, Design and findings forms).
+ * @param {{ locked: boolean, pick: string | null, words?: string, emptyOk?: boolean }} s */
+export function canSend({ locked, pick, words = "", emptyOk = false }) {
+  if (locked) return false;
+  if (pick === OTHER_PICK) return words.trim() !== "";
+  return pick ? true : emptyOk;
+}
+
 /** The text of a pointer mini in the right panel (ask, form and design).
  * A permission mini has none.
  * @param {import("../../core/state.js").Approval} a @returns {string} */

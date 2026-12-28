@@ -129,9 +129,16 @@ test("a refused pick gives the two answers back: after the server's task_refused
   const send = (/** @type {object} */ m) => void sent.push(m);
   const { container, rerender } = mount(<BoardAskCard task={t} send={send} />);
   const buttons = () => [...container.querySelectorAll(".wait-option button")].map((b) => /** @type {HTMLButtonElement} */ (b)); // prettier-ignore
+  const sendButton = () => /** @type {HTMLButtonElement} */ (container.querySelector(".approval-actions button")); // prettier-ignore
   act(() => {
     buttons()[0]?.click();
   });
+  assert.equal(sent.length, 0, "#304: a click on an option sends nothing");
+  assert.equal(buttons()[0]?.getAttribute("aria-pressed"), "true");
+  act(() => {
+    sendButton().click();
+  });
+  assert.equal(sent.length, 1);
   assert.deepEqual(
     buttons().map((b) => b.disabled),
     [true, true],
@@ -142,10 +149,19 @@ test("a refused pick gives the two answers back: after the server's task_refused
     buttons().map((b) => b.disabled),
     [false, false],
   );
+  assert.equal(
+    buttons()[0]?.getAttribute("aria-pressed"),
+    "true",
+    "#304: a refusal keeps the pick",
+  );
   act(() => {
     buttons()[1]?.click();
   });
+  act(() => {
+    sendButton().click();
+  });
   assert.equal(sent.length, 2);
+  assert.deepEqual(sent[1], { type: "task_update", op: "update", id: "t2", answer: "One more fix round" }); // prettier-ignore
 });
 
 /** Type `words` into the card's box. @param {Element} container @param {string} words */
@@ -162,7 +178,7 @@ function typeWords(container, words) {
   });
 }
 
-test("every card shows Other: it sends the typed words with typed:true, and Answer with nothing picked does too (#288)", () => {
+test("every card shows Other: words select it, a click sends nothing, Send sends the words with typed:true (#288, #304)", () => {
   /** @type {object[]} */ const sent = [];
   const send = (/** @type {object} */ m) => void sent.push(m);
   const { preset: _preset, ...free } = task(false);
@@ -170,22 +186,88 @@ test("every card shows Other: it sends the typed words with typed:true, and Answ
     sent.length = 0;
     const { container } = mount(<BoardAskCard task={t} send={send} />);
     const other = /** @type {HTMLButtonElement} */ (container.querySelector(".board-ask-other button")); // prettier-ignore
+    const sendButton = /** @type {HTMLButtonElement} */ (container.querySelector(".approval-actions button")); // prettier-ignore
     assert.equal(other.textContent, OTHER_LABEL, t.id);
+    assert.equal(sendButton.textContent, "Send");
     assert.equal(other.disabled, true, "no words: Other waits for them");
     typeWords(container, " push it after the fix ");
+    assert.equal(other.getAttribute("aria-pressed"), "true", "words select Other");
     act(() => {
       other.click();
+    });
+    assert.equal(other.getAttribute("aria-pressed"), "false", "a second click unselects");
+    act(() => {
+      other.click();
+    });
+    assert.equal(sent.length, 0, "a click on Other sends nothing");
+    act(() => {
+      sendButton.click();
     });
     assert.deepEqual(sent, [{ type: "task_update", op: "update", id: t.id, answer: "push it after the fix", typed: true }]); // prettier-ignore
     cleanup();
   }
-  const { container } = mount(<BoardAskCard task={task(true)} send={send} />);
-  sent.length = 0;
-  typeWords(container, "hold it");
+});
+
+test("#304: a re-ask with new options drops the pick, an unchanged refresh keeps it", () => {
+  /** @type {object[]} */ const sent = [];
+  const send = (/** @type {object} */ m) => void sent.push(m);
+  const t = task(true);
+  const { container, rerender } = mount(<BoardAskCard task={t} send={send} />);
+  const option = (/** @type {number} */ i) => /** @type {HTMLButtonElement} */ ([...container.querySelectorAll(".wait-option button")][i]); // prettier-ignore
+  const sendButton = () => /** @type {HTMLButtonElement} */ (container.querySelector(".approval-actions button")); // prettier-ignore
   act(() => {
-    /** @type {HTMLButtonElement} */ (container.querySelector(".approval-actions button")).click();
+    option(0).click();
   });
-  assert.deepEqual(sent, [{ type: "task_update", op: "update", id: "t2", answer: "hold it", typed: true }]); // prettier-ignore
+  rerender(<BoardAskCard task={{ ...t }} send={send} />);
+  assert.equal(option(0).getAttribute("aria-pressed"), "true", "unchanged refresh keeps the pick");
+  rerender(<BoardAskCard task={{ ...t, options: [{ label: "Go on at Plan", meaning: "now means something else" }] }} send={send} />); // prettier-ignore
+  assert.equal(option(0).getAttribute("aria-pressed"), "false", "a re-ask drops the pick");
+  assert.equal(sendButton().disabled, true, "no pick: Send waits");
+  assert.equal(sent.length, 0);
+});
+
+/** The board card of `t` with its option buttons, Other and Send. @param {Task} t */
+function drawBoard(t) {
+  /** @type {object[]} */ const sent = [];
+  const { container } = mount(<BoardAskCard task={t} send={(m) => void sent.push(m)} />);
+  const option = (/** @type {number} */ i) => /** @type {HTMLButtonElement} */ ([...container.querySelectorAll(".wait-option button")][i]); // prettier-ignore
+  const click = (/** @type {HTMLButtonElement | null} */ b) => {
+    act(() => {
+      b?.click();
+    });
+  };
+  const sendButton = () => /** @type {HTMLButtonElement} */ (container.querySelector(".approval-actions button")); // prettier-ignore
+  return { container, sent, option, click, sendButton };
+}
+
+const HOLD = { type: "task_update", op: "update", id: "t2", answer: "hold it", typed: true };
+
+test("fix 1: words typed, then an option: the option waits and Send sends the words, as on the question card (#288)", () => {
+  const b = drawBoard(task(true));
+  typeWords(b.container, "hold it");
+  assert.equal(b.option(1).disabled, true, "words typed: no option");
+  b.click(b.option(1));
+  assert.equal(b.option(1).getAttribute("aria-pressed"), "false");
+  b.click(b.sendButton());
+  assert.deepEqual(b.sent, [HOLD]);
+});
+
+test("fix 1: an option, then words typed: the words select Other and Send sends the words, never the option", () => {
+  const b = drawBoard(task(true));
+  b.click(b.option(1));
+  assert.equal(b.option(1).getAttribute("aria-pressed"), "true");
+  typeWords(b.container, "hold it");
+  assert.equal(b.option(1).getAttribute("aria-pressed"), "false");
+  b.click(b.sendButton());
+  assert.deepEqual(b.sent, [HOLD]);
+});
+
+test("fix 2: a second click on the picked option unselects it; Send then waits", () => {
+  const b = drawBoard(task(true));
+  b.click(b.option(0));
+  b.click(b.option(0));
+  assert.equal(b.option(0).getAttribute("aria-pressed"), "false");
+  assert.equal(b.sendButton().disabled, true);
 });
 
 test("a card closed by Other shows his words as the answer (#288)", () => {

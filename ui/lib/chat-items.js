@@ -75,6 +75,14 @@ function isUserWrapper(t) {
 export function chatItem(m) {
   if (m.type !== "user" && m.type !== "assistant") return null;
   if (isMetadata(m)) return null;
+  const t = textOf(m);
+  if (!t || (m.type === "user" && isUserWrapper(t))) return null;
+  return { role: m.type, text: t };
+}
+
+/** The trimmed text of a message: its string content, or its text blocks joined with a newline.
+ * @param {ChatSource} m @returns {string} */
+function textOf(m) {
   const c = m.message?.content;
   const text =
     typeof c === "string"
@@ -83,9 +91,23 @@ export function chatItem(m) {
           .filter((b) => b.type === "text")
           .map((b) => b.text)
           .join("\n");
-  const t = (text ?? "").trim();
-  if (!t || (m.type === "user" && isUserWrapper(t))) return null;
-  return { role: m.type, text: t };
+  return (text ?? "").trim();
+}
+
+/**
+ * True for a main-conversation owner or agent message: one with a chat item, or
+ * one with no text that holds an image or a document (an attachment only).
+ * The metadata and wrapper exclusions of chatItem come first: an excluded entry
+ * does not count, whatever else it holds.
+ * @param {ChatSource} m @returns {boolean}
+ */
+export function isChatMessage(m) {
+  if (m.type !== "user" && m.type !== "assistant") return false;
+  if (isMetadata(m)) return false;
+  const t = textOf(m);
+  if (t) return chatItem(m) !== null;
+  const c = m.message?.content;
+  return Array.isArray(c) && c.some((b) => b.type === "image" || b.type === "document");
 }
 
 /**

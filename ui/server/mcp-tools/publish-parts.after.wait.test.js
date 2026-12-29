@@ -37,6 +37,13 @@ function ghWorld(reads) {
   };
 }
 const going = { databaseId: 5, status: "in_progress", conclusion: "", url: RUN };
+/** A fake clock for the io helper: the part's grace wait sleeps through it, no real waiting. */
+const fakeClock = () => {
+  let t = 0;
+  return { now: () => t, sleep: async (/** @type {number} */ ms) => void (t += ms) };
+};
+/** deployInputs `{}`: a dispatch with no inputs. */
+const noInputs = () => ({ deployInputs: {} });
 
 /** The part with the real wait on `reads`; `limits` reach it unchanged.
  * @param {[string, import("./publish-parts.io.js").RunOut | import("./publish-parts.io.js").RunOut[]][]} rules
@@ -102,10 +109,10 @@ test("deploy part dispatch: a run id that is not a positive integer, or a body t
     "not json",
     "null",
   ]) {
-    const p = deployCheckPart(io(fakeRun([[CHECK, IDLE], [DISPATCH, ok(body)]]).run), { ciLimits: {}, config: () => null, waitForRunId: never }); // prettier-ignore
+    const p = deployCheckPart(io(fakeRun([[CHECK, IDLE], [DISPATCH, ok(body)]]).run, fakeClock()), { ciLimits: {}, config: noInputs, waitForRunId: never }); // prettier-ignore
     assert.equal(/** @type {{ blocked?: string }} */ (await p.run(CTX)).blocked, "deploy-dispatch-no-run", body); // prettier-ignore
   }
-  const busy = deployCheckPart(io(fakeRun([[CHECK, IDLE], [DISPATCH, fail("gh: rate limited (HTTP 429)")]]).run), { ciLimits: {}, config: () => null, waitForRunId: never }); // prettier-ignore
+  const busy = deployCheckPart(io(fakeRun([[CHECK, IDLE], [DISPATCH, fail("gh: rate limited (HTTP 429)")]]).run, fakeClock()), { ciLimits: {}, config: noInputs, waitForRunId: never }); // prettier-ignore
   assert.equal(
     /** @type {{ blocked?: string }} */ (await busy.run(CTX)).blocked,
     "deploy-gh-error",
@@ -120,11 +127,15 @@ test("deploy part dispatch: an unreadable .issuekit.json is deploy-check-refused
   const config = () => {
     throw new Error("Unexpected token } in JSON");
   };
-  const p = deployCheckPart(io(f.run), { ciLimits: {}, config, waitForRunId: never });
+  const p = deployCheckPart(io(f.run, fakeClock()), { ciLimits: {}, config, waitForRunId: never });
   const r = /** @type {{ blocked?: string, text?: string }} */ (await p.run(CTX));
   assert.equal(r.blocked, "deploy-check-refused");
   assert.match(r.text ?? "", /Unexpected token/);
-  assert.deepEqual(f.calls, ["issuekit deploy-check 159 @/p"]);
+  assert.deepEqual(
+    f.calls.filter((c) => !c.startsWith(CHECK)),
+    [],
+    "no dispatch",
+  );
 });
 
 test("deploy part: the done check is true only for deployed; waiting, failed, not landed, gh error and a refusal are false", async () => {

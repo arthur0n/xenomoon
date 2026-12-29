@@ -32,20 +32,113 @@ const IDLE = line({ state: "waiting" });
 const DISPATCH = `gh api -X POST repos/o/r/actions/workflows/deploy.yml/dispatches -H X-GitHub-Api-Version: ${DISPATCH_API_VERSION} -f ref=main`; // prettier-ignore
 const STARTED = ok(JSON.stringify({ workflow_run_id: 77, run_url: "https://api.github.com/repos/o/r/actions/runs/77", html_url: "https://github.com/o/r/actions/runs/77" })); // prettier-ignore
 
-/** The deploy part over a fake runner; `waitForRunId` records what it waited on.
+/** The deploy part over a fake runner and a fake clock (the io helper's `now` and `sleep`: no real
+ * waiting); `waitForRunId` records what it waited on, `slept` every sleep. `stalled`: the clock
+ * never moves, whatever is slept.
  * @param {[string, import("./publish-parts.io.js").RunOut | import("./publish-parts.io.js").RunOut[]][]} rules
- * @param {Partial<import("./publish-parts.after.js").DeployDeps>} [d] @param {unknown} [waited] */
-function deploy(rules, d = {}, waited = { state: "success", url: RUN }) {
+ * @param {Partial<import("./publish-parts.after.js").DeployDeps>} [d] @param {unknown} [waited]
+ * @param {boolean} [stalled] */
+function deploy(rules, d = {}, waited = { state: "success", url: RUN }, stalled = false) {
   const f = fakeRun(rules);
   /** @type {unknown[]} */ const seen = [];
+  /** @type {number[]} */ const slept = [];
+  let t = 0;
+  const clock = { now: () => t, sleep: async (/** @type {number} */ ms) => void (slept.push(ms), (t += stalled ? 0 : ms)) }; // prettier-ignore
   /** @type {NonNullable<import("./publish-parts.after.js").DeployDeps["waitForRunId"]>} */
   const waitForRunId = async (q) => (seen.push(q), /** @type {import("../cli/ci-run.js").WaitVerdict} */ (waited)); // prettier-ignore
-  const p = deployCheckPart(io(f.run), { ciLimits: {}, waitForRunId, config: () => null, ownerRefusal: () => null, ...d }); // prettier-ignore
+  const p = deployCheckPart(io(f.run, clock), { ciLimits: {}, waitForRunId, config: () => ({ deployInputs: {} }), ownerRefusal: () => null, ...d }); // prettier-ignore
   const ctx = /** @type {import("../features/tasks/publish-chain.js").ChainCtx} */ (/** @type {unknown} */ (LIVE)); // prettier-ignore
   /** @type {() => Promise<import("./publish-parts.fixture.js").AnyResult>} */
   const run = async () => await p.run(ctx);
-  return { f, seen, run, done: () => p.done?.(ctx) };
+  const posts = () => f.calls.filter((c) => c.startsWith(DISPATCH)).length;
+  return { f, seen, slept, posts, run, done: () => p.done?.(ctx) };
 }
+
+test("deploy-check (3a): waiting with no run, then a run appears inside the grace: that run is waited on, nothing is dispatched", async () => {
+  const d = deploy([
+    [CHECK, [IDLE, IDLE, RUNNING, DEPLOYED]],
+    [DISPATCH, STARTED],
+  ]);
+  assert.deepEqual(await d.run(), { ok: true });
+  assert.equal(d.posts(), 0);
+  assert.deepEqual(d.seen, [{ repo: "o/r", id: 5 }]);
+  assert.deepEqual(d.slept, [15_000, 15_000], "the default poll of ci-run.js, through the part's sleep"); // prettier-ignore
+});
+
+test("deploy-check (3b): waiting with no run past the grace (90 s by default): exactly one dispatch", async () => {
+  const d = deploy([
+    [CHECK, [IDLE, IDLE, IDLE, IDLE, IDLE, IDLE, IDLE, DEPLOYED]],
+    [DISPATCH, STARTED],
+  ]);
+  assert.deepEqual(await d.run(), { ok: true });
+  assert.equal(d.posts(), 1);
+  assert.equal(
+    d.slept.reduce((a, b) => a + b, 0),
+    90_000,
+  );
+  assert.deepEqual(d.seen, [{ repo: "o/r", id: 77 }]);
+});
+
+test("deploy-check (3c): a waited run that ends with no deploy gets one dispatch; when that deploys nothing either, deploy-unsettled and still one dispatch", async () => {
+  const fixed = deploy([
+    [CHECK, [RUNNING, IDLE, DEPLOYED]],
+    [DISPATCH, STARTED],
+  ]);
+  assert.deepEqual(await fixed.run(), { ok: true });
+  assert.equal(fixed.posts(), 1);
+  assert.deepEqual(fixed.seen, [{ repo: "o/r", id: 5 }, { repo: "o/r", id: 77 }]); // prettier-ignore
+  const stuck = deploy([
+    [CHECK, [RUNNING, IDLE]],
+    [DISPATCH, STARTED],
+  ]);
+  const r = await stuck.run();
+  assert.equal(r.blocked, "deploy-unsettled");
+  assert.equal(stuck.posts(), 1);
+  assert.deepEqual(stuck.slept, [], "no grace wait after a waited run");
+  const idle = deploy([
+    [CHECK, IDLE],
+    [DISPATCH, STARTED],
+  ]);
+  assert.equal((await idle.run()).blocked, "deploy-unsettled");
+  assert.equal(idle.posts(), 1, "our own dispatched run deploying nothing is never dispatched again"); // prettier-ignore
+});
+
+test("deploy-check (3f): a clock that never moves still ends the grace wait: at most graceMs / pollMs reads, then exactly one dispatch", async () => {
+  const d = deploy([[CHECK, IDLE], [DISPATCH, STARTED]], {}, undefined, true); // prettier-ignore
+  assert.equal((await d.run()).blocked, "deploy-unsettled");
+  assert.equal(d.slept.length, 6, "90 s / 15 s");
+  assert.equal(d.posts(), 1);
+});
+
+test("deploy-check (3d): deployInputs missing, null, an array or with a non-string value is blocked deploy-no-inputs, before the owner check and with no dispatch", async () => {
+  for (const cfg of [
+    null,
+    {},
+    { deployInputs: null },
+    { deployInputs: ["both"] },
+    { deployInputs: { deploy: 1 } },
+    { deployInputs: { "": "both" } },
+  ]) {
+    const config = () => /** @type {import("../cli/issuekit-lib.js").IssuekitConfig} */ (/** @type {unknown} */ (cfg)); // prettier-ignore
+    const ownerRefusal = () => { throw new Error("the owner check is not asked"); }; // prettier-ignore
+    const d = deploy([[CHECK, IDLE], [DISPATCH, STARTED]], { config, ownerRefusal, waitForRunId: never }); // prettier-ignore
+    const r = await d.run();
+    assert.equal(r.blocked, "deploy-no-inputs", JSON.stringify(cfg));
+    assert.match(r.text ?? "", /Set e\.g\. \{"deploy":"both"\} as deployInputs in \.issuekit\.json, or \{\} when the workflow deploy\.yml deploys with no inputs\. Then the owner says to try again: the call with retry: true\./); // prettier-ignore
+    assert.equal(d.posts(), 0);
+  }
+  const { RETRYABLE } = await import("./publish-tool.js");
+  assert.equal(RETRYABLE.has("deploy-no-inputs"), false, "the owner calls again after the fix");
+});
+
+test("deploy-check (3e): deployInputs {} is a bare dispatch with no inputs", async () => {
+  const d = deploy([[CHECK, [IDLE, DEPLOYED]], [DISPATCH, STARTED]], { ciLimits: { graceMs: 0 } }); // prettier-ignore
+  assert.deepEqual(await d.run(), { ok: true });
+  assert.deepEqual(
+    d.f.calls.filter((c) => c.startsWith(DISPATCH)),
+    [`${DISPATCH} @/p`],
+  );
+});
 
 test("deploy-check (1a): deployed by the issue's verdict is ok, one deploy-check <issue#> call; it is also the done check", async () => {
   const d = deploy([[CHECK, DEPLOYED]]);
@@ -62,24 +155,18 @@ test("deploy-check (1b): waiting with a run in progress that carries the landing
   assert.deepEqual(w.f.calls, ["issuekit deploy-check 159 @/p", "issuekit deploy-check 159 @/p"]);
 });
 
-test("deploy-check (1c): waiting with no run: the deploy workflow is dispatched on main (API 2026-03-10, deployInputs as inputs) and the run it names is waited on", async () => {
+test("deploy-check (1c): waiting with no run past the grace: the deploy workflow is dispatched on main (API 2026-03-10, deployInputs as inputs) and the run it names is waited on", async () => {
   const config = () => ({ deployInputs: { env: "prod", why: "issue 159" } });
   const d = deploy(
     [
       [CHECK, [IDLE, DEPLOYED]],
       [DISPATCH, STARTED],
     ],
-    { config },
+    { config, ciLimits: { graceMs: 0 } },
   );
   assert.deepEqual(await d.run(), { ok: true });
   assert.equal(d.f.calls[1], `${DISPATCH} -f inputs[env]=prod -f inputs[why]=issue 159 @/p`);
   assert.deepEqual(d.seen, [{ repo: "o/r", id: 77 }]);
-  const bare = deploy([
-    [CHECK, [IDLE, DEPLOYED]],
-    [DISPATCH, STARTED],
-  ]);
-  assert.deepEqual(await bare.run(), { ok: true });
-  assert.equal(bare.f.calls[1], `${DISPATCH} @/p`);
 });
 
 test("deploy-check (1c): a dispatch answer without a run id is blocked deploy-dispatch-no-run and nothing is waited on (no run guessed)", async () => {
@@ -221,9 +308,9 @@ test("deploy-check (1f): with the owner-only check refusing, nothing is dispatch
   assert.equal(r.blocked, "deploy-owner");
   assert.match(r.text ?? "", /^Starting the deploy \(the workflow dispatch of deploy\.yml\) writes to the remote and is refused\. The deploy start is the owner's/); // prettier-ignore
   assert.deepEqual(asked, ["/p|Starting the deploy (the workflow dispatch of deploy.yml)"]);
-  assert.deepEqual(d.f.calls, ["issuekit deploy-check 159 @/p"], "no gh api dispatches call");
+  assert.deepEqual(d.f.calls.filter((c) => !c.startsWith(CHECK)), [], "no gh api dispatches call"); // prettier-ignore
   assert.deepEqual(d.seen, []);
-  const allowed = deploy([[CHECK, [IDLE, DEPLOYED]], [DISPATCH, STARTED]], { ownerRefusal: () => null }); // prettier-ignore
+  const allowed = deploy([[CHECK, [IDLE, DEPLOYED]], [DISPATCH, STARTED]], { ownerRefusal: () => null, ciLimits: { graceMs: 0 } }); // prettier-ignore
   assert.deepEqual(await allowed.run(), { ok: true });
   assert.equal(allowed.f.calls[1], `${DISPATCH} @/p`);
   const running = deploy([[CHECK, [RUNNING, DEPLOYED]]], { ownerRefusal: () => { throw new Error("not asked"); } }); // prettier-ignore

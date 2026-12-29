@@ -1,11 +1,11 @@
 // The parts after the merge in the Publish chain (#159): the deploy check (the issue's own
-// deploy verdict, #201: wait on the run that carries its landing commit, or start the deploy and
-// wait on that run) and the cleanup in the main checkout, judged by what is left afterwards, not
+// deploy verdict, #201: wait for the run that carries its landing commit, or start the deploy once
+// and wait on that run) and the cleanup in the main checkout, judged by what is left afterwards, not
 // by the verb's exit code.
 import { publishStop } from "../features/tasks/publish-check.js";
 import { issueLabel } from "../../lib/issue-ref.js";
 import { stopLandsOnMain } from "../../lib/stop-points.js";
-import { waitForRunId as realWaitForRunId } from "../cli/ci-run.js";
+import { waitForRunId as realWaitForRunId, waitLimits } from "../cli/ci-run.js";
 import { ghError, tipDeployCheck } from "./publish-parts.after.tip.js";
 import { projectConfig } from "../cli/issuekit-lib.js";
 import { readIssueDeployLine } from "../cli/issuekit-plumb.deploy.js";
@@ -70,21 +70,29 @@ function ownerGate(d, ctx, workflow) {
   }
 }
 
+/** Is `v` an object of strings (`{}` too)? Missing, null, an array, an empty input name or a
+ * non-string value is not. @param {unknown} v @returns {v is Record<string, string>} */
+const stringObject = (v) =>
+  !!v && typeof v === "object" && !Array.isArray(v) && Object.entries(v).every(([k, s]) => k !== "" && typeof s === "string"); // prettier-ignore
+
 /** Starts the deploy workflow on the main branch (`deployInputs` of `.issuekit.json` as its
- * inputs) and returns the id of the run GitHub started; first the owner-only gate (ownerGate),
- * which starts nothing when it refuses. A refusal (403/404/422) is blocked
- * `deploy-dispatch-refused`; an answer without a run id `deploy-dispatch-no-run` (a run is never
- * guessed by its time).
+ * inputs) and returns the id of the run GitHub started. `deployInputs` that is not an object of
+ * strings is blocked `deploy-no-inputs` before anything else (a run with the workflow's default
+ * inputs may deploy nothing); then the owner-only gate (ownerGate), which starts nothing when it
+ * refuses. A refusal (403/404/422) is blocked `deploy-dispatch-refused`; an answer without a run
+ * id `deploy-dispatch-no-run` (a run is never guessed by its time).
  * @param {Io} x @param {DeployDeps} d @param {PublishCtx} ctx @param {string} repo
  * @param {string} workflow @returns {Promise<number | PartResult>} */
 async function dispatch(x, d, ctx, repo, workflow) {
-  /** @type {Record<string, string>} */
+  /** @type {unknown} */
   let inputs;
   try {
-    inputs = (d.config ?? ((dir) => projectConfig(dir)?.cfg ?? null))(ctx.mainDir)?.deployInputs ?? {}; // prettier-ignore
+    inputs = (d.config ?? ((dir) => projectConfig(dir)?.cfg ?? null))(ctx.mainDir)?.deployInputs;
   } catch (e) {
     return { blocked: "deploy-check-refused", text: `the .issuekit.json of ${ctx.mainDir} cannot be read: ${e instanceof Error ? e.message : String(e)}` }; // prettier-ignore
   }
+  if (!stringObject(inputs))
+    return { blocked: "deploy-no-inputs", text: `Publish starts no deploy of ${workflow}: deployInputs in the .issuekit.json of ${ctx.mainDir} is not an object of strings. Set e.g. {"deploy":"both"} as deployInputs in .issuekit.json, or {} when the workflow ${workflow} deploys with no inputs. Then the owner says to try again: the call with retry: true. A call without it answers this same refusal.` }; // prettier-ignore
   const owner = ownerGate(d, ctx, workflow);
   if (owner) return owner;
   const fields = Object.entries(inputs).flatMap(([k, v]) => ["-f", `inputs[${k}]=${v}`]);
@@ -97,30 +105,57 @@ async function dispatch(x, d, ctx, repo, workflow) {
   return { blocked: "deploy-dispatch-no-run", text: clip(`GitHub started ${workflow} but named no run (API version ${DISPATCH_API_VERSION} answers workflow_run_id): ${r.stdout || "no body"}`) }; // prettier-ignore
 }
 
+/** Waiting with no run yet: the push run of the landing commit may still be starting. Reads the
+ * verdict again every `pollMs` (the part's sleep) until a run appears, another verdict arrives,
+ * or `graceMs` passes (waitLimits, ci-run.js). @param {Io} x @param {DeployDeps} d
+ * @param {PublishCtx} ctx @param {Awaited<ReturnType<typeof issueDeploy>>} first */
+async function graceWait(x, d, ctx, first) {
+  const { pollMs, graceMs } = waitLimits(d.ciLimits);
+  const start = x.now();
+  // at most graceMs / pollMs reads, whatever the clock does (a stalled clock still ends)
+  const reads = pollMs > 0 ? Math.ceil(graceMs / pollMs) : 0;
+  let cur = first;
+  for (
+    let n = 0;
+    n < reads && cur.v?.state === "waiting" && !cur.v.runId && x.now() - start < graceMs;
+    n++
+  ) {
+    // prettier-ignore
+    await x.sleep(pollMs);
+    cur = await issueDeploy(x, ctx);
+  }
+  return cur;
+}
+
 /** deploy-check, at "go live": the issue's deploy verdict (`issuekit deploy-check <issue#>`).
- * Deployed is ok (and the done check). Waiting: wait on the run in progress that carries the
- * landing commit, else start the deploy (dispatch) and wait on the run it started; then judge
- * again, still waiting being blocked `deploy-unsettled`. Failed is verdictResult; a wait that
- * ends undecided is blocked `deploy-<reason>`, a gh error `deploy-gh-error`. With no recorded way
- * the issue's landing commit cannot be found: the tip check (tipDeployCheck) runs instead.
+ * Deployed is ok (and the done check). Waiting with no run: read again until a run appears
+ * (graceWait). Waiting: wait on the run in progress that carries the landing commit, else start
+ * the deploy (dispatch) and wait on the run it started; then judge again. Waiting with no run
+ * after a run that was not ours: one dispatch. At most one dispatch per call; anything else
+ * still waiting is blocked `deploy-unsettled`. Failed is verdictResult; a wait that ends
+ * undecided is blocked `deploy-<reason>`, a gh error `deploy-gh-error`. With no recorded way the
+ * issue's landing commit cannot be found: the tip check (tipDeployCheck) runs instead.
  * @param {Io} x @param {DeployDeps} d @returns {ChainPart} */
 export function deployCheckPart(x, d) {
   return part(
     "deploy-check",
     async (ctx) => {
       if (!ctx.ways) return tipDeployCheck(x, d, ctx);
-      const first = await issueDeploy(x, ctx);
-      if (first.v?.state !== "waiting") return verdictResult(ctx, first.r, first.v);
+      let cur = await graceWait(x, d, ctx, await issueDeploy(x, ctx));
+      if (cur.v?.state !== "waiting") return verdictResult(ctx, cur.r, cur.v);
       const repo = await x.repoOf(ctx, ctx.mainDir);
       if ("out" in repo) return ghError(repo.out);
-      const id = first.v.runId ?? (await dispatch(x, d, ctx, repo.repo, first.v.workflow));
-      if (typeof id !== "number") return id;
       const wait = d.waitForRunId ?? realWaitForRunId;
-      const w = await wait({ repo: repo.repo, id }, d.ciLimits);
-      if (w.state === "undecided") return { blocked: `deploy-${w.reason}`, text: [w.detail, w.url].filter(Boolean).join(": ") }; // prettier-ignore
-      const again = await issueDeploy(x, ctx);
-      if (again.v?.state === "waiting") return { blocked: "deploy-unsettled", text: refusalText(again.r) }; // prettier-ignore
-      return verdictResult(ctx, again.r, again.v);
+      for (let waits = 0, dispatched = false; ; waits++) {
+        if (cur.v?.state !== "waiting") return verdictResult(ctx, cur.r, cur.v);
+        if (waits > 0 && (cur.v.runId || dispatched)) return { blocked: "deploy-unsettled", text: refusalText(cur.r) }; // prettier-ignore
+        dispatched = !cur.v.runId;
+        const id = cur.v.runId ?? (await dispatch(x, d, ctx, repo.repo, cur.v.workflow));
+        if (typeof id !== "number") return id;
+        const w = await wait({ repo: repo.repo, id }, d.ciLimits);
+        if (w.state === "undecided") return { blocked: `deploy-${w.reason}`, text: [w.detail, w.url].filter(Boolean).join(": ") }; // prettier-ignore
+        cur = await issueDeploy(x, ctx);
+      }
     },
     async (ctx) =>
       ctx.ways

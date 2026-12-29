@@ -15,7 +15,11 @@ Runner: in a project session the orchestrator calls the `publish` tool and the c
      After a Publish fix round the review is a re-check: it reads only the fix and the callers of what it changed, with the earlier findings.
   4. CI wait, then the merge of the reviewed commit.
   5. On the develop way, with How far `pull request to main opened` or later: the pull request `develop` → `main`. With How far `merged to main` it is reviewed before its merge. Serious findings never go to Fix: the issue waits for the owner, whose card has two answers, "Merge as it is" (the next publish call merges it) or "Do not merge" (the issue goes to Ready, not published). A decline holds for every issue until a newer acceptance of that commit or a new commit on `develop`.
-  6. Deploy check, only at `go live` (a route with a deploy, `goLive: ci`). The tool starts the deploy workflow when no run carries the issue, and waits on the run.
+  6. Deploy check, only at `go live` (a route with a deploy, `goLive: ci`). The tool waits on the run that carries the issue's landing commit.
+     No run yet: it reads again for up to 90 s, because the push run may still be starting.
+     Still no run: it starts the deploy workflow once, with `deployInputs` of `.issuekit.json` as inputs, and waits on that run.
+     `deployInputs` must be an object of strings, `{}` when the workflow needs no inputs. Otherwise the answer is BLOCKED `deploy-no-inputs`: the owner sets it, then repeats the call on his word: `retry: true`.
+     At most one start per call. A run that deploys nothing is BLOCKED `deploy-unsettled`.
   7. Cleanup.
 - `[code]` The tool answers with one of five words, and moves the issue on the board itself:
   - `PUBLISHED`: every part ran. The issue moves to the exit in "Next".

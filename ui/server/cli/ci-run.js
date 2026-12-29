@@ -111,6 +111,14 @@ export function runById({ repo, id }, deps = {}) {
 /** @typedef {{ pollMs?: number, graceMs?: number, limitMs?: number }} WaitLimits
  * `pollMs` between reads (15 s), `graceMs` for a run to appear (90 s), `limitMs` in all (20 min). */
 
+/** WaitLimits with its defaults filled in: the one home of the defaults, shared by every wait on
+ * a run (the deploy part's grace too, #201). @param {WaitLimits} [l] */
+export const waitLimits = (l = {}) => ({
+  pollMs: l.pollMs ?? 15_000,
+  graceMs: l.graceMs ?? 90_000,
+  limitMs: l.limitMs ?? 20 * 60_000,
+});
+
 /** @typedef {CiDeps & { sleep?: (ms: number) => Promise<void>, now?: () => number }} WaitDeps */
 
 /** The verdict for one read after `waited` ms, or null to keep waiting.
@@ -134,7 +142,7 @@ function judge(run, waited, graceMs, limitMs) {
  * @param {() => CommitRun} read @param {WaitLimits} limits @param {WaitDeps} deps
  * @returns {Promise<WaitVerdict>} */
 async function waitOn(read, limits, deps) {
-  const { pollMs = 15_000, graceMs = 90_000, limitMs = 20 * 60_000 } = limits;
+  const { pollMs, graceMs, limitMs } = waitLimits(limits);
   const now = deps.now ?? Date.now;
   const sleep = deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   const start = now();

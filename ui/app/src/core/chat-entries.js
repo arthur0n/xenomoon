@@ -16,13 +16,23 @@ function sameEntry(a, b) {
 
 /**
  * The chat list with `entry` in its place: after every entry that sorts before it. An entry with
- * the same `seq` is replaced (its images kept when the new one has none); an equal one returns the
+ * the same `seq` is replaced (its images and file names kept when the new one has none); an equal one returns the
  * list itself, so a repeated message (a board snapshot, a replayed card) changes nothing.
  * @param {readonly ChatEntry[]} list in chat order @param {ChatEntry} entry @returns {ChatEntry[]}
  */
 export function addEntry(list, entry) {
   const old = list.find((e) => e.seq === entry.seq);
-  const next = old?.images && !entry.images ? { ...entry, images: old.images } : entry;
+  // The pictures and file names typed on this page stay on its entry (the server keeps neither).
+  const keepImages = old?.images && !entry.images;
+  const keepFiles = old?.files && !entry.files;
+  const next =
+    keepImages || keepFiles
+      ? {
+          ...entry,
+          ...(keepImages ? { images: old.images } : {}),
+          ...(keepFiles ? { files: old.files } : {}),
+        }
+      : entry;
   if (old && sameEntry(old, next)) return /** @type {ChatEntry[]} */ (list);
   const rest = old ? list.filter((e) => e !== old) : list;
   let i = rest.length;

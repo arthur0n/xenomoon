@@ -562,7 +562,7 @@
  * @typedef {{ type?: string, message?: { type?: string, subtype?: string }, [key: string]: unknown }} OutMsg */
 /** Browser -> server messages.
  * @typedef {(
- *   | { type: "user_input", text: string, images?: Array<{ media_type: string, data: string }>, cid?: string }
+ *   | { type: "user_input", text: string, images?: Array<{ media_type: string, data: string }>, files?: Array<import("./dropped-files.js").DroppedFile>, cid?: string }
  *   | { type: "reply", id: number, boot: string, payload: Reply, note?: string }
  *   | { type: "policy", value: string }
  *   | { type: "task_update", op: "update" | "remove", id: string, status?: string, answer?: string, typed?: boolean }

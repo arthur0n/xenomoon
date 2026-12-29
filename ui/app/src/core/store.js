@@ -20,7 +20,7 @@ import { reduce } from "./reducer.js";
  * @property {() => void} markClosed - socket closed; busy and thinking cleared
  * @property {() => void} markReconnecting - status "reconnecting…"
  * @property {() => void} markEnded - retries spent: running cleared, status "ended — refresh…"
- * @property {(text: string, images?: string[]) => string} addUser - a typed turn, pending until its `user_ack`; returns its cid
+ * @property {(text: string, images?: string[], files?: string[]) => string} addUser - a typed turn (`files`: the dropped files' names), pending until its `user_ack`; returns its cid
  * @property {(status: unknown) => void} markLiveSessions - one status stream message: its `sessionList` keys become `liveKeys` (#271); the same keys change nothing
  */
 
@@ -87,10 +87,15 @@ export function makeStore({ newCid = defaultCid } = {}) {
         session: { ...s.session, status: "ended — refresh for a new session" },
       }));
     },
-    addUser: (text, images) => {
+    addUser: (text, images, files) => {
       const cid = newCid();
       // Pending at the bottom of the chat until the server's `user_ack` brings its entry (#176).
-      const turn = { cid, text, ...(images?.length ? { images } : {}) };
+      const turn = {
+        cid,
+        text,
+        ...(images?.length ? { images } : {}),
+        ...(files?.length ? { files } : {}),
+      };
       update((s) => ({ ...s, pendingTurns: [...s.pendingTurns, turn] }));
       return cid;
     },

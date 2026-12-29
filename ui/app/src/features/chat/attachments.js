@@ -1,5 +1,7 @@
 // Pasted-image rules for the React composer, DOM-free: which clipboard items count,
-// when an image is kept or re-encoded and at what size, and the attachment list's operations.
+// when an image is kept or re-encoded and at what size, and the attachment list's operations;
+// what a dropped file is taken as (the file rules themselves: ui/lib/dropped-files.js).
+import { isPdfName, isTextName } from "../../../../lib/dropped-files.js";
 
 /** @typedef {{ media_type: string, data: string, dataUrl: string }} Attachment */
 /** @typedef {{ kind: string, type: string, getAsFile: () => File | null }} ClipboardItemLike */
@@ -25,16 +27,21 @@ export function pastedImageFiles(items) {
   });
 }
 
+/** Image types the agent does not take as they are: always re-encoded as JPEG. */
+export const CONVERTED_TYPES = Object.freeze(["image/bmp", "image/svg+xml"]);
+
 /**
- * Keep the image as read, or re-encode it as JPEG. Scale is
- * min(1, 2000 / longer side), so a file over 4 MB but at most 2000 px is re-encoded at its own size.
+ * Keep the image as read, or re-encode it as JPEG (drawn on white: JPEG has no transparency).
+ * Scale is min(1, 2000 / longer side), so a file over 4 MB but at most 2000 px, or a BMP or SVG,
+ * is re-encoded at its own size.
  * @param {{ size: number, type?: string, width: number, height: number }} image - the file's
- *   size and type, the decoded image's pixels (`type` does not change the plan)
+ *   size and type, the decoded image's pixels
  * @returns {{ keep: true } | { keep: false, width: number, height: number, type: "image/jpeg", quality: number }}
  */
-export function resizePlan({ size, width, height }) {
+export function resizePlan({ size, type = "", width, height }) {
   const side = Math.max(width, height);
-  if (size <= MAX_IMAGE_BYTES && side <= MAX_IMAGE_SIDE) return { keep: true };
+  const convert = CONVERTED_TYPES.includes(type);
+  if (!convert && size <= MAX_IMAGE_BYTES && side <= MAX_IMAGE_SIDE) return { keep: true };
   const scale = Math.min(1, MAX_IMAGE_SIDE / side);
   return {
     keep: false,
@@ -71,3 +78,20 @@ export const chatImages = (list) => list.map((a) => a.dataUrl);
 /** The `user_input` message's images. @param {readonly Attachment[]} list
  * @returns {{ media_type: string, data: string }[]} */
 export const imagesPayload = (list) => list.map(({ media_type, data }) => ({ media_type, data }));
+
+/** A dropped file read on the page: the rules' facts plus what is sent (dropped-files.js).
+ * @typedef {import("../../../../lib/dropped-files.js").FileFacts & { content: string }} SentFile */
+
+/** The `user_input` message's files: name, kind and content only.
+ * @param {readonly SentFile[]} list @returns {import("../../../../lib/dropped-files.js").DroppedFile[]} */
+export const filesPayload = (list) =>
+  list.map(({ name, kind, content }) => ({ name, kind, content }));
+
+/** What a dropped file is taken as, by its type and name: an image (the paste way), a PDF, a
+ * text file, or null (refused). @param {{ name: string, type: string }} file
+ * @returns {"image" | "pdf" | "text" | null} */
+export function dropKind({ name, type }) {
+  if (type.startsWith("image/")) return "image";
+  if (type === "application/pdf" || isPdfName(name)) return "pdf";
+  return isTextName(name) ? "text" : null;
+}

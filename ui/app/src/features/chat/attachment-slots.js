@@ -3,7 +3,10 @@
 // image never joins a later message; a send is refused while any slot is still reading.
 
 /** @typedef {import("./attachments.js").Attachment} Attachment */
-/** @typedef {{ id: number, state: "reading" | "ready" | "failed", attachment?: Attachment }} Slot */
+/** @typedef {import("./attachments.js").SentFile} SentFile */
+/** @typedef {{ id: number, state: "reading" | "ready" | "failed", attachment?: Attachment,
+ *   file?: SentFile }} Slot - a pasted or dropped image (`attachment`) or a dropped PDF or text
+ *   file (`file`) */
 
 /** Append one reading slot per id, in paste order. @param {readonly Slot[]} list
  * @param {readonly number[]} ids @returns {readonly Slot[]} */
@@ -27,6 +30,15 @@ function changeSlot(list, id, change) {
  * @param {Attachment} attachment @returns {readonly Slot[]} */
 export const resolveSlot = (list, id, attachment) =>
   changeSlot(list, id, (s) => ({ ...s, state: "ready", attachment }));
+
+/** The dropped file of slot `id` is read and kept. @param {readonly Slot[]} list @param {number} id
+ * @param {SentFile} file @returns {readonly Slot[]} */
+export const resolveFileSlot = (list, id, file) =>
+  changeSlot(list, id, (s) => ({ ...s, state: "ready", file }));
+
+/** The ready dropped files, in drop order. @param {readonly Slot[]} list @returns {SentFile[]} */
+export const readyFiles = (list) =>
+  list.flatMap((s) => (s.state === "ready" && s.file ? [s.file] : []));
 
 /** Slot `id` failed to read or decode: it is dropped; the other images of its paste stay.
  * @param {readonly Slot[]} list @param {number} id @returns {readonly Slot[]} */

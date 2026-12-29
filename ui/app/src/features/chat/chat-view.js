@@ -12,7 +12,7 @@ import { PASS_TOOL } from "../../../../lib/permission-buttons.js";
 export const STICK_PX = 80;
 
 /** What a message row draws: a chat entry, or a typed turn still pending (it has no place yet).
- * @typedef {Pick<ChatEntry, "kind" | "text" | "who" | "cid" | "images" | "paths">} MessageEntry */
+ * @typedef {Pick<ChatEntry, "kind" | "text" | "who" | "cid" | "images" | "files" | "paths">} MessageEntry */
 
 /**
  * A React key for one message row. A user turn with a `cid` is keyed by it (`u:<cid>`), so the
@@ -169,8 +169,10 @@ function entryRows(entry, approvals) {
     return entry.taskId ? [{ type: "board", key: boardKey(entry.taskId), taskId: entry.taskId }] : []; // prettier-ignore
   }
   if (entry.kind === "plan") return [{ type: "todo", key: TODO_KEY, todos: entry.todos ?? [] }];
-  // an owner turn of pictures only, on a page that did not type it (its pictures stay there)
-  if (entry.kind === "user" && !entry.text && !entry.images?.length) return [];
+  // an owner turn of pictures or files only, on a page that did not type it (they stay there)
+  if (entry.kind === "user" && !entry.text && !entry.images?.length && !entry.files?.length) {
+    return [];
+  }
   return [{ type: "entry", key: chatKey(entry), entry }];
 }
 
@@ -187,7 +189,7 @@ export function chatRows(chat, approvals, pending = []) {
     ...pending.map((t) => ({
       type: /** @type {const} */ ("entry"),
       key: `u:${t.cid}`,
-      entry: { kind: /** @type {const} */ ("user"), text: t.text, cid: t.cid, ...(t.images ? { images: t.images } : {}) }, // prettier-ignore
+      entry: { kind: /** @type {const} */ ("user"), text: t.text, cid: t.cid, ...(t.images ? { images: t.images } : {}), ...(t.files ? { files: t.files } : {}) }, // prettier-ignore
     })),
   ];
 }

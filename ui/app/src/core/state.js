@@ -14,16 +14,17 @@
 /** A chat-column entry, with the place the server stamped (`at`, `seq`, #176); it enters the chat
  * only through chat-entries.js addEntry. Entries are immutable.
  * `cid` is the client turn id of a user turn typed on this page or carried by a history item;
- * `images` are the pictures of a turn typed on this page (they stay on this page only).
+ * `images` are the pictures of a turn typed on this page (they stay on this page only), `files`
+ * the names of the files dropped with it (the same).
  * A "board" entry is where board question `taskId` was asked; its card is drawn there from the
  * `tasks` snapshot, `text` keeps the question. A "card" entry is where approval card `id` (of
  * server run `boot`) was asked. A "plan" entry is where the Plan card sits.
  * A banner with `paths` holds full paths the view shortens when it draws it (a denial's target).
- * @typedef {import("../../../lib/types.js").ChatEntry & { images?: string[] }} ChatEntry */
+ * @typedef {import("../../../lib/types.js").ChatEntry & { images?: string[], files?: string[] }} ChatEntry */
 
 /** A turn typed on this page that the server has not acknowledged (`user_ack`): drawn at the
  * bottom of the chat until its acknowledged entry takes its place.
- * @typedef {{ cid: string, text: string, images?: string[] }} PendingTurn */
+ * @typedef {{ cid: string, text: string, images?: string[], files?: string[] }} PendingTurn */
 
 /** An interactive card (ask | form | design | permission), settled in place when the user replies
  * or a newer screen replaces it. Server ids repeat after a restart; `key` is unique.

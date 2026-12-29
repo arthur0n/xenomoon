@@ -8,11 +8,18 @@ import {
   attachmentOf,
   chatImages,
   dataOf,
+  dropKind,
+  filesPayload,
   imagesPayload,
   pastedImageFiles,
   removeAttachment,
   resizePlan,
 } from "./attachments.js";
+import { deflateSync } from "node:zlib";
+import { drawOnWhite } from "./image-read.js";
+import { inflate } from "./file-read.js";
+import { sortDropped } from "./composer-files.js";
+import { WHY } from "../../../../lib/dropped-files.js";
 
 /** @param {string} kind @param {string} type @param {unknown} file */
 const item = (kind, type, file) => ({
@@ -94,6 +101,71 @@ void test("add appends in order; remove by index keeps the others' references", 
   assert.equal(left[0], a);
   assert.equal(left[1], c);
   assert.equal(list.length, 3);
+});
+
+void test("a BMP or SVG is always re-encoded as JPEG at its own size; a small PNG is kept", () => {
+  for (const type of ["image/bmp", "image/svg+xml"]) {
+    assert.deepEqual(resizePlan({ size: 10, type, width: 300, height: 200 }), {
+      keep: false,
+      width: 300,
+      height: 200,
+      type: "image/jpeg",
+      quality: JPEG_QUALITY,
+    });
+  }
+  assert.deepEqual(resizePlan({ size: 10, type: "image/png", width: 300, height: 200 }), {
+    keep: true,
+  });
+});
+
+void test("every JPEG is drawn on white first, so a clear pixel never turns black", () => {
+  /** @type {string[]} */
+  const calls = [];
+  const ctx = {
+    fillStyle: "",
+    /** @param {number[]} a */
+    fillRect: (...a) => {
+      calls.push(`fill ${ctx.fillStyle} ${a.join(",")}`);
+    },
+    /** @param {unknown[]} a */
+    drawImage: (...a) => {
+      calls.push(`draw ${a.slice(1).join(",")}`);
+    },
+  };
+  drawOnWhite(/** @type {never} */ (ctx), /** @type {never} */ ({}), { width: 4, height: 3 });
+  assert.deepEqual(calls, ["fill #ffffff 0,0,4,3", "draw 0,0,4,3"]);
+});
+
+void test("a dropped file is taken as an image (by type), a PDF, a text file, or nothing", () => {
+  assert.equal(dropKind({ name: "a.heic", type: "image/heic" }), "image");
+  assert.equal(dropKind({ name: "a.bmp", type: "image/bmp" }), "image");
+  assert.equal(dropKind({ name: "a.pdf", type: "" }), "pdf");
+  assert.equal(dropKind({ name: "x", type: "application/pdf" }), "pdf");
+  assert.equal(dropKind({ name: "main.py", type: "" }), "text");
+  for (const name of ["a.zip", "movie.mp4", "setup.exe"]) {
+    assert.equal(dropKind({ name, type: "" }), null, name);
+  }
+});
+
+void test("a dropped image goes the paste way; other kinds are refused by name", () => {
+  const heic = new File(["x"], "photo.heic", { type: "image/heic" });
+  const notes = new File(["x"], "notes.md", { type: "" });
+  const zip = new File(["x"], "a.zip", { type: "application/zip" });
+  const sorted = sortDropped([heic, notes, zip]);
+  assert.deepEqual(sorted.images, [heic]);
+  assert.deepEqual(sorted.docs, [{ file: notes, kind: "text" }]);
+  assert.deepEqual(sorted.refused, [{ name: "a.zip", why: WHY.type }]);
+});
+
+void test("the page's inflate stops past its bound and rejects; within it, it returns the bytes", async () => {
+  const data = new Uint8Array(deflateSync(new Uint8Array(100_000).fill(32)));
+  await assert.rejects(inflate(data, 50_000));
+  assert.equal((await inflate(data, 100_000)).length, 100_000);
+});
+
+void test("the files payload is name, kind and content only", () => {
+  const f = { name: "a.txt", kind: /** @type {const} */ ("text"), bytes: 2, content: "hi" };
+  assert.deepEqual(filesPayload([f]), [{ name: "a.txt", kind: "text", content: "hi" }]);
 });
 
 void test("the chat gets data URLs; the payload gets media_type + data only", () => {

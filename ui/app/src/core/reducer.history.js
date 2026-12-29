@@ -37,14 +37,19 @@ function planList(todos, entries) {
   return list && JSON.stringify(list) !== JSON.stringify(todos) ? list : todos;
 }
 
-/** The entries, each user entry with the pictures of the pending turn of its `cid`: the server
- * keeps no pictures, so a turn's pictures move onto its entry before the turn leaves `pendingTurns`
- * (user_ack and history alike). @param {readonly ChatEntry[]} entries
+/** The entries, each user entry with the pictures and file names of the pending turn of its
+ * `cid`: the server keeps neither, so they move onto its entry before the turn leaves
+ * `pendingTurns` (user_ack and history alike). @param {readonly ChatEntry[]} entries
  * @param {readonly PendingTurn[]} turns @returns {ChatEntry[]} */
 export function withTurnImages(entries, turns) {
   return entries.map((e) => {
     const turn = e.kind === "user" && e.cid ? turns.find((t) => t.cid === e.cid) : undefined;
-    return turn?.images ? { ...e, images: turn.images } : e;
+    if (!turn?.images && !turn?.files) return e;
+    return {
+      ...e,
+      ...(turn.images ? { images: turn.images } : {}),
+      ...(turn.files ? { files: turn.files } : {}),
+    };
   });
 }
 

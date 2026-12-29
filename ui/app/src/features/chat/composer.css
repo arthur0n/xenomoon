@@ -75,6 +75,32 @@
   display: flex;
   flex-direction: column;
   gap: 9px;
+  border-radius: var(--radius);
+  outline: 1px dashed transparent;
+  outline-offset: 4px;
+}
+
+/* The whole chat box is the drop area: lit while a file is over it. */
+.composer-inner.drop-over {
+  outline-color: var(--accent-border);
+  background: var(--accent-dim);
+}
+
+/* A dropped PDF or text file's chip: its name and size. */
+.attach-file {
+  padding: 0 6px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.attach-size {
+  opacity: 0.65;
+}
+
+/* One line per refused file: its name and why. */
+.composer-refused {
+  font-size: 12px;
+  color: var(--amber);
 }
 
 /* Running agents — a status strip at the bottom of the chat (above the

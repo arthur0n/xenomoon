@@ -9,7 +9,7 @@ import { issueLabel } from "../../lib/issue-ref.js";
 import { REMOVE_PRESET } from "../../lib/question-preset.js";
 import { cancelKimiBoardTask } from "../mcp-tools/kimi-tool.js";
 import { acceptReview } from "../mcp-tools/publish-accept.js";
-import { userInputTurn } from "./user-input.js";
+import { refusedBanner, userInput } from "./user-input.js";
 import { features } from "./feature-port.js";
 import { POLICIES, PROJECT_DIR } from "./config.js";
 import { applyAnswer } from "./connection.js";
@@ -354,8 +354,11 @@ function handleUserInput(msg, { send, inbox, holder, session }) {
   if (pruned) send({ type: "tasks", tasks: pruned });
   // The owner spoke: a text wait no longer stands, and the next one may be sent back again (#153).
   if (holder.textWait) Object.assign(holder.textWait, { sent: false, line: "" });
-  // Pasted images ride along as base64 image blocks ahead of the text.
-  inbox.push(userInputTurn(msg));
+  // Pasted images ride along as base64 image blocks ahead of the text, dropped files as document
+  // blocks; a file the server refuses is left out, named to the agent and in one banner line.
+  const { turn, refused } = userInput(msg);
+  inbox.push(turn);
+  if (refused.length) send({ type: "status", text: refusedBanner(refused) });
   // The page shows this turn as pending until the ack; the ack's chat entry (stamped in deliver)
   // takes its place in the chat. An image-only turn has no text, so no history item. A turn with no
   // valid cid gets an id of the server's own, so its owner entry is made the same way.

@@ -2,10 +2,11 @@
 // pasted-image rules in attachments.js): the send flow and its order, the send button's label and class,
 // the send key, and the box's grown height.
 
-import { chatImages, imagesPayload } from "./attachments.js";
+import { chatImages, filesPayload, imagesPayload } from "./attachments.js";
 
 /** @typedef {import("../../core/store.js").AppStore} AppStore */
 /** @typedef {import("./attachments.js").Attachment} Attachment */
+/** @typedef {import("./attachments.js").SentFile} SentFile */
 
 /** The tallest the input box grows, in px. */
 export const MAX_COMPOSER_HEIGHT = 120;
@@ -38,14 +39,21 @@ export const grownHeight = (scrollHeight) => Math.min(scrollHeight, MAX_COMPOSER
  * @param {{ store: Pick<AppStore, "addUser" | "update">, send: (msg: object) => void,
  *   onSent?: () => void }} deps
  * @param {readonly Attachment[]} [attachments] - pasted images going out with this message
+ * @param {readonly SentFile[]} [files] - dropped PDF and text files going out with it; the chat
+ *   turn shows their names
  * @returns {boolean} whether a message went out (the caller then clears the box and attachments)
  */
-export function sendComposer(value, { store, send, onSent }, attachments = []) {
+export function sendComposer(value, { store, send, onSent }, attachments = [], files = []) {
   const text = value.trim();
-  if (!text && !attachments.length) return false;
-  const cid = store.addUser(text, chatImages(attachments));
+  if (!text && !attachments.length && !files.length) return false;
+  const cid = store.addUser(
+    text,
+    chatImages(attachments),
+    files.map((f) => f.name),
+  );
   store.update((s) => ({ ...s, thinking: { active: true, label: THINKING_LABEL } }));
-  send({ type: "user_input", text, images: imagesPayload(attachments), cid });
+  const sent = files.length ? { files: filesPayload(files) } : {};
+  send({ type: "user_input", text, images: imagesPayload(attachments), ...sent, cid });
   store.update((s) => ({ ...s, busy: true, session: { ...s.session, status: "running" } }));
   onSent?.();
   return true;

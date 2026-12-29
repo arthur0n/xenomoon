@@ -41,6 +41,15 @@ void test("a user entry with images renders the images, then the text", () => {
   assert.equal(bubble?.lastChild?.textContent, "see\nthese");
 });
 
+void test("a user entry with dropped files shows their names before the text (#310)", () => {
+  const { container } = mount(
+    <Message entry={{ kind: "user", text: "read", files: ["a.md", "b.pdf"] }} />,
+  );
+  const names = [...container.querySelectorAll(".msg-user .msg-file")].map((s) => s.textContent);
+  assert.deepEqual(names, ["a.md", "b.pdf"]);
+  assert.equal(container.querySelector(".msg-user")?.lastChild?.textContent, "read");
+});
+
 void test("the .msg-user rule keeps line breaks and wraps long words (read from the stylesheet)", () => {
   // happy-dom computes no layout, so the style is proven from the file itself.
   const css = readFileSync(new URL("./chat.css", import.meta.url), "utf8");

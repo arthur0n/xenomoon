@@ -1,29 +1,22 @@
-// The composer zone: the quick-fill chips, pasted images
-// (#composer-attachments), the input box that grows to 120 px, the send button (always Send; gray
+// The composer zone: the quick-fill chips, pasted images and dropped files (ComposerFiles.jsx, in
+// its own guard), the input box that grows to 120 px, the send button (always Send; gray
 // while busy, #304), the hold-to-talk mic (MicButton.jsx) and the hints; the transcript chip opens
-// TranscriptModal, which sits in its own guard.
-// Rules: composer-send.js, attachments.js, attachment-slots.js; image decoding: image-read.js.
-import { useEffect, useRef, useState } from "react";
+// TranscriptModal, which sits in its own guard. The whole box is the drop area.
+// Rules: composer-send.js, attachments.js, attachment-slots.js; attachments: composer-files.js.
+import { useEffect, useRef } from "react";
 import { appStore, useStore } from "../../core/store.js";
 import { grownHeight, isSendKey, sendClass, sendComposer, sendLabel } from "./composer-send.js";
 import { applyRequest, onComposerRequest } from "./composer-text.js";
 import { pastedImageFiles } from "./attachments.js";
-import {
-  addSlots,
-  canSendNow,
-  failSlot,
-  readyAttachments,
-  removeSlot,
-  resolveSlot,
-} from "./attachment-slots.js";
-import { readImage } from "./image-read.js";
+import { canSendNow, readyAttachments, readyFiles } from "./attachment-slots.js";
+import { useComposerFiles } from "./composer-files.js";
+import ComposerFiles from "./ComposerFiles.jsx";
 import MicButton, { useDictation } from "./MicButton.jsx";
 import { modals } from "../../core/modals.js";
 import TranscriptModal, { transcriptFrame } from "../sessions/TranscriptModal.jsx";
 import { WindowGuard } from "../../components/WindowGuard.jsx";
+import { PartGuard } from "../../components/PartGuard.jsx";
 import { QUICK_CHIPS } from "./quick-chips.js";
-
-/** @typedef {import("./attachment-slots.js").Slot} Slot */
 
 /** @param {HTMLTextAreaElement} box - re-measure and grow */
 function autoGrow(box) {
@@ -45,9 +38,8 @@ export default function Composer({ send, store = appStore }) {
   const busy = useStore((s) => s.busy, store);
   /** @type {import("react").RefObject<HTMLTextAreaElement | null>} */
   const boxRef = useRef(null);
-  /** @type {[readonly Slot[], import("react").Dispatch<import("react").SetStateAction<readonly Slot[]>>]} */
-  const [slots, setSlots] = useState(/** @type {readonly Slot[]} */ ([]));
-  const nextId = useRef(0);
+  const files = useComposerFiles(store);
+  const { slots } = files;
   /** @type {import("react").RefObject<HTMLButtonElement | null>} */
   const micRef = useRef(null);
   /** @type {import("react").RefObject<HTMLDivElement | null>} */
@@ -60,52 +52,26 @@ export default function Composer({ send, store = appStore }) {
       if (boxRef.current) autoGrow(boxRef.current);
     },
   });
-  const alive = useRef(false);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
   const sendable = canSendNow(slots);
 
   const sendNow = () => {
     const box = boxRef.current;
-    // While an image is still being read the send is refused, so it neither goes without it nor
-    // joins the next message.
+    // While an image or file is still being read the send is refused, so it neither goes without
+    // it nor joins the next message.
     if (!box || !sendable) return;
     // onSent: a hold still open belongs to the sent message, so its late speech must not land in
     // the next draft (an image-only send leaves the box "" as it was; the outside-change check
     // misses it).
     const deps = { store, send, onSent: cancelDictation };
-    if (!sendComposer(box.value, deps, readyAttachments(slots))) return;
+    if (!sendComposer(box.value, deps, readyAttachments(slots), readyFiles(slots))) return;
     box.value = "";
-    setSlots([]);
+    files.clear();
     autoGrow(box);
   };
 
   /** @param {import("react").ClipboardEvent<HTMLTextAreaElement>} e */
   const onPaste = (e) => {
-    const files = pastedImageFiles(e.clipboardData.items);
-    if (!files.length) return;
-    e.preventDefault();
-    const reads = files.map((file) => ({ file, id: ++nextId.current }));
-    setSlots((list) =>
-      addSlots(
-        list,
-        reads.map((r) => r.id),
-      ),
-    );
-    reads.forEach(({ file, id }) => {
-      void readImage(file).then(
-        (att) => {
-          if (alive.current) setSlots((list) => resolveSlot(list, id, att));
-        },
-        () => {
-          if (alive.current) setSlots((list) => failSlot(list, id));
-        },
-      );
-    });
+    files.onPasteImages(e, pastedImageFiles(e.clipboardData.items));
   };
 
   // Requests from other features (fillComposer / appendToComposer); StrictMode-safe: the channel
@@ -120,7 +86,11 @@ export default function Composer({ send, store = appStore }) {
 
   return (
     <div className="composer-zone">
-      <div className="composer-inner">
+      {/* the whole chat box is the drop area, lit while a file is over it */}
+      <div
+        className={files.over ? "composer-inner drop-over" : "composer-inner"}
+        {...files.dropProps}
+      >
         <div className="quick-actions">
           {QUICK_CHIPS.map((c) => (
             <button
@@ -147,21 +117,9 @@ export default function Composer({ send, store = appStore }) {
         <WindowGuard name="transcript" part="Transcript window" frame={transcriptFrame}>
           <TranscriptModal send={send} />
         </WindowGuard>
-        <div className="composer-attachments" id="composer-attachments" hidden={slots.length === 0}>
-          {slots.map((slot) => (
-            <span className="attach-chip" key={slot.id}>
-              {slot.attachment ? <img src={slot.attachment.dataUrl} alt="pasted image" /> : "…"}
-              <button
-                title="Remove image"
-                onClick={() => {
-                  setSlots((list) => removeSlot(list, slot.id));
-                }}
-              >
-                ✕
-              </button>
-            </span>
-          ))}
-        </div>
+        <PartGuard part="file list">
+          <ComposerFiles slots={slots} refused={files.refused} onRemove={files.remove} />
+        </PartGuard>
         <div className="composer">
           <textarea
             id="composer-input"
@@ -185,7 +143,8 @@ export default function Composer({ send, store = appStore }) {
         </div>
         <div className="composer-dictation-hint" id="mic-hint" role="status" ref={micHintRef} />
         <div className="composer-hint">
-          Enter to send · Shift+Enter for newline · paste images · hold the mic to dictate
+          Enter to send · Shift+Enter for newline · paste images · drop files · hold the mic to
+          dictate
         </div>
       </div>
     </div>

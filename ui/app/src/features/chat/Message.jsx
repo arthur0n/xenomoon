@@ -1,5 +1,5 @@
 // One chat entry: a user turn
-// (`div.msg-user`, attached images then text), an agent message (`div.msg-agent`: who, copy button,
+// (`div.msg-user`, attached images, dropped file names, then text), an agent message (`div.msg-agent`: who, copy button,
 // markdown body) or a session banner (`div.session-banner`).
 import { useEffect, useState } from "react";
 import AgentAvatar from "../../components/AgentAvatar.jsx";
@@ -61,6 +61,11 @@ export default function Message({ entry }) {
         {(entry.images ?? []).map((src, i) => (
           // an entry's images never change, so the position is a stable key
           <img key={String(i)} className="msg-image" src={src} alt="attached image" />
+        ))}
+        {(entry.files ?? []).map((name, i) => (
+          <span key={`f${String(i)}`} className="msg-file">
+            {name}
+          </span>
         ))}
         {text || null}
       </div>

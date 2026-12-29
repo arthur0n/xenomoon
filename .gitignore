@@ -63,6 +63,8 @@ plugin/.xenomoon/
 # construction.
 
 .claude/token-audits/history.html
+# The measure kept before a token fix (/token-audit-fix).
+.claude/token-audits/*.local.json
 
 # Which project a harvest label stands for, and its sessions (/harvest-sessions): names a project.
 .claude/framework-audits/*.local.json

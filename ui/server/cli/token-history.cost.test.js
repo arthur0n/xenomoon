@@ -1,5 +1,4 @@
-// A session's cost is the last `total_cost_usd` of its result events (the field is cumulative),
-// and a record without `costMethod` is marked inflated in both generated views. Temp files only.
+// A session's cost is what the SDK's cost counter rose in its log, and a record without `costMethod` is marked inflated in both generated views. Temp files only.
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
@@ -32,8 +31,42 @@ test("globalSnapshot: the same session counts its last total_cost_usd, not the s
   assert.equal(globalSnapshot(logDir).cost, 0.4);
 });
 
+test("measure: a resumed session costs its own part, and tokens include sub-agents", () => {
+  const d = testTempDir("token-history-resumed-");
+  const line = (/** @type {object} */ message) => JSON.stringify({ message });
+  const at = (/** @type {number} */ cost) =>
+    line({ type: "result", session_id: "s1", total_cost_usd: cost, usage: { input_tokens: 1 } });
+  const call = (/** @type {string} */ id, /** @type {string} */ agent) =>
+    line({
+      type: "assistant",
+      subagent_type: agent,
+      message: { id, usage: { cache_read_input_tokens: 50 } },
+    });
+  writeFileSync(path.join(d, "session-a.ndjson"), [at(3), at(10)].join("\n"));
+  writeFileSync(
+    path.join(d, "session-b.ndjson"),
+    [call("m1", "tester"), call("m1", "tester"), at(11), at(14)].join("\n"),
+  );
+  const m = measure(["b"], () => d);
+  assert.equal(m.cost, 4);
+  assert.equal(m.cacheRead, 50);
+  assert.deepEqual(m.byAgent, { tester: 50 });
+  assert.equal(globalSnapshot(() => d).cost, 14);
+  assert.deepEqual(m.estimatedSessions, ["b"], "no modelUsage says what b carried in");
+  assert.equal(globalSnapshot(() => d).estimatedSessions, 1);
+});
+
+test("a record whose cost holds an estimated start is marked in both views", () => {
+  const r = rec("2026-12-20", 1, "rise");
+  r.covered.estimatedSessions = ["s"];
+  r.global.estimatedSessions = 3;
+  const md = renderMd({ records: [r] });
+  assert.match(md, /\| 9 \(1 estimated\) \|.*\| 9 \(3 estimated\) \|/);
+  assert.match(renderHtml({ records: [r] }), /\$9 \(1 estimated\)<.*\$9 \(3 estimated\)</s);
+});
+
 /** Both methods are `costMethod`, as `append` writes them.
- * @param {string} date @param {number} costPerTurn @param {"last"} [costMethod] @returns {RunRecord} */
+ * @param {string} date @param {number} costPerTurn @param {"last" | "rise"} [costMethod] @returns {RunRecord} */
 const rec = (date, costPerTurn, costMethod) => ({
   date,
   sessions: ["s"],
@@ -87,6 +120,20 @@ test("renderMd: only the record without costMethod is marked inflated (summed)",
     new RegExp(`\\| 9 ${INFLATED.replace(/[()]/g, "\\$&")} \\|`),
   );
   assert.doesNotMatch(row("2026-12-14") ?? "", /inflated/);
+});
+
+test("a record without the sub-agents is marked main only, with no hit-rate difference to a new one", () => {
+  const old = { ...rec("2026-12-01", 5), method: /** @type {const} */ ("main-only") };
+  const now = rec("2026-12-14", 1, "rise");
+  now.method = "all-agents";
+  now.global.hitRate = 90;
+  const rows = renderMd({ records: [old, now] }).split("\n");
+  assert.match(
+    rows.find((l) => l.startsWith("| 2026-12-01 ")) ?? "",
+    /0k main only .*0k main only/,
+  );
+  assert.doesNotMatch(rows.find((l) => l.startsWith("| 2026-12-14 ")) ?? "", /main only/);
+  assert.doesNotMatch(renderHtml({ records: [old, now] }), /▲90/);
 });
 
 test("renderHtml: inflated mark, and no $/turn difference across methods, only within one", () => {

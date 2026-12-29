@@ -43,6 +43,7 @@ log: one gatherer per project does.
   - `harvest.local.json`, git-ignored: per label the folder, the domain and the session tags
     harvested, `{"project-A": {"dir": "…", "domain": "…", "sessions": ["<tag>"]}}`. It is the only
     place that ties a label to a project. A label stays with its project in later runs.
+    `costSessions` in an entry is the list of `/token-audit`: keep it.
   - `harvested-sessions.txt`, committed: one line per run with dates and counts only.
 
 ## Steps

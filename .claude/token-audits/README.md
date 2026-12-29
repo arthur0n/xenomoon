@@ -8,51 +8,53 @@ framework-quality issue, that is a **manual hand-off** to the human, never an au
 ## The closed loop
 
 ```
-/token-audit       Measure → File     (find offenders, record numbers, add a finding line per opportunity)
-/token-audit-fix   Fix → Verify (Δ)   (apply the deterministic replacement, prove before/after, write the fix record)
+/token-audit       Measure → File     (session-cost.js on every hub project, a finding line per row over the threshold)
+/token-audit-fix   Fix → Verify (Δ)   (apply it, run session-cost.js again with --compare, write the fix record)
                    → Adapt            (moved:false is honest — revert/rethink on no-move)
 ```
 
 ## Where each thing lives
 
-| what                                    | where                                                                                                                          | who writes it                                  |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
-| numbers of every run + covered sessions | `history.json` — **PERMANENT** append-only (`records[]`, `covered[]`); never pruned                                            | `token-history.js` only                        |
-| trend table + opportunity outcomes      | `history.md`, `history.html` — GENERATED views of `history.json`                                                               | `token-history.js render`                      |
-| an open opportunity                     | one line of the framework repo's index issue of open findings (`id · verdict · sentence`)                                      | `issuekit finding add \| list \| done` only    |
-| a landed fix                            | a `findings` record in `docs/library/findings/` that names what holds it (`--held-by`); `index.md` there is the generated list | `library-records.js new`; `finding done` needs |
+| what                               | where                                                                                                                          | who writes it                                  |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
+| numbers of every run               | `history.json` — **PERMANENT** append-only (`records[]`); never pruned                                                         | `token-history.js` only                        |
+| sessions already measured          | `costSessions` per label in `.claude/framework-audits/harvest.local.json` (git-ignored)                                        | `/token-audit`                                 |
+| the measure before a fix           | `<id>.before.local.json` here (git-ignored)                                                                                    | `/token-audit-fix`                             |
+| trend table + opportunity outcomes | `history.md`, `history.html` — GENERATED views of `history.json`                                                               | `token-history.js render`                      |
+| an open opportunity                | one line of the framework repo's index issue of open findings (`id · verdict · sentence`)                                      | `issuekit finding add \| list \| done` only    |
+| a landed fix                       | a `findings` record in `docs/library/findings/` that names what holds it (`--held-by`); `index.md` there is the generated list | `library-records.js new`; `finding done` needs |
 
-## The measurement CLI — `ui/server/cli/token-history.js` (`npm run token-history`)
+## The measure — `ui/server/cli/session-cost.js` (`npm run session-cost`)
 
-Numbers are captured **deterministically by the script**, never as an LLM prose guess.
+It prints where the tokens of the sessions went, by label only; its first comment lists the flags. The
+same command before and after a fix, with `--json` and then `--compare`, is the proof.
+
+## The history — `ui/server/cli/token-history.js` (`npm run token-history`)
 
 ```bash
-node ui/server/cli/token-history.js uncovered [--project <name|dir>] [--json]   # logs not covered: real | stub | in progress
-node ui/server/cli/token-history.js append --sessions a,b --offender "…" --opp id:55000 --note "…"   # also marks a,b audited
-node ui/server/cli/token-history.js cover --project <name|dir> (--sessions a,b | --before YYYY-MM-DD) --note "…"   # skipped on purpose
-node ui/server/cli/token-history.js snapshot --sessions a,b   # print metrics, write nothing (fix-arm BEFORE/AFTER)
+node ui/server/cli/token-history.js append --sessions a,b --offender "…" --opp id:55000 --note "…"
+node ui/server/cli/token-history.js snapshot --sessions a,b   # print metrics, write nothing
 node ui/server/cli/token-history.js snapshot --global         # the longitudinal trend line
 node ui/server/cli/token-history.js land --opp id --moved true|false|pending [--delta-tok N] [--delta-cost N] [--result "…"]
 node ui/server/cli/token-history.js pending [--json]          # opportunities awaiting confirmation
 node ui/server/cli/token-history.js recost --date YYYY-MM-DD --sessions a,b --project <name|dir>   # recompute one record's cost
 ```
 
-`append`, `snapshot`, `cover`, `uncovered` and `recost` read the session logs of the install's
-projects. `--project <name|dir>` picks one: a name from the `projects` map of `.xenomoon.json` (a name
-wins over a path of the same spelling), or else a project directory. Without the flag, an install with
-one project uses it; an install with several asks for `--project <name>` (`uncovered` lists them all).
+`append`, `snapshot` and `recost` read the session logs of one project. `--project <name|dir>` picks it:
+a name from the `projects` map of this checkout's `.xenomoon.json` (a name wins over a path of the same
+spelling), or else a project directory, which works from any checkout. Without the flag, an install with
+one project uses it; an install with several asks for `--project <name>`.
 
-`covered[]` holds `{project, tag, how, note}`: `project` is a short hash of the project's folder name,
-`how` is `audited` (`append`) or `skipped` (`cover`). A stub is never stored: `uncovered` prints it as a
-stub each run, from the file as it is then.
+`covered[]` is frozen: the 123 sessions covered before `costSessions`, kept as written.
 
-A session's cost is the **last** `total_cost_usd` of its log (the field is cumulative). A run record
-carries `costMethod: "last"`; an older record without it is shown as "inflated (summed)", and no dollar
-difference is shown between rows of different methods.
+`total_cost_usd` is a counter of the SDK session that goes on in the next log when the session is resumed.
+A session's cost is what it **rose** in that log, and its tokens count the sub-agents too
+(`ui/lib/session-usage.js` holds the rule). A run record carries `costMethod: "rise"` and
+`method: "all-agents"`. Older records keep their numbers and say how they were made: `costMethod: "last"`
+is the last value of the log, none is every value summed ("inflated (summed)"), and `method: "main-only"`
+leaves the sub-agents out. No difference is shown between rows of different methods.
 
-**Never edit `history.json` / `history.md` by hand — go through the CLI.** It is self-contained
-(its own NDJSON parser; no import of the framework's `usage.js`) so the token loop can evolve its
-metrics without touching framework code — leave the small parse duplication alone.
+**`history.json` and `history.md` are written by the CLI.**
 
 ## Reading the trend
 

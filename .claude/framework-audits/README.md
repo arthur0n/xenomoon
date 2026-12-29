@@ -7,7 +7,7 @@ A fixed finding is a **record** in `docs/library/findings/`. No file in this fol
 
 - **`harvested-sessions.txt`** — `/harvest-sessions` coverage: one line per run, dates and counts only.
 - **`harvest.local.json`** — git-ignored: which project each harvest label stands for, and the session
-  tags already harvested. It names projects, so it is never committed.
+  tags already harvested (`sessions`) and already measured by `/token-audit` (`costSessions`). It names projects, so it is never committed.
 
 ## Open findings — `issuekit finding`
 

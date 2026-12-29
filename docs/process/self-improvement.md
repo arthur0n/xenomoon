@@ -50,10 +50,11 @@ All are **manual, human-run**. `append` commands never apply; `apply` commands n
 
 ## Token audit — a parallel loop
 
-`/token-audit` runs the same report-only shape on **separate** data
-(`.claude/token-audits/history.json`, written by `token-history.js`): it scans the 2 newest uncovered
-session logs for agent/LLM turns that could be made deterministic, records the run, and adds a finding
-line per opportunity; a landed fix is a `findings` record too. Same discipline (report +
+`/token-audit` runs the same report-only shape on cost: `ui/server/cli/session-cost.js` measures the
+newest finished sessions of every project of the hub, one gatherer per project judges the ten biggest
+items, and what passes the threshold becomes a finding line with its measure. `/token-audit-fix` runs the
+same script before and after a fix. The numbers of each run are in `.claude/token-audits/history.json`
+(written by `token-history.js`); a landed fix is a `findings` record too. Same discipline (report +
 propose, human decides), different target (token cost, not framework quality).
 
 ## See also

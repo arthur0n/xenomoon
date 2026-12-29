@@ -1,22 +1,14 @@
-// The covered list (`cover`, `uncovered`, `append`) and `recost`: the CLI runs against temp project
-// folders and a temp history folder (XENOMOON_TOKEN_HISTORY_DIR), never the real history.json.
+// How a log reads (`classifyLog`), `append` and `recost`: the CLI runs against temp project folders
+// and a temp history folder (XENOMOON_TOKEN_HISTORY_DIR), never the real history.json.
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import {
-  appendFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { testTempDir } from "../../lib/test-temp-dir.js";
 import { parseJSON } from "../../lib/json.js";
-import { classifyLog, projectKey } from "./token-history.covered.js";
+import { classifyLog } from "./token-history.covered.js";
 import { resolveLogDir } from "./token-history.measure.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -58,13 +50,6 @@ const run = (hist, args) =>
 const load = (hist) =>
   /** @type {any} */ (parseJSON(readFileSync(path.join(hist, "history.json"), "utf8")));
 
-test("projectKey: the first 8 hex of the sha256 of the project's folder name, not of its path", () => {
-  const want = createHash("sha256").update("alpha").digest("hex").slice(0, 8);
-  assert.equal(projectKey("/x/y/alpha"), want);
-  assert.equal(projectKey("/other/alpha/"), want);
-  assert.notEqual(projectKey("/x/y/beta"), want);
-});
-
 test("classifyLog: result → real, tool use only → in-progress, neither → stub", () => {
   const p = project("cls", { r: [TOOL, RESULT(1)], i: [SYSTEM, TOOL], s: [SYSTEM] });
   assert.equal(classifyLog(path.join(p.logDir, "session-r.ndjson")), "real");
@@ -72,95 +57,20 @@ test("classifyLog: result → real, tool use only → in-progress, neither → s
   assert.equal(classifyLog(path.join(p.logDir, "session-s.ndjson")), "stub");
 });
 
-test("cover: a tag with no log is refused and no history file is written", () => {
-  const p = project("refuse", { a: [RESULT(1)] });
-  const hist = histDir();
-  const r = run(hist, ["cover", "--project", p.dir, "--sessions", "a,nope", "--note", "x"]);
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /nope/);
-  assert.equal(existsSync(path.join(hist, "history.json")), false);
-});
-
-test("cover --before: only real sessions are stored as skipped; stub, in-progress and covered are counted", () => {
-  const p = project("before", {
-    "2026-12-01T00-00-00-000Z": [RESULT(1)],
-    "2026-12-02T00-00-00-000Z": [SYSTEM],
-    "2026-12-03T00-00-00-000Z": [TOOL],
-    "2026-12-20T00-00-00-000Z": [RESULT(1)],
-  });
-  const hist = histDir();
-  const args = ["cover", "--project", p.dir, "--before", "2026-12-14", "--note", "not audited"];
-  const first = run(hist, args);
-  assert.equal(first.status, 0, first.stderr);
-  assert.match(first.stdout, /covered 1 .* 0 already covered, 1 stub\(s\), 1 in progress/);
-  assert.deepEqual(load(hist).covered, [
-    {
-      project: projectKey(p.dir),
-      tag: "2026-12-01T00-00-00-000Z",
-      how: "skipped",
-      note: "not audited",
-    },
-  ]);
-  const again = run(hist, args);
-  assert.match(again.stdout, /covered 0 .* 1 already covered/);
-  assert.equal(load(hist).covered?.length, 1);
-});
-
-test("the same tag in two projects stays two entries, and neither project name is in the file", () => {
-  const base = mkdtempSync(path.join(tmp, "two-"));
-  const a = project("alphaproj", { t1: [RESULT(1)] }, base);
-  const b = project("betaproj", { t1: [RESULT(2)] }, base);
-  const hist = histDir();
-  for (const p of [a, b])
-    assert.equal(
-      run(hist, ["cover", "--project", p.dir, "--sessions", "t1", "--note", "n"]).status,
-      0,
-    );
-  const text = readFileSync(path.join(hist, "history.json"), "utf8");
-  assert.deepEqual(
-    load(hist).covered?.map((e) => e.project),
-    [projectKey(a.dir), projectKey(b.dir)],
-  );
-  assert.doesNotMatch(text, /alphaproj|betaproj/);
-  assert.doesNotMatch(text, new RegExp(base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-});
-
-test("uncovered: a stub is printed as a stub, never stored, and as real once it gets a turn", () => {
-  const p = project("grow", { g: [SYSTEM], done: [RESULT(1)] });
-  const hist = histDir();
-  writeFileSync(path.join(hist, "history.json"), JSON.stringify({ records: [] }));
-  const json = () =>
-    /** @type {{ logs: unknown }[]} */ (
-      parseJSON(run(hist, ["uncovered", "--project", p.dir, "--json"]).stdout)
-    )[0]?.logs;
-  assert.deepEqual(json(), [
-    { tag: "done", class: "real" },
-    { tag: "g", class: "stub" },
-  ]);
-  assert.equal(
-    run(hist, ["cover", "--project", p.dir, "--sessions", "g", "--note", "n"]).status,
-    0,
-  );
-  assert.equal(load(hist).covered, undefined);
-  appendFileSync(path.join(p.logDir, "session-g.ndjson"), RESULT(3) + "\n");
-  assert.deepEqual(json(), [
-    { tag: "done", class: "real" },
-    { tag: "g", class: "real" },
-  ]);
-});
-
-test("append: the record carries costMethod last and its sessions are covered as audited", () => {
+test("append: the record says its methods, and the frozen covered list stays as it is", () => {
   const p = project("app", { s1: [RESULT(0.1), RESULT(0.5)] });
   const hist = histDir();
+  const covered = [{ project: "0123abcd", tag: "old", how: "audited", note: "n" }];
+  writeFileSync(path.join(hist, "history.json"), JSON.stringify({ records: [], covered }));
   const r = run(hist, ["append", "--project", p.dir, "--sessions", "s1", "--note", "nt"]);
   assert.equal(r.status, 0, r.stderr);
   const h = load(hist);
-  assert.equal(h.records[0]?.costMethod, "last");
-  assert.equal(h.records[0]?.globalCostMethod, "last");
+  assert.equal(h.records[0]?.costMethod, "rise");
+  assert.equal(h.records[0]?.globalCostMethod, "rise");
+  assert.equal(h.records[0]?.method, "all-agents");
   assert.equal(h.records[0]?.covered.cost, 0.5);
-  assert.deepEqual(h.covered, [
-    { project: projectKey(p.dir), tag: "s1", how: "audited", note: "nt" },
-  ]);
+  assert.deepEqual(h.covered, covered);
+  assert.doesNotMatch(JSON.stringify(h), new RegExp(path.basename(p.base)));
 });
 
 test("append: a stub or an in-progress session is refused and no history file is written", () => {
@@ -171,17 +81,6 @@ test("append: a stub or an in-progress session is refused and no history file is
     assert.equal(r.status, 1, bad);
     assert.match(r.stderr, new RegExp(`not a finished session .*${bad} \\(`), bad);
     assert.equal(existsSync(path.join(hist, "history.json")), false, bad);
-  }
-});
-
-test("cover --before: a value that is not a calendar date is refused before anything is written", () => {
-  const p = project("baddate", { "2026-12-01T00-00-00-000Z": [RESULT(1)] });
-  for (const before of ["tomorrow", "2026-02-30", "2026-1-05"]) {
-    const hist = histDir();
-    const r = run(hist, ["cover", "--project", p.dir, "--before", before, "--note", "n"]);
-    assert.equal(r.status, 1, before);
-    assert.match(r.stderr, /not a calendar date/, before);
-    assert.equal(existsSync(path.join(hist, "history.json")), false, before);
   }
 });
 
@@ -227,15 +126,13 @@ test("recost: picks the one record of that date with those sessions and recomput
   assert.equal(r.status, 0, r.stderr);
   const [ra, rb] = load(hist).records;
   assert.equal(ra?.covered.cost, 4);
-  assert.equal(ra?.costMethod, "last");
+  assert.equal(ra?.costMethod, "rise");
+  assert.equal(ra?.method, "all-agents");
   assert.equal(ra?.processNote, "new note");
   assert.equal(ra?.topOffender, "new offender");
   assert.equal(ra?.globalCostMethod, undefined, "recost corrects only the covered figure");
   assert.equal(rb?.covered.cost, 9);
   assert.equal(rb?.costMethod, undefined);
-  assert.deepEqual(load(hist).covered, [
-    { project: projectKey(a.dir), tag: "sa", how: "audited", note: "new note" },
-  ]);
 });
 
 test("recost: no record with that date and those sessions is refused, nothing written", () => {

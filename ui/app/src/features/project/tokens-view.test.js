@@ -16,6 +16,7 @@ const usage = (more) => ({
   costPerAcceptedChange: 0.5,
   tokensPerAcceptedChange: 12_000,
   topSessions: [],
+  estimatedCount: 0,
   ...more,
 });
 
@@ -27,6 +28,7 @@ const sess = (name) => ({
   cacheCreate: 3000,
   cacheRead: 4_000_000,
   cost: 0.1,
+  estimated: false,
   total: 4_006_000,
 });
 
@@ -38,6 +40,12 @@ void test("fmtTokens: the compact forms at each boundary", () => {
   assert.equal(fmtTokens(1_000_000), "1.0M");
   assert.equal(fmtTokens(65_500_000), "65.5M");
 });
+
+void test("a cost that holds an estimated start says so, in the total and in the session's row", () => {
+  const cost = tokensRows(usage({ estimatedCount: 2 })).find((r) => r.kind === "kv" && r.key.startsWith("cost ("));
+  assert.deepEqual(cost, { kind: "kv", key: "cost (2 sessions estimated)", value: "$1.23", hit: true });
+  assert.match(sessionRows([{ ...sess("2026-01-01T10-00"), estimated: true }])[0]?.meta ?? "", /· ~\$0\.10$/);
+}); // prettier-ignore
 
 void test("tokensRows: the rows in order with hit marks", () => {
   assert.deepEqual(tokensRows(usage({})), [

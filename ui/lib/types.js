@@ -70,7 +70,9 @@
  * @property {string} [model]
  * @property {string | null} [parent_tool_use_id]
  * @property {string} [subagent_type] - sub-agent label on messages it produced
- * @property {number} [total_cost_usd]
+ * @property {string} [session_id]
+ * @property {number} [total_cost_usd] - result: the session's cost so far, a counter (session-usage.js)
+ * @property {Record<string, import("./session-usage.js").ModelUsage>} [modelUsage] - result: tokens per model so far, a counter
  * @property {number} [duration_ms]
  * @property {{ input_tokens?: number, output_tokens?: number, cache_creation_input_tokens?: number, cache_read_input_tokens?: number }} [usage]
  * @property {{ status?: string, utilization?: number, rateLimitType?: string, resetsAt?: number }} [rate_limit_info] - rate_limit_event: claude.ai plan utilization

@@ -73,7 +73,8 @@
  * @property {LogEntry[]} activity         - append-only (oldest first; the view prepends)
  * @property {Todo[]} todos                - replaced by each TodoWrite
  * @property {Thinking} thinking
- * @property {{ cost: number, input: number, output: number, cacheCreate: number, cacheRead: number }} usage - per-session run ledger; local SDK-reported estimate, not billing-accurate
+ * @property {{ cost: number, input: number, output: number, cacheCreate: number, cacheRead: number }} usage - `cost` is the whole session's (a resumed one's earlier part too), the tokens are the main session's since this page opened; local SDK-reported estimate, not billing-accurate
+ * @property {import("../../../lib/session-usage.js").Counter | null} costCounter - the session's cost counter at the last turn end seen here; null before the first
  * @property {{ open: boolean }} connection
  * @property {{ model: string, status: string, id?: string | null, key?: string, closed?: "stopped" | "replaced" | "gone", contextPct?: number, contextTokens?: number, contextMax?: number, compactHint?: boolean }} session - `id` is the SDK session id and `key` the live session's key, the reconnect/re-attach keys (set by the server's `session` message); `closed` is the reason of a `session_closed` (#156): the page no longer reconnects; `compactHint` shows "good moment to" next to Compact (the hub's `compactHint` message, #243)
  * @property {Record<string, { pct?: number, status?: string, resetsAt?: number }>} rateLimit - claude.ai plan utilization, keyed by window (five_hour | seven_day | …)
@@ -99,6 +100,7 @@ export function initialState() {
     todos: [],
     thinking: { active: false, label: "" },
     usage: { cost: 0, input: 0, output: 0, cacheCreate: 0, cacheRead: 0 },
+    costCounter: null,
     connection: { open: false },
     session: { model: "", status: "" },
     rateLimit: {},

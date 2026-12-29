@@ -8,15 +8,15 @@
 
 | date | #sess | covered $ | tok | hit% | $/sess | $/turn | global $ | global tok | global hit% |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| 2026-12-15 | 1 | 22.6094 | 19104k | 99 | 22.6094 | 0.595 | 4014.15 inflated (summed) | 65606k | 97 |
-| 2026-12-15 | 1 | 20.5622 | 12079k | 99 | 20.5622 | 1.4687 | 5565.0622 inflated (summed) | 118521k | 97 |
-| 2026-09-01 | 4 | 1057.7787 inflated (summed) | 32361k | 97 | 264.4447 | 18.8889 | 1057.7787 inflated (summed) | 32361k | 97 |
-| 2026-08-13 | 5 | 4846.9933 inflated (summed) | 78913k | 97 | 969.3987 | 26.6318 | 5190.7555 inflated (summed) | 96627k | 96 |
-| 2026-07-24 | 2 | 1534.3083 inflated (summed) | 60551k | 98 | 767.1541 | 31.9648 | 1535.8097 inflated (summed) | 61028k | 98 |
-| 2026-07-11 | 2 | 475.8742 inflated (summed) | 3021k | 96 | 237.9371 | 0.2684 | 6535.0619 inflated (summed) | 75259k | 97 |
-| 2026-07-10 | 2 | 475.8742 inflated (summed) | 3021k | 96 | 237.9371 | 0.2684 | 6535.0619 inflated (summed) | 75259k | 97 |
-| 2026-07-09 | 3 | 27.5328 inflated (summed) | 2574k | 96 | 9.1776 | 0.1343 | 6535.0619 inflated (summed) | 75259k | 97 |
-| 2026-07-08 | 7 | 3315.3861 inflated (summed) | 32857k | 95 | 473.6266 | 0.4514 | 6507.5291 inflated (summed) | 72685k | 97 |
+| 2026-12-15 | 1 | 22.6094 | 19104k main only | 99 | 22.6094 | 0.595 | 4014.15 inflated (summed) | 65606k main only | 97 |
+| 2026-12-15 | 1 | 20.5622 | 12079k main only | 99 | 20.5622 | 1.4687 | 5565.0622 inflated (summed) | 118521k main only | 97 |
+| 2026-09-01 | 4 | 1057.7787 inflated (summed) | 32361k main only | 97 | 264.4447 | 18.8889 | 1057.7787 inflated (summed) | 32361k main only | 97 |
+| 2026-08-13 | 5 | 4846.9933 inflated (summed) | 78913k main only | 97 | 969.3987 | 26.6318 | 5190.7555 inflated (summed) | 96627k main only | 96 |
+| 2026-07-24 | 2 | 1534.3083 inflated (summed) | 60551k main only | 98 | 767.1541 | 31.9648 | 1535.8097 inflated (summed) | 61028k main only | 98 |
+| 2026-07-11 | 2 | 475.8742 inflated (summed) | 3021k main only | 96 | 237.9371 | 0.2684 | 6535.0619 inflated (summed) | 75259k main only | 97 |
+| 2026-07-10 | 2 | 475.8742 inflated (summed) | 3021k main only | 96 | 237.9371 | 0.2684 | 6535.0619 inflated (summed) | 75259k main only | 97 |
+| 2026-07-09 | 3 | 27.5328 inflated (summed) | 2574k main only | 96 | 9.1776 | 0.1343 | 6535.0619 inflated (summed) | 75259k main only | 97 |
+| 2026-07-08 | 7 | 3315.3861 inflated (summed) | 32857k main only | 95 | 473.6266 | 0.4514 | 6507.5291 inflated (summed) | 72685k main only | 97 |
 
 ## Opportunities (did the fix move the metric?)
 

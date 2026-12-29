@@ -3,6 +3,7 @@
 // DOM-free, like reducer.js.
 import { VERB_KIND, toolDetail } from "./format.js";
 import { addEntries } from "./chat-entries.js";
+import { costRise, counterOf } from "../../../lib/session-usage.js";
 
 /** @typedef {import("./state.js").State} State */
 /** @typedef {import("./state.js").ChatEntry} ChatEntry */
@@ -91,14 +92,24 @@ function foldTaskNotification(s, m, entries) {
 function foldResult(s, m) {
   const u = m.usage ?? {};
   const hasForeground = s.running.some((r) => !r.background);
-  const cost = (m.total_cost_usd ?? 0).toFixed(3);
+  // The cost is a counter of the SDK session (ui/lib/session-usage.js): a turn is its rise. The first
+  // value this page sees can hold earlier turns, so its line names it the session's. A lower value in
+  // the same session is a resume from an older state: the page cannot read where it started, so that
+  // turn's cost is unknown and the next turns rise from the new value.
+  const counter = counterOf(m);
+  const seen = s.costCounter;
+  const newSession = counter !== null && seen?.id !== counter.id;
+  const unknown = counter !== null && !newSession && counter.cost < (seen?.cost ?? 0);
+  const rise = counter && !unknown ? costRise(seen, counter) : 0;
+  const cost = unknown ? "cost unknown" : `$${rise.toFixed(3)}${newSession ? " this session" : ""}`;
   // Per-turn `result.usage` accumulated into a session ledger. Cache classes
   // usually dwarf raw input/output, so dropping them (as before) under-reported
   // the meter by an order of magnitude — count all four.
   return {
     ...s,
+    costCounter: counter ?? seen,
     usage: {
-      cost: s.usage.cost + (m.total_cost_usd ?? 0),
+      cost: (newSession ? 0 : s.usage.cost) + rise,
       input: s.usage.input + (u.input_tokens ?? 0),
       output: s.usage.output + (u.output_tokens ?? 0),
       cacheCreate: s.usage.cacheCreate + (u.cache_creation_input_tokens ?? 0),
@@ -117,7 +128,7 @@ function foldResult(s, m) {
         kind: "session",
         agent: "main",
         verb: "Sess",
-        detail: `turn ${m.subtype ?? ""} — $${cost}`,
+        detail: `turn ${m.subtype ?? ""} — ${cost}`,
       },
     ],
   };

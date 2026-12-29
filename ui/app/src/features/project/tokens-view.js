@@ -1,7 +1,7 @@
 // Pure figures of the Settings window's Tokens section for the React page: the /api/usage answer as rows of data.
 
-/** @typedef {{ name: string, input: number, output: number, cacheCreate: number, cacheRead: number, cost: number, total: number }} UsageSession */
-/** @typedef {{ sessionCount: number, totalCount: number, totals: { input: number, output: number, cacheCreate: number, cacheRead: number, cost: number }, hitRate: number, accepted: number, costPerAcceptedChange: number | null, tokensPerAcceptedChange: number | null, topSessions: UsageSession[] }} Usage */
+/** @typedef {{ name: string, input: number, output: number, cacheCreate: number, cacheRead: number, cost: number, estimated: boolean, total: number }} UsageSession */
+/** @typedef {{ sessionCount: number, totalCount: number, estimatedCount: number, totals: { input: number, output: number, cacheCreate: number, cacheRead: number, cost: number }, hitRate: number, accepted: number, costPerAcceptedChange: number | null, tokensPerAcceptedChange: number | null, topSessions: UsageSession[] }} Usage */
 /** @typedef {{ kind: "kv", key: string, value: string, hit?: boolean } | { kind: "divider" } | { kind: "head", text: string }} TokensRow */
 
 export const TOKENS_NOTE =
@@ -20,6 +20,11 @@ const kv = (key, value, hit) =>
 /** @type {TokensRow} */
 const DIVIDER = { kind: "divider" };
 
+/** The name of the cost row: it says when the total holds sessions whose cost is an estimate.
+ * @param {number} estimated @returns {string} */
+const costKey = (estimated) =>
+  estimated > 0 ? `cost (${estimated} session${estimated === 1 ? "" : "s"} estimated)` : "cost";
+
 /** The key/value rows of the tab, in order. @param {Usage} d @returns {TokensRow[]} */
 export function tokensRows(d) {
   return [
@@ -29,7 +34,7 @@ export function tokensRows(d) {
     kv("output", fmtTokens(d.totals.output)),
     kv("cache write", fmtTokens(d.totals.cacheCreate)),
     kv("cache read", fmtTokens(d.totals.cacheRead)),
-    kv("cost", `$${d.totals.cost.toFixed(2)}`, true),
+    kv(costKey(d.estimatedCount), `$${d.totals.cost.toFixed(2)}`, true),
     DIVIDER,
     kv("sessions", `${d.sessionCount} / ${d.totalCount}`),
     DIVIDER,
@@ -60,7 +65,7 @@ export function sessionRows(sessions) {
     return {
       current: isCurrent,
       label: isCurrent ? `${stamp} · current` : stamp,
-      meta: `${fmtTokens(s.total)} tok · $${s.cost.toFixed(2)}`,
+      meta: `${fmtTokens(s.total)} tok · ${s.estimated ? "~" : ""}$${s.cost.toFixed(2)}`,
       breakdown: `in ${fmtTokens(s.input)} · out ${fmtTokens(s.output)} · cW ${fmtTokens(s.cacheCreate)} · cR ${fmtTokens(s.cacheRead)}`,
     };
   });

@@ -299,3 +299,38 @@ void test("#156 session_closed with no open card keeps the same approvals array"
   const settled = reduce([perm(1), perm(1, "b1", { input: {} })].reduce(reduce, empty), ended);
   assert.equal(reduce(settled, ended).approvals, settled.approvals);
 });
+
+/** A turn's end as the SDK sends it: the cost is a counter of the session.
+ * @param {number} cost @param {string} [id] @returns {ServerMsg} */
+const resultMsg = (cost, id = "s1") => ({
+  type: "event",
+  message: { type: "result", subtype: "success", session_id: id, total_cost_usd: cost },
+});
+/** @param {ServerMsg[]} msgs */
+const fold = (msgs) => msgs.reduce((s, m) => reduce(s, m), initialState());
+/** @param {import("./state.js").State} s */
+const turnLines = (s) => s.activity.map((a) => a.detail);
+
+void test("the session cost is the SDK's counter, a turn is its rise", () => {
+  const s = fold([resultMsg(0.5), resultMsg(0.75), resultMsg(2)]);
+  assert.equal(s.usage.cost, 2);
+  assert.deepEqual(turnLines(s), [
+    "turn success — $0.500 this session",
+    "turn success — $0.250",
+    "turn success — $1.250",
+  ]);
+});
+
+void test("a result seen twice adds nothing", () => {
+  assert.equal(fold([resultMsg(0.5), resultMsg(0.5)]).usage.cost, 0.5);
+});
+
+void test("a lower counter in the same session: that turn's cost is unknown, and nothing is added", () => {
+  const s = fold([resultMsg(71.5), resultMsg(63), resultMsg(63.5)]);
+  assert.equal(s.usage.cost, 72, "71.5 and the later rise of 0.5, not the counter of 63");
+  assert.deepEqual(turnLines(s).slice(1), ["turn success — cost unknown", "turn success — $0.500"]);
+});
+
+void test("another session on the page starts its cost again", () => {
+  assert.equal(fold([resultMsg(4), resultMsg(7, "s2")]).usage.cost, 7);
+});

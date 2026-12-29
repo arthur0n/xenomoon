@@ -1,7 +1,6 @@
 // Aggregate token usage from session NDJSON logs.
-import { readdirSync, readFileSync } from "node:fs";
-import path from "node:path";
-import { parseJSON } from "../../../lib/json.js";
+import { tokenSum } from "../../../lib/session-usage.js";
+import { folderUsage } from "../../../lib/session-usage.files.js";
 import { features } from "../feature-port.js";
 import { LOG_DIR } from "../config.js";
 
@@ -21,42 +20,6 @@ const ACCEPTED_STATUSES = new Set(["approved", "promoted"]);
  * run without turning the panel into a full log index. */
 const TOP_SESSIONS = 10;
 
-/** @typedef {{ input_tokens?: number, output_tokens?: number, cache_creation_input_tokens?: number, cache_read_input_tokens?: number }} TokenUsage */
-/** @typedef {{ message?: { usage?: TokenUsage, total_cost_usd?: number } }} LogLine */
-
-/**
- * Aggregate one session's NDJSON log. `message.usage` here matches the SDK
- * `result` event's top-level cumulative-per-turn usage (assistant-event usage
- * lives deeper at message.message.usage and isn't picked up), so summing across
- * lines yields the session total without double counting. `total_cost_usd` is
- * the SDK's own per-turn cost estimate.
- * @param {string} file
- * @returns {{ input: number, output: number, cacheCreate: number, cacheRead: number, cost: number }}
- */
-function parseSession(file) {
-  let input = 0,
-    output = 0,
-    cacheCreate = 0,
-    cacheRead = 0,
-    cost = 0;
-  try {
-    for (const line of readFileSync(file, "utf8").split("\n")) {
-      if (!line) continue;
-      try {
-        const obj = /** @type {LogLine} */ (parseJSON(line));
-        cost += obj.message?.total_cost_usd ?? 0;
-        const u = obj.message?.usage;
-        if (!u) continue;
-        input += u.input_tokens ?? 0;
-        output += u.output_tokens ?? 0;
-        cacheCreate += u.cache_creation_input_tokens ?? 0;
-        cacheRead += u.cache_read_input_tokens ?? 0;
-      } catch {}
-    }
-  } catch {}
-  return { input, output, cacheCreate, cacheRead, cost };
-}
-
 /** How many changes the human has accepted, across all sessions. @returns {number} */
 function acceptedChanges() {
   return features()
@@ -65,6 +28,9 @@ function acceptedChanges() {
 }
 
 /**
+ * Each log's tokens (sub-agents included) and its own cost: what the SDK's counter rose in that log
+ * (the rule is in ui/lib/session-usage.js), so the totals count nothing twice.
+ * @param {string} [dir] the log folder
  * @returns {{
  *   sessionCount: number,
  *   totalCount: number,
@@ -73,35 +39,20 @@ function acceptedChanges() {
  *   accepted: number,
  *   costPerAcceptedChange: number | null,
  *   tokensPerAcceptedChange: number | null,
- *   topSessions: { name: string, input: number, output: number, cacheCreate: number, cacheRead: number, cost: number, total: number }[]
- * }}
+ *   estimatedCount: number,
+ *   topSessions: { name: string, input: number, output: number, cacheCreate: number, cacheRead: number, cost: number, estimated: boolean, total: number }[]
+ * }} `estimatedCount` is the sessions in the totals whose cost is an estimate
  */
-export function computeUsage() {
-  /** @type {string[]} */
-  let files;
-  try {
-    files = readdirSync(LOG_DIR).filter((f) => f.endsWith(".ndjson"));
-  } catch {
-    return {
-      sessionCount: 0,
-      totalCount: 0,
-      totals: { input: 0, output: 0, cacheCreate: 0, cacheRead: 0, cost: 0 },
-      hitRate: 0,
-      accepted: acceptedChanges(),
-      costPerAcceptedChange: null,
-      tokensPerAcceptedChange: null,
-      topSessions: [],
-    };
-  }
-
-  /** @type {{ name: string, input: number, output: number, cacheCreate: number, cacheRead: number, cost: number, total: number }[]} */
+export function computeUsage(dir = LOG_DIR) {
+  const logs = folderUsage(dir);
+  /** @type {{ name: string, input: number, output: number, cacheCreate: number, cacheRead: number, cost: number, estimated: boolean, total: number }[]} */
   const sessions = [];
-  for (const f of files) {
-    const s = parseSession(path.join(LOG_DIR, f));
-    const total = s.input + s.output + s.cacheCreate + s.cacheRead;
-    if (total > 0) {
-      sessions.push({ name: f.replace(/^session-/, "").replace(/\.ndjson$/, ""), ...s, total });
-    }
+  for (const [f, u] of logs) {
+    const { input, output, cacheCreate, cacheRead, cost, startEstimated: estimated } = u;
+    const total = tokenSum(u);
+    const name = f.replace(/^session-/, "").replace(/\.ndjson$/, "");
+    if (total > 0)
+      sessions.push({ name, input, output, cacheCreate, cacheRead, cost, estimated, total });
   }
 
   const totals = sessions.reduce(
@@ -132,12 +83,13 @@ export function computeUsage() {
 
   return {
     sessionCount: sessions.length,
-    totalCount: files.length,
+    totalCount: logs.size,
     totals,
     hitRate,
     accepted,
     costPerAcceptedChange: accepted > 0 ? totals.cost / accepted : null,
     tokensPerAcceptedChange: accepted > 0 ? spentTokens / accepted : null,
+    estimatedCount: sessions.filter((s) => s.estimated).length,
     topSessions: sessions.slice(0, TOP_SESSIONS),
   };
 }

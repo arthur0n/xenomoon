@@ -2,7 +2,8 @@
 // Pure: each renderer returns the text, the caller writes it.
 // A record without `costMethod` summed every `total_cost_usd` (inflated): it is marked
 // "inflated (summed)" and no dollar difference is shown against a row of the other method; the
-// global $ carries the same mark when the record has no `globalCostMethod`.
+// global $ carries the same mark when the record has no `globalCostMethod`. A record whose tokens leave
+// the sub-agents out is marked "main only", and no hit-rate difference is shown against one that does not.
 
 /** @typedef {import("./token-history.measure.js").History} History */
 /** @typedef {import("./token-history.measure.js").RunRecord} RunRecord */
@@ -10,12 +11,19 @@
 
 export const INFLATED = "inflated (summed)";
 
+/** How many sessions of a dollar figure are estimates; empty for none.
+ * @param {number | undefined} n @returns {string} */
+const estimatedMark = (n) => (n ? ` (${n} estimated)` : "");
 /** The mark after a record's dollar figures: empty for a record of the current method.
  * @param {RunRecord} r @returns {string} */
-const costMark = (r) => (r.costMethod ? "" : ` ${INFLATED}`);
+const costMark = (r) =>
+  r.costMethod ? estimatedMark(r.covered.estimatedSessions?.length) : ` ${INFLATED}`;
 /** The same mark for the global $: `recost` corrects only the covered figure.
  * @param {RunRecord} r @returns {string} */
-const globalMark = (r) => (r.globalCostMethod ? "" : ` ${INFLATED}`);
+const globalMark = (r) =>
+  r.globalCostMethod ? estimatedMark(r.global.estimatedSessions) : ` ${INFLATED}`;
+/** The mark after a record's token figures. @param {RunRecord} r @returns {string} */
+const tokenMark = (r) => (r.method === "main-only" ? " main only" : "");
 
 const esc = (/** @type {unknown} */ s) =>
   String(s).replace(
@@ -79,7 +87,7 @@ function trendRowHtml({ r, dHit, dTurn }) {
   return `<tr>
     <td>${esc(r.date)}</td><td class="n">${r.sessions.length}</td>
     <td class="n">$${commas(Math.round(r.covered.cost))}${esc(costMark(r))}</td>
-    <td class="n">${Math.round(r.covered.total / 1000)}k</td>
+    <td class="n">${Math.round(r.covered.total / 1000)}k${tokenMark(r)}</td>
     <td class="n">${r.covered.hitRate}%</td>
     <td class="n">$${r.covered.costPerTurn} ${deltaArrow(dTurn, false)}</td>
     <td class="n">$${commas(Math.round(r.global.cost))}${esc(globalMark(r))}</td>
@@ -128,7 +136,7 @@ export function renderHtml(h) {
     const sameMethod = p !== undefined && p.costMethod === r.costMethod;
     return {
       r,
-      dHit: p ? r.global.hitRate - p.global.hitRate : null,
+      dHit: p && p.method === r.method ? r.global.hitRate - p.global.hitRate : null,
       dTurn: p && sameMethod ? r.covered.costPerTurn - p.covered.costPerTurn : null,
     };
   });
@@ -186,7 +194,7 @@ export function renderMd(h) {
     const c = rec.covered,
       g = rec.global;
     md.push(
-      `| ${rec.date} | ${rec.sessions.length} | ${c.cost}${costMark(rec)} | ${(c.total / 1000).toFixed(0)}k | ${c.hitRate} | ${c.costPerSession} | ${c.costPerTurn} | ${g.cost}${globalMark(rec)} | ${(g.total / 1000).toFixed(0)}k | ${g.hitRate} |`,
+      `| ${rec.date} | ${rec.sessions.length} | ${c.cost}${costMark(rec)} | ${(c.total / 1000).toFixed(0)}k${tokenMark(rec)} | ${c.hitRate} | ${c.costPerSession} | ${c.costPerTurn} | ${g.cost}${globalMark(rec)} | ${(g.total / 1000).toFixed(0)}k${tokenMark(rec)} | ${g.hitRate} |`,
     );
   }
   md.push("");

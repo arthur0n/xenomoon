@@ -56,6 +56,10 @@ run in its place. Everything that makes a UAT run safe lives in the lane — the
 ritual, the device or bundler preconditions — so a run without one has none of them while still
 producing a verdict someone will believe.
 
+**A project with no app to run** (its proof line names a command, not a page or a screen) has no lane
+skill, and that is no STOP: run the Design's line (no Design: the contract's `Proof:` line) for real.
+What cannot be run: "The answer", BLOCKED.
+
 ## The caps are the project's, and they are hard
 
 A UAT run drives a real app; an unbounded one has killed machines. The project declares its limits in
@@ -80,19 +84,8 @@ Check them first, and report a missing one as BLOCKED rather than guessing:
   exact refresh step; rotating it is the human's.
 - **Is the target actually up?** A device not booted, a bundler not serving, a URL not answering —
   all BLOCKED, each with its one-line fix.
-
-**The browser is the project's Chrome profile.** Its id is `browser.deviceId` in the
-`.xenomoon/settings.json` the gate reads: the nearest folder that has `.xenomoon/`, searching up
-from the session's folder, and inside a git worktree from the main checkout. Not a workspace folder
-above the repo. Before opening any page, call `mcp__claude-in-chrome__select_browser`
-with that id. Names of browsers are not reliable; only the id is used. Never pick another browser
-and never call `switch_browser`. Setup not ready, never a failed proof and never a guess:
-
-- No `browser.deviceId` in the settings → add the id of the project's Chrome profile to
-  that `.xenomoon/settings.json` as `browser.deviceId`.
-- The id is not among the connected browsers → open Chrome in that profile with the Claude extension
-  running.
-- The page shows a sign-in instead of the app → sign in once in that profile.
+- **A proof through the browser?** The project's Chrome profile, and what is missing when it is not
+  ready, are in the pack's lane skill (`webapp-uat` on a web app). Read it before opening any page.
 
 ## The verdict — three outcomes, and telling them apart is the point
 

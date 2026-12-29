@@ -44,7 +44,8 @@ export function pushArgs(out, branch) {
 
 /** Publish's time limit for `issuekit security-review`: none (0, Node's spawn then sets no timer).
  * Publish waits for the command to end; the command limits each of its own Claude runs, and the
- * call's progress line shows the time spent ("push: 12 min"), renewed every 30 s. */
+ * call's progress line shows the time spent ("push: 2 min"), renewed every 30 s. A review took
+ * 32 to 211 seconds in the measured runs (#255). */
 export const SECURITY_REVIEW_MS = 0;
 
 /** push: done when origin's branch holds the local head (or the branch's pull request is merged

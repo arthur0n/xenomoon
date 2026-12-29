@@ -28,6 +28,7 @@ import path from "node:path";
 import { childEnv } from "../../cli/child-env.js";
 import { isMacCheckView } from "../../../lib/mac-check-view.js";
 import { codeReview, codeView, newHoles, tellHoles, withCode } from "./mac-check.framework.js";
+import { saveReport } from "./mac-check.report.js";
 
 export const HOUR_MS = 60 * 60 * 1000;
 export const RETRY_MS = 6 * HOUR_MS;
@@ -440,12 +441,14 @@ export function makeMacCheck({
     const news = result.points.filter((p) => !tried.known.includes(p));
     const holes = newHoles(code, tried.known);
     const all = withCode(result, code, holes);
-    saveFile(dir, "report.txt", reportText(at, tried.tries, all, news));
+    // A report that could not be saved (the old one kept first) is a bad try that tells nothing.
+    const saved = saveReport(dir, reportText(at, tried.tries, all, news), at, saveFile);
     // A point is known (never told again) only once its message was shown; known never shrinks.
-    const toldHoles = await tellHoles(code, holes, announce);
-    const told = result.good && news.length > 0 && (await announce(newsMessage(news.length)));
+    const toldHoles = saved ? await tellHoles(code, holes, announce) : [];
+    const tell = saved && result.good && news.length > 0;
+    const told = tell && (await announce(newsMessage(news.length)));
     const known = [...tried.known, ...toldHoles, ...(told ? news : [])];
-    if (all.good) {
+    if (all.good && saved) {
       const view = { ...viewAt(at, news.length), ...codeView(code, holes) };
       show({ ...tried, nextAt: at + WEEK_MS, tries: 0, known, last: view }, view);
     } else if (tried.tries >= MAX_TRIES) await failed({ ...tried, known }, at);

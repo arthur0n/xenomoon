@@ -35,8 +35,13 @@ It runs on the owner's Claude plan. No API key is used. The code it reads goes t
 ### Each week, for the framework's own code
 
 - `[code]` The hub's weekly Mac check reviews the framework's code once a week, on a fresh copy of its `main`, which is deleted after.
+- `[code]` A new report keeps the one before it as a dated copy in the same private folder.
 - `[code]` The findings stay in the private report on the Mac. The message to the owner holds only the number of new holes and the worst severity.
-- `[judgment]` The weekly review opens a part of the code, not all of it. The report says how many files it opened.
+- `[code]` The weekly review runs in parts, one Claude run per area of the code. Together they ask for about 80 code files.
+- `[code]` A finished part always keeps its holes, however few files it opened. A failed part does not discard the others.
+- `[code]` The report says which parts finished and how many files each opened. The message adds how many parts finished.
+- `[code]` A known hole that comes back with another severity is not new.
+- `[judgment]` The weekly review opens a part of the code, not all of it.
 
 ## Codex Security: an extra
 

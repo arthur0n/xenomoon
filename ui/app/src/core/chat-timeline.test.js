@@ -46,6 +46,7 @@ const SAMPLES = {
   pulse: { type: "pulse", payload: { ...s0.pulse, seen: {} } },
   idle: { type: "idle" },
   setup_started: { type: "setup_started" },
+  session_names: { type: "session_names" },
   ownerRules: { type: "ownerRules", findings: false, design: false, lines: [] },
   history: { type: "history", entries: [] }, // the live run sends the timeline's entries at that point
   session_closed: { type: "session_closed", reason: "gone" },

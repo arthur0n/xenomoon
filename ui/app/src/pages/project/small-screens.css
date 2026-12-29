@@ -53,15 +53,15 @@
   }
 
   /* In the drawer the whole rail scrolls — let each section size to its content
-     instead of competing for a fixed viewport height. */
+     instead of competing for a fixed viewport height. The recent list keeps its
+     3-row box, so 12 rows never push the tasks far down (#313). */
   .rail-section,
   .rail-tasks,
   .rail-more {
     flex: none;
   }
 
-  .rail-body,
-  .session-scroll {
+  .rail-body {
     max-height: none;
     overflow: visible;
   }

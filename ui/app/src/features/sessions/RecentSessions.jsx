@@ -1,8 +1,10 @@
-// The recent (resumable) sessions under the live strip, `div#recent-sessions`,
-// one card each: a click resumes it (?resume=<id>),
+// The recent (resumable) sessions under the live strip (#313): a small "Recent" heading, then
+// `div#recent-sessions`, rows of equal height that show 3 at once and scroll for the rest. Each row:
+// its name (up to 2 lines; recent-view.js), its time in grey. A click resumes it (?resume=<id>),
 // the × deletes it after a second click within 2 s. Data: sessions-data.js.
 import { useEffect, useRef, useState } from "react";
 import { sessions, useRecentSessions } from "./sessions-data.js";
+import { rowName, whenText } from "./recent-view.js";
 
 /** @typedef {import("../../../../lib/types.js").RecentSession} RecentSession */
 
@@ -42,15 +44,17 @@ function SessionCard({ session }) {
     }, CONFIRM_MS);
   };
 
+  const name = rowName(session);
   return (
     <div
-      className={`session-card${loading ? " loading" : ""}`}
-      style={{ cursor: "pointer" }}
+      className={`session-card recent-row${loading ? " loading" : ""}`}
       title="Resume this session"
       onClick={resume}
     >
       <span className="name">
-        {session.title}
+        <span className={`name-text${session.title ? "" : " unnamed"}`} title={name}>
+          {name}
+        </span>
         <button
           className={`session-del-btn${confirm ? " confirm" : ""}`}
           title="Delete session"
@@ -59,18 +63,22 @@ function SessionCard({ session }) {
           {confirm ? "del?" : "×"}
         </button>
       </span>
-      <span className="meta">{loading ? "resuming…" : session.when.replace("T", " · ")}</span>
+      <span className="meta">{loading ? "resuming…" : whenText(session.when)}</span>
     </div>
   );
 }
 
 export default function RecentSessions() {
   const list = useRecentSessions();
+  if (list.length === 0) return null;
   return (
-    <div id="recent-sessions">
-      {list.map((s) => (
-        <SessionCard key={s.id} session={s} />
-      ))}
+    <div className="recent">
+      <div className="recent-head">Recent</div>
+      <div id="recent-sessions" className="recent-list">
+        {list.map((s) => (
+          <SessionCard key={s.id} session={s} />
+        ))}
+      </div>
     </div>
   );
 }

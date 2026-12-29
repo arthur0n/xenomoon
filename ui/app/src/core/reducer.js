@@ -111,6 +111,7 @@ export function reduce(s, msg) {
       return reduceEvent(s, msg.message, msg.entries ?? []);
     case "hello": // checked by connection.js; no state of its own
     case "setup_started": // main.jsx clears needsSetup in the project-info store; no state here
+    case "session_names": // main.jsx reloads the recent sessions store (#313); no state here
     default:
       return s;
   }

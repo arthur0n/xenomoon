@@ -46,14 +46,15 @@ const connection = makeConnection({
     if (msg.type === "event" && msg.message.type === "result") void projectInfo.reload();
     if (msg.type === "setup_started") projectInfo.setupStarted();
     if (msg.type === "hello" && hellos++ > 0) void projectInfo.reload();
+    if (msg.type === "session_names") void sessions.load(); // a session's name was saved (#313)
     bindTab(msg);
   },
 });
 connection.start();
 // The project state (folder for shortened paths), fetched once; a failure only leaves paths in full.
 void projectInfo.load();
-// The recent sessions list; a failure leaves it empty.
-void sessions.load();
+// The recent sessions list, named first where needed (#313); a failure leaves it empty.
+void sessions.refresh();
 createRoot(root).render(
   <StrictMode>
     <ProjectPage

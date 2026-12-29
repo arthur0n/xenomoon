@@ -5,6 +5,7 @@ import {
   projectChatDir,
   projectLogDir,
   projectOwnerRulesFile,
+  projectSessionNamesFile,
   PROTECTED_READ_DENY,
   protectedReadRefused,
   protectedStateDeny,
@@ -163,11 +164,20 @@ test("protectedStateDeny for pause.json names the ops that set and end the pause
 // #222: the owner's switches are state too — only ui/server/core/owner-rules.js writes them.
 // #176: each session's saved chat is state too — only ui/server/core/chat-store.js writes it.
 // #319: the owner's bug requests are state too — only ui/server/core/owner-requests.js writes them.
-test("STATE_NAMES lists the six state files and the chat/ folder", () => {
+// #313: the recent sessions' names are state too — only transcripts/session-names.js writes them.
+test("STATE_NAMES lists the seven state files and the chat/ folder", () => {
   assert.deepEqual(
     [...STATE_NAMES],
-    ["tasks.json", "settings.json", "pause.json", "spawn-marks.json", "owner-rules.json", "owner-requests.json", "chat/"], // prettier-ignore
+    ["tasks.json", "settings.json", "pause.json", "spawn-marks.json", "owner-rules.json", "owner-requests.json", "session-names.json", "chat/"], // prettier-ignore
   );
+});
+
+test("#313: session-names.json is a protected state file; its refusal says the server names the sessions", () => {
+  assert.equal(protectedStateFile(projectSessionNamesFile(proj), proj), "session-names.json");
+  assert.equal(projectSessionNamesFile("/a/b"), "/a/b/.xenomoon/session-names.json");
+  const msg = protectedStateDeny("session-names.json");
+  assert.match(msg, /Direct edits of \.xenomoon\/session-names\.json are refused/);
+  assert.match(msg, /server names the recent sessions there itself/);
 });
 
 test("protectedStateFile names any file of .xenomoon/chat/, in any case and through a link; its refusal says the server saves it", () => {

@@ -24,7 +24,26 @@ function session(dir, id, lines, fileTime) {
 test("a touched old chat keeps the time of its last message", () => {
   const dir = testTempDir("recent-");
   session(dir, "old", [msg("user", "hello", at(2)), msg("assistant", "hi", at(2, 10))], at(20));
-  assert.deepEqual(recentSessions(dir), [{ id: "old", title: "hello", when: "2026-01-02T10:00" }]);
+  assert.deepEqual(recentSessions(dir), [
+    { id: "old", title: "", when: "2026-01-02T10:00", naming: false },
+  ]);
+});
+
+test("the title is the saved name only, never a message of the chat (#313)", () => {
+  const dir = testTempDir("recent-");
+  session(dir, "a", [msg("user", "[System] hub start text", at(2))], at(3));
+  session(dir, "b", [msg("user", "fix the login", at(4))], at(5));
+  const names = {
+    saved: () => ({ a: { name: "Login page work", at: at(2).getTime() } }),
+    naming: (/** @type {string} */ id) => id === "b",
+  };
+  assert.deepEqual(
+    recentSessions(dir, names).map((r) => [r.id, r.title, r.naming]),
+    [
+      ["b", "", true],
+      ["a", "Login page work", false],
+    ],
+  );
 });
 
 test("an interruption notice does not move the time", () => {

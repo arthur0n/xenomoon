@@ -58,6 +58,19 @@ void test("the options passed to query are the locked-down set", async () => {
   assert.equal(o.env?.PATH, process.env.PATH, "the rest of the environment stays");
 });
 
+void test("#313: tools, system prompt and thinking are passed when given, left out when not", async () => {
+  const { freshOptions } = await import("./run.js");
+  const abortController = new AbortController();
+  const o = freshOptions({ cwd: "/x", abortController, tools: [], allow: ["T"], systemPrompt: "S", thinking: { type: "disabled" } }); // prettier-ignore
+  assert.deepEqual(o.tools, []);
+  assert.deepEqual(o.allowedTools, ["T"]);
+  assert.equal(o.systemPrompt, "S");
+  assert.deepEqual(o.thinking, { type: "disabled" });
+  const plain = freshOptions({ cwd: "/x", abortController });
+  assert.deepEqual(plain.tools, ["Read", "Grep", "Glob"]);
+  assert.ok(!("systemPrompt" in plain) && !("thinking" in plain));
+});
+
 void test("memory off reaches Claude Code (F5): the real SDK query puts autoMemoryEnabled false on its --settings flag", async () => {
   const { PassThrough } = await import("node:stream");
   const { EventEmitter } = await import("node:events");

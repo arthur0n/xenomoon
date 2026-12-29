@@ -20,9 +20,12 @@ export const isUsageLimit = (text) => USAGE_LIMIT_ERROR_PREFIXES.some((p) => tex
 
 /** What a caller may add to the locked-down run (#272): the model (default MODEL), in-process MCP
  * servers with the tool names allowed on them, and the whole child environment (default childEnv
- * of this process's; the Claude reviewer gives a narrower one).
+ * of this process's; the Claude reviewer gives a narrower one). #313: `tools`, the built-in tools
+ * (default FRESH_TOOLS; [] = none, sdk.d.ts:1963), a `systemPrompt` (sdk.d.ts:2869) and
+ * `thinking` (ThinkingConfig, sdk.d.ts:2249); each is left out of the options when not given.
  * @typedef {{ model?: string, mcpServers?: import("@anthropic-ai/claude-agent-sdk").Options["mcpServers"],
- *   allow?: string[], env?: Record<string, string> }} FreshExtras */
+ *   allow?: string[], env?: Record<string, string>, tools?: string[], systemPrompt?: string,
+ *   thinking?: import("@anthropic-ai/claude-agent-sdk").Options["thinking"] }} FreshExtras */
 
 /** The locked-down query options (each name checked in sdk.d.ts of the SDK 0.3.357; `env`
  * sdk.d.ts:1990, `hooks` sdk.d.ts:2062). Memory off (#272 F5): `autoMemoryEnabled: false`
@@ -35,12 +38,16 @@ export const isUsageLimit = (text) => USAGE_LIMIT_ERROR_PREFIXES.some((p) => tex
  * `allowManagedHooksOnly: true` (sdk.d.ts:2647-2650): no hook from a settings file runs.
  * @param {{ cwd: string, maxTurns?: number, abortController: AbortController } & FreshExtras} o
  * @returns {import("@anthropic-ai/claude-agent-sdk").Options} */
-export function freshOptions({ cwd, maxTurns, abortController, model, mcpServers, allow, env }) {
+export function freshOptions(o) {
+  const { cwd, maxTurns, abortController, model, mcpServers, allow, env } = o;
+  const tools = o.tools ?? FRESH_TOOLS;
   return {
     cwd,
     model: sdkModel(model ?? MODEL),
-    tools: [...FRESH_TOOLS],
-    allowedTools: [...FRESH_TOOLS, ...(allow ?? [])],
+    tools: [...tools],
+    allowedTools: [...tools, ...(allow ?? [])],
+    ...(o.systemPrompt ? { systemPrompt: o.systemPrompt } : {}),
+    ...(o.thinking ? { thinking: o.thinking } : {}),
     settingSources: [],
     settings: { autoMemoryEnabled: false },
     settingsDelivery: "argv",

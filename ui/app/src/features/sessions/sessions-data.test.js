@@ -1,5 +1,6 @@
 // makeSessions: the resumed session filtered out, at most 12 in the server's order, a failure
-// keeps the list, and remove(id) DELETEs the encoded path then loads again even when it failed.
+// keeps the list, and remove(id) DELETEs the encoded path then refreshes (POST /api/session-names,
+// then GET) even when it failed; while a row is naming the list is read every 2 s, at most 90 s (#313).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { makeSessions, MAX_SESSIONS } from "./sessions-data.js";
@@ -67,12 +68,67 @@ void test("a rejected, non-ok or non-list answer keeps the previous list and res
   assert.equal(s.api.getState().list, kept);
 });
 
-void test("remove sends DELETE to the encoded path, then loads again", async () => {
+void test("remove sends DELETE to the encoded path, asks for names again (#313), then loads", async () => {
   const f = fakeFetch([answer({ deleted: true }), answer(rows(1))]);
   const s = makeSessions({ fetch: f.fetch });
   await s.remove("a b/c?");
-  assert.deepEqual(f.calls, ["DELETE /api/sessions/a%20b%2Fc%3F", "GET /api/sessions"]);
+  assert.deepEqual(f.calls, [
+    "DELETE /api/sessions/a%20b%2Fc%3F",
+    "POST /api/session-names",
+    "GET /api/sessions",
+  ]);
   assert.equal(s.api.getState().list.length, 1);
+});
+
+void test("refresh asks the server to name the sessions, then loads, also when the POST fails", async () => {
+  const f = fakeFetch([() => Promise.reject(new Error("down")), answer(rows(2))]);
+  const s = makeSessions({ fetch: f.fetch });
+  await s.refresh();
+  assert.deepEqual(f.calls, ["POST /api/session-names", "GET /api/sessions"]);
+  assert.equal(s.api.getState().list.length, 2);
+});
+
+/** A fake timer the test fires, and a clock it moves. */
+function fakeClock() {
+  /** @type {Array<{ fn: () => void, ms: number }>} */
+  const timers = [];
+  const clock = { t: 0 };
+  return {
+    timers,
+    clock,
+    later: (/** @type {() => void} */ fn, /** @type {number} */ ms) => {
+      timers.push({ fn, ms });
+    },
+    now: () => clock.t,
+  };
+}
+
+void test("while a row is naming the list is read every 2 s, for at most 90 s", async () => {
+  const naming = [{ id: "A", title: "", when: "w", naming: true }];
+  const f = fakeFetch([answer(naming)]);
+  const c = fakeClock();
+  const s = makeSessions({ fetch: f.fetch, later: c.later, now: c.now });
+  await s.load();
+  assert.deepEqual(c.timers.map((t) => t.ms), [2000]); // prettier-ignore
+  await s.load(); // a load meanwhile (session_names) arms no second timer
+  assert.equal(c.timers.length, 1);
+  c.clock.t = 89_000;
+  c.timers[0]?.fn();
+  await tick();
+  assert.equal(c.timers.length, 2, "still under 90 s: read again");
+  c.clock.t = 90_000;
+  c.timers[1]?.fn();
+  await tick();
+  assert.equal(c.timers.length, 2, "90 s passed: no more reads");
+  assert.equal(f.calls.length, 4);
+});
+
+void test("a list with nothing naming is not read again", async () => {
+  const f = fakeFetch([answer([{ id: "A", title: "Named", when: "w", naming: false }])]);
+  const c = fakeClock();
+  const s = makeSessions({ fetch: f.fetch, later: c.later, now: c.now });
+  await s.load();
+  assert.equal(c.timers.length, 0);
 });
 
 /** A fake fetch whose every call waits until the test settles it by index. */
@@ -123,22 +179,55 @@ void test("a slow load after deleting A does not bring back B deleted later", as
   const ab = [rows(2)[0], { id: "B", title: "b", when: "w" }];
   const delA = s.remove("A");
   f.held[0]?.settle({ deleted: true }); // DELETE A
+  await tick();
+  f.held[1]?.settle({ started: 0 }); // POST names
   await tick(); // GET #1 (still holds B) is now pending
   const delB = s.remove("B");
-  f.held[2]?.settle({ deleted: true }); // DELETE B
+  f.held[3]?.settle({ deleted: true }); // DELETE B
   await tick();
-  f.held[3]?.settle([ab[0]]); // GET #2, without B, finishes first
+  f.held[4]?.settle({ started: 0 }); // POST names
+  await tick();
+  f.held[5]?.settle([ab[0]]); // GET #2, without B, finishes first
   await delB;
-  f.held[1]?.settle(ab); // the slow GET #1 arrives last
+  f.held[2]?.settle(ab); // the slow GET #1 arrives last
   await delA;
   assert.deepEqual(
     f.held.map((h) => h.call),
-    ["DELETE /api/sessions/A", "GET /api/sessions", "DELETE /api/sessions/B", "GET /api/sessions"],
+    [
+      "DELETE /api/sessions/A",
+      "POST /api/session-names",
+      "GET /api/sessions",
+      "DELETE /api/sessions/B",
+      "POST /api/session-names",
+      "GET /api/sessions",
+    ],
   );
   assert.deepEqual(
     s.api.getState().list.map((r) => r.id),
     ["s0"],
   );
+});
+
+void test("an older load that lands while the naming POST waits does not bring a deleted row back", async () => {
+  const f = heldFetch();
+  const s = makeSessions({ fetch: f.fetch });
+  const first = s.load();
+  f.held[0]?.settle([A, B]);
+  await first;
+  const older = s.load(); // GET started before the delete
+  const del = s.remove("A");
+  f.held[2]?.settle({ deleted: true }); // DELETE A
+  await tick(); // the naming POST now waits
+  f.held[1]?.settle([A, B]); // the older GET lands
+  await older;
+  assert.deepEqual(
+    s.api.getState().list.map((r) => r.id),
+    ["B"],
+  );
+  f.held[3]?.settle({ started: 0 });
+  await tick();
+  f.held[4]?.settle([B]);
+  await del;
 });
 
 const A = { id: "A", title: "a", when: "w" };
@@ -152,21 +241,27 @@ void test("two deletes, the first refresh superseded and the newest failing: bot
   await first;
   const delA = s.remove("A");
   f.held[1]?.settle({ deleted: true }); // DELETE A
+  await tick();
+  f.held[2]?.settle({ started: 0 }); // POST names
   await tick(); // GET1 pending
   const delB = s.remove("B");
-  f.held[3]?.settle({ deleted: true }); // DELETE B
+  f.held[4]?.settle({ deleted: true }); // DELETE B
+  await tick();
+  f.held[5]?.settle({ started: 0 }); // POST names
   await tick(); // GET2 pending
-  f.held[2]?.settle([B]); // GET1 answers, superseded by GET2
+  f.held[3]?.settle([B]); // GET1 answers, superseded by GET2
   await delA;
-  f.held[4]?.fail(); // GET2 fails
+  f.held[6]?.fail(); // GET2 fails
   await delB;
   assert.deepEqual(
     f.held.map((h) => h.call),
     [
       "GET /api/sessions",
       "DELETE /api/sessions/A",
+      "POST /api/session-names",
       "GET /api/sessions",
       "DELETE /api/sessions/B",
+      "POST /api/session-names",
       "GET /api/sessions",
     ],
   );
@@ -182,7 +277,12 @@ void test("a 404 delete (already gone) removes the row at once, even when the re
   const s = makeSessions({ fetch: f.fetch });
   await s.load();
   await s.remove("A");
-  assert.deepEqual(f.calls, ["GET /api/sessions", "DELETE /api/sessions/A", "GET /api/sessions"]);
+  assert.deepEqual(f.calls, [
+    "GET /api/sessions",
+    "DELETE /api/sessions/A",
+    "POST /api/session-names",
+    "GET /api/sessions",
+  ]);
   assert.deepEqual(
     s.api.getState().list.map((r) => r.id),
     ["B"],
@@ -208,8 +308,10 @@ void test("a rejected or 5xx delete leaves the row listed and still loads", asyn
   assert.deepEqual(f.calls, [
     "GET /api/sessions",
     "DELETE /api/sessions/A",
+    "POST /api/session-names",
     "GET /api/sessions",
     "DELETE /api/sessions/A",
+    "POST /api/session-names",
     "GET /api/sessions",
   ]);
 });

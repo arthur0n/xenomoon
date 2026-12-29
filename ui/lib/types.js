@@ -46,7 +46,9 @@
  * @property {CodexPublicConfig} codex - optional Codex reviewer config (secret-free)
  */
 
-/** @typedef {{ id: string, title: string, when: string }} RecentSession */
+/** A row of GET /api/sessions. `title`: the session's saved name (#313), "" while it has none;
+ * `naming`: a name is being made now.
+ * @typedef {{ id: string, title: string, when: string, naming: boolean }} RecentSession */
 
 // ---------- Agent SDK event payloads (the subset the UI reads) ----------
 /** Arbitrary tool-call input; known fields are read, the rest is opaque JSON.
@@ -549,6 +551,7 @@
  *   | { type: "autonomousMode", payload: Autonomous }
  *   | { type: "pulse", payload: Pulse }
  *   | { type: "idle" }
+ *   | { type: "session_names" }
  *   | UserAckMsg
  *   | DesignMsg
  *   | SetupStartedMsg

@@ -1,10 +1,11 @@
 // The Session section on top of the side panel, `section.rail-session`:
 // "compact" and "+ new", the live strip (dot, model,
-// status line, context meter, plan usage) and the recent sessions. Rules: status-view.js.
+// status line, context meter, plan usage) and the recent sessions in their own guard. Rules: status-view.js.
 import { useState } from "react";
 import { appStore, useStore } from "../../core/store.js";
 import { contextMeter, nextMeta, planUsage, sessionModelText } from "./status-view.js";
 import RecentSessions from "./RecentSessions.jsx";
+import { PartGuard } from "../../components/PartGuard.jsx";
 
 /** The status line once the session is over for this page (`session_closed`, #156), per reason. */
 const CLOSED_LINES = {
@@ -73,7 +74,7 @@ export default function SessionSection({ send }) {
           {BLOCKED_LINE}
         </div>
       )}
-      <div className="session-scroll">
+      <div className="session-live">
         <div className="session-strip" id="session-card">
           <div className="session-strip-row">
             <span className={`dot idle${open ? " pulse" : ""}`} id="session-dot"></span>
@@ -100,8 +101,11 @@ export default function SessionSection({ send }) {
             </span>
           </div>
         </div>
-        <RecentSessions />
       </div>
+      {/* The live strip stays on top; the recent list is its own part with its own scroll (#313). */}
+      <PartGuard part="recent sessions list">
+        <RecentSessions />
+      </PartGuard>
     </section>
   );
 }

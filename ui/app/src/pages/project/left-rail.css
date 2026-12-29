@@ -28,15 +28,15 @@
   padding: 2px 12px 14px;
 }
 
-/* ---- 1 · Session — current + recent, capped to ~two rows then scroll ---- */
+/* ---- 1 · Session — the live strip on top, then the recent list: 3 whole rows, the rest scroll (#313) ---- */
 .rail-session {
   flex: none;
+  /* one recent row: 6px + two 17px name lines + 3px gap + a 14px time line + 6px + the 1px rule */
+  --recent-row: 64px;
 }
 
-.session-scroll {
-  max-height: 118px;
-  overflow-y: auto;
-  padding: 0 10px 9px;
+.session-live {
+  padding: 0 10px 6px;
 }
 
 /* The live session sits hot on the bench — a quenched-edge bar down its flank. */
@@ -105,18 +105,70 @@
   display: none;
 }
 
-/* Recent (resumable) sessions trail under the live one as tight rows. */
-.session-scroll .session-card {
-  padding: 5px 8px;
-  margin-bottom: 2px;
+/* Recent (resumable) sessions under the live one: a small heading, then rows of equal height. */
+.recent {
+  padding: 0 10px 9px;
 }
 
-.session-scroll .session-card .name {
-  font-size: 11px;
-}
-
-.session-scroll .session-card .meta {
+.recent-head {
+  padding: 2px 8px 4px;
+  font-family: var(--font-display);
   font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.recent-list {
+  max-height: calc(3 * var(--recent-row));
+  overflow-y: auto;
+}
+
+.recent-list .session-card {
+  box-sizing: border-box;
+  height: var(--recent-row);
+  justify-content: center;
+  gap: 3px;
+  padding: 6px 8px;
+  margin-bottom: 0;
+  border-radius: 0;
+  border: none;
+  border-bottom: 1px solid var(--border);
+}
+
+.recent-list .session-card:last-child {
+  border-bottom: none;
+}
+
+.recent-list .session-card .name {
+  align-items: flex-start;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 17px;
+}
+
+/* The name: up to 2 lines, then cut with an ellipsis. */
+.recent-list .name-text {
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.recent-list .name-text.unnamed {
+  color: var(--text-3);
+  font-style: italic;
+}
+
+.recent-list .session-card .meta {
+  padding-left: 0;
+  font-size: 10.5px;
+  line-height: 14px;
 }
 
 /* ---- 2 · Tasks — the primary working surface, given the most height ---- */

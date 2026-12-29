@@ -17,6 +17,7 @@ import {
   DOMAIN_PLUGIN_DIR,
   ENGINE_LABEL,
   FRAMEWORK_DIR,
+  TRANSCRIPT_DIR,
 } from "../core/config.js";
 import { tryEnsureIgnores, ensureLogDir } from "../core/project-side.js";
 import { applyProjectGithubIdentity } from "../core/gh-token.js";
@@ -30,7 +31,14 @@ import { registerShutdownStep, runShutdown } from "../core/shutdown.js";
 import { makeRestartExit } from "../core/restart-exit.js";
 import { respawn, respawnPlan } from "../core/restart-respawn.js";
 import { projectState } from "../core/http/project-state.js";
-import { recentSessions, deleteSession } from "../features/transcripts/transcripts.js";
+import { recentSessions } from "../features/transcripts/transcripts.js";
+import {
+  claudeNamer,
+  makeSessionNames,
+  makeSessionNamesPost,
+  startIdleNaming,
+} from "../features/transcripts/session-names.js";
+import { projectSessionNamesFile } from "../../lib/project-paths.js";
 import { writeTranscript } from "../features/transcripts/transcript-write.js";
 import { readTasks, readTasksChecked, reapHandoffs } from "../features/tasks/tasks-store.js";
 import { restoreOtherAtStart } from "../core/restore-other.js";
@@ -278,13 +286,23 @@ function skillsConfig() {
 // The Settings window's Orchestrator section (#210): the model used from the next start.
 const orchestratorModel = makeOrchestratorModelRoutes({ projectDir: PROJECT_DIR });
 
+// The recent sessions' names (#313): each attempt's end is announced to every open page; nothing is
+// named while the project is paused.
+const sessionNames = makeSessionNames({
+  file: projectSessionNamesFile(PROJECT_DIR),
+  dir: TRANSCRIPT_DIR,
+  name: claudeNamer(PROJECT_DIR),
+  broadcast: broadcastBoard,
+  paused: () => !!readPause(PROJECT_DIR),
+});
+
 /** Simple GET endpoints: url → data producer. Keeps the main handler under the
  * complexity cap by replacing N if-branches with a single lookup.
  * @type {Record<string, () => unknown>} */
 const GET_ROUTES = {
   "/api/orchestrator-model": orchestratorModel.get,
   "/api/state": projectState,
-  "/api/sessions": recentSessions,
+  "/api/sessions": () => recentSessions(TRANSCRIPT_DIR, sessionNames.view),
   "/api/tasks": readTasks,
   "/api/usage": computeUsage,
   "/api/skills": skillsConfig,
@@ -302,6 +320,7 @@ const SERVER_RUN = randomUUID();
 const POST_ROUTES = {
   "/api/restart": handleRestartPost,
   "/api/transcript": handleTranscriptPost,
+  "/api/session-names": makeSessionNamesPost(sessionNames),
   "/api/settings": handleSettingsPost,
   "/api/skills": handleSkillsPost,
   "/api/setup/skills": handleSkillSetupPost,
@@ -402,11 +421,14 @@ startCompactHint({
   buildOutside: () => readBuildOutside(PROJECT_DIR),
 });
 
+// The sessions are named again 5 min after the project's work stopped (#313).
+startIdleNaming({ subscribe: onStatusChange, running: runningNow, start: sessionNames.start });
+
 const server = http.createServer(
   makeRequestHandler({
     getRoutes: GET_ROUTES,
     postRoutes: POST_ROUTES,
-    deleteSession,
+    deleteSession: sessionNames.deleteSession, // the transcript and its saved name (#313)
     stopSession: stopSessionByKey,
     handleAgentApi,
     appPage: makeAppPage({ state: appBuild.state }),

@@ -257,6 +257,14 @@
   align-items: center;
 }
 
+/* A touch screen has no hover: the × is always shown there (#313). */
+@media (hover: none) {
+  .session-card .session-del-btn {
+    display: inline-flex;
+    align-items: center;
+  }
+}
+
 .dot.idle {
   background: var(--text-3);
 }

@@ -148,7 +148,7 @@ async function gitRead(x, ctx, args, left) {
   return null;
 }
 
-/** What the Publish exit needs gone or level after a cleanup, still not so (publish.md "Next"):
+/** What the Publish exit needs gone or level after a cleanup, still not so (publishReady, publish-check.js):
  * the issue's branch locally and on origin, its worktree, and the main checkout behind origin.
  * @param {Io} x @param {PublishCtx} ctx @returns {Promise<string[]>} */
 export async function cleanupLeft(x, ctx) {

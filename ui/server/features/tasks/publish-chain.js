@@ -117,7 +117,7 @@ export async function runChain(parts, start = {}) {
  * what lands on `main`, #201) and How far is `live`; a How far at the landing point lands on main
  * and leaves the deploy to the next scheduled one. With no recorded way the route is the full
  * list without `live`: the deploy check is at its last point. Cleanup: after the push on a way
- * with no pull request, else after the first merge (publish.md "After a merge ... after the push").
+ * with no pull request, else after the first merge.
  * @param {PartName} name @param {unknown} howFar @param {WaysOfWorking | null} ways */
 function tailAllowed(name, howFar, ways) {
   const route = stopRoute(ways);

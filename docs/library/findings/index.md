@@ -6,6 +6,7 @@ One line per record, sorted by filename: `- [<title>](<slug>.md) — <descriptio
 - [audit-suite-reads-the-whole-hub](audit-suite-reads-the-whole-hub.md) — The audit commands read one project and one framework file at a time, so nothing measured the whole text a session receives or harvested all hub projects. _(draft)_
 - [commit-push-cli](commit-push-cli.md) — Did not move the metric: issuekit push-check gates a push in one call (landed 2026-09-02), but dispatches did not shrink. _(draft)_
 - [external-tools-ask-nothing](external-tools-ask-nothing.md) — An external tool (Codex, Hermes) is switched on by the owner at setup and a call asks nothing. A paid command of the project is separate: it raises an approval card. _(draft)_
+- [flow-docs-hold-orders-not-tool-internals](flow-docs-hold-orders-not-tool-internals.md) — The flow README, publish.md and design.md described what the tools and the hub do by themselves, and three texts disagreed with the code about where a flow starts, when publish is called again and when the develop to main pull request is reviewed. _(draft)_
 - [godot-docs-memoize](godot-docs-memoize.md) — Retired: the godot docs memoize fix (filed 2026-07-08) was never kept; its marker never fires in this fork. _(draft)_
 - [graphify-first](graphify-first.md) — Did not move the metric: a hint to use graphify before the first Grep (landed 2026-08-13); retire or re-scope. _(draft)_
 - [issue-digest](issue-digest.md) — issuekit show --digest gives a stage one capped view of an issue thread (landed 2026-09-02). _(draft)_

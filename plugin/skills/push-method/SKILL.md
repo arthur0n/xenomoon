@@ -36,7 +36,7 @@ pipeline state (a QA or review label or verdict), a FLAG otherwise. A push to a 
 needs the landing point of the route; into any other branch, `merged` or later.
 The landing point on `pr-into-develop` is `merged to main`: a pull request `develop` → `main`, opened with `issuekit pr <N> --head develop --base main` (checked
 against `pull request to main opened`) and merged with `issuekit pr merge <PR#> --when-green`. In a project session the publish tool runs both: the route's parts for a stop come from `chainFor` (`ui/server/features/tasks/publish-chain.js`), the stops of each way from `ui/lib/stop-points.js`.
-This pull request has no Codex review. A `git push` typed by hand is checked against the same
+With How far `merged to main` or later, Codex reviews this pull request before its merge; with `pull request to main opened`, no review runs. A `git push` typed by hand is checked against the same
 stop when its target branch and the issues its commits cite can be read (`pushContractStops`,
 `ui/server/cli/issuekit-push.js`); a merge typed by hand is held by `policy.merge` only, so use
 these commands. In a project session a merge typed by hand is refused.

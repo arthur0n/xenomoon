@@ -39,7 +39,7 @@ Every issue follows the flow in `plugin/docs/flow/`. Read `plugin/docs/flow/READ
 - An issue with no flow task that was worked before this flow: read its labels and comments once
   and place it with the first call at the first line that matches: newest verdict a block, or a
   `qa:blocked` / `review:changes` label → Fix; `qa:pass` and `review:pass` → Commit; `implemented`, or
-  code built → Review; `solution-ready`, or a design with no code → Plan; the
+  code built → Review; `solution-ready`, or a design with no code → Design; the
   owner's confirmed Direction → Contract; `triaged` → Direction; none → Screening. A label counts without its comment. What the owner
   already confirmed for built work is not asked again.
 

@@ -178,7 +178,8 @@ function answerOp(input, send, key) {
   send({ type: "tasks", tasks: list });
   // A refusal is reported first, then op "flow"'s or op "next"'s status line, then the board.
   const notice = pauseNoticeFor(PROJECT_DIR, input.op, [error, info], othersRunning());
-  const more = error ? null : moreWorkFor(input, list, now, key);
+  // The more-work question is the main agent's only: a helper's call neither gets it nor uses it up.
+  const more = error || by !== "main" ? null : moreWorkFor(input, list, now, key);
   const tail = !short
     ? summarize(list, key)
     : !error && shortAnswer(input, by, before, list, agentId);

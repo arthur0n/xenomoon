@@ -19,12 +19,26 @@ beforeEach(() => {
   forgetAsked();
 });
 
-/** Op "flow" of issue 84 to Direction through the tool: its whole reply. */
+/** Op "flow" of issue 84 to Direction through the tool, by the main agent: its whole reply. */
 const toDirection = async () =>
-  textOf(await makeTool().t.handler(args({ op: "flow", issue: 84, to: "direction" }), {}));
+  textOf(
+    await makeTool().t.handler(args({ op: "flow", issue: 84, to: "direction", _by: "main" }), {}),
+  );
+
+/** Op "next" of issue 84 through the tool by `by`: its whole reply. @param {string} [by] */
+const next = async (by = "main") =>
+  textOf(await makeTool().t.handler(args({ op: "next", issue: 84, _by: by }), {}));
 
 test("a move into Direction with room gives the more-work line", async () => {
   assert.match(await toDirection(), /\nMORE WORK: 2 of 3 places are free/);
+});
+
+test("a helper's call gets no more-work line and does not use up the day's question", async () => {
+  await toDirection();
+  forgetAsked();
+  assert.doesNotMatch(await next("background"), /MORE WORK/);
+  // Pair: the main agent's call after it is still asked.
+  assert.match(await next(), /\nMORE WORK:/);
 });
 
 test("no more-work line while the owner paused the work", async () => {
@@ -32,7 +46,6 @@ test("no more-work line while the owner paused the work", async () => {
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, "tasks.json"), JSON.stringify([at]));
   writeFileSync(path.join(dir, "pause.json"), JSON.stringify({ since: "2026-12-24T10:00:00Z" }));
-  const next = async () => textOf(await makeTool().t.handler(args({ op: "next", issue: 84 }), {}));
   assert.doesNotMatch(await next(), /MORE WORK/);
   // Pair: the same read with the pause gone.
   rmSync(path.join(dir, "pause.json"));

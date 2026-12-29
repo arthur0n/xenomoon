@@ -96,6 +96,15 @@ test("issue at Review whose owner answered no commit: the line moves Commit into
   assert.match(String(free), /commit → Commit/);
 });
 
+// #244: a bare tag entry (85) resolved to its repo-keyed flow (x#85) reads that flow's saved stop.
+test("a bare tag entry reads the How far stop saved on its repo-keyed flow", () => {
+  settings(gh(false));
+  const aim = { id: "obj", kind: "objective", status: "pending", owner: "agent", title: "ship", tag: { shape: "serial", limit: 1, issues: [{ issue: 85 }] } }; // prettier-ignore
+  const run = { id: "f85", kind: "flow", status: "in_progress", owner: "agent", title: "x#85 · review", created: NOW, flow: { issue: "x#85", at: "review", triage: 0, fix: 0, howFar: "no-commit" } }; // prettier-ignore
+  const [line] = objectiveLines(/** @type {Task[]} */ (/** @type {unknown} */ ([aim, run]))) ?? [];
+  assert.match(String(line), /commit → Ready, not committed/);
+});
+
 // issueStop (#151): the stop of one issue from the board and the project's binding.
 /** A how-far question: `answer` null → unanswered. @param {number} i @param {number} issue @param {string | null} answer */
 const howFar = (i, issue, answer) =>

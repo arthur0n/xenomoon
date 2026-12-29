@@ -8,10 +8,10 @@ import {
   allowedMoves,
   fromLegacyTitle,
 } from "./flow-machine.js";
-import { findOpenFlow, flowLine, issueKeyOf } from "./flow-task.js";
+import { flowIssueOf, flowLine } from "./flow-task.js";
 import { callerGoal } from "./tasks-store.session.js";
 import { issueArg, issueLabel } from "../../../lib/issue-ref.js";
-import { placesOf, placesTaken, projectBuildOutside } from "./more-work.js";
+import { entryFlow, placesOf, placesTaken, projectBuildOutside } from "./more-work.js";
 import { PROJECT_DIR } from "../../core/config.js";
 import { readGithubSettings } from "../../../lib/project-settings.js";
 import { answeredPreset, cardIssue } from "../../../lib/question-preset.js";
@@ -134,9 +134,11 @@ export function objectiveLines(list, rules = guidanceRules(), session) {
   if (!tag) return undefined;
   /** @type {Row[]} */
   const rows = tag.issues.map((i) => {
-    const open = findOpenFlow(list, issueKeyOf(i.issue) ?? String(i.issue));
+    const open = entryFlow(list, i);
     const state = open && (open.flow ?? fromLegacyTitle(open.title));
-    return { n: i.issue, mark: i.mark, open: !!open, ...(state ? { state } : {}) };
+    // A resolved flow's own key (`x#85` for the entry 85) for every later lookup by issue.
+    const n = open ? (flowIssueOf(open) ?? i.issue) : i.issue;
+    return { n, mark: i.mark, open: !!open, ...(state ? { state } : {}) };
   });
   const live = rows.filter((r) => !r.mark);
   const taken = placesTaken(list, rules.buildOutside ?? projectBuildOutside(), session);

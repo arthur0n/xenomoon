@@ -4,9 +4,16 @@
 // goes into the objective's existing tag ({shape, limit, issues}). That a chat was asked today is
 // kept only in this process's memory.
 import { PROJECT_DIR } from "../../core/config.js";
-import { issueArg } from "../../../lib/issue-ref.js";
+import { issueArg, resolveIssue } from "../../../lib/issue-ref.js";
 import { readBuildOutside } from "../../../lib/project-settings.js";
-import { findOpenFlow, flowIssueOf, heldByOther, isOpenFlow, stateOf } from "./flow-task.js";
+import {
+  findOpenFlow,
+  flowIssueOf,
+  heldByOther,
+  isOpenFlow,
+  issueKeyOf,
+  stateOf,
+} from "./flow-task.js";
 import { outsideStop } from "./flow-task.outside.js";
 import { callerGoal, liveSession } from "./tasks-store.session.js";
 
@@ -54,6 +61,24 @@ export const placesTaken = (list, buildOutside, session) =>
       !(session && heldByOther(list, flowIssueOf(t), session, liveSession)),
   ).length;
 
+/** The open flow task of a tag entry, or undefined when the issue has not started. The exact key
+ * first; else a bare number resolves as the tools resolve it (resolveIssue): the one open flow
+ * whose repo key has that number (a tag of a multi-repo project keeps bare numbers); an ambiguous
+ * number stays unresolved.
+ * @param {Task[]} list @param {{ issue: number | string }} entry @returns {Task | undefined} */
+export function entryFlow(list, entry) {
+  const exact = findOpenFlow(list, issueKeyOf(entry.issue) ?? String(entry.issue));
+  if (exact) return exact;
+  const found = resolveIssue(entry.issue, { board: list });
+  return found.ok ? found.task : undefined;
+}
+
+/** Does the tag hold the question back? Serial runs one after the other; a tag that lists an issue
+ * not marked and not started has one that can start (flow-objective.js movingRows starts it when
+ * a place is free). @param {ObjectiveTag | undefined} tag @param {Task[]} list @returns {boolean} */
+const tagHoldsBack = (tag, list) =>
+  !!tag && (tag.shape === "serial" || tag.issues.some((i) => !i.mark && !entryFlow(list, i)));
+
 /** A new tag without the issues the caller's open objective's tag marked done or dropped: they
  * stay out of the new list. @param {ObjectiveTag | undefined} tag @param {Task[]} list the board
  * before @param {string} [session] the caller's (callerGoal) @returns {ObjectiveTag | undefined} */
@@ -95,7 +120,8 @@ const FORM =
 /**
  * The one line of the board tool when there is room for more work and an interview comes next,
  * else null. Asked at most once a UTC day per chat (`key`); not while the owner paused the work,
- * when the open objective runs its issues one after the other, or with no free place.
+ * when the open objective runs its issues one after the other, while its list still has an issue
+ * that can start, or with no free place. Only the main agent's call reads it (task-tool.js).
  * @param {{ op: string, issue?: string | number, list: Task[], key?: string, now: string, paused: boolean, buildOutside: boolean }} a
  * @returns {string | null} */
 export function moreWorkLine({ op, issue, list, key = "", now, paused, buildOutside }) {
@@ -104,7 +130,7 @@ export function moreWorkLine({ op, issue, list, key = "", now, paused, buildOuts
   // The chat's own goal and its own issues (#271): `key` is its session.
   const session = key || undefined;
   const tag = callerGoal(list, session)?.tag;
-  if (tag?.shape === "serial") return null;
+  if (tagHoldsBack(tag, list)) return null;
   const places = placesOf(tag);
   const free = places - placesTaken(list, buildOutside, session);
   const day = now.slice(0, 10);

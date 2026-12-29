@@ -13,14 +13,14 @@ const { objectiveLines } = await import("./flow-objective.js");
 
 const NOW = "2026-12-24T10:00:00.000Z";
 
-/** An open flow task of `issue` at `at`. @param {number} issue @param {string} at @returns {Task} */
+/** An open flow task of `issue` at `at`. @param {number | string} issue @param {string} at @returns {Task} */
 const flow = (issue, at) =>
   /** @type {Task} */ (
     /** @type {unknown} */ ({ id: `f${issue}`, kind: "flow", owner: "agent", status: "in_progress", title: `#${issue} · ${at}`, flow: { issue: String(issue), at, triage: 0, fix: 0 }, created: NOW }) // prettier-ignore
   );
 
 /** An open objective tagged `shape`/`limit` over `issues`. @param {string} shape @param {number} limit
- * @param {{ issue: number, mark?: string }[]} issues @returns {Task} */
+ * @param {{ issue: number | string, mark?: string }[]} issues @returns {Task} */
 const aim = (shape, limit, issues) =>
   /** @type {Task} */ (
     /** @type {unknown} */ ({ id: "obj", kind: "objective", owner: "user", status: "in_progress", title: "set", created: NOW, tag: { shape, limit, issues } }) // prettier-ignore
@@ -68,6 +68,21 @@ test("no line when the open objective runs its issues one after the other", () =
   assert.equal(line({ list: serial }), null);
   const parallel = [aim("parallel", 3, [{ issue: 84 }]), flow(84, "direction")];
   assert.match(String(line({ list: parallel })), /^MORE WORK:/);
+});
+
+test("no line while the parallel list still has an issue that can start", () => {
+  const waiting = [aim("parallel", 3, [{ issue: 84 }, { issue: 85 }]), flow(84, "direction")];
+  assert.equal(line({ list: waiting }), null);
+  // Pair: #85 marked done, or started, leaves nothing to start: the line comes.
+  const done = [aim("parallel", 3, [{ issue: 84 }, { issue: 85, mark: "done" }]), flow(84, "direction")]; // prettier-ignore
+  assert.match(String(line({ list: done })), /^MORE WORK: 2 of 3 /);
+  forgetAsked();
+  assert.match(String(line({ list: [...waiting, flow(85, "triage")] })), /^MORE WORK: 1 of 3 /);
+});
+
+test("repos x and y: a bare number in the tag finds its repo-keyed flow, so it is running", () => {
+  const list = [aim("parallel", 3, [{ issue: "x#84" }, { issue: 85 }]), flow("x#84", "direction"), flow("x#85", "build")]; // prettier-ignore
+  assert.match(String(line({ issue: "x#84", list })), /^MORE WORK: 1 of 3 /);
 });
 
 test("no line with no free place: the owner's number, or 3 until the owner picks", () => {

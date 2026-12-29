@@ -21,9 +21,18 @@ It asks the owner nothing. A question for him is an output, not a message.
 - What exists today, with `path:line`.
 - Already built: yes or no, and where.
 - For a bug: confirmed, failed or not enough detail; the cause and how sure (sure only when traced end to end with the alternative ruled out).
+- `[code]` For a bug: `cause` is `found` (with the cause in `rootCause`) or `not found`.
+
+## A bug on the bug route
+
+The owner's request said bug or outage, so the issue started here, with no Screening and no form to him.
+
+- `[code]` The tasks tool opens Direction only when the Triage record says `cause: found`.
+- `[code]` Cause not found: the refusal names the one card. Move the issue to Waiting for the owner. Its `why` says what was checked and what is missing.
+- `[judgment]` That card is the only thing the owner sees before the cause is known.
 - The product questions, each with options checked against the code.
 - Nothing in the records covers this area → say so.
 
 ## Next
 
-Direction. No stop.
+Direction. No stop. On the bug route, Direction once the cause is found.

@@ -56,6 +56,8 @@ export function args(input) {
     waitsFor: undefined,
     confirmed: undefined,
     why: undefined,
+    route: undefined,
+    request: undefined,
     ...input,
   };
 }

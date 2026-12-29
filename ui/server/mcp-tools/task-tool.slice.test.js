@@ -49,6 +49,8 @@ function args(input) {
     accept: undefined,
     repo: undefined,
     why: undefined,
+    route: undefined,
+    request: undefined,
     ...input,
   };
 }

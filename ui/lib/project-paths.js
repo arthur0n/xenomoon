@@ -44,6 +44,15 @@ export function projectOwnerRulesFile(projectDir) {
   return path.join(projectDir, ".xenomoon", "owner-rules.json");
 }
 
+/**
+ * The project's owner-requests file (#319): `<project>/.xenomoon/owner-requests.json`. Joined, never resolved.
+ * @param {string} projectDir
+ * @returns {string}
+ */
+export function projectOwnerRequestsFile(projectDir) {
+  return path.join(projectDir, ".xenomoon", "owner-requests.json");
+}
+
 /** The one symlink resolver of ui/lib: the real path of `p` (a relative `p` resolves against
  * process.cwd()), or `orElse(p)` when it cannot be resolved (missing, unreadable). Callers pick the
  * fallback: `(x) => x` keeps `p`, `path.resolve` makes it absolute, `path.normalize` only tidies it.
@@ -91,7 +100,8 @@ export function projectChatDir(projectDir) {
  * the owner's pause, #159, written only by the tasks tool's ops "pause" / "continue";
  * spawn-marks.json: each spawn's foreground/background mark, #214, written only by
  * ui/server/core/session-stream-tracker.js; owner-rules.json: the owner's switches per session,
- * #222, written only by ui/server/core/owner-rules.js). A name ending in `/` is a state folder:
+ * #222, written only by ui/server/core/owner-rules.js; owner-requests.json: the owner's typed
+ * requests that say bug or outage, #319, written only by ui/server/core/owner-requests.js). A name ending in `/` is a state folder:
  * the folder itself and every path below it are protected (chat/: each session's saved chat, #176, written only by
  * ui/server/core/chat-store.js). */
 export const STATE_NAMES = /** @type {const} */ ([
@@ -100,6 +110,7 @@ export const STATE_NAMES = /** @type {const} */ ([
   "pause.json",
   "spawn-marks.json",
   "owner-rules.json",
+  "owner-requests.json",
   "chat/",
 ]);
 /** @typedef {typeof STATE_NAMES[number]} StateName */
@@ -223,11 +234,13 @@ export function protectedStateDeny(name) {
           ? "The server records each agent spawn's foreground or background mark there itself; no tool changes it."
           : name === "owner-rules.json"
             ? "Only the owner changes it, on his own page."
-            : name === "chat/"
-              ? "The server saves each session's chat there itself; no tool changes it."
-              : "The way of working (`waysOfWorking`) is recorded by the owner's answers to the setup " +
-                "questions. The paid commands (`policy.spendPatterns`) are saved by the owner's click on the ask tool's card, mcp__ui__ask kind \"spend\" with the commands. " +
-                "Every other setting is the owner's own edit by hand.";
+            : name === "owner-requests.json"
+              ? "The server keeps the owner's typed requests there itself; no tool changes it."
+              : name === "chat/"
+                ? "The server saves each session's chat there itself; no tool changes it."
+                : "The way of working (`waysOfWorking`) is recorded by the owner's answers to the setup " +
+                  "questions. The paid commands (`policy.spendPatterns`) are saved by the owner's click on the ask tool's card, mcp__ui__ask kind \"spend\" with the commands. " +
+                  "Every other setting is the owner's own edit by hand.";
   return (
     `Direct edits of .xenomoon/${name} are refused for every agent: only the framework's own ` +
     `tools write it. ${instead}`

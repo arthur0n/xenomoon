@@ -10,6 +10,7 @@ import { PartGuard } from "../../components/PartGuard.jsx";
 import { MAX_FILES, WHY } from "../../../../lib/dropped-files.js";
 import Composer from "./Composer.jsx";
 import ComposerFiles from "./ComposerFiles.jsx";
+import { appendToComposer, fillComposer } from "./composer-text.js";
 
 afterEach(cleanup);
 
@@ -58,6 +59,54 @@ void test("a dropped text file shows as a chip, then goes out in files with no t
   ]);
   assert.deepEqual(store.getState().pendingTurns, [{ cid: "c1", text: "", files: ["notes.md"] }]);
   assert.equal(container.querySelector(".attach-file"), null, "the chips are cleared");
+});
+
+void test("a chip's or another feature's fill sent unchanged is marked built; edited by the owner it is not (#319)", async () => {
+  /** @type {Record<string, unknown>[]} */
+  const sent = [];
+  const push = (/** @type {object} */ m) => sent.push(/** @type {Record<string, unknown>} */ (m));
+  const { container } = mount(<Composer send={push} store={makeStore()} />);
+  const input = /** @type {HTMLTextAreaElement} */ (container.querySelector("#composer-input"));
+  const chip = /** @type {HTMLButtonElement} */ (container.querySelector(".chip[data-fill^='I hit a bug']")); // prettier-ignore
+  /** Run `fn` inside act. @param {() => void} fn */
+  const run = (fn) => {
+    act(() => {
+      fn();
+    });
+  };
+  const sendIt = () => {
+    run(() => {
+      /** @type {HTMLButtonElement} */ (container.querySelector("#send-btn")).click();
+    });
+  };
+  run(() => {
+    chip.click();
+  });
+  sendIt();
+  run(() => {
+    chip.click();
+  });
+  input.value = input.value.replace("<describe it>", "the login page is down");
+  sendIt();
+  run(() => {
+    fillComposer("triage #84");
+  });
+  await settle();
+  sendIt();
+  input.value = "a bug in checkout ";
+  run(() => {
+    appendToComposer("@x");
+  });
+  sendIt();
+  assert.deepEqual(
+    sent.map((m) => [m.text, m.built]),
+    [
+      [chip.dataset.fill, true],
+      ["I hit a bug: the login page is down — turn it into a clean, triage-ready issue", undefined],
+      ["triage #84", true],
+      ["a bug in checkout  @x", undefined],
+    ],
+  );
 });
 
 void test("a file of another kind and a binary text file are refused, one line each", async () => {

@@ -79,6 +79,9 @@ duplicate before creating, which raw `gh` does not. Echo each number and URL.
 
 - **Defect** → triage it, or say plainly that it is ready for triage. Run the stage yourself; do not
   hand the user a command.
+- **The owner's request said bug or outage** → the bug route: start each issue's flow with
+  `route: "bug"` and his words in `request`. It starts at Triage, and he gets no form before the
+  cause is written (`plugin/docs/flow/README.md`, "A bug goes to its cause first").
 - **Intent** → the design path below.
 
 ## 4. The design path — the PRD, and linking it

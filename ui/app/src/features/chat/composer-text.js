@@ -17,6 +17,15 @@ export const appended = (prev, text) => (prev ? `${prev} ${text}` : text);
 export const applyRequest = (prev, req) =>
   req.kind === "append" ? appended(prev, req.text) : filled(prev, req.text);
 
+/** The page text the box holds after a request turned `prev` into `next` (#319): `next` when the
+ * whole box is page-written (a fill; an append to an empty box or to page text `kept`), else null
+ * (the owner's own words are in it). A message sent while the box is exactly this text is marked
+ * `built` (sendComposer), so the server never keeps it as the owner's typed request.
+ * @param {string} prev @param {ComposerRequest} req @param {string} next @param {string | null} kept
+ * @returns {string | null} */
+export const pageTextAfter = (prev, req, next, kept) =>
+  req.kind === "fill" || !prev.trim() || prev === kept ? next : null;
+
 /** A channel: requests go to the one current listener, or wait (in order) until one subscribes.
  * Each request is delivered once: the first subscriber drains the queue. */
 export function makeComposerChannel() {

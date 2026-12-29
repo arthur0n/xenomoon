@@ -24,8 +24,11 @@ import { isHelperSmallOp, LOST_NUMBERS, shortAnswer } from "../features/tasks/sh
 import { postRecordComments } from "../features/tasks/record-comments.js";
 import { PROJECT_DIR } from "../core/config.js";
 import { runningNow } from "../core/http/status.js";
-import { liveSessions } from "../core/registry.js";
+import { findByKey, liveSessions } from "../core/registry.js";
 import { releaseHeldRetries } from "../core/stream.js";
+import { firstMoveNote, routedOp } from "./task-tool.route.js";
+
+/** @typedef {import("../core/owner-requests.js").OwnerRequest} OwnerRequest */
 
 /** The ids op "flow" accepts in `to`, from the flow machine (never retyped). */
 const FLOW_TO = /** @type {[string, ...string[]]} */ ([...FLOW_IDS]);
@@ -82,6 +85,20 @@ const ACCEPT = z
   .optional()
   .describe(
     'flow, only true and only with to:"waiting-owner" from Fix, never with `package` or `adopt`: asks the owner to accept known problems, which `why` names (at most 500 characters); the card offers "Go on at Fix" (fix them, no round counted) and "Accept" (not fixed, on to Commit) ({op:"flow", issue:84, to:"waiting-owner", accept:true, why:"P2: the empty list shows no hint"})',
+  );
+
+/** The bug route of op "flow" (#319), on an issue's first move, with the owner's request. */
+const ROUTE = z
+  .enum(["bug"])
+  .optional()
+  .describe(
+    "flow, only on an issue's first move and only by the main agent: \"bug\" when the owner's request says bug or outage; the issue starts at Triage and Direction opens only once its Triage record says the cause is found. Needs `request`. A request that fails the check takes today's path, and the answer says why",
+  );
+const REQUEST = z
+  .string()
+  .optional()
+  .describe(
+    'flow, with `route`: the owner\'s request this issue came from, copied word for word from what he typed in this chat ({op:"flow", issue:84, route:"bug", request:"the login page is down, it\'s an outage"}); any issue numbers in it must include this issue',
   );
 
 /** The work still running besides the caller's own turn, which made this call (#168). */
@@ -159,11 +176,15 @@ const DESCRIPTION =
   'To remove open issues from the board when the owner asks: the ask tool, kind "remove-issues", issues:[84, 85]; his Yes on that one card removes them all. ' +
   'A removed issue stays off: op "flow" on it is refused. Only when the owner asks to start it again: {op:"restart", issue:84}, from zero.';
 
-/** One call of the tool: run the op, broadcast the board, and give the answer's text.
- * @param {Parameters<typeof applyTaskOp>[0] & { _by?: string, _agentId?: string }} input
+/** One call of the tool: run the op, broadcast the board, and give the answer's text. `route` and
+ * `request` (#319) are checked against the owner's typed requests of the calling session
+ * (task-tool.route.js) before the store sees the op.
+ * @param {Parameters<typeof applyTaskOp>[0] & { _by?: string, _agentId?: string, route?: string, request?: string }} given
  * @param {(obj: import("../../lib/types.js").OutMsg) => void} send @param {string} [key]
+ * @param {OwnerRequest[]} [requests] the calling session's kept requests
  * @returns {string} */
-function answerOp(input, send, key) {
+function answerOp(given, send, key, requests = []) {
+  const { op: input, note } = routedOp(given, requests);
   // canUseTool stamps `_by` with the caller's label ("main" for the main agent); a sub-agent
   // is granted by the allow-subagent-ui-control hook (which bypasses canUseTool), and the
   // hook stamps `_by: "background"`. A call with no stamp is attributed to "background" too.
@@ -183,12 +204,22 @@ function answerOp(input, send, key) {
   const tail = !short
     ? summarize(list, key)
     : !error && shortAnswer(input, by, before, list, agentId);
-  return [error, info, more, notice, tail].filter(Boolean).join("\n");
+  const routeNote = note ?? firstMoveNote(input, list);
+  return [error, routeNote, info, more, notice, tail].filter(Boolean).join("\n");
 }
 
+/** A tool result of one text. @param {string} text */
+const textResult = (text) => ({ content: [{ type: /** @type {const} */ ("text"), text }] });
+
+/** The kept bug requests of the live session with `key` (owner-requests.js, #319). @param {string} [key]
+ * @returns {OwnerRequest[]} */
+const sessionRequests = (key) => (key ? (findByKey(key)?.ownerRequests ?? []) : []);
+
 /** @param {(obj: import("../../lib/types.js").OutMsg) => void} send
- * @param {string} [key] the session's LiveSession.key (#156), the origin of every op it sends */
-export function makeTaskTool(send, key) {
+ * @param {string} [key] the session's LiveSession.key (#156), the origin of every op it sends
+ * @param {(key: string | undefined) => OwnerRequest[]} [requestsOf] the owner's kept requests of
+ *   the session (#319; a test passes its own) */
+export function makeTaskTool(send, key, requestsOf = sessionRequests) {
   return tool(
     "tasks",
     DESCRIPTION,
@@ -283,12 +314,14 @@ export function makeTaskTool(send, key) {
           'flow, only with to:"waiting-owner" from a step before Publish (Screening to Commit): opens the owner\'s adopt card for the open pull requests into the way\'s target branch that cite the issue; the owner\'s pick sets How far and moves the issue to Publish ({op:"flow", issue:84, to:"waiting-owner", adopt:true}). Refused with no such pull request, on the push-to-main way and in a workspace of 2+ repos',
         ),
       accept: ACCEPT,
+      route: ROUTE,
+      request: REQUEST,
       // Internal: the creating agent, set by the server (canUseTool) — do not set it yourself.
       _by: z.string().optional().describe("internal — server-set; ignore"),
       // Internal: a helper's own id, set by the sub-agent grant hook (#262) — do not set it yourself.
       _agentId: z.string().optional().describe("internal — server-set; ignore"),
     },
-    async (input) => ({ content: [{ type: "text", text: answerOp(input, send, key) }] }),
+    async (input) => textResult(answerOp(input, send, key, requestsOf(key))),
     // The task board and flow tool must always be loaded: tool search never defers this schema.
     { alwaysLoad: true },
   );

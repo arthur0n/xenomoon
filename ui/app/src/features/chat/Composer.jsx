@@ -6,7 +6,7 @@
 import { useEffect, useRef } from "react";
 import { appStore, useStore } from "../../core/store.js";
 import { grownHeight, isSendKey, sendClass, sendComposer, sendLabel } from "./composer-send.js";
-import { applyRequest, onComposerRequest } from "./composer-text.js";
+import { applyRequest, onComposerRequest, pageTextAfter } from "./composer-text.js";
 import { pastedImageFiles } from "./attachments.js";
 import { canSendNow, readyAttachments, readyFiles } from "./attachment-slots.js";
 import { useComposerFiles } from "./composer-files.js";
@@ -24,11 +24,15 @@ function autoGrow(box) {
   box.style.height = `${grownHeight(box.scrollHeight)}px`;
 }
 
-/** Put a request's text in the box, grow it and focus it.
- * @param {HTMLTextAreaElement | null} box @param {import("./composer-text.js").ComposerRequest} req */
-function applyTo(box, req) {
+/** Put a request's text in the box, grow it and focus it; `page` keeps the page text the box now
+ * holds (pageTextAfter), so a send of it unchanged is marked built (#319).
+ * @param {HTMLTextAreaElement | null} box @param {import("./composer-text.js").ComposerRequest} req
+ * @param {{ current: string | null }} page */
+function applyTo(box, req, page) {
   if (!box) return;
-  box.value = applyRequest(box.value, req);
+  const prev = box.value;
+  box.value = applyRequest(prev, req);
+  page.current = pageTextAfter(prev, req, box.value, page.current);
   autoGrow(box);
   box.focus();
 }
@@ -38,6 +42,9 @@ export default function Composer({ send, store = appStore }) {
   const busy = useStore((s) => s.busy, store);
   /** @type {import("react").RefObject<HTMLTextAreaElement | null>} */
   const boxRef = useRef(null);
+  /** The page text the box holds (a chip's or another feature's fill), null once the owner's words
+   * are in it. @type {import("react").RefObject<string | null>} */
+  const pageRef = useRef(null);
   const files = useComposerFiles(store);
   const { slots } = files;
   /** @type {import("react").RefObject<HTMLButtonElement | null>} */
@@ -62,9 +69,10 @@ export default function Composer({ send, store = appStore }) {
     // onSent: a hold still open belongs to the sent message, so its late speech must not land in
     // the next draft (an image-only send leaves the box "" as it was; the outside-change check
     // misses it).
-    const deps = { store, send, onSent: cancelDictation };
+    const deps = { store, send, onSent: cancelDictation, pageText: pageRef.current };
     if (!sendComposer(box.value, deps, readyAttachments(slots), readyFiles(slots))) return;
     box.value = "";
+    pageRef.current = null;
     files.clear();
     autoGrow(box);
   };
@@ -79,7 +87,7 @@ export default function Composer({ send, store = appStore }) {
   useEffect(
     () =>
       onComposerRequest((req) => {
-        applyTo(boxRef.current, req);
+        applyTo(boxRef.current, req, pageRef);
       }),
     [],
   );
@@ -98,7 +106,7 @@ export default function Composer({ send, store = appStore }) {
               className="chip"
               data-fill={c.fill}
               onClick={() => {
-                applyTo(boxRef.current, { kind: "fill", text: c.fill });
+                applyTo(boxRef.current, { kind: "fill", text: c.fill }, pageRef);
               }}
             >
               {c.label}

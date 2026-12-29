@@ -81,6 +81,15 @@ function waitingRule(f) {
   return null;
 }
 
+/** The Triage record's `cause` (#319): whether a bug's cause is found. */
+export const CAUSE_VALUES = ["found", "not found"];
+
+/** A cause marked found has its root cause written (#319). @param {Fields} f */
+const triageRule = (f) =>
+  f.cause === "found" && !given(f.rootCause)
+    ? 'cause "found" needs the root cause: write it in rootCause, or set cause to "not found"'
+    : null;
+
 /** The one table of the record templates. A later kind is added here as data. */
 export const KINDS = Object.freeze({
   screening: kind({
@@ -97,8 +106,9 @@ export const KINDS = Object.freeze({
   }),
   triage: kind({
     mode: "replace",
-    whole: { lines: 42, chars: 7200 },
+    whole: { lines: 43, chars: 7200 },
     heading: (f) => `## 🔍 Triage — ${clean(f.summary)}`,
+    rule: triageRule,
     fields: [
       field("summary", "Summary", true, 1, 150, { heading: true }),
       field("severity", "Severity", true, 1, 8, { values: ["critical", "high", "medium", "low"] }),
@@ -109,6 +119,8 @@ export const KINDS = Object.freeze({
       field("alreadyBuilt", "Already built", false, 1, 200),
       field("report", "Report", false, 1, 200),
       field("rootCause", "Root cause", false, 2, 800),
+      // A bug's cause (#319): the tasks tool opens Direction on the bug route only when it says found.
+      field("cause", "Cause", false, 1, 9, { values: CAUSE_VALUES }),
       field("regression", "Regression", false, 1, 200),
       field("deeperProblem", "Deeper problem", false, 1, 200),
       field("productQuestions", "Product questions", false, 5, 1200, { list: true }),

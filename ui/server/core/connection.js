@@ -26,6 +26,7 @@ import { handOffLoop } from "./autonomous-holder.js";
 import { holdsOpen } from "./session-hold.js";
 import { ownerOnly, ownerRulesMsg, saveOnId } from "./owner-rules.js";
 import { saveChatOf } from "./chat-store.js";
+import { saveRequestsOnId } from "./owner-requests.js";
 
 /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
 /** @typedef {import("../../lib/types.js").Reply} Reply */
@@ -71,6 +72,7 @@ import { saveChatOf } from "./chat-store.js";
  *   chat: import("../../lib/chat-timeline.js").ChatTimeline,
  *   textWait?: import("./turn-end.text-wait.js").TextWait,
  *   ownerRules?: import("../../lib/types.js").OwnerRules,
+ *   ownerRequests?: import("./owner-requests.js").OwnerRequest[],
  *   compactHint?: import("./compact-hint.js").CompactHint,
  * }} LiveSession */
 /** What the pending writers need: the Map plus the activity stamp they bump (a LiveSession fits).
@@ -512,6 +514,7 @@ export function buildSessionHooks({ ls, send, session, runningByTask }) {
     ls.id = id;
     registerLive(id, ls);
     saveOnId(ls); // a switch clicked before the id is kept under this session's id (#222)
+    saveRequestsOnId(ls); // and a bug request typed before it (#319)
     saveChatOf(ls); // and the chat placed before it (#176)
     if (!ls.announced) {
       ls.announced = true;

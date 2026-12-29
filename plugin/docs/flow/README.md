@@ -91,9 +91,19 @@ Only Proof delivers an issue to DONE. Done is live and confirmed working, live w
 - `[judgment]` An issue runs under one flow. For an issue on this flow, older routing text does not apply.
 - `[judgment]` Write to the tracker in the project's language. Headings, markers and label names are never translated: code reads them as written.
 
+## A bug goes to its cause first
+
+- `[judgment]` The owner's request says bug or outage: the issue takes the bug route. An outage is a bug, with nothing extra.
+- `[code]` The first move carries `route: "bug"` and his request word for word: `{op:"flow", issue:84, route:"bug", request:"<his words>"}`. Only the main agent sends it.
+- `[code]` The tool checks that he typed those words in this chat, that they say bug or outage, and that any issue numbers in them include this issue. A failed check: the issue starts at Screening, and the answer says why.
+- `[code]` The bug route starts at Triage. Nobody asks the owner anything before the cause is written (`triage.md`).
+- `[code]` Direction opens only when the Triage record says the cause is found. Then one short form: goal, done, proof (`direction.md`).
+- `[judgment]` A request without either word takes the path above, from Screening.
+
 ## Several issues at once
 
-- `[judgment]` A request that names several issues and gives no shape: ask once with `mcp__ui__form`, naming no issue. Two fields: the shape, parallel (recommended) or serial, and how many issues at once (3 recommended); the form's `description` says why the owner is asked now and each select option's `description` what picking it does. One issue: ask nothing. A shape the owner states is followed without asking.
+- `[judgment]` A request that says bug or outage opens no shape form: its issues run parallel, 3 at once, each on the bug route.
+- `[judgment]` Any other request that names several issues and gives no shape: ask once with `mcp__ui__form`, naming no issue. Two fields: the shape, parallel (recommended) or serial, and how many issues at once (3 recommended); the form's `description` says why the owner is asked now and each select option's `description` what picking it does. One issue: ask nothing. A shape the owner states is followed without asking.
 - `[judgment]` Then call the tasks tool's op `objective` with `tag:{shape, limit, issues}`, the issues in the request's order. Then call op `next` with no issue.
 - `[code]` Op `next` with no issue gives one line per issue: move now, over the guideline, behind another issue for the owner's answer, behind another issue for Commit and Publish, or done.
 - `[judgment]` The tool gives guidance and refuses nothing. The lines are lines to follow by your own decision, and the number at once is a guideline.

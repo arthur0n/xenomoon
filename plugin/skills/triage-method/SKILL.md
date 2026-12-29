@@ -51,7 +51,7 @@ Screening writes no labels.
 values; the tool builds the comment. **Omit any field you have nothing for.**
 
 Each text field shows its size: a line count is the most lines (or list entries), and the
-characters count every line together. The whole text is at most 42 lines, 7200 characters. A text
+characters count every line together. The whole text is at most 43 lines, 7200 characters. A text
 over its size is refused.
 
 - Required: `summary` (at most 150 characters; the heading), `severity` (critical|high|medium|low),
@@ -60,7 +60,8 @@ over its size is refused.
   characters; a list: `<path>:<line> — <what it does, ≤8 words>`), `alreadyBuilt` (at most 200
   characters; `yes|no — <where you looked>`), `report` (at most 200 characters; confirmed + code
   path | failed | not enough detail), `rootCause` (at most 2 lines, 800 characters; sure only when
-  traced end to end with the alternative ruled out), `regression` (at most 200 characters;
+  traced end to end with the alternative ruled out), `cause` (found|not found; for a bug; found
+  needs `rootCause`; on the bug route Direction opens only with found), `regression` (at most 200 characters;
   `introduced|exposed by <sha> — <one line>`), `deeperProblem` (at most 200 characters; only if
   this is a symptom), `productQuestions` (at most 5 lines, 1200 characters; a list:
   `<question> — options: <a> / <b> (checked at <path>:<line>)`), `record` (at most 200

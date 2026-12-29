@@ -135,6 +135,8 @@
  * @property {SentToFix} [sentToFix] - the Publish review that sent the issue to Fix (#162), saved by that move (ui/server/features/tasks/flow-machine.js enter, owner-granted rounds too); kept through the rounds of that fix (Fix, Commit) and a return from a wait, dropped by any other move out of Publish, a new entry into Fix from Review, Ready not published or Proof failed, and a return to Design (flow-machine.drops.js)
  * @property {boolean} [redesigned] - fix → design was used (allowed once, at the last fix round)
  * @property {string} [placed] - the step the issue entered the flow at, when not Screening
+ * @property {"bug"} [route] - the bug route (#319): set only on the first move by the main session, with the owner's typed request that says bug or outage (ui/server/core/owner-requests.js); the flow starts at Triage and Direction opens only when the Triage record says the cause is found (tasks-store.cause.js); kept through every move; absent: today's path
+ * @property {string} [request] - with `route`: the owner's request the route came from, word for word
  * @property {string} [rejected] - the content fingerprint the commit hook last refused (one fix round per refused content)
  * @property {DesignRecord} [design] - the Design the owner approved (ui/server/features/tasks/design-record.js)
  * @property {DesignKeep[]} [earlierKeep] - the decisions to keep of the approved Design a return to Design dropped (#235, flow-machine.drops.js applyDrop): a re-design must keep each one or name it in dropKeep (design-record.keep.js checkEarlierKeep); cleared by the next approval (design-record.js approve); absent on an older record and when that Design kept none
@@ -562,9 +564,10 @@
  * @typedef {{ answers?: Record<string, string>, values?: Record<string, unknown>, other?: string, cancelled?: boolean, allow?: boolean, always?: boolean }} Reply */
 /** An outgoing server -> browser message; logged then serialized.
  * @typedef {{ type?: string, message?: { type?: string, subtype?: string }, [key: string]: unknown }} OutMsg */
-/** Browser -> server messages.
+/** Browser -> server messages. `built` on a user_input (#319): the page built the text itself (the
+ * transcript window's prompt and the like), so it is not the owner's typed request; the chat box sends none.
  * @typedef {(
- *   | { type: "user_input", text: string, images?: Array<{ media_type: string, data: string }>, files?: Array<import("./dropped-files.js").DroppedFile>, cid?: string }
+ *   | { type: "user_input", text: string, images?: Array<{ media_type: string, data: string }>, files?: Array<import("./dropped-files.js").DroppedFile>, cid?: string, built?: boolean }
  *   | { type: "reply", id: number, boot: string, payload: Reply, note?: string }
  *   | { type: "policy", value: string }
  *   | { type: "task_update", op: "update" | "remove", id: string, status?: string, answer?: string, typed?: boolean }

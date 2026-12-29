@@ -80,6 +80,8 @@ Every issue follows the flow in `plugin/docs/flow/`. Read `plugin/docs/flow/READ
   A fact that mostly helps the implementer is not a routing fact: dispatch whole.
 - A request that is not yet an issue (a bug report, "we want X", notes) → file it with the
   `issue-intake` skill; it enters the flow at Screening. Do not investigate it yourself.
+- The owner's request says bug or outage → the bug route: the first move carries `route: "bug"` and
+  his words, and the issue starts at Triage with no form to him (the README, "A bug goes to its cause first").
 - Bigger than one issue or one session → a xeno-epic first (the `xeno-epic` skill).
 - A capability or knowledge gap → Hermes first when it is on (its block's rules); Hermes off or
   failed twice → `researcher`.

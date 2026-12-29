@@ -35,17 +35,26 @@ export const grownHeight = (scrollHeight) => Math.min(scrollHeight, MAX_COMPOSER
  * the `user_input` message, then busy + "running". Sends when the trimmed text is non-empty or
  * there is at least one attachment; otherwise sends nothing. After a send (never a
  * refused one) `onSent` runs once, last: the composer stops a dictation hold that belongs to it.
+ * A box that is still exactly the page's own text (`pageText`: a quick chip's or another feature's
+ * fill, composer-text.js pageTextAfter) goes out with `built: true` (#319): the server does not keep
+ * it as the owner's typed words. Once the owner edits it, no mark.
  * @param {string} value - the textarea's value
  * @param {{ store: Pick<AppStore, "addUser" | "update">, send: (msg: object) => void,
- *   onSent?: () => void }} deps
+ *   onSent?: () => void, pageText?: string | null }} deps
  * @param {readonly Attachment[]} [attachments] - pasted images going out with this message
  * @param {readonly SentFile[]} [files] - dropped PDF and text files going out with it; the chat
  *   turn shows their names
  * @returns {boolean} whether a message went out (the caller then clears the box and attachments)
  */
-export function sendComposer(value, { store, send, onSent }, attachments = [], files = []) {
+export function sendComposer(
+  value,
+  { store, send, onSent, pageText },
+  attachments = [],
+  files = [],
+) {
   const text = value.trim();
   if (!text && !attachments.length && !files.length) return false;
+  const built = text !== "" && value === pageText ? { built: true } : {};
   const cid = store.addUser(
     text,
     chatImages(attachments),
@@ -53,7 +62,7 @@ export function sendComposer(value, { store, send, onSent }, attachments = [], f
   );
   store.update((s) => ({ ...s, thinking: { active: true, label: THINKING_LABEL } }));
   const sent = files.length ? { files: filesPayload(files) } : {};
-  send({ type: "user_input", text, images: imagesPayload(attachments), ...sent, cid });
+  send({ type: "user_input", text, images: imagesPayload(attachments), ...sent, cid, ...built });
   store.update((s) => ({ ...s, busy: true, session: { ...s.session, status: "running" } }));
   onSent?.();
   return true;

@@ -162,10 +162,11 @@ test("protectedStateDeny for pause.json names the ops that set and end the pause
 // #214: the spawn marks are state too — only the stream tracker writes them.
 // #222: the owner's switches are state too — only ui/server/core/owner-rules.js writes them.
 // #176: each session's saved chat is state too — only ui/server/core/chat-store.js writes it.
-test("STATE_NAMES lists the five state files and the chat/ folder", () => {
+// #319: the owner's bug requests are state too — only ui/server/core/owner-requests.js writes them.
+test("STATE_NAMES lists the six state files and the chat/ folder", () => {
   assert.deepEqual(
     [...STATE_NAMES],
-    ["tasks.json", "settings.json", "pause.json", "spawn-marks.json", "owner-rules.json", "chat/"],
+    ["tasks.json", "settings.json", "pause.json", "spawn-marks.json", "owner-rules.json", "owner-requests.json", "chat/"], // prettier-ignore
   );
 });
 

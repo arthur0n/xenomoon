@@ -60,12 +60,13 @@ void test("an answer without a path gives its error, or the default text", () =>
   });
 });
 
-void test("a saved transcript gives the prompt and the user_input message with the caller's cid", () => {
+// #319: the page built this text, so it carries `built` and is never kept as the owner's request.
+void test("a saved transcript gives the prompt and the user_input message with the caller's cid, marked built", () => {
   const out = saveOutcome({ ok: true, data: { path: "transcripts/a.md" } }, "x", "c7");
   const prompt = `We're about to build x. ${TAIL}`;
   assert.deepEqual(out, {
     kind: "saved",
     prompt,
-    message: { type: "user_input", text: prompt, cid: "c7" },
+    message: { type: "user_input", text: prompt, cid: "c7", built: true },
   });
 });

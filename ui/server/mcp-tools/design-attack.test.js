@@ -131,6 +131,8 @@ async function flow(issue, to) {
         adopt: undefined,
         accept: undefined,
         repo: undefined,
+        route: undefined,
+        request: undefined,
       },
       {},
     ),

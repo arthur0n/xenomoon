@@ -728,6 +728,22 @@ function withWaitWhy(state, to, why) {
   return said ? { ...state, waitWhy: said.slice(0, MAX_WHY) } : state;
 }
 
+/** A new flow on the bug route (#319): `_route` and `_request` are set only by the tasks tool once
+ * the owner's typed words passed its check (ui/server/core/owner-requests.js). It starts at Triage,
+ * not placed there, and keeps the route and the request; any other start is unchanged.
+ * @param {FlowState} state @param {{ _route?: string, _request?: string }} op @returns {FlowState} */
+function routed(state, op) {
+  if (op._route !== "bug" || !op._request) return state;
+  /** @type {FlowState} */
+  const next = { ...state, route: "bug", request: op._request };
+  delete next.placed;
+  return next;
+}
+
+/** Where a new flow starts: Triage on the bug route (#319, routed), else the op's `to`.
+ * @param {{ to?: string, _route?: string }} op @returns {string | undefined} */
+const startTo = (op) => (op._route === "bug" ? "triage" : op.to);
+
 /** `state` held by the agent's session that moves it (#271, `flow.session`); unchanged with no
  * session (the owner's card answer, a move of the server's own).
  * @param {FlowState} state @param {string | undefined} session @returns {FlowState} */
@@ -746,7 +762,8 @@ export const withHolder = (state, session) => (session ? { ...state, session } :
  * Publish → Waiting for the proof asks `opts.publishCheck`; without one that move is refused.
  * A move that drops something is refused until `confirmed: true` (unconfirmedDrop).
  * A move into Waiting for the owner keeps the agent's `why` as `flow.waitWhy` (#230).
- * @param {Task[]} list @param {{ title?: string, note?: string, status?: string, _by?: string, issue?: string | number, to?: string, waitsFor?: string | number, confirmed?: boolean, why?: string }} op @param {string} now
+ * A start with `_route: "bug"` (the tasks tool's checked route, #319) starts at Triage (routed).
+ * @param {Task[]} list @param {{ title?: string, note?: string, status?: string, _by?: string, issue?: string | number, to?: string, waitsFor?: string | number, confirmed?: boolean, why?: string, _route?: string, _request?: string }} op @param {string} now
  * @param {FlowOpts} [opts] the project's rules, read by the caller, and the publish check (flowRules)
  * @returns {{ list: Task[], error?: string, info?: string }} */
 export function setFlow(list, op, now, opts = {}) {
@@ -777,12 +794,12 @@ export function setFlow(list, op, now, opts = {}) {
         unlandedCount: opts.unlandedCount,
         ...outsideDefaults(opts),
       })
-    : startRules(issue, op.to, rules);
+    : startRules(issue, startTo(op), rules);
   if (!res.state) return refuse(res.error);
   // Only a flow started here is marked; a move keeps the state's fields (v, design, attack) as they are.
   const moved = open
     ? movedState(list, open, res.state, op.waitsFor, now)
-    : { ...res.state, v: FLOW_VERSION };
+    : routed({ ...res.state, v: FLOW_VERSION }, op);
   const state = withHolder(withWaitWhy(moved, op.to, op.why), opts.session);
   const fields = {
     flow: state,

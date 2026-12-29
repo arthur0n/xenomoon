@@ -16,6 +16,7 @@ import { applyAnswer } from "./connection.js";
 import { setupStarted, startSetup } from "./first-boot.js";
 import { findByKey, liveSessions } from "./registry.js";
 import { setOwnerRules } from "./owner-rules.js";
+import { noteOwnerText } from "./owner-requests.js";
 
 /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
 /** @typedef {import("../../lib/types.js").ClientMsg} ClientMsg */
@@ -28,7 +29,8 @@ import { setOwnerRules } from "./owner-rules.js";
 /** The live session as this dispatcher sees it: its pending interactions, its text wait
  * (turn-end.text-wait.js), which the owner's message resets, and its SDK id and owner switches
  * (owner-rules.js, #222).
- * @typedef {import("./connection.js").PendingHolder & import("./owner-rules.js").RulesState & { textWait?: import("./turn-end.text-wait.js").TextWait }} PendingHolder */
+ * Its kept bug requests too (owner-requests.js, #319).
+ * @typedef {import("./connection.js").PendingHolder & import("./owner-rules.js").RulesState & import("./owner-requests.js").RequestsHolder & { textWait?: import("./turn-end.text-wait.js").TextWait }} PendingHolder */
 /** @typedef {(obj: OutMsg) => void} Send */
 
 /** Execute an approved promotion: move the capability project→plugin and mark it
@@ -358,6 +360,9 @@ function handleUserInput(msg, { send, inbox, holder, session }) {
   // blocks; a file the server refuses is left out, named to the agent and in one banner line.
   const { turn, refused } = userInput(msg);
   inbox.push(turn);
+  // The owner's own typed words that say bug or outage are kept for the bug route (#319); a text
+  // the page built itself (`built`) is not his request.
+  if (msg.built !== true) noteOwnerText(holder, msg.text);
   if (refused.length) send({ type: "status", text: refusedBanner(refused) });
   // The page shows this turn as pending until the ack; the ack's chat entry (stamped in deliver)
   // takes its place in the chat. An image-only turn has no text, so no history item. A turn with no

@@ -76,8 +76,8 @@ for (const [k, name, lines, chars] of GROWN) {
   });
 }
 
-test("the whole Triage text is 42 lines and 7200 characters", () => {
-  assert.deepEqual(KINDS.triage.whole, { lines: 42, chars: 7200 });
+test("the whole Triage text is 43 lines and 7200 characters", () => {
+  assert.deepEqual(KINDS.triage.whole, { lines: 43, chars: 7200 });
 });
 
 test("other limits stay", () => {
@@ -93,7 +93,7 @@ test("other limits stay", () => {
   assert.deepEqual(KINDS.qa.whole, { lines: 21, chars: 4000 });
 });
 
-test("a Triage text with every field full passes: 42 lines, under 7200 characters", () => {
+test("a Triage text with every field full passes: 43 lines, under 7200 characters", () => {
   /** @type {Record<string, unknown>} */
   const f = {};
   for (const fs of KINDS.triage.fields) {
@@ -104,7 +104,7 @@ test("a Triage text with every field full passes: 42 lines, under 7200 character
   assert.deepEqual(checkRecord("triage", f, AT), {});
   const text = renderRecord("triage", f, AT);
   const lines = text.split("\n").filter((l) => l.trim() !== "").length;
-  assert.equal(lines, 42);
+  assert.equal(lines, 43);
   const chars = [...text].length;
   assert.ok(chars <= 7200 && chars > 7100, `${chars} characters`);
 });

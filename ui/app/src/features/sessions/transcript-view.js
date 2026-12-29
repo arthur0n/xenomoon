@@ -5,7 +5,8 @@ import { SAVE_FAILED } from "../../core/format.js";
 
 /** @typedef {{ title: string, building: string, text: string }} Draft */
 /** @typedef {{ ok: true, data: unknown } | { ok: false }} Result */
-/** @typedef {{ type: "user_input", text: string, cid: string }} UserInput */
+/** `built`: the page wrote this text, not the owner (#319: never kept as his bug request).
+ * @typedef {{ type: "user_input", text: string, cid: string, built: true }} UserInput */
 /** @typedef {{ kind: "error", error: string } | { kind: "saved", prompt: string, message: UserInput }} Outcome */
 
 export const EMPTY_TEXT = "Paste the transcript text first.";
@@ -43,5 +44,5 @@ export function saveOutcome(result, building, cid) {
   const data = /** @type {{ path?: string, error?: string } | null} */ (result.data);
   if (!data?.path) return { kind: "error", error: data?.error ?? NOT_SAVED };
   const prompt = harvestPrompt(data.path, building);
-  return { kind: "saved", prompt, message: { type: "user_input", text: prompt, cid } };
+  return { kind: "saved", prompt, message: { type: "user_input", text: prompt, cid, built: true } };
 }

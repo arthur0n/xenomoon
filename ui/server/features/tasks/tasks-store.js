@@ -55,7 +55,7 @@ import { currentOutsideCheck, heldMissingAtRef, recordsMissingAtRef } from "./ta
 import { recheckSyncHold } from "../../../lib/repo-sync.js";
 import { readPause } from "./pause.js";
 import { closedEarly, earlyClose } from "./tasks-store.early.js";
-import { proofOnlyRefusal } from "./tasks-store.proof-only.js";
+import { recordRefusal } from "./tasks-store.cause.js";
 import { doneExit, doneLine, flowMoveHold, reopenPlacement, withReopenNote } from "./tasks-store.reopen.js"; // prettier-ignore
 import { assertIdentityCurrent } from "../../core/gh-token.js";
 import { callerGoal, goalRefusal, heldRefusalFor, putGoal } from "./tasks-store.session.js";
@@ -282,7 +282,7 @@ function addTasks(list, op, now) {
  * waiting state IS written). `info` is op "flow"'s and op "next"'s status line. Every board mutation
  * path (tasks tool, browser task_update) goes through here, so the flow-task guard
  * lives here and nowhere else.
- * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, _agentId?: string, _session?: string, answer?: string, typed?: boolean, issue?: string | number, repo?: string, to?: string, waitsFor?: string | number, confirmed?: boolean, why?: string, slice?: number, red?: boolean, package?: unknown, adopt?: unknown, accept?: unknown, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string, issue?: string | number }> }} op
+ * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, _agentId?: string, _session?: string, _route?: string, _request?: string, answer?: string, typed?: boolean, issue?: string | number, repo?: string, to?: string, waitsFor?: string | number, confirmed?: boolean, why?: string, slice?: number, red?: boolean, package?: unknown, adopt?: unknown, accept?: unknown, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string, issue?: string | number }> }} op
  *   `_session` is the store's own (from `origin.session`): a value the caller put there is replaced
  * @param {string} now
  * @param {OpOrigin} [origin] default: not the owner, no session
@@ -480,9 +480,10 @@ function flowMove(list, op, now, rules, publishDeps) {
   if (early) return closedEarly(list, early, savedAtContract(early.list, setFlow(early.list, op, now, rules), op.issue)); // prettier-ignore
   const held = waitHold(list, op, now, rules);
   if (held) return { list: held.list, error: held.error };
-  // Contract → Proof on the owner's pick needs a real Proof line in the contract (#219).
-  const noProof = proofOnlyRefusal(list, op, PROJECT_DIR, publishDeps);
-  if (noProof) return { list, error: noProof };
+  // Contract → Proof on the owner's pick needs a real Proof line in the contract (#219); a bug
+  // leaves Triage for Direction only once its Triage record says the cause is found (#319).
+  const noRecord = recordRefusal(list, op, PROJECT_DIR, publishDeps);
+  if (noRecord) return { list, error: noRecord };
   const asks = cardAsks(list, op, publishDeps);
   // A move into Contract read its How far stop there, before any reopen on GitHub (#278).
   if ("error" in asks) return { list, error: asks.error };

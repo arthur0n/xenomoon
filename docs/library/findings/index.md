@@ -11,6 +11,8 @@ One line per record, sorted by filename: `- [<title>](<slug>.md) — <descriptio
 - [graphify-first](graphify-first.md) — Did not move the metric: a hint to use graphify before the first Grep (landed 2026-08-13); retire or re-scope. _(draft)_
 - [issue-digest](issue-digest.md) — issuekit show --digest gives a stage one capped view of an issue thread (landed 2026-09-02). _(draft)_
 - [issuekit-by-name-for-every-agent](issuekit-by-name-for-every-agent.md) — A sub-agent had no way to run issuekit by name, so most dispatch briefs pasted its path, and briefs restated rules the agent already has. _(draft)_
+- [more-work-asked-while-issue-can-start](more-work-asked-while-issue-can-start.md) — The more-work line came while an issue of the parallel list could still start; now it is held back until none can. _(draft)_
+- [more-work-helper-uses-question](more-work-helper-uses-question.md) — A helper agent's call of the tasks tool also got the more-work line and used up the question of the day; now only the main agent's call gets it. _(draft)_
 - [one-home-for-orchestrator-rules](one-home-for-orchestrator-rules.md) — The spine and the domain orchestrators repeated rules that the flow docs already hold, and carried text no session used. _(draft)_
 - [pr-plumb-cli](pr-plumb-cli.md) — Merge, retarget, promote and prune run as one issuekit command in the main loop, not as agent dispatches (landed 2026-08-13). _(draft)_
 - [publish-deletes-its-own-branch-close-waits-for-proof](publish-deletes-its-own-branch-close-waits-for-proof.md) — A branch pushed without a pull request stayed on origin and blocked Publish, and an issue could be closed by hand before its Proof; sessions were told to do both by hand and a hook refused them. _(draft)_

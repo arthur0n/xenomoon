@@ -4,7 +4,7 @@
 // tasks file back. GAME_DIR is a temp dir, so the board file never touches a real project.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { testTempDir } from "../../lib/test-temp-dir.js";
 
@@ -192,6 +192,52 @@ test("red: red:false and red without a slice are refused in Build; the tasks fil
     assert.match(out, REFUSAL, out);
     assert.equal(tasksFile(), before);
   }
+});
+
+/** An issue on the small route (#324) at `at`, with no Design, written to the board. @param {string} at */
+function smallAt(at) {
+  const flow = { issue: "84", at, triage: 0, fix: 0, prFix: 0, v: 2, route: "small", request: "a small fix" }; // prettier-ignore
+  const task = { id: "t1", title: `#84 · ${at}`, owner: "agent", status: "in_progress", kind: "flow", flow, created: "2026-12-29T10:00:00Z" }; // prettier-ignore
+  mkdirSync(path.join(scratch, ".xenomoon"), { recursive: true });
+  writeFileSync(path.join(scratch, ".xenomoon", "tasks.json"), JSON.stringify([task]));
+}
+const smallRed = () => call({ op: "flow", issue: 84, red: true, _by: "tester" });
+
+test("red small: a red with no slice counts the build; the first moves nothing, the second opens the owner's card", async () => {
+  smallAt("build");
+  const first = await smallRed();
+  assert.doesNotMatch(first, REFUSAL, first);
+  assert.match(first, /#84: the build is red \(its checks failed\): red 1 of 2\. Fix it once\./);
+  assert.deepEqual([flowOnDisk()?.at, flowOnDisk()?.reds], ["build", 1]);
+  assert.equal(store.openWaitCard(store.readTasks(), 84), undefined);
+  const second = await smallRed();
+  assert.doesNotMatch(second, REFUSAL, second);
+  const flow = flowOnDisk();
+  assert.deepEqual([flow?.at, flow?.from, flow?.reds, flow?.fix], ["waiting-owner", "build", 2, 0]);
+  const card = store.openWaitCard(store.readTasks(), 84);
+  assert.equal(card?.why, "The build failed its checks twice.");
+  assert.match(second, new RegExp(`Card ${card?.id} is open for the owner`));
+});
+
+test("red small: a slice number is refused and names the call with no slice; outside Build a red is refused; nothing is written", async () => {
+  smallAt("build");
+  const before = tasksFile();
+  const sliced = await call({ op: "flow", issue: 84, slice: 1, red: true, _by: "tester" });
+  assert.match(sliced, REFUSAL, sliced);
+  assert.match(sliced, /#84 is on the small route and has no slices\. A failed build is sent with no slice: \{op:"flow", issue:84, red:true\}/); // prettier-ignore
+  const done = await call({ op: "flow", issue: 84, slice: 1, _by: "tester" });
+  assert.match(done, /has no slices/);
+  assert.equal(tasksFile(), before);
+  smallAt("review");
+  const late = await smallRed();
+  assert.match(late, /#84 is at "review", not "build": a red is sent only at Build/);
+  assert.equal(flowOnDisk()?.reds, undefined);
+});
+
+test("red small: today's path still needs the slice; the refusal names it", async () => {
+  await inBuild(84);
+  const out = await call({ op: "flow", issue: 84, red: true, _by: "tester" });
+  assert.match(out, /"red" goes with "slice" on an issue with a Design/);
 });
 
 test("red: refused outside Build (an approved Design kept in waiting-owner); the tasks file is unchanged", async () => {

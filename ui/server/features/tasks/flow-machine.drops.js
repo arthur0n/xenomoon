@@ -50,5 +50,11 @@ const AFTER_DESIGN = new Set(STEP_IDS.slice(STEP_IDS.indexOf("design") + 1));
 export function dropsOf(state, to) {
   const drop = to ? MOVE_DROPS[to] : undefined;
   const at = state.at === "waiting-owner" ? state.from : state.at;
-  return drop && at && AFTER_DESIGN.has(at) ? drop : undefined;
+  if (!drop || !at || !AFTER_DESIGN.has(at)) return undefined;
+  // On the small route (#324) there is no Design to cancel: the move ends the short path
+  // (flow-machine.js enter drops the route).
+  return state.route === "small" && to === "design" ? { ...drop, text: SMALL_DROP } : drop;
 }
+
+/** What a return to Design cancels on the small route, said to the owner. */
+const SMALL_DROP = "the short path: the issue takes a Design, its approval and its attack";

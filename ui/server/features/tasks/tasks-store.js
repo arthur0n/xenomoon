@@ -428,7 +428,8 @@ function flowOp(list, given, now, publishDeps, ownerPick) {
   // `accept` (#240) is checked once, before a slice mark, an early close, a repair or any write.
   const accept = acceptRefusal(list, op);
   if (accept) return { list, error: accept.error };
-  if (op.slice != null) return sliceOp(list, op, rules, now);
+  // A red with no slice is the small route's failed build (#324, tasks-store.slice.js).
+  if (op.slice != null || op.red === true) return sliceOp(list, op, rules, now);
   const res = flowMove(list, op, now, rules, publishDeps);
   if (res.list !== list) writeTasks(res.list);
   return res;

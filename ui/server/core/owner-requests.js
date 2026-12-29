@@ -1,9 +1,9 @@
-// The owner's typed requests that say bug or outage (#319). Each typed turn of the owner
-// (user_input) with one of those words is kept on the live session (`ls.ownerRequests`) and saved
+// The owner's typed requests that say a route's word: bug or outage (#319), small (#324). Each
+// typed turn of the owner (user_input) with one of those words is kept on the live session (`ls.ownerRequests`) and saved
 // per SDK session id in <project>/.xenomoon/owner-requests.json (the newest KEEP_SESSIONS sessions,
 // KEEP_REQUESTS requests each), so a resumed chat still has them. A card answer or a text the page
 // makes is no user_input and is never kept. Only this module writes the file: an agent's edit of it
-// is refused (ui/lib/project-paths.js STATE_NAMES). The tasks tool's route "bug" is taken only for a
+// is refused (ui/lib/project-paths.js STATE_NAMES). The tasks tool's routes are taken only for a
 // request found here (routeCheck).
 import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -19,11 +19,28 @@ import { PROJECT_DIR } from "./config.js";
 export const KEEP_SESSIONS = 50;
 export const KEEP_REQUESTS = 20;
 
-/** A word that starts the bug route: bug or outage, also as bugs or outages. */
-const BUG_WORD = /(?<![\p{L}\p{N}_])(?:bugs?|outages?)(?![\p{L}\p{N}_])/iu;
+/** @param {string} words the alternatives of one route's word @returns {RegExp} */
+const wordOf = (words) => new RegExp(`(?<![\\p{L}\\p{N}_])(?:${words})(?![\\p{L}\\p{N}_])`, "iu");
+
+/** The routes of the tasks tool and the words that start each (#319, #324): bug or outage, also as
+ * bugs or outages; small. `said`: the words as a refusal names them. */
+export const ROUTE_WORDS = Object.freeze({
+  bug: { re: wordOf("bugs?|outages?"), said: "bug or outage" },
+  small: { re: wordOf("small"), said: "small" },
+});
+/** @typedef {keyof typeof ROUTE_WORDS} RouteName */
+
+/** Whether `text` says a word of `route`. @param {RouteName} route @param {unknown} text
+ * @returns {boolean} */
+export const saysRoute = (route, text) =>
+  typeof text === "string" && ROUTE_WORDS[route].re.test(text);
 
 /** Whether `text` says bug or outage. @param {unknown} text @returns {boolean} */
-export const saysBug = (text) => typeof text === "string" && BUG_WORD.test(text);
+export const saysBug = (text) => saysRoute("bug", text);
+
+/** Whether `text` says a word of any route. @param {unknown} text */
+const saysAnyRoute = (text) =>
+  Object.keys(ROUTE_WORDS).some((r) => saysRoute(/** @type {RouteName} */ (r), text));
 
 /** One saved request, or null when it is not one. @param {unknown} v @returns {OwnerRequest | null} */
 function requestFrom(v) {
@@ -79,11 +96,11 @@ function saveRequests(id, list, dir) {
   }
 }
 
-/** The owner's typed turn (user_input): kept when it says bug or outage, and saved when the
- * session has an id. @param {RequestsHolder} holder @param {unknown} text @param {string} [now]
- * @param {string} [dir] */
+/** The owner's typed turn (user_input): kept when it says a route's word (ROUTE_WORDS), and saved
+ * when the session has an id. @param {RequestsHolder} holder @param {unknown} text
+ * @param {string} [now] @param {string} [dir] */
 export function noteOwnerText(holder, text, now = new Date().toISOString(), dir = PROJECT_DIR) {
-  if (!saysBug(text)) return;
+  if (!saysAnyRoute(text)) return;
   const list = [...(holder.ownerRequests ?? []), { at: now, text: String(text) }];
   holder.ownerRequests = list.slice(-KEEP_REQUESTS);
   if (holder.id) saveRequests(holder.id, holder.ownerRequests, dir);
@@ -98,6 +115,40 @@ export function saveRequestsOnId(holder, dir = PROJECT_DIR) {
 
 /** Spaces folded, for a word-for-word compare. @param {string} s */
 const flat = (s) => s.replace(/\s+/g, " ").trim().toLowerCase();
+
+/** The owner's typed texts that hold `request` word for word (spaces folded), at word borders: a
+ * request "bug" is not in "debugger" (#324).
+ * @param {unknown} request @param {OwnerRequest[]} requests @returns {OwnerRequest[]} */
+function typedHolding(request, requests) {
+  const words = typeof request === "string" ? flat(request) : "";
+  if (!words) return [];
+  const esc = words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`(?<![\\p{L}\\p{N}_])${esc}(?![\\p{L}\\p{N}_])`, "u");
+  return requests.filter((r) => re.test(flat(r.text)));
+}
+
+/** The route a request for issue `issue` takes (#324): `asked`, except that small wins when one of
+ * the owner's typed texts that hold the request AND are about this issue (forIssue: it names it, or
+ * names none) says small as a word (both words given: small). Another issue's text never decides.
+ * @param {{ asked: RouteName, request: unknown, issue: string | number, requests: OwnerRequest[], home?: string[] }} a
+ * @returns {RouteName} */
+export function routeFor({ asked, request, issue, requests, home = [] }) {
+  const mine = forIssue(typedHolding(request, requests), issue, home);
+  return mine.some((r) => saysRoute("small", r.text)) ? "small" : asked;
+}
+
+/** The texts of `texts` about issue `issue`: each names it (same number and, when the text writes a
+ * repo, that repo is one of `home`) or names no issue at all. @param {OwnerRequest[]} texts
+ * @param {string | number} issue @param {string[]} home @returns {OwnerRequest[]} */
+function forIssue(texts, issue, home) {
+  const n = parseIssueRef(issue)?.number ?? String(issue);
+  /** @param {NamedIssue} r */
+  const isTarget = (r) => r.number === n && (r.repo === null || home.includes(r.repo));
+  return texts.filter((t) => {
+    const rs = issuesOf(t.text);
+    return !rs.length || rs.some(isTarget);
+  });
+}
 
 /** The issues a request names, in the order the alternatives are tried at one place: a link
  * (`…/acme/x/issues/12`, `…/pull/12`), a repo-qualified reference (`acme/x#12`, `x#12`), `#12`,
@@ -120,31 +171,32 @@ function issuesOf(text) {
 const named = (r) => `${r.repo ?? ""}#${r.number}`;
 
 /**
- * Whether issue `issue` may take the bug route with `request` (#319): the request is not empty, it
- * says bug or outage, it is the owner's own typed words (inside one of `requests`, spaces folded),
+ * Whether issue `issue` may take `route` (default bug, #319; small, #324) with `request`: the
+ * request is not empty, it says the route's word (ROUTE_WORDS), it is the owner's own typed words
+ * (inside one of `requests`, spaces folded),
  * and one of the typed texts that hold it names `issue` or names no issue at all (the whole text is
  * read, not the fragment). A named issue is `issue` when its number is the same and, when the text
  * writes a repo, that repo is one of `home`: the names the target's repo goes by (`x`, `acme/x`,
  * lower-cased; none known: a reference with a repo never matches). `{ ok: false, why }` names the
  * check that failed.
- * @param {{ request?: unknown, issue: string | number, requests: OwnerRequest[], home?: string[] }} a
+ * @param {{ route?: RouteName, request?: unknown, issue: string | number, requests: OwnerRequest[], home?: string[] }} a
  * @returns {{ ok: true } | { ok: false, why: string }}
  */
-export function routeCheck({ request, issue, requests, home = [] }) {
+export function routeCheck({ route = "bug", request, issue, requests, home = [] }) {
   const text = typeof request === "string" ? request.trim() : "";
   if (!text) return { ok: false, why: "no request was given: copy the owner's words in `request`" };
-  if (!saysBug(text)) return { ok: false, why: "the request does not say bug or outage" };
-  const words = flat(text);
-  const typed = requests.filter((r) => flat(r.text).includes(words));
-  if (!typed.length)
+  // The fragment says a route's word; which route is the owner's whole text's (routeFor, below).
+  if (!saysAnyRoute(text))
+    return { ok: false, why: `the request does not say ${ROUTE_WORDS[route].said}` };
+  const holding = typedHolding(text, requests);
+  if (!holding.length)
     return { ok: false, why: "the request is not words the owner typed in this chat" };
+  // The owner's whole typed text must say the route's word as a word ("smaller" does not, #324).
+  const typed = holding.filter((r) => saysRoute(route, r.text));
+  if (!typed.length)
+    return { ok: false, why: `the owner's typed text does not say ${ROUTE_WORDS[route].said} as a word` }; // prettier-ignore
   // The whole typed text decides the issue, not the fragment copied from it.
-  const target = parseIssueRef(issue);
-  const n = target?.number ?? String(issue);
-  /** @param {NamedIssue} r */
-  const isTarget = (r) => r.number === n && (r.repo === null || home.includes(r.repo));
-  const lists = typed.map((r) => issuesOf(r.text));
-  if (lists.some((rs) => !rs.length || rs.some(isTarget))) return { ok: true };
-  const all = [...new Set(lists.flat().map(named))].join(", ");
+  if (forIssue(typed, issue, home).length) return { ok: true };
+  const all = [...new Set(typed.flatMap((r) => issuesOf(r.text)).map(named))].join(", ");
   return { ok: false, why: `the owner's request names ${all}, not ${issueLabel(issue)}` };
 }

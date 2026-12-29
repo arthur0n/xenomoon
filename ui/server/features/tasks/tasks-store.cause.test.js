@@ -7,6 +7,7 @@ import path from "node:path";
 import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { asProjectServer, startedOn } from "../../core/gh-identity-test-support.js";
 import { checkRecord, renderRecord } from "../../../lib/issue-kinds.js";
+import { markOf } from "../../../lib/issue-texts.js";
 
 after(asProjectServer(undefined));
 
@@ -96,6 +97,56 @@ test("bug route, cause found: Direction opens and the route stays", () => {
   assert.equal(f?.at, "direction");
   assert.equal(f?.route, "bug");
   assert.equal(f?.request, "bug: #84 login fails");
+});
+
+/** #84 at Contract, on the small route when `small` (#324). @param {boolean} small */
+function atContract(small) {
+  mkdirSync(dir, { recursive: true });
+  const flow = { issue: "84", at: "contract", triage: 0, fix: 0, prFix: 0, v: 2, howFar: "commit", ...(small ? { route: "small", request: "a small fix" } : {}) }; // prettier-ignore
+  const task = { id: "t1", title: "#84 · Contract", owner: "agent", status: "in_progress", kind: "flow", created: NOW, flow }; // prettier-ignore
+  writeFileSync(tasksFile, JSON.stringify([task], null, 2) + "\n");
+}
+/** Readers of #84 whose body is `body`; `fail` makes the read throw; `reads` counts the body reads.
+ * @param {string} body @param {boolean} [fail] */
+const bodyDeps = (body, fail = false) => {
+  const seen = { reads: 0 };
+  return {
+    seen,
+    repo: () => REPO,
+    /** @param {string[]} args */
+    gh: (args) => {
+      if (args[0] !== "api") return JSON.stringify({ state: "OPEN" });
+      seen.reads += 1;
+      if (fail) throw new Error("HTTP 502");
+      return JSON.stringify({ body });
+    },
+  };
+};
+/** @param {string} to @param {ReturnType<typeof bodyDeps>} d */
+const fromContract = (to, d) =>
+  store.applyTaskOp(/** @type {any} */ ({ op: "flow", issue: 84, to, _by: "main" }), NOW, {}, d);
+const CONTRACT = `What: fix the label\nWhy: it is wrong\n${markOf("contract")}`;
+
+test("small route: Contract → Build is refused with no contract and when the issue cannot be read; with the contract it moves", () => {
+  atContract(true);
+  const none = fromContract("build", bodyDeps("the original text"));
+  assert.match(none.error ?? "", /#84 is a small change, and Build opens only once its contract is the issue body, and it has no contract/); // prettier-ignore
+  assert.equal(board()[0]?.flow?.at, "contract");
+  const failed = fromContract("build", bodyDeps(CONTRACT, true));
+  assert.match(failed.error ?? "", /the issue cannot be read: .*HTTP 502/);
+  assert.equal(board()[0]?.flow?.at, "contract");
+  const ok = fromContract("build", bodyDeps(CONTRACT));
+  assert.equal(ok.error, undefined, ok.error);
+  assert.equal(board()[0]?.flow?.at, "build");
+});
+
+test("today's path: Contract → Design reads no contract, and Build stays closed", () => {
+  atContract(false);
+  const d = bodyDeps("", true);
+  assert.match(fromContract("build", d).error ?? "", /refused/);
+  assert.equal(fromContract("design", d).error, undefined);
+  assert.equal(d.seen.reads, 0);
+  assert.equal(board()[0]?.flow?.at, "design");
 });
 
 test("today's path: an issue with no route goes to Direction with no record read", () => {

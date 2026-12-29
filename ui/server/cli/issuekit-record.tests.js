@@ -7,7 +7,8 @@
 import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { parseDesignTests, testLineOf } from "../../lib/design-tests.js";
-import { UNIT_TEST_WORDS } from "../../lib/issue-kinds.gate.js";
+import { NO_UNIT_TEST, UNIT_TEST_WORDS } from "../../lib/issue-kinds.gate.js";
+import { kindOf as fileKind } from "./issuekit-commit.split.js";
 import { clean } from "../../lib/issue-texts.js";
 import { findOpenFlow } from "../../lib/flow-key.js";
 import { issueKeyOf, resolveRepo, str } from "./issuekit-lib.js";
@@ -32,6 +33,11 @@ function entryOf(e) {
   const m = /^(\S+) — .*?(?: — instead of (\S+): \S.*)?$/.exec(clean(e));
   return { file: norm(m?.[1] ?? ""), instead: m?.[2] ? norm(m[2]) : null };
 }
+
+/** Whether issue `issue` is on the small route (#324) of `board`. @param {Task[]} board
+ * @param {string} issue */
+export const isSmall = (board, issue) =>
+  findOpenFlow(board, issueKeyOf(issue))?.flow?.route === "small";
 
 /** The "Test and proof" line of the issue's Design: the open flow task's on the board, else the
  * Design comment on the issue. `null` when the issue has no Design; `{ error }` when GitHub cannot
@@ -94,26 +100,37 @@ export function unitTestRefusal(a) {
   const word = UNIT_TEST_WORDS[/** @type {keyof typeof UNIT_TEST_WORDS} */ (a.kind)];
   if (!word || clean(a.fields.verdict) !== PASS[/** @type {keyof typeof PASS} */ (a.kind)])
     return null;
+  const given = Array.isArray(a.fields.unitTest) ? a.fields.unitTest : [];
+  const entries = given.filter((e) => !NO_UNIT_TEST.test(clean(e))).map(entryOf);
+  const scope = () => a.scope();
+  const problem = (/** @type {string} */ f) =>
+    a.exists ? (a.exists(f) ? null : "missing") : fileProblem(scope().root, f);
+  // The small route has no Design (#324): the pass names its unit test or says why none.
+  if (isSmall(a.board(), a.issue)) {
+    if (!given.length)
+      return `#${a.issue} is on the small route, so this ${a.kind} pass names its unit test or says why there is none: give "unitTest": ["<file> — ${word}"] or ["none — <why>"].`;
+    // A test file by the commit splitter's rule (issuekit-commit.split.js kindOf), not any file.
+    const notTest = entries.find((e) => fileKind(e.file) !== "tests");
+    if (notTest)
+      return `${notTest.file} is not a test file (a .test. file, or one under tests/ or __tests__/): name the test, or give ["none — <why>"].`;
+    return fileRefusal(entries, problem, scope(), word);
+  }
   const line = designLine(a);
   if (line !== null && typeof line === "object")
     return `the Design of #${a.issue} could not be read to check its unit test (${line.error}): run it again.`;
   const named = parseDesignTests(line);
   if (named.form !== "tests") return null;
-  const scope = a.scope();
-  const problem = a.exists
-    ? (/** @type {string} */ f) => (a.exists?.(f) ? null : "missing")
-    : (/** @type {string} */ f) => fileProblem(scope.root, f);
-  const entries = (Array.isArray(a.fields.unitTest) ? a.fields.unitTest : []).map(entryOf);
   const how = (/** @type {string} */ f) =>
     `give "unitTest": ["${f} — ${word}"]; if the test now lives in another file, ["<that file> — ${word} — instead of ${f}: <why>"]`;
+  const s = scope();
   for (const t of named.tests) {
-    const file = scoped(norm(t.file), scope);
+    const file = scoped(norm(t.file), s);
     if (file === null) continue;
-    const e = entries.find((x) => (scoped(x.instead ?? x.file, scope) ?? "") === file);
+    const e = entries.find((x) => (scoped(x.instead ?? x.file, s) ?? "") === file);
     if (!e)
       return `the Design names the unit test ${t.file} (${t.kind}) and this ${a.kind} pass does not say it ${word}: ${how(t.file)}.`;
   }
-  return fileRefusal(entries, problem, scope, word);
+  return fileRefusal(entries, problem, s, word);
 }
 
 /** Every given file, plain or "instead of", must be a regular file inside the judged root: the

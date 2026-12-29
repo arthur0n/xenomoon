@@ -35,16 +35,22 @@ const NO_PROOF = "no proof, the owner's decision";
  * the test now lives in another file (no new Design). Checked against the Design by
  * ui/server/cli/issuekit-record.tests.js. */
 export const UNIT_TEST_WORDS = Object.freeze({ qa: "ran green", review: "covers the change" });
+/** The entry that says why a change on the small route has no unit test (#324): `none — <why>`. */
+export const NO_UNIT_TEST = /^none — \S/;
 /** The optional `unitTest` field of a qa or review record: one entry per unit test, as many as a
- * Design may name (MAX_UNIT_TESTS). @param {string} word */
+ * Design may name (MAX_UNIT_TESTS), or `none — <why>`. @param {string} word */
 const unitTestField = (word) =>
   field("unitTest", "UNIT TEST", false, MAX_UNIT_TESTS, 800, {
     list: true,
     form: {
-      re: new RegExp(`^\\S+ — ${word}( — instead of \\S+: \\S.*)?$`),
-      text: `\`<file> — ${word}\`, or \`<file> — ${word} — instead of <Design file>: <why>\``,
+      re: new RegExp(`^(\\S+ — ${word}( — instead of \\S+: \\S.*)?|none — \\S.*)$`),
+      text: `\`<file> — ${word}\`, \`<file> — ${word} — instead of <Design file>: <why>\`, or \`none — <why>\``,
     },
   });
+
+/** The changed lines up to which a change is small (#324): over it, the review of an issue on the
+ * small route needs the reviewer's line on the size (`sizeNote`). */
+export const SMALL_LIMIT = 20;
 
 /** One part of owner/name: the conservative set of the characters GitHub allows in an owner
  * or a repository name (no path separator can come from it). */
@@ -188,6 +194,8 @@ function reviewRule(f) {
     return `verdict "pass" takes findings "none" only: remove the findings, or set verdict to "changes"`;
   if (!pass && (list.length === 0 || list.includes("none")))
     return `verdict "changes" needs findings, each \`path:line — hole + consequence\`, and no "none": give them, or set verdict to "pass"`;
+  if (Number(clean(f.changedLines)) > SMALL_LIMIT && !given(f.sizeNote))
+    return `the change is ${clean(f.changedLines)} changed lines, over ${SMALL_LIMIT} for a small change: give "sizeNote", one line on the size (verdict "pass" keeps the short path, "changes" sends it to Fix)`;
   return marksRule(f, pass, clean(f.verdict), "review-changes-at");
 }
 
@@ -262,6 +270,8 @@ function reviewRender(k, spec, f, issue) {
     ...labelled("OWNER'S LIST", given(f.ownersList) ? f.ownersList : "none"),
     ...labelled("TEST GUARDS BUG", f.testGuardsBug),
     ...(given(f.unitTest) ? labelled("UNIT TEST", f.unitTest) : []),
+    ...(given(f.changedLines) ? labelled("CHANGED LINES", f.changedLines) : []),
+    ...(given(f.sizeNote) ? labelled("SIZE", f.sizeNote) : []),
     ...evidenceLine(f),
     ...footer("review", "changes-at", "adversarial review · senior-analyst", f, pass),
   ].join("\n");
@@ -309,7 +319,7 @@ export const GATE_KINDS = Object.freeze({
   }),
   review: kind({
     mode: "append",
-    whole: { lines: 29, chars: 4000 },
+    whole: { lines: 31, chars: 4000 },
     heading: (f) => `## 🔎 REVIEW — ${clean(f.verdict)}`,
     rule: reviewRule,
     render: reviewRender,
@@ -323,6 +333,10 @@ export const GATE_KINDS = Object.freeze({
         form: { re: /^(yes|no) — \S/, text: "`yes — <one line>` or `no — <one line>`" },
       }),
       unitTestField(UNIT_TEST_WORDS.review),
+      field("changedLines", "CHANGED LINES", false, 1, 6, {
+        form: { re: /^\d+$/, text: "the count issuekit writes (issuekit size <N>)" },
+      }),
+      field("sizeNote", "SIZE", false, 1, 300),
       field("head", "head", true, 1, 40, { form: SHORT }),
       field("verified", "review-verified", false, 1, 40, { form: SHA }),
       field("content", "review-content", false, 1, 40, { form: FINGERPRINT }),

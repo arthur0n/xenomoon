@@ -98,6 +98,50 @@ test("the unitTest field takes only its form, and the record shows it as UNIT TE
   assert.match(renderRecord("review", { ...REVIEW, unitTest: COVERS }, { issue: 7 }), /\*\*UNIT TEST:\*\*\n- ui\/a\.test\.js — covers the change\n/); // prettier-ignore
 });
 
+/** A board whose #7 is on the small route (#324): no Design. */
+const smallBoard = () => /** @type {Task[]} */ (/** @type {unknown} */ ([{ id: "t1", kind: "flow", status: "in_progress", title: "#7 · Review", flow: { issue: "7", at: "review", route: "small" } }])); // prettier-ignore
+/** unitTestRefusal for #7 on the small route. @param {string} kind @param {Record<string, unknown>} fields */
+const small = (kind, fields) =>
+  unitTestRefusal({ kind, fields, issue: "7", board: smallBoard, readDesign: () => ({ body: null }), scope: () => ({ root: "/wt", own: null, others: [] }), exists: (f) => ["ui/a.test.js", "ui/a.js", "tests/login.py"].includes(f) }); // prettier-ignore
+
+test("small route: the named file must be a test file; a source file is refused and none — why is offered", () => {
+  assert.match(small("qa", { ...QA, unitTest: ["ui/a.js — ran green"] }) ?? "", /^ui\/a\.js is not a test file .*\["none — <why>"\]/); // prettier-ignore
+  assert.equal(small("review", { ...REVIEW, unitTest: ["tests/login.py — covers the change"] }), null); // prettier-ignore
+  assert.equal(small("qa", { ...QA, unitTest: ["ui/a.test.js — ran green"] }), null);
+});
+
+test("small route: a QA or Review pass names its unit test or says why none; both ways pass, silence is refused", () => {
+  assert.match(small("qa", QA) ?? "", /#7 is on the small route, so this qa pass names its unit test or says why there is none: give "unitTest": \["<file> — ran green"\] or \["none — <why>"\]/); // prettier-ignore
+  assert.match(small("review", REVIEW) ?? "", /review pass names its unit test/);
+  assert.equal(small("qa", { ...QA, unitTest: ["ui/a.test.js — ran green"] }), null);
+  assert.equal(small("review", { ...REVIEW, unitTest: ["none — a text change, no behaviour"] }), null); // prettier-ignore
+  assert.match(small("qa", { ...QA, unitTest: ["ui/x.test.js — ran green"] }) ?? "", /ui\/x\.test\.js is not in \/wt/); // prettier-ignore
+  assert.equal(
+    small("qa", { ...QA, verdict: "BLOCKED", blockers: ["x"] }),
+    null,
+    "a block needs nothing",
+  );
+  assert.equal(checkRecord("qa", { ...QA, unitTest: ["none — text only"] }, { issue: 7 }).error, undefined); // prettier-ignore
+  assert.match(checkRecord("qa", { ...QA, unitTest: ["none"] }, { issue: 7 }).error ?? "", /none — <why>/); // prettier-ignore
+});
+
+test("a Design that names a test is not answered by none", () => {
+  assert.match(refusal("qa", { ...QA, unitTest: ["none — no test needed"] }, NAMED) ?? "", /names the unit test ui\/a\.test\.js/); // prettier-ignore
+});
+
+test("a review over 20 changed lines needs the reviewer's line on the size; the record shows the count and the line", () => {
+  const pass = { ...REVIEW, unitTest: ["none — text only"] };
+  assert.equal(checkRecord("review", { ...pass, changedLines: "20" }, { issue: 7 }).error, undefined); // prettier-ignore
+  assert.match(checkRecord("review", { ...pass, changedLines: "21" }, { issue: 7 }).error ?? "", /21 changed lines, over 20 for a small change: give "sizeNote"/); // prettier-ignore
+  const sized = { ...pass, changedLines: "21", sizeNote: "one line over, still one small fix" };
+  assert.equal(checkRecord("review", sized, { issue: 7 }).error, undefined);
+  const text = renderRecord("review", sized, { issue: 7 });
+  assert.match(
+    text,
+    /\*\*CHANGED LINES:\*\* 21\n\*\*SIZE:\*\* one line over, still one small fix\n/,
+  );
+});
+
 // ── through the command ─────────────────────────────────────────────────────────
 
 const ROOT = realpathSync(testTempDir("ik-tests-"));
@@ -160,6 +204,32 @@ test("with --repo naming another repository the board's Design (same number) is 
   );
   cmdRecord(["7"], { kind: "qa", "from-file": "-", repo: "octo/other" }, { gh, cwd: ROOT, log: () => {}, readInput: () => JSON.stringify(QA) }); // prettier-ignore
   assert.equal(posted, 1);
+  writeFileSync(path.join(ROOT, ".xenomoon", "tasks.json"), JSON.stringify(board(NAMED)));
+});
+
+test("issuekit record writes the changed-line count on a small-route review and refuses one the agent gives", () => {
+  writeFileSync(path.join(ROOT, ".xenomoon", "tasks.json"), JSON.stringify(smallBoard()));
+  /** @type {string[]} */
+  const bodies = [];
+  /** @type {import("./issuekit-record.js").GhFn} */
+  const gh = (args, opts) => {
+    const b = /** @type {{ body?: string } | null} */ (parseObject(opts?.input ?? ""));
+    if (args.includes("POST") && b?.body) bodies.push(b.body);
+    return { status: 0, out: JSON.stringify({ id: 903 }), err: "" };
+  };
+  const fields = { ...REVIEW, unitTest: ["none — text only"] };
+  // A fake git: one changed line, no commits (the count itself: issuekit-size.test.js).
+  const git = (/** @type {string[]} */ args) => (args[0] === "rev-parse" ? ROOT : args[0] === "diff" ? "1\t0\ta.js" : ""); // prettier-ignore
+  const run = (/** @type {Record<string, unknown>} */ f) => {
+    cmdRecord(["7"], { kind: "review", "from-file": "-" }, { gh, cwd: ROOT, log: () => {}, readInput: () => JSON.stringify(f), size: { git, baseOf: () => "main" } }); // prettier-ignore
+  };
+  run(fields);
+  assert.equal(bodies.length, 1);
+  assert.match(bodies[0] ?? "", /\*\*CHANGED LINES:\*\* 1\n/);
+  assert.throws(() => {
+    run({ ...fields, changedLines: "3" });
+  }, /"changedLines" is counted by issuekit.*Nothing was written\./);
+  assert.equal(bodies.length, 1);
   writeFileSync(path.join(ROOT, ".xenomoon", "tasks.json"), JSON.stringify(board(NAMED)));
 });
 

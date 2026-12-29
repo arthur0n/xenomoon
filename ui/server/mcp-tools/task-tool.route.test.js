@@ -160,6 +160,52 @@ test("route tool: a link names its issue with the project's repo; another repo's
   }
 });
 
+test("route tool: small (#324) is kept by the same rule; both words take small; a request without the word takes today's path", async () => {
+  assert.ok(makeTaskTool(() => {}).inputSchema.route.safeParse("small").success);
+  const ls = chat([
+    "a small fix on #84: the label typo",
+    "a small bug in #85",
+    "rename the #86 button",
+  ]);
+  const out = await call(ls, { issue: 84, route: "small", request: "a small fix on #84" });
+  assert.doesNotMatch(out, /not taken/);
+  assert.deepEqual([flowOf(84)?.at, flowOf(84)?.route, flowOf(84)?.request], ["screening", "small", "a small fix on #84"]); // prettier-ignore
+  await call(ls, { issue: 85, route: "bug", request: "a small bug in #85" });
+  assert.equal(flowOf(85)?.route, "small", "both words given: small");
+  const plain = await call(ls, { issue: 86, route: "small", request: "rename the #86 button" });
+  assert.match(plain, /Route small not taken: the request does not say small\. #86 takes today's path\./); // prettier-ignore
+  assert.equal(flowOf(86)?.route, undefined);
+  const untyped = routedOp({ op: "flow", issue: 87, _by: "main", route: "small", request: "a small change to #87" }, ls.ownerRequests ?? []); // prettier-ignore
+  assert.equal(untyped.note, "Route small not taken: the request is not words the owner typed in this chat. #87 takes today's path."); // prettier-ignore
+  const helper = await call(ls, { issue: 88, route: "small", request: "a small fix on #84", _by: "background" }); // prettier-ignore
+  assert.match(helper, /only the main session sets the small route/);
+});
+
+test("route tool: the owner's whole typed text decides the word: smaller and debugger do not count, both words take small", () => {
+  const ls = chat(["Make the bug in #84 smaller", "small debugger change for #85", "two small bugs in #86"]); // prettier-ignore
+  const requests = ls.ownerRequests ?? [];
+  /** @param {number} issue @param {string} route @param {string} request */
+  const routed = (issue, route, request) => routedOp({ op: "flow", issue, _by: "main", route, request }, requests); // prettier-ignore
+  const smaller = routed(84, "small", "small");
+  assert.equal(smaller.op._route, undefined);
+  assert.match(smaller.note ?? "", /^Route small not taken: /);
+  const only = chat(["small debugger change for #85"]).ownerRequests ?? [];
+  const debugger_ = routedOp({ op: "flow", issue: 85, _by: "main", route: "bug", request: "bug" }, only); // prettier-ignore
+  assert.equal(debugger_.op._route, undefined);
+  assert.match(debugger_.note ?? "", /^Route (bug|small) not taken: the request is not words the owner typed/); // prettier-ignore
+  const both = routed(86, "bug", "bugs in #86");
+  assert.deepEqual([both.note, both.op._route], [undefined, "small"], "the owner's text says small: small"); // prettier-ignore
+  assert.equal(routed(86, "bug", "two small bugs").op._route, "small");
+});
+
+test("route tool: small over bug is decided on this issue's text only: another issue's small does not move a bug", () => {
+  const requests = chat(["a bug in #84", "a small bug in #85"]).ownerRequests ?? [];
+  const bug84 = routedOp({ op: "flow", issue: 84, _by: "main", route: "bug", request: "bug" }, requests); // prettier-ignore
+  assert.deepEqual([bug84.note, bug84.op._route], [undefined, "bug"]);
+  const bug85 = routedOp({ op: "flow", issue: 85, _by: "main", route: "bug", request: "bug" }, requests); // prettier-ignore
+  assert.deepEqual([bug85.note, bug85.op._route], [undefined, "small"]);
+});
+
 test("route tool: a helper agent cannot set it; a later step and a second move do not take it", async () => {
   const ls = chat(["outage on #84"]);
   const helper = await call(ls, { issue: 84, route: "bug", request: "outage on #84", _by: "background" }); // prettier-ignore

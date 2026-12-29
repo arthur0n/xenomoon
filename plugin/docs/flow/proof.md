@@ -5,7 +5,7 @@ Agent: `uat-runner`. Job: confirm it works in production, as the Design's proof 
 ## Do
 
 - `[judgment]` Name the lane skill in the brief to the `uat-runner`.
-- `[judgment]` Run the line of the Design that starts `For this change, prove it works with`. An issue that came from Contract straight to Proof has no Design: run what the `Proof:` line of the contract says, with the detail the confirmed contract names. A look at a named page through the browser is one way, the project's own test script is another. It is evidence, not an agent's word.
+- `[judgment]` Run the line of the Design that starts `For this change, prove it works with`. An issue that came from Contract straight to Proof, or took the small route, has no Design: run what the `Proof:` line of the contract says, with the detail the confirmed contract names. A look at a named page through the browser is one way, the project's own test script is another. It is evidence, not an agent's word.
 - `[judgment]` The agent cannot run the Design's line (no browser, no running app, no script, or production holds no test records)? It changes nothing in production and closes on the offline proof: the tests on the merged code, result `works` only if every check that ran passed, and the field `notRun` names what was not run. No check could run: not closed. Not for coghatch: the owner confirms production there, with no offline close.
 - `[judgment]` Read the project's `CLAUDE.md` acceptance command first. It overrides the defaults here.
 - `[check]` Proof by script: run the project's own script only, with its limits already in the config (headless, one worker, no retries, timeouts). No limits → do not run.

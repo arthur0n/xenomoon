@@ -35,6 +35,7 @@ import { cmdFrameworkFix } from "./issuekit-framework.js";
 import { cmdShow, printAttempts } from "./issuekit-show.js";
 import { cmdAttempt, cmdResolve } from "./issuekit-attempt.js";
 import { cmdRecord } from "./issuekit-record.js";
+import { cmdSize } from "./issuekit-size.js";
 import { cmdFinding, FINDING_SENTENCE_MAX } from "./issuekit-finding.js";
 import {
   PIPELINE_LABELS,
@@ -191,6 +192,12 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
       work is in; at a workspace parent of 2+ repos pass --child <name>.
       --evidence-file goes to .xenomoon/evidence/<owner>__<repo>/<#>/; proof works|none removes it.
       A proof with result failed on a closed issue reopens it on GitHub before it is written.
+      On the small route: qa/review name the unit test or "none — <why>"; review writes the
+      changed-line count itself, and over 20 it needs "sizeNote", one line on the size.
+
+  issuekit size <#> [--base B]
+      The issue's changed lines, added plus removed, in every repo of the project: its own
+      commits (citing #N, not on the base branch), everything uncommitted, and new files.
 
   issuekit commit <#> -m "<message>"
       Commit the STAGED fix for an issue: asks the same commit gate the hook uses, commits
@@ -385,6 +392,9 @@ const COMMANDS = {
   },
   record: (pos, flags) => {
     cmdRecord(pos, flags);
+  },
+  size: (pos, flags) => {
+    cmdSize(pos, flags);
   },
   patch: (pos, flags) => {
     cmdPatch(pos[0] ?? "", flags);

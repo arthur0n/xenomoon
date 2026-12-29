@@ -100,6 +100,15 @@ Only Proof delivers an issue to DONE. Done is live and confirmed working, live w
 - `[code]` Direction opens only when the Triage record says the cause is found. Then one short form: goal, done, proof (`direction.md`).
 - `[judgment]` A request without either word takes the path above, from Screening.
 
+## A small change takes the short path
+
+- `[judgment]` The owner's request says small: the issue takes the small route. Small is up to 20 changed lines, added plus removed, code included.
+- `[code]` The first move carries `route: "small"` and his request word for word, with the same checks as the bug route. A request with both words takes small.
+- `[code]` Contract goes straight to Build: no Design, no Plan, no approval, no attack.
+- `[code]` Tests, the code review and the commit gate still run before the commit.
+- `[code]` The review record writes the changed-line count (`issuekit size <N>`). Over 20 it needs the reviewer's line on the size; the code review decides, the route stays short.
+- `[code]` A return to Design on the owner's word ends the small route.
+
 ## Several issues at once
 
 - `[judgment]` A request that says bug or outage opens no shape form: its issues run parallel, 3 at once, each on the bug route.

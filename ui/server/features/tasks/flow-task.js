@@ -403,6 +403,10 @@ const MOVE_CHECKS = Object.freeze({
   "build>review": slicesFinished,
 });
 
+/** The small route (#324) has no Design, so Build → Review asks no slices.
+ * @param {FlowState} current @param {string} key `from>to` */
+const noSlices = (current, key) => key === "build>review" && current.route === "small";
+
 /** Why the move `key` of `current` is refused by its check or the library rule (`missing`, null
  * when it is not), and what the Publish check saw land (#155).
  * @param {FlowState} current @param {string} key `from>to` @param {string} issue @param {FlowOpts} opts
@@ -411,7 +415,7 @@ function moveMissing(current, key, issue, opts) {
   const check =
     key === PUBLISH_MOVE
       ? opts.publishCheck?.(issue)
-      : current.v === FLOW_VERSION
+      : current.v === FLOW_VERSION && !noSlices(current, key)
         ? MOVE_CHECKS[key]?.(current)
         : undefined;
   if (check && !check.ready) return { missing: check.missing };
@@ -728,19 +732,21 @@ function withWaitWhy(state, to, why) {
   return said ? { ...state, waitWhy: said.slice(0, MAX_WHY) } : state;
 }
 
-/** A new flow on the bug route (#319): `_route` and `_request` are set only by the tasks tool once
- * the owner's typed words passed its check (ui/server/core/owner-requests.js). It starts at Triage,
- * not placed there, and keeps the route and the request; any other start is unchanged.
+/** A new flow on a route: `_route` and `_request` are set only by the tasks tool once the owner's
+ * typed words passed its check (ui/server/core/owner-requests.js). It keeps the route and the
+ * request. The bug route (#319) starts at Triage, not placed there; the small route (#324) starts
+ * where the op says. Any other start is unchanged.
  * @param {FlowState} state @param {{ _route?: string, _request?: string }} op @returns {FlowState} */
 function routed(state, op) {
-  if (op._route !== "bug" || !op._request) return state;
+  if ((op._route !== "bug" && op._route !== "small") || !op._request) return state;
   /** @type {FlowState} */
-  const next = { ...state, route: "bug", request: op._request };
-  delete next.placed;
+  const next = { ...state, route: op._route, request: op._request };
+  if (op._route === "bug") delete next.placed;
   return next;
 }
 
-/** Where a new flow starts: Triage on the bug route (#319, routed), else the op's `to`.
+/** Where a new flow starts: Triage on the bug route (#319, routed), else the op's `to` (the small
+ * route too, #324).
  * @param {{ to?: string, _route?: string }} op @returns {string | undefined} */
 const startTo = (op) => (op._route === "bug" ? "triage" : op.to);
 

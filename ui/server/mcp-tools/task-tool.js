@@ -87,12 +87,23 @@ const ACCEPT = z
     'flow, only true and only with to:"waiting-owner" from Fix, never with `package` or `adopt`: asks the owner to accept known problems, which `why` names (at most 500 characters); the card offers "Go on at Fix" (fix them, no round counted) and "Accept" (not fixed, on to Commit) ({op:"flow", issue:84, to:"waiting-owner", accept:true, why:"P2: the empty list shows no hint"})',
   );
 
-/** The bug route of op "flow" (#319), on an issue's first move, with the owner's request. */
+/** The routes of op "flow" (#319 bug, #324 small), on an issue's first move, with the owner's request. */
 const ROUTE = z
-  .enum(["bug"])
+  .enum(["bug", "small"])
   .optional()
   .describe(
-    "flow, only on an issue's first move and only by the main agent: \"bug\" when the owner's request says bug or outage; the issue starts at Triage and Direction opens only once its Triage record says the cause is found. Needs `request`. A request that fails the check takes today's path, and the answer says why",
+    "flow, only on an issue's first move and only by the main agent: \"bug\" when the owner's request says bug or outage; the issue starts at Triage and Direction opens only once its Triage record says the cause is found. " +
+      '"small" when his request says small: Contract goes straight to Build, with no Design and no Plan; a request with both words takes small. ' +
+      "Needs `request`. A request that fails the check takes today's path, and the answer says why",
+  );
+/** The `red` of op "flow": a failed slice (#83), or on the small route the failed build (#324). */
+const RED = z
+  .boolean()
+  .optional()
+  .describe(
+    'flow, with `slice`: marks slice n red instead, its checks failed in Build ({op:"flow", issue:84, slice:2, red:true}). ' +
+      `Reds count per slice, apart from the fix rounds; red ${RED_LIMIT} of a slice moves the issue to waiting-owner with a card for the owner. ` +
+      `On the small route there are no slices: send it with no slice ({op:"flow", issue:84, red:true}), only at Build; red ${RED_LIMIT} of the build opens the card`,
   );
 const REQUEST = z
   .string()
@@ -294,13 +305,7 @@ export function makeTaskTool(send, key, requestsOf = sessionRequests) {
           'flow: marks slice n of the issue finished ({op:"flow", issue:84, slice:2}), only while ' +
             "the issue is in Build; slices cannot be added, removed or renamed here; never with `to`",
         ),
-      red: z
-        .boolean()
-        .optional()
-        .describe(
-          'flow, with `slice`: marks slice n red instead, its checks failed in Build ({op:"flow", issue:84, slice:2, red:true}). ' +
-            `Reds count per slice, apart from the fix rounds; red ${RED_LIMIT} of a slice moves the issue to waiting-owner with a card for the owner`,
-        ),
+      red: RED,
       package: z
         .object({ command: z.string(), cwd: z.string() })
         .optional()

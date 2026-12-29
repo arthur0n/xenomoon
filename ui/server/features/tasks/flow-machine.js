@@ -232,9 +232,16 @@ const ORIGINS = new Set([...STEP_IDS, "proof-failed", "ready-not-published"]);
  * no move. @param {WaitFlow} state @returns {string[]} */
 const adoptMove = (state) => (state.at === W && state.adoptAsk?.said ? ["publish"] : []);
 
+/** The row of `state.at` in FLOW_TABLE; on the small route (#324) Contract goes to Build in place
+ * of Design: no Design and no Plan. @param {FlowState} state @returns {ReadonlyArray<Edge>} */
+const rowOf = (state) =>
+  state.at === "contract" && state.route === "small"
+    ? ["build", W, I]
+    : (FLOW_TABLE[state.at] ?? []);
+
 /** The moves open from `state` right now. @param {FlowState} state @returns {Move[]} */
 function movesOf(state) {
-  return (FLOW_TABLE[state.at] ?? []).flatMap((e) => {
+  return rowOf(state).flatMap((e) => {
     if (e !== RETURN) return [typeof e === "string" ? { to: e } : e];
     // A state read from a hand-written title (fromLegacyTitle) has no `from`: the origin
     // was never recorded, so any step is accepted as the return target, once. An origin
@@ -316,6 +323,7 @@ function enter(state, m) {
   delete next.waitsFor;
   delete next.acceptKnown; // the known-problems mark lives on its wait only (#240)
   if (state.at === W && state.from === "build" && m.to === "design") next.reworked = true;
+  routeCarry(state, m, next);
   if (m.count) next[m.count] = (state[m.count] ?? 0) + 1;
   // How Fix was entered (#217): set on a new entry, kept on a wait return.
   if (entersFix(state.at, m.to)) next.fixBy = (m.count ? FIX_BY[m.count] : undefined) ?? "free";
@@ -344,6 +352,12 @@ function adoptCarry(state, m, next) {
   if (ADOPT_ENDS.has(m.to)) delete next.adopted;
   const ask = state.at === W && m.to === "publish" ? state.adoptAsk : undefined;
   if (ask?.said) next.adopted = ask.prs.map((p) => p.number);
+}
+
+/** A return to Design (on the owner's word) ends the small route (#324): today's path from there.
+ * @param {FlowState} state @param {Move} m @param {FlowState} next */
+function routeCarry(state, m, next) {
+  if (m.to === "design" && state.route === "small") delete next.route;
 }
 
 /** The states past Publish whose entry ends an adoption (adoptCarry). */

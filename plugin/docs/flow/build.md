@@ -48,6 +48,16 @@ Agents: `developer` writes the code and its test. `tester` runs the checks and j
 
 - `[code]` Checks red after a slice → the tester marks it red with the tasks tool: `{ op: "flow", issue: <N>, slice: <n>, red: true }`. Fix once. The second red of the slice moves the issue to Waiting for the owner and opens his card with the red slice (`RED_LIMIT`, `markSliceRed` in `ui/server/features/tasks/design-record.js`). The reds count per slice, apart from the fix rounds.
 
+## On the small route
+
+- `[code]` Build opens only once the issue has its Contract record. With none, or when the issue cannot be read, Contract → Build is refused.
+- `[judgment]` There is no Design. Build works from the contract and the Triage record, as one piece.
+- `[judgment]` The report names the unit test, or says why there is none.
+- `[code]` A `unitTest` entry of the QA and Review records names a test file (a `.test.` file, or one under `tests/` or `__tests__/`).
+- `[code]` Or it is `none — <why>`. Any other file is refused.
+- `[code]` There are no slices. Checks red → the tester sends `{ op: "flow", issue: <N>, red: true }`, with no slice, only at Build. Fix once. The second red moves the issue to Waiting for the owner and opens his card. A slice number is refused.
+- `[code]` Build to Review asks no slices.
+
 ## Report
 
 - `[code]` A builder in the background writes its report file last, the `gate:` line first, and answers only `<path> — gate PASS` or `gate FAIL`.

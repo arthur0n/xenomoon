@@ -34,6 +34,7 @@ import { ownerBoardDir, findWorkspace, workspaceChild } from "../../lib/workspac
 import { resolveProjectDir } from "../../lib/project-settings.js";
 import { afterReopen, failedProofNext, reopenForProof } from "./issuekit-record.proof.js";
 import { boardIsOf, unitTestRefusal } from "./issuekit-record.tests.js";
+import { recordCount, smallRouteFields } from "./issuekit-size.js";
 
 /** @typedef {import("./issuekit-lib.js").RunResult} RunResult */
 /** @typedef {import("./issuekit-record.comments.js").GhFn} GhFn */
@@ -148,7 +149,7 @@ export function appendComment(input, gh = realGh) {
 /** @typedef {Record<string, unknown>} Fields */
 /** @typedef {{ issue: string, kind: string, spec: KindSpec, fields: Fields, evidenceFile?: string }} RecordRequest */
 /** @typedef {{ gh?: GhFn, cwd?: string, now?: Date, log?: (line: string) => void,
- *   readInput?: (source: string) => string }} RecordDeps */
+ *   readInput?: (source: string) => string, size?: Parameters<typeof recordCount>[2] }} RecordDeps */
 
 const USAGE =
   "issuekit record <N> --kind <kind> --from-file <json|-> [--evidence-file <path>] [--repo R] [--child <name>]";
@@ -638,11 +639,17 @@ export function cmdRecord(pos, flags, deps = {}) {
   const projectDir = stateDirOf(cwd);
   if (kind === "contract")
     checkHowFar(req.fields, repo, issue, projectDir, () => boardIsOf(flags, cwd, repo));
+  const board = () => (boardIsOf(flags, cwd, repo) ? boardTasks(boardFile(projectDir)) : []);
+  // A review on the small route writes the changed-line count (#324, issuekit-size.js): against the
+  // project's recorded target, never a flag; `deps.size` is a seam of the tests.
+  const sized = smallRouteFields({ kind, fields: req.fields, issue, board, count: () => recordCount(issue, cwd, deps.size) }); // prettier-ignore
+  if ("error" in sized) throw new Error(`record ${kind} #${issue}: ${sized.error}. Nothing was written.`); // prettier-ignore
+  req.fields = sized.fields;
   const untested = unitTestRefusal({
     kind,
     fields: req.fields,
     issue,
-    board: () => (boardIsOf(flags, cwd, repo) ? boardTasks(boardFile(projectDir)) : []),
+    board,
     readDesign: () => findRecord(repo, issue, "design", gh),
     scope: () => testScope(kind, flags, cwd),
   });

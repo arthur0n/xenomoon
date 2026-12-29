@@ -40,6 +40,12 @@ The cause is written in the Triage record. The owner was not asked before it.
 - `[judgment]` No product questions, no interview rounds, no fact check first. How far follows the project's default, as above.
 - `[judgment]` Each bug gets its own form, one issue at a time.
 
+## Stop for a small change
+
+- `[judgment]` One short form, and nothing else: the goal, what done is, the proof.
+- `[judgment]` Ask the full proof, as for an issue with no code: the page or the command. There is no Design to write it later.
+- `[judgment]` Each small change gets its own form.
+
 A line he did not confirm is not a decision: ask again or drop it. The default stop is the one exception: it stands without a confirmation on each issue. The project's settings confirm no other stop.
 Owner away → state Waiting for the owner, with the lines to confirm.
 

@@ -14,6 +14,7 @@ import { buildUiServer } from "../mcp-tools/ui-server.js";
 import { maybeKickoffSyncHold } from "./first-boot.js";
 import { runWithRetry } from "./stream.js";
 import { getLive, trackSession, findByKey, registerLive } from "./registry.js";
+import { keyMatches } from "./key-hash.js";
 import {
   closeForGood,
   createLogger,
@@ -372,12 +373,22 @@ const keptKey = (key) => (key && KEY_SHAPE.test(key) ? key : randomUUID());
  * that sends no `tab` holds it. @type {WeakMap<LiveSession, string | null>} */
 const ownerTabs = new WeakMap();
 
+/** The hash of the key a session had before the restart, for each session continue resumed (#312).
+ * @type {WeakMap<LiveSession, string>} */
+const formerKeyHashes = new WeakMap();
+
 /** True when this connect must be refused with "replaced": it names a tab, asks no takeover, and
- * that tab does not hold the session (a background reconnect of a tab the session has left).
+ * another tab holds the session (a background reconnect of a tab the session has left), or no tab
+ * holds it and the connect does not carry the key the session had before the restart (#312: the
+ * tab that stayed open gets back the session continue resumed; with no saved hash none does).
  * A connect without `tab` (an older page) takes over as before.
- * @param {LiveSession} ls @param {string | null} tab @param {boolean} takeover */
-const refusedReconnect = (ls, tab, takeover) =>
-  tab !== null && !takeover && ownerTabs.get(ls) !== tab;
+ * @param {LiveSession} ls @param {string | null} tab @param {boolean} takeover
+ * @param {string | null} key */
+function refusedReconnect(ls, tab, takeover, key) {
+  if (tab === null || takeover) return false;
+  if (!ownerTabs.has(ls)) return !keyMatches(formerKeyHashes.get(ls), key);
+  return ownerTabs.get(ls) !== tab;
+}
 
 /** Wire up one browser connection. If it presents a `?session=<key>` (#156) or a `?resume=<id>` of a
  * session still LIVE in the registry (brief disconnect / laptop wake / refresh within the grace
@@ -399,7 +410,8 @@ export function handleConnection(ws, req, run = runSession) {
 
   const existing = findByKey(key) ?? getLive(resumeId);
   if (existing) {
-    if (refusedReconnect(existing, tab, params.get("takeover") === "1")) {
+    if (refusedReconnect(existing, tab, params.get("takeover") === "1", key)) {
+      console.log(`[${existing.id ?? "pre-id"}] reconnect refused — tab ${tab} does not hold it`);
       closeForGood(ws, "replaced", 4000, "session held by another tab");
       return;
     }
@@ -417,12 +429,13 @@ export function handleConnection(ws, req, run = runSession) {
 /** Build and run one session (#168): the one place a session is built. With a socket (a browser
  * connect) the page gets `hello` and its key, the socket is bound and its tab holds the session.
  * With none (continue after a restart resumes a listed session) it starts detached: `send` buffers,
- * no tab holds it (a fresh page connects with takeover), and the idle grace is armed now, so one
- * that never gets work ends like any detached idle session.
- * @param {{ resumeId?: string | null, key?: string | null, ws?: import("ws").WebSocket | null, tab?: string | null }} opts
+ * no tab holds it (a fresh page connects with takeover, or the tab that sends the key whose hash is
+ * `keyHash`, #312), and the idle grace is armed now, so one that never gets work ends like any
+ * detached idle session.
+ * @param {{ resumeId?: string | null, key?: string | null, ws?: import("ws").WebSocket | null, tab?: string | null, keyHash?: string }} opts
  * @param {typeof runSession} [run] @returns {LiveSession} */
 export function startSession(
-  { resumeId = null, key = null, ws = null, tab = null },
+  { resumeId = null, key = null, ws = null, tab = null, keyHash },
   run = runSession,
 ) {
   /** @type {Conn} */
@@ -474,6 +487,11 @@ export function startSession(
   };
   self.ls = ls;
   if (ws) ownerTabs.set(ls, tab);
+  if (keyHash) formerKeyHashes.set(ls, keyHash);
+  // A resume is found by its id at once (#168, #312): a second connect with the same `?resume`
+  // before the SDK names it joins this session instead of starting a second copy. onSessionId
+  // re-registers the same id, or drops it for a new one.
+  if (resumeId) registerLive(resumeId, ls);
   trackSession(ls); // the status endpoint sees it from start (before the SDK id exists) to teardown
   const waitFor = makeWaitFor(send, ls, timeline.lastCardId(BOOT));
   const canUseTool = makeCanUseTool({
@@ -490,10 +508,7 @@ export function startSession(
     send({ type: "session", id: resumeId, key: ls.key }); // the page's reconnect key, before an SDK id
     bindSocket(ws, ls);
   } else {
-    // Detached from birth (#168): the idle grace starts now, and a `?resume=<id>` connect finds it
-    // before the SDK names it (onSessionId re-registers the same id, or drops it for a new one).
-    if (resumeId) registerLive(resumeId, ls);
-    evaluateGrace(ls);
+    evaluateGrace(ls); // detached from birth (#168): the idle grace starts now
   }
   run({
     resumeId,

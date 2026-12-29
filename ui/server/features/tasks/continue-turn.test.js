@@ -51,7 +51,8 @@ async function read(pushed) {
 const textOf = (m) =>
   /** @type {{ message: { content: Array<{ text: string }> } }} */ (m).message.content[0]?.text;
 
-/** continueProject with a release counter. @param {ReturnType<typeof session>[]} sessions
+/** continueProject with a release counter.
+ * @param {Array<ReturnType<typeof session> & { id?: string | null }>} sessions
  * @param {Partial<Parameters<typeof continueProject>[0]>} [over] */
 function cont(sessions, over = {}) {
   let released = 0;
@@ -190,6 +191,7 @@ function post(body, sessions, resume = () => {}) {
     sessions: () => sessions,
     release: () => {},
     resume,
+    run: "run-now", // a server run other than the pause's: the pause was before a restart
     now: () => NOW,
   });
   return new Promise((resolve) => {
@@ -257,7 +259,48 @@ test("a resume that throws is skipped: the others still start, the answer counts
   assert.equal(/** @type {{ resumed: number }} */ (ok.body).resumed, 2);
 });
 
-test("continue resumes nothing with a live session, with no pause, or with no list", () => {
+test("after a restart, saved A and B with A back first: only B starts, A gets the turn (#312)", () => {
+  setPause(project, NOW, ["sess-a", "sess-b"], "run-before");
+  const r = resumer();
+  const a = { ...session("a"), id: "sess-a" };
+  const out = cont([a], { resume: r.resume, run: "run-now" });
+  assert.deepEqual(
+    r.calls.map((c) => c.id),
+    ["sess-b"],
+  );
+  assert.equal(out.resumed, 1);
+  assert.equal(a.pushed.length, 1, "the live one gets the continue turn as before");
+});
+
+test("in the same server run, a saved session that was stopped stays stopped (#312)", () => {
+  setPause(project, NOW, ["sess-a", "sess-b"], "run-now");
+  const r = resumer();
+  const a = { ...session("a"), id: "sess-a" };
+  const out = cont([a], { resume: r.resume, run: "run-now" });
+  assert.deepEqual(r.calls, []);
+  assert.equal(out.resumed, 0);
+});
+
+test("after a restart each saved session starts with its saved key hash; one with none gets none (#312)", () => {
+  setPause(project, NOW, ["sess-a", "sess-b"], "run-before", { "sess-a": "hash-a" });
+  /** @type {Array<[string, string | undefined]>} */
+  const calls = [];
+  cont([], { resume: (id, keyHash) => void calls.push([id, keyHash]), run: "run-now" });
+  assert.deepEqual(calls, [
+    ["sess-a", "hash-a"],
+    ["sess-b", undefined],
+  ]);
+});
+
+test("in the same server run with no live session, no saved session is started (#312)", () => {
+  setPause(project, NOW, ["sess-a", "sess-b"], "run-now");
+  const r = resumer();
+  const out = cont([], { resume: r.resume, run: "run-now" });
+  assert.deepEqual(r.calls, []);
+  assert.equal(out.resumed, 0);
+});
+
+test("continue resumes nothing in the same server run, with no pause, or with no list", () => {
   const r = resumer();
   setPause(project, NOW, ["s1"]);
   const a = session("a");

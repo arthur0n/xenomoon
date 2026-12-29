@@ -50,9 +50,16 @@ function foldRateLimit(s, m) {
 /** @param {State} s @param {SdkEvent} m @returns {State} */
 function foldInit(s, m) {
   const model = m.model ?? "";
+  // A new run's session state, but with the reconnect keys kept: reconnects ask for this session (#312).
+  const { id, key } = s.session;
   return {
     ...s,
-    session: { model, status: "running" },
+    session: {
+      ...(id === undefined ? {} : { id }),
+      ...(key === undefined ? {} : { key }),
+      model,
+      status: "running",
+    },
     activity: [...s.activity, { kind: "session", agent: "main", verb: "Sess", detail: model }],
   };
 }

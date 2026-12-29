@@ -16,13 +16,18 @@ import { reduce } from "./reducer.js";
  * @property {() => Readonly<State>} getState
  * @property {(msg: ServerMsg) => void} dispatch - fold one server message through `reduce`
  * @property {(fn: (s: Readonly<State>) => State) => void} update - a local, non-protocol change
- * @property {() => void} markOpen - socket open; a "reconnecting…" status goes back to "running"
+ * @property {() => void} markOpen - socket open; a waiting status ("reconnecting…", "server away…") goes back to "running"
  * @property {() => void} markClosed - socket closed; busy and thinking cleared
  * @property {() => void} markReconnecting - status "reconnecting…"
- * @property {() => void} markEnded - retries spent: running cleared, status "ended — refresh…"
+ * @property {() => void} markEnded - quick retries spent: running cleared, status "server away — trying again" (#312)
  * @property {(text: string, images?: string[], files?: string[]) => string} addUser - a typed turn (`files`: the dropped files' names), pending until its `user_ack`; returns its cid
  * @property {(status: unknown) => void} markLiveSessions - one status stream message: its `sessionList` keys become `liveKeys` (#271); the same keys change nothing
  */
+
+/** The status while the page keeps trying a server that is away (a restart, #312). */
+const SERVER_AWAY = "server away — trying again";
+/** The waiting statuses an open socket clears. */
+const WAITING = new Set(["reconnecting…", SERVER_AWAY]);
 
 /** The session keys of one status stream message (`/api/status/stream`, its `sessionList`), in
  * its order; an entry without a string key is skipped, a message without a list gives none.
@@ -65,8 +70,7 @@ export function makeStore({ newCid = defaultCid } = {}) {
       update((s) => ({
         ...s,
         connection: { open: true },
-        session:
-          s.session.status === "reconnecting…" ? { ...s.session, status: "running" } : s.session,
+        session: WAITING.has(s.session.status) ? { ...s.session, status: "running" } : s.session,
       }));
     },
     markClosed: () => {
@@ -84,7 +88,7 @@ export function makeStore({ newCid = defaultCid } = {}) {
       update((s) => ({
         ...s,
         running: [],
-        session: { ...s.session, status: "ended — refresh for a new session" },
+        session: { ...s.session, status: SERVER_AWAY },
       }));
     },
     addUser: (text, images, files) => {

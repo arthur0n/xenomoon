@@ -149,7 +149,7 @@ void test("open marks the connection open and turns reconnecting back to running
   assert.equal(h.store.getState().session.status, "running");
 });
 
-void test("close clears busy and thinking and retries 10 times with capped backoff, then ends", () => {
+void test("close clears busy and thinking and retries 10 times with capped backoff, then says the server is away", () => {
   const h = harness();
   h.conn.start();
   h.store.update((s) => ({ ...s, busy: true, thinking: { active: true, label: "t" } }));
@@ -168,9 +168,52 @@ void test("close clears busy and thinking and retries 10 times with capped backo
     [1000, 2000, 4000, 8000, 15000, 15000, 15000, 15000, 15000, 15000],
   );
   h.last().close();
-  assert.equal(h.timers.length, MAX_RECONNECT_ATTEMPTS);
   assert.deepEqual(h.store.getState().running, []);
-  assert.equal(h.store.getState().session.status, "ended — refresh for a new session");
+  assert.equal(h.store.getState().session.status, "server away — trying again");
+});
+
+void test("#312 after 10 tries an 11th close still retries in 15 s; the next open works and says running", () => {
+  const h = harness();
+  h.conn.start();
+  for (let i = 0; i < MAX_RECONNECT_ATTEMPTS; i += 1) {
+    h.last().close();
+    h.timers[i]?.fn();
+  }
+  h.last().close(); // the 11th
+  assert.equal(h.timers.length, MAX_RECONNECT_ATTEMPTS + 1);
+  assert.equal(h.timers.at(-1)?.ms, 15_000);
+  h.timers.at(-1)?.fn();
+  h.last().open();
+  assert.deepEqual(h.store.getState().connection, { open: true });
+  assert.equal(h.store.getState().session.status, "running");
+});
+
+void test("#312 the agent's start message clears a per-run field and keeps the id and key", () => {
+  const h = harness();
+  h.store.update((s) => ({
+    ...s,
+    session: { ...s.session, id: "s1", key: "k1", compactHint: true },
+  }));
+  h.store.dispatch({ type: "event", message: { type: "system", subtype: "init", model: "m" } });
+  assert.deepEqual(h.store.getState().session, {
+    id: "s1",
+    key: "k1",
+    model: "m",
+    status: "running",
+  });
+});
+
+void test("#312 after the agent's start message a lost server reconnects to the same session with resume", () => {
+  const h = harness();
+  h.conn.start();
+  h.last().open();
+  h.last().onmessage?.({ data: '{"type":"hello","buildId":null,"boot":"b"}' });
+  h.last().onmessage?.({ data: '{"type":"session","id":"s1","key":"k1"}' });
+  const init = { type: "event", message: { type: "system", subtype: "init", model: "m" } };
+  h.last().onmessage?.({ data: JSON.stringify(init) });
+  h.last().close();
+  h.timers[0]?.fn();
+  assert.equal(h.last().url, "ws://h:1/?session=k1&resume=s1&tab=t1");
 });
 
 void test("a successful open resets the retry count", () => {

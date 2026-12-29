@@ -3,6 +3,7 @@
 // Requires Claude Code installed and authenticated on this machine — the SDK
 // drives the same local Claude Code the terminal uses.
 import http from "node:http";
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { WebSocketServer } from "ws";
 import { parseJSON } from "../../lib/json.js";
@@ -291,6 +292,10 @@ const GET_ROUTES = {
   "/api/agents": listAgentsWithHealth,
 };
 
+/** This server run's id (#312): go idle writes it into pause.json, and continue starts the listed
+ * sessions only when the pause came from another run (the server restarted under it). */
+const SERVER_RUN = randomUUID();
+
 /** POST endpoints: url → handler. Keeps the request dispatcher under the complexity
  * cap by replacing N if-branches with a single lookup (mirrors GET_ROUTES).
  * @type {Record<string, (req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => void>} */
@@ -308,16 +313,18 @@ const POST_ROUTES = {
     running: runningNow,
     changed: nextActivity,
     sessions: liveSessions, // their SDK ids go into pause.json, for a continue after a restart
+    run: SERVER_RUN,
   }),
   // The hub's continue (#168): ends the pause, releases held retries, a continue turn per session;
-  // with none live (a restart), each session the pause listed starts again with no browser.
+  // after a restart, each session the pause listed that is not live starts again with no browser.
   "/api/continue": makeContinuePost({
     projectDir: PROJECT_DIR,
     running: runningNow,
     changed: nextActivity,
     sessions: liveSessions,
     release: releaseHeldRetries,
-    resume: (id) => startSession({ resumeId: id }),
+    resume: (id, keyHash) => startSession({ resumeId: id, keyHash }), // the tab with the old key gets it back
+    run: SERVER_RUN,
   }),
   // Legacy per-agent aliases — kept one release so old callers keep working; the
   // portal speaks only the generic /api/agents/:id/* form (see agents-http.js).

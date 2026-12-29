@@ -183,6 +183,14 @@ test("the owner tab re-attaches without takeover (#192)", () => {
   assert.deepEqual(again.sent[1], { type: "session", id: null, key: ls.key });
 });
 
+test("two tabs resume one session: one run, the second tab gets replaced (#312)", () => {
+  const first = connect("/?resume=x&session=no-key-1&tab=tab-a&takeover=1");
+  const second = connect("/?resume=x&session=no-key-2&tab=tab-b");
+  assert.deepEqual([...first.runs, ...second.runs], ["x"], "one run for the session");
+  assert.deepEqual(second.sent, [{ type: "session_closed", reason: "replaced" }]);
+  assert.deepEqual(first.closed, []);
+});
+
 test("a page that sends no tab takes over as before (#192)", () => {
   const owner = connect("/?tab=tab-a&takeover=1");
   const ls = liveSessions().at(-1);

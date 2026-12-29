@@ -94,6 +94,15 @@ const IDLE_DETACH_GRACE_MS = 75_000;
  * resync snapshot go through it, so neither fans out again (#156). @type {WeakMap<Conn, (obj: OutMsg) => void>} */
 const pageDelivery = new WeakMap();
 
+/** The log copy of a `session` message has no `key` (#312): the key lets a tab take its session
+ * back after a restart, and an agent can read the log. Any other message is returned as it is.
+ * @param {OutMsg} obj @returns {OutMsg} */
+function withoutKey(obj) {
+  if (obj.type !== "session" || !("key" in obj)) return obj;
+  const { key: _key, ...rest } = obj;
+  return /** @type {OutMsg} */ (rest);
+}
+
 /** Per-connection NDJSON logger + the `send` that mirrors every outgoing message into it. `send`
  * targets `conn.socket` (swappable) and BUFFERS into `conn.buffer` while detached (socket null),
  * so a reconnecting client re-binds to this same session. `chat`: a resumed session's saved chat
@@ -118,7 +127,8 @@ export function createLogger(conn, { saved = null, onEntries = () => {} } = {}) 
     if (ownerOnly(obj)) return; // the owner's switches and rule notices stay off agent-readable logs (#222)
     const kept = withoutOwnerEntries(obj); // and an owner-only chat entry in any message (#176)
     logStream.write(
-      JSON.stringify({ ts: new Date().toISOString(), dir, ...redactImages(kept) }) + "\n",
+      JSON.stringify({ ts: new Date().toISOString(), dir, ...redactImages(withoutKey(kept)) }) +
+        "\n",
     );
     const m = obj.message;
     const brief =

@@ -1,8 +1,8 @@
 // The project page's websocket: one session socket with no DOM calls.
 // Every parsed server message goes to store.dispatch, then to an optional onMessage hook. Host, page
 // query, WebSocket constructor and timer are injected; nothing connects until start(). On close it
-// retries with backoff to `?session=<key>&resume=<id>`, then gives up with the "ended — refresh"
-// status; after a `session_closed` it neither reconnects nor sends anything (#156). Every connect
+// retries with backoff to `?session=<key>&resume=<id>`, then keeps trying every 15 s with the
+// "server away" status (#312); after a `session_closed` it neither reconnects nor sends anything (#156). Every connect
 // sends `tab=<page id>`, and `takeover=1` until the session message came (#192).
 // Each connection's first server message is `hello {buildId, boot}` (#132): until it is checked the
 // outbox stays held, so nothing queued reaches a server that runs other code than this page. A
@@ -234,7 +234,8 @@ export function makeConnection(deps) {
       store.markReconnecting();
       later(connect, backoffMs(attempts));
     } else {
-      store.markEnded();
+      store.markEnded(); // the server is away (a restart): keep trying until it answers (#312)
+      later(connect, MAX_BACKOFF_MS);
     }
   };
 

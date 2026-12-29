@@ -4,7 +4,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { hashKey } from "../../core/key-hash.js";
 import path from "node:path";
 import { testTempDir } from "../../../lib/test-temp-dir.js";
 import {
@@ -23,7 +24,7 @@ const NOW = "2026-12-13T10:00:00.000Z";
 
 /** POST `body` through the route; resolves with the status code and the parsed answer.
  * @param {unknown} body
- * @param {{ changed?: () => void, sessions?: Array<{ id: string | null }>, now?: string }} [o]
+ * @param {{ changed?: () => void, sessions?: Array<{ id: string | null, key?: string }>, now?: string }} [o]
  * @returns {Promise<{ code: number, body: unknown }>} */
 function post(body, o = {}) {
   const route = makePausePost({
@@ -76,6 +77,21 @@ test("go idle writes the live sessions' SDK ids, keeps the first since, and a se
   assert.deepEqual(readPause(project), { since: NOW, by: "owner", sessions: ["s1", "s2"] });
   await post({ project }, { sessions: [{ id: "s3" }], now: "2026-12-13T11:00:00.000Z" });
   assert.deepEqual(readPause(project), { since: NOW, by: "owner", sessions: ["s3"] });
+});
+
+test("go idle keeps beside each saved id the SHA-256 of its key, never the key (#312)", async () => {
+  rmSync(path.join(project, ".xenomoon"), { recursive: true, force: true });
+  await post(
+    { project },
+    {
+      sessions: [
+        { id: "s1", key: "key-one" },
+        { id: null, key: "k0" },
+      ],
+    },
+  );
+  assert.deepEqual(readPause(project)?.keys, { s1: hashKey("key-one") });
+  assert.doesNotMatch(readFileSync(pausePath(project), "utf8"), /key-one/);
 });
 
 test("a typed pause leaves the go-idle list alone; a pause file without the field reads an empty list", async () => {

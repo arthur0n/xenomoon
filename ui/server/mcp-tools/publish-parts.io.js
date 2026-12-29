@@ -27,6 +27,7 @@ import { ghTestRefusal } from "../cli/gh-test-guard.js";
  * by review-main (the reviewed head of that pull request and its verdict, #189), with
  * `mainDeclined` (its current head, when the owner declined its merge). `review` is the
  * Publish review the flow task keeps (passed in by the tool), or the one a "fix" run hands back (#164).
+ * `pushed` by push and `merged` by merge: the branch and the remote THIS call pushed to, the branch and the commit it merged (#202).
  * `child`: the workspace child the chain runs in (#198; `repo` is its GitHub `owner/name`), absent
  * in a one-repo project; the kept review and `sentToFix` apply only to the same child.
  * `adopted` (#221): the chain runs on an adopted pull request (`pr`), in a detached worktree of its
@@ -39,7 +40,7 @@ import { ghTestRefusal } from "../cli/gh-test-guard.js";
  *   receipt?: import("../../lib/merge-decision.js").ReviewReceipt,
  *   review?: import("../../lib/types.js").ReviewRecord, mainPr?: number, mainHead?: string,
  *   mainReviewed?: { head: string, verdict: "pass" | "accepted" | "rejected" },
- *   mainDeclined?: string, progress?: import("./publish-progress.js").Progress }} PublishCtx */
+ *   mainDeclined?: string, pushed?: { branch: string, remote: string }, merged?: { branch: string, sha: string }, progress?: import("./publish-progress.js").Progress }} PublishCtx */
 
 /** Milliseconds one child process may take before it is stopped. */
 export const RUN_TIMEOUT_MS = 180_000;

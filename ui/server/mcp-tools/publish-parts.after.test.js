@@ -285,7 +285,7 @@ test("cleanup with no issue tree (worktree = main checkout, branch from the pull
   const { p, f } = parts([["issuekit cleanup --apply", ok("")], ["git ls-remote", ok(`${HEAD}\trefs/heads/${BRANCH}`)], ...clean()]); // prettier-ignore
   const r = await p.cleanup.run(ctxOf({ worktree: "/p" }));
   assert.equal(r.blocked, "cleanup-left");
-  assert.match(r.text ?? "", new RegExp(`^Left after issuekit cleanup --apply:\n  • branch ${BRANCH} is still on origin$`)); // prettier-ignore
+  assert.match(r.text ?? "", new RegExp(`^Left after issuekit cleanup --apply:\n  • branch ${BRANCH} is still on origin: this publish call did not both push and merge it$`)); // prettier-ignore
   assert.ok(f.calls.includes(`git ls-remote --heads origin refs/heads/${BRANCH} @/p`), f.calls.join("\n")); // prettier-ignore
 });
 

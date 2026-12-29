@@ -36,7 +36,10 @@ test("push: runs the one push push-check printed, in the worktree", async () => 
     ["issuekit push-check", ok(out)],
     ["git push", ok()],
   ]);
-  assert.deepEqual(await p.push.run(ctxOf()), { ok: true });
+  assert.deepEqual(await p.push.run(ctxOf()), {
+    ok: true,
+    facts: { pushed: { branch: BRANCH, remote: "origin" } },
+  });
   assert.deepEqual(f.calls, [`issuekit security-review ${BRANCH} @/p-159`, `issuekit push-check ${BRANCH} --issue 159 @/p-159`, `git push -u origin ${BRANCH} @/p-159`]); // prettier-ignore
   // The security review has no time window (#276): Publish waits for the command to end.
   assert.equal(f.limits[0], 0);
@@ -195,7 +198,7 @@ test("merge: without a passing review at the head it is blocked merge-no-receipt
 test("merge: after a pass at the head it runs issuekit pr merge --when-green; a refusal keeps its text", async () => {
   const ctx = ctxOf({ pr: 7, head: HEAD, reviewed: { head: HEAD, verdict: "pass" } });
   const good = parts([["issuekit pr merge", ok("merged ✓ PR #7")]]);
-  assert.deepEqual(await good.p.merge.run(ctx), { ok: true });
+  assert.deepEqual(await good.p.merge.run(ctx), { ok: true, facts: { merged: { branch: BRANCH, sha: HEAD } } }); // prettier-ignore
   assert.deepEqual(good.f.calls, [`issuekit pr merge 7 --when-green --expect-head ${HEAD} @/p-159`]); // prettier-ignore
   const red = await parts([["issuekit pr merge", fail("not green ✗ PR #7 — NOT merged:\n  ci: FAILURE")]]).p.merge.run(ctx); // prettier-ignore
   assert.deepEqual(red, { blocked: "merge-refused", text: "not green ✗ PR #7 — NOT merged:\n  ci: FAILURE" }); // prettier-ignore

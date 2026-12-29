@@ -12,6 +12,7 @@ import { readIssueDeployLine } from "../cli/issuekit-plumb.deploy.js";
 import { ownerPushRefusal } from "../cli/issuekit-remote.js";
 import { clip, issueNum, parseJson, part, refusalText, refused } from "./publish-parts.io.js";
 import { lanes } from "./publish-parts.pr.js";
+import { deleteMergedBranch } from "./publish-parts.branch.js";
 
 /** @typedef {import("./publish-parts.io.js").Io} Io */
 /** @typedef {import("./publish-parts.io.js").RunOut} RunOut */
@@ -185,14 +186,15 @@ async function gitRead(x, ctx, args, left) {
 
 /** What the Publish exit needs gone or level after a cleanup, still not so (publishReady, publish-check.js):
  * the issue's branch locally and on origin, its worktree, and the main checkout behind origin.
- * @param {Io} x @param {PublishCtx} ctx @returns {Promise<string[]>} */
-export async function cleanupLeft(x, ctx) {
+ * `why`: ": <reason>", why the branch was not deleted on origin. @param {Io} x @param {PublishCtx} ctx
+ * @param {string} [why] @returns {Promise<string[]>} */
+export async function cleanupLeft(x, ctx, why) {
   /** @type {string[]} */ const left = [];
   const { main } = lanes(ctx);
   const b = ctx.branch;
   if (b !== main && branchMustGo(ctx)) {
     if (await gitRead(x, ctx, ["branch", "--list", b], left)) left.push(`local branch ${b} is still there`); // prettier-ignore
-    if (await gitRead(x, ctx, ["ls-remote", "--heads", "origin", `refs/heads/${b}`], left)) left.push(`branch ${b} is still on origin`); // prettier-ignore
+    if (await gitRead(x, ctx, ["ls-remote", "--heads", "origin", `refs/heads/${b}`], left)) left.push(`branch ${b} is still on origin${why ?? ""}`); // prettier-ignore
     const trees = (await gitRead(x, ctx, ["worktree", "list", "--porcelain"], left)) ?? "";
     for (const block of trees.split(/\n\s*\n/)) {
       const lines = block.split("\n");
@@ -207,18 +209,22 @@ export async function cleanupLeft(x, ctx) {
   return left;
 }
 
-/** cleanup: `issuekit cleanup --apply` in the main checkout (never the issue worktree), judged by
- * cleanupLeft, not its exit code; its done check is the same result check.
- * @param {Io} x @returns {ChainPart} */
-export function cleanupPart(x) {
+/** cleanup: the run's own merged branch deleted on origin (deleteMergedBranch), then `issuekit cleanup
+ * --apply` in the main checkout (never the issue worktree), judged by cleanupLeft, not its exit code;
+ * its done check is the same result check. When origin refuses the delete, the local side stays too.
+ * @param {Io} x @param {DeployDeps["ownerRefusal"]} [ownerRefusal] @returns {ChainPart} */
+export function cleanupPart(x, ownerRefusal) {
   return part(
     "cleanup",
     async (ctx) => {
-      const r = await x.turn(ctx, "cleanup", ctx.mainDir, () => x.issuekit(["cleanup", "--apply"], ctx.mainDir)); // prettier-ignore
-      const left = await cleanupLeft(x, ctx);
+      const { gone, r } = await x.turn(ctx, "cleanup", ctx.mainDir, async () => {
+        const gone = branchMustGo(ctx) ? await deleteMergedBranch(x, ctx, ownerRefusal) : { why: "" }; // prettier-ignore
+        return { gone, r: gone.refused ? null : await x.issuekit(["cleanup", "--apply"], ctx.mainDir) }; // prettier-ignore
+      });
+      const left = await cleanupLeft(x, ctx, gone.why && `: ${gone.why}`);
       if (!left.length) return { ok: true };
       const list = left.map((l) => `  • ${l}`).join("\n");
-      return { blocked: "cleanup-left", text: clip(`Left after issuekit cleanup --apply:\n${list}\n\n${r.stdout}${r.stderr}`) }; // prettier-ignore
+      return { blocked: "cleanup-left", text: clip(r ? `Left after issuekit cleanup --apply:\n${list}\n\n${r.stdout}${r.stderr}` : `Left, the local cleanup did not run:\n${list}`) }; // prettier-ignore
     },
     async (ctx) => (await cleanupLeft(x, ctx)).length === 0,
   );

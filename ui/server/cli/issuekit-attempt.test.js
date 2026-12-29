@@ -14,6 +14,8 @@ import { markOf } from "../../lib/issue-texts.js";
 /** @typedef {import("./issuekit-lib.js").RunResult} RunResult */
 /** @typedef {{ args: string[], input?: string }} Call */
 
+// `resolve --close` reads the install registry: none here.
+process.env.XENOMOON_REGISTRY = path.join(testTempDir("attempt-reg-"), "none.json");
 const ok = (/** @type {unknown} */ v) => ({ status: 0, out: JSON.stringify(v), err: "" });
 const OLD =
   "<!-- issuekit:attempt n=1 result=failed -->\n## 🔁 Attempt 1 — ❌ FAILED\n**Hypothesis:** x";

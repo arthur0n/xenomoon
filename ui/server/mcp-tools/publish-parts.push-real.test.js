@@ -51,7 +51,7 @@ const push = (branch) =>
 
 test("a never-pushed branch named for the issue is pushed and tracks origin/<branch>", async () => {
   newBranch("fix/12-first-push");
-  assert.deepEqual(await push("fix/12-first-push"), { ok: true });
+  assert.deepEqual(await push("fix/12-first-push"), { ok: true, facts: { pushed: { branch: "fix/12-first-push", remote: "origin" } } }); // prettier-ignore
   assert.equal(git(clone, ["rev-parse", "--abbrev-ref", "@{u}"]), "origin/fix/12-first-push");
   assert.equal(git(origin, ["rev-parse", "fix/12-first-push"]), git(clone, ["rev-parse", "HEAD"]));
 });

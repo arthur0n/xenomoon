@@ -28,6 +28,7 @@ function fakeGh(dups = []) {
 const writes = (calls) => calls.filter((c) => c.args[0] === "issue");
 
 const cwd = testTempDir("issuekit-issue-");
+process.env.XENOMOON_REGISTRY = `${cwd}/no-registry.json`; // `close` reads the install registry
 const fields = {
   whatHappened: "the stats page is blank",
   steps: ["finish a session", "open Stats"],

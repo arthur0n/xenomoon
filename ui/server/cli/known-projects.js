@@ -166,6 +166,24 @@ export function strictProjectTerms({
   return { terms: [...new Set([...known, ...denied])].sort() };
 }
 
+/** Every project folder of every registered install, for a gate (#202): THROWS when the registry or
+ * an install's `.xenomoon.json` exists and cannot be read; one that does not exist adds nothing.
+ * @param {NodeJS.ProcessEnv} [env] @returns {string[]} */
+export function registeredProjectDirs(env = process.env) {
+  const file = env.XENOMOON_REGISTRY ?? path.join(env.HOME ?? "", ".xenomoon", "installs.json");
+  const listed = strictRegistry(file, readUtf8);
+  if (!listed) throw new Error("the install registry cannot be read");
+  const dirs = Object.entries(listed).flatMap(([install, value]) => {
+    try {
+      strictObject(path.join(install, ".xenomoon.json"), readUtf8);
+    } catch {
+      throw new Error("an install's .xenomoon.json cannot be read");
+    }
+    return [...installProjectDirs(install), ...(typeof value === "string" && value ? [value] : [])];
+  });
+  return [...new Set(dirs)];
+}
+
 /** The registry's install→project map, read straight from disk. Empty when absent, so CI —
  * which has no registry and no project names to leak — behaves exactly as before.
  * @param {string} [file] @returns {Record<string, unknown>} */

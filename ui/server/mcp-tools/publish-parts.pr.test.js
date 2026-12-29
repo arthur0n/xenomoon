@@ -83,6 +83,6 @@ test("merge (#162): a rejected verdict on the head passes the guard and merges w
   assert.equal(stale.blocked, "merge-no-receipt");
   assert.deepEqual(f.calls, []);
   const now = await p.merge.run(ctxOf({ pr: 7, head: HEAD, reviewed: /** @type {any} */ ({ head: HEAD, verdict: "rejected" }) })); // prettier-ignore
-  assert.deepEqual(now, { ok: true });
+  assert.equal(now.ok, true);
   assert.deepEqual(f.calls, [`issuekit pr merge 7 --when-green --expect-head ${HEAD} @/p-159`]);
 });

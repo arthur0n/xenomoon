@@ -24,6 +24,7 @@ import {
   resolvedRepo,
   standInRepo,
 } from "./issuekit-record.js";
+import { assertMayClose } from "./issuekit-close.js";
 import { isAttempt } from "./issuekit-show.js";
 import { KINDS } from "../../lib/issue-kinds.js";
 
@@ -248,7 +249,8 @@ export function cmdAttempt(pos, flags, deps = {}) {
 /**
  * `issuekit resolve <N> --cause "…" [--fix "…"] [--close] [--label L]`: a "fixed" attempt whose
  * conclusion is `ROOT CAUSE (verified): <cause>` and approach the fix, then the resolved label,
- * and the issue closed with `--close`. `deps`: the seams of the tests.
+ * and the issue closed with `--close` (refused before Proof, nothing written: issuekit-close.js).
+ * `deps`: the seams of the tests.
  * @param {string[]} pos @param {Flags} flags @param {AttemptDeps} [deps]
  */
 export function cmdResolve(pos, flags, deps = {}) {
@@ -262,7 +264,9 @@ export function cmdResolve(pos, flags, deps = {}) {
     conclusion: `ROOT CAUSE (verified): ${cause}`,
     ...gatherFields(flags, deps.readInput ?? readSource),
   };
-  const { gh = realGh } = deps;
+  const { gh = realGh, cwd = process.cwd() } = deps;
+  if (flags.close)
+    assertMayClose({ verb: "resolve --close", num, repo: resolvedRepo(flags, cwd), cwd, flags });
   const { n, repo, line } = postAttempt("resolve", num, "fixed", fields, flags, deps);
   const label = str(flags.label) ?? "issuekit:resolved";
   addLabels(repo, num, [label], gh);

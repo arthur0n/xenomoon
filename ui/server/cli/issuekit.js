@@ -204,6 +204,7 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
       [--commands-file f] [--evidence-file f]
       A FIXED attempt through the same template (conclusion "ROOT CAUSE (verified): <cause>",
       approach the fix), then the label; the files are saved as for attempt, not pasted.
+      --close: an issue with a flow on the board closes at Proof (before it: refused, nothing written).
   issuekit new --title "…" --from-file json|- [--label a,b] [--force] [--repo R]
       File an issue: the body is built from the intake fields (whatHappened, expected,
       steps, area, env). Title: one line, at most 120 characters. Over a limit: refused.
@@ -220,8 +221,9 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
       Use it instead of raw \`gh issue view … --json comments\` dumps (token-audit issue-digest).
   issuekit patch <#> [--title ..] [--add-label a,b] [--remove-label a,b]
       Title and labels only. The body: record --kind contract (or prd).
-  issuekit close <#> [--reason completed|"not planned"]
-      No comment: a result is record --kind proof, a root cause is resolve.
+  issuekit close <#|issue address> [--reason completed|"not planned"]
+      No comment: a result is record --kind proof, a root cause is resolve. An issue with a flow
+      on the board closes at Proof; before Contract, or as "not planned", it closes at once.
   issuekit labels-init [--repo R]
   issuekit finding add <index#> --id <id> --verdict fix-now|later --line "<one sentence>"
   issuekit finding list <index#>

@@ -67,8 +67,10 @@ import {
 
 /**
  * The settings a project session loads: the project's (CLAUDE.md, .claude/) and its local file.
- * No "user": the owner's personal ~/.claude setup (his CLAUDE.md, skills, hooks) stays out of
- * project sessions, so the orchestrator follows the framework's rules, not personal ones (#112).
+ * No "user": the owner's personal skills, hooks and settings of ~/.claude stay out (#112). His
+ * ~/.claude/CLAUDE.md still loads, in the main session and in sub-agents: the project's CLAUDE.md is
+ * found by a walk up the parent folders, which reaches it for a project under his home folder, as it
+ * does a workspace parent's CLAUDE.md. His file holds no rules today (#202).
  * @type {readonly ("project" | "local")[]}
  */
 export const SETTING_SOURCES = Object.freeze(["project", "local"]);
@@ -236,7 +238,8 @@ function runSession({
             // the framework (the self-improvement loop). Gated by policy + hooks.
             additionalDirectories: resolveSessionRoots(FRAMEWORK_PLUGIN_DIR, DOMAIN_PLUGIN_DIR),
             // Pick up the project's CLAUDE.md + any project-local .claude/ (project-specific
-            // agents/skills the user hasn't promoted to the framework yet). Never "user".
+            // agents/skills the user hasn't promoted to the framework yet). Never "user"; the
+            // CLAUDE.md files of the parent folders load too (SETTING_SOURCES).
             settingSources: [...SETTING_SOURCES],
             // No Co-Authored-By trailer on the session's commits (#161; session-settings.js).
             settings: SESSION_SETTINGS,

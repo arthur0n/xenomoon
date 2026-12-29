@@ -15,6 +15,7 @@ import {
   maybeSwitchUser,
 } from "./issuekit-lib.js";
 import { readFields } from "./issuekit-record.js";
+import { assertMayClose, closeTarget } from "./issuekit-close.js";
 import { KINDS, checkRecord, renderRecord, fieldList } from "../../lib/issue-kinds.js";
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
@@ -162,8 +163,9 @@ export function cmdPatch(num, flags, deps = {}) {
 }
 
 /**
- * `issuekit close <N> [--reason completed|not planned]`: a plain close (use `resolve --close`
- * when there is a verified root cause). `--comment` is refused.
+ * `issuekit close <N | issue address> [--reason completed|not planned]`: a plain close (use `resolve --close`
+ * when there is a verified root cause). `--comment` is refused, and so is a close before the
+ * issue's flow allows it (issuekit-close.js; "not planned" is no delivery and closes at any step).
  * @param {string | number} num @param {Flags} flags @param {IssueDeps} [deps]
  */
 export function cmdClose(num, flags, deps = {}) {
@@ -178,9 +180,11 @@ export function cmdClose(num, flags, deps = {}) {
     throw new Error(
       `close: --reason "${reason}" is not one of ${CLOSE_REASONS.map((r) => `"${r}"`).join(", ")}: pass one of them, or leave it out. Nothing was closed.`,
     );
-  const repo = resolveRepo(flags, cwd);
-  const args = ["issue", "close", String(num), "-R", repo];
+  const target = closeTarget(num, flags, cwd);
+  const { num: n, repo } = target;
+  assertMayClose({ verb: "close", ...target, cwd, early: true, anyStep: reason === "not planned" });
+  const args = ["issue", "close", n, "-R", repo];
   if (reason) args.push("--reason", reason);
   gh(args);
-  log(`closed ✓ #${num}`);
+  log(`closed ✓ #${n}`);
 }

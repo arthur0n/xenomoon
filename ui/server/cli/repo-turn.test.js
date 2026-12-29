@@ -175,7 +175,7 @@ test("repo turn: a publish merge waits for the holder, naming it on its live lin
     const progress = { stage() {}, done() {}, count: (/** @type {string} */ _s, /** @type {string} */ t) => void said.push(t) }; // prettier-ignore
     const ctx = { issue: "5", pr: 3, head: "abc", reviewed: { head: "abc", verdict: "pass" }, worktree: "/w", mainDir: "/m", branch: "b", projectDir: "/p", ways: null, howFar: null, progress }; // prettier-ignore
     const r = await mergePart(x).run(/** @type {import("../features/tasks/publish-chain.js").ChainCtx} */ (/** @type {unknown} */ (ctx))); // prettier-ignore
-    assert.deepEqual(r, { ok: true });
+    assert.deepEqual(r, { ok: true, facts: { merged: { branch: "b", sha: "abc" } } });
     assert.match(said[0] ?? "", /waiting for the repo's turn: #9 \(commit/);
     assert.match(during, /"issue":"5","what":"publish merge"/);
     assert.equal(existsSync(lockOf(dir)), false);
